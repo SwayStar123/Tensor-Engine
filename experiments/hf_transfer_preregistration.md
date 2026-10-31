@@ -117,6 +117,21 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
 - Byte-level text and a quarter-epoch of CIFAR-10: optima reflect early training.
 - Clipping differs by arm (as in the protocol): SP and μP clip at 1.0, Engine does not.
 
+## Follow-up: matched policies at the width target (registered 2026-10-31, before any of its runs)
+
+The pre-registered comparison at d 512 is confounded: SP and μP clip and the engine does not; the engine decays norm
+gains and biases and SP / μP do not; μP has one seed. This follow-up removes those differences; it is not part of the
+gates and does not replace the results above.
+
+- Same models, data, steps, schedule, grid, extension, seed and fit rules as above, except: **no arm clips**; **no arm
+  decays 1-D parameters** (every arm decays ≥2-D tensors: SP and μP at 0.1, the engine at its rules × 0.1); μP and
+  the SP- / μP-transfer points run 3 seeds. The arms then differ only in their init, lr, ε and decay coefficients.
+- Conditions: d 128 (proxy) and d 512, L 2, both models; a separate results directory.
+- Reported at d 512, test loss, 3-seed mean and range: each arm transferred (its proxy-optimal grid point) and tuned
+  (its own seed-averaged best grid point). Claim rule as above (gap within the larger 3-seed range) for engine-transfer
+  vs tuned SP, engine-transfer vs μP-transfer, and tuned engine vs tuned μP. Each arm's optimum shift from d 128 to
+  d 512 is reported.
+
 ## Change log
 
 - Before any sweep run: one 20-step d128 run per arm and width-512 timing runs (no lr grid; nothing selected) put
