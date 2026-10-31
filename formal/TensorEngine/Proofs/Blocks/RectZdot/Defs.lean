@@ -16,8 +16,8 @@
    * `Gain`: `rect_zdot_gain`, the coherent gain κ² n_in (n_in / n_out) at fixed block sizes;
    * `Class`, `ClassGauss`: the class-normalised Gram-Schmidt recursion (`rect_zdot_class`, `rect_class_gs`);
    * `Gauss`, `FirstUse`: the Gaussian-row calculus and the rows of a first use of its class, used by the witnesses;
-   * `Witness`, `Profile`, `OppPair`: explicit programs attaining the bounds (`rect_zdot_witness`, `rect_zdot_profile`,
-     `rect_zdot_two_uses`);
+   * `Witness`, `WitnessT`, `Profile`, `OppPair`: explicit programs attaining the bounds (`rect_zdot_witness`,
+     `rect_zdot_witness_tr`, `rect_zdot_profile`, `rect_zdot_two_uses`);
    * `RectRay`, `ClassRay`, `RayTransfer`: arbitrary class sizes (`rect_ray_witness`, `class_ray_witness`,
      `class_ray_witness_block`, `class_ray_transfer`), and `RayReal` (`class_ray_transfer_real`, real ratios). -/
 import Mathlib.Probability.Moments.Basic

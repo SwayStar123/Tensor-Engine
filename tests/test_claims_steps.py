@@ -193,7 +193,9 @@ def test_split_is_max_of_clt_gain_on_the_change_and_coherent_gain_on_the_built_p
     expected = sigma + k + mono_max([fi / 2 + dx, fi - fo / 2 + built])
     got = sigma + rules.propagation_gain(fi, fo, share) + dx + k
     assert got == expected
-    # the split's two terms are the claim's, in order: coherent (built part), CLT (the change)
+    # the split's two terms are the claim's, in order: coherent (built part), CLT (the change); the CLT term is
+    # LINEAR_INIT_FORWARD's (x renamed dx)
+    assert dict(PROPAGATION_SPLIT.terms[1]) == {("dx" if n == "x" else n): c for n, c in LINEAR_INIT_FORWARD.terms[0]}
     assert PROPAGATION_SPLIT.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx, factor=k, share=share) == [
         sigma + fi - fo / 2 + dx + k + share, sigma + fi / 2 + dx + k]
     # a built part no larger than the change can only lower the gain, to the CLT term at the least

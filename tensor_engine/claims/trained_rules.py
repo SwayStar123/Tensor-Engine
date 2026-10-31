@@ -135,7 +135,8 @@ PROPAGATION_ZDOT = Claim(
                "class-filtered projection of that residual on the opposite uses' Gaussians (`rect_zdot_coef`), at most the "
                "residual (Bessel). The Ż term's mean square over the outD output channels is at most (inD / dI)(inD / outD) "
                "times the built part's mean; equality is attained by a forward use (`rect_zdot_witness`, inD / dI = 1) "
-               "and by a transposed one (`rect_zdot_witness_tr`, inD / dI = dO / dI). Gradient independence: a residual independent of the Gaussians of one opposite use has no Ż "
+               "and by a transposed one (`rect_zdot_witness_tr`, inD / dI = dO / dI). Gradient independence: a residual "
+               "independent of the Gaussians of one opposite use has no Ż "
                "coefficient on it, and one independent of every opposite use's Gaussians has Ż identically 0 "
                "(`rect_zdot_gia_all`; the engine's share `none` when the residual, not only the change, is "
                "independent). The last conjunct is only the algebraic identity naming the constant κ² n_in (n_in / n_out) "
@@ -180,7 +181,7 @@ PROPAGATION_ZDOT = Claim(
 
 PROPAGATION_SPLIT = Claim(
     name="propagation_split",
-    used_by=("the finite-width soundness of `rules.propagation_gain`: the exponent of a fixed init weight W acting on a "
+    used_by=("the finite-width soundness of `rules.propagation_gain` (read by no rule itself): the exponent of a fixed init weight W acting on a "
              "change of its input, from the part of the change built through W^T (the engine derives its size, "
              "`provenance.derive_propagation`, `Assumptions.propagation`); its coherent term is `propagation_zdot`'s "
              "term object (shared by identity; `test_propagation_gain_is_the_zdot_claims_coherent_term_and_the_clt_term`)"),
@@ -264,14 +265,14 @@ PROPAGATION_SPLIT_NONVACUOUS = Claim(
 
 TRAINED_PROPAGATION_GAIN = Claim(
     name="trained_propagation_gain",
-    used_by=("`rules.propagation_gain`: the exponent the model returns dominates both terms of `propagation_split` "
-             "(the CLT gain of the independent part and the coherent gain of the built part), for every fan-in, "
+    used_by=("`rules.propagation_gain`: the exponent the model returns dominates `linear_init_forward`'s CLT term (the "
+             "independent part) and `propagation_zdot`'s coherent term (the built part), for every fan-in, "
              "fan-out and share"),
     statement=("For any exponent vectors fi (fan-in) and fo (fan-out) and any share s (the exponent of the built part "
                "of the change relative to the change, or none: nothing is built through W): if the Lean model of "
                "`rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, "
-               "pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two "
-               "terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the "
+               "pg >= fi - fo/2 + s on every axis (it is their componentwise maximum: claims.LINEAR_INIT_FORWARD's and "
+               "claims.PROPAGATION_ZDOT's terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the "
                "operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an "
                "upper bound for the action of the init matrix on every input change, for every shape. A share below 0 "
                "(only part of the change is built through W) lowers the coherent term by exactly that share: it is "

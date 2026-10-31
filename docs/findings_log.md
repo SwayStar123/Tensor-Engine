@@ -11,7 +11,8 @@ kappa^2 n_in (n_in / n_out) times the built part's: the engine's coherent term (
 scale) is confirmed in form at every fixed aspect ratio, attained by forward and transposed uses. Two refinements: (1) the theorem is
 about the innovation; earlier same-class uses carry their own Z-dot, and its independence condition (the engine's share
 `none`) is on the residual, not on the change; (2) a fixed-ratio limit cannot fix exponents for fans growing at
-different rates, which still rest on `propagation_split`'s finite-width operator-norm bound. No rule changed.
+different rates, which still rest on `propagation_split`'s finite-width operator-norm bound. No rule value changed;
+`propagation_gain` and its Lean model now read their coherent term from `propagation_zdot`.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
