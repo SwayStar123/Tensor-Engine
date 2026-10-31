@@ -99,7 +99,7 @@ untoggleable primitive statements remain global. It intentionally omits O(1) con
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
 `load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
-exported under `capture`).
+exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
 For a hand-built IR, the same path starts with a `Graph`:
 
@@ -152,6 +152,9 @@ assert not failures, "\n".join(map(str, failures))
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
+The model must be built at `scale` (each parameter's sizes, each stack's depth), or setup refuses it. `param_groups`
+needs `base_eps` wherever a rule scales eps. The base init std is read from the trace's base build under a fixed seed,
+so `init_` is reproducible across processes.
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
 Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); the derived rules are the
@@ -260,7 +263,8 @@ under the same deterministic execution conditions. Use the same parameter layout
 checks ratios, transforms, tensor shapes, geometry, numerical settings and detector settings. Sampled null maps use
 deterministic, precision-specific prefixes, so cache history and diagnostic calls cannot change optimizer statistics.
 Pass
-`base_weight_decay=` to `param_groups` to give each group the engine's weight-decay rule; free groups decay as
+`base_weight_decay=` to `param_groups` to give each group the engine's weight-decay rule (without it every group
+states `weight_decay=0`); free groups decay as
 `θ ← θ (1 − lr·wd)` (as `torch.optim.AdamW`), and a sphere group refuses a nonzero decay (its radius replaces it).
 
 In lr-free training, free-group decay stays constant before the anytime switch; afterward it follows
