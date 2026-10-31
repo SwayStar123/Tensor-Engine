@@ -2189,7 +2189,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
     }
-    fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant"}
+    fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
+              "copy_axis": "copy_axis_size"}
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
     contexts = {}
@@ -2230,7 +2231,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block", "rows", "targets"}:
+                elif attr in {"over", "kernel", "block", "rows", "targets", "copy_axis"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
@@ -2253,7 +2254,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                     field = "summed"
                 encoded = []
                 for value in pair:
-                    if attr in {"over", "kernel", "block", "rows", "support_over", "targets"}:
+                    if attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                         if isinstance(value, tuple):
                             size = total_size(value)
                         else:
