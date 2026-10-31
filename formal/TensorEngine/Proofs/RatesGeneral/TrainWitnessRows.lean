@@ -408,7 +408,7 @@ lemma chol_83 (G : Good y η u θ) (h : 8 ≤ u) :
     Programs.GenX.cholRec_first _ _ cls_first_three, gram_33 G (by omega), gram_83 G h]
   simp
 
-lemma chol_lt (G : Good y η u θ) {k t : ℕ} (h : k = 8 → 8 ≤ u) (hk : k < 12) (htk : t < k) :
+lemma chol_lt_row (G : Good y η u θ) {k t : ℕ} (h : k = 8 → 8 ≤ u) (hk : k < 12) (htk : t < k) :
     cholRec (cls Mt Tt) (gramG Mt Tt (fun _ => 1) (Ph y η) u θ) k t = if k = 8 ∧ t = 3 then 1 else 0 := by
   by_cases hc : t = 3 ∧ k = 8
   · obtain ⟨rfl, rfl⟩ := hc
@@ -452,7 +452,7 @@ lemma row_L (G : Good y η u θ) (hu : u < 12) (t : ℕ) (ht : t < u + 1) :
     nrow y η u θ ⟨t, ht⟩ 0 = lL y η u t := by
   show cholRec (cls Mt Tt) (gramG Mt Tt (fun _ => 1) (Ph y η) u θ) u t = _
   rcases lt_trichotomy t u with h | rfl | h
-  · rw [chol_lt G (fun h8 => h8.ge) hu h]
+  · rw [chol_lt_row G (fun h8 => h8.ge) hu h]
     simp [lL, h.ne]
   · rw [pivot_val G hu]
     simp [lL]

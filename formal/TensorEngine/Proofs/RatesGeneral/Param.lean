@@ -3,11 +3,7 @@
    holds the stage-k facts the step uses: the limit parameters of the earlier stages are kept and bounded by Θ, the
    limit Gram matrix is stable in the stage (continuity of the inputs from `QPL`, not `JointPL`), and the
    regularity of the stage-k integrands at the limit. -/
-import TensorEngine.Proofs.RatesGeneral.TailRank
-import TensorEngine.Proofs.RatesGeneral.RowReg
-import TensorEngine.Proofs.RatesGeneral.Gauss
 import TensorEngine.Proofs.RatesGeneral.Bound
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
 
 open MeasureTheory
 

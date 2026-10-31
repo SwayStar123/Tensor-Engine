@@ -3,7 +3,6 @@
    rates of finitely many inputs. -/
 import Mathlib.MeasureTheory.Function.LpSeminorm.TriangleInequality
 import Mathlib.MeasureTheory.Function.LpSeminorm.SMul
-import Mathlib.MeasureTheory.Integral.Lebesgue.Markov
 import TensorEngine.Proofs.RatesGeneral.Defs
 
 open MeasureTheory

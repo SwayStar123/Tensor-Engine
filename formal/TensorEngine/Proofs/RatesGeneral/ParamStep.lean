@@ -2,6 +2,7 @@
    (`param_step`; the proof of `thetaHatGM_cvp` with each in-probability step replaced by its tail-constant
    version). The pivot of a last use (limit 0) enters as a hypothesis, supplied by `diag_cvr`. -/
 import TensorEngine.Proofs.RatesGeneral.Param
+import TensorEngine.Proofs.RatesGeneral.TailRank
 
 open MeasureTheory
 

@@ -1,8 +1,8 @@
 /- **The empirical parameters converge with explicit tail constants** (`thetaHat_cvr`): induction over the
    instructions with `param_step`, the pivot of use k (`pivot_cvr_last`, from the parameters θ̂'' = old parameters
    plus the off-diagonal row, whose tail constants come from the Cholesky entries). -/
-import TensorEngine.Proofs.RatesGeneral.ParamStep
 import TensorEngine.Proofs.RatesGeneral.Diag
+import TensorEngine.Proofs.RatesGeneral.ParamStep
 
 open MeasureTheory
 

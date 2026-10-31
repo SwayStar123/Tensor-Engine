@@ -1,8 +1,9 @@
 /- Gaussian moment bounds `gm` and the rate law of large numbers with a random parameter (`lln_rate`):
    the probabilistic half of the non-asymptotic master theorem (verifies the constants `gm`, `rLLN`). -/
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.RatesGeneral.Defs
-import TensorEngine.Proofs.Programs.Master
 
 open MeasureTheory ProbabilityTheory Finset
 

@@ -4,9 +4,8 @@ training of `netsor_mlp_t_steps_executed`.
 
 Lean: the constants the statements name (`RatesGen.rPar`, `rTest`, `rMom`, `thBd`, `tPhiC`, `tPsiC`, `cMax`,
 `widthMin`: closed-form recursions over the instruction index, built from the tail calculus `RC`/`CvR` and the
-regularity calculus `QC`/`QPL`) are in `formal/TensorEngine/Proofs/RatesGeneral/Defs.lean`. Not yet registered in
-`claims.AREAS`: the area is added with `Proofs/RatesGeneral.lean` (registering it first makes the generated axioms
-file import a missing module).
+regularity calculus `QC`/`QPL`) are in `formal/TensorEngine/Proofs/RatesGeneral/Defs.lean`; the proofs are assembled in
+`Proofs/RatesGeneral.lean` from `Proofs/RatesGeneral/`.
 
 The constants are astronomically loose: at feasible (lam, Θ), A ~ 1e14 for one instruction, ~1e115 for the
 3-instruction witness, ~10^(6.4e7) for one SGD step of the MLP (the T = 1 witness with y = η = 1, Θ = 3). The content
@@ -388,7 +387,12 @@ MSE_WINDOW = Claim(
 CLAIMS: tuple[Claim, ...] = (NETSOR_MASTER_RATE, NETSOR_LIMIT_PARAM_BOUND, NETSOR_MLP_T_STEPS_RATE,
                              NETSOR_MLP_T_STEPS_RATE_WITNESS, NETSOR_MASTER_RATE_WITNESS, RATE_TO_WIDTH, MSE_WINDOW)
 
-# the empirical-parameter rate (proof-internal: about the resampled program's θ̂)
-EXTRA_THEOREMS: tuple[str, ...] = ("RatesGen.thetaHat_cvr",)
+# the main lemmas under the claims: the empirical-parameter rate (about the resampled program's θ̂), the tail calculus
+# (rate LLN, Cholesky and pivot tails), the law transfer and the regularity of the training program
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "RatesGen.lln_rate", "RatesGen.cholRec_cvr", "RatesGen.cholRec_cvr_rank", "RatesGen.pivot_cvr_last",
+    "RatesGen.diag_cvr", "RatesGen.param_step", "RatesGen.thetaHat_cvr", "RatesGen.exec_agree",
+    "RatesGen.master_test", "RatesGen.master_mom_lt", "RatesGen.master_mom_top", "RatesGen.thetaStar_le_thBd",
+    "RatesGen.phiReg_tPhi", "RatesGen.phiReg_tPsi", "RatesGen.netsor_mlp_t_steps_rate_witness_pivotOK")
 
 __all__ = claim_exports(globals())

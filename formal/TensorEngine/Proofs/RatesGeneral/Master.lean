@@ -4,7 +4,6 @@
    is compared with the clamped one (`MasterClamp.lean`) on the event that the clamped program's moments stay within
    Θ + 1; that event's complement lies in {‖θ̂ − θ*‖ > 1}, which `lln_rate_cover` adds to the tail at no cost. -/
 import TensorEngine.Proofs.RatesGeneral.MasterClamp
-import TensorEngine.Proofs.RatesGeneral.Gauss
 import TensorEngine.Proofs.RatesGeneral.ParamMain
 
 open MeasureTheory

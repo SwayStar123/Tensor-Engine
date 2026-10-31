@@ -46,7 +46,7 @@ lemma eg_sub_le (j : ℕ) (x y : Fin a → ℝ) : |eg x j - eg y j| ≤ ‖x - y
   · simp
 
 /-- A moment read, 1-Lipschitz in the moments. -/
-lemma qpl_mom (j : ℕ) (hm : ‖m₀‖ ≤ Θ) : QPL (fun (m _ : Fin a → ℝ) => eg m j) m₀ (qPar Θ) := by
+lemma qpl_read (j : ℕ) (hm : ‖m₀‖ ≤ Θ) : QPL (fun (m _ : Fin a → ℝ) => eg m j) m₀ (qPar Θ) := by
   refine QPL.param (m := a) (f := fun m : Fin a → ℝ => eg m j) (eg_sub_le j) ?_
   have h := eg_sub_le j m₀ 0
   have h0 : eg (0 : Fin a → ℝ) j = 0 := by
@@ -78,9 +78,9 @@ lemma qpl_h1F : ∀ t ≤ T + 1, ∀ r ≤ t,
         have hterm : ∀ q : Fin t, QPL (fun (m u : Fin a → ℝ) =>
             eg m (qIdx T q t) * act (h1F act dact η T (eg u) (eg m) q)) m₀
             (qMul (qPar Θ) (qLip κ (tH1 κ η Θ T t))) := fun q =>
-          (qpl_mom _ hm).mul (((iht q (by have := q.isLt; omega)).comp_lip1 ha ha0))
+          (qpl_read _ hm).mul (((iht q (by have := q.isLt; omega)).comp_lip1 ha ha0))
         have hc0 : 0 ≤ (qMul (qPar Θ) (qLip κ (tH1 κ η Θ T t))).L :=
-          ((qpl_mom 0 hm).mul ((iht t le_rfl).comp_lip1 ha ha0)).L_nonneg
+          ((qpl_read 0 hm).mul ((iht t le_rfl).comp_lip1 ha ha0)).L_nonneg
         have hsum := (QPL.finset_sum hterm).mono (qSum_le_qSum (show t ≤ T by omega) hc0)
         have key : QPL (fun (m u : Fin a → ℝ) => h1F act dact η T (eg u) (eg m) t
             - η * (eg u (bIdx T t) - η * ∑ q : Fin t, eg m (qIdx T q t)
@@ -107,7 +107,7 @@ lemma qpl_vF {x : QC} (hx : 0 ≤ x.L) {r : ℕ} (hr : r ≤ T)
   have hterm : ∀ s : Fin r, QPL (fun (m u : Fin a → ℝ) =>
       dl (eg m (outIdx T s)) * act (h2F act dact dl η T (eg u) (eg m) s)) m₀
       (qMul (qLip κ (qPar Θ)) (qLip κ x)) := fun s =>
-    ((qpl_mom _ hm).comp_lip1 hl hl0).mul ((h s s.isLt).comp_lip1 ha ha0)
+    ((qpl_read _ hm).comp_lip1 hl hl0).mul ((h s s.isLt).comp_lip1 ha ha0)
   have hsum := (QPL.finset_sum hterm).mono (qSum_le_qSum hr hc0)
   unfold vF
   exact (QPL.eg 1).sub (hsum.smul η)
@@ -117,7 +117,7 @@ lemma qpl_d2F {x : QC} (hx : 0 ≤ x.L) {r : ℕ} (hr : r ≤ T)
     QPL (fun (m u : Fin a → ℝ) => d2F act dact dl η T (eg u) (eg m) r) m₀
       (qMul (qMul (qLip κ (qPar Θ)) (tV κ η Θ T x)) (qBdd κ x)) := by
   unfold d2F
-  exact (((qpl_mom _ hm).comp_lip1 hl hl0).mul
+  exact (((qpl_read _ hm).comp_lip1 hl hl0).mul
     (qpl_vF ha ha0 hm hl hl0 hx hr fun s hs => h s hs.le)).mul ((h r le_rfl).comp_bdd hd hdb)
 
 lemma qpl_h2F : ∀ t ≤ T, ∀ r ≤ t,
@@ -139,7 +139,7 @@ lemma qpl_h2F : ∀ t ≤ T, ∀ r ≤ t,
             eg m (pIdx T q (t + 1)) * d2F act dact dl η T (eg u) (eg m) q) m₀
             (qMul (qPar Θ) (qMul (qMul (qLip κ (qPar Θ)) (tV κ η Θ T (tH2 κ η Θ T t)))
               (qBdd κ (tH2 κ η Θ T t)))) := fun q =>
-          (qpl_mom _ hm).mul (qpl_d2F ha ha0 hd hdb hm hl hl0 hx (by omega) fun s hs =>
+          (qpl_read _ hm).mul (qpl_d2F ha ha0 hd hdb hm hl hl0 hx (by omega) fun s hs =>
             iht s (by have := q.isLt; omega))
         have hc0 : 0 ≤ (qMul (qPar Θ) (qMul (qMul (qLip κ (qPar Θ)) (tV κ η Θ T (tH2 κ η Θ T t)))
             (qBdd κ (tH2 κ η Θ T t)))).L :=

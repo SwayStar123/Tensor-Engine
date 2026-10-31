@@ -96,13 +96,13 @@ lemma chol_11 (Γ : ℕ → ℕ → ℝ) (h : Γ 1 1 = 1) : cholRec (cls wMat wT
   rw [Programs.cholRec_diag]
   simp [h, cls_01]
 
-lemma used_later {k : ℕ} (hk : k < 2) : Programs.usedLater wMat 3 k :=
+lemma used_later_w {k : ℕ} (hk : k < 2) : Programs.usedLater wMat 3 k :=
   ⟨k + 1, Finset.mem_Ioo.2 ⟨Nat.lt_succ_self k, by omega⟩, rfl⟩
 
 lemma newRow_lam (k : ℕ) (θ : ParG k) (hk : k < 2) :
     newRowStar wMat wTr wSig wPhi wPsi 3 k θ ⟨k, Nat.lt_succ_self k⟩ 3
       = (cholRec (cls wMat wTr) (gramG wMat wTr wSig wPhi k θ) k k)⁻¹ := by
-  simp [newRowStar, used_later hk]
+  simp [newRowStar, used_later_w hk]
 
 lemma newRow_L (k : ℕ) (θ : ParG k) (t : Fin (k + 1)) :
     newRowStar wMat wTr wSig wPhi wPsi 3 k θ t 0

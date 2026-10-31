@@ -11,7 +11,6 @@
    moment nonlinearities with the moments as parameter (`PhiReg`), a lower bound lam on every limit pivot, a bound
    Θ on the limit parameters and the largest class size (`cMax`). The constants are uniform over instructions. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Limits.Defs
 
 open MeasureTheory
 
