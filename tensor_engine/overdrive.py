@@ -4,6 +4,8 @@ from __future__ import annotations
 import dataclasses
 from typing import NamedTuple
 
+from .assumptions import NotDerived
+from .errors import DerivationError
 from .exponents import ONE, Scale
 from .param_geometry import use_norm, use_ratios
 
@@ -27,6 +29,14 @@ def _read(norm) -> tuple:
     return norm.kind, norm.fan_in, norm.fan_out, norm.rows, norm.flipped, norm.slice
 
 
+def _use_index(index: dict, op, name: str) -> int:
+    try:
+        return index[_read(dataclasses.replace(use_norm(op), slice=op.attrs.get("param_slice")))]
+    except KeyError:
+        raise DerivationError(f"overdrive: {op.kind} {op.output.name}'s use of {name} matches none of the uses its "
+                              "transform steps in") from None
+
+
 def use_drives(d, optimizer) -> list[UseDrive]:
     """For every trained parameter whose transform steps in the max of its uses' norms (`Transform.uses`), every op
     using it: lr, the op's own multiplier and log sup n_op / n_governing along the scaling axes, the governing use
@@ -42,7 +52,7 @@ def use_drives(d, optimizer) -> list[UseDrive]:
         lr = optimizer.lr(r, ONE)
         ops = [op for op in d.graph.ops if op.param is r.param]
         index = {_read(use): j for j, use in enumerate(uses)}
-        of = [index[_read(dataclasses.replace(use_norm(op), slice=op.attrs.get("param_slice")))] for op in ops]
+        of = [_use_index(index, op, name) for op in ops]
         ratios = use_ratios(r.param, uses, r.geometry.norm.rows)
         for op, j in zip(ops, of):
             lead, ratio = ratios[j]
@@ -52,9 +62,9 @@ def use_drives(d, optimizer) -> list[UseDrive]:
     return out
 
 
-def overdrive_issues(d, optimizer) -> list[str]:
+def overdrive_issues(d, optimizer) -> list[NotDerived]:
     """One issue per op that the max-norm step of its parameter moves by more than Θ(1) (`use_drives`)."""
-    return [f"coefficients not derived: {u.param}'s step in the max of its uses' norms (governed by {u.governing}) "
-            f"moves {u.op}'s output by more than Θ(1) per step: lr {u.lr} x multiplier {u.multiplier} x norm ratio "
-            f"{u.ratio} = {u.total}"
+    return [NotDerived(f"coefficients not derived: {u.param}'s step in the max of its uses' norms (governed by "
+                       f"{u.governing}) moves {u.op}'s output by more than Θ(1) per step: lr {u.lr} x multiplier "
+                       f"{u.multiplier} x norm ratio {u.ratio} = {u.total}", (u.param,))
             for u in use_drives(d, optimizer) if not u.total.le(ONE)]
