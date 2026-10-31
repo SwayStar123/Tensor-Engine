@@ -18,6 +18,11 @@ lemma reW_sum2 (e₁ e₂ : RE Tag Vec) (i : Fin n) :
   rw [reW_sum, Fin.sum_univ_two]
   rfl
 
+lemma reW_sum3 (e₁ e₂ e₃ : RE Tag Vec) (i : Fin n) :
+    net.reW W w (.sum ![e₁, e₂, e₃]) i = net.reW W w e₁ i + net.reW W w e₂ i + net.reW W w e₃ i := by
+  rw [reW_sum, Fin.sum_univ_three]
+  rfl
+
 lemma reW_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : RE Tag Vec) (i : Fin n) :
     net.reW W w (.scl σ ms e) i = σ (fun j => net.momW W w (ms j)) * net.reW W w e i := rfl
 
