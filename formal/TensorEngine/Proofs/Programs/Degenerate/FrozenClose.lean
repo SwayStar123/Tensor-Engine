@@ -297,6 +297,12 @@ theorem rowClose_lip_sum_mul {t N : ℕ} {q r : Fin t → Fin N → RowFn}
 
 end RowsLLN
 
+/-- The LLN for rows survives overwriting entry E of the events by a constant. -/
+lemma RowsLLN.update {K : ℕ} {U Zs : (Fin K → ℝ) → ℕ → ℝ} (h : RowsLLN GenPL A Z U Zs) (E : ℕ) (c : ℝ) :
+    RowsLLN GenPL A (fun n Ws i => Function.update (Z n Ws i) E c) U (fun ξ => Function.update (Zs ξ) E c) :=
+  ⟨fun q hq f _ _ hf => h.lln (fun d u z => q d u (Function.update z E c)) (fun d => (hq d).update E c) f hf,
+    fun q hq => h.pb (fun u z => q u (Function.update z E c)) (hq.update E c)⟩
+
 /-! ### The columns -/
 
 variable (mat : ℕ → Fin M) (tr : ℕ → Bool)

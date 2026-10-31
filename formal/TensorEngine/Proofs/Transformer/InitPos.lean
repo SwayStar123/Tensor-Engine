@@ -1,4 +1,4 @@
-/- Init positivity of the step-0 gradient Grams of the transformer in the frozen limit at zero lr (plan §3.4 E):
+/- Init positivity of the step-0 gradient Grams of the transformer in the frozen limit at zero lr:
    0 < Σ_pq E[L_p L_q] E[R_p R_q] for the gradient factors L, R of W_O, W_down (every layer and head), the embedding
    (some column), the readout and the final gain. This is Align's criterion for a nonzero step-1 own update
    (`AdamNet.Net.exists_ownVec_sq_pos`).
@@ -11,7 +11,7 @@
    Gram(x_L) ⪰ I and the orthonormal tokens. -/
 import Mathlib.Analysis.SpecialFunctions.Artanh
 import TensorEngine.Proofs.Transformer.InitGram
-import TensorEngine.Proofs.Transformer.Statement
+import TensorEngine.Proofs.Transformer.Witness
 
 open MeasureTheory Finset
 
@@ -303,7 +303,8 @@ theorem witness_gramPos {c : Cfg} (hw : Witness c) (T : ℕ) :
     ∃ o, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.rd o)).l
       ((tfNet (c.scaleLr 0)).vgrad (.rd o)).r := by
   have hr := hw.reg
-  have hc' : Reg (c.scaleLr 0) := ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₁nonneg, hr.β₁lt, hr.β₂pos, hr.β₂lt, hr.eps⟩
+  have hc' : Reg (c.scaleLr 0) :=
+    ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₁nonneg, hr.β₁lt, hr.β₂pos, hr.β₂lt, hr.eps⟩
   have hz' : ∀ g, (c.scaleLr 0).lr g = 0 := fun _ => zero_mul _
   obtain ⟨p, o, hdl⟩ := hw.dl_ne
   have hdl' : (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 := by

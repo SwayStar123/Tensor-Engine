@@ -6,66 +6,15 @@
    continuity of c (`continuousAt_of_seq`). Instances: the limit moments (`mStar_cont`, `momStar_cont`) and the limit
    mean squares of the own-update directions of a matrix (`ownDir_cont`) and of vector parameters (`vownDir_cont`;
    means: `vownDirMean_cont`), the limit own updates `ownStar`, `vownStar` divided by η² (`ownStar_scaleLr`,
-   `vownStar_scaleLr`, `ownStar_div_tendsto`, `vownStar_div_tendsto`). At η = 0 the directions are those of the static
+   `vownStar_scaleLr`, `ownStar_div_tendsto`). At η = 0 the directions are those of the static
    network (`ownDir_zero`: `Zero.lean`'s step-1 direction `dir`; `vownDir_zero`), so a nonzero one gives a positive
    own update at every small η > 0 (`exists_ownStar_pos_of_dir`, `exists_vownStar_pos`). -/
-import TensorEngine.Proofs.AdamNet.ContClose
+import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Zero
 
 open MeasureTheory Finset Filter Topology
 
 noncomputable section
-
-namespace TensorEngine.Programs.InProb
-
-variable {M : ℕ}
-
-/-- **A diagonal argument**: if Y k → c k in probability for every k, and Y (κ n) → c₀ in probability (at width n)
-    along every κ → ∞, then c k → c₀. -/
-lemma tendsto_of_diag {Y : ℕ → RV M} {c : ℕ → ℝ} {c₀ : ℝ} (hY : ∀ k, ToConst (Y k) (c k))
-    (hd : ∀ κ : ℕ → ℕ, Tendsto κ atTop atTop → ToConst (fun n Ws => Y (κ n) n Ws) c₀) :
-    Tendsto c atTop (𝓝 c₀) := by
-  rw [Metric.tendsto_atTop]
-  intro ε hε
-  have hε3 : 0 < ε / 3 := by positivity
-  have hhalf : (0 : ENNReal) < 1 / 2 := by simp
-  obtain ⟨N, hN, hNY⟩ := extraction_forall_of_eventually fun k =>
-    (hY k (ε / 3) hε3).eventually (gt_mem_nhds hhalf)
-  let κ : ℕ → ℕ := fun n => Nat.findGreatest (fun k => N k ≤ n) n
-  have hκN : ∀ k, κ (N k) = k := fun k => le_antisymm
-    (hN.le_iff_le.1 (Nat.findGreatest_spec (P := fun j => N j ≤ N k) (hN.id_le k) le_rfl))
-    (Nat.le_findGreatest (hN.id_le k) le_rfl)
-  have hκ : Tendsto κ atTop atTop := tendsto_atTop_atTop.2 fun K =>
-    ⟨N K, fun n hn => Nat.le_findGreatest ((hN.id_le K).trans hn) hn⟩
-  obtain ⟨K, hK⟩ := eventually_atTop.1
-    (((hd κ hκ (ε / 3) hε3).comp hN.tendsto_atTop).eventually (gt_mem_nhds hhalf))
-  refine ⟨K, fun k hk => ?_⟩
-  have h1 := hNY k
-  have h2 := hK k hk
-  simp only [Function.comp_apply, hκN] at h2
-  obtain ⟨Ws, hW⟩ : ∃ Ws, Ws ∉ {Ws | ε / 3 ≤ |Y k (N k) Ws - c k|} ∪ {Ws | ε / 3 ≤ |Y k (N k) Ws - c₀|} := by
-    by_contra hcon
-    push Not at hcon
-    have hU := (measure_union_le (μ := matsLaw M (N k)) _ _).trans_lt (ENNReal.add_lt_add h1 h2)
-    rw [Set.eq_univ_of_forall hcon, measure_univ, ENNReal.add_halves] at hU
-    exact lt_irrefl _ hU
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hW
-  rw [Real.dist_eq]
-  calc |c k - c₀| ≤ |c k - Y k (N k) Ws| + |Y k (N k) Ws - c₀| := abs_sub_le _ _ _
-    _ < ε / 3 + ε / 3 := by
-      rw [abs_sub_comm]
-      exact add_lt_add hW.1 hW.2
-    _ < ε := by linarith
-
-/-- **Continuity from sequences**: c is continuous at x₀ when the executed quantities X x converge in probability to
-    c x' along every sequence x n → x' (at width n). -/
-lemma continuousAt_of_seq {X : ℝ → RV M} {c : ℝ → ℝ} {x₀ : ℝ}
-    (h : ∀ (x : ℕ → ℝ) (x' : ℝ), Tendsto x atTop (𝓝 x') → ToConst (fun n Ws => X (x n) n Ws) (c x')) :
-    ContinuousAt c x₀ :=
-  tendsto_nhds_iff_seq_tendsto.2 fun x hx => tendsto_of_diag (Y := fun k => X (x k))
-    (fun k => h (fun _ => x k) (x k) tendsto_const_nhds) fun κ hκ => h (x ∘ κ) x₀ (hx.comp hκ)
-
-end TensorEngine.Programs.InProb
 
 namespace TensorEngine.Programs.AdamNet
 
@@ -118,16 +67,6 @@ theorem ownStar_scaleLr (T : ℕ) (k : Mat) (e : RE Tag Vec) (t : ℕ) (η : ℝ
   rw [← integral_const_mul]
   refine integral_congr_ae (Eventually.of_forall fun ξ => ?_)
   show (η * net.mlr k * _) ^ 2 = η ^ 2 * (net.mlr k * _) ^ 2
-  ring
-
-omit [Fintype Mat] in
-/-- The own update of vector parameters of the scaled net is η times its direction. -/
-lemma vownQ_scaleLr {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) (u z : ℕ → ℝ) :
-    (net.scaleLr η).vownQ vs rs t u z = η * net.vdirQ vs rs t η u z := by
-  unfold vownQ vdirQ
-  rw [mul_sum]
-  refine sum_congr rfl fun d _ => ?_
-  rw [vparR_scaleLr, vparR_scaleLr, accUpd_succ]
   ring
 
 /-- **The limit vector own update at learning rates scaled by η is η² times the limit direction.** -/
@@ -214,15 +153,6 @@ theorem vownDirMean_cont {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → 
       have h := vdir_seq (T := T) (Λ := Λ) hreg hwf hx hΛ hΛ₀ ht vs hrs pl_coord_one
       beta_reduce at h
       exact h
-
-/-- **The limit vector own update divided by η² tends to its direction at η = 0** as η → 0, η ≠ 0. -/
-theorem vownStar_div_tendsto {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
-    (hrs : ∀ d, (rs d).Reg net.Bdd) :
-    Tendsto (fun η => (net.scaleLr η).vownStar T vs rs t / η ^ 2) (𝓝[≠] 0) (𝓝 (net.vownDir T vs rs t 0)) :=
-  ((vownDir_cont hreg hwf ht vs hrs 0).tendsto.mono_left nhdsWithin_le_nhds).congr'
-    (eventually_nhdsWithin_of_forall fun η hη => by
-      show _ = (net.scaleLr η).vownStar T vs rs t / η ^ 2
-      rw [vownStar_scaleLr, mul_div_cancel_left₀ _ (pow_ne_zero 2 hη)])
 
 /-- **A positive vector own-update direction at η = 0 gives a positive limit vector own update at every small
     η > 0.** -/

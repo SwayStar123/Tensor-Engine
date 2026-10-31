@@ -1,4 +1,4 @@
-/- The transformer's frozen limit at zero lr: the forward Gram matrices (plan §3.4 E, forward Grams are PD).
+/- The transformer's frozen limit at zero lr: the forward Gram matrices are positive definite.
 
    At step 0 the residual branches are first-in-time uses of fresh matrices (W_O, W_down), uncorrelated with the
    stream that feeds them (`AdamNet.Net.integral_mul_use0`), so adding them only adds a PSD Gram:

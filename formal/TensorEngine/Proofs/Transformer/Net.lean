@@ -1,4 +1,4 @@
-/- The executed L-layer pre-norm transformer (plan §1.1), its shipped-Adam training run and its observables, all built
+/- The executed L-layer pre-norm transformer, its shipped-Adam training run and its observables, all built
    from the executed ops and their executed backward maps (width n = d_model = head_dim = d_ff; S positions):
      x_0p = linear 1 E x_p,
      a_lp = rmsnormGain εN γA_l x_lp,  Q/K/V^{lh}_p = linear (1/√n) W_{Q/K/V}^{lh} a_lp,
@@ -10,8 +10,8 @@
    The head sum is the merged-head W_o (`Heads.merge_linear`). head_dim = d_model = d_ff = n is a fixed-ratio instance
    of the engine graph (W_o fan-in heads·head_dim ∝ width), so the same exponents apply. Backward: `linearT`,
    `rmsnormGainVjp`, `attendBackV` / `attendBackP`, `causalSoftmaxBack`, `contractBackA` / `contractBackB`,
-   ∂/∂act = dact; parameter gradients `linearWeightVjp`, `gainVjpW`. That these are the loss gradient is a separate
-   claim (plan §4 T4). Every group takes one `AttentionAdam.matrixStep` per step (vectors as n × 1 matrices) with the
+   ∂/∂act = dact; parameter gradients `linearWeightVjp`, `gainVjpW`. That these are the loss gradient is not claimed
+   in Lean. Every group takes one `AttentionAdam.matrixStep` per step (vectors as n × 1 matrices) with the
    width-n lr / eps of `Cfg.lrN` / `Cfg.epsN`.
    The networks of `AttnNet`, `Heads`, `NormAdam` and `PreNormLimit` fix their input (frozen tokens or E x) and their
    backward head (ℓ' v / n), so they do not compose into blocks; the block here is written from the ops directly. -/

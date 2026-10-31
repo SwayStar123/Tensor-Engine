@@ -1,7 +1,6 @@
-/- The base lr scale η of `Cfg.scaleLr` in the executed transformer (task 44, B6): the IR of the scaled config is the
+/- The base lr scale η of `Cfg.scaleLr` in the executed transformer: the IR of the scaled config is the
    scaled IR (`tfNet_scaleLr`), the limit own-update constants `ownLim` are nonnegative, and a positive summed constant
    gives `ConvergesPos` under the network's own law. -/
-import TensorEngine.Proofs.AdamNet.ContRows
 import TensorEngine.Proofs.Transformer.Limit
 
 open MeasureTheory Finset
@@ -56,8 +55,7 @@ theorem convergesPos_of_ownLim (hc : Reg c) {T t : ℕ} (ht : t + 1 ≤ T) (g : 
     (hpos : 0 < ∑ p, ownLim c T t g p) : ConvergesPos c (ownMs c g t) :=
   ⟨_, hpos, cvP_of_toConst c T (Φ := fun _ Ws => ∑ p, Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) g p))
     (fun _ => Finset.measurable_sum _ fun p _ => measurable_own hc g p _) (fun _ _ => rfl)
-    (toConst_comp_pi (X := fun p _ Ws => Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) g p))
-      (a := fun p => ownLim c T t g p) (fun p => own_program hc ht g p) (fun v => ∑ p, v p)
+    (GenX.cvp_comp_vec (fun p => own_program hc ht g p) (c := fun v => ∑ p, v p)
       (continuous_finsetSum _ fun p _ => continuous_apply p).continuousAt)⟩
 
 end TensorEngine.Programs.Transformer

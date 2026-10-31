@@ -1,4 +1,5 @@
-/- Gram positivity in the frozen limit: the tools of the init-structure argument (plan §3.4 E).
+/- Gram positivity in the frozen limit: the tools of the init-structure argument
+   (step-0 gradient Grams of the transformer: `Transformer/InitPos.lean`).
 
    * `gram_pos_of_corr`: Σ_pq E[L_p L_q] E[R_p R_q] > 0 as soon as L correlates with a unit-variance g and the
      correlation vector b = E[L g] gives E[(Σ_p b_p R_p)²] > 0 (E[LLᵀ] ⪰ b bᵀ, and E[LLᵀ] − b bᵀ, E[RRᵀ] are PSD).

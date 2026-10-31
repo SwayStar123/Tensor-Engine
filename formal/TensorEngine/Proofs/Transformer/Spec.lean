@@ -9,7 +9,7 @@
    Σ_p (n δ_p) ⊙ in_p / n. Gauge: the IR's rates are `Cfg.lrN` / `Cfg.epsN` (`mlr_gauge` ... `veps_gauge`). -/
 import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AttentionLimit.Softmax
-import TensorEngine.Proofs.NormLimit.Scale
+import TensorEngine.Proofs.NormLimit.ScaleFn
 import TensorEngine.Proofs.Programs.Adam.IdealPL
 import TensorEngine.Proofs.Transformer.Cfg
 import TensorEngine.Proofs.Transformer.Tags

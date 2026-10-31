@@ -173,33 +173,6 @@ theorem genPL_sreR (t : ℕ) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
     GenPL fun u z => (net.scaleLr (lr z)).reR u z t e :=
   genPL_sreR_of hreg hlr t (genPL_svparR hreg hlr · t) he
 
-theorem genPL_sphiR (j : ℕ) : GenPL fun u z => (net.scaleLr (lr z)).phiR u z j := by
-  simp only [phiR_scaleLr]
-  rcases hl : net.lab j with _ | ⟨a, t⟩
-  · exact genPL_const 1
-  · have he := hreg.ins a
-    rcases hI : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-    all_goals simp only [hI]
-    · rw [hI] at he
-      exact genPL_sreR hreg hlr t he
-    · rw [hI] at he
-      exact genPL_sreR hreg hlr t he
-    · exact genPL_const 1
-    · exact genPL_const 1
-
-theorem genPL_spsiR (j : ℕ) : GenPL fun u z => (net.scaleLr (lr z)).psiR u z j := by
-  simp only [psiR_scaleLr]
-  rcases hl : net.lab j with _ | ⟨a, t⟩
-  · exact genPL_const 0
-  · have he := hreg.ins a
-    rcases hI : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-    all_goals simp only [hI]
-    · exact genPL_const 0
-    · exact genPL_const 0
-    · exact genPL_const 0
-    · rw [hI] at he
-      exact genPL_mul (genPL_sreR hreg hlr t he.1) (genPL_sreR hreg hlr t he.2)
-
 theorem genPL_soRow (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ)
     (c : Fin (t * net.oP k + t * net.oP k + 1)) : GenPL fun u z => (net.scaleLr (lr z)).oRow k tr e t u z c := by
   have hfac : ∀ (left : Bool) (c : Fin (t * net.oP k)), GenPL fun u z => (net.scaleLr (lr z)).reR u z

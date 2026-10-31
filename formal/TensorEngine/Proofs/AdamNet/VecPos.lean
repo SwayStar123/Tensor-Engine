@@ -1,4 +1,4 @@
-/- Positivity of the own update of vector parameters at small learning rates (task 44, B6).
+/- Positivity of the own update of vector parameters at small learning rates.
 
    A vector parameter's own update is entrywise: at zero lr (`vownDir_zero`, `vownDirMean_zero`) the direction at a
    limit row ξ is −lr · adS₁(G(ξ)) times the input, with the gradient G(ξ) = Σ_p L_p(ξ) R_p(ξ) at the same row (not a

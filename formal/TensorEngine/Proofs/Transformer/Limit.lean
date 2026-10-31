@@ -1,4 +1,4 @@
-/- The width limit of the executed transformer under the shipped Adam (task 44, T5): `transformer_adam_limit_program`
+/- The width limit of the executed transformer under the shipped Adam: `transformer_adam_limit_program`
    (the network read from the program's arrays converges to the IR's Tensor Programs limit: `momR` of `mStar`, the
    integral over `stdPi` of the limit rows, `ownStar`) and `transformer_adam_limit` (G1, `LimitStatement`, under the
    network's own iid N(0, 1) entries, by the law transport of `Law.lean`).
@@ -8,9 +8,9 @@
    averages by `Net.avg_limit`, own updates by `Net.own_limit` (matrices), `Net.vown_limit` (embedding: columns with
    constant rows x_pa; gains: the norm scale row) and `Net.vown_mean_limit` (readout rows, then the finite mean over
    o). -/
+import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Meas
-import TensorEngine.Proofs.AdamNet.Own
-import TensorEngine.Proofs.Blocks.CondGauss
+import TensorEngine.Proofs.Transformer.ExecEq
 import TensorEngine.Proofs.Transformer.Law
 
 open Finset
@@ -60,83 +60,52 @@ def ownLim (T t : ℕ) : (g : Group c.L c.H) → Fin c.S → ℝ
 
 variable {c}
 
-lemma toConst_congr {M : ℕ} {Y Y' : RV M} {a : ℝ} (h : ∀ n Ws, Y n Ws = Y' n Ws) (hY : ToConst Y' a) :
-    ToConst Y a := by
-  rwa [show Y = Y' from funext fun n => funext (h n)]
-
-lemma measurable_congr {M : ℕ} {Y Y' : RV M} (h : ∀ n Ws, Y n Ws = Y' n Ws) (hY : ∀ n, Measurable (Y' n)) :
-    ∀ n, Measurable (Y n) := by
-  rwa [show Y = Y' from funext fun n => funext (h n)]
-
-lemma toConst_comp_pi {M : ℕ} {κ : Type*} [Fintype κ] {X : κ → RV M} {a : κ → ℝ} (h : ∀ k, ToConst (X k) (a k))
-    (F : (κ → ℝ) → ℝ) (hF : ContinuousAt F a) : ToConst (fun n Ws => F fun k => X k n Ws) (F a) :=
-  Blocks.CvP.comp_pi (μ := matsLaw M) h F hF
-
 lemma continuous_meanSq (O : ℕ) : Continuous fun v : Fin O → ℝ => (∑ o, v o ^ 2) / O :=
   (continuous_finsetSum _ fun o _ => (continuous_apply o).pow 2).div_const _
 
 section Program
 
-variable (hc : Reg c) {T : ℕ}
+variable (hc : Reg c) {T t : ℕ}
 include hc
 
-/-! ### Outputs, scores, attention weights, ms of the stream -/
+/-! ### Outputs, scores, attention weights, ms of the stream: measurable, and convergent for t ≤ T -/
 
-lemma mom_program {t : ℕ} (ht : t ≤ T) (a : Tag c.L c.H c.S c.O) :
-    ToConst (M := (tfNet c).nMat T) (fun _ Ws => exMom c T Ws t a) (momLim c T t a) :=
-  Net.mom_limit (tfNet_reg hc) tfNet_wf ht a
+/-- An observable that is an executed moment. -/
+lemma obs_mom (a : Tag c.L c.H c.S c.O) {Y : RV ((tfNet c).nMat T)} (hY : ∀ n Ws, Y n Ws = exMom c T Ws t a) :
+    (∀ n, Measurable (Y n)) ∧ (t ≤ T → ToConst Y (momLim c T t a)) := by
+  rw [show Y = fun _ Ws => exMom c T Ws t a from funext fun n => funext (hY n)]
+  exact ⟨fun _ => Net.measurable_exMom (tfNet_reg hc) T t a, fun ht => Net.mom_limit (tfNet_reg hc) tfNet_wf ht a⟩
 
-lemma measurable_mom (t : ℕ) (a : Tag c.L c.H c.S c.O) (n : ℕ) :
-    Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => exMom c T Ws t a :=
-  Net.measurable_exMom (tfNet_reg hc) T t a
+lemma obs_f (p : Fin c.S) (o : Fin c.O) :
+    (∀ n, Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => (runW c T Ws t).f p o) ∧
+      (t ≤ T → ToConst (M := (tfNet c).nMat T) (fun _ Ws => (runW c T Ws t).f p o) (momLim c T t (.f p o))) :=
+  obs_mom hc _ fun _ Ws => (transformer_adam_executed c t Ws).2.1 p o
 
-lemma toConst_softmax {t : ℕ} (ht : t ≤ T) (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) :
-    ToConst (M := (tfNet c).nMat T) (fun _ Ws => causalSoftmaxRow p (fun j => exMom c T Ws t (.s l h p j)) q)
-      (causalSoftmaxRow p (fun j => momLim c T t (.s l h p j)) q) :=
-  toConst_comp_pi (X := fun j _ Ws => exMom c T Ws t (.s l h p j))
-    (fun _ => mom_program hc ht _) (fun s => causalSoftmaxRow p s q)
-    (AttnNet.softmaxRow_pl p q).continuous.continuousAt
+lemma obs_sc (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) :
+    (∀ n, Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => ((runW c T Ws t).fwd l).sc h p q) ∧
+      (t ≤ T → ToConst (M := (tfNet c).nMat T) (fun _ Ws => ((runW c T Ws t).fwd l).sc h p q)
+        (momLim c T t (.s l h p q))) :=
+  obs_mom hc _ fun _ Ws => (transformer_adam_executed c t Ws).2.2.1 l h p q
 
-lemma measurable_softmax (t : ℕ) (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) (n : ℕ) :
-    Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => causalSoftmaxRow p (fun j => exMom c T Ws t (.s l h p j)) q :=
-  (AttnNet.softmaxRow_pl p q).continuous.measurable.comp (measurable_pi_iff.2 fun _ => measurable_mom hc t _ n)
+lemma obs_msx (l : Fin (c.L + 1)) (p : Fin c.S) :
+    (∀ n, Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => Stab.ms ((runW c T Ws t).x l p)) ∧
+      (t ≤ T → ToConst (M := (tfNet c).nMat T) (fun _ Ws => Stab.ms ((runW c T Ws t).x l p))
+        (momLim c T t (.msx l p))) :=
+  obs_mom hc _ fun _ Ws => (transformer_adam_executed c t Ws).2.2.2.2 l p
 
-lemma f_program {t : ℕ} (ht : t ≤ T) (p : Fin c.S) (o : Fin c.O) :
-    ToConst (M := (tfNet c).nMat T) (fun _ Ws => (runW c T Ws t).f p o) (momLim c T t (.f p o)) :=
-  toConst_congr (fun _ Ws => (transformer_adam_executed c t Ws).2.1 p o) (mom_program hc ht _)
-
-lemma measurable_f (t : ℕ) (p : Fin c.S) (o : Fin c.O) (n : ℕ) :
-    Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => (runW c T Ws t).f p o :=
-  measurable_congr (Y := fun n (Ws : Idx ((tfNet c).nMat T) n → ℝ) => (runW c T Ws t).f p o)
-    (fun _ Ws => (transformer_adam_executed c t Ws).2.1 p o) (measurable_mom hc t _) n
-
-lemma sc_program {t : ℕ} (ht : t ≤ T) (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) :
-    ToConst (M := (tfNet c).nMat T) (fun _ Ws => ((runW c T Ws t).fwd l).sc h p q) (momLim c T t (.s l h p q)) :=
-  toConst_congr (fun _ Ws => (transformer_adam_executed c t Ws).2.2.1 l h p q) (mom_program hc ht _)
-
-lemma measurable_sc (t : ℕ) (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) (n : ℕ) :
-    Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => ((runW c T Ws t).fwd l).sc h p q :=
-  measurable_congr (Y := fun n (Ws : Idx ((tfNet c).nMat T) n → ℝ) => ((runW c T Ws t).fwd l).sc h p q)
-    (fun _ Ws => (transformer_adam_executed c t Ws).2.2.1 l h p q) (measurable_mom hc t _) n
-
-lemma P_program {t : ℕ} (ht : t ≤ T) (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) :
-    ToConst (M := (tfNet c).nMat T) (fun _ Ws => ((runW c T Ws t).fwd l).P h p q)
-      (causalSoftmaxRow p (fun j => momLim c T t (.s l h p j)) q) :=
-  toConst_congr (fun _ Ws => (transformer_adam_executed c t Ws).2.2.2.1 l h p q) (toConst_softmax hc ht l h p q)
-
-lemma measurable_P (t : ℕ) (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) (n : ℕ) :
-    Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => ((runW c T Ws t).fwd l).P h p q :=
-  measurable_congr (Y := fun n (Ws : Idx ((tfNet c).nMat T) n → ℝ) => ((runW c T Ws t).fwd l).P h p q)
-    (fun _ Ws => (transformer_adam_executed c t Ws).2.2.2.1 l h p q) (measurable_softmax hc t l h p q) n
-
-lemma msx_program {t : ℕ} (ht : t ≤ T) (l : Fin (c.L + 1)) (p : Fin c.S) :
-    ToConst (M := (tfNet c).nMat T) (fun _ Ws => Stab.ms ((runW c T Ws t).x l p)) (momLim c T t (.msx l p)) :=
-  toConst_congr (fun _ Ws => (transformer_adam_executed c t Ws).2.2.2.2 l p) (mom_program hc ht _)
-
-lemma measurable_msx (t : ℕ) (l : Fin (c.L + 1)) (p : Fin c.S) (n : ℕ) :
-    Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => Stab.ms ((runW c T Ws t).x l p) :=
-  measurable_congr (Y := fun n (Ws : Idx ((tfNet c).nMat T) n → ℝ) => Stab.ms ((runW c T Ws t).x l p))
-    (fun _ Ws => (transformer_adam_executed c t Ws).2.2.2.2 l p) (measurable_mom hc t _) n
+/-- The attention weights: the causal softmax of the executed scores. -/
+lemma obs_P (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) :
+    (∀ n, Measurable fun Ws : Idx ((tfNet c).nMat T) n → ℝ => ((runW c T Ws t).fwd l).P h p q) ∧
+      (t ≤ T → ToConst (M := (tfNet c).nMat T) (fun _ Ws => ((runW c T Ws t).fwd l).P h p q)
+        (causalSoftmaxRow p (fun j => momLim c T t (.s l h p j)) q)) := by
+  have hs := fun j => obs_mom hc (T := T) (t := t) (.s l h p j) fun _ _ => rfl
+  have e : ∀ n (Ws : Idx ((tfNet c).nMat T) n → ℝ), ((runW c T Ws t).fwd l).P h p q =
+      causalSoftmaxRow p (fun j => exMom c T Ws t (.s l h p j)) q :=
+    fun _ Ws => (transformer_adam_executed c t Ws).2.2.2.1 l h p q
+  refine ⟨fun n => ?_, fun ht => toConst_congr (fun _ _ => e _) (GenX.cvp_comp_vec (fun j => (hs j).2 ht)
+    (c := fun s => causalSoftmaxRow p s q) (AttnNet.softmaxRow_pl p q).continuous.continuousAt)⟩
+  rw [funext (e n)]
+  exact (AttnNet.softmaxRow_pl p q).continuous.measurable.comp (measurable_pi_iff.2 fun j => (hs j).1 n)
 
 /-! ### Field averages -/
 
@@ -148,7 +117,7 @@ lemma fld_program {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ) (hsel :
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
     ToConst (M := (tfNet c).nMat T)
       (fun n Ws => (∑ i, f fun d => (runW c T Ws (sel d).2).fld (sel d).1 i) / n) (fldLim c T sel f) :=
-  toConst_congr (fun n Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun d =>
+  toConst_congr (fun n _ Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun d =>
     (transformer_adam_executed c (sel d).2 Ws).1 _ i)))
     (Net.avg_limit (net := tfNet c) (tfNet_reg hc) tfNet_wf (sel := fun d => (fldRE (sel d).1, (sel d).2))
       (fun d => ⟨fldRE_reg _, hsel d⟩) hf)
@@ -251,33 +220,30 @@ theorem own_program (ht : t + 1 ≤ T) (g : Group c.L c.H) (p : Fin c.S) :
   have hreg := tfNet_reg hc
   cases g with
   | embed =>
-    exact toConst_congr (fun _ Ws => own_embed_eq Ws t p) (Net.vown_limit hreg tfNet_wf ht
+    exact toConst_congr (fun _ _ Ws => own_embed_eq Ws t p) (Net.vown_limit hreg tfNet_wf ht
       (fun d : Fin c.d => Vec.emb d) (rs := fun d => RE.cst (c.x p d)) fun _ => trivial)
   | mat m =>
-    exact toConst_congr (fun _ Ws => own_mat_eq Ws t m p) (Net.own_limit hreg tfNet_wf ht (ins_useTag m p))
+    exact toConst_congr (fun _ _ Ws => own_mat_eq Ws t m p) (Net.own_limit hreg tfNet_wf ht (ins_useTag m p))
   | gainA l =>
-    exact toConst_congr (fun _ Ws => own_gainA_eq Ws t l p) (Net.vown_limit hreg tfNet_wf ht
+    exact toConst_congr (fun _ _ Ws => own_gainA_eq Ws t l p) (Net.vown_limit hreg tfNet_wf ht
       (fun _ : Fin 1 => Vec.gA l) (rs := fun _ => nrm c.εN (.msx l.castSucc p) (.row (.x l.castSucc p)))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | gainM l =>
-    exact toConst_congr (fun _ Ws => own_gainM_eq Ws t l p) (Net.vown_limit hreg tfNet_wf ht
+    exact toConst_congr (fun _ _ Ws => own_gainM_eq Ws t l p) (Net.vown_limit hreg tfNet_wf ht
       (fun _ : Fin 1 => Vec.gM l) (rs := fun _ => nrm c.εN (.msy l p) (.row (.y l p)))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | gainF =>
-    exact toConst_congr (fun _ Ws => own_gainF_eq Ws t p) (Net.vown_limit hreg tfNet_wf ht
+    exact toConst_congr (fun _ _ Ws => own_gainF_eq Ws t p) (Net.vown_limit hreg tfNet_wf ht
       (fun _ : Fin 1 => Vec.gF) (rs := fun _ => nrm c.εN (.msx (Fin.last c.L) p) (.row (.x (Fin.last c.L) p)))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | readout =>
     have ho : ∀ o : Fin c.O, ToConst (M := (tfNet c).nMat T)
         (fun _ Ws => (runW c T Ws t).own (runW c T Ws (t + 1)) .readout p o)
         ((tfNet c).vownMean T (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (.z p)) t) := fun o =>
-      toConst_congr (fun _ Ws => own_readout_eq Ws t p o) (Net.vown_mean_limit hreg tfNet_wf ht
+      toConst_congr (fun _ _ Ws => own_readout_eq Ws t p o) (Net.vown_mean_limit hreg tfNet_wf ht
         (fun _ : Fin 1 => Vec.rd o) (rs := fun _ => RE.row (.z p)) fun _ => trivial)
-    have h := toConst_comp_pi (M := (tfNet c).nMat T) (κ := Fin c.O)
-      (X := fun o _ Ws => (runW c T Ws t).own (runW c T Ws (t + 1)) .readout p o)
-      (a := fun o => (tfNet c).vownMean T (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (.z p)) t)
-      ho (fun v : Fin c.O → ℝ => (∑ o, v o ^ 2) / c.O) (continuous_meanSq c.O).continuousAt
-    exact h
+    exact GenX.cvp_comp_vec ho (c := fun v : Fin c.O → ℝ => (∑ o, v o ^ 2) / c.O)
+      (continuous_meanSq c.O).continuousAt
 
 omit hc in
 /-- A mean square of measurable coordinates is measurable. -/
@@ -340,8 +306,8 @@ theorem transformer_adam_limit_program (hc : Reg c) (T : ℕ) :
     ∀ {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ), (∀ d, (sel d).2 ≤ T) →
       ∀ (F : (Fin D → ℝ) → ℝ) (K : ℝ), PseudoLipschitz F K 1 → ToConst (M := (tfNet c).nMat T)
         (fun n Ws => (∑ i, F fun d => (runW c T Ws (sel d).2).fld (sel d).1 i) / n) (fldLim c T sel F) :=
-  ⟨fun _ ht => ⟨f_program hc ht, sc_program hc ht, P_program hc ht, msx_program hc ht,
-    fun ht' => own_program hc ht'⟩,
+  ⟨fun _ ht => ⟨fun p o => (obs_f hc p o).2 ht, fun l h p q => (obs_sc hc l h p q).2 ht,
+    fun l h p q => (obs_P hc l h p q).2 ht, fun l p => (obs_msx hc l p).2 ht, fun ht' => own_program hc ht'⟩,
     fun sel hsel _ _ hF => fld_program hc sel hsel hF⟩
 
 /-- **(G1) The width limit exists** (`LimitStatement`): under `Reg` only, for the executed transformer trained by the
@@ -353,10 +319,10 @@ theorem transformer_adam_limit : LimitStatement := by
   intro c hc
   refine ⟨fun t => ?_, fun {D} sel F K hF => ?_⟩
   · have h := (transformer_adam_limit_program hc (t + 1)).1 t (Nat.le_succ t)
-    refine ⟨fun p o => ⟨_, cvP_of_toConst c (t + 1) (measurable_f hc t p o) (fun _ _ => rfl) (h.1 p o)⟩,
-      fun l h' p q => ⟨_, cvP_of_toConst c (t + 1) (measurable_sc hc t l h' p q) (fun _ _ => rfl) (h.2.1 l h' p q)⟩,
-      fun l h' p q => ⟨_, cvP_of_toConst c (t + 1) (measurable_P hc t l h' p q) (fun _ _ => rfl) (h.2.2.1 l h' p q)⟩,
-      fun l p => ⟨_, cvP_of_toConst c (t + 1) (measurable_msx hc t l p) (fun _ _ => rfl) (h.2.2.2.1 l p)⟩,
+    refine ⟨fun p o => ⟨_, cvP_of_toConst c (t + 1) (obs_f hc p o).1 (fun _ _ => rfl) (h.1 p o)⟩,
+      fun l h' p q => ⟨_, cvP_of_toConst c (t + 1) (obs_sc hc l h' p q).1 (fun _ _ => rfl) (h.2.1 l h' p q)⟩,
+      fun l h' p q => ⟨_, cvP_of_toConst c (t + 1) (obs_P hc l h' p q).1 (fun _ _ => rfl) (h.2.2.1 l h' p q)⟩,
+      fun l p => ⟨_, cvP_of_toConst c (t + 1) (obs_msx hc l p).1 (fun _ _ => rfl) (h.2.2.2.1 l p)⟩,
       fun g p => ⟨_, cvP_of_toConst c (t + 1) (measurable_own hc g p) (fun _ _ => rfl)
         (h.2.2.2.2 le_rfl g p)⟩⟩
   · have hT : ∀ d, (sel d).2 ≤ univ.sup fun k => (sel k).2 := fun d =>

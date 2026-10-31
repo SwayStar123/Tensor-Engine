@@ -1,7 +1,7 @@
-/- The forward half of the executed identity (plan §4 T3): at any matrices W and vector parameters w that agree with the
-   network's weights V (`Agree`), every forward row, moment and field of the AdamNet `tfNet c` read at width n is the
-   `Net.lean` quantity (`fwdBlock` by rank order inside a block, `fwd` by induction on the stream). The generic
-   `Net.reW_*` lemmas unfold a row expression read at width n. -/
+/- The forward half of the executed identity (`ExecEq.lean`): at any matrices W and vector parameters w that agree
+   with the network's weights V (`Agree`), every forward row, moment and field of the AdamNet `tfNet c` read at width
+   n is the `Net.lean` quantity (`fwdBlock` by rank order inside a block, `fwd` by induction on the stream). The
+   generic `Net.reW_*` lemmas unfold a row expression read at width n. -/
 import TensorEngine.Proofs.Transformer.Spec
 import TensorEngine.Proofs.Transformer.Net
 
@@ -30,14 +30,10 @@ lemma reW_sum3 (e₁ e₂ e₃ : RE Tag Vec) (i : Fin n) :
 lemma reW_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : RE Tag Vec) (i : Fin n) :
     net.reW W w (.scl σ ms e) i = σ (fun j => net.momW W w (ms j)) * net.reW W w e i := rfl
 
-lemma reW_lip (g : ℝ → ℝ) (e : RE Tag Vec) (i : Fin n) : net.reW W w (.lip g e) i = g (net.reW W w e i) := rfl
-
 lemma reW_bmul (g : ℝ → ℝ) (e e' : RE Tag Vec) (i : Fin n) :
     net.reW W w (.bmul g e e') i = g (net.reW W w e i) * net.reW W w e' i := rfl
 
 lemma reW_vmul (v : Vec) (e : RE Tag Vec) (i : Fin n) : net.reW W w (.vmul v e) i = w v i * net.reW W w e i := rfl
-
-lemma reW_vpar (v : Vec) (i : Fin n) : net.reW W w (.vpar v) i = w v i := rfl
 
 lemma reW_cst (r : ℝ) (i : Fin n) : net.reW W w (.cst r) i = r := rfl
 
@@ -76,15 +72,9 @@ open AdamNet Ops
 
 variable {c : Cfg} {n : ℕ}
 
-/-- The width-n weights of the network with the IR's matrices W and vector parameters w. -/
-def Weights.ofIR (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) : Weights c n :=
-  ⟨fun i a => w (.emb a) i, W, fun l => w (.gA l), fun l => w (.gM l), w .gF, fun o => w (.rd o)⟩
-
 namespace Weights
 
 variable (V : Weights c n)
-
-lemma x_zero : V.x 0 = fun p => linear 1 V.E (c.x p) := rfl
 
 lemma x_succ (l : Fin c.L) : V.x l.succ = (V.fwd l).out := rfl
 

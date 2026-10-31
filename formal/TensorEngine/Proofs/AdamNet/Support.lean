@@ -214,9 +214,6 @@ lemma reR_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e :
 
 lemma reR_lip (g : ℝ → ℝ) (e : RE Tag Vec) : net.reR u z t (.lip g e) = g (net.reR u z t e) := rfl
 
-lemma reR_bmul (g : ℝ → ℝ) (e e' : RE Tag Vec) :
-    net.reR u z t (.bmul g e e') = g (net.reR u z t e) * net.reR u z t e' := rfl
-
 lemma reR_vmul (v : Vec) (e : RE Tag Vec) : net.reR u z t (.vmul v e) = net.vparR u z v t * net.reR u z t e := rfl
 
 lemma reR_vpar (v : Vec) : net.reR u z t (.vpar v) = net.vparR u z v t := rfl
@@ -472,11 +469,6 @@ theorem integral_vslot_mul_reR0 (hreg : net.Reg) (hO : net.OuterPL Of) (hz : net
   obtain ⟨L, p, hpl⟩ := pl_reR0 hreg hO hreg_e
   refine integral_coord_mul_eq_zero _ hpl fun ξ x => reR0_indep hz v hP hDt hDc hZo he heV fun j hj => ?_
   rw [Function.update_of_ne (fun h => hj (congrArg Fin.val h))]
-
-omit [Fintype Mat] in
-lemma lab_vslot_lt {j : ℕ} (h : j < Fintype.card Vec) : net.lab j = none := by
-  unfold lab
-  simp only [show ¬ Fintype.card Vec ≤ j by omega, ↓reduceIte]
 
 /-- **The limit G-var of a vector parameter's free init is its Gaussian coordinate** (a placeholder of input 1). -/
 lemma uStar_vslot (v : Vec) (ξ : Fin (net.K T) → ℝ) :

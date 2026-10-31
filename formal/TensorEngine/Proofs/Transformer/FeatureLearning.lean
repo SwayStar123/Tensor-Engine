@@ -1,5 +1,5 @@
 /- (G2) `FeatureLearningStatement`: the maximal update is attained below a base lr η₀ for W_O, W_down, the embedding,
-   the final gain and the readout (task 44, B6).
+   the final gain and the readout.
 
    For each group, step t < T and small η > 0 the summed limit own-update constant Σ_p `ownLim` of the scaled config is
    positive (`eventually_o_pos`, `eventually_down_pos` here; `FeatureLearningVec.lean` for the vector groups): a nonzero

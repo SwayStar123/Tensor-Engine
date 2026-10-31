@@ -9,7 +9,7 @@
    Vector parameters: Σ_d Δw_(v_d) · row_(t+1)(r_d) is a row functional (`vownQ`, `vown_eq`) with limit mean square
    `vownStar` and mean `vownMean`. With r_d = c_d (constant) this is a linear map of the parameter change (embedding),
    with r a norm scale the gain's own update, with r the readout input the readout's. -/
-import TensorEngine.Proofs.AdamNet.Close
+import TensorEngine.Proofs.AdamNet.Consistent
 import TensorEngine.Proofs.AdamNet.ExecEq
 
 open MeasureTheory Finset

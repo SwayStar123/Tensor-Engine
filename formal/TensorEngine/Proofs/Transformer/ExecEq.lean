@@ -1,10 +1,10 @@
 /- The executed transformer of `Net.lean`, started from the IR's arrays (`irW`), is the AdamNet network `tfNet c` run
-   by `Net.exRun` (plan §4 T3). The network's Adam state is the IR's state (`State.toIR`, embedding columns and
+   by `Net.exRun`. The network's Adam state is the IR's state (`State.toIR`, embedding columns and
    readout rows as vector parameters), one step maps to one step (`toIR_step`: equal gradients from `ExecFwd` /
    `ExecBwd`, the per-group rates are the gauge lemmas of `Spec.lean`), so every step t agrees (`run_toIR`) and every
    field, moment and own update of the network is the IR's row expression (`transformer_adam_executed`,
-   `transformer_own_executed`), hence for t ≤ T the program's (`transformer_fields_program`). -/
-import TensorEngine.Proofs.AdamNet.ExecEq
+   `transformer_own_executed`). -/
+import TensorEngine.Proofs.AdamNet.Exec
 import TensorEngine.Proofs.Transformer.ExecBwd
 
 open Finset
@@ -306,20 +306,5 @@ theorem transformer_own_executed (c : Cfg) {T : ℕ} (t : ℕ) {n : ℕ} (Ws : I
     ∀ p (o : Fin c.O), (runW c T Ws t).own (runW c T Ws (t + 1)) .readout p o =
       (∑ i, (S'.w (.rd o) i - S.w (.rd o) i) * exRow c T Ws (t + 1) (.row (.z p)) i) * (1 / (n : ℝ)) :=
   own_ir (agree_runW c T t Ws) (agree_runW c T (t + 1) Ws) (fwd (agree_runW c T (t + 1) Ws))
-
-/-- The network's fields and moments after t ≤ T steps are the program's rows and events (`Net.exec_eq`). -/
-theorem transformer_fields_program (c : Cfg) {T t : ℕ} (ht : t ≤ T) {n : ℕ}
-    (Ws : Idx ((tfNet c).nMat T) n → ℝ) :
-    (∀ F i, (runW c T Ws t).fld F i =
-      (tfNet c).reR ((tfNet c).aA T Ws i) ((tfNet c).aZ T Ws i) t (fldRE F)) ∧
-    (∀ p o i, (runW c T Ws t).f p o = (tfNet c).momR ((tfNet c).aZ T Ws i) t (.f p o)) ∧
-    (∀ l h p q i, ((runW c T Ws t).fwd l).sc h p q = (tfNet c).momR ((tfNet c).aZ T Ws i) t (.s l h p q)) ∧
-    ∀ l p i, Stab.ms ((runW c T Ws t).x l p) = (tfNet c).momR ((tfNet c).aZ T Ws i) t (.msx l p) := by
-  obtain ⟨hf, hfo, hsc, -, hms⟩ := transformer_adam_executed c t Ws
-  refine ⟨fun F i => ?_, fun p o i => ?_, fun l h p q i => ?_, fun l p i => ?_⟩
-  · rw [hf, exRow, AdamNet.Net.reW_exRun tfNet_wf ht Ws]
-  · rw [hfo, exMom, (AdamNet.Net.exec_eq tfNet_wf ht Ws i).2.1]
-  · rw [hsc, exMom, (AdamNet.Net.exec_eq tfNet_wf ht Ws i).2.1]
-  · rw [hms, exMom, (AdamNet.Net.exec_eq tfNet_wf ht Ws i).2.1]
 
 end TensorEngine.Programs.Transformer

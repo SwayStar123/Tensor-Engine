@@ -4,7 +4,7 @@
    and their softmax / softmax-backward / loss-derivative images are such scalars. -/
 import TensorEngine.Proofs.Programs.InProb.Vec
 
-open MeasureTheory Finset
+open MeasureTheory Finset Filter Topology
 
 noncomputable section
 
@@ -174,5 +174,15 @@ lemma avg_mul_close {X X' Y Y' : RVec M} (hX : Close X X') (hY : Close Y Y') (hX
   have h2 := avg_mul_sq_le (X' n Ws) (fun i => Y n Ws i - Y' n Ws i)
   nlinarith [sq_nonneg ((∑ i, (X n Ws i - X' n Ws i) * Y n Ws i) / n
     - (∑ i, X' n Ws i * (Y n Ws i - Y' n Ws i)) / n)]
+
+/-- A deterministic sequence tending to 0 tends to 0 in probability. -/
+lemma toZero_det {x : ℕ → ℝ} (hx : Tendsto x atTop (𝓝 0)) : ToZero (M := M) fun n _ => x n := by
+  intro ε hε
+  have h : ∀ᶠ n in atTop, |x n| < ε := by
+    have := (tendsto_order.1 hx.abs).2 ε (by simpa using hε)
+    simpa using this
+  refine tendsto_const_nhds.congr' ?_
+  filter_upwards [h] with n hn
+  simp [not_le.2 hn]
 
 end TensorEngine.Programs.InProb

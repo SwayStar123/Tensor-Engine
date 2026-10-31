@@ -1,4 +1,4 @@
-/- W_Q, W_K and the attention pattern do not move at step 1 (plan §2.1, G3): the executed AdamNet run of the
+/- W_Q, W_K and the attention pattern do not move at step 1 (G3): the executed AdamNet run of the
    transformer (`tfNet`), by two sign flips of the frozen ideal program (`AdamNet.Parity`).
 
    (1) R → −R (the readout rows' free inits): at step 0 the forward rows and their moments are even, the outputs f and
@@ -21,17 +21,6 @@ namespace TensorEngine.Programs.Transformer
 open AdamNet GenX InProb
 
 /-! ### Sign-class helpers -/
-
-lemma exists_sign {P : SignType → Prop} : (∃ q, P q) ↔ P 0 ∨ P (-1) ∨ P 1 := by
-  refine ⟨fun ⟨q, hq⟩ => ?_, fun h => ?_⟩
-  · rcases SignType.trichotomy q with rfl | rfl | rfl
-    · exact Or.inr (Or.inl hq)
-    · exact Or.inl hq
-    · exact Or.inr (Or.inr hq)
-  · rcases h with h | h | h
-    · exact ⟨_, h⟩
-    · exact ⟨_, h⟩
-    · exact ⟨_, h⟩
 
 lemma gpar_smul (r : ℝ) (q : SignType) : GPar (fun z => r * z) q q := GPar.odd (fun x => by ring) q
 

@@ -1,13 +1,13 @@
 /- At zero learning rates an AdamNet is static (η = 0).
 
    Executed: no weight moves, so the pass, the rows and the vector parameters of step t are those of step 0
-   (`run_W_zero`, `run_w_zero`, `pass_run_zero`, `reW_run_zero`).
+   (`run_W_zero`, `run_w_zero`, `reW_run_zero`).
    Program rows (u, z) (`Static`: the output of every matrix use and every moment at step t ≤ T equal those of step 0):
    every row expression is the same at every step (`reR_static`), a gradient history is constant, so the accumulated
    Adam update of an entry is t times its first step `adS₁` (`kern_static`, Align's `adS_const_hist`).
-   Limit: the executed identity and the averaged limit (`AvgLimit`, A5's `avg_limit`) force the limit rows of the frozen
+   Limit: the executed identity and the averaged limit (`AvgLimit`, `Net.avg_limit`) force the limit rows of the frozen
    ideal program to be static a.e. (`static_ae`), and the limit event of a use at step t to be t times the step-1
-   direction `dir` a.e. (`zStar_static`), `dir` being Align's `ownVec` (`dir_fwd_eq_ownVec`, `dir_bwd_eq_ownVec`). -/
+   direction `dir` a.e. (`zStar_static`), `dir` being Align's `ownVec` for a forward use (`dir_fwd_eq_ownVec`). -/
 import TensorEngine.Proofs.AdamNet.Align
 import TensorEngine.Proofs.AdamNet.Consistent
 
@@ -51,12 +51,6 @@ theorem run_static (hn : 0 < n) (t : ℕ) :
     (net.run W₀ g t).W = (net.run W₀ g 0).W ∧ (net.run W₀ g t).w = (net.run W₀ g 0).w :=
   ⟨(run_W_zero hz W₀ g hn t).trans (run_W_zero hz W₀ g hn 0).symm,
     (run_w_zero hz W₀ g hn t).trans (run_w_zero hz W₀ g hn 0).symm⟩
-
-/-- **The forward-backward pass at step t is the pass at step 0.** -/
-theorem pass_run_zero (hn : 0 < n) (t : ℕ) :
-    net.pass (net.run W₀ g t).W (net.run W₀ g t).w = net.pass (net.run W₀ g 0).W (net.run W₀ g 0).w := by
-  obtain ⟨hW, hw⟩ := run_static hz W₀ g hn t
-  rw [hW, hw]
 
 /-- Every row expression at step t is the one at step 0. -/
 theorem reW_run_zero (hn : 0 < n) (t : ℕ) (e : RE Tag Vec) :
@@ -136,7 +130,7 @@ section Limit
 
 variable [Fintype Vec] [Fintype Mat] {net}
 
-/-- The averaged limit of the executed network at horizon T for the outer functions Of: A5's `avg_limit`
+/-- The averaged limit of the executed network at horizon T for the outer functions Of: `Net.avg_limit`
     (`Of = net.Ostar T`), the one limit fact used here. -/
 def AvgLimit (net : Net Tag Mat Vec) (T : ℕ) (Of : net.OuterFns) : Prop :=
   ∀ {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ), (∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T) →
@@ -287,17 +281,6 @@ theorem zStar_static (hcons : net.Consistent T Of) {a : Tag} {k : Mat}
     rw [oQ_bwd, kern_static hz k hξ' hξ ht hc, reR_static hz hξ' ht]
     ring
 
-/-- **The limit own-update energy at zero lr is t² times that of the step-1 direction.** -/
-theorem integral_zStar_sq (hcons : net.Consistent T Of) {a : Tag} {k : Mat}
-    {e : RE Tag Vec} {tr : Bool} (h : net.ins a = .fwd k e ∧ tr = false ∨ net.ins a = .bwd k e ∧ tr = true)
-    (ht : t ≤ T) :
-    ∫ ξ, net.zStar T Of ξ (net.slot a t) ^ 2 ∂(stdPi (net.K T)) =
-      t ^ 2 * ∫ ξ, net.dir T Of k tr e ξ ^ 2 ∂(stdPi (net.K T)) := by
-  rw [← integral_const_mul]
-  exact integral_congr_ae ((zStar_static hreg hO hz hA hcons h ht).mono fun ξ hξ => by
-    beta_reduce
-    rw [hξ, mul_pow])
-
 omit hz hA in
 /-- The step-s limit rows of finitely many regular expressions are square-integrable. -/
 lemma l2Vec_rows (s : ℕ) {P : ℕ} {f : Fin P → RE Tag Vec} (hf : ∀ p, (f p).Reg net.Bdd) :
@@ -344,18 +327,6 @@ theorem dir_fwd_eq_ownVec (k : Mat) (p : Fin (net.oP k)) (ξ : Fin (net.K T) →
   unfold dir ownVec
   simp only [Bool.false_eq_true, ↓reduceIte]
   rfl
-
-omit hreg hO hz hA in
-/-- **A transposed use on the input l_p: its step-1 direction is Align's own-update vector with the roles of L and R
-    exchanged.** -/
-theorem dir_bwd_eq_ownVec (k : Mat) (p : Fin (net.oP k)) (ξ : Fin (net.K T) → ℝ) :
-    net.dir T Of k true ((net.mgrad k).l p) ξ = ownVec (net.acfg (net.meps k)) (stdPi (net.K T))
-      (net.rowsAt T Of 0 (net.mgrad k).r) (net.rowsAt T Of 0 (net.mgrad k).l) ξ p := by
-  unfold dir ownVec
-  simp only [↓reduceIte]
-  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ' => ?_)
-  simp only [entry0, mOuterR, pairing, rowsAt]
-  simp only [mul_comm]
 
 end Limit
 

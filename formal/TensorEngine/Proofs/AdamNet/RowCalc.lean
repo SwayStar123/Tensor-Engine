@@ -1,11 +1,8 @@
 /- The row calculus of the AdamNet IR: every row expression of the program is a pseudo-Lipschitz row functional
    (`GenPL`, `Net.genPL_reR`) and is close on two programs (`RowClose`) once the rows, moments and vector parameters
-   it reads are (`Net.close_reR`, `Net.close_vparR`).
-
-   The new case against `AttentionAdam.CloseRows` is a vector parameter's update: the Adam map (bounded, Lipschitz)
-   of a sum of products of two unbounded close rows (the gain gradient), `RowsLLN.rowClose_lip_sum_mul` (from
-   `InProb.close_lip_bdd_mul`). A moment-dependent scale σ is only pseudo-Lipschitz, so closeness of σ(moments)
-   needs `SCl.vec_pl`. -/
+   it reads are (`close_eval`, `Net.close_rowVal`; the instances with the learning rate read from the events:
+   `ContRows.lean`). A moment-dependent scale σ is only pseudo-Lipschitz, so closeness of σ(moments) needs
+   `SCl.vec_pl`. -/
 import TensorEngine.Proofs.AdamNet.Exec
 import TensorEngine.Proofs.Programs.Adam.AdamMap
 import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
@@ -188,23 +185,6 @@ theorem genPL_oRow (hreg : net.Reg) (k : Mat) (tr : Bool) {e : RE Tag Vec} (he :
       simp only [oRow, Fin.append_right]
       exact genPL_reR hreg t he
 
-/-- A constant-init vector parameter stays bounded: its init and Adam's bounded updates. -/
-theorem bdd_vparR (hreg : net.Reg) {v : Vec} (hv : net.Bdd v) (t : ℕ) : ∃ B, ∀ u z, |net.vparR u z v t| ≤ B := by
-  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hv
-  choose B hB0 hB using fun s : ℕ =>
-    AdamMlp.adS_bound (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v) (s + 1)
-  refine ⟨|c| + |net.vlr v| * ∑ s : Fin t, B s, fun u z => ?_⟩
-  have hinit : net.initR u v = c := by simp only [initR, hc]
-  have hacc : |accUpd (net.acfg (net.veps v)) t (net.vOuterR u z v)| ≤ ∑ s : Fin t, B s :=
-    (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => hB s _)
-  rw [vparR_eq, hinit]
-  calc |c - net.vlr v * accUpd (net.acfg (net.veps v)) t (net.vOuterR u z v)|
-      ≤ |c| + |net.vlr v * accUpd (net.acfg (net.veps v)) t (net.vOuterR u z v)| := abs_sub _ _
-    _ ≤ _ := by
-      rw [abs_mul]
-      have := mul_le_mul_of_nonneg_left hacc (abs_nonneg (net.vlr v))
-      linarith
-
 end Net
 
 end PL
@@ -258,26 +238,6 @@ variable [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec}
 
 namespace Net
 
-/-- **A vector parameter is close** once its init and the factors of its gradient history are (the Adam map of the
-    sums of products, `RowsLLN.rowClose_lip_sum_mul`). -/
-theorem close_vparR (hreg : net.Reg) (hL : RowsLLN GenPL A' Z' U Zs) (v : Vec) (t : ℕ)
-    (hinit : RowClose A Z A' Z' fun u _ => net.initR u v)
-    (hfac : ∀ r < t, ∀ p, RowClose A Z A' Z' (fun u z => net.reR u z r ((net.vgrad v).l p)) ∧
-      RowClose A Z A' Z' (fun u z => net.reR u z r ((net.vgrad v).r p))) :
-    RowClose A Z A' Z' fun u z => net.vparR u z v t := by
-  simp only [vparR_eq, accUpd]
-  refine rowClose_sub hinit (rowClose_const_mul (rowClose_sum fun s : Fin t => ?_) _)
-  obtain ⟨L, -, hL'⟩ := hreg.adS_lip (hreg.veps v) (s + 1)
-  obtain ⟨B, -, hB⟩ := AdamMlp.adS_bound (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v) (s + 1)
-  have hr : ∀ (r : Fin (s + 1)), r.val < t := fun r => by
-    have := r.isLt
-    have := s.isLt
-    omega
-  exact hL.rowClose_lip_sum_mul (q := fun (r : Fin (s + 1)) p u z => net.reR u z r ((net.vgrad v).l p))
-    (r := fun (r : Fin (s + 1)) p u z => net.reR u z r ((net.vgrad v).r p)) (fun r p => (hfac r (hr r) p).1)
-    (fun r p => (hfac r (hr r) p).2) (fun r p => genPL_reR hreg r (hreg.vgrad v p).1)
-    (fun r p => genPL_reR hreg r (hreg.vgrad v p).2) hB hL'
-
 /-- The rows of a coordinate are close once the matrix-use outputs, the moments and the vector parameters they read
     are. -/
 lemma close_rowVal (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Zs) (t : ℕ) {r : ℕ}
@@ -316,21 +276,6 @@ lemma close_rowVal (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Z
         exact genPL_const 0
   · simp only [rowVal_of_mom hI]
     exact rowClose_const 0
-
-/-- **Row expressions are close by induction on the expression**: given the matrix-use outputs and moments of rank
-    below r and the vector parameters at step t. -/
-theorem close_reR (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Zs) (t : ℕ) {r : ℕ}
-    (hfb : ∀ b, net.N.rk b < r → RowClose A Z A' Z' fun u z => net.fbR u z t b)
-    (hmom : ∀ b, net.N.rk b < r → ∃ α α' : RV M, SCl α α' ∧ (∀ n Ws i, net.momR (Z n Ws i) t b = α n Ws) ∧
-      ∀ n Ws i, net.momR (Z' n Ws i) t b = α' n Ws)
-    (hw : ∀ v, RowClose A Z A' Z' fun u z => net.vparR u z v t) {e : RE Tag Vec} (he : e.Reg net.Bdd)
-    (hr : e.Reads fun b => net.N.rk b < r) : RowClose A Z A' Z' fun u z => net.reR u z t e :=
-  close_eval (bdd := net.Bdd) (P := fun b => net.N.rk b < r) hL
-    (ρ := fun u z => net.rowVal (net.fbR u z t) (net.momR z t) (fun v => net.vparR u z v t))
-    (μ := fun z => net.momR z t)
-    (close_rowVal hreg hwf hL t (genPL_fbR t) (genPL_vparR hreg · t) (fun _ hv => bdd_vparR hreg hv t) hfb hmom hw)
-    (genPL_rowVal hreg t (genPL_fbR t) (genPL_vparR hreg · t)) (genPL_momR t) hmom hw (genPL_vparR hreg · t)
-    (fun _ hv => bdd_vparR hreg hv t) e he hr
 
 end Net
 

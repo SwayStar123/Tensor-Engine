@@ -1,5 +1,4 @@
 /- The step-1 limit output at position 0. -/
-import TensorEngine.Proofs.AdamNet.Align
 import TensorEngine.Proofs.AttentionAdam.MomLim
 import TensorEngine.Proofs.AttentionAdam.PivotVanish
 import TensorEngine.Proofs.Programs.Adam.Pivots

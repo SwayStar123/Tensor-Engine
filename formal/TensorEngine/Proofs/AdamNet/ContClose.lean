@@ -1,13 +1,20 @@
-/- The executed AdamNet program at learning rates η_n → η₀ against the frozen ideal program at η₀ (`Close.lean` and
-   `Limit.lean` for a sequence of learning rates).
+/- The closeness induction: the executed AdamNet program at learning rates η_n → η₀ against the frozen ideal program
+   at η₀ (setting: `Close.lean`). At the constant sequence η ≡ 1 it gives the limits at fixed learning rates
+   (`Limit.lean`).
 
    At width n the executed program is that of `net.scaleLr (η n)` (`Xseq`). Its event rows carry η n at slot K, past
    the horizon (`seqZ`), the frozen program's carry η₀ (`frzZ`); the row functionals read the learning rate there
    (`rdLr`, clamped to a bound Λ of the sequence), so both programs share one family of row functionals (calculus:
-   `ContRows.lean`) and the learning rate is a pair of close random scalars (`lrScl`). The closeness induction of
-   `Limit.lean` then runs as before (`sgood_all`): every executed column, event and moment is close to the frozen one
-   at η₀. Hence the executed moments converge to the limit moments at η₀ (`mE_seq`), and so do the mean square of the
-   own-update direction of a matrix (`own_seq`) and the averages of that of vector parameters (`vdir_seq`). -/
+   `ContRows.lean`) and the learning rate is a pair of close random scalars (`lrScl`). By induction over the slots
+   (`sgood_succ`) every executed column, event and moment is close to the frozen one at η₀ (`sgood_all`): a G-var by
+   the program stability theorem `GenX.rows_close` (its input is close once the earlier columns are: `input_close_s`);
+   a use event because the executed outer average is close to the same average over the frozen rows, whose limit IS
+   the frozen event (consistency: `RowsLLN.outer_close`, `idealZ_use`); a moment because the executed one, an average
+   of products of close rows, is close to the average over the frozen rows (`avg_mul_close`), which converges to the
+   limit moment (`toConst_avgI`). Hence the executed moments converge to the limit moments at η₀ (`mE_seq`), and so
+   do the mean square of the own-update direction of a matrix (`own_seq`) and the averages of that of vector
+   parameters (`vdir_seq`). -/
+import TensorEngine.Proofs.AdamNet.Close
 import TensorEngine.Proofs.AdamNet.ContRows
 import TensorEngine.Proofs.AdamNet.Own
 import TensorEngine.Proofs.StableDegree.Domination
@@ -15,44 +22,6 @@ import TensorEngine.Proofs.StableDegree.Domination
 open MeasureTheory Finset Filter Topology
 
 noncomputable section
-
-namespace TensorEngine.Programs.InProb
-
-variable {M : ℕ}
-
-/-- A deterministic sequence tending to 0 tends to 0 in probability. -/
-lemma toZero_det {x : ℕ → ℝ} (hx : Tendsto x atTop (𝓝 0)) : ToZero (M := M) fun n _ => x n := by
-  intro ε hε
-  have h : ∀ᶠ n in atTop, |x n| < ε := by
-    have := (tendsto_order.1 hx.abs).2 ε (by simpa using hε)
-    simpa using this
-  refine tendsto_const_nhds.congr' ?_
-  filter_upwards [h] with n hn
-  simp [not_le.2 hn]
-
-end TensorEngine.Programs.InProb
-
-namespace TensorEngine.Programs.GenX
-
-open Limits (PseudoLipschitz)
-
-variable {M K : ℕ} {A Z : Rows M} {U Zs : (Fin K → ℝ) → ℕ → ℝ}
-
-/-- A row functional reading the events with entry E overwritten by c is pseudo-Lipschitz. -/
-lemma GenPL.update {q : RowFn} (hq : GenPL q) (E : ℕ) (c : ℝ) : GenPL fun u z => q u (Function.update z E c) :=
-  fun _ _ _ hU hZ => hq _ _ _ hU fun e => by
-    by_cases he : e = E
-    · subst he
-      simpa using plx_const c
-    · simpa [he] using hZ e
-
-/-- The LLN for rows survives overwriting entry E of the events by a constant. -/
-lemma RowsLLN.update (h : RowsLLN GenPL A Z U Zs) (E : ℕ) (c : ℝ) :
-    RowsLLN GenPL A (fun n Ws i => Function.update (Z n Ws i) E c) U (fun ξ => Function.update (Zs ξ) E c) :=
-  ⟨fun q hq f _ _ hf => h.lln (fun d u z => q d u (Function.update z E c)) (fun d => (hq d).update E c) f hf,
-    fun q hq => h.pb (fun u z => q u (Function.update z E c)) (hq.update E c)⟩
-
-end TensorEngine.Programs.GenX
 
 namespace TensorEngine.Programs.AdamNet
 
@@ -155,6 +124,16 @@ lemma vdirQ_putLr' {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (
   rw [hh, reR_putLr' u z ht]
 
 end Bridge
+
+omit [Fintype Mat] in
+/-- The own update of vector parameters of the scaled net is η times its direction. -/
+lemma vownQ_scaleLr {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) (u z : ℕ → ℝ) :
+    (net.scaleLr η).vownQ vs rs t u z = η * net.vdirQ vs rs t η u z := by
+  unfold vownQ vdirQ
+  rw [mul_sum]
+  refine sum_congr rfl fun d _ => ?_
+  rw [vparR_scaleLr, vparR_scaleLr, accUpd_succ]
+  ring
 
 section BridgeLr
 

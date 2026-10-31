@@ -34,10 +34,6 @@ theorem transformer_adam_witness_reg_identity_holds : transformer_adam_witness_r
   intro c hw
   exact Programs.Transformer.Witness.reg hw
 
-theorem transformer_adam_scale_lr_identity_holds : transformer_adam_scale_lr_identity := by
-  intro c η
-  exact Programs.Transformer.tfNet_scaleLr c η
-
 theorem transformer_adam_witness_gram_pos_identity_holds : transformer_adam_witness_gram_pos_identity := by
   intro c hw T
   exact Programs.Transformer.witness_gramPos hw T

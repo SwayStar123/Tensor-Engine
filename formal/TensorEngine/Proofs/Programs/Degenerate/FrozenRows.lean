@@ -40,6 +40,15 @@ lemma vec {t : ℕ} {Q : Fin t → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h :
     (hψ : PseudoLipschitz ψ L p) : GenPL fun u z => ψ fun r => Q r u z :=
   fun _ U Zs hU hZ => LocPL.comp_pl hψ (F := fun r _ v => Q r (U v) (Zs v)) fun r => h r _ U Zs hU hZ
 
+/-- A row functional reading the events with entry E overwritten by c is pseudo-Lipschitz. -/
+lemma update {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (E : ℕ) (c : ℝ) :
+    GenPL fun u z => q u (Function.update z E c) :=
+  fun _ _ _ hU hZ => hq _ _ _ hU fun e => by
+    by_cases he : e = E
+    · subst he
+      simpa using plx_const c
+    · simpa [he] using hZ e
+
 end GenPL
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)

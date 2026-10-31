@@ -1,19 +1,15 @@
 /- The infinite-width limit of T executed Adam steps of an AdamNet, for every network of the IR (the Tensor Programs
    IVb limit of `AttentionAdam.Prog.limits`, for the general IR).
 
-   The executed program is compared with the frozen ideal program (`idX`) of the consistent Lipschitz family `Ostar`
-   (`Close.lean`). By induction over the slots (`good_succ`) every executed column, event and moment is close to the
-   ideal one: a G-var by the program stability theorem `GenX.rows_close` (its input is close once the earlier columns
-   are: `input_close`); a use event because the executed outer average is close to the same average over the ideal rows,
-   which is close to its limit, which IS the ideal event (consistency: `RowsLLN.outer_close`, `idealZ_use`); a moment
-   because the executed one, an average of products of close rows, is close to the average over the ideal rows
-   (`avg_mul_close`), which converges to the limit moment (`toConst_avgI`). Then the executed network's moments
-   converge to the limit moments (`mom_limit`) and every degree-1 pseudo-Lipschitz average of the executed network's row
-   expressions converges to its expectation over the limit rows (`avg_limit`), by `exec_eq`. -/
-import TensorEngine.Proofs.AdamNet.Close
-import TensorEngine.Proofs.AdamNet.ExecEq
+   The closeness induction of `ContClose.lean` at the constant learning-rate sequence η ≡ 1 is about `net.scaleLr 1`,
+   which is `net` (`scaleLr_one`): every executed event and row expression is close to the frozen ideal one
+   (`CQ_ev`, `CQ_reR`). Hence the executed moments converge to the limit moments (`mom_limit`), every degree-1
+   pseudo-Lipschitz average of the executed row expressions to its expectation over the limit rows (`avg_limit`, by
+   `exec_eq`), and the mean squares of the own updates of a matrix and of vector parameters to `ownStar` and `vownStar`
+   (`own_limit`, `vown_limit`; the mean: `vown_mean_limit`). -/
+import TensorEngine.Proofs.AdamNet.ContClose
 
-open MeasureTheory Finset
+open MeasureTheory Finset Filter
 
 noncomputable section
 
@@ -23,166 +19,75 @@ open GenX InProb
 open Limits (PseudoLipschitz)
 
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Net Tag Mat Vec} {T : ℕ}
-  {Of : net.OuterFns}
 
 namespace Net
 
-/-- An event that is 0 on both programs is close. -/
-lemma CQ_ev_zero {e : ℕ} (h1 : ∀ n Ws (i : Fin n), net.aZ T Ws i e = 0)
-    (h2 : ∀ n Ws (i : Fin n), net.idZ T Of Ws i e = 0) : net.CQ T Of fun _ z => z e := by
-  refine close_of_eq ?_ ?_ (close_refl (M := net.nMat T) fun _ _ _ => (0 : ℝ))
-  · funext n Ws i
-    exact h1 n Ws i
-  · funext n Ws i
-    exact h2 n Ws i
+omit [Fintype Vec] [Fintype Mat] in
+lemma scaleLr_one : net.scaleLr 1 = net := by
+  cases net
+  simp only [scaleLr, one_mul]
 
-/-- A constant row functional is close. -/
-lemma CQ_const (c : ℝ) : net.CQ T Of fun _ _ => c := rowClose_const c
+omit [Fintype Vec] [Fintype Mat] in
+/-- A statement about `net.scaleLr 1` holds for `net`. -/
+lemma of_scaleLr_one {P : Net Tag Mat Vec → Prop} (h : P (net.scaleLr 1)) : P net :=
+  (scaleLr_one (net := net)) ▸ h
 
-section Ind
+omit [Fintype Tag] [Fintype Vec] [Fintype Mat] in
+lemma abs_one_le : |(1 : ℝ)| ≤ 1 := abs_one.le
 
-variable (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) (hcons : net.Consistent T Of)
-include hreg hwf hO hcons
-
-omit hcons in
-/-- The moment at the slot B < K converges to the limit moment once everything below B is close. -/
-lemma mom_succ {B : ℕ} (hB : B < net.K T) (hG : net.Good T Of B) :
-    ToZero fun n Ws => net.mE T B n Ws - net.mI T Of B n Ws := by
-  have hz : (∀ u z, net.psiR u z B = 0) → ToZero fun n Ws => net.mE T B n Ws - net.mI T Of B n Ws := fun h0 =>
-    mom_close hreg hwf hO hB (q := fun _ _ => 0) (q' := fun _ _ => 0) (fun u z => by simp [h0 u z])
-      (CQ_const 0) (CQ_const 0) (genPL_const 0) (genPL_const 0)
-  rcases hl : net.lab B with _ | ⟨a, t⟩
-  · exact hz fun u z => by simp only [psiR, hl]
-  · obtain rfl := slot_of_lab hl
-    have he := hreg.ins a
-    have hR := hwf a
-    rcases hi : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-    · exact hz fun u z => by simp only [psiR, hl, hi]
-    · exact hz fun u z => by simp only [psiR, hl, hi]
-    · exact hz fun u z => by simp only [psiR, hl, hi]
-    · rw [hi] at he hR
-      exact mom_close hreg hwf hO hB (q := fun u z => net.reR u z t e) (q' := fun u z => net.reR u z t e')
-        (fun u z => psiR_mom hi) (CQ_reR_rank hreg hwf hO hG le_rfl he.1 hR.1)
-        (CQ_reR_rank hreg hwf hO hG le_rfl he.2 hR.2) (genPL_reR hreg t he.1) (genPL_reR hreg t he.2)
-
-/-- The event at the slot B < K is close once everything below B is. -/
-lemma ev_succ {B : ℕ} (hB : B < net.K T) (hG : net.Good T Of B) : net.CQ T Of fun _ z => z B := by
-  rcases hl : net.lab B with _ | ⟨a, t⟩
-  · exact CQ_ev_zero (fun n Ws i => aZ_none Ws hwf hl i) fun n Ws i => idealZ_none hl _ _
-  · obtain rfl := slot_of_lab hl
-    have he := hreg.ins a
-    have hR := hwf a
-    rcases hi : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-    · rw [hi] at he hR
-      exact (rowsLLN hreg hO).outer_close (R := fun d u z => net.oRow k false e t u z d)
-        (fun d => genPL_oRow hreg k false he t d) (fun d => CQ_oRow hreg hwf hO hG le_rfl k false he hR d)
-        (net.oQ_regular hreg k t).1 (net.oQ_regular hreg k t).2 (fun n Ws i => aZ_fwd T Ws hwf hi i)
-        fun n Ws i => idealZ_use hcons (Or.inl ⟨hi, rfl⟩) _ _
-    · rw [hi] at he hR
-      exact (rowsLLN hreg hO).outer_close (R := fun d u z => net.oRow k true e t u z d)
-        (fun d => genPL_oRow hreg k true he t d) (fun d => CQ_oRow hreg hwf hO hG le_rfl k true he hR d)
-        (net.oQ_regular hreg k t).1 (net.oQ_regular hreg k t).2 (fun n Ws i => aZ_bwd T Ws hwf hi i)
-        fun n Ws i => idealZ_use hcons (Or.inr ⟨hi, rfl⟩) _ _
-    · exact CQ_ev_zero (fun n Ws i => aZ_row Ws hwf hi t i) fun n Ws i => idealZ_row hi t _ _
-    · exact rowClose_ev (mom_succ hreg hwf hO hB hG) (fun n Ws i => aZ_mom T Ws hwf hi i)
-        fun n Ws i => idealZ_mom hi t _ _
-
-/-- The slot B < K is close once everything below B is and its column is. -/
-lemma good_succ {B : ℕ} (hB : B < net.K T) (hG : net.Good T Of B) (hcol : net.CQ T Of fun u _ => u B) :
-    net.Good T Of (B + 1) := by
-  refine ⟨fun b hb => ?_, fun e he => ?_, fun j hj => ?_⟩
-  · rcases (show b < B ∨ b = B by omega) with h | rfl
-    · exact hG.col b h
-    · exact hcol
-  · rcases (show e < B ∨ e = B by omega) with h | rfl
-    · exact hG.ev e h
-    · exact ev_succ hreg hwf hO hcons hB hG
-  · rcases (show j < B ∨ j = B by omega) with h | rfl
-    · exact hG.mom j h
-    · exact mom_succ hreg hwf hO hB hG
-
-/-- With the columns below B close, everything below B is close. -/
-lemma good_of_cols : ∀ B ≤ net.K T, (∀ b < B, net.CQ T Of fun u _ => u b) → net.Good T Of B
-  | 0, _, _ => ⟨fun _ h => absurd h (Nat.not_lt_zero _), fun _ h => absurd h (Nat.not_lt_zero _),
-      fun _ h => absurd h (Nat.not_lt_zero _)⟩
-  | B + 1, hB, hcols => good_succ hreg hwf hO hcons (by omega)
-      (good_of_cols B (by omega) fun b hb => hcols b (by omega)) (hcols B (by omega))
-
-/-- **Every input of the executed program is close to the ideal one** once the earlier G-vars are. -/
-theorem input_close {k : ℕ} (hk : k < net.K T) (hcols : ∀ b < k, net.CQ T Of fun u _ => u b) :
-    net.CQ T Of fun u z => net.phiR u z k := by
-  have hG := good_of_cols hreg hwf hO hcons k hk.le hcols
-  have h1 : (∀ u z, net.phiR u z k = 1) → net.CQ T Of fun u z => net.phiR u z k := fun h0 => by
-    have : (fun u z => net.phiR u z k) = fun _ _ => 1 := funext fun u => funext fun z => h0 u z
-    rw [this]
-    exact CQ_const 1
-  rcases hl : net.lab k with _ | ⟨a, t⟩
-  · exact h1 fun u z => by simp only [phiR, hl]
-  · obtain rfl := slot_of_lab hl
-    have he := hreg.ins a
-    have hR := hwf a
-    rcases hi : net.ins a with ⟨k', e⟩ | ⟨k', e⟩ | e | ⟨e, e'⟩
-    · rw [hi] at he hR
-      have : (fun u z => net.phiR u z (net.slot a t)) = fun u z => net.reR u z t e :=
-        funext fun u => funext fun z => phiR_fwd hi
-      rw [this]
-      exact CQ_reR_rank hreg hwf hO hG le_rfl he hR
-    · rw [hi] at he hR
-      have : (fun u z => net.phiR u z (net.slot a t)) = fun u z => net.reR u z t e :=
-        funext fun u => funext fun z => phiR_bwd hi
-      rw [this]
-      exact CQ_reR_rank hreg hwf hO hG le_rfl he hR
-    · exact h1 fun u z => by simp only [phiR, hl, hi]
-    · exact h1 fun u z => by simp only [phiR, hl, hi]
-
-/-- **Every G-var of the executed program is close to the ideal one.** -/
-theorem gvars_close : ∀ b < net.K T, net.CQ T Of fun u _ => u b :=
-  rows_close (net.pMat T) net.pTr (fun k u z => net.phiR u z k) (fun Ws _ hk j => xin_Xexec T Ws hwf hk.le j)
-    (fun Ws _ hk j => xin_ideal Ws hwf hk j) fun _ hk hcol => input_close hreg hwf hO hcons hk hcol
-
-/-- **Everything of the executed program is close to the ideal one.** -/
-theorem good_all : net.Good T Of (net.K T) :=
-  good_of_cols hreg hwf hO hcons _ le_rfl (gvars_close hreg hwf hO hcons)
-
-end Ind
-
-/-! ### The executed network -/
-
-/-- Variables that agree for n ≥ 1 have the same limit in probability. -/
-lemma toConst_congr_pos {M : ℕ} {X X' : RV M} {c : ℝ} (h : ∀ n, 0 < n → ∀ Ws, X n Ws = X' n Ws)
-    (hX' : ToConst X' c) : ToConst X c := fun ε hε =>
-  (hX' ε hε).congr' (Filter.eventually_atTop.2 ⟨1, fun n hn => by
-    congr 1
-    ext Ws
-    simp only [Set.mem_ofPred_eq, h n hn Ws]⟩)
+/-- A row functional is close on the executed and the frozen ideal rows of `net` when, read through the learning rate
+    1 at slot K, it is close along the constant sequence η ≡ 1. -/
+lemma CQ_of_SC {q : RowFn} (q' : Net Tag Mat Vec → RowFn) (hq : ∀ u z, q u (net.putLr T 1 z) = q' (net.scaleLr 1) u z)
+    (h : net.SC T (fun _ => 1) 1 q) : net.CQ T (net.Ostar T) (q' net) :=
+  of_scaleLr_one (P := fun N => N.CQ T (N.Ostar T) (q' N))
+    (close_of_eq (funext fun _ => funext fun _ => funext fun _ => (hq _ _).symm)
+      (funext fun _ => funext fun _ => funext fun _ => (hq _ _).symm) h)
 
 variable (hreg : net.Reg) (hwf : net.WF)
 include hreg hwf
+
+/-- The closeness induction at the constant sequence η ≡ 1. -/
+lemma sgood_one : net.SGood T (fun _ => 1) 1 (net.K T) :=
+  sgood_all (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le
+
+/-- **Every executed event is close to the frozen ideal one.** -/
+theorem CQ_ev {e : ℕ} (he : e < net.K T) : net.CQ T (net.Ostar T) fun _ z => z e :=
+  CQ_of_SC (fun _ _ z => z e) (fun _ _ => putLr_lt he) ((sgood_one hreg hwf).ev e he)
+
+/-- **Every executed row expression at a step t ≤ T is close to the frozen ideal one.** -/
+theorem CQ_reR {t : ℕ} (ht : t ≤ T) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
+    net.CQ T (net.Ostar T) fun u z => net.reR u z t e :=
+  CQ_of_SC (fun N u z => N.reR u z t e) (fun u z => by
+      show (net.scaleLr (net.rdLr T 1 (net.putLr T 1 z))).reR u (net.putLr T 1 z) t e = _
+      rw [rdLr_putLr abs_one_le]
+      exact reR_putLr' u z ht e)
+    (SC_sreR_all hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (sgood_one hreg hwf) le_rfl
+      (fun b => slot_lt_K ht b) (fun v => vslot_lt_K T v) he)
 
 /-- **The executed moments converge in probability** to the limit moments, for every instruction and every step
     t ≤ T. -/
 theorem mom_limit {t : ℕ} (ht : t ≤ T) (a : Tag) :
     ToConst (M := net.nMat T) (fun _ Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
       (net.momR (net.mStar T (net.Ostar T)) t a) := by
-  have hG := good_all hreg hwf (outerPL_star T hreg) (consistent_star T hwf)
   have hexec : ∀ n (hn : 0 < n) (Ws : Idx (net.nMat T) n → ℝ),
       net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a = net.momR (net.aZ T Ws ⟨0, hn⟩) t a :=
     fun n hn Ws => (exec_eq hwf ht Ws ⟨0, hn⟩).2.1 a
   rcases hi : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-  · refine toConst_congr_pos (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
+  · refine toConst_congr (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
     · simp only [momR, hi]
     · simpa [momR, hi] using toConst_const (M := net.nMat T) 0
-  · refine toConst_congr_pos (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
+  · refine toConst_congr (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
     · simp only [momR, hi]
     · simpa [momR, hi] using toConst_const (M := net.nMat T) 0
-  · refine toConst_congr_pos (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
+  · refine toConst_congr (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
     · simp only [momR, hi]
     · simpa [momR, hi] using toConst_const (M := net.nMat T) 0
-  · refine toConst_congr_pos (X' := net.mE T (net.slot a t)) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
+  · refine toConst_congr (X' := net.mE T (net.slot a t)) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
     · simp only [momR, hi]
       exact aZ_mom T Ws hwf hi _
     · simp only [momR, hi]
-      exact ToConst.of_toZero (toConst_mI _) (hG.mom _ (slot_lt_K ht a))
+      exact of_scaleLr_one (P := fun N => ToConst (N.mE T (net.slot a t)) (N.mStar T (N.Ostar T) (net.slot a t)))
+        (mE_seq (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (slot_lt_K ht a))
 
 /-- **Every degree-1 pseudo-Lipschitz average of the executed network's row expressions converges in probability** to
     its expectation over the limit rows. -/
@@ -193,19 +98,65 @@ theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (
         net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
       (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (net.K T))) := by
-  have hO := outerPL_star T hreg
-  have hG := good_all hreg hwf hO (consistent_star T hwf)
-  have h := (rowsLLN hreg hO).avg_transfer (q := fun d u z => net.reR u z (sel d).2 (sel d).1)
-    (fun d => genPL_reR hreg _ (hsel d).1) (fun d => CQ_reR_all hreg hwf hO hG
-      (fun b => slot_lt_K (hsel d).2 b) (fun v => vslot_lt_K T v) (hsel d).1) hf
-  have e : (fun n (Ws : Idx (net.nMat T) n → ℝ) => (∑ i, f fun d =>
-      net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n) =
-      fun (n : ℕ) (Ws : Idx (net.nMat T) n → ℝ) =>
-        (∑ i, f fun d => net.reR (net.aA T Ws i) (net.aZ T Ws i) (sel d).2 (sel d).1) / n := by
-    funext n Ws
-    simp only [reW_exRun hwf (hsel _).2]
-  rw [e]
-  exact h
+  have h := (rowsLLN hreg (outerPL_star T hreg)).avg_transfer (q := fun d u z => net.reR u z (sel d).2 (sel d).1)
+    (fun d => genPL_reR hreg _ (hsel d).1) (fun d => CQ_reR hreg hwf (hsel d).2 (hsel d).1) hf
+  refine toConst_congr (fun n _ Ws => ?_) h
+  simp only [reW_exRun hwf (hsel _).2]
+
+/-- **The own-update limit.** For a forward use e of matrix k (by instruction a), the mean square of the executed own
+    update ΔW row_(t+1)(e)/√n of Adam step t + 1 converges in probability to `ownStar` (`own_seq` at η ≡ 1). -/
+theorem own_limit {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec} (ha : net.ins a = .fwd k e) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, (Ops.linear (1 / Real.sqrt n)
+        (fun i j => (net.exRun T Ws (t + 1)).W k i j - (net.exRun T Ws t).W k i j)
+        (net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w e) i) ^ 2) / n) (net.ownStar T k e t) := by
+  have h := of_scaleLr_one (P := fun N => ToConst (M := N.nMat T)
+      (fun n Ws => (∑ i, (net.mlr k * ((∑ j, N.oQL k t (N.oRow k false e (t + 1) (N.aA T Ws i) (N.aZ T Ws i))
+        (N.oRow k false e (t + 1) (N.aA T Ws j) (N.aZ T Ws j))) / n)) ^ 2) / n)
+      (∫ ξ, (net.mlr k * N.ownLim T k e t
+        (N.oRow k false e (t + 1) (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ))) ^ 2 ∂(stdPi (N.K T))))
+    (own_seq (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht ha)
+  refine toConst_congr (fun n hn Ws => ?_) h
+  refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
+  rw [own_eq hwf ht k e i]
+  ring
+
+/-- The average of a degree-1 pseudo-Lipschitz function of a vector own update converges (`vdir_seq` at η ≡ 1). -/
+lemma vown_avg {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
+    (hrs : ∀ d, (rs d).Reg net.Bdd) {f : (Fin 1 → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, f fun _ => ∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
+        net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) / n)
+      (∫ ξ, f (fun _ => net.vownQ vs rs t (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ))
+        ∂(stdPi (net.K T))) := by
+  have h := of_scaleLr_one (P := fun N => ToConst (M := N.nMat T)
+      (fun n Ws => (∑ i, f fun _ => N.vownQ vs rs t (N.aA T Ws i) (N.aZ T Ws i)) / n)
+      (∫ ξ, f (fun _ => N.vownQ vs rs t (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ)) ∂(stdPi (N.K T))))
+    (by
+      simp only [vownQ_scaleLr, one_mul]
+      exact vdir_seq (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht vs hrs hf)
+  refine toConst_congr (fun n _ Ws => ?_) h
+  simp only [vown_eq hwf ht vs rs Ws]
+
+/-- **The vector own-update limit (mean square).** The mean square over i of Σ_d Δw_(v_d) row_(t+1)(r_d), the change
+    of Adam step t + 1 of the vector parameters v_d times regular rows at the step's input, converges to `vownStar`. -/
+theorem vown_limit {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
+    (hrs : ∀ d, (rs d).Reg net.Bdd) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, (∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
+        net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) ^ 2) / n)
+      (net.vownStar T vs rs t) :=
+  vown_avg hreg hwf ht vs hrs (f := fun x => x 0 ^ 2) pl_coord_sq.choose_spec
+
+/-- **The vector own-update limit (mean).** The mean over i of Σ_d Δw_(v_d) row_(t+1)(r_d) converges to `vownMean`
+    (the readout's own update, an average over its input). -/
+theorem vown_mean_limit {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
+    (hrs : ∀ d, (rs d).Reg net.Bdd) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, ∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
+        net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) / n)
+      (net.vownMean T vs rs t) :=
+  vown_avg hreg hwf ht vs hrs (f := fun x => x 0) pl_coord_one
 
 end Net
 

@@ -1,11 +1,9 @@
-/- Adam's step-1 alignment (pure analysis).
+/- Adam's step-1 alignment (pure analysis; Adam of a constant history is its first step `adS₁`, with
+   x · adS₁ x > 0 for x ≠ 0: `Programs/Adam/Defs.lean`).
 
-   (1) Bias-corrected Adam of a constant gradient history g is g / (|g| + ε), whatever the number of steps: the
-       shipped `AdamMlp.adS` of a frozen history equals its first step `adS₁ g`.
-   (2) x · adS₁ x > 0 for x ≠ 0.
-   (3) For two independent random vectors ξ ~ μ, ξ' ~ μ' and square-integrable L(ξ), R(ξ') ∈ ℝ^P with
-       G = Σ_p L_p(ξ) R_p(ξ'):  E[adS₁(G) G] > 0 ↔ E[G²] > 0 ↔ Σ_pq E[L_p L_q] E[R_p R_q] > 0, and then the own-update
-       vector D(ξ) = E_ξ'[adS₁(G) R(ξ')] satisfies E[⟨L, D⟩] = E[adS₁(G) G] > 0, so D is not a.e. zero.
+   For two independent random vectors ξ ~ μ, ξ' ~ μ' and square-integrable L(ξ), R(ξ') ∈ ℝ^P with
+   G = Σ_p L_p(ξ) R_p(ξ'):  E[adS₁(G) G] > 0 ↔ E[G²] > 0 ↔ Σ_pq E[L_p L_q] E[R_p R_q] > 0, and then the own-update
+   vector D(ξ) = E_ξ'[adS₁(G) R(ξ')] satisfies E[⟨L, D⟩] = E[adS₁(G) G] > 0, so D is not a.e. zero.
    The laws are arbitrary probability spaces (the limit laws `stdPi k` are the instances). -/
 import Mathlib.MeasureTheory.Integral.Prod
 import TensorEngine.Proofs.Programs.Adam.Defs
@@ -15,61 +13,6 @@ open MeasureTheory Finset
 noncomputable section
 
 namespace TensorEngine.Programs.AdamNet
-
-/-! ### Adam's update of a constant history -/
-
-/-- Adam's step-1 update of the single gradient x. -/
-abbrev adS₁ (c : AdamMlp.Cfg) (x : ℝ) : ℝ := AdamMlp.adS c fun _ : Fin 1 => x
-
-/-- The Adam hyperparameters of the alignment lemmas: β ∈ [0, 1), ε > 0. -/
-structure StepReg (c : AdamMlp.Cfg) : Prop where
-  β₁_nonneg : 0 ≤ c.β₁
-  β₁_lt : c.β₁ < 1
-  β₂_nonneg : 0 ≤ c.β₂
-  β₂_lt : c.β₂ < 1
-  ε_pos : 0 < c.ε
-
-lemma ema_const (β : ℝ) (n : ℕ) (g : ℝ) : AdamMlp.ema β (fun _ : Fin n => g) = (1 - β ^ n) * g := by
-  unfold AdamMlp.ema
-  rw [← Finset.sum_mul, Fin.sum_univ_eq_sum_range (fun r => (1 - β) * β ^ (n - 1 - r)) n,
-    Finset.sum_range_reflect (fun j => (1 - β) * β ^ j) n, ← Finset.mul_sum, mul_neg_geom_sum]
-
-/-- **Adam of a constant history is its first step**: g/(|g| + ε) after any number t + 1 of equal gradients. -/
-lemma adS_const_hist (c : AdamMlp.Cfg) (h : StepReg c) (t : ℕ) (g : ℝ) :
-    AdamMlp.adS c (fun _ : Fin (t + 1) => g) = g / (|g| + c.ε) := by
-  have h1 : 1 - c.β₁ ^ (t + 1) ≠ 0 := (sub_pos.2 (pow_lt_one₀ h.β₁_nonneg h.β₁_lt t.succ_ne_zero)).ne'
-  have h2 : 1 - c.β₂ ^ (t + 1) ≠ 0 := (sub_pos.2 (pow_lt_one₀ h.β₂_nonneg h.β₂_lt t.succ_ne_zero)).ne'
-  unfold AdamMlp.adS Training.adamUpd
-  rw [ema_const c.β₁, show AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => g * g) = (1 - c.β₂ ^ (t + 1)) * (g * g) from
-    ema_const c.β₂ (t + 1) (g * g), mul_div_cancel_left₀ _ h1, mul_div_cancel_left₀ _ h2,
-    Real.sqrt_mul_self_eq_abs]
-
-lemma adS₁_eq (c : AdamMlp.Cfg) (h : StepReg c) (x : ℝ) : adS₁ c x = x / (|x| + c.ε) :=
-  adS_const_hist c h 0 x
-
-lemma abs_adS₁_le (c : AdamMlp.Cfg) (h : StepReg c) (x : ℝ) : |adS₁ c x| ≤ 1 := by
-  have hp : 0 < |x| + c.ε := add_pos_of_nonneg_of_pos (abs_nonneg x) h.ε_pos
-  rw [adS₁_eq c h, abs_div, abs_of_pos hp, div_le_one hp]
-  exact le_add_of_nonneg_right h.ε_pos.le
-
-lemma continuous_adS₁ (c : AdamMlp.Cfg) (h : StepReg c) : Continuous (adS₁ c) := by
-  have e : adS₁ c = fun x => x / (|x| + c.ε) := funext (adS₁_eq c h)
-  rw [e]
-  exact continuous_id.div (continuous_abs.add continuous_const) fun x =>
-    (add_pos_of_nonneg_of_pos (abs_nonneg x) h.ε_pos).ne'
-
-/-- **Adam's first step moves with the sign of the gradient**: x · adS₁ x > 0 for x ≠ 0. -/
-lemma mul_adS₁_pos (c : AdamMlp.Cfg) (h : StepReg c) {x : ℝ} (hx : x ≠ 0) : 0 < x * adS₁ c x := by
-  rw [adS₁_eq c h, mul_div_assoc', div_pos_iff_of_pos_right (add_pos_of_nonneg_of_pos (abs_nonneg x) h.ε_pos)]
-  exact mul_self_pos.2 hx
-
-lemma mul_adS₁_nonneg (c : AdamMlp.Cfg) (h : StepReg c) (x : ℝ) : 0 ≤ x * adS₁ c x := by
-  rcases eq_or_ne x 0 with rfl | hx
-  · rw [zero_mul]
-  · exact (mul_adS₁_pos c h hx).le
-
-lemma mul_adS₁_eq_zero_iff (c : AdamMlp.Cfg) (h : StepReg c) {x : ℝ} : x * adS₁ c x = 0 ↔ x = 0 := by
-  refine ⟨fun h0 => by_contra fun hx => (mul_adS₁_pos c h hx).ne' h0, fun hx => by rw [hx, zero_mul]⟩
 
 /-! ### The alignment identity on a product of two probability spaces -/
 

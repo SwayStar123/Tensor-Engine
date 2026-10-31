@@ -1,5 +1,5 @@
 /- The transformer's frozen limit at zero lr: which step-0 rows read the readout, and the loss gradient's correlation
-   with a readout row (plan §3.4 E, backward signal).
+   with a readout row (the backward signal).
 
    The tags `Back` (dz, dx, dh, dy, dv, dq, dk) are the step-0 rows that read the readout R; every other step-0 row
    (forward rows, transposed uses, norm moments) is independent of R's free init (`integral_rd_mul_row0`, from
@@ -101,14 +101,6 @@ lemma fwd_input (o : Fin c.O) {b : Tag c.L c.H c.S c.O} (hb : b.FwdUse) {k : Mat
   rcases h with h | h
   · cases b <;> ins_tac <;> obtain ⟨rfl, rfl⟩ := h <;> ins_tac
   · exact absurd h (not_bwd_of_fwdUse hb)
-
-lemma use_not_back {b : Tag c.L c.H c.S c.O} {k : Mat c.L c.H} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (h : (tfNet c).ins b = .fwd k e ∨ (tfNet c).ins b = .bwd k e) : ¬ b.Back := by
-  cases b
-  case x l p => cases l using Fin.cases <;> ins_tac
-  case dx l p => cases l using Fin.lastCases <;> ins_tac
-  all_goals ins_tac
-
 
 /-! ### The frozen limit rows at step 0 -/
 

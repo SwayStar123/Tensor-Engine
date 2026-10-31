@@ -1,4 +1,4 @@
-/- The network's iid law for the transformer (task 44, T5): limits of program-array observables hold under
+/- The network's iid law for the transformer: limits of program-array observables hold under
    `law c = stdG (Ent c n)`, the network's own N(0, 1) entries.
 
    * `readOff`: the network's entries read from the program's array (embedding columns and readout rows are the IR's
@@ -6,8 +6,9 @@
      disjoint coordinate sets, `Blocks.map_sel_sum_var`), and have a linear measurable section `back` (`readOff_back`).
    * `cvP_of_toConst`: a program-array limit of an observable of the network read from the array holds under `law c`
      (the observable is measurable as the program-side observable composed with `back`, then `tendsto_of_map_eq`). -/
+import TensorEngine.Proofs.AdamNet.Exec
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.Transformer.ExecEq
+import TensorEngine.Proofs.Transformer.Spec
 import TensorEngine.Proofs.Transformer.Statement
 
 open MeasureTheory Finset
@@ -28,11 +29,6 @@ def readOff (n : ℕ) (Ws : Idx ((tfNet c).nMat T) n → ℝ) : Ent c n → ℝ
   | .inl (i, a) => (tfNet c).g0 T Ws (.emb a) i
   | .inr (.inl (m, i, j)) => (tfNet c).W0 T Ws m i j
   | .inr (.inr (o, i)) => (tfNet c).g0 T Ws (.rd o) i
-
-lemma initW_readOff {n : ℕ} (Ws : Idx ((tfNet c).nMat T) n → ℝ) : initW (readOff c T n Ws) = irW c T Ws := rfl
-
-lemma netW_readOff {n : ℕ} (Ws : Idx ((tfNet c).nMat T) n → ℝ) (t : ℕ) :
-    netW (readOff c T n Ws) t = runW c T Ws t := rfl
 
 lemma measurable_readOff (n : ℕ) : Measurable (readOff c T n) := by
   refine measurable_pi_iff.2 fun k => ?_

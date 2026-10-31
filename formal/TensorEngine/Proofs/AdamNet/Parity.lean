@@ -28,6 +28,18 @@ open GenX InProb
 
 /-! ### Sign classes -/
 
+/-- A sign class is 0, −1 or 1. -/
+lemma exists_sign {P : SignType → Prop} : (∃ q, P q) ↔ P 0 ∨ P (-1) ∨ P 1 := by
+  refine ⟨fun ⟨q, hq⟩ => ?_, fun h => ?_⟩
+  · rcases SignType.trichotomy q with rfl | rfl | rfl
+    · exact Or.inr (Or.inl hq)
+    · exact Or.inl hq
+    · exact Or.inr (Or.inr hq)
+  · rcases h with h | h | h
+    · exact ⟨_, h⟩
+    · exact ⟨_, h⟩
+    · exact ⟨_, h⟩
+
 /-- The flipped value x' is s times the value x, and x = 0 when s = 0 (s = 1 even, s = −1 odd, s = 0 zero). -/
 def PRel (s : SignType) (x x' : ℝ) : Prop := x' = s * x ∧ (s = 0 → x = 0)
 
@@ -710,7 +722,7 @@ theorem own_ms_zero {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (ha : net.slo
       simp only [Ops.linear_apply, sub_mul, Finset.sum_sub_distrib]
     rw [hsub, ← h1, ← h3, h2]
     ring
-  have hev := (good_all hreg hwf (outerPL_star T hreg) (consistent_star T hwf)).ev _ (slot_lt_K ht a)
+  have hev := CQ_ev hreg hwf (slot_lt_K ht a)
   have hZ : ToZero (M := net.nMat T) fun n Ws => Stab.ms fun i => net.aZ T Ws i (net.slot a t) := by
     intro ε hε
     have h := hev ε hε

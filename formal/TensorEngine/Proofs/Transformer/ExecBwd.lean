@@ -1,9 +1,10 @@
-/- The backward half of the executed identity (plan §4 T3): under `Agree` and the forward facts, every backward row
+/- The backward half of the executed identity (`ExecEq.lean`): under `Agree` and the forward facts, every backward row
    is n times the network's gradient (`bwdBlock` per block, `bwd` by reverse induction on the stream through
    `gstream`), and n√n (matrix) resp. n (vector) times each gradient of the IR is the network's gradient
    (`mgrad_eq`, `vgrad_*`). The RMS norm backward row is `normBack_eq`. -/
 import TensorEngine.Proofs.Transformer.ExecFwd
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.OpsReal.Norm
 
 open Finset
 

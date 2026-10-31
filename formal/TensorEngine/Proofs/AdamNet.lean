@@ -59,9 +59,4 @@ theorem adam_net_small_lr_positivity_identity_holds : adam_net_small_lr_positivi
     exact ⟨fun hpos => Programs.AdamNet.Net.exists_vownStar_pos hreg hwf ht vs hrs hpos,
       fun hne => Programs.AdamNet.Net.eventually_vownMean_ne hreg hwf ht vs hrs hne⟩
 
-theorem adam_net_step0_independence_identity_holds : adam_net_step0_independence_identity := by
-  intro Tag Mat Vec _ net _ _ T Of hz v P Dt hP hDt hDc hZo e he heV
-  exact ⟨fun hξ => Programs.AdamNet.Net.reR0_indep hz v hP hDt hDc hZo he heV hξ,
-    fun hreg hO heR => Programs.AdamNet.Net.integral_vslot_mul_reR0 hreg hO hz v hP hDt hDc hZo he heV heR⟩
-
 end TensorEngine

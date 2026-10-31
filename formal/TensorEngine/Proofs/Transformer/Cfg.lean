@@ -1,8 +1,8 @@
-/- The L-layer pre-norm transformer of task 44 (plan §1.1): its hyperparameters, parameter groups, the per-group Adam
+/- The L-layer pre-norm transformer: its hyperparameters, parameter groups, the per-group Adam
    gauge and the regularity hypotheses of the width limit. The network itself is `Transformer/Net.lean`.
 
    Lean gauge of the engine's ADAM rules for `deep_transformer(qk_norm=False, scale_heads=False)` (`derive_for` +
-   `parameterize`; plan §1.2): every n × n matrix W = √n W̃ has iid N(0, 1) entries and multiplier 1/√n, the readout
+   `parameterize`): every n × n matrix W = √n W̃ has iid N(0, 1) entries and multiplier 1/√n, the readout
    R = n R̃ has iid N(0, 1) entries and multiplier 1/n, the embedding has iid N(0, 1) entries and multiplier 1, gains
    start at 1. Width-n learning rates and epsilons are `lrN` and `epsN` of the base constants `lr g`, `eps g`. -/
 import TensorEngine.Proofs.Programs.Adam.Defs
@@ -87,11 +87,14 @@ def epsN (n : ℕ) : Group c.L c.H → ℝ
 def adam (n : ℕ) (g : Group c.L c.H) : AdamMlp.Cfg :=
   ⟨c.act, c.dact, fun _ => 0, 0, c.β₁, c.β₂, c.epsN n g⟩
 
+/-- The base lrs η · r_g. -/
+def scaleLr (η : ℝ) : Cfg := { c with lr := fun g => η * c.lr g }
+
 end Cfg
 
 variable (c : Cfg)
 
-/-- The regularity hypotheses of the width limit (plan §1.3): ℓ_p' Lipschitz, act Lipschitz, act' bounded and
+/-- The regularity hypotheses of the width limit: ℓ_p' Lipschitz, act Lipschitz, act' bounded and
     Lipschitz, εN > 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, every group epsilon > 0. The lrs and c₀ are arbitrary. -/
 structure Reg : Prop where
   dl : ∀ p, ∃ K, LipschitzWith K (c.dl p)

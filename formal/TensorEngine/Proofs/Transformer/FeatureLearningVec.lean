@@ -1,4 +1,4 @@
-/- Positivity of the limit own updates of the vector groups at small base lr (task 44, B6): the embedding, the readout
+/- Positivity of the limit own updates of the vector groups at small base lr: the embedding, the readout
    and the final gain, for every step t < T.
 
    The own update of a vector parameter is entrywise (`AdamNet/VecPos.lean`): at η = 0 its direction at a limit row is
