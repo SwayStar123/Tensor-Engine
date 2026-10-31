@@ -9,7 +9,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, trace
+from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import Coherence
 from tensor_engine.claims import RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE
@@ -18,9 +18,10 @@ from tensor_engine.model_zoo.models import completep_transformer, deep_transform
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.rules import aligned_gain
 from tensor_engine.solve import evaluate
-from tests.test_liveness import window_blocks_graph
+from tests.test_liveness import at_point, built, window_blocks_graph
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -51,17 +52,30 @@ def _fading(graph, **kwargs):
 L32 = Mono.of(depth=Fraction(-3, 2))
 CLT = "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD"
 BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+EPS = " (resting on: norm eps dominance)"
+DEEP_TRANSFORMER_GAUGES = [         # (parameters, reason); `test_deep_transformer_directions_hold_on_the_executed_model`
+    (("W_down", "W_o", "W_v", "embed", "ln_attn"),
+     "the loss is invariant to 3 independent rescalings: (1) W_o by c^-1, W_v by c [in each layer]; (2) W_v by c^-1, "
+     "ln_attn by c [in each layer]; (3) W_down by c, W_o by c, embed by c [moves the stream]" + EPS),
+    (("W_k",), "the loss is invariant to rescaling W_k by c [in each layer]" + EPS),
+    (("W_q",), "the loss is invariant to rescaling W_q by c [in each layer]" + EPS),
+    (("W_up", "ln_mlp"), "the loss is invariant to rescaling W_up by c^-1, ln_mlp by c [in each layer]"),
+    (("k_norm", "q_norm"), "the loss is invariant to rescaling k_norm by c^-1, q_norm by c [in each layer]"),
+    (("ln_f", "unembed"), "the loss is invariant to rescaling ln_f by c, unembed by c^-1")]
 
 
 def test_blocks_fading_with_depth():
     """A fixed residual factor L^-3/2 with O(1) branches: the L blocks are L^-1 of the stream at init (CLT) and at most
-    L^-1/2 per step (coherent), so they vanish from the trained stream; nothing else fires but gauges. One finding per residual,
-    naming its branch's own parameters. Depth-tied blocks add coherently at init too (L^-1/2). Not fitted: the check
-    reads only each stream update's derived scales and its primitive's depth sums, no name or axis."""
-    found = [f for f in lint(deep_transformer(branch_scale=L32), sizes={"d_model": 16}) if f.kind != "gauge"]
-    assert [f.kind for f in found] == ["fading", "fading"]
-    assert [f.params for f in found] == [("W_down", "W_up", "ln_mlp"),
-                                         ("W_k", "W_o", "W_q", "W_v", "k_norm", "ln_attn", "q_norm")]
+    L^-1/2 per step (coherent), so they vanish from the trained stream. One finding per residual, naming its branch's
+    own parameters; the complete output also holds the graph's gauge directions (`DEEP_TRANSFORMER_GAUGES`). Depth-tied
+    blocks add coherently at init too (L^-1/2). Not fitted: the check reads only each stream update's derived scales
+    and its primitive's depth sums, no name or axis."""
+    found = lint(deep_transformer(branch_scale=L32), sizes={"d_model": 16})
+    assert [(f.kind, f.params) for f in found] == [
+        ("fading", ("W_down", "W_up", "ln_mlp")),
+        ("fading", ("W_k", "W_o", "W_q", "W_v", "k_norm", "ln_attn", "q_norm")),
+        *(("gauge", params) for params, _ in DEEP_TRANSFORMER_GAUGES)]
+    assert [f.reason for f in found[2:]] == [reason for _, reason in DEEP_TRANSFORMER_GAUGES]
     attn = found[1]
     assert attn.reason == ("the L blocks of residual 'res_attn' (writing 'W_o') vanish from the trained stream "
                            "'stream'")
@@ -71,11 +85,52 @@ def test_blocks_fading_with_depth():
     assert attn.fix == ("let the engine derive the factor of 'res_attn' (scale=None), or fix one at which each block's "
                         "change is Theta(1/L) of the stream's (the depth budget)")
     tied = _fading(deep_transformer(branch_scale=L32, tied_depth=True), sizes={"d_model": 16})
-    assert [f.params for f in tied] == [f.params for f in found]
+    assert [f.params for f in tied] == [f.params for f in found[:2]]
     assert [f.scaling for f in tied] == [
         "per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks L^(-1/2) at init "
         f"(coherent: depth-tied blocks) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on "
         "the ray depth=1"] * 2
+
+
+def test_deep_transformer_directions_hold_on_the_executed_model():
+    """The gauge findings of `DEEP_TRANSFORMER_GAUGES`, applied with c = 2 to the executed two-layer model in float64 at a
+    generic point and a negligible norm eps (the stated regime): a per-layer direction to layer 0's copy, any other to
+    every layer's copy, leaves the output exactly unchanged (powers of two rescale exactly); one parameter of a
+    two-parameter direction alone, or the stream-moving direction on layer 0 alone, does not."""
+    graph = deep_transformer(branch_scale=L32)
+    for op in graph.ops:
+        if op.kind == "norm":
+            op.attrs.update(eps=1e-30, default_eps=False)
+    model, init, inputs = built(graph, 0, sizes={"d_model": 16})
+    model.double()
+    inputs = {name: x.double() if x.is_floating_point() else x for name, x in inputs.items()}
+    inputs.update(at_point(model, init, inputs, 0))
+
+    def copies(name):
+        return [p for key, p in model.params.items() if key.rsplit("__", 1)[0] == name]
+
+    def output(vector, first_layer_only, only=None):
+        touched = [(p, p.detach().clone(), 2.0 ** k) for name, k in vector.items() if only in (None, name)
+                   for p in (copies(name)[:1] if first_layer_only else copies(name))]
+        with torch.no_grad():
+            for p, _, factor in touched:
+                p.mul_(factor)
+            (out,), *_ = model(None, inputs=inputs)
+            for p, original, _ in touched:
+                p.copy_(original)
+        return out
+
+    with torch.no_grad():
+        (reference,), *_ = model(None, inputs=inputs)
+    directions = [(vector, scope) for g in gauges(graph, ADAM) for vector, scope in zip(g.basis, g.scopes)]
+    assert len(directions) == 8 and {scope for _, scope in directions} == {None, LAYER, STREAM}
+    for vector, scope in directions:
+        per_layer = scope == LAYER
+        assert torch.equal(output(vector, per_layer), reference), vector
+        if scope == STREAM:
+            assert not torch.equal(output(vector, True), reference), vector
+        for name in vector if len(vector) > 1 else ():
+            assert not torch.equal(output(vector, per_layer, only=name), reference), (vector, name)
 
 
 def test_blocks_fading_with_width():
@@ -190,25 +245,60 @@ def test_dead_slices_are_reported_per_dim():
     assert dead.fix == "make reshape 'back'@0 read the entries it drops, or remove the part that only feeds them"
 
 
+def assert_directions_hold(traced, module, inputs):
+    """Every gauge direction lint reports for ``traced``, applied with c = 2 to ``module`` in float64, leaves its output
+    exactly unchanged (powers of two rescale exactly); any one parameter of a multi-parameter direction alone does not."""
+    _, whole = linting.dead(traced)
+    found = gauges(traced.graph, ADAM, ignored=whole)
+    module = module.double().eval()
+    parameters = {traced.engine_name(name): p for name, p in module.named_parameters()}
+
+    def output(vector, only=None):
+        original = {name: parameters[name].detach().clone() for name in vector}
+        with torch.no_grad():
+            for name, k in vector.items():
+                if only in (None, name):
+                    parameters[name].mul_(2.0 ** k)
+            out = module(*inputs)
+            for name, value in original.items():
+                parameters[name].copy_(value)
+        return out
+
+    with torch.no_grad():
+        reference = module(*inputs)
+    vectors = [vector for g in found for vector in g.basis]
+    assert vectors
+    for vector in vectors:
+        assert torch.equal(output(vector), reference), vector
+        for name in vector if len(vector) > 1 else ():
+            assert not torch.equal(output(vector, only=name), reference), (vector, name)
+
+
+class TwoSets(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.txt, self.img = nn.Linear(8, width, bias=False), nn.Linear(8, width, bias=False)
+        self.mlp, self.head = nn.Linear(width, width, bias=False), nn.Linear(width, 2, bias=False)
+
+    def forward(self, t, x):
+        h = torch.cat([self.txt(t), self.img(x)], 1)
+        return self.head(torch.tanh(self.mlp(h))[:, 3:])
+
+
 def test_traced_module_with_dropped_positions():
     """A traced module mixing two token sets along positions, read out only at the second set's: the first set's own
-    projection never reaches the loss (no op mixes positions), the shared ones do."""
-    class TwoSets(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.txt, self.img = nn.Linear(8, width, bias=False), nn.Linear(8, width, bias=False)
-            self.mlp, self.head = nn.Linear(width, width, bias=False), nn.Linear(width, 2, bias=False)
-
-        def forward(self, t, x):
-            h = torch.cat([self.txt(t), self.img(x)], 1)
-            return self.head(torch.tanh(self.mlp(h))[:, 3:])
-
+    projection never reaches the loss (no op mixes positions), the shared ones do. The one gauge direction: the image
+    projection against the shared map (tanh pins the map's output, and the first set's positions are cut off)."""
     traced = trace(TwoSets, lambda model: (torch.randn(2, 3, 8), torch.randn(2, 4, 8)), widths=(4, 8),
                    layouts={"t": "BTF", "x": "BTF"})
-    (dead,) = [f for f in lint(traced) if f.kind != "gauge"]
+    dead, gauge = lint(traced)
     assert dead.kind == "dead" and dead.params == ("txt.weight",)
     assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3-6] of 7 "
                            "of input 0")
+    assert gauge.kind == "gauge" and gauge.params == ("img.weight", "mlp.weight")
+    assert gauge.reason == "the loss is invariant to rescaling img.weight by c, mlp.weight by c^-1"
+    assert_directions_hold(traced, TwoSets(8), (torch.randn(2, 3, 8, dtype=torch.float64),
+                                                torch.randn(2, 4, 8, dtype=torch.float64)))
 
 
 def test_undetermined_coefficients():
@@ -409,26 +499,31 @@ def test_constant_or_dense_exposure_is_not_starved(graph):
     assert [f for f in lint(graph, sizes={"d_model": 16, **EXPERT_SIZES}) if f.kind == "starved"] == []
 
 
+class PositionTable(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.cls = nn.Parameter(torch.randn(1, 1, width))
+        self.patch = nn.Linear(8, width, bias=False)
+        self.pos = nn.Parameter(torch.randn(1, 4, width))
+        self.head = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        h = torch.cat([self.cls.expand(x.shape[0], -1, -1), self.patch(x)], 1) + self.pos
+        return self.head(h[:, 0])
+
+
 def test_fixed_position_table_runs_at_its_traced_length():
     """A CLS token and a learned table of 4 positions (CLS + 3 patches), read out at the CLS only: the trace records
     the position counts of the table's ids, so liveness executes at 4 (not an invented length that breaks the add) and
-    finds the patch projection dead (the loss reads position 0 alone) and everything else live."""
-    class Table(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.cls = nn.Parameter(torch.randn(1, 1, width))
-            self.patch = nn.Linear(8, width, bias=False)
-            self.pos = nn.Parameter(torch.randn(1, 4, width))
-            self.head = nn.Linear(width, 2, bias=False)
-
-        def forward(self, x):
-            h = torch.cat([self.cls.expand(x.shape[0], -1, -1), self.patch(x)], 1) + self.pos
-            return self.head(h[:, 0])
-
-    traced = trace(Table, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
+    finds the patch projection dead (the loss reads position 0 alone) and everything else live. The one gauge
+    direction: the CLS token and the table against the linear head."""
+    traced = trace(PositionTable, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
     assert traced.graph.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
                                              ("add_pos_ids", 1): (4, ONE)}
-    (dead,) = [f for f in lint(traced) if f.kind != "gauge"]
+    dead, gauge = lint(traced)
     assert dead.kind == "dead" and dead.params == ("patch.weight",)
     assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem_1'@0 reads only axis 1 [0] of 4 of "
                            "input 0")
+    assert gauge.kind == "gauge" and gauge.params == ("cls", "head.weight", "pos")
+    assert gauge.reason == "the loss is invariant to rescaling cls by c, head.weight by c^-1, pos by c"
+    assert_directions_hold(traced, PositionTable(8), (torch.randn(2, 3, 8, dtype=torch.float64),))
