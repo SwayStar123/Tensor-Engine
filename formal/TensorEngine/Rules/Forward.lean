@@ -4,8 +4,6 @@ import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixConvexBound
 import TensorEngine.Rules.Claims.DepthmixMean
 import TensorEngine.Rules.Claims.HyperDepthBound
-import TensorEngine.Rules.Claims.RouteForward
-import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Gen
@@ -25,18 +23,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let claim := if initCoherent op ctx.assumptions then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
     return ← claim.exponent [("size", ← need op.over "attrs[over]"), ("weight", x),
       ("x", ← nth xs 1 "xs[1]"), ("factor", ← ctxFactor ctx)]
-  if kind == "shortconv" then
-    let p ← need p "op.param"
-    let taps ← need op.kernel "attrs[kernel].size"
-    match p.sigma with
-    | none => return (← SHORTCONV_WINDOW.exponent
-        [("sigma", ← need p.grown "grown"), ("taps", taps), ("x", x)]).take 1
-    | some sigma => return (← SHORTCONV_WINDOW.exponent
-        [("sigma", sigma), ("taps", taps), ("x", x)]).drop 1
-  if kind == "route" then
-    let (weight, _) ← routeWeights op x
-    return ← ROUTE_FORWARD.exponent [("scale", ← ctxFactor ctx), ("weight", weight),
-      ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
     let k ← need (slot op xs "k") "k"

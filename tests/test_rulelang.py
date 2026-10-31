@@ -53,9 +53,10 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
 _PORTED = {"act", "add", "attend", "bias", "concat", "contract", "depth_push", "depth_read", "depth_stack", "dropout",
            "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset", "pool", "position_reduce",
-           "reshape", "residual", "rope", "scale", "sink_softmax", "sinkhorn", "softmax", "spatial_pool",
-           "spatial_transform", "stop_gradient", "stream"}
-_PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "sink_softmax"}
+           "reshape", "residual", "rope", "route", "scale", "shortconv", "sink_softmax", "sinkhorn", "softmax",
+           "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
+_PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "shortconv",
+           "sink_softmax"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
 
