@@ -150,3 +150,50 @@ def test_head_collapse_is_a_diagnostic_vanishing_read():
     assert collapse.reason == "attend 'attn' reads its head-specific score part 'scores' below its trained scale"
     assert collapse.scaling == "the read is n^(-1/2), vanishing on the ray width=1"
     assert collapse.fix.startswith("a diagnostic, not a failure")
+
+
+EXPERT_SIZES = {"experts": 8, "top": 3}         # the base sizes liveness executes
+
+
+def routed_experts_graph(growing_topk: bool, dense_scores: bool = False):
+    """3 of 8 experts and a shared expert; N grows along ``experts``, k fixed or growing with it (k/N fixed);
+    ``dense_scores``: the router's scores are also read by a dense readout."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts = g.dim("experts", base_size=8, experts=1)
+    top = g.dim("top", base_size=3, **({"experts": 1} if growing_topk else {}))
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
+    shared = g.linear(g.act(g.linear(x, ff, "shared_up"), "relu", "shared_h"), d, "shared_down")
+    routed = g.add(g.route(scores, values, experts, top, "routed"), shared, "moe")
+    if dense_scores:
+        routed = g.add(routed, g.linear(scores, d, "score_readout"), "moe_scores")
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"))
+    return g
+
+
+def test_experts_growing_with_fixed_topk_are_starved():
+    """Each member sees k/N = 3/8 of the positions, vanishing like experts^-1 when N grows with k fixed. One finding
+    for the parameters whose gradient the route selects (`route.refresh_routed_support`): the members' matrices and
+    the router, whose only reader is the route; not the shared expert, embedding or head, and not the router once
+    a dense readout reads its scores too. It reads only `parameter_exposures` (via the rules), which the route
+    primitive derives from the dims, so nothing is fitted to this graph."""
+    (starved,) = [f for f in lint(routed_experts_graph(False), sizes=EXPERT_SIZES) if f.kind == "starved"]
+    assert starved.params == ("expert_down", "expert_up", "router")
+    assert starved.reason == ("each member is updated on a fraction k/N = 3/8 of the positions at the base sizes "
+                              "(stated: balanced exposure, a load-balanced router)")
+    assert starved.scaling.startswith("the exposure is experts^-1, vanishing on the ray experts=1: a member's "
+                                      "effective batch and token count are B k/N and D k/N")
+    assert starved.fix.startswith("grow k with N (k/N fixed")
+    (dense,) = [f for f in lint(routed_experts_graph(False, dense_scores=True), sizes=EXPERT_SIZES)
+                if f.kind == "starved"]
+    assert dense.params == ("expert_down", "expert_up")
+
+
+@pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])
+def test_constant_or_dense_exposure_is_not_starved(graph):
+    """k growing with N keeps the exposure a constant 3/8 (an O(1) factor the rules carry, not a starvation), and a
+    dense graph has full exposure."""
+    assert [f for f in lint(graph, sizes={"d_model": 16, **EXPERT_SIZES}) if f.kind == "starved"] == []

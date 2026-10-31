@@ -3,8 +3,9 @@
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
-coefficients the theory leaves undetermined (`parameterize`).
+degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`),
+parameters whose data exposure vanishes with scale (`starved`: routed experts), and coefficients the theory leaves
+undetermined (`parameterize`).
 """
 from __future__ import annotations
 
@@ -12,10 +13,10 @@ from dataclasses import dataclass, fields
 
 from .assumptions import Assumptions
 from .calculus import ADAM
-from .exponents import ray_label
+from .exponents import ONE, ray_label, witness
 from .sde import Undetermined
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "starved", "undetermined")      # by severity
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_undetermined(rules)]
+             *_lazy(graph, derivation), *_starved(graph, rules),
+             *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -139,6 +141,34 @@ def _lazy(graph, derivation) -> list[Finding]:
                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
                     "so the desiderata can raise their change, or accept the lazy regime")
             for change, tensors in by_change.items()]
+
+
+def _starved(graph, rules) -> list[Finding]:
+    """Trainable parameters whose data exposure (`sde.parameter_exposures`, read from ``rules``: the parameters
+    whose gradient a route selects see a fraction k / N of the positions, all others all of them) vanishes on a ray.
+    A constant exposure below 1 is silent: the rules carry it as an O(1) constant, it does not starve with scale.
+    Derived from the exposure the route primitive computes from the dims, so nothing here is fitted to an example;
+    parameters whose uses differ in exposure make `parameterize` raise before this runs, and lint lets that surface."""
+    from .primitives.route import BALANCED_EXPOSURE
+    by_exposure: dict = {}
+    for name, rule in rules.items():
+        if graph.params[name].trainable:
+            by_exposure.setdefault(rule.exposure, []).append(name)
+    found = []
+    for exposure, names in by_exposure.items():
+        ray = witness(ONE, exposure.scale)
+        if ray is None:
+            continue
+        found.append(Finding(
+            "starved", tuple(sorted(names)),
+            f"each member is updated on a fraction k/N = {exposure.constant} of the positions at the base sizes "
+            f"(stated: {BALANCED_EXPOSURE.name}, a load-balanced router)",
+            f"the exposure is {exposure.scale}, vanishing on the ray {ray_label(ray)}: a member's effective batch and "
+            "token count are B k/N and D k/N (the batch/duration rules, `sde.schedule`), so its data per step "
+            "vanishes relative to the dense parameters",
+            "grow k with N (k/N fixed, e.g. fine-grained experts), or grow batch and tokens with N, and pass "
+            "`training=` so the rules include the exposure"))
+    return found
 
 
 def _undetermined(rules) -> list[Finding]:
