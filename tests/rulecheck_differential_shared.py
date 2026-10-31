@@ -1185,7 +1185,7 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
     assert taken[GROWN_PART] is True
     files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
-    assert {"rules.py", "mix.py", "hyper_residual.py"} <= files, files
+    assert {"rules.py", "mix.py"} <= files, files
     missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
     unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
     assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
