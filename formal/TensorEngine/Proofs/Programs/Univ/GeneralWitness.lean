@@ -1,10 +1,12 @@
-/- Non-vacuity of the universality theorem (task 41): programs with tanh nonlinearities under the uniform and
-   Rademacher entry laws (`Witnesses.lean`). -/
+/- Non-vacuity of the universality theorem (task 41): the program g⁰ = σ₀ W 1/√n, gᵏ = σₖ W tanh(gᵏ⁻¹)/√n (any
+   matrix / transpose pattern) under the uniform and Rademacher entry laws (`Witnesses.lean`). The first input is the
+   constant 1, so the G-vars are not identically 0: `limit_tanh_one` / `ms_tanh_uniform` show ms(g⁰) → σ₀². -/
 import TensorEngine.Proofs.Programs.Univ.General
 import TensorEngine.Proofs.Programs.Univ.Tanh
 import TensorEngine.Proofs.Programs.Univ.Witnesses
 
 open scoped ContDiff
+open Filter Topology
 
 noncomputable section
 
@@ -55,6 +57,22 @@ theorem limit_tanh_one (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → �
     have hθ : pg (thetaStarG mat tr σ tanhNl 1 1) 0 0 0 = |σ 0| := by
       simpa [pg, thetaStarG, growP, Fin.snoc] using hrow
     simp [zG, stG, newG, aRow, eg, Fin.snoc, hθ]
-  sorry
+  have hsq : ∀ ξ : Fin 1 → ℝ, (|σ 0| * ξ 0) ^ 2 = σ 0 ^ 2 * (ξ 0 * ξ 0) := fun ξ => by
+    rw [mul_pow, sq_abs]
+    ring
+  simp_rw [hg, hsq]
+  rw [MeasureTheory.integral_const_mul, integral_coord_mul 1 0 0]
+  simp
+
+/-- The squared first pre-activation is pseudo-Lipschitz of degree 1, so it is a test function of the theorems above. -/
+theorem pseudoLipschitz_sq_coord : ∃ L : ℝ, PseudoLipschitz (fun u : Fin 1 → ℝ => u 0 ^ 2) L 1 :=
+  ⟨_, (pseudoLipschitz_coord (0 : Fin 1)).sq⟩
+
+/-- Non-vacuity of `netsor_tanh_uniform`: ms(g⁰) = (1/n) Σᵢ (g⁰ᵢ)² tends in probability to σ₀² ≠ 0. -/
+theorem ms_tanh_uniform (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n => iidLaw (uniformLaw (√3)) M n
+      {Ws | ε ≤ |(∑ i, gvarsT mat tr σ tanhNl n 1 Ws i 0 ^ 2) / n - σ 0 ^ 2|}) atTop (𝓝 0) := by
+  obtain ⟨L, hL⟩ := pseudoLipschitz_sq_coord
+  simpa [limit_tanh_one] using netsor_tanh_uniform mat tr σ 1 (fun u => u 0 ^ 2) L 1 hL ε hε
 
 end TensorEngine.Programs.Univ
