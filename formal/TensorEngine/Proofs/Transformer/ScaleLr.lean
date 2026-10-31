@@ -1,9 +1,8 @@
 /- The base lr scale η of `Cfg.scaleLr` in the executed transformer (task 44, B6): the IR of the scaled config is the
    scaled IR (`tfNet_scaleLr`), the limit own-update constants `ownLim` are nonnegative, and a positive summed constant
    gives `ConvergesPos` under the network's own law. -/
+import TensorEngine.Proofs.AdamNet.ContRows
 import TensorEngine.Proofs.Transformer.Limit
-import TensorEngine.Proofs.Transformer.InitPos
-import TensorEngine.Proofs.AdamNet.VecPos
 
 open MeasureTheory Finset
 
@@ -17,16 +16,16 @@ variable {c : Cfg}
 
 /-- **The IR of the scaled config is the scaled IR**: only the lrs change, every group's by the factor η. -/
 theorem tfNet_scaleLr (c : Cfg) (η : ℝ) : tfNet (c.scaleLr η) = (tfNet c).scaleLr η := by
-  have h1 : ins (c.scaleLr η) = ins c := by
+  have h1 : tfIns (c.scaleLr η) = tfIns c := by
     funext a
     cases a <;> rfl
-  have h2 : mgrad (c.scaleLr η) = mgrad c := by
+  have h2 : tfMgrad (c.scaleLr η) = tfMgrad c := by
     funext a
     cases a <;> rfl
-  have h3 : vgrad (c.scaleLr η) = vgrad c := by
+  have h3 : tfVgrad (c.scaleLr η) = tfVgrad c := by
     funext a
     cases a <;> rfl
-  have h4 : veps (c.scaleLr η) = veps c := by
+  have h4 : tfVeps (c.scaleLr η) = tfVeps c := by
     funext a
     cases a <;> rfl
   have h5 : ∀ v, (c.scaleLr η).lr (Vec.group (c.scaleLr η) v) = η * c.lr (Vec.group c v) := by
@@ -40,7 +39,7 @@ theorem tfNet_scaleLr (c : Cfg) (η : ℝ) : tfNet (c.scaleLr η) = (tfNet c).sc
 
 /-- Regularity does not involve the lrs. -/
 lemma Reg.scaleLr (hc : Reg c) (η : ℝ) : Reg (c.scaleLr η) :=
-  ⟨hc.dl, hc.act, hc.dact, hc.dactB, hc.εN, hc.β₂pos, hc.β₂lt, hc.eps⟩
+  ⟨hc.dl, hc.act, hc.dact, hc.dactB, hc.εN, hc.β₁nonneg, hc.β₁lt, hc.β₂pos, hc.β₂lt, hc.eps⟩
 
 lemma ownLim_nonneg (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) : 0 ≤ ownLim c T t g p := by
   cases g with

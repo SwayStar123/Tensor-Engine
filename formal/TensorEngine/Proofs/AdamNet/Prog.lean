@@ -5,7 +5,6 @@
    the average `psiR` of a moment. `Xexec` is the program's input map, `aA` its G-vars on the arrays Ws and `aZ` its
    events. Every G-var is the executed op of its matrix on its input read from the full rows and events (`aA_col`). -/
 import TensorEngine.Proofs.AdamNet.Exec
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open Finset
 

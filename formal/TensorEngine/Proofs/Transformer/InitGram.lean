@@ -5,8 +5,9 @@
    Gram(x_l) ⪰ Gram(y_l) ⪰ ... ⪰ Gram(x_0) = token Gram = I (`gram_x`, `gram_y`). The norms scale positions by
    sN(ms) > 0, so the inputs of W_V (a_l) and W_up (b_l) are L²-independent and the pivots of their uses are nonzero
    (`pivot_v`, `pivot_up`). -/
-import TensorEngine.Proofs.Transformer.Init
+import TensorEngine.Proofs.AdamNet.SupportGram
 import TensorEngine.Proofs.Blocks.GaussLin
+import TensorEngine.Proofs.Transformer.Init
 
 open MeasureTheory Finset
 
@@ -21,7 +22,7 @@ variable {c : Cfg} (T : ℕ)
 
 /-- Unfold an instruction of the table. -/
 local macro "ins_tac" : tactic => `(tactic| (
-  simp [tfNet, ins, RE.Reads, gnorm, nrm, smul, Tag.rk, Tag.bw] at *))
+  simp [tfNet, tfIns, RE.Reads, gnorm, nrm, smul, Tag.rk, Tag.bw] at *))
 
 /-- The step-0 limit G-var of instruction b. -/
 abbrev us0 (b : Tag c.L c.H c.S c.O) (ξ : Fin ((tfNet c).K T) → ℝ) : ℝ :=
@@ -43,7 +44,7 @@ omit hz in
 lemma row0_x0 (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
     row0 c T (.row (.x 0 p)) ξ = ∑ a, c.x p a * xiV c T (.emb a) ξ := by
   have h : (tfNet c).ins (.x 0 p) = .row (.sum fun a => smul (c.x p a) (.vpar (.emb a))) := by
-    simp [tfNet, ins]
+    simp [tfNet, tfIns]
   rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, Net.reR_sum]
   refine sum_congr rfl fun a _ => ?_
   rw [smul, Net.reR_lip, ← row0, vpar0_free T rfl]
@@ -51,7 +52,7 @@ lemma row0_x0 (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
 lemma row0_xs (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
     row0 c T (.row (.x l.succ p)) ξ = row0 c T (.row (.y l p)) ξ + c.res * us0 T (.dn l p) ξ := by
   have h : (tfNet c).ins (.x l.succ p) = .row (.sum ![.row (.y l p), smul c.res (.row (.dn l p))]) := by
-    simp [tfNet, ins]
+    simp [tfNet, tfIns]
   rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, Net.reR_sum, Fin.sum_univ_two]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, smul, Net.reR_lip]
   rw [← row0, ← row0, row0_use T hz (b := .dn l p) (Or.inl rfl)]
@@ -68,7 +69,8 @@ lemma row0_y (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
 
 omit hz in
 lemma row0_a (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    row0 c T (.row (.a l p)) ξ = NormNet.sN c.εN (ms0 c T (.msx l.castSucc p)) * row0 c T (.row (.x l.castSucc p)) ξ := by
+    row0 c T (.row (.a l p)) ξ =
+      NormNet.sN c.εN (ms0 c T (.msx l.castSucc p)) * row0 c T (.row (.x l.castSucc p)) ξ := by
   have h : (tfNet c).ins (.a l p) = .row (gnorm c.εN (.gA l) (.msx l.castSucc p) (.row (.x l.castSucc p))) := rfl
   rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, gnorm, nrm, Net.reR_vmul, Net.reR_scl, vpar0_gain T (v := .gA l) rfl,
     one_mul, momR_zStar0 T rfl]
@@ -102,28 +104,28 @@ lemma fwd_down {l : Fin c.L} (h : (tfNet c).ins b = .fwd (.down l) e) : ∃ p, b
   cases b
   case x l p => cases l using Fin.cases <;> ins_tac
   case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case dn l' p => exact ⟨p, by simp_all [tfNet, ins]⟩
+  case dn l' p => exact ⟨p, by simp_all [tfNet, tfIns]⟩
   all_goals ins_tac
 
 lemma fwd_o {l : Fin c.L} {h : Fin c.H} (hb : (tfNet c).ins b = .fwd (.o l h) e) : ∃ p, b = .o l h p := by
   cases b
   case x l p => cases l using Fin.cases <;> ins_tac
   case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case o l' h' p => exact ⟨p, by simp_all [tfNet, ins]⟩
+  case o l' h' p => exact ⟨p, by simp_all [tfNet, tfIns]⟩
   all_goals ins_tac
 
 lemma fwd_v {l : Fin c.L} {h : Fin c.H} (hb : (tfNet c).ins b = .fwd (.v l h) e) : ∃ p, b = .v l h p := by
   cases b
   case x l p => cases l using Fin.cases <;> ins_tac
   case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case v l' h' p => exact ⟨p, by simp_all [tfNet, ins]⟩
+  case v l' h' p => exact ⟨p, by simp_all [tfNet, tfIns]⟩
   all_goals ins_tac
 
 lemma fwd_up {l : Fin c.L} (h : (tfNet c).ins b = .fwd (.up l) e) : ∃ p, b = .hid l p := by
   cases b
   case x l p => cases l using Fin.cases <;> ins_tac
   case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case hid l' p => exact ⟨p, by simp_all [tfNet, ins]⟩
+  case hid l' p => exact ⟨p, by simp_all [tfNet, tfIns]⟩
   all_goals ins_tac
 
 /-- Every forward use comes before every transposed use. -/

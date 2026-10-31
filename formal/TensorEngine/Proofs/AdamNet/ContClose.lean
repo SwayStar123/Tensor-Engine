@@ -521,8 +521,8 @@ theorem mE_seq {j : ℕ} (hj : j < net.K T) :
   ToConst.of_toZero (toConst_const _) ((sgood_all hreg hwf hη hΛ hΛ₀).mom j hj)
 
 /-- **The mean square of the own-update direction at learning rates η n converges** to its limit at η₀: matrix k at
-    its forward use e (by instruction a), Adam step t + 1, the executed outer average of the kernel `oQL` (the own update
-    divided by −lr). -/
+    its forward use e (by instruction a), Adam step t + 1, the executed outer average of the kernel `oQL` (the own
+    update divided by −lr). -/
 theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec} (ha : net.ins a = .fwd k e) :
     ToConst (M := net.nMat T)
       (fun n Ws => (∑ i, (net.mlr k * ((∑ j, net.oQL k t

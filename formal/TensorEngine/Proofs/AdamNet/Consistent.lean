@@ -12,8 +12,6 @@ import TensorEngine.Proofs.AdamNet.Ideal
 import TensorEngine.Proofs.Programs.Adam.OuterClose
 import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
-import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
-import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 
@@ -30,13 +28,14 @@ section Kernel
 
 /-- The accumulated Adam update of an entry whose step-r gradient is Σ_p g (r, p), g flattened by `finProdFinEquiv`. -/
 def accSum (c : AdamMlp.Cfg) (t P : ℕ) (g : Fin (t * P) → ℝ) : ℝ :=
-  ∑ s : Fin t, AdamMlp.adS c fun r : Fin (s + 1) => ∑ p : Fin P, g (finProdFinEquiv (⟨r, by omega⟩, p))
+  accUpd c t fun r => if h : r < t then ∑ p : Fin P, g (finProdFinEquiv (⟨r, h⟩, p)) else 0
 
 lemma accSum_bound {c : AdamMlp.Cfg} (hb2 : 0 < c.β₂) (hb2' : c.β₂ < 1) (hε : 0 < c.ε) (t P : ℕ) :
     ∃ B, 0 ≤ B ∧ ∀ g, |accSum c t P g| ≤ B := by
   choose B hB0 hB using fun s : ℕ => AdamMlp.adS_bound hb2 hb2' hε (c := c) (s + 1)
-  exact ⟨∑ s : Fin t, B s, sum_nonneg fun s _ => hB0 s, fun g =>
-    (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => hB s _)⟩
+  refine ⟨∑ s : Fin t, B s, sum_nonneg fun s _ => hB0 s, fun g => ?_⟩
+  unfold accSum accUpd
+  exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => hB s _)
 
 /-- The step sums of the first s + 1 steps move by at most P times the sup norm of the flattened products. -/
 lemma norm_stepSum_sub_le {t P : ℕ} (s : Fin t) (g g' : Fin (t * P) → ℝ) :
@@ -55,9 +54,11 @@ lemma accSum_lip {c : AdamMlp.Cfg} (hb2 : 0 < c.β₂) (hb2' : c.β₂ < 1) (hε
     ∃ L, 0 ≤ L ∧ ∀ g g', |accSum c t P g - accSum c t P g'| ≤ L * ‖g - g'‖ := by
   choose L hL0 hL using fun s : ℕ => AdamMlp.adS_lip hb2 hb2' hε (c := c) (s + 1)
   refine ⟨∑ s : Fin t, L s * P, sum_nonneg fun s _ => mul_nonneg (hL0 s) (Nat.cast_nonneg P), fun g g' => ?_⟩
-  unfold accSum
+  unfold accSum accUpd
   rw [← sum_sub_distrib, sum_mul]
   refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => (hL s _ _).trans ?_)
+  have hr : ∀ r : Fin (s + 1), (r : ℕ) < t := fun r => by omega
+  simp only [hr, ↓reduceDIte]
   rw [mul_assoc]
   exact mul_le_mul_of_nonneg_left (norm_stepSum_sub_le s g g') (hL0 s)
 
@@ -75,16 +76,7 @@ theorem oQ_regular (hreg : net.Reg) (k : Mat) (t : ℕ) :
   obtain ⟨L, hL0, hL⟩ := accSum_lip (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) t (net.oP k)
   have e : net.oQ k t = fun u w => accSum (net.acfg (net.meps k)) t (net.oP k)
       (fun s => u (Fin.castAdd 1 (Fin.castAdd (t * net.oP k) s)) * w (Fin.castAdd 1 (Fin.natAdd (t * net.oP k) s))) *
-        w (iC t (net.oP k)) := by
-    funext u w
-    unfold oQ accSum accUpd
-    congr 1
-    refine sum_congr rfl fun s _ => ?_
-    congr 1
-    funext r
-    have : (r : ℕ) < t := by omega
-    simp only [this, ↓reduceDIte]
-    rfl
+        w (iC t (net.oP k)) := rfl
   rw [e]
   exact ⟨⟨L, B, hL0, hB0, AdamMlp.adam_lipT _ hL0 hB0 hB hL _ _ _⟩,
     ⟨B, L, hL0, Outer.elementwise_form_regular _ hL0 hB hL _ _ _⟩⟩
@@ -343,7 +335,8 @@ lemma trim_pl {k : Mat} {t : ℕ} (c : Fin (t * net.oP k)) :
   pseudoLipschitz_coord _
 
 lemma formFam_causal (hwf : net.WF) (F F' : net.UFam) (a : Tag) (t : ℕ)
-    (hF : ∀ a' t', net.slot a' t' < net.slot a t → F a' t' = F' a' t') : net.formFam T F a t = net.formFam T F' a t := by
+    (hF : ∀ a' t', net.slot a' t' < net.slot a t → F a' t' = F' a' t') :
+    net.formFam T F a t = net.formFam T F' a t := by
   have hA : net.FamAgree (net.slot a t) (net.ofFam F) (net.ofFam F') := fun a' k' t' h' => by
     funext x
     exact congrFun (hF a' t' h') (pad x)

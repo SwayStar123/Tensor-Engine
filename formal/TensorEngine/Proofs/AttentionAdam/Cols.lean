@@ -2,7 +2,6 @@
    `Ops.linearT` with multiplier 1/√n) of its matrix on its input read from the full rows and events, and every event
    is its exact average over the rows. -/
 import TensorEngine.Proofs.AttentionAdam.Congr
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open Finset
 

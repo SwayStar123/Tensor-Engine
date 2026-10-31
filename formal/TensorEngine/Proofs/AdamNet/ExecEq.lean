@@ -4,6 +4,7 @@
    outputs of the matrix uses, the moments and the vector parameters of every step t ≤ T are the program's rows,
    events and vector parameters (`exec_eq`), hence so is every row expression (`reW_exRun`). -/
 import TensorEngine.Proofs.AdamNet.Prog
+import TensorEngine.Proofs.AttentionAdam.Step
 
 open Finset
 

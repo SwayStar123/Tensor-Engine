@@ -5,8 +5,7 @@
    `parameterize`; plan §1.2): every n × n matrix W = √n W̃ has iid N(0, 1) entries and multiplier 1/√n, the readout
    R = n R̃ has iid N(0, 1) entries and multiplier 1/n, the embedding has iid N(0, 1) entries and multiplier 1, gains
    start at 1. Width-n learning rates and epsilons are `lrN` and `epsN` of the base constants `lr g`, `eps g`. -/
-import TensorEngine.Proofs.AttentionAdam.MatrixInvariant
-import TensorEngine.Proofs.Programs.General.X.MlpDefs
+import TensorEngine.Proofs.Programs.Adam.Defs
 
 noncomputable section
 
@@ -35,7 +34,8 @@ inductive Group (L H : ℕ) : Type
 
 /-- The hyperparameters: depth L, heads H, positions S, input dimension d, outputs O, the inputs x_p, the loss
     derivatives ℓ_p' (`dl p f`, the gradient of ℓ_p at the output vector f), the activation and its derivative, the
-    base residual constant c₀ (factor c₀/L), the norm epsilon, Adam's β's and each group's base lr and epsilon. Weight decay is not modelled. -/
+    base residual constant c₀ (factor c₀/L), the norm epsilon, Adam's β's and each group's base lr and epsilon. Weight
+    decay is not modelled. -/
 structure Cfg where
   L : ℕ
   H : ℕ

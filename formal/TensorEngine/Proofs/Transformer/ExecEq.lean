@@ -4,9 +4,8 @@
    `ExecBwd`, the per-group rates are the gauge lemmas of `Spec.lean`), so every step t agrees (`run_toIR`) and every
    field, moment and own update of the network is the IR's row expression (`transformer_adam_executed`,
    `transformer_own_executed`), hence for t ≤ T the program's (`transformer_fields_program`). -/
-import TensorEngine.Proofs.Transformer.ExecBwd
-import TensorEngine.Proofs.Transformer.Statement
 import TensorEngine.Proofs.AdamNet.ExecEq
+import TensorEngine.Proofs.Transformer.ExecBwd
 
 open Finset
 

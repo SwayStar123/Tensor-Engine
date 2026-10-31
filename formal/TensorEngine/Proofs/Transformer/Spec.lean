@@ -1,26 +1,18 @@
-/- The transformer of `Transformer/Net.lean` as an AdamNet network (`tfNet`): its instructions (labels `Tag`, plan
-   §3.2), gradients, inits and per-group Adam rates. Backward rows are n times the network's loss gradients.
+/- The transformer of `Transformer/Net.lean` as an AdamNet network (`tfNet`): its instructions, gradients, inits and
+   per-group Adam rates. Backward rows are n times the network's loss gradients.
 
-   Row expressions of the ops (finite width, coordinate i):
-   * `rmsnormGain ε γ x` = γ ⊙ sN(ms) x with ms = ⟨x, x⟩_n a moment and sN(m) = 1/√(max m 0 + ε) (`NormNet.sN`,
-     Lipschitz; equal to 1/√(m + ε) at ms ≥ 0) (`gnorm`); its backward to x for the gradient g is
-     γ ⊙ g sN(ms) − x τ sN(ms)³, τ = ⟨γ ⊙ g, x⟩_n the radial moment (`normBack`);
-   * `attendMap (causalSoftmax s) V`, `attendBackV`, `contractBackA` / `B`: sums over positions of rows scaled by the
-     softmax (or its backward `sBack`) of the score moments s and the moments dP = ⟨n dA, V⟩_n = `attendBackP`;
-   * the readout f_po = ⟨R_o, z_p⟩_n (R iid N(0, 1), multiplier 1/n) and n ∂L/∂z_p = Σ_o ℓ_p'(f_p)_o R_o;
-   * the residual factor c₀/L and the embedding inputs x_pa as constant multipliers (`smul`).
-   Gradients (`Outer`): matrix W with forward use W in/√n on inputs in_p and output gradients δ_p has
-   Σ_p (n δ_p) ⊗ in_p / (n√n); a vector parameter Σ_p (n δ_p) ⊙ in_p / n (gains: in = rmsnorm; embedding column a:
-   in = x_pa; readout: n δ = ℓ_p'(f_p)_o, in = z_p).
-   Gauge: the IR's rates (matrices lr mlr/√n, eps meps/(n√n); vectors lr vlr, eps veps/n) are `Cfg.lrN` / `Cfg.epsN`
-   with the depth factor 1/L of the block epsilons in the data (`mlr_gauge` ... `veps_gauge`). -/
-import TensorEngine.Proofs.Transformer.Tags
-import TensorEngine.Proofs.Transformer.Cfg
+   Row expressions at coordinate i: `gnorm` = γ ⊙ sN(ms) x with the moment ms = ⟨x, x⟩_n (`NormNet.sN`), its backward
+   `normBack` = γ ⊙ g sN(ms) − x τ sN(ms)³ with the radial moment τ = ⟨γ ⊙ g, x⟩_n; attention is a sum over positions of
+   rows scaled by the causal softmax (or its backward `sBack`) of the score moments; the readout is f_po = ⟨R_o, z_p⟩_n;
+   the residual factor c₀/L and the embedding inputs x_pa are constant multipliers (`smul`).
+   Gradients (`Outer`): a matrix W with forward use W in/√n has Σ_p (n δ_p) ⊗ in_p / (n√n), a vector parameter
+   Σ_p (n δ_p) ⊙ in_p / n. Gauge: the IR's rates are `Cfg.lrN` / `Cfg.epsN` (`mlr_gauge` ... `veps_gauge`). -/
 import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AttentionLimit.Softmax
 import TensorEngine.Proofs.NormLimit.Scale
 import TensorEngine.Proofs.Programs.Adam.IdealPL
-import TensorEngine.OpsReal.Attention
+import TensorEngine.Proofs.Transformer.Cfg
+import TensorEngine.Proofs.Transformer.Tags
 
 open Finset
 
@@ -73,7 +65,7 @@ def Vec.group : Vec c.L c.d c.O → Group c.L c.H
   | .gF => .gainF
 
 /-- The instructions. -/
-def ins : Tag c.L c.H c.S c.O → Ins (Tag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O)
+def tfIns : Tag c.L c.H c.S c.O → Ins (Tag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O)
   | .x l p => Fin.cases (motive := fun _ => Ins (Tag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O))
       (.row (.sum fun a => smul (c.x p a) (.vpar (.emb a))))
       (fun l => .row (.sum ![.row (.y l p), smul c.res (.row (.dn l p))])) l
@@ -116,7 +108,7 @@ def ins : Tag c.L c.H c.S c.O → Ins (Tag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c
   | .rA l p => .mom (.vmul (.gA l) (.row (.da l p))) (.row (.x l.castSucc p))
 
 /-- The matrix gradients (`Weights.gradW`): Σ_p (n δ_p) ⊗ in_p. -/
-def mgrad : Mat c.L c.H → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
+def tfMgrad : Mat c.L c.H → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
   | .q l h => ⟨c.S, fun p => .row (.dq l h p), fun p => .row (.a l p)⟩
   | .k l h => ⟨c.S, fun p => .row (.dk l h p), fun p => .row (.a l p)⟩
   | .v l h => ⟨c.S, fun p => .row (.dv l h p), fun p => .row (.a l p)⟩
@@ -125,7 +117,7 @@ def mgrad : Mat c.L c.H → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
   | .down l => ⟨c.S, fun p => smul c.res (.row (.dx l.succ p)), fun p => .lip c.act (.row (.hid l p))⟩
 
 /-- The vector gradients (`State.step`): Σ_p (n δ_p) ⊙ in_p. -/
-def vgrad : Vec c.L c.d c.O → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
+def tfVgrad : Vec c.L c.d c.O → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
   | .emb a => ⟨c.S, fun p => .row (.dx 0 p), fun p => .cst (c.x p a)⟩
   | .rd o => ⟨c.S, fun p => .scl (fun u => c.dl p u o) (Tag.f p) (.cst 1), fun p => .row (.z p)⟩
   | .gA l => ⟨c.S, fun p => .row (.da l p), fun p => nrm c.εN (.msx l.castSucc p) (.row (.x l.castSucc p))⟩
@@ -133,7 +125,7 @@ def vgrad : Vec c.L c.d c.O → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
   | .gF => ⟨c.S, fun p => .row (.dz p), fun p => nrm c.εN (.msx (Fin.last c.L) p) (.row (.x (Fin.last c.L) p))⟩
 
 /-- The block groups' epsilons carry the depth factor 1/L (`Cfg.epsN`). -/
-def veps : Vec c.L c.d c.O → ℝ
+def tfVeps : Vec c.L c.d c.O → ℝ
   | .gA l => c.eps (.gainA l) / c.L
   | .gM l => c.eps (.gainM l) / c.L
   | v => c.eps (Vec.group c v)
@@ -141,9 +133,9 @@ def veps : Vec c.L c.d c.O → ℝ
 /-- The transformer as an AdamNet network: gains start at 1, embedding columns and readout rows iid N(0, 1). -/
 def tfNet : Net (Tag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O) where
   N := numbering c.L c.H c.S c.O
-  ins := ins c
-  mgrad := mgrad c
-  vgrad := vgrad c
+  ins := tfIns c
+  mgrad := tfMgrad c
+  vgrad := tfVgrad c
   vinit := fun
     | .emb _ => none
     | .rd _ => none
@@ -153,7 +145,7 @@ def tfNet : Net (Tag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O) where
   mlr := fun k => c.lr (.mat k)
   meps := fun k => c.eps (.mat k) / c.L
   vlr := fun v => c.lr (Vec.group c v)
-  veps := veps c
+  veps := tfVeps c
 
 /-! ### The gauge: the IR's width-n rates are `Cfg.lrN` / `Cfg.epsN` -/
 
@@ -168,13 +160,13 @@ lemma vlr_gauge (n : ℕ) (v : Vec c.L c.d c.O) : (tfNet c).vlr v = c.lrN n (Vec
   cases v <;> rfl
 
 lemma veps_gauge (n : ℕ) (v : Vec c.L c.d c.O) : (tfNet c).veps v / n = c.epsN n (Vec.group c v) := by
-  cases v <;> simp only [tfNet, veps, Vec.group, Cfg.epsN, div_div]
+  cases v <;> simp only [tfNet, tfVeps, Vec.group, Cfg.epsN, div_div]
 
 /-! ### Well-formedness: every instruction reads earlier ranks -/
 
 /-- Unfold the reads and ranks of an instruction, then compare ranks. -/
 local macro "wf_tac" : tactic => `(tactic| (
-  simp [tfNet, ins, Ins.Reads, RE.Reads, gnorm, normBack, nrm, smul, Tag.rk, Tag.bw, Fin.forall_fin_succ,
+  simp [tfNet, tfIns, Ins.Reads, RE.Reads, gnorm, normBack, nrm, smul, Tag.rk, Tag.bw, Fin.forall_fin_succ,
     Fin.forall_fin_add, Fin.append_left, Fin.append_right, -Fin.natAdd_eq_addNat] <;>
   (repeat' (first | intro _ | apply And.intro)) <;> (try split_ifs) <;> omega))
 
@@ -186,12 +178,6 @@ theorem tfNet_wf : (tfNet c).WF := by
   all_goals wf_tac
 
 /-! ### Regularity -/
-
-lemma lip_const_mul (r : ℝ) : Lip fun z => r * z :=
-  ⟨|r|, abs_nonneg r, fun x y => by rw [← mul_sub, abs_mul]⟩
-
-lemma lip_neg : Lip fun z : ℝ => -z :=
-  ⟨1, zero_le_one, fun x y => by rw [neg_sub_neg, abs_sub_comm, one_mul]⟩
 
 section PL
 
@@ -231,9 +217,9 @@ lemma Mat.L_pos {L H : ℕ} : Mat L H → 0 < L
 
 /-- Unfold the regularity of an instruction or gradient; every map is regular under `Reg`. -/
 local macro "reg_tac" hc:term : tactic => `(tactic| (
-  simp [tfNet, ins, mgrad, vgrad, Ins.Reg, RE.Reg, Outer.Reg, Net.Bdd, gnorm, normBack, nrm, smul, Fin.forall_fin_succ,
-    lip_const_mul, pl_sN ($hc).εN, pl_nbScale ($hc).εN, pl_softmax, pl_sBack, pl_dl $hc, ($hc).act, ($hc).dact,
-    ($hc).dactB]))
+  simp [tfNet, tfIns, tfMgrad, tfVgrad, Ins.Reg, RE.Reg, Outer.Reg, Net.Bdd, gnorm, normBack, nrm, smul,
+    Fin.forall_fin_succ, lip_const_mul, pl_sN ($hc).εN, pl_nbScale ($hc).εN, pl_softmax, pl_sBack, pl_dl $hc,
+    ($hc).act, ($hc).dact, ($hc).dactB]))
 
 theorem tfNet_reg (hc : Reg c) : (tfNet c).Reg where
   β₁nonneg := hc.β₁nonneg

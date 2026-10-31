@@ -35,7 +35,7 @@ theorem adam_net_const_history_identity_holds : adam_net_const_history_identity 
 theorem adam_net_zero_lr_static_identity_holds : adam_net_zero_lr_static_identity := by
   intro Tag Mat Vec _ net _ _ T t Of hreg hO hz hA
   exact ⟨fun ht a => Programs.AdamNet.Net.momR_mStar_static hreg hO hz hA ht a,
-    fun hcons hβ a k e tr h ht => Programs.AdamNet.Net.zStar_static hreg hO hz hA hcons hβ h ht⟩
+    fun hcons a k e tr h ht => Programs.AdamNet.Net.zStar_static hreg hO hz hA hcons h ht⟩
 
 theorem adam_net_parity_identity_holds : adam_net_parity_identity := by
   intro Tag Mat Vec _ net _ _ T fm fv ρ ρv J hreg hwf hP

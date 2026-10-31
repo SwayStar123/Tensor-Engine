@@ -7,9 +7,7 @@
    An executed moment event is the average of its summand (`mE`, `aZ_mom`), the ideal one the limit moment m*
    (`idealZ_mom`); the limit moment is the summand's expectation over the limit rows (`mStar_int`). -/
 import TensorEngine.Proofs.AdamNet.Consistent
-import TensorEngine.Proofs.AdamNet.ExecEq
 import TensorEngine.Proofs.Programs.Adam.IdealProg
-import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
 
 open MeasureTheory Finset
 

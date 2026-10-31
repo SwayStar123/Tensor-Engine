@@ -16,7 +16,6 @@
    (W_t − W_0) e_t/√n of mean square → 0 (`own_ms_zero`). -/
 import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AttentionLimit.Init
-import TensorEngine.Proofs.Programs.Adam.AdamMap
 import TensorEngine.Proofs.Programs.Adam.Traj
 
 open MeasureTheory Finset
@@ -59,24 +58,33 @@ lemma mono (h : PRel s x x') (hs : Refines s s') : PRel s' x x' := by
   · exact h
 
 lemma mul (h : PRel s x x') (h' : PRel s' y y') : PRel (s * s') (x * y) (x' * y') := by
-  refine ⟨by rw [h.1, h'.1, SignType.coe_mul]; ring, fun hs => ?_⟩
+  refine ⟨?_, fun hs => ?_⟩
+  · rw [h.1, h'.1, SignType.coe_mul]
+    ring
   rcases mul_eq_zero.1 hs with h0 | h0
   · rw [h.2 h0, zero_mul]
   · rw [h'.2 h0, mul_zero]
 
-lemma const_mul (h : PRel s x x') (c : ℝ) : PRel s (c * x) (c * x') :=
-  ⟨by rw [h.1]; ring, fun hs => by rw [h.2 hs, mul_zero]⟩
+lemma const_mul (h : PRel s x x') (c : ℝ) : PRel s (c * x) (c * x') := by
+  refine ⟨?_, fun hs => by rw [h.2 hs, mul_zero]⟩
+  rw [h.1]
+  ring
 
-lemma sub (h : PRel s x x') (h' : PRel s y y') : PRel s (x - y) (x' - y') :=
-  ⟨by rw [h.1, h'.1]; ring, fun hs => by rw [h.2 hs, h'.2 hs, sub_zero]⟩
+lemma sub (h : PRel s x x') (h' : PRel s y y') : PRel s (x - y) (x' - y') := by
+  refine ⟨?_, fun hs => by rw [h.2 hs, h'.2 hs, sub_zero]⟩
+  rw [h.1, h'.1]
+  ring
 
 lemma sum {ι : Type*} (S : Finset ι) {f f' : ι → ℝ} (h : ∀ i, PRel s (f i) (f' i)) :
-    PRel s (∑ i ∈ S, f i) (∑ i ∈ S, f' i) :=
-  ⟨by rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun i _ => (h i).1,
-    fun hs => Finset.sum_eq_zero fun i _ => (h i).2 hs⟩
+    PRel s (∑ i ∈ S, f i) (∑ i ∈ S, f' i) := by
+  refine ⟨?_, fun hs => Finset.sum_eq_zero fun i _ => (h i).2 hs⟩
+  rw [Finset.mul_sum]
+  exact Finset.sum_congr rfl fun i _ => (h i).1
 
-lemma div (h : PRel s x x') (c : ℝ) : PRel s (x / c) (x' / c) :=
-  ⟨by rw [h.1]; ring, fun hs => by rw [h.2 hs, zero_div]⟩
+lemma div (h : PRel s x x') (c : ℝ) : PRel s (x / c) (x' / c) := by
+  refine ⟨?_, fun hs => by rw [h.2 hs, zero_div]⟩
+  rw [h.1]
+  ring
 
 /-- A non-even class flips the sign. -/
 lemma neg_of_ne_one (h : PRel s x x') (hs : s ≠ 1) : x' = -x := by
@@ -92,17 +100,23 @@ lemma accUpd (c : AdamMlp.Cfg) {t : ℕ} {g g' : ℕ → ℝ} (h : ∀ r < t, PR
     PRel s (accUpd c t g) (accUpd c t g') := by
   rcases SignType.trichotomy s with rfl | rfl | rfl
   · have e : AdamNet.accUpd c t g' = -AdamNet.accUpd c t g := by
-      rw [accUpd_congr c (g' := fun r => -g r) fun r hr => by rw [(h r hr).1]; simp]
+      rw [accUpd_congr c (g' := fun r => -g r) fun r hr => by
+        rw [(h r hr).1]
+        simp]
       unfold AdamNet.accUpd
       rw [← Finset.sum_neg_distrib]
       exact Finset.sum_congr rfl fun s _ => AdamMlp.adS_neg c _
-    exact ⟨by rw [e]; simp, fun h0 => absurd h0 (by decide)⟩
+    refine ⟨?_, fun h0 => absurd h0 (by decide)⟩
+    rw [e]
+    simp
   · have h0 : ∀ g'' : ℕ → ℝ, (∀ r < t, g'' r = 0) → AdamNet.accUpd c t g'' = 0 := fun g'' hg => by
       rw [accUpd_congr c (g' := fun _ => 0) hg]
       exact Finset.sum_eq_zero fun s _ => AdamMlp.adS_zero_hist c _
     rw [h0 g fun r hr => (h r hr).eq_zero.1, h0 g' fun r hr => (h r hr).eq_zero.2]
     exact zero 0
-  · rw [accUpd_congr c (g := g') (g' := g) fun r hr => by rw [(h r hr).1]; simp]
+  · rw [accUpd_congr c (g := g') (g' := g) fun r hr => by
+      rw [(h r hr).1]
+      simp]
     exact even _
 
 end PRel
@@ -306,31 +320,13 @@ abbrev flipWs {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ) : Idx (net.nMat T) n �
 
 variable {net T fm fv}
 
-lemma matIdx_inj {k k' : Mat} (h : net.matIdx T k = net.matIdx T k') : k = k' := by
-  have h1 := congrArg Fin.val h
-  exact (Fintype.equivFin Mat).injective (Fin.ext h1)
-
-lemma freshIdx_vslot {v : Vec} : (net.freshIdx T (net.vslot v) : ℕ) = Fintype.card Mat + net.vslot v := by
-  simp only [freshIdx, min_eq_left (vslot_lt_K (net := net) T v).le]
-
-lemma freshIdx_inj {v v' : Vec} (h : net.freshIdx T (net.vslot v) = net.freshIdx T (net.vslot v')) : v = v' := by
-  have h1 := congrArg Fin.val h
-  rw [freshIdx_vslot, freshIdx_vslot] at h1
-  exact (Fintype.equivFin Vec).injective (Fin.ext (by unfold vslot at h1; omega))
-
-lemma matIdx_ne_fresh (k : Mat) (v : Vec) : net.matIdx T k ≠ net.freshIdx T (net.vslot v) := by
-  intro h
-  have h1 := congrArg Fin.val h
-  have := (Fintype.equivFin Mat k).isLt
-  rw [freshIdx_vslot] at h1
-  simp only [matIdx] at h1
-  omega
-
 lemma flipBlk_mat (k : Mat) : net.flipBlk T fm fv (net.matIdx T k) = fm k := by
   unfold flipBlk
   cases hk : fm k
   · simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, not_exists, not_and]
-    exact ⟨fun k' h => by rw [matIdx_inj h, hk]; simp, fun v h => absurd h.symm (matIdx_ne_fresh k v)⟩
+    refine ⟨fun k' h => ?_, fun v h => absurd h.symm (matIdx_ne_freshIdx k _)⟩
+    rw [matIdx_inj h, hk]
+    simp
   · simp only [Bool.or_eq_true, decide_eq_true_eq]
     exact Or.inl ⟨k, rfl, hk⟩
 
@@ -338,7 +334,9 @@ lemma flipBlk_vec (v : Vec) : net.flipBlk T fm fv (net.freshIdx T (net.vslot v))
   unfold flipBlk
   cases hv : fv v
   · simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, not_exists, not_and]
-    exact ⟨fun k h => absurd h (matIdx_ne_fresh k v), fun v' h => by rw [freshIdx_inj h, hv]; simp⟩
+    refine ⟨fun k h => absurd h (matIdx_ne_freshIdx k _), fun v' h => ?_⟩
+    rw [freshIdx_vslot_inj h, hv]
+    simp
   · simp only [Bool.or_eq_true, decide_eq_true_eq]
     exact Or.inr ⟨v, rfl, hv⟩
 
@@ -631,9 +629,13 @@ lemma claim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hV 
     exact huse (Or.inl ⟨hi, rfl⟩) hins
   · rw [hi] at hins
     exact huse (Or.inr ⟨hi, rfl⟩) hins
-  · exact ⟨fun n Ws i => by simp only [fbR, hi]; exact PRel.zero _, fun _ => by simp only [momR, hi]⟩
+  · refine ⟨fun n Ws i => ?_, fun _ => by simp only [momR, hi]⟩
+    simp only [fbR, hi]
+    exact PRel.zero _
   · rw [hi] at hins hR
-    refine ⟨fun n Ws i => by simp only [fbR, hi]; exact PRel.zero _, fun hρ => ?_⟩
+    refine ⟨fun n Ws i => ?_, fun hρ => ?_⟩
+    · simp only [fbR, hi]
+      exact PRel.zero _
     simp only [momR, hi]
     rcases hins with ⟨q, q', hq, hq', hs⟩ | ⟨-, hm⟩
     · refine toConst_odd (net.flipBlk T fm fv) (toConst_avgI hreg hwf (outerPL_star T hreg) hK) fun n Ws => ?_

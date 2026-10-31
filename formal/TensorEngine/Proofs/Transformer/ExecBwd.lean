@@ -73,11 +73,11 @@ lemma linearT_scale {m : ℕ} (k : ℝ) (A : Fin m → Fin n → ℝ) {x y : Fin
 lemma ins_dx_castSucc (l : Fin c.L) (p : Fin c.S) : (tfNet c).ins (.dx l.castSucc p) =
     .row (.sum ![.row (.dy l p), normBack c.εN (.msx l.castSucc p) (.rA l p) (.gA l) (.row (.da l p))
       (.row (.x l.castSucc p))]) := by
-  simp only [tfNet, ins, Fin.lastCases_castSucc]
+  simp only [tfNet, tfIns, Fin.lastCases_castSucc]
 
 lemma ins_dx_last (p : Fin c.S) : (tfNet c).ins (.dx (Fin.last c.L) p) =
     .row (normBack c.εN (.msx (Fin.last c.L) p) (.rF p) .gF (.row (.dz p)) (.row (.x (Fin.last c.L) p))) := by
-  simp only [tfNet, ins, Fin.lastCases_last]
+  simp only [tfNet, tfIns, Fin.lastCases_last]
 
 section Bwd
 
@@ -281,7 +281,8 @@ theorem mgrad_eq (hF : Fwd W w V) (hB : Bwd W w V) (hn : 0 < n) (k : Mat c.L c.H
     exact mOuter_eq (k := .up l) (x := (V.bwd l).dh) (y := (V.fwd l).b) (fun p i => (hB.block l).dh p i)
         (fun p j => (hF.block l).b p j) hn i j
   | down l =>
-    exact mOuter_eq (k := .down l) (x := fun p i => c.res * V.gstream l.succ p i) (y := fun p j => c.act ((V.fwd l).hid p j))
+    exact mOuter_eq (k := .down l) (x := fun p i => c.res * V.gstream l.succ p i)
+        (y := fun p j => c.act ((V.fwd l).hid p j))
         (fun (p : Fin c.S) i => by
           show c.res * ℛ (.row (.dx l.succ p)) i = _
           rw [hB.dx]

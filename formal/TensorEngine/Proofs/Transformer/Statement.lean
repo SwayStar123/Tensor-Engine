@@ -3,11 +3,10 @@
    zero Adam moments): (G1) the width limit exists, (G2) the maximal update is attained below a base lr η₀ for W_O,
    W_down, E, γ_F and R, (G3) W_Q / W_K and the attention pattern do not move at step 1. Definitions, and that the
    witness is regular (`Witness.reg`); the proofs are later items of the plan (§4). -/
-import TensorEngine.Proofs.Transformer.Net
-import TensorEngine.Proofs.Programs.Plumbing
-import TensorEngine.Proofs.Programs.Stability.Defs
-import TensorEngine.Proofs.Programs.General.X.YLogistic
 import TensorEngine.Proofs.Coefficients.ActSups
+import TensorEngine.Proofs.Programs.General.X.YLogistic
+import TensorEngine.Proofs.Programs.Stability.Defs
+import TensorEngine.Proofs.Transformer.Net
 
 open MeasureTheory
 

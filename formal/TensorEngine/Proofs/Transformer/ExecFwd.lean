@@ -99,7 +99,8 @@ lemma fwd_k (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) :
 lemma fwd_v (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) :
     (V.fwd l).v h p = linear (1 / Real.sqrt n) (V.W (.v l h)) ((V.fwd l).a p) := rfl
 
-lemma fwd_sc (l : Fin c.L) (h : Fin c.H) : (V.fwd l).sc h = contract (1 / (n : ℝ)) ((V.fwd l).q h) ((V.fwd l).k h) := rfl
+lemma fwd_sc (l : Fin c.L) (h : Fin c.H) :
+    (V.fwd l).sc h = contract (1 / (n : ℝ)) ((V.fwd l).q h) ((V.fwd l).k h) := rfl
 
 lemma fwd_P (l : Fin c.L) (h : Fin c.H) : (V.fwd l).P h = causalSoftmax ((V.fwd l).sc h) := rfl
 

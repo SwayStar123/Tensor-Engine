@@ -16,48 +16,10 @@ open MeasureTheory Finset
 
 noncomputable section
 
-namespace TensorEngine.Programs.GenX.RowsLLN
-
-open Stab InProb NonSmooth
-open Limits (PseudoLipschitz)
-
-variable {M : ℕ} {P : RowFn → Prop} {A Z A' Z' : Rows M} {K : ℕ} {U Zs : (Fin K → ℝ) → ℕ → ℝ}
-  (h : RowsLLN P A' Z' U Zs)
-include h
-
-/-- An outer average of close rows (the executed one) is close to its limit F(R'_i) at the second rows (the proof of
-    `outer_close` without the event). -/
-theorem outer_close_vec {D : ℕ} {R : Fin D → RowFn} (hRP : ∀ d, P (R d)) (hR : ∀ d, RowClose A Z A' Z' (R d))
-    {Q : (Fin D → ℝ) → (Fin D → ℝ) → ℝ} (hQ : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT Q L B)
-    (hreg : ∃ B L, 0 ≤ L ∧ Outer.Regular Q B L) :
-    Close (fun n Ws i => (∑ j, Q (fun d => R d (A n Ws i) (Z n Ws i)) (fun d => R d (A n Ws j) (Z n Ws j))) / n)
-      (fun n Ws i => Outer.outerLim (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) Q
-        (fun d => R d (A' n Ws i) (Z' n Ws i))) := by
-  obtain ⟨L, B, hL, hB, hQ⟩ := hQ
-  obtain ⟨B', L', -, hreg⟩ := hreg
-  have h1 := close_outer (R := fun n Ws i d => R d (A n Ws i) (Z n Ws i))
-    (R' := fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) hL hB hQ hR fun d => h.msBdd (hRP d)
-  obtain ⟨hmeas, hmom⟩ := integrable_sq_of_pb (Φ := fun ξ d => R d (U ξ) (Zs ξ)) fun d => h.pb _ (hRP d)
-  exact h1.trans (Outer.outer_lln (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) hmeas.aemeasurable hmom
-    (fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) (fun f Lf hf ε hε => h.lln R hRP f hf ε hε) Q hreg)
-
-/-- **Degree-1 averages of vectors close to the second rows' row functionals converge to the limit** (`avg_transfer`
-    for an arbitrary close first array). -/
-theorem avg_transfer_of_close {D : ℕ} {q : Fin D → RowFn} (hq : ∀ d, P (q d))
-    {X : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin D → ℝ}
-    (hc : ∀ d, Close (fun n Ws i => X n Ws i d) (fun n Ws i => q d (A' n Ws i) (Z' n Ws i)))
-    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (fun n Ws => (∑ i, f (X n Ws i)) / n) (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K)) :=
-  avg_limit_transfer (fun n Ws i d => q d (A' n Ws i) (Z' n Ws i)) X (fun d => msToZero_comm.1 (hc d)) _
-    (h.lln q hq (fun v => ‖v‖ ^ 2) pseudoLipschitz_normSq) hf _ (h.lln q hq f hf)
-
-end TensorEngine.Programs.GenX.RowsLLN
-
 namespace TensorEngine.Programs.AdamNet
 
 open GenX InProb Stab NonSmooth
 open Limits (PseudoLipschitz)
-
 
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] (net : Net Tag Mat Vec)
 
@@ -121,8 +83,8 @@ theorem own_eq (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) (k : Mat) (e : RE Tag
   have hΔ : ∀ j, (net.exRun T Ws (t + 1)).W k i j - (net.exRun T Ws t).W k i j =
       -(net.mlr k / Real.sqrt n) * net.kernStep k t (net.aA T Ws i) (net.aZ T Ws i) (net.aA T Ws j) (net.aZ T Ws j) :=
     fun j => by
-    rw [execAt_W (fun r hr => execAt_all hwf r (by omega)) k i j, execAt_W (fun r hr => execAt_all hwf r (by omega)) k i j,
-      kern_succ]
+    rw [execAt_W (fun r hr => execAt_all hwf r (by omega)) k i j,
+      execAt_W (fun r hr => execAt_all hwf r (by omega)) k i j, kern_succ]
     ring
   simp only [Ops.linear_apply, hΔ, reW_exRun hwf ht, oQL_fwd, mul_assoc, ← Finset.mul_sum]
   field_simp
@@ -281,8 +243,8 @@ lemma close_vownQ (hreg : net.Reg) (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) {
     funext fun u => funext fun z => mul_comm _ _
   rw [e]
   exact (rowsLLN hreg hO).rowClose_mul_bdd (CQ_reR_all hreg hwf hO hG (fun b => slot_lt_K ht b)
-    (fun v => vslot_lt_K T v) (hrs d)) (rowClose_sub (hv _ le_rfl) (hv _ (by omega))) (net.genPL_reR hreg (t + 1) (hrs d))
-    hB0 hB
+    (fun v => vslot_lt_K T v) (hrs d)) (rowClose_sub (hv _ le_rfl) (hv _ (by omega)))
+    (net.genPL_reR hreg (t + 1) (hrs d)) hB0 hB
 
 /-- The executed vector own update at coordinate i is the program's. -/
 lemma vown_eq (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec)

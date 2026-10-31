@@ -11,6 +11,7 @@
    converge to the limit moments (`mom_limit`) and every degree-1 pseudo-Lipschitz average of the executed network's row
    expressions converges to its expectation over the limit rows (`avg_limit`), by `exec_eq`. -/
 import TensorEngine.Proofs.AdamNet.Close
+import TensorEngine.Proofs.AdamNet.ExecEq
 
 open MeasureTheory Finset
 

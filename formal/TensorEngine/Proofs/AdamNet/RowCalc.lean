@@ -8,135 +8,11 @@
    needs `SCl.vec_pl`. -/
 import TensorEngine.Proofs.AdamNet.Exec
 import TensorEngine.Proofs.Programs.Adam.AdamMap
-import TensorEngine.Proofs.Programs.Adam.IdealPL
 import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
-import TensorEngine.Proofs.Programs.InProb.Trunc
 
 open Finset
 
 noncomputable section
-
-namespace TensorEngine.Programs.InProb
-
-open Stab
-open Limits (PseudoLipschitz)
-
-variable {M : ℕ}
-
-/-- A pseudo-Lipschitz map of a vector of close scalars. -/
-lemma SCl.vec_pl {k : ℕ} {α α' : Fin k → RV M} (h : ∀ r, SCl (α r) (α' r)) {g : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
-    (hg : PseudoLipschitz g L p) :
-    SCl (fun n Ws => g fun r => α r n Ws) (fun n Ws => g fun r => α' r n Ws) := by
-  have hnorm : ∀ x : Fin k → ℝ, ‖x‖ ≤ ∑ r, |x r| := fun x =>
-    (pi_norm_le_iff_of_nonneg (sum_nonneg fun r _ => abs_nonneg _)).2 fun r => by
-      rw [Real.norm_eq_abs]
-      exact single_le_sum (f := fun r => |x r|) (fun _ _ => abs_nonneg _) (mem_univ r)
-  have hs : BddInProb (M := M) fun n Ws => ∑ r, |α r n Ws| := Tight.sum univ fun r _ => (h r).bdd
-  have hs' : BddInProb (M := M) fun n Ws => ∑ r, |α' r n Ws| := Tight.sum univ fun r _ => (h r).2
-  have hd : ToZero (M := M) fun n Ws => ∑ r, |α r n Ws - α' r n Ws| :=
-    toZero_sum _ fun r _ => toZero_of_le (fun n Ws => le_of_eq (abs_abs _)) (h r).1
-  have hpow : ∀ s : RV M, BddInProb s → (∀ n Ws, 0 ≤ s n Ws) → BddInProb fun n Ws => (1 + s n Ws) ^ p :=
-    fun s hs hs0 => Tight.pow (Tight.add (tight_const 1) hs) (fun n Ws => by linarith [hs0 n Ws]) p
-  refine ⟨?_, ?_⟩
-  · refine toZero_of_le_mul (X := fun n Ws => ∑ r, |α r n Ws - α' r n Ws|)
-      (Z := fun n Ws => |L| * (1 + (∑ r, |α r n Ws| + ∑ r, |α' r n Ws|)) ^ p) hd
-      (Tight.const_mul (hpow _ (Tight.add hs hs') fun n Ws => add_nonneg (sum_nonneg fun r _ => abs_nonneg _)
-        (sum_nonneg fun r _ => abs_nonneg _)) (abs_nonneg L)) fun n Ws => ?_
-    have h0 : 0 ≤ ∑ r, |α r n Ws - α' r n Ws| := sum_nonneg fun r _ => abs_nonneg _
-    have hA := hnorm fun r => α r n Ws
-    have hA' := hnorm fun r => α' r n Ws
-    have hD : ‖(fun r => α r n Ws) - fun r => α' r n Ws‖ ≤ ∑ r, |α r n Ws - α' r n Ws| := hnorm _
-    have h1 := hg (fun r => α r n Ws) fun r => α' r n Ws
-    have h2 : (1 + ‖fun r => α r n Ws‖ + ‖fun r => α' r n Ws‖) ^ p ≤
-        (1 + (∑ r, |α r n Ws| + ∑ r, |α' r n Ws|)) ^ p :=
-      pow_le_pow_left₀ (by positivity) (by linarith) p
-    rw [abs_of_nonneg h0]
-    refine h1.trans ?_
-    calc L * (1 + ‖fun r => α r n Ws‖ + ‖fun r => α' r n Ws‖) ^ p * ‖(fun r => α r n Ws) - fun r => α' r n Ws‖
-        ≤ |L| * (1 + (∑ r, |α r n Ws| + ∑ r, |α' r n Ws|)) ^ p * ∑ r, |α r n Ws - α' r n Ws| :=
-          mul_le_mul (mul_le_mul (le_abs_self L) h2 (by positivity) (abs_nonneg L)) hD (norm_nonneg _)
-            (by positivity)
-      _ = _ := by ring
-  · refine Tight.mono (.of_forall fun n Ws => ?_) (Tight.add (tight_const |g 0|)
-      (Tight.const_mul (Tight.mul (hpow _ hs' fun n Ws => sum_nonneg fun r _ => abs_nonneg _) hs'
-        fun n Ws => sum_nonneg fun r _ => abs_nonneg _) (abs_nonneg L)))
-    have hA' := hnorm fun r => α' r n Ws
-    have h1 := hg (fun r => α' r n Ws) 0
-    have h2 : (1 + ‖fun r => α' r n Ws‖ + ‖(0 : Fin k → ℝ)‖) ^ p ≤ (1 + ∑ r, |α' r n Ws|) ^ p :=
-      pow_le_pow_left₀ (by positivity) (by
-        rw [norm_zero]
-        linarith) p
-    have h3 := abs_sub_abs_le_abs_sub (g fun r => α' r n Ws) (g 0)
-    have h4 : |L| * (1 + ∑ r, |α' r n Ws|) ^ p * ∑ r, |α' r n Ws| ≥
-        L * (1 + ‖fun r => α' r n Ws‖ + ‖(0 : Fin k → ℝ)‖) ^ p * ‖(fun r => α' r n Ws) - 0‖ :=
-      mul_le_mul (mul_le_mul (le_abs_self L) h2 (by positivity) (abs_nonneg L)) (by simpa using hA')
-        (norm_nonneg _) (by positivity)
-    show |g fun r => α' r n Ws| ≤ |g 0| + |L| * ((1 + ∑ r, |α' r n Ws|) ^ p * ∑ r, |α' r n Ws|)
-    rw [← mul_assoc]
-    linarith
-
-end TensorEngine.Programs.InProb
-
-namespace TensorEngine.Programs.GenX
-
-open InProb
-open Limits (PseudoLipschitz)
-
-namespace GenPL
-
-lemma sub {q q' : RowFn} (hq : GenPL q) (hq' : GenPL q') : GenPL fun u z => q u z - q' u z :=
-  fun _ _ _ hU hZ => (hq _ _ _ hU hZ).sub (hq' _ _ _ hU hZ)
-
-lemma fsum {ι : Type*} (s : Finset ι) {Q : ι → RowFn} (h : ∀ i ∈ s, GenPL (Q i)) :
-    GenPL fun u z => ∑ i ∈ s, Q i u z :=
-  fun _ _ _ hU hZ => AdamMlp.Plx.sum s fun i hi => h i hi _ _ _ hU hZ
-
-/-- A pseudo-Lipschitz map of row functionals. -/
-lemma vec {t : ℕ} {Q : Fin t → RowFn} (h : ∀ r, GenPL (Q r)) {ψ : (Fin t → ℝ) → ℝ} {L : ℝ} {p : ℕ}
-    (hψ : PseudoLipschitz ψ L p) : GenPL fun u z => ψ fun r => Q r u z :=
-  fun _ _ _ hU hZ => AdamMlp.Plx.comp_vec hψ fun r => h r _ _ _ hU hZ
-
-end GenPL
-
-namespace RowsLLN
-
-variable {M K : ℕ} {A Z A' Z' : Rows M} {U Zs : (Fin K → ℝ) → ℕ → ℝ}
-
-/-- **A bounded Lipschitz map of sums of products of close row functionals is close**, no boundedness of the factors
-    (the Adam map of a gradient Σ_p l_p r_p; the products of two unbounded close rows are not close in mean square,
-    `InProb.close_lip_bdd_mul`). -/
-theorem rowClose_lip_sum_mul (h : RowsLLN GenPL A' Z' U Zs) {t P : ℕ} {q r : Fin t → Fin P → RowFn}
-    (hq : ∀ s p, RowClose A Z A' Z' (q s p)) (hr : ∀ s p, RowClose A Z A' Z' (r s p))
-    (hqP : ∀ s p, GenPL (q s p)) (hrP : ∀ s p, GenPL (r s p)) {g : (Fin t → ℝ) → ℝ} {B L : ℝ}
-    (hB : ∀ x, |g x| ≤ B) (hL : ∀ x y, |g x - g y| ≤ L * ‖x - y‖) :
-    RowClose A Z A' Z' fun u z => g fun s => ∑ p, q s p u z * r s p u z := by
-  let e : Fin t × Fin P ≃ Fin (t * P) := finProdFinEquiv
-  let g' : (Fin (t * P) → ℝ) → ℝ := fun x => g fun s => ∑ p, x (e (s, p))
-  have hL' : ∀ x y, |g' x - g' y| ≤ (|L| * P) * ‖x - y‖ := fun x y => by
-    refine (hL _ _).trans ?_
-    have hn : ‖(fun s => ∑ p, x (e (s, p))) - fun s => ∑ p, y (e (s, p))‖ ≤ P * ‖x - y‖ := by
-      refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun s => ?_
-      rw [Pi.sub_apply, ← sum_sub_distrib, Real.norm_eq_abs]
-      refine (abs_sum_le_sum_abs _ _).trans ?_
-      calc ∑ p, |x (e (s, p)) - y (e (s, p))| ≤ ∑ _p : Fin P, ‖x - y‖ :=
-            sum_le_sum fun p _ => by simpa using norm_le_pi_norm (x - y) (e (s, p))
-        _ = P * ‖x - y‖ := by simp
-    calc L * ‖(fun s => ∑ p, x (e (s, p))) - fun s => ∑ p, y (e (s, p))‖
-        ≤ |L| * (P * ‖x - y‖) := mul_le_mul (le_abs_self L) hn (norm_nonneg _) (abs_nonneg L)
-      _ = _ := by ring
-  have hc := close_lip_bdd_mul (g := g')
-    (X := fun c => rowVal A Z (q (e.symm c).1 (e.symm c).2)) (X' := fun c => rowVal A' Z' (q (e.symm c).1 (e.symm c).2))
-    (Y := fun c => rowVal A Z (r (e.symm c).1 (e.symm c).2)) (Y' := fun c => rowVal A' Z' (r (e.symm c).1 (e.symm c).2))
-    (fun c => hq _ _) (fun c => hr _ _) (fun c => h.msBdd (hqP _ _)) (fun c => h.msBdd (hrP _ _)) (fun x => hB _) hL'
-  refine close_of_eq ?_ ?_ hc
-  · funext n Ws i
-    simp only [rowVal, g', e, Equiv.symm_apply_apply]
-  · funext n Ws i
-    simp only [rowVal, g', e, Equiv.symm_apply_apply]
-
-end RowsLLN
-
-end TensorEngine.Programs.GenX
 
 namespace TensorEngine.Programs.AdamNet
 
@@ -152,7 +28,8 @@ section PL
 /-- A row expression of pseudo-Lipschitz rows, moments and vector parameters is pseudo-Lipschitz. -/
 lemma genPL_eval {bdd : Vec → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ}
     {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hρ : ∀ b, GenPL fun u z => ρ u z b) (hμ : ∀ b, GenPL fun _ z => μ z b)
-    (hω : ∀ v, GenPL fun u z => ω u z v) : ∀ e : RE Tag Vec, e.Reg bdd → GenPL fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
+    (hω : ∀ v, GenPL fun u z => ω u z v) :
+    ∀ e : RE Tag Vec, e.Reg bdd → GenPL fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
   intro e
   induction e with
   | row a => exact fun _ => hρ a
@@ -177,37 +54,16 @@ lemma genPL_accUpd {c : AdamMlp.Cfg} (hc : ∀ t, ∃ L, PseudoLipschitz (fun g 
 
 variable [Fintype Tag] {net : Net Tag Mat Vec}
 
-lemma adS_lip' (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
+lemma Net.Reg.adS_lip (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
     ∃ L, 0 ≤ L ∧ ∀ g g' : Fin t → ℝ, |AdamMlp.adS (net.acfg ε) g - AdamMlp.adS (net.acfg ε) g'| ≤ L * ‖g - g'‖ :=
   AdamMlp.adS_lip (c := net.acfg ε) hreg.β₂pos hreg.β₂lt hε t
 
-lemma adS_pl' (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
+lemma Net.Reg.adS_pl (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
     ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS (net.acfg ε) g) L 0 := by
-  obtain ⟨L, -, hL⟩ := adS_lip' hreg hε t
+  obtain ⟨L, -, hL⟩ := hreg.adS_lip hε t
   exact ⟨L, fun g g' => by simpa using hL g g'⟩
 
 namespace Net
-
-/-- A row instruction is its expression on the rows of smaller rank. -/
-private lemma rowVal_of_row {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
-    net.rowVal fb m w a = e.eval (fun b => if _h : net.N.rk b < net.N.rk a then net.rowVal fb m w b else 0) m w := by
-  rw [rowVal]
-  simp only [h]
-
-private lemma rowVal_of_mom {a : Tag} {e e' : RE Tag Vec} (h : net.ins a = .mom e e') (fb m : Tag → ℝ)
-    (w : Vec → ℝ) : net.rowVal fb m w a = 0 := by
-  rw [rowVal]
-  simp only [h]
-
-private lemma rowVal_of_fwd {a : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins a = .fwd k e) (fb m : Tag → ℝ)
-    (w : Vec → ℝ) : net.rowVal fb m w a = fb a := by
-  rw [rowVal]
-  simp only [h]
-
-private lemma rowVal_of_bwd {a : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins a = .bwd k e) (fb m : Tag → ℝ)
-    (w : Vec → ℝ) : net.rowVal fb m w a = fb a := by
-  rw [rowVal]
-  simp only [h]
 
 variable [Fintype Vec]
 
@@ -230,21 +86,18 @@ lemma genPL_initR (v : Vec) : GenPL fun u _ => net.initR u v := by
   · exact genPL_const _
   · exact genPL_col _
 
-section Step
-
-variable (hreg : net.Reg) (t : ℕ) (hw : ∀ v, GenPL fun u z => net.vparR u z v t)
-include hreg hw
-
-private lemma genPL_rowVal :
-    ∀ a, GenPL fun u z => net.rowVal (net.fbR u z t) (net.momR z t) (fun v => net.vparR u z v t) a := by
+/-- The rows of a coordinate are pseudo-Lipschitz once the matrix-use outputs and vector parameters are. -/
+lemma genPL_rowVal {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hreg : net.Reg) (t : ℕ)
+    (hfb : ∀ b, GenPL fun u z => fb u z b) (hw : ∀ v, GenPL fun u z => w u z v) :
+    ∀ a, GenPL fun u z => net.rowVal (fb u z) (net.momR z t) (w u z) a := by
   intro a
   induction h : net.N.rk a using Nat.strong_induction_on generalizing a with
   | _ k ih =>
   rcases hI : net.ins a with ⟨k', e⟩ | ⟨k', e⟩ | e | ⟨e, e'⟩
   · simp only [rowVal_of_fwd hI]
-    exact genPL_fbR t a
+    exact hfb a
   · simp only [rowVal_of_bwd hI]
-    exact genPL_fbR t a
+    exact hfb a
   · simp only [rowVal_of_row hI]
     have he := hreg.ins a
     rw [hI] at he
@@ -257,9 +110,14 @@ private lemma genPL_rowVal :
   · simp only [rowVal_of_mom hI]
     exact genPL_const 0
 
+section Step
+
+variable (hreg : net.Reg) (t : ℕ) (hw : ∀ v, GenPL fun u z => net.vparR u z v t)
+include hreg hw
+
 /-- Step t's row expressions are pseudo-Lipschitz once its vector parameters are. -/
 lemma genPL_reR_of {e : RE Tag Vec} (he : e.Reg net.Bdd) : GenPL fun u z => net.reR u z t e :=
-  genPL_eval (bdd := net.Bdd) (genPL_rowVal hreg t hw) (genPL_momR t) hw e he
+  genPL_eval (bdd := net.Bdd) (genPL_rowVal hreg t (genPL_fbR t) hw) (genPL_momR t) hw e he
 
 end Step
 
@@ -267,7 +125,7 @@ theorem genPL_vparR (hreg : net.Reg) (v : Vec) (t : ℕ) : GenPL fun u z => net.
   induction t using Nat.strong_induction_on generalizing v with
   | _ t ih =>
   simp only [vparR_eq]
-  refine (genPL_initR v).sub (genPL_mul (genPL_const _) (genPL_accUpd (adS_pl' hreg (hreg.veps v)) fun r hr => ?_))
+  refine (genPL_initR v).sub (genPL_mul (genPL_const _) (genPL_accUpd (hreg.adS_pl (hreg.veps v)) fun r hr => ?_))
   refine GenPL.fsum univ fun p _ => genPL_mul ?_ ?_
   · exact genPL_reR_of hreg r (fun v' => ih r hr v') ((hreg.vgrad v p).1)
   · exact genPL_reR_of hreg r (fun v' => ih r hr v') ((hreg.vgrad v p).2)
@@ -409,7 +267,7 @@ theorem close_vparR (hreg : net.Reg) (hL : RowsLLN GenPL A' Z' U Zs) (v : Vec) (
     RowClose A Z A' Z' fun u z => net.vparR u z v t := by
   simp only [vparR_eq, accUpd]
   refine rowClose_sub hinit (rowClose_const_mul (rowClose_sum fun s : Fin t => ?_) _)
-  obtain ⟨L, -, hL'⟩ := adS_lip' hreg (hreg.veps v) (s + 1)
+  obtain ⟨L, -, hL'⟩ := hreg.adS_lip (hreg.veps v) (s + 1)
   obtain ⟨B, -, hB⟩ := AdamMlp.adS_bound (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v) (s + 1)
   have hr : ∀ (r : Fin (s + 1)), r.val < t := fun r => by
     have := r.isLt
@@ -420,14 +278,17 @@ theorem close_vparR (hreg : net.Reg) (hL : RowsLLN GenPL A' Z' U Zs) (v : Vec) (
     (fun r p => (hfac r (hr r) p).2) (fun r p => genPL_reR hreg r (hreg.vgrad v p).1)
     (fun r p => genPL_reR hreg r (hreg.vgrad v p).2) hB hL'
 
-/-- The rows of rank below r are close, given the matrix-use outputs and moments below r and the vector parameters. -/
-private lemma close_rowVal (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Zs) (t : ℕ) {r : ℕ}
-    (hfb : ∀ b, net.N.rk b < r → RowClose A Z A' Z' fun u z => net.fbR u z t b)
+/-- The rows of a coordinate are close once the matrix-use outputs, the moments and the vector parameters they read
+    are. -/
+lemma close_rowVal (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Zs) (t : ℕ) {r : ℕ}
+    {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
+    (hfbP : ∀ b, GenPL fun u z => fb u z b) (hwP : ∀ v, GenPL fun u z => w u z v)
+    (hwB : ∀ v, net.Bdd v → ∃ B, ∀ u z, |w u z v| ≤ B)
+    (hfb : ∀ b, net.N.rk b < r → RowClose A Z A' Z' fun u z => fb u z b)
     (hmom : ∀ b, net.N.rk b < r → ∃ α α' : RV M, SCl α α' ∧ (∀ n Ws i, net.momR (Z n Ws i) t b = α n Ws) ∧
       ∀ n Ws i, net.momR (Z' n Ws i) t b = α' n Ws)
-    (hw : ∀ v, RowClose A Z A' Z' fun u z => net.vparR u z v t) :
-    ∀ a, net.N.rk a < r → RowClose A Z A' Z' fun u z =>
-      net.rowVal (net.fbR u z t) (net.momR z t) (fun v => net.vparR u z v t) a := by
+    (hw : ∀ v, RowClose A Z A' Z' fun u z => w u z v) :
+    ∀ a, net.N.rk a < r → RowClose A Z A' Z' fun u z => net.rowVal (fb u z) (net.momR z t) (w u z) a := by
   intro a
   induction h : net.N.rk a using Nat.strong_induction_on generalizing a with
   | _ k ih =>
@@ -443,15 +304,14 @@ private lemma close_rowVal (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A
     have hR := hwf a
     rw [hI] at he hR
     refine close_eval (bdd := net.Bdd) (P := fun b => net.N.rk b < net.N.rk a) hL
-      (ρ := fun u z b => if _h : net.N.rk b < net.N.rk a then
-        net.rowVal (net.fbR u z t) (net.momR z t) (fun v => net.vparR u z v t) b else 0)
+      (ρ := fun u z b => if _h : net.N.rk b < net.N.rk a then net.rowVal (fb u z) (net.momR z t) (w u z) b else 0)
       (μ := fun z => net.momR z t) (fun b hb => ?_) (fun b => ?_) (genPL_momR t)
-      (fun b hb => hmom b (hb.trans ha)) hw (genPL_vparR hreg · t) (fun _ hv => bdd_vparR hreg hv t) e he hR
+      (fun b hb => hmom b (hb.trans ha)) hw hwP hwB e he hR
     · simp only [hb, ↓reduceDIte]
       exact ih _ (h ▸ hb) b rfl (hb.trans ha)
     · by_cases hb : net.N.rk b < net.N.rk a
       · simp only [hb, ↓reduceDIte]
-        exact genPL_rowVal hreg t (genPL_vparR hreg · t) b
+        exact genPL_rowVal hreg t hfbP hwP b
       · simp only [hb, ↓reduceDIte]
         exact genPL_const 0
   · simp only [rowVal_of_mom hI]
@@ -467,8 +327,9 @@ theorem close_reR (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Zs
     (hr : e.Reads fun b => net.N.rk b < r) : RowClose A Z A' Z' fun u z => net.reR u z t e :=
   close_eval (bdd := net.Bdd) (P := fun b => net.N.rk b < r) hL
     (ρ := fun u z => net.rowVal (net.fbR u z t) (net.momR z t) (fun v => net.vparR u z v t))
-    (μ := fun z => net.momR z t) (close_rowVal hreg hwf hL t hfb hmom hw)
-    (genPL_rowVal hreg t (genPL_vparR hreg · t)) (genPL_momR t) hmom hw (genPL_vparR hreg · t)
+    (μ := fun z => net.momR z t)
+    (close_rowVal hreg hwf hL t (genPL_fbR t) (genPL_vparR hreg · t) (fun _ hv => bdd_vparR hreg hv t) hfb hmom hw)
+    (genPL_rowVal hreg t (genPL_fbR t) (genPL_vparR hreg · t)) (genPL_momR t) hmom hw (genPL_vparR hreg · t)
     (fun _ hv => bdd_vparR hreg hv t) e he hr
 
 end Net

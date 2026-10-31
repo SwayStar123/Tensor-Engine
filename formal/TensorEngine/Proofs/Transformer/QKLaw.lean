@@ -2,8 +2,8 @@
    (W_Q / W_K do not move, the scores vanish, the attention is causal-uniform at step 1) transfer to `law c` by the
    law transport of `Law.lean`. The step-0 weights of `exRun` are `W0`, so the network's own update from step 0 to 1
    is `own1`. -/
-import TensorEngine.Proofs.Transformer.QK
 import TensorEngine.Proofs.Transformer.Limit
+import TensorEngine.Proofs.Transformer.QK
 
 open Finset
 

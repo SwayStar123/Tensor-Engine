@@ -50,10 +50,6 @@ section GenPL
 variable (hc : Reg c)
 include hc
 
-omit hc in
-lemma genPL_sub {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
-    GenPL fun u z => q u z - q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).sub (hq' _ _ _ hU hZ)
-
 lemma genPL_psiSlot (s : Slot S d) : GenPL (psiSlot c s) := fun _ _ _ hU hZ =>
   plx_psiSlot hc hU (E := base S d s.major) (fun e _ => hZ e) s le_rfl
 lemma genPL_oRow (o : Outer S) (t : ℕ) (k : Fin (t * S + t * S + 1)) :

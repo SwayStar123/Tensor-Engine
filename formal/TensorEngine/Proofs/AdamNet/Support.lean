@@ -11,10 +11,6 @@
    E[ξ_v F(rows)] = 0 (`integral_vslot_mul_reR0`). A free init's G-var is its coordinate (`uStar_vslot`); a step-0 row
    reading ranks below a reads the coordinates below a's slot only (`reR0_prefix`). -/
 import TensorEngine.Proofs.AdamNet.Zero
-import TensorEngine.Proofs.AdamNet.Close
-import TensorEngine.Proofs.AdamNet.Parity
-import TensorEngine.Proofs.Programs.General.X.MCalc
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open MeasureTheory Finset
 

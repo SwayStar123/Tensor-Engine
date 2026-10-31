@@ -10,6 +10,12 @@ namespace TensorEngine.Programs.GenX
 /-- A Lipschitz function ℝ → ℝ. -/
 def Lip (g : ℝ → ℝ) : Prop := ∃ L, 0 ≤ L ∧ ∀ x y, |g x - g y| ≤ L * |x - y|
 
+lemma lip_const_mul (r : ℝ) : Lip fun z => r * z :=
+  ⟨|r|, abs_nonneg r, fun x y => by rw [← mul_sub, abs_mul]⟩
+
+lemma lip_neg : Lip fun z : ℝ => -z :=
+  ⟨1, zero_le_one, fun x y => by rw [neg_sub_neg, abs_sub_comm, one_mul]⟩
+
 lemma Lip.continuous {g : ℝ → ℝ} (hg : Lip g) : Continuous g := by
   obtain ⟨L, hL0, hL⟩ := hg
   refine Metric.continuous_iff.2 fun x ε hε => ⟨ε / (L + 1), by positivity, fun y hy => ?_⟩

@@ -1,4 +1,5 @@
 /- The step-1 limit output at position 0. -/
+import TensorEngine.Proofs.AdamNet.Align
 import TensorEngine.Proofs.AttentionAdam.MomLim
 import TensorEngine.Proofs.AttentionAdam.PivotVanish
 import TensorEngine.Proofs.Programs.Adam.Pivots
@@ -559,20 +560,17 @@ lemma psi_fm10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) (ξ : Fin (K S d T) → �
 
 /-! ### Signs -/
 
+lemma stepReg_adam (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) : AdamNet.StepReg c.adam :=
+  ⟨hβ0, hβ1, hc.β₂pos.le, hc.β₂lt, hc.εpos⟩
+
 /-- x ψ(x) > 0 for x ≠ 0, ψ Adam's first step. -/
 lemma adS1_mul_pos (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) {x : ℝ} (hx : x ≠ 0) :
-    0 < x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) := by
-  have e : ∀ b : ℝ, (fun r : Fin (0 + 1) => if (r : ℕ) = 0 then b else 0) = fun _ => b :=
-    fun b => funext fun r => by simp
-  have h := adS_flip_pos (t := 0) c.adam hβ0 hβ1 hc.εpos (fun _ => 0) hx
-  rw [e, e, AdamMlp.adS_neg c.adam (fun _ : Fin 1 => x)] at h
-  linarith
+    0 < x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) :=
+  AdamNet.mul_adS₁_pos c.adam (stepReg_adam hc hβ0 hβ1) hx
 
 lemma adS1_mul_nonneg (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (x : ℝ) :
-    0 ≤ x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) := by
-  rcases eq_or_ne x 0 with rfl | hx
-  · rw [zero_mul]
-  · exact (adS1_mul_pos hc hβ0 hβ1 hx).le
+    0 ≤ x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) :=
+  AdamNet.mul_adS₁_nonneg c.adam (stepReg_adam hc hβ0 hβ1) x
 
 /-- E[ψ(y X) y X] ≥ 0. -/
 lemma integral_adS1_mul_nonneg (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (y : ℝ)

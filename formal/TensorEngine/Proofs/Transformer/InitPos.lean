@@ -9,10 +9,9 @@
    softmax, lower triangular with a positive diagonal) and the W_V pivots nonzero (`pivot_v`); W_down:
    Σ_p b_p act(h_p) with the W_up pivots nonzero (`pivot_up`) and act nonconstant; the vector parameters through
    Gram(x_L) ⪰ I and the orthonormal tokens. -/
+import Mathlib.Analysis.SpecialFunctions.Artanh
 import TensorEngine.Proofs.Transformer.InitGram
 import TensorEngine.Proofs.Transformer.Statement
-import TensorEngine.Proofs.Gelu.Pointwise
-import Mathlib.Analysis.SpecialFunctions.Artanh
 
 open MeasureTheory Finset
 
@@ -301,9 +300,10 @@ theorem witness_gramPos {c : Cfg} (hw : Witness c) (T : ℕ) :
     (∃ a, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.emb a)).l
       ((tfNet (c.scaleLr 0)).vgrad (.emb a)).r) ∧
     GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad .gF).l ((tfNet (c.scaleLr 0)).vgrad .gF).r ∧
-    ∃ o, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.rd o)).l ((tfNet (c.scaleLr 0)).vgrad (.rd o)).r := by
+    ∃ o, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.rd o)).l
+      ((tfNet (c.scaleLr 0)).vgrad (.rd o)).r := by
   have hr := hw.reg
-  have hc' : Reg (c.scaleLr 0) := ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₂pos, hr.β₂lt, hr.eps⟩
+  have hc' : Reg (c.scaleLr 0) := ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₁nonneg, hr.β₁lt, hr.β₂pos, hr.β₂lt, hr.eps⟩
   have hz' : ∀ g, (c.scaleLr 0).lr g = 0 := fun _ => zero_mul _
   obtain ⟨p, o, hdl⟩ := hw.dl_ne
   have hdl' : (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 := by

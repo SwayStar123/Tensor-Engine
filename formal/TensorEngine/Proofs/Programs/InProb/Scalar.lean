@@ -11,6 +11,7 @@ noncomputable section
 namespace TensorEngine.Programs.InProb
 
 open Stab
+open Limits (PseudoLipschitz)
 
 variable {M : ℕ}
 
@@ -78,6 +79,58 @@ lemma vec_lip {k : ℕ} {α α' : Fin k → RV M} (h : ∀ r, SCl (α r) (α' r)
     (norm_nonneg _) (abs_nonneg _)
   rw [Pi.sub_apply, Real.norm_eq_abs]
   exact single_le_sum (f := fun r => |α r n Ws - α' r n Ws|) (fun _ _ => abs_nonneg _) (mem_univ r)
+
+/-- A pseudo-Lipschitz map of a vector of close scalars. -/
+lemma vec_pl {k : ℕ} {α α' : Fin k → RV M} (h : ∀ r, SCl (α r) (α' r)) {g : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    (hg : PseudoLipschitz g L p) :
+    SCl (fun n Ws => g fun r => α r n Ws) (fun n Ws => g fun r => α' r n Ws) := by
+  have hnorm : ∀ x : Fin k → ℝ, ‖x‖ ≤ ∑ r, |x r| := fun x =>
+    (pi_norm_le_iff_of_nonneg (sum_nonneg fun r _ => abs_nonneg _)).2 fun r => by
+      rw [Real.norm_eq_abs]
+      exact single_le_sum (f := fun r => |x r|) (fun _ _ => abs_nonneg _) (mem_univ r)
+  have hs : BddInProb (M := M) fun n Ws => ∑ r, |α r n Ws| := Tight.sum univ fun r _ => (h r).bdd
+  have hs' : BddInProb (M := M) fun n Ws => ∑ r, |α' r n Ws| := Tight.sum univ fun r _ => (h r).2
+  have hd : ToZero (M := M) fun n Ws => ∑ r, |α r n Ws - α' r n Ws| :=
+    toZero_sum _ fun r _ => toZero_of_le (fun n Ws => le_of_eq (abs_abs _)) (h r).1
+  have hpow : ∀ s : RV M, BddInProb s → (∀ n Ws, 0 ≤ s n Ws) → BddInProb fun n Ws => (1 + s n Ws) ^ p :=
+    fun s hs hs0 => Tight.pow (Tight.add (tight_const 1) hs) (fun n Ws => by linarith [hs0 n Ws]) p
+  refine ⟨?_, ?_⟩
+  · refine toZero_of_le_mul (X := fun n Ws => ∑ r, |α r n Ws - α' r n Ws|)
+      (Z := fun n Ws => |L| * (1 + (∑ r, |α r n Ws| + ∑ r, |α' r n Ws|)) ^ p) hd
+      (Tight.const_mul (hpow _ (Tight.add hs hs') fun n Ws => add_nonneg (sum_nonneg fun r _ => abs_nonneg _)
+        (sum_nonneg fun r _ => abs_nonneg _)) (abs_nonneg L)) fun n Ws => ?_
+    have h0 : 0 ≤ ∑ r, |α r n Ws - α' r n Ws| := sum_nonneg fun r _ => abs_nonneg _
+    have hA := hnorm fun r => α r n Ws
+    have hA' := hnorm fun r => α' r n Ws
+    have hD : ‖(fun r => α r n Ws) - fun r => α' r n Ws‖ ≤ ∑ r, |α r n Ws - α' r n Ws| := hnorm _
+    have h1 := hg (fun r => α r n Ws) fun r => α' r n Ws
+    have h2 : (1 + ‖fun r => α r n Ws‖ + ‖fun r => α' r n Ws‖) ^ p ≤
+        (1 + (∑ r, |α r n Ws| + ∑ r, |α' r n Ws|)) ^ p :=
+      pow_le_pow_left₀ (by positivity) (by linarith) p
+    rw [abs_of_nonneg h0]
+    refine h1.trans ?_
+    calc L * (1 + ‖fun r => α r n Ws‖ + ‖fun r => α' r n Ws‖) ^ p * ‖(fun r => α r n Ws) - fun r => α' r n Ws‖
+        ≤ |L| * (1 + (∑ r, |α r n Ws| + ∑ r, |α' r n Ws|)) ^ p * ∑ r, |α r n Ws - α' r n Ws| :=
+          mul_le_mul (mul_le_mul (le_abs_self L) h2 (by positivity) (abs_nonneg L)) hD (norm_nonneg _)
+            (by positivity)
+      _ = _ := by ring
+  · refine Tight.mono (.of_forall fun n Ws => ?_) (Tight.add (tight_const |g 0|)
+      (Tight.const_mul (Tight.mul (hpow _ hs' fun n Ws => sum_nonneg fun r _ => abs_nonneg _) hs'
+        fun n Ws => sum_nonneg fun r _ => abs_nonneg _) (abs_nonneg L)))
+    have hA' := hnorm fun r => α' r n Ws
+    have h1 := hg (fun r => α' r n Ws) 0
+    have h2 : (1 + ‖fun r => α' r n Ws‖ + ‖(0 : Fin k → ℝ)‖) ^ p ≤ (1 + ∑ r, |α' r n Ws|) ^ p :=
+      pow_le_pow_left₀ (by positivity) (by
+        rw [norm_zero]
+        linarith) p
+    have h3 := abs_sub_abs_le_abs_sub (g fun r => α' r n Ws) (g 0)
+    have h4 : |L| * (1 + ∑ r, |α' r n Ws|) ^ p * ∑ r, |α' r n Ws| ≥
+        L * (1 + ‖fun r => α' r n Ws‖ + ‖(0 : Fin k → ℝ)‖) ^ p * ‖(fun r => α' r n Ws) - 0‖ :=
+      mul_le_mul (mul_le_mul (le_abs_self L) h2 (by positivity) (abs_nonneg L)) (by simpa using hA')
+        (norm_nonneg _) (by positivity)
+    show |g fun r => α' r n Ws| ≤ |g 0| + |L| * ((1 + ∑ r, |α' r n Ws|) ^ p * ∑ r, |α' r n Ws|)
+    rw [← mul_assoc]
+    linarith
 
 /-- A Lipschitz map of a close scalar. -/
 lemma lip (hα : SCl α α') {g : ℝ → ℝ} {L : ℝ} (hL : 0 ≤ L) (hg : ∀ x y, |g x - g y| ≤ L * |x - y|) :

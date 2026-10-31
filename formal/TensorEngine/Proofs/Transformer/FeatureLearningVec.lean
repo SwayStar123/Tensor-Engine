@@ -7,6 +7,8 @@
    readout the left factors are constants, so G is a combination of the other factor and the Gram product of
    `witness_gramPos` is E[G²]. For the final gain G = Σ_p dz_p ẑ_p = Σ_o ξ_(R_o) H_o with H_o = Σ_p ℓ_po ẑ_p
    independent of every readout init (`row0_update_rd`), so G ≡ 0 would force H_o ≡ 0, against Gram(x_L) ⪰ I. -/
+import TensorEngine.Proofs.AdamNet.VecPos
+import TensorEngine.Proofs.Transformer.InitPos
 import TensorEngine.Proofs.Transformer.ScaleLr
 
 open MeasureTheory Finset Filter Topology
@@ -44,8 +46,9 @@ lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
   obtain ⟨a, hgp⟩ := (witness_gramPos hw T).2.2.1
   have hL := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad (.emb a) q).1)
   have hR := fun a => Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad (.emb a) q).2)
-  have hG := integral_sq_pos_of_gram_const_right hL (R := (tfNet (c.scaleLr 0)).rowsAt T ((tfNet (c.scaleLr 0)).Ostar T) 0
-    ((tfNet (c.scaleLr 0)).vgrad (.emb a)).r) (b := fun q => c.x q a) (fun ξ q => Net.reR_cst _ _ _ _ _) hgp
+  have hG := integral_sq_pos_of_gram_const_right hL
+    (R := (tfNet (c.scaleLr 0)).rowsAt T ((tfNet (c.scaleLr 0)).Ostar T) 0 ((tfNet (c.scaleLr 0)).vgrad (.emb a)).r)
+    (b := fun q => c.x q a) (fun ξ q => Net.reR_cst _ _ _ _ _) hgp
   have hreg := tfNet_reg hw.reg
   obtain ⟨p, hp⟩ := exists_sq_pos_diag (D := c.d) (R := fun a' => (tfNet (c.scaleLr 0)).rowsAt T
     ((tfNet (c.scaleLr 0)).Ostar T) 0 ((tfNet (c.scaleLr 0)).vgrad (.emb a')).r)
@@ -54,7 +57,8 @@ lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
   have hpos : 0 < (tfNet c).vownDir T (fun a : Fin c.d => Vec.emb a) (fun a => RE.cst (c.x p a)) t 0 := by
     rw [Net.vownDir_zero hreg tfNet_wf ht, ← tfNet_scaleLr c 0]
     exact hp
-  filter_upwards [Net.eventually_vownStar_pos hreg tfNet_wf ht _ (rs := fun a => RE.cst (c.x p a)) (fun _ => trivial) hpos] with η hη
+  filter_upwards [Net.eventually_vownStar_pos hreg tfNet_wf ht _ (rs := fun a => RE.cst (c.x p a))
+    (fun _ => trivial) hpos] with η hη
   refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLim_nonneg (c := c.scaleLr η) T t .embed q) (mem_univ p))
   rw [ownLim_embed_scaleLr]
   exact hη
@@ -80,14 +84,16 @@ lemma eventually_readout_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
   have hG := integral_sq_pos_of_gram_const_left hR hℓ hgp
   simp_rw [hℓ] at hG
   have hreg := tfNet_reg hw.reg
-  obtain ⟨p, hp⟩ : ∃ p : Fin c.S, ∫ ξ, adS₁ ((tfNet c).acfg ((tfNet c).veps (.rd o))) (∑ q, dl0 c T o q * facR c T (.rd o) ξ q)
-      * facR c T (.rd o) ξ p ∂(stdPi ((tfNet (c.scaleLr 0)).K T)) ≠ 0 :=
+  obtain ⟨p, hp⟩ : ∃ p : Fin c.S, ∫ ξ, adS₁ ((tfNet c).acfg ((tfNet c).veps (.rd o)))
+      (∑ q, dl0 c T o q * facR c T (.rd o) ξ q) * facR c T (.rd o) ξ p ∂(stdPi ((tfNet (c.scaleLr 0)).K T)) ≠ 0 :=
     exists_integral_ne_zero (R := facR c T (.rd o)) (Net.stepReg_acfg hreg (hreg.veps (.rd o))) hR
       (not_ae_zero_of_integral_sq_pos hG)
   have hV : ∀ ξ, (tfNet (c.scaleLr 0)).vOuterR ((tfNet (c.scaleLr 0)).uStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ)
       ((tfNet (c.scaleLr 0)).zStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ) (.rd o) 0 =
       ∑ q, dl0 c T o q * facR c T (.rd o) ξ q := fun ξ =>
-    sum_congr rfl fun q _ => by rw [← hℓ ξ q]; rfl
+    sum_congr rfl fun q _ => by
+      rw [← hℓ ξ q]
+      rfl
   have key : ∫ ξ, ∑ _d : Fin 1, -(tfNet c).vlr (.rd o) * adS₁ ((tfNet c).acfg ((tfNet c).veps (.rd o)))
       ((tfNet (c.scaleLr 0)).vOuterR ((tfNet (c.scaleLr 0)).uStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ)
         ((tfNet (c.scaleLr 0)).zStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ) (.rd o) 0) *
@@ -114,25 +120,6 @@ lemma eventually_readout_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
 section Gain
 
 variable (T : ℕ)
-
-/-- A step-0 row outside `Back` that reads no readout row does not move with the init ξ_(R_o) of a readout row (zero lr). -/
-lemma row0_update_rd (hz : ∀ g, c.lr g = 0) (o : Fin c.O) {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (he : e.Reads fun b => ¬ b.Back) (heV : e.ReadsV (· ≠ .rd o)) (ξ : Fin ((tfNet c).K T) → ℝ) (x : ℝ) :
-    row0 c T e (Function.update ξ ⟨(tfNet c).vslot (.rd o), Net.vslot_lt_K T _⟩ x) = row0 c T e ξ := by
-  refine Net.reR0_indep (zeroLr c hz) (.rd o) (rowClosed c o) (fun b k e hb h => fwd_input o hb h)
-    (fun b b' k e e' hb h _ => ?_) (fun b b' k e e' _ h hidx => ?_) he heV fun j hj => ?_
-  · rcases h with ⟨-, h'⟩ | ⟨h, -⟩
-    · exact fwdUse_of h'
-    · exact absurd h (not_bwd_of_fwdUse hb)
-  · rcases h with ⟨h, h'⟩ | ⟨-, h'⟩
-    · have := (tfNet c).N.mono b b' (by
-        have h1 := rk_fwd h
-        have h2 := rk_bwd h'
-        simp only [tfNet, numbering_rk]
-        omega)
-      omega
-    · exact fwdUse_of h'
-  · rw [Function.update_of_ne (fun h => hj (congrArg Fin.val h))]
 
 /-- The coordinate of the zero-lr Gaussian row holding the init of readout row o. -/
 abbrev rdIdx (c : Cfg) (T : ℕ) (o : Fin c.O) : Fin ((tfNet (c.scaleLr 0)).K T) :=

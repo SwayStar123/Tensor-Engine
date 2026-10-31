@@ -6,9 +6,12 @@
    Program side, at the program array of T + 1 ≥ steps: outputs, scores, ms of the stream by `Net.mom_limit` and the
    executed identity (`transformer_adam_executed`), attention weights by continuity of the causal softmax, field
    averages by `Net.avg_limit`, own updates by `Net.own_limit` (matrices), `Net.vown_limit` (embedding: columns with
-   constant rows x_pa; gains: the norm scale row) and `Net.vown_mean_limit` (readout rows, then the finite mean over o). -/
-import TensorEngine.Proofs.Transformer.Law
+   constant rows x_pa; gains: the norm scale row) and `Net.vown_mean_limit` (readout rows, then the finite mean over
+   o). -/
+import TensorEngine.Proofs.AdamNet.Meas
 import TensorEngine.Proofs.AdamNet.Own
+import TensorEngine.Proofs.Blocks.CondGauss
+import TensorEngine.Proofs.Transformer.Law
 
 open Finset
 
@@ -178,7 +181,8 @@ lemma own_mat_eq (m : Mat c.L c.H) (p : Fin c.S) :
     Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) (.mat m) p) =
       (∑ i, (Ops.linear (1 / Real.sqrt n)
         (fun i j => ((tfNet c).exRun T Ws (t + 1)).W m i j - ((tfNet c).exRun T Ws t).W m i j)
-        ((tfNet c).reW ((tfNet c).exRun T Ws (t + 1)).W ((tfNet c).exRun T Ws (t + 1)).w (matInRE m p)) i) ^ 2) / n := by
+        ((tfNet c).reW ((tfNet c).exRun T Ws (t + 1)).W ((tfNet c).exRun T Ws (t + 1)).w (matInRE m p)) i) ^ 2) /
+        n := by
   show (∑ i : Fin n, ((runW c T Ws t).own (runW c T Ws (t + 1)) (.mat m) p i) ^ 2) / (n : ℝ) = _
   refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
   rw [(transformer_own_executed c t Ws).2.1 m p i, linear_apply]
@@ -187,7 +191,8 @@ lemma own_mat_eq (m : Mat c.L c.H) (p : Fin c.S) :
 lemma own_embed_eq (p : Fin c.S) :
     Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) .embed p) =
       (∑ i, (∑ d : Fin c.d, (((tfNet c).exRun T Ws (t + 1)).w (.emb d) i - ((tfNet c).exRun T Ws t).w (.emb d) i) *
-        (tfNet c).reW ((tfNet c).exRun T Ws (t + 1)).W ((tfNet c).exRun T Ws (t + 1)).w (.cst (c.x p d)) i) ^ 2) / n := by
+        (tfNet c).reW ((tfNet c).exRun T Ws (t + 1)).W ((tfNet c).exRun T Ws (t + 1)).w (.cst (c.x p d)) i) ^ 2) /
+        n := by
   show (∑ i : Fin n, ((runW c T Ws t).own (runW c T Ws (t + 1)) .embed p i) ^ 2) / (n : ℝ) = _
   refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
   rw [(transformer_own_executed c t Ws).1 p i]

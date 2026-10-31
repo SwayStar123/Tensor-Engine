@@ -6,7 +6,8 @@
    `AdamNet.reR0_indep`: a transposed use's limit G-var reads its own matrix's coordinates and forward directions).
    Hence the stream gradient at every layer correlates with R_o exactly as at the top:
    E[ξ_(R_o) dx_lp] = sN(ms_Lp) ℓ'_p(f_p)_o (`integral_rd_mul_dx`), and the limit outputs vanish (`fStar_zero`). -/
-import TensorEngine.Proofs.AdamNet.SupportGram
+import TensorEngine.Proofs.AdamNet.Close
+import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.Transformer.Spec
 
 open MeasureTheory Finset
@@ -49,7 +50,7 @@ variable (c : Cfg)
 
 /-- Unfold an instruction of the table. -/
 local macro "ins_tac" : tactic => `(tactic| (
-  simp [tfNet, ins, Tag.Back, Tag.FwdUse, RE.Reads, RE.ReadsV, gnorm, normBack, nrm, smul, Fin.forall_fin_succ,
+  simp [tfNet, tfIns, Tag.Back, Tag.FwdUse, RE.Reads, RE.ReadsV, gnorm, normBack, nrm, smul, Fin.forall_fin_succ,
     Fin.forall_fin_add, Fin.append_left, Fin.append_right, Tag.rk, Tag.bw, -Fin.natAdd_eq_addNat] at *))
 
 /-- Every group has lr 0. -/
@@ -127,13 +128,20 @@ abbrev ms0 (b : Tag c.L c.H c.S c.O) : ℝ := (tfNet c).mStar T ((tfNet c).Ostar
 variable {c} (hc : Reg c) (hz : ∀ g, c.lr g = 0)
 include hc hz
 
-/-- **A step-0 row outside `Back` is uncorrelated with a readout row's init.** -/
-theorem integral_rd_mul_row0 (o : Fin c.O) {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (he : e.Reads fun b => ¬ b.Back) (heV : e.ReadsV (· ≠ .rd o)) (hre : e.Reg (tfNet c).Bdd) :
-    ∫ ξ, xiV c T (.rd o) ξ * row0 c T e ξ ∂(stdPi ((tfNet c).K T)) = 0 := by
-  have hreg := tfNet_reg hc
-  refine Net.integral_vslot_mul_reR0 hreg (Net.outerPL_star T hreg) (zeroLr c hz) (.rd o) (rowClosed c o)
-    (fun b k e hb h => fwd_input o hb h) (fun b b' k e e' hb h _ => ?_) (fun b b' k e e' _ h hidx => ?_) he heV hre
+omit hz in
+/-- A step-0 limit row is pseudo-Lipschitz in ξ. -/
+lemma pl_row0 {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (hre : e.Reg (tfNet c).Bdd) :
+    ∃ L p, PseudoLipschitz (row0 c T e) L p :=
+  Net.pl_reR0 (tfNet_reg hc) (Net.outerPL_star T (tfNet_reg hc)) hre
+
+omit hc in
+/-- A step-0 row outside `Back` that reads no readout row does not move with a readout row's init ξ_(R_o) (zero
+    lr). -/
+lemma row0_update_rd (o : Fin c.O) {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
+    (he : e.Reads fun b => ¬ b.Back) (heV : e.ReadsV (· ≠ .rd o)) (ξ : Fin ((tfNet c).K T) → ℝ) (x : ℝ) :
+    row0 c T e (Function.update ξ ⟨(tfNet c).vslot (.rd o), Net.vslot_lt_K T _⟩ x) = row0 c T e ξ := by
+  refine Net.reR0_indep (zeroLr c hz) (.rd o) (rowClosed c o) (fun b k e hb h => fwd_input o hb h)
+    (fun b b' k e e' hb h _ => ?_) (fun b b' k e e' _ h hidx => ?_) he heV fun j hj => ?_
   · rcases h with ⟨-, h'⟩ | ⟨h, -⟩
     · exact fwdUse_of h'
     · exact absurd h (not_bwd_of_fwdUse hb)
@@ -145,13 +153,14 @@ theorem integral_rd_mul_row0 (o : Fin c.O) {e : RE (Tag c.L c.H c.S c.O) (Vec c.
         omega)
       omega
     · exact fwdUse_of h'
+  · rw [Function.update_of_ne (fun h => hj (congrArg Fin.val h))]
 
-
-omit hz in
-/-- A step-0 limit row is pseudo-Lipschitz in ξ. -/
-lemma pl_row0 {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (hre : e.Reg (tfNet c).Bdd) :
-    ∃ L p, PseudoLipschitz (row0 c T e) L p :=
-  Net.pl_reR0 (tfNet_reg hc) (Net.outerPL_star T (tfNet_reg hc)) hre
+/-- **A step-0 row outside `Back` is uncorrelated with a readout row's init.** -/
+theorem integral_rd_mul_row0 (o : Fin c.O) {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
+    (he : e.Reads fun b => ¬ b.Back) (heV : e.ReadsV (· ≠ .rd o)) (hre : e.Reg (tfNet c).Bdd) :
+    ∫ ξ, xiV c T (.rd o) ξ * row0 c T e ξ ∂(stdPi ((tfNet c).K T)) = 0 := by
+  obtain ⟨L, p, hpl⟩ := pl_row0 T hc hre
+  exact integral_coord_mul_eq_zero _ hpl fun ξ x => row0_update_rd T hz o he heV ξ x
 
 omit hz in
 lemma integrable_xi_mul_row0 (v : Vec c.L c.d c.O) {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
@@ -203,7 +212,7 @@ lemma row0_dx (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
       (normBack c.εN (.msx l.castSucc p) (.rA l p) (.gA l) (.row (.da l p)) (.row (.x l.castSucc p))) ξ := by
   have h : (tfNet c).ins (.dx l.castSucc p) = .row (.sum ![.row (.dy l p),
       normBack c.εN (.msx l.castSucc p) (.rA l p) (.gA l) (.row (.da l p)) (.row (.x l.castSucc p))]) := by
-    simp [tfNet, ins]
+    simp [tfNet, tfIns]
   rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, Net.reR_sum, Fin.sum_univ_two]
   rfl
 
@@ -236,7 +245,7 @@ lemma row0_dxL (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
       * row0 c T (.row (.x (Fin.last c.L) p)) ξ := by
   have h : (tfNet c).ins (.dx (Fin.last c.L) p) = .row (normBack c.εN (.msx (Fin.last c.L) p) (.rF p) .gF
       (.row (.dz p)) (.row (.x (Fin.last c.L) p))) := by
-    simp [tfNet, ins]
+    simp [tfNet, tfIns]
   rw [row0, Net.reR_row_row _ _ _ tfNet_wf h]
   simp only [normBack, nrm, Net.reR_sum, Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one,
     Matrix.cons_val_fin_one, Net.reR_scl, Net.reR_vmul, vpar0_gain T (v := .gF) rfl, one_mul,
@@ -285,7 +294,8 @@ lemma integral_xiV_mul_xiV (v v' : Vec c.L c.d c.O) :
   rw [integral_coord_mul]
   by_cases h : v = v'
   · simp [h]
-  · have : ¬ (⟨(tfNet c).vslot v, Net.vslot_lt_K T v⟩ : Fin ((tfNet c).K T)) = ⟨(tfNet c).vslot v', Net.vslot_lt_K T v'⟩ :=
+  · have : ¬ (⟨(tfNet c).vslot v, Net.vslot_lt_K T v⟩ : Fin ((tfNet c).K T)) =
+        ⟨(tfNet c).vslot v', Net.vslot_lt_K T v'⟩ :=
       fun h' => h ((Fintype.equivFin _).injective (Fin.ext (Fin.mk.inj_iff.1 h')))
     simp only [this, h, ↓reduceIte]
 

@@ -2,18 +2,17 @@
    executed run from the arrays.
 
    Layout (horizon T): the free vector inits at slots 0..|Vec|-1 (`vslot`), then instruction a at step t ≤ T at
-   `slot a t` = |Vec| + t |Tag| + idx a; every slot has a G-var and an event. The G-var of a matrix use is the initial
-   matrix (shared `matIdx`) on its input `phiR`; every other slot is a placeholder (its own fresh matrix, input 1).
-   The event of a matrix use is its outer average, that of a moment its average `psiR`.
+   `slot a t` = |Vec| + t |Tag| + idx a. The G-var of a matrix use is the initial matrix (`matIdx`) on its input `phiR`;
+   every other slot is a placeholder (its own fresh matrix, input 1). The event of a matrix use is its outer average,
+   that of a moment its average `psiR`.
 
-   Row functions of one program row (G-vars u, events z): a matrix use at step t is its G-var minus lr times its event
-   (`fbR`: W_t e/√n = W_0 e/√n − η (1/n) Σ_j U_ij e_j, U the accumulated Adam update `kern`), a moment is its event
-   (`momR`), a vector parameter is its init minus its accumulated Adam update (`vparR`), and every row expression is
-   `Net.ev` of these (`reR`). An outer event of a use of matrix k is (1/n) Σ_j oQ(R_i, R_j) of the outer rows R
-   (`oRow`: own factors, other factors, input), oQ = `kern` times the input (`oQ_fwd`, `oQ_bwd`). The executed run (`exRun`) starts from the program's matrices (`W0`) and placeholder
-   G-vars (`g0`); its weights have the entry form W_t = W_0 − lr Σ_s adS(history) (`run_W`, `run_w`). -/
+   Row functions of one program row (G-vars u, events z): a matrix use is its G-var minus lr times its event (`fbR`),
+   a moment is its event (`momR`), a vector parameter its init minus its accumulated Adam update (`vparR`), every row
+   expression `Net.ev` of these (`reR`). An outer event of a use of matrix k is (1/n) Σ_j oQ(R_i, R_j) of the outer
+   rows R (`oRow`), oQ = `kern` times the input (`oQ_fwd`, `oQ_bwd`). The executed run (`exRun`) starts from the
+   program's matrices (`W0`) and placeholder G-vars (`g0`); its weights have the entry form W_t = W_0 − lr Σ_s
+   adS(history) (`run_W`, `run_w`). -/
 import TensorEngine.Proofs.AdamNet.Defs
-import TensorEngine.Proofs.AttentionAdam.Step
 
 open Finset
 
@@ -58,7 +57,7 @@ theorem run_W (hn : 0 < n) (t : ℕ) (k : Mat) (i j : Fin n) :
   have hC : (0 : ℝ) < n * Real.sqrt n := mul_pos (Nat.cast_pos.2 hn) (Real.sqrt_pos.2 (Nat.cast_pos.2 hn))
   show ((net.run W₀ g t).mat k).weight i j = _
   rw [run_mat]
-  exact Prog.weight_of_grad (net.acfg (net.meps k)) _ hC (W₀ k) _ _ (fun _ _ _ _ => rfl) i j
+  exact weight_of_grad (net.acfg (net.meps k)) _ hC (W₀ k) _ _ (fun _ _ _ _ => rfl) i j
 
 /-- The vector parameters after t steps: w_t = w_0 − η Σ_(s<t) adS(n × gradient history). -/
 theorem run_w (hn : 0 < n) (t : ℕ) (v : Vec) (i : Fin n) :
@@ -66,7 +65,7 @@ theorem run_w (hn : 0 < n) (t : ℕ) (v : Vec) (i : Fin n) :
       accUpd (net.acfg (net.veps v)) t fun r => net.vOuterW (net.run W₀ g r).W (net.run W₀ g r).w v i := by
   show ((net.run W₀ g t).vec v).weight i 0 = _
   rw [run_vec]
-  exact Prog.weight_of_grad (net.acfg (net.veps v)) _ (Nat.cast_pos.2 hn) (fun i _ => net.initVec g v i)
+  exact weight_of_grad (net.acfg (net.veps v)) _ (Nat.cast_pos.2 hn) (fun i _ => net.initVec g v i)
     (fun r i _ => net.vOuterW (net.run W₀ g r).W (net.run W₀ g r).w v i / n)
     (fun r i _ => net.vOuterW (net.run W₀ g r).W (net.run W₀ g r).w v i) (fun _ _ _ _ => rfl) i 0
 
@@ -76,13 +75,13 @@ variable [Fintype Vec]
 
 /-! ### Layout -/
 
-/-- The slot of the free init of vector parameter v. -/
+/-- The slot of the free init of vector parameter v (the net argument only fixes the types). -/
 def vslot (_ : Net Tag Mat Vec) (v : Vec) : ℕ := Fintype.equivFin Vec v
 
 /-- The slot of instruction a at step t. -/
 def slot (a : Tag) (t : ℕ) : ℕ := Fintype.card Vec + t * Fintype.card Tag + net.N.idx a
 
-/-- The number of slots for the steps 0..T. -/
+/-- The number of slots for the steps 0..T (the net argument only fixes the types). -/
 def K (_ : Net Tag Mat Vec) (T : ℕ) : ℕ := Fintype.card Vec + (T + 1) * Fintype.card Tag
 
 /-- The instruction and step of slot k (none for the vector inits and beyond the instructions). -/
@@ -303,6 +302,28 @@ def freshIdx (T j : ℕ) : Fin (net.nMat T) :=
     have := min_le_right j (net.K T)
     unfold nMat
     omega⟩
+
+section Idx
+
+variable {net} {T : ℕ}
+
+lemma matIdx_inj {k k' : Mat} (h : net.matIdx T k = net.matIdx T k') : k = k' := by
+  have h1 := congrArg Fin.val h
+  exact (Fintype.equivFin Mat).injective (Fin.ext h1)
+
+lemma freshIdx_vslot_inj {v v' : Vec} (h : net.freshIdx T (net.vslot v) = net.freshIdx T (net.vslot v')) : v = v' := by
+  have hv := vslot_lt_K (net := net) T v
+  have hv' := vslot_lt_K (net := net) T v'
+  simp only [freshIdx, min_eq_left hv.le, min_eq_left hv'.le, Fin.mk.injEq, add_right_inj] at h
+  exact (Fintype.equivFin Vec).injective (Fin.ext h)
+
+lemma matIdx_ne_freshIdx (k : Mat) (j : ℕ) : net.matIdx T k ≠ net.freshIdx T j := fun h => by
+  have h1 := (Fintype.equivFin Mat k).isLt
+  have h2 := congrArg Fin.val h
+  simp only [matIdx, freshIdx] at h2
+  omega
+
+end Idx
 
 /-- The matrix of slot j. -/
 def pMat (T j : ℕ) : Fin (net.nMat T) :=

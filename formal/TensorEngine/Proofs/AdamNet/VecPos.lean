@@ -120,7 +120,8 @@ lemma integral_sq_pos_of_gram_const_left (hR : L2Vec μ R) {b : Fin P → ℝ} (
     0 < ∫ ξ, (∑ p, L ξ p * R ξ p) ^ 2 ∂μ := by
   have e : ∀ ξ, ∑ p, L ξ p * R ξ p = ∑ p, R ξ p * L ξ p := fun ξ => sum_congr rfl fun p _ => mul_comm _ _
   simp_rw [e]
-  refine integral_sq_pos_of_gram_const_right hR hb (hpos.trans_eq (sum_congr rfl fun p _ => sum_congr rfl fun q _ => ?_))
+  refine integral_sq_pos_of_gram_const_right hR hb
+    (hpos.trans_eq (sum_congr rfl fun p _ => sum_congr rfl fun q _ => ?_))
   simp only [mul_comm]
 
 end Diag
@@ -148,22 +149,10 @@ theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) {T t : ℕ}
         ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) (vs d) 0) *
       (net.scaleLr 0).reR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
         ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) 0 (rs d) ∂(stdPi ((net.scaleLr 0).K T)) := by
-  have hreg0 := scaleLr_reg hreg 0
-  have hwf0 := scaleLr_wf hwf 0
-  have hz : (net.scaleLr 0).ZeroLr := ⟨fun k => zero_mul _, fun v => zero_mul _⟩
-  have hst := static_ae hreg0 (outerPL_star T hreg0) hz fun sel hsel _ _ hf => avg_limit hreg0 hwf0 sel hsel hf
   unfold vownDirMean
-  refine integral_congr_ae (hst.mono fun ξ hξ => ?_)
+  refine integral_congr_ae ((vdirQ_zero_ae hreg hwf ht vs rs).mono fun ξ hξ => ?_)
   show net.vdirQ vs rs t 0 _ _ = _
-  unfold vdirQ
-  refine sum_congr rfl fun d _ => ?_
-  have hc := stepReg_acfg hreg (hreg.veps (vs d))
-  have hg : (fun r : Fin (t + 1) => (net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
-      ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) (vs d) r) = fun _ => (net.scaleLr 0).vOuterR
-        ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ) ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ)
-        (vs d) 0 := funext fun r => by
-    simp only [vOuterR_scaleLr, reR_static hz hξ (by omega : (r : ℕ) ≤ T)]
-  rw [hg, adS_const_hist _ hc, adS₁_eq _ hc, reR_static hz hξ ht]
+  rw [hξ]
 
 /-- A positive vector own-update direction at η = 0 gives a positive limit own update for all small η > 0. -/
 theorem eventually_vownStar_pos (hreg : net.Reg) (hwf : net.WF) {T t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)

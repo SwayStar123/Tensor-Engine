@@ -140,7 +140,7 @@ namespace Net
 /-- Every instruction reads rows and moments of strictly smaller rank only. -/
 def WF : Prop := ∀ a, (net.ins a).Reads fun b => net.N.rk b < net.N.rk a
 
-/-- The vector parameters with a constant init (bounded at every step). -/
+/-- The vector parameters with a constant init: Adam keeps them bounded, so `vmul` may multiply by them. -/
 def Bdd (v : Vec) : Prop := (net.vinit v).isSome
 
 /-- The regularity hypotheses: 0 ≤ β₁ < 1, 0 < β₂ < 1, every ε > 0, every map of every row expression regular. -/
@@ -172,6 +172,26 @@ def ev (fb m : Tag → ℝ) (w : Vec → ℝ) (e : RE Tag Vec) : ℝ := e.eval (
 
 variable {net}
 
+lemma rowVal_of_row {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
+    net.rowVal fb m w a = e.eval (fun b => if _h : net.N.rk b < net.N.rk a then net.rowVal fb m w b else 0) m w := by
+  rw [rowVal]
+  simp only [h]
+
+lemma rowVal_of_mom {a : Tag} {e e' : RE Tag Vec} (h : net.ins a = .mom e e') (fb m : Tag → ℝ) (w : Vec → ℝ) :
+    net.rowVal fb m w a = 0 := by
+  rw [rowVal]
+  simp only [h]
+
+lemma rowVal_of_fwd {a : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins a = .fwd k e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
+    net.rowVal fb m w a = fb a := by
+  rw [rowVal]
+  simp only [h]
+
+lemma rowVal_of_bwd {a : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins a = .bwd k e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
+    net.rowVal fb m w a = fb a := by
+  rw [rowVal]
+  simp only [h]
+
 /-- Under `WF`, the rows of rank below r read fb and m below rank r only. -/
 lemma rowVal_congr (hwf : net.WF) {fb fb' m m' : Tag → ℝ} (w : Vec → ℝ) {r : ℕ}
     (hfb : ∀ b, net.N.rk b < r → fb b = fb' b) (hm : ∀ b, net.N.rk b < r → m b = m' b) :
@@ -202,14 +222,8 @@ lemma rowVal_row (hwf : net.WF) {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row
     net.rowVal fb m w a = net.ev fb m w e := by
   have hR := hwf a
   rw [h] at hR
-  rw [rowVal]
-  split
-  · next e' he =>
-      rw [h] at he
-      cases he
-      refine RE.eval_congr w (fun b hb => ?_) (fun _ _ => rfl) e hR
-      simp only [hb, ↓reduceDIte]
-  all_goals simp_all
+  rw [rowVal_of_row h]
+  exact RE.eval_congr w (fun b hb => by simp only [hb, ↓reduceDIte]) (fun _ _ => rfl) e hR
 
 variable (net)
 

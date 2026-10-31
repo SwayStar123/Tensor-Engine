@@ -26,6 +26,22 @@ lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) 
 lemma genPL_comp {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) {g : ℝ → ℝ} (hg : Lip g) :
     GenPL fun u z => g (q u z) := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).comp hg
 
+namespace GenPL
+
+lemma sub {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') : GenPL fun u z => q u z - q' u z :=
+  fun _ _ _ hU hZ => (hq _ _ _ hU hZ).sub (hq' _ _ _ hU hZ)
+
+lemma fsum {ι : Type*} (s : Finset ι) {Q : ι → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ i ∈ s, GenPL (Q i)) :
+    GenPL fun u z => ∑ i ∈ s, Q i u z :=
+  fun _ U Zs hU hZ => LocPL.finset_sum s (F := fun i _ v => Q i (U v) (Zs v)) fun i hi => h i hi _ U Zs hU hZ
+
+/-- A pseudo-Lipschitz map of row functionals. -/
+lemma vec {t : ℕ} {Q : Fin t → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ r, GenPL (Q r)) {ψ : (Fin t → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    (hψ : PseudoLipschitz ψ L p) : GenPL fun u z => ψ fun r => Q r u z :=
+  fun _ U Zs hU hZ => LocPL.comp_pl hψ (F := fun r _ v => Q r (U v) (Zs v)) fun r => h r _ U Zs hU hZ
+
+end GenPL
+
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
 /-- The frozen moments are the stored limit moments. -/

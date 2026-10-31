@@ -194,8 +194,9 @@ lemma measurable_ownVec (h : StepReg c) (hL : L2Vec μ L) (hR : L2Vec μ' R) (p 
 omit [MeasurableSpace α] in
 lemma abs_ownVec_le (h : StepReg c) (hR : L2Vec μ' R) (ξ : α) (p : Fin P) :
     |ownVec c μ' L R ξ p| ≤ ∫ ξ', |R ξ' p| ∂μ' := by
-  refine (abs_integral_le_integral_abs).trans (integral_mono_of_nonneg (Filter.Eventually.of_forall fun _ => abs_nonneg _)
-    (hR.integrable p).abs (Filter.Eventually.of_forall fun ξ' => ?_))
+  refine (abs_integral_le_integral_abs).trans (integral_mono_of_nonneg
+    (Filter.Eventually.of_forall fun _ => abs_nonneg _) (hR.integrable p).abs
+    (Filter.Eventually.of_forall fun ξ' => ?_))
   change |adS₁ c (pairing L R (ξ, ξ')) * R ξ' p| ≤ |R ξ' p|
   rw [abs_mul]
   exact mul_le_of_le_one_left (abs_nonneg _) (abs_adS₁_le c h _)

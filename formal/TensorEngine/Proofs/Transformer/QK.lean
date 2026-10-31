@@ -39,7 +39,7 @@ lemma gpar_smul (r : ℝ) (q : SignType) : GPar (fun z => r * z) q q := GPar.odd
 lemma sBack_vanish {Tg : Type} {ρ : Tg → SignType} {S : ℕ} (p r : Fin S) {sc dP : Fin S → Tg}
     (hdP : ∀ j, ρ (dP j) ≠ 1) :
     ∀ u : Fin (S + S) → ℝ, (∀ j, ρ (Fin.append sc dP j) ≠ 1 → u j = 0) → sBack p r u = 0 := fun u hu => by
-  have h0 : ∀ j, u (Fin.natAdd S j) = 0 := fun j => hu _ (by rw [Fin.append_right]; exact hdP j)
+  have h0 : ∀ j, u (Fin.natAdd S j) = 0 := fun j => hu _ (by simpa only [Fin.append_right] using hdP j)
   simp only [sBack, Ops.causalSoftmaxBackRow_apply, h0, zero_mul, Finset.sum_const_zero, sub_zero, mul_zero]
 
 variable (c : Cfg)
@@ -88,8 +88,8 @@ lemma step_zero {a : Tag c.L c.H c.S c.O} {t : ℕ} (h : (tfNet c).slot a t < J0
 
 /-- Unfold the class conditions of an instruction or a vector parameter. -/
 local macro "par_tac" : tactic => `(tactic| (
-  simp (config := { contextual := true }) [Net.InsPar, Net.UsePar, Net.OwnPar, Net.VecPar, Net.initSign, tfNet, ins,
-    mgrad, vgrad, RE.HasPar, gnorm, nrm, normBack, nbScale, smul, rhoR, rhoRv, flipR, rhoQ, flipSign, Refines,
+  simp (config := { contextual := true }) [Net.InsPar, Net.UsePar, Net.OwnPar, Net.VecPar, Net.initSign, tfNet, tfIns,
+    tfMgrad, tfVgrad, RE.HasPar, gnorm, nrm, normBack, nbScale, smul, rhoR, rhoRv, flipR, rhoQ, flipSign, Refines,
     exists_sign, gpar_smul, GPar.one, Fin.forall_fin_succ]))
 
 /-! ### R → −R -/
@@ -105,10 +105,10 @@ theorem parityR (T : ℕ) :
     case x l p => cases l using Fin.cases <;> par_tac
     case dx l p => cases l using Fin.lastCases <;> par_tac
     case dq l h p =>
-      simp only [Net.InsPar, tfNet, ins, RE.HasPar]
+      simp only [Net.InsPar, tfNet, tfIns, RE.HasPar]
       exact fun r => Or.inr (sBack_vanish (ρ := rhoR c) p r (dP := Tag.dP l h p) fun j => by simp [rhoR])
     case dk l h r =>
-      simp only [Net.InsPar, tfNet, ins, RE.HasPar]
+      simp only [Net.InsPar, tfNet, tfIns, RE.HasPar]
       exact fun p => Or.inr (sBack_vanish (ρ := rhoR c) p r (dP := Tag.dP l h p) fun j => by simp [rhoR])
     all_goals par_tac
   · obtain rfl := step_zero ha
@@ -124,7 +124,7 @@ lemma slot_lt_J0 (a : Tag c.L c.H c.S c.O) : (tfNet c).slot a 0 < J0 c := by
 theorem dP0_zero (hc : Reg c) (T : ℕ) (l : Fin c.L) (h : Fin c.H) (p r : Fin c.S) :
     (tfNet c).mStar T ((tfNet c).Ostar T) ((tfNet c).slot (.dP l h p r) 0) = 0 := by
   have h := Net.mStar_odd (tfNet_reg hc) tfNet_wf (parityR T) (slot_lt_J0 (.dP l h p r)) (by simp [rhoR])
-  simpa [Net.momR, tfNet, ins] using h
+  simpa [Net.momR, tfNet, tfIns] using h
 
 /-! ### W_Q^{l₀h₀} → −W_Q^{l₀h₀} -/
 
@@ -154,17 +154,17 @@ theorem parityQ (hc : Reg c) {T : ℕ} (hT : 1 ≤ T) (p₀ r₀ : Fin c.S) :
         unfold Net.InsPar
         exact Or.inr ⟨by simp [rhoQ], dP0_zero hc T l h p r⟩
       case dq l h p =>
-        simp only [Net.InsPar, tfNet, ins, RE.HasPar]
+        simp only [Net.InsPar, tfNet, tfIns, RE.HasPar]
         exact fun r => Or.inr (sBack_vanish p r (dP := Tag.dP l h p) fun j => by simp [rhoQ])
       case dk l h r =>
-        simp only [Net.InsPar, tfNet, ins, RE.HasPar]
+        simp only [Net.InsPar, tfNet, tfIns, RE.HasPar]
         exact fun p => Or.inr (sBack_vanish p r (dP := Tag.dP l h p) fun j => by simp [rhoQ])
       all_goals par_tac
     · have hrk : Tag.rk a ≤ 12 * (l₀ : ℕ) + 4 := by
         by_contra hlt
         have hs : Tag.rk (Tag.s l₀ h₀ p₀ r₀ : Tag c.L c.H c.S c.O) = 12 * l₀ + 4 := rfl
         have := Net.slot_lt_slot_rk (net := tfNet c) (a := a) (b := .s l₀ h₀ p₀ r₀)
-          (show Tag.rk (Tag.s l₀ h₀ p₀ r₀ : Tag c.L c.H c.S c.O) < Tag.rk a by rw [hs]; omega) 1
+          (show Tag.rk (Tag.s l₀ h₀ p₀ r₀ : Tag c.L c.H c.S c.O) < Tag.rk a by omega) 1
         unfold JQ at ha
         omega
       have hl₀ := l₀.isLt
@@ -188,7 +188,9 @@ def own1 (T : ℕ) (m : Mat c.L c.H) (e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d 
 lemma slot_qk_lt (p r : Fin c.S) {a : Tag c.L c.H c.S c.O} (ha : Tag.rk a = 12 * l₀ + 3) :
     (tfNet c).slot a 1 < JQ c l₀ h₀ p r :=
   Nat.lt_succ_of_lt (Net.slot_lt_slot_rk (net := tfNet c) (a := .s l₀ h₀ p r) (b := a)
-    (show Tag.rk a < Tag.rk (Tag.s l₀ h₀ p r : Tag c.L c.H c.S c.O) by rw [ha]; exact Nat.lt_succ_self _) 1)
+    (show Tag.rk a < Tag.rk (Tag.s l₀ h₀ p r : Tag c.L c.H c.S c.O) by
+      have hs : Tag.rk (Tag.s l₀ h₀ p r : Tag c.L c.H c.S c.O) = 12 * l₀ + 4 := rfl
+      omega) 1)
 
 /-- **W_Q, W_K and the attention pattern do not move at step 1** (G3), for the executed AdamNet run of the
     transformer: in every layer l and head h, Σ_p ms of the step-1 own updates (W_1 − W_0) a_1p/√n of W_Q^{lh} and
@@ -216,9 +218,9 @@ theorem transformer_adam_qk_step1 (hc : Reg c) {T : ℕ} (hT : 1 ≤ T) (l : Fin
   refine ⟨hown _ (fun p => .q l h p) (fun _ => rfl) (fun _ => rfl) fun r hr p => ?_,
     hown _ (fun p => .k l h p) (fun _ => rfl) (fun _ => rfl) fun r hr p => ?_, fun p q => ⟨hsc p q, ?_⟩⟩
   · obtain rfl : r = 0 := by omega
-    simp [tfNet, mgrad, RE.HasPar, rhoQ, Refines]
+    simp [tfNet, tfMgrad, RE.HasPar, rhoQ, Refines]
   · obtain rfl : r = 0 := by omega
-    simp [tfNet, mgrad, RE.HasPar, rhoQ, Refines]
+    simp [tfNet, tfMgrad, RE.HasPar, rhoQ, Refines]
   · have h1 := GenX.cvp_comp_vec (fun r => hsc p r) (c := fun s => Ops.causalSoftmaxRow p s q)
       (AttnNet.softmaxRow_continuous p q).continuousAt
     rw [causalSoftmaxRow_const] at h1

@@ -1,17 +1,13 @@
 /- The transformer of `Transformer/Net.lean` as an AdamNet program (`Transformer/Spec.lean`): its vector parameters
-   (`Vec`), its instruction labels (`Tag`) and their numbering by dependency rank (`numbering`).
+   (`Vec`), instruction labels (`Tag`) and their numbering by dependency rank (`numbering`).
 
-   Labels per layer l, head h, positions p, r and output o; backward rows are n times the network's loss gradients.
-   * Forward: the stream `x l p` (l ≤ L) and its mean square `msx`; per layer the attention norm output `a`, the uses
-     `q`, `k`, `v` (W e/√n), the score moments `s l h p r` = ⟨q_p, k_r⟩_n, the head output `A`, the use `o` of W_O, the
-     mid stream `y`, its mean square `msy`, the MLP norm output `b`, the uses `hid` (W_up) and `dn` (W_down on act(hid));
-     then the final norm output `z` and the output moments `f p o` = ⟨R_o, z_p⟩_n.
-   * Backward: `dz` (at z), the final norm's radial moment `rF`, the stream gradients `dx l p` (l ≤ L); per layer the
-     transposed uses `dd` (W_down), `db` (W_up), `dA` (W_O), `bq`, `bk`, `bv` (W_Q, W_K, W_V), the rows `dh` (at hid),
-     `dy`, `dv`, `dq`, `dk`, `da`, the moments `dP l h p r` = ⟨dA_p, v_r⟩_n and the radial moments `rM`, `rA` of the
-     MLP / attention norm backward.
-   Ranks: the forward block l at 12 l + (0..11), the top at 12 L + (0..6), the backward block l at `bw L l` + (0..12),
-   blocks in reverse order. The numbering is (rank, any injective encoding) (`AttnNet.Numbering.ofKey`). -/
+   Labels per layer l, head h, positions p, r and output o; backward rows are n times the loss gradients. Forward: the
+   stream `x l p` and its mean square `msx`; per layer the norm output `a`, the uses `q` `k` `v`, the score moments `s`,
+   the head output `A`, the use `o`, the mid stream `y` (`msy`), the norm output `b`, the uses `hid` `dn`; then `z` and
+   the output moments `f`. Backward: `dz`, `rF`, `dx`; per layer the transposed uses `dd` `db` `dA` `bq` `bk` `bv`, the
+   rows `dh` `dy` `dv` `dq` `dk` `da`, the moments `dP` and the radial moments `rM`, `rA`.
+   Ranks: forward block l at 12 l + (0..11), top at 12 L + (0..6), backward block l at `bw L l` + (0..12), blocks in
+   reverse order; the numbering is (rank, injective encoding) (`AttnNet.Numbering.ofKey`). -/
 import TensorEngine.Proofs.AttentionLimit.Classes
 
 noncomputable section
@@ -28,7 +24,7 @@ inductive Vec (L d O : ℕ) : Type
   | gF
   deriving DecidableEq, Fintype
 
-set_option synthInstance.maxSize 4096 in
+set_option synthInstance.maxSize 4096 in -- the derived Fintype of this many-constructor sum exceeds the default limits
 set_option synthInstance.maxHeartbeats 200000 in
 /-- The instruction labels (see the module docstring). -/
 inductive Tag (L H S O : ℕ) : Type
