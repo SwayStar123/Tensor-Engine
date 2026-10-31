@@ -15,7 +15,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Univ
 
-variable {B : ℕ}
+variable {B n' : ℕ}
 
 /-- If |Y| ≤ Z and Z → 0 in probability then Y → 0 in probability. -/
 lemma CvP.of_abs_le {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
@@ -132,10 +132,10 @@ theorem block_step (hμ : Std μ) (hsub : SubG μ) {X : ∀ n, Ω n → Fin n �
     (hfm : ∀ n i, Measurable fun q : Ω n × (Fin B → ℝ) => f n q.1 i q.2) {C0 C1 C2 C3 : ℝ}
     (hfd : ∀ n ω i, ContDiff ℝ 3 (f n ω i)) (h0 : ∀ n ω i s, |f n ω i s| ≤ C0)
     (h1 : ∀ n ω i s, ‖fderiv ℝ (f n ω i) s‖ ≤ C1) (h2 : ∀ n ω i s, ‖iteratedFDeriv ℝ 2 (f n ω i) s‖ ≤ C2)
-    (h3 : ∀ n ω i s, ‖iteratedFDeriv ℝ 3 (f n ω i) s‖ ≤ C3) (Xs : Fin B → Fin B → ℝ)
+    (h3 : ∀ n ω i s, ‖iteratedFDeriv ℝ 3 (f n ω i) s‖ ≤ C3) (Xs : Fin n' → Fin B → ℝ)
     (hgram : ∀ a d, CvP P (fun n ω => gram (X n ω) a d) (gram Xs a d))
     (hcube : CvP P (fun n ω => ∑ j, ‖X n ω j‖ ^ 3) 0) {c : ℝ}
-    (hlim : CvP P (fun n ω => (∑ i, ∫ g, f n ω i (rowS Xs g) ∂stdPi B) / n) c) :
+    (hlim : CvP P (fun n ω => (∑ i, ∫ g, f n ω i (rowS Xs g) ∂stdPi n') / n) c) :
     CvP (fun n => (blockLaw μ n).prod (P n))
       (fun n q => (∑ i, f n q.2 i (rowS (X n q.2) (q.1 i))) / n) c := by
   have := hμ.prob
@@ -146,7 +146,7 @@ theorem block_step (hμ : Std μ) (hsub : SubG μ) {X : ∀ n, Ω n → Fin n �
   have hC2 : 0 ≤ C2 := (norm_nonneg _).trans (h2 1 ω₀ 0 0)
   set E1 : ∀ n, Ω n → ℝ := fun n ω => (∑ i, ∫ w, f n ω i (rowS (X n ω) w) ∂rowLaw μ n) / n with hE1
   set E2 : ∀ n, Ω n → ℝ := fun n ω => (∑ i, ∫ g, f n ω i (rowS (X n ω) g) ∂stdPi n) / n with hE2
-  set E3 : ∀ n, Ω n → ℝ := fun n ω => (∑ i, ∫ g, f n ω i (rowS Xs g) ∂stdPi B) / n with hE3
+  set E3 : ∀ n, Ω n → ℝ := fun n ω => (∑ i, ∫ g, f n ω i (rowS Xs g) ∂stdPi n') / n with hE3
   have t1 := block_lln P hμ hX hfm h0
   -- Lindeberg: E1 - E2
   have t2 : CvP P (fun n ω => E1 n ω - E2 n ω) 0 := by
