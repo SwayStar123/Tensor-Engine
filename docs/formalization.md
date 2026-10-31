@@ -1121,6 +1121,21 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   - [x] `GrownDelta` for the normalized residual step (grown step times the unchanged stream/branch over the shared
     depth sum) and concat (parameter-independent, hence zero).
 
+## L4 — task 44 (2026-10-31): an L-layer pre-norm transformer under Adam (`claims/adam_net.py`, `transformer_adam.py`)
+Width-only limits (L, H, S, d, O, T fixed; head_dim = d_ff = n), Gaussian init, executed ops, shipped bias-corrected Adam
+(ε > 0, ε_norm > 0) at the engine's exponents (`tests/test_claims_transformer_adam.py` pins the table and ties the Lean
+gauge to `EngineOptimizer`).
+- [x] Generic IR (`Proofs/AdamNet/`): row expressions, matrix / vector parameters, executed run = GenX program
+  (`Net.exec_eq`); moments, degree-1 averages and own updates converge (`Net.mom_limit`, `avg_limit`, `own_limit`,
+  `vown_limit`); continuity in the lr scale and own update ~ η²·direction (`Net.ownDir_cont`,
+  `exists_ownStar_pos_of_dir`); zero lr is static (`momR_mStar_static`); step-1 alignment (`integral_ownVec_sq_pos`);
+  parity (`mStar_odd`, `own_ms_zero`); step-0 support / independence (`reR0_indep`).
+- [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1 `transformer_adam_limit` (and the
+  TP-limit form `transformer_adam_limit_program`), G2 `transformer_adam_feature_learning` (witness: orthonormal tokens,
+  gelu / tanh, squared / logistic loss with a nonzero label; η < η₀; W_O, W_down, E, γ_F, R), G3
+  `transformer_adam_qk_step1_law`.
+  - [ ] W_V, W_up, block gains; W_Q / W_K at t ≥ 2; a fixed lr; heads ∝ n; d_ff ≠ n; depth exponents (task 45).
+
 ## L4 — round 6 (cloud wave 1, PR #2, 2026-10-03): depth α on both sides, the attention witness, limits with fixed-dimension fluctuations
 Lean: only propext / Classical.choice / Quot.sound, no sorry, no native_decide; claims regenerated. T3's and T4's items are in the sections they
 extend (L2 update response, Adam batch, Muon batch, Nondegeneracy).

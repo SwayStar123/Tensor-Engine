@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — Under Adam, W_Q and W_K get no first update in any layer; the other block matrices do
+
+At init the n-scaled backward of the pre-norm transformer is odd and the forward even under the readout flip R → −R
+(the frozen program reads ℓ'(f*) as a constant), so dP₀ → 0 in every layer and head; Adam with ε > 0 maps the vanishing
+gradient to a vanishing update, and a second flip W_Q → −W_Q gives step-1 scores 0 and causal-uniform attention
+(`transformer_adam_qk_step1_law`; engine finding 9 was SGD, one block). The engine's `activation_alignment = ALIGNED`
+for W_q, W_k fails at step 1. Below an η₀, W_O, W_down, embedding, final gain and readout own updates are Θ(1) at every
+step 1..T (`transformer_adam_feature_learning`); the trained embedding alone moves the stream by Θ(1), so stream
+movement is not evidence of block feature learning. W_Q / W_K at t ≥ 2 are O(η²) at small η (open).
+
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 
 At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W
