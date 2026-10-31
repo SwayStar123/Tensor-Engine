@@ -206,8 +206,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      relu with a trained gain the shared gain g_t moves with every example's backward coordinate, so earlier same-step
      forward inputs move along every candidate coordinate; missing is a no-atom argument for h2*_(t,b) that avoids a
      fresh Cholesky coordinate (cf. the ξ_d-section argument above);
-   - Unify the Adam program forks as `AdamNet` instances (task 44's generic IR; `Programs/Adam`, `AdamBatch`, `NormAdam`,
-     `AttentionAdam`: `Consistent` up to 79% identical; `zV`,
+   - Unify the Adam program forks onto `AdamNet` (task 44's generic IR, the target; none of the four forks is ported
+     yet: `Programs/Adam`, `AdamBatch`, `NormAdam`, `AttentionAdam`: `Consistent` up to 79% identical; `zV`,
      `PairHyp`, `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG
      by-cases) and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu
      work added `RowPW` / `IdealPW` / `Exist` to each;

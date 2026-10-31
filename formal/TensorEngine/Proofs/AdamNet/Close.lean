@@ -1,5 +1,5 @@
-/- Closeness of the executed and the frozen ideal AdamNet programs: the setting (an instance of `GenX.rows_close`,
-   as `AttentionAdam.Close`).
+/- Closeness of the executed and the frozen ideal AdamNet programs: the setting of the closeness induction
+   (`ContClose.lean`, an instance of `GenX.rows_close` as `AttentionAdam.Close`).
 
    The frozen ideal program (`idX`: its inputs read the limit moments m* in place of its own) is moment-free, so the
    master theorem holds for it with no rank hypothesis (`ideal_rows_lln`), with the limit rows `uStar`, `zStar` of the
@@ -165,28 +165,14 @@ abbrev CQ (q : RowFn) : Prop :=
   RowClose (fun _ Ws => net.aA T Ws) (fun _ Ws => net.aZ T Ws) (fun _ Ws => net.idA T Of Ws)
     (fun _ Ws => net.idZ T Of Ws) q
 
-/-- The executed moment of slot j (the average of its summand), and the ideal moment (the limit moment m*). -/
+/-- The executed moment of slot j: the average of its summand. -/
 def mE (j : ℕ) : RV (net.nMat T) := fun n Ws => (∑ l, net.psiR (net.aA T Ws l) (net.aZ T Ws l) j) / n
 
+/-- The average of its summand over the ideal rows. -/
 def avgI (j : ℕ) : RV (net.nMat T) :=
   fun n Ws => (∑ l, net.psiR (net.idA T Of Ws l) (net.idZ T Of Ws l) j) / n
 
-def mI (j : ℕ) : RV (net.nMat T) := fun _ _ => net.mStar T Of j
-
-/-- The columns and the events below B are close, and so are the moments below B. -/
-structure Good (B : ℕ) : Prop where
-  col : ∀ b < B, net.CQ T Of fun u _ => u b
-  ev : ∀ e < B, net.CQ T Of fun _ z => z e
-  mom : ∀ j < B, ToZero fun n Ws => net.mE T j n Ws - net.mI T Of j n Ws
-
 variable {net T Of}
-
-lemma Good.mono {B B' : ℕ} (h : net.Good T Of B) (hB : B' ≤ B) : net.Good T Of B' :=
-  ⟨fun b hb => h.col b (by omega), fun e he => h.ev e (by omega), fun j hj => h.mom j (by omega)⟩
-
-/-- The ideal moment converges to m*: it is m*. -/
-lemma toConst_mI (j : ℕ) : ToConst (net.mI T Of j) (net.mStar T Of j) := by
-  simpa [ToConst, mI] using toZero_zero
 
 /-- The ideal rows obey the LLN for row functionals. -/
 lemma rowsLLN (hreg : net.Reg) (hO : net.OuterPL Of) :
@@ -200,125 +186,10 @@ lemma toConst_avgI (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {j : �
   rw [net.mStar_int hreg hwf T hO hj]
   exact (rowsLLN hreg hO).toConst_avg (genPL_psiR hreg j)
 
-/-- The executed moment converges to the limit moment once the two factors of its summand are close: it is close to
-    the average over the ideal rows, which converges to m*. -/
-lemma mom_close (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {j : ℕ} (hj : j < net.K T) {q q' : RowFn}
-    (he : ∀ u z, net.psiR u z j = q u z * q' u z) (hq : net.CQ T Of q) (hq' : net.CQ T Of q') (hqPL : GenPL q)
-    (hqPL' : GenPL q') : ToZero fun n Ws => net.mE T j n Ws - net.mI T Of j n Ws := by
-  have h := (rowsLLN hreg hO).avg_mul_close hq hq' hqPL hqPL'
-  have h1 : ToZero fun n Ws => net.mE T j n Ws - net.avgI T Of j n Ws :=
-    toZero_of_le (fun n Ws => le_of_eq (by simp only [mE, avgI, he])) h
-  refine toZero_of_le (fun n Ws => le_of_eq (congrArg _ ?_)) (toZero_add h1 (toConst_avgI hreg hwf hO hj))
-  simp only [mI]
-  ring
-
 omit [Fintype Vec] [Fintype Mat] in
 /-- The rank of every instruction is below some bound. -/
 lemma exists_rank_bound : ∃ ρ, ∀ b, net.N.rk b < ρ :=
   ⟨Finset.univ.sup net.N.rk + 1, fun b => Nat.lt_succ_of_le (Finset.le_sup (f := net.N.rk) (Finset.mem_univ b))⟩
-
-lemma Good.scl {B : ℕ} (h : net.Good T Of B) {j : ℕ} (hj : j < B) : SCl (net.mE T j) (net.mI T Of j) :=
-  SCl.of_toConst (h.mom j hj) (toConst_mI j)
-
-/-- The moment of a step-t instruction below B is a close scalar (0 for the instructions that are not moments). -/
-lemma Good.scl_momR (hwf : net.WF) {B : ℕ} (h : net.Good T Of B) {b : Tag} {t : ℕ} (hb : net.slot b t < B) :
-    ∃ α α' : RV (net.nMat T), SCl α α' ∧ (∀ n Ws i, net.momR (net.aZ T Ws i) t b = α n Ws) ∧
-      ∀ n Ws i, net.momR (net.idZ T Of Ws i) t b = α' n Ws := by
-  have h0 : (∀ z : ℕ → ℝ, net.momR z t b = 0) → ∃ α α' : RV (net.nMat T), SCl α α' ∧
-      (∀ n Ws i, net.momR (net.aZ T Ws i) t b = α n Ws) ∧ ∀ n Ws i, net.momR (net.idZ T Of Ws i) t b = α' n Ws :=
-    fun hz => ⟨fun _ _ => 0, fun _ _ => 0, SCl.const 0, fun _ _ _ => hz _, fun _ _ _ => hz _⟩
-  rcases hi : net.ins b with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-  · exact h0 fun z => by simp only [momR, hi]
-  · exact h0 fun z => by simp only [momR, hi]
-  · exact h0 fun z => by simp only [momR, hi]
-  · exact ⟨net.mE T (net.slot b t), net.mI T Of (net.slot b t), h.scl hb,
-      fun n Ws i => by
-        simp only [momR, hi]
-        exact aZ_mom T Ws hwf hi i,
-      fun n Ws i => by
-        simp only [momR, hi]
-        exact idealZ_mom hi t _ _⟩
-
-lemma CQ_fbR {B : ℕ} (h : net.Good T Of B) {b : Tag} {t : ℕ} (hb : net.slot b t < B) :
-    net.CQ T Of fun u z => net.fbR u z t b := by
-  rcases hi : net.ins b with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-  · simp only [fbR, hi]
-    exact rowClose_sub (h.col _ hb) (rowClose_const_mul (h.ev _ hb) _)
-  · simp only [fbR, hi]
-    exact rowClose_sub (h.col _ hb) (rowClose_const_mul (h.ev _ hb) _)
-  · simp only [fbR, hi]
-    exact rowClose_const 0
-  · simp only [fbR, hi]
-    exact rowClose_const 0
-
-lemma CQ_initR {B : ℕ} (h : net.Good T Of B) {v : Vec} (hv : net.vslot v < B) :
-    net.CQ T Of fun u _ => net.initR u v := by
-  unfold initR
-  rcases net.vinit v with _ | c
-  · exact h.col _ hv
-  · exact rowClose_const c
-
-/-- The vector parameters at step t are close, given the slots of the steps below t and the inits. -/
-lemma CQ_vparR (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {B : ℕ} (h : net.Good T Of B) {t : ℕ}
-    (ht : ∀ b r, r < t → net.slot b r < B) (hv : ∀ v, net.vslot v < B) (v : Vec) :
-    net.CQ T Of fun u z => net.vparR u z v t := by
-  induction t using Nat.strong_induction_on generalizing v with
-  | _ t ih =>
-  refine net.close_vparR hreg (rowsLLN hreg hO) v t (CQ_initR h (hv v)) fun r hr p => ?_
-  obtain ⟨ρ, hρ⟩ := net.exists_rank_bound
-  have hw : ∀ v', net.CQ T Of fun u z => net.vparR u z v' r :=
-    fun v' => ih r hr (fun b r' hr' => ht b r' (hr'.trans hr)) v'
-  exact ⟨net.close_reR hreg hwf (rowsLLN hreg hO) r (r := ρ) (fun b _ => CQ_fbR h (ht b r hr))
-      (fun b _ => Good.scl_momR hwf h (ht b r hr)) hw (hreg.vgrad v p).1 (RE.reads_of_all hρ _),
-    net.close_reR hreg hwf (rowsLLN hreg hO) r (r := ρ) (fun b _ => CQ_fbR h (ht b r hr))
-      (fun b _ => Good.scl_momR hwf h (ht b r hr)) hw (hreg.vgrad v p).2 (RE.reads_of_all hρ _)⟩
-
-/-- Every row expression of a step whose slots are below B is close. -/
-lemma CQ_reR_all (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {B : ℕ} (h : net.Good T Of B) {r : ℕ}
-    (hr : ∀ b, net.slot b r < B) (hv : ∀ v, net.vslot v < B) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
-    net.CQ T Of fun u z => net.reR u z r e := by
-  obtain ⟨ρ, hρ⟩ := net.exists_rank_bound
-  exact net.close_reR hreg hwf (rowsLLN hreg hO) r (r := ρ) (fun b _ => CQ_fbR h (hr b))
-    (fun b _ => Good.scl_momR hwf h (hr b))
-    (CQ_vparR hreg hwf hO h (fun b r' hr' => (slot_lt_slot_step hr' b b).trans (hr b)) hv) he (RE.reads_of_all hρ _)
-
-/-- Every row expression of step t reading ranks below that of instruction a, with the slots below `slot a t` close,
-    is close. -/
-lemma CQ_reR_rank (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {a : Tag} {t B : ℕ}
-    (h : net.Good T Of B) (hB : net.slot a t ≤ B) {e : RE Tag Vec} (he : e.Reg net.Bdd)
-    (hr : e.Reads fun b => net.N.rk b < net.N.rk a) : net.CQ T Of fun u z => net.reR u z t e :=
-  net.close_reR hreg hwf (rowsLLN hreg hO) t (r := net.N.rk a)
-    (fun _ hb => CQ_fbR h ((slot_lt_slot_rk hb t).trans_le hB))
-    (fun _ hb => Good.scl_momR hwf h ((slot_lt_slot_rk hb t).trans_le hB))
-    (CQ_vparR hreg hwf hO h (fun b _ hr => (slot_lt_slot_step hr a b).trans_le hB)
-      (fun v => (vslot_lt_slot v a t).trans_le hB)) he hr
-
-/-- The rows of every outer row of a use of instruction a at step t are close. -/
-lemma CQ_oRow (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {a : Tag} {t B : ℕ} (h : net.Good T Of B)
-    (hB : net.slot a t ≤ B) (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd)
-    (hr : e.Reads fun b => net.N.rk b < net.N.rk a) (c : Fin (t * net.oP k + t * net.oP k + 1)) :
-    net.CQ T Of fun u z => net.oRow k tr e t u z c := by
-  have hfac : ∀ (left : Bool) (c : Fin (t * net.oP k)), net.CQ T Of fun u z => net.reR u z
-      (finProdFinEquiv.symm c).1 (if left then (net.mgrad k).l (finProdFinEquiv.symm c).2
-        else (net.mgrad k).r (finProdFinEquiv.symm c).2) := by
-    intro left c
-    refine CQ_reR_all hreg hwf hO h (fun b => (slot_lt_slot_step (finProdFinEquiv.symm c).1.isLt a b).trans_le hB)
-      (fun v => (vslot_lt_slot v a t).trans_le hB) ?_
-    cases left
-    · exact (hreg.mgrad k _).2
-    · exact (hreg.mgrad k _).1
-  induction c using Fin.addCases with
-  | left c =>
-      induction c using Fin.addCases with
-      | left c =>
-          simp only [oRow, Fin.append_left]
-          exact hfac _ c
-      | right c =>
-          simp only [oRow, Fin.append_left, Fin.append_right]
-          exact hfac _ c
-  | right c =>
-      simp only [oRow, Fin.append_right]
-      exact CQ_reR_rank hreg hwf hO h hB he hr
 
 end Close
 

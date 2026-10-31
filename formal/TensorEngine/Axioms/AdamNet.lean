@@ -17,6 +17,5 @@ namespace TensorEngine
 #print axioms adam_net_parity_identity_holds
 #print axioms adam_net_lr_continuity_identity_holds
 #print axioms adam_net_small_lr_positivity_identity_holds
-#print axioms adam_net_step0_independence_identity_holds
 
 end TensorEngine

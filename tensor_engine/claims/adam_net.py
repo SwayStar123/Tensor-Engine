@@ -2,7 +2,7 @@
 named rows, moments; gradients as sums of outer or entrywise products; per-group Adam rates), trained by the shipped
 Adam, and what is proved for every such network: the executed run is a Tensor Programs program, its width limit, the
 own-update limits, Adam's step-1 alignment, the zero-lr statics, the sign-flip parity principle, the continuity of the
-limits in the lr scale (positivity of the own update at small lr) and the step-0 independence of limit rows.
+limits in the lr scale (positivity of the own update at small lr).
 
 Lean: statements generated into `formal/TensorEngine/Generated/AdamNet.lean`; proofs in
 `formal/TensorEngine/Proofs/AdamNet.lean` (lemmas under `formal/TensorEngine/Proofs/AdamNet/`). The transformer
@@ -14,8 +14,7 @@ from .core import Claim, claim_exports
 
 AREA = "AdamNet"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AdamNet.Parity",
-                "TensorEngine.Proofs.AdamNet.Cont",
-                "TensorEngine.Proofs.AdamNet.Support")
+                "TensorEngine.Proofs.AdamNet.Cont")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 N = "Programs.AdamNet"
@@ -48,7 +47,7 @@ ADAM_NET_EXEC_EQ = Claim(
                "coordinate i, the outputs of the matrix uses, every moment and every vector parameter are the "
                "program's rows `fbR`, events `momR` and `vparR` (rows `aA`, events `aZ`). The program's arrays are "
                "the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. The "
-               "Lean update reads x/0 as 0 (torch's update when 1 − β^t ≠ 0)."),
+               "match with the shipped Adam needs β₁, β₂ < 1 (part of `Reg`)."),
     terms=(),
     lean_identity=f"""
 ∀ {{Tag Mat Vec : Type}} [Fintype Tag] [Fintype Vec] [Fintype Mat] {{net : {N}.Net Tag Mat Vec}},
@@ -292,43 +291,6 @@ ADAM_NET_SMALL_LR_POSITIVITY = Claim(
 """,
 )
 
-_IDX = "net.N.idx"
-_P_DT = f"""(net.RowClosed P fun x => x ≠ v) →
-    (∀ (b : Tag) (k : Mat) (e : {N}.RE Tag Vec), Dt b → (net.ins b = {N}.Ins.fwd k e ∨ net.ins b = {N}.Ins.bwd k e) →
-      P b ∧ {N}.RE.Reads P e ∧ {N}.RE.ReadsV (fun x => x ≠ v) e) →
-    (∀ (b b' : Tag) (k : Mat) (e e' : {N}.RE Tag Vec), Dt b →
-      (net.ins b = {N}.Ins.fwd k e ∧ net.ins b' = {N}.Ins.fwd k e' ∨
-        net.ins b = {N}.Ins.bwd k e ∧ net.ins b' = {N}.Ins.bwd k e') → {_IDX} b' < {_IDX} b → Dt b') →
-    (∀ (b b' : Tag) (k : Mat) (e e' : {N}.RE Tag Vec), P b →
-      (net.ins b = {N}.Ins.fwd k e ∧ net.ins b' = {N}.Ins.bwd k e' ∨
-        net.ins b = {N}.Ins.bwd k e ∧ net.ins b' = {N}.Ins.fwd k e') → {_IDX} b' < {_IDX} b → Dt b') →"""
-
-ADAM_NET_STEP0_INDEPENDENCE = Claim(
-    name="adam_net_step0_independence",
-    used_by=("the init-structure argument of the maximal-update lower bound (`transformer_adam_witness_gram_pos`): "
-             "a step-0 row does not move with a readout init, so the step-0 gradient factors correlate with it only "
-             "through the structure the instance names"),
-    statement=("Exact identity of the limit rows, and a vanishing mean. Every group lr 0 (`ZeroLr`), a vector "
-               "parameter v with a free init, and tag sets P (row-closed, reading no v) and Dt (uses whose inputs are "
-               "rows of P, closed under the earlier same-matrix uses of the same orientation; every earlier use of "
-               "the opposite orientation of a use in P is in Dt: bookkeeping of the induction, a proof device). For a "
-               "row expression e reading P and no v: the step-0 limit row of e is the same at two Gaussian rows that "
-               "differ only in v's coordinate; and if the outer functions Of are Lipschitz and e is regular, "
-               "E[ξ_v · row_0(e)] = 0."),
-    terms=(),
-    lean_identity=f"""
-{_NET_TAG} {{T : ℕ}} {{Of : net.OuterFns}},
-  net.ZeroLr → ∀ (v : Vec) {{P Dt : Tag → Prop}},
-    {_P_DT}
-    ∀ {{e : {N}.RE Tag Vec}}, {N}.RE.Reads P e → {N}.RE.ReadsV (fun x => x ≠ v) e →
-      (∀ {{ξ ξ' : Fin (net.K T) → ℝ}}, (∀ j : Fin (net.K T), (j : ℕ) ≠ net.vslot v → ξ j = ξ' j) →
-        net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e = net.reR (net.uStar T Of ξ') (net.zStar T Of ξ') 0 e) ∧
-      (net.Reg → net.OuterPL Of → {N}.RE.Reg net.Bdd e →
-        ∫ ξ : Fin (net.K T) → ℝ, ξ ⟨net.vslot v, {N}.Net.vslot_lt_K (net := net) T v⟩ *
-          net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e ∂Programs.stdPi (net.K T) = 0)
-""",
-)
-
 CLAIMS: tuple[Claim, ...] = (
     ADAM_NET_EXEC_EQ,
     ADAM_NET_MOM_LIMIT,
@@ -341,7 +303,6 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_NET_PARITY,
     ADAM_NET_LR_CONTINUITY,
     ADAM_NET_SMALL_LR_POSITIVITY,
-    ADAM_NET_STEP0_INDEPENDENCE,
 )
 
 __all__ = claim_exports(globals())

@@ -1,16 +1,16 @@
-/- The own-update limit of an AdamNet: the parameter change of one Adam step, read at the step's own input.
+/- The own update of an AdamNet: the parameter change of one Adam step, read at the step's own input, and its limit
+   constants (the limits themselves: `Limit.lean`).
 
    Matrix k, forward use e at step t + 1: the difference of two accumulated Adam updates is the single last term
    (`kern_succ`), so the executed own update (ΔW row_(t+1)(e) / √n)_i is −lr_k times the outer average
-   (1/n) Σ_j oQL(R_i, R_j) of the kernel `oQL` (the last Adam term times the input, `own_eq`). Its mean square converges
-   to `ownStar`, the same average over the frozen ideal program: the outer-LLN route of `Limit.lean`
-   (`RowsLLN.outer_close_vec`, `own_limit`).
+   (1/n) Σ_j oQL(R_i, R_j) of the kernel `oQL` (the last Adam term times the input, `own_eq`); its limit mean square is
+   `ownStar`, the same average over the frozen ideal program.
 
-   Vector parameters: the change w_(t+1) − w_t is bounded and close (a row functional), so ms and the mean over i of
-   Σ_d Δw_(v_d) · row_(t+1)(r_d) converge (`vown_limit`, `vown_mean_limit`). With r_d = c_d (constant) this is a linear
-   map of the parameter change (embedding), with r a norm scale the gain's own update, with r the readout input the
-   readout's. -/
-import TensorEngine.Proofs.AdamNet.Limit
+   Vector parameters: Σ_d Δw_(v_d) · row_(t+1)(r_d) is a row functional (`vownQ`, `vown_eq`) with limit mean square
+   `vownStar` and mean `vownMean`. With r_d = c_d (constant) this is a linear map of the parameter change (embedding),
+   with r a norm scale the gain's own update, with r the readout input the readout's. -/
+import TensorEngine.Proofs.AdamNet.Close
+import TensorEngine.Proofs.AdamNet.ExecEq
 
 open MeasureTheory Finset
 
@@ -157,36 +157,6 @@ omit [Fintype Tag] [Fintype Vec] [Fintype Mat] in
 lemma pl_coord_sq : ∃ L, PseudoLipschitz (fun x : Fin 1 → ℝ => x 0 ^ 2) L 1 :=
   ⟨_, (pseudoLipschitz_coord (0 : Fin 1)).sq⟩
 
-/-- **The own-update limit.** For a forward use e of matrix k (by instruction a), the mean square of the executed own
-    update ΔW row_(t+1)(e)/√n of Adam step t + 1 converges in probability to `ownStar`: the executed outer average is
-    close to the same average over the ideal rows (`outer_close_vec`), whose mean square converges by the LLN. -/
-theorem own_limit (hreg : net.Reg) (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec}
-    (ha : net.ins a = .fwd k e) :
-    ToConst (M := net.nMat T)
-      (fun n Ws => (∑ i, (Ops.linear (1 / Real.sqrt n)
-        (fun i j => (net.exRun T Ws (t + 1)).W k i j - (net.exRun T Ws t).W k i j)
-        (net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w e) i) ^ 2) / n) (net.ownStar T k e t) := by
-  have hO := outerPL_star T hreg
-  have hG := good_all hreg hwf hO (consistent_star T hwf)
-  have he := hreg.ins a
-  have hR := hwf a
-  rw [ha] at he hR
-  have hClose := (rowsLLN hreg hO).outer_close_vec (R := fun d u z => net.oRow k false e (t + 1) u z d)
-    (fun d => net.genPL_oRow hreg k false he (t + 1) d)
-    (fun d => CQ_oRow hreg hwf hO hG (slot_lt_K ht a).le k false he hR d) (oQL_regular hreg k t).1
-    (oQL_regular hreg k t).2
-  obtain ⟨L, hL⟩ := pl_coord_sq
-  have h := (rowsLLN hreg hO).avg_transfer_of_close (D := 1)
-    (q := fun _ u z => net.mlr k * net.ownLim T k e t (net.oRow k false e (t + 1) u z))
-    (fun _ => genPL_mul (genPL_const _) (genPL_ownLim hreg k he t))
-    (X := fun n Ws i _ => net.mlr k * ((∑ j, net.oQL k t (net.oRow k false e (t + 1) (net.aA T Ws i) (net.aZ T Ws i))
-      (net.oRow k false e (t + 1) (net.aA T Ws j) (net.aZ T Ws j))) / n))
-    (fun _ => close_const_mul hClose (net.mlr k)) hL
-  refine toConst_congr_pos (fun n hn Ws => ?_) h
-  refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
-  rw [own_eq hwf ht k e i]
-  ring
-
 end Limit
 
 /-! ### Vector parameters -/
@@ -209,43 +179,6 @@ def vownMean {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ
 
 variable {net T}
 
-omit [Fintype Mat] in
-/-- A step of Adam moves a vector parameter by at most lr times the bound of Adam's update. -/
-lemma vstep_bdd (hreg : net.Reg) (v : Vec) (t : ℕ) :
-    ∃ B, 0 ≤ B ∧ ∀ u z, |net.vparR u z v (t + 1) - net.vparR u z v t| ≤ B := by
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.adS_bound (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v) (t + 1)
-  refine ⟨|net.vlr v| * B, mul_nonneg (abs_nonneg _) hB0, fun u z => ?_⟩
-  have e : net.vparR u z v (t + 1) - net.vparR u z v t =
-      -net.vlr v * AdamMlp.adS (net.acfg (net.veps v)) fun r : Fin (t + 1) => net.vOuterR u z v r := by
-    rw [net.vparR_eq u z v (t + 1), net.vparR_eq u z v t, accUpd_succ]
-    ring
-  rw [e, abs_mul, abs_neg]
-  exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
-
-omit [Fintype Mat] in
-lemma genPL_vownQ (hreg : net.Reg) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
-    (hrs : ∀ d, (rs d).Reg net.Bdd) (t : ℕ) : GenPL (net.vownQ vs rs t) :=
-  GenPL.fsum univ fun d _ => genPL_mul ((genPL_vparR hreg (vs d) (t + 1)).sub (genPL_vparR hreg (vs d) t))
-    (net.genPL_reR hreg (t + 1) (hrs d))
-
-/-- The vector own functional is close on the executed and the ideal rows. -/
-lemma close_vownQ (hreg : net.Reg) (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
-    {rs : Fin D → RE Tag Vec} (hrs : ∀ d, (rs d).Reg net.Bdd) :
-    net.CQ T (net.Ostar T) (net.vownQ vs rs t) := by
-  have hO := outerPL_star T hreg
-  have hG := good_all hreg hwf hO (consistent_star T hwf)
-  refine rowClose_sum fun d => ?_
-  obtain ⟨B, hB0, hB⟩ := vstep_bdd hreg (vs d) t
-  have hv : ∀ s, s ≤ t + 1 → net.CQ T (net.Ostar T) fun u z => net.vparR u z (vs d) s := fun s hs =>
-    CQ_vparR hreg hwf hO hG (fun b r hr => slot_lt_K (by omega) b) (fun v => vslot_lt_K T v) (vs d)
-  have e : (fun u z => (net.vparR u z (vs d) (t + 1) - net.vparR u z (vs d) t) * net.reR u z (t + 1) (rs d)) =
-      fun u z => net.reR u z (t + 1) (rs d) * (net.vparR u z (vs d) (t + 1) - net.vparR u z (vs d) t) :=
-    funext fun u => funext fun z => mul_comm _ _
-  rw [e]
-  exact (rowsLLN hreg hO).rowClose_mul_bdd (CQ_reR_all hreg hwf hO hG (fun b => slot_lt_K ht b)
-    (fun v => vslot_lt_K T v) (hrs d)) (rowClose_sub (hv _ le_rfl) (hv _ (by omega)))
-    (net.genPL_reR hreg (t + 1) (hrs d)) hB0 hB
-
 /-- The executed vector own update at coordinate i is the program's. -/
 lemma vown_eq (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec)
     {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ) (i : Fin n) :
@@ -259,45 +192,6 @@ lemma pl_coord_one : PseudoLipschitz (fun x : Fin 1 → ℝ => x 0) 1 1 := fun x
   have h := pseudoLipschitz_coord (0 : Fin 1) x y
   simp only [pow_zero, mul_one, one_mul, pow_one] at h ⊢
   nlinarith [norm_nonneg x, norm_nonneg y, norm_nonneg (x - y)]
-
-/-- **The vector own-update limit (mean square).** The mean square over i of Σ_d Δw_(v_d) row_(t+1)(r_d), the change
-    of Adam step t + 1 of the vector parameters v_d times regular rows at the step's input, converges to `vownStar`. -/
-theorem vown_limit (hreg : net.Reg) (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
-    {rs : Fin D → RE Tag Vec} (hrs : ∀ d, (rs d).Reg net.Bdd) :
-    ToConst (M := net.nMat T)
-      (fun n Ws => (∑ i, (∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
-        net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) ^ 2) / n)
-      (net.vownStar T vs rs t) := by
-  obtain ⟨L, hL⟩ := pl_coord_sq
-  have h := (rowsLLN hreg (outerPL_star T hreg)).avg_transfer (D := 1) (q := fun _ => net.vownQ vs rs t)
-    (fun _ => genPL_vownQ hreg vs hrs t) (fun _ => close_vownQ hreg hwf ht vs hrs) hL
-  refine toConst_congr_pos (fun n hn Ws => ?_) h
-  refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
-  rw [vown_eq hwf ht vs rs Ws i]
-
-/-- **The vector own-update limit (mean).** The mean over i of Σ_d Δw_(v_d) row_(t+1)(r_d) converges to `vownMean`
-    (the readout's own update, an average over its input). -/
-theorem vown_mean_limit (hreg : net.Reg) (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
-    {rs : Fin D → RE Tag Vec} (hrs : ∀ d, (rs d).Reg net.Bdd) :
-    ToConst (M := net.nMat T)
-      (fun n Ws => (∑ i, ∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
-        net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) / n)
-      (net.vownMean T vs rs t) := by
-  have h := (rowsLLN hreg (outerPL_star T hreg)).avg_transfer (D := 1) (q := fun _ => net.vownQ vs rs t)
-    (fun _ => genPL_vownQ hreg vs hrs t) (fun _ => close_vownQ hreg hwf ht vs hrs) pl_coord_one
-  refine toConst_congr_pos (fun n hn Ws => ?_) h
-  refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
-  rw [vown_eq hwf ht vs rs Ws i]
-
-/-- **The parameter change itself**: the mean square of w_(t+1) − w_t of one vector parameter converges. -/
-theorem vchange_limit (hreg : net.Reg) (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) (v : Vec) :
-    ToConst (M := net.nMat T)
-      (fun n Ws => (∑ i, ((net.exRun T Ws (t + 1)).w v i - (net.exRun T Ws t).w v i) ^ 2) / n)
-      (net.vownStar T (fun _ : Fin 1 => v) (fun _ => RE.cst 1) t) := by
-  refine toConst_congr_pos (fun n hn Ws => ?_) (vown_limit hreg hwf ht (fun _ : Fin 1 => v) (rs := fun _ => RE.cst 1)
-    fun _ => trivial)
-  refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
-  simp [reW, ev, RE.eval]
 
 end Vec
 

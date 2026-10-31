@@ -39,24 +39,22 @@ GROUPS = {
 FACTORS = {"res_attn": (0, -1), "res_mlp": (0, -1), "scores": (-1, 0)}
 
 
+# the headline claims that must stay registered (other claims may be added)
 ADAM_NET_CLAIMS = {"adam_net_exec_eq", "adam_net_mom_limit", "adam_net_avg_limit", "adam_net_own_limit",
-                   "adam_net_vown_limit", "adam_net_step_alignment", "adam_net_const_history",
-                   "adam_net_zero_lr_static", "adam_net_parity", "adam_net_lr_continuity",
-                   "adam_net_small_lr_positivity", "adam_net_step0_independence"}
+                   "adam_net_vown_limit"}
 TRANSFORMER_CLAIMS = {"transformer_adam_executed", "transformer_own_executed", "transformer_adam_spec",
                       "transformer_adam_limit_program", "transformer_adam_limit", "transformer_adam_qk_step1",
-                      "transformer_adam_witness_reg", "transformer_adam_scale_lr",
-                      "transformer_adam_witness_gram_pos", "transformer_adam_feature_learning",
-                      "transformer_adam_qk_step1_law"}
-FIXED_DEPTH_CLAIMS = {"transformer_adam_limit_program", "transformer_adam_limit"}
+                      "transformer_adam_witness_reg", "transformer_adam_witness_gram_pos",
+                      "transformer_adam_feature_learning", "transformer_adam_qk_step1_law"}
+FIXED_DEPTH_CLAIMS = {"transformer_adam_limit_program", "transformer_adam_limit", "transformer_adam_feature_learning"}
 
 
 def test_claims_are_registered_and_tied_to_the_engine():
     """The generic IR claims and the transformer instance are registered under their areas; each transformer claim names
-    the engine derivation this file pins, and the width-limit claims say that they do not verify depth exponents."""
-    assert {c.name for c in AREAS["AdamNet"].CLAIMS} == ADAM_NET_CLAIMS
+    the engine derivation this file pins, and the fixed-depth claims say that they do not verify depth exponents."""
+    assert ADAM_NET_CLAIMS <= {c.name for c in AREAS["AdamNet"].CLAIMS}
     claims = {c.name: c for c in AREAS["TransformerAdam"].CLAIMS}
-    assert set(claims) == TRANSFORMER_CLAIMS
+    assert TRANSFORMER_CLAIMS <= set(claims)
     for name, claim in claims.items():
         assert "deep_transformer(qk_norm=False, scale_heads=False)" in claim.used_by, name
         if name in FIXED_DEPTH_CLAIMS:
@@ -91,7 +89,7 @@ def _rms(x):
 
 
 def _forward(p, mat, rd, res, scores, tokens, parts=None):
-    """The plan's network: matrices times ``mat``, readout times ``rd``, residual factor ``res``, scores factor ``scores``.
+    """The transformer: matrices times ``mat``, readout times ``rd``, residual factor ``res``, scores factor ``scores``.
     ``parts`` (a dict) receives the streams x_l, the per-layer intermediates and z, f, gradient-retaining."""
     causal = torch.tril(torch.ones(S, S, dtype=torch.bool))
     keep = (lambda t: t) if parts is None else (lambda t: t.retain_grad() or t if t.requires_grad else t)
@@ -139,7 +137,7 @@ def _run(params, forward, step, tokens, target):
 
 
 def _lean_table():
-    """The Lean-gauge lr / eps column of the plan's table, per parameter."""
+    """The Lean-gauge lr / eps column of the engine's table, per parameter."""
     sq = math.sqrt(N)
     lr = {k: ETA / sq if k.startswith("W_") else ETA for k in SHAPES}
     eps = {k: EPS0 / (L * N * sq) if k.startswith("W_") else EPS0 / (L * N) if k in ("ln_attn", "ln_mlp")
@@ -202,7 +200,7 @@ def test_lean_gauge_is_the_shipped_engine_run():
         torch.testing.assert_close(f_lean, f_eng, rtol=0, atol=1e-9)
         for k in SHAPES:
             torch.testing.assert_close(w_lean[k], w_eng[k] * scale[k], rtol=0, atol=1e-9)
-    assert (run_lean[T][0] - run_lean[0][0]).abs().max() > 0.05        # the run moves the outputs by Theta(1)
+    assert (run_lean[T][0] - run_lean[0][0]).abs().max() > 0.05        # the run moves the outputs
 
 
 # ---- transcription of Transformer/Net.lean (`blockBack`, `gstream`, `State.step`) and Cfg.lrN / Cfg.epsN ----

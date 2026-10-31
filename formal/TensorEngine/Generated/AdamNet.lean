@@ -2,11 +2,10 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AdamNet.lean. -/
 import TensorEngine.Proofs.AdamNet.Parity
 import TensorEngine.Proofs.AdamNet.Cont
-import TensorEngine.Proofs.AdamNet.Support
 
 namespace TensorEngine
 
-/-- Exact, every width n and every weight value. An AdamNet (`Programs.AdamNet.Net`): instructions over a finite tag type, each a use of an n × n matrix (W e/√n or Wᵀ e/√n), a named row or a moment ⟨e, e'⟩_n of row expressions; every group takes one step of the shipped Adam (`AttentionAdam.matrixStep`: bias-corrected moments, ε outside the root, as the engine's `EngineOptimizer` direction "adam" and `calculus.Elementwise`'s ε placement on the square root) per t, the matrix gradient being Σ_p l_p ⊗ r_p/(n√n) and a vector parameter's Σ_p l_p ⊙ r_p/n, with matrix lr η/√n, eps ε/(n√n) and vector lr η, eps ε/n (`Net.run`). For a well-formed net (`Net.WF`: every instruction reads only rows and moments of smaller rank), the run `Net.exRun` started from the program's arrays (`Net.W0`, `Net.g0`) is the executed program: after t ≤ T steps, at every coordinate i, the outputs of the matrix uses, every moment and every vector parameter are the program's rows `fbR`, events `momR` and `vparR` (rows `aA`, events `aZ`). The program's arrays are the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. The Lean update reads x/0 as 0 (torch's update when 1 − β^t ≠ 0).
+/-- Exact, every width n and every weight value. An AdamNet (`Programs.AdamNet.Net`): instructions over a finite tag type, each a use of an n × n matrix (W e/√n or Wᵀ e/√n), a named row or a moment ⟨e, e'⟩_n of row expressions; every group takes one step of the shipped Adam (`AttentionAdam.matrixStep`: bias-corrected moments, ε outside the root, as the engine's `EngineOptimizer` direction "adam" and `calculus.Elementwise`'s ε placement on the square root) per t, the matrix gradient being Σ_p l_p ⊗ r_p/(n√n) and a vector parameter's Σ_p l_p ⊙ r_p/n, with matrix lr η/√n, eps ε/(n√n) and vector lr η, eps ε/n (`Net.run`). For a well-formed net (`Net.WF`: every instruction reads only rows and moments of smaller rank), the run `Net.exRun` started from the program's arrays (`Net.W0`, `Net.g0`) is the executed program: after t ≤ T steps, at every coordinate i, the outputs of the matrix uses, every moment and every vector parameter are the program's rows `fbR`, events `momR` and `vparR` (rows `aA`, events `aZ`). The program's arrays are the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. The match with the shipped Adam needs β₁, β₂ < 1 (part of `Reg`).
     Used by: the shipped `EngineOptimizer` direction "adam" (bias correction, ε outside the root, `calculus.Elementwise`): the executed networks of the instance claims (`transformer_adam_executed`) are this program, which makes every limit below a statement about the executed Adam run. -/
 def adam_net_exec_eq_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Programs.AdamNet.Net Tag Mat Vec},
@@ -123,26 +122,5 @@ def adam_net_small_lr_positivity_identity : Prop :=
         (0 < net.vownDir T vs rs t 0 → ∃ η₁ > 0, ∀ η ∈ Set.Ioo 0 η₁, 0 < (net.scaleLr η).vownStar T vs rs t) ∧
         (net.vownDirMean T vs rs t 0 ≠ 0 →
           ∀ᶠ η : ℝ in nhdsWithin 0 (Set.Ioi 0), (net.scaleLr η).vownMean T vs rs t ≠ 0))
-
-/-- Exact identity of the limit rows, and a vanishing mean. Every group lr 0 (`ZeroLr`), a vector parameter v with a free init, and tag sets P (row-closed, reading no v) and Dt (uses whose inputs are rows of P, closed under the earlier same-matrix uses of the same orientation; every earlier use of the opposite orientation of a use in P is in Dt: bookkeeping of the induction, a proof device). For a row expression e reading P and no v: the step-0 limit row of e is the same at two Gaussian rows that differ only in v's coordinate; and if the outer functions Of are Lipschitz and e is regular, E[ξ_v · row_0(e)] = 0.
-    Used by: the init-structure argument of the maximal-update lower bound (`transformer_adam_witness_gram_pos`): a step-0 row does not move with a readout init, so the step-0 gradient factors correlate with it only through the structure the instance names. -/
-def adam_net_step0_independence_identity : Prop :=
-  ∀ {Tag Mat Vec : Type} [Fintype Tag] {net : Programs.AdamNet.Net Tag Mat Vec} [Fintype Vec] [Fintype Mat] {T : ℕ} {Of : net.OuterFns},
-    net.ZeroLr → ∀ (v : Vec) {P Dt : Tag → Prop},
-      (net.RowClosed P fun x => x ≠ v) →
-      (∀ (b : Tag) (k : Mat) (e : Programs.AdamNet.RE Tag Vec), Dt b → (net.ins b = Programs.AdamNet.Ins.fwd k e ∨ net.ins b = Programs.AdamNet.Ins.bwd k e) →
-        P b ∧ Programs.AdamNet.RE.Reads P e ∧ Programs.AdamNet.RE.ReadsV (fun x => x ≠ v) e) →
-      (∀ (b b' : Tag) (k : Mat) (e e' : Programs.AdamNet.RE Tag Vec), Dt b →
-        (net.ins b = Programs.AdamNet.Ins.fwd k e ∧ net.ins b' = Programs.AdamNet.Ins.fwd k e' ∨
-          net.ins b = Programs.AdamNet.Ins.bwd k e ∧ net.ins b' = Programs.AdamNet.Ins.bwd k e') → net.N.idx b' < net.N.idx b → Dt b') →
-      (∀ (b b' : Tag) (k : Mat) (e e' : Programs.AdamNet.RE Tag Vec), P b →
-        (net.ins b = Programs.AdamNet.Ins.fwd k e ∧ net.ins b' = Programs.AdamNet.Ins.bwd k e' ∨
-          net.ins b = Programs.AdamNet.Ins.bwd k e ∧ net.ins b' = Programs.AdamNet.Ins.fwd k e') → net.N.idx b' < net.N.idx b → Dt b') →
-      ∀ {e : Programs.AdamNet.RE Tag Vec}, Programs.AdamNet.RE.Reads P e → Programs.AdamNet.RE.ReadsV (fun x => x ≠ v) e →
-        (∀ {ξ ξ' : Fin (net.K T) → ℝ}, (∀ j : Fin (net.K T), (j : ℕ) ≠ net.vslot v → ξ j = ξ' j) →
-          net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e = net.reR (net.uStar T Of ξ') (net.zStar T Of ξ') 0 e) ∧
-        (net.Reg → net.OuterPL Of → Programs.AdamNet.RE.Reg net.Bdd e →
-          ∫ ξ : Fin (net.K T) → ℝ, ξ ⟨net.vslot v, Programs.AdamNet.Net.vslot_lt_K (net := net) T v⟩ *
-            net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e ∂Programs.stdPi (net.K T) = 0)
 
 end TensorEngine
