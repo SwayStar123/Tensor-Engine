@@ -65,7 +65,7 @@ _LIMITS = _limits("c")
 
 
 # Shared with the network-law claims (claims/net_law.py).
-EPS0_HYPS = f"""Programs.AdamMlp.Reg c.adam → 0 ≤ c.εNorm →
+EPS0_HYPS = """Programs.AdamMlp.Reg c.adam → 0 ≤ c.εNorm →
   (∃ y₀ m : ℝ, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) →"""
 
 # For every floor δ ∈ (0, δ₀]: δ is below the limit moment μ*_t that the clipped scale reads, μ*_t = E act(h1*_t)².

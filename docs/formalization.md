@@ -807,8 +807,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below).
   Every later Adam step, `B = 1`, any `d`: the row moves on a positive-measure set iff the gradient history allows it
   (`adam_moving_event_iff`) and the executed run's per-step movement has a positive limit iff the same holds for θ*
-  (`*_adam_feature_moves`, `Training/AdamMove*.lean`), and cumulatively iff some earlier gradient is nonzero
-  (`adam_cumulative_moving_event_iff`); bounded activations (`adam_moving_event_iff_slow`; cumulatively with an
+  (`*_adam_feature_moves`, `Training/AdamMove*.lean`; β₂ > 0 for linear tails; ReLU also needs bounded ℓ' and η/ε below
+  the `lipSeq` threshold; relu6 / hardsigmoid on the limit row only), and cumulatively iff some earlier gradient
+  is nonzero (`adam_cumulative_moving_event_iff`); bounded activations (`adam_moving_event_iff_slow`; cumulatively with an
   exponential tail, `adam_cumulative_moving_event_iff_exp`); clamped activations cumulatively
   (`adam_cumulative_moving_event_iff_flat`, `_flat_left` for ReLU at any β₂; the per-step iff fails,
   `relu6_adam_moving_event_counterexample`, and for ReLU at β₂ = 0 < β₁,

@@ -464,7 +464,9 @@ def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
                         base_sizes={"width": 32, "depth": 4}, include_provenance=True)
     dependencies = {coefficient: set(entry["depends_on"])
                     for coefficient, entry in data["parameters"]["block"]["entries"].items()}
-    assert "assumption:depth_tied" not in dependencies["eps"]
+    # No coefficient lists the grown-map assumption in `depends_on` (derived and Stated, not an `Assumptions` field):
+    # eps rests on no ablatable assumption, not on the tie, and carries the grown map in `derivation_rests_on` only.
+    assert dependencies["eps"] == set()
     assert data["parameters"]["block"]["entries"]["eps"]["expression"]["exponents"] == {"depth": "-1"}
     assert GROWN_MAP_NEAR_IDENTITY.name in {item["name"] for item in data["derivation_rests_on"]}
 

@@ -10,17 +10,17 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 6, 10, 11 | done (train 3, #43) |
 | 19 | done (#43) |
 | 8 | start now (`lint()` is on master) |
-| 12, 13 | done; landing in 26 |
+| 12, 13 | done; in train 4 (#54) |
 | 14 | done (#37); landing in train 5 |
 | 15–17 | in progress |
 | 18 | in progress (remove the lr-free research) |
 | 20 | test suite speed and memory; start now |
-| 21 | done; landing in 26 |
+| 21 | done; in train 4 (#54) |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
-| 24 | done; landing in 26 |
+| 24 | done; in train 4 (#54) |
 | 25 | close the open coefficient certificates (todo item 3); start now |
-| 26 | integration train 4: #42, #39, #45, #35; start now |
+| 26 | PR #54 |
 | 27 | frontend reach 2 (torch top-k MoE dispatch, width-dependent tables, T5 bias, Whisper Conv1d); start now |
 | 28 | no silent failures on the library path (lineage overlap, layout views, an audit); start now |
 | 29 | rule language 2: 4-channel Lean model, then port the remaining kinds; start now, merge train 4 when it lands |

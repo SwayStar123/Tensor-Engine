@@ -389,6 +389,14 @@ def test_claims_present_and_honest():
     for claim in ALL_CLAIMS:
         assert claim.terms == ()
         assert claim.lean_identity.strip().startswith("(") or claim.lean_identity.strip().startswith("∀")
+        assert "sorry" not in claim.statement
+    for claim in (HEADS_LIMIT, HEADS_T_STEPS_LIMIT, HEADS_INIT_UNIFORM, HEADS_FIRST_STEP_ATTENTION):
+        assert "S → ∞" in claim.statement                                     # what is not covered is named
+        assert "TRAINED" in claim.statement or "trained" in claim.statement
+    assert "H → ∞" in HEADS_LIMIT.statement and "Adam" in HEADS_LIMIT.statement
+    assert "only numerical" in HEADS_T_STEPS_LIMIT.statement                   # the delayed-attention finding
+    assert "NOT covered" in HEADS_FIRST_STEP_ATTENTION.statement and "two or more steps" in HEADS_FIRST_STEP_ATTENTION.statement
+    assert "one-hot" in HEADS_ONEHOT_EMBEDDING.statement.lower()
     assert "Programs.Heads.hdMomStar_sc_zero" in __import__("tensor_engine.claims.attention_heads",
                                                             fromlist=["x"]).EXTRA_THEOREMS
     # step 2: no hypothesis on the target, the executed scores, a witness for every H, and what is not covered
@@ -398,6 +406,8 @@ def test_claims_present_and_honest():
                    "Step2H.Gam Programs.AttnNet.Step2G.δ", "Step2H.e0", "60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4", "1 ≤ H →",
                    "(H * (30 * H ^ 2 - 15 * H - 16) / 16 : ℝ) ≠ 0", "(H * (30 * H ^ 2 - 15 * H - 16) / 16))"):
         assert needle in step2, needle
+    for needle in ("ANY target", "no finite-width rate", "G = delta case of `heads_step2_tokens`", "no Adam", "H -> inf"):
+        assert needle in HEADS_STEP2_LIMIT.statement, needle
     # any token matrix: no hypothesis on x or y, the token Gram in every entry, a repeated-token witness for every H
     tok = " ".join(HEADS_STEP2_TOKENS.lean_identity.split())
     assert tok.startswith("(∀ {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)")
@@ -407,6 +417,8 @@ def test_claims_present_and_honest():
                    "Step2G.xRep", "(32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0", "(Programs.Heads.Tag.sc hd 2 2 0))",
                    "(32 * H * (H ^ 2 + 3) / 81))"):
         assert needle in tok, needle
+    for needle in ("ANY inputs", "repeated tokens", "no finite-width rate", "no Adam", "H -> inf"):
+        assert needle in HEADS_STEP2_TOKENS.statement, needle
 
 
 def test_engine_rules():

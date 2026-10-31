@@ -3,7 +3,6 @@ update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and 
 `update_norms.clip_factor`): their rules, their execution against the closed forms, and the engine's view of them.
 
 """
-import dataclasses
 import math
 from fractions import Fraction
 

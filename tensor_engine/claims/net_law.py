@@ -305,7 +305,8 @@ BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
                "1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed, not "
                "proved, as there); no pivot hypothesis. Then on every batch or evaluation input b < B + E the output "
                "converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second "
-               "layer and readout weights converge to their Gaussian limits."),
+               "layer and readout weights converge to their Gaussian limits. Conditional: no Lean witness that `KinksOK` "
+               "holds for any `BatchLimit.Cfg`, at any B, so the conclusion may be vacuous."),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
