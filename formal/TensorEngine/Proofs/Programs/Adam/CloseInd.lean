@@ -13,8 +13,6 @@ import TensorEngine.Proofs.Programs.Adam.CloseBase
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -59,13 +57,13 @@ lemma rowF_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) (hx : CQ c T Fs G
     (d : Fin (t + t + 1)) : CQ c T Fs Gs fun u z => rowF c t u z d := by
   unfold rowF
   by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]
+  · simp only [ite_eq_left h1]
     exact (hS d h1).2.2.2.2.1
-  simp only [if_neg h1]
+  simp only [ite_eq_right h1]
   by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]
+  · simp only [ite_eq_left h2]
     exact (hS (d - t) (by omega)).2.1
-  simp only [if_neg h2]
+  simp only [ite_eq_right h2]
   exact hx
 
 omit H hcons in
@@ -73,13 +71,13 @@ lemma rowG_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) (hd : CQ c T Fs G
     (d : Fin (t + t + 1)) : CQ c T Fs Gs fun u z => rowG c t u z d := by
   unfold rowG
   by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]
+  · simp only [ite_eq_left h1]
     exact (hS d h1).2.2.2.2.1
-  simp only [if_neg h1]
+  simp only [ite_eq_right h1]
   by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]
+  · simp only [ite_eq_left h2]
     exact (hS (d - t) (by omega)).2.1
-  simp only [if_neg h2]
+  simp only [ite_eq_right h2]
   exact hd
 
 omit hcons in
@@ -169,7 +167,7 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
   · have he : (fun u z => phiRow c k u z) = fun u z => x1 c u z ((k - 2) / 3) := by
       funext u z
       unfold phiRow
-      rw [if_pos h0]
+      rw [ite_eq_left h0]
     rw [he]
     set t := (k - 2) / 3
     have hkt : k = fI t := by
@@ -185,7 +183,7 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
   · have he : (fun u z => phiRow c k u z) = fun u z => dd c u z ((k - 2) / 3) := by
       funext u z
       unfold phiRow
-      rw [if_neg h0, if_pos h2]
+      rw [ite_eq_right h0, ite_eq_left h2]
     rw [he]
     set t := (k - 2) / 3
     have hkt : k = bI t := by
@@ -200,7 +198,7 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
   · have he : (fun u z => phiRow c k u z) = fun _ _ => 1 := by
       funext u z
       unfold phiRow
-      rw [if_neg h0, if_neg h2]
+      rw [ite_eq_right h0, ite_eq_right h2]
     rw [he]
     exact rowClose_const 1
 

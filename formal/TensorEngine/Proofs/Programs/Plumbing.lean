@@ -40,6 +40,9 @@ def snocCol {n k : ℕ} (p : (Fin n → Fin k → ℝ) × (Fin n → ℝ)) : Fin
 /-- Drop the last column. -/
 def initCol {n k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) : Fin n → Fin k → ℝ := fun i => Fin.init (E i)
 
+/-- The last column. -/
+def lastCol {n k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) : Fin n → ℝ := fun i => E i (Fin.last k)
+
 lemma measurable_snocCol (n k : ℕ) : Measurable (snocCol (n := n) (k := k)) := by
   unfold snocCol
   rw [measurable_pi_iff]

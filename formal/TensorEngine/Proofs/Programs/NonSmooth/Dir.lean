@@ -167,10 +167,6 @@ lemma eg_add_smul {u : ℕ} (ξ w : Fin u → ℝ) (x : ℝ) (s : ℕ) : eg (ξ 
   unfold eg
   split_ifs <;> simp
 
-lemma oppClass_eq_of_cls {s k : ℕ} (h : cls mat tr s = cls mat tr k) : oppClass mat tr s = oppClass mat tr k := by
-  obtain ⟨h1, h2⟩ := (cls_eq_iff mat tr).1 h
-  simp [oppClass, h1, h2]
-
 /-- **The row map along a same-class direction.** For parameters with h = 0 and a direction w supported on the
     class of instruction k, G-var k moves by x Σ_{j ≤ k} L_kj w_j, provided (hinv) every used-again earlier pivot
     inverts (or its L_kj vanishes), and (hdir) wherever an opposite-class direction t < k changes along the line,

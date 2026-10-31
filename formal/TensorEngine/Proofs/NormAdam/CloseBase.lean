@@ -14,8 +14,6 @@ import TensorEngine.Proofs.Programs.Adam.OuterClose
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.NormAdamExec
@@ -64,9 +62,9 @@ lemma idZ_mom {e : ℕ} (he : IsMom e) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) 
   rw [idealZ_eq]
   unfold evIdeal
   rcases he with h | h | h
-  · rw [if_pos h, show muI (e / 5) = e + 2 by unfold muI; omega]
-  · rw [if_neg (by omega), if_neg (by omega), if_pos h, show oI (e / 5) = e + 2 by unfold oI; omega]
-  · rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
+  · rw [ite_eq_left h, show muI (e / 5) = e + 2 by unfold muI; omega]
+  · rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left h, show oI (e / 5) = e + 2 by unfold oI; omega]
+  · rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
       show tauI (e / 5) = e + 2 by unfold tauI; omega]
 
 lemma aZ_fwd' {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) (t : ℕ) :
@@ -95,7 +93,7 @@ lemma idZ_fwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K T + 1) n →
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_neg (by omega), if_pos (by omega), show (5 * t + 1) / 5 = t by omega, hcons.1]
+  rw [ite_eq_right (by omega), ite_eq_left (by omega), show (5 * t + 1) / 5 = t by omega, hcons.1]
   unfold Fform Outer.outerLim
   congr 1
   funext ξ
@@ -107,7 +105,7 @@ lemma idZ_bwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K T + 1) n →
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_pos (by omega),
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega),
     show (5 * t + 3) / 5 = t by omega, hcons.2]
   unfold Gform Outer.outerLim
   congr 1

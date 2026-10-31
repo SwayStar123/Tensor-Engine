@@ -28,6 +28,10 @@ lemma cls_eq_iff {s t : ℕ} : cls mat tr s = cls mat tr t ↔ mat s = mat t ∧
   · rintro ⟨h1, h2⟩
     simp only [cls, h1, h2]
 
+lemma oppClass_eq_of_cls {s k : ℕ} (h : cls mat tr s = cls mat tr k) : oppClass mat tr s = oppClass mat tr k := by
+  obtain ⟨h1, h2⟩ := (cls_eq_iff mat tr).1 h
+  simp [oppClass, h1, h2]
+
 lemma cls_eq_opp_iff {s t : ℕ} : cls mat tr t = oppClass mat tr s ↔ mat t = mat s ∧ tr t ≠ tr s := by
   have hs := (mat s).isLt
   have ht := (mat t).isLt

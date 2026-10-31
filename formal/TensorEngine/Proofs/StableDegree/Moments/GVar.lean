@@ -55,9 +55,6 @@ theorem gsDir_mom_bdd {M N : ℕ} {x : ∀ n, (Idx M n → ℝ) → ℕ → Fin 
 
 /-! ### Transport to the resampled program and the Gaussian columns -/
 
-/-- The last column of an n × (s+1) array. -/
-def lastCol {n s : ℕ} (E : Fin n → Fin (s + 1) → ℝ) : Fin n → ℝ := fun i => E i (Fin.last s)
-
 /-- The first c columns of an n × m array. -/
 def firstCols {n c m : ℕ} (h : c ≤ m) (E : Fin n → Fin m → ℝ) : Fin n → Fin c → ℝ :=
   fun i b => E i (Fin.castLE h b)
@@ -97,7 +94,7 @@ end Transport
 lemma measurable_firstCols {n c m : ℕ} (h : c ≤ m) : Measurable (firstCols (n := n) h) :=
   measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun _ => (measurable_pi_apply _).comp (measurable_pi_apply i)
 
-lemma measurable_lastCol (n s : ℕ) : Measurable (lastCol (n := n) (s := s)) :=
+lemma measurable_lastCol (n s : ℕ) : Measurable (lastCol (n := n) (k := s)) :=
   measurable_pi_iff.2 fun i => (measurable_pi_apply _).comp (measurable_pi_apply i)
 
 @[simp] lemma lastCol_snocCol {n s : ℕ} (E : Fin n → Fin s → ℝ) (e : Fin n → ℝ) : lastCol (snocCol (E, e)) = e := by

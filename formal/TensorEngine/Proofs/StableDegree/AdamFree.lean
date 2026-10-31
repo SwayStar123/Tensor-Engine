@@ -16,8 +16,6 @@ import TensorEngine.Proofs.StableDegree.Stable
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.StableDeg
@@ -40,7 +38,7 @@ lemma initCols_eq (c : AdamMlp.Cfg) (T : ℕ) (n : ℕ) (Ws : Idx (AdamMlp.K T +
   rw [← hcongr, ← GenX.gvarsT_restrictD (AdamMlp.aMat T) AdamMlp.aTr (AdamMlp.Xexec c) h2 Ws]
   funext i j
   simp only [initCols, AdamMlp.aA, eg, AdamMlp.aG]
-  rw [dif_pos (lt_of_lt_of_le j.isLt h2)]
+  rw [dite_eq_left (lt_of_lt_of_le j.isLt h2)]
   rfl
 
 /-- **Uniform integrability of h1_0 and v_0**, every order. -/
@@ -211,13 +209,13 @@ lemma eventual_bound_lossBound (hc : AdamMlp.Reg c) : ∃ C : ℝ, 0 < C ∧ Ten
       {Ws | C t < |c.dl (GenX.netOut c.act (AdamMlp.run c (AdamMlp.init c T Ws) t).W
         (AdamMlp.run c (AdamMlp.init c T Ws) t).U (AdamMlp.run c (AdamMlp.init c T Ws) t).v AdamMlp.x0)|})
       atTop (𝓝 0) := by
-    simpa using tendsto_finset_sum _ fun t _ => hC t
+    simpa using tendsto_finsetSum _ fun t _ => hC t
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le) fun n => ?_
   refine (measure_mono (t := ⋃ t : Fin (T + 1), {Ws | C t < |c.dl (GenX.netOut c.act
     (AdamMlp.run c (AdamMlp.init c T Ws) t).W (AdamMlp.run c (AdamMlp.init c T Ws) t).U
     (AdamMlp.run c (AdamMlp.init c T Ws) t).v AdamMlp.x0)|}) fun Ws hW => ?_).trans (measure_iUnion_fintype_le _ _)
   by_contra hcon
-  simp only [Set.mem_iUnion, Set.mem_setOf_eq, not_exists, not_lt] at hcon
+  simp only [Set.mem_iUnion, Set.mem_ofPred_eq, not_exists, not_lt] at hcon
   have hW' : 1 + ∑ t, C t < |lossBound c T Ws| := hW
   rw [abs_of_nonneg (by linarith [one_le_lossBound (c := c) Ws])] at hW'
   unfold lossBound at hW'

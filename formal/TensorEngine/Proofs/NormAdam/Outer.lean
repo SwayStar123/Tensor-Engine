@@ -6,8 +6,6 @@ import TensorEngine.Proofs.Programs.Adam.OuterDefs
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.NormAdamExec
@@ -40,7 +38,7 @@ lemma h1_eq_Uf (u z : ℕ → ℝ) (t : ℕ) :
   | zero => simp [h1_zero, Uf]
   | succ t ih =>
       rw [h1_succ, ih, Uf_succ]
-      simp only [Fin.coe_castSucc]
+      simp only [Fin.val_castSucc]
       ring
 
 lemma gm_eq_Uf (u z : ℕ → ℝ) (t : ℕ) : gm c u z t = c.γ - c.ηG * Uf c.adam t (fun r => gG c u z r) := by
@@ -48,7 +46,7 @@ lemma gm_eq_Uf (u z : ℕ → ℝ) (t : ℕ) : gm c u z t = c.γ - c.ηG * Uf c.
   | zero => simp [gm_zero, Uf]
   | succ t ih =>
       rw [gm_succ, ih, Uf_succ]
-      simp only [Fin.coe_castSucc]
+      simp only [Fin.val_castSucc]
       ring
 
 /-- The gain stays bounded: Adam's updates are. -/

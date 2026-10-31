@@ -12,8 +12,6 @@ import TensorEngine.Proofs.Programs.Adam.Exec
 
 open Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.NormAdamExec
@@ -28,8 +26,8 @@ variable {T : ℕ}
 
 lemma isW_fI (t : ℕ) : IsW (fI t) := by unfold IsW fI; omega
 lemma isW_bI (t : ℕ) : IsW (bI t) := by unfold IsW bI; omega
-lemma aMat_fI (t : ℕ) : aMat T (fI t) = 0 := by unfold aMat; rw [if_pos (isW_fI t)]
-lemma aMat_bI (t : ℕ) : aMat T (bI t) = 0 := by unfold aMat; rw [if_pos (isW_bI t)]
+lemma aMat_fI (t : ℕ) : aMat T (fI t) = 0 := by unfold aMat; rw [ite_eq_left (isW_fI t)]
+lemma aMat_bI (t : ℕ) : aMat T (bI t) = 0 := by unfold aMat; rw [ite_eq_left (isW_bI t)]
 lemma aTr_fI (t : ℕ) : aTr (fI t) = false := by unfold aTr fI; simp; omega
 lemma aTr_bI (t : ℕ) : aTr (bI t) = true := by unfold aTr bI; simp; omega
 lemma muI_lt_K {t : ℕ} (h : t ≤ T) : muI t < K T := by unfold muI K; omega
@@ -42,27 +40,27 @@ variable (c : Cfg) (t : ℕ) (u z : ℕ → ℝ)
 
 lemma phiRow_fI : phiRow c (fI t) u z = x1 c u z t := by
   unfold phiRow fI
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
   congr 1
   omega
 
 lemma phiRow_bI : phiRow c (bI t) u z = dd c u z t := by
   unfold phiRow bI
-  rw [if_neg (by omega), if_pos (by omega)]
+  rw [ite_eq_right (by omega), ite_eq_left (by omega)]
   congr 1
   omega
 
 lemma psiRow_muI : psiRow c (muI t) u z = aa c u z t ^ 2 := by
   unfold psiRow muI
-  rw [if_pos (by omega), show (2 + 5 * t - 2) / 5 = t by omega]
+  rw [ite_eq_left (by omega), show (2 + 5 * t - 2) / 5 = t by omega]
 
 lemma psiRow_oI : psiRow c (oI t) u z = vv c u z t * c.act (h2 c u z t) := by
   unfold psiRow oI
-  rw [if_neg (by omega), if_pos (by omega), show (4 + 5 * t - 2) / 5 = t by omega]
+  rw [ite_eq_right (by omega), ite_eq_left (by omega), show (4 + 5 * t - 2) / 5 = t by omega]
 
 lemma psiRow_tauI : psiRow c (tauI t) u z = gm c u z t * dx c u z t * aa c u z t := by
   unfold psiRow tauI
-  rw [if_neg (by omega), if_neg (by omega), if_pos (by omega), show (6 + 5 * t - 2) / 5 = t by omega]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega), show (6 + 5 * t - 2) / 5 = t by omega]
 
 end Layout
 
@@ -83,10 +81,10 @@ lemma xin_Xexec {k : ℕ} (hk : k ≤ K T) (j : Fin n) :
   have hrow : ∀ i b, b < k → eg (GenX.gvarsT (aMat T) aTr (Xexec c) n k Ws i) b = Aa i b := by
     intro i b hb
     rw [← hres]
-    simp only [eg, dif_pos hb, dif_pos (lt_of_lt_of_le hb hk)]
+    simp only [eg, dite_eq_left hb, dite_eq_left (lt_of_lt_of_le hb hk)]
     rfl
   unfold GenX.xin
-  rw [dif_pos le_rfl]
+  rw [dite_eq_left le_rfl]
   show phiRow c k (eg _) (fun e => execZ c (fun i => eg _) e j) = _
   refine phiRow_congr k _ _ _ _ (fun b hb => ?_) (fun e he => ?_)
   · exact hrow j b hb
@@ -97,7 +95,7 @@ lemma aA_col {k : ℕ} (hk : k < K T) (i : Fin n) :
     Aa i k = (if aTr k then Ops.linearT (1 / Real.sqrt n) (blk Ws (aMat T k)) (fun j => phiRow c k (Aa j) (Zz j))
       else Ops.linear (1 / Real.sqrt n) (blk Ws (aMat T k)) (fun j => phiRow c k (Aa j) (Zz j))) i := by
   show eg (GenX.gvarsT (aMat T) aTr (Xexec c) n (K T) Ws i) k = _
-  simp only [eg, dif_pos hk]
+  simp only [eg, dite_eq_left hk]
   rw [gvarsT_col (aMat T) aTr (Xexec c) Ws hk i]
   have hx : GenX.xin (Xexec c) (GenX.gvarsT (aMat T) aTr (Xexec c) n k Ws) k = fun j => phiRow c k (Aa j) (Zz j) :=
     funext (xin_Xexec c T Ws hk.le)
@@ -107,40 +105,40 @@ lemma aA_col {k : ℕ} (hk : k < K T) (i : Fin n) :
 lemma aA_fI {t : ℕ} (ht : t ≤ T) (i : Fin n) :
     Aa i (fI t) = (∑ j, blk Ws 0 i j * x1 c (Aa j) (Zz j) t) * (1 / Real.sqrt n) := by
   rw [aA_col c T Ws (fI_lt_K ht) i, aTr_fI, aMat_fI]
-  simp only [Bool.false_eq_true, if_false, Ops.linear_apply, phiRow_fI]
+  simp only [Bool.false_eq_true, ite_false, Ops.linear_apply, phiRow_fI]
 
 /-- The transposed use at step t < T: g^(bI t) = W_0ᵀ δh2_t/√n. -/
 lemma aA_bI {t : ℕ} (ht : t < T) (j : Fin n) :
     Aa j (bI t) = (∑ l, dd c (Aa l) (Zz l) t * blk Ws 0 l j) * (1 / Real.sqrt n) := by
   rw [aA_col c T Ws (bI_lt_K ht) j, aTr_bI, aMat_bI]
-  simp only [if_true, Ops.linearT_apply, phiRow_bI]
+  simp only [ite_true, Ops.linearT_apply, phiRow_bI]
 
 lemma aZ_mu (i : Fin n) (t : ℕ) : Zz i (5 * t) = (∑ j, aa c (Aa j) (Zz j) t ^ 2) / n := by
   show execZ c Aa (5 * t) i = _
   rw [execZ_eq]
   unfold evExec
-  rw [if_pos (by omega), show 5 * t / 5 = t by omega]
+  rw [ite_eq_left (by omega), show 5 * t / 5 = t by omega]
 
 lemma aZ_fwd (i : Fin n) (t : ℕ) :
     Zz i (5 * t + 1) = (∑ j, (∑ s : Fin t, qW c Aa Zz i j s) * x1 c (Aa j) (Zz j) t) / n := by
   show execZ c Aa (5 * t + 1) i = _
   rw [execZ_eq]
   unfold evExec
-  rw [if_neg (by omega), if_pos (by omega), show (5 * t + 1) / 5 = t by omega]
+  rw [ite_eq_right (by omega), ite_eq_left (by omega), show (5 * t + 1) / 5 = t by omega]
 
 lemma aZ_out (i : Fin n) (t : ℕ) :
     Zz i (5 * t + 2) = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t)) / n := by
   show execZ c Aa (5 * t + 2) i = _
   rw [execZ_eq]
   unfold evExec
-  rw [if_neg (by omega), if_neg (by omega), if_pos (by omega), show (5 * t + 2) / 5 = t by omega]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega), show (5 * t + 2) / 5 = t by omega]
 
 lemma aZ_bwd (j : Fin n) (t : ℕ) :
     Zz j (5 * t + 3) = (∑ l, (∑ s : Fin t, qW c Aa Zz l j s) * dd c (Aa l) (Zz l) t) / n := by
   show execZ c Aa (5 * t + 3) j = _
   rw [execZ_eq]
   unfold evExec
-  rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_pos (by omega),
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega),
     show (5 * t + 3) / 5 = t by omega]
 
 lemma aZ_tau (i : Fin n) (t : ℕ) :
@@ -148,7 +146,7 @@ lemma aZ_tau (i : Fin n) (t : ℕ) :
   show execZ c Aa (5 * t + 4) i = _
   rw [execZ_eq]
   unfold evExec
-  rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
     show (5 * t + 4) / 5 = t by omega]
 
 /-- The first two G-vars (h1_0 and v_0, input 1) do not depend on the program. -/
@@ -156,8 +154,8 @@ lemma aA_first {k : ℕ} (hk : k < 2) (i : Fin n) :
     Aa i k = Ops.linear (1 / Real.sqrt n) (blk Ws (aMat T k)) (fun _ => 1) i := by
   rw [aA_col c T Ws (show k < K T by unfold K; omega), show aTr k = false by unfold aTr; simp; omega]
   unfold phiRow
-  simp only [Bool.false_eq_true, if_false, if_neg (show ¬(2 ≤ k ∧ (k - 2) % 5 = 1) by omega),
-    if_neg (show ¬(2 ≤ k ∧ (k - 2) % 5 = 3) by omega)]
+  simp only [Bool.false_eq_true, ite_false, ite_eq_right (show ¬(2 ≤ k ∧ (k - 2) % 5 = 1) by omega),
+    ite_eq_right (show ¬(2 ≤ k ∧ (k - 2) % 5 = 3) by omega)]
 
 /-- The network's start depends on the program only through the network. -/
 lemma init_toCfg : init c T Ws = init (c.toCfg : Cfg) T Ws := by
@@ -319,30 +317,30 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     ring
   have mU1 : ∀ i, c.β₁ * (Sx t).mU i 0 + (1 - c.β₁) * NormAdam.gradU c.toCfg (Sx t) i 0
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gUh c T Ws i r) / n := by
-    intro i; rw [AdamMlp.ema_succ, (hmU i).1, hgU i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+    intro i; rw [AdamMlp.ema_succ, (hmU i).1, hgU i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
   have wU1 : ∀ i, c.β₂ * (Sx t).wU i 0
       + (1 - c.β₂) * (NormAdam.gradU c.toCfg (Sx t) i 0 * NormAdam.gradU c.toCfg (Sx t) i 0)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gUh c T Ws i r * gUh c T Ws i r) / n ^ 2 := by
-    intro i; rw [AdamMlp.ema_succ, (hmU i).2, hgU i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+    intro i; rw [AdamMlp.ema_succ, (hmU i).2, hgU i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
   have mv1 : ∀ i, c.β₁ * (Sx t).mv i + (1 - c.β₁) * NormAdam.gradV c.toCfg (Sx t) i
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gVh c T Ws i r) / n := by
-    intro i; rw [AdamMlp.ema_succ, (hmv i).1, hgV i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+    intro i; rw [AdamMlp.ema_succ, (hmv i).1, hgV i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
   have wv1 : ∀ i, c.β₂ * (Sx t).wv i + (1 - c.β₂) * (NormAdam.gradV c.toCfg (Sx t) i * NormAdam.gradV c.toCfg (Sx t) i)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gVh c T Ws i r * gVh c T Ws i r) / n ^ 2 := by
-    intro i; rw [AdamMlp.ema_succ, (hmv i).2, hgV i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+    intro i; rw [AdamMlp.ema_succ, (hmv i).2, hgV i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
   have mg1 : ∀ i, c.β₁ * (Sx t).mg i + (1 - c.β₁) * NormAdam.gradG c.toCfg (Sx t) i
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gGh c T Ws i r) / n := by
-    intro i; rw [AdamMlp.ema_succ, (hmg i).1, hgG i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+    intro i; rw [AdamMlp.ema_succ, (hmg i).1, hgG i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
   have wg1 : ∀ i, c.β₂ * (Sx t).wg i + (1 - c.β₂) * (NormAdam.gradG c.toCfg (Sx t) i * NormAdam.gradG c.toCfg (Sx t) i)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gGh c T Ws i r * gGh c T Ws i r) / n ^ 2 := by
-    intro i; rw [AdamMlp.ema_succ, (hmg i).2, hgG i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+    intro i; rw [AdamMlp.ema_succ, (hmg i).2, hgG i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
   have mW1 : ∀ i j, c.β₁ * (Sx t).mW i j + (1 - c.β₁) * NormAdam.gradW c.toCfg (Sx t) i j
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => pWh c T Ws i j r) / (n * Real.sqrt n) := by
-    intro i j; rw [AdamMlp.ema_succ, (hmW i j).1, hgW i j]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+    intro i j; rw [AdamMlp.ema_succ, (hmW i j).1, hgW i j]; simp only [Fin.val_castSucc, Fin.val_last]; ring
   have wW1 : ∀ i j, c.β₂ * (Sx t).wW i j
       + (1 - c.β₂) * (NormAdam.gradW c.toCfg (Sx t) i j * NormAdam.gradW c.toCfg (Sx t) i j)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => pWh c T Ws i j r * pWh c T Ws i j r) / (n * Real.sqrt n) ^ 2 := by
-    intro i j; rw [AdamMlp.ema_succ, (hmW i j).2, hgW i j]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+    intro i j; rw [AdamMlp.ema_succ, (hmW i j).2, hgW i j]; simp only [Fin.val_castSucc, Fin.val_last]; ring
   have hWq : ∀ i j, (Sx (t + 1)).W i j = (Sx t).W i j - c.η / Real.sqrt n * qW c Aa Zz i j t := by
     intro i j
     have hp : 0 < (n : ℝ) * Real.sqrt n := mul_pos (n_pos i) (sqrt_n_pos i)
@@ -358,7 +356,7 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     rw [NormAdam.step_v, NormAdam.updateV, mv1, wv1, AdamMlp.adamUpd_scale' _ _ _ _ (n_pos i), hv i]
     unfold vv
     rw [Fin.sum_univ_castSucc]
-    simp only [Fin.coe_castSucc, Fin.val_last]
+    simp only [Fin.val_castSucc, Fin.val_last]
     unfold adS AdamMlp.adS
     simp only [NormAdam.Cfg.adam_β₁, NormAdam.Cfg.adam_β₂, NormAdam.Cfg.adam_ε]
     ring
@@ -370,14 +368,14 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
       simp_rw [hWq, Finset.mul_sum, ← Finset.sum_sub_distrib]
       exact Finset.sum_congr rfl fun j _ => by ring
     rw [hsplit, sub_mul, hF x i]
-    simp only [Fin.sum_univ_castSucc, Fin.coe_castSucc, Fin.val_last, add_mul, Finset.sum_add_distrib]
+    simp only [Fin.sum_univ_castSucc, Fin.val_castSucc, Fin.val_last, add_mul, Finset.sum_add_distrib]
     linear_combination (-(c.η * ∑ j, qW c Aa Zz i j t * x j)) * inv_sqrt_mul_inv_sqrt n
   · have hsplit : (∑ l, y l * (Sx (t + 1)).W l j)
         = (∑ l, y l * (Sx t).W l j) - c.η / Real.sqrt n * ∑ l, qW c Aa Zz l j t * y l := by
       simp_rw [hWq, Finset.mul_sum, ← Finset.sum_sub_distrib]
       exact Finset.sum_congr rfl fun l _ => by ring
     rw [hsplit, sub_mul, hB y j]
-    simp only [Fin.sum_univ_castSucc, Fin.coe_castSucc, Fin.val_last, add_mul, Finset.sum_add_distrib]
+    simp only [Fin.sum_univ_castSucc, Fin.val_castSucc, Fin.val_last, add_mul, Finset.sum_add_distrib]
     linear_combination (-(c.η * ∑ l, qW c Aa Zz l j t * y l)) * inv_sqrt_mul_inv_sqrt n
   · exact mU1 i
   · exact wU1 i

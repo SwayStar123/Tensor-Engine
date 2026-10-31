@@ -27,8 +27,6 @@ def clip (c : NormAdam.Cfg) (δ : ℝ) : Cfg := ⟨c, fun m => NormNet.sN (c.εN
 
 variable {c : NormAdam.Cfg} {δ : ℝ}
 
-@[simp] lemma clip_toCfg : (clip c δ).toCfg = c := rfl
-
 lemma reg_clip (hc : AdamMlp.RegA c.adam) (hε : 0 ≤ c.εNorm) (hδ : 0 < δ) : RegA (clip c δ) := by
   obtain ⟨L, hL, hlip⟩ := NormNet.sN_lip (add_pos_of_nonneg_of_pos hε hδ)
   exact ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos,

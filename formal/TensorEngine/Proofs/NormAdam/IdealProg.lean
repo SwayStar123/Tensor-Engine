@@ -9,8 +9,6 @@ import TensorEngine.Proofs.Programs.Adam.IdealProg
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.NormAdamExec

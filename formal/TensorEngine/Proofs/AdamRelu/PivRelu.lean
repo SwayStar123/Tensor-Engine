@@ -18,8 +18,6 @@ import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamRelu
@@ -92,7 +90,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
               (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
             - resStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) u ξ) ≠ 0} := by
         ext x
-        simp only [Set.mem_setOf_eq]
+        simp only [Set.mem_ofPred_eq]
         rw [resStar_update (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) j hj ξ x,
           inp_fI' H0 hu (Function.update ξ j x), h1_zero,
           piv_row_first c T Fs Gs (k := 0) (by norm_num) h0u]
@@ -122,7 +120,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
       refine stdPi_pos_of_sections j ((meas_res H0.pair.prog u) (measurableSet_singleton 0).compl)
         (measurableSet_lt (measurable_const (a := |c.η| * Bd)) (meas_h1 H0 u t')) (fun ξ x => ?_) hA
         fun ξ hξ => ?_
-      · simp only [Set.mem_setOf_eq]
+      · simp only [Set.mem_ofPred_eq]
         rw [h1_update ξ j x t' (show fI t' ≤ bI t' by unfold fI bI; omega)]
       · replace hξ : |c.η| * Bd < h1 c (pRow c T Fs Gs u ξ)
             (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) t' := hξ
@@ -131,7 +129,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
         have hDh : c.dact (h1 c (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ)
             (pMom c T Fs Gs u)) t') = 1 := by
           rw [H0.hc.dact]
-          exact if_pos hpos
+          exact ite_eq_left hpos
         obtain ⟨Lp, hLp⟩ := adS_pl H0.hc.regA (t' + 1)
         set hist : ℝ → Fin (t' + 1) → ℝ := fun y r => if (r : ℕ) = t' then y else
           d1 c (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) r
@@ -197,7 +195,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
                 (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
               - resStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) u ξ) ≠ 0} := by
           ext x
-          simp only [Set.mem_setOf_eq]
+          simp only [Set.mem_ofPred_eq]
           rw [resStar_update (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) j hj ξ x,
             inp_fI' H0 hu (Function.update ξ j x), hh x, Ops.relu_real, max_eq_left (hYpos _).le]
         rw [e]
@@ -256,13 +254,13 @@ theorem piv_bwd_relu {t u : ℕ} (hdl : c.dl (fLim c T Fs Gs t) ≠ 0) (hu : u =
     have e : {x : ℝ | Function.update ξ (⟨1, h1u⟩ : Fin u) x ∈ {ξ : Fin u → ℝ | |c.η| * Bv < ξ ⟨1, h1u⟩}}
         = {x : ℝ | 0 < 1 * x + (-(|c.η| * Bv))} := by
       ext x
-      simp only [Set.mem_setOf_eq, Function.update_self]
+      simp only [Set.mem_ofPred_eq, Function.update_self]
       constructor <;> intro hx <;> linarith
     rw [e]
     exact volume_affine_pos_ne one_ne_zero
   refine stdPi_pos_of_sections j ((meas_res H0.pair.prog u) (measurableSet_singleton 0).compl) hAm
     (fun ξ x => ?_) hApos fun ξ hξ => ?_
-  · simp only [Set.mem_setOf_eq]
+  · simp only [Set.mem_ofPred_eq]
     rw [Function.update_of_ne hne1]
   · replace hξ : |c.η| * Bv < ξ ⟨1, h1u⟩ := hξ
     have hone : pRow c T Fs Gs u ξ 1 = ξ ⟨1, h1u⟩ := piv_row_first c T Fs Gs (k := 1) (by norm_num) h1u ξ
@@ -300,7 +298,7 @@ theorem piv_bwd_relu {t u : ℕ} (hdl : c.dl (fLim c T Fs Gs t) ≠ 0) (hu : u =
             (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
           - resStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) u ξ) ≠ 0} := by
       ext x
-      simp only [Set.mem_setOf_eq]
+      simp only [Set.mem_ofPred_eq]
       rw [resStar_update (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) j hj ξ x,
         inp_bI' hu (Function.update ξ j x), hdd x]
     rw [e]

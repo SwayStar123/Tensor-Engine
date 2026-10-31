@@ -1,7 +1,7 @@
 /- Deterministic bounds on the moments of the resampled program (`GenX.resGen`): the new G-var of instruction k is
    `newCoord` of the answers a_s = Π e^s, and `mom_newCoord_le` bounds its 2r-th moment by the moments of the answers
    and of the Gram-Schmidt directions of the OPPOSITE class only: no pivot appears. -/
-import TensorEngine.Proofs.Programs.General.X.Defs
+import TensorEngine.Proofs.Programs.General.X.Algebra
 import TensorEngine.Proofs.StableDegree.Moments.Alg
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -183,13 +183,6 @@ section Prog2
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap) {n : ℕ}
 
-lemma oppClass_eq_of_cls_eq {s k : ℕ} (h : cls mat tr s = cls mat tr k) : oppClass mat tr s = oppClass mat tr k := by
-  have hv := congrArg Fin.val h
-  unfold oppClass
-  simp only [cls] at hv
-  cases hs : tr s <;> cases hk : tr k <;> simp [hs, hk] at hv ⊢ <;>
-    first | omega | rw [Fin.ext (by omega : (mat s : ℕ) = mat k)]
-
 lemma mom_dot_smul_qd_le (hn : 0 < n) {k : ℕ} (G : Fin n → Fin k → ℝ) (a : Fin n → ℝ) (s t : ℕ) {r : ℕ} :
     mom (2 * r) (dot a (GenX.qd (cls mat tr) X G s) • GenX.qd (cls mat tr) X G t)
       ≤ ip a a ^ r * mom (2 * r) (gsDir (cls mat tr) (GenX.xin X G) t) := by
@@ -249,7 +242,7 @@ lemma mom_newCoord_le (hn : 0 < n) {k : ℕ} (G : Fin n → Fin k → ℝ) (a : 
         rw [pow_mul, sq_abs]
         exact pow_le_pow_left₀ (sq_nonneg _) (cholRec_sq_le (cls mat tr) (GenX.xin X G) hs) r
       have hg := mom_gam_le mat tr X hn G a s hr
-      rw [oppClass_eq_of_cls_eq mat tr hc] at hg
+      rw [GenX.oppClass_eq_of_cls mat tr hc] at hg
       have hg2 : mom (2 * r) (GenX.gam mat tr X G a s) ≤ K ^ (2 * r) * (mom (2 * r) (a s) + B) := by
         refine hg.trans (mul_le_mul (pow_le_pow_left₀ (by positivity) ?_ _) (add_le_add le_rfl ?_)
           (add_nonneg (mom_nonneg _ _) (sum_nonneg fun t _ => ?_)) (by positivity))

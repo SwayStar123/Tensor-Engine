@@ -11,8 +11,6 @@ import TensorEngine.Proofs.Programs.Adam.Consistent
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.NormAdamExec
@@ -71,25 +69,25 @@ lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ
   have := Nat.div_mul_le_self e 5
   have := Nat.mod_add_div e 5
   by_cases h0 : e % 5 = 0
-  · rw [if_pos h0, if_pos h0]
-  rw [if_neg h0, if_neg h0]
+  · rw [ite_eq_left h0, ite_eq_left h0]
+  rw [ite_eq_right h0, ite_eq_right h0]
   by_cases h1 : e % 5 = 1
-  · rw [if_pos h1, if_pos h1, h.1 (e / 5) (by omega)]
+  · rw [ite_eq_left h1, ite_eq_left h1, h.1 (e / 5) (by omega)]
     congr 1
     funext r
     have := r.isLt
     exact dd_congr _ _ _ _ _ (fun _ _ => rfl) fun e' he' => ih e' (by omega) (by omega)
-  rw [if_neg h1, if_neg h1]
+  rw [ite_eq_right h1, ite_eq_right h1]
   by_cases h2 : e % 5 = 2
-  · rw [if_pos h2, if_pos h2]
-  rw [if_neg h2, if_neg h2]
+  · rw [ite_eq_left h2, ite_eq_left h2]
+  rw [ite_eq_right h2, ite_eq_right h2]
   by_cases h3 : e % 5 = 3
-  · rw [if_pos h3, if_pos h3, h.2 (e / 5) (by omega)]
+  · rw [ite_eq_left h3, ite_eq_left h3, h.2 (e / 5) (by omega)]
     congr 1
     funext r
     have := r.isLt
     exact x1_congr _ _ _ _ _ (fun _ _ => rfl) fun e' he' => ih e' (by omega) (by omega)
-  rw [if_neg h3, if_neg h3]
+  rw [ite_eq_right h3, ite_eq_right h3]
 
 lemma idealPhi_agree : ∀ j < E + 3, idealPhi c Fs Gs j = idealPhi c Fs' Gs' j := by
   intro j hj
@@ -112,7 +110,7 @@ lemma thStar_agree (s t : Fin (K T)) (hs : (s : ℕ) < min (E + 3) (K T)) (ht : 
   have hkE : k ≤ E + 3 := min_le_left _ _
   funext q
   have hpg : ∀ θ : GenX.ParG (K T), GenX.pg θ q s t = θ s t q := fun θ => by
-    unfold GenX.pg; rw [dif_pos s.isLt, dif_pos t.isLt]
+    unfold GenX.pg; rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
   rw [← hpg (thStar c T Fs Gs), ← hpg (thStar c T Fs' Gs')]
   unfold thStar
   rw [pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht, pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht,
@@ -127,17 +125,17 @@ lemma star_agree (ξ : Fin (K T) → ℝ) :
     intro b hb
     unfold uStar eg
     by_cases hK : b < K T
-    · rw [dif_pos hK, dif_pos hK]
+    · rw [dite_eq_left hK, dite_eq_left hK]
       exact zG_lt_congr (aMat T) aTr _ (min_le_right _ _) (fun j hj => idealPhi_agree h j (by omega)) _ _
         (fun s t hs ht => thStar_agree h T s t hs ht) ξ ⟨b, hK⟩ (lt_min hb hK)
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   have hm : ∀ b < E + 3, mStar c T Fs Gs b = mStar c T Fs' Gs' b := by
     intro b hb
     unfold mStar GenX.pg
     by_cases hK : b < K T
-    · rw [dif_pos hK, dif_pos hK, dif_pos hK, dif_pos hK,
+    · rw [dite_eq_left hK, dite_eq_left hK, dite_eq_left hK, dite_eq_left hK,
         thStar_agree h T ⟨b, hK⟩ ⟨b, hK⟩ (lt_min hb hK) (lt_min hb hK)]
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   refine ⟨hu, hm, fun e he => ?_⟩
   unfold zStar
   rw [idealZ_congr Fs Gs _ (uStar c T Fs' Gs' ξ) _ (mStar c T Fs' Gs') e (fun b hb => hu b (by omega))
