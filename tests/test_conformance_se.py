@@ -8,9 +8,10 @@ import torch
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.validate import Check, _aggregate, _slope_se, conformance, module_conformance
+from tensor_engine.validate import (BASE_EPS, Check, _aggregate, _module_measure, _slope_se, conformance,
+                                    module_conformance)
 from tests.test_conformance import MLP
-from tests.test_module_conformance import EXAMPLE, BiaslessMLP
+from tests.test_module_conformance import EXAMPLE, PRENORM_EXAMPLE, BiaslessMLP, PreNormStack, _prenorm_case
 
 X = np.log([1.0, 2.0, 8.0])
 SEEDS, REPETITIONS, SIGMA = 3, 6000, 0.15
@@ -53,6 +54,36 @@ def _assert_se(checks, seeds, deterministic=()):
             assert check.se == 0, check
         else:
             assert math.isfinite(check.se) and check.se > 0, check
+
+
+def test_a_stacked_parameters_gradient_is_one_value_per_seed():
+    """The blocks of one seed share its draw, so they are one sample of the seed spread, not several: each seed
+    contributes the mean over the name's blocks of their gradient mean squares (read off each built model's last
+    gradient, which with one step is the measured step-0 one)."""
+    traced, derivation, rules = _prenorm_case()
+    built = []
+
+    def build(width, depth):
+        built.append(PreNormStack(width, depth))
+        return built[-1]
+
+    seeds, ratios = 3, (2, 4)
+    data = _module_measure(build, PRENORM_EXAMPLE, traced, derivation, rules, ADAM, "depth", ratios, base_lr=1e-3,
+                           base_eps=BASE_EPS, seeds=seeds, steps=1, device="cpu", stack_sizes={"depth": 2})
+    models = iter(built[1:])          # built[0] is the base build for node positions
+    expected = {ratio: {} for ratio in ratios}
+    for ratio in ratios:
+        for _ in range(seeds):
+            squares = {}
+            for torch_name, p in next(models).named_parameters():
+                squares.setdefault(traced.engine_name(torch_name), []).append(p.grad.pow(2).mean().item())
+            for name, values in squares.items():
+                expected[ratio].setdefault(name, []).append(np.mean(values))
+    for ratio in ratios:
+        params = {name: v for (quantity, name), v in data[ratio].items() if quantity == "param"}
+        assert params.keys() == expected[ratio].keys()
+        for name, values in params.items():
+            assert values == pytest.approx(expected[ratio][name], rel=1e-12), name
 
 
 @pytest.mark.parametrize("seeds", [1, 4])
