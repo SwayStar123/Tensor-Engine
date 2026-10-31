@@ -44,8 +44,9 @@ inductive Opt
   | sgd
   | adam
 
-/-- The step direction of a gradient entry `g` of a weight whose gradient has RMS `r`: `g / r`, or Adam's first step
-    `g / (|g| + ε)` (`adamDir`, = `adamFirst` by `adamFirst_eq`) with ε = ε₀ r. -/
+/-- The step direction of a gradient entry `g` of a weight whose gradient has RMS `r`: normalised SGD `g / r` (SGD
+    sized to update size μ), or Adam's first step `g / (|g| + ε)` (`adamDir`, = `adamFirst` by `adamFirst_eq`) with
+    ε = ε₀ r. -/
 def Opt.dir (ε₀ r g : ℝ) : Opt → ℝ
   | .sgd => g / r
   | .adam => Programs.Training.adamDir (ε₀ * r) g
@@ -108,14 +109,13 @@ def Tensor.dim (n : ℕ) : Tensor k → ℕ
 /-- The tensor weight `l` writes (h_l, or the output). -/
 def Tensor.of (l : Fin (k + 1)) : Tensor k := if h : l.val < k then .pre ⟨l, h⟩ else .out
 
-/-- What the engine bounds, per draw: each tensor at init and its change over the step, each weight's local action
-    ΔW·u(θ₀) on its init input, and each weight's entries at init and in its step. -/
+/-- What the engine bounds, per draw: each tensor at init and its change over the step, and each weight's local
+    action ΔW·u(θ₀) on its init input (the engine's own-change term). Raw weight entries are not probed: the engine
+    has no rows on them. -/
 inductive Probe (k : ℕ)
   | init (t : Tensor k)
   | change (t : Tensor k)
   | action (l : Fin (k + 1))
-  | weight (l : Fin (k + 1))
-  | update (l : Fin (k + 1))
 
 namespace Setup
 
@@ -159,8 +159,6 @@ def probeAt (θ₀ θ₁ : Par k d n → ℝ) : Probe k → ℝ
   | .init t => rms (S.value θ₀ t)
   | .change t => rms fun i => S.value θ₁ t i - S.value θ₀ t i
   | .action l => if l.val < k then rms (S.pre (θ₁ - θ₀) θ₀ l) else rms (S.out (θ₁ - θ₀) θ₀)
-  | .weight l => layerRms θ₀ l
-  | .update l => layerRms (θ₁ - θ₀) l
 
 /-- A probe at exponents `p`, as a width-indexed random variable of the draw Z (law `law k d n`). -/
 def probe (p : Coord k → ℝ) (q : Probe k) : ∀ n, (Par k d n → ℝ) → ℝ := fun _ z =>
@@ -175,13 +173,13 @@ def gradRms (p : Coord k → ℝ) (l : Fin (k + 1)) : ∀ n, (Par k d n → ℝ)
 def Stable (p : Coord k → ℝ) : Prop := ∀ q, BigOP (law k d) (S.probe p q) 0
 
 /-- The engine's stated desiderata, executed: no tensor's change and no weight's local action is small next to its
-    natural scale `min(init, 1)` (non-lazy tensors), and every activation's input has trained scale Θ(1)
-    (nondegenerate reads; the engine enforces it where φ saturates). -/
+    natural scale `min(init, 1)` (non-lazy tensors), and, where φ saturates (is bounded), every activation's input has
+    trained scale Θ(1) (nondegenerate reads; the engine enforces it only for saturating reads). -/
 def Desired (p : Coord k → ℝ) : Prop :=
   (∀ t, AboveP (law k d) (S.probe p (.change t)) fun n z => min (S.probe p (.init t) n z) 1) ∧
   (∀ l, AboveP (law k d) (S.probe p (.action l)) fun n z => min (S.probe p (.init (.of l)) n z) 1) ∧
-  ∀ m, AboveP (law k d) (fun n z => max (S.probe p (.init (.pre m)) n z) (S.probe p (.change (.pre m)) n z))
-    fun _ _ => 1
+  ((∃ M, ∀ y, |S.φ y| ≤ M) → ∀ m, AboveP (law k d)
+    (fun n z => max (S.probe p (.init (.pre m)) n z) (S.probe p (.change (.pre m)) n z)) fun _ _ => 1)
 
 /-- The semantic feasible set: executed stability and the executed desiderata. -/
 def SemS : Set (Coord k → ℝ) := {p | S.Stable p ∧ S.Desired p}

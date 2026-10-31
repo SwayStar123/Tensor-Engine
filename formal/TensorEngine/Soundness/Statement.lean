@@ -3,6 +3,7 @@
    O(1), and stable maximal points off the engine's point exist (e.g. σ_in < 0 under Adam). What holds is
    lexicographic: the engine's point is the lexicographic maximum, in its order, of the executed feasible set. -/
 import Mathlib.Analysis.Calculus.ContDiff.Defs
+import Mathlib.Algebra.Group.EvenFunction
 import TensorEngine.Soundness.Defs
 
 open MeasureTheory
@@ -11,8 +12,8 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-/-- One graph class at fixed shape, with its executed semantics and the engine's certified point. Abstract: an executed
-    semantics for every graph the engine accepts is not defined here; `mlp` is one instance. -/
+/-- A graph class's executed semantics and the engine's point. A schema: it constrains nothing by itself (an executed
+    semantics for every graph the engine accepts is not defined here); `mlp` is the instance with content. -/
 structure Problem (ι : Type*) where
   /-- The engine's maximisation order (`solve._objective_order`). -/
   order : List ι
@@ -22,7 +23,7 @@ structure Problem (ι : Type*) where
   /-- The engine's point (certified the lexicographic maximum of its own LP: `Solver.Uniqueness.Sound`). -/
   xstar : ι → ℝ
 
-/-- The end goal: x* is executed-maximal and the lexicographic maximum of the executed feasible set in the engine's
+/-- The end goal's shape: x* is executed-maximal and the lexicographic maximum of the executed feasible set in the engine's
     order (so it is feasible, and every feasible point raising the first coordinate where it differs is rejected). No
     order-independence is claimed: the order is part of the statement (the gauge-orbit clauses of
     `Solver.Uniqueness.Sound` have no executed counterpart here). -/
@@ -46,13 +47,16 @@ def gradExp (k : ℕ) (l : Fin (k + 1)) : ℝ := if l = Fin.last k then 0 else -
 /-- The MLP instance at one setup. -/
 def mlp {k d : ℕ} (S : Setup k d) : Problem (Coord k) := ⟨order k, S.SemS, S.Maximal, xstar k⟩
 
-/-- Hypotheses of Stage 1. Non-vacuous: φ = tanh, arctan or id (gelu / silu are not monotone), ℓ = squared loss with
-    a target ≠ 0 or logistic loss, any input ≠ 0, any positive constants. -/
+/-- Hypotheses of Stage 1. Non-vacuous: φ = tanh, arctan or id, ℓ = squared loss with a target ≠ 0 or logistic loss,
+    any input ≠ 0, any positive constants. -/
 structure Hyp {k d : ℕ} (S : Setup k d) : Prop where
   depth : 1 ≤ k
   input : S.x ≠ 0
-  /-- Every update moves the readout's input coherently with the readout (what pins σ_out = -1) at every constant. -/
   mono : StrictMono S.φ
+  /-- With `mono`, every update moves the readout's input coherently with the readout (what pins σ_out = -1) at every
+      constant: the engine's stated aligned-update assumption. Without it the coherent term can vanish at one constant
+      (φ = 1 + logsigmoid, k = 2, SGD: σ_out = -1/2 is stable there; docs/findings.md 2026-10-31). -/
+  odd : Function.Odd S.φ
   smooth : ContDiff ℝ 1 S.φ
   lip : ∃ L, LipschitzWith L S.φ
   lipDeriv : ∃ L, LipschitzWith L (deriv S.φ)
@@ -66,8 +70,10 @@ structure Hyp {k d : ℕ} (S : Setup k d) : Prop where
 
 /-- Stage 1: for every depth k ≥ 1, input, activation, loss, optimizer (SGD, Adam's first step) and constants meeting
     `Hyp`: the end goal; x* is already the lexicographic maximum of the stability set alone (the desiderata are not
-    active in this class); and the gradient's RMS at x* is Θ_P(n^gradExp), so the shipped deterministic lr and ε give
-    x*'s step up to a Θ_P(1) factor. -/
+    active in this class, so this does not test their encoding); and the gradient's RMS at x* is Θ_P(n^gradExp), the
+    exponent the shipped lr and ε read. Open: the shipped deterministic lr gives x*'s step times a random constant
+    tending to a deterministic one, so transferring the lexicographic claim to it needs these bounds uniformly over
+    compact sets of constants. -/
 def Stage1 : Prop :=
   ∀ (k d : ℕ) (S : Setup k d), Hyp S →
     EndGoal (mlp S) ∧ LexMax {p | S.Stable p} (order k) (xstar k) ∧
