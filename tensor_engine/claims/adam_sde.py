@@ -1,4 +1,5 @@
-"""One coordinate of the executed Adam step under Gaussian gradient innovations (task 47, parts A-D of
+"""One coordinate of the executed Adam step under iid gradient innovations, Gaussian except for the centring and
+cross-covariance claims, which need only a sign-symmetric law (task 47, parts A-D of
 `docs/research/adam_sde_theorem.md`).
 
 The step is u = (Σ_k a_k g_k) / (√(Σ_k c_k g_k²) + ε) with GENERAL weight rows a, c over the innovations of a

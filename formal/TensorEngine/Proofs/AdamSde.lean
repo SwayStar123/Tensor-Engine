@@ -36,25 +36,26 @@ private lemma abs_upd_le {n : ℕ} (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) 
     _ ≤ (∑ k, |a k| * |x k|) / e :=
         div_le_div_of_nonneg_left (by positivity) he (by linarith [Real.sqrt_nonneg (∑ k, c k * x k ^ 2)])
 
-private lemma integrable_upd_shift {n : ℕ} (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (r : ℝ) :
-    Integrable (fun x : Fin n → ℝ => upd a c e (fun k => r + x k)) (γ n) := by
+private lemma integrable_upd_shift {n : ℕ} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (h1 : Integrable (fun y : ℝ => y) μ) (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (r : ℝ) :
+    Integrable (fun x : Fin n → ℝ => upd a c e (fun k => r + x k)) (Measure.pi fun _ : Fin n => μ) := by
   refine Integrable.mono' (g := fun x => (∑ k, |a k| * (|r| + |x k|)) / e) ?_
     ((measurable_upd a c e).comp (by fun_prop)).aestronglyMeasurable ?_
   · exact (integrable_finsetSum _ fun k _ =>
-      ((integrable_const |r|).add (integrable_coord_abs k)).const_mul _).div_const e
+      ((integrable_const |r|).add (integrable_coord_abs h1 k)).const_mul _).div_const e
   · refine Filter.Eventually.of_forall fun x => ?_
     rw [Real.norm_eq_abs]
     refine (abs_upd_le a c he _).trans (div_le_div_of_nonneg_right ?_ he.le)
     exact Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_left (abs_add_le _ _) (abs_nonneg _)
 
 theorem adam_sde_centring_identity_holds : adam_sde_centring_identity := by
-  intro Ω _ _ n ξ a c e hind hlaw he u
+  intro Ω _ _ n μ _ ξ a c e h1 hs hind hlaw he u
   have hmeas : ∀ r, Measurable fun x : Fin n → ℝ => upd a c e (fun k => r + x k) := fun r =>
     (measurable_upd a c e).comp (by fun_prop)
-  have hint : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => r + x k) ∂γ n := fun r =>
+  have hint : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => r + x k) ∂Measure.pi fun _ : Fin n => μ := fun r =>
     integral_vec hind hlaw (hmeas r)
   have hodd : ∀ r, ∫ ω, u (-r) ω = -∫ ω, u r ω := fun r => by
-    rw [hint, hint, ← integral_flip (fun _ => True), ← integral_neg]
+    rw [hint, hint, ← integral_flip hs (fun _ => True), ← integral_neg]
     congr 1
     funext x
     simp only [upd, flip_apply, ite_true, ← neg_div]
@@ -63,13 +64,14 @@ theorem adam_sde_centring_identity_holds : adam_sde_centring_identity := by
       exact Finset.sum_congr rfl fun k _ => by ring
     · congr 2
       exact Finset.sum_congr rfl fun k _ => by ring
-  refine ⟨fun r => integrable_vec hind hlaw (integrable_upd_shift a c he r), hodd, ?_⟩
+  refine ⟨fun r => integrable_vec hind hlaw (integrable_upd_shift h1 a c he r), hodd, ?_⟩
   have h := hodd 0
   rw [neg_zero] at h
   linarith
 
 theorem adam_sde_cross_covariance_identity_holds : adam_sde_cross_covariance_identity := by
-  intro Ω _ _ n ξ a₁ c₁ a₂ c₂ e hind hlaw he ψ u
+  intro Ω _ _ n μ _ ξ a₁ c₁ a₂ c₂ e h2 hs hind hlaw he ψ u
+  have h1 := integrable_id_of_sq h2
   set β : (Fin n → ℝ) → (Fin n → ℝ) → Fin n → (Fin n → ℝ) → ℝ := fun a c k y => a k * psi c e y
   have hβm : ∀ a c k, Measurable (β a c k) := fun a c k => (measurable_psi c e).const_mul _
   have hβb : ∀ a c k y, |β a c k y| ≤ (∑ j, |a j|) * (1 / e) := fun a c k y => by
@@ -86,11 +88,12 @@ theorem adam_sde_cross_covariance_identity_holds : adam_sde_cross_covariance_ide
   have hcov : covariance (u a₁ c₁) (u a₂ c₂) volume =
       ∑ k, a₁ k * a₂ k * ∫ ω, ξ k ω ^ 2 * ψ c₁ ω * ψ c₂ ω := by
     rw [hu, hu, (hasLaw_vec hind hlaw).covariance_fun_comp (hGm a₁ c₁).aemeasurable (hGm a₂ c₂).aemeasurable,
-      covariance, integral_odd_sum _ (hβm a₁ c₁) (hβb a₁ c₁), integral_odd_sum _ (hβm a₂ c₂) (hβb a₂ c₂)]
+      covariance, integral_odd_sum hs h1 _ (hβm a₁ c₁) (hβb a₁ c₁), integral_odd_sum hs h1 _ (hβm a₂ c₂) (hβb a₂ c₂)]
     simp only [sub_zero]
-    rw [integral_odd_mul _ _ (hβm a₁ c₁) (hβm a₂ c₂) (hβb a₁ c₁) (hβb a₂ c₂)]
+    rw [integral_odd_mul hs h2 _ _ (hβm a₁ c₁) (hβm a₂ c₂) (hβb a₁ c₁) (hβb a₂ c₂)]
     refine Finset.sum_congr rfl fun k _ => ?_
-    have hv : ∫ ω, ξ k ω ^ 2 * ψ c₁ ω * ψ c₂ ω = ∫ x, x k ^ 2 * psi c₁ e (sqv x) * psi c₂ e (sqv x) ∂γ n :=
+    have hv : ∫ ω, ξ k ω ^ 2 * ψ c₁ ω * ψ c₂ ω =
+        ∫ x, x k ^ 2 * psi c₁ e (sqv x) * psi c₂ e (sqv x) ∂Measure.pi fun _ : Fin n => μ :=
       integral_vec hind hlaw (F := fun x => x k ^ 2 * psi c₁ e (sqv x) * psi c₂ e (sqv x))
         ((((measurable_pi_apply k).pow_const 2).mul ((measurable_psi c₁ e).comp measurable_sqv)).mul
           ((measurable_psi c₂ e).comp measurable_sqv))
@@ -102,7 +105,7 @@ theorem adam_sde_cross_covariance_identity_holds : adam_sde_cross_covariance_ide
   refine ⟨fun φ i j hφ hij => ?_, hcov, fun hnn => ?_⟩
   · exact (integral_vec hind hlaw (F := fun x => x i * x j * φ (sqv x))
       (((measurable_pi_apply i).mul (measurable_pi_apply j)).mul (hφ.comp measurable_sqv))).trans
-      (integral_cross φ hij)
+      (integral_cross hs φ hij)
   · rw [hcov]
     refine Finset.sum_nonneg fun k _ => mul_nonneg (hnn k) (integral_nonneg fun ω => ?_)
     have h1 : 0 ≤ ψ c₁ ω := by simp only [ψ]; positivity
@@ -160,12 +163,12 @@ theorem adam_sde_integrated_covariance_identity_holds : adam_sde_integrated_cova
       Finset.measurable_sum _ fun k _ => (measurable_pi_apply k).mul ((hβ k).comp measurable_sqv)
     have h0 : ∫ ω, ∑ k, ξ k ω * β k (sqv fun j => ξ j ω) = 0 := by
       rw [integral_vec hind hlaw hF]
-      exact integral_odd_sum β hβ hMb
+      exact integral_odd_sum gauss_symm (by simpa using integrable_pow_gauss 1) β hβ hMb
     rw [variance_of_integral_eq_zero (X := fun ω => ∑ k, ξ k ω * β k (sqv fun j => ξ j ω))
       (hF.comp_aemeasurable hX.aemeasurable) h0,
       integral_vec hind hlaw (F := fun x => (∑ k, x k * β k (sqv x)) ^ 2) (hF.pow_const 2)]
     simp_rw [sq (∑ k, _ * _)]
-    exact integral_odd_mul β β hβ hβ hMb hMb
+    exact integral_odd_mul gauss_symm (integrable_pow_gauss 2) β β hβ hβ hMb hMb
   have hS : S = fun ω => ∑ k, ξ k ω * coefB a c e k (sqv fun j => ξ j ω) := by
     funext ω
     simp only [S, ψ, coefB, psi, sqv, Finset.mul_sum, Finset.sum_mul]

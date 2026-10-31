@@ -16,22 +16,24 @@ def adam_sde_scale_invariance_identity : Prop :=
     (∑ k, a k * (f + s * ξ k)) / (Real.sqrt (∑ k, c k * (f + s * ξ k) ^ 2) + e * s) =
       (∑ k, a k * (f / s + ξ k)) / (Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e)
 
-/-- For iid N(0, 1) innovations ξ, any weight rows a, c and e > 0, the step u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e) is integrable, odd in mean, E u(−r) = −E u(r), and E u(0) = 0.
-    Used by: not yet consumed by the engine; for Gaussian innovations, the centred stationary response sde.schedule states (StationaryResponse.CENTRED) at every batch size, with no B vs √D condition. -/
+/-- For iid innovations ξ with a sign-symmetric integrable law μ (μ∘neg = μ, E|ξ| < ∞), any weight rows a, c and e > 0, the step u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e) is integrable, odd in mean, E u(−r) = −E u(r), and E u(0) = 0.
+    Used by: not yet consumed by the engine; for sign-symmetric innovations (Gaussian among them), the centred stationary response sde.schedule states (StationaryResponse.CENTRED) at every batch size, with no B vs √D condition. -/
 def adam_sde_centring_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
-    iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
+    (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
+    Integrable (fun y => y) μ →
+    μ.map (fun y => -y) = μ → iIndepFun ξ → (∀ k, HasLaw (ξ k) μ) → 0 < e →
     let u : ℝ → Ω → ℝ := fun r ω =>
       (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
     (∀ r, Integrable (u r)) ∧ (∀ r, ∫ ω, u (-r) ω = -∫ ω, u r ω) ∧ ∫ ω, u 0 ω = 0
 
-/-- For iid N(0, 1) innovations: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and measurable φ; hence at r = 0 two steps u_s, u_t over a common window (rows a₁, c₁ and a₂, c₂, e > 0) have Cov(u_s, u_t) = Σ_k a₁_k a₂_k E[ξ_k² ψ₁ ψ₂] with ψ = 1 / (√(Σ c ξ²) + e), which is ≥ 0 when a₁_k a₂_k ≥ 0.
+/-- For iid innovations with a sign-symmetric law μ: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and measurable φ; hence, when E ξ² < ∞, at r = 0 two steps u_s, u_t over a common window (rows a₁, c₁ and a₂, c₂, e > 0) have Cov(u_s, u_t) = Σ_k a₁_k a₂_k E[ξ_k² ψ₁ ψ₂] with ψ = 1 / (√(Σ c ξ²) + e), which is ≥ 0 when a₁_k a₂_k ≥ 0.
     Used by: not yet consumed by the engine; the covariance kernel of two steps sharing innovations, behind sde.schedule's integrated covariance for Adam. -/
 def adam_sde_cross_covariance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
-    iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
+    (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
+    Integrable (fun y => y ^ 2) μ →
+    μ.map (fun y => -y) = μ → iIndepFun ξ → (∀ k, HasLaw (ξ k) μ) → 0 < e →
     let ψ : (Fin n → ℝ) → Ω → ℝ := fun c ω => 1 / (Real.sqrt (∑ k, c k * ξ k ω ^ 2) + e)
     let u : (Fin n → ℝ) → (Fin n → ℝ) → Ω → ℝ := fun a c ω => (∑ k, a k * ξ k ω) * ψ c ω
     (∀ (φ : (Fin n → ℝ) → ℝ) (i j : Fin n), Measurable φ → i ≠ j →
