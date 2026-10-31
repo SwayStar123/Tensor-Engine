@@ -90,7 +90,7 @@ def block (l : Fin c.L) (x : Fin c.S → Fin n → ℝ) : Block c n :=
 /-- The stream x_l (l ≤ L). -/
 def stream : (l : ℕ) → l ≤ c.L → Fin c.S → Fin n → ℝ
   | 0, _ => fun p => linear 1 W.E (c.x p)
-  | l + 1, hl => (W.block ⟨l, hl⟩ (W.stream l (Nat.le_of_succ_le hl))).out
+  | l + 1, hl => (W.block ⟨l, hl⟩ (stream l (Nat.le_of_succ_le hl))).out
 
 /-- The stream x_l. -/
 def x (l : Fin (c.L + 1)) : Fin c.S → Fin n → ℝ := W.stream l (Nat.lt_succ_iff.1 l.2)
@@ -133,17 +133,14 @@ def blockBack (l : Fin c.L) (fw : Block c n) (g : Fin c.S → Fin n → ℝ) : B
     gA := gainVjpW ga fun p => rmsnorm c.εN (fw.x p)
     gM := gainVjpW gb fun p => rmsnorm c.εN (fw.y p) }
 
-/-- ∂L/∂x_l (l ≤ L): through the final norm at l = L, through block l below. -/
-def gstream (l : ℕ) (hl : l ≤ c.L) : Fin c.S → Fin n → ℝ :=
-  if h : l < c.L then (W.blockBack ⟨l, h⟩ (W.fwd ⟨l, h⟩) (W.gstream (l + 1) h)).gx
+/-- ∂L/∂x_l: through block l for l < L, through the final norm otherwise. -/
+def gstream (l : ℕ) : Fin c.S → Fin n → ℝ :=
+  if h : l < c.L then (W.blockBack ⟨l, h⟩ (W.fwd ⟨l, h⟩) (gstream (l + 1))).gx
   else fun p => rmsnormGainVjp c.εN W.gF (W.gz p) (W.x (Fin.last c.L) p)
 termination_by c.L - l
 
-/-- ∂L/∂x_l. -/
-def gx (l : Fin (c.L + 1)) : Fin c.S → Fin n → ℝ := W.gstream l (Nat.lt_succ_iff.1 l.2)
-
 /-- The backward pass of block l. -/
-def bwd (l : Fin c.L) : BlockGrad c n := W.blockBack l (W.fwd l) (W.gx l.succ)
+def bwd (l : Fin c.L) : BlockGrad c n := W.blockBack l (W.fwd l) (W.gstream (l + 1))
 
 /-- The gradient of matrix m. -/
 def gradW : Mat c.L c.H → Fin n → Fin n → ℝ
@@ -204,7 +201,7 @@ def State.init (W₀ : Weights c n) : State c n :=
 /-- Step s (0-based): every group takes one shipped Adam step on its gradient at the current weights. -/
 def State.step (s : ℕ) (M : State c n) : State c n :=
   let W := M.weights
-  { E := matrixStep (c.adam n .embed) (c.lrN n .embed) s (linearWeightVjp 1 (W.gx 0) c.x) M.E
+  { E := matrixStep (c.adam n .embed) (c.lrN n .embed) s (linearWeightVjp 1 (W.gstream 0) c.x) M.E
     W := fun m => matrixStep (c.adam n (.mat m)) (c.lrN n (.mat m)) s (W.gradW m) (M.W m)
     gA := fun l => matrixStep (c.adam n (.gainA l)) (c.lrN n (.gainA l)) s (fun i _ => (W.bwd l).gA i) (M.gA l)
     gM := fun l => matrixStep (c.adam n (.gainM l)) (c.lrN n (.gainM l)) s (fun i _ => (W.bwd l).gM i) (M.gM l)
@@ -269,7 +266,7 @@ def Weights.fld (W : Weights c n) : Fld c.L c.H c.S c.O → Fin n → ℝ
   | .gainM l => W.gM l
   | .gainF => W.gF
   | .readout o => W.R o
-  | .dx l p => fun i => n * W.gx l p i
+  | .dx l p => fun i => n * W.gstream l p i
   | .dy l p => fun i => n * (W.bwd l).gy p i
 
 end TensorEngine.Programs.Transformer
