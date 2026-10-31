@@ -96,9 +96,8 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE = Claim(
                "executed stream moves from the init stream by at most C and the output is at most C; each block's own update "
                "moves its block output, and block l's update moves the final stream, by at most C (1 + R_l)/L; the depth sum "
                "of the own updates is at most C; C depends only on T, c0, η0, A, Bd, Bl, γ, ε, R̄, U, V, not on n or L. "
-               "Upper bounds only (no lower bound on any change); the constants go through the norm's gain 2|γ|/√ε, "
-               "vacuous at realistic eps, so `prenorm_sgd_t_steps_alpha_one_rho` is the usable form; a single-matrix "
-               "block, not the engine's two-matrix MLP."),
+               "Exponents only: upper bounds, constants exponential in the norm's gain 2|γ|/√ε (vacuous at realistic "
+               "eps; `_rho` reads the gain at the stream's scale); a single-matrix block, not the engine's two-matrix MLP."),
     terms=(),
     lean_identity=(_SGD_HEAD.format(outer="ε γ A Bd Bl", pre1="0 < ε → ", pre2="", ebar="", ebar_hyp="", uv="",
                                     inner="ω", eps="", theta="", scale="") + _SGD_CONCLUSIONS),
@@ -109,11 +108,12 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO = Claim(
     used_by=("derive_for(prenorm_mlp_stack-like single-matrix graph, SGD) at alpha = 1 (residual L^-1, hidden lr L: the "
              "constants of `depth_ray_sgd_exponents`): the same exponents at the engine's eps, in terms of the stream's scale"),
     statement=(_SGD_SCOPE + "As `prenorm_sgd_t_steps_alpha_one` for eps >= 0 (eps = 0 allowed) with the norm's gain read at "
-               "the stream's scale: if every init stream has r(x_l) = √(ms x_l + ε) >= 2ρ and η0 + ω <= thetaStar (a "
-               "threshold depending only on T, c0, A, Bd, Bl, γ, ρ, R̄, U, V), the norm's divisor stays >= ρ along all T "
-               "steps and the five bounds hold with C independent of n and L. Upper bounds only; the lr-plus-decay "
-               "threshold is sufficient, not shown necessary; the init scale r >= 2ρ is a hypothesis (the forward "
-               "stream bound is `stream_min_ms`); single-matrix block, one input, one decay for all groups."),
+               "the stream's scale: if every init stream has r(x_l) = √(ms x_l + ε) >= 2ρ, η0 <= η̄ and η0 + ω <= "
+               "thetaStar (depending only on T, c0, η̄, A, Bd, Bl, γ, ρ, R̄, U, V), the norm's divisor stays >= ρ along all "
+               "T steps and the five bounds hold with C independent of n, L, ω and the activation. Exponents only: the "
+               "threshold is about 3e-8/T at unit constants, R̄ = 2 and η̄ = η0 (smaller at R̄ = 9, the proved average), so "
+               "it does not cover engine learning rates; it is sufficient, not shown necessary; r >= 2ρ at init is a "
+               "hypothesis (`stream_min_ms`); single-matrix block, one input, one decay for all groups."),
     terms=(),
     lean_identity=(_SGD_HEAD.format(
         outer="γ A Bd Bl ρ", pre1="", pre2=" 0 < ρ →", ebar=" ηbar", ebar_hyp=" η0 ≤ ηbar →", uv=" 0 ≤ U → 0 ≤ V →",
@@ -195,7 +195,7 @@ DEPTH_COHERENCE_SLACK = Claim(
     statement=("`PrefixSlack S k x0 s0 v L K0 y` says mxs(Σ_{l<j} k v_l) <= K0 k² (Σ_{l<j} mxs s_l + L y) for every j <= L on "
                "the exact sublayer stack, the additive-slack form of the stated prop-channel coherence, uniform in alpha. "
                "Under it, with the own channels' depth sums at most c2, the stream displacement satisfies mxs s_j <= "
-               "(4 mxs s_0 + 4 c2 + 4 K0 k² L y) exp(4 K0 k² L) (Gronwall; uniform in depth iff k² L = O(1)); a ReLU prop "
+               "(4 mxs s_0 + 4 c2 + 4 K0 k² L y) exp(4 K0 k² L) (Gronwall; uniform in depth if k² L = O(1)); a ReLU prop "
                "channel is DC(2γ² K0) up to an additive 2 c3 given DC of the base maps on the moved input and an additive "
                "remainder bound c3; and at k = c0/L with mxs s_l <= M the prop sum has mxs at most K0 c0² (M + y)/L, "
                "the engine's L^-1/2 root-mean-square entry (Cauchy-Schwarz alone gives O(1)). That the predicate holds "
@@ -334,10 +334,11 @@ INIT_STREAM_MS_JOINT_RAY = Claim(
              "a joint width-depth limit at init for the engine's two-matrix relu block relu ∘ W_a ∘ rmsnorm_ε"),
     statement=("With c = c0/√L, the stream's mean square ms(x_l) follows q(l/L) for all l <= L, q' = c0² F(q), "
                "F(M) = M/(2(M + ε)) (q(0) = ms u; the solution q is a hypothesis), up to δ with probability at least "
-               "1 - 4 exp(2 c0²/(8m)) (4 c0² (ms u + c0²) + 4 c0⁴)/(n δ²) for L >= L0(δ, c0, m): the bound does not depend on L, so n "
-               "and L may go to infinity in any order (the order-independent form that Hayou-Yang and Hayou prove for the plain "
+               "1 - 4 exp(2 c0²/(8m)) (4 c0² (ms u + c0²) + 4 c0⁴)/(n δ²) for L >= L0(δ, c0, m), square blocks: the bound "
+               "does not depend on L, so n and L may go to infinity in any order (the order-independent form that Hayou-Yang and Hayou prove for the plain "
                "relu ResNet, `docs/papers/width_depth_commute.md`, `docs/papers/commutative_width_depth.md`, here for the "
-               "normalised two-matrix block). Init only; nothing about training, and L small against 1/δ is excluded."),
+               "normalised two-matrix block). Init only; L small against 1/δ is excluded; resolving the ODE's excursion "
+               "c0²/2 to δ = 0.1 at c0 = 1 needs n of order 10^5."),
     terms=(),
     lean_identity="""∀ (n L : ℕ), 2 ≤ n → 0 < L → ∀ (ε c₀ m δ : ℝ), 0 ≤ ε → 0 < m → 0 < δ → ∀ (u : Fin n → ℝ),
   δ < MSX u - m → ∀ (q : ℝ → ℝ), q 0 = MSX u →
@@ -362,11 +363,12 @@ PRENORM_MLP_TRAINED_ALPHA_ONE = Claim(
              "O(1) of its init stream, each block's own update is O(1/L) and the depth sum of the own updates is O(1)"),
     statement=("The conjunction of the rule table's scales (`mlp_rule_scales`, read from `Rules.PreNorm.ops`) and the trained "
                "network: `PNTf` with its attention fields unused, `PMStack` (those scales, AdamW's executed steps, positive "
-               "norm epsilon, an `ActOK` activation), Gaussian init on `PMEvent`. After any AdamW history the stream's "
-               "displacement and the init stream are bounded, every block's own update and its total movement of the "
-               "displacement are at most B/L² in mean square, and the own updates sum to at most B, uniformly in width, depth, "
-               "sequence length and bounded inputs; the stated tail bounds the event's complement. Upper bounds only (no "
-               "lower bound on any change); the constants are not numerically useful; other optimizers and alpha are not covered."),
+               "norm epsilon, an `ActOK` activation), Gaussian init on `PMEvent`. For each such network (its AdamW histories "
+               "included) there are S, Xs, B with: the displacement and the init stream bounded, every block's own update "
+               "(measured at the init stream) and its increment of the displacement at most B/L² in mean square, and the own "
+               "updates summing to at most B, uniformly in width, depth, sequence length and bounded inputs; the stated tail "
+               "bounds the event's complement. Exponents only: upper bounds with constants exponential in 1/eps; other "
+               "optimizers and alpha are not covered."),
     terms=(),
     lean_identity=("(" + _OPS_ROW + """[0]? = some (some (some Rules.Exp.one, some Rules.Exp.one)) ∧
     """ + _OPS_ROW + """[3]?
@@ -405,10 +407,11 @@ NGPT_MLP_TRANSPORT = Claim(
                "with steps |factor·step_l| <= A/L moving by at most λS/L, operator envelopes aA, aB and per-unit block "
                "movements λ dA, λ dB, if the init branch RMS is at least 2β at the init states (BF0, a hypothesis here) and "
                "the small-lr condition λ(Δ + K·2(2S + AΔ/β)e^C) <= β holds (K = aB aA, Δ = dB aA + aB dA), the trained final "
-               "stream is within λ·2(2S + AΔ/β) e^C of the init one in RMS and each block's own update moves its output by at most "
-               "λ·2(2S + AΔ/β)/L, with C independent of n, m and L (L >= 32A). The envelopes and the movements are "
-               "hypotheses of the trained history; BF0 at a Gaussian init is `ngpt_mlp_transport_init`. Upper bounds only, "
-               "and no lower bound on any change."),
+               "stream is within λ·2(2S + AΔ/β) e^C of the init one in RMS and each block's own update, at the init stream, "
+               "moves its output by at most λ·2(2S + AΔ/β)/L, with C independent of n, m and L (L >= 32A); the embedding is "
+               "not trained. The envelopes and the movements are hypotheses of the trained history; BF0 at a Gaussian init "
+               "is `ngpt_mlp_transport_init`. Exponents only: at the init constants (aA = 8, β = 1/64) the small-lr "
+               "condition admits only tiny λ; upper bounds, no lower bound on any change."),
     terms=(),
     lean_identity="""∀ (n m L : ℕ) (ka kb eps epsB factor A S β lam d0 aA aB dA dB : ℝ) (step step' : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ)
     (Wa Wa' : ℕ → Fin m → Fin n → ℝ) (Wb Wb' : ℕ → Fin n → Fin m → ℝ),
