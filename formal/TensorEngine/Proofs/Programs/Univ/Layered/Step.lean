@@ -145,7 +145,8 @@ theorem step_smooth (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
       (((hpre_m n i).comp measurable_fst).prodMk measurable_snd))
   have hlim : CvP (fun n => restLaw μ M n m)
       (fun n ω => (∑ i, ∫ g, ψ (Fin.append (pre n ω i) (rowS Xs g)) ∂stdPi n') / n) (stepLim mat σ φ K0 Xs ψ) :=
-    restIH (pl_gaussAvg (hψ.of_le (by norm_num)) h0 h1 Xs)
+    restIH (u := fun r : Fin K0 → ℝ => ∫ g, ψ (Fin.append r (rowS Xs g)) ∂stdPi n')
+      (pl_gaussAvg (hψ.of_le (by norm_num)) h0 h1 Xs)
   have hblock := block_step (P := fun n => restLaw μ M n m) hμ hsub hX_m
     (f := fun n ω i s => ψ (Fin.append (pre n ω i) s)) hfm (C0 := C0) (C1 := C1) (C2 := C2) (C3 := C3)
     (fun n ω i => contDiff_comp_append hψ (pre n ω i)) (fun n ω i s => h0 _)
