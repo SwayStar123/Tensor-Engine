@@ -19,8 +19,7 @@ The network is the engine's Muon μP parameterization of the hidden matrix (lr a
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v. What the limit says about the
 engine's rules: proved, the training converges to a width-independent limit; checked numerically (not proved), Muon's
 change of h2 in that limit is nonzero, i.e. Θ(1) per coordinate, and its eps sits at the scale of ‖G‖_F (τ*_w = Θ(1)
-vs ε0), as the rules assume. "Shipped optimizer" means `EngineOptimizer`'s free path (no sphere, lr-free
-or anytime).
+vs ε0), as the rules assume. "Shipped optimizer" means `EngineOptimizer`'s free path (no sphere).
 """
 import math
 
