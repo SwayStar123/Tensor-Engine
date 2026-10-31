@@ -200,7 +200,7 @@ lemma ms_sub_le_two {n : ℕ} (x y : Fin n → ℝ) :
 /-- A Lipschitz function of the row is stable. -/
 lemma stabAlong_lip {r : (Fin k → ℝ) → ℝ} {L : ℝ} (hr : ∀ u v, |r u - r v| ≤ L * ‖u - v‖) :
     StabAlong G (fun (_ : Fin a → ℝ) u => r u) m0 := fun G' _ hd _ => by
-  have h := Stab.msToZero_rowwise r hr G' G (fun s => ?_)
+  have h := Stab.msToZero_rowwise r hr G' G (P := fun n => matsLaw M n) (fun s => ?_)
   · exact h
   · refine Stab.msToZero_of_le (c := 1) (fun n Ws => ?_) (hd s)
     rw [one_mul]
