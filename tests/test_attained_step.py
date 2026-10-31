@@ -1,15 +1,7 @@
-"""`attained step magnitude` follows each executed step's damping (`calculus.Transform.needs_attained_step`): stated
-for a damped step unless an assumption of its own entails it, for every transform and composition the calculus
-executes, and "damped" checked against the executed step. `Transform.keeps_row_space` (the executed rows stay in the
-filtered gradient's row space) is checked both ways against the executed step; Muon's capture certificates use rules A
-and B only where it holds, and a manifold's retraction makes the capture uncertified.
-
-Decision table (variants): undamped sgd, lion, sgd_trust, balanced, mars_lion; entailed by Muon's capture muon,
-muon_rms, mars_muon; the rest rest on attainment. Per parameter: a graft's norm part has no capture of its own (its
-shape is not executed), so Muon's damping in a graft norm rests on attainment even onto a Newton-Schulz direction;
-a parameter on a manifold states the uncertified capture and attainment; NorMuon's rows moment over a Newton-Schulz
-step of full row rank (fan_out <= fan_in, rank cap >= fan_out) states `unit_row_moment` instead of attainment."""
+"""`attained step magnitude` follows each executed step's damping (`calculus.Transform.needs_attained_step`), checked
+against the executed step; `Transform.keeps_row_space` and `Transform.unit_rows` are checked against it too."""
 import dataclasses
+import inspect
 
 import numpy as np
 import pytest
@@ -19,13 +11,15 @@ import tensor_engine
 from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Stated
 from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS, Chain,
-                                    Elementwise, Grafted, Identity, Kronecker, Manifold, Optimizer, Orthogonal,
-                                    Rotated, SpectralBall, Stiefel, Wrapper, executed_transforms, uncertified_capture)
+                                    Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Wrapper,
+                                    executed_transforms, uncertified_capture)
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.dual import Dual
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.newton_schulz import spectrum_status
+from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.relative import Relative
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, NORMUON_STEP, UNIT_ROW_MOMENT, Balanced, Clipped,
@@ -36,6 +30,7 @@ VARIANTS = executed_transforms()
 BETAS = (0.9, 0.99)
 BLOCKS = ("entry", "rows", "columns")
 FIXED_ADAM = Elementwise(memory_class="fixed")
+ROWS_MOMENT = Chain(PostSecondMoment(Orthogonal(), "rows"), "rows_moment")     # over a full-rank Newton-Schulz step
 
 
 def _attained(graph, optimizer):
@@ -58,12 +53,12 @@ def test_the_decision_per_executed_variant():
 
 
 def _walk():
-    """(graph, optimizer) for every shipped optimizer and every executed variant on a small MLP, and DUAL and NorMuon
-    on a transformer (DUAL's sign, spectral and columns kinds; NorMuon's unit-row head)."""
+    """(graph, optimizer) for every shipped optimizer and every executed variant on a small MLP, a rows moment with a
+    unit-row head (`test_a_unit_row_moment_is_its_own_guard`), and DUAL on a transformer (its sign, spectral and columns
+    kinds)."""
     small = mlp()
-    yield from ((small, optimizer) for optimizer in SHIPPED + tuple(Chain(t) for t in VARIANTS))
+    yield from ((small, optimizer) for optimizer in SHIPPED + tuple(Chain(t) for t in VARIANTS) + (ROWS_MOMENT,))
     yield deep_transformer(biases=True), DUAL
-    yield deep_transformer(biases=True), NORMUON
 
 
 def _step(transform, scale=1.0, eps=1e-8):
@@ -171,10 +166,10 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     small = mlp()
     every = set(small.params)
     vectors = {name for name, p in small.params.items() if not p.is_matrix}
-    for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, ADAMUON, Sphere(ADAM), Sphere(MUON),
+    for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, ADAMUON, NORMUON, Sphere(ADAM), Sphere(MUON),
                       Chain(Grafted(FIXED_ADAM, Orthogonal()))):
         assert _attained(small, optimizer) == every, optimizer.name
-    assert _attained(small, NORMUON) == every - {"W_out"}      # its unit-row head (`test_a_unit_row_moment_...`)
+    assert _attained(small, ROWS_MOMENT) == every - {"W_out"}      # its unit-row head (`test_a_unit_row_moment_...`)
     for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
                       Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
         assert _attained(small, optimizer) == vectors, optimizer.name      # the vectors run Adam
@@ -218,25 +213,79 @@ def test_a_wrappers_own_entailing_assumption_discharges_its_inner(monkeypatch):
 
 
 def test_a_unit_row_moment_is_its_own_guard():
-    """NorMuon's rows moment over Newton-Schulz of full row rank: every row of Q has a fixed norm (the saturated
-    branch's band), so V is deterministic and its eps a guard (`unit_row_moment`, entailing attainment). A wider output
-    (fan_out > fan_in) or a rank cap below fan_out (here R = uses, fixed while the fans grow) leaves it on attainment."""
+    """A rows moment over Newton-Schulz of literal full row rank has a deterministic V, so its eps is a guard
+    (`unit_row_moment`, entailing attainment). On the MLP that is only the full-rank step's head, fan_out fixed below a
+    growing fan_in. W_h1's equal fan exponents (d_ff against d in a transformer) and NorMuon's head, a fixed fan_out
+    against a fixed rank cap (R = uses), are not decided: they rest on attainment."""
     graph = mlp()
+    matrices = {name for name, p in graph.params.items() if p.is_matrix}
+    for optimizer, unit in ((ROWS_MOMENT, {"W_out"}), (NORMUON, set())):
+        stated = derive_for(graph, optimizer).param_stated
+        assert {name for name in matrices if UNIT_ROW_MOMENT in stated[name]} == unit, optimizer.name
+        assert {name for name in matrices if ATTAINED_STEP_MAGNITUDE in stated[name]} == matrices - unit, optimizer.name
     geometry = param_geometry(graph)
-    matrices = [name for name, p in graph.params.items() if p.is_matrix]
-    resolved = {name: NORMUON.transform_for(graph.params[name], geometry[name]).inner for name in matrices}
-    unit = {name for name in matrices if resolved[name].unit_rows}
-    full_row_rank = {name for name in matrices if geometry[name].fan_out.le(geometry[name].read_fan_in)
-                     and geometry[name].fan_out.le(resolved[name].inner.cap)}
-    assert unit == full_row_rank == {"W_out"}
-    stated = derive_for(graph, NORMUON).param_stated
-    for name in matrices:
-        assert (UNIT_ROW_MOMENT in stated[name]) == (name in unit)
-        assert (ATTAINED_STEP_MAGNITUDE in stated[name]) == (name not in unit)
-    full = PostSecondMoment(Orthogonal(), "rows").resolved(geometry["W_h1"])      # rank "full", fan_out = fan_in
-    assert full.unit_rows and not PostSecondMoment(Orthogonal(), "entry").resolved(geometry["W_out"]).unit_rows
-    with pytest.raises(ValueError, match="unit_rows"):
-        PostSecondMoment(Orthogonal(), "entry", unit_rows=True)
+    assert not PostSecondMoment(Orthogonal(), "entry").resolved(geometry["W_out"]).inner_unit_rows
+    with pytest.raises(ValueError, match="unit inner rows"):
+        PostSecondMoment(Orthogonal(), "entry", inner_unit_rows=True)
+    assert not PostSecondMoment(Orthogonal(), "rows").unit_rows(geometry["W_out"])     # the hook: D Q is no multiple
+    for wrapper in (UnitRMS(Orthogonal()), Clipped(Orthogonal()), Relative(Orthogonal()), Corrected(Orthogonal())):
+        assert wrapper.unit_rows(geometry["W_out"]) and not wrapper.unit_rows(geometry["W_h1"]), wrapper.name
+
+
+POLAR_BAND = inspect.signature(spectrum_status).parameters["polar_band"].default    # the saturated branch's band
+
+
+def _newton_schulz_rows(fan_out, fan_in, rank):
+    """Muon's executed first step on a rank-``rank`` Gaussian (fan_out, fan_in) gradient: its rows' squared norms, and
+    whether the counted singular values pass the saturated branch (`ORTHOGONAL_SATURATED_BRANCH`)."""
+    gen = torch.Generator().manual_seed(0)
+    g = torch.randn(fan_out, rank, generator=gen, dtype=torch.float64) @ torch.randn(rank, fan_in, generator=gen,
+                                                                                     dtype=torch.float64)
+    counted = torch.linalg.svdvals(g)[:min(rank, fan_out, fan_in)]
+    u = Orthogonal().execute(g, {}, 1, BETAS, 1e-8)
+    return u.square().sum(1), spectrum_status((counted / counted.norm()).numpy()).polar_like
+
+
+def _in_band(rows) -> bool:
+    low, high = POLAR_BAND
+    return bool(((rows >= low ** 2) & (rows <= high ** 2)).all())
+
+
+@pytest.mark.parametrize("rank", (1, 3, 12, 48))
+def test_newton_schulz_rows_are_unit_exactly_at_full_row_rank(rank):
+    """Saturated, every counted singular value lies in the band [lo, hi]: at counted rank = fan_out the rows
+    (orthonormal left vectors weighted by those values) have squared norms in [lo^2, hi^2]; below it the squared norms
+    sum to at most rank hi^2, so some row falls under lo^2 once rank / fan_out < (lo / hi)^2 = 0.32 (1/12, 3/12)."""
+    rows, saturated = _newton_schulz_rows(12, 96, rank)
+    assert saturated
+    assert _in_band(rows) == (rank >= 12)
+
+
+WIDTH, BATCH = Mono.of(width=1), Mono.of(batch=1)
+# (fan_in, fan_out, uses, rank); rank "auto": R = uses
+UNIT_ROW_CASES = [(WIDTH, ONE, ONE, "auto"), (WIDTH, ONE, BATCH, "auto"), (WIDTH, ONE, ONE, "full"),
+                  (WIDTH, WIDTH, ONE, "full")]
+
+
+def _check_unit_rows():
+    """Each geometry `Orthogonal.unit_rows` declares has unit rows executed at the worst sizes its exponents allow:
+    fan_out's base 12, every other size's 3 (fan_in, the uses), each growing axis at 32; "full": R above both fans."""
+    def size(mono, base):
+        return round(base * mono.value({"width": 32, "batch": 32}))
+
+    declared = [case for case in UNIT_ROW_CASES
+                if Orthogonal(rank=case[3]).unit_rows(ParamGeometry(case[0], case[1], uses=case[2]))]
+    assert declared
+    for fan_in, fan_out, uses, rank in declared:
+        fo, fi = size(fan_out, 12), size(fan_in, 3)
+        rows, saturated = _newton_schulz_rows(fo, fi, size(uses, 3) if rank == "auto" else fo + fi)
+        assert saturated and _in_band(rows), (fan_in, fan_out, uses, rank)
+
+
+def test_unit_rows_is_what_the_executed_step_does():
+    """Declared only where fan_out grows strictly slower than fan_in and R: a mis-declared rule fails
+    (`test_the_checks_catch_mis_declarations`)."""
+    _check_unit_rows()
 
 
 # ----- the row space ---------------------------------------------------------------------------------------------------
@@ -291,11 +340,11 @@ def test_keeps_row_space_is_what_the_executed_step_does(transform):
 
 
 def test_every_wrapper_class_is_checked():
-    """`Wrapper.keeps_row_space` defaults to False: a wrapper opts in only where its step is a positive multiple of the
-    inner's (or, a rows post-moment, a left diagonal map of it). Every wrapper class is in the row-space check."""
+    """A wrapper keeps the row space only where it opts in (`Wrapper.scalar_multiple`, or a rows post-moment's left
+    diagonal map). Every wrapper class is in the row-space check."""
     wrappers = {cls for cls in _TRANSFORMS if issubclass(cls, Wrapper) and cls is not Wrapper}
     assert wrappers <= {type(t) for t in WRAPPED}
-    assert not Wrapper.keeps_row_space
+    assert not Wrapper.scalar_multiple
 
 
 def test_a_rows_post_moment_stored_transposed_is_the_same_left_rescaling():
@@ -368,31 +417,42 @@ MANIFOLD_GROUPS = [{"sphere": True, "per": "matrix", "step": "normalized"},
                    {"sphere": False, "step": "raw", "constraint": "spectral_ball"}]
 
 
-def _executed_change(group):
-    """One Muon step (lr 1) of a random (8, 12) matrix whose gradient's rows lie in a 3-dimensional subspace: the
-    executed change's share outside that subspace, and the matrix's spectral norm over its init's."""
+def _executed_change(group, retract=True):
+    """One Muon step (lr 1) of a random (8, 12) matrix, put on its manifold first, whose gradient's rows lie in a
+    3-dimensional subspace S: (the matrix after the step, before it, S's projector, the spectral norm's ratio after to
+    before). Without ``retract`` the retraction after the step is skipped."""
     gen = torch.Generator().manual_seed(3)
     basis = torch.linalg.qr(torch.randn(12, 3, generator=gen, dtype=torch.float64))[0]
     p = torch.nn.Parameter(torch.randn(8, 12, generator=gen, dtype=torch.float64))
     p.grad = torch.randn(8, 3, generator=gen, dtype=torch.float64) @ basis.T
-    init = p.detach().clone()
-    EngineOptimizer([{"params": [p], "lr": 1.0, "transform": Orthogonal(), **group}]).step()
-    change = p.detach() - init
-    ratio = torch.linalg.matrix_norm(p.detach(), ord=2) / torch.linalg.matrix_norm(init, ord=2)
-    return float((change - change @ basis @ basis.T).norm() / change.norm()), float(ratio)
+    optimizer = EngineOptimizer([{"params": [p], "lr": 1.0, "transform": Orthogonal(), **group}])
+    start = p.detach().clone()
+    if not retract:
+        optimizer._retract = lambda m, group, state: None
+    optimizer.step()
+    ratio = torch.linalg.matrix_norm(p.detach(), ord=2) / torch.linalg.matrix_norm(start, ord=2)
+    return p.detach(), start, basis @ basis.T, float(ratio)
+
+
+def _outside(change, projector) -> float:
+    return float((change - change @ projector).norm() / change.norm())
 
 
 @pytest.mark.parametrize("group", MANIFOLD_GROUPS, ids=lambda g: "-".join(str(v) for v in g.values()))
 def test_a_manifolds_retraction_leaves_the_row_space(group):
-    """Every manifold's retraction adds a term along the weight (the sphere's radial term, Stiefel's polar term, the
-    ball's clip, binding here), outside the step's row space: `keeps_row_space` is False on every manifold, and with
-    no manifold the change stays in it."""
-    outside, ratio = _executed_change(group)
-    assert outside > 1e-2, outside
+    """The retraction adds a term T (the sphere's rescaling, Stiefel's polar factor, the ball's clip, binding here) to
+    the step's W - lr U, U in S but for a per-column normalisation. T is built from W - lr U, and a Gaussian W's rows
+    have a share sqrt(1 - 3/12) = 0.87 outside S (at most halved by the lr U it carries, ||lr U|| <= ||W|| here): the
+    change's share outside S is at least half ||T|| / ||change||, whatever the size. With no manifold it stays in S."""
+    after, start, projector, ratio = _executed_change(group)
+    free = _executed_change(group, retract=False)[0]
+    radial = float((after - free).norm() / (after - start).norm())
+    assert radial > 1e-8                # far above float64 roundoff: the retraction acts
+    assert _outside(after - start, projector) >= radial / 2
     if group.get("constraint") == "spectral_ball":
         assert ratio == pytest.approx(1.0)          # the clip binds
-    assert _executed_change({"sphere": False, "step": "raw"})[0] < 1e-10
-    assert not (Manifold.keeps_row_space or Stiefel.keeps_row_space or SpectralBall.keeps_row_space)
+    after, start, projector, _ = _executed_change({"sphere": False, "step": "raw"})
+    assert _outside(after - start, projector) < 1e-10
 
 
 def test_a_parameter_on_a_manifold_states_the_uncertified_capture():
@@ -419,6 +479,8 @@ MUTATIONS = [
     (Identity, "keeps_row_space", False, lambda: _check_row_space(Identity())),
     (PostSecondMoment, "needs_attained_step", lambda self, capture_kept=True: self.inner.needs_attained_step(),
      lambda: _check_attainment(mlp(), NORMUON)),
+    (Orthogonal, "unit_rows", lambda self, geometry: geometry.fan_out.le(geometry.read_fan_in) and (
+        self.resolved(geometry).cap is None or geometry.fan_out.le(self.resolved(geometry).cap)), _check_unit_rows),
 ]
 
 

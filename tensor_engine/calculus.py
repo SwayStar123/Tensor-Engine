@@ -132,8 +132,14 @@ class Optimizer:
             assumptions = uncertified_capture(assumptions)
         if transform.needs_attained_step(kept):
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
-        if self.noise_powers(param, geometry)[0] > 0:   # the gradient peak sizes a step growing with it (`lr`)
+        degree, damping = self.noise_powers(param, geometry)
+        if degree > 0:      # the gradient peak sizes a step growing with it (`lr`)
             assumptions += (SGD_PEAK,)
+        elif degree < 0:    # largest at the smallest gradient: only its damping caps it
+            if damping is None:
+                raise DerivationError(f"optimizer {self.name}: an undamped step of gradient degree {degree} grows "
+                                      "without bound as the gradient vanishes")
+            assumptions += (FALLING_STEP,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
         return tuple(dict.fromkeys(assumptions))
@@ -452,11 +458,13 @@ def _inner_hook(name: str) -> Callable:
 class Wrapper(Transform):
     """A transform over ``inner``: declarations and hooks are the inner's unless overridden, the per-parameter forms
     wrap the inner's, ``own_assumptions`` add to its assumptions. The step is the wrapper's own (`execute`,
-    `first_step`, `limit_rule`, `plain_step`, `keeps_row_space` keep `Transform`'s defaults: a wrapper whose step is a
-    positive multiple of the inner's forwards the row space itself; `_inner_step` runs the inner)."""
+    `first_step`, `limit_rule`, `plain_step` keep `Transform`'s defaults; `_inner_step` runs the inner)."""
     inner: Transform
     own_assumptions = ()
     imposed_memory = ()     # memory classes its own EMA state imposes on the inner's (`relative.Relative`)
+    # its executed step is a positive scalar multiple of the inner's executed step: the inner's row space and unit rows
+    # carry over (`keeps_row_space`, `unit_rows`)
+    scalar_multiple = False
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
@@ -494,6 +502,13 @@ class Wrapper(Transform):
     def assumes(self):
         return self.assumptions_for(None)
 
+    @property
+    def keeps_row_space(self):
+        return self.scalar_multiple and self.inner.keeps_row_space
+
+    def unit_rows(self, geometry):
+        return self.scalar_multiple and self.inner.unit_rows(geometry)
+
     def needs_attained_step(self, capture_kept=True):
         """The inner's need, discharged only by its own assumptions (an inner's entailing assumption is about the
         inner's step: a graft part's covers that part only)."""
@@ -526,6 +541,12 @@ SGD_PEAK = Stated(
     "has not grown to its trained scale yet (its gradient is larger at init): the lr is then smaller than the training-scale "
     "gradient would give, and once the activation has grown the update is below its maximal size by the ratio (the "
     "stable step and the maximal one cannot both be met with one lr)")
+FALLING_STEP = Stated(
+    "step falling with the gradient",
+    "an update falling with the gradient (degree < 0) is sized by the training-scale gradient, but is largest at a "
+    "smaller one. Its damping, which tracks the training-scale damped quantity, caps it where that quantity meets eps: "
+    "the exponents hold, and the largest step over the training-scale one is a constant set by eps's base constant c "
+    "(G / (||G||_F^2 + eps), eps = c ||G_train||_F^2: (1 + c) / (2 sqrt c)), large where c is small (eps a guard)")
 
 
 @dataclass(frozen=True)
@@ -1144,9 +1165,11 @@ class Orthogonal(Transform):
 
     def unit_rows(self, geometry):
         """Q Q^T = I up to the band its stated saturated branch keeps the counted singular values in, when the counted
-        rank r = min(R, fan_in, fan_out) is fan_out (along every axis)."""
-        fo = geometry.fan_out
-        return fo.le(geometry.read_fan_in) and (self.cap is None or fo.le(self.cap))
+        rank min(R, fan_in, fan_out) is literally fan_out. Exponents decide that only where fan_out grows strictly
+        slower than fan_in and than R ("full": R >= every fan by definition); equal exponents (fixed sizes, d_ff against
+        d) leave it to sizes the engine does not read: False."""
+        cap, fo = self.resolved(geometry).cap, geometry.fan_out
+        return _strictly_below(fo, geometry.read_fan_in) and (cap is None or _strictly_below(fo, cap))
 
     def full_rank(self):
         return dataclasses.replace(self, rank="full")
@@ -1156,6 +1179,13 @@ class Orthogonal(Transform):
         # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
         return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
+
+
+def _strictly_below(a: Mono, b: Mono) -> bool:
+    """``a`` grows strictly slower than ``b`` along every axis either grows on (and one does): the literal a < b holds
+    once those sizes have grown past the constants."""
+    axes = a.axes | b.axes
+    return bool(axes) and all(a.get(axis) < b.get(axis) for axis in axes)
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:

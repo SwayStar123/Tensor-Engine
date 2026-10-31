@@ -36,7 +36,7 @@ from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise, MemoryClass, Momentum,
-                       Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _inner, _linear_map)
+                       Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -66,7 +66,7 @@ class UnitRMS(Wrapper):
     inner: Transform = Orthogonal()
     gamma: float = 0.2
     by: str = "shape"
-    keeps_row_space = _inner("keeps_row_space")     # a positive scalar multiple of the inner's step
+    scalar_multiple = True
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
@@ -173,7 +173,7 @@ class Clipped(Wrapper):
     d: float = 1.0
     entrywise = False
     own_assumptions = (UPDATE_CLIPPING,)
-    keeps_row_space = _inner("keeps_row_space")     # a positive scalar multiple of the inner's step
+    scalar_multiple = True
 
     def __post_init__(self):
         super().__post_init__()
@@ -453,9 +453,11 @@ ENTRY_MOMENTS_SPREAD = Stated(
     "linear in Q flat and the rest full rank (`SIGN_FULL_RANK`).")
 UNIT_ROW_MOMENT = Stated(
     "unit_row_moment",
-    "Newton-Schulz output of full row rank (counted rank = fan_out) has rows of norm fixed by its saturated branch's "
-    "band, so a rows block's V is (1 - beta^t) / fan_in up to a band constant: the post-moment's eps is a guard set by "
-    "its base constant and the step attains its magnitude.",
+    "Newton-Schulz output of full row rank (counted rank min(R, fan_in, fan_out) literally fan_out) has rows of norm "
+    "fixed by its saturated branch's band, so a rows block's V is (1 - beta^t) / fan_in up to a band constant: the "
+    "post-moment's eps is a guard set by its base constant and the step attains its magnitude. Read off exponents only "
+    "where fan_out grows strictly slower than fan_in and R (`Orthogonal.unit_rows`): it holds once those have grown "
+    "past fan_out. Equal exponents (a fixed fan_out against a fixed R, d_ff against d) are not decided: attainment.",
     entails=(ATTAINED_STEP_MAGNITUDE,))
 ENTRY_REWEIGHT_ALIGNED = Stated(
     "entry_reweight_aligned",
@@ -475,13 +477,13 @@ class PostSecondMoment(Wrapper):
     smaller, the inner's damped quantity (`POST_MOMENT_SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
     cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
     flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
-    `attained step magnitude` unless V is deterministic (``unit_rows``, `UNIT_ROW_MOMENT`). Vectors run the inner's
-    vector rule; the walk is the inner's, V read as slowly varying and even over blocks (Adam's approximation)."""
+    `attained step magnitude` unless V is deterministic (``inner_unit_rows``, `UNIT_ROW_MOMENT`). Vectors run the
+    inner's vector rule; the walk is the inner's, V read as slowly varying and even over blocks (Adam's approximation)."""
     inner: Transform = Orthogonal()
     block: SecondMoment = SecondMoment.ENTRY
     beta: float | None = 0.95
     flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
-    unit_rows: bool = False         # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
+    inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
     second_moment_normalised = True
     output_homogeneity = (0, 0)
@@ -492,12 +494,13 @@ class PostSecondMoment(Wrapper):
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
-        object.__setattr__(self, "block", SecondMoment(self.block) if self.block in blocks else self.block)
         if self.block not in blocks:
             raise ValueError(f"PostSecondMoment block {self.block!r}: one of {[b.value for b in blocks]}")
+        object.__setattr__(self, "block", SecondMoment(self.block))
         super().__post_init__()
-        if self.unit_rows and self.block is not SecondMoment.ROWS:
-            raise ValueError(f"transform {self.name}: unit_rows makes a rows block's V deterministic, not this block's")
+        if self.inner_unit_rows and self.block is not SecondMoment.ROWS:
+            raise ValueError(f"transform {self.name}: unit inner rows make a rows block's V deterministic, not this "
+                             "block's")
         if self.block is SecondMoment.ENTRY and self.inner.structure == Structure.FLAT and self.inner.cap is not None:
             raise ValueError(f"PostSecondMoment of {self.inner.name} with rank cap {self.inner.cap}: an entrywise "
                              "division of a rank-capped flat update is not derived")
@@ -527,8 +530,8 @@ class PostSecondMoment(Wrapper):
 
     def resolved(self, geometry):
         inner = self.inner.resolved(geometry)
-        unit_rows = self.block is SecondMoment.ROWS and inner.unit_rows(geometry)
-        return dataclasses.replace(self, inner=inner, unit_rows=unit_rows)
+        unit = self.block is SecondMoment.ROWS and inner.unit_rows(geometry)
+        return dataclasses.replace(self, inner=inner, inner_unit_rows=unit)
 
     @property
     def own_assumptions(self):
@@ -536,7 +539,7 @@ class PostSecondMoment(Wrapper):
             shape = ENTRY_MOMENTS_SPREAD if self.block is SecondMoment.ENTRY else BLOCK_MOMENTS_COMPARABLE
         else:
             shape = ENTRY_REWEIGHT_ALIGNED if self.block is SecondMoment.ENTRY else None
-        unit = (UNIT_ROW_MOMENT,) if self.unit_rows else ()
+        unit = (UNIT_ROW_MOMENT,) if self.inner_unit_rows else ()
         return (POST_MOMENT_SHARED_DAMPING,) + (() if shape is None else (shape,)) + unit
 
     def entry(self, g, fi, fo):

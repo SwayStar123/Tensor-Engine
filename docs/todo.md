@@ -976,8 +976,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       -(<W, U>/r^2) W (Stiefel's -W sym(W^T U)/s^2, a binding ball clip) leaves U's row space, and no bound on its
       share of the executed change exists. With one, a per-row sphere's normalised step on its out side (U D, column
       norms) still leaves it: the stream side (`roles.stream_sides`) would then have to reach the derivation.
-    - NorMuon's rows moment is a deterministic guard only at full row rank (`UNIT_ROW_MOMENT`: fan_out <= fan_in and
-      rank cap >= fan_out); elsewhere it rests on attainment for want of a bound on the spread of Q's row leverages.
+    - NorMuon's rows moment is a deterministic guard only at literal full row rank (`UNIT_ROW_MOMENT`), read off
+      exponents only where fan_out grows strictly slower than fan_in and the rank cap; equal exponents (a fixed head
+      against a fixed R, d_ff against d) rest on attainment, as does every case short of a bound on Q's row leverages.
 
 ## P1 — the lr-free recipe
 

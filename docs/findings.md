@@ -143,7 +143,8 @@ readout scale and for a fixed batch whose input span is spread, stated (`attaine
 update its transform's own assumptions do not entail. Muon's capture entails attainment; its rules A and B need the
 executed step to keep the Newton-Schulz row space, its flat branch (fan_in <= fan_out) does not. Grafts onto a
 non-Newton-Schulz direction and manifold parameters state the uncertified capture and rest on attainment; NorMuon and
-AdaMuon rest on it for their own post-moment eps, except NorMuon at full row rank (`unit_row_moment`).
+AdaMuon rest on it for their own post-moment eps, except a rows moment of exponent-decided full row rank
+(`unit_row_moment`).
 Trained attainment reduces to a nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
 premise fails for trained weights
