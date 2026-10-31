@@ -938,13 +938,13 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     memo = _solve_memo.get()
     if memo is None:
         return _build(graph, a, known, zero, grown, with_desiderata)
-    # the graph hashes by identity (the key keeps it alive); scales by representation (`Envelope` equality is semantic);
-    # ``a`` holds only `Mono`s (exact equality), strings and enums
-    key = ("build", graph, a, tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
+    # the graph hashes by identity; ``a`` by identity too (its propagation shares can be equal `Envelope`s that print
+    # differently), both kept alive by the entry; scales by representation (`Envelope` equality is semantic)
+    key = ("build", graph, id(a), tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
            tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
     if key not in memo:
-        memo[key] = _build(graph, a, known, zero, grown, with_desiderata)
-    return memo[key]
+        memo[key] = (a, _build(graph, a, known, zero, grown, with_desiderata))
+    return memo[key][1]
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):

@@ -228,7 +228,8 @@ def pytest_addoption(parser):
 
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
 PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
-                       ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"))
+                       ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
+                       ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"))
 
 
 class FileTimes:
@@ -244,7 +245,7 @@ class FileTimes:
     def pytest_sessionfinish(self, session, exitstatus):
         if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
             session.config.get_terminal_writer().line(
-                f"--write-file-times: {exitstatus.name}, tests/file_times.json not written", yellow=True)
+                f"--write-file-times: exit status {exitstatus!s}, tests/file_times.json not written", yellow=True)
             return
         FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds),
                                          indent=1) + "\n")
@@ -265,6 +266,7 @@ def pytest_configure(config):
         parse_shard(shard)
     if config.getoption("write_file_times"):
         partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)]
+        partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
         if partial:
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes

@@ -34,8 +34,12 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     derived, derivation = observed(lambda: derive_for(graph, ADAM))
     evaluations = [lambda f=f: solve.evaluate(graph, derived.scales, derived.assumptions, {"res": f})
                    for f in (ONE, L, L * -1)]
+    replays = []
+    replay = rule_memo._Entry.replay
+    monkeypatch.setattr(rule_memo._Entry, "replay", lambda entry, ctx: replays.append(1) or replay(entry, ctx))
     with_memo = [derivation] + [observed(run)[1] for run in evaluations]
-    assert "violated" in with_memo[1]
+    assert "violated" in with_memo[1] and replays      # the memo replayed calls in the evaluations compared
+    monkeypatch.undo()
     memo_off(monkeypatch)
     assert with_memo == [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
 
