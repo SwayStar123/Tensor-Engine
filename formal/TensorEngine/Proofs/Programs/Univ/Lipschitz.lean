@@ -59,7 +59,7 @@ lemma exists_regime {T Kc ε : ℝ} (hT : 0 ≤ T) (hKc : 0 ≤ Kc) (hε : 0 < �
     _ = 3 / 4 * ε ^ 2 := by field_simp; ring
 
 /-- The error regime: with δ, τ ≤ 1 small, the cubic bound of `avg_diff_lt` is below ε². -/
-lemma regime_lt {L B T δ τ ε : ℝ} (hB : 0 ≤ B) (hT : 0 ≤ T) (hδ0 : 0 ≤ δ) (hδ : δ ≤ 1) (hτ0 : 0 ≤ τ) (hτ : τ ≤ 1)
+lemma regime_lt {L B T δ τ ε : ℝ} (hT : 0 ≤ T) (hδ0 : 0 ≤ δ) (hδ : δ ≤ 1) (hτ0 : 0 ≤ τ) (hτ : τ ≤ 1)
     (hsmall : (δ ^ 2 * T + τ) * (3 * L ^ 2 * (2 + 4 * B + T) + 1) ≤ 3 / 4 * ε ^ 2) (hε : 0 < ε) :
     L ^ 2 * (3 * (1 + 4 * B + δ ^ 2 * T + τ)) * (δ ^ 2 * T + τ) < ε ^ 2 := by
   have hD : 0 ≤ δ ^ 2 * T + τ := by positivity
@@ -155,18 +155,41 @@ theorem netsor_general_master_univ_lip {μ : Measure ℝ} (hμ : Std μ) (hs : S
     linarith
   have hB1 : Tendsto (fun n => iidLaw μ M n {Ws | B < testAvg mat tr σ φ K (fun u => ‖u‖ ^ 2) n Ws}) atTop (𝓝 0) :=
     Stab.tendsto_measure_zero_of_subset' (fun n Ws h => hBsub n Ws h)
-      (tight_msNorm mat tr σ φ g1 Lφ hC1 hLφ (fun k u => (hg1 k).2 u) K
-        (hM1 g1 (fun k => (hg1 k).1) |> fun h ε hε => by
-          have := netsor_general_master_univ_subG hμ ⟨c, hc⟩ mat tr σ g1 (fun k => (hg1 k).1) K
-            (fun u => ‖u‖ ^ 2) 1 1 Stab.pseudoLipschitz_normSq ε hε
-          exact this))
+      (tight_msNorm mat tr σ φ g1 Lφ hC1 hLφ (fun k u => (hg1 k).2 u) K fun ε hε => by
+        have := netsor_general_master_univ_subG hμ ⟨c, hc⟩ mat tr σ g1 (fun k => (hg1 k).1) K
+          (fun u => ‖u‖ ^ 2) 1 1 Stab.pseudoLipschitz_normSq ε hε
+        exact this)
   have hB0' : Tendsto (fun n => matsLaw M n {Ws | B < testAvg mat tr σ φ K (fun u => ‖u‖ ^ 2) n Ws}) atTop (𝓝 0) :=
     Stab.tendsto_measure_zero_of_subset' (fun n Ws h => hBsub n Ws h)
       (tight_msNorm mat tr σ φ g1 Lφ hC0 hLφ (fun k u => (hg1 k).2 u) K fun ε hε => by
         have := netsorGen_master_free mat tr σ g1 (fun k => polySmooth_pseudoLipschitz (hg1 k).1) K
           (fun u => ‖u‖ ^ 2) 1 1 Stab.pseudoLipschitz_normSq ε hε
         exact this)
+  have hT0 : 0 ≤ T := closeT_nonneg σ Lφ C K
   intro ε hε
-  sorry
+  set ε1 : ℝ := ε / 6 with hε1def
+  have hε1 : 0 < ε1 := by positivity
+  obtain ⟨δ, τ, hδ0, hδ1, hτ0, hτ1, hsmall⟩ :=
+    exists_regime hT0 (by positivity : 0 ≤ 3 * L ^ 2 * (2 + 4 * B + T)) hε1
+  have hlt := regime_lt hT0 hδ0.le hδ1 hτ0.le hτ1 hsmall hε1
+  choose gδ hgδ using fun k => exists_polySmooth_close (hLφ k) hδ0
+  have hδsup : ∀ k u, |φ k u - gδ k u| ≤ δ := fun k u => (hgδ k).2 u
+  have hPSδ : ∀ k, PolySmooth (gδ k) := fun k => (hgδ k).1
+  have hcl1 := avg_close_tendsto mat tr σ hC1 hLφ hδsup hψ hε1.le hτ0 hlt hB1
+  have hcl0 := avg_close_tendsto mat tr σ hC0 hLφ hδsup hψ hε1.le hτ0 hlt hB0'
+  have hlim : |limVal mat tr σ φ K ψ - limVal mat tr σ gδ K ψ| < 3 * ε1 :=
+    abs_sub_lt_of_tendsto (P := fun n => matsLaw M n) (hM0 φ hPL ε1 hε1)
+      (hM0 gδ (fun k => polySmooth_pseudoLipschitz (hPSδ k)) ε1 hε1) hcl0
+  refine Stab.tendsto_measure_zero_of_subset (fun n Ws hw => ?_) hcl1 (hM1 gδ hPSδ ε1 hε1)
+  by_contra hcon
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hcon
+  obtain ⟨h1, h2⟩ := hcon
+  have hw' : ε ≤ |testAvg mat tr σ φ K ψ n Ws - limVal mat tr σ φ K ψ| := hw
+  have e1 := abs_sub_le (testAvg mat tr σ φ K ψ n Ws) (testAvg mat tr σ gδ K ψ n Ws) (limVal mat tr σ φ K ψ)
+  have e2 := abs_sub_le (testAvg mat tr σ gδ K ψ n Ws) (limVal mat tr σ gδ K ψ) (limVal mat tr σ φ K ψ)
+  have e3 := abs_sub_comm (testAvg mat tr σ φ K ψ n Ws) (testAvg mat tr σ gδ K ψ n Ws)
+  have e4 := abs_sub_comm (limVal mat tr σ gδ K ψ) (limVal mat tr σ φ K ψ)
+  rw [abs_sub_comm (limVal mat tr σ φ K ψ)] at hlim
+  linarith
 
 end TensorEngine.Programs.Univ
