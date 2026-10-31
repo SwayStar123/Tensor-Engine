@@ -174,7 +174,7 @@ lemma veps_gauge (n : ℕ) (v : Vec c.L c.d c.O) : (tfNet c).veps v / n = c.epsN
 
 /-- Unfold the reads and ranks of an instruction, then compare ranks. -/
 local macro "wf_tac" : tactic => `(tactic| (
-  simp [tfNet, ins, Ins.Reads, RE.Reads, gnorm, normBack, nrm, smul, Tag.rk, Tag.bw, Fin.forall_fin_two,
+  simp [tfNet, ins, Ins.Reads, RE.Reads, gnorm, normBack, nrm, smul, Tag.rk, Tag.bw, Fin.forall_fin_succ,
     Fin.forall_fin_add, Fin.append_left, Fin.append_right, -Fin.natAdd_eq_addNat] <;>
   (repeat' (first | intro _ | apply And.intro)) <;> (try split_ifs) <;> omega))
 
@@ -184,5 +184,72 @@ theorem tfNet_wf : (tfNet c).WF := by
   case x l p => cases l using Fin.cases <;> wf_tac
   case dx l p => cases l using Fin.lastCases <;> wf_tac
   all_goals wf_tac
+
+/-! ### Regularity -/
+
+lemma lip_const_mul (r : ℝ) : Lip fun z => r * z :=
+  ⟨|r|, abs_nonneg r, fun x y => by rw [← mul_sub, abs_mul]⟩
+
+lemma lip_neg : Lip fun z : ℝ => -z :=
+  ⟨1, zero_le_one, fun x y => by rw [neg_sub_neg, abs_sub_comm, one_mul]⟩
+
+section PL
+
+variable {ε : ℝ} (hε : 0 < ε)
+include hε
+
+lemma plx_sN : Plx fun u : Fin 1 → ℝ => NormNet.sN ε (u 0) := (plx_coord 0).comp (NormNet.sN_lip hε)
+
+lemma pl_sN : ∃ L p, PseudoLipschitz (fun u : Fin 1 → ℝ => NormNet.sN ε (u 0)) L p := (plx_sN hε).pl
+
+lemma pl_nbScale : ∃ L p, PseudoLipschitz (nbScale ε) L p := by
+  have hs : Plx fun u : Fin 2 → ℝ => NormNet.sN ε (u 0) := (plx_coord 0).comp (NormNet.sN_lip hε)
+  exact (((plx_coord 1).mul ((hs.mul hs).mul hs)).comp lip_neg).pl
+
+end PL
+
+lemma pl_softmax {S : ℕ} (p r : Fin S) : ∃ L q, PseudoLipschitz (fun u => causalSoftmaxRow p u r) L q :=
+  ⟨2, 0, AttnNet.softmaxRow_pl p r⟩
+
+lemma pl_sBack {S : ℕ} (p r : Fin S) : ∃ L q, PseudoLipschitz (sBack p r) L q := by
+  have hP : ∀ k, Plx fun u : Fin (S + S) → ℝ => causalSoftmaxRow p (fun j => u (Fin.castAdd S j)) k := fun k =>
+    AdamMlp.Plx.comp_vec (AttnNet.softmaxRow_pl p k) fun j => plx_coord _
+  have he : sBack p r = fun u => causalSoftmaxRow p (fun j => u (Fin.castAdd S j)) r *
+      (u (Fin.natAdd S r) - ∑ j, u (Fin.natAdd S j) * causalSoftmaxRow p (fun j => u (Fin.castAdd S j)) j) :=
+    funext fun u => causalSoftmaxBackRow_apply _ _ _ _
+  rw [he]
+  exact ((hP r).mul ((plx_coord _).sub (AdamMlp.Plx.sum _ fun j _ => (plx_coord _).mul (hP j)))).pl
+
+lemma pl_dl (hc : Reg c) (p : Fin c.S) (o : Fin c.O) : ∃ L q, PseudoLipschitz (fun u => c.dl p u o) L q := by
+  obtain ⟨K, hK⟩ := hc.dl p
+  refine ⟨K, 0, fun u u' => ?_⟩
+  rw [pow_zero, mul_one, ← Real.norm_eq_abs, ← Pi.sub_apply]
+  exact (norm_le_pi_norm _ o).trans (hK.norm_sub_le u u')
+
+lemma Mat.L_pos {L H : ℕ} : Mat L H → 0 < L
+  | .q l _ | .k l _ | .v l _ | .o l _ | .up l | .down l => l.pos
+
+/-- Unfold the regularity of an instruction or gradient; every map is regular under `Reg`. -/
+local macro "reg_tac" hc:term : tactic => `(tactic| (
+  simp [tfNet, ins, mgrad, vgrad, Ins.Reg, RE.Reg, Outer.Reg, Net.Bdd, gnorm, normBack, nrm, smul, Fin.forall_fin_succ,
+    lip_const_mul, pl_sN ($hc).εN, pl_nbScale ($hc).εN, pl_softmax, pl_sBack, pl_dl $hc, ($hc).act, ($hc).dact,
+    ($hc).dactB]))
+
+theorem tfNet_reg (hc : Reg c) : (tfNet c).Reg where
+  β₂pos := hc.β₂pos
+  β₂lt := hc.β₂lt
+  meps k := div_pos (hc.eps _) (Nat.cast_pos.2 k.L_pos)
+  veps v := by
+    cases v
+    case gA l => exact div_pos (hc.eps _) (Nat.cast_pos.2 l.pos)
+    case gM l => exact div_pos (hc.eps _) (Nat.cast_pos.2 l.pos)
+    all_goals exact hc.eps _
+  ins a := by
+    cases a
+    case x l p => cases l using Fin.cases <;> reg_tac hc
+    case dx l p => cases l using Fin.lastCases <;> reg_tac hc
+    all_goals reg_tac hc
+  mgrad k := by cases k <;> reg_tac hc
+  vgrad v := by cases v <;> reg_tac hc
 
 end TensorEngine.Programs.Transformer
