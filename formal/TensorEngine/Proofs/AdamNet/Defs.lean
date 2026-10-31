@@ -143,8 +143,10 @@ def WF : Prop := ∀ a, (net.ins a).Reads fun b => net.N.rk b < net.N.rk a
 /-- The vector parameters with a constant init (bounded at every step). -/
 def Bdd (v : Vec) : Prop := (net.vinit v).isSome
 
-/-- The regularity hypotheses: 0 < β₂ < 1, every ε > 0, every map of every row expression regular. -/
+/-- The regularity hypotheses: 0 ≤ β₁ < 1, 0 < β₂ < 1, every ε > 0, every map of every row expression regular. -/
 structure Reg : Prop where
+  β₁nonneg : 0 ≤ net.β₁
+  β₁lt : net.β₁ < 1
   β₂pos : 0 < net.β₂
   β₂lt : net.β₂ < 1
   meps : ∀ k, 0 < net.meps k

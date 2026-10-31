@@ -68,9 +68,8 @@ end Executed
 
 /-! ### Program rows: static rows, constant gradient histories -/
 
-lemma stepReg_acfg {net : Net Tag Mat Vec} (hreg : net.Reg) (hβ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {ε : ℝ} (hε : 0 < ε) :
-    StepReg (net.acfg ε) :=
-  ⟨hβ.1, hβ.2, hreg.β₂pos.le, hreg.β₂lt, hε⟩
+lemma stepReg_acfg {net : Net Tag Mat Vec} (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) : StepReg (net.acfg ε) :=
+  ⟨hreg.β₁nonneg, hreg.β₁lt, hreg.β₂pos.le, hreg.β₂lt, hε⟩
 
 section Static
 
@@ -268,12 +267,12 @@ def dir (T : ℕ) (Of : net.OuterFns) (k : Mat) (tr : Bool) (e : RE Tag Vec) (ξ
 
 /-- **At zero lr the limit event of a use at step t is t times the step-1 direction, a.e.** (the limit of the own
     update divided by lr). -/
-theorem zStar_static (hcons : net.Consistent T Of) (hβ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {a : Tag} {k : Mat}
+theorem zStar_static (hcons : net.Consistent T Of) {a : Tag} {k : Mat}
     {e : RE Tag Vec} {tr : Bool} (h : net.ins a = .fwd k e ∧ tr = false ∨ net.ins a = .bwd k e ∧ tr = true)
     (ht : t ≤ T) :
     ∀ᵐ ξ ∂(stdPi (net.K T)), net.zStar T Of ξ (net.slot a t) = t * net.dir T Of k tr e ξ := by
   have hst := static_ae hreg hO hz hA
-  have hc := stepReg_acfg hreg hβ (hreg.meps k)
+  have hc := stepReg_acfg hreg (hreg.meps k)
   filter_upwards [hst] with ξ hξ
   have h1 : net.zStar T Of ξ (net.slot a t) = ∫ ξ', net.oQ k t
       (net.oRow k tr e t (net.uStar T Of ξ) (net.zStar T Of ξ))
@@ -289,13 +288,13 @@ theorem zStar_static (hcons : net.Consistent T Of) (hβ : 0 ≤ net.β₁ ∧ ne
     ring
 
 /-- **The limit own-update energy at zero lr is t² times that of the step-1 direction.** -/
-theorem integral_zStar_sq (hcons : net.Consistent T Of) (hβ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {a : Tag} {k : Mat}
+theorem integral_zStar_sq (hcons : net.Consistent T Of) {a : Tag} {k : Mat}
     {e : RE Tag Vec} {tr : Bool} (h : net.ins a = .fwd k e ∧ tr = false ∨ net.ins a = .bwd k e ∧ tr = true)
     (ht : t ≤ T) :
     ∫ ξ, net.zStar T Of ξ (net.slot a t) ^ 2 ∂(stdPi (net.K T)) =
       t ^ 2 * ∫ ξ, net.dir T Of k tr e ξ ^ 2 ∂(stdPi (net.K T)) := by
   rw [← integral_const_mul]
-  exact integral_congr_ae ((zStar_static hreg hO hz hA hcons hβ h ht).mono fun ξ hξ => by
+  exact integral_congr_ae ((zStar_static hreg hO hz hA hcons h ht).mono fun ξ hξ => by
     beta_reduce
     rw [hξ, mul_pow])
 

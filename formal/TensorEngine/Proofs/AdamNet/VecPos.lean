@@ -141,7 +141,7 @@ namespace Net
 
 /-- **At η = 0 the mean vector own-update direction is Adam's first step of the step-0 gradient times the step-0
     input**, at the static limit rows (`vownDir_zero` without the square). -/
-theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) (hβ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {T t : ℕ}
+theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) {T t : ℕ}
     (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) :
     net.vownDirMean T vs rs t 0 = ∫ ξ, ∑ d, -net.vlr (vs d) * adS₁ (net.acfg (net.veps (vs d)))
       ((net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
@@ -157,7 +157,7 @@ theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) (hβ : 0 ≤ net.β₁ 
   show net.vdirQ vs rs t 0 _ _ = _
   unfold vdirQ
   refine sum_congr rfl fun d _ => ?_
-  have hc := stepReg_acfg hreg hβ (hreg.veps (vs d))
+  have hc := stepReg_acfg hreg (hreg.veps (vs d))
   have hg : (fun r : Fin (t + 1) => (net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
       ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) (vs d) r) = fun _ => (net.scaleLr 0).vOuterR
         ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ) ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ)

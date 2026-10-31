@@ -49,10 +49,10 @@ lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
   have hreg := tfNet_reg hw.reg
   obtain ⟨p, hp⟩ := exists_sq_pos_diag (D := c.d) (R := fun a' => (tfNet (c.scaleLr 0)).rowsAt T
     ((tfNet (c.scaleLr 0)).Ostar T) 0 ((tfNet (c.scaleLr 0)).vgrad (.emb a')).r)
-    (Net.stepReg_acfg hreg hw.β₁ (hreg.veps (.emb a))) hL.meas hR (w := -c.lr .embed)
+    (Net.stepReg_acfg hreg (hreg.veps (.emb a))) hL.meas hR (w := -c.lr .embed)
     (neg_ne_zero.2 (hw.lr _).ne') ⟨a, not_ae_zero_of_integral_sq_pos hG⟩
   have hpos : 0 < (tfNet c).vownDir T (fun a : Fin c.d => Vec.emb a) (fun a => RE.cst (c.x p a)) t 0 := by
-    rw [Net.vownDir_zero hreg tfNet_wf hw.β₁ ht, ← tfNet_scaleLr c 0]
+    rw [Net.vownDir_zero hreg tfNet_wf ht, ← tfNet_scaleLr c 0]
     exact hp
   filter_upwards [Net.eventually_vownStar_pos hreg tfNet_wf ht _ (rs := fun a => RE.cst (c.x p a)) (fun _ => trivial) hpos] with η hη
   refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLim_nonneg (c := c.scaleLr η) T t .embed q) (mem_univ p))
@@ -82,7 +82,7 @@ lemma eventually_readout_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
   have hreg := tfNet_reg hw.reg
   obtain ⟨p, hp⟩ : ∃ p : Fin c.S, ∫ ξ, adS₁ ((tfNet c).acfg ((tfNet c).veps (.rd o))) (∑ q, dl0 c T o q * facR c T (.rd o) ξ q)
       * facR c T (.rd o) ξ p ∂(stdPi ((tfNet (c.scaleLr 0)).K T)) ≠ 0 :=
-    exists_integral_ne_zero (R := facR c T (.rd o)) (Net.stepReg_acfg hreg hw.β₁ (hreg.veps (.rd o))) hR
+    exists_integral_ne_zero (R := facR c T (.rd o)) (Net.stepReg_acfg hreg (hreg.veps (.rd o))) hR
       (not_ae_zero_of_integral_sq_pos hG)
   have hV : ∀ ξ, (tfNet (c.scaleLr 0)).vOuterR ((tfNet (c.scaleLr 0)).uStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ)
       ((tfNet (c.scaleLr 0)).zStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ) (.rd o) 0 =
@@ -98,7 +98,7 @@ lemma eventually_readout_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
     rw [integral_const_mul]
     exact mul_ne_zero (neg_ne_zero.2 (hw.lr _).ne') hp
   have hne : (tfNet c).vownDirMean T (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (Tag.z p)) t 0 ≠ 0 := by
-    rw [Net.vownDirMean_zero hreg tfNet_wf hw.β₁ ht, ← tfNet_scaleLr c 0]
+    rw [Net.vownDirMean_zero hreg tfNet_wf ht, ← tfNet_scaleLr c 0]
     exact key
   filter_upwards [Net.eventually_vownMean_ne hreg tfNet_wf ht (fun _ : Fin 1 => Vec.rd o)
     (rs := fun _ => RE.row (Tag.z p)) (fun _ => trivial) hne] with η hη
@@ -238,12 +238,12 @@ lemma eventually_gainF_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
   have hR : L2Vec _ (facR c T .gF) := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad .gF q).2)
   have hreg := tfNet_reg hw.reg
   have key := exists_sq_pos_diag (D := 1) (R := fun _ => facR c T .gF)
-    (Net.stepReg_acfg hreg hw.β₁ (hreg.veps .gF)) hL.meas (fun _ => hR) (w := -c.lr .gainF)
+    (Net.stepReg_acfg hreg (hreg.veps .gF)) hL.meas (fun _ => hR) (w := -c.lr .gainF)
     (neg_ne_zero.2 (hw.lr _).ne') ⟨0, gF_not_ae_zero T hw⟩
   obtain ⟨p, hp⟩ : ∃ p : Fin c.S, _ := key
   have hpos : 0 < (tfNet c).vownDir T (fun _ : Fin 1 => Vec.gF)
       (fun _ => nrm c.εN (.msx (Fin.last c.L) p) (.row (.x (Fin.last c.L) p))) t 0 := by
-    rw [Net.vownDir_zero hreg tfNet_wf hw.β₁ ht, ← tfNet_scaleLr c 0]
+    rw [Net.vownDir_zero hreg tfNet_wf ht, ← tfNet_scaleLr c 0]
     exact hp
   filter_upwards [Net.eventually_vownStar_pos hreg tfNet_wf ht _
     (rs := fun _ => nrm c.εN (.msx (Fin.last c.L) p) (.row (.x (Fin.last c.L) p)))

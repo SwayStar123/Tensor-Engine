@@ -236,6 +236,8 @@ local macro "reg_tac" hc:term : tactic => `(tactic| (
     ($hc).dactB]))
 
 theorem tfNet_reg (hc : Reg c) : (tfNet c).Reg where
+  β₁nonneg := hc.β₁nonneg
+  β₁lt := hc.β₁lt
   β₂pos := hc.β₂pos
   β₂lt := hc.β₂lt
   meps k := div_pos (hc.eps _) (Nat.cast_pos.2 k.L_pos)

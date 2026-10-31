@@ -34,8 +34,8 @@ _IR = ("An AdamNet (`Programs.AdamNet.Net`): instructions over a finite tag type
        "(W e/√n or Wᵀ e/√n), a named row or a moment ⟨e, e'⟩_n of row expressions; every group takes one step of "
        + _ADAM + " per t, the matrix gradient being Σ_p l_p ⊗ r_p/(n√n) and a vector parameter's Σ_p l_p ⊙ r_p/n, "
        "with matrix lr η/√n, eps ε/(n√n) and vector lr η, eps ε/n (`Net.run`). ")
-_REG = ("`Net.Reg`: 0 < β₂ < 1, every group epsilon positive and every map of every row expression regular "
-        "(Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings); β₁ and the lrs are "
+_REG = ("`Net.Reg`: 0 ≤ β₁ < 1, 0 < β₂ < 1, every group epsilon positive and every map of every row expression "
+        "regular (Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings); the lrs are "
         "arbitrary")
 _LAW = "the program's arrays iid N(0, 1), n → ∞"
 
@@ -192,7 +192,7 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
     statement=("Probabilistic limit, a.e. identities. Take outer functions Of (Lipschitz, `OuterPL`) whose averaged "
                "limit holds (`AvgLimit`: the conclusion of `adam_net_avg_limit` for Of) and every group lr 0 "
                "(`ZeroLr`), under " + _REG + ". The limit moments are the same at every step t ≤ T. If Of is also "
-               "consistent (`Net.Consistent`: each is the limit of its use's outer average) and 0 ≤ β₁ < 1, the limit "
+               "consistent (`Net.Consistent`: each is the limit of its use's outer average), the limit "
                "event of a forward or transposed use at step t is, ξ-almost everywhere, t times the step-1 direction "
                "`Net.dir` (Adam's step-1 update of the step-0 gradient entry, averaged against the step-0 input). "
                "`AvgLimit` and consistency hold for `Ostar`; the statement is about the lr-0 net, not a bound at "
@@ -202,7 +202,7 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
 {_NET_TAG} {{T t : ℕ}} {{Of : net.OuterFns}},
   net.Reg → net.OuterPL Of → net.ZeroLr → net.AvgLimit T Of →
     (t ≤ T → ∀ a : Tag, net.momR (net.mStar T Of) t a = net.momR (net.mStar T Of) 0 a) ∧
-    (net.Consistent T Of → 0 ≤ net.β₁ ∧ net.β₁ < 1 →
+    (net.Consistent T Of →
       ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}} {{tr : Bool}},
         net.ins a = {N}.Ins.fwd k e ∧ tr = false ∨ net.ins a = {N}.Ins.bwd k e ∧ tr = true →
         t ≤ T → ∀ᵐ ξ ∂Programs.stdPi (net.K T),

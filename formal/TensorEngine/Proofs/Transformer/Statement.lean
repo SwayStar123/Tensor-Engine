@@ -157,7 +157,7 @@ theorem Witness.reg {c : Cfg} (hw : Witness c) : Reg c := by
     · obtain ⟨hder, hb, hl⟩ := Coefficients.tanh_sups
       rw [ha, funext hd]
       exact ⟨⟨1, zero_le_one, Gelu.abs_sub_le_of_deriv' hder hb⟩, ⟨4 / 5, by norm_num, hl⟩, ⟨1, hb⟩⟩
-  refine ⟨fun p => ?_, hact.1, hact.2.1, hact.2.2, hw.εN, hw.β₂.1, hw.β₂.2, hw.eps⟩
+  refine ⟨fun p => ?_, hact.1, hact.2.1, hact.2.2, hw.εN, hw.β₁.1, hw.β₁.2, hw.β₂.1, hw.β₂.2, hw.eps⟩
   rw [hdl]
   exact lipschitzWith_coord fun o => ℓ.lip (y p o)
 

@@ -36,7 +36,7 @@ lemma eventually_mat_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (m : Ma
       (matInRE (c := c) m p) ξ) ^ 2 ∂(stdPi ((tfNet (c.scaleLr 0)).K T))) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t (.mat m) q := by
   rw [tfNet_scaleLr] at hdir
-  filter_upwards [eventually_nhdsGT_of_exists (Net.exists_ownStar_pos_of_dir (tfNet_reg hw.reg) tfNet_wf hw.β₁ ht
+  filter_upwards [eventually_nhdsGT_of_exists (Net.exists_ownStar_pos_of_dir (tfNet_reg hw.reg) tfNet_wf ht
     (ins_useTag m p) (hw.lr _).ne' hdir)] with η hη
   refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLim_nonneg (c := c.scaleLr η) T t (.mat m) q) (mem_univ p))
   rw [ownLim_mat_scaleLr]
@@ -47,7 +47,7 @@ lemma eventually_o_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (l : Fin 
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t (.mat (.o l h)) q := by
   have hr0 := tfNet_reg (hw.reg.scaleLr 0)
   obtain ⟨p, hp⟩ := Net.exists_ownVec_sq_pos hr0 (Net.outerPL_star T hr0) (fun p => (hr0.mgrad (.o l h) p).1)
-    (fun p => (hr0.mgrad (.o l h) p).2) (Net.stepReg_acfg hr0 hw.β₁ (hr0.meps _)) ((witness_gramPos hw T).1 l h)
+    (fun p => (hr0.mgrad (.o l h) p).2) (Net.stepReg_acfg hr0 (hr0.meps _)) ((witness_gramPos hw T).1 l h)
   refine eventually_mat_pos hw ht (.o l h) p ?_
   refine lt_of_lt_of_eq hp (integral_congr_ae (Eventually.of_forall fun ξ => ?_))
   exact congrArg (· ^ 2) (Net.dir_fwd_eq_ownVec (net := tfNet (c.scaleLr 0)) (.o l h) p ξ).symm
@@ -57,7 +57,7 @@ lemma eventually_down_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (l : F
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t (.mat (.down l)) q := by
   have hr0 := tfNet_reg (hw.reg.scaleLr 0)
   obtain ⟨p, hp⟩ := Net.exists_ownVec_sq_pos hr0 (Net.outerPL_star T hr0) (fun p => (hr0.mgrad (.down l) p).1)
-    (fun p => (hr0.mgrad (.down l) p).2) (Net.stepReg_acfg hr0 hw.β₁ (hr0.meps _)) ((witness_gramPos hw T).2.1 l)
+    (fun p => (hr0.mgrad (.down l) p).2) (Net.stepReg_acfg hr0 (hr0.meps _)) ((witness_gramPos hw T).2.1 l)
   refine eventually_mat_pos hw ht (.down l) p ?_
   refine lt_of_lt_of_eq hp (integral_congr_ae (Eventually.of_forall fun ξ => ?_))
   exact congrArg (· ^ 2) (Net.dir_fwd_eq_ownVec (net := tfNet (c.scaleLr 0)) (.down l) p ξ).symm
