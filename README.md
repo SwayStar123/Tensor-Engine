@@ -205,13 +205,14 @@ should be checked for the target workload.
 
 Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered in `experiments/hf_transfer_preregistration.md`):
 on `transformers`' `LlamaForCausalLM` and `timm`'s `VisionTransformer`, driven only through this API, the engine's
-optimal base lr stays within 0.75 octaves from width 64 to 512 and depth 2 to 8 (three of four verdicts
-noise-limited), while SP's falls 0.5-0.8 octaves per width doubling. With no clipping and no 1-D decay in any arm,
-the transferred engine is within the registered tolerance of tuned SP at width 512 on Llama (though worse in all three
-paired seeds) and trails it by 5% on ViT, as μP does. These runs are far below TP5's minimum scale (400 steps); details
-and confounds in `docs/findings_log.md` (2026-10-31). Reproduce (about
-4.3 h, plus 2.8 h for the matched follow-up, on 4 CPU cores; the TinyStories V2 validation shard in the Hugging Face
-cache, CIFAR-10's python batches):
+optimal base lr stays within 0.75 octaves from width 64 to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls
+0.5-0.8 octaves per width doubling. Along depth (2 to 8) the engine stays within the thresholds, noise-limited on
+both; on Llama SP does too, and on ViT SP drifts 0.5 octaves per doubling, so depth separates the arms only on ViT and
+weakly. With no clipping and no 1-D decay in any arm, the transferred engine is within the registered tolerance of
+tuned SP at width 512 on Llama (though worse in all three paired seeds) and trails it by 5% on ViT, as μP does. These
+runs are far below TP5's minimum scale (400 steps); details and confounds in `docs/findings_log.md` (2026-10-31).
+Reproduce (about 4.3 h, plus 2.8 h for the matched follow-up, on 4 CPU cores; the TinyStories V2 validation shard in
+the Hugging Face cache, CIFAR-10's python batches):
 
 ```bash
 for s in W L; do python -m experiments.hf_transfer run --model llama --sweep $s --out results/hf_transfer; done
