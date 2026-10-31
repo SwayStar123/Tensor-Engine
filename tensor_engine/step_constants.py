@@ -495,8 +495,7 @@ class StepRule:
     abs_mean: float | None = None
     gradient: Callable[[Stat], GradientLaw] | None = None
     kurt: float = 3.0
-    rho_across: float | None = None     # correlation of its output between two sequences where the primitive knows it
-    uses: Uses | None = None            # the correlation structure of its output across uses, where it is not its input's
+    uses: Uses | None = None            # its output's correlations across uses (setting rho, rho_across), if not its input's
     inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
@@ -1075,8 +1074,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-        stat = Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt,
-                    y1[1] if rule.rho_across is None else rule.rho_across, uses,
+        # a rule's own uses set its output's correlations (its predict's scalar reading may differ)
+        rho, rho_across = (y[1], y1[1]) if rule.uses is None else (rule.uses.mean, rule.uses.across_mean)
+        stat = Stat(y[0] if rule.rms is None else rule.rms, rho, rule.abs_mean, rule.kurt, rho_across, uses,
                     spectrum=None if probe is None else probe.forward.get((op.output.name, layer)), positions=positions)
         stats.append(stat)
         rules_.append(rule)

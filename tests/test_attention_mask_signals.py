@@ -180,7 +180,8 @@ def _mask_ignored(case, data, name, field):
 # the budget, measured). Its loss-kernel null would repeat its uses null: both compare against the same executed covariance.
 # The zero slot read as an ordinary Gaussian key passes every kernel comparison (measured: at most 0.55 of the budget) and
 # every step coherence (at most 0.08): those checks cannot tell a constant key at T = 4; the slot's own gradient can
-IDENTITY_IS_NOT_A_NULL = {("cross_4q_6k", None, "W_q"), ("zero_slot_T4", None, "W_q"), ("zero_slot_cross_4q_6k", None, "W_q")}
+IDENTITY_IS_NOT_A_NULL = {("cross_4q_6k", None, "W_q"), ("zero_slot_T4", None, "W_q"),
+                          ("zero_slot_cross_4q_6k", None, "W_q")}
 NULLS = [(case, name, data, field, mutant)
          for case in [*MASK_CASES, *SLOT_CASES] for name in NAMES for field, data in LAWS
          for mutant in (_mask_ignored, _identity)

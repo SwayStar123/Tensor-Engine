@@ -1135,7 +1135,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     attend_op = next(op for op in attention_ops if op.kind == "attend")
     # the ops' source-axis handling, on operands of equal per-position variance (the full pipeline with appended zero keys:
     # `test_multihead_attention_appended_zero_keys_have_first_step_constants`)
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"), None)}), 2, 3)
     queries, source = Stat(1.0, positions=3), Stat(1.0, positions=keys)
     rows = of(softmax_op).first_step(softmax_op, [queries], None, sc).backward(
         Stat(1.0, positions=3, key_uses=np.eye(keys)))[0].score_rows
@@ -7470,7 +7470,7 @@ def test_cross_attention_key_count_is_the_source_extent_without_appended_positio
     from tensor_engine.primitives.keymask import Visibility
     from tensor_engine.step_constants import Stat, StepContext
 
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"), None)}), 2, 3)
     rows = of(softmax_op).first_step(softmax_op, [Stat(1.0, positions=3)], None, sc).backward(
         Stat(1.0, positions=3))[0].score_rows
     assert rows.visible.shape == (3, 5) and rows.visible.all()

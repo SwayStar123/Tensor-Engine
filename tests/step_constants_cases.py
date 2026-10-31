@@ -21,7 +21,7 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.keymask import Visibility
-from tensor_engine.primitives.softmax import ScoreRows, build_score_rows
+from tensor_engine.primitives.softmax import ScoreClasses, ScoreRows, build_score_rows
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -410,9 +410,10 @@ def _dense_pairs(visible, score_rms, values, constant):
 def test_score_rows_are_the_centring_projectors_of_the_visible_keys(name):
     """The algebra of `ScoreRows.query` / `source` (`RowLaw.expect`: Moebius-weighted sums over index patterns) against a
     dense reference written out tuple by tuple from the same moment tables (`_dense_pairs`), with and without a constant
-    key, for a random row correlation, values' covariance V, queries' covariance and per-position key / value variances; at
-    uniform weights (every visible key, Gaussian or constant, at 1 / n) a row of n keys gives the sum-zero block
-    (n - 1) / n^3 (I - (11^T - I) / (n - 1)) (claim SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n) and E[A_t] = Pi_t / n."""
+    key, for a random row correlation, values' covariance V, queries' covariance and per-position key / value variances
+    (equicorrelated keys: the query side reads them at 1 - rho); at uniform weights (every visible key, Gaussian or
+    constant, at 1 / n) a row of n keys gives the sum-zero block (n - 1) / n^3 (I - (11^T - I) / (n - 1)) (claim
+    SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n) and E[A_t] = Pi_t / n."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 
     visible = VISIBILITIES[name]
@@ -424,7 +425,14 @@ def test_score_rows_are_the_centring_projectors_of_the_visible_keys(name):
     for constant in (np.zeros(keys, dtype=bool), np.arange(keys) == keys - 1):
         rows = dataclasses.replace(build_score_rows(visible, 1.5, formula, constant), values=values)
         traces = np.einsum("tuaa,a->tu", _dense_pairs(visible, 1.5, np.diag(value_variance), constant), key_variance)
-        np.testing.assert_allclose(rows.query(weights, key_variance, value_variance), weights * traces, atol=1e-12)
+        independent = ScoreClasses(np.ones(queries), constant, np.diag(key_variance))
+        np.testing.assert_allclose(dataclasses.replace(rows, classes=independent, values=np.diag(value_variance)).query(
+            weights), weights * traces, atol=1e-12)
+        if not constant.any():              # a one-key row has no score gradient: every row at 1 - rho
+            shared = ScoreClasses(np.ones(queries), constant, 0.6 * np.eye(keys) + 0.4)
+            unit = np.einsum("tuaa->tu", _dense_pairs(visible, 1.5, np.diag(value_variance), constant))
+            np.testing.assert_allclose(dataclasses.replace(rows, classes=shared, values=np.diag(value_variance)).query(
+                weights), 0.6 * weights * unit, atol=1e-12)
         pairs = _dense_pairs(visible, 1.5, values, constant)
         np.testing.assert_allclose(rows.source(weights * query_cov), np.einsum("tu,tuac->ac", weights * query_cov, pairs),
                                    atol=1e-12)
@@ -513,13 +521,14 @@ def _with_zero_slot(g, projected, label, suffix, count):
                     along="positions", source_extent=count)
 
 
-def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=None, zero_slot=False):
+def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=None, zero_slot=False, key_bias=False):
     """Square attention on a dense input (or a lookup of a 4-token vocabulary), ``layers`` attention layers (the last one's
     projections are W_q, W_k, W_v; earlier ones are suffixed with their index and mixed back to the width by W_o).
     ``keys``: the keys and values come from a second dense input ``memory`` of that many positions (one layer);
     ``window``: a sliding window of that many keys, on top of an unmasked softmax;
     ``zero_slot``: one zero key and value position appended to each layer's keys and values, as the frontend traces
-    nn.MultiheadAttention(add_zero_attn=True) (a slice of the projection's first position, zeroed, concatenated)."""
+    nn.MultiheadAttention(add_zero_attn=True) (a slice of the projection's first position, zeroed, concatenated);
+    ``key_bias``: a randomly initialised bias on the keys (a part shared by every key position)."""
     g = Graph()
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb") if lookup else g.input(
@@ -536,6 +545,8 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
         suffix = "" if layer == layers - 1 else str(layer)
         q = g.linear(x, head, "W_q" + suffix)
         k, v = (g.linear(x if memory is None else memory, head, name + suffix) for name in ("W_k", "W_v"))
+        if key_bias:
+            k = g.bias(k, "b_k" + suffix, zero_init=False)
         if zero_slot:
             k, v = (_with_zero_slot(g, t, label, suffix, count) for t, label in ((k, "k"), (v, "v")))
         scores = g.contract(q, k, over=head, name="scores" + suffix, key_count=count)
@@ -567,6 +578,7 @@ SIGNAL_CASES = {
     "window3_6q_4k": ({"mask": "none", "window": 3, "keys": 4}, ATTENTION_BASE, 6),
     "zero_slot_T4": ({"mask": "none", "zero_slot": True}, ATTENTION_BASE, 4),
     "zero_slot_cross_4q_6k": ({"mask": "none", "keys": 6, "zero_slot": True}, ATTENTION_BASE, 4),
+    "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget above the shipped T = 4 values (W_q 0.85,
 # the furthest), not derived. Open: W_q is low at every T (0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, trend not resolved at
@@ -686,12 +698,13 @@ def test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term(
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case", ["T4", "lookup", "two_layer"])
+@pytest.mark.parametrize("case", ["T4", "lookup", "two_layer", "key_bias"])
 @pytest.mark.parametrize("name", ["W_q", "W_k", "W_v"])
 def test_signal_rms_matches_the_executed_backward_signals(case, name):
     """The per-entry mean square of the gradient at each projection's output (optimizer-independent) against the executed
-    one, within `RMS_MODEL_ERROR` plus three standard errors: independent operands, repeated tokens, and a second attention
-    layer's correlated operands."""
+    one, within `RMS_MODEL_ERROR` plus three standard errors: independent operands, repeated tokens, a second attention
+    layer's correlated operands, and keys sharing a random bias (equicorrelated: read through their centred part,
+    `softmax.centred_share`)."""
     ratio, error = _rms_ratio(case, name)
     assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * error, ratio
 
@@ -766,6 +779,40 @@ def test_square_attention_key_step_coherence_matches_the_executed_signals():
 def test_square_attention_value_and_query_step_coherence_match_the_executed_signals(name, data):
     result = predict(_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=data)
     _assert_shared_matches_executed(result.params[(name, 0)].law.coherence.shared, name, data, True)
+
+
+def test_an_op_copying_the_softmax_note_hands_the_attend_its_score_classes(monkeypatch):
+    """The score classes ride in the softmax's note (`Softmax.first_step`): an op between the softmax and the attend that
+    copies it (an eval-mode dropout, the identity) leaves every first-step statistic of a zero-slot graph unchanged, and
+    those differ from the graph's without classes (the zero slot read as a Gaussian key)."""
+    def graph(drop):
+        g = Graph()
+        width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+        x = g.input("x", width, encoding="dense")
+        count = ("add", None, 1)
+        k, v = (_with_zero_slot(g, g.linear(x, head, f"W_{label}"), label, "", count) for label in "kv")
+        scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
+        probs = g.softmax(scores, "probs", mask="none", key_count=count)
+        if drop:
+            probs = g.dropout(probs, 0.1, name="dropped")
+        g.loss(g.linear(g.attend(probs, v, "attended", key_count=count), classes, "W_out"))
+        return g
+
+    def first_step(drop):
+        g = graph(drop)
+        d = derive_for(g, ADAM, init_independent_of=("depth",))
+        model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {}, {})).eval()
+        return step_constants(model, ADAM, batch=4, seq_len=4)
+
+    plain, dropped = first_step(False), first_step(True)
+    assert plain.params.keys() == dropped.params.keys()
+    for key, step in plain.params.items():
+        assert dropped.params[key].law.delta.rms == pytest.approx(step.law.delta.rms, rel=1e-12), key
+        np.testing.assert_allclose(dropped.params[key].law.delta.uses.within, step.law.delta.uses.within, rtol=1e-12)
+    from tensor_engine.primitives import contract
+    monkeypatch.setattr(contract, "_score_classes", lambda *args: None)
+    classless = first_step(True).params[("W_v", 0)].law.delta.rms
+    assert abs(classless / dropped.params[("W_v", 0)].law.delta.rms - 1) > 0.05
 
 
 def test_attention_first_step_states_its_score_row_law():

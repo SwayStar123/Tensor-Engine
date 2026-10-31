@@ -169,11 +169,13 @@ class Keymask(Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
-        from .softmax import pass_score_classes
+        from .softmax import classes_note
         if op.attrs["mode"] == "topk":
             raise NotImplementedError(
                 f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
-        pass_score_classes(op, sc)
+        classes = sc.ctx.notes.get(classes_note(op.inputs[0]))
+        if classes is not None:                             # the visible scores keep their operands' classes
+            sc.ctx.notes[classes_note(op.output)] = classes
         return StepRule(lambda g: (g,), inherit=True)
 
     limit_masked = True

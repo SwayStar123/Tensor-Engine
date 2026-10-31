@@ -20,6 +20,7 @@ from tests.step_constants_cases import (
     test_square_attention_value_and_query_step_coherence_match_the_executed_signals,
     test_the_query_gradient_must_not_have_independent_rows,
     test_attention_first_step_states_its_score_row_law,
+    test_an_op_copying_the_softmax_note_hands_the_attend_its_score_classes,
     test_the_key_gradient_must_not_carry_the_query_axis_loss_kernel,
     test_signal_kernel_mutants_fail_the_executed_comparison,
     test_signal_kernels_hold_across_lengths_masks_and_head_widths,

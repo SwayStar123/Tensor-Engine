@@ -13,7 +13,7 @@ from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
                         MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
-from .base import POSITION, Primitive, base_std, passes, weight_std
+from .base import POSITION, Primitive, passes, stored_std, weight_std
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -345,8 +345,7 @@ class Linear(Primitive):
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
-        scale = ctx.init_scale(op)
-        stored = 0.0 if scale is None else base_std(op, ctx) * scale
+        stored = stored_std(op, ctx)
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the

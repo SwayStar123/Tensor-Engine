@@ -244,7 +244,8 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     from tensor_engine.step_constants import Stat, StepContext
 
     # the op has no key count: the 8 query positions
-    context = StepContext(SimpleNamespace(notes={"out": (1.0, Visibility("causal"))}, position_count=lambda expr: 8), 1, 8)
+    context = StepContext(SimpleNamespace(notes={"out": (1.0, Visibility("causal"), None)},
+                                          position_count=lambda expr: 8), 1, 8)
     op = type("Op", (), {"inputs": ("scores",), "output": "out", "attrs": {}})()
     before = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
     doubled = ConstClaim(**{**SOFTMAX_BACKWARD_SECOND_MOMENT.__dict__, "formula": lambda p: 4 * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)})

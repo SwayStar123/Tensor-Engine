@@ -24,16 +24,22 @@ VISIBLE = Need(Attr("keys"), "attrs[keys]")
 
 SCORE_ROWS = Stated(
     "independent score rows",
-    "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores i.i.d. "
-    "Gaussian over its visible keys at the row's score RMS (from the operands' per-position variances, `ScoreClasses`), "
-    "except constant keys (a zero key: score exactly 0) (a single-part fixed mask; the nonzero keys exchangeable across "
-    "positions), rows independent across queries and "
-    "sequences (the self-attended score q_t . k_t is not exchangeable with the others); the output gradient dO independent "
-    "of the values and the weights (a random readout at the first step); the score gradient independent of the queries and "
-    "keys it multiplies; no between-sequence part. The key side reads the values' position covariance V (exact for any V "
-    "under this law); the query side takes keys and values independent across positions (correlated ones need the law of "
-    "their shared realised correlations). Executed per-entry RMS within 20% on a dense input, a 4-token lookup and a "
-    "second attention layer at width 8 and T = 4; it degrades with T (W_q 0.76, W_v 0.78 at T = 16)")
+    "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores Gaussian "
+    "over its visible keys, read through their key-centred part (a part shared by every visible key cancels in the "
+    "softmax and in dS's zero row sums): i.i.d. at the row's score RMS times sqrt(centred share) (`centred_share`; from "
+    "the operands' per-position variances and the keys' position covariance, `ScoreClasses`), exact for equicorrelated "
+    "keys, a non-equicorrelated covariance (or a correlated one with constant keys) read at its centred mean; constant "
+    "keys (a zero key: score exactly 0) (a single-part fixed mask; the nonzero keys of one variance); positions' unequal "
+    "powers from an upstream attention read at their mean; rows independent across queries and sequences (correlated "
+    "queries, e.g. sharing a random query bias, correlate the rows' weights: not read; their covariance weights the key "
+    "side only) (the self-attended score q_t . k_t is not exchangeable with the others); the output gradient dO "
+    "independent of the values and the weights (a random readout at the first step); the score gradient independent of "
+    "the queries and keys it multiplies; no between-sequence part. The key side reads the values' position covariance V "
+    "(exact for any V under this law); the query side takes keys and values independent across positions, the keys at "
+    "their centred share (exact for equicorrelated keys; a part shared by the values is not removed; correlated operands "
+    "need the law of their shared realised correlations). Executed per-entry RMS within 20% on a dense input and a "
+    "4-token lookup at width 8 and T = 4, W_q 0.80 with a random key bias and 0.75 on a second attention layer (inside "
+    "the budget's three standard errors); it degrades with T (W_q 0.76, W_v 0.78 at T = 16)")
 
 
 class Softmax(Primitive):
@@ -124,10 +130,10 @@ class Softmax(Primitive):
         return softmax(xs[0], _mask(op))
 
     def predict(self, op, xs, ctx):
-        # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the
-        # attend that reads these probabilities
+        # the score RMS, the visibility (the key restriction its input's producer noted, else its mask) and the rows'
+        # classes (`first_step` sets them), for the attend that reads these probabilities
         restricted = ctx.notes.get(op.inputs[0])
-        ctx.notes[op.output] = (xs[0][0], restricted if isinstance(restricted, Visibility) else Visibility(_mask(op)))
+        ctx.notes[op.output] = (xs[0][0], restricted if isinstance(restricted, Visibility) else Visibility(_mask(op)), None)
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -136,19 +142,23 @@ class Softmax(Primitive):
         from dataclasses import replace
 
         from ..step_constants import StepRule, mixed_gaussian
-        score_rms, mask = sc.ctx.notes[op.output]
+        score_rms, mask, _ = sc.ctx.notes[op.output]
         visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
-        classes = pass_score_classes(op, sc)
+        classes = sc.ctx.notes.get(classes_note(op.inputs[0]))
+        sc.ctx.notes[op.output] = (score_rms, mask, classes)     # every op copying the note hands the attend these rows
         row_rms, constant = classified(classes, score_rms, visible)
         rows = build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant)
         rows = None if rows is None else replace(rows, classes=classes)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
-            # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores); every row of it sums to zero along
-            # the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax unchanged)
-            return (replace(mixed_gaussian(gp, gp.rms ** 2 * (0.0 if rows is None else rows.energy)),
-                            score_rows=None if rows is None else replace(rows, values=gp.key_uses)),)
+            # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores, at the values' covariance); every row
+            # of it sums to zero along the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax
+            # unchanged)
+            if rows is None:
+                return (replace(mixed_gaussian(gp, 0.0), score_rows=None),)
+            valued = replace(rows, values=gp.key_uses)
+            return (replace(mixed_gaussian(gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
         return StepRule(backward)
 
     limit_masked = True
@@ -276,11 +286,9 @@ def _mean_row_energy(gaussian: int, constant: int, score_rms: float, row_energy)
     return float(row_energy(softmax_draws(gaussian, score_rms, constant)).mean())
 
 
-def mean_sum_p2(keys: int, score_rms: float, constant: int = 0, sink: float | None = None,
-                samples: int = SAMPLES) -> float:
-    """E Sum p^2 over a row of ``keys`` Gaussian and ``constant`` constant keys (a ``sink``'s weight dropped)."""
-    m = row_moments(keys, constant, score_rms, sink, samples)
-    return keys * m[(2,), 0] + constant * m[(), 2]
+def mean_sum_p2(keys: int, score_rms: float, samples: int = SAMPLES) -> float:
+    """E Sum p^2 over a row of ``keys`` i.i.d. Gaussian scores."""
+    return keys * row_moments(keys, 0, score_rms, None, samples)[(2,), 0]
 
 
 def _union(pairs):
@@ -394,13 +402,22 @@ class ScoreRows:
     position covariance), exact under the row law (`RowLaw`, `SCORE_ROWS`; findings 2026-10-24)."""
     stated = SCORE_ROWS                 # the law it rests on (`StepContext.state`)
     law: RowLaw
-    energy: float                       # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I, averaged over the rows
+    unit_energy: float                  # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I (the claim's), row mean
     values: np.ndarray | None = None    # V (None: independent values, the identity)
     classes: ScoreClasses | None = None     # the operands' classes the rows were built on (None: none noted)
 
     @property
     def visible(self) -> np.ndarray:
         return self.law.visible
+
+    @cached_property
+    def energy(self) -> float:
+        """`unit_energy` at the values' covariance V: times the row law's E Sum_k dS_k^2 at V over that at I."""
+        if self.values is None:
+            return self.unit_energy
+        eye = np.eye(len(self.values))
+        return self.unit_energy * self._within(self.values, [(eye, "ji")], "t").sum() / self._within(
+            eye, [(eye, "ji")], "t").sum()
 
     def _across(self, v, operands, out):
         """Sum over rows t != u of E[A_t] V E[A_u] against ``operands``."""
@@ -414,16 +431,19 @@ class ScoreRows:
         """tr(D_tu K) for every row pair, D read at values' covariance ``v``."""
         return self._across(v, [(k, "ji")], "tu") + self._within(v, [(k, "ji")], "tu")
 
-    def query(self, weights: np.ndarray, key_variance=None, value_variance=None) -> np.ndarray:
-        """Cov(Sum_s dS_ts k_s, Sum_s dS_us k_s) = weights_tu tr(D_tu K) for query-row correlation ``weights``, keys and
-        values independent across positions with per-position variances ``key_variance`` and ``value_variance`` (None:
-        ones; a zero key or value has 0). Correlated ones are not read: the keys and the score gradient share each
-        position's input, so the covariance needs the law of its realised position correlations E[R o (Pi R Pi)], which the
-        mean correlations V and K do not fix (executed: tr(Pi V Pi K) is 3x low on sharp-attention inputs; findings
-        2026-10-24)."""
-        ones = np.ones(self.visible.shape[1])
-        k, v = (np.diag(ones if x is None else np.asarray(x, dtype=float)) for x in (key_variance, value_variance))
-        return weights * self._traces(v, k)
+    def query(self, weights: np.ndarray) -> np.ndarray:
+        """Cov(Sum_s dS_ts k_s, Sum_s dS_us k_s) = weights_tu tr(D_tu K) for query-row correlation ``weights``, keys (the
+        classes' covariance K, else the identity) and values (V) independent across positions at their per-position
+        variances, a key's times each row's centred share (`centred_share`: a part shared by a row's visible keys drops,
+        as dS_t sums to zero over them; exact for equicorrelated keys). The other correlations are not read: the keys,
+        values and score gradient share each position's input, so the covariance needs the law of their realised position
+        correlations, which the mean correlations do not fix (executed: tr(D V) at K = V is 3x low on sharp-attention
+        inputs, findings 2026-10-24; centring the values too, a product of two centred means, 2.5x low on two layers)."""
+        n = self.visible.shape[1]
+        k = np.eye(n) if self.classes is None else self.classes.keys
+        v = np.eye(n) if self.values is None else np.diag(np.diag(self.values))
+        share = np.sqrt(centred_share(self.visible, k))
+        return weights * np.outer(share, share) * self._traces(v, np.diag(np.diag(k)))
 
     def source(self, weights: np.ndarray) -> np.ndarray:
         """Sum_tu weights_tu D_tu: the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
@@ -436,22 +456,26 @@ def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.nd
     """The `ScoreRows` of `row_law`'s rows (``row_energy``: the claim's row energy of fixed weights); None if no row has
     two visible keys."""
     law = row_law(visible, score_rms, constant)
-    counts = law.visible.sum(axis=1)
-    if not counts.all():
-        raise ValueError(f"query row {np.flatnonzero(counts == 0)[0]} sees no key: its softmax row is undefined")
-    if not (counts > 1).any():
+    if not (law.visible.sum(axis=1) > 1).any():
         return None
     return ScoreRows(law, float(np.mean([_mean_row_energy(*row, row_energy) for row in law.compositions])))
 
 
 @dataclass(frozen=True, eq=False)
 class ScoreClasses:
-    """The score rows' classes from a contraction's operands' per-position variances (`Contract.first_step`): each query
-    row's Gaussian-key score RMS over the predicted one (0: a zero query) and the constant keys (a zero key: score exactly
-    0). Noted on the scores (`classes_note`), passed on by the ops that keep the score positions (`pass_score_classes`),
-    read by the softmax and attend first steps."""
+    """The score rows' classes from a contraction's operands' per-position variances and the keys' position covariance
+    (`Contract.first_step`): each query row's Gaussian-key score RMS over the predicted one (0: a zero query), the constant
+    keys (a zero key: score exactly 0) and the keys' normalised position covariance K (`centred_share`). Noted on the scores
+    (`classes_note`; a keymask passes it on), read by the softmax first step, which notes it with its weights for the
+    attend."""
     row_scale: np.ndarray           # (queries,)
     constant: np.ndarray            # (keys,) bool
+    keys: np.ndarray                # (keys, keys)
+
+    @property
+    def one_law(self) -> bool:
+        """Whether every position is at one law (only the keys' correlations noted)."""
+        return not self.constant.any() and np.allclose(self.row_scale, 1.0, rtol=1e-9, atol=0.0)
 
 
 def classes_note(t: Tensor) -> tuple:
@@ -459,12 +483,15 @@ def classes_note(t: Tensor) -> tuple:
     return ("score classes", t)
 
 
-def pass_score_classes(op, sc) -> ScoreClasses | None:
-    """The classes noted on ``op``'s scores input, noted on its output too."""
-    classes = sc.ctx.notes.get(classes_note(op.inputs[0]))
-    if classes is not None:
-        sc.ctx.notes[classes_note(op.output)] = classes
-    return classes
+def centred_share(visible: np.ndarray, cov: np.ndarray) -> np.ndarray:
+    """Per query row, tr(Pi K_A Pi) / ((n_A - 1) mean diag K_A) for K_A the position covariance ``cov`` over the row's
+    visible positions A (Pi: their centring): the share of their energy that is not shared by all of them, 1 - rho for
+    equicorrelated K, 1 for a diagonal one; 1 where that is 0 / 0 (under two positions or no energy: not read)."""
+    v = visible.astype(float)
+    n, trace = v.sum(axis=1), v @ np.diag(cov)
+    denominator = (n - 1) * trace
+    return np.divide(n * trace - np.einsum("ta,ab,tb->t", v, cov, v), denominator, out=np.ones(len(v)),
+                     where=denominator > 0)
 
 
 def classified(classes: ScoreClasses | None, score_rms: float, visible: np.ndarray) -> tuple:
@@ -475,7 +502,8 @@ def classified(classes: ScoreClasses | None, score_rms: float, visible: np.ndarr
     if (len(classes.row_scale), len(classes.constant)) != visible.shape:
         raise ValueError(f"score classes of {len(classes.row_scale)} rows and {len(classes.constant)} keys against "
                          f"visible keys {visible.shape}")
-    return score_rms * classes.row_scale, classes.constant
+    # the softmax sees each row's key-centred scores: their variance is the centred share of the keys' energy
+    return score_rms * classes.row_scale * np.sqrt(centred_share(visible, classes.keys)), classes.constant
 
 
 def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:

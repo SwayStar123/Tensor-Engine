@@ -11,7 +11,7 @@ from tensor_engine.primitives.attend import (attend_between_sequence_covariance,
                                              attend_value_covariance, weight_moments)
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.sink_softmax import sink_softmax
-from tensor_engine.primitives.softmax import build_score_rows, softmax
+from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, softmax
 from tests.step_constants_cases import _correlated_rows
 
 SAMPLES = 200000
@@ -84,11 +84,54 @@ def test_score_rows_with_constant_keys_match_the_softmax_backward(name):
     keys_drawn = torch.tensor(np.sqrt(key_variance))[:, None] * torch.randn(SAMPLES, keys, c, generator=gen,
                                                                            dtype=torch.float64)
     dq = torch.einsum("nts,nsc->ntc", score_gradient(np.diag(np.sqrt(value_variance))), keys_drawn)
-    _assert_close(rows.query(lam, key_variance, value_variance), _gram(dq))
-    dk = torch.einsum("nts,ntc->nsc", score_gradient(value_factor), _correlated(np.linalg.cholesky(query_cov), gen, c))
-    predicted = dataclasses.replace(rows, values=values).source(lam * query_cov)
+    independent = ScoreClasses(np.ones(queries), constant, np.diag(key_variance))
+    _assert_close(dataclasses.replace(rows, classes=independent, values=np.diag(value_variance)).query(lam), _gram(dq))
+    gradient = score_gradient(value_factor)
+    dk = torch.einsum("nts,ntc->nsc", gradient, _correlated(np.linalg.cholesky(query_cov), gen, c))
+    valued = dataclasses.replace(rows, values=values)
+    # the score gradient's row energy at the values' covariance, per unit readout variance
+    measured_energy = float(((gradient ** 2).sum(-1).mean(0).numpy() / np.diag(lam)).mean())
+    assert valued.energy == pytest.approx(measured_energy, rel=0.02)
+    predicted = valued.source(lam * query_cov)
     assert np.abs(predicted[np.flatnonzero(constant)]).sum() > 0
     _assert_close(predicted, _gram(dk))
+
+
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_a_part_shared_by_every_key_cancels(mask):
+    """Keys sharing a part (k_s = sqrt(rho) c + sqrt(1 - rho) e_s, e.g. a random key bias: K = (1 - rho) I + rho 11^T) under
+    orthonormal queries of norm sigma: a row's scores are sigma (sqrt(rho) z_t + sqrt(1 - rho) w_ts), whose common z_t the
+    softmax drops, and Sum_s dS_ts k_s never sees c (dS_t sums to zero). `classified` reads the rows at sigma sqrt(1 - rho)
+    and `ScoreRows.query` the keys at their centred share: the weights' E Sum p^2 and the query gradient's covariance
+    match the executed softmax; the uncentred law (sigma, the keys' full energy) does not."""
+    visible = Visibility(mask).mask(4, 4)
+    queries, keys = visible.shape
+    rho, sigma, c = 0.6, 2.5, 4
+    gen = torch.Generator().manual_seed(3)
+    shared = torch.randn(SAMPLES, queries, 1, generator=gen, dtype=torch.float64)
+    scores = sigma * (rho ** 0.5 * shared + (1 - rho) ** 0.5 * torch.randn(SAMPLES, queries, keys, generator=gen,
+                                                                             dtype=torch.float64))
+    scores = scores.requires_grad_()
+    p = softmax(scores.masked_fill(~torch.tensor(visible), float("-inf")).unsqueeze(-1), "none").squeeze(-1)
+    lam = _correlated_rows(np.linspace(1.1, 0.7, queries))
+    readout = _correlated(np.linalg.cholesky(lam), gen, 8)
+    values = torch.randn(SAMPLES, keys, 8, generator=gen, dtype=torch.float64)
+    (p * torch.einsum("ntd,nsd->nts", readout, values) / 8 ** 0.5).sum().backward()
+    key_draw = (rho ** 0.5 * torch.randn(SAMPLES, 1, c, generator=gen, dtype=torch.float64)
+                + (1 - rho) ** 0.5 * torch.randn(SAMPLES, keys, c, generator=gen, dtype=torch.float64))
+    dq = _gram(torch.einsum("nts,nsc->ntc", scores.grad, key_draw))
+    classes = ScoreClasses(np.ones(queries), np.zeros(keys, dtype=bool), (1 - rho) * np.eye(keys) + rho)
+    row_rms, constant = classified(classes, sigma, visible)
+    np.testing.assert_allclose(row_rms[visible.sum(axis=1) > 1], sigma * (1 - rho) ** 0.5, rtol=1e-12)
+    centred = dataclasses.replace(build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant),
+                                  classes=classes)
+    energy = (p.detach() ** 2).sum(-1).mean(0).numpy()
+    np.testing.assert_allclose(weight_moments(visible, row_rms)[0], energy, rtol=0.01)
+    _assert_close(centred.query(lam), dq)
+    uncentred = build_score_rows(visible, sigma, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
+    assert not np.allclose(weight_moments(visible, sigma)[0], energy, rtol=0.05)
+    with pytest.raises(AssertionError):
+        _assert_close(uncentred.query(lam), dq)
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -109,7 +152,7 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         g2 = 0.5 * g + np.sqrt(0.75) * _correlated(lam_factor, gen, 2)     # E[g g2^T] = Lambda / 2
         out = torch.einsum("nts,nsc->ntc", p, _correlated(np.linalg.cholesky(value_corr), gen, 2))
         measured = _gram(out)
-        _assert_close(attend_output_correlation(visible, score_rms, value_corr, constant),
+        _assert_close(attend_output_correlation(visible, score_rms, value_corr, constant)[0],
                       measured / np.sqrt(np.outer(np.diag(measured), np.diag(measured))))
         _assert_close(attend_value_covariance(visible, score_rms, lam, constant), _gram(torch.einsum("nts,ntc->nsc", p, g)))
         between = torch.einsum("nsc,nqc->sq", torch.einsum("nts,ntc->nsc", p, g), torch.einsum("nts,ntc->nsc", p2, g2))
@@ -139,17 +182,21 @@ def test_a_sink_is_a_dropped_constant_slot():
 def test_contract_classifies_operand_positions_by_their_variance():
     """A zero key is a constant key, a zero query a row of score RMS 0; the predicted score RMS averages over every position
     pair, so a row's Gaussian keys sit at sqrt(query share x the nonzero keys' share) of it (here sqrt(4/3 x 5/4), the zero
-    query's 0). Equal variances note nothing; unequal nonzero key variances reject."""
+    query's 0). Equal variances of independent keys note nothing, correlated ones their covariance (one law: their
+    key-centred part is `classified`'s); unequal nonzero key variances reject."""
     from tensor_engine.primitives.base import UnsupportedFirstStepError
     from tensor_engine.primitives.contract import _score_classes
     from tests.step_constants_cases import _attention_graph
 
     op = next(op for op in _attention_graph(mask="none", zero_slot=True).ops if op.kind == "contract")
-    classes = _score_classes(op, np.array([0.0, 4 / 3, 4 / 3, 4 / 3]), np.array([1.25, 1.25, 1.25, 1.25, 0.0]))
+    classes = _score_classes(op, np.array([0.0, 4 / 3, 4 / 3, 4 / 3]), np.diag([1.25, 1.25, 1.25, 1.25, 0.0]))
     np.testing.assert_allclose(classes.row_scale, [0.0, *[np.sqrt(4 / 3 * 1.25)] * 3], rtol=1e-12)
-    assert classes.constant.tolist() == [False] * 4 + [True]
-    assert _score_classes(op, np.ones(4), np.ones(5)) is None
+    assert classes.constant.tolist() == [False] * 4 + [True] and not classes.one_law
+    assert _score_classes(op, np.ones(4), np.eye(5)) is None
+    correlated = 0.7 * np.eye(5) + 0.3
+    shared = _score_classes(op, np.ones(4), correlated)
+    assert shared.one_law and shared.keys is correlated
     with pytest.raises(UnsupportedFirstStepError, match=r"heterogeneous nonzero per-position variances of the keys "
                                                         r"\(\[0\.5, 1\.5, 1\.25, 1\.25, 0\.5\] of their mean\): per-key "
                                                         "score scales are not exchangeable"):
-        _score_classes(op, np.ones(4), np.array([0.5, 1.5, 1.25, 1.25, 0.5]))
+        _score_classes(op, np.ones(4), np.diag([0.5, 1.5, 1.25, 1.25, 0.5]))

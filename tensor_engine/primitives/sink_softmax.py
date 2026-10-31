@@ -154,7 +154,7 @@ class SinkSoftmax(Primitive):
         restricted = ctx.notes.get(op.inputs[0])
         base = restricted if isinstance(restricted, Visibility) else Visibility(op.attrs["mask"])
         # the sink logit at init: zero, or a draw of mean zero (a typical value)
-        ctx.notes[op.output] = (xs[0][0], base.with_sink(0.0))
+        ctx.notes[op.output] = (xs[0][0], base.with_sink(0.0), None)     # no classes: `Softmax.predict`
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     def init(self, op, shape, scale, ctx):

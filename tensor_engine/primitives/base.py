@@ -624,12 +624,15 @@ def base_std(op: Op, ctx) -> float:
     return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
 
+def stored_std(op: Op, ctx) -> float:
+    """Entry std of an op's stored parameter at init, from the rules (0: a zero init)."""
+    scale = ctx.init_scale(op)
+    return 0.0 if scale is None else base_std(op, ctx) * scale
+
+
 def weight_std(op: Op, ctx) -> float:
     """Entry std of an op's effective weight (multiplier x stored) at init, from the rules."""
-    scale = ctx.init_scale(op)
-    if scale is None:
-        return 0.0
-    return base_std(op, ctx) * scale * ctx.multiplier(op)
+    return stored_std(op, ctx) * ctx.multiplier(op)
 
 
 def visible_keys(t) -> "Mono | None":
