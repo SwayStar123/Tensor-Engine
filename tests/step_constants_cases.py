@@ -251,8 +251,13 @@ def test_topk_rejects_and_a_fixed_window_has_first_step_constants():
     from tensor_engine.primitives.softmax import SCORE_ROWS
     window = predict(_keymasked_attention("window", count=2), ADAM, KEYMASK_BASE, {"width": 1}, 2, 4)
     assert SCORE_ROWS in window.stated
+    # independent query rows and unit values: Sum_t Pi_t over the rows' centring projectors, scaled to mean diagonal 1
+    rows, cols = np.arange(4)[:, None], np.arange(4)[None, :]
+    visible = ((cols <= rows) & (rows - cols < 2)).astype(float)
+    projectors = [np.diag(v) - np.outer(v, v) / v.sum() for v in visible]
+    expected = sum(projectors) / np.mean(np.diag(sum(projectors)))
     within = window.params[("W_k", 0)].law.delta.uses.within
-    assert within.shape == (4, 4) and np.isfinite(within).all() and within[0, 0] != pytest.approx(within[1, 1])
+    np.testing.assert_allclose(within, expected, rtol=1e-12, atol=1e-12)
 
 
 def test_a_query_row_without_a_visible_key_is_rejected():
@@ -299,10 +304,11 @@ def _rectangular_attention(cap=False, query_extent=None, keys=6):
 
 
 def test_a_capped_score_needs_equal_query_and_key_extents():
-    """Without softmax row moments the key columns' mean square is the query rows' only for equal extents: a soft cap over
-    unequal ones is rejected; over equal ones the query and key projections (same input, same init) get equal gradients."""
+    """Without softmax row moments the key gradient's per-key profile is derived only for equal extents: a soft cap over
+    unequal ones is rejected; over equal ones the query and key projections (inputs of one law, same init) get equal
+    gradients."""
     base = {"width": 8, "head": 8, "classes": 4}
-    with pytest.raises(NotImplementedError, match=r"4 queries and 12 keys.*not derived for unequal extents"):
+    with pytest.raises(NotImplementedError, match=r"4 queries and 12 keys.*per-key profile is not derived"):
         predict(_rectangular_attention(cap=True, keys=12), ADAM, base, {}, 4, 4)
     backward = predict(_rectangular_attention(cap=True, keys=4), ADAM, base, {}, 4, 4).backward
     assert backward["W_k"][-1] > 0 and backward["W_k"][-1] == pytest.approx(backward["W_q"][-1], rel=1e-12)
@@ -311,7 +317,7 @@ def test_a_capped_score_needs_equal_query_and_key_extents():
 def test_attention_queries_at_another_extent_than_the_loss_length_are_rejected():
     """The forward moments are taken at the loss length: queries of another extent have no first step."""
     base = {"width": 8, "head": 8, "classes": 4}
-    with pytest.raises(NotImplementedError, match=r"forward moments.*loss length 4.*queries have 6 positions"):
+    with pytest.raises(NotImplementedError, match=r"query count from the loss length \(4\); the 6 queries have none"):
         predict(_rectangular_attention(query_extent=6, keys=4), ADAM, base, {}, 4, 4)
 
 

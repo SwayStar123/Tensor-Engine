@@ -194,6 +194,13 @@ class Contract(Primitive):
         a, b = xs
         queries = sc.extent(a)
         keys = first_step_keys(op, sc, b)
+        for x in xs:        # necessary for the score laws: equal per-position variance (a constant part breaks it)
+            variance = np.diag(sc.uses_of(x).within)
+            if not np.allclose(variance, variance.mean(), rtol=1e-9, atol=0.0):
+                raise UnsupportedFirstStepError(
+                    op.kind, op, "the score laws take each operand's positions at one law; this operand's "
+                                 f"per-position variance differs across positions ({variance.round(3).tolist()}): "
+                                 "a part with another law, such as a constant token")
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
 
@@ -223,20 +230,17 @@ class Contract(Primitive):
             if rows is None:            # no softmax row moments (linear attention, a soft-capped score, ...)
                 if queries != keys:
                     raise UnsupportedFirstStepError(
-                        op.kind, op, f"independent score rows with {queries} queries and {keys} keys: the key columns' mean "
-                                     "square is not derived for unequal extents")
+                        op.kind, op, f"independent score rows with {queries} queries and {keys} keys: without "
+                                     "softmax row moments the score gradient does not record which queries see "
+                                     "each key, so the key gradient's per-key profile is not derived")
                 sc.state(INDEPENDENT_ROWS)
                 return (passed(g, b, query_independent, sizes[0]),
                         replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
             # side against the queries' position covariance Q); no between-sequence part
-            for x in xs:        # the per-position variance the uses carry is equal (catches a constant part of a concat, e.g. an appended key)
-                variance = np.diag(sc.uses_of(x).within)
-                if not np.allclose(variance, variance.mean(), rtol=1e-9, atol=0.0):
-                    raise UnsupportedFirstStepError(
-                        op.kind, op, "the score rows' law needs exchangeable positions: an operand's per-position variance "
-                                     f"differs across positions ({variance.round(3).tolist()}: a part with another law, "
-                                     "such as a constant token)")
+            if rows.visible.shape != (queries, keys):
+                raise ValueError(f"score rows' visibility {rows.visible.shape} against ({queries}, {keys}) "
+                                 "queries and keys")
             sc.state(rows.stated)
             q = sc.uses_of(a).within
             return (through_rows(g, b, rows.query, sizes[0]), through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))

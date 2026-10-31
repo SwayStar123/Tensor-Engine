@@ -280,12 +280,14 @@ def build_score_rows(visible: np.ndarray, score_rms: float, row_energy) -> Score
 def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:
     """The (queries, keys) visible-key matrix of a single-part fixed mask whose every query row sees a key (the score-row
     law, `SCORE_ROWS`); a sink is rejected by `sink_softmax` before."""
+    # reachable only when the other parts carry zero energy (position concat rejects a joint mask over energetic parts)
     if mask.mode == "joint":
         raise UnsupportedFirstStepError(op.kind, op, "scores joined along keys from several parts need each part's score "
                                                      "law (their keys are not exchangeable)")
     if queries != seq_len:
-        raise UnsupportedFirstStepError(op.kind, op, f"the forward moments (`predict`) are taken at the loss length "
-                                                     f"{seq_len}, the queries have {queries} positions")
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"`Attend.predict` and the forward moments take the query count from the loss length "
+                         f"({seq_len}); the {queries} queries have none")
     visible = mask.mask(queries, keys)
     empty = np.flatnonzero(~visible.any(axis=1))
     if empty.size:

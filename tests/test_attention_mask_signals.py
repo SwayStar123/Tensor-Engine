@@ -13,7 +13,7 @@ import pytest
 
 from tensor_engine import ADAM
 
-from tests.step_constants_cases import (ATTENTION_BASE, RMS_MODEL_ERROR, SIGNAL_CASES, SIGNAL_SEEDS, SKEWED_TARGETS,
+from tests.step_constants_cases import (RMS_MODEL_ERROR, SIGNAL_CASES, SIGNAL_SEEDS, SKEWED_TARGETS,
                                    _assert_matches_executed, _assert_shared_matches_executed, _attention_graph,
                                    _executed_passes, _executed_signal_kernels, _predict_case, _query_parts, _rms_ratio,
                                    predict)
@@ -43,8 +43,7 @@ OPEN_T16_VALUE_ACROSS = 0.217       # relative Frobenius distance of W_v's betwe
 
 
 def _parts(name, data, case=None):
-    # W_q's skewed between-sequence part: open, pinned by
-    # `test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term`
+    # open at the skewed law: W_q's between-sequence part (`_query_parts`), at T16 also W_v's (`OPEN_T16_VALUE_ACROSS`)
     if case == "T16" and name == "W_v" and data is SKEWED_TARGETS:
         return ("within",)
     return _query_parts(data) if name == "W_q" else ("within", "across")

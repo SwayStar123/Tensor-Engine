@@ -1133,6 +1133,8 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     softmax_op = next(op for op in attention_ops if op.kind == "softmax")
     contract_op = next(op for op in attention_ops if op.kind == "contract")
     attend_op = next(op for op in attention_ops if op.kind == "attend")
+    # the ops' source-axis handling, on operands of equal per-position variance; the full pipeline rejects appended keys
+    # (`test_multihead_attention_appended_keys_have_no_first_step`)
     sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
     queries, source = Stat(1.0, positions=3), Stat(1.0, positions=keys)
     rows = of(softmax_op).first_step(softmax_op, [queries], None, sc).backward(
@@ -3744,7 +3746,13 @@ def test_window_attention_has_first_step_constants():
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": 8, "length": 1}), {}))
     result = step_constants(model, ADAM, batch=2, seq_len=3)
-    assert SCORE_ROWS in result.stated and result.params
+    assert SCORE_ROWS in result.stated
+    delta = result.params[("proj.weight", 0)].law.delta
+    within = delta.uses.within
+    assert delta.positions == 3 and np.isfinite(within).all()
+    # query 0 sees one key: its softmax row is constant, so no gradient reaches it (unmasked, row 0 carries energy)
+    assert not within[0].any()
+    assert (np.diag(within)[1:] > 0).all()
 
 
 class ManualAttention(nn.Module):
@@ -7555,12 +7563,13 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 def _rejects_appended_keys():
     """The rejection of an appended key position (nn.MultiheadAttention's bias_k / add_zero_attn): its score is not
     exchangeable with the projected keys', so the score rows' i.i.d. law does not hold."""
-    return pytest.raises(NotImplementedError, match=r"score rows' law needs exchangeable positions: an operand's "
-                                                    r"per-position variance differs across positions")
+    return pytest.raises(NotImplementedError, match=r"score laws take each operand's positions at one law; this "
+                                                    r"operand's per-position variance differs across positions")
 
 
+@pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal
 @pytest.mark.parametrize("option", ["zero_attn", "bias_k", "zero_bias_k"])
-def test_multihead_attention_appended_keys_have_no_first_step(option):
+def test_multihead_attention_appended_keys_have_no_first_step(option, zero_readout):
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -7573,6 +7582,8 @@ def test_multihead_attention_appended_keys_have_no_first_step(option):
                 nn.init.zeros_(self.attn.bias_k)
                 nn.init.zeros_(self.attn.bias_v)
             self.head = nn.Linear(width, 5)
+            if zero_readout:
+                nn.init.zeros_(self.head.weight)
 
         def forward(self, q, source):
             return self.head(self.attn(q, source, source, need_weights=False)[0])
