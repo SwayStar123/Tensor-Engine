@@ -283,3 +283,173 @@ Each item gets a fresh reviewer plus the statement review (degenerate witnesses,
   - d_ff ≠ n.
   - Degree > 1 tests.
 - **Fallback if A5 stalls:** a bespoke one-block instance cloned from AttentionAdam (embedding + gains + residual + MLP, any T, ~5k lines). It is mechanical and high-confidence, but it duplicates code against the generality rule. Recommend only if the generic route is blocked by elaboration cost, and say so in the PR.
+
+## A1 interface (frozen)
+Files `formal/TensorEngine/Proofs/AdamNet/Defs.lean`, `Exec.lean`; namespace `TensorEngine.Programs.AdamNet`
+(defs under `Net.`; `open GenX AttentionAdam`). Variables: `{Tag Mat Vec : Type} [Fintype Tag]` (`[Fintype Vec]` for
+the layout, `[Fintype Mat]` for the arrays), `(net : Net Tag Mat Vec)`. Read both files before starting.
+
+### Changes to §3.2 and why
+- `add` became n-ary `sum {k} (es : Fin k → RE)` (sums over positions/heads; matches `rowClose_sum`).
+- `scl` reads a finite list of moment tags: `scl {k} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) e`, σ
+  **pseudo-Lipschitz** (not just continuous): GenPL, JointPL of the ideal program and SCl all need it. Instances pick a
+  σ regular on all of ℝ^k that agrees on the reachable range (RMS norm: `1/√(|m|+εN)`, finite-width ms ≥ 0).
+- Matrix and vector gradients share one form `Outer` (Σ_p l_p r_p): readout `l = row z, r = scl ℓ' (cst 1)`,
+  embedding column `l = row δx₀_p, r = cst x_pc`, gain `l = row δa, r = row x̂` (a product of two rows, which only
+  ever enters through the bounded Lipschitz adS). `vmul v` requires `net.Bdd v` (constant init).
+- The gauge is fixed by the IR (gradients are `mOuterW/(n√n)`, `vOuterW/n`): matrices lr `mlr/√n`, eps
+  `meps/(n√n)`; vectors lr `vlr`, eps `veps/n` (`Net.step`). Engine exponents enter only through T2's data / P1.
+- The layout and the program-side row functions are fixed here (Exec.lean), so A2, A3, A4 run in parallel.
+- The width-n pass computes only matrix-use outputs and moments (`pass`, rank recursion); a row instruction is
+  coordinate-local (`rowVal`) and shared verbatim by the program side (`reR = ev` with program readers). The executed
+  identity is therefore three reader equalities (fb, mom, vpar).
+
+### Defs.lean
+```lean
+inductive RE (Tag Vec) | row (a : Tag) | vpar (v : Vec) | cst (c : ℝ) | sum {k} (es : Fin k → RE Tag Vec)
+  | scl {k} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e) | lip (g : ℝ → ℝ) (e) | bmul (g : ℝ → ℝ) (e e') | vmul (v : Vec) (e)
+RE.eval (u m : Tag → ℝ) (w : Vec → ℝ) : RE Tag Vec → ℝ        -- scl: σ (m ∘ ms) * e;  bmul: g e * e';  vmul: w v * e
+RE.Reads (P : Tag → Prop), RE.Reg (bdd : Vec → Prop)            -- Reg: scl σ PL, lip g Lip, bmul g bounded+Lip, vmul bdd v
+inductive Ins (Tag Mat Vec) | fwd (k : Mat) (e) | bwd (k : Mat) (e) | row (e) | mom (e e')
+structure Outer (Tag Vec) where P : ℕ; l r : Fin P → RE Tag Vec
+structure Net (Tag Mat Vec) [Fintype Tag] where
+  N : AttnNet.Numbering Tag; ins : Tag → Ins Tag Mat Vec; mgrad : Mat → Outer Tag Vec; vgrad : Vec → Outer Tag Vec
+  vinit : Vec → Option ℝ  -- some c: constant; none: iid N(0,1)
+  β₁ β₂ : ℝ; mlr meps : Mat → ℝ; vlr veps : Vec → ℝ
+Net.WF : Prop := ∀ a, (net.ins a).Reads fun b => net.N.rk b < net.N.rk a
+Net.Bdd v := (net.vinit v).isSome
+structure Net.Reg : Prop  -- β₂pos, β₂lt, meps : ∀ k, 0 < meps k, veps, ins : ∀ a, (ins a).Reg Bdd, mgrad, vgrad (Outer.Reg)
+Net.rowVal (fb m : Tag → ℝ) (w : Vec → ℝ) : Tag → ℝ   -- row: eval on earlier rows; fwd/bwd: fb a; mom: 0
+Net.ev fb m w e := e.eval (net.rowVal fb m w) m w
+Net.pass (W : Mat → Fin n → Fin n → ℝ) (w : Vec → Fin n → ℝ) : Tag → (Fin n → ℝ) × ℝ
+Net.fbW W w b : Fin n → ℝ;  Net.momW W w b : ℝ;  Net.reW W w e : Fin n → ℝ
+Net.mOuterW W w k i j := Σ_p reW (l p) i * reW (r p) j;  Net.vOuterW W w v i := Σ_p reW (l p) i * reW (r p) i
+Net.acfg (ε) : AdamMlp.Cfg   -- β₁ β₂ ε of the net
+accUpd (c : AdamMlp.Cfg) (t) (g : ℕ → ℝ) := Σ_(s : Fin t) AdamMlp.adS c fun r : Fin (s+1) => g r
+structure State (Mat Vec) (n) where mat : Mat → MatrixState n n; vec : Vec → MatrixState n 1   -- .W, .w
+Net.initVec g, Net.init W₀ g, Net.step s S (shipped matrixStep per group), Net.run W₀ g : ℕ → State
+```
+Lemmas: `RE.eval_congr`, `Net.rowVal_congr`, `Net.ev_congr` (under WF, reads below rank r), `Net.rowVal_row`,
+`Net.pass_fwd/pass_bwd/pass_mom` (under WF: `pass a = (Ops.linear(T) (1/√n) (W k) (reW W w e), 0)`, `(0, Σ_i reW e i
+* reW e' i / n)`), `Net.pass_row`, `accUpd_congr`; one `example` checks a 3-instruction forward pass against `Ops`.
+
+### Exec.lean
+```lean
+Net.run_W (hn : 0 < n) t k i j : (net.run W₀ g t).W k i j = W₀ k i j - net.mlr k / √n *
+    accUpd (net.acfg (net.meps k)) t fun r => net.mOuterW (net.run W₀ g r).W (net.run W₀ g r).w k i j
+Net.run_w (hn : 0 < n) t v i : (net.run W₀ g t).w v i = net.initVec g v i - net.vlr v *
+    accUpd (net.acfg (net.veps v)) t fun r => net.vOuterW (net.run W₀ g r).W (net.run W₀ g r).w v i
+-- layout: vslot v ∈ [0, |Vec|); slot a t := |Vec| + t|Tag| + N.idx a; K T := |Vec| + (T+1)|Tag|
+Net.lab : ℕ → Option (Tag × ℕ);  lab_slot, lab_vslot, vslot_lt_slot, vslot_lt_K, slot_lt_K (t ≤ T),
+  slot_lt_slot_step (r < t), slot_lt_slot_rk (rk b < rk a)
+-- program row (u z : ℕ → ℝ: G-vars, events by slot)
+Net.fbR u z t b   -- fwd/bwd k: u (slot b t) - mlr k * z (slot b t); else 0
+Net.momR z t b    -- mom: z (slot b t); else 0
+Net.initR u v     -- some c: c; none: u (vslot v)
+Net.vparR u z v t -- = initR u v - vlr v * accUpd (acfg (veps v)) t (vOuterR u z v)   (vparR_eq)
+Net.reR u z t e := net.ev (net.fbR u z t) (net.momR z t) (fun v => net.vparR u z v t) e
+Net.vOuterR u z v t, Net.mOuterR k r u z u' z', Net.kern k t u z u' z' := accUpd (acfg (meps k)) t (mOuterR k · u z u' z')
+Net.phiR u z j    -- matrix use at (a,t): reR u z t e; else 1
+Net.psiR u z j    -- mom (a,t): reR t e * reR t e'; else 0
+Net.oP k := (mgrad k).P;  Net.iA r p, Net.iB r p, Net.iC t P : Fin (t*P + t*P + 1)
+Net.oRow k (tr : Bool) e t u z : Fin (t * oP k + t * oP k + 1) → ℝ  -- own factors (l if ¬tr, r if tr), other, input
+Net.oQ k t x y := accUpd (acfg (meps k)) t (r ↦ Σ_p x (iA r p) * y (iB r p)) * y (iC ..)
+oRow_iA, oRow_iB, oRow_iC;  oQ_fwd : oQ k t (oRow k false e t u z) (oRow k false e t u' z') = kern k t u z u' z' * reR u' z' t e
+                            oQ_bwd : oQ k t (oRow k true e t u' z') (oRow k true e t u z) = kern k t u z u' z' * reR u z t e
+-- arrays
+Net.nMat T := |Mat| + K T + 1;  Net.matIdx T k;  Net.freshIdx T j;  Net.pMat T : ℕ → Fin (nMat T);  Net.pTr : ℕ → Bool
+Net.W0 T Ws k := blk Ws (matIdx T k);  Net.g0 T Ws v := Ops.linear (1/√n) (blk Ws (freshIdx T (vslot v))) (fun _ => 1)
+Net.exRun T Ws t := net.run (net.W0 T Ws) (net.g0 T Ws) t
+```
+
+### A2 (`AdamNet/Prog.lean`, `ExecEq.lean`): define, then prove
+```lean
+def Net.execZ {n} (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ   -- executed events, recursion on e (as AttentionAdam.execZ):
+  -- lab e = some (a,t), ins a = fwd k e₀: i ↦ (Σ_j oQ k t (oRow k false e₀ t (A i) (Z i)) (oRow k false e₀ t (A j) (Z j))) / n
+  -- bwd k e₀: i ↦ (Σ_l oQ k t (oRow k true e₀ t (A i) (Z i)) (oRow k true e₀ t (A l) (Z l))) / n;  mom: (Σ_l psiR (A l) (Z l) e)/n;  else 0
+def Net.Xexec : GenX.InMap := fun a G j => net.phiR (eg (G j)) (fun e => net.execZ (fun i => eg (G i)) e j) a
+abbrev Net.aA T Ws : Fin n → ℕ → ℝ := fun i => eg (GenX.gvarsT (net.pMat T) net.pTr net.Xexec n (net.K T) Ws i)
+abbrev Net.aZ T Ws : Fin n → ℕ → ℝ := fun i e => net.execZ (net.aA T Ws) e i
+theorem Net.aA_col (hwf : net.WF) {j} (hj : j < net.K T) (i) : net.aA T Ws i j = (if net.pTr j then
+    Ops.linearT (1/√n) (blk Ws (net.pMat T j)) (fun l => net.phiR (net.aA T Ws l) (net.aZ T Ws l) j)
+  else Ops.linear (1/√n) (blk Ws (net.pMat T j)) (fun l => net.phiR (net.aA T Ws l) (net.aZ T Ws l) j)) i
+theorem Net.aZ_fwd {a k e₀ t} (h : net.ins a = .fwd k e₀) (i) : net.aZ T Ws i (net.slot a t) = (∑ j, net.oQ k t
+    (net.oRow k false e₀ t (net.aA T Ws i) (net.aZ T Ws i)) (net.oRow k false e₀ t (net.aA T Ws j) (net.aZ T Ws j))) / n
+theorem Net.aZ_bwd (h : net.ins a = .bwd k e₀) (i) : net.aZ T Ws i (net.slot a t) = (∑ l, net.oQ k t
+    (net.oRow k true e₀ t (net.aA T Ws i) (net.aZ T Ws i)) (net.oRow k true e₀ t (net.aA T Ws l) (net.aZ T Ws l))) / n
+theorem Net.aZ_mom (h : net.ins a = .mom e e') (i) :
+    net.aZ T Ws i (net.slot a t) = (∑ l, net.psiR (net.aA T Ws l) (net.aZ T Ws l) (net.slot a t)) / n
+theorem Net.aA_vslot (v i) : net.aA T Ws i (net.vslot v) = net.g0 T Ws v i
+theorem Net.exec_eq (hwf : net.WF) {T t : ℕ} (ht : t ≤ T) {n} (Ws : Idx (net.nMat T) n → ℝ) (i : Fin n) :
+    (∀ b, net.fbW (net.exRun T Ws t).W (net.exRun T Ws t).w b i = net.fbR (net.aA T Ws i) (net.aZ T Ws i) t b) ∧
+    (∀ b, net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w b = net.momR (net.aZ T Ws i) t b) ∧
+    (∀ v, (net.exRun T Ws t).w v i = net.vparR (net.aA T Ws i) (net.aZ T Ws i) v t)
+theorem Net.reW_exRun (hwf) (ht : t ≤ T) Ws e i :
+    net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e i = net.reR (net.aA T Ws i) (net.aZ T Ws i) t e
+```
+Route: causality (`execZ_congr`, `phiR_congr`: slot j reads below j; use the `slot_lt_*` lemmas and `rowVal_congr`),
+then strong induction on t: `run_W`/`run_w` + `oQ_fwd/bwd` + `Prog.act_of_entry`/`actT_of_entry` + `pass_*`.
+
+### A3 (`AdamNet/RowCalc.lean`): `{M K} {A Z A' Z' : GenX.Rows M} {U Zs : (Fin K → ℝ) → ℕ → ℝ}`,
+`(hL : GenX.RowsLLN GenX.GenPL A' Z' U Zs)`
+```lean
+theorem Net.genPL_reR (hreg : net.Reg) (t) {e} (he : e.Reg net.Bdd) : GenPL fun u z => net.reR u z t e
+theorem Net.genPL_vparR (hreg) v t : GenPL fun u z => net.vparR u z v t
+theorem Net.genPL_phiR (hreg) j : GenPL fun u z => net.phiR u z j;   Net.genPL_psiR (hreg) j (same)
+theorem Net.genPL_oRow (hreg) k tr {e} (he : e.Reg net.Bdd) t c : GenPL fun u z => net.oRow k tr e t u z c
+theorem Net.bdd_vparR (hreg) {v} (hv : net.Bdd v) t : ∃ B, ∀ u z, |net.vparR u z v t| ≤ B
+theorem Net.close_vparR (hreg) (hL) v t (hinit : RowClose A Z A' Z' fun u _ => net.initR u v)
+    (hfac : ∀ r < t, ∀ p, RowClose A Z A' Z' (fun u z => net.reR u z r ((net.vgrad v).l p)) ∧
+      RowClose A Z A' Z' (fun u z => net.reR u z r ((net.vgrad v).r p))) :
+    RowClose A Z A' Z' fun u z => net.vparR u z v t        -- bounded Lipschitz adS of products (close_blip_mul)
+theorem Net.close_reR (hreg) (hwf : net.WF) (hL) (t) {r : ℕ}
+    (hfb : ∀ b, net.N.rk b < r → RowClose A Z A' Z' fun u z => net.fbR u z t b)
+    (hmom : ∀ b, net.N.rk b < r → ∃ α α' : InProb.RV M, InProb.SCl α α' ∧
+      (∀ n Ws i, net.momR (Z n Ws i) t b = α n Ws) ∧ ∀ n Ws i, net.momR (Z' n Ws i) t b = α' n Ws)
+    (hw : ∀ v, RowClose A Z A' Z' fun u z => net.vparR u z v t)
+    {e} (he : e.Reg net.Bdd) (hr : e.Reads fun b => net.N.rk b < r) : RowClose A Z A' Z' fun u z => net.reR u z t e
+```
+(`RowClose` = `GenX.RowClose`; GenPL proofs need no WF: the rank guards are static.)
+
+### A4 (`AdamNet/Ideal.lean`, `Consistent.lean`)
+Outer functions: `abbrev Net.OuterFns := Tag → (k : Mat) → (t : ℕ) → (Fin (t * net.oP k) → ℝ) → ℝ` (only k = the
+matrix of tag a is read; indexing by k avoids casts); `Of a k t` is a function of the row's own factors, the first
+`t * oP k` coordinates of `oRow` (`Fin.castAdd 1 (Fin.castAdd (t * oP k) c)`).
+```lean
+def Net.idealZ (Of) (u m : ℕ → ℝ) : ℕ → ℝ   -- use (a,t) of k: Of a k t (own part of oRow k tr e t u (idealZ ..)); mom slot j: m j; else 0
+def Net.idealPhi Of k m u := net.phiR (eg u) (net.idealZ Of (eg u) (eg m)) k;   Net.idealPsi (psiR, same)
+def Net.thStar T Of := GenX.thetaStarG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T) (net.K T)
+def Net.uStar T Of ξ := eg (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.K T) (net.thStar T Of) ξ)
+def Net.mStar T Of : ℕ → ℝ := fun b => GenX.pg (net.thStar T Of) 4 b b
+def Net.zStar T Of ξ := net.idealZ Of (net.uStar T Of ξ) (net.mStar T Of)
+def Net.Consistent T Of : Prop;  def Net.OuterPL Of : Prop := ∀ a k t, ∃ L, PseudoLipschitz (Of a k t) L 0
+def Net.Ostar T : net.OuterFns
+theorem Net.consistent_star T : net.Consistent T (net.Ostar T)
+theorem Net.outerPL_star (hreg) T : net.OuterPL (net.Ostar T)
+theorem Net.jointPL_idealPhi (hreg) (hO : net.OuterPL Of) : GenX.JointPL (net.idealPhi Of);  jointPL_idealPsi (same)
+theorem Net.oQ_regular (hreg) k t : (∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (net.oQ k t) L B) ∧ ∃ B L, 0 ≤ L ∧ Outer.Regular (net.oQ k t) B L
+theorem Net.idealZ_use (hcons : net.Consistent T Of) {a t k e tr} (ht : t ≤ T) (h : a is a use of k on e, tr = transposed) (u m) :
+    net.idealZ Of u m (net.slot a t) = Outer.outerLim (stdPi (net.K T))
+      (fun ξ => net.oRow k tr e t (net.uStar T Of ξ) (net.zStar T Of ξ)) (net.oQ k t) (net.oRow k tr e t u (net.idealZ Of u m))
+```
+(the last is exactly `RowsLLN.outer_close`'s `hI`; mirror AttentionAdam.Ideal / Consistent / OuterForms / PL.)
+
+### A5 (`AdamNet/Close.lean`, `Limit.lean`)
+```lean
+theorem Net.mom_limit (hreg : net.Reg) (hwf : net.WF) {T t : ℕ} (ht : t ≤ T) (a : Tag) :
+    InProb.ToConst (M := net.nMat T) (fun n Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
+      (net.momR (net.mStar T (net.Ostar T)) t a)
+theorem Net.avg_limit (hreg) (hwf) {T D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    InProb.ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, f fun d => net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
+      (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
+        ∂(stdPi (net.K T)))
+```
+(C1 = `mom_limit`; C2 = `avg_limit`, a field is any regular RE, e.g. `.row a`, `.vpar v`; C3 (A6) is the own update
+`(1/n) Σ_j kern …` average, read off `oQ`.) Route: `Good B` over slots (columns, events, moments below B), `good_succ`
+by slot kind (placeholder/G-var via `GenX.rows_close`; use event via `outer_close` + `oQ_regular` + `idealZ_use`;
+moment via `avg_mul_close` + `toConst_avgI`), A3 for the row functions, A2 to transfer.
+
+T2 builds `tfNet c : Net Tag MatId VecId` (numbering by `AttnNet.Numbering.ofKey`), `tfNet_wf : (tfNet c).WF`,
+`tfNet_reg : Reg c → (tfNet c).Reg`; T3 equates the Ops network with `pass` via `pass_*` / `rowVal_row`.

@@ -9,7 +9,8 @@
    Row functions of one program row (G-vars u, events z): a matrix use at step t is its G-var minus lr times its event
    (`fbR`: W_t e/√n = W_0 e/√n − η (1/n) Σ_j U_ij e_j, U the accumulated Adam update `kern`), a moment is its event
    (`momR`), a vector parameter is its init minus its accumulated Adam update (`vparR`), and every row expression is
-   `Net.ev` of these (`reR`). The executed run (`exRun`) starts from the program's matrices (`W0`) and placeholder
+   `Net.ev` of these (`reR`). An outer event of a use of matrix k is (1/n) Σ_j oQ(R_i, R_j) of the outer rows R
+   (`oRow`: own factors, other factors, input), oQ = `kern` times the input (`oQ_fwd`, `oQ_bwd`). The executed run (`exRun`) starts from the program's matrices (`W0`) and placeholder
    G-vars (`g0`); its weights have the entry form W_t = W_0 − lr Σ_s adS(history) (`run_W`, `run_w`). -/
 import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AttentionAdam.Step
@@ -192,7 +193,7 @@ lemma vparR_eq (v : Vec) (t : ℕ) :
     net.vparR u z v t = net.initR u v - net.vlr v * accUpd (net.acfg (net.veps v)) t (net.vOuterR u z v) := by
   rw [vparR]
   congr 2
-  exact accUpd_congr _ fun r hr => by simp only [hr, ↓reduceDIte]; rfl
+  exact accUpd_congr _ fun r hr => by simp only [hr, ↓reduceDIte, vOuterR, reR]
 
 /-- The input of slot j: the expression of a matrix use at its step, 1 for the placeholders. -/
 def phiR (j : ℕ) : ℝ :=
@@ -220,6 +221,71 @@ def mOuterR (k : Mat) (r : ℕ) (u z u' z' : ℕ → ℝ) : ℝ :=
 /-- The accumulated Adam update of entry (i, j) of matrix k after t steps. -/
 def kern (k : Mat) (t : ℕ) (u z u' z' : ℕ → ℝ) : ℝ :=
   accUpd (net.acfg (net.meps k)) t fun r => net.mOuterR k r u z u' z'
+
+/-! ### Outer events: an event of a use of matrix k at step t is (1/n) Σ_j oQ(R_i, R_j) of the rows R = `oRow` -/
+
+/-- The number of outer products of matrix k's gradient. -/
+abbrev oP (k : Mat) : ℕ := (net.mgrad k).P
+
+/-- The outer-row coordinates: own factor (r, p), other factor (r, p), current input. -/
+def iA {t P : ℕ} (r : Fin t) (p : Fin P) : Fin (t * P + t * P + 1) :=
+  Fin.castAdd 1 (Fin.castAdd (t * P) (finProdFinEquiv (r, p)))
+def iB {t P : ℕ} (r : Fin t) (p : Fin P) : Fin (t * P + t * P + 1) :=
+  Fin.castAdd 1 (Fin.natAdd (t * P) (finProdFinEquiv (r, p)))
+def iC (t P : ℕ) : Fin (t * P + t * P + 1) := Fin.last _
+
+/-- The outer row of a use of matrix k on e at step t: the row's own factors at the steps r < t (left forward, right
+    transposed), its other factors, its input. -/
+def oRow (k : Mat) (tr : Bool) (e : RE Tag Vec) (t : ℕ) (u z : ℕ → ℝ) :
+    Fin (t * net.oP k + t * net.oP k + 1) → ℝ :=
+  let fac : Bool → Fin (t * net.oP k) → ℝ := fun left c =>
+    net.reR u z (finProdFinEquiv.symm c).1 (if left then (net.mgrad k).l (finProdFinEquiv.symm c).2
+      else (net.mgrad k).r (finProdFinEquiv.symm c).2)
+  Fin.append (Fin.append (fac !tr) (fac tr)) fun _ => net.reR u z t e
+
+/-- The outer kernel: the accumulated Adam update of the entry, own ⊙ other factors, times the input. -/
+def oQ (k : Mat) (t : ℕ) (x y : Fin (t * net.oP k + t * net.oP k + 1) → ℝ) : ℝ :=
+  accUpd (net.acfg (net.meps k)) t (fun r => if h : r < t then ∑ p, x (iA ⟨r, h⟩ p) * y (iB ⟨r, h⟩ p) else 0) *
+    y (iC t (net.oP k))
+
+section OuterRow
+
+variable {net} (k : Mat) (e : RE Tag Vec) (t : ℕ) (u z : ℕ → ℝ)
+
+lemma oRow_iA (tr : Bool) (r : Fin t) (p : Fin (net.oP k)) :
+    net.oRow k tr e t u z (iA r p) = net.reR u z r (if tr then (net.mgrad k).r p else (net.mgrad k).l p) := by
+  simp only [oRow, iA, Fin.append_left, Equiv.symm_apply_apply]
+  cases tr <;> rfl
+
+lemma oRow_iB (tr : Bool) (r : Fin t) (p : Fin (net.oP k)) :
+    net.oRow k tr e t u z (iB r p) = net.reR u z r (if tr then (net.mgrad k).l p else (net.mgrad k).r p) := by
+  simp only [oRow, iB, Fin.append_left, Fin.append_right, Equiv.symm_apply_apply]
+
+lemma oRow_iC (tr : Bool) : net.oRow k tr e t u z (iC t (net.oP k)) = net.reR u z t e := by
+  have : iC t (net.oP k) = Fin.natAdd (t * net.oP k + t * net.oP k) (0 : Fin 1) := rfl
+  rw [this]
+  simp only [oRow, Fin.append_right]
+
+variable (u' z' : ℕ → ℝ)
+
+/-- A forward use: row i = (u, z) is the left factor of the entry, row j = (u', z') the input. -/
+lemma oQ_fwd : net.oQ k t (net.oRow k false e t u z) (net.oRow k false e t u' z') =
+    net.kern k t u z u' z' * net.reR u' z' t e := by
+  rw [oQ, oRow_iC, kern]
+  congr 1
+  exact accUpd_congr _ fun r hr => by simp only [hr, ↓reduceDIte, oRow_iA, oRow_iB, Bool.false_eq_true, ↓reduceIte,
+    mOuterR]
+
+/-- A transposed use: row j = (u', z') is the right factor of the entry, row i = (u, z) the input. -/
+lemma oQ_bwd : net.oQ k t (net.oRow k true e t u' z') (net.oRow k true e t u z) =
+    net.kern k t u z u' z' * net.reR u z t e := by
+  rw [oQ, oRow_iC, kern]
+  congr 1
+  refine accUpd_congr _ fun r hr => ?_
+  simp only [hr, ↓reduceDIte, oRow_iA, oRow_iB, ↓reduceIte, mOuterR]
+  exact Finset.sum_congr rfl fun p _ => mul_comm _ _
+
+end OuterRow
 
 variable [Fintype Mat]
 

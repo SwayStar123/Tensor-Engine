@@ -4,9 +4,9 @@
    dependencies (`Net.WF`); the same instructions run at every step. An instruction is a use of an n x n matrix
    (W e/√n or Wᵀ e/√n), a named row, or a moment ⟨e, e'⟩_n, where e, e' are row expressions (`RE`). Backward rows are
    n times the network's signals, so every row is Θ(1). The gradient of a matrix is Σ_p l_p ⊗ r_p/(n√n), that of a
-   vector parameter (embedding column, readout column, norm gain) Σ_p l_p ⊙ r_p/n. With the Lean gauge's rates
-   (matrices lr η/√n, eps ε/(n√n); vectors lr η, eps ε/n) the shipped Adam (`matrixStep`, bias corrected, ε outside
-   the root) moves every parameter by Θ(1) of its scale (`Net.run`). -/
+   vector parameter (embedding column, readout column, norm gain) Σ_p l_p ⊙ r_p/n. Every group takes one shipped Adam
+   step per t (`matrixStep`: bias corrected, ε outside the root) at the Lean gauge's rates: matrices lr η/√n, eps
+   ε/(n√n); vectors lr η, eps ε/n (`Net.run`). -/
 import TensorEngine.Proofs.AttentionAdam.MatrixInvariant
 import TensorEngine.Proofs.AttentionLimit.LinProg
 
@@ -258,7 +258,7 @@ lemma pass_x {e : RE Tag Vec} (he : e.Reads fun b => net.N.rk b < net.N.rk a) (i
     net.ev (fun b => (if _h : net.N.rk b < net.N.rk a then (net.pass W w b).1 else 0) i)
       (fun b => if _h : net.N.rk b < net.N.rk a then (net.pass W w b).2 else 0) (fun v => w v i) e =
       net.reW W w e i :=
-  ev_congr hwf _ (fun b hb => by simp only [hb, ↓reduceDIte]; rfl) (fun b hb => by simp only [hb, ↓reduceDIte]; rfl) he
+  ev_congr hwf _ (fun b hb => by simp only [hb, ↓reduceDIte, fbW]) (fun b hb => by simp only [hb, ↓reduceDIte, momW]) he
 
 lemma pass_fwd {k : Mat} {e : RE Tag Vec} (h : net.ins a = .fwd k e) :
     net.pass W w a = (Ops.linear (1 / Real.sqrt n) (W k) (net.reW W w e), 0) := by
