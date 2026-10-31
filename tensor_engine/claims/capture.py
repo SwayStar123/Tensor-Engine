@@ -101,12 +101,12 @@ KEY_POSITION_NULL = Claim(
              "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
              "operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``"),
     statement=("Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and "
-               "`Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score "
-               "shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by "
-               "a rule): for keys k_j = x_j W the key projection's gradient through the softmax backward annihilates "
-               "every input direction v with x_j . v the same at every position. That chain is linear -> contract -> "
-               "softmax only; the engine's composition also passes through reshape, scale, add and bias ops, which "
-               "it does not cover."),
+               "`Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a "
+               "row-constant score shift (`contract_key_shift`). End to end "
+               "(`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W the key "
+               "projection's gradient through the softmax backward annihilates every input direction v with x_j . v "
+               "the same at every position. That chain is linear -> contract -> softmax only; the engine's composition "
+               "also passes through reshape, scale, add and bias ops, which it does not cover."),
     terms=(),
     facts={"causal_softmax_shift_invariant": _CAUSAL_SHIFT, "softmax_shift_invariant": _SHIFT,
            "contract_key_shift": _CONTRACT_SHIFT,

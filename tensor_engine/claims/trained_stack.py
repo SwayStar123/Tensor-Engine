@@ -212,14 +212,14 @@ _GAIN = (
 
 _GAIN_REL = (
     "RELATION TO THE ENGINE'S GAIN GRAPH (`prenorm_mlp_stack(gain=True, final_gain=True)`, "
-    "`tests/test_claims_trained_gain.py`): vs[i] bounds tensor i of the ABSORBED network (x, W_e, stream, ln, W_a, act, "
-    "W_b, res, ln_f, W_out; ln and ln_f WITHOUT the gain, W_a and W_out with it absorbed). The engine's gain-graph "
-    "evaluation has vs's forward scales and prop channels and the gain-free total changes, and is larger exactly where "
-    "the absorbed channel is 0: the shared channels of ln and ln_f and the local ones of W_a, act and W_out (the engine "
-    "puts the gain's own change in the norm's shared channel, the absorbed model in the next layer's shared one). So "
-    "its numbers are upper bounds for the absorbed network's channels; the gain network's own decomposition (the gained "
-    "output g * u, its shared / local split at W_a, act, W_out) is not bounded. The gains' learning rates are width^0 "
-    "depth^0 (alpha = 1) / depth^-1/2 (alpha = 1/2), final gain 1: the hypotheses here. ")
+    "`tests/test_claims_trained_gain.py`): vs[i] bounds tensor i of the ABSORBED network (x, W_e, stream, ln, W_a, "
+    "act, W_b, res, ln_f, W_out; ln and ln_f WITHOUT the gain, W_a and W_out with it absorbed). The engine's "
+    "gain-graph evaluation has vs's forward scales and prop channels and the gain-free total changes, and is larger "
+    "exactly where the absorbed channel is 0: the shared channels of ln and ln_f and the local ones of W_a, act and "
+    "W_out (the engine puts the gain's own change in the norm's shared channel, the absorbed model in the next layer's "
+    "shared one). So its numbers are upper bounds for the absorbed network's channels; the gain network's own "
+    "decomposition (the gained output g * u, its shared / local split at W_a, act, W_out) is not bounded. The gains' "
+    "learning rates are width^0 depth^0 (alpha = 1) / depth^-1/2 (alpha = 1/2), final gain 1: the hypotheses here. ")
 
 _GAIN_NOTCOV = (
     "Not covered: the gain's second-order cross terms (the model drops them); gains trained by Muon or by SGD (vectors are "
@@ -247,8 +247,9 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
                "scales (as `prenorm_adam_trained_alpha_one`) and ANY gain histories in Adam's step form with the gains' "
                "learning-rate scales, every tensor's and channel change's truncated expected mean square of the absorbed "
                "network is at most a constant times N^(2 e) for the exponent e of the model's evaluation of the "
-               "gain-free graph (`EvaluatesTo 1 PreNorm.ops`), which the differential test checks equal to the engine's "
-               "evaluation of the gain-free graph, and E fails with probability at most the union bound. No orthogonality hypothesis. " + _GAIN_REL + _SCOPE + _GAIN_NOTCOV),
+               "gain-free graph (`EvaluatesTo 1 PreNorm.ops`), which the differential test checks equal to the "
+               "engine's evaluation of the gain-free graph, and E fails with probability at most the union bound. No "
+               "orthogonality hypothesis. " + _GAIN_REL + _SCOPE + _GAIN_NOTCOV),
     terms=(),
     lean_identity=_binders(_GBIND.format(us="0"), "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _ONE_ABS,
 )

@@ -263,9 +263,10 @@ MUON_RANK_CAP = Claim(
                f"{NEWTON_SCHULZ_BAND.value('growth')}-fold per step (`newton_schulz_band` (2)) but need not reach "
                "the band, and the effective rank can be smaller than min(R, m, n) (the `orthogonal_flat_spectrum` "
                "assumption). (3) The eigendecomposition in (2) exists for every g, wide or tall (spectral "
-               "theorem on XᵀX for m ≤ n, on X Xᵀ for n < m), so the hypotheses of (2) are not vacuous. NOT shown: that R is the "
-               "hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), the momentum "
-               "horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about training dynamics."),
+               "theorem on XᵀX for m ≤ n, on X Xᵀ for n < m), so the hypotheses of (2) are not vacuous. NOT shown: "
+               "that R is the hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), "
+               "the momentum horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about "
+               "training dynamics."),
     terms=(),
     constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI)),
     lean_identity=_l("""

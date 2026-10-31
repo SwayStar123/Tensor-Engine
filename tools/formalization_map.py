@@ -37,8 +37,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
 use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
-such a root, or decomposes, through the theorems of its own area it applies, into theorems that are
-(`use_category`).
+such a root, or decomposes, through the theorems of its own area it applies (seen through its area's definitions,
+such as a hypothesis bundle built from lemmas), into theorems that are (`use_category`).
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -526,7 +526,8 @@ def use_category(claim, area: str, category: str, uses: Uses, generated=None) ->
     theorems. A theorem used by roots of better engine bridges (other than itself, so a claim is never credited for
     what it uses) counts for the best of them. Any other counts for the worst credit of the theorems of the claim's
     area its proof applies, looked through at any depth (a `_holds` theorem may wrap its area's lemmas in several
-    layers); one applying none counts for nothing, so every piece of the proof must be used. Shared infrastructure
+    layers, or in a definition: the dump sees through the area's definitions to the theorems their values apply);
+    one applying none counts for nothing, so every piece of the proof must be used. Shared infrastructure
     (exponent algebra, op bridges) lies outside the area and carries no credit. Only generated modules take the
     certificate bridge (`line_categories`)."""
     generated = is_generated if generated is None else generated
@@ -715,9 +716,9 @@ def report(deps_file: Path | None = None) -> str:
     out += ["### Claims by bridge", "",
             "Every claim's category (the bridge its `_holds` theorems count for). *(via use)*: the claim's own "
             "category (who reads it, or its statement) is worse, but every theorem of the claim is used by roots of "
-            "that bridge (other than itself), or decomposes, through the theorems of its area its proof applies, into "
-            "theorems that are; so it verifies part of those roots' engine computation. `cited` and `research` claims "
-            "are proved but nothing in the engine executes them.", ""]
+            "that bridge (other than itself), or decomposes, through the theorems of its area its proof applies "
+            "(through its area's definitions too), into theorems that are; so it verifies part of those roots' engine "
+            "computation. `cited` and `research` claims are proved but nothing in the engine executes them.", ""]
     by_cat: dict[str, list[str]] = defaultdict(list)
     for area, module in AREAS.items():
         for c in module.CLAIMS:

@@ -261,3 +261,36 @@ def test_lean_dump_classifies_statements_and_credits_theorems_from_their_users(t
     assert uses.theorems[used][2] == ["user"] and uses.theorems[user][2] == []
     assert uses.applies[user] == {used}
     assert reader in uses.theorems and reader not in uses.applies       # reading a hypothesis field applies nothing
+
+
+@pytest.mark.lean
+def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_are_used(tmp_path):
+    import os
+    import subprocess
+    from types import SimpleNamespace
+
+    name = "TensorEngine.Rules.{}".format
+    module = "TensorEngine.Proofs.RuleCheck.ClassifierFixtures"
+    roots = tmp_path / "roots.txt"
+    areas = tmp_path / "areas.txt"
+    dump = tmp_path / "deps.txt"
+    roots.write_text("".join(f"{group} {name(n)} Fixtures\n" for group, n in (
+        ("research", "classifier_holds_used"), ("research", "classifier_holds_unused"),
+        ("rule_model", "classifier_uses_step"), ("rule_model", "classifier_uses_lemma"))), encoding="utf-8")
+    areas.write_text(f"{module} Fixtures\n", encoding="utf-8")
+    build = lake("build", "TensorEngine")
+    assert build.returncode == 0, failure(build)
+    subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")], cwd=fm.FORMAL, check=True,
+                   env=os.environ | {"TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas)},
+                   capture_output=True, text=True)
+    uses = fm.read_uses(dump, {module: "Fixtures"})
+    # the walk sees through the area's definitions to the theorems their values apply
+    assert uses.applies[name("classifier_holds_unused")] == {name("classifier_lemma_unused"), name("classifier_step")}
+    assert uses.applies[name("classifier_uses_lemma")] == {name("classifier_lemma_used")}
+    assert name("classifier_build_unused") not in uses.theorems
+
+    def bridge(holds):
+        claim = SimpleNamespace(used_by="nothing", theorems=lambda: [f"Rules.{holds}"])
+        return fm.claim_bridge(claim, "Fixtures", set(), set(), uses)
+    assert bridge("classifier_holds_used") == ("rule model", True)
+    assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it
