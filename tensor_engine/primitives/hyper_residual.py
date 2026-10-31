@@ -11,7 +11,7 @@ from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import ALL, Primitive, mix, passes, rescaled
+from .base import ALL, DepthShare, Primitive, mix, passes, rescaled
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -170,6 +170,30 @@ class HyperResidual(Primitive):
         # keeps the incoming channel; the mixing's own change is the grown map
         acted = rules.parameter_dx_terms(ctx, through, mixes, decorrelates=False)
         return rules._keep(*writes, *acted)
+
+    def depth_share(self, op, derivation):
+        """The L writes ``scale * c b`` summed as the rules sum them. Per step the delta rule's writes term
+        (claims.MUL_DELTA) coherently, a bound given the per-block changes (claims.RESIDUAL_DEPTH_SUMS (2)); the
+        mixing's change transports the stream and writes nothing. At init the forward rule's depth bound
+        (claims.HYPER_DEPTH_BOUND: orthogonal across blocks, stated `FIXED_MIXING`), which derives none for the same
+        write in every block."""
+        stream, _, write, branch = op.inputs
+        forward, delta, depth = derivation.forward, derivation.delta, op.attrs["depth"]
+        factor = op.factor if op.factor is not None else derivation.factors[op.output.name]
+        moved = rules._product_delta(forward[write.name], delta[write.name], forward[branch.name], delta[branch.name],
+                                     factor)
+        each_change = mono_max(moved) if moved else None
+        change = None if each_change is None else each_change + rules.aligned_gain(depth, Coherence.ALIGNED)
+        each = factor + forward[write.name] + forward[branch.name]
+        bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+        if rules.stream_depth_tied(op, derivation.assumptions):
+            return DepthShare(stream, (write, branch), each, each_change, None, change,
+                              "not derived: claims.HYPER_DEPTH_BOUND reads the writes orthogonal across blocks, which "
+                              "the same write in every block is not, and no rule sums them coherently", bound)
+        (gap,) = HYPER_DEPTH_BOUND.exponent(factor=factor, depth=depth, write=forward[write.name],
+                                            branch=forward[branch.name], stream=forward[stream.name])
+        return DepthShare(stream, (write, branch), each, each_change, gap + forward[stream.name], change,
+                          "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND", bound)
 
     @staticmethod
     def _mixed(op, d_mixing, deviations, means, sources):

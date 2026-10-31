@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — Writes identical in every block add coherently
+
+The residual's init rule read the L blocks' writes as a CLT sum (√L) unless every weight of the block is shared across
+depth. A write built from nothing that differs across blocks (not the stream; no per-block parameter, buffer or noise
+draw), e.g. the same input normalised and added by every block, or projected by one depth-tied matrix, is one vector L
+times: a coherent sum, L (claims.RESIDUAL_DEPTH_SUMS (2), attained). `roles.identical_writes` now derives this per
+stream update, and `Assumptions.depth_tied` includes those updates: at a residual factor L^-1/2 such a stack has no
+stable parameterization (the writes grow as L^½ against the stream), which the CLT reading accepted. Each block's own
+projection of the same input stays a CLT sum. No zoo model has such a write (the derivation golden is unchanged).
+Open: `hyper_residual`'s forward bound (claims.HYPER_DEPTH_BOUND) reads the writes orthogonal across blocks even when
+they are the same (tied blocks or identical writes), so no init depth sum is derived there.
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence

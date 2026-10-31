@@ -178,15 +178,17 @@ class MixingBound:
 
 @dataclass(frozen=True)
 class DepthShare:
-    """What a stream update's L blocks write into the stream (`Primitive.depth_share`): one block writes ``factor``
-    times ``write``; ``init`` and ``change`` are the L writes summed at init and per step (None: no change)."""
-    stream: Tensor          # the stream the op updates
-    write: Tensor           # what one block writes into it, before the factor
-    factor: Mono
-    init: Mono
+    """What a stream update's L blocks write into the stream (`Primitive.depth_share`): one block's write, built from
+    ``writes``, is ``each`` at init and changes by ``each_change`` per step; ``init`` and ``change`` are the L writes
+    summed. A change None: no change; ``init`` None: not derived, ``init_reading`` says what is missing."""
+    stream: Tensor                  # the stream the op updates
+    writes: tuple[Tensor, ...]      # what one block's write is built from (besides the stream)
+    each: Mono
+    each_change: Mono | None
+    init: Mono | None
     change: Mono | None
-    init_reading: str       # the hypothesis the init sum rests on
-    change_reading: str     # the bound the change sum is
+    init_reading: str               # the hypothesis the init sum rests on
+    change_reading: str             # the bound the change sum is
 
 
 class Primitive:
@@ -407,10 +409,10 @@ class Primitive:
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
         raise NotImplementedError(f"{self.kind} does not start a stream")
 
-    def depth_share(self, op: Op, derivation) -> DepthShare | str:
-        """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth from ``derivation``'s
-        scales, or why that is not derived."""
-        return f"no rule of {self.kind} sums its blocks' writes over depth"
+    def depth_share(self, op: Op, derivation) -> DepthShare:
+        """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
+        from ``derivation``'s scales."""
+        raise NotImplementedError(f"{self.kind} is not a stream update")
 
     def keeps_entries(self, op: Op) -> bool:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to

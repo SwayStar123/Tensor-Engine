@@ -13,9 +13,10 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 """
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives import of
 from tests.patching import patch_depth_coherence
 
 HALF = Mono.of(depth="-1/2")
@@ -113,6 +114,54 @@ def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
     assert tied.factors == untied.factors
     stated = [s for s in tied.stated if s.name == "depth-tied blocks"]
     assert len(stated) == 1 and "mid" in stated[0].statement and "enc" not in stated[0].statement
+
+
+def _added_every_block(write: str, scale: Mono) -> Graph:
+    """A pre-norm MLP stream whose every block also adds, at the fixed ``scale``, a write built from the input ``c``:
+    "free" its parameter-free RMS norm, "tied" or "per block" a projection of it shared across depth or each block's
+    own."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(g.linear(g.norm(h, "ln"), d, "W_a"), "relu", name="act"), d, "W_b"), "res_mlp")
+    c = g.input("c", d if write == "free" else g.dim("cond"), encoding="dense")
+    h = g.residual(h, g.norm(c, "c_norm", gain=False) if write == "free" else g.linear(c, d, "W_c"), "res_c",
+                   scale=scale)
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    if write == "tied":
+        g.tie_depth("W_c")
+    return g
+
+
+@pytest.mark.parametrize("write", ["free", "tied"])
+def test_writes_identical_in_every_block_add_coherently(write):
+    """A write built from nothing that differs across blocks (no stream, no per-block parameter) is the same vector in
+    every block: derived as depth-tied with no weight tie on the stream, it sums coherently, L. At the factor L^-1 the
+    L writes are Theta(1) of the stream at init (`depth_share`); at L^-1/2 they would outgrow it (L^1/2), which the
+    forward rule's bound rejects."""
+    g = _added_every_block(write, Mono.of(depth=-1))
+    assert roles.identical_writes(g) == ["res_c"] and roles.depth_tied_streams(g) == []
+    d = derive_for(g, ADAM)
+    assert d.assumptions.depth_tied == ("res_c",)
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (share.init - d.forward["stream"], share.init_reading) == (Mono(), "coherent: the same write in every block")
+    with pytest.raises(DerivationError, match="no stable parameterization"):
+        derive_for(_added_every_block(write, HALF), ADAM)
+
+
+def test_per_block_writes_of_the_same_input_stay_a_clt_sum():
+    """The silent twin: each block's own random projection of the same input writes independent vectors, a CLT sum:
+    L^-1/2 of the stream at L^-1, and L^-1/2 is stable."""
+    g = _added_every_block("per block", Mono.of(depth=-1))
+    assert roles.identical_writes(g) == []
+    d = derive_for(g, ADAM)
+    assert d.assumptions.depth_tied == ()
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (share.init - d.forward["stream"], share.init_reading) == (
+        HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+    assert derive_for(_added_every_block("per block", HALF), ADAM).issues == []
 
 
 def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():

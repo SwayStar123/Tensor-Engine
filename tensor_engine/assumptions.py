@@ -434,11 +434,12 @@ class Assumptions:
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`
         (R follows each use's hard per-step outer-product count; correlation does not affect this bound).
-    depth_tied: output names of the residual ops whose block has the SAME weights at every layer
-        (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal transformer). Their layers' Jacobians
-        coincide and their inputs are near-identical, so the L branch outputs, the propagated changes and the tied
-        weights' gradient contributions all add coherently (L), not as a random sum (sqrt L). None (default):
-        derived per stream from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
+    depth_tied: output names of the stream updates whose L writes are the same vector: those whose block has the SAME
+        weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal transformer;
+        their layers' Jacobians coincide and their inputs are near-identical), and those whose write is built from
+        nothing that differs across blocks (`roles.identical_writes`). The L branch outputs, the propagated changes and
+        the tied weights' gradient contributions all add coherently (L), not as a random sum (sqrt L). None (default):
+        derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds

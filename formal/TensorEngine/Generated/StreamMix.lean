@@ -221,7 +221,7 @@ def column_substochastic_transport_scaling : Prop :=
 
 /-- With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2 (orthogonal across blocks, each transported without expansion: `column_substochastic_transport`), the writes' share of the stream's second moment is at most n L (c L^-alpha)^2 s0^2 = n L^(1 - 2 alpha) c^2 s0^2: for alpha >= 1/2 and L >= 1 it is <= n c^2 s0^2 (bounded uniformly in depth), and for alpha < 1/2 and c s0 != 0 the bound L (c L^-alpha)^2 s0^2 exceeds every constant from some depth on. Real arithmetic. The reading is the gap of the rule's constraint: factor + depth/2 + write + branch - stream <= 0 (the stream is not dominated by the writes).
     Used by: the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over depth stay within the stream's scale).
-    Read by (generated): primitives.hyper_residual.HyperResidual.forward. -/
+    Read by (generated): primitives.hyper_residual.HyperResidual.forward, primitives.hyper_residual.HyperResidual.depth_share. -/
 def hyper_depth_bound_identity : Prop :=
   (∀ (L : ℕ) (c α s : ℝ), 1 ≤ L → 1 / 2 ≤ α →
       (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2) ≤ c ^ 2 * s ^ 2) ∧

@@ -13,12 +13,13 @@ later read of the stack, `solve._repeated_reads`, reaching this op through the s
 from __future__ import annotations
 
 from .. import provenance, rules
+from ..assumptions import Coherence
 from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive
+from .base import DepthShare, Primitive
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start
 
@@ -72,6 +73,21 @@ class DepthPush(Gather, Primitive):
         tied = rules.stream_depth_tied(op, ctx.assumptions)
         gains = rules.sum_gains(depth, rules.depth_coherence(ctx.channel, tied))
         return rules._keep(dxs[0], *(rules._sum(dxs[1], gain, weight) for gain in gains))
+
+    def depth_share(self, op, derivation):
+        """The n blocks' entries as the rules hold them. At init side by side, no sum: each entry is its own slot of
+        the stack, whose scale is its entries' (the forward rule); per step the delta rule's uniform mixture, each
+        entry's change 1/n of it (claims.DEPTHMIX_UNIFORM_WEIGHTS) summed coherently (claims.RESIDUAL_DEPTH_SUMS (2)).
+        Both are one entry's share whatever the depth: a push cannot fade with depth, only with its entry."""
+        stack, entry = op.inputs
+        each, each_change = derivation.forward[entry.name], derivation.delta[entry.name]
+        depth = stack_start(stack).attrs["depth"]
+        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)
+        change = None if each_change is None else each_change + weight + rules.aligned_gain(depth, Coherence.ALIGNED)
+        return DepthShare(stack, (entry,), each, each_change, each, change,
+                          "no sum: each entry its own slot of the stack, the forward rule",
+                          "the uniform mixture's change, each entry 1/n summed coherently, "
+                          "claims.DEPTHMIX_UNIFORM_WEIGHTS and claims.RESIDUAL_DEPTH_SUMS (2)")
 
     def backward(self, op, xs, g, p, factor, a):
         return [g, g]                       # the stack's gradient, and the new entry's (an entry's: the stack's)
