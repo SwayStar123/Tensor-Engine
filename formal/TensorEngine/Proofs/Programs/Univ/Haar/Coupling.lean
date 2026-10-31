@@ -208,13 +208,15 @@ lemma measurable_gsDefect (c : ℝ) : Measurable fun p : Pair => gsDefect c p.1 
 
 end Measurable
 
+lemma measurable_couple_left : Measurable fun A : Matrix (Fin n) (Fin n) ℝ => couple A X := by
+  have h1 := measurable_couple (n := n) (K := K)
+  have h2 : Measurable fun A : Matrix (Fin n) (Fin n) ℝ => (A, X) := measurable_id.prodMk measurable_const
+  have h3 := h1.comp h2
+  exact h3
+
 /-- **The coupled matrix is Haar.** For any inputs X, the law of `couple A X` under a Gaussian A is `haarLaw n`. -/
 theorem map_couple : (gaussMat n).map (couple · X) = haarLaw n := by
-  have hm : Measurable (couple · X) := by
-    have h1 := measurable_couple (n := n) (K := K)
-    have h2 : Measurable fun A : Matrix (Fin n) (Fin n) ℝ => (A, X) := measurable_id.prodMk measurable_const
-    have h3 := h1.comp h2
-    exact h3
+  have hm := measurable_couple_left X
   refine eq_haarLaw ((ae_map_iff hm.aemeasurable measurableSet_orthogonalGroup).2 ?_) fun U hU => ?_
   · filter_upwards [gramSchmidt_cols_ne_zero_ae n] with A hA
     exact couple_mem_orthogonalGroup X (injective_of_gramSchmidt_ne_zero hA)

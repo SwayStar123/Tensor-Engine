@@ -18,14 +18,14 @@ instance (i : Fin n) : IsProbabilityMeasure (Function.update ν j (Measure.dirac
   · simpa [h] using (inferInstance : IsProbabilityMeasure (ν i))
 
 /-- The product law with coordinate j frozen at 0. -/
-def restLaw : Measure (Fin n → ℝ) := Measure.pi (Function.update ν j (Measure.dirac 0))
+def frozenLaw : Measure (Fin n → ℝ) := Measure.pi (Function.update ν j (Measure.dirac 0))
 
-instance : IsProbabilityMeasure (restLaw ν j) := by
-  unfold restLaw
+instance : IsProbabilityMeasure (frozenLaw ν j) := by
+  unfold frozenLaw
   infer_instance
 
 lemma pi_eq_map_update : Measure.pi ν =
-    ((restLaw ν j).prod (ν j)).map (fun q => Function.update q.1 j q.2) := by
+    ((frozenLaw ν j).prod (ν j)).map (fun q => Function.update q.1 j q.2) := by
   classical
   refine Measure.pi_eq fun s hs => ?_
   have hmeas : Measurable (fun q : (Fin n → ℝ) × ℝ => Function.update q.1 j q.2) :=
@@ -47,7 +47,7 @@ lemma pi_eq_map_update : Measure.pi ν =
       · subst hij
         simpa using h2
       · simpa [hij] using h1 i
-  rw [hpre, Measure.prod_prod, restLaw, Measure.pi_pi]
+  rw [hpre, Measure.prod_prod, frozenLaw, Measure.pi_pi]
   rw [← Finset.mul_prod_erase Finset.univ (fun i => ν i (s i)) (Finset.mem_univ j),
     ← Finset.mul_prod_erase Finset.univ (fun i => (Function.update ν j (Measure.dirac 0)) i
       (Function.update s j Set.univ i)) (Finset.mem_univ j)]
@@ -59,13 +59,13 @@ lemma pi_eq_map_update : Measure.pi ν =
 
 /-- Fubini over the frozen-coordinate law and the j-th law. -/
 lemma split_coord {g : (Fin n → ℝ) → ℝ} (hg : Continuous g) (hint : Integrable g (Measure.pi ν)) :
-    Integrable (fun w => ∫ x, g (Function.update w j x) ∂ν j) (restLaw ν j) ∧
-      ∫ w, g w ∂Measure.pi ν = ∫ w, ∫ x, g (Function.update w j x) ∂ν j ∂restLaw ν j := by
+    Integrable (fun w => ∫ x, g (Function.update w j x) ∂ν j) (frozenLaw ν j) ∧
+      ∫ w, g w ∂Measure.pi ν = ∫ w, ∫ x, g (Function.update w j x) ∂ν j ∂frozenLaw ν j := by
   classical
   have hmeas : Measurable (fun q : (Fin n → ℝ) × ℝ => Function.update q.1 j q.2) := measurable_update'
   rw [pi_eq_map_update ν j] at hint ⊢
   have hI : Integrable (fun q : (Fin n → ℝ) × ℝ => g (Function.update q.1 j q.2))
-      ((restLaw ν j).prod (ν j)) :=
+      ((frozenLaw ν j).prod (ν j)) :=
     (integrable_map_measure hg.aestronglyMeasurable hmeas.aemeasurable).1 hint
   refine ⟨hI.integral_prod_left, ?_⟩
   rw [integral_map hmeas.aemeasurable hg.aestronglyMeasurable, integral_prod _ hI]

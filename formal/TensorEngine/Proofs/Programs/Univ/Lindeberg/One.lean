@@ -57,7 +57,7 @@ lemma integral_taylor2 (h1 : Integrable (fun x : ℝ => x) μ) (h2 : Integrable 
   rw [h, h', integral_const_mul, integral_const_mul]
   simp
 
-lemma integral_split (hf : ContDiff ℝ 3 f) (hM : ∀ t, |iteratedDeriv 3 f t| ≤ M * (1 + |t|) ^ p)
+lemma integral_taylor_split (hf : ContDiff ℝ 3 f) (hM : ∀ t, |iteratedDeriv 3 f t| ≤ M * (1 + |t|) ^ p)
     (h1 : Integrable (fun x : ℝ => x) μ) (h2 : Integrable (fun x : ℝ => x ^ 2) μ)
     (h3 : Integrable (tailWeight p) μ) :
     ∫ x, f x ∂μ = f 0 + iteratedDeriv 1 f 0 * ∫ x, x ∂μ + iteratedDeriv 2 f 0 / 2 * ∫ x, x ^ 2 ∂μ
@@ -82,7 +82,7 @@ theorem swap_one {f : ℝ → ℝ} (hf : ContDiff ℝ 3 f) {M : ℝ} {p : ℕ}
     (h1 : ∫ x, x ∂μ = ∫ x, x ∂ν) (h2 : ∫ x, x ^ 2 ∂μ = ∫ x, x ^ 2 ∂ν) :
     |∫ x, f x ∂μ - ∫ x, f x ∂ν|
       ≤ M / 6 * (∫ x, tailWeight p x ∂μ + ∫ x, tailWeight p x ∂ν) := by
-  rw [integral_split hf hM hμ1 hμ2 hμ3, integral_split hf hM hν1 hν2 hν3, h1, h2]
+  rw [integral_taylor_split hf hM hμ1 hμ2 hμ3, integral_taylor_split hf hM hν1 hν2 hν3, h1, h2]
   have := (abs_sub _ _).trans (add_le_add (abs_integral_remainder_le hf hM hμ3) (abs_integral_remainder_le hf hM hν3))
   convert this using 2
   · ring_nf

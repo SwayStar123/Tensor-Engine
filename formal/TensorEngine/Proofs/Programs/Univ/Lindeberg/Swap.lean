@@ -113,8 +113,8 @@ theorem swap_coord {ψ : (Fin B → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) {C :
   set v := 1 + S with hv
   have hS0 : 0 ≤ S := Finset.sum_nonneg fun _ _ => sq_nonneg _
   have hv1 : 1 ≤ v := by linarith
-  have hρ : restLaw ν₂ j = restLaw ν₁ j := by
-    unfold restLaw
+  have hρ : frozenLaw ν₂ j = frozenLaw ν₁ j := by
+    unfold frozenLaw
     congr 1
     funext i
     by_cases h : i = j
@@ -131,8 +131,8 @@ theorem swap_coord {ψ : (Fin B → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) {C :
   have hν'c : ∀ i, HasSubgaussianMGF id c (Function.update ν₁ j (Measure.dirac 0) i) :=
     hasSubgaussianMGF_update_dirac h₁ j
   obtain ⟨hmomint', hmom⟩ := moment_wsum hν'c p X'
-  have hmomint : Integrable (fun w => (1 + ‖wsum X' w‖) ^ p) (restLaw ν₁ j) := hmomint'
-  have hmom' : ∫ w, (1 + ‖wsum X' w‖) ^ p ∂restLaw ν₁ j ≤ momentConst B p c * v ^ p := by
+  have hmomint : Integrable (fun w => (1 + ‖wsum X' w‖) ^ p) (frozenLaw ν₁ j) := hmomint'
+  have hmom' : ∫ w, (1 + ‖wsum X' w‖) ^ p ∂frozenLaw ν₁ j ≤ momentConst B p c * v ^ p := by
     refine hmom.trans ?_
     have hK : 0 ≤ momentConst B p c := momentConst_nonneg _ _ _
     have := sum_sq_update_le X j
@@ -170,13 +170,13 @@ theorem swap_coord {ψ : (Fin B → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) {C :
       _ = coeff * ((1 + ‖y‖) ^ p + v ^ p) := by
         rw [hcoeff]
         ring
-  have hGint : Integrable (fun w => coeff * ((1 + ‖wsum X' w‖) ^ p + v ^ p)) (restLaw ν₁ j) :=
+  have hGint : Integrable (fun w => coeff * ((1 + ‖wsum X' w‖) ^ p + v ^ p)) (frozenLaw ν₁ j) :=
     (hmomint.add (integrable_const _)).const_mul coeff
   refine (abs_integral_le_integral_abs).trans ((integral_mono_of_nonneg (ae_of_all _ fun w => abs_nonneg _)
     hGint (ae_of_all _ hpoint)).trans ?_)
   rw [integral_const_mul, integral_add hmomint (integrable_const _), integral_const]
   simp only [probReal_univ, one_smul]
-  calc coeff * (∫ w, (1 + ‖wsum X' w‖) ^ p ∂restLaw ν₁ j + v ^ p)
+  calc coeff * (∫ w, (1 + ‖wsum X' w‖) ^ p ∂frozenLaw ν₁ j + v ^ p)
       ≤ coeff * (momentConst B p c * v ^ p + v ^ p) := by gcongr
     _ = _ := by
       rw [hcoeff]
