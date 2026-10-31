@@ -25,7 +25,7 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #54 | 26 | Integration train 4: #42, #39, #45, #35 | lead self-check, then verify + Windows golden + merge |
 | #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
 | #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
-| #46 | 20 | test suite speed and memory | reviewed and fixed (head c12bcd3); after #54: merge onto master + one full verify, then land alone |
+| #46 | 20 | test suite speed and memory | reviewed and fixed (head c12bcd3); after #54: lands with #60 (one full verify incl. Lean differential) |
 | #48 | 25 | open coefficient certificates (105/121) | reviewed, two fix rounds (head 5c99976); train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
 | #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
@@ -33,8 +33,11 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | reviewed, fixed (head f2f302c); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
-| #56 | 22 | attention first-step statistics under masks | original lead crashed; finished; lead self-check |
-| #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | lead self-check (needs full-suite evidence) |
+| #55 | 33 | rectangular-class Z-dot, read by `rules.propagation_gain` (touches one `Rules/` arm: reconcile with task 29) | self-check done (head d0a4ce1); train 5 |
+| #59 | 8 | lint part 2 (gauge, starvation, fading; per-entry liveness; identical-writes engine fix) | self-check done (head 2f3fe63e); train 5; resolve with #57: router flagged starved under `norm_topk_prob=False` |
+| #60 | 36 | derive_for 2.5–3× faster (byte-identical), `pytest --shard` | self-check done (head 9b5735e); lands with #46 after #54 (Lean differential tests must run: it memoises rule computations) |
+| #56 | 22 | attention first-step statistics under masks | finished, self-check done (head a70ed24d); train 5 (execution dump: 78 last-digit summation-order changes) |
+| #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
@@ -65,6 +68,9 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - `tests/test_exact_arithmetic.py:~92-112`: make the "not stated elsewhere" check zoo-wide (no `ZERO_PRODUCTS` in any
   `param_stated` without a delayed first update).
 - The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
+
+## Follow-ups after train 5
+- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (stated, not fixed).
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
