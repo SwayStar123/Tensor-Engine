@@ -3,8 +3,8 @@
   name the op gives it (`attrs["slots"]`; also `feature_size`, the last dim's size, Lean `OpInfo.inFeatures`);
   `Str("slot")` names the input an `Each` is at, so the per-input backward `Case`s on it. The "growing memory next to a
   decay gate" diagnostic is `Primitive.issues`, reported once per derivation by `solve`. hyper_residual: vocabulary
-  `defect` and `copy_axis_size` (the dim an op records as its `copy_axis`); `Deviation` / `Seen` / `DeviatingAlong` read
-  the context's copy deviation along that axis (Lean carries input 0 along `copy_axis` only and throws otherwise);
+  `defect` and `copy_axis_size` (the dim an op records as its `copy_axis`); `Deviation` (with a fallback) / `DeviatingAlong`
+  read the context's copy deviation along that axis (Lean carries input 0 along `copy_axis` only and throws otherwise);
   `Fail` formats named expressions; an `Acting` whose map is an input (the mixing) reads it as a fixed matrix.
 - **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push, sinkhorn, route
   and shortconv in the rule language (2026-10-30).** 34 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
@@ -13,7 +13,7 @@
   stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,
   `same_inputs`, `kernel_size`, `top`, `normalize` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
 - **Four-channel Lean rule model (P0.8.4 (A), 2026-10-30).** `Lang.acting` / `actingClaim` route a map's init and
-  grown parts as `rules.acting_routes` (one helper with the hand-written kinds), `require` carries its bound, and
+  grown parts as `rules.acting_routes`, `require` carries its bound, and
   `deltaChannels` / the sweep carry prop and prop_grown separately (streams hold both); the generator emits Acting and
   Require(bound) as they are (decision B's view removed) and the differential test compares every query exactly in
   all four channels. The soundness proofs, concrete networks and real-op links are ported to four channels and
@@ -63,7 +63,7 @@
   (`route.carried_selections`); a union of two routes' selections is rejected. Routed rules state the route's balance
   and spread and the coherence step. Measured on the executed route with router-dependent weights (3 seeds).
 
-- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 24 of 40 kinds write their exponent rules once in a
+- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 22 of 40 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
   and spatial_pool / spatial_transform enter the Lean model. `Saturate` calls the context's saturate in
