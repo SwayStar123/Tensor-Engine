@@ -4,11 +4,14 @@ The number is the least n with M(n) <= delta n (q (1 - F^-2))², M from the clai
 states); the class matcher is the claim's hypotheses, so everything else is `Undetermined` with the op that breaks them.
 """
 import dataclasses
+import functools
 import math
 from fractions import Fraction
 
 import numpy as np
 import pytest
+import torch
+from scipy import stats
 
 from tensor_engine import ADAM, SGD, derive_for, min_width, parameterize
 from tensor_engine.constants import act_rms
@@ -18,6 +21,7 @@ from tensor_engine.claims.rates import MLP_INIT_RATE, RateConstants
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp, transformer
+from tensor_engine.netsor import program
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -386,3 +390,58 @@ def test_arguments_are_checked():
             min_width.min_widths(model, 2.0, 0.1, bad)
     with pytest.raises(ValueError, match="only a dense input"):
         model_of(mlp(depth=1)).predicted_rms(1, inputs={"x": 1.0})
+
+
+# ----- executed networks (slow): the shipped GraphModel with the engine's init, float64 ------------------------------
+
+ALPHA = 1e-3                                                  # level of every binomial test below
+TOKENS = {1: torch.tensor([[3]]), 3: torch.tensor([[1, 4, 6]])}
+
+
+@functools.lru_cache(maxsize=None)
+def zoo(depth, act):
+    graph = mlp(depth=depth, act=act)
+    d = derive_for(graph, SGD)
+    return graph, d, parameterize(d, SGD)
+
+
+def executed(depth, act, width, seed, positions=1):
+    """One draw of the zoo mlp at `width` (the engine's init), its forward on `positions` one-hot tokens: the recorded
+    tensors."""
+    graph, d, rules = zoo(depth, act)
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": width, "out": 4}, {"width": 1.0}, {})).double()
+    return model(TOKENS[positions], record=True)[1]
+
+
+def mean_squares(name, act, width, seeds, depth=2, positions=1):
+    """Over seeds, the mean square over positions and width of the output of parameter `name`."""
+    return np.array([float(executed(depth, act, width, seed, positions)[name][0].pow(2).mean())
+                     for seed in range(seeds)])
+
+
+def outside(x, scale, factor):
+    return int(np.sum(~((scale / factor) ** 2 <= x) | ~(x <= (scale * factor) ** 2)))
+
+
+def not_rejected(fails, seeds, delta):
+    """One-sided binomial test of H0: failure probability <= delta, not rejected at ALPHA (the detector the tests use)."""
+    return stats.binomtest(fails, seeds, delta, alternative="greater").pvalue >= ALPHA
+
+
+def certificate(name, act, factor, delta):
+    return min_width.min_widths(model_of(mlp(depth=2, act=act), width=16), factor, delta)[name]["init"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
+@pytest.mark.parametrize("name, factor, delta", [("W_in", 2.0, 0.25), ("W_h1", 2.0, 0.25), ("W_in", 1.5, 0.1)])
+def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
+    """At the reported width and at twice it (200 seeds; 100 at twice a layer-1 width, for the CPU) the failure rate is
+    consistent with <= delta. The bound is sufficient, so this can reject a width that is too small, not one that is
+    too large (see the calibration test)."""
+    cert = certificate(name, act, factor, delta)
+    for multiple, seeds in ((1, 200), (2, 200 if name == "W_in" else 100)):
+        width = multiple * cert.width
+        fails = outside(mean_squares(name, act, width, seeds), cert.scale, factor)
+        assert not_rejected(fails, seeds, delta), (act, name, width, fails, seeds)

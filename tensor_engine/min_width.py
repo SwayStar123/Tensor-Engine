@@ -4,7 +4,7 @@
 `GraphModel.predicted_rms` with probability at least 1 - delta, for every width n >= `MinWidth.width`; or says why it
 cannot (`sde.Undetermined`). The constant is `claims.MLP_INIT_RATE` (E(X - q)² <= M(n) / n for X the mean square of
 the layer's output), read through its evaluator, so the number is what the generated Lean statement states. The
-claim's hypotheses are the class matcher `_chain`: Gaussian-init matrices with one nonlinearity of a proved Lipschitz
+claim's hypotheses are the class matcher `_analyse`: Gaussian-init matrices with one nonlinearity of a proved Lipschitz
 constant in between, read off the graph by each primitive's `netsor`. Training coefficients have no rate theorem.
 
 The constants are loose (Chebyshev, plus the claim's per-layer slack), so a width is sufficient, not tight, and it grows
@@ -64,7 +64,7 @@ def min_widths(model, factor: float, delta: float, inputs: Mapping[str, Sequence
     dense graph input, its mean square at every position of the batch the certificate is about, one entry per position
     (equal weights, so only the proportions of the values matter; a one-hot input needs none). The certified statistic is
     the RMS over all those positions and the width dims. ``fixed_init``: parameter name -> reason its init is not the
-    engine's draw (its ops are outside). The certificate covers the init forward of Gaussian-init chains (`_chain`),
+    engine's draw (its ops are outside). The certificate covers the init forward of Gaussian-init chains (`_analyse`),
     for any optimizer.
     """
     if not factor > 1:
@@ -125,7 +125,8 @@ def _init(model, table, uses, factor, delta, stated, predictions) -> MinWidth | 
     steps = program(model, op.output, table)                  # a zero-init bias passes its input through (Identity)
     if isinstance(steps, Outside):
         return Undetermined(steps.reason)
-    return _chain(model, steps, op.output, factor, delta, stated, predictions)
+    chain = _analyse(model, steps, op.output, stated, predictions)
+    return chain if isinstance(chain, Undetermined) else chain.width(factor, delta)
 
 
 def _names(dims) -> str:
@@ -139,7 +140,7 @@ def _spread(x: float) -> tuple[Fraction, Fraction]:
     return q * (1 - MARGIN), q * (1 + MARGIN)
 
 
-def _chain(model, steps: list[Step], tensor, factor, delta, stated, predictions) -> MinWidth | Undetermined:
+def _analyse(model, steps: list[Step], tensor, stated, predictions) -> _Chain | Undetermined:
     """The hypotheses of `MLP_INIT_RATE` as code: input -> W -> (phi -> W)*, zero-init biases between, one phi, the
     same width n on every layer, one sigma on layers >= 2, none of them growing with n, ending at ``tensor``.
 
@@ -195,24 +196,43 @@ def _chain(model, steps: list[Step], tensor, factor, delta, stated, predictions)
     sigma = sigmas[-1]
     if not (math.isfinite(sigma) and (sigma > MIN_KERNEL or silent[-1])):
         return Undetermined(f"sigma = {sigma} of the last matrix is not a representable positive float")
-    q = sum(w * (k[-1][0] + k[-1][1]) / 2 for w, k in kernels)         # the prediction, the middle of its interval
-    n_dim = _names(dims)
-    if q == 0:
-        return MinWidth(tensor.name, n_dim, 0.0, factor, delta, 1, f"{MLP_INIT_RATE.name} (q = 0: the output is 0)", ())
-    q_low = sum(w * k[-1][0] for w, k in kernels)
-    reach = Fraction(delta) * (q_low * (1 - Fraction(factor) ** -2)) ** 2
     sigma_iv = _spread(sigma) if sigma else (Fraction(0), Fraction(0))
+    return _Chain(tensor.name, _names(dims), kernels, sigma_iv, lipschitz, phi0, _approximations(acts, x, stated))
 
-    def bound(n: int) -> Fraction:
+
+@dataclass(frozen=True)
+class _Chain:
+    """A chain inside the claim's class: what `MLP_INIT_RATE` is evaluated at."""
+    tensor: str
+    dim: str
+    kernels: list                       # (weight, [(lo, hi) of q_l per matrix]) per distinct input mean square
+    sigma: tuple[Fraction, Fraction]
+    lipschitz: Fraction
+    phi0: float
+    approximations: tuple[str, ...]
+
+    def limit(self) -> Fraction:
+        """The predicted mean square of the output: the middle of its interval, averaged over the positions."""
+        return sum(w * (k[-1][0] + k[-1][1]) / 2 for w, k in self.kernels)
+
+    def bound(self, n: int) -> Fraction:
         """An upper bound of M(n): E(X - q)² <= M(n) / n, composing the positions by Minkowski."""
-        total = sum(w * upper_sqrt(MLP_INIT_RATE.evaluate(sigma=sigma_iv, lipschitz=lipschitz, phi0=phi0, kernel=k,
-                                                          width=n).ms[-1][1]) for w, k in kernels)
+        total = sum(w * upper_sqrt(MLP_INIT_RATE.evaluate(sigma=self.sigma, lipschitz=self.lipschitz, phi0=self.phi0,
+                                                          kernel=k, width=n).ms[-1][1]) for w, k in self.kernels)
         return total ** 2
-    width = _least(lambda n: bound(n) <= reach * n)
-    if width is None:
-        return Undetermined(f"no width below 2^{LIMIT.bit_length() - 1} satisfies the bound")
-    return MinWidth(tensor.name, n_dim, math.sqrt(float(q)), factor, delta, width, MLP_INIT_RATE.name,
-                    _approximations(acts, x, stated))
+
+    def width(self, factor: float, delta: float) -> MinWidth | Undetermined:
+        q = self.limit()
+        if q == 0:
+            return MinWidth(self.tensor, self.dim, 0.0, factor, delta, 1,
+                            f"{MLP_INIT_RATE.name} (q = 0: the output is 0)", ())
+        q_low = sum(w * k[-1][0] for w, k in self.kernels)
+        reach = Fraction(delta) * (q_low * (1 - Fraction(factor) ** -2)) ** 2
+        width = _least(lambda n: self.bound(n) <= reach * n)
+        if width is None:
+            return Undetermined(f"no width below 2^{LIMIT.bit_length() - 1} satisfies the bound")
+        return MinWidth(self.tensor, self.dim, math.sqrt(float(q)), factor, delta, width, MLP_INIT_RATE.name,
+                        self.approximations)
 
 
 def _least(ok) -> int | None:

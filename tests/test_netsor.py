@@ -7,7 +7,7 @@ from tensor_engine import SGD, derive_for, parameterize
 from tensor_engine.graph import Graph
 from tensor_engine.init_law import InitLaw
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.netsor import Identity, MatMul, Nonlin, Outside, program
+from tensor_engine.netsor import Identity, MatMul, Nonlin, Outside, instructions, program
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.torch_model import GraphModel, Shape
@@ -141,3 +141,23 @@ def test_unit_scaling_op_constants_are_the_steps_scale():
     steps = program(model, graph.tensors["W_out"])
     assert [s.scale for s in steps] == [model.op_scale.get((s.op, 0), 1.0) for s in steps]
     assert any(s.scale != 1.0 for s in steps)
+
+
+def test_program_is_iterative_and_reads_the_table_once():
+    """A chain of 1200 ops (past the default recursion limit) with a shared table, and parameters named `outside` have
+    no instruction. Frozen weights with no rules: only the instructions are read."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.input("x", d, encoding="dense")
+    for i in range(600):
+        h = g.act(g.linear(h, d, f"W{i}"), "relu", name=f"a{i}")
+    g.loss(h)
+    g.freeze(*g.params)
+    model = GraphModel(g, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
+    table = instructions(model)
+    steps = program(model, g.tensors["W599"], table)
+    assert [s.op.output.name for s in steps][:3] == ["W0", "a0", "W1"] and len(steps) == 1199
+    blocked = instructions(model, {"W5": "frozen by the module"})
+    assert blocked[op_of(g, "W5")] == Outside("'W5': frozen by the module")
+    assert program(model, g.tensors["W7"], blocked) == Outside("'W5': frozen by the module")
+    assert program(model, g.tensors["W3"], blocked)[-1].op.output.name == "W3"
