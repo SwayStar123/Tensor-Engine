@@ -84,7 +84,8 @@ def block (l : Fin c.L) (x : Fin c.S → Fin n → ℝ) : Block c n :=
   let y := fun p i => residualAdd (x p i) (∑ h, linear (1 / Real.sqrt n) (W.W (.o l h)) (A h p) i) c.res
   let b := fun p => rmsnormGain c.εN (W.gM l) (y p)
   let hid := fun p => linear (1 / Real.sqrt n) (W.W (.up l)) (b p)
-  let out := fun p i => residualAdd (y p i) (linear (1 / Real.sqrt n) (W.W (.down l)) (fun j => c.act (hid p j)) i) c.res
+  let out := fun p i =>
+    residualAdd (y p i) (linear (1 / Real.sqrt n) (W.W (.down l)) (fun j => c.act (hid p j)) i) c.res
   ⟨x, a, q, k, v, sc, P, A, y, b, hid, out⟩
 
 /-- The stream x_l (l ≤ L). -/

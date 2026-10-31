@@ -348,4 +348,35 @@ def run (W₀ : Mat → Fin n → Fin n → ℝ) (g : Vec → Fin n → ℝ) : �
 
 end Net
 
+/-- Check of the semantics: the forward pass of the one-layer network f = ⟨R, act(W E/√n)⟩_n as three instructions
+    (gradients omitted) is the `Ops` network. -/
+example (act : ℝ → ℝ) {n : ℕ} (W : Unit → Fin n → Fin n → ℝ) (w : Bool → Fin n → ℝ) :
+    let net : Net (Fin 3) Unit Bool :=
+      { N := ⟨Fin.val, Fin.val, Fin.val_injective, fun a => by simp, fun _ _ h => h⟩
+        ins := ![.fwd () (.vpar false), .row (.lip act (.row 0)), .mom (.vpar true) (.row 1)]
+        mgrad := fun _ => ⟨0, Fin.elim0, Fin.elim0⟩
+        vgrad := fun _ => ⟨0, Fin.elim0, Fin.elim0⟩
+        vinit := fun _ => none
+        β₁ := 0
+        β₂ := 0
+        mlr := fun _ => 0
+        meps := fun _ => 0
+        vlr := fun _ => 0
+        veps := fun _ => 0 }
+    net.momW W w 2 = (∑ i, w true i * act (Ops.linear (1 / Real.sqrt n) (W ()) (w false) i)) / n := by
+  intro net
+  have hwf : net.WF := by
+    intro a
+    fin_cases a <;> simp [net, Ins.Reads, RE.Reads]
+  have h0 : net.fbW W w 0 = Ops.linear (1 / Real.sqrt n) (W ()) (w false) := by
+    rw [Net.fbW, Net.pass_fwd hwf W w (a := 0) (k := ()) (e := .vpar false) rfl]
+    rfl
+  have h1 : ∀ i, net.reW W w (.row 1) i = act (Ops.linear (1 / Real.sqrt n) (W ()) (w false) i) := fun i => by
+    rw [← h0, Net.reW, Net.ev, RE.eval, Net.rowVal_row hwf (a := 1) (e := .lip act (.row 0)) rfl, Net.ev, RE.eval,
+      RE.eval, Net.rowVal]
+    rfl
+  rw [Net.momW, Net.pass_mom hwf W w (e := .vpar true) (e' := .row 1) rfl]
+  simp only [h1]
+  rfl
+
 end TensorEngine.Programs.AdamNet
