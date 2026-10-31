@@ -13,6 +13,11 @@ variable {Tag Mat Vec : Type} [Fintype Tag] {net : Net Tag Mat Vec} {n : ℕ} (W
 lemma reW_sum {k : ℕ} (es : Fin k → RE Tag Vec) (i : Fin n) :
     net.reW W w (.sum es) i = ∑ j, net.reW W w (es j) i := rfl
 
+lemma reW_sum2 (e₁ e₂ : RE Tag Vec) (i : Fin n) :
+    net.reW W w (.sum ![e₁, e₂]) i = net.reW W w e₁ i + net.reW W w e₂ i := by
+  rw [reW_sum, Fin.sum_univ_two]
+  rfl
+
 lemma reW_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : RE Tag Vec) (i : Fin n) :
     net.reW W w (.scl σ ms e) i = σ (fun j => net.momW W w (ms j)) * net.reW W w e i := rfl
 
@@ -165,6 +170,14 @@ structure FwdBlock (l : Fin c.L) : Prop where
   hid : ∀ p i, ℛ (.row (.hid l p)) i = (V.fwd l).hid p i
   x : ∀ p i, ℛ (.row (.x l.succ p)) i = V.x l.succ p i
 
+/-- The forward facts of the network: the stream, the blocks, the final norm output and the readout moments. -/
+structure Fwd : Prop where
+  x : ∀ l p i, ℛ (.row (.x l p)) i = V.x l p i
+  msx : ∀ l p, ℳ (.msx l p) = meanSquare n (V.x l p)
+  block : ∀ l, FwdBlock W w V l
+  z : ∀ p i, ℛ (.row (.z p)) i = V.z p i
+  f : ∀ p o, ℳ (.f p o) = V.f p o
+
 variable {W w V} (hV : Agree V W w)
 include hV
 
@@ -176,7 +189,66 @@ lemma fwdBlock (l : Fin c.L) (hx : ∀ p i, ℛ (.row (.x l.castSucc p)) i = V.x
   have ha : ∀ p i, ℛ (.row (.a l p)) i = (V.fwd l).a p i := fun p i => by
     rw [Net.reW_row_row W w hwf rfl, Weights.fwd_a, hV.gA]
     exact gnorm_eq W w _ (hx p) (hmx p) i
-  sorry
+  have hq : ∀ h p i, ℛ (.row (.q l h p)) i = (V.fwd l).q h p i := fun h p i => by
+    rw [reW_fwd_eq W w rfl (ha p) i, Weights.fwd_q, hV.W]
+  have hk : ∀ h p i, ℛ (.row (.k l h p)) i = (V.fwd l).k h p i := fun h p i => by
+    rw [reW_fwd_eq W w rfl (ha p) i, Weights.fwd_k, hV.W]
+  have hv : ∀ h p i, ℛ (.row (.v l h p)) i = (V.fwd l).v h p i := fun h p i => by
+    rw [reW_fwd_eq W w rfl (ha p) i, Weights.fwd_v, hV.W]
+  have hs : ∀ h p r, ℳ (.s l h p r) = (V.fwd l).sc h p r := fun h p r => by
+    rw [Net.momW_mom W w hwf (show (tfNet c).ins (.s l h p r) = .mom (.row (.q l h p)) (.row (.k l h r)) from rfl),
+      Weights.fwd_sc, contract_apply, div_eq_mul_one_div]
+    simp only [hq, hk]
+  have hA : ∀ h p i, ℛ (.row (.A l h p)) i = (V.fwd l).A h p i := fun h p i => by
+    rw [Net.reW_row_row W w hwf rfl, Net.reW_sum, Weights.fwd_A, attendMap_apply]
+    refine Finset.sum_congr rfl fun r _ => ?_
+    rw [Net.reW_scl, hv h r i, Weights.fwd_P]
+    show causalSoftmaxRow p (fun j => ℳ (.s l h p j)) r * _ = causalSoftmaxRow p ((V.fwd l).sc h p) r * _
+    simp only [hs]
+  have hy : ∀ p i, ℛ (.row (.y l p)) i = (V.fwd l).y p i := fun p i => by
+    rw [Net.reW_row_row W w hwf rfl, Net.reW_sum2, hx p i, Weights.fwd_y]
+    show _ + c.res * ℛ (.sum fun h => .row (.o l h p)) i = _
+    rw [Net.reW_sum]
+    simp only [residualAdd]
+    refine congrArg _ (congrArg _ (Finset.sum_congr rfl fun h _ => ?_))
+    rw [reW_fwd_eq W w rfl (hA h p) i, hV.W]
+  have hmy : ∀ p, ℳ (.msy l p) = meanSquare n ((V.fwd l).y p) := fun p => momW_ms W w rfl (hy p)
+  have hb : ∀ p i, ℛ (.row (.b l p)) i = (V.fwd l).b p i := fun p i => by
+    rw [Net.reW_row_row W w hwf rfl, Weights.fwd_b, hV.gM]
+    exact gnorm_eq W w _ (hy p) (hmy p) i
+  have hh : ∀ p i, ℛ (.row (.hid l p)) i = (V.fwd l).hid p i := fun p i => by
+    rw [reW_fwd_eq W w rfl (hb p) i, Weights.fwd_hid, hV.W]
+  refine ⟨ha, hq, hk, hv, hs, hA, hy, hmy, hb, hh, fun p i => ?_⟩
+  rw [Net.reW_row_row W w hwf rfl, Net.reW_sum2, hy p i, Weights.x_succ, Weights.fwd_out]
+  show _ + c.res * ℛ (.row (.dn l p)) i = _
+  rw [reW_fwd_eq W w rfl (x := fun j => c.act ((V.fwd l).hid p j)) (fun j => by
+    show c.act (ℛ (.row (.hid l p)) j) = _
+    rw [hh p j]) i, hV.W]
+  rfl
+
+theorem fwd : Fwd W w V := by
+  have hwf := tfNet_wf (c := c)
+  have hx : ∀ (l : Fin (c.L + 1)) p i, ℛ (.row (.x l p)) i = V.x l p i := by
+    intro l
+    induction l using Fin.induction with
+    | zero =>
+        intro p i
+        rw [Net.reW_row_row W w hwf rfl, Net.reW_sum]
+        show _ = linear 1 V.E (c.x p) i
+        rw [linear_apply, mul_one]
+        refine Finset.sum_congr rfl fun a _ => ?_
+        rw [hV.E, mul_comm]
+        rfl
+    | succ l ih => exact (fwdBlock hV l ih).x
+  have hmx : ∀ l p, ℳ (.msx l p) = meanSquare n (V.x l p) := fun l p => momW_ms W w rfl (hx l p)
+  have hz : ∀ p i, ℛ (.row (.z p)) i = V.z p i := fun p i => by
+    rw [Net.reW_row_row W w hwf rfl, Weights.z, hV.gF]
+    exact gnorm_eq W w _ (hx _ p) (hmx _ p) i
+  refine ⟨hx, hmx, fun l => fwdBlock hV l (hx _), hz, fun p o => ?_⟩
+  rw [Net.momW_mom W w hwf (show (tfNet c).ins (.f p o) = .mom (.vpar (.rd o)) (.row (.z p)) from rfl), Weights.f,
+    linear_apply, div_eq_mul_one_div]
+  simp only [hz, hV.R]
+  rfl
 
 end Fwd
 
