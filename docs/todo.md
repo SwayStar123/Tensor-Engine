@@ -734,6 +734,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        at layerdrop 0); runtime padding masks (reject up front, naming the input: the attention moments and
        unit-scaling / first-step / limit constants need the per-sequence visible-key distribution, a data statistic);
        Whisper's frozen position table is a fresh draw that `init_` redraws, so keeping its values needs `pretrained`.
+       Also open: a runtime gate folded into a projected key (`k = self.k(x) * gate`) traces as a dense data input,
+       one folded into a raw key rejects (the mask pre-pass treats parameter-dependent ancestors as the attention's);
+       random draws under `use_export=True` reject with Dynamo's message, not the precise one; an exported
+       `F.pad(mode=reflect / replicate / circular)` before a convolution rejects (FX folds it into the module);
+       a fixed table computed from batch rows (`arange(b) * f`) bakes the traced batch (other batch sizes fail at
+       execution); a runtime-selected multiplier's zero / finiteness checks read the whole source table.
        Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
        length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
        law is stated). Open: its first-step constants, TP limit and Lipschitz bound; eager attention's additive
