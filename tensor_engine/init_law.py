@@ -69,21 +69,21 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
         return ()
     vectors = vector_like(graph)
     if law == InitLaw.UNIFORM:
-        cover = ("square hidden matrices (fan-in = fan-out, one width) have the Gaussian init's limit for any iid law "
-                 "of mean 0, the rule's variance and sub-Gaussian tails, in NETSOR⊤-form programs (linear maps, "
-                 "pointwise nonlinearities; transposed uses, tests of every degree): smooth nonlinearities with "
-                 "polynomially bounded derivatives (`netsor_general_master_univ_subg`; formalised for tanh "
-                 "only, GELU / SiLU / sigmoid / softplus satisfy it on paper) and Lipschitz ones incl. relu "
-                 "(`netsor_general_master_univ_lip`); "
-                 "the executed SGD MLP's output law, smooth activation (`netsor_mlp_t_steps_network_law_univ`; a "
-                 "nonzero limit after training is not proved); not covered: rectangular hidden matrices (d -> 4d), "
-                 "softmax / attention / norm ops, relu backward passes (relu' is not Lipschitz), Adam / Muon / norm "
-                 "training")
+        cover = ("square hidden matrices (fan-in = fan-out, one width) have the Gaussian init's limit at tests of "
+                 "every degree for any iid law of mean 0 and the rule's variance, in NETSOR⊤-form programs (linear "
+                 "maps, pointwise nonlinearities): with transposed uses, smooth nonlinearities with polynomially "
+                 "bounded derivatives if every moment is finite (`netsor_general_master_univ`; formalised for tanh "
+                 "only, GELU / SiLU / sigmoid / softplus satisfy it on paper) and Lipschitz ones incl. relu if the "
+                 "tails are sub-Gaussian (`netsor_general_master_univ_lip`); the forward pass at init for any "
+                 "pseudo-Lipschitz nonlinearity if every moment is finite (`netsor_layered_univ`); the executed SGD "
+                 "MLP's output law, smooth activation (`netsor_mlp_t_steps_network_law_univ`; a nonzero limit after "
+                 "training is not proved); not covered: rectangular hidden matrices (d -> 4d), softmax / attention / "
+                 "norm ops, relu backward passes (relu' is not Lipschitz), Adam / Muon / norm training")
     else:
-        cover = ("for square matrices, Lipschitz nonlinearities and degree-1 tests the layered forward pass at init "
-                 "has the Gaussian init's limit (`netsor_layered_haar`); with transposed uses (training) the limit can "
-                 "differ (a witness); outputs are read as Gaussian and the Jacobians' anisotropy follows "
-                 "`haar_inv_width` (Haar moments, tested, not proved)")
+        cover = ("for square matrices, any pseudo-Lipschitz nonlinearity and tests of every degree the layered forward "
+                 "pass at init has the Gaussian init's limit (`netsor_layered_haar`); rectangular matrices are not "
+                 "covered; with transposed uses (training) the limit can differ (a witness); outputs are read as "
+                 "Gaussian and the Jacobians' anisotropy follows `haar_inv_width` (Haar moments, tested, not proved)")
     tail = (f"; vector-like parameters ({', '.join(vectors)}) are not universal: their limits depend on the entry "
             "law, so quantities read through them (first-step laws, unit-scaling quadratures, the limit calculator) "
             "hold for the Gaussian init only" if vectors else "")

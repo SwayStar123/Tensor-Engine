@@ -308,9 +308,11 @@ def test_stated_names_what_each_law_covers_and_the_vector_like_set():
     (uniform,) = stated("uniform", graph)
     (orthogonal,) = stated(InitLaw.ORTHOGONAL, graph)
     assert "netsor_general_master_univ" in uniform.statement and "netsor_layered_haar" in orthogonal.statement
-    for claim in ("square hidden matrices", "not covered: rectangular", "formalised for tanh only"):
+    for claim in ("square hidden matrices", "not covered: rectangular", "formalised for tanh only",
+                  "netsor_layered_univ"):
         assert claim in uniform.statement
-    for claim in ("square matrices, Lipschitz nonlinearities and degree-1 tests", "can differ"):
+    for claim in ("square matrices, any pseudo-Lipschitz nonlinearity", "rectangular matrices are not covered",
+                  "can differ"):
         assert claim in orthogonal.statement
     for statement in (uniform.statement, orthogonal.statement):
         assert "vector-like parameters (W_in, W_out, b_h1, b_in, b_out)" in statement

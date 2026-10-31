@@ -53,8 +53,8 @@ def _master(hypothesis: str) -> str:
 
 NETSOR_GENERAL_MASTER_UNIV = Claim(
     name="netsor_general_master_univ",
-    used_by=("the general form behind `netsor_general_master_univ_subg` (any iid standardised law with all "
-             "moments), which `init_law.stated` cites"),
+    used_by=("`init_law.stated` for `InitLaw.UNIFORM`: smooth programs keep the Gaussian init's limit under any "
+             "iid standardised law with every moment finite"),
     statement=(f"A {_PROGRAM}, matrices with i.i.d. {_STD} entries of finite moments of every order "
                f"(`Integrable |x|^k` for all k); {_POLY}; ψ {_PSEUDO} of ANY degree p. Then the {_CONCLUSION} "
                "(the Gaussian entries' limit, `Programs.matsLaw`). Qualitative (convergence in probability, no "
@@ -67,8 +67,8 @@ NETSOR_GENERAL_MASTER_UNIV = Claim(
 
 NETSOR_GENERAL_MASTER_UNIV_SUBG = Claim(
     name="netsor_general_master_univ_subg",
-    used_by=("`init_law.stated` for `InitLaw.UNIFORM`: smooth programs keep the Gaussian init's limit under the "
-             "sub-Gaussian (e.g. bounded) laws the engine draws"),
+    used_by=("the sub-Gaussian form of `netsor_general_master_univ` (bounded laws such as the engine's uniform "
+             "draw); not cited by `init_law.stated`"),
     statement=("`netsor_general_master_univ` with the moment hypothesis replaced by sub-Gaussianity "
                "(`Programs.Univ.SubG`: some c with E exp(s x) ≤ exp(c s²/2); every bounded mean-0 law is, so is "
                "N(0, 1); sub-Gaussian implies every moment finite). Same conclusion, same exclusions (relu, "
@@ -121,9 +121,8 @@ NETSOR_GENERAL_MASTER_UNIV_LIP = Claim(
 
 NETSOR_LAYERED_UNIV = Claim(
     name="netsor_layered_univ",
-    used_by=("the init forward pass of feed-forward nets for pseudo-Lipschitz nonlinearities that need not be "
-             "Lipschitz (relu²); not cited by `init_law.stated`, which cites `netsor_general_master_univ_lip` for "
-             "relu"),
+    used_by=("`init_law.stated` for `InitLaw.UNIFORM`: the forward pass at init for any pseudo-Lipschitz "
+             "nonlinearity (relu, relu²) under any iid standardised law with every moment finite"),
     statement=("A LAYERED program without transposes (`Programs.gvarsR`: g^k = `Ops.linear (σ_k/√n) W_(mat k) "
                "φ_k(g^0..g^(k-1))`; `Programs.Univ.Layered`: φ_k reads only G-vars of matrices with smaller index, "
                "so a matrix never multiplies a vector computed from itself, the init forward pass of a feed-forward "
@@ -154,7 +153,7 @@ NETSOR_LAYERED_UNIV = Claim(
 NETSOR_LAYERED_HAAR = Claim(
     name="netsor_layered_haar",
     used_by=("`init_law.stated` for `InitLaw.ORTHOGONAL`: the layered forward pass at init from Haar-orthogonal "
-             "square matrices has the Gaussian init's limit"),
+             "square matrices has the Gaussian init's limit, any pseudo-Lipschitz nonlinearity, every test degree"),
     statement=("A layered program (as `netsor_layered_univ`: no transposes, φ_k reads only G-vars of earlier "
                "matrices) with every φ_k pseudo-Lipschitz of any degree (relu and relu² included) on M independent "
                "Haar-orthogonal n x n matrices "
