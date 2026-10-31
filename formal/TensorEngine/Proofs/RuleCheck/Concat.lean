@@ -76,11 +76,16 @@ theorem mapM_each {β : Type} (msg : String) (P : Nat → Prop) [DecidablePred P
       l.mapM g = if ∀ i ∈ l, P i then pure (l.map F) else throw msg
   | [], _ => by simp
   | i :: l, hg => by
-    have ih := mapM_each msg P F g l fun j hj => hg j (List.mem_cons_of_mem _ hj)
-    rw [List.mapM_cons, hg i List.mem_cons_self, ih]
+    rw [List.mapM_cons, hg i List.mem_cons_self,
+      mapM_each msg P F g l fun j hj => hg j (List.mem_cons_of_mem _ hj)]
     by_cases hi : P i
-    · by_cases hl : ∀ j ∈ l, P j <;> simp [hi, hl]
-    · simp [hi]
+    · by_cases hl : ∀ j ∈ l, P j
+      · rw [if_pos hi, if_pos hl, if_pos (List.forall_mem_cons.mpr ⟨hi, hl⟩)]
+        rfl
+      · rw [if_pos hi, if_neg hl, if_neg fun h => hl (List.forall_mem_cons.mp h).2]
+        rfl
+    · rw [if_neg hi, if_neg fun h => hi (List.forall_mem_cons.mp h).1]
+      rfl
 
 /-- Reading the parts by index, as `each` does, is reading them paired with the sizes when none is missing. -/
 theorem flatMap_range_parts {α β : Type} (g : α → β → List Exp) :
@@ -90,9 +95,10 @@ theorem flatMap_range_parts {α β : Type} (g : α → β → List Exp) :
   | _, [], _ => by simp
   | [], _ :: _, h => by simp at h
   | x :: xs, y :: ys, h => by
-    rw [List.length_cons, List.range_succ_eq_map, List.flatMap_cons, List.flatMap_map,
-      ← flatMap_range_parts g xs ys (by simpa using h)]
-    simp
+    rw [List.length_cons, List.range_succ_eq_map, List.flatMap_cons, List.flatMap_map]
+    simp only [Nat.succ_eq_add_one, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.elim, List.zip_cons_cons,
+      List.flatMap_cons]
+    rw [flatMap_range_parts g xs ys (by simpa using h)]
 
 theorem flatMap_present (tot : Exp) : ∀ l : List (Option Exp × Exp),
     l.flatMap (fun q => q.1.elim [] fun x => [concatTerm x q.2 tot])
@@ -110,9 +116,9 @@ theorem concat_present_eq (x size tot : Exp) :
     dominant size; it fails if an input is missing. -/
 theorem concat_forward_eq (env : Env) (tot : Exp) (htot : dominantInputSize env.op = pure tot) :
     eval env Gen.concatForward
-      = if env.op.inputSizes.length ≤ env.xs.length then concat env.op (env.xs.map some) else throw "missing xs[i]" := by
+      = if env.op.inputSizes.length ≤ env.xs.length then concat env.op (env.xs.map some) else throw s!"missing {"xs[i]"}" := by
   simp only [Gen.concatForward, eval, Nat.sub_zero, ← List.range_eq_range']
-  rw [foldlM_each "missing xs[i]" (· < env.xs.length) (fun i => ((env.xs.map some)[i]?).elim [] fun x =>
+  rw [foldlM_each s!"missing {"xs[i]"}" (· < env.xs.length) (fun i => ((env.xs.map some)[i]?).elim [] fun x =>
     (env.op.inputSizes[i]?).elim [] fun size => x.elim [] fun x => [concatTerm x size tot]) _ _ [] fun i hi => ?_,
     concat_eq _ _ tot htot]
   · have hall : (∀ i ∈ List.range env.op.inputSizes.length, i < env.xs.length)
@@ -124,9 +130,9 @@ theorem concat_forward_eq (env : Env) (tot : Exp) (htot : dominantInputSize env.
       · intro h i hi
         exact lt_of_lt_of_le (List.mem_range.mp hi) h
     by_cases hl : env.op.inputSizes.length ≤ env.xs.length
-    · rw [if_pos (hall.mpr hl), if_pos hl, List.nil_append,
-        flatMap_range_parts (fun x size => x.elim [] fun x => [concatTerm x size tot]) _ _ (by simpa using hl),
-        flatMap_present]
+    · rw [if_pos (hall.mpr hl), if_pos hl, List.nil_append, ← flatMap_present]
+      exact congrArg pure (flatMap_range_parts (fun (x : Option Exp) (size : Exp) =>
+        x.elim [] fun x => [concatTerm x size tot]) _ _ (by simpa using hl))
     · rw [if_neg (mt hall.mp hl), if_neg hl]
   · have hs := List.mem_range.mp hi
     by_cases hx : i < env.xs.length
@@ -138,9 +144,9 @@ theorem concat_forward_eq (env : Env) (tot : Exp) (htot : dominantInputSize env.
     size; it fails if a change is missing. -/
 theorem concat_delta_eq (env : Env) (tot : Exp) (htot : dominantInputSize env.op = pure tot) :
     eval env Gen.concat.delta
-      = if env.op.inputSizes.length ≤ env.dxs.length then concat env.op env.dxs else throw "missing dxs[i]" := by
+      = if env.op.inputSizes.length ≤ env.dxs.length then concat env.op env.dxs else throw s!"missing {"dxs[i]"}" := by
   simp only [Gen.concat, eval, Nat.sub_zero, ← List.range_eq_range']
-  rw [foldlM_each "missing dxs[i]" (· < env.dxs.length) (fun i => (env.dxs[i]?).elim [] fun x =>
+  rw [foldlM_each s!"missing {"dxs[i]"}" (· < env.dxs.length) (fun i => (env.dxs[i]?).elim [] fun x =>
     (env.op.inputSizes[i]?).elim [] fun size => x.elim [] fun x => [concatTerm x size tot]) _ _ [] fun i hi => ?_,
     concat_eq _ _ tot htot]
   · have hall : (∀ i ∈ List.range env.op.inputSizes.length, i < env.dxs.length)
@@ -152,8 +158,9 @@ theorem concat_delta_eq (env : Env) (tot : Exp) (htot : dominantInputSize env.op
       · intro h i hi
         exact lt_of_lt_of_le (List.mem_range.mp hi) h
     by_cases hl : env.op.inputSizes.length ≤ env.dxs.length
-    · rw [if_pos (hall.mpr hl), if_pos hl, List.nil_append,
-        flatMap_range_parts (fun x size => x.elim [] fun x => [concatTerm x size tot]) _ _ hl, flatMap_present]
+    · rw [if_pos (hall.mpr hl), if_pos hl, List.nil_append, ← flatMap_present]
+      exact congrArg pure (flatMap_range_parts (fun (x : Option Exp) (size : Exp) =>
+        x.elim [] fun x => [concatTerm x size tot]) _ _ hl)
     · rw [if_neg (mt hall.mp hl), if_neg hl]
   · have hs := List.mem_range.mp hi
     by_cases hx : i < env.dxs.length
@@ -164,9 +171,9 @@ theorem concat_delta_eq (env : Env) (tot : Exp) (htot : dominantInputSize env.op
 
 /-- The generated change rule of `concat` with no input change: no term; it fails if a change is missing. -/
 theorem concat_delta_absent (env : Env) (hnone : ∀ d ∈ env.dxs, d = none) :
-    eval env Gen.concat.delta = if env.op.inputSizes.length ≤ env.dxs.length then pure [] else throw "missing dxs[i]" := by
+    eval env Gen.concat.delta = if env.op.inputSizes.length ≤ env.dxs.length then pure [] else throw s!"missing {"dxs[i]"}" := by
   simp only [Gen.concat, eval, Nat.sub_zero, ← List.range_eq_range']
-  rw [foldlM_each "missing dxs[i]" (· < env.dxs.length) (fun _ => []) _ _ [] fun i hi => ?_]
+  rw [foldlM_each s!"missing {"dxs[i]"}" (· < env.dxs.length) (fun _ => []) _ _ [] fun i hi => ?_]
   · have hall : (∀ i ∈ List.range env.op.inputSizes.length, i < env.dxs.length)
         ↔ env.op.inputSizes.length ≤ env.dxs.length := by
       constructor
@@ -201,11 +208,11 @@ theorem dominantInputSize_cases (op : OpInfo) :
     (∃ t, dominantInputSize op = pure t) ∨ ∃ e, dominantInputSize op = throw e := by
   unfold dominantInputSize maxOf need
   cases hm : Exp.maxList op.inputSizes with
-  | none => exact Or.inr ⟨_, by simp⟩
+  | none => exact Or.inr ⟨_, by simp <;> rfl⟩
   | some t =>
-    by_cases hc : op.inputSizes.contains t
+    by_cases hc : t ∈ op.inputSizes
     · exact Or.inl ⟨t, by simp [hc]⟩
-    · exact Or.inr ⟨_, by simp [hc]⟩
+    · exact Or.inr ⟨_, by simp [hc] <;> rfl⟩
 
 /-- A concatenation with a term has a dominant input size. -/
 theorem dominantInputSize_of_concat {op : OpInfo} {parts : List (Option Exp)} {cts : List Exp}
@@ -214,6 +221,7 @@ theorem dominantInputSize_of_concat {op : OpInfo} {parts : List (Option Exp)} {c
   · exact ht
   · have hrun : (concat op parts).run {} = .ok (cts, {}) := by rw [h]; rfl
     unfold concat at hrun
+    dsimp only at hrun
     split at hrun
     · exact absurd (Prod.mk.inj (Except.ok.inj hrun)).1.symm hne
     · rw [he] at hrun
@@ -223,7 +231,6 @@ theorem eval_concatSlice (env : Env) (g : Exp) (hg : env.g = some g) :
     eval env Gen.concatSlice = pure [one.add g] := by
   simp [Gen.concatSlice, eval, evalArgs, Env.var, hg, claimTerms, combinations, need, Claim.exponent, Claim.termValue,
     RESHAPE_FORWARD, maxList]
-  rfl
 
 /-- One entry per input, each `some` of the input's term where none is missing. -/
 theorem map_range_zip {β γ : Type} (c : Exp) (f : Exp → β → γ) :
@@ -232,8 +239,8 @@ theorem map_range_zip {β γ : Type} (c : Exp) (f : Exp → β → γ) :
   | 0, _, _ => rfl
   | n + 1, [], h => by simp at h
   | n + 1, x :: xs, h => by
-    rw [List.range_succ_eq_map, List.map_cons, List.map_map, ← map_range_zip c f n xs (by simpa using h)]
-    simp [Function.comp_def]
+    rw [List.range_succ_eq_map, List.map_cons, List.map_map]
+    simp [Function.comp_def, map_range_zip c f n xs (by simpa using h)]
 
 /-- The generated backward rule of `concat` at "init" scale: every input gets g's slice. -/
 theorem concat_backward_init_eq (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp)
@@ -242,7 +249,7 @@ theorem concat_backward_init_eq (op : OpInfo) (xs : List Exp) (g : Exp) (p : Opt
   simp only [RuleSet.runBackward, Gen.concat]
   rw [mapM_each "" (fun _ => True) (fun _ => some (one.add g)) _ _ fun i _ => ?_]
   · simp
-  · simp [eval, holds, Env.str, htr, eval_concatSlice _ g rfl, maxList]
+  · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, maxList]
 
 /-- The generated backward rule of `concat` at "training" scale: slice i is max(g, g + x_i - cat), cat the
     concatenation's scale; it fails if an input is missing. -/
@@ -253,29 +260,29 @@ theorem concat_backward_training_eq (op : OpInfo) (xs : List Exp) (g : Exp) (p :
       = if op.inputSizes.length ≤ xs.length then
           pure (((List.replicate op.inputSizes.length (one.add g)).zip xs).map
             (some ∘ fun x => x.1.max ((x.1.add x.2).sub cat)))
-        else throw "missing xs[i]" := by
+        else throw s!"missing {"xs[i]"}" := by
   obtain ⟨tot, htot⟩ := dominantInputSize_of_concat hconcat (by rintro rfl; simp [maxList] at hcat)
   simp only [RuleSet.runBackward, Gen.concat]
-  rw [mapM_each "missing xs[i]" (fun _ => op.inputSizes.length ≤ xs.length)
+  rw [mapM_each s!"missing {"xs[i]"}" (fun _ => op.inputSizes.length ≤ xs.length)
     (fun i => (xs[i]?).map fun x => (one.add g).max (((one.add g).add x).sub cat)) _ _ fun i hi => ?_]
   · by_cases hl : op.inputSizes.length ≤ xs.length
     · rw [if_pos (fun _ _ => hl), if_pos hl,
         map_range_zip (one.add g) (fun c x => c.max ((c.add x).sub cat)) _ _ hl]
     · rw [if_neg hl, if_neg fun h => hl (h 0 (List.mem_range.mpr (by omega)))]
   · have hs := List.mem_range.mp hi
-    have hfwd := concat_forward_eq { op, xs, g := some g, p, ctx := { assumptions := a, factor := f },
-      item := some i } tot htot
+    have hfwd := concat_forward_eq { op, xs, g := some g, p, ctx := { assumptions := a, factor := f }, item := some i }
+      tot htot
     simp only at hfwd
     by_cases hl : op.inputSizes.length ≤ xs.length
     · have hx : i < xs.length := by omega
       rw [hconcat] at hfwd
-      simp [eval, holds, Env.str, htr, eval_concatSlice _ g rfl, Env.itemRead, Env.currentItem, nth, need, hx, hl,
+      simp [eval, holds, Env.str, htr, eval_concatSlice _ g, Env.itemRead, Env.currentItem, nth, need, hx, hl,
         hfwd, maxList]
     · rw [if_neg hl] at hfwd
       by_cases hx : i < xs.length
-      · simp [eval, holds, Env.str, htr, eval_concatSlice _ g rfl, Env.itemRead, Env.currentItem, nth, need, hx, hl,
+      · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, Env.itemRead, Env.currentItem, nth, need, hx, hl,
           hfwd]
-      · simp [eval, holds, Env.str, htr, eval_concatSlice _ g rfl, Env.itemRead, Env.currentItem, nth, need, hx, hl]
+      · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, Env.itemRead, Env.currentItem, nth, need, hx, hl]
 
 /-- `concat` (forward, or delta with absent parts): claims.CONCAT_FORWARD. `hid`: the concatenation's mean square
     times N^total is at most K Σ_i n_i ms_i (the identity ms · Σ n_i = Σ n_i ms_i with Σ n_i ≥ N^total). `htot`: the
