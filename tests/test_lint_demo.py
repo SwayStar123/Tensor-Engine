@@ -19,6 +19,18 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 K_BIAS = "model.vit.layers.0.attention.k_proj.bias"
 QKV_BIAS = "model.blocks.0.attn.qkv.bias"
+
+
+def cancelled(where: str, softmax: str) -> str:
+    """A dead finding's reason: a key bias (or slice) cancelled in each layer's softmax over keys."""
+    return f"cancels in the loss ({where}): " + "; ".join(
+        f"softmax '{softmax}'@{layer} is invariant to its changes" for layer in (0, 1))
+
+
+VIT_DEAD = ("dead", (K_BIAS,), cancelled("layer 0: all of it, layer 1: all of it", "attn_output_probs"))
+# the key third of n24 (queries, keys, values of width 8), which the real-model test below perturbs
+TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]",
+                                            "scaled_dot_product_attention_probs"))
 ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
           "traces through the route primitive")
 
@@ -47,11 +59,11 @@ TIMM_GAUGES = [
     ("gauge", ("model.head.weight", "model.norm.bias", "model.norm.weight"))]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
-    "hf_vit": [("dead", (K_BIAS,)), *VIT_GAUGES],
-    "hf_vit_fixed_heads": [("dead", (K_BIAS,)),
+    "hf_vit": [VIT_DEAD, *VIT_GAUGES],
+    "hf_vit_fixed_heads": [VIT_DEAD,
                            ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")), *VIT_GAUGES],
-    "timm_vit": [("dead", (QKV_BIAS,)), *TIMM_GAUGES],
-    "timm_vit_fixed_heads": [("dead", (QKV_BIAS,)), *TIMM_GAUGES],
+    "timm_vit": [TIMM_DEAD, *TIMM_GAUGES],
+    "timm_vit_fixed_heads": [TIMM_DEAD, *TIMM_GAUGES],
     "hf_mixtral": ROUTER,
     "hf_qwen3_moe": ROUTER,
     "hf_olmoe": ROUTER,
@@ -76,18 +88,8 @@ def test_lint_demo(name):
             traced(name)
         assert str(error.value) == expected
         return
-    assert [(f.kind, f.params) for f in lint(traced(name))] == expected
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", ["timm_vit", "timm_vit_fixed_heads"])
-def test_timm_fused_bias_dead_slice_is_its_key_third(name):
-    """timm's fused ``qkv.bias`` is dead in its key third only (n24: queries, keys, values of width 8), the part
-    `test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding` perturbs on the real model."""
-    require_pinned("timm")
-    (dead,) = [f for f in lint(traced(name)) if f.kind == "dead"]
-    assert dead.reason == ("cancels in the loss (layer 0: n24 [8-15], layer 1: n24 [8-15]): the loss is invariant to "
-                           "its changes")
+    assert [(f.kind, f.params, f.reason) if f.kind == "dead" else (f.kind, f.params)
+            for f in lint(traced(name))] == expected
 
 
 @pytest.mark.slow

@@ -7,6 +7,7 @@ its gradient is. Predicted-dead entries must have an exactly zero gradient, exce
 set, a max's winner, a top-k), one point only bounds the prediction; the union of the nonzero gradients over several
 points must then equal it."""
 import copy
+import itertools
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -21,7 +22,8 @@ from tensor_engine.graph import Graph
 from tensor_engine.liveness import executed, liveness
 from tensor_engine.model_zoo import models
 from tensor_engine.onset import invariant_params
-from tensor_engine.primitives import KINDS, conformance_cases
+from tensor_engine.primitives import KINDS, conformance_cases, of
+from tensor_engine.primitives.base import ALL
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -100,13 +102,21 @@ def autograd_support(model, inputs, roots, seed: int):
     return support, grads
 
 
+MARGIN = 2 ** 10        # a fixed separation margin on top of the derived first-order rounding scale
+
+
+def cancelled(error32: float) -> float:
+    """A bound on the float64 rounding residue of a cancellation, from the float32 error E32 of the same quantity:
+    rounding errors scale with the unit roundoff u (first-order error analysis), so float64's are (u64/u32) E32; the
+    bound is that derived scale times `MARGIN`."""
+    return MARGIN * torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error32
+
+
 def rounding(model, inputs, roots, seed: int, grads) -> float:
-    """A bound on the float64 rounding residue of a cancelled gradient: 2^10 (u64/u32) E32, E32 the largest float32
-    error of the parameter gradients ``grads`` at this point (rounding errors scale with the unit roundoff u)."""
+    """`cancelled` for the parameter gradients ``grads`` at this point: E32 their largest float32 error."""
     single = copy.deepcopy(model).float()
     _, rounded = autograd_support(single, {name: x.float() for name, x in inputs.items()}, roots, seed)
-    error = max((rounded[k].double() - g).abs().max().item() for k, g in grads.items())
-    return 2 ** 10 * torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error
+    return cancelled(max((rounded[k].double() - g).abs().max().item() for k, g in grads.items()))
 
 
 def check(graph, seed: int = 0, exact: bool = True, points: int = 96, **kwargs):
@@ -339,15 +349,16 @@ def unrouted_graph():
     return g
 
 
-def fused_attention_graph(bias: bool = True, key_readout: bool = False):
-    """Attention whose queries, keys and values are the thirds of one fused map (``bias``: with a bias), the keys
-    through an identity activation (timm's ``k_norm``); with ``key_readout`` the loss also reads the keys."""
+def fused_attention_graph(bias: bool = True, key_readout: bool = False, parts: int = 3):
+    """Attention whose queries, keys and values are the first three of ``parts`` equal parts of one fused map (``bias``:
+    with a bias; the rest unread), the keys through an identity activation (timm's ``k_norm``); with ``key_readout``
+    the loss also reads the keys."""
     g = Graph()
     h, d = dense(g)
     heads, head_dim, out = g.dim("heads", width=1), g.dim("head_dim"), g.dim("out")
     fused = g.linear(h, g.dim("fused", width=1), "W_qkv")
     fused = g.bias(fused, "b_qkv") if bias else fused
-    flat = [g.slice(fused, (d,), f"{x}_flat", select={0: (Fraction(i, 3), Fraction(i + 1, 3))})
+    flat = [g.slice(fused, (d,), f"{x}_flat", select={0: (Fraction(i, parts), Fraction(i + 1, parts))})
             for i, x in enumerate("qkv")]
     q, k, v = (g.reshape(t, (heads, head_dim), x) for t, x in zip(flat, "qkv"))
     k = g.act(k, "identity", "k_norm")
@@ -421,6 +432,22 @@ def test_whole_invariant_parameters_are_onsets(name):
         param = key.rsplit("__", 1)[0]
         whole[param] = whole.get(param, True) and not mask.any() and key in live.invariant
     assert {p for p, flag in whole.items() if flag} == invariant_params(graph)
+
+
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+def test_invariance_rules_are_unions_of_single_kinds(name):
+    """`Primitive.invariance`'s contract, which liveness's entry-level pass relies on: on every op of every checked
+    graph (each primitive's conformance graph among them), the rule at any set of output kinds is the union of its
+    rules at none and at each single kind."""
+    for op in GRAPHS[name][0]().ops:
+        blank = [frozenset()] * len(op.inputs)
+        single = {kind: of(op).invariance(op, frozenset({kind}), blank) for kind in ALL}
+        none = of(op).invariance(op, frozenset(), blank)
+        for size in range(1, len(ALL) + 1):
+            for out in itertools.combinations(sorted(ALL), size):
+                union = [frozenset().union(none[slot], *(single[kind][slot] for kind in out))
+                         for slot in range(len(none))]
+                assert of(op).invariance(op, frozenset(out), blank) == union, (op.output.name, out)
 
 
 def test_every_kind_checked():

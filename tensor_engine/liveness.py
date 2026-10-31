@@ -46,7 +46,7 @@ class Cut:
     """Why entries of a parameter are dead: an op that ``blocks`` the gradient to an input whatever its output's demand
     (a stop-gradient, a zero, a selection), an op that ``drops`` entries it reads (``detail``: which it keeps), a tensor
     left ``unread``, a ``detached`` use, an op reading only part (or none) of its ``parameter`` whatever its output's
-    demand, or a loss ``invariant`` to it."""
+    demand, or an op whose output a change of it reaches unchanged, the loss thereby ``invariant`` to it."""
     kind: str               # one of `CUTS`
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
@@ -55,7 +55,7 @@ class Cut:
         return {"blocks": f"{self.op} passes no gradient to {self.detail}",
                 "drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
                 "detached": f"{self.op} uses it detached", "parameter": f"{self.op} reads {self.detail} of its parameter",
-                "invariant": "the loss is invariant to its changes"}[self.kind]
+                "invariant": f"{self.op} is invariant to its changes"}[self.kind]
 
 
 @dataclass(frozen=True)
@@ -160,6 +160,8 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     demand = [torch.zeros(step.out_shape, dtype=torch.bool) for step in steps]
     # per tape entry and invariance kind K: the entries a K-change must leave unchanged for the loss to stay the same
     fixed = [{kind: torch.zeros(step.out_shape, dtype=torch.bool) for kind in CHANGES} for step in steps]
+    # per tape entry and kind: the ops downstream that a change of that kind reaches with their output unchanged
+    stops: list[dict[str, set[str]]] = [{kind: set() for kind in CHANGES} for _ in steps]
     if roots is None:
         roots = {t.name: True for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
     for name, mask in roots.items():
@@ -169,6 +171,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
                 fixed[i][kind] |= demand[i]
     params: dict[str, torch.Tensor] = {}                # parameter copy -> its demanded entries
     visible: dict[str, torch.Tensor] = {}               # parameter copy -> the entries whose changes the loss sees
+    stopped: dict[str, set[str]] = {}                   # parameter copy -> the ops its changes reach unchanged
     uses: dict[str, list[int]] = {}
     for i in reversed(range(len(tape))):
         op, layer, xs, out = tape[i]
@@ -192,11 +195,15 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
                 # and ANY's read, which holds the others' (fixed lies within the demand), is needed only alone
                 if outs is not None:
                     fixed[src][kind] |= torch.stack([read[o][0][slot] for o in outs - {ANY} or {ANY}]).any(0)
+                stops[src][kind] |= {_name(op, layer)} if outs is None else set().union(
+                    *(stops[i][o] for o in outs - {ANY}))
         if op.param is not None:
             key = model._key(op, layer)
             # a change of the parameter is a sum of single-entry changes: each entry needs one covering kind
             outs = covers[-1][ANY]
             seen = torch.zeros_like(w) if outs is None else torch.stack([read[o][1] for o in outs]).all(0)
+            stopped.setdefault(key, set()).update(
+                {_name(op, layer)} if outs is None else set().union(*(stops[i][o] for o in outs - {ANY})))
             if op.attrs.get("parameter_detached"):
                 w, seen = torch.zeros_like(w), torch.zeros_like(w)
             params[key] = params[key] | w if key in params else w
@@ -251,7 +258,9 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
                       if tape[i][0].attrs.get("parameter_detached")}
         if not torch.equal(visible[key], demanded):
             invariant[key] = demanded & ~visible[key]
-            found.add(Cut("invariant"))
+            if not stopped[key]:        # a change unseen through a covering kind ends at an op it leaves unchanged
+                raise RuntimeError(f"liveness: {key} is invariant with no op its changes reach unchanged")
+            found |= {Cut("invariant", name) for name in stopped[key]}
         if not visible[key].all():
             reasons[key] = tuple(sorted(found, key=str))
     tensors = {}

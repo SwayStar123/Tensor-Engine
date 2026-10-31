@@ -23,7 +23,8 @@ from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import aligned_gain
 from tensor_engine.solve import evaluate
-from tests.test_liveness import FUSED, at_point, built, fused_attention_graph, window_blocks_graph
+from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
+                                 window_blocks_graph)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -426,22 +427,21 @@ def test_detached_parameter_is_dead():
     assert dead.fix == "remove the detach at linear 'b.weight'@0, or freeze the parameter"
 
 
-INVARIANT_SLICE = ("cancels in the loss ({}): the loss is invariant to its changes",
-                   "a zero gradient up to rounding at the executed sizes (a cancellation: the loss is invariant to its "
-                   "changes)", "remove it (a slice of a fused parameter: unfuse it and drop that slice): the loss is "
-                   "invariant to its changes")
+CANCELLED = "a zero gradient up to rounding at the executed sizes (a cancellation: the loss is invariant to its changes)"
+UNFUSE = "remove it (a slice of a fused parameter: unfuse it and drop that slice)"
+INVARIANT_SLICE = ("cancels in the loss ({}): {} is invariant to its changes", CANCELLED, UNFUSE)
+SDPA = "softmax 'scaled_dot_product_attention_probs'@0"
 
 
 def rounding_bounds(model, inputs: tuple) -> tuple[float, float]:
-    """(dead, live) bounds on the change of float64 ``model``'s output (relative to its largest) under a perturbation:
-    one the output is invariant to moves it by rounding only, below 2^10 (u64/u32) E32, E32 the float32 forward error of
-    the same output against float64 (rounding errors scale with the unit roundoff u, first-order error analysis); one it
-    is not moves it above 2^10 E32, far above float32's own rounding."""
+    """(dead, live) bounds on the change of float64 ``model``'s output (relative to its largest) under a perturbation,
+    from E32, the float32 forward error of the same output against float64: one the output is invariant to moves it by
+    rounding only, below `cancelled` (E32); one it is not moves it above `MARGIN` E32, far above float32's rounding."""
     single = copy.deepcopy(model).float()
     with torch.no_grad():
         exact = model(*inputs)
         error = ((single(*(x.float() for x in inputs)).double() - exact).abs().max() / exact.abs().max()).item()
-    return 2 ** 10 * torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error, 2 ** 10 * error
+    return cancelled(error), MARGIN * error
 
 
 @pytest.mark.parametrize("bias, key_readout", [(True, False), (False, False), (True, True)])
@@ -450,9 +450,27 @@ def test_fused_key_bias_slice_is_dead(bias, key_readout):
     its slice; silent without the bias or when the loss also reads the keys (`test_liveness`: autograd agrees)."""
     found = lint(fused_attention_graph(bias, key_readout), sizes=FUSED)
     reason, *rest = INVARIANT_SLICE
-    dead = [("dead", ("b_qkv",), reason.format("fused [4-7]"), *rest)] if bias and not key_readout else []
+    dead = ([("dead", ("b_qkv",), reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
+            if bias and not key_readout else [])
     assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[:len(dead)]] == dead
     assert [(f.kind, f.params) for f in found[len(dead):]] == [("gauge", ("W_in", "W_qkv"))]
+
+
+def test_dead_by_structure_and_by_invariance():
+    """A fused bias of four parts of which attention reads three: the unread fourth never reaches the loss, the key
+    part cancels in it; one finding joins both, with both scalings and both fixes."""
+    found = lint(fused_attention_graph(parts=4), sizes={**FUSED, "fused": 16})
+    (bias,) = [f for f in found if f.params == ("b_qkv",)]
+    drops = [f"reshape '{x}_flat'@0 reads only fused [{a}-{a + 3}] of 16 of input 0" for x, a in zip("kqv", (4, 0, 8))]
+    masked = "softmax 'probs'@0 reads only axis 1 [1-32] of 33 of input 0"
+    assert bias.reason == ("never reaches the loss or cancels in the loss (fused [4-7, 12-15]): " + "; ".join(
+        [*drops, "softmax 'probs'@0 is invariant to its changes", masked]))
+    assert bias.scaling == ("a zero gradient at the executed sizes by structure, or up to rounding where the loss is "
+                            "invariant to its changes")
+    fix = "make {} read the entries it drops, or remove the part that only feeds them"
+    assert bias.fix == "; ".join([*(fix.format(d.split(" reads")[0]) for d in drops), UNFUSE,
+                                  fix.format("softmax 'probs'@0")])
+    assert [f.params for f in found if f.kind == "dead"] == [("W_qkv",), ("b_qkv",)]
 
 
 class FusedAttention(nn.Module):
@@ -483,7 +501,7 @@ def test_traced_fused_key_bias_slice_is_dead(bias):
                    layouts={"x": "BTF"})
     found = lint(traced)
     reason, *rest = INVARIANT_SLICE
-    dead = [("dead", ("qkv.bias",), reason.format("n12 [4-7]"), *rest)] if bias else []
+    dead = [("dead", ("qkv.bias",), reason.format("n12 [4-7]", SDPA), *rest)] if bias else []
     assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[:len(dead)]] == dead
     assert [(f.kind, f.params, f.reason) for f in found[len(dead):]] == [
         ("gauge", ("embed.weight", "qkv.weight"), "the loss is invariant to rescaling embed.weight by c, qkv.weight by "

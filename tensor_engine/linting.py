@@ -1,12 +1,13 @@
 """Architecture lint: what the engine derives about a model, as ranked findings (`lint`).
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
-loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
-stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks whose summed writes vanish
-from the trained stream (`Primitive.depth_share`), tensors that do not learn (`Derivation.lazy`), parameters whose
-data exposure vanishes with scale (`starved`: routed experts), rescalings of parameters the loss is invariant to, which
-nothing restores (`rescaling.gauges`), and coefficients the theory leaves undetermined (`parameterize`).
+loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
+reads), desiderata that stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray
+(`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
+whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
+(`Derivation.lazy`), parameters whose data exposure vanishes with scale (`starved`: routed experts), rescalings of
+parameters the loss is invariant to, which nothing restores (`rescaling.gauges`), and coefficients the theory leaves
+undetermined (`parameterize`).
 """
 from __future__ import annotations
 
@@ -71,8 +72,7 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
     "unread": "read {op}'s output, or remove what only it feeds",
     "detached": "remove the detach at {op}, or freeze the parameter",
     "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
-    "invariant": "remove it (a slice of a fused parameter: unfuse it and drop that slice): the loss is invariant to its "
-                 "changes"}
+    "invariant": "remove it{part}"}     # part: where a live entry remains
 # how a `liveness.Cut.kind` leaves the gradient zero; a blocked or detached value still reaches the loss
 EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
            "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
@@ -116,7 +116,8 @@ def dead(model, sizes=None, seq: int | None = None) -> tuple[list[Finding], set[
         where = (next(iter(per_layer.values())) if copies[name] == 1 else
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(per_layer.items())))
         cuts = sorted(reasons[name], key=str)
-        fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
+        part = " (a slice of a fused parameter: unfuse it and drop that slice)" if alive[name] else ""
+        fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op, part=part) for cut in cuts))
         effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in cuts}]
         cancelled = [cut.kind == "invariant" for cut in cuts]
         if not any(cancelled):
