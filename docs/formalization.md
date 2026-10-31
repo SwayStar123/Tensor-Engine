@@ -195,7 +195,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
     ‖S‖_F² = #{nonzero rotated entries} (ε = 0; a soft count for ε > 0): r in paired singular bases of a rank-r G, up to
     r² for a flat spectrum (`eigh` mixes a repeated eigenspace), and the two sides separate exactly for a rank-one G in
     any bases; one-sided SOAP on rank one: (a/|a|) sign(b)ᵀ. The measured (0.75, 0.2) with EMA statistics is not fixed
-    by this theory and stays a structural input (engine finding 4)
+    by this theory and stays a structural input (engine finding 5)
   - [x] Grafted: ‖(‖A‖/‖B‖) B‖_F = ‖A‖_F (`graft_norm`; spectral = Frobenius needs low stable rank, assumed)
 - [x] calculus eps: Adam / Adafactor (`adam_damping`, degree 1 / 2), Muon (`orthogonal_damping`), Shampoo
   (`kronecker_damping`), grafted; SOAP (round 2: `rotated_damping`, two-sided and one-sided on a rank-one G, step 1;
@@ -1182,7 +1182,7 @@ Recorded in `docs/findings.md`; listed here so each is traceable to the claim th
 3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one
    structure need 40 and 80 sweeps, `slowStream_sweeps_40_80`); the Lean cap is a parameter, raising solve's to 200 is
    planned.
-4. SOAP's spread: theory for paired / fresh bases and the flat-spectrum count r² (`rotated_rank_one`); the measured
+5. SOAP's spread: theory for paired / fresh bases and the flat-spectrum count r² (`rotated_rank_one`); the measured
    (0.75, 0.2) stays a structural input.
 
 ## Engine findings (round 4)

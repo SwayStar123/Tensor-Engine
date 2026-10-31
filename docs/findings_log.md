@@ -1767,8 +1767,8 @@ outputs by a separate review.
 **3. LoRA on the sphere (width 256; 1024 untuned).**
 - On the sphere, scaling A's init radius by k equals multiplying B's lr by k: an exact symmetry, confirmed per seed to
   ≤ 2e-4.
-- The sphere executor is not the cause: taking A off the sphere (same executor, μP's ratio for A) gives μP within seed
-  sd (1.508 vs 1.508). Free A's norm grows 5-8x in training; on the sphere it stays at its init norm, and a radius x8
+- The sphere executor is not the cause of tuned HyperP trailing μP here: taking A off the sphere (same executor, μP's
+  ratio for A) gives μP within seed sd (1.508 vs 1.508). Free A's norm grows 5-8x in training; on the sphere it stays at its init norm, and a radius x8
   recovers μP (1.513, against tuned HyperP's 1.583).
 - Radius x16 was tried only at two lrs (stuck at 2.85-2.92); by the gauge it needs a smaller lr.
 - Width 1024 (baselines copied from 256, not retuned; SP unstable there): the radius factor's width dependence is
@@ -2338,7 +2338,7 @@ principle, codegen, and a TorchLean / FloatLib spike. The pre-merge review's cor
 propext / Classical.choice / Quot.sound.
 
 **A. McCandlish's quadratic-model result is a proved claim; the noise /
-signal boundary is derived from it** (todo P1.9a, formal item 1). New claim `gradient_noise_scale` (`tensor_engine/claims/schedules.py`; proof
+signal boundary is derived from it** (formal item 1). New claim `gradient_noise_scale` (`tensor_engine/claims/schedules.py`; proof
 `formal/TensorEngine/Proofs/SchedulesNoise.lean`).
 - **What is proved.** One minibatch SGD step on an exactly quadratic loss, θ1 = θ0 − ε g with g = (1/B) Σ_b (G + ξ_b),
   where the B per-sample noises are independent, mean zero, in L² and share the covariance Σ. Only these moments are
@@ -3676,7 +3676,8 @@ validation, test loss reported. Full tables: `results/xarch_summary.txt`.
 - With the base declared pretrained (`trace(pretrained=...)`, the LoRA task's default since b26a56d), every
   adapter rule under mup and hyperp is the same as with a freshly frozen base. Rules: A init n^-1, lr n^-1
   (hyperp: lr 1). B zero init, lr 1, or L^-1 where it writes the residual stream.
-- Training is deterministic, so the reruns reproduce the earlier numbers to 4 digits.
+- Training is deterministic, so the reruns reproduce the earlier numbers to 4 digits. The frozen base is
+  therefore **not** why hyperp trails sp on LoRA.
 
 - **Tuned geometry:** sp 1.392 ≈ mup 1.414 < hyperp 1.490 at w1024. Here the sphere geometry hurts, unlike
   on ViT and ResNet.
@@ -3696,7 +3697,7 @@ validation, test loss reported. Full tables: `results/xarch_summary.txt`.
   octaves per doubling (hyperp +0.09). The divergence edge does move down about ½ octave at 1024; that is
   unexplained.
 
-**ViT w128 d12 (tuned baselines finished):** hyperp 0.7174 ± 0.0023.
+**ViT w128 d12 (tuned baselines finished):** the best tuned arm is hyperp, 0.7174 ± 0.0023.
 
 **LR transfer along depth** (blocks 2-16; drift in octaves per doubling of depth, regret against the lr chosen
 at depth 2):
@@ -4345,7 +4346,25 @@ paired eigenbases (distinct singular values) and s = 1 on a side with stale or g
 spectrum in eigh bases gives r^2 entries, not r. The measured (0.75, 0.2) is not fixed by theory: keep
 `spread` structural, check each side is in [0, 1].
 
-## 2026-10-02 — Cross-architecture validation (first results): lr transfer along width
+## 2026-10-02 — Cross-architecture validation (first results): tuned arms, lr transfer along width, and the measured duration exponent gamma
+
+**Cross-architecture, tuned arms** (3 seeds; test loss; the tuned arms are swept per condition, lr selected on
+validation).
+
+| task | best tuned (arm) |
+|---|---|
+| ViT w128 d6, 3000 steps | 0.757 (hyperp) |
+| ViT w512 d4 | 0.704 (hyperp) |
+| ViT w64 d4 | 0.868 (hyperp) |
+| ResNet w64 d8 (CIFAR-10) | 0.387 (hyperp; acc 0.869) |
+| LoRA w256 d4, 1000 steps | 1.498 (sp) |
+| LoRA w1024 d4 | 1.391 (sp, lr at grid edge) |
+
+- **Established (3 seeds):** on ViT and ResNet the best tuned arm is always the sphere geometry (HyperP), which
+  beats tuned SP / muP AdamW by ~0.2-0.3.
+- **LoRA is the exception.** The sphere geometry itself hurts (tuned hyperp 1.593 vs sp 1.498 at w256). The frozen
+  base was suspected first; later runs excluded it (2026-10-03 queue 2) and found the sphere radius / B-lr constant
+  (2026-10-06).
 
 **Cross-architecture, lr transfer along width** (val-selected; 3 seeds):
 - ViT: muP drift +0.01 octaves per doubling, zero transfer regret 64->512; HyperP drift -0.28, zero
@@ -4354,6 +4373,13 @@ spectrum in eigh bases gives r^2 entries, not r. The measured (0.75, 0.2) is not
   regret +1.18; HyperP +0.03). SP drifts -0.69. Same suspect: frozen base parameters.
 - Caveat: LoRA w1024 SP's best lr 2^-7 is at the grid edge (2^-6.5 not run), so that baseline may be
   slightly under-tuned. (ResNet SP is bracketed: 2^-10.5 is worse on val than 2^-10.)
+
+**Duration exponent gamma** (a since-removed script; width 128, cosine-to-0, peak lr tuned per T on a
+quarter-octave grid, quadratic peak fit on validation, T = 1000, 4000, 16000):
+- seed 0: gamma = 0.421; seed 1: gamma = 0.307 (mean 0.36, matching the earlier estimate; 2 seeds).
+- So the tuned peak lr decays slower than the engine's fixed-horizon T^-1/2. Open: whether this is the schedule
+  endpoint, the Adam beta clocks or the spectrum (`docs/research/adam_clock_rule.md`); a rerun as a fixed-horizon
+  sweep is todo P1.7.
 
 ## 2026-10-01 — Tensor Programs limit: the engine's exponents hold; weight reuse breaks init independence
 
@@ -4983,7 +5009,7 @@ wired into the exponent engine).
 
 ## 2026-09-30 — A near-zero embedding init is an lr schedule in disguise (all of ArchScale's gain)
 
-HyperP optimizer split (`sphere_groups.py --direction hyperp`), 2 seeds; best eval loss over a
+HyperP optimizer split (a since-removed script), 2 seeds; best eval loss over a
 global lr grid:
 
 | init | d_model 128 | d_model 512 |

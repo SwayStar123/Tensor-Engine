@@ -318,6 +318,10 @@ update-RMS-matched Muon with a single lr does not transfer across width on its o
 `docs/findings.md`). One example: Complete(d)P gives the final norm gain a width-independent Adam ε, but its
 gradient is Θ(1/n), so ε should scale as 1/n. CompleteP's reference code agrees.
 
+**Geometry results** (3 seeds, test loss, baselines tuned per condition): tuned HyperP beats tuned SP / μP AdamW by
+~0.2–0.3 on ViT and ResNet; LoRA is the exception (tuned SP 1.498 vs HyperP 1.593 at width 256). Tables and open
+questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/findings.md).
+
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
@@ -375,13 +379,12 @@ python -m pytest -n 8 --dist loadfile --basetemp=<dir>   # default: parallel, on
 python -m pytest                                         # serial
 python -m pytest -m "not lean"                           # without the Lean toolchain
 python -m pytest -m "not slow and not lean"              # the quick loop
-python -m pytest -m "not reference"                      # skip tests that need references/
 ```
 
 `-n 8 --dist loadfile` is the documented default: module fixtures are computed once per file, and it needs
 pytest-xdist (in the `dev` extra). `--basetemp` avoids a stale per-user temp directory. The markers only select
 tests; an unmarked run executes everything (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more
-than about 10 s, `reference` compares with a reference implementation.
+than about 10 s.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. After editing a claim, run
