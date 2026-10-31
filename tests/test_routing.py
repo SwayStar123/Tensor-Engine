@@ -1072,8 +1072,7 @@ def test_granularity_conformance():
     assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
     assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
-    # a known engine over-estimate, pinned until `Route.delta` is fixed (findings 2026-10-30, todo P0.10 item 2): the k
-    # members' changes add as sqrt(k), not aligned, so the routed change is g^-1/2 where the engine reads g^0
+    # a known engine over-estimate (g^-1/2 measured, g^0 engine), pinned until `Route.delta` is fixed (todo P0.10 item 2)
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
     assert routed.engine == 0 and -0.6 < routed.measured < -0.35, routed
 

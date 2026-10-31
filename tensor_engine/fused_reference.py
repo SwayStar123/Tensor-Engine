@@ -30,7 +30,10 @@ class Reference:
 
 
 def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, enable_gqa=False):
-    """Roles: scores (q.k * scale, unmasked), masked (hidden entries -inf, with a mask), probs, key/value_shared (gqa)."""
+    """Roles: scores (q.k * scale, unmasked), masked (hidden entries -inf, with a mask), probs, key/value_shared (gqa).
+
+    A fully masked row has zero probabilities and a zero output and gradient, as in torch's fused op.
+    """
     roles = {}
     if enable_gqa:
         groups = query.size(-3) // key.size(-3)
@@ -45,7 +48,8 @@ def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scal
     elif attn_mask is not None:
         masked = roles[MASKED] = (scores.masked_fill(~attn_mask, -math.inf) if attn_mask.dtype == torch.bool
                                   else scores + attn_mask)
-    probs = roles[PROBS] = torch.softmax(masked, dim=-1)
+    hidden = torch.isneginf(masked).all(-1, keepdim=True)
+    probs = roles[PROBS] = torch.softmax(masked.masked_fill(hidden, 0.0), dim=-1).masked_fill(hidden, 0.0)
     return probs @ value, roles
 
 

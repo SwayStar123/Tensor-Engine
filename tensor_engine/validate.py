@@ -31,7 +31,7 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .primitives import of
 from .primitives.keymask import objective
-from .solve import Derivation, _evaluate, derive_for
+from .solve import Derivation, _evaluate, derive_for   # _evaluate: the shipped scales under another gradient scale
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import EngineOptimizer
@@ -650,7 +650,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
 
     ``ratios``: size ratios of every axis, or a mapping of the axes that differ (the rest use ``DEFAULT_RATIOS``);
     a stack needs at least 2 blocks, e.g. ``{"depth": (2, 4, 8)}``, and sits at its smallest size while another axis is
-    measured.
+    measured. The first block of any stack has no in-stack update upstream: an O(1/L) share of the layer average
+    (L = 2, 4, 8), up to about half of the 0.4 tolerance.
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
     (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its
