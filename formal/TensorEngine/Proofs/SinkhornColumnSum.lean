@@ -8,6 +8,8 @@
    they decay at the contraction rate of `SinkhornMeans.round_spread`. Between two logits the state ratios
    `(α, β)` follow the same kind of round with a `2 v` forcing (uniformly `O(v)`), and the increment differences
    follow the tilted round plus a weight change of size `O(v) λ^t`, so they decay like `v ρ^t`. -/
+import TensorEngine.Ops.Sinkhorn
+import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.SinkhornMeans
 import TensorEngine.Proofs.StreamMix
 

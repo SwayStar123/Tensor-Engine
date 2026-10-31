@@ -300,7 +300,8 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
     assert not {name for name in names(exact) if "iteration" in name}
     fixed = names(regularised)
     assert "declared Sinkhorn iteration growth" not in fixed
-    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
+    assert "K=7" in fixed["fixed Sinkhorn iteration count"]
+    assert "sinkhorn_column_sum_sensitivity" in fixed["fixed Sinkhorn iteration count"]
     declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
     assert "fixed Sinkhorn iteration count" not in declared
     assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
