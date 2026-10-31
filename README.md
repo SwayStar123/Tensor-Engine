@@ -236,7 +236,7 @@ from per-primitive rescaling rules checked on the executed ops); undetermined co
   gauge components: the final RMSNorm gain against `lm_head`, and six rescalings of each block with the embedding
   (o_proj against v_proj, k_proj against q_proj, down_proj against up_proj, and the RMSNorm gains against the maps
   they feed, each within one layer; the embedding with every layer's stream writers). Each was checked on the
-  unrolled model: logits unchanged to float32 rounding (HF's RMSNorm computes in float32), and broken when a
+  unrolled model: logits exactly unchanged at c = 2 (a power of two rescales exactly), and broken when a
   stream-moving rescaling is applied to one layer only. Without weight decay on every parameter of a direction (or a
   manifold), nothing bounds it.
 - **HF ViT** (`ViTForImageClassification`): `k_proj.bias` is dead in every layer. Softmax over keys ignores

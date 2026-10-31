@@ -79,9 +79,10 @@ def test_lint_demo(name):
 
 @pytest.mark.slow
 def test_llama_gauge_directions_leave_the_real_logits_invariant():
-    """Every direction lint reports for hf_llama, applied to the real 2-layer model in float64 (generic norm gains,
-    tiny rms_norm_eps): a per-layer one to layer 0's copy, any other to every layer's copy, leaves the logits unchanged
-    to float32 roundoff; a stream-moving one on layer 0 alone, or any one parameter of a direction alone, does not."""
+    """Every direction lint reports for hf_llama, applied with c = 2 to the real 2-layer model in float64 (generic norm
+    gains, tiny rms_norm_eps): a per-layer one to layer 0's copy, any other to every layer's copy, leaves the logits
+    exactly unchanged (a power of two rescales exactly, HF's float32 RMSNorm included); a stream-moving one on layer 0
+    alone, or any one parameter of a direction alone, does not."""
     require_pinned("transformers")
     model = traced("hf_llama")
     _, whole = linting._dead(model.graph, dict(model.base_sizes), None)
@@ -106,8 +107,8 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
     reference = logits()
 
     def deviation(vector, first_layer_only, only=None):
-        """The logits' largest change, relative to their largest, with c = 1.7 applied by exponent."""
-        touched = [(q, q.detach().clone(), 1.7 ** k) for p, k in vector.items() if only in (None, p)
+        """The logits' largest change, relative to their largest, with c = 2 applied by exponent."""
+        touched = [(q, q.detach().clone(), 2.0 ** k) for p, k in vector.items() if only in (None, p)
                    for q in (copies[p][:1] if first_layer_only else copies[p])]
         with torch.no_grad():
             for q, _, factor in touched:
@@ -118,14 +119,10 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
                 q.copy_(original)
         return change
 
-    # HF's RMSNorm computes in float32 (eps 2^-23): the c-scaled stream changes each norm's output by about an ulp, so
-    # the logits move by a few ulps of their scale (<= 1.4 eps over 6 seeds); controls must move by
-    # over 100x that (they move by >= 5e-4)
-    tolerance = 4 * torch.finfo(torch.float32).eps
-    control = 100 * tolerance
+    control = 1e-5         # 100x float32's eps (HF's RMSNorm): a broken direction is not rounding
     for vector, scope in directions:
         per_layer = scope == "layer"
-        assert deviation(vector, per_layer) < tolerance, vector
+        assert deviation(vector, per_layer) == 0, vector
         if scope == STREAM:
             assert deviation(vector, True) > control, vector
         for p in vector:
