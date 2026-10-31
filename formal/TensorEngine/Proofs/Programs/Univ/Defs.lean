@@ -32,7 +32,7 @@ structure Std (μ : Measure ℝ) : Prop where
   mean : ∫ x, x ∂μ = 0
   var : ∫ x, x ^ 2 ∂μ = 1
 
-/-- Sub-Gaussian entries (every bounded-support law and N(0, 1) are; every moment is then finite). -/
+/-- Sub-Gaussian entries (every bounded mean-zero law and N(0, 1) are; every moment is then finite). -/
 def SubG (μ : Measure ℝ) : Prop := ∃ c : NNReal, HasSubgaussianMGF id c μ
 
 /-- The entry class of Golikov–Yang's Setup J.2: mean 0, variance ≤ 1 (so closed under shrinking the entries) and

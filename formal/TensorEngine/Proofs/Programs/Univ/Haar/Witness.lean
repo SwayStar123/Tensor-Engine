@@ -4,7 +4,9 @@
    * The transposed witness (one matrix, σ = 1): g⁰ = W 1/√n, g¹ = Wᵀ g⁰/√n. Under Haar, g¹ = OᵀO 1 = 1 exactly, so
      ms(g¹) = 1 at every width (`ms_witness_scaled`, `ms_witness_haar`); under Gaussian weights ms(g¹) → 2 in
      probability (`ms_witness_gauss`: the limit Z¹ = ξ₁ + 1 of the transposed master theorem, Ż = 1). So the Haar limit
-     differs from the Gaussian one once a matrix is used transposed after a forward use. -/
+     differs from the Gaussian one once a matrix is used transposed after a forward use. The test function is
+     u₁² (pseudo-Lipschitz of degree 1, inside `netsor_layered_haar`'s test class), so only the layered hypothesis
+     (the inputs of a matrix read only earlier matrices) is dropped. -/
 import TensorEngine.Proofs.Programs.Univ.Haar.Layered
 import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Transpose

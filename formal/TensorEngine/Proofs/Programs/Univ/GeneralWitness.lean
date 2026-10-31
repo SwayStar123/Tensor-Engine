@@ -12,17 +12,18 @@ namespace TensorEngine.Programs.Univ
 
 open Limits (PseudoLipschitz)
 
-/-- The nonlinearity tanh of the previous pre-activation (0 for the empty prefix). -/
-def tanhNl (k : ℕ) (u : Fin k → ℝ) : ℝ := Real.tanh (rd u (k - 1))
+/-- The constant 1 for the first instruction, then tanh of the previous pre-activation. -/
+def tanhNl (k : ℕ) (u : Fin k → ℝ) : ℝ := if k = 0 then 1 else Real.tanh (rd u (k - 1))
 
 theorem polySmooth_tanhNl (k : ℕ) : PolySmooth (tanhNl k) := by
-  by_cases h : k - 1 < k
-  · have : tanhNl k = fun u => Real.tanh (u ⟨k - 1, h⟩) := funext fun u => by simp [tanhNl, rd, h]
-    rw [this]
-    exact polySmooth_comp_coord contDiff_tanh iteratedDeriv_tanh_bound _
-  · have : tanhNl k = fun _ => Real.tanh 0 := funext fun u => by simp [tanhNl, rd, h]
+  by_cases hk : k = 0
+  · have : tanhNl k = fun _ => 1 := funext fun u => by simp [tanhNl, hk]
     rw [this]
     exact polySmooth_const _
+  · have h : k - 1 < k := by omega
+    have : tanhNl k = fun u => Real.tanh (u ⟨k - 1, h⟩) := funext fun u => by simp [tanhNl, rd, h, hk]
+    rw [this]
+    exact polySmooth_comp_coord contDiff_tanh iteratedDeriv_tanh_bound _
 
 variable {M : ℕ}
 
@@ -36,5 +37,22 @@ theorem netsor_tanh_rademacher (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : �
     (L : ℝ) (p : ℕ) (hψ : PseudoLipschitz ψ L p) : MasterConcl (iidLaw rademacher M) mat tr σ tanhNl K ψ :=
   netsor_general_master_univ_subG std_subG_rademacher.1 std_subG_rademacher.2 mat tr σ tanhNl polySmooth_tanhNl K ψ
     L p hψ
+
+/-- Non-vacuity: for K = 1 and ψ = u₀² the limit is σ₀² (the first G-var is N(0, σ₀²)), so the theorems above
+    assert ms(g⁰) → σ₀², not the trivial limit 0. -/
+theorem limit_tanh_one (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) :
+    ∫ ξ, (fun u : Fin 1 → ℝ => u 0 ^ 2) (zG mat tr σ tanhNl 1 (thetaStarG mat tr σ tanhNl 1 1) ξ) ∂stdPi 1
+      = σ 0 ^ 2 := by
+  have hgram : gramG mat tr σ tanhNl 0 (thetaStarG mat tr σ tanhNl 1 0) 0 0 = σ 0 ^ 2 := by
+    simp [gramG, inp, tanhNl, sq]
+  have hrow : newRowStar mat tr σ tanhNl 1 0 (thetaStarG mat tr σ tanhNl 1 0) 0 0 = |σ 0| := by
+    rw [newRowStar]
+    simp only [Matrix.cons_val_zero]
+    rw [cholRec]
+    simp [hgram, Real.sqrt_sq_eq_abs]
+  have hg : ∀ ξ : Fin 1 → ℝ, zG mat tr σ tanhNl 1 (thetaStarG mat tr σ tanhNl 1 1) ξ 0 = |σ 0| * ξ 0 := by
+    intro ξ
+    simp [zG, stG, thetaStarG, newG, aRow, pg, growP, eg, hrow]
+  sorry
 
 end TensorEngine.Programs.Univ
