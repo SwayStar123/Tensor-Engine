@@ -83,7 +83,19 @@ private lemma hasDerivAt_out (hφ : Differentiable ℝ S.φ) (hk : 1 ≤ k) (θ 
   have := (HasDerivAt.fun_sum (u := Finset.univ) fun j _ => h j).mul_const 1
   simpa [out, dout] using this
 
-private lemma bp_succ (θ : Par k d n → ℝ) {m : ℕ} (hm : m < k - 1) (j : Fin n) :
+/-! #### Lipschitz activation -/
+
+lemma abs_phi_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (t : ℝ) : |S.φ t| ≤ L * |t| := by
+  simpa [Real.dist_eq, hS.odd.map_zero] using hL.dist_le_mul t 0
+
+lemma abs_phi_sub_le {L : NNReal} (hL : LipschitzWith L S.φ) (a b : ℝ) : |S.φ a - S.φ b| ≤ L * |a - b| := by
+  simpa [Real.dist_eq] using hL.dist_le_mul a b
+
+lemma abs_deriv_phi_le {L : NNReal} (hL : LipschitzWith L S.φ) (t : ℝ) : |deriv S.φ t| ≤ L := by
+  simpa using norm_deriv_le_of_lipschitz (x₀ := t) hL
+
+/-- One backprop step: `bp_m = φ'(h_m) ⊙ Wᵀ bp_{m+1}`. -/
+lemma bp_succ (θ : Par k d n → ℝ) {m : ℕ} (hm : m < k - 1) (j : Fin n) :
     S.bp θ m j = deriv S.φ (S.pre θ θ m j) * ∑ i, θ (.inr (.inl (⟨m, hm⟩, i, j))) * S.bp θ (m + 1) i := by
   obtain ⟨r, hr⟩ : ∃ r, k - 1 - m = r + 1 := ⟨k - 2 - m, by omega⟩
   have h1 : k - 1 - (m + 1) = r := by omega

@@ -80,7 +80,7 @@ lemma f0_scale {p q : Coord k → ℝ} (hk : 1 ≤ k)
     {n : ℕ} (hn : 0 < n) (z : Par k d n → ℝ) :
     S.f0 p z = (n : ℝ) ^ (p (Fin.last k, .sigma) - q (Fin.last k, .sigma)) * S.f0 q z := by
   have hc : S.hInit p z (k - 1) = S.hInit q z (k - 1) :=
-    S.hInit_congr (k - 1) (fun l hl => h l (Fin.ne_of_val_ne (by simp only [Fin.val_last]; omega))) z
+    S.hInit_congr (k - 1) (fun l hl => h l (ne_last_of_le (Nat.sub_lt hk Nat.one_pos) hl)) z
   simp only [f0, out, Ops.linear_apply, mul_one, Finset.mul_sum]
   refine Finset.sum_congr rfl fun j _ => ?_
   have hc' : S.pre (S.init p z) (S.init p z) (k - 1) = S.pre (S.init q z) (S.init q z) (k - 1) := hc
@@ -131,22 +131,28 @@ private lemma sum_entries (l : Fin (k + 1)) (f : Par k d n → ℝ) :
     by_cases h : hidL m = l <;> simp [h]
   · by_cases h : Fin.last k = l <;> simp [h]
 
-private lemma hidL_ne_zero (m : Fin (k - 1)) : hidL m ≠ 0 := by
-  simp [hidL, Fin.ext_iff]
-
-private lemma hidL_ne_last (m : Fin (k - 1)) : hidL m ≠ Fin.last k := by
-  have := m.isLt
-  simp [hidL, Fin.ext_iff]
+/-- Every layer is the input, a hidden weight or the readout. -/
+lemma layer_cases {l : Fin (k + 1)} : l = 0 ∨ l = Fin.last k ∨ ∃ m : Fin (k - 1), hidL m = l := by
+  by_cases h0 : l = 0
+  · exact Or.inl h0
+  by_cases hl : l = Fin.last k
+  · exact Or.inr (Or.inl hl)
+  have h1 : 0 < l.val := Nat.pos_of_ne_zero fun h => h0 (Fin.ext h)
+  have h2 := Fin.val_lt_last hl
+  refine Or.inr (Or.inr ⟨⟨l.val - 1, by omega⟩, Fin.ext ?_⟩)
+  simp only [hidL]
   omega
 
-private lemma sum_entries_in (hk : 1 ≤ k) (f : Par k d n → ℝ) :
+/-- Sum over the input layer's entries. -/
+lemma sum_entries_in (hk : 1 ≤ k) (f : Par k d n → ℝ) :
     ∑ e ∈ entries (0 : Fin (k + 1)), f e = ∑ i, ∑ a, f (.inl (i, a)) := by
   have h2 : Fin.last k ≠ (0 : Fin (k + 1)) := by
     simp [Fin.ext_iff]
     omega
   simp [sum_entries, hidL_ne_zero, h2]
 
-private lemma sum_entries_hid (m : Fin (k - 1)) (f : Par k d n → ℝ) :
+/-- Sum over a hidden layer's entries. -/
+lemma sum_entries_hid (m : Fin (k - 1)) (f : Par k d n → ℝ) :
     ∑ e ∈ entries (hidL m), f e = ∑ i, ∑ j, f (.inr (.inl (m, i, j))) := by
   have h1 : (0 : Fin (k + 1)) ≠ hidL m := (hidL_ne_zero m).symm
   have h2 : Fin.last k ≠ hidL m := (hidL_ne_last m).symm
@@ -154,7 +160,8 @@ private lemma sum_entries_hid (m : Fin (k - 1)) (f : Par k d n → ℝ) :
     simp [hidL, Fin.ext_iff]
   simp [sum_entries, h1, h2, hinj]
 
-private lemma sum_entries_out (hk : 1 ≤ k) (f : Par k d n → ℝ) :
+/-- Sum over the readout layer's entries. -/
+lemma sum_entries_out (hk : 1 ≤ k) (f : Par k d n → ℝ) :
     ∑ e ∈ entries (Fin.last k), f e = ∑ j, f (.inr (.inr j)) := by
   have h1 : (0 : Fin (k + 1)) ≠ Fin.last k := by
     simp [Fin.ext_iff]
@@ -199,7 +206,7 @@ private lemma sqrt_outer {a b : ℕ} (c : ℝ) (u : Fin a → ℝ) (v : Fin b �
   rw [mul_assoc, mul_div_mul_comm]
   ring
 
-private lemma abs_adamDir_le_one {ε : ℝ} (hε : 0 ≤ ε) (g : ℝ) : |adamDir ε g| ≤ 1 := by
+lemma abs_adamDir_le_one {ε : ℝ} (hε : 0 ≤ ε) (g : ℝ) : |adamDir ε g| ≤ 1 := by
   unfold adamDir
   rw [abs_div, abs_of_nonneg (add_nonneg (abs_nonneg g) hε)]
   exact div_le_one_of_le₀ (by linarith) (add_nonneg (abs_nonneg g) hε)
@@ -290,25 +297,8 @@ section Rows
 
 variable {m w : ℕ}
 
-private lemma sum_sq_rms (v : Fin w → ℝ) : ∑ i, v i ^ 2 = rms v ^ 2 * w := by
-  rcases Nat.eq_zero_or_pos w with rfl | hw
-  · simp
-  · rw [rms_sq, div_mul_cancel₀ _ (Nat.cast_pos.2 hw).ne']
-
-private lemma rms_le_of_abs_le (v : Fin w → ℝ) {M : ℝ} (hM : 0 ≤ M) (h : ∀ i, |v i| ≤ M) : rms v ≤ M := by
-  refine Real.sqrt_le_iff.2 ⟨hM, ?_⟩
-  rcases Nat.eq_zero_or_pos w with rfl | hw
-  · simp [sq_nonneg]
-  · rw [div_le_iff₀ (Nat.cast_pos.2 hw)]
-    calc ∑ i, v i ^ 2 ≤ ∑ _i : Fin w, M ^ 2 := Finset.sum_le_sum fun i _ => sq_le_sq' (by linarith [h i, abs_le.1 (h i)]) (by linarith [abs_le.1 (h i)])
-      _ = M ^ 2 * w := by simp [mul_comm]
-
-private lemma rms_mono {v v' : Fin w → ℝ} (h : ∀ i, |v' i| ≤ |v i|) : rms v' ≤ rms v :=
-  Real.sqrt_le_sqrt (div_le_div_of_nonneg_right
-    (Finset.sum_le_sum fun i _ => sq_le_sq.2 (h i)) (Nat.cast_nonneg w))
-
 private lemma sum_abs_le {y : Fin w → ℝ} (hy : rms y = 1) : ∑ i, |y i| ≤ w := by
-  have h1 : ∑ i, y i ^ 2 = w := by simp [sum_sq_rms, hy]
+  have h1 : ∑ i, y i ^ 2 = w := by simp [sum_sq_eq_rms, hy]
   calc ∑ i, |y i| ≤ ∑ i, (y i ^ 2 + 1) / 2 :=
         Finset.sum_le_sum fun i _ => by nlinarith [sq_abs (y i), sq_nonneg (|y i| - 1)]
     _ = w := by
@@ -330,7 +320,7 @@ private lemma row_sgd (ε₀ a ℓ' : ℝ) (ha : 0 ≤ a) (b : Fin m → ℝ) (u
       intro j
       simp only [Opt.dir, e1]
       field_simp
-    simp only [h1, ← Finset.mul_sum, sum_sq_rms]
+    simp only [h1, ← Finset.mul_sum, sum_sq_eq_rms]
     field_simp
   simp only [key]
   rw [rms_smul, abs_neg, abs_div, abs_mul, abs_mul, abs_sign hl, abs_of_nonneg ha, abs_of_nonneg (rms_nonneg b),
@@ -368,12 +358,6 @@ private lemma abs_row_adam {ε₀ : ℝ} (a ℓ' : ℝ) (b : Fin m → ℝ) (u :
       |a| * rms u * |∑ j, adamDir ε₀ (Real.sign ℓ' * (b i / rms b) * (u j / rms u)) * (u j / rms u)| := by
   rw [row_adam_eq a ℓ' b u hl hb hu i, abs_mul, abs_neg, abs_mul, abs_of_nonneg (rms_nonneg u)]
 
-private lemma rms_norm_eq_one {u : Fin w → ℝ} (hu : rms u ≠ 0) : rms (fun j => u j / rms u) = 1 := by
-  have : (fun j => u j / rms u) = fun j => (rms u)⁻¹ * u j := by
-    funext j
-    simp [div_eq_inv_mul]
-  rw [this, rms_smul, abs_of_pos (inv_pos.2 (lt_of_le_of_ne (rms_nonneg u) (Ne.symm hu))), inv_mul_cancel₀ hu]
-
 private lemma row_adam_le {ε₀ : ℝ} (hε : 0 < ε₀) (a ℓ' : ℝ) (ha : 0 ≤ a) (b : Fin m → ℝ) (u : Fin w → ℝ)
     (hl : ℓ' ≠ 0) (hb : rms b ≠ 0) (hu : rms u ≠ 0) :
     rms (fun i => ∑ j, (-a * Opt.adam.dir ε₀ (|ℓ'| * rms b * rms u) (ℓ' * (b i * u j))) * u j) ≤
@@ -381,7 +365,7 @@ private lemma row_adam_le {ε₀ : ℝ} (hε : 0 < ε₀) (a ℓ' : ℝ) (ha : 0
   refine rms_le_of_abs_le _ (mul_nonneg ha (mul_nonneg (Nat.cast_nonneg w) (rms_nonneg u))) fun i => ?_
   rw [abs_row_adam a ℓ' b u hl hb hu i, abs_of_nonneg ha]
   have h1 := (abs_sum_adamDir_le hε (Real.sign ℓ' * (b i / rms b)) fun j => u j / rms u).trans
-    (sum_abs_le (rms_norm_eq_one hu))
+    (sum_abs_le (rms_normalise hu))
   calc a * rms u * _ ≤ a * rms u * w := mul_le_mul_of_nonneg_left h1 (mul_nonneg ha (rms_nonneg u))
     _ = a * (w * rms u) := by ring
 
@@ -417,7 +401,9 @@ private lemma row_out_adam {ε₀ : ℝ} (hε : 0 < ε₀) (a ℓ' : ℝ) (ha : 
     rms (fun _ : Fin 1 => ∑ j, (-a * Opt.adam.dir ε₀ (|ℓ'| * rms u) (ℓ' * u j)) * u j) =
       a * (w * rms u * adamL ε₀ (fun j => u j / rms u)) := by
   have hb : rms (fun _ : Fin 1 => (1 : ℝ)) = 1 := by simp [rms]
-  have h := row_adam_eq (ε₀ := ε₀) a ℓ' (fun _ : Fin 1 => (1 : ℝ)) u hl (by rw [hb]; norm_num) hu 0
+  have h := row_adam_eq (ε₀ := ε₀) a ℓ' (fun _ : Fin 1 => (1 : ℝ)) u hl (by
+    rw [hb]
+    norm_num) hu 0
   simp only [hb, one_mul, mul_one, div_one] at h
   have hsum : ∑ j, (u j / rms u) ^ 2 / (|u j / rms u| + ε₀) = adamL ε₀ (fun j => u j / rms u) * w := by
     simp only [adamL]
@@ -445,7 +431,8 @@ namespace Setup
 
 variable {k d : ℕ} (S : Setup k d)
 
-private lemma step_in (hS : Hyp S) (p : Coord k → ℝ) {n : ℕ} (θ : Par k d n → ℝ) (i : Fin n) (a : Fin d) :
+/-- The input weight's step entry, with its gradient and the gradient's RMS written out. -/
+lemma step_in (hS : Hyp S) (p : Coord k → ℝ) {n : ℕ} (θ : Par k d n → ℝ) (i : Fin n) (a : Fin d) :
     S.step p θ (.inl (i, a)) = -(S.c (0, .mu) * (n : ℝ) ^ p (0, .mu)) *
       S.opt.dir S.ε₀ (|deriv S.ℓ (S.out θ θ 0)| * rms (S.bp θ 0) * rms S.x)
         (deriv S.ℓ (S.out θ θ 0) * (S.bp θ 0 i * S.x a)) := by
@@ -460,14 +447,16 @@ private lemma step_hid (hS : Hyp S) (p : Coord k → ℝ) {n : ℕ} (θ : Par k 
   rw [step, layer_hid, S.layerRms_grad_hid hS, S.grad_eq hS]
   rfl
 
-private lemma step_out (hS : Hyp S) (p : Coord k → ℝ) {n : ℕ} (θ : Par k d n → ℝ) (j : Fin n) :
+/-- The readout's step entry, with its gradient and the gradient's RMS written out. -/
+lemma step_out (hS : Hyp S) (p : Coord k → ℝ) {n : ℕ} (θ : Par k d n → ℝ) (j : Fin n) :
     S.step p θ (.inr (.inr j)) = -(S.c (Fin.last k, .mu) * (n : ℝ) ^ p (Fin.last k, .mu)) *
       S.opt.dir S.ε₀ (|deriv S.ℓ (S.out θ θ 0)| * rms (S.φ ∘ S.pre θ θ (k - 1)))
         (deriv S.ℓ (S.out θ θ 0) * (S.φ ∘ S.pre θ θ (k - 1)) j) := by
   rw [step, layer_out, S.layerRms_grad_out hS, S.grad_eq hS]
   rfl
 
-private lemma probe_pre (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) {l : Fin (k + 1)} (h : l.val < k) :
+/-- A non-readout layer's local action is the RMS of its pre-activation's change. -/
+lemma probe_pre (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) {l : Fin (k + 1)} (h : l.val < k) :
     S.probe p (.action l) n z = rms (S.pre (S.step p (S.init p z)) (S.init p z) l) := by
   simp [probe, probeAt, h]
 
@@ -531,7 +520,9 @@ lemma action_out_sgd (hS : Hyp S) (hopt : S.opt = .sgd) (p : Coord k → ℝ) {n
   have h := row_sgd S.ε₀ (S.c (Fin.last k, .mu) * (n : ℝ) ^ p (Fin.last k, .mu)) _
     (S.const_nonneg hS p n (Fin.last k)) (fun _ : Fin 1 => (1 : ℝ))
     (S.φ ∘ S.pre (S.init p z) (S.init p z) (k - 1)) hl
-    (by rw [hb]; norm_num) hu
+    (by
+      rw [hb]
+      norm_num) hu
   simp only [hb, one_mul, mul_one] at h
   unfold hInit
   rw [S.probe_out p z, ← h]
@@ -603,7 +594,9 @@ lemma action_out_adam (hS : Hyp S) (hopt : S.opt = .adam) (p : Coord k → ℝ) 
 private lemma pre_withLinLoss (s : ℝ) {n : ℕ} (m : ℕ) :
     ∀ θW θx : Par k d n → ℝ, (S.withLinLoss s).pre θW θx m = S.pre θW θx m := by
   induction m with
-  | zero => intro θW θx; rfl
+  | zero =>
+    intro θW θx
+    rfl
   | succ m ih =>
     intro θW θx
     simp only [pre, ih]
@@ -625,12 +618,6 @@ private lemma gradDir_withLinLoss (s : ℝ) {n : ℕ} (θ : Par k d n → ℝ) (
     (S.withLinLoss s).gradDir θ e = S.gradDir θ e := by
   rcases e with _ | ⟨m, _, _⟩ | _ <;> simp only [gradDir, bp, bpR_withLinLoss, pre_withLinLoss] <;> rfl
 
-private lemma layer_ne_last_of_le (e : Par k d n) {m : ℕ} (hm : m < k) (he : (layer e).val ≤ m) :
-    layer e ≠ Fin.last k := fun h => by
-  have := congrArg Fin.val h
-  simp only [Fin.val_last] at this
-  omega
-
 private lemma layerRms_smul {n : ℕ} {v w : Par k d n → ℝ} (l : Fin (k + 1)) {κ : ℝ} (hκ : 0 ≤ κ)
     (h : ∀ e, layer e = l → v e = κ * w e) : layerRms v l = κ * layerRms w l := by
   have hs : ∑ e ∈ entries l, v e ^ 2 = κ ^ 2 * ∑ e ∈ entries l, w e ^ 2 := by
@@ -645,7 +632,7 @@ private lemma bpR_scale (hk : 1 ≤ k) {n : ℕ} {θ θ' : Par k d n → ℝ} (c
     (hne : ∀ e, layer e ≠ Fin.last k → θ e = θ' e) (hro : ∀ j, θ (.inr (.inr j)) = c * θ' (.inr (.inr j))) :
     ∀ r i, S.bpR θ r i = c * S.bpR θ' r i := by
   have hpre : ∀ m, m < k → S.pre θ θ m = S.pre θ' θ' m := fun m hm =>
-    S.pre_congr m fun e he => hne e (layer_ne_last_of_le e hm he)
+    S.pre_congr m fun e he => hne e (ne_last_of_le hm he)
   intro r
   induction r with
   | zero =>
@@ -674,12 +661,12 @@ private lemma gradDir_scale (hk : 1 ≤ k) {n : ℕ} {θ θ' : Par k d n → ℝ
     (hne : ∀ e, layer e ≠ Fin.last k → θ e = θ' e) (hro : ∀ j, θ (.inr (.inr j)) = c * θ' (.inr (.inr j)))
     (e : Par k d n) (he : layer e ≠ Fin.last k) : S.gradDir θ e = c * S.gradDir θ' e := by
   have hpre : ∀ m, m < k → S.pre θ θ m = S.pre θ' θ' m := fun m hm =>
-    S.pre_congr m fun e he => hne e (layer_ne_last_of_le e hm he)
+    S.pre_congr m fun e he => hne e (ne_last_of_le hm he)
   have hbp : ∀ m i, S.bp θ m i = c * S.bp θ' m i := fun m i => S.bpR_scale hk c hne hro _ i
   rcases e with ⟨i, a⟩ | ⟨m, i, j⟩ | j
   · simp only [gradDir, hbp]
     ring
-  · simp only [gradDir, hbp, hpre m (by have := m.isLt; omega)]
+  · simp only [gradDir, hbp, hpre m (by omega)]
     ring
   · exact absurd rfl he
 
@@ -727,7 +714,7 @@ theorem hStep_readout_free (hS : Hyp S) {p : Coord k → ℝ}
       T.init (xstar k) z e + T.step (xstar k) (T.init (xstar k) z) e
     rw [hne e he, hstep e he]
   simp only [hStep, hTdef, pre_withLinLoss]
-  exact S.pre_congr m fun e he => hθ1 e (layer_ne_last_of_le e hm he)
+  exact S.pre_congr m fun e he => hθ1 e (ne_last_of_le hm he)
 
 /-- The readout coherence sees the readout's exponent only through the sign of ℓ'(f₀). -/
 lemma coh_readout_free (hS : Hyp S) {p : Coord k → ℝ}
@@ -737,7 +724,7 @@ lemma coh_readout_free (hS : Hyp S) {p : Coord k → ℝ}
   have hk := hS.depth
   have hstep := S.hStep_readout_free hS hp hn z hs (k - 1) (by omega)
   have hinit : S.hInit p z (k - 1) = S.hInit (xstar k) z (k - 1) :=
-    S.hInit_congr (k - 1) (fun l hl => hp l (Fin.ne_of_val_ne (by simp only [Fin.val_last]; omega)) .sigma) z
+    S.hInit_congr (k - 1) (fun l hl => hp l (ne_last_of_le (Nat.sub_lt hk Nat.one_pos) hl) .sigma) z
   simp only [coh]
   rw [hstep, hinit]
   simp only [hInit, pre_withLinLoss]

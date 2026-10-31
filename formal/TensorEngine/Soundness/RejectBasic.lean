@@ -17,10 +17,6 @@ section Generic
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 
-private lemma ev_le {f : ℕ → ENNReal} (h : Tendsto f atTop (𝓝 0)) {δ : ENNReal} (hδ : 0 < δ) :
-    ∀ᶠ n in atTop, f n ≤ δ :=
-  ((tendsto_order.1 h).2 δ hδ).mono fun _ => le_of_lt
-
 private lemma measure_le_of_union {α : Type*} {_ : MeasurableSpace α} {ν : Measure α} {s t u : Set α}
     {δ : ENNReal} (h : u ⊆ s ∪ t) (h1 : ν s ≤ δ / 2) (h2 : ν t ≤ δ / 2) : ν u ≤ δ :=
   (measure_mono h).trans ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
@@ -53,14 +49,6 @@ lemma not_tight_of_ge [∀ n, IsProbabilityMeasure (μ n)] {X Y V : ∀ n, Ω n 
   have : {ω | Y n ω < a n * X n ω - V n ω} = ∅ :=
     Set.eq_empty_of_forall_notMem fun ω hω => absurd (hn ω) (not_le.2 hω)
   simp [this]
-
-lemma aboveP_const {c : ℝ} (hc : 0 < c) : AboveP μ (fun _ _ => c) fun _ _ => 1 := by
-  intro δ _
-  refine ⟨c / 2, by positivity, Eventually.of_forall fun n => ?_⟩
-  rw [show {ω : Ω n | c < c / 2 * 1} = ∅ from Set.eq_empty_of_forall_notMem fun ω h => by
-    simp only [Set.mem_ofPred_eq] at h
-    linarith]
-  simp
 
 /-- `Y ≤ L X` and `Y ≳ 1` give `X ≳ 1`. -/
 lemma aboveP_of_le {X Y : ∀ n, Ω n → ℝ} {L : ℝ} (hL : 0 ≤ L) (hle : ∀ n ω, Y n ω ≤ L * X n ω)
@@ -114,7 +102,7 @@ lemma aboveP_of_kurt {v : ∀ n, Ω n → Fin n → ℝ} {G : ∀ w : ℕ, (Fin 
   obtain ⟨K, hK'⟩ := hK (δ / 2) hδ2
   obtain ⟨b, hb, hGb⟩ := hG K
   refine ⟨b / 2, by positivity, ?_⟩
-  filter_upwards [hK', ev_le h0 hδ2, eventually_gt_atTop 0] with n h1 h2 hn
+  filter_upwards [hK', eventually_le_of_tendsto h0 hδ2, eventually_gt_atTop 0] with n h1 h2 hn
   refine measure_le_of_union (s := {ω | K < kurt (v n ω)}) (t := {ω | rms (v n ω) = 0}) (fun ω hω => ?_) h1 h2
   by_contra hc
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc
@@ -130,10 +118,6 @@ section Gain
 
 variable {w : ℕ}
 
-private lemma rms_normalise {v : Fin w → ℝ} (hv : rms v ≠ 0) : rms (fun i => v i / rms v) = 1 := by
-  have : (fun i => v i / rms v) = fun i => (rms v)⁻¹ * v i := funext fun i => by ring
-  rw [this, rms_smul, abs_inv, abs_of_nonneg (rms_nonneg v), inv_mul_cancel₀ hv]
-
 private lemma kurt_normalise {v : Fin w → ℝ} (hv : rms v ≠ 0) : kurt (fun i => v i / rms v) = kurt v := by
   unfold kurt
   rw [rms_normalise hv]
@@ -142,8 +126,14 @@ private lemma kurt_normalise {v : Fin w → ℝ} (hv : rms v ≠ 0) : kurt (fun 
 
 private lemma min_sq (a : ℝ) : min (a ^ 2) 1 = (min |a| 1) ^ 2 := by
   rcases le_total |a| 1 with h | h
-  · rw [min_eq_left h, min_eq_left (by rw [← sq_abs]; nlinarith [abs_nonneg a]), sq_abs]
-  · rw [min_eq_right h, min_eq_right (by rw [← sq_abs]; nlinarith [abs_nonneg a]), one_pow]
+  · have h2 : a ^ 2 ≤ 1 := by
+      rw [← sq_abs]
+      nlinarith [abs_nonneg a]
+    rw [min_eq_left h, min_eq_left h2, sq_abs]
+  · have h2 : 1 ≤ a ^ 2 := by
+      rw [← sq_abs]
+      nlinarith [abs_nonneg a]
+    rw [min_eq_right h, min_eq_right h2, one_pow]
 
 /-- Normalised backprop entries are not small: `rms (min |b / rms b| 1) ≳ 1` for bounded kurtosis. -/
 private lemma minGain_ge (hw : 0 < w) {b : Fin w → ℝ} (hb : rms b ≠ 0) {K : ℝ} (hK : kurt b ≤ K) :
@@ -179,10 +169,6 @@ lemma sum_sq_pos {v : Fin w → ℝ} (hv : v ≠ 0) : 0 < ∑ a, v a ^ 2 := by
   exact Finset.sum_pos' (fun i _ => sq_nonneg _) ⟨a, Finset.mem_univ a,
     lt_of_le_of_ne (sq_nonneg _) (Ne.symm (pow_ne_zero 2 ha))⟩
 
-lemma rms_pos_of_ne {v : Fin w → ℝ} (hv : v ≠ 0) : 0 < rms v := by
-  obtain ⟨a, -⟩ := Function.ne_iff.1 hv
-  exact Real.sqrt_pos.2 (div_pos (sum_sq_pos hv) (Nat.cast_pos.2 (Fin.pos a)))
-
 end Gain
 
 /-! ### The coordinates -/
@@ -199,27 +185,12 @@ private lemma probe_action_nonneg (p : Coord k → ℝ) (l : Fin (k + 1)) (n : �
   dsimp only
   split_ifs <;> exact rms_nonneg _
 
-private lemma hInit_zero (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
-    S.hInit p z 0 =
-      fun i => (S.c (0, .sigma) * (n : ℝ) ^ p (0, .sigma)) * ∑ a, z (.inl (i, a)) * S.x a := by
-  funext i
-  simp only [hInit, pre_zero, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun a _ => ?_
-  simp only [init, layer]
-  ring
-
 end Setup
 
 private lemma pos_dim (hS : Hyp S) : 0 < d := by
   rcases Nat.eq_zero_or_pos d with rfl | h
   · exact absurd (Subsingleton.elim _ _) hS.input
   · exact h
-
-lemma ne_last_of_le {l : Fin (k + 1)} (hk : 1 ≤ k) (h : l.val ≤ k - 1) : l ≠ Fin.last k := by
-  intro hl
-  have := congrArg Fin.val hl
-  simp only [Fin.val_last] at this
-  omega
 
 theorem reject_in_sigma (hS : Hyp S) {p : Coord k → ℝ} (hp : 0 < p (0, .sigma)) : ¬ S.Stable p := by
   intro hst
@@ -231,42 +202,48 @@ theorem reject_in_sigma (hS : Hyp S) {p : Coord k → ℝ} (hp : 0 < p (0, .sigm
   show _ ≤ rms (S.hInit p z 0)
   rw [S.hInit_zero, rms_smul, abs_of_nonneg (mul_nonneg (hS.consts _).le (Real.rpow_nonneg (Nat.cast_nonneg n) _))]
 
+/-- At σ_in = 0 the input action is at least `c n^μ_in · X` with `X ≳ 1`, off the event that its gradient vanishes. -/
+lemma action_in_ge (hS : Hyp S) (hND : NonDeg k) (hBD : BackpropDeloc k) {p : Coord k → ℝ}
+    (hpre : ∀ m : Fin (k + 1), m ≤ 0 → p (m, .sigma) = xstar k (m, .sigma)) :
+    ∃ X : ∀ n, (Par k d n → ℝ) → ℝ, AboveP (law k d) X (fun _ _ => 1) ∧
+      ∀ᶠ n : ℕ in atTop, ∀ z, z ∉ {z | layerRms (S.grad (S.init p z)) 0 = 0} →
+        S.c (0, .mu) * (n : ℝ) ^ p (0, .mu) * X n z ≤ S.probe p (.action 0) n z := by
+  have hk := hS.depth
+  have hxr : 0 < (d : ℝ) * rms S.x := mul_pos (Nat.cast_pos.2 (pos_dim S hS)) (rms_pos_of_ne hS.input)
+  have hE := (hND d S hS).1 0 p hpre
+  cases hopt : S.opt with
+  | sgd =>
+    exact ⟨fun _ _ => d * rms S.x, aboveP_const hxr,
+      Eventually.of_forall fun n z hz => (S.action_in_sgd hS hopt p z hz).ge⟩
+  | adam =>
+    have hy := rms_normalise (ne_of_gt (rms_pos_of_ne hS.input))
+    have hε := hS.eps
+    have hL := lt_of_lt_of_le (by positivity)
+      (adamL_ge (pos_dim S hS) (fun a => S.x a / rms S.x) hy hS.eps (le_refl _))
+    have hb0 : Tendsto (fun n => law k d n {z | rms (S.bp (S.init p z) 0) = 0}) atTop (𝓝 0) :=
+      tendsto_of_subset hE fun n z hz => by
+        simp only [Set.mem_ofPred_eq] at hz ⊢
+        rw [S.layerRms_grad_in hS, hz]
+        simp
+    have hF := aboveP_minGain (v := fun n z => S.bp (S.init p z) 0) hb0
+      (hBD d S hS ⟨0, hk⟩ p fun l hl => hpre l (Fin.le_def.2 hl))
+    refine ⟨fun n z => (d * rms S.x * adamL S.ε₀ (fun a => S.x a / rms S.x)) *
+        rms fun i => min |S.bp (S.init p z) 0 i / rms (S.bp (S.init p z) 0)| 1,
+      aboveP_mul (aboveP_const (mul_pos hxr hL)) hF (fun _ _ => (mul_pos hxr hL).le),
+      Eventually.of_forall fun n z hz => ?_⟩
+    calc _ = S.c (0, .mu) * (n : ℝ) ^ p (0, .mu) * (d * rms S.x) * adamL S.ε₀ (fun a => S.x a / rms S.x) *
+          rms fun i => min |S.bp (S.init p z) 0 i / rms (S.bp (S.init p z) 0)| 1 := by ring
+      _ ≤ _ := (S.action_in_adam hS hopt p z hz).2
+
 theorem reject_in_mu (hS : Hyp S) (hND : NonDeg k) (hBD : BackpropDeloc k) {p : Coord k → ℝ}
     (h0 : p (0, .sigma) = 0) (hp : 0 < p (0, .mu)) : ¬ S.Stable p := by
   intro hst
-  have hk := hS.depth
   have hpre : ∀ m : Fin (k + 1), m ≤ 0 → p (m, .sigma) = xstar k (m, .sigma) := fun m hm => by
     obtain rfl : m = 0 := le_antisymm hm (Fin.zero_le _)
     rw [h0, xstar_zero_sigma]
-  have hxr : 0 < (d : ℝ) * rms S.x := mul_pos (Nat.cast_pos.2 (pos_dim S hS)) (rms_pos_of_ne hS.input)
-  have hE := (hND d S hS).1 0 p hpre
-  have hge : ∃ X : ∀ n, (Par k d n → ℝ) → ℝ, AboveP (law k d) X (fun _ _ => 1) ∧
-      ∀ᶠ n : ℕ in atTop, ∀ z, z ∉ {z | layerRms (S.grad (S.init p z)) 0 = 0} →
-        S.c (0, .mu) * (n : ℝ) ^ p (0, .mu) * X n z ≤ S.probe p (.action 0) n z := by
-    cases hopt : S.opt with
-    | sgd =>
-      exact ⟨fun _ _ => d * rms S.x, aboveP_const hxr,
-        Eventually.of_forall fun n z hz => (S.action_in_sgd hS hopt p z hz).ge⟩
-    | adam =>
-      have hy := rms_normalise (ne_of_gt (rms_pos_of_ne hS.input))
-      have hL := lt_of_lt_of_le (by have := hS.eps; positivity)
-        (adamL_ge (pos_dim S hS) (fun a => S.x a / rms S.x) hy hS.eps (le_refl _))
-      have hb0 : Tendsto (fun n => law k d n {z | rms (S.bp (S.init p z) 0) = 0}) atTop (𝓝 0) :=
-        tendsto_of_subset hE fun n z hz => by
-          simp only [Set.mem_ofPred_eq] at hz ⊢
-          rw [S.layerRms_grad_in hS, hz]
-          simp
-      have hF := aboveP_minGain (v := fun n z => S.bp (S.init p z) 0) hb0
-        (hBD d S hS ⟨0, hk⟩ p fun l hl => hpre l (Fin.le_def.2 hl))
-      refine ⟨fun n z => (d * rms S.x * adamL S.ε₀ (fun a => S.x a / rms S.x)) *
-          rms fun i => min |S.bp (S.init p z) 0 i / rms (S.bp (S.init p z) 0)| 1,
-        aboveP_mul (aboveP_const (mul_pos hxr hL)) hF (fun _ _ => (mul_pos hxr hL).le),
-        Eventually.of_forall fun n z hz => ?_⟩
-      calc _ = S.c (0, .mu) * (n : ℝ) ^ p (0, .mu) * (d * rms S.x) * adamL S.ε₀ (fun a => S.x a / rms S.x) *
-            rms fun i => min |S.bp (S.init p z) 0 i / rms (S.bp (S.init p z) 0)| 1 := by ring
-        _ ≤ _ := (S.action_in_adam hS hopt p z hz).2
-  obtain ⟨X, hX, h⟩ := hge
-  exact not_tight_of_pow (μ := law k d) (hS.consts (0, .mu)) hp hX hE h (bigOP_zero_iff.1 (hst (.action 0)))
+  obtain ⟨X, hX, h⟩ := action_in_ge S hS hND hBD hpre
+  exact not_tight_of_pow (μ := law k d) (hS.consts (0, .mu)) hp hX ((hND d S hS).1 0 p hpre) h
+    (bigOP_zero_iff.1 (hst (.action 0)))
 
 theorem reject_hid_sigma (hS : Hyp S) (hDI : DeepInit k) (m : Fin (k - 1)) {p : Coord k → ℝ}
     (hpre : ∀ l : Fin (k + 1), l.val ≤ m.val → ∀ κ, p (l, κ) = xstar k (l, κ))
@@ -288,6 +265,52 @@ theorem reject_hid_sigma (hS : Hyp S) (hDI : DeepInit k) (m : Fin (k - 1)) {p : 
   show _ ≤ rms (S.hInit p z (m.val + 1))
   rw [hs, rms_smul, abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _), one_mul]
 
+/-- With the hidden σ at x*, the hidden action is at least `c n^(μ+1) · X` with `X ≳ 1`, off the event that its
+    gradient vanishes. -/
+lemma action_hid_ge (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hBD : BackpropDeloc k)
+    (m : Fin (k - 1)) {p : Coord k → ℝ}
+    (hσ : ∀ l : Fin (k + 1), l.val ≤ m.val + 1 → p (l, .sigma) = xstar k (l, .sigma)) :
+    ∃ X : ∀ n, (Par k d n → ℝ) → ℝ, AboveP (law k d) X (fun _ _ => 1) ∧
+      ∀ᶠ n : ℕ in atTop, ∀ z, z ∉ {z | layerRms (S.grad (S.init p z)) (hidL m) = 0} →
+        S.c (hidL m, .mu) * (n : ℝ) ^ (p (hidL m, .mu) + 1) * X n z ≤ S.probe p (.action (hidL m)) n z := by
+  have hm := m.isLt
+  have hcongr : ∀ {n : ℕ} (z : Par k d n → ℝ), S.hInit p z m.val = S.hInit (xstar k) z m.val :=
+    fun z => S.hInit_congr m.val (fun l hl => hσ l (by omega)) z
+  obtain ⟨hA, hKu⟩ := hDI d S hS ⟨m.val, by omega⟩
+  have hA' : AboveP (law k d) (fun _ z => rms (S.φ ∘ S.hInit p z m.val)) fun _ _ => 1 := by
+    simpa only [hcongr] using hA
+  have hKu' : Tight (law k d) fun _ z => kurt (S.φ ∘ S.hInit p z m.val) := by
+    simpa only [hcongr] using hKu
+  have hE := (hND d S hS).1 (hidL m) p fun l hl => hσ l (Fin.le_def.1 hl)
+  have hb0 : Tendsto (fun n => law k d n {z | rms (S.bp (S.init p z) (m.val + 1)) = 0}) atTop (𝓝 0) :=
+    tendsto_of_subset hE fun n z hz => by
+      simp only [Set.mem_ofPred_eq] at hz ⊢
+      rw [S.layerRms_grad_hid hS, hz]
+      simp
+  have hF3 := aboveP_minGain (v := fun n z => S.bp (S.init p z) (m.val + 1)) hb0
+    (hBD d S hS ⟨m.val + 1, by omega⟩ p fun l hl => hσ l hl)
+  cases hopt : S.opt with
+  | sgd =>
+    refine ⟨fun _ z => rms (S.φ ∘ S.hInit p z m.val), hA', ?_⟩
+    filter_upwards [eventually_gt_atTop 0] with n hn z hz
+    calc _ = S.c (hidL m, .mu) * (n : ℝ) ^ p (hidL m, .mu) * (n * rms (S.φ ∘ S.hInit p z m.val)) := by
+          rw [Real.rpow_add_one (Nat.cast_pos.2 hn).ne']
+          ring
+      _ ≤ _ := (S.action_hid_sgd hS hopt p z m hz).ge
+  | adam =>
+    have hF2 := aboveP_adamL hS.eps (v := fun n z => S.φ ∘ S.hInit p z m.val)
+      (tendsto_zero_of_aboveP hA') hKu'
+    refine ⟨fun n z => (rms (S.φ ∘ S.hInit p z m.val) *
+        adamL S.ε₀ fun j => (S.φ ∘ S.hInit p z m.val) j / rms (S.φ ∘ S.hInit p z m.val)) *
+        rms fun i => min |S.bp (S.init p z) (m.val + 1) i / rms (S.bp (S.init p z) (m.val + 1))| 1,
+      aboveP_mul (aboveP_mul hA' hF2 fun _ _ => rms_nonneg _) hF3
+        fun _ _ => mul_nonneg (rms_nonneg _) (adamL_nonneg hS.eps.le _), ?_⟩
+    filter_upwards [eventually_gt_atTop 0] with n hn z hz
+    obtain ⟨-, hlow⟩ := S.action_hid_adam hS hopt p z m hz
+    refine le_trans (le_of_eq ?_) hlow
+    rw [Real.rpow_add_one (Nat.cast_pos.2 hn).ne']
+    ring
+
 theorem reject_hid_mu (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hBD : BackpropDeloc k)
     (m : Fin (k - 1)) {p : Coord k → ℝ}
     (hpre : ∀ l : Fin (k + 1), l.val ≤ m.val → ∀ κ, p (l, κ) = xstar k (l, κ))
@@ -297,101 +320,67 @@ theorem reject_hid_mu (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hBD : Ba
   have hσ' : ∀ l : Fin (k + 1), l.val ≤ m.val + 1 → p (l, .sigma) = xstar k (l, .sigma) := fun l hl => by
     rcases Nat.lt_or_ge l.val (m.val + 1) with h | h
     · exact hpre l (by omega) .sigma
-    · obtain rfl : l = hidL m := Fin.ext (by simp only [hidL]; omega)
+    · obtain rfl : l = hidL m := eq_hidL (by omega)
       rw [hσ, xstar_hid_sigma]
-  have hcongr : ∀ {n : ℕ} (z : Par k d n → ℝ), S.hInit p z m.val = S.hInit (xstar k) z m.val :=
-    fun z => S.hInit_congr m.val (fun l hl => hpre l hl .sigma) z
-  obtain ⟨hA, hKu⟩ := hDI d S hS ⟨m.val, by omega⟩
-  have hA' : AboveP (law k d) (fun _ z => rms (S.φ ∘ S.hInit p z m.val)) fun _ _ => 1 := by
-    simpa only [hcongr] using hA
-  have hKu' : Tight (law k d) fun _ z => kurt (S.φ ∘ S.hInit p z m.val) := by
-    simpa only [hcongr] using hKu
-  have hE := (hND d S hS).1 (hidL m) p fun l hl => hσ' l (Fin.le_def.1 hl)
-  have hb0 : Tendsto (fun n => law k d n {z | rms (S.bp (S.init p z) (m.val + 1)) = 0}) atTop (𝓝 0) :=
-    tendsto_of_subset hE fun n z hz => by
-      simp only [Set.mem_ofPred_eq] at hz ⊢
-      rw [S.layerRms_grad_hid hS, hz]
-      simp
-  have hF3 := aboveP_minGain (v := fun n z => S.bp (S.init p z) (m.val + 1)) hb0
-    (hBD d S hS ⟨m.val + 1, by omega⟩ p fun l hl => hσ' l hl)
-  have hge : ∃ X : ∀ n, (Par k d n → ℝ) → ℝ, AboveP (law k d) X (fun _ _ => 1) ∧
-      ∀ᶠ n : ℕ in atTop, ∀ z, z ∉ {z | layerRms (S.grad (S.init p z)) (hidL m) = 0} →
-        S.c (hidL m, .mu) * (n : ℝ) ^ (p (hidL m, .mu) + 1) * X n z ≤ S.probe p (.action (hidL m)) n z := by
-    cases hopt : S.opt with
-    | sgd =>
-      refine ⟨fun _ z => rms (S.φ ∘ S.hInit p z m.val), hA', ?_⟩
-      filter_upwards [eventually_gt_atTop 0] with n hn z hz
-      calc _ = S.c (hidL m, .mu) * (n : ℝ) ^ p (hidL m, .mu) * (n * rms (S.φ ∘ S.hInit p z m.val)) := by
-            rw [Real.rpow_add_one (Nat.cast_pos.2 hn).ne']
-            ring
-        _ ≤ _ := (S.action_hid_sgd hS hopt p z m hz).ge
-    | adam =>
-      have hF2 := aboveP_adamL hS.eps (v := fun n z => S.φ ∘ S.hInit p z m.val)
-        (tendsto_zero_of_aboveP hA') hKu'
-      refine ⟨fun n z => (rms (S.φ ∘ S.hInit p z m.val) *
-          adamL S.ε₀ fun j => (S.φ ∘ S.hInit p z m.val) j / rms (S.φ ∘ S.hInit p z m.val)) *
-          rms fun i => min |S.bp (S.init p z) (m.val + 1) i / rms (S.bp (S.init p z) (m.val + 1))| 1,
-        aboveP_mul (aboveP_mul hA' hF2 fun _ _ => rms_nonneg _) hF3
-          fun _ _ => mul_nonneg (rms_nonneg _) (adamL_nonneg hS.eps.le _), ?_⟩
-      filter_upwards [eventually_gt_atTop 0] with n hn z hz
-      obtain ⟨-, hlow⟩ := S.action_hid_adam hS hopt p z m hz
-      refine le_trans (le_of_eq ?_) hlow
-      rw [Real.rpow_add_one (Nat.cast_pos.2 hn).ne']
-      ring
-  obtain ⟨X, hX, h⟩ := hge
-  exact not_tight_of_pow (μ := law k d) (hS.consts (hidL m, .mu)) (by linarith) hX hE h
+  obtain ⟨X, hX, h⟩ := action_hid_ge S hS hDI hND hBD m hσ'
+  exact not_tight_of_pow (μ := law k d) (hS.consts (hidL m, .mu)) (by linarith) hX
+    ((hND d S hS).1 (hidL m) p fun l hl => hσ' l (Fin.le_def.1 hl)) h
     (bigOP_zero_iff.1 (hst (.action (hidL m))))
 
-theorem reject_out_mu (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) {p : Coord k → ℝ}
-    (hpre : ∀ l : Fin (k + 1), l ≠ Fin.last k → ∀ κ, p (l, κ) = xstar k (l, κ))
-    (hp : -1 < p (Fin.last k, .mu)) : ¬ S.Stable p := by
-  intro hst
+/-- With every σ before the readout at x*, the readout action is at least `c n^(μ+1) · X` with `X ≳ 1`, off the event
+    that `ℓ'(f₀)` vanishes. -/
+lemma action_out_ge (hS : Hyp S) (hDI : DeepInit k) {p : Coord k → ℝ}
+    (hσ : ∀ l : Fin (k + 1), l ≠ Fin.last k → p (l, .sigma) = xstar k (l, .sigma)) :
+    ∃ X : ∀ n, (Par k d n → ℝ) → ℝ, AboveP (law k d) X (fun _ _ => 1) ∧
+      ∀ᶠ n : ℕ in atTop, ∀ z, z ∉ {z | deriv S.ℓ (S.f0 p z) = 0} →
+        S.c (Fin.last k, .mu) * (n : ℝ) ^ (p (Fin.last k, .mu) + 1) * X n z ≤
+          S.probe p (.action (Fin.last k)) n z := by
   have hk := hS.depth
   have hcongr : ∀ {n : ℕ} (z : Par k d n → ℝ), S.hInit p z (k - 1) = S.hInit (xstar k) z (k - 1) :=
-    fun z => S.hInit_congr (k - 1) (fun l hl => hpre l (ne_last_of_le hk hl) .sigma) z
+    fun z => S.hInit_congr (k - 1) (fun l hl => hσ l (ne_last_of_le (Nat.sub_lt hk Nat.one_pos) hl)) z
   obtain ⟨hA, hKu⟩ := hDI d S hS ⟨k - 1, by omega⟩
   have hA' : AboveP (law k d) (fun _ z => rms (S.φ ∘ S.hInit p z (k - 1))) fun _ _ => 1 := by
     simpa only [hcongr] using hA
   have hKu' : Tight (law k d) fun _ z => kurt (S.φ ∘ S.hInit p z (k - 1)) := by
     simpa only [hcongr] using hKu
-  have hE := (hND d S hS).2 p fun m hm => hpre m hm .sigma
-  have hge : ∃ X : ∀ n, (Par k d n → ℝ) → ℝ, AboveP (law k d) X (fun _ _ => 1) ∧
-      ∀ᶠ n : ℕ in atTop, ∀ z, z ∉ {z | deriv S.ℓ (S.f0 p z) = 0} →
-        S.c (Fin.last k, .mu) * (n : ℝ) ^ (p (Fin.last k, .mu) + 1) * X n z ≤
-          S.probe p (.action (Fin.last k)) n z := by
-    have hr : ∀ {n : ℕ} (z : Par k d n → ℝ), deriv S.ℓ (S.f0 p z) ≠ 0 →
-        rms (S.φ ∘ S.hInit p z (k - 1)) ≠ 0 → layerRms (S.grad (S.init p z)) (Fin.last k) ≠ 0 :=
-      fun z h1 h2 => by
-        rw [S.layerRms_grad_out hS]
-        exact mul_ne_zero (abs_ne_zero.2 h1) h2
-    cases hopt : S.opt with
-    | sgd =>
-      refine ⟨fun _ z => rms (S.φ ∘ S.hInit p z (k - 1)), hA', ?_⟩
-      filter_upwards [eventually_gt_atTop 0] with n hn z hz
-      by_cases hu : rms (S.φ ∘ S.hInit p z (k - 1)) = 0
-      · rw [hu, mul_zero]
-        exact S.probe_action_nonneg p _ n z
-      · calc _ = S.c (Fin.last k, .mu) * (n : ℝ) ^ p (Fin.last k, .mu) *
-              (n * rms (S.φ ∘ S.hInit p z (k - 1))) := by
-              rw [Real.rpow_add_one (Nat.cast_pos.2 hn).ne']
-              ring
-          _ ≤ _ := (S.action_out_sgd hS hopt p z (hr z hz hu)).ge
-    | adam =>
-      have hF2 := aboveP_adamL hS.eps (v := fun n z => S.φ ∘ S.hInit p z (k - 1))
-        (tendsto_zero_of_aboveP hA') hKu'
-      refine ⟨fun n z => rms (S.φ ∘ S.hInit p z (k - 1)) *
-          adamL S.ε₀ fun j => (S.φ ∘ S.hInit p z (k - 1)) j / rms (S.φ ∘ S.hInit p z (k - 1)),
-        aboveP_mul hA' hF2 fun _ _ => rms_nonneg _, ?_⟩
-      filter_upwards [eventually_gt_atTop 0] with n hn z hz
-      by_cases hu : rms (S.φ ∘ S.hInit p z (k - 1)) = 0
-      · rw [hu, zero_mul, mul_zero]
-        exact S.probe_action_nonneg p _ n z
-      · refine le_trans (le_of_eq ?_) (S.action_out_adam hS hopt p z (hr z hz hu)).ge
-        rw [Real.rpow_add_one (Nat.cast_pos.2 hn).ne']
-        ring
-  obtain ⟨X, hX, h⟩ := hge
-  exact not_tight_of_pow (μ := law k d) (hS.consts (Fin.last k, .mu)) (by linarith) hX hE h
-    (bigOP_zero_iff.1 (hst (.action (Fin.last k))))
+  have hr : ∀ {n : ℕ} (z : Par k d n → ℝ), deriv S.ℓ (S.f0 p z) ≠ 0 →
+      rms (S.φ ∘ S.hInit p z (k - 1)) ≠ 0 → layerRms (S.grad (S.init p z)) (Fin.last k) ≠ 0 :=
+    fun z h1 h2 => by
+      rw [S.layerRms_grad_out hS]
+      exact mul_ne_zero (abs_ne_zero.2 h1) h2
+  cases hopt : S.opt with
+  | sgd =>
+    refine ⟨fun _ z => rms (S.φ ∘ S.hInit p z (k - 1)), hA', ?_⟩
+    filter_upwards [eventually_gt_atTop 0] with n hn z hz
+    by_cases hu : rms (S.φ ∘ S.hInit p z (k - 1)) = 0
+    · rw [hu, mul_zero]
+      exact S.probe_action_nonneg p _ n z
+    · calc _ = S.c (Fin.last k, .mu) * (n : ℝ) ^ p (Fin.last k, .mu) *
+            (n * rms (S.φ ∘ S.hInit p z (k - 1))) := by
+            rw [Real.rpow_add_one (Nat.cast_pos.2 hn).ne']
+            ring
+        _ ≤ _ := (S.action_out_sgd hS hopt p z (hr z hz hu)).ge
+  | adam =>
+    have hF2 := aboveP_adamL hS.eps (v := fun n z => S.φ ∘ S.hInit p z (k - 1))
+      (tendsto_zero_of_aboveP hA') hKu'
+    refine ⟨fun n z => rms (S.φ ∘ S.hInit p z (k - 1)) *
+        adamL S.ε₀ fun j => (S.φ ∘ S.hInit p z (k - 1)) j / rms (S.φ ∘ S.hInit p z (k - 1)),
+      aboveP_mul hA' hF2 fun _ _ => rms_nonneg _, ?_⟩
+    filter_upwards [eventually_gt_atTop 0] with n hn z hz
+    by_cases hu : rms (S.φ ∘ S.hInit p z (k - 1)) = 0
+    · rw [hu, zero_mul, mul_zero]
+      exact S.probe_action_nonneg p _ n z
+    · refine le_trans (le_of_eq ?_) (S.action_out_adam hS hopt p z (hr z hz hu)).ge
+      rw [Real.rpow_add_one (Nat.cast_pos.2 hn).ne']
+      ring
+
+theorem reject_out_mu (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) {p : Coord k → ℝ}
+    (hpre : ∀ l : Fin (k + 1), l ≠ Fin.last k → ∀ κ, p (l, κ) = xstar k (l, κ))
+    (hp : -1 < p (Fin.last k, .mu)) : ¬ S.Stable p := by
+  intro hst
+  obtain ⟨X, hX, h⟩ := action_out_ge S hS hDI fun l hl => hpre l hl .sigma
+  exact not_tight_of_pow (μ := law k d) (hS.consts (Fin.last k, .mu)) (by linarith) hX
+    ((hND d S hS).2 p fun m hm => hpre m hm .sigma) h (bigOP_zero_iff.1 (hst (.action (Fin.last k))))
 
 end Coordinate
 

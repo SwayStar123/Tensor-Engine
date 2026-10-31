@@ -2,10 +2,10 @@
    the hidden weights' operator norm, the first layer's and readout's laws, and the readout's tail and
    anti-concentration given the rest (`f0_tail`, `f0_small`). -/
 import Mathlib.Probability.ProductMeasure
-import TensorEngine.Soundness.Basic
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Soundness.Rates
 import TensorEngine.Soundness.RatesBasic
-import TensorEngine.Proofs.Programs.Stability.OpNorm
+import TensorEngine.Soundness.Vec
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -82,7 +82,7 @@ private lemma mp_inr {ι ι' : Type*} [Fintype ι] [Fintype ι'] :
     (measurePreserving_sumPiEquivProdPi (X := fun _ => ℝ) fun _ => gaussianReal 0 1)
 
 /-- W_in's rows are iid standard Gaussian vectors. -/
-private lemma mp_in (n : ℕ) : MeasurePreserving (fun (z : Par k d n → ℝ) (i : Fin n) (a : Fin d) => z (.inl (i, a)))
+lemma mp_in (n : ℕ) : MeasurePreserving (fun (z : Par k d n → ℝ) (i : Fin n) (a : Fin d) => z (.inl (i, a)))
     (law k d n) (Limits.weightLaw n d) :=
   (mp_curry n d).comp mp_inl
 
@@ -106,6 +106,21 @@ lemma opNorm_hidden (m : Fin (k - 1)) :
 
 lemma cvP_rms_out : CvP (law k d) (fun _ z => rms fun j => z (.inr (.inr j))) 1 :=
   CvP.transport (fun n => (mp_out n).measurable) (fun n => (mp_out n).map_eq) cvP_rms_gauss
+
+/-- Every coefficient `c n^p` is positive. -/
+lemma coef_pos (S : Setup k d) (p : Coord k → ℝ) (hS : Hyp S) {n : ℕ} (hn : 0 < n) (l : Fin (k + 1)) (κ : Kind) :
+    0 < S.c (l, κ) * (n : ℝ) ^ p (l, κ) :=
+  mul_pos (hS.consts _) (Real.rpow_pos_of_pos (Nat.cast_pos.2 hn) _)
+
+/-- h_0 is the first layer's coefficient times the input's response. -/
+lemma Setup.hInit_zero (S : Setup k d) (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
+    S.hInit p z 0 =
+      fun i => (S.c (0, .sigma) * (n : ℝ) ^ p (0, .sigma)) * ∑ a, z (.inl (i, a)) * S.x a := by
+  funext i
+  simp only [Setup.hInit, Setup.pre, Ops.linear_apply, mul_one, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  simp only [Setup.init, layer]
+  ring
 
 /-! ### The first layer's responses -/
 
@@ -257,11 +272,6 @@ private lemma f0_eq (p : Coord k → ℝ) (z : Par k d n → ℝ) :
   have hl : layer (Sum.inr (Sum.inr j) : Par k d n) = Fin.last k := rfl
   rw [hl]
   ring
-
-private lemma sqrt_mul_rms {w : ℕ} (v : Fin w → ℝ) : Real.sqrt w * rms v = Real.sqrt (∑ j, v j ^ 2) := by
-  rcases Nat.eq_zero_or_pos w with rfl | hw
-  · simp [rms]
-  · rw [rms, ← Real.sqrt_mul (Nat.cast_nonneg w), mul_div_cancel₀ _ (Nat.cast_pos.2 hw).ne']
 
 private lemma kappa_nonneg (hS : Hyp S) (p : Coord k → ℝ) :
     0 ≤ S.c (Fin.last k, .sigma) * (n : ℝ) ^ p (Fin.last k, .sigma) :=

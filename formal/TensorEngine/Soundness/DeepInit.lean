@@ -20,37 +20,14 @@ variable {k d n : ℕ}
 
 section Input
 
-private lemma mp_curry' (n m : ℕ) : MeasurePreserving (MeasurableEquiv.curry (Fin n) (Fin m) ℝ)
-    (Measure.pi fun _ : Fin n × Fin m => gaussianReal 0 1)
-    (Measure.pi fun _ : Fin n => Measure.pi fun _ : Fin m => gaussianReal 0 1) := by
-  refine ⟨MeasurableEquiv.measurable _, ?_⟩
-  simp_rw [← Measure.infinitePi_eq_pi]
-  exact Measure.infinitePi_map_curry (fun _ _ => gaussianReal 0 1)
-
-/-- W_in's rows are iid standard Gaussian vectors. -/
-private lemma mp_rowsIn (n : ℕ) :
-    MeasurePreserving (fun (z : Par k d n → ℝ) (i : Fin n) (a : Fin d) => z (.inl (i, a)))
-      (law k d n) (Limits.weightLaw n d) :=
-  (mp_curry' n d).comp
-    ((measurePreserving_fst (μ := Measure.pi fun _ : Fin n × Fin d => gaussianReal 0 1)
-      (ν := Measure.pi fun _ : Fin (k - 1) × Fin n × Fin n ⊕ Fin n => gaussianReal 0 1)).comp
-    (measurePreserving_sumPiEquivProdPi (X := fun _ => ℝ) fun _ => gaussianReal 0 1))
-
 variable (S : Setup k d)
-
-private lemma xstar_in : xstar k (0, .sigma) = 0 := by simp [xstar, xstarQ]
 
 private lemma cσ_zero : S.cσ 0 = S.c (0, .sigma) := by simp [Setup.cσ]
 
 /-- h_0 at x*: `c (Z x)`. -/
 private lemma hInit_zero (z : Par k d n → ℝ) (i : Fin n) :
     S.hInit (xstar k) z 0 i = S.cσ 0 * ∑ a, z (.inl (i, a)) * S.x a := by
-  simp only [Setup.hInit, Setup.pre, Ops.linear_apply, mul_one, Setup.init, Finset.mul_sum, cσ_zero]
-  refine Finset.sum_congr rfl fun a _ => ?_
-  have : layer (.inl (i, a) : Par k d n) = 0 := rfl
-  rw [this, xstar_in]
-  simp
-  ring
+  rw [S.hInit_zero, xstar_zero_sigma, Real.rpow_zero, mul_one, cσ_zero]
 
 /-- The law of large numbers for h_0: its entries are `c ‖x‖` times standard Gaussians. -/
 private lemma cvP_zero {F : ℝ → ℝ} (hF : PL1 F) :
@@ -69,7 +46,9 @@ private lemma cvP_zero {F : ℝ → ℝ} (hF : PL1 F) :
     (hF.continuous.comp (continuous_const.mul continuous_id)).measurable
   have hΨ : MemLp (fun w : Fin d → ℝ => F (c * ∑ a, w a * S.x a)) 2 (stdPi d) :=
     (memLp_map_measure_iff (g := fun y : ℝ => F (c * y)) hgm.aestronglyMeasurable hresp.aemeasurable).1
-      (by rw [hmap]; exact hF.memLp_scale c _)
+      (by
+        rw [hmap]
+        exact hF.memLp_scale c _)
   have hlim : ∫ w, F (c * ∑ a, w a * S.x a) ∂(stdPi d) = ∫ y, F (S.scale 0 * y) ∂gaussianReal 0 1 := by
     have h1 : ∫ w, F (c * ∑ a, w a * S.x a) ∂(stdPi d) =
         ∫ y, F (c * y) ∂(gaussianReal 0 (∑ a, S.x a ^ 2).toNNReal) := by
@@ -79,7 +58,7 @@ private lemma cvP_zero {F : ℝ → ℝ} (hF : PL1 F) :
     rw [h1, h2, integral_map (by fun_prop) hgm.aestronglyMeasurable]
     simp [Setup.scale, hc, hs, mul_assoc]
   have h := CvP.transport (μ' := fun n => law k d n) (f := fun n z i a => z (.inl (i, a)))
-    (fun n => (mp_rowsIn n).measurable) (fun n => (mp_rowsIn n).map_eq) (CvP.pi_mean (stdPi d) hΨ)
+    (fun n => (mp_in n).measurable) (fun n => (mp_in n).map_eq) (CvP.pi_mean (stdPi d) hΨ)
   refine CvP.congr (fun n z => ?_) (h.congr_lim hlim)
   simp only [hInit_zero]
   rfl
@@ -96,39 +75,14 @@ private lemma cσ_hid : S.cσ (m + 1) = S.c (hidL m, .sigma) := by
   have := m.isLt
   simp [Setup.cσ, hidL, show (m : ℕ) + 1 < k + 1 by omega]
 
-private lemma xstar_hid : xstar k (hidL m, .sigma) = -(1 / 2) := by
-  have := m.isLt
-  have h0 : hidL m ≠ 0 := by simp [hidL, Fin.ext_iff]
-  have h1 : hidL m ≠ Fin.last k := by
-    simp only [hidL, ne_eq, Fin.ext_iff, Fin.val_last]
-    omega
-  simp [xstar, xstarQ, h0, h1]
-  norm_num
-
-private lemma rpow_neg_half (n : ℕ) : (n : ℝ) ^ (-(1 / 2) : ℝ) = (Real.sqrt n)⁻¹ := by
-  rw [Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
-
-private lemma measurable_hidAsm_left (b : Fin n × Fin n → ℝ) :
-    Measurable fun r : HidRest k d n m → ℝ => hidAsm m r b :=
-  (hidSplit m).symm.measurable.comp (measurable_id.prodMk measurable_const)
+private lemma rpow_neg_half (n : ℕ) : (n : ℝ) ^ (-1 / 2 : ℝ) = (Real.sqrt n)⁻¹ := by
+  rw [show (-1 / 2 : ℝ) = -(1 / 2) by ring, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
 
 variable {S} (p : Coord k → ℝ)
-
-private lemma measurable_hidIn_apply (hφ : Continuous S.φ) (j : Fin n) :
-    Measurable fun r : HidRest k d n m → ℝ => hidIn m S p r j :=
-  hφ.measurable.comp ((measurable_hInit S hφ p m j).comp (measurable_hidAsm_left m 0))
 
 private lemma measurable_hidIn (hφ : Continuous S.φ) :
     Measurable (hidIn m S p : (HidRest k d n m → ℝ) → Fin n → ℝ) :=
   measurable_pi_iff.2 fun j => measurable_hidIn_apply m p hφ j
-
-/-- The activation feeding weight m, read off a split draw. -/
-private lemma hidIn_split (z : Par k d n → ℝ) : hidIn m S p (hidSplit m z).1 = S.φ ∘ S.hInit p z m := by
-  funext j
-  have e : S.hInit p z m = S.hInit p (hidAsm m (hidSplit m z).1 0) m := by
-    conv_lhs => rw [← hidAsm_hidSplit m z]
-    exact hInit_hidAsm_le m S p _ _ _ le_rfl
-  simp only [hidIn, Function.comp_apply, e]
 
 /-- One hidden layer: if h_m is `scale m` times a Gaussian empirically, h_{m+1} is `scale (m+1)` times one. -/
 private lemma cvP_succ (hS : Hyp S)
@@ -198,7 +152,7 @@ private lemma cvP_succ (hS : Hyp S)
   have hlim : ∫ x, F (c * ρ * x) ∂gaussianReal 0 1 = ∫ y, F (S.scale (m + 1) * y) ∂gaussianReal 0 1 := by
     simp only [Setup.scale, cσ_hid, hc, hρ]
   refine CvP.congr (fun n w => ?_) (hμ.congr_lim hlim)
-  simp only [hInit_hidAsm_succ, hidG, hp, xstar_hid, rpow_neg_half, hc]
+  simp only [hInit_hidAsm_succ, hidG, hp, xstar_hid_sigma, rpow_neg_half, hc]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   congr 1

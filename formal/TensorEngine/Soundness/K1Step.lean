@@ -1,7 +1,6 @@
-/- The one-hidden-layer network (k = 1) after one step at x*: the readout's coherence (`coherence_one`) and the output
-   change (`outChange_one`) are bounded away from 0. After the exact step (`K1StepBasic`) both are row averages with
-   the random parameters (1/ρ, 1/r), ρ = rms(Z_out φ'(h)), r = rms φ(h) (law of large numbers, `lln_paramN`); their
-   limits have the sign -s, s = sign ℓ'(f₀): termwise for the coherence, by oddness of φ for the readout's update. -/
+/- The k = 1 network after one step at x*: the readout's coherence (`coherence_one`) and the output change
+   (`outChange_one`) are bounded away from 0. Both are row averages with random parameters (1/ρ, 1/r) of the exact
+   step (`K1StepBasic`, `lln_paramN`), with limits of sign -s, s = sign ℓ'(f₀). -/
 import TensorEngine.Soundness.K1StepBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -463,7 +462,7 @@ lemma rowsOf_last {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) : rowsOf z i (Fi
 
 lemma bRow_rowsOf {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
     bRow S (rowsOf z i) = z (.inr (.inr i)) * deriv S.φ (S.hInit (xstar 1) z 0 i) := by
-  rw [bRow, rowsOf_last, hInit_row S _ xstar_in_sigma]
+  rw [bRow, rowsOf_last, hInit_row S _ (xstar_zero_sigma 1)]
 
 lemma rms_bRow {n : ℕ} (z : Par 1 d n → ℝ) :
     (rms fun j => z (.inr (.inr j)) * deriv S.φ (S.hInit (xstar 1) z 0 j)) = rms fun i => bRow S (rowsOf z i) := by
@@ -471,13 +470,13 @@ lemma rms_bRow {n : ℕ} (z : Par 1 d n → ℝ) :
 
 lemma rms_phiRow {n : ℕ} (z : Par 1 d n → ℝ) :
     rms (S.φ ∘ S.hInit (xstar 1) z 0) = rms fun i => S.φ (hRow S (rowsOf z i)) := by
-  simp only [Function.comp_def, hInit_row S _ xstar_in_sigma]
+  simp only [Function.comp_def, hInit_row S _ (xstar_zero_sigma 1)]
 
 lemma hShift_rowsOf {n : ℕ} (z : Par 1 d n → ℝ) (σ : ℝ) (i : Fin n) :
     hShift S σ (parOf S (rowsOf z) 0) (rowsOf z i) = S.hInit (xstar 1) z 0 i -
       σ * S.lam1 (z (.inr (.inr i)) * deriv S.φ (S.hInit (xstar 1) z 0 i) /
         rms fun j => z (.inr (.inr j)) * deriv S.φ (S.hInit (xstar 1) z 0 j)) := by
-  rw [hShift, rms_bRow, ← bRow_rowsOf, hInit_row S _ xstar_in_sigma]
+  rw [hShift, rms_bRow, ← bRow_rowsOf, hInit_row S _ (xstar_zero_sigma 1)]
   simp [parOf, div_eq_inv_mul]
 
 /-- The readout's coherence is the row average of the coherence summand, at the sign of ℓ'(f₀). -/
@@ -488,9 +487,9 @@ lemma coh_eq (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
   unfold Setup.coh
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  simp only [Nat.sub_self, psiC, rowsOf_last, hShift_rowsOf, hInit_row S _ xstar_in_sigma]
+  simp only [Nat.sub_self, psiC, rowsOf_last, hShift_rowsOf, hInit_row S _ (xstar_zero_sigma 1)]
   rw [hStep_one S hS hn z hr j]
-  simp only [hInit_row S _ xstar_in_sigma]
+  simp only [hInit_row S _ (xstar_zero_sigma 1)]
 
 lemma deriv_ne_of_layerRms (hS : Hyp S) {n : ℕ} (θ : Par 1 d n → ℝ) (hr : layerRms (S.grad θ) 0 ≠ 0) :
     deriv S.ℓ (S.out θ θ 0) ≠ 0 := by
@@ -511,7 +510,7 @@ lemma f1_sub_f0_eq (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
   have e : S.hStep (xstar 1) z 0 j = hShift S (Real.sign (deriv S.ℓ (S.f0 (xstar 1) z))) (parOf S (rowsOf z) 0)
       (rowsOf z j) := by
     rw [hShift_rowsOf, hStep_one S hS hn z hr j]
-  rw [e, psiT, hInit_row S _ xstar_in_sigma, rms_phiRow]
+  rw [e, psiT, hInit_row S _ (xstar_zero_sigma 1), rms_phiRow]
   simp [parOf, div_eq_inv_mul]
 
 end Average
@@ -613,7 +612,7 @@ theorem outChange_one : OutChange 1 := by
   intro d S hS
   have hA : Tendsto (fun n => law 1 d n {z | layerRms (S.grad (S.init (xstar 1) z)) 0 = 0}) atTop (𝓝 0) :=
     (nonDeg_one d S hS).1 0 (xstar 1) fun _ _ => rfl
-  have hφ := tendsto_phi_zero S hS (xstar 1) xstar_in_sigma
+  have hφ := tendsto_phi_zero S hS (xstar 1) (xstar_zero_sigma 1)
   have hB : Tendsto (fun n => law 1 d n ({z | layerRms (S.grad (S.init (xstar 1) z)) 0 = 0} ∪
       {z | rms (S.φ ∘ S.hInit (xstar 1) z 0) = 0})) atTop (𝓝 0) :=
     tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (by simpa using hA.add hφ)

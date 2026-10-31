@@ -166,15 +166,6 @@ private lemma sign_mul_abs_eq {ℓ : ℝ} (h : ℓ ≠ 0) :
   · simp [Real.sign_of_neg h, abs_of_neg h]
   · simp [Real.sign_of_pos h, abs_of_pos h]
 
-private lemma step_in (hS : Hyp S) (p : Coord 1 → ℝ) {n : ℕ} (θ : Par 1 d n → ℝ) (i : Fin n) (a : Fin d) :
-    S.step p θ (.inl (i, a)) = -(S.c (0, .mu) * (n : ℝ) ^ p (0, .mu)) *
-      S.opt.dir S.ε₀ (|deriv S.ℓ (S.out θ θ 0)| * rms (S.bp θ 0) * rms S.x)
-        (deriv S.ℓ (S.out θ θ 0) * (S.bp θ 0 i * S.x a)) := by
-  rw [Setup.step, show layer (.inl (i, a) : Par 1 d n) = 0 from rfl, S.layerRms_grad_in hS, S.grad_eq hS]
-  rfl
-
-private lemma xstar_in_mu : xstar 1 (0, .mu) = 0 := by simp [xstar, xstarQ]
-
 /-- The backprop vector at init is the readout's scale times `w_j = Z_out,j φ'(h_j)`. -/
 private lemma bp_eq_smul {n : ℕ} (z : Par 1 d n → ℝ) :
     S.bp (S.init (xstar 1) z) 0 = fun j => (S.c (Fin.last 1, .sigma) * (n : ℝ) ^ xstar 1 (Fin.last 1, .sigma)) *
@@ -221,7 +212,7 @@ lemma hStep_one (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
   have hstep : ∀ a, S.step (xstar 1) θ0 (.inl (i, a)) =
       -S.c (0, .mu) * (s * S.dn (w i / ρ * (S.x a / rms S.x))) := by
     intro a
-    rw [step_in S hS, ← hℓ, xstar_in_mu, Real.rpow_zero, mul_one, dir_div _ hpos, hbi, hrbp,
+    rw [S.step_in hS, ← hℓ, xstar_zero_mu 1, Real.rpow_zero, mul_one, dir_div _ hpos, hbi, hrbp,
       arg_eq hsgn hl0 hA0.ne' hρ hrx, hdn]
   have hsum : ∑ a, S.step (xstar 1) θ0 (.inl (i, a)) * S.x a = -s * S.lam1 (w i / ρ) := by
     rw [lam1_eq S hS, mul_assoc, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
@@ -235,16 +226,6 @@ lemma hStep_one (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
     rfl
   rw [hpre, hsum]
   ring
-
-private lemma xstar_out_mu : xstar 1 (Fin.last 1, .mu) = -1 := by simp [xstar, xstarQ]
-
-private lemma step_out (hS : Hyp S) (p : Coord 1 → ℝ) {n : ℕ} (θ : Par 1 d n → ℝ) (j : Fin n) :
-    S.step p θ (.inr (.inr j)) = -(S.c (Fin.last 1, .mu) * (n : ℝ) ^ p (Fin.last 1, .mu)) *
-      S.opt.dir S.ε₀ (|deriv S.ℓ (S.out θ θ 0)| * rms (S.φ ∘ S.pre θ θ (1 - 1)))
-        (deriv S.ℓ (S.out θ θ 0) * (S.φ ∘ S.pre θ θ (1 - 1)) j) := by
-  rw [Setup.step, show layer (.inr (.inr j) : Par 1 d n) = Fin.last 1 from rfl, S.layerRms_grad_out hS,
-    S.grad_eq hS]
-  rfl
 
 /-- The output change of the step: the readout's coherence plus the readout's own update on the new activations. -/
 lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
@@ -271,9 +252,9 @@ lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
       S.c (Fin.last 1, .mu) * (n : ℝ) ^ (-1 : ℝ) * (s * S.dn (S.φ (S.hInit (xstar 1) z 0 j) / r)) := by
     intro j
     have hpos : 0 < |ℓ0| * r := mul_pos (abs_pos.2 hℓ) hr0
-    have hstep := step_out S hS (xstar 1) θ0 j
+    have hstep := S.step_out hS (xstar 1) θ0 j
     have hrr : rms (S.φ ∘ S.pre θ0 θ0 (1 - 1)) = r := rfl
-    rw [show S.out θ0 θ0 0 = S.f0 (xstar 1) z from rfl, ← hℓ0, xstar_out_mu, hrr, dir_div _ hpos] at hstep
+    rw [show S.out θ0 θ0 0 = S.f0 (xstar 1) z from rfl, ← hℓ0, xstar_last_mu (k := 1) le_rfl, hrr, dir_div _ hpos] at hstep
     have harg : ℓ0 * (S.φ ∘ S.pre θ0 θ0 (1 - 1)) j / (|ℓ0| * r) = s * (S.φ (S.hInit (xstar 1) z 0 j) / r) := by
       rw [show (S.φ ∘ S.pre θ0 θ0 (1 - 1)) j = S.φ (S.hInit (xstar 1) z 0 j) from rfl]
       nth_rewrite 1 [hsgn]
@@ -281,7 +262,7 @@ lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
     rw [harg, hdn] at hstep
     show S.init (xstar 1) z (.inr (.inr j)) + S.step (xstar 1) θ0 (.inr (.inr j)) = _
     rw [hstep]
-    simp only [Setup.init, show layer (.inr (.inr j) : Par 1 d n) = Fin.last 1 from rfl, xstar_out_sigma]
+    simp only [Setup.init, show layer (.inr (.inr j) : Par 1 d n) = Fin.last 1 from rfl, xstar_last_sigma (k := 1) le_rfl]
     ring
   have hf1 : S.f1 (xstar 1) z = ∑ j, S.θ1 (xstar 1) z (.inr (.inr j)) * S.φ (S.hStep (xstar 1) z 0 j) := by
     simp only [Setup.f1, Setup.out, Ops.linear_apply, mul_one]
@@ -290,7 +271,7 @@ lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
       S.φ (S.hInit (xstar 1) z 0 j) := by
     simp only [Setup.f0, Setup.out, Ops.linear_apply, mul_one, Setup.init]
     refine Finset.sum_congr rfl fun j _ => ?_
-    rw [show layer (.inr (.inr j) : Par 1 d n) = Fin.last 1 from rfl, xstar_out_sigma]
+    rw [show layer (.inr (.inr j) : Par 1 d n) = Fin.last 1 from rfl, xstar_last_sigma (k := 1) le_rfl]
     rw [show (S.φ ∘ S.pre θ0 θ0 (1 - 1)) j = S.φ (S.hInit (xstar 1) z 0 j) from rfl]
     ring
   simp only [Setup.coh, hf1, hf0, hθ, Real.rpow_neg_one, Finset.sum_div, Finset.mul_sum, ← Finset.sum_sub_distrib]

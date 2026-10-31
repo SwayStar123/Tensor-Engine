@@ -26,10 +26,6 @@ lemma rms_add_le (u v : Fin w → ℝ) : rms (fun i => u i + v i) ≤ rms u + rm
   refine div_le_div_of_nonneg_right ?_ (Real.sqrt_nonneg _)
   exact norm_add_le (WithLp.toLp 2 u : EuclideanSpace ℝ (Fin w)) (WithLp.toLp 2 v)
 
-lemma rms_mono {u v : Fin w → ℝ} (h : ∀ i, |u i| ≤ |v i|) : rms u ≤ rms v :=
-  Real.sqrt_le_sqrt (div_le_div_of_nonneg_right
-    (sum_le_sum fun i _ => sq_le_sq.2 (h i)) (Nat.cast_nonneg w))
-
 lemma rms_le_mul_rms {u v : Fin w → ℝ} {M : ℝ} (hM : 0 ≤ M) (h : ∀ i, |u i| ≤ M * |v i|) :
     rms u ≤ M * rms v := by
   have := rms_mono (u := u) (v := fun i => M * v i) fun i => by simpa [abs_mul, abs_of_nonneg hM] using h i
@@ -66,11 +62,6 @@ lemma abs_dot_le (a u : Fin w → ℝ) {M : ℝ} (hM : 0 ≤ M) (ha : ∑ j, a j
   have := rms_frob_le (a := 1) one_pos (fun _ j => a j) u hM (by simpa using ha)
   simpa [rms_fin_one] using this
 
-lemma sum_sq_eq_rms (v : Fin w → ℝ) : ∑ i, v i ^ 2 = rms v ^ 2 * w := by
-  rcases Nat.eq_zero_or_pos w with rfl | hw
-  · simp
-  · rw [rms_sq, div_mul_cancel₀ _ (Nat.cast_pos.2 hw).ne']
-
 end Rms
 
 /-! ### Layer entries -/
@@ -87,54 +78,6 @@ private lemma sq_sum_le_of {T N M : ℝ} (hN : 0 ≤ N) (h : Real.sqrt (T / N) �
   · have := (Real.sqrt_le_iff.1 h).2
     rw [div_le_iff₀ hNp] at this
     linarith
-
-private lemma layer_inl (x : Fin n × Fin d) : layer (.inl x : Par k d n) = 0 := rfl
-
-private lemma layer_hid (m : Fin (k - 1)) (i j : Fin n) : layer (.inr (.inl (m, i, j)) : Par k d n) = hidL m := rfl
-
-private lemma layer_out (j : Fin n) : layer (.inr (.inr j) : Par k d n) = Fin.last k := rfl
-
-private lemma sum_entries (l : Fin (k + 1)) (f : Par k d n → ℝ) :
-    ∑ e ∈ entries l, f e =
-      (if (0 : Fin (k + 1)) = l then ∑ i, ∑ a, f (.inl (i, a)) else 0) +
-      (∑ m : Fin (k - 1), if hidL m = l then ∑ i, ∑ j, f (.inr (.inl (m, i, j))) else 0) +
-      (if Fin.last k = l then ∑ j, f (.inr (.inr j)) else 0) := by
-  simp only [entries, sum_filter, Fintype.sum_sum_type, Fintype.sum_prod_type]
-  simp only [layer_inl, layer_hid, layer_out, add_assoc]
-  congr 1
-  · by_cases h : (0 : Fin (k + 1)) = l <;> simp [h]
-  congr 1
-  · refine sum_congr rfl fun m _ => ?_
-    by_cases h : hidL m = l <;> simp [h]
-  · by_cases h : Fin.last k = l <;> simp [h]
-
-lemma hidL_ne_zero' (m : Fin (k - 1)) : hidL m ≠ 0 := by
-  simp [hidL, Fin.ext_iff]
-
-lemma hidL_ne_last' (m : Fin (k - 1)) : hidL m ≠ Fin.last k := by
-  have := m.isLt
-  simp [hidL, Fin.ext_iff]
-  omega
-
-private lemma sum_entries_in (hk : 1 ≤ k) (f : Par k d n → ℝ) :
-    ∑ e ∈ entries (0 : Fin (k + 1)), f e = ∑ i, ∑ a, f (.inl (i, a)) := by
-  have h2 : Fin.last k ≠ (0 : Fin (k + 1)) := by
-    simp [Fin.ext_iff]
-    omega
-  simp [sum_entries, hidL_ne_zero', h2]
-
-private lemma sum_entries_hid (m : Fin (k - 1)) (f : Par k d n → ℝ) :
-    ∑ e ∈ entries (hidL m), f e = ∑ i, ∑ j, f (.inr (.inl (m, i, j))) := by
-  have hinj : ∀ m' : Fin (k - 1), hidL m' = hidL m ↔ m' = m := fun m' => by
-    simp [hidL, Fin.ext_iff]
-  simp [sum_entries, (hidL_ne_zero' m).symm, (hidL_ne_last' m).symm, hinj]
-
-private lemma sum_entries_out (hk : 1 ≤ k) (f : Par k d n → ℝ) :
-    ∑ e ∈ entries (Fin.last k), f e = ∑ j, f (.inr (.inr j)) := by
-  have h1 : (0 : Fin (k + 1)) ≠ Fin.last k := by
-    simp [Fin.ext_iff]
-    omega
-  simp [sum_entries, h1, hidL_ne_last']
 
 /-- A layer-RMS bound on W_in bounds its squared entries. -/
 lemma sq_sum_in_le (hk : 1 ≤ k) (f : Par k d n → ℝ) {M : ℝ} (h : layerRms f 0 ≤ M) :
@@ -195,15 +138,6 @@ lemma out_eq (θW θx : Par k d n → ℝ) :
 
 /-! #### Lipschitz activation -/
 
-lemma abs_phi_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (t : ℝ) : |S.φ t| ≤ L * |t| := by
-  simpa [Real.dist_eq, hS.odd.map_zero] using hL.dist_le_mul t 0
-
-lemma abs_phi_sub_le {L : NNReal} (hL : LipschitzWith L S.φ) (a b : ℝ) : |S.φ a - S.φ b| ≤ L * |a - b| := by
-  simpa [Real.dist_eq] using hL.dist_le_mul a b
-
-lemma abs_deriv_phi_le {L : NNReal} (hL : LipschitzWith L S.φ) (t : ℝ) : |deriv S.φ t| ≤ L := by
-  simpa using norm_deriv_le_of_lipschitz (x₀ := t) hL
-
 lemma rms_phi_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) {w : ℕ} (v : Fin w → ℝ) :
     rms (S.φ ∘ v) ≤ L * rms v :=
   rms_le_mul_rms L.2 fun i => S.abs_phi_le hS hL (v i)
@@ -213,28 +147,6 @@ lemma rms_phi_sub_le {L : NNReal} (hL : LipschitzWith L S.φ) {w : ℕ} (u v : F
   rms_le_mul_rms L.2 fun i => S.abs_phi_sub_le hL (u i) (v i)
 
 end Setup
-
-lemma xstar_zero_sigma (k : ℕ) : xstar k (0, .sigma) = 0 := by simp [xstar, xstarQ]
-
-lemma xstar_zero_mu (k : ℕ) : xstar k (0, .mu) = 0 := by simp [xstar, xstarQ]
-
-lemma xstar_hid_sigma {k : ℕ} (m : Fin (k - 1)) : xstar k (hidL m, .sigma) = -1 / 2 := by
-  simp [xstar, xstarQ, hidL_ne_zero', hidL_ne_last']
-
-lemma xstar_hid_mu {k : ℕ} (m : Fin (k - 1)) : xstar k (hidL m, .mu) = -1 := by
-  simp [xstar, xstarQ, hidL_ne_zero']
-
-lemma xstar_last_mu {k : ℕ} (hk : 1 ≤ k) : xstar k (Fin.last k, .mu) = -1 := by
-  have : Fin.last k ≠ 0 := by
-    simp [Fin.ext_iff]
-    omega
-  simp [xstar, xstarQ, this]
-
-lemma xstar_last_sigma {k : ℕ} (hk : 1 ≤ k) : xstar k (Fin.last k, .sigma) = -1 := by
-  have : Fin.last k ≠ 0 := by
-    simp [Fin.ext_iff]
-    omega
-  simp [xstar, xstarQ, this]
 
 namespace Setup
 
@@ -255,7 +167,7 @@ lemma init_in (hk : 1 ≤ k) (z : Par k d n → ℝ) (i : Fin n) (a : Fin d) :
 lemma init_hid (z : Par k d n → ℝ) (m : Fin (k - 1)) (i j : Fin n) :
     S.init p z (.inr (.inl (m, i, j))) = S.c (hidL m, .sigma) * (z (.inr (.inl (m, i, j))) / Real.sqrt n) := by
   show S.c (hidL m, .sigma) * (n : ℝ) ^ p (hidL m, .sigma) * z _ = _
-  rw [hp _ (hidL_ne_last' m), xstar_hid_sigma, show (-1 / 2 : ℝ) = -(1 / 2) by ring,
+  rw [hp _ (hidL_ne_last m), xstar_hid_sigma, show (-1 / 2 : ℝ) = -(1 / 2) by ring,
     Real.rpow_neg (Nat.cast_nonneg n), ← Real.sqrt_eq_rpow]
   ring
 
@@ -272,7 +184,7 @@ lemma step_in_sq (hS : Hyp S) (θ : Par k d n → ℝ) :
 lemma step_hid_sq (hS : Hyp S) (θ : Par k d n → ℝ) (m : Fin (k - 1)) :
     ∑ i, ∑ j, S.step p θ (.inr (.inl (m, i, j))) ^ 2 ≤ (S.c (hidL m, .mu) * (n : ℝ) ^ (-1 : ℝ)) ^ 2 * (n * n) := by
   have := S.layerRms_step_le hS p θ (hidL m)
-  rw [hp _ (hidL_ne_last' m), xstar_hid_mu] at this
+  rw [hp _ (hidL_ne_last m), xstar_hid_mu] at this
   exact sq_sum_hid_le m _ this
 
 omit hp in

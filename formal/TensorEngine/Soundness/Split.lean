@@ -51,7 +51,9 @@ lemma bp_congr {θ θ' : Par k d n → ℝ} {j₀ : ℕ} (hj₀ : j₀ ≤ k - 1
       by_cases h : r + 1 < k
       · simp only [Setup.bpR, h, ↓reduceDIte]
         rw [hp (k - 2 - r) (by omega), ih (by omega)]
-        simp only [h2 ⟨k - 2 - r, by omega⟩ _ _ (by simp only; omega)]
+        simp only [h2 ⟨k - 2 - r, by omega⟩ _ _ (by
+          simp only
+          omega)]
       · simp [Setup.bpR, h]
   exact key _ (by omega)
 
@@ -155,7 +157,8 @@ lemma hidAsm_blk (r : HidRest k d n m → ℝ) (b : Fin n × Fin n → ℝ) (i j
   rw [hidSplit_apply] at this
   exact this
 
-private lemma layer_hid_ne {m' : Fin (k - 1)} (h : m' ≠ m) (i l : Fin n) :
+/-- A hidden weight other than `m` is not in layer `m`. -/
+lemma layer_hid_ne {m' : Fin (k - 1)} (h : m' ≠ m) (i l : Fin n) :
     ¬ layer (.inr (.inl (m', i, l)) : Par k d n) = hidL m := fun h' =>
   h (Fin.ext (by simpa [layer, hidL, Fin.ext_iff] using h'))
 
@@ -177,6 +180,20 @@ lemma hInit_hidAsm_le (r : HidRest k d n m → ℝ) (b b' : Fin n × Fin n → �
 /-- The activation feeding weight m: a function of the draw outside weight m. -/
 def hidIn (r : HidRest k d n m → ℝ) : Fin n → ℝ :=
   fun j => S.φ (S.hInit p (hidAsm m r 0) m j)
+
+section
+
+variable {S}
+
+lemma measurable_hidAsm_left (b : Fin n × Fin n → ℝ) :
+    Measurable fun r : HidRest k d n m → ℝ => hidAsm m r b :=
+  (hidSplit m).symm.measurable.comp (measurable_id.prodMk measurable_const)
+
+lemma measurable_hidIn_apply (hφ : Continuous S.φ) (j : Fin n) :
+    Measurable fun r : HidRest k d n m → ℝ => hidIn m S p r j :=
+  hφ.measurable.comp ((measurable_hInit S hφ p m j).comp (measurable_hidAsm_left m 0))
+
+end
 
 /-- What weight m's matrix `b` contributes above it: g = b · φ(h_m). -/
 def hidG (r : HidRest k d n m → ℝ) (b : Fin n × Fin n → ℝ) : Fin n → ℝ :=
@@ -259,7 +276,9 @@ lemma layerRms_grad_hidAsm_congr (hS : Hyp S) (r : HidRest k d n m → ℝ)
     layerRms (S.grad (S.init p (hidAsm m r b))) l = layerRms (S.grad (S.init p (hidAsm m r b'))) l := by
   refine congrArg (fun x => Real.sqrt (x / _)) (Finset.sum_congr rfl fun e he => ?_)
   have hel : layer e = l := (Finset.mem_filter.1 he).2
-  rw [grad_hidAsm_congr m S p hS r b b' hg (e := e) (by rw [hel]; exact hl)]
+  rw [grad_hidAsm_congr m S p hS r b b' hg (e := e) (by
+    rw [hel]
+    exact hl)]
 
 end Hidden
 
@@ -274,6 +293,22 @@ lemma mp_hidAsm (m : Fin (k - 1)) (n : ℕ) :
 lemma hidAsm_hidSplit (m : Fin (k - 1)) (z : Par k d n → ℝ) :
     hidAsm m (hidSplit m z).1 (hidSplit m z).2 = z :=
   (hidSplit m).symm_apply_apply z
+
+section HidIn
+
+variable (S : Setup k d) (m : Fin (k - 1)) (p : Coord k → ℝ)
+
+/-- h_m of a draw is h_m of its split with the weight set to 0. -/
+lemma hInit_hidSplit (z : Par k d n → ℝ) : S.hInit p z m = S.hInit p (hidAsm m (hidSplit m z).1 0) m := by
+  conv_lhs => rw [← hidAsm_hidSplit m z]
+  exact hInit_hidAsm_le m S p _ _ _ le_rfl
+
+/-- The activation feeding weight m, read off a split draw. -/
+lemma hidIn_split (z : Par k d n → ℝ) : hidIn m S p (hidSplit m z).1 = S.φ ∘ S.hInit p z m := by
+  funext j
+  simp only [hidIn, Function.comp_apply, hInit_hidSplit S m p z]
+
+end HidIn
 
 /-! ### Splitting off the readout -/
 

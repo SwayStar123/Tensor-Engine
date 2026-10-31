@@ -3,7 +3,7 @@
    maps, and the deterministic scales `Setup.scale` (positive for every layer). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Limits.Netsor
-import TensorEngine.Soundness.RatesBasic
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Soundness.Statement
 
 open MeasureTheory ProbabilityTheory
@@ -65,7 +65,9 @@ lemma memLp_gauss_of_growth {f : ℝ → ℝ} (hf : Continuous f) {C : ℝ} {q :
   refine Integrable.mono' ((Limits.integrable_one_add_abs_pow (2 * q) v).const_mul (C ^ 2))
     (hf.pow 2).aestronglyMeasurable (Filter.Eventually.of_forall fun t => ?_)
   rw [Real.norm_eq_abs, abs_pow]
-  calc |f t| ^ 2 ≤ (C * (1 + |t|) ^ q) ^ 2 := by gcongr; exact hb t
+  calc |f t| ^ 2 ≤ (C * (1 + |t|) ^ q) ^ 2 := by
+        gcongr
+        exact hb t
     _ = C ^ 2 * (1 + |t|) ^ (2 * q) := by ring
 
 private lemma one_add_mul_le (a t : ℝ) : 1 + |a| * |t| ≤ (1 + |a|) * (1 + |t|) := by

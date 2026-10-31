@@ -28,6 +28,52 @@ lemma rms_smul {w : ℕ} (c : ℝ) (v : Fin w → ℝ) : rms (fun i => c * v i) 
   simp only [mul_pow, ← mul_sum]
   ring
 
+lemma rms_mono {w : ℕ} {u v : Fin w → ℝ} (h : ∀ i, |u i| ≤ |v i|) : rms u ≤ rms v :=
+  Real.sqrt_le_sqrt (div_le_div_of_nonneg_right
+    (sum_le_sum fun i _ => sq_le_sq.2 (h i)) (Nat.cast_nonneg w))
+
+lemma rms_le_of_abs_le {w : ℕ} (v : Fin w → ℝ) {M : ℝ} (hM : 0 ≤ M) (h : ∀ i, |v i| ≤ M) : rms v ≤ M := by
+  refine Real.sqrt_le_iff.2 ⟨hM, ?_⟩
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · simp [sq_nonneg]
+  · rw [div_le_iff₀ (Nat.cast_pos.2 hw)]
+    calc ∑ i, v i ^ 2 ≤ ∑ _i : Fin w, M ^ 2 :=
+          sum_le_sum fun i _ => sq_le_sq' (by linarith [h i, abs_le.1 (h i)]) (by linarith [abs_le.1 (h i)])
+      _ = M ^ 2 * w := by simp [mul_comm]
+
+lemma sum_sq_eq_rms {w : ℕ} (v : Fin w → ℝ) : ∑ i, v i ^ 2 = rms v ^ 2 * w := by
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · simp
+  · rw [rms_sq, div_mul_cancel₀ _ (Nat.cast_pos.2 hw).ne']
+
+lemma sqrt_mul_rms {w : ℕ} (v : Fin w → ℝ) : Real.sqrt w * rms v = Real.sqrt (∑ j, v j ^ 2) := by
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · simp [rms]
+  · rw [rms, ← Real.sqrt_mul (Nat.cast_nonneg w), mul_div_cancel₀ _ (Nat.cast_pos.2 hw).ne']
+
+lemma rms_normalise {w : ℕ} {v : Fin w → ℝ} (hv : rms v ≠ 0) : rms (fun i => v i / rms v) = 1 := by
+  have : (fun i => v i / rms v) = fun i => (rms v)⁻¹ * v i := funext fun i => by ring
+  rw [this, rms_smul, abs_inv, abs_of_nonneg (rms_nonneg v), inv_mul_cancel₀ hv]
+
+/-- A nonzero vector has nonzero RMS. -/
+lemma rms_ne_zero {w : ℕ} {v : Fin w → ℝ} (hv : v ≠ 0) : rms v ≠ 0 := by
+  obtain ⟨i, hi⟩ : ∃ i, v i ≠ 0 := by simpa [funext_iff] using hv
+  have hpos : 0 < ∑ i, v i ^ 2 :=
+    lt_of_lt_of_le (by positivity)
+      (single_le_sum (f := fun i => v i ^ 2) (fun i _ => sq_nonneg _) (mem_univ i))
+  have hw : (0 : ℝ) < w := Nat.cast_pos.2 (Fin.pos i)
+  exact (Real.sqrt_pos.2 (div_pos hpos hw)).ne'
+
+lemma rms_pos_of_ne {w : ℕ} {v : Fin w → ℝ} (hv : v ≠ 0) : 0 < rms v :=
+  lt_of_le_of_ne (rms_nonneg v) (rms_ne_zero hv).symm
+
+lemma kurt_const_mul {w : ℕ} {a : ℝ} (ha : a ≠ 0) (v : Fin w → ℝ) : kurt (fun i => a * v i) = kurt v := by
+  have h4 : ∑ i, (a * v i) ^ 4 = a ^ 4 * ∑ i, v i ^ 4 := by
+    rw [mul_sum]
+    exact sum_congr rfl fun i _ => by ring
+  rw [kurt, kurt, rms_smul, h4, mul_pow, Even.pow_abs (by decide), mul_div_assoc,
+    mul_div_mul_left _ _ (pow_ne_zero 4 ha)]
+
 lemma rms_matVec_le {a b : ℕ} (ha : 0 < a) (A : Fin a → Fin b → ℝ) (v : Fin b → ℝ) :
     rms (fun i => ∑ j, A i j * v j) ≤ Real.sqrt ((∑ i, ∑ j, A i j ^ 2) * b / a) * rms v := by
   have hF : 0 ≤ (∑ i, ∑ j, A i j ^ 2) * b / a :=
@@ -83,7 +129,9 @@ lemma sum_pow4_of_kurt {w : ℕ} {v : Fin w → ℝ} (hv : rms v = 1) {K : ℝ} 
   linarith
 
 lemma one_le_of_kurt {w : ℕ} {v : Fin w → ℝ} (hv : rms v = 1) {K : ℝ} (hK : kurt v ≤ K) : 1 ≤ K :=
-  (kurt_ge_one v (by rw [hv]; norm_num)).trans hK
+  (kurt_ge_one v (by
+    rw [hv]
+    norm_num)).trans hK
 
 lemma sum_min_sq_ge {w : ℕ} (hw : 0 < w) (v : Fin w → ℝ) (hv : rms v = 1) {K : ℝ} (hK : kurt v ≤ K) :
     1 / (4 * K) ≤ (∑ i, min (v i ^ 2) 1) / w := by
@@ -360,10 +408,15 @@ lemma lexMax_of_reject {ι : Type*} {A B : Set (ι → ℝ)} {o : List ι} {y : 
     LexMax A o y ∧ LexMax B o y :=
   ⟨⟨hy, fun j hj p hp => hrej j hj p (hAB hp)⟩, ⟨hAB hy, hrej⟩⟩
 
+lemma half_lt_length_flatMap {α β : Type*} {f g : α → β} {L : List α} {j : ℕ}
+    (hj : j < (L.flatMap fun a => [f a, g a]).length) : j / 2 < L.length := by
+  simp at hj
+  omega
+
 lemma getElem_flatMap_pair {α β : Type*} (f g : α → β) (L : List α) (j : ℕ)
     (hj : j < (L.flatMap fun a => [f a, g a]).length) :
     (L.flatMap fun a => [f a, g a])[j] =
-      if j % 2 = 0 then f (L[j / 2]'(by simp at hj; omega)) else g (L[j / 2]'(by simp at hj; omega)) := by
+      if j % 2 = 0 then f (L[j / 2]'(half_lt_length_flatMap hj)) else g (L[j / 2]'(half_lt_length_flatMap hj)) := by
   induction L generalizing j with
   | nil => simp at hj
   | cons a t ih =>
@@ -371,7 +424,9 @@ lemma getElem_flatMap_pair {α β : Type*} (f g : α → β) (L : List α) (j : 
     | 0, _ => simp
     | 1, _ => simp
     | j + 2, hj =>
-      have hj' : j < (t.flatMap fun a => [f a, g a]).length := by simp at hj ⊢; omega
+      have hj' : j < (t.flatMap fun a => [f a, g a]).length := by
+        simp at hj ⊢
+        omega
       simp only [List.flatMap_cons, List.cons_append, List.nil_append, List.getElem_cons_succ]
       rw [ih j hj']
       have : (j + 2) / 2 = j / 2 + 1 := by omega
@@ -381,8 +436,12 @@ lemma length_order (k : ℕ) : (order k).length = 2 * (k + 1) := by
   simp [order, List.length_flatMap]
   omega
 
+lemma half_lt_order {k j : ℕ} (hj : j < (order k).length) : j / 2 < k + 1 := by
+  rw [length_order] at hj
+  omega
+
 lemma order_getElem {k j : ℕ} (hj : j < (order k).length) :
-    (order k)[j] = (⟨j / 2, by rw [length_order] at hj; omega⟩, if j % 2 = 0 then Kind.sigma else Kind.mu) := by
+    (order k)[j] = (⟨j / 2, half_lt_order hj⟩, if j % 2 = 0 then Kind.sigma else Kind.mu) := by
   refine (getElem_flatMap_pair (fun l : Fin (k + 1) => ((l, Kind.sigma) : Coord k))
     (fun l => (l, Kind.mu)) (List.finRange (k + 1)) j hj).trans ?_
   split_ifs <;> simp [List.getElem_finRange]
@@ -407,7 +466,9 @@ lemma mem_take_of_rank_lt {k j : ℕ} (_hj : j ≤ (order k).length) {i : Coord 
     · simp [rank, Prod.ext_iff, Fin.ext_iff]
       omega
   rw [List.mem_iff_getElem]
-  exact ⟨rank (l, c), by simp [List.length_take]; omega, by rw [List.getElem_take, hi']⟩
+  exact ⟨rank (l, c), by
+    simp [List.length_take]
+    omega, by rw [List.getElem_take, hi']⟩
 
 end Order
 

@@ -209,13 +209,10 @@ private lemma probe_init_out (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → 
     S.probe p (.init .out) n z = |S.f0 p z| :=
   rms_fin_one _
 
-private lemma probe_change_out (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
+/-- The output-change probe is the absolute change of the output. -/
+lemma probe_change_out (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
     S.probe p (.change .out) n z = |S.f1 p z - S.f0 p z| :=
   rms_fin_one _
-
-private lemma probe_action_pre (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) {l : Fin (k + 1)} (hl : l.val < k) :
-    S.probe p (.action l) n z = rms (S.pre (S.step p (S.init p z)) (S.init p z) l) := by
-  simp [Setup.probe, Setup.probeAt, hl]
 
 private lemma probe_action_out (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
     S.probe p (.action (Fin.last k)) n z =
@@ -249,11 +246,8 @@ theorem stable_xstar (hS : Hyp S) : S.Stable (xstar k) := by
       exact S.abs_f1_sub_f0_le hS hL (xstar_last_sigma hS.depth) (xstar_last_mu hS.depth) z
   · by_cases hl : l.val < k
     · exact (tight_action_pre hp hS hl).mono
-        (Eventually.of_forall fun n z => (probe_action_pre S _ z hl).le)
-    · have hl' : l = Fin.last k := by
-        have := l.isLt
-        exact Fin.ext (by rw [Fin.val_last]; omega)
-      subst hl'
+        (Eventually.of_forall fun n z => (S.probe_pre _ z hl).le)
+    · obtain rfl : l = Fin.last k := Fin.eq_last_of_not_lt hl
       refine ((hH (k - 1)).const_mul (a := S.c (Fin.last k, .mu) * L)
         (mul_nonneg (hS.consts _).le L.2)).mono (Eventually.of_forall fun n z => ?_)
       rw [probe_action_out]

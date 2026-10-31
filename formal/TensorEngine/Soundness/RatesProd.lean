@@ -71,7 +71,9 @@ private lemma chi2_fibre {n : ℕ} (hn : 0 < n) (c : Fin n → ℝ) {ε : ℝ} (
     have hE : MeasurePreserving (fun z : Fin n → ℝ => z i) (stdG (Fin n)) (gaussianReal 0 1) :=
       measurePreserving_eval (fun _ : Fin n => gaussianReal 0 1) i
     have h := integral_map (μ := stdG (Fin n)) (φ := fun z : Fin n → ℝ => z i) (f := g i)
-      (measurable_pi_apply i).aemeasurable (by rw [hE.map_eq]; exact (hmem i).aestronglyMeasurable)
+      (measurable_pi_apply i).aemeasurable (by
+        rw [hE.map_eq]
+        exact (hmem i).aestronglyMeasurable)
     rw [hE.map_eq] at h
     simp only [g]
     rw [← h, integral_const_mul, integral_sq_gauss, mul_one]

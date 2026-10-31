@@ -17,7 +17,7 @@ section RatesBasic
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 
 /-- A vanishing probability is eventually below any positive level. -/
-private lemma eventually_le_of_tendsto {f : ℕ → ENNReal} (h : Tendsto f atTop (𝓝 0)) {δ : ENNReal}
+lemma eventually_le_of_tendsto {f : ℕ → ENNReal} (h : Tendsto f atTop (𝓝 0)) {δ : ENNReal}
     (hδ : 0 < δ) : ∀ᶠ n in atTop, f n ≤ δ :=
   ((tendsto_order.1 h).2 δ hδ).mono fun _ => le_of_lt
 
@@ -71,6 +71,14 @@ lemma aboveP_min_one {X Y : ∀ n, Ω n → ℝ} (h : AboveP μ X fun _ _ => 1) 
   refine ⟨b, hb, hB.mono fun n hn => (measure_mono fun ω (hω : X n ω < b * min (Y n ω) 1) => ?_).trans hn⟩
   show X n ω < b * 1
   exact hω.trans_le (mul_le_mul_of_nonneg_left (min_le_right _ _) hb.le)
+
+lemma aboveP_const {c : ℝ} (hc : 0 < c) : AboveP μ (fun _ _ => c) fun _ _ => 1 := by
+  intro δ _
+  refine ⟨c / 2, by positivity, Eventually.of_forall fun n => ?_⟩
+  rw [show {ω : Ω n | c < c / 2 * 1} = ∅ from Set.eq_empty_of_forall_notMem fun ω h => by
+    simp only [Set.mem_ofPred_eq] at h
+    linarith]
+  simp
 
 lemma aboveP_mul {X Y : ∀ n, Ω n → ℝ} (hX : AboveP μ X fun _ _ => 1) (hY : AboveP μ Y fun _ _ => 1)
     (hX0 : ∀ n ω, 0 ≤ X n ω) : AboveP μ (fun n ω => X n ω * Y n ω) fun _ _ => 1 := by

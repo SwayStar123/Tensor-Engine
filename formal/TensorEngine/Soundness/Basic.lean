@@ -1,7 +1,6 @@
-/- Shared definitions of the Stage 1 proof (`Soundness/Statement.lean`): the executed MLP's intermediate quantities
-   (init and stepped pre-activations, backprop, readout coherence) and the deep-network facts at x* that the
-   all-depth proof isolates (`DeepFacts`). Each is a statement about the executed network, not a conclusion of
-   `Stage1`; `Stage1At 1` (M1) is proved with them discharged at k = 1. -/
+/- Shared definitions of the Stage 1 proof: the executed MLP's intermediate quantities (init and stepped
+   pre-activations, backprop, readout coherence), the deep-network facts at x* isolated as `DeepFacts` (statements
+   about the executed network, not conclusions of `Stage1`), and the layer-index and x* value lemmas. -/
 import TensorEngine.Soundness.Statement
 
 open MeasureTheory Filter Topology
@@ -23,7 +22,52 @@ def adamL (ε : ℝ) {w : ℕ} (y : Fin w → ℝ) : ℝ := (∑ j, y j ^ 2 / (|
 def rank {k : ℕ} (i : Coord k) : ℕ := 2 * i.1.val + if i.2 = .sigma then 0 else 1
 
 /-- Hidden weight m (Fin (k-1)) as a layer (Fin (k+1)): m + 1. -/
-def hidL {k : ℕ} (m : Fin (k - 1)) : Fin (k + 1) := ⟨m.val + 1, by have := m.isLt; omega⟩
+def hidL {k : ℕ} (m : Fin (k - 1)) : Fin (k + 1) := ⟨m.val + 1, by omega⟩
+
+lemma lt_hidL {k : ℕ} {m : Fin (k - 1)} {l : Fin (k + 1)} (h : l.val ≤ m.val) : l.val < (hidL m).val :=
+  Nat.lt_succ_of_le h
+
+lemma eq_hidL {k : ℕ} {m : Fin (k - 1)} {l : Fin (k + 1)} (h : l.val = m.val + 1) : l = hidL m :=
+  Fin.ext h
+
+/-- A layer at most `m < k` is not the readout. -/
+lemma ne_last_of_le {k m : ℕ} {l : Fin (k + 1)} (hm : m < k) (h : l.val ≤ m) : l ≠ Fin.last k := by
+  intro hl
+  have := congrArg Fin.val hl
+  simp only [Fin.val_last] at this
+  omega
+
+/-- The hidden layer index is not the input layer. -/
+lemma hidL_ne_zero {k : ℕ} (m : Fin (k - 1)) : hidL m ≠ 0 := by
+  simp [hidL, Fin.ext_iff]
+
+/-- The hidden layer index is not the readout layer. -/
+lemma hidL_ne_last {k : ℕ} (m : Fin (k - 1)) : hidL m ≠ Fin.last k := by
+  have := m.isLt
+  simp [hidL, Fin.ext_iff]
+  omega
+
+lemma xstar_zero_sigma (k : ℕ) : xstar k (0, .sigma) = 0 := by simp [xstar, xstarQ]
+
+lemma xstar_zero_mu (k : ℕ) : xstar k (0, .mu) = 0 := by simp [xstar, xstarQ]
+
+lemma xstar_hid_sigma {k : ℕ} (m : Fin (k - 1)) : xstar k (hidL m, .sigma) = -1 / 2 := by
+  simp [xstar, xstarQ, hidL_ne_zero, hidL_ne_last]
+
+lemma xstar_hid_mu {k : ℕ} (m : Fin (k - 1)) : xstar k (hidL m, .mu) = -1 := by
+  simp [xstar, xstarQ, hidL_ne_zero]
+
+lemma xstar_last_mu {k : ℕ} (hk : 1 ≤ k) : xstar k (Fin.last k, .mu) = -1 := by
+  have : Fin.last k ≠ 0 := by
+    simp [Fin.ext_iff]
+    omega
+  simp [xstar, xstarQ, this]
+
+lemma xstar_last_sigma {k : ℕ} (hk : 1 ≤ k) : xstar k (Fin.last k, .sigma) = -1 := by
+  have : Fin.last k ≠ 0 := by
+    simp [Fin.ext_iff]
+    omega
+  simp [xstar, xstarQ, this]
 
 namespace Setup
 

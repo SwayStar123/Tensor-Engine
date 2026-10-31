@@ -18,12 +18,6 @@ variable {k d : ℕ} (S : Setup k d)
 
 namespace Setup
 
-private lemma probe_change_out (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
-    S.probe p (.change .out) n z = |S.f1 p z - S.f0 p z| := by
-  show rms (fun i : Fin 1 => S.out (S.θ1 p z) (S.θ1 p z) i - S.out (S.init p z) (S.init p z) i) = _
-  rw [rms_fin_one]
-  rfl
-
 /-- The output change: the readout's init times the change of its input, plus its own step times the new input. -/
 private lemma f1_sub_f0 (p : Coord k → ℝ) {n : ℕ} (hn : 0 < n) (z : Par k d n → ℝ) :
     S.f1 p z - S.f0 p z = S.c (Fin.last k, .sigma) * (n : ℝ) ^ p (Fin.last k, .sigma) * (n * S.coh p z) +
@@ -74,13 +68,13 @@ theorem reject_out_sigma (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hCoh 
   have hR1 := bigOP_zero_iff.1 (bigOP_change S hS hpre (k - 1))
   have hV := (hR0.add hR1).const_mul (mul_nonneg (hS.consts (Fin.last k, .mu)).le L.2)
   have hcongr : ∀ {n : ℕ} (z : Par k d n → ℝ), S.hInit p z (k - 1) = S.hInit (xstar k) z (k - 1) :=
-    fun z => S.hInit_congr (k - 1) (fun l hl => hpre l (ne_last_of_le hk hl) .sigma) z
+    fun z => S.hInit_congr (k - 1) (fun l hl => hpre l (ne_last_of_le (Nat.sub_lt hk Nat.one_pos) hl) .sigma) z
   have he : 0 < p (Fin.last k, .sigma) + 1 := by linarith
   refine not_tight_of_ge (tendsto_mul_rpow (hS.consts (Fin.last k, .sigma)) he) hX hV ?_
     (bigOP_zero_iff.1 (hst (.change .out)))
   filter_upwards [eventually_gt_atTop 0] with n hn z
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
-  rw [S.probe_change_out, S.f1_sub_f0 p hn z]
+  rw [probe_change_out, S.f1_sub_f0 p hn z]
   obtain ⟨A, hA⟩ : ∃ A, A = S.c (Fin.last k, .sigma) * (n : ℝ) ^ p (Fin.last k, .sigma) * (n * S.coh p z) :=
     ⟨_, rfl⟩
   obtain ⟨R, hR⟩ : ∃ R, R = ∑ j, S.step p (S.init p z) (.inr (.inr j)) * S.φ (S.hStep p z (k - 1) j) :=
@@ -124,16 +118,6 @@ theorem reject_out_sigma (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hCoh 
     _ = |A| - |R| := by rw [hAabs]
     _ ≤ |A + R| := by linarith
 
-/-- Every layer is the input, a hidden weight or the readout. -/
-private lemma layer_cases {l : Fin (k + 1)} : l = 0 ∨ l = Fin.last k ∨ ∃ m : Fin (k - 1), hidL m = l := by
-  by_cases h0 : l = 0
-  · exact Or.inl h0
-  by_cases hl : l = Fin.last k
-  · exact Or.inr (Or.inl hl)
-  have h1 : 0 < l.val := Nat.pos_of_ne_zero fun h => h0 (Fin.ext h)
-  have h2 := Fin.val_lt_last hl
-  exact Or.inr (Or.inr ⟨⟨l.val - 1, by omega⟩, Fin.ext (by simp only [hidL]; omega)⟩)
-
 theorem reject (hS : Hyp S) (hF : DeepFacts k) :
     ∀ (j : ℕ) (hj : j < (order k).length), ∀ p ∈ {p | S.Stable p},
       (∀ i ∈ (order k).take j, p i = xstar k i) → p (order k)[j] ≤ xstar k (order k)[j] := by
@@ -150,7 +134,10 @@ theorem reject (hS : Hyp S) (hF : DeepFacts k) :
   have hall : ∀ l' : Fin (k + 1), l'.val < l.val → ∀ κ', p (l', κ') = xstar k (l', κ') := fun l' hl' κ' =>
     hpre _ (mem_take_of_rank_lt hj.le (by rcases κ' <;> rcases κ <;> simp [rank] at hrk ⊢ <;> omega))
   have hsig : κ = .mu → p (l, .sigma) = xstar k (l, .sigma) := fun h =>
-    hpre _ (mem_take_of_rank_lt hj.le (by subst h; simp [rank] at hrk ⊢; omega))
+    hpre _ (mem_take_of_rank_lt hj.le (by
+      subst h
+      simp [rank] at hrk ⊢
+      omega))
   rcases layer_cases (l := l) with rfl | rfl | ⟨m, rfl⟩ <;> rcases κ with _ | _
   · exact reject_in_sigma S hS (by rwa [xstar_zero_sigma] at hlt) hst
   · exact reject_in_mu S hS hND hBD (by rw [hsig rfl, xstar_zero_sigma])
@@ -159,9 +146,9 @@ theorem reject (hS : Hyp S) (hF : DeepFacts k) :
       (by rwa [xstar_last_sigma hk] at hlt) hst
   · exact reject_out_mu S hS hDI hND (fun l' h κ' => hall l' (Fin.val_lt_last h) κ')
       (by rwa [xstar_last_mu hk] at hlt) hst
-  · exact reject_hid_sigma S hS hDI m (fun l' hl' κ' => hall l' (by simp only [hidL]; omega) κ')
+  · exact reject_hid_sigma S hS hDI m (fun l' hl' κ' => hall l' (lt_hidL hl') κ')
       (by rwa [xstar_hid_sigma] at hlt) hst
-  · exact reject_hid_mu S hS hDI hND hBD m (fun l' hl' κ' => hall l' (by simp only [hidL]; omega) κ')
+  · exact reject_hid_mu S hS hDI hND hBD m (fun l' hl' κ' => hall l' (lt_hidL hl') κ')
       (by rw [hsig rfl, xstar_hid_sigma]) (by rwa [xstar_hid_mu] at hlt) hst
 
 end WP6

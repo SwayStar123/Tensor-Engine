@@ -31,10 +31,6 @@ section Forward
 
 variable (S : Setup k d) (p : Coord k → ℝ)
 
-private lemma scale_pos (hS : Hyp S) (hn : 0 < n) (l : Fin (k + 1)) (κ : Kind) :
-    0 < S.c (l, κ) * (n : ℝ) ^ p (l, κ) :=
-  mul_pos (hS.consts _) (Real.rpow_pos_of_pos (Nat.cast_pos.2 hn) _)
-
 private lemma eq_zero_of_phi (hS : Hyp S) {y : ℝ} (h : S.φ y = 0) : y = 0 :=
   hS.mono.injective (h.trans hS.odd.map_zero.symm)
 
@@ -43,7 +39,7 @@ private lemma hInit_zero_null (hS : Hyp S) (hn : 0 < n) (i : Fin n) {N : Set ℝ
     law k d n {z | S.hInit p z 0 i ∈ N} = 0 := by
   obtain ⟨a, ha⟩ : ∃ a, S.x a ≠ 0 := by simpa [funext_iff] using hS.input
   set s := S.c (0, .sigma) * (n : ℝ) ^ p (0, .sigma) with hs
-  have hs0 := (scale_pos S p hS hn 0 .sigma).ne'
+  have hs0 := (coef_pos S p hS hn 0 .sigma).ne'
   set coef : Par k d n → ℝ :=
     Sum.elim (fun q : Fin n × Fin d => if q.1 = i then s * S.x q.2 else 0) fun _ => 0 with hcoef
   have hc : coef ≠ 0 := fun h => by
@@ -57,10 +53,6 @@ private lemma hInit_zero_null (hS : Hyp S) (hn : 0 < n) (i : Fin n) {N : Set ℝ
   have := stdG_lin_null hc hN
   simp only [hz]
   exact this
-
-private lemma measurable_hidAsm (m : Fin (k - 1)) :
-    Measurable fun r : HidRest k d n m → ℝ => hidAsm m r 0 :=
-  (hidSplit m).symm.measurable.comp (measurable_id.prodMk measurable_const)
 
 /-- The next pre-activation, given the draw outside its weight, is a Gaussian dot product with φ(h_m). -/
 private lemma hInit_succ_le (hS : Hyp S) (hn : 0 < n) (m : Fin (k - 1)) (i : Fin n) {N : Set ℝ} (hN : volume N = 0) :
@@ -78,7 +70,7 @@ private lemma hInit_succ_le (hS : Hyp S) (hn : 0 < n) (m : Fin (k - 1)) (i : Fin
     by_cases hx : x.1 = i
     · simp only [ha_def, hx, ite_true]
       exact measurable_const.mul (hS.smooth.continuous.measurable.comp
-        ((measurable_hInit S hS.smooth.continuous p m x.2).comp (measurable_hidAsm m)))
+        ((measurable_hInit S hS.smooth.continuous p m x.2).comp (measurable_hidAsm_left m 0)))
     · simp [ha_def, hx]
   refine (split_null (hidSplit m) (mp_hidSplit m n) a ha (fun z => S.hInit p z (m + 1) i) (fun z => ?_) hN).trans
     (measure_mono fun z hz => ?_)
@@ -87,7 +79,7 @@ private lemma hInit_succ_le (hS : Hyp S) (hn : 0 < n) (m : Fin (k - 1)) (i : Fin
     simp only [h, hidG, ha_def, Fintype.sum_prod_type, hidSplit_apply]
     simp [Finset.mul_sum, hs]
     exact Finset.sum_congr rfl fun j _ => by ring
-  · have hs0 := (scale_pos S p hS hn (hidL m) .sigma).ne'
+  · have hs0 := (coef_pos S p hS hn (hidL m) .sigma).ne'
     have h : ∑ x, a (hidSplit m z).1 x ^ 2 = s ^ 2 * ∑ j, S.φ (S.hInit p z m j) ^ 2 := by
       simp only [ha_def, Fintype.sum_prod_type, hin]
       simp [mul_pow, Finset.mul_sum]
@@ -120,7 +112,7 @@ private lemma f0_le (hS : Hyp S) (hn : 0 < n) {N : Set ℝ} (hN : volume N = 0) 
     exact Finset.sum_congr rfl fun j _ => by
       simp only [ha_def]
       ring
-  · have hs0 := (scale_pos S p hS hn (Fin.last k) .sigma).ne'
+  · have hs0 := (coef_pos S p hS hn (Fin.last k) .sigma).ne'
     have h : ∑ j, a (splitOut k d n z).1 j ^ 2 = s ^ 2 * ∑ j, S.φ (S.hInit p z (k - 1) j) ^ 2 := by
       simp only [ha_def, mul_pow, ← Finset.mul_sum, hInit_split S p z]
     exact (mul_eq_zero.1 (h ▸ (hz : ∑ j, a (splitOut k d n z).1 j ^ 2 = 0))).resolve_left (pow_ne_zero 2 hs0)
@@ -174,15 +166,6 @@ def tang (θ : Par k d n → ℝ) (l : ℕ) (i : Fin n) : ℕ → Fin n → ℝ
       ∑ j, θ (.inr (.inl (⟨l + r, h⟩, i', j))) * (deriv S.φ (S.pre θ θ (l + r) j) * tang θ l i r j)
     else 0
 
-private lemma bp_succ' (θ : Par k d n → ℝ) {m : ℕ} (hm : m < k - 1) (j : Fin n) :
-    S.bp θ m j = deriv S.φ (S.pre θ θ m j) * ∑ i, θ (.inr (.inl (⟨m, hm⟩, i, j))) * S.bp θ (m + 1) i := by
-  obtain ⟨r, hr⟩ : ∃ r, k - 1 - m = r + 1 := ⟨k - 2 - m, by omega⟩
-  have h1 : k - 1 - (m + 1) = r := by omega
-  have h2 : k - 2 - r = m := by omega
-  have h3 : r + 1 < k := by omega
-  subst h2
-  simp only [bp, hr, h1, bpR, h3, ↓reduceDIte]
-
 /-- Duality: ∂f/∂h_{l,i} is the tangent started at `i` against ∂f/∂h at a later layer. -/
 lemma bp_eq_tang (θ : Par k d n → ℝ) (l : ℕ) (i : Fin n) :
     ∀ r, l + r ≤ k - 1 → S.bp θ l i = ∑ j, S.bp θ (l + r) j * S.tang θ l i r j
@@ -191,7 +174,7 @@ lemma bp_eq_tang (θ : Par k d n → ℝ) (l : ℕ) (i : Fin n) :
     have hq : l + r < k - 1 := by omega
     rw [bp_eq_tang θ l i r (by omega), show l + (r + 1) = l + r + 1 from rfl]
     simp only [tang, hq, ↓reduceDIte]
-    simp_rw [S.bp_succ' θ hq, Finset.mul_sum, Finset.sum_mul]
+    simp_rw [S.bp_succ θ hq, Finset.mul_sum, Finset.sum_mul]
     rw [Finset.sum_comm]
     exact Finset.sum_congr rfl fun i' _ => Finset.sum_congr rfl fun j _ => by ring
 
@@ -236,10 +219,6 @@ private lemma measurable_init : Measurable (S.init p : (Par k d n → ℝ) → P
     simp only [Setup.init]
     fun_prop
 
-private lemma layer_hid_ne' {m m' : Fin (k - 1)} (h : m' ≠ m) (i j : Fin n) :
-    ¬ layer (.inr (.inl (m', i, j)) : Par k d n) = hidL m := fun h' =>
-  h (Fin.ext (by simpa [layer, hidL, Fin.ext_iff] using h'))
-
 /-- The tangent up to layer m reads the draw outside weight m only. -/
 private lemma tang_split (m : Fin (k - 1)) (l : ℕ) (i : Fin n) (r : ℕ) (hr : l + r = m.val)
     (z : Par k d n → ℝ) :
@@ -247,7 +226,7 @@ private lemma tang_split (m : Fin (k - 1)) (l : ℕ) (i : Fin n) (r : ℕ) (hr :
   conv_rhs => rw [← hidAsm_hidSplit m z]
   refine S.tang_congr l i r (fun m' i' j hm' => ?_) fun j hj => ?_
   · have hne : m' ≠ m := Fin.ne_of_val_ne (by omega)
-    simp only [Setup.init, layer, hidAsm_ne m _ _ (layer_hid_ne' hne i' j)]
+    simp only [Setup.init, layer, hidAsm_ne m _ _ (layer_hid_ne m hne i' j)]
   · exact hInit_hidAsm_le m S p _ 0 _ (j := j) (by omega)
 
 /-- The tangent started at a unit vector does not vanish, a.s.: each step applies an independent Gaussian block
@@ -284,16 +263,16 @@ private lemma tang_null (hS : Hyp S) (hn : 0 < n) (l : ℕ) (i : Fin n) :
       · simp only [ha_def, hu, hx, ite_true]
         refine measurable_const.mul (Measurable.mul ?_ ?_)
         · exact (hS.smooth.continuous_deriv le_rfl).measurable.comp
-            ((measurable_hInit S hS.smooth.continuous p _ x.2).comp (measurable_hidAsm m))
+            ((measurable_hInit S hS.smooth.continuous p _ x.2).comp (measurable_hidAsm_left m 0))
         · exact (S.measurable_tang hS.smooth.continuous (hS.smooth.continuous_deriv le_rfl) l i r x.2).comp
-            ((measurable_init S p).comp (measurable_hidAsm m))
+            ((measurable_init S p).comp (measurable_hidAsm_left m 0))
       · simp [ha_def, hx]
     have hle := split_null (hidSplit m) (mp_hidSplit m n) a ha (fun z => S.tang (S.init p z) l i (r + 1) i₀) hT
       (N := {0}) (by simp)
     have hsub : {z | ∑ x, a (hidSplit m z).1 x ^ 2 = 0} ⊆
         {z | S.tang (S.init p z) l i r = 0} ∪ {z | ∃ j, deriv S.φ (S.hInit p z (l + r) j) = 0} := by
       intro z hz
-      have hs0 := (scale_pos S p hS hn (hidL m) .sigma).ne'
+      have hs0 := (coef_pos S p hS hn (hidL m) .sigma).ne'
       have h : ∑ x, a (hidSplit m z).1 x ^ 2 = s ^ 2 * ∑ j, u (hidSplit m z).1 j ^ 2 := by
         simp only [ha_def, Fintype.sum_prod_type]
         simp [mul_pow, Finset.mul_sum]
@@ -354,7 +333,7 @@ private lemma bp_null (hS : Hyp S) (hn : 0 < n) {l : ℕ} (hl : l ≤ k - 1) :
   have hsub : {z | ∑ j, a (splitOut k d n z).1 j ^ 2 = 0} ⊆
       {z | S.tang (S.init p z) l i₀ r₀ = 0} ∪ {z | ∃ j, deriv S.φ (S.hInit p z (k - 1) j) = 0} := by
     intro z hz
-    have hs0 := (scale_pos S p hS hn (Fin.last k) .sigma).ne'
+    have hs0 := (coef_pos S p hS hn (Fin.last k) .sigma).ne'
     have h : ∑ j, a (splitOut k d n z).1 j ^ 2 = s ^ 2 * ∑ j, u (splitOut k d n z).1 j ^ 2 := by
       simp only [ha_def, mul_pow, ← Finset.mul_sum]
     have h0 : ∑ j, u (splitOut k d n z).1 j ^ 2 = 0 :=

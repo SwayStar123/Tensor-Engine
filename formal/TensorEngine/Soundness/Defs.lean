@@ -72,7 +72,7 @@ variable {k d n : ℕ}
 /-- The weight an entry belongs to. -/
 def layer : Par k d n → Fin (k + 1)
   | .inl _ => 0
-  | .inr (.inl (m, _, _)) => ⟨m + 1, by have := m.isLt; omega⟩
+  | .inr (.inl (m, _, _)) => ⟨m + 1, by omega⟩
   | .inr (.inr _) => Fin.last k
 
 /-- Root mean square of a vector (0 for the empty one). -/
