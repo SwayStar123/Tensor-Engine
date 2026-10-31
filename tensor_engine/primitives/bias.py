@@ -166,7 +166,8 @@ class Bias(Primitive):
                                coherence=sc.coherence(op, ones, g))
         std = weight_std(op, ctx)
         if std == 0.0:
-            return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)  # claims.ADD_BACKWARD
+            # claims.ADD_BACKWARD
+            return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)
         # a random bias is an independent Gaussian vector shared by every position: the output sums two independent tensors
         bias = Stat(std, 1.0, uses=sc.constant_uses(positions), positions=positions)
         return StepRule(lambda g: (g,), gradient=gradient, kurt=sum_kurtosis(xs[0], bias),

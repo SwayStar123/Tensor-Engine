@@ -247,7 +247,8 @@ def attend_output_correlation(seq_len, score_rms, value_corr, mask="causal"):
     d = np.sqrt(np.diag(cov))
     corr = cov / d[:, None] / d[None, :]
     if np.abs(corr).max() > 1 + 1e-9:
-        raise ValueError(f"attend_output_correlation: value_corr is not a correlation (output correlation {np.abs(corr).max()})")
+        raise ValueError("attend_output_correlation: value_corr is not a correlation "
+                         f"(output correlation {np.abs(corr).max()})")
     return np.clip(corr, -1.0, 1.0)      # a correlation (Cauchy-Schwarz): rounding may give 1 + 1 ulp
 
 
