@@ -127,14 +127,3 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | kimi_k2 | 2507.20534v1 | Kimi K2: Open Agentic Intelligence |
 | kimi_k3 | 2607.24653v1 (note from the official PDF) | Kimi K3: Open Frontier Intelligence |
 | attnres | 2603.15031v1 | Attention Residuals |
-
-## Parameter-free optimization and schedules
-
-| slug | arXiv | paper |
-|---|---|---|
-| d_adaptation | 2301.07733v5 | Learning-Rate-Free Learning by D-Adaptation |
-| dog | 2302.12022v3 | DoG is SGD's Best Friend: A Parameter-Free Dynamic Step Size Schedule |
-| prodigy | 2306.06101v4 | Prodigy: An Expeditiously Adaptive Parameter-Free Learner |
-| adamg | 2405.04376v3 | Towards Reliability of Parameter-free Optimization (AdamG) |
-| schedule_free | 2405.15682v4 | The Road Less Scheduled |
-| convex_schedules | 2501.18965v2 | The Surprising Agreement Between Convex Optimization Theory and Learning-Rate Scheduling |

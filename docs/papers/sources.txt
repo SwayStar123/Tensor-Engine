@@ -48,12 +48,6 @@ shallow_horizons 2609.35029v1
 ngpt 2410.01131v2
 token_horizons 2409.19913v3
 rotational_equilibrium 2305.17212v4
-dog 2302.12022v3
-prodigy 2306.06101v4
-d_adaptation 2301.07733v5
-schedule_free 2405.15682v4
-adamg 2405.04376v3
-convex_schedules 2501.18965v2
 deepseek_v32 2512.02556v1
 deepseek_v4 2606.19348v1
 deepseek_v41_flash 2609.19969v1
