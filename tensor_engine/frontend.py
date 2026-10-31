@@ -418,7 +418,7 @@ class Traced:
         return sizes if math.prod(shape) in totals else None
 
     def _check_built_at(self, model: nn.Module, scale: Mapping[str, float],
-                        required: frozenset[str] = frozenset()) -> tuple[dict[str, dict[str, int]], dict[str, float]]:
+                        required: frozenset[str]) -> tuple[dict[str, dict[str, int]], dict[str, float]]:
         """Raise unless ``model`` is the traced model built at ``scale`` (graph parameters at their stored sizes, one
         block per stack unit, all else frozen zeros the graph omits). Returns each engine parameter's built dim sizes
         and ``scale``'s ratios; ``required``: axes ``scale`` must name besides the model's."""
@@ -950,7 +950,7 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
             if _stored_reshaped(traced, engine, engine_name):
                 value = value.reshape(target.shape)
             if value.shape != target.shape:
-                raise FrontendError(f"graph check: parameter {candidates[0]!r} has shapes {[tuple(value.shape)]}, "
+                raise FrontendError(f"graph check: parameter {candidates[0]!r} has shape {tuple(value.shape)}, "
                                     f"but the graph stores {tuple(target.shape)}")
             if target.dtype != value.dtype or target.device != value.device:
                 target.data = torch.empty_like(value)
@@ -1263,11 +1263,6 @@ def _leaf_functions() -> dict:
     return leaves
 
 
-@functools.cache
-def _allow_multiplier_in_graph() -> None:
-    torch._dynamo.allow_in_graph(multiplier)
-
-
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
@@ -1282,7 +1277,7 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
             return fx.GraphModule(m, tracer.trace(m))
         except (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError) as error:
             symbolic_error = error
-    _allow_multiplier_in_graph()
+    torch._dynamo.allow_in_graph(multiplier)           # a no-op once registered
     try:
         exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
     except Exception as export_error:
@@ -1491,7 +1486,7 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     RMS norm, to the identical ``F.rms_norm``; x may be read through identity casts. Returns whether it rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
-        if "rounding_mode" in node.kwargs:              # a floor or trunc division is not an RMS norm
+        if node.kwargs:                                 # options (rounding_mode, out) change the computation
             continue
         if _op_key(node) == "mul" and len(node.args) == 2:
             pairs, root = (node.args, node.args[::-1]), "rsqrt"
