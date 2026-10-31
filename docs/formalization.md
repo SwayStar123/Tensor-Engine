@@ -509,10 +509,14 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses.
   Composed (task 31): `attend_claims_spread` (spread causal softmax discharges p2, linear values of fixed tokens the
   forward fields, value independence a token-Gram condition; witness `asWitness_claims`: moving spread weights, tokens
-  with a T^-1/2 common component, dV dependent on the weights and not concentrated, so p2 needs the spread discharge)
-  and `residual_claims_last_matrix` (blocks ending in a random matrix give the forward and prop orthogonality for
-  `Deep.ods`, any multiplier scale; witness `rlWitness_claims`: nonzero propagated change). Still assumed there: p1 /
-  p3, fixed tokens, pointwise bounded scores, the prop independence (fails under backpropagation)
+  with a T^-1/2 common component, dV = 2^(T/2) on the cylinder of `asStar` (a most peaked draw) else 0, so E avgMs(dV)
+  = 1 while avgMs(dV) = 2^T there (`asDV_moments`), dP = 0 in channel 0 so the change bound rests on p2 there;
+  `prodBound_of_indep` fails at K = 1 (`asWitness_p2_gt`), `prodBound_of_le` needs K ≥ 2^T, the spread discharge
+  gives e^4) and `residual_claims_last_matrix` (blocks ending in a random matrix give the forward and prop
+  orthogonality for `Deep.ods`, any multiplier scale; witness `rlWitness_claims`: the blocks read the residual stream,
+  input and change built from the earlier branches (`rl_stream`, `rl_dstream`), so the branches are dependent and only
+  W_l's independence kills the cross terms; nonzero propagated change). Still assumed there: p1 / p3, fixed tokens,
+  pointwise bounded scores, the prop independence (fails under backpropagation)
 - [x] Round 4, dropout in the rule model (`Rules/Model.lean`: forward, delta incl. the noise channel, backward; the
   differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
   (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine
@@ -1087,11 +1091,13 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;
-  - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym`,
-    `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed
-    statement have the zero history). The statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
-    graph's table dominates it entrywise (tested), strictly where the absorbed channel is 0 (ln / ln_f shared, W_a / act / W_out local),
-    so it is an upper bound for the absorbed network, not for the gain network's own channels (todo P0.8.4);
+  - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`,
+    `prenorm_gain_adam_trained_alpha_half_sym`, `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam
+    gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed statement have the zero history). The
+    statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
+    graph's table dominates it entrywise (tested), strictly where the absorbed channel is 0 (ln / ln_f shared, W_a / act
+    / W_out local), so it is an upper bound for the absorbed network, not for the gain network's own channels (todo
+    P0.8.4);
   - the sublayer stack: `substack_stream_bound`, `substack_nonvacuous`. The depth recursion for arbitrary sublayers on T tokens (`Sub` / `substate`,
     norm the largest token mean square) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ);
   - the transformer: `attention_ops_global` (RMSNorm 1/√ε-Lipschitz, causal softmax ½-oscillation ℓ1), `attention_score_features` (identity

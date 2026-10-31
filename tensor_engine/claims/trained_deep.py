@@ -232,12 +232,12 @@ _UNIFORM_TEXT = (
     "model's stream tensors): a maximum over block indices of expectations, not the expectation of a per-draw "
     "maximum. It dominates the quantities of both stream tensors of the model's evaluation (`EvaluatesTo 1 "
     "PreNorm.{ops}`, checked equal to the engine's): `stream` (tensor 2, the blocks' input, its average over l < L) "
-    "and `res` (tensor 7, the final stream x_L) (`q_le_qStream`). The statement: at each of these two entries v of the evaluation, "
-    "`ChangeR qStream v`, i.e. both maxima are at most C N^(2 e) with e the entry's forward and prop exponents "
-    "(both depth^0 width^0 in the evaluation), so the stream's forward scale and accumulated change stay Theta(1) "
-    "through the whole depth, not only on average. Same hypotheses and scope as `{main}`{extra}. The RMS norms' "
-    "quantities (forward <= 1, prop change <= (4/eps) times the stream's change) are the corresponding entries of "
-    "`{main}`'s conclusion. Not covered: the lower bound (the stream's scale attaining Theta(1)), a bound on the "
+    "and `res` (tensor 7, the final stream x_L) (`q_le_qStream`). The statement: at each of these two entries v of the "
+    "evaluation, `ChangeR qStream v`, i.e. both maxima are at most C N^(2 e) with e the entry's forward and prop "
+    "exponents (both depth^0 width^0 in the evaluation), so the stream's forward scale and accumulated change stay "
+    "Theta(1) through the whole depth, not only on average. Same hypotheses and scope as `{main}`{extra}. The RMS "
+    "norms' quantities (forward <= 1, prop change <= (4/eps) times the stream's change) are the corresponding entries "
+    "of `{main}`'s conclusion. Not covered: the lower bound (the stream's scale attaining Theta(1)), a bound on the "
     "expected maximum over blocks per draw, the same exclusions as `{main}`.")
 
 PRENORM_STREAM_UNIFORM_ALPHA_ONE = Claim(

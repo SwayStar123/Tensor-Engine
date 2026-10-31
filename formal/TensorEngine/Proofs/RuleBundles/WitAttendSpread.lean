@@ -10,12 +10,13 @@
    * dP: 0 in channel 0, so there dZ = P dV and the change bound rests on p2 alone; 1 + r_k in channels 1, 2
      (independent of V and dV: p1, p3 with K = 1 by `prodBound_of_indep`).
 
-   p2 is not available otherwise: E[ms(P) avgMs(dV)] = max ms(P) > E ms(P) = E ms(P) E avgMs(dV) (`asWitness_p2_gt`,
-   N ≥ 1; the ratio is 1.22 at T = 2, about cosh(1)⁴ / cosh(2) ≈ 1.51 at large T), so K = 1 (`prodBound_of_indep`)
-   fails; `prodBound_of_le` needs K ≥ 2^T; the probability-row bound ms(P) ≤ 1/T against E ms(P) ≥ 1/T² gives K = T.
-   The spread discharge gives K2 = e^4, bounded along the ray. Not exercised: dV varying over the keys (it is a common
-   shift, so dZ = dV, within T² ms(P) ≤ e^4 of the aligned bound), a dV produced by a training step (it is chosen
-   adversarially), p1 / p3 under dependence. -/
+   p2: the library's other discharges fail here. `prodBound_of_indep` (K = 1) fails since E[ms(P) avgMs(dV)] =
+   max ms(P) > E ms(P) = E ms(P) E avgMs(dV) (`asWitness_p2_gt`, N ≥ 1); `prodBound_of_le` needs K ≥ 2^T. The
+   spread discharge gives K2 = e^4, bounded along the ray. The ratio itself stays O(1) (1.22 at T = 2, about 1.5 at
+   large T), so the witness does not show that p2 needs spread, only that this discharge bounds it where the others
+   do not.
+   Not exercised: dV varying over the keys (it is a common shift, so dZ = dV, within T² ms(P) ≤ e^4 of the aligned
+   bound), a dV produced by a training step (it is chosen adversarially), p1 / p3 under dependence. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleBundles.AttendSpread
 import TensorEngine.Proofs.RuleBundles.WitAttend

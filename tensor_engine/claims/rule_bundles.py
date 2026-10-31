@@ -23,7 +23,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Independence.Basic",
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their
 # scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles (each also states
-# the evaluator's run `EvaluatesTo`, so they are rule-model roots that use the bundles' proofs), and the
+# the evaluator's run `EvaluatesTo`: their bounds are stated at exactly the evaluator's values), and the
 # NON-VACUITY witnesses (`WitAttend`, `WitResidual`, `WitAttnNet`, `WitDeepNet`, `WitAttendSpread`, `WitLastMatrix`):
 # explicit instances on growing rays of `AttendReal`, `ResidualReal` and of every hypothesis of
 # `attn_plain_adam_bounds_derived` / `deep_adam_bounds_derived(_orth)` (`attn_witness_bounds`, `deep_witness_bounds`
