@@ -1,0 +1,45 @@
+/- Proofs of the generated claim statements of area ProgramsAS (`TensorEngine/Generated/ProgramsAS.lean`, generated
+   from `tensor_engine/claims/programs_as.py`). One `<claim>_identity_holds` per claim.
+
+   The lemmas (`ProgramsAS/`): `Defs` (rate ideals, `RankStableI`), `Ideal` (the three instances), `Coupling`
+   (Borel–Cantelli under any coupling and under the product coupling), `Fourth` (fourth-moment LLN, rate n⁻²),
+   `CvI` (convergence with bad events in a rate ideal), `Rows` / `Param` (LLNs over the rows, with a parameter;
+   Cholesky continuity), `Rank` (rank stability in a rate ideal), `Master` (parameters, master theorem, moments),
+   `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs). -/
+import TensorEngine.Generated.ProgramsAS
+import TensorEngine.Proofs.ProgramsAS.Block
+import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.ProgramsAS.Exec
+
+namespace TensorEngine
+
+theorem as_rate_ideals_identity_holds : as_rate_ideals_identity := ProgramsAS.as_rate_ideals
+
+theorem as_coupling_identity_holds : as_coupling_identity :=
+  ⟨fun _ _ _ hX _ _ P W hW hlaw => ProgramsAS.ae_tendsto_of_summable hX P W hW hlaw,
+    fun _ _ _ _ hX => ProgramsAS.ae_tendsto_product_iff hX⟩
+
+theorem netsor_general_master_as_identity_holds : netsor_general_master_as_identity :=
+  ProgramsAS.netsor_general_master_as
+
+theorem netsor_moment_master_rate_identity_holds : netsor_moment_master_rate_identity :=
+  ProgramsAS.netsor_moment_master_rate
+
+theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_identity :=
+  ProgramsAS.netsor_rank_stability_rate
+
+theorem netsor_mlp_sgd_step_rate_identity_holds : netsor_mlp_sgd_step_rate_identity :=
+  ProgramsAS.netsor_mlp_sgd_step_rate
+
+theorem netsor_mlp_t_steps_rate_identity_holds : netsor_mlp_t_steps_rate_identity :=
+  ProgramsAS.netsor_mlp_t_steps_rate
+
+theorem netsor_mlp_t_steps_executed_as_identity_holds : netsor_mlp_t_steps_executed_as_identity :=
+  ProgramsAS.netsor_mlp_t_steps_executed_as
+
+theorem netsor_mlp_tanh_logistic_as_identity_holds : netsor_mlp_tanh_logistic_as_identity :=
+  ProgramsAS.netsor_mlp_tanh_logistic_as
+
+theorem block_master_rate_identity_holds : block_master_rate_identity := ProgramsAS.block_master_rate
+
+end TensorEngine
