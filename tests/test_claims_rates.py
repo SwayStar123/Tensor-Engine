@@ -11,8 +11,8 @@ Numerics, float64 on CPU with the executed torch ops (`torch_ops.linear` with th
   * `mlp_pair_rate` (two inputs, same weights; tanh, sigmoid, sin): the cross term <h, h'>_n is within
     crossConst/n (and the L1 form) of the pair kernel, decaying like n^-1/2, and Lipschitz test functions of the
     pair obey pairTestConst/n; `gauss2` has the stated covariance.
-The constants are computed by the recursion of `formal/TensorEngine/Proofs/Rates/Defs.lean` (the claim restates it);
-q_l by Gauss-Hermite quadrature (the kernel recursion of `Limits.kernel`).
+The constants are the claim's evaluator (the expressions its generated Lean states); q_l by Gauss-Hermite quadrature
+(the kernel recursion of `Limits.kernel`).
 """
 import math
 
@@ -42,13 +42,10 @@ def _div(u, v):
 
 
 def _constants(sigma, act, lip, q, n):
-    """Rates.postConst / msConst / testConst at width n (Rates/Defs.lean): lists over the layers of q."""
+    """Rates.postConst / msConst at width n: the claim's evaluator (the expressions its Lean states) at the layers of
+    q; testConst (Rates/Defs.lean) from them."""
     a = abs(float(_NUMPY_ACT[act](np.array(0.0))))
-    post = [0.0]
-    for ql in q[:-1]:
-        gain = (lip ** 2 + _div(2 * a * lip, math.sqrt(ql))) ** 2
-        post.append(8 * a ** 4 + 48 * lip ** 4 * ql ** 2 + (48 * lip ** 4 / n + gain) * sigma ** 4 * post[-1])
-    ms = [4 * ql ** 2 + (4 / n + 1) * sigma ** 4 * c for ql, c in zip(q, post)]
+    post, ms = MLP_INIT_RATE.evaluate(sigma=sigma, lipschitz=lip, phi0=a, kernel=q, width=n)
 
     def test(lpsi):
         return [lpsi ** 2 * (3 * ql / 2 + _div((1 / (2 * n) + 1) * sigma ** 4 * c, ql)) for ql, c in zip(q, post)]
@@ -72,6 +69,14 @@ def test_claim_has_no_exponent_reading_and_names_the_constants():
     assert MLP_INIT_RATE.terms == ()
     for name in ("Rates.msConst", "Rates.testConst", "Rates.postConst", "Limits.pre", "Limits.law"):
         assert name in MLP_INIT_RATE.lean_identity
+
+
+def test_evaluator_hand_values():
+    """The evaluator on arithmetic done by hand from the generated statement, incl. 2 a L / sqrt(0) = 0 at q_1 = 0."""
+    one = MLP_INIT_RATE.evaluate(sigma=1.0, lipschitz=1.0, phi0=0.0, kernel=[1.0, 1.0], width=1)
+    assert one.post == [0.0, 48.0] and one.ms == [4.0, 4 + 5 * 48.0]
+    zero = MLP_INIT_RATE.evaluate(sigma=1.0, lipschitz=1.0, phi0=0.5, kernel=[1.0, 0.0, 0.0], width=2)
+    assert zero.post == [0.0, 48.5, 0.5 + 25 * 48.5] and zero.ms == [4.0, 3 * 48.5, 3 * (0.5 + 25 * 48.5)]
 
 
 def test_mean_square_rate_numeric():

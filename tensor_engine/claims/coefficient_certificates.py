@@ -160,7 +160,8 @@ FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("s
                    "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 
 Expr = tuple   # ("lit", q) | ("theta", name) | ("add", a, b) | ("mul", a, b) | ("neg", a) | ("inv", a) | ("pi",)
-#                | ("sqrt", a, out) | ("gauss", moment, a, out) | ("cdf", m, a, out) | ("arctan", a, out):
+#                | ("pow", a, k) | ("sqrt", a, out) | ("gauss", moment, a, out) | ("cdf", m, a, out) | ("arctan", a, out):
+#                pow (k a natural number) is for the claims' own constants: `render_lean` and `value` only, no interval;
 #                out = (lo, hi), or None before `annotate`; a gauss atom is a Gaussian activation moment of the
 #                variance a (claims.act_lower: E phi(z)^2 / E phi'(z)^2), cdf the standard normal CDF Phi(a) (m series
 #                term pairs, `act_lower.cdf_ok`), arctan the arctangent (`atom_ok_arctan`)
@@ -350,6 +351,8 @@ def render_lean(e: Expr, variables: dict[str, str]) -> str:
         return f"({render_lean(e[1], variables)} * {render_lean(e[2], variables)})"
     if op == "neg":
         return f"(-{render_lean(e[1], variables)})"
+    if op == "pow":
+        return f"{render_lean(e[1], variables)} ^ {e[2]}"
     if op == "inv":
         return f"({render_lean(e[1], variables)})⁻¹"
     if op == "sqrt":
@@ -500,7 +503,8 @@ def annotate(e: Expr, box: dict[str, tuple]) -> Expr:
 
 
 def value(e: Expr, point: dict[str, float]) -> float:
-    """Float value at a point (for the report and the tests; never an input to a certificate)."""
+    """Float value at a point (for the report, the tests and a claim's evaluator; never an input to a certificate).
+    x⁻¹ = 0 at x = 0, as in Lean."""
     kind = e[0]
     if kind == "lit":
         return float(e[1])
@@ -518,8 +522,10 @@ def value(e: Expr, point: dict[str, float]) -> float:
         return value(e[1], point) + value(e[2], point)
     if kind == "mul":
         return value(e[1], point) * value(e[2], point)
+    if kind == "pow":
+        return value(e[1], point) ** e[2]
     x = value(e[1], point)
-    return {"neg": lambda: -x, "inv": lambda: 1 / x, "sqrt": lambda: math.sqrt(x)}[kind]()
+    return {"neg": lambda: -x, "inv": lambda: 1 / x if x else 0.0, "sqrt": lambda: math.sqrt(x)}[kind]()
 
 
 @lru_cache(maxsize=None)

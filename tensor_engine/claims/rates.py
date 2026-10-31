@@ -18,17 +18,77 @@ from `formal/TensorEngine/Proofs/Rates/`:
 The claims quantify `mlp_gaussian_process_limit` (tensor_engine/claims/limits.py, same MLP objects): the hidden
 activations' Gram data is width-independent up to an O(n^-1/2) fluctuation with an explicit constant. No rule
 computes from them; they validate reading a hidden layer's scale as a deterministic constant at finite width.
+`mlp_init_rate`'s constants are single-sourced: the Lean statement renders the expressions `POST_STEP` / `MS_CONST`,
+which the claim's evaluator computes (`min_width` reads it).
 """
 from __future__ import annotations
 
+from functools import reduce
+from typing import NamedTuple, Sequence
+
+from .coefficient_certificates import Expr, lit, render_lean, theta, value
 from .core import Claim, claim_exports
 
 AREA = "Rates"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs")
 
+
+def _left(op: str, first: Expr, *rest: Expr) -> Expr:
+    return reduce(lambda a, b: (op, a, b), rest, first)
+
+
+def _mul(*xs: Expr) -> Expr:
+    return _left("mul", *xs)
+
+
+def _add(*xs: Expr) -> Expr:
+    return _left("add", *xs)
+
+
+def _pow(a: Expr, k: int) -> Expr:
+    return ("pow", a, k)
+
+
+def _div(a: Expr, b: Expr) -> Expr:
+    return ("mul", a, ("inv", b))
+
+
+SIGMA, PHI0, LIP, KERNEL, WIDTH, POST = (theta(name) for name in
+                                         ("sigma", "phi0", "lipschitz", "kernel", "width", "post"))
+# C_(l+1) from the layer-l values q_l and C_l (2 a L / sqrt 0 reads 0: Lean's x / 0 = 0, as `value` does)
+POST_STEP = _add(
+    _mul(lit(8), _pow(PHI0, 4)),
+    _mul(lit(48), _pow(LIP, 4), _pow(KERNEL, 2)),
+    _mul(_add(_div(_mul(lit(48), _pow(LIP, 4)), WIDTH),
+              _pow(_add(_pow(LIP, 2), _div(_mul(lit(2), PHI0, LIP), ("sqrt", KERNEL, None))), 2)),
+         _pow(SIGMA, 4), POST))
+MS_CONST = _add(_mul(lit(4), _pow(KERNEL, 2)), _mul(_add(_div(lit(4), WIDTH), lit(1)), _pow(SIGMA, 4), POST))
+_LEAN = {"sigma": "σ", "phi0": "|φ 0|", "lipschitz": "L", "kernel": "Limits.kernel σ φ q0 l", "width": "n",
+         "post": "Rates.postConst σ φ L q0 n l"}
+
+
+class RateConstants(NamedTuple):
+    post: list[float]       # Rates.postConst at each layer
+    ms: list[float]         # Rates.msConst at each layer
+
+
+def _rate_constants(constants, *, sigma: float, lipschitz: float, phi0: float, kernel: Sequence[float],
+                    width: float) -> RateConstants:
+    """The constants at layers 0..len(kernel)-1 (``kernel``: q_l, ``phi0``: |φ 0|), evaluating the expressions the
+    generated Lean states."""
+    post, ms, c = [], [], 0.0
+    for q in kernel:
+        point = {"sigma": sigma, "phi0": phi0, "lipschitz": lipschitz, "width": width, "kernel": q, "post": c}
+        post.append(c)
+        ms.append(value(MS_CONST, point))
+        c = value(POST_STEP, point)
+    return RateConstants(post, ms)
+
+
 MLP_INIT_RATE = Claim(
     name="mlp_init_rate",
-    used_by=("validation (tests/test_claims_rates.py): the finite-width fluctuation of a hidden layer's mean square "
+    used_by=("min_width (`min_widths`: the width from which a layer's predicted RMS holds, from msConst) and "
+             "validation (tests/test_claims_rates.py): the finite-width fluctuation of a hidden layer's mean square "
              "around the Gaussian-process kernel q_l at init is O(n^-1/2), with an explicit constant; quantifies "
              "mlp_gaussian_process_limit, behind reading init activation scales as width-independent constants"),
     statement=("Rate of the Gaussian-process limit of an MLP at init, single FIXED input. Setting exactly as "
@@ -61,15 +121,11 @@ MLP_INIT_RATE = Claim(
                "and Lipschitz), non-Gaussian weights, biases, "
                "pseudo-Lipschitz (non-Lipschitz) φ or ψ. No exponent reading."),
     terms=(),
-    lean_identity="""
+    lean_identity=f"""
 (∀ (σ : ℝ) (φ : ℝ → ℝ) (L q0 : ℝ) (n : ℕ),
   Rates.postConst σ φ L q0 n 0 = 0 ∧
-  (∀ l : ℕ, Rates.postConst σ φ L q0 n (l + 1)
-      = 8 * |φ 0| ^ 4 + 48 * L ^ 4 * Limits.kernel σ φ q0 l ^ 2
-        + (48 * L ^ 4 / n + (L ^ 2 + 2 * |φ 0| * L / Real.sqrt (Limits.kernel σ φ q0 l)) ^ 2) * σ ^ 4
-          * Rates.postConst σ φ L q0 n l) ∧
-  (∀ l : ℕ, Rates.msConst σ φ L q0 n l
-      = 4 * Limits.kernel σ φ q0 l ^ 2 + (4 / n + 1) * σ ^ 4 * Rates.postConst σ φ L q0 n l) ∧
+  (∀ l : ℕ, Rates.postConst σ φ L q0 n (l + 1) = {render_lean(POST_STEP, _LEAN)}) ∧
+  (∀ l : ℕ, Rates.msConst σ φ L q0 n l = {render_lean(MS_CONST, _LEAN)}) ∧
   (∀ (Lψ : ℝ) (l : ℕ), Rates.testConst σ φ L Lψ q0 n l
       = Lψ ^ 2 * (3 * Limits.kernel σ φ q0 l / 2
           + (1 / (2 * n) + 1) * σ ^ 4 * Rates.postConst σ φ L q0 n l / Limits.kernel σ φ q0 l)) ∧
@@ -93,6 +149,7 @@ MLP_INIT_RATE = Claim(
           - Limits.gaussAvg ψ (Limits.kernel σ φ (Ops.meanSquare d0 x) l).toNNReal| ∂(Limits.law d0 n (l + 1))
         ≤ ENNReal.ofReal (Real.sqrt (Rates.testConst σ φ L Lψ (Ops.meanSquare d0 x) n l / n))
 """,
+    evaluator=_rate_constants,
 )
 
 MLP_PAIR_RATE = Claim(

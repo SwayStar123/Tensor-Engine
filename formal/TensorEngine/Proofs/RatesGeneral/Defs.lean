@@ -207,7 +207,8 @@ end Par
 /-! ### The program of T μP SGD steps (`GenX.tPhi`, `GenX.tPsi`): joint pseudo-Lipschitz constants
 
   κ bounds the Lipschitz constants of act, act' and ℓ' and their values at 0. Mirrors the recursions `GenX.h1F`,
-  `GenX.h2F`, `GenX.vF`, `GenX.d2F` (sums over at most T earlier steps). -/
+  `GenX.h2F`, `GenX.vF`, `GenX.d2F` (sums over at most T earlier steps). Products such as act'(h) g need no
+  boundedness of act'. -/
 
 section Train
 
@@ -234,12 +235,12 @@ def tH2 : ℕ → QC
 /-- δh2_t (`GenX.d2F`), t ≤ T. -/
 def tD2 : QC := qMul (qMul (qLip κ qCoord) (tV κ η T (tH2 κ η T T))) (qLip κ (tH2 κ η T T))
 
-/-- Joint constants of every input `GenX.tPhi … a` (a ≤ `GenX.tK T`). -/
-def tPhiC : QC := qMax ⟨1, 0, 0⟩ (qMax (qLip κ (tH1 κ η T T)) (tD2 κ η T))
+/-- Joint constants of every input `GenX.tPhi … a` (a ≤ `GenX.tK T`; a = tK T reads h1_(T+1)). -/
+def tPhiC : QC := qMax ⟨1, 0, 0⟩ (qMax (qLip κ (tH1 κ η T (T + 1))) (tD2 κ η T))
 
-/-- Joint constants of every moment `GenX.tPsi … a` (a ≤ `GenX.tK T`). -/
+/-- Joint constants of every moment `GenX.tPsi … a` (a ≤ `GenX.tK T`; a = tK T reads h1_(T+1)). -/
 def tPsiC : QC :=
-  qMax (qMul (qLip κ (tH1 κ η T T)) (qLip κ (tH1 κ η T T)))
+  qMax (qMul (qLip κ (tH1 κ η T (T + 1))) (qLip κ (tH1 κ η T (T + 1))))
     (qMax (qMul (tV κ η T (tH2 κ η T T)) (qLip κ (tH2 κ η T T))) (qMul (tD2 κ η T) (tD2 κ η T)))
 
 end Train

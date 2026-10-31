@@ -66,6 +66,7 @@ from ..rulelang import semantics
 from ..assumptions import Stated
 from ..capture import Law
 from ..exponents import ONE, Mono
+from ..netsor import Outside
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -592,6 +593,12 @@ class Primitive:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""
         return False
+
+    # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
+    def netsor(self, op: Op, ctx):
+        """The op at init as a `netsor` instruction (``ctx``: the execution context at the shape), or `netsor.Outside`
+        with the reason it is none (the default: only the ops a width theorem is stated for override it)."""
+        return Outside(f"{self.kind} {op.output.name!r}: not a NETSOR instruction at init")
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:
