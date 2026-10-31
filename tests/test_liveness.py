@@ -340,6 +340,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),
     "mlp_relu": (models.mlp, {}),
     "transformer": (models.transformer, {"sizes": {"d_model": 16}}),
+    "transformer_qk_norm": (lambda: models.transformer(qk_norm=True), {"sizes": {"d_model": 16}}),
     "gpt": (models.gpt, {"sizes": {"ctx": SEQ, "d_model": 16}}),
     "attention_block": (models.attention_block, {"sizes": {"d_model": 16}}),
     "dropout_attention": (models.dropout_attention, {"sizes": {"d_model": 16}}),
