@@ -202,8 +202,8 @@ def test_transfer_claim_rule():
 
 
 def test_seed_spans_need_two_seeds():
-    assert h._span([0.25]) == "n/a" and h._span([]) == "n/a"
-    assert h._span([0.5, -0.25]) == "-0.25 .. 0.50"
+    assert h.span([0.25]) == "n/a" and h.span([]) == "n/a"
+    assert h.span([0.5, -0.25]) == "-0.25 .. 0.50"
 
 
 def test_vit_run_requires_the_cifar_folder(capsys):
@@ -785,7 +785,7 @@ def test_tuned_row_carries_the_reason_when_its_best_point_is_not_a_bracketed_opt
     out = h.transfer_summary(runs, P, "W", h.sweep_fits(runs, P, "W"))
     assert out["tuned"]["sp"]["why"] == "edge" and out["tuned"]["engine"]["why"] is None
     assert out["tuned"]["mup"] is None                                    # not run: no row, so no reason
-    table = h._transfer_table(out)
+    table = h.transfer_table(out)
     assert any(line.startswith("| sp tuned | ") and "(edge)" in line.split("|")[2] for line in table)
     assert not any("engine tuned" in line and "(" in line for line in table)
 
@@ -926,9 +926,9 @@ def test_paired_differences_are_per_seed_with_a_count_and_need_the_same_seeds():
     default = h.transfer_summary(runs, P, "W", h.sweep_fits(runs, P, "W"))["claims"]
     assert default["Engine vs tuned SP"]["paired"]["positive"] == 3
     assert [default[n]["paired"] is None for n in h.CLAIMS] == [False, True, True]
-    assert [h._paired_line(n, c) for n, c in default.items()][1:] == [
+    assert [h.paired_line(n, c) for n, c in default.items()][1:] == [
         f"{n}: not paired (the two sides ran different seeds)" for n in list(h.CLAIMS)[1:]]
-    assert h._paired_line("x", out["claims"]["Engine vs muP transfer"]) == (
+    assert h.paired_line("x", out["claims"]["Engine vs muP transfer"]) == (
         "x: seed 1 +0.0100, seed 2 -0.0050, seed 3 +0.0300 (2 of 3 > 0)")
 
 
@@ -946,7 +946,7 @@ def test_signed_seed_shifts_are_negative_when_every_seed_moves_down_while_seed_r
     assert out["seed_shift"]["engine"]["values"] == pytest.approx([0.0] * 3)
     stats = h.arm_stats([7.0, 9.0], fits["sp"])
     assert stats["seed_ranges"] == pytest.approx([0.7, 0.5, 0.3])                      # unsigned: |shift| per seed
-    line = h._seed_shift_line("sp", out["seed_shift"]["sp"])
+    line = h.seed_shift_line("sp", out["seed_shift"]["sp"])
     assert line == "sp: -0.70, -0.50, -0.30 (min -0.70, max -0.30)"
 
 
