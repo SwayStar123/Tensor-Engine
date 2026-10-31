@@ -72,8 +72,7 @@ batch of B). -/
 /-- The matrix of instruction k when each matrix is used by B consecutive instructions. -/
 def blockMat (L B : ℕ) [NeZero L] (k : ℕ) : Fin L := Fin.ofNat L (k / B)
 
-/-- Instructions before a batch-block boundary: the blocks of two instructions of a program with L·B uses are ordered
-    by their quotients. -/
+/-- Matrices are ordered like the blocks of their instructions. -/
 lemma blockMat_lt {L B : ℕ} [NeZero L] {s k : ℕ} (hs : s < L * B) (hk : k < L * B) :
     blockMat L B s < blockMat L B k ↔ s / B < k / B := by
   have h1 : s / B < L := Nat.div_lt_of_lt_mul (by rw [mul_comm]; exact hs)
