@@ -42,6 +42,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 45 | the joint width-depth limit for gradient-trained residual stacks (Lean); launch when limits allow |
 | 46 | finite-width error bounds and the engine's minimum width (Lean + engine); launch when limits allow |
 | 47 | an SDE theorem for Adam's batch and duration rules (Lean + theory); launch when limits allow |
+| 48 | HDiT with independent stage widths and depths: the merge / split defect, multi-axis transfer |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
