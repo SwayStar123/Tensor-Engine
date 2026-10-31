@@ -13,14 +13,14 @@ namespace TensorEngine.Programs.InProb
 
 open Stab
 
-variable {M : ℕ}
+variable {M : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
 
 /-- A width-indexed random real. -/
 abbrev RV (M : ℕ) : Type := (n : ℕ) → (Idx M n → ℝ) → ℝ
 
 /-- Convergence to 0 in probability. -/
-def ToZero (Y : RV M) : Prop :=
-  ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |Y n Ws|}) atTop (𝓝 0)
+def ToZero (Y : RV M) (P : (n : ℕ) → Measure (Idx M n → ℝ) := fun n => matsLaw M n) : Prop :=
+  ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n {Ws | ε ≤ |Y n Ws|}) atTop (𝓝 0)
 
 lemma toZero_of_le {Y Y' : RV M} (h : ∀ n Ws, |Y n Ws| ≤ |Y' n Ws|) (hY' : ToZero Y') : ToZero Y :=
   fun ε hε => tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |Y n Ws|) => hw.trans (h n Ws)) (hY' ε hε)
