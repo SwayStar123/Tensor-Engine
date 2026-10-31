@@ -12,12 +12,13 @@ from scipy.optimize import linprog, minimize
 
 from tensor_engine import ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Stiefel, derive_for, parameterize
 from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass
-from tensor_engine.max_norm import plan
+from tensor_engine.max_norm import plan, within_uses
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, norm_value, param_geometry
-from tensor_engine.tangent import UnitBall, normal, steepest
+from tensor_engine.tangent import normal, steepest
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.unit_ball import UnitBall
 
 DOUBLE = dict(dtype=torch.float64)
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -571,7 +572,7 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
 
 
 def test_a_tangent_step_refuses_what_no_one_ball_holds():
-    """Refused with the case's own reason: the exact option (its solve is the plain max-norm step's), disjoint slices
+    """Refused with the case's own reason: `Dual.solve` (its solve is the plain max-norm step's), disjoint slices
     (one governing use each), a single use reading only a slice (the ball is on the whole view); and a ball with
     several groups' uses refuses to rescale."""
     from fractions import Fraction
@@ -579,8 +580,8 @@ def test_a_tangent_step_refuses_what_no_one_ball_holds():
     from tensor_engine.dual import Dual
     from tests.test_dual_max_norm import THIRDS, _packed
     tied = param_geometry(deep_transformer(tied=True))["embed"]
-    with pytest.raises(DerivationError, match="exact tangent step over the intersection.*not implemented"):
-        Dual(exact=True).resolved(tied).unit_ball()
+    with pytest.raises(DerivationError, match="tangent step over the intersection.*not implemented"):
+        Dual(solve=True).resolved(tied).unit_ball()
     thirds = Dual().resolved(param_geometry(_packed(THIRDS))["bias"])
     with pytest.raises(DerivationError, match="3 disjoint groups"):
         thirds.unit_ball()
@@ -588,7 +589,7 @@ def test_a_tangent_step_refuses_what_no_one_ball_holds():
     with pytest.raises(DerivationError, match=r"reads only part \(Fraction\(0, 1\), Fraction\(1, 2\)\)"):
         half.unit_ball()
     with pytest.raises(ValueError, match="not 3 groups"):
-        UnitBall("columns", uses=thirds.uses).within_uses(torch.ones(1, 6))
+        within_uses(thirds.uses, torch.ones(1, 6))
 
 
 # ----- derive and execute ----------------------------------------------------------------------------------------

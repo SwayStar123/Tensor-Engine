@@ -30,6 +30,7 @@ from itertools import groupby
 
 from .exponents import ONE, Mono
 from .graph import Graph, Param, total_size
+from .unit_ball import UnitBall
 
 LOOKUP_ENCODINGS = ("one_hot", "position_index")     # inputs a matrix reads by column lookup (`Graph.input`)
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
@@ -118,7 +119,7 @@ def _max_norm(param: Param, norms: tuple[ParamNorm, ...], names: list[str]) -> P
     """The max of several uses' norms, carried by the use whose norm it is along the scaling axes: on each group of
     overlapping parts the first use whose norm bounds every other one's up to a Θ(1) factor (`max_norm.governing`),
     the same rule on every group."""
-    from .max_norm import atom, governing
+    from .max_norm import governing
     unlaid = [norm.reason for norm in norms if norm.kind is None]
     if unlaid:
         return ParamNorm(None, unlaid[0])
@@ -132,7 +133,8 @@ def _max_norm(param: Param, norms: tuple[ParamNorm, ...], names: list[str]) -> P
     rows = splits.pop() if splits else 0
     view = (total_size(dims[:rows]), total_size(dims[rows:]))      # a slice's sizes: the axis's, up to a constant
     parts = [norm.slice or (Fraction(0), Fraction(1)) for norm in norms]
-    plan = governing([atom(norm, *view) for norm in norms], [view] * len(norms), parts, lambda x: x.le(ONE))
+    plan = governing([UnitBall.of(norm.kind, norm.flipped) for norm in norms], [view] * len(norms), parts,
+                     lambda x: x.le(ONE))
     found = "; ".join(norm.reason for norm in norms)
     if any(k is None for _, k in plan):
         return ParamNorm(None, f"the max of its uses' norms ({found}): no use's norm bounds the others' along the "
@@ -179,11 +181,6 @@ def part(norm: ParamNorm, w):
     return w[..., lo:hi]
 
 
-def _vector_axis(norm: ParamNorm) -> int:
-    """The view axis holding a "columns" norm's out vectors or a "rows" norm's in vectors (`calculus.Dual.direction`)."""
-    return 1 if (norm.kind == "columns") != norm.flipped else 2
-
-
 def norm_value(norm: ParamNorm, members: int, w) -> float:
     """``w`` (torch) in ``norm``, the largest over its blocks (`_blocks`) and, for a max of uses' norms, its uses."""
     import torch
@@ -191,16 +188,8 @@ def norm_value(norm: ParamNorm, members: int, w) -> float:
         raise ValueError(f"no norm: {norm.reason}")
     if norm.uses:
         return max(norm_value(use, members, part(use, w)) for use in norm.uses)
-    m = _blocks(norm, members, w)
-    if norm.kind == "sign":
-        return m.abs().max().item()
-    if norm.kind == "spectral":
-        rows, cols = m.shape[1:]
-        return math.sqrt(rows / cols if norm.flipped else cols / rows) * torch.linalg.matrix_norm(m, ord=2).max().item()
-    axis = _vector_axis(norm)
-    if norm.kind == "columns":
-        return m.pow(2).mean(axis).sqrt().max().item()
-    return (m.pow(2).sum(axis) * m.shape[axis]).sqrt().max().item()
+    ball = UnitBall.of(norm.kind, norm.flipped)
+    return torch.stack([ball.norm(block) for block in _blocks(norm, members, w)]).max().item()
 
 
 def block_shape(norm: ParamNorm, members: int, shape) -> tuple[int, int, int]:
@@ -215,12 +204,7 @@ def spectral_factor(norm: ParamNorm, members: int, shape) -> float:
     if norm.kind is None:
         raise ValueError(f"no norm: {norm.reason}")
     _, rows, cols = block_shape(norm, members, shape)
-    if norm.kind == "sign":
-        return 1.0
-    if norm.kind == "spectral":
-        return math.sqrt(rows / cols if norm.flipped else cols / rows)
-    length = rows if _vector_axis(norm) == 1 else cols
-    return length ** -0.5 if norm.kind == "columns" else length ** 0.5
+    return 1 / UnitBall.of(norm.kind, norm.flipped).r(rows, cols)
 
 
 def _block_norm(param: Param, roles: tuple[str, ...], input_norm: str, names: str) -> ParamNorm:

@@ -180,7 +180,7 @@ MAX_NORM_STEP = Claim(
     used_by=("max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their "
              "max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes), "
              "max_norm.rescaled (the own step rescaled into every use's ball, which `max_norm.step` takes per group), "
-             "max_norm.certified (the duality gap of the exact solve)"),
+             "max_norm.certified (the duality gap of the ADMM solve)"),
     statement=("On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are at "
                "most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= sqrt(n) "
                "b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if every row has "
@@ -203,7 +203,7 @@ MAX_NORM_STEP = Claim(
                "nonnegative positively homogeneous n_j and any set P of matrices closed under nonnegative scaling (the "
                "plain step: all matrices; the tangent step: a tangent space), with D in P, n_k(D) <= 1, D maximising <G, "
                ".> over P with n_k <= 1, n_j <= C n_k on P, s = max(1, max_j n_j(D)) (`rescaled`, and the tangent step "
-               "through `tangent.UnitBall.within_uses`): D / s is in P and every n_j(D / s) <= 1, and every X in P and "
+               "through `max_norm.within_uses`): D / s is in P and every n_j(D / s) <= 1, and every X in P and "
                "all balls has <G, X> / max(1, C) <= <G, D / s>; if C <= 1, s = 1 and D maximises <G, .> over P with all "
                "balls (the executed own step is Newton-Schulz's, damped: the idealisation, see `max_norm`). Exponent "
                "reading: sqrt(N^size) = N^(size / 2)."),
@@ -275,9 +275,9 @@ MAX_NORM_STEP = Claim(
 """,
 )
 
-# The unit balls of `tangent.UnitBall` with the executed LMO (`tangent.UnitBall.lmo`): the radius-r ball's hypothesis on
-# a matrix A, and what an LMO value L of X (a free variable of the statement) is: its Lean tail from the premise "A in
-# the ball" (the free variables G, A, X, r) to the certificate <G, A> <= <X, L>.
+# The unit balls of `unit_ball.UnitBall` with the executed LMO (`unit_ball.UnitBall.lmo`): the radius-r ball's
+# hypothesis on a matrix A, and what an LMO value L of X (a free variable of the statement) is: its Lean tail from the
+# premise "A in the ball" (the free variables G, A, X, r) to the certificate <G, A> <= <X, L>.
 _BALL_ROWS = "∀ i, ∑ j, A i j ^ 2 ≤ r ^ 2"
 _BALL_COLUMNS = "∀ j, ∑ i, A i j ^ 2 ≤ r ^ 2"
 _BALL_ENTRIES = "∀ i j, |A i j| ≤ r"
@@ -319,7 +319,7 @@ TANGENT_DUALITY = Claim(
                "column rank, which the execution checks), S = V ((V^T M V)_ij / (d_i + d_j)) V^T, M = W^T A + A^T W, "
                "is symmetric, the unique solution of W^T W S + S W^T W = M, and A - W S is tangent (exact "
                "arithmetic; the float64 execution is tangent to rounding, amplified by cond(W^T W)). The unit balls "
-               "{||A|| <= r} of `tangent.UnitBall`, r = rows^a cols^b >= 0 (rows: every row's l2 norm; columns; "
+               "{||A|| <= r} of `unit_ball.UnitBall`, r = rows^a cols^b >= 0 (rows: every row's l2 norm; columns; "
                "entries; spectral: the operator norm), their dual values and LMOs: (g) <X, B> <= r Sum_i |x_i| when "
                "every row of B has norm <= r, the same for columns, <X, B> <= r Sum |X_ij| when every |B_ij| <= r; "
                "(h) the executed LMOs attain them, inside the ball: L = r x_i / |x_i| row by row (0 for a zero row, "

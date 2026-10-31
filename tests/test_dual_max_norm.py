@@ -16,12 +16,13 @@ from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.max_norm import Atom, bound, certified, operator_norm, plan, rescaled, unit
+from tensor_engine.max_norm import bound, certified, plan, rescaled
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import norm_value, param_geometry, part
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.unit_ball import UnitBall, operator_norm
 from tensor_engine.validate import conformance, expected_quantities, measured
 
 n = Mono.of(width=1)
@@ -94,15 +95,16 @@ def test_no_governing_use_is_refused():
         derive_for(graph, DUAL)
 
 
-ATOMS = {"op": Atom("op", None, 0.3), "column": Atom("line", 0, -0.2), "row": Atom("line", 1, 0.4),
-         "entry": Atom("entry", None, 0.0)}
+ATOMS = {"op": UnitBall("matrix", (0.5, -0.2)), "column": UnitBall("columns", (0.2, 0.1)),
+         "row": UnitBall("rows", (-0.3, -0.1)), "entry": UnitBall("entries")}
 
 
 def _atom_norm(a, x):
-    scale = math.exp(a.scale)
-    if a.form == "op":
+    """``x`` in ball ``a``'s norm, in numpy: its raw block norm over the radius on x's shape."""
+    scale = math.exp(a.scale(math.log(x.shape[0]), math.log(x.shape[1])))
+    if a.blocks == "matrix":
         return scale * np.linalg.norm(x, 2)
-    if a.form == "line":
+    if a.axis is not None:
         return scale * np.linalg.norm(x, axis=a.axis).max()
     return np.abs(x).max()
 
@@ -112,7 +114,8 @@ def test_bound_is_the_attained_sup_of_the_ratio(j, k):
     """`bound` (claim `max_norm_step`) is the sup of n_j / n_k on a 3 x 5 matrix: one of a single entry, a single full
     line along j's axis, or the all-ones matrix attains it, and no random matrix exceeds it."""
     a, b = ATOMS[j], ATOMS[k]
-    limit = math.exp(bound(a, b, math.log(3), math.log(5)))
+    view = (math.log(3), math.log(5))
+    limit = math.exp(bound(a, b, view, view))
     line = np.zeros((3, 5))
     line[(slice(None), 0) if a.axis == 0 else (0, slice(None))] = 1.0
     single = np.zeros((3, 5))
@@ -145,12 +148,12 @@ def test_a_rescaling_without_a_governing_use_raises():
         rescaled((), torch.ones(2, 3))
 
 
-EXACT = Chain(Dual(exact=True), "dual_exact")
+SOLVE = Chain(Dual(solve=True), "dual_solve")
 
 
-def _tied(exact=False) -> Dual:
+def _tied(solve=False) -> Dual:
     """The resolved DUAL step of deep_transformer(tied=True)'s embedding (d_model x vocab, a lookup and a head)."""
-    return Dual(exact=exact).resolved(param_geometry(M.deep_transformer(tied=True))["embed"])
+    return Dual(solve=solve).resolved(param_geometry(M.deep_transformer(tied=True))["embed"])
 
 
 def _slsqp(objective, constraints, size, starts=2):
@@ -171,16 +174,17 @@ RELAXED = 1e-5      # the tolerance that leaves
 
 
 def _ball(a, rows, cols, lo=0, hi=None):
-    """An atom's unit ball on columns lo:hi of a (rows, cols) matrix as convex quadratic constraints, for SLSQP:
+    """A unit ball on columns lo:hi of a (rows, cols) matrix as convex quadratic constraints, for SLSQP:
     squared lines and entries; an operator norm (two rows) through ||D^T u||^2 <= r^2 on `ANGLES` unit vectors u,
     an outer approximation (radius r / cos(pi / (2 ANGLES)))."""
-    hi, r2 = cols if hi is None else hi, math.exp(-2 * a.scale)
+    hi = cols if hi is None else hi
+    r2 = a.r(rows, hi - lo) ** 2
 
     def part(x):
         return x.reshape(rows, cols)[:, lo:hi]
-    if a.form == "entry":
+    if a.blocks == "entries":
         return lambda x: 1 - part(x).ravel() ** 2
-    if a.form == "line":
+    if a.axis is not None:
         return lambda x: r2 - (part(x) ** 2).sum(axis=a.axis)
     assert rows == 2
     theta = np.pi * np.arange(ANGLES) / ANGLES
@@ -202,22 +206,23 @@ def _value(local, d):
 
 
 def _check_guarantees(local, g, constraints):
-    """Against SLSQP's optimum over the same balls: the rescaled exact own step of a use (here the one with the least
-    C; the bound holds for any use with its own C) is in every ball and has descent >= OPT / max(1, C), = OPT when
-    C <= 1; the exact solve is in every ball and within its gap of OPT. Returns C."""
+    """Against SLSQP's optimum over the same balls: the rescaled own step of a use with an exact LMO (here the one with
+    the least C; the bound holds for any use with its own C) is in every ball and has descent >= OPT / max(1, C), = OPT
+    when C <= 1; the ADMM solve is in every ball and within its gap of OPT. Returns C."""
     views = [(math.log(g.shape[0]), math.log(hi - lo)) for _, (lo, hi) in local]
-    logs = {k: max(bound(a, b, *view) for (a, _), view in zip(local, views)) for k, (b, _) in enumerate(local)}
+    logs = {k: max(bound(a, b, view, views[k]) for (a, _), view in zip(local, views))
+            for k, (b, _) in enumerate(local)}
     reference = _slsqp(g.numpy().ravel(), constraints, g.numel())
     lead = min(logs, key=logs.get)
     ratio = math.exp(logs[lead])
     a, (lo, hi) = local[lead]
     own = torch.zeros_like(g)
-    own[:, lo:hi] = unit(a, g[:, lo:hi])
+    own[:, lo:hi] = a.lmo(g[:, lo:hi])
     step = rescaled(local, own)
-    exact = certified(local, g, 1e-6)
-    for d in (step, exact):
+    solve = certified(local, g, 1e-6)
+    for d in (step, solve):
         assert _value(local, d.numpy()) <= 1 + 1e-12
-    ours, solved = (g * step).sum().item(), (g * exact).sum().item()
+    ours, solved = (g * step).sum().item(), (g * solve).sum().item()
     assert ours >= reference / max(1.0, ratio) * (1 - RELAXED)
     if ratio <= 1:
         assert ours >= reference * (1 - RELAXED) and reference >= ours * (1 - 1e-6)
@@ -226,7 +231,7 @@ def _check_guarantees(local, g, constraints):
 
 
 @pytest.mark.parametrize("pair", list(itertools.combinations(ATOMS, 2)))
-def test_the_rescaled_step_and_the_exact_solve_against_slsqp_on_every_pair_of_norms(pair):
+def test_the_rescaled_step_and_the_admm_solve_against_slsqp_on_every_pair_of_norms(pair):
     """Every pair of norm forms on a 2 x 3 matrix, both uses reading all of it (`_check_guarantees`), on two random
     gradients."""
     local = tuple((ATOMS[name], (0, 3)) for name in pair)
@@ -242,19 +247,19 @@ def test_the_tied_step_against_slsqp(which):
     executed layout, and the shipped steps: the default is the head's own Newton-Schulz step rescaled into both balls
     (so in both) with descent >= (17/25) / (121/100) OPT / C (`spectral_entry_scale`'s band floor over its ceiling,
     which s can reach; the band holds only above Newton-Schulz's criterion, so this is not proven for every gradient),
-    the exact option the certified solve, within its gap of SLSQP's optimum."""
+    the `solve` option the certified solve, within its gap of SLSQP's optimum."""
     g = _gradients(2, 5)[which]
     norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
     ((_, local, lead, span),) = plan(norm.uses, 2, 5)
     assert lead.kind == "spectral" and math.exp(span) == pytest.approx(math.sqrt(5) / 2)
     constraints = [_ball(a, 2, 5, lo, hi) for a, (lo, hi) in local]
     _check_guarantees(local, g, constraints)
-    default, exact = _tied().direction(g, eps=1e-300), _tied(exact=True).direction(g, eps=1e-300)
+    default, solve = _tied().direction(g, eps=1e-300), _tied(solve=True).direction(g, eps=1e-300)
     own = Dual(kind="spectral", flipped=True).direction(g, eps=1e-300)
     torch.testing.assert_close(default, own / max(1.0, max(norm_value(use, 0, own) for use in norm.uses)))
-    assert max(norm_value(use, 0, d) for use in norm.uses for d in (default, exact)) <= 1 + 1e-12
+    assert max(norm_value(use, 0, d) for use in norm.uses for d in (default, solve)) <= 1 + 1e-12
     reference = _slsqp(g.numpy().ravel(), constraints, 10)
-    solved = (g * exact).sum().item()
+    solved = (g * solve).sum().item()
     assert solved >= reference * (1 - RELAXED) and reference >= solved * (1 - 1e-6)
     assert (g * default).sum().item() >= 68 / 121 * reference / math.exp(span) * (1 - RELAXED)
 
@@ -292,21 +297,21 @@ def test_the_step_runs_in_half_precision(dtype, rows):
 
 
 def test_a_max_of_norms_with_no_governing_use_is_refused_and_a_zero_gradient_steps_zero():
-    """A hand-built `Dual` whose uses mark no governing one raises with the reason; the exact option on a zero gradient
+    """A hand-built `Dual` whose uses mark no governing one raises with the reason; `solve` on a zero gradient
     with eps 0 steps by zero (no 0 / 0 in its damping)."""
     norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
     loose = tuple(dataclasses.replace(use, governs=False) for use in norm.uses)
     with pytest.raises(DerivationError, match="no single governing use"):
         Dual(kind="spectral", flipped=True, rows=1, uses=loose).direction(torch.randn(2, 5, dtype=torch.double))
     zero = torch.zeros(2, 5, dtype=torch.double)
-    assert torch.equal(_tied(exact=True).direction(zero, eps=0.0), zero)
+    assert torch.equal(_tied(solve=True).direction(zero, eps=0.0), zero)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("case, shape", [("deep_transformer", (2, 5)), ("deep_transformer", (16, 64)),
                                          ("thirds", (1, 12)), ("overlap", (1, 6))])
 def test_the_default_max_norm_step_of_a_zero_gradient_is_exactly_zero(case, shape, dtype):
-    """The default step (eps 1e-7, not the exact option) of an exactly zero gradient is exactly zero, with no NaN: the
+    """The default step (eps 1e-7, not `solve`) of an exactly zero gradient is exactly zero, with no NaN: the
     tied matrix (rescale active at 2 x 5, not at 16 x 64), a packed bias read in disjoint thirds and in overlapping
     slices."""
     build, name, _ = DERIVED[case]
@@ -407,18 +412,18 @@ def test_a_stacked_tied_parameter_steps_each_member_in_the_max_of_its_uses_norms
 @pytest.mark.parametrize("which", [0, 1, 2])
 def test_overlapping_slices_against_slsqp(which):
     """A packed bias of 6 read whole and as its first two thirds (the whole governs, C = sqrt(3)): the default step
-    (exact own steps: unit-RMS lines) and the exact option, through `Dual.direction`, against SLSQP."""
+    (exact own steps: unit-RMS lines) and `solve`, through `Dual.direction`, against SLSQP."""
     g = _gradients(2, 6)[which][:1]
     norm = param_geometry(_packed(OVERLAP))["bias"].norm
     ((_, local, _, span),) = plan(norm.uses, 1, 6)
     assert math.exp(span) == pytest.approx(math.sqrt(3))
     constraints = [_ball(a, 1, 6, lo, hi) for a, (lo, hi) in local]
     reference = _slsqp(g.numpy().ravel(), constraints, 6)
-    for exact in (False, True):
-        step = Dual(exact=exact).resolved(param_geometry(_packed(OVERLAP))["bias"]).direction(g, eps=1e-300)
+    for solve in (False, True):
+        step = Dual(solve=solve).resolved(param_geometry(_packed(OVERLAP))["bias"]).direction(g, eps=1e-300)
         assert _value(local, step.numpy()) <= 1 + 1e-12
         ours = (g * step).sum().item()
-        assert ours >= (reference * (1 - 1e-6) if exact else reference / math.sqrt(3) * (1 - 1e-9))
+        assert ours >= (reference * (1 - 1e-6) if solve else reference / math.sqrt(3) * (1 - 1e-9))
         assert reference >= ours * (1 - 1e-6)
 
 
@@ -431,8 +436,8 @@ def test_a_governing_use_with_c_at_most_one_gives_its_own_step():
     own = Dual(kind="spectral", flipped=True).direction(g, eps=1e-12)
     lookup, head = (norm_value(use, 0, own) for use in norm.uses)
     assert lookup <= head * math.sqrt(64) / 16 * (1 + 1e-12)
-    for exact in (False, True):
-        torch.testing.assert_close(_tied(exact).direction(g, eps=1e-12), own / max(1.0, head))
+    for solve in (False, True):
+        torch.testing.assert_close(_tied(solve).direction(g, eps=1e-12), own / max(1.0, head))
 
 
 def test_disjoint_slices_step_each_slice_on_its_own():
@@ -445,13 +450,13 @@ def test_disjoint_slices_step_each_slice_on_its_own():
         torch.testing.assert_close(step[:, lo:lo + 4], g[:, lo:lo + 4] * 2 / g[:, lo:lo + 4].norm())
 
 
-@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("solve", [False, True])
 @pytest.mark.parametrize("rows, cols", [(2, 5), (16, 64)])
-def test_the_max_norm_step_is_degree_zero_and_degree_one_below_its_damping(rows, cols, exact):
+def test_the_max_norm_step_is_degree_zero_and_degree_one_below_its_damping(rows, cols, solve):
     """Scaling the gradient and eps together leaves the step unchanged; with eps 1e8 times the gradient the step is
     linear in the gradient (`damping_homogeneity` (1, 0)) and far inside every ball (Newton-Schulz's quintic amplifies
-    a tiny input by 3.4445^5 ~ 490). On 2 x 5 the exact option solves; the rest is the rescaled own step."""
-    transform = _tied(exact)
+    a tiny input by 3.4445^5 ~ 490). On 2 x 5 `solve` solves; the rest is the rescaled own step."""
+    transform = _tied(solve)
     g = _gradients(rows, cols)[1]
     torch.testing.assert_close(transform.direction(7.0 * g, 7e-3), transform.direction(g, 1e-3))
     eps = 1e8 * g.norm().item()
@@ -461,16 +466,16 @@ def test_the_max_norm_step_is_degree_zero_and_degree_one_below_its_damping(rows,
     assert 0 < max(norm_value(use, 0, small) for use in norm.uses) < 1e-4
 
 
-def test_the_null_map_is_the_governing_use_s_and_raises_only_for_the_exact_solve():
+def test_the_null_map_is_the_governing_use_s_and_raises_only_for_the_admm_solve():
     """The rescaled step has its governing use's correlations (a positive rescale), so its map is that use's, and it
-    vmaps (the confinement null samples it); the exact option raises where it solves instead of returning a wrong
+    vmaps (the confinement null samples it); `solve` raises where it solves instead of returning a wrong
     map."""
     spectral = Dual(kind="spectral", flipped=True)
     for rows in (4, 16):
         assert _tied().correlation_map(rows, 64)(0.5) == spectral.correlation_map(rows, 64)(0.5)
     with pytest.raises(NotImplementedError, match="convex solve"):
-        _tied(exact=True).correlation_map(4, 64)
-    assert _tied(exact=True).correlation_map(16, 64)(0.5) == spectral.correlation_map(16, 64)(0.5)
+        _tied(solve=True).correlation_map(4, 64)
+    assert _tied(solve=True).correlation_map(16, 64)(0.5) == spectral.correlation_map(16, 64)(0.5)
     torch.manual_seed(2)
     for rows in (4, 16):
         batch = torch.randn(3, rows, 64)
@@ -489,10 +494,10 @@ def _tied_derivation(optimizer):
     return graph, d, parameterize(d, optimizer)
 
 
-@pytest.mark.parametrize("d_model, optimizer", [(4, DUAL), (4, EXACT), (16, DUAL)], ids=["4", "4-exact", "16"])
+@pytest.mark.parametrize("d_model, optimizer", [(4, DUAL), (4, SOLVE), (16, DUAL)], ids=["4", "4-solve", "16"])
 def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimizer):
     """derive_for -> parameterize -> GraphModel -> param_groups -> EngineOptimizer on a tied transformer (vocab 64;
-    d_model 4: C = 2, the exact option solves; 16: C = 1/2). The gradient the step dualises is autograd's, the sum of
+    d_model 4: C = 2, `solve` solves; 16: C = 1/2). The gradient the step dualises is autograd's, the sum of
     the lookup's and the head's (each measured with the other use reading a detached copy); the step is in every use's
     ball and the loss change of p - h D is -h <G, D> to second order (its remainder falls ~4x when h halves)."""
     graph, d, rules = _tied_derivation(optimizer)

@@ -10,7 +10,7 @@ from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import ParamNorm, norm_value, param_geometry
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.sampled_map import SampledMap, null_correlation_map
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
@@ -139,6 +139,49 @@ def test_each_kind_takes_a_unit_step_in_its_norm():
     for kind in ("columns", "rows", "spectral"):    # a flipped view is the same block stored transposed
         torch.testing.assert_close(_step(kind, g.T, flipped=True), _step(kind, g).T)
     assert all((g * _step(kind, g)).sum() > 0 for kind in ("columns", "rows", "sign", "spectral"))
+
+
+def _closed_form(kind, flipped, g):
+    """Claim `dual_step`'s unit step in its closed form, on the block in (out, in) layout (``g`` transposed if
+    flipped)."""
+    b = g.T if flipped else g
+    out, inn = b.shape
+    if kind == "sign":
+        step = b.sign()
+    elif kind == "columns":
+        step = b / b.norm(dim=0) * out ** 0.5
+    elif kind == "rows":
+        step = b / b.norm(dim=1, keepdim=True) / inn ** 0.5
+    else:
+        u, _, vh = torch.linalg.svd(b, full_matrices=False)
+        step = u @ vh * (out / inn) ** 0.5
+    return step.T if flipped else step
+
+
+@pytest.mark.parametrize("flipped", [False, True])
+@pytest.mark.parametrize("kind", ["sign", "columns", "rows", "spectral"])
+def test_the_executed_step_is_the_lmo_of_the_ball_the_tangent_step_uses(kind, flipped):
+    """`Dual.unit_ball()` has the norm `param_geometry.norm_value` gives the parameter's `ParamNorm` and its LMO is
+    claim `dual_step`'s closed-form unit step; `Dual.direction` (eps 0) is that LMO exactly for lines and the sign, and
+    for an operator norm Newton-Schulz's step: singular values in its band (0.68 to 1.21 of the polar factor's), inside
+    the ball up to the band, pairing with g within it of the LMO's."""
+    torch.manual_seed(0)
+    w, g = torch.randn(2, 5, 12, dtype=torch.double)
+    dual = Dual(kind=kind, flipped=flipped, momentum=0.0)
+    ball = dual.unit_ball()
+    assert ball.norm(w).item() == pytest.approx(norm_value(ParamNorm(kind, "test", rows=1, flipped=flipped), 0, w),
+                                                rel=1e-12)
+    lmo, step = ball.lmo(g), dual.direction(g, eps=0.0)
+    torch.testing.assert_close(lmo, _closed_form(kind, flipped, g), rtol=1e-10, atol=1e-10)
+    assert ball.norm(lmo).item() == pytest.approx(1, rel=1e-12)
+    assert (g * lmo).sum().item() == pytest.approx(ball.dual(g).item(), rel=1e-12)
+    if kind != "spectral":
+        torch.testing.assert_close(step, lmo, rtol=1e-12, atol=1e-12)
+        return
+    singular = torch.linalg.svdvals(step) / ball.r(*g.shape)
+    assert 0.68 < singular.min() and singular.max() < 1.21
+    assert ball.norm(step).item() < 1.21
+    assert (g * step).sum().item() > 0.68 * (g * lmo).sum().item()
 
 
 def test_the_shipped_path_lays_every_kind_out_and_steps_it():

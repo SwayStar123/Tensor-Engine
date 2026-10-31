@@ -1,30 +1,20 @@
-"""Steepest descent on a constraint set's tangent space (`calculus.ManifoldStep.TANGENT`): the step maximises <G, A>
-over tangent A at W with ||A|| <= 1 in the transform's norm (`calculus.Transform.unit_ball`); derived here from first
-principles.
+"""Steepest descent on a constraint's tangent space (`calculus.ManifoldStep.TANGENT`): the step maximises <G, A> over
+tangent A at W with ||A|| <= 1 in the transform's norm (`calculus.Transform.unit_ball`), from first principles.
 
-Certificate (weak duality, claim `tangent_duality`): the normal space N at W (Stiefel: {W S, S symmetric}; a sphere:
-multiples of each unit vector) is orthogonal to every tangent A, so <G, A> = <X, A> <= ||X||_* = <X, lmo(X)> for every
-X in G + N. The step is found by ADMM on A = Z, A tangent, Z in the ball (plain dual descent stalls where the optimum
-is no extreme point of the ball: the ℓ∞ ball's linear program, a rank-deficient spectral optimum): its scaled
-multiplier U gives the dual point X = P_T G + P_N(rho U), its tangent iterate the primal, normalised to unit norm.
-ADMM iterates in float32 (float64 for a float64 parameter) from the previous step's U; the primal, its projection
-and the certificate are float64, so the step is tangent to float64 rounding (amplified by cond(W^T W) on a Stiefel
-manifold) with unit norm and optimal to the relative gap ``gap``. Not reaching it in ``iterations`` raises.
+Weak duality (claim `tangent_duality`): the normal space N at W (Stiefel: {W S, S symmetric}; a sphere: multiples of
+each unit vector) is orthogonal to every tangent A, so <G, A> <= <X, lmo(X)> = ||X||_* for X in G + N. ADMM on A = Z,
+A tangent, Z in the ball (dual descent stalls where the optimum is no extreme point) gives the primal and, from its
+multiplier U, X = P_T G + P_N(rho U). It iterates in float32 (float64 for a float64 parameter) from the previous U;
+the primal, projection and certificate are float64. The step is tangent to float64 rounding (amplified by cond(W^T W)
+on Stiefel), of unit norm and within the relative gap ``gap`` of optimal, else it raises.
 
-Rounding: the executed P_N g is off by a normal vector, so a tangent part below that error is not determined by
-float64 and ADMM would chase noise. The error is at most `Normal.rounding` ||g||. Stiefel: the solve in W^T W's
-eigenbasis is exact for W^T W + E, ||E|| <= p eps d_max (eigh's backward error, p modelled as m + k for W's m x k), and
-sqrt(d_i) / (d_i + d_j) <= 1 / (2 sqrt(d_min)) gives (m + k) eps cond(W^T W); at 1 or more nothing is determined and
-`normal` raises. A vector sphere: two length-n dot products and a division, (2n + 3) eps. A share at or below it takes
-a zero step. The gradient's own dtype rounding is not covered: a float32 g in the normal space keeps its (eps32)
-tangent part and takes a unit step in its direction.
+Rounding floor (modelled, conservative, not derived): P_N g is taken to be off by at most `Normal.rounding` ||g||. A
+tangent share at or below it takes a zero step (ADMM would chase noise). The gradient's own dtype rounding is not
+covered: a float32 g in the normal space takes a unit step along its eps32 tangent part.
 
-In a max of uses' norms (`max_norm`) the step is that of the governing use's ball, divided by s = max(1, max_j n_j) of
-its step (`UnitBall.within_uses`): tangent, in every use's ball (norm 1/s in the governing one), with the guarantee of
-claim `max_norm_step` (g), P the tangent space, times (1 - ``gap``).
-
-Cost per step, machine-dependent: about 15x a raw Newton-Schulz step for a square matrix, 10^2x for a rectangular one
-and 10^5x a sign step for the ℓ∞ ball (Lion, DUAL's sign), which converges sublinearly (seconds at 512 x 256).
+In a max of uses' norms (`max_norm`) the step is the governing use's divided by max(1, max_j n_j) of it
+(`max_norm.within_uses`; claim `max_norm_step` (g), times (1 - ``gap``)). Cost, machine-dependent: about 15x a raw
+Newton-Schulz step square, 10^2x rectangular, 10^5x a sign step for the l-inf ball (sublinear).
 """
 from __future__ import annotations
 
@@ -32,86 +22,14 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import max_norm
-from .claims import MAX_NORM_STEP, TANGENT_DUALITY
-
-BLOCKS = ("matrix", "columns", "rows", "entries")
-
-
-@dataclass(frozen=True)
-class UnitBall:
-    """{A : ||A|| <= 1}, ||A|| = max over blocks of a block's spectral norm / r: the whole matrix ("matrix"), its
-    columns or rows (Euclidean norms), or its entries (absolute values); r = rows^a cols^b, ``radius`` = (a, b).
-    ``uses``: in a max of uses' norms (`max_norm`), the uses (`param_geometry.ParamNorm`) whose balls `within_uses`
-    rescales a step of this one (the governing use's) into."""
-    blocks: str
-    radius: tuple[float, float] = (0.0, 0.0)
-    uses: tuple = ()
-
-    def __post_init__(self):
-        if self.blocks not in BLOCKS:
-            raise ValueError(f"unit ball blocks {self.blocks!r}: one of {BLOCKS}")
-
-    def _r(self, x) -> float:
-        rows, cols = x.shape
-        return rows ** self.radius[0] * cols ** self.radius[1]
-
-    def _vector_norms(self, x):
-        return x.norm(dim=0 if self.blocks == "columns" else 1, keepdim=True)
-
-    def lmo(self, x):
-        """A maximiser of <x, A> over the ball, so <x, lmo(x)> is the dual norm r Sum |x_block| (blocks of x that vanish
-        contribute 0 with any choice; claim `tangent_duality`'s attainment and bounds at radius r)."""
-        import torch
-
-        r = self._r(x)
-        if self.blocks == "matrix":
-            u, _, vh = torch.linalg.svd(x, full_matrices=False)
-            return r * (u @ vh)
-        if self.blocks == "entries":
-            return r * torch.sign(x)
-        norms = self._vector_norms(x)
-        return r * x / torch.where(norms > 0, norms, 1)
-
-    def project(self, y):
-        """The Frobenius-nearest point of the ball: each block's singular values (norm, absolute value) clipped at r."""
-        import torch
-
-        r = self._r(y)
-        if self.blocks == "matrix":
-            u, s, vh = torch.linalg.svd(y, full_matrices=False)
-            return (u * s.clamp(max=r)) @ vh
-        if self.blocks == "entries":
-            return y.clamp(-r, r)
-        return y * (r / self._vector_norms(y).clamp_min(r))
-
-    def within_uses(self, a):
-        """The tangent step ``a`` of this ball's optimum divided by max(1, max_j n_j(a)): still tangent, in every use's
-        ball, with claim `max_norm_step` (g)'s guarantee (`max_norm.rescaled`, P the tangent space), the LMO to
-        `steepest`'s gap. ``a`` itself without ``uses``."""
-        if not self.uses:
-            return a
-        groups = max_norm.plan(self.uses, *a.shape)
-        if len(groups) != 1:
-            raise ValueError(f"{MAX_NORM_STEP.name} (g): one governing use's step is rescaled, not {len(groups)} "
-                             "groups' (disjoint slices)")
-        return max_norm.rescaled(groups[0][1], a)
-
-    def norm(self, a) -> float:
-        import torch
-
-        if self.blocks == "matrix":
-            top = max_norm.operator_norm(a)
-        elif self.blocks == "entries":
-            top = a.abs().max()
-        else:
-            top = self._vector_norms(a).max()
-        return top.item() / self._r(a)
+from .claims import TANGENT_DUALITY
+from .unit_ball import UnitBall
 
 
 @dataclass(frozen=True)
 class Normal:
-    """P_N as a function (``project``) with ``rounding``, the relative bound on the executed projection's error."""
+    """P_N as a function (``project``) with ``rounding``, the modelled relative bound on the executed projection's
+    error."""
     project: Callable
     rounding: float
 
@@ -124,7 +42,8 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
     its transpose): a -> W S, S symmetric solving W^T W S + S W^T W = W^T a + a^T W in W^T W's eigenbasis (the claim's
     solve conjunct); it raises if W^T W's conditioning leaves no tangent part determined (`Normal.rounding` >= 1,
     including rank deficiency). A per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of w_i; per-column and
-    per-matrix cases are this for the transpose or the flattened matrix (one row)."""
+    per-matrix cases are this for the transpose or the flattened matrix (one row). ``rounding`` models the executed
+    error: (m + k) eps cond(W^T W) on Stiefel, (2n + 3) eps on a sphere (two dot products and a division)."""
     import torch
 
     eps = torch.finfo(w.dtype).eps
@@ -133,12 +52,13 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
         return Normal(lambda a: inner(a.T).T, inner.rounding)
     if constraint == "stiefel":
         d, v = torch.linalg.eigh(w.T @ w)
+        # eigh's backward error p eps d_max, p modelled as m + k; sqrt(d_i) / (d_i + d_j) <= 1 / (2 sqrt(d_min))
         rounding = sum(w.shape) * eps * (d.max() / d.min()).item() if d.min() > 0 else math.inf
         if rounding >= 1:
             raise ValueError(f"a tangent step on a Stiefel manifold needs W^T W well conditioned (eigenvalues "
                              f"{d.min().item():.3g} .. {d.max().item():.3g}, rank deficient or the projection's "
-                             f"rounding bound (m + k) eps cond = {rounding:.3g} >= 1 in {w.dtype}: no tangent part is "
-                             "determined)")
+                             f"modelled rounding bound (m + k) eps cond = {rounding:.3g} >= 1 in {w.dtype}: no tangent "
+                             "part is determined)")
         scale = d[:, None] + d[None, :]
         return Normal(lambda a: w @ (v @ ((v.T @ (w.T @ a + a.T @ w) @ v) / scale) @ v.T), rounding)
     if per == "matrix":

@@ -21,7 +21,8 @@ from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STE
                                   ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual
-from tensor_engine.max_norm import Atom, bound
+from tensor_engine.max_norm import bound
+from tensor_engine.unit_ball import UnitBall
 from tests.patching import patch_claim
 
 F = Fraction
@@ -295,7 +296,7 @@ def test_tangent_duality_holds_for_the_executed_projection_and_balls(shape):
     the multiplier drops out of the pairing with a tangent A ((a)); per-row spheres likewise ((c), (d)); every point
     of each executed ball pairs with X at most the dual value <X, lmo(X)> ((f), (g); the matrix ball is
     `dual_step`'s)."""
-    from tensor_engine.tangent import UnitBall, normal
+    from tensor_engine.tangent import normal
     generator = torch.Generator().manual_seed(5)
     w, a, g = (torch.randn(*shape, generator=generator, dtype=torch.float64) for _ in range(3))
     tall = shape[0] >= shape[1]
@@ -333,8 +334,7 @@ def test_executed_dual_singular_values_are_the_claims():
 
 
 # the four forms of a use norm on a (rows, cols) view, unit scales; lines: 0 columns, 1 rows
-_OP, _COLUMN, _ROW, _ENTRY = (Atom("op", None, ONE), Atom("line", 0, ONE), Atom("line", 1, ONE),
-                              Atom("entry", None, ONE))
+_OP, _COLUMN, _ROW, _ENTRY = UnitBall("matrix"), UnitBall("columns"), UnitBall("rows"), UnitBall("entries")
 
 
 @pytest.mark.parametrize("rows,cols", FANS)
@@ -343,11 +343,12 @@ def test_use_norm_bounds_are_the_claims_square_roots_of_counts(rows, cols):
     `max_norm_step`'s reading of one count: a line's length, the number of lines, or rows x cols."""
     def root(size):
         return _scalar(MAX_NORM_STEP, size=size)
-    assert bound(_ENTRY, _OP, rows, cols) == bound(_COLUMN, _OP, rows, cols) == bound(_ROW, _ROW, rows, cols) == ONE
-    assert bound(_COLUMN, _ENTRY, rows, cols) == bound(_COLUMN, _ROW, rows, cols) == root(rows) == rows / 2
-    assert bound(_ROW, _COLUMN, rows, cols) == root(cols)
-    assert bound(_OP, _COLUMN, rows, cols) == root(cols) and bound(_OP, _ROW, rows, cols) == root(rows)
-    assert bound(_OP, _ENTRY, rows, cols) == root(rows + cols)
+    view = (rows, cols)
+    assert bound(_ENTRY, _OP, view, view) == bound(_COLUMN, _OP, view, view) == bound(_ROW, _ROW, view, view) == ONE
+    assert bound(_COLUMN, _ENTRY, view, view) == bound(_COLUMN, _ROW, view, view) == root(rows) == rows / 2
+    assert bound(_ROW, _COLUMN, view, view) == root(cols)
+    assert bound(_OP, _COLUMN, view, view) == root(cols) and bound(_OP, _ROW, view, view) == root(rows)
+    assert bound(_OP, _ENTRY, view, view) == root(rows + cols)
 
 
 # ---------------------------------------------------------------- (b) the transforms compute from the claims
@@ -380,7 +381,8 @@ def test_dual_comes_from_its_claim(monkeypatch):
 def test_use_norm_bounds_come_from_their_claim(monkeypatch):
     rows, cols = N, Mono.of(width=F(1, 2))
     patch_claim(monkeypatch, max_norm, "MAX_NORM_STEP", _with_terms(MAX_NORM_STEP, _coefs(MAX_NORM_STEP, size=1)))
-    assert bound(_COLUMN, _ENTRY, rows, cols) == rows and bound(_OP, _ENTRY, rows, cols) == rows + cols
+    view = (rows, cols)
+    assert bound(_COLUMN, _ENTRY, view, view) == rows and bound(_OP, _ENTRY, view, view) == rows + cols
 
 
 # needs rule integration
