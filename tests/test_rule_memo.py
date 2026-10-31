@@ -146,3 +146,17 @@ def test_an_entry_is_not_replayed_for_an_equal_envelope_printed_differently():
         call(L, EQUAL_ENVELOPES[0])
         call(L, EQUAL_ENVELOPES[1])
         assert len(calls) == 2
+
+
+def test_entries_share_equal_terms_but_not_equal_envelopes_printed_differently():
+    _, call = fixture()
+    with rule_memo.scope():
+        call(L, MONO)
+        call(L, None)
+        call(EQUAL_ENVELOPES[0], MONO)
+        call(EQUAL_ENVELOPES[1], MONO)
+        entries = [entry for entries in rule_memo._MEMO.get().values() for entry in entries]
+        assert len(entries) == 4
+        assert entries[0].terms is entries[1].terms and entries[0].emitted is entries[1].emitted
+        assert entries[2].terms is not entries[3].terms
+        assert [str(entry.terms[0][1][0]) for entry in entries[2:]] == [str(e) for e in EQUAL_ENVELOPES]

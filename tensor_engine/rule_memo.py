@@ -13,6 +13,7 @@ from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
 
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
+_POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
 
 
 @contextlib.contextmanager
@@ -21,15 +22,31 @@ def scope():
     if _MEMO.get() is not None:
         yield
         return
-    token = _MEMO.set({})
+    token, pool_token = _MEMO.set({}), _POOL.set({})
     try:
         yield
     finally:
+        _POOL.reset(pool_token)
         _MEMO.reset(token)
 
 
+def _pooled(key, value):
+    """The scope's one ``value`` for an exact ``key`` (thousands of entries repeat a few hundred logs and terms)."""
+    pool = _POOL.get()
+    return value if pool is None else pool.setdefault(key, value)
+
+
 def _frozen(terms: dict) -> tuple:
-    return tuple((c, tuple(v)) for c, v in terms.items())
+    """``terms`` as a tuple, shared between equal ones (`exact_key`: equal envelopes can print differently)."""
+    return _pooled(tuple((c, exact_key(v)) for c, v in terms.items()), tuple((c, tuple(v)) for c, v in terms.items()))
+
+
+def _pooled_logs(logs: "Logs") -> "Logs":
+    """``logs``, shared between equal ones (claims by identity, the terms read by exact value)."""
+    key = (tuple(map(id, logs.claims)),
+           tuple((name, tuple((index, exact_key(out)) for index, out in read)) for name, read in logs.claim_terms),
+           logs.branches)
+    return _pooled(key, logs)
 
 
 def param_key(p):
@@ -158,6 +175,6 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
         ctx.channel = view.channel
         ctx.emitted = view.emitted
     if view.complete:
-        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), logs, view.channel,
+        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), _pooled_logs(logs), view.channel,
                               _frozen(view.emitted), _frozen(terms)))
     return terms
