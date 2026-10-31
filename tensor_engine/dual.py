@@ -1,7 +1,7 @@
-"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`; exact for lines and the sign, within
-Newton-Schulz's band for an operator norm, within max(1, C) in a max of uses' norms), read off the graph: the
-steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's unit-norm step is
-its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T ("spectral", executed by Muon's
+"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`; exact at eps 0 for lines and the
+sign, within Newton-Schulz's band for an operator norm, within max(1, C) in a max of uses' norms), read off the
+graph: the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's unit-norm
+step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T ("spectral", executed by Muon's
 Newton-Schulz, scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the sign ("sign"). The
 step moves its block's output by O(1) per unit lr, so the lr keeps only the engine's derived coefficients (depth,
 batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.
@@ -177,7 +177,7 @@ class Dual(Transform):
         """The unit-norm step of the momentum-filtered gradient ``u`` (stateless): the LMO of `unit_ball`, damped by
         eps for lines and Newton-Schulz's for an operator norm. In a max of uses' norms, `max_norm.step`: the governing
         use's step rescaled into every ball, steepest only as far as that step is (Newton-Schulz's band for an operator
-        norm, exact for lines and the sign); with ``solve``, the certified solve where C > 1."""
+        norm, exact at eps 0 for lines and the sign); with ``solve``, the certified solve where C > 1."""
         from .newton_schulz import orthogonalise
         if self.uses:
             return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps), eps, self.solve,

@@ -1,5 +1,7 @@
 """A tied or packed parameter's max-norm step (`dual.DUAL`, `max_norm`) moves each use's output by at most Θ(1):
 lr + the use's multiplier + log sup n_use / n_governing <= 0 along the scaling axes (`overdrive`)."""
+from fractions import Fraction
+
 import pytest
 
 from tensor_engine import ADAM, MUON, Mono, UnitInit, derive_for, lint, parameterize
@@ -91,7 +93,8 @@ def test_the_totals_are_gauge_invariant(gauge):
     assert drives
     assert [u.total for u in drives] == [rules[u.param].lr + rules[u.param].multiplier + u.multiplier + u.ratio
                                          for u in drives]
-    assert (rules["W"].multiplier == ONE) is (gauge is None)
+    shifted = (Mono.of(width=Fraction(1, 2)), Mono.of(width=Fraction(-1, 2)))      # the init's n^-1/2 moved
+    assert (rules["W"].lr, rules["W"].multiplier) == ((ONE, ONE) if gauge is None else shifted)
 
 
 def test_lint_reports_the_overdriven_tied_pair():

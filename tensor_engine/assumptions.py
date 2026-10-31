@@ -151,7 +151,7 @@ class NotDerived(str):
     """A `Derivation.issues` entry for coefficients the theory does not determine, carrying the parameters they
     concern (`lint` reports it)."""
 
-    def __new__(cls, text: str, params: tuple[str, ...] = ()):
+    def __new__(cls, text: str, params: tuple[str, ...]):
         self = super().__new__(cls, text)
         self.params = tuple(params)
         return self

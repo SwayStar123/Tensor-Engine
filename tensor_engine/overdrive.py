@@ -30,8 +30,9 @@ def _read(norm) -> tuple:
 
 
 def _use_index(index: dict, op, name: str) -> int:
+    key = _read(dataclasses.replace(use_norm(op), slice=op.attrs.get("param_slice")))
     try:
-        return index[_read(dataclasses.replace(use_norm(op), slice=op.attrs.get("param_slice")))]
+        return index[key]
     except KeyError:
         raise DerivationError(f"overdrive: {op.kind} {op.output.name}'s use of {name} matches none of the uses its "
                               "transform steps in") from None
