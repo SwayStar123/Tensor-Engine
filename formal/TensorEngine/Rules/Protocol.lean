@@ -46,7 +46,8 @@
      depth (opt), normalized, defect (opt), stream_axis,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1),
-     member_values (route: its values are a member-private matrix use).
+     member_values (route: its values are a member-private matrix use), private_input (a routed linear / grouped use:
+     its input is member-private).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's deviation along that axis: `_` absent, `exact` exact copies, or a mono).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
@@ -180,7 +181,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            supportOver := ← opt f "support_over",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize",
-           memberValues := bool f "member_values",
+           memberValues := bool f "member_values", privateInput := bool f "private_input",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",

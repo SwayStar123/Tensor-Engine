@@ -82,12 +82,14 @@ def _into(channel: str, e: Expr) -> Expr:
     return If(str_eq(Str("channel"), channel), e, Emit(channel, e))
 
 
-# a use whose output a route sums over its members (`Graph.route`'s ``support_over``): its change splits into coherent
-# parts (an update's coherent action, a built part, a grown map's coherent action) in "shared" and parts with mean zero
-# given the inputs (a sign fluctuation, a CLT action) in "local", which the route reads as its members' own changes
+# a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits into
+# parts the route reads aligned across the members in "shared" (an update's and a grown map's coherent action, a built
+# part) and parts uncorrelated across them in "local" (the CLT action; the update's and grown map's own fluctuations
+# only on a member-private input, `route.member_private`: a shared input correlates them through shared positions)
 SPLIT_DELTA = Let("coherent", Cat(Sum(Var("mu"), COHERENT_GAINS, K, X), BUILT, Sum(GROWN, COHERENT_GAINS, K, DX)),
-                  Let("own", Cat(Sum(Var("mu"), OWN_GAINS, K, X), CLT, Sum(GROWN, OWN_GAINS, K, DX)),
-                      Cat(_into("shared", Ref("coherent")), _into("local", Ref("own")))))
+                  Let("own", Cat(Sum(Var("mu"), OWN_GAINS, K, X), Sum(GROWN, OWN_GAINS, K, DX)),
+                      Cat(_into("shared", Cat(Ref("coherent"), If(Flag("private_input"), NOTHING, Ref("own")))),
+                          _into("local", Cat(CLT, If(Flag("private_input"), Ref("own"), NOTHING))))))
 SHARED = str_eq(Str("channel"), "shared")
 DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support_over_size"))), SPLIT_DELTA,
            Let("updates", Sum(GAINS, K),

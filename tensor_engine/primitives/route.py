@@ -15,7 +15,8 @@ Theory (claims in `claims/routing.py`):
 * change: the weights' change times the values plus the weights times the values' change (claims.MUL_DELTA), summed
   over the k selected members aligned (they are trained by the same output gradient,
   `Assumptions.activation_alignment`), except the members' own changes (the local channel of a member-private matrix
-  use, `member_values`), which add as an uncorrelated sum (claims.ROUTE_FORWARD's identity on the changes); a
+  use, `member_values`: CLT actions, and fluctuations on a member-private input), which add as an uncorrelated sum
+  (claims.ROUTE_FORWARD's identity on the changes, UNCORRELATED_MEMBERS); a
   normalised weight's change is (score change) / S (claims.ROUTE_WEIGHT_CHANGE); the selected set is held fixed over a
   step (stated). The weights' change has a coherent part along the output gradient that does not shrink with k (the
   router's own descent), so it stays aligned (findings 2026-10-31);
@@ -55,13 +56,15 @@ SPREAD_ROUTING = Stated(
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
-    "selection and the weights depend on the router's weights only), claims.ROUTE_FORWARD's hypothesis. Their changes: "
-    "the parts in the local channel (each member's own init acting by CLT on the part of its input change not built "
-    "through it, and its sign update's fluctuation) have mean zero given the input, the output gradient and the router "
-    "and are uncorrelated across the members when the values are a member-private matrix use (`member_values`; for the "
-    "fluctuation: the positions independent, as for P_eff), so they add as an uncorrelated sum (sqrt(k)); the "
-    "coherent parts (shared channel), the inherited (prop) changes, the weights' change and the second-order term are "
-    "read aligned (an upper bound). Members that share weights add more coherently")
+    "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis. Their changes: a "
+    "member's CLT action of its own init (member-private values, `member_values`) and, on a member-private input "
+    "(`member_private`), its update's and grown map's fluctuations are functions of its own randomness with mean zero "
+    "given what the members share (input, output gradient, router), so they add as an uncorrelated sum (sqrt(k)). On "
+    "a shared input the fluctuations correlate through the positions the members share (~ k / N) and are read "
+    "aligned, as are the coherent parts, inherited changes, the weights' change and the second-order term. The "
+    "fluctuations' mean given what the members share is common to them: the Stein term under "
+    "claims.SIGN_UPDATE_COHERENCE's hypotheses (shared channel, aligned); beyond them (a nonzero-mean input) it is "
+    "not counted, as for a dense use")
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",
@@ -169,8 +172,6 @@ class Route(Primitive):
         return ROUTE_FORWARD.exponent(scale=ctx.factor(op), weight=weight, top=op.attrs["top"], value=xs[1])
 
     def delta(self, op, xs, dxs, p, ctx):
-        # rule language (task 29): needs MUL_DELTA's terms picked by claim index (`rules._present_terms`) and a
-        # `member_values` flag; the members' term is If(local and member_values, ROUTE_FORWARD, MUL_DELTA 1 + gain)
         weight, normaliser = self.weights(op, xs[0])
         dscore, dvalue = dxs
         dweight = dscore
@@ -336,13 +337,14 @@ DENSE = "dense"
 
 def refresh_routed_support(graph: Graph) -> None:
     """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
-    (`carried_selections`) with ``support_over`` = the group, ``support`` = k and the route's exposure, and each route
-    with whether its values are a member-private matrix use (``member_values``), from the whole graph (`solve.derive`
-    re-runs it, so a consumer added after the route counts)."""
+    (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure and whether its input
+    is member-private (``private_input``, `member_private`), and each route with whether its values are a member-private
+    matrix use (``member_values``), from the whole graph (`solve.derive` re-runs it, so a consumer added after the route
+    counts)."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
-            for attr in ROUTED_ATTRS:
+            for attr in ROUTED_ATTRS + ("private_input",):
                 op.attrs.pop(attr, None)
     for over in groups:
         carried = carried_selections(graph, over)
@@ -355,6 +357,7 @@ def refresh_routed_support(graph: Graph) -> None:
                                  f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
                                                route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+            op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
     for op in graph.ops:
         if op.kind == Route.kind:
             op.attrs["member_values"] = member_values(op)
@@ -367,17 +370,36 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
 
 
 def member_values(op: Op) -> bool:
-    """Whether a route's values are a matrix use whose rows are each member's own (the group is among its parameter's
-    dims, not summed) and whose change splits by coherence (it carries this route's selection, ``support_over``,
-    `primitives.linear.SPLIT_DELTA`): then their local-channel change, a CLT action of each member's own init and its
-    own update fluctuation, has mean zero given the inputs and is uncorrelated across the members
-    (UNCORRELATED_MEMBERS)."""
+    """Whether a route's values are a member-private matrix use (`private_rows`) whose change splits by coherence (it
+    carries this route's selection, ``support_over``, `primitives.linear.SPLIT_DELTA`): its local-channel change is then
+    uncorrelated across the members (UNCORRELATED_MEMBERS)."""
+    producer, over = op.inputs[1].producer, op.inputs[0].dims[0]
+    return producer is not None and producer.attrs.get("support_over") == over and private_rows(producer, over)
+
+
+def private_rows(op: Op, over: Dim) -> bool:
+    """Whether ``op`` is a matrix use with a random init whose rows along ``over`` are each member's own (the group is
+    among its parameter's dims, not summed, and in its output)."""
     from . import of
     from .linear import summed_side
-    producer, over = op.inputs[1].producer, op.inputs[0].dims[0]
-    return (producer is not None and producer.param is not None and of(producer).applies_matrix
-            and producer.attrs.get("support_over") == over and over in producer.param.shape
-            and over not in summed_side(producer) and over in producer.output.dims)
+    p = op.param
+    return (p is not None and of(op).applies_matrix and not p.zero_init and over in p.shape
+            and over not in summed_side(op) and over in op.output.dims)
+
+
+def member_private(t: Tensor, over: Dim) -> bool:
+    """Whether each member's slice of ``t`` (along ``over``) is a function of that member's own init and of what the
+    members share, with no part common to them: the output of `private_rows`, or of a parameter-free op local along
+    ``over`` (`Primitive.local_along`) whose inputs all carry ``over`` and are member-private. Conservative: an input
+    without the group, or a shared parameter, adds a part common to the members."""
+    from . import of
+    op = t.producer
+    if op is None or over not in t.dims:
+        return False
+    if private_rows(op, over):
+        return True
+    return op.param is None and all(of(op).local_along(op, over, i) is True and member_private(x, over)
+                                    for i, x in enumerate(op.inputs))
 
 
 def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:

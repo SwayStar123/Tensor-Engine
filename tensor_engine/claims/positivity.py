@@ -1028,15 +1028,17 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          "attained (exponents hold no additive zero)"),
 }
 
-# a routed linear use's change terms sent to the other change channel (`primitives.linear.SPLIT_DELTA`): the same terms
+# a routed linear use's change terms sent to the other change channel (`primitives.linear.SPLIT_DELTA`): the same terms.
+# A sign update's fluctuation goes to "local" on a member-private input (a grouped use's), else stays with the coherent
+# parts in "shared"
+_UPDATES = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_update_action", 0),
+            ("independent_update_action", 0), ("sign_update_coherence", 0))
 LINEAR_EMITTED = {
-    "emit shared: dx0+factor+gain+grown": (("aligned_update_action", 0), ("equicorrelated_sum", 0),
-                                           ("flat_update_action", 0), ("independent_update_action", 0),
-                                           ("sign_update_coherence", 0)),
-    "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),
-    "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),),
+    "emit shared: dx0+factor+gain+grown": _UPDATES + (("sign_update_coherence", 1),),
     "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0),),
 }
+GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),
+                   "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),)}
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
@@ -1044,7 +1046,8 @@ ATTAIN_KINDS = ("exact", "lower", "upper_only")
 
 
 def attains(kind: str, direction: str, source: str, term: int, role: str) -> tuple[str, str]:
-    """(how, detail): how in ATTAIN_KINDS; detail = the lower-bound claim's name or the reason (empty for exact)."""
+    """(how, detail): how in ATTAIN_KINDS; detail = the lower-bound claim's name or the reason (for exact: empty, or
+    "given <a primitive's stated assumption>")."""
     value = ATTAINS[(kind, direction, source, term, role)]
     how, _, detail = value.partition(":")
     return how.strip(), detail.strip()

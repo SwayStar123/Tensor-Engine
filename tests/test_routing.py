@@ -1073,9 +1073,9 @@ def test_granularity_conformance():
     assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
     assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
-    # the weights' change keeps a part coherent along the output gradient that does not shrink with k: the engine's 0
+    # the documented pre-asymptotic deviation (`route.MOE_EXPECTED`): the engine's 0, measured -0.47 at k = 2-8
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
-    assert ("delta", "routed") in along and routed.engine == 0, routed
+    assert ("delta", "routed") in along and routed.engine == 0 and -0.6 < routed.measured < -0.35, routed
 
 
 def test_granularity_conformance_scores_frozen():
@@ -1091,6 +1091,52 @@ def test_granularity_conformance_scores_frozen():
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
     assert routed.engine == pytest.approx(-0.5) and not routed.exceeds(0.25) and routed.measured < -0.25, routed
     assert [str(c) for c in checks if c.quantity == "delta" and c.exceeds(0.25)] == []
+
+
+def _down_projection_block(private: bool) -> Graph:
+    """A routed down projection of a member-private hidden (each member's own silu(W_u x)) or of one hidden all members
+    share (silu of one W_u x), the scores frozen: the routed change is the members' term."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    ff = g.dim("ff", width=1, granularity=-1)
+    experts = g.dim("experts", base_size=1, experts=1, granularity=1)
+    topk = g.dim("topk", base_size=1, granularity=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sqrt_softplus", "scores")
+    u = g.act(g.grouped(x, experts, ff, "W_u") if private else g.linear(x, ff, "W_u"), "silu", "u")
+    h = g.add(h, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.freeze("embed", "ln", "W_router", "W_u")
+    return g
+
+
+def test_member_private_input_is_structural():
+    """The members' own fluctuations are uncorrelated only on a member-private input (`route.member_private`): a
+    member-private matrix use's output, through ops local along the group; an input the members share (no group dim, or
+    a broadcast) is not. The values' CLT action needs only member-private rows (``member_values``)."""
+    from tests.rulecheck_differential_shared import route_graph
+    flags = lambda g: {op.output.name: op.attrs["private_input"] for op in g.ops if "support_over" in op.attrs}  # noqa: E731
+    assert flags(moe_block()) == {"W_router": False, "W_gate": False, "W_up": False, "W_down": True}
+    g = route_graph()
+    (r,) = [op for op in g.ops if op.kind == "route"]
+    assert flags(g) == {"W_scores": False, "W_values": False} and r.attrs["member_values"]
+    assert flags(_down_projection_block(True))["W_down"] and not flags(_down_projection_block(False))["W_down"]
+
+
+@pytest.mark.parametrize("private", [True, False])
+def test_granularity_conformance_member_input(private):
+    """The members' sign fluctuations add as sqrt(k) on a member-private input, so the routed change is g^-1/2; on a
+    shared input they are correlated through the positions the members share (correlation ~ k / N, fixed along
+    granularity), so they add aligned and the routed change is g^0, which -1/2 misses (measured -0.10 at k = 8-32; the
+    private input -0.47). Many positions per step (256) keep the coherent parts (g^-1/2) below the fluctuations."""
+    from tensor_engine.validate import conformance
+    base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": 4, "topk": 2}
+    checks = conformance(_down_projection_block(private), ADAM, "granularity", ratios=(4, 8, 16), base=base, batch=16,
+                         seq=16, seeds=6, gradient_scale="init")
+    (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
+    assert routed.engine == pytest.approx(-0.5 if private else 0) and not routed.exceeds(0.25), routed
+    assert abs(routed.measured - (0 if private else -0.5)) > 0.25, routed      # the other reading is excluded
 
 
 def test_granularity_conformance_muon():

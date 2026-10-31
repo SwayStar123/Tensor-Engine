@@ -475,17 +475,18 @@ class _ChannelCtx(_Ctx):
 
 
 def test_change_channels_split_coherent_and_own_parts():
-    """A use whose output a route sums over its members: a sign update's coherent action (claims.SIGN_UPDATE_COHERENCE
-    term 0) stays in "shared", its fluctuation (term 1) goes to "local"; W's random part on a change: the part built
-    through W^T (claims.PROPAGATION_SPLIT term 0) to "shared", the CLT action on the rest (term 1) to "local", from
-    either channel; a grown map's coherent action to "shared" from either channel. Any other use keeps the whole update
-    and grown action in its channel and sends the whole random part to "local"."""
+    """A use carrying a route's selection: a sign update's coherent action (claims.SIGN_UPDATE_COHERENCE term 0) stays
+    in "shared"; W's random part on a change: the part built through W^T (claims.PROPAGATION_SPLIT term 0) to "shared",
+    the CLT action on the rest (term 1) to "local", from either channel; a grown map's coherent action to "shared" from
+    either channel; the update's and grown map's fluctuations (term 1) to "local" on a member-private input, else to
+    "shared" (correlated across the members through shared positions). Any other use keeps the whole update and grown
+    action in its channel and sends the whole random part to "local"."""
     from tensor_engine.assumptions import Assumptions, Propagation
     from tensor_engine.primitives.linear import POSITIONS
     from tensor_engine.primitives.route import moe_block
     from tensor_engine.rulelang import semantics
     op = next(o for o in moe_block().ops if o.output.name == "W_down")
-    assert "support_over" in op.attrs
+    assert "support_over" in op.attrs and op.attrs["private_input"]       # glu: silu(W_gate x) * W_up x per member
     (fi, fo), P = read_fans(op), semantics.quantity(POSITIONS, op)
     mu, dx, share = Mono.of(width=-1), Mono.of(depth=-1), Mono.of(width=F(-1, 4))
     a = Assumptions(update_alignment="sign", propagation=Propagation(shares=((op.output.name, share),)))
@@ -494,10 +495,20 @@ def test_change_channels_split_coherent_and_own_parts():
     grown = [GROWN + fi - P / 2 + K + dx, GROWN + fi / 2 + K + dx]
     shared = _ChannelCtx(a, "shared")
     assert rules.delta(op, [X], [dx], rules.ParamScales(SIGMA, mu, GROWN), shared) == [update[0], built, grown[0]]
-    assert shared.emitted == [("local", update[1]), ("local", clt), ("local", grown[1])]
+    assert shared.emitted == [("local", clt), ("local", update[1]), ("local", grown[1])]
     local = _ChannelCtx(a, "local")
     assert rules.delta(op, [X], [dx], rules.ParamScales(SIGMA, None, GROWN), local) == [clt, grown[1]]
     assert local.emitted == [("shared", built), ("shared", grown[0])]
+    # a member-shared input: the fluctuations stay with the coherent parts
+    op.attrs["private_input"] = False
+    shared = _ChannelCtx(a, "shared")
+    assert rules.delta(op, [X], [dx], rules.ParamScales(SIGMA, mu, GROWN), shared) == [update[0], built, grown[0],
+                                                                                         update[1], grown[1]]
+    assert shared.emitted == [("local", clt)]
+    local = _ChannelCtx(a, "local")
+    assert rules.delta(op, [X], [dx], rules.ParamScales(SIGMA, None, GROWN), local) == [clt]
+    assert local.emitted == [("shared", built), ("shared", grown[0]), ("shared", grown[1])]
+    op.attrs["private_input"] = True
     # inherited changes keep the whole random part together (`rules.acting_routes`)
     prop = _ChannelCtx(a, "prop")
     assert rules.delta(op, [X], [dx], rules.ParamScales(SIGMA, None, GROWN), prop) == [mono_max([built, clt])]

@@ -30,6 +30,7 @@ inductive StrVar
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
+  | privateInput
 
 inductive Str
   | var (v : StrVar)
@@ -166,6 +167,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .batched => env.op.batched
   | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName
   | .insertsConstant => env.op.insertsConstant
+  | .privateInput => env.op.privateInput
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))

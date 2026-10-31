@@ -123,7 +123,7 @@ def linearClt : Expr :=
 
 /-- `primitives.linear.SPLIT_DELTA` -/
 def linearSplitDelta : Expr :=
-  (.letE "coherent" (.cat (.cat (.sum (.sum (.sum (.var .mu) linearCoherentGains) (.var .factor)) (.input 0)) linearBuilt) (.sum (.sum (.sum (.var .grown) linearCoherentGains) (.var .factor)) (.change 0))) (.letE "own" (.cat (.cat (.sum (.sum (.sum (.var .mu) linearOwnGains) (.var .factor)) (.input 0)) linearClt) (.sum (.sum (.sum (.var .grown) linearOwnGains) (.var .factor)) (.change 0))) (.cat (.ite (.strIn (.var .channel) ["shared"]) (.ref "coherent") (.emit "shared" (.ref "coherent"))) (.ite (.strIn (.var .channel) ["local"]) (.ref "own") (.emit "local" (.ref "own"))))))
+  (.letE "coherent" (.cat (.cat (.sum (.sum (.sum (.var .mu) linearCoherentGains) (.var .factor)) (.input 0)) linearBuilt) (.sum (.sum (.sum (.var .grown) linearCoherentGains) (.var .factor)) (.change 0))) (.letE "own" (.cat (.sum (.sum (.sum (.var .mu) linearOwnGains) (.var .factor)) (.input 0)) (.sum (.sum (.sum (.var .grown) linearOwnGains) (.var .factor)) (.change 0))) (.cat (.ite (.strIn (.var .channel) ["shared"]) (.cat (.ref "coherent") (.ite (.flag .privateInput) .none (.ref "own"))) (.emit "shared" (.cat (.ref "coherent") (.ite (.flag .privateInput) .none (.ref "own"))))) (.ite (.strIn (.var .channel) ["local"]) (.cat linearClt (.ite (.flag .privateInput) (.ref "own") .none)) (.emit "local" (.cat linearClt (.ite (.flag .privateInput) (.ref "own") .none)))))))
 
 /-- `primitives.linear.DELTA` -/
 def linearDelta : Expr :=
