@@ -2,7 +2,17 @@
 - **Lint: depth-vanishing blocks (2026-10-31).** `fading`: per stream update, the L blocks' writes summed at init and
   per step by its primitive (`Primitive.depth_share`; residual: CLT at init, coherent bound per step), reported where
   the larger vanishes from the trained stream on some ray; updates without a derived sum are reported unchecked.
-- **Lint: starved parameters (2026-10-31).** `lint` reports each group of trainable parameters whose data exposure (`Rule.exposure`, e.g. routed experts' k/N) vanishes on a ray, with the stated assumptions it rests on; a constant exposure below 1 is silent (an O(1) constant in the rules).
+- **Lint: starved parameters (2026-10-31).** `lint` reports each group of trainable parameters whose data exposure
+  (`Rule.exposure`, e.g. routed experts' k/N) vanishes on a ray, with the stated assumptions it rests on; a constant
+  exposure below 1 is silent (an O(1) constant in the rules).
+- **Lint: gauge directions (2026-10-31).** `rescaling.gauges` from per-primitive rescaling rules (`Primitive.rescaling`,
+  each checked on the executed ops): positive rescalings the loss is invariant to, one log-factor per parameter, as a
+  basis of elementary directions with their scope (per layer, moving a stream); `sum_p v_p ||theta_p||^2 / eta_p`
+  drifts with discrete steps, so lint asks for weight decay or a fixed-radius manifold. Findings name no parameter
+  dead whole, and walk past additive parameters to the maps that scale a read.
+- **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (asserted by `tests/test_lint_demo.py`): HF
+  Llama, HF / timm ViT findings, every Llama direction exact on the real model at c = 2; MoE and SD3 rejected by the
+  frontend with exact reasons (README).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

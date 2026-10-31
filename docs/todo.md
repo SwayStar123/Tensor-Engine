@@ -845,19 +845,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
         `frontend.trace(check=True)`; that lowering is not implemented.
 
-    **Architecture lint (release item, 2026-10-23).** One call (`lint(model)`) turning what the engine already derives
-    into a ranked report: per finding the affected parameters, the structural reason, the scaling (e.g. dies like L^-1/2)
-    and the design changes that remove it. Sources today: `lazy()`, `degenerate()`, `unmet()['conflict']`, the
-    head-collapse diagnostic, Undetermined coefficients. New checks: dead parameters (exact-zero gradients), gauge
-    directions needing decay or a manifold, precision range. Depth-vanishing blocks
-    (`fading`, per residual) cover plain residual adds; open, reported unchecked: depth sums
-    (`Primitive.depth_share`) for nGPT residuals, `hyper_residual`, `depth_push`.
-    Also open: the residual's init rule reads identical parameter-free writes in every block (one input added per
-    block) as a CLT sum; they add coherently (depth-tied detection sees shared parameters only).
-    Demo: run it over popular HF architectures and the frontier replicas; claims about real models only after checking
-    the actual architecture, not the replica.
-    Invariance is judged per whole parameter, so a dead slice of a fused parameter is missed (timm's fused `qkv.bias`:
-    its key third is dead, perturbing it leaves the output exactly unchanged; HF ViT's separate `k_proj.bias` is caught).
+    **Architecture lint (release item, 2026-10-23; what is done: `docs/done.md`).** Open:
+    - a precision-range check;
+    - depth sums (`Primitive.depth_share`) for nGPT residuals, `hyper_residual`, `depth_push` (reported unchecked);
+    - the residual's init rule reads identical parameter-free writes in every block (one input added per block) as a
+      CLT sum; they add coherently (depth-tied detection sees shared parameters only);
+    - the demo (`experiments/lint_demo.py`) on the MoE and SD3 models once task 27 lands (`starved` on a real model),
+      and on the frontier replicas; claims about real models only after checking the actual architecture;
+    - invariance is judged per whole parameter, so a dead slice of a fused parameter is missed (timm's fused
+      `qkv.bias`: its key third is dead, perturbing it leaves the output unchanged up to rounding; HF ViT's separate
+      `k_proj.bias` is caught).
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,
       feature, head, group, expert), which input indices each output index depends on: identity, all-to-all,
       mask-shaped, or a shifted / restricted range for concat, slice and reshape. A backward pass from the loss then
@@ -877,12 +874,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         cancellations beyond `onset.invariant_params` and identical operands are not seen (e.g. a doubly stochastic
         mixing of identical streams); the frontend refuses runtime position extents (`x[:, t.shape[1]:]`) and
         constant-zero padding (`torch.zeros`, `F.pad` on features).
-    - **Gauge directions** (`rescaling.gauges`, kind "gauge"): done for positive rescalings (one log-factor per
-      parameter, so a per-layer direction is found once for all layers). Open: shift gauges (the feature-mean part of a
-      bias before a LayerNorm, a softmax logit bias); delta_rule (float32 scan, its erase tie), the depth stack ops,
+    - **Gauge directions** (`rescaling.gauges`, kind "gauge"). Open: shift gauges (the feature-mean part of a bias
+      before a LayerNorm, a softmax logit bias); delta_rule (float32 scan, its erase tie), the depth stack ops,
       keymask, sink_softmax, offset and route's scores stay pinned; the rules' conformance test does not execute norm
       clamp, BatchNorm, GroupNorm, constant_gain, crop / zero padding, the identity activation, a table scale or a
-      position sum.
+      position sum. The dense Fraction elimination takes ~3 s on gpt(12) (197 parameters) and runs in every lint;
+      per-component or sparse elimination would scale (task 36).
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - a normalised-update default: rejected as a global default (findings 2026-10-23 "A normalised-update default
