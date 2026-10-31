@@ -243,7 +243,7 @@ def _load_frozen():
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
-                                    numeric_scales=scales), rules)
+                                    numeric_scales=scales, derived_with=(("depth",), {})), rules)   # as frozen
     return out
 
 
