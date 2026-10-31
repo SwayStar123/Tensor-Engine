@@ -1,0 +1,359 @@
+"""First-step per-class constants (`step_constants`): the engine's prediction against measurement. CPU, the shipped path
+(`GraphModel`, `EngineOptimizer`), float64. Results are printed and optionally written as JSON (outside the source tree).
+
+    python -m experiments.step_group_constants first     --optimizer adam   --widths 64,128,256 --seeds 3
+    python -m experiments.step_group_constants tp        --optimizer adam   --ratios 1,4,16,64 --draws 24
+    python -m experiments.step_group_constants greedy    --optimizer adam   --widths 64 --seeds 2 --seq 32
+    python -m experiments.step_group_constants coherence --optimizer adam   --widths 128 --seeds 2
+    python -m experiments.step_group_constants laws      --optimizer hyperp --widths 128
+
+``first``: per parameter class (hidden / lookup / readout / vector, from `param_geometry` predicates, not names) the predicted
+and measured function-space step of a first optimizer step of that class alone: the part along -dL/df (``aligned``, the gain
+over |dL/df|) and the RMS of the whole change, per unit base lr. The multiplier that equalises two classes' steps is the ratio.
+``tp``: the total first-step gain of an MLP against the Tensor Programs limit and finite width.
+``greedy``: the lr that minimises the loss after one step of one class alone (measured), against the engine's quadratic model.
+``coherence``: where the RMS step exceeds the independent-uses prediction (the part shared by all uses, correlations).
+``laws``: the engine's predicted per-class multipliers (equal loss-aligned step, equal RMS step, one-step quadratic optimum)
+under the random-target law and under the byte law of this repository's text (`assumptions.DataLaw`), at the GPU configuration;
+a prediction only, no measurement.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine.assumptions import DataLaw
+from tensor_engine.geometry import HYPERP
+from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_vector, param_geometry
+from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_ops import ENCODINGS
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.tp.finite import finite_trace
+from tensor_engine.validate import _ratios_of, measure_first_step
+from tensor_engine.model_zoo.models import gpt, mlp
+
+OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON, "hyperp": HYPERP}
+CLASSES = (("vector", is_vector), ("lookup", fixed_fan_in), ("readout", fixed_fan_out), ("hidden", both_fans_grow))
+ETA = 1e-6
+
+
+def classify(graph) -> dict[str, list[str]]:
+    groups: dict[str, list[str]] = {}
+    for name, geometry in param_geometry(graph).items():
+        for cls, predicate in CLASSES:
+            if predicate(graph.params[name], geometry):
+                groups.setdefault(cls, []).append(name)
+                break
+    return groups
+
+
+def zipf(vocab: int, exponent: float = 1.0) -> list[float]:
+    p = 1.0 / np.arange(1, vocab + 1) ** exponent
+    return (p / p.sum()).tolist()
+
+
+def corpus_bytes() -> torch.Tensor:
+    """Bytes of the repository's own text (docs and sources): a natural-language-like byte stream, nothing downloaded."""
+    root = Path(__file__).resolve().parent.parent
+    files = sorted((root / "docs").rglob("*.md")) + sorted((root / "tensor_engine").rglob("*.py"))
+    return torch.frombuffer(bytearray(b"".join(f.read_bytes() for f in files)), dtype=torch.uint8).long()
+
+
+class Gpt:
+    """The engine-native GPT (`tensor_engine.model_zoo.models.gpt`) at one shape under one optimizer: models, input encoding, classes."""
+
+    def __init__(self, optimizer, vocab, seq, base_width, width):
+        self.optimizer, self.vocab, self.seq = optimizer, vocab, seq
+        self.graph = gpt(2)
+        self.base = {"vocab": vocab, "ctx": seq, "d_model": base_width, "heads": base_width // 16, "head_dim": 16,
+                     "d_ff": 4 * base_width}
+        self.ratios = {"width": width / base_width}
+        self.derivation = derive_for(self.graph, optimizer, init_independent_of=("depth",))
+        self.rules = parameterize(self.derivation, optimizer)
+        self.shape = Shape(self.base, _ratios_of(self.ratios), {})
+        self.groups = classify(self.graph)
+
+    def model(self, seed: int) -> GraphModel:
+        torch.manual_seed(seed)
+        return GraphModel(self.graph, self.derivation, self.rules, self.shape).double()
+
+    def predicted(self, batch, data=None):
+        return step_constants(GraphModel(self.graph, self.derivation, self.rules, self.shape), self.optimizer, batch=batch,
+                              seq_len=self.seq, data=data)
+
+    def inputs(self, ids):
+        out = {}
+        for t in self.graph.tensors.values():
+            if t.producer is None:
+                enc = ENCODINGS[t.encoding]
+                size = self.shape.size(self.graph, t.dims[0].name)
+                out[t.name] = enc.build(ids if enc.from_ids else torch.zeros_like(ids), size).double()
+        return out
+
+    def random_batch(self, batch, data=None):
+        """Random tokens and targets independent of them, from the laws of ``data`` (uniform by default)."""
+        def draw(law):
+            return (torch.randint(0, self.vocab, (batch, self.seq)) if law is None
+                    else torch.multinomial(torch.as_tensor(law), batch * self.seq, True).view(batch, self.seq))
+        data = data or DataLaw()
+        return self.inputs(draw(data.tokens)), draw(data.targets)
+
+    def loss(self, model, inputs, targets, batch):
+        """Summed over positions, averaged over the batch (as `validate.measure`)."""
+        (logits,), _ = model(None, inputs=inputs)
+        return F.cross_entropy(logits.reshape(-1, self.vocab), targets.reshape(-1), reduction="sum") / batch
+
+    def step_class(self, model, names, lr):
+        """One optimizer step of the classes' parameters ``names`` alone at base lr ``lr`` from the current gradients (kept in
+        ``p.grad``); returns each parameter's change and restores the parameters."""
+        keys = {k: p for k, p in model.params.items() if p.grad is not None}
+        saved = {k: p.detach().clone() for k, p in keys.items()}
+        grads = {k: p.grad.clone() for k, p in keys.items()}
+        pgroups = param_groups(model, lr, None, optimizer=self.optimizer)
+        for g in pgroups:
+            if g["name"].rsplit("__", 1)[0] not in set(names):
+                g["lr"] = 0.0
+        EngineOptimizer(pgroups).step()
+        moved = {k: saved[k] - p.detach() for k, p in keys.items()}
+
+        def restore():
+            for k, p in keys.items():
+                p.data.copy_(saved[k])
+                p.grad = grads[k].clone()
+        return moved, restore
+
+
+def first_step_table(optimizer, widths, seeds, vocab, seq, batch, base_width, data):
+    """Per width and class: predicted and measured aligned / rms steps (mean and sd over seeds)."""
+    out = {}
+    for width in widths:
+        setup = Gpt(optimizer, vocab, seq, base_width, width)
+        predicted = setup.predicted(batch, data)
+        measured = [measure_first_step(setup.graph, optimizer, setup.base, setup.ratios, batch=batch, seq=seq, seed=s,
+                                       data=data, groups=setup.groups) for s in range(seeds)]
+        row = {}
+        for cls, names in setup.groups.items():
+            f = predicted.function_space(set(names))
+            aligned = [m.aligned[cls] for m in measured]
+            rms = [m.rms[cls] for m in measured]
+            row[cls] = dict(pred_aligned=f["aligned"], pred_rms=f["rms"], pred_gain=f["gain"], pred_greedy=f["greedy"],
+                            aligned=float(np.mean(aligned)), aligned_sd=float(np.std(aligned)),
+                            rms=float(np.mean(rms)), rms_sd=float(np.std(rms)))
+        out[width] = row
+        print(f"width {width}", flush=True)
+        for cls, r in row.items():
+            print(f"  {cls:8s} aligned pred {r['pred_aligned']:10.4g} meas {r['aligned']:10.4g} (sd {r['aligned_sd']:.2g})"
+                  f"   rms pred {r['pred_rms']:9.4g} meas {r['rms']:9.4g} (sd {r['rms_sd']:.2g})", flush=True)
+    return out
+
+
+def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=1e-4):
+    """The total first-order gain of an MLP's first step: the engine's prediction at each width ratio, the measurement at
+    that width, and the Tensor Programs limit (`tp.LimitModel`, width -> infinity: the loss gradient is then exactly
+    softmax(0) - onehot and the logits' change is the limit's order-1 term). The gain is -<dL/df, df> / lr summed over
+    the batch of single-position inputs; every number averages ``draws`` random (inputs, targets)."""
+    from tensor_engine.tp.program import LimitModel
+    graph = mlp(depth=2, act=act)
+    base = base or {"in": 8, "hidden": 16, "out": 8}
+    derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
+    rules = parameterize(derivation, optimizer)
+    classes = base["out"]
+    key = (graph.loss_inputs[0].name, 0)                         # the logits
+    data = []
+    for seed in range(draws):
+        g = torch.Generator().manual_seed(seed)
+        data.append((torch.randint(0, base["in"], (batch, 1), generator=g), torch.randint(0, classes, (batch, 1), generator=g)))
+
+    def gain_of(before, after, loss_gradient):
+        return float(-(loss_gradient * (after - before)).sum()) / lr
+
+    limit = []
+    for seed, (tokens, targets) in enumerate(data):
+        trace = LimitModel(graph, derivation, rules, optimizer, base, base_lr=lr, virtual=256, sample=1024,
+                           seed=seed).train(tokens, targets, 1)
+        change = (trace.values[1][key] - trace.values[0][key]).coef(0)
+        # width -> infinity: the logits vanish at init, so dL/df = (1/V - onehot) / batch exactly
+        dl = (torch.full(change.shape, 1.0 / classes, dtype=change.dtype)
+              - F.one_hot(targets, classes).to(change.dtype)) / batch
+        limit.append(gain_of(torch.zeros_like(change), change, dl))
+    out = {"limit": float(np.mean(limit)), "limit_sd": float(np.std(limit) / math.sqrt(draws)), "widths": {}}
+    for ratio in ratios:
+        model = GraphModel(graph, derivation, rules, Shape(base, _ratios_of({"width": ratio}), {}))
+        predicted = step_constants(model, optimizer, batch=batch, seq_len=1).gain()
+        measured, paired = [], []
+        for seed, (tokens, targets) in enumerate(data):
+            run = finite_trace(graph, derivation, rules, optimizer, base, {"width": ratio}, tokens, targets, 1,
+                               base_lr=lr, seed=seed)
+            paired.append(gain_of(run["values"][0][key].double(), run["values"][1][key].double(),
+                                  run["grads"][0][key].double()))
+            measured.append(sum(measure_first_step(graph, optimizer, base, {"width": ratio}, batch=batch, seq=1,
+                                                   seed=seed).gain.values()))
+        sd = float(np.std(np.array(paired) - np.array(limit)) / math.sqrt(draws))
+        out["widths"][ratio] = dict(predicted=predicted, measured=float(np.mean(measured)),
+                                    paired_finite=float(np.mean(paired)), paired_finite_sd=sd)
+        print(f"{optimizer.name} width x{ratio}: engine {predicted:.4g}  finite (paired draws) {np.mean(paired):.4g}  "
+              f"finite (measure_first_step) {np.mean(measured):.4g}  TP limit {out['limit']:.4g} +- {out['limit_sd']:.2g}  "
+              f"finite - limit {np.mean(paired) - out['limit']:+.3g} +- {sd:.2g}", flush=True)
+    return out
+
+
+def greedy_table(optimizer, widths, seeds, vocab, seq, batch, base_width, data):
+    """The one-step optimum of each class alone, measured on the batch the gradient came from (float64, targets independent
+    of the inputs): the lr minimising the loss after one step of that class alone, against the engine's quadratic-model
+    prediction (`function_space`'s ``greedy``). Lr grid 2^-14 .. 2^4 in steps of 1/4 octave; the minimum is refined by a
+    parabola in log lr through the best point and its neighbours (NaN at the grid's edge)."""
+    grid = [2.0 ** (k / 4) for k in range(-56, 17)]
+    out = {}
+    for width in widths:
+        setup = Gpt(optimizer, vocab, seq, base_width, width)
+        predicted = setup.predicted(batch, data)
+        measured = {cls: [] for cls in setup.groups}
+        for seed in range(seeds):
+            model = setup.model(seed)
+            inputs, targets = setup.random_batch(batch, data)
+            setup.loss(model, inputs, targets, batch).backward()
+            for cls, names in setup.groups.items():
+                losses = []
+                for lr in grid:
+                    _, restore = setup.step_class(model, names, lr)
+                    with torch.no_grad():
+                        losses.append(float(setup.loss(model, inputs, targets, batch)))
+                    restore()
+                i = int(np.argmin(losses))
+                x = math.log2(grid[i])
+                if 0 < i < len(grid) - 1:
+                    a, b, c = losses[i - 1], losses[i], losses[i + 1]
+                    if a - 2 * b + c > 0:
+                        x += 0.125 * (a - c) / (a - 2 * b + c)
+                measured[cls].append(x if 0 < i < len(grid) - 1 else float("nan"))
+        row = {}
+        for cls, names in setup.groups.items():
+            row[cls] = dict(pred_log2=math.log2(predicted.function_space(set(names))["greedy"]),
+                            meas_log2=float(np.nanmean(measured[cls])), meas_sd=float(np.nanstd(measured[cls])),
+                            meas_seeds=measured[cls])
+        out[width] = row
+        print(f"width {width}", flush=True)
+        for cls, r in row.items():
+            print(f"  {cls:8s} best one-step lr  predicted 2^{r['pred_log2']:+.2f}   measured 2^{r['meas_log2']:+.2f} "
+                  f"(sd {r['meas_sd']:.2f})", flush=True)
+    return out
+
+
+def coherence_table(optimizer, widths, seeds, vocab, seq, batch, base_width):
+    """Where the RMS function-space step of a class exceeds the independent-uses prediction: the measured change of the
+    logits df (per unit lr, one class stepped alone) split into the part along -dL/df (``aligned``), the part of the rest
+    shared by all uses (its mean over uses, ``shared``), and the pairwise correlation of the rest between two uses in the
+    same sequence (``within``) and in different sequences (``across``). The engine assumes the uses' changes are
+    uncorrelated apart from the aligned part."""
+    out = {}
+    for width in widths:
+        setup = Gpt(optimizer, vocab, seq, base_width, width)
+        predicted = setup.predicted(batch)
+        rows = {cls: [] for cls in setup.groups}
+        for seed in range(seeds):
+            model = setup.model(seed)
+            inputs, targets = setup.random_batch(batch)
+            (logits,), rec = model(None, inputs=inputs, record=True, retain_grad=True)
+            F.cross_entropy(logits.reshape(-1, vocab), targets.reshape(-1), reduction="sum").div(batch).backward()
+            dl = rec[setup.graph.loss_inputs[0].name][0].grad.detach()
+            before = logits.detach().clone()
+            for cls, names in setup.groups.items():
+                _, restore = setup.step_class(model, names, ETA)
+                with torch.no_grad():
+                    (after,), _ = model(None, inputs=inputs)
+                restore()
+                df = (after - before) / ETA
+                aligned = float(-(df * dl).sum()) / float(dl.norm())
+                rest = df + dl * (aligned / float(dl.norm()))                    # df minus its component along -dl
+                rest_ms = float(rest.pow(2).mean())
+                by_sequence = rest.sum(1)
+                everything = rest.sum((0, 1))
+                scale = batch * seq * vocab * rest_ms
+                within = float(by_sequence.pow(2).sum() - rest.pow(2).sum()) / (seq - 1) / scale if seq > 1 else 0.0
+                across = (float(everything.pow(2).sum() - by_sequence.pow(2).sum()) / ((batch - 1) * seq) / scale
+                          if batch > 1 else 0.0)
+                rows[cls].append((float(df.pow(2).mean()), aligned ** 2 / df.numel(), rest_ms,
+                                  float(rest.mean((0, 1)).pow(2).mean()), within, across))
+        row = {}
+        for cls, names in setup.groups.items():
+            arr = np.array(rows[cls]).mean(0)
+            f = predicted.function_space(set(names))
+            row[cls] = dict(rms_sq=arr[0], aligned_sq=arr[1], rest_sq=arr[2], shared_sq=arr[3], within_corr=arr[4],
+                            across_corr=arr[5], pred_rms_sq=f["rms"] ** 2,
+                            pred_rest_sq=f["rms"] ** 2 - f["aligned"] ** 2 / (batch * seq * vocab))
+        out[width] = row
+        print(f"width {width}: mean squares of df per unit lr (per use and logit)", flush=True)
+        for cls, r in row.items():
+            print(f"  {cls:8s} total {r['rms_sq']:9.4g} (pred {r['pred_rms_sq']:9.4g})  aligned {r['aligned_sq']:9.4g}  "
+                  f"rest {r['rest_sq']:9.4g} (pred {r['pred_rest_sq']:9.4g})  shared-by-all-uses {r['shared_sq']:9.4g}  "
+                  f"corr within {r['within_corr']:+.3f} across {r['across_corr']:+.3f}", flush=True)
+    return out
+
+
+def laws_table(optimizer, width, vocab, seq, batch, base_width):
+    """Per criterion and class: log2 of the multiplier that equalises the class with the hidden class, predicted under uniform
+    tokens and random targets, and under the byte unigram law of the repository's text for tokens and targets."""
+    setup = Gpt(optimizer, vocab, seq, base_width, width)
+    text = DataLaw.from_counts(np.bincount(corpus_bytes().numpy(), minlength=vocab)[:vocab] + 1)
+    out = {}
+    for label, law in (("random targets", None), ("text law", text)):
+        predicted = setup.predicted(batch, law)
+        row = {}
+        for by in ("gain", "rms", "greedy"):
+            m = predicted.group_constants(setup.groups, "hidden", by=by)
+            row[by] = {cls: math.log2(v) for cls, v in m.items() if cls != "hidden"}
+        out[label] = row
+        print(f"{optimizer.name} d {width}, V {vocab}, T {seq}, B {batch}, {label}:", flush=True)
+        for by, r in row.items():
+            print(f"  {by:7s} " + "  ".join(f"{cls} {v:+.2f}" for cls, v in r.items()), flush=True)
+    return out
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["first", "tp", "greedy", "coherence", "laws"])
+    ap.add_argument("--optimizer", default="adam", choices=sorted(OPTIMIZERS))
+    ap.add_argument("--widths", default="64,128,256")
+    ap.add_argument("--base-width", type=int, default=128)
+    ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--vocab", type=int, default=256)
+    ap.add_argument("--seq", type=int, default=127)
+    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--tokens", choices=["uniform", "zipf", "text"], default="uniform",
+                    help="the data law: uniform tokens and targets, a Zipf unigram for the tokens, or the byte unigram of this "
+                         "repository's text for both tokens and targets")
+    ap.add_argument("--ratios", default="1,4,16,64")
+    ap.add_argument("--draws", type=int, default=16)
+    ap.add_argument("--threads", type=int, default=1, help="torch threads (small matrices: 1 avoids oversubscription)")
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+    torch.set_num_threads(args.threads)
+    optimizer = OPTIMIZERS[args.optimizer]
+    widths = [int(w) for w in args.widths.split(",")]
+    data = {"uniform": None, "zipf": DataLaw(tokens=tuple(zipf(args.vocab))),
+            "text": DataLaw.from_counts(np.bincount(corpus_bytes().numpy(), minlength=args.vocab)[:args.vocab] + 1)}[args.tokens]
+    if args.mode == "first":
+        result = first_step_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width, data)
+    elif args.mode == "greedy":
+        result = greedy_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width, data)
+    elif args.mode == "coherence":
+        result = coherence_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width)
+    elif args.mode == "laws":
+        result = laws_table(optimizer, widths[0], args.vocab, args.seq, args.batch, args.base_width)
+    else:
+        result = tp_limit_table(optimizer, [float(w) for w in args.ratios.split(",")], args.draws)
+    if args.out:
+        path = Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result, indent=1))
+
+
+if __name__ == "__main__":
+    main()
