@@ -8,7 +8,8 @@
    AdamNet at zero lr (`reR0_indep`): a step-0 row reads the G-vars of the uses it reaches through row instructions and
    the vector parameters (the moments are constants). Given a row-closed tag set P reading no v, and a set Dt of uses
    whose inputs are read in P, the step-0 rows of P do not move with v's free init ξ_v (`reR0_indep`), so
-   E[ξ_v F(rows)] = 0 (`integral_vslot_mul_reR0`). -/
+   E[ξ_v F(rows)] = 0 (`integral_vslot_mul_reR0`). A free init's G-var is its coordinate (`uStar_vslot`); a step-0 row
+   reading ranks below a reads the coordinates below a's slot only (`reR0_prefix`). -/
 import TensorEngine.Proofs.AdamNet.Zero
 import TensorEngine.Proofs.AdamNet.Close
 import TensorEngine.Proofs.AdamNet.Parity
@@ -409,8 +410,8 @@ theorem reR0_indep (hz : net.ZeroLr) (v : Vec) {P Dt : Tag → Prop} (hP : net.R
         refine Or.inr ⟨a, hDc b a kk e₀ e' hDb ?_ hidx, rfl⟩
         rcases hb with hb | hb <;> rcases ha with ⟨ha, hat⟩ | ⟨ha, hat⟩
         · exact Or.inl ⟨hb, ha⟩
-        · exact absurd (htr.symm.trans hat) (by rw [pTr_fwd hb]; simp)
-        · exact absurd (htr.symm.trans hat) (by rw [pTr_bwd hb]; simp)
+        · exact absurd (htr.symm.trans hat) (by simp [pTr_fwd hb])
+        · exact absurd (htr.symm.trans hat) (by simp [pTr_bwd hb])
         · exact Or.inr ⟨hb, ha⟩
       · exact absurd (eq_of_pMat_not_use hk (hs.trans hk) hu hm) hs.ne
     · -- the input of a Di slot reads Zi G-vars only

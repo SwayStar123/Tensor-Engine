@@ -494,6 +494,67 @@ theorem sgood_all : net.SGood T η η₀ (net.K T) :=
 
 end Ind
 
+/-! ### Limits along the learning rates η n → η₀ -/
+
+section Limits
+
+variable (hreg : net.Reg) (hwf : net.WF) (hη : Tendsto η atTop (𝓝 η₀)) (hΛ : ∀ n, |η n| ≤ Λ) (hΛ₀ : |η₀| ≤ Λ)
+include hreg hwf hη hΛ hΛ₀
+
+/-- **The executed moments at learning rates η n converge in probability to the limit moments at η₀.** -/
+theorem mE_seq {j : ℕ} (hj : j < net.K T) :
+    ToConst (M := net.nMat T) (fun n Ws => (net.scaleLr (η n)).mE T j n Ws)
+      ((net.scaleLr η₀).mStar T ((net.scaleLr η₀).Ostar T) j) :=
+  ToConst.of_toZero (toConst_const _) ((sgood_all hreg hwf hη hΛ hΛ₀).mom j hj)
+
+/-- **The mean square of the own-update direction at learning rates η n converges** to its limit at η₀: matrix k at
+    its forward use e (by instruction a), Adam step t + 1, the executed outer average of the kernel `oQL` (the own update
+    divided by −lr). -/
+theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec} (ha : net.ins a = .fwd k e) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, (net.mlr k * ((∑ j, net.oQL k t
+        ((net.scaleLr (η n)).oRow k false e (t + 1) ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i))
+        ((net.scaleLr (η n)).oRow k false e (t + 1) ((net.scaleLr (η n)).aA T Ws j)
+          ((net.scaleLr (η n)).aZ T Ws j))) / n)) ^ 2) / n)
+      (∫ ξ, (net.mlr k * (net.scaleLr η₀).ownLim T k e t ((net.scaleLr η₀).oRow k false e (t + 1)
+        ((net.scaleLr η₀).uStar T ((net.scaleLr η₀).Ostar T) ξ)
+        ((net.scaleLr η₀).zStar T ((net.scaleLr η₀).Ostar T) ξ))) ^ 2 ∂(stdPi ((net.scaleLr η₀).K T))) := by
+  have hG := sgood_all (T := T) hreg hwf hη hΛ hΛ₀
+  have he := hreg.ins a
+  have hR := hwf a
+  rw [ha] at he hR
+  have hK : net.slot a (t + 1) < net.K T := slot_lt_K ht a
+  have hr : ∀ c, |c| ≤ Λ → ∀ u z : ℕ → ℝ, (net.scaleLr (net.rdLr T Λ (net.putLr T c z))).oRow k false e (t + 1) u
+      (net.putLr T c z) = (net.scaleLr c).oRow k false e (t + 1) u z :=
+    fun c hc u z => oRow_putLr hc u z hwf ht k false hR
+  have hr₀ : ∀ u z : ℕ → ℝ, (net.scaleLr η₀).oRow k false e (t + 1) u (net.putLr T η₀ z) =
+      (net.scaleLr η₀).oRow k false e (t + 1) u z := fun u z =>
+    oRow_congr (scaleLr_wf hwf η₀) k false hR (fun _ _ => rfl) fun i hi => putLr_lt (hi.trans hK)
+  have hClose := (rowsLLN_frz (T := T) (η₀ := η₀) hreg).outer_close_vec
+    (R := fun (d : Fin ((t + 1) * net.oP k + (t + 1) * net.oP k + 1)) u z =>
+      (net.scaleLr (net.rdLr T Λ z)).oRow k false e (t + 1) u z d)
+    (fun d => genPL_soRow hreg genPL_rdLr k false he (t + 1) d)
+    (fun d => SC_soRow hreg hwf hη hΛ hΛ₀ hG hK.le le_rfl k false he hR d) (oQL_regular hreg k t).1
+    (oQL_regular hreg k t).2
+  obtain ⟨L, hL⟩ := pl_coord_sq
+  have h := (rowsLLN_frz (T := T) (η₀ := η₀) hreg).avg_transfer_of_close (D := 1)
+    (q := fun _ u z => net.mlr k * (net.scaleLr η₀).ownLim T k e t ((net.scaleLr η₀).oRow k false e (t + 1) u z))
+    (fun _ => genPL_mul (genPL_const _) (genPL_ownLim (scaleLr_reg hreg η₀) k he t))
+    (X := fun n Ws i _ => net.mlr k * ((∑ j, net.oQL k t
+      ((net.scaleLr (η n)).oRow k false e (t + 1) ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i))
+      ((net.scaleLr (η n)).oRow k false e (t + 1) ((net.scaleLr (η n)).aA T Ws j)
+        ((net.scaleLr (η n)).aZ T Ws j))) / n))
+    (fun _ => close_of_eq ?_ ?_ (close_const_mul hClose (net.mlr k))) hL
+  · simpa only [hr₀] using h
+  · funext n Ws i
+    simp only [hr _ (hΛ n)]
+    rfl
+  · funext n Ws i
+    simp only [hr _ hΛ₀, hr₀]
+    rfl
+
+end Limits
+
 end Net
 
 end TensorEngine.Programs.AdamNet

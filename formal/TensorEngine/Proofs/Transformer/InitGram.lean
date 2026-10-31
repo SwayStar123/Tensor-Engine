@@ -102,28 +102,28 @@ lemma fwd_down {l : Fin c.L} (h : (tfNet c).ins b = .fwd (.down l) e) : ∃ p, b
   cases b
   case x l p => cases l using Fin.cases <;> ins_tac
   case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case dn l' p => exact ⟨p, by ins_tac; rw [h.1]⟩
+  case dn l' p => exact ⟨p, by simp_all [tfNet, ins]⟩
   all_goals ins_tac
 
 lemma fwd_o {l : Fin c.L} {h : Fin c.H} (hb : (tfNet c).ins b = .fwd (.o l h) e) : ∃ p, b = .o l h p := by
   cases b
   case x l p => cases l using Fin.cases <;> ins_tac
   case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case o l' h' p => exact ⟨p, by ins_tac; exact ⟨hb.1.1, hb.1.2⟩⟩
+  case o l' h' p => exact ⟨p, by simp_all [tfNet, ins]⟩
   all_goals ins_tac
 
 lemma fwd_v {l : Fin c.L} {h : Fin c.H} (hb : (tfNet c).ins b = .fwd (.v l h) e) : ∃ p, b = .v l h p := by
   cases b
   case x l p => cases l using Fin.cases <;> ins_tac
   case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case v l' h' p => exact ⟨p, by ins_tac; exact ⟨hb.1.1, hb.1.2⟩⟩
+  case v l' h' p => exact ⟨p, by simp_all [tfNet, ins]⟩
   all_goals ins_tac
 
 lemma fwd_up {l : Fin c.L} (h : (tfNet c).ins b = .fwd (.up l) e) : ∃ p, b = .hid l p := by
   cases b
   case x l p => cases l using Fin.cases <;> ins_tac
   case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case hid l' p => exact ⟨p, by ins_tac; rw [h.1]⟩
+  case hid l' p => exact ⟨p, by simp_all [tfNet, ins]⟩
   all_goals ins_tac
 
 /-- Every forward use comes before every transposed use. -/
@@ -162,7 +162,7 @@ omit hc in
 lemma row0_update {a : Tag c.L c.H c.S c.O} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
     (he : e.Reads fun b => b.rk < a.rk) (ζ : Fin ((tfNet c).K T) → ℝ) (x : ℝ) :
     row0 c T e (Function.update ζ ⟨(tfNet c).slot a 0, Net.slot_lt_K (Nat.zero_le T) a⟩ x) = row0 c T e ζ :=
-  Net.reR0_prefix tfNet_wf he fun j hj => Function.update_of_ne (fun h => by rw [h] at hj; exact lt_irrefl _ hj) _ _
+  Net.reR0_prefix tfNet_wf he fun _ hj => Function.update_of_ne (Fin.ne_of_val_ne hj.ne) _ _
 
 /-- **A first-in-time forward use is uncorrelated with every function of the rows below it** (rank < r ≤ the
     rank of every forward use of its matrix). -/
@@ -288,7 +288,7 @@ theorem pivot_v (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else
   refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfNet_wf (k := .v l h) (F := fun r => .v l h r)
     (G := fun r => .row (.a l r)) (fun _ => rfl) (fun b e hb => fwd_v hb) (fun i w hw => ?_) r
   have := pos_of_gram T (fun w => gram_x T hc hz htok l.castSucc w) (fun p => sN_pos hc.εN
-    (ms0 c T (.msx l.castSucc p))) i (w := w) (by rw [hw]; exact one_ne_zero)
+    (ms0 c T (.msx l.castSucc p))) i (w := w) (by simp [hw])
   simpa only [← row0_a] using this
 
 /-- **The pivots of the W_up uses are nonzero** (their inputs b_l are L²-independent). -/
@@ -299,7 +299,7 @@ theorem pivot_up (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 els
   refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfNet_wf (k := .up l) (F := fun r => .hid l r)
     (G := fun r => .row (.b l r)) (fun _ => rfl) (fun b e hb => fwd_up hb) (fun i w hw => ?_) r
   have := pos_of_gram T (fun w => gram_y T hc hz htok l w) (fun p => sN_pos hc.εN (ms0 c T (.msy l p))) i (w := w)
-    (by rw [hw]; exact one_ne_zero)
+    (by simp [hw])
   simpa only [← row0_b] using this
 
 end Gram

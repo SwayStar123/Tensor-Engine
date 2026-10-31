@@ -2,12 +2,16 @@
 
    * `gram_pos_of_corr`: Σ_pq E[L_p L_q] E[R_p R_q] > 0 as soon as L correlates with a unit-variance g and the
      correlation vector b = E[L g] gives E[(Σ_p b_p R_p)²] > 0 (E[LLᵀ] ⪰ b bᵀ, and E[LLᵀ] − b bᵀ, E[RRᵀ] are PSD).
-   * `integral_sq_pos_of_ne`: a pseudo-Lipschitz function nonzero somewhere has a positive Gaussian second moment.
+   * Gaussian second moments: positive for a pseudo-Lipschitz function that is not constant (`integral_sq_pos_of_ne`),
+     not decreased by an uncorrelated term (`integral_sq_le_add`).
    * GenX: `pivot_ne_of_span`: the limit pivot of a use is nonzero when its limit input is L²-far from the span of the
      inputs of the earlier uses of its class (Gram-Schmidt in L², `pivot_sq_eq`, `dir_mem_span`);
-     `integral_mul_zG_eq_zero`: a use whose class starts at or after slot m and has no earlier opposite-class use is
-     uncorrelated with every function of the coordinates below m (its G-var is Ẑ, `zG_decomp`).
-   * AdamNet: the limit input of a slot is its row function on the limit rows (`inpM_star`). -/
+     `integral_mul_zG_eq_zero`: a use with no earlier opposite-class use is a combination of its class's coordinates
+     (Ẑ, `zG_decomp`), so it is uncorrelated with every function that does not read them.
+   * AdamNet, step-0 uses of one matrix: the limit input of a slot is its row function (`inpM_star`); a forward use with
+     no earlier transposed use is uncorrelated with what the forward uses do not move (`integral_mul_use0`); a nonzero
+     combination of a nonconstant function of distinct G-vars of nonzero pivot moves (`exists_ne_sum_uStar`); pivots
+     from L² independence of the inputs (`pivot_use0_ne`). -/
 import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.Programs.General.X.MLinPivot
 
@@ -317,7 +321,7 @@ theorem integral_mul_use0 {b : Tag} {k : Mat} {e : RE Tag Vec} (hb : net.ins b =
       obtain ⟨a, e', rfl, -, ha⟩ := cls_use_below hs (hs.trans hK) (hm.trans (pMat_fwd T hb))
       rcases ha with ⟨ha, -⟩ | ⟨-, hat⟩
       · exact hupd a e' ha ζ x
-      · exact absurd (htr.symm.trans hat) (by rw [pTr_fwd hb]; simp)
+      · exact absurd (htr.symm.trans hat) (by simp [pTr_fwd hb])
     · exact hupd b e hb ζ x
 
 omit hreg hO in
@@ -348,7 +352,7 @@ theorem exists_ne_sum_uStar {ι : Type*} [Fintype ι] {s : ι → ℕ} (hs : Fun
     have hlt : s i < s i₀ := lt_of_le_of_ne hle fun h => hne (hs h)
     refine uStar_prefix (fun c hc => ?_) hlt
     show Function.update ζ j x c = ζ c
-    rw [Function.update_of_ne (fun h => by rw [h] at hc; exact lt_irrefl _ hc)]
+    rw [Function.update_of_ne (Fin.ne_of_val_ne hc.ne)]
   refine ⟨ζ', ζ, fun h => ?_⟩
   have hsub : ∑ i, d i * g (net.uStar T Of ζ' (s i)) - ∑ i, d i * g (net.uStar T Of ζ (s i))
       = d i₀ * (g y' - g y₀) := by
@@ -384,7 +388,7 @@ theorem pivot_use0_ne (hwf : net.WF) {k : Mat} {ι : Type*} [Fintype ι] {F : ι
       rcases ha with ⟨ha, -⟩ | ⟨-, hat⟩
       · obtain ⟨j, rfl⟩ := hcls a e' ha
         exact ⟨j, rfl⟩
-      · exact absurd (htr.symm.trans hat) (by rw [pTr_fwd (hF i)]; simp)
+      · exact absurd (htr.symm.trans hat) (by simp [pTr_fwd (hF i)])
     · exact ⟨i, rfl⟩
   refine pivot_ne_of_span (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi Of) hφ hK fun k' hk hc g hg => ?_
   obtain ⟨j, rfl⟩ := hmem hk hc
@@ -398,7 +402,9 @@ theorem pivot_use0_ne (hwf : net.WF) {k : Mat} {ι : Type*} [Fintype ι] {F : ι
         obtain ⟨s, hs, hcs, rfl⟩ := hf
         obtain ⟨j', rfl⟩ := hmem (hs.le.trans hk) (hcs.trans hc)
         refine ⟨Pi.single j' 1, ?_, ?_⟩
-        · have hne : j ≠ j' := fun h => by rw [h] at hs; exact lt_irrefl _ hs
+        · have hne : j ≠ j' := by
+            rintro rfl
+            exact lt_irrefl _ hs
           simp [hne]
         · rw [hx j']
           simp [Pi.single_apply]
