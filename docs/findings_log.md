@@ -9,19 +9,23 @@ Task 45 (`docs/formalization.md` "task 45"). At α = 1 the exponents need no coh
 relation: T SGD steps (decay included, single-matrix stack) and AdamW (two-matrix stack) keep the stream displacement,
 each block's own update × L and the depth sum bounded uniformly in n and L, and the init stream tends to the embedding
 as L → ∞ for every n. These certify exponents only: the constants and the SGD lr threshold are not numerically useful.
-At α = ½ the init stream's mean square has a joint limit (any order of n, L; two-matrix relu block) and an O(1) backward signal when log L = O(n), but the
-policy `DEPTH_COHERENCE` (the Lean predicate `PrefixSlack`) stays unproved for gradient histories.
+At α = ½ the init stream's mean square has a joint limit (any order of n, L; two-matrix relu block) and the backward
+signal is O(1) when log L = O(n), but the policy `DEPTH_COHERENCE` (the Lean predicate `PrefixSlack`) stays unproved
+for gradient histories.
 
-Measured on the shipped path (`experiments.prop_prefix`; α = ½, SGD and Adam with ε = 1e-4, P ∈ {1, 4}, T ≤ 8,
-rays n = L (L ≤ 256), n = 4L and n = 512 (L ≤ 128), n = 32 (L ≤ 512), n = 256 (L = 32–512, frozen embedding),
-≥ 3 seeds): seed means κ ≤ 1.6 and prefix constant ≤ 1.2 everywhere (single seeds reach 1.9). κ is not flat: on n = L with P = 1 it rises from 0.56–0.66 at L = 8 toward 1 (all-L slopes up to
-+0.18 ± 0.07, L ≥ 16 slopes ≤ +0.09 ± 0.06), and with a frozen embedding it rises to 1.48–1.56 at L = 128 (all-L
-slopes +0.08 to +0.12 ± 0.03) and then flattens (n = 256, L = 32–512: 1.46 → 1.53, +0.02 ± 0.02). Positive control:
-κ ≈ 0.22 L. The coupling that could break the policy is the backward-probe part of the Gaussian conditioning of B_l⁰
-on the history; its alignment with the stream change is at most of order L^-½ in these runs (|√L·cos(ζ_l, Δx_l)|
-≤ 0.9, noisy across seeds, often shrinking with L), i.e. O(c) per block, which keeps the sum O(1). The missing lemma is that drift budget for T ≥ 1. Conjecture (no theorem or
-experiment): breaking it needs a Θ(1)-lr group reading block Jacobians without a factor c, tied weights, T growing
-with L, or an atom of Adam's leading gradient at 0 as ε → 0. Evidence is ReLU, one loss family, n ≤ 512.
+Measured on the shipped path (`experiments.prop_prefix`; α = ½, SGD and Adam with ε = 1e-4, P ∈ {1, 4}, T ≤ 8, rays
+n = L (L ≤ 256), n = 4L and n = 512 (L ≤ 128), n = 32 (L ≤ 512), n = 256 (L ≤ 512), ≥ 3 seeds): seed means κ ≤ 1.6
+and prefix constant ≤ 1.2 everywhere (the prefix constant reaches 1.9 on single seeds). κ is not flat: on n = L with
+P = 1 it rises from 0.56–0.66 at L = 8 toward 1 (all-L slopes up to +0.18 ± 0.07, L ≥ 16 slopes ≤ +0.09 ± 0.06), and
+with a frozen embedding it rises to 1.48–1.56 at L = 128 (all-L slopes +0.08 to +0.12 ± 0.03) and then flattens
+(n = 256, L = 32–512: 1.46 → 1.53, +0.02 ± 0.02). Positive control: κ ≈ 0.22 L. The coupling that could break the
+policy is the backward-probe part of the Gaussian conditioning of B_l⁰ on the history. At n = 256 (P = 1, T = 8) the
+depth-averaged |cos(ζ_l, Δx_l)| between block l's init backward sensitivity and its stream change exceeds its
+random-direction null at every L, and √L × the excess falls from 0.16–0.30 at L = 16 to 0.06–0.14 at L = 128: the
+alignment decays at least like L^-½ (O(c) per block), which keeps the sum O(1). On n = L rays the statistic sits at its
+null and cannot resolve this. The missing lemma is that drift budget for T ≥ 1. Conjecture (no theorem or experiment):
+breaking it needs a Θ(1)-lr group reading block Jacobians without a factor c, tied weights, T growing with L, or an
+atom of Adam's leading gradient at 0 as ε → 0. Evidence is ReLU, one loss family, n ≤ 512.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

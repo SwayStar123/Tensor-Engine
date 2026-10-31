@@ -7,6 +7,7 @@ import torch
 from experiments.prop_prefix import (
     CONTROLS,
     STATS,
+    abs_cosine_null,
     build,
     input_readers,
     kappa,
@@ -38,15 +39,27 @@ def test_statistics_definitions_on_a_hand_built_case():
     Q = [vec(1, 0), vec(1, 0), vec(-1, 0)]
     own = [vec(1, 1), vec(0, 0), vec(0, 2)]
     dx = [vec(1, 0), vec(0, 1), vec(0, 0), vec(0, 3)]
-    zeta = [vec(1, 0), vec(1, 1), vec(5, 5)]
+    zeta = [vec(1, 0), vec(-1, -1), vec(5, 5)]
     s = summarize(Q, own, dx, zeta, 2)
     assert s["kQ"] == pytest.approx(1 / 3)                                  # |sum Q|^2 / sum |Q|^2 = 1 / 3
     assert s["pref"] == pytest.approx(6.0)                                  # L |sum_{l<=m} Q|^2 / sum |dx|^2: 3, 6, 1.5; the max
     assert s["disp"] == pytest.approx(math.sqrt(9 / 2))                     # max rms over all L + 1 states, the last included
     assert s["own_L"] == pytest.approx(3 * np.mean([1, 0, math.sqrt(2)]))
-    assert s["align"] == pytest.approx(math.sqrt(3) * np.mean([1, 1 / math.sqrt(2)]))   # dx_2 = 0 is skipped
+    assert s["align_abs"] == pytest.approx(math.sqrt(3) * np.mean([1, 1 / math.sqrt(2)]))   # |cos| = 1, 1/sqrt 2; dx_2 = 0 skipped
+    assert s["neg_frac"] == pytest.approx(0.5)                              # cos = 1, -1/sqrt 2 over the two counted layers
+    assert s["align_null"] == pytest.approx(math.sqrt(3) * 2 / math.pi)     # L = 3, dimension n P = 2: E|cos| = 2/pi
     assert kappa([vec(1, 2)] * 5) == pytest.approx(5)                       # parallel parts
     assert kappa([vec(1, 0, 0), vec(0, 2, 0), vec(0, 0, -3)]) == pytest.approx(1)    # orthogonal parts
+
+
+def test_abs_cosine_null_matches_exact_values_and_monte_carlo():
+    assert [abs_cosine_null(d) for d in (1, 2, 3)] == pytest.approx([1, 2 / math.pi, 1 / 2])
+    assert abs_cosine_null(10_000) == pytest.approx(math.sqrt(2 / (math.pi * 10_000)), rel=1e-4)
+    rng = np.random.default_rng(0)
+    for dim in (2, 3, 20):
+        a, b = rng.standard_normal((2, 2000, dim))
+        samples = np.abs((a * b).sum(1)) / (np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1))
+        assert abs(samples.mean() - abs_cosine_null(dim)) < 5 * samples.std(ddof=1) / math.sqrt(len(samples))
 
 
 def test_positive_control_grows_with_depth_and_the_nulls_do_not():
@@ -67,7 +80,7 @@ def test_report_runs_the_slope_path_over_three_depths(opt, capsys):
     assert [r["T"] for r in rows if r["type"] == "run"] == [1, 2] * 3
     for r in rows:
         if r["type"] == "run":
-            assert all(math.isfinite(r[k]) for k in STATS) and all(r[k] > 0 for k in STATS if k != "align")
+            assert all(math.isfinite(r[k]) for k in STATS) and all(r[k] > 0 for k in STATS if k != "neg_frac")
             assert r["kQ"] <= r["L"] + 1e-9                                  # Cauchy-Schwarz
     report(rows)
     out = capsys.readouterr().out

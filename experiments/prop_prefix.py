@@ -6,9 +6,11 @@
 Q_l = c[F_l^0(x_l^T) - F_l^0(x_l^0)] is the init block applied to the trained stream (alpha = 1/2 imposed, or the derived
 alpha = 1). kappa = |sum Q_l|^2 / sum |Q_l|^2; C = max_m L |sum_{l<=m} Q_l|^2 / sum_{l<=m} |x_l^T - x_l^0|^2 (prefix);
 disp = sup_l rms(x_l^T - x_l^0); own_L = L mean_l rms of the trained block minus the init block on the trained stream;
-align = sqrt(L) mean_l cos(zeta_l, x_l^T - x_l^0) with zeta_l = c J_l^0T g^0_{l+1} (the init block's VJP of the init
-backward signal at block l+1; layers with no stream change are skipped). Norms sum over coordinates and inputs (the
-Lean predicate's max over inputs agrees at P = 1).
+align_abs = sqrt(L) mean_l |cos(zeta_l, x_l^T - x_l^0)| with zeta_l = c J_l^0T g^0_{l+1} (the init block's VJP of the
+init backward signal at block l+1; layers with no stream change are skipped); neg_frac = fraction of those layers with
+cos < 0; align_null = sqrt(L) E|cos| of two independent uniform directions in dimension n P, the value align_abs takes
+without alignment (rays with n P << L cannot detect O(c) alignment). Norms sum over coordinates and inputs (the Lean
+predicate's max over inputs agrees at P = 1).
 Nulls (init only): N1 a random embedding perturbation propagated through the init network, N2 one fixed direction added
 at every layer; control P1 an input change at layer l aligned with block l's backward sensitivity: kappa grows linearly
 with L (a fixed fraction of L), the nulls stay O(1).
@@ -19,6 +21,7 @@ import argparse
 import copy
 import itertools
 import json
+import math
 import time
 from collections import defaultdict
 from functools import cache
@@ -39,7 +42,7 @@ D = torch.float64
 IN = 4
 ADAM_EPS = 1e-4                                                            # base Adam eps: an O(1) constant the engine leaves open
 OPTIMIZERS = {"sgd": SGD, "adam": ADAM}
-STATS = ("kQ", "pref", "disp", "own_L", "align")
+STATS = ("kQ", "pref", "disp", "own_L", "align_abs", "align_null", "neg_frac")
 CONTROLS = ("N1", "N2", "P1")
 ARM = ("alpha", "opt", "ray", "P", "lr", "frozen")
 
@@ -123,6 +126,11 @@ def cosine(a: torch.Tensor, b: torch.Tensor) -> float:
     return float((a * b).sum() / (a.norm() * b.norm()))
 
 
+def abs_cosine_null(dim: int) -> float:
+    """E|cos| of two independent uniform directions in R^dim: Gamma(dim/2) / (sqrt(pi) Gamma((dim+1)/2))."""
+    return math.exp(math.lgamma(dim / 2) - math.lgamma((dim + 1) / 2)) / math.sqrt(math.pi)
+
+
 def summarize(Q: list[torch.Tensor], own: list[torch.Tensor], dx: list[torch.Tensor], zeta: list[torch.Tensor],
               n: int) -> dict:
     """The statistics of the docstring: ``Q``, ``own``, ``zeta`` per block, ``dx`` per stream state (L + 1); ``n`` the width."""
@@ -132,9 +140,11 @@ def summarize(Q: list[torch.Tensor], own: list[torch.Tensor], dx: list[torch.Ten
         csum, dsum = csum + q, dsum + sq(d)
         if dsum > 0:
             pref = max(pref, L * sq(csum) / dsum)
-    moved = [cosine(z, d) for z, d in zip(zeta, dx) if sq(d) > 0]
+    moved = np.array([cosine(z, d) for z, d in zip(zeta, dx) if sq(d) > 0])
     return {"kQ": kappa(Q), "pref": pref, "disp": max((sq(d) / norm) ** .5 for d in dx),
-            "own_L": L * float(np.mean([(sq(o) / norm) ** .5 for o in own])), "align": L ** .5 * float(np.mean(moved))}
+            "own_L": L * float(np.mean([(sq(o) / norm) ** .5 for o in own])),
+            "align_abs": L ** .5 * float(np.abs(moved).mean()), "align_null": L ** .5 * abs_cosine_null(norm),
+            "neg_frac": float((moved < 0).mean())}
 
 
 def loss_of(out: list[torch.Tensor], y: torch.Tensor) -> torch.Tensor:
