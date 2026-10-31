@@ -10,7 +10,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive, lint, parameterize
 from tensor_engine.frontend import FrontendError, runtime_mask_reason, trace
 
 
@@ -23,6 +23,7 @@ class CorpusCase:
     layouts: dict[str, str]
     expected: str | None
     options: dict = field(default_factory=dict)       # extra `trace` arguments
+    lint: tuple[str, ...] | None = None               # expected `lint` finding kinds in order; None: not linted
 
 
 class _TokenOutput(nn.Module):
@@ -302,6 +303,10 @@ LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.
               "condition computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace "
               "with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
+ROPE_LINT = ("unchecked", "vanishing")       # the rope tables are module buffers a trace does not keep
+T5_LINT = ("dead",) * 5 + ("vanishing",)    # two bias tables with unread buckets, three tied-embedding aliases
+WHISPER_LINT = ("unchecked", "dead", "vanishing", "vanishing", "vanishing")   # fixed position table, tied proj_out
+
 # expected: None when the model traces, else the exact rejection
 CASES = (
     CorpusCase("hf_gpt2", "transformers", _gpt2, TOKEN_INPUT, {"tokens": "BT"}, None),
@@ -310,15 +315,18 @@ CASES = (
     CorpusCase("hf_llama", "transformers", _causal_lm("LlamaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_llama_padding_mask", "transformers", _padded(_causal_lm("LlamaConfig")), PADDED_TOKEN_INPUT,
                {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
-    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama(), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama(), TOKEN_INPUT, {"tokens": "BT"}, None,
+               lint=ROPE_LINT),
     CorpusCase("hf_llama3_rope_growing_head_dim", "transformers",
                _llama(rope_type="llama3", rope_theta=500000.0, factor=8.0, low_freq_factor=1.0, high_freq_factor=4.0,
-                      original_max_position_embeddings=4), TOKEN_INPUT, {"tokens": "BT"}, None),
+                      original_max_position_embeddings=4), TOKEN_INPUT, {"tokens": "BT"}, None,
+               lint=ROPE_LINT),
     CorpusCase("hf_yarn_rope_growing_head_dim", "transformers",
                _llama(rope_type="yarn", rope_theta=10000.0, factor=4.0, original_max_position_embeddings=2),
-               TOKEN_INPUT, {"tokens": "BT"}, None),
+               TOKEN_INPUT, {"tokens": "BT"}, None, lint=ROPE_LINT),
     CorpusCase("hf_linear_rope_growing_head_dim", "transformers",
-               _llama(rope_type="linear", rope_theta=10000.0, factor=2.0), TOKEN_INPUT, {"tokens": "BT"}, None),
+               _llama(rope_type="linear", rope_theta=10000.0, factor=2.0), TOKEN_INPUT, {"tokens": "BT"}, None,
+               lint=ROPE_LINT),
     CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_mistral_sliding", "transformers", _causal_lm("MistralConfig", sliding_window=2), TOKEN_INPUT,
@@ -330,17 +338,19 @@ CASES = (
                GROUPED_MM),
     CorpusCase("hf_mixtral_batched_mm", "transformers",
                _batched_mm(_causal_lm("MixtralConfig", num_hidden_layers=2, **MIXTRAL)), TOKEN_INPUT,
-               {"tokens": "BT"}, None),
+               {"tokens": "BT"}, None, lint=()),
     CorpusCase("hf_qwen3_moe", "transformers", _causal_lm("Qwen3MoeConfig", **QWEN3_MOE), TOKEN_INPUT,
                {"tokens": "BT"}, GROUPED_MM),
     CorpusCase("hf_qwen3_moe_batched_mm", "transformers",
                _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
-               {"tokens": "BT"}, None),
-    CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"}, None),
+               {"tokens": "BT"}, None, lint=()),
+    CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
+               None, lint=T5_LINT),
     CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
-               {"features": "BCT", "decoder_tokens": "BT"}, None),
+               {"features": "BCT", "decoder_tokens": "BT"}, None, lint=WHISPER_LINT),
     CorpusCase("hf_whisper_pretrained_table", "transformers", _whisper(False), SPEECH_INPUT,
-               {"features": "BCT", "decoder_tokens": "BT"}, None, {"pretrained": True}),
+               {"features": "BCT", "decoder_tokens": "BT"}, None, {"pretrained": True},
+               WHISPER_LINT),
     CorpusCase("hf_whisper_train", "transformers", _whisper(True), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
@@ -382,3 +392,5 @@ def test_community_model_corpus(case, record_property):
     assert case.expected is None
     rules = parameterize(derive(traced.graph), ADAM)
     assert set(rules) == set(traced.graph.params)
+    if case.lint is not None:
+        assert [finding.kind for finding in lint(traced)] == list(case.lint)
