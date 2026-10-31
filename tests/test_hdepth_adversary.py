@@ -45,16 +45,16 @@ def test_functional_adam_has_finite_outer_gradient_at_masked_coordinates():
     assert parameter.grad[1] == 1.000000000075
 
 
-def test_channel_recurrence_uses_all_three_channels():
+def test_channel_recurrence_uses_all_four_channels():
     w0 = torch.tensor([[1.0, 2.0], [-1.0, 0.5]], dtype=DTYPE)
     grown = torch.tensor([[0.2, -0.1], [0.3, 0.4]], dtype=DTYPE)
     delta = torch.tensor([[-0.4, 0.5], [0.1, -0.2]], dtype=DTYPE)
     value = torch.tensor([0.7, -1.2], dtype=DTYPE)
-    changes = tuple(torch.tensor(v, dtype=DTYPE) for v in ([0.1, 0.2], [-0.3, 0.4], [0.5, -0.6]))
+    changes = tuple(torch.tensor(v, dtype=DTYPE) for v in ([0.1, 0.2], [-0.3, 0.4], [0.5, -0.6], [0.25, 0.8]))
     actual = _linear_channels(w0, grown, delta, value, changes)
     expected = (delta @ value + delta @ changes[0] + grown @ changes[0],
                 w0 @ changes[1] + grown @ changes[1] + w0 @ changes[0],
-                w0 @ changes[2] + grown @ changes[2])
+                w0 @ (changes[2] + changes[3]), grown @ (changes[2] + changes[3]))
     for got, want in zip(actual, expected):
         torch.testing.assert_close(got, want)
 
@@ -66,9 +66,9 @@ def test_propagated_recurrence_advances_by_channel_sum():
     final = tuple((a + 0.03, b + 0.04) for a, b in previous)
     _, channels = _propagated_parts(initial, (initial, previous, final),
                                     torch.tensor([1.0, -0.5], dtype=DTYPE), cfg, return_channels=True)
-    expected = (((0.04756041820363114, 0.047560418203631105), (0.018973571091874142, 0.0), (0.0, 0.0)),
-                ((0.04968129362290543, 0.04968129362290538), (0.028790450244721377, 0.0),
-                 (0.008892393113764819, -0.0022230982784412047)))
+    expected = (((0.04756041820363114, 0.047560418203631105), (0.018973571091874142, 0.0), (0.0, 0.0), (0.0, 0.0)),
+                ((0.04968129362290543, 0.04968129362290538), (0.028790450244721377, 0.0), (0.011115491392206023, 0.0),
+                 (-0.002223098278441204, -0.0022230982784412047)))
     for block, wanted in zip(channels, expected):
         for actual, values in zip(block, wanted):
             torch.testing.assert_close(actual, torch.tensor(values, dtype=DTYPE), rtol=0, atol=1e-15)
@@ -91,14 +91,14 @@ def test_propagated_recurrence_crosses_relu_gates_in_both_directions():
         ga, gb, dwa, dwb = wap - wa0, wbp - wb0, waf - wap, wbf - wbp
         u = _norm(stream, cfg.norm_eps)
         du = _norm(stream + change, cfg.norm_eps) - u
-        da = (dwa @ u, wa0 @ torch.zeros_like(u), wa0 @ du + ga @ du)
+        da = (dwa @ u, wa0 @ torch.zeros_like(u), wa0 @ du, ga @ du)
         pre = wa0 @ u
         dh = tuple(torch.relu(pre + d) - torch.relu(pre) for d in da)
         block = (dwb @ torch.relu(pre) + dwb @ dh[0] + gb @ dh[0],
                  wb0 @ dh[1] + gb @ dh[1] + wb0 @ dh[0],
-                 wb0 @ dh[2] + gb @ dh[2])
+                 wb0 @ (dh[2] + dh[3]), gb @ (dh[2] + dh[3]))
         expected.append(block)
-        masks.extend((pre > 0, pre + da[0] > 0, pre + da[2] > 0))
+        masks.extend((pre > 0, pre + da[0] > 0, pre + da[2] + da[3] > 0))
         stream = stream + len(initial) ** -0.5 * (wb0 @ torch.relu(pre))
         change = change + len(initial) ** -0.5 * sum(block)
     assert any(torch.any(before & ~after) for before, after in zip(masks[::3], masks[1::3]))
