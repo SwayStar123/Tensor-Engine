@@ -67,46 +67,35 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      pretrained derivation on the adapter stack and a case where an override changes a rule;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
-   - remaining positivity lemmas that compose at init: the survey (`python tools/positivity_init_survey.py
-     --no-frontier --models deep_normalized_alpha_half,deep_normalized_logit`) has 0 blocked rows; the 45 + 65
-     normalized-residual rows are attained by `normalized_residual_forward_lower` (depth-uniform per draw, cross moment
-     at its width-limit value, width before depth: stated `init stream/branch orthogonality`), with its side conditions
-     derived per op (`positivity.STRUCTURAL`, `attainment.InitStructure`: nonzero renormalised inputs from the exact-zero
-     dataflow, a per-layer random flip source, a constant step). Open: a finite-width cross-moment bound; norm eps
-     dominance per op from the solved scales (stated today); structural conditions for a nonzero attention common
-     component and equal second moments of each concat-gradient slice (no surveyed init row needs them); concrete concat
-     backward slices are not in nondegeneracy reports; the full survey with the frontier (112 min) fails only on the
-     frontier MoE cases (deepseek_v4, deepseek_v41, kimi_k3, kimi_k3_residual under muon / dual / hyperp / moonlight),
-     whose derivations report degenerate router reads on the ray experts = 1, width = 1 (present before task 25). Retain the proved
-     upper-bound-only lerp decomposition term;
+   - init positivity: the survey (`python tools/positivity_init_survey.py --no-frontier --models
+     deep_normalized_alpha_half,deep_normalized_logit`) has 0 blocked rows (`normalized_residual_forward_lower`, stated
+     `init stream/branch orthogonality`). Open:
+     - a finite-width cross-moment bound; norm eps dominance per op from the solved scales (stated today);
+     - structural conditions for a nonzero attention common component and equal second moments of each concat-gradient
+       slice (no surveyed init row needs them); concat backward slices in nondegeneracy reports;
+     - the frontier survey (112 min) fails only on MoE router reads (deepseek_v4, deepseek_v41, kimi_k3,
+       kimi_k3_residual under muon / dual / hyperp / moonlight: ray experts = 1, before task 25);
+     - retain the proved upper-bound-only lerp decomposition term;
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
-   - coefficient certificates: 105 of 121 limiting coefficients (DeepTransformerSgd shipped) have kernel-checked
-     interval certificates under stated readings (`docs/done.md`): the kernel checks interval arithmetic of Python-built
-     expression trees, not that the number is the network's coefficient, and some lower enclosures are tiny (`mu[W_o]`
-     >= 7.8e-22, `mu[W_v]` >= 7.0e-21 under Adam, within 13x of the box minimum). `mu[W_v]` is read as the change of
-     the attend output at fixed probabilities: Θ(1) at some visible key, not at a given key (a per-key bound needs the
-     score-tail control below). Open, in both transformers: `mu[W_q]`, `mu[W_k]`, `mu[q_norm]`, `mu[k_norm]` (the
-     gradient of the attention probabilities is not read), `mu[ln_attn]`, `mu[embed]` (a gradient p_j u over the keys
-     plus a three-branch sum), and `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which
-     carries the stated grown-map attainment, P0.7.4). Next:
-     - W_q (gradient rank one in the query row's input): E|δ^q|² lower (`attention_query_backward_energy`), upper for
-       head_dim >= 3 (`attention_query_backward_energy_upper`) and E Σ|δ^q_c| lower (`attention_query_backward_abs`) are
-       proved over the executed chain under an explicit product law (dP iid Gaussian, independent of q and k; exact
-       only in the first layer). Not wired: every lower bound carries the deterministic softmax floor e^{-2B},
-       B = |f| d |γq γk| (about 1e14 loose at d = 64, e^{-2048} at the box corner), and the certificate language has no
-       exp atom. Missing: score-tail control (a d- and K-uniform bound on the softmax mass). When wired, restrict the
-       box to keys >= 2 and head_dim >= 3 for targets citing these claims;
-     - W_k (rank <= K): angle spread E‖P⊥_{k_j} q̂‖², a Σ_j dS_j² lower bound, a rank-K first-step bound
-       (`first_step_descent` (ii) with P = K), E|G| under the conditional law;
-     - q/k-norm gains: fixed-dimensional norm backward; ln_attn/embed: quantitative branch cancellation. One-key
-       centred-softmax rows are exactly zero and stay excluded;
-     - the optimizer-response probe (parked 2026-10-10, groundwork merged; `adam_feature_learning.md`, unverified):
-       a conditional second-moment claim under an explicit nondegenerate residual hypothesis, then changing inputs,
-       multiple queries and coupled training; calibrate checkpoint `f_hat` against its null on three seeds;
-     - the Adam readout brackets (`sigma[...]` readouts) still use g ψ(g) >= |g| - eps (`adam_step_lower`); Jensen's
-       E[g²/(|g|+eps)] >= (E|g|)²/(E|g|+eps) would remove their side conditions as the pairing claim did;
-     - certify the exact-GELU Adam readout for all base lr: `A(a,ρ) = -E[z (F(s - a F'(s)z/(|F'(s)z|+ρ)) - F(s))] > 0`
+   - coefficient certificates: 105 of 121 certified (`docs/done.md`); the kernel checks interval arithmetic of
+     Python-built trees, not that the number is the network's coefficient. Lower ends below 1e-20 are reported, not
+     hidden (a test pins the list): `mu[W_v]`, `mu[W_o]` of both transformers (ms(x̄) >= ms(x)/K at K = 2^16, squared
+     under SGD) and `mu[W_up]`, `mu[W_down]`, `mu[ln_mlp]` of the SGD one (η and the widths at opposite ends), each
+     the box's true minimum. `mu[W_v]` is Θ(1) at some visible key, not at a given one. Open, in both transformers:
+     - `mu[W_q]`: groundwork only (`attention_query_backward_*`: no certificate reads it); its softmax floor e^{-2B} is
+       ~1e14 loose at d = 64; next is an exp atom and score-tail control (softmax mass uniform in d and K), then box
+       keys >= 2, head_dim >= 3;
+     - `mu[W_k]`: angle spread E‖P⊥_{k_j} q̂‖², a Σ_j dS_j² lower bound, a rank-K first-step bound, E|G|;
+     - `mu[q_norm]`, `mu[k_norm]`: fixed-dimensional norm backward (behind the probabilities' gradient);
+     - `mu[ln_attn]`, `mu[embed]`: quantitative branch cancellation of a p_j u gradient and a three-branch sum
+       (one-key centred-softmax rows are exactly zero, excluded);
+     - `alpha[res_attn]`, `alpha[res_mlp]`: bind through the stream-change row (stated grown-map attainment, P0.7.4);
+     - the optimizer-response probe (parked 2026-10-10; `adam_feature_learning.md`, unverified): a conditional
+       second-moment claim under an explicit nondegenerate residual hypothesis, then changing inputs, multiple queries;
+     - the Adam readout brackets (`sigma[...]`) use g ψ(g) >= |g| - eps (`adam_step_lower`); Jensen's
+       E[g²/(|g|+eps)] >= (E|g|)²/(E|g|+eps) would remove their side conditions;
+   - certify the exact-GELU Adam readout for all base lr: `A(a,ρ) = -E[z (F(s - a F'(s)z/(|F'(s)z|+ρ)) - F(s))] > 0`
        for `a > 0`, `ρ ≥ 0` (ρ in z-units), `s ∼ N(0,σ²)`, `z ∼ N(0,1)` independent, `σ² > 0` from the certificate.
        The SGD reflection proof and the external 1/16 bracket do not give it (findings 2026-10-15 "A symmetric Adam
        shift does not by itself give the readout coefficient"). Missing lemma (conjectured, GELU and SiLU): a reflected

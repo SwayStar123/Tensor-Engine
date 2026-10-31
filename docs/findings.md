@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [The W_v update needs no softmax joint law for its mean square](findings_log.md#2026-10-30--the-w_v-update-needs-no-softmax-joint-law-for-its-mean-square)
+- [The SGD W_v update needs no softmax joint law for its mean square](findings_log.md#2026-10-30--the-sgd-w_v-update-needs-no-softmax-joint-law-for-its-mean-square)
 - [The W_q backward bound is only as good as the softmax floor](findings_log.md#2026-10-30--the-w_q-backward-bound-is-only-as-good-as-the-softmax-floor)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)

@@ -1,22 +1,11 @@
 # Done
-- **P0.3 coefficient certificates, task 25 (2026-10-30).** 79 of 92 → 105 of 121 certified (DeepTransformerSgd
-  shipped: 21/29).
-  - Adam step 1 pairs as ⟨G, U⟩ >= ‖G‖₁² / (‖G‖₁ + nnz ε) (`adam_first_step_pairing`, replacing the subtraction
-    bound): `mu[W_in]` (MlpAdam / Tanh / Gelu; their gap was interval decorrelation, not a sign change) and `mu[W_o]`
-    (a real gap: signal 2.3e-9 < ε = 1e-8 at a corner). Sums and square roots pull out shared positive factors; the
-    tightness sampler descends to box ends (largest slack 13); depth floors fell from 2^26 to 2^14.
-  - Attend's value backward is read: the W_v gradient is k u x̄ᵀ per probability row, K ms(x̄) >= ms(x) for
-    nonnegatively correlated inputs (`attention_value_weight_gradient`, `attention_average_energy`); `mu[W_v]` certified
-    as the attend output's change at fixed probabilities (Θ(1) at some visible key).
-  - SGD on a norm gain: change -η k² δ x̂², Jensen on x̂² (`gain_sgd_step`, stated `norm_gain_independence`):
-    `mu[ln_mlp]`, `mu[ln_f]` of the SGD transformer.
-  - `fresh_weight_conditioning` proves the product-space step behind fresh-weight backward sums; the stated
-    `conditional_weight_independence` is retired (the remaining premise is `gradient_independence`);
-    `fresh_weight_conditioning_sum` covers K fresh parts.
-  - `normalized_residual_forward_lower`: a depth-uniform per-draw bound on the nGPT stream under structurally derived
-    side conditions (inputs nonzero at init by the exact-zero dataflow); the 110 blocked init-survey rows of the two
-    normalized models are attained. A pretrained weight's grown forward rows cite their update-action gain.
-  - W_q groundwork: E|δ^q|² and E Σ|δ^q_c| lower bounds and an E|δ^q|² upper bound over the executed chain (not wired).
+- **P0.3 coefficient certificates, task 25 (2026-10-30).** 79 of 92 → 105 of 121 certified (DeepTransformerSgd: 21/29).
+  Adam step 1 pairs as ⟨G, U⟩ >= ‖G‖₁²/(‖G‖₁ + nnz ε) (`mu[W_in]` ×3, `mu[W_o]`); attend's value backward is read
+  (`mu[W_v]` as the attend output's change at fixed probabilities, Θ(1) at some visible key; the SGD case needs no
+  softmax joint law for its mean square, Adam's E|x̄| needs `attention_conditional_law`, ms(x̄)'s lower bound
+  `attended_input_correlation`); `gain_sgd_step` (norm gain, SGD); `fresh_weight_conditioning(_sum)` retires
+  `conditional_weight_independence`; `normalized_residual_forward_lower` attains the 110 blocked nGPT init rows.
+  W_q lower / upper bounds are groundwork no certificate reads.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

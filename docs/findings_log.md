@@ -3,19 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-30 — The W_v update needs no softmax joint law for its mean square
+## 2026-10-30 — The SGD W_v update needs no softmax joint law for its mean square
 
-With one loss position, the value cotangent is p_j u, so W_v's first-step gradient is k u x̄ᵀ per probability row
-(x̄ = Σ_j p_j x_j): rank one, like a dense layer's. K ms(x̄) >= ms(x) holds for any probabilities when the inputs at
-different keys have nonnegative normalised inner products (repeated tokens included), so only E|x̄| (Adam) needs a law
-for p given the inputs (stated `attention_conditional_law`). With the Cauchy–Schwarz Adam pairing, `mu[W_v]` and
-`mu[W_o]` certify; their remaining looseness was interval decorrelation of shared factors, not the readings.
+W_v's first-step gradient is k u x̄ᵀ per probability row (x̄ = Σ_j p_j x_j), rank one like a dense layer's, and
+K ms(x̄) >= ms(x) for any probabilities when inputs at different keys have nonnegative normalised inner products.
+That settles the SGD mean square (`mu[W_v]`, `mu[W_o]` certify, lower ends ~1e-27 at K = 2^16). Adam's E|x̄| needs the
+stated `attention_conditional_law`; ms(x̄)'s lower bound needs the stated `attended_input_correlation`.
 
 ## 2026-10-30 — The W_q backward bound is only as good as the softmax floor
 
-E|δ^q|² at init is bounded below over the executed chain (norm VJP ∘ contract ∘ softmax backward), but only through
-the deterministic floor p_j >= e^{-2B}/K, B = |f| d |γq γk|: about 1e14 below the true value at d = 64. Certifying
-`mu[W_q]` needs score-tail control (a d- and K-uniform bound on the softmax mass), not more algebra.
+E|δ^q|² at init is bounded below over the executed chain, but only through the floor p_j >= e^{-2B}/K,
+B = |f| d |γq γk|: ~1e14 below the true value at d = 64. `mu[W_q]` needs score-tail control (softmax mass uniform in d
+and K) and an exp atom.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
