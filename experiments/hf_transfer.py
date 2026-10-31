@@ -633,7 +633,7 @@ def code_version(repo: Path = Path(__file__).parent) -> dict:
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
 
 
-def _finite(x: float) -> float | None:
+def finite(x: float) -> float | None:
     return x if math.isfinite(x) else None
 
 
@@ -662,7 +662,7 @@ def train(p: Protocol, model: str, point: Point, source) -> dict:
             clipped += float(nn.utils.clip_grad_norm_(net.parameters(), CLIP)) > CLIP
         optimizer.step()
     if not blew_up:
-        val, test = _finite(evaluate(net, data.val)), _finite(evaluate(net, data.test))
+        val, test = finite(evaluate(net, data.val)), finite(evaluate(net, data.test))
     return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
             "log2_lr": point.k * LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": val, "test": test,
             "diverged": blew_up or val is None, "seconds": time.time() - start,
@@ -675,7 +675,7 @@ def run_path(out: Path, model: str, point: Point) -> Path:
     return out / "runs" / f"{model}_w{point.width}_d{point.depth}_{point.arm}_k{point.k}_s{point.seed}.json"
 
 
-def _init_worker():
+def init_worker():
     torch.set_num_threads(1)
 
 
@@ -800,20 +800,20 @@ def execute_diagnostic(pool, p: Protocol, out, source=None) -> None:
           "vit diagnostic", run_key)
 
 
-def _spawn_pool(workers: int) -> concurrent.futures.ProcessPoolExecutor:
+def spawn_pool(workers: int) -> concurrent.futures.ProcessPoolExecutor:
     return concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"),
-                                                  initializer=_init_worker)
+                                                  initializer=init_worker)
 
 
 def run_sweep(p: Protocol, model: str, sweep: str, out, workers: int = 4, source=None) -> None:
     """`execute_sweep` on a spawn pool of single-threaded workers."""
-    with _spawn_pool(workers) as pool:
+    with spawn_pool(workers) as pool:
         execute_sweep(pool, p, model, sweep, out, source)
 
 
 def run_diagnostic(p: Protocol, out, workers: int = 3, source=None) -> None:
     """`execute_diagnostic` on a spawn pool of single-threaded workers."""
-    with _spawn_pool(workers) as pool:
+    with spawn_pool(workers) as pool:
         execute_diagnostic(pool, p, out, source)
 
 

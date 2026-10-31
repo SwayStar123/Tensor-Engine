@@ -17,7 +17,7 @@ from tensor_engine import ADAM, Undetermined, derive, parameterize, trace
 from tensor_engine.model_zoo.hdit import HDiT
 
 DEFAULT_ROOT = "/workspace/data/cifar-10-batches-py"
-SPLIT_SEED, TEST_SEED = 2000, 1001
+SPLIT_SEED, TEST_SEED, TRACE_SEED = 2000, 1001, 0
 VAL_IMAGES, TEST_IMAGES = 2500, 2500
 IMAGE = 32
 
@@ -68,6 +68,11 @@ def train_batch(images: Images, rng: np.random.Generator, n: int):
     return diffusion_batch(x0, torch.Generator().manual_seed(int(rng.integers(1 << 31))))
 
 
+def step_batch(images: Images, seed: int, step: int, n: int):
+    """The training batch of ``step`` under ``seed``: a function of (seed, step) only, never of the init RNG."""
+    return train_batch(images, np.random.default_rng((seed, step)), n)
+
+
 def eval_batch(images: Images, split: str, n: int, seed: int):
     """A fixed batch of ``n`` distinct images of ``split`` ("val" or "test") and its noise, both from ``seed``."""
     x = getattr(images, split)
@@ -79,7 +84,8 @@ def loss_fn(output, eps):
     return F.mse_loss(output, eps)
 
 
-def build_hdit(width_outer, width_mid, depth_outer, depth_mid):
+def build_hdit(width_outer=BASES["width_outer"], width_mid=BASES["width_mid"], depth_outer=BASES["depth_outer"],
+               depth_mid=BASES["depth_mid"]):
     return HDiT(width_outer=width_outer, width_mid=width_mid, depth_outer=depth_outer, depth_mid=depth_mid)
 
 
@@ -88,7 +94,11 @@ def example(model):
 
 
 def trace_hdit(bases=BASES):
-    """The 4-axis trace: every base doubled along one axis at a time."""
+    """The trace with every base doubled along one axis at a time (axes left out of ``bases`` stay at their default).
+
+    Seeded: the engine's init std is the sample std of the base build, so every process must trace the same draw.
+    """
+    torch.manual_seed(TRACE_SEED)
     # check=False: HDiT's sliced-feature reshape has no executable rule yet (todo P0.10.1), so the graph check cannot run.
     return trace(build_hdit, example, None, LAYOUTS, axes={axis: (b, 2 * b) for axis, b in bases.items()},
                  check=False)
