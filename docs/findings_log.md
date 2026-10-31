@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — Routed members' own changes add as sqrt k; the routed change stays constant in k through the router's descent
+
+A matrix use whose output a route sums over its members (`support_over`) now splits its change by coherence: the
+coherent parts (an update's coherent action, SIGN_UPDATE_COHERENCE term 0; a part built through its init's transpose,
+PROPAGATION_SPLIT term 0; a grown map's coherent action) in "shared", the parts with mean zero given the inputs (its
+init's CLT action, a sign update's fluctuation) in "local". The route reads a member-private matrix use's local change
+as an uncorrelated sum (ROUTE_FORWARD's identity on the changes, √k), the rest aligned. Only a route reads the split
+(depth reads both channels aligned), so other uses keep their layout: splitting them would make the trained-network
+theorems (TrainedStack, ChannelGraph) decompose every real update into its Stein parts.
+Toy routed layer (D = P = 32, Adam step, member weights redrawn at fixed input / gradient / router: the coherent part is
+the exact conditional mean), k = 2 → 128 along granularity: the members' coherent and own parts both fall as k^-1/2
+(2.6e-3 → 3.2e-4, 5.7e-4 → 7.1e-5); E|Σ|² = |Σ E t|² + Σ Var t to 4 digits, Var(Σ)/Σ Var = 1.00. MoE block with the
+scores frozen (embed, ln, router): routed −0.48 ± 0.05, engine −1/2 (was 0); Muon −0.54 for the engine's 0 (a flat
+update has no coherent / fluctuation split: read aligned, open).
+The recorded design (2026-10-30) was half right: the weights' change Σ Δw_e v_e has a part coherent along the output
+gradient that does not shrink with k (the router's own descent: Δs_e correlates with ⟨g, v_e − u⟩, so
+(k/S) E[Δs_e (v_e − u)] ∝ g is Θ(1), with a constant ~ ρ D^-1/2), so the routed change stays k⁰ and the engine's 0 is
+right asymptotically. In the toy layer that part is flat from k = 2 to 128 (6.6e-6 → 8.5e-6; D = 8: 2.5e-5 → 2.4e-5)
+while its own part falls as k^-1/2; router-only local slopes in the MoE block flatten from −0.41 to about −0.25 by
+k = 64. The full block's −0.47 at k = 2-8 is pre-asymptotic (`route.MOE_EXPECTED`). Inherited (prop) changes stay
+aligned at the route: their part built through a member's transpose is not separated without a depth change.
+
 ## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
 
 Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8 blocks, experts 4-16, every other stack at

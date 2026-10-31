@@ -1,4 +1,8 @@
 # Done
+- **Task 37: routed members' own changes add as √k (2026-10-31).** A routed matrix use's change splits by channel
+  (coherent parts in "shared", mean-zero parts in "local"); `Route.delta` reads a member-private matrix use's local
+  change as an uncorrelated sum. The routed change stays k⁰ along granularity through the router's descent (pre-asymptotic in the
+  test, `route.MOE_EXPECTED`); scores frozen it conforms at −1/2 (findings 2026-10-31).
 - **Task 34: module conformance on both release models (2026-10-30).** `module_conformance` measures every quantity
   of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, every axis with its stacks at
   ≥ 2 blocks, every top-k selection (keymask, route: `torch_ops.select`) held through the step in both executors,

@@ -724,10 +724,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
          only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
          invariance so onset predicts the first block's zeros;
-       - `Route.delta` sums the k members' changes aligned (`_ROUTE_ALIGNED`); along granularity they add as √k
-         (`test_granularity_conformance` pins -0.47). Fix: aligned gain only for the members' shared (coherent) part,
-         √k for the rest, `max(w + coherent + k, w + whole + k/2)`; needs the SIGN / FLAT fluctuation terms routed to the
-         LOCAL channel and a built-part read of the route's values (check every LOCAL reader);
+       - `Route.delta` reads the members' own (local) changes as √k only for sign updates: a flat (Muon) update has no
+         coherent / fluctuation split (FLAT_UPDATE_ACTION is a row-space identity; heuristically term 0 fi - P_eff/2,
+         term 1 fi/2 with P_eff the gradient's rank), so Muon's routed change stays aligned (scores frozen: -0.54 for
+         0); inherited (prop) changes stay aligned at the route (their part built through a member's transpose needs a
+         prop split, a depth change; findings 2026-10-31);
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
          (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
        - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);
