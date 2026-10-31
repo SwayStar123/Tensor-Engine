@@ -140,11 +140,9 @@ lemma plx_idealZ : ∀ j, Plx fun v => net.idealZ Of (U v) (M v) j := by
     have he := hreg.ins a
     rcases hi : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
     · rw [hi] at he
-      simp only [hi]
       obtain ⟨L, hL⟩ := hO a k t
       exact AdamMlp.Plx.comp_vec hL fun c => net.genPL_oRow hreg k false he t _ m U _ hU hz
     · rw [hi] at he
-      simp only [hi]
       obtain ⟨L, hL⟩ := hO a k t
       exact AdamMlp.Plx.comp_vec hL fun c => net.genPL_oRow hreg k true he t _ m U _ hU hz
     · exact plx_const 0
