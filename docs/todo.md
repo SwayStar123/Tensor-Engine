@@ -362,13 +362,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
         training and the joint width-depth ray.
       - Joint width–depth ray (task 45, `docs/formalization.md` "task 45", findings 2026-10-31). Done: α = 1 upper
-        bounds for T SGD steps and AdamW on executed stacks, uniform in n and L; step-1 lower bounds given backward
+        bounds (exponents only) for T SGD steps and AdamW on executed stacks, uniform in n and L; step-1 lower bounds given
+        backward
         alignment; the α = ½ init limit and init backward bound; the depth-coherence policy as a Lean predicate
         (`PrefixSlack`) with its stability theorem; nGPT α = 1 transport. Open:
         - the α = 1 trained limit: missing `netDk_loo_L2` (backward leave-one-out in L², uniform in n), then the
           step-1 forward leave-one-out, Euler-vs-ODE and the width LLN of the zero-branch system;
-        - backward alignment at c₀ = O(1) (the lower bounds' θ; measured ≈ 0.98 at c₀ = 1–3): a probabilistic backward
-          analogue of `stream_min_ms`;
+        - backward alignment at c₀ = O(1) (the lower bounds' θ): a probabilistic backward analogue of `stream_min_ms`;
         - α = ½ for gradient histories: `PrefixSlack` of the prop channel for T ≥ 1 (the drift budget of its
           backward-probe part, O(c) per block) and the trained weighted-insertion lemma; α = ½ nGPT.
       - Open from T1:

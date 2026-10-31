@@ -1207,14 +1207,16 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
 ## L4 — task 45 (2026-10-31): the joint width–depth ray (`claims/depth_ray.py`; `Proofs/DepthRay/*.lean`)
 End goal: for the pre-norm stack under SGD and Adam at the engine's exponents, n, L → ∞ jointly, the T-step
 trajectory has a limit, each block's update moves the stream by Θ(1/L) and the depth sum is Θ(1), at α = 1 and ½.
-Each item is finite-width and uniform in n and L unless it says otherwise.
+Each item is finite-width and uniform in n and L unless it says otherwise. The α = 1 trained items certify exponents
+only: their constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not numerically useful.
 - [x] Engine tie: `depth_ray_sgd_exponents` (residual L^-α, hidden SGD lr L^(2α-1), tested against `derive_for`).
 - [x] α = 1, SGD, T steps, executed single-matrix stack with coupled decay: stream displacement and output O(1), each
   block's own update O(1/L) at its output and at x_L, depth sum O(1) (`prenorm_sgd_t_steps_alpha_one_rho`: the norm's
-  divisor ≥ ρ along training under an explicit lr + decay threshold; the √ε form is vacuous at realistic ε). The
+  divisor ≥ ρ along training under an explicit lr + decay threshold, itself not numerically useful). The
   hypothesis Σ_l‖W_l/√n‖ ≤ 9L holds with probability independent of L (`avg_opnorm_event`): no n–L relation.
-- [x] α = 1, Adam: the executed two-matrix `prenorm_mlp_stack` under AdamW, the same three bounds
-  (`prenorm_mlp_trained_alpha_one`, scales read from `Rules.PreNorm.ops`).
+- [x] α = 1, Adam: the executed two-matrix `prenorm_mlp_stack` under AdamW: displacement O(1), each block's own
+  update O(1/L) (measured at the init stream; its increment of the displacement is the trained-stream quantity), depth
+  sum O(1) (`prenorm_mlp_trained_alpha_one`, scales read from `Rules.PreNorm.ops`); constants per family of histories.
 - [x] α = 1, step 1, lower bounds: Θ(1/L) per block and an aligned Θ(1) depth sum given the backward alignment θ
   (`prenorm_one_step_lower_alpha_one`); θ is discharged only for c₀R̄B_d|γ|/ρ < log 2 (`_small`).
 - [x] α = 1, limit at init: x_l⁰ → u uniformly in l on every ray, L → ∞ suffices (`netX_init_limit_ray`; the engine's
@@ -1222,10 +1224,11 @@ Each item is finite-width and uniform in n and L unless it says otherwise.
   (`zero_branch_one_step`). Leave-two-out tools for the trained limit (`flip_sum_ms`, `hadamard_transpose`).
 - [ ] α = 1, the trained limit. Missing lemma `netDk_loo_L2`: E ms(δ_k(W) − δ_k(W with block m removed)) ≤ (C/L)² for
   the truncated init weights, uniformly in n. The pathwise sensitivity bound is false uniformly in n (act' differences
-  meet W_kᵀδ/√n on one coordinate: Θ(1) once n ≥ L²), so the bound must be in L² under the Gaussian law.
+  meet W_kᵀδ/√n on one coordinate: Θ(1) once n ≥ L², a sketch, not in Lean), so the bound must be in L² under the
+  Gaussian law.
 - [x] α = ½, init: ms(x_l) → q(l/L), q' = c₀²q/(2(q+ε)), for the engine's two-matrix relu block with a bound independent
-  of L, so n, L → ∞ in any order (`two_matrix_joint_ray`); the stream keeps its embedding scale on every ray
-  (`stream_min_ms`, both block types).
+  of L, so n, L → ∞ in any order (`two_matrix_joint_ray`; mean square, square blocks; resolving the ODE's excursion
+  c₀²/2 to δ = 0.1 needs n ≈ 10⁵); the stream keeps its embedding scale on every ray (`stream_min_ms`).
 - [x] α = ½, init backward: the executed `netDk` is O(1) uniformly in depth on rays with log L = O(n)
   (`init_backward_alpha_half`: Gaussian MGF, Fubini over causal blocks, a ½-net); discharges the BACK hypothesis of
   `oneStep_incoherent` at init.
@@ -1236,11 +1239,12 @@ Each item is finite-width and uniform in n and L unless it says otherwise.
   Gaussian-conditioning decomposition (the backward-probe part, O(c) per block, coherent) for T ≥ 1, equivalently a
   depth-graded vanishing-Ż bound; the trained weighted-insertion lemma for the suffix products. No counterexample
   (findings 2026-10-31).
-- [x] Normalised (nGPT) streams, α = 1: lr-linear transport, C·λ on the final stream and O(λ/L) per block
-  (`ngpt_mlp_transport`) under a small-lr condition and a branch lower bound at the init states, which holds at a
-  Gaussian init with probability ≥ 1 − L(2e^(−n/8) + (81e^(−8))^n) (`ngpt_mlp_transport_init`; square blocks: the
-  rectangular case needs a rectangular operator-norm tail). α = ½: open (projected init products, a coherent
-  perturbation budget).
+- [x] Normalised (nGPT) streams, α = 1: transport linear in the base lr λ, C·λ on the final stream and O(λ/L) per
+  block at the init stream, embedding frozen (`ngpt_mlp_transport`), under a small-lr condition and a branch lower
+  bound at the init states; the latter holds at a Gaussian init with probability ≥ 1 − L(2e^(−n/8) + (81e^(−8))^n)
+  (`ngpt_mlp_transport_init`; square blocks, the rectangular case needs a rectangular operator-norm tail). Exponents
+  only: C ≈ 2·10³ at the init constants, so the small-lr condition admits only tiny λ. α = ½: open (projected init
+  products, a coherent perturbation budget).
 
 
 ## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
