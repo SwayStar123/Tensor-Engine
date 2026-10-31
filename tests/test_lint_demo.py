@@ -8,7 +8,7 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 import pytest
 import torch
 
-from experiments.lint_demo import WIDTHS, causal_lm, traced
+from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
 from tensor_engine import ADAM, lint, linting
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
@@ -127,3 +127,38 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
             assert deviation(vector, True) > control, vector
         for p in vector:
             assert deviation(vector, per_layer, only=p) > control, (vector, p)
+
+
+def biases(name: str, parameter) -> tuple:
+    """(key bias, query bias) views of an attention parameter: HF's separate ones, timm's fused q, k, v thirds."""
+    if name.endswith("qkv.bias"):
+        query, key, _ = parameter.chunk(3)
+        return key, query
+    return (parameter if name.endswith("k_proj.bias") else None, parameter if name.endswith("q_proj.bias") else None)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["hf_vit", "timm_vit"])
+def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
+    """A random perturbation of every layer's key bias moves the float64 logits by at most 16 ulps relative: softmax
+    over keys is shift-invariant, but the shift q . b_k is added inside each score's dot product, so it cancels only up
+    to that sum's rounding (a few ulps of the O(1) scores). The query bias moves them at O(1)."""
+    require_pinned(PACKAGES[name.split("_")[0]])
+    torch.manual_seed(0)
+    model = CASES[name].build(WIDTHS[-1], 2).double().eval()
+    image = torch.randn(3, 3, 8, 8, dtype=torch.float64)
+
+    def change(slot: int) -> float:
+        state = {k: v.clone() for k, v in model.state_dict().items()}
+        with torch.no_grad():
+            before = model(image)
+            views = [biases(n, p)[slot] for n, p in model.named_parameters()]
+            assert sum(v is not None for v in views) == 2      # one per layer
+            for view in (v for v in views if v is not None):
+                view.add_(torch.randn_like(view))
+            after = model(image)
+        model.load_state_dict(state)
+        return ((after - before).abs().max() / before.abs().max()).item()
+
+    assert change(0) <= 16 * torch.finfo(torch.float64).eps
+    assert change(1) > 1e-6         # 10^10 ulps: a read bias is not rounding
