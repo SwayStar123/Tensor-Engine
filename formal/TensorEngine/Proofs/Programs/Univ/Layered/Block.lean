@@ -126,6 +126,72 @@ lemma block_lln (hμ : Std μ) {X : ∀ n, Ω n → Fin n → Fin B → ℝ} (hX
                 _ = n * C0 ^ 2 := by simp
           _ = C0 ^ 2 * (ε ^ 2 * n ^ 2) := by ring
 
+/-- **One block step.** See the module header. -/
+theorem block_step (hμ : Std μ) (hsub : SubG μ) {X : ∀ n, Ω n → Fin n → Fin B → ℝ} (hX : ∀ n, Measurable (X n))
+    {f : ∀ n, Ω n → Fin n → (Fin B → ℝ) → ℝ}
+    (hfm : ∀ n i, Measurable fun q : Ω n × (Fin B → ℝ) => f n q.1 i q.2) {C0 C1 C2 C3 : ℝ}
+    (hfd : ∀ n ω i, ContDiff ℝ 3 (f n ω i)) (h0 : ∀ n ω i s, |f n ω i s| ≤ C0)
+    (h1 : ∀ n ω i s, ‖fderiv ℝ (f n ω i) s‖ ≤ C1) (h2 : ∀ n ω i s, ‖iteratedFDeriv ℝ 2 (f n ω i) s‖ ≤ C2)
+    (h3 : ∀ n ω i s, ‖iteratedFDeriv ℝ 3 (f n ω i) s‖ ≤ C3) (Xs : Fin B → Fin B → ℝ)
+    (hgram : ∀ a d, CvP P (fun n ω => gram (X n ω) a d) (gram Xs a d))
+    (hcube : CvP P (fun n ω => ∑ j, ‖X n ω j‖ ^ 3) 0) {c : ℝ}
+    (hlim : CvP P (fun n ω => (∑ i, ∫ g, f n ω i (rowS Xs g) ∂stdPi B) / n) c) :
+    CvP (fun n => (blockLaw μ n).prod (P n))
+      (fun n q => (∑ i, f n q.2 i (rowS (X n q.2) (q.1 i))) / n) c := by
+  have := hμ.prob
+  obtain ⟨K0, hK0, hLind⟩ := lindeberg_sum B 0 hμ hsub
+  have : Nonempty (Ω 1) := nonempty_of_isProbabilityMeasure (P 1)
+  obtain ⟨ω₀⟩ := this
+  have hC3 : 0 ≤ C3 := (norm_nonneg _).trans (h3 1 ω₀ 0 0)
+  have hC2 : 0 ≤ C2 := (norm_nonneg _).trans (h2 1 ω₀ 0 0)
+  set E1 : ∀ n, Ω n → ℝ := fun n ω => (∑ i, ∫ w, f n ω i (rowS (X n ω) w) ∂rowLaw μ n) / n with hE1
+  set E2 : ∀ n, Ω n → ℝ := fun n ω => (∑ i, ∫ g, f n ω i (rowS (X n ω) g) ∂stdPi n) / n with hE2
+  set E3 : ∀ n, Ω n → ℝ := fun n ω => (∑ i, ∫ g, f n ω i (rowS Xs g) ∂stdPi B) / n with hE3
+  have t1 := block_lln P hμ hX hfm h0
+  -- Lindeberg: E1 - E2
+  have t2 : CvP P (fun n ω => E1 n ω - E2 n ω) 0 := by
+    have hZ : CvP P (fun n ω => K0 * C3 * ∑ j, ‖X n ω j‖ ^ 3) 0 := by
+      have := (CvP.const (μ := P) (K0 * C3)).mul hcube
+      simpa using this
+    refine CvP.of_abs_le hZ fun n ω => ?_
+    simp only [hE1, hE2]
+    rw [← sub_div, ← Finset.sum_sub_distrib]
+    refine abs_avg_le (by positivity) fun i => ?_
+    have := hLind (hfd n ω i) (C := C3) (fun u => by simpa using h3 n ω i u) n (X n ω)
+    simp only [pow_zero, mul_one] at this
+    exact this
+  -- Gaussian interpolation: E2 - E3
+  have t3 : CvP P (fun n ω => E2 n ω - E3 n ω) 0 := by
+    have hZ : CvP P (fun n ω => C2 / 2 * ∑ a, ∑ d, |gram (X n ω) a d - gram Xs a d|) 0 := by
+      have hsum : CvP P (fun n ω => ∑ a, ∑ d, |gram (X n ω) a d - gram Xs a d|) 0 := by
+        have := CvP.finset_sum (μ := P) Finset.univ (X := fun (a : Fin B) n ω => ∑ d, |gram (X n ω) a d - gram Xs a d|)
+          (a := fun _ => 0) fun a _ => by
+            have := CvP.finset_sum (μ := P) Finset.univ
+              (X := fun (d : Fin B) n ω => |gram (X n ω) a d - gram Xs a d|) (a := fun _ => 0) fun d _ => by
+                have := ((hgram a d).sub (CvP.const (μ := P) (gram Xs a d))).comp _ continuous_abs.continuousAt
+                simpa using this
+            simpa using this
+        simpa using this
+      have := (CvP.const (μ := P) (C2 / 2)).mul hsum
+      simpa using this
+    refine CvP.of_abs_le hZ fun n ω => ?_
+    simp only [hE2, hE3]
+    rw [← sub_div, ← Finset.sum_sub_distrib]
+    refine abs_avg_le (by positivity) fun i => ?_
+    exact gauss_gram_lip (X n ω) Xs ((hfd n ω i).of_le (by norm_num)) (C0 := C0) (C1 := C1) (C2 := C2)
+      (h0 n ω i) (h1 n ω i) fun x c a => (abs_hess_le c a x).trans (h2 n ω i x)
+  have t4 : CvP P (fun n ω => E3 n ω - c) 0 := by
+    have := hlim.sub (CvP.const (μ := P) c)
+    simpa using this
+  have t5 : CvP P (fun n ω => E1 n ω - c) 0 := by
+    have := (t2.add t3).add t4
+    rw [show (0 : ℝ) + 0 + 0 = 0 by norm_num] at this
+    exact CvP.congr (fun n ω => by ring) this
+  have t6 := (CvP.prod_snd (μ₁ := fun n => blockLaw μ n) t5).add t1
+  have := t6.add (CvP.const (μ := fun n => (blockLaw μ n).prod (P n)) c)
+  rw [show (0 : ℝ) + 0 + c = c by norm_num] at this
+  exact CvP.congr (fun n q => by simp only [hE1]; ring) this
+
 end Block
 
 end TensorEngine.Programs.Univ

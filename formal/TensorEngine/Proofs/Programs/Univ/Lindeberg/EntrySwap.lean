@@ -245,7 +245,7 @@ theorem lintegral_cubicInt_le (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) (hν : �
   calc _ ≤ ∫⁻ _ in Set.Ioc (0 : ℝ) 1, ENNReal.ofReal ((m 6 + C) / (2 * n)) :=
         setLIntegral_mono' measurableSet_Ioc fun θ hθ =>
           lintegral_cubic_le hcubic hn hF hν hρ κ ⟨hθ.1.le, hθ.2⟩
-    _ = _ := by simp [setLIntegral_const]
+    _ = _ := by simp
 
 /-- Swapping the law of entry κ from γ to μ (both standardised, in the class) changes `E F` by `O(n^{-5/2})`. -/
 theorem swap_step (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) {B : ℝ} (hB : ∀ W, |F W| ≤ B) {μ γ : Measure ℝ}
@@ -266,8 +266,8 @@ theorem swap_step (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) {B : ℝ} (hB : ∀ W
   have hint : ∀ (ρ : Measure ℝ) [IsProbabilityMeasure ρ],
       Integrable (fun W => ∫ x, F (Function.update W κ x) ∂ρ) (prodLaw ν) := fun ρ _ =>
     ((measurePreserving_update ν κ ρ).integrable_comp_of_integrable (hFi ρ)).integral_prod_left
-  have hG : ∀ ρ : Measure ℝ, Measurable fun W : Idx M n → ℝ =>
-      ∫⁻ x, cubicInt κ (spd [κ, κ, κ] F) (Function.update W κ x) ∂ρ := fun ρ =>
+  have hG : ∀ (ρ : Measure ℝ) [SFinite ρ], Measurable fun W : Idx M n → ℝ =>
+      ∫⁻ x, cubicInt κ (spd [κ, κ, κ] F) (Function.update W κ x) ∂ρ := fun ρ _ =>
     Measurable.lintegral_prod_right' (f := fun p : (Idx M n → ℝ) × ℝ =>
       cubicInt κ (spd [κ, κ, κ] F) (Function.update p.1 κ p.2))
       ((measurable_cubicInt hSc κ).comp measurable_update')
@@ -279,10 +279,11 @@ theorem swap_step (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) {B : ℝ} (hB : ∀ W
   have hK : 0 ≤ (m 6 + C) / (2 * (n ^ 2 * Real.sqrt n)) := by positivity
   rw [integral_update (hFi μ), integral_update (hFi γ), ← integral_sub (hint μ) (hint γ),
     ← ENNReal.ofReal_le_ofReal_iff hK]
+  have hnorm := norm_integral_le_lintegral_norm (μ := prodLaw ν)
+    (fun W => ∫ x, F (Function.update W κ x) ∂μ - ∫ x, F (Function.update W κ x) ∂γ)
   calc _ ≤ ENNReal.ofReal (∫⁻ W, ENNReal.ofReal ‖∫ x, F (Function.update W κ x) ∂μ
           - ∫ x, F (Function.update W κ x) ∂γ‖ ∂prodLaw ν).toReal :=
-        ENNReal.ofReal_le_ofReal (by simpa using norm_integral_le_lintegral_norm
-          fun W => ∫ x, F (Function.update W κ x) ∂μ - ∫ x, F (Function.update W κ x) ∂γ)
+        ENNReal.ofReal_le_ofReal (by simpa using hnorm)
     _ ≤ ∫⁻ W, ENNReal.ofReal ‖∫ x, F (Function.update W κ x) ∂μ - ∫ x, F (Function.update W κ x) ∂γ‖
           ∂prodLaw ν := ENNReal.ofReal_toReal_le
     _ ≤ ∫⁻ W, ENNReal.ofReal (1 / (2 * Real.sqrt n ^ 3))
@@ -302,7 +303,7 @@ theorem swap_step (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) {B : ℝ} (hB : ∀ W
       rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← ENNReal.ofReal_mul (by positivity)]
       congr 1
       field_simp
-      ring
+      rw [Real.sq_sqrt hn0.le]
 
 end Step
 

@@ -42,6 +42,8 @@ def coupled (W : Idx M n → ℝ) (m : Fin M) : Matrix (Fin n) (Fin n) ℝ :=
 def scaled (n : ℕ) (Os : Fin M → Matrix (Fin n) (Fin n) ℝ) : Idx M n → ℝ :=
   fun e => Real.sqrt n * Os e.1 e.2.1 e.2.2
 
+lemma haarMats_eq (M n : ℕ) : haarMats M n = (Measure.pi fun _ : Fin M => haarLaw n).map (scaled n) := rfl
+
 /-! ### Dependence and measurability -/
 
 variable {mat φ K}
@@ -190,7 +192,7 @@ theorem map_coupled (hL : Layered mat φ K) :
 /-- The program on the coupled family has the law of the program under `haarMats`. -/
 theorem haarMats_eq_map (hL : Layered mat φ K) :
     haarMats M n = (matsLaw M n).map fun W => scaled n (coupled mat σ φ K W) := by
-  rw [haarMats, ← map_coupled σ hφm hL]
+  rw [haarMats_eq, ← map_coupled σ hφm hL]
   exact Measure.map_map measurable_scaled (measurable_coupled σ hφm (mat := mat))
 
 end TensorEngine.Programs.Univ.Haar

@@ -45,9 +45,7 @@ theorem opNormBoundC_haarMats (M : ℕ) : Stab.OpNormBoundC M 1 fun n => haarMat
   refine tendsto_const_nhds.congr fun n => ?_
   beta_reduce
   have hS := (isClosed_opNormLe (n := n) w 1).measurableSet.compl
-  have hf : Measurable fun (Os : Fin M → Matrix (Fin n) (Fin n) ℝ) (e : Idx M n) =>
-      Real.sqrt n * Os e.1 e.2.1 e.2.2 := measurable_scaled
-  rw [haarMats, Measure.map_apply hf hS, eq_comm]
+  rw [haarMats_eq, Measure.map_apply measurable_scaled hS, eq_comm]
   refine measure_mono_null (fun Os hOs hw => hOs (opNormLe_scaled hw)) ?_
   rw [show {Os : Fin M → Matrix (Fin n) (Fin n) ℝ | Os w ∈ Matrix.orthogonalGroup (Fin n) ℝ}ᶜ
       = Function.eval w ⁻¹' (Matrix.orthogonalGroup (Fin n) ℝ : Set _)ᶜ from rfl,
@@ -73,9 +71,10 @@ abbrev witG (Ws : Idx 1 n → ℝ) : Fin n → Fin 2 → ℝ := gvarsT witMat wi
 lemma witG_one (Ws : Idx 1 n → ℝ) (j : Fin n) :
     witG Ws j 1 = ∑ i, (∑ l, Ws (0, i, l) / Real.sqrt n) * (Ws (0, i, j) / Real.sqrt n) := by
   simp only [witG, gvarsT, Fin.snoc, witPhi, witTr]
-  simp
-  trace_state
-  sorry
+  simp only [Fin.isValue, Fin.val_one, lt_self_iff_false, ↓reduceDIte, decide_true, ite_true, one_ne_zero,
+    cast_eq, Ops.linearT_apply, Ops.linear_apply, decide_eq_true_eq, ite_false, one_div, blk, witMat, div_eq_mul_inv,
+    sum_mul]
+  exact sum_congr rfl fun i _ => sum_congr rfl fun l _ => by ring
 
 /-- **Haar half.** On √n·O with O orthogonal, g¹ = OᵀO 1 = 1, so ms(g¹) = 1 at every width n ≥ 1. -/
 theorem ms_witness_scaled (hn : 0 < n) {O : Matrix (Fin n) (Fin n) ℝ}
@@ -100,16 +99,16 @@ theorem ms_witness_haar (hn : 0 < n) : ∀ᵐ Ws ∂haarMats 1 n, ms (fun j => w
     · exact measurable_const
     · exact measurable_pi_apply _
   have hm : MeasurableSet {Ws : Idx 1 n → ℝ | ms (fun j => witG Ws j 1) = 1} := by
-    have := measurable_gvarsT witMat witTr (fun _ => 1) hφm (n := n) 2
+    have := measurable_gvarsT (mat := witMat) (tr := witTr) (σ := fun _ => 1) hφm (n := n) 2
     refine measurableSet_eq_fun ?_ measurable_const
     exact (Finset.measurable_sum _ fun j _ =>
       ((measurable_pi_apply 1).comp ((measurable_pi_apply j).comp this)).pow_const 2).div_const _
-  rw [haarMats, ae_map_iff measurable_scaled.aemeasurable hm]
+  rw [haarMats_eq, ae_map_iff measurable_scaled.aemeasurable hm]
   have hmarg : ∀ᵐ Os ∂Measure.pi (fun _ : Fin 1 => haarLaw n), Os 0 ∈ Matrix.orthogonalGroup (Fin n) ℝ :=
     (measurePreserving_eval (fun _ : Fin 1 => haarLaw n) 0).quasiMeasurePreserving.ae
       (haarLaw_mem_orthogonalGroup_ae n)
   filter_upwards [hmarg] with Os hOs
-  have : (fun (e : Idx 1 n) => Real.sqrt n * Os e.1 e.2.1 e.2.2) = scaled n fun _ => Os 0 := by
+  have : scaled n Os = scaled n fun _ => Os 0 := by
     funext e
     simp [scaled, Subsingleton.elim e.1 0]
   rw [Set.mem_ofPred_eq, this]
@@ -134,7 +133,7 @@ lemma phiT_witness (ξ : Fin 2 → ℝ) :
   have ha : ∫ ξ, inp (fun _ => 1) witPhi 1 1 (phiT witMat (fun _ => 1) witPhi 1
       (thetaStar witMat witTr (fun _ => 1) witPhi 1) ξ) ^ 2 ∂stdPi 1 = 1 := by
     simp_rw [h0]
-    simp [inp, witPhi, integral_coord_mul]
+    simpa [inp, witPhi, sq] using integral_coord_mul 1 0 0
   have hb1 : ∫ ξ, partOut witMat 1 (phiT witMat (fun _ => 1) witPhi 1 (thetaStar witMat witTr (fun _ => 1) witPhi 1) ξ)
       * inp (fun _ => 1) witPhi 1 1 (phiT witMat (fun _ => 1) witPhi 1
         (thetaStar witMat witTr (fun _ => 1) witPhi 1) ξ) ∂stdPi 1 = 1 := by
@@ -146,26 +145,33 @@ lemma phiT_witness (ξ : Fin 2 → ℝ) :
   have hpi : partIn witMat (fun _ => 1) witPhi 1 (phiT witMat (fun _ => 1) witPhi 1
       (thetaStar witMat witTr (fun _ => 1) witPhi 1) (Fin.init ξ)) = 1 := by
     simp [partIn, inp, witPhi]
-  rw [show (1 : Fin 2) = Fin.last 1 from rfl, phiT, Fin.snoc_last, thetaStar, Fin.init_snoc, Fin.snoc_last]
+  rw [show (1 : Fin 2) = Fin.last 1 from rfl, phiT]
+  beta_reduce
+  rw [Fin.snoc_last, thetaStar, Fin.init_snoc, Fin.snoc_last]
   simp only [witTr, decide_true, ite_true]
   rw [ha, hb1, hb2, hpi, Real.sqrt_one]
-  simp [Fin.last]
   ring
 
 /-- **Gaussian half.** Under iid N(0, 1) weights, ms(g¹) → 2 in probability. -/
 theorem ms_witness_gauss (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n => matsLaw 1 n {Ws | ε ≤ |ms (fun j => witG Ws j 1) - 2|}) atTop (𝓝 0) := by
   have hFB : FwdThenBwd witMat witTr 2 := fun s k hs hk _ => by
-    interval_cases k
-    interval_cases s
+    obtain rfl : k = 1 := by omega
+    obtain rfl : s = 0 := by omega
     simp
   have h := netsorT_master_free witMat witTr (fun _ => 1) witPhi pseudoLipschitz_witPhi 2 hFB
     (fun u => u 1 ^ 2) _ _ (pseudoLipschitz_coord 1).sq ε hε
   have hlim : ∫ ξ, (phiT witMat (fun _ => 1) witPhi 2 (thetaStar witMat witTr (fun _ => 1) witPhi 2) ξ 1) ^ 2
       ∂stdPi 2 = 2 := by
+    have h1 : Integrable (fun ξ : Fin 2 → ℝ => ξ 1 ^ 2) (stdPi 2) := by
+      rw [← stdG_fin]
+      simpa [sq] using (memLp_coord (A := Fin 2) 1).integrable_mul (memLp_coord 1)
+    have h2 : Integrable (fun ξ : Fin 2 → ℝ => 2 * ξ 1) (stdPi 2) := by
+      rw [← stdG_fin]
+      exact ((memLp_coord (A := Fin 2) 1).integrable one_le_two).const_mul 2
     simp_rw [phiT_witness, add_sq, mul_one, one_pow]
-    rw [integral_add (integral_add ..), integral_const_mul]
-    sorry
+    rw [integral_add (h1.add h2) (integrable_const 1), integral_add h1 h2, integral_const_mul, integral_coord]
+    simpa [sq] using integral_coord_mul 2 1 1
   rw [hlim] at h
   exact h
 
