@@ -638,8 +638,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
-    The trace runs under `_fixed_rng`: the base build's init std is the user's base constant (`init_` scales it), so it
-    is read from the same draw in every process.
+    The trace runs under `_fixed_rng` (torch's RNGs only): `init_` scales each parameter's init std in the base build,
+    the only channel to the user's base constant (init is code in ``build``), read as the sample std of one seed-0 draw
+    (relative error about 1/sqrt(2 numel)), the same in every process.
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
