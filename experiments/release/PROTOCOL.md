@@ -45,7 +45,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 | arm | init | per-group lr / eps / wd / betas | tuned |
 |---|---|---|---|
 | **SP** | every ≥2-D weight N(0, 0.02) (Llama) / N(0, 0.006) (DeepSeek, V3 report); other parameters as constructed | one lr; AdamW β (0.9, 0.95), ε 1e-8, wd 0.1 on ≥2-D weights; grad clip 1.0 | lr at every size |
-| **μP** | TP5 Table 3 (Adam), base-width form (`docs/papers/tp5.md`); width-scaled dims found by comparing parameter shapes of two builds (as the `mup` package does); width only | as SP; hidden and output lr ÷ ñ; output init var ÷ ñ (ñ = width / base width) | lr on the proxy only |
+| **μP** | TP5 Table 3 (Adam), base-width form (`docs/papers/tp5.md`); width-scaled dims found by comparing parameter shapes of two builds (as the `mup` package does); width only | as SP; hidden and output lr ÷ ñ; against SP's constant std, hidden init var ÷ ñ and output ÷ ñ² (ñ = width / base width) | lr on the proxy only |
 | **Engine** | `trace` → `derive_for(…, ADAM)` → `parameterize(…, ADAM, MultiplierFree(), training=TrainingScale.weak_force())`; `Traced.init_` and `Traced.param_groups` (ratios: width, experts, depth, batch, tokens) into `torch.optim.AdamW` | engine per group; base β (0.9, 0.95), ε 1e-8, wd 0.1 at the reference (proxy) point; no clipping (the theory is silent on it) | base lr on the proxy only |
 
 - Every arm uses the same schedule: linear warmup over 2% of steps, then cosine to 10% of peak.
@@ -312,5 +312,5 @@ array element when any trainer exits with the checkpoint code.
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
 - 2026-10-31, before any stage ran: the μP arm's code is corrected to its registered definition (TP5 Table 3,
   base-width form). Against the constant-std SP init, hidden init variance ÷ ñ and output ÷ ñ²; the code had kept
-  hidden constant and divided the output variance by ñ only. The arm row's "output init var ÷ ñ" reads against TP5's
-  1/fan_in SP init.
+  hidden constant and divided the output variance by ñ only. The arm row said "output init var ÷ ñ", which is Table 3
+  only against TP5's 1/fan_in SP; it now states both factors against the constant-std SP.
