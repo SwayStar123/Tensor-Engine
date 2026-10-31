@@ -40,17 +40,7 @@ def batch(split, rng, evaluating):
     return s[:, :-1], s[:, 1:]
 
 
-def group_of(name: str, matrix: bool) -> str:
-    if name in ("embed", "pos_embed"):
-        return "embed"
-    if name == "unembed":
-        return "head"
-    if name == "logit_scale":
-        return "logit_scale"
-    return "hidden" if matrix else "vector"
-
-
-def train(preset: str, width: float, lr: float, seed: int, steps: int, split, multipliers=None,
+def train(preset: str, width: float, lr: float, seed: int, steps: int, split,
           logit_scale: bool = False, zero_embed: bool = False, embed_std: float | None = None) -> float:
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream, logit_scale=logit_scale, modern=True)
@@ -62,9 +52,6 @@ def train(preset: str, width: float, lr: float, seed: int, steps: int, split, mu
                        base_std={"embed": embed_std} if embed_std else None,
                        seq_len=SEQ - 1 if geometry.unit else None).cuda()
     groups = param_groups(model, lr, 1e-12, optimizer=geometry.optimizer)
-    for g in groups:
-        name = g["name"].rsplit("__", 1)[0]
-        g["lr"] *= (multipliers or {}).get(group_of(name, graph.params[name].is_matrix), 1.0)
     opt = EngineOptimizer(groups)
     rng = np.random.default_rng(seed)
     warmup = max(1, steps // 20)
@@ -92,8 +79,6 @@ def main():
     ap.add_argument("--seeds", type=int, default=2)
     ap.add_argument("--steps", type=int, default=488)
     ap.add_argument("--logit-scale", action="store_true", help="learned per-vocab logit scale (nGPT's s_z)")
-    ap.add_argument("--group-sweep", default="", help="groups to sweep at each preset's best lr, e.g. head,hidden")
-    ap.add_argument("--log2-mults", default="-6,-4,-2,0,2")
     ap.add_argument("--zero-embed", action="store_true", help="zero-initialised token embedding (derived as such)")
     ap.add_argument("--embed-std", type=float, default=None, help="base init std of the token embedding (e.g. 1e-4)")
     args = ap.parse_args()
@@ -112,17 +97,6 @@ def main():
             fit = "edge" if any(f is None for f in fits) else f"2^{np.median(fits):.2f}"
             print(f"{preset:10s} {int(BASE['d_model'] * w):<7d}  " + "  ".join(f"{v:7.4f}" for v in row) +
                   f"   {np.nanmin(row):.4f} ({fit})  {time.time() - t0:.0f}s", flush=True)
-            best = lrs[int(np.nanargmin(row))]
-            ks = [float(k) for k in args.log2_mults.split(",")]
-            for group in filter(None, args.group_sweep.split(",")):
-                sweep = np.array([losses[lrs.index(best)] if k == 0 else
-                                  [train(preset, w, 2 ** best, s, args.steps, split, {group: 2 ** k}, args.logit_scale,
-                                         args.zero_embed)
-                                   for s in range(args.seeds)] for k in ks])
-                fits = [fit_optimum(ks, sweep[:, s]) for s in range(args.seeds)]
-                fit = "edge" if any(f is None for f in fits) else f"2^{np.median(fits):+.2f}"
-                print(f"  {group:12s} x2^k, k={ks}: " + "  ".join(f"{np.median(r):.4f}" for r in sweep) + f"   {fit}",
-                      flush=True)
 
 
 if __name__ == "__main__":
