@@ -13,7 +13,9 @@ import TensorEngine.Proofs.ProgramsAS.Exec
 
 namespace TensorEngine
 
-theorem as_rate_ideals_identity_holds : as_rate_ideals_identity := ProgramsAS.as_rate_ideals
+theorem as_rate_ideals_identity_holds : as_rate_ideals_identity :=
+  ⟨ProgramsAS.rateIdeal_probRate, ProgramsAS.rateIdeal_summableRate, ProgramsAS.rateIdeal_invSqRate,
+    fun _ hI _ h1 => ⟨fun ⟨_, hC, h⟩ => hI.of_inv_sq h1 hC h, hI.null⟩⟩
 
 theorem as_coupling_identity_holds : as_coupling_identity :=
   ⟨fun _ _ _ hX _ _ P W hW hlaw => ProgramsAS.ae_tendsto_of_summable hX P W hW hlaw,
@@ -26,7 +28,13 @@ theorem netsor_moment_master_rate_identity_holds : netsor_moment_master_rate_ide
   ProgramsAS.netsor_moment_master_rate
 
 theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_identity :=
-  ProgramsAS.netsor_rank_stability_rate
+  fun mat tr σ φ ψ hφ hψ K =>
+    ⟨Iff.rfl, fun _ hI =>
+      ⟨ProgramsAS.rankStableI_of_nonDegenerate mat tr σ,
+        ProgramsAS.rankStableI_of_degMomentFree mat tr σ hI hφ hψ,
+        fun hMF => ProgramsAS.rankStableI_of_degMomentFree mat tr σ hI hφ hψ
+          (Programs.GenX.degMomentFree_of_momentFree mat tr σ φ ψ hMF K),
+        ProgramsAS.rankStableG_of_rankStableI mat tr σ hI⟩⟩
 
 theorem netsor_mlp_sgd_step_rate_identity_holds : netsor_mlp_sgd_step_rate_identity :=
   ProgramsAS.netsor_mlp_sgd_step_rate

@@ -1,7 +1,6 @@
-/- Rank stability with rate (`netsor_rank_stability_rate`): `RankStableI ProbRate` is `RankStableG`; non-degeneracy
+/- Rank stability with rate: `RankStableI ProbRate` is `RankStableG`; non-degeneracy
    and degenerate-use moment-freeness give `RankStableI I` for every rate ideal (the pivot events are empty, hence
    in I by `RateIdeal.zero`), and `RankStableI I` gives `RankStableG` (rate ideals are null). -/
-import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.ProgramsAS.Ideal
 
@@ -33,14 +32,5 @@ lemma rankStableI_of_degMomentFree (hI : RateIdeal I) (hφ : JointPL φ) (hψ : 
 lemma rankStableG_of_rankStableI (hI : RateIdeal I) {K : ℕ} (h : RankStableI I mat tr σ φ ψ K) :
     RankStableG mat tr σ φ ψ K :=
   fun u j huj hjK hm h0 => hI.null (h u j huj hjK hm h0)
-
-/-- Rank stability with rate. -/
-theorem netsor_rank_stability_rate : netsor_rank_stability_rate_identity :=
-  fun mat tr σ φ ψ hφ hψ K =>
-    ⟨Iff.rfl, fun _ hI =>
-      ⟨rankStableI_of_nonDegenerate mat tr σ,
-        rankStableI_of_degMomentFree mat tr σ hI hφ hψ,
-        fun hMF => rankStableI_of_degMomentFree mat tr σ hI hφ hψ (degMomentFree_of_momentFree mat tr σ φ ψ hMF K),
-        rankStableG_of_rankStableI mat tr σ hI⟩⟩
 
 end TensorEngine.ProgramsAS

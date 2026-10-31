@@ -1,7 +1,6 @@
-/- The three rate ideals `ProbRate`, `SummableRate`, `InvSqRate` (`as_rate_ideals`) and the closure lemmas the
+/- The three rate ideals `ProbRate`, `SummableRate`, `InvSqRate` and the closure lemmas the
    rate-ideal version of the in-probability proof uses (zero, domination, finite sums, C/n² bounds). -/
 import Mathlib.Analysis.PSeries
-import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.ProgramsAS.Defs
 
 open MeasureTheory Filter Topology
@@ -145,9 +144,5 @@ end RateIdeal
 theorem invSq_summable {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) : InvSqRate a → SummableRate a := by
   rintro ⟨C, hC, h⟩
   exact rateIdeal_summableRate.of_inv_sq h1 hC h
-
-theorem as_rate_ideals : as_rate_ideals_identity :=
-  ⟨rateIdeal_probRate, rateIdeal_summableRate, rateIdeal_invSqRate,
-    fun _ hI _ h1 => ⟨fun ⟨_, hC, h⟩ => hI.of_inv_sq h1 hC h, hI.null⟩⟩
 
 end TensorEngine.ProgramsAS
