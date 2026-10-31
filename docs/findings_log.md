@@ -12,7 +12,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   the Check. A first rework that exempted uses by structure was unsound: with a zero-init readout, the gradient on the
   input projection is Theta(1) by Stein while the engine reads n^-1/2, and it went unstated. Now each backward claim's
   `regime` (and a grown part's alignment) is reported for the trained parameters whose gradients pass through it
-  (`provenance.backward_regimes`). Derived exponents are unchanged.
+  (`provenance.backward_regimes`); the aligned training readings (scan, mix, routed members) are alignment
+  assumptions too and are stated in both modes. Derived exponents are unchanged.
 - **Unmasked softmax shift invariance is an identity**, now proved (`key_position_null`), not assumed.
 - **The Newton-Schulz band holds from t = 1/500** (was 7/2500), below the linear crossover a^-K ~ 2.06e-3; Muon's
   saturated branch needs a Theta(1) fraction of directions above it, not all (a square Gaussian gradient has ~1% below
