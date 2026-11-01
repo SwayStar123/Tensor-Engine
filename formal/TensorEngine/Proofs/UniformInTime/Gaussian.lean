@@ -290,6 +290,121 @@ theorem gaussian_fourth_average_bad_le (hn : 0 < n) (C : Fin n → Fin n → ℝ
         div_le_div_of_nonneg_right hvar (by norm_num)
       _ = _ := by ring
 
+lemma gaussian_square_mean : (∫ v : ℝ, v ^ 2 ∂gaussianReal 0 1) = 1 := by
+  have hh := variance_eq_sub (memLp_id_gaussianReal (μ := 0) (v := 1) 2)
+  simpa only [variance_id_gaussianReal, NNReal.coe_one, Pi.pow_apply, id_eq,
+    integral_id_gaussianReal, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, sub_zero] using hh.symm
+
+lemma gaussian_square_variance : Var[fun v : ℝ => v ^ 2; gaussianReal 0 1] = 2 := by
+  rw [variance_eq_sub (gaussian_pow_memLp 1 2)]
+  simp only [Pi.pow_apply, ← pow_mul, (gaussian_moments 1).1, gaussian_square_mean]
+  norm_num
+
+
+private lemma gaussianDot_square_memLp (c : Fin n → ℝ) :
+    MemLp (fun a => gaussianDot c a ^ 2) 2 (stdPi n) := by
+  apply (memLp_two_iff_integrable_sq (by fun_prop)).mpr
+  simpa only [← pow_mul] using gaussianDot_pow_integrable c 4
+
+private lemma gaussianDot_square_mean (c : Fin n → ℝ) :
+    (∫ a, gaussianDot c a ^ 2 ∂stdPi n) = ∑ i, c i ^ 2 := by
+  have hv : ((∑ i, c i ^ 2).toNNReal : ℝ) = ∑ i, c i ^ 2 :=
+    Real.coe_toNNReal _ (by positivity)
+  have he := variance_eq_sub
+    (memLp_id_gaussianReal (μ := 0) (v := (∑ i, c i ^ 2).toNNReal) 2)
+  simp only [variance_id_gaussianReal, integral_id_gaussianReal, Pi.pow_apply, id_eq,
+    zero_pow (by norm_num : (2 : ℕ) ≠ 0), sub_zero, hv] at he
+  rw [← Stab.map_sum_gaussian c] at he
+  rw [integral_map (show Measurable (fun w : Fin n → ℝ => ∑ k, w k * c k) by fun_prop).aemeasurable
+    (by fun_prop)] at he
+  exact he.symm
+
+private lemma gaussianDot_square_covariance (c d : Fin n → ℝ) :
+    cov[fun a => gaussianDot c a ^ 2, fun a => gaussianDot d a ^ 2; stdPi n] =
+      2 * (∑ i, c i * d i) ^ 2 := by
+  have hplus (a : Fin n → ℝ) : gaussianDot (c + d) a = gaussianDot c a + gaussianDot d a := by
+    simp [gaussianDot, mul_add, Finset.sum_add_distrib]
+  have hminus (a : Fin n → ℝ) : gaussianDot (c - d) a = gaussianDot c a - gaussianDot d a := by
+    simp [gaussianDot, mul_sub, Finset.sum_sub_distrib]
+  have hpoly (a : Fin n → ℝ) :
+      gaussianDot (c + d) a ^ 4 + gaussianDot (c - d) a ^ 4 -
+        2 * gaussianDot c a ^ 4 - 2 * gaussianDot d a ^ 4 =
+          12 * (gaussianDot c a ^ 2 * gaussianDot d a ^ 2) := by
+    rw [hplus, hminus]
+    ring
+  have hi := congrArg (fun f : (Fin n → ℝ) → ℝ => ∫ a, f a ∂stdPi n) (funext hpoly)
+  have hL : Integrable (fun a => gaussianDot (c + d) a ^ 4 + gaussianDot (c - d) a ^ 4 -
+      2 * gaussianDot c a ^ 4) (stdPi n) :=
+    ((gaussianDot_pow_integrable (c + d) 4).add (gaussianDot_pow_integrable (c - d) 4)).sub
+      ((gaussianDot_pow_integrable c 4).const_mul 2)
+  have hA : Integrable (fun a => gaussianDot (c + d) a ^ 4 + gaussianDot (c - d) a ^ 4) (stdPi n) :=
+    (gaussianDot_pow_integrable (c + d) 4).add (gaussianDot_pow_integrable (c - d) 4)
+  rw [integral_sub hL ((gaussianDot_pow_integrable d 4).const_mul 2),
+    integral_sub hA ((gaussianDot_pow_integrable c 4).const_mul 2),
+    integral_add (gaussianDot_pow_integrable (c + d) 4) (gaussianDot_pow_integrable (c - d) 4)] at hi
+  simp only [integral_const_mul, (gaussianDot_moments _).1] at hi
+  have hp : (∑ i, (c + d) i ^ 2) = (∑ i, c i ^ 2) + 2 * (∑ i, c i * d i) + ∑ i, d i ^ 2 := by
+    simp only [Finset.mul_sum, ← Finset.sum_add_distrib, Pi.add_apply]
+    apply Finset.sum_congr rfl
+    intro i _
+    ring
+  have hm : (∑ i, (c - d) i ^ 2) = (∑ i, c i ^ 2) - 2 * (∑ i, c i * d i) + ∑ i, d i ^ 2 := by
+    simp only [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib, Pi.sub_apply]
+    apply Finset.sum_congr rfl
+    intro i _
+    ring
+  rw [hp, hm] at hi
+  rw [covariance_eq_sub (gaussianDot_square_memLp c) (gaussianDot_square_memLp d),
+    gaussianDot_square_mean, gaussianDot_square_mean]
+  simp only [Pi.mul_apply]
+  linear_combination -hi / 12
+
+/-- A bounded covariance operator gives a quantitative lower-tail estimate for Gaussian quadratic energy. -/
+theorem gaussian_square_average_bad_le (hn : 0 < n) (C : Fin n → Fin n → ℝ)
+    (hC : ∀ v : Fin n → ℝ, (∑ i, (∑ j, C j i * v j) ^ 2) ≤ 64 * ∑ j, v j ^ 2)
+    {δ : ℝ} (hδ : 0 < δ) :
+    stdPi n {a | δ ≤ |(∑ j, gaussianDot (C j) a ^ 2) / n - (∑ j, ∑ i, C j i ^ 2) / n|} ≤
+      ENNReal.ofReal (8192 / (n * δ ^ 2)) := by
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hd (j : Fin n) : (∑ i, C j i ^ 2) ≤ 64 := by
+    simpa [Pi.single_apply, mul_ite] using hC (Pi.single j 1)
+  have hs : (∑ j, ∑ k, (∑ i, C j i * C k i) ^ 2) ≤ 64 ^ 2 * n := by
+    rw [covariance_square_sum]
+    calc
+      _ ≤ ∑ l, 64 * ∑ j, C j l ^ 2 := by
+        rw [Finset.sum_comm]
+        exact Finset.sum_le_sum fun l _ => hC (fun j => C j l)
+      _ = 64 * ∑ j, ∑ l, C j l ^ 2 := by rw [← Finset.mul_sum, Finset.sum_comm]
+      _ ≤ 64 * ∑ _ : Fin n, (64 : ℝ) :=
+        mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun j _ => hd j) (by norm_num)
+      _ = _ := by
+        simp
+        ring
+  let F (a : Fin n → ℝ) := (∑ j, gaussianDot (C j) a ^ 2) / n
+  have hmem : MemLp F 2 (stdPi n) := by
+    simpa only [F, div_eq_mul_inv] using
+      (memLp_finsetSum Finset.univ (fun j _ => gaussianDot_square_memLp (C j))).mul_const (n : ℝ)⁻¹
+  have hmean : (∫ a, F a ∂stdPi n) = (∑ j, ∑ i, C j i ^ 2) / n := by
+    dsimp [F]
+    rw [integral_div, integral_finsetSum _ (fun j _ => gaussianDot_pow_integrable (C j) 2)]
+    simp only [gaussianDot_square_mean]
+  have hvar : Var[F; stdPi n] ≤ 8192 / n := by
+    change Var[fun a => (∑ j, gaussianDot (C j) a ^ 2) * (n : ℝ)⁻¹; stdPi n] ≤ _
+    rw [variance_mul_const, variance_fun_sum (fun j => gaussianDot_square_memLp (C j))]
+    simp only [gaussianDot_square_covariance, ← Finset.mul_sum]
+    calc
+      _ ≤ (2 * (64 ^ 2 * n)) * (n : ℝ)⁻¹ ^ 2 := by gcongr
+      _ = _ := by
+        field_simp
+        ring
+  have hb := meas_ge_le_variance_div_sq hmem hδ
+  rw [hmean] at hb
+  exact hb.trans (ENNReal.ofReal_le_ofReal (by
+    calc
+      _ ≤ (8192 / n) / δ ^ 2 := div_le_div_of_nonneg_right hvar (sq_nonneg _)
+      _ = _ := by ring))
+
+
 end
 
 end TensorEngine.UniformInTime.Tanh

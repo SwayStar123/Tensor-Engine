@@ -127,7 +127,7 @@ private lemma empirical_remainder (a₀ d R : Fin n → ℝ) {L τ : ℝ} (hL : 
       dsimp [T] at *
       linarith
 
-/-- The signed gradient step has the source's exact three coordinate updates. -/
+/-- The signed gradient step updates the input, hidden matrix, and readout coordinates. -/
 theorem signed_step_coordinates (hn : 0 < n) (θ : State n) (s : ℝ) :
     (∀ i, u (θ + s • G θ) i = u θ i + s * c θ i) ∧
     (∀ i j, A (θ + s • G θ) i j = A θ i j + s * (p θ i * x θ j / n)) ∧
@@ -296,7 +296,7 @@ private lemma signed_preactivation_alignment (hn : 0 < n) (θ : State n) {s : �
   rw [hlast]
   exact add_nonneg hpos (mul_nonneg hcross (sq_nonneg _))
 
-/-- A readout tail suffices for the signed executed-step secant estimate (1.12). -/
+/-- A readout tail bounds the signed output secant above and below. -/
 theorem signed_step_secant (hn : 0 < n) (θ : State n) (s B M C L τ k : ℝ)
     (hs : s ≠ 0) (hB : ‖A θ‖ ≤ B) (hM : norm₂ (a θ) ≤ M)
     (hk : 0 < k) (hq : k ≤ norm₂ (z θ) ^ 2) (hC : M * (B ^ 2 + 1) ≤ C)
@@ -439,16 +439,6 @@ theorem cubic_invariant {Q q f s I : ℝ} (hQ : 0 ≤ Q) (hq : 0 ≤ q)
   have h3 : 0 ≤ Q * s ^ 3 * I ^ 3 := by positivity
   nlinarith only [h1, h2, h3]
 
-/-- The cubic invariant applies to the existing concrete gradient step. -/
-theorem readout_cubic_step (hn : 0 < n) (θ : State n) (s I : ℝ)
-    (hf : 0 < out θ) (hs : 0 ≤ s)
-    (hsec : out (θ + s • G θ) = out θ + s * I)
-    (hI : 2 / 3 * norm₂ (z θ) ^ 2 ≤ I) :
-    norm₂ (a (θ + s • G θ)) ^ 2 / out (θ + s • G θ) ^ 3 ≤
-      norm₂ (a θ) ^ 2 / out θ ^ 3 := by
-  rw [readout_energy_step hn, hsec]
-  exact cubic_invariant (sq_nonneg _) (sq_nonneg _) hf hs (output_sq_le θ) hI
-
 /-- Accumulated scalar steps bound every executed readout coordinate displacement. -/
 theorem readout_displacement (hn : 0 < n) (η y : ℝ) (w : Weights n) (t : ℕ) (i : Fin n) :
     |a (coordinates (run η y w t)) i - a (coordinates w) i| ≤
@@ -493,7 +483,7 @@ private lemma exp_tail_point {v v₀ S L₀ : ℝ} (hS : 0 ≤ S) (hL : S ≤ L�
     exact Real.exp_le_exp.mpr (by linarith)
   linarith
 
-/-- The source's exponential initialization moment controls a displaced readout tail. -/
+/-- An exponential initialization moment controls a displaced readout tail. -/
 theorem readout_tail {v v₀ : Fin n → ℝ} {S L₀ : ℝ}
     (hS : 0 ≤ S) (hL : S ≤ L₀) (hd : ∀ i, |v i - v₀ i| ≤ S)
     (hm : (∑ i, Real.exp (v₀ i ^ 2 / 8)) / n ≤ 2) :
@@ -732,7 +722,7 @@ lemma post_anchor_bounds {Q q f : ℝ} (hq : 0 ≤ q) (hf : 0 < f) (hf1 : f ≤ 
     norm_num at hc hle ⊢
     nlinarith
 
-/-- Initialization assumptions for the net-compatible order-one execution estimates. -/
+/-- Initialization bounds for all-time execution with targets of magnitude at most one. -/
 structure OrderOneEvent (θ₀ : State n) : Prop where
   operator : ‖A θ₀‖ ≤ 8
   readout : norm₂ (a θ₀) ≤ 5 / 4
@@ -798,7 +788,7 @@ private lemma order_one_tail_constant :
   linarith
 
 set_option exponentiation.threshold 2048 in
-/-- Net-compatible global bounds give a positive secant and prevent executed overshoot. -/
+/-- Global state bounds give a positive output secant and prevent executed overshoot. -/
 theorem order_one_trajectory_secant (hn : 0 < n) (η y : ℝ) (w : Weights n) (t : ℕ)
     (hη : 0 < η) (hηmax : η ≤ (2 ^ 960 : ℝ)⁻¹)
     (hm : (∑ i, Real.exp (a (coordinates w) i ^ 2 / 8)) / n ≤ 2)
@@ -884,7 +874,7 @@ theorem order_one_trajectory_secant (hn : 0 < n) (η y : ℝ) (w : Weights n) (t
   linarith
 
 set_option exponentiation.threshold 2048 in
-/-- Net-compatible current-state bounds imply next-step residual contraction. -/
+/-- Current-state bounds imply next-step residual contraction. -/
 theorem order_one_trajectory_step (hn : 0 < n) (η y : ℝ) (w : Weights n) (t : ℕ)
     (hη : 0 < η) (hηmax : η ≤ (2 ^ 960 : ℝ)⁻¹)
     (hm : (∑ i, Real.exp (a (coordinates w) i ^ 2 / 8)) / n ≤ 2)

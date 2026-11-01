@@ -297,9 +297,9 @@ def fixedLimit (η y : ℝ) (t : ℕ) : ℝ :=
         (tPsi Real.tanh D (fun f => f - y) η t) (tK t) (outIdx t t)) ξ)
     ∂(stdPi (outIdx t t))
 
-/-- The conclusion of tExec_out_limit_free at T = t transfers to the common executed weight law. -/
-theorem fixed_time_transport (η y : ℝ) (t : ℕ)
-    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (tK t + 1) n {Ws | ε ≤
+/-- Every finite execution horizon has its deterministic Gaussian program limit in probability. -/
+def FixedTimeLimits (η y : ℝ) : Prop :=
+  ∀ t : ℕ, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (tK t + 1) n {Ws | ε ≤
       |netOut Real.tanh (tState Real.tanh D (fun f => f - y) η t Ws t).2.1
         (tState Real.tanh D (fun f => f - y) η t Ws t).1
         (tState Real.tanh D (fun f => f - y) η t Ws t).2.2 ![1, 0]
@@ -311,7 +311,11 @@ theorem fixed_time_transport (η y : ℝ) (t : ℕ)
             (outIdx t t) (thetaStarG (tMat t) (tTr t) (fun _ => 1)
               (tPhi Real.tanh D (fun f => f - y) η t)
               (tPsi Real.tanh D (fun f => f - y) η t) (tK t) (outIdx t t)) ξ)
-          ∂(stdPi (outIdx t t))|}) atTop (𝓝 0)) :
+          ∂(stdPi (outIdx t t))|}) atTop (𝓝 0)
+
+/-- The conclusion of tExec_out_limit_free at T = t transfers to the common executed weight law. -/
+theorem fixed_time_transport (η y : ℝ) (t : ℕ)
+    (h : FixedTimeLimits η y) :
     CvP weightsLaw (fun _n w => netOut Real.tanh (run η y w t).W
       (run η y w t).U (run η y w t).v input) (fixedLimit η y t) := by
   apply cvp_of_measurePreserving (fun n => matsLaw (tK t + 1) n) weightsLaw
@@ -319,7 +323,7 @@ theorem fixed_time_transport (η y : ℝ) (t : ℕ)
     (fun n w => netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input)
     (fun n => (measurable_out n).comp (measurable_run η y t n)) (fixedLimit η y t)
   intro ε hε
-  simpa only [CvP, tState_eq_run, fixedLimit, input] using h ε hε
+  simpa only [CvP, tState_eq_run, fixedLimit, input] using h t ε hε
 
 end
 

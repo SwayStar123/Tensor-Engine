@@ -10,6 +10,30 @@ namespace TensorEngine.UniformInTime.Tanh
 
 noncomputable section
 
+/-- Five failed predicates bound the failure of any event implied by their conjunction. -/
+lemma measure_five_failures_le {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (P₁ P₂ P₃ P₄ P₅ E : Ω → Prop)
+    (hE : ∀ ω, P₁ ω ∧ P₂ ω ∧ P₃ ω ∧ P₄ ω ∧ P₅ ω → E ω) :
+    μ {ω | ¬ E ω} ≤ μ {ω | ¬ P₁ ω} + μ {ω | ¬ P₂ ω} + μ {ω | ¬ P₃ ω} +
+      μ {ω | ¬ P₄ ω} + μ {ω | ¬ P₅ ω} := by
+  have hs : {ω | ¬ E ω} ⊆
+      ((({ω | ¬ P₁ ω} ∪ {ω | ¬ P₂ ω}) ∪ {ω | ¬ P₃ ω}) ∪ {ω | ¬ P₄ ω}) ∪ {ω | ¬ P₅ ω} := by
+    intro ω hω
+    by_contra hh
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_not] at hh
+    exact hω (hE ω ⟨hh.1.1.1.1, hh.1.1.1.2, hh.1.1.2, hh.1.2, hh.2⟩)
+  apply (measure_mono hs).trans
+  exact (measure_union_le _ _).trans
+    (add_le_add ((measure_union_le _ _).trans
+      (add_le_add ((measure_union_le _ _).trans
+        (add_le_add (measure_union_le _ _) le_rfl)) le_rfl)) le_rfl)
+
+/-- A fixed real constant divided by the width tends to zero as an extended nonnegative real. -/
+lemma tendsto_ofReal_div_width (c : ℝ) :
+    Tendsto (fun n : ℕ => ENNReal.ofReal (c / n)) atTop (𝓝 0) := by
+  simpa only [ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
+    ((tendsto_const_nhds (x := c)).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
+
 /-- Stability's quadratic bound is exactly the Euclidean operator norm bound. -/
 theorem opNormLe_iff_norm_le (M : Matrix (Fin n) (Fin n) ℝ) {C : ℝ} (hC : 0 ≤ C) :
     Stab.OpNormLe M C ↔ ‖M‖ ≤ C := by
@@ -34,7 +58,7 @@ theorem opNormLe_iff_norm_le (M : Matrix (Fin n) (Fin n) ℝ) {C : ℝ} (hC : 0 
     rw [EuclideanSpace.real_norm_sq_eq, mul_pow, EuclideanSpace.real_norm_sq_eq] at hs
     exact hs
 
-private lemma measurable_operator (n : ℕ) :
+lemma measurable_operator (n : ℕ) :
     Measurable (fun w : Weights n => ‖A (coordinates w)‖) := by
   let L : (Fin n → Fin n → ℝ) →ₗ[ℝ]
       (EuclideanSpace ℝ (Fin n) →L[ℝ] EuclideanSpace ℝ (Fin n)) :=
@@ -73,16 +97,16 @@ theorem operator_bad_tendsto :
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hp
     (fun _ => zero_le) operator_bad_le
 
-private abbrev Samples (n : ℕ) :=
+abbrev Samples (n : ℕ) :=
   (Fin n → ℝ) × ((Fin n × Fin n → ℝ) × (Fin n → ℝ))
 
-private def samplesLaw (n : ℕ) : Measure (Samples n) :=
+def samplesLaw (n : ℕ) : Measure (Samples n) :=
   (stdPi n).prod ((stdG (Fin n × Fin n)).prod (stdPi n))
 
-private def samplesSeed (p : Samples n) : Seed n → ℝ :=
+def samplesSeed (p : Samples n) : Seed n → ℝ :=
   Sum.elim p.1 (Sum.elim p.2.1 p.2.2)
 
-private lemma samplesLaw_map (n : ℕ) : (samplesLaw n).map samplesSeed = stdG (Seed n) := by
+lemma samplesLaw_map (n : ℕ) : (samplesLaw n).map samplesSeed = stdG (Seed n) := by
   have h1 := measurePreserving_sumPiEquivProdPi_symm
     (fun _ : Seed n => gaussianReal 0 1)
   have h2 := measurePreserving_sumPiEquivProdPi_symm
@@ -90,12 +114,12 @@ private lemma samplesLaw_map (n : ℕ) : (samplesLaw n).map samplesSeed = stdG (
   have h := h1.comp ((MeasurePreserving.id (stdPi n)).prod h2)
   exact h.map_eq
 
-private lemma measurable_samplesSeed (n : ℕ) : Measurable (samplesSeed (n := n)) := by
+lemma measurable_samplesSeed (n : ℕ) : Measurable (samplesSeed (n := n)) := by
   apply Measurable.of_eval
   intro i
   rcases i with i | (i | i) <;> simp only [samplesSeed, Sum.elim_inl, Sum.elim_inr] <;> fun_prop
 
-private lemma weightsLaw_eq_samples (n : ℕ) :
+lemma weightsLaw_eq_samples (n : ℕ) :
     weightsLaw n = (samplesLaw n).map (ofSeed ∘ samplesSeed) := by
   rw [weightsLaw, ← samplesLaw_map n,
     Measure.map_map (measurable_ofSeed n) (measurable_samplesSeed n)]
@@ -177,8 +201,8 @@ theorem output_bad_tendsto {β : ℝ} (hβ : 0 < β) :
     Tendsto (fun n => weightsLaw n {w | ¬ |out (coordinates w)| ≤ β})
       atTop (𝓝 0) := by
   have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (1 / (n * β ^ 2))) atTop (𝓝 0) := by
-    simpa only [one_div, div_eq_mul_inv, mul_inv, mul_comm, mul_one, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := (β ^ 2)⁻¹)).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
+    simpa only [div_eq_mul_inv, mul_inv, mul_comm, one_mul, mul_one] using
+      tendsto_ofReal_div_width ((β ^ 2)⁻¹)
   apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hp
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => output_bad_le (by omega) hβ⟩
@@ -243,8 +267,7 @@ theorem readout_bad_le (hn : 0 < n) :
 theorem readout_bad_tendsto :
     Tendsto (fun n => weightsLaw n {w | ¬ norm₄ (a (coordinates w)) ≤ 2}) atTop (𝓝 0) := by
   have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (96 / (169 * (n : ℝ)))) atTop (𝓝 0) := by
-    simpa only [div_div, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := (96 / 169 : ℝ))).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
+    simpa only [div_div] using tendsto_ofReal_div_width (96 / 169 : ℝ)
   apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hp
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => readout_bad_le (by omega)⟩
@@ -522,10 +545,7 @@ theorem second_feature_bad_le (hn : 0 < n) :
 theorem feature_bad_tendsto :
     Tendsto (fun n => weightsLaw n
       {w | ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z (coordinates w)) ^ 2}) atTop (𝓝 0) := by
-  have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (268500992 / (n : ℝ))) atTop (𝓝 0) := by
-    simpa using ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := (268500992 : ℝ))).div_atTop
-        (tendsto_natCast_atTop_atTop (R := ℝ)))
+  have hp := tendsto_ofReal_div_width (268500992 : ℝ)
   apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hp
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => second_feature_bad_le (by omega)⟩
@@ -651,8 +671,7 @@ theorem backward_bad_le (hn : 0 < n) :
 theorem backward_bad_tendsto :
     Tendsto (fun n => weightsLaw n {w | ¬ norm₄ (b (coordinates w)) ≤ 16}) atTop (𝓝 0) := by
   have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (96 / (169 * (n : ℝ)))) atTop (𝓝 0) := by
-    simpa only [div_div, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := (96 / 169 : ℝ))).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
+    simpa only [div_div] using tendsto_ofReal_div_width (96 / 169 : ℝ)
   have hq : Tendsto (fun n : ℕ => ENNReal.ofReal ((81 * Real.exp (-8)) ^ n)) atTop (𝓝 0) := by
     simpa only [Function.comp_def, ENNReal.ofReal_zero] using (ENNReal.continuous_ofReal.tendsto 0).comp
       (tendsto_pow_atTop_nhds_zero_of_lt_one (by positivity) Stab.eighty_one_exp_lt_one)

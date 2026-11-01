@@ -293,7 +293,7 @@ lemma feature_le_gradient (θ : State n) : norm₂ (z θ) ^ 2 ≤ ‖G θ‖ ^ 2
 set_option maxRecDepth 2048 in
 set_option maxHeartbeats 800000 in
 set_option exponentiation.threshold 2048 in
-/-- The net-compatible event gives all-time residual contraction and state bounds for executed SGD, for |y| ≤ 1. -/
+/-- The initialization event gives all-time residual contraction and state bounds for executed SGD with |y| ≤ 1. -/
 theorem order_one_deterministic (hn : 0 < n) (η y : ℝ) (w : Weights n)
     (hη : 0 < η) (hηmax : η ≤ (2 ^ 960 : ℝ)⁻¹) (hy : |y| ≤ 1)
     (hE : OrderOneEvent (coordinates w)) :
@@ -380,89 +380,8 @@ theorem order_one_deterministic (hn : 0 < n) (η y : ℝ) (w : Weights n)
   exact ⟨hstate.1, hstate.2.1, hstate.2.2.1,
     hstate.2.2.1.trans (feature_le_gradient _), hstate.2.2.2⟩
 
-set_option maxRecDepth 2048 in
-set_option maxHeartbeats 800000 in
-set_option exponentiation.threshold 2048 in
-/-- Targets beyond the initialization threshold reach a signed positive anchor by an explicit time. -/
-theorem order_one_anchor_reached (hn : 0 < n) (η y d : ℝ) (w : Weights n)
-    (hη : 0 < η) (hηmax : η ≤ (2 ^ 960 : ℝ)⁻¹) (hy : |y| ≤ 1) (hd : d = 1 ∨ d = -1)
-    (hE : OrderOneEvent (coordinates w)) (htarget : (2 ^ 32 : ℝ)⁻¹ ≤ d * y) :
-    ∃ T : ℕ, T ≤ ⌈(2 ^ 18 : ℝ) / η⌉₊ ∧ (2 ^ 34 : ℝ)⁻¹ ≤ d * out (coordinates (run η y w T)) := by
-  let F (t : ℕ) := d * out (coordinates (run η y w t))
-  let F₀ := d * out (coordinates w)
-  let m : ℕ := ⌈(2 ^ 18 : ℝ) / η⌉₊
-  have hF₀ : -(2 ^ 32 : ℝ)⁻¹ ≤ F₀ := by
-    have hh := orientation_abs hd (out (coordinates w))
-    have he := hE.output
-    dsimp [F₀]
-    linarith [neg_abs_le (d * out (coordinates w))]
-  by_cases hzero : (2 ^ 34 : ℝ)⁻¹ ≤ F₀
-  · exact ⟨0, Nat.zero_le _, by simpa [run] using hzero⟩
-  have hdir : F₀ ≤ d * y := by
-    norm_num at hzero htarget ⊢
-    linarith
-  by_contra hnone
-  have hbelow (j : ℕ) (hj : j ≤ m) : F j < (2 ^ 34 : ℝ)⁻¹ := by
-    by_contra hh
-    exact hnone ⟨j, hj, not_lt.mp hh⟩
-  have hincr (j : ℕ) (hj : j < m) : η * (45 / (2 ^ 54 : ℝ)) ≤ F (j + 1) - F j := by
-    have hpre : ∀ i < j, F i - F₀ < (5 / 4) * (2 ^ 32 : ℝ)⁻¹ := by
-      intro i hi
-      have hh := hbelow i (by omega)
-      norm_num at hF₀ hh ⊢
-      linarith
-    obtain ⟨hlo, hhi, hbudget, hH, hres⟩ :=
-      pre_anchor_bootstrap hn η y d w hη hηmax hy hd hE hdir j hpre
-    have hs := initial_phase_state_bounds hn η y w j hE (hbudget.trans (by norm_num))
-    have hq : (2 ^ 16 : ℝ)⁻¹ ≤ norm₂ (z (coordinates (run η y w j))) ^ 2 :=
-      (initial_envelope_floor (hbudget.trans (by norm_num))).trans hs.2.2.2
-    have hr : |y - out (coordinates (run η y w j))| ≤ 2 := by
-      have hh := orientation_abs hd (y - out (coordinates (run η y w j)))
-      have hY := (le_abs_self (d * y)).trans (by simpa only [orientation_abs hd y] using hy)
-      rw [← hh, mul_sub, abs_of_nonneg (sub_nonneg.mpr hhi)]
-      change d * y - F j ≤ 2
-      change F₀ ≤ F j at hlo
-      norm_num at hF₀
-      linarith
-    obtain ⟨I, hsec, hIlower, hIupper⟩ := order_one_trajectory_secant hn η y w j hη hηmax
-      hE.exponential (hbudget.trans (by norm_num)) (hs.2.1.trans (by norm_num))
-      (hs.1.trans (by norm_num)) (by
-        norm_num at hq ⊢
-        linarith) hr
-    have hI : (15 / 16) * (2 ^ 16 : ℝ)⁻¹ ≤ I :=
-      (mul_le_mul_of_nonneg_left hq (by norm_num : (0 : ℝ) ≤ 15 / 16)).trans hIlower
-    have hδ : 3 * η * (2 ^ 34 : ℝ)⁻¹ ≤ η * (d * y - F j) := by
-      have hh := hbelow j (by omega)
-      have hgap : 3 * (2 ^ 34 : ℝ)⁻¹ ≤ d * y - F j := by
-        norm_num at hh htarget ⊢
-        linarith
-      nlinarith only [mul_le_mul_of_nonneg_left hgap hη.le]
-    have hFn : F (j + 1) = F j + (η * (d * y - F j)) * I := by
-      dsimp [F]
-      rw [hsec]
-      ring
-    have hh := mul_le_mul hδ hI (by norm_num : (0 : ℝ) ≤ (15 / 16) * (2 ^ 16 : ℝ)⁻¹)
-      (mul_nonneg hη.le (sub_nonneg.mpr hhi))
-    rw [hFn]
-    norm_num at hh ⊢
-    nlinarith only [hh]
-  have hsum : ∀ j ≤ m, F₀ + (j : ℝ) * (η * (45 / (2 ^ 54 : ℝ))) ≤ F j := by
-    intro j hj
-    induction j with
-    | zero => simp [F, F₀, run]
-    | succ j ih =>
-      have hp := ih (by omega)
-      have hh := hincr j (by omega)
-      rw [Nat.cast_add, Nat.cast_one]
-      nlinarith only [hp, hh]
-  have hceil : (2 ^ 18 : ℝ) ≤ (m : ℝ) * η :=
-    (div_le_iff₀ hη).mp (Nat.le_ceil ((2 ^ 18 : ℝ) / η))
-  have hh := hsum m le_rfl
-  have hb := hbelow m le_rfl
-  have hmul := mul_le_mul_of_nonneg_right hceil (by norm_num : (0 : ℝ) ≤ 45 / (2 ^ 54 : ℝ))
-  norm_num at hh hb hF₀ hmul
-  nlinarith only [hh, hb, hF₀, hmul]
-
 end
 
 end TensorEngine.UniformInTime.Tanh
+
+#print axioms TensorEngine.UniformInTime.Tanh.order_one_deterministic

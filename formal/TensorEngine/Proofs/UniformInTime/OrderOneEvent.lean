@@ -81,7 +81,7 @@ private lemma gaussian_exp_eighth_variance :
   have hh := Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)
   nlinarith [Real.sqrt_nonneg 2]
 
-/-- The source's exponential readout-moment failure term is exactly available under `weightsLaw`. -/
+/-- The empirical exponential readout moment exceeds two with probability at most `25 / (96 n)`. -/
 theorem readout_exp_bad_le {n : ℕ} (hn : 0 < n) :
     weightsLaw n {w | ¬ (∑ i, Real.exp (a (coordinates w) i ^ 2 / 8)) / n ≤ 2} ≤
       ENNReal.ofReal (25 / (96 * n)) := by
@@ -113,23 +113,12 @@ theorem readout_exp_bad_tendsto :
     Tendsto (fun n => weightsLaw n {w | ¬ (∑ i, Real.exp (a (coordinates w) i ^ 2 / 8)) / n ≤ 2})
       atTop (𝓝 0) := by
   have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (25 / (96 * (n : ℝ)))) atTop (𝓝 0) := by
-    simpa only [div_div, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := (25 / 96 : ℝ))).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
+    simpa only [div_div] using tendsto_ofReal_div_width (25 / 96 : ℝ)
   apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hp
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => readout_exp_bad_le (by omega)⟩
 
-private lemma gaussian_square_mean : (∫ v : ℝ, v ^ 2 ∂gaussianReal 0 1) = 1 := by
-  have hh := variance_eq_sub (memLp_id_gaussianReal (μ := 0) (v := 1) 2)
-  simpa only [variance_id_gaussianReal, NNReal.coe_one, Pi.pow_apply, id_eq,
-    integral_id_gaussianReal, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, sub_zero] using hh.symm
-
-private lemma gaussian_square_variance : Var[fun v : ℝ => v ^ 2; gaussianReal 0 1] = 2 := by
-  rw [variance_eq_sub (gaussian_pow_memLp 1 2)]
-  simp only [Pi.pow_apply, ← pow_mul, (gaussian_moments 1).1, gaussian_square_mean]
-  norm_num
-
-/-- Chebyshev replaces the source's readout-norm Chernoff term by `512 / (81 n)`. -/
+/-- The normalized readout norm exceeds `5 / 4` with probability at most `512 / (81 n)`. -/
 theorem readout_norm_bad_le {n : ℕ} (hn : 0 < n) :
     weightsLaw n {w | ¬ norm₂ (a (coordinates w)) ≤ 5 / 4} ≤
       ENNReal.ofReal (512 / (81 * n)) := by
@@ -160,8 +149,7 @@ theorem readout_norm_bad_le {n : ℕ} (hn : 0 < n) :
 theorem readout_norm_bad_tendsto :
     Tendsto (fun n => weightsLaw n {w | ¬ norm₂ (a (coordinates w)) ≤ 5 / 4}) atTop (𝓝 0) := by
   have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (512 / (81 * (n : ℝ)))) atTop (𝓝 0) := by
-    simpa only [div_div, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := (512 / 81 : ℝ))).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
+    simpa only [div_div] using tendsto_ofReal_div_width (512 / 81 : ℝ)
   apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hp
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => readout_norm_bad_le (by omega)⟩
@@ -173,24 +161,8 @@ theorem order_one_event_bad_union_le (n : ℕ) : weightsLaw n {w | ¬ OrderOneEv
     weightsLaw n {w | ¬ (∑ i, Real.exp (a (coordinates w) i ^ 2 / 8)) / n ≤ 2} +
     weightsLaw n {w | ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z (coordinates w)) ^ 2} +
     weightsLaw n {w | ¬ |out (coordinates w)| ≤ (2 ^ 32 : ℝ)⁻¹} := by
-  let E₁ : Set (Weights n) := {w | ¬ ‖A (coordinates w)‖ ≤ 8}
-  let E₂ : Set (Weights n) := {w | ¬ norm₂ (a (coordinates w)) ≤ 5 / 4}
-  let E₃ : Set (Weights n) := {w | ¬ (∑ i, Real.exp (a (coordinates w) i ^ 2 / 8)) / n ≤ 2}
-  let E₄ : Set (Weights n) := {w | ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z (coordinates w)) ^ 2}
-  let E₅ : Set (Weights n) := {w | ¬ |out (coordinates w)| ≤ (2 ^ 32 : ℝ)⁻¹}
-  have hsub : {w | ¬ OrderOneEvent (coordinates w)} ⊆ (((E₁ ∪ E₂) ∪ E₃) ∪ E₄) ∪ E₅ := by
-    intro w hw
-    by_contra hh
-    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_not, E₁, E₂, E₃, E₄, E₅] at hh
-    exact hw ⟨hh.1.1.1.1, hh.1.1.1.2, hh.1.2, hh.1.1.2, hh.2⟩
-  calc
-    _ ≤ weightsLaw n ((((E₁ ∪ E₂) ∪ E₃) ∪ E₄) ∪ E₅) := measure_mono hsub
-    _ ≤ weightsLaw n (((E₁ ∪ E₂) ∪ E₃) ∪ E₄) + weightsLaw n E₅ := measure_union_le _ _
-    _ ≤ (weightsLaw n ((E₁ ∪ E₂) ∪ E₃) + weightsLaw n E₄) + weightsLaw n E₅ :=
-      add_le_add (measure_union_le _ _) le_rfl
-    _ ≤ ((weightsLaw n (E₁ ∪ E₂) + weightsLaw n E₃) + weightsLaw n E₄) + weightsLaw n E₅ :=
-      add_le_add (add_le_add (measure_union_le _ _) le_rfl) le_rfl
-    _ ≤ _ := add_le_add (add_le_add (add_le_add (measure_union_le _ _) le_rfl) le_rfl) le_rfl
+  exact measure_five_failures_le (weightsLaw n) _ _ _ _ _ _
+    (fun w h => ⟨h.1, h.2.1, h.2.2.2.1, h.2.2.1, h.2.2.2.2⟩)
 
 /-- Explicit failure bound for the order-one initialization event, using only proved concentration estimates. -/
 theorem order_one_event_bad_le {n : ℕ} (hn : 0 < n) :
@@ -217,3 +189,7 @@ theorem order_one_event_bad_tendsto :
 end
 
 end TensorEngine.UniformInTime.Tanh
+
+#print axioms TensorEngine.UniformInTime.Tanh.order_one_event_bad_le
+
+#print axioms TensorEngine.UniformInTime.Tanh.order_one_event_bad_union_le
