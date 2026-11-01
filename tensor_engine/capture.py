@@ -148,7 +148,11 @@ DIFFUSE_LAW = Stated(
     "independent of width.")
 ROW_SPACE_SHARE = Stated(
     "row-space share",
-    "The update row space contains a width-uniform positive share of the input energy.")
+    "The update row space contains a width-uniform positive share of the input energy. A flat update of rank "
+    "r = min(R, fan_in, fan_out) holds about r / s (or more) of a training input, s the directions its inputs span "
+    "(at most min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's "
+    "maximum). Along an axis growing r from a base with r < s the change rises toward the rule by up to sqrt(s / r), "
+    "which a base tuned there does not see (findings 2026-10-31).")
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
     "With P_T the projection off step T's input frame, q_s the backward RMS and d_k the per-position input drift "

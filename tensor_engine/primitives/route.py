@@ -17,7 +17,8 @@ Theory (claims in `claims/routing.py`):
   `Assumptions.activation_alignment`), except the members' own changes (the local channel of a member-private matrix
   use, `member_values`: CLT actions, and fluctuations on a member-private input), which add as an uncorrelated sum
   (claims.ROUTE_FORWARD's identity on the changes, UNCORRELATED_MEMBERS); a
-  normalised weight's change is (score change) / S (claims.ROUTE_WEIGHT_CHANGE); the selected set is held fixed over a
+  normalised weight's change is (score change) / S (claims.ROUTE_WEIGHT_CHANGE; the selected mean's centering, a
+  factor (k - 1) / k read as 1, is stated: SELECTED_MEAN_CENTERING); the selected set is held fixed over a
   step (stated). The weights' change keeps a part along the output gradient that does not shrink with k (the router's
   own descent): aligned in training; at the init reading D^-1/2 of a member's term, the rest sqrt(k) (findings
   2026-10-31);
@@ -53,6 +54,15 @@ SPREAD_ROUTING = Stated(
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
     "the routed output and its gradients")
+
+SELECTED_MEAN_CENTERING = Stated(
+    "selected-mean centering",
+    "normalised weights: the scores' gradient c <g, v_e - u> / S and the weights' change sum_e ds_e (v_e - u) / S read "
+    "the members' deviations from their weighted mean u (claims.ROUTE_WEIGHT_CHANGE), which for uncorrelated members "
+    "hold 1 - 2 w_e + sum_j w_j^2 ~ (k - 1) / k of a member's square; the rules read 1, an upper bound reached as k "
+    "grows. Along an axis growing k from k_base both rise toward the rules by up to sqrt(k_base / (k_base - 1)) "
+    "(sqrt 2 from k = 2; an update linear in the gradient, SGD, carries it twice), which a base tuned at k_base does "
+    "not see (findings 2026-10-31)")
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
@@ -139,6 +149,9 @@ class Route(Primitive):
                         exposure_scale=exposure.scale, exposure_constant=exposure.constant)
         refresh_routed_support(graph)
         return out
+
+    def stated(self, op, assumptions=None):
+        return self.assumes + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
 
     def local_along(self, op, dim, index):
         return dim != op.inputs[0].dims[0]          # sums over its group's members
@@ -526,13 +539,18 @@ MOE_EXPECTED: tuple = (
      "Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the flat-spectrum "
      "assumption (min(fan_in, fan_out) <= positions); conforms at 512 positions"),
     (("delta", "scores"), "as delta W_router (the sigmoid-like score of the router's change)"),
-    # the router-only block along width x granularity jointly (axis "t", tests/test_routing.py), 12 seeds x 8 offsets
+    # the router-only block along width x granularity jointly (axis "t", tests/test_routing.py), 12 seeds x 8 offsets.
+    # Both rise toward the rules from below (an upper bound with their constants, not from a base tuned at k = 2)
     (("t", "delta", "scores"),
-     "the score normaliser above, in the router's change: Adam -0.15, SGD +0.11 ± 0.04, Muon +0.32 ± 0.02 for the "
-     "engine's 0"),
+     "pre-asymptotic: SGD +0.11 ± 0.04 for 0 is the gradient's stated selected-mean centering ((k - 1) / k, 0.52 at "
+     "k = 2); Muon +0.32 ± 0.02 the update's stated row-space share (rank N = 4-16 below the ~26 distinct inputs per "
+     "step: share 0.27 -> 1 at N = 32; over its square root the change measures -0.08 to -0.01 per octave; +0.09 at 4 "
+     "positions); Adam -0.15 lies below. Not the score normaliser: the logits stay O(1) along t (S / k 1.04 -> 1.08 "
+     "over t = 1-16; findings 2026-10-31)"),
     (("t", "delta", "routed"),
-     "carries the scores' deviation: SGD -0.28 ± 0.06 and Muon -0.05 ± 0.04 for the engine's -1/2 (Adam -0.53 "
-     "conforms); the factor the weights' rule sets (routed minus scores) measures -0.37 to -0.38 under all three"),
+     "pre-asymptotic: SGD -0.28 ± 0.06 and Muon -0.05 ± 0.04 for -1/2 (Adam -0.53) carry the scores' rise times the "
+     "weights' factor (-0.37 to -0.38: the centering); local slopes reach -0.54 / -0.53 at t = 16-32, and at "
+     "k_base = 8 with 4 positions all three conform (findings 2026-10-31)"),
 )
 
 

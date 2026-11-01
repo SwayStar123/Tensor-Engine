@@ -37,10 +37,19 @@ reading, 12 seeds × 8 offsets, routed / scores slopes (engine −1/2 / 0; route
 | SGD | −0.28 ± 0.06 | +0.11 ± 0.04 | −0.38 ± 0.04 |
 | Muon | −0.05 ± 0.04 | +0.32 ± 0.02 | −0.37 ± 0.03 |
 
-The score deviations are the known pre-asymptotic score normaliser (`route.MOE_EXPECTED`), which the routed change
-carries: the factor the rule sets is −0.37 to −0.38 for all three, 0.12 above the engine's −1/2 (the rule's D^-1
-correction, not separated here). Unnormalised (Adam) conforms at 0 (−0.01, −0.02, −0.07 over 3 seeds), where the aligned
-reading's coefficients measured −0.50. Muon at 512 positions: −0.12. Along granularity alone (D fixed) the engine
+**Sources: finite-size factors ≤ 1, so the rules bound the change but a small base under-predicts its rise** (shipped
+path, 12 seeds, local slopes over t = 1-2-4-8-16: k = 2-32, N = 4-64). Not the score normaliser: the logits stay O(1)
+along t (S / k 1.04 → 1.08). (1) Normalised weights read the members' deviations v_e − u from their selected mean,
+(k − 1) / k of a member's square (0.52, 0.76, 0.88, 0.94, 0.97), which the rules read as 1: the factor over its root
+measures −0.68, −0.57, −0.47, −0.48 (Adam); SGD's gradient carries it too (scores +0.16, +0.02, +0.03, +0.04). (2) Muon's
+router update has rank N below the ~26 distinct inputs per step: a training input's row-space share is 0.27, 0.42, 0.68,
+1, 1, and the scores' change over its root measures −0.08, −0.03, −0.01, −0.03 (4 positions: +0.09 for +0.32). The
+slopes converge (routed −0.54 SGD, −0.53 Muon at t = 16-32); a base at k_base, N_base < s under-predicts the transferred
+change by up to √(k_base / (k_base − 1)) (squared for SGD) × √(s / N_base) (Muon): stated (`selected-mean centering`,
+`row-space share`). At k_base = 8 with 4 positions all three conform (24 seeds: −0.51, −0.56, −0.48; scores within 0.06).
+Open: Muon's factor sits 0.1-0.16 above at 8-16 positions (N_base = 16-32), not derived. Adam's scores lie below.
+Unnormalised (Adam) conforms at 0 (−0.01, −0.02, −0.07 over 3 seeds), where the aligned reading's coefficients measured
+−0.50. Along granularity alone (D fixed) the engine
 stays 0: in the toy layer (D = 32) the weights' part along g (k^0) is 8.5e-6 against the members' term 3.3e-4 at
 k = 128 (k^-1/2), so the full block's −0.47 at k = 2-8 is the members' term and 0 takes over near k ~ 2e5, not at
 "k ~ D/ρ²" as recorded before.

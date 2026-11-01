@@ -1162,31 +1162,61 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
         assert routed.measured < -0.25, routed
 
 
-def _router_only_conformance(optimizer, normalize: bool, seeds: int):
-    """The router-only MoE block along width x granularity jointly (axis "t"), at the init reading."""
-    from tensor_engine.validate import conformance
+def _router_only(normalize: bool) -> Graph:
+    """The router-only MoE block along width x granularity jointly (axis "t")."""
     graph = moe_block("sqrt_softplus", shared_act="softplus", normalize=normalize)
     graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
-    graph = graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
-    return conformance(graph, optimizer, "t", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=seeds,
-                       gradient_scale="init", assumptions=Assumptions(gradient_scale="init"))
+    return graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
+
+
+def _router_only_conformance(optimizer, normalize: bool, seeds: int, base=MOE_BASE, batch=2, seq=16):
+    """`_router_only` measured at the init reading."""
+    from tensor_engine.validate import conformance
+    return conformance(_router_only(normalize), optimizer, "t", ratios=(1, 2, 4), base=base, batch=batch, seq=seq,
+                       seeds=seeds, gradient_scale="init", assumptions=Assumptions(gradient_scale="init"))
+
+
+def _routed_and_scores(checks):
+    return tuple(next(c for c in checks if (c.quantity, c.name) == ("delta", name)) for name in ("routed", "scores"))
 
 
 @pytest.mark.parametrize("optimizer, band", [(ADAM, (-0.7, -0.3)), (SGD, (-0.55, -0.05)), (MUON, (-0.3, 0.2))],
                          ids=["adam", "sgd", "muon"])
 def test_routed_weights_factor(optimizer, band):
-    """The factor the weights' rule sets, the routed change over the scores' (router-only, normalised, along width x
-    granularity, 12 seeds), measures -0.38 ± 0.04 (Adam), -0.38 ± 0.04 (SGD), -0.37 ± 0.03 (Muon) for the engine's -1/2
-    (8 offsets' spread), the rule's 1/2 reached from above: pre-asymptotic. The routed change itself carries the
-    scores' deviation (`route.MOE_EXPECTED`, axis "t": Adam -0.15, SGD +0.11, Muon +0.32 for 0), so it measures
-    -0.53 ± 0.04, -0.28 ± 0.06, -0.05 ± 0.04: ``band`` pins each about four offset spreads wide."""
-    checks = _router_only_conformance(optimizer, True, seeds=12)
-    (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
-    (scores,) = [c for c in checks if (c.quantity, c.name) == ("delta", "scores")]
+    """At the base (k = 2, N = 4, 32 positions; router-only, normalised, along width x granularity, 12 seeds) the
+    routed change measures -0.53 ± 0.04 (Adam), -0.28 ± 0.06 (SGD), -0.05 ± 0.04 (Muon) for the engine's -1/2 (8
+    offsets' spread; ``band`` pins each about four spreads wide): the scores' change (`route.MOE_EXPECTED`, axis "t":
+    Adam -0.15, SGD +0.11, Muon +0.32 for 0) times the weights' factor (-0.37 to -0.38 under all three). Both rise
+    toward the rules from below, as the stated finite-size factors do: the selected-mean centering (k - 1) / k (the
+    factor; SGD's gradient too) and, under Muon, the router update's row-space share r / s (rank N below the ~26
+    distinct inputs per step). The next test removes them."""
+    routed, scores = _routed_and_scores(_router_only_conformance(optimizer, True, seeds=12))
     assert routed.engine == pytest.approx(-0.5) and scores.engine == 0
     assert abs(routed.error - scores.error) < 0.25, (routed, scores)
     assert band[0] < routed.measured < band[1], routed
     assert (scores.error > 0.2) if optimizer is MUON else not scores.exceeds(0.25), scores
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_routed_change_conforms_past_its_finite_size_factors(optimizer):
+    """With k_base = 8 (centering 7/8 -> 31/32) and 4 positions per step (at most 4 distinct inputs, below N_base = 16:
+    Muon's row-space share is 1) the routed change conforms at the engine's -1/2 and the scores' at 0 under all three
+    (24 seeds; Adam -0.51, SGD -0.56, Muon -0.48), within 0.15, which the base's SGD and Muon values exclude. The
+    derivation states both factors (normalised weights only); at the base, 4 positions (all inputs inside the update's
+    row space) take most of Muon's scores rise away (+0.09 for +0.32)."""
+    from tensor_engine.capture import ROW_SPACE_SHARE
+    from tensor_engine.primitives.route import SELECTED_MEAN_CENTERING
+    base = {**MOE_BASE, "experts": 16, "topk": 8}
+    routed, scores = _routed_and_scores(_router_only_conformance(optimizer, True, seeds=24, base=base, batch=1, seq=4))
+    assert routed.engine == pytest.approx(-0.5) and not routed.exceeds(0.15), routed
+    assert scores.engine == 0 and not scores.exceeds(0.15), scores
+    derivations = {normalize: derive_for(_router_only(normalize), optimizer, Assumptions(gradient_scale="init"))
+                   for normalize in (True, False)}
+    assert {n: SELECTED_MEAN_CENTERING in d.stated for n, d in derivations.items()} == {True: True, False: False}
+    if optimizer is MUON:
+        assert ROW_SPACE_SHARE in derivations[True].capture["W_router"].own.stated
+        _, scores = _routed_and_scores(_router_only_conformance(MUON, True, seeds=12, batch=1, seq=4))
+        assert scores.error < 0.2, scores
 
 
 def test_granularity_conformance_muon():

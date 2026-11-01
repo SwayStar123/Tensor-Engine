@@ -277,6 +277,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - row-space share — conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law: `capture.ROW_SPACE_SHARE`
 - scan gradient independence — conditional modelling assumption — scan states and their backward signals can correlate after training: `primitives.delta_rule.GRADIENT_INDEPENDENCE`, `primitives.delta_rule.DeltaRule.assumes`
 - second-moment blocks are dense — conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested): `calculus.BLOCK_SECOND_MOMENT`
+- selected-mean centering — conditional modelling approximation — the members' deviations from their selected mean carry (k - 1) / k of a member's square, read as 1 (an upper bound reached as k grows): `primitives.route.SELECTED_MEAN_CENTERING`
 - selection fixed over a step — conditional modelling assumption — routing boundaries can change during a finite update: `primitives.keymask.SELECTION_FIXED`, `primitives.keymask.Keymask.assumes`, `primitives.route.FIXED_SELECTION`, `primitives.route.Route.assumes`
 - sgd sized by its largest gradient — conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention: `calculus.SGD_PEAK`
 - sign_correlation_map — approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality: `update_norms.SIGN_CORRELATION_MAP`
