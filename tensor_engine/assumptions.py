@@ -294,6 +294,12 @@ UNIFORM_HEAD_SCORES = Stated(
     "is bounded uniformly along it and no head carries more than a fixed multiple of the average share; at Gaussian "
     "init this holds only up to the log factor of a max over the axis, which exponents do not resolve")
 
+FIRST_STEP_COHERENCE_RATIOS = Stated(
+    "first-step coherence ratios",
+    "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) "
+    "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
+    "not proved, not exact at a fixed number of uses.")
+
 
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
@@ -563,12 +569,3 @@ def _unit(value, what: str):
     if isinstance(value, Beta) and not 0 <= value.fraction <= 1:
         raise ValueError(f"{what} = {value} is outside [0, 1]")
     return value
-
-
-FIRST_STEP_COHERENCE_RATIOS = Stated(
-    "first-step coherence ratios",
-    "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart "
-    "anisotropy) as "
-    "ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not "
-    "proved, not exact at a fixed number of uses.",
-)

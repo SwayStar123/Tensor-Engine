@@ -906,8 +906,7 @@ class ParamStep:
     @property
     def ratio_closure(self) -> bool:
         """Whether its function-space factors read a ratio of random quantities as a ratio of expectations: gamma^2 / w
-        (`shared_factor`), the Wishart anisotropy (`logit_moment`), or
-        a spectral step's divided-difference response."""
+        (`shared_factor`), the Wishart anisotropy (`logit_moment`), or a spectral step's divided-difference response."""
         return ((self.mixed and (self.shared_factor != 1.0 or self.logit_moment != 1.0))
                 or (self.spectral and self.response.shared is not None))
 

@@ -377,7 +377,7 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
                "+-t "
                "the quotients; for s = t != 0 D = (P(s) + s P'(s)) / (2 s), C = (s P'(s) - P(s)) / (2 s); at 0, D = "
                "P'(0) = a^k, "
-               "C = 0. The last conjunct instantiates it with Muon's executed polynomial (`Updates.nsPoly`, a = "
+               "C = 0. The last conjunct identifies Muon's executed polynomial as such a p (`Updates.nsPoly`, a = "
                "3.4445, "
                "b = -4.7750, c = 2.0315, the one `step_first_order_gain` and the Newton--Schulz identity iterate). "
                "The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step "

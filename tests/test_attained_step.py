@@ -51,7 +51,7 @@ def test_the_decision_per_executed_variant():
                      "adam_factored_clipped_relative", "muon_rows_moment_rms", "sign_muon_entry_moment_rms",
                      "adam_factored_clipped", "ademamix_adam", "mars_adam", "lion", "sgd_trust", "balanced",
                      "mars_lion"}
-    assert {t.name for t in VARIANTS if sum(t.output_homogeneity) != 0 and t.damping_homogeneity is None} == {"sgd"}
+    assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping_homogeneity is None} == {"sgd"}
 
 
 def _walk():

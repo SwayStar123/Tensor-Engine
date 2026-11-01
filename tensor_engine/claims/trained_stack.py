@@ -477,8 +477,9 @@ PRENORM_HDEPTH_TRAINED_NONVACUOUS = Claim(
                "every block's second matrix has the sign symmetry and `PNHalfS.toHalf` / `PNHalfSG.toG0` give "
                "`PNHalf0` and `PNHalfG0`: HORTH, and HDEPTH with kappa = 1 and EQUALITY (the init-map parts are "
                "exactly orthogonal over depth, `E_ms_Sw`). For c ≠ 0 every step of both matrix histories and of the "
-               "blocks' gain history is nonzero at every width N > 0. All hypotheses of the three alpha = 1/2 HDEPTH "
-               "theorems hold (base hypotheses, Gaussian init, optimizer forms) and their conclusions follow. Honest "
+               "blocks' gain history is nonzero at every width N > 0. The stated "
+               "hypotheses (base, Gaussian law, optimizer forms, HDEPTH, HORTH) hold and the conclusions follow; the "
+               "Gaussian inputs' measurability and independence hold only through the witness construction. Honest "
                "limit: the histories are deterministic; this does not show that a gradient-based trajectory satisfies "
                "HDEPTH, and it does not show that the init-map parts' mean squares (the right side of HDEPTH) are "
                "nonzero."),

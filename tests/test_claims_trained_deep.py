@@ -100,7 +100,8 @@ def test_trained_stack_has_the_engine_exponents(alpha):
 
 
 def test_propagated_change_cross_terms():
-    """The alpha = 1/2 hypothesis of `prenorm_adam_trained_alpha_half`: the aggregate cross terms of the blocks'
+    """A proxy for the alpha = 1/2 hypothesis of `prenorm_adam_trained_alpha_half` (HDEPTH bounds the init-map part;
+    this measures the whole propagated change): the aggregate cross terms of the blocks'
     propagated changes over their diagonal, (ms(Σ P_l) - Σ ms P_l) / Σ ms P_l, is small for independently initialised
     blocks and of order L - 1 (the coherent reading) for tied blocks."""
     L = 8

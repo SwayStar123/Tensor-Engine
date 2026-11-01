@@ -59,9 +59,10 @@ def test_every_claim_is_a_const_claim_with_lean_text_for_each_constant():
 def test_the_quintic_is_the_executed_one_and_its_five_step_value_is_enclosed():
     a, b, c = (STEP_FIRST_ORDER_GAIN.value(n) for n in ("ns_a", "ns_b", "ns_c"))
     assert (float(a), float(b), float(c)) == tuple(NEWTON_SCHULZ)
-    text = STEP_FIRST_ORDER_GAIN.lean_identity
-    for decimal in ("3.4445", "-4.7750", "2.0315"):
-        assert decimal in text
+    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
+    for text in (STEP_FIRST_ORDER_GAIN.lean_identity, QUINTIC_DIVIDED_DIFFERENCE.lean_identity):
+        for decimal in ("3.4445", "-4.7750", "2.0315"):
+            assert decimal in text
     t = Fraction(1)
     for _ in range(NEWTON_SCHULZ_STEPS):
         t = a * t + b * t ** 3 + c * t ** 5
@@ -419,7 +420,6 @@ def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, 
     """The executable recurrence is each branch of the generated Lean identity for the composed quintic."""
     from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
 
-    from fractions import Fraction
     fa, fb, fc, fs, ft = map(Fraction, (a, b, c, s, t))     # the floats' exact values: the closed forms stay exact
 
     def power(x):

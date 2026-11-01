@@ -329,6 +329,7 @@ def test_act_lipschitz_covers_every_activation_the_delta_routes_to_it():
     assert set(constants) - {"decay_log_floor", "decay_float32_gap"} == {f"lipschitz_{name}" for name in routed}
     assert constants["decay_log_floor"] == F(DECAY_LOG_FLOOR)
     assert constants["decay_float32_gap"] == F(DECAY_FLOAT32_GAP)
+    assert constants["decay_float32_gap"] == F(DECAY_FLOAT32_GAP)
 
 
 # needs rule integration

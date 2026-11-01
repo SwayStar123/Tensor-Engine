@@ -206,8 +206,8 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "a_j <= A0 + 8 k^2 (kappa gB + L tB) Gc sum_{l<j} a_l closes with k^2 L = O(1) and HORTH gives the "
                "base-point stream E ms x_(l+1) = E ms x_l + k^2 E ms b_l, so every bound holds with the exponents of "
                "`PreNorm.valsHalf`: the blocks' own (shared, local) changes depth^-1/2 and the propagated change and "
-               "the stream's change Theta(1). Measured on small trained stacks (tests/test_claims_trained_deep.py): "
-               "the aggregate cross terms of the propagated changes are near 0 for independently initialised blocks "
+               "the stream's change Theta(1). Measured on small trained stacks (tests/test_claims_trained_deep.py, a proxy: the whole propagated "
+               "change, init-map and grown parts): the aggregate cross terms are near 0 for independently initialised blocks "
                "and of order L for blocks that share their matrices, so HDEPTH holds with small kappa for the former "
                "and fails (kappa ~ L) for the latter. " + _SCOPE + _HYPS +
                "Not covered: networks violating HDEPTH, that HDEPTH holds for a given training run (it is a "
