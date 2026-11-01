@@ -16,9 +16,10 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import BACKWARD_ALIGNMENT, Coherence, GradientScale, Stated
 from ..capture import averaged
 from ..claims import SHORTCONV_WINDOW
+from ..claims.core import read_under
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
@@ -34,7 +35,6 @@ TAP_INDEPENDENCE = Stated(
 class ShortConv(Primitive):
     kind = "shortconv"
     affine = True
-    assumes = (TAP_INDEPENDENCE,)
 
     claims = ("SHORTCONV_WINDOW",)
 
@@ -85,8 +85,10 @@ class ShortConv(Primitive):
         taps = op.attrs["kernel"].size
         terms = []
         if p.sigma is not None:    # the transposed convolution with the random taps: CLT (tap independence)
+            read_under(TAP_INDEPENDENCE, over=taps)
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=g)[1])
         if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
+            read_under(BACKWARD_ALIGNMENT, over=taps)
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=g)[0])
         return [mono_max(terms)]
 

@@ -41,29 +41,43 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 * linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
   `gradient_independence`), and records the fresh weight which conditionally centres it. This provenance is preserved
   by backward maps linear in the gradient (activation/norm/reshape/residual); a sum is conditionally centred relative
-  to the other parts only when every non-anchor part has a recorded fresh weight absent from every other part;
+  to the other parts only when every non-anchor part has a recorded fresh weight absent from every other part, and then
+  mean squares add and E|.| keeps the anchor's (`fresh_weight_conditioning`, several parts
+  `fresh_weight_conditioning_sum`, `centred_sum_noncancel`; the weight's independence from the rest is
+  `gradient_independence`);
   relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
   RMS norm backward over a growing dim: the Gaussian u / r, ms = ms(u) / (ms(x) + eps) between the input's bounds
   (`_norm_backward`: `rms_norm_backward`, the radial term is O(n^-1/2)); residual backward: the stream gets g, the branch
   factor g; the gradient of a tensor read by several ops is the sum of the paths. A path dominated only in depth is kept
   via uniform reverse-triangle bounds and an explicit first valid depth L0 (`_combine_uses`); width-dominated paths still
   vanish in the unchanged width limit (with nothing dominating, or an unread path, no reading);
+  attend backward to its values (one query row, the loss position, K visible keys): dv_j = p_j u, u the attend
+  output's gradient (`attention_value_weight_gradient`), read as u marked with the op's `Primitive.averaging`;
+  only a bias, a reshape or the weight update of the linear producing the values read it (the gradient at one key
+  needs the law of p); the probabilities' backward (to W_q / W_k) is not read;
   tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
   Gaussian-moment atom; for silu / gelu of any centred Gaussian the v-free brackets [1/8, 9/4], [1/4, 13/16]),
   E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 5/4, 5/4: `activation_derivative_sups`, proved).
 
-First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k):
+First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k). A linear producing an
+attend's values has G = k u x_bar_h^T on the rows of probability row h, x_bar_h = sum_j p_hj x_j
+(`attention_value_weight_gradient`); every bound below holds with x read as x_bar (`_averaged_input`: ms(x_bar) in
+[ms(x) / K, ms_hi(x)] for any probabilities when the inputs at different visible keys have normalised inner products
+with a nonnegative limit, uniformly over h; `attention_average_energy`). The change tested is the attend output's at
+fixed probabilities, k dW x_bar_h; by the same claim's Jensen half it is at most the largest change of the linear's
+output over the visible keys, so that output reaches Theta(1) at some visible key. Muon only with one probability row
+(else G has rank up to the heads):
 
 * SGD (`sgd_pairing`, `first_step_descent`): the change k dW x = -eta k^2 delta |x|^2, so C = eta^2 k^4 ms(delta)
-  (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta).
-* Adam step 1 (`adam_first_step_pairing`: <G, U> >= ||G||_1 - nnz(G) eps; `first_step_descent` with Cauchy-Schwarz:
-  |change| >= eta <G, U> / |delta|): C >= eta^2 fan_in^2 (k A_delta A_x - nz eps)^2 / B_delta, A = mean |.|, B = mean
-  square, nz >= the fraction of nonzero gradient entries (1/2 behind a relu, 1/d for a one-hot input, else 1);
-  certified with the side condition k A_delta A_x - nz eps > 0 (a lower bound). Bias: fan_in = A_x = 1; norm
-  gain: A_x = E|x_hat| of the normalised input.
+  (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta). Norm gain: the change -eta k^2 delta_i x_hat_i^2, so
+  C >= eta^2 k^4 ms(delta) ms(x_hat)^2 (`gain_sgd_step`: Jensen on x_hat^2, under `norm_gain_independence`).
+* Adam step 1 (`adam_first_step_pairing`, `first_step_descent` with Cauchy-Schwarz: |change| >= eta <G, U> / |delta|):
+  C >= eta^2 fan_in^2 (s^2 / (s + nz eps))^2 / B_delta (`_pairing`), s = k A_delta A_x, A = mean |.|, B = mean square,
+  nz >= the fraction of nonzero gradient entries (1/2 behind a relu, 1/d for a one-hot input, else 1); a lower bound,
+  positive wherever s is, uncertified where eps dominates s. Bias: fan_in = A_x = 1; norm gain: A_x = E|x_hat|.
 * Muon step 1 on a rank-one G (`newton_schulz_spectral`, `newton_schulz_band`): the update is s u v^T with s in
-  [0.68, 1.21] (the box of constant `ns_gain`) if the normalised singular value is >= 7/2500, so C = k^2 eta^2 s^2
-  fan_in ms(x) / fan_out (exact given s), with the side condition (2493/2500) ||G||_F - (7/2500) eps > 0. Vectors
+  [0.68, 1.21] (the box of constant `ns_gain`) if the normalised singular value is >= 1/500, so C = k^2 eta^2 s^2
+  fan_in ms(x) / fan_out (exact given s), with the side condition (499/500) ||G||_F - (1/500) eps > 0. Vectors
   (biases) run Adam.
 
 Readout init constants (a parameter whose init exponent binds through a local row: the shared change of its input,
@@ -79,7 +93,8 @@ first order minus a Taylor remainder, positive for a small base lr (the certific
 `ShiftExp` claims prove these expectation bounds; the certificate checks their instantiated arithmetic.
 
 Configuration: one sample and one loss position (assumption `one_sample_one_position`: the gradient of a weight is
-rank one), the executed defaults for multipliers (1), norm gains (ones) and init (base gains), and boxes for the
+rank one; with T = 1 the engine's mean loss is the summed one, so eps = base_eps), the
+executed defaults for multipliers (1), norm gains (ones) and init (base gains), and boxes for the
 constants the theory leaves free (`BOXES`: every base lr in [1e-4, 10], optimizer eps in [0, 1e-8] (the executed
 default is 1e-12, torch's Adam default 1e-8), base sizes up to 2^16, relative init stds and gains in [1/2, 2], ...); a certificate holds for
 every configuration in its box. A gradient that is a sum over several uses of a tensor (a residual stream, a norm
@@ -90,12 +105,12 @@ assumption).
 Expressions are evaluated in exact rational interval arithmetic over the configuration box (the same algorithm as
 Lean's `Coefficients.check`, mirrored by `verify`); a coefficient is certified iff its interval excludes 0, else it is
 reported "undetermined". Products are kept in a normal form (powers of constants), so e.g. d * (1 / d) cancels; never for a constant whose box
-contains 0 (eps), where x * x^-1 = 1 fails at x = 0.
+contains 0 (eps), where x * x^-1 = 1 fails at x = 0. A sum's shared positive factors are pulled out, so they cancel too.
 
 What is not certified, and why, is reported per target (`format_report`): witness paths through local / propagated / grown
 / stream rows, assumption rows (residual multipliers: depth coherence), requirement rows, onset steps >= 2 (the TP
-training limit), ops without a closed-form constant (attention backward, a fixed-dim norm's backward, Theta(1) logits), and
-Adam steps whose eps is not dominated or matched by the gradient.
+training limit), ops without a closed-form constant (attention backward through the probabilities, a fixed-dim norm's
+backward, Theta(1) logits), and Adam steps whose eps is not dominated or matched by the gradient.
 
 This module is general: it certifies whatever derivation it is given (`certify_derivation`) and renders it
 (`render_lean_file`). Which derivations are certified (the reference models of tests/) and the CLI that writes
@@ -123,9 +138,11 @@ from ..activations import ACTIVATIONS
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
 from .core import Claim
+from .updates import NEWTON_SCHULZ_BAND
 
 if TYPE_CHECKING:
     from ..graph import Graph, Op
+    from ..primitives.base import Averaging
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
 SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
@@ -135,8 +152,8 @@ CDF_TERMS = 30                      # series term pairs of the Phi atoms (`ActLo
 FIXED_NORM_DELTA = Fraction(1, 10)  # `fixed_norm_output_lower`: ms/(ms+eps) >= 1 - delta once ms > t = eps (1 - delta) / delta
 FIXED_NORM_T = (1 - FIXED_NORM_DELTA) / FIXED_NORM_DELTA
 ARCTAN_BOUND = Fraction(15708, 10 ** 4)    # |arctan| <= pi/2 < 1.5708 (Lean's `atomOk .arctan`)
-NS_DELTA = Fraction(7, 2500)        # newton_schulz_band
-NS_BAND = (Fraction(17, 25), Fraction(121, 100))
+NS_DELTA = NEWTON_SCHULZ_BAND.value("delta")   # the claim's constants
+NS_BAND = (NEWTON_SCHULZ_BAND.value("lo"), NEWTON_SCHULZ_BAND.value("hi"))
 ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
 # sup |phi'| of the activations with Gaussian derivative brackets, from the proved claim `activation_derivative_sups`
 # (upper bounds: tanh 1 and sigmoid 1/4 are attained, silu' peaks at 1.0998 and gelu' at 1.129)
@@ -309,12 +326,27 @@ def inv(a: Expr) -> Expr:
     return mul(("inv", a)) if a[0] in ("lit", "mul", "inv", "theta") or _is_root(a) or _positive(a) else ("inv", a)
 
 
+def _split(e: Expr) -> tuple[Fraction, dict]:
+    """e as a rational coefficient times the powers of its other factors."""
+    coef, powers = [Fraction(1)], {}
+    _factors(e, Fraction(1), coef, powers)
+    return coef[0], powers
+
+
 def add(a: Expr, b: Expr) -> Expr:
+    """a + b with the positive factors both share pulled out (c (a / c + b / c)), so that they cancel against the other
+    factors of a product and are not taken at opposite box ends across a difference (subdistributivity: never wider)."""
     if a == lit(0):
         return b
     if b == lit(0):
         return a
-    return ("add", a, b)
+    (_, pa), (_, pb) = _split(a), _split(b)
+    shared = [_power(f, min(pa[f], pb[f]) if pa[f] > 0 else max(pa[f], pb[f]))
+              for f in sorted(pa.keys() & pb.keys(), key=repr) if pa[f] * pb[f] > 0 and _positive(f)]
+    if not shared:
+        return ("add", a, b)
+    common = mul(*shared)
+    return mul(common, ("add", mul(a, inv(common)), mul(b, inv(common))))
 
 
 def neg(a: Expr) -> Expr:
@@ -326,7 +358,16 @@ def sub(a: Expr, b: Expr) -> Expr:
 
 
 def sqrt(a: Expr) -> Expr:
-    return mul(("sqrt", a, None)) if _is_root(("sqrt", a, None)) else ("sqrt", a, None)
+    """sqrt(a), with sqrt(f^p) = f^(p/2) taken out for every positive factor f of a product (so they cancel against
+    the other factors even where the rest of a, e.g. a factor holding a root, stays an opaque sqrt)."""
+    coef, powers = _split(a)
+    out = [_power(f, q / 2) for f, q in powers.items() if q and (q / 2).denominator <= 2 and _positive(f)]
+    rest = mul(lit(coef), *(_power(f, q) for f, q in powers.items()
+                               if q and not ((q / 2).denominator <= 2 and _positive(f))))
+    if rest == ONE_E:
+        return mul(*out)
+    root = mul(("sqrt", rest, None)) if _is_root(("sqrt", rest, None)) else ("sqrt", rest, None)
+    return mul(*out, root)
 
 
 def render_lean(e: Expr, variables: dict[str, str]) -> str:
@@ -748,6 +789,7 @@ class Reading:
     depth_sides: tuple[Q, ...] = ()  # positive reverse-triangle obligations on the finite-depth domain
     centred_in: frozenset[str] = frozenset()  # weights whose sole occurrence is the final backward multiplication
     occurrences: tuple[str, ...] = ()         # parameter occurrences in forward Jacobians and backward values
+    averaged: "Averaging | None" = None       # the gradient at position j of an averaged input is p_j times this reading
 
     @property
     def nonzero(self) -> "Q":
@@ -992,7 +1034,6 @@ def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
     coordinate is N(0, v), v a lower bound of the coordinates' variance (at the Theta(1) scale; the coordinates of a linear
     map's output are iid N(0, v) given its input: `gp_limit`). Upper bound: the ratio is below 1, so ms <= g^2. The
     output is not Gaussian (x_i / sqrt(r + eps)): no law, no E|.|."""
-    from ..graph import Graph
     over = op.attrs["over"].extents
     if any(d.size.axes for d in over):
         return Unavailable(f"{op.output.name}: norm over a mix of growing and fixed dims")
@@ -1104,9 +1145,17 @@ def _loss_gradient(t, fwd, cfg: Config):
 
 
 def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=None):
+    from .. import primitives     # lazy: the primitives import the claims
     forward_occurrences = forward_occurrences or {}
     forward_dependencies = forward_occurrences.get(op.inputs[0].name, ())
     k, p = op.kind, op.param.name if op.param is not None else None
+    if g.averaged is not None and k not in ("bias", "reshape"):
+        return Unavailable(f"backward through {op.output.name}: its gradient is p_j u over the {g.averaged.positions} of "
+                           f"{g.averaged.producer}, whose per-key law needs the law of the {g.averaged.weights} p")
+    averaging = primitives.of(op).averaging(op, i)
+    if averaging is not None:
+        # the gradient at input position j is p_j u (the claim), u marked with the weights' op
+        return _gradient_provenance(replace(g, cites=g.cites + (averaging.gradient_claim.name,), averaged=averaging), g)
     if k == "linear":
         if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
@@ -1172,10 +1221,9 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
             Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
                     g.abs_cites), g)
     if k in ("attend", "softmax", "contract"):
-        return Unavailable(f"backward through {op.output.name}: attention backward is not read: the attention weights are a "
-                           "softmax of Theta(1) scores (not uniform), whose joint law with the values and the output "
-                           "gradient has no closed form here, and the gradient of W_q / W_k / W_v is a sum over the K "
-                           "attended positions, not rank one (the first-step pairing bounds are for a rank-one gradient)")
+        return Unavailable(f"backward through {op.output.name}: the gradient of the attention probabilities is not read: "
+                           "the softmax backward of Theta(1) scores has no closed-form reading here (the score gradient's "
+                           "joint law with the keys and queries)")
     return Unavailable(f"backward through {op.output.name}: no gradient reading for op kind {k!r} yet")
 
 
@@ -1215,7 +1263,8 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
     between terms there is one case: a term whose mean square is of a strictly larger exponent than every other's UPPER
     bound dominates in the limit (ms(a + b) is within (sqrt ms(a) +- sqrt ms(b))^2 and E|a + b| >= E|a| - sqrt ms(b), so
     depth-only dominated terms are retained at their supremum from an explicit L0, while width-only dominated terms vanish.
-    Else no reading."""
+    Else no reading. Fresh parts first: mean squares add (`fresh_weight_conditioning`; several at once
+    `fresh_weight_conditioning_sum`, each part's weight read once: the sole-occurrence check)."""
     n = len(parts)
     if n == 1:
         return parts[0]
@@ -1240,9 +1289,11 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
             continue
         cites, assumptions = _merge(*parts)
         exact = all(o.exact for o in parts) and ms == ms_hi
+        # each fresh part is odd in its weight, independent of the rest under `gradient_independence` (carried from
+        # `linear_backward_random`)
+        conditioning = "fresh_weight_conditioning" if len(others) == 1 else "fresh_weight_conditioning_sum"
         result = Reading(ms, ms if exact else ms_hi, anchor.abs, anchor.law,
-                         cites + ("centred_sum_noncancel",),
-                         assumptions + ("conditional_weight_independence",), anchor.nz, anchor.abs_cites)
+                         cites + (conditioning, "centred_sum_noncancel"), assumptions, anchor.nz, anchor.abs_cites)
         _gradient_provenance(result, *parts)
         result.centred_in = frozenset()
         return result
@@ -1264,7 +1315,9 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
             error = errors[0]
             for term in errors[1:]:
                 error = Q(add(error.e, term.e), error.x)
-            side = Q(sub(r.ms.sqrt().e, error.e), r.ms.sqrt().x)
+            side = r.ms.sqrt()
+            for term in errors:
+                side = Q(sub(side.e, term.e), side.x)
             bound = interval(annotate(side.e, box_of(thetas(side.e))), box_of(thetas(side.e)))
             return bound is not None and bound[0] > 0, errors, error, side
 
@@ -1319,7 +1372,11 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
         if op.output.name not in out:
             if op.output.name not in parts:
                 continue
-            out[op.output.name] = _combine_uses(op.output.name, parts[op.output.name])
+            uses = parts[op.output.name]
+            averaged = len(uses) > 1 and any(isinstance(r, Reading) and r.averaged is not None for r in uses)
+            out[op.output.name] = (Unavailable(f"gradient of {op.output.name}: a sum over {len(uses)} uses, one of them "
+                                               "an averaged input (p_j u per position: no per-position reading)")
+                                   if averaged else _combine_uses(op.output.name, uses))
         g = out[op.output.name]
         for i, t in enumerate(op.inputs):
             if t.producer is not None:
@@ -1384,20 +1441,33 @@ def _norm_input_reading(x):
                                                          x.cites + ("rms_norm_output",), x.assumptions)
 
 
-def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q):
-    """Adam step 1 lower bound eta^2 fan^2 (k A_d A_x - nz eps)^2 / B_d and its bracket (None: eps dominates); nz
-    bounds the fraction of nonzero gradient entries (adam_first_step_pairing: <G, U> >= ||G||_1 - nnz(G) eps)."""
-    signal = k * a_delta * a_x
+def _averaged_input(x: Reading, averaging: Averaging) -> Reading:
+    """The reading of x_bar_h = sum_j p_hj x_j over the K positions of one weight row h (`Averaging`): ms(x) / K <=
+    ms(x_bar_h) <= ms_hi(x) for any weights, uniformly over h; centred Gaussian if x is (`Averaging.law`, for E|x_bar|)."""
+    keys = Q(theta("keys"), averaging.keys)
+    return _reading(x.ms * keys.inv(), x.ms_hi, "gaussian" if x.law == "gaussian" else "other",
+                    x.cites + (averaging.energy_claim.name,), x.assumptions + (averaging.correlation,))
+
+
+def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q) -> Q | Unavailable:
+    """The Adam step-1 bound P (s / (s + nz eps))^2, P = eta^2 fan^2 s^2 / B_d (module docstring); increasing in s,
+    decreasing in nz. Unavailable where nz eps dominates s (the step is not at s's scale) or the exponents are
+    incomparable."""
+    s = k * a_delta * a_x
     damp = None if eps is None else nz * eps
-    bracket = signal if damp is None else q_sub(signal, damp)
-    if bracket is None:
-        return None, None
-    if damp is not None and signal.x == damp.x:
-        side = Q(sub(signal.e, damp.e), signal.x)
-        bound = interval(annotate(side.e, box_of(thetas(side.e))), box_of(thetas(side.e)))
-        if bound is None or bound[0] <= 0:
-            return None, side
-    return eta.sq() * fan.sq() * bracket.sq() * b_delta.inv(), bracket
+    p = eta.sq() * fan.sq() * s.sq() * b_delta.inv()
+    if damp is not None and (damp.x == s.x or _depth_only_dominated(damp.x, s.x)):
+        # 1 / (1/P + 2 r / P + r^2 / P), r = damp / s lifted to its supremum over depth: each term a product whose shared
+        # factors cancel, all decreasing in s (P (1 + r)^-2 would decorrelate P's and r's dependence on the same constants)
+        r = (damp if damp.x == s.x else _at_depth_floor(damp, s.x)) * s.inv()
+        q = p.inv()
+        return Q(inv(add(add(q.e, mul(lit(2), r.e, q.e)), mul(r.e, r.e, q.e))), p.x)
+    if damp is None or _dominated(damp.x, s.x):
+        return p
+    if _dominated(s.x, damp.x):
+        return Unavailable(f"Adam's eps ({damp.x}) dominates the gradient entries ({s.x}): the step is not sign-like")
+    return Unavailable(f"Adam's eps ({damp.x}) and the gradient entries ({s.x}) have incomparable exponents: neither "
+                       "dominates over the whole limit")
 
 
 def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> None:
@@ -1411,9 +1481,15 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         t.reason = kind.reason
         return
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
+    averaging = delta.averaged
     if op.kind == "linear":
         x = fwd[op.inputs[0].name]
+        if averaging is not None and isinstance(x, Reading):
+            x = _averaged_input(x, averaging)
         fan_in, fan_out = cfg.size(op.inputs[0].dims), cfg.size(op.output.dims)
+    elif op.kind == "norm" and averaging is not None:
+        t.reason = f"{p}: a norm gain feeding the averaged input of {averaging.producer} (no averaged-input reading)"
+        return
     elif op.kind == "bias":
         x, fan_in, fan_out = None, C(1), cfg.size(op.output.dims)
     elif op.kind == "norm":
@@ -1438,32 +1514,37 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             coef = coef * (fan_in * x.ms).sq()
         exact = all(r.exact for r in readings)
         cites += ("first_step_descent", "sgd_pairing")
+    elif kind == "sgd" and op.kind == "norm":
+        coef = eta.sq() * k.sq().sq() * delta.ms * x.ms.sq()
+        exact = False
+        cites += ("sgd_pairing", "gain_sgd_step")
+        assumptions += ("norm_gain_independence",)
     elif kind == "adam":
         a_x = C(1) if x is None else x.abs
         if delta.abs is None or delta.ms_hi is None or a_x is None:
             t.reason = f"{p}: the Adam bound needs E|delta|, an upper bound on ms(delta) and E|x| (not available)"
             return
         nz = delta.nonzero * (C(1) if x is None else x.nonzero)
-        coef, bracket = _pairing(eta, fan_in, k, delta.abs, a_x, nz, eps, delta.ms_hi)
-        if coef is None:
-            if bracket is not None:
-                bound = interval(annotate(bracket.e, box_of(thetas(bracket.e))), box_of(thetas(bracket.e)))
-                t.reason = f"{p}: Adam pairing bracket is not positive over the constants box ({bound})"
-            else:
-                t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
+        coef = _pairing(eta, fan_in, k, delta.abs, a_x, nz, eps, delta.ms_hi)
+        if isinstance(coef, Unavailable):
+            t.reason = f"{p}: {coef.reason}"
             return
-        if eps is not None and bracket.x == eps.x:
-            side.append(Entry(f"{t.target} side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
-                              bracket.e, side=True))
         exact = False
         cites += delta.abs_cites + (() if x is None else x.abs_cites) + ("first_step_descent", "adam_first_step_pairing")
+        if averaging is not None and x is not None and x.law == "gaussian":
+            assumptions += (averaging.law,)
+    elif kind == "muon" and op.kind == "linear" and averaging is not None and averaging.rows:
+        t.reason = (f"{p}: Muon on the gradient of the averaged input of {averaging.producer}: a sum of one rank-one "
+                    f"term per row of the {averaging.weights} (rank up to the rows), not the rank-one gradient of the "
+                    "Newton-Schulz reading")
+        return
     elif kind == "muon" and op.kind == "linear":
         s = Q(theta("ns_gain"))
         coef = k.sq() * eta.sq() * s.sq() * fan_in * x.ms * fan_out.inv()
         norm_g = (k.sq() * fan_out * delta.ms * fan_in * x.ms).sqrt()
         if eps is not None:
             if norm_g.x == eps.x:
-                side.append(Entry(f"{t.target} side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 "
+                side.append(Entry(f"{t.target} side: (1 - {NS_DELTA}) ||G||_F - {NS_DELTA} eps > 0 "
                                   "(Newton-Schulz band hypothesis)",
                                   sub(mul(lit(1 - NS_DELTA), norm_g.e), mul(lit(NS_DELTA), eps.e)), side=True))
             elif not _dominated(eps.x, norm_g.x):
@@ -1479,6 +1560,9 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         return
     what = {"linear": f"change of {op.output.name} = k dW x", "bias": f"change of {op.output.name} = k db",
             "norm": f"change of {op.output.name} = k dg * x_hat"}[op.kind]
+    if averaging is not None and op.kind == "linear":
+        what = (f"change of {averaging.producer} at fixed {averaging.weights} = k dW x_bar, x_bar = sum_j p_j "
+                f"{op.inputs[0].name}_j; at most the largest change of {op.output.name} over the visible {averaging.positions}")
     t.entries = [Entry(f"{t.target}: ms({what}) at step 1, {'exact' if exact else 'lower bound'}", coef.e)] + side
     t.exact, t.cites, t.assumptions = exact, _unique(cites), _unique(assumptions + ("one_sample_one_position",))
 
@@ -1558,15 +1642,23 @@ ASSUMPTION_TEXT = {
     "orthant_probability": "E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent "
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
-    "gradient_independence": "backward weights independent of the forward ones (exact at init)",
-    "conditional_weight_independence": "for each fresh contribution B and the accumulated other contributions A, "
-                                       "E[A B] = 0 and E|A+B| = E|A-B|, the hypotheses of `centred_sum_noncancel`; "
-                                       "under gradient_independence, sole-occurrence structural freshness makes "
-                                       "B = W^T g use a centred sign-symmetric Gaussian weight W absent from A and "
-                                       "g, so conditioning on (A, g) gives both identities",
+    "gradient_independence": "the backward use of a weight W (iid Gaussian init law) is independent of the gradient it "
+                             "multiplies and of every quantity whose dependence on W is not recorded in "
+                             "`Reading.occurrences`; for a fresh weight this is the product space of "
+                             "`fresh_weight_conditioning` (W independent of the other contributions, the multiplier "
+                             "and the downstream map). The backward W is the forward W, so in a real network this is "
+                             "the Tensor Programs gradient-independence assumption, not exact",
+    "norm_gain_independence": "the gradient at a norm's output is independent of that norm's normalised input, "
+                              "coordinate by coordinate (a width-limit reading: at finite width it depends on x_hat "
+                              "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "
+                              "second moment (exchangeable coordinates): the hypotheses of `gain_sgd_step`",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
+    "attended_input_correlation": "a value projection's inputs at different visible keys have normalised inner "
+                                  "products with a nonnegative limit (c / n -> 0 in `attention_average_energy`)",
+    "attention_conditional_law": "given the probabilities, the inputs' coordinates at the visible keys are iid centred "
+                                 "Gaussian across coordinates, uniformly over heads: E|x_bar| = sqrt(2 ms(x_bar) / pi)",
     "qk_independence": "the operands' enclosures bound the second moment of the query row and of the key row GIVEN the "
                        "block's input, for every input (not only on average), and each row's second-moment matrix given "
                        "the input is a multiple of the identity (query) / has the stated trace (key): the hypotheses of "
@@ -1628,6 +1720,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     for name, r in (("gradient of the readout's input", u), ("loss gradient", delta)):
         if r is None or isinstance(r, Unavailable):
             t.reason = f"{name}: " + ("not reached" if r is None else r.reason)
+            return
+        if r.averaged is not None:
+            t.reason = f"{name}: p_j u over the {r.averaged.positions} of {r.averaged.producer} (no per-key reading)"
             return
     if u.law != "gaussian" or u.ms_hi is None or u.abs is None:
         t.reason = f"gradient of {op.inputs[0].name}: needs a centred Gaussian with E|u| and an upper bound on E u^2"
@@ -2012,12 +2107,13 @@ def certify_derivation(run, optimizer, gauge, eta_range=BOXES["eta"]):
     """
     from .. import nondegeneracy as nd
     from ..parameterize import parameterize
+    if not BOXES["eta"][0] <= Fraction(eta_range[0]) <= Fraction(eta_range[1]) <= BOXES["eta"][1]:
+        # the trees are built (factors judged positive, `_positive`) over the default boxes
+        raise ValueError(f"eta: base-lr range {eta_range} is not within the default box {BOXES['eta']}")
     derivation, onset, _, reports = nd.nondegeneracy(run)
     rules = parameterize(derivation, optimizer, gauge)
     tgts = targets(derivation, rules, optimizer, reports, onset)
     with boxes_override({"eta": eta_range}):
-        if BOXES["eta"][0] <= 0 or BOXES["eta"][0] > BOXES["eta"][1]:
-            raise ValueError(f"eta: invalid base-lr range {BOXES['eta']}")
         for target in tgts:
             for entry in target.entries:
                 if entry.side:
@@ -2080,7 +2176,7 @@ def render_lean_file(name: str, description: str, tgts: list[Target], cert: Cert
     if problems:
         raise ValueError(f"{name}: invalid coefficient certificate: {problems}")
     index = {n: i for i, n in enumerate(cert.names)}
-    lines = [f"/- GENERATED by `python -m tensor_engine.claims.coefficient_certificates --write`: coefficient",
+    lines = ["/- GENERATED by `python -m tensor_engine.claims.coefficient_certificates --write`: coefficient",
              f"   certificate of {description}. Do not edit. -/",
              "import TensorEngine.Proofs.Coefficients.Check", "",
              f"namespace TensorEngine.Coefficients.{name}", "", "open TensorEngine.Coefficients", ""]
@@ -2090,7 +2186,9 @@ def render_lean_file(name: str, description: str, tgts: list[Target], cert: Cert
             used += [a for a in t.assumptions if a not in used]
     lines.append("/- Assumptions the certified coefficients are composed under (not proved in Lean):")
     for a in used:
-        lines.append(f"    {a}: {_comment(ASSUMPTION_TEXT.get(a, '(see tensor_engine/claims/coefficient_certificates.py)'))}")
+        if a not in ASSUMPTION_TEXT:
+            raise ValueError(f"{name}: no text for the assumption {a!r} (add it to ASSUMPTION_TEXT)")
+        lines.append(f"    {a}: {_comment(ASSUMPTION_TEXT[a])}")
     lines.append("-/")
     lines.append("/-- Not certified (reason), recorded for the report:")
     for t in tgts:

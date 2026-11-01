@@ -121,6 +121,22 @@ def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
   let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
   return ts.map (·.add gain)
 
+/-- `rules.value_change_gains`: the sum gains of an averaged values' change, the more coherent of the alignment's and
+    the values' own (value_independence). -/
+def valueChangeGains (size : Exp) (a : Assumptions) : RuleM (List Exp) := do
+  return prune ((← sumGains size a.activationAlignment) ++ (← sumGains size a.valueIndependence))
+
+/-- `rules.averaged_product_delta`: the weights' changes `dws` on the values and on their change with the alignment
+    gain, the weights `w` on the values' change with `valueChangeGains` (claims.MUL_DELTA). -/
+def averagedProductDelta (w : Exp) (dws : List (Option Exp)) (v : Exp) (dv : Option Exp) (size : Exp)
+    (a : Assumptions) : RuleM (List Exp) := do
+  let gain ← alignedGain size a.activationAlignment
+  let gains ← valueChangeGains size a
+  let moved ← dws.mapM fun dw => productDelta none dw (some v) none gain
+  let averaged ← MUL_DELTA.present [("a", some w), ("da", none), ("b", some v), ("db", dv)]
+  let second ← dws.mapM fun dw => productDelta none dw none dv gain
+  return moved.flatten ++ gains.flatMap (fun g => averaged.map (·.add g)) ++ second.flatten
+
 /-- `Route.weights`: a selected score itself, or its scale after division by the selected-score sum. -/
 def routeWeights (op : OpInfo) (score : Exp) : RuleM (Exp × Option Exp) := do
   if !op.normalize then return (score, none)
