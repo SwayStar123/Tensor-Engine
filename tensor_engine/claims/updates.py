@@ -198,18 +198,19 @@ NEWTON_SCHULZ_BAND = Claim(
              "calculus.orthogonal_saturated_branch and the diagnostic newton_schulz.spectrum_status read its "
              "constants; tests/test_lean_differential_updates.py)"),
     statement=("The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 does NOT converge to 1 (it is not "
-               "the polar factor): (1) for k >= 5 steps and any normalised singular value t in [delta, 1], "
-               "p^k(t) lies in [lo, hi] = [0.68, 1.21], delta = 1/500, below the linear crossover a^-5 = 0.00206 "
-               "(a = 3.4445); (2) on [0, hi], p^k(t) >= min(g^k t, lo) with g = 321/100 and p^k(t) <= hi for every "
-               "k: smaller values grow at least g-fold per step until they enter the band. (1) follows from (2) "
-               "since g^5 delta >= lo. (Numerically the band is [0.6818, 1.2024] and the threshold ~0.0015; the "
-               "stated rational constants are slightly looser.) Applied to the executed op by `orthogonal_pairing` "
-               "(iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram eigenvalues)."),
+               f"the polar factor): (1) for k >= {_BAND_STEPS} steps and any normalised singular value t in [delta, 1], "
+               f"p^k(t) lies in [lo, hi] = [0.68, 1.21], delta = 1/500, below the linear crossover a^-{_BAND_STEPS} = "
+               f"{3.4445 ** -_BAND_STEPS:.3g} (a = 3.4445); (2) on [0, hi], p^k(t) >= min(g^k t, lo) with g = 321/100 "
+               "and p^k(t) <= hi for every k: smaller values grow at least g-fold per step until they enter the band. "
+               f"(1) follows from (2) since g^{_BAND_STEPS} delta >= lo. (Numerically the band is [0.6818, 1.2024] and "
+               "the threshold ~0.0015; the stated rational constants are slightly looser.) Applied to the executed op "
+               "by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram "
+               "eigenvalues)."),
     terms=(),
     constants=(("delta", F(1, 500)), ("lo", F(17, 25)), ("hi", F(121, 100)), ("growth", F(321, 100)),
                ("steps", F(_BAND_STEPS))),
     lean_identity="""
-(∀ (k : ℕ) (t : ℝ), """ + str(_BAND_STEPS) + """ ≤ k → {k_delta} ≤ t → t ≤ 1 →
+(∀ (k : ℕ) (t : ℝ), {n_steps} ≤ k → {k_delta} ≤ t → t ≤ 1 →
   {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}) ∧
 (∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ {k_hi} →

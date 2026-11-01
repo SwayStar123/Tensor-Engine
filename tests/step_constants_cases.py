@@ -1298,14 +1298,16 @@ def test_transforms_without_a_first_step_say_why():
 
 
 def test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw():
-    """`DRAWN_STEP` is stated by the steps read on the gradient's draw (Balanced's Sinkhorn over several uses), not by
-    those with a closed form over the law (Adam's sign step, Muon's spectrum)."""
+    """`DRAWN_STEP` is stated in the law's step context (`GradientLaw.context`) by every step read on the gradient's
+    draw (`_gradient_draw`: Balanced's Sinkhorn over several uses, Muon's spectrum and Stein ratio), not by those with a
+    closed form over the law (Adam's sign step, SGD)."""
     from tensor_engine.calculus import Chain
     from tensor_engine.step_constants import DRAWN_STEP
     from tensor_engine.update_norms import Balanced
     base = {"in": 8, "hidden": 8, "out": 4}
-    assert DRAWN_STEP in predict(mlp(), Chain(Balanced()), base, {"width": 1.0}, 2, 1).stated
-    for optimizer in (ADAM, MUON):
+    for optimizer in (Chain(Balanced()), MUON):
+        assert DRAWN_STEP in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
+    for optimizer in (ADAM, SGD):
         assert DRAWN_STEP not in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
 
 

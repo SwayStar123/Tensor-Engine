@@ -33,8 +33,11 @@ _NORMALISATIONS = """
     fun U => Matrix.of fun i j => U i j / Real.sqrt (∑ i', U i' j ^ 2)"""
 
 _SIGN = "((SignType.sign ({x}) : SignType) : ℝ)"
-_SIGN_ITERATIONS = 3        # normalisations from which a rank-one gradient's balanced step is a sign outer product
-_PAIRS = f"k + {(_SIGN_ITERATIONS - 1) // 2}"     # row-column pairs after the first row normalisation
+# a rank-one gradient's balanced step is a sign outer product from the first row normalisation and _SIGN_PAIRS
+# row-column pairs on: _SIGN_ITERATIONS normalisations (odd by construction)
+_SIGN_PAIRS = 1
+_SIGN_ITERATIONS = 1 + 2 * _SIGN_PAIRS
+_PAIRS = f"k + {_SIGN_PAIRS}"
 
 UNIT_RMS_RESCALE = Claim(
     name="unit_rms_rescale",

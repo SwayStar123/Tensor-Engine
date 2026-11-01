@@ -4,6 +4,7 @@ import pytest
 from tensor_engine import Assumptions, Mono, activations, primitives
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT, declared_positions)
+from tensor_engine.exponents import ONE
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
 
@@ -377,27 +378,71 @@ def test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_t
 
 def test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_input():
     """attend's probabilities' gradient sum_c g_c v_kc (a coefficient's) and its values' gradient sum_q p_qk g_q: each
-    on the parameters upstream of its own input only."""
+    on the parameters upstream of its own input only, and only where its sum grows (a fixed head dim: no
+    coefficient-gradient regime)."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
-    assert _carriers(M.attention_block(), COEFFICIENT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
+    growing = M.attention_block(grow="head_dim")
+    assert _carriers(growing, COEFFICIENT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
+    assert _carriers(growing, VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
+    assert _carriers(M.attention_block(), COEFFICIENT_GRADIENT_INDEPENDENCE) == set()
     assert _carriers(M.attention_block(), VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
+
+
+def test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_scores():
+    """The route's score gradient c <g, v_e - u> / S (a coefficient's): the router W_r and V upstream of the scores,
+    not the members W_e, whose gradient (the weights times g) reads none."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+    g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
+    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == {"V", "W_r"}
+
+
+def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
+    """{input index or ALL_INPUTS: the regimes ``op``'s backward reads for it} (`claims.core.regimes_read`), and its
+    gradients (unit scales by default)."""
+    from tensor_engine import rules
+    from tensor_engine.claims.core import regimes_read
+    with regimes_read(len(op.inputs)) as log:
+        grads = rules.backward(op, [ONE] * len(op.inputs) if xs is None else xs, g, p,
+                               factor if op.has_factor else None, assumptions)
+    out: dict = {}
+    for index, regime in log:
+        out.setdefault(index, set()).add(regime)
+    return out, grads
 
 
 def test_hyper_residual_backward_regimes_belong_to_their_own_gradient():
     """The stream's gradient M g reads no regime, the mixing's and the write's the coefficient gradient's, the
     branch's sum_k c_k g_k the stream gradient's (`claims.core.gradient_of`)."""
-    from tensor_engine import rules
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
-    from tensor_engine.claims.core import regimes_read
-    from tensor_engine.exponents import ONE
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
     op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
-    with regimes_read() as log:
-        rules.backward(op, [ONE] * 4, ONE, None, ONE if op.has_factor else None, Assumptions())
-    assert sorted(log, key=lambda read: read[0]) == [(1, COEFFICIENT_GRADIENT_INDEPENDENCE),
-                                                     (2, COEFFICIENT_GRADIENT_INDEPENDENCE),
-                                                     (3, STREAM_GRADIENT_INDEPENDENCE)]
+    assert _regimes_by_input(op, Assumptions())[0] == {1: {COEFFICIENT_GRADIENT_INDEPENDENCE},
+                                                       2: {COEFFICIENT_GRADIENT_INDEPENDENCE},
+                                                       3: {STREAM_GRADIENT_INDEPENDENCE}}
+
+
+def test_a_regime_read_in_a_multi_input_backward_must_name_its_gradient():
+    """`read_under` fails closed: in the backward of an op with several inputs, a regime read outside `gradient_of`
+    raises; `gradient_of(ALL_INPUTS)` declares a read every input's gradient shares; a single input needs neither."""
+    from tensor_engine.claims.core import ALL_INPUTS, gradient_of, read_under, regimes_read
+    with regimes_read(2) as log:
+        with pytest.raises(RuntimeError, match="outside `gradient_of`"):
+            read_under(RANDOM_BACKWARD_INDEPENDENCE)
+        with gradient_of(ALL_INPUTS):
+            read_under(RANDOM_BACKWARD_INDEPENDENCE)
+        with pytest.raises(IndexError, match="gradient_of"), gradient_of(2):
+            read_under(RANDOM_BACKWARD_INDEPENDENCE)
+    assert log == [(ALL_INPUTS, RANDOM_BACKWARD_INDEPENDENCE)]
+    with regimes_read(1) as log:
+        read_under(RANDOM_BACKWARD_INDEPENDENCE)
+    assert log == [(0, RANDOM_BACKWARD_INDEPENDENCE)]
 
 
 def _backward_corpus():
@@ -413,35 +458,67 @@ def _backward_corpus():
     yield g
 
 
+def _symbolic_backward(op, scale):
+    """`_regimes_by_input` at generic symbolic scales (no two readings coincide by accident) and the gradient scale
+    ``scale``."""
+    from tensor_engine import rules
+    p = None if op.param is None else rules.ParamScales(Mono.of(sigma=1), Mono.of(mu=1), Mono.of(grown=1))
+    return _regimes_by_input(op, Assumptions(gradient_scale=scale), [Mono.of(**{f"x{i}": 1}) for i in
+                             range(len(op.inputs))], Mono.of(g=1), p, Mono.of(factor=1))
+
+
 def test_every_backward_reading_that_changes_in_training_declares_its_regime():
     """A backward rule whose gradient to an input differs between the init and the training gradient scale (an
-    independent sum read aligned in training) rests on a regime it declares for that input's gradient (a claim's
-    `Claim.regime` or `read_under`), which `provenance.backward_regimes` gives the parameters upstream of it. At
-    generic symbolic scales, so no sum's two readings coincide by accident."""
-    from tensor_engine import rules
-    from tensor_engine.claims.core import regimes_read
-    p = rules.ParamScales(Mono.of(sigma=1), Mono.of(mu=1), Mono.of(grown=1))
+    independent sum read aligned in training) rests on a regime it declares for that input's gradient, at both
+    gradient scales (a claim's `Claim.regime` or `read_under`, under `gradient_of`), which
+    `provenance.backward_regimes` gives the parameters upstream of it."""
+    from tensor_engine.claims.core import ALL_INPUTS
     seen, switched, undeclared = set(), set(), []
     for graph in _backward_corpus():
         for op in graph.ops:
             seen.add(op.kind)
-            reads = {}
-            for scale in ("init", "training"):
-                with regimes_read() as log:
-                    grads = rules.backward(op, [Mono.of(**{f"x{i}": 1}) for i in range(len(op.inputs))],
-                                           Mono.of(g=1), None if op.param is None else p,
-                                           Mono.of(factor=1) if op.has_factor else None,
-                                           Assumptions(gradient_scale=scale))
-                reads[scale] = grads, log
-            (init, _), (training, log) = reads["init"], reads["training"]
+            (init_read, init), (training_read, training) = (_symbolic_backward(op, s) for s in ("init", "training"))
             for i, (a, b) in enumerate(zip(init, training)):
                 if a != b:
                     switched.add(op.kind)
-                    if not any(index in (i, None) for index, _ in log):
+                    if not all(read.get(i) or read.get(ALL_INPUTS) for read in (init_read, training_read)):
                         undeclared.append((op.kind, op.output.name, i))
     assert seen == primitives.KINDS
     assert {"attend", "contract", "delta_rule", "hyper_residual", "linear", "mix", "route", "shortconv"} <= switched
     assert not undeclared
+
+
+def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
+    """Soundness of the per-input tags: the claim readings (`Claim.exponent`, a sum's gain included) made under
+    `gradient_of(i)` of an input with a regime reach that input's gradient and no other, and one of them reaches it (a
+    reading may only size a statement, e.g. a declared P_eff). Each reading adds a fresh axis to all its terms (no
+    term's dominance changes); the gradients that carry it are the ones it computes."""
+    from tensor_engine.claims import core
+    made = []
+
+    def probe(fn):
+        def probed(*args, **kwargs):
+            axis = f"probe{len(made)}"
+            made.append((core._GRADIENT_OF.get(), axis))
+            return [t + Mono.of(**{axis: 1}) for t in fn(*args, **kwargs)]
+        return probed
+
+    monkeypatch.setattr(core.Claim, "exponent", probe(core.Claim.exponent))
+    checked, wrong = set(), []
+    for graph in _backward_corpus():
+        for op in graph.ops:
+            for scale in ("init", "training"):
+                made.clear()
+                read, grads = _symbolic_backward(op, scale)
+                reached = {}            # tagged input -> the gradients its readings reach
+                for index, axis in made:
+                    if isinstance(index, int) and read.get(index):
+                        reached.setdefault(index, set()).update(
+                            j for j, grad in enumerate(grads) if grad is not None and axis in grad.axes)
+                checked |= {op.kind} if reached else set()
+                wrong += [(op.kind, op.output.name, scale, i, sorted(r)) for i, r in reached.items() if r != {i}]
+    assert {"attend", "hyper_residual", "linear", "mix", "route"} <= checked
+    assert not wrong
 
 
 def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_branch():

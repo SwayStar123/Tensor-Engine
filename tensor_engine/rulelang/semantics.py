@@ -13,7 +13,7 @@ from ..claims.core import gradient_of, read_under
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
                Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
-               Sub, Sum, SumGains, Term, Under, Unit, UpdateGains, Var)
+               Sub, Sum, SumGains, TESTED_USE, Term, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
 
 _recording: list[set] = []
@@ -282,14 +282,15 @@ def _eval_Do(node, env) -> list:
 
 
 def _eval_Under(node, env) -> list:
-    read_under(*node.stated)
-    return evaluate(node.e, env)
+    read_under(*(s for s in node.stated if s != TESTED_USE))
+    return _eval_UpdateGains(node.e, env, tested=True) if TESTED_USE in node.stated else evaluate(node.e, env)
 
 
-def _eval_UpdateGains(node, env) -> list:
+def _eval_UpdateGains(node, env, tested: bool = False) -> list:
     fan_in, fan_out = _one(evaluate(node.fan_in, env), "fan_in"), _one(evaluate(node.fan_out, env), "fan_out")
     how, positions = _str(node.how, env), _one(evaluate(node.positions, env), "positions")
-    read_under(*rules.tested_use_stated(how, positions))
+    if tested:
+        read_under(*rules.tested_use_stated(how, positions))
     return rules.update_gains(fan_in, fan_out, how, positions, _opt(evaluate(node.rank, env), "rank"))
 
 

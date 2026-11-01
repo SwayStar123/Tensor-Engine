@@ -294,15 +294,19 @@ def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
     assert (one.structure, one.assumes) == (Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
 
 
-def test_balanced_rank_one_coefficients_do_not_depend_on_reaching_the_sign_outer_product():
+@pytest.mark.parametrize("graph", [mlp(), deep_transformer()], ids=["mlp", "deep_transformer"])
+def test_balanced_rank_one_coefficients_do_not_depend_on_reaching_the_sign_outer_product(graph):
     """One normalisation leaves sign(a) (b / RMS b)^T, rank one, read flat with cap 1, whose gain fan_in is the aligned
-    one (`rules.update_gains`, claims.FLAT_UPDATE_ACTION): the coefficients equal the sign outer product's."""
-    graph = mlp()
+    one (`rules.update_gains`, claims.FLAT_UPDATE_ACTION): every coefficient (multiplier, init std, lr, eps, weight
+    decay, betas, exposure) equals the sign outer product's; only what they rest on (`Rule.assumes`) differs."""
+    import dataclasses
     rules = {k: parameterize(derive_for(graph, opt), opt)
              for k, opt in ((k, Chain(Balanced(rank="one", iterations=k))) for k in (1, 3))}
     assert Balanced(rank="one", iterations=1).structure == Structure.FLAT
-    assert {name: (r.lr, r.init_std, r.multiplier) for name, r in rules[1].items()} == {
-        name: (r.lr, r.init_std, r.multiplier) for name, r in rules[3].items()}
+    assert rules[1].keys() == rules[3].keys()
+    for name, rule in rules[1].items():
+        assert dataclasses.replace(rule, assumes=()) == dataclasses.replace(rules[3][name], assumes=()), name
+    assert any(rule.assumes != rules[3][name].assumes for name, rule in rules[1].items())
 
 
 def test_balanced_settings_validation_and_sides():

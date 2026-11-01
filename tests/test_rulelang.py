@@ -10,8 +10,8 @@ from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let,
-                                    MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, Under, UpdateGains, claim,
-                                    present)
+                                    MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, TESTED_USE, Term, Under,
+                                    UpdateGains, Var, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -116,21 +116,47 @@ def test_under_declares_its_assumptions_and_lean_reads_its_expression():
     none, reads its expression alone."""
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.claims.core import regimes_read
-    with regimes_read() as log:
+    with regimes_read(1) as log:
         assert _forward(Under((BACKWARD_ALIGNMENT,), Input(0)), [W]) == [W]
-    assert log == [(None, BACKWARD_ALIGNMENT)]
+    assert log == [(0, BACKWARD_ALIGNMENT)]
     assert expr(Under((BACKWARD_ALIGNMENT,), Input(0))) == expr(Input(0))
 
 
+class _TwoInputs(_Op):
+    inputs = ("a", "b")
+
+
+@pytest.mark.parametrize("entry", [0, 1])
+def test_a_backward_entry_declares_its_regime_for_its_own_input(entry):
+    """A rule set's backward entry i is evaluated as the gradient of input i (`claims.core.gradient_of`): a regime
+    read in one entry belongs to that input alone; without the tag the multi-input read fails closed."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.rulelang.semantics import backward as run_backward
+    entries = [Var("grad"), Var("grad")]
+    entries[entry] = Under((BACKWARD_ALIGNMENT,), Var("grad"))
+    with regimes_read(2) as log:
+        assert run_backward(RuleSet("t", NOTHING, NOTHING, tuple(entries)), _TwoInputs(), [W, L], W, None, None,
+                            Assumptions()) == [W, W]
+    assert log == [(entry, BACKWARD_ALIGNMENT)]
+
+
 @pytest.mark.parametrize("how, stated", [("sign", True), ("flat", False), ("aligned", False)])
-def test_update_gains_declare_the_tested_use_in_every_direction(how, stated):
-    """An update's gains on its tested input rest on `rules.tested_use_stated` (a sign update's noncancellation and
-    P_eff) whatever the rule's direction."""
+def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
+    """`UpdateGains` itself reads no assumption, in any direction; `Under((TESTED_USE,), ...)` reads the tested-use
+    conditions of its structure (`rules.tested_use_stated`: a sign update's noncancellation and P_eff), and only over
+    an `UpdateGains`."""
     from tensor_engine.claims.core import regimes_read
     gains = UpdateGains(Input(0), Input(0), how, ONE_, NOTHING)
-    with regimes_read() as log:
+    with regimes_read(1) as log:
         _forward(gains, [W])
+        run_delta(RuleSet("t", NOTHING, gains, ()), _Op(), [W], [], None, _Ctx())
+    assert log == []
+    with regimes_read(1) as log:
+        assert _forward(Under((TESTED_USE,), gains), [W]) == _forward(gains, [W])
     assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE)) if stated else [])
+    with pytest.raises(TypeError, match="not an UpdateGains"):
+        Under((TESTED_USE,), Input(0))
 
 
 def test_sum_adds_every_combination_first_operand_outermost():

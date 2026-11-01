@@ -7,8 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 (`EXTRA_THEOREMS`)."""
 from __future__ import annotations
 
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
-                           VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Attention"
@@ -475,7 +474,6 @@ ATTEND_BACKWARD_VALUES = Claim(
     = (N ^ ({c0_weight} * w + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_weight} * w + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
-    regime=VALUES_GRADIENT_INDEPENDENCE,
 )
 
 ATTEND_BACKWARD_PROBS = Claim(
@@ -512,7 +510,6 @@ ATTEND_BACKWARD_PROBS = Claim(
     = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
-    regime=COEFFICIENT_GRADIENT_INDEPENDENCE,
 )
 
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
