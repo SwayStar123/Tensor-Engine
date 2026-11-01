@@ -244,9 +244,15 @@ ALIGNED_MEMBERS = Stated(
     "aligned members",
     "the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's "
     "blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are "
-    "aligned (a coherent sum over them, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs "
-    "would add incoherently. A flat (Muon) update is read the same way: each active block's grown rows act on its "
-    "gradient as a flat update with the fans swapped, summed coherently over the active blocks")
+    "aligned (a coherent sum over the active blocks, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated "
+    "inputs would add incoherently")
+
+PER_BLOCK_ACTION = Stated(
+    "per-block grown action",
+    "a grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
+    "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`). For a flat "
+    "(Muon) update this is (N / k)^1/2 below the whole matrix's spectral bound: its top singular directions are taken "
+    "to spread over every block, so a gradient on k of them overlaps them by (k / N)^1/2")
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",

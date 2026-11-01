@@ -85,7 +85,7 @@ def sparse_aligned_sum_identity : Prop :=
     ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 
 /-- Exponent reading of `sparse_aligned_sum_identity` (coefficients generated from the engine).
-    Conditional: the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are aligned (a coherent sum over them, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs would add incoherently. A flat (Muon) update is read the same way: each active block's grown rows act on its gradient as a flat update with the fans swapped, summed coherently over the active blocks -/
+    Conditional: the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are aligned (a coherent sum over the active blocks, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs would add incoherently -/
 def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2

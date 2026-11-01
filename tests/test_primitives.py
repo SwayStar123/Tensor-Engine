@@ -452,10 +452,10 @@ def test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_sco
 
 @pytest.fixture
 def ungated(monkeypatch):
-    """Regimes declared at every count, a fixed one too (`claims.core.read_under`'s ``over`` gate off): what each
+    """Regimes declared at every count, a fixed one too (`claims.core.growing` off): what each
     reading rests on wherever its sum grows."""
     from tensor_engine.claims import core
-    monkeypatch.setattr(core, "_vacuous", lambda over: False)
+    monkeypatch.setattr(core, "growing", lambda count: True)
 
 
 def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
@@ -663,6 +663,25 @@ def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut
     from tensor_engine.assumptions import ALIGNED_MEMBERS
     assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS) == expected
     assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=Assumptions(gradient_scale="init")) == set()
+
+
+@pytest.mark.parametrize("top_grows", [True, False], ids=["growing_top", "fixed_top"])
+def test_per_block_action_is_stated_at_every_count_and_member_coherence_only_over_growing_active_blocks(top_grows):
+    """W's grown part acts on a gradient on top of the experts' blocks (`linear.routed_grown`): read block by block
+    (`PER_BLOCK_ACTION`, (N / k)^1/2 below Muon's whole-matrix spectral bound as the experts grow) whatever the top
+    count; the blocks' coherent sum (`ALIGNED_MEMBERS`) is about the active blocks, so a fixed top states nothing."""
+    from tensor_engine import MUON, Graph
+    from tensor_engine.assumptions import ALIGNED_MEMBERS, PER_BLOCK_ACTION
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    top = g.dim("top", base_size=2, **({"top": 1} if top_grows else {}))
+    x = g.input("x", d_in, encoding="dense")
+    scores = g.act(g.linear(g.linear(x, d, "A"), experts, "router"), "sigmoid", "scores")
+    values = g.linear(g.linear(x, d, "B"), (experts, d), "W")
+    g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
+    assert _carriers(g, PER_BLOCK_ACTION, MUON) == {"A", "B"}
+    assert _carriers(g, ALIGNED_MEMBERS, MUON) == ({"A", "B"} if top_grows else set())
 
 
 def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):

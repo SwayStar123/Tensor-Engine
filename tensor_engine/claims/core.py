@@ -85,7 +85,7 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     reading sums, whose regimes are statements about a growing sum: nothing is declared for a count that does not grow.
     Fails closed: in the backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
     state = _REGIMES.get()
-    if state is None or not regimes or _vacuous(over):
+    if state is None or not regimes or not growing(over):
         return
     log, inputs = state
     index = _GRADIENT_OF.get()
@@ -99,9 +99,10 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     log.extend((index, regime) for regime in regimes)
 
 
-def _vacuous(over: Mono | None) -> bool:
-    """Whether a regime about a sum over ``over`` terms says nothing: the count does not grow."""
-    return over == ONE
+def growing(count: Mono | None) -> bool:
+    """Whether a premise about a sum over ``count`` terms says something: the count grows (None: a premise not about a
+    growing sum)."""
+    return count is None or count != ONE
 
 
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
@@ -144,6 +145,10 @@ class Claim:
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
 
+    def __post_init__(self):
+        if self.over is not None and self.over not in {name for term in self.terms for name, _ in term}:
+            raise ValueError(f"claim {self.name}: over={self.over!r} is not one of its exponent arguments")
+
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
         log = _USED.get()
@@ -176,7 +181,7 @@ class Claim:
         if self.regime is None:
             return
         if self.over is not None and inputs is None and _REGIMES.get() is not None:
-            raise ValueError(f"claim {self.name}: a coefficient read has no {self.over!r} count to gate its regime on; "
+            raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
                              "read `exponent`")
         read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
