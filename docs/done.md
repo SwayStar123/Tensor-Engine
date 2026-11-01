@@ -1,8 +1,8 @@
 # Done
 - **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices takes
-  the governing use's own step rescaled into every use's ball (`max_norm`); for an exact own
-  step (not Newton-Schulz's) within the norms' ratio C of steepest descent and steepest when C <= 1 (claim
-  `max_norm_step`). `Dual(solve=True)` adds a certified ADMM solve where C > 1; where C <= 1 it runs the own step.
+  the governing use's own step rescaled into every use's ball (`max_norm`); for a (1 - γ)-optimal own
+  step (γ = eps / (smallest line norm + eps) for lines, 0 for the sign; Newton-Schulz's is not covered) within
+  max(1, C) / (1 - γ) of steepest descent (claim `max_norm_step`). `Dual(solve=True)` adds a certified ADMM solve where C > 1; where C <= 1 it runs the own step.
   `derive_for` reports a use the step moves by more than Θ(1) (lr + its multiplier + norm ratio > 0, `overdrive`).
   Tied embeddings and packed MHA biases derive and execute.
 - **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** Size factors are `Bound` constants
@@ -18,8 +18,8 @@
   float64 rounding and of unit norm, to a certified relative duality gap (claim `tangent_duality`, proved in Lean); an
   unmet gap raises, the gap reached is in the state. Rules: the raw step's lr, undamped by choice (stated
   `TANGENT_STEP`); Adam, SGD, Shampoo, SOAP are refused (no LMO). A tied DUAL parameter's tangent step is the
-  governing use's divided by max(1, its uses' norms), with `max_norm_step` (g)'s guarantee; disjoint slices are
-  refused.
+  governing use's divided by max(1, its uses' norms), within max(1, C) / (1 - gap) (`max_norm_step` (g), γ the
+  certified gap); disjoint slices are refused.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

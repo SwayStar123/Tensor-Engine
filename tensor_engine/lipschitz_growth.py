@@ -37,6 +37,9 @@ ASSUMED = (
     "along a ray growing the block count the recurrence reads its per-block exponents as exact (two-sided, the "
     "weights' step part attained): a per-block c ~ log L / L has upper exponent -1 yet the blocks multiply to "
     "Theta(L), not Theta(1)",
+    "a growth faster than every power reads every leaf's exponent as exact: a product takes it from one factor only "
+    "through the others' lower exponents (`GROWTH_ALGEBRA`), so a factor's stated exponent, an upper one, is read as "
+    "also a lower one",
     "constants whose growth is not derived (unit scaling's op constants, fixed tables) are reported open",
 )
 
@@ -68,8 +71,8 @@ _FIRST = {"product": ("infinite", "open", "faster"), "sum": ("infinite", "faster
 
 def _combine(kind: str, gs: list[Growth]) -> Growth:
     """The growth of a sum / product / min / max of bounds with these growths (`claims.GROWTH_ALGEBRA`: powers by the
-    exponent algebra; "faster" is taken by a sum or max from one such term whatever the others are, by a product only
-    where the others have lower exponents (read as exact, `ASSUMED`), by a min only if all are)."""
+    exponent algebra; "faster" is taken by a sum or max from one such term whatever the others are, by a product
+    from one such factor, the others' upper exponents read as also lower ones (`ASSUMED`), by a min only if all are)."""
     zero = [g for g in gs if g.kind == "zero"]
     if zero and (kind in ("product", "min") or len(zero) == len(gs)):
         return zero[0]

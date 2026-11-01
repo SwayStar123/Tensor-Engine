@@ -371,20 +371,20 @@ lemma pair_le_rows {m n : ℕ} (H D : Matrix (Fin m) (Fin n) ℝ) (a : ℝ) (ha 
   exact Finset.sum_le_sum fun i _ => dot_le_scaled (fun j => H i j) (fun j => D i j) a ha (hD i)
 
 /-- The rescaled step: in `P` (a set closed under nonnegative scaling: all matrices, or a tangent space), in every
-ball, and within `max 1 C` of optimal over `P` (exactly optimal for `C ≤ 1`). -/
-lemma max_norm_rescale {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C : ℝ)
+ball, and, for `D` a `(1 - γ)`-maximiser over `P` in its own ball, within `max 1 C` of that (`C ≤ 1`: no loss). -/
+lemma max_norm_rescale {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C γ : ℝ)
     (G D : Matrix (Fin m) (Fin n) ℝ) (P : Matrix (Fin m) (Fin n) ℝ → Prop)
     (hP : ∀ (t : ℝ) X, P X → 0 ≤ t → P (t • X))
     (hhom : ∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) (hnn : ∀ j X, 0 ≤ nrm j X)
     (hPD : P D) (hk : nrm k D ≤ 1)
-    (hopt : ∀ X, P X → nrm k X ≤ 1 → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j)
+    (hopt : ∀ X, P X → nrm k X ≤ 1 → (1 - γ) * ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j)
     (hC : ∀ j X, P X → nrm j X ≤ C * nrm k X) (s : ℝ)
     (hs : s = max 1 (Finset.univ.sup' ⟨k, Finset.mem_univ k⟩ fun j => nrm j D)) :
     P (s⁻¹ • D) ∧ (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
     (∀ X, P X → (∀ j, nrm j X ≤ 1) →
-      (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ ∑ i, ∑ j, G i j * (s⁻¹ • D) i j) ∧
+      (1 - γ) * (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ ∑ i, ∑ j, G i j * (s⁻¹ • D) i j) ∧
     (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
-      ∀ X, P X → (∀ j, nrm j X ≤ 1) → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j) := by
+      ∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j) := by
   have hspos : 0 < s := by rw [hs]; exact lt_of_lt_of_le one_pos (le_max_left _ _)
   have hjD : ∀ j, nrm j D ≤ C * nrm k D := fun j => hC j D hPD
   have hCk : C * nrm k D ≤ max 1 C := by
@@ -412,7 +412,7 @@ lemma max_norm_rescale {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ
       simp only [Matrix.smul_apply, smul_eq_mul, Finset.mul_sum]
       exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
     rw [e, ← div_eq_inv_mul]
-    calc (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ (∑ i, ∑ j, G i j * D i j) / max 1 C :=
+    calc (1 - γ) * (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ (∑ i, ∑ j, G i j * D i j) / max 1 C :=
           div_le_div_of_nonneg_right hx hMpos.le
       _ ≤ (∑ i, ∑ j, G i j * D i j) / s := div_le_div_of_nonneg_left hv hspos hsM
   · have hD1 : ∀ j, nrm j D ≤ 1 := fun j => by
@@ -424,7 +424,7 @@ lemma max_norm_rescale {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ
     rw [hs]
     exact max_eq_left (Finset.sup'_le _ _ fun j _ => hD1 j)
 
-/-- The case `P = True` of `max_norm_rescale`: the plain step. -/
+/-- The case `P = True`, `γ = 0` of `max_norm_rescale`: the plain step of an exact maximiser. -/
 example {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C : ℝ) (G D : Matrix (Fin m) (Fin n) ℝ)
     (hhom : ∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) (hnn : ∀ j X, 0 ≤ nrm j X) (hk : nrm k D ≤ 1)
     (hopt : ∀ X, nrm k X ≤ 1 → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j)
@@ -434,9 +434,82 @@ example {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : 
     (∀ X, (∀ j, nrm j X ≤ 1) → (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ ∑ i, ∑ j, G i j * (s⁻¹ • D) i j) ∧
     (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
       ∀ X, (∀ j, nrm j X ≤ 1) → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j) := by
-  obtain ⟨_, h1, h2, h3⟩ := max_norm_rescale nrm k C G D (fun _ => True) (fun _ _ _ _ => trivial) hhom hnn trivial hk
-    (fun X _ => hopt X) (fun j X _ => hC j X) s hs
-  exact ⟨h1, fun X => h2 X trivial, fun h => let ⟨e, d, o⟩ := h3 h; ⟨e, d, fun X => o X trivial⟩⟩
+  obtain ⟨_, h1, h2, h3⟩ := max_norm_rescale nrm k C 0 G D (fun _ => True) (fun _ _ _ _ => trivial) hhom hnn
+    trivial hk (fun X _ hX => by simpa using hopt X hX) (fun j X _ => hC j X) s hs
+  refine ⟨h1, fun X hX => by simpa using h2 X trivial hX, fun h => ?_⟩
+  obtain ⟨e, d, o⟩ := h3 h
+  exact ⟨e, d, fun X hX => by simpa using o X trivial hX⟩
+
+lemma pair_le_rows_ball {m n : ℕ} (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ) (hr : 0 ≤ r)
+    (hB : ∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) :
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ i, Real.sqrt (∑ j, X i j ^ 2) := by
+  rw [Finset.mul_sum]
+  refine Finset.sum_le_sum fun i _ => ?_
+  have hX : 0 ≤ ∑ j, X i j ^ 2 := Finset.sum_nonneg fun j _ => sq_nonneg _
+  have cs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun j => X i j) (fun j => B i j)
+  calc ∑ j, X i j * B i j ≤ |∑ j, X i j * B i j| := le_abs_self _
+    _ = Real.sqrt ((∑ j, X i j * B i j) ^ 2) := (Real.sqrt_sq_eq_abs _).symm
+    _ ≤ Real.sqrt ((∑ j, X i j ^ 2) * r ^ 2) :=
+        Real.sqrt_le_sqrt (cs.trans (mul_le_mul_of_nonneg_left (hB i) hX))
+    _ = r * Real.sqrt (∑ j, X i j ^ 2) := by
+        rw [Real.sqrt_mul hX, Real.sqrt_sq hr, mul_comm]
+
+/-- A vector's damped normalisation: its pairing and its norm. -/
+lemma damped_vec {k : ℕ} (f : Fin k → ℝ) (r eps : ℝ) (heps : 0 ≤ eps) :
+    ∑ j, f j * (r * (f j / (Real.sqrt (∑ j', f j' ^ 2) + eps)))
+        = r * (Real.sqrt (∑ j, f j ^ 2) ^ 2 / (Real.sqrt (∑ j, f j ^ 2) + eps)) ∧
+      ∑ j, (r * (f j / (Real.sqrt (∑ j', f j' ^ 2) + eps))) ^ 2 ≤ r ^ 2 := by
+  set N := Real.sqrt (∑ j, f j ^ 2)
+  have hN0 : 0 ≤ N := Real.sqrt_nonneg _
+  have hsq : N ^ 2 = ∑ j, f j ^ 2 := Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)
+  constructor
+  · have : ∑ j, f j * (r * (f j / (N + eps))) = r / (N + eps) * ∑ j, f j ^ 2 := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    rw [this, ← hsq]
+    ring
+  · have : ∑ j, (r * (f j / (N + eps))) ^ 2 = r ^ 2 * (N ^ 2 / (N + eps) ^ 2) := by
+      rw [hsq, Finset.sum_div, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun j _ => by rw [mul_pow, div_pow]
+    rw [this]
+    refine mul_le_of_le_one_right (sq_nonneg r) (div_le_one_of_le₀ ?_ (sq_nonneg _))
+    exact pow_le_pow_left₀ hN0 (by linarith) 2
+
+/-- The own step of a row ball damped by `eps`: in the ball, and a `(1 - eps / (μ + eps))`-maximiser over it when
+every nonzero row has norm at least `μ`. -/
+lemma damped_rows {m n : ℕ} (X L : Matrix (Fin m) (Fin n) ℝ) (r eps μ : ℝ) (hr : 0 ≤ r) (heps : 0 ≤ eps)
+    (hμ : 0 < μ) (hX : ∀ i, ∑ j, X i j ^ 2 = 0 ∨ μ ≤ Real.sqrt (∑ j, X i j ^ 2))
+    (hL : ∀ i j, L i j = r * (X i j / (Real.sqrt (∑ j', X i j' ^ 2) + eps))) :
+    (∀ i, ∑ j, L i j ^ 2 ≤ r ^ 2) ∧ ∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) →
+      (1 - eps / (μ + eps)) * ∑ i, ∑ j, X i j * B i j ≤ ∑ i, ∑ j, X i j * L i j := by
+  have h : ∀ i, ∑ j, X i j * L i j = r * (Real.sqrt (∑ j, X i j ^ 2) ^ 2 / (Real.sqrt (∑ j, X i j ^ 2) + eps)) ∧
+      ∑ j, L i j ^ 2 ≤ r ^ 2 := fun i => by
+    simp only [hL]
+    exact damped_vec (fun j => X i j) r eps heps
+  refine ⟨fun i => (h i).2, fun B hB => ?_⟩
+  have hγ : 1 - eps / (μ + eps) = μ / (μ + eps) := by
+    field_simp
+    ring
+  have hγ0 : 0 ≤ μ / (μ + eps) := by positivity
+  have hrow : ∀ i, μ / (μ + eps) * (r * Real.sqrt (∑ j, X i j ^ 2))
+      ≤ r * (Real.sqrt (∑ j, X i j ^ 2) ^ 2 / (Real.sqrt (∑ j, X i j ^ 2) + eps)) := fun i => by
+    rcases hX i with h0 | hle
+    · simp [h0]
+    · set N := Real.sqrt (∑ j, X i j ^ 2)
+      have hN : 0 < N := hμ.trans_le hle
+      have hfrac : μ / (μ + eps) ≤ N / (N + eps) := by
+        rw [div_le_div_iff₀ (by positivity) (by positivity)]
+        nlinarith
+      calc μ / (μ + eps) * (r * N) ≤ N / (N + eps) * (r * N) :=
+            mul_le_mul_of_nonneg_right hfrac (mul_nonneg hr hN.le)
+        _ = r * (N ^ 2 / (N + eps)) := by ring
+  rw [hγ]
+  calc μ / (μ + eps) * ∑ i, ∑ j, X i j * B i j ≤ μ / (μ + eps) * (r * ∑ i, Real.sqrt (∑ j, X i j ^ 2)) :=
+        mul_le_mul_of_nonneg_left (pair_le_rows_ball X B r hr hB) hγ0
+    _ = ∑ i, μ / (μ + eps) * (r * Real.sqrt (∑ j, X i j ^ 2)) := by simp only [Finset.mul_sum]
+    _ ≤ ∑ i, r * (Real.sqrt (∑ j, X i j ^ 2) ^ 2 / (Real.sqrt (∑ j, X i j ^ 2) + eps)) :=
+        Finset.sum_le_sum fun i _ => hrow i
+    _ = ∑ i, ∑ j, X i j * L i j := Finset.sum_congr rfl fun i _ => (h i).1.symm
 
 /-- Restricting to columns `e` does not raise the operator norm. -/
 lemma submatrix_op_le {m n w : ℕ} (e : Fin w → Fin n) (he : Function.Injective e)
@@ -510,7 +583,7 @@ lemma witness_single (m n : ℕ) (i : Fin m) (j : Fin n) (a : ℝ) :
 
 
 theorem max_norm_step_identity_holds : max_norm_step_identity := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro m n M c hM
     refine ⟨fun j => ?_, fun i => ?_⟩
     · have hx : ∑ j', (Pi.single j (1 : ℝ) : Fin n → ℝ) j' ^ 2 = 1 := by
@@ -569,8 +642,10 @@ theorem max_norm_step_identity_holds : max_norm_step_identity := by
     calc H i j * D i j ≤ |H i j * D i j| := le_abs_self _
       _ = |H i j| * |D i j| := abs_mul _ _
       _ ≤ |H i j| := mul_le_of_le_one_right (abs_nonneg _) (hD i j)
-  · intro K m n nrm k C G D P hP hhom hnn hPD hk hopt hC s hs
-    exact max_norm_rescale nrm k C G D P hP hhom hnn hPD hk hopt hC s hs
+  · intro K m n nrm k C γ G D P hP hhom hnn hPD hk hopt hC s hs
+    exact max_norm_rescale nrm k C γ G D P hP hhom hnn hPD hk hopt hC s hs
+  · intro m n X L r eps μ hr heps hμ hX hL
+    exact damped_rows X L r eps μ hr heps hμ hX hL
 
 theorem max_norm_step_scaling_holds : max_norm_step_scaling := by
   intro N s hN
@@ -615,20 +690,6 @@ lemma tangent_of_solve {m n : ℕ} (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matri
       ← Matrix.mul_assoc Wᵀ W S]
     abel
   rw [e, h, sub_self]
-
-lemma pair_le_rows_ball {m n : ℕ} (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ) (hr : 0 ≤ r)
-    (hB : ∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) :
-    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ i, Real.sqrt (∑ j, X i j ^ 2) := by
-  rw [Finset.mul_sum]
-  refine Finset.sum_le_sum fun i _ => ?_
-  have hX : 0 ≤ ∑ j, X i j ^ 2 := Finset.sum_nonneg fun j _ => sq_nonneg _
-  have cs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun j => X i j) (fun j => B i j)
-  calc ∑ j, X i j * B i j ≤ |∑ j, X i j * B i j| := le_abs_self _
-    _ = Real.sqrt ((∑ j, X i j * B i j) ^ 2) := (Real.sqrt_sq_eq_abs _).symm
-    _ ≤ Real.sqrt ((∑ j, X i j ^ 2) * r ^ 2) :=
-        Real.sqrt_le_sqrt (cs.trans (mul_le_mul_of_nonneg_left (hB i) hX))
-    _ = r * Real.sqrt (∑ j, X i j ^ 2) := by
-        rw [Real.sqrt_mul hX, Real.sqrt_sq hr, mul_comm]
 
 lemma pair_le_cols_ball {m n : ℕ} (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ) (hr : 0 ≤ r)
     (hB : ∀ j, ∑ i, B i j ^ 2 ≤ r ^ 2) :
@@ -776,19 +837,12 @@ lemma lyapunov_solve {n : ℕ} (V M Q : Matrix (Fin n) (Fin n) ℝ) (d : Fin n �
       _ = V * (Vᵀ * S' * V) * Vᵀ := by simp only [Matrix.mul_assoc]
       _ = _ := by rw [h2]
 
-/-- A Stiefel normal vector does not change the pairing with a tangent `A`; so the dual value of `X` bounds `⟨G, A⟩`. -/
-lemma cert_stiefel {m n : ℕ} (W A G X L : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ)
-    (hS : Sᵀ = S) (hX : X = G + W * S) (hT : Wᵀ * A + Aᵀ * W = 0)
-    (hdom : ∑ i, ∑ j, X i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) :
+/-- A normal vector `N` (`⟨N, A⟩ = 0`) does not change the pairing with `A`; so the dual value of `X = G + N` bounds
+`⟨G, A⟩`. -/
+lemma cert_normal {m n : ℕ} (A G N X L : Matrix (Fin m) (Fin n) ℝ) (hX : X = G + N)
+    (hN : ∑ i, ∑ j, N i j * A i j = 0) (hdom : ∑ i, ∑ j, X i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) :
     ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * L i j := by
-  rw [hX, pair_add_left, pair_normal_zero W A S hS hT, add_zero] at hdom
-  rwa [hX]
-
-lemma cert_sphere {m n : ℕ} (W A G X L : Matrix (Fin m) (Fin n) ℝ) (c : Fin m → ℝ)
-    (hX : X = G + diagonal c * W) (hT : ∀ i, ∑ j, W i j * A i j = 0)
-    (hdom : ∑ i, ∑ j, X i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) :
-    ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * L i j := by
-  rw [hX, pair_add_left, pair_sphere_zero W A c hT, add_zero] at hdom
+  rw [hX, pair_add_left, hN, add_zero] at hdom
   rwa [hX]
 
 lemma dom_spectral {m n q : ℕ} (A X : Matrix (Fin m) (Fin n) ℝ) (U : Matrix (Fin m) (Fin q) ℝ)
@@ -799,19 +853,17 @@ lemma dom_spectral {m n q : ℕ} (A X : Matrix (Fin m) (Fin n) ℝ) (U : Matrix 
   rw [hX, pair_spectral U V s r hU hV]
   exact spectral_holder U V s r hU hV hs hr A hA
 
-/-- `tangent_duality`: tangency kills the multiplier, the executed projections are tangent (the Stiefel one solved
-in `WᵀW`'s eigenbasis), the pairing is transpose-invariant, the executed LMOs attain the dual norms inside their
-balls and bound the pairing over them, and so the certificate `⟨G, A⟩ ≤ ⟨X, lmo X⟩` holds. -/
+/-- `tangent_duality`: every executed normal vector is orthogonal to tangent `A`, the executed projections are tangent
+(the Stiefel one solved in `WᵀW`'s eigenbasis), the executed LMOs attain the dual norms inside their balls and bound
+the pairing over them, and so the certificate `⟨G, A⟩ ≤ ⟨X, lmo X⟩` holds for `X = G + N`, `⟨N, A⟩ = 0`. -/
 theorem tangent_duality_identity_holds : tangent_duality_identity := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro m n W A G S hS hT
-    simp only [Matrix.sub_apply, sub_mul, Finset.sum_sub_distrib]
-    rw [pair_normal_zero W A S hS hT, sub_zero]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro m n W A S hS hT
+    exact pair_normal_zero W A S hS hT
   · intro m n W A S hS h
     exact tangent_of_solve W A S hS h
-  · intro m n W A G c h
-    simp only [Matrix.sub_apply, sub_mul, Finset.sum_sub_distrib]
-    rw [pair_sphere_zero W A c h, sub_zero]
+  · intro m n W A c h
+    exact pair_sphere_zero W A c h
   · intro m n W A hW i
     have e : ∑ j, W i j * ((∑ j', W i j' * A i j') / (∑ j', W i j' ^ 2) * W i j)
         = (∑ j', W i j' * A i j') / (∑ j', W i j' ^ 2) * ∑ j, W i j ^ 2 := by
@@ -819,9 +871,30 @@ theorem tangent_duality_identity_holds : tangent_duality_identity := by
       exact Finset.sum_congr rfl fun j _ => by ring
     simp only [mul_sub, Finset.sum_sub_distrib]
     rw [e, div_mul_cancel₀ _ (hW i), sub_self]
-  · intro m n X A
-    simp only [Matrix.transpose_apply]
-    exact Finset.sum_comm
+  · intro m n W A S hS hT
+    have h := pair_normal_zero Wᵀ Aᵀ S hS (by simpa only [Matrix.transpose_transpose] using hT)
+    rw [show Wᵀ * S = (S * W)ᵀ by rw [Matrix.transpose_mul, hS]] at h
+    simp only [Matrix.transpose_apply] at h
+    rwa [Finset.sum_comm] at h
+  · intro m n W A c h
+    simp only [Matrix.mul_diagonal]
+    rw [Finset.sum_comm]
+    exact Finset.sum_eq_zero fun j _ => by
+      rw [show ∑ i, W i j * c j * A i j = c j * ∑ i, W i j * A i j by
+        rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun i _ => by ring, h j, mul_zero]
+  · intro m n W A c h
+    have e : ∑ i, ∑ j, (c • W) i j * A i j = c * ∑ i, ∑ j, W i j * A i j := by
+      simp only [Matrix.smul_apply, smul_eq_mul, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+    rw [e, h, mul_zero]
+  · intro m n W A hW
+    have e : ∑ i, ∑ j, W i j * (A i j - (∑ i', ∑ j', W i' j' * A i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j)
+        = ∑ i, ∑ j, W i j * A i j
+          - (∑ i', ∑ j', W i' j' * A i' j') / (∑ i', ∑ j', W i' j' ^ 2) * ∑ i, ∑ j, W i j ^ 2 := by
+      simp only [mul_sub, Finset.sum_sub_distrib, Finset.mul_sum]
+      congr 1
+      exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+    rw [e, div_mul_cancel₀ _ hW, sub_self]
   · intro m n W A V d S hV hW hd hS
     have hM : (Wᵀ * A + Aᵀ * W)ᵀ = Wᵀ * A + Aᵀ * W := by
       rw [Matrix.transpose_add, Matrix.transpose_mul, Matrix.transpose_mul, Matrix.transpose_transpose,
@@ -843,26 +916,14 @@ theorem tangent_duality_identity_holds : tangent_duality_identity := by
     exact lmo_entries_attain X L r hr hL
   · intro m n q U V s r hr hU hV hs
     exact ⟨pair_spectral U V s r hU hV, op_spectral_le U V r hU hV, fun D hD => spectral_holder U V s r hU hV hs hr D hD⟩
-  · intro m n W A G X r hr
-    exact ⟨fun S hS hX hT hB L hL => cert_stiefel W A G X L S hS hX hT
-        ((pair_le_rows_ball X A r hr hB).trans (lmo_rows_attain X L r hL).1.ge),
-      fun c hX hT hB L hL => cert_sphere W A G X L c hX hT
-        ((pair_le_rows_ball X A r hr hB).trans (lmo_rows_attain X L r hL).1.ge)⟩
-  · intro m n W A G X r hr
-    exact ⟨fun S hS hX hT hB L hL => cert_stiefel W A G X L S hS hX hT
-        ((pair_le_cols_ball X A r hr hB).trans (lmo_cols_attain X L r hL).1.ge),
-      fun c hX hT hB L hL => cert_sphere W A G X L c hX hT
-        ((pair_le_cols_ball X A r hr hB).trans (lmo_cols_attain X L r hL).1.ge)⟩
-  · intro m n W A G X r hr
-    exact ⟨fun S hS hX hT hB L hL => cert_stiefel W A G X L S hS hX hT
-        ((pair_le_entries_ball X A r hB).trans (lmo_entries_attain X L r hr hL).1.ge),
-      fun c hX hT hB L hL => cert_sphere W A G X L c hX hT
-        ((pair_le_entries_ball X A r hB).trans (lmo_entries_attain X L r hr hL).1.ge)⟩
-  · intro m n W A G X r hr
-    exact ⟨fun S hS hX hT hB q U V s hU hV hs hXs => cert_stiefel W A G X _ S hS hX hT
-        (dom_spectral A X U V s r hr hU hV hs hXs hB),
-      fun c hX hT hB q U V s hU hV hs hXs => cert_sphere W A G X _ c hX hT
-        (dom_spectral A X U V s r hr hU hV hs hXs hB)⟩
+  · intro m n A G N X r hr hX hN hB L hL
+    exact cert_normal A G N X L hX hN ((pair_le_rows_ball X A r hr hB).trans (lmo_rows_attain X L r hL).1.ge)
+  · intro m n A G N X r hr hX hN hB L hL
+    exact cert_normal A G N X L hX hN ((pair_le_cols_ball X A r hr hB).trans (lmo_cols_attain X L r hL).1.ge)
+  · intro m n A G N X r hr hX hN hB L hL
+    exact cert_normal A G N X L hX hN ((pair_le_entries_ball X A r hB).trans (lmo_entries_attain X L r hr hL).1.ge)
+  · intro m n A G N X r hr hX hN hB q U V s hU hV hs hXs
+    exact cert_normal A G N X _ hX hN (dom_spectral A X U V s r hr hU hV hs hXs hB)
 
 theorem flat_singular_value_identity_holds : flat_singular_value_identity := by
   intro m n r U V s hr hU hV

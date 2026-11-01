@@ -95,7 +95,9 @@ GROWTH_ALGEBRA = ConstClaim(
                "term faster than every power also absorbs any eventually nonnegative g (zero, unknown, or bounded above "
                "by a power) in f + g and max(f, g), and a g with only a lower exponent b (g(n) >= n^(b - eps) "
                "eventually, every eps > 0) in f g. Faster than every power (ratio to +inf) is the same as f(n) >= n^k "
-               "eventually for every k. A sum, product, min or max of finitely many functions folds these rules."),
+               "eventually for every k. An exponent a gives both one-sided forms: n^(a - eps) <= f(n) <= n^(a + eps) eventually, "
+               "for every eps > 0 (how `blocks_product` reads an exact per-block exponent as `RESIDUAL_PRODUCT`'s "
+               "bounds). A sum, product, min or max of finitely many functions folds these rules."),
     terms=(),
     formula=_growth,
     lean_identity=f"""
@@ -133,7 +135,9 @@ GROWTH_ALGEBRA = ConstClaim(
   (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (b - δ) ≤ g n) →
   Filter.Tendsto {_ratio("f n * g n")} Filter.atTop Filter.atTop) ∧
 (∀ f : ℕ → ℝ, (∀ᶠ n in Filter.atTop, 0 < f n) →
-  ((∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ f n) ↔ Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop))
+  ((∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ f n) ↔ Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop)) ∧
+(∀ (f : ℕ → ℝ) (a : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → Filter.Tendsto {_ratio("f n")} Filter.atTop (nhds a) →
+  ∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε))
 """,
 )
 
