@@ -2,7 +2,8 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
-`Master`, `PLMoments`, `Forward`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `Witness`, `MlpStep`). Task 40.
+`Master`, `Vectors`, `PLMoments`, `Forward`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`,
+`MlpStep`). Task 40.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`,
 almost sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every
@@ -19,6 +20,7 @@ from .core import Claim, claim_exports
 
 AREA = "NoRank"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
+                                 "TensorEngine.Proofs.Programs.NoRank.Vectors",
                                  "TensorEngine.Proofs.Programs.NoRank.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -40,7 +42,10 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
     statement=(_PROGRAM + " Hypotheses: φ, ψ jointly pseudo-Lipschitz; no rank, pivot or nondegeneracy hypothesis. "
                "(1) The executed G-vars converge at every degree (∀ p, ConvDeg p) if and only if they have bounded "
                "empirical moments of every order (MomBdd). (2) Under MomBdd every moment m_b, b <= K, converges in "
-               "probability to m*_b. So for jointly pseudo-Lipschitz programs (products of unbounded G-vars "
+               "probability to m*_b. (3) Under MomBdd the stacked row (g_i, x̃_i) of the G-vars and the K program inputs "
+               "x̃^k_i (`Programs.GenX.xin`) obeys the master theorem at every degree, with limit row map "
+               "(Z, x̃*(Z)), x̃*_k = σ_k φ_k(m*_(<k); Z^(<k)) (`Programs.NoRank.inRow`): TP3's every-program-vector "
+               "form. So for jointly pseudo-Lipschitz programs (products of unbounded G-vars "
                "included) the master theorem at every degree is exactly MomBdd, with no `RankStableG` (for mean-square "
                "stable programs that are not jointly pseudo-Lipschitz see `netsor_moment_stable_all_degrees`). "
                "Proof: the frozen program (moments replaced by m*, `Programs.GenX.phiFrozen`) is moment "
@@ -51,7 +56,9 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
                "and on the other rows by the tails of both arrays, which MomBdd and the frozen master theorem make "
                "tight (`Programs.NoRank.msToZero_jointPL`, `cvp_avg_jointPL`); so the moments converge and the inputs "
                "stay close. Degree 1 transfers (`Programs.Stab.avg_limit_transfer`) and degree p follows from tight "
-               "tails (`Programs.StableDeg.convDeg_of_weakTailUI`). The converse: the degree-q test |u|^(q+1) has a "
+               "tails (`Programs.StableDeg.convDeg_of_weakTailUI`). For (3), f(u, x̃(m; u)) is jointly pseudo-Lipschitz "
+               "in (m, u), so `cvp_avg_jointPL` moves m to m* and (1) gives the limit of the pseudo-Lipschitz "
+               "f(u, x̃(m*; u)). The converse: the degree-q test |u|^(q+1) has a "
                "converging, hence bounded, average. Gaussian weights, square matrices, in probability, no rate."),
     terms=(),
     lean_identity="""
@@ -64,7 +71,15 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
   (Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) →
     ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
-      (Programs.GenX.momStar mat tr σ φ ψ K b))
+      (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
+  (Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) →
+    ∀ p : ℕ, Programs.StableDeg.ConvDeg p
+      (fun n Ws i => (Fin.append (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)
+        (fun k : Fin K => Programs.GenX.xin (Programs.GenX.xM σ φ ψ)
+          (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) k i) : Fin (K + K) → ℝ))
+      (fun ξ => Fin.append (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
+        (Programs.NoRank.inRow σ φ (fun b : Fin K => Programs.GenX.momStar mat tr σ φ ψ K b)
+          (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ))))
 """,
 )
 

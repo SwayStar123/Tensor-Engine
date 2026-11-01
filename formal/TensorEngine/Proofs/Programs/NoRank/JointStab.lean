@@ -10,6 +10,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.InProb.Vec
 import TensorEngine.Proofs.StableDegree.Clip
+import TensorEngine.Proofs.StableDegree.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -128,21 +129,6 @@ lemma sq_diff_le {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p 
 lemma tailPow_nonneg (q : ℕ) (R : ℝ) {n : ℕ} (G : Fin n → Fin a → ℝ) : 0 ≤ tailPow q R G :=
   div_nonneg (sum_nonneg fun _ _ => by split_ifs <;> positivity) (Nat.cast_nonneg n)
 
-/-- The mean squared row distance is at most the sum of the column mean squares. -/
-lemma avg_normSq_le {n : ℕ} (g g' : Fin n → Fin a → ℝ) :
-    (∑ i, ‖g i - g' i‖ ^ 2) / n ≤ ∑ s, Stab.ms (fun i => g i s - g' i s) := by
-  rcases Nat.eq_zero_or_pos n with hn | hn
-  · subst hn
-    simpa using sum_nonneg fun s _ => Stab.ms_nonneg (n := 0) (fun i => g i s - g' i s)
-  have hN : (0 : ℝ) < n := Nat.cast_pos.2 hn
-  have h1 : ∑ i, ‖g i - g' i‖ ^ 2 ≤ ∑ i, ∑ s, (g i s - g' i s) ^ 2 :=
-    sum_le_sum fun i _ => Stab.norm_sq_le_sum_sq (g i - g' i)
-  rw [sum_comm] at h1
-  rw [div_le_iff₀ hN]
-  refine h1.trans (le_of_eq ?_)
-  simp only [Stab.ms, ← sum_div]
-  rw [div_mul_cancel₀ _ hN.ne']
-
 /-- The mean square of the difference, with q = 2p + 2. -/
 lemma ms_diff_le {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
     {R : ℝ} (hR : 1 ≤ R) {m m0 : Fin a → ℝ} (hm : ‖m - m0‖ ≤ 1) {n : ℕ} (G G' : Fin n → Fin a → ℝ) :
@@ -157,7 +143,7 @@ lemma ms_diff_le {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p 
   set B2 := 9 * L ^ 2 * (4 + 2 * ‖m0‖) ^ (2 * p) with hB2
   have hB1' : 0 ≤ B1 := by positivity
   have hB2' : 0 ≤ B2 := by positivity
-  have hΔ := avg_normSq_le G G'
+  have hΔ := StableDeg.avg_normSq_le G G'
   have hΔ0 : 0 ≤ ∑ s, Stab.ms (fun i => G i s - G' i s) := sum_nonneg fun s _ => Stab.ms_nonneg _
   rcases Nat.eq_zero_or_pos n with hn | hn
   · subst hn

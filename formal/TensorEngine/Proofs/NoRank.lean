@@ -11,7 +11,8 @@ namespace TensorEngine
 
 theorem netsor_moment_master_moments_identity_holds : netsor_moment_master_moments_identity :=
   fun mat tr σ φ ψ K hφ hψ => ⟨Programs.NoRank.master_iff_momBdd mat tr σ φ ψ hφ hψ K,
-    fun hB => (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2⟩
+    fun hB => (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2,
+    fun hB => Programs.NoRank.master_vectors_of_momBdd mat tr hφ hψ K hB⟩
 
 theorem netsor_moment_master_rank_opp_identity_holds : netsor_moment_master_rank_opp_identity :=
   fun mat tr σ φ ψ K => ⟨Programs.NoRank.rankStableOpp_of_rankStableG mat tr σ φ ψ,
