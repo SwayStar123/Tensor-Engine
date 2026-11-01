@@ -44,6 +44,10 @@ ATTENTION_VALUE_BACKWARD_ENERGY = Claim(
 """,
 )
 
+# the weights both averaging claims read are probabilities (`primitives.base.Averaging` requires this fact)
+_PROBABILITY_ROW = """∀ (T : ℕ) (q : Fin T) (z : Fin T → ℝ),
+  (∀ j, 0 ≤ Ops.causalSoftmaxRow q z j) ∧ ∑ j, Ops.causalSoftmaxRow q z j = 1"""
+
 ATTENTION_VALUE_WEIGHT_GRADIENT = Claim(
     name="attention_value_weight_gradient",
     used_by="coefficient_certificates: attend's value backward, W_v update",
@@ -54,7 +58,7 @@ ATTENTION_VALUE_WEIGHT_GRADIENT = Claim(
         "the bias gradient is u. Exact, any K>=1, one head (H heads: H such terms)."
     ),
     terms=(),
-    facts=frozenset({PROBABILITY_WEIGHTS}),
+    facts={PROBABILITY_WEIGHTS: _PROBABILITY_ROW},
     lean_identity="""
 ∀ (T n d : ℕ) (q : Fin T) (z : Fin T → ℝ) (u : Fin d → ℝ) (a : Fin T → Fin n → ℝ)
     (k : ℝ) (D : Fin d → Fin n → ℝ),
@@ -79,7 +83,7 @@ ATTENTION_AVERAGE_ENERGY = Claim(
         "p is at most the largest per-key change. Sharp: `attention_average_energy_sharp`."
     ),
     terms=(),
-    facts=frozenset({PROBABILITY_WEIGHTS}),
+    facts={PROBABILITY_WEIGHTS: _PROBABILITY_ROW},
     lean_identity="""
 ∀ (T n : ℕ) (q : Fin T) (z : Fin T → ℝ) (y : Fin T → Fin n → ℝ) (m c M : ℝ),
   let xbar : Fin n → ℝ := fun i => Ops.attend (Ops.causalSoftmaxRow q z) fun j => y j i

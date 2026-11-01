@@ -64,6 +64,10 @@ theorem attention_value_weight_gradient_identity_holds : attention_value_weight_
     simp only [δ, p, attendBackV, sumFin_eq_sum, Fin.sum_univ_one]
     rw [← Finset.mul_sum, causalSoftmaxRow_sum, mul_one]
 
+theorem attention_value_weight_gradient_probability_weights_holds :
+    attention_value_weight_gradient_probability_weights :=
+  fun _ q z => ⟨causalSoftmaxRow_nonneg q z, causalSoftmaxRow_sum q z⟩
+
 theorem attention_average_energy_identity_holds : attention_average_energy_identity := by
   intro T n q z y m c M xbar
   set p := causalSoftmaxRow q z with hp
@@ -156,6 +160,9 @@ theorem attention_average_energy_identity_holds : attention_average_energy_ident
           · exact mul_le_mul_of_nonneg_left (hM j hjq) (hp0 j)
           · rw [show p j = 0 from causalSoftmaxRow_masked q z j hjq]; simp
       _ = M := by rw [← Finset.sum_mul, hp1, one_mul]
+
+theorem attention_average_energy_probability_weights_holds : attention_average_energy_probability_weights :=
+  fun _ q z => ⟨causalSoftmaxRow_nonneg q z, causalSoftmaxRow_sum q z⟩
 
 /-- `attention_average_energy`'s lower bound is attained: two orthonormal keys at equal scores (K = 2, m = 1, c = 0)
     give ||x_bar||^2 = 1/2 = m / K. -/

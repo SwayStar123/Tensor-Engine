@@ -31,6 +31,11 @@ def attention_value_weight_gradient_identity : Prop :=
     (∑ r, ∑ i, Ops.linearWeightVjp k δ a r i * D r i = ∑ r, u r * Ops.linear k D xbar r) ∧
     (∀ r, ∑ j, δ j r = u r)
 
+/-- Consequence `probability_weights` of `attention_value_weight_gradient_identity`, read by the rules. -/
+def attention_value_weight_gradient_probability_weights : Prop :=
+  ∀ (T : ℕ) (q : Fin T) (z : Fin T → ℝ),
+    (∀ j, 0 ≤ Ops.causalSoftmaxRow q z j) ∧ ∑ j, Ops.causalSoftmaxRow q z j = 1
+
 /-- Causal-softmax row p (any scores, K=q+1 visible keys), vectors y_j, x_bar=sum_j p_j y_j: if visible ||y_j||^2>=m>=0 and <y_j,y_l> >= -c, c>=0 (j!=l visible), then ||x_bar||^2 >= (m+c)/K - c; if visible ||y_j||^2<=M then ||x_bar||^2<=M (Jensen). Deterministic, any probabilities. With y_j the value projection's inputs (m = n ms(x), c = o(n)): ms(x_bar) >= ms(x)/K; with y_j = k D a_j: the change at fixed p is at most the largest per-key change. Sharp: `attention_average_energy_sharp`.
     Used by: coefficient_certificates `_averaged_input`.
     Read by (generated): primitives.attend.Attend.averaging. -/
@@ -41,6 +46,11 @@ def attention_average_energy_identity : Prop :=
         (∀ j l, j ≤ q → l ≤ q → j ≠ l → -c ≤ ∑ i, y j i * y l i) →
         (m + c) / (((q : ℕ) : ℝ) + 1) - c ≤ ∑ i, xbar i ^ 2) ∧
      ((∀ j, j ≤ q → ∑ i, y j i ^ 2 ≤ M) → ∑ i, xbar i ^ 2 ≤ M))
+
+/-- Consequence `probability_weights` of `attention_average_energy_identity`, read by the rules. -/
+def attention_average_energy_probability_weights : Prop :=
+  ∀ (T : ℕ) (q : Fin T) (z : Fin T → ℝ),
+    (∀ j, 0 ≤ Ops.causalSoftmaxRow q z j) ∧ ∑ j, Ops.causalSoftmaxRow q z j = 1
 
 /-- For K=1 the executed causal softmax backward row is identically zero, for every score and contrast. Thus the score-mediated W_q/W_k and q_norm/k_norm gradients vanish. This is a non-vacuity guard, not a hypothesis that restates a positive conclusion.
     Used by: P0.3 necessity witness for K >= 2. -/
