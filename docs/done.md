@@ -1,4 +1,7 @@
 # Done
+- **Task 55 round 4 (2026-11-01).** One depth-l joint energy/next-statistic CLT (`layered_joint_energy_statistic_clt`;
+  the two-layer theorem is its l = 1 instance) replaces the TwoStage / TwoLayer* stacks. Claim evaluators for the
+  layered recursions, checked against the executed `GraphModel`'s seed variances and cross covariance.
 - **Task 46: finite-width rates and the minimum width (2026-10-31/11-01; findings too).** Non-asymptotic NETSOR⊤+
   master theorem (`netsor_master_rate`, exponent-only constants) with the T-step SGD MLP rate and witnesses; usable
   constants by an executed-to-limit coupling: `used_once_init_rate`, `residual_init_window`,

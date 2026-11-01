@@ -65,8 +65,8 @@ def _init_mlp_covariance(_constants, *, activation, feature=1.0):
 
 
 def _layer_statistic(test, sigma, q, v, feature):
-    """psi(sigma sqrt(q) Z): "mean", "fresh" Var and "variance" layerStatisticVariance, whose propagated term uses
-    scaledGaussianSlope E[psi (Z^2-1)]/(2q)."""
+    """psi(sigma sqrt(q) Z): "mean", "fresh" Var, "slope" scaledGaussianSlope E[psi (Z^2-1)]/(2q) and "variance"
+    layerStatisticVariance."""
     import math
 
     from ..constants import gaussian_mean
@@ -75,12 +75,12 @@ def _layer_statistic(test, sigma, q, v, feature):
     mean = gaussian_mean(lambda z: test(scale * z), feature=feature)
     fresh = gaussian_mean(lambda z: (test(scale * z) - mean) ** 2, feature=feature)
     slope = gaussian_mean(lambda z: test(scale * z) * (z * z - 1), feature=feature) / (2 * q)
-    return {"mean": mean, "fresh": fresh, "variance": fresh + slope ** 2 * v}
+    return {"mean": mean, "fresh": fresh, "slope": slope, "variance": fresh + slope ** 2 * v}
 
 
 def _layered_energy(_constants, *, activation, layer, q0=1.0, sigma=1.0, feature=1.0):
     """The energy as a `_layer_statistic` reading: "mean" postKernel P_l, "variance" layerEnergyVariance V_l."""
-    reading = {"mean": q0, "fresh": 0.0, "variance": 0.0}
+    reading = {"mean": q0, "fresh": 0.0, "slope": 0.0, "variance": 0.0}
     for _ in range(layer):
         reading = _layer_statistic(lambda z: activation(z) ** 2, sigma, reading["mean"], reading["variance"], feature)
     return reading
@@ -368,7 +368,8 @@ LAYERED_JOINT_ENERGY_STATISTIC_CLT = Claim(
     name="layered_joint_energy_statistic_clt",
     used_by="formal validation of the cross covariance between a layer's random kernel and its hidden statistics",
     statement=("At every fixed depth l of the actual single-input Gaussian MLP, the energy entering hidden layer l+1 "
-               "and the empirical average of a continuous polynomial-growth test psi of that layer converge jointly. "
+               "and the empirical average of a continuous polynomial-growth test psi of its preactivations, each "
+               "sqrt(n)-centred at its limit (P_l and E psi(sigma*sqrt(P_l)*G)), converge jointly. "
                "With P_0..P_l positive, the covariance is [[V_l,d*V_l],[d*V_l,V+d^2*V_l]]: V_l the recursive energy "
                "variance of layered_energy_clt, V=Var psi(sigma*sqrt(P_l)*G), d=scaledGaussianSlope at P_l."),
     terms=(),

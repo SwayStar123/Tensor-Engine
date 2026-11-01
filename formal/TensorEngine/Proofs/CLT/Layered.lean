@@ -180,7 +180,7 @@ theorem layered_statistic_clt {φ ψ : ℝ → ℝ}
     ← kernel_eq_postKernel] at h
   exact h
 
-/-- The energy entering hidden layer l + 1 and a statistic of that layer, jointly centered. -/
+/-- The energy entering hidden layer l + 1 and a statistic of its preactivations, √n-centred. -/
 def layeredJointStatistic {d0 : ℕ} (σ : ℝ) (φ ψ : ℝ → ℝ) (x : Fin d0 → ℝ) (l n : ℕ)
     (ω : Space d0 n (l + 1)) : EuclideanSpace ℝ (Fin 2) :=
   WithLp.toLp 2 ![Real.sqrt n * (Ops.meanSquare (fanIn d0 n l) (post d0 n σ φ x l ω.1) -

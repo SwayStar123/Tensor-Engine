@@ -195,7 +195,7 @@ def one_particle_output_not_gaussian_identity : Prop :=
     (∫ p, CLT.oneParticleOutput p ^ 4 ∂(gaussianReal 0 1).prod (gaussianReal 0 1)) = 9 ∧
     ((gaussianReal 0 1).prod (gaussianReal 0 1)).map CLT.oneParticleOutput ≠ gaussianReal 0 1
 
-/-- At every fixed depth l of the actual single-input Gaussian MLP, the energy entering hidden layer l+1 and the empirical average of a continuous polynomial-growth test psi of that layer converge jointly. With P_0..P_l positive, the covariance is [[V_l,d*V_l],[d*V_l,V+d^2*V_l]]: V_l the recursive energy variance of layered_energy_clt, V=Var psi(sigma*sqrt(P_l)*G), d=scaledGaussianSlope at P_l.
+/-- At every fixed depth l of the actual single-input Gaussian MLP, the energy entering hidden layer l+1 and the empirical average of a continuous polynomial-growth test psi of its preactivations, each sqrt(n)-centred at its limit (P_l and E psi(sigma*sqrt(P_l)*G)), converge jointly. With P_0..P_l positive, the covariance is [[V_l,d*V_l],[d*V_l,V+d^2*V_l]]: V_l the recursive energy variance of layered_energy_clt, V=Var psi(sigma*sqrt(P_l)*G), d=scaledGaussianSlope at P_l.
     Used by: formal validation of the cross covariance between a layer's random kernel and its hidden statistics. -/
 def layered_joint_energy_statistic_clt_identity : Prop :=
   ∀ (φ ψ : ℝ → ℝ) (Cφ Cψ : ℝ) (pφ pψ : ℕ),

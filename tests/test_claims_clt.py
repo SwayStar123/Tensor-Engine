@@ -341,26 +341,43 @@ def _executed_statistics(width, seeds, shifted_tanh, statistics):
     return samples
 
 
-def _check_recursion(targets, controls, width, seeds, statistics, shifted_tanh, alpha=1e-3, finite=16):
+def _check_recursion(targets, controls, width, seeds, statistics, shifted_tanh, covariances=(), alpha=1e-3,
+                     finite=16):
     """Seed second moments of Y = sqrt(n)(statistic - limit mean) against the evaluators' readings (``targets``).
 
-    Y is asymptotically N(0, V), so S mean(Y^2)/V ~ chi^2_S: two-sided quantiles, Bonferroni over the checks at
-    total level alpha. Finite width: a stated heuristic allowance finite/n on the true checks, not derived for
+    Y is asymptotically N(0, V), so S mean(Y^2)/V ~ chi^2_S: two-sided quantiles, Bonferroni over all checks at
+    total level alpha. ``covariances`` (a, b, d): the joint CLT's Cov(Y_a, Y_b) = d V_a; mean(Y_a Y_b) is
+    asymptotically normal with variance (V_a V_b + (d V_a)^2)/S (Isserlis), two-sided normal quantile. Finite
+    width: a stated heuristic allowance finite/n on the true checks, not derived for
     nonlinear phi or psi: 8x the linear chain's 1/n coefficient (n Var ms(post_l) = n((1+2/n)^l - 1),
-    relative excess (l-1)/n + O(n^-2) <= 2/n at depth <= 3). The ``controls`` drop the propagated slope^2 V term
-    (variance = fresh) and must leave the allowance-free band; before sampling, their predicted ratio
-    V/fresh times the true band's lower edge must already exceed its upper edge.
+    relative excess (l-1)/n + O(n^-2) <= 2/n at depth <= 3), relative to sqrt(V_a V_b) for a covariance. The
+    ``controls`` drop the propagated slope^2 V term (variance = fresh), the covariance control is zero (independent
+    layers); each must leave the allowance-free band. Before sampling, a control's predicted value at the true
+    band's nearest edge must already lie outside the allowance-free band around the control.
     """
-    from scipy.stats import chi2
-    tail = alpha / (2 * len(targets))
+    from scipy.stats import chi2, norm
+    tail = alpha / (2 * (len(targets) + len(covariances)))
     low, high = chi2.ppf(tail, seeds) / seeds, chi2.isf(tail, seeds) / seeds
     allowance = finite / width
     for key in controls:
         assert targets[key]["variance"] / targets[key]["fresh"] * (low - allowance) > high, (key, targets[key])
+    cross = {}
+    for a, b, slope in covariances:
+        va, vb = targets[a]["variance"], targets[b]["variance"]
+        target = slope * va
+        spread = norm.isf(tail) * math.sqrt((va * vb + target ** 2) / seeds)
+        half = spread + allowance * math.sqrt(va * vb)
+        assert abs(target) - half > spread, (a, b, target, half, spread)
+        cross[a, b] = target, half, spread
     samples = _executed_statistics(width, seeds, shifted_tanh, statistics)
     second = {key: math.fsum(sample[key] ** 2 for sample in samples) / seeds for key in targets}
     report = {key: (second[key], reading["variance"], reading["fresh"]) for key, reading in targets.items()}
     report["band"] = (low - allowance, high + allowance, low, high)
+    for (a, b), (target, half, spread) in cross.items():
+        measured = math.fsum(sample[a] * sample[b] for sample in samples) / seeds
+        report[a, b] = measured, target, half, spread
+        assert abs(measured - target) <= half, report
+        assert abs(measured) > spread, report
     for key, reading in targets.items():
         assert low - allowance <= second[key] / reading["variance"] <= high + allowance, report
     for key in controls:
@@ -368,20 +385,23 @@ def _check_recursion(targets, controls, width, seeds, statistics, shifted_tanh, 
 
 
 def test_layered_clt_variances_match_the_executed_engine_mlp():
-    """Executed 2+tanh MLP against layered_energy_clt (l=2,3) and layered_pseudolipschitz_clt (cos(t pre), hidden
-    layers 2,3). The control is on cos(t pre) only: the energy's propagated share d_(phi^2)^2 V is ~0.1% of V."""
+    """Executed 2+tanh MLP against layered_energy_clt (l=1,2,3), layered_pseudolipschitz_clt (cos(t pre), hidden
+    layers 2,3) and layered_joint_energy_statistic_clt's cross covariance d V_l (l=1,2). The variance control is on
+    cos(t pre) only: the energy's propagated share d_(phi^2)^2 V is ~0.1% of V."""
     width, seeds, t = 512, 10000, 0.25
     activation, test = (lambda z: 2 + np.tanh(z)), (lambda z: np.cos(t * z))
-    targets = {("energy", l): LAYERED_ENERGY_CLT.evaluate(activation=activation, layer=l) for l in (2, 3)}
+    targets = {("energy", l): LAYERED_ENERGY_CLT.evaluate(activation=activation, layer=l) for l in (1, 2, 3)}
     targets |= {("cos", l): LAYERED_PSEUDOLIPSCHITZ_CLT.evaluate(activation=activation, test=test, layer=l)
                 for l in (1, 2)}
 
     def statistics(pre, post):
-        energy = {("energy", l): float(post[l].square().mean()) - targets["energy", l]["mean"] for l in (2, 3)}
+        energy = {("energy", l): float(post[l].square().mean()) - targets["energy", l]["mean"] for l in (1, 2, 3)}
         cos = {("cos", l): float(torch.cos(t * pre[l + 1]).mean()) - targets["cos", l]["mean"] for l in (1, 2)}
         return {key: math.sqrt(width) * value for key, value in (energy | cos).items()}
 
-    _check_recursion(targets, [("cos", 1), ("cos", 2)], width, seeds, statistics, shifted_tanh=True)
+    covariances = [(("energy", l), ("cos", l), targets["cos", l]["slope"]) for l in (1, 2)]
+    _check_recursion(targets, [("cos", 1), ("cos", 2)], width, seeds, statistics, shifted_tanh=True,
+                     covariances=covariances)
 
 
 def test_layered_energy_variance_propagates_through_the_executed_linear_chain():

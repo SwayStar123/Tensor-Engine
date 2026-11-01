@@ -1014,7 +1014,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `CLT.two_layer_joint_statistic_clt`). `d = ∂_q E ψ(σ√q G)` is proved, not assumed; shifted-tanh/cos witness
   with all hypotheses discharged. Scope: one deterministic input, bias-free MLP, independent Gaussian layers, common
   width and scale, continuous polynomial-growth φ, ψ, positive kernels `P_0..P_l`. Validated against the executed
-  `GraphModel` (2+tanh, depths 2–3, seed variances; a recursion without `d²V` fails).
+  `GraphModel` (2+tanh and linear, depths 1–3: seed variances and the cross covariance `dV_l`; a recursion
+  without `d²V`, or zero cross covariance, fails).
 - Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
   `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
   moment-dependent inputs require `RankStableG`. Covariance is `1[o=p] E[F_a(Z) F_b(Z)]` from `thetaStarG`/`zG`.
