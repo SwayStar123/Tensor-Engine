@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for)
-from tensor_engine.damping import damping
+from tensor_engine.damping import StepStatus, damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.param_geometry import param_geometry
@@ -105,7 +105,8 @@ def test_sinkhorn_derivative_order_is_undetermined():
     result = _report(sinkhorn_graph(), ADAM, steps=2)
     step = result.steps["W_logits"][1]
     assert step.grad is None and step.deficit is None
-    assert step.status == "undetermined: sinkhorn derivative order"
+    assert (step.status, step.undetermined_by) == (StepStatus.UNDETERMINED, "sinkhorn")
+    assert "undetermined: sinkhorn derivative order" in str(result)
 
 
 def test_an_undetermined_deficit_changes_at_most_its_smallest_so_far():
@@ -129,7 +130,7 @@ def test_unused_unsupported_branch_does_not_taint_gradient_order():
 
     result = _report(graph, ADAM, steps=2)
 
-    assert result.steps["W"][1].status == "exact"
+    assert result.steps["W"][1].status == StepStatus.EXACT
 
 
 def test_alternating_gradient_exhibits_the_excluded_momentum_cancellation():
@@ -163,7 +164,8 @@ def test_structural_zeros_stay_the_onsets():
     assert r.damped == {}
     assert [s.deficit for s in r.steps["W_h1"]] == [None, ONE, ONE]
     assert r.steps["W_h1"][1].built
-    assert r.steps["W_h1"][1].status == "exact"
+    assert r.steps["W_h1"][1].status == StepStatus.EXACT
+    assert r.steps["W_h1"][0].status == StepStatus.STRUCTURAL_ZERO
     assert r.change[0]["h1"] is None and r.change[1]["h1"] is not None
 
 

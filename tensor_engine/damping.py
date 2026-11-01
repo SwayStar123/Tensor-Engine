@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from enum import Enum
 from functools import reduce
 
 from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, GradientScale
@@ -11,12 +12,26 @@ from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
 from .solve import Derivation, _derived_propagation, _evaluate
 
+class StepStatus(Enum):
+    EXACT = "exact"
+    STRUCTURAL_ZERO = "structural_zero"     # onset: the parameter does not update yet
+    UNDETERMINED = "undetermined"           # its built term passes an op of undetermined derivative order
+
+
 @dataclass(frozen=True)
 class Step:
     grad: Mono | None
     built: bool
     deficit: Mono | None
-    status: str = "exact"
+    status: StepStatus = StepStatus.EXACT
+    undetermined_by: str | None = None      # UNDETERMINED: that op's kind
+
+    def __str__(self) -> str:
+        if self.status == StepStatus.UNDETERMINED:
+            return f"undetermined: {self.undetermined_by} derivative order"
+        if self.deficit is None:
+            return "-"
+        return f"{self.deficit} ({self.grad}{'*' if self.built else ''}; {self.status.value})"
 
 
 @dataclass
@@ -50,10 +65,8 @@ class Damping:
     def __str__(self) -> str:
         lines = [f"{'param':14s} {'retained':12s} {'training':12s} steps: update deficit (gradient, * = built term)"]
         for p, steps in self.steps.items():
-            cells = [(s.status if s.deficit is None and s.status != "structural_zero" else "-")
-                     if s.deficit is None else f"{s.deficit} ({s.grad}{'*' if s.built else ''}; {s.status})"
-                     for s in steps]
-            lines.append(f"{p:14s} {str(self.retained[p]):12s} {str(self.training[p]):12s} " + " | ".join(cells))
+            lines.append(f"{p:14s} {str(self.retained[p]):12s} {str(self.training[p]):12s} "
+                         + " | ".join(map(str, steps)))
         return "\n".join(lines)
 
 
@@ -161,12 +174,12 @@ def damping(derivation: Derivation, optimizer, steps: int = 3, structural: bool 
         for p in trained:
             start = on.update[p]
             if start is None or k < start:
-                history[p].append(Step(None, False, None, "structural_zero"))
+                history[p].append(Step(None, False, None, StepStatus.STRUCTURAL_ZERO))
                 continue
             terms = [(G0[p], False)] if start == 1 else []
             built = [accumulated[t] * order for t, order in reads[p].items() if t in accumulated]
             if built and unsupported[p] is not None:
-                history[p].append(Step(None, False, None, f"undetermined: {unsupported[p]} derivative order"))
+                history[p].append(Step(None, False, None, StepStatus.UNDETERMINED, unsupported[p]))
                 continue
             if built:
                 terms.append((E[p] - reduce(Mono.min, built), True))
@@ -180,7 +193,7 @@ def damping(derivation: Derivation, optimizer, steps: int = 3, structural: bool 
         scales = dict(d.scales)
         for p in trained:
             s, step = d.scales[p], history[p][-1]
-            deficit = least.get(p) if step.status.startswith("undetermined") else step.deficit
+            deficit = least.get(p) if step.status == StepStatus.UNDETERMINED else step.deficit
             scales[p] = replace(s, mu=None if deficit is None else s.mu - deficit,
                                 grown=s.grown - least[p] if p in least else s.grown)
         reading = d.assumptions.gradient_scale if accumulated else GradientScale.INIT
