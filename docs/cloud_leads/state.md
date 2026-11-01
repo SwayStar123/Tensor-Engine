@@ -41,6 +41,12 @@ every line as predicted).
 | #60 | 36 | derive_for 2.5–3× faster (byte-identical), `pytest --shard` | self-check done (head 9b5735e); lands with #46 after #54 (Lean differential tests must run: it memoises rule computations) |
 | #56 | 22 | attention first-step statistics under masks | finished, self-check done (head a70ed24d); train 5 (execution dump: 78 last-digit summation-order changes) |
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
+| #58 | 18 | remove the lr-free research | lead self-check |
+| #61 | 28 | library silent failures | train 5b |
+| #62 | 41 | TP universality (Haar) | lead self-check; train 6 |
+| #63 | 39 | TP almost-sure convergence | lead self-check; train 6 |
+| #64 | 44 | multi-layer trained transformer | lead self-check; train 6 |
+| #65 | 40 | TP moments without rank stability (six theorems; transposed case open) | lead self-check; train 6 |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
@@ -48,7 +54,7 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
-  Train 6 (Lean TP: #51 #62 #63 #64, later #40 #43 #45 #46 #47) when their self-checks are back.
+  Train 6 (Lean TP: #51 #62 #63 #64 #65, later tasks 43 45 46 47) when their self-checks are back.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
 - **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)
