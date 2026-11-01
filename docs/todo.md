@@ -234,10 +234,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
      Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
      against `Structure.FLAT`;
-   - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer statistics, fixed-depth homogeneous MLP energy,
+   - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth homogeneous MLP energy,
      and fresh fixed-dimensional `GenX` readouts (including hidden transposes/reuse), with explicit covariance and a
-     bounded-Lipschitz readout rate. `LimitModel(fluctuations=True)` keeps a particle contraction; at finite particle
-     count a fresh Gaussian readout generally has a Gaussian-mixture law (proved width-one non-Gaussian witness).
+     Lipschitz readout rate. `LimitModel(fluctuations=True)` samples a conditionally Gaussian fresh readout with empirical
+     Gram; its Monte Carlo error vanishes with particle count (linear witness excess kurtosis `6/V`). Runtime unchanged.
+     The independence assumption in `moment_fluctuation`'s RMS for deeper-layer, growing-output zero-limit moments
+     has neither a proof nor a counterexample.
      Open: general layered statistics (`layer_empirical_taylor`, joint random-covariance Taylor remainder);
      one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
      (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional

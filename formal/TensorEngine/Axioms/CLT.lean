@@ -34,5 +34,7 @@ namespace TensorEngine
 #print axioms CLT.homEnergyVariance_linear
 #print axioms CLT.gaussian_relu_fourth
 #print axioms CLT.gaussian_readout_test_bound
+#print axioms CLT.init_input_hidden_law
+#print axioms CLT.native_init_law
 
 end TensorEngine

@@ -14,8 +14,9 @@ size r^-1/2, are *not* part of the Master Theorem limit and are not represented,
 moment whose LLN limit is exactly zero and whose output has fixed dimension (a LoRA's A x, a readout's
 logits) keeps its scaled particle contraction as a term (`bilinear`, ``fluctuation``;
 `LimitModel(fluctuations=False)` drops it again). A fresh Gaussian readout is conditionally Gaussian
-given its features. At finite particle count its empirical covariance is random, so the unconditional
-law need not equal the Gaussian width limit.
+given its features, using their empirical Gram as a Monte Carlo estimate of covariance, with the
+readout's scales included. Under the fresh-readout theorem's assumptions the estimation error
+vanishes as the particle count grows; at finite particle count the unconditional law can be a mixture.
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
 matrix, a set of initial vectors) is a *source*; flipping its sign is a symmetry of the init
@@ -267,8 +268,9 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     ``fluctuation`` = (shift, rescale), only with ``moment``: such a pair is then not dropped but kept as its
     CLT-order particle contraction of order r^(e_a + e_b + shift), using the same sum with the fluctuation rescale.
     Every use of the same sum sees the same sample and retains its cross-input correlations. For a fresh Gaussian
-    readout this is conditionally Gaussian with a scaled empirical feature Gram as covariance; at finite particle count
-    the unconditional law is generally a Gaussian mixture. Parity alone does not establish a CLT for a general sum.
+    readout this is conditionally Gaussian with a scaled empirical feature Gram as covariance. This Monte Carlo
+    covariance converges under the fresh-readout theorem's assumptions as the particle count grows; its finite-sample
+    randomness can give an unconditional Gaussian mixture. Parity alone does not establish a CLT for a general sum.
 
     It is a *global* variable (a function of all the particles it sums over): a later law of large numbers over other
     coordinates sees it as a constant factor, so its parity there is even (``{}``): a coordinate-wise moment

@@ -22,9 +22,11 @@ Scope and approximations (each one says where a mismatch with finite width could
   (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
   exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
-  kept as its fluctuation: a scaled particle contraction (`series.bilinear`), shared by every later use. A fresh
-  Gaussian readout is conditionally Gaussian with a scaled empirical feature Gram as covariance; at finite particle
-  count this is generally a Gaussian mixture, not the exact Gaussian width limit.
+  kept as its fluctuation: a scaled particle contraction (`series.bilinear`), shared by every later use. For a
+  normalized fresh Gaussian readout with V particles this is V^-1/2 sum_i v_i F_i, conditionally Gaussian with
+  covariance V^-1 sum_i F_i F_i^T. This is a Monte Carlo approximation of the limiting covariance; under the
+  fresh-readout theorem's assumptions its error vanishes as V -> infinity. The unconditional finite-V law can
+  be a Gaussian mixture (the unit-variance linear witness has excess kurtosis 6/V).
   Other zero-limit moments (growing output) are reported with their fluctuation at init in `Trace.fluctuations`
   (an RMS estimate under independent centered-coordinate assumptions); `fluctuations=False` reports all of them there
   (the LLN-only limit, in which a LoRA's adapters never move);

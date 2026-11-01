@@ -11,7 +11,7 @@ open Limits Rates Programs
 
 /-- The two-matrix linear MLP has a useful Gaussian readout bound at every positive width. -/
 theorem linear_mlp_readout_test_bound {n : ℕ} (hn : 0 < n)
-    (H : ℝ → ℝ) {B L : ℝ} (hB : ∀ z, |H z| ≤ B)
+    (H : ℝ → ℝ) {L : ℝ}
     (hH : ∀ x y, |H x - H y| ≤ L * |x - y|) :
     ((∫ p : Space 1 n 1 × (Fin n → ℝ),
       H (Ops.linear (1 / Real.sqrt n) (fun _ : Fin 1 => p.2)
@@ -25,7 +25,7 @@ theorem linear_mlp_readout_test_bound {n : ℕ} (hn : 0 < n)
         ∂law 1 n 1 ≤ ENNReal.ofReal (2 / (n : ℝ)) := by
     simpa [Ops.meanSquare_eq, kernel] using first_layer_rate 1 (fun _ => 1) 1 id n hn
   have h := gaussian_readout_test_bound (law 1 n 1) (pre 1 n 1 id (fun _ => 1) 0) hm
-    1 (by norm_num) H hB hH (C := 2 / (n : ℝ)) (by positivity) hmse
+    1 (by norm_num) H hH (C := 2 / (n : ℝ)) (by positivity) hmse
   have heq : ∀ p : Space 1 n 1 × (Fin n → ℝ),
       Ops.linear (1 / Real.sqrt n) (fun _ : Fin 1 => p.2)
         (pre 1 n 1 id (fun _ => 1) 0 p.1) 0 =

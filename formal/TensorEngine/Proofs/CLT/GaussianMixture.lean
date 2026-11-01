@@ -41,14 +41,12 @@ lemma abs_gaussAvg_le {H : ℝ → ℝ} {B : ℝ} (hB : ∀ x, |H x| ≤ B) (q :
 
 /-- Fresh Gaussian weights can be integrated out before averaging the feature randomness. -/
 theorem integral_readout {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
-    {n : ℕ} (h : Ω → Fin n → ℝ) (hh : Measurable h)
-    (H : ℝ → ℝ) (hH : Continuous H) {B : ℝ} (hB : ∀ x, |H x| ≤ B) :
+    {n : ℕ} (h : Ω → Fin n → ℝ)
+    (H : ℝ → ℝ) (hH : Continuous H)
+    (hi : Integrable (fun p : Ω × (Fin n → ℝ) => H (readout (h p.1) p.2))
+      (μ.prod (stdPi n))) :
     ∫ p, H (readout (h p.1) p.2) ∂(μ.prod (stdPi n)) =
       ∫ ω, gaussAvg H ((∑ i, h ω i ^ 2) / n).toNNReal ∂μ := by
-  have hi : Integrable (fun p : Ω × (Fin n → ℝ) => H (readout (h p.1) p.2))
-      (μ.prod (stdPi n)) :=
-    Integrable.of_bound (hH.measurable.comp (measurable_readout hh)).aestronglyMeasurable B
-      (Eventually.of_forall fun p => by simpa only [Real.norm_eq_abs] using hB _)
   rw [integral_prod _ hi]
   apply integral_congr_ae
   exact Eventually.of_forall fun ω => by
@@ -87,7 +85,9 @@ theorem gaussian_readout_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)
       ((measurable_pi_apply i).comp (hh n)).pow_const 2).div_const _))
     (norm_nonneg H) (fun n ω => abs_gaussAvg_le hB _) hc
   refine ht.congr' (Eventually.of_forall fun n => ?_)
-  exact (integral_readout (μ n) (h n) (hh n) H H.continuous hB).symm
+  exact (integral_readout (μ n) (h n) H H.continuous
+    (Integrable.of_bound (H.continuous.measurable.comp (measurable_readout (hh n))).aestronglyMeasurable ‖H‖
+      (Eventually.of_forall fun p => H.norm_coe_le_norm _))).symm
 
 #print axioms readout_law
 #print axioms gaussian_readout_clt

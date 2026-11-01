@@ -22,10 +22,10 @@ theorem network_layer_clt_free_identity_holds : network_layer_clt_free_identity 
   fun mat tr σ φ ψ F hφ hψ hF hMF D => CLT.network_layer_clt_free mat tr σ hφ hψ hF hMF
 
 theorem init_mlp_readout_clt_identity_holds : init_mlp_readout_clt_identity :=
-  fun act ha => ⟨CLT.initVariance_gaussian_recursion ha, CLT.init_mlp_readout_clt ha⟩
+  fun act ha => ⟨CLT.initVariance_gaussian_recursion ha, CLT.native_mlp_readout_clt ha⟩
 
 theorem shifted_tanh_mlp_readout_clt_identity_holds : shifted_tanh_mlp_readout_clt_identity :=
-  CLT.shiftedTanh_mlp_readout_clt
+  CLT.native_shiftedTanh_readout_clt
 
 theorem netsor_first_layer_square_clt_identity_holds : netsor_first_layer_square_clt_identity :=
   CLT.netsor_first_layer_square_clt
@@ -41,10 +41,10 @@ theorem relu_he_energy_clt_identity_holds : relu_he_energy_clt_identity :=
   CLT.relu_he_energy_clt
 
 theorem mlp_readout_test_bound_identity_holds : mlp_readout_test_bound_identity :=
-  fun d0 x σ φ Lφ hφ n hn l hq H B LH hB hH => CLT.mlp_readout_test_bound d0 x σ hφ hn l hq H hB hH
+  fun d0 x σ φ Lφ hφ n hn l hq H LH hH => CLT.mlp_readout_test_bound d0 x σ hφ hn l hq H hH
 
 theorem linear_mlp_readout_test_bound_identity_holds : linear_mlp_readout_test_bound_identity :=
-  fun n hn H B L hB hH => CLT.linear_mlp_readout_test_bound hn H hB hH
+  fun n hn H L hH => CLT.linear_mlp_readout_test_bound hn H hH
 
 theorem one_particle_output_not_gaussian_identity_holds : one_particle_output_not_gaussian_identity :=
   ⟨CLT.oneParticleOutput_variance, CLT.oneParticleOutput_fourth, CLT.oneParticleOutput_not_gaussian⟩

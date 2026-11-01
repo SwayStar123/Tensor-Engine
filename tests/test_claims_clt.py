@@ -1,18 +1,22 @@
-"""Fresh Gaussian readouts: exact engine contractions, covariance, and finite-particle limitations.
+"""Fresh Gaussian readouts: exact contractions and Monte Carlo covariance convergence.
 
 For the two-layer linear witness the CLT coefficient is N^-1/2 sum_i U_i v_i. Its
-variance is exactly one, but its fourth moment is 3 + 6/N: finite particles do not
-sample the Gaussian width limit exactly. Gaussian quadrature below integrates the
-executed polynomial moments exactly in real arithmetic; it is not a sampling test.
+variance is one and its fourth moment is 3 + 6/N; this finite-particle excess
+kurtosis vanishes with N. Polynomial moments use exact-degree quadrature. The
+nonlinear shifted-tanh witness checks the claim's covariance against the shipped
+calculator's seed-averaged Gram using an analytical concentration bound.
 """
 from fractions import Fraction
 from itertools import product
 import math
 
+import numpy as np
 import pytest
 import torch
 
 from tensor_engine import SGD, Graph, derive_for, parameterize
+from tensor_engine.claims import INIT_MLP_READOUT_CLT
+from tensor_engine.primitives.base import weight_std
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series
@@ -168,8 +172,7 @@ def test_disabling_fluctuations_drops_the_readout_but_reports_its_order():
     assert coefficient > 0
 
 
-def test_shifted_tanh_witness_uses_the_proved_covariance_recursion(monkeypatch):
-    """CLT.initVariance: q1=E(2+tanh Z)^2, q2=E(2+tanh(sqrt(q1) Z))^2; the engine uses particle means."""
+def _shifted_tanh_witness(*, virtual, seed=0):
     graph = Graph()
     fixed = graph.dim("input")
     width = graph.dim("width", width=1)
@@ -181,7 +184,13 @@ def test_shifted_tanh_witness_uses_the_proved_covariance_recursion(monkeypatch):
     graph.loss(graph.linear(a2, out, "readout"))
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
-                       {"input": 1, "width": 1, "output": 1}, virtual=4)
+                       {"input": 1, "width": 1, "output": 1}, virtual=virtual, seed=seed)
+    return model
+
+
+def test_shifted_tanh_witness_uses_the_proved_covariance_recursion(monkeypatch):
+    """CLT.initVariance: q1=E(2+tanh Z)^2, q2=E(2+tanh(sqrt(q1) Z))^2; the engine uses particle means."""
+    model = _shifted_tanh_witness(virtual=4)
     raw_input = torch.tensor([-2.0, -0.5, 0.75, 1.5], dtype=DTYPE)
     raw_hidden = torch.tensor([-1.25, -0.25, 0.5, 1.75], dtype=DTYPE)
     raw_head = torch.tensor([1.0, -1.0, 2.0, -2.0], dtype=DTYPE)
@@ -220,3 +229,53 @@ def test_shifted_tanh_witness_uses_the_proved_covariance_recursion(monkeypatch):
         responses.append(_coefficient(model, torch.ones(1, 1, 1, dtype=DTYPE)).item())
     conditional_variance = torch.tensor(responses, dtype=DTYPE).square().sum()
     torch.testing.assert_close(conditional_variance, second.square().mean(), rtol=2e-14, atol=2e-14)
+
+
+def test_init_mlp_covariance_evaluator_composes_both_gaussian_moments():
+    # For phi(x)=2+x, the first energy is 5 and the second is 4+5.
+    assert INIT_MLP_READOUT_CLT.evaluate(activation=lambda z: 2 + z) == pytest.approx(9, rel=0, abs=1e-12)
+    assert INIT_MLP_READOUT_CLT.evaluate(activation=lambda z: z * 0) == 0
+
+
+def _shifted_tanh_gram_tolerance(particles, seeds, alpha):
+    """For g(q)=E(2+tanh(sqrt(q)Z))^2, |g'|<=1 and |g''|<=4 by Gaussian integration by parts.
+
+    tanh² has second derivative bounded by 2 and fourth derivative bounded by 16.
+    Taylor bounds the finite-particle bias; Hoeffding and bounded differences bound
+    the second-layer sampling and first-layer propagation with total failure alpha.
+    """
+    span = 3 ** 2 - 1 ** 2  # (2+tanh)^2 lies in [1,9].
+    bias = 4 * (span ** 2 / 4) / (2 * particles)
+    deviations = 2 * span * math.sqrt(math.log(4 / alpha) / (2 * seeds * particles))
+    return bias + deviations
+
+
+def test_shifted_tanh_particle_gram_matches_claim_covariance():
+    activation = lambda z: 2 + np.tanh(z)
+    target = INIT_MLP_READOUT_CLT.evaluate(activation=activation)
+    refined = INIT_MLP_READOUT_CLT.evaluate(activation=activation, feature=0.5)
+    assert target == pytest.approx(refined, rel=0, abs=1e-10)
+    particles, seeds = 16384, 32
+    tolerance = _shifted_tanh_gram_tolerance(particles, seeds, alpha=1e-6) + 1e-10
+    grams, scaled_grams = [], []
+    for seed in range(seeds):
+        model = _shifted_tanh_witness(virtual=particles, seed=seed)
+        op = model.graph.tensors["readout"].producer
+        head = model.params["readout__0"].value.coef(-1).requires_grad_()
+        values = _forward(model, torch.ones(1, 1, 1, dtype=DTYPE))
+        output = values[("readout", 0)].value.coef(HALF_ORDER)
+        response, = torch.autograd.grad(output.sum(), head)
+        gram = response.square().sum() * weight_std(op, model.ctx) ** 2
+        feature_gram = values[("activation2", 0)].value.coef(0).square().mean()
+        torch.testing.assert_close(gram, feature_gram, rtol=2e-14, atol=2e-14)
+        grams.append(float(gram))
+
+        # An incorrect readout multiplier must fail this same population-covariance check.
+        op.attrs["base_factor"] = 1.1
+        scaled = _coefficient(model, torch.ones(1, 1, 1, dtype=DTYPE))
+        scaled_response, = torch.autograd.grad(scaled.sum(), head)
+        scaled_grams.append(float(scaled_response.square().sum()) * weight_std(op, model.ctx) ** 2)
+    mean_gram = math.fsum(grams) / seeds
+    scaled_mean = math.fsum(scaled_grams) / seeds
+    assert abs(mean_gram - target) <= tolerance, (mean_gram, target, tolerance)
+    assert abs(scaled_mean - target) > tolerance, (scaled_mean, target, tolerance)

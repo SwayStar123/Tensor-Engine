@@ -5,12 +5,13 @@ import TensorEngine.Proofs.CLT.Homogeneous
 import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
 import TensorEngine.Proofs.CLT.NetworkLayer
+import TensorEngine.Proofs.CLT.NetworkNative
 open MeasureTheory
 open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- For the executed Gaussian input layer GenX.netH1 with fixed input dimension two and an arbitrary finite family of fixed input vectors x_b and pseudo-Lipschitz tests psi_a, the centered empirical statistics sqrt(n)[n^-1 sum_i psi_a((netH1(U,x_b)_i)_b) - E psi_a(x Z)] converge jointly to a centered Gaussian. Its full covariance is Cov(psi_a(x Z),psi_b(x Z)), Z standard Gaussian in dimension two. U has iid standard Gaussian entries; input scaling is carried by x. Singular covariance is allowed. This covers the actual first layer, whose rows are independent; it does not assert the same covariance for nonlinear deeper-layer empirical statistics.
+/-- First layer, iid rows: for the executed Gaussian input layer GenX.netH1 with fixed input dimension two and an arbitrary finite family of fixed input vectors x_b and pseudo-Lipschitz tests psi_a, the centered empirical statistics sqrt(n)[n^-1 sum_i psi_a((netH1(U,x_b)_i)_b) - E psi_a(x Z)] converge jointly to a centered Gaussian. Its full covariance is Cov(psi_a(x Z),psi_b(x Z)), Z standard Gaussian in dimension two. U has iid standard Gaussian entries; input scaling is carried by x. Singular covariance is allowed. This covers the actual first layer, whose rows are independent; it does not assert the same covariance for nonlinear deeper-layer empirical statistics.
     Used by: formal validation of the executed GenX.netH1 Gaussian input layer: joint fluctuations of its empirical test statistics; no engine scaling rule computes from this distributional claim. -/
 def netsor_first_layer_joint_clt_identity : Prop :=
   ∀ {k : ℕ} {ι : Type*} [Fintype ι] [DecidableEq ι]
@@ -23,7 +24,7 @@ def netsor_first_layer_joint_clt_identity : Prop :=
       (fun n => Limits.weightLaw n 2)
       (multivariateGaussian 0 (CLT.testCov (Programs.stdPi 2) (fun a z => ψ a (Matrix.mulVec x z))))
 
-/-- The executed netH1 at input (1,0) has centered empirical-square fluctuation sqrt(n)[n^-1 sum_i netH1(U,(1,0))_i^2 - 1] converging to N(0,2). The Gaussian initialization is explicit and there are no additional hypotheses.
+/-- First layer, iid rows: the executed netH1 at input (1,0) has centered empirical-square fluctuation sqrt(n)[n^-1 sum_i netH1(U,(1,0))_i^2 - 1] converging to N(0,2). The Gaussian initialization is explicit and there are no additional hypotheses.
     Used by: validation of the Gaussian input layer's empirical energy and its nonzero fluctuation variance. -/
 def netsor_first_layer_square_clt_identity : Prop :=
   TendstoInDistribution
@@ -125,7 +126,7 @@ def network_layer_clt_free_identity : Prop :=
       (fun n => (Programs.matsLaw M n).prod (Programs.stdG (Fin D × Fin n)))
       (multivariateGaussian 0 (CLT.layerCovariance mat tr σ φ ψ F))
 
-/-- The executed two-hidden-layer muP MLP netOut at input (1,0), with a globally Lipschitz activation act and independent Gaussian initialization, has sqrt(n) times its output converging in distribution to N(0,q2). The input weights initU are independent normalized Gaussian row sums, the hidden matrix is independent, and the readout is fresh. The variance is computed by q1 = E act(G)^2 and q2 = E act(sqrt(q1) G)^2 for G standard normal, not a covariance-convergence hypothesis. This includes a nonlinear hidden layer with dependent finite-width rows.
+/-- The executed two-hidden-layer muP MLP netOut at input (1,0), with a globally Lipschitz activation act and independent Gaussian initialization, has sqrt(n) times its output converging in distribution to N(0,q2) under its native netLawD law: independent iid Gaussian input weights U, hidden matrix W and readout v. The program initializer's pushforward equals this law exactly. The variance is computed by q1 = E act(G)^2 and q2 = E act(sqrt(q1) G)^2 for G standard normal, not a covariance-convergence hypothesis. This includes a nonlinear hidden layer with dependent finite-width rows.
     Used by: validation (tests/test_claims_clt.py): the Gaussian target and covariance of a fresh fixed-dimensional readout retained by LimitModel(fluctuations=True); its finite-particle contraction has a random conditional covariance and need not itself have the Gaussian limiting law. -/
 def init_mlp_readout_clt_identity : Prop :=
   ∀ (act : ℝ → ℝ), Programs.GenX.Lip act →
@@ -133,9 +134,9 @@ def init_mlp_readout_clt_identity : Prop :=
       act (Real.sqrt (∫ x, act x * act x ∂gaussianReal 0 1) * z) *
         act (Real.sqrt (∫ x, act x * act x ∂gaussianReal 0 1) * z) ∂gaussianReal 0 1) ∧
     TendstoInDistribution
-      (fun n (p : (Programs.Idx 3 n → ℝ) × (Fin n → ℝ)) =>
-        Real.sqrt n * Programs.GenX.netOut act (Programs.blk p.1 2) (CLT.initU p.1) p.2 ![1, 0])
-      Filter.atTop (fun z : ℝ => z) (fun n => (Programs.matsLaw 3 n).prod (Programs.stdPi n))
+      (fun n (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) =>
+        Real.sqrt n * Programs.GenX.netOut act θ.2.1 θ.1 θ.2.2 ![1, 0])
+      Filter.atTop (fun z : ℝ => z) (Programs.GenX.netLawD 2)
       (gaussianReal 0 (CLT.initVariance act).toNNReal)
 
 /-- The executed two-hidden-layer muP MLP with smooth nonconstant activation act(x)=2+tanh(x) and independent Gaussian initialization is a nondegenerate witness: sqrt(n) netOut converges to N(0,q2) with q2=initVariance(shiftedTanh)>0. The theorem has no convergence or rank hypothesis; its variance is given by the two Gaussian moment updates of init_mlp_readout_clt.
@@ -143,9 +144,9 @@ def init_mlp_readout_clt_identity : Prop :=
 def shifted_tanh_mlp_readout_clt_identity : Prop :=
   0 < CLT.initVariance CLT.shiftedTanh ∧
     TendstoInDistribution
-      (fun n (p : (Programs.Idx 3 n → ℝ) × (Fin n → ℝ)) =>
-        Real.sqrt n * Programs.GenX.netOut CLT.shiftedTanh (Programs.blk p.1 2) (CLT.initU p.1) p.2 ![1, 0])
-      Filter.atTop (fun z : ℝ => z) (fun n => (Programs.matsLaw 3 n).prod (Programs.stdPi n))
+      (fun n (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) =>
+        Real.sqrt n * Programs.GenX.netOut CLT.shiftedTanh θ.2.1 θ.1 θ.2.2 ![1, 0])
+      Filter.atTop (fun z : ℝ => z) (Programs.GenX.netLawD 2)
       (gaussianReal 0 (CLT.initVariance CLT.shiftedTanh).toNNReal)
 
 /-- A concrete executed NETSOR program with two independent nonconstant Gaussian hidden vectors has a fresh shared readout on features (g0,g0+g1). Its joint limit covariance is exactly [[1,1],[1,2]], with determinant one. The same matrix is obtained by the generic program's readoutCovariance recursion. This supplies a nondegenerate correlated joint witness with no empirical covariance convergence hypothesis.
@@ -159,13 +160,13 @@ def correlated_network_readout_clt_identity : Prop :=
       (fun n => (Programs.matsLaw 3 n).prod (Programs.stdPi n))
       (multivariateGaussian 0 !![1, 1; 1, 2])
 
-/-- For a fixed-depth executed Gaussian MLP with globally Lphi-Lipschitz activation and positive limiting feature energy q at layer l+1, every bounded LH-Lipschitz scalar test H satisfies |E H(n^-1/2 v dot post_(l+1))-E H(sqrt(q)G)|^2 <= LH^2 postConst(sigma,phi,Lphi,ms(x),1,l+1)/(n q), for n>0 and fresh independent Gaussian v. The constant is the existing explicit depth recursion evaluated at width one. This is an O(n^-1/2) bound on scalar bounded-Lipschitz expectations, not a multivariate or CDF bound.
+/-- For a fixed-depth executed Gaussian MLP with globally Lphi-Lipschitz activation and positive limiting feature energy q at layer l+1, every LH-Lipschitz scalar test H satisfies |E H(n^-1/2 v dot post_(l+1))-E H(sqrt(q)G)|^2 <= LH^2 postConst(sigma,phi,Lphi,ms(x),1,l+1)/(n q), for n>0 and fresh independent Gaussian v. The constant is the existing explicit depth recursion evaluated at width one. This is an O(n^-1/2) bound on scalar Lipschitz expectations, not a multivariate or CDF bound.
     Used by: validation of the fresh scalar Gaussian readout approximation at finite width; the bound composes the executed MLP's empirical second-moment MSE with Gaussian variance continuity. -/
 def mlp_readout_test_bound_identity : Prop :=
   ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (Lφ : ℝ),
     (∀ y y', |φ y - φ y'| ≤ Lφ * |y - y'|) →
     ∀ (n : ℕ), 0 < n → ∀ (l : ℕ), 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) (l + 1) →
-    ∀ (H : ℝ → ℝ) (B LH : ℝ), (∀ z, |H z| ≤ B) →
+    ∀ (H : ℝ → ℝ) (LH : ℝ),
     (∀ y y', |H y - H y'| ≤ LH * |y - y'|) →
     ((∫ p : Limits.Space d0 n (l + 1) × (Fin n → ℝ),
       H (Ops.linear (1 / Real.sqrt n) (fun _ : Fin 1 => p.2)
@@ -175,10 +176,10 @@ def mlp_readout_test_bound_identity : Prop :=
       ≤ LH ^ 2 * Rates.postConst σ φ Lφ (Ops.meanSquare d0 x) 1 (l + 1) /
         (n * Limits.postKernel σ φ (Ops.meanSquare d0 x) (l + 1))
 
-/-- For the executed two-matrix linear MLP with scalar input one, unit Gaussian initialization, and n>0, bounded L-Lipschitz tests of the CLT-scaled fresh readout differ from their N(0,1) expectations by at most sqrt(2)L/sqrt(n). The squared inequality is at most 2L^2/n.
+/-- For the executed two-matrix linear MLP with scalar input one, unit Gaussian initialization, and n>0, L-Lipschitz tests of the CLT-scaled fresh readout differ from their N(0,1) expectations by at most sqrt(2)L/sqrt(n). The squared inequality is at most 2L^2/n.
     Used by: validation of a finite-width Gaussian readout bound with an explicit useful constant. -/
 def linear_mlp_readout_test_bound_identity : Prop :=
-  ∀ n : ℕ, 0 < n → ∀ (H : ℝ → ℝ) (B L : ℝ), (∀ z, |H z| ≤ B) →
+  ∀ n : ℕ, 0 < n → ∀ (H : ℝ → ℝ) (L : ℝ),
     (∀ x y, |H x - H y| ≤ L * |x - y|) →
     ((∫ p : Limits.Space 1 n 1 × (Fin n → ℝ),
       H (Ops.linear (1 / Real.sqrt n) (fun _ : Fin 1 => p.2)

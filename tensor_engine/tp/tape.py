@@ -215,7 +215,7 @@ class Tape:
         """``gs``, a sum over the particles of ``dims``, as the true sum over their n = base r coordinates: a growing dim
         is a law of large numbers (base * mean, one power of r) for an even order, and for an order that is odd under
         some source (exactly zero mean in the limit) its particle contraction scaled by sqrt(base / V), at CLT order.
-        Its finite-particle law need not be Gaussian (`series.bilinear`)."""
+        Fresh Gaussian readouts use the empirical Gram as a Monte Carlo covariance estimate (`series.bilinear`)."""
         coef, power = self.layout.sum_factor(dims)
         if power == 0 and coef == 1.0:
             return gs
@@ -420,8 +420,8 @@ class Tape:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum. A
         growing dim is a sum over n = base r coordinates of products: with an even integrand a law of large numbers,
         base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: independent mean-zero
-        programs) the particles' sum scaled by sqrt(base / V), at CLT order. Its finite-particle law need not be
-        Gaussian (`series.bilinear`)."""
+        programs) the particles' sum scaled by sqrt(base / V), at CLT order. Fresh Gaussian readouts use the empirical
+        Gram as a Monte Carlo covariance estimate (`series.bilinear`)."""
         coef, power = self.layout.sum_factor(summed)
         if power == 0:
             out.add_term(exponent, array, parity, origin, dependencies=dependencies)

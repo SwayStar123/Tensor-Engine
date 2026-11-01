@@ -1002,23 +1002,25 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   n^-1/2); a training-coefficient width (exact limit moments of the engine's training program)
 
 ## L4 — fluctuations (Task 55, `claims/clt.py`)
-- Proved in Lean: joint centered first-layer test CLTs (`CLT.netsor_first_layer_joint_clt`, arbitrary fixed inputs,
-  pseudo-Lipschitz tests); actual homogeneous MLP energy CLT at every fixed depth (`CLT.homogeneous_energy_clt`).
+- Proved in Lean: first layer, iid rows (`CLT.netsor_first_layer_joint_clt`, joint pseudo-Lipschitz tests at fixed inputs);
+  actual homogeneous MLP energy CLT at every fixed depth (`CLT.homogeneous_energy_clt`).
   Its covariance recursion is `V_(l+1) = (σ² m)² V_l + σ⁴ κ P_l²`, with `m = E φ(G)²`, `κ = Var(φ(G)²)`.
   The nonlinear He–ReLU witness has unit limiting energy and fluctuation variance `5l` at every fixed depth `l`.
 - Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
   `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
   moment-dependent inputs require `RankStableG`. Covariance is `1[o=p] E[F_a(Z) F_b(Z)]` from `thetaStarG`/`zG`.
-  `CLT.init_mlp_readout_clt` gives the actual two-hidden-layer `netOut` with explicit Gaussian moment recursion;
-  `shiftedTanh_mlp_readout_clt` has positive variance; a correlated joint witness has covariance `[[1,1],[1,2]]`.
+  `CLT.native_mlp_readout_clt` gives two-hidden-layer `netOut` under its native Gaussian law (proved initializer
+  pushforward), with explicit Gaussian moment recursion and a positive-variance shifted-tanh witness.
+  A correlated joint witness has covariance `[[1,1],[1,2]]`.
   No conclusion's convergence is assumed.
-- Proved in Lean: bounded-Lipschitz fresh-readout approximation (`CLT.mlp_readout_test_bound`), squared error
+- Proved in Lean: Lipschitz fresh-readout approximation (`CLT.mlp_readout_test_bound`), squared error
   `≤ L_H² postConst(...,1,l+1)/(n P_(l+1))` for `P_(l+1)>0`; concrete linear witness `≤ 2 L_H²/n`.
   This is not a Kolmogorov/Berry–Esseen bound. Reusable finite-product joint CLT and polynomial delta method added.
-- Engine bridge (numerical evidence): deterministic contraction/covariance tests in `test_claims_clt.py`. Fresh Gaussian
-  readouts at finite virtual-particle count generally sample a Gaussian mixture: the width-one witness has variance 1,
-  fourth moment 9, and is not Gaussian (`CLT.oneParticleOutput_not_gaussian`). TP docstrings corrected; runtime unchanged.
-- Open (proposed first missing lemmas): general smooth layered statistics, `layer_empirical_taylor` (joint stochastic
+- Engine bridge (numerical evidence): contraction/covariance tests and claim-quadrature comparison with the seed-averaged
+  shifted-tanh Gram. The engine's sampled fluctuation is conditionally Gaussian with empirical Gram; Monte Carlo error
+  vanishes as particle count V grows (linear witness excess kurtosis `6/V`). This is a docstring correction; runtime unchanged.
+- **Goal 1 (general layered programs): not met. Goal 4 (Ż fluctuations): not met.** First missing lemmas:
+  general smooth layered statistics, `layer_empirical_taylor` (joint stochastic
   Taylor expansion at the random covariance, remainder `o_p(n^-1/2)`); one μP SGD step, `sgd_fluctuation_expansion`
   (the executed update/readout expansion retaining shared-weight correlations); centered reused/transposed statistics,
   `resampling_fluctuation_expansion` (projection and Ż fluctuations); Berry–Esseen, `conditional_be_step` (conditional

@@ -1,8 +1,9 @@
 """Gaussian limits of executed network statistics and fresh readouts.
 
 Centered energy CLTs include arbitrary fixed-depth positively homogeneous MLPs.
-Fresh readout Gram limits follow from the NETSOR master theorem. Finite-particle
-contractions need not be Gaussian; a concrete counterexample is included.
+Fresh readout Gram limits follow from the NETSOR master theorem. The calculator
+samples a conditionally Gaussian fluctuation with empirical Gram; its Monte Carlo
+error vanishes with the particle count. The finite-particle witness checks this distinction.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.CLT.NetworkFinite",
     "TensorEngine.Proofs.CLT.NetworkJointWitness",
     "TensorEngine.Proofs.CLT.NetworkLayer",
+    "TensorEngine.Proofs.CLT.NetworkNative",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -44,11 +46,24 @@ _LAYER = """
     (multivariateGaussian 0 (CLT.layerCovariance mat tr σ φ ψ F))
 """
 
+def _init_mlp_covariance(_constants, *, activation, feature=1.0):
+    """Evaluate initVariance's two Gaussian moment updates using the shared theoretical quadrature."""
+    import math
+
+    from ..constants import gaussian_mean
+
+    q1 = gaussian_mean(lambda z: activation(z) ** 2, feature=feature)
+    if q1 == 0:
+        return float(activation(0)) ** 2
+    rms = math.sqrt(q1)
+    return gaussian_mean(lambda z: activation(rms * z) ** 2, feature=feature / rms)
+
+
 NETSOR_FIRST_LAYER_JOINT_CLT = Claim(
     name="netsor_first_layer_joint_clt",
     used_by=("formal validation of the executed GenX.netH1 Gaussian input layer: joint fluctuations of its "
              "empirical test statistics; no engine scaling rule computes from this distributional claim"),
-    statement=("For the executed Gaussian input layer GenX.netH1 with fixed input dimension two and "
+    statement=("First layer, iid rows: for the executed Gaussian input layer GenX.netH1 with fixed input dimension two and "
                "an arbitrary finite family of fixed input vectors x_b and pseudo-Lipschitz tests psi_a, the centered "
                "empirical statistics sqrt(n)[n^-1 sum_i psi_a((netH1(U,x_b)_i)_b) - E psi_a(x Z)] converge "
                "jointly to a centered Gaussian. Its full covariance is Cov(psi_a(x Z),psi_b(x Z)), Z standard "
@@ -125,20 +140,22 @@ INIT_MLP_READOUT_CLT = Claim(
     used_by=_USED_BY,
     statement=("The executed two-hidden-layer muP MLP netOut at input (1,0), with a globally Lipschitz activation "
                "act and independent Gaussian initialization, has sqrt(n) times its output converging in "
-               "distribution to N(0,q2). The input weights initU are independent normalized Gaussian row sums, "
-               "the hidden matrix is independent, and the readout is fresh. The variance is computed by "
+               "distribution to N(0,q2) under its native netLawD law: independent iid Gaussian input weights U, "
+               "hidden matrix W and readout v. The program initializer's pushforward equals this law exactly. "
+               "The variance is computed by "
                "q1 = E act(G)^2 and q2 = E act(sqrt(q1) G)^2 for G standard normal, not a covariance-convergence "
                "hypothesis. This includes a nonlinear hidden layer with dependent finite-width rows."),
     terms=(),
+    evaluator=_init_mlp_covariance,
     lean_identity="""
 ∀ (act : ℝ → ℝ), Programs.GenX.Lip act →
   (CLT.initVariance act = ∫ z,
     act (Real.sqrt (∫ x, act x * act x ∂gaussianReal 0 1) * z) *
       act (Real.sqrt (∫ x, act x * act x ∂gaussianReal 0 1) * z) ∂gaussianReal 0 1) ∧
   TendstoInDistribution
-    (fun n (p : (Programs.Idx 3 n → ℝ) × (Fin n → ℝ)) =>
-      Real.sqrt n * Programs.GenX.netOut act (Programs.blk p.1 2) (CLT.initU p.1) p.2 ![1, 0])
-    Filter.atTop (fun z : ℝ => z) (fun n => (Programs.matsLaw 3 n).prod (Programs.stdPi n))
+    (fun n (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) =>
+      Real.sqrt n * Programs.GenX.netOut act θ.2.1 θ.1 θ.2.2 ![1, 0])
+    Filter.atTop (fun z : ℝ => z) (Programs.GenX.netLawD 2)
     (gaussianReal 0 (CLT.initVariance act).toNNReal)
 """,
 )
@@ -154,9 +171,9 @@ SHIFTED_TANH_MLP_READOUT_CLT = Claim(
     lean_identity="""
 0 < CLT.initVariance CLT.shiftedTanh ∧
   TendstoInDistribution
-    (fun n (p : (Programs.Idx 3 n → ℝ) × (Fin n → ℝ)) =>
-      Real.sqrt n * Programs.GenX.netOut CLT.shiftedTanh (Programs.blk p.1 2) (CLT.initU p.1) p.2 ![1, 0])
-    Filter.atTop (fun z : ℝ => z) (fun n => (Programs.matsLaw 3 n).prod (Programs.stdPi n))
+    (fun n (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) =>
+      Real.sqrt n * Programs.GenX.netOut CLT.shiftedTanh θ.2.1 θ.1 θ.2.2 ![1, 0])
+    Filter.atTop (fun z : ℝ => z) (Programs.GenX.netLawD 2)
     (gaussianReal 0 (CLT.initVariance CLT.shiftedTanh).toNNReal)
 """,
 )
@@ -164,7 +181,7 @@ SHIFTED_TANH_MLP_READOUT_CLT = Claim(
 NETSOR_FIRST_LAYER_SQUARE_CLT = Claim(
     name="netsor_first_layer_square_clt",
     used_by="validation of the Gaussian input layer's empirical energy and its nonzero fluctuation variance",
-    statement=("The executed netH1 at input (1,0) has centered empirical-square fluctuation "
+    statement=("First layer, iid rows: the executed netH1 at input (1,0) has centered empirical-square fluctuation "
                "sqrt(n)[n^-1 sum_i netH1(U,(1,0))_i^2 - 1] converging to N(0,2). "
                "The Gaussian initialization is explicit and there are no additional hypotheses."),
     terms=(),
@@ -240,17 +257,17 @@ MLP_READOUT_TEST_BOUND = Claim(
     used_by=("validation of the fresh scalar Gaussian readout approximation at finite width; the bound composes "
              "the executed MLP's empirical second-moment MSE with Gaussian variance continuity"),
     statement=("For a fixed-depth executed Gaussian MLP with globally Lphi-Lipschitz activation and positive "
-               "limiting feature energy q at layer l+1, every bounded LH-Lipschitz scalar test H satisfies "
+               "limiting feature energy q at layer l+1, every LH-Lipschitz scalar test H satisfies "
                "|E H(n^-1/2 v dot post_(l+1))-E H(sqrt(q)G)|^2 <= "
                "LH^2 postConst(sigma,phi,Lphi,ms(x),1,l+1)/(n q), for n>0 and fresh independent Gaussian v. "
                "The constant is the existing explicit depth recursion evaluated at width one. This is an "
-               "O(n^-1/2) bound on scalar bounded-Lipschitz expectations, not a multivariate or CDF bound."),
+               "O(n^-1/2) bound on scalar Lipschitz expectations, not a multivariate or CDF bound."),
     terms=(),
     lean_identity="""
 ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (Lφ : ℝ),
   (∀ y y', |φ y - φ y'| ≤ Lφ * |y - y'|) →
   ∀ (n : ℕ), 0 < n → ∀ (l : ℕ), 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) (l + 1) →
-  ∀ (H : ℝ → ℝ) (B LH : ℝ), (∀ z, |H z| ≤ B) →
+  ∀ (H : ℝ → ℝ) (LH : ℝ),
   (∀ y y', |H y - H y'| ≤ LH * |y - y'|) →
   ((∫ p : Limits.Space d0 n (l + 1) × (Fin n → ℝ),
     H (Ops.linear (1 / Real.sqrt n) (fun _ : Fin 1 => p.2)
@@ -266,11 +283,11 @@ LINEAR_MLP_READOUT_TEST_BOUND = Claim(
     name="linear_mlp_readout_test_bound",
     used_by="validation of a finite-width Gaussian readout bound with an explicit useful constant",
     statement=("For the executed two-matrix linear MLP with scalar input one, unit Gaussian initialization, "
-               "and n>0, bounded L-Lipschitz tests of the CLT-scaled fresh readout differ from their N(0,1) "
+               "and n>0, L-Lipschitz tests of the CLT-scaled fresh readout differ from their N(0,1) "
                "expectations by at most sqrt(2)L/sqrt(n). The squared inequality is at most 2L^2/n."),
     terms=(),
     lean_identity="""
-∀ n : ℕ, 0 < n → ∀ (H : ℝ → ℝ) (B L : ℝ), (∀ z, |H z| ≤ B) →
+∀ n : ℕ, 0 < n → ∀ (H : ℝ → ℝ) (L : ℝ),
   (∀ x y, |H x - H y| ≤ L * |x - y|) →
   ((∫ p : Limits.Space 1 n 1 × (Fin n → ℝ),
     H (Ops.linear (1 / Real.sqrt n) (fun _ : Fin 1 => p.2)
@@ -323,6 +340,7 @@ CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
 EXTRA_THEOREMS = ("CLT.first_layer_joint_clt", "CLT.network_gram_cvp", "CLT.network_gram_cvp_free", "CLT.readoutCovariance_posSemidef",
                   "CLT.networkReadout_eq_mulVec", "CLT.networkLayer_eq_mulVec", "CLT.init_readout_eq",
                   "CLT.initVariance_gaussian_recursion", "CLT.homogeneous_energy_law", "CLT.homEnergyVariance_succ",
-                  "CLT.homEnergyVariance_linear", "CLT.gaussian_relu_fourth", "CLT.gaussian_readout_test_bound")
+                  "CLT.homEnergyVariance_linear", "CLT.gaussian_relu_fourth", "CLT.gaussian_readout_test_bound",
+                  "CLT.init_input_hidden_law", "CLT.native_init_law")
 
 __all__ = claim_exports(globals())

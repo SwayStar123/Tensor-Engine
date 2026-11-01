@@ -78,7 +78,7 @@ theorem first_layer_joint_clt {k d : ℕ} {ι : Type*} [Fintype ι] [DecidableEq
     iid_joint_clt (stdPi d) (fun a => (hp a).choose_spec.choose_spec.continuous.measurable)
       (fun a => memLp_two_of_pl (hp a).choose_spec.choose_spec)
 
-/-- The same CLT for `GenX.netH1`, the executed input layer of the shipped MLP instance. -/
+/-- First layer, iid rows: the input-layer CLT for the executed `GenX.netH1` MLP instance. -/
 theorem netsor_first_layer_joint_clt {k : ℕ} {ι : Type*} [Fintype ι] [DecidableEq ι]
     (x : Fin k → Fin 2 → ℝ) {ψ : ι → (Fin k → ℝ) → ℝ}
     (hψ : ∀ a, ∃ L p, PseudoLipschitz (ψ a) L p) :
@@ -90,7 +90,7 @@ theorem netsor_first_layer_joint_clt {k : ℕ} {ι : Type*} [Fintype ι] [Decida
       (multivariateGaussian 0 (testCov (stdPi 2) (fun a z => ψ a (x *ᵥ z)))) :=
   first_layer_joint_clt x hψ
 
-/-- A nonlinear test of the actual MLP input layer has the strictly positive CLT variance two. -/
+/-- First layer, iid rows: the squared-coordinate test has strictly positive CLT variance two. -/
 theorem netsor_first_layer_square_clt :
     TendstoInDistribution
       (fun n (U : Fin n → Fin 2 → ℝ) => Real.sqrt n *
