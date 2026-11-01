@@ -430,11 +430,14 @@ input):
 
 ```bash
 python tools/lean_cache.py fetch      # once per VM / checkout (Mathlib cache + project build)
-python tools/lean_cache.py publish    # after a full `lake build` of a pushed commit: share it as lean-cache/<commit>
+python tools/lean_cache.py publish    # after a full `lake build` of a master commit: share it as lean-cache/<commit>
 ```
 
-Published builds live on branches `lean-cache/<commit>` of `origin` (one commit each; unchanged artifacts are stored
-once). Cloud sessions can create them but not delete them; prune old ones from a local checkout. After editing a claim, run
+Published builds are orphan commits on branches `lean-cache/<commit>` of `origin`, for master commits only (a full
+build packs to ~256 MB; unchanged artifacts are stored once). Cloud sessions can create them but not delete them; prune
+old ones from a local checkout.
+
+After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
 
 Design principles and the full project brief: [`CLAUDE.md`](CLAUDE.md).
