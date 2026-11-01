@@ -115,34 +115,14 @@ lemma sigma_integral_neg_of_pair {m : ℕ} {T : (Fin m → ℝ) → Fin m → �
   · linarith [h w]
   · linarith
 
-/-- φ(g) (φ(α g + B) + φ(α g - B)) ≥ 0 for α ≥ 0. -/
-lemma phi_mul_pair_alpha (hS : Hyp S) {α : ℝ} (hα : 0 ≤ α) (g B : ℝ) :
-    0 ≤ S.φ g * (S.φ (α * g + B) + S.φ (α * g - B)) := by
-  rcases le_total 0 g with hg | hg
-  · exact mul_nonneg (phi_nonneg_of S hS hg) (pair_nonneg S hS (mul_nonneg hα hg) B)
-  · exact mul_nonneg_of_nonpos_of_nonpos (phi_nonpos_of S hS hg)
-      (pair_nonpos S hS (mul_nonpos_of_nonneg_of_nonpos hα hg) B)
-
-/-- A scaled step direction against a symmetric pair centred at α g, α ≥ 0. -/
-lemma a_dn_pair_alpha (hS : Hyp S) {α : ℝ} (hα : 0 ≤ α) (a g B : ℝ) :
-    0 ≤ a * S.dnK (a * S.φ g) * (S.φ (α * g + B) + S.φ (α * g - B)) := by
-  rcases le_total 0 g with hg | hg
-  · exact mul_nonneg (mul_dn_nonneg S hS a (phi_nonneg_of S hS hg)) (pair_nonneg S hS (mul_nonneg hα hg) B)
-  · exact mul_nonneg_of_nonpos_of_nonpos (mul_dn_nonpos S hS a (phi_nonpos_of S hS hg))
-      (pair_nonpos S hS (mul_nonpos_of_nonneg_of_nonpos hα hg) B)
-
 /-! ### Linear growth -/
-
-lemma linK_phi (hS : Hyp S) : Lin fun r => S.φ (hRowK S r) := by
-  obtain ⟨K, hK⟩ := hS.lip
-  exact Lin.lip hK hS.odd.map_zero (lin_hRow S hS)
 
 lemma lin_tB (hS : Hyp S) {m : ℕ} {H E : (Fin m → ℝ) → ℝ} (hH : Lin H) (hE : Lin E) (θ : Fin 7 → ℝ) :
     Lin fun w => tB S (H w) (E w) θ := by
   obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
   obtain ⟨K, hK⟩ := hS.lip
   have hf : Lin fun w => (E w + θ 2 * θ 1 * S.φ (H w)) * θ 3 :=
-    (hE.add ((Lin.lip hK hS.odd.map_zero hH).const_mul _)).mul_const _
+    (hE.add ((hH.lip hK).const_mul _)).mul_const _
   have h := hf.mul_bdd (g := fun w => deriv S.φ (H w)) ((hS.smooth.continuous_deriv le_rfl).comp hH.1) hL
     fun w => hφ' _
   have e : (fun w => tB S (H w) (E w) θ) = fun w => deriv S.φ (H w) * ((E w + θ 2 * θ 1 * S.φ (H w)) * θ 3) := by
@@ -155,11 +135,11 @@ lemma lin_tB (hS : Hyp S) {m : ℕ} {H E : (Fin m → ℝ) → ℝ} (hH : Lin H)
 lemma lin_h'Bot (hS : Hyp S) (σ : ℝ) (θ : Fin 7 → ℝ) : Lin (h'Bot S σ θ) := by
   obtain ⟨K, hK⟩ := lamK_lip S hS
   exact (lin_hRow S hS).sub
-    ((Lin.lip hK (lamK_odd S hS).map_zero (lin_tB S hS (lin_hRow S hS) lin_last θ)).const_mul σ)
+    (((lin_tB S hS (lin_hRow S hS) lin_last θ).lip hK).const_mul σ)
 
 lemma lin_phi_h'Bot (hS : Hyp S) (σ : ℝ) (θ : Fin 7 → ℝ) : Lin fun r => S.φ (h'Bot S σ θ r) := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact Lin.lip hK hS.odd.map_zero (lin_h'Bot S hS σ θ)
+  exact (lin_h'Bot S hS σ θ).lip hK
 
 lemma integrable_dnInt (hS : Hyp S) {m : ℕ} {A B : (Fin m → ℝ) → ℝ} (hA : Lin A) (hB : Lin B) (σ t s : ℝ) :
     Integrable (fun w => S.dnK (σ * t * (A w / s)) * B w) (stdPi m) := by
@@ -167,7 +147,7 @@ lemma integrable_dnInt (hS : Hyp S) {m : ℕ} {A B : (Fin m → ℝ) → ℝ} (h
   have e : (fun w => σ * t * (A w / s)) = fun w => (σ * t / s) * A w := by
     funext w
     ring
-  have h := Lin.lip hK (dnK_odd S).map_zero (e ▸ hA.const_mul (σ * t / s))
+  have h := Lin.lip hK (e ▸ hA.const_mul (σ * t / s))
   exact h.integrable_mul hB
 
 /-- The response ∫ dn(σ t A / s) B is Lipschitz in t. -/
@@ -214,13 +194,10 @@ lemma suL_pos (hS : Hyp S) {m : ℕ} (hm : m < k) : 0 < suL S m := by
     obtain ⟨K, hK⟩ := hS.lip
     simp only [suL, hm', dite_true]
     refine Real.sqrt_pos.2 (integral_pos_of_ae (fun w => sq_nonneg _)
-      (Lin.lip hK hS.odd.map_zero ((Lin.coord (0 : Fin 3)).const_mul _)).integrable_sq ?_)
+      (((Lin.coord (0 : Fin 3)).const_mul _).lip hK).integrable_sq ?_)
     refine ae_iff.2 <| measure_mono_null (t := {w : Fin 3 → ℝ | (S.c (hidL ⟨m, hm'⟩, .sigma) * suL S m) * w 0 ∈
-      ({0} : Set ℝ)}) (fun w hw => ?_) (null_coord _ hc (by simp))
-    by_contra hc'
-    simp only [Set.mem_ofPred_eq, Set.mem_singleton_iff] at hc'
-    refine hw (pow_ne_zero 2 fun h => hc' ?_)
-    exact hS.mono.injective (h.trans hS.odd.map_zero.symm)
+      {y | S.φ y = 0}}) (fun w hw => ?_) (null_coord _ hc (S.phi_zero_null hS))
+    simpa using hw
 
 lemma RL_pos (hS : Hyp S) {m : ℕ} (hm : m < k) : 0 < RL S m := by
   obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
@@ -314,7 +291,7 @@ lemma alpha0_nonneg (hS : Hyp S) (σ : ℝ) (F : ℝ → ℝ) :
     0 ≤ layInt S σ 0 θ F (fun h h' _ => S.φ h * S.φ h') := by
   rw [layInt_zero]
   refine integral_nonneg_of_pair (flipA_measurePreserving {Fin.last d})
-    ((linK_phi S hS).integrable_mul (lin_phi_h'Bot S hS σ θ)) fun r => ?_
+    ((lin_phiRow S hS).integrable_mul (lin_phi_h'Bot S hS σ θ)) fun r => ?_
   have := phi_mul_pair S hS (hRowK S r) (σ * S.lamK (tBot S θ r))
   simp only [h'Bot_flip hθ2 hS, hRowK_flip]
   unfold h'Bot
@@ -333,7 +310,7 @@ lemma beta0_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) (hθ3 : 0 < �
       unfold h'Bot
       ring
   refine sigma_integral_neg_of_pair (flipA_measurePreserving {Fin.last d})
-    (lin_last.integrable_mul ((lin_phi_h'Bot S hS σ θ).sub ((linK_phi S hS).const_mul a))) (fun r => ?_) ?_
+    (lin_last.integrable_mul ((lin_phi_h'Bot S hS σ θ).sub ((lin_phiRow S hS).const_mul a))) (fun r => ?_) ?_
   · rw [e]
     exact (beta_pair hθ2 hS hσ hθ3 r).1
   · refine ae_iff.2 <| measure_mono_null (t := {r | 1 * r (Fin.last d) ∈ ({0} : Set ℝ)} ∪
@@ -350,7 +327,7 @@ lemma dnInt0_sign (hS : Hyp S) (σ t : ℝ) {s : ℝ} (hs : 0 < s) (F : ℝ → 
     0 ≤ σ * t * layInt S σ 0 θ F fun h h' _ => S.dnK (σ * t * (S.φ h / s)) * S.φ h' := by
   rw [layInt_zero, ← integral_const_mul]
   refine integral_nonneg_of_pair (flipA_measurePreserving {Fin.last d})
-    ((integrable_dnInt S hS (linK_phi S hS) (lin_phi_h'Bot S hS σ θ) σ t s).const_mul _) fun r => ?_
+    ((integrable_dnInt S hS (lin_phiRow S hS) (lin_phi_h'Bot S hS σ θ) σ t s).const_mul _) fun r => ?_
   have h := mul_nonneg hs.le (a_dn_pair S hS (σ * t / s) (hRowK S r) (σ * S.lamK (tBot S θ r)))
   have hst : σ * t = s * (σ * t / s) := by
     field_simp
@@ -377,7 +354,7 @@ theorem layerInv_one (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) (hk : 2 
     exact div_nonneg (alpha0_nonneg hθ2 hS σ _) (sq_nonneg _)
   · rw [show thL S σ 1 5 = _ from thL_succ_five S σ 0]
     exact beta0_neg hθ2 hS hσ hθ3 _ _
-  · obtain ⟨L, hL⟩ := lip_dnInt S hS (linK_phi S hS) (lin_phi_h'Bot S hS σ (thL S σ 0)) σ (suL S 0)
+  · obtain ⟨L, hL⟩ := lip_dnInt S hS (lin_phiRow S hS) (lin_phi_h'Bot S hS σ (thL S σ 0)) σ (suL S 0)
     exact ⟨L, hL⟩
   · exact dnInt0_sign hθ2 hS σ t hsu (FL S σ 0)
 

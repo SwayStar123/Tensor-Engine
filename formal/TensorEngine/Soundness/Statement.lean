@@ -48,15 +48,15 @@ def gradExp (k : ℕ) (l : Fin (k + 1)) : ℝ := gradExpQ k l
 /-- The MLP instance at one setup. -/
 def mlp {k d : ℕ} (S : Setup k d) : Problem (Coord k) := ⟨order k, S.SemS, S.Maximal, xstar k⟩
 
-/-- Hypotheses of Stage 1. Non-vacuous, e.g. φ = tanh or arctan, ℓ = squared loss with a target ≠ 0 or logistic loss,
-    any input ≠ 0, any positive constants; `hyp_arctan` is the proved witness. -/
+/-- Hypotheses of Stage 1. Non-vacuous, e.g. φ = tanh, arctan, softplus or sigmoid, ℓ = squared loss with a target
+    ≠ 0 or logistic loss, any input ≠ 0, any positive constants; `hyp_arctan` and `hyp_softplus` are witnesses. -/
 structure Hyp {k d : ℕ} (S : Setup k d) : Prop where
   depth : 1 ≤ k
   input : S.x ≠ 0
   mono : StrictMono S.φ
   /-- With `mono`, each layer's activation correlates positively with its update (the readout's coherent term has one
-      sign); for monotone non-odd φ it can vanish. -/
-  odd : Function.Odd S.φ
+      sign); for monotone φ taking both signs without being odd it can vanish. -/
+  oddOrOneSigned : Function.Odd S.φ ∨ (∀ y, 0 ≤ S.φ y) ∨ ∀ y, S.φ y ≤ 0
   smooth : ContDiff ℝ 1 S.φ
   /-- φ' vanishes only on a null set: otherwise a fat Cantor zero set of φ' near 0 lets a tiny hidden init kill every
       gradient below it, and a larger input step is then stable. -/

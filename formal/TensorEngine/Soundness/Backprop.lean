@@ -29,16 +29,7 @@ lemma exists_dphi_bound (hS : Hyp S) : ∃ L : ℝ, 0 < L ∧ ∀ t, |deriv S.φ
 /-- The second moment of φ' under a nonzero scale is positive (φ' vanishes only on a null set). -/
 lemma integral_dphi_pos (hS : Hyp S) {s : ℝ} (hs : s ≠ 0) : 0 < ∫ y, deriv S.φ (s * y) ^ 2 ∂gaussianReal 0 1 := by
   obtain ⟨L, hL⟩ := hS.lipDeriv
-  have hm := ((PL1.of_lipschitz hL).sq.memLp_scale s 1).integrable one_le_two
-  rw [integral_pos_iff_support_of_nonneg (fun y => sq_nonneg _) hm, pos_iff_ne_zero]
-  intro h0
-  have hnull : gaussianReal 0 1 {y : ℝ | deriv S.φ (s * y) = 0} = 0 := by
-    refine gaussianReal_absolutelyContinuous 0 one_ne_zero ?_
-    have := Real.volume_preimage_mul_left hs {t : ℝ | deriv S.φ t = 0}
-    rw [hS.derivNull, mul_zero] at this
-    exact this
-  obtain ⟨y, h1, h3⟩ := ((measure_eq_zero_iff_ae_notMem.1 hnull).and (measure_eq_zero_iff_ae_notMem.1 h0)).exists
-  exact h3 (by simpa using h1)
+  exact integral_sq_scale_pos (PL1.of_lipschitz hL) hS.derivNull hs
 
 end Dphi
 
@@ -148,7 +139,7 @@ lemma cvP_Dsq (hS : Hyp S) (hp : ∀ l : Fin (k + 1), l.val ≤ m.val → p (l, 
 lemma tight_kappa (hS : Hyp S) (hp : ∀ l : Fin (k + 1), l.val ≤ m.val → p (l, .sigma) = xstar k (l, .sigma)) :
     Tight (fun n => (pastLaw k d n m).prod (stdG (Fin n)))
       (fun n (q : Past k d n m × (Fin n → ℝ)) => kurt (hidIn m S p q.1.1) + 1) := by
-  have hdi := (deepInit_all k d S hS ⟨m, by omega⟩).2
+  have hdi := (deepInit_all k d S hS ⟨m, by omega⟩).2.1
   refine tight_nu m (X := fun _ r => kurt (hidIn m S p r) + 1)
     (fun _ => (measurable_kurt fun i => measurable_hidIn_apply m p hS.smooth.continuous i).add_const 1)
     ((hdi.add (Programs.tight_const 1)).mono (Eventually.of_forall fun n z => le_of_eq ?_))

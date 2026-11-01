@@ -84,9 +84,12 @@ lemma out_eq (θW θx : Par k d n → ℝ) :
 
 /-! #### Lipschitz activation -/
 
-lemma rms_phi_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) {w : ℕ} (v : Fin w → ℝ) :
-    rms (S.φ ∘ v) ≤ L * rms v :=
-  rms_le_mul_rms L.2 fun i => S.abs_phi_le hS hL (v i)
+lemma rms_phi_le {L : NNReal} (hL : LipschitzWith L S.φ) {w : ℕ} (v : Fin w → ℝ) :
+    rms (S.φ ∘ v) ≤ |S.φ 0| + L * rms v := by
+  have h := rms_add_le (fun _ => S.φ 0) fun i => S.φ (v i) - S.φ 0
+  simp only [add_sub_cancel] at h
+  refine h.trans (add_le_add (rms_le_of_abs_le _ (abs_nonneg _) fun _ => le_rfl) (rms_le_mul_rms L.2 fun i => ?_))
+  simpa [Real.dist_eq] using hL.dist_le_mul (v i) 0
 
 lemma rms_phi_sub_le {L : NNReal} (hL : LipschitzWith L S.φ) {w : ℕ} (u v : Fin w → ℝ) :
     rms (fun i => S.φ (u i) - S.φ (v i)) ≤ L * rms (fun i => u i - v i) :=
@@ -198,7 +201,7 @@ include hp in
 lemma rms_hInit_succ_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (z : Par k d n → ℝ) {m : ℕ}
     (hm : m < k - 1)
     (hop : Programs.Stab.OpNormLe (fun i j => z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n) 8) :
-    rms (S.hInit p z (m + 1)) ≤ 8 * S.c (hidL ⟨m, hm⟩, .sigma) * L * rms (S.hInit p z m) := by
+    rms (S.hInit p z (m + 1)) ≤ 8 * S.c (hidL ⟨m, hm⟩, .sigma) * (|S.φ 0| + L * rms (S.hInit p z m)) := by
   have hc := hS.consts (hidL ⟨m, hm⟩, .sigma)
   have h : S.hInit p z (m + 1) = fun i => S.c (hidL ⟨m, hm⟩, .sigma) *
       ∑ j, z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n * S.φ (S.hInit p z m j) := by
@@ -209,8 +212,8 @@ lemma rms_hInit_succ_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (z
   have h1 : rms (fun i => ∑ j, z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n * S.φ (S.hInit p z m j)) ≤
       8 * rms (S.φ ∘ S.hInit p z m) := rms_op_le (by norm_num) hop _
   rw [h, rms_smul, abs_of_pos hc]
-  calc _ ≤ S.c (hidL ⟨m, hm⟩, .sigma) * (8 * (L * rms (S.hInit p z m))) :=
-        mul_le_mul_of_nonneg_left (h1.trans (mul_le_mul_of_nonneg_left (S.rms_phi_le hS hL _) (by norm_num))) hc.le
+  calc _ ≤ S.c (hidL ⟨m, hm⟩, .sigma) * (8 * (|S.φ 0| + L * rms (S.hInit p z m))) :=
+        mul_le_mul_of_nonneg_left (h1.trans (mul_le_mul_of_nonneg_left (S.rms_phi_le hL _) (by norm_num))) hc.le
     _ = _ := by ring
 
 omit hp in
@@ -287,13 +290,13 @@ lemma rms_change_succ_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (
     {Δ : Par k d n → ℝ} {C : ℝ} (hC : 0 ≤ C)
     (hΔ : layerRms Δ (hidL ⟨m, hm⟩) ≤ C * (n : ℝ) ^ p (hidL ⟨m, hm⟩, .mu)) :
     rms (fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) (m + 1) i - S.hInit p z (m + 1) i) ≤
-      C * L * rms (S.hInit p z m) +
+      C * (|S.φ 0| + L * rms (S.hInit p z m)) +
       L * (C + 8 * S.c (hidL ⟨m, hm⟩, .sigma)) *
         rms (fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) m i - S.hInit p z m i) := by
   have hσ := (hS.consts (hidL ⟨m, hm⟩, .sigma)).le
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · rw [rms_width_zero]
-    exact add_nonneg (mul_nonneg (mul_nonneg hC L.2) (rms_nonneg _))
+    exact add_nonneg (mul_nonneg hC (add_nonneg (abs_nonneg _) (mul_nonneg L.2 (rms_nonneg _))))
       (mul_nonneg (mul_nonneg L.2 (add_nonneg hC (mul_nonneg (by norm_num) hσ))) (rms_nonneg _))
   set θ₁ := S.init p z + Δ with hθ₁
   set D : Fin n → ℝ := fun i => S.pre θ₁ θ₁ m i - S.hInit p z m i with hD
@@ -312,15 +315,15 @@ lemma rms_change_succ_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (
       8 * rms (fun j => S.φ (S.pre θ₁ θ₁ m j) - S.φ (S.hInit p z m j)) := rms_op_le (by norm_num) hop _
   have h3 := S.rms_phi_sub_le hL (S.pre θ₁ θ₁ m) (S.hInit p z m)
   have h4 := S.rms_pre_le (p := p) z θ₁ m
-  have h5 := S.rms_phi_le hS hL (S.pre θ₁ θ₁ m)
+  have h5 := S.rms_phi_le hL (S.pre θ₁ θ₁ m)
   rw [h]
   refine (rms_add_le _ _).trans ?_
   rw [rms_smul, abs_of_nonneg hσ]
   calc _ ≤ C * rms (S.φ ∘ S.pre θ₁ θ₁ m) +
         S.c (hidL ⟨m, hm⟩, .sigma) * (8 * rms fun j => S.φ (S.pre θ₁ θ₁ m j) - S.φ (S.hInit p z m j)) :=
         add_le_add h1 (mul_le_mul_of_nonneg_left h2 hσ)
-    _ ≤ C * (L * (rms (S.hInit p z m) + rms D)) + S.c (hidL ⟨m, hm⟩, .sigma) * (8 * (L * rms D)) :=
-        add_le_add (mul_le_mul_of_nonneg_left (h5.trans (mul_le_mul_of_nonneg_left h4 L.2)) hC)
+    _ ≤ C * (|S.φ 0| + L * (rms (S.hInit p z m) + rms D)) + S.c (hidL ⟨m, hm⟩, .sigma) * (8 * (L * rms D)) :=
+        add_le_add (mul_le_mul_of_nonneg_left (h5.trans (add_le_add le_rfl (mul_le_mul_of_nonneg_left h4 L.2))) hC)
           (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left h3 (by norm_num)) hσ)
     _ = _ := by ring
 
@@ -359,7 +362,7 @@ lemma abs_f1_sub_f0_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (h�
     (hμ : p (Fin.last k, .mu) = -1) (z : Par k d n → ℝ) {Δ : Par k d n → ℝ} {C : ℝ} (hC : 0 ≤ C)
     (hΔ : layerRms Δ (Fin.last k) ≤ C * (n : ℝ) ^ p (Fin.last k, .mu)) :
     |S.out (S.init p z + Δ) (S.init p z + Δ) 0 - S.f0 p z| ≤
-      C * (L * (rms (S.hInit p z (k - 1)) +
+      C * (|S.φ 0| + L * (rms (S.hInit p z (k - 1)) +
         rms fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) (k - 1) i - S.hInit p z (k - 1) i)) +
       S.c (Fin.last k, .sigma) * rms (fun j => z (.inr (.inr j))) *
         (L * rms fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) (k - 1) i - S.hInit p z (k - 1) i) := by
@@ -368,14 +371,14 @@ lemma abs_f1_sub_f0_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (h�
   have h2 := S.abs_dinit_out_le hS hσ z fun j => S.φ (S.pre θ₁ θ₁ (k - 1) j) - S.φ (S.hInit p z (k - 1) j)
   have h3 := S.rms_phi_sub_le hL (S.pre θ₁ θ₁ (k - 1)) (S.hInit p z (k - 1))
   have h4 := S.rms_pre_le (p := p) z θ₁ (k - 1)
-  have h5 := S.rms_phi_le hS hL (S.pre θ₁ θ₁ (k - 1))
+  have h5 := S.rms_phi_le hL (S.pre θ₁ θ₁ (k - 1))
   rw [f1_sub_f0]
   calc _ ≤ _ := abs_add_le _ _
     _ ≤ C * rms (S.φ ∘ S.pre θ₁ θ₁ (k - 1)) +
         S.c (Fin.last k, .sigma) * rms (fun j => z (.inr (.inr j))) *
           rms fun j => S.φ (S.pre θ₁ θ₁ (k - 1) j) - S.φ (S.hInit p z (k - 1) j) := add_le_add h1 h2
     _ ≤ _ := add_le_add
-        (mul_le_mul_of_nonneg_left (h5.trans (mul_le_mul_of_nonneg_left h4 L.2)) hC)
+        (mul_le_mul_of_nonneg_left (h5.trans (add_le_add le_rfl (mul_le_mul_of_nonneg_left h4 L.2))) hC)
         (mul_le_mul_of_nonneg_left h3 (mul_nonneg (hS.consts _).le (rms_nonneg _)))
 
 end Setup

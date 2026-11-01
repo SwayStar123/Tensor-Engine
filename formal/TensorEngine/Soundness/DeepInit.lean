@@ -182,7 +182,11 @@ theorem deepInit_all (k : ℕ) : DeepInit k := by
   have h2 := cvP_hInit S hS m.isLt hφ2
   have h4 := cvP_hInit S hS m.isLt hφ4
   have hrms : CvP (law k d) (fun _ z => rms (S.φ ∘ S.hInit (xstar k) z m)) _ := h2.sqrt
+  have hid : PL1 fun t : ℝ => t := PL1.of_lipschitz LipschitzWith.id
+  have hq' := integral_sq_scale_pos hid (by simp) (S.scale_pos hS hS.input m).ne'
+  have hrms' : CvP (law k d) (fun _ z => rms (S.hInit (xstar k) z m)) _ := (cvP_hInit S hS m.isLt hid.sq).sqrt
   exact ⟨aboveP_of_cvP (Real.sqrt_pos.2 hq) hrms, tight_of_cvP (h4.comp₂ hrms (fun a b => a / b ^ 4)
-    (continuousAt_fst.div (continuousAt_snd.pow 4) (pow_ne_zero 4 (Real.sqrt_pos.2 hq).ne')))⟩
+    (continuousAt_fst.div (continuousAt_snd.pow 4) (pow_ne_zero 4 (Real.sqrt_pos.2 hq).ne'))),
+    aboveP_of_cvP (Real.sqrt_pos.2 hq') hrms'⟩
 
 end TensorEngine.Soundness

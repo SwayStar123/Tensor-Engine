@@ -264,7 +264,6 @@ private lemma cvP_dloss (hS : Hyp S) :
 theorem gradRms_xstar (hS : Hyp S) (hDI : DeepInit k) (hBI : BackpropInit k) :
     ∀ l, ThetaP (law k d) (S.gradRms (xstar k) l) (gradExp k l) := by
   have hk := hS.depth
-  obtain ⟨L, hL⟩ := hS.lip
   have hx := rms_pos_of_ne hS.input
   have hAt : Tight (law k d) fun _ z => |deriv S.ℓ (S.f0 (xstar k) z)| :=
     tight_of_cvP ((cvP_dloss S hS).comp abs continuous_abs.continuousAt)
@@ -289,8 +288,7 @@ theorem gradRms_xstar (hS : Hyp S) (hDI : DeepInit k) (hBI : BackpropInit k) :
   · obtain ⟨hDA, -⟩ := hDI d S hS ⟨k - 1, by omega⟩
     have hDA : AboveP (law k d) (fun _ z => rms (S.φ ∘ S.hInit (xstar k) z (k - 1))) fun _ _ => 1 := hDA
     have hDT : Tight (law k d) fun _ z => rms (S.φ ∘ S.hInit (xstar k) z (k - 1)) :=
-      ((bigOP_zero_iff.1 (bigOP_hInit S hS (k - 1))).const_mul L.2).mono
-        (Eventually.of_forall fun n z => S.rms_phi_le hS hL _)
+      tight_rms_phi S hS (bigOP_zero_iff.1 (bigOP_hInit S hS (k - 1)))
     refine thetaP_of (Tight.mul hAt hDT fun _ _ => rms_nonneg _) (aboveP_mul hAa hDA fun _ _ => abs_nonneg _) ?_
     refine Eventually.of_forall fun n z => ?_
     show layerRms (S.grad (S.init (xstar k) z)) (Fin.last k) = _
@@ -303,8 +301,7 @@ theorem gradRms_xstar (hS : Hyp S) (hDI : DeepInit k) (hBI : BackpropInit k) :
     obtain ⟨hDA, -⟩ := hDI d S hS ⟨m.val, by omega⟩
     have hDA : AboveP (law k d) (fun _ z => rms (S.φ ∘ S.hInit (xstar k) z m.val)) fun _ _ => 1 := hDA
     have hDT : Tight (law k d) fun _ z => rms (S.φ ∘ S.hInit (xstar k) z m.val) :=
-      ((bigOP_zero_iff.1 (bigOP_hInit S hS m.val)).const_mul L.2).mono
-        (Eventually.of_forall fun n z => S.rms_phi_le hS hL _)
+      tight_rms_phi S hS (bigOP_zero_iff.1 (bigOP_hInit S hS m.val))
     refine thetaP_of (Tight.mul (Tight.mul hAt hbpT fun n z => hn0 n _ (rms_nonneg _)) hDT
       fun _ _ => rms_nonneg _) (aboveP_mul (aboveP_mul hAa hbpA fun _ _ => abs_nonneg _) hDA
       fun n z => mul_nonneg (abs_nonneg _) (hn0 n _ (rms_nonneg _))) ?_

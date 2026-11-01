@@ -134,10 +134,11 @@ end Setup
 
 /-! ## The isolated facts and the targets -/
 
-/-- Forward init at x*: every activation has RMS ≳ 1 and bounded normalised 4th moment. -/
+/-- Forward init at x*: every activation has RMS ≳ 1 and bounded normalised 4th moment, every pre-activation RMS ≳ 1. -/
 def DeepInit (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀ m : Fin k,
   AboveP (law k d) (fun _ z => rms (S.φ ∘ S.hInit (xstar k) z m)) (fun _ _ => 1) ∧
-    Tight (law k d) (fun _ z => kurt (S.φ ∘ S.hInit (xstar k) z m))
+    Tight (law k d) (fun _ z => kurt (S.φ ∘ S.hInit (xstar k) z m)) ∧
+    AboveP (law k d) (fun _ z => rms (S.hInit (xstar k) z m)) (fun _ _ => 1)
 
 /-- Backprop at init at x*: n · rms(∂f/∂h_m) ≳ 1 (the upper bound is `bigOP_bp`). -/
 def BackpropInit (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀ m : Fin k,

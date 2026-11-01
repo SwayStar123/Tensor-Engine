@@ -1268,8 +1268,9 @@ Adam; any readout init ≤ n^-1 gives the same limit after step 1). What holds i
 `EndGoal`): x* is executed-maximal and the lexicographic maximum, in the engine's order (`solve._objective_order`), of the
 executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian init, plus the stated desiderata).
 - Proved, every depth (`stage1_all : Stage1`, `soundness_stage1`): bias-free MLP, one input, one step of normalised
-  SGD (μ is the update size) or Adam's first step with ε = ε₀ rms(g); `Hyp`: odd strictly increasing C¹ φ, φ and φ'
-  Lipschitz, φ' zero set null; ℓ C¹, ℓ'(0) ≠ 0, ℓ' zero set null; satisfiable (`hyp_arctan`, `soundness_hyp_witness`).
+  SGD (μ is the update size) or Adam's first step with ε = ε₀ rms(g); `Hyp`: strictly increasing C¹ φ, odd or
+  one-signed, φ and φ' Lipschitz, φ' zero set null; ℓ C¹, ℓ'(0) ≠ 0, ℓ' zero set null; satisfiable (`hyp_arctan`,
+  `hyp_softplus`, `soundness_hyp_witness`).
   `order`, `xstar`, `gradExp` are tied to `derive_for` and `_objective_order` by `tests/test_claims_soundness.py`.
 - Init facts, exact for every k (`deepInit_all`, `backpropInit_all`, `backpropDeloc_all`, `nonDeg_all`;
   `soundness_init_facts`); `Stage1At k` follows from `Coherence k`, `OutChange k`, `ChangeLower k` (`stage1At_of_step`).
@@ -1282,8 +1283,8 @@ executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian 
 - Statement review: three drafts were false and fixed before proving: non-odd monotone φ (the readout's coherent term
   vanishes at one constant, findings 2026-10-31; non-odd monotone φ holds for generic constants only), a fat Cantor zero
   set of φ' (`derivNull`), probes on raw weight entries (removed).
-- Open (todo P0.4): more than one step, batches, the shipped lr in the lexicographic part; activations beyond odd
-  strictly increasing (φ ≥ 0, gelu / silu: numerically true at k ≤ 2, findings 2026-11-01); residual depth α, other
+- Open (todo P0.4): more than one step, batches, the shipped lr in the lexicographic part; relu, gelu / silu
+  (numerically true at k ≤ 2, findings 2026-11-01); residual depth α, other
   optimizers, other graph classes (`EndGoal` is a schema); generalising `lln_paramT` (`LocPoly.lean`) so Soundness's
   `lln_param_of_cvP` and `LocPolyF` shim go.
 

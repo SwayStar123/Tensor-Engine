@@ -32,9 +32,6 @@ section Forward
 
 variable (S : Setup k d) (p : Coord k → ℝ)
 
-private lemma eq_zero_of_phi (hS : Hyp S) {y : ℝ} (h : S.φ y = 0) : y = 0 :=
-  hS.mono.injective (h.trans hS.odd.map_zero.symm)
-
 /-- The first pre-activations miss every null set a.s. -/
 private lemma hInit_zero_null (hS : Hyp S) (hn : 0 < n) (i : Fin n) {N : Set ℝ} (hN : volume N = 0) :
     law k d n {z | S.hInit p z 0 i ∈ N} = 0 := by
@@ -122,9 +119,9 @@ private lemma f0_le (hS : Hyp S) (hn : 0 < n) {N : Set ℝ} (hN : volume N = 0) 
 private lemma phi_sq_null (hS : Hyp S) (hn : 0 < n) {j : ℕ}
     (h : ∀ (i : Fin n) (N : Set ℝ), volume N = 0 → law k d n {z | S.hInit p z j i ∈ N} = 0) :
     law k d n {z | ∑ i, S.φ (S.hInit p z j i) ^ 2 = 0} = 0 := by
-  refine measure_mono_null (fun z hz => ?_) (h ⟨0, hn⟩ {0} (by simp))
+  refine measure_mono_null (fun z hz => ?_) (h ⟨0, hn⟩ _ (S.phi_zero_null hS))
   have := (Finset.sum_eq_zero_iff_of_nonneg (fun _ _ => sq_nonneg _)).1 hz ⟨0, hn⟩ (Finset.mem_univ _)
-  exact eq_zero_of_phi S hS (pow_eq_zero_iff two_ne_zero |>.1 this)
+  exact pow_eq_zero_iff two_ne_zero |>.1 this
 
 /-- Every pre-activation coordinate misses every null set, a.s. -/
 lemma hInit_null (hS : Hyp S) (hn : 0 < n) (j : ℕ) (hj : j < k) (i : Fin n) {N : Set ℝ} (hN : volume N = 0) :

@@ -15,7 +15,8 @@ theorem soundness_init_facts_identity_holds : soundness_init_facts_identity :=
     Soundness.nonDeg_all k⟩
 
 theorem soundness_hyp_witness_identity_holds : soundness_hyp_witness_identity :=
-  fun _ _ hk x hx c hc ε₀ hε opt => Soundness.hyp_arctan hk x hx c hc ε₀ hε opt
+  fun _ _ hk x hx c hc ε₀ hε opt =>
+    ⟨Soundness.hyp_arctan hk x hx c hc ε₀ hε opt, Soundness.hyp_softplus hk x hx c hc ε₀ hε opt⟩
 
 theorem soundness_shipped_xstar_identity_holds : soundness_shipped_xstar_identity :=
   fun k _ S hS => Soundness.shipped_xstar k S hS

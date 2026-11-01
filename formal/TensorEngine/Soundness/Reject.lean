@@ -10,7 +10,7 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-open Programs (Tight)
+open Programs (Tight tight_const)
 
 variable {k d : ℕ} (S : Setup k d)
 
@@ -43,7 +43,7 @@ theorem reject_out_sigma (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hCoh 
   have hR0 : Tight (law k d) fun _ z => rms (S.hInit (xstar k) z (k - 1)) :=
     bigOP_zero_iff.1 (bigOP_hInit S hS _)
   have hR1 := bigOP_zero_iff.1 (bigOP_change S hS hpre (k - 1))
-  have hV := (hR0.add hR1).const_mul (mul_nonneg (hS.consts (Fin.last k, .mu)).le L.2)
+  have hV := ((tight_const |S.φ 0|).add ((hR0.add hR1).const_mul L.2)).const_mul (hS.consts (Fin.last k, .mu)).le
   have hcongr : ∀ {n : ℕ} (z : Par k d n → ℝ), S.hInit p z (k - 1) = S.hInit (xstar k) z (k - 1) :=
     fun z => S.hInit_congr (k - 1) (fun l hl => hpre l (ne_last_of_le (Nat.sub_lt hk Nat.one_pos) hl) .sigma) z
   have he : 0 < p (Fin.last k, .sigma) + 1 := by linarith
@@ -66,11 +66,11 @@ theorem reject_out_sigma (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hCoh 
     rw [← Real.rpow_add_one hn'.ne']
     exact Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hn) (by linarith)
   have hc := (hS.consts (Fin.last k, .mu)).le
-  have hRle : |R| ≤ S.c (Fin.last k, .mu) * L * (rms (S.hInit (xstar k) z (k - 1)) +
-      rms fun i => S.hStep p z (k - 1) i - S.hInit p z (k - 1) i) := by
+  have hRle : |R| ≤ S.c (Fin.last k, .mu) * (|S.φ 0| + L * (rms (S.hInit (xstar k) z (k - 1)) +
+      rms fun i => S.hStep p z (k - 1) i - S.hInit p z (k - 1) i)) := by
     have h1 := abs_dot_le (fun j => S.step p (S.init p z) (.inr (.inr j))) (S.φ ∘ S.hStep p z (k - 1))
       (mul_nonneg hc (Real.rpow_nonneg hn'.le _)) (S.step_out_sq hS (S.init p z))
-    have h2 := S.rms_phi_le hS hL (S.hStep p z (k - 1))
+    have h2 := S.rms_phi_le hL (S.hStep p z (k - 1))
     have h3 : rms (S.hStep p z (k - 1)) ≤ rms (S.hInit (xstar k) z (k - 1)) +
         rms fun i => S.hStep p z (k - 1) i - S.hInit p z (k - 1) i := by
       rw [← hcongr z]
@@ -86,8 +86,8 @@ theorem reject_out_sigma (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hCoh 
       _ = S.c (Fin.last k, .mu) * ((n : ℝ) ^ p (Fin.last k, .mu) * n) * rms (S.φ ∘ S.hStep p z (k - 1)) := by ring
       _ ≤ S.c (Fin.last k, .mu) * 1 * rms (S.φ ∘ S.hStep p z (k - 1)) := by gcongr
       _ ≤ _ := by
-        rw [mul_one, mul_assoc]
-        exact mul_le_mul_of_nonneg_left (h2.trans (mul_le_mul_of_nonneg_left h3 L.2)) hc
+        rw [mul_one]
+        exact mul_le_mul_of_nonneg_left (h2.trans (add_le_add le_rfl (mul_le_mul_of_nonneg_left h3 L.2))) hc
   have := abs_add_le (A + R) (-R)
   rw [abs_neg, add_neg_cancel_right] at this
   calc _ ≤ S.c (Fin.last k, .sigma) * (n : ℝ) ^ (p (Fin.last k, .sigma) + 1) * |S.coh p z| - |R| :=

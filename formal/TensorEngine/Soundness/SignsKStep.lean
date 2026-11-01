@@ -25,23 +25,23 @@ private lemma lin_hUp (θ : Fin 7 → ℝ) : Lin (hUp S u θ) :=
 
 private lemma lin_phi_hUp (hS : Hyp S) (θ : Fin 7 → ℝ) : Lin fun w => S.φ (hUp S u θ w) := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact Lin.lip hK hS.odd.map_zero (lin_hUp S u θ)
+  exact (lin_hUp S u θ).lip hK
 
 private lemma lin_tUp (hS : Hyp S) (θ : Fin 7 → ℝ) : Lin (tUp S u θ) :=
   lin_tB S hS (lin_hUp S u θ) (Lin.coord 1) θ
 
-private lemma lin_h'Up (hS : Hyp S) (θ : Fin 7 → ℝ) {F : ℝ → ℝ} (hF : ∃ L, LipschitzWith L F) (hF0 : F 0 = 0) :
+private lemma lin_h'Up (hS : Hyp S) (θ : Fin 7 → ℝ) {F : ℝ → ℝ} (hF : ∃ L, LipschitzWith L F) :
     Lin (h'Up S u θ F) := by
   obtain ⟨K, hK⟩ := hF
   have hT := lin_tUp S u hS θ
   have h1 : Lin fun w : Fin 3 → ℝ => θ 4 * θ 0 * w 0 + θ 5 * tUp S u θ w + θ 6 * w 2 :=
     (((Lin.coord (0 : Fin 3)).const_mul _).add (hT.const_mul _)).add ((Lin.coord (2 : Fin 3)).const_mul _)
-  exact (h1.const_mul _).sub ((Lin.lip hK hF0 hT).const_mul _)
+  exact (h1.const_mul _).sub ((hT.lip hK).const_mul _)
 
-private lemma lin_phi_h'Up (hS : Hyp S) (θ : Fin 7 → ℝ) {F : ℝ → ℝ} (hF : ∃ L, LipschitzWith L F) (hF0 : F 0 = 0) :
+private lemma lin_phi_h'Up (hS : Hyp S) (θ : Fin 7 → ℝ) {F : ℝ → ℝ} (hF : ∃ L, LipschitzWith L F) :
     Lin fun w => S.φ (h'Up S u θ F w) := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact Lin.lip hK hS.odd.map_zero (lin_h'Up S u hS θ hF hF0)
+  exact (lin_h'Up S u hS θ hF).lip hK
 
 /-- φ'(h) ≠ 0 and η ≠ 0 almost surely on a layer-(u + 1) row. -/
 private lemma ae_eta_deriv (hS : Hyp S) {θ : Fin 7 → ℝ} (hθ0 : 0 < θ 0) :
@@ -204,7 +204,7 @@ lemma layer_coh_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {m : ℕ}
   rw [layInt_up]
   refine sigma_integral_neg_of_pair (flipA_measurePreserving {1})
     ((Lin.coord (1 : Fin 3)).integrable_mul
-      ((lin_phi_h'Up S u hS _ hL.lip hL.odd.map_zero).sub ((lin_phi_hUp S u hS _).const_mul a)))
+      ((lin_phi_h'Up S u hS _ hL.lip).sub ((lin_phi_hUp S u hS _).const_mul a)))
     (fun w => (coh_pair hS hσ hθ2 hL.iR hL.beta hL.odd hL.sign a w).1) ?_
   exact (ae_eta_deriv S u hS hL.su).mono fun w hw => (coh_pair hS hσ hθ2 hL.iR hL.beta hL.odd hL.sign a w).2 hw.1 hw.2
 
@@ -216,7 +216,7 @@ lemma layer_alpha_nonneg (hS : Hyp S) {σ : ℝ} {m : ℕ} (hm1 : 1 ≤ m) (hm :
   have h0 : (0 : Fin 3) ∉ ({1, 2} : Finset (Fin 3)) := by decide
   rw [layInt_up]
   refine integral_nonneg_of_pair (flipA_measurePreserving {1, 2})
-    ((lin_phi_hUp S u hS _).integrable_mul (lin_phi_h'Up S u hS _ hL.lip hL.odd.map_zero)) fun w => ?_
+    ((lin_phi_hUp S u hS _).integrable_mul (lin_phi_h'Up S u hS _ hL.lip)) fun w => ?_
   have := phi_mul_pair_alpha S hS hL.alpha (hUp S u (thL S σ (u.val + 1)) w)
     (zUp S u (thL S σ (u.val + 1)) w + bUp S u (thL S σ (u.val + 1)) (FL S σ (u.val + 1)) w)
   rw [h'Up_flip2 hθ2 hL.odd, hUp_flip h0, h'Up_eq]
@@ -232,7 +232,7 @@ lemma layer_dn_sign (hS : Hyp S) {σ : ℝ} {m : ℕ} (hm1 : 1 ≤ m) (hm : m < 
   have h0 : (0 : Fin 3) ∉ ({1, 2} : Finset (Fin 3)) := by decide
   rw [layInt_up, ← integral_const_mul]
   refine integral_nonneg_of_pair (flipA_measurePreserving {1, 2})
-    ((integrable_dnInt S hS (lin_phi_hUp S u hS _) (lin_phi_h'Up S u hS _ hL.lip hL.odd.map_zero) σ t s).const_mul _)
+    ((integrable_dnInt S hS (lin_phi_hUp S u hS _) (lin_phi_h'Up S u hS _ hL.lip) σ t s).const_mul _)
     fun w => ?_
   have h := mul_nonneg hs.le (a_dn_pair_alpha S hS hL.alpha (σ * t / s) (hUp S u (thL S σ (u.val + 1)) w)
     (zUp S u (thL S σ (u.val + 1)) w + bUp S u (thL S σ (u.val + 1)) (FL S σ (u.val + 1)) w))
@@ -255,7 +255,7 @@ lemma layer_out_nonneg (hS : Hyp S) {σ : ℝ} {m : ℕ} (hm1 : 1 ≤ m) (hm : m
   have h0 : (0 : Fin 3) ∉ ({1, 2} : Finset (Fin 3)) := by decide
   rw [layInt_up]
   have hA := lin_phi_hUp S u hS (thL S σ (u.val + 1))
-  have hB := lin_phi_h'Up S u hS (thL S σ (u.val + 1)) hL.lip hL.odd.map_zero
+  have hB := lin_phi_h'Up S u hS (thL S σ (u.val + 1)) hL.lip
   refine integral_nonneg_of_pair (flipA_measurePreserving {1, 2}) ?_ fun w => ?_
   · have := integrable_dnInt S hS hA hB 1 1 s
     simpa only [one_mul] using this
@@ -270,7 +270,7 @@ lemma layer_lip (hS : Hyp S) {σ : ℝ} {m : ℕ} (hm1 : 1 ≤ m) (hm : m < k) (
     ∃ L, LipschitzWith L (FL S σ (m + 1)) := by
   obtain ⟨u, rfl⟩ := exists_up hm1 hm
   obtain ⟨L, hLip⟩ := lip_dnInt S hS (lin_phi_hUp S u hS (thL S σ (u.val + 1)))
-    (lin_phi_h'Up S u hS (thL S σ (u.val + 1)) hL.lip hL.odd.map_zero) σ (suL S (u.val + 1))
+    (lin_phi_h'Up S u hS (thL S σ (u.val + 1)) hL.lip) σ (suL S (u.val + 1))
   refine ⟨L, ?_⟩
   convert hLip using 2 with t
   rw [FL_succ, layInt_up]
@@ -334,7 +334,7 @@ lemma changeL_pos (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {m : ℕ} (
   have h0 : (0 : Fin 3) ∉ ({1} : Finset (Fin 3)) := by decide
   unfold changeL
   rw [layInt_up]
-  have hint := ((lin_phi_h'Up S u hS (thL S σ (u.val + 1)) hL.lip hL.odd.map_zero).sub
+  have hint := ((lin_phi_h'Up S u hS (thL S σ (u.val + 1)) hL.lip).sub
     (lin_phi_hUp S u hS (thL S σ (u.val + 1)))).integrable_sq
   refine lt_of_le_of_ne (integral_nonneg fun w => sq_nonneg _) fun h0' => ?_
   have hae := (integral_eq_zero_iff_of_nonneg (fun w => sq_nonneg _) hint).1 h0'.symm

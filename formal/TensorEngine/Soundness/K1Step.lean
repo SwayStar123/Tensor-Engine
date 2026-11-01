@@ -20,23 +20,18 @@ section Lin
 
 variable {m : ℕ}
 
-/-- A continuous function growing at most linearly. -/
-def Lin (f : (Fin m → ℝ) → ℝ) : Prop := Continuous f ∧ ∃ C : ℝ, 0 ≤ C ∧ ∀ r, |f r| ≤ C * ‖r‖
+/-- A continuous function growing at most affinely. -/
+def Lin (f : (Fin m → ℝ) → ℝ) : Prop := Continuous f ∧ ∃ C : ℝ, 0 ≤ C ∧ ∀ r, |f r| ≤ C * (1 + ‖r‖)
 
-lemma Lin.comp {f : (Fin m → ℝ) → ℝ} {g : ℝ → ℝ} (hg : Continuous g) {C : ℝ} (hC : 0 ≤ C)
-    (hgC : ∀ x, |g x| ≤ C * |x|) (hf : Lin f) : Lin fun r => g (f r) := by
-  obtain ⟨hfc, D, hD, hfD⟩ := hf
-  refine ⟨hg.comp hfc, C * D, mul_nonneg hC hD, fun r => ?_⟩
-  calc |g (f r)| ≤ C * |f r| := hgC _
-    _ ≤ C * (D * ‖r‖) := mul_le_mul_of_nonneg_left (hfD r) hC
-    _ = _ := by ring
+lemma Lin.const (c : ℝ) : Lin fun _ : Fin m → ℝ => c :=
+  ⟨continuous_const, |c|, abs_nonneg c, fun r => le_mul_of_one_le_right (abs_nonneg c) (by linarith [norm_nonneg r])⟩
 
 lemma Lin.sub {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) : Lin fun r => f r - g r := by
   obtain ⟨hfc, C, hC, hfC⟩ := hf
   obtain ⟨hgc, D, hD, hgD⟩ := hg
   refine ⟨hfc.sub hgc, C + D, add_nonneg hC hD, fun r => ?_⟩
   calc |f r - g r| ≤ |f r| + |g r| := abs_sub _ _
-    _ ≤ C * ‖r‖ + D * ‖r‖ := add_le_add (hfC r) (hgD r)
+    _ ≤ C * (1 + ‖r‖) + D * (1 + ‖r‖) := add_le_add (hfC r) (hgD r)
     _ = _ := by ring
 
 lemma Lin.const_mul {f : (Fin m → ℝ) → ℝ} (c : ℝ) (hf : Lin f) : Lin fun r => c * f r := by
@@ -46,14 +41,14 @@ lemma Lin.const_mul {f : (Fin m → ℝ) → ℝ} (c : ℝ) (hf : Lin f) : Lin f
   exact mul_le_mul_of_nonneg_left (hfC r) (abs_nonneg _)
 
 lemma Lin.coord (i : Fin m) : Lin fun r : Fin m → ℝ => r i :=
-  ⟨continuous_apply i, 1, zero_le_one, fun r => by simpa using norm_le_pi_norm r i⟩
+  ⟨continuous_apply i, 1, zero_le_one, fun r => by linarith [norm_le_pi_norm r i, Real.norm_eq_abs (r i)]⟩
 
 lemma Lin.add {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) : Lin fun r => f r + g r := by
   obtain ⟨hfc, C, hC, hfC⟩ := hf
   obtain ⟨hgc, D, hD, hgD⟩ := hg
   refine ⟨hfc.add hgc, C + D, add_nonneg hC hD, fun r => ?_⟩
   calc |f r + g r| ≤ |f r| + |g r| := abs_add_le _ _
-    _ ≤ C * ‖r‖ + D * ‖r‖ := add_le_add (hfC r) (hgD r)
+    _ ≤ C * (1 + ‖r‖) + D * (1 + ‖r‖) := add_le_add (hfC r) (hgD r)
     _ = _ := by ring
 
 /-- A bounded continuous factor keeps linear growth. -/
@@ -78,29 +73,25 @@ lemma Lin.memLp_mul {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
   obtain ⟨hgc, D, hD, hgD⟩ := hg
   refine memLp_of_sq_bound (hfc.mul hgc).aestronglyMeasurable (C * D) fun r => ?_
   rw [abs_mul]
-  calc |f r| * |g r| ≤ (C * ‖r‖) * (D * ‖r‖) :=
-        mul_le_mul (hfC r) (hgD r) (abs_nonneg _) (mul_nonneg hC (norm_nonneg _))
-    _ = C * D * ‖r‖ ^ 2 := by ring
-    _ ≤ C * D * (1 + ‖r‖) ^ 2 := by
-        gcongr
-        linarith [norm_nonneg r]
+  calc |f r| * |g r| ≤ (C * (1 + ‖r‖)) * (D * (1 + ‖r‖)) :=
+        mul_le_mul (hfC r) (hgD r) (abs_nonneg _) (mul_nonneg hC (by positivity))
+    _ = C * D * (1 + ‖r‖) ^ 2 := by ring
 
 lemma lin_last {d : ℕ} : Lin fun r : Fin (d + 1) → ℝ => r (Fin.last d) :=
-  ⟨continuous_apply _, 1, zero_le_one, fun r => by simpa using norm_le_pi_norm r (Fin.last d)⟩
+  Lin.coord _
 
 /-- A Lipschitz function moves a pair of points by at most K times their distance. -/
 lemma lip_abs {f : ℝ → ℝ} {K : NNReal} (h : LipschitzWith K f) (x y : ℝ) : |f x - f y| ≤ K * |x - y| := by
   simpa [Real.dist_eq] using h.dist_le_mul x y
 
-/-- A function with `g 0 = 0` that is Lipschitz is bounded by a multiple of `|x|`. -/
-lemma abs_le_of_lipschitzWith {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (h0 : g 0 = 0) (x : ℝ) :
-    |g x| ≤ K * |x| := by
-  simpa [h0] using lip_abs hg x 0
-
-/-- A Lipschitz function vanishing at 0 preserves linear growth. -/
-lemma Lin.lip {f : (Fin m → ℝ) → ℝ} {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (h0 : g 0 = 0)
-    (hf : Lin f) : Lin fun r => g (f r) :=
-  hf.comp hg.continuous K.2 (abs_le_of_lipschitzWith hg h0)
+/-- A Lipschitz function preserves affine growth. -/
+lemma Lin.lip {f : (Fin m → ℝ) → ℝ} {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (hf : Lin f) :
+    Lin fun r => g (f r) := by
+  obtain ⟨hfc, C, hC, hfC⟩ := hf
+  refine ⟨hg.continuous.comp hfc, |g 0| + K * C, by positivity, fun r => ?_⟩
+  calc |g (f r)| ≤ |g 0| + K * (C * (1 + ‖r‖)) :=
+        (abs_le_of_lipschitzWith hg _).trans (add_le_add le_rfl (mul_le_mul_of_nonneg_left (hfC r) K.2))
+    _ ≤ _ := by nlinarith [mul_nonneg (abs_nonneg (g 0)) (norm_nonneg r)]
 
 lemma Lin.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
     Integrable (fun r => f r * g r) (stdPi m) :=
@@ -147,31 +138,37 @@ section Rows
 
 variable {d : ℕ} (S : Setup 1 d)
 
-/-- One constant bounding every Lipschitz constant and linear-growth constant of φ, Λ and the step direction. -/
+/-- One constant bounding every Lipschitz constant and growth constant of φ, Λ and the step direction. -/
 lemma lip_const (hS : Hyp S) : ∃ M : ℝ, 0 ≤ M ∧
-    (∀ x y, |S.φ x - S.φ y| ≤ M * |x - y|) ∧ (∀ x, |S.φ x| ≤ M * |x|) ∧
+    (∀ x y, |S.φ x - S.φ y| ≤ M * |x - y|) ∧ (∀ x, |S.φ x| ≤ M * (1 + |x|)) ∧
     (∀ x y, |S.lamK x - S.lamK y| ≤ M * |x - y|) ∧ (∀ x, |S.lamK x| ≤ M * |x|) ∧
     (∀ x y, |S.dnK x - S.dnK y| ≤ M * |x - y|) ∧ (∀ x, |S.dnK x| ≤ M * |x|) := by
   obtain ⟨K₁, h₁⟩ := hS.lip
   obtain ⟨K₂, h₂⟩ := lamK_lip S hS
   obtain ⟨K₃, h₃⟩ := dnK_lip S hS
-  have hd : ∀ {g : ℝ → ℝ} {K : NNReal}, LipschitzWith K g → ∀ x y, |g x - g y| ≤ K * |x - y| := fun hg x y => by
-    simpa [Real.dist_eq] using hg.dist_le_mul x y
-  have e₁ : (K₁ : ℝ) ≤ K₁ + K₂ + K₃ := by linarith [K₂.coe_nonneg, K₃.coe_nonneg]
-  have e₂ : (K₂ : ℝ) ≤ K₁ + K₂ + K₃ := by linarith [K₁.coe_nonneg, K₃.coe_nonneg]
-  have e₃ : (K₃ : ℝ) ≤ K₁ + K₂ + K₃ := by linarith [K₁.coe_nonneg, K₂.coe_nonneg]
-  have up : ∀ {K : NNReal}, (K : ℝ) ≤ K₁ + K₂ + K₃ → ∀ t : ℝ, 0 ≤ t → (K : ℝ) * t ≤ (K₁ + K₂ + K₃ : ℝ) * t :=
+  set M : ℝ := K₁ + K₂ + K₃ + |S.φ 0| with hM
+  have hφ0 := abs_nonneg (S.φ 0)
+  have e₁ : (K₁ : ℝ) ≤ M := by linarith [K₂.coe_nonneg, K₃.coe_nonneg]
+  have e₂ : (K₂ : ℝ) ≤ M := by linarith [K₁.coe_nonneg, K₃.coe_nonneg]
+  have e₃ : (K₃ : ℝ) ≤ M := by linarith [K₁.coe_nonneg, K₂.coe_nonneg]
+  have up : ∀ {K : NNReal}, (K : ℝ) ≤ M → ∀ t : ℝ, 0 ≤ t → (K : ℝ) * t ≤ M * t :=
     fun hK t ht => mul_le_mul_of_nonneg_right hK ht
-  refine ⟨K₁ + K₂ + K₃, by positivity, fun x y => (hd h₁ x y).trans (up e₁ _ (abs_nonneg _)),
-    fun x => (abs_le_of_lipschitzWith h₁ hS.odd.map_zero x).trans (up e₁ _ (abs_nonneg _)),
-    fun x y => (hd h₂ x y).trans (up e₂ _ (abs_nonneg _)),
-    fun x => (abs_le_of_lipschitzWith h₂ (lamK_odd S hS).map_zero x).trans (up e₂ _ (abs_nonneg _)),
-    fun x y => (hd h₃ x y).trans (up e₃ _ (abs_nonneg _)),
-    fun x => (abs_le_of_lipschitzWith h₃ (dnK_odd S).map_zero x).trans (up e₃ _ (abs_nonneg _))⟩
+  have odd0 : ∀ {g : ℝ → ℝ} {K : NNReal}, LipschitzWith K g → (K : ℝ) ≤ M → g 0 = 0 → ∀ x, |g x| ≤ M * |x| :=
+    fun hg hK h0 x => by
+      have := abs_le_of_lipschitzWith hg x
+      rw [h0, abs_zero, zero_add] at this
+      exact this.trans (up hK _ (abs_nonneg x))
+  refine ⟨M, by linarith [K₁.coe_nonneg, K₂.coe_nonneg, K₃.coe_nonneg],
+    fun x y => (lip_abs h₁ x y).trans (up e₁ _ (abs_nonneg _)), fun x => ?_,
+    fun x y => (lip_abs h₂ x y).trans (up e₂ _ (abs_nonneg _)), odd0 h₂ e₂ (lamK_odd S hS).map_zero,
+    fun x y => (lip_abs h₃ x y).trans (up e₃ _ (abs_nonneg _)), odd0 h₃ e₃ (dnK_odd S).map_zero⟩
+  nlinarith [abs_le_of_lipschitzWith h₁ x, up e₁ _ (abs_nonneg x), K₁.coe_nonneg, K₂.coe_nonneg, K₃.coe_nonneg]
 
-lemma lin_hRow {k : ℕ} (S : Setup k d) (hS : Hyp S) : Lin (hRowK S) :=
-  ⟨hRowK_cont S, S.c (0, .sigma) * ∑ a, |S.x a|,
-    mul_nonneg (hS.consts (0, .sigma)).le (Finset.sum_nonneg fun _ _ => abs_nonneg _), abs_hRowK_le S hS⟩
+lemma lin_hRow {k : ℕ} (S : Setup k d) (hS : Hyp S) : Lin (hRowK S) := by
+  have hC : 0 ≤ S.c (0, .sigma) * ∑ a, |S.x a| :=
+    mul_nonneg (hS.consts (0, .sigma)).le (Finset.sum_nonneg fun _ _ => abs_nonneg _)
+  exact ⟨hRowK_cont S, _, hC, fun r =>
+    (abs_hRowK_le S hS r).trans (mul_le_mul_of_nonneg_left (by linarith [norm_nonneg r]) hC)⟩
 
 lemma lin_bRow (hS : Hyp S) : Lin (bRow S) := by
   obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
@@ -179,24 +176,22 @@ lemma lin_bRow (hS : Hyp S) : Lin (bRow S) := by
   rw [bRow, abs_mul]
   calc |r (Fin.last d)| * |deriv S.φ (hRowK S r)| ≤ ‖r‖ * L :=
         mul_le_mul (by simpa using norm_le_pi_norm r (Fin.last d)) (hφ' _) (abs_nonneg _) (norm_nonneg _)
-    _ = _ := by ring
+    _ ≤ _ := by linarith
 
-lemma lin_phiRow (hS : Hyp S) : Lin fun r => S.φ (hRowK S r) := by
-  obtain ⟨L, hL, hφ, -⟩ := phi_bounds S hS
-  exact (lin_hRow S hS).comp hS.smooth.continuous hL hφ
+lemma lin_phiRow {k : ℕ} (S : Setup k d) (hS : Hyp S) : Lin fun r => S.φ (hRowK S r) := by
+  obtain ⟨K, hK⟩ := hS.lip
+  exact (lin_hRow S hS).lip hK
 
 /-- The shifted first pre-activation of a row: the row's step is `h - σ Λ(τ b)` for σ = sign ℓ'(f₀). -/
 def hShift (σ τ : ℝ) (r : Fin (d + 1) → ℝ) : ℝ := hRowK S r - σ * S.lamK (τ * bRow S r)
 
 lemma lin_hShift (hS : Hyp S) (σ τ : ℝ) : Lin (hShift S σ τ) := by
-  obtain ⟨M, hM, -, -, -, hΛ, -, -⟩ := lip_const S hS
   obtain ⟨K, hK⟩ := lamK_lip S hS
-  have := ((lin_bRow S hS).const_mul τ).comp hK.continuous hM hΛ
-  exact (lin_hRow S hS).sub (this.const_mul σ)
+  exact (lin_hRow S hS).sub ((((lin_bRow S hS).const_mul τ).lip hK).const_mul σ)
 
 lemma lin_phiShift (hS : Hyp S) (σ τ : ℝ) : Lin fun r => S.φ (hShift S σ τ r) := by
-  obtain ⟨M, hM, -, hφ, -⟩ := lip_const S hS
-  exact (lin_hShift S hS σ τ).comp hS.smooth.continuous hM hφ
+  obtain ⟨K, hK⟩ := hS.lip
+  exact (lin_hShift S hS σ τ).lip hK
 
 /-- The coherence summand Z_out (φ(h') - φ(h)) at the parameter θ = (1/ρ, ·). -/
 def psiC (σ : ℝ) (θ : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ) : ℝ :=
@@ -245,8 +240,8 @@ lemma psiT_lip (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) (θs : Fin 2 → ℝ) 
       ‖θ - θs‖ ≤ 1 → |psiT S σ θ r - psiT S σ θs r| ≤ ‖θ - θs‖ * K r := by
   obtain ⟨M, hM, hφ, hφ0, hΛ, hΛ0, hd, hd0⟩ := lip_const S hS
   set c : ℝ := |θs 0| + |θs 1| + 1 with hc
-  refine ⟨fun r => M ^ 2 * (|S.φ (hRowK S r)| * |hRowK S r|) + M ^ 3 * c * (|S.φ (hRowK S r)| * |bRow S r|),
-    ((lin_phiRow S hS).abs.memLp_mul (lin_hRow S hS).abs).const_mul (M ^ 2) |>.add
+  refine ⟨fun r => M ^ 2 * (|S.φ (hRowK S r)| * (1 + |hRowK S r|)) + M ^ 3 * c * (|S.φ (hRowK S r)| * |bRow S r|),
+    ((lin_phiRow S hS).abs.memLp_mul ((Lin.const 1).add (lin_hRow S hS).abs)).const_mul (M ^ 2) |>.add
       (((lin_phiRow S hS).abs.memLp_mul (lin_bRow S hS).abs).const_mul (M ^ 3 * c)), fun θ r hδ => ?_⟩
   set δ := ‖θ - θs‖ with hδdef
   have h0 : |θ 0 - θs 0| ≤ δ := by simpa using norm_le_pi_norm (θ - θs) 0
@@ -274,8 +269,8 @@ lemma psiT_lip (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) (θs : Fin 2 → ℝ) 
     rw [← sub_mul, abs_mul]
     calc M * (|θ 1 - θs 1| * |a|) ≤ M * (δ * |a|) := by gcongr
       _ = _ := by ring
-  have hB : |S.φ P| ≤ M * (|hRowK S r| + M * (|θs 0| + 1) * |bRow S r|) :=
-    (hφ0 P).trans (mul_le_mul_of_nonneg_left hP hM)
+  have hB : |S.φ P| ≤ M * (1 + |hRowK S r| + M * (|θs 0| + 1) * |bRow S r|) :=
+    (hφ0 P).trans (mul_le_mul_of_nonneg_left (by linarith) hM)
   have hC : |S.dnK (θs 1 * a)| ≤ M * (|θs 1| * |a|) := by
     refine (hd0 _).trans ?_
     rw [abs_mul]
@@ -292,10 +287,10 @@ lemma psiT_lip (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) (θs : Fin 2 → ℝ) 
       ≤ |S.dnK (θ 1 * a) - S.dnK (θs 1 * a)| * |S.φ P| + |S.dnK (θs 1 * a)| * |S.φ P - S.φ Ps| := by
         refine (abs_add_le _ _).trans ?_
         rw [abs_mul, abs_mul]
-    _ ≤ M * δ * |a| * (M * (|hRowK S r| + M * (|θs 0| + 1) * |bRow S r|)) +
+    _ ≤ M * δ * |a| * (M * (1 + |hRowK S r| + M * (|θs 0| + 1) * |bRow S r|)) +
           M * (|θs 1| * |a|) * (M * (M * δ * |bRow S r|)) := by
         gcongr
-    _ = δ * (M ^ 2 * (|a| * |hRowK S r|) + M ^ 3 * c * (|a| * |bRow S r|)) := by
+    _ = δ * (M ^ 2 * (|a| * (1 + |hRowK S r|)) + M ^ 3 * c * (|a| * |bRow S r|)) := by
         rw [hc]
         ring
 
@@ -303,10 +298,8 @@ lemma memLp_psiC (hS : Hyp S) (σ : ℝ) (θ : Fin 2 → ℝ) : MemLp (psiC S σ
   lin_last.memLp_mul ((lin_phiShift S hS σ (θ 0)).sub (lin_phiRow S hS))
 
 lemma memLp_psiT (hS : Hyp S) (σ : ℝ) (θ : Fin 2 → ℝ) : MemLp (psiT S σ θ) 2 (stdPi (d + 1)) := by
-  obtain ⟨M, hM, -, -, -, -, -, hd0⟩ := lip_const S hS
   obtain ⟨K, hK⟩ := dnK_lip S hS
-  exact (((lin_phiRow S hS).const_mul (θ 1)).comp hK.continuous hM hd0).memLp_mul
-    (lin_phiShift S hS σ (θ 0))
+  exact (((lin_phiRow S hS).const_mul (θ 1)).lip hK).memLp_mul (lin_phiShift S hS σ (θ 0))
 
 end Rows
 

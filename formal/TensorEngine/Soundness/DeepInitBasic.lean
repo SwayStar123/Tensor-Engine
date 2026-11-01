@@ -4,7 +4,7 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Programs.Plumbing
-import TensorEngine.Soundness.Statement
+import TensorEngine.Soundness.Act
 
 open MeasureTheory ProbabilityTheory
 
@@ -148,6 +148,20 @@ lemma cvP_of_mp {Ω Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] [∀ n,
 
 /-! ### The scales -/
 
+/-- E[F(s y)²] > 0 for y ~ N(0, 1), s ≠ 0 and F vanishing only on a null set. -/
+lemma integral_sq_scale_pos {F : ℝ → ℝ} (hF : PL1 F) (hz : volume {t | F t = 0} = 0) {s : ℝ} (hs : s ≠ 0) :
+    0 < ∫ y, F (s * y) ^ 2 ∂gaussianReal 0 1 := by
+  have hm := (hF.sq.memLp_scale s 1).integrable one_le_two
+  rw [integral_pos_iff_support_of_nonneg (fun y => sq_nonneg _) hm, pos_iff_ne_zero]
+  intro h0
+  have hnull : gaussianReal 0 1 {y : ℝ | F (s * y) = 0} = 0 := by
+    refine gaussianReal_absolutelyContinuous 0 one_ne_zero ?_
+    have := Real.volume_preimage_mul_left hs {t : ℝ | F t = 0}
+    rw [hz, mul_zero] at this
+    exact this
+  obtain ⟨y, h1, h3⟩ := ((measure_eq_zero_iff_ae_notMem.1 hnull).and (measure_eq_zero_iff_ae_notMem.1 h0)).exists
+  exact h3 (by simpa using h1)
+
 namespace Setup
 
 variable {k d : ℕ} (S : Setup k d)
@@ -172,18 +186,8 @@ lemma pl1_phi (hS : Hyp S) : PL1 S.φ := by
   exact PL1.of_lipschitz hL
 
 /-- The second moment of φ under a nonzero scale is positive. -/
-lemma integral_phi_pos (hS : Hyp S) {s : ℝ} (hs : s ≠ 0) : 0 < ∫ y, S.φ (s * y) ^ 2 ∂gaussianReal 0 1 := by
-  have hm := ((S.pl1_phi hS).sq.memLp_scale s 1).integrable one_le_two
-  rw [integral_pos_iff_support_of_nonneg (fun y => sq_nonneg _) hm, pos_iff_ne_zero]
-  intro h0
-  have hnull : gaussianReal 0 1 {y : ℝ | y = 0} = 0 :=
-    gaussianReal_absolutelyContinuous 0 one_ne_zero (by simp)
-  obtain ⟨y, h1, h3⟩ := ((measure_eq_zero_iff_ae_notMem.1 hnull).and (measure_eq_zero_iff_ae_notMem.1 h0)).exists
-  refine h3 ?_
-  have hy : y ≠ 0 := h1
-  have : S.φ (s * y) ≠ 0 := fun h => mul_ne_zero hs hy
-    (hS.mono.injective (h.trans hS.odd.map_zero.symm))
-  simpa using this
+lemma integral_phi_pos (hS : Hyp S) {s : ℝ} (hs : s ≠ 0) : 0 < ∫ y, S.φ (s * y) ^ 2 ∂gaussianReal 0 1 :=
+  integral_sq_scale_pos (S.pl1_phi hS) (S.phi_zero_null hS) hs
 
 lemma scale_pos (hS : Hyp S) (hx : S.x ≠ 0) (m : ℕ) : 0 < S.scale m := by
   induction m with

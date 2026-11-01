@@ -42,7 +42,7 @@ lemma memLp_b (hS : Hyp S) (q : ℕ) : MemLp (fun r => bRow S r ^ q) 2 (stdPi (d
   rw [bRow, abs_mul]
   calc |r (Fin.last d)| * |deriv S.φ (hRowK S r)| ≤ ‖r‖ * L :=
         mul_le_mul (by simpa using norm_le_pi_norm r (Fin.last d)) (hφ' _) (abs_nonneg _) (norm_nonneg _)
-    _ = _ := by ring
+    _ ≤ _ := by linarith
 
 /-- The second moment of the row backprop entry is positive. -/
 lemma b_pos (hS : Hyp S) : 0 < ∫ r, bRow S r ^ 2 ∂(stdPi (d + 1)) := by

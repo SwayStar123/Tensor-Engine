@@ -24,17 +24,18 @@ SOUNDNESS_STAGE1 = Claim(
     used_by=_USED_BY,
     statement=("Stage 1 at every depth k >= 1. Bias-free MLP with k hidden layers, one d-dimensional input x != 0 "
                "(batch 1), scalar readout, Gaussian init, one step of normalised SGD or Adam's first step with eps = "
-               "eps0 rms(g), eps0 > 0; phi odd, strictly increasing, C^1 with phi, phi' Lipschitz and phi' vanishing "
-               "on a null set; l C^1 with l'(0) != 0 and a null zero set of l'; positive constants (`Soundness.Hyp`). "
-               "The engine's point x* (`derive_for(mlp(k, act, biases=False), SGD / ADAM)`) is executed-maximal "
-               "(every weight's local action is Theta_P(1)); it is the lexicographic maximum, in the engine's order "
-               "(`solve._objective_order`), of the executed feasible set (every probe O_P(1), plus the stated "
-               "desiderata) and of the stability set alone; and the gradient RMS of each layer at x* is "
-               "Theta_P(n^gradExp). Proof: iterated rank-two Gaussian conditioning of each hidden matrix over its "
-               "uses in the step, laws of large numbers over iid row families with random parameters and a random "
-               "step function, and the sign of each layer's limit by pairing (odd strictly increasing phi). Not "
-               "stated: more than one step; batches; the shipped lr for the lexicographic part (see "
-               "`soundness_shipped_xstar`); non-odd phi; other graph classes."),
+               "eps0 rms(g), eps0 > 0; phi strictly increasing and odd or one-signed, C^1 with phi, phi' Lipschitz "
+               "and phi' vanishing on a null set; l C^1 with l'(0) != 0 and a null zero set of l'; positive "
+               "constants (`Soundness.Hyp`). The engine's point x* (`derive_for(mlp(k, act, biases=False), SGD / "
+               "ADAM)`) is executed-maximal (every weight's local action is Theta_P(1)); it is the lexicographic "
+               "maximum, in the engine's order (`solve._objective_order`), of the executed feasible set (every probe "
+               "O_P(1), plus the stated desiderata) and of the stability set alone; and the gradient RMS of each "
+               "layer at x* is Theta_P(n^gradExp). Proof: iterated rank-two Gaussian conditioning of each hidden "
+               "matrix over its uses in the step, laws of large numbers over iid row families with random parameters "
+               "and a random step function, and the sign of each layer's limit by pairing (strictly increasing phi, "
+               "odd or one-signed). Not stated: more than one step; batches; the shipped lr for the lexicographic "
+               "part (see `soundness_shipped_xstar`); phi taking both signs without being odd (false at one "
+               "constant: docs/findings_log.md 2026-10-31); other graph classes."),
     terms=(),
     lean_identity="Soundness.Stage1",
 )
@@ -43,8 +44,9 @@ SOUNDNESS_INIT_FACTS = Claim(
     name="soundness_init_facts",
     used_by=_USED_BY,
     statement=("The init-level facts about the executed depth-k MLP at x*, for every k and every `Hyp` setup: DeepInit "
-               "(each hidden activation has RMS bounded below in probability and bounded normalised fourth moment), "
-               "BackpropInit (n rms(df/dh_m) bounded below), BackpropDeloc (the backward signal's normalised fourth "
+               "(each hidden activation has RMS bounded below in probability and bounded normalised fourth moment, "
+               "each pre-activation RMS bounded below), BackpropInit (n rms(df/dh_m) bounded below), BackpropDeloc "
+               "(the backward signal's normalised fourth "
                "moment is tight, at any exponents agreeing with x*'s init up to layer m) and NonDeg (at every width "
                "n >= 1 and every exponent vector, a layer's gradient RMS and l'(f0) are nonzero with probability one). "
                "Proof: layer-by-layer Gaussian conditioning, rank-one "
@@ -57,14 +59,17 @@ SOUNDNESS_INIT_FACTS = Claim(
 SOUNDNESS_HYP_WITNESS = Claim(
     name="soundness_hyp_witness",
     used_by=_USED_BY,
-    statement=("`Soundness.Hyp` is satisfiable: phi = arctan, l(y) = (y - 1)^2 / 2, any depth k >= 1, any input "
-               "x != 0, positive constants, eps0 > 0 and either optimizer satisfy every field (strictly increasing, "
-               "odd, C^1, Lipschitz, Lipschitz derivative with no zero, l C^1 with l'(0) = -1 and a null zero set of "
-               "l')."),
+    statement=("`Soundness.Hyp` is satisfiable by an odd and by a one-signed activation: phi = arctan and phi = "
+               "softplus = log(1 + e^y), with l(y) = (y - 1)^2 / 2, any depth k >= 1, any input x != 0, positive "
+               "constants, eps0 > 0 and either optimizer, satisfy every field (strictly increasing, odd resp. "
+               "one-signed (>= 0), C^1, Lipschitz, Lipschitz derivative with no zero, l C^1 with l'(0) = -1 and a "
+               "null zero set of l')."),
     terms=(),
     lean_identity=("∀ (k d : ℕ), 1 ≤ k → ∀ (x : Fin d → ℝ), x ≠ 0 → ∀ (c : Soundness.Coord k → ℝ), "
                    "(∀ i, 0 < c i) → ∀ (ε₀ : ℝ), 0 < ε₀ → ∀ (opt : Soundness.Opt), "
-                   "Soundness.Hyp (⟨x, Real.arctan, fun y => (y - 1) ^ 2 / 2, opt, c, ε₀⟩ : Soundness.Setup k d)"),
+                   "Soundness.Hyp (⟨x, Real.arctan, fun y => (y - 1) ^ 2 / 2, opt, c, ε₀⟩ : Soundness.Setup k d) ∧ "
+                   "Soundness.Hyp (⟨x, fun y => Real.log (1 + Real.exp y), fun y => (y - 1) ^ 2 / 2, opt, c, ε₀⟩ : "
+                   "Soundness.Setup k d)"),
 )
 
 SOUNDNESS_SHIPPED_XSTAR = Claim(

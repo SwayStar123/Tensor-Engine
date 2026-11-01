@@ -58,10 +58,6 @@ private lemma aboveP_rows (hS : Hyp S) (hk : 2 ≤ k) {Φ : ∀ n, Tr k n → �
 
 /-! ### Polynomially Lipschitz integrands -/
 
-private lemma abs_phi_le (hS : Hyp S) {K : NNReal} (hK : LipschitzWith K S.φ) (x : ℝ) : |S.φ x| ≤ K * |x| := by
-  have := hK.dist_le_mul x 0
-  simpa [Real.dist_eq, hS.odd.map_zero] using this
-
 private lemma phi_sub_le {K : NNReal} (hK : LipschitzWith K S.φ) (x y : ℝ) : |S.φ x - S.φ y| ≤ K * |x - y| := by
   simpa [Real.dist_eq] using hK.dist_le_mul x y
 
@@ -69,8 +65,6 @@ private lemma phi_sub_le {K : NNReal} (hK : LipschitzWith K S.φ) (x y : ℝ) : 
 private lemma polyLip_coh (hS : Hyp S) : PolyLip3 fun h h' z => z * (S.φ h' - S.φ h) := by
   obtain ⟨K, hK⟩ := hS.lip
   refine ⟨2 * K, by positivity, 1, fun x y z x' y' z' => ?_⟩
-  have h1 := abs_phi_le S hS hK x
-  have h2 := abs_phi_le S hS hK y
   have h3 := phi_sub_le S hK y y'
   have h4 := phi_sub_le S hK x x'
   have e : z * (S.φ y - S.φ x) - z' * (S.φ y' - S.φ x') =
@@ -78,8 +72,8 @@ private lemma polyLip_coh (hS : Hyp S) : PolyLip3 fun h h' z => z * (S.φ h' - S
   have hK0 : (0 : ℝ) ≤ K := K.2
   have b1 : |(z - z') * (S.φ y - S.φ x)| ≤ |z - z'| * (K * (|x| + |y|)) := by
     rw [abs_mul]
-    refine mul_le_mul_of_nonneg_left ((abs_sub _ _).trans ?_) (abs_nonneg _)
-    nlinarith
+    refine mul_le_mul_of_nonneg_left ((phi_sub_le S hK y x).trans ?_) (abs_nonneg _)
+    exact mul_le_mul_of_nonneg_left (by linarith [abs_sub y x]) hK0
   have b2 : |z' * ((S.φ y - S.φ y') - (S.φ x - S.φ x'))| ≤ |z'| * (K * (|y - y'| + |x - x'|)) := by
     rw [abs_mul]
     refine mul_le_mul_of_nonneg_left ((abs_sub _ _).trans ?_) (abs_nonneg _)
@@ -113,8 +107,8 @@ private lemma polyLip_change (hS : Hyp S) : PolyLip3 fun h h' _ => (S.φ h' - S.
     linarith [phi_sub_le S hK y y', phi_sub_le S hK x x']
   have hB : |(S.φ y - S.φ x) + (S.φ y' - S.φ x')| ≤ K * (|x| + |y| + |x'| + |y'|) := by
     refine (abs_add_le _ _).trans ?_
-    linarith [abs_sub (S.φ y) (S.φ x), abs_sub (S.φ y') (S.φ x'), abs_phi_le S hS hK x, abs_phi_le S hS hK y,
-      abs_phi_le S hS hK x', abs_phi_le S hS hK y']
+    linarith [phi_sub_le S hK y x, phi_sub_le S hK y' x', mul_le_mul_of_nonneg_left (abs_sub y x) hK0,
+      mul_le_mul_of_nonneg_left (abs_sub y' x') hK0]
   have hW : |x| + |y| + |x'| + |y'| ≤ 1 + |x| + |y| + |z| + |x'| + |y'| + |z'| := by
     linarith [abs_nonneg z, abs_nonneg z']
   have hD : |y - y'| + |x - x'| ≤ |x - x'| + |y - y'| + |z - z'| := by

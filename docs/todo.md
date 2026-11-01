@@ -140,11 +140,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - **Engine soundness (task 43, `Soundness/`; `docs/formalization.md`).** Proved at every depth (`stage1_all`) for odd
-     strictly increasing φ, one step, plus the shipped-lr facts at x* (`shipped_xstar`). Open: (i) more than one step,
-     batches, the shipped lr in the lexicographic part (it does not transfer, findings 2026-11-01); (ii) activations
-     beyond odd strictly increasing: φ ≥ 0 (softplus, sigmoid: the sign lemmas hold trivially; relu also needs a
-     kink / no-atom route) and non-monotone gelu / silu (new integral sign proofs); (iii) residual depth α, other
+   - **Engine soundness (task 43, `Soundness/`; `docs/formalization.md`).** Proved at every depth (`stage1_all`) for
+     strictly increasing C¹ φ, odd or one-signed, one step, plus the shipped-lr facts at x* (`shipped_xstar`). Open:
+     (i) more than one step, batches, the shipped lr in the lexicographic part (it does not transfer, findings
+     2026-11-01); (ii) activations: relu (kink: needs a no-atom route), gelu / silu (non-monotone: new integral sign
+     proofs); monotone φ taking both signs without being odd is false at one constant; (iii) residual depth α, other
      optimizers, other graph classes (`EndGoal` is a schema); (iv) generalise `lln_paramT` (`LocPoly.lean`) to
      arbitrary μ / sample maps so Soundness's `lln_param_of_cvP` and the `LocPolyF` shim can go.
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,

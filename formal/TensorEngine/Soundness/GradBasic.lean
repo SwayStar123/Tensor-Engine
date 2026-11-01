@@ -85,9 +85,6 @@ private lemma hasDerivAt_out (hφ : Differentiable ℝ S.φ) (hk : 1 ≤ k) (θ 
 
 /-! #### Lipschitz activation -/
 
-lemma abs_phi_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (t : ℝ) : |S.φ t| ≤ L * |t| := by
-  simpa [Real.dist_eq, hS.odd.map_zero] using hL.dist_le_mul t 0
-
 lemma abs_phi_sub_le {L : NNReal} (hL : LipschitzWith L S.φ) (a b : ℝ) : |S.φ a - S.φ b| ≤ L * |a - b| := by
   simpa [Real.dist_eq] using hL.dist_le_mul a b
 

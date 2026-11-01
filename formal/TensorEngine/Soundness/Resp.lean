@@ -4,6 +4,7 @@
 import TensorEngine.Proofs.Programs.OddGauss
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Programs.Training.Adam
+import TensorEngine.Soundness.Act
 import TensorEngine.Soundness.GradBasic
 import TensorEngine.Soundness.Vec
 
@@ -86,12 +87,12 @@ section Rows
 
 variable {d : ℕ}
 
-/-- A function with `|w| ≤ C ‖r‖` has every power in L². -/
+/-- A function with `|w| ≤ C (1 + ‖r‖)` has every power in L². -/
 lemma memLp_pow_row {w : (Fin (d + 1) → ℝ) → ℝ} (hw : Continuous w) {C : ℝ} (hC : 0 ≤ C)
-    (hb : ∀ r, |w r| ≤ C * ‖r‖) (q : ℕ) : MemLp (fun r => w r ^ q) 2 (stdPi (d + 1)) :=
+    (hb : ∀ r, |w r| ≤ C * (1 + ‖r‖)) (q : ℕ) : MemLp (fun r => w r ^ q) 2 (stdPi (d + 1)) :=
   memLp_of_pow_bound (hw.pow q).aestronglyMeasurable (pow_nonneg hC q) q fun r => by
     rw [abs_pow, ← mul_pow]
-    exact (pow_le_pow_left₀ (abs_nonneg _) ((hb r).trans (mul_le_mul_of_nonneg_left (by linarith) hC)) q)
+    exact pow_le_pow_left₀ (abs_nonneg _) (hb r) q
 
 /-- A nonnegative integrable function that is almost surely nonzero has a positive integral. -/
 lemma integral_pos_of_ae {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : ∀ r, 0 ≤ f r) (hi : Integrable f (stdPi m))
@@ -261,11 +262,14 @@ lemma lamK_lip (hS : Hyp S) : ∃ L, LipschitzWith L S.lamK := by
   rw [← mul_sub, abs_mul, abs_of_nonneg hc]
   exact (mul_le_mul_of_nonneg_left h hc).trans_eq (by ring)
 
-/-- φ and φ' are Lipschitz and bounded by one constant. -/
+/-- φ grows at most affinely and φ' is bounded, with one constant. -/
 lemma phi_bounds (hS : Hyp S) :
-    ∃ L : ℝ, 0 ≤ L ∧ (∀ t, |S.φ t| ≤ L * |t|) ∧ ∀ t, |deriv S.φ t| ≤ L := by
+    ∃ L : ℝ, 0 ≤ L ∧ (∀ t, |S.φ t| ≤ L * (1 + |t|)) ∧ ∀ t, |deriv S.φ t| ≤ L := by
   obtain ⟨L, hL⟩ := hS.lip
-  exact ⟨L, L.2, S.abs_phi_le hS hL, S.abs_deriv_phi_le hL⟩
+  have h0 := abs_nonneg (S.φ 0)
+  refine ⟨|S.φ 0| + L, by positivity, fun t => (abs_le_of_lipschitzWith hL t).trans ?_,
+    fun t => (S.abs_deriv_phi_le hL t).trans (by linarith)⟩
+  nlinarith [mul_nonneg h0 (abs_nonneg t), L.coe_nonneg]
 
 /-- The coefficients of the first pre-activation h = c_in ⟨u, x⟩ on a row (u, v). -/
 private def hCoef : Fin (d + 1) → ℝ := Fin.snoc (α := fun _ => ℝ) (fun a => S.c (0, .sigma) * S.x a) 0
@@ -312,17 +316,19 @@ lemma memLp_phi_hRowK (hS : Hyp S) (q : ℕ) : MemLp (fun r => S.φ (hRowK S r) 
   obtain ⟨L, hL, hφ, -⟩ := phi_bounds S hS
   have hc := (hS.consts (0, .sigma)).le
   refine memLp_pow_row (hS.smooth.continuous.comp (hRowK_cont S))
-    (C := L * (S.c (0, .sigma) * ∑ a, |S.x a|)) (by positivity) (fun r => ?_) q
-  calc |S.φ (hRowK S r)| ≤ L * |hRowK S r| := hφ _
-    _ ≤ L * (S.c (0, .sigma) * (∑ a, |S.x a|) * ‖r‖) := mul_le_mul_of_nonneg_left (abs_hRowK_le S hS r) hL
-    _ = _ := by ring
+    (C := L * (1 + S.c (0, .sigma) * ∑ a, |S.x a|)) (by positivity) (fun r => ?_) q
+  have hC : 0 ≤ S.c (0, .sigma) * ∑ a, |S.x a| := by positivity
+  calc |S.φ (hRowK S r)| ≤ L * (1 + |hRowK S r|) := hφ _
+    _ ≤ L * (1 + S.c (0, .sigma) * (∑ a, |S.x a|) * ‖r‖) := by
+        gcongr
+        exact abs_hRowK_le S hS r
+    _ ≤ _ := by nlinarith [mul_nonneg hL hC, mul_nonneg hL (norm_nonneg r)]
 
 /-- The second moment of φ(h) of a row is positive. -/
 lemma phi_hRowK_pos (hS : Hyp S) : 0 < ∫ r, S.φ (hRowK S r) ^ 2 ∂(stdPi (d + 1)) := by
-  refine integral_sq_pos (memLp_phi_hRowK S hS 2) (ae_iff.2 <| measure_mono_null (t := {r | hRowK S r ∈ ({0} : Set ℝ)})
-    (fun r hr => ?_) (hRowK_null S hS (by simp)))
-  have h : S.φ (hRowK S r) = 0 := by simpa using hr
-  exact hS.mono.injective (h.trans hS.odd.map_zero.symm)
+  refine integral_sq_pos (memLp_phi_hRowK S hS 2) (ae_iff.2 <| measure_mono_null
+    (t := {r | hRowK S r ∈ {y | S.φ y = 0}}) (fun r hr => ?_) (hRowK_null S hS (S.phi_zero_null hS)))
+  simpa using hr
 
 lemma flipA_last_apply (r : Fin (d + 1) → ℝ) (i : Fin (d + 1)) :
     flipA {Fin.last d} r i = if i = Fin.last d then -r i else r i := by simp [flipA]

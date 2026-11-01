@@ -11,8 +11,9 @@ The lexicographic claim does not: k = 1, tanh, σ_in = 0, input lr exponent λ_i
 O(1) and is not lazy (executed), so x* is not the maximum there. The shipped lr differs from the normalised step by
 random factors tending to constants, which is no longer uniform in the constants.
 Activations: the statement holds numerically at k = 1, 2 for relu, softplus, sigmoid (φ ≥ 0), gelu and silu; the proof
-route covers odd strictly increasing φ only (φ ≥ 0 needs a kink / no-atom route for relu, gelu / silu new integral sign
-proofs). Monotone non-odd sign-indefinite φ (1 + logsigmoid) makes it false at one constant (2026-10-31).
+covers strictly increasing C¹ φ, odd or one-signed (softplus, sigmoid; relu needs a kink / no-atom route, gelu / silu
+new integral sign proofs). Monotone non-odd sign-indefinite φ (1 + logsigmoid) makes it false at one constant
+(2026-10-31).
 
 ## 2026-10-31 — The readout's coherent term can vanish for a monotone non-odd activation
 
@@ -24,9 +25,9 @@ E[φ(h⁰)φ(h¹)] < 0 there and cancels the propagated term. At that constant �
 n = 16384), so x* is not the lexicographic maximum of the executed feasible set. For odd strictly increasing φ, sign
 K = -sign ℓ'(0) at every constant and depth, for SGD and Adam, is proved (`stage1_all`: the induction
 ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing); the generic-constants-only case for non-odd monotone φ
-stands (`Hyp` assumes odd φ). A one-signed monotone φ makes ρ_m ≥ 0 trivially; softplus, sigmoid and relu show no sign
-change over a grid of 48 constant settings (n = 2048) at k = 2 and 3 with SGD and k = 2 with Adam (numerical, not
-proved). Generic constants still give K ≠ 0.
+stands. A one-signed monotone φ makes ρ_m ≥ 0 trivially (proved for strictly increasing C¹ φ, `Hyp.oddOrOneSigned`);
+softplus, sigmoid and relu show no sign change over a grid of 48 constant settings (n = 2048) at k = 2 and 3 with SGD
+and k = 2 with Adam. Generic constants still give K ≠ 0.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

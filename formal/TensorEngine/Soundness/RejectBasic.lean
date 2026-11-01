@@ -1,7 +1,7 @@
 /- Raising one exponent past x* leaves the stable set: the generic growth and gain lemmas, and the rejections of
    σ_in, μ_in, the hidden σ and μ, and μ_out (a probe at least `c n^e X` with `X ≳ 1` is not O_P(1)). -/
 import TensorEngine.Soundness.Blocks
-import TensorEngine.Soundness.StableBasic
+import TensorEngine.Soundness.Grad
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -187,10 +187,7 @@ theorem reject_hid_sigma (hS : Hyp S) (hDI : DeepInit k) (m : Fin (k - 1)) {p : 
     (hp : -1 / 2 < p (hidL m, .sigma)) : ¬ S.Stable p := by
   intro hst
   have hm := m.isLt
-  obtain ⟨hA, -⟩ := hDI d S hS ⟨m.val + 1, by omega⟩
-  obtain ⟨L, hL⟩ := hS.lip
-  have hX : AboveP (law k d) (fun _ z => rms (S.hInit (xstar k) z (m.val + 1))) fun _ _ => 1 :=
-    aboveP_of_le (L := L) L.2 (fun n z => S.rms_phi_le hS hL _) hA
+  obtain ⟨-, -, hX⟩ := hDI d S hS ⟨m.val + 1, by omega⟩
   refine not_tight_of_pow (μ := law k d) (E := fun _ => ∅) (c := 1) one_pos (e := p (hidL m, .sigma) + 1 / 2)
     (by linarith) hX (by simp) ?_ (bigOP_zero_iff.1 (hst (.init (.pre ⟨m.val + 1, by omega⟩))))
   filter_upwards [eventually_gt_atTop 0] with n hn z _
@@ -213,7 +210,7 @@ lemma action_hid_ge (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hBD : Back
   have hm := m.isLt
   have hcongr : ∀ {n : ℕ} (z : Par k d n → ℝ), S.hInit p z m.val = S.hInit (xstar k) z m.val :=
     fun z => S.hInit_congr m.val (fun l hl => hσ l (by omega)) z
-  obtain ⟨hA, hKu⟩ := hDI d S hS ⟨m.val, by omega⟩
+  obtain ⟨hA, hKu, -⟩ := hDI d S hS ⟨m.val, by omega⟩
   have hA' : AboveP (law k d) (fun _ z => rms (S.φ ∘ S.hInit p z m.val)) fun _ _ => 1 := by
     simpa only [hcongr] using hA
   have hKu' : Tight (law k d) fun _ z => kurt (S.φ ∘ S.hInit p z m.val) := by
@@ -275,7 +272,7 @@ lemma action_out_ge (hS : Hyp S) (hDI : DeepInit k) {p : Coord k → ℝ}
   have hk := hS.depth
   have hcongr : ∀ {n : ℕ} (z : Par k d n → ℝ), S.hInit p z (k - 1) = S.hInit (xstar k) z (k - 1) :=
     fun z => S.hInit_congr (k - 1) (fun l hl => hσ l (ne_last_of_le (Nat.sub_lt hk Nat.one_pos) hl)) z
-  obtain ⟨hA, hKu⟩ := hDI d S hS ⟨k - 1, by omega⟩
+  obtain ⟨hA, hKu, -⟩ := hDI d S hS ⟨k - 1, by omega⟩
   have hA' : AboveP (law k d) (fun _ z => rms (S.φ ∘ S.hInit p z (k - 1))) fun _ _ => 1 := by
     simpa only [hcongr] using hA
   have hKu' : Tight (law k d) fun _ z => kurt (S.φ ∘ S.hInit p z (k - 1)) := by

@@ -68,7 +68,7 @@ lemma hyp_withLinLoss (hS : Hyp S) {s : ℝ} (hs : s ≠ 0) : Hyp (S.withLinLoss
   depth := hS.depth
   input := hS.input
   mono := hS.mono
-  odd := hS.odd
+  oddOrOneSigned := hS.oddOrOneSigned
   smooth := hS.smooth
   derivNull := hS.derivNull
   lip := hS.lip
