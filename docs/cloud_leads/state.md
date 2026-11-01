@@ -26,18 +26,12 @@ every line as predicted).
 ## Open PRs
 | PR | Task | What | Next step |
 |---|---|---|---|
-| #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
-| #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
-| #48 | 25 | open coefficient certificates (105/121) | reviewed, two fix rounds (head 5c99976); train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
-| #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | reviewed, fixed (head f2f302c); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
-| #55 | 33 | rectangular-class Z-dot, read by `rules.propagation_gain` (touches one `Rules/` arm: reconcile with task 29) | self-check done (head d0a4ce1); train 5 |
 | #59 | 8 | lint part 2 (gauge, starvation, fading; per-entry liveness; identical-writes engine fix) | self-check done (head 2f3fe63e); train 5; resolve with #57: router flagged starved under `norm_topk_prob=False` |
-| #56 | 22 | attention first-step statistics under masks | finished, self-check done (head a70ed24d); train 5 (execution dump: 78 last-digit summation-order changes) |
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
 | #58 | 18 | remove the lr-free research | lead self-check |
 | #61 | 28 | library silent failures | train 5b |
@@ -52,8 +46,9 @@ every line as predicted).
 | #70 | 42 | ViT per-group diagnostic: per-role base constants, not exponents; Llama norm-gain lr is a theory lead (todo 10.7); undocumented lr·wd coupling under torch AdamW | self-check done (head 1e4a985); stacked on #53; lands after train 5b |
 | #71 | 37 | route √k: experts' own changes add as √k (frozen-router test −0.50 ± 0.015); routed output stays 0 along granularity (#49's −0.47 is finite-size); DeepSeek / Kimi exponents unchanged | lead self-check; builds on #49 |
 | #72 | 49 | speed bundle (#46 + #60 on train 4): byte-identical output, frontier 2.6× faster, full suite 1:28 at -n 3 (master doesn't finish) | lead self-check; then merge before trains 5a / 5b finish |
+| #73 | 50 | train 5a (#37 #44 #50 #55 #48 #56): Lean clean; suite 24 failed = 4 seam (fixed) + 19 env pins + golden | lead self-check (SHAMPOO2 init-step assumption asked); then Windows golden (78 rms last-digit lines) and merge; lands before #72 |
 
-Superseded and closed: #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
+Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
