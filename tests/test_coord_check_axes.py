@@ -737,6 +737,9 @@ def test_prediction_along_a_joint_ray_is_the_derivation_evaluated_on_that_ray(en
     assert nonzero(("depth_outer", "depth_mid")) == {m: -1.0 for m in outer | branches}
     prediction = c.predict(derivation, tensors, expected, ("width_outer",))
     assert prediction.exponent["init_rms"]["merge.proj"] == -0.5
+    # the joint ray's crossed-fan init, not the per-axis product (which would give -1/2 here too)
+    diagonal = c.predict(derivation, tensors, expected, ("width_outer", "width_mid"))
+    assert diagonal.exponent["init_rms"]["merge.proj"] == 0.0
     # the zero-initialised output layer blocks every first-step change but its own
     assert prediction.zero["delta"] == set(tensors) - {"patch_out", "patch_out.proj"}
     zero_init = {f"{block}.*.{inner}" for block in ("down", "mid", "up")
