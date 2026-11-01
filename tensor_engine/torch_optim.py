@@ -46,6 +46,7 @@ from .walk import noise_walk as derived_walk
 
 
 DEFAULT_EPS = 1e-12      # `EngineOptimizer`'s damping where a group has none, and the base eps of measured steps
+DEFAULT_BETAS = (0.9, 0.99)      # likewise its betas for a group without, and the base betas of measured steps
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
@@ -133,7 +134,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
       tuple of them (kept in parallel, e.g. to choose r on held-out data); the first is the default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
-    momentum; `calculus.with_settings`); default 0.95; None keeps each transform's setting.
+    momentum; `calculus.with_settings`); default 0.95, a setting of the executed transform that no rule reads (not a
+    rendered coefficient); None keeps each transform's setting.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -149,7 +151,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     confinement_assumptions = (INDEPENDENT_CONFINEMENT_RATIOS,)
 
-    def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=DEFAULT_EPS, lr_free: bool = False,
+    def __init__(self, groups, betas=DEFAULT_BETAS, momentum=0.95, eps=DEFAULT_EPS, lr_free: bool = False,
                  r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0,
                  window: int | None = None, check_every: int | None = None, score_clip=None):
         self.score_clip = score_clip

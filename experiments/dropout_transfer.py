@@ -119,7 +119,7 @@ def evaluate(model, split):
 def run(family: str, depth: int, p0: float, lr: float, seed: int, epochs: int) -> dict:
     t0 = time.time()
     graph, d, model = build(family, depth, p0, seed)
-    groups = param_groups(model, lr, BASE_EPS, optimizer=ADAM)
+    groups = param_groups(model, lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
     base = [g["lr"] for g in groups]
     before = [parameter.detach().clone() for group in groups for parameter in group["params"]]
     opt = EngineOptimizer(groups)

@@ -64,7 +64,8 @@ def run(task, mode: str, width: float, depth: float, batch: int, seed: int, step
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH))
-    opt = EngineOptimizer(param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer), lr_free=True,
+    opt = EngineOptimizer(param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer,
+                                       base_betas=(0.9, 0.99)), lr_free=True,
                           anytime=True, r_eps=r_eps, window=window, check_every=check_every)
     rng = np.random.default_rng(seed)
     fixed = task.batch(batch, rng)

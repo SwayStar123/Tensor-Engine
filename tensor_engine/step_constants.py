@@ -1109,7 +1109,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
     from .torch_model import param_groups
-    from .torch_optim import DEFAULT_EPS
+    from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS
     from .torch_ops import ENCODINGS
 
     graph = model.graph
@@ -1205,7 +1205,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     backward: dict[str, list[float]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     # eps unused: only transform / lr / sphere / step are read
-    groups = {g["name"]: g for g in param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer)}
+    groups = {g["name"]: g for g in param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
+                                                 base_betas=DEFAULT_BETAS)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
         g = totals[iid]

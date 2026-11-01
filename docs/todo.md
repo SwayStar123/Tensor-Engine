@@ -678,19 +678,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`tests/propagation_cases.py`), stateful buffer mutation (`tests/test_frontend.py`).
        Derive covariance constants for correlated permutations and table multipliers.
        Fixed-table (`table_value`) moment, first-step and TP statistics reject
-       explicitly; `buffer` scale statistics ignore the table values (open). Operands an op reads as independent
-       (`Primitive.dependence`) but that share a source entry are found on every graph (`provenance.correlated_operands`,
-       one parity / lineage sweep); their exponents rest on the stated non-cancellation, every constant read from their
-       independence (init moments, unit scaling, first step) rejects, and an average of dependent entries over a growing
-       count is refused. A correlated op that is a scalar function of one zero-mean tensor (every kinked activation's input
-       affine in it: ReLU² as `u * u`, `x + gelu(x)`) gets its init moment under the activations' Gaussian law
-       (`scalar_maps`). Open: correlated operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention,
-       coherent contractions), a kink after a non-affine map, first-step constants of correlated ops, the update part's
-       lineage (first-step operands built from updates), exact cancellation (`proj(h) - proj(h)` makes the
-       non-cancellation assumption false, undetected), random-query tied depth reads (still stated UNCORRELATED:
-       `Primitive.stated` cannot see the found records), and unit scaling of tied embeddings (refused: the head's own-row
-       term adds d/V to its mean square, about 25% at d = 8192, V = 32k). Exact treatment needs stochastic source
-       correlations, position-dependent variance and nonmatching coordinate maps.
+       explicitly; `buffer` scale statistics ignore the table values (open). Operands read as independent
+       (`Primitive.dependence`) that share a source entry are found on every graph (`provenance.correlated_operands`):
+       exponents rest on the stated non-cancellation, constants read from their independence reject, averages of
+       dependent entries over a growing count are refused; a scalar function of one zero-mean tensor gets its init
+       moment under the activations' Gaussian law (`scalar_maps`). Open: correlated operands through a non-elementwise
+       op (`x * rms_norm(x)`, K = V attention), a kink after a non-affine map, first-step constants and update
+       lineage of correlated ops, exact cancellation (`proj(h) - proj(h)`, undetected), random-query tied depth reads
+       (`Primitive.stated` cannot see the found records), unit scaling of tied embeddings (refused). Exact treatment
+       needs stochastic source correlations, position-dependent variance and nonmatching coordinate maps.
        Remove opt-outs after exact execution is supported.
        Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
        and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose
@@ -822,15 +818,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor
        Programs limit, and MultiheadAttention averaged returned weights.
-       Stacks: nested stacks and stacks traced with more than one block are refused (supporting nested ones needs a
-       per-stack stream inside a repeated block). The check fails on input gradients for a fixed projection of a
-       float input (`x @ B`, HDiT's Fourier features). A stack buffer fetched before the stream input is refused.
-       Primitive traced functions (`autowrap_functions`) are bypassed when called as a module attribute and inlined
-       under Dynamo export (the `multiplier` marker no longer is). Structured user inits (eye, sinusoid, orthogonal) are
-       recorded as "normal" by their std and redrawn as Gaussians by `init_`: telling them apart needs a decision on
-       what is modelled. Rules carry no optimizer identity, so rules from `parameterize(d, ADAM)` executed with a Muon
-       descriptor are not refused. `parameterize` renders a derivation with `issues` (export and `lint` carry them).
-       Merged or split storage (grouped convolution) names no per-dim sizes: setup sizes it by `round(base * ratio)`.
+       Open in the frontend: nested stacks and stacks traced with more than one block (refused); input gradients of a
+       fixed projection of a float input (`x @ B`) fail the check; a stack buffer fetched before the stream input
+       (refused); `autowrap_functions` primitives called as a module attribute (bypassed) or under Dynamo export
+       (inlined); structured user inits (eye, sinusoid, orthogonal) are redrawn as Gaussians by `init_`; rules carry no
+       optimizer identity (ADAM rules under a Muon descriptor are not refused); `parameterize` renders a derivation
+       with `issues`. Setup's per-dim size check refuses stored dims that merge a scaling dim with others (a stored
+       reshape), as it cannot tell their sizes apart.
     4. **Rules as data, per-parameter exposure and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute

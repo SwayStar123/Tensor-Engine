@@ -53,7 +53,8 @@ def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base
     rules = parameterize(d, descriptor)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    opt = EngineOptimizer(chain_groups(param_groups(model, lr, base_eps), graph, kind, base_eps, precondition_every))
+    opt = EngineOptimizer(chain_groups(param_groups(model, lr, base_eps,
+                                                    base_betas=(0.9, 0.99)), graph, kind, base_eps, precondition_every))
     rng = np.random.default_rng(seed)
     warmup = max(1, steps // 20)
     base = [g["lr"] for g in opt.param_groups]

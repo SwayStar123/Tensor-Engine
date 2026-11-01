@@ -393,7 +393,7 @@ def test_a_stacked_tied_parameter_steps_each_member_in_the_max_of_its_uses_norms
     members = _gradients(2, 5)
     table = torch.nn.Parameter(torch.zeros(3, 2, 5, dtype=torch.double))
     (group,) = bridge_param_groups({"E": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12, optimizer=DUAL,
-                                   graph=graph)
+                                   graph=graph, base_betas=(0.9, 0.99))
     assert group["group_ndim"] == 1
     table.grad = torch.stack(members)
     EngineOptimizer([group], momentum=0.0).step()
@@ -506,7 +506,8 @@ def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimize
     torch.manual_seed(3)                               # before the model: its init draws from the global stream
     model = GraphModel(graph, d, rules, shape).double()
     tokens, targets = torch.randint(0, 64, (2, 6)), torch.randint(0, 64, (2, 6))
-    (group,) = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=optimizer) if g["name"].startswith("embed")]
+    (group,) = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99))
+                if g["name"].startswith("embed")]
     (p,) = group["params"]
     uses = [op for op in graph.ops if op.param is not None and op.param.name == "embed"]
     parts = []
@@ -549,7 +550,8 @@ def test_a_tied_matrix_stored_transposed_steps_transposed():
     for transposed in (False, True):
         table = torch.nn.Parameter(torch.zeros((64, 8) if transposed else (8, 64), dtype=torch.double))
         (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
-                                       optimizer=DUAL, graph=graph, transposed={"embed"} if transposed else ())
+                                       optimizer=DUAL, graph=graph, transposed={"embed"} if transposed else (),
+                                       base_betas=(0.9, 0.99))
         table.grad = grad.T.clone() if transposed else grad.clone()
         EngineOptimizer([group], momentum=0.0).step()
         steps.append(-table.detach() / group["lr"])
@@ -584,7 +586,7 @@ def test_a_score_bias_table_shared_by_two_layers_steps_in_its_one_norm():
     assert d.lazy() == {}
     table = torch.nn.Parameter(torch.zeros(4, 8, dtype=torch.double))
     (group,) = bridge_param_groups({"rel": table}, parameterize(d, DUAL), {"width": 1.0}, 1.0, 1e-12, optimizer=DUAL,
-                                   graph=graph)
+                                   graph=graph, base_betas=(0.9, 0.99))
     torch.manual_seed(7)
     table.grad = torch.randn_like(table)
     EngineOptimizer([group], momentum=0.0).step()
@@ -616,7 +618,8 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
     assert norm.kind == "columns" and [use.slice for use in norm.uses] == THIRDS
     rules = parameterize(derive_for(traced.graph, DUAL), DUAL)
     model = _Attention(16).double()
-    (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL)
+    (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL,
+                                               base_betas=(0.9, 0.99))
                 if g["name"] == "attn.in_proj_bias"]
     (bias,) = group["params"]
     torch.manual_seed(6)
@@ -671,7 +674,7 @@ def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, Shape(_TIED_BASE, {"width": float(ratio), "depth": 1.0},
                                                       {"stream": 2})).double()
-            optimizer = EngineOptimizer(param_groups(model, 1e-3, 1e-4, optimizer=DUAL))
+            optimizer = EngineOptimizer(param_groups(model, 1e-3, 1e-4, optimizer=DUAL, base_betas=(0.9, 0.99)))
             tokens, targets = torch.randint(0, 512, (1, 4)), torch.randint(0, 512, (1, 4))
             (before,), _ = model(tokens)
             loss_fn([before], targets).backward()

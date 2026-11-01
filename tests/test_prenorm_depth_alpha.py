@@ -32,7 +32,7 @@ def _reference_kappas():
     """Direct definition of the two coherence channels for a tiny fixed case."""
     model, x = build_case(0.5, 3, 3, 19)
     optimizer = EngineOptimizer(
-        param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM),
+        param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)),
         betas=(0.9, 0.99),
     )
 
@@ -135,7 +135,8 @@ def test_imposed_alpha_reaches_derived_and_executed_rules(alpha, lr_depth, eps_d
 
 def test_gained_experiment_uses_engine_groups_and_exact_split():
     model, _ = build_case(0.5, 64, 16, 0)
-    expected = {group["name"]: group for group in param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)}
+    expected = {group["name"]: group for group in param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM,
+                                                               base_betas=(0.9, 0.99))}
     executed = {group["name"]: group for group in _groups(model, 16, 0.5, "engine")}
     assert executed.keys() == expected.keys()
     for name in expected:

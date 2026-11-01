@@ -1027,7 +1027,8 @@ def test_traced_param_groups_step_each_member():
     t = _trace("sigmoid")
     model = MoE(32, 4)
     d = derive_for(t.graph, MUON)
-    groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON)
+    groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON,
+                            base_betas=(0.9, 0.99))
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
     assert by_name["router.weight"]["group_ndim"] == 0

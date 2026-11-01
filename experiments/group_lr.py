@@ -34,7 +34,7 @@ def train(task, traced, rules, width, lr, seed, multipliers):
     torch.manual_seed(seed)
     model = task.build(width).cuda()
     traced.init_(model, rules, {"width": width})
-    groups = traced.param_groups(model, rules, {"width": width}, lr, base_eps=1e-12)
+    groups = traced.param_groups(model, rules, {"width": width}, lr, base_eps=1e-12, base_betas=(0.9, 0.99))
     params = dict(model.named_parameters())
     for g in groups:
         g["lr"] *= multipliers.get(group_of(g["name"], params[g["name"]]), 1.0)

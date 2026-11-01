@@ -332,7 +332,8 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
                           {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
-                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01)
+                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01,
+                              base_betas=(0.9, 0.99))
     assert groups[0]["gradient_coupled_l2"] is True
 
 
@@ -382,7 +383,7 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         parameter = torch.nn.Parameter(effective.clone() / multiplier)
         parameter.grad = effective_grad.clone() * multiplier
         groups = param_groups({"W_h1": parameter}, {"W_h1": rule}, ratios, 0.01,
-                              optimizer=optimizer, graph=graph, base_weight_decay=0.1)
+                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99))
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 

@@ -84,7 +84,7 @@ def _gain_parameters(model: GraphModel) -> set[str]:
 
 
 def _groups(model: GraphModel, depth: int, alpha: float, arm: str) -> list[dict]:
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
     gains = _gain_parameters(model)
     for group in groups:
         if group["name"] in gains:
@@ -249,13 +249,13 @@ def _external_setup(
             "ln_f": 0.0,
             "W_out": 1 / (2 * n),
         }
-        groups = param_groups(model, 1.0, c * c / n, optimizer=ADAM)
+        groups = param_groups(model, 1.0, c * c / n, optimizer=ADAM, base_betas=(0.9, 0.99))
         for group in groups:
             base_name = group["name"].rsplit("__", 1)[0]
             group["lr"] = base_rates[base_name]
             group["eps"] = c * c / n if adam_eps is None else adam_eps
     else:
-        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
         if adam_eps is not None:
             for group in groups:
                 group["eps"] = adam_eps

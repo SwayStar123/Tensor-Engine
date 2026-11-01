@@ -442,7 +442,7 @@ def _tied_step(manifold, rows, cols, seed, **extra):
     generator = torch.Generator().manual_seed(seed)
     table = torch.nn.Parameter(torch.randn(rows, cols, generator=generator, **DOUBLE))
     (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
-                                   optimizer=assignment, graph=graph)
+                                   optimizer=assignment, graph=graph, base_betas=(0.9, 0.99))
     optimizer = EngineOptimizer([{**group, **extra}], momentum=0.0)
     w, steps, retract = table.detach().clone(), [], optimizer._retract
     table.grad = torch.randn(rows, cols, generator=generator, **DOUBLE)
@@ -544,7 +544,7 @@ def test_a_tied_matrix_whose_gradient_has_no_tangent_part_takes_a_zero_step(mani
     graph, assignment, rules = _tied_rules(manifold)
     table = torch.nn.Parameter(point())
     (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
-                                   optimizer=assignment, graph=graph)
+                                   optimizer=assignment, graph=graph, base_betas=(0.9, 0.99))
     optimizer = EngineOptimizer([group], momentum=0.0)
     w, steps, retract = table.detach().clone(), [], optimizer._retract
     table.grad = gradient(w)
@@ -581,7 +581,8 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
                   {"stream": 1})
     torch.manual_seed(3)
     model = GraphModel(graph, derivation, rules, shape).double()
-    (group,) = [x for x in param_groups(model, 0.02, 1e-8, optimizer=tangent) if x["name"].startswith("embed")]
+    (group,) = [x for x in param_groups(model, 0.02, 1e-8, optimizer=tangent, base_betas=(0.9, 0.99))
+                if x["name"].startswith("embed")]
     (p,) = group["params"]
     assert (group["step"], group["constraint"], group["lr"]) == ("tangent", "stiefel", 0.02 * 2.0)
     optimizer = EngineOptimizer([group], momentum=0.0)
@@ -646,7 +647,7 @@ def test_derived_tangent_muon_executes_on_stiefel_and_descends_at_first_order():
     def build():
         torch.manual_seed(0)
         model = GraphModel(graph, derivation, rules, Shape({d: 8 for d in graph.dims}, {"width": 2.0}, {})).double()
-        groups = param_groups(model, 0.02, 1e-8, optimizer=assignment)
+        groups = param_groups(model, 0.02, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
         assert {(g["step"], g["constraint"]) for g in groups} == {("tangent", "stiefel")}
         return model, EngineOptimizer(groups)
 

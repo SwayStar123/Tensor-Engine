@@ -138,7 +138,8 @@ from tensor_engine import validate
 model = MLP(16)
 scale = {"width": 16}
 traced.init_(model, rules, scale)
-groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_weight_decay=0.01)
+groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
+                             base_weight_decay=0.01)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
@@ -153,8 +154,8 @@ assert not failures, "\n".join(map(str, failures))
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
 The model must be built at `scale` (each parameter's sizes, each stack's depth), or setup refuses it. `param_groups`
-needs `base_eps` wherever a rule scales eps. The base init std is read from the trace's base build under a fixed seed,
-so `init_` is reproducible across processes.
+needs `base_betas` and, wherever a rule scales eps, `base_eps`. The base init std is read from the trace's base build under a fixed seed,
+so `init_` is reproducible across processes (only torch's CPU and CUDA RNGs are seeded, and restored after).
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
 Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); the derived rules are the
@@ -166,7 +167,7 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., numeric_scales=derivation.numeric_scales)` emits the same
+`tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales)` emits the same
 initialization, multipliers, numeric op constants, and parameter groups as standalone Python importing only torch.
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
@@ -182,7 +183,7 @@ def fit(width, base_lr):
     candidate = MLP(width)
     traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
-                                 base_weight_decay=base_weight_decay)
+                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay)
     traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
@@ -246,7 +247,8 @@ from tensor_engine.geometry import PRESETS
 
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
-groups = traced.param_groups(model, rules, {"width": 1024}, base_lr=1.0, base_eps=1e-8, optimizer=geometry.optimizer)
+groups = traced.param_groups(model, rules, {"width": 1024}, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
+                             optimizer=geometry.optimizer)
 opt = EngineOptimizer(groups, lr_free=True, anytime=True)
 ```
 

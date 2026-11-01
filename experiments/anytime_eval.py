@@ -70,7 +70,7 @@ def setup(width, depth, seed):
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
-    return model, param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer)
+    return model, param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
 
 
 def deep_transformer_modern():

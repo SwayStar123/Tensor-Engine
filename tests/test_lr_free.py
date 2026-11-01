@@ -28,7 +28,8 @@ def setup():
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
-    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)       # lrs are engine ratios
+    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer,
+                          base_betas=(0.9, 0.99))       # lrs are engine ratios
     return model, EngineOptimizer(groups, lr_free=True, r_eps=1e-2)
 
 
@@ -67,7 +68,8 @@ def test_lr_free_needs_sphere_parameters():
     model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
                                               {"width": 1.0, "depth": 1.0}, {"stream": 2}))
     with pytest.raises(ValueError, match="lr_free measures angles on sphere parameters; the optimizer has none"):
-        EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer), lr_free=True)
+        EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer,
+                                     base_betas=(0.9, 0.99)), lr_free=True)
 
 
 def test_lr_free_rejects_raw_sphere_steps():
@@ -80,7 +82,7 @@ def test_lr_free_rejects_raw_sphere_steps():
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
                                               {"width": 1.0, "depth": 1.0}, {"stream": 2}))
-    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
+    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
     assert any(g["sphere"] and g["step"] == "raw" for g in groups)
     with pytest.raises(ValueError, match="raw or tangent steps"):
         EngineOptimizer(groups, lr_free=True)
@@ -106,7 +108,7 @@ def _anytime_model():
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
-    return model, param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
+    return model, param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
 
 
 def test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half():
