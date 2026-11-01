@@ -88,9 +88,9 @@ STREAM_TRANSPORT_MOVING_FRAME = Claim(
                "Then the frame maps Ã_j = Q_(j+1)^T A_j Q_j (A_j = J h_j W_j) have one mean lam 1, and if "
                "lam != 0, for every real p > 1, E sup_(l<=m<=L) (|lam|^-(m-l) ||A_(m-1)...A_l Q_l||)^p <= "
                "(p/(p-1))^(2p) E (|lam|^-L ||A_(L-1)...A_0 Q_0||)^p. The hypotheses are jointly satisfiable by a "
-               "nontrivial block with Gaussian weights and lam > 0 (householder_block_transport: F, R not the "
-               "identity, frame maps the random scalars c(w_j); F linear in h, J = c(w) F's reflection, not its "
-               "derivative); that block is not the shipped one. Remaining "
+               "nontrivial block with Gaussian weights and 0 < lam < 1 (householder_block_transport: F, R not the "
+               "identity, frame maps the scalars c(w_j), below 1 almost surely; F linear in h, J = c(w) F's "
+               "reflection, not its derivative); that block is not the shipped one. Remaining "
                "to NORMALIZED_STREAM_TRANSPORT: the shipped block's O(E)-equivariance and sphere identity (tested, "
                "not proved), fixed h_0, stream eps > 0, the endpoint moment bound uniform in L, every trained point."),
     terms=(),

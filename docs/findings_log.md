@@ -191,7 +191,7 @@ over all L is 2.2e4; at L = 256 the per-block bounds are within 1.2–1.3× of m
 loose. Stream ε > 0: P(G^c) ≤ C_1 ε² and ε_0 ≈ 1.6–2.1e-6 over L ≥ 16, so the shipped 1e-12 meets the hypotheses for
 every L ≥ 16 at n ≥ 32 and at n = 16 truncated. Lean (`TensorEngine.StreamTransport`): Doob over intervals (every real
 p > 1); the moving frame on an abstract equivariant block model, its hypotheses only tested for the shipped block
-(jointly satisfiable, with λ > 0, by a nontrivial Householder block with random scalar frame maps, not the shipped
+(jointly satisfiable, with 0 < λ < 1, by a nontrivial Householder block with scalar frame maps, not the shipped
 block). Measured: the init sup is flat in L = 16–256; over n ≥ 128 a 20% drift in n is not excluded.
 Open: an expectation bound on G^c; ε of order one. `normalized_stream.md`, "Init transport".
 

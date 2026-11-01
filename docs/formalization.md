@@ -724,10 +724,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Φ(s_j, W_j) driven by states s_(j+1) = τ(s_j, W_j) keeps i.i.d. inputs i.i.d. when each Φ(s, ·) keeps their law.
   `BlockFrame`: on an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-transport item 1),
   the Ã_j satisfy those hypotheses, so Doob holds for the block transports (`stream_transport_moving_frame`).
-  `HouseholderBlock`: the hypotheses are jointly satisfiable, with λ > 0, by a nontrivial block (reflection in a Gaussian weight, random scalar frame maps;
-  `householder_block_transport`, `householder_block_nondegenerate`), equivariance proved there. Not
-  covered: that the shipped block meets the model (equivariance is tested; R is extended to antipodal pairs and
-  zero vectors, F to a zero pre-normalisation state; h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained
+  `HouseholderBlock`: the hypotheses are jointly satisfiable, with 0 < λ < 1, by a nontrivial block (reflection in a
+  Gaussian weight, scalar frame maps c(w_j) < 1 almost surely; `householder_block_transport`,
+  `householder_block_nondegenerate`), equivariance proved there. Not covered: that the shipped block meets the model
+  (equivariance is tested; R is extended to antipodal pairs and zero vectors, F to a zero pre-normalisation state;
+  h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m

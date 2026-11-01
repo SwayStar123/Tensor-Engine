@@ -1,5 +1,6 @@
 /- A nontrivial instance of the moving-frame theorem (`lintegral_sup_interval_block_transport_le`): its hypotheses are
-   jointly satisfiable by a block that is not the identity, with a nondegenerate weight law and random frame maps.
+   jointly satisfiable by a block that is not the identity, with a nondegenerate weight law and frame maps of mean in
+   (0, 1).
    Block `F h w` = the reflection of `h` in the hyperplane orthogonal to the Gaussian weight `w`, tangent map `J h w` =
    `c(w)` times that reflection (`c(w) = 1 / (1 + ‖w‖²)`, so `J` is not the derivative of `F`), frame rotation `R h h'`
    = the reflection taking `h` to `h'` on the sphere. Equivariance of this block is proved, not tested; it is not the
@@ -126,6 +127,12 @@ lemma tangentScale_le_one (w : E) : tangentScale w ≤ 1 := by
   rw [div_le_one (by positivity)]
   nlinarith [sq_nonneg ‖w‖]
 
+omit [InnerProductSpace ℝ E] in
+lemma tangentScale_lt_one {w : E} (hw : w ≠ 0) : tangentScale w < 1 := by
+  unfold tangentScale
+  rw [div_lt_one (by positivity)]
+  nlinarith [norm_pos_iff.2 hw]
+
 lemma tangentScale_unitary [CompleteSpace E] {U : E →L[ℝ] E} (hU : U ∈ unitary (E →L[ℝ] E)) (w : E) :
     tangentScale (U w) = tangentScale w := by
   simp [tangentScale, norm_map_of_mem_unitary hU]
@@ -168,11 +175,12 @@ noncomputable abbrev householderState (e : E) (r : ℝ) : ℕ → (ℕ → E) �
 /-- **A nontrivial instance of the moving-frame theorem.** Gaussian weights `w_j ~ N(0, 1_E)` i.i.d., block
 `F h w = H_w h`, tangent map `J h w = c(w) H_w`, frame rotation `R h h' = H_(h - h')` (`H_v` the reflection in `v^⊥`,
 `c(w) = 1 / (1 + ‖w‖²)`), the state started at `r e` with the identity frame, `e ≠ 0` and `e^⊥ ≠ 0`. Every hypothesis of
-`lintegral_sup_interval_block_transport_le` holds, and the mean `lam` of the frame maps is positive, so the interval Doob
-bound applies. Here the frame map is almost surely `c(w_j) 1` (`R H_w = 1` off a null set): random, not constant, but
-scalar, and `F` is linear in `h` so `J` does not depend on the state. Not the shipped block. -/
+`lintegral_sup_interval_block_transport_le` holds, and the mean `lam` of the frame maps is in `(0, 1)`, so the interval
+Doob bound applies with a normalisation `|lam|^-(m-l)` that grows. Here the frame map is almost surely `c(w_j) 1`
+(`R H_w = 1` off a null set), with `c(w_j) < 1` almost surely: scalar, and `F` is linear in `h` so `J` does not depend
+on the state. Not the shipped block. -/
 theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠ 0) (hV : ∃ x, x ≠ 0 ∧ inner ℝ e x = 0) :
-    ∃ lam : ℝ, 0 < lam ∧ (∀ j, ∫ ω, frameMap (fun i => tangentScale (ω i) • householder (ω i))
+    ∃ lam : ℝ, 0 < lam ∧ lam < 1 ∧ (∀ j, ∫ ω, frameMap (fun i => tangentScale (ω i) • householder (ω i))
         (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) j ∂(gaussianWeights E) =
           lam • 1) ∧
       ∀ p : ℝ, 1 < p → ∀ L : ℕ,
@@ -246,22 +254,45 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
     simp only [smul_apply, one_apply_eq_self] at this
     have hx' : (⟨x, hxV⟩ : (ℝ ∙ e)ᗮ) ≠ 0 := fun h => hx0 (by simpa using congrArg Subtype.val h)
     exact (smul_left_injective ℝ hx' this).symm
+  have hint : Integrable (fun ω : ℕ → E => tangentScale (ω 0)) (gaussianWeights E) :=
+    Integrable.of_bound (measurable_tangentScale.comp (hW 0)).aestronglyMeasurable 1
+      (ae_of_all _ fun ω => by
+        rw [Real.norm_eq_abs, abs_of_pos (tangentScale_pos _)]
+        exact tangentScale_le_one _)
   have hpos : 0 < lam := by
     rw [hlam]
-    refine (integral_pos_iff_support_of_nonneg (fun ω => (tangentScale_pos _).le)
-      (Integrable.of_bound (measurable_tangentScale.comp (hW 0)).aestronglyMeasurable 1
-        (ae_of_all _ fun ω => by
-          rw [Real.norm_eq_abs, abs_of_pos (tangentScale_pos _)]
-          exact tangentScale_le_one _))).2 ?_
+    refine (integral_pos_iff_support_of_nonneg (fun ω => (tangentScale_pos _).le) hint).2 ?_
     rw [show Function.support (fun ω : ℕ → E => tangentScale (ω 0)) = Set.univ from
       Set.eq_univ_of_forall fun ω => (tangentScale_pos _).ne', measure_univ]
     exact one_pos
-  exact ⟨lam, hpos, hmean, fun p hp L => hdoob hpos.ne' p hp L⟩
+  -- `c(w_0) < 1` wherever `w_0 ≠ 0`, which holds almost surely, so `E (1 - c(w_0)) > 0`
+  have hlt : lam < 1 := by
+    have hae1 : ∀ᵐ ω ∂(gaussianWeights E), tangentScale (ω 0) < 1 := by
+      filter_upwards [hae] with ω hω
+      exact tangentScale_lt_one fun h => hω (by simp [h])
+    have hf : 0 < ∫ ω, (1 - tangentScale (ω 0)) ∂(gaussianWeights E) := by
+      refine (integral_pos_iff_support_of_nonneg (fun ω => sub_nonneg.2 (tangentScale_le_one _))
+        ((integrable_const 1).sub hint)).2 ?_
+      have hu : Function.support (fun ω : ℕ → E => 1 - tangentScale (ω 0)) ∪ {ω | ¬tangentScale (ω 0) < 1} =
+          Set.univ :=
+        Set.eq_univ_of_forall fun ω => by
+          by_cases h : tangentScale (ω 0) < 1
+          · exact Or.inl (sub_ne_zero.2 (ne_of_gt h))
+          · exact Or.inr h
+      have := measure_union_le (μ := gaussianWeights E) (Function.support fun ω : ℕ → E => 1 - tangentScale (ω 0))
+        {ω | ¬tangentScale (ω 0) < 1}
+      rw [hu, measure_univ, ae_iff.1 hae1, add_zero] at this
+      exact one_pos.trans_le this
+    rw [integral_sub (integrable_const 1) hint, integral_const] at hf
+    rw [hlam]
+    simp at hf
+    linarith
+  exact ⟨lam, hpos, hlt, hmean, fun p hp L => hdoob hpos.ne' p hp L⟩
 
 omit [CompleteSpace E] in
 /-- The instance is not degenerate: for `w ≠ 0` the block moves `w` (`F w w = -w ≠ w`), the reflection in the tangent
 map and the frame rotation `R w (F w w) = H_(2 w)` are not the identity, the tangent scale takes different values at `0`
-and `w` (the frame maps are not constant), and the weight law has positive variance along `w`. -/
+and `w` (it is not a constant function), and the weight law has positive variance along `w`. -/
 theorem householder_block_nondegenerate {w : E} (hw : w ≠ 0) :
     householder w w ≠ w ∧ householder w ≠ 1 ∧ householder (w - householder w w) ≠ 1 ∧
       tangentScale w ≠ tangentScale (0 : E) ∧ 0 < variance (innerSL ℝ w) (stdGaussian E) := by
