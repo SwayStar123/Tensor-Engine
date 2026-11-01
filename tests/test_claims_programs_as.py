@@ -1,7 +1,8 @@
 """Area ProgramsAS (tensor_engine/claims/programs_as.py): the rate behind the almost-sure Tensor Program claims.
 `netsor_general_master_as`: the fourth central moment of a test average of the transposed-and-reused NETSOR⊤ program
 decays like n^-2, which gives P(bad event) = O(n^-2) by Markov (the second moment, n^-1, gives only Chebyshev's
-O(n^-1)); limit from the Z recursion. `netsor_mlp_tanh_logistic_as`:
+O(n^-1)); limit from the Z recursion. `netsor_moment_master_stable_as` / `netsor_mlp_sgd_step_free_as`: the same
+rate with NO rank hypothesis, checked on the degenerate one-step MLP (squared loss, target 0). `netsor_mlp_tanh_logistic_as`:
 the executed tanh/logistic network's output after one μP SGD step approaches the limit at the n^-1/2 scale along one
 sequence of widths drawn independently per width (Yang's product coupling).
 """
@@ -13,7 +14,8 @@ import torch
 
 from tensor_engine import torch_ops
 
-from .test_claims_programs import D, XBAR, _limit_g, _limit_m, _mlp_forward, _mlp_sgd_step, _prog_mlp, _run_g, _stats_g
+from .test_claims_programs import (D, XBAR, _limit_deg, _limit_g, _limit_m, _mlp_forward, _mlp_sgd_step, _prog_mlp,
+                                   _run_g, _run_m, _stats_g, _stats_mlp)
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -68,6 +70,78 @@ def test_fourth_moment_decays_like_n_minus_two(deviations):
               f"CI [{lo2:.3f}, {hi2:.3f}]")
         assert lo4 <= -2 <= hi4 and hi4 < -1, (j, s4, lo4, hi4)
         assert lo2 <= -1 <= hi2 and lo2 > -2, (j, s2, lo2, hi2)
+
+
+# ----- netsor_moment_master_stable_as: the rate with no rank hypothesis, on a degenerate program -----------------------
+#
+# The one-step MLP with the squared loss and target 0 (ℓ'(f) = f): the limit output is f*_0 = 0, so the limit input of
+# the first transposed use of W, δh2 = ℓ'(m4) v act'(h2), is 0 and the limit pivot of that use is 0, while the empirical
+# pivot |m4| ‖v act'(h2)‖_n is nonzero: in-probability rank stability fails, and the O(n^-2) rate must hold without it.
+
+DEG_STATS = {0: "output f = m4", 2: "m6 = <x1, x̄1'>_n", 3: "output after the step m7", 6: "avg g6 g3", 7: "avg g6²"}
+
+
+@pytest.fixture(scope="module")
+def degenerate():
+    """Limit (`_limit_deg`: the Z recursion with the zero pivot read as 0 and m*_4 = 0 exactly, as a moment that is 0 in
+    the limit must be; Monte Carlo over ξ, 4e5 antithetic samples, never a large-n run), m*_4 as the recursion itself
+    gives it (Monte Carlo, to be checked against 0), per-width deviations of the degenerate program's statistics
+    from it, and its empirical pivots |m4| ‖v act'(h2)‖_n (the instruction's input x⁵ = ℓ'(m4) v act'(h2) has pivot ‖x⁵‖_n)."""
+    prog = _prog_mlp(dl_override=lambda f: f)
+    L, z, m = _limit_deg(prog, exact_m={4: 0.0}, samples=400_000, with_m=True)
+    m4_free = _limit_deg(prog, samples=400_000, with_m=True)[2][4]
+    targets = np.array(_stats_mlp(z, m, np))[list(DEG_STATS)]
+    devs, pivots = [], []
+    for width in WIDTHS:
+        gen = torch.Generator().manual_seed(2000 + width)
+        runs = [_run_m(prog, width, gen) for _ in range(SEEDS)]
+        devs.append(np.array([_stats_mlp(g, mm, torch) for g, mm in runs])[:, list(DEG_STATS)] - targets)
+        pivots.append([float(torch.sqrt(((mm[4] * g[2] * (1 - torch.tanh(g[3]) ** 2)) ** 2).mean())) for g, mm in runs])
+    return dict(L=L, z=z, m=m, m4_free=m4_free, dev=np.array(devs), pivots=np.array(pivots))
+
+
+def test_the_program_is_degenerate_at_the_operating_point(degenerate):
+    """(a) The limit pivot of the first transposed use of W is 0 although the empirical pivot is nonzero.
+    Limit: the Z recursion gives m*_4 = E v act(Z3) within Monte Carlo error of 0 (so ℓ'(m*_4) = m*_4 = 0), and the
+    input x⁵ ≡ 0, so L*_55 = 0 and the limit row of Wᵀ is zero; the
+    nondegenerate logistic loss has a positive L*_55 (contrast, same code). Empirical: the pivot is positive in
+    all runs of every width, and √n · pivot is constant in n, equal to the value theory predicts: given U, W the
+    output m4 = (1/n) Σ v_i tanh(h2_i) is N(0, ‖tanh h2‖²_n / n) exactly, so E √n |m4| ‖v act'(h2)‖_n →
+    √(2/π) (E tanh²Z3)^(1/2) (E (Z2 act'(Z3))²)^(1/2), computed from the limit row map: the pivot is Θ(n^-1/2),
+    nonzero at every n."""
+    L, z, m, piv = degenerate["L"], degenerate["z"], degenerate["m"], degenerate["pivots"]
+    samples, m4_free = 400_000, degenerate["m4_free"]
+    se4 = math.sqrt(np.mean(np.tanh(z[3]) ** 2 * z[2] ** 2) / samples)
+    assert abs(m4_free) < 4 * se4, (m4_free, se4)                           # f*_0 = 0 (4 se: two-sided 6e-5)
+    assert m[4] == 0.0 and L[5, 5] == 0.0 and L[3, 3] > 0.3
+    logistic_L55 = _limit_deg(_prog_mlp(), samples=samples)[0][5, 5]
+    assert logistic_L55 > 0.1, logistic_L55                                  # the same code reads a positive pivot
+    assert np.all(piv > 0)
+    scaled = piv * np.sqrt(WIDTHS)[:, None]
+    predicted = (math.sqrt(2 / math.pi) * math.sqrt(np.mean(np.tanh(z[3]) ** 2))
+                 * math.sqrt(np.mean((z[2] * (1 - np.tanh(z[3]) ** 2)) ** 2)))
+    mean, se = scaled.mean(axis=1), scaled.std(axis=1, ddof=1) / math.sqrt(SEEDS)
+    print(f"limit pivot L*_55 {L[5, 5]} (logistic {logistic_L55:.3f}); m*_4 MC {m4_free:.1e} (se {se4:.1e}); "
+          f"min empirical pivot {piv.min():.1e}; sqrt(n) pivot {np.round(mean, 3)} (se {np.round(se, 3)}), "
+          f"predicted {predicted:.3f}")
+    # finite-n bias of the limit row map: widths >= 128; 4 se with 3 widths: family-wise error 2e-4
+    assert np.all(np.abs(mean[2:] - predicted) < 4 * se[2:]), (mean, se, predicted)
+
+
+def test_degenerate_fourth_moment_decays_like_n_minus_two(degenerate):
+    """(b) Without any rank hypothesis the fourth central moment of the output (before and after the step), of the
+    moment m6 and of the degree-1 averages avg g6 g3, avg g6² decays like n^-2: slope consistent with -2 and its
+    interval excludes -1 (what Chebyshev's second-moment rate gives). The limits are the limit object's. Power
+    control: the same deviations inflated by (n/32)^(1/4) (fourth moment ∝ n^-1) must give an interval that excludes
+    -2. LEVEL as above: 5 statistics, family-wise error 0.5% per family."""
+    dev = degenerate["dev"]
+    for j, name in enumerate(DEG_STATS.values()):
+        s4, (lo4, hi4) = _slope_ci(dev[:, :, j], 4)
+        print(f"{name}: slope of E dev^4 {s4:.3f} CI [{lo4:.3f}, {hi4:.3f}]")
+        assert lo4 <= -2 <= hi4 and hi4 < -1, (name, s4, lo4, hi4)
+        slow = dev[:, :, j] * (np.array(WIDTHS) / WIDTHS[0])[:, None] ** 0.25
+        s_slow, (lo_slow, hi_slow) = _slope_ci(slow, 4)
+        assert not lo_slow <= -2 <= hi_slow and abs(s_slow + 1) < 0.4, (name, s_slow, lo_slow, hi_slow)
 
 
 # ----- netsor_mlp_tanh_logistic_as: the executed output along a sequence of widths --------------------------------------
