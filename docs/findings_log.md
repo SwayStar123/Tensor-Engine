@@ -45,21 +45,6 @@ nonzero constant token shared across sequences). Other primitives with the same 
 P0.7.6 item 5, including sinks (their rows are the constant-slot law now; `sink_softmax` still excludes first steps for
 the joint per-key attention-mass moments and the sink logit's own gradient law).
 
-## 2026-10-29 — Attention's first-step statistics hold for single-part fixed masks
-
-The score-row law (`softmax.ScoreRows`) and the value transport (`attend`) read each query row's visible keys (entry
-2026-10-23); they now take the visible-key matrix (queries x keys, top-left aligned) of any single-part fixed mask
-(`keymask.Visibility`), each operand on its own position extent, and a key no query sees gets exactly zero. Executed
-(width 8, batch 4, Adam, i.i.d. and skewed targets, three disjoint 1800-seed blocks each passing alone;
-`tests/test_attention_mask_signals.py`), rectangular causal (4 x 6, 6 x 4), unequal-length unmasked (4 x 6) and sliding
-windows (3 over T = 8, 4 x 6, 6 x 4) meet the square cases' budgets for covariances, loss kernels, RMS and step
-coherence, with the square cases' gaps (W_q's RMS 0.80-0.85 of the executed; its skewed between-sequence part). The
-prediction with the mask's structure ignored fails every covariance and loss-kernel comparison, but not all RMS (2 of 18
-cells) and coherence ones (11 of 30, all of window3_T8's): there those checks cannot tell the mask apart. With top-left
-alignment the masked keys > queries cases are square plus never-visible keys; bottom-right alignment (KV cache) is not
-expressible. Square causal T = 16 degrades as recorded and is pinned: W_q / W_v RMS 0.764 / 0.777, W_v's skewed
-between-sequence kernel 22% off.
-
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 
 A step of negative gradient degree (Shampoo2: -1) is sized at the training scale but largest at a smaller gradient: it
@@ -198,6 +183,21 @@ duration grows. Measured (engine MLP, bf16 weights, 3 seeds): one-step factor ma
 steps. bf16 `.grad` accumulation: identical micro-batches stall exactly at `constant_level` (after 1/u-2/u); noisy
 ones are dithered, so the stall sits near M ~ 1/(uρ) (ρ the micro-batch |μ|/σ): -0.15% at K = 256, -6.8% at 1024 for
 ρ ≈ 0.33 (mean-field `accumulation_path` -5.8%). `experiments/compounding_bias.py`.
+
+## 2026-10-29 — Attention's first-step statistics hold for single-part fixed masks
+
+The score-row law (`softmax.ScoreRows`) and the value transport (`attend`) read each query row's visible keys (entry
+2026-10-23); they now take the visible-key matrix (queries x keys, top-left aligned) of any single-part fixed mask
+(`keymask.Visibility`), each operand on its own position extent, and a key no query sees gets exactly zero. Executed
+(width 8, batch 4, Adam, i.i.d. and skewed targets, three disjoint 1800-seed blocks each passing alone;
+`tests/test_attention_mask_signals.py`), rectangular causal (4 x 6, 6 x 4), unequal-length unmasked (4 x 6) and sliding
+windows (3 over T = 8, 4 x 6, 6 x 4) meet the square cases' budgets for covariances, loss kernels, RMS and step
+coherence, with the square cases' gaps (W_q's RMS 0.80-0.85 of the executed; its skewed between-sequence part). The
+prediction with the mask's structure ignored fails every covariance and loss-kernel comparison, but not all RMS (2 of 18
+cells) and coherence ones (11 of 30, all of window3_T8's): there those checks cannot tell the mask apart. With top-left
+alignment the masked keys > queries cases are square plus never-visible keys; bottom-right alignment (KV cache) is not
+expressible. Square causal T = 16 degrades as recorded and is pinned: W_q / W_v RMS 0.764 / 0.777, W_v's skewed
+between-sequence kernel 22% off.
 
 ## 2026-10-29 — The release protocol's seed power: 3 seeds fail gate 2.1 by noise once r ≳ 0.75
 

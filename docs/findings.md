@@ -433,7 +433,6 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The score-row law is exact under its tables, key-centred, and covers zero positions](findings_log.md#2026-10-31--the-score-row-law-is-exact-under-its-tables-key-centred-and-covers-zero-positions)
-- [Attention's first-step statistics hold for single-part fixed masks](findings_log.md#2026-10-29--attentions-first-step-statistics-hold-for-single-part-fixed-masks)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
 - [The backward reading rests on independence wherever W0^T g is read; the trained theorems bound the evaluation](findings_log.md#2026-10-30--the-backward-reading-rests-on-independence-wherever-w0t-g-is-read-the-trained-theorems-bound-the-evaluation)
@@ -445,6 +444,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [The seeded escape extends to block Jacobians; a positive curvature block lets decay hold the saddle](findings_log.md#2026-10-30--the-seeded-escape-extends-to-block-jacobians-a-positive-curvature-block-lets-decay-hold-the-saddle)
 - [Quantisation bias leaves a residual deviation, not an instability](findings_log.md#2026-10-30--quantisation-bias-leaves-a-residual-deviation-not-an-instability)
 - [Round-to-nearest biases structured steps by round(r)/r; noise dithers the accumulation stall](findings_log.md#2026-10-30--round-to-nearest-biases-structured-steps-by-roundrr-noise-dithers-the-accumulation-stall)
+- [Attention's first-step statistics hold for single-part fixed masks](findings_log.md#2026-10-29--attentions-first-step-statistics-hold-for-single-part-fixed-masks)
 - [The release protocol's seed power: 3 seeds fail gate 2.1 by noise once r ≳ 0.75](findings_log.md#2026-10-29--the-release-protocols-seed-power-3-seeds-fail-gate-21-by-noise-once-r--075)
 - [Width tames bf16 rounding divergence at the seed-null scale; reordered fp32 escapes by rare events](findings_log.md#2026-10-29--width-tames-bf16-rounding-divergence-at-the-seed-null-scale-reordered-fp32-escapes-by-rare-events)
 - [Low-precision Adam v is biased high, not low, in bf16 minibatch training](findings_log.md#2026-10-29--low-precision-adam-v-is-biased-high-not-low-in-bf16-minibatch-training)
