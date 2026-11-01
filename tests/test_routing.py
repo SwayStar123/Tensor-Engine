@@ -29,12 +29,13 @@ from scipy.stats import binom
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
+from tensor_engine.assumptions import ROUTED_SIGN_COHERENCE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.linear import POSITIONS, ROUTED_SIGN_COHERENCE
+from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, MOE_BASE, SPREAD_ROUTING, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops

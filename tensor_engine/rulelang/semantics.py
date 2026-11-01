@@ -298,7 +298,7 @@ def _eval_UpdateGains(node, env) -> list:
 
 def _eval_OnTestedInput(node, env) -> list:
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
-    read_under(*rules.tested_use_stated(how, positions, fan_in))
+    read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
     return rules.update_gains(fan_in, fan_out, how, positions, rank)
 
 
@@ -357,9 +357,18 @@ def evaluate(node: Expr, env) -> list:
 
 # ----- the four rules (`Primitive.forward` / `delta` / `backward` / `param_activation`) ----------------------------
 
+def _op_env(op):
+    return _Env(None, "", op, [], [], None, None, None, lambda: None, lambda: None)
+
+
 def quantity(e: Expr, op):
     """The one term of an expression of the op alone (its sizes and attributes), outside any rule."""
-    return _one(evaluate(e, _Env(None, "", op, [], [], None, None, None, lambda: None, lambda: None)), "quantity")
+    return _one(evaluate(e, _op_env(op)), "quantity")
+
+
+def condition(c: Cond, op) -> bool:
+    """Whether a condition of the op alone holds, outside any rule."""
+    return holds(c, _op_env(op))
 
 
 class _Recorder:

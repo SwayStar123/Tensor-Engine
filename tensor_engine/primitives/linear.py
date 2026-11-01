@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT, Stated
+from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
@@ -29,12 +29,16 @@ FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _US
 # (claims.ROUTED_EFFECTIVE_POSITIONS); the group without its support raises (`vocabulary._support_over_size`), so the
 # dense branch is a plain use
 DENSE_POSITIONS = Else(Attr("positions"), ONE_)
+ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
 POSITIONS = Else(Attr("action_positions"),
-                 If(And(present_(Var("support_over_size")), present_(Attr("support"))),
+                 If(ROUTED_MEMBER,
                     MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
                                 members=Var("support_over_size"))),
                     DENSE_POSITIONS))
 BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # declared P_eff of the transposed action
+# whether `POSITIONS` / `BACKWARD_POSITIONS` read a routed member's M (no declared P_eff in its place)
+READS_M = And(Absent(Attr("action_positions")), ROUTED_MEMBER)
+BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
 GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK)
 GROWN_ACTS = And(present_(GROWN), Or(str_eq(Str("gradient_scale"), "training"), Absent(SIGMA)))
 
@@ -50,7 +54,7 @@ def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) 
 
 def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
     """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment)."""
-    gains = OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK))
+    gains = OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK), BACKWARD_READS_M)
     return Under((BACKWARD_ALIGNMENT,), gains, fan_out)
 
 
@@ -98,12 +102,6 @@ def executes_plain_linear(op) -> bool:
     return op.kind == Linear.kind and op.attrs.get("kernel") is None and "embedding" not in op.attrs
 
 
-ROUTED_SIGN_COHERENCE = Stated(
-    "routed sign coherence",
-    "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
-    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
-
 def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
     attrs = op.attrs.get("spatial")
@@ -137,10 +135,8 @@ class Linear(Primitive):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
         if assumptions is not None:
-            tested = rules.tested_use_stated(rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op),
-                                             read_fans(op)[0])
-            # a routed member's coherence over its positions: the P_eff the same sum over the fan-in reads
-            update = tested + ((ROUTED_SIGN_COHERENCE,) if tested and "support_over" in op.attrs else ())
+            update = rules.tested_use_stated(rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op),
+                                             read_fans(op)[0], semantics.condition(READS_M, op))
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)

@@ -402,6 +402,12 @@ TESTED_USE_NONCANCELLATION = Stated(
     "alone do not imply it.",
 )
 
+ROUTED_SIGN_COHERENCE = Stated(
+    "routed sign coherence",
+    "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
+    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
+    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",
     "For a data-dependent selection or weighted sum (including a delta-rule read's signed recurrent scores), the "

@@ -224,8 +224,9 @@ class Under(Expr):
 @dataclass(frozen=True, eq=False)
 class OnTestedInput(Expr):
     """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
-    (`rules.tested_use_stated`). Lean reads ``e``."""
+    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Lean reads ``e``."""
     e: Expr
+    routed: Cond | None = None
 
     def __post_init__(self):
         if not isinstance(self.e, UpdateGains):
