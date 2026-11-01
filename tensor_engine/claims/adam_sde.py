@@ -2,8 +2,9 @@
 for general weight rows a, c (so the bias-corrected EMA rows of any β schedule are covered): Gaussian, except the
 centring and cross-covariance claims, which need a sign-symmetric law (task 47; `docs/research/adam_sde_theorem.md`).
 `sde.schedule` reads them through `Transform.centring_claims` / `response_claims` / `response_scope` (`Innovations`),
-for constant betas and a frozen parameter (`adam_sde_executed_tie`); the denominator moments, the window bound and
-`adam_sde_ema_rho` are not yet read. Lean: statements in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean`
+for constant betas and a frozen parameter (`adam_sde_executed_tie`); the denominator moments, the window bound,
+`adam_sde_ema_rho` and the β-free response (`neg_moment`, `linear_response_uniform`, `ema_linear_response`) are not yet
+read. Lean: statements in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean`
 (helpers in `Proofs/AdamSde/`)."""
 from __future__ import annotations
 
@@ -269,7 +270,7 @@ ADAM_SDE_LINEAR_RESPONSE = Claim(
     statement=("For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: "
                "|E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √V and "
                "|u''| ≤ (2 + 4Λ)/e²). Λ_t of the shipped EMA rows is bounded in t exactly when β1² < β2 "
-               "(`adam_sde_ema_lambda`); the β-free constant needs E V^{-1} < ∞ (Lemma N), not formalized."),
+               "(`adam_sde_ema_lambda`); the β-free constant is adam_sde_linear_response_uniform."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),""" + IID_GAUSSIAN + """ 0 < e →
@@ -281,9 +282,77 @@ ADAM_SDE_LINEAR_RESPONSE = Claim(
 """,
 )
 
+ADAM_SDE_NEG_MOMENT = Claim(
+    name="adam_sde_neg_moment",
+    used_by="not yet consumed by the engine; the denominator input of adam_sde_linear_response_uniform",
+    statement=("For iid N(0, 1) innovations, a row c ≥ 0 with at least m ≥ 3 weights c_k ≥ c_* > 0, and any r: "
+               "V = Σ c (r + ξ)² has 1/V integrable and E[1/V] ≤ 1/((m − 2) c_*) (1/V = ∫_0^∞ e^{−λV} dλ, Tonelli, "
+               "E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ). "
+               "The bound uses only the m largest weights: for the EMA it needs a block of ≍ 1/(1 − β2) weights "
+               "within a factor e of each other (adam_sde_ema_linear_response)."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m : ℕ),""" + IID_GAUSSIAN + """
+  (∀ k, 0 ≤ c k) → 0 < cs → 3 ≤ m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
+  let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
+  Integrable (fun ω => 1 / V ω) ∧ ∫ ω, 1 / V ω ≤ 1 / (((m : ℝ) - 2) * cs)
+""",
+)
+
+ADAM_SDE_LINEAR_RESPONSE_UNIFORM = Claim(
+    name="adam_sde_linear_response_uniform",
+    used_by="not yet consumed by the engine; the β-free form of adam_sde_linear_response",
+    statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and "
+               "E[1/V(s)] ≤ K (1/V(s) integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1, K > 0: "
+               "|E u(r) − J r| ≤ max((1 + 2√(2K))/e², 3/e) r² for every r. No Λ = √(Σ a²/c): along the line the "
+               "pathwise |u''| ≤ (2 + 4|m|/√V)/e², Tonelli moves E inside the Taylor integral, and AM–GM gives "
+               "E|m|/√V ≤ √(E m² · E[1/V]) ≤ √(2K); |r| > 1 is the crude |E u| + |J r| ≤ (1 + 2|r|)/e. The 1/e² "
+               "factor is the same as in adam_sde_linear_response (large at the shipped e = ε/s)."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K : ℝ),""" + IID_GAUSSIAN + """ 0 < e →
+  (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → 0 < K →
+  (∀ s, |s| ≤ 1 → Integrable (fun ω => 1 / ∑ k, c k * (s + ξ k ω) ^ 2) ∧
+    ∫ ω, 1 / ∑ k, c k * (s + ξ k ω) ^ 2 ≤ K) →
+  let u : ℝ → Ω → ℝ := fun r ω =>
+    (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
+  let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
+  ∀ r, |(∫ ω, u r ω) - J * r| ≤ max ((1 + 2 * Real.sqrt (2 * K)) / e ^ 2) (3 / e) * r ^ 2
+""",
+)
+
+ADAM_SDE_EMA_LINEAR_RESPONSE = Claim(
+    name="adam_sde_ema_linear_response",
+    used_by=("not yet consumed by the engine; the uniform-in-K remainder that adam_sde_limit_lr takes as a "
+             "hypothesis for steps t ≥ 3"),
+    statement=("For the shipped bias-corrected rows (as in adam_sde_executed_tie) at step t + 1 ≥ 3 of a window of K "
+               "steps, iid N(0, 1) innovations ξ_1, ξ_2, …, any β1 ∈ [0, 1), β2 ∈ [β_min, 1) with β_min > 0 and "
+               "e > 0: E[1/V(r)] ≤ K_V = 3 e^{1/β_min}/β_min² for every r (adam_sde_neg_moment on the j + 2 newest "
+               "weights, j = min(t − 1, ⌊1/(1 − β2)⌋)), and |E u(r) − J r| ≤ max((1 + 2√(2K_V))/e², 3/e) r² for "
+               "every r: uniform in t, K and β1, and bounded as β2 → 1 (K_V → 3e), unlike Λ_t "
+               "(adam_sde_ema_lambda). K_V blows up as β_min → 0 (the paper's Lemma N has β2^{-3}); steps 1, 2 "
+               "are not covered."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 bmin e : ℝ) (t : Fin K),
+  iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
+  0 ≤ b1 → b1 < 1 → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e → 2 ≤ (t : ℕ) →
+  let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+  let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+  let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
+  (∀ r, Integrable (fun ω => 1 / ∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) ∧
+    ∫ ω, 1 / ∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2 ≤ KV) ∧
+  ∀ r, |(∫ ω, (∑ k, a k * (r + ξ ((k : ℕ) + 1) ω)) /
+        (Real.sqrt (∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) -
+      (∑ k, a k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c l * ξ ((l : ℕ) + 1) ω ^ 2) + e)) * r|
+    ≤ max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e) * r ^ 2
+""",
+)
+
 CLAIMS = (ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
           ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_DENOMINATOR_SECOND_MOMENT,
           ADAM_SDE_DENOMINATOR_FOURTH_MOMENT, ADAM_SDE_DENOMINATOR_WINDOW, ADAM_SDE_INTEGRATED_COVARIANCE,
-          ADAM_SDE_EXECUTED_TIE, ADAM_SDE_EMA_RHO, ADAM_SDE_EMA_LAMBDA, ADAM_SDE_VAR_M_LOWER)
+          ADAM_SDE_EXECUTED_TIE, ADAM_SDE_EMA_RHO, ADAM_SDE_EMA_LAMBDA, ADAM_SDE_VAR_M_LOWER, ADAM_SDE_NEG_MOMENT,
+          ADAM_SDE_LINEAR_RESPONSE_UNIFORM, ADAM_SDE_EMA_LINEAR_RESPONSE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

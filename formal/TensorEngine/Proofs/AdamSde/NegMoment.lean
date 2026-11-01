@@ -1,4 +1,4 @@
-/- The negative moment of the Adam denominator (`claims/adam_sde.py`): for V = Σ_k c_k (x_k + τ)² under iid N(0, 1)
+/- The negative moment of the Adam denominator (`claims/adam_sde.py`): for V = Σ_k c_k (τ + x_k)² under iid N(0, 1)
    and m ≥ 3 weights c_k ≥ c_* > 0, E[1/V] ≤ 1/((m − 2) c_*), at every shift τ. Route: 1/V = ∫_0^∞ e^{−λV} dλ
    (Tonelli), E e^{−λ c (ξ + τ)²} ≤ (1 + 2λc)^{−1/2} (completing the square), the product over the m large weights,
    and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ = 1/((m − 2) c_*). -/
@@ -64,29 +64,29 @@ lemma lintegral_rpow_neg {c p : ℝ} (hc : 0 < c) (hp : 1 < p) :
   congr 1
   simp only [mul_zero, zero_mul, add_zero, Real.one_rpow, zero_sub, neg_div, neg_neg]
 
-/-- E e^{−a (ξ + τ)²} ≤ (1 + 2a)^{−1/2} for a ≥ 0: completing the square, the integrand against the N(0, 1) density
+/-- E e^{−a (τ + ξ)²} ≤ (1 + 2a)^{−1/2} for a ≥ 0: completing the square, the integrand against the N(0, 1) density
     is at most e^{−b (y + h)²}/√(2π) with b = a + 1/2, h = aτ/b. -/
 lemma integral_exp_shift_le {a : ℝ} (ha : 0 ≤ a) (τ : ℝ) :
-    ∫ y, Real.exp (-(a * (y + τ) ^ 2)) ∂N1 ≤ (1 + 2 * a) ^ (-(1 / 2 : ℝ)) := by
+    ∫ y, Real.exp (-(a * (τ + y) ^ 2)) ∂N1 ≤ (1 + 2 * a) ^ (-(1 / 2 : ℝ)) := by
   set b := a + 1 / 2
   have hb : 0 < b := by positivity
   set h := a * τ / b
   have hsq : -(a * τ ^ 2) / (2 * b) ≤ 0 := div_nonpos_of_nonpos_of_nonneg (by nlinarith) (by positivity)
-  have hexp : ∀ y, -(y - 0) ^ 2 / (2 * ((1 : NNReal) : ℝ)) + -(a * (y + τ) ^ 2) ≤ -b * (y + h) ^ 2 := fun y => by
-    have : -(y - 0) ^ 2 / (2 * ((1 : NNReal) : ℝ)) + -(a * (y + τ) ^ 2) =
+  have hexp : ∀ y, -(y - 0) ^ 2 / (2 * ((1 : NNReal) : ℝ)) + -(a * (τ + y) ^ 2) ≤ -b * (y + h) ^ 2 := fun y => by
+    have : -(y - 0) ^ 2 / (2 * ((1 : NNReal) : ℝ)) + -(a * (τ + y) ^ 2) =
         -b * (y + h) ^ 2 + -(a * τ ^ 2) / (2 * b) := by
       simp only [h, b, NNReal.coe_one]
       field_simp
       ring
     linarith
-  have hpt : ∀ y, gaussianPDFReal 0 1 y • Real.exp (-(a * (y + τ) ^ 2)) ≤
+  have hpt : ∀ y, gaussianPDFReal 0 1 y • Real.exp (-(a * (τ + y) ^ 2)) ≤
       (Real.sqrt (2 * Real.pi))⁻¹ * Real.exp (-b * (y + h) ^ 2) := fun y => by
     rw [gaussianPDFReal, smul_eq_mul, mul_assoc, ← Real.exp_add, NNReal.coe_one, mul_one]
     exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (by simpa using hexp y)) (by positivity)
   have hint : Integrable (fun y => (Real.sqrt (2 * Real.pi))⁻¹ * Real.exp (-b * (y + h) ^ 2)) :=
     ((integrable_exp_neg_mul_sq hb).comp_add_right h).const_mul _
   rw [integral_gaussianReal_eq_integral_smul one_ne_zero]
-  calc ∫ y, gaussianPDFReal 0 1 y • Real.exp (-(a * (y + τ) ^ 2))
+  calc ∫ y, gaussianPDFReal 0 1 y • Real.exp (-(a * (τ + y) ^ 2))
       ≤ ∫ y, (Real.sqrt (2 * Real.pi))⁻¹ * Real.exp (-b * (y + h) ^ 2) :=
         integral_mono_of_nonneg (ae_of_all _ fun y => smul_nonneg (gaussianPDFReal_nonneg 0 1 y)
           (Real.exp_pos _).le) hint (ae_of_all _ hpt)
@@ -101,26 +101,26 @@ lemma integral_exp_shift_le {a : ℝ} (ha : 0 ≤ a) (τ : ℝ) :
         have : 0 < Real.sqrt (1 + 2 * a) := Real.sqrt_pos.2 (by positivity)
         field_simp
 
-/-- E e^{−λ V} ≤ (1 + 2λc_*)^{−m/2} for λ ≥ 0, V = Σ c (x + τ)², when at least m weights are ≥ c_* ≥ 0: the
+/-- E e^{−λ V} ≤ (1 + 2λc_*)^{−m/2} for λ ≥ 0, V = Σ c (τ + x)², when at least m weights are ≥ c_* ≥ 0: the
     expectation factorises, each factor is ≤ (1 + 2λc_k)^{−1/2} ≤ 1. -/
 lemma integral_exp_neg_V_le {n : ℕ} {c : Fin n → ℝ} (hc0 : ∀ k, 0 ≤ c k) {cs l : ℝ} (hcs : 0 ≤ cs) (hl : 0 ≤ l)
     {m : ℕ} (hS : m ≤ (Finset.univ.filter fun k => cs ≤ c k).card) (τ : ℝ) :
-    ∫ x, Real.exp (-(l * ∑ k, c k * (x k + τ) ^ 2)) ∂γ n ≤ (1 + 2 * l * cs) ^ (-((m : ℝ) / 2)) := by
-  have hprod : ∀ x : Fin n → ℝ, Real.exp (-(l * ∑ k, c k * (x k + τ) ^ 2)) =
-      ∏ k, Real.exp (-((l * c k) * (x k + τ) ^ 2)) := fun x => by
+    ∫ x, Real.exp (-(l * ∑ k, c k * (τ + x k) ^ 2)) ∂γ n ≤ (1 + 2 * l * cs) ^ (-((m : ℝ) / 2)) := by
+  have hprod : ∀ x : Fin n → ℝ, Real.exp (-(l * ∑ k, c k * (τ + x k) ^ 2)) =
+      ∏ k, Real.exp (-((l * c k) * (τ + x k) ^ 2)) := fun x => by
     rw [← Real.exp_sum, Finset.mul_sum, ← Finset.sum_neg_distrib]
     exact congrArg Real.exp (Finset.sum_congr rfl fun k _ => by ring)
   simp_rw [hprod]
-  rw [integral_fintype_prod_eq_prod (fun k y => Real.exp (-((l * c k) * (y + τ) ^ 2)))]
+  rw [integral_fintype_prod_eq_prod (fun k y => Real.exp (-((l * c k) * (τ + y) ^ 2)))]
   set G := (1 + 2 * l * cs) ^ (-(1 / 2 : ℝ))
   have hG0 : 0 ≤ G := Real.rpow_nonneg (by positivity) _
   have hG1 : G ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos (by nlinarith) (by norm_num)
-  have hfac : ∀ k, ∫ y, Real.exp (-((l * c k) * (y + τ) ^ 2)) ∂N1 ≤ if cs ≤ c k then G else 1 := fun k => by
+  have hfac : ∀ k, ∫ y, Real.exp (-((l * c k) * (τ + y) ^ 2)) ∂N1 ≤ if cs ≤ c k then G else 1 := fun k => by
     refine (integral_exp_shift_le (mul_nonneg hl (hc0 k)) τ).trans ?_
     split_ifs with hk
     · exact Real.rpow_le_rpow_of_nonpos (by positivity) (by nlinarith) (by norm_num)
     · exact Real.rpow_le_one_of_one_le_of_nonpos (by nlinarith [hc0 k]) (by norm_num)
-  calc ∏ k, ∫ y, Real.exp (-((l * c k) * (y + τ) ^ 2)) ∂N1
+  calc ∏ k, ∫ y, Real.exp (-((l * c k) * (τ + y) ^ 2)) ∂N1
       ≤ ∏ k, (if cs ≤ c k then G else 1) :=
         Finset.prod_le_prod₀ (fun k _ => integral_nonneg fun y => (Real.exp_pos _).le) fun k _ => hfac k
     _ = G ^ (Finset.univ.filter fun k => cs ≤ c k).card := by
@@ -130,13 +130,13 @@ lemma integral_exp_neg_V_le {n : ℕ} {c : Fin n → ℝ} (hc0 : ∀ k, 0 ≤ c 
         rw [← Real.rpow_mul_natCast (by positivity)]
         ring_nf
 
-/-- E[1/V] ≤ 1/((m − 2) c_*) for V = Σ c (x + τ)² under iid N(0, 1), at every shift τ, when at least m ≥ 3 weights
+/-- E[1/V] ≤ 1/((m − 2) c_*) for V = Σ c (τ + x)² under iid N(0, 1), at every shift τ, when at least m ≥ 3 weights
     are ≥ c_* > 0 (and 1/V is integrable). -/
 theorem neg_moment {n : ℕ} {c : Fin n → ℝ} (hc0 : ∀ k, 0 ≤ c k) {cs : ℝ} (hcs : 0 < cs) {m : ℕ} (hm : 3 ≤ m)
     (hS : m ≤ (Finset.univ.filter fun k => cs ≤ c k).card) (τ : ℝ) :
-    Integrable (fun x : Fin n → ℝ => 1 / ∑ k, c k * (x k + τ) ^ 2) (γ n) ∧
-      ∫ x, 1 / ∑ k, c k * (x k + τ) ^ 2 ∂γ n ≤ 1 / (((m : ℝ) - 2) * cs) := by
-  set V : (Fin n → ℝ) → ℝ := fun x => ∑ k, c k * (x k + τ) ^ 2
+    Integrable (fun x : Fin n → ℝ => 1 / ∑ k, c k * (τ + x k) ^ 2) (γ n) ∧
+      ∫ x, 1 / ∑ k, c k * (τ + x k) ^ 2 ∂γ n ≤ 1 / (((m : ℝ) - 2) * cs) := by
+  set V : (Fin n → ℝ) → ℝ := fun x => ∑ k, c k * (τ + x k) ^ 2
   have hV0 : ∀ x, 0 ≤ V x := fun x => Finset.sum_nonneg fun k _ => mul_nonneg (hc0 k) (sq_nonneg _)
   have hm3 : (3 : ℝ) ≤ m := by exact_mod_cast hm
   have hpt : ∀ x, ENNReal.ofReal (1 / V x) ≤ ∫⁻ l in Ioi 0, ENNReal.ofReal (Real.exp (-(l * V x))) := fun x => by
@@ -220,8 +220,8 @@ lemma ema_block_le {b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) {t j : ℕ} (hj1 : 1 �
 /-- For the shipped β2 row at step t + 1 ≥ 3 (`emaRow`, 0 < b < 1) and every shift τ: E[1/V] ≤ 3 e^{1/b} / b², uniform
     in t. The block of the j + 2 newest weights, j = min(t − 1, ⌊1/(1 − b)⌋), all ≥ (1 − b) b^(j+1)/(1 − b^(t+1)). -/
 theorem ema_neg_moment {b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) {K : ℕ} (t : Fin K) (ht : 2 ≤ (t : ℕ)) (τ : ℝ) :
-    Integrable (fun x : Fin K → ℝ => 1 / ∑ k, emaRow b t k * (x k + τ) ^ 2) (γ K) ∧
-      ∫ x, 1 / ∑ k, emaRow b t k * (x k + τ) ^ 2 ∂γ K ≤ 3 * Real.exp (1 / b) / b ^ 2 := by
+    Integrable (fun x : Fin K → ℝ => 1 / ∑ k, emaRow b t k * (τ + x k) ^ 2) (γ K) ∧
+      ∫ x, 1 / ∑ k, emaRow b t k * (τ + x k) ^ 2 ∂γ K ≤ 3 * Real.exp (1 / b) / b ^ 2 := by
   have hδ : 0 < 1 - b := by linarith
   set N := ⌊1 / (1 - b)⌋₊
   have hN1 : 1 ≤ N := Nat.le_floor (by rw [Nat.cast_one, le_div_iff₀ hδ]; linarith)

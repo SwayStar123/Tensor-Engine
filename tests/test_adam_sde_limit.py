@@ -1,0 +1,17 @@
+"""The exponents `claims/adam_sde_limit.py` proves for the executed Adam step are the ones `sde.schedule` derives."""
+import pytest
+
+from tensor_engine.calculus import Elementwise
+from tensor_engine.claims import ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LIMIT_LR
+from tensor_engine.exponents import Mono
+from tensor_engine.sde import TrainingScale, schedule
+
+HORIZON = Mono.of(batch=1, tokens=-1)      # h = B/D = 1/K
+
+
+@pytest.mark.parametrize("memory", ["fixed", "hybrid", "slow"])
+def test_schedule_matches_the_proved_exponents(memory):
+    """Fixed memory unconditionally; hybrid and slow given the claim's uniform-remainder hypothesis (steps t >= 3)."""
+    exps = schedule(Elementwise(memory_class=memory), TrainingScale.weak_force())
+    assert exps.lr == ADAM_SDE_LIMIT_LR.exponent(horizon=HORIZON)[0] == Mono.of(batch="1/2", tokens="-1/2")
+    assert exps.weight_decay_decoupled == ADAM_SDE_LIMIT_DECAY.exponent(horizon=HORIZON)[0] == HORIZON

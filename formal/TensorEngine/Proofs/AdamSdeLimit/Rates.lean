@@ -2,7 +2,6 @@
    Θ(K^p) times K^(−q) stays in a compact subset of (0, ∞) iff q = p; the retention (1 − λ_K)^K of a per-step decay
    λ_K = c K^(−γ) stays in a compact subset of (0, 1) iff γ = 1. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import Mathlib.Analysis.SpecialFunctions.Exp
 
 open Filter Topology
 

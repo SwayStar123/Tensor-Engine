@@ -16,5 +16,6 @@ namespace TensorEngine
 #print axioms post_filter_muon_scale_identity_holds
 #print axioms post_filter_muon_zero_mean_identity_holds
 #print axioms post_filter_muon_descent_mean_identity_holds
+#print axioms post_filter_muon_susceptibility_trace_identity_holds
 
 end TensorEngine

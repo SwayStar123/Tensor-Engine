@@ -5,7 +5,8 @@ import TensorEngine.Generated.AdamSde
 import TensorEngine.Proofs.AdamSde.Bounds
 import TensorEngine.Proofs.AdamSde.Fourth
 import TensorEngine.Proofs.AdamSde.Lambda
-import TensorEngine.Proofs.AdamSde.Response
+import TensorEngine.Proofs.AdamSde.NegMoment
+import TensorEngine.Proofs.AdamSde.ResponseUniform
 import TensorEngine.Proofs.AdamSde.Shift
 
 open MeasureTheory ProbabilityTheory
@@ -118,22 +119,29 @@ theorem adam_sde_susceptibility_identity_holds : adam_sde_susceptibility_identit
     congr 1
     exact integral_vec hind hlaw (F := fun x => x k ^ 2 / (Real.sqrt (∑ l, c l * x l ^ 2) + e)) (by fun_prop)
 
+/-- J = E D(ξ): the susceptibility is the mean pathwise derivative (both are R'(0)). -/
+lemma susceptibility_eq_stepD {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n : ℕ}
+    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) (gaussianReal 0 1)) {a c : Fin n → ℝ}
+    {e : ℝ} (he : 0 < e) (hc0 : ∀ k, 0 ≤ c k) (hac : ∀ k, c k = 0 → a k = 0) (ha : ∑ k, a k = 1)
+    (hc : ∑ k, c k = 1) :
+    ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e) =
+      ∫ x, stepD a c e (fun k => x k + 0) ∂γ n := by
+  have hR : (fun r => ∫ ω, (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)) =
+      fun r => ∫ x, upd a c e (fun k => x k + r) ∂γ n := funext (integral_step_vec hind hlaw a c e)
+  have hder := hasDerivAt_mean he hc0 hac ha hc 0
+  rw [← hR] at hder
+  exact (adam_sde_susceptibility_identity_holds n ξ a c e hind hlaw he).2.unique hder
+
 theorem adam_sde_linear_response_identity_holds : adam_sde_linear_response_identity := by
   intro Ω _ _ n ξ a c e hind hlaw he hc0 hac ha hc u J r
-  have h1 : Integrable (fun y : ℝ => y) N1 := by simpa using integrable_pow_gauss 1
   have hR : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => x k + r) ∂γ n := integral_step_vec hind hlaw a c e
-  have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e h1 gauss_symm hind hlaw he).2.2
-  have hbound : ∀ s, |(∫ ω, u s ω) - (∫ ω, u 0 ω) - s * ∫ x, stepD a c e x ∂γ n| ≤
-      (1 + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * s ^ 2 := fun s => by
-    rw [hR s, hR 0]
-    simpa using response_bound he hc0 hac ha hc 0 s
-  have hder : HasDerivAt (fun r => ∫ ω, u r ω) (∫ x, stepD a c e x ∂γ n) 0 :=
-    hasDerivAt_of_sq_bound hbound
-  have hJ : J = ∫ x, stepD a c e x ∂γ n :=
-    (adam_sde_susceptibility_identity_holds n ξ a c e hind hlaw he).2.unique hder
-  have h := hbound r
-  rw [hu0, sub_zero, ← hJ] at h
-  rwa [mul_comm J]
+  have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e
+    (by simpa using integrable_pow_gauss 1) gauss_symm hind hlaw he).2.2
+  have hJ : J = ∫ x, stepD a c e (fun k => x k + 0) ∂γ n := susceptibility_eq_stepD hind hlaw he hc0 hac ha hc
+  have h := response_bound he hc0 hac ha hc 0 r
+  rw [← hR 0, hu0, ← hJ] at h
+  simp only [add_zero, sub_zero] at h
+  rwa [← hR r, mul_comm r] at h
 
 theorem adam_sde_susceptibility_bounds_identity_holds : adam_sde_susceptibility_bounds_identity := by
   intro Ω _ _ n ξ a c e hind hlaw he ha0 hc0 ha hc J
@@ -339,5 +347,61 @@ theorem adam_sde_integrated_covariance_identity_holds : adam_sde_integrated_cova
     exact Finset.sum_congr rfl fun t _ => by ring
   · rw [hVS]
     exact Finset.sum_le_sum fun k _ => coord_upper ha hc0 he hac k
+
+theorem adam_sde_neg_moment_identity_holds : adam_sde_neg_moment_identity := by
+  intro Ω _ _ n ξ c cs r m hind hlaw hc0 hcs hm hS V
+  have hF : Measurable fun x : Fin n → ℝ => 1 / ∑ k, c k * (r + x k) ^ 2 := by fun_prop
+  obtain ⟨hi, hle⟩ := neg_moment hc0 hcs hm hS r
+  exact ⟨integrable_vec hind hlaw hi, (integral_vec hind hlaw hF).trans_le hle⟩
+
+theorem adam_sde_linear_response_uniform_identity_holds : adam_sde_linear_response_uniform_identity := by
+  intro Ω _ _ n ξ a c e K hind hlaw he ha0 hc0 hac ha hc hK hV u J r
+  have hR : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => x k + r) ∂γ n := integral_step_vec hind hlaw a c e
+  have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e
+    (by simpa using integrable_pow_gauss 1) gauss_symm hind hlaw he).2.2
+  have hJ : J = ∫ x, stepD a c e (fun k => x k + 0) ∂γ n := susceptibility_eq_stepD hind hlaw he hc0 hac ha hc
+  have hVc : NegMomentLine c K := fun s hs => by
+    have hF : Measurable fun x : Fin n → ℝ => 1 / ∑ k, c k * (s + x k) ^ 2 := by fun_prop
+    obtain ⟨hi, hle⟩ := hV s hs
+    exact ⟨integrable_of_vec hind hlaw hF hi, (integral_vec hind hlaw hF).symm.trans_le hle⟩
+  have hJe : |J| ≤ 1 / e := by
+    rw [abs_of_nonneg (Finset.sum_nonneg fun k _ => mul_nonneg (ha0 k) (integral_nonneg fun ω => by positivity))]
+    exact (adam_sde_susceptibility_bounds_identity_holds n ξ a c e hind hlaw he ha0 hc0 ha hc).2.1
+  rcases le_or_gt |r| 1 with hr | hr
+  · have h := response_uniform he hc0 hac ha0 ha hc hK hVc hr
+    rw [← hR 0, hu0, ← hJ, ← hR r, sub_zero, mul_comm r] at h
+    exact h.trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (sq_nonneg r))
+  · have hu := abs_mean_upd_le (c := c) he ha0 ha r
+    rw [← hR r] at hu
+    have hr2 : 1 + 2 * |r| ≤ 3 * r ^ 2 := by nlinarith [sq_abs r]
+    calc |(∫ ω, u r ω) - J * r| ≤ |∫ ω, u r ω| + |J| * |r| := (abs_sub _ _).trans_eq (by rw [abs_mul])
+      _ ≤ (1 + |r|) / e + 1 / e * |r| := add_le_add hu (mul_le_mul_of_nonneg_right hJe (abs_nonneg r))
+      _ = (1 + 2 * |r|) / e := by ring
+      _ ≤ 3 / e * r ^ 2 := by
+          rw [div_mul_eq_mul_div]
+          exact div_le_div_of_nonneg_right hr2 he.le
+      _ ≤ _ := mul_le_mul_of_nonneg_right (le_max_right _ _) (sq_nonneg r)
+
+theorem adam_sde_ema_linear_response_identity_holds : adam_sde_ema_linear_response_identity := by
+  intro Ω _ _ ξ K b1 b2 bmin e t hind hlaw hb10 hb11 hm0 hmb hb21 he ht a c KV
+  have hb20 : 0 < b2 := hm0.trans_le hmb
+  have hindζ : iIndepFun fun k : Fin K => ξ ((k : ℕ) + 1) :=
+    hind.precomp fun i j h => Fin.ext (by simpa using h)
+  have hlawζ : ∀ k : Fin K, HasLaw (ξ ((k : ℕ) + 1)) (gaussianReal 0 1) := fun k => hlaw _
+  have hKV : 3 * Real.exp (1 / b2) / b2 ^ 2 ≤ KV := by
+    have h1 : Real.exp (1 / b2) ≤ Real.exp (1 / bmin) := Real.exp_le_exp.2 (one_div_le_one_div_of_le hm0 hmb)
+    have h2 : bmin ^ 2 ≤ b2 ^ 2 := pow_le_pow_left₀ hm0.le hmb 2
+    calc 3 * Real.exp (1 / b2) / b2 ^ 2 ≤ 3 * Real.exp (1 / bmin) / b2 ^ 2 := by gcongr
+      _ ≤ KV := div_le_div_of_nonneg_left (by positivity) (by positivity) h2
+  have hneg : ∀ r, Integrable (fun ω => 1 / ∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) ∧
+      ∫ ω, 1 / ∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2 ≤ KV := fun r => by
+    have hF : Measurable fun x : Fin K → ℝ => 1 / ∑ k, emaRow b2 t k * (r + x k) ^ 2 := by fun_prop
+    obtain ⟨hi, hle⟩ := ema_neg_moment hb20 hb21 t ht r
+    exact ⟨integrable_vec hindζ hlawζ hi, ((integral_vec hindζ hlawζ hF).trans_le hle).trans hKV⟩
+  refine ⟨hneg, ?_⟩
+  exact adam_sde_linear_response_uniform_identity_holds K (fun k ω => ξ ((k : ℕ) + 1) ω) a c e KV hindζ hlawζ he
+    (emaRow_nonneg hb10 hb11 t) (emaRow_nonneg hb20.le hb21 t) (emaRow_eq_zero hb20 hb21 t)
+    (sum_emaRow hb10 hb11 t) (sum_emaRow hb20.le hb21 t) (lt_of_lt_of_le (by positivity) hKV)
+    fun s _ => hneg s
 
 end TensorEngine

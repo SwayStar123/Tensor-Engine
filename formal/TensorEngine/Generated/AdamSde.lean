@@ -56,7 +56,7 @@ def adam_sde_susceptibility_identity : Prop :=
     (∀ r, HasDerivAt (fun r => ∫ ω, u r ω) (∫ ω, u r ω * ∑ k, ξ k ω) r) ∧
       HasDerivAt (fun r => ∫ ω, u r ω) (∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)) 0
 
-/-- For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: |E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √V and |u''| ≤ (2 + 4Λ)/e²). Λ_t of the shipped EMA rows is bounded in t exactly when β1² < β2 (`adam_sde_ema_lambda`); the β-free constant needs E V^{-1} < ∞ (Lemma N), not formalized.
+/-- For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: |E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √V and |u''| ≤ (2 + 4Λ)/e²). Λ_t of the shipped EMA rows is bounded in t exactly when β1² < β2 (`adam_sde_ema_lambda`); the β-free constant is adam_sde_linear_response_uniform.
     Used by: Elementwise.response_claims, read by sde.schedule; the drift remainder of Adam's linear response.
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_linear_response_identity : Prop :=
@@ -172,5 +172,46 @@ def adam_sde_ema_lambda_identity : Prop :=
 def adam_sde_var_m_lower_identity : Prop :=
   ∀ (n K : ℕ) (a : Fin K → Fin n → ℝ), (∀ t, ∑ k, a t k = 1) →
     ∑ k, ∑ t, a t k = K ∧ (K : ℝ) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2
+
+/-- For iid N(0, 1) innovations, a row c ≥ 0 with at least m ≥ 3 weights c_k ≥ c_* > 0, and any r: V = Σ c (r + ξ)² has 1/V integrable and E[1/V] ≤ 1/((m − 2) c_*) (1/V = ∫_0^∞ e^{−λV} dλ, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ). The bound uses only the m largest weights: for the EMA it needs a block of ≍ 1/(1 − β2) weights within a factor e of each other (adam_sde_ema_linear_response).
+    Used by: not yet consumed by the engine; the denominator input of adam_sde_linear_response_uniform. -/
+def adam_sde_neg_moment_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m : ℕ),
+    iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →
+    (∀ k, 0 ≤ c k) → 0 < cs → 3 ≤ m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
+    let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
+    Integrable (fun ω => 1 / V ω) ∧ ∫ ω, 1 / V ω ≤ 1 / (((m : ℝ) - 2) * cs)
+
+/-- For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and E[1/V(s)] ≤ K (1/V(s) integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1, K > 0: |E u(r) − J r| ≤ max((1 + 2√(2K))/e², 3/e) r² for every r. No Λ = √(Σ a²/c): along the line the pathwise |u''| ≤ (2 + 4|m|/√V)/e², Tonelli moves E inside the Taylor integral, and AM–GM gives E|m|/√V ≤ √(E m² · E[1/V]) ≤ √(2K); |r| > 1 is the crude |E u| + |J r| ≤ (1 + 2|r|)/e. The 1/e² factor is the same as in adam_sde_linear_response (large at the shipped e = ε/s).
+    Used by: not yet consumed by the engine; the β-free form of adam_sde_linear_response. -/
+def adam_sde_linear_response_uniform_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K : ℝ),
+    iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
+    (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → 0 < K →
+    (∀ s, |s| ≤ 1 → Integrable (fun ω => 1 / ∑ k, c k * (s + ξ k ω) ^ 2) ∧
+      ∫ ω, 1 / ∑ k, c k * (s + ξ k ω) ^ 2 ≤ K) →
+    let u : ℝ → Ω → ℝ := fun r ω =>
+      (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
+    let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
+    ∀ r, |(∫ ω, u r ω) - J * r| ≤ max ((1 + 2 * Real.sqrt (2 * K)) / e ^ 2) (3 / e) * r ^ 2
+
+/-- For the shipped bias-corrected rows (as in adam_sde_executed_tie) at step t + 1 ≥ 3 of a window of K steps, iid N(0, 1) innovations ξ_1, ξ_2, …, any β1 ∈ [0, 1), β2 ∈ [β_min, 1) with β_min > 0 and e > 0: E[1/V(r)] ≤ K_V = 3 e^{1/β_min}/β_min² for every r (adam_sde_neg_moment on the j + 2 newest weights, j = min(t − 1, ⌊1/(1 − β2)⌋)), and |E u(r) − J r| ≤ max((1 + 2√(2K_V))/e², 3/e) r² for every r: uniform in t, K and β1, and bounded as β2 → 1 (K_V → 3e), unlike Λ_t (adam_sde_ema_lambda). K_V blows up as β_min → 0 (the paper's Lemma N has β2^{-3}); steps 1, 2 are not covered.
+    Used by: not yet consumed by the engine; the uniform-in-K remainder that adam_sde_limit_lr takes as a hypothesis for steps t ≥ 3. -/
+def adam_sde_ema_linear_response_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 bmin e : ℝ) (t : Fin K),
+    iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
+    0 ≤ b1 → b1 < 1 → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e → 2 ≤ (t : ℕ) →
+    let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+    let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+    let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
+    (∀ r, Integrable (fun ω => 1 / ∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) ∧
+      ∫ ω, 1 / ∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2 ≤ KV) ∧
+    ∀ r, |(∫ ω, (∑ k, a k * (r + ξ ((k : ℕ) + 1) ω)) /
+          (Real.sqrt (∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) -
+        (∑ k, a k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c l * ξ ((l : ℕ) + 1) ω ^ 2) + e)) * r|
+      ≤ max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e) * r ^ 2
 
 end TensorEngine

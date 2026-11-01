@@ -1,7 +1,6 @@
 /- Minkowski for standard deviations (`claims/adam_sde_limit.py`): |√Var(X + Y) − √Var X| ≤ √Var Y for X, Y ∈ L²
    (Cauchy–Schwarz for the covariance from the nonnegative quadratic t ↦ Var(t X + Y)). -/
 import Mathlib.Probability.Moments.Variance
-import Mathlib.Algebra.QuadraticDiscriminant
 
 open MeasureTheory ProbabilityTheory
 

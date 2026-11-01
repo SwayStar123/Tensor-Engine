@@ -125,8 +125,8 @@ MUON_ZERO_MEAN = Claim(
 
 MUON_DESCENT_MEAN = Claim(
     name="post_filter_muon_descent_mean",
-    used_by=("not yet consumed by the engine; the content of tr J > 0 for Muon's isotropic susceptibility, short of "
-             "the identification tr J = E<G, orthogonalise(G)>/v (docs/research/adam_sde_theorem.md, Muon section 3)"),
+    used_by=("not yet consumed by the engine; the integral inequality behind `post_filter_muon_susceptibility_trace` "
+             "(tr J > 0 for Muon's isotropic susceptibility)"),
     statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), <G, orthogonalise(G)> and "
                "‖G‖_F²/(‖G‖_F + eps) are integrable and E<G, orthogonalise(G)> ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] > 0."),
     terms=(),
@@ -142,7 +142,31 @@ MUON_DESCENT_MEAN = Claim(
 """,
 )
 
+MUON_SUSCEPTIBILITY_TRACE = Claim(
+    name="post_filter_muon_susceptibility_trace",
+    used_by=("not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for Muon's isotropic "
+             "susceptibility J (docs/research/adam_sde_theorem.md, Muon section 3), whence tr J > 0"),
+    statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response "
+               "tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0, the entry derivatives sum to "
+               "E<G, orthogonalise(G)>/v (Gaussian shift: the derivative of E Phi_ij(G + tau E_ij) is "
+               "E[Phi_ij(G) G_ij]/v), and this trace is at least (17/25) E[‖G‖_F²/(‖G‖_F + eps)]/v > 0."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
+  let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
+    MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => ProbabilityTheory.gaussianReal 0 v
+  let D : (Fin m → Fin n → ℝ) → ℝ := fun g =>
+    (∑ i, ∑ j, g i j ^ 2) / (Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)
+  let R : Fin m → Fin n → ℝ → ℝ := fun i j τ => MeasureTheory.integral μ fun g =>
+    Ops.orthogonalise steps eps (g + τ • (Pi.single i (Pi.single j 1) : Fin m → Fin n → ℝ)) i j
+  (∀ i j, DifferentiableAt ℝ (R i j) 0) ∧
+  ∑ i, ∑ j, deriv (R i j) 0 =
+    MeasureTheory.integral μ (fun g => ∑ i, ∑ j, g i j * Ops.orthogonalise steps eps g i j) / v ∧
+  17 / 25 * MeasureTheory.integral μ D / v ≤ ∑ i, ∑ j, deriv (R i j) 0 ∧ 0 < ∑ i, ∑ j, deriv (R i j) 0
+""",
+)
+
 CLAIMS = (FILTER_MOMENTS, JOINT_CLOCK_ALGEBRA, RESPONSE_EXPONENT_ALGEBRA, SIGN_RESPONSE, MUON_ODD, MUON_SCALE,
-          MUON_ZERO_MEAN, MUON_DESCENT_MEAN)
+          MUON_ZERO_MEAN, MUON_DESCENT_MEAN, MUON_SUSCEPTIBILITY_TRACE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

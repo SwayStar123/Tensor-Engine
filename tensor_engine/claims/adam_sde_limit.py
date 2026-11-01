@@ -14,8 +14,7 @@ from .adam_sde import IID_GAUSSIAN
 from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "AdamSdeLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",
-                                 "Mathlib.Analysis.SpecialFunctions.Pow.Real", "TensorEngine.OpsReal.Updates")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Updates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 
@@ -103,20 +102,20 @@ ADAM_SDE_LIMIT_LR = Claim(
                "|E u_t(r) − J_t r| ≤ L r² (L uniform in K; steps 1, 2 are discharged with Λ² ≤ 2/β2), then "
                "S_K = Σ_t u_t has the two-sided bounds of adam_sde_limit_fixed with L' = max(L, (1 + 2√(2/bmin))/e²) "
                "(the Var bounds need no remainder: Σ W² ∈ [K, 6K] and the pathwise |u(r) − u(0)| ≤ |r|(1/e + |m|/e²)). "
-               "Exponent reading: for 0 < φ < e²/((√3 + e)(1 + e)) and η_K = η0 K^(−γ), η0 > 0, the drift η_K E S_K "
-               "is eventually in some [m, M] ⊂ (0, ∞) iff γ = 1/2, and so is the diffusion η_K² Var S_K: "
-               "lr ∝ h^½, h = B/D = 1/K."),
+               "Exponent reading: for η_K = η0 K^(−γ), η0 > 0, the drift η_K E S_K is eventually in some "
+               "[m, M] ⊂ (0, ∞) iff γ = 1/2 (when φ > 0), and so is the diffusion η_K² Var S_K (when "
+               "φ < e²/((√3 + e)(1 + e))): lr ∝ h^½, h = B/D = 1/K."),
     terms=((("horizon", F(1, 2)),),),
     lean_identity=_GENERAL + """
   let L' := max L ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2)
   ∀ K : ℕ,""" + _bounds("L'") + "\n",
     lean_scaling=_GENERAL + """
-  ∀ η0 γ : ℝ, 0 < η0 → 0 < φ → φ < e ^ 2 / ((Real.sqrt 3 + e) * (1 + e)) →
+  ∀ η0 γ : ℝ, 0 < η0 →
   let η : ℕ → ℝ := fun K => η0 * (K : ℝ) ^ (-γ)
-  ((∃ m M : ℝ, 0 < m ∧ ∀ᶠ K : ℕ in Filter.atTop, m ≤ η K * ∫ ω, S K ω ∧ η K * ∫ ω, S K ω ≤ M) ↔
-      γ = {c0_horizon}) ∧
-    ((∃ m M : ℝ, 0 < m ∧ ∀ᶠ K : ℕ in Filter.atTop,
-        m ≤ η K ^ 2 * variance (S K) volume ∧ η K ^ 2 * variance (S K) volume ≤ M) ↔ γ = {c0_horizon})
+  (0 < φ → ((∃ m M : ℝ, 0 < m ∧ ∀ᶠ K : ℕ in Filter.atTop, m ≤ η K * ∫ ω, S K ω ∧ η K * ∫ ω, S K ω ≤ M) ↔
+      γ = {c0_horizon})) ∧
+    (φ < e ^ 2 / ((Real.sqrt 3 + e) * (1 + e)) → ((∃ m M : ℝ, 0 < m ∧ ∀ᶠ K : ℕ in Filter.atTop,
+        m ≤ η K ^ 2 * variance (S K) volume ∧ η K ^ 2 * variance (S K) volume ≤ M) ↔ γ = {c0_horizon}))
 """,
 )
 

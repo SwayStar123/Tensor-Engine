@@ -20,5 +20,8 @@ namespace TensorEngine
 #print axioms adam_sde_ema_rho_identity_holds
 #print axioms adam_sde_ema_lambda_identity_holds
 #print axioms adam_sde_var_m_lower_identity_holds
+#print axioms adam_sde_neg_moment_identity_holds
+#print axioms adam_sde_linear_response_uniform_identity_holds
+#print axioms adam_sde_ema_linear_response_identity_holds
 
 end TensorEngine
