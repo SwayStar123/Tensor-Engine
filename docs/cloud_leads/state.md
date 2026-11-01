@@ -43,10 +43,15 @@ every line as predicted).
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
 | #58 | 18 | remove the lr-free research | lead self-check |
 | #61 | 28 | library silent failures | train 5b |
-| #62 | 41 | TP universality (Haar) | lead self-check; train 6 |
-| #63 | 39 | TP almost-sure convergence | lead self-check; train 6 |
-| #64 | 44 | multi-layer trained transformer | lead self-check; train 6 |
+| #62 | 41 | TP universality (iid every degree, three classes; square Haar layered; rectangular open) | self-check done (head 2f04a8f9); train 6 |
+| #63 | 39 | TP almost-sure convergence (rank-free for `StableLipAt` nonlinearities; in-probability chain now a special case, −660 lines) | self-check done (head 89b955f); train 6 |
+| #64 | 44 | trained L-layer pre-norm transformer under Adam (every group but W_Q/W_K at step 1; QK later steps open: `AdamNet.lr_deriv`) | self-check done (head 9195104); train 6 |
 | #65 | 40 | TP moments without rank stability (six theorems; transposed case open) | lead self-check; train 6 |
+| #66 | 45 | joint width–depth limit (α = 1 exponents for every history; trained limit open: `netDk_loo_L2`) | lead self-check; stacked on #51; train 6 |
+| #67 | 46 | finite-width TP rates (n^-1/2 proved, constants astronomical; engine `min_widths` from the init rate only) | lead self-check; stacked on #51; train 6 |
+| #68 | 47 | Adam SDE theorem (agrees with `sde.schedule`; Muon susceptibility counterexample; innovations become a stated default) | lead self-check; train 6 |
+| #69 | 43 | engine soundness: x* is the lexicographic max of the executed stable set (k = 1, 2 unconditional; k ≥ 3 given named facts); silent alignment gap at a non-odd activation | lead self-check (engine fix asked); based on #51; train 6 |
+| #70 | 42 | ViT per-group diagnostic: the width-512 gap is per-role O(1) base constants (out ≈ 2^4, write ≤ 2^-5), not exponents; 96% closed | lead self-check; stacked on #53; lands after train 5b |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
@@ -54,7 +59,7 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
-  Train 6 (Lean TP: #51 #62 #63 #64 #65, later tasks 43 45 46 47) when their self-checks are back.
+  Train 6 (Lean TP: #51 #62 #63 #64 #65 #66 #67 #68 #69) when their self-checks are back.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
 - **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)
