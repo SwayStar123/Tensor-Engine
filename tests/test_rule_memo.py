@@ -35,6 +35,7 @@ def observed(run):
 def memo_off(monkeypatch):
     monkeypatch.setattr(rule_memo, "delta_terms",
                         lambda compute, op, xs, change, live, frozen, ctx: compute(op, xs, change, live, frozen, ctx))
+    monkeypatch.setattr(rule_memo, "forward_terms", lambda compute, op, xs, p, ctx: compute(op, xs, p, ctx))
     monkeypatch.setattr(rule_memo, "once", lambda key, kept, compute: compute())
 
 
@@ -108,6 +109,40 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     monkeypatch.undo()
     memo_off(monkeypatch)
     assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
+
+
+def test_a_forward_entry_is_replayed_only_for_the_same_reads_and_channel_and_never_after_an_emit():
+    """`forward_terms` replays a forward rule's terms and issues where the multiplier and deviation it read, and the
+    channel it found, are the same; a rule that emits is run every time, its terms reaching the context."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1))
+    op = graph.scale(x, None, "s").producer
+    calls = []
+
+    def compute(op, xs, p, ctx):
+        calls.append(ctx.channel)
+        factor, deviation = ctx.factor(op), ctx.deviation(op.inputs[0], "n")
+        ctx.issue(f"read {factor} and {deviation}")
+        if deviation is None:
+            ctx.emit(CHANGE_CHANNELS[0], factor)
+        return [factor + xs[0]]
+
+    def call(factor, deviation, channel=CHANGE_CHANNELS[0]):
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=channel,
+                              emitted={c: [] for c in CHANGE_CHANNELS}, issues=[],
+                              factor=lambda op: factor, deviation=lambda t, axis: deviation,
+                              issue=lambda message: ctx.issues.append(message),
+                              emit=lambda c, term: ctx.emitted[c].append(term))
+        terms = rule_memo.forward_terms(compute, op, [ONE], None, ctx)
+        return terms, ctx.issues, ctx.channel, ctx.emitted
+
+    fresh = call(L, MONO)
+    with rule_memo.scope():
+        assert call(L, MONO) == call(L, MONO) == fresh and len(calls) == 2
+        assert call(L * -1, MONO)[0] == [L * -1] and len(calls) == 3                 # a different multiplier
+        assert call(L, MONO, CHANGE_CHANNELS[1])[2] == CHANGE_CHANNELS[1] and len(calls) == 4      # channel
+        emitted = call(L, None)
+        assert emitted[3][CHANGE_CHANNELS[0]] == [L] and call(L, None) == emitted and len(calls) == 6
 
 
 def test_once_runs_once_per_key_in_a_scope_and_replays_its_logs():
