@@ -508,3 +508,33 @@ def gated_residual(broadcast: bool = False) -> Graph:
     h = g.residual(h, g.mul(gate, f, "gated"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
     return g
+
+
+def hourglass() -> Graph:
+    """Two widths on their own axes: ``merge`` reads out the outer level into the inner one (fan-in outer, fan-out
+    inner), ``split`` the reverse, with a skip around the inner level, as HDiT's token merge / split."""
+    g = Graph()
+    outer, inner, d_in, d_out = g.dim("a", outer=1), g.dim("b", inner=1), g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
+    m = g.act(g.linear(g.act(g.linear(h, inner, "merge"), "tanh"), inner, "W_b"), "tanh")
+    g.loss(g.linear(g.act(g.add(g.linear(m, outer, "split"), h, "skip"), "tanh"), d_out, "W_out"))
+    return g
+
+
+def readout_into_stack(final_norm: bool = False, zero_writes: bool = True, frozen: bool = False) -> Graph:
+    """A residual stack (axis ``depth``, width ``inner``) whose stream starts at a readout of the ``outer`` level: the
+    start's init is outer^-1/2 along ``outer``, its first-step change Theta(1) unless ``frozen``. ``final_norm``: the
+    stack is read through a norm (else by a readout back to the outer width); ``zero_writes``: its writer starts at 0."""
+    g = Graph()
+    outer, inner, ff = g.dim("a", outer=1), g.dim("b", inner=1), g.dim("f", inner=1)
+    d_in, d_out = g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
+    m = g.stream(g.linear(h, inner, "merge"), "mid", depth=Mono.of(depth=1))
+    u = g.act(g.linear(g.norm(m, "mid.norm", gain=False), ff, "mid.up"), "gelu")
+    m = g.residual(m, g.linear(u, inner, "mid.down", zero_init=zero_writes), "mid.res", scale=None, free_axes=("depth",))
+    read = g.norm(m, "final", gain=False) if final_norm else g.act(g.linear(m, outer, "split"), "tanh")
+    g.loss(g.linear(read, d_out, "W_out"))
+    if frozen:
+        g.freeze("W_in", "W_a", "merge")
+    return g
+

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import itertools
 import random
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _posit
                                         mono_min, witness)
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
-from tensor_engine.model_zoo.models import dropout_stack, slow_stream
+from tensor_engine.model_zoo.models import dropout_stack, hourglass, readout_into_stack, slow_stream
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
@@ -263,17 +264,6 @@ def _derived(make, optimizer):
     return lambda: derive_for(make(), optimizer)
 
 
-def _hourglass() -> Graph:
-    """Two widths on their own axes: ``merge`` reads out the outer level into the inner one (fan-in outer, fan-out
-    inner), ``split`` the reverse, with a skip around the inner level, as HDiT's token merge / split."""
-    g = Graph()
-    outer, inner, d_in, d_out = g.dim("a", outer=1), g.dim("b", inner=1), g.dim("in"), g.dim("out")
-    h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
-    m = g.act(g.linear(g.act(g.linear(h, inner, "merge"), "tanh"), inner, "W_b"), "tanh")
-    g.loss(g.linear(g.act(g.add(g.linear(m, outer, "split"), h, "skip"), "tanh"), d_out, "W_out"))
-    return g
-
-
 @pytest.mark.parametrize("make", [
     _derived(_mlp_with_positions, ADAM),        # a coupled learning rate min(n^-1/2, positions^1/2 n^-1)
     lambda: evaluate(_routing(), {"b": ParamScales(None, -N - L)}),
@@ -281,7 +271,7 @@ def _hourglass() -> Graph:
     lambda: evaluate(_gelu_on_an_interior_scale(), {"W_in": ParamScales(ONE, ONE),
                                                     "W_out": ParamScales(-N, -N)}),
     pytest.param(_derived(lambda: moe_block("sqrt_softplus"), MUON), marks=pytest.mark.slow),   # the router's lr
-    _derived(_hourglass, ADAM),                 # coupled inits min(fan_in^-1/2, fan_out^1/2 / fan_in)
+    _derived(hourglass, ADAM),                  # coupled inits min(fan_in^-1/2, fan_out^1/2 / fan_in)
 ], ids=["positions", "routing", "norm", "gelu", "moe_muon", "hourglass"])
 def test_an_evaluation_projects_to_the_evaluation_on_sampled_rays(make):
     """Regression coverage on rates 0, 1, and 2; this is not a certificate for the whole nonnegative cone."""
@@ -309,7 +299,7 @@ def test_an_init_whose_fans_grow_on_different_axes_is_the_joint_rule(optimizer):
     min(fan_in^-1/2, fan_out^1/2 / fan_in), CLT at init against W0 acting coherently on an input change built through
     W0^T. Per axis that is a readout's 1/outer and an input layer's 1; their product, 1/outer, is too small wherever
     inner grows too (1/n instead of n^-1/2 on the diagonal). The rule restricted to each ray is the derivation along it."""
-    g = _hourglass()
+    g = hourglass()
     d = derive_for(g, optimizer)
     assert d.issues == []
     assert d.params["merge"].sigma == mono_min([Mono.of(outer="-1/2"), Mono.of(inner="1/2", outer=-1)])
@@ -322,48 +312,81 @@ def test_an_init_whose_fans_grow_on_different_axes_is_the_joint_rule(optimizer):
                 assert getattr(r, kind).at(rates) == getattr(along.params[name], kind).get("t"), (ray, name, kind)
 
 
-def _readout_into_stack(frozen: bool = False) -> Graph:
-    """A residual stack (axis ``depth``, width ``inner``) whose stream starts at a readout of the ``outer`` level:
-    the start's init is outer^-1/2 along ``outer``, its first-step change Theta(1) unless ``frozen``."""
-    g = Graph()
-    outer, inner, ff = g.dim("a", outer=1), g.dim("b", inner=1), g.dim("f", inner=1)
-    d_in, d_out = g.dim("in"), g.dim("out")
-    h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
-    m = g.stream(g.linear(h, inner, "merge"), "mid", depth=Mono.of(depth=1))
-    u = g.act(g.linear(g.norm(m, "mid.norm", gain=False), ff, "mid.up"), "gelu")
-    m = g.residual(m, g.linear(u, inner, "mid.down", zero_init=True), "mid.res", scale=None, free_axes=("depth",))
-    g.loss(g.linear(g.act(g.linear(m, outer, "split"), "tanh"), d_out, "W_out"))
-    if frozen:
-        g.freeze("W_in", "W_a", "merge")
-    return g
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+@pytest.mark.parametrize("final_norm", [False, True], ids=["readout", "final_norm"])
+def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimizer, final_norm):
+    """The stream starts at merge's output, outer^-1/2 at init (a readout's) and Theta(1) after merge's first update.
+    Its zero-init writer, read at the size it grows to, is bounded over depth against that trained size, so its step
+    has no outer factor (against the init scale: L^1/2 outer^-1/2 times the inner rule); the stream's init scale, and
+    so every gradient through it, stay at init."""
+    d = derive_for(readout_into_stack(final_norm), optimizer)
+    assert d.issues == [] and d.assumptions.grown_starts == ("mid",)
+    assert d.forward["mid"] == d.forward["merge"] and d.forward["merge"].get("outer") == Fraction(-1, 2)
+    assert d.params["mid.down"].mu.get("outer") == 0
+    assert d.params["mid.down"].mu.get("inner") == (-1 if optimizer is ADAM else Fraction(-1, 2))
+    assert any(s.name == "streams read at their start's change" for s in d.stated)
+    # what a measurement at init sees (conformance compares with it): the zero-init writes absent
+    assert validate._init_forward(d)["mid.res"] == d.forward["merge"]
 
 
-def test_a_stream_is_read_at_its_starts_first_step_change():
-    """The stream starts at merge's output, outer^-1/2 at init (a readout's) but Theta(1) after merge's first update:
-    the blocks read and are sized by that trained scale, so their writer's lr has no outer factor (read at the init
-    scale it was capped at min(inner^-1, L^1/2 inner^-1 outer^-1/2))."""
-    d = derive_for(_readout_into_stack(), ADAM)
-    assert d.issues == [] and d.joint_optimality_unchecked == [] and d.assumptions.grown_starts == ("mid",)
-    assert d.forward["mid"] == ONE and d.forward["merge"].get("outer") == Fraction(-1, 2)
-    assert d.params["mid.down"].mu == Mono.of(inner=-1)
-    # what a measurement at init sees (conformance compares with it): the start's init scale
-    assert validate._init_forward(d)["mid"].get("outer") == Fraction(-1, 2)
+def test_a_step_growing_with_the_gradient_keeps_the_init_reading():
+    """SGD's first step is sized by the gradient at init, which the norms reading the stream's vanishing init amplify:
+    no stream is read at its start's change, and the writer keeps the cap."""
+    d = derive_for(readout_into_stack(final_norm=True), SGD)
+    assert d.assumptions.grown_starts == ()
+    assert d.params["mid.down"].mu.get("outer") == Fraction(-1, 2)
+    assert not any(s.name == "streams read at their start's change" for s in d.stated)
+
+
+@pytest.mark.slow
+def test_sgd_on_a_stack_after_a_readout_conforms():
+    """SGD along ``outer`` on the stack read through a final norm: the changes of merge, the writer and the stream
+    measured on the executed model follow the derived exponents (the reviewer's counterexample to reading the stream
+    at its trained scale under SGD)."""
+    checks = {(c.quantity, c.name): c for c in validate.conformance(
+        readout_into_stack(final_norm=True), SGD, "outer", base={"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
+        base_depth={"mid": 2})}
+    assert not [str(checks[("delta", name)]) for name in ("merge", "mid.down", "mid.res")
+                if checks[("delta", name)].exceeds(0.4)]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_random_writes_stay_within_the_streams_init_scale(optimizer):
+    """Control: a writer with a random init is summed over depth at init, against the stream's init scale: its init
+    keeps the outer^-1/2 that holds it under merge's vanishing output."""
+    d = derive_for(readout_into_stack(final_norm=True, zero_writes=False), optimizer)
+    assert d.issues == [] and d.params["mid.down"].sigma.get("outer") == Fraction(-1, 2)
 
 
 def test_a_stream_whose_start_does_not_change_is_read_at_its_init_scale():
     """Control: the start frozen at a given vanishing init (nothing upstream trains) has no first-step change, so the
     stream is read at its init scale and the blocks' writer keeps the cap, its read reported degenerate."""
-    d = derive_for(_readout_into_stack(frozen=True), ADAM, init={"merge": Mono.of(outer=-1)})
-    assert d.forward["mid"] == Mono.of(outer="-1/2") and d.delta["merge"] is None
+    d = derive_for(readout_into_stack(frozen=True), ADAM, init={"merge": Mono.of(outer=-1)})
+    assert d.assumptions.grown_starts == () and d.delta["merge"] is None
     assert d.params["mid.down"].mu == Mono.of(inner=-1, outer="-1/2")
     assert any(issue.startswith("degenerate: norm mid.norm reads its input mid") for issue in d.issues)
+
+
+def test_evaluate_derives_the_grown_starts_of_a_parameterization():
+    """`evaluate` derives `Assumptions.grown_starts` when not given, as derive does: it accepts derive's own output."""
+    d = derive_for(readout_into_stack(), ADAM)
+    e = evaluate(d.graph, d.scales, replace(d.assumptions, grown_starts=None, propagation=None), d.evaluated_factors)
+    assert e.issues == [] and e.assumptions.grown_starts == ("mid",)
+
+
+def test_a_crossed_fan_held_by_an_init_independent_axis_is_reported():
+    """merge's init may not depend on ``depth``; on rays along it the crossed fan is held and the derivation says so."""
+    d = derive_for(readout_into_stack(), ADAM, Assumptions(grown_starts=()), init_independent_of=("depth",))
+    assert d.params["merge"].sigma == Mono.of(outer=-1)
+    assert any(note.startswith("sigma[merge]: a crossed fan's init, held on the rays along depth")
+               for note in d.joint_optimality_unchecked)
 
 
 def test_an_init_coupling_without_a_certified_atlas_is_held_and_reported(monkeypatch):
     """Sampled pieces are not trusted for an init: where the component's atlas is not certified (here its budget is
     exhausted), the crossed fans' inits keep their per-axis product and the derivation says so."""
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 1)
-    d = derive_for(_hourglass(), ADAM)
+    d = derive_for(hourglass(), ADAM)
     assert d.issues == []
     assert (d.params["merge"].sigma, d.params["split"].sigma) == (Mono.of(outer=-1), Mono.of(inner=-1))
     assert any(note.startswith("every sigma over (inner, outer): held") for note in d.joint_optimality_unchecked)

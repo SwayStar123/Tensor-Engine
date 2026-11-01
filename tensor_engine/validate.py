@@ -35,8 +35,7 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
-from . import solve
-from .solve import Derivation, derive_for
+from .solve import Derivation, _evaluated, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
@@ -365,11 +364,14 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
 
 
 def _init_forward(d: Derivation) -> dict:
-    """Every tensor's scale at init, what a measurement at init sees: the derivation's forward, re-evaluated with no
-    stream read at its start's change (`Assumptions.grown_starts`)."""
+    """Every tensor's scale at init, what a measurement at init sees. A stream whose start outgrows its init
+    (`Assumptions.grown_starts`) bounds its zero-init writes, read at the size they grow to, against that trained size,
+    so they may exceed its init: re-evaluated with them absent (elsewhere the depth bound keeps them within the stream's
+    init and the derivation's forward is the init scale)."""
     if not d.assumptions.grown_starts:
         return d.forward
-    return solve._evaluated(d.graph, d.scales, replace(d.assumptions, grown_starts=()), d.evaluated_factors).forward
+    at_init = {name: replace(s, grown=None) if s.sigma is None and s.mu is not None else s for name, s in d.scales.items()}
+    return _evaluated(d.graph, at_init, replace(d.assumptions, grown_starts=()), d.evaluated_factors).forward
 
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,

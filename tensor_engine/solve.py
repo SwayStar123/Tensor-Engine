@@ -82,7 +82,7 @@ from .norm_ball import ball_effects, manifold_issues
 from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
-from .parametric_explore import explore
+from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .rules import Assumptions, Channel, ParamScales
 
@@ -466,8 +466,11 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
 def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
     """Divisors whose maximal forward envelope has no attained alternative in some region."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
+    trained_streams = _trained_stream_reads(d.graph, d)
 
     def value(variable: Var, use_attained: bool):
+        if variable.kind == "T" and variable.owner in trained_streams:
+            return trained_streams[variable.owner]
         if variable.kind == "F":
             return attained[variable.owner] if use_attained else d.forward[variable.owner]
         if variable.kind == "alpha":
@@ -492,10 +495,6 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
                     and all(attained[v.owner] == d.forward[v.owner]
                             for v, coefficient in term.coeffs if v.kind == "F" and coefficient < 0)):
                 attained_terms.append(_substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
-        if _start_change(op, {t: {Channel.SHARED: d.delta[t.name]} for t in op.inputs}, d.assumptions):
-            start = op.inputs[0].name           # read at its change too
-            all_terms.append(d.delta[start])
-            attained_terms += [d.attained_delta[start]] if d.attained_delta.get(start) is not None else []
         full = mono_max(all_terms)
         if full != d.forward[op.output.name]:
             raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
@@ -744,9 +743,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         used = claims.enter_context(claims_used())
         term_reads = claims.enter_context(claim_terms_used())
         ctx.used_known = False
-        raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
-        grown_start = _start_change(op, change, a)
-        forward_terms = [ctx.sound(t) for t in raw_forward_terms] + grown_start
+        read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
+        if read:
+            trained = _bound_var(ctx, [xs[0], *read], Var("T", out.name + TRAINED_STREAM),
+                                 f"{out.name}'s stream is O(1) in training")
+            raw_forward_terms = _forward_with_trained_stream(op, xs, trained, live.get(name), ctx)
+        else:
+            raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
+        forward_terms = [ctx.sound(t) for t in raw_forward_terms]
         ctx.operands = None
         forward_frozen = ctx.used_known
         # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
@@ -775,8 +779,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
             imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
         exact_inputs = [exact[t] for t in op.inputs]
-        exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
-        exact[out] = exact_terms[0] if len(exact_terms) == 1 and not grown_start else None
+        # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
+        exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs and not read else []
+        exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
         if exact[out] is not None:
             ctx.divisors[out.name] = exact[out]
         if out in graph.unit_tensors:
@@ -1458,8 +1463,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
-    if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
-            optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable):
+    if _grows_with_gradient(graph, optimizer, d.assumptions, geometry):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         at_init = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)
@@ -1528,12 +1532,24 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry)."""
+    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry). Where a step grows
+    with the gradient (SGD) no stream is read at its start's change (`Assumptions.grown_starts`): that step is sized by
+    the init-scale gradient (`derive_for`), which a norm reading the stream's vanishing init amplifies."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
-    return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks)
+    starts = assumptions.grown_starts
+    if starts is None and _grows_with_gradient(graph, optimizer, assumptions, geometry):
+        starts = ()
+    return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks,
+                   grown_starts=starts)
+
+
+def _grows_with_gradient(graph: Graph, optimizer, assumptions: Assumptions, geometry) -> bool:
+    """Whether a trained parameter's step grows with its gradient (`Optimizer.noise_powers`) at the training scale."""
+    return assumptions.gradient_scale == GradientScale.TRAINING and any(
+        optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable)
 
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
@@ -1651,14 +1667,29 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     pretrained = {}             # the frozen weights' pretraining derivations, which no share changes: derived once
-    return _derived_propagation(
-        assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False),
-        final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained))
+
+    def held(hold_inits: bool) -> Derivation:
+        return _derived_propagation(
+            assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False,
+                                                hold_inits),
+            final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True, hold_inits))
+    try:
+        return held(False)
+    except _UnverifiedInits as error:
+        derivation = held(True)
+        derivation.joint_optimality_unchecked.append(f"every crossed fan's init: held, as the coupled derivation does not "
+                                                     f"reproduce its certificates ({error}); {PRODUCT_KEPT}")
+        return derivation
+
+
+class _UnverifiedInits(DerivationError):
+    """A derivation with crossed fans' inits solved on joint rays (`_crossed_fans`) whose certificates do not verify:
+    `_derive` derives again with them held (envelope-valued shares need not commute with the projection to a ray)."""
 
 
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                  init: dict[str, Mono | str] | None, given: Assumptions, pretrained: dict,
-                 couplings: bool = True) -> Derivation:
+                 couplings: bool = True, hold_inits: bool = False) -> Derivation:
     """``given``: the assumptions as the caller gave them (its propagation None to derive), which the pretraining
     derivations of frozen weights start from (kept in ``pretrained`` across calls). ``couplings``: also look for
     coupled rules (`_couplings`)."""
@@ -1702,26 +1733,31 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         assumptions = replace(assumptions, grown_starts=())
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                            pinned_factors=pinned_factors)
+                            pinned_factors=pinned_factors, hold_inits=hold_inits)
         starts = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
         if starts != assumptions.grown_starts:      # read at the start's change from the next solve on
             assumptions = replace(assumptions, grown_starts=starts)
-        elif derivation.forward == known:
+        elif _known(graph, derivation) == known:
             if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
-                                                           fixed, grown, frozenset(),
-                                                           pinned_factors=pinned_factors)):
+                                                           fixed, grown, frozenset(), pinned_factors=pinned_factors,
+                                                           hold_inits=hold_inits)):
                 streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
             certificates, requests = _solve_certificates.get(), _branch_requests.get()
             start, asked = (0, 0) if certificates is None else (len(certificates), len(requests))
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                couplings=couplings, pinned_factors=pinned_factors)
+                                couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits)
             made = ()           # the solves it made (a reused solve's once) and its searches over case splits
             if couplings and certificates is not None:
                 made = (tuple({id(c): c for c in certificates[start:]}.values())
                         + tuple(_certify_branches(*r) for r in {id(r): r for r in requests[asked:]}.values()))
-            _verify_sampled_rules(derivation, made)
-            derivation = _at_returned_rules(graph, derivation)
-            _verify_gradients(derivation, made)
+            try:
+                _verify_sampled_rules(derivation, made)
+                derivation = _at_returned_rules(graph, derivation)
+                _verify_gradients(derivation, made)
+            except CertificateValidationError as error:
+                if hold_inits or not _crossed_fans(graph):
+                    raise
+                raise _UnverifiedInits(str(error)) from error
             if couplings and certificates is not None:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
@@ -1733,7 +1769,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
-        known = dict(derivation.forward)
+        known = _known(graph, derivation)
     raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
                           f"last issues: {derivation.issues}")
 
@@ -1929,7 +1965,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
-           couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
+           couplings: bool = False, pinned_factors: dict[str, Mono] | None = None, hold_inits: bool = False) -> Derivation:
     built = _build(graph, assumptions, known, zero, grown)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
@@ -1952,7 +1988,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             # solutions, except crossed fans' inits (`_crossed_fans`) unless given, held by `init_independent_of` or
             # ``hold``; the crossing is read over every axis named, zero rates included, so a component's rays share
             # one support
-            free = set() if hold or set(axis) & set(init_independent_of) else {
+            free = set() if hold or hold_inits or set(axis) & set(init_independent_of) else {
                 name for name, gaps in crossed.items() if name not in fixed
                 and any(any(gap.get(a) > 0 for a in axis) and any(gap.get(a) < 0 for a in axis) for gap in gaps)}
             pinned = {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
@@ -2101,6 +2137,11 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             derivation.factors[name] = envelope
         elif name in derivation.params:
             setattr(derivation.params[name], kind, envelope)
+    held = sorted(set(axes) & set(init_independent_of))
+    unchecked += [f"sigma[{name}]: a crossed fan's init, held on the rays along {', '.join(held)} "
+                  f"(init_independent_of); {PRODUCT_KEPT}" for name, gaps in crossed.items()
+                  if held and name not in fixed and ("sigma", name) not in envelopes
+                  and any(any(gap.get(a) > 0 for a in axes) and any(gap.get(a) < 0 for a in axes) for gap in gaps)]
     derivation.coupled, derivation.joint_optimality_unchecked = sampled, unchecked
     return derivation
 
@@ -2275,7 +2316,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET)
         except WorkBudgetExceeded as error:
             fallback_reason = f"sampled-on-budget: {error}"
-        except ValueError as error:       # the explorer certifies no atlas: solved inits are then held
+        except AtlasUncertified as error:
             if not hold:
                 raise
             fallback_reason = str(error)
@@ -2489,11 +2530,13 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
     Also usable on a hand-written parameterization (e.g. a paper's table) to audit it. Assumptions the graph's structure
     determines (`resolve_assumptions`, and `Assumptions.propagation`: which part of each change is built through a
-    weight's transpose, `provenance.derive_propagation`) are derived for this parameterization unless given. Degenerate
-    reads (`Derivation.degenerate`) are reported among its issues.
+    weight's transpose, `provenance.derive_propagation`; `Assumptions.grown_starts`) are derived for this
+    parameterization unless given. Degenerate reads (`Derivation.degenerate`) are reported among its issues.
     """
     _check_broadcast_means(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors)
+    if assumptions.grown_starts is None and _grown_starts(graph, derivation):     # its starts are upstream: one step
+        derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=_grown_starts(graph, derivation)), factors)
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     return derivation
@@ -2732,7 +2775,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
-                      + _copy_stated(assumptions),
+                      + _copy_stated(assumptions) + _grown_starts_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
@@ -2847,6 +2890,18 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
+def _grown_starts_stated(a: Assumptions) -> tuple:
+    """What the derivation reads for the streams whose start outgrows its init (`Assumptions.grown_starts`), stated."""
+    if not a.grown_starts:
+        return ()
+    return (Stated("streams read at their start's change", f"stream {', '.join(a.grown_starts)}: its start changes per step by "
+                   "more than its init scale, so its zero-init writes (read at the size they grow to) are bounded over depth "
+                   "against max(init, the start's change), the stream they write into once the start's first update has "
+                   "moved it: valid from the first step on, where that update has the derived size, for steps that do "
+                   "not grow with the gradient (`_for`); the stream's init scale, the gradients through it and every "
+                   "other read stay at init"),)
+
+
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order."""
@@ -2932,12 +2987,19 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
     updated = dict(streams)
+    zero = {t: False for t in fwd}
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        fwd[out] = (mono_max(rules.forward(op, xs, scales.get(name), ctx) + _start_change(op, change, ctx.assumptions))
-                    if forward is None else forward[out.name])
+        zero[out] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs], _zero_init(scales.get(name)))
+        read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
+        if forward is not None:
+            fwd[out] = forward[out.name]
+        elif read:
+            fwd[out] = mono_max(_forward_with_trained_stream(op, xs, mono_max([xs[0], *read]), scales.get(name), ctx))
+        else:
+            fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx))
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
@@ -2983,16 +3045,55 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     return fwd, change, updated
 
 
-def _start_change(op: Op, change: dict, assumptions: Assumptions) -> list:
-    """The change per step of a residual stream's start, which the stream is read at besides its init scale where the
-    start changes by more than that (`Assumptions.grown_starts`), as a zero-init layer's output is read at the size it
-    grows to (`claims.LINEAR_ZERO_INIT_GROWN`): the blocks read and are sized by the stream they see in training, which
-    the start's own change sets at the first step even where its init vanishes (a readout's). Only the start's change
-    counts, so the blocks cannot license themselves; a start that does not change keeps its init. Empty for any other
-    op."""
-    if op.output.name not in (assumptions.grown_starts or ()):
+TRAINED_STREAM = ":trained stream"   # the variable an update op reads its stream at in training (`_start_change`)
+
+
+def _start_change(op: Op, change: dict, assumptions: Assumptions, zero_writes: bool) -> list:
+    """The change per step of the start of the stream an update op writes into, at which the op reads its stream
+    besides the init scale where the start changes by more than that (`Assumptions.grown_starts`) and every write is
+    exactly zero at init. Zero-init writes are read at the size they grow to (`claims.LINEAR_ZERO_INIT_GROWN`), so the
+    bound that the writes summed over depth stay within the stream (`claims.RESIDUAL_DEPTH_BOUND`) compares trained
+    sizes: the stream's is set by the start's own change at the first step even where its init vanishes (a readout's).
+    Only the start's change counts, so the writes cannot license themselves. Empty for any other op."""
+    if primitives.of(op).stream_role != "update" or not zero_writes:
         return []
-    return [v for v in change[op.inputs[0]].values() if v is not None]
+    stream = Graph.stream_of(op.output)
+    if stream.name not in (assumptions.grown_starts or ()):
+        return []
+    return [v for v in change[stream.producer.inputs[0]].values() if v is not None]
+
+
+def _forward_with_trained_stream(op: Op, xs: list, trained, p: ParamScales | None, ctx) -> list:
+    """An update op's forward terms at its inputs' init scales, its rule's requirements (the writes' depth bound) at
+    the stream's ``trained`` read (`_start_change`)."""
+    rules.forward(op, [trained, *xs[1:]], p, ctx)
+    require_le, ctx.require_le = ctx.require_le, lambda *args: None
+    try:
+        return rules.forward(op, xs, p, ctx)
+    finally:
+        ctx.require_le = require_le
+
+
+def _zero_init(scales: ParamScales | None) -> bool | None:
+    """Whether a parameter is exactly zero at init (a trainable zero-init one; None: no parameter)."""
+    return None if scales is None else scales.sigma is None and scales.mu is not None
+
+
+def _trained_stream_reads(graph: Graph, d: Derivation) -> dict[str, Mono]:
+    """Each update op's stream read in training (`_start_change`) at ``d``: max(its stream input, the start's change),
+    by the variable's owner."""
+    reads = {}
+    for op in graph.ops:
+        if primitives.of(op).stream_role == "update" and Graph.stream_of(op.output).name in (d.assumptions.grown_starts or ()):
+            start = Graph.stream_of(op.output).producer.inputs[0].name
+            reads[op.output.name + TRAINED_STREAM] = mono_max([d.forward[op.inputs[0].name]]
+                                                              + ([d.delta[start]] if d.delta[start] is not None else []))
+    return reads
+
+
+def _known(graph: Graph, d: Derivation) -> dict[str, Mono]:
+    """The scales the next solve reads where it needs exact ones: forward scales and the update ops' stream reads."""
+    return {**d.forward, **_trained_stream_reads(graph, d)}
 
 
 def _grown_starts(graph: Graph, d: Derivation) -> tuple[str, ...]:

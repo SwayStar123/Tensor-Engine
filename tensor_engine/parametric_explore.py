@@ -18,6 +18,10 @@ from .parametric_verify import (_branch_family, _certificate_outcome, _certifica
                                 _verify_status, certificate_primal, verify_atlas)
 
 
+class AtlasUncertified(ValueError):
+    """The explorer found no atlas it can certify: its own check rejected the atlas, or the cone was not covered."""
+
+
 class _Uncovered(ValueError):
     def __init__(self, point: tuple[Fraction, ...]):
         self.point = point
@@ -332,7 +336,7 @@ def _explore_branched_relaxation(family: ParametricFamily) -> ParametricAtlas:
     atlas = ParametricAtlas(tuple(certificates), tree)
     problems = verify_atlas(family, atlas)
     if problems:
-        raise ValueError("invalid explored disjunctive atlas: " + "; ".join(problems))
+        raise AtlasUncertified("invalid explored disjunctive atlas: " + "; ".join(problems))
     return atlas
 
 
@@ -424,7 +428,7 @@ def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
         atlas = ParametricAtlas(tuple(certificates), tree)
         problems = verify_atlas(family, atlas)
         if problems:
-            raise ValueError("invalid explored disjunctive atlas: " + "; ".join(problems))
+            raise AtlasUncertified("invalid explored disjunctive atlas: " + "; ".join(problems))
         return atlas
 
 
@@ -479,9 +483,9 @@ def _explore(family: ParametricFamily) -> ParametricAtlas:
         atlas = ParametricAtlas(tuple(certificates), tree)
         problems = verify_atlas(family, atlas)
         if problems:
-            raise ValueError("invalid explored atlas: " + "; ".join(problems))
+            raise AtlasUncertified("invalid explored atlas: " + "; ".join(problems))
         return atlas
-    raise ValueError("could not cover the parameter cone")
+    raise AtlasUncertified("could not cover the parameter cone")
 
 
 def _explore_symbolic(family: ParametricFamily) -> ParametricAtlas:
@@ -520,6 +524,6 @@ def _explore_symbolic(family: ParametricFamily) -> ParametricAtlas:
         atlas = ParametricAtlas(tuple(certificates), tree)
         problems = verify_atlas(family, atlas)
         if problems:
-            raise ValueError("invalid explored symbolic atlas: " + "; ".join(problems))
+            raise AtlasUncertified("invalid explored symbolic atlas: " + "; ".join(problems))
         return atlas
-    raise ValueError("could not cover the symbolic parameter cone")
+    raise AtlasUncertified("could not cover the symbolic parameter cone")
