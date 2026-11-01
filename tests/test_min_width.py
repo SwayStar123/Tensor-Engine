@@ -14,12 +14,12 @@ import pytest
 import torch
 from scipy import stats
 
-from tensor_engine import ADAM, SGD, derive_for, min_width, parameterize
+from tensor_engine import ADAM, SGD, constants, derive_for, min_width, parameterize
 from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_LIPSCHITZ
 from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS, RESIDUAL_INIT_RATE,
-                                        RMS_WINDOW, RateConstants)
+                                        RMS_WINDOW, FirstLayerConstants)
 from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.graph import Graph
@@ -136,10 +136,10 @@ def least_width(bound, q, factor, delta):
 @pytest.mark.parametrize("factor, delta", SETTINGS)
 def test_width_is_the_least_the_claim_certifies(act, factor, delta):
     """Depth 3 (sigmoid has phi(0) != 0): each chain claim's least width from its own evaluator at the exact q (the margin
-    on q is safe). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim for relu;
-    at the first layer the phi-free first-layer claim alone), it satisfies the inequality of the claim that gave it,
-    every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A layer the
-    residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own test."""
+    on q is safe). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim for
+    relu; at the first layer the phi-free first-layer claim alone), it satisfies the inequality of the claim that gave
+    it, every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A layer
+    the residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own test."""
     model = model_of(mlp(depth=3, act=act))
     rms = model.predicted_rms(1)
     result = min_width.min_widths(model, factor, delta)
@@ -188,8 +188,10 @@ def test_homogeneous_chain_is_narrower_and_the_first_layer_is_phi_free():
 
 @pytest.fixture
 def generic_only(monkeypatch):
-    """Isolate the window step the certificates share: every chain certified by `MLP_INIT_RATE` alone."""
+    """Isolate the window step the certificates share: every chain certified by `MLP_INIT_RATE` alone, no used-once
+    program."""
     analyse = min_width._analyse
+    monkeypatch.setattr(min_width, "_used_once", lambda *args: Undetermined("isolated"))
 
     def generic(*args):
         chain = analyse(*args)
@@ -216,6 +218,70 @@ def test_threshold_is_valid_around_the_reported_window(monkeypatch, generic_only
     assert isinstance(min_width.min_widths(model, 1.02, delta)["W_in"]["init"], Undetermined)
 
 
+def test_moment_enclosure_does_not_assume_monotonicity(monkeypatch):
+    """E psi(rZ)² of psi(y) = y exp(-y²/2) (Lipschitz constant 1) is r² / (1 + 2 r²)^(3/2), E psi⁴ = 3 r⁴ / (1 +
+    4 r²)^(5/2): both peak inside the root range [0.9, 1.7] (at r = 1 and 0.8), off its midpoint, above both ends. The
+    enclosure contains every value over the range, which the hull of the two endpoint values (the old reading) does
+    not."""
+    second = lambda r: r * r / (1 + 2 * r * r) ** 1.5
+    fourth = lambda r: 3 * r ** 4 / (1 + 4 * r * r) ** 2.5
+    monkeypatch.setattr(min_width, "act_rms", lambda fn, r: math.sqrt(second(r)))
+    monkeypatch.setattr(min_width, "act_moment", lambda fn, p, r: fourth(r))
+    phi = min_width.Nonlin("bump", Fraction(1), 0.0)
+    q = (Fraction(81, 100), Fraction(289, 100))
+    rs = np.linspace(0.9, 1.7, 801)
+    for p, f in ((2, second), (4, fourth)):
+        low, high = min_width._moment(phi, p, q)
+        assert low <= min(f(rs)) and max(f(rs)) <= high, (p, float(low), float(high))
+        assert max(f(rs)) > max(f(0.9), f(1.7)) * 1.001
+        near = min_width._moment(phi, p, (Fraction(98, 100), Fraction(102, 100)))        # r in [0.99, 1.01]
+        assert near[0] <= f(1.0) <= near[1] and float(near[1] - near[0]) < 0.3 * f(1.0)
+
+
+@pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid", "gelu"])
+def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
+    """E phi(rZ)^p of the registry's activations at every r of a wide root range lies in `_moment`'s enclosure of it,
+    which is only as wide as the Lipschitz radius needs for a narrow range (relative 1e-8 at the margin's own width)."""
+    phi = min_width.Nonlin(act, ACT_LIPSCHITZ.value(act), abs(float(_NUMPY.get(act, lambda z: z)(np.array(0.0)))))
+    margin = Fraction(1, 10 ** 9)
+    for q in ((Fraction(1, 4), Fraction(9, 4)), (1 - margin, 1 + margin)):
+        for p in (2, 4):
+            low, high = min_width._moment(phi, p, q)
+            for r in np.linspace(math.sqrt(q[0]), math.sqrt(q[1]), 33):
+                assert low <= constants.act_moment(act, p, float(r)) <= high, (act, p, float(r))
+    assert float(high - low) <= 1e-7 * float(high)
+
+
+def test_chain_limit_is_the_claims_kernel_recursion_and_the_prediction_only_the_centre():
+    """The limit of a chain is enclosed by the kernel recursion (`Limits.kernel`, from sigma and the activation's
+    moments), not by the engine's prediction: the prediction lies in it, and one that disagrees (20% off in RMS)
+    widens the hull the window uses, here until the factor leaves no room."""
+    model = model_of(mlp(depth=3, act="tanh"))
+    tensor = model.graph.tensors["W_h2"]
+    chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
+    low, high = chain.limit()
+    assert low <= chain.predicted() <= high and high - low < 1e-6 * high
+    honest = chain.width(2.0, 0.25)
+    off = min_width._analyse(model, program(model, tensor), tensor, {}, lambda stated: {
+        name: [1.2 * v for v in layers] for name, layers in model.predicted_rms(1).items()})
+    assert off.limit() == chain.limit() and off.predicted() > 1.4 * chain.predicted()
+    assert off.width(2.0, 0.25).width > honest.width
+    assert isinstance(chain.width(1.15, 0.25), min_width.MinWidth) and isinstance(off.width(1.15, 0.25), Undetermined)
+
+
+def test_exact_zero_limit_needs_a_zero_prediction():
+    """A limit of exactly 0 is certified at width 1 only if the engine predicts 0 as well."""
+    model = residual_model(2, "tanh", dense=True)
+    tensor = model.graph.tensors["W1"]
+    steps = program(model, tensor)
+    zero = min_width._used_once(model, steps, tensor, {"x": (0.0,)}, lambda stated: {"W1": [0.0]})
+    cert = zero.width(2.0, 0.25)
+    assert (cert.width, cert.scale) == (1, 0.0)
+    off = min_width._used_once(model, steps, tensor, {"x": (0.0,)}, lambda stated: {"W1": [1e-3]})
+    disagrees = off.width(2.0, 0.25)
+    assert isinstance(disagrees, Undetermined) and "exactly 0 but the engine predicts" in disagrees.reason
+
+
 def scaled_evaluator(claim, k):
     """The claim's evaluator with its constants multiplied by k (the field named by the evaluator's result type)."""
     def scaled(constants, **inputs):
@@ -229,8 +295,8 @@ def scaled_evaluator(claim, k):
 def test_width_reads_its_claim(monkeypatch):
     """Each certificate reads its claim: scaling the generic evaluator by k moves the deeper widths (the first layer is
     the first-layer claim's), a changed Lipschitz constant of the activation changes the deeper widths; the homogeneous,
-    the first-layer (to the formula's width: q cancels, M = 2 k q²) and the residual claim's evaluators likewise move the
-    widths they give. Nothing is copied from the claims."""
+    the first-layer (to the formula's width: q cancels, M = 2 k q²) and the residual claim's evaluators likewise move
+    the widths they give. Nothing is copied from the claims."""
     from tensor_engine import claims
     model = model_of(mlp(depth=3, act="tanh"))
     factor, delta, k = 2.0, 0.25, Fraction(100)
@@ -257,10 +323,10 @@ def test_width_reads_its_claim(monkeypatch):
     assert after["W_in"]["init"] == before["W_in"]["init"]
     assert after["W_h2"]["init"].width > before["W_h2"]["init"].width
     monkeypatch.undo()
-    patch_claim(monkeypatch, rates, "FIRST_LAYER_RATE", scaled_evaluator(FIRST_LAYER_RATE, k))
+    patch_claim(monkeypatch, rates, "FIRST_LAYER_RATE", scaled_evaluator(FIRST_LAYER_RATE, 2))
     after = min_width.min_widths(relu, factor, delta)
     assert after["W_in"]["init"].claim.startswith(FIRST_LAYER_RATE.name)
-    assert after["W_in"]["init"].width == math.ceil(200 / (delta * (1 - factor ** -2) ** 2))              # M = 200 q²
+    assert after["W_in"]["init"].width == math.ceil(4 / (delta * (1 - factor ** -2) ** 2))                # M = 4 q²
     assert after["W_h2"]["init"] == before["W_h2"]["init"]
     monkeypatch.undo()
 
@@ -707,18 +773,22 @@ def test_inputs_are_a_distribution_over_positions():
 
 
 def test_widths_beyond_float_range_are_exact_integers():
-    """A bound whose constants overflow float64 or whose width exceeds int64 is evaluated exactly: the width is an int
-    the exact claim satisfies, and an input too small for a float or a scale the engine cannot predict is Undetermined."""
+    """A bound whose width exceeds int64 is evaluated exactly: the width is an int the exact claim satisfies, within 1%
+    of the least for the point values of q_l (the enclosure of the kernel recursion at sigma = 128 is ~1e-4 wide: its
+    Lipschitz radius grows by about L sqrt(q) per layer), and an input too small for a float or a scale the engine
+    cannot predict is Undetermined, as is a chain whose enclosure grows past its value."""
     depth = 4
-    model = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 1e4 for i in range(1, depth)})
+    model = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 16.0 for i in range(1, depth)})
     cert = min_width.min_widths(model, 2.0, 0.25)["W_h3"]["init"]
     assert isinstance(cert.width, int) and cert.width > 2 ** 64
     rms = model.predicted_rms(1)
     q = [rms[p][0] ** 2 for p in ("W_in", "W_h1", "W_h2", "W_h3")]
     bound = lean_constants(model, "W_h3", "tanh", q)
     assert reachable(bound, q[-1], cert.width, 2.0, 0.25)
-    assert not reachable(bound, q[-1], cert.width - 1 - cert.width // 10 ** 6, 2.0, 0.25)
-    assert bound(1) > 10 ** 40
+    assert not reachable(bound, q[-1], cert.width - cert.width // 100, 2.0, 0.25)
+    assert bound(1) > 10 ** 30
+    wide = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 1e4 for i in range(1, depth)})
+    assert "enclosure of the limit q_l" in min_width.min_widths(wide, 2.0, 0.25)["W_h3"]["init"].reason
 
     assert min_width._least(lambda n: n >= 3 ** 500) == 3 ** 500
     assert min_width._least(lambda n: n >= 3 ** 700) is None
@@ -881,9 +951,9 @@ def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
     shrunk = Fraction(1, 32)
 
     def scaled(constants, **inputs):
-        base = rates._rate_constants(constants, **inputs)
-        return RateConstants(base.post, [(shrunk * lo, shrunk * hi) for lo, hi in base.ms])
-    patch_claim(monkeypatch, rates, "MLP_INIT_RATE", dataclasses.replace(MLP_INIT_RATE, evaluator=scaled))
+        base = rates._first_layer_constants(constants, **inputs)
+        return FirstLayerConstants([(shrunk * lo, shrunk * hi) for lo, hi in base.ms])
+    patch_claim(monkeypatch, rates, "FIRST_LAYER_RATE", dataclasses.replace(FIRST_LAYER_RATE, evaluator=scaled))
     small = certificate("W_in", "tanh", factor, delta)
     assert small.width < cert.width and exact(small.width) > delta
     assert not not_rejected(outside(mean_squares("W_in", "tanh", small.width, seeds), small.scale, factor), seeds,
@@ -946,12 +1016,13 @@ def test_reported_width_holds_on_the_executed_residual_mlp(act, name, factor, de
 
 
 @pytest.mark.slow
-def test_residual_detector_can_fire():
-    """The binomial detector rejects a width where the failure probability is above delta: block 2 of the tanh residual MLP
+@pytest.mark.parametrize("act", ["relu", "tanh"])
+def test_residual_detector_can_fire(act):
+    """The binomial detector rejects a width where the failure probability is above delta: block 2 of the residual MLP
     at width 2 (reported: more than a hundred), and the certified width is not a claim about that smaller one."""
-    cert = min_width.min_widths(residual_model(3, "tanh"), 2.0, 0.25)["W2"]["init"]
-    fails = rms_failures("W2", 3, "tanh", 2, 200, cert.scale, 2.0)
-    assert cert.width > 100 and not not_rejected(fails, 200, 0.25), fails
+    cert = min_width.min_widths(residual_model(3, act), 2.0, 0.25)["W2"]["init"]
+    fails = rms_failures("W2", 3, act, 2, 200, cert.scale, 2.0)
+    assert cert.width > 100 and not not_rejected(fails, 200, 0.25), (act, fails)
 
 
 @pytest.mark.slow

@@ -5,14 +5,14 @@
   growth) and `first_layer_rate` (first layer, any φ).
 * `used_once_init_rate` (programs whose matrices are each used once; `gauss_iter_wsum` for its limits) and
   `residual_init_rate` (the executed forward of the residual MLP; `embed_law` for its embedding): RMS-scale rates.
-* `rms_window`, `mse_window_interval`: from a mean-square or RMS rate to the probability that a statistic leaves a window
-  around its reported value.
+* `rms_window`, `mse_window_interval`: from a mean-square or RMS rate to the probability that a statistic leaves a
+  window around its reported value.
 
 `min_width` reads every claim but `mlp_pair_rate`; `mlp_pair_rate` quantifies `mlp_gaussian_process_limit`
 (tensor_engine/claims/limits.py, same objects) and validates reading a hidden layer's scale as a width-independent
-constant. The constants are single-sourced: the Lean statements render the expressions below, which each claim's evaluator
-encloses in exact arithmetic. Lean statements are generated into `formal/TensorEngine/Generated/Rates.lean`; proofs are in
-`formal/TensorEngine/Proofs/Rates/` (`*Defs.lean` hold the constants the statements name).
+constant. The constants are single-sourced: the Lean statements render the expressions below, which each claim's
+evaluator encloses in exact arithmetic. Lean statements are generated into `formal/TensorEngine/Generated/Rates.lean`;
+proofs are in `formal/TensorEngine/Proofs/Rates/` (`*Defs.lean` hold the constants the statements name).
 """
 from __future__ import annotations
 
@@ -428,10 +428,10 @@ _UNIT_WINDOW = """∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.o
 
 RMS_WINDOW = Claim(
     name="rms_window",
-    used_by=("min_width (`_UsedOnce.width`: (1) the weighted ℓ² combination of the stated positions, (2) from E (X − r)² "
-             "<= M/n for X the executed RMS of a `linear` op output to the probability that it leaves [p/F, F p] "
-             "around the engine's prediction p, the limit r lying in the enclosure [r_lo, r_hi] of the used-once "
-             "constants)"),
+    used_by=("min_width (`_UsedOnce.width`: (1) the weighted ℓ² combination of the stated positions, (2) from "
+             "E (X − r)² <= M/n for X the executed RMS of a `linear` op output to the probability that it leaves "
+             "[p/F, F p] around the engine's prediction p, the limit r lying in the enclosure [r_lo, r_hi] of the "
+             "used-once constants)"),
     statement=(
         "RMS-scale windows. (1) Positions: for X_a a.e. measurable, w_a, M_a >= 0, E (X_a − r_a)² <= M_a/n: "
         "E (√Σ w_a X_a² − √Σ w_a r_a²)² <= Σ w_a M_a / n (reverse triangle inequality in weighted ℓ²; no independence "

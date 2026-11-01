@@ -167,8 +167,9 @@ def _moment(phi: Nonlin, p: int, q: Interval) -> Interval:
     """An enclosure of E phi(√Q Z)^p, Z ~ N(0, 1), for every variance Q in ``q`` (p = 2 or 4): the quadrature value at
     a float m inside the roots [r1, r2] of ``q``, widened by `MARGIN`, plus a radius. With d = max(r2 - m, m - r1) and L
     the Lipschitz constant the claim proves, |phi(rZ)^p - phi(mZ)^p| <= p L d |Z| W^(p-1), W = |phi(mZ)| + L d |Z| >=
-    |phi(rZ)|, for every r in [r1, r2]; E |Z| W^(p-1) is at most sqrt(E phi(mZ)²) + L d (p = 2: Cauchy-Schwarz, Minkowski)
-    or 3^(1/4) (E phi(mZ)⁴)^(1/4) + ... (p = 4: Hölder), so nothing is assumed of the monotonicity of the moment in r."""
+    |phi(rZ)|, for every r in [r1, r2]; E |Z| W^(p-1) is at most sqrt(E phi(mZ)²) + L d (p = 2: Cauchy-Schwarz,
+    Minkowski) or 3^(1/4) (E phi(mZ)⁴)^(1/4) + ... (p = 4: Hölder), so nothing is assumed of the monotonicity of the
+    moment in r."""
     r1, r2 = claim_enclosure(("sqrt", theta("x"), None), {"x": q})
     mid = float((r1 + r2) / 2)
     m = Fraction(mid)
@@ -447,9 +448,10 @@ def _least(ok) -> int | None:
 
 
 def _limit_kernel(phi, s0: float, sigmas, zero) -> Kernel:
-    """The enclosures of q_l of each matrix: q_0 = s0², q_(l+1) = sigma² E phi(√q_l Z)² (`Limits.kernel`), with ``s0`` and
-    the sigma floats widened by `MARGIN` and the moments by `_moment`. ``zero[l]``: the matrix is silent, or its input is
-    0 and phi(0) = 0 (the claim's degenerate case, where the prediction's correlation map is undefined): q_l = 0."""
+    """The enclosures of q_l of each matrix: q_0 = s0², q_(l+1) = sigma² E phi(√q_l Z)² (`Limits.kernel`), with ``s0``
+    and the sigma floats widened by `MARGIN` and the moments by `_moment`. ``zero[l]``: the matrix is silent, or its
+    input is 0 and phi(0) = 0 (the claim's degenerate case, where the prediction's correlation map is undefined):
+    q_l = 0."""
     kernel: Kernel = []
     for l, off in enumerate(zero):
         if off:
@@ -487,9 +489,9 @@ def _kernels(model, names, silent, x, phi, sigmas, first, stated, predict) -> li
             return Undetermined(f"the engine's prediction cannot be evaluated at this scale: {error}")
         for (name, _), (low, _), off in zip(names, kernel, zero):
             if not off and low <= 0:
-                return Undetermined(f"the enclosure of the limit q_l of {name!r} reaches 0: the Lipschitz radius of the "
-                                    "moments at the earlier layers, amplified by about L sqrt(q) per layer, exceeds "
-                                    "their value")
+                return Undetermined(f"the enclosure of the limit q_l of {name!r} reaches 0: the Lipschitz radius of "
+                                    "the moments at the earlier layers, amplified by about L sqrt(q) per layer, "
+                                    "exceeds their value")
         predicted = 0.0
         if rms is not None:
             qs = [rms[name][layer] ** 2 for name, layer in names]
@@ -688,9 +690,9 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
                               rms[tensor.name][layer] ** 2))
     notes = []
     if phi is not None:
-        notes.append(f"G_k and the fourth moment of {phi.fn}(√Q Z) over the limit variances Q: composite Gauss-Legendre "
-                     f"quadrature at the middle of the interval plus a Lipschitz radius ({GAUSS_ITER_WSUM.name} makes "
-                     "them the iterated Gaussian integrals)")
+        notes.append(f"G_k and the fourth moment of {phi.fn}(√Q Z) over the limit variances Q: composite "
+                     "Gauss-Legendre quadrature at the middle of the interval plus a Lipschitz radius "
+                     f"({GAUSS_ITER_WSUM.name} makes them the iterated Gaussian integrals)")
     if not is_lookup_input(x):
         notes.append(f"the first layer is the constant-input G-var of s0 = std sqrt(fan_in ms(x)) ({EMBED_LAW.name})")
     if x.name in stated:

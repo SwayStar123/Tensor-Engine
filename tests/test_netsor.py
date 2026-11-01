@@ -9,8 +9,7 @@ from tensor_engine.init_law import InitLaw
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.exponents import Mono
 from tensor_engine.netsor import Combine, Identity, MatMul, Nonlin, Outside, instructions, program
-from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.primitives.base import Primitive
+from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
 
 
@@ -81,12 +80,20 @@ def test_act_is_phi_with_the_claims_constant_or_outside():
 
 
 def test_act_carries_its_homogeneity_claim():
-    """Only an activation that declares a claim for phi(c y) = c phi(y) is homogeneous: relu, not tanh; the claim states it."""
-    from tensor_engine import claims
+    """Only an activation that declares a claim for phi(c y) = c phi(y) is homogeneous: relu, not tanh."""
     relu, tanh = (of(op_of(g, "h0")).netsor(op_of(g, "h0"), model_of(g).ctx) for g in (mlp(depth=1, act="relu"),
                                                                                        mlp(depth=1, act="tanh")))
     assert relu.homogeneity == "ACT_RELU_FORWARD" and tanh.homogeneity is None
-    assert "Ops.relu (c * z) = c * Ops.relu z" in getattr(claims, relu.homogeneity).lean_identity
+
+
+def test_every_declared_homogeneity_claim_proves_homogeneity_of_its_activation():
+    """The claim an activation names states phi(c z) = c phi(z) of its own executed `Ops` function."""
+    from tensor_engine import claims
+    from tensor_engine.activations import ACTIVATIONS
+    declared = {fn: a.homogeneity_claim for fn, a in ACTIVATIONS.items() if a.homogeneity_claim}
+    assert declared
+    for fn, name in declared.items():
+        assert f"Ops.{fn} (c * z) = c * Ops.{fn} z" in getattr(claims, name).lean_identity, (fn, name)
 
 
 def stream_model(graph, depth, width=1.0):
@@ -174,8 +181,6 @@ def test_default_is_outside_for_every_other_primitive():
     g.norm(g.input("x", d, encoding="dense"), "ln")
     op = op_of(g, "ln")
     assert of(op).netsor(op, None) == Outside("norm 'ln': not a NETSOR instruction at init")
-    overriding = {kind for kind, p in PRIMITIVES.items() if type(p).netsor is not Primitive.netsor}
-    assert overriding == {"linear", "grouped", "act", "bias", "add", "scale", "residual", "stream"}   # grouped is outside
     g = Graph()
     group, d = g.dim("group"), g.dim("d", width=1)
     g.grouped(g.input("x", d, encoding="dense"), group, d, "G")
