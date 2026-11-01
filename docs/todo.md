@@ -463,28 +463,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `docs/formalization.md`. Until then the differential test compares residual / depth_push / hyper_residual
         against a patched engine reading (`_lean_reading`) that under-reads PROP_GROWN: the trained theorems bound
         exponents at most the engine's (sound), but an upward drift of the engine's reading is not caught;
-      - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) conclude uniform
-        constants, and `Deep.ops` (`deep_transformer()`: heads ∝ width, fixed head_dim, score factor 1, QK-norm, α = 1)
-        is not their `PNTf` (fixed H, head size ∝ width, score n^-1, plain or QK-norm; α = ½ for the second). Missing:
-        ops lists + differential builtins + `evaluates` lemmas for `deep_transformer(scale_heads=False)` (both qk_norm,
-        α = 1 and imposed ½; engine stream (1, -, -, 1)), and a ChangeQ of the stream (sup over sublayers, tokens,
-        bounded inputs on `PTEvent`; α = ½ with its own-sum / prefix antecedents for every N) for `stream`, `res_*`;
-      - `provenance.backward_regimes` gives an op's backward regimes to the parameters upstream of all its inputs, not
-        per input (Mix's values path carries the weights' coefficient-gradient regime): conservative; exact needs the
-        claims each input's gradient reads, i.e. per-input rule evaluation;
+      - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) are about `PNTf`
+        (fixed H, head size ∝ width), not `Deep.ops` (heads ∝ width): missing ops lists, builtins and `evaluates`
+        lemmas for `deep_transformer(scale_heads=False)` and a ChangeQ of the stream;
       - LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
         `positivity.rms_norm_backward_lower_init`; positivity area);
       - `coefficient_certificates.NS_DELTA` (7/2500) still uses the older Newton-Schulz band; `newton_schulz_band` now
         proves delta = 1/500;
-      - the gain theorems (`prenorm_gain_*`) bound the ABSORBED network (ln, ln_f without the gain; the gain folded into
-        W_a, W_out) by `PreNorm.vals` / `valsHalf`. The engine's gain-graph table (Adam and Muon) dominates these
-        entrywise, strictly only at ln / ln_f shared and W_a / act / W_out local (none -> 1 at alpha = 1; ln, W_a, act
-        -> L^-1/2 at alpha = 1/2), tested (`test_gain_graph_dominates_the_bounded_exponents`). Not proved: the gain
-        network's own channels there (g * u, the gain's change in W_a's local channel). Needs a gain-norm op in `Rules/`
-        and a model with the gain's change in the norm's shared channel;
-      - `DEPTH_COHERENCE` is stated at alpha = 1 although the tied reading gives the same values there
-        (`evaluate_aligned_eq`); `GROWN_MAP_ATTAINMENT` has no proof (`forced_response_exact` shows only that some
-        forcing attains the bound).
+      - the gain theorems (`prenorm_gain_*`) bound the absorbed network (gain folded into W_a, W_out); the gain
+        network's own channels are unproved (needs a gain-norm op in `Rules/`);
+      - `DEPTH_COHERENCE` is stated at alpha = 1, where the tied reading agrees (`evaluate_aligned_eq`);
+        `GROWN_MAP_ATTAINMENT` is unproved;
+      - #48's coefficient-certificate box allows optimizer eps in [0, 1e-8], not the conformance runs' base_eps / T =
+        1e-4 / T.
    5. **P0.8.5 completed; see `done.md`.**
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
