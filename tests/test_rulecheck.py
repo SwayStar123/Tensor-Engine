@@ -54,6 +54,8 @@ NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 NOT_EXPONENT_READS = {
     "CENTRED_MEAN_SQUARE": "LayerNorm's first-step prediction (`Norm.predict` / `first_step`)",
     "KEY_POSITION_NULL": "the softmax / contraction invariances (`Primitive.invariance`)",
+    "ATTENTION_VALUE_WEIGHT_GRADIENT": "coefficient certificates, `Primitive.averaging`",
+    "ATTENTION_AVERAGE_ENERGY": "coefficient certificates, `Primitive.averaging`",
 }
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
