@@ -298,7 +298,8 @@ def test_an_init_whose_fans_grow_on_different_axes_is_the_joint_rule(optimizer):
     """merge's fan-in grows with ``outer``, its fan-out with ``inner``: the largest stable init is
     min(fan_in^-1/2, fan_out^1/2 / fan_in), CLT at init against W0 acting coherently on an input change built through
     W0^T. Per axis that is a readout's 1/outer and an input layer's 1; their product, 1/outer, is too small wherever
-    inner grows too (1/n instead of n^-1/2 on the diagonal). The rule restricted to each ray is the derivation along it."""
+    inner grows too (1/n instead of n^-1/2 on the diagonal). The rule restricted to each ray is the derivation along
+    it."""
     g = hourglass()
     d = derive_for(g, optimizer)
     assert d.issues == []
@@ -341,6 +342,14 @@ def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale)
 
 
 @pytest.mark.slow
+def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
+    """merge's init floats on the (inner, outer) diagonal but is held in the component that joins depth
+    (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry."""
+    d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
+    assert d.issues == [] and "mu[mid.down]" in d.coupled and d.params["merge"].sigma == Mono.of(outer=-1)
+    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
+
+
 def test_sgd_on_a_stack_after_a_readout_conforms():
     """SGD along ``outer`` on the stack read through a final norm: the changes of merge, the writer and the stream
     measured on the executed model follow the derived exponents (the reviewer's counterexample to reading the stream
@@ -717,9 +726,8 @@ def test_a_stack_after_a_readout_is_the_derivation_along_each_ray(optimizer, fin
         along = derive_for(g.along(rates), optimizer)
         for name, r in d.params.items():
             for kind in ("sigma", "mu"):
-                rule = getattr(r, kind)
-                assert (None if rule is None else rule.at(rates)) == (
-                    None if getattr(along.params[name], kind) is None else getattr(along.params[name], kind).get("t")), \
+                rule, projected = getattr(r, kind), getattr(along.params[name], kind)
+                assert (None if rule is None else rule.at(rates)) == (None if projected is None else projected.get("t")), \
                     (ray, name, kind)
     for ray in ({"outer": 1, "depth": 1}, {"inner": 1, "depth": 1}, {"outer": 1, "inner": 1, "depth": 1}):
         rates = {axis: Fraction(rate) for axis, rate in ray.items()}
@@ -730,9 +738,12 @@ def test_a_stack_after_a_readout_is_the_derivation_along_each_ray(optimizer, fin
             assert r.mu.at(rates) + factor == along.params[name].mu.get("t") + along_factor, (ray, name)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_a_stack_without_a_norm_after_a_readout_derives(optimizer):
+@pytest.mark.parametrize("optimizer, step", [(ADAM, Fraction(-1)), (MUON, Fraction(-1, 2))], ids=["adam", "muon"])
+def test_a_stack_without_a_norm_after_a_readout_derives(optimizer, step):
     """Grown starts add their trained-read variables mid-derivation: certificates of the earlier solves, with fewer
-    variables, are not sampled against the later ones."""
+    variables, are not sampled against the later ones. The writer keeps its hidden-layer step (Adam 1/fan_in, Muon
+    fan_in^-1/2) under the 1/L residual factor, zero init."""
     d = derive_for(readout_into_stack(norm=False), optimizer)
     assert d.issues == [] and d.assumptions.grown_starts == ("mid",)
+    writer = d.params["mid.down"]
+    assert writer.sigma is None and writer.mu == Mono.of(inner=step) and d.factors["mid.res"] == Mono.of(depth=-1)

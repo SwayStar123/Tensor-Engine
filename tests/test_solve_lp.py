@@ -3,15 +3,22 @@ import pickle
 import random
 import traceback
 from fractions import Fraction
+from types import SimpleNamespace
 
+import highspy
 import numpy as np
 import pytest
+from scipy import sparse
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
+from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import exact_dual, farkas_support
-from tensor_engine.model_zoo.models import mlp, transformer
+from tensor_engine.graph import Param
+from tensor_engine.lp import Polyhedron, exact_dual, farkas_support
+from tensor_engine.model_zoo.models import deep_transformer, hourglass, mlp, readout_into_stack, transformer
+from tensor_engine.parametric_explore import AtlasUncertified
+from tensor_engine.primitives.route import moe_block
 
 F = Fraction
 A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
@@ -136,8 +143,6 @@ def test_memo_returns_copies():
 @pytest.mark.parametrize("rows, expected", [([], "kUnbounded"), ([([1.0, 0.0], -1.0), ([-1.0, 0.0], -1.0)], "kInfeasible")])
 def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expected):
     """HiGHS may answer "unbounded or infeasible"; `_run` settles it (feasible rows: unbounded) and leaves the objective."""
-    import highspy
-    from scipy import sparse
 
     status = highspy.HighsModelStatus
     lp = highspy.HighsLp()
@@ -170,7 +175,6 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
 
 @pytest.mark.parametrize("infeasible", [True, False])
 def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
-    from types import SimpleNamespace
 
     graph = SimpleNamespace(params={})
     variable = Var("mu", "weight")
@@ -203,7 +207,6 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
 
 def test_couplings_combine_independent_axis_groups(monkeypatch):
     """Independent envelopes f=min(a,b) and g=min(c,d) combine into all four pieces of f + g."""
-    from types import SimpleNamespace
 
     axes = ["a", "b", "c", "d"]
     variable = Var("mu", "weight")
@@ -232,7 +235,6 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
 
 def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
     """An exact component must not overwrite a sampled coupling of the same variable."""
-    from types import SimpleNamespace
 
     axes = ["a", "b", "c", "d"]
     variable = Var("mu", "weight")
@@ -271,9 +273,7 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
 
 def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     """The solve-level result keeps an exact component when another component exhausts its atlas budget."""
-    from types import SimpleNamespace
 
-    from tensor_engine.graph import Param
 
     graph = Graph()
     graph.params["weight"] = Param("weight", ())
@@ -320,7 +320,6 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
-    from types import SimpleNamespace
 
     variable = Var("mu", "weight")
 
@@ -342,7 +341,6 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
 
 def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
     """A verified piece is adopted even when the old small ray grid cannot see it."""
-    from types import SimpleNamespace
 
     variable = Var("mu", "weight")
     bounds = (Mono.of(u=1, v=F(-1499, 1000)),
@@ -363,7 +361,6 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
 
 
 def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
-    from types import SimpleNamespace
 
     variable = Var("mu", "weight")
     interior = solve._rays(2, (1, 2, 4))
@@ -401,7 +398,6 @@ def test_coupled_unmet_is_reported_when_axis_checks_pass():
 
 @pytest.mark.parametrize("coefficient", [-1.0, 1.0])
 def test_polyhedron_equality_dual_certifies_objective(coefficient):
-    from tensor_engine.lp import Polyhedron
 
     rows = [({0: F(1)}, F(2))]
     equalities = [({0: F(1)}, F(1))]
@@ -704,7 +700,6 @@ def test_exact_dual_of_a_dependent_support_is_basic():
 def test_joint_rays_require_the_imposed_scales_of_their_axes(monkeypatch):
     """A branch scale imposed along depth (alpha = 1/2) must hold on every ray along depth, the joint ones too: their
     solves request the imposed-scale desideratum, which held inits used to stand in for."""
-    from tensor_engine.model_zoo.models import deep_transformer
     joint = []
     real = solve._solve_axis
 
@@ -720,8 +715,6 @@ def test_joint_rays_require_the_imposed_scales_of_their_axes(monkeypatch):
 
 def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
     """Where the explorer certifies no atlas for a component whose inits are solved, they are held and reported."""
-    from tensor_engine.model_zoo.models import hourglass
-    from tensor_engine.parametric_explore import AtlasUncertified
 
     def uncertified(family, max_regions=None):
         raise AtlasUncertified("probe")
@@ -738,8 +731,6 @@ def test_moe_block_derives_under_sgd():
     """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
     envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the
     crossed fans' inits held: the derivation completes, with the router at its per-axis rule."""
-    from tensor_engine.calculus import SGD
-    from tensor_engine.primitives.route import moe_block
     d = derive_for(moe_block("sqrt_softplus"), SGD)
     assert d.issues == [] and d.params["W_router"].sigma == Mono.of(width=-1)
 
@@ -747,11 +738,41 @@ def test_moe_block_derives_under_sgd():
 def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
     """`derive` reads a stream after a readout at its start's change, which SGD's steps do not support: parameterize
     refuses rather than render rates that `derive_for(graph, SGD)` would not give."""
-    from tensor_engine import parameterize
-    from tensor_engine.calculus import SGD
-    from tensor_engine.model_zoo.models import readout_into_stack
     d = derive(readout_into_stack(final_norm=True))
     assert d.assumptions.grown_starts == ("mid",)
     parameterize(d, ADAM)
     with pytest.raises(ValueError, match="a step growing with the gradient does not support"):
         parameterize(d, SGD)
+
+
+def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch):
+    """When a component's atlas is not certified, its inits are held and the searches its diagonal solve made with them
+    free are discarded from the live context lists, the first pair's too (an empty live list is still the live one)."""
+
+    variable = Var("sigma", "w")
+    made = []
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        request = [rows, variables, order, dict(weights), dict(pinned), desiderata, None]
+        solve._branch_requests.get().append(request)
+        made.append(request)
+        return {variable: pinned.get(variable, F(0))}
+
+    def uncertified(family, max_regions=None):
+        raise AtlasUncertified("probe")
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    monkeypatch.setattr(solve, "explore", uncertified)
+    certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
+    try:
+        solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+                         {variable: {"a": F(-1), "b": F(0)}},
+                         lambda weights, hold=False: {variable: -weights.get("a", F(0))} if hold else {},
+                         lambda values, weights: SimpleNamespace(params={}))
+        live = solve._branch_requests.get()
+    finally:
+        solve._branch_requests.reset(requests)
+        solve._solve_certificates.reset(certificates)
+    floated = made[0]                           # the (a, b) diagonal, inits free: its sigma is off the product
+    assert floated[3] == {"a": 1, "b": 1} and not floated[4]
+    assert all(request is not floated for request in live)

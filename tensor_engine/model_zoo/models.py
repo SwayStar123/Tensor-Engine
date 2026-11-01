@@ -533,7 +533,8 @@ def readout_into_stack(final_norm: bool = False, zero_writes: bool = True, froze
     h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
     m = g.stream(g.linear(h, inner, "merge"), "mid", depth=Mono.of(depth=1))
     u = g.act(g.linear(g.norm(m, "mid.norm", gain=False) if norm else m, ff, "mid.up"), "gelu")
-    m = g.residual(m, g.linear(u, inner, "mid.down", zero_init=zero_writes), "mid.res", scale=None, free_axes=("depth",))
+    write = g.linear(u, inner, "mid.down", zero_init=zero_writes)
+    m = g.residual(m, write, "mid.res", scale=None, free_axes=("depth",))
     read = g.norm(m, "final", gain=False) if final_norm else g.act(g.linear(m, outer, "split"), "tanh")
     g.loss(g.linear(read, d_out, "W_out"))
     if frozen:

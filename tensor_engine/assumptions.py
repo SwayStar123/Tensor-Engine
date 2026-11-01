@@ -53,8 +53,8 @@ class Propagation:
     (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``shares`` maps a use (its output tensor's name) to the built
     part's exponent relative to |dx|: 0 (the whole change is built: the operator-norm bound), a negative exponent (a
     vanishing share, e.g. a use that is one of many consumers of the gradient; an `Envelope` where it depends on how the
-    axes grow together), or None (nothing is built: the change is independent of W, as a dropout mask's noise is). ``default`` is read for the uses not listed (0: fully built, the
-    worst case). Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not
+    axes grow together), or None (nothing is built: the change is independent of W, as a dropout mask's noise is).
+    ``default`` is read for the uses not listed (0: fully built, the worst case). Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not
     exceed the CLT one)."""
     shares: tuple[tuple[str, Mono | Envelope | None], ...] = ()
     default: Mono | None = Mono()
