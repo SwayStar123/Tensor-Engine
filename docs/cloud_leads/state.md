@@ -61,6 +61,14 @@ Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in
 
 ## Not yet landed
 - **Moonshots (tasks 53–57, gpt-6-pro P1–P3):** owned by the local moonshots lead (task 60, an Agent subagent of the CTO session). Forward pasted astra / pro results to it; it opens draft PRs and reports when one is ready for a train.
+  Train placement (lead's proposal, accepted):
+  - #80 lands on master on its own.
+  - #79 lands with #78; #78's two nits are on #79's branch (fd23e3b2).
+  - #83 lands after `cl-rates` / #67 (train 6).
+  - #77 and `cl-bd2-sym` land after train 6.
+  - `cl-vardim-ident` follows #79.
+
+  Session 1 finished on 2026-11-02. Resume the lead (SendMessage to its agent) with each cloud result: #77 round 4, the #79 bridge, #80 and #83.
 - **Astra stretch goals 53–57** (Codex Cloud, `gpt-6-astra` at `ultra`, launched 2026-11-01; prompt =
   `astra_preamble.md` + the task file): 53 `task_e_6ae7357bad888333aa1a0269dc1d7b64` (on `cl-rates`), 54
   `task_e_6ae7358a84fc8333a6872d5fed5205ea` (`cl-depth-limit`), 55 `task_e_6ae73592d74883339759f08aed6b5e55`
