@@ -1223,12 +1223,12 @@ constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not
 - [x] α = 1, step 1, lower bounds: Θ(1/L) per block and an aligned Θ(1) depth sum given the backward alignment θ
   (`prenorm_one_step_lower_alpha_one`); θ is discharged only for c₀R̄B_d|γ|/ρ < log 2 (`_small`).
 - [x] α = 1, limit at init: x_l⁰ → u uniformly in l on every ray, L → ∞ suffices (`netX_init_limit_ray`; the engine's
-  `prop` entry L^-1/2 at trajectory level). The one-step zero-branch network is an exact Euler scheme
-  (`zero_branch_one_step`). Leave-two-out tools for the trained limit (`flip_sum_ms`, `hadamard_transpose`).
-- [ ] α = 1, the trained limit. Missing lemma `netDk_loo_L2`: E ms(δ_k(W) − δ_k(W with block m removed)) ≤ (C/L)² for
-  the truncated init weights, uniformly in n. The pathwise sensitivity bound is false uniformly in n (act'
-  differences meet W_kᵀδ/√n on one coordinate: Θ(1) once n ≥ L², a sketch, not in Lean), so the bound must be in
-  L² under the Gaussian law.
+  `prop` entry L^-1/2 at trajectory level).
+- [x] α = 1, the one-step trained limit: the backward leave-one-out bound in L², (C/L)² uniformly in n
+  (`backward_leave_one_out`); one SGD step of the executed stack is within O(L^-1/2) in RMS of its zero-init-branch
+  network, an exact Euler scheme (1−ω)u + β_l v, uniformly in n (`trained_limit_one_step_alpha_one`); the scheme tracks
+  its ODE at C/L and its coefficient obeys a width LLN at 1/√n (`zero_branch_ode_alpha_one`). On the event that every
+  block has ‖W_k/√n‖ ≤ R; single input; ε > 0. T ≥ 2: open.
 - [x] α = ½, init: ms(x_l) → q(l/L), q' = c₀²q/(2(q+ε)), for the engine's two-matrix relu block with a bound
   independent of L, so n, L → ∞ in any order (`two_matrix_joint_ray`; mean square, square blocks; resolving the
   ODE's excursion c₀²/2 to δ = 0.1 needs n ≈ 10⁵); the stream keeps its embedding scale on every ray
@@ -1240,10 +1240,12 @@ constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not
   bounded (`substack_slack`), ReLU remainders enter additively (`prefix_split_add`), and at α = 1 it gives the
   engine's `prop` entry L^-1/2 (`prefix_slack_one`). Its martingale routes: `prefix_l2` (L²), `prefix_max_slack`
   (Doob).
-- [ ] α = ½, gradient histories: the predicate itself. Missing: the drift budget of the prop channel's
-  Gaussian-conditioning decomposition (the backward-probe part, O(c) per block, coherent) for T ≥ 1, equivalently
-  a depth-graded vanishing-Ż bound; the trained weighted-insertion lemma for the suffix products. No
-  counterexample (findings 2026-10-31).
+- [x] α = ½, one step, linear blocks: the prop channel's prefix sums obey the L² prefix bound with constant
+  e^(3c₀²)c₀²(5 + 3c₀²)/L, uniform in n and L (`prefix_linear_one_step_alpha_half`: one input, first order in the rates,
+  Gaussian readout; proof by a matrix recursion for the prefix sum, isotropy and sign-flip orthogonality).
+- [ ] α = ½, gradient histories in general: `PrefixSlack` for nonlinear blocks, several inputs, T ≥ 2 and finite
+  rates (the one-step independence structure breaks at T ≥ 2); the trained weighted-insertion lemma. No counterexample
+  (findings 2026-10-31).
 - [x] Normalised (nGPT) streams, α = 1: transport linear in the base lr λ, C·λ on the final stream and O(λ/L) per
   block at the init stream, embedding frozen (`ngpt_mlp_transport`), under a small-lr condition and a branch lower
   bound at the init states; the latter holds at a Gaussian init with probability ≥ 1 − L(2e^(−n/8) + (81e^(−8))^n)

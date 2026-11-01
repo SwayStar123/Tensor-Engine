@@ -366,14 +366,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         step-1 lower bounds given backward alignment; the α = ½ init limit and init backward bound; the
         depth-coherence policy as a Lean predicate (`PrefixSlack`) with its stability theorem; nGPT α = 1 transport.
         Open:
-        - the α = 1 trained limit: missing `netDk_loo_L2` (backward leave-one-out in L², uniform in n), then the
-          step-1 forward leave-one-out, Euler-vs-ODE and the width LLN of the zero-branch system;
+        - the α = 1 trained limit beyond one step: T ≥ 2 (the one-step chain: `backward_leave_one_out`,
+          `trained_limit_one_step_alpha_one`, `zero_branch_ode_alpha_one`); the TP moment route gives no rate uniform
+          in program length (the backward product doubles the moment order per stage), so it reduces to the L² route;
         - backward alignment at c₀ = O(1) (the lower bounds' θ): neither filtration makes the backward increments
           martingale differences for a fixed readout; with a Gaussian readout the alignment is vᵀMv/n with E tr M/n = 1
           exactly, so missing: the quadratic-form variance, a second-moment bound on tr(M_l)/n − 1, and a uniform-in-l
           tail (Hanson–Wright);
-        - α = ½ for gradient histories: `PrefixSlack` of the prop channel for T ≥ 1 (the drift budget of its
-          backward-probe part, O(c) per block) and the trained weighted-insertion lemma; α = ½ nGPT.
+        - α = ½ for gradient histories beyond the linear one-step case (`prefix_linear_one_step_alpha_half`):
+          nonlinear blocks, several inputs, T ≥ 2, finite rates; the trained weighted-insertion lemma; α = ½ nGPT.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
