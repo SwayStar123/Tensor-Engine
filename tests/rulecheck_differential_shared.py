@@ -137,9 +137,10 @@ def growing_mix_graph() -> Graph:
     return g
 
 
-def fixed_sum_mix_graph() -> Graph:
+def fixed_sum_mix_graph(eps: float = 0.0) -> Graph:
     """`hyper_residual.conformance_graph` whose streams are also mixed by a Sinkhorn projection of their own (exact column
-    sums) before the read: the mixing's change acts on the streams' copy deviation only (claims.FIXED_SUM_ANNIHILATION)."""
+    sums at ``eps`` = 0) before the read: the mixing's change acts on the streams' copy deviation only
+    (claims.FIXED_SUM_ANNIHILATION)."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
@@ -152,7 +153,7 @@ def fixed_sum_mix_graph() -> Graph:
     A = g.act(gate((n,), "pre"), "sigmoid", name="A")
     C = g.act(gate((n,), "post"), "sigmoid", name="C")
     B = g.sinkhorn(gate((n, n), "res"), n, n, "B", eps=0.0)
-    R = g.sinkhorn(gate((n, n), "mix"), n, n, "R", eps=0.0)
+    R = g.sinkhorn(gate((n, n), "mix"), n, n, "R", eps=eps)
     h = g.norm(g.mix(A, g.mix(R, X, n, "mixed"), n, "read"), "ln")
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res")
@@ -1773,17 +1774,18 @@ def _hyper_residual_queries() -> dict:
 def _fixed_sum_mix_queries() -> dict:
     """The Sinkhorn-weighted read of copies (`fixed_sum_mix_graph`), each operand changing, with the values' copy
     deviation a value, exact or absent (the weights carry one of their own, which the rule must not read), in the shared
-    channel and the deviation channels along the copy axis and along another."""
+    channel and the deviation channels along the copy axis and along another; a Sinkhorn projection with eps > 0 does
+    not fix the sums."""
     queries = {}
-    graph = fixed_sum_mix_graph()
     xs = [Mono.of(width=Fraction(-1, 5)), Mono.of(depth=Fraction(2, 7))]
-    for dxs in ([Mono.of(batch=Fraction(-1, 3)), Mono.of(width=Fraction(-2, 7))],
-                [Mono.of(batch=Fraction(-1, 3)), None], [None, Mono.of(width=Fraction(-2, 7))]):
-        for deviation in ([Mono.of(depth=Fraction(-3, 8))], [], None):
-            deviations = [[Mono.of(width=Fraction(1, 6))], deviation]
-            for channel, axis in (("shared", ""), ("deviation", "n"), ("deviation", "d")):
-                queries.update(_direct_query(graph, "mix", "delta", xs, dxs=dxs, channel=channel, deviation_axis=axis,
-                                             deviations=deviations, name="mixed"))
+    for graph in (fixed_sum_mix_graph(), fixed_sum_mix_graph(eps=1e-3)):
+        for dxs in ([Mono.of(batch=Fraction(-1, 3)), Mono.of(width=Fraction(-2, 7))],
+                    [Mono.of(batch=Fraction(-1, 3)), None], [None, Mono.of(width=Fraction(-2, 7))]):
+            for deviation in ([Mono.of(depth=Fraction(-3, 8))], [], None):
+                deviations = [[Mono.of(width=Fraction(1, 6))], deviation]
+                for channel, axis in (("shared", ""), ("deviation", "n"), ("deviation", "d")):
+                    queries.update(_direct_query(graph, "mix", "delta", xs, dxs=dxs, channel=channel,
+                                                 deviation_axis=axis, deviations=deviations, name="mixed"))
     return queries
 
 
