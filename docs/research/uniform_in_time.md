@@ -89,6 +89,10 @@ The answer to `results/pro_prompts/P1b_followup.md` (full text `results/pro_answ
   - Discrete cubic invariant (1.21): ‖a‖ₙ²/f³ is nonincreasing while 0 < f ≤ f⁺ ≤ y.
   - Two phases: accumulated-step control up to an anchor f ≥ 2⁻¹², then the invariant.
   - Complements §3 rather than superseding it: order-one targets, but η ≤ 2⁻³⁶⁰ against §3's η ≤ 1/784.
+  - **Formalised (#80, `UniformInTime/OrderOne*`, `Uniform`):** with constants re-derived for the net-provable
+    ‖A₀‖_op ≤ 8 (the source's 5/2 needs Gordon's inequality): |y| ≤ 1, η ≤ 2⁻⁹⁶⁰, b* = 2⁻³², rate 1 − η(15/16)2⁻¹⁰³,
+    all-time ‖a_t‖ₙ ≤ 2⁵², ‖A_t‖_op ≤ 2¹⁵⁸; P(E_nᶜ) ≤ … + 2⁶⁴/n, so the bound is vacuous below n ≈ 2⁶⁴. Single
+    example; feature motion is allowed by μP but not certified.
 - **Rates (proved).** An exponential prefix C e^{am} and a tail e^{−ρt} give exactly sup_t = O_P(n^{−ρ/(2(a+ρ))}), sharp as
   an implication; a polynomial prefix would give n^{−1/2}(log n)^p (conditional).
 - **Adam (proved).** A fixed raw ε changes the width limit to momentum SGD. A local all-time theorem for bias-corrected
