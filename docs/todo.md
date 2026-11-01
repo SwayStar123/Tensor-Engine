@@ -720,8 +720,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          reference cannot carry;
        - mHC: the row-sum half of `MARGINAL_CONTRACTION` is not formalised; the read gates' finite-depth residue at 2
          blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after; findings 2026-10-31) stays in the depth fit;
-       - **engine:** in float32 / bf16 DeepSeek's res-logit gradients sit at the rounding floor (u·|cotangent|, constant
-         in n and L), above the engine's predicted scale, so the eps and lr it gives `W_res` / `S_res` assume a
+       - **engine:** in float32 / bf16 DeepSeek's res-logit gradients sit at the rounding floor (u times the raw mixing
+         gradient, ≈ L^-1/2), above the engine's predicted scale, so the eps and lr it gives `W_res` / `S_res` assume a
          cancellation real training lacks (findings 2026-10-31 "mHC res path"); the float64 gate does not test this;
        - provenance reads a share per axis (`PER_AXIS_SHARES`) where the joint share map jumps (on V4: an LP tie on
          the n = g ray), and pays for it: V4-Adam `derive_for` 1398 s against master's 479 s;
