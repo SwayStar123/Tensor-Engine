@@ -578,8 +578,9 @@ def test_a_built_share_is_compared_down_to_the_clt_reading_unless_the_structure_
     (n^-1/2) and the coherent one (n^0). With W the only head the whole gradient comes through W^T, a Gram form whose
     constant the network fixes: the lower end stays the coherent reading (`validate._step_changes`)."""
     from tensor_engine.model_zoo.models import two_heads
-    graph = two_heads()
-    if heads == 1:
+    if heads == 2:
+        graph = two_heads()
+    else:
         graph = Graph()
         n, out = graph.dim("hidden", width=1), graph.dim("out")
         h = graph.act(graph.linear(graph.input("x", graph.dim("in")), n, "W_h"), "relu", name="h1")
