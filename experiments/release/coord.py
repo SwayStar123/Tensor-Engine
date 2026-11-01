@@ -81,8 +81,9 @@ def conformance_failures(args, widths):
     (its type and message); PROTOCOL 1a.1 gates both."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
+        # float64: the engine's claims are exact-arithmetic ones; mHC's cancelled parts sit at float32's floor (1a.1)
         checks = engine_conformance(
-            cfg, ratios={"depth": (2, 4, 8)}, seeds=CONFORMANCE_SEEDS, steps=1, device=args.device
+            cfg, ratios={"depth": (2, 4, 8)}, seeds=CONFORMANCE_SEEDS, steps=1, device=args.device, dtype=torch.float64
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
         return [f"{type(error).__name__}: {error}"]
