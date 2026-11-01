@@ -4,6 +4,7 @@ from them (`tensor_engine/claims/`). These tests keep implementation and formali
 Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated files are current, every claim
 has a proof, and every proof uses only the standard axioms (no `sorry`). Area-specific "the rule computes from the
 claim" tests live in ``tests/test_claims_<area>.py``."""
+import os
 import re
 from fractions import Fraction
 from pathlib import Path
@@ -53,11 +54,17 @@ def test_no_references_to_deleted_torch_preconditioners():
         rf"torch_precond(?:\.py)?\._?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
         r"shipped `_(?:adam|lion|muon|sgd)`"
     )
+
+    def sources(root):
+        for directory, subdirectories, files in os.walk(REPO / root):
+            subdirectories[:] = [d for d in subdirectories if d != ".lake"]  # Mathlib and build outputs, not ours
+            yield from (Path(directory, f) for f in files)
+
     paths = (
         path
         for root in ("tensor_engine", "tests", "formal", "docs", "experiments")
-        for path in (REPO / root).rglob("*")
-        if path.is_file() and path.suffix in {".py", ".lean", ".md"} and "tests/golden" not in path.as_posix()
+        for path in sources(root)
+        if path.suffix in {".py", ".lean", ".md"} and "tests/golden" not in path.as_posix()
     )
     found = [f"{path.relative_to(REPO)}: {match.group()}" for path in paths
              if (match := stale.search(path.read_text(encoding="utf-8")))]

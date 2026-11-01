@@ -952,9 +952,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
-    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a cloud pool task. Lean incremental
-    cost: a `delta` edit rebuilds 84 modules; `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs.
+12. **Test runtime follow-up.** The full suite takes ~76 min under `-n 4` (2026-10-30). Most CPU is `derive_for` on large
+    graphs (2-5 min per frontier replica, in `solve._propagate` / `rules.delta` on `Fraction` monomials): next are the
+    engine hot paths, checked by the derivation golden, and the TP limit's norm VJP under functorch
+    (`test_grouped_heads_limit[sgd]` 205 s vs 12 s for Adam). The rulecheck attribute-corpus file is the longest (~51
+    min, 4.0 GB): a ~17 min build, then six witness tests that each replay it; a child-process build would cut the
+    memory but needs subprocess coverage. Files above 2 GB that a test exists for: `test_release_train`,
+    `test_copy_sum`, `test_tp_limit`, `test_claims_blocks`. Lean fan-out (~230 proofs import the whole rule model) stays
+    parked; a `delta` edit rebuilds 84 modules (`Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` are hubs).
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.

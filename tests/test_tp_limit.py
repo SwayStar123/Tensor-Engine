@@ -273,16 +273,25 @@ def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
     rules = parameterize(d, ADAM)
     tokens, targets = _tf_data()
     ratios = {"depth": 4.0}
-    lims = [LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
-                       seed=s).train(tokens, targets, 4) for s in range(2)]
-    fins = [finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
-                         base_depth={"stream": 1}, base_lr=0.02, seed=s) for s in range(3)]
-    assert all(0 < tr.fill < 0.1 for tr in lims)
-    for name in ("res_attn", "res_mlp"):
-        keys = [(name, layer) for layer in range(4)]
-        lim = math.sqrt(sum((tr.values[4][k] - tr.values[3][k]).value_rms(16) ** 2 for tr in lims for k in keys)
-                        / (2 * 4))
-        fin = math.sqrt(sum(rms(f["values"][4][k] - f["values"][3][k]) ** 2 for f in fins for k in keys) / (3 * 4))
+    names = ("res_attn", "res_mlp")
+
+    def limit_sq(seed):                                             # its own scope: the run is freed on return
+        tr = LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
+                        seed=seed).train(tokens, targets, 4)
+        assert 0 < tr.fill < 0.1
+        return {name: [(tr.values[4][(name, layer)] - tr.values[3][(name, layer)]).value_rms(16) ** 2
+                       for layer in range(4)] for name in names}
+
+    def finite_sq(seed):
+        f = finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
+                         base_depth={"stream": 1}, base_lr=0.02, seed=seed)
+        return {name: [rms(f["values"][4][(name, layer)] - f["values"][3][(name, layer)]) ** 2 for layer in range(4)]
+                for name in names}
+    lims, fins = [limit_sq(s) for s in range(2)], [finite_sq(s) for s in range(3)]
+    lim_sq = {name: sum(x for r in lims for x in r[name]) for name in names}
+    fin_sq = {name: sum(x for r in fins for x in r[name]) for name in names}
+    for name in names:
+        lim, fin = math.sqrt(lim_sq[name] / (2 * 4)), math.sqrt(fin_sq[name] / (3 * 4))
         assert abs(fin / lim - 1) < 0.08, (name, fin, lim)
 
 

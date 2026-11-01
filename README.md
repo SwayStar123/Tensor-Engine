@@ -403,15 +403,18 @@ python -m experiments.coord_check --axis depth
 ### Running the tests
 
 ```bash
-python -m pytest -n 8 --dist loadfile --basetemp=<dir>   # default: parallel, one worker per file
-python -m pytest                                         # serial
-python -m pytest -m "not lean"                           # without the Lean toolchain
-python -m pytest -m "not slow and not lean"              # the quick loop
-python -m pytest -m "not reference"                      # skip tests that need prodigyopt / references/
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
+python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
+python -m pytest                                                                    # serial
+python -m pytest -m "not lean"                                                      # without the Lean toolchain
+python -m pytest -m "not reference"                                                 # no prodigyopt / references/
 ```
 
-`-n 8 --dist loadfile` is the documented default: module fixtures are computed once per file, and it needs
-pytest-xdist (in the `dev` extra). `--basetemp` avoids a stale per-user temp directory. The markers only select
+On 4 cores and 15 GB the fast tier takes ~12 min and the full suite ~75 min without the Lean tests (they add ~20 min
+of 4 workers). No file needs more than ~4.1 GB, but a worker keeps freed memory (high-water 5.6 GB), so `-n 4` fits in
+15 GB (measured once). `--dist loadfile` runs each file on one worker, so module fixtures are computed once per file;
+it needs pytest-xdist (in the `dev` extra). Each worker's intra-op threads default to its share of the cores
+(`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale per-user temp directory. The markers only select
 tests; an unmarked run executes everything (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more
 than about 10 s, `reference` compares with a reference implementation.
 
