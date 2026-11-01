@@ -11,7 +11,7 @@ namespace TensorEngine
 
 /-- A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, (s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = N^size terms of scale N^(weight + x) (the products' second moments at one scale; exact when weights and values are independent, an upper bound for bounded weights) and s = N^factor: size + weight + x + factor (a law-of-large-numbers sum). An upper bound for every joint law; attained by equal terms.
     Used by: the mix primitive's forward when the sum is coherent at init (the weights and values share a random source: `provenance`, e.g. streams that start as copies), and the multi-stream residual's branch gradient in training (sum_i c_i g_i over the streams, aligned).
-    Read by (generated): primitives.mix.Mix.forward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
+    Read by (generated): primitives.mix.Mix.rule_set.forward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def weighted_sum_coherent_identity : Prop :=
   ∀ (n : ℕ) (s : ℝ) (w x : Fin n → ℝ),
     (s * ∑ i, w i * x i) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, (w i * x i) ^ 2) ∧
@@ -26,7 +26,7 @@ def weighted_sum_coherent_scaling : Prop :=
 
 /-- A weighted sum y = s sum_i u_i (u_i = w_i x_i, random, in L^2) whose terms are pairwise orthogonal, E[u_i u_j] = 0 for i != j (e.g. mean zero and uncorrelated; independence and mean zero are not needed), has exactly E[y^2] = s^2 sum_i E[u_i^2]. Exponent reading with n = N^size terms of second moment N^(2 (weight + x)) and s = N^factor: size/2 + weight + x + factor (CLT). The orthogonality across terms is the reading's assumption (as for a contraction's coordinates); the provenance analysis decides between this and `weighted_sum_coherent`.
     Used by: the mix primitive's forward when the sum is not coherent at init (the products w_i x_i are odd under some random source, so E[w_i x_i] = 0: `provenance`), and the multi-stream residual's branch gradient at init (CLT over the streams).
-    Read by (generated): primitives.mix.Mix.forward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
+    Read by (generated): primitives.mix.Mix.rule_set.forward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def weighted_sum_orthogonal_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
@@ -42,7 +42,7 @@ def weighted_sum_orthogonal_scaling : Prop :=
 
 /-- The gradient of a coefficient that multiplies a vector, d = s sum_c g_c v_c over K coordinates, for a fixed output gradient g and v_c = mu_c + xi_c (xi_c in L^2, pairwise uncorrelated, mean zero, second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and (sum_c g_c mu_c)^2 <= (sum_c g_c^2)(sum_c mu_c^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound) with K = N^count, g = N^grad, mu = N^mean, xi = N^noise, s = N^factor: max(grad + count + mean + factor, grad + count/2 + noise + factor). The rule's training case is the aligned one (mean = v's scale: an LLN sum), its init case independent terms (+ count/2). Taking g fixed (independent of v's noise) is the gradient-independence approximation.
     Used by: the mix primitive's weight gradient (dw_i = s sum_r g_r x_ir over the values' other coordinates, and the keys for pair-valued values) and the multi-stream residual's mixing and write gradients (dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates).
-    Read by (generated): primitives.mix.Mix.backward, primitives.mix.Mix.copy_backward, primitives.hyper_residual.HyperResidual.copy_backward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
+    Read by (generated): primitives.mix.Mix.copy_backward, primitives.mix.Mix.rule_set.backward, primitives.hyper_residual.HyperResidual.copy_backward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def coefficient_gradient_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
@@ -63,7 +63,7 @@ def coefficient_gradient_scaling : Prop :=
 
 /-- The backward maps of y_r = s sum_i w_i x_ir: the derivative at t = 0 of t -> sum_r g_r y_r(x + t v) is sum_ir (s w_i g_r) v_ir (the values' gradient is s w_i g_r), and of t -> sum_r g_r y_r(w + t u) is sum_i (s sum_r g_r x_ir) u_i (HasDerivAt); and sum_r (s w_i g_r)^2 = s^2 w_i^2 sum_r g_r^2 exactly. Deterministic. Exponent of the values' gradient: grad + weight + factor (the weights at one scale N^weight; an upper bound by the largest weight otherwise).
     Used by: the mix primitive's backward (the gradient to the values, s w_i g, and the weight gradient's formula, s sum_r g_r x_ir, whose moments are `coefficient_gradient`).
-    Read by (generated): primitives.mix.Mix.backward. -/
+    Read by (generated): primitives.mix.Mix.rule_set.backward. -/
 def weighted_sum_vjp_identity : Prop :=
   ∀ (n m : ℕ) (s : ℝ) (w u : Fin n → ℝ) (g : Fin m → ℝ) (x v : Fin n → Fin m → ℝ),
     HasDerivAt (fun t : ℝ => ∑ r, g r * (s * ∑ i, w i * (x i r + t * v i r)))
@@ -173,7 +173,7 @@ def sinkhorn_executed_scaling : Prop :=
 
 /-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`).
     Used by: the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums.
-    Read by (generated): primitives.mix.Mix.delta, primitives.hyper_residual.HyperResidual.rule_set.delta. -/
+    Read by (generated): primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def fixed_sum_annihilation_identity : Prop :=
   ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
     (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧

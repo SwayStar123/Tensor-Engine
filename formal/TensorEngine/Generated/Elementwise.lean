@@ -180,9 +180,9 @@ def mul_backward_scaling : Prop :=
   ∀ (N γ β : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * β)) ^ 2
 
-/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rule's `_product_delta`). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel.
-    Used by: rules._product_delta (mul, and the bilinear ops contract / attend with their sum gain).
-    Read by (generated): primitives.mul.Mul.rule_set.delta, primitives.contract.Contract.rule_set.delta, primitives.attend.Attend.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.route.Route.rule_set.delta, primitives.pool.Pool.rule_set.delta, rules._product_delta. -/
+/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel.
+    Used by: the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their sum gain).
+    Read by (generated): primitives.mul.Mul.rule_set.delta, primitives.contract.Contract.rule_set.delta, primitives.attend.Attend.rule_set.delta, primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.route.Route.rule_set.delta, primitives.pool.Pool.rule_set.delta. -/
 def mul_delta_identity : Prop :=
   (∀ a b da db : ℝ,
     Ops.mulElem (a + da) (b + db) - Ops.mulElem a b
@@ -276,7 +276,7 @@ def gain_backward_scaling : Prop :=
   ∀ (N γ σ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ σ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * σ)) ^ 2
 
-/-- The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors ms(change) <= 3 (ms(dx w) + ms(x dw) + ms(dx dw)) (deterministic), the same product identity as `mul_delta` (`_product_delta`). The rule's terms: the gain is w = w0 + G (random init part of scale sigma, accumulated updates of scale grown), so dx w gives sigma + dx and grown + dx; x dw gives mu + x (mu: one step's scale); dx dw gives mu + dx, which grown + dx covers (the engine's accumulated scale equals its step's, grown = mu). In a channel without a live update (mu absent) the change is dx w: [sigma + dx, grown + dx]. The grown / second-order term exceeds both first-order ones only if grown > sigma AND dx > x: an input that is small at init but changes by Theta(1), e.g. muP logits (x = n^-1/2, dx = 1) under a learned logit scale.
+/-- The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors ms(change) <= 3 (ms(dx w) + ms(x dw) + ms(dx dw)) (deterministic), the same product identity as `mul_delta`. The rule's terms: the gain is w = w0 + G (random init part of scale sigma, accumulated updates of scale grown), so dx w gives sigma + dx and grown + dx; x dw gives mu + x (mu: one step's scale); dx dw gives mu + dx, which grown + dx covers (the engine's accumulated scale equals its step's, grown = mu). In a channel without a live update (mu absent) the change is dx w: [sigma + dx, grown + dx]. The grown / second-order term exceeds both first-order ones only if grown > sigma AND dx > x: an input that is small at init but changes by Theta(1), e.g. muP logits (x = n^-1/2, dx = 1) under a learned logit scale.
     Used by: rules.delta (gain: [sigma + dx, mu + x, grown + dx]).
     Read by (generated): primitives.gain.Gain.rule_set.delta. -/
 def gain_delta_identity : Prop :=
