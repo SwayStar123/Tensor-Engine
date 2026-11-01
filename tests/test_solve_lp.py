@@ -735,11 +735,23 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
 
 @pytest.mark.slow
 def test_moe_block_derives_under_sgd():
-    """The router is a crossed fan (width -> experts); under SGD its coupled derivation's certificates do not verify
-    (envelope-valued shares need not commute with the projection to an axis), so it derives again with crossed fans
-    held, and says so."""
+    """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
+    envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the
+    crossed fans' inits held: the derivation completes, with the router at its per-axis rule."""
     from tensor_engine.calculus import SGD
     from tensor_engine.primitives.route import moe_block
     d = derive_for(moe_block("sqrt_softplus"), SGD)
-    assert d.issues == []
-    assert any(note.startswith("every crossed fan's init: held") for note in d.joint_optimality_unchecked)
+    assert d.issues == [] and d.params["W_router"].sigma == Mono.of(width=-1)
+
+
+def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
+    """`derive` reads a stream after a readout at its start's change, which SGD's steps do not support: parameterize
+    refuses rather than render rates that `derive_for(graph, SGD)` would not give."""
+    from tensor_engine import parameterize
+    from tensor_engine.calculus import SGD
+    from tensor_engine.model_zoo.models import readout_into_stack
+    d = derive(readout_into_stack(final_norm=True))
+    assert d.assumptions.grown_starts == ("mid",)
+    parameterize(d, ADAM)
+    with pytest.raises(ValueError, match="a step growing with the gradient does not support"):
+        parameterize(d, SGD)

@@ -325,8 +325,6 @@ def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimi
     assert d.params["mid.down"].mu.get("outer") == 0
     assert d.params["mid.down"].mu.get("inner") == (-1 if optimizer is ADAM else Fraction(-1, 2))
     assert any(s.name == "streams read at their start's change" for s in d.stated)
-    # what a measurement at init sees (conformance compares with it): the zero-init writes absent
-    assert validate._init_forward(d)["mid.res"] == d.forward["merge"]
 
 
 def test_a_step_growing_with_the_gradient_keeps_the_init_reading():

@@ -203,6 +203,13 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
 )
 
+HELD_INITS = Stated(
+    "inits held on joint rays",
+    "Where several axes grow together, every init but a crossed fan's (`solve._crossed_fans`) keeps the product of its "
+    "per-axis rules: stable, but its joint maximality is not checked (the joint rays' learning rates and multipliers "
+    "are solved at those inits).",
+)
+
 ADAM_EPS_ABOVE_NOISE = Stated(
     "adam_eps_above_noise",
     "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "

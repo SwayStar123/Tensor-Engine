@@ -35,7 +35,7 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
-from .solve import Derivation, _evaluated, derive_for
+from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
@@ -363,17 +363,6 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
                    positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
 
 
-def _init_forward(d: Derivation) -> dict:
-    """Every tensor's scale at init, what a measurement at init sees. A stream whose start outgrows its init
-    (`Assumptions.grown_starts`) bounds its zero-init writes, read at the size they grow to, against that trained size,
-    so they may exceed its init: re-evaluated with them absent (elsewhere the depth bound keeps them within the stream's
-    init and the derivation's forward is the init scale)."""
-    if not d.assumptions.grown_starts:
-        return d.forward
-    at_init = {name: replace(s, grown=None) if s.sigma is None and s.mu is not None else s for name, s in d.scales.items()}
-    return _evaluated(d.graph, at_init, replace(d.assumptions, grown_starts=()), d.evaluated_factors).forward
-
-
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             init_independent_of, positions, seq) -> list[Check]:
     """Fit measurements and compare them with a derivation (shared by both torch executors)."""
@@ -391,7 +380,6 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
                             dtype=float)) / float(positions.get(axis))
     structural_zero = _structural_zeros(graph)
-    init_forward = _init_forward(d)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -411,7 +399,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
                 continue        # by convention the engine reports a zero-init parameter's grown size
-            m = init_forward.get(name)
+            m = d.forward.get(name)
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":

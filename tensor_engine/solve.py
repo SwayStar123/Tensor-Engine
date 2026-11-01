@@ -68,7 +68,7 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import attains_table, forward_upper_only
-from .assumptions import (DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+from .assumptions import (DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, HELD_INITS, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -745,9 +745,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.used_known = False
         read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
         if read:
-            trained = _bound_var(ctx, [xs[0], *read], Var("T", out.name + TRAINED_STREAM),
-                                 f"{out.name}'s stream is O(1) in training")
-            raw_forward_terms = _forward_with_trained_stream(op, xs, trained, live.get(name), ctx)
+            stream_read = _bound_var(ctx, [xs[0], *read], Var("T", out.name + TRAINED_STREAM),
+                                     f"{out.name}'s stream is O(1) in training")
+            raw_forward_terms = _forward_with_trained_stream(op, xs, stream_read, live.get(name), ctx)
         else:
             raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
         forward_terms = [ctx.sound(t) for t in raw_forward_terms]
@@ -1463,7 +1463,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
-    if _grows_with_gradient(graph, optimizer, d.assumptions, geometry):
+    if steps_grow_with_gradient(graph, optimizer, d.assumptions, geometry):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         at_init = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)
@@ -1532,22 +1532,26 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry). Where a step grows
-    with the gradient (SGD) no stream is read at its start's change (`Assumptions.grown_starts`): that step is sized by
-    the init-scale gradient (`derive_for`), which a norm reading the stream's vanishing init amplifies."""
+    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry). Where any trained
+    step grows with the gradient (SGD) no stream is read at its start's change (`Assumptions.grown_starts`), for the
+    whole graph: not derived. Such a step is sized by the init-scale gradient (`derive_for`), which counts the zero-init
+    writes at their grown size against the stream's vanishing init, a combination no step has (at step 0 the writes are
+    zero, after it the stream is Theta(1)); with the trained reading that gives incoherent rates, without it the writes'
+    cap is non-maximal after the first step (open, docs/todo.md)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
     starts = assumptions.grown_starts
-    if starts is None and _grows_with_gradient(graph, optimizer, assumptions, geometry):
+    if starts is None and steps_grow_with_gradient(graph, optimizer, assumptions, geometry):
         starts = ()
     return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks,
                    grown_starts=starts)
 
 
-def _grows_with_gradient(graph: Graph, optimizer, assumptions: Assumptions, geometry) -> bool:
+def steps_grow_with_gradient(graph: Graph, optimizer, assumptions: Assumptions, geometry=None) -> bool:
     """Whether a trained parameter's step grows with its gradient (`Optimizer.noise_powers`) at the training scale."""
+    geometry = geometry or param_geometry(graph)
     return assumptions.gradient_scale == GradientScale.TRAINING and any(
         optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable)
 
@@ -2141,6 +2145,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     envelopes, sampled, unchecked = _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins,
                                                evaluate_at, desiderata if assumptions.desiderata else None, violated,
                                                unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts)
+    if len(axes) > 1 and any(v.kind == "sigma" and v.owner not in crossed for v in order):
+        derivation.stated += (HELD_INITS,)
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope
@@ -2903,12 +2909,13 @@ def _grown_starts_stated(a: Assumptions) -> tuple:
     """What the derivation reads for the streams whose start outgrows its init (`Assumptions.grown_starts`), stated."""
     if not a.grown_starts:
         return ()
-    return (Stated("streams read at their start's change", f"stream {', '.join(a.grown_starts)}: its start changes per step by "
-                   "more than its init scale, so its zero-init writes (read at the size they grow to) are bounded over depth "
-                   "against max(init, the start's change), the stream they write into once the start's first update has "
-                   "moved it: valid from the first step on, where that update has the derived size, for steps that do "
-                   "not grow with the gradient (`_for`); the stream's init scale, the gradients through it and every "
-                   "other read stay at init"),)
+    return (Stated("streams read at their start's change", f"stream {', '.join(a.grown_starts)}: its start's change per step "
+                   "outgrows its init scale, so its zero-init writes (read at the size they grow to) are bounded over depth "
+                   "against max(init, the start's change), the stream they write into once the start has moved. This is "
+                   "the exponents' ordering: with O(1) constants the start's change overtakes its init only above a "
+                   "crossover width set by the base lr (below it the writes' bound is the init one and they update faster "
+                   "than derived), as a norm's eps dominates only above one. Steps that grow with the gradient are not "
+                   "covered (`_for`); the stream's init scale, the gradients through it and every other read stay at init"),)
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
