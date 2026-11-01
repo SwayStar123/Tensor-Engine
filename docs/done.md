@@ -1,16 +1,14 @@
 # Done
-- **Task 44: a pre-norm transformer under Adam, W_O and W_down learn (2026-10-31; findings too).** A generic IR for
-  Adam-trained networks (`Proofs/AdamNet/`): executed run = compiled GenX program (`Net.exec_eq`), limits of moments,
-  degree-1 row averages and own updates with no pivot or rank hypothesis (`Net.mom_limit`, `avg_limit`, `own_limit`),
-  continuity of the limit in the lr scale (`Net.ownDir_cont`), a table-checked sign-parity principle (`mStar_odd`). The
-  L-layer, H-head pre-norm transformer (causal softmax, MLP, RMS gains, trained embedding and readout, the engine's
-  Adam exponents) is one instance (`Transformer/`): its executed run equals the IR's (`transformer_adam_executed`; the
-  backward and gauge are checked against a Python transcription of the Lean, not the Lean); its limit exists for every
-  L, H, T (`transformer_adam_limit`) and is the frozen-ideal TP limit (`transformer_adam_limit_program`), the upper
-  side with ε > 0 assumed; below a non-constructive η₀ the own updates of W_O and W_down in every layer, the
-  embedding, final gain and readout are positive at every step 1..T at the witness
-  (`transformer_adam_feature_learning`; not W_V, W_up, block gains); at the engine's ε exponents W_Q / W_K get no
-  step-1 update (`transformer_adam_qk_step1_law`). Fixed L: no depth exponent is verified.
+- **Task 44: a pre-norm transformer under Adam learns in every layer but W_Q / W_K (2026-10-31; findings too).**
+  Generic IR for Adam-trained networks (`Proofs/AdamNet/`): executed run = GenX program (`Net.exec_eq`); limits of
+  moments, row averages and own updates with no pivot or rank hypothesis (`Net.mom_limit`, `avg_limit`, `own_limit`);
+  continuity in the lr scale (`Net.ownDir_cont`); a table-checked parity principle (`mStar_odd`). The L-layer, H-head
+  pre-norm transformer at the engine's Adam exponents is one instance (`Transformer/`; executed run = IR run,
+  `transformer_adam_executed`): G1 its TP limit exists for every L, H, T (`transformer_adam_limit`,
+  `_limit_program`); G2 below a non-constructive η₀ every group but W_Q / W_K (γ_A when H ≥ 1) has a positive own
+  update at every step 1..T at the witness (`transformer_adam_feature_learning`); G3 at the engine's ε exponents W_Q /
+  W_K get no step-1 update (`transformer_adam_qk_step1_law`). Fixed L; the Lean-to-shipped tie is a Python
+  transcription.
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

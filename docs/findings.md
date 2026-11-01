@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Under Adam at the engine's ε exponents, W_Q and W_K get no first update in any layer; W_O and W_down do](findings_log.md#2026-10-31--under-adam-at-the-engines-ε-exponents-w_q-and-w_k-get-no-first-update-in-any-layer-w_o-and-w_down-do)
+- [Under Adam at the engine's ε exponents, W_Q and W_K get no first update in any layer; every other group does](findings_log.md#2026-10-31--under-adam-at-the-engines-ε-exponents-w_q-and-w_k-get-no-first-update-in-any-layer-every-other-group-does)
 - [At a nonzero limit gradient the first Adam step has a limit even at ε = 0](findings_log.md#2026-10-30--at-a-nonzero-limit-gradient-the-first-adam-step-has-a-limit-even-at-ε--0)
 - [Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches](findings_log.md#2026-10-30--act-generic-adam-limits-need-no-bounded-act-relu-adam-needs-a-no-atom-device-disjoint-supports-give-it-for-batches)
 - [A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction](findings_log.md#2026-10-30--a-zero-input-breaks-batch-relus-syntactic-kinksok-at-one-step-it-is-the-only-obstruction)

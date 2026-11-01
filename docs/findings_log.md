@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-31 — Under Adam at the engine's ε exponents, W_Q and W_K get no first update in any layer; W_O and W_down do
+## 2026-10-31 — Under Adam at the engine's ε exponents, W_Q and W_K get no first update in any layer; every other group does
 
 At init the n-scaled backward of the pre-norm transformer is odd and the forward even under the readout flip R → −R (the
 frozen program reads ℓ'(f*) as a constant), so dP₀ → 0 in every layer and head. At the engine's ε exponents (ε tracks
@@ -11,8 +11,8 @@ the typical gradient) Adam with ε > 0 maps the vanishing gradient to a vanishin
 gives step-1 scores 0 and causal-uniform attention (`transformer_adam_qk_step1_law`; engine finding 9 was SGD, one
 block). With a smaller ε exponent Adam is sign-like and the update would be Θ(1). The engine's `activation_alignment =
 ALIGNED` for W_q, W_k fails at step 1 at these exponents. At the witness and below a non-constructive η₀ (depending on T
-and the config), the own updates of W_O, W_down, embedding, final gain and readout are Θ(1) at every step 1..T
-(`transformer_adam_feature_learning`; W_V, W_up and the block gains are open); the trained embedding alone moves the
+and the config), the own updates of every group but W_Q / W_K (γ_A when H ≥ 1) are Θ(1) at every step 1..T
+(`transformer_adam_feature_learning`); the trained embedding alone moves the
 stream by Θ(1), so stream movement is not evidence of block feature learning. Fixed L: no depth exponent is verified.
 W_Q / W_K at t ≥ 2: expected (not proved) own update O(η²) at small η, so a lower bound needs the lr derivative of the
 limit (open).
