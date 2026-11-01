@@ -52,6 +52,13 @@ every line as predicted).
 Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
+- **Astra stretch goals 53–57** (Codex Cloud, `gpt-6-astra` at `ultra`, launched 2026-11-01; prompt =
+  `astra_preamble.md` + the task file): 53 `task_e_6ae7357bad888333aa1a0269dc1d7b64` (on `cl-rates`), 54
+  `task_e_6ae7358a84fc8333a6872d5fed5205ea` (`cl-depth-limit`), 55 `task_e_6ae73592d74883339759f08aed6b5e55`
+  (`cl-rates`), 56 `task_e_6ae73599d0488333ad877fff795fa05e` (`cl-tp-universal`), 57
+  `task_e_6ae735a19d648333b50e3dfd0a5a6ad0` (`cl-rates`). When one finishes: `codex cloud diff`, apply it in a worktree
+  on its base, push as `cl-astra-<N>`, then a Claude cloud lead verifies it (Lean build, statement review) and opens
+  the PR stacked on its base. They land after train 6.
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
