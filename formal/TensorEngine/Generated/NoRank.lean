@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NoRank.lean. -/
 import TensorEngine.Proofs.Programs.NoRank.Rewrite
 import TensorEngine.Proofs.Programs.NoRank.Vectors
-import TensorEngine.Proofs.Programs.NoRank.Zdot
 import TensorEngine.Proofs.Programs.NoRank.Witness
 
 namespace TensorEngine

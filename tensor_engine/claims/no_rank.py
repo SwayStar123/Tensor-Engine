@@ -21,7 +21,6 @@ from .core import Claim, claim_exports
 AREA = "NoRank"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.Programs.NoRank.Vectors",
-                                 "TensorEngine.Proofs.Programs.NoRank.Zdot",
                                  "TensorEngine.Proofs.Programs.NoRank.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
