@@ -8,7 +8,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 At a frozen parameter with iid Gaussian innovations, weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
 batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for K ≥ φ²:
-drift positive from K ≈ 2.4·10⁴, diffusion from K ≈ 1.7·10⁵ at φ = 0.1 and 1.4·10⁷ at φ = 1; β-clock exponents and the
+drift positive from K ≈ 2.4·10⁴ at φ = 1 (1.4·10⁵ at φ = 0.1), diffusion from 1.4·10⁷ (1.7·10⁵); β-clock exponents and the
 moving-parameter limit not derived); the offset is zero for independent sign-symmetric laws. Var M_K = K + (π²/6 +
 o(1))/(1−β1) with bias correction (paper; D3 open in Lean). The executed Muon susceptibility is indefinite near a
 bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived
