@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for)
-from tensor_engine.damping import Estimate, _built_deficit, damping
+from tensor_engine.damping import damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.param_geometry import param_geometry
@@ -33,8 +33,7 @@ def test_retained_attention_gradient_damps_the_first_step_only(optimizer):
         first, second = r.steps[p][:2]
         assert (first.grad, first.built, first.deficit) == (Mono.of(width=Fraction(-3, 2)), False, HALF)
         assert (second.grad, second.built, second.deficit) == (Mono.of(width=-1), True, ONE)
-        assert r.update(p, 1).value == r.derivation.params[p].mu - HALF
-        assert r.update(p, 1).status == "exact"
+        assert r.update(p, 1) == r.derivation.params[p].mu - HALF
 
 
 def test_an_undamped_normaliser_takes_the_full_step():
@@ -109,6 +108,16 @@ def test_sinkhorn_derivative_order_is_undetermined():
     assert step.status == "undetermined: sinkhorn derivative order"
 
 
+def test_an_undetermined_deficit_changes_at_most_its_smallest_so_far():
+    """With the input frozen, W_logits' output changes by its own update alone: at step 2 (deficit undetermined) its
+    gradient's terms only add, so the change is read at step 1's deficit, not dropped."""
+    graph = sinkhorn_graph()
+    graph.freeze("embed")
+    r = _report(graph, ADAM, steps=2)
+    assert r.update("W_logits", 2) is None
+    assert r.change[1]["W_logits"] == r.change[0]["W_logits"] == Mono.of(width=Fraction(-1, 2))
+
+
 def test_unused_unsupported_branch_does_not_taint_gradient_order():
     graph = Graph()
     input_dim, hidden = graph.dim("input"), graph.dim("hidden", width=1)
@@ -158,14 +167,6 @@ def test_structural_zeros_stay_the_onsets():
     assert r.change[0]["h1"] is None and r.change[1]["h1"] is not None
 
 
-def test_built_term_status_follows_its_inputs():
-    exact = Estimate(HALF)
-    uncertain = Estimate(ONE, "upper_bound")
-
-    assert _built_deficit([exact]).status == "exact"
-    assert _built_deficit([exact, uncertain]).status == "upper_bound"
-
-
 def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
     graph = mlp_zero_readout()
     graph.freeze("W_out", pretrained=True)
@@ -188,30 +189,13 @@ def test_a_gradient_built_only_by_damped_changes_stays_damped():
         p.trainable = name in ("W_q", "W_k")
     r = _report(graph, ADAM)
     assert r.damped == {"W_q": [1, 2, 3], "W_k": [1, 2, 3]}
-    assert r.update("W_q", 2).status == "exact"
-    assert {change.status for change in r.change[1].values() if change is not None} == {"exact"}
-
-
-def test_uncertain_updates_do_not_taint_an_independent_branch():
-    graph = attention_graph(scale_heads=False)
-    independent = graph.linear(graph.input("independent_x", graph.dim("independent_in")),
-                               graph.dim("independent_out"), "independent_W")
-    graph.loss(independent)
-    for name, parameter in graph.params.items():
-        parameter.trainable = name in ("W_q", "W_k", "independent_W")
-
-    result = _report(graph, ADAM, steps=2)
-
-    assert result.steps["W_q"][1].status == "exact"
-    assert result.change[1]["scores"].status == "exact"
-    assert result.change[1]["independent_W"].status == "exact"
 
 
 def test_undamped_steps_reproduce_the_derivation():
     d = derive_for(gpt(), ADAM)
     r = damping(d, ADAM, 2)
     assert r.damped == {}
-    assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}
+    assert r.change[1] == dict(d.delta)
 
 
 def test_the_first_gate_step_follows_the_damped_reading_only_while_its_gradient_sits_below_eps():
@@ -238,7 +222,7 @@ def test_the_first_gate_step_follows_the_damped_reading_only_while_its_gradient_
         measured[eps] = {t: np.polyfit(x, np.log([data[r]["delta", t] for r in ratios]), 1)[0]
                          for t in ("W_res", "B", "W_pre")}
     for t in ("W_res", "B", "W_pre"):
-        assert engine(first[t].value) == pytest.approx(-0.5) and engine(d.delta[t]) == pytest.approx(0)
+        assert engine(first[t]) == pytest.approx(-0.5) and engine(d.delta[t]) == pytest.approx(0)
     for t in ("W_res", "B"):
         assert abs(measured[BASE_EPS][t] + 0.5) < 0.15 and abs(measured[1e-12][t]) < 0.2, (t, measured)
     assert abs(measured[BASE_EPS]["W_pre"]) < 0.25 and abs(measured[1e-12]["W_pre"]) < 0.25, measured

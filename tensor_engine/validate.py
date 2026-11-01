@@ -111,8 +111,8 @@ class Check:
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
     se: float            # standard error of the slope from the seeds (`_slope_se`); NaN: one seed, not estimable
-    # the engine's upper-bound slope when ``engine`` is its attained reading below it (`Derivation.attained_grad`):
-    # anything in [engine, bound] conforms
+    # the engine's upper-bound slope when ``engine`` is its low reading below it (`Derivation.attained_grad`,
+    # `_step_changes`): anything in [engine, bound] conforms
     bound: float | None = None
 
     @property
@@ -426,11 +426,17 @@ def _reading(graph, d: Derivation, step: int) -> Derivation:
 
 def _step_changes(graph, d: Derivation, optimizer, before: int, through: int) -> tuple[dict, dict]:
     """By tensor name, the engine's change over optimizer steps ``before`` + 1 .. ``through`` at the two ends of the
-    first steps' regime: undamped (every update its sign-like mu, `_reading`) and damped (`damping`: an update whose
-    init-scale gradient's exponent sits below its eps's is eps-damped by their difference; None: open below, an upper
-    bound). Step 1's change is built from init-scale gradients, so its built shares are derived at that reading
-    (`provenance.derive_propagation`); later steps keep the derivation's. Which end a measured size sits at is set by
-    the gradient's constant against eps's, which the exponents do not carry: the measured slope lies between them."""
+    readings whose O(1) constants the exponents do not carry; the measured slope lies between them.
+
+    Upper: every update its sign-like mu (`_reading`), every built share derived (`provenance.derive_propagation`; step
+    1's at the init-scale gradients it is built from, later steps the derivation's). Lower: an update whose init-scale
+    gradient's exponent sits below its eps's eps-damped by their difference (`damping`; which end a size sits at is set
+    by the gradient's constant against eps's), and only the built parts whose constants the structure fixes
+    (`provenance.built_parts`' structural reading). A built share is an alignment: W0 dx = W0 dx_built + W0 dx_rest,
+    and with a built part whose constant c is a ratio of gradient parts, the sum's local log-slope is the average of the
+    coherent and the CLT terms' slopes weighted by their shares of the sum, from the CLT one (c n^(coherent - CLT) << 1)
+    to the coherent one; the exponents fix only the limit (wkv in PROTOCOL 1a.1, 2026-11-01). A source whose whole
+    gradient comes through W builds a Gram form W0 J J^T W0^T g, coherent at a constant the network fixes: kept."""
     from .damping import damping
     steps = range(before + 1, through + 1)
     undamped = []
@@ -441,16 +447,13 @@ def _step_changes(graph, d: Derivation, optimizer, before: int, through: int) ->
                 replace(reading.assumptions, propagation=None),
                 lambda a: _evaluate(graph, d.scales, a, d.evaluated_factors))
         undamped.append(reading.delta)
-    damped = damping(d, optimizer, through).change[before:]
+    damped = damping(d, optimizer, through, structural=True).change[before:]
     names = {t for reading in undamped for t, v in reading.items() if v is not None}
     upper = {t: mono_max(v for reading in undamped if (v := reading.get(t)) is not None) for t in names}
-    lower = {}
-    for t in names:
-        found = [step.get(t) for step in damped]
-        open_below = any(e is not None and e.status != "exact" for e in found)
-        values = [e.value for e in found if e is not None]
-        lower[t] = None if open_below else mono_max(values) if values else upper[t]
-    return upper, lower
+    # no damped change: onset starts it after ``through`` (measured zero, which `_checks` leaves out), or its only
+    # updates have an undetermined damping and no earlier deficit (`damping`): compared with the upper end alone
+    lower = {t: mono_max(v for step in damped if (v := step.get(t)) is not None) for t in names}
+    return upper, {t: upper[t] if v is None else v for t, v in lower.items()}
 
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, through: int, positions, seq,
@@ -470,7 +473,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = _reading(graph, d, before + 1)
-    changes, damped = _step_changes(graph, d, optimizer, before, through)
+    changes, low = _step_changes(graph, d, optimizer, before, through)
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
@@ -520,8 +523,8 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
             # the engine's slope over the same range (an envelope's slope can vary along the axis)
             return float(np.polyfit(np.log(np.array(ratios, dtype=float)), np.log(reference), 1)[0])
         engine, bound = engine_slope(m), None
-        if quantity == "delta" and damped[name] != m:          # the first steps' eps regime (`_step_changes`)
-            engine, bound = -math.inf if damped[name] is None else engine_slope(damped[name], attained=True), engine
+        if quantity == "delta" and low[name] != m:      # the readings whose constants exponents lack (`_step_changes`)
+            engine, bound = engine_slope(low[name], attained=True), engine
         if quantity in ("grad", "param") and (quantity, name) in grads.attained_grad:  # None: open below
             attained = grads.attained_grad[quantity, name]
             engine, bound = -math.inf if attained is None else engine_slope(
