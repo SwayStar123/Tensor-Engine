@@ -25,18 +25,10 @@ def uniform_in_time_order_one_identity : Prop :=
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (nhds 0)
 
-/-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. At the small-target parameters with y ≠ 0, one executed SGD step moves the first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸.
+/-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. For 0 < η, η|y| ≤ 1/98304 and y ≠ 0 (both basins above), one executed SGD step moves the first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸.
     Used by: solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one SGD step of that instance (order one in width). -/
-def feature_learning_small_target_identity : Prop :=
-  ∀ η y : ℝ, 0 < η → η ≤ 1 / 784 → |y| ≤ (2 ^ 79 : ℝ)⁻¹ → y ≠ 0 →
-    0 < featureMovementConstant ∧ (2 ^ 38 : ℝ)⁻¹ ≤ featureMovementConstant ∧
-    Tendsto (fun n => weightsLaw n {w | featureMovementConstant * η ^ 2 * y ^ 2 ≤
-      norm₂ (x (coordinates (step η y w)) - x (coordinates w)) ^ 2}) atTop (nhds 1)
-
-/-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. At the order-one parameters with y ≠ 0, one executed SGD step moves the first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸.
-    Used by: solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one SGD step of that instance (order one in width). -/
-def feature_learning_order_one_identity : Prop :=
-  ∀ η y : ℝ, 0 < η → η ≤ (2 ^ 960 : ℝ)⁻¹ → |y| ≤ 1 → y ≠ 0 →
+def feature_learning_identity : Prop :=
+  ∀ η y : ℝ, 0 < η → η * |y| ≤ 1 / 98304 → y ≠ 0 →
     0 < featureMovementConstant ∧ (2 ^ 38 : ℝ)⁻¹ ≤ featureMovementConstant ∧
     Tendsto (fun n => weightsLaw n {w | featureMovementConstant * η ^ 2 * y ^ 2 ≤
       norm₂ (x (coordinates (step η y w)) - x (coordinates w)) ^ 2}) atTop (nhds 1)

@@ -8,7 +8,6 @@ namespace TensorEngine
 
 #print axioms uniform_in_time_identity_holds
 #print axioms uniform_in_time_order_one_identity_holds
-#print axioms feature_learning_small_target_identity_holds
-#print axioms feature_learning_order_one_identity_holds
+#print axioms feature_learning_identity_holds
 
 end TensorEngine

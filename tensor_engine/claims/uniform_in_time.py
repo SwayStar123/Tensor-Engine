@@ -61,25 +61,17 @@ UNIFORM_IN_TIME_ORDER_ONE = Claim(
     lean_identity=_uniform(_ORDER_ONE),
 )
 
-FEATURE_LEARNING_SMALL_TARGET = Claim(
-    name="feature_learning_small_target",
+FEATURE_LEARNING = Claim(
+    name="feature_learning",
     used_by=_NON_LAZY,
-    statement=(_NET + "At the small-target parameters with y ≠ 0, one executed SGD step moves the first hidden "
-               "activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸."),
+    statement=(_NET + "For 0 < η, η|y| ≤ 1/98304 and y ≠ 0 (both basins above), one executed SGD step moves the "
+               "first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent "
+               "c ≥ 2⁻³⁸."),
     terms=(),
-    lean_identity=_feature(_SMALL),
+    lean_identity=_feature("η * |y| ≤ 1 / 98304"),
 )
 
-FEATURE_LEARNING_ORDER_ONE = Claim(
-    name="feature_learning_order_one",
-    used_by=_NON_LAZY,
-    statement=(_NET + "At the order-one parameters with y ≠ 0, one executed SGD step moves the first hidden "
-               "activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸."),
-    terms=(),
-    lean_identity=_feature(_ORDER_ONE),
-)
-
-CLAIMS = (UNIFORM_IN_TIME, UNIFORM_IN_TIME_ORDER_ONE, FEATURE_LEARNING_SMALL_TARGET, FEATURE_LEARNING_ORDER_ONE)
+CLAIMS = (UNIFORM_IN_TIME, UNIFORM_IN_TIME_ORDER_ONE, FEATURE_LEARNING)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 __all__ = claim_exports(globals())
