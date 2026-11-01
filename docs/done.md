@@ -1,8 +1,9 @@
 # Done
-- **Speed bundle (2026-11-01, task 49).** #46 and #60 on train 4, engine output byte-identical (both behaviour dumps;
-  19 frontier and 130 zoo derivations under 26 optimizers). `Claim.restricted` is cached by identity; `rule_memo`
-  records every context call it replays. Files above 2 GB share one xdist scope and units go out longest first, so
-  `-n 4` with Lean fits a 14 GB cgroup (1:20 h; master hung after an OOM); `--expect-failure` refreshes the time table.
+- **Speed bundle (2026-11-01, task 49).** #46 and #60 on trains 4 and 5a, engine output byte-identical to master's
+  at each (both behaviour dumps; 19 frontier and 130 zoo derivations under 26 optimizers). `Claim.restricted` is
+  cached by identity; `rule_memo` records every context call it replays and `_built` hits replay their logs; no memo
+  replays inside a `regimes_read`. Files above 2 GB share one xdist scope, units go out longest first: `-n 4` with Lean
+  fits a 14 GB cgroup (1:20 h; master hung after an OOM); `--expect-failure` refreshes the time table.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
