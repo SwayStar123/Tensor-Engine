@@ -171,7 +171,7 @@ lemma measurable_stepOut (hu : Measurable u) (hY : Measurable Y) (hU : Measurabl
   have := fun c => (measurable_pi_apply c).comp hW
   fun_prop
 
-/-! ### Stage 1: `W = G uᵀ + W₀` -/
+/-! ### Row part: `W = G uᵀ + W₀` -/
 
 /-- `W u = G`, `Wᵀ y` and `W U'` of a draw, as the data `(((past, G), ξ), W U')`. -/
 def useW (u : Ω' → Fin n → ℝ) (Y : Ω' × (Fin n → ℝ) → Fin n → ℝ)
@@ -264,7 +264,7 @@ lemma law_split (μ : Measure Ω') [IsProbabilityMeasure μ] (hu : Measurable u)
   rw [← Measure.prodAssoc_prod, Measure.map_map hF' MeasurableEquiv.prodAssoc.measurable] at main
   exact main
 
-/-! ### Stage 2: the transposed remainder -/
+/-! ### Transposed remainder -/
 
 /-- `g = M ū` (`ū` along `y`) and `Mᵀ` applied to `thirdIn`, as the data `((past, G), g), out)` of `gaussLayerT`. -/
 def thirdOut (u : Ω' → Fin n → ℝ) (Y : Ω' × (Fin n → ℝ) → Fin n → ℝ)
@@ -314,9 +314,8 @@ end Maps
 
 /-! ### `gaussLayerT2` -/
 
-/-- Rank-two conditioning: the third use `W U'` of a Gaussian matrix, with `U'` built from the past, `G = W u` and
-    `ξ = Wᵀ y`, is `(u·U') G + lawVec e η v ζ`, i.e. `(u·U') G + (η·v) e + ‖v‖ (ζ − (e·ζ) e)` with
-    `v = U' − (u·U') u`, `e = y / |y|`, `η` the Gaussian behind `ξ` and `ζ` fresh. -/
+/-- Rank-two conditioning: `W U'` with `U'` built from the past, `G = W u` and `ξ = Wᵀ y` is `(u·U') G` plus
+    `lawVec e η v ζ`, `v = U' − (u·U') u`, `e = y / |y|`, `η` behind `ξ`, `ζ` fresh. -/
 theorem gaussLayerT2 {Ω' : Type*} [MeasurableSpace Ω'] (μ : Measure Ω') [IsProbabilityMeasure μ]
     (u : Ω' → Fin n → ℝ) (hu : Measurable u) (hu1 : ∀ ω, ∑ j, u ω j ^ 2 = 1)
     (Y : Ω' × (Fin n → ℝ) → Fin n → ℝ) (hY : Measurable Y)

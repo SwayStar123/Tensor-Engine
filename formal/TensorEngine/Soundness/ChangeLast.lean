@@ -46,9 +46,7 @@ lemma changeLast_of_coherence (k : ℕ) (hC : Coherence k) : ∀ d (S : Setup k 
   obtain ⟨B, hB'⟩ := tight_of_cvP (cvP_rms_out (k := k) (d := d)) (δ / 2) hδ2
   refine ⟨b / (|B| + 1), by positivity, ?_⟩
   filter_upwards [hB, hB'] with n h1 h2
-  refine (measure_mono (t := {z | |S.coh (xstar k) z| < b * 1} ∪
-    {z | B < rms fun j => z (.inr (.inr j))}) fun z hz => ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  refine measure_le_of_union h1 h2 fun z hz => ?_
   by_contra hc
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hc hz
   have hA0 : 0 ≤ rms fun j => z (.inr (.inr j)) := Real.sqrt_nonneg _

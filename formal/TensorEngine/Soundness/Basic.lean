@@ -1,7 +1,6 @@
-/- Shared definitions of the Stage 1 proof: the executed MLP's intermediate quantities (init and stepped
-   pre-activations, backprop, readout coherence), the facts about the executed network that the proof isolates
-   (`DeepInit`, `BackpropInit`, `BackpropDeloc`, `NonDeg`, `Coherence`, `ChangeLower`, `OutChange`: statements, not
-   conclusions of `Stage1`), and the layer-index and x* value lemmas. -/
+/- The executed MLP's intermediate quantities (init and stepped pre-activations, backprop, readout coherence) and the
+   facts about it the Stage 1 proof isolates (`DeepInit`, `BackpropInit`, `BackpropDeloc`, `NonDeg`, `Coherence`,
+   `ChangeLower`, `OutChange`). -/
 import TensorEngine.OpsReal
 import TensorEngine.Soundness.Statement
 

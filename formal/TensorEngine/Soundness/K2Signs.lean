@@ -9,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-open Programs (stdPi)
+open Programs (stdPi flipA flipA_measurePreserving)
 
 /-! ## The limit objects and their signs -/
 
@@ -43,21 +43,6 @@ def thIS (σ : ℝ) : Fin 6 → ℝ := ![suS S, alphaS S σ, betaS S σ, rvS S �
 def cohS (σ : ℝ) : ℝ := ∫ w, psiC2 S (thIS S σ) (FS S σ) w ∂(stdPi 3)
 
 def outTS (σ : ℝ) : ℝ := ∫ w, psiO2 S (thIS S σ) (FS S σ) w ∂(stdPi 3)
-
-/-- Sign flips of the coordinates in A (the pairings on i-rows). -/
-def flipAt {q : ℕ} (A : Finset (Fin q)) (w : Fin q → ℝ) : Fin q → ℝ := fun i => if i ∈ A then -w i else w i
-
-lemma flipAt_mp {q : ℕ} (A : Finset (Fin q)) : MeasurePreserving (flipAt A) (stdPi q) (stdPi q) := by
-  have h : flipAt A = fun a i => (fun i (x : ℝ) => if i ∈ A then -x else x) i (a i) := rfl
-  rw [h]
-  unfold stdPi
-  refine measurePreserving_pi (fun _ : Fin q => gaussianReal 0 1) (fun _ : Fin q => gaussianReal 0 1)
-    (f := fun i (x : ℝ) => if i ∈ A then -x else x) fun i => ?_
-  by_cases hi : i ∈ A
-  · simp only [hi, ite_true]
-    exact ⟨measurable_neg, by simpa using gaussianReal_map_neg (μ := 0) (v := 1)⟩
-  · simp only [hi, ite_false]
-    exact MeasurePreserving.id (gaussianReal 0 1)
 
 lemma suS_pos (hS : Hyp S) : 0 < suS S := Real.sqrt_pos.2 (phi_hRowK_pos S hS)
 
@@ -145,30 +130,30 @@ private lemma thJS_two (hS : Hyp S) (σ : ℝ) : 0 < thJS S σ 2 := by
   positivity
 
 private lemma jB_flip {θ : Fin 4 → ℝ} (h1 : θ 1 = 0) (r : Fin (d + 1) → ℝ) :
-    jB S θ (flipLast r) = -jB S θ r := by
+    jB S θ (flipA {Fin.last d} r) = -jB S θ r := by
   rw [jB_zero S h1, jB_zero S h1, hRowK_flip]
-  simp [flipLast]
+  simp [flipA]
 
 /-- The row's step on the flipped row is the step with the opposite sign of the backprop entry. -/
 private lemma jU'_flip (hS : Hyp S) {θ : Fin 4 → ℝ} (h1 : θ 1 = 0) (σ : ℝ) (r : Fin (d + 1) → ℝ) :
-    jU' S σ θ (flipLast r) = S.φ (hRowK S r + σ * S.lamK (θ 2 * jB S θ r)) := by
+    jU' S σ θ (flipA {Fin.last d} r) = S.φ (hRowK S r + σ * S.lamK (θ 2 * jB S θ r)) := by
   unfold jU'
   rw [jB_flip S h1, hRowK_flip, mul_neg, lamK_odd S hS, mul_neg, sub_neg_eq_add]
 
 private lemma jV_pair (hS : Hyp S) {θ : Fin 4 → ℝ} (h1 : θ 1 = 0) (σ : ℝ) (r : Fin (d + 1) → ℝ) :
-    r (Fin.last d) * jV S σ θ r + flipLast r (Fin.last d) * jV S σ θ (flipLast r) =
+    r (Fin.last d) * jV S σ θ r + flipA {Fin.last d} r (Fin.last d) * jV S σ θ (flipA {Fin.last d} r) =
       r (Fin.last d) * (S.φ (hRowK S r - σ * S.lamK (θ 2 * jB S θ r)) -
         S.φ (hRowK S r + σ * S.lamK (θ 2 * jB S θ r))) := by
   unfold jV
   rw [jU'_flip S hS h1, hRowK_flip]
-  simp only [flipLast, Function.update_self]
+  simp only [flipA_last_apply, ite_true]
   unfold jU'
   ring
 
 /-- E[φ(h₀) φ(h₀')] ≥ 0 (pair η ↔ -η). -/
 lemma alphaS_nonneg (hS : Hyp S) {σ : ℝ} : 0 ≤ alphaS S σ := by
   refine div_nonneg ?_ (sq_nonneg _)
-  refine integral_nonneg_of_pair flipLast_mp ((gl_phi S hS).integrable_mul (gl_jU' S hS σ _)) fun r => ?_
+  refine integral_nonneg_of_pair (flipA_measurePreserving {Fin.last d}) ((gl_phi S hS).integrable_mul (gl_jU' S hS σ _)) fun r => ?_
   have h1 : thJS1 S 1 = 0 := by simp [thJS1]
   have := phi_mul_pair S hS (hRowK S r) (σ * S.lamK (thJS1 S 2 * jB S (thJS1 S) r))
   simp only [jU'_flip S hS h1, hRowK_flip]
@@ -236,7 +221,7 @@ lemma FS_sign (hS : Hyp S) {σ : ℝ} (t : ℝ) : 0 ≤ σ * t * FS S σ t := by
     field_simp
   unfold FS
   rw [← integral_const_mul]
-  refine integral_nonneg_of_pair flipLast_mp ((integrable_FS S hS σ _).const_mul _) fun r => ?_
+  refine integral_nonneg_of_pair (flipA_measurePreserving {Fin.last d}) ((integrable_FS S hS σ _).const_mul _) fun r => ?_
   have := mul_nonneg hsu.le (a_dn_pair S hS (σ * t * (1 / suS S)) (hRowK S r)
     (σ * S.lamK (thJS S σ 2 * jB S (thJS S σ) r)))
   simp only [jU'_flip S hS h1, hRowK_flip]
@@ -297,7 +282,7 @@ lemma sigma_betaS_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : σ * 
   have hR := thJS_two S hS σ
   unfold betaS
   rw [← neg_pos, ← integral_const_mul, ← integral_neg]
-  refine integral_pos_of_pair flipLast_mp
+  refine integral_pos_of_pair (flipA_measurePreserving {Fin.last d})
     (((Lin.coord _).integrable_mul (gl_jV S hS σ (thJS S σ))).const_mul σ).neg (fun r => ?_) ?_
   · have e := jV_pair S hS h1 σ r
     have := (beta_pair_neg S hS hσ h1 hR r).1
@@ -353,18 +338,18 @@ private lemma null_iH1 (hS : Hyp S) {a : ℝ} (ha : 0 < a) {N : Set ℝ} (hN : v
 
 /-- The flips Z ↔ -Z and (Z, ζ) ↔ (-Z, -ζ) fix G. -/
 private lemma iH1_flip {A : Finset (Fin 3)} (h0 : (0 : Fin 3) ∉ A) (a : ℝ) (w : Fin 3 → ℝ) :
-    iH1 S a (flipAt A w) = iH1 S a w := by
-  simp [iH1, flipAt, h0]
+    iH1 S a (flipA A w) = iH1 S a w := by
+  simp [iH1, flipA, h0]
 
 private lemma iT_flip {A : Finset (Fin 3)} (h0 : (0 : Fin 3) ∉ A) (h1 : (1 : Fin 3) ∈ A) (θ : Fin 6 → ℝ)
-    (w : Fin 3 → ℝ) : iT S θ (flipAt A w) = -iT S θ w := by
+    (w : Fin 3 → ℝ) : iT S θ (flipA A w) = -iT S θ w := by
   unfold iT
   rw [iH1_flip S h0]
-  simp [flipAt, h1]
+  simp [flipA, h1]
 
 /-- The pair Z (φ(P + B) - φ(P - B)), with B = c₁ β t - c₁μ F(t) odd in Z. -/
 private lemma psiC2_pair (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∀ t, F (-t) = -F t) (w : Fin 3 → ℝ) :
-    psiC2 S θ F w + psiC2 S θ F (flipAt {1} w) =
+    psiC2 S θ F w + psiC2 S θ F (flipA {1} w) =
       w 1 * (S.φ (S.c (hidL 0, .sigma) * (θ 1 * θ 0 * w 0 + θ 3 * w 2) +
           (S.c (hidL 0, .sigma) * (θ 2 * iT S θ w) - S.c (hidL 0, .mu) * F (iT S θ w))) -
         S.φ (S.c (hidL 0, .sigma) * (θ 1 * θ 0 * w 0 + θ 3 * w 2) -
@@ -375,20 +360,20 @@ private lemma psiC2_pair (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∀ t, F (
       (S.c (hidL 0, .sigma) * (θ 2 * iT S θ w) - S.c (hidL 0, .mu) * F (iT S θ w)) := by
     unfold iH1'
     ring
-  have e2 : iH1' S θ F (flipAt {1} w) = S.c (hidL 0, .sigma) * (θ 1 * θ 0 * w 0 + θ 3 * w 2) -
+  have e2 : iH1' S θ F (flipA {1} w) = S.c (hidL 0, .sigma) * (θ 1 * θ 0 * w 0 + θ 3 * w 2) -
       (S.c (hidL 0, .sigma) * (θ 2 * iT S θ w) - S.c (hidL 0, .mu) * F (iT S θ w)) := by
     unfold iH1'
     rw [iT_flip S h0 h1, hF]
-    simp [flipAt]
+    simp [flipA]
     ring
   unfold psiC2
   rw [e1, e2, iH1_flip S h0]
-  simp [flipAt]
+  simp [flipA]
   ring
 
 /-- The pair dn(φ(h₁)/r₁) (φ(α h₁ + B) + φ(α h₁ - B)), with B = c₁ (β t + rv ζ) - c₁μ F(t) odd under the flip. -/
 private lemma psiO2_pair (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∀ t, F (-t) = -F t) (w : Fin 3 → ℝ) :
-    psiO2 S θ F w + psiO2 S θ F (flipAt {1, 2} w) =
+    psiO2 S θ F w + psiO2 S θ F (flipA {1, 2} w) =
       S.dnK (S.φ (iH1 S (θ 0) w) * θ 5) * (S.φ (θ 1 * iH1 S (θ 0) w +
           (S.c (hidL 0, .sigma) * (θ 2 * iT S θ w + θ 3 * w 2) - S.c (hidL 0, .mu) * F (iT S θ w))) +
         S.φ (θ 1 * iH1 S (θ 0) w -
@@ -399,11 +384,11 @@ private lemma psiO2_pair (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∀ t, F (
       (S.c (hidL 0, .sigma) * (θ 2 * iT S θ w + θ 3 * w 2) - S.c (hidL 0, .mu) * F (iT S θ w)) := by
     unfold iH1' iH1
     ring
-  have e2 : iH1' S θ F (flipAt {1, 2} w) = θ 1 * iH1 S (θ 0) w -
+  have e2 : iH1' S θ F (flipA {1, 2} w) = θ 1 * iH1 S (θ 0) w -
       (S.c (hidL 0, .sigma) * (θ 2 * iT S θ w + θ 3 * w 2) - S.c (hidL 0, .mu) * F (iT S θ w)) := by
     unfold iH1'
     rw [iT_flip S h0 h1, hF]
-    simp [flipAt, iH1]
+    simp [flipA, iH1]
     ring
   unfold psiO2
   rw [e1, e2, iH1_flip S h0]
@@ -411,7 +396,7 @@ private lemma psiO2_pair (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∀ t, F (
 
 private lemma integral_psiO2_nonneg (hS : Hyp S) {θ : Fin 6 → ℝ} {F : ℝ → ℝ} (hθ1 : 0 ≤ θ 1) (hθ5 : 0 < θ 5)
     (hF : ∃ L, LipschitzWith L F) (hFo : Function.Odd F) : 0 ≤ ∫ w, psiO2 S θ F w ∂(stdPi 3) :=
-  integral_nonneg_of_pair (flipAt_mp ({1, 2} : Finset (Fin 3))) (integrable_psiO2 S hS θ hF hFo.map_zero)
+  integral_nonneg_of_pair (flipA_measurePreserving ({1, 2} : Finset (Fin 3))) (integrable_psiO2 S hS θ hF hFo.map_zero)
     fun w => by
       rw [psiO2_pair S θ hFo w]
       exact dn_pair_alpha S hS hθ1 hθ5 _ _
@@ -419,13 +404,13 @@ private lemma integral_psiO2_nonneg (hS : Hyp S) {θ : Fin 6 → ℝ} {F : ℝ �
 /-- The pair Z (φ(P + B) - φ(P - B)) is nonpositive after the sign σ, strictly at almost every w. -/
 private lemma psiC2_pair_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {θ : Fin 6 → ℝ} {F : ℝ → ℝ}
     (hθ4 : 0 < θ 4) (hβ : σ * θ 2 < 0) (hFo : Function.Odd F) (hFs : ∀ t, 0 ≤ σ * t * F t) (w : Fin 3 → ℝ) :
-    σ * (psiC2 S θ F w + psiC2 S θ F (flipAt {1} w)) ≤ 0 ∧
-      (w 1 ≠ 0 → deriv S.φ (iH1 S (θ 0) w) ≠ 0 → σ * (psiC2 S θ F w + psiC2 S θ F (flipAt {1} w)) < 0) := by
+    σ * (psiC2 S θ F w + psiC2 S θ F (flipA {1} w)) ≤ 0 ∧
+      (w 1 ≠ 0 → deriv S.φ (iH1 S (θ 0) w) ≠ 0 → σ * (psiC2 S θ F w + psiC2 S θ F (flipA {1} w)) < 0) := by
   have hc1 := hS.consts (hidL 0, .sigma)
   have hc2 := hS.consts (hidL 0, .mu)
   have hq0 : 0 ≤ deriv S.φ (iH1 S (θ 0) w) := hS.mono.monotone.deriv_nonneg
   have strict : w 1 ≠ 0 → deriv S.φ (iH1 S (θ 0) w) ≠ 0 →
-      σ * (psiC2 S θ F w + psiC2 S θ F (flipAt {1} w)) < 0 := fun hz hq => by
+      σ * (psiC2 S θ F w + psiC2 S θ F (flipA {1} w)) < 0 := fun hz hq => by
     rw [psiC2_pair S θ hFo w]
     refine pair_final S hS hσ hz ?_
     have hqp : 0 < deriv S.φ (iH1 S (θ 0) w) * θ 4 := mul_pos (lt_of_le_of_ne hq0 (Ne.symm hq)) hθ4
@@ -462,7 +447,7 @@ private lemma sigma_integral_psiC2_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨
     (hθ0 : 0 < θ 0) (hθ4 : 0 < θ 4) (hβ : σ * θ 2 < 0) (hF : ∃ L, LipschitzWith L F) (hFo : Function.Odd F)
     (hFs : ∀ t, 0 ≤ σ * t * F t) : σ * ∫ w, psiC2 S θ F w ∂(stdPi 3) < 0 := by
   rw [← neg_pos, ← integral_const_mul, ← integral_neg]
-  refine integral_pos_of_pair (flipAt_mp ({1} : Finset (Fin 3)))
+  refine integral_pos_of_pair (flipA_measurePreserving ({1} : Finset (Fin 3)))
     ((integrable_psiC2 S hS θ hF hFo.map_zero).const_mul σ).neg (fun w => ?_) ?_
   · have := (psiC2_pair_neg S hS hσ hθ4 hβ hFo hFs w).1
     linarith

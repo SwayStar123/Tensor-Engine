@@ -1,6 +1,7 @@
 /- The input layer's response Λ (`lamK`), the step direction `dnK` and the first pre-activation `hRowK` of a row, at
    any depth, with their monotonicity, Lipschitz, oddness and moment facts; Gaussian linear forms miss null sets
    (`stdG_lin_null`, `dot_null`). -/
+import TensorEngine.Proofs.Programs.OddGauss
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Programs.Training.Adam
 import TensorEngine.Soundness.GradBasic
@@ -12,7 +13,7 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-open Programs (stdPi stdG)
+open Programs (stdPi stdG flipA)
 open Programs.Training (memLp_of_pow_bound adamDir adamDir_lip)
 
 /-! ### Gaussian facts -/
@@ -92,13 +93,18 @@ lemma memLp_pow_row {w : (Fin (d + 1) → ℝ) → ℝ} (hw : Continuous w) {C :
     rw [abs_pow, ← mul_pow]
     exact (pow_le_pow_left₀ (abs_nonneg _) ((hb r).trans (mul_le_mul_of_nonneg_left (by linarith) hC)) q)
 
-/-- The second moment of a nowhere-null (almost surely) L² function is positive. -/
-lemma integral_sq_pos {w : (Fin (d + 1) → ℝ) → ℝ} (h2 : MemLp (fun r => w r ^ 2) 2 (stdPi (d + 1)))
-    (hne : ∀ᵐ r ∂(stdPi (d + 1)), w r ≠ 0) : 0 < ∫ r, w r ^ 2 ∂(stdPi (d + 1)) := by
-  rw [integral_pos_iff_support_of_nonneg (fun r => sq_nonneg (w r)) (h2.integrable one_le_two), pos_iff_ne_zero]
+/-- A nonnegative integrable function that is almost surely nonzero has a positive integral. -/
+lemma integral_pos_of_ae {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : ∀ r, 0 ≤ f r) (hi : Integrable f (stdPi m))
+    (hne : ∀ᵐ r ∂(stdPi m), f r ≠ 0) : 0 < ∫ r, f r ∂(stdPi m) := by
+  rw [integral_pos_iff_support_of_nonneg hf hi, pos_iff_ne_zero]
   intro h0
   obtain ⟨r, h1, h3⟩ := (hne.and (measure_eq_zero_iff_ae_notMem.1 h0)).exists
   exact h3 (by simpa using h1)
+
+/-- The second moment of an almost surely nonzero L² function is positive. -/
+lemma integral_sq_pos {m : ℕ} {w : (Fin m → ℝ) → ℝ} (h2 : MemLp (fun r => w r ^ 2) 2 (stdPi m))
+    (hne : ∀ᵐ r ∂(stdPi m), w r ≠ 0) : 0 < ∫ r, w r ^ 2 ∂(stdPi m) :=
+  integral_pos_of_ae (fun r => sq_nonneg (w r)) (h2.integrable one_le_two) (hne.mono fun _ h => pow_ne_zero 2 h)
 
 end Rows
 
@@ -318,30 +324,13 @@ lemma phi_hRowK_pos (hS : Hyp S) : 0 < ∫ r, S.φ (hRowK S r) ^ 2 ∂(stdPi (d 
   have h : S.φ (hRowK S r) = 0 := by simpa using hr
   exact hS.mono.injective (h.trans hS.odd.map_zero.symm)
 
-/-- The sign flip of a row's readout entry. -/
-def flipLast (r : Fin (d + 1) → ℝ) : Fin (d + 1) → ℝ := Function.update r (Fin.last d) (-r (Fin.last d))
+lemma flipA_last_apply (r : Fin (d + 1) → ℝ) (i : Fin (d + 1)) :
+    flipA {Fin.last d} r i = if i = Fin.last d then -r i else r i := by simp [flipA]
 
-lemma flipLast_mp : MeasurePreserving (flipLast (d := d)) (stdPi (d + 1)) (stdPi (d + 1)) := by
-  have h : (flipLast (d := d)) = fun a i => (fun i (x : ℝ) => if i = Fin.last d then -x else x) i (a i) := by
-    funext r i
-    by_cases hi : i = Fin.last d
-    · subst hi
-      simp [flipLast]
-    · simp [flipLast, hi]
-  rw [h]
-  unfold stdPi
-  refine measurePreserving_pi (fun _ : Fin (d + 1) => gaussianReal 0 1) (fun _ : Fin (d + 1) => gaussianReal 0 1)
-    (f := fun i (x : ℝ) => if i = Fin.last d then -x else x) fun i => ?_
-  by_cases hi : i = Fin.last d
-  · simp only [hi, ite_true]
-    exact ⟨measurable_neg, by simpa using gaussianReal_map_neg (μ := 0) (v := 1)⟩
-  · simp only [hi, ite_false]
-    exact MeasurePreserving.id (gaussianReal 0 1)
-
-lemma hRowK_flip (r : Fin (d + 1) → ℝ) : hRowK S (flipLast r) = hRowK S r := by
+lemma hRowK_flip (r : Fin (d + 1) → ℝ) : hRowK S (flipA {Fin.last d} r) = hRowK S r := by
   unfold hRowK
   refine congrArg _ (Finset.sum_congr rfl fun a _ => ?_)
-  rw [flipLast, Function.update_of_ne (Fin.castSucc_lt_last a).ne]
+  simp [flipA_last_apply, (Fin.castSucc_lt_last a).ne]
 
 end Defs
 

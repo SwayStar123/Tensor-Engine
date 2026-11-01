@@ -2,6 +2,7 @@
    n → ∞, lexicographic maxima, and the executed depth-k MLP (no biases, scalar output) at exponents p, from a
    product-Gaussian init through one SGD or Adam step on one input. No proofs here. -/
 import Mathlib.Analysis.Calculus.Deriv.Basic
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Tight
 import TensorEngine.Proofs.Programs.Training.Defs
 
@@ -45,9 +46,8 @@ inductive Opt
   | sgd
   | adam
 
-/-- The step direction of a gradient entry `g` of a weight whose gradient has RMS `r`: normalised SGD `g / r` (SGD
-    sized to update size μ), or Adam's first step `g / (|g| + ε)` (`adamDir`, = `adamFirst` by `adamFirst_eq`) with
-    ε = ε₀ r. -/
+/-- The step direction of a gradient entry `g` of a weight with gradient RMS `r`: SGD's `g / r` or Adam's first step
+    `g / (|g| + ε₀ r)` (`adamDir`). -/
 def Opt.dir (ε₀ r g : ℝ) : Opt → ℝ
   | .sgd => g / r
   | .adam => Programs.Training.adamDir (ε₀ * r) g
@@ -66,7 +66,7 @@ abbrev Coord (k : ℕ) := Fin (k + 1) × Kind
 abbrev Par (k d n : ℕ) := (Fin n × Fin d) ⊕ (Fin (k - 1) × Fin n × Fin n) ⊕ Fin n
 
 /-- iid N(0, 1) entries: the draw `Z` behind the init. -/
-def law (k d n : ℕ) : Measure (Par k d n → ℝ) := Measure.pi fun _ => gaussianReal 0 1
+abbrev law (k d n : ℕ) : Measure (Par k d n → ℝ) := Programs.stdG (Par k d n)
 
 variable {k d n : ℕ}
 
@@ -111,8 +111,7 @@ def Tensor.dim (n : ℕ) : Tensor k → ℕ
 def Tensor.of (l : Fin (k + 1)) : Tensor k := if h : l.val < k then .pre ⟨l, h⟩ else .out
 
 /-- What the engine bounds, per draw: each tensor at init and its change over the step, and each weight's local
-    action ΔW·u(θ₀) on its init input (the engine's own-change term). Raw weight entries are not probed: the engine
-    has no rows on them. -/
+    action ΔW·u(θ₀) on its init input. -/
 inductive Probe (k : ℕ)
   | init (t : Tensor k)
   | change (t : Tensor k)
@@ -122,9 +121,8 @@ namespace Setup
 
 variable (S : Setup k d)
 
-/-- Hidden pre-activations with the weights read from `θW` and the layer inputs computed at `θx`: h_0 = W_in x,
-    h_{m+1} = W_{h,m} φ(h_m) (`Ops.linear`). `θW = θx = θ` is the network at θ; `θW = Δθ, θx = θ₀` gives each
-    weight's local action ΔW·u(θ₀). -/
+/-- Hidden pre-activations with weights from `θW` and layer inputs computed at `θx`: h_0 = W_in x, h_{m+1} =
+    W_{h,m} φ(h_m); `θW = Δθ, θx = θ₀` gives each weight's local action. -/
 def pre (θW θx : Par k d n → ℝ) : ℕ → Fin n → ℝ
   | 0 => Ops.linear 1 (fun i a => θW (.inl (i, a))) S.x
   | m + 1 =>
@@ -173,9 +171,8 @@ def gradRms (p : Coord k → ℝ) (l : Fin (k + 1)) : ∀ n, (Par k d n → ℝ)
 /-- Stability: every probe is O_P(1). -/
 def Stable (p : Coord k → ℝ) : Prop := ∀ q, BigOP (law k d) (S.probe p q) 0
 
-/-- The engine's stated desiderata, executed: no tensor's change and no weight's local action is small next to its
-    natural scale `min(init, 1)` (non-lazy tensors), and, where φ saturates (is bounded), every activation's input has
-    trained scale Θ(1) (nondegenerate reads; the engine enforces it only for saturating reads). -/
+/-- The engine's desiderata, executed: no tensor's change or weight's local action is small next to `min(init, 1)`,
+    and where φ saturates every activation's input has trained scale Θ(1). -/
 def Desired (p : Coord k → ℝ) : Prop :=
   (∀ t, AboveP (law k d) (S.probe p (.change t)) fun n z => min (S.probe p (.init t) n z) 1) ∧
   (∀ l, AboveP (law k d) (S.probe p (.action l)) fun n z => min (S.probe p (.init (.of l)) n z) 1) ∧

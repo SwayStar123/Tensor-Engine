@@ -17,29 +17,6 @@ section Generic
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 
-private lemma measure_le_of_union {α : Type*} {_ : MeasurableSpace α} {ν : Measure α} {s t u : Set α}
-    {δ : ENNReal} (h : u ⊆ s ∪ t) (h1 : ν s ≤ δ / 2) (h2 : ν t ≤ δ / 2) : ν u ≤ δ :=
-  (measure_mono h).trans ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
-
-lemma tendsto_mul_rpow {c e : ℝ} (hc : 0 < c) (he : 0 < e) :
-    Tendsto (fun n : ℕ => c * (n : ℝ) ^ e) atTop atTop :=
-  ((tendsto_rpow_atTop he).comp tendsto_natCast_atTop_atTop).const_mul_atTop hc
-
-/-- `Y ≥ c n^e X` off a vanishing set, with `c, e > 0` and `X ≳ 1`: `Y` is not tight. -/
-lemma not_tight_of_pow [∀ n, IsProbabilityMeasure (μ n)] {X Y : ∀ n, Ω n → ℝ} {E : ∀ n, Set (Ω n)}
-    {c e : ℝ} (hc : 0 < c) (he : 0 < e) (hX : AboveP μ X fun _ _ => 1)
-    (hE : Tendsto (fun n => μ n (E n)) atTop (𝓝 0))
-    (h : ∀ᶠ n : ℕ in atTop, ∀ ω, ω ∉ E n → c * (n : ℝ) ^ e * X n ω ≤ Y n ω) : ¬ Tight μ Y := by
-  refine not_tight_of_growth (tendsto_mul_rpow hc he) hX (Programs.tight_const 0) ?_
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hE
-    (Eventually.of_forall fun _ => zero_le) ?_
-  filter_upwards [h] with n hn
-  refine measure_mono fun ω hω => ?_
-  by_contra hc'
-  have := hn ω hc'
-  simp only [Set.mem_ofPred_eq, sub_zero] at hω
-  linarith
-
 /-- `Y ≥ a_n X - V` with `a_n → ∞`, `X ≳ 1` and `V` tight: `Y` is not tight. -/
 lemma not_tight_of_ge [∀ n, IsProbabilityMeasure (μ n)] {X Y V : ∀ n, Ω n → ℝ} {a : ℕ → ℝ}
     (ha : Tendsto a atTop atTop) (hX : AboveP μ X fun _ _ => 1) (hV : Tight μ V)
@@ -49,46 +26,6 @@ lemma not_tight_of_ge [∀ n, IsProbabilityMeasure (μ n)] {X Y V : ∀ n, Ω n 
   have : {ω | Y n ω < a n * X n ω - V n ω} = ∅ :=
     Set.eq_empty_of_forall_notMem fun ω hω => absurd (hn ω) (not_le.2 hω)
   simp [this]
-
-/-- `Y ≤ L X` and `Y ≳ 1` give `X ≳ 1`. -/
-lemma aboveP_of_le {X Y : ∀ n, Ω n → ℝ} {L : ℝ} (hL : 0 ≤ L) (hle : ∀ n ω, Y n ω ≤ L * X n ω)
-    (hY : AboveP μ Y fun _ _ => 1) : AboveP μ X fun _ _ => 1 := by
-  intro δ hδ
-  obtain ⟨b, hb, hB⟩ := hY δ hδ
-  refine ⟨b / (L + 1), by positivity, hB.mono fun n hn => (measure_mono fun ω hω => ?_).trans hn⟩
-  have hω' : X n ω < b / (L + 1) * 1 := hω
-  show Y n ω < b * 1
-  have h1 : L * X n ω ≤ L * (b / (L + 1)) := mul_le_mul_of_nonneg_left (by linarith) hL
-  have h2 : L * (b / (L + 1)) < b := by
-    rw [mul_div_assoc', div_lt_iff₀ (by positivity)]
-    nlinarith
-  linarith [hle n ω]
-
-lemma aboveP_min {X Y : ∀ n, Ω n → ℝ} (hX : AboveP μ X fun _ _ => 1) (hY : AboveP μ Y fun _ _ => 1) :
-    AboveP μ (fun n ω => min (X n ω) (Y n ω)) fun _ _ => 1 := by
-  intro δ hδ
-  have hδ2 : 0 < δ / 2 := ENNReal.half_pos hδ.ne'
-  obtain ⟨b, hb, hB⟩ := hX (δ / 2) hδ2
-  obtain ⟨b', hb', hB'⟩ := hY (δ / 2) hδ2
-  refine ⟨min b b', lt_min hb hb', ?_⟩
-  filter_upwards [hB, hB'] with n h1 h2
-  refine measure_le_of_union (s := {ω | X n ω < b * 1}) (t := {ω | Y n ω < b' * 1}) (fun ω hω => ?_) h1 h2
-  by_contra hc
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hc hω
-  exact (not_lt.2 (min_le_min hc.1 hc.2)) hω
-
-lemma tendsto_zero_of_aboveP {X : ∀ n, Ω n → ℝ} (hX : AboveP μ X fun _ _ => 1) :
-    Tendsto (fun n => μ n {ω | X n ω = 0}) atTop (𝓝 0) := by
-  rw [ENNReal.tendsto_nhds_zero]
-  intro δ hδ
-  obtain ⟨b, hb, hB⟩ := hX δ hδ
-  filter_upwards [hB] with n hn
-  exact (measure_mono fun ω (hω : X n ω = 0) => show X n ω < b * 1 by linarith).trans hn
-
-lemma tendsto_of_subset {E E' : ∀ n, Set (Ω n)} (hE : Tendsto (fun n => μ n (E n)) atTop (𝓝 0))
-    (h : ∀ n, E' n ⊆ E n) : Tendsto (fun n => μ n (E' n)) atTop (𝓝 0) :=
-  tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hE (fun _ => zero_le)
-    fun n => measure_mono (h n)
 
 /-- A gain `G` that is bounded below on vectors of bounded fourth moment is `≳ 1` on a tight family of such vectors
     that are nonzero with probability → 1. -/
@@ -103,7 +40,7 @@ lemma aboveP_of_kurt {v : ∀ n, Ω n → Fin n → ℝ} {G : ∀ w : ℕ, (Fin 
   obtain ⟨b, hb, hGb⟩ := hG K
   refine ⟨b / 2, by positivity, ?_⟩
   filter_upwards [hK', eventually_le_of_tendsto h0 hδ2, eventually_gt_atTop 0] with n h1 h2 hn
-  refine measure_le_of_union (s := {ω | K < kurt (v n ω)}) (t := {ω | rms (v n ω) = 0}) (fun ω hω => ?_) h1 h2
+  refine measure_le_of_union h1 h2 fun ω hω => ?_
   by_contra hc
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc
   have := hGb n (v n ω) hn hc.2 hc.1

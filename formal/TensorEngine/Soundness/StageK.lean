@@ -1,7 +1,5 @@
-/- Stage 1 at every depth. The init-level facts hold for every k (`deepInit_all`, `backpropInit_all`,
-   `backpropDeloc_all`, `nonDeg_all`), so `Coherence k` alone gives x* maximal, the lexicographic maximum of the stable
-   set and the engine's gradient rates (`stage1Stable_of_coherence`); the desiderata add the output change and the
-   changes of the hidden layers strictly between the first and the last (`stage1At_of_step`). -/
+/- Stage 1 at every depth: the init facts hold for every k, so `Coherence k` alone gives `stage1Stable_of_coherence`;
+   `ChangeLower` and `OutChange` add the desiderata (`stage1At_of_step`). -/
 import TensorEngine.Soundness.AtXstar
 import TensorEngine.Soundness.Backprop
 import TensorEngine.Soundness.NonDegK

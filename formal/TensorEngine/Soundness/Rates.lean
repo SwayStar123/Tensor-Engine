@@ -1,6 +1,7 @@
 /- Laws of large numbers and Gaussian dot products for the soundness proof: `lln_param` with a vector of random
    parameters, the RMS of a standard Gaussian vector, and conditional Chebyshev for ⟨a, Z⟩. -/
 import TensorEngine.Soundness.Defs
+import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Programs.Training.ParamLLN
 import TensorEngine.Proofs.Programs.Stability.Tail
 
@@ -94,10 +95,7 @@ lemma memLp_sq_gauss : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 1) := by
   rw [← pow_mul, show 2 * 2 = 4 by norm_num, pow_abs, abs_of_nonneg (by positivity)]
 
 /-- `E Z² = 1` for `Z ~ N(0, 1)`. -/
-lemma integral_sq_gauss : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by
-  have h := variance_eq_integral (μ := gaussianReal 0 1) (X := fun x : ℝ => x) measurable_id.aemeasurable
-  rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at h
-  simpa using h.symm
+lemma integral_sq_gauss : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by simpa using ActLower.integral_sq_gauss 1
 
 lemma cvP_rms_gauss : CvP (fun n => stdG (Fin n)) (fun _ g => rms g) 1 := by
   have h := (CvP.pi_mean (gaussianReal 0 1) memLp_sq_gauss).sqrt

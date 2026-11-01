@@ -11,7 +11,7 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-open Programs (CvP stdPi)
+open Programs (CvP stdPi flipA flipA_measurePreserving)
 open Programs.Training (lln_memLp memLp_of_sq_bound)
 
 /-! ### Row functions of linear growth and pairing -/
@@ -93,14 +93,14 @@ lemma lip_abs {f : ℝ → ℝ} {K : NNReal} (h : LipschitzWith K f) (x y : ℝ)
   simpa [Real.dist_eq] using h.dist_le_mul x y
 
 /-- A function with `g 0 = 0` that is Lipschitz is bounded by a multiple of `|x|`. -/
-lemma abs_le_of_lip {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (h0 : g 0 = 0) (x : ℝ) :
+lemma abs_le_of_lipschitzWith {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (h0 : g 0 = 0) (x : ℝ) :
     |g x| ≤ K * |x| := by
   simpa [h0] using lip_abs hg x 0
 
 /-- A Lipschitz function vanishing at 0 preserves linear growth. -/
 lemma Lin.lip {f : (Fin m → ℝ) → ℝ} {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (h0 : g 0 = 0)
     (hf : Lin f) : Lin fun r => g (f r) :=
-  hf.comp hg.continuous K.2 (abs_le_of_lip hg h0)
+  hf.comp hg.continuous K.2 (abs_le_of_lipschitzWith hg h0)
 
 lemma Lin.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
     Integrable (fun r => f r * g r) (stdPi m) :=
@@ -108,14 +108,6 @@ lemma Lin.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin 
 
 lemma Lin.integrable_sq {f : (Fin m → ℝ) → ℝ} (hf : Lin f) : Integrable (fun r => f r ^ 2) (stdPi m) := by
   simpa [sq] using hf.integrable_mul hf
-
-/-- A nonnegative integrable function that is almost surely nonzero has a positive integral. -/
-lemma integral_pos_of_ae {f : (Fin m → ℝ) → ℝ} (hf : ∀ r, 0 ≤ f r) (hi : Integrable f (stdPi m))
-    (hne : ∀ᵐ r ∂(stdPi m), f r ≠ 0) : 0 < ∫ r, f r ∂(stdPi m) := by
-  rw [integral_pos_iff_support_of_nonneg hf hi, pos_iff_ne_zero]
-  intro h0
-  obtain ⟨r, h1, h3⟩ := (hne.and (measure_eq_zero_iff_ae_notMem.1 h0)).exists
-  exact h3 (by simpa using h1)
 
 lemma integral_comp_mp {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
     {F : (Fin m → ℝ) → ℝ} (hF : AEStronglyMeasurable F (stdPi m)) :
@@ -171,11 +163,11 @@ lemma lip_const (hS : Hyp S) : ∃ M : ℝ, 0 ≤ M ∧
   have up : ∀ {K : NNReal}, (K : ℝ) ≤ K₁ + K₂ + K₃ → ∀ t : ℝ, 0 ≤ t → (K : ℝ) * t ≤ (K₁ + K₂ + K₃ : ℝ) * t :=
     fun hK t ht => mul_le_mul_of_nonneg_right hK ht
   refine ⟨K₁ + K₂ + K₃, by positivity, fun x y => (hd h₁ x y).trans (up e₁ _ (abs_nonneg _)),
-    fun x => (abs_le_of_lip h₁ hS.odd.map_zero x).trans (up e₁ _ (abs_nonneg _)),
+    fun x => (abs_le_of_lipschitzWith h₁ hS.odd.map_zero x).trans (up e₁ _ (abs_nonneg _)),
     fun x y => (hd h₂ x y).trans (up e₂ _ (abs_nonneg _)),
-    fun x => (abs_le_of_lip h₂ (lamK_odd S hS).map_zero x).trans (up e₂ _ (abs_nonneg _)),
+    fun x => (abs_le_of_lipschitzWith h₂ (lamK_odd S hS).map_zero x).trans (up e₂ _ (abs_nonneg _)),
     fun x y => (hd h₃ x y).trans (up e₃ _ (abs_nonneg _)),
-    fun x => (abs_le_of_lip h₃ (dnK_odd S).map_zero x).trans (up e₃ _ (abs_nonneg _))⟩
+    fun x => (abs_le_of_lipschitzWith h₃ (dnK_odd S).map_zero x).trans (up e₃ _ (abs_nonneg _))⟩
 
 lemma lin_hRow (hS : Hyp S) : Lin (hRowK S) :=
   ⟨hRowK_cont S, S.c (0, .sigma) * ∑ a, |S.x a|,
@@ -436,10 +428,10 @@ lemma sigma_integral_psiC_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1)
   rw [integral_neg, integral_const_mul] at hpos
   linarith
 
-lemma bRow_flip (r : Fin (d + 1) → ℝ) : bRow S (flipLast r) = -bRow S r := by
+lemma bRow_flip (r : Fin (d + 1) → ℝ) : bRow S (flipA {Fin.last d} r) = -bRow S r := by
   unfold bRow
   rw [hRowK_flip]
-  simp [flipLast]
+  simp [flipA]
 
 /-- The readout's update direction against a symmetric pair of new activations. -/
 lemma dn_mul_pair_nonneg (hS : Hyp S) {τ : ℝ} (hτ : 0 < τ) (h u : ℝ) :
@@ -451,8 +443,8 @@ lemma integral_psiT_nonneg (hS : Hyp S) {σ : ℝ} (hθ : 0 < parStar S 1) :
     0 ≤ ∫ r, psiT S σ (parStar S) r ∂(stdPi (d + 1)) := by
   set F := psiT S σ (parStar S) with hF
   have hint : Integrable F (stdPi (d + 1)) := (memLp_psiT S hS σ _).integrable one_le_two
-  refine integral_nonneg_of_pair flipLast_mp hint fun r => ?_
-  have e : F r + F (flipLast r) = S.dnK (parStar S 1 * S.φ (hRowK S r)) *
+  refine integral_nonneg_of_pair (flipA_measurePreserving {Fin.last d}) hint fun r => ?_
+  have e : F r + F (flipA {Fin.last d} r) = S.dnK (parStar S 1 * S.φ (hRowK S r)) *
       (S.φ (hRowK S r - σ * S.lamK (parStar S 0 * bRow S r)) +
         S.φ (hRowK S r + σ * S.lamK (parStar S 0 * bRow S r))) := by
     have hl : S.lamK (parStar S 0 * -bRow S r) = -S.lamK (parStar S 0 * bRow S r) := by

@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-open Programs (CvP stdPi)
+open Programs (CvP stdPi flipA flipA_measurePreserving)
 open Programs.Training (LocPoly lln_memLp memLp_of_pow_bound)
 
 section Lln
@@ -52,10 +52,10 @@ private lemma memLp_eta_phi (hS : Hyp S) :
 
 private lemma integral_eta_phi (hS : Hyp S) :
     ∫ r : Fin (d + 1) → ℝ, r (Fin.last d) * S.φ (hRowK S r) ∂(stdPi (d + 1)) = 0 :=
-  integral_eq_zero_of_flip flipLast_mp (memLp_eta_phi S hS).aestronglyMeasurable fun r => by
-    show flipLast r (Fin.last d) * S.φ (hRowK S (flipLast r)) = _
+  integral_eq_zero_of_flip (flipA_measurePreserving {Fin.last d}) (memLp_eta_phi S hS).aestronglyMeasurable fun r => by
+    show flipA {Fin.last d} r (Fin.last d) * S.φ (hRowK S (flipA {Fin.last d} r)) = _
     rw [hRowK_flip]
-    simp [flipLast]
+    simp [flipA]
 
 private lemma continuous_dphi_h1 (hS : Hyp S) (a : ℝ) : Continuous fun w : Fin 3 → ℝ => deriv S.φ (iH1 S a w) :=
   (hS.smooth.continuous_deriv le_rfl).comp (by
@@ -64,15 +64,15 @@ private lemma continuous_dphi_h1 (hS : Hyp S) (a : ℝ) : Continuous fun w : Fin
 
 private lemma integral_Gy (hS : Hyp S) :
     ∫ w : Fin 3 → ℝ, w 0 * (w 1 * deriv S.φ (iH1 S (suS S) w)) ∂(stdPi 3) = 0 :=
-  integral_eq_zero_of_flip (flipAt_mp {1})
+  integral_eq_zero_of_flip (flipA_measurePreserving {1})
     ((continuous_apply 0).mul ((continuous_apply 1).mul (continuous_dphi_h1 S hS _))).aestronglyMeasurable fun w => by
-      simp [flipAt, iH1]
+      simp [flipA, iH1]
 
 private lemma integral_ym (hS : Hyp S) :
     ∫ w : Fin 3 → ℝ, w 1 * deriv S.φ (iH1 S (suS S) w) * w 2 ∂(stdPi 3) = 0 :=
-  integral_eq_zero_of_flip (flipAt_mp {2})
+  integral_eq_zero_of_flip (flipA_measurePreserving {2})
     (((continuous_apply 1).mul (continuous_dphi_h1 S hS _)).mul (continuous_apply 2)).aestronglyMeasurable fun w => by
-      simp [flipAt, iH1]
+      simp [flipA, iH1]
 
 /-! ### su -/
 

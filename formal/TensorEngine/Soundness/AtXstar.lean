@@ -42,9 +42,7 @@ lemma aboveP_dphi {φ : ℝ → ℝ} (hφ : StrictMono φ) (hc : Continuous φ) 
   obtain ⟨c, hc0, hcK⟩ := rms_dphi_ge hφ hc (K := K) hb
   refine ⟨c, hc0, ?_⟩
   filter_upwards [hB, hK, eventually_gt_atTop 0] with n h1 h2 hn
-  refine (measure_mono (t := {ω | rms (Δ n ω) < b * 1} ∪
-    {ω | K < (∑ i, h n ω i ^ 4) / n + (∑ i, Δ n ω i ^ 4) / n}) fun ω hω => ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  refine measure_le_of_union h1 h2 fun ω hω => ?_
   by_contra hcon
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hcon hω
   have p1 : 0 ≤ (∑ i, h n ω i ^ 4) / n := by positivity

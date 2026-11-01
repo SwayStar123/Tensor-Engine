@@ -22,6 +22,10 @@ lemma eventually_le_of_tendsto {f : ℕ → ENNReal} (h : Tendsto f atTop (𝓝 
     (hδ : 0 < δ) : ∀ᶠ n in atTop, f n ≤ δ :=
   ((tendsto_order.1 h).2 δ hδ).mono fun _ => le_of_lt
 
+lemma measure_le_of_union {α : Type*} {_ : MeasurableSpace α} {ν : Measure α} {s t u : Set α} {δ : ENNReal}
+    (h1 : ν s ≤ δ / 2) (h2 : ν t ≤ δ / 2) (h : u ⊆ s ∪ t) : ν u ≤ δ :=
+  (measure_mono h).trans ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+
 lemma bigOP_zero_iff {Y : ∀ n, Ω n → ℝ} : BigOP μ Y 0 ↔ Tight μ Y := by
   simp [BigOP]
 
@@ -32,8 +36,7 @@ lemma tight_of_bad {X Y : ∀ n, Ω n → ℝ} (hX : Tight μ X)
   obtain ⟨B, hB⟩ := hX (δ / 2) hδ2
   refine ⟨B, ?_⟩
   filter_upwards [hB, eventually_le_of_tendsto h hδ2] with n h1 h2
-  refine (measure_mono (t := {ω | B < X n ω} ∪ {ω | X n ω < Y n ω}) fun ω hω => ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  refine measure_le_of_union h1 h2 fun ω hω => ?_
   by_contra hc
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc hω
   linarith [hc.1, hc.2]
@@ -45,8 +48,7 @@ lemma aboveP_of_bad {X Y W : ∀ n, Ω n → ℝ} (hX : AboveP μ X W)
   obtain ⟨b, hb, hB⟩ := hX (δ / 2) hδ2
   refine ⟨b, hb, ?_⟩
   filter_upwards [hB, eventually_le_of_tendsto h hδ2] with n h1 h2
-  refine (measure_mono (t := {ω | X n ω < b * W n ω} ∪ {ω | Y n ω < X n ω}) fun ω hω => ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  refine measure_le_of_union h1 h2 fun ω hω => ?_
   by_contra hc
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc hω
   linarith [hc.1, hc.2]
@@ -89,8 +91,7 @@ lemma aboveP_mul {X Y : ∀ n, Ω n → ℝ} (hX : AboveP μ X fun _ _ => 1) (hY
   obtain ⟨b', hb', hB'⟩ := hY (δ / 2) hδ2
   refine ⟨b * b', mul_pos hb hb', ?_⟩
   filter_upwards [hB, hB'] with n h1 h2
-  refine (measure_mono (t := {ω | X n ω < b * 1} ∪ {ω | Y n ω < b' * 1}) fun ω hω => ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  refine measure_le_of_union h1 h2 fun ω hω => ?_
   by_contra hc
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hc hω
   have := mul_le_mul hc.1 hc.2 hb'.le (hX0 n ω)
@@ -154,6 +155,66 @@ lemma tight_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) : Tight 
   refine (measure_mono fun ω (hω : c + 1 < X n ω) => ?_).trans hn
   show 1 ≤ |X n ω - c|
   linarith [le_abs_self (X n ω - c)]
+
+
+lemma tendsto_mul_rpow {c e : ℝ} (hc : 0 < c) (he : 0 < e) :
+    Tendsto (fun n : ℕ => c * (n : ℝ) ^ e) atTop atTop :=
+  ((tendsto_rpow_atTop he).comp tendsto_natCast_atTop_atTop).const_mul_atTop hc
+
+/-- `Y ≥ c n^e X` off a vanishing set, with `c, e > 0` and `X ≳ 1`: `Y` is not tight. -/
+lemma not_tight_of_pow [∀ n, IsProbabilityMeasure (μ n)] {X Y : ∀ n, Ω n → ℝ} {E : ∀ n, Set (Ω n)}
+    {c e : ℝ} (hc : 0 < c) (he : 0 < e) (hX : AboveP μ X fun _ _ => 1)
+    (hE : Tendsto (fun n => μ n (E n)) atTop (𝓝 0))
+    (h : ∀ᶠ n : ℕ in atTop, ∀ ω, ω ∉ E n → c * (n : ℝ) ^ e * X n ω ≤ Y n ω) : ¬ Tight μ Y := by
+  refine not_tight_of_growth (tendsto_mul_rpow hc he) hX (Programs.tight_const 0) ?_
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hE
+    (Eventually.of_forall fun _ => zero_le) ?_
+  filter_upwards [h] with n hn
+  refine measure_mono fun ω hω => ?_
+  by_contra hc'
+  have := hn ω hc'
+  simp only [Set.mem_ofPred_eq, sub_zero] at hω
+  linarith
+
+/-- `Y ≤ L X` and `Y ≳ 1` give `X ≳ 1`. -/
+lemma aboveP_of_le {X Y : ∀ n, Ω n → ℝ} {L : ℝ} (hL : 0 ≤ L) (hle : ∀ n ω, Y n ω ≤ L * X n ω)
+    (hY : AboveP μ Y fun _ _ => 1) : AboveP μ X fun _ _ => 1 := by
+  intro δ hδ
+  obtain ⟨b, hb, hB⟩ := hY δ hδ
+  refine ⟨b / (L + 1), by positivity, hB.mono fun n hn => (measure_mono fun ω hω => ?_).trans hn⟩
+  have hω' : X n ω < b / (L + 1) * 1 := hω
+  show Y n ω < b * 1
+  have h1 : L * X n ω ≤ L * (b / (L + 1)) := mul_le_mul_of_nonneg_left (by linarith) hL
+  have h2 : L * (b / (L + 1)) < b := by
+    rw [mul_div_assoc', div_lt_iff₀ (by positivity)]
+    nlinarith
+  linarith [hle n ω]
+
+lemma aboveP_min {X Y : ∀ n, Ω n → ℝ} (hX : AboveP μ X fun _ _ => 1) (hY : AboveP μ Y fun _ _ => 1) :
+    AboveP μ (fun n ω => min (X n ω) (Y n ω)) fun _ _ => 1 := by
+  intro δ hδ
+  have hδ2 : 0 < δ / 2 := ENNReal.half_pos hδ.ne'
+  obtain ⟨b, hb, hB⟩ := hX (δ / 2) hδ2
+  obtain ⟨b', hb', hB'⟩ := hY (δ / 2) hδ2
+  refine ⟨min b b', lt_min hb hb', ?_⟩
+  filter_upwards [hB, hB'] with n h1 h2
+  refine measure_le_of_union h1 h2 fun ω hω => ?_
+  by_contra hc
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hc hω
+  exact (not_lt.2 (min_le_min hc.1 hc.2)) hω
+
+lemma tendsto_zero_of_aboveP {X : ∀ n, Ω n → ℝ} (hX : AboveP μ X fun _ _ => 1) :
+    Tendsto (fun n => μ n {ω | X n ω = 0}) atTop (𝓝 0) := by
+  rw [ENNReal.tendsto_nhds_zero]
+  intro δ hδ
+  obtain ⟨b, hb, hB⟩ := hX δ hδ
+  filter_upwards [hB] with n hn
+  exact (measure_mono fun ω (hω : X n ω = 0) => show X n ω < b * 1 by linarith).trans hn
+
+lemma tendsto_of_subset {E E' : ∀ n, Set (Ω n)} (hE : Tendsto (fun n => μ n (E n)) atTop (𝓝 0))
+    (h : ∀ n, E' n ⊆ E n) : Tendsto (fun n => μ n (E' n)) atTop (𝓝 0) :=
+  tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hE (fun _ => zero_le)
+    fun n => measure_mono (h n)
 
 end RatesBasic
 

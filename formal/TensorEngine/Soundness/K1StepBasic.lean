@@ -20,9 +20,10 @@ variable {k d : ℕ} (S : Setup k d)
 
 lemma sign_mul_abs_eq {ℓ : ℝ} (h : ℓ ≠ 0) :
     ℓ = Real.sign ℓ * |ℓ| ∧ (Real.sign ℓ = 1 ∨ Real.sign ℓ = -1) := by
+  refine ⟨by rw [mul_comm, abs_mul_realSign], ?_⟩
   rcases lt_or_gt_of_ne h with h | h
-  · simp [Real.sign_of_neg h, abs_of_neg h]
-  · simp [Real.sign_of_pos h, abs_of_pos h]
+  · simp [Real.sign_of_neg h]
+  · simp [Real.sign_of_pos h]
 
 /-- The input layer's step at any depth: `h₀ - s Λ(bp₀ / rms bp₀)`. -/
 lemma hStep_zero_gen (hS : Hyp S) {n : ℕ} (p : Coord k → ℝ) (hp : p (0, .mu) = 0) (z : Par k d n → ℝ)

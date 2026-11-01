@@ -123,9 +123,8 @@ private lemma bdd_limit [∀ n, IsProbabilityMeasure (μ n)] {F : ∀ n, Ω n �
   rw [abs_sub_comm] at h4
   linarith [hbd n ω t, le_abs_self B]
 
-/-- Equi-Lipschitz, uniformly bounded random functions converging pointwise in probability converge in the
-    weighted sup norm. Both bounds are needed: `M max(0, t - n)` is equi-Lipschitz and tends to 0 pointwise but not
-    in the weighted sup norm. -/
+/-- Equi-Lipschitz, uniformly bounded random functions converging pointwise in probability converge in the weighted
+    sup norm (`M max(0, t - n)` shows both bounds are needed). -/
 theorem cvP_sup_randFun [∀ n, IsProbabilityMeasure (μ n)] {F : ∀ n, Ω n → ℝ → ℝ} {Fl : ℝ → ℝ}
     (hF : ∀ t, CvP μ (fun n ω => F n ω t) (Fl t)) {L C : ∀ n, Ω n → ℝ} (hL : Tight μ L) (hC : Tight μ C)
     (hlip : ∀ n ω s t, |F n ω s - F n ω t| ≤ L n ω * |s - t|) (hbd : ∀ n ω t, |F n ω t| ≤ C n ω) :
@@ -254,9 +253,8 @@ theorem avg_sub_randFun {X : Type*} {r : ℕ} (Ψ : (Fin r → ℝ) → (ℝ →
     (Eventually.of_forall fun n => (measure_mono (hsub n)).trans
       ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _)))
 
-/-- `lln_param_of_cvP` with a random function as well: the parameter `θ` and the function `F` (any dependence on the
-    samples) converge to `θs` and `Fl`; `Ψ θ Fl` is Lipschitz in `θ` (constant `K₁`) and `Ψ θ` in the function for the
-    weighted sup norm (constant `K₂`). -/
+/-- `lln_param_of_cvP` with a random function `F → Fl` as well: `Ψ θ Fl` is `K₁`-Lipschitz in `θ`, `Ψ θ` is
+    `K₂`-Lipschitz in the function for the weighted sup norm. -/
 theorem lln_param_randFun {X : Type*} {r : ℕ} (Ψ : (Fin r → ℝ) → (ℝ → ℝ) → X → ℝ) (θs : Fin r → ℝ) (Fl : ℝ → ℝ)
     (K₁ K₂ : X → ℝ)
     (hlipθ : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ Fl x - Ψ θs Fl x| ≤ ‖θ - θs‖ * K₁ x)

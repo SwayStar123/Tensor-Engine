@@ -187,7 +187,7 @@ lemma abs_adamDir_le_one {ε : ℝ} (hε : 0 ≤ ε) (g : ℝ) : |adamDir ε g| 
   rw [abs_div, abs_of_nonneg (add_nonneg (abs_nonneg g) hε)]
   exact div_le_one_of_le₀ (by linarith) (add_nonneg (abs_nonneg g) hε)
 
-private lemma abs_mul_sign (x : ℝ) : |x| * Real.sign x = x := by
+lemma abs_mul_realSign (x : ℝ) : |x| * Real.sign x = x := by
   rcases lt_trichotomy x 0 with h | h | h
   · rw [abs_of_neg h, Real.sign_of_neg h]
     ring
@@ -287,7 +287,7 @@ private lemma row_sgd (ε₀ a ℓ' : ℝ) (ha : 0 ≤ a) (b : Fin m → ℝ) (u
       a * (w * rms u) := by
   have hrb : 0 < rms b := lt_of_le_of_ne (rms_nonneg b) (Ne.symm hb)
   have hl' : |ℓ'| ≠ 0 := abs_ne_zero.2 hl
-  have e1 : ∀ x, ℓ' * x = |ℓ'| * (Real.sign ℓ' * x) := fun x => by rw [← mul_assoc, abs_mul_sign]
+  have e1 : ∀ x, ℓ' * x = |ℓ'| * (Real.sign ℓ' * x) := fun x => by rw [← mul_assoc, abs_mul_realSign]
   have key : ∀ i, ∑ j, (-a * Opt.sgd.dir ε₀ (|ℓ'| * rms b * rms u) (ℓ' * (b i * u j))) * u j =
       (-(a * Real.sign ℓ' * (w * rms u) / rms b)) * b i := by
     intro i
@@ -311,7 +311,7 @@ private lemma row_adam_eq {ε₀ : ℝ} (a ℓ' : ℝ) (b : Fin m → ℝ) (u : 
   have hrb : 0 < rms b := lt_of_le_of_ne (rms_nonneg b) (Ne.symm hb)
   have hru : 0 < rms u := lt_of_le_of_ne (rms_nonneg u) (Ne.symm hu)
   have hl' : |ℓ'| ≠ 0 := abs_ne_zero.2 hl
-  have e1 : ∀ x, ℓ' * x = |ℓ'| * (Real.sign ℓ' * x) := fun x => by rw [← mul_assoc, abs_mul_sign]
+  have e1 : ∀ x, ℓ' * x = |ℓ'| * (Real.sign ℓ' * x) := fun x => by rw [← mul_assoc, abs_mul_realSign]
   rw [Finset.mul_sum]
   refine Finset.sum_congr rfl fun j _ => ?_
   have hd : Opt.adam.dir ε₀ (|ℓ'| * rms b * rms u) (ℓ' * (b i * u j)) =
@@ -672,7 +672,7 @@ theorem hStep_readout_free (hS : Hyp S) {p : Coord k → ℝ}
     rw [this]
     have h0 : deriv S.ℓ (S.out (S.init p z) (S.init p z) 0) = ℓ₀ := rfl
     rw [h0]
-    have h1 : ℓ₀ = |ℓ₀| * s := by rw [hsdef, abs_mul_sign]
+    have h1 : ℓ₀ = |ℓ₀| * s := by rw [hsdef, abs_mul_realSign]
     rw [hTdef, S.gradDir_withLinLoss s]
     linear_combination (lam * S.gradDir (T.init (xstar k) z) e) * h1
   have hstep : ∀ e, layer e ≠ Fin.last k →

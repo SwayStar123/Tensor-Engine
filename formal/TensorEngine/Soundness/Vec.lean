@@ -1,10 +1,12 @@
 /- Deterministic vector and order facts for the soundness proof: fourth-moment bounds (`kurt`, `adamL`), Adam's
-   direction on a normalised input, RMS under scaling and matrix-vector products, the oddness step, `Opt.dir`
+   direction on a normalised input, RMS under scaling, sums and matrix-vector products, the oddness step, `Opt.dir`
    scaling, and the engine's order (`rank`, `LexMax` from a rejection property). No probability. -/
 import Mathlib.Algebra.Order.Chebyshev
+import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Topology.Order.Compact
-import TensorEngine.Soundness.Basic
+import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.UpdateActions.Core
+import TensorEngine.Soundness.Basic
 
 open Finset
 
@@ -91,6 +93,55 @@ lemma rms_matVec_le {a b : ℕ} (ha : 0 < a) (A : Fin a → Fin b → ℝ) (v : 
     rw [div_le_iff₀ (Nat.cast_pos.2 ha)]
     refine hop.trans (le_of_eq ?_)
     field_simp
+
+
+variable {w : ℕ}
+
+lemma rms_add_le (u v : Fin w → ℝ) : rms (fun i => u i + v i) ≤ rms u + rms v := by
+  have key : ∀ v : Fin w → ℝ,
+      rms v = ‖(WithLp.toLp 2 v : EuclideanSpace ℝ (Fin w))‖ / Real.sqrt w := by
+    intro v
+    rw [EuclideanSpace.norm_eq, rms, Real.sqrt_div (sum_nonneg fun _ _ => sq_nonneg _)]
+    simp only [Real.norm_eq_abs, sq_abs]
+  rw [key, key, key, ← add_div]
+  refine div_le_div_of_nonneg_right ?_ (Real.sqrt_nonneg _)
+  exact norm_add_le (WithLp.toLp 2 u : EuclideanSpace ℝ (Fin w)) (WithLp.toLp 2 v)
+
+lemma rms_le_mul_rms {u v : Fin w → ℝ} {M : ℝ} (hM : 0 ≤ M) (h : ∀ i, |u i| ≤ M * |v i|) :
+    rms u ≤ M * rms v := by
+  have := rms_mono (u := u) (v := fun i => M * v i) fun i => by simpa [abs_mul, abs_of_nonneg hM] using h i
+  rwa [rms_smul, abs_of_nonneg hM] at this
+
+lemma rms_width_zero (v : Fin 0 → ℝ) : rms v = 0 := by
+  simp [rms]
+
+lemma rms_fin_one (v : Fin 1 → ℝ) : rms v = |v 0| := by
+  simp [rms, Real.sqrt_sq_eq_abs]
+
+/-- A matrix of operator norm ≤ C scales RMS by at most C. -/
+lemma rms_op_le {A : Fin w → Fin w → ℝ} {C : ℝ} (hC : 0 ≤ C) (h : Programs.Stab.OpNormLe A C)
+    (v : Fin w → ℝ) : rms (fun i => ∑ j, A i j * v j) ≤ C * rms v := by
+  calc rms (fun i => ∑ j, A i j * v j) ≤ rms (fun i => C * v i) :=
+        Real.sqrt_le_sqrt (div_le_div_of_nonneg_right (by simpa [mul_pow, ← mul_sum] using h v)
+          (Nat.cast_nonneg w))
+    _ = C * rms v := by rw [rms_smul, abs_of_nonneg hC]
+
+/-- Frobenius bound: Σ A² ≤ M² a b gives RMS gain ≤ M b. -/
+lemma rms_frob_le {a b : ℕ} (ha : 0 < a) (A : Fin a → Fin b → ℝ) (v : Fin b → ℝ) {M : ℝ} (hM : 0 ≤ M)
+    (hA : ∑ i, ∑ j, A i j ^ 2 ≤ M ^ 2 * (a * b)) : rms (fun i => ∑ j, A i j * v j) ≤ M * b * rms v := by
+  refine (rms_matVec_le ha A v).trans (mul_le_mul_of_nonneg_right ?_ (rms_nonneg v))
+  have ha' : (0 : ℝ) < a := Nat.cast_pos.2 ha
+  refine Real.sqrt_le_iff.2 ⟨by positivity, ?_⟩
+  rw [div_le_iff₀ ha']
+  have hb : (0 : ℝ) ≤ b := Nat.cast_nonneg b
+  calc (∑ i, ∑ j, A i j ^ 2) * b ≤ M ^ 2 * (a * b) * b := mul_le_mul_of_nonneg_right hA hb
+    _ = (M * b) ^ 2 * a := by ring
+
+/-- Cauchy–Schwarz for a dot product. -/
+lemma abs_dot_le (a u : Fin w → ℝ) {M : ℝ} (hM : 0 ≤ M) (ha : ∑ j, a j ^ 2 ≤ M ^ 2 * (1 * w)) :
+    |∑ j, a j * u j| ≤ M * w * rms u := by
+  have := rms_frob_le (a := 1) one_pos (fun _ j => a j) u hM (by simpa using ha)
+  simpa [rms_fin_one] using this
 
 end Rms
 

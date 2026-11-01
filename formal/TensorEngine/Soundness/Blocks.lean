@@ -17,9 +17,6 @@ open Programs (Tight CvP stdPi stdG)
 
 variable {k d : ℕ}
 
-instance law_isProb (n : ℕ) : IsProbabilityMeasure (law k d n) :=
-  inferInstanceAs (IsProbabilityMeasure (stdG (Par k d n)))
-
 /-- The rows (W_in row i, Z_out,i) of a k = 1 draw. -/
 def rowsOf {n : ℕ} (z : Par 1 d n → ℝ) : Fin n → Fin (d + 1) → ℝ :=
   fun i => Fin.snoc (α := fun _ => ℝ) (fun a => z (.inl (i, a))) (z (.inr (.inr i)))

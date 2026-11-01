@@ -1,6 +1,5 @@
-/- The deterministic core of one backprop step `bp_m = φ'(h_m) ⊙ Wᵀ bp_{m+1}`: with `Wᵀ y` conditioned to
-   `u (G·y) + |y| (ζ − u (u·ζ))` (`lawVec`), the RMS is bounded below and the normalised fourth moment above in terms
-   of the sample mean `Λ` of `D² ζ²` (`tendsto_lam_bad`: `Λ ≥ P/2` with probability → 1), plus transport and Gaussian
+/- One backprop step `bp_m = φ'(h_m) ⊙ Wᵀ bp_{m+1}` with `Wᵀ y` conditioned to `u (G·y) + |y| (ζ − u (u·ζ))`
+   (`lawVec`): its RMS is bounded below and its normalised fourth moment above (`tendsto_lam_bad`), plus transport
    tools. -/
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.RatesBasic
