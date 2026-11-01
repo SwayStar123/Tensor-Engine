@@ -1,18 +1,7 @@
-"""Compounding rounding bias: a state stored in a low-precision format and updated in place by round-to-nearest-even,
-whose rounding error keeps one sign along the path (Adam's moments, weights under steady steps, long sums).
-
-A format enters as a `Grid` (u, tiny), never by name. A state x and an input y >= 0 (Adam's v and g^2) under an EMA
-with 1 - decay <= u/2 never decrease (`freezes`; in any format below `flush_gradient` squared), rise only when y
-exceeds a band above x (`rise_band`), stall below a constant y (`constant_level`: biased low) and ratchet above a
-noisy one (`ratchet_path`: biased high). A zero state stays zero below `flush_gradient`, where an eps that rounds to
-zero (`vanishes`) leaves a zero denominator. decay = gain = 1 is a plain stored add: a weight under its step or a gradient
-accumulator under micro-batches. An increment realises `rounded_mean` (structured: rounded to the spacing every step,
-so 0 below half a spacing and up to 2x below one; noise dithers it back to unbiased), so a weight's effective lr is
-biased by `update_bias` and a long sum follows `accumulation_path`. The feedback on a quadratic: GD stalls or keeps a
-period-2 oscillation within `residual_deviation` of the optimum (a loss floor, never a blow-up). `exponents` and
-`onsets` carry the freeze, flush, eps, update-stall and accumulation-stall conditions along the engine's axes per
-parameter.
-"""
+"""Compounding rounding bias: a state stored in a low-precision format and updated in place by round-to-nearest-even
+keeps the sign of its rounding error (Adam's moments, weights under steady steps, long sums). A format enters as a
+`Grid` (u, tiny), never by name; `exponents` and `onsets` carry each effect's conditions along the engine's axes per
+parameter."""
 from __future__ import annotations
 
 import math
@@ -197,12 +186,10 @@ def accumulation_path(mean: float, sd: float, count: int, grid: Grid) -> list[fl
 
 def residual_deviation(margin: float) -> float:
     """The largest deviation from a quadratic's optimum, in spacings of its binade, that stored round-to-nearest GD at
-    margin m = lr sharpness / 2 in (0, 1) does not reduce. A deviation of k spacings steps round(2mk) of them, the
-    quantised factor f = round(2mk) / (2mk) of `update_bias` with r = 2mk: it stalls (f = 0) iff 2mk < 1/2 and keeps
-    a period-2 oscillation (m f >= 1: the stability edge lr sharpness < 2 moved to < 2 / f) only if
-    k <= 1 / (4 (1 - m)) (iff for an optimum on the grid, integer k; ties aside). Larger deviations contract, as
-    f -> 1 with k: the bias never blows the run up but leaves a loss floor
-    of sharpness / 2 (bound spacing)^2, steepest toward the edge. Sharpness and margin are the caller's constants."""
+    margin m = lr sharpness / 2 in (0, 1) does not reduce: a deviation of k spacings steps round(2mk) of them (the
+    factor f = round(2mk) / (2mk) of `update_bias`), keeping a period-2 oscillation (m f >= 1) only if
+    k <= 1 / (4 (1 - m)) (iff for an optimum on the grid, integer k; ties aside). Larger deviations contract: the bias
+    leaves a loss floor of sharpness / 2 (bound spacing)^2, never a blow-up. Sharpness and margin are the caller's."""
     if not 0 < margin < 1:
         raise ValueError(f"margin {margin} outside (0, 1): GD on the quadratic is unstable in exact arithmetic")
     return 1 / (4 * min(margin, 1 - margin))

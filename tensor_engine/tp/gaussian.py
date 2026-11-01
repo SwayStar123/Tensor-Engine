@@ -37,7 +37,8 @@ from dataclasses import dataclass
 
 import torch
 
-from .series import Families, Parity, odd_product, par_merge, par_mul, source, without_own, zdot_parity
+from ..provenance import source, without_own, zdot_parity
+from .series import Families, Parity, odd_product, par_merge, par_mul
 
 PINV_RTOL = 1e-9
 

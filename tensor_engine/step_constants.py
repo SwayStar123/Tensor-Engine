@@ -84,12 +84,11 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
-    `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only),
-    mean absolute value and kurtosis (fourth moment over squared second moment). Array-valued fields take no part in
-    equality or repr (numpy equality is elementwise). A score gradient's row structure (``score_rows``) is
-    dropped by every rule that changes its entries (`mixed_gaussian`, `product_stat`, act, dropout, position maps), and a
-    pairwise gradient's ``key_uses`` by `mixed_gaussian`, which every pairwise rule's output passes through. A forward tensor's
-    ``score_classes`` is set by its rule (`StepRule.classes`) and passed on by position-wise maps (`StepRule.inherit`)."""
+    `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
+    absolute value and kurtosis. Array-valued fields take no part in equality or repr. A score gradient's
+    ``score_rows`` is dropped by every rule that changes its entries, a pairwise gradient's ``key_uses`` by
+    `mixed_gaussian`; a forward tensor's ``score_classes`` is set by `StepRule.classes` and passed on by
+    `StepRule.inherit`."""
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None

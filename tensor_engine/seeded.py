@@ -58,11 +58,10 @@ def momentum_log_growth(log_growth: float, beta: float, decay: float = 0.0) -> f
 
 def reordered_sum_seed(u: float, terms: int, coherent: bool) -> float:
     """Upper estimate of the RMS relative difference between two random orders of a recursive round-to-nearest sum of
-    ``terms`` addends, relative to the sum's own scale (K mu if ``coherent``, else its CLT scale sqrt(K) sigma):
-    2 kappa u^2 sum_k E S_k^2 / E S_K^2 with kappa = E[1/m^2] / 3, ~0.35 sqrt(K) u and ~0.42 sqrt(K) u. It treats the
-    two orders' errors as independent; a term added on the same grid in both orders has the same error, so the
-    difference is smaller: 0.70-0.97 of this on float32 sums, with the same K^(1/2) (`tests/test_seeded.py`, and
-    on the shipped path `test_shuffled_escape_shift_is_the_reduction_seed_ratio`)."""
+    ``terms`` addends, relative to the sum's own scale (K mu if ``coherent``, else sqrt(K) sigma):
+    2 kappa u^2 sum_k E S_k^2 / E S_K^2, kappa = E[1/m^2] / 3, ~0.35 sqrt(K) u and ~0.42 sqrt(K) u. The two orders'
+    errors are treated as independent, so the measured ratio is 0.70-0.97 of this on float32 sums, with the same K^(1/2)
+    (`tests/test_seeded.py`, `test_shuffled_escape_shift_is_the_reduction_seed_ratio`)."""
     if terms < 2:
         raise ValueError("a reordered sum needs at least two terms")
     k = terms
@@ -151,22 +150,9 @@ def _curved(op: Op, i: int) -> bool:
 
 def blocks(d: Derivation, optimizer, left: str, right: str,
            rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None]:
-    """Exponents (cross x, diagonal y) of the pair's mode Hessian in lr units, M = P^(1/2) H P^(1/2) =
-    [[y, x], [x, 0]] blockwise, for a `pair_path` with ``left`` feeding ``right`` at a symmetric saddle
-    (`PAIR_SADDLE`, the caller's statement: not checked, e.g. by `symmetric_pairs`; elsewhere the Gauss-Newton part
-    need not vanish and these are only the saddle's block exponents): the GD step maps the mode z to (I - M) z. On
-    the copies' zero-sum mode the right factor's output does not move at first order (the copies cancel in its
-    contraction), so the Gauss-Newton part and the right's diagonal block vanish exactly (it is linear in its
-    parameter); what is left is the residual weighted second derivative of the right's output: the cross block C (the
-    right's weight gradient per unit change of the left's weight, through the path's Jacobian, phi' included) and the
-    left's block H_LL = g_z . d^2 z (the gradient at the right's input against the path's second derivative, phi''
-    included). In entry exponents, at training scale (`solve.state`): lr = mu - the weight gradient (times ``rules``'
-    schedule over the optimizer's own lr, `Optimizer.lr`); one left step moves the right's input by its relative size
-    rho (`solve.path_change` minus `Derivation.trained`), so C's aligned entry gain is grad_R + rho - mu_L and ||C||
-    adds (N_R - N_L) / 2 on a top singular pair spread over the factors' entries: x = (lr_L + lr_R) / 2 + ||C||. H_LL
-    moves the left's gradient by the relative Jacobian change of each curved path op (`_curved`), at most its input's
-    relative change rho_o per left step (`PATH_CURVATURE`), so y = lr_L + grad_L + max rho_o - mu_L = the left's
-    schedule + max rho_o; None: no path op is curved."""
+    """Mode-Hessian exponents (cross x, diagonal y) of a `pair_path` at a symmetric saddle (`PAIR_SADDLE`, the caller's
+    statement). x = (lr_L + lr_R) / 2 + ||C||; y = left schedule + max rho_o over the curved path ops (None: none
+    curved, `PATH_CURVATURE`)."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
         if name not in d.params:
@@ -277,15 +263,11 @@ def reduction_seed(graph: Graph, left: str, right: str) -> Scale:
 
 
 def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
-    """(left, right, copy axis) for each `pair_path` sitting at a symmetric saddle only rounding leaves: its shared
-    tensor carries a computed copy axis (`copies.computed`, bitwise copies only in exact arithmetic) that indexes both
-    factors and stays exact up to the right's input (`copies.exact_axes`: a frozen random bias or a non-copy operand
-    along it on the path splits the copies at first order), the right one starting equal along it (zero init in the
-    derivation, ``derive_for(init=...)`` included, or a constant parameter; distinct slices split the copies at first
-    order, no seed needed) and contracting it (so the copies' zero-sum mode leaves its output unmoved at first order),
-    and no other trainable parameter carrying it (a third factor of the mode). A zero-initialised pair has no
-    derivation (`onset.DegenerateInit`): its zeros are products with an exact zero, which no rounding seeds
-    (`zero_gradient_fixed_point`)."""
+    """(left, right, copy axis) for each `pair_path` at a symmetric saddle only rounding leaves: a computed copy axis
+    (`copies.computed`) indexes both factors and stays exact up to the right's input (`copies.exact_axes`), the right
+    factor starts equal along it (zero init or constant: distinct slices split the copies at first order) and contracts
+    it, and no other trainable parameter carries it. A zero-initialised pair has no derivation (`onset.DegenerateInit`):
+    no rounding seeds a product with an exact zero."""
     graph = d.graph
     copied, exact = computed(graph), exact_axes(graph)
     found = []
@@ -316,15 +298,11 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
 
 @dataclass(frozen=True)
 class EscapeScaling:
-    """Escape time t = ln(c / s) / lambda, lambda the heavy-ball growth (`momentum_log_growth`) of a pair with
-    coupling x ~ x0 n^coupling (the unstable eigenvalue of its mode Hessian, Theta of the cross block where the
-    path's curvature block y ~ n^curvature is at most it, `coupling`; None: no curvature block), 1 - beta1 ~
-    (1 - beta0) n^momentum and decoupled decay lr wd ~ d0 n^decay (None: none), seeded at s ~ s0 n^seed.
-    lambda = Theta(x / max(sqrt x, 1 - beta1, lr wd)) (`growth`) while x - (1 - beta1) lr wd = Theta(x), which the
-    base point's escape (x0 > (1 - beta0) d0, `PAIR_SADDLE`: x0 carries the curvature's sign, so a positive one can
-    stop it) and (1 - beta1) lr wd growing no faster than x along any ray give. Not a power law: 1 / lambda carries
-    n^power; ln(c / s) = ln(c / s0) - sum_a seed_a ln n_a carries scale only through a log, which is all of t's scaling where
-    lambda = Theta(1)."""
+    """Escape time t = ln(c / s) / lambda, lambda the heavy-ball growth (`momentum_log_growth`, `growth`) of a pair with
+    coupling x ~ x0 n^coupling (`coupling`; the curvature block y ~ n^curvature, None: none), 1 - beta1 ~
+    (1 - beta0) n^momentum and decoupled decay lr wd ~ d0 n^decay (None: none), seeded at s ~ s0 n^seed. Valid while
+    the base point escapes (x0 > (1 - beta0) d0, `PAIR_SADDLE`) and (1 - beta1) lr wd grows no faster than x along any
+    ray. Not a power law: 1 / lambda carries n^power, ln(c / s) carries scale only through a log."""
     coupling: Mono
     seed: Scale
     momentum: Mono = ONE
@@ -349,7 +327,7 @@ class EscapeScaling:
 
     @property
     def growth(self) -> Scale:
-        """Exponent of lambda."""
+        """Exponent of lambda = Theta(x / max(sqrt x, 1 - beta1, lr wd))."""
         x = self.coupling
         return mono_min([x / 2, x - self.momentum, *(() if self.decay is None else (x - self.decay,))])
 

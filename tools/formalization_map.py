@@ -1002,7 +1002,7 @@ def flags(bridge) -> list[str]:
                        ("d", "Not a derivation rule's assumption: diagnostic, executor or validation statements and "
                              "solver obligations checked on the derived point")):
         out += [f"*({key}) {title}* ({len(groups[key])}):", "", *groups[key], ""]
-    out += [f"`Stated(...)` calls whose name is computed (they rebuild serialised assumptions): "
+    out += ["`Stated(...)` calls whose name is computed (they rebuild serialised assumptions): "
             + ", ".join(f"`{s}`" for s in dict.fromkeys(computed)), ""]
 
     out += ["**Rule code intentionally requiring no claim:**", ""]

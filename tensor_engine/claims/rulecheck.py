@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
+from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "RuleCheck"
 

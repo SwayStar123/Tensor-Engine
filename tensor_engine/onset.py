@@ -2,23 +2,18 @@
 (`orders`) their width orders step by step until they reach the derivation's steady orders.
 
 A structural-zero analysis over the graph with one small rule per primitive (`Primitive.forward_zero`,
-`backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at optimizer step k
-(theta_{k-1} -> theta_k) is nonzero iff its gradient at theta_{k-1} is, for every update transform with T(g) = 0 iff g = 0 (the pairing claims);
-weight decay keeps 0 at 0. A parameter whose gradient is identically zero at the fixed point of this analysis never
-moves: an exact saddle (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as
-a rate. "Generically" means: a sum of structurally nonzero terms is taken to be nonzero (no exact cancellation at the
-actual constants; analyticity makes cancellation non-generic).
+`backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at step k is nonzero iff its
+gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the pairing claims; weight decay keeps 0 at
+0). A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
+(zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate. Generically: a sum
+of structurally nonzero terms is nonzero (analyticity makes exact cancellation non-generic).
 
-Floats: a zero that is a product with an exact zero (a zero init's, the deadlock) is exact in IEEE arithmetic too, under
-any rounding or summation order while every value is finite and no eps vanishes in the state dtype (0/0 = NaN,
-`compounding.vanishes`); a zero by cancellation (`cancelled`) and identical copies (`copies.computed`) hold only in exact
-arithmetic (`copies.exact_copies`, `assumptions.EXACT_CANCELLATION`).
+Floats: a zero that is a product with an exact zero is exact in IEEE arithmetic under any rounding or summation order
+while every value is finite and no eps vanishes in the state dtype (`compounding.vanishes`); a zero by cancellation
+(`cancelled`) or identical copies (`copies.computed`) holds only in exact arithmetic (`assumptions.EXACT_CANCELLATION`).
 
-Activations: phi(0) == 0 and phi'(0) == 0 are declared per activation (`activations.Activation`), checked against
-the executed functions. A function the frontend traces as a composition is analysed as that composition (cos as an
-offset by pi/2 then sin, `activations.SHIFTED`).
-
-Used by `solve.derive` (kept free of the LP / witness machinery, see `nondegeneracy`).
+Activations declare phi(0) == 0 and phi'(0) == 0 (`activations.Activation`); a function traced as a composition is
+analysed as one (`activations.SHIFTED`). Used by `solve.derive` (kept free of the LP machinery, see `nondegeneracy`).
 """
 from __future__ import annotations
 
@@ -140,14 +135,11 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
 
 
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
-    """Parameters the loss is invariant to, whatever their values, so their gradient is identically zero (in exact
-    arithmetic: a cancellation, `assumptions.EXACT_CANCELLATION`). A reverse
-    sweep of the ops' invariances (`Primitive.invariance`): a tensor is invariant to the transformations every consumer
-    is invariant to for its slot (the intersection; none for the loss's inputs), and a parameter is invariant (`ANY`) if
-    every use of it is. ``copies``: the dims along which each tensor's slices are identical (`_copies`), which some
-    invariances hold only at (a weighted read of identical copies is the weights' sum times the copy); default none,
-    the invariances of every block at every step (e.g. a bias the same at every position added to the keys of a
-    softmax, which only shifts every score of a query by one constant)."""
+    """Parameters the loss is invariant to whatever their values, so their gradient is identically zero (in exact
+    arithmetic: `assumptions.EXACT_CANCELLATION`): a reverse sweep of the ops' invariances (`Primitive.invariance`), a
+    parameter being invariant (`ANY`) if every use of it is. ``copies``: the dims along which each tensor's slices are
+    identical (`_copies`), at which some invariances hold only; default none, the invariances of every block at every
+    step (e.g. a position-constant bias on a softmax's keys)."""
     _, null, _ = invariances(graph, copies)
     return frozenset(p for p, flag in null.items() if flag)
 
@@ -182,13 +174,10 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
 
 
 def first_block_null(graph: Graph) -> frozenset[str]:
-    """Parameters whose gradient is identically zero in the first block of their stream (and not in every block), by copy
-    symmetry: the stream starts as identical copies, a weighted read of them is (the weights' sum) x, and a normalising
-    consumer ignores that scalar, so the weights, and everything that only makes them (the read gates, and the mixing
-    gates through an exact-column-sum mixing of identical streams), are not seen by the loss (`invariant_params` at the
-    first block's copies). Exact up to the norm's eps while the copies persist, which the first block's do (its input is the
-    embedding's copies, whatever the parameters); later blocks read streams the first write made distinct, so they are
-    not in this set. A cancellation (`cancelled`): in floats a rounding residue."""
+    """Parameters whose gradient is identically zero in the first block of their stream (and not in every block) by copy
+    symmetry: the stream starts as identical copies, a normalising consumer ignores a weighted read's scalar, so the
+    read and mixing gates are not seen by the loss (`invariant_params` at the first block's copies). Later blocks read
+    streams the first write made distinct. A cancellation (`cancelled`): in floats a rounding residue."""
     return cancelled(graph) - invariant_params(graph)
 
 

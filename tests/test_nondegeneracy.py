@@ -6,8 +6,10 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
+from tensor_engine.activations import at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
+from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
 from tensor_engine.primitives.depth_read import attnres_graph
@@ -60,12 +62,12 @@ def _double_zero(biases: bool) -> Graph:
 
 @pytest.mark.parametrize("biases", [False, True])
 def test_two_consecutive_zero_matrices_are_rejected(biases):
-    with pytest.raises(nd.DegenerateInit, match="exact saddle"):
+    with pytest.raises(DegenerateInit, match="exact saddle"):
         nd.onset(_double_zero(biases))
     on = nd.onset(_double_zero(biases), strict=False)
     assert on.never == ["W1", "W2"] + (["b1"] if biases else [])
     assert on.update.get("b2") == (1 if biases else None)
-    assert issubclass(nd.DegenerateInit, solve.DerivationError)
+    assert issubclass(DegenerateInit, solve.DerivationError)
 
 
 def test_zero_matrices_with_live_bias_or_sigmoid_are_not_saddles():
@@ -74,7 +76,7 @@ def test_zero_matrices_with_live_bias_or_sigmoid_are_not_saddles():
     assert (on.update["W_out"], on.update["W_h1"], on.update["W_in"]) == (1, 2, 3)
     on = nd.onset(mlp(act="sigmoid"), zero=["W_h1", "W_out"])
     assert (on.update["W_out"], on.update["W_h1"], on.update["W_in"]) == (1, 2, 3)
-    with pytest.raises(nd.DegenerateInit):                 # relu(0) = 0 and zero biases: dead
+    with pytest.raises(DegenerateInit):                 # relu(0) = 0 and zero biases: dead
         nd.onset(mlp(), zero=["W_h1", "W_out"])
 
 
@@ -344,17 +346,17 @@ def test_report_flags_assumption_rows(results):
 
 
 def test_derive_rejects_a_saddle_init():
-    with pytest.raises(nd.DegenerateInit, match="exact saddle"):
+    with pytest.raises(DegenerateInit, match="exact saddle"):
         derive_for(mlp(), SGD, init={"W_h1": "zero", "W_out": "zero"})
     derive_for(mlp(zero_bias=False), SGD, init={"W_h1": "zero", "W_out": "zero"})   # live biases: not a saddle
 
 
 def test_activation_zero_facts_come_from_the_executed_table():
-    facts = {fn: nd.activation_at_zero(fn) for fn in ("identity", "relu", "tanh", "gelu", "silu", "sigmoid")}
+    facts = {fn: at_zero(fn) for fn in ("identity", "relu", "tanh", "gelu", "silu", "sigmoid")}
     assert facts == {"identity": (True, False), "relu": (True, True), "tanh": (True, False),
                      "gelu": (True, False), "silu": (True, False), "sigmoid": (False, False)}
     with pytest.raises(NotImplementedError):
-        nd.activation_at_zero("cos")
+        at_zero("cos")
 
 
 def test_traced_biases_keep_their_actual_init():
@@ -385,7 +387,7 @@ def test_traced_biases_keep_their_actual_init():
     derive(t.graph)
     zeroed = trace(lambda w: M(w, zero_biases=True), lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
     assert zeroed.graph.params["fc2.bias"].zero_init
-    with pytest.raises(nd.DegenerateInit):
+    with pytest.raises(DegenerateInit):
         derive(zeroed.graph)
 
 

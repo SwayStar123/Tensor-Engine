@@ -54,7 +54,8 @@ from ..torch_model import Shape
 from . import BASE_EPS
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
-from .series import Saturated, Scalar, Series, Term, par_generic, source
+from ..provenance import source
+from .series import Saturated, Scalar, Series, Term, par_generic
 from .nulltest import Resolution
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached

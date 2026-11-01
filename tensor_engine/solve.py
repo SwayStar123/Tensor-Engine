@@ -778,12 +778,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     """Build the LP rows and metadata, including negatively read forward tensors and each output's classified
     forward alternatives.
 
-    Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
-    tensor's init scale is its *exact* affine expression where every rule on its path is a single term (the same
-    expression the unit-scale rows use), and its terms otherwise. Its change is the max of the change terms of the
-    op, computed at the inputs' exact forward scales where they exist and at the change bound variables otherwise,
-    each held at one of the terms it bounds (`_term_splits`). They still relax the exact requirement where a term is
-    only an upper bound (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
+    Desiderata are lower bounds, so they read a tensor's exact affine scale where every rule on its path is a single
+    term and its terms otherwise, and a change at the exact input scales or at bound variables held at one of their terms
+    (`_term_splits`); where a term is only an upper bound they relax the exact requirement
+    (`Derivation.degenerate` / `lazy` check it on the derived point)."""
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
     imposed: list[tuple[frozenset[str], Desideratum]] = []
@@ -1019,14 +1017,12 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
 
 def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
                  pieces: dict[Var, tuple]) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
-    """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms
-    (otherwise only rows below it bound it, and a loose one meets the alternative), and so on through those terms and
-    the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are (`_pruned`). Every point of the
-    rows and the other stability splits has a completion meeting them with the same rule exponents (each variable
-    lowered to its largest term), so only the desiderata solve needs them. That holds at the rows' own scales: a
-    `Frozen` term reads the previous solve's divisor scales, exact only at the converged fixed point, so a split on one
-    (the second result, last in the first) can cut a point whose true divisor is smaller (`_frozen_note`). A stream's
-    variables (S, N, V) have no terms of their own and stay loose: its change is the fixed point's."""
+    """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms, and
+    so on through those terms and the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are
+    (`_pruned`). Only the desiderata solve needs them: every point of the rows has a completion meeting them with the
+    same rule exponents. A `Frozen` term reads the previous solve's divisor scales (`_frozen_note`), so a split on one
+    (the second result, last in the first) can cut a point whose true divisor is smaller. A stream's variables (S, N, V)
+    have no terms and stay loose: its change is the fixed point's."""
     found = []
     frozen = set()
     seen = set()
@@ -1180,17 +1176,12 @@ _gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradie
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                 pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
-    """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given
-    rates (log-sizes proportional to them). With ``desiderata`` the maximum is over the points that also satisfy each
-    of them (`desiderata.enforce`).
+    """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given rates (log-sizes
+    proportional to them), over the points that also satisfy each of ``desiderata`` (`desiderata.enforce`).
 
-    Within one `derive` call, a solve whose inputs equal an earlier one's (`derive` solves the fixed point, then adds
-    multi-axis diagnostics) returns that solution or raises its failure: the key is the exact content of every input
-    (rows, variables, order, axis, pins, desiderata: frozen dataclasses of Fractions) but the rows' reasons, so a hit
-    is the same LP (its certificates carry the first call's reasons), and a copy is returned (callers add entries to
-    the solution). An infeasible solve is keyed by the reasons too: its conflict names the rows. The memo lives for the
-    one `derive` call (`_solve_memo`); outside `derive`, nothing is remembered.
-    """
+    Memoised within one `derive` call (`_solve_memo`) on the inputs' exact content but the rows' reasons (a hit's
+    certificates carry the first call's; an infeasible solve is keyed by them too, its conflict names the rows); a hit
+    returns a copy of the solution or raises its failure."""
     def run() -> dict[Var, Fraction]:
         certificates = _solve_certificates.get()
         before = len(certificates) if certificates is not None else 0
@@ -1398,13 +1389,9 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
 
 def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list[int], list[int]]:
     """The canonical minimal conflict of ``elements`` (each a list of exact rows, one of which must hold) and the pins
-    it needs: the deletion filter in reverse element order, i.e. the irreducible subset with the smallest
-    characteristic vector read from the last element, then the same filter over the pins its rows read. Whether a
-    subset has a point under given pins is a property of the subset, so neither result depends on the solver's
-    vertices or the case split's choices; the filter keeps early elements, which on the shipped models name the stated
-    bounds. A refutation (`_refute`, its Farkas witnesses steered toward early elements) lets the elements it avoids
-    be dropped without a search; the final exact refutation proves every removal, and an exact point without each
-    kept element or pin proves it needed. Raises CaseSplitLimitError from a refutation past its node limit, and
+    it needs: the deletion filter in reverse element order, then over the pins its rows read. A property of the
+    subsets, so independent of the solver's vertices and the case split's choices; early elements are kept (on the
+    shipped models they name the stated bounds). Raises CaseSplitLimitError from a refutation past its node limit and
     ValueError when the solver contradicts itself."""
     def needed(found, piece, fixed, what) -> bool:
         if found is not None:
@@ -1416,6 +1403,7 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
         return True
 
     kept = list(range(len(elements)))
+    # `_refute`'s Farkas witnesses, steered toward early elements, drop elements without a search
     witness, _ = _refute(elements, kept, n, pins)
     if witness is None:
         raise FeasibleRows("the rows are feasible")
@@ -1526,14 +1514,10 @@ def _infeasible(constraint_set: str, rows, variables: list[Var], pinned: dict[Va
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                        pinned: dict[Var, Fraction], point: list | None = None,
                        constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
-    """The LPs of `_solve_axis`.
-
-    One LP per ordered variable over the same constraints (about two nonzeros per row): one persistent HiGHS model
-    (`highspy`) is built per call, and between solves only the objective changes (one column) and the solved variable's
-    bounds are fixed, so each solve restarts from the previous basis. (Through scipy's `linprog` / `milp` every solve
-    re-marshals the whole model, which was most of the time.) ``point``: a list that receives the last solve's
-    values of all variables (the bound variables included), for the checks of `desiderata.enforce`. An infeasible
-    LP is remembered for the `derive` call (`_solve_memo`): the case-split searches meet the same ones again."""
+    """The LPs of `_solve_axis`: one persistent HiGHS model (`highspy`) per call, one LP per ordered variable with only
+    the objective and the solved variable's bounds changing between solves. ``point`` receives the last solve's values
+    of all variables (bound variables included), for `desiderata.enforce`'s checks. An infeasible LP is remembered for
+    the `derive` call (`_solve_memo`)."""
     from scipy import sparse
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
