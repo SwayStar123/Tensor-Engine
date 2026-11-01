@@ -186,6 +186,20 @@ def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
             np.testing.assert_array_equal(result[shape], baseline[shape])
 
 
+@pytest.mark.parametrize("name", ["muon", "balanced"])
+def test_sub_batch_bound_leaves_the_draws_bit_identical(monkeypatch, name):
+    """The vmap sub-batch size is a memory bound: the real directions' map values do not depend on it."""
+    direction = transform_named(name).null_map_sampler()
+
+    def values(bound):
+        monkeypatch.setattr(sampled_map, "SUB_BATCH_ENTRIES", bound)
+        return sampled_map.SampledMap(direction, 12, 20, lambda rho: rho, seed=5).values
+
+    small, large = values(2 ** 10), values(2 ** 21)
+    assert small.shape == large.shape == (128, len(sampled_map.NULL_MAP_GRID))
+    assert np.array_equal(small, large)
+
+
 def test_raw_steps_are_not_derived():
     with pytest.raises(ValueError):
         walk.noise_walk(64, 64, {**group("adam"), "step": "raw"}, (10,))

@@ -226,6 +226,8 @@ def test_pruning_memo_changes_no_decision(monkeypatch):
              solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first"),
              solve.Desideratum("non_lazy", (mu, sigma), "mixed"), solve.Desideratum("non_lazy", (sigma, mu), "mixed")]
     memoised = _pruned(items)
+    kinds = ["alternative", "always", "desideratum", "desideratum", "desideratum"]
+    assert [step.kind for step in memoised.steps] == kinds
     monkeypatch.setattr(solve, "cache", lambda function: function)
     assert _pruned(items) == memoised
 

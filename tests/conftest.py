@@ -187,7 +187,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rulecheck_differential_attributes_helpers_c.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding",
     "test_rulecheck_differential_attributes_helpers_d.py::test_helper_only_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_mutation.py::test_attribute_mutation_corpora_leave_shared_cache_untouched",
+    "test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched",
     "test_rulecheck_differential_attributes_mutation.py::test_attribute_witness_search_restores_owner_attributes",
     "test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches",
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
@@ -235,7 +235,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
 ))
 
 # files whose own-process peak RSS exceeds 2 GB (measured in PRs #46, #60): two overlapping ones were OOM-killed
-# (workers of 4.6 and 4.5 GB in a 14 GB cgroup at -n 4), so under `--dist loadfile` they share one scope
+# (workers of 4.6 and 4.5 GB in a 14 GB cgroup at -n 4), so under `--dist loadfile` they share one scope. The attribute
+# files are not listed: streaming the corpus peaks at <= 1.65 GB own-process (worker VmHWM up to 2.0 GB at -n 4)
 HEAVY = frozenset(f"tests/{name}" for name in (
     "test_claims_blocks.py",
     "test_copy_sum.py",

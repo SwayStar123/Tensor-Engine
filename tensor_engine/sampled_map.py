@@ -17,6 +17,7 @@ from typing import Callable
 import numpy as np
 import torch
 
+SUB_BATCH_ENTRIES = 2 ** 17  # matrix entries per vmap call: stays in cache
 RANDN_SLICE = 2 ** 20  # multiples of 16 preserve the CPU normal stream, including odd matrix shapes
 
 # input correlations at which the map is measured (the steps' lag correlations kappa r^d sweep (0, kappa];
@@ -36,7 +37,7 @@ class SampledMap:
         self.grid = np.array(NULL_MAP_GRID)
         # A larger fixed pilot makes the requested precision substantially less sensitive to 32-sample noise.
         self.chunk_size = 128
-        self.batch_size = max(1, 2 ** 17 // (rows * cols))     # samples per vmap call: stays in cache
+        self.batch_size = max(1, SUB_BATCH_ENTRIES // (rows * cols))     # samples per vmap call
         self._chunks: list[np.ndarray] = []
         self._ensure(self.chunk_size)                    # fixed pilot: also fixes every requested count
 

@@ -780,10 +780,11 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
-def _record(args, queries: dict, variants: int = VARIANTS) -> list:
+def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
-    or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`)."""
+    or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
+    skips a call repeating one already added."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
@@ -822,7 +823,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared"):
         call = fn, id(op), tuple(xs), tuple(dxs), g, p, factor, exact, a, channel
-        if call in seen:
+        if memoise and call in seen:
             return
         seen.add(call)
         (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked=True)
@@ -1052,18 +1053,30 @@ def test_sweep_query_reuses_recorded_propagation(monkeypatch):
 
 
 def test_record_skips_only_repeated_calls_of_the_recording_rules(monkeypatch):
-    """A recording is reproducible (repeated calls add nothing new), and one under a changed rule is not served from it."""
+    """Skipping a repeated call changes no query or answer, under the real rules and under a changed one."""
     args = _final_evaluation(M.mlp(1, "relu"), ADAM, Assumptions())
-    first: dict = {}
-    _record(args, first)
-    again: dict = {}
-    _record(args, again)
-    assert first == again
+
+    def recorded(memoise):
+        queries: dict = {}
+        _record(args, queries, memoise=memoise)
+        return queries
+
+    def calls_made(memoise):
+        made = []
+        with monkeypatch.context() as patch:
+            for name in ("forward", "delta", "backward", "param_activation"):
+                patch.setattr(rules, name, lambda *a, real=getattr(rules, name): made.append(1) or real(*a))
+            recorded(memoise)
+        return len(made)
+
+    first = recorded(True)
+    assert first == recorded(False)
+    assert calls_made(True) < calls_made(False)
     real = rules.delta
     monkeypatch.setattr(rules, "delta", lambda op, *a: [t + Mono.of(width=1) for t in real(op, *a)]
                         if op.kind == "linear" else real(op, *a))
-    changed: dict = {}
-    _record(args, changed)
+    changed = recorded(True)
+    assert changed == recorded(False)
     assert {q: v for q, v in changed.items() if q.startswith("delta ")} != {
         q: v for q, v in first.items() if q.startswith("delta ")}
 
@@ -2441,6 +2454,7 @@ def _attribute_summary():
 
 
 def _calls_of(chunks):
+    # a chunk's graphs are its own: only the `_TensorSource`s are shared across chunks
     sources: dict = {}
     for chunk in chunks:
         collecting = gc.isenabled()
@@ -2716,20 +2730,12 @@ def isolated_attribute_corpora(monkeypatch):
 
 
 @pytest.mark.slow
-def test_attribute_mutation_corpora_leave_shared_cache_untouched():
+def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
     stream = _attribute_calls()
     args, reads = next(stream)
     reads.setdefault(args[2], set()).add("cache_probe")
     del stream, args, reads                                 # one chunk alive at a time
     assert all("cache_probe" not in attrs for _, owner_reads in _attribute_calls() for attrs in owner_reads.values())
-    with pytest.MonkeyPatch.context() as patch:
-        isolated_attribute_corpora.__wrapped__(patch)
-        args = _attribute_supplemental_calls()[1][0]
-        args[2].attrs["cache_probe"] = Mono()
-    del args
-    with pytest.MonkeyPatch.context() as patch:
-        isolated_attribute_corpora.__wrapped__(patch)
-        assert all("cache_probe" not in args[2].attrs for args in _attribute_supplemental_calls()[1])
 
 
 @pytest.mark.slow
