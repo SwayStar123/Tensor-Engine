@@ -3,8 +3,8 @@
 A tensor of a width-n network is ``sum_k r^e_k Z_k``: r is the width ratio (as in `torch_model.Shape`,
 n = base * r), the e_k are exact rational exponents, and each Z_k is the limiting per-coordinate
 random variable of that order, sampled by Monte Carlo over "particles" (coordinates of a virtual
-width). Fixed-size tensors (logits, attention scores over fixed heads) are deterministic in the limit
-and use the same representation without particles.
+width). Fixed-size tensors use the same representation without a particle axis; their coefficients
+can remain random, as with a Gaussian readout.
 
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
 ``WINDOW`` below the leading order (enough to see a change that is up to r^-1 smaller than the
@@ -12,8 +12,10 @@ value). Smooth nonlinear maps normally expand to second order around their base 
 need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
 moment whose LLN limit is exactly zero and whose output has fixed dimension (a LoRA's A x, a readout's
-logits) *is* its fluctuation, a Gaussian random variable of the limit, kept as a term (`bilinear`,
-``fluctuation``; `LimitModel(fluctuations=False)` drops it again).
+logits) keeps its scaled particle contraction as a term (`bilinear`, ``fluctuation``;
+`LimitModel(fluctuations=False)` drops it again). A fresh Gaussian readout is conditionally Gaussian
+given its features. At finite particle count its empirical covariance is random, so the unconditional
+law need not equal the Gaussian width limit.
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
 matrix, a set of initial vectors) is a *source*; flipping its sign is a symmetry of the init
@@ -263,10 +265,10 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     `tape.Layout.along`; default all) vanish exactly in the limit (their LLN limit is zero).
 
     ``fluctuation`` = (shift, rescale), only with ``moment``: such a pair is then not dropped but kept as its
-    CLT fluctuation, a Gaussian of order r^(e_a + e_b + shift) with variance rescale^2 E[a^2 b^2] over the summed
-    particles (the same sum, the n-term sum replaced in law by sqrt(n / V) times the V-particle sum). Its randomness
-    is that of the particles, so every use of the same sum sees the same sample, with the joint covariances of the
-    particles (A x and A x' are jointly Gaussian with covariance E[x x'] a^2).
+    CLT-order particle contraction of order r^(e_a + e_b + shift), using the same sum with the fluctuation rescale.
+    Every use of the same sum sees the same sample and retains its cross-input correlations. For a fresh Gaussian
+    readout this is conditionally Gaussian with a scaled empirical feature Gram as covariance; at finite particle count
+    the unconditional law is generally a Gaussian mixture. Parity alone does not establish a CLT for a general sum.
 
     It is a *global* variable (a function of all the particles it sums over): a later law of large numbers over other
     coordinates sees it as a constant factor, so its parity there is even (``{}``): a coordinate-wise moment

@@ -234,8 +234,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
      Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
      against `Structure.FLAT`;
-   - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
-     limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
+   - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer statistics, fixed-depth homogeneous MLP energy,
+     and fresh fixed-dimensional `GenX` readouts (including hidden transposes/reuse), with explicit covariance and a
+     bounded-Lipschitz readout rate. `LimitModel(fluctuations=True)` keeps a particle contraction; at finite particle
+     count a fresh Gaussian readout generally has a Gaussian-mixture law (proved width-one non-Gaussian witness).
+     Open: general layered statistics (`layer_empirical_taylor`, joint random-covariance Taylor remainder);
+     one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
+     (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional
+     third moments and smoothing); growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
      `w-tpfluct-attempt`): growing outputs need per-term coordinate provenance that survives reductions, renames and
      mixed shared/independent sources (e.g. U[j] B[i]); the attempt did not reach it without regressing delta-rule limits;

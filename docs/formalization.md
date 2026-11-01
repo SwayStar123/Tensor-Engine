@@ -1001,6 +1001,29 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   with a rate; relu training rate (`KinksOK` alone gives n^-1/4: findings 2026-11-01; a margin condition restores
   n^-1/2); a training-coefficient width (exact limit moments of the engine's training program)
 
+## L4 — fluctuations (Task 55, `claims/clt.py`)
+- Proved in Lean: joint centered first-layer test CLTs (`CLT.netsor_first_layer_joint_clt`, arbitrary fixed inputs,
+  pseudo-Lipschitz tests); actual homogeneous MLP energy CLT at every fixed depth (`CLT.homogeneous_energy_clt`).
+  Its covariance recursion is `V_(l+1) = (σ² m)² V_l + σ⁴ κ P_l²`, with `m = E φ(G)²`, `κ = Var(φ(G)²)`.
+  The nonlinear He–ReLU witness has unit limiting energy and fluctuation variance `5l` at every fixed depth `l`.
+- Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
+  `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
+  moment-dependent inputs require `RankStableG`. Covariance is `1[o=p] E[F_a(Z) F_b(Z)]` from `thetaStarG`/`zG`.
+  `CLT.init_mlp_readout_clt` gives the actual two-hidden-layer `netOut` with explicit Gaussian moment recursion;
+  `shiftedTanh_mlp_readout_clt` has positive variance; a correlated joint witness has covariance `[[1,1],[1,2]]`.
+  No conclusion's convergence is assumed.
+- Proved in Lean: bounded-Lipschitz fresh-readout approximation (`CLT.mlp_readout_test_bound`), squared error
+  `≤ L_H² postConst(...,1,l+1)/(n P_(l+1))` for `P_(l+1)>0`; concrete linear witness `≤ 2 L_H²/n`.
+  This is not a Kolmogorov/Berry–Esseen bound. Reusable finite-product joint CLT and polynomial delta method added.
+- Engine bridge (numerical evidence): deterministic contraction/covariance tests in `test_claims_clt.py`. Fresh Gaussian
+  readouts at finite virtual-particle count generally sample a Gaussian mixture: the width-one witness has variance 1,
+  fourth moment 9, and is not Gaussian (`CLT.oneParticleOutput_not_gaussian`). TP docstrings corrected; runtime unchanged.
+- Open (proposed first missing lemmas): general smooth layered statistics, `layer_empirical_taylor` (joint stochastic
+  Taylor expansion at the random covariance, remainder `o_p(n^-1/2)`); one μP SGD step, `sgd_fluctuation_expansion`
+  (the executed update/readout expansion retaining shared-weight correlations); centered reused/transposed statistics,
+  `resampling_fluctuation_expansion` (projection and Ż fluctuations); Berry–Esseen, `conditional_be_step` (conditional
+  third-moment/smoothing bound for the propagated innovations). None is claimed by the fresh-readout results.
+
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
 network form is restated for every MLP instance, batch programs included (`*_network_law`, `netLawD`).

@@ -214,8 +214,8 @@ class Tape:
     def _summed(self, gs: Series, dims) -> Series:
         """``gs``, a sum over the particles of ``dims``, as the true sum over their n = base r coordinates: a growing dim
         is a law of large numbers (base * mean, one power of r) for an even order, and for an order that is odd under
-        some source (exactly zero mean in the limit) its CLT fluctuation sqrt(n) x rms, a random variable of the limit
-        (the particles' sum scaled by sqrt(base / V) is the same Gaussian in law)."""
+        some source (exactly zero mean in the limit) its particle contraction scaled by sqrt(base / V), at CLT order.
+        Its finite-particle law need not be Gaussian (`series.bilinear`)."""
         coef, power = self.layout.sum_factor(dims)
         if power == 0 and coef == 1.0:
             return gs
@@ -223,7 +223,7 @@ class Tape:
         for e, t in gs.terms.items():
             odd = [(c, p, d) for c, p, d in t.parts() if odd_product(self.layout.along(p, dims), {})]
             even = [(c * coef, p, d) for c, p, d in t.parts() if not odd_product(self.layout.along(p, dims), {})]
-            if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
+            if odd:       # shared particle sum of every odd part, preserving their cross-covariances
                 total = sum((c for c, _, _ in odd[1:]), odd[0][0])
                 dependencies = frozenset().union(*(d for _, _, d in odd))
                 out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, Origin.CLT,
@@ -314,7 +314,7 @@ class Tape:
                  weighted: int | None = None) -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
         sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and with a fixed-size
-        output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead. ``weighted``: fn
+        output their scaled particle contraction (`series.bilinear`) is kept at CLT order instead. ``weighted``: fn
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
         weight per output entry), broadcast along the rest (`_weighted`)."""
         coef, power = self.layout.sum_factor(moment)
@@ -420,8 +420,8 @@ class Tape:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum. A
         growing dim is a sum over n = base r coordinates of products: with an even integrand a law of large numbers,
         base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: independent mean-zero
-        programs) its CLT fluctuation sqrt(n) x rms, a random variable of the limit (the particles' sum scaled by
-        sqrt(base / V) is the same Gaussian in law)."""
+        programs) the particles' sum scaled by sqrt(base / V), at CLT order. Its finite-particle law need not be
+        Gaussian (`series.bilinear`)."""
         coef, power = self.layout.sum_factor(summed)
         if power == 0:
             out.add_term(exponent, array, parity, origin, dependencies=dependencies)
