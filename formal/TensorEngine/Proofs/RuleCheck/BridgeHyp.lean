@@ -1,7 +1,7 @@
 /- The per-op forward hypotheses (`FwdHyp`), whose grown part reads the change rule. -/
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.BridgeRule
-import TensorEngine.Rules.Model
+import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
