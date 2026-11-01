@@ -383,6 +383,24 @@ def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_
     assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
 
 
+@pytest.mark.parametrize("keys_grow", [False, True], ids=["cross_attention_fixed_source", "self_attention"])
+def test_attention_gradient_regimes_over_the_queries_per_key_are_never_dropped(keys_grow):
+    """The keys' gradient db_k = sum_q dS_qk a_q and the values' dv_k = sum_q p_qk g_q sum over the queries per key, a
+    count the engine does not represent: their regimes are stated ungated, so cross-attention to a fixed source (keys
+    fixed, queries growing) keeps them on W_k and W_v; the queries' gradient sums over the keys, gated on them."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
+    g = Graph(seq=Mono.of(seq=1))
+    keys = Mono.of(seq=1) if keys_grow else ONE
+    d_in, heads, head_dim, out = g.dim("in"), g.dim("heads"), g.dim("head_dim", width=1), g.dim("out")
+    x = g.input("x", d_in, encoding="dense")
+    q, k, v = (g.linear(x, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", keys=keys), "probs", mask="none", keys=keys)
+    g.loss(g.linear(g.attend(probs, v, "attn", keys=keys), out, "R"))
+    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == ({"W_q", "W_k"} if keys_grow else {"W_k"})
+    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == {"W_v"}
+
+
 def _scan_graph():
     """x -> V -> L2-normalised q (Q), k (frozen K); x -> U -> stop_gradient -> values (Wv); a delta-rule scan, R."""
     from tensor_engine import Graph

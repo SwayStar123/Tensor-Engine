@@ -287,8 +287,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
     = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
-    regime=CONTRACT_GRADIENT_INDEPENDENCE,
-    over="count",
+    regime=CONTRACT_GRADIENT_INDEPENDENCE,     # ungated: it sums over the queries per key, a count the engine lacks
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------

@@ -110,7 +110,7 @@ class Attend(Primitive):
         # training, else a common part of relative size T^-beta/2 (value_independence)
         keys = op.attrs["keys"]
         with gradient_of(1):
-            read_under(VALUES_GRADIENT_INDEPENDENCE, over=keys)
+            read_under(VALUES_GRADIENT_INDEPENDENCE)    # ungated: its sum is over the queries per key, not represented
             g_common = rules.gradient_common(keys, a, a.value_independence)
             d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
