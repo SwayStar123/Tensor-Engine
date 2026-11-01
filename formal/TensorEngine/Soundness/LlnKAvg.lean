@@ -2,8 +2,8 @@
    function F: `LocPoly` pieces of the layer-m row functions and the LLN `cvP_avgUp` / `cvP_avgBot`. -/
 import TensorEngine.Soundness.K1Step
 import TensorEngine.Soundness.LlnKBasic
+import TensorEngine.Soundness.ModelK
 import TensorEngine.Soundness.RowsLln
-import TensorEngine.Soundness.SignsK
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -127,7 +127,8 @@ lemma upΨ_lipF (hS : Hyp S) (hg : PolyLip4 g) {Fl : ℝ → ℝ} {L : NNReal} (
   have hcμ0 : 0 ≤ cμ := abs_nonneg _
   set C' := |Lg| * (2 + cμ) ^ pg * cμ * (1 + Cz) ^ (pg + 1) with hC'
   have hC'0 : 0 ≤ C' := by positivity
-  refine ⟨fun x => C' * (1 + ‖x‖) ^ (qz * (pg + 1)), memLp_of_pow_bound (by fun_prop) hC'0 (qz * (pg + 1)) fun x => ?_, ?_⟩
+  refine ⟨fun x => C' * (1 + ‖x‖) ^ (qz * (pg + 1)),
+    memLp_of_pow_bound (by fun_prop) hC'0 (qz * (pg + 1)) fun x => ?_, ?_⟩
   · rw [abs_of_nonneg (by positivity)]
   intro θ f x δ hθ hδ0 hδ1 hf
   have hN1 : 1 ≤ 1 + ‖x‖ := by linarith [norm_nonneg x]
@@ -207,7 +208,9 @@ lemma upΨ_lipF (hS : Hyp S) (hg : PolyLip4 g) {Fl : ℝ → ℝ} {L : NNReal} (
         rw [mul_pow]
         ring
     _ ≤ δ * (|Lg| * (2 + cμ) ^ pg * cμ * ((1 + Cz) * (1 + ‖x‖) ^ qz) ^ (pg + 1)) := by gcongr
-    _ = δ * (C' * (1 + ‖x‖) ^ (qz * (pg + 1))) := by rw [hpow, hC']; ring
+    _ = δ * (C' * (1 + ‖x‖) ^ (qz * (pg + 1))) := by
+      rw [hpow, hC']
+      ring
 
 end UpEngine
 

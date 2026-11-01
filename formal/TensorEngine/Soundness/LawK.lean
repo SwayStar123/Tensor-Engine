@@ -88,7 +88,9 @@ lemma law_mix_zero : (mixLaw k d n).map (mixTr S 0) = (law k d n).map (drawTr S)
   rw [h]
   by_cases hm : AEMeasurable (drawTr S) (law k d n)
   · have := AEMeasurable.map_map_of_aemeasurable (μ := mixLaw k d n) (g := drawTr S) (f := Prod.fst)
-      (by rw [mixLaw, hmap]; exact hm) measurable_fst.aemeasurable
+      (by
+        rw [mixLaw, hmap]
+        exact hm) measurable_fst.aemeasurable
     rw [mixLaw] at this ⊢
     rw [← this, hmap]
   · rw [Measure.map_of_not_aemeasurable_of_ne_zero hm (IsProbabilityMeasure.ne_zero _),
@@ -143,13 +145,6 @@ private lemma rowSrc_injective (hk : 2 ≤ k) : Function.Injective (rowSrc (d :=
       simp_all [rowSrc_zero, rowSrc_one, rowSrc_two] <;> split_ifs at h <;> simp_all <;>
       exact Fin.ext (by omega)
 
-lemma mp_curry' (ι κ : Type*) [Fintype ι] [Fintype κ] : MeasurePreserving (MeasurableEquiv.curry ι κ ℝ)
-    (Measure.pi fun _ : ι × κ => gaussianReal 0 1)
-    (Measure.pi fun _ : ι => Measure.pi fun _ : κ => gaussianReal 0 1) := by
-  refine ⟨MeasurableEquiv.measurable _, ?_⟩
-  simp_rw [← Measure.infinitePi_eq_pi]
-  exact Measure.infinitePi_map_curry (fun _ _ => gaussianReal 0 1)
-
 /-- The marginal of an iid Gaussian family on an injective choice of coordinates. -/
 lemma mp_comp_inj {ι κ : Type*} [Fintype ι] [Fintype κ] {e : κ → ι} (he : Function.Injective e) :
     MeasurePreserving (fun f : ι → ℝ => f ∘ e) (Measure.pi fun _ : ι => gaussianReal 0 1)
@@ -192,14 +187,9 @@ private lemma mp_srcOf :
   have hE : MeasurePreserving E (Measure.pi fun _ => gaussianReal 0 1) (gLaw k n) :=
     (measurePreserving_pi (fun _ : Fin (k - 1) => Measure.pi fun _ : Fin 3 × Fin n => gaussianReal 0 1)
       (fun _ : Fin (k - 1) => g3Law n) (f := fun _ => MeasurableEquiv.curry (Fin 3) (Fin n) ℝ)
-      fun _ => mp_curry' (Fin 3) (Fin n)).comp (mp_curry' (Fin (k - 1)) (Fin 3 × Fin n))
+      fun _ => mp_curry (Fin 3) (Fin n)).comp (mp_curry (Fin (k - 1)) (Fin 3 × Fin n))
   exact (measurePreserving_sumPiEquivProdPi_symm (X := fun _ : SrcIdx k d n => ℝ)
     fun _ => gaussianReal 0 1).comp ((MeasurePreserving.id (law k d n)).prod (hE.symm E))
-
-private lemma srcOf_inl (p : (Par k d n → ℝ) × GPart k n) (e : Par k d n) : srcOf p (.inl e) = p.1 e := rfl
-
-private lemma srcOf_inr (p : (Par k d n → ℝ) × GPart k n) (m : Fin (k - 1)) (c : Fin 3) (i : Fin n) :
-    srcOf p (.inr (m, c, i)) = p.2 m c i := rfl
 
 /-- The draw regrouped into rows. -/
 private def rowsOfDraw (hk : 2 ≤ k) (p : (Par k d n → ℝ) × GPart k n) : RowsK k d n :=
@@ -214,8 +204,8 @@ private lemma mp_rowsOfDraw (hk : 2 ≤ k) :
       (Measure.pi fun _ => Limits.weightLaw n 3) :=
     (measurePreserving_pi (fun _ : Fin (k - 1) => Measure.pi fun _ : Fin n × Fin 3 => gaussianReal 0 1)
       (fun _ : Fin (k - 1) => Limits.weightLaw n 3) (f := fun _ => MeasurableEquiv.curry (Fin n) (Fin 3) ℝ)
-      fun _ => mp_curry' (Fin n) (Fin 3)).comp (mp_curry' (Fin (k - 1)) (Fin n × Fin 3))
-  have hR := ((mp_curry' (Fin n) (Fin (d + 1))).prod hE).comp
+      fun _ => mp_curry (Fin n) (Fin 3)).comp (mp_curry (Fin (k - 1)) (Fin n × Fin 3))
+  have hR := ((mp_curry (Fin n) (Fin (d + 1))).prod hE).comp
     (measurePreserving_sumPiEquivProdPi (X := fun _ : RowIdx k d n => ℝ) fun _ => gaussianReal 0 1)
   exact hR.comp ((mp_comp_inj (rowSrc_injective hk)).comp mp_srcOf)
 
@@ -249,7 +239,9 @@ private lemma rEta_draw (hk : 2 ≤ k) (p : (Par k d n → ℝ) × GPart k n) (m
     simp only [rEta, hm, h1, ↓reduceIte, ↓reduceDIte, rowsOfDraw]
     rw [rowSrc_one]
     split_ifs with h
-    · exact congrArg (fun m => p.2 m 1 j) (Fin.ext (by simp; omega))
+    · refine congrArg (fun m => p.2 m 1 j) (Fin.ext ?_)
+      simp
+      omega
     · simp only at h
       omega
 

@@ -1,8 +1,6 @@
-/- The shipped deterministic lr and ε at x* (`Setup.shipStep`: SGD at lr c n^(μ - gradExp), Adam's first step at lr
-   c n^μ with ε = ε₀ n^gradExp): every probe is O_P(1) and every weight's local action is Θ_P(1). Per draw the
-   shipped step is a normalised one with a random step constant (SGD) or relative ε (Adam), set by the gradient's RMS
-   over n^gradExp (Θ_P(1) at x*): stability is `stable_of_step`, and each action is at least a normalised run's
-   (`action_mono`). Only x* is claimed: the lexicographic statement does not transfer to shipped coordinates. -/
+/- The shipped lr and ε at x* (`Setup.shipStep`): every probe is O_P(1) and every weight's local action is Θ_P(1).
+   Per draw the shipped step is a normalised one with a random constant (`stable_of_step`, `action_mono`); only x* is
+   claimed, the lexicographic statement does not transfer to shipped coordinates. -/
 import TensorEngine.Soundness.AtXstar
 import TensorEngine.Soundness.Backprop
 import TensorEngine.Soundness.NonDegK

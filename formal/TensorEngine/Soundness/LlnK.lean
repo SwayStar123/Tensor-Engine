@@ -1,6 +1,7 @@
 /- Every layer's parameter converges: `cvP_layer` ((α, β', rv) and the random function F upward, with `cvP_kSu`,
    `cvP_kKappa`, `cvP_kR` below), by induction over the layers along the DAG. -/
 import TensorEngine.Soundness.LlnKDown
+import TensorEngine.Soundness.SignsKStep
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

@@ -42,9 +42,9 @@ private lemma rowsOf_eq {n : ℕ} (z : Par 1 d n → ℝ) :
   funext i a
   refine Fin.lastCases ?_ (fun a => ?_) a <;> simp [rowsOf, rowIndex]
 
-lemma mp_curry (n m : ℕ) : MeasurePreserving (MeasurableEquiv.curry (Fin n) (Fin m) ℝ)
-    (Measure.pi fun _ : Fin n × Fin m => gaussianReal 0 1)
-    (Measure.pi fun _ : Fin n => Measure.pi fun _ : Fin m => gaussianReal 0 1) := by
+lemma mp_curry (ι κ : Type*) [Fintype ι] [Fintype κ] : MeasurePreserving (MeasurableEquiv.curry ι κ ℝ)
+    (Measure.pi fun _ : ι × κ => gaussianReal 0 1)
+    (Measure.pi fun _ : ι => Measure.pi fun _ : κ => gaussianReal 0 1) := by
   refine ⟨MeasurableEquiv.measurable _, ?_⟩
   simp_rw [← Measure.infinitePi_eq_pi]
   exact Measure.infinitePi_map_curry (fun _ _ => gaussianReal 0 1)
@@ -59,7 +59,7 @@ lemma rows_mp (n : ℕ) : MeasurePreserving (rowsOf (d := d) (n := n)) (law 1 d 
     rw [rowsOf_eq]
     simp [MeasurableEquiv.piCongrLeft, Equiv.piCongrLeft, Equiv.piCongrLeft', Function.curry]
   rw [e]
-  exact (mp_curry n (d + 1)).comp h1
+  exact (mp_curry (Fin n) (Fin (d + 1))).comp h1
 
 /-! ### The blocks as marginals -/
 
@@ -80,7 +80,7 @@ private lemma mp_inr {ι ι' : Type*} [Fintype ι] [Fintype ι'] :
 /-- W_in's rows are iid standard Gaussian vectors. -/
 lemma mp_in (n : ℕ) : MeasurePreserving (fun (z : Par k d n → ℝ) (i : Fin n) (a : Fin d) => z (.inl (i, a)))
     (law k d n) (Limits.weightLaw n d) :=
-  (mp_curry n d).comp mp_inl
+  (mp_curry (Fin n) (Fin d)).comp mp_inl
 
 private lemma mp_hid (n : ℕ) :
     MeasurePreserving (fun (z : Par k d n → ℝ) (p : Programs.Idx (k - 1) n) => z (.inr (.inl p)))

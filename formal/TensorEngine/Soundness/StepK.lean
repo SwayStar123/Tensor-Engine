@@ -1,11 +1,6 @@
 /- Stage 1 at every depth, unconditionally: the row model's limits transfer to the draw through the trace's law
    (`law_drawTr`) off the NonDeg bad set, giving `Coherence k`, `OutChange k` and `ChangeLower k`. -/
-import TensorEngine.Soundness.K1Step
 import TensorEngine.Soundness.LlnKTarget
-import TensorEngine.Soundness.ModelK
-import TensorEngine.Soundness.NonDegK
-import TensorEngine.Soundness.RatesBasic
-import TensorEngine.Soundness.RunExact
 import TensorEngine.Soundness.Stage1One
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -154,7 +149,7 @@ theorem coherence_k (hk : 2 ≤ k) : Coherence k := by
       (c := cohL S) (fun σ hσ => cvP_layAvg S hS hσ (by omega) (polyLip_coh S hS))
       (fun σ hσ => right_ne_zero_of_mul (sigma_cohL_neg S hS hσ hk).ne) ?_
     intro n hn Q hq
-    obtain ⟨h1, -, h3⟩ := gaussTr_model S Q hS hn hk hq ⟨k - 1, by omega⟩
+    obtain ⟨h1, -, h3⟩ := gaussTr_model S Q hS hn hq ⟨k - 1, by omega⟩
     unfold trCoh layAvg
     rw [h1, h3]
     rfl
@@ -174,7 +169,7 @@ theorem outChange_k (hk : 2 ≤ k) : OutChange k := by
       (c := fun σ => S.c (Fin.last k, .sigma) * cohL S σ - S.c (Fin.last k, .mu) * σ * outTL S σ)
       (fun σ hσ => cvP_kOut S hS hσ) (fun σ hσ => outL_ne S hS hσ hk) ?_
     intro n hn Q hq
-    obtain ⟨h1, -, h3⟩ := gaussTr_model S Q hS hn hk hq ⟨k - 1, by omega⟩
+    obtain ⟨h1, -, h3⟩ := gaussTr_model S Q hS hn hq ⟨k - 1, by omega⟩
     unfold trOut trCoh layAvg
     rw [h1, h3]
     rfl
@@ -196,7 +191,7 @@ theorem changeLower_k : ChangeLower k := by
         (fun σ hσ => (cvP_layAvg S hS hσ (by omega) (polyLip_change S hS)).sqrt)
         (fun σ hσ => (Real.sqrt_pos.2 (changeL_pos S hS hσ hm.1 (by omega))).ne') ?_
       intro n hn Q hq
-      obtain ⟨h1, -, h3⟩ := gaussTr_model S Q hS hn hk hq m
+      obtain ⟨h1, -, h3⟩ := gaussTr_model S Q hS hn hq m
       unfold trChange layAvg rms
       rw [h1, h3]
   intro δ hδ

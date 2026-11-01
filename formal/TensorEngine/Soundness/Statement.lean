@@ -1,5 +1,6 @@
 /- The engine's soundness statement (no proofs): its point is the lexicographic maximum, in its order, of the
-   executed feasible set. The pointwise reading is false (stable maximal points off it exist, e.g. σ_in < 0 under Adam). -/
+   executed feasible set. The pointwise reading is false (stable maximal points off it exist, e.g. σ_in < 0 under
+   Adam). -/
 import Mathlib.Analysis.Calculus.ContDiff.Defs
 import TensorEngine.Soundness.Defs
 

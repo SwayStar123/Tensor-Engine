@@ -169,7 +169,7 @@ lemma lip_const (hS : Hyp S) : ∃ M : ℝ, 0 ≤ M ∧
     fun x y => (hd h₃ x y).trans (up e₃ _ (abs_nonneg _)),
     fun x => (abs_le_of_lipschitzWith h₃ (dnK_odd S).map_zero x).trans (up e₃ _ (abs_nonneg _))⟩
 
-lemma lin_hRow (hS : Hyp S) : Lin (hRowK S) :=
+lemma lin_hRow {k : ℕ} (S : Setup k d) (hS : Hyp S) : Lin (hRowK S) :=
   ⟨hRowK_cont S, S.c (0, .sigma) * ∑ a, |S.x a|,
     mul_nonneg (hS.consts (0, .sigma)).le (Finset.sum_nonneg fun _ _ => abs_nonneg _), abs_hRowK_le S hS⟩
 

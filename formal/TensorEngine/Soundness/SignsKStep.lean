@@ -57,7 +57,9 @@ private lemma ae_eta_deriv (hS : Hyp S) {θ : Fin 7 → ℝ} (hθ0 : 0 < θ 0) :
 end Rows
 
 lemma exists_up {m : ℕ} (hm1 : 1 ≤ m) (hm : m < k) : ∃ u : Fin (k - 1), u.val + 1 = m :=
-  ⟨⟨m - 1, by omega⟩, by simp only; omega⟩
+  ⟨⟨m - 1, by omega⟩, by
+    simp only
+    omega⟩
 
 /-! ### The row split of h' -/
 

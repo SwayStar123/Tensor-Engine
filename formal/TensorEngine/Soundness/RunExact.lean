@@ -1,5 +1,6 @@
 /- The draw's run (`drawTr`) is the executed network: its init and backprop vectors and loss derivative, and (off the
-   NonDeg bad set) the stepped activations, coherence, output change and activation change; the targets are measurable. -/
+   NonDeg bad set) the stepped activations, coherence, output change and activation change; the targets are
+   measurable. -/
 import TensorEngine.Soundness.Run
 import TensorEngine.Soundness.K1StepBasic
 

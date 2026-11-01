@@ -180,7 +180,7 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
         return (f"The derivation reads the init weight W of {', '.join(names)} acting on its input's change dx with "
                 "the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, "
                 "only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean "
-                "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1_OF_STEP).")
+                "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1).")
     covered = [name for name, reasons in readouts.items() if not reasons]
     generic = {name: reasons for name, reasons in readouts.items() if reasons}
     out = []
@@ -188,11 +188,11 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
         out.append(Stated(READOUT_COHERENCE, condition(covered) + " For the first step on one sample at one position "
                           "(which the exponents do not record), one use per matrix, every op and update on dx's path "
                           "keeps each term's sign (`Primitive.coherence_sign`, `Transform.keeps_sign`), so it is "
-                          "assumed at every base constant: proved for the bias-free MLP of depth <= 2 with an odd "
+                          "assumed at every base constant: proved at every depth for the bias-free MLP with an odd "
                           "strictly increasing activation, one step, one sample, one use per matrix, normalised SGD or "
-                          "Adam's first step (claims.SOUNDNESS_STAGE1_TWO); elsewhere a conjecture checked numerically "
-                          "(docs/findings_log.md 2026-10-31). A batch, a reused matrix or later steps are not "
-                          "covered."))
+                          "Adam's first step (claims.SOUNDNESS_STAGE1); elsewhere (one-signed or non-odd activations, "
+                          "other ops) a sign argument checked numerically (docs/findings_log.md 2026-10-31). A batch, "
+                          "a reused matrix or later steps are not covered."))
     if generic:
         out.append(Stated(READOUT_COHERENCE_GENERIC, condition(generic) + " No sign argument covers every base "
                           "constant, so it is assumed for generic base constants only; where it vanishes a larger init "

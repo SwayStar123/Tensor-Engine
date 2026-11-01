@@ -1,7 +1,7 @@
-/- Laws of large numbers over iid rows with random parameters and random functions: `lln_paramProdN_joint` (the past
-   times q-dimensional Gaussian rows), `cvP_sup_randFun` (equicontinuous random functions converge in the weighted
-   sup norm) and the substitution of a random function by its limit inside a row average. -/
-import TensorEngine.Soundness.Rates
+/- Random functions over iid rows: `cvP_sup_randFun` (equicontinuous random functions converge in the weighted sup
+   norm). -/
+import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Programs.Tight
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -10,35 +10,6 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (Tight CvP stdPi)
-open Programs.Training (lln_memLp)
-
-/-! ### Rows of dimension q on a product space -/
-
-section Prod
-
-variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
-  {q : ℕ}
-
-/-- The row average of an L² function converges on the past times fresh rows. -/
-lemma cvP_rowAvg {g : (Fin q → ℝ) → ℝ} (hg : MemLp g 2 (stdPi q)) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => (∑ i, g (p.2 i)) / n) (∫ x, g x ∂(stdPi q)) :=
-  (lln_memLp hg).transport (fun _ => measurable_snd) fun n => by
-    rw [Measure.map_snd_prod, measure_univ, one_smul]
-
-/-- `lln_paramN` on the past times fresh rows, the random parameters depending on both. -/
-theorem lln_paramProdN_joint {r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ) (θs : Fin r → ℝ) (K : (Fin q → ℝ) → ℝ)
-    (hΨ : MemLp (Ψ θs) 2 (stdPi q)) (hK : MemLp K 2 (stdPi q))
-    (hlip : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ ‖θ - θs‖ * K x)
-    {θ : ∀ n, Ω n × (Fin n → Fin q → ℝ) → Fin r → ℝ}
-    (hθ : ∀ c, CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => θ n p c) (θs c)) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => (∑ i, Ψ (θ n p) (p.2 i)) / n)
-      (∫ x, Ψ θs x ∂(stdPi q)) :=
-  lln_param_of_cvP (μ := fun n => (μ n).prod (Limits.weightLaw n q)) Ψ θs K hlip (fun _ p i => p.2 i)
-    (a := ∫ x, Ψ θs x ∂(stdPi q)) (b := ∫ x, K x ∂(stdPi q))
-    (cvP_rowAvg μ hΨ)
-    (cvP_rowAvg μ hK) hθ
-
-end Prod
 
 /-! ### Random functions -/
 
@@ -212,64 +183,6 @@ theorem cvP_sup_randFun [∀ n, IsProbabilityMeasure (μ n)] {F : ∀ n, Ω n �
       (measure_union_le _ _).trans (add_le_add (measure_union_le _ _) (measure_biUnion_finset_le _ _))
     _ ≤ (δ / 2 / 2 + δ / 2 / 2) + δ / 2 := add_le_add (add_le_add h1 h2) h3
     _ = δ := by rw [ENNReal.add_halves, ENNReal.add_halves]
-
-/-- A random function may be replaced by its limit inside a row average: `Ψ θ f x` is Lipschitz in `f` for the weighted
-    sup norm, with a constant `K x` whose row average converges. -/
-theorem avg_sub_randFun {X : Type*} {r : ℕ} (Ψ : (Fin r → ℝ) → (ℝ → ℝ) → X → ℝ) (θs : Fin r → ℝ) (K : X → ℝ)
-    (hlip : ∀ θ f g x δ, ‖θ - θs‖ ≤ 1 → 0 ≤ δ → (∀ t, |f t - g t| ≤ δ * (1 + |t|)) →
-      |Ψ θ f x - Ψ θ g x| ≤ δ * K x)
-    (s : ∀ n, Ω n → Fin n → X) {θ : ∀ n, Ω n → Fin r → ℝ} {F : ∀ n, Ω n → ℝ → ℝ} {Fl : ℝ → ℝ} {b : ℝ}
-    (hB : CvP μ (fun n ω => (∑ i, K (s n ω i)) / n) b) (hθ : ∀ c, CvP μ (fun n ω => θ n ω c) (θs c))
-    (hF : SupCvP μ F Fl) :
-    CvP μ (fun n ω => (∑ i, Ψ (θ n ω) (F n ω) (s n ω i)) / n - (∑ i, Ψ (θ n ω) Fl (s n ω i)) / n) 0 := by
-  intro ε hε
-  set δ : ℝ := ε / (2 * (|b| + 1)) with hδ
-  have hδ0 : 0 < δ := by positivity
-  have hδb : δ * (|b| + 1) = ε / 2 := by
-    rw [hδ]
-    field_simp
-  have hsub : ∀ n, {ω : Ω n | ε ≤ |(∑ i, Ψ (θ n ω) (F n ω) (s n ω i)) / n - (∑ i, Ψ (θ n ω) Fl (s n ω i)) / n - 0|}
-      ⊆ ({ω | ∃ t, δ * (1 + |t|) < |F n ω t - Fl t|} ∪ {ω | 1 ≤ ‖θ n ω - θs‖})
-        ∪ {ω | 1 ≤ |(∑ i, K (s n ω i)) / n - b|} := by
-    intro n ω hω
-    by_contra hc
-    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le, not_exists, not_lt] at hc hω
-    obtain ⟨⟨hF', hθ'⟩, hB'⟩ := hc
-    have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
-    have hBle : (∑ i, K (s n ω i)) / n ≤ |b| + 1 := by
-      have := (abs_lt.1 hB').2
-      linarith [le_abs_self b]
-    have hdiff : |(∑ i, Ψ (θ n ω) (F n ω) (s n ω i)) / n - (∑ i, Ψ (θ n ω) Fl (s n ω i)) / n|
-        ≤ δ * ((∑ i, K (s n ω i)) / n) := by
-      rw [← sub_div, abs_div, abs_of_nonneg hn, ← Finset.sum_sub_distrib, mul_div_assoc', Finset.mul_sum]
-      exact div_le_div_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans
-        (Finset.sum_le_sum fun i _ => hlip _ _ _ _ _ hθ'.le hδ0.le hF')) hn
-    have h1 : δ * ((∑ i, K (s n ω i)) / n) ≤ δ * (|b| + 1) := mul_le_mul_of_nonneg_left hBle hδ0.le
-    rw [sub_zero] at hω
-    linarith
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (by simpa using ((hF δ hδ0).add (tendsto_norm_of_cvP hθ one_pos)).add (hB 1 one_pos))
-    (Eventually.of_forall fun n => zero_le)
-    (Eventually.of_forall fun n => (measure_mono (hsub n)).trans
-      ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _)))
-
-/-- `lln_param_of_cvP` with a random function `F → Fl` as well: `Ψ θ Fl` is `K₁`-Lipschitz in `θ`, `Ψ θ` is
-    `K₂`-Lipschitz in the function for the weighted sup norm. -/
-theorem lln_param_randFun {X : Type*} {r : ℕ} (Ψ : (Fin r → ℝ) → (ℝ → ℝ) → X → ℝ) (θs : Fin r → ℝ) (Fl : ℝ → ℝ)
-    (K₁ K₂ : X → ℝ)
-    (hlipθ : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ Fl x - Ψ θs Fl x| ≤ ‖θ - θs‖ * K₁ x)
-    (hlipF : ∀ θ f g x δ, ‖θ - θs‖ ≤ 1 → 0 ≤ δ → (∀ t, |f t - g t| ≤ δ * (1 + |t|)) →
-      |Ψ θ f x - Ψ θ g x| ≤ δ * K₂ x)
-    (s : ∀ n, Ω n → Fin n → X) {θ : ∀ n, Ω n → Fin r → ℝ} {F : ∀ n, Ω n → ℝ → ℝ} {a b₁ b₂ : ℝ}
-    (hA : CvP μ (fun n ω => (∑ i, Ψ θs Fl (s n ω i)) / n) a)
-    (hB₁ : CvP μ (fun n ω => (∑ i, K₁ (s n ω i)) / n) b₁)
-    (hB₂ : CvP μ (fun n ω => (∑ i, K₂ (s n ω i)) / n) b₂)
-    (hθ : ∀ c, CvP μ (fun n ω => θ n ω c) (θs c)) (hF : SupCvP μ F Fl) :
-    CvP μ (fun n ω => (∑ i, Ψ (θ n ω) (F n ω) (s n ω i)) / n) a := by
-  have h1 := lln_param_of_cvP (μ := μ) (fun θ x => Ψ θ Fl x) θs K₁ hlipθ s hA hB₁ hθ
-  have h2 := avg_sub_randFun Ψ θs K₂ hlipF s hB₂ hθ hF
-  refine CvP.congr_lim (add_zero a) (CvP.congr (fun n ω => ?_) (h1.add h2))
-  ring
 
 end RandFun
 

@@ -3,6 +3,7 @@
    asked near the limit function, which polynomial test functions need). -/
 import TensorEngine.Soundness.LawK
 import TensorEngine.Soundness.RatesJoint
+import TensorEngine.Soundness.RatesRows
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -104,16 +105,6 @@ theorem cvP_upAvgLoc (u : Fin (k - 1)) {Ψ : (Fin r → ℝ) → (ℝ → ℝ) �
   exact lln_param_randFunLoc (μ := rowsLaw k d) Ψ θs Fl K₁ K₂ hlipθ hlipF (fun _ Q i => Q.2 u i)
     (a := ∫ x, Ψ θs Fl x ∂(stdPi 3)) (b₁ := ∫ x, K₁ x ∂(stdPi 3)) (b₂ := ∫ x, K₂ x ∂(stdPi 3))
     (cvP_rowAvgUp u hΨ') (cvP_rowAvgUp u hK₁) (cvP_rowAvgUp u hK₂) hθ hF
-
-/-- `lln_randFun_snd` on layer u + 1's rows. -/
-theorem cvP_upAvg (u : Fin (k - 1)) {Ψ : (Fin r → ℝ) → (ℝ → ℝ) → (Fin 3 → ℝ) → ℝ} {θs : Fin r → ℝ} {Fl : ℝ → ℝ}
-    (hΨ : LocPolyF r (fun θ x => Ψ θ Fl x) θs) {K₂ : (Fin 3 → ℝ) → ℝ} (hK₂ : MemLp K₂ 2 (stdPi 3))
-    (hlipF : ∀ θ f g x δ, ‖θ - θs‖ ≤ 1 → 0 ≤ δ → (∀ t, |f t - g t| ≤ δ * (1 + |t|)) →
-      |Ψ θ f x - Ψ θ g x| ≤ δ * K₂ x)
-    {θ : ∀ n, RowsK k d n → Fin r → ℝ} {F : ∀ n, RowsK k d n → ℝ → ℝ}
-    (hθ : ∀ c, CvP (rowsLaw k d) (fun n Q => θ n Q c) (θs c)) (hF : SupCvP (rowsLaw k d) F Fl) :
-    CvP (rowsLaw k d) (fun n Q => (∑ i, Ψ (θ n Q) (F n Q) (Q.2 u i)) / n) (∫ x, Ψ θs Fl x ∂(stdPi 3)) :=
-  cvP_upAvgLoc u hΨ hK₂ (fun θ f x δ h0 h1 _ hf => hlipF θ f Fl x δ h0 h1 hf) hθ hF
 
 /-- Layer u + 1's row average at random parameters, no random function. -/
 theorem cvP_upAvg0 (u : Fin (k - 1)) {Ψ : (Fin r → ℝ) → (Fin 3 → ℝ) → ℝ} {θs : Fin r → ℝ} (hΨ : LocPolyF r Ψ θs)

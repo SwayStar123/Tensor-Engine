@@ -3,7 +3,6 @@
 import Mathlib.MeasureTheory.Constructions.Pi
 import TensorEngine.Soundness.GaussLayerK
 import TensorEngine.Soundness.RunExact
-import TensorEngine.Soundness.Split
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -17,10 +16,6 @@ section Mix
 
 /-- The fresh (G, η, ζ) of every hidden weight. -/
 abbrev GPart (k n : ℕ) := Fin (k - 1) → Fin 3 → Fin n → ℝ
-
-instance (n : ℕ) : IsProbabilityMeasure (g3Law n) := by
-  unfold g3Law
-  infer_instance
 
 def gLaw (k n : ℕ) : Measure (GPart k n) := Measure.pi fun _ => g3Law n
 

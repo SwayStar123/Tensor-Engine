@@ -1,7 +1,6 @@
 /- The targets' averages: the layer-m average of a polynomially Lipschitz g(h, h', η) (`cvP_layAvg`) and the readout's
    output change (`cvP_kOut`), from the layer parameters' convergence (`cvP_layer`). -/
 import TensorEngine.Soundness.LlnK
-import TensorEngine.Soundness.SignsKStep
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

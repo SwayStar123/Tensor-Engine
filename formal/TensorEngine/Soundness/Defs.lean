@@ -164,9 +164,8 @@ def probe (p : Coord k → ℝ) (q : Probe k) : ∀ n, (Par k d n → ℝ) → �
   let θ₀ := S.init p z
   S.probeAt θ₀ (θ₀ + S.step p θ₀) q
 
-/-- The shipped step: `step` with the gradient's RMS replaced by `n^g` (the engine's gradient exponent `g`), i.e. the
-    engine's deterministic hyperparameters: SGD at lr `c n^(μ - g)` on the raw gradient, Adam's first step at lr `c n^μ`
-    with ε = `ε₀ n^g`. -/
+/-- The shipped step (gradient RMS replaced by `n^g`): SGD at lr `c n^(μ - g)` on the raw gradient, Adam's first step
+    at lr `c n^μ` with ε = `ε₀ n^g`. -/
 def shipStep (g : Fin (k + 1) → ℝ) (p : Coord k → ℝ) (θ : Par k d n → ℝ) (e : Par k d n) : ℝ :=
   -(S.c (layer e, .mu) * (n : ℝ) ^ p (layer e, .mu)) * S.opt.dir S.ε₀ ((n : ℝ) ^ g (layer e)) (S.grad θ e)
 

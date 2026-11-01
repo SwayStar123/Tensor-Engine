@@ -1,7 +1,6 @@
 /- Joint row LLNs in the `LocPoly` calculus: parameters depending on both row families, rows first or second, and a
    random function replaced by its limit. -/
 import TensorEngine.Proofs.Programs.Training.LocPoly
-import TensorEngine.Soundness.RatesRows
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -55,41 +54,6 @@ lemma LocPolyF.lip {r q : ℕ} {Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
   {q r : ℕ}
-
-/-- Rows second, parameters depending on both factors. -/
-theorem lln_locPolyF_snd {Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ} {θs : Fin r → ℝ} (hΨ : LocPolyF r Ψ θs)
-    {θ : ∀ n, Ω n × (Fin n → Fin q → ℝ) → Fin r → ℝ}
-    (hθ : ∀ c, CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => θ n p c) (θs c)) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => (∑ i, Ψ (θ n p) (p.2 i)) / n)
-      (∫ x, Ψ θs x ∂(stdPi q)) := by
-  obtain ⟨hΨ', K, hK, hlip⟩ := hΨ.lip
-  exact lln_paramProdN_joint μ Ψ θs K hΨ' hK hlip hθ
-
-/-- Rows first (the j-rows of `rowLaw`). -/
-theorem lln_locPolyF_fst {Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ} {θs : Fin r → ℝ} (hΨ : LocPolyF r Ψ θs)
-    {θ : ∀ n, (Fin n → Fin q → ℝ) × Ω n → Fin r → ℝ}
-    (hθ : ∀ c, CvP (fun n => (Limits.weightLaw n q).prod (μ n)) (fun n p => θ n p c) (θs c)) :
-    CvP (fun n => (Limits.weightLaw n q).prod (μ n)) (fun n p => (∑ i, Ψ (θ n p) (p.1 i)) / n)
-      (∫ x, Ψ θs x ∂(stdPi q)) := by
-  have h := lln_locPolyF_snd μ hΨ (θ := fun n p => θ n p.swap) fun c =>
-    (hθ c).transport (f := fun n => Prod.swap) (fun _ => measurable_swap) fun n => Measure.prod_swap
-  exact h.transport (f := fun n => Prod.swap) (fun _ => measurable_swap)
-    fun n => Measure.prod_swap
-
-/-- Rows second, with a random function `F` (any dependence) replaced by its limit `Fl`. -/
-theorem lln_randFun_snd {Ψ : (Fin r → ℝ) → (ℝ → ℝ) → (Fin q → ℝ) → ℝ} {θs : Fin r → ℝ} {Fl : ℝ → ℝ}
-    (hΨ : LocPolyF r (fun θ x => Ψ θ Fl x) θs) {K₂ : (Fin q → ℝ) → ℝ} (hK₂ : MemLp K₂ 2 (stdPi q))
-    (hlipF : ∀ θ f g x δ, ‖θ - θs‖ ≤ 1 → 0 ≤ δ → (∀ t, |f t - g t| ≤ δ * (1 + |t|)) →
-      |Ψ θ f x - Ψ θ g x| ≤ δ * K₂ x)
-    {θ : ∀ n, Ω n × (Fin n → Fin q → ℝ) → Fin r → ℝ} {F : ∀ n, Ω n × (Fin n → Fin q → ℝ) → ℝ → ℝ}
-    (hθ : ∀ c, CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => θ n p c) (θs c))
-    (hF : SupCvP (fun n => (μ n).prod (Limits.weightLaw n q)) F Fl) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => (∑ i, Ψ (θ n p) (F n p) (p.2 i)) / n)
-      (∫ x, Ψ θs Fl x ∂(stdPi q)) := by
-  obtain ⟨hΨ', K₁, hK₁, hlipθ⟩ := hΨ.lip
-  exact lln_param_randFun (μ := fun n => (μ n).prod (Limits.weightLaw n q)) Ψ θs Fl K₁ K₂ hlipθ hlipF
-    (fun _ p i => p.2 i) (a := ∫ x, Ψ θs Fl x ∂(stdPi q)) (b₁ := ∫ x, K₁ x ∂(stdPi q))
-    (b₂ := ∫ x, K₂ x ∂(stdPi q)) (cvP_rowAvg μ hΨ') (cvP_rowAvg μ hK₁) (cvP_rowAvg μ hK₂) hθ hF
 
 end Joint
 

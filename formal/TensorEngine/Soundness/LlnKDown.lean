@@ -1,7 +1,7 @@
 /- Row views of the layer model and the two sweeps that need no function: `cvP_kSu` (su upward), `cvP_kKappa` and
    `cvP_kR` (κ → 0 and R downward). -/
 import TensorEngine.Soundness.LlnKAvg
-import TensorEngine.Soundness.SignsKStep
+import TensorEngine.Soundness.SignsK
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -58,7 +58,7 @@ lemma kB_form {m : ℕ} (hm : m < k) : kB S Q m = fun j => deriv S.φ (kH S Q m 
     have hk : kKappa S Q (k - 1) = 0 := by
       simp only [kKappa, show ¬ k - 1 + 1 < k by omega, ↓reduceIte]
     funext j
-    rw [hk, kB_top S Q (by omega)]
+    rw [hk, kB_top S Q]
     simp
 
 lemma tUp_congr (u : Fin (k - 1)) {θ θ' : Fin 7 → ℝ} (h0 : θ 0 = θ' 0) (h1 : θ 1 = θ' 1) (h2 : θ 2 = θ' 2)
@@ -76,7 +76,9 @@ lemma kTh_succ_three (σ : ℝ) (m : ℕ) : kTh S Q σ (m + 1) 3 = 1 / kR S Q (m
 lemma kB_up (u : Fin (k - 1)) (i : Fin n) :
     kB S Q (u.val + 1) i = tUp S u (p4 (kSu S Q u.val) (1 / kSu S Q (u.val + 1)) (kKappa S Q (u.val + 1)) 1)
       (Q.2 u i) := by
-  have e := congrFun (kB_form (S := S) Q (m := u.val + 1) (by have := u.2; omega)) i
+  have e := congrFun (kB_form (S := S) Q (m := u.val + 1) (by
+      have := u.2
+      omega)) i
   rw [e, rEta_up, kH_succ Q u i (θ := p4 (kSu S Q u.val) (1 / kSu S Q (u.val + 1))
     (kKappa S Q (u.val + 1)) 1) rfl]
   unfold tUp tB
@@ -132,23 +134,31 @@ private lemma iB3 : LocPolyF 8 (fun _ (r : Fin (d + 1) → ℝ) => S.φ (hRowK S
 
 private lemma zU3 {θs : Fin 7 → ℝ} (h2 : θs 2 = 0) : ∫ w, w 0 * tUp S u θs w ∂stdPi 3 = 0 := by
   obtain ⟨h1, h2'⟩ := cont_aux hS
-  refine integral_zero_flip {1} (Continuous.aestronglyMeasurable (by unfold tUp tB hUp; fun_prop)) fun w => ?_
+  refine integral_zero_flip {1} (Continuous.aestronglyMeasurable (by
+    unfold tUp tB hUp
+    fun_prop)) fun w => ?_
   simp [tUp, tB, hUp, flipA, h2]
 
 private lemma zU4 (θs : Fin 7 → ℝ) : ∫ w, S.φ (hUp S u θs w) * w 1 ∂stdPi 3 = 0 := by
   obtain ⟨h1, h2'⟩ := cont_aux hS
-  refine integral_zero_flip {1} (Continuous.aestronglyMeasurable (by unfold hUp; fun_prop)) fun w => ?_
+  refine integral_zero_flip {1} (Continuous.aestronglyMeasurable (by
+    unfold hUp
+    fun_prop)) fun w => ?_
   simp [hUp, flipA]
 
 lemma zU5 (θs : Fin 7 → ℝ) : ∫ w, tUp S u θs w * w 2 ∂stdPi 3 = 0 := by
   obtain ⟨h1, h2'⟩ := cont_aux hS
-  refine integral_zero_flip {2} (Continuous.aestronglyMeasurable (by unfold tUp tB hUp; fun_prop)) fun w => ?_
+  refine integral_zero_flip {2} (Continuous.aestronglyMeasurable (by
+    unfold tUp tB hUp
+    fun_prop)) fun w => ?_
   simp [tUp, tB, hUp, flipA]
 
 private lemma zB3 : ∫ r, S.φ (hRowK S r) * r (Fin.last d) ∂stdPi (d + 1) = 0 := by
   obtain ⟨h1, h2'⟩ := cont_aux hS
   refine integral_zero_flip {Fin.last d}
-    (Continuous.aestronglyMeasurable (by unfold hRowK; fun_prop)) fun r => ?_
+    (Continuous.aestronglyMeasurable (by
+      unfold hRowK
+      fun_prop)) fun r => ?_
   simp [hRowK_flip, flipA]
 
 end Inst
@@ -220,7 +230,8 @@ private lemma down_T1 {m : ℕ} (hm1 : m < k - 1) (hn : DownP S (m + 1)) :
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [kT_up S Q 1 ⟨m, hm1⟩ i]
-  exact congrArg _ (tUp_congr ⟨m, hm1⟩ (kTh_succ_zero Q 1 m) (kTh_succ_one Q 1 m) (kTh_succ_two Q 1 m) (kTh_succ_three Q 1 m) _)
+  exact congrArg _ (tUp_congr ⟨m, hm1⟩ (kTh_succ_zero Q 1 m) (kTh_succ_one Q 1 m) (kTh_succ_two Q 1 m)
+    (kTh_succ_three Q 1 m) _)
 
 private lemma down_T2 {m : ℕ} (hm : m < k) :
     CvP (rowsLaw k d) (fun n Q => (∑ j, S.φ (kH S Q m j) * rEta Q m j) / n) 0 := by

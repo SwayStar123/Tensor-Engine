@@ -133,13 +133,9 @@ lemma a_dn_pair_alpha (hS : Hyp S) {α : ℝ} (hα : 0 ≤ α) (a g B : ℝ) :
 
 /-! ### Linear growth -/
 
-lemma linK_h (hS : Hyp S) : Lin (hRowK S) :=
-  ⟨hRowK_cont S, S.c (0, .sigma) * ∑ a, |S.x a|,
-    mul_nonneg (hS.consts _).le (Finset.sum_nonneg fun _ _ => abs_nonneg _), abs_hRowK_le S hS⟩
-
 lemma linK_phi (hS : Hyp S) : Lin fun r => S.φ (hRowK S r) := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact Lin.lip hK hS.odd.map_zero (linK_h S hS)
+  exact Lin.lip hK hS.odd.map_zero (lin_hRow S hS)
 
 lemma lin_tB (hS : Hyp S) {m : ℕ} {H E : (Fin m → ℝ) → ℝ} (hH : Lin H) (hE : Lin E) (θ : Fin 7 → ℝ) :
     Lin fun w => tB S (H w) (E w) θ := by
@@ -158,8 +154,8 @@ lemma lin_tB (hS : Hyp S) {m : ℕ} {H E : (Fin m → ℝ) → ℝ} (hH : Lin H)
 
 lemma lin_h'Bot (hS : Hyp S) (σ : ℝ) (θ : Fin 7 → ℝ) : Lin (h'Bot S σ θ) := by
   obtain ⟨K, hK⟩ := lamK_lip S hS
-  exact (linK_h S hS).sub
-    ((Lin.lip hK (lamK_odd S hS).map_zero (lin_tB S hS (linK_h S hS) lin_last θ)).const_mul σ)
+  exact (lin_hRow S hS).sub
+    ((Lin.lip hK (lamK_odd S hS).map_zero (lin_tB S hS (lin_hRow S hS) lin_last θ)).const_mul σ)
 
 lemma lin_phi_h'Bot (hS : Hyp S) (σ : ℝ) (θ : Fin 7 → ℝ) : Lin fun r => S.φ (h'Bot S σ θ r) := by
   obtain ⟨K, hK⟩ := hS.lip
@@ -258,7 +254,8 @@ lemma RL_pos (hS : Hyp S) {m : ℕ} (hm : m < k) : 0 < RL S m := by
 
 /-! ### The first hidden layer: pairing η₀ ↔ -η₀ -/
 
-private lemma beta_core (S : Setup k d) (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {η c : ℝ} (hη : η ≠ 0) (hc : 0 < c) (h : ℝ) :
+private lemma beta_core (S : Setup k d) (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {η c : ℝ} (hη : η ≠ 0)
+    (hc : 0 < c) (h : ℝ) :
     σ * (η * (S.φ (h - σ * S.lamK (η * c)) - S.φ (h + σ * S.lamK (η * c)))) < 0 := by
   have hΛ0 : S.lamK 0 = 0 := (lamK_odd S hS).map_zero
   have hX : 0 < η * S.lamK (η * c) := by
@@ -328,7 +325,8 @@ lemma beta0_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) (hθ3 : 0 < �
     σ * layInt S σ 0 θ F (fun h h' η => η * (S.φ h' - a * S.φ h)) < 0 := by
   rw [layInt_zero]
   have e : ∀ r : Fin (d + 1) → ℝ, r (Fin.last d) * (S.φ (h'Bot S σ θ r) - a * S.φ (hRowK S r)) +
-      flipA {Fin.last d} r (Fin.last d) * (S.φ (h'Bot S σ θ (flipA {Fin.last d} r)) - a * S.φ (hRowK S (flipA {Fin.last d} r))) =
+      flipA {Fin.last d} r (Fin.last d) *
+        (S.φ (h'Bot S σ θ (flipA {Fin.last d} r)) - a * S.φ (hRowK S (flipA {Fin.last d} r))) =
       r (Fin.last d) * (S.φ (hRowK S r - σ * S.lamK (tBot S θ r)) - S.φ (hRowK S r + σ * S.lamK (tBot S θ r))) :=
     fun r => by
       simp only [h'Bot_flip hθ2 hS, hRowK_flip, flipA_last_apply, ite_true]
@@ -366,7 +364,7 @@ lemma dnInt0_sign (hS : Hyp S) (σ t : ℝ) {s : ℝ} (hs : 0 < s) (F : ℝ → 
 
 end Layer0
 
-/-- The first hidden layer (K2Signs' J-side: pair η₀ ↔ -η₀, Λ odd strictly increasing). -/
+/-- The first hidden layer (pair η₀ ↔ -η₀; Λ odd strictly increasing). -/
 theorem layerInv_one (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) (hk : 2 ≤ k) : LayerInv S σ 1 := by
   have hk0 : 0 < k := by omega
   have hθ2 : thL S σ 0 2 = 0 := rfl

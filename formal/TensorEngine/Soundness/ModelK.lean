@@ -45,7 +45,8 @@ def unitRms (v : Fin n → ℝ) : Fin n → ℝ := fun i => v i / rms v
 
 /-- κ_m from the normalised backprop t above: (G_m·t)/n - (φ(h_m)·η_m)/(n su'). -/
 def kKap (m : ℕ) (t : Fin n → ℝ) : ℝ :=
-  (if h : m < k - 1 then (∑ i, Q.2 ⟨m, h⟩ i 0 * t i) / n else 0) - (∑ j, S.φ (kH S Q m j) * rEta Q m j) / (n * kSu S Q m)
+  (if h : m < k - 1 then (∑ i, Q.2 ⟨m, h⟩ i 0 * t i) / n else 0) -
+    (∑ j, S.φ (kH S Q m j) * rEta Q m j) / (n * kSu S Q m)
 
 /-- The unnormalised backprop φ'(h)(η + κ φ(h)/su'), by distance from the readout. -/
 def kBR : ℕ → Fin n → ℝ
@@ -96,8 +97,7 @@ def kFn (σ : ℝ) : ℕ → ℝ → ℝ
   | m + 1 => stF S σ (kH S Q m) (kH' S Q σ m)
 
 /-- The top backprop is the readout's: `φ'(h) η`. -/
-lemma kB_top (hk : 1 ≤ k) : kB S Q (k - 1) = fun i => deriv S.φ (kH S Q (k - 1) i) * rEta Q (k - 1) i := by
-  have _ := hk
+lemma kB_top : kB S Q (k - 1) = fun i => deriv S.φ (kH S Q (k - 1) i) * rEta Q (k - 1) i := by
   unfold kB
   rw [Nat.sub_self]
   rfl
@@ -348,11 +348,10 @@ private lemma runH'_eq (hn : 0 < n) (σ : ℝ) (hsu : ∀ m, m < k → rms (S.φ
 end Trace
 
 /-- Off the bad set the rows' trace is the model, at the loss sign. -/
-theorem gaussTr_model (hS : Hyp S) (hn : 0 < n) (hk : 2 ≤ k) (hQ : gaussTr S Q ∉ trBad S) (m : Fin k) :
+theorem gaussTr_model (hS : Hyp S) (hn : 0 < n) (hQ : gaussTr S Q ∉ trBad S) (m : Fin k) :
     (gaussTr S Q).1.1 m = kH S Q m ∧ unitRms ((gaussTr S Q).1.2.1 m) = kT S Q m ∧
       (gaussTr S Q).1.2.2 m = kH' S Q (Real.sign (gaussTr S Q).2.2) m := by
   simp only [trBad, Set.mem_ofPred_eq, not_or, not_exists] at hQ
-  have _ := hk
   have hreg := hQ.1
   have hsu : ∀ m, m < k → rms (S.φ ∘ kH S Q m) ≠ 0 := fun m hm => by
     rw [← runH_eq S Q hn m]

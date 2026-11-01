@@ -106,7 +106,8 @@ lemma LocPoly.comp4 {g : ℝ → ℝ → ℝ → ℝ → ℝ} (hg : PolyLip4 g) 
   obtain ⟨hCm, C3, hC3, q3, hC⟩ := hC
   obtain ⟨hDm, C4, hC4, q4, hD⟩ := hD
   have hCs0 : 0 ≤ C1 + C2 + C3 + C4 := by positivity
-  refine ⟨fun θ => ?_, (|(fun u : Fin 4 → ℝ => g (u 0) (u 1) (u 2) (u 3)) 0| + |L|) * (1 + (C1 + C2 + C3 + C4)) ^ (p + 1)
+  refine ⟨fun θ => ?_,
+    (|(fun u : Fin 4 → ℝ => g (u 0) (u 1) (u 2) (u 3)) 0| + |L|) * (1 + (C1 + C2 + C3 + C4)) ^ (p + 1)
       + |L| * (1 + 2 * (C1 + C2 + C3 + C4)) ^ p * (C1 + C2 + C3 + C4), by positivity,
     (q1 + q2 + q3 + q4) * (p + 1), fun θ θ' x h h' => ?_⟩
   · have hu : Measurable fun x => (![A θ x, B θ x, C θ x, D θ x] : Fin 4 → ℝ) :=
@@ -172,7 +173,9 @@ lemma LocPoly.comp4 {g : ℝ → ℝ → ℝ → ℝ → ℝ} (hg : PolyLip4 g) 
         le_add_of_nonneg_right (by positivity)
       calc _ ≤ (|G 0| + |L|) * (1 + ‖(![A θ x, B θ x, C θ x, D θ x] : Fin 4 → ℝ)‖) ^ (p + 1) := hG1 _
         _ ≤ (|G 0| + |L|) * ((1 + Cs) * N ^ Q) ^ (p + 1) := by gcongr
-        _ = (|G 0| + |L|) * (1 + Cs) ^ (p + 1) * N ^ (Q * (p + 1)) := by rw [mul_pow, hpow]; ring
+        _ = (|G 0| + |L|) * (1 + Cs) ^ (p + 1) * N ^ (Q * (p + 1)) := by
+          rw [mul_pow, hpow]
+          ring
         _ ≤ _ := mul_le_mul_of_nonneg_right hc (by positivity)
     · have h1 := hL.abs_const (![A θ x, B θ x, C θ x, D θ x]) (![A θ' x, B θ' x, C θ' x, D θ' x])
       have h2 : 1 + ‖(![A θ x, B θ x, C θ x, D θ x] : Fin 4 → ℝ)‖ + ‖(![A θ' x, B θ' x, C θ' x, D θ' x] : Fin 4 → ℝ)‖
@@ -181,7 +184,9 @@ lemma LocPoly.comp4 {g : ℝ → ℝ → ℝ → ℝ → ℝ} (hg : PolyLip4 g) 
           (|G 0| + |L|) * (1 + Cs) ^ (p + 1) + |L| * (1 + 2 * Cs) ^ p * Cs :=
         le_add_of_nonneg_left (by positivity)
       have h0 : 0 ≤ N ^ (Q * (p + 1)) * pd T θ θ' := by positivity
-      have hsq : N ^ (Q * (p + 1)) = N ^ (Q * p) * N ^ Q := by rw [← pow_add]; ring_nf
+      have hsq : N ^ (Q * (p + 1)) = N ^ (Q * p) * N ^ Q := by
+        rw [← pow_add]
+        ring_nf
       calc _ ≤ |L| * (1 + ‖(![A θ x, B θ x, C θ x, D θ x] : Fin 4 → ℝ)‖ +
             ‖(![A θ' x, B θ' x, C θ' x, D θ' x] : Fin 4 → ℝ)‖) ^ p * ‖_‖ := h1
         _ ≤ |L| * ((1 + 2 * Cs) * N ^ Q) ^ p * (Cs * (N ^ Q * pd T θ θ')) := by gcongr

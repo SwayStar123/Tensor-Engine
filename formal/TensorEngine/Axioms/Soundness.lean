@@ -6,10 +6,8 @@ import TensorEngine.Proofs.Soundness
 
 namespace TensorEngine
 
-#print axioms soundness_stage1_one_identity_holds
-#print axioms soundness_stage1_two_identity_holds
+#print axioms soundness_stage1_identity_holds
 #print axioms soundness_init_facts_identity_holds
-#print axioms soundness_stage1_of_step_identity_holds
 #print axioms soundness_hyp_witness_identity_holds
 #print axioms soundness_shipped_xstar_identity_holds
 
