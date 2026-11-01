@@ -534,7 +534,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     views[shape] = view
             if not changed:
                 break
-        result = views, self._window_nulls(views)
+        result = views, self._window_nulls(views) if views else null    # no refined views: ``null`` already is it
         self._confinement_view_cache = (self.t, result)
         return result
 
