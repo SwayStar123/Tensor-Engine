@@ -191,13 +191,16 @@ def _check_axioms(theorem: str, axioms: frozenset[str]) -> None:
 
 
 @pytest.fixture(scope="session")
-def axiom_scan():
-    """One `lake build` of every area's `Axioms` module (lake's start-up costs ~5 s a call, once per area before):
-    the build and the axiom lines it printed. Lake prints the lines of up-to-date modules too."""
-    if LAKE is None:
-        return None
-    build = lake("build", *(f"TensorEngine.Axioms.{area}" for area in AREAS))
-    return build, _axioms(build.stdout)
+def full_build():
+    """One `lake build` of the whole package, shared by the axiom scan and the sorry check (lake's start-up costs ~5 s
+    a call); lake prints the messages of up-to-date modules too."""
+    return None if LAKE is None else lake("build")
+
+
+@pytest.fixture(scope="session")
+def axiom_scan(full_build):
+    """The build and the axiom lines it printed."""
+    return full_build, _axioms(full_build.stdout)
 
 
 @requires_lean
@@ -222,10 +225,10 @@ def test_lean_proofs_check_against_the_generated_statements(area, axiom_scan):
 
 
 @requires_lean
-def test_lake_build_everything():
+def test_lake_build_everything(full_build):
     """The whole Lean package (every area, the root and the primcheck executables) builds, and no declaration in it
     uses `sorry` (lake replays the warning of an up-to-date module)."""
-    build = lake("build")
+    build = full_build
     assert build.returncode == 0, failure(build)
     warnings = [line for line in (build.stdout + build.stderr).splitlines() if _SORRY_WARNING.search(line)]
     assert not warnings, "declarations that use sorry:\n" + "\n".join(warnings[:20])
