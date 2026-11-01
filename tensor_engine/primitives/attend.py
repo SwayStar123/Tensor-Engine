@@ -248,7 +248,9 @@ def weight_moments(visible: np.ndarray, score_rms, sink: float | None = None,
 
 def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     overlap = law.pairs("a", "a", [], "tu")
-    return np.diag(overlap).copy(), overlap, law.pairs("a", "b", [], "tu")
+    # without a sink every row's mass is exactly 1 (a softmax row sums to 1)
+    mass = np.ones_like(overlap) if law.sink is None else law.pairs("a", "b", [], "tu")
+    return np.diag(overlap).copy(), overlap, mass
 
 
 @lru_cache(maxsize=None)
