@@ -50,7 +50,7 @@ class RolePoint(NamedTuple):
     depth: int
     k: int                                     # octaves of the multiplier; 0 for ALL, COMBINED, CARRIED, FROZEN
     seed: int
-    octaves: tuple = ()                        # COMBINED, CARRIED, FROZEN, INTERACTION: ((role, octave), ...); FROZEN's is None
+    octaves: tuple = ()          # COMBINED, CARRIED, FROZEN, INTERACTION: ((role, octave), ...); FROZEN's is None
 
 
 def role_protocol(p: h.Protocol) -> h.Protocol:
@@ -279,12 +279,18 @@ def losses_at(val: dict, j: int) -> list[float]:
     return [val[(j, s)] for s in h.SEEDS]
 
 
+def paired_delta(a: list[float], b: list[float]) -> dict:
+    """mean(a) - mean(b) and a - b per seed; infinite wherever a diverged seed is involved."""
+    if not all(math.isfinite(x) for x in [*a, *b]):
+        return {"mean": math.inf, "per_seed": [math.inf] * len(a)}
+    return {"mean": h.mean(a) - h.mean(b), "per_seed": [x - y for x, y in zip(a, b)]}
+
+
 def gain(val: dict, fit: h.Fit) -> dict | None:
     """g = V(0) - V(best) over the seeds' mean and per seed (may be negative); None with no finite best."""
     if fit.best is None:
         return None
-    at_zero, at_best = losses_at(val, 0), losses_at(val, fit.best)
-    return {"mean": h.mean(at_zero) - h.mean(at_best), "per_seed": [a - b for a, b in zip(at_zero, at_best)]}
+    return paired_delta(losses_at(val, 0), losses_at(val, fit.best))
 
 
 def above_null(g: dict | None, null: dict | None) -> bool | None:
@@ -572,7 +578,8 @@ def _gap_lines(width: int, gap: dict, target: bool) -> list[str]:
             cells = [lr, str(r["seeds"]), h._fmt(r["mean"], 4), h._fmt(r["range"], 4)]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     lines.append("closes(X) (mean above tuned SP within the larger range): "
-                 + ", ".join(f"{name} {_na(c)}" for name, c in gap["closes"].items()) + f"; gap present: {_na(gap['present'])}")
+                 + ", ".join(f"{name} {_na(c)}" for name, c in gap["closes"].items())
+                 + f"; gap present: {_na(gap['present'])}")
     for name, f in gap["fractions"].items():
         lines.append(f"Fraction of the E - tuned SP gap closed by {name}: "
                      + ("not available" if f is None else f"mean {h._fmt(f['mean'], 3)}, per seed "
@@ -708,13 +715,10 @@ def is_flat(val: dict, fit: h.Fit, floor: float) -> bool:
 
 def frozen_delta(val: dict, frozen: dict) -> dict:
     """V(frozen) - V(min J), mean and per seed; infinite wherever a diverged seed is involved."""
-    v = searched(val)
-    low = min(v)
-    at_zero = h.mean(frozen[(0, s)] for s in h.SEEDS)
-    if not (math.isfinite(v[low]) and math.isfinite(at_zero)):
-        return {"min_j": low, "frozen": at_zero, "mean": math.inf, "per_seed": [math.inf] * len(h.SEEDS)}
-    return {"min_j": low, "frozen": at_zero, "mean": at_zero - v[low],
-            "per_seed": [frozen[(0, s)] - val[(low, s)] for s in h.SEEDS]}
+    low = min(searched(val))
+    at_zero = losses_at(frozen, 0)
+    at_low = [val.get((low, s), math.inf) for s in h.SEEDS]    # a j in J with a seed missing has a diverged seed
+    return {"min_j": low, "frozen": h.mean(at_zero), **paired_delta(at_zero, at_low)}
 
 
 def target_reading(t: Target, fit: h.Fit, val: dict, g: dict | None, delta: dict | None) -> str | None:
@@ -883,13 +887,6 @@ def interaction_points(runs_b: h.Runs, runs_f: h.Runs, p: h.Protocol, model: str
     done = runs_f.get((INTERACTION, *cond), {})
     return [RolePoint(INTERACTION, *cond, j, s, ((INTERACTION_OUT, out), (t.role, j)))
             for j in INTERACTION_JS for s in h.SEEDS if (j, s) not in done]
-
-
-def paired_delta(a: list[float], b: list[float]) -> dict:
-    """mean(a) - mean(b) and a - b per seed; infinite wherever a diverged seed is involved."""
-    if not all(math.isfinite(x) for x in [*a, *b]):
-        return {"mean": math.inf, "per_seed": [math.inf] * len(a)}
-    return {"mean": h.mean(a) - h.mean(b), "per_seed": [x - y for x, y in zip(a, b)]}
 
 
 def interaction_reading(deltas: list[dict], v0: float, floor: float) -> str:

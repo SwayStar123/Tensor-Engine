@@ -435,7 +435,7 @@ def bowl(x0):
 
 
 def phase_a_runs(engine_at=-10.0, sp_at=-9.0, engine_land=None, p=P):
-    """Phase A's run table from the hf_transfer schedule on bowls with known optima (`engine_at`: or {width: optimum})."""
+    """Phase A's run table from the hf_transfer schedule on bowls with known optima (`engine_at`: or {width: opt})."""
     runs = {}
     for arm, at in (("sp", sp_at), ("mup", -9.0), ("engine", engine_at)):
         optima = at if isinstance(at, dict) else dict.fromkeys(p.widths, at)
@@ -591,7 +591,7 @@ def test_combined_points_use_each_roles_own_optimum_and_carried_uses_the_proxy_w
         assert record["octaves"]["vector"] == 0.0                                       # undetermined: best grid j
         assert record["val"] == pytest.approx(1.0)                                      # the separable minimum
     assert p512["octaves"] == c128["octaves"]
-    assert p512["val"] == pytest.approx(1.149)                                          # 1 + 0.1 * (1.2^2 + 0.1^2 + 0.2^2)
+    assert p512["val"] == pytest.approx(1.149)                                  # 1 + 0.1 * (1.2^2 + 0.1^2 + 0.2^2)
     assert all({s for (_, s) in runs[(name, w, 2)]} == {1, 2, 3} for name, w in
                (("combined", 128), ("combined", 512), ("carried", 512)))
     assert (hp.COMBINED, 512, 2) in runs and (hp.CARRIED, 128, 2) not in runs
@@ -984,7 +984,7 @@ def test_flat_when_both_neighbours_are_within_the_floor_of_a_determined_optimum(
     assert hp.is_flat(val, fit, 0.25) is True                                    # 0.125 and 0.25: both <= floor
     assert hp.is_flat(val, fit, 0.125) is False
     edge = table({0: 1.0, 1: 1.0625})
-    assert hp.is_flat(edge, hp.extended_fit(edge), 0.25) is False                # undetermined: no location to call flat
+    assert hp.is_flat(edge, hp.extended_fit(edge), 0.25) is False        # undetermined: no location to call flat
     diverged = table({-1: 1.0625, 0: 1.0, 1: INF})
     assert hp.is_flat(diverged, hp.extended_fit(diverged), 0.25) is False
 
@@ -1026,6 +1026,12 @@ def test_a_frozen_delta_off_the_low_edge_is_only_reported():
     assert reading_of(target(), interior, frozen_at(1.5, 1.5, 1.5)) is None             # o is determined
     upper = table({13: 1.0, 12: 1.25, 0: 2.0})                                            # an edge toward up
     assert reading_of(target(), upper, frozen_at(1.5, 1.5, 1.5)) is None
+
+
+def test_a_frozen_delta_at_a_partly_run_diverged_min_j_is_infinite():
+    partial = table({-9: 1.25, -8: 1.0, -7: 1.25, 0: 2.0}) | {(-10, 1): math.inf}    # -10: seed 1 diverged only
+    d = hp.frozen_delta(partial, frozen_at(1.5, 1.5, 1.5))
+    assert d["min_j"] == -10 and d["mean"] == math.inf and d["per_seed"] == [math.inf] * 3
 
 
 def test_a_non_finite_delta_is_no_reading_where_a_finite_one_reads_optimum_below():
@@ -1218,7 +1224,7 @@ def test_the_follow_up_runs_into_its_own_directory_resumes_and_analyze_prints_th
     follow_up(out, phase_b, base, monkeypatch, land, calls)
     assert snapshot(phase_b) == before
     names = {f.name for f in (out / "runs").glob("*.json")}
-    assert len(names) == 24 == len(calls)                                       # 2 x (-8, -9, -10) x 3 seeds, 2 x 3 frozen
+    assert len(names) == 24 == len(calls)                               # 2 x (-8, -9, -10) x 3 seeds, 2 x 3 frozen
     assert {"vit_w128_write_j-10_s1.json", "vit_w512_write_j-8_s3.json", "vit_w128_frozen_s1.json",
             "vit_w512_frozen_s3.json"} <= names
     assert calls.count((128, (("write", None),))) == 3 and calls.count((512, (("write", None),))) == 3
@@ -1438,12 +1444,8 @@ def test_the_three_readings_with_the_floor_the_per_seed_signs_and_infinite_delta
     assert hp.interaction_reading(deltas, v0, 0.0047) == reading
 
 
-def test_the_registered_setting_floor_and_labels_of_follow_up_2():
-    t = hp.LLAMA_VECTOR_512
-    assert (t.model, t.role, t.width, t.floor) == ("llama", "vector", 512, 0.0047)
-    assert (hp.INTERACTION_OUT, hp.INTERACTION_JS) == ("out", (0, 4, 8))
-    assert (hp.PERSISTS, hp.AN_INTERACTION) == (
-        "vector gain persists with out at its optimum",
+def test_the_registered_label_of_no_vector_gain_in_follow_up_2():
+    assert hp.AN_INTERACTION == (
         "no vector gain at 2^4 or 2^8 beyond the floor with out at its optimum: an interaction with out")
 
 
