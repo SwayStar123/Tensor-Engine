@@ -444,7 +444,8 @@ PER_TOKEN_POSITIONS = Stated(
     "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
 
 
-# stated by the norm primitive and the normalised residual (which renormalises like a norm)
+# stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its
+# claims (no `Claim.over`): it weighs epsilon against the moment, not the terms of a growing sum
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "

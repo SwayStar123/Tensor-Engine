@@ -7,11 +7,11 @@ import pytest
 import torch
 
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-from tensor_engine.primitives.attend import (attend_between_sequence_covariance, attend_output_correlation,
-                                             attend_value_covariance, weight_moments)
+from tensor_engine.primitives.attend import (ATTEND_DEGREE, attend_between_sequence_covariance,
+                                             attend_output_correlation, attend_value_covariance, weight_moments)
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.sink_softmax import sink_softmax
-from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, softmax
+from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
 from tests.step_constants_cases import _attention_graph, _correlated_rows
 
 SAMPLES = 200000
@@ -156,11 +156,12 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         g2 = 0.5 * g + np.sqrt(0.75) * _correlated(lam_factor, gen, 2)     # E[g g2^T] = Lambda / 2
         out = torch.einsum("nts,nsc->ntc", p, _correlated(np.linalg.cholesky(value_corr), gen, 2))
         measured = _gram(out)
-        _assert_close(attend_output_correlation(visible, score_rms, value_corr, constant)[0],
+        law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
+        _assert_close(attend_output_correlation(law, value_corr)[0],
                       measured / np.sqrt(np.outer(np.diag(measured), np.diag(measured))))
-        _assert_close(attend_value_covariance(visible, score_rms, lam, constant), _gram(torch.einsum("nts,ntc->nsc", p, g)))
+        _assert_close(attend_value_covariance(law, lam), _gram(torch.einsum("nts,ntc->nsc", p, g)))
         between = torch.einsum("nsc,nqc->sq", torch.einsum("nts,ntc->nsc", p, g), torch.einsum("nts,ntc->nsc", p2, g2))
-        _assert_close(attend_between_sequence_covariance(visible, score_rms, lam / 2, constant),
+        _assert_close(attend_between_sequence_covariance(law, lam / 2),
                       between.numpy() / (2 * SAMPLES))
         energy, overlap = weight_moments(visible, score_rms, constant=constant)
         np.testing.assert_allclose(energy, (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)

@@ -190,6 +190,7 @@ LINEAR_BACKWARD_RANDOM = Claim(
     = (N ^ ({c0_sigma} * σ + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
     regime=RANDOM_BACKWARD_INDEPENDENCE,
+    over="fan_out",
 )
 
 LINEAR_BACKWARD_ALIGNED = Claim(
@@ -216,6 +217,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
     = N ^ ({c0_grown} * (υ + γ) + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)
 """,
     regime=BACKWARD_ALIGNMENT,
+    over="fan_out",
 )
 
 LINEAR_ZERO_INIT_GROWN = Claim(

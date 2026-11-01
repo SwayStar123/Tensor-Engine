@@ -8,7 +8,7 @@ import numpy as np
 
 from .. import provenance, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION,
-                           VALUES_GRADIENT_INDEPENDENCE, Coherence, GradientScale)
+                           VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
                       ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT)
@@ -16,9 +16,9 @@ from ..claims.core import gradient_of, read_under
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import (Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
-                   first_step_keys, visible_keys)
-from .softmax import classified, first_step_visibility, plain_rows, row_law
+from .base import Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys
+from .softmax import (RowLaw, classified, first_step_visibility, keys_of, plain_rows, row_law, softmax_of,
+                      visible_rows)
 
 
 class Attend(Primitive):
@@ -39,8 +39,8 @@ class Attend(Primitive):
 
     def declared_regime_reads(self, op):
         # covers only scores that are a contraction behind a softmax; other score producers are not read
-        softmax = op.inputs[0].producer
-        if softmax is None or softmax.kind != "softmax":
+        softmax = softmax_of(op.inputs[0])
+        if softmax is None:
             return ()
         scores = softmax.inputs[0]
         contract = scores.producer
@@ -53,10 +53,10 @@ class Attend(Primitive):
                            ratio_of=scores, diagnostic=True),)
 
     def averaging(self, op, i):
-        # the claims are about `Ops.causalSoftmaxRow`s: softmax rows over a prefix of the keys, summing to 1 (a sink, a
-        # sigmoid or dropout does not), i.e. the rows of a softmax's own mask (`softmax.plain_rows`); zero keys keep it
-        softmax = op.inputs[0].producer
-        if i != 1 or softmax is None or softmax.kind != "softmax" or not plain_rows(softmax):
+        # the claims are about `Ops.causalSoftmaxRow`s: softmax rows over a prefix of the keys, summing to 1
+        # (`softmax_of`), i.e. the rows of a softmax's own mask (`softmax.plain_rows`); zero keys keep it
+        softmax = softmax_of(op.inputs[0])
+        if i != 1 or softmax is None or not plain_rows(softmax.inputs[0]):
             return None
         return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
                          ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
@@ -74,9 +74,7 @@ class Attend(Primitive):
         trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        if keys is None:
-            keys = visible_keys(probs)
-        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys,
+        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=keys_of(graph, probs, keys),
                          **count_attrs(key_count))
 
     def capture_law(self, op, laws, scales):
@@ -101,20 +99,19 @@ class Attend(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         probs, v = op.inputs
-        training = a.gradient_scale == GradientScale.TRAINING
         # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
         # independent terms
         summed = v.size - probs.size
         with gradient_of(0):
             read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=summed)
-            v_common = -rules._effective_count(summed, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+            v_common = rules.gradient_common(summed, a)
             d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
         # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
         # training, else a common part of relative size T^-beta/2 (value_independence)
         keys = op.attrs["keys"]
         with gradient_of(1):
             read_under(VALUES_GRADIENT_INDEPENDENCE, over=keys)
-            g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
+            g_common = rules.gradient_common(keys, a, a.value_independence)
             d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
 
@@ -182,18 +179,19 @@ class Attend(Primitive):
         # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
         # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
         score_rms, constant = classified(op, xs[0].score_classes, score_rms, visible)
+        law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
         value_uses = sc.uses_of(xs[1])
-        overlap = attend_overlap(visible, score_rms, constant)
+        overlap = attend_overlap(law)
         dead = np.flatnonzero(~(visible & (np.diag(value_uses.within) > 0)).any(axis=1))
         if dead.size:
             raise UnsupportedFirstStepError(op.kind, op, f"query row {dead[0]} sees only zero-value positions: its output "
                                                          "is exactly zero, so its correlations are undefined")
         # a correlation: the positions' unequal powers are dropped (`SCORE_ROWS` reads them at their mean)
-        correlation, power = attend_output_correlation(visible, score_rms, value_uses.within, constant)
-        out = Uses(correlation, attend_across(visible, score_rms, value_uses.across_matrix, power, constant))
+        correlation, power = attend_output_correlation(law, value_uses.within)
+        out = Uses(correlation, attend_across(law, value_uses.across_matrix, power))
         value_across = float(np.diag(value_uses.across_matrix).mean())
 
         def backward(g):
@@ -208,15 +206,15 @@ class Attend(Primitive):
             dprobs = replace(
                 mixed_gaussian(g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
                 uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, key_uses=value_uses.within)
-            raw = attend_value_covariance(visible, score_rms, gu.within, constant)
+            raw = attend_value_covariance(law, gu.within)
             scale = float(np.diag(raw).mean())
             if scale <= 0:
                 raise UnsupportedFirstStepError(op.kind, op, "a value gradient with no energy carries no covariance")
-            between = attend_between_sequence_covariance(visible, score_rms, gu.across_matrix, constant)
+            between = attend_between_sequence_covariance(law, gu.across_matrix)
             values = Uses(raw / scale, between / scale)
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
-                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, visible, score_rms, scale, constant)))
+                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale)))
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
 
     def limit(self, op, model, xs, layer, name):
@@ -243,61 +241,68 @@ def weight_moments(visible: np.ndarray, score_rms, sink: float | None = None,
                    constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(S_t, M_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a sink slot of logit
     ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2."""
-    overlap = row_law(visible, score_rms, ATTEND_DEGREE, constant, sink).pairs("a", "a", [], "tu")
+    return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
+
+
+def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray]:
+    overlap = law.pairs("a", "a", [], "tu")
     return np.diag(overlap).copy(), overlap
 
 
 @lru_cache(maxsize=None)
 def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.ndarray, np.ndarray]:
     """`weight_moments` under ``mask`` (a `keymask.Visibility`) at an extent."""
-    return weight_moments(mask.mask(queries, keys), score_rms, mask.sink)
+    return weight_moments(visible_rows(mask, queries, keys), score_rms, mask.sink)
 
 
-def attend_output_correlation(visible, score_rms, value_cov, constant=None):
+# The first-step transports below read one `RowLaw` (`softmax.row_law` at `ATTEND_DEGREE`) of the attend's rows.
+
+def attend_output_correlation(law: RowLaw, value_cov):
     """(correlation, variance) over the queries of Sum_s p_ts v_s for values with position covariance ``value_cov``."""
-    cov = row_law(visible, score_rms, ATTEND_DEGREE, constant).pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
+    cov = law.pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
     power = np.diag(cov)
     return cov / np.sqrt(np.outer(power, power)), power
 
 
-def attend_value_covariance(visible, score_rms, query_corr, constant=None):
+def attend_value_covariance(law: RowLaw, query_corr):
     """Covariance on the source keys of Sum_t p_ts g_t for query signals g with correlation ``query_corr``: independent rows'
     mean weights carry the cross-row terms, a row's own second moments its variance; a key no row sees has none."""
-    return row_law(visible, score_rms, ATTEND_DEGREE, constant).pairs("a", "b", [(np.asarray(query_corr), "tu")], "ab")
+    return law.pairs("a", "b", [(np.asarray(query_corr), "tu")], "ab")
 
 
-def attend_between_sequence_covariance(visible, score_rms, query_corr, constant=None):
+def attend_between_sequence_covariance(law: RowLaw, query_corr):
     """Covariance on source positions for two sequences, whose independently drawn weights have their row means."""
-    law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
     return law.expect((("t", "a"), ("u", "b")), [(np.asarray(query_corr), "tu")], "ab")
 
 
-def _transport_uses(uses, visible, score_rms, scale, constant=None):
+def _transport_uses(uses, law: RowLaw, scale):
     """Push a query-axis covariance through the attention Jacobian, over the signals' mean source variance ``scale``."""
     from ..use_kernels import Uses
-    within = attend_value_covariance(visible, score_rms, uses.within, constant)
-    across = attend_between_sequence_covariance(visible, score_rms, uses.across_matrix, constant)
+    within = attend_value_covariance(law, uses.within)
+    across = attend_between_sequence_covariance(law, uses.across_matrix)
     return Uses(within / scale, across / scale)
 
 
-def attend_overlap(visible, score_rms, constant=None):
-    energy, overlap = weight_moments(visible, score_rms, constant=constant)
-    cos = overlap / np.sqrt(energy[:, None] * energy[None, :])
+def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
+    """The mean over distinct rows t != u of cov_tu / sqrt(power_t power_u); ``single`` for one row."""
+    cos = cov / np.sqrt(power[:, None] * power[None, :])
     t = len(cos)
-    return float((cos.sum() - np.trace(cos)) / (t * (t - 1))) if t > 1 else 0.0
+    return float((cos.sum() - np.trace(cos)) / (t * (t - 1))) if t > 1 else single
+
+
+def attend_overlap(law: RowLaw) -> float:
+    energy, overlap = _moments(law)
+    return _mean_cosine(overlap, energy, 0.0)
 
 
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     energy, overlap = attend_moments(queries, keys, round(score_rms, 3), mask)
     power = (1 - value_rho) * energy + value_rho
-    cos = ((1 - value_rho) * overlap + value_rho) / np.sqrt(power[:, None] * power[None, :])
-    rho = float((cos.sum() - np.trace(cos)) / (queries * (queries - 1))) if queries > 1 else 1.0
-    return value_rms * math.sqrt(float(power.mean())), rho
+    return value_rms * math.sqrt(float(power.mean())), _mean_cosine((1 - value_rho) * overlap + value_rho, power, 1.0)
 
 
-def attend_across(visible, score_rms, value_across, power, constant=None):
+def attend_across(law: RowLaw, value_across, power):
     """Mean correlation of the outputs of two sequences (independently drawn weights, at their row means) for values with
     between-sequence covariance ``value_across`` and outputs of variance ``power``."""
-    law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
     cov = law.expect((("t", "a"), ("u", "b")), [(np.asarray(value_across), "ab")], "tu")
     return float((cov / np.sqrt(np.outer(power, power))).mean())

@@ -85,10 +85,10 @@ class ShortConv(Primitive):
         taps = op.attrs["kernel"].size
         terms = []
         if p.sigma is not None:    # the transposed convolution with the random taps: CLT (tap independence)
-            read_under(TAP_INDEPENDENCE)
+            read_under(TAP_INDEPENDENCE, over=taps)
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=g)[1])
         if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
-            read_under(BACKWARD_ALIGNMENT)
+            read_under(BACKWARD_ALIGNMENT, over=taps)
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=g)[0])
         return [mono_max(terms)]
 

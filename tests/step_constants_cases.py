@@ -379,7 +379,8 @@ def _covariance(rng, n):
 def test_attention_transports_a_query_covariance_as_p_t_lambda_p(name):
     """Dense reference: with uniform weights P (score RMS 0) the source-key covariance of dV = P^T g is P^T Lambda P, within a
     sequence and between two; the transported kernel is it over the mean source variance. A key no row sees gets none."""
-    from tensor_engine.primitives.attend import _transport_uses
+    from tensor_engine.primitives.attend import ATTEND_DEGREE, _transport_uses
+    from tensor_engine.primitives.softmax import row_law
     from tensor_engine.use_kernels import Uses
 
     visible = VISIBILITIES[name]
@@ -388,7 +389,7 @@ def test_attention_transports_a_query_covariance_as_p_t_lambda_p(name):
     rng = np.random.default_rng(0)
     within, across = _covariance(rng, t), 0.3 * _covariance(rng, t)
     scale = np.diag(p.T @ within @ p).mean()
-    kernel = _transport_uses(Uses(within, across), visible, 0.0, scale)
+    kernel = _transport_uses(Uses(within, across), row_law(visible, 0.0, ATTEND_DEGREE), scale)
     np.testing.assert_allclose(kernel.within, p.T @ within @ p / scale, rtol=0.0, atol=1e-12)
     np.testing.assert_allclose(kernel.across_matrix, p.T @ across @ p / scale, rtol=0.0, atol=1e-12)
     unseen = ~visible.any(axis=0)
@@ -976,12 +977,10 @@ def _without_cross_rows(rows, *args):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name,module,function,mutant,data,case", [
-    ("W_v", "attend", "attend_value_covariance", lambda visible, rms, corr, constant=None: np.array(corr),
+    ("W_v", "attend", "attend_value_covariance", lambda law, corr: np.array(corr), SKEWED_TARGETS, "T4"),
+    ("W_v", "attend", "attend_value_covariance", lambda law, corr: np.array(corr), None, "T4"),
+    ("W_v", "attend", "attend_between_sequence_covariance", lambda law, corr: np.zeros(law.visible.shape[1:] * 2),
      SKEWED_TARGETS, "T4"),
-    ("W_v", "attend", "attend_value_covariance", lambda visible, rms, corr, constant=None: np.array(corr),
-     None, "T4"),
-    ("W_v", "attend", "attend_between_sequence_covariance", lambda visible, rms, corr, constant=None:
-     np.zeros(visible.shape[1:] * 2), SKEWED_TARGETS, "T4"),
     ("W_k", "softmax", "ScoreRows.source", lambda rows, weights: _plain_sum_zero(len(weights)), SKEWED_TARGETS, "T4"),
     ("W_k", "softmax", "ScoreRows.source", lambda rows, weights: _plain_sum_zero(len(weights)), None, "T4"),
 ], ids=["value-identity-transport-skewed", "value-identity-transport-iid", "value-no-between-sequence",

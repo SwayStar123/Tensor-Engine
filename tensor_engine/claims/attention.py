@@ -249,6 +249,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
+    over="count",
 )
 
 CONTRACT_BACKWARD_QUERIES = Claim(
@@ -290,6 +291,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
+    over="count",
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------

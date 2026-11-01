@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import Coherence, Stated
 from ..claims import (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
                       KEY_POSITION_NULL)
 from ..claims.core import gradient_of
@@ -91,8 +91,7 @@ class Contract(Primitive):
         # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once
         # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
         keys = op.attrs.get("keys", ONE)
-        training = a.gradient_scale == GradientScale.TRAINING
-        common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
+        common = rules.gradient_common(keys, a, a.value_independence)
         with gradient_of(0):
             d_a = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=keys, mean=xs[1] + common, noise=xs[1])
         with gradient_of(1):

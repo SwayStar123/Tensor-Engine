@@ -37,7 +37,7 @@ from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDE
                            JointLaw, Stated)
 from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
-from ..claims.core import gradient_of, read_under
+from ..claims.core import ALL_INPUTS, gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, no_rule
@@ -179,8 +179,10 @@ class Route(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         top, over = op.attrs["top"], op.inputs[0].size     # inputs[0] has the one dim `over` (checked in `route`)
-        weight, normaliser = self.weights(op, xs[0])
-        d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
+        with gradient_of(ALL_INPUTS):                       # both gradients read the weights
+            weight, normaliser = self.weights(op, xs[0])
+        with gradient_of(1):
+            d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
         # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
         training = a.gradient_scale == GradientScale.TRAINING
         with gradient_of(0):

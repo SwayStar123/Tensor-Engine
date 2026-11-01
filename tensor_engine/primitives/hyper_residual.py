@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, Coherence, GradientScale, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
@@ -198,8 +198,7 @@ class HyperResidual(Primitive):
             return grads, cen
         c, dev = sym.centered[axis], sym.devs[0][axis]
         count = total_size(op.inputs[0].dims[1:])
-        common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
-                                         else Coherence.INDEPENDENT) / 2
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
         cen[0][axis] = grads[0]
         if axis in sym.axes[1]:
             cen[1][axis] = None if dev is None else mono_max(
@@ -217,7 +216,7 @@ class HyperResidual(Primitive):
             d_stream = mono_max(COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent(x=g))
         # the mixing and the write: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
         count = total_size(op.inputs[0].dims[1:])
-        common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+        common = rules.gradient_common(count, a)
         with gradient_of(1):
             read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=count)
             d_mixing = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=stream + common, noise=stream,
@@ -227,10 +226,11 @@ class HyperResidual(Primitive):
             d_write = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=branch + common, noise=branch,
                                                              factor=factor))
         # the branch: sum_k c_k g_k over the n streams, aligned in training, orthogonal at init
+        streams = op.inputs[0].dims[0].size
         with gradient_of(3):
-            read_under(STREAM_GRADIENT_INDEPENDENCE)
+            read_under(STREAM_GRADIENT_INDEPENDENCE, over=streams)
             claim = WEIGHTED_SUM_COHERENT if training else WEIGHTED_SUM_ORTHOGONAL
-            d_branch = mono_max(claim.exponent(size=op.inputs[0].dims[0].size, weight=write, x=g, factor=factor))
+            d_branch = mono_max(claim.exponent(size=streams, weight=write, x=g, factor=factor))
         return [d_stream, d_mixing, d_write, d_branch]
 
     # ----- structure -----------------------------------------------------------------------------------------------

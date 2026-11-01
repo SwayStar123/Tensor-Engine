@@ -83,7 +83,7 @@ def _claim_combinations(node: Claim, env) -> tuple:
     c = getattr(claims_package, node.name)
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
-        if len(terms) > 1 and any(c.coef(i, name) < 0 for i in range(len(c.terms))):
+        if len(terms) > 1 and any(coef < 0 for term in c.terms for arg, coef in term if arg == name):   # not a read
             raise ValueError(f"claim {node.name}: argument {name} has {len(terms)} terms and a negative coefficient")
     return c, _combinations(args)
 
@@ -282,7 +282,7 @@ def _eval_Do(node, env) -> list:
 
 
 def _eval_Under(node, env) -> list:
-    read_under(*node.stated)
+    read_under(*node.stated, over=None if node.over is None else _one(evaluate(node.over, env), "summed count"))
     return evaluate(node.e, env)
 
 
@@ -298,7 +298,7 @@ def _eval_UpdateGains(node, env) -> list:
 
 def _eval_OnTestedInput(node, env) -> list:
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
-    read_under(*rules.tested_use_stated(how, positions))
+    read_under(*rules.tested_use_stated(how, positions), over=fan_in)     # its premise: the action's sum over fan_in
     return rules.update_gains(fan_in, fan_out, how, positions, rank)
 
 

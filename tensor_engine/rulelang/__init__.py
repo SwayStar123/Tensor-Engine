@@ -214,10 +214,11 @@ class Do(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
-    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`). Lean reads ``e``: its model
-    states no assumptions."""
+    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
+    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
     stated: tuple
     e: Expr
+    over: Expr | None = None
 
 
 @dataclass(frozen=True, eq=False)

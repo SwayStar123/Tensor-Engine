@@ -51,7 +51,8 @@ def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) 
 
 def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
     """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment)."""
-    return Under((BACKWARD_ALIGNMENT,), OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK)))
+    gains = OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK))
+    return Under((BACKWARD_ALIGNMENT,), gains, fan_out)
 
 
 BACKWARD = Cat(

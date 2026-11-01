@@ -146,7 +146,7 @@ class Mix(Primitive):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP)
         count = _summed(op)
         training = a.gradient_scale == GradientScale.TRAINING
-        common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+        common = rules.gradient_common(count, a)
         with gradient_of(0):
             read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=count)
             d_weights = COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
@@ -175,8 +175,7 @@ class Mix(Primitive):
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs.get("targets", ())}
         count = _summed(op)
-        training = a.gradient_scale == GradientScale.TRAINING
-        common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
         for axis in sym.axes[0]:
             grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
             cen[0][axis] = None if grad is None or dev is None else mono_max(

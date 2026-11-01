@@ -4,7 +4,7 @@ from __future__ import annotations
 import itertools
 import math
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 
 import numpy as np
@@ -167,16 +167,31 @@ def _mask(op) -> str:
     return op.attrs.get("mask", "causal")
 
 
-def plain_rows(op) -> bool:
-    """Whether a softmax-like op's rows are its own mask's (causal or none: each row a softmax over a prefix of the
-    keys), not restricted upstream (a key mask or a join of them, `Primitive.visible_keys`)."""
-    return visible_keys(op.inputs[0]) is None
+def plain_rows(scores: Tensor) -> bool:
+    """Whether a softmax-like op over ``scores`` has its own mask's rows (causal or none: each row a softmax over a
+    prefix of the keys), not rows restricted upstream (a key mask or a join of them, `Primitive.visible_keys`)."""
+    return visible_keys(scores) is None
+
+
+def softmax_of(t: Tensor):
+    """The softmax op producing ``t`` (rows summing to 1, unlike a sink softmax's, a sigmoid's or dropout's), or None.
+    Structural: the sink is a predicted note (`Visibility.sink`), not a graph fact."""
+    return t.producer if t.producer is not None and t.producer.kind == Softmax.kind else None
+
+
+def keys_of(graph: Graph, t: Tensor, keys: Mono | None) -> Mono:
+    """``keys`` if given, else the keys ``t`` is restricted to or spread over (`Primitive.visible_keys`), else the
+    graph's ``seq``."""
+    if keys is not None:
+        return keys
+    visible = visible_keys(t)
+    return graph.seq if visible is None else visible
 
 
 def row_visibility(op, ctx) -> Visibility:
     """The keys each row of a softmax-like op sees: its own mask's for `plain_rows`, else the restriction its input's
     producer noted (`Keymask.predict`, `Concat.predict`)."""
-    if plain_rows(op):
+    if plain_rows(op.inputs[0]):
         return Visibility(_mask(op))
     restricted = ctx.notes.get(op.inputs[0])
     if not isinstance(restricted, Visibility):
@@ -188,12 +203,9 @@ def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
     """The keys a softmax over ``x`` normalises over: given, else a key-restricted input's visible keys
     (`Primitive.visible_keys`), else the graph's ``seq``. A restricted input already sets which keys each query sees,
     so its softmax takes no mask of its own."""
-    visible = visible_keys(x)
-    if visible is not None and mask != "none":
+    if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
-    if keys is not None:
-        return keys
-    return graph.seq if visible is None else visible
+    return keys_of(graph, x, keys)
 
 
 def causal_softmax(scores):
@@ -418,7 +430,9 @@ class ScoreRows:
     position covariance), exact under the row law (`RowLaw`, `SCORE_ROWS`; findings 2026-10-24)."""
     stated = SCORE_ROWS                 # the law it rests on (`StepContext.state`)
     law: RowLaw
-    unit_energy: float                  # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I (the claim's), row mean
+    # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I, row mean: the claim's formula on the draws, which `energy`
+    # rescales by the row law's ratio at V over at I (the law's own value at I is a second estimate of the same moment)
+    unit_energy: float
     values: np.ndarray | None = None    # V (None: independent values, the identity)
     classes: ScoreClasses | None = None     # the operands' classes the rows were built on (None: none noted)
 
@@ -452,10 +466,11 @@ class ScoreRows:
         values independent across positions at their variances, a key's times each row's `centred_share` (dS_t sums to
         zero over a row's keys). Realised key / value correlations are not read (findings 2026-10-24, 2026-10-31)."""
         n = self.visible.shape[1]
-        k = np.eye(n) if self.classes is None else self.classes.keys
         v = np.eye(n) if self.values is None else np.diag(np.diag(self.values))
-        share = np.sqrt(centred_share(self.visible, k))
-        return weights * np.outer(share, share) * self._traces(v, np.diag(np.diag(k)))
+        if self.classes is None:            # independent unit keys: nothing common to centre away
+            return weights * self._traces(v, np.eye(n))
+        share = np.sqrt(self.classes.centred(self.visible))
+        return weights * np.outer(share, share) * self._traces(v, np.diag(np.diag(self.classes.keys)))
 
     def source(self, weights: np.ndarray) -> np.ndarray:
         """Sum_tu weights_tu D_tu: the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
@@ -482,6 +497,16 @@ class ScoreClasses:
     row_scale: np.ndarray           # (queries,)
     constant: np.ndarray            # (keys,) bool
     keys: np.ndarray                # (keys, keys)
+    _centred: dict = field(default_factory=dict, init=False, repr=False)
+
+    def centred(self, visible: np.ndarray) -> np.ndarray:
+        """`centred_share` of the keys over each row's ``visible`` keys, once per visibility (`classified` reads it for
+        the rows' score RMS, `ScoreRows.query` for the keys)."""
+        visible = np.asarray(visible, dtype=bool)
+        key = (visible.shape, visible.tobytes())
+        if key not in self._centred:
+            self._centred[key] = centred_share(visible, self.keys)
+        return self._centred[key]
 
     @property
     def one_law(self) -> bool:
@@ -524,7 +549,7 @@ def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.n
             op.kind, op, f"query row {mixed[0]} sees zero keys and correlated nonzero keys: their common score part "
                          "does not cancel against the zero keys' score 0, so the two-class row law does not hold")
     # the softmax sees each row's key-centred scores: their variance is the centred share of the keys' energy
-    return score_rms * classes.row_scale * np.sqrt(centred_share(visible, classes.keys)), classes.constant
+    return score_rms * classes.row_scale * np.sqrt(classes.centred(visible)), classes.constant
 
 
 def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:
@@ -538,10 +563,18 @@ def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len
         raise UnsupportedFirstStepError(
             op.kind, op, f"`Attend.predict` and the forward moments take the query count from the loss length "
                          f"({seq_len}), so {queries} queries have no forward moments")
+    try:
+        return visible_rows(mask, queries, keys)
+    except ValueError as error:
+        raise UnsupportedFirstStepError(op.kind, op, str(error)) from None
+
+
+def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
+    """``mask``'s (queries, keys) visible keys, every query row seeing one (else its softmax row is undefined)."""
     visible = mask.mask(queries, keys)
     empty = np.flatnonzero(~visible.any(axis=1))
     if empty.size:
-        raise UnsupportedFirstStepError(op.kind, op, f"query row {empty[0]} sees no key: its softmax row is undefined")
+        raise ValueError(f"query row {empty[0]} sees no key: its softmax row is undefined")
     return visible
 
 

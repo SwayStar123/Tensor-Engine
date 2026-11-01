@@ -85,7 +85,7 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     reading sums, whose regimes are statements about a growing sum: nothing is declared for a count that does not grow.
     Fails closed: in the backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
     state = _REGIMES.get()
-    if state is None or not regimes or over == ONE:
+    if state is None or not regimes or _vacuous(over):
         return
     log, inputs = state
     index = _GRADIENT_OF.get()
@@ -97,6 +97,11 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     elif index != ALL_INPUTS and index not in range(inputs):
         raise IndexError(f"`gradient_of({index})` in the backward of an op with {inputs} inputs")
     log.extend((index, regime) for regime in regimes)
+
+
+def _vacuous(over: Mono | None) -> bool:
+    """Whether a regime about a sum over ``over`` terms says nothing: the count does not grow."""
+    return over == ONE
 
 
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
@@ -126,7 +131,8 @@ class Claim:
     reads an unattained claim supports none (`solve._build`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
-    (`regimes_read`).
+    (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
+    read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
@@ -140,6 +146,7 @@ class Claim:
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
     regime: Stated | None = None
+    over: str | None = None
     activation: str | None = None                    # executed activation instantiated by an activation-specific claim
     facts: Mapping[str, str] = field(default_factory=dict, hash=False)
     evaluator: Callable[..., Any] | None = None
@@ -150,7 +157,7 @@ class Claim:
         log = _USED.get()
         if log is not None:
             log.append(self)
-        self._read_regime()
+        self._read_regime(inputs)
         out = []
         for term in self.terms:
             m = Mono()
@@ -165,16 +172,21 @@ class Claim:
         return out
 
     def coef(self, term: int, name: str) -> Fraction:
-        self._read_regime()
+        self._read_regime(None)
         term_log = _TERMS_USED.get()
         if term_log is not None:
             index = self.term_indices[term] if self.term_indices else term
             term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
         return dict(self.terms[term]).get(name, Fraction(0))
 
-    def _read_regime(self) -> None:
-        if self.regime is not None:
-            read_under(self.regime)
+    def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:
+        """Log `regime`, gated on the read's ``over`` count; a `coef` read (``inputs`` None) has no count to gate on."""
+        if self.regime is None:
+            return
+        if self.over is not None and inputs is None and _REGIMES.get() is not None:
+            raise ValueError(f"claim {self.name}: a coefficient read has no {self.over!r} count to gate its regime on; "
+                             "read `exponent`")
+        read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
     def value(self, name: str) -> Fraction:
         return dict(self.constants)[name]

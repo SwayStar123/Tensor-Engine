@@ -162,6 +162,7 @@ SPARSE_ALIGNED_SUM = Claim(
   N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ ({c0_active} * κ + {c0_total} * ν + {c0_x} * ξ)) ^ 2
 """,
     regime=ALIGNED_MEMBERS,
+    over="active",
 )
 
 ROUTED_EFFECTIVE_POSITIONS = Claim(
