@@ -173,16 +173,17 @@ def adam_sde_var_m_lower_identity : Prop :=
   ∀ (n K : ℕ) (a : Fin K → Fin n → ℝ), (∀ t, ∑ k, a t k = 1) →
     ∑ k, ∑ t, a t k = K ∧ (K : ℝ) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2
 
-/-- For iid N(0, 1) innovations, a row c ≥ 0 with at least m ≥ 3 weights c_k ≥ c_* > 0, and any r: V = Σ c (r + ξ)² has 1/V integrable and E[1/V] ≤ 1/((m − 2) c_*) (1/V = ∫_0^∞ e^{−λV} dλ, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ). The bound uses only the m largest weights (for the shipped EMA rows the min(t + 1, ⌊1/(1 − β2)⌋ + 2) newest, adam_sde_ema_linear_response), so it is loose by a constant factor.
-    Used by: Elementwise.response_claims, read by sde.schedule; the denominator input of adam_sde_linear_response_uniform.
+/-- For iid N(0, 1) innovations, a row c ≥ 0 with at least m > 2p weights c_k ≥ c_* > 0 (p ≥ 1) and any r: V = Σ c (r + ξ)² has 1/V^p integrable and E[1/V^p] ≤ (p/((m − 2p) c_*))^p/(p − 1)! (1/V^p = ∫_0^∞ λ^{p−1} e^{−λV} dλ/(p − 1)!, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, Bernoulli 2λc_*(α − 1) ≤ (1 + 2λc_*)^α at α = m/(2p), and ∫_0^∞ (1 + 2λc_*)^{−α} dλ). At p = 1: 1/((m − 2) c_*). The bound uses only the m largest weights (for the shipped EMA rows the min(t + 1, ⌊1/(1 − β2)⌋ + 2p) newest, adam_sde_ema_neg_moment), so it is loose by a constant factor.
+    Used by: Elementwise.response_claims, read by sde.schedule; the denominator input (p = 1) of adam_sde_linear_response_uniform.
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_neg_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m : ℕ),
+    (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m p : ℕ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →
-    (∀ k, 0 ≤ c k) → 0 < cs → 3 ≤ m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
+    (∀ k, 0 ≤ c k) → 0 < cs → 1 ≤ p → 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
     let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
-    Integrable (fun ω => 1 / V ω) ∧ ∫ ω, 1 / V ω ≤ 1 / (((m : ℝ) - 2) * cs)
+    Integrable (fun ω => 1 / V ω ^ p) ∧
+      ∫ ω, 1 / V ω ^ p ≤ ((p : ℝ) / (((m : ℝ) - 2 * p) * cs)) ^ p / (p - 1).factorial
 
 /-- For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and E[1/V(s)] ≤ K (1/V(s) integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1, K > 0: |E u(r) − J r| ≤ max((1 + 2√(2K))/e², 3/e) r² for every r. No Λ = √(Σ a²/c): along the line the pathwise |u''| ≤ (2 + 4|m|/√V)/e², Tonelli moves E inside the Taylor integral, and AM–GM gives E|m|/√V ≤ √(E m² · E[1/V]) ≤ √(2K); |r| > 1 is the crude |E u| + |J r| ≤ (1 + 2|r|)/e. The 1/e² factor is the same as in adam_sde_linear_response (large at the shipped e = ε/s).
     Used by: Elementwise.response_claims, read by sde.schedule; the β-free form of adam_sde_linear_response.
@@ -216,5 +217,19 @@ def adam_sde_ema_linear_response_identity : Prop :=
           (Real.sqrt (∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) -
         (∑ k, a k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c l * ξ ((l : ℕ) + 1) ω ^ 2) + e)) * r|
       ≤ max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e) * r ^ 2
+
+/-- For the shipped bias-corrected β2 rows (as in adam_sde_executed_tie, β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations ξ_1, ξ_2, …, p ≥ 1 and every step t + 1 ≥ 2p + 1 and shift s: E[1/V_t(s)^p] ≤ K_p = (p (2p + 1) e^{1/β_min}/β_min^{2p})^p/(p − 1)!, uniform in t, K and β2 (adam_sde_neg_moment on the j + 2p newest weights, j = min(t + 1 − 2p, ⌊1/(1 − β2)⌋), all ≥ (1 − β2) β2^{j+2p−1}/(1 − β2^{t+1}); (1 − β2^{t+1})/(j (1 − β2)) ≤ (2p + 1)/β2 and β2^j ≥ e^{−1/β2}). K_1 = 3 e^{1/β_min}/β_min² (adam_sde_ema_linear_response's K_V); as β_min → 1, K_p → (p (2p + 1) e)^p/(p − 1)!. Loose by a constant factor; it blows up as β_min → 0, like the paper's Lemma N.
+    Used by: not yet consumed by the engine; the denominator moments (p = 1, 2, 3) of the e-free remainder, susceptibility and integrated covariance of the shipped rows. -/
+def adam_sde_ema_neg_moment_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (ξ : ℕ → Ω → ℝ) (b2 : ℕ → ℝ) (bmin : ℝ) (p : ℕ),
+    iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
+    0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → 1 ≤ p →
+    let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+      if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+    let Kp := ((p : ℝ) * (2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / (p - 1).factorial
+    ∀ (K : ℕ) (t : Fin K), 2 * p ≤ (t : ℕ) → ∀ s : ℝ,
+      Integrable (fun ω => 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p) ∧
+        ∫ ω, 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p ≤ Kp
 
 end TensorEngine

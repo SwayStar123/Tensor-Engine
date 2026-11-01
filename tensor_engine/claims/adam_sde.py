@@ -284,19 +284,47 @@ ADAM_SDE_LINEAR_RESPONSE = Claim(
 
 ADAM_SDE_NEG_MOMENT = Claim(
     name="adam_sde_neg_moment",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the denominator input of "
+    used_by=("Elementwise.response_claims, read by sde.schedule; the denominator input (p = 1) of "
              "adam_sde_linear_response_uniform"),
-    statement=("For iid N(0, 1) innovations, a row c ≥ 0 with at least m ≥ 3 weights c_k ≥ c_* > 0, and any r: "
-               "V = Σ c (r + ξ)² has 1/V integrable and E[1/V] ≤ 1/((m − 2) c_*) (1/V = ∫_0^∞ e^{−λV} dλ, Tonelli, "
-               "E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ). "
-               "The bound uses only the m largest weights (for the shipped EMA rows the min(t + 1, ⌊1/(1 − β2)⌋ + 2) "
-               "newest, adam_sde_ema_linear_response), so it is loose by a constant factor."),
+    statement=("For iid N(0, 1) innovations, a row c ≥ 0 with at least m > 2p weights c_k ≥ c_* > 0 (p ≥ 1) and any r: "
+               "V = Σ c (r + ξ)² has 1/V^p integrable and E[1/V^p] ≤ (p/((m − 2p) c_*))^p/(p − 1)! "
+               "(1/V^p = ∫_0^∞ λ^{p−1} e^{−λV} dλ/(p − 1)!, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing "
+               "the square, Bernoulli 2λc_*(α − 1) ≤ (1 + 2λc_*)^α at α = m/(2p), and ∫_0^∞ (1 + 2λc_*)^{−α} dλ). "
+               "At p = 1: 1/((m − 2) c_*). The bound uses only the m largest weights (for the shipped EMA rows the "
+               "min(t + 1, ⌊1/(1 − β2)⌋ + 2p) newest, adam_sde_ema_neg_moment), so it is loose by a constant factor."),
     terms=(),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m : ℕ),""" + IID_GAUSSIAN + """
-  (∀ k, 0 ≤ c k) → 0 < cs → 3 ≤ m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
+  (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m p : ℕ),""" + IID_GAUSSIAN + """
+  (∀ k, 0 ≤ c k) → 0 < cs → 1 ≤ p → 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
   let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
-  Integrable (fun ω => 1 / V ω) ∧ ∫ ω, 1 / V ω ≤ 1 / (((m : ℝ) - 2) * cs)
+  Integrable (fun ω => 1 / V ω ^ p) ∧
+    ∫ ω, 1 / V ω ^ p ≤ ((p : ℝ) / (((m : ℝ) - 2 * p) * cs)) ^ p / (p - 1).factorial
+""",
+)
+
+ADAM_SDE_EMA_NEG_MOMENT = Claim(
+    name="adam_sde_ema_neg_moment",
+    used_by=("not yet consumed by the engine; the denominator moments (p = 1, 2, 3) of the e-free remainder, "
+             "susceptibility and integrated covariance of the shipped rows"),
+    statement=("For the shipped bias-corrected β2 rows (as in adam_sde_executed_tie, β2 = β2(K) ∈ [β_min, 1) for each "
+               "window of K steps, β_min > 0), iid N(0, 1) innovations ξ_1, ξ_2, …, p ≥ 1 and every step t + 1 ≥ 2p + 1 "
+               "and shift s: E[1/V_t(s)^p] ≤ K_p = (p (2p + 1) e^{1/β_min}/β_min^{2p})^p/(p − 1)!, uniform in t, K and "
+               "β2 (adam_sde_neg_moment on the j + 2p newest weights, j = min(t + 1 − 2p, ⌊1/(1 − β2)⌋), all "
+               "≥ (1 − β2) β2^{j+2p−1}/(1 − β2^{t+1}); (1 − β2^{t+1})/(j (1 − β2)) ≤ (2p + 1)/β2 and "
+               "β2^j ≥ e^{−1/β2}). K_1 = 3 e^{1/β_min}/β_min² (adam_sde_ema_linear_response's K_V); as "
+               "β_min → 1, K_p → (p (2p + 1) e)^p/(p − 1)!. Loose by a constant factor; it blows up as β_min → 0, like "
+               "the paper's Lemma N."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (ξ : ℕ → Ω → ℝ) (b2 : ℕ → ℝ) (bmin : ℝ) (p : ℕ),
+  iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
+  0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → 1 ≤ p →
+  let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+    if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+  let Kp := ((p : ℝ) * (2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / (p - 1).factorial
+  ∀ (K : ℕ) (t : Fin K), 2 * p ≤ (t : ℕ) → ∀ s : ℝ,
+    Integrable (fun ω => 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p) ∧
+      ∫ ω, 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p ≤ Kp
 """,
 )
 
@@ -355,6 +383,6 @@ CLAIMS = (ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANC
           ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_DENOMINATOR_SECOND_MOMENT,
           ADAM_SDE_DENOMINATOR_FOURTH_MOMENT, ADAM_SDE_DENOMINATOR_WINDOW, ADAM_SDE_INTEGRATED_COVARIANCE,
           ADAM_SDE_EXECUTED_TIE, ADAM_SDE_EMA_RHO, ADAM_SDE_EMA_LAMBDA, ADAM_SDE_VAR_M_LOWER, ADAM_SDE_NEG_MOMENT,
-          ADAM_SDE_LINEAR_RESPONSE_UNIFORM, ADAM_SDE_EMA_LINEAR_RESPONSE)
+          ADAM_SDE_LINEAR_RESPONSE_UNIFORM, ADAM_SDE_EMA_LINEAR_RESPONSE, ADAM_SDE_EMA_NEG_MOMENT)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

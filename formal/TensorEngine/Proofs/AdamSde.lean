@@ -349,9 +349,9 @@ theorem adam_sde_integrated_covariance_identity_holds : adam_sde_integrated_cova
     exact Finset.sum_le_sum fun k _ => coord_upper ha hc0 he hac k
 
 theorem adam_sde_neg_moment_identity_holds : adam_sde_neg_moment_identity := by
-  intro Ω _ _ n ξ c cs r m hind hlaw hc0 hcs hm hS V
-  have hF : Measurable fun x : Fin n → ℝ => 1 / ∑ k, c k * (r + x k) ^ 2 := by fun_prop
-  obtain ⟨hi, hle⟩ := neg_moment hc0 hcs hm hS r
+  intro Ω _ _ n ξ c cs r m p hind hlaw hc0 hcs hp hm hS V
+  have hF : Measurable fun x : Fin n → ℝ => 1 / (∑ k, c k * (r + x k) ^ 2) ^ p := by fun_prop
+  obtain ⟨hi, hle⟩ := neg_moment hc0 hcs hp hm hS r
   exact ⟨integrable_vec hind hlaw hi, (integral_vec hind hlaw hF).trans_le hle⟩
 
 theorem adam_sde_linear_response_uniform_identity_holds : adam_sde_linear_response_uniform_identity := by
@@ -382,12 +382,16 @@ theorem adam_sde_linear_response_uniform_identity_holds : adam_sde_linear_respon
           exact div_le_div_of_nonneg_right hr2 he.le
       _ ≤ _ := mul_le_mul_of_nonneg_right (le_max_right _ _) (sq_nonneg r)
 
+/-- The shipped β2 window as a Gaussian vector: ξ_{k+1}, k < K. -/
+lemma iid_window {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {ξ : ℕ → Ω → ℝ}
+    (hind : iIndepFun ξ) (hlaw : ∀ j, HasLaw (ξ j) (gaussianReal 0 1)) (K : ℕ) :
+    iIndepFun (fun k : Fin K => ξ ((k : ℕ) + 1)) ∧ ∀ k : Fin K, HasLaw (ξ ((k : ℕ) + 1)) (gaussianReal 0 1) :=
+  ⟨hind.precomp fun i j h => Fin.ext (by simpa using h), fun k => hlaw _⟩
+
 theorem adam_sde_ema_linear_response_identity_holds : adam_sde_ema_linear_response_identity := by
   intro Ω _ _ ξ K b1 b2 bmin e t hind hlaw hb10 hb11 hm0 hmb hb21 he ht a c KV
   have hb20 : 0 < b2 := hm0.trans_le hmb
-  have hindζ : iIndepFun fun k : Fin K => ξ ((k : ℕ) + 1) :=
-    hind.precomp fun i j h => Fin.ext (by simpa using h)
-  have hlawζ : ∀ k : Fin K, HasLaw (ξ ((k : ℕ) + 1)) (gaussianReal 0 1) := fun k => hlaw _
+  obtain ⟨hindζ, hlawζ⟩ := iid_window hind hlaw K
   have hKV : 3 * Real.exp (1 / b2) / b2 ^ 2 ≤ KV := by
     have h1 : Real.exp (1 / b2) ≤ Real.exp (1 / bmin) := Real.exp_le_exp.2 (one_div_le_one_div_of_le hm0 hmb)
     have h2 : bmin ^ 2 ≤ b2 ^ 2 := pow_le_pow_left₀ hm0.le hmb 2
@@ -396,12 +400,26 @@ theorem adam_sde_ema_linear_response_identity_holds : adam_sde_ema_linear_respon
   have hneg : ∀ r, Integrable (fun ω => 1 / ∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) ∧
       ∫ ω, 1 / ∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2 ≤ KV := fun r => by
     have hF : Measurable fun x : Fin K → ℝ => 1 / ∑ k, emaRow b2 t k * (r + x k) ^ 2 := by fun_prop
-    obtain ⟨hi, hle⟩ := ema_neg_moment hb20 hb21 t ht r
-    exact ⟨integrable_vec hindζ hlawζ hi, ((integral_vec hindζ hlawζ hF).trans_le hle).trans hKV⟩
+    obtain ⟨hi, hle⟩ := ema_neg_moment hb20 hb21 le_rfl t (by omega) r
+    simp only [pow_one] at hi hle
+    refine ⟨integrable_vec hindζ hlawζ hi, ((integral_vec hindζ hlawζ hF).trans_le (hle.trans_eq ?_)).trans hKV⟩
+    norm_num
   refine ⟨hneg, ?_⟩
   exact adam_sde_linear_response_uniform_identity_holds K (fun k ω => ξ ((k : ℕ) + 1) ω) a c e KV hindζ hlawζ he
     (emaRow_nonneg hb10 hb11 t) (emaRow_nonneg hb20.le hb21 t) (emaRow_eq_zero hb20 hb21 t)
     (sum_emaRow hb10 hb11 t) (sum_emaRow hb20.le hb21 t) (lt_of_lt_of_le (by positivity) hKV)
     fun s _ => hneg s
+
+theorem adam_sde_ema_neg_moment_identity_holds : adam_sde_ema_neg_moment_identity := by
+  intro Ω _ _ ξ b2 bmin p hind hlaw hm0 hb2 hp c Kp K t ht s
+  obtain ⟨hmb, hb21⟩ := hb2 K
+  obtain ⟨hindζ, hlawζ⟩ := iid_window hind hlaw K
+  have hF : Measurable fun x : Fin K → ℝ => 1 / (∑ k, emaRow (b2 K) t k * (s + x k) ^ 2) ^ p := by fun_prop
+  obtain ⟨hi, hle⟩ := ema_neg_moment (hm0.trans_le hmb) hb21 hp t ht s
+  have hK : ((p : ℝ) * (2 * p + 1) * Real.exp (1 / b2 K) / b2 K ^ (2 * p)) ^ p / (p - 1).factorial ≤ Kp := by
+    have := hm0.trans_le hmb
+    show _ ≤ ((p : ℝ) * (2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / (p - 1).factorial
+    gcongr
+  exact ⟨integrable_vec hindζ hlawζ hi, ((integral_vec hindζ hlawζ hF).trans_le hle).trans hK⟩
 
 end TensorEngine
