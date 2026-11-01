@@ -31,6 +31,33 @@ TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 
 
+def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():
+    """`series._fast_zero_tangents`: nested JVPs (zero tangents of constants and scalars) are bit-identical with it, its
+    Meta add / mul give the reference kernel's shape and dtype, and leaving it restores torch's dispatch table."""
+    from tensor_engine.tp.series import _fast_zero_tangents
+
+    def nested(x, ts):
+        fn = lambda y: y * torch.rsqrt(y.pow(2).mean(-1, keepdim=True) + 1e-6) * 2.0       # noqa: E731
+        for t in ts:
+            fn = lambda *a, f=fn, t=t: torch.func.jvp(f, a, (t,))[1]                           # noqa: E731
+        return fn(x)
+    gen = torch.Generator().manual_seed(0)
+    x, *ts = (torch.randn(5, 7, dtype=torch.float64, generator=gen) for _ in range(5))
+    tables = [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")]
+    reference = nested(x, ts)
+    meta = [torch.empty(shape, dtype=dtype, device="meta") for shape, dtype in
+            [((5, 7), torch.float64), ((7,), torch.float64), ((5, 1), torch.float64), ((), torch.float32),
+             ((1, 7), torch.float32)]]
+    pairs = [(a, b) for a in meta for b in meta]
+    expected = [[(op(a, b).shape, op(a, b).dtype) for a, b in pairs] for op in (torch.add, torch.mul)]
+    with _fast_zero_tangents():
+        assert torch.equal(nested(x, ts), reference)
+        assert [[(op(a, b).shape, op(a, b).dtype) for a, b in pairs] for op in (torch.add, torch.mul)] == expected
+        with pytest.raises(RuntimeError):
+            torch.add(meta[0], torch.empty(3, dtype=torch.float64, device="meta"))
+    assert [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")] == tables
+
+
 def test_adam_direction_keeps_the_eps_dominated_limit_with_a_distant_crossover():
     """A coefficient changes where the asymptotic regime starts, not its width order."""
     g = torch.tensor([2.0, -1.0])
