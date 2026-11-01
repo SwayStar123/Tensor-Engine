@@ -33,6 +33,11 @@ def _hand_graph(hidden=True):
     return graph
 
 
+def _rests_on(derivation, rules):
+    """The export's derivation-level list: the derivation's statements plus those the rules add (decay equilibrium)."""
+    return tuple(dict.fromkeys((*derivation.stated, *(item for rule in rules.values() for item in rule.assumes))))
+
+
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
 def test_rules_json_round_trip_hand_graphs(graph):
     derivation = derive(graph)
@@ -41,7 +46,7 @@ def test_rules_json_round_trip_hand_graphs(graph):
     loaded = load_rules(raw)
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
-    assert loaded.derivation_rests_on == derivation.stated
+    assert loaded.derivation_rests_on == _rests_on(derivation, rules)
     for name in rules:
         assert raw["parameters"][name]["exposure"] == {
             "scale": {"kind": "mono", "exponents": {}},
@@ -195,7 +200,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
     assert loaded.base_sizes == traced.bases
-    assert loaded.derivation_rests_on == derivation.stated
+    assert loaded.derivation_rests_on == _rests_on(derivation, rules)
 
 
 def test_statuses_required_sizes_and_version():

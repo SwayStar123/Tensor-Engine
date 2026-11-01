@@ -483,6 +483,14 @@ def shared_factor(coh: Coherence | None, share: float) -> float:
     return 1.0 if coh is None else STEP_FUNCTION_SPACE_COHERENT.formula(coh.shared, share)
 
 
+FIRST_STEP_COHERENCE_RATIOS = Stated(
+    "first-step coherence ratios",
+    "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) as "
+    "ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not "
+    "proved, not exact at a fixed number of uses.",
+)
+
+
 @dataclass(frozen=True)
 class StepResponse:
     """A transform's first step on a gradient law, per unit lr: ``gain`` = E <G, T(G)> (the first-order loss decrease)
@@ -614,20 +622,10 @@ def ns_derivative(steps: int, t: float) -> float:
 
 
 def ns_divided_difference(steps: int, s: float, t: float) -> float:
-    """Compose the Newton--Schulz quintic's proved scalar divided difference ``steps`` times."""
+    """The claim's composed divided difference for Muon's executed quintic."""
     from .newton_schulz import NEWTON_SCHULZ
 
-    a, b, c = NEWTON_SCHULZ
-    fs, ft = s, t
-    divided, companion = 1.0, 0.0
-    for _ in range(steps):
-        local = a if fs == ft == 0 else QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, fs, ft)
-        local_companion = fs * ft * (b + c * (fs ** 2 + ft ** 2))
-        divided, companion = (local * divided + local_companion * companion,
-                              local * companion + local_companion * divided)
-        fs = a * fs + b * fs ** 3 + c * fs ** 5
-        ft = a * ft + b * ft ** 3 + c * ft ** 5
-    return divided
+    return QUINTIC_DIVIDED_DIFFERENCE.formula(*NEWTON_SCHULZ, steps, s, t)
 
 
 def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
@@ -914,6 +912,13 @@ class ParamStep:
         return 1.0 + self.share * (self.coherence.mixed_uses - 1.0)
 
     @property
+    def ratio_closure(self) -> bool:
+        """Whether its function-space factors read a ratio of random quantities as a ratio of expectations: gamma^2 / w
+        (`shared_factor`), the Wishart anisotropy (`logit_moment`), or a spectral step's divided-difference response."""
+        return ((self.mixed and (self.shared_factor != 1.0 or self.logit_moment != 1.0))
+                or (self.spectral and self.response.shared is not None))
+
+    @property
     def coherent_amplitude(self) -> float:
         """The factor of the aligned amplitude in the coherent energy across uses, sqrt(shared_factor): the same for every
         transform (Stein's lemma: the coherent mean of any step is its derivative with respect to the backward signals, so an
@@ -1026,7 +1031,8 @@ class StepConstants:
                              "anisotropy follows `haar_inv_width` (Haar moments, tested, not proved); their outputs "
                              "are read as Gaussian, their marginal as max(fan-in, fan-out) grows"),) \
             if self.init_law == InitLaw.ORTHOGONAL else ()
-        return self.data.statements() + self.rules_stated + inputs + probes + orthogonal
+        ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
+        return self.data.statements() + self.rules_stated + ratios + inputs + probes + orthogonal
 
     @property
     def uses(self) -> float:

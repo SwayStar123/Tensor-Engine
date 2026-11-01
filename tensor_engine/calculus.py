@@ -318,10 +318,12 @@ class Transform:
         _TRANSFORMS.append(cls)
 
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
-        """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) and none of its
-        own assumptions entails it; not ``capture_kept``, its capture is the uncertified one (`uncertified_capture`)."""
+        """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size is
+        gradient-free (degree 0), and none of its own assumptions entails it; not ``capture_kept``, its capture is the
+        uncertified one (`uncertified_capture`)."""
         assumes = self.assumes if capture_kept else uncertified_capture(self.assumes)
-        return self.damping_homogeneity is not None and not _entails_attainment(assumes)
+        bounded = self.damping_homogeneity is not None or sum(self.output_homogeneity) == 0
+        return bounded and not _entails_attainment(assumes)
 
     @classmethod
     def variants(cls) -> tuple:
@@ -528,9 +530,11 @@ class Wrapper(Transform):
         return self.inner.one_use_direction if self.scalar_multiple else None
 
     def needs_attained_step(self, capture_kept=True):
-        """The inner's need, discharged only by its own assumptions (an inner's entailing assumption is about the
-        inner's step: a graft part's covers that part only)."""
-        return self.inner.needs_attained_step(capture_kept) and not _entails_attainment(self.own_assumptions)
+        """The inner's need, or a gradient-free size the wrapper imposes (a normalisation) that the inner's assumptions do
+        not cover, discharged only by its own assumptions (an inner's entailing assumption is about the inner's step: a
+        graft part's covers that part only)."""
+        imposed = sum(self.output_homogeneity) == 0 and not _entails_attainment(self.inner.assumes)
+        return (self.inner.needs_attained_step(capture_kept) or imposed) and not _entails_attainment(self.own_assumptions)
 
     def assumptions_for(self, first_update):
         return reduced(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions))

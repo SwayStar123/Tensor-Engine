@@ -405,7 +405,8 @@ _COHERENT_KEYS = ("the coherent reading of the key-channel sum (q and k one tens
 _FIRST_ORDER = "one input's first-order change through the read (stated: first-order change)"
 _ALIGNED = "assumed alignment of the changed sums (activation_alignment aligned)"
 _ERASURE = ("erasure path: at most the write path's while the memory is fixed (delta_rule_contraction's condition); "
-            "the two paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)) and can cancel")
+            "the two paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)); attained under the stated "
+            "write/erasure path noncancellation")
 _DECAY_CHANGE = ("a decay change rescales the state at every step of the memory: read with the state's bound "
                  "(delta_rule_state_bound, an upper bound) and the memory's sum taken twice")
 _TRAINING_SUMS = "training-scale gradient: the backward sums are assumed aligned (gradient_scale training)"

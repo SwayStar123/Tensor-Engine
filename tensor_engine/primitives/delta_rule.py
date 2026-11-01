@@ -76,6 +76,12 @@ INTEGRABLE_READ = Stated(
     "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient). A rule that is linear in the gradient "
     "(SGD) sized from the bulk then over-steps those heads")
 
+WRITE_ERASURE_NONCANCELLATION = Stated(
+    "write/erasure path noncancellation",
+    "to leading order the write and erasure paths of an erasing delta rule's key, write-strength and decay gradients "
+    "do not cancel; the two paths tie in exponent for L2 keys and sigmoid beta, and the beta gradient is the "
+    "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces")
+
 SLOTS = ("q", "k", "v", "beta", "decay")
 
 
@@ -118,6 +124,9 @@ class DeltaRule(Primitive):
               "DELTA_RULE_BACKWARD_BETA", "DELTA_RULE_BACKWARD_DECAY")
 
     builders = ("delta_rule",)
+
+    def stated(self, op, assumptions=None):
+        return self.assumes + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:

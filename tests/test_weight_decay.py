@@ -42,6 +42,18 @@ def test_update_reading_is_the_lr_wd_invariant(opt):
             assert r.weight_decay == -r.lr, r.param
 
 
+def test_derived_decay_states_its_equilibrium_assumption():
+    """A rule carries `DECAY_EQUILIBRIUM` exactly when it has a derived decay; a sphere's radius replaces decay."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    for opt in (ADAM, SGD, MUON, Sphere(MUON, edge=ADAM)):
+        _, rules = _rules(opt, deep_transformer(modern=True))
+        decayed = [r for r in rules.values() if r.weight_decay is not None]
+        assert decayed
+        assert all((DECAY_EQUILIBRIUM in r.assumes) == (r.weight_decay is not None) for r in rules.values())
+    sphere_rules = _rules(Sphere(MUON, edge=ADAM), deep_transformer(modern=True))[1]
+    assert any(r.weight_decay is None and r.lr is not None for r in sphere_rules.values())
+
+
 @pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
 def test_init_reading_holds_the_init_radius(opt):
     """wd = 2 (mu - sigma) - lr; zero-initialised weights fall back to the grown scale (wd = -lr)."""

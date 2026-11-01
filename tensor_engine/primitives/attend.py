@@ -7,7 +7,7 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
+from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, UNIFORM_HEAD_SCORES, Coherence, GradientScale
 from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
@@ -30,20 +30,34 @@ class Attend(Primitive):
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
-    def declared_regime_reads(self, op):
-        # covers only scores that are a contraction behind a softmax; other score producers are not read
+    @staticmethod
+    def _score_sizes(op):
+        """(scores, contracted size, retained size) when the scores are a contraction behind a softmax, else None."""
         softmax = op.inputs[0].producer
         if softmax is None or softmax.kind != "softmax":
-            return ()
+            return None
         scores = softmax.inputs[0]
         contract = scores.producer
         if contract is None or contract.kind != "contract":
+            return None
+        return scores, total_size(contract.attrs["over"]), total_size(scores.dims)
+
+    def declared_regime_reads(self, op):
+        # covers only scores that are a contraction behind a softmax; other score producers are not read
+        sizes = self._score_sizes(op)
+        if sizes is None:
             return ()
-        contracted, retained = total_size(contract.attrs["over"]), total_size(scores.dims)
+        scores, contracted, retained = sizes
         if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
             return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
         return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
                            ratio_of=scores, diagnostic=True),)
+
+    def stated(self, op, assumptions=None):
+        sizes = self._score_sizes(op)
+        if sizes is not None and any(power > 0 and sizes[1].get(axis) == 0 for axis, power in sizes[2].powers):
+            return self.assumes + (UNIFORM_HEAD_SCORES,)    # a retained (head) axis grows at a fixed contracted size
+        return self.assumes
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered

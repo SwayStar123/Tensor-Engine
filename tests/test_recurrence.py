@@ -375,6 +375,12 @@ def test_erasure_requires_beta_k_squared_bounded():
     assert parameterize(derive_for(_kda_graph(l2=False, erase=False), ADAM), ADAM)["W_k"].init_std == n("-1/2")
 
 
+def test_only_an_erasing_delta_rule_states_path_noncancellation():
+    name = "write/erasure path noncancellation"
+    assert name in {s.name for s in derive_for(_kda_graph(erase=True), ADAM).stated}
+    assert name not in {s.name for s in derive_for(_kda_graph(erase=False), ADAM).stated}
+
+
 def test_derivation_reports_the_stated_assumptions():
     stated = {s.name for s in derive_for(_kda_graph(), ADAM).stated}
     assert {"uncorrelated scores", "effective memory", "first-order change", "scan gradient independence"} <= stated

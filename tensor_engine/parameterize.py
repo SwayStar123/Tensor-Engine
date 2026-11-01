@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .assumptions import PER_TOKEN_POSITIONS, Stated
+from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
@@ -146,6 +146,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
+        decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)
@@ -161,8 +162,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                  and transform.plain_step)
         stated = d.param_stated.get(name, ())
         scheduled = () if extra is None else extra.assumes + per_token
+        decay = (DECAY_EQUILIBRIUM,) if decayed else ()
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated)),
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay)),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
