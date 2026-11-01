@@ -647,15 +647,15 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
 def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     """An unattained Sinkhorn update cannot impose a nondegeneracy lower bound; copy-deviation scaling remains L^-1."""
     from dataclasses import replace
-    from tensor_engine.primitives import sinkhorn
+    from tensor_engine import claims
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
-    attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
-    with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
+    attained = replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")
+    with mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", attained):
         forced = derive_for(conformance_graph(), ADAM)
     assert forced.factors["res"] == Mono.of(depth=-1) and forced.lazy() == {}
 
