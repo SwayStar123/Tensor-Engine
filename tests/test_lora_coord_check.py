@@ -70,6 +70,17 @@ def test_base_dependent_arm_rejects_missing_checkpoint_before_setup(arm):
         run(arm, None, 32, 0, 1, None, None, 1)
 
 
+def test_cli_process_exits_2_on_invalid_arms(tmp_path):
+    out = tmp_path / "results"
+    command = [sys.executable, "-m", "experiments.lora_coord_check", "--arms", "typo", "--out", str(out)]
+
+    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+
+    assert completed.returncode == 2
+    assert "unknown" in completed.stderr
+    assert not out.exists()
+
+
 @pytest.mark.parametrize(("arms", "message"), [("typo", "unknown"), ("full,full", "distinct")])
 def test_cli_rejects_invalid_arms_before_writing(tmp_path, monkeypatch, capsys, arms, message):
     out = tmp_path / "results"

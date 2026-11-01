@@ -164,7 +164,7 @@ def run_case(n: int, depth: int, alpha: float, arm: str, seed: int, steps: int =
     return result
 
 
-def _external_derivation(final_norm: bool, rms_eps: float, init_independent_of_depth: bool):
+def _external_derivation(*, final_norm: bool, rms_eps: float, init_independent_of_depth: bool):
     graph = Graph()
     d_in = graph.dim("in")
     d_model = graph.dim("d_model", width=1)
@@ -197,7 +197,8 @@ def build_external_case(
     init_independent_of_depth: bool = True,
 ) -> tuple[GraphModel, torch.Tensor]:
     """Build the unverified external source's one-step instance on the shipped path."""
-    graph, derivation = _external_derivation(final_norm, rms_eps, init_independent_of_depth)
+    graph, derivation = _external_derivation(
+        final_norm=final_norm, rms_eps=rms_eps, init_independent_of_depth=init_independent_of_depth)
     shape = Shape(
         {"in": 1, "d_model": 1, "d_ff": 1, "out": 1},
         {"width": float(n), "depth": float(depth)},

@@ -7,7 +7,6 @@ are current, the certificates verify in exact arithmetic, perturbed certificates
 is reported undetermined (never forced), the readings agree with the engine's exponents, the not-certified targets and
 their reasons are the expected ones, and (validation, never an input) the coefficients match or lower-bound what the
 executed model does at step 1."""
-import functools
 import math
 import random
 from fractions import Fraction
@@ -19,13 +18,14 @@ import torch.nn.functional as F
 from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
+from tests.cached import cache
 from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
 
 Q = Fraction
 READOUT = {"sigma[W_out]", "sigma[unembed]"}
 
 
-@functools.cache
+@cache
 def _certified(name):
     return certify(SHIPPED[name])
 

@@ -399,6 +399,7 @@ def _case_derivation(build, opt, arguments, options):
 def test_primitive_case(kind, axis, opt, monkeypatch):
     def shared(graph, optimizer, *arguments, **options):
         assert optimizer is _optimizer(opt)
+        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph run built"
         return _case_derivation(case.graph, opt, arguments, tuple(sorted(options.items())))
 
     case = _cases()[kind]
@@ -408,8 +409,7 @@ def test_primitive_case(kind, axis, opt, monkeypatch):
 
 
 def _structure(graph):
-    return repr([(op.kind, op.output.name, op.attrs, [t.name for t in op.inputs]) for op in graph.ops]
-                + [graph.params, graph.dims, graph.stated])
+    return repr(vars(graph))
 
 
 def test_every_case_graph_is_rebuilt_identically():

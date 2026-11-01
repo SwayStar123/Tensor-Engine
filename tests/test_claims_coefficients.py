@@ -19,6 +19,7 @@ import torch.nn.functional as F
 from tensor_engine.claims import AREAS, CLAIMS, FORMAL, act_lower, coefficients
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
+from tests.test_coefficient_certificates import _certified
 from tools.coefficient_certificates import certify, optimizers
 from tools.coefficient_certificates import CERTIFIED, SHIPPED
 
@@ -248,17 +249,9 @@ def test_lean_atoms_and_proofs_are_registered():
 READOUT = {"MlpSgd": "sigma[W_out]", "MlpAdam": "sigma[W_out]", "MlpMuon": "sigma[W_out]",
            "MlpTanhAdam": "sigma[W_out]", "MlpSigmoidMuon": "sigma[W_out]", "DeepTransformerAdam": "sigma[unembed]",
            "MlpSiluSgd": "sigma[W_out]", "MlpGeluAdam": "sigma[W_out]"}
-_CERTS = {}
-
-
-def _cert(name):
-    if name not in _CERTS:
-        _CERTS[name] = certify(SHIPPED[name])
-    return _CERTS[name]
-
 
 def _target(name, target):
-    return next(t for t in _cert(name)[2] if t.target == target)
+    return next(t for t in _certified(name)[2] if t.target == target)
 
 
 @pytest.mark.parametrize("name", list(READOUT))
@@ -269,7 +262,7 @@ def test_readout_targets_are_certified(name):
     assert "gaussian_regression" in t.cites
     assert ("adam_step_lower" in t.cites) == (name in ("DeepTransformerAdam", "MlpGeluAdam"))
     assert ("adam_step_half" in t.cites) == (name in ("MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSigmoidMuon"))
-    cert = _cert(name)[3]
+    cert = _certified(name)[3]
     assert cc.verify(cert) == []
     assert all(lo > 0 for lo, hi in t.intervals)
     # the Lean file carries it
@@ -280,7 +273,7 @@ def test_readout_targets_are_certified(name):
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_lean_certificate_files_carry_the_readout_targets(name):
     """The generated Lean file of each derivation is the emitter's current output (readout targets included)."""
-    description, _, tgts, cert = _cert(name)
+    description, _, tgts, cert = _certified(name)
     path = cc.CERT_DIR / f"{name}.lean"
     assert path.read_text(encoding="utf-8") == cc.render_lean_file(name, description, tgts, cert)
 
@@ -320,7 +313,7 @@ def test_adam_readout_through_gelu_is_certified_for_a_small_base_lr():
     assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
     assert len(t.entries) >= 2 and all(lo > 0 for lo, hi in t.intervals)
     assert "adam_step_lower" in t.cites and "smooth_shift_lower" in t.cites
-    _, _, targets, certificate = _cert(name)
+    _, _, targets, certificate = _certified(name)
     eta_box = certificate.box["eta"]
     assert eta_box == (Q(1, 10 ** 4), Q(1, 4))
     for target in targets:
@@ -409,7 +402,7 @@ def test_smooth_readout_bracket_uses_lower_nonexact_gaussian_moment(monkeypatch)
 
 
 def test_depth_limit_only_transformer_update_is_not_certified():
-    targets = {t.target: t for t in _cert("DeepTransformerAdam")[2]}
+    targets = {t.target: t for t in _certified("DeepTransformerAdam")[2]}
     target = targets["mu[W_o]"]
     assert not target.certified
     assert "Adam pairing bracket is not positive" in target.reason
@@ -493,7 +486,7 @@ def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ACTIVATIONS
     from tensor_engine.torch_optim import EngineOptimizer
-    _, d, tgts, cert = _cert(name)
+    _, d, tgts, cert = _certified(name)
     optimizer = optimizers()[name]
     target = READOUT[name]
     t = next(t for t in tgts if t.target == target)

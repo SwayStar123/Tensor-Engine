@@ -19,6 +19,7 @@ SCALE = TrainingScale(Mono.of(tokens=-1), Mono(), axis_ranges=(("batch", 16, 64)
 QUANTITIES = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
+# keyed on the optimizer's identity: a freshly built optimizer misses
 @copied
 def _default_rules(optimizer):
     return parameterize(derive_for(deep_transformer(), optimizer), optimizer)
@@ -151,8 +152,8 @@ def test_adafactor_box_constants():
 
 
 def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():
-    fresh = {optimizer.name: repr(_rules(optimizer, deep_transformer())) for optimizer in (ADAM, ADAMUON)}
-    assert fresh["adam"] != fresh["adamuon"]
-    for optimizer in (ADAM, ADAMUON, ADAM):
+    fresh = {optimizer.name: repr(_rules(optimizer, deep_transformer())) for optimizer in (ADAM, ADAMUON, ADAM_MINI)}
+    assert len(set(fresh.values())) == len(fresh)
+    for optimizer in (ADAM, ADAMUON, ADAM_MINI, ADAM):
         assert repr(_default_rules(optimizer)) == fresh[optimizer.name]
     assert _default_rules(ADAM) is not _default_rules(ADAM)

@@ -433,7 +433,10 @@ SQRT_TWO_PI = (Fraction(2506628274631, 10 ** 12), Fraction(2506628274632, 10 ** 
 
 @functools.cache
 def _cdf_coef(k: int) -> Fraction:
-    return Fraction(1) if k == 0 else -_cdf_coef(k - 1) / (2 * k)
+    coef = Fraction(1)
+    for j in range(1, k + 1):
+        coef = -coef / (2 * j)
+    return coef
 
 
 @functools.lru_cache(maxsize=4096)

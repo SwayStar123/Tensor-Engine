@@ -45,12 +45,15 @@ def _share_derivations():
 
 def _observed(graph, derivation):
     return repr((derivation.issues, derivation.forward, derivation.delta, derivation.grad, derivation.stated,
-                 derivation.params, derivation.scales, derivation.factors, [op.output.name for op in graph.ops]))
+                 derivation.params, derivation.scales, derivation.factors, derivation.assumptions, [op.output.name for op in graph.ops]))
 
 
 @pytest.mark.parametrize("fresh, args, others", [
-    (_derive_gained, (0.5,), [(0.75,)]),
-    (_derive_external, (False, 0.1, True), [(True, 0.1, True), (False, 0.2, True), (False, 0.1, False)]),
+    (_derive_gained, {"alpha": 0.5}, [{"alpha": 0.75}]),
+    (_derive_external, {"final_norm": False, "rms_eps": 0.1, "init_independent_of_depth": True},
+     [{"final_norm": True, "rms_eps": 0.1, "init_independent_of_depth": True},
+      {"final_norm": False, "rms_eps": 0.2, "init_independent_of_depth": True},
+      {"final_norm": False, "rms_eps": 0.1, "init_independent_of_depth": False}]),
 ])
 def test_shared_derivations_equal_fresh_ones_and_follow_every_argument(fresh, args, others):
     calls = []
@@ -58,15 +61,15 @@ def test_shared_derivations_equal_fresh_ones_and_follow_every_argument(fresh, ar
     @copied
     @functools.wraps(fresh)
     def shared(**bound):
-        calls.append(tuple(bound.values()))
+        calls.append(bound)
         return fresh(**bound)
 
-    first, second = shared(*args), shared(*args)
+    first, second = shared(**args), shared(**args)
     assert calls == [args]
     assert first[0] is not second[0] and first[1] is not second[1]
-    assert _observed(*first) == _observed(*second) == _observed(*fresh(*args))
+    assert _observed(*first) == _observed(*second) == _observed(*fresh(**args))
     for other in others:
-        shared(*other)
+        shared(**other)
     assert calls == [args, *others]
 
 
