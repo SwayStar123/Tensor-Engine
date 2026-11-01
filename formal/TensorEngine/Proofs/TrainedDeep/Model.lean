@@ -1,9 +1,9 @@
 /- Kernel computations for the pre-norm relu-MLP stack (`Rules/PreNormStack.lean`). The direct residual-delta checks
-   below hold the forward inputs fixed and vary only the structural propagated-change policy. Lean core only (no
-   Mathlib): kernel evaluation, no `native_decide`. -/
+   below hold the forward inputs fixed and vary only the structural propagated-change policy. Kernel evaluation, no
+   `native_decide`. -/
+import TensorEngine.Proofs.RuleCheck.SweepConv
 import TensorEngine.Proofs.TrainedDeep.ModelBasic
 import TensorEngine.Proofs.TrainedDeep.ModelRule
-import TensorEngine.Rules.Sweep
 
 namespace TensorEngine.Rules.PreNorm
 
@@ -18,6 +18,13 @@ theorem evaluate_half_eq :
     evaluateStreams true (opsHalf "independent") (inputVals 1) MAX_STREAM_ITERATIONS [] 0
       = some (valsHalf, [("stream", some one)], true, 2) := by
   decide +kernel
+
+/-- The evaluations the differential test checks (`sweep_builtin prenorm_stack_adam` / `prenorm_stack_half_adam`). -/
+theorem evaluates : EvaluatesTo 1 ops vals :=
+  evaluatesTo_of_run (S := [("stream", some Exp.one)]) (k := 2) (by decide +kernel)
+
+theorem evaluates_half : EvaluatesTo 1 opsHalf valsHalf :=
+  evaluatesTo_of_run (S := [("stream", some Exp.one)]) (k := 2) (by decide +kernel)
 
 /-- alpha = 1: the coherent prop reading gives the same evaluation. -/
 theorem evaluate_aligned_eq :

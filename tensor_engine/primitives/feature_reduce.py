@@ -16,7 +16,8 @@ from .base import Primitive, passes
 INDEPENDENT_COORDINATES = Stated(
     "feature-reduction coordinate independence",
     "the coordinates entering a fixed feature reduction are pairwise uncorrelated at initialization; trained "
-    "changes may align and therefore add coherently")
+    "changes may align and therefore add coherently",
+    consequence=("equicorrelated_sum",))
 
 
 def linear_reduction_forward(x, size, factor):

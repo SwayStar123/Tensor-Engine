@@ -8,7 +8,8 @@ import numpy as np
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
-from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
+from ..claims import (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
+                      KEY_POSITION_NULL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
@@ -24,17 +25,12 @@ INDEPENDENT_ROWS = Stated(
 
 class Contract(Primitive):
     kind = "contract"
-    assumes = (Stated("gradient independence",
-                      "a contraction's score gradient dS is independent of its operands' noise, and their common part "
-                      "is repeated content (the init reading's beta); keys and values from one width-D input add "
-                      "T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under "
-                      "gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps "
-                      "understated"),)
     output_factor = True
     bilinear_score = True
 
+    # its change: `rules._product_delta` (claims.MUL_DELTA)
     claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
-              "CONTRACT_BACKWARD_QUERIES")                # its change: `rules._product_delta` (claims.MUL_DELTA)
+              "CONTRACT_BACKWARD_QUERIES", "KEY_POSITION_NULL")
 
     builders = ("contract",)
 
@@ -107,7 +103,8 @@ class Contract(Primitive):
     def invariance(self, op, out, copies):
         # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
         # along the keys (operand 1 is the keys', as in `backward`)
-        return [passes(out), passes(out) | ({POSITION} if KEYS in out else set())]
+        shifted = KEYS in out and "contract_key_shift" in KEY_POSITION_NULL.facts
+        return [passes(out), passes(out) | ({POSITION} if shifted else set())]
 
     def forward_zero(self, op, z, pz):
         return z[0] or z[1]

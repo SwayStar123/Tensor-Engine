@@ -237,7 +237,7 @@ POLAR_BAND = inspect.signature(spectrum_status).parameters["polar_band"].default
 
 def _newton_schulz_rows(fan_out, fan_in, rank):
     """Muon's executed first step on a rank-``rank`` Gaussian (fan_out, fan_in) gradient: its rows' squared norms, and
-    whether the counted singular values pass the saturated branch (`ORTHOGONAL_SATURATED_BRANCH`)."""
+    whether the counted singular values pass the saturated branch (`orthogonal_saturated_branch`)."""
     gen = torch.Generator().manual_seed(0)
     g = torch.randn(fan_out, rank, generator=gen, dtype=torch.float64) @ torch.randn(rank, fan_in, generator=gen,
                                                                                      dtype=torch.float64)

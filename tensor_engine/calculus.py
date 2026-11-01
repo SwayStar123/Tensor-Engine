@@ -30,9 +30,9 @@ from typing import TYPE_CHECKING, Callable
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
-                     KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
-                     ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
-                     SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
+                     KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, NEWTON_SCHULZ_BAND,
+                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING,
+                     ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -78,6 +78,12 @@ class Optimizer:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
         to a quantity ~ g^p (None: no damping)."""
         raise NotImplementedError
+
+    def step_gradient(self, r) -> Mono:
+        """The gradient entry scale ``r``'s step is sized by: an update that grows with the gradient (``noise_powers``
+        degree above 0, SGD) by the largest of the run (`ParamResult.grad_peak`), a normalised one by the training
+        scale."""
+        return r.grad_peak if self.noise_powers(r.param, r.geometry)[0] > 0 else r.grad
 
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
@@ -1001,12 +1007,16 @@ class Elementwise(Transform):
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
-    "sets the effective rank by its decay (findings 2026-10-02).")
+    "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
+    "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
+    "proved for calculus.Rotated.",
+    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"))
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A full-rank gradient block's Frobenius norm is spread evenly over its r = min(b_in, b_out) singular values "
     "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
-    "decaying gradient spectrum breaks it like Muon's flat spectrum.")
+    "decaying gradient spectrum breaks it like Muon's flat spectrum.",
+    consequence=("flat_singular_value",))
 
 POST_FILTER_NORMALISATION_MEMORY = Stated(
     "post-filter normalisation memory class",
@@ -1051,15 +1061,22 @@ class Momentum(Choice):
         return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
 
 
-_NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
-_NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
-ORTHOGONAL_SATURATED_BRANCH = Stated(
-    "orthogonal saturated Newton-Schulz branch",
-    "Fixed-K Muon uses the polar-like width rule only when every counted singular direction passes the criterion of "
-    f"newton_schulz.spectrum_status (stated at eps = 0; linear crossover a^-K={_NS_LINEAR_CROSSOVER:.6g}) at its damped "
-    "value s_j / (||M||_F + eps): for a flat rank-r spectrum r << a^(2K) v0^2 (v0: `damped normalisation floor`), "
-    f"a^(2K)={_NS_LINEAR_GAIN ** 2:.6g}. An MP model describes the bulk crossover but does not certify the minimum "
-    "singular value.")
+def orthogonal_saturated_branch() -> Stated:
+    """The saturated-branch assumption, its numbers read from claim `newton_schulz_band`."""
+    delta, lo, hi, growth = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "growth"))
+    crossover = NEWTON_SCHULZ[0] ** -NEWTON_SCHULZ_STEPS
+    return Stated(
+        "orthogonal saturated Newton-Schulz branch",
+        f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
+        f"singular directions, assuming a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
+        f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
+        f"below the band: the linear crossover is a^-K = {crossover:.3g}). It fails past a width-independent rank "
+        "window: a flat rank-r spectrum (t = v0 / sqrt(r), v0: `damped normalisation floor`) is in the branch for "
+        f"r <= v0^2 delta^-2 only (r <= delta^-2 = {math.floor(delta ** -2)} when eps << ||M||_F), and a square "
+        "Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64).",
+        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"))
+
+
 UNCERTIFIED_INPUT_CAPTURE = Stated(
     "uncertified input capture",
     "kappa_in = H_U / tr(C_in) = Theta(1) for the executed update U (scale divided out) and its input second moment "
@@ -1126,7 +1143,7 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+        common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
         return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
@@ -1440,7 +1457,7 @@ class Rotated(Transform):
         if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
             return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
         derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-        if self.left and self.right and self._spreads == (0, 0):  # rank one: one nonzero rotated coordinate
+        if self._own_eigenbases:                                  # rank one: one nonzero rotated coordinate
             return derived + (DAMPING_ABOVE_ROUNDOFF,)
         return derived
 
@@ -1467,10 +1484,18 @@ class Rotated(Transform):
         return Fraction(s[0]), Fraction(s[1])
 
     @property
+    def _own_eigenbases(self) -> bool:
+        """Both sides rotated into the gradient's own eigenbases (spread 0)."""
+        return self.left and self.right and self._spreads == (0, 0)
+
+    @property
     def structure(self):
-        if self.left and self.right and self._spreads == (0, 0):
-            return Structure.FLAT if self.rank == "full" else Structure.ALIGNED   # rank one: Q(G) = unit delta x^T
-        return Structure.SIGN
+        if self._own_eigenbases and self.rank == "full":
+            return Structure.FLAT
+        # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE, unblocked: a blocked step is not proved unit)
+        unit_rank_one = (self._own_eigenbases and self.block is None
+                         and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts)
+        return Structure.ALIGNED if unit_rank_one else Structure.SIGN
 
     def _sides(self, fi, fo) -> dict:
         """Fans each rotated side collects into one coordinate (spread s: fan^(1-s), an assumption; unrotated: 1)."""
@@ -1488,8 +1513,6 @@ class Rotated(Transform):
         b_in, b_out = _blocks(self.block, fi, fo)
         if self.rank == "full" and self.left and self.right:     # = U V^T: entries 1/sqrt(max(b_in, b_out))
             return _spectral_entry(ONE, b_in.min(b_out), b_in, b_out)
-        if self.left and self.right and self._spreads == (0, 0):  # rank one: Q(G) = u v^T, unit u, v
-            return _spectral_entry(ONE, ONE, b_in, b_out)         # (claims.ROTATED_RANK_ONE)
         return -self._rotated(fi, fo)
 
     def eps(self, g, fi, fo):
@@ -1835,13 +1858,11 @@ class Chain(Optimizer):
         return alpha + (r.grad if grad is None else grad), r.geometry.read_fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
-        above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
-        the update the rules ask for; a normalised step does not depend on it. A weight-relative step's entry is per
-        unit of the stored weight's scale, which is subtracted too (`_weight_scale`; undetermined without one)."""
+        """lr = stored update - entry(gradient), the gradient the step is sized by (`step_gradient`), so that no step is
+        larger than the update the rules ask for. A weight-relative step's entry is per unit of the stored weight's
+        scale, which is subtracted too (`_weight_scale`; undetermined without one)."""
         transform = self._for(r.param, r.geometry)
-        degree = self.noise_powers(r.param, r.geometry)[0]
-        lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree > 0 else None))
+        lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, self.step_gradient(r)))
         if not transform.weight_relative:
             return lr
         from .sde import Undetermined

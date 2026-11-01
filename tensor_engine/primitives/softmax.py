@@ -8,6 +8,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Stated
+from ..claims import KEY_POSITION_NULL
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -16,6 +17,7 @@ from .base import (KEYS, Primitive, UnsupportedFirstStepError, count_attrs, fini
                    require_square_first_step, visible_keys)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
+_SHIFT_FACTS = {"causal": "causal_softmax_shift_invariant", "none": "softmax_shift_invariant"}  # KEY_POSITION_NULL's
 VISIBLE = Need(Attr("keys"), "attrs[keys]")
 
 
@@ -65,7 +67,7 @@ class Softmax(Primitive):
         # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
         # gives O(v)
         backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
@@ -88,7 +90,10 @@ class Softmax(Primitive):
         return ()                           # weights over positions, not the scores' coordinates
 
     def invariance(self, op, out, copies):
-        return [passes(out) | {KEYS}]       # softmax(s + c) = softmax(s) for any c constant along the keys
+        # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
+        # without a proved fact gets none)
+        shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
+        return [passes(out) | ({KEYS} if shifts else set())]
 
     def forward_zero(self, op, z, pz):
         return False                        # weights summing to 1

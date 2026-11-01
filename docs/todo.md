@@ -352,9 +352,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
-          gains; a model with a separate gain channel (the engine's gain
-          graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
-          channel, so the engine's per-channel table is not what is bounded);
+          gains; a model with a separate gain channel (P0.8.4);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
@@ -453,12 +451,34 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - which hypotheses could fail at Gaussian init;
       - whether the witness is nondegenerate.
    4. **Formalization map follow-ups** (the map is done 2026-10-04: `docs/formalization_map.md`, `tools/formalization_map.py`,
-      regenerate after formal changes, ~20 min; `docs/done.md`). (a) done (`docs/done.md`).
+      regenerate after formal changes, ~20 min; `docs/done.md`). (a), (b) done (`docs/done.md`).
       Open, from the map:
-      - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
-        through the rule model;
       - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
-        `docs/formalization.md`.
+        `docs/formalization.md`. Until then the differential test compares residual / depth_push / hyper_residual
+        against a patched engine reading (`_lean_reading`) that under-reads PROP_GROWN: the trained theorems bound
+        exponents at most the engine's (sound), but an upward drift of the engine's reading is not caught;
+      - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) conclude uniform
+        constants, and `Deep.ops` (`deep_transformer()`: heads ∝ width, fixed head_dim, score factor 1, QK-norm, α = 1)
+        is not their `PNTf` (fixed H, head size ∝ width, score n^-1, plain or QK-norm; α = ½ for the second). Missing:
+        ops lists + differential builtins + `evaluates` lemmas for `deep_transformer(scale_heads=False)` (both qk_norm,
+        α = 1 and imposed ½; engine stream (1, -, -, 1)), and a ChangeQ of the stream (sup over sublayers, tokens,
+        bounded inputs on `PTEvent`; α = ½ with its own-sum / prefix antecedents for every N) for `stream`, `res_*`;
+      - `provenance.backward_regimes` gives an op's backward regimes to the parameters upstream of all its inputs, not
+        per input (Mix's values path carries the weights' coefficient-gradient regime): conservative; exact needs the
+        claims each input's gradient reads, i.e. per-input rule evaluation;
+      - LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
+        `positivity.rms_norm_backward_lower_init`; positivity area);
+      - `coefficient_certificates.NS_DELTA` (7/2500) still uses the older Newton-Schulz band; `newton_schulz_band` now
+        proves delta = 1/500;
+      - the gain theorems (`prenorm_gain_*`) bound the ABSORBED network (ln, ln_f without the gain; the gain folded into
+        W_a, W_out) by `PreNorm.vals` / `valsHalf`. The engine's gain-graph table (Adam and Muon) dominates these
+        entrywise, strictly only at ln / ln_f shared and W_a / act / W_out local (none -> 1 at alpha = 1; ln, W_a, act
+        -> L^-1/2 at alpha = 1/2), tested (`test_gain_graph_dominates_the_bounded_exponents`). Not proved: the gain
+        network's own channels there (g * u, the gain's change in W_a's local channel). Needs a gain-norm op in `Rules/`
+        and a model with the gain's change in the norm's shared channel;
+      - `DEPTH_COHERENCE` is stated at alpha = 1 although the tied reading gives the same values there
+        (`evaluate_aligned_eq`); `GROWN_MAP_ATTAINMENT` has no proof (`forced_response_exact` shows only that some
+        forcing attains the bound).
    5. **P0.8.5 completed; see `done.md`.**
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
@@ -663,6 +683,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     Structural role keys and trainable multiplicative factor groups are exported (done); shared-output
     groups, MLA's one-to-many conversion policy and numeric path constants remain open; role keys do not tell heads
     from experts axes of equal exponent, and `s` vs `o` axes follow the user's declared base-size scalings.
+    `derive_for` raises `KeyError` in `solve._at_returned_rules` when every path from a trainable parameter to the loss
+    is cut (a `stop_gradient` before a routed graph's experts; on master too): reject with a reason or report it dead.
     1. **Graph equals model.** The default trace-time differential check, ordinary feature slices, indexed parameter
        views, and axis-preserving parameter layouts are supported. Open: structural lineage through parameter
        reshapes/flattening that merge or split non-singleton axes; these views currently reject at matrix use. Also

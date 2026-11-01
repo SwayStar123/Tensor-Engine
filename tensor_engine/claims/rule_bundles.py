@@ -17,14 +17,17 @@ from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Independence.Basic",
+                                 "TensorEngine.Proofs.RuleBundles.AttendSpread",
                                  "TensorEngine.Proofs.HDepth.ForcedResponse")
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their
-# scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles, and the
-# NON-VACUITY witnesses (`WitAttend`, `WitResidual`, `WitAttnNet`, `WitDeepNet`): explicit instances on growing rays of
-# `AttendReal`, `ResidualReal` and of every hypothesis of `attn_plain_adam_bounds_derived` /
-# `deep_adam_bounds_derived(_orth)` (`attn_witness_bounds`, `deep_witness_bounds` apply the theorems to them)
+# scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles (each also states
+# the evaluator's run `EvaluatesTo`: their bounds are stated at exactly the evaluator's values), and the
+# NON-VACUITY witnesses (`WitAttend`, `WitResidual`, `WitAttnNet`, `WitDeepNet`, `WitAttendSpread`, `WitLastMatrix`):
+# explicit instances on growing rays of `AttendReal`, `ResidualReal` and of every hypothesis of
+# `attn_plain_adam_bounds_derived` / `deep_adam_bounds_derived(_orth)` (`attn_witness_bounds`, `deep_witness_bounds`
+# apply the theorems to them)
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.depthSum_coherent",
     "Rules.Bundles.hDsum_coherent",
@@ -46,6 +49,15 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.rsWitness_claims",
     "Rules.Bundles.attn_witness_bounds",
     "Rules.Bundles.deep_witness_bounds",
+    # the same rays for the primitive-hypothesis constructors: moving spread weights with a value change on their most
+    # peaked draws (p2's true constant above 1, the value change not concentrated), a nonzero propagated change through
+    # the last matrices
+    "Rules.Bundles.asWitness_claims",
+    "Rules.Bundles.asWitness_p2_gt",
+    "Rules.Bundles.asDV_moments",
+    "Rules.Bundles.rlWitness_claims",
+    "Rules.Bundles.rl_stream",
+    "Rules.Bundles.rl_dstream",
 )
 
 _SEMANTICS = ("Semantics: for every N, a probability space Omega N; a tensor's quantity is its expected mean square "
@@ -119,7 +131,8 @@ ATTEND_RANDOM_WEIGHTS = Claim(
 ATTEND_LINEAR_VALUES = Claim(
     name="attend_linear_values",
     used_by=("`AttendClaims` (the values' forward hypotheses `hV2`, `hind`, `hdiag` and the covariance behind `hoff` / "
-             "`hcommon`); claims.LINEAR_INIT_FORWARD for the value projection of attention"),
+             "`hcommon`), composed in `attend_claims_spread`; claims.LINEAR_INIT_FORWARD for the value projection of "
+             "attention"),
     statement=("The attention's values as the executed linear map of FIXED token vectors: V_kj = `Ops.linear` kv W z_k at "
                "feature j, the entries of W in L^2 with each row's entries orthogonal (E W_jc W_jc' = 0, c != c') and of "
                "second moment sd^2 (the hypotheses of claims.LINEAR_INIT_FORWARD), the tokens with a common squared "
@@ -152,8 +165,8 @@ ATTEND_LINEAR_VALUES = Claim(
 
 ATTEND_SPREAD_PRODUCT = Claim(
     name="attend_spread_product",
-    used_by=("`AttendClaims` (the weights' product bound `p2`) under the rule's spread-attention assumption; "
-             "claims.SOFTMAX_UNIFORM_INIT"),
+    used_by=("`AttendClaims` (the weights' product bound `p2`) under the rule's spread-attention assumption, composed "
+             "in `attend_claims_spread`; claims.SOFTMAX_UNIFORM_INIT"),
     statement=("The causal softmax row as executed (`Ops.causalSoftmaxRow`) is a probability row for ANY scores "
                "(every entry >= 0, the row sums to 1). If the attended scores differ by at most 2M for every draw "
                "(spread attention: the claim `softmax_uniform_init`'s hypothesis, M fixed along the ray) and "
@@ -203,11 +216,11 @@ ATTEND_CLAIMS_REAL = Claim(
                "every channel: for every draw (`attend_coherent_bound`, the aligned gain G = T^2) "
                "ms(dZ) <= 3 T^2 (ms(dP) avgMs(V) + ms(P) avgMs(dV) + ms(dP) avgMs(dV)), then the expectation of each "
                "product of two random mean squares by `ProdBound`: E[X Y] <= K_i E X E Y (hypotheses p1-p3: "
-               "independence gives K = 1; `attend_spread_product` would give p2 under spread attention but is a "
-               "separate theorem that is NOT wired into `AttendReal`, whose p2 is a hypothesis; a concentrated "
-               "mean square gives its constant); the result is chq qz c <= K G (chq qw c qv.1 + qw.1 chq qv c + "
-               "chq qw c chq qv c). The bundle's aligned gain exponent ag equals keys. Not covered / assumed: value "
-               "independence (the forward is NOT a worst case: coherent values give Theta(E avgMs V); this is "
+               "independence gives K = 1; a concentrated mean square gives its constant; under spread softmax "
+               "weights p2 is proved, see `attend_claims_spread`); the result is chq qz c <= K G (chq qw c qv.1 + "
+               "qw.1 chq qv c + chq qw c chq qv c). The bundle's aligned gain exponent ag equals keys. "
+               "Not covered / assumed: value independence (the forward is NOT a worst case: coherent values give "
+               "Theta(E avgMs V); this is "
                "round-3 finding 1, spread attention for the keys reading), independence of P and V (at init with "
                "fixed tokens (W_q, W_k) are independent of W_v; in a trained network both depend on all weights), "
                "the product bounds for the changes (the gradient-independence assumption fails for a network "
@@ -218,6 +231,58 @@ ATTEND_CLAIMS_REAL = Claim(
     [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d : ℝ → ℕ}
     (R : Rules.Bundles.AttendReal A r keys eff ag Ω T d),
   Rules.AttendClaims A r R.D.qP R.D.qV R.D.qZ keys eff ag
+""",
+)
+
+ATTEND_CLAIMS_SPREAD = Claim(
+    name="attend_claims_spread",
+    used_by=("`attn_plain_adam_bounds` / `deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on "
+             "every draw (qk-norm with a bounded score scale, or zero-init queries) and the tokens are fixed, "
+             "assumptions.SPREAD_ATTENTION in pointwise form discharging p2; not `attn_plain`'s Gaussian W_q, W_k "
+             "without qk-norm over a random embedding"),
+    statement=(_SEMANTICS + " As `attend_claims_real` (one query row, `Rules.Bundles.AttendData`, T keys of order "
+               "N^keys, d >= 1), with primitive hypotheses in place of fields of `AttendReal` (built by "
+               "`Rules.Bundles.AttendReal.ofSpreadLinear`): P the executed causal softmax row at a query q of "
+               "measurable scores s, spread on every draw (attended scores within 2M, M fixed; T <= c (q + 1)); "
+               "V_kj = `Ops.linear` kv W z_k of FIXED tokens of common squared norm zz, W's rows of L^2 orthogonal "
+               "entries of second moment sd^2, s independent of W; the token-Gram condition max(gramMass, 0) N^eff "
+               "<= Km zz (gramMass = sum_{k != k'} E[P_k P_k'] <z_k, z_k'>); dV in L^2; p1, p3 as in `AttendReal`. "
+               "Replaced fields: hP0, hP1, hPm and p2 (`attend_spread_product`, K2 = e^(4M) |c|, no independence); "
+               "hV2, hind, hdiag, hoff, hcommon (`attend_linear_values`). At a Gaussian init with fixed tokens the W_v "
+               "hypotheses hold; fails: for unbounded (raw Gaussian) scores, tokens sharing a Theta(1) common "
+               "component, and in training (tokens and scores depend on W_v, p1 / p3 rest on gradient independence; "
+               "see `attend_spread_product`, `attend_linear_values`). Witness: `asWitness_claims` (T = ceil(N) + 1 "
+               "Rademacher scores, tokens with a T^-1/2 common component, the weights' change 0 in channel 0 so "
+               "the change there rests on p2 alone, dV a common shift of mean avgMs 1 carried by the draws of maximal "
+               "ms(P)): there E[ms(P) avgMs(dV)] > E ms(P) E avgMs(dV) (`asWitness_p2_gt`) and avgMs(dV) reaches 2^T "
+               "(`asDV_moments`), so neither independence (K = 1) nor a concentrated dV (K >= 2^T) gives p2; "
+               "it does not exercise a dV varying over the keys, a dV from a training step, or p1 / p3 under "
+               "dependence."),
+    terms=(),
+    lean_identity="""
+∀ {A : Finset String} {r : String → ℝ} {keys eff ag : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
+    [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d n : ℝ → ℕ} (D : Rules.Bundles.AttendData Ω T d),
+  ag = keys → Rules.SizeTheta A r T keys → (∀ N : ℝ, 1 ≤ N → 0 < d N) →
+  ∀ (q : ∀ N, Fin (T N)) (s : ∀ N, Ω N → Fin (T N) → ℝ) (M c : ℝ),
+  (∀ N ω, D.P N ω = Ops.causalSoftmaxRow (q N) (s N ω)) → (∀ N, AEMeasurable (s N) volume) →
+  (∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M) →
+  (∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) →
+  ∀ (kv sd2 zz : ℝ → ℝ) (z : ∀ N, Fin (T N) → Fin (n N) → ℝ) (W : ∀ N, Ω N → Fin (d N) → Fin (n N) → ℝ),
+  (∀ N ω k j, D.V N ω k j = Ops.linear (kv N) (W N ω) (z N k) j) →
+  (∀ N j c, MemLp (fun ω => W N ω j c) 2) →
+  (∀ N j c c', c ≠ c' → ∫ ω, W N ω j c * W N ω j c' = 0) →
+  (∀ N j c, ∫ ω, (W N ω j c) ^ 2 = sd2 N) →
+  (∀ N k, ∑ c, z N k c ^ 2 = zz N) →
+  (∀ N, IndepFun (s N) (W N)) →
+  ∀ Km : ℝ, (∀ N : ℝ, 1 ≤ N →
+    max (Rules.Bundles.gramMass (D.P N) (z N)) 0 * N ^ Rules.Exp.val A r eff ≤ Km * zz N) →
+  (∀ c N k j, MemLp (fun ω => D.DV c N ω k j) 2) →
+  ∀ K1 K3 : ℝ,
+  (∀ c N, Rules.Bundles.ProdBound (fun ω => Ops.meanSquare (T N) (D.DP c N ω))
+    (fun ω => Rules.Bundles.avgMs (D.V N ω)) K1) →
+  (∀ c N, Rules.Bundles.ProdBound (fun ω => Ops.meanSquare (T N) (D.DP c N ω))
+    (fun ω => Rules.Bundles.avgMs (D.DV c N ω)) K3) →
+  Rules.AttendClaims A r D.qP D.qV D.qZ keys eff ag
 """,
 )
 
@@ -311,7 +376,8 @@ FORCED_RESPONSE_NEAR_IDENTITY = Claim(
 RESIDUAL_BRANCH_ORTHOGONAL = Claim(
     name="residual_branch_orthogonal",
     used_by=("`ResidualClaims` (its orthogonality hypotheses: branch vs start, branch vs earlier branch, propagated "
-             "change vs earlier change); claims.RESIDUAL_FORWARD's remark on branches ending in a random matrix"),
+             "change vs earlier change), composed in `residual_claims_last_matrix`; claims.RESIDUAL_FORWARD's remark "
+             "on branches ending in a random matrix"),
     statement=("A branch whose last op is a random matrix, b_i = (sum_c W_ic w_c) kf, with the entries of W in L^2 and "
                "mean zero and the matrix W INDEPENDENT of the pair (a, w) (`IndepFun` of W and the pair of "
                "vectors), a and w with L^2 entries: E cross(a, b) = 0 exactly, where cross(u, w) = "
@@ -377,7 +443,8 @@ RESIDUAL_CLAIMS_REAL = Claim(
                "`deep_witness_bounds`): the multiplier's square of scale k; every entry in L^2; Dsum_c >= 0 "
                "(`hDnn`); FORWARD: the branches orthogonal to the start and to each other "
                "(`residual_stack_forward_real`; these hold when each branch's last matrix is independent of "
-               "everything earlier, `residual_branch_orthogonal`); DEPTH SUMS per channel c: "
+               "everything earlier, `residual_branch_orthogonal`, composed in `residual_claims_last_matrix`); "
+               "DEPTH SUMS per channel c: "
                "E ms(sum_l DB_c,l) <= Dsum_c * (average E ms DB_c,l) with Dsum_c of the scale of the engine's "
                "depth sum ods_c (`hDups`): proved unconditionally for the coherent reading Dsum = L^2 "
                "(`hDsum_coherent`: the engine's shared / local reading), for orthogonal changes Dsum = L "
@@ -409,12 +476,48 @@ RESIDUAL_CLAIMS_REAL = Claim(
 """,
 )
 
+RESIDUAL_CLAIMS_LAST_MATRIX = Claim(
+    name="residual_claims_last_matrix",
+    used_by=("`deep_adam_bounds`: the per-op bundle `ResidualClaims` with the engine's depth readings (`Deep.ods`, "
+             "the residual rule's `sum_gains`) from blocks ending in a random matrix"),
+    statement=(_SEMANTICS + " As `residual_claims_real` (`Rules.Bundles.ResData`, L blocks of order N^depth), for ANY "
+               "multiplier scale k and the depth readings `Deep.ods` (shared / local coherent L^2, prop orthogonal "
+               "L), when every block ends in a random matrix (built by `Rules.Bundles.ResidualBase.ofLastMatrix`, "
+               "`ResidualBase.toDeep`): B_l,i = sum_c W_l,ic w_l,c and the prop change dB_l,i = sum_c W_l,ic dw_l,c, "
+               "W_l's entries in L^2 of mean zero, W_l independent of (X, w_l), (B_l', w_l) and (dB_l', dw_l) for "
+               "l' < l, every entry in L^2. Replaced fields: horthX, horthB and the prop channel's depth sum "
+               "(`residual_branch_orthogonal`); the coherent channels need none (`hDsum_coherent`). At a Gaussian "
+               "init every hypothesis holds; fails: the prop independence under backpropagation, where an earlier "
+               "block's update is a gradient through W_l (see `residual_branch_orthogonal`; then "
+               "`residual_claims_real` with the coherent reading). Witness: `rlWitness_claims` (width 1, "
+               "k = N^-1: block l reads the residual stream w_l = 1 + k sum_{l'<l} B_l' (`rl_stream`) and the "
+               "change dw_l = k sum_{l'<l} dB_l' + a fresh coin (`rl_dstream`), so earlier branches are dependent "
+               "and only W_l's independence kills the cross terms; a nonzero propagated change)."),
+    terms=(),
+    lean_identity="""
+∀ {A : Finset String} {r : String → ℝ} {k : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
+    [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb m : ℝ → ℕ} (D : Rules.Bundles.ResData Ω n Lb),
+  Rules.SizeTheta A r Lb (Rules.Deep.depth 1) → Rules.Upper A r (fun N => D.kf N ^ 2) k →
+  (∀ N i, MemLp (fun ω => D.X N ω i) 2) → (∀ N l i, MemLp (fun ω => D.B N l ω i) 2) →
+  (∀ c N i, MemLp (fun ω => D.DX c N ω i) 2) → (∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2) →
+  ∀ (W : ∀ N, Fin (Lb N) → Ω N → Fin (n N) → Fin (m N) → ℝ) (w dw : ∀ N, Fin (Lb N) → Ω N → Fin (m N) → ℝ),
+  (∀ N l ω i, D.B N l ω i = ∑ c, W N l ω i c * w N l ω c) →
+  (∀ N l ω i, D.DB 2 N l ω i = ∑ c, W N l ω i c * dw N l ω c) →
+  (∀ N l i c, MemLp (fun ω => W N l ω i c) 2) → (∀ N l c, MemLp (fun ω => w N l ω c) 2) →
+  (∀ N l c, MemLp (fun ω => dw N l ω c) 2) → (∀ N l i c, ∫ ω, W N l ω i c = 0) →
+  (∀ N l, IndepFun (W N l) (fun ω => (D.X N ω, w N l ω))) →
+  (∀ N l l', l' < l → IndepFun (W N l) (fun ω => (D.B N l' ω, w N l ω))) →
+  (∀ N l l', l' < l → IndepFun (W N l) (fun ω => (D.DB 2 N l' ω, dw N l ω))) →
+  Rules.ResidualClaims A r D.qx D.qb D.qz k (Rules.Deep.depth 1) Rules.Deep.ods
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_LINEAR_VALUES,
-                             ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
+                             ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL, ATTEND_CLAIMS_SPREAD,
                              RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_EXACT, FORCED_RESPONSE_NEAR_IDENTITY,
                              RESIDUAL_BRANCH_ORTHOGONAL,
                              RESIDUAL_STACK_FORWARD_REAL,
-                             RESIDUAL_CLAIMS_REAL)
+                             RESIDUAL_CLAIMS_REAL, RESIDUAL_CLAIMS_LAST_MATRIX)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

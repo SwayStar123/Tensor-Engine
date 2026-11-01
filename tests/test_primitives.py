@@ -2,7 +2,7 @@
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
-from tensor_engine.assumptions import (SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT, declared_positions)
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -53,7 +53,7 @@ def test_declared_claims_are_the_ones_the_module_reads(kind):
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
-    own_rules = "rule_set" in vars(type(primitive))     # an inherited rule set's claims are its owner's
+    own_rules = vars(type(primitive)).get("rule_set") is not None      # an inherited rule set's claims are its owner's
     assert set(primitive.claims) == held | (set(primitive.rule_set.claims()) if own_rules else set())
     assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 
@@ -79,7 +79,7 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
-    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION} <= set(linear)
+    assert {VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION} <= set(linear)
     assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
 
@@ -100,23 +100,339 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
         g.loss(y)
         return set(derive_for(g, ADAM).stated)
 
-    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK} <= stated("dense")
-    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK} <= stated("conv")
-    assert VANISHING_Z_DOT not in stated("lookup") and SIMPLE_GIA_CHECK in stated("lookup")
-    assert VANISHING_Z_DOT not in stated("zero") and SIMPLE_GIA_CHECK not in stated("zero")
+    assert VANISHING_Z_DOT in stated("dense") and VANISHING_Z_DOT in stated("conv")
+    assert VANISHING_Z_DOT not in stated("lookup") and VANISHING_Z_DOT not in stated("zero")
     assert TESTED_USE_NONCANCELLATION in stated("zero")
-    assert VANISHING_Z_DOT not in stated("activation") and SIMPLE_GIA_CHECK not in stated("activation")
+    assert VANISHING_Z_DOT not in stated("activation")
+    # each layer reads a graph input: no trained parameter's gradient passes through its backward
+    assert all(RANDOM_BACKWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
 
 
 def test_coherent_tied_linear_use_does_not_report_the_clt_forward_assumption():
     from tensor_engine import ADAM, derive_for
     g = M.deep_transformer(tied=True)
     derivation = derive_for(g, ADAM)
-    assert SIMPLE_GIA_CHECK in derivation.stated
     assert VANISHING_Z_DOT in derivation.stated       # the graph's other dense layers use CLT forward
     readout = next(op for op in g.ops if op.output.name == "unembed")
     assert primitives.of(readout).stated(readout, derivation.assumptions) == (
-        SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
+        TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
+
+
+def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):
+    """The parameters `derive_for` attaches ``stated`` to (default Adam), after checking the graph-level report."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(graph, optimizer or ADAM, assumptions)
+    carry = {name for name, found in d.param_stated.items() if stated in found}
+    assert (stated in d.stated) == bool(carry)
+    return carry
+
+
+def _readout_chain(cut=None):
+    """x -> V -> W -> tanh -> zero-init R: W^T g carries a coherent Z-dot term (g is built through R's grown part from
+    tanh(W V x)), so V's gradient rests on the CLT reading of W^T g. ``cut``: V or W frozen, or V's output detached."""
+    from tensor_engine import Graph
+    g = Graph()
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    if cut == "stop_gradient":
+        h = g.stop_gradient(h, "h_detached")
+    g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh", "h"), out, "R", zero_init=True))
+    if cut in ("frozen", "frozen W"):
+        g.freeze("V" if cut == "frozen" else "W")
+    return g
+
+
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale):
+    """Only V's gradient passes through W^T g; W's and R's do not (the use's own parameter is not upstream of it), and
+    a zero-init R reads no random backward. Nothing structural exempts it: at init too."""
+    assert _carriers(_readout_chain(), assumptions=Assumptions(gradient_scale=gradient_scale)) == {"V"}
+
+
+def test_derive_reports_the_backward_regimes_without_an_optimizer():
+    """`derive` (no optimizer) states the regimes a trained gradient's backward readings rest on."""
+    from tensor_engine import derive
+    d = derive(_readout_chain())
+    assert RANDOM_BACKWARD_INDEPENDENCE in d.stated
+    assert {name for name, found in d.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in found} == {"V"}
+
+
+@pytest.mark.parametrize("cut", ["frozen", "stop_gradient"])
+def test_random_backward_independence_is_not_stated_where_no_trained_gradient_passes(cut):
+    assert _carriers(_readout_chain(cut)) == set()
+
+
+def test_random_backward_independence_passes_a_frozen_parameter():
+    """A frozen W still reads W^T g on V's gradient path; it carries nothing itself."""
+    assert _carriers(_readout_chain("frozen W")) == {"V"}
+
+
+@pytest.mark.parametrize("optimizer, sign", [("SGD", False), ("ADAM", True), ("MUON", False)])
+def test_backward_alignment_rests_on_the_parameters_upstream_of_a_grown_part(optimizer, sign):
+    """R's grown part acts on g with the fans swapped, with the optimizer's update structure (aligned: SGD,
+    claims.LINEAR_BACKWARD_ALIGNED; sign: Adam, with its tested-use conditions; flat: Muon): V's and W's gradients pass
+    it."""
+    import tensor_engine
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    opt = getattr(tensor_engine, optimizer)
+    assert _carriers(_readout_chain(), BACKWARD_ALIGNMENT, opt) == {"V", "W"}
+    for tested_use in (TESTED_USE_NONCANCELLATION, declared_positions(Mono())):
+        assert _carriers(_readout_chain(), tested_use, opt) == ({"V", "W", "R"} if sign else set())
+
+
+def test_backward_alignment_rests_on_the_parameters_upstream_with_independent_updates():
+    """The independent structure (no optimizer: `derive`) reads the grown part's W^T g too, as a CLT action."""
+    from tensor_engine import derive
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    d = derive(_readout_chain(), Assumptions(update_alignment="independent"))
+    assert BACKWARD_ALIGNMENT in d.stated
+    assert {name for name, found in d.param_stated.items() if BACKWARD_ALIGNMENT in found} == {"V", "W"}
+    assert TESTED_USE_NONCANCELLATION not in d.stated
+
+
+def test_backward_regimes_are_read_from_the_claims(monkeypatch):
+    """The aligned grown part's regime is its claim's (`Claim.regime`): replacing it moves what V's gradient rests
+    on."""
+    from dataclasses import replace
+
+    from tensor_engine import SGD, claims
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT, Stated
+    from tests.patching import patch_claim
+    other = Stated("other alignment", "a replaced regime")
+    patch_claim(monkeypatch, claims, "LINEAR_BACKWARD_ALIGNED", replace(claims.LINEAR_BACKWARD_ALIGNED, regime=other))
+    assert _carriers(_readout_chain(), other, SGD) == {"V", "W"}
+    assert _carriers(_readout_chain(), BACKWARD_ALIGNMENT, SGD) == set()
+
+
+def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
+    """x -> V -> W -> stop_gradient -> tanh -> R and V -> zero-init Q, both to the loss: W^T g is never formed, so V
+    rests only on Q's grown part."""
+    from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.provenance import backward_regimes
+    g = Graph()
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    w = g.stop_gradient(g.linear(h, n, "W"), "w_detached")
+    g.loss(g.add(g.linear(g.act(w, "tanh", "t"), out, "R"), g.linear(h, out, "Q", zero_init=True), "sum"))
+    d = derive_for(g, ADAM)
+    assert backward_regimes(g, d.assumptions, d.scales) == {
+        "V": (BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))}
+    assert _carriers(g) == set()
+
+
+@pytest.mark.parametrize("graph", [M.deep_transformer(), M.deep_transformer(stream="normalized"), M.hdit_graph()],
+                         ids=["prenorm", "normalized", "hdit"])
+def test_backward_regimes_do_not_depend_on_the_tensor_scales(monkeypatch, graph):
+    """`backward_regimes` reads each backward rule at unit tensor scales: the regimes and the gradient flow it reads
+    are those of the rules at the derived forward and gradient scales."""
+    from tensor_engine import ADAM, derive_for, rules
+    from tensor_engine.exponents import ONE
+    from tensor_engine.provenance import backward_regimes
+    d = derive_for(graph, ADAM)
+    flows, original = {"unit": [], "derived": []}, rules.backward
+
+    def recording(mode):
+        def backward(op, xs, g, p, factor, a):
+            if mode == "derived":
+                xs = [d.forward[t.name] for t in op.inputs]
+                g = ONE if d.grad[op.output.name] is None else d.grad[op.output.name]
+            grads = original(op, xs, g, p, factor, a)
+            flows[mode].append((op.output.name, [x is not None for x in grads]))
+            return grads
+        return backward
+
+    results = {}
+    for mode in ("unit", "derived"):
+        monkeypatch.setattr(rules, "backward", recording(mode))
+        results[mode] = backward_regimes(graph, d.assumptions, d.scales)
+    assert results["unit"] and results["unit"] == results["derived"]
+    assert flows["unit"] == flows["derived"] and any(any(flow) for _, flow in flows["unit"])
+
+
+def test_random_backward_independence_follows_a_grouped_broadcast_backward():
+    """A broadcast group's input gradient sums its members' W_g^T dy_g: one stacked random backward
+    (`grouped.BROADCAST_BACKWARD`), whatever the group's axis."""
+    from tensor_engine import Graph
+    g = Graph()
+    d_in, n, experts, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    g.loss(g.grouped(h, experts, out, "W_e"))
+    assert _carriers(g) == {"V"}
+
+
+def test_random_backward_independence_reaches_a_repeated_block_through_its_stream():
+    """Layer l's W1 reads the stream that layer l-1's W1 and W2 wrote: their gradients pass through W1^T g, though in
+    the representative block only the embedding is upstream of W1."""
+    from tensor_engine import Graph, Mono
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(g.linear(h, d, "W1"), "relu", "a"), d, "W2"), "res")
+    g.loss(g.linear(h, vocab, "R", zero_init=True))
+    assert _carriers(g) == {"embed", "W1", "W2"}
+
+
+def test_tied_transformer_states_random_backward_independence_at_init():
+    """The tied head reads embed^T g with g built through the stream embed wrote (TP3's Simple GIA Check fails): every
+    trained parameter's gradient passes through it."""
+    g = M.deep_transformer(tied=True)
+    trained = {name for name, p in g.params.items() if p.trainable}
+    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == trained
+
+
+@pytest.mark.parametrize("zero_init", [False, True])
+def test_short_convolution_backward_regimes_reach_upstream(zero_init):
+    """Random taps read their transposed convolution under tap independence, grown taps aligned with g: V's gradient
+    passes the one the taps have; S carries tap independence itself either way (`ShortConv.assumes`). At the init
+    gradient scale, so the random readout R's grown part does not act."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
+    g = Graph()
+    d_in, n, out, kernel = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("kernel")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    g.loss(g.linear(g.shortconv(h, kernel, "S", zero_init=zero_init), out, "R"))
+    init = Assumptions(gradient_scale="init")
+    assert _carriers(g, TAP_INDEPENDENCE, assumptions=init) == ({"S"} if zero_init else {"S", "V"})
+    assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == ({"V"} if zero_init else set())
+
+
+def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():
+    """dS treated as independent of the operands' noise (claims.CONTRACT_BACKWARD_KEYS / _QUERIES' regime): the
+    query and key paths' parameters, not the value path's or those after attention; with all of them frozen
+    nothing rests on it, so the derivation does not state it."""
+    from tensor_engine import derive
+    from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
+    assert _carriers(M.attention_block(), CONTRACT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
+    g = M.attention_block()
+    for name in ("embed", "ln", "W_q", "W_k"):
+        g.freeze(name)
+    assert CONTRACT_GRADIENT_INDEPENDENCE not in derive(g).stated
+    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
+
+
+def _scan_graph():
+    """x -> V -> L2-normalised q (Q), k (frozen K); x -> U -> stop_gradient -> values (Wv); a delta-rule scan, R."""
+    from tensor_engine import Graph
+    g = Graph()
+    d_in, n, heads, out = g.dim("in"), g.dim("hidden", width=1), g.dim("heads"), g.dim("out")
+    dk, dv, merged = g.dim("dk", width=1), g.dim("dv", width=1), g.dim("merged", width=1)
+    x = g.input("x", d_in, encoding="dense")
+    h = g.linear(x, n, "V")
+    q = g.norm(g.linear(h, (heads, dk), "Q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.norm(g.linear(h, (heads, dk), "K"), "k", gain=False, over=(dk,), kind="l2")
+    v = g.linear(g.stop_gradient(g.linear(x, n, "U"), "u_detached"), (heads, dv), "Wv")
+    g.loss(g.linear(g.reshape(g.delta_rule(q, k, v, None, None, "o"), (merged,), "merge"), out, "R"))
+    g.freeze("K")
+    return g
+
+
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_scan_gradient_independence_rests_on_the_parameters_upstream_of_the_scan(gradient_scale):
+    """The delta rule's backward sums are read as CLT sums at init and aligned in training: in both the trained
+    parameters upstream of q, k, v carry it, not the frozen K, U behind a stop_gradient or the readout R."""
+    from tensor_engine.primitives.delta_rule import DeltaRule, GRADIENT_INDEPENDENCE
+    assert GRADIENT_INDEPENDENCE not in DeltaRule.assumes
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    assert _carriers(_scan_graph(), GRADIENT_INDEPENDENCE, assumptions=assumptions) == {"V", "Q", "Wv"}
+
+
+def _mix_graph(cut=None, targets=False):
+    """x -> V -> sigmoid(Ww h) weights and Wx h values (n of them) -> mix -> R. ``cut``: Ww frozen, or V's output
+    detached. ``targets``: one weight per (value, hidden coordinate), mixing the values into n targets."""
+    from tensor_engine import Graph
+    g = Graph()
+    d_in, n, streams, out = g.dim("in"), g.dim("hidden", width=1), g.dim("streams"), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    if cut == "stop_gradient":
+        h = g.stop_gradient(h, "h_detached")
+    w = g.act(g.linear(h, (streams, n) if targets else (streams,), "Ww"), "sigmoid", "w")
+    g.loss(g.linear(g.mix(w, g.linear(h, (streams, n), "Wx"), streams, "read"), out, "R"))
+    if cut == "frozen":
+        g.freeze("Ww")
+    return g
+
+
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+@pytest.mark.parametrize("targets,expected", [(True, {"V", "Ww", "Wx"}), (False, set())])
+def test_mix_values_gradient_rests_on_its_target_sum(gradient_scale, targets, expected):
+    """The values' gradient sum_k w_ik g_k over a growing target count (CLT at init, aligned in training): the
+    parameters upstream carry it at both gradient scales; no growing targets (the plain stream read) states nothing."""
+    from tensor_engine.primitives.mix import VALUES_GRADIENT_INDEPENDENCE
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    assert _carriers(_mix_graph(targets=targets), VALUES_GRADIENT_INDEPENDENCE, assumptions=assumptions) == expected
+
+
+@pytest.mark.parametrize("cut,expected", [(None, {"V", "Ww", "Wx"}), ("frozen", {"V", "Wx"}),
+                                          ("stop_gradient", {"Ww", "Wx"})])
+def test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_the_weights(cut, expected):
+    """claims.COEFFICIENT_GRADIENT's regime (the mix weights' gradient) on the parameters upstream of the mix's inputs
+    (`provenance.backward_regimes` gives an op's regimes to all of them, so the values' Wx too), not the readout R."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    from tensor_engine.primitives.mix import Mix
+    assert COEFFICIENT_GRADIENT_INDEPENDENCE not in Mix.assumes
+    assert _carriers(_mix_graph(cut), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+
+
+def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_branch():
+    """The multi-stream residual's branch gradient sum_k c_k g_k: the block's parameters and the embedding (upstream
+    through the stream), not the head's collapse gate or readout, which carry only the coefficient gradients' regime
+    (the collapse mix's weights); frozen block parameters carry neither."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    from tensor_engine.primitives import hyper_residual
+    from tensor_engine.primitives.hyper_residual import HyperResidual, STREAM_GRADIENT_INDEPENDENCE
+    assert STREAM_GRADIENT_INDEPENDENCE not in HyperResidual.assumes
+    block = {"embed", "ln", "W_pre", "S_pre", "W_post", "S_post", "W_res", "S_res", "W_up", "W_down"}
+    g = hyper_residual.conformance_graph()
+    assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block
+    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block | {"W_head_pre", "S_head_pre"}
+    g.freeze("W_up", "W_down")
+    assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
+    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"} | {"W_head_pre", "S_head_pre"}
+
+
+def _routed_experts(cut=None):
+    """x -> A -> router (a linear map on the routed experts dim); x -> B -> broadcast experts -> batched experts C; a
+    top-k route -> R. ``cut``: A frozen, or B's output detached before the experts (B then reaches the loss through a
+    dense readout D only)."""
+    from tensor_engine import Graph, Mono
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
+    experts, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    x = g.input("x", d_in, encoding="dense")
+    a, b = g.linear(x, d, "A"), g.linear(x, d, "B")
+    scores = g.act(g.linear(a, experts, "router"), "sigmoid", "scores")
+    member_in = g.stop_gradient(b, "b_detached") if cut == "stop_gradient" else b
+    values = g.grouped(g.act(g.grouped(member_in, experts, d, "expert"), "relu", "hidden"), experts, d, "C")
+    y = g.linear(g.route(scores, values, experts, top, "routed"), out, "R")
+    g.loss(g.add(y, g.linear(b, out, "D"), "sum") if cut == "stop_gradient" else y)
+    if cut == "frozen":
+        g.freeze("A")
+    return g
+
+
+@pytest.mark.parametrize("cut,expected", [(None, {"A", "B"}), ("frozen", {"B"}), ("stop_gradient", {"A"})])
+def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut, expected):
+    """claims.SPARSE_ALIGNED_SUM's regime: the routed router's and the broadcast experts' grown blocks summed over the
+    active ones (A, B), not the batched experts' input (expert: C sums no members) or the readouts; at the init
+    gradient scale the grown parts are not read, so nothing rests on it."""
+    from tensor_engine.assumptions import ALIGNED_MEMBERS
+    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS) == expected
+    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=Assumptions(gradient_scale="init")) == set()
+
+
+def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):
+    """Replacing claims.SPARSE_ALIGNED_SUM's regime moves what both readers' upstream parameters rest on."""
+    from dataclasses import replace
+
+    from tensor_engine import claims
+    from tensor_engine.assumptions import ALIGNED_MEMBERS, Stated
+    from tests.patching import patch_claim
+    other = Stated("other members", "a replaced regime")
+    patch_claim(monkeypatch, claims, "SPARSE_ALIGNED_SUM", replace(claims.SPARSE_ALIGNED_SUM, regime=other))
+    assert _carriers(_routed_experts(), other) == {"A", "B"}
+    assert _carriers(_routed_experts(), ALIGNED_MEMBERS) == set()
 
 
 def _stream_graph(normalized):

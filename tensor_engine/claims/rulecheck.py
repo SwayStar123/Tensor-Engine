@@ -17,9 +17,8 @@ AREA = "RuleCheck"
 
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "TensorEngine.Proofs.RuleCheck.LangSound", "TensorEngine.Proofs.RuleCheck.SweepHyp",
-                                 "TensorEngine.Proofs.RuleCheck.WitnessGrown",
-                                 "TensorEngine.Rules.Sweep")
+                                 "TensorEngine.Proofs.RuleCheck.SweepConv", "TensorEngine.Proofs.RuleCheck.LangSound",
+                                 "TensorEngine.Proofs.RuleCheck.WitnessGrown")
 LEAN_OPENS = ("MeasureTheory",)
 AXIOM_IMPORTS = ("TensorEngine.Generated.RuleCheckHomogeneity",)
 
@@ -332,8 +331,8 @@ RULE_MODEL_MLP2_REAL = Claim(
     used_by="solve.evaluate (the derived exponents of a concrete network, its per-op claims discharged by the proven "
             "claim identities)",
     statement=(
-        "The engine's derived exponents bound the 2-hidden-layer ReLU MLP with Adam (the behaviour dump's mlp2_relu, "
-        "exponents `Mlp2.vals` computed by the kernel) UNDER GRADIENT INDEPENDENCE (Yang's GIA: the init weights' "
+        "The engine's derived exponents bound the 2-hidden-layer ReLU MLP with Adam (the behaviour dump's mlp2_relu) "
+        "UNDER GRADIENT INDEPENDENCE (Yang's GIA: the init weights' "
         "rows independent of the changes reaching them, which does not hold for a network actually trained by "
         "backpropagation, where an earlier layer's step depends on the later init weights through the backward "
         "pass), every per-op claim except the update's and the grown part's actions (LinLayer.Claims.actions, "
@@ -361,16 +360,18 @@ RULE_MODEL_MLP2_REAL = Claim(
         "mean squares with scale 1; the integrability of every tensor's and change's mean square (so no bound "
         "holds only through Lean's integral of a non-integrable function being 0). Conclusion: every tensor's "
         "expected mean square at the base point and its change per channel are at most a width-independent constant "
-        "times width^(2e) for the engine's exponent e. Proof: each op's node hypotheses from the links (forward: "
-        "LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, ACT_LIPSCHITZ, the "
-        "linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the evaluator's soundness "
-        "(rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are satisfiable on a growing ray: "
-        "rule_model_mlp2_real_nonvacuous."),
+        "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops`), "
+        "which the differential test checks equal to the engine's. Proof: each op's node hypotheses from the links "
+        "(forward: LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, "
+        "ACT_LIPSCHITZ, the linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the "
+        "evaluator's soundness (rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are "
+        "satisfiable on a growing ray: rule_model_mlp2_real_nonvacuous."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
-  M.Claims A r → ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
+  M.Claims A r → ∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧
+    ∀ i (hi : i < vs.length), Rules.ChangeR A r (M.q i) vs[i]""",
 )
 
 RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
@@ -401,7 +402,8 @@ RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
   Rules.SizeTheta Rules.wA Rules.wr Rules.wn1 (Rules.Mlp2.width 1) ∧
   Rules.SizeTheta Rules.wA Rules.wr Rules.wn2 (Rules.Mlp2.width 1) ∧
   (∀ a, 0 ≤ Rules.wr a) ∧
-  (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR Rules.wA Rules.wr (Rules.witnessNet.q i) Rules.Mlp2.vals[i]) ∧
+  (∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧
+    ∀ i (hi : i < vs.length), Rules.ChangeR Rules.wA Rules.wr (Rules.witnessNet.q i) vs[i]) ∧
   (∀ (c v : ℝ), 0 < c → 0 < v → ¬ ∃ n : ℝ → ℕ, ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ v)""",
 )
 
@@ -553,8 +555,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "mlp2_relu_muon_bounds", "mlp2_relu_muon_rank_bounds", "mlpMuon_net_bounds", "ngpt_sphere_bounds",
     "cat_norm_adam_bounds", "evaluate_sound_lowerC", "evaluate_lax_sound_upto", "residual_violated_not_bound",
     "evaluateStreams_converges_iff", "iterFrom_reaches_fixed", "slowStream_sweeps_40_80",
-    "evaluateStreams_fuel_mono", "evaluate_sound_cap", "gronwall_discrete", "streamClaims_of_blocks",
-    "ngpt_sphere_bounds_blocks",
+    "evaluateStreams_fuel_mono", "EvaluatesTo.unique", "evaluate_sound_cap", "gronwall_discrete",
+    "streamClaims_of_blocks", "ngpt_sphere_bounds_blocks",
     # round 4, the dropout op: per-op soundness (PerOpDropout.lean), the link from the proven dropout claims
     # (LinkDropout.lean), the witness of their hypotheses on a growing ray (WitnessDropout.lean)
     "dropout_forward_exponent_upper", "dropoutNoiseChannel_mem", "forward_dropout_sound",

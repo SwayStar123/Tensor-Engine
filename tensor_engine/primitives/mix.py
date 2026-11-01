@@ -24,6 +24,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import averaged
 from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                       WEIGHTED_SUM_VJP)
+from ..claims.core import read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
@@ -36,11 +37,10 @@ ORTHOGONAL_TERMS = Stated(
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be")
 
-GRADIENT_INDEPENDENCE = Stated(
-    "coefficient-gradient independence",
-    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
-    "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
-    "the two are correlated, which the aligned (training) reading takes as complete alignment")
+VALUES_GRADIENT_INDEPENDENCE = Stated(
+    "mix values-gradient independence",
+    "the values' gradient sum_k w_ik g_k over a growing number of targets (claims.WEIGHTED_SUM_VJP) is read with the "
+    "output gradient independent of the weights at init (a CLT sum) and completely aligned with them in training")
 
 
 def _laid_out(op, step):
@@ -79,7 +79,7 @@ def mix(weights, values):
 class Mix(Primitive):
     kind = "mix"
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS, GRADIENT_INDEPENDENCE)
+    assumes = (ORTHOGONAL_TERMS,)
     output_factor = True
 
     claims = ("WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_VJP",
@@ -153,8 +153,10 @@ class Mix(Primitive):
                                                   factor=factor)
         # values: dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        targets = rules.aligned_gain(total_size(op.attrs.get("targets", ())),
-                                     Coherence.ALIGNED if training else Coherence.INDEPENDENT)
+        target_count = total_size(op.attrs.get("targets", ()))
+        if target_count != ONE:
+            read_under(VALUES_GRADIENT_INDEPENDENCE)
+        targets = rules.aligned_gain(target_count, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
         d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]
         return [mono_max(d_weights), mono_max(d_values)]
 

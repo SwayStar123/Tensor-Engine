@@ -23,6 +23,9 @@ theorem AttnHd.evaluate_eq :
     evaluateStreams true AttnHd.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (AttnHd.vals, [], true, 1) := by
   decide +kernel
 
+theorem AttnHd.evaluates : EvaluatesTo 1 AttnHd.ops AttnHd.vals :=
+  evaluatesTo_of_run (S := []) (k := 1) (by decide +kernel)
+
 /-- **The engine's derived scales are upper bounds for the head_dim-growing attention block** (Adam), given the
     per-op claims on the real quantities: as `attn_plain_adam_bounds`, with the score contraction over head_dim
     (width^1) with multiplier width^-1 and aligned gain width^1. -/

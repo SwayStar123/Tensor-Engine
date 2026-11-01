@@ -29,8 +29,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (USES_RANK, VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, GradientScale, Propagation,
-                          Stated, Structure, coherence)
+from .assumptions import (TESTED_USE_NONCANCELLATION, USES_RANK, VALUE_CHANGE_COHERENCE, Assumptions, Choice,
+                          Coherence, GradientScale, Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
@@ -261,6 +261,12 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
         return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
     return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
+
+
+def tested_use_stated(how: Structure | str, positions: Mono) -> tuple[Stated, ...]:
+    """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
+    on: a sign-like update's non-cancellation and its declared P_eff."""
+    return (TESTED_USE_NONCANCELLATION, declared_positions(positions)) if how == Structure.SIGN else ()
 
 
 def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:

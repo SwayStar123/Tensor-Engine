@@ -5,7 +5,7 @@ from .core import F, Claim, claim_exports
 
 AREA = "Capture"
 LEAN_IMPORTS = ( "Mathlib.Analysis.SpecificLimits.Normed",
-                "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
+                "TensorEngine.Ops.Sinkhorn", "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 CAPTURE_FRAME = Claim(
@@ -98,22 +98,40 @@ LEDGER_BOUND = Claim(
 """,
 )
 
+_CAUSAL_SHIFT = """∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
+  Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s"""
+_SHIFT = "∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s"
+# a shift of the keys' operand by b0 at every key position shifts each query's scores by a constant along the keys
+_CONTRACT_SHIFT = """∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
+  Ops.contract k a (fun j c => b j c + b0 c) = fun i j => Ops.contract k a b i j + (∑ c, a i c * b0 c) * k"""
+# softmax weights p (rows summing to one) and inputs x whose every position has the same component c along v
+_KEY_SOFTMAX_GRADIENT = """∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
+    (v : Fin n → ℝ) (c : ℝ),
+  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →"""
+# the key projection's gradient through the softmax backward annihilates v
+_POSITION_NULL = "∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0"
+
 KEY_POSITION_NULL = Claim(
     name="key_position_null",
-    used_by=("primitives.softmax.Softmax.invariance (KEYS) and primitives.contract.Contract.invariance (POSITION on "
-             "the keys' operand), which `onset.invariances` composes into capture's ``position_null``"),
-    statement=("Causal softmax is shift-invariant and its key-projection gradient annihilates position-constant "
-               "input directions."),
+    used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
+             "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
+             "operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``"),
+    statement=("Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and "
+               "`Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a "
+               "row-constant score shift (`contract_key_shift`). End to end "
+               "(`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W the key "
+               "projection's gradient through the softmax backward annihilates every input direction v with x_j . v "
+               "the same at every position. That chain is linear -> contract -> softmax only; the engine's composition "
+               "also passes through reshape, scale, add and bias ops, which it does not cover."),
     terms=(),
-    lean_identity="""
-(∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
-  Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
-∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ) (v : Fin n → ℝ) (c : ℝ),
-  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+    facts={"causal_softmax_shift_invariant": _CAUSAL_SHIFT, "softmax_shift_invariant": _SHIFT,
+           "contract_key_shift": _CONTRACT_SHIFT,
+           "key_gradient_annihilates_position_constants": _KEY_SOFTMAX_GRADIENT + "\n  " + _POSITION_NULL},
+    lean_identity=("(" + _CAUSAL_SHIFT + ") ∧\n(" + _SHIFT + ") ∧\n(" + _CONTRACT_SHIFT + ") ∧\n"
+                   + _KEY_SOFTMAX_GRADIENT) + """
   (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
   (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
-  (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
-""",
+  (""" + _POSITION_NULL + ")",
 )
 
 CONE_BOUND = Claim(
