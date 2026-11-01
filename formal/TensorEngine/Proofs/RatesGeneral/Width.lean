@@ -113,4 +113,56 @@ theorem mse_minkowski {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s 
     _ = _ := by
       rw [ENNReal.ofReal_pow (Finset.sum_nonneg fun a ha => mul_nonneg (hw a ha) (Real.sqrt_nonneg _))]
 
+/-- **RMS window.** The window of `mse_to_width` on the RMS scale (ratio F, not F²) from E(X − r)² ≤ M/n. -/
+theorem rms_window {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ) (hX : AEMeasurable X μ)
+    (r F M : ℝ) (n : ℕ) (hr : 0 < r) (hF : 1 < F)
+    (h : ∫⁻ ω, ENNReal.ofReal ((X ω - r) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n)) :
+    μ {ω | X ω < r / F ∨ F * r < X ω} ≤ ENNReal.ofReal (M / (n * (r * (1 - 1 / F)) ^ 2)) := by
+  have hs1 : 1 < Real.sqrt F := by
+    rw [Real.lt_sqrt zero_le_one]
+    linarith
+  have := mse_to_width μ X hX r (Real.sqrt F) M n hr hs1 h
+  simpa only [Real.sq_sqrt (show 0 ≤ F by linarith)] using this
+
+/-- Reverse triangle inequality for the weighted ℓ² norm: (√Σ w X² − √Σ w r²)² ≤ Σ w (X − r)². -/
+lemma sq_sqrt_sub_le {ι : Type*} (s : Finset ι) (X r w : ι → ℝ) (hw : ∀ a ∈ s, 0 ≤ w a) :
+    (Real.sqrt (∑ a ∈ s, w a * X a ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2
+      ≤ ∑ a ∈ s, w a * (X a - r a) ^ 2 := by
+  have hA : 0 ≤ ∑ a ∈ s, w a * X a ^ 2 := Finset.sum_nonneg fun a ha => mul_nonneg (hw a ha) (sq_nonneg _)
+  have hB : 0 ≤ ∑ a ∈ s, w a * r a ^ 2 := Finset.sum_nonneg fun a ha => mul_nonneg (hw a ha) (sq_nonneg _)
+  have hcs := Real.sum_mul_le_sqrt_mul_sqrt s (fun a => Real.sqrt (w a) * X a) (fun a => Real.sqrt (w a) * r a)
+  have e : ∀ f : ι → ℝ, ∑ a ∈ s, (Real.sqrt (w a) * f a) ^ 2 = ∑ a ∈ s, w a * f a ^ 2 := fun f =>
+    Finset.sum_congr rfl fun a ha => by rw [mul_pow, Real.sq_sqrt (hw a ha)]
+  have e2 : ∑ a ∈ s, (Real.sqrt (w a) * X a) * (Real.sqrt (w a) * r a) = ∑ a ∈ s, w a * (X a * r a) :=
+    Finset.sum_congr rfl fun a ha => by rw [mul_mul_mul_comm, Real.mul_self_sqrt (hw a ha)]
+  rw [e2, e, e] at hcs
+  have e3 : ∑ a ∈ s, w a * (X a - r a) ^ 2
+      = ∑ a ∈ s, w a * X a ^ 2 + ∑ a ∈ s, w a * r a ^ 2 - 2 * ∑ a ∈ s, w a * (X a * r a) := by
+    rw [Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_sub_distrib]
+    exact Finset.sum_congr rfl fun a _ => by ring
+  rw [e3, sub_sq, Real.sq_sqrt hA, Real.sq_sqrt hB, mul_assoc, ← mul_assoc 2, mul_comm 2]
+  nlinarith
+
+/-- **Weighted ℓ² combination of RMS rates.** E(√Σ w X² − √Σ w r²)² ≤ Σ w M / n from E(X_a − r_a)² ≤ M_a/n
+    (X_a a.e. measurable, w, M ≥ 0). -/
+theorem rms_wsum {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ)
+    (hX : ∀ a ∈ s, AEMeasurable (X a) μ) (r M w : ι → ℝ) (n : ℕ) (hw : ∀ a ∈ s, 0 ≤ w a)
+    (hM : ∀ a ∈ s, 0 ≤ M a) (h : ∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) :
+    ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (∑ a ∈ s, w a * X a ω ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2) ∂μ
+      ≤ ENNReal.ofReal ((∑ a ∈ s, w a * M a) / n) := by
+  calc _ ≤ ∫⁻ ω, ∑ a ∈ s, ENNReal.ofReal (w a) * ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ := by
+        refine lintegral_mono fun ω => ?_
+        refine (ENNReal.ofReal_le_ofReal (sq_sqrt_sub_le s (fun a => X a ω) r w hw)).trans_eq ?_
+        rw [ENNReal.ofReal_sum_of_nonneg fun a ha => mul_nonneg (hw a ha) (sq_nonneg _)]
+        exact Finset.sum_congr rfl fun a ha => ENNReal.ofReal_mul (hw a ha)
+    _ = ∑ a ∈ s, ENNReal.ofReal (w a) * ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ := by
+        rw [lintegral_finsetSum' _ fun a ha => (((hX a ha).sub_const _).pow_const 2).ennreal_ofReal.const_mul _]
+        exact Finset.sum_congr rfl fun a ha => lintegral_const_mul'' _ (((hX a ha).sub_const _).pow_const 2).ennreal_ofReal
+    _ ≤ ∑ a ∈ s, ENNReal.ofReal (w a) * ENNReal.ofReal (M a / n) :=
+        Finset.sum_le_sum fun a ha => mul_le_mul_right (h a ha) _
+    _ = _ := by
+        rw [Finset.sum_div, ENNReal.ofReal_sum_of_nonneg fun a ha => div_nonneg (mul_nonneg (hw a ha) (hM a ha)) n.cast_nonneg]
+        exact Finset.sum_congr rfl fun a ha => by
+          rw [mul_div_assoc, ENNReal.ofReal_mul (hw a ha)]
+
 end TensorEngine.RatesGen
