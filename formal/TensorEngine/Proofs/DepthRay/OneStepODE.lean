@@ -429,15 +429,36 @@ lemma abs_kint_le (hb : Bounds act dact dl A Bd Bl) (hε : 0 < ε) (ω β : ℝ)
         mul_le_mul t1 t2 (abs_nonneg _) (by positivity)
     _ = _ := by ring
 
-/-- The explicit constant of `kap_L1`, monotone in |β|. -/
-def kapC (A ε γ ω β : ℝ) : ℝ :=
-  (A * |γ|) ^ 2 * Real.sqrt gm4 * (1 / (1 + ε) + Real.sqrt (8 * ((1 - ω) ^ 4 + β ^ 4)) / (Real.sqrt (1 + ε) * ε)
-    + 2 / Real.sqrt (1 + ε))
+/-- The explicit constant of `kap_L1`, uniform in β and ω (bounded as ε → 0). -/
+def kapC (A ε γ : ℝ) : ℝ :=
+  (A * |γ|) ^ 2 * Real.sqrt gm4 * (1 / (1 + ε) + (Real.sqrt 8 + 2) / Real.sqrt (1 + ε))
+
+/-- The ms-of-w term of `kap_L1` is uniform in β: (A|γ|)²/(√(1+ε)(m + ε)) · √(8((1−ω)⁴ + β⁴) E g⁴)
+    ≤ (A|γ|)² √8 √(E g⁴)/√(1+ε), m = (1 − ω)² + β². -/
+lemma kap_c2_le (hε : 0 < ε) (ω β A γ : ℝ) {I : ℝ} (hI : I ≤ 8 * ((1 - ω) ^ 4 + β ^ 4) * gm4) :
+    (A * |γ|) ^ 2 / (Real.sqrt (1 + ε) * ((1 - ω) ^ 2 + β ^ 2 + ε)) * Real.sqrt I
+      ≤ (A * |γ|) ^ 2 * Real.sqrt 8 / Real.sqrt (1 + ε) * Real.sqrt gm4 := by
+  set m := (1 - ω) ^ 2 + β ^ 2
+  have hm : 0 ≤ m := by positivity
+  have hsu : 0 < Real.sqrt (1 + ε) := Real.sqrt_pos.2 (by linarith)
+  have hq : 8 * ((1 - ω) ^ 4 + β ^ 4) * gm4 ≤ (Real.sqrt 8 * m * Real.sqrt gm4) ^ 2 := by
+    rw [mul_pow, mul_pow, Real.sq_sqrt (by norm_num), Real.sq_sqrt gm4_nonneg]
+    have : (1 - ω) ^ 4 + β ^ 4 ≤ m ^ 2 := by simp only [m]; nlinarith [sq_nonneg (1 - ω), sq_nonneg β]
+    have := gm4_nonneg
+    nlinarith
+  have h1 : Real.sqrt I ≤ Real.sqrt 8 * m * Real.sqrt gm4 :=
+    (Real.sqrt_le_sqrt (hI.trans hq)).trans_eq (Real.sqrt_sq (by positivity))
+  have hme : m / (m + ε) ≤ 1 := (div_le_one (by linarith)).2 (by linarith)
+  calc _ ≤ (A * |γ|) ^ 2 / (Real.sqrt (1 + ε) * (m + ε)) * (Real.sqrt 8 * m * Real.sqrt gm4) := by gcongr
+    _ = (A * |γ|) ^ 2 * Real.sqrt 8 / Real.sqrt (1 + ε) * Real.sqrt gm4 * (m / (m + ε)) := by
+        field_simp
+    _ ≤ (A * |γ|) ^ 2 * Real.sqrt 8 / Real.sqrt (1 + ε) * Real.sqrt gm4 * 1 := by gcongr
+    _ = _ := mul_one _
 
 /-- **κ_n(β) → κ(β) in L¹ at rate n^-1/2** (rows (u_i, v_i) iid N(0, I₂), fixed β, every n). -/
 theorem kap_L1 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (ω β : ℝ) (hn : 0 < n) :
     ∫ X, |kap act ε γ ω (fun i => X i 0) (fun i => X i 1) β - kapLim act ε γ ω β| ∂rowLaw n
-      ≤ kapC A ε γ ω β / Real.sqrt n := by
+      ≤ kapC A ε γ / Real.sqrt n := by
   have hA := hb.hA
   set m := (1 - ω) ^ 2 + β ^ 2
   have hm : 0 ≤ m := by positivity
@@ -588,26 +609,21 @@ theorem kap_L1 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (ω β : ℝ) (h
     · rw [integral_const_mul, integral_add ((hint4 0).const_mul 3) (hint4 1), integral_const_mul,
         integral_coord_four, integral_coord_four]
       ring
-  have hc2' : c2 ≤ (A * |γ|) ^ 2 / (su * ε) := by
-    simp only [c2]
-    gcongr
-    linarith
-  have s2 : Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2)) ≤ Real.sqrt (8 * ((1 - ω) ^ 4 + β ^ 4)) * Real.sqrt gm4 := by
-    rw [← Real.sqrt_mul (by positivity)]
-    exact Real.sqrt_le_sqrt k2
+  have s2 : c2 * Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2)) ≤ (A * |γ|) ^ 2 * Real.sqrt 8 / su * Real.sqrt gm4 :=
+    kap_c2_le hε ω β A γ k2
   have s3 : Real.sqrt (∫ g, φ g ^ 2 ∂stdG (Fin 2)) ≤ 2 * (A * |γ|) ^ 2 / su * Real.sqrt gm4 := by
     refine (Real.sqrt_le_sqrt k3).trans (le_of_eq ?_)
     rw [Real.sqrt_mul (by positivity), Real.sqrt_mul (by norm_num), Real.sqrt_sq (by positivity),
       show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
     ring
   have hfin : c1 * Real.sqrt (∫ g, h1 g ^ 2 ∂stdG (Fin 2)) + c2 * Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2))
-      + Real.sqrt (∫ g, φ g ^ 2 ∂stdG (Fin 2)) ≤ kapC A ε γ ω β := by
+      + Real.sqrt (∫ g, φ g ^ 2 ∂stdG (Fin 2)) ≤ kapC A ε γ := by
     rw [k1]
-    have hs2 := mul_le_mul hc2' s2 (Real.sqrt_nonneg _) (by positivity)
-    have e : kapC A ε γ ω β = c1 * Real.sqrt gm4 + (A * |γ|) ^ 2 / (su * ε)
-        * (Real.sqrt (8 * ((1 - ω) ^ 4 + β ^ 4)) * Real.sqrt gm4) + 2 * (A * |γ|) ^ 2 / su * Real.sqrt gm4 := by
+    have e : kapC A ε γ = c1 * Real.sqrt gm4 + (A * |γ|) ^ 2 * Real.sqrt 8 / su * Real.sqrt gm4
+        + 2 * (A * |γ|) ^ 2 / su * Real.sqrt gm4 := by
       simp only [kapC, c1, su]
       field_simp
+      ring
     linarith
   calc _ ≤ c1 * (Real.sqrt (∫ g, h1 g ^ 2 ∂stdG (Fin 2)) / Real.sqrt n)
         + c2 * (Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2)) / Real.sqrt n)
