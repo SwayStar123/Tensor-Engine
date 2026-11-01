@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import Graph, derive_for, provenance, rule_memo, solve
-from tensor_engine.calculus import ADAM
+from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MARS_LION, MARS_SHAMPOO,
+                           NORMUON, Graph, derive_for, provenance, rule_memo, solve)
 from tensor_engine.claims.core import claim_terms_used, claims_used
 from tensor_engine.exponents import Envelope, Mono, ONE
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -14,6 +14,9 @@ from tensor_engine.rulelang import semantics
 from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
 
 L = Mono.of(depth=1)
+# Adam (sign-like updates) and the optimizers added after it, whose aligned (LARS, NorMuon) and flat (AdaMuon, MARS over
+# Shampoo) update structures reach other rule branches
+OPTIMIZERS = (ADAM, ADAFACTOR, ADAM_MINI, LAMB, LARS, NORMUON, ADAMUON, ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO)
 
 
 def observed(run):
@@ -59,10 +62,11 @@ def tied_depth_stack_case():
     return graph, evaluations
 
 
+@pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
 @pytest.mark.parametrize("case", [free_multiplier_case, tied_depth_stack_case])
-def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch, case):
+def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch, case, optimizer):
     graph, evaluations_of = case()
-    derived, derivation = observed(lambda: derive_for(graph, ADAM))
+    derived, derivation = observed(lambda: derive_for(graph, optimizer))
     evaluations = evaluations_of(derived)
     replays = []
     replay = rule_memo._Entry.replay
@@ -71,7 +75,7 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     assert "violated" in with_memo[1] and replays      # the memo replayed calls in the evaluations compared
     monkeypatch.undo()
     memo_off(monkeypatch)
-    assert with_memo == [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
+    assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
 
 
 def built_parts_observed(monkeypatch, d, swept_memo: bool):
@@ -89,9 +93,10 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
     return repr((parts, claims, terms, sorted(map(repr, branches)))), len(sweeps)
 
 
-def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch):
+@pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
+def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch, optimizer):
     graph, _ = free_multiplier_case()
-    d = derive_for(graph, ADAM)
+    d = derive_for(graph, optimizer)
     memoised, memoised_sweeps = built_parts_observed(monkeypatch, d, True)
     plain, plain_sweeps = built_parts_observed(monkeypatch, d, False)
     assert memoised_sweeps < plain_sweeps       # a repeated scaled parameterization was swept once
