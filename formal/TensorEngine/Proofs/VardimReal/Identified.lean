@@ -3,6 +3,7 @@
    recursion at its rational profile (`RealBridge`) and ρ ↦ E ψ(Z_ρ) is continuous (`RealContinuity`). -/
 import TensorEngine.Proofs.VardimReal.RealBridge
 import TensorEngine.Proofs.VardimReal.RealContinuity
+import TensorEngine.Proofs.VardimReal.RealWitness
 
 open Filter Topology
 
@@ -30,12 +31,15 @@ theorem netsor_master_vardim_real_lipschitz [Fintype C] (ρ : C → ℝ) (hρ : 
   rw [← tendsto_nhds_unique hF hreal]
   exact hall n hn
 
-/-- A nondegenerate instance: the transposed output averaged by ψ = Σu at ratios (√2, 1). -/
+/-- A nondegenerate instance: at ratios (√2, 1) the transposed output averaged by ψ = Σu converges to
+    E[H tanh(1 + H)] / (√2 tanh 1) with H ~ N(0, tanh² 1), which is positive and ratio-dependent
+    (`tanh_real_ratio_limit`). -/
 theorem tanh_real_ratio_instance (n : ℕ → Bool → ℕ)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (tanhRatio c))) :
     CvP (fun m => law tanhSpec (n m))
       (fun m W => empiricalAverage tanhSpec (n m) (execute tanhSpec (n m) W 2) false fun u => ∑ j, u j)
-      (tanhSpec.realLimit (T := 2) tanhRatio false fun u => ∑ j, u j) := by
+      (tanhCross / (Real.sqrt 2 * Real.tanh 1)) := by
+  rw [← tanh_real_ratio_limit.1]
   refine netsor_master_vardim_real_lipschitz tanhSpec tanhRatio (fun c => ?_) tanh_lipschitzProgram zero_le_one
     false _ (fun u v => ?_) n hn
   · cases c <;> simp [tanhRatio]

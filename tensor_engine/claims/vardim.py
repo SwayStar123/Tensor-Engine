@@ -464,9 +464,11 @@ CDC_MASTER_REAL_RATIOS = Claim(
         "sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its "
         "class-c average of psi converge in probability to E psi(Z_rho) (VardimReal.Spec.realLimit): the real-ratio "
         "Z_VarDim recursion in which instruction k is a MatMul with hat covariance t_B E[X X'] within its oriented "
-        "matrix class (t_B = rho_in / rho_source) and correction coefficients gamma_B^-1 C^+ b "
-        "(gamma_B = rho_out / rho_in). NOT covered: pseudo-Lipschitz maps or tests (e.g. the energy test x^2), "
-        "moment-dependent inputs."
+        "matrix class (t_B = rho_in / rho_source, where source is the original matrix's column class) and "
+        "correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants "
+        "(sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) "
+        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz maps or tests (e.g. the energy test "
+        "x^2), moment-dependent inputs."
     ),
     terms=(),
     lean_identity="""
