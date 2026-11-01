@@ -6,6 +6,7 @@ import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Delta
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -129,8 +130,6 @@ macro "kr_tac" : tactic => `(tactic| repeat' (first
   | assumption | dsimp only))
 
 theorem kr_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KR (nth xs i w) := kr_need _ _
-theorem kr_bounded (x : Exp) : KR (bounded x) := kr_requireLe _ _
-theorem kr_ctxFactor (ctx : Ctx) : KR (ctxFactor ctx) := kr_need _ _
 theorem kr_maxOf (ts : List Exp) : KR (maxOf ts) := kr_need _ _
 
 theorem kr_effectiveCount (size : Exp) (how : String) (d : Exp) : KR (effectiveCount size how d) := by
@@ -139,12 +138,6 @@ theorem kr_effectiveCount (size : Exp) (how : String) (d : Exp) : KR (effectiveC
 theorem kr_sumGains (size : Exp) (how : String) (d : Exp) : KR (sumGains size how d) := by
   unfold sumGains
   have := kr_effectiveCount size how d
-  kr_tac
-
-theorem kr_alignedGain (size : Exp) (how : String) : KR (alignedGain size how) := by
-  unfold alignedGain
-  have := kr_sumGains size how one
-  have := kr_effectiveCount size how one
   kr_tac
 
 theorem kr_l2Shift (op : OpInfo) : KR (l2Shift op) := by unfold l2Shift; kr_tac
@@ -158,9 +151,6 @@ theorem kr_dominantInputSize (op : OpInfo) : KR (dominantInputSize op) := by
   unfold dominantInputSize
   have := kr_maxOf op.inputSizes
   kr_tac
-
-theorem kr_productDelta (a da b db : Option Exp) (g : Exp) : KR (productDelta a da b db g) := by
-  unfold productDelta; kr_tac
 
 theorem kr_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KR (residualFactor op p k) := by
   unfold residualFactor; kr_tac
@@ -208,10 +198,16 @@ theorem kr_optTerm (ts : List Exp) : KR (optTerm ts) := by
 
 theorem kr_copyDeviation (env : Env) (input : Nat) (axis : String) : KR (env.copyDeviation input axis) := by
   unfold Env.copyDeviation
+  have := kr_nth (α := Option (Option Exp))
   kr_tac
 
 theorem kr_deviatingAlong (env : Env) (axis : String) : KR (env.deviatingAlong axis) := by
   unfold Env.deviatingAlong
+  kr_tac
+
+theorem kr_fixedSums (env : Env) (input : Nat) (axis : String) : KR (env.fixedSums input axis) := by
+  unfold Env.fixedSums
+  have := kr_nth (α := Bool)
   kr_tac
 
 theorem kr_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
@@ -391,6 +387,12 @@ theorem kr_holds (env : Env) : ∀ c : Cond, KR (holds env c)
   | .deviatingAlong axis => by
     simp only [holds]
     exact kr_deviatingAlong env axis
+  | .onCopies input axis => by
+    simp only [holds]
+    exact kr_bind (kr_copyDeviation env input axis) fun _ => kr_pure _
+  | .fixedSums input axis => by
+    simp only [holds]
+    exact kr_fixedSums env input axis
   | .strIn s values => by
     have := kr_envStr env s
     simp only [holds]; kr_tac
@@ -419,24 +421,8 @@ theorem kr_runDelta (op : OpInfo) (rs : RuleSet) (xs : List Exp) (ds : List (Opt
 theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
     KR (delta op xs ds p ctx) := by
   unfold delta
-  have h1 := kr_effectiveCount
-  have h2 := kr_sumGains
-  have h3 := kr_alignedGain
-  have h4 := kr_normOutput
-  have h6 := kr_productDelta
-  have h7 := kr_residualFactor
-  have h8 := kr_nth (α := Exp)
-  have h9 := kr_nth (α := Option Exp)
-  have h10 := kr_ctxFactor
-  have h11 := kr_bounded
-  have h12 := kr_structureOf
-  have h13 := kr_rankOf
-  have h14 := kr_updateGains
-  have h15 := kr_propagationGain
   kr_tac
-  all_goals first
-    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _
-    | exact kr_runDelta op _ _ _ _ _
+  all_goals exact kr_runDelta op _ _ _ _ _
 
 /-- Every term at most `t` on every axis: so is their max. -/
 theorem get_maxList_le_of {ts : List Exp} {m t : Exp} (h : maxList ts = some m)

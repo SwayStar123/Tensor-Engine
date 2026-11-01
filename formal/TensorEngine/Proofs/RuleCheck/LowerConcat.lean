@@ -8,6 +8,7 @@
    graph without concatenations is the special case with every slot 0. -/
 import TensorEngine.Proofs.RuleCheck.Lower2
 import TensorEngine.Proofs.RuleCheck.Violated
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

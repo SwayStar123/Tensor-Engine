@@ -1,6 +1,7 @@
 /- The part of `Proofs/RuleCheck/Concrete.lean` with the results about the rule model's records and helpers. -/
 import TensorEngine.Proofs.RuleCheck.Concrete
 import TensorEngine.Rules.Gains
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

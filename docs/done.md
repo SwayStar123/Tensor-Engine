@@ -1,4 +1,10 @@
 # Done
+- **P0.8.2 mix, feature_reduce, unfold and zero in the rule language (2026-11-01).** 40 of 40 kinds. The protocol
+  carries each input's copy deviation and whether its producer fixes its sums over the op's `copy_axis`
+  (`deviations`, `fixed_sums`); `Deviation` reads any input, `OnCopies` / `FixedSums` are its conditions (Lean: along
+  `copy_axis` only). mix records `copy_axis` (one summed dim) and `slots`, its fixed-sum change path is compared on a
+  Sinkhorn-read stream; feature_reduce shares position_reduce's rules. The model's proof-only helpers moved to
+  `Proofs/RuleCheck/ModelSpec.lean`.
 - **P0.8.2 delta_rule and hyper_residual in the rule language (2026-10-31).** 36 of 40 kinds. `Item(what, slot)` reads an input by the
   name the op gives it (`attrs["slots"]`; also `feature_size`, the last dim's size, Lean `OpInfo.inFeatures`);
   `Str("slot")` names the input an `Each` is at, so the per-input backward `Case`s on it. The "growing memory next to a

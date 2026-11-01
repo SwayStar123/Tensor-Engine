@@ -411,10 +411,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 36 of the 40 kinds (P0.8.2); mix is hand-written in both, tied by the differential
-   test; `feature_reduce`, `unfold` and `zero` are not modelled (listed by the coverage gate).
-   1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
-      registered kind and activation is modelled or in an explicit not-yet-modelled list; attribute-value
+   from the engine's rule sets for 40 of the 40 kinds (P0.8.2).
+   1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled`; every
+      registered kind is modelled, every activation modelled or in an explicit not-yet-modelled list; attribute-value
       serialization (per-kind witnesses on collected queries and supplemental contexts) and executable
       protocol-consumption gates added, see `done.md`). Open: diagnostic-listed upstream reads (e.g. activation `fn`) are exempt from witnesses even if a rule
       starts using them for exponents; cross-owner attribute reads are not yet gated
@@ -426,10 +425,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (36 of 40 kinds generated; `done.md`). Open:
-      - port mix: its `_seen` reads input 1's deviation along `over[0]`, not a recorded `copy_axis` (Lean's
-        `Deviation` models input 0 along `copy_axis` only), and its change gates on the producer's fixed-sums
-        predicate (`Primitive.fixed_sums`), which the vocabulary lacks;
+   2. **One source for the rules** (40 of 40 kinds generated; `done.md`). Open:
       - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`), with one Var
         per attribute size (`block_size`, `kernel_size`, `rows_size`, `copy_axis_size`); generic attribute reads need
         `OpInfo` to carry an attribute map (a protocol change);

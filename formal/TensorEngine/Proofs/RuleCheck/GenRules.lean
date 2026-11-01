@@ -4,6 +4,7 @@
    not part of the model: the model runs `Gen.*` (`Rules/Model.lean`). -/
 import TensorEngine.Proofs.RuleCheck.Exp
 import TensorEngine.Rules.Gen
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 namespace TensorEngine.Rules
 

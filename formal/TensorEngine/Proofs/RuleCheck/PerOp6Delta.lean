@@ -1,5 +1,6 @@
 /- The change rule's soundness for the normalized residual and softmax. -/
 import TensorEngine.Proofs.RuleCheck.PerOp6Basic
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -137,7 +138,7 @@ theorem delta_softmax_sound (op : OpInfo) (hk : op.kind = "softmax") (kx : Exp) 
     rw [(hd : ∀ N : ℝ, 1 ≤ N → qd N = 0) N hN, mul_zero] at this
     nlinarith
   | some d =>
-    simp [delta, hk, hkeys, nth, need, bounded, requireLe, Claim.exponent, Claim.termValue, SOFTMAX_DERIVATIVE] at h
+    simp [delta, hk, hkeys, nth, need, requireLe, Claim.exponent, Claim.termValue, SOFTMAX_DERIVATIVE] at h
     norm_num at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     refine upperSum_single ?_

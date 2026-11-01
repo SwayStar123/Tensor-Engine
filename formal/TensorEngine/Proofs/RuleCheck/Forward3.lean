@@ -6,6 +6,7 @@ import TensorEngine.Proofs.RuleCheck.Forward3Rule
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Forward
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -89,7 +90,7 @@ theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
   have heq : (forwardPrim op (x :: rest) p ctx).run s
       = (requireLe (x.add Exp.one) Exp.one >>= fun _ =>
           SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
-    simp [forwardPrim, hk, hkeys, nth, need, bounded]
+    simp [forwardPrim, hk, hkeys, nth, need]
   rw [heq] at h
   obtain ⟨_, s1, h1⟩ := run_bind_ok _ _ _ _ _ h
   let Q : String → ℝ → ℝ := fun _ => (fun N => n N ^ 2)

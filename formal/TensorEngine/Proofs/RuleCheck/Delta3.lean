@@ -8,6 +8,7 @@ import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Rules.Delta
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -9,6 +9,7 @@ import TensorEngine.Proofs.TrainedRules.Gain
 import TensorEngine.Proofs.TrainedRules.LinearNode
 import TensorEngine.Proofs.TrainedRules.Node
 import TensorEngine.Proofs.TrainedRules.Split
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

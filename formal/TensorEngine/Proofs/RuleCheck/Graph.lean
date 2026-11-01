@@ -7,6 +7,7 @@
    op kind under the op's claim; `graph_sound` composes them. -/
 import TensorEngine.Proofs.RuleCheck.Forward
 import TensorEngine.Rules.Model
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 namespace TensorEngine.Rules
 

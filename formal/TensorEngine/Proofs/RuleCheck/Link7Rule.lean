@@ -5,6 +5,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.Link7
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

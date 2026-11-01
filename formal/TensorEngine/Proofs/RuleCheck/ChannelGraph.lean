@@ -16,6 +16,7 @@
 import TensorEngine.Proofs.RuleCheck.BridgeGraph
 import TensorEngine.Proofs.RuleCheck.ChannelGraphBasic
 import TensorEngine.Proofs.RuleCheck.PerOp5
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

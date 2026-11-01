@@ -13,6 +13,7 @@ import TensorEngine.Proofs.RuleCheck.Forward2
 import TensorEngine.Proofs.RuleCheck.Forward3
 import TensorEngine.Proofs.RuleCheck.ForwardTied
 import TensorEngine.Proofs.RuleCheck.PerOp7
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

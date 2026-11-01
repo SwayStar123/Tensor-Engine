@@ -9,6 +9,7 @@
    change zero. A kind that reads no weight in its delta rule contributes no term (add, act, ...: every claim there is
    `present` on a change that is absent). -/
 import TensorEngine.Proofs.RuleCheck.ChannelBridge
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

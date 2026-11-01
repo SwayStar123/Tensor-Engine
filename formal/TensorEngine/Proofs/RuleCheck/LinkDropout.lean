@@ -14,6 +14,7 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Dropout
 import TensorEngine.Proofs.RuleCheck.PerOpDropout
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -398,14 +398,14 @@ Not done:
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
 - [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all four
-  change channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds
-  (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims' coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
+  change channels with requirements and emits, backward, param_activation and their helpers, every kind; claims' coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
-- [x] One source for 36 of 40 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python): their rules are rule-language data (`tensor_engine/rulelang`,
+- [x] One source for 40 of 40 kinds in the Lean model (P0.8.2): their rules are rule-language data (`tensor_engine/rulelang`,
   `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
   The evaluator, vocabulary and shared gains remain two implementations (Python / Lean), tied by the differential test.
-  The sweep takes solve's copy deviations (hyper_residual) as input; Lean does not derive them.
+  The sweep takes solve's copy deviations and the producers' fixed sums (per input, along an op's copy axis) as
+  input; Lean does not derive them.
   The symbolic affine branch of `Saturate` (`_LPContext.minimum`), including its LP rows and disjunction, is Python-only
   and is not covered by `LangSound`; likewise `Flag("factor_unknown")` (the factor is an LP variable: dropout's
   requirement that a derived ratio is O(1)), which is never true in the Mono-only Lean model. Python's `Saturate` is the context's piecewise minimum (an Envelope for unordered

@@ -4,6 +4,7 @@ import TensorEngine.Proofs.RuleCheck.ConcreteDeepBasic
 import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.RuleCheck.LowerRule
 import TensorEngine.Rules.Examples
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -1,6 +1,7 @@
 /- The part of `Proofs/RuleCheck/Concrete.lean` with the results that evaluate the rule model (`forwardPrim`,
    `delta`, `backward`). -/
 import TensorEngine.Proofs.RuleCheck.Sweep
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

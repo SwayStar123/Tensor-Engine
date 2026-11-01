@@ -5,6 +5,7 @@ import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Delta
+import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -104,8 +105,6 @@ macro "ke_tac" : tactic => `(tactic| repeat' (first
   | assumption | dsimp only))
 
 theorem ke_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KE (nth xs i w) := ke_need _ _
-theorem ke_bounded (x : Exp) : KE (bounded x) := ke_requireLe _ _
-theorem ke_ctxFactor (ctx : Ctx) : KE (ctxFactor ctx) := ke_need _ _
 theorem ke_maxOf (ts : List Exp) : KE (maxOf ts) := ke_need _ _
 
 theorem ke_effectiveCount (size : Exp) (how : String) (d : Exp) : KE (effectiveCount size how d) := by
@@ -114,12 +113,6 @@ theorem ke_effectiveCount (size : Exp) (how : String) (d : Exp) : KE (effectiveC
 theorem ke_sumGains (size : Exp) (how : String) (d : Exp) : KE (sumGains size how d) := by
   unfold sumGains
   have := ke_effectiveCount size how d
-  ke_tac
-
-theorem ke_alignedGain (size : Exp) (how : String) : KE (alignedGain size how) := by
-  unfold alignedGain
-  have := ke_sumGains size how one
-  have := ke_effectiveCount size how one
   ke_tac
 
 theorem ke_l2Shift (op : OpInfo) : KE (l2Shift op) := by unfold l2Shift; ke_tac
@@ -133,9 +126,6 @@ theorem ke_dominantInputSize (op : OpInfo) : KE (dominantInputSize op) := by
   unfold dominantInputSize
   have := ke_maxOf op.inputSizes
   ke_tac
-
-theorem ke_productDelta (a da b db : Option Exp) (g : Exp) : KE (productDelta a da b db g) := by
-  unfold productDelta; ke_tac
 
 theorem ke_structureOf (op : OpInfo) (a : Assumptions) : KE (structureOf op a) := by unfold structureOf; ke_tac
 
@@ -186,7 +176,7 @@ def Cond.emitFree : Cond → Bool
   | .le a b => a.emitFree && b.emitFree
   | .not c => c.emitFree
   | .and a b | .or a b => a.emitFree && b.emitFree
-  | .flag _ | .strIn _ _ | .deviatingAlong _ => true
+  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
 end
 
 theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
@@ -208,10 +198,16 @@ theorem ke_envStr (env : Env) (s : Str) : KE (env.str s) := by
 
 theorem ke_copyDeviation (env : Env) (input : Nat) (axis : String) : KE (env.copyDeviation input axis) := by
   unfold Env.copyDeviation
+  have := ke_nth (α := Option (Option Exp))
   ke_tac
 
 theorem ke_deviatingAlong (env : Env) (axis : String) : KE (env.deviatingAlong axis) := by
   unfold Env.deviatingAlong
+  ke_tac
+
+theorem ke_fixedSums (env : Env) (input : Nat) (axis : String) : KE (env.fixedSums input axis) := by
+  unfold Env.fixedSums
+  have := ke_nth (α := Bool)
   ke_tac
 
 theorem ke_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
@@ -400,6 +396,12 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
   | .deviatingAlong axis, _ => by
     simp only [holds]
     exact ke_deviatingAlong env axis
+  | .onCopies input axis, _ => by
+    simp only [holds]
+    exact ke_bind (ke_copyDeviation env input axis) fun _ => ke_pure _
+  | .fixedSums input axis, _ => by
+    simp only [holds]
+    exact ke_fixedSums env input axis
   | .strIn s values, _ => by
     have := ke_envStr env s
     simp only [holds]; ke_tac
@@ -445,22 +447,7 @@ theorem ke_runDelta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (rs : RuleSet
 theorem ke_delta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (xs : List Exp) (ds : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : KE (delta op xs ds p ctx) := by
   unfold delta
-  have h1 := ke_effectiveCount
-  have h2 := ke_sumGains
-  have h3 := ke_alignedGain
-  have h4 := ke_normOutput
-  have h6 := ke_productDelta
-  have h7 := ke_residualFactor
-  have h8 := ke_nth (α := Exp)
-  have h9 := ke_nth (α := Option Exp)
-  have h10 := ke_ctxFactor
-  have h11 := ke_bounded
-  have h14 := ke_propagationGain
   ke_tac
-  all_goals first
-    | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h6 _ _ _ _ _
-    | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _
-    | exact h14 _ _ _
-    | exact ke_runDelta op hk _ ‹_› _ _ _ _
+  all_goals exact ke_runDelta op hk _ ‹_› _ _ _ _
 
 end TensorEngine.Rules
