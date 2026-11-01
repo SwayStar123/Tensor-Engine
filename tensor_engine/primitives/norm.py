@@ -174,8 +174,10 @@ class Norm(Primitive):
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
     def law(self, op, ins, sweep):
-        # over a growing feature group its mean square is fixed at every position; over a fixed one, if its input's is
-        return {"growing": "steady", "fixed": ins[0] and "steady"}.get(_feature_group(op))
+        # its mean square over a feature group is fixed at every position; over a growing one a Gaussian stays one (its
+        # statistic a law-of-large-numbers constant)
+        group = _feature_group(op)
+        return None if group is None else "gaussian" if group == "growing" and ins[0] == "gaussian" else "steady"
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] - fwd[op.inputs[0]] + fwd[op.output]          # divides by its input's scale

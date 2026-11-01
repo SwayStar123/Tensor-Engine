@@ -15,8 +15,8 @@ from .base import Dependence, Primitive, passes
 
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
-    "trained changes of the coordinates a feature reduction sums may align and therefore add coherently (at init their "
-    "dependence is checked, `provenance.correlated_operands`, but for a rotation lineage reads as a repeat)")
+    "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
+    "bound, not derived; its init sum's coherence is derived, `FeatureReduce.init_parity`)")
 
 
 def linear_reduction_forward(x, size, factor, how="independent"):

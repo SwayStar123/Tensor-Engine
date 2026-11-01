@@ -52,6 +52,7 @@ from . import lineage
 from .assumptions import BroadcastMean, Propagation, Stated, Structure
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param, Tensor, along_scale
+from .param_geometry import is_lookup_input
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
 
@@ -312,6 +313,8 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset)
     for t in graph.tensors.values():
         if t.producer is None:
             par[t.name], trans[t.name], lin[t.name] = {}, set(), lineage.source(t.name, t.dims)
+            if grows(t.dims) and not is_lookup_input(t):    # i.i.d. data coordinates (INDEPENDENT_DATA): an LLN norm
+                out.law[t.name] = "steady"
     for op in graph.ops:
         xs = [par[t.name] for t in op.inputs]
         sweep.hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()

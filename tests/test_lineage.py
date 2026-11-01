@@ -1201,8 +1201,8 @@ def test_a_scalar_function_of_a_tensor_not_gaussian_at_init_rejects(body, source
     traced = _trace(body)
     found = {c.op: c for c in correlated_operands(traced.graph)[0]}
     model = _model(traced, derive_for(traced.graph, ADAM))
-    assert set(found) == {"mul"} and model.scalar_maps == {} and source not in provenance.init_provenance(
-        traced.graph).law
+    assert set(found) == {"mul"} and model.scalar_maps == {}
+    assert provenance.init_provenance(traced.graph).law.get(source) != "gaussian"
     with pytest.raises(NotImplementedError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found['mul']}: its init moment has no rule for correlated operands"
@@ -1334,3 +1334,67 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
                        Shape({"vocab": 256, "d": 256, "half": 8, "two": 2}, {"width": 1.0}, {})).double()
     ratio = _measured_rms(model, batch=64)["scores"][0] / model.predicted_rms(8)["scores"][0]
     assert abs(ratio ** 2 / 2 - 1) < 0.15, ratio
+
+
+def _on_width_input(body):
+    """``body(module, x)`` on a dense graph input ``x`` of width n, read out to a fixed size."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.a, self.b = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+            self.c = nn.Linear(width, width, bias=False)
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(body(self, x))
+    return trace(Model, lambda m: (torch.randn(2, 4, m.width),), (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("body", [
+    lambda m, x: _relu_squared(m.a(x)),
+    lambda m, x: _relu_squared(m.b(torch.cat([m.a(x)[..., :m.width // 2], m.a(x)[..., m.width // 2:]], -1))),
+    lambda m, x: _relu_squared(m.b(m.a(x).reshape(2, 4, 2, -1).reshape(2, 4, -1))),
+], ids=["data_input", "concatenated_halves", "reshaped"])
+def test_a_scalar_map_reads_data_of_a_growing_width_and_layout_ops_as_steady(body):
+    """relu(z)^2 with z a growing map of i.i.d. data coordinates (INDEPENDENT_DATA), also after a concatenation of one
+    tensor's halves or a reshape round trip: z is Gaussian of one variance, E[relu(z)^4] = 3/2 r^4, as executed."""
+    traced = _on_width_input(body)
+    derivation = derive_for(traced.graph, ADAM)
+    measured, model = _rms_at(traced, derivation, 256)
+    (name,) = model.scalar_maps
+    z = model.scalar_maps[name].source.name
+    predicted = model.predicted_rms(8)
+    assert predicted[name][0] == pytest.approx(math.sqrt(1.5) * predicted[z][0] ** 2, rel=1e-12)
+    assert abs(measured[name][0] / predicted[name][0] - 1) < 0.05, (measured[name], predicted[name])
+
+
+def test_a_scalar_function_of_a_normalised_position_mixture_is_no_gaussian():
+    """rms_norm of causal attention's output has one mean square per position but not one law: relu of it is not steady,
+    so e(relu(.)) is no Gaussian source (relu(e)^2 executed 1.19 against the 0.61 a Gaussian reading gives): rejects."""
+    def body(m, x):
+        attended = F.scaled_dot_product_attention(m.a(x), m.b(x), F.relu(m.c(x)), is_causal=True)
+        return _relu_squared(m.a(F.relu(F.rms_norm(attended, (m.width,)))))
+    traced = _on_width_input(body)
+    model = _model(traced, derive_for(traced.graph, ADAM))
+    assert model.scalar_maps == {}
+    with pytest.raises(NotImplementedError, match=r"^mul: mul reads relu_\d and relu_\d .* init moment has no rule"):
+        model.predicted_rms(8)
+
+
+@pytest.mark.parametrize("tied", [True, False])
+def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_s_constants(tied):
+    """The roundtrips' logits add readouts of a = W^T c, c a fixed code: they share |c| (`lineage.normed`), so the sum's
+    first-step kurtosis, which reads them as independent at fourth order, is wrong (as `mul`'s 1 + 2/k) and rejects. Its
+    init moment needs only a vanishing cross moment, which R's sign flip gives, but a fixed-size readout's parity is its
+    LLN limit's (`Linear.init_parity`), which records no flip: it rejects too (conservative; todo 10.1)."""
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    graph = tied_roundtrip(tied)
+    (found,) = correlated_operands(graph)[0]
+    assert str(found) == _correlated("logits", "add", "s12", "R", "V1") and not found.uncorrelated
+    derivation = derive_for(graph, ADAM)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape({"in": 4, "hidden": 64, "code": 4}, {"width": 1.0}, {}))
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(4)
+    assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"

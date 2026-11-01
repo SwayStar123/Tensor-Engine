@@ -426,8 +426,14 @@ class Primitive:
         """The output's law at init in the width limit given its inputs' (``sweep``: as for `lineage`): "gaussian" (a
         zero-mean Gaussian of one variance at every position), "steady" (its mean square over its features one constant
         at every position) or None (not known: a position mixture, a fixed-size input's norm). Default: a scalar
-        function at every place (`scalar_function`) of steady inputs is steady. Read by `scalar_maps`."""
-        return "steady" if self.scalar_function(op) is not None and None not in ins else None
+        function at every place (`scalar_function`) of Gaussian inputs is steady (of steady ones its mean square depends
+        on their law at each position); a gather (`dependence.Gather`: its entries copied, at most rearranged) has the
+        law its inputs share, if they are parts of one tensor (read the same sources). Read by `scalar_maps`."""
+        from .dependence import Gather              # cycle: dependence's rules read base's
+        if self.scalar_function(op) is not None:
+            return "steady" if all(law == "gaussian" for law in ins) else None
+        parts = {frozenset(sweep.out.lineage[t.name]) for t in op.inputs}
+        return ins[0] if isinstance(self, Gather) and len(set(ins)) == 1 and len(parts) == 1 else None
 
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):

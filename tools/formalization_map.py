@@ -91,7 +91,7 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
-    "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor, coordinate independence stated",
+    "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor from its derived init coherence, trained-change alignment stated",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
