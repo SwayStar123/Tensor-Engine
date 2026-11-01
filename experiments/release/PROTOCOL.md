@@ -342,7 +342,7 @@ array element when any trainer exits with the checkpoint code.
   the χ²₁ bound numerically for weighted χ²). A parameter's stacked blocks now count as one sample per seed
   (`_module_measure`). Cost: ~16× the 3-seed run (DeepSeek ≈ 1.6 h on the 4-core reference CPU).
 - 2026-10-31, before any stage ran (task 38's mHC item): a gradient the
-  engine reports as an upper bound over a smaller attained reading (`Derivation.attained_grad`: a copy-symmetric part
+  engine reports as an upper bound over a smaller attained reading (`solve.attained_grads`: a copy-symmetric part
   cancelled up to stated, contracting Sinkhorn marginal defects) is compared as the interval [attained, bound]
   (`validate.Check.bound`), tolerance unchanged; derivation in findings 2026-10-31. A cancelled part is measured at its
   float32 rounding floor (DeepSeek's MoE res rows), so from 2026-11-01 the conformance call runs in float64

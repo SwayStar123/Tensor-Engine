@@ -37,7 +37,7 @@ from .primitives import of
 from .primitives.keymask import objective
 from .roles import blocks as stream_blocks
 # _evaluate: the shipped scales under another gradient scale
-from .solve import Derivation, _derived_propagation, _evaluate, derive_for, first_block_change
+from .solve import Derivation, _derived_propagation, _evaluate, attained_grads, derive_for, first_block_change
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import EngineOptimizer
@@ -111,7 +111,7 @@ class Check:
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
     se: float            # standard error of the slope from the seeds (`_slope_se`); NaN: one seed, not estimable
-    # the engine's upper-bound slope when ``engine`` is its low reading below it (`Derivation.attained_grad`,
+    # the engine's upper-bound slope when ``engine`` is its low reading below it (`solve.attained_grads`,
     # `_step_changes`): anything in [engine, bound] conforms
     bound: float | None = None
 
@@ -478,6 +478,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = _reading(graph, d, before + 1)
+    attained = attained_grads(grads)
     changes, low = _step_changes(graph, d, optimizer, before, through)
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
@@ -530,10 +531,9 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
         engine, bound = engine_slope(m), None
         if quantity == "delta" and low[name] != m:      # the readings whose constants exponents lack (`_step_changes`)
             engine, bound = engine_slope(low[name], attained=True), engine
-        if quantity in ("grad", "param") and (quantity, name) in grads.attained_grad:  # None: open below
-            attained = grads.attained_grad[quantity, name]
-            engine, bound = -math.inf if attained is None else engine_slope(
-                attained + (rules[name].multiplier if quantity == "param" else ONE), attained=True), engine
+        if key in attained:
+            engine, bound = engine_slope(attained[key] + (rules[name].multiplier if quantity == "param" else ONE),
+                                         attained=True), engine
         checks.append(Check(quantity, name, engine, slope, _slope_se(key, [data[r][key] for r in ratios], x), bound))
     return checks
 

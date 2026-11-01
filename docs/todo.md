@@ -712,7 +712,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
        - the gate compares step-0 gradients with the training reading (153 misses pass under the init reading):
          whether 1a.1 should check gradients at the init reading is the user's decision;
-       - mHC: the res logits' gradient is an interval [attained, bound] (`Derivation.attained_grad`, findings
+       - mHC: the res logits' gradient is an interval [attained, bound] (`solve.attained_grads`, findings
          2026-10-31); the gate must read it (`validate.Check.bound`) and measure in float64 (`module_conformance(dtype)`)
          or DeepSeek's MoE res rows sit at the float32 floor; the row-sum half of `MARGINAL_CONTRACTION` is not
          formalised; the read gates' finite-depth residue at 2 blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after;
