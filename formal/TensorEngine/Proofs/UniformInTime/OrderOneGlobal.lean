@@ -383,5 +383,3 @@ theorem order_one_deterministic (hn : 0 < n) (η y : ℝ) (w : Weights n)
 end
 
 end TensorEngine.UniformInTime.Tanh
-
-#print axioms TensorEngine.UniformInTime.Tanh.order_one_deterministic

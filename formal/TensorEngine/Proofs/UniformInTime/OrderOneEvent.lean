@@ -189,7 +189,3 @@ theorem order_one_event_bad_tendsto :
 end
 
 end TensorEngine.UniformInTime.Tanh
-
-#print axioms TensorEngine.UniformInTime.Tanh.order_one_event_bad_le
-
-#print axioms TensorEngine.UniformInTime.Tanh.order_one_event_bad_union_le

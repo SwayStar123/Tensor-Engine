@@ -49,15 +49,17 @@ theorem uniform_in_time_of_fixed_time (η y : ℝ)
     (1 - η * kernel) hq (fun t => fixed_time_transport η y t hfix) hE
     (fun _n w hw => (deterministic_residual hw.1 w hw.2 η y hη hstep hy).2)
 
-/-- At the small-target theorem's parameters, nonzero targets cause width-independent hidden-feature movement. -/
+/-- After the first executed SGD step, small nonzero targets give hidden-feature movement order one in width. -/
 theorem feature_learning_small_target (η y : ℝ)
     (hη : 0 < η) (hstep : η ≤ 1 / 784) (hy : |y| ≤ (2 ^ 79 : ℝ)⁻¹) (hne : y ≠ 0) :
+    0 < featureMovementConstant ∧ (2 ^ 38 : ℝ)⁻¹ ≤ featureMovementConstant ∧
     Tendsto (fun n => weightsLaw n {w | featureMovementConstant * η ^ 2 * y ^ 2 ≤
       norm₂ (x (coordinates (step η y w)) - x (coordinates w)) ^ 2}) atTop (𝓝 1) := by
+  refine ⟨featureMovementConstant_pos, featureMovementConstant_lower, ?_⟩
   apply feature_learning η y hη _ hne
   calc
     _ ≤ (1 / 784) * (2 ^ 79 : ℝ)⁻¹ := mul_le_mul hstep hy (abs_nonneg y) (by norm_num)
-    _ ≤ _ := by norm_num
+    _ ≤ _ := by norm_num [featureBackwardCutoff]
 
 set_option exponentiation.threshold 2048 in
 /-- For 0 < η ≤ 2⁻⁹⁶⁰ and |y| ≤ 1, fixed-time limits imply uniform-in-time convergence in probability. -/
@@ -91,15 +93,17 @@ theorem uniform_in_time_order_one_of_fixed_time (η y : ℝ)
   simpa only [(forward_coordinates hw.1 (run η y w t)).2.2.2.2] using ht
 
 set_option exponentiation.threshold 2048 in
-/-- At the order-one theorem's parameters, nonzero targets cause width-independent hidden-feature movement. -/
+/-- After the first executed SGD step, order-one nonzero targets give hidden-feature movement order one in width. -/
 theorem feature_learning_order_one (η y : ℝ)
     (hη : 0 < η) (hstep : η ≤ (2 ^ 960 : ℝ)⁻¹) (hy : |y| ≤ 1) (hne : y ≠ 0) :
+    0 < featureMovementConstant ∧ (2 ^ 38 : ℝ)⁻¹ ≤ featureMovementConstant ∧
     Tendsto (fun n => weightsLaw n {w | featureMovementConstant * η ^ 2 * y ^ 2 ≤
       norm₂ (x (coordinates (step η y w)) - x (coordinates w)) ^ 2}) atTop (𝓝 1) := by
+  refine ⟨featureMovementConstant_pos, featureMovementConstant_lower, ?_⟩
   apply feature_learning η y hη _ hne
   calc
     _ ≤ (2 ^ 960 : ℝ)⁻¹ * 1 := mul_le_mul hstep hy (abs_nonneg y) (by positivity)
-    _ ≤ _ := by norm_num
+    _ ≤ _ := by norm_num [featureBackwardCutoff]
 
 /-- The uniform limit transports to the executed state at any initialization horizon. -/
 theorem uniform_in_time_tState_of_fixed_time (η y : ℝ)
@@ -123,7 +127,6 @@ end
 
 end TensorEngine.UniformInTime.Tanh
 
-#print axioms TensorEngine.UniformInTime.Tanh.event_bad_tendsto
 #print axioms TensorEngine.UniformInTime.Tanh.uniform_in_time_of_fixed_time
 
 #print axioms TensorEngine.UniformInTime.Tanh.uniform_in_time_tState_of_fixed_time

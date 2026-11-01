@@ -769,5 +769,3 @@ theorem event_nonempty : ∃ (w : Weights 2), Event (coordinates w) ∧
 end
 
 end TensorEngine.UniformInTime.Tanh
-
-#print axioms TensorEngine.UniformInTime.Tanh.event_nonempty

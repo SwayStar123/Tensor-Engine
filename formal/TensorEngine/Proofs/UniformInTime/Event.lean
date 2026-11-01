@@ -373,7 +373,7 @@ private lemma first_feature_samples_bad_le (hn : 0 < n) :
   have he : (1 : ℝ) / (n * (1 / 256 : ℝ) ^ 2) = 65536 / n := by ring
   simpa only [sampleQ, feature, Real.sqrt_one, one_mul, he] using hh
 
-private def gaussianRows (v : Fin n → ℝ) :
+def gaussianRows (v : Fin n → ℝ) :
     (Fin n × Fin n → ℝ) →ₗ[ℝ] (Fin n → ℝ) where
   toFun W i := ∑ j, W (i, j) * v j
   map_add' W W' := by
@@ -383,7 +383,7 @@ private def gaussianRows (v : Fin n → ℝ) :
     ext i
     simp [Finset.mul_sum, mul_assoc]
 
-private lemma gaussianRows_law (v : Fin n → ℝ) (hv : ∑ i, v i ^ 2 = 1) :
+lemma gaussianRows_law (v : Fin n → ℝ) (hv : ∑ i, v i ^ 2 = 1) :
     (stdG (Fin n × Fin n)).map (gaussianRows v) = stdPi n := by
   apply map_linear_orthonormal
   intro i j
