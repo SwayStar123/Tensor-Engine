@@ -17,7 +17,7 @@ open TensorEngine.Programs.GenX.Muon (PlxM nzExec nzClip)
 
 section PL
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 /-- The core of step w, as a function of the moment half of the joint vector. -/
 lemma plxM_coreB (hnz : Lip nz) {a : ℕ} (w : ℕ) :
@@ -29,7 +29,7 @@ lemma plxM_coreB (hnz : Lip nz) {a : ℕ} (w : ℕ) :
   · simp only [gxB, Matrix.of_apply]
     exact plx_eg_left _
 
-variable (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hnz : Lip nz)
+variable (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hnz : Lip nz)
 include ha hd hnz
 
 lemma plx_h1B {a : ℕ} : ∀ p, Plx fun v : Fin (a + a) → ℝ =>
@@ -71,9 +71,9 @@ lemma plx_h2B {a : ℕ} : ∀ p, Plx fun v : Fin (a + a) → ℝ =>
         ∑ s : Fin ((w + 1) * C.B),
           (∑ r : Fin ((w + 1) * C.B), coreB C μ ks nz (eg fun b : Fin a => v (Fin.castAdd a b)) w s r
               * (eg fun b : Fin a => v (Fin.castAdd a b)) (C.lay.pIdx r p))
-            * (dl ((eg fun b : Fin a => v (Fin.castAdd a b)) (C.lay.outIdx s))
+            * (dl ((s : ℕ) % C.B) ((eg fun b : Fin a => v (Fin.castAdd a b)) (C.lay.outIdx s))
               * ((eg fun c : Fin a => v (Fin.natAdd a c)) C.d - η / C.B * ∑ q : Fin ((s / C.B) * C.B),
-                  dl ((eg fun b : Fin a => v (Fin.castAdd a b)) (C.lay.outIdx q))
+                  dl ((q : ℕ) % C.B) ((eg fun b : Fin a => v (Fin.castAdd a b)) (C.lay.outIdx q))
                     * act (h2B C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
                       (eg fun b : Fin a => v (Fin.castAdd a b)) q))
               * dact (h2B C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
@@ -83,8 +83,8 @@ lemma plx_h2B {a : ℕ} : ∀ p, Plx fun v : Fin (a + a) → ℝ =>
   refine (plx_eg_right _).sub ((plx_const lam).mul (plx_sum _ fun w => plx_sum _ fun s => ?_))
   have hs : (s : ℕ) < p := col_lt''' w.isLt s.isLt
   exact (plx_sum _ fun r => (plxM_coreB hnz w s r).mul (plx_eg_left _)).mul
-    ((((plx_eg_left _).comp hl).mul ((plx_eg_right _).sub ((plx_const _).mul (plx_sum _ fun q =>
-      ((plx_eg_left _).comp hl).mul ((ih q (col_lt'' hs q.isLt)).comp ha))))).mul
+    ((((plx_eg_left _).comp (hl _)).mul ((plx_eg_right _).sub ((plx_const _).mul (plx_sum _ fun q =>
+      ((plx_eg_left _).comp (hl _)).mul ((ih q (col_lt'' hs q.isLt)).comp ha))))).mul
         ((ih s hs).comp hd))
 
 include hl in
@@ -93,14 +93,14 @@ lemma plx_vB {a : ℕ} (p : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
       (eg fun b : Fin a => v (Fin.castAdd a b)) p := by
   unfold vB
   exact (plx_eg_right _).sub ((plx_const _).mul (plx_sum _ fun q =>
-    ((plx_eg_left _).comp hl).mul ((plx_h2B ha hd hl hnz q).comp ha)))
+    ((plx_eg_left _).comp (hl _)).mul ((plx_h2B ha hd hl hnz q).comp ha)))
 
 include hl in
 lemma plx_d2B {a : ℕ} (p : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
     d2B C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
       (eg fun b : Fin a => v (Fin.castAdd a b)) p := by
   unfold d2B
-  exact (((plx_eg_left _).comp hl).mul (plx_vB ha hd hl hnz p)).mul ((plx_h2B ha hd hl hnz p).comp hd)
+  exact (((plx_eg_left _).comp (hl _)).mul (plx_vB ha hd hl hnz p)).mul ((plx_h2B ha hd hl hnz p).comp hd)
 
 include hl
 

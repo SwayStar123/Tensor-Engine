@@ -19,7 +19,7 @@ noncomputable section
 namespace TensorEngine.Programs.Heads.Fz
 
 open Programs.AttnNet (Spec WellOrdered Regular lev mt nMat nIns pMat pTr pPhi pPsi freshMat pPhi_at pPsi_at
-  jointPL_psi msStab_phi avgStab_psi)
+  msStab_phi avgStab_psi)
 
 variable {Tag : Type} [Fintype Tag] (N : Programs.AttnNet.Numbering Tag) {W : ℕ} (sp : Spec Tag W)
 
@@ -158,12 +158,12 @@ theorem momStar_cvp_frozen (a : Tag) :
     CvP (fun n => matsLaw (nMat N W) n)
       (fun n Ws => (∑ i, evF N sp Ws (sp.pa a (mstar N sp)) i * evF N sp Ws (sp.pb a (mstar N sp)) i) / n)
       (mstar N sp a) := by
-  have hψ := jointPL_psi (N := N) sp hR.pa hR.pb
   have hφS : ∀ k < nIns N, GenX.MsStab (pPhi N sp k) (fun c : Fin k =>
       GenX.momStar (pMat N sp) (pTr N sp) (fun _ => 1) (pPhi N sp) (pPsi N sp) (nIns N) c) :=
     fun k _ => msStab_phi sp hR.cst hR.inp _
   have hb : N.idx a ≤ nIns N := (N.lt_card a).le
-  have hG := GenX.good_frozen (pMat N sp) (pTr N sp) (fun _ => 1) hψ hφS hb
+  have hG := GenX.good_frozen (pMat N sp) (pTr N sp) (fun _ => 1) hφS
+    (fun b _ => avgStab_psi (N := N) sp hR.pa hR.pb _) hb
   have hψS := avgStab_psi (N := N) sp hR.pa hR.pb (k := N.idx a)
     (fun c : Fin (N.idx a) =>
       GenX.momStar (pMat N sp) (pTr N sp) (fun _ => 1) (pPhi N sp) (pPsi N sp) (nIns N) c)

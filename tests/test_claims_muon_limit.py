@@ -12,9 +12,12 @@ float64 on CPU:
     up to rounding;
   * `muon_mlp_t_steps_limit`: the outputs f_t, the update inner products, the Frobenius moments τ_w of the Nesterov
     inputs and Muon's change of the hidden pre-activation approach the Monte Carlo limit row map, errors shrinking like
-    n^-1/2 (program runs up to n = 2048, and the shipped optimizer up to n = 1024); the pivots (proved nonzero in
-    Lean) and τ*_w (proved positive in Lean) are positive; the limit update's singular values lie in the
-    Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 0.0028.
+    n^-1/2 (program runs up to n = 2048, and the shipped optimizer up to n = 1024); the pivots and τ*_w (proved
+    nonzero and positive in Lean, `muon_mlp_t_steps_pivots`) are positive; the limit update's singular values lie in the
+    Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 0.0028; beyond
+    the old pivot hypotheses, act = silu (not injective): the shipped optimizer's outputs approach the program's limit and
+    a mutated limit is rejected; the ε0 = 0 condition is needed: with τ*_0 = 0 (squared loss, target 0) f_1 keeps a
+    random sign and does not concentrate at ε0 = 0, while at ε0 > 0 it does.
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v. What the limit says about the
 engine's rules: proved, the training converges to a width-independent limit; checked numerically (not proved), Muon's
@@ -30,7 +33,8 @@ import torch
 from tensor_engine import Mono, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import SGD, Assignment, Chain, Orthogonal
 from tensor_engine.param_geometry import both_fans_grow
-from tensor_engine.claims import MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_ORTHOGONALISE_CORE
+from tensor_engine.claims import (MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_MLP_T_STEPS_PIVOTS,
+                                  MUON_MLP_TRAINED_AVERAGES, MUON_ORTHOGONALISE_CORE)
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 
@@ -46,6 +50,12 @@ def _fns(lib):
     """act = tanh, act' = 1 - tanh², ℓ'(f) = -1/(1 + e^f) (logistic loss, label +1)."""
     tanh = torch.tanh if lib is torch else np.tanh
     return tanh, (lambda v: 1 - tanh(v) ** 2), (lambda f: -1.0 / (1.0 + math.exp(f)))
+
+
+def _fns_silu(lib):
+    """act = silu (not injective: outside the old pivot hypotheses), act' bounded, logistic loss as in `_fns`."""
+    sig = torch.sigmoid if lib is torch else (lambda v: 1.0 / (1.0 + np.exp(-v)))
+    return (lambda v: v * sig(v)), (lambda v: sig(v) * (1 + v * (1 - sig(v)))), (lambda f: -1.0 / (1.0 + math.exp(f)))
 
 
 def _ns_core(P, Q, R, steps=KS):
@@ -71,10 +81,10 @@ def _grams(m, w, lay):
     return P, Q, C
 
 
-def _core(m, w, lay):
+def _core(m, w, lay, eps0=EPS0):
     """The core R_w (`Programs.GenX.Muon.core`) and τ_w = tr(Cᵀ P̂ C Q̂) (`tauM`) from the moments m."""
     P, Q, C = _grams(m, w, lay)
-    return _core_iter(P, Q, C), float(np.trace(C.T @ P @ C @ Q))
+    return _core_iter(P, Q, C, eps0), float(np.trace(C.T @ P @ C @ Q))
 
 
 def _psd_sqrt(S):
@@ -83,7 +93,7 @@ def _psd_sqrt(S):
     return v @ np.diag(np.sqrt(np.clip(e, 0, None))) @ v.T
 
 
-def _prog_muon(T=T_MU):
+def _prog_muon(T=T_MU, _fns=_fns, eps0=EPS0, lam=LAM):
     """The Muon program (`muPhi`, `muPsi` with `h1M`, `h2M`, `vM`, `d2M`, nz = nzExec ε0): layout of `tMat`, `tTr`."""
     lay = _tsteps_layout(T)
     K, pos, step = lay["K"], lay["pos"], lay["step"]
@@ -99,18 +109,18 @@ def _prog_muon(T=T_MU):
         prev = h1(g, m, s, lib)
         corr = 0 * g[0]
         for w in range(s):
-            R = _core(m, w, lay)[0]
+            R = _core(m, w, lay, eps0)[0]
             for r in range(w + 1):
                 corr = corr + sum(R[q, r] * m[lay["q"](q, s)] for q in range(w + 1)) * act(h1(g, m, r, lib))
-        return prev - ETA * (g[lay["b"](s)] - LAM * corr) * dact(prev)
+        return prev - ETA * (g[lay["b"](s)] - lam * corr) * dact(prev)
 
     def h2(g, m, t, lib):
         corr = 0 * g[0]
         for w in range(t):
-            R = _core(m, w, lay)[0]
+            R = _core(m, w, lay, eps0)[0]
             for s in range(w + 1):
                 corr = corr + sum(R[s, r] * m[lay["p"](r, t)] for r in range(w + 1)) * d2(g, m, s, lib)
-        return g[lay["f"](t)] - LAM * corr
+        return g[lay["f"](t)] - lam * corr
 
     def vt(g, m, t, lib):
         act, _, dl = _fns(lib)
@@ -143,10 +153,10 @@ def _prog_muon(T=T_MU):
     return (mat, tr, (1.0,) * K, inputs, moments), dict(h2=h2, lay=lay)
 
 
-def _run_muon(T, n, gen, keep=False):
+def _run_muon(T, n, gen, keep=False, fns=_fns):
     """The executed program at width n: W (the one reused n x n matrix) through `torch_ops.linear`; g0, g1 ~ N(0, I_n)
     (the law of A1/√n); placeholder G-vars (never read) left at 0."""
-    prog, _ = _prog_muon(T)
+    prog, _ = _prog_muon(T, fns)
     mat, tr, sig, inputs, _ = prog
     K = len(mat)
     w = torch.randn(n, n, generator=gen, dtype=D)
@@ -164,23 +174,27 @@ def _run_muon(T, n, gen, keep=False):
     return (g, m, w) if keep else (g, m)
 
 
-def _train_shipped(g0, v0, w0, T):
+def _logistic(f):
+    return torch.nn.functional.softplus(-f)
+
+
+def _train_shipped(g0, v0, w0, T, act=torch.tanh, loss=_logistic, eps0=EPS0):
     """T steps of the shipped EngineOptimizer: Muon on W (lr λ√n, eps ε0/√n, Nesterov μ), SGD on U, v (lr η n)."""
     n = g0.shape[0]
     U, v, W = (x.clone().requires_grad_(True) for x in (g0, v0, w0))
     opt = EngineOptimizer([
-        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0 / math.sqrt(n), momentum=MU),
+        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=MU),
         dict(params=[U, v], lr=ETA * n, direction="sgd", betas=(0.0, 0.0))])
     outs, dh2 = [], None
     for t in range(T + 1):
-        h2 = torch_ops.linear(torch.tanh(U), W, 1, 1, factor=1 / math.sqrt(n))
-        f = (v * torch.tanh(h2)).sum() / n
+        h2 = torch_ops.linear(act(U), W, 1, 1, factor=1 / math.sqrt(n))
+        f = (v * act(h2)).sum() / n
         outs.append(float(f.detach()))
         if t == 1:          # Muon's change of h2 on the current input: W_1 x_1/√n - W_0 x_1/√n
-            dh2 = (h2 - torch_ops.linear(torch.tanh(U), w0, 1, 1, factor=1 / math.sqrt(n))).detach()
+            dh2 = (h2 - torch_ops.linear(act(U), w0, 1, 1, factor=1 / math.sqrt(n))).detach()
         if t < T:
             opt.zero_grad()
-            torch.nn.functional.softplus(-f).backward()
+            loss(f).backward()
             opt.step()
     return outs, dh2
 
@@ -194,17 +208,22 @@ def _stats(T, g, m, h2fn, lib):
 
 
 def test_claims_statements():
-    for claim in (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT):
+    for claim in (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT,
+                  MUON_MLP_TRAINED_AVERAGES, MUON_MLP_T_STEPS_PIVOTS):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     assert "Ops.orthogonalise steps (ε0 / Real.sqrt n)" in MUON_ORTHOGONALISE_CORE.lean_identity
     assert "Programs.GenX.Muon.muState" in MUON_MLP_T_STEPS_EXECUTED.lean_identity
     ident = MUON_MLP_T_STEPS_LIMIT.lean_identity
-    # nondegeneracy and τ*_w > 0 are proved (conclusions), the clip is internal; the executed output converges
-    assert "NonDegenerateG" not in ident and "nzClip" not in ident
-    hyps, concl = ident.split("μ ≠ -1 →")
-    assert "tauM" not in hyps and "(∀ w < T, 0 < Programs.GenX.Muon.tauM" in concl
+    # the limit: no pivot or injectivity condition, τ*_w > 0 only as the ε0 = 0 alternative, degree-1 tests
+    assert "NonDegenerateG" not in ident and "nzClip" not in ident and "Injective" not in ident
+    assert "(0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM" in ident and "Limits.PseudoLipschitz f L 1" in ident
     assert "Programs.GenX.Muon.nzExec ε0" in ident and "Programs.GenX.netOut act" in ident
     assert "0.0084" in MUON_MLP_T_STEPS_LIMIT.statement                    # the unit-singular-value caveat
+    assert "Programs.GenX.Muon.trainQ" in MUON_MLP_TRAINED_AVERAGES.lean_identity
+    # the pivot structure: τ*_w > 0 and tests of every degree under the round-2 hypotheses
+    hyps, concl = MUON_MLP_T_STEPS_PIVOTS.lean_identity.split("μ ≠ -1 →", 1)
+    assert "Function.Injective act" in hyps and "tauM" not in hyps
+    assert "(∀ w < T, 0 < Programs.GenX.Muon.tauM" in concl and "Limits.PseudoLipschitz f L p" in concl
 
 
 # The regime trained here, as data: Muon with rank-one updates (`Orthogonal(rank="one")`, the batch-size-1 Tensor Programs
@@ -310,3 +329,53 @@ def test_muon_limit_numeric():
             runs.append(_train_shipped(g[0], g[1], w, T)[0])
         err_shipped.append(np.sqrt(np.mean((np.array(runs) - targets[:T + 1]) ** 2)))
     assert err_shipped[-1] < 0.05 and err_shipped[-1] < err_shipped[0], err_shipped
+
+
+def test_non_injective_activation_limit_shipped():
+    """muon_mlp_t_steps_limit beyond the old pivot hypotheses: act = silu (not injective, act' bounded), ε0 > 0. The
+    shipped optimizer's outputs approach the program's limit (errors shrink with n) and are rejected by a mutated
+    limit (Muon's lr 2λ in the program)."""
+    T = T_MU
+    act = torch.nn.functional.silu
+    targets = np.array([_limit_m(_prog_muon(T, _fns_silu)[0], samples=200_000)[3][_tsteps_layout(T)["out"](t)]
+                        for t in range(T + 1)])
+    mutant = np.array([_limit_m(_prog_muon(T, _fns_silu, lam=2 * LAM)[0], samples=200_000)[3][_tsteps_layout(T)["out"](t)]
+                       for t in range(T + 1)])
+    assert abs(targets[T] - targets[0]) > 0.02                             # the output moves along training
+    errs = []
+    for width in (256, 1024):
+        gen = torch.Generator().manual_seed(1700 + width)
+        runs = []
+        for _ in range(4):
+            g, _, w = _run_muon(T, width, gen, keep=True, fns=_fns_silu)
+            runs.append(_train_shipped(g[0], g[1], w, T, act=act)[0])
+        errs.append(np.sqrt(np.mean((np.array(runs) - targets) ** 2)))
+    err_mut = np.sqrt(np.mean((np.array(runs) - mutant) ** 2))
+    assert errs[-1] < 0.05 and errs[-1] < errs[0], errs
+    assert err_mut > 3 * errs[-1], (err_mut, errs)
+
+
+def test_tau_condition_is_needed_at_eps0_zero():
+    """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0 (squared loss, target 0: τ*_0 = 0). At ε0 = 0 Muon
+    normalises the vanishing gradient: its change of h2 does not shrink with n (8 seeds: ratio 1.008 from n = 256 to
+    1024, bootstrap sd 0.009) and f_1 has a random sign. At ε0 = 30 the damped step is linear in the gradient, whose
+    scale is the seed's f_0 √n (an O(1) draw): Muon's change per unit of it shrinks with n, so the update vanishes
+    (0.234 at 256, 0.118 at 1024, ratio 0.50; bootstrap sd 0.013). Per unit of f_0 √n the normalised ε0 = 0 change
+    carries f_0's seed noise (8-seed ratio sd 0.40), so that side is checked unnormalised."""
+    rms, change, gain = {}, {}, {}
+    for width in (256, 1024):
+        gen = torch.Generator().manual_seed(2024)
+        nets = [_run_muon(1, width, gen, keep=True) for _ in range(8)]
+        for e in (0.0, 30.0):
+            runs = [_train_shipped(g[0], g[1], w, 1, loss=lambda f: 0.5 * f ** 2, eps0=e) for g, _, w in nets]
+            f0, f1 = (np.array([outs[t] for outs, _ in runs]) for t in (0, 1))
+            dh2 = np.array([float(d.pow(2).mean().sqrt()) for _, d in runs])
+            if e == 0.0:
+                assert np.abs(f1).min() > 0.1 and f1.min() < 0 < f1.max(), (width, f1)
+                rms[width] = float(np.sqrt(np.mean(f1 ** 2)))
+                change[width] = float(np.sqrt(np.mean(dh2 ** 2)))
+            else:
+                gain[width] = float(np.mean(dh2 / (np.abs(f0) * math.sqrt(width))))
+    assert rms[1024] > 0.9 * rms[256], rms                              # does not concentrate
+    assert change[1024] > 0.9 * change[256], change                     # the normalised update does not vanish
+    assert gain[1024] < 0.7 * gain[256], gain

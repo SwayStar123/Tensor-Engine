@@ -172,6 +172,11 @@ lemma adS_eq_ratio {t : ℕ} (g : Fin t → ℝ) : adS c g = (1 / (1 - c.β₁ ^
   rw [hV, ← hM]
   ring
 
+/-- Adam's update is odd in the gradient history. -/
+lemma adS_neg {t : ℕ} (g : Fin t → ℝ) : adS c (fun r => -g r) = -adS c g := by
+  simp only [adS, Training.adamUpd, ema, neg_mul_neg]
+  simp only [mul_neg, sum_neg_distrib, neg_div]
+
 variable {c}
 
 lemma wd_pos (hβ₂ : 0 < c.β₂) (hβ₂' : c.β₂ < 1) {t : ℕ} (r : Fin t) : 0 < wd c t r := by

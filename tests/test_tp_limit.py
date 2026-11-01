@@ -10,6 +10,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.graph import Count, Reduction
+from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
@@ -92,7 +93,7 @@ def test_damped_muon_series_is_newton_schulz_at_true_scale(grow, gap):
 
 
 def _damped_hyper(eps):
-    transform = SimpleNamespace(momentum_filter=lambda betas: (1.0, 0.0, 0.0))
+    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)))
     return SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=eps, lr=Scalar(0.1, Fraction(0)),
                            mult=Scalar(1.0, Fraction(0)))
 

@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP, Chain, Elementwise, Graph, Grafted,
-                           Kronecker, Rotated, Sphere, derive_for)
+from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SOAP, Chain, Elementwise, Graph,
+                           Grafted, Kronecker, Rotated, Sphere, derive_for)
 from tensor_engine.damping import Estimate, _built_deficit, damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.exponents import ONE, Mono
@@ -59,7 +59,7 @@ def test_below_damping_homogeneity_composes(optimizer, degree):
     assert ("W_q" in _report(graph, optimizer).damped) is bool(degree)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, LION, MUON, SHAMPOO, SOAP, Chain(UnitRMS()),
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, LION, ADAFACTOR, ADAM_MINI, MUON, SHAMPOO, SOAP, Chain(UnitRMS()),
                                         Chain(Balanced()), Chain(UnitRMS(by="actual")),
                                         Chain(Kronecker()), Chain(Rotated()), Sphere(ADAM),
                                         Sphere(ADAM, step="raw")])
@@ -89,9 +89,8 @@ def test_executed_transform_has_its_declared_below_damping_degree(optimizer):
         assert later_step(scale) / base == pytest.approx(scale ** degree, rel=2e-3, abs=2e-3)
 
 
-@pytest.mark.parametrize("transform", [ADAFACTOR.transform,
-                                       Grafted(Elementwise(), Kronecker(block=(ONE, ONE)))])
-def test_unexecuted_transform_is_rejected(transform):
+def test_unexecuted_transform_is_rejected():
+    transform = Grafted(Elementwise(), Kronecker(block=(ONE, ONE)))
     assert not transform.executable
     with pytest.raises(NotImplementedError, match="no torch execution for transform"):
         transform.execute(torch.ones(4, 5), {}, 1, (0.9, 0.99), 1e-3)

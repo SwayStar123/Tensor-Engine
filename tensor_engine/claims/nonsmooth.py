@@ -10,7 +10,8 @@ from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "NonSmooth"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "TensorEngine.Proofs.Programs.Degenerate.Defs",
+                                 "TensorEngine.Proofs.Programs.Degenerate.Frozen",
+                                 "TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs",
                                  "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -68,9 +69,10 @@ NETSOR_PIECEWISE_MASTER_THEOREM = Claim(
                "training: h1_(t+1) = h1_t − η δx1_t relu'(h1_t); every pseudo-Lipschitz function). Hypotheses: "
                "(a) rank stability `Programs.GenX.RankStableG … K` (as in `netsor_moment_master_theorem`: every "
                "use of a matrix used again whose limit pivot is ZERO has a zero empirical pivot with "
-               "probability -> 1; implied by `NonDegenerateG`, which excludes zero limit pivots; a hypothesis of "
-               "THIS proof); (b) no atom at the kinks, `NonSmooth.KinksOK … K`: for every instruction a < K and every "
-               "step 1[κ > 0] in φ_a, P(κ(m*; Z^0, ..., Z^(a-1)) = 0) = 0 under ξ ~ N(0, I_a), Z the stage-a limit "
+               "probability -> 1; implied by `NonDegenerateG`, which excludes zero limit pivots, and, under (b), by "
+               "moment-free degenerate inputs, `netsor_piecewise_rank_stable`); (b) no atom at the kinks, "
+               "`NonSmooth.KinksOK … K`: for every instruction a < K and every step 1[κ > 0] in φ_a, "
+               "P(κ(m*; Z^0, ..., Z^(a-1)) = 0) = 0 under ξ ~ N(0, I_a), Z the stage-a limit "
                "row map and m* its limit moments (`NonSmooth.limPt`); likewise for ψ_b, b <= K. Then (1) for every "
                "well-formed piecewise test function f of the K G-vars whose own kinks have no atom under the limit "
                "law: P(|(1/n) Σ_i f(g_i) − E f(Z)| >= ε) -> 0, Z = `Programs.GenX.zG K θ* ξ` with the limit "
@@ -117,6 +119,91 @@ NETSOR_PIECEWISE_MASTER_THEOREM = Claim(
                 (Programs.GenX.thetaStarG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K b) 4 c c)
               (Programs.GenX.zG mat tr σ ({NS}.pwFun eφ) b
                 (Programs.GenX.thetaStarG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K b) ξ) ∂(Programs.stdPi b)|}})
+      Filter.atTop (nhds 0))
+""",
+)
+
+_AE = f"{NS}.aeMat (fun _ => false) (fun _ => 1) ({NS}.pwFun {NS}.aePhiE) ({NS}.pwFun {NS}.mlpPsiE)"
+
+NETSOR_PIECEWISE_RANK_STABLE = Claim(
+    name="netsor_piecewise_rank_stable",
+    used_by=("removes the pivot hypothesis of `netsor_piecewise_master_theorem` for programs whose degenerate uses do "
+             "not read the moments (every moment-free program, every frozen program); with the frozen route "
+             "(`netsor_piecewise_master_frozen`) the relu limits need no nondegeneracy (`batch_relu_mlp_t_steps`)"),
+    statement=("Rank stability WITHOUT nondegeneracy for NETSOR⊤+ programs with piecewise nonlinearities "
+               "(`NonSmooth.PWF`, as in `netsor_piecewise_master_theorem`). Hypotheses: no atom at the kinks "
+               "(`NonSmooth.KinksOK`) and the zero-pivot uses, with the earlier uses of their classes, do not read the "
+               "moments (`Programs.GenX.DegMomentFree`). Then `Programs.GenX.RankStableG`: every zero limit pivot has a "
+               "zero empirical pivot with probability -> 1. A zero limit pivot gives a linear relation only almost "
+               "everywhere (`NonSmooth.limit_span_pw`); it holds at finite width because each executed row is the limit "
+               "row map at a Gaussian row built column by column, each coordinate affine in its fresh column with "
+               "nonzero slope on an event of probability -> 1, so the rows avoid Gaussian-null sets "
+               "(`NonSmooth.colRow_null`; induction over uses, `NonSmooth.exactInProb_pw`). Inputs that read a moment "
+               "use the empirical moment at finite width, where the limit relation need not hold: those programs go "
+               "through `netsor_piecewise_master_frozen`. Witness (second conjunct, `NonSmooth.rankStableG_pw_ae`): "
+               "g0 = A 1, g1 = W 1[g0 > 0], g2 = W 1[g0 ≥ 0], g3 = W 1. The inputs of g1 and g2 are equal off "
+               "{g0 = 0} and differ on it, so the limit pivot of g2 is zero (Z0 = ξ0 has no atom) and "
+               "`NonDegenerateG` fails; the step inputs are not pseudo-Lipschitz, so `rankStableG_of_momentFree` "
+               "(JointPL) does not apply; it meets every hypothesis above."),
+    terms=(),
+    lean_identity=f"""
+(∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → {NS}.PExpr (a + a)),
+  {NS}.PWF eφ → {NS}.PWF eψ → ∀ (K : ℕ),
+  {NS}.KinksOK mat tr σ eφ eψ K →
+  Programs.GenX.DegMomentFree mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K →
+  Programs.GenX.RankStableG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K) ∧
+((∀ u : Fin 2 → ℝ, {NS}.pwFun {NS}.aePhiE 2 0 u = {NS}.pwFun {NS}.aePhiE 1 0 (fun c => u (Fin.castLE one_le_two c))
+    ↔ u 0 ≠ 0) ∧
+  {NS}.PWF {NS}.aePhiE ∧ {NS}.PWF {NS}.mlpPsiE ∧
+  {NS}.KinksOK {NS}.aeMat (fun _ => false) (fun _ => 1) {NS}.aePhiE {NS}.mlpPsiE 4 ∧
+  Programs.GenX.DegMomentFree {_AE} 4 ∧
+  Programs.cholRec (Programs.cls {NS}.aeMat (fun _ => false))
+    (Programs.GenX.gramG {NS}.aeMat (fun _ => false) (fun _ => 1) ({NS}.pwFun {NS}.aePhiE) 2
+      (Programs.GenX.thetaStarG {_AE} 4 2)) 2 2 = 0 ∧
+  ¬ Programs.GenX.NonDegenerateG {_AE} 4 ∧
+  Programs.GenX.RankStableG {_AE} 4)
+""",
+)
+
+
+def _frz(n: str, k: str) -> str:
+    return (f"Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (Programs.GenX.phiFrozen mat tr σ ({NS}.pwFun eφ) "
+            f"({NS}.pwFun eψ) K) ({NS}.pwFun eψ)) {n} {k} Ws")
+
+
+_MSTAR = f"Programs.GenX.momStar mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K"
+
+NETSOR_PIECEWISE_MASTER_FROZEN = Claim(
+    name="netsor_piecewise_master_frozen",
+    used_by=("the limits of piecewise programs whose inputs READ the moments (relu SGD: ℓ'(f_t), inner products of the "
+             "updates) with no pivot hypothesis: `batch_relu_mlp_t_steps`"),
+    statement=("Master theorem for NETSOR⊤+ programs with piecewise nonlinearities whose inputs read the moments, "
+               "with NO pivot hypothesis. The frozen program (moments in the inputs replaced by their limits, "
+               "`Programs.GenX.phiFrozen`) is piecewise (`NonSmooth.eFrozen`), moment-free, with the same limit and "
+               "kinks, so rank stable by `netsor_piecewise_rank_stable`. Hypotheses: no atom at the kinks (`KinksOK`); "
+               "along the frozen arrays every input is mean-square stable at the limit moments and every moment has "
+               "stable averages (`Programs.GenX.StabAlong`, `AvgStabAlong`). Then every DEGREE-1 pseudo-Lipschitz "
+               "average of the executed G-vars and every moment converge in probability (`GenX.frozen_close`). Degree "
+               "p > 1 is not claimed."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → {NS}.PExpr (a + a)) (K : ℕ),
+  {NS}.PWF eφ → {NS}.PWF eψ → {NS}.KinksOK mat tr σ eφ eψ K →
+  (∀ k < K, Programs.GenX.StabAlong (fun n Ws => {_frz('n', 'k')}) ({NS}.pwFun eφ k)
+    (fun c : Fin k => {_MSTAR} c)) →
+  (∀ b ≤ K, Programs.GenX.AvgStabAlong (fun n Ws => {_frz('n', 'b')}) ({NS}.pwFun eψ b)
+    (fun c : Fin b => {_MSTAR} c)) →
+  (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw M n
+        {{Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr
+              (Programs.GenX.xM σ ({NS}.pwFun eφ) ({NS}.pwFun eψ)) n K Ws i)) / n
+          - ∫ ξ, f (Programs.GenX.zG mat tr σ ({NS}.pwFun eφ) K
+              (Programs.GenX.thetaStarG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K K) ξ) ∂(Programs.stdPi K)|}})
+      Filter.atTop (nhds 0)) ∧
+  (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw M n
+        {{Ws | ε ≤ |Programs.GenX.momF ({NS}.pwFun eψ) (Programs.GenX.gvarsT mat tr
+              (Programs.GenX.xM σ ({NS}.pwFun eφ) ({NS}.pwFun eψ)) n K Ws) b - {_MSTAR} b|}})
       Filter.atTop (nhds 0))
 """,
 )
@@ -242,8 +329,8 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
                "outputs f_t, the inner products of the weight updates) converges. (5) The EXECUTED network's output "
                "after t <= T SGD steps (`Programs.GenX.tState`, the executed `netStepU`/`netStepW`/`netStepV` with "
                "relu and relu', round 2's exact identification `tState_out`, which holds for any act and act') "
-               "converges in probability to the limit moment f*_t. By `netsor_piecewise_master_theorem`. Not "
-               "formalized: that U = [A1/√n, 0], v = C1/√n have iid N(0, 1) entries (as in round 2)."),
+               "converges in probability to the limit moment f*_t. By `netsor_piecewise_master_theorem`. From "
+               "iid N(0, 1) network weights instead of the program's arrays: `netsor_relu_mlp_t_steps_network_law`."),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), {_GX}.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
@@ -283,7 +370,8 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (NONSMOOTH_NO_ATOM, NETSOR_PIECEWISE_MASTER_THEOREM, NETSOR_GIA_DIAGONAL_LIMIT,
-                             NETSOR_RELU_MLP_INIT, NETSOR_RELU_MLP_T_STEPS)
+CLAIMS: tuple[Claim, ...] = (NONSMOOTH_NO_ATOM, NETSOR_PIECEWISE_MASTER_THEOREM, NETSOR_PIECEWISE_RANK_STABLE,
+                             NETSOR_PIECEWISE_MASTER_FROZEN, NETSOR_GIA_DIAGONAL_LIMIT, NETSOR_RELU_MLP_INIT,
+                             NETSOR_RELU_MLP_T_STEPS)
 
 __all__ = claim_exports(globals())

@@ -85,7 +85,7 @@ end Cls
 
 section Gram
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 /-- The limit moments of the program, by index. -/
 local notation "MN" => muMomStar C μ ks nz act dact dl η lam
@@ -116,7 +116,7 @@ lemma muPsi_p {r s : ℕ} (hrs : r ≤ s) (hr : r < C.lay.S) (m u : Fin (C.lay.p
   unfold muPsi
   rw [hp, hst, if_pos ⟨C.lay.e_le_pIdx r s, hr, hrs⟩]
 
-variable (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hnz : Lip nz)
+variable (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hnz : Lip nz)
 include ha hd hl hnz
 
 lemma continuous_d2B_row {q : ℕ} (t : ℕ) :

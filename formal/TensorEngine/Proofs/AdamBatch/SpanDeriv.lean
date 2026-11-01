@@ -1,4 +1,4 @@
-/- An abstract derivative lemma for the forward pivots with a nonsingular Gram matrix.
+/- An abstract derivative lemma for the forward pivots (`fwd_rel`, `MuonBatch.mu_fwd_rel`).
 
    If the limit input of a use u is, at every row of a one-parameter family of rows τ ↦ ξ_τ, a fixed linear combination
    (coefficients β, the relation of `limit_span_of_pivot_zero`) of the limit inputs of the earlier uses of its class; if

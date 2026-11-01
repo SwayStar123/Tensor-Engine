@@ -99,6 +99,12 @@ class Mono:
         mine, theirs = dict(self.powers), dict(other.powers)
         return all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
 
+    def strictly_below(self, other: "Mono") -> bool:
+        """Grows strictly slower than ``other`` along every axis either grows on (and one does): the literal comparison
+        holds once those sizes have grown past the constants. Equal exponents leave it to sizes no exponent reads."""
+        axes = self.axes | other.axes
+        return bool(axes) and all(self.get(axis) < other.get(axis) for axis in axes)
+
     def value(self, ratios: Mapping[str, float]) -> float:
         """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
         result = 1.0

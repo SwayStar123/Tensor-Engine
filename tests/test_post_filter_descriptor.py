@@ -7,10 +7,13 @@ import torch
 
 import tensor_engine.calculus as calculus
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold,
-                                    Orthogonal, Rotated, Sphere, Transform)
+                                    Orthogonal, Rotated, Sphere, Transform, Wrapper)
 from tensor_engine.dual import Dual
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.update_norms import Balanced, UnitRMS
+from tensor_engine.relative import Relative
+from tensor_engine.update_norms import (POST_MOMENT_SHARED_DAMPING, Balanced, Clipped, PostSecondMoment, SignOrthogonal,
+                                        UnitRMS)
 
 from tensor_engine.model_zoo.models import mlp
 
@@ -18,7 +21,7 @@ from tensor_engine.model_zoo.models import mlp
 def _execute(transform, gradient, states, step, beta):
     """Execute a shipped transform."""
     transform = calculus.with_settings(transform, momentum=beta)
-    return transform.execute(gradient, states, step, (beta, 0.99), 1e-8)
+    return transform.execute(gradient, states, step, (beta, 0.99), 1e-8, weight=torch.ones_like(gradient))
 
 
 def _stationary_update_energy(transform, beta, normalise=False):
@@ -47,11 +50,15 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
     transforms = [Identity(), Elementwise(), Elementwise(damped=False), Orthogonal(), Kronecker(), Rotated(),
                   Grafted(Orthogonal(), Orthogonal()),
                   Grafted(Identity(memory_class="fixed"), Identity(memory_class="fixed")), UnitRMS(),
-                  UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced(),
-                  Dual(kind="spectral")]
+                  UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced(), Clipped(),
+                  Elementwise(moment="rows"), Elementwise(power=2, moment="factored"),
+                  Dual(kind="spectral"), Relative(Identity(memory_class="fixed")),
+                  Relative(Identity(), normalised=False),
+                  PostSecondMoment(Orthogonal(), "rows"), PostSecondMoment(SignOrthogonal(form="heavy_ball")),
+                  AdEMAMix(), Corrected(), Corrected(Orthogonal())]
     calculus_classes = {
         cls for _, cls in inspect.getmembers(calculus, inspect.isclass)
-        if cls.__module__ == calculus.__name__ and issubclass(cls, Transform) and cls is not Transform
+        if cls.__module__ == calculus.__name__ and issubclass(cls, Transform) and cls not in (Transform, Wrapper)
     }
     assert calculus_classes == {type(transform) for transform in transforms if type(transform) in calculus_classes}
     assert {type(transform) for transform in calculus.executed_transforms()} <= {type(t) for t in transforms}
@@ -118,12 +125,27 @@ def test_graft_execute_rejects_zero_direction_with_nonzero_requested_norm():
 
 @pytest.mark.parametrize("transform", calculus.executed_transforms(), ids=str)
 def test_declared_output_homogeneity_matches_executed_gradient_scaling(transform):
-    """Every executed variant scales with its declared simultaneous moment homogeneity."""
+    """Every executed variant scales with its declared simultaneous moment homogeneity. One that states a damping
+    shared by quantities of different degrees (`POST_MOMENT_SHARED_DAMPING`) is homogeneous only as eps vanishes against
+    them: its deviation must fall with eps (1000x smaller eps: 500x smaller, or roundoff), checked at the smaller eps."""
     torch.manual_seed(9)
     gradient = torch.randn(4, 4, dtype=torch.double)
     factor = 7.0
     degree = sum(transform.output_homogeneity)
     damping_degree = 0 if transform.damping_homogeneity is None else sum(transform.damping_homogeneity)
-    base = transform.execute(gradient, {}, 1, (0.8, 0.95), 1e-6)
-    scaled = transform.execute(factor * gradient, {}, 1, (0.8, 0.95), 1e-6 * factor ** damping_degree)
-    torch.testing.assert_close(scaled, base * factor ** degree, rtol=2e-5, atol=2e-7)
+    weight = torch.randn(4, 4, dtype=torch.double)
+
+    def steps(eps):
+        base = transform.execute(gradient, {}, 1, (0.8, 0.95), eps, weight=weight)
+        scaled = transform.execute(factor * gradient, {}, 1, (0.8, 0.95), eps * factor ** damping_degree, weight=weight)
+        return scaled, base * factor ** degree
+
+    def deviation(eps):
+        scaled, expected = steps(eps)
+        return ((scaled - expected).abs().max() / expected.abs().max()).item()
+
+    eps = 1e-6
+    if POST_MOMENT_SHARED_DAMPING in transform.assumes:
+        eps = 1e-9
+        assert deviation(eps) <= max(deviation(1e-6) / 500, 1e-12), transform
+    torch.testing.assert_close(*steps(eps), rtol=2e-5, atol=2e-7)

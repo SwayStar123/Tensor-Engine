@@ -17,7 +17,7 @@ namespace TensorEngine.Programs.GenX.MuonBatch
 
 section Fwd
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 lemma ker_comm (a b : ℕ) : C.ker a b = C.ker b a := by
   unfold Cfg.ker

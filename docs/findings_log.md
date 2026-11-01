@@ -58,6 +58,31 @@ row and column parts contract per iteration, the doubly centered part does not.
   add seed noise on top (per-seed slope sd 0.2-0.8). On #49's gate data the enc.0.attn pre gates are then 0.26 / 0.57
   off (se 0.25); their pre-path tensor gradients 0.09.
 
+## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
+
+A step of negative gradient degree (Shampoo2: -1) is sized at the training scale but largest at a smaller gradient: it
+states `step falling with the gradient`, whose damping caps the peak at (1 + k) / (2 sqrt k) at degree -1, k = c r for
+eps = c ||G||_F^2 on a flat rank-r gradient (5.05, 2.60, 1.45 at r = 1, 4, 16, c = 0.01, executed), a closed form in
+degree and damping power otherwise; an undamped one is refused. Unit rows (`unit_row_moment`) and capture's spanning
+persistence are read only under a strict exponent order, so NorMuon rests on attainment again. A post-step moment's
+one-use first step is a closed form in the law where its inner declares its one-use direction
+(`Transform.one_use_direction`, checked against execution); AdaMuon's entry moment reads the law's E ||G||_1, so a
+heavy-tailed signal reaches it. Drawn first steps are refused above 2^24 entries. The momentum ledger bounds every
+taps-plus-tails filter, MARS's uncorrected first-step term included.
+
+## 2026-10-31 — Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified
+
+Refines 2026-10-30. A flat full-rank update with fan_in <= fan_out spans the input space, so Muon's flat saturated
+capture branch holds whatever its row space: AdaMuon (Sign(M), `SIGN_FULL_RANK`) and an entry or column post-moment
+now get that certificate there, and rules A and B (and the depth descent) stay undetermined. A manifold's retraction
+adds a term along W of unbounded share, so a parameter on a sphere, Stiefel or a spectral ball states
+`uncertified input capture`. A graft's norm shape is not executed: its capture is the uncertified one and its damping
+rests on attainment. A rows moment over Newton-Schulz of full row rank is deterministic (unit rows up to the saturated
+band), so its eps is a guard (`unit_row_moment`). Full row rank is literal (rank >= fan_out): exponents decide it only
+where fan_out grows strictly slower than fan_in and R. NorMuon's classifier head (fan_out and R = uses both fixed) is
+undecided: at rank 1 of 12 outputs (12 x 96) the executed row norms^2 spread 0.0013-0.18, at rank >= 12 they stay in
+the band (`tests/test_attained_step.py::test_newton_schulz_rows_are_unit_exactly_at_full_row_rank`).
+
 ## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
 
 Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8, experts 4-16, other stacks at 2 blocks;
@@ -81,6 +106,159 @@ Measurement fixes on the way: a one-block depth base (Llama's attention-norm del
 reading the shipped scales instead of re-solving, and top-k selections (keymask, route) held through the measured step
 (unheld, DeepSeek's stream deltas were -0.5), so the gate does not test selection flips.
 
+## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
+
+NorMuon's and AdaMuon's eps on the root second moment of the Newton-Schulz output is a damping of its own, which
+Muon's input capture (about the Newton-Schulz step) does not cover, so both state `attained step magnitude`. The
+capture rules (proved for Newton-Schulz of the linearly filtered gradient) certify only steps whose rows stay in its row
+space (`Transform.keeps_row_space`): NorMuon's rows block (D Q) does; Newton-Schulz of Sign(M) (AdaMuon), an entry or
+columns post-moment (Q D) and a graft onto a direction without it state `uncertified input capture`, which does not
+entail attainment.
+
+## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
+
+Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphModel` / `EngineOptimizer`), float64,
+3 seeds or more (`tests/test_rule_findings.py`, sections 1-7).
+- **Softmax under sharp attention: narrowed, lrs confirmed.** E|Jv|^2 = s^2 (S2 - 2 S3 + S2^2), so per-entry readings
+  under-estimate by keys / K_eff; the W_q / W_k lrs hold for Adam and SGD (a row's gradient mass does not grow with
+  sharpness). Output-ratio slopes over T 32-1024 (12 seeds): 0.01-0.03 +- 0.02-0.04 against 0.46 for the
+  K_eff-sensitive alternative; saturated rows are lazy (slope about -2).
+- **Contract backward, dependent values: narrowed.** Keys and values read from one input of width D:
+  dq_t = f W_k^T Cov_p(x) W_v g_t exactly, ms = init reading x (1 + T_eff / D) (0.78-1.06 of that over T/D 2-32; null
+  spread 0.057). No emitted rule changes; under `gradient_scale=INIT`, W_q's SGD lr is overstated (Adam / Muon eps
+  understated) by (T / D)^1/2 (stated).
+- **Norm backward radial share: narrowed.** The bound is exact in exponent unless a consumer reads the norm output's
+  magnitude at a higher order than its direction: a loss on the norm output makes `derive` over-estimate the input
+  gradient by n^1/2 (measured -0.50 vs 0; null slope -1.00 equals the engine's). Trained zoo transformers (widths
+  64-256, 3 seeds): radial share <= 0.3 and flat, except the pre-norm stream's final norm before the trained readout,
+  rising with width (0.32, 0.45, 0.54; 0.6-0.76 after 200 steps up to width 512; tangential slope -0.27 +- 0.05: the
+  -1 rate excluded, 0 vs a small exponent open); in the nGPT stream <= 0.07 and flat. Refines 2026-10-01's "<= 0.2".
+- **Gain / lerp grown terms: confirmed.** Each binds when its input changes by more than its init scale: muP logits
+  under a logit scale (one Adam step, d_model 32-256: slope +0.004 with the term, +0.50 re-derived without it) and a lerp
+  of two readouts (0.055 vs 0.546). Over the 18-graph x 5-optimizer grid, dropping them changes only
+  `deep_normalized_logit`'s logit-scale lr (n^1/2) and decay (n^-1/2) and makes `pretrained_ngpt` infeasible.
+- **Positions sum: the engine's parameter step averages a parameter's uses** (`rules.param_activation`; the loss sums
+  positions, the batch is a mean). SGD's lr holds for that step: coherent gradients P^0 (+0.05), incoherent P^-1/2,
+  noise sigma / sqrt(P_noise) (-0.58); `sde`'s B^-1/2 is that noise with P_noise / B fixed. A position-summed step is P
+  times larger (attention's SGD +1/2 along T was that). `validate`, `step_constants` and the TP calculator now step on
+  the mean loss (recurrence's fixed-memory param offset +1/2 -> -1/2, measured -0.52). Across a growing pool the mean
+  loss's step is r times the use mean before it (count lineage, measured +0.8 to +1.3 vs +1).
+- **Positions vs batch: a double count.** Positions grown with tokens per step multiply the sign step's sqrt(P_eff) by
+  `sde`'s sqrt(B): Adam lr ~ B where sqrt(B) holds (measured -1.4 to -1.6 bits vs -2 at T 16 vs 256). Stated
+  (`PER_TOKEN_POSITIONS`); a positions axis named batch or tokens is refused.
+- **Concat part sizes: narrowed, builder fixed.** Unequal parts (n + n/4, n + 8) conform in forward, delta and per-part
+  gradients (within 0.1); a diluted part reads -0.5, not the max-of-scales 0. The builder refuses a joined dim off the
+  parts' leading order. The training term x_i - x_cat is what SGD and Muon give (slope 0.44-0.50, engine 1/2); Adam's
+  column-invariant update leaves the slices alike (0.00): an over-estimate, stated as `INPUT_PROPORTIONAL_UPDATE`.
+- **Batch / token eps vs Complete(d)P.** sqrt(v) on the shipped path moves -0.39 to -0.47 octaves per batch doubling
+  and +0.01 to +0.07 per token doubling (engine B^-1/2 D^0; theirs implies +0.5). Their sqrt(m_D / m_B) [tab:47] is
+  their lr factor inverted: it holds Malladi's eps * lr fixed while sigma * lr moves along D, so eps / sigma grows as
+  sqrt(D), against their own eps-matches-gradient principle [app:169,179,185]: a paper error. The sqrt(v) check
+  (pure-noise targets) shows what eps must track, not the loss-optimal eps.
+- **Found in passing (open, todo P2.15a).** MoE granularity conformance passes on 3 seeds only through one top-k flip:
+  the 6-seed median routed change is about -0.45 against the engine's 0.
+
+## 2026-10-29 — Optimizer calculus additions: what the derivations say about the papers' rules
+
+- **Adafactor.** On a rank-one gradient the factored second moment is exact (the step is Adam's sign outer product);
+  on a sum of uses it is a rank-keeping two-sided diagonal rescaling whose coherent part dilutes like a sign step's.
+  eps1 sits on g^2 before the row and column sums, so it tracks g^2 (twice Adam's exponent). The factored moment,
+  update clipping and relative step are executed, replacing 2026-10-25's entrywise reading; the t^-0.8 β₂ clock
+  stays open.
+- **Adam-mini.** A lookup's rows are sparse: a row block makes the step grow like sqrt(vocab), so the per-token
+  (column) partition is forced by structure. Per-head Q/K blocks need the score's contraction axes (open).
+- **Weight-relative steps.** A trust ratio's lr exponent is mu - sigma, independent of the multiplier; from a zero
+  init the step is not executable (its floor is relative to the init; an absolute floor would be needed). Decoupled
+  decay has no restoring equilibrium under it (the init reading is used).
+- **AdaMuon.** Sign before orthogonalisation removes Muon's rank cap only up to a width: Sign of a sum of two
+  rank-one terms has normalised modes 2/(pi k) at any width, and Newton-Schulz lifts those above its crossover
+  (s* = 1.5e-3), about 424 of them. So NS(Sign(M)) is flat (the engine's full-rank rule, hidden lr n^-1/2) for
+  n below ~1e3 and rank-capped beyond (lifted fraction 0.45 at n = 256, 0.10 at 4096): no single width exponent
+  covers practical widths. A relu input shared across steps also acts coherently on it (+0.43 on a relu MLP's hidden
+  weight at step 4, `SIGN_SHARED_INPUT`).
+- **AdEMAMix.** The entry is O(1) only by homogeneity: a bound uniform in the gradients needs beta3^2 < beta2, which
+  the paper's (0.999, 0.9999) violates (a spike then silence gives |u| > 1e3 at eps = 0). Its slow EMA runs on the
+  first-moment clock; the paper's fixed beta3 under growing T disagrees, and its own fewer-iterations study favours
+  1 - beta3 growing with B/D.
+- **MARS.** The approximate correction is a two-tap prefilter; its invariant is gamma beta1 / (1 - beta1), so a
+  fixed gamma transfers only with fixed beta1. Under slow memory (1 - beta1 ~ B/D) neither transfer keeps both: gamma
+  fixed makes the gain grow like D/B and the corrected gradient's noise power (v's) like (D/B)^2; the gain fixed makes
+  gamma ~ B/D and the correction vanishes from m. The exact form (a second backward pass) and the global clip are not
+  per-tensor optimizer steps.
+
+## 2026-10-29 — Gain-only lr transfer across width (CPU, short horizon)
+
+`lr_transfer.py --scale-op norm` (norm-gain lr multiplier swept, other groups at engine base 2^-7, the 200-step optimum
+at width 64): 2-layer GPT, TinyStories bytes, 200 steps (410k tokens), 3 seeds. Widths 128/256/512: optimum log2
+multiplier 4.39/4.94/4.95: +0.55 octave from 128 to 256, +0.01 from 256 to 512 (fitted slope +0.21 ± 0.08 per doubling;
+shoulder at +0.1 nat: +0.07 ± 0.09). A 1/width gain lr (the same runs reindexed, so the calibration is algebraic) gives
++1.2 [1.0, 1.3]: the constant gain lr's optimum settles from width 256 on. Width 64 differs (no gain from raising the
+gain lr; 256/512 gain 0.16-0.19 nats), unexplained. The gain's constant sits ~2^5 above the shared base: a task
+constant, not an exponent. Open: longer horizon, width 64, base lr re-tuned per width. CPU runs are non-deterministic at
+~0.005 nats.
+
+## 2026-10-29 — Per-step Adam feature movement is not guaranteed for clamped activations
+
+Refines "Adam feature learning" (todo 11.6). For relu6 the per-step iff that holds for linear-tail and bounded smooth
+activations fails: at η = 1000, ε = 1, β₁ = 0 and any β₂, θ = (3/1000, −3/1000, 1, ...) has θ₂ ≠ 0 yet no row of the
+width limit moves at step 3 (`relu6_adam_moving_event_counterexample`, Lean): saturation is absorbing and these θ push
+every in-window row out within two steps (hardsigmoid alike, numerically, with θ × 6; β₁ > 0 counterexamples found
+numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`). Under
+the window (total drift η‖c‖₁Σ adamC < half the linear piece; shrinks with t) the per-step event holds iff θ_t ≠ 0 at
+β₁ = 0 (`adam_moving_event_iff_of_window`); for β₁ > 0 only the sufficient condition tailP_t = Σ_j β₁^(t−j) θ_j ≠ 0
+(`adam_moving_event_of_window`), which can vanish while θ_t ≠ 0. ReLU
+fails the same way at β₂ = 0 < β₁ (η ≥ 4ε; `..._beta2_zero`), so `adam_moving_event_iff`'s β₂ = 0 ⇒ β₁ = 0 restriction
+is necessary; ReLU's cumulative iff holds for every β₂. The shipped hardsigmoid backward multiplies by float32(1/6), not
+1/6.
+
+## 2026-10-29 — Muon limits need no pivot condition when ε0 > 0; with a vanishing gradient Gram, ε0 concentrates the output only slowly
+
+The frozen route carries over to Muon: its Newton–Schulz core is continuous in the moments where the normaliser is
+(`Muon/Cont.lean`), so the batch and B = 1 Muon programs are mean-square stable at their limit moments and their
+outputs and trained averages converge for any inputs (rank, B > d, repeats, non-injective act such as silu) under
+act, act', ℓ' Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (at ε0 = 0, τ*_w > 0 is proved only under `muon_batch_pivots` /
+`muon_mlp_t_steps_pivots`) (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
+`muon_mlp_trained_averages`). The alternative is needed: with squared loss and target 0, τ*_0 = 0 and at ε0 = 0 the
+shipped run's f_1 keeps a random sign across seeds (|f_1| > 0.1, rms not shrinking from n = 256 to 1024). ε0 > 0 is
+a limit statement only: Newton–Schulz amplifies small singular values up to a^ks ≈ 485× before ε0/√n dominates, so
+f_1 ≈ ±0.16 at ε0 = 0.05 and ±0.2 at ε0 = 1 still at n = 4096; only ε0 = 30 concentrates at these widths
+(`test_tau_condition_is_needed_at_eps0_zero`). Heuristic reading: concentration needs ε0/√n above the scale of the
+gradient's fluctuation, so at a degenerate limit gradient the shipped ε0 does not make finite-width Muon
+deterministic.
+
+## 2026-10-29 — Adam limits need no rank stability: compare with the frozen ideal program
+
+Replaces the pivot-conditioned framing of Adam's limits (never on master): no pivot, `StructRel` or input
+condition is needed for Adam's limits. With ε > 0 Adam's update is Lipschitz in the gradient history, so the executed
+program can be compared with the frozen ideal program, whose inputs read the limit moments m* instead of its own
+(`GenX.phiFrozen`). It is moment-free, hence rank stable, obeys the master theorem with no pivot hypothesis and has the
+same limit rows; every executed column, event and moment stays close to it. So the MLP, batch (cancelling classes
+included), NormAdam (ε_norm = 0 included) and attention (every S, d, T, loss with Lipschitz ℓ', dependent tokens) Adam limits
+hold under regularity alone (`adam_mlp_t_steps_limit`, `adam_batch_limit`, `norm_mlp_adam_eps0_limit`,
+`attention_adam_limit`; ε_norm = 0 additionally assumes |act| ≥ m > 0 on a half-line). The zero pivots of the moment-reading ideal program (cancelling classes, step-1 attention at
+S ≥ 2) stand, as structure of the limit rather than gaps. Measurements that stand (shipped run, one head): the step-0 W_V gradient is exactly
+rank one, and the finite-width step-1 pivots that vanish in the limit are small but nonzero (1e-9 to 1e-6 of the first,
+n = 128-2048; S = 3, T = 2: predicted-zero uses ≤ 2.5e-6 of the first and shrinking with n, others ≥ 9.5e-5; visible
+only at small ε). For batches, proportional inputs do not zero a pivot (`adam_batch_tanh_dependent`); only zero inputs,
+x_a = ±x_b with an odd activation, and cancelling signed labels do (`adam_batch_cancel_pivot_zero`). Scope: degree-1 tests and moments; ε → 0 excluded; Adam with
+ReLU still needs `NonDegenerateG` and no-atom (the piecewise master theorem takes them).
+
+## 2026-10-28 — Gain lr rests on attained step magnitude, not cotangent alignment
+
+Refines 2026-10-15 "Cross-entropy gain-lr correction leaves trained weights open". No coefficient reads cotangent
+alignment: the gain lr needs the Adam step to attain its size on the input's energy (A1). The engine read every damped
+step bound as attained without saying so (`ADAM_STEP_BOUND` is an upper bound; `solve` attains an update with its
+gradient); it now states `attained step magnitude` for every damped update whose own assumptions do not entail it
+(Muon's input capture is about the executed, damped update, so it does). Proved: at init, for any readout scale
+($R_{ij}=\Theta(n^{-1/2})$ included) and any logit-function cotangent, $\sum|g_j|\ge(\sqrt{2/\pi}\kappa-o(1))
+\|q\|\|h\|$ and step-1 (A1), with $O_p(n^{-1/2})$ errors (paper proofs; the finite-dimensional steps in Lean)
+(supersedes the $n^{-1/3}$ sign-flip route). Refutes the earlier note's premise (a): $\langle e,h\rangle$ equals the
+trained cross-entropy gap minus its init value, so a trained cotangent is not a small perturbation of the reference one
+whenever that gap is Θ(1). Open: the trained width limit's nonvanishing
+(`docs/research/gain_cotangent_nondegeneracy.md`). Batch: alignment holds with
+$\psi_V=\min_{x\in\operatorname{span}h_b}\|x\|_1/(\sqrt n\|x\|_2)$ in place of κ; per-input κ is not enough
+(near-identical inputs with opposite labels drive the ratio to 0).
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
@@ -98,8 +276,9 @@ never stated) and the `None` (no claim) depth entries. New records agree with th
   matrix entry acts through fan_in aligned inputs, a vector entry through one.
 - Adafactor (`docs/papers/adafactor.md` 9b): the engine models it entrywise (Adam with ε₁ on g²). The paper factors
   the second moment (equal to the entrywise one only for rank-one V), steps relative to RMS(X) with an ε₂ floor and
-  clips the update by its RMS. The derived exponents are Adam's, which holds only under those simplifications; they
-  are now stated with every Adafactor rule (`ADAFACTOR_ENTRYWISE`).
+  clips the update by its RMS. The derived exponents are Adam's, which holds only under those simplifications.
+  Superseded by 2026-10-29 'Optimizer calculus additions': the factored moment, clipping and relative step are executed.
+
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
@@ -3118,7 +3297,7 @@ test use's own contribution (not averaged down): the engine's eps growing like s
 `deep_modern_tied_pos`) is this identity; it overlaps the SDE B^-1/2 only through the loss normalisation.
 
 **Part B1: singular-Gram batches. Only REPEATED inputs are covered.**
-- Adam (`adam_batch_dedup`, `adam_batch_tanh_repeated`): a batch in which several samples share an input trains EXACTLY
+- Adam (`adam_batch_dedup`, `adam_batch_tanh_weighted`): a batch in which several samples share an input trains EXACTLY
   like the batch of its distinct inputs with the loss derivative of each class aggregated, l~'_u = (B'/B) sum_(b in class u)
   l'_b: the batch-mean gradient is linear in each sample's loss derivative, so the gradients, the executed Adam runs
   (every width, every initial network) and the outputs coincide (proved, `Dedup.run_eq`). Convergence in probability then
