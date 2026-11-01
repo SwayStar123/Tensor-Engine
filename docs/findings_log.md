@@ -22,9 +22,9 @@ float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not input
   not the shipped step (zero-initialised, bias-corrected), and the note now says so. Its exponents are unaffected.
 - **Muon.** The executed map's susceptibility is positive for isotropic and near-isotropic noise (paper proofs) and
   numerically for independent-entry / Kronecker noise, but indefinite for noise concentrated near a matrix ray with a
-  bad normalised spectrum: in a 2x2 family the sign changes at condition number ≈ 1e4, and a rigorous interval enclosure
-  (mpmath, `experiments/muon_susceptibility.py cert`) of the noise-ray limit is negative for ε₀ ≤ 1e-4. Fixed-memory Muon's √(B/D) rule cannot be derived
-  without a spectral premise; the engine's refusal stands.
+  bad normalised spectrum: in a 2x2 family the sign changes at condition number ≈ 1e4, and a rigorous interval
+  enclosure (mpmath, `experiments/muon_susceptibility.py cert`) of the noise-ray limit is negative at ε₀ = 1e-4, 1e-5
+  and 1e-7. Fixed-memory Muon's √(B/D) rule cannot be derived without a spectral premise; the engine's refusal stands.
 
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 

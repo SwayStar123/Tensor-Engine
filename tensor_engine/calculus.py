@@ -180,7 +180,7 @@ class DecayRadius(Choice):
 
 class StepForm(Choice):
     """A closed form of the executed step that first-step readings take (`Transform.step_form`): the coefficient
-    certificates' first update, the noise probe's fixed diagonal metric (`probes`)."""
+    certificates' first update, the noise probe's fixed diagonal metric (`probes`). The innovation claims key on ADAM."""
     SGD = "sgd"         # the filtered gradient itself (a Euclidean metric)
     ADAM = "adam"       # per entry m / (sqrt(v) + eps): sign(G) at step 1 at small eps (a diagonal metric)
     MUON = "muon"       # Newton-Schulz of the filtered gradient
@@ -255,6 +255,7 @@ class ResponseScope:
     proved: str     # what the claims prove, with the hypotheses it holds under
     gaps: str       # what only papers prove, and what stays assumed
     window: str     # the condition on the betas under which they hold uniformly over the window
+    window_why: str  # what the condition is for: the claim constant that needs it, and what does not
     window_holds: Callable[[tuple[float, float]], bool]
 
 
@@ -790,6 +791,8 @@ ADAM_RESPONSE_SCOPE = ResponseScope(
          "Var M_K = O(K) for EMA rows (D3; the lower bound Var M_K >= K is proved), Lemma N. Still assumed: the "
          "frozen parameter and the SDE limit itself.",
     window="beta1^2 < beta2",
+    window_why="the Lean remainder constant (adam_sde_ema_lambda's Lambda) is uniform in t only then; the paper's "
+               "response does not need it (Lemma N, paper-only)",
     window_holds=_ema_rows_uniform)
 
 

@@ -306,8 +306,11 @@ only in the clocks (1−β1: 1, 1, B D⁻¹; 1−β2: 1, B D⁻¹, B D⁻¹): th
 
 The fixed branch of `sde.schedule` reads the discharged assumptions (centred response law and susceptibility: A, B, D1 /
 D4; the stationary limits above) from `Elementwise.response_claims`, and the offset certificate from
-`TrainingScale.innovations`. The proofs use only the entrywise form, output homogeneity (1, −1), a convex nonincreasing
-bounded scale-covariant ψ and E u odd, so the rule keys on transform data, not on "adam".
+`TrainingScale.innovations`. `StepForm.ADAM` keys the claims; `response_scope` carries what is proved in Lean and what
+is paper-only (D3, D4, Lemma N, the frozen parameter). The Lean remainder constant Λ (`adam_sde_ema_lambda`) is uniform
+in t only when β1² < β2, so the engine derives the response only for betas passing that gate (or not given); the
+paper's response does not need Λ (Lemma N, paper-only). The proofs use only the entrywise form, output homogeneity
+(1, −1), a convex nonincreasing bounded scale-covariant ψ and E u odd.
 
 ## Muon (executed polynomial): susceptibility under a spectral condition, and a counterexample
 
@@ -436,8 +439,8 @@ inside a decreasing branch of q, and E 1/|g| diverges. The engine's default ε (
 −16.3 ± 0.6 against the enclosure [−13.85, −12.34] at ε₀ = 1e−7).
 
 **Nondegenerate members.** With ε > 0 fixed, ‖DΦ‖ ≤ K/ε, DΦ is continuous off 0, and Σ_δ^{1/2}Z → Σ₀^{1/2}Z, so by dominated
-convergence J_{Σ_δ} → J_{Σ₀}: for each ε₀ ≤ 1e−4 there is δ₀ > 0 with λ_ts(Σ_δ) < 0 for all δ < δ₀ (rigorous, δ₀ not
-explicit). Quantitatively, Monte Carlo through the shipped map (`kgrid --draws 50000`, the ε → 0 limit with exact
+convergence J_{Σ_δ} → J_{Σ₀}: at ε₀ = 1e−4, 1e−5 and 1e−7 (the enclosed values) there is δ₀ > 0 with λ_ts(Σ_δ) < 0
+for all δ < δ₀ (rigorous, δ₀ not explicit). Quantitatively, Monte Carlo through the shipped map (`kgrid --draws 50000`, the ε → 0 limit with exact
 `eps=0`; `kgrid --draws 8000 --eps0 1e-5`): conditional reduction G = tÎ + √δ W (Î = I/√2, t ~ N(0, 1+δ), W standard on
 the 3-d complement of I); by Φ_{cε}(cG) = Φ_ε(G) the integrand is K(s, W) = DΦ_{ε/√δ}(sÎ + W) at s = t/√δ, integrated by
 trapezoid on 400 nodes in [0, 3000] against the exact weight 2φ(s√δ')/√(1+δ), δ' = δ/(1+δ), the tail s > 3000 closed by

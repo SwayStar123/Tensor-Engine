@@ -9,7 +9,7 @@ from tensor_engine.newton_schulz import newton_schulz_polynomial, orthogonalise
 
 
 def test_coarse_certificate_encloses_the_quadrature_with_a_negative_upper_end_at_1e_minus_4():
-    lo, hi, _ = certificate(1e-4, nx=2_000, nu=2_000)
+    lo, hi, _ = certificate("1e-4", nx=2_000, nu=2_000)
     assert lo < quadrature(1e-4) < hi < 0
 
 

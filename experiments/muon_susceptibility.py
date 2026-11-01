@@ -7,7 +7,8 @@ executed Newton-Schulz map Phi = `orthogonalise` under Gaussian noise G ~ N(0, S
     python -m experiments.muon_susceptibility kgrid --draws 200000 --eps0 1e-5 --deltas 0.1,0.01 --pathwise
     python -m experiments.muon_susceptibility kron --draws 2000          # section 6 table (quick run)
 
-`cert` is rigorous interval arithmetic (mpmath.iv) on the shipped quintic; `kgrid` and `kron` are Monte Carlo through the shipped map.
+`cert` is rigorous interval arithmetic (mpmath.iv) on the shipped quintic; `kgrid` and `kron` are Monte Carlo through
+the shipped map.
 Results are printed, nothing is written.
 """
 from __future__ import annotations
@@ -28,7 +29,6 @@ from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orth
 
 A, B, C = NEWTON_SCHULZ
 SQ2 = math.sqrt(2)
-Q_MAX = 1.21                   # q <= 121/100 on [0, 1] (Lean `nsPoly_iterate`)
 
 
 def p(s):
@@ -44,10 +44,11 @@ def q_prime(x):
     return d
 
 
-# ---- cert: L(eps0) = E_g[q'(x)/(|g| + eps0)], x = |g|/(sqrt2 (|g| + eps0)), g ~ N(0, 1) -------------------------------
-# By parts L = -int_0^inf q(x(u)) dW(u), W(u) = 2 sqrt2 phi(u)(u + eps0)/eps0 (q(x(0)) = 0, W(inf) = 0). On a piece where
-# W is monotone, int q dW lies in [min q, max q] * dW; q's range on [xa, xb] is the range of p iterated (p is piecewise
-# monotone, critical points S1 < S2). All bounds are mpmath interval arithmetic (iv, directed rounding) on float nodes.
+# ---- cert: L(eps0) = E_g[q'(x)/(|g| + eps0)], x = |g|/(sqrt2 (|g| + eps0)), g ~ N(0, 1) ---------------------------
+# By parts L = -int_0^inf q(x(u)) dW(u), W(u) = 2 sqrt2 phi(u)(u + eps0)/eps0 (q(x(0)) = 0, W(inf) = 0). On a piece
+# where W is monotone, int q dW lies in [min q, max q] * dW; q's range on [xa, xb] is the range of p iterated
+# (p is piecewise monotone, critical points S1 < S2). All bounds are mpmath interval arithmetic (iv, directed rounding)
+# on float nodes; eps0 is a decimal string, enclosed exactly. Lean's `nsPoly_iterate`: q <= 121/100 on [0, 1].
 
 def critical_points():
     """Intervals S1, S2 (p' = 0: p increases, decreases, increases), each with p at it."""
@@ -74,13 +75,18 @@ def qrange(lo, hi, crit):
     return lo, hi
 
 
-def certificate(eps0, nx=100_000, nu=100_000, upper=8.0, split=0.01):
+def certificate(eps0: str, nx=100_000, nu=100_000, upper=8.0, split=0.01):
     """Rigorous enclosure (lo, hi) of L(eps0), as mpf, and the number of pieces. Pieces: nx uniform in x on u <= split
     (where x(u) is steep), nu uniform in u up to `upper`, and [ua, ub] around the maximum of W (the one non-monotone
-    piece, bounded by Q_MAX times its total variation). The tail u > upper adds at most Q_MAX W(upper)."""
+    piece, bounded by qmax = sup q on x <= 1/sqrt2 times its total variation). The tail u > upper adds at most
+    qmax W(upper)."""
     iv.prec = 100
     crit = critical_points()
+    sq2 = iv.sqrt(2)
+    qlo, qhi = qrange(0, (1 / sq2).b, crit)
+    qmax = max((-qlo).b, qhi.b)
     e = iv.mpf(eps0)
+    eps0 = float(eps0)
     wfun = lambda u: 2 / iv.sqrt(iv.pi) * iv.exp(-u * u / 2) * (u + e) / e          # W = 2 sqrt2 phi(u)(u + eps0)/eps0
     ustar = (-e + iv.sqrt(e * e + 4)) / 2                                           # W' = 0
     xc = split / (SQ2 * (split + eps0))
@@ -91,35 +97,38 @@ def certificate(eps0, nx=100_000, nu=100_000, upper=8.0, split=0.01):
     us = np.unique(np.concatenate([u_x, np.linspace(split, upper, nu + 1)[1:], [ua, ub]]))
     nodes = [iv.mpf(float(u)) for u in us]
     weights = [wfun(u) for u in nodes]
-    xs = [u / (SQ2 * (u + e)) for u in nodes]
+    xs = [u / (sq2 * (u + e)) for u in nodes]
     total = iv.mpf(0)
     for i in range(len(us) - 1):
         qlo, qhi = qrange(xs[i].a, xs[i + 1].b, crit)
         if us[i] == ua:
             assert us[i + 1] == ub, "a node inside the maximum's enclosure"
             w = wfun(iv.mpf([ua, ub]))
-            total += iv.mpf([-1, 1]) * Q_MAX * 2 * (w.b - w.a)                      # |int q dW| <= qmax TV, TV <= 2 osc W
+            total += iv.mpf([-1, 1]) * qmax * 2 * (w.b - w.a)               # |int q dW| <= qmax TV <= 2 qmax osc W
         else:
             total += iv.mpf([qlo, qhi]) * (weights[i + 1] - weights[i])
-    return (-total.b).a, (-total.a + Q_MAX * weights[-1].b).b, len(us)
+    return (-total.b).a, (-total.a + qmax * weights[-1].b).b, len(us)
 
 
 def quadrature(eps0, upper=12.0):
     """L(eps0) by adaptive quadrature of E[q'(x)/(|g| + eps0)] over u = |g|, split at every decade from eps0."""
     edges = [0.0] + [eps0 * 10.0 ** k for k in range(int(math.log10(upper / eps0)) + 1)] + [upper]
     edges = sorted(e for e in set(edges) if e <= upper)
-    integrand = lambda u: 2 * math.exp(-u * u / 2) / math.sqrt(2 * math.pi) * q_prime(u / (SQ2 * (u + eps0))) / (u + eps0)
+
+    def integrand(u):
+        return 2 * math.exp(-u * u / 2) / math.sqrt(2 * math.pi) * q_prime(u / (SQ2 * (u + eps0))) / (u + eps0)
+
     return sum(quad(integrand, a, b, limit=500, epsabs=1e-11, epsrel=1e-11)[0] for a, b in zip(edges, edges[1:]))
 
 
 def run_cert(args):
     for eps0 in args.eps0:
         lo, hi, pieces = certificate(eps0, args.nx, args.nu)
-        print(f"eps0={eps0:g}: L in [{float(lo):.6f}, {float(hi):.6f}]  quadrature {quadrature(eps0):.6f}  (pieces {pieces})",
-              flush=True)
+        print(f"eps0={eps0}: L in [{float(lo):.6f}, {float(hi):.6f}]  quadrature {quadrature(float(eps0)):.6f}  "
+              f"(pieces {pieces})", flush=True)
 
 
-# ---- Monte Carlo through the shipped map ------------------------------------------------------------------------------
+# ---- Monte Carlo through the shipped map -------------------------------------------------------------------------
 
 BASIS = torch.tensor([[[1.0, 0], [0, -1]], [[0.0, 1], [1, 0]], [[0.0, 1], [-1, 0]]], dtype=torch.float64) / SQ2
 IDENTITY = torch.eye(2, dtype=torch.float64).reshape(-1) / SQ2     # BASIS: traceless symmetric (2), antisymmetric
@@ -141,7 +150,7 @@ def ts_form(js):
 
 
 def kernel_grid(w, eps, s_nodes):
-    """K(s, W) = <M, DPhi_eps(s I/sqrt2 + W) M> averaged over the two traceless-symmetric directions, per draw and node."""
+    """K(s, W) = <M, DPhi_eps(s I/sqrt2 + W) M>, averaged over the two traceless-symmetric directions."""
     f = lambda v: orthogonalise(v.reshape(2, 2), eps=eps).reshape(-1)
     forms = [vmap(lambda v, m=m: jvp(f, (v,), (m,))[1] @ m) for m in (BASIS[0].reshape(-1), BASIS[1].reshape(-1))]
     out = np.empty((w.shape[0], len(s_nodes)))
@@ -152,8 +161,8 @@ def kernel_grid(w, eps, s_nodes):
 
 
 def lambda_ts(k_grid, s_nodes, delta):
-    """Per-draw estimates of lambda_ts: trapezoid over s against the weight 2 phi_{1/dp}(s)/sqrt(1+delta), dp = delta/(1+delta),
-    the tail s > s_nodes[-1] closed by K = q'(1/sqrt2)/s."""
+    """Per-draw estimates of lambda_ts: trapezoid over s against the weight 2 phi_{1/dp}(s)/sqrt(1+delta),
+    dp = delta/(1+delta), the tail s > s_nodes[-1] closed by K = q'(1/sqrt2)/s."""
     dp = delta / (1 + delta)
     c = 2 / math.sqrt(2 * math.pi) / math.sqrt(1 + delta)
     weight = c * np.exp(-s_nodes ** 2 * dp / 2)
@@ -162,10 +171,11 @@ def lambda_ts(k_grid, s_nodes, delta):
 
 
 def run_kgrid(args):
-    """lambda_ts(Sigma_delta), Sigma_delta = vec(I)vec(I)^T/2 + delta I_4 on 2x2, eps = eps0 (Frobenius rms 1 at delta = 0).
-    Conditional reduction: G = t I/sqrt2 + sqrt(delta) W, t ~ N(0, 1+delta), W standard on the 3-d complement of I. By
-    Phi_{c eps}(c G) = Phi_eps(G), DPhi(G) = DPhi_{eps/sqrt(delta)}(G/sqrt(delta))/sqrt(delta) with G/sqrt(delta) = s I/sqrt2 + W,
-    s ~ N(0, 1/dp), so lambda_ts = E_W int_0^inf K(s, W) w(s) ds. eps0 = 0 is the exact limit (G = 0 has probability 0)."""
+    """lambda_ts(Sigma_delta), Sigma_delta = vec(I)vec(I)^T/2 + delta I_4 on 2x2, eps = eps0 (Frobenius rms 1 at
+    delta = 0). Conditional reduction: G = t I/sqrt2 + sqrt(delta) W, t ~ N(0, 1+delta), W standard on the 3-d
+    complement of I. By Phi_{c eps}(c G) = Phi_eps(G), DPhi(G) = DPhi_{eps/sqrt(delta)}(G/sqrt(delta))/sqrt(delta) with
+    G/sqrt(delta) = s I/sqrt2 + W, s ~ N(0, 1/dp), so lambda_ts = E_W int_0^inf K(s, W) w(s) ds. eps0 = 0 is the exact
+    limit (G = 0 has probability 0)."""
     fine = 2 if args.fine else 1
     s_nodes = np.concatenate([np.linspace(0, 20, 200 * fine + 1)[:-1], np.geomspace(20, 3000, 200 * fine)])
     gen = torch.Generator().manual_seed(11)
@@ -173,7 +183,8 @@ def run_kgrid(args):
     shared = kernel_grid(w, 0.0, s_nodes) if args.eps0 == 0 else None
     if shared is not None:
         i = len(s_nodes) - 1
-        print(f"tail check: s K(s) at s = {s_nodes[i]:g} is {s_nodes[i] * shared[:, i].mean():.4f}, q'(1/sqrt2) = {q_prime(1 / SQ2):.4f}")
+        print(f"tail check: s K(s) at s = {s_nodes[i]:g} is {s_nodes[i] * shared[:, i].mean():.4f}, "
+              f"q'(1/sqrt2) = {q_prime(1 / SQ2):.4f}")
     for delta in args.deltas:
         k = shared if shared is not None else kernel_grid(w, args.eps0 / math.sqrt(delta), s_nodes)
         est = lambda_ts(k, s_nodes, delta)
@@ -182,15 +193,16 @@ def run_kgrid(args):
 
 
 def run_pathwise(args):
-    """Check on the reduction: plain pathwise draws of E DPhi at Sigma_delta, no conditioning (heavy-tailed, noisier)."""
+    """Check on the reduction: plain pathwise draws of E DPhi at Sigma_delta, no conditioning (heavy-tailed)."""
     for delta in args.deltas:
-        sroot = math.sqrt(delta) * torch.eye(4) + (math.sqrt(1 + delta) - math.sqrt(delta)) * torch.outer(IDENTITY, IDENTITY)
+        extra = math.sqrt(1 + delta) - math.sqrt(delta)
+        sroot = math.sqrt(delta) * torch.eye(4) + extra * torch.outer(IDENTITY, IDENTITY)
         per = torch.cat([ts_form(js) for js in jacobians(2, 2, sroot, args.eps0, args.draws, seed=3, chunk=20000)])
-        print(f"delta={delta:g}: pathwise lambda_ts={per.mean().item():.4f}+-{per.std().item() / math.sqrt(args.draws):.4f}",
-              flush=True)
+        se = per.std().item() / math.sqrt(args.draws)
+        print(f"delta={delta:g}: pathwise lambda_ts={per.mean().item():.4f}+-{se:.4f}", flush=True)
 
 
-# ---- kron: independent-entry Sigma (J is diagonal in the E_ij basis, j_ij = E dPhi_ij/dG_ij) ------------------------------
+# ---- kron: independent-entry Sigma (J is diagonal in the E_ij basis, j_ij = E dPhi_ij/dG_ij) ----------------------
 
 def kron_rows(m, n, row, col):
     fmt = lambda v: "(" + ",".join(f"{x:g}" for x in v) + ")"
@@ -225,12 +237,13 @@ def kron_row(m, n, variances, eps0, draws, seed=5):
     mean = diag.mean(0)
     k = int(torch.argmin(mean))
     r = (diag[:, k] - mean[k]) ** 2
-    share = (r.max() / r.sum()).item()           # Gaussian-like ~1e-4; large where the pathwise integrand is heavy-tailed
+    share = (r.max() / r.sum()).item()           # Gaussian-like ~1e-4; large where the integrand is heavy-tailed
     return (mean * rms).reshape(m, n), (diag.std(0) / math.sqrt(draws) * rms).reshape(m, n), off * rms, share
 
 
 def run_kron(args):
-    print("| shape | V (entry variances) | min_ij rms*j_ij +- SE | at | max_ij | max abs off-diagonal | top-sample variance share |")
+    print("| shape | V (entry variances) | min_ij rms*j_ij +- SE | at | max_ij | max abs off-diagonal | "
+          "top-sample variance share |")
     print("|---|---|---|---|---|---|---|")
     for (m, n), variances, label in kron_cases():
         if args.only in label or args.only in f"{m}x{n}":
@@ -245,7 +258,7 @@ def main():
     ap.add_argument("--threads", type=int, default=2)
     sub = ap.add_subparsers(dest="command", required=True)
     cert = sub.add_parser("cert", help="rigorous interval enclosure of L(eps0) (section 5)")
-    cert.add_argument("eps0", nargs="*", type=float, default=[1e-3, 1e-4, 1e-5, 1e-7])
+    cert.add_argument("eps0", nargs="*", default=["1e-3", "1e-4", "1e-5", "1e-7"], help="decimal strings")
     cert.add_argument("--nx", type=int, default=100_000, help="pieces uniform in x on u <= 0.01")
     cert.add_argument("--nu", type=int, default=100_000, help="pieces uniform in u on [0.01, 8]")
     cert.set_defaults(run=run_cert)
@@ -253,7 +266,8 @@ def main():
     kgrid.add_argument("--draws", type=int, default=50000)
     kgrid.add_argument("--eps0", type=float, default=0.0, help="0 is the exact eps -> 0 limit")
     kgrid.add_argument("--deltas", type=lambda t: [float(x) for x in t.split(",")],
-                       default=[1e-1, 1e-2, 3e-3, 1e-3, 5e-4, 3e-4, 2e-4, 1.5e-4, 1e-4, 7e-5, 5e-5, 3e-5, 1e-5, 3e-6, 1e-6])
+                       default=[1e-1, 1e-2, 3e-3, 1e-3, 5e-4, 3e-4, 2e-4, 1.5e-4, 1e-4, 7e-5, 5e-5, 3e-5, 1e-5, 3e-6,
+                                1e-6])
     kgrid.add_argument("--fine", action="store_true", help="twice the s-grid (quadrature-error check)")
     kgrid.add_argument("--pathwise", action="store_true", help="plain pathwise draws instead (check on the reduction)")
     kgrid.set_defaults(run=lambda a: run_pathwise(a) if a.pathwise else run_kgrid(a))

@@ -825,8 +825,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
        normalised-residual RMS rescaling from supported input and primitive laws.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`; Adam's centred
-       response is derived under Gaussian innovations (P0.11). Open: the same for non-Gaussian laws and for Muon, Lion
-       and sign; measure the skew statistic
+       response under Gaussian innovations is proved in Lean for the fixed class and a frozen parameter (P0.11;
+       D3 / D4 paper-only). Open: the same for non-Gaussian laws and for Muon, Lion and sign; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
     10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1

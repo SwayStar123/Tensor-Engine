@@ -280,8 +280,8 @@ def _response_not_derived(scale: TrainingScale, scope: ResponseScope, betas, eps
     if eps_response is not EpsilonResponse.CO_SCALED:
         return "the response claims are for an eps co-scaled with the noise, not a fixed one"
     if betas is not None and not scope.window_holds(betas):
-        return (f"the response claims hold uniformly over the window only when {scope.window}, and the betas {betas} "
-                "violate it")
+        return (f"the response claims hold uniformly over the window only when {scope.window} ({scope.window_why}), "
+                f"and the betas {betas} violate it")
     return None
 
 
@@ -479,7 +479,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                     "Gaussian innovations, frozen parameter",
                     f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
                     f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
-                    f"({checked}). {scope.gaps}"))
+                    f"({checked}): {scope.window_why}. {scope.gaps}"))
             else:
                 assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
             assumptions.append(offset_assumption)

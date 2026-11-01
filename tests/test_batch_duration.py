@@ -465,7 +465,8 @@ NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Id
              *(Elementwise(moment=moment) for moment in ("block", "rows", "columns", "factored"))]
 NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
                    Elementwise(power=2, memory_class="fixed"),
-                   *(Elementwise(moment=moment, memory_class="fixed") for moment in ("block", "rows", "columns", "factored"))]
+                   *(Elementwise(moment=moment, memory_class="fixed")
+                     for moment in ("block", "rows", "columns", "factored"))]
 
 
 def with_innovations(scale, innovations):
@@ -502,7 +503,9 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     assert "frozen parameter and the SDE limit itself" in response.statement
     assert "Paper proofs only" in response.statement
     assert "Var M_K = O(K)" in response.statement and "Lemma N" in response.statement
-    assert "uniform over the window when beta1^2 < beta2 (betas not given, so not checked)" in response.statement.lower()
+    window = "uniform over the window when beta1^2 < beta2 (betas not given, so not checked)"
+    assert window in response.statement.lower()
+    assert scope.window_why in response.statement and "adam_sde_ema_lambda" in scope.window_why
     offset = next(item for item in gaussian.assumes if item.name == "iid gaussian innovations")
     assert "adam_sde_centring" in offset.statement and "adam_sde_executed_tie" in offset.statement
     assert "constant betas" in offset.statement
@@ -532,6 +535,7 @@ def test_gaussian_response_is_not_derived_where_the_ema_rows_are_not_uniform(bet
     assert CENTRED_RESPONSE_LAW in result.assumes and not assumption(result, "Gaussian innovations, frozen parameter")
     (unread,) = assumption(result, "innovations not read")
     assert "beta1^2 < beta2" in unread.statement and str(betas) in unread.statement
+    assert FIXED_ADAM.response_scope.window_why in unread.statement
     assert result.offset_certificate_status.value == "passed"      # centring holds for any betas
     assert exponents(result) == exponents(stated_only)
 
@@ -692,8 +696,8 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner):
 def test_innovations_do_not_reach_a_sphere_normalised_step():
     optimizer = Sphere(ADAM)
     derivation = derive_for(mlp(biases=False), optimizer)
-    rules = [parameterize(derivation, optimizer, training=ranged(stationary_response="centred", innovations=law))["W_h1"]
-             for law in (None, "gaussian")]
+    training = [ranged(stationary_response="centred", innovations=law) for law in (None, "gaussian")]
+    rules = [parameterize(derivation, optimizer, training=scale)["W_h1"] for scale in training]
     assert rules[0].offset_certificate_status.value == rules[1].offset_certificate_status.value == "unchecked"
     (unread,) = [item for item in rules[1].assumes if item.name == "innovations not read"]
     assert "no innovation claims" in unread.statement

@@ -2,8 +2,9 @@
 for general weight rows a, c (so the bias-corrected EMA rows of any β schedule are covered): Gaussian, except the
 centring and cross-covariance claims, which need a sign-symmetric law (task 47; `docs/research/adam_sde_theorem.md`).
 `sde.schedule` reads them through `Transform.centring_claims` / `response_claims` / `response_scope` (`Innovations`),
-for constant betas and a frozen parameter (`adam_sde_executed_tie`); the denominator moments and window bound are not
-yet read. Lean: statements in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean` (helpers in `Proofs/AdamSde/`)."""
+for constant betas and a frozen parameter (`adam_sde_executed_tie`); the denominator moments, the window bound and
+`adam_sde_ema_rho` are not yet read. Lean: statements in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean`
+(helpers in `Proofs/AdamSde/`)."""
 from __future__ import annotations
 
 from .core import Claim, PROBABILITY, claim_exports
@@ -56,10 +57,9 @@ ADAM_SDE_CROSS_COVARIANCE = Claim(
              "innovations, behind its integrated covariance for Adam"),
     statement=("For iid innovations with a sign-symmetric law μ and E ξ² < ∞: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and "
                "bounded measurable φ (the integrand is integrable, so the zero is not the Bochner convention for "
-               "non-integrable integrands); hence at r = 0 two steps u_s, u_t over a common window (rows a₁, c₁ and a₂, c₂, "
-               "e > 0) have "
-               "Cov(u_s, u_t) = Σ_k a₁_k a₂_k E[ξ_k² ψ₁ ψ₂] with ψ = 1 / (√(Σ c ξ²) + e), which is ≥ 0 when "
-               "a₁_k a₂_k ≥ 0."),
+               "non-integrable integrands); hence at r = 0 two steps u_s, u_t over a common window (rows a₁, c₁ and "
+               "a₂, c₂, e > 0) have Cov(u_s, u_t) = Σ_k a₁_k a₂_k E[ξ_k² ψ₁ ψ₂] with ψ = 1 / (√(Σ c ξ²) + e), "
+               "which is ≥ 0 when a₁_k a₂_k ≥ 0."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
@@ -180,8 +180,8 @@ ADAM_SDE_DENOMINATOR_WINDOW = Claim(
     statement=("For iid N(0, 1) innovations, K rows c_t with Σ_k c_tk = 1 over a common window, any r and λ > 0: "
                "P(∃ t, |V_t/(1 + r²) − 1| ≥ λ) ≤ Σ_t (48 Σ c_t⁴ + 12 ρ_t⁴)/λ⁴ (Markov on the fourth power, "
                "union bound). Sufficient only: vanishes when Σ_t ρ_t⁴ → 0, stronger than the sharp "
-               "(1 − β2) log N → 0. A window containing step 1 has ρ_1 = 1, so the bound is at least 60/λ⁴, vacuous for "
-               "λ ≲ 2.8: it is meant for rows after a burn-in."),
+               "(1 − β2) log N → 0. A window containing step 1 has ρ_1 = 1, so the bound is at least 60/λ⁴, vacuous "
+               "for λ ≲ 2.8: it is meant for rows after a burn-in."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n K : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin K → Fin n → ℝ) (r lam : ℝ),""" + IID_GAUSSIAN + """
@@ -194,7 +194,8 @@ ADAM_SDE_DENOMINATOR_WINDOW = Claim(
 
 ADAM_SDE_EXECUTED_TIE = Claim(
     name="adam_sde_executed_tie",
-    used_by="Elementwise.response_claims, read by sde.schedule; ties the AdamSde claims to the executed op Ops.adamUpdate",
+    used_by=("Elementwise.response_claims, read by sde.schedule; ties the AdamSde claims to the executed op "
+             "Ops.adamUpdate"),
     statement=("At gradients g_j = f + s ξ_j (constant mean f and scale s over the window: a frozen parameter) and "
                "eps = e s (s > 0, constant β1, β2 ∈ [0, 1)), the executed one-coordinate Adam update at every step "
                "t + 1 ≤ K equals Σ_k a_tk (f/s + ξ_{k+1}) / (√(Σ_k c_tk (f/s + ξ_{k+1})²) + e), with a, c the "
@@ -228,8 +229,8 @@ ADAM_SDE_EMA_RHO = Claim(
 
 ADAM_SDE_EMA_LAMBDA = Claim(
     name="adam_sde_ema_lambda",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the β-dependent constants of the shipped rows in linear_response "
-             "(Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; the β-dependent constants of the shipped rows in "
+             "linear_response (Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t when β1² < β2"),
     statement=("For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 "
                "(0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)² and 1/(1 − β2), so "
                "Λ_t² ≤ β2/((1 − β2)(β2 − β1²)) for every t when β1² < β2, and Λ_t² ≥ (1 − β1)² (t + 1) when "
@@ -251,7 +252,8 @@ ADAM_SDE_EMA_LAMBDA = Claim(
 
 ADAM_SDE_VAR_M_LOWER = Claim(
     name="adam_sde_var_m_lower",
-    used_by="Elementwise.response_claims, read by sde.schedule; the lower half of Var M_K = Θ(K) in every memory class (window n = K)",
+    used_by=("Elementwise.response_claims, read by sde.schedule; the lower half of Var M_K = Θ(K) in every memory "
+             "class (window n = K)"),
     statement=("For K unit-sum rows over n innovations, Σ_k W_k = K (W_k = Σ_t a_tk), so by Cauchy–Schwarz "
                "K² ≤ n Σ_k W_k²; on the shipped window (n = K) Var M_K = Σ W² ≥ K."),
     terms=(),

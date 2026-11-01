@@ -154,7 +154,7 @@ def adam_sde_ema_rho_identity : Prop :=
     ∑ k ∈ Finset.Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t))
 
 /-- For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 (0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)² and 1/(1 − β2), so Λ_t² ≤ β2/((1 − β2)(β2 − β1²)) for every t when β1² < β2, and Λ_t² ≥ (1 − β1)² (t + 1) when β2 ≤ β1²; likewise Σ_k a_k/√c_k = Q Σ_j (β1/√β2)^j with Q between 1 − β1 and 1/√(1 − β2), so it is ≤ √β2/(√(1 − β2)(√β2 − β1)) when β1 < √β2 and ≥ (1 − β1)(t + 1) when √β2 ≤ β1. Hence Λ_t is bounded in t iff β1² < β2, and Σ_k a_k/√c_k iff β1 < √β2.
-    Used by: Elementwise.response_claims, read by sde.schedule; the β-dependent constants of the shipped rows in linear_response (Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t.
+    Used by: Elementwise.response_claims, read by sde.schedule; the β-dependent constants of the shipped rows in linear_response (Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t when β1² < β2.
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_lambda_identity : Prop :=
   ∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 →
