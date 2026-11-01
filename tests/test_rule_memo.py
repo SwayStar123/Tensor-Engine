@@ -193,3 +193,47 @@ def test_entries_share_equal_terms_but_not_equal_envelopes_printed_differently()
         assert entries[0].terms is entries[1].terms and entries[0].emitted is entries[1].emitted
         assert entries[2].terms is not entries[3].terms
         assert [str(entry.terms[0][1][0]) for entry in entries[2:]] == [str(e) for e in EQUAL_ENVELOPES]
+
+
+def context_use_fixture():
+    """A rule call that reads the context's saturation and soundness of one scale, and reports a regime; counts its runs
+    and the regimes that reach the context."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1))
+    op = graph.scale(x, None, "s").producer
+    calls, regimes = [], []
+
+    def compute(op, xs, change, live, frozen, ctx):
+        calls.append(1)
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        ctx.channel = CHANGE_CHANNELS[0]
+        ctx.regime(0, "gate", True, ONE)
+        return {c: [ctx.saturate(op, ONE, L), ctx.sound(ONE)] for c in CHANGE_CHANNELS}
+
+    def call(saturate, sound):
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None,
+                              saturate=lambda op, x, cap: saturate, sound=lambda x: sound,
+                              regime=lambda *args: regimes.append(args))
+        change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+        return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
+
+    return calls, regimes, call
+
+
+@pytest.mark.parametrize("changed", ["saturate", "sound"])
+def test_an_entry_is_not_replayed_where_the_context_saturates_or_sounds_differently(changed):
+    calls, _, call = context_use_fixture()
+    reads = {"saturate": MONO, "sound": MONO}
+    with rule_memo.scope():
+        first = call(**reads)
+        assert call(**reads) == first and len(calls) == 1
+        other = call(**{**reads, changed: ONE})
+        assert len(calls) == 2 and other != first
+
+
+def test_a_recorded_regime_reaches_the_context_on_replay():
+    calls, regimes, call = context_use_fixture()
+    with rule_memo.scope():
+        call(MONO, MONO)
+        call(MONO, MONO)
+    assert len(calls) == 1 and regimes == [(0, "gate", True, ONE)] * 2

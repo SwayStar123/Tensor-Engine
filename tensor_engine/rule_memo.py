@@ -54,8 +54,9 @@ def param_key(p):
 
 
 class _View:
-    """The context a recorded rule call sees: records the multipliers and copy deviations it reads and the issues it
-    raises (in order); reading anything else of the context makes the call unrecordable."""
+    """The context a recorded rule call sees: records the values it reads (multipliers, copy deviations, saturations,
+    soundness) and the effects it has (issues, regimes; in order); using anything else of the context makes the call
+    unrecordable."""
     __slots__ = ("ctx", "assumptions", "deviation_axis", "channel", "emitted", "reads", "effects", "complete")
 
     def __init__(self, ctx):
@@ -68,36 +69,38 @@ class _View:
         self.effects: list = []
         self.complete = True
 
-    def factor(self, op):
-        value = self.ctx.factor(op)
-        self.reads.append(("factor", (op,), exact_key(value)))
+    def _read(self, name, *args):
+        value = getattr(self.ctx, name)(*args)
+        self.reads.append((name, args, exact_key(value)))
         return value
+
+    def _effect(self, name, *args) -> None:
+        self.effects.append((name, args))
+        getattr(self.ctx, name)(*args)
+
+    def factor(self, op):
+        return self._read("factor", op)
 
     def deviation(self, t, axis):
-        value = self.ctx.deviation(t, axis)
-        self.reads.append(("deviation", (t, axis), exact_key(value)))
-        return value
+        return self._read("deviation", t, axis)
+
+    def saturate(self, op, x, cap):
+        return self._read("saturate", op, x, cap)
+
+    def sound(self, x):
+        return self._read("sound", x)
 
     def require_le(self, expr, bound, why: str) -> None:
-        self.effects.append(("require_le", (expr, bound, why)))
-        self.ctx.require_le(expr, bound, why)
+        self._effect("require_le", expr, bound, why)
 
     def issue(self, message: str) -> None:
-        self.effects.append(("issue", (message,)))
-        self.ctx.issue(message)
+        self._effect("issue", message)
+
+    def regime(self, input_index, what, saturates, gain) -> None:
+        self._effect("regime", input_index, what, saturates, gain)
 
     def emit(self, channel, term) -> None:
         self.emitted[channel].append(term)
-
-    # pure on an evaluation context, as are `regime` and `sound`
-    def saturate(self, op, x, cap):
-        return self.ctx.saturate(op, x, cap)
-
-    def regime(self, input_index, what, saturates, gain) -> None:
-        self.ctx.regime(input_index, what, saturates, gain)
-
-    def sound(self, x):
-        return self.ctx.sound(x)
 
     def __getattr__(self, name):
         self.complete = False
