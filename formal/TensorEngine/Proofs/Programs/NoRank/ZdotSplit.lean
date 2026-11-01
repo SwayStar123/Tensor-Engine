@@ -24,24 +24,25 @@ lemma dot_projOut_qd {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)) {
     by_cases hts : t = s
     · subst hts
       simp [hc, dot_smul_left]
-    · rw [if_neg hts]
+    · rw [ite_eq_right hts]
       by_cases ht : cls mat tr t = c
-      · rw [if_pos ht, dot_smul_left]
+      · rw [ite_eq_left ht, dot_smul_left]
         rcases lt_or_gt_of_ne hts with h | h
-        · rw [dot_qd_orth mat tr X G h (ht.trans hc.symm), mul_zero]
-        · rw [dot_comm, dot_qd_orth mat tr X G h (hc.trans ht.symm), mul_zero]
-      · rw [if_neg ht]
+        · rw [show dot (q t) (q s) = 0 from dot_qd_orth mat tr X G h (ht.trans hc.symm), mul_zero]
+        · rw [show dot (q t) (q s) = 0 from dot_comm (q t) (q s) ▸ dot_qd_orth mat tr X G h (hc.trans ht.symm),
+            mul_zero]
+      · rw [ite_eq_right ht]
         simp [dot]
   have hsub : ∀ u w : Fin n → ℝ, dot (u - w) (q s) = dot u (q s) - dot w (q s) := fun u w => by
     simp only [dot, Pi.sub_apply, sub_mul, sum_sub_distrib]
   rw [projOut, hsub, dot_sum_left,
     Fin.sum_univ_eq_sum_range (fun t => dot (if cls mat tr t = c then dot (q t) v • q t else 0) (q s)),
-    sum_congr rfl hterm, sum_ite_eq' (range m) s, if_pos (mem_range.2 hs), dot_qd, ip_dir_self]
+    sum_congr rfl hterm, sum_ite_eq' (range m) s, ite_eq_left (mem_range.2 hs), dot_qd, ip_dir_self]
   by_cases h0 : gsNrm (cls mat tr) (xin X G) s = 0
   · have hq : q s = 0 := by
       simp only [q, qd, gsDir_of_nrm_zero (cls mat tr) (xin X G) h0, smul_zero]
     simp [hq, dot]
-  · rw [if_neg h0, mul_one, dot_comm, sub_self]
+  · rw [ite_eq_right h0, mul_one, dot_comm, sub_self]
 
 /-- **The Ż split.** For answers whose opposite-class entries are orthogonal to the earlier directions of k's class,
     the new G-var is the pivot-free sum Σ_s L_ks a_s plus the Ż terms ⟨a_t, x̃^k⟩_n q_t. -/
@@ -85,20 +86,20 @@ theorem newCoord_eq_zdot {k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ → Fi
       rcases hs.lt_or_eq with h | h
       · by_cases hcs : cls mat tr s = cls mat tr k
         · rw [horth t htk hc s h hcs, mul_zero]
-        · rw [cholRec_lt_ne (cls mat tr) _ (h.trans htk) hcs, zero_mul]
+        · rw [show L s = 0 from cholRec_lt_ne (cls mat tr) _ (h.trans htk) hcs, zero_mul]
       · have hne : cls mat tr s ≠ cls mat tr k := by
           rw [h]
           intro he
           exact ((cls_eq_opp_iff mat tr).1 hc).2 ((cls_eq_iff mat tr).1 he).2
-        rw [cholRec_lt_ne (cls mat tr) _ (h ▸ htk) hne, zero_mul]
+        rw [show L s = 0 from cholRec_lt_ne (cls mat tr) _ (h ▸ htk) hne, zero_mul]
     have hsum : ∑ s : Fin (k + 1), (if (t < s ∧ cls mat tr t = oppClass mat tr k) then
           (L s * dot (a t) (q s)) • q t else 0)
         = (∑ s : Fin (k + 1), L s * dot (a t) (q s)) • q t := by
       rw [Finset.sum_smul]
       refine sum_congr rfl fun s _ => ?_
       by_cases hts : t < s
-      · rw [if_pos ⟨hts, hc⟩]
-      · rw [if_neg fun h => hts h.1, hlow s (not_lt.1 hts), zero_smul]
+      · rw [ite_eq_left ⟨hts, hc⟩]
+      · rw [ite_eq_right fun h => hts h.1, hlow s (not_lt.1 hts), zero_smul]
     have hrec : ∑ s : Fin (k + 1), L s * dot (a t) (q s) = dot (a t) ((Real.sqrt n)⁻¹ • xin X G k) := by
       rw [xin_eq_sum_qd mat tr X G, dot_comm, dot_sum_left]
       refine sum_congr rfl fun s _ => ?_
@@ -111,14 +112,15 @@ theorem newCoord_eq_zdot {k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ → Fi
     rw [ip, dot, div_eq_inv_mul, ← hn]
     ring
   rw [newCoord]
-  simp only [gam, smul_add, sum_add_distrib, hrow]
+  simp only [gam, smul_add, sum_add_distrib]
   congr 1
+  refine (sum_congr rfl fun s _ => hrow s).trans ?_
   rw [sum_comm]
   refine sum_congr rfl fun t ht => ?_
   by_cases hc : cls mat tr t = oppClass mat tr k
-  · rw [if_pos hc, hcol t (mem_range.1 ht) hc]
-  · rw [if_neg hc]
-    exact sum_eq_zero fun s _ => if_neg fun h => hc h.2
+  · rw [ite_eq_left hc, hcol t (mem_range.1 ht) hc]
+  · rw [ite_eq_right hc]
+    exact sum_eq_zero fun s _ => ite_eq_right fun h => hc h.2
 
 /-! ### The executed program -/
 
@@ -139,8 +141,9 @@ lemma gvarsT_last_eq_newCoord (W : Idx M n → ℝ) (k : ℕ) :
   have hA : ansR mat tr X (k + 1) W = fun i => Fin.snoc (α := fun _ => ℝ) (ansR mat tr X k W i)
       (ansStep mat tr X (Fprog mat tr X k (ansR mat tr X k W)) W i) := rfl
   funext i
-  rw [(gvarsT_eq_Fprog mat tr X W (k + 1)).1, hA, Fprog_snoc, Fin.snoc_last, ← hA,
-    ← (gvarsT_eq_Fprog mat tr X W k).1]
+  rw [(gvarsT_eq_Fprog mat tr X W (k + 1)).1, hA, Fprog_snoc]
+  beta_reduce
+  rw [Fin.snoc_last, ← hA, ← (gvarsT_eq_Fprog mat tr X W k).1]
 
 /-- The executed answers of the opposite-class uses t < k are orthogonal to the earlier directions of k's class. -/
 lemma dot_ansR_qd (W : Idx M n → ℝ) {k t s : ℕ} (hc : cls mat tr t = oppClass mat tr k) (hts : t < k)
