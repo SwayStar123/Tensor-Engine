@@ -31,7 +31,7 @@ from ..capture import Law, averaged
 from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
                       DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_CONTRACTION,
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
-from ..claims.core import ALL_INPUTS, gradient_of, read_under
+from ..claims.core import gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
@@ -215,20 +215,23 @@ class DeltaRule(Primitive):
         x = _parts(op, xs)
         key_size, value_size, memory = _sizes(op)
         how = Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
-        with gradient_of(ALL_INPUTS):           # every slot's claim reads memory_sum, and the key or value sum
-            # CLT at init, aligned in training: about sums over these counts (their product grows iff one does)
-            read_under(GRADIENT_INDEPENDENCE, over=key_size + value_size + memory)
-            key = rules.aligned_gain(key_size, how)
-            common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
-                          value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),
-                          channel_sum=key if _scalar_decay(op) else ONE)
+        # CLT at init, aligned in training: each slot's claim reads the sums it names (`summed`)
+        summed = dict(key_sum=key_size, value_sum=value_size, memory_sum=memory,
+                      channel_sum=key_size if _scalar_decay(op) else ONE)
+        key = rules.aligned_gain(key_size, how)
+        common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
+                      value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),
+                      channel_sum=key if _scalar_decay(op) else ONE)
         paths = 2 if op.attrs["erase"] else 1               # write path, and erasure path
         claims = {"q": DELTA_RULE_BACKWARD_QUERY, "k": DELTA_RULE_BACKWARD_KEY, "v": DELTA_RULE_BACKWARD_VALUE,
                   "beta": DELTA_RULE_BACKWARD_BETA, "decay": DELTA_RULE_BACKWARD_DECAY}
         out = []
         for index, slot in enumerate(op.attrs["slots"]):
-            with gradient_of(index):
-                out.append(mono_max(claims[slot].exponent(**common)[:paths]))
+            claim = claims[slot]
+            read = {name for term in claim.terms[:paths] for name, coef in term if coef and name in summed}
+            with gradient_of(index):            # a product of counts grows iff one of them does
+                read_under(GRADIENT_INDEPENDENCE, over=sum((summed[name] for name in read), ONE))
+                out.append(mono_max(claim.exponent(**common)[:paths]))
         return out
 
     def carried(self, op):
