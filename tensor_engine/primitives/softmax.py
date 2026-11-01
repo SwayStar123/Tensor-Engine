@@ -373,7 +373,10 @@ class RowLaw:
         (row letter, key letters) is one row's weights at those keys, rows of different groups independent."""
         if any(len(keys) > self.degree for _, keys in groups):
             raise ValueError(f"expectation of {groups} reads more than {self.degree} weights of a row")
-        total = 0.0
+        extent = {letter: a.shape[i] for a, s in operands for i, letter in enumerate(s)}
+        extent |= {row: len(self.visible) for row, _ in groups}
+        extent |= {key: self.visible.shape[1] for _, keys in groups for key in keys}
+        total = np.zeros([extent[letter] for letter in out])        # no pattern at all when no row sees a key
         for patterns in itertools.product(*(self._patterns(row, keys) for row, keys in groups)):
             find = _union([pair for _, merges in patterns for pair in merges])
             ops = [(a, "".join(map(find, s))) for a, s in [*operands, *(f for factors, _ in patterns for f in factors)]]

@@ -163,7 +163,7 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         between = torch.einsum("nsc,nqc->sq", torch.einsum("nts,ntc->nsc", p, g), torch.einsum("nts,ntc->nsc", p2, g2))
         _assert_close(attend_between_sequence_covariance(law, lam / 2),
                       between.numpy() / (2 * SAMPLES))
-        energy, overlap = weight_moments(visible, score_rms, constant=constant)
+        energy, overlap, _ = weight_moments(visible, score_rms, constant=constant)
         np.testing.assert_allclose(energy, (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
         mean = p.mean(0).numpy()
         np.testing.assert_allclose(overlap[~np.eye(queries, dtype=bool)], (mean @ mean.T)[~np.eye(queries, dtype=bool)],
@@ -177,7 +177,7 @@ def test_a_sink_is_a_dropped_constant_slot():
     score_rms = np.full(4, 1.5)
     with torch.no_grad():
         p = _weights(visible, np.zeros(4, dtype=bool), score_rms, torch.Generator().manual_seed(2), sink=0.7)[1]
-    energy, overlap = weight_moments(visible, score_rms, sink=0.7)
+    energy, overlap, _ = weight_moments(visible, score_rms, sink=0.7)
     np.testing.assert_allclose(energy, (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
     mean = p.mean(0).numpy()
     off = ~np.eye(4, dtype=bool)
@@ -256,8 +256,9 @@ def test_independent_rows_take_unequal_key_variances():
 @pytest.mark.parametrize("sink", [True, False], ids=["sink", "no_sink"])
 def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     """Block causality leaves the first block's queries without a key (`softmax.visible_rows`): with a sink their
-    weight is all on it, a defined row with no key energy, so the forward prediction reads them; without one the row
-    is undefined and the prediction raises the engine's error."""
+    weight is all on it, a defined row with no key energy or mass, so the forward prediction reads them (its values:
+    `test_attend_output_with_a_sink_reads_each_rows_mass`); without one the row is undefined and the prediction raises
+    the engine's error."""
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.errors import DerivationError
     from tensor_engine.primitives.attend import attend_moments
@@ -277,5 +278,46 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
         return
     (rms,) = model.predicted_rms(8)["attn"]
     assert np.isfinite(rms) and rms > 0
-    energy, _ = attend_moments(8, 4, 1.0, Visibility("blocks", block=2, sink=0.0))
+    energy, _, mass = attend_moments(8, 4, 1.0, Visibility("blocks", block=2, sink=0.0))
     assert (energy[:2] == 0).all() and (energy[2:] > 0).all()
+    assert (np.diag(mass)[:2] == 0).all() and (np.diag(mass)[2:] < 1).all()       # the sink keeps part of each row
+
+
+@pytest.mark.parametrize("value_rho", [0.0, 0.09, 0.5, 1.0])
+def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
+    """With a sink a row's key weights sum to m_t < 1 (0 on a keyless row), so values with a common part of share rho
+    give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
+    `attend_out`'s RMS and mean cosine over the rows of nonzero power against the shipped sink softmax. Tolerance:
+    4 SE of the difference, from the spread of 10 batches of `softmax.SAMPLES` draws (the engine's tables are one such
+    batch)."""
+    from tensor_engine.primitives import softmax as softmax_module
+    from tensor_engine.primitives.attend import attend_out
+    mask = Visibility("blocks", block=2, sink=0.0)
+    visible = mask.mask(8, 4)
+    gen = torch.Generator().manual_seed(4)
+    with torch.no_grad():
+        p = _weights(visible, np.zeros(4, dtype=bool), np.ones(8), gen, sink=0.0)[1]
+    common = torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
+    values = value_rho ** 0.5 * common + (1 - value_rho) ** 0.5 * torch.randn(SAMPLES, 4, generator=gen,
+                                                                             dtype=torch.float64)
+    out = torch.einsum("ntk,nk->nt", p, values).numpy()
+    batches = SAMPLES // softmax_module.SAMPLES
+
+    def statistics(o):
+        cov = o.T @ o / len(o)
+        power = np.diag(cov)
+        live = np.flatnonzero(power > 1e-12)
+        cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
+        return np.array([np.sqrt(power.mean()), (cos.sum() - np.trace(cos)) / (len(live) * (len(live) - 1))])
+    measured = statistics(out)
+    spread = np.std([statistics(o) for o in np.split(out, batches)], axis=0, ddof=1)
+    predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
+    assert (np.abs(predicted - measured) < 4 * spread * np.sqrt(1 + 1 / batches)).all(), (predicted, measured, spread)
+
+
+def test_attend_output_with_no_live_row_raises():
+    """Every row keyless (a sink takes all their weight): the outputs are exactly zero, their correlation undefined."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.attend import attend_out
+    with pytest.raises(DerivationError, match="every query row's output is exactly zero"):
+        attend_out(2, 4, 1.0, 1.0, 0.0, Visibility("blocks", block=2, sink=0.0))

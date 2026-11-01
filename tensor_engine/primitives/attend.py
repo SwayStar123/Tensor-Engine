@@ -13,6 +13,7 @@ from ..capture import averaged
 from ..claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
                       ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT)
 from ..claims.core import gradient_of, read_under
+from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
@@ -238,19 +239,20 @@ ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read 
 
 
 def weight_moments(visible: np.ndarray, score_rms, sink: float | None = None,
-                   constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """(S_t, M_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a sink slot of logit
-    ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2."""
+                   constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(S_t, M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a sink slot of logit
+    ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2, and
+    the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink; below it, and 0 on a keyless row, with one)."""
     return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
 
 
-def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray]:
+def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     overlap = law.pairs("a", "a", [], "tu")
-    return np.diag(overlap).copy(), overlap
+    return np.diag(overlap).copy(), overlap, law.pairs("a", "b", [], "tu")
 
 
 @lru_cache(maxsize=None)
-def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.ndarray, np.ndarray]:
+def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """`weight_moments` under ``mask`` (a `keymask.Visibility`) at an extent."""
     return weight_moments(visible_rows(mask, queries, keys), score_rms, mask.sink)
 
@@ -284,21 +286,28 @@ def _transport_uses(uses, law: RowLaw, scale):
 
 
 def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
-    """The mean over distinct rows t != u of cov_tu / sqrt(power_t power_u); ``single`` for one row."""
-    cos = cov / np.sqrt(power[:, None] * power[None, :])
+    """The mean over distinct rows t != u of cov_tu / sqrt(power_t power_u), over the rows of nonzero power (a zero row
+    has no direction); ``single`` for one such row."""
+    live = np.flatnonzero(power > 0)
+    if not live.size:
+        raise DerivationError("every query row's output is exactly zero: its correlation is undefined")
+    cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
     t = len(cos)
     return float((cos.sum() - np.trace(cos)) / (t * (t - 1))) if t > 1 else single
 
 
 def attend_overlap(law: RowLaw) -> float:
-    energy, overlap = _moments(law)
+    energy, overlap, _ = _moments(law)
     return _mean_cosine(overlap, energy, 0.0)
 
 
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
-    energy, overlap = attend_moments(queries, keys, round(score_rms, 3), mask)
-    power = (1 - value_rho) * energy + value_rho
-    return value_rms * math.sqrt(float(power.mean())), _mean_cosine((1 - value_rho) * overlap + value_rho, power, 1.0)
+    # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
+    # its row mass (below 1 with a sink)
+    energy, overlap, mass = attend_moments(queries, keys, round(score_rms, 3), mask)
+    power = (1 - value_rho) * energy + value_rho * np.diag(mass)
+    return value_rms * math.sqrt(float(power.mean())), _mean_cosine((1 - value_rho) * overlap + value_rho * mass,
+                                                                     power, 1.0)
 
 
 def attend_across(law: RowLaw, value_across, power):

@@ -43,11 +43,11 @@ def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
     attend_moments.cache_clear()
     monkeypatch.setattr(softmax, "softmax_draws", track_draws)
     try:
-        energy, overlap = attend_moments(16, 16, 1.0, Visibility("causal"))
+        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
         assert len(retained) == 16                          # one row composition per visible-key count
         assert all(weights() is None for weights in retained)
         assert softmax.row_moments.cache_info().currsize == 16
-        repeated_energy, repeated_overlap = attend_moments(16, 16, 1.0, Visibility("causal"))
+        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
         np.testing.assert_array_equal(repeated_energy, energy)
         np.testing.assert_array_equal(repeated_overlap, overlap)
         assert len(retained) == 16
