@@ -957,6 +957,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     memory but needs subprocess coverage. Files above 2 GB that a test exists for: `test_release_train`,
     `test_copy_sum`, `test_tp_limit`, `test_claims_blocks`. Lean fan-out (~230 proofs import the whole rule model) stays
     parked; a `delta` edit rebuilds 84 modules (`Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` are hubs).
+    With Lean, `-n 4` exceeded 15 GB twice (task 49): `tools/lean_imports.py`'s `lean --run lean_decl_uses.lean`
+    peaks at 4.7 GB beside the 4-5 GB files; `-n 3` fits (13.7 GB). `tests/file_times.json` predates train 4 (8 of
+    its files take the median weight); `--write-file-times` refuses any run with a failure, and on Linux the
+    Windows-made execution golden always fails, so it can only be refreshed on the reference machine. `rule_memo`
+    passes `saturate` / `regime` / `sound` through unrecorded: sound only while they stay pure on `_EvalContext`.
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
