@@ -93,6 +93,10 @@ theorem trained_limit_joint_ray_alpha_one_identity_holds : trained_limit_joint_r
   obtain ⟨βs, h0, hβ, h⟩ := DepthRay.f1_limit hb hd2 hl2 hε hc0 ηu η0 ηv ω
   exact ⟨βs, h0, hβ, fun _ _ ha ha2 ht => h ha ha2 ht⟩
 
+theorem trained_limit_joint_ray_nondegenerate_identity_holds : trained_limit_joint_ray_nondegenerate_identity := by
+  intro dl _ _ ε γ c0 ηu η0 ηv ω βs β0 _ _ hε hγ hc0 hω hη0 hl hs0 h00 hs h0
+  exact DepthRay.f1_limit_nondegenerate hε hγ hc0.ne' hω hη0 ηv hl hs0 h00 hs h0
+
 theorem prefix_linear_one_step_alpha_half_identity_holds : prefix_linear_one_step_alpha_half_identity := by
   intro n L _ η ηE e hL c0 ηv j hj
   exact DepthRay.DriftHalf.prefix_tangent_executed L η ηE e hL c0 ηv j hj

@@ -354,7 +354,7 @@ def zero_branch_ode_alpha_one_identity : Prop :=
     (∀ a : Fin 2, ∃ C : ℝ, 0 ≤ C ∧ ∀ n : ℕ, 0 < n →
       ∫ X : Fin n → Fin 2 → ℝ, |Programs.Stab.ms (fun i => X i a) - 1| ∂DepthRay.rowLaw n ≤ C / Real.sqrt n)
 
-/-- At Gaussian init (embedding and readout rows iid N(0, I₂), blocks iid N(0, 1)), the output after one SGD step at c = c0/L, η_W = η0 L converges in probability to (1 - ω)(β*(1) - ηv ℓ'(0)), β* the solution of β' = -c0² η0 ℓ'(0) κ(β), β*(0) = -ηu ℓ'(0), as n, L → ∞ along every ray with L q^n → 0 (q < 1 needs operator-norm level >= 4.27; log L = o(n) suffices). One input, ε > 0, one decay ω for all groups, dact and ℓ' Lipschitz. Not covered: T >= 2 steps; nondegeneracy (f* ≠ f⁰) is not proved.
+/-- At Gaussian init (embedding and readout rows iid N(0, I₂), blocks iid N(0, 1)), the output after one SGD step at c = c0/L, η_W = η0 L converges in probability to (1 - ω)(β*(1) - ηv ℓ'(0)), β* the solution of β' = -c0² η0 ℓ'(0) κ(β), β*(0) = -ηu ℓ'(0), as n, L → ∞ along every ray with L q^n → 0 (q < 1 needs operator-norm level >= 4.27; any log L = O(n), e.g. n = L, by choosing the level). One input, ε > 0, one decay ω for all groups, dact and ℓ' Lipschitz (bounded ℓ' excludes the squared loss). Not covered: T >= 2 steps; the limit's dependence on the hidden-block lr is proved for act = id only (`trained_limit_joint_ray_nondegenerate`).
     Used by: `derive_for(single-matrix pre-norm, SGD)` at alpha = 1 (`depth_ray_sgd_exponents`): the one-step trained output has a joint width-depth limit. -/
 def trained_limit_joint_ray_alpha_one_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
@@ -368,6 +368,16 @@ def trained_limit_joint_ray_alpha_one_identity : Prop :=
         ∀ r > 0, Filter.Tendsto (fun N => ((DepthRay.rowLaw (nN N)).prod (Programs.matsLaw (LN N) (nN N)))
           {p | r ≤ |DepthRay.fOne act dact dl ε γ c0 ηu η0 ηv ω (LN N) (nN N) p - (1 - ω) * (βs 1 - ηv * dl 0)|})
           Filter.atTop (nhds 0)
+
+/-- For act = id (an instance of `trained_limit_joint_ray_alpha_one`), ε > 0, γ ≠ 0, ω < 1, c0 > 0 and ℓ'(0) ≠ 0, the limit f* = (1 - ω)(β*(1) - ηv ℓ'(0)) with hidden-block lr η0 ≠ 0 differs from the limit with η0 = 0 (frozen hidden blocks) in the direction -sign(η0 ℓ'(0)): η0 ℓ'(0) (f* - f*₀) < 0. This is κ > 0 for act = id (E g₀² = 1, E g₀g₁ = 0), so β*(1) - β*(0) = -c0² η0 ℓ'(0) ∫κ(β*) ≠ 0.
+    Used by: the joint limit of `trained_limit_joint_ray_alpha_one` is nondegenerate: the hidden blocks' alpha = 1 lr moves it. -/
+def trained_limit_joint_ray_nondegenerate_identity : Prop :=
+  ∀ (dl : ℝ → ℝ) (Bl Bl2 ε γ c0 ηu η0 ηv ω : ℝ) (βs β0 : ℝ → ℝ),
+    Programs.ResNet.Bounds id (fun _ => 1) dl 1 1 Bl → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → γ ≠ 0 → 0 < c0 →
+    ω < 1 → η0 ≠ 0 → dl 0 ≠ 0 → βs 0 = -(ηu * dl 0) → β0 0 = -(ηu * dl 0) →
+    (∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt βs (-(c0 ^ 2 * η0 * dl 0) * DepthRay.kapLim id ε γ ω (βs t)) (Set.Icc 0 1) t) →
+    (∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt β0 (-(c0 ^ 2 * 0 * dl 0) * DepthRay.kapLim id ε γ ω (β0 t)) (Set.Icc 0 1) t) →
+    η0 * dl 0 * ((1 - ω) * (βs 1 - ηv * dl 0) - (1 - ω) * (β0 1 - ηv * dl 0)) < 0
 
 /-- For the executed linear residual network (`ResNet.netX` / `netStep` with act = id, blocks W_l/√n with W_l iid N(0, 1)), the linear loss ℓ' ≡ -1 and a Gaussian readout, let δx_l be the derivative at t = 0 of the stream after one executed SGD step at rates (tη, tηE/n). At c = c0/√L the prop increments Q_l = c B_l δx_l satisfy E‖Σ_(l<j) Q_l‖² <= e^(3 c0²) c0² (5 + 3 c0²)/L · Σ_(l<j) E‖δx_l‖² for every j <= L, width n and depth L: the expectation form of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, finite rates and the pathwise max-over-j form.
     Used by: `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): the prefix bound on the executed linear Gaussian residual stack. -/

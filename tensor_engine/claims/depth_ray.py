@@ -631,8 +631,10 @@ TRAINED_LIMIT_JOINT_RAY_ALPHA_ONE = Claim(
     statement=("At Gaussian init (embedding and readout rows iid N(0, I₂), blocks iid N(0, 1)), the output after one SGD step "
                "at c = c0/L, η_W = η0 L converges in probability to (1 - ω)(β*(1) - ηv ℓ'(0)), β* the solution of "
                "β' = -c0² η0 ℓ'(0) κ(β), β*(0) = -ηu ℓ'(0), as n, L → ∞ along every ray with L q^n → 0 (q < 1 needs "
-               "operator-norm level >= 4.27; log L = o(n) suffices). One input, ε > 0, one decay ω for all groups, dact and "
-               "ℓ' Lipschitz. Not covered: T >= 2 steps; nondegeneracy (f* ≠ f⁰) is not proved."),
+               "operator-norm level >= 4.27; any log L = O(n), e.g. n = L, by choosing the level). One input, ε > 0, one decay "
+               "ω for all groups, dact and ℓ' Lipschitz (bounded ℓ' excludes the squared loss). Not covered: T >= 2 steps; "
+               "the limit's dependence on the hidden-block lr is proved for act = id only "
+               "(`trained_limit_joint_ray_nondegenerate`)."),
     terms=(),
     lean_identity="""∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
   (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 →
@@ -645,6 +647,26 @@ TRAINED_LIMIT_JOINT_RAY_ALPHA_ONE = Claim(
       ∀ r > 0, Filter.Tendsto (fun N => ((DepthRay.rowLaw (nN N)).prod (Programs.matsLaw (LN N) (nN N)))
         {p | r ≤ |DepthRay.fOne act dact dl ε γ c0 ηu η0 ηv ω (LN N) (nN N) p - (1 - ω) * (βs 1 - ηv * dl 0)|})
         Filter.atTop (nhds 0)""",
+)
+
+_JOINT_ODE = ("∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt {b} (-(c0 ^ 2 * {lr} * dl 0) * DepthRay.kapLim id ε γ ω ({b} t)) "
+              "(Set.Icc 0 1) t")
+
+TRAINED_LIMIT_JOINT_RAY_NONDEGENERATE = Claim(
+    name="trained_limit_joint_ray_nondegenerate",
+    used_by=("the joint limit of `trained_limit_joint_ray_alpha_one` is nondegenerate: the hidden blocks' alpha = 1 lr "
+             "moves it"),
+    statement=("For act = id (an instance of `trained_limit_joint_ray_alpha_one`), ε > 0, γ ≠ 0, ω < 1, c0 > 0 and ℓ'(0) ≠ 0, "
+               "the limit f* = (1 - ω)(β*(1) - ηv ℓ'(0)) with hidden-block lr η0 ≠ 0 differs from the limit with η0 = 0 "
+               "(frozen hidden blocks) in the direction -sign(η0 ℓ'(0)): η0 ℓ'(0) (f* - f*₀) < 0. This is κ > 0 for act = id "
+               "(E g₀² = 1, E g₀g₁ = 0), so β*(1) - β*(0) = -c0² η0 ℓ'(0) ∫κ(β*) ≠ 0."),
+    terms=(),
+    lean_identity=f"""∀ (dl : ℝ → ℝ) (Bl Bl2 ε γ c0 ηu η0 ηv ω : ℝ) (βs β0 : ℝ → ℝ),
+  Programs.ResNet.Bounds id (fun _ => 1) dl 1 1 Bl → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → γ ≠ 0 → 0 < c0 →
+  ω < 1 → η0 ≠ 0 → dl 0 ≠ 0 → βs 0 = -(ηu * dl 0) → β0 0 = -(ηu * dl 0) →
+  ({_JOINT_ODE.format(b="βs", lr="η0")}) →
+  ({_JOINT_ODE.format(b="β0", lr="0")}) →
+  η0 * dl 0 * ((1 - ω) * (βs 1 - ηv * dl 0) - (1 - ω) * (β0 1 - ηv * dl 0)) < 0""",
 )
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -680,7 +702,8 @@ CLAIMS = (DEPTH_RAY_SGD_EXPONENTS, AVG_OPNORM_EVENT, PRENORM_SGD_T_STEPS_ALPHA_O
           PRENORM_ONE_STEP_LOWER_ALPHA_ONE, PRENORM_ONE_STEP_LOWER_ALPHA_ONE_SMALL, DEPTH_COHERENCE_SLACK, PREFIX_L2,
           PREFIX_MAX_SLACK, STREAM_MIN_MS, INIT_BACKWARD_ALPHA_HALF, INIT_STREAM_MS_JOINT_RAY, PRENORM_MLP_TRAINED_ALPHA_ONE,
           NGPT_MLP_TRANSPORT, NGPT_MLP_TRANSPORT_INIT, INIT_STREAM_LIMIT_ALPHA_ONE, BACKWARD_LEAVE_ONE_OUT,
-          TRAINED_LIMIT_ONE_STEP_ALPHA_ONE, ZERO_BRANCH_ODE_ALPHA_ONE, TRAINED_LIMIT_JOINT_RAY_ALPHA_ONE, PREFIX_LINEAR_ONE_STEP_ALPHA_HALF)
+          TRAINED_LIMIT_ONE_STEP_ALPHA_ONE, ZERO_BRANCH_ODE_ALPHA_ONE, TRAINED_LIMIT_JOINT_RAY_ALPHA_ONE,
+          TRAINED_LIMIT_JOINT_RAY_NONDEGENERATE, PREFIX_LINEAR_ONE_STEP_ALPHA_HALF)
 EXTRA_THEOREMS: tuple[str, ...] = (
     "DepthRay.sgd_core", "DepthRay.inv_run", "DepthRay.rr_run", "DepthRay.nrm_netX_le_avg", "DepthRay.nrm_netDk_le_avg",
     "DepthRay.align_of_small", "DepthRay.nrm_vjp_le_sharp", "Rules.TrainedDeep.prefix_slack_le",
@@ -689,7 +712,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DepthRay.ngpt_transport_init_bf", "DepthRay.ngpt_transport_expanding", "DepthRay.stream_init_limit",
     "DepthRay.flip_sum_ms", "DepthRay.hadamard_transpose", "Rules.TrainedDeep.PMStack.of_ptAdamW",
     "DepthRay.loo_core", "DepthRay.hadamard_loo", "DepthRay.init_fwd_L2", "DepthRay.init_bwd_L2", "DepthRay.x1_loo_L2",
-    "DepthRay.noise_L2", "DepthRay.stream1_L2", "DepthRay.euler_ode", "DepthRay.ode_exists", "DepthRay.lln_L2",
+    "DepthRay.noise_L2", "DepthRay.stream1_L2", "DepthRay.ode_exists", "DepthRay.lln_L2",
     "DepthRay.DriftHalf.prefix_iso", "DepthRay.DriftHalf.prefix_tangent", "DepthRay.euler_path",
     "DepthRay.zbeta_limit_pw", "DepthRay.event_compl_le", "DepthRay.prob_joint_le", "DepthRay.prob_zero_le",
 )

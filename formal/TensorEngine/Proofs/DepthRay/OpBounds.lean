@@ -60,7 +60,14 @@ lemma opNormLe_mono {A : Fin n → Fin n → ℝ} {a b : ℝ} (h : Stab.OpNormLe
     Stab.OpNormLe A b := fun y =>
   (h y).trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ ha hab 2) (sum_nonneg fun _ _ => sq_nonneg _))
 
-lemma opNormLe_zero : Stab.OpNormLe (fun _ _ : Fin n => (0 : ℝ)) 0 := fun y => by simp
+lemma opNormLe_zero {R : ℝ} : Stab.OpNormLe (fun _ _ : Fin n => (0 : ℝ)) R := fun y => by
+  simpa using (by positivity : 0 ≤ R ^ 2 * ∑ j, y j ^ 2)
+
+/-- The matrices whose operator norm after division by √n is at most R form a closed set. -/
+lemma isClosed_opNormLe {R : ℝ} :
+    IsClosed {W : Fin n → Fin n → ℝ | Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R} := by
+  simp only [Stab.OpNormLe, Set.ofPred_forall]
+  exact isClosed_iInter fun v => isClosed_le (by fun_prop) continuous_const
 
 lemma opNormLe_add (hn : 0 < n) {A B : Fin n → Fin n → ℝ} {a b : ℝ} (hA : Stab.OpNormLe A a)
     (hB : Stab.OpNormLe B b) (ha : 0 ≤ a) (hb : 0 ≤ b) : Stab.OpNormLe (fun i j => A i j + B i j) (a + b) := by

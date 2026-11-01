@@ -1,7 +1,7 @@
 /- The α = 1 one-step limit, depth and width: Euler → ODE for the zero-init-branch coefficient β, and the width LLN.
 
-   * `euler_ode`: an Euler scheme b_(l+1) = b_l + G(b_l)/L against a solution α of α' = F(α) on [0, 1] (F K-Lipschitz,
-     |F| ≤ M): |b_l − α(l/L)| ≤ e^K (|b₀ − α(0)| + δ + K M/L), δ the field mismatch along the scheme. `ode_exists`:
+   * `euler_path`: an Euler scheme b_(l+1) = b_l + G(b_l)/L against a solution α of α' = F(α) on [0, 1] (F, G Lipschitz,
+     |F| ≤ M): |b_l − α(l/L)| ≤ e^(K_G) (|b₀ − α(0)| + Σ d_k/L + K_F M/L), d_k the field mismatch along α. `ode_exists`:
      the solution exists (Picard–Lindelöf).
    * `zbeta_ode`: the zero-init-branch coefficient `zbeta` at c = c₀/L, η_W = η₀L is the Euler scheme of
      β' = −c₀²η₀ ℓ'(⟨v, u⟩_n) κ_n(β), κ_n Lipschitz with a constant free of n (`kap_lip`): |β_l − β(l/L)| ≤ C/L.
@@ -58,48 +58,52 @@ lemma ode_step_err (hF : ∀ x y, |F x - F y| ≤ K * |x - y|) (hK : 0 ≤ K) (h
   calc _ ≤ K * M * h * (t + h - t) := hm
     _ = K * M * h ^ 2 := by ring
 
-/-- **Euler scheme vs ODE.** b_(l+1) = b_l + G(b_l)/L, α' = F(α) on [0, 1] with F K-Lipschitz and |F| ≤ M, and
-    |G − F| ≤ δ along the scheme: |b_l − α(l/L)| ≤ e^K (|b₀ − α(0)| + δ + K M/L) for every l ≤ L. -/
-theorem euler_ode {b : ℕ → ℝ} {G : ℝ → ℝ} {δ : ℝ} {L : ℕ} (hL : 0 < L) (hF : ∀ x y, |F x - F y| ≤ K * |x - y|)
-    (hK : 0 ≤ K) (hM : ∀ x, |F x| ≤ M) (hα : ∀ t ∈ Icc (0 : ℝ) 1, HasDerivWithinAt α (F (α t)) (Icc 0 1) t)
-    (hrec : ∀ l, b (l + 1) = b l + G (b l) / L) (hδ : 0 ≤ δ) (hGF : ∀ l < L, |G (b l) - F (b l)| ≤ δ) :
-    ∀ l ≤ L, |b l - α (l / L)| ≤ Real.exp K * (|b 0 - α 0| + δ + K * M / L) := by
+/-- **Euler scheme vs ODE, mismatch along the solution.** b_(l+1) = b_l + G(b_l)/L with G K_G-Lipschitz, α' = F(α) on
+    [0, 1] with F K_F-Lipschitz and |F| ≤ M, and |G − F| ≤ d_l at the solution points α(l/L):
+    |b_l − α(l/L)| ≤ e^(K_G) (|b₀ − α(0)| + Σ_(k<l) d_k/L + K_F M/L). -/
+theorem euler_path {α F G : ℝ → ℝ} {b d : ℕ → ℝ} {KG KF M : ℝ} {L : ℕ} (hL : 0 < L)
+    (hG : ∀ x y, |G x - G y| ≤ KG * |x - y|) (hKG : 0 ≤ KG) (hF : ∀ x y, |F x - F y| ≤ KF * |x - y|) (hKF : 0 ≤ KF)
+    (hM : ∀ x, |F x| ≤ M) (hα : ∀ t ∈ Icc (0 : ℝ) 1, HasDerivWithinAt α (F (α t)) (Icc 0 1) t)
+    (hrec : ∀ l, b (l + 1) = b l + G (b l) / L) (hd0 : ∀ l, 0 ≤ d l)
+    (hd : ∀ l < L, |G (α (l / L)) - F (α (l / L))| ≤ d l) :
+    ∀ l ≤ L, |b l - α (l / L)| ≤ Real.exp KG * (|b 0 - α 0| + (∑ k ∈ range l, d k) / L + KF * M / L) := by
   have hLr : (0 : ℝ) < L := by exact_mod_cast hL
   have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
   intro l hl
   have hstep : ∀ k < l, |b (k + 1) - α ((k + 1 : ℕ) / L)|
-      ≤ (1 + K / L) * |b k - α (k / L)| + (δ / L + K * M / L ^ 2) := fun k hk => by
+      ≤ (1 + KG / L) * |b k - α (k / L)| + (d k / L + KF * M / L ^ 2) := fun k hk => by
     have hkL : (k : ℝ) + 1 ≤ L := by exact_mod_cast (show k + 1 ≤ L by omega)
-    have hτ := ode_step_err hF hK hM hα (t := k / L) (h := 1 / L) (by positivity) (by positivity)
+    have hτ := ode_step_err hF hKF hM hα (t := k / L) (h := 1 / L) (by positivity) (by positivity)
       (by rw [← add_div]; exact (div_le_one hLr).2 hkL)
     have e1 : ((k + 1 : ℕ) : ℝ) / L = k / L + 1 / L := by push_cast; ring
     have e : b (k + 1) - α ((k + 1 : ℕ) / L) = (b k - α (k / L)) + (G (b k) - F (α (k / L))) / L
         - (α (k / L + 1 / L) - α (k / L) - 1 / L * F (α (k / L))) := by
       rw [hrec, e1]
       ring
-    have hG : |G (b k) - F (α (k / L))| ≤ δ + K * |b k - α (k / L)| := by
-      have := abs_sub_le (G (b k)) (F (b k)) (F (α (k / L)))
-      linarith [hGF k (by omega), hF (b k) (α (k / L))]
+    have hGF : |G (b k) - F (α (k / L))| ≤ KG * |b k - α (k / L)| + d k := by
+      have := abs_sub_le (G (b k)) (G (α (k / L))) (F (α (k / L)))
+      linarith [hd k (by omega), hG (b k) (α (k / L))]
     rw [e]
     have h1 := abs_sub (b k - α (k / L) + (G (b k) - F (α (k / L))) / L)
       (α (k / L + 1 / L) - α (k / L) - 1 / L * F (α (k / L)))
     have h2 := abs_add_le (b k - α (k / L)) ((G (b k) - F (α (k / L))) / L)
     rw [abs_div, abs_of_pos hLr] at h2
-    have h3 : |G (b k) - F (α (k / L))| / L ≤ (δ + K * |b k - α (k / L)|) / L := by gcongr
-    have h4 : K * M * (1 / L) ^ 2 = K * M / L ^ 2 := by ring
-    have h5 : (δ + K * |b k - α (k / L)|) / L = δ / L + K / L * |b k - α (k / L)| := by ring
+    have h3 : |G (b k) - F (α (k / L))| / L ≤ (KG * |b k - α (k / L)| + d k) / L := by gcongr
+    have h4 : KF * M * (1 / L) ^ 2 = KF * M / L ^ 2 := by ring
+    have h5 : (KG * |b k - α (k / L)| + d k) / L = KG / L * |b k - α (k / L)| + d k / L := by ring
     nlinarith
-  have hg := gronwall_var (a := fun k => |b k - α (k / L)|) (r := fun _ => K / L)
-    (κ := fun _ => δ / L + K * M / L ^ 2) (fun _ => abs_nonneg _) (fun _ => by positivity) (fun _ => by positivity) l
-    (fun k hk => by simpa using hstep k hk)
-  simp only [sum_const, card_range, nsmul_eq_mul, CharP.cast_eq_zero, zero_div] at hg
+  have hg := gronwall_var (a := fun k => |b k - α (k / L)|) (r := fun _ => KG / L)
+    (κ := fun k => d k / L + KF * M / L ^ 2) (fun _ => abs_nonneg _) (fun _ => by positivity)
+    (fun k => by have := hd0 k; positivity) l (fun k hk => by simpa using hstep k hk)
+  simp only [sum_const, card_range, nsmul_eq_mul, CharP.cast_eq_zero, zero_div, sum_add_distrib, ← sum_div] at hg
   have hl' : (l : ℝ) ≤ L := by exact_mod_cast hl
-  have h1 : Real.exp ((l : ℝ) * (K / L)) ≤ Real.exp K := Real.exp_le_exp.2 (by
-    calc (l : ℝ) * (K / L) ≤ L * (K / L) := by gcongr
-      _ = K := by field_simp)
-  have h2 : (l : ℝ) * (δ / L + K * M / L ^ 2) ≤ δ + K * M / L := by
-    calc (l : ℝ) * (δ / L + K * M / L ^ 2) ≤ L * (δ / L + K * M / L ^ 2) := by gcongr
-      _ = δ + K * M / L := by field_simp
+  have h1 : Real.exp ((l : ℝ) * (KG / L)) ≤ Real.exp KG := Real.exp_le_exp.2 (by
+    calc (l : ℝ) * (KG / L) ≤ L * (KG / L) := by gcongr
+      _ = KG := by field_simp)
+  have h2 : (l : ℝ) * (KF * M / L ^ 2) ≤ KF * M / L := by
+    calc (l : ℝ) * (KF * M / L ^ 2) ≤ L * (KF * M / L ^ 2) := by gcongr
+      _ = KF * M / L := by field_simp
+  have hs0 : 0 ≤ (∑ k ∈ range l, d k) / L := by have := sum_nonneg fun k (_ : k ∈ range l) => hd0 k; positivity
   refine hg.trans (mul_le_mul h1 (by linarith) (by positivity) (Real.exp_pos _).le)
 
 /-- The autonomous ODE α' = F(α) with F Lipschitz and bounded has a solution on [0, 1] from every initial value
@@ -196,10 +200,10 @@ theorem zbeta_ode (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (c0 ηu η0 V
     exact mul_le_mul ha (abs_kap_le hε hb u v x) (abs_nonneg _) (by positivity)
   obtain ⟨β, h0, hβ⟩ := ode_exists hF hM (zbeta act dl ε γ (c0 / L) ηu (η0 * L) ω u v 0)
   refine ⟨β, h0, hβ, fun l hl => ?_⟩
-  have h := euler_ode hL hF hK hM hβ (b := zbeta act dl ε γ (c0 / L) ηu (η0 * L) ω u v)
-    (G := fun x => a * kap act ε γ ω u v x) (δ := 0)
-    (fun l => by rw [zbeta_succ_euler hL]) le_rfl (fun _ _ => by simp) l hl
-  rw [h0, sub_self, abs_zero, zero_add, zero_add] at h
+  have h := euler_path hL hF hK hF hK hM hβ (b := zbeta act dl ε γ (c0 / L) ηu (η0 * L) ω u v)
+    (G := fun x => a * kap act ε γ ω u v x) (d := fun _ => 0)
+    (fun l => by rw [zbeta_succ_euler hL]) (fun _ => le_rfl) (fun _ _ => by simp) l hl
+  rw [h0, sub_self, abs_zero, sum_const_zero, zero_div, add_zero, zero_add] at h
   refine h.trans (le_of_eq ?_)
   ring
 
@@ -226,35 +230,13 @@ lemma memLp_row {h : (Fin 2 → ℝ) → ℝ} (hh : MemLp h 2 (stdG (Fin 2))) (i
 /-- **L² LLN for row averages:** E[(avg_i h(row_i) − E h)²] ≤ E[h²]/n. -/
 theorem lln_L2 (hn : 0 < n) {h : (Fin 2 → ℝ) → ℝ} (hh : MemLp h 2 (stdG (Fin 2))) :
     ∫ X, ((∑ i, h (X i)) / n - ∫ g, h g ∂stdG (Fin 2)) ^ 2 ∂rowLaw n ≤ (∫ g, h g ^ 2 ∂stdG (Fin 2)) / n := by
-  have hnr : (0 : ℝ) < n := by exact_mod_cast hn
-  set S : (Fin n → Fin 2 → ℝ) → ℝ := ∑ i, fun X => h (X i) with hS
-  have hSapp : ∀ X, S X = ∑ i, h (X i) := fun X => by simp [hS, Finset.sum_apply]
-  have hi : ∀ i : Fin n, Integrable (fun X : Fin n → Fin 2 → ℝ => h (X i)) (rowLaw n) := fun i =>
-    (memLp_row hh i).integrable one_le_two
-  have hint := integral_row_apply (n := n) hh.aestronglyMeasurable
-  have hE : ∫ X, S X ∂rowLaw n = n * ∫ g, h g ∂stdG (Fin 2) := by
-    simp_rw [hSapp]
-    rw [integral_finsetSum _ fun i _ => hi i]
-    simp [hint]
-  have hSm : AEMeasurable S (rowLaw n) := by
-    rw [hS]
-    exact Finset.aemeasurable_sum _ fun i _ => (hi i).aemeasurable
-  have hvar := variance_sum_pi (μ := fun _ : Fin n => stdG (Fin 2)) (X := fun _ => h) (fun _ => hh)
-  rw [← hS, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul] at hvar
-  have e : ∀ X, ((∑ i, h (X i)) / n - ∫ g, h g ∂stdG (Fin 2)) ^ 2 = (S X - ∫ Y, S Y ∂rowLaw n) ^ 2 / n ^ 2 :=
-    fun X => by
-      rw [hSapp, hE]
-      field_simp
-  simp_rw [e]
-  rw [integral_div, ← variance_eq_integral hSm, hvar]
+  obtain ⟨hm, hE, hV⟩ := Programs.pi_avg_gen (stdG (Fin 2)) hh hn
   have h2 := variance_le_expectation_sq (μ := stdG (Fin 2)) hh.aestronglyMeasurable
   simp only [Pi.pow_apply] at h2
-  rw [div_le_div_iff₀ (by positivity) hnr]
-  have : (n : ℝ) * Var[h; stdG (Fin 2)] * n ≤ (∫ g, h g ^ 2 ∂stdG (Fin 2)) * n ^ 2 := by
-    rw [mul_assoc, mul_comm (Var[h; stdG (Fin 2)]), ← mul_assoc, ← sq]
-    rw [mul_comm]
-    exact mul_le_mul_of_nonneg_right h2 (by positivity)
-  exact this
+  calc _ = Var[fun X : Fin n → Fin 2 → ℝ => (∑ i, h (X i)) / n; rowLaw n] := by
+        rw [variance_eq_integral hm.aemeasurable, hE]
+    _ = Var[h; stdG (Fin 2)] / n := hV
+    _ ≤ _ := div_le_div_of_nonneg_right h2 n.cast_nonneg
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
 

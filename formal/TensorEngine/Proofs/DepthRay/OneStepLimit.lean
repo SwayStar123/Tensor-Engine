@@ -22,6 +22,7 @@ open Programs.PreNorm
 open Programs.ResNet (nrm nrm_nonneg nrm_sq nrm_smul abs_avg_le nrm_add_le nrm_sub_le nrm_le_mul Bounds ms_nonneg'
   nrm_act_sub_le)
 open Rules.TrainedDeep (crossN)
+open Rates (lip_nonneg)
 
 section Helpers
 
@@ -56,11 +57,12 @@ lemma l2_five {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {h f1 f2 f3 f4
     (ha3 : 0 ≤ a3) (ha4 : 0 ≤ a4) (ha5 : 0 ≤ a5) (h0 : ∀ ω, 0 ≤ h ω)
     (hle : ∀ ω, h ω ≤ f1 ω + f2 ω + f3 ω + f4 ω + f5 ω) :
     ∫ ω, h ω ^ 2 ∂μ ≤ (a1 + a2 + a3 + a4 + a5) ^ 2 := by
-  have s1 := l2_add m1 m2 ha1 ha2 h1 h2
-  have s2 := l2_add (m1.add m2) m3 (add_nonneg ha1 ha2) ha3 s1 h3
-  have s3 := l2_add ((m1.add m2).add m3) m4 (by positivity) ha4 s2 h4
-  have s4 := l2_add (((m1.add m2).add m3).add m4) m5 (by positivity) ha5 s3 h5
-  exact (l2_mono ((((m1.add m2).add m3).add m4).add m5) h0 hle).trans s4
+  have hs := l2_sum (Finset.univ : Finset (Fin 5)) (f := ![f1, f2, f3, f4, f5]) (a := ![a1, a2, a3, a4, a5])
+    (fun i _ => by fin_cases i <;> assumption) (fun i _ => by fin_cases i <;> assumption)
+    (fun i _ => by fin_cases i <;> assumption)
+  simp only [Fin.sum_univ_five, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two, Matrix.cons_val_three,
+    Matrix.cons_val_four] at hs
+  exact (l2_mono ((((m1.add m2).add m3).add m4).add m5) h0 hle).trans hs
 
 /-- The leave-two-out sum bound at j ≤ L blocks of size a₀/L and approximation error d₀/L². -/
 lemma flip_bound_le {j L : ℕ} (hj : j ≤ L) (hL : 0 < L) {a0 d0 : ℝ} (ha0 : 0 ≤ a0) (hd0 : 0 ≤ d0) :
@@ -129,7 +131,7 @@ theorem init_fwd_L2 (hb : Bounds act dact dl A Bd Bl) (hε : 0 < ε) (hc0 : 0 �
       nrm (fun i => c * Ops.linear (1 / Real.sqrt n) (tW R ∅ Ws l) (y (netX act ε γ c (tW R S Ws) u l)) i)
         ≤ a0 / L := fun S l Ws => by
     rw [nrm_smul, abs_of_nonneg hc]
-    have h1 := nrm_linear_le_R (tW_opNormLe hR ∅ Ws l) (y (netX act ε γ c (tW R S Ws) u l))
+    have h1 := nrm_linear_le_R (tW_opNormLe R ∅ Ws l) (y (netX act ε γ c (tW R S Ws) u l))
     rw [abs_of_nonneg hR] at h1
     have h2 := nrm_branch_le0 (γ := γ) hε.le hb (netX act ε γ c (tW R S Ws) u l)
     calc c * nrm (Ops.linear (1 / Real.sqrt n) (tW R ∅ Ws l) (y (netX act ε γ c (tW R S Ws) u l)))
@@ -166,7 +168,7 @@ theorem init_fwd_L2 (hb : Bounds act dact dl A Bd Bl) (hε : 0 < ε) (hc0 : 0 �
           rw [← mul_sub, ← sub_mul, ← Finset.sum_sub_distrib]
           simp only [mul_sub]
         rw [e, nrm_smul, abs_of_nonneg hc]
-        have h1 := nrm_linear_le_R (tW_opNormLe hR ∅ Ws l) (fun j => y (netX act ε γ c (tW R ∅ Ws) u l) j
+        have h1 := nrm_linear_le_R (tW_opNormLe R ∅ Ws l) (fun j => y (netX act ε γ c (tW R ∅ Ws) u l) j
           - y (netX act ε γ c (tW R (insert l (insert m ∅)) Ws) u l) j)
         rw [abs_of_nonneg hR] at h1
         have h2 := nrm_y_sub (γ := γ) hε hb (netX act ε γ c (tW R ∅ Ws) u l)
@@ -235,7 +237,7 @@ lemma nrm_bInc_le (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hc : 0 ≤ c
   have hK : 0 ≤ 2 * |γ| / Real.sqrt ε := by positivity
   calc 2 * |γ| / Real.sqrt ε * nrm (branchGrad dact ε γ c (tW R ∅ Ws b) _ _)
       ≤ 2 * |γ| / Real.sqrt ε * (c * Bd * R * Db) :=
-        mul_le_mul_of_nonneg_left ((nrm_branchGrad_le hc hb hR (tW_opNormLe hR ∅ Ws b) _ _).trans
+        mul_le_mul_of_nonneg_left ((nrm_branchGrad_le hc hb hR (tW_opNormLe R ∅ Ws b) _ _).trans
           (mul_le_mul_of_nonneg_left hDb (mul_nonneg (mul_nonneg hc hb.hBd) hR))) hK
     _ = _ := by ring
 
@@ -304,7 +306,7 @@ theorem bwd_pair_L2 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ 
       * Ops.linearT (1 / Real.sqrt n) (tW R ∅ Ws b) (netDk act dact dl ε γ c L (tW R T Ws) u v k) j)) 2
       (matsLaw L n) := by
     refine memLp_nrm (fun j => ?_) (B := 2 * Bd * (R * Db)) fun Ws =>
-      (nrm_hadamard_le hb hR (tW_opNormLe hR ∅ Ws b) _ _ _).trans (by gcongr; exact hDb _ Ws k hk)
+      (nrm_hadamard_le hb hR (tW_opNormLe R ∅ Ws b) _ _ _).trans (by gcongr; exact hDb _ Ws k hk)
     simp only [Ops.linearT_apply]
     exact (((measurable_of_lip hd2).comp (measurable_nz (hXm ∅ b) j)).sub
       ((measurable_of_lip hd2).comp (measurable_nz (hXm _ b) j))).mul
@@ -323,7 +325,7 @@ theorem bwd_pair_L2 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ 
     fun Ws => by
       have hx := hX ∅ b' Ws b hbL.le
       rw [← hXT Ws] at hx
-      exact bwd_incr_pw hε hc hb hR (tW_opNormLe hR ∅ Ws b) _ _ _
+      exact bwd_incr_pw hε hc hb hR (tW_opNormLe R ∅ Ws b) _ _ _
         (netDk act dact dl ε γ c L (tW R (insert b' ∅) Ws) u v k) _ (hDb _ Ws k hk) hx
   have i1 : ∫ Ws, (c * (Bd * K * R) * nrm (looD act dact dl ε γ c L R u v ∅ b' k Ws)) ^ 2 ∂matsLaw L n
       ≤ (c * (Bd * K * R) * B) ^ 2 :=
@@ -502,7 +504,7 @@ theorem init_bwd_L2 (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ x y, |dact x - 
     MemLp.of_bound hXm.aestronglyMeasurable (nrm u + c0 * A * |γ| * R + nrm u) (ae_of_all _ fun Ws => by
       rw [Real.norm_eq_abs, abs_of_nonneg (nrm_nonneg _)]
       exact (nrm_sub_le _ _).trans (add_le_add (nrm_netX_le_avg (tW R ∅ Ws) u (fun _ => R) hε.le hb (fun _ => hR)
-        (fun l _ => tW_opNormLe hR ∅ Ws l) hR (by rwa [abs_of_nonneg hc]) (by simp [mul_comm]) L le_rfl) le_rfl))
+        (fun l _ => tW_opNormLe R ∅ Ws l) hR (by rwa [abs_of_nonneg hc]) (by simp [mul_comm]) L le_rfl) le_rfl))
   have hDm : ∀ k i, Measurable fun Ws : Idx L n → ℝ => netDk act dact dl ε γ c L (tW R ∅ Ws) u v k i :=
     netDk_meas_of (measurable_act hb) (measurable_of_lip hd2) (measurable_of_lip hl2)
       (fun k i j => tW_meas ∅ k i j) (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const)
@@ -757,7 +759,7 @@ theorem x1_loo_L2 (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ x
         + E1 * (c * (A * |γ|) * H * (L * (Db * (A * K * (c * Kx))))) := fun Ws => by
     rw [nrm_sub_comm]
     have h := x1_diff_pw (ηu := ηu) (ηW := η0 * L) (ηv := ηv) (ω := ω) hn hε hb hc hcL hR u v
-      (W := tW R S Ws) (W' := tW R (insert m S) Ws) (m := m) (tW_opNormLe hR S Ws) (tW_opNormLe hR _ Ws)
+      (W := tW R S Ws) (W' := tW R (insert m S) Ws) (m := m) (tW_opNormLe R S Ws) (tW_opNormLe R _ Ws)
       (fun k hk => tW_insert_ne hk Ws) hDb0 hKx (hDb S Ws)
       (fun l hl => by rw [nrm_sub_comm]; exact nrm_tX_diff_le (γ := γ) u S m Ws hε hb hc hcL hR l hl) l hl
     rw [hηc] at h
@@ -813,7 +815,7 @@ lemma nrm_x1_le (hn : 0 < n) (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (h
     rw [sum_const, card_range, nsmul_eq_mul, mul_comm]
   have h := nrm_netX_le_avg (γ := γ) (stepWD act dact dl ε γ c L ηu ηW ηv ω (u, tW R S Ws, v)).2.1
     (stepWD act dact dl ε γ c L ηu ηW ηv ω (u, tW R S Ws, v)).1 (fun _ => |1 - ω| * R + |ηW * c| * (Db * (A * |γ|)))
-    hε.le hb (fun _ => hR1) (fun k _ => stepW_opNormLe hn hε hb hR _ u v k (tW_opNormLe hR S Ws k) (hDb _ (by omega)))
+    hε.le hb (fun _ => hR1) (fun k _ => stepW_opNormLe hn hε hb hR _ u v k (tW_opNormLe R S Ws k) (hDb _ (by omega)))
     hR1 hcL' hsum l hl
   have hu : nrm (stepWD act dact dl ε γ c L ηu ηW ηv ω (u, tW R S Ws, v)).1 ≤ |1 - ω| * nrm u + |ηu| * Db := by
     have e : (stepWD act dact dl ε γ c L ηu ηW ηv ω (u, tW R S Ws, v)).1
@@ -875,7 +877,7 @@ theorem noise_L2 (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ x 
     have e : F S l Ws = fun i => (c * (1 - ω)) * Ops.linear (1 / Real.sqrt n) (tW R ∅ Ws l) (y (X1 S Ws l)) i :=
       funext fun i => by simp only [hF]; ring
     rw [e, nrm_smul, abs_mul, abs_of_nonneg hc]
-    have h1 := nrm_linear_le_R (tW_opNormLe hR ∅ Ws l) (y (X1 S Ws l))
+    have h1 := nrm_linear_le_R (tW_opNormLe R ∅ Ws l) (y (X1 S Ws l))
     rw [abs_of_nonneg hR] at h1
     calc c * |1 - ω| * nrm (Ops.linear (1 / Real.sqrt n) (tW R ∅ Ws l) (y (X1 S Ws l)))
         ≤ c * |1 - ω| * (R * (A * |γ|)) := mul_le_mul_of_nonneg_left (h1.trans (mul_le_mul_of_nonneg_left
@@ -913,7 +915,7 @@ theorem noise_L2 (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ x 
             simp only [Pi.sub_apply, hF, Ops.linear_apply, mul_sub, sub_mul, Finset.sum_sub_distrib]
             ring
           rw [e, nrm_smul, abs_mul, abs_of_nonneg hc]
-          have h1 := nrm_linear_le_R (tW_opNormLe hR ∅ Ws l) (fun j => y (X1 ∅ Ws l) j
+          have h1 := nrm_linear_le_R (tW_opNormLe R ∅ Ws l) (fun j => y (X1 ∅ Ws l) j
             - y (X1 (insert l (insert m ∅)) Ws l) j)
           rw [abs_of_nonneg hR] at h1
           have h2 := (nrm_y_sub (γ := γ) hε hb (X1 ∅ Ws l) (X1 (insert l (insert m ∅)) Ws l)).trans
@@ -1008,15 +1010,6 @@ lemma gronwall_noise {e S g : ℕ → Fin n → ℝ} {ρ : ℕ → ℝ} {Λ : �
     simpa using this
   refine hej.trans (add_le_add le_rfl (h.trans (le_of_eq ?_)))
   ring_nf
-
-lemma nrm_sum_le {ι : Type*} (s : Finset ι) (f : ι → Fin n → ℝ) :
-    nrm (∑ i ∈ s, f i) ≤ ∑ i ∈ s, nrm (f i) := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp [nrm, Programs.Stab.ms]
-  | insert a s ha ih =>
-    rw [Finset.sum_insert ha, Finset.sum_insert ha]
-    exact (nrm_add_le (f a) (∑ i ∈ s, f i)).trans (add_le_add le_rfl ih)
 
 /-- The rank-one coefficient of the trained vs the zero-branch step:
     ‖⟨y⁰, y¹⟩δ − ⟨ỹ⁰, ỹ¹⟩δ̃‖ ≤ A|γ|·AK·D̄ ‖x¹ − x̃¹‖ + AK·A|γ|·D̄ ‖x⁰ − u‖ + (A|γ|)² ‖δ − δ̃‖. -/
@@ -1225,7 +1218,7 @@ theorem stream1_L2 (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ 
         Ops.linear (1 / Real.sqrt n) (tW R ∅ Ws l) (fun j => act (nz ε γ (x1 act dact dl ε γ c L ηu (η0 * L) ηv ω
           R u v ∅ Ws l) j)) i := funext fun i => by simp only [nS, x1]; ring
     rw [e, nrm_smul, abs_mul, abs_of_nonneg hc]
-    have h1 := nrm_linear_le_R (tW_opNormLe hR ∅ Ws l) (fun j => act (nz ε γ (x1 act dact dl ε γ c L ηu (η0 * L)
+    have h1 := nrm_linear_le_R (tW_opNormLe R ∅ Ws l) (fun j => act (nz ε γ (x1 act dact dl ε γ c L ηu (η0 * L)
       ηv ω R u v ∅ Ws l) j))
     rw [abs_of_nonneg hR] at h1
     exact mul_le_mul_of_nonneg_left (h1.trans (mul_le_mul_of_nonneg_left (nrm_branch_le0 hε.le hb _) hR))
@@ -1236,7 +1229,8 @@ theorem stream1_L2 (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ 
       simp only [Finset.sum_apply]
       exact Finset.measurable_sum _ fun l' _ => hnSm l' i)
       (B := ∑ _l' ∈ range l, c * |1 - ω| * (R * (A * |γ|))) fun Ws =>
-        (nrm_sum_le _ _).trans (sum_le_sum fun l' _ => hnSb l' Ws)
+        ((congrArg nrm (funext fun i => Finset.sum_apply i (range l) _)).trans_le (nrm_sum_le _ l)).trans
+          (sum_le_sum fun l' _ => hnSb l' Ws)
   have hδm : ∀ k, k ≤ L → MemLp (fun Ws : Idx L n → ℝ => nrm (fun i => netDk act dact dl ε γ c L (tW R ∅ Ws) u v k i
       - dl (crossN v u) * v i)) 2 (matsLaw L n) := fun k hk =>
     memLp_nrm (fun i => (hDm k i).sub measurable_const) (B := Db + nrm (fun i => dl (crossN v u) * v i)) fun Ws =>
@@ -1245,7 +1239,7 @@ theorem stream1_L2 (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ 
       (matsLaw L n) := fun l hl =>
     memLp_nrm (fun i => (hXm l i).sub measurable_const) (B := nrm u + c0 * A * |γ| * R + nrm u) fun Ws =>
       (nrm_sub_le _ _).trans (add_le_add (nrm_netX_le_avg (tW R ∅ Ws) u (fun _ => R) hε.le hb (fun _ => hR)
-        (fun l _ => tW_opNormLe hR ∅ Ws l) hR (by rwa [abs_of_nonneg hc])
+        (fun l _ => tW_opNormLe R ∅ Ws l) hR (by rwa [abs_of_nonneg hc])
         (le_of_eq (by rw [sum_const, card_range, nsmul_eq_mul, mul_comm])) l hl) le_rfl)
   -- the L² bounds of the inputs
   have iS : ∀ l, l ≤ L → ∫ Ws, nrm (∑ l' ∈ range l, nS act dact dl ε γ c L ηu (η0 * L) ηv ω u (tW R ∅ Ws) v l') ^ 2
@@ -1348,7 +1342,7 @@ lemma out1_pw (hn : 0 < n) (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) {Bl2
   have hsR : ∑ _l ∈ range L, R ≤ R * L := le_of_eq (by rw [sum_const, card_range, nsmul_eq_mul, mul_comm])
   have hx0 : nrm x0 ≤ U + c0 * A * |γ| * R := by
     have := nrm_netX_le_avg (γ := γ) (c := c) (tW R ∅ Ws) u (fun _ => R) hε.le hb (fun _ => hR)
-      (fun l _ => tW_opNormLe hR ∅ Ws l) hR hcL' hsR L le_rfl
+      (fun l _ => tW_opNormLe R ∅ Ws l) hR hcL' hsR L le_rfl
     linarith
   have hx1 : nrm (netX act ε γ c s.2.1 s.1 L)
       ≤ |1 - ω| * U + |ηu| * Db + c0 * A * |γ| * (|1 - ω| * R + |ηW * c| * (Db * (A * |γ|))) :=
@@ -1480,7 +1474,7 @@ theorem d1_one_step (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ x y, |dact x - 
     memLp_nrm (fun i => (netX_meas_of (measurable_act hb) (fun k i j => tW_meas ∅ k i j) (u := fun _ => u)
       (fun _ => measurable_const) L i).sub measurable_const) (B := nrm u + c0 * A * |γ| * R + nrm u) fun Ws =>
       (nrm_sub_le _ _).trans (add_le_add (nrm_netX_le_avg (tW R ∅ Ws) u (fun _ => R) hε.le hb (fun _ => hR)
-        (fun l _ => tW_opNormLe hR ∅ Ws l) hR (by rwa [abs_of_nonneg hc])
+        (fun l _ => tW_opNormLe R ∅ Ws l) hR (by rwa [abs_of_nonneg hc])
         (le_of_eq (by rw [sum_const, card_range, nsmul_eq_mul, mul_comm])) L le_rfl) le_rfl)
   -- the stream
   have h1 : ∫ Ws, E.indicator (fun Ws => Programs.Stab.ms (fun i => xRun act dact dl ε γ c L ηu (η0 * L) ηv ω

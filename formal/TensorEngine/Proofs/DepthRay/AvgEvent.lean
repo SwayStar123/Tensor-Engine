@@ -1,4 +1,5 @@
 /- The depth-averaged operator-norm event for L independent Gaussian blocks, at any level of the net argument. -/
+import TensorEngine.Proofs.DepthRay.OpBounds
 import TensorEngine.Proofs.DepthRay.StreamScale
 import TensorEngine.Proofs.Programs.Stability.Net
 import TensorEngine.Proofs.Programs.Stability.Reduce
@@ -115,21 +116,10 @@ lemma opNorm_bad_le_net (M : ℕ) (w : Fin M) (n : ℕ) {a t : ℝ} (ha : 0 < a)
         have h0 : (0 : ℝ) ≤ N.card := Nat.cast_nonneg _
         exact mul_le_mul_of_nonneg_right (mul_le_mul hcard hcard h0 (by positivity)) (by positivity)
 
-/-- The set of matrices whose operator norm after division by √n exceeds r is closed, hence measurable. -/
-lemma measurableSet_opBad {n : ℕ} (r : ℝ) :
-    MeasurableSet {W : Fin n → Fin n → ℝ | ¬ OpNormLe (fun i j => W i j / Real.sqrt n) r} := by
-  have e : {W : Fin n → Fin n → ℝ | ¬ OpNormLe (fun i j => W i j / Real.sqrt n) r}
-      = (⋂ y : Fin n → ℝ, {W : Fin n → Fin n → ℝ |
-          ∑ i, (∑ j, W i j / Real.sqrt n * y j) ^ 2 ≤ r ^ 2 * ∑ j, y j ^ 2})ᶜ := by
-    ext W
-    simp [OpNormLe]
-  rw [e]
-  exact (isClosed_iInter fun y => isClosed_le (by fun_prop) continuous_const).measurableSet.compl
-
 /-- The bad set of block w (operator norm of blk/√n above r) is measurable. -/
 lemma measurableSet_bad {L n : ℕ} (r : ℝ) (w : Fin L) :
     MeasurableSet {Ws : Idx L n → ℝ | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) r} :=
-  (measurableSet_opBad r).preimage (by unfold blk; fun_prop)
+  isClosed_opNormLe.measurableSet.compl.preimage (by unfold blk; fun_prop)
 
 /-- The part of the Frobenius norm of block w on its bad set at level r. -/
 def badF {L n : ℕ} (r : ℝ) (w : Fin L) (Ws : Idx L n → ℝ) : ℝ :=

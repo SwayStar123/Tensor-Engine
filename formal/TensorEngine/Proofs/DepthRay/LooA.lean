@@ -8,6 +8,7 @@
    and the second is the leave-one-out difference of block j before its own jump. -/
 import TensorEngine.Proofs.DepthRay.Limit
 import TensorEngine.Proofs.DepthRay.Suffix
+import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -19,6 +20,7 @@ open Programs (Idx matsLaw)
 open Programs.PreNorm
 open Programs.ResNet (nrm nrm_nonneg nrm_sq nrm_smul abs_avg_le nrm_add_le nrm_sub_le nrm_le_mul Bounds ms_nonneg')
 open Rules.TrainedDeep (crossN)
+open Rates (lip_nonneg)
 
 section Vjp
 
@@ -341,16 +343,15 @@ def tW (S : Finset ℕ) (Ws : Idx L n → ℝ) (k : ℕ) : Fin n → Fin n → �
 
 variable {R} {S : Finset ℕ}
 
-lemma opNormLe_zero' (hR : 0 ≤ R) : Programs.Stab.OpNormLe (fun _ _ : Fin n => (0 : ℝ) / Real.sqrt n) R :=
-  opNormLe_mono (by simpa using opNormLe_zero) le_rfl hR
-
-lemma tW_opNormLe (hR : 0 ≤ R) (S : Finset ℕ) (Ws : Idx L n → ℝ) (k : ℕ) :
+variable (R) in
+lemma tW_opNormLe (S : Finset ℕ) (Ws : Idx L n → ℝ) (k : ℕ) :
     Programs.Stab.OpNormLe (fun i j => tW R S Ws k i j / Real.sqrt n) R := by
+  have hz : Programs.Stab.OpNormLe (fun _ _ : Fin n => (0 : ℝ) / Real.sqrt n) R := by simpa using opNormLe_zero
   unfold tW tblk
   split_ifs with h1 h2
-  · exact opNormLe_zero' hR
+  · exact hz
   · exact h2
-  · exact opNormLe_zero' hR
+  · exact hz
 
 lemma tW_mem {k : ℕ} (h : k ∈ S) (Ws : Idx L n → ℝ) : tW R S Ws k = fun _ _ => 0 := by simp [tW, h]
 
@@ -372,10 +373,6 @@ lemma tblk_apply (W : Fin n → Fin n → ℝ) (i j : Fin n) :
     tblk R W i j = if Programs.Stab.OpNormLe (fun a b => W a b / Real.sqrt n) R then W i j else 0 := by
   unfold tblk
   split_ifs <;> rfl
-
-lemma isClosed_opNormLe : IsClosed {W : Fin n → Fin n → ℝ | Programs.Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R} := by
-  simp only [Programs.Stab.OpNormLe, Set.ofPred_forall]
-  exact isClosed_iInter fun v => isClosed_le (by fun_prop) continuous_const
 
 lemma tW_meas (S : Finset ℕ) (k : ℕ) (i j : Fin n) : Measurable fun Ws : Idx L n → ℝ => tW R S Ws k i j := by
   unfold tW
@@ -572,7 +569,7 @@ lemma nrm_looD_succ_self (hε : 0 < ε) (hc : 0 ≤ c) (hb : Bounds act dact dl 
     ring
   rw [e]
   refine (nrm_add_le _ _).trans (add_le_add le_rfl ((nrm_vjp_le hε γ _ _).trans ?_))
-  have h := nrm_branchGrad_le (ε := ε) (γ := γ) hc hb hR (tW_opNormLe hR S Ws (L - (k + 1)))
+  have h := nrm_branchGrad_le (ε := ε) (γ := γ) hc hb hR (tW_opNormLe R S Ws (L - (k + 1)))
     (netX act ε γ c (tW R S Ws) u (L - (k + 1))) (netDk act dact dl ε γ c L (tW R S Ws) u v k)
   have hK : 0 ≤ 2 * |γ| / Real.sqrt ε := by positivity
   calc _ ≤ 2 * |γ| / Real.sqrt ε * (c * Bd * R * Db) := by
@@ -609,7 +606,7 @@ lemma nrm_looD_succ (hε : 0 < ε) (hc : 0 ≤ c) (hb : Bounds act dact dl A Bd 
     simp only [looD, netDk_succ_apply]
     rw [tW_insert_ne hbm]
   rw [e]
-  refine (loo_step hε hc hb hR (tW_opNormLe hR S Ws (L - (k + 1))) _ _ _ _
+  refine (loo_step hε hc hb hR (tW_opNormLe R S Ws (L - (k + 1))) _ _ _ _
     (netDk act dact dl ε γ c L (tW R (insert (L - (k + 1)) (insert m S)) Ws) u v k)).trans ?_
   have hJ : 0 ≤ 6 * |γ| / ε * (Bd * R) := by have := hb.hBd; positivity
   have h3 : 6 * |γ| / ε * (Bd * R * nrm (netDk act dact dl ε γ c L (tW R (insert m S) Ws) u v k))
@@ -835,7 +832,7 @@ theorem loo_core (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ x y
           (netDk act dact dl ε γ c L (tW R (insert b (insert m S)) Ws) u v k) j with hHdef
     have hHm : MemLp (fun Ws => nrm (H Ws)) 2 (matsLaw L n) := by
       refine memLp_nrm (fun j => ?_) (B := 2 * Bd * (R * Db)) fun Ws =>
-        (nrm_hadamard_le hb hR (tW_opNormLe hR S Ws b) _ _ _).trans
+        (nrm_hadamard_le hb hR (tW_opNormLe R S Ws b) _ _ _).trans
           (by gcongr; exact hDb _ Ws k hkL)
       have hx := fun T => netX_meas_of (ε := ε) (γ := γ) (c := c) hm
         (fun k i j => tW_meas (L := L) (R := R) T k i j) (u := fun _ => u) (fun _ => measurable_const) b
@@ -886,11 +883,6 @@ section Main
 
 /-! ### The pathwise inputs on the truncated weights, and the theorem -/
 
-lemma lip_nonneg {f : ℝ → ℝ} {B : ℝ} (h : ∀ x y, |f x - f y| ≤ B * |x - y|) : 0 ≤ B := by
-  have := h 1 0
-  norm_num at this
-  linarith [abs_nonneg (f 1 - f 0)]
-
 lemma measurable_of_lip {f : ℝ → ℝ} {B : ℝ} (h : ∀ x y, |f x - f y| ≤ B * |x - y|) : Measurable f := by
   have : LipschitzWith B.toNNReal f := LipschitzWith.of_dist_le_mul fun x y => by
     simpa [Real.dist_eq, Real.coe_toNNReal _ (lip_nonneg h)] using h x y
@@ -903,7 +895,7 @@ lemma nrm_tD_le (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hc : 0 ≤ c) 
     ∀ k ≤ L, nrm (netDk act dact dl ε γ c L (tW R S Ws) u v k)
       ≤ Real.exp (c0 * Bd * (2 * |γ| / Real.sqrt ε) * R) * (Bl * nrm v) :=
   nrm_netDk_le_avg (tW R S Ws) u v (fun _ => R) (by positivity) (fun _ _ g => nrm_vjp_le hε γ g _) hb (fun _ => hR)
-    (fun l _ => tW_opNormLe hR S Ws l) hR (by rwa [abs_of_nonneg hc]) (by simp [mul_comm])
+    (fun l _ => tW_opNormLe R S Ws l) hR (by rwa [abs_of_nonneg hc]) (by simp [mul_comm])
 
 lemma nrm_tX_diff_le (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hc : 0 ≤ c) (hcL : c * L ≤ c0) (hR : 0 ≤ R) :
     ∀ l ≤ L, nrm (fun i => netX act ε γ c (tW R S Ws) u l i - netX act ε γ c (tW R (insert m S) Ws) u l i)
@@ -913,10 +905,10 @@ lemma nrm_tX_diff_le (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hc : 0 �
   have hA := hb.hA
   have h := nrm_netX_diff_le (c := c) (tW R S Ws) u (tW R (insert m S) Ws) u hε.le hK hb (fun _ => R)
     (fun k => if k = m then R else 0) (fun _ => hR) (fun k => by split_ifs <;> simp [hR])
-    (fun k _ => tW_opNormLe hR S Ws k) (fun k _ => by
+    (fun k _ => tW_opNormLe R S Ws k) (fun k _ => by
       by_cases hk : k = m
       · simp only [hk, ↓reduceIte, tW_mem (mem_insert_self m S), zero_sub, neg_div]
-        exact opNormLe_neg (tW_opNormLe hR S Ws m)
+        exact opNormLe_neg (tW_opNormLe R S Ws m)
       · simp only [hk, ↓reduceIte, tW_insert_ne hk, sub_self, zero_div]
         exact opNormLe_zero) l hl fun _ _ => nrm_nz_sub_le hε γ _ _
   have hu : nrm (fun i => u i - u i) = 0 := by simp [nrm, Programs.Stab.ms]

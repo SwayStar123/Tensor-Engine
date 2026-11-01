@@ -22,6 +22,7 @@ open Programs.PreNorm
 open Programs.ResNet (nrm nrm_nonneg nrm_sq nrm_smul abs_avg_le nrm_add_le nrm_sub_le nrm_le_mul Bounds ms_nonneg'
   nrm_act_le nrm_act_sub_le)
 open Rules.TrainedDeep (crossN)
+open Rates (lip_nonneg)
 
 section LimitField
 
@@ -231,54 +232,6 @@ lemma abs_zbeta_le (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) {L : ℕ} (h
     rw [e]
     linarith [abs_add_le (zbeta act dl ε γ (c0 / L) ηu (η0 * L) ω u v l)
       (-(c0 ^ 2 * η0 * dl (crossN v u)) * kap act ε γ ω u v (zbeta act dl ε γ (c0 / L) ηu (η0 * L) ω u v l) / L)]
-
-/-- **Euler scheme vs ODE, mismatch along the solution.** b_(l+1) = b_l + G(b_l)/L with G K_G-Lipschitz, α' = F(α) on
-    [0, 1] with F K_F-Lipschitz and |F| ≤ M, and |G − F| ≤ d_l at the solution points α(l/L):
-    |b_l − α(l/L)| ≤ e^(K_G) (|b₀ − α(0)| + Σ_(k<l) d_k/L + K_F M/L). -/
-theorem euler_path {α F G : ℝ → ℝ} {b d : ℕ → ℝ} {KG KF M : ℝ} {L : ℕ} (hL : 0 < L)
-    (hG : ∀ x y, |G x - G y| ≤ KG * |x - y|) (hKG : 0 ≤ KG) (hF : ∀ x y, |F x - F y| ≤ KF * |x - y|) (hKF : 0 ≤ KF)
-    (hM : ∀ x, |F x| ≤ M) (hα : ∀ t ∈ Icc (0 : ℝ) 1, HasDerivWithinAt α (F (α t)) (Icc 0 1) t)
-    (hrec : ∀ l, b (l + 1) = b l + G (b l) / L) (hd0 : ∀ l, 0 ≤ d l)
-    (hd : ∀ l < L, |G (α (l / L)) - F (α (l / L))| ≤ d l) :
-    ∀ l ≤ L, |b l - α (l / L)| ≤ Real.exp KG * (|b 0 - α 0| + (∑ k ∈ range l, d k) / L + KF * M / L) := by
-  have hLr : (0 : ℝ) < L := by exact_mod_cast hL
-  have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
-  intro l hl
-  have hstep : ∀ k < l, |b (k + 1) - α ((k + 1 : ℕ) / L)|
-      ≤ (1 + KG / L) * |b k - α (k / L)| + (d k / L + KF * M / L ^ 2) := fun k hk => by
-    have hkL : (k : ℝ) + 1 ≤ L := by exact_mod_cast (show k + 1 ≤ L by omega)
-    have hτ := ode_step_err hF hKF hM hα (t := k / L) (h := 1 / L) (by positivity) (by positivity)
-      (by rw [← add_div]; exact (div_le_one hLr).2 hkL)
-    have e1 : ((k + 1 : ℕ) : ℝ) / L = k / L + 1 / L := by push_cast; ring
-    have e : b (k + 1) - α ((k + 1 : ℕ) / L) = (b k - α (k / L)) + (G (b k) - F (α (k / L))) / L
-        - (α (k / L + 1 / L) - α (k / L) - 1 / L * F (α (k / L))) := by
-      rw [hrec, e1]
-      ring
-    have hGF : |G (b k) - F (α (k / L))| ≤ KG * |b k - α (k / L)| + d k := by
-      have := abs_sub_le (G (b k)) (G (α (k / L))) (F (α (k / L)))
-      linarith [hd k (by omega), hG (b k) (α (k / L))]
-    rw [e]
-    have h1 := abs_sub (b k - α (k / L) + (G (b k) - F (α (k / L))) / L)
-      (α (k / L + 1 / L) - α (k / L) - 1 / L * F (α (k / L)))
-    have h2 := abs_add_le (b k - α (k / L)) ((G (b k) - F (α (k / L))) / L)
-    rw [abs_div, abs_of_pos hLr] at h2
-    have h3 : |G (b k) - F (α (k / L))| / L ≤ (KG * |b k - α (k / L)| + d k) / L := by gcongr
-    have h4 : KF * M * (1 / L) ^ 2 = KF * M / L ^ 2 := by ring
-    have h5 : (KG * |b k - α (k / L)| + d k) / L = KG / L * |b k - α (k / L)| + d k / L := by ring
-    nlinarith
-  have hg := gronwall_var (a := fun k => |b k - α (k / L)|) (r := fun _ => KG / L)
-    (κ := fun k => d k / L + KF * M / L ^ 2) (fun _ => abs_nonneg _) (fun _ => by positivity)
-    (fun k => by have := hd0 k; positivity) l (fun k hk => by simpa using hstep k hk)
-  simp only [sum_const, card_range, nsmul_eq_mul, CharP.cast_eq_zero, zero_div, sum_add_distrib, ← sum_div] at hg
-  have hl' : (l : ℝ) ≤ L := by exact_mod_cast hl
-  have h1 : Real.exp ((l : ℝ) * (KG / L)) ≤ Real.exp KG := Real.exp_le_exp.2 (by
-    calc (l : ℝ) * (KG / L) ≤ L * (KG / L) := by gcongr
-      _ = KG := by field_simp)
-  have h2 : (l : ℝ) * (KF * M / L ^ 2) ≤ KF * M / L := by
-    calc (l : ℝ) * (KF * M / L ^ 2) ≤ L * (KF * M / L ^ 2) := by gcongr
-      _ = KF * M / L := by field_simp
-  have hs0 : 0 ≤ (∑ k ∈ range l, d k) / L := by have := sum_nonneg fun k (_ : k ∈ range l) => hd0 k; positivity
-  refine hg.trans (mul_le_mul h1 (by linarith) (by positivity) (Real.exp_pos _).le)
 
 /-- **The zero-branch coefficient against the limit ODE**, pathwise on ‖v‖ ≤ V: with β* the solution of
     β*' = −c₀²η₀ ℓ'(0) κ(β*), β*(0) = −η_u ℓ'(0),
@@ -499,11 +452,11 @@ lemma event_compl_le (L n : ℕ) {a t : ℝ} (ha : 0 < a) (ha2 : 2 * a < 1) (ht 
     by_cases hk : k < L
     · have := hcon ⟨k, hk⟩
       simpa [wOf, hk] using this
-    · have e : (fun i j => wOf Ws k i j / Real.sqrt n) = fun _ _ : Fin n => (0 : ℝ) / Real.sqrt n := by
+    · have e : (fun i j => wOf Ws k i j / Real.sqrt n) = fun _ _ : Fin n => (0 : ℝ) := by
         funext i j
         simp [wOf, hk]
       rw [e]
-      exact opNormLe_zero' (div_nonneg ht (by linarith))
+      exact opNormLe_zero
   refine (measure_mono hsub).trans ((measure_iUnion_fintype_le _ _).trans ?_)
   refine (Finset.sum_le_sum fun k _ => opNorm_bad_le_net L k n ha ha2 ht).trans (le_of_eq ?_)
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← ENNReal.ofReal_natCast,
@@ -692,7 +645,7 @@ lemma fOne_bdd (hb : Bounds act dact dl A Bd Bl) (hl2 : ∀ x y, |dl x - dl y| �
     Ws hDb0 hDb
   have hx0 : nrm (fun i => netX act ε γ c (tW R ∅ Ws) u L i - u i) ≤ nrm u + c0 * A * |γ| * R + nrm u :=
     (nrm_sub_le _ _).trans (add_le_add (nrm_netX_le_avg (tW R ∅ Ws) u (fun _ => R) hε.le hb (fun _ => hR)
-      (fun l _ => tW_opNormLe hR ∅ Ws l) hR (by rwa [abs_of_nonneg hc])
+      (fun l _ => tW_opNormLe R ∅ Ws l) hR (by rwa [abs_of_nonneg hc])
       (le_of_eq (by rw [sum_const, card_range, nsmul_eq_mul, mul_comm])) L le_rfl) le_rfl)
   have hx1 := nrm_x1_le (ηu := ηu) (ηW := η0 * L) (ηv := ηv) (ω := ω) hn hε hb hc hcL hR u v ∅ Ws hDb hDb0
     L le_rfl
@@ -821,10 +774,6 @@ section Limit
 
 variable {act dact dl : ℝ → ℝ} {A Bd Bl Bd2 Bl2 ε γ : ℝ}
 
-lemma tendsto_const_div_atTop {f : ℕ → ℝ} (hf : Tendsto f atTop atTop) (C : ℝ) :
-    Tendsto (fun N => C / f N) atTop (𝓝 0) :=
-  tendsto_const_nhds.div_atTop hf
-
 lemma tendsto_rate {nN LN : ℕ → ℕ} (hn : Tendsto nN atTop atTop) (hL : Tendsto LN atTop atTop)
     (k1 k2 k3 k4 k5 C1 C2 C3 C4 C5 s : ℝ) :
     Tendsto (fun N => (k1 * (C1 / Real.sqrt (nN N)) + k2 * (C2 / Real.sqrt (nN N)) + k3 * (C3 / Real.sqrt (nN N))
@@ -832,9 +781,9 @@ lemma tendsto_rate {nN LN : ℕ → ℕ} (hn : Tendsto nN atTop atTop) (hL : Ten
   have hs1 : Tendsto (fun N => Real.sqrt (nN N)) atTop atTop :=
     Real.tendsto_sqrt_atTop.comp (tendsto_natCast_atTop_atTop.comp hn)
   have hL' : Tendsto (fun N => (LN N : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop.comp hL
-  have h := ((((((tendsto_const_div_atTop hs1 C1).const_mul k1).add ((tendsto_const_div_atTop hs1 C2).const_mul k2)).add
-    ((tendsto_const_div_atTop hs1 C3).const_mul k3)).add ((tendsto_const_div_atTop hs1 C4).const_mul k4)).add
-    ((tendsto_const_div_atTop hL' C5).const_mul k5)).div_const s
+  have h := ((((((hs1.const_div_atTop C1).const_mul k1).add ((hs1.const_div_atTop C2).const_mul k2)).add
+    ((hs1.const_div_atTop C3).const_mul k3)).add ((hs1.const_div_atTop C4).const_mul k4)).add
+    ((hL'.const_div_atTop C5).const_mul k5)).div_const s
   simpa using h
 
 lemma tendsto_ofReal_zero {f : ℕ → ℝ} (hf : Tendsto f atTop (𝓝 0)) :
@@ -919,13 +868,76 @@ theorem f1_limit (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ x y, |dact x - dac
     Real.tendsto_sqrt_atTop.comp (tendsto_natCast_atTop_atTop.comp hn)
   have hLr : Tendsto (fun N => (LN N : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop.comp hL
   have h3 : ∀ C : ℝ, Tendsto (fun N => C / Real.sqrt (nN N) / 3) atTop (𝓝 0) := fun C => by
-    simpa using (tendsto_const_div_atTop hs1 C).div_const 3
+    simpa using (hs1.const_div_atTop C).div_const 3
   have h4 : Tendsto (fun N => Cd / (LN N : ℝ) / (r / 2) ^ 2) atTop (𝓝 0) := by
-    simpa using (tendsto_const_div_atTop hLr Cd).div_const ((r / 2) ^ 2)
+    simpa using (hLr.const_div_atTop Cd).div_const ((r / 2) ^ 2)
   rw [show (𝓝 (0 : ENNReal)) = 𝓝 (0 + (0 + 0) + 0 + 0) by simp]
   exact (((tendsto_ofReal_zero hq).add ((tendsto_ofReal_zero (h3 Cu)).add (tendsto_ofReal_zero (h3 Cv)))).add
     (tendsto_ofReal_zero h4)).add (tendsto_ofReal_zero (tendsto_rate hn hL _ _ _ _ _ _ _ _ _ _ _))
 
 end Limit
+
+section Nondegenerate
+
+/-! ### The joint limit depends on the hidden-block lr (act = id) -/
+
+/-- For act = id, κ(β) = γ²(1 − ω)/(√(1 + ε) √((1 − ω)² + β² + ε)) (E g₀² = 1, E g₀g₁ = 0). -/
+lemma kapLim_id {ε γ : ℝ} (ω β : ℝ) :
+    kapLim id ε γ ω β = γ ^ 2 * (1 - ω) / (Real.sqrt (1 + ε) * Real.sqrt ((1 - ω) ^ 2 + β ^ 2 + ε)) := by
+  set a := γ / Real.sqrt (1 + ε)
+  set b := γ / Real.sqrt ((1 - ω) ^ 2 + β ^ 2 + ε)
+  have e : (fun g : Fin 2 → ℝ => id (a * g 0) * id (b * ((1 - ω) * g 0 + β * g 1)))
+      = fun g => a * b * (1 - ω) * g 0 ^ 2 + a * b * β * (g 1 * g 0) := funext fun g => by simp only [id]; ring
+  have hm := memLp_coord_mul (I := Fin 2) (S := {0}) (p := 1) (by decide) (H := fun g => g 0)
+    (fun w w' h => h 0 rfl) (measurable_pi_apply 0) (Programs.memLp_coord 0)
+  have hE : ∫ g : Fin 2 → ℝ, g 1 * g 0 ∂stdG (Fin 2) = 0 :=
+    integral_coord_mul (S := {0}) (by decide) (fun w w' h => h 0 rfl) (measurable_pi_apply 0)
+  rw [kapLim, e, integral_add (((Programs.memLp_coord 0).integrable_sq).const_mul _)
+    ((hm.integrable one_le_two).const_mul _), integral_const_mul, integral_const_mul, integral_coord_sq, hE]
+  simp only [a, b]
+  ring
+
+lemma kapLim_id_pos {ε γ : ℝ} (hε : 0 < ε) (hγ : γ ≠ 0) {ω : ℝ} (hω : ω < 1) (β : ℝ) : 0 < kapLim id ε γ ω β := by
+  rw [kapLim_id]
+  have := sq_pos_of_ne_zero hγ
+  have := Real.sqrt_pos.2 (by linarith : 0 < 1 + ε)
+  have := Real.sqrt_pos.2 (by positivity : 0 < (1 - ω) ^ 2 + β ^ 2 + ε)
+  have : 0 < 1 - ω := by linarith
+  positivity
+
+/-- A function with `HasDerivWithinAt` field G on [0, 1] has increment α(1) − α(0) = G(τ) at some τ ∈ (0, 1). -/
+lemma ode_mvt {α G : ℝ → ℝ} (hα : ∀ t ∈ Icc (0 : ℝ) 1, HasDerivWithinAt α (G t) (Icc 0 1) t) :
+    ∃ τ ∈ Ioo (0 : ℝ) 1, α 1 - α 0 = G τ := by
+  obtain ⟨τ, hτ, h⟩ := exists_hasDerivAt_eq_slope α G zero_lt_one (fun t ht => (hα t ht).continuousWithinAt)
+    fun t ht => (hα t (Ioo_subset_Icc_self ht)).hasDerivAt (Icc_mem_nhds ht.1 ht.2)
+  exact ⟨τ, hτ, by simpa using h.symm⟩
+
+/-- **The joint limit is nondegenerate (act = id).** The limit f* = (1 − ω)(β*(1) − η_v ℓ'(0)) of `f1_limit` with hidden
+    lr η₀ ≠ 0 differs from the limit with η₀ = 0 (frozen hidden blocks, solution β₀), in the direction −sign(η₀ ℓ'(0)):
+    η₀ ℓ'(0) (f*(η₀) − f*(0)) < 0. Here β*(1) − β*(0) = −c₀²η₀ ℓ'(0) ∫₀¹ κ(β*) with κ > 0 (`kapLim_id_pos`). -/
+theorem f1_limit_nondegenerate {dl : ℝ → ℝ} {ε γ c0 : ℝ} (hε : 0 < ε) (hγ : γ ≠ 0) (hc0 : c0 ≠ 0) {ω : ℝ} (hω : ω < 1)
+    {ηu η0 : ℝ} (hη0 : η0 ≠ 0) (ηv : ℝ) (hl : dl 0 ≠ 0) {βs β0 : ℝ → ℝ} (hs0 : βs 0 = -(ηu * dl 0))
+    (h00 : β0 0 = -(ηu * dl 0))
+    (hs : ∀ t ∈ Icc (0 : ℝ) 1, HasDerivWithinAt βs (-(c0 ^ 2 * η0 * dl 0) * kapLim id ε γ ω (βs t)) (Icc 0 1) t)
+    (h0 : ∀ t ∈ Icc (0 : ℝ) 1, HasDerivWithinAt β0 (-(c0 ^ 2 * 0 * dl 0) * kapLim id ε γ ω (β0 t)) (Icc 0 1) t) :
+    η0 * dl 0 * ((1 - ω) * (βs 1 - ηv * dl 0) - (1 - ω) * (β0 1 - ηv * dl 0)) < 0 := by
+  obtain ⟨τ, -, hτ⟩ := ode_mvt hs
+  obtain ⟨τ0, -, hτ0⟩ := ode_mvt h0
+  have e : η0 * dl 0 * ((1 - ω) * (βs 1 - ηv * dl 0) - (1 - ω) * (β0 1 - ηv * dl 0))
+      = -((1 - ω) * c0 ^ 2 * (η0 * dl 0) ^ 2 * kapLim id ε γ ω (βs τ)) := by
+    have : η0 * dl 0 * ((1 - ω) * (βs 1 - ηv * dl 0) - (1 - ω) * (β0 1 - ηv * dl 0))
+        = η0 * dl 0 * (1 - ω) * ((βs 1 - βs 0) - (β0 1 - β0 0)) := by
+      rw [hs0, h00]
+      ring
+    rw [this, hτ, hτ0]
+    ring
+  rw [e, neg_neg_iff_pos]
+  have := kapLim_id_pos (γ := γ) hε hγ hω (βs τ)
+  have : 0 < 1 - ω := by linarith
+  have := sq_pos_of_ne_zero hc0
+  have := sq_pos_of_ne_zero (mul_ne_zero hη0 hl)
+  positivity
+
+end Nondegenerate
 
 end TensorEngine.DepthRay
