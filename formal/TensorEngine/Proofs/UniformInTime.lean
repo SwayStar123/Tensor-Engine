@@ -1,6 +1,5 @@
 import TensorEngine.Generated.UniformInTime
 import TensorEngine.Proofs.UniformInTime.Final
-import TensorEngine.Proofs.UniformInTime.Uniform
 
 /-! The long-training headlines as the engine's claims. -/
 

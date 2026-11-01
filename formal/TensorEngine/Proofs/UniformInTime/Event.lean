@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.UniformInTime.Law
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.UniformInTime.Gaussian
+import TensorEngine.Proofs.UniformInTime.Law
 
 /-! Gaussian initialization estimates for the deterministic tanh event used by the executed engine. -/
 

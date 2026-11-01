@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.UniformInTime.Event
+import TensorEngine.Proofs.UniformInTime.FeatureEvent
 import TensorEngine.Proofs.UniformInTime.OrderOneEvent
 import TensorEngine.Proofs.UniformInTime.OrderOneGlobal
-import TensorEngine.Proofs.UniformInTime.FeatureEvent
 
 /-! The engine's high-probability initialization event reduces uniform execution to its fixed-time limit. -/
 

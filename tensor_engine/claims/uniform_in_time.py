@@ -9,7 +9,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "UniformInTime"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.UniformInTime.Law", "TensorEngine.Proofs.UniformInTime.Feature")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.UniformInTime.Feature",)
 LEAN_OPENS = ("MeasureTheory", "Filter", "TensorEngine.Programs", "TensorEngine.Programs.GenX",
               "TensorEngine.UniformInTime.Tanh")
 
