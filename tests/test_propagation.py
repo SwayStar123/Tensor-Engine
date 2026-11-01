@@ -107,6 +107,14 @@ def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monke
         "joint optimality is not checked"]
 
 
+def test_a_use_read_per_axis_for_its_share_iteration_is_noted_as_having_no_joint_fixed_point():
+    _, d = audited(W * F(-3, 2))
+    assert derive_propagation(d, frozenset({"W_side"})) == Propagation((("W_side", W * F(-1, 2)),))
+    assert [n for n in d.joint_optimality_unchecked if n.startswith("built share of W_side:")] == [
+        "built share of W_side: its share iteration has no joint fixed point; the per-axis share n^(-1/2) is kept, "
+        "joint optimality is not checked"]
+
+
 def test_the_derived_share_changes_the_audited_change_only_for_the_weak_consumer():
     """With a small update on the weak head (n^-2 per entry, so its own update term is n^-1) the init part's action on
     the change decides its output's change: the operator-norm bound reads sigma + fi - fo/2 = -3/2 + 1 = -1/2, the
@@ -248,7 +256,7 @@ def test_a_jumping_share_map_is_left_as_soon_as_a_damped_iterate_maps_back(monke
     from tensor_engine import provenance
     joint = []
 
-    def implied(d, per_axis=frozenset()):
+    def implied(d, per_axis=frozenset(), structural=False):
         if "u" in per_axis:
             return Propagation((("u", W * F(-1, 4)),))
         joint.append(d.assumptions.propagation)
@@ -259,6 +267,31 @@ def test_a_jumping_share_map_is_left_as_soon_as_a_damped_iterate_maps_back(monke
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
     assert len(joint) == 3
+
+
+def test_the_retries_evaluate_each_state_once(monkeypatch):
+    """A final step whose joint map jumps (DeepSeek-V4's derive) is iterated from the cheaper step's fixed point, again
+    from the start, and then per axis: every state these revisit is evaluated once."""
+    from tensor_engine import provenance
+    calls = []
+
+    def solver(kind):
+        def run(a):
+            calls.append((kind, a.propagation))
+            return SimpleNamespace(assumptions=a, issues=[], settled=True, kind=kind)
+        return run
+
+    def implied(d, per_axis=frozenset(), structural=False):
+        if d.kind == "step":
+            return Propagation((("u", W * F(-1, 2)),))
+        if "u" in per_axis:
+            return Propagation((("u", W * F(-1, 4)),))
+        s = d.assumptions.propagation.share("u")
+        return Propagation((("u", W * F(-1, 2)),)) if s.get("width") > F(-1, 2) else Propagation()
+    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    result = solve._derived_propagation(Assumptions(), solver("step"), final=solver("final"))
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
+    assert len(calls) == len(set(calls)) == 5
 
 
 def test_derive_propagation_lists_only_non_default_shares():

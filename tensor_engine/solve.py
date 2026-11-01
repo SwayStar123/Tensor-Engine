@@ -2463,6 +2463,14 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
 
 
+@dataclass(frozen=True)
+class _Unsettled:
+    """Why the share iteration returned no fixed point: ``moving`` when its shares still moved (rather than a step
+    failing), which the per-axis retry addresses; ``text`` for the issue."""
+    text: str
+    moving: bool
+
+
 def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
                          structural: bool = False) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
@@ -2491,18 +2499,20 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     from .provenance import damp_propagation, derive_propagation, extrapolate_propagation
 
     moving: set[str] = set()                         # the uses whose shares the last unsettled iteration still moved
+    results, implied = {}, {}                        # every iteration below revisits states: each is evaluated once
 
     def iterate(step, shares, per_axis=frozenset()):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
         seen, trail, weight, derivation = [], [], Fraction(1), None
-        evaluations = {}
 
         def evaluate(current):
-            if current not in evaluations:
-                result = step(replace(assumptions, propagation=current))
-                derived = derive_propagation(result, per_axis, structural) if result.settled else None
-                evaluations[current] = (result, derived)
-            return evaluations[current]
+            if (step, current) not in results:
+                results[step, current] = step(replace(assumptions, propagation=current))
+            result = results[step, current]
+            if (step, current, per_axis) not in implied:
+                implied[step, current, per_axis] = (derive_propagation(result, per_axis, structural) if result.settled
+                                                    else None)
+            return result, implied[step, current, per_axis]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:
@@ -2510,10 +2520,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             except ScaleTooComplex as error:
                 if shares == Propagation():
                     raise
-                return derivation, f"are not derived ({error})"
+                return derivation, _Unsettled(f"are not derived ({error})", moving=False)
             if not derivation.settled:               # shares read off an unsettled evaluation would be meaningless
                 if shares == Propagation():
-                    return derivation, "are not derived: the residual streams did not settle"
+                    return derivation, _Unsettled("are not derived: the residual streams did not settle", moving=False)
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
                 continue
             moving.clear()
@@ -2522,7 +2532,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 if derived == shares:
                     return derivation, None
                 if derived in seen and weight != 1:      # halving converges on a continuous map; this one jumps
-                    return derivation, f"did not settle (the implied shares jump back to {derived})"
+                    return derivation, _Unsettled(f"did not settle (the implied shares jump back to {derived})", moving=True)
                 if derived in seen:                      # revisiting a state: oscillating
                     weight = Fraction(1, 2)
                     trail = []                           # the damped iterates start here
@@ -2535,9 +2545,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                         if at_limit == limit:
                             return derivation, None
             except ScaleTooComplex as error:
-                return derivation, f"are not derived ({error})"
+                return derivation, _Unsettled(f"are not derived ({error})", moving=False)
             shares = damp_propagation(shares, derived, weight)
-        return derivation, f"did not settle ({shares})"
+        return derivation, _Unsettled(f"did not settle ({shares})", moving=True)
 
     def solved(start, per_axis=frozenset()):
         derivation, why = iterate(step, start, per_axis)
@@ -2550,14 +2560,14 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
     start = start if start is not None else Propagation()
     derivation, why = solved(start)
-    if why is not None and why.startswith("did not settle") and moving:
+    if why is not None and why.moving and moving:
         derivation, why = solved(start, frozenset(moving))
     if why is None:
         return derivation
     bound = Propagation(default=None) if structural else Propagation()
     if derivation is None or derivation.assumptions.propagation != bound:
         derivation = final(replace(assumptions, propagation=bound))
-    derivation.issues.append(f"the built shares of the changes {why}: read as "
+    derivation.issues.append(f"the built shares of the changes {why.text}: read as "
                              + ("nothing built (the CLT bound)" if structural
                                 else "the whole change built (the operator-norm bound)"))
     return derivation
