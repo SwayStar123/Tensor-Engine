@@ -2290,6 +2290,42 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
+def _attribute_reads(active_reads, *, trust_recorded_reads):
+    """Every attribute read of every modelled rule call of the corpora, as (args, owner, attribute)."""
+    from tests.test_rulecheck import MODELLED_KINDS
+
+    _, supplemental = _attribute_supplemental_calls()
+    corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_corpus()[3])
+    extra = ((args, {}, True) for args in supplemental)
+    for args, recorded_reads, replay in (*corpus, *extra):
+        if args[2].kind not in MODELLED_KINDS:
+            continue
+        actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
+        # Trusting recorded reads is equivalent to replaying only while rules are deterministic and the recorded
+        # contexts are not mutated after recording; a piecewise answer raises only when encoded, after the reads.
+        if replay:
+            try:
+                _call_with_attribute_reads(args, actual_reads, active_reads)
+            except _Piecewise:
+                pass
+        for owner, attrs in actual_reads.items():
+            for attr in attrs:
+                yield args, owner, attr
+
+
+def _stale_upstream_exemptions():
+    """The listed upstream reads that no rule makes."""
+    from tests.test_rulecheck import NOT_MODELLED_UPSTREAM_ATTRIBUTES
+
+    seen = set()
+    active_reads = [None]
+    with _attribute_accesses(active_reads):
+        for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=True):
+            if owner is not args[2]:
+                seen.add((args[2].kind, getattr(owner, "kind", None), attr))
+    return set(NOT_MODELLED_UPSTREAM_ATTRIBUTES) - seen
+
+
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
@@ -2306,31 +2342,15 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
               "copy_axis": "copy_axis_size"}
     witnesses = {}
-    _, supplemental = _attribute_supplemental_calls()
     contexts = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
-        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_corpus()[3])
-        extra = ((args, {}, True) for args in supplemental)
-        for args, recorded_reads, replay in (*corpus, *extra):
+        for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
             op = args[2]
-            if op.kind not in reads:
+            if owner is not op and (op.kind, getattr(owner, "kind", None), attr) in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
                 continue
-            actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
-            # Trusting recorded reads is equivalent to replaying only while rules are deterministic and the recorded
-            # contexts are not mutated after recording; a piecewise answer raises only when encoded, after the reads.
-            if replay:
-                try:
-                    _call_with_attribute_reads(args, actual_reads, active_reads)
-                except _Piecewise:
-                    pass
-            for owner, attrs in actual_reads.items():
-                for attr in attrs:
-                    upstream = (op.kind, getattr(owner, "kind", None), attr)
-                    if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
-                        continue
-                    reads[op.kind].add(attr)
-                    contexts.setdefault((op.kind, attr), []).append((args, owner))
+            reads[op.kind].add(attr)
+            contexts.setdefault((op.kind, attr), []).append((args, owner))
     for key, owner_contexts in contexts.items():
         _, attr = key
         for args, owner in owner_contexts:
@@ -2461,42 +2481,58 @@ def test_slots_attribute_witness_encoding(monkeypatch):
         _assert_attribute_encoding({key: witness})
 
 
-@pytest.mark.parametrize("dependency", ("diagnostic", "current", "upstream"))
-def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
-    """The decay gate's float32 contraction-gap diagnostic reads its activation's ``fn`` in `Primitive.issues`, outside
-    the rule call, so no read is recorded and no witness is owed; a read the rule itself makes is witnessed."""
+@pytest.mark.parametrize("dependency", ("listed", "unlisted", "current", "other"))
+def test_attribute_witness_exemption_is_scoped(monkeypatch, dependency):
+    """An upstream read is exempt from a witness only for its listed (kind, owner kind, attribute): the same read
+    unlisted is witnessed, the op's own ``fn`` is witnessed, and another attribute of the listed owner is too."""
+    from tests import test_rulecheck
+
     module = importlib.import_module(__name__)
     graph = delta_rule_variant(gap=True)
     op = next(op for op in graph.ops if op.kind == "delta_rule")
     gate = op.inputs[op.attrs["slots"].index("decay")].producer
-    assert primitives.of(op).issues(op) and gate.attrs["fn"] == "bounded_decay"
+    assert gate.kind == "act" and gate.attrs["fn"] == "bounded_decay"
     real = rules.forward
 
     def forward(op, xs, p, ctx):
         terms = real(op, xs, p, ctx)
+        if dependency in ("listed", "unlisted"):
+            gate.attrs.get("fn")
         if dependency == "current":
             terms = [term + (Mono() if op.attrs.get("fn", "identity") == "identity"
                              else Mono.of(width=1)) for term in terms]
-        if dependency == "upstream":
-            op.inputs[op.attrs["slots"].index("decay")].producer.attrs.get("unencoded_diagnostic", Mono())
+        if dependency == "other":
+            gate.attrs.get("unencoded_diagnostic", Mono())
         return terms
 
+    exemptions = {} if dependency == "unlisted" else {("delta_rule", "act", "fn"): "a diagnostic read"}
+    monkeypatch.setattr(test_rulecheck, "NOT_MODELLED_UPSTREAM_ATTRIBUTES", exemptions)
     args = next(_attribute_rule_args({"forward": forward}, op))
     reads = {}
     _instrument_attribute_call(args, reads)
-    assert "fn" not in reads.get(gate, ())
+    assert ("fn" in reads.get(gate, ())) == (dependency in ("listed", "unlisted"))
     monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, reads),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
-    if dependency == "upstream":
-        with pytest.raises(AssertionError, match="unencoded_diagnostic"):
+    if dependency in ("unlisted", "other"):       # the read changes no answer, so no witness exists for it
+        with pytest.raises(AssertionError, match="fn" if dependency == "unlisted" else "unencoded_diagnostic"):
             _build_attribute_encoding_witnesses()
+        return
+    witnesses = _build_attribute_encoding_witnesses()
+    if dependency == "listed":
+        assert ("delta_rule", "fn") not in witnesses
     else:
-        witnesses = _build_attribute_encoding_witnesses()
-        if dependency == "current":
-            assert witnesses[("delta_rule", "fn")][1] is op
-        else:
-            assert ("delta_rule", "fn") not in witnesses
-        _assert_attribute_encoding(witnesses)
+        assert witnesses[("delta_rule", "fn")][1] is op
+    _assert_attribute_encoding(witnesses)
+
+
+def test_upstream_exemption_staleness_check_fires(monkeypatch):
+    """A listed upstream read that no rule makes is reported stale; the real list has none."""
+    from tests import test_rulecheck
+
+    assert not _stale_upstream_exemptions()
+    stale = {("attend", "contract", "no_such_attr"): "an upstream attribute no rule reads"}
+    monkeypatch.setattr(test_rulecheck, "NOT_MODELLED_UPSTREAM_ATTRIBUTES", stale)
+    assert _stale_upstream_exemptions() == {("attend", "contract", "no_such_attr")}
 
 
 @pytest.fixture

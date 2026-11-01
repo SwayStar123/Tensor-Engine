@@ -355,8 +355,9 @@ open questions, such as the duration exponent γ, are in [`docs/findings.md`](do
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
 - **The rule model:** 40 of the 40 primitives write their rules once in a small rule language
   (`tensor_engine/rulelang`), run in Python and generated into the Lean model, checked differentially against the
-  Python on every rule call of the behaviour-dump derivations. The solver's symbolic affine minimum and its LP constraints are Python-only; Lean's `Saturate` is
-  the ordered choice (equal to Python's piecewise minimum on ordered scales, an upper bound otherwise).
+  Python on every rule call of the behaviour-dump derivations. The solver's symbolic affine minimum and its LP
+  constraints are Python-only; Lean's `Saturate` is the ordered choice (equal to Python's piecewise minimum on ordered
+  scales, an upper bound otherwise).
 - **Infinite-width limits:** proved for the ops the engine runs. These are Tensor Programs master-theorem
   instances: MLPs, batches, SGD / Adam / Muon, relu, RMS norm, residual streams and an attention head.
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or

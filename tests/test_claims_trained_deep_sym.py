@@ -9,8 +9,9 @@ base point = init, every block with a step dW and a grown part G; the layers' sc
   * HORTH: E <x_l, b_l> = 0 (the branch is orthogonal to the stream it is added to);
   * `prenorm_stream_init_part_one` (alpha = 1): L E ms s^P_L stays O(1) as L grows, and grows like L for tied blocks;
   * ADAPTIVE history (grown parts chosen as sign patterns aligned with the init matrices: Adam-form entries, any gradient
-    sequence; the first matrix's grown part Ga drives db[2] through the relu's grown-map change): the ratio rises to
-    1.1-1.25 but does not grow with L (to 32): the symmetry is sufficient, not shown necessary.
+    sequence; the first matrix's grown part Ga drives db[2] through the relu's grown-map change): the ratio is 1.1-1.25
+    against 0.9-1.15 oblivious, no rise beyond the sampling spread, and no growth with L (to 32): a weak adversary; the
+    symmetry is sufficient, not shown necessary.
 """
 from __future__ import annotations
 
@@ -105,9 +106,10 @@ def test_oblivious_history_has_kappa_one(L):
     assert 0.5 < np.mean(ratios) < 1.7, ratios
 
 
-def test_adaptive_history_raises_kappa_but_does_not_grow_with_depth():
-    """An ADAPTIVE (draw-dependent) Adam-form history with grown parts aligned to the init matrices: the ratio rises above the
-    oblivious one but stays order one as L grows (no counterexample to HDEPTH found; the symmetry is sufficient only)."""
+def test_adaptive_history_kappa_does_not_grow_with_depth():
+    """An ADAPTIVE (draw-dependent) Adam-form history with grown parts aligned to the init matrices: the ratio stays order
+    one as L grows. It does not measurably exceed the oblivious one (this adversary is weak evidence: no counterexample
+    to HDEPTH found; the symmetry is sufficient only)."""
     kap = {}
     for mode in ("oblivious", "aligned"):
         for L in (4, 8, 16, 32):

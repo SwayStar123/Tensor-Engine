@@ -364,7 +364,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           the blocks' sign symmetry only (Adam, Muon; not the gain stacks). Open: a nondegenerate witness that the residual's depth^-1/2 is attained
           (independent last matrices), and a certificate for gradient histories;
         - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
-          (`grown-map near identity`) from the residual transform; derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from
+          (`grown-map near identity`) from the residual transform; a two-amplitude recurrence (init maps' part feeding
+          the grown maps' part) so `streamClaims_of_blocks` / `ngpt_sphere_bounds_blocks` cover a nonzero head / input
+          prop part (they assume it zero; the engine's nGPT prop is depth^-1/2); derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from
           the strict run's `GROWN_RESPONSE` require (it is re-decided there); check it in hyper_residual and depth_push, which
           sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
           one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The
@@ -438,10 +440,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `Flag("factor_unknown")` (dropout's derived-ratio requirement, never true in Lean) are Python-only, tested
         there, and outside `LangSound`;
       - soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every
-        activation, identity rules and the linear op at init; the other ported forward rules, and every ported delta /
-        backward rule, are covered by their per-op theorems (which run the generated rules), not by `Reads`
-        derivations; multi-term claim arguments (update gains) are read only through a leaf; the leaves are the claims'
-        real inequalities as hypotheses, derived from their Lean identities only where the Link*.lean bridges do it for `FwdHyp`.
+        activation, identity rules and the linear op at init; the other ported rules are covered by per-op theorems
+        (which run the generated rules) only where one exists (`grep '"<kind>"\|Gen.<kind>' formal/TensorEngine/Proofs`).
+        Open, no per-op soundness theorem: `depth_read`, `pool`, `sink_softmax`, `depth_push`, `sinkhorn`, `route`,
+        `delta_rule`, `hyper_residual`, and every kind ported after (`mix`, `feature_reduce`, `unfold`, `zero`).
+        Multi-term claim arguments (update gains) are read only through a leaf; the leaves are the claims' real
+        inequalities as hypotheses, derived from their Lean identities only where the Link*.lean bridges do it for
+        `FwdHyp`.
    3. **Statement review in every formalization round.** Lean checks proofs, not statements; rounds 3 and 5 shipped
       vacuous or near-vacuous headline statements. Before a round lands, an adversarial reviewer answers for each
       headline theorem:
