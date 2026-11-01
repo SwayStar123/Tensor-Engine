@@ -1482,7 +1482,12 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions)
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated))
+    from .provenance import coherent_readouts     # cycle: provenance imports solve
+    keeps_sign = {name: optimizer.transform_for(p, geometry[name]).keeps_sign
+                  and optimizer.manifold_for(p, geometry[name]) is None
+                  for name, p in graph.params.items() if p.trainable}
+    readouts = readout_coherence(coherent_readouts(d, keeps_sign))
+    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
     d.param_stated = by_param
     return d
 
@@ -2670,7 +2675,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
                       numeric_scales=ctx.numeric_records,
-                      stated=_stated(graph, assumptions, scales, change) + _tied_stated(graph, assumptions)
+                      stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
                       + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
@@ -2786,10 +2791,9 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
-def _stated(graph: Graph, assumptions: Assumptions, scales: dict[str, ParamScales],
-            change: dict[Tensor, dict]) -> tuple:
+def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
-    order, then the readouts' coherence (`provenance.coherent_readouts`)."""
+    order."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
@@ -2802,14 +2806,6 @@ def _stated(graph: Graph, assumptions: Assumptions, scales: dict[str, ParamScale
     # Reliance is not tracked per desideratum row: any requested nondegeneracy on a growing stream with a grown term.
     if "nondegenerate" in assumptions.desiderata and any(channels[Channel.PROP_GROWN] is not None for channels in growing):
         stated.append(GROWN_MAP_ATTAINMENT)
-    from .provenance import coherent_readouts     # cycle: provenance imports solve
-    readouts = coherent_readouts(graph, assumptions, scales, change)
-    covered = [use for use, reasons in readouts.items() if not reasons]
-    generic = [use for use, reasons in readouts.items() if reasons]
-    if covered:
-        stated.append(readout_coherence(covered, ()))
-    if generic:
-        stated.append(readout_coherence(generic, sorted({r for use in generic for r in readouts[use]})))
     return tuple(dict.fromkeys(stated))
 
 

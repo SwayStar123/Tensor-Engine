@@ -84,8 +84,9 @@ class Bias(Primitive):
     def carried(self, op):
         return op.inputs
 
-    def coherence_sign(self, op):
-        return None                         # db adds its own update, whose sign its structure sets (`SIGN_KEEPING`)
+    def coherence_sign(self, op, own):
+        # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
+        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

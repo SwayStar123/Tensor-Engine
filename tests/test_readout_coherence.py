@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, derive_for
+from tensor_engine import ADAM, MUON, SGD, SHAMPOO, Graph, derive_for
 from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.assumptions import READOUT_COHERENCE, READOUT_COHERENCE_GENERIC
 from tensor_engine.model_zoo.models import mlp
@@ -38,17 +38,40 @@ def test_monotone_odd_or_one_signed_activations_state_it_at_every_constant(fn, o
     assert "`Soundness.Coherence k`" in found[READOUT_COHERENCE]
 
 
-@pytest.mark.parametrize("fn, reason", [("gelu", "gelu is not monotone"), ("silu", "silu is not monotone"),
-                                        (WITNESS, f"{WITNESS} is neither odd nor of one sign")])
+@pytest.mark.parametrize("fn, reason", [
+    ("gelu", "gelu is not monotone"), ("silu", "silu is not monotone"),
+    (WITNESS, f"{WITNESS} feeds a trained matrix and is neither odd nor of one sign")])
 def test_other_activations_state_it_for_generic_constants_with_the_reason(witness, fn, reason):
     found = _coherence(mlp(2, fn, biases=False), SGD)
     assert set(found) == {READOUT_COHERENCE_GENERIC}
-    assert f". {reason}: no sign argument covers every base constant" in found[READOUT_COHERENCE_GENERIC]
+    assert found[READOUT_COHERENCE_GENERIC].endswith(f"Per readout:\nW_out: {reason}")
 
 
-def test_an_update_structure_without_a_sign_rule_makes_it_generic():
-    (statement,) = _coherence(mlp(2, "tanh", biases=False), MUON).values()
-    assert ". update structure flat (W_h1, W_in) has no sign rule: " in statement
+def test_only_an_activation_a_trained_matrix_reads_needs_odd_or_one_sign(witness):
+    """At depth 1 the witness feeds only the readout, whose coherence needs it monotone alone; at depth 2 it also feeds
+    W_h1, whose own update reads E[phi(h) phi(h')]."""
+    assert set(_coherence(mlp(1, witness, biases=False), SGD)) == {READOUT_COHERENCE}
+    assert set(_coherence(mlp(2, witness, biases=False), SGD)) == {READOUT_COHERENCE_GENERIC}
+
+
+def test_a_first_step_that_does_not_keep_the_gradients_signs_makes_it_generic():
+    """Muon orthogonalises one sample's rank-one gradient to G / ||G||: it keeps the signs. Shampoo declares no sign
+    rule (`Transform.keeps_sign`)."""
+    assert set(_coherence(mlp(2, "tanh", biases=False), MUON)) == {READOUT_COHERENCE}
+    (statement,) = _coherence(mlp(2, "tanh", biases=False), SHAMPOO).values()
+    assert statement.endswith("Per readout:\nW_out: no sign rule for the first step of W_h1, W_in")
+
+
+def test_each_readout_states_its_own_reasons():
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in), n, "W_in")
+    heads = [g.linear(g.act(h, fn, name=f"h_{fn}"), d_out, f"W_{fn}") for fn in ("tanh", "gelu", "silu")]
+    g.loss(g.add(g.add(heads[0], heads[1], "s"), heads[2], "y"))
+    found = _coherence(g, SGD)
+    assert found[READOUT_COHERENCE].startswith("The derivation reads the init weight W of W_tanh acting ")
+    assert found[READOUT_COHERENCE_GENERIC].endswith(
+        "Per readout:\nW_gelu: gelu is not monotone\nW_silu: silu is not monotone")
 
 
 def test_a_zero_initialised_readout_states_nothing():
@@ -57,9 +80,10 @@ def test_a_zero_initialised_readout_states_nothing():
 
 
 def _readout_coefficient(fn: str, step: dict[str, float], n: int = 1024, seed: int = 0) -> float:
-    """(1/n) sum_j Z_out,j (phi(h1') - phi(h1))_j after one normalised SGD step (Lean `Soundness.step`,
-    c n^mu g / rms(g)) of the bias-free depth-2 MLP at the engine's exponents, x = 1, l(y) = (y - 1)^2 / 2, every
-    init constant 1 except W_in's 0.3."""
+    """(1/n) sum_j Z_out,j (phi(h1') - phi(h1))_j after one step of the Lean model's normalised SGD (`Soundness.step`,
+    c n^mu g / rms(g)), not the shipped optimizer: a check of the theory the stated condition rests on, for the
+    bias-free depth-2 MLP at the engine's exponents, x = 1, l(y) = (y - 1)^2 / 2, every init constant 1 except W_in's
+    0.3."""
     import torch
     phi = resolve(ACTIVATIONS[fn].torch)
     d = derive_for(mlp(2, fn, biases=False), SGD)
@@ -85,9 +109,10 @@ def _readout_coefficient(fn: str, step: dict[str, float], n: int = 1024, seed: i
 
 
 def test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant(witness):
-    """For 1 + logsigmoid the coefficient is positive at W_h1's step constant 1 and negative at 10 (W_in's 5): it
-    vanishes in between (findings_log 2026-10-31: near 3.1), where a larger readout init is stable. tanh and softplus
-    keep the sign -l'(0) > 0 at both constants, as their stated condition says."""
+    """On the Lean model's step: for 1 + logsigmoid the coefficient is positive at W_h1's step constant 1 and negative
+    at 10 (W_in's 5), so it vanishes in between (findings_log 2026-10-31: near 3.1), where a larger readout init is
+    stable. tanh and softplus keep the sign -l'(0) > 0 over W_h1's constants 0.3 to 30, as their stated condition
+    says."""
     import torch
     y = resolve(ACTIVATIONS[witness].torch)(torch.linspace(-8, 8, 4001, dtype=torch.float64))
     assert (y.diff() > 0).all() and y.min() < 0 < y.max() and not torch.allclose(y.flip(0), -y)    # as declared
@@ -96,4 +121,5 @@ def test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant(witn
         return _readout_coefficient(fn, {"W_in": 5.0, "W_h1": hidden, "W_out": 1.0})
     assert coefficient(witness, 1.0) > 0.3 and coefficient(witness, 10.0) < -1.0
     for fn in ("tanh", "softplus"):
-        assert coefficient(fn, 1.0) > 0.3 and coefficient(fn, 10.0) > 0.3, fn
+        for hidden in (0.3, 1.0, 3.0, 10.0, 30.0):
+            assert coefficient(fn, hidden) > 0.3, (fn, hidden)

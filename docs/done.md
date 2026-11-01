@@ -7,7 +7,9 @@
   (`stage1Stable_of_coherence`); `Stage1At k` from `Coherence k`, `OutChange k`, `ChangeLower k`
   (`stage1At_of_step`); the init-level facts (`deepInit_all`, `backpropInit_all`, `backpropDeloc_all`, exact
   `nonDeg_all`). `Hyp` is satisfiable (`hyp_arctan`). x*, the order and the gradient exponents are tied to
-  `derive_for` (`test_claims_soundness.py`).
+  `derive_for` (`test_claims_soundness.py`). `derive_for` states `Coherence k` per readout (`readout coherence`): at
+  every base constant when the path's ops and first steps keep each term's sign (`Primitive.coherence_sign`,
+  `Transform.keeps_sign`), else for generic constants with the reason (1 + logsigmoid: `test_readout_coherence.py`).
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

@@ -125,15 +125,17 @@ class Act(Primitive):
     def noncancelling(self, op):
         return ACTIVATIONS[op.attrs["fn"]].strictly_positive
 
-    def coherence_sign(self, op):
-        """A monotone phi keeps each term's sign; the next layer's own update reads E[phi(h) phi(h')], positive at
-        every constant for a one-signed phi and for an odd one by pairing (proved at depth two;
-        `assumptions.readout_coherence`)."""
+    def coherence_sign(self, op, own):
+        """A monotone phi keeps each term's sign. A trained matrix reading its output has an own-update term that
+        reads E[phi(h) phi(h')], >= 0 at every constant for a one-signed phi and for an odd one by pairing (proved at
+        depth two; `assumptions.readout_coherence`)."""
         fn = op.attrs["fn"]
         a = ACTIVATIONS[fn]
         if not a.monotone:
             return f"{fn} is not monotone"
-        return None if a.odd or a.one_signed else f"{fn} is neither odd nor of one sign"
+        if own and not (a.odd or a.one_signed):
+            return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
+        return None
 
     def carried(self, op):
         return op.inputs

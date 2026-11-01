@@ -112,6 +112,10 @@ class UnitRMS(Transform):
         return self.inner.structure
 
     @property
+    def keeps_sign(self):
+        return self.inner.keeps_sign          # times gamma / rho > 0
+
+    @property
     def cap(self):
         return self.inner.cap
 

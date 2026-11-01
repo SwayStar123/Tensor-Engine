@@ -171,27 +171,33 @@ def attained_divisors(names) -> Stated:
 
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
-# the update structures the sign argument covers: a first step with, entry by entry, the sign of -g (SGD, Adam, sign)
-SIGN_KEEPING = frozenset({Structure.ALIGNED, Structure.SIGN})
 
 
-def readout_coherence(uses, reasons) -> Stated:
-    """The coherence condition of the contractions ``uses`` read with the coherent gain (`provenance.coherent_readouts`):
-    at every base constant when nothing on their inputs' paths can flip a term's sign, else (``reasons``) generically."""
-    condition = (f"The derivation reads the init weight W of {', '.join(uses)} acting on its input's change dx with the "
-                 "coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, only "
-                 "while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean "
-                 "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1_OF_STEP)")
-    if not reasons:
-        return Stated(READOUT_COHERENCE, condition + ". Every op and update on dx's path keeps each term's sign at every "
-                      "base constant (`Primitive.coherence_sign`, `SIGN_KEEPING`), so it is assumed at every base "
-                      "constant: proved for the bias-free MLP of depth <= 2 with an odd strictly increasing activation "
-                      "(claims.SOUNDNESS_STAGE1_TWO), elsewhere a sign argument (docs/findings_log.md 2026-10-31), not a "
-                      "proof.")
-    return Stated(READOUT_COHERENCE_GENERIC, condition + f". {'; '.join(reasons)}: no sign argument covers every base "
-                  "constant, so it is assumed for generic base constants only; where it vanishes a larger init of W is "
-                  "stable and the derived one is not the largest (as for 1 + logsigmoid, monotone but neither odd nor of "
-                  "one sign, at depth 2: docs/findings_log.md 2026-10-31).")
+def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...]:
+    """The coherence condition of the readouts read with the coherent gain (`provenance.coherent_readouts`: parameter ->
+    why a term's sign can flip): at every base constant for those with no reason, generically for the others."""
+    def condition(names):
+        return (f"The derivation reads the init weight W of {', '.join(names)} acting on its input's change dx with "
+                "the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, "
+                "only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean "
+                "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1_OF_STEP).")
+    covered = [name for name, reasons in readouts.items() if not reasons]
+    generic = {name: reasons for name, reasons in readouts.items() if reasons}
+    out = []
+    if covered:
+        out.append(Stated(READOUT_COHERENCE, condition(covered) + " For the first step on one sample every op and "
+                          "update on dx's path keeps each term's sign (`Primitive.coherence_sign`, "
+                          "`Transform.keeps_sign`), so it is assumed at every base constant: proved for the bias-free "
+                          "MLP of depth <= 2 with an odd strictly increasing activation, one step, one sample, "
+                          "normalised SGD or Adam's first step (claims.SOUNDNESS_STAGE1_TWO); elsewhere a conjecture "
+                          "checked numerically (docs/findings_log.md 2026-10-31). A batch or later steps are not "
+                          "covered."))
+    if generic:
+        out.append(Stated(READOUT_COHERENCE_GENERIC, condition(generic) + " No sign argument covers every base "
+                          "constant, so it is assumed for generic base constants only; where it vanishes a larger init "
+                          "of W is stable (docs/findings_log.md 2026-10-31). Per readout:\n"
+                          + "\n".join(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
+    return tuple(out)
 
 
 VANISHING_Z_DOT = Stated(

@@ -5,7 +5,9 @@ O(1) examples produces; Qiu et al. 2025, "Hyperparameter transfer enables consis
 matrix-preconditioned optimizers"), each primitive says
   * ``entry``: the entry scale of Q(G) (one unit of lr), from which lr = (stored update size) - entry;
   * ``eps``: the scale of the quantity its damping is added to (damping must track it);
-  * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses.
+  * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses;
+  * ``keeps_sign``: whether the first step on one sample has the sign of -G entry by entry (the readout-coherence
+    sign argument, `provenance.coherent_readouts`).
 Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenvalue lambda = ||G||_F^2.
 Momentum and EMAs change no exponents.
 
@@ -269,6 +271,8 @@ class Transform:
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
+    # first step on one sample's (rank-one) gradient: entry by entry the sign of -g (`provenance.coherent_readouts`)
+    keeps_sign = False
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
@@ -403,6 +407,7 @@ class Identity(Transform):
     executable = True
     assumes = (SGD_PEAK,)
     entrywise = True
+    keeps_sign = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
@@ -480,6 +485,7 @@ class Elementwise(Transform):
     memory_class: MemoryClass | None = None
     structure = Structure.SIGN
     entrywise = True            # Adafactor too, by its stated entrywise reading (ADAFACTOR_ENTRYWISE)
+    keeps_sign = True           # g / (positive denominator), or sign(g) at the first step
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
 
     def __post_init__(self):
@@ -688,6 +694,7 @@ class Orthogonal(Transform):
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov momentum
     memory_class: MemoryClass = MemoryClass.FIXED
+    keeps_sign = True           # a rank-one G = s u v^T orthogonalises to u v^T = G / s
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
     normalises_after_filter = True
@@ -1188,6 +1195,10 @@ class Grafted(Transform):
     @property
     def structure(self):
         return self.direction.structure
+
+    @property
+    def keeps_sign(self):
+        return self.direction.keeps_sign      # times the norm's positive scale
 
     @property
     def cap(self):

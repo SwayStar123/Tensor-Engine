@@ -41,8 +41,9 @@ class Add(Primitive):
     def carried(self, op):
         return op.inputs
 
-    def coherence_sign(self, op):
-        return None                         # the coefficient is linear in the change
+    def coherence_sign(self, op, own):
+        # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
+        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])

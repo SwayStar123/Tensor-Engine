@@ -376,45 +376,36 @@ def contractions(graph: Graph) -> list:
     return out
 
 
-def coherent_readouts(graph: Graph, a, scales: dict, change: dict) -> dict[str, tuple[str, ...]]:
-    """The contractions whose init weight acts on a built input change with a coherent gain above the CLT one
-    (claims.PROPAGATION_SPLIT's coherent term minus its CLT term, (fan_in - fan_out)/2 + share, positive on some axis),
-    by use, each with why its coherence coefficient may cancel at particular base constants: the `coherence_sign` of
-    every changing op upstream of its input and every trained update there whose structure is not `SIGN_KEEPING`."""
-    from .assumptions import SIGN_KEEPING
+def coherent_readouts(d, keeps_sign: dict[str, bool]) -> dict[str, tuple[str, ...]]:
+    """The parameters of the contractions whose init weight acts on a built input change with a coherent gain above the
+    CLT one (claims.PROPAGATION_SPLIT's coherent term minus its CLT term, (fan_in - fan_out)/2 + share, positive on some
+    axis), for a `solve.Derivation` ``d``, each with why its coherence coefficient may cancel at particular base
+    constants: the `coherence_sign` of every changing op upstream of its input (told whether a trained matrix other than
+    the readout reads its output, so that matrix's own update reads x . x'), and the trained parameters there whose
+    first step does not keep the gradient's signs (``keeps_sign``, `Transform.keeps_sign`)."""
     from .primitives import of
     from .primitives.linear import read_fans
-    from .rules import built_share, param_structure
-    out = {}
+    from .rules import built_share
+    graph, out = d.graph, {}
+    matrices = [c for c in graph.ops if c.param is not None and c.param.trainable and c.param.is_matrix
+                and of(c).applies_matrix]
     for use in contractions(graph):
-        x, share = use.inputs[0], built_share(a, use)
-        if share is None or scales[use.param.name].sigma is None or _size(change[x]) is None:
+        x, share = use.inputs[0], built_share(d.assumptions, use)
+        if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:
             continue
         fan_in, fan_out = read_fans(use)
         if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
             continue
-        reasons, structures = set(), {}
-        for op in _upstream(x):
-            if _size(change[op.output]) is None:
+        reasons, unsigned = set(), set()
+        for op in Graph._upstream_ops((x,)):
+            if d.delta[op.output.name] is None:
                 continue
-            reasons.add(of(op).coherence_sign(op))
-            if op.param is not None and op.param.trainable and param_structure(op, a) not in SIGN_KEEPING:
-                structures.setdefault(param_structure(op, a), set()).add(op.param.name)
-        reasons |= {f"update structure {how} ({', '.join(sorted(names))}) has no sign rule"
-                    for how, names in structures.items()}
-        out[use.output.name] = tuple(sorted(reasons - {None}))
-    return out
-
-
-def _upstream(x: Tensor) -> list:
-    """The ops x depends on."""
-    seen, stack, out = set(), [x], []
-    while stack:
-        op = stack.pop().producer
-        if op is not None and id(op) not in seen:
-            seen.add(id(op))
-            out.append(op)
-            stack.extend(op.inputs)
+            reasons.add(of(op).coherence_sign(op, any(c is not use and op.output in c.inputs for c in matrices)))
+            if op.param is not None and not keeps_sign.get(op.param.name, True):
+                unsigned.add(op.param.name)
+        if unsigned:
+            reasons.add(f"no sign rule for the first step of {', '.join(sorted(unsigned))}")
+        out[use.param.name] = tuple(sorted(set(out.get(use.param.name, ())) | reasons - {None}))
     return out
 
 
