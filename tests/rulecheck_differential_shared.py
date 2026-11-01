@@ -44,6 +44,8 @@ import copy
 import functools
 import gc
 import importlib
+import io
+import itertools
 import pickle
 import re
 import random
@@ -59,7 +61,7 @@ from tensor_engine.exponents import Envelope, mono_max
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import Reduction, along_scale, total_size
+from tensor_engine.graph import Reduction, _TensorSource, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import disk_cache
@@ -671,7 +673,7 @@ def _axes(op, *monos) -> list[str]:
     return sorted(found)
 
 
-_RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query calls (`_attribute_corpus`)
+_RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query calls (`_build_attribute_corpus`)
 
 
 @contextlib.contextmanager
@@ -2333,25 +2335,61 @@ def _node_numbers() -> dict:
     return numbers
 
 
+class _SourcePickler(pickle.Pickler):
+    """Pickles a `_TensorSource` by number: the chunks of one stream then share one object per source."""
+
+    def __init__(self, file, numbers):
+        super().__init__(file)
+        self.numbers = numbers
+
+    def persistent_id(self, obj):
+        return self.numbers.setdefault(id(obj), len(self.numbers)) if type(obj) is _TensorSource else None
+
+
+class _SourceUnpickler(pickle.Unpickler):
+    def __init__(self, file, sources):
+        super().__init__(file)
+        self.sources = sources
+
+    def persistent_load(self, number):
+        return self.sources.setdefault(number, _TensorSource())
+
+
+CALLS_PER_CHUNK = 5000
+
+
 def _build_corpus_payloads(graphs=None) -> bytes:
-    """The summary and calls pickles of the corpus (of these ``graphs`` of `GRAPHS`: default all), length-prefixed."""
+    """The corpus of these ``graphs`` of `GRAPHS` (default all): its summary and its calls in chunks, each pickled on
+    its own, after a header of the part count and the parts' lengths."""
     queries, failed, arms, calls, rule_arms = _build_attribute_corpus(graphs)
     numbers = _node_numbers()
     rule_arms = frozenset((name, direction, numbers[node], arm) for name, direction, node, arm in rule_arms)
-    summary = pickle.dumps((queries, failed, arms, rule_arms))
+    parts = [pickle.dumps((queries, failed, arms, rule_arms))]
     del queries, failed, arms, rule_arms
-    calls = pickle.dumps(calls)
-    return len(summary).to_bytes(8, "big") + summary + calls
+    sources: dict = {}
+    for start in range(0, len(calls), CALLS_PER_CHUNK):
+        out = io.BytesIO()
+        _SourcePickler(out, sources).dump(calls[start:start + CALLS_PER_CHUNK])
+        parts.append(out.getvalue())
+    header = b"".join(n.to_bytes(8, "big") for n in (len(parts), *map(len, parts)))
+    return b"".join([header, *parts])
 
 
 def _split_corpus_payloads(body):
-    size = int.from_bytes(body[:8], "big")
-    return body[8:8 + size], body[8 + size:]
+    """The summary and the chunks of calls of a corpus entry (views, no copies)."""
+    count = int.from_bytes(body[:8], "big")
+    sizes = [int.from_bytes(body[8 + 8 * i:16 + 8 * i], "big") for i in range(count)]
+    offset = 8 + 8 * count
+    parts = []
+    for size in sizes:
+        parts.append(body[offset:offset + size])
+        offset += size
+    return parts[0], parts[1:]
 
 
 @cache
 def _attribute_corpus_payloads():
-    """The corpus' summary and calls pickles, built once per run (`tests.disk_cache`)."""
+    """The corpus' summary pickle and call chunks, built once per run (`tests.disk_cache`)."""
     return _split_corpus_payloads(disk_cache.payload("corpus", disk_cache.source_key(),
                                                      f"{__name__}:_build_corpus_payloads"))
 
@@ -2366,32 +2404,43 @@ def _attribute_summary():
     return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
 
 
-def _attribute_corpus():
-    summary, calls = _attribute_corpus_payloads()
-    queries, failed, arms, rule_arms = _loaded(summary)
-    return queries, failed, arms, _loaded(calls), rule_arms
+def _calls_of(chunks):
+    sources: dict = {}
+    for chunk in chunks:
+        with _gc_paused():
+            calls = _SourceUnpickler(io.BytesIO(chunk), sources).load()
+        yield from calls
+
+
+def _attribute_calls():
+    """The corpus' calls ``(args, recorded reads)``, one chunk in memory at a time; every stream is a fresh copy."""
+    return _calls_of(_attribute_corpus_payloads()[1])
 
 
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
-    queries, _, _, calls, _ = _attribute_corpus()
-    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
-    channels = {args[10] for args, _ in calls if args[1] == "delta"}
-    del calls                                               # one corpus copy alive at a time
+    queries = _attribute_summary()[0]
+    scales, capped, uses_rank, channels = set(), False, False, set()
+    for args, _ in _attribute_calls():                      # `_call`'s positional assumptions and channel
+        assumptions = args[9]
+        scales.add(assumptions.gradient_scale)
+        capped |= any(rank != USES_RANK for _, rank in assumptions.update_ranks)
+        uses_rank |= any(rank == USES_RANK for _, rank in assumptions.update_ranks)
+        if args[1] == "delta":
+            channels.add(args[10])
     assert _attribute_corpus_payloads() is _attribute_corpus_payloads()
-    again = _attribute_corpus()[0]
+    again = _attribute_summary()[0]
     assert again == queries and again is not queries
-    assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
-    assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
+    assert scales >= {"init", "training"}
+    assert capped
+    assert uses_rank
     assert channels == set(rules.Channel)
 
 
 @pytest.mark.slow
 def test_attribute_corpus_preserves_mutated_query_owners():
-    calls = _attribute_corpus()[3]
     states = {}
-    for args, _ in calls:
+    for args, _ in _attribute_calls():
         op = args[2]
         if op.kind == "linear":
             states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
@@ -2407,7 +2456,67 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
+def _encoding_witness(key, args, owner, values, fields):
+    """A witness that ``key``'s attribute changes the answer of the call ``args`` (``owner``'s attribute set to each of
+    a pair of values), or None where this context has none."""
+    _, attr = key
+    op = args[2]
+    graph = Graph()
+    saved = owner.attrs.copy()
+    try:
+        if attr == "support_over":
+            if not op.param.out_dims:
+                return None
+            pair = (None, op.param.out_dims[0])
+            owner.attrs["support"] = Mono()
+        elif attr in {"over", "kernel", "block", "rows", "targets"}:
+            pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
+                    graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
+        else:
+            pair = values.get(attr, (Mono(), Mono.of(width=1)))
+        if attr in {"over", "targets"}:
+            pair = tuple(Reduction((value,)) if owner.kind == "norm" else (value,) for value in pair)
+        calls = []
+        try:
+            for value in pair:
+                owner.attrs[attr] = value
+                calls.append(_call(*args))
+        except _Piecewise:
+            return None                       # no witness here: this context's mutated answer is piecewise
+        if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
+            return None
+        field = fields.get(attr, attr)
+        if attr == "over" and op.kind == "mix":
+            field = "summed"
+        encoded = []
+        for value in pair:
+            if attr in {"over", "kernel", "block", "rows", "support_over", "targets"}:
+                if isinstance(value, tuple):
+                    size = total_size(value)
+                else:
+                    size = value.size if value is not None else None
+                if attr == "over" and op.kind == "mix":
+                    size = op.inputs[1].size - size
+                encoded.append(_o(size))
+            elif attr == "transform":
+                encoded.append(str(int(inserts_constant(value))))
+            elif isinstance(value, bool):
+                encoded.append(str(int(value)))
+            elif isinstance(value, Mono):
+                encoded.append(_m(value))
+            elif isinstance(value, tuple):
+                encoded.append("|".join(value))
+            else:
+                encoded.append(value)
+        return args, owner, owner.attrs.copy(), attr, pair, field, encoded
+    finally:
+        owner.attrs.clear()
+        owner.attrs.update(saved)
+
+
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
+    """A witness per (kind, attribute) the rules read. The calls stream through once: the first context of a key with
+    a witness is kept, the others are dropped, so no more than a chunk of calls is in memory."""
     from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
     reads = {kind: set() for kind in MODELLED_KINDS}
@@ -2421,12 +2530,11 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant"}
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
-    contexts = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
-        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_corpus()[3])
+        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
         extra = ((args, {}, True) for args in supplemental)
-        for args, recorded_reads, replay in (*corpus, *extra):
+        for args, recorded_reads, replay in itertools.chain(corpus, extra):
             op = args[2]
             if op.kind not in reads:
                 continue
@@ -2444,64 +2552,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                     if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
                         continue
                     reads[op.kind].add(attr)
-                    contexts.setdefault((op.kind, attr), []).append((args, owner))
-    for key, owner_contexts in contexts.items():
-        _, attr = key
-        for args, owner in owner_contexts:
-            if key in witnesses:
-                break
-            op = args[2]
-            graph = Graph()
-            saved = owner.attrs.copy()
-            try:
-                if attr == "support_over":
-                    if not op.param.out_dims:
-                        continue
-                    pair = (None, op.param.out_dims[0])
-                    owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block", "rows", "targets"}:
-                    pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
-                            graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
-                else:
-                    pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr in {"over", "targets"}:
-                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else (value,) for value in pair)
-                calls = []
-                try:
-                    for value in pair:
-                        owner.attrs[attr] = value
-                        calls.append(_call(*args))
-                except _Piecewise:
-                    continue                  # no witness here: this context's mutated answer is piecewise
-                if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
-                    continue
-                field = fields.get(attr, attr)
-                if attr == "over" and op.kind == "mix":
-                    field = "summed"
-                encoded = []
-                for value in pair:
-                    if attr in {"over", "kernel", "block", "rows", "support_over", "targets"}:
-                        if isinstance(value, tuple):
-                            size = total_size(value)
-                        else:
-                            size = value.size if value is not None else None
-                        if attr == "over" and op.kind == "mix":
-                            size = op.inputs[1].size - size
-                        encoded.append(_o(size))
-                    elif attr == "transform":
-                        encoded.append(str(int(inserts_constant(value))))
-                    elif isinstance(value, bool):
-                        encoded.append(str(int(value)))
-                    elif isinstance(value, Mono):
-                        encoded.append(_m(value))
-                    elif isinstance(value, tuple):
-                        encoded.append("|".join(value))
-                    else:
-                        encoded.append(value)
-                witnesses[key] = (args, owner, owner.attrs.copy(), attr, pair, field, encoded)
-            finally:
-                owner.attrs.clear()
-                owner.attrs.update(saved)
+                    key = (op.kind, attr)
+                    if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
+                        witnesses[key] = witness
     missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys()
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     return witnesses
@@ -2544,18 +2597,13 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
-def _isolated_attribute_corpus():
-    """A private load of the corpus' calls in `_attribute_corpus()`'s shape: the tests that use it read no more."""
-    return {}, [], None, _loaded(_attribute_corpus_payloads()[1]), frozenset()
-
-
 def test_slots_attribute_witness_encoding(monkeypatch):
     module = importlib.import_module(__name__)
     graph = delta_rule_variant()
     op = next(op for op in graph.ops if op.kind == "delta_rule")
     impl = {"backward": rules.backward}
     args = next(_attribute_rule_args(impl, op))
-    monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter(((args, {}),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
@@ -2603,7 +2651,7 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
     reads = {}
     _instrument_attribute_call(args, reads)
     assert "fn" in reads[gate]
-    monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, reads),)))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter(((args, reads),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
         with pytest.raises(AssertionError, match="unencoded_diagnostic"):
@@ -2619,33 +2667,28 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
 
 @pytest.fixture
 def isolated_attribute_corpora(monkeypatch):
+    """The supplemental calls of the test, pinned: a private build that its patched rules cannot reach through the
+    cache. The corpus' calls stream from their payload, a fresh copy to every reader."""
     module = importlib.import_module(__name__)
-    for name, corpus in (("_attribute_corpus", _isolated_attribute_corpus()),
-                         ("_attribute_supplemental_calls", _attribute_supplemental_calls())):
-        monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
+    supplemental = _attribute_supplemental_calls()
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: supplemental)
 
 
 @pytest.mark.slow
 def test_attribute_mutation_corpora_leave_shared_cache_untouched():
-    first = _attribute_corpus()
-    args, reads = first[3][0]
+    stream = _attribute_calls()
+    args, reads = next(stream)
     reads.setdefault(args[2], set()).add("cache_probe")
-    del first, args, reads                                  # one corpus copy alive at a time
-    second = _attribute_corpus()
-    assert all("cache_probe" not in attrs for _, owner_reads in second[3]
-               for attrs in owner_reads.values())
-    del second
+    del stream, args, reads                                 # one chunk alive at a time
+    assert all("cache_probe" not in attrs for _, owner_reads in _attribute_calls() for attrs in owner_reads.values())
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        isolated = _attribute_corpus()
-        args, reads = isolated[3][0]
-        reads.setdefault(args[2], set()).add("cache_probe")
-    del isolated, args, reads
+        args = _attribute_supplemental_calls()[1][0]
+        args[2].attrs["cache_probe"] = Mono()
+    del args
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        fresh = _attribute_corpus()
-        assert all("cache_probe" not in attrs for _, owner_reads in fresh[3]
-                   for attrs in owner_reads.values())
+        assert all("cache_probe" not in args[2].attrs for args in _attribute_supplemental_calls()[1])
 
 
 @pytest.mark.slow
@@ -2697,8 +2740,7 @@ def test_attribute_discovery_tracks_graph_and_other_owner_snapshots(monkeypatch)
         return queries, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
-    calls = _attribute_corpus()[3]
+    calls = _build_attribute_corpus()[3]
     assert len(calls) == 2
     states = []
     for recorded_args, recorded_reads in calls:
@@ -2734,8 +2776,7 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
         return {}, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
-    calls = _attribute_corpus()[3]
+    calls = _build_attribute_corpus()[3]
     assert len(calls) == 1
     recorded_args, reads = calls[0]
     assert reads[recorded_args[2]] == {"probe"}
