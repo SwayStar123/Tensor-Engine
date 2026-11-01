@@ -76,8 +76,8 @@ output over the visible keys, so that output reaches Theta(1) at some visible ke
   nz >= the fraction of nonzero gradient entries (1/2 behind a relu, 1/d for a one-hot input, else 1); a lower bound,
   positive wherever s is, uncertified where eps dominates s. Bias: fan_in = A_x = 1; norm gain: A_x = E|x_hat|.
 * Muon step 1 on a rank-one G (`newton_schulz_spectral`, `newton_schulz_band`): the update is s u v^T with s in
-  [0.68, 1.21] (the box of constant `ns_gain`) if the normalised singular value is >= 7/2500, so C = k^2 eta^2 s^2
-  fan_in ms(x) / fan_out (exact given s), with the side condition (2493/2500) ||G||_F - (7/2500) eps > 0. Vectors
+  [0.68, 1.21] (the box of constant `ns_gain`) if the normalised singular value is >= 1/500, so C = k^2 eta^2 s^2
+  fan_in ms(x) / fan_out (exact given s), with the side condition (499/500) ||G||_F - (1/500) eps > 0. Vectors
   (biases) run Adam.
 
 Readout init constants (a parameter whose init exponent binds through a local row: the shared change of its input,
@@ -138,6 +138,7 @@ from ..activations import ACTIVATIONS
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
 from .core import Claim
+from .updates import NEWTON_SCHULZ_BAND
 
 if TYPE_CHECKING:
     from ..graph import Graph, Op
@@ -151,8 +152,8 @@ CDF_TERMS = 30                      # series term pairs of the Phi atoms (`ActLo
 FIXED_NORM_DELTA = Fraction(1, 10)  # `fixed_norm_output_lower`: ms/(ms+eps) >= 1 - delta once ms > t = eps (1 - delta) / delta
 FIXED_NORM_T = (1 - FIXED_NORM_DELTA) / FIXED_NORM_DELTA
 ARCTAN_BOUND = Fraction(15708, 10 ** 4)    # |arctan| <= pi/2 < 1.5708 (Lean's `atomOk .arctan`)
-NS_DELTA = Fraction(7, 2500)        # newton_schulz_band
-NS_BAND = (Fraction(17, 25), Fraction(121, 100))
+NS_DELTA = NEWTON_SCHULZ_BAND.value("delta")   # the claim's constants
+NS_BAND = (NEWTON_SCHULZ_BAND.value("lo"), NEWTON_SCHULZ_BAND.value("hi"))
 ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
 # sup |phi'| of the activations with Gaussian derivative brackets, from the proved claim `activation_derivative_sups`
 # (upper bounds: tanh 1 and sigmoid 1/4 are attained, silu' peaks at 1.0998 and gelu' at 1.129)
@@ -1544,7 +1545,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         norm_g = (k.sq() * fan_out * delta.ms * fan_in * x.ms).sqrt()
         if eps is not None:
             if norm_g.x == eps.x:
-                side.append(Entry(f"{t.target} side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 "
+                side.append(Entry(f"{t.target} side: (1 - {NS_DELTA}) ||G||_F - {NS_DELTA} eps > 0 "
                                   "(Newton-Schulz band hypothesis)",
                                   sub(mul(lit(1 - NS_DELTA), norm_g.e), mul(lit(NS_DELTA), eps.e)), side=True))
             elif not _dominated(eps.x, norm_g.x):

@@ -30,7 +30,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - The external skew-orthogonal Adam theorem: unverified, missing the parameter-to-block estimate (16).
    - α = ½ drift: j_x in closed form; the n = 128 r0 offset; the 1/n offset beyond its RMS terms; a non-heuristic
      width limit for a sign step.
-   - Jointly infeasible desiderata (decided 2026-10-29; follow-up after PR #37): `lint()` reports every maximal
+   - Jointly infeasible desiderata (decided 2026-10-29): `lint()` reports every maximal
      attainable subset as one conflict finding; opt-in user priority order recorded in `Derivation.stated`; stability
      at init never droppable.
 
@@ -468,8 +468,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         lemmas for `deep_transformer(scale_heads=False)` and a ChangeQ of the stream;
       - LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
         `positivity.rms_norm_backward_lower_init`; positivity area);
-      - `coefficient_certificates.NS_DELTA` (7/2500) still uses the older Newton-Schulz band; `newton_schulz_band` now
-        proves delta = 1/500;
       - the gain theorems (`prenorm_gain_*`) bound the absorbed network (gain folded into W_a, W_out); the gain
         network's own channels are unproved (needs a gain-norm op in `Rules/`);
       - `DEPTH_COHERENCE` is stated at alpha = 1, where the tied reading agrees (`evaluate_aligned_eq`);

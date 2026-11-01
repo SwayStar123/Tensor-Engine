@@ -41,9 +41,9 @@ def certificate : Certificate where
     ⟨"mu[W_in]: ms(change of W_in = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.theta 1) (.theta 1)) (.mul (.theta 2) (.theta 2))) (.inv (.theta 3))),
       ⟨(352783/5000000000000000000), (14641/100)⟩⟩,
-    ⟨"mu[W_in] side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 (Newton-Schulz band hypothesis)",
-      (.add (.mul (.mul (.mul (.lit (2493/5000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.theta 5)) (.theta 6)) (.mul (.lit (-7/2500)) (.theta 7))),
-      ⟨(6886/78125), (199439/100000)⟩⟩,
+    ⟨"mu[W_in] side: (1 - 1/500) ||G||_F - 1/500 eps > 0 (Newton-Schulz band hypothesis)",
+      (.add (.mul (.mul (.mul (.lit (499/1000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.theta 5)) (.theta 6)) (.mul (.lit (-1/500)) (.theta 7))),
+      ⟨(176423/2000000), (199599/100000)⟩⟩,
     -- mu[b_in]: Theta(1) from step 1; witness rows 8: term of Dshared[b_in], 9: b_in changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, mlp_init_backward, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
     ⟨"mu[b_in]: ms(change of b_in = k db) at step 1, lower bound",
@@ -59,9 +59,9 @@ def certificate : Certificate where
     ⟨"mu[W_h1]: ms(change of W_h1 = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.lit (1/2)) (.mul (.theta 1) (.theta 1))) (.mul (.theta 2) (.theta 2))) (.mul (.theta 0) (.theta 0))),
       ⟨(289/500000000000), (14641/50)⟩⟩,
-    ⟨"mu[W_h1] side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 (Newton-Schulz band hypothesis)",
-      (.add (.mul (.mul (.mul (.mul (.lit (2493/5000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.theta 0)) (.theta 6)) (.mul (.lit (-7/2500)) (.theta 7))),
-      ⟨(6886/78125), (510563/1000)⟩⟩,
+    ⟨"mu[W_h1] side: (1 - 1/500) ||G||_F - 1/500 eps > 0 (Newton-Schulz band hypothesis)",
+      (.add (.mul (.mul (.mul (.mul (.lit (499/1000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.theta 0)) (.theta 6)) (.mul (.lit (-1/500)) (.theta 7))),
+      ⟨(176423/2000000), (510973/1000)⟩⟩,
     -- mu[b_h1]: Theta(1) from step 1; witness rows 25: term of Dshared[b_h1], 26: b_h1 changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, mlp_init_backward, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
     ⟨"mu[b_h1]: ms(change of b_h1 = k db) at step 1, lower bound",
@@ -80,9 +80,9 @@ def certificate : Certificate where
     ⟨"mu[W_out]: ms(change of W_out = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.mul (.mul (.mul (.lit (1/4)) (.inv (.theta 4))) (.mul (.theta 1) (.theta 1))) (.mul (.theta 2) (.theta 2))) (.theta 3)) (.mul (.theta 5) (.theta 5))) (.mul (.theta 0) (.theta 0))),
       ⟨(27561/25000000000000000000), 19190300⟩⟩,
-    ⟨"mu[W_out] side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 (Newton-Schulz band hypothesis)",
-      (.add (.mul (.mul (.mul (.mul (.lit (2493/5000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.theta 5)) (.theta 0)) (.mul (.lit (-7/2500)) (.theta 7))),
-      ⟨(6886/78125), (510563/1000)⟩⟩,
+    ⟨"mu[W_out] side: (1 - 1/500) ||G||_F - 1/500 eps > 0 (Newton-Schulz band hypothesis)",
+      (.add (.mul (.mul (.mul (.mul (.lit (499/1000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.theta 5)) (.theta 0)) (.mul (.lit (-1/500)) (.theta 7))),
+      ⟨(176423/2000000), (510973/1000)⟩⟩,
     -- mu[b_out]: Theta(1) from step 1; witness rows 48: term of Dshared[b_out], 49: b_out changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, one_sample_one_position
     ⟨"mu[b_out]: ms(change of b_out = k db) at step 1, lower bound",
