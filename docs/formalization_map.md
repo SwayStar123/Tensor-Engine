@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 7%** (11893 of 164918 lines); **claim-count share: 23%** (153 of 655 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 18%** (29476 of 164918 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 25%; 25% including TP. Generated Lean is not counted in those hand-written shares: 30925 lines, of which 19822 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 25%; 25% including TP. Generated Lean is not counted in those hand-written shares: 30922 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -106,7 +106,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | NetLaw | 1717 | 0% | research | 0 / 15 | - | 247 (0) |
 | RuleModel | 1717 | 100% | rule model | - | - | 565 (0) |
 | Solver | 1679 | 0% | cited | 0 / 3 | - | 18965 (18949) |
-| StreamMix | 1649 | 96% | rule | 10 / 10 | primitives | 209 (0) |
+| StreamMix | 1649 | 96% | rule | 10 / 10 | primitives | 208 (0) |
 | UpdateActions | 1574 | 54% | rule model | 0 / 10 | - | 66 (0) |
 | Schedules | 1465 | 46% | cited | 10 / 18 | calculus, sde, walk | 263 (0) |
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
@@ -142,7 +142,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Steps | 265 | 0% | research | 0 / 7 | - | 128 (0) |
 | shared: Calculus, TrainedRules, UpdateActions | 259 | 100% | rule | - | - | 0 (0) |
 | Updates | 243 | 100% | rule | 5 / 6 | calculus, newton_schulz, rules | 104 (0) |
-| Attention | 234 | 78% | rule | 10 / 10 | primitives | 246 (0) |
+| Attention | 234 | 78% | rule | 10 / 10 | primitives | 244 (0) |
 | shared: Blocks, Steps, TrainedRules | 229 | 0% | extra | - | - | 0 (0) |
 | shared: Steps, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack | 192 | 90% | rule | - | - | 0 (0) |
 | DepthMix | 180 | 100% | rule | 4 / 4 | primitives | 51 (0) |
@@ -252,7 +252,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - centred stationary response — user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`). At `sde.schedule`
 - centred-gradient remainder dominance — conditional modelling assumption — the centred gradient can dominate its rank-one mean term; `claims.LINEAR_MEAN_DECOMPOSITION` proves the split G = N k b mu^T + R it bounds, not the bound. At `capture.CENTERED_REMAINDER`
 - clip_as_multiplier — conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it. At `update_norms.CLIP_AS_MULTIPLIER`, `score_clip.CLIP_AS_MULTIPLIER`, `score_clip.ScoreClip.assumes`
-- coefficient-gradient independence — conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT`, `claims.ATTEND_BACKWARD_PROBS` and the route's score gradient, carried by the parameters upstream (`provenance.backward_regimes`). At `assumptions.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.route.COEFFICIENT_GRADIENT_INDEPENDENCE`
+- coefficient-gradient independence — conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities' and the route's score gradients, carried by the parameters upstream (`provenance.backward_regimes`). At `assumptions.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.attend.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.hyper_residual.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.mix.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.route.COEFFICIENT_GRADIENT_INDEPENDENCE`
 - common part of copy sums — conditional modelling assumption — a structural, necessary but not sufficient criterion (`provenance.copy_common`) reads a sum over copies as coherent; the common part's size is not derived. At `solve._copy_stated`
 - conditionally Gaussian update coherence — conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law. At `assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE`, `calculus.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE`
 - copy deviation — conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name. At `copies.COPY_DEVIATION`
@@ -343,7 +343,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - unit_row_moment — exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic. At `update_norms.UNIT_ROW_MOMENT`
 - update clipping changes no exponent — conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind. At `update_norms.UPDATE_CLIPPING`
 - value-change coherence — conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading. At `assumptions.VALUE_CHANGE_COHERENCE`, `rules.VALUE_CHANGE_COHERENCE`
-- values-gradient independence — conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`). At `assumptions.VALUES_GRADIENT_INDEPENDENCE`, `primitives.mix.VALUES_GRADIENT_INDEPENDENCE`
+- values-gradient independence — conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`). At `assumptions.VALUES_GRADIENT_INDEPENDENCE`, `primitives.attend.VALUES_GRADIENT_INDEPENDENCE`, `primitives.mix.VALUES_GRADIENT_INDEPENDENCE`
 
 *(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (6):
 
