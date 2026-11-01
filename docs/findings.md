@@ -4,13 +4,14 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-10-31)
+## Current beliefs (summary; updated 2026-11-01)
 
 A matrix whose fan-out grows faster than its fan-in along one axis and slower along another has the coupled init
 min(fan_in^-1/2, fan_out^1/2 / fan_in), derived as an envelope. Zero-init writes into a stream whose start vanishes at
 init are bounded at the start's trained scale for steps not growing with the gradient (ray-checked for Adam and Muon;
-SGD keeps the init), stated to hold above an unmeasured crossover width; HDiT's w_outer coordinate check still fails
-(findings 2026-10-31).
+SGD keeps the init), stated to hold above a crossover width; HDiT's w_outer coordinate check still fails to width
+1024, with slopes shrinking (findings 2026-10-31). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
+it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.

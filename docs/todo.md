@@ -1269,9 +1269,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     along an `init_independent_of` axis (validate.conformance defaults to depth) and without a certified atlas;
   - envelope-valued propagation shares need not commute with the projection to a ray: moe_block under SGD fails its
     gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s);
-  - the trained reading is stated to hold above a crossover width (base-lr dependent), not measured: the HDiT
-    four-axis check along width_outer fails (merge -0.36, split -0.46 over 32-256), hypothetically below it; test:
-    width_outer at ratios to 32. No Muon conformance test yet.
+  - the trained reading is stated to hold above a crossover width (base-lr dependent), not established: along
+    width_outer to 1024 merge's / split's change slopes shrink per doubling (to -0.25 / -0.22) but stay outside 0.2.
+    No Muon conformance test yet.
 - HDiT four-axis CPU transfer (findings 2026-11-01): no sweep passes its gate on a noisy proxy. Open: the engine's
   optimum drifts like SP's along width_mid (-0.60 above the proxy) where its init and lr equal μP's (candidate: ≥2-D
   decay, lr·wd fixed vs μP's falling; untested); wo_lm drifts up (+0.40). The JUPITER bundle (`experiments/hdit_jupiter/`,

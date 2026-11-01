@@ -48,8 +48,10 @@ diagonal the product inits give merge's init output w^-0.47 and totals +0.21 / +
 give every term within +-0.1. Four-axis coordinate check (`experiments/coord_check_axes.py` at ab7f8b4b2, after both
 fixes; CIFAR-10, Adam, 10 steps, widths 32-256): PASS w_mid, L_mid, w_mid + L_mid, conformance; FAIL w_outer (merge
 -0.36, split -0.46, mid ff writer -0.39, was -0.68) and w_outer + w_mid (two writers at +-0.2). So task 48 item 2 (all
-coordinate slopes within tolerance) is not met. Hypothesis, not yet measured: the w_outer failures sit below the
-crossover (merge's change has not yet overtaken its init); the test is the w_outer check at width ratios to 32.
+coordinate slopes within tolerance) is not met. Along w_outer at ratios 1-32 (widths 32-1024, 3 seeds, same check at
+the final head) the slope per doubling shrinks but stays outside tolerance: merge -0.40 -0.35 -0.32 -0.33 -0.25, split
+-0.56 -0.44 -0.37 -0.28 -0.22; the mid writers pass. Consistent with the crossover (merge's change overtaking its
+init), not established by it.
 
 Open (docs/todo.md): SGD's reading; held non-crossed inits; envelope-valued shares need not project to a ray (MoE).
 
