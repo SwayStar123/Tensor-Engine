@@ -838,5 +838,6 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     assert rec["index"][0].shape == (2, 5, 5) and logits.shape == (2, 5, 64)
     # the weight gradient sums over the keys too (pair-valued values)
     op = next(o for o in g.ops if o.kind == "mix")
-    from tensor_engine.primitives.mix import _summed
-    assert _summed(op) == g.seq
+    from tensor_engine.primitives.mix import SUMMED
+    from tensor_engine.rulelang.semantics import quantity
+    assert quantity(SUMMED, op) == g.seq
