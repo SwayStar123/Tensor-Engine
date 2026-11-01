@@ -161,6 +161,23 @@ phase B; its run files are read, never written; its verdicts, C_T, C_P and gap r
   vector 8..13, 18 × 9 min), ≤ 8 d 512 gap fills (ViT -2, -1; Llama 1, 2), ≈ 60 short d 128 runs. Each extension
   waits on the last: ≈ 2 h wall on 4 workers, expected far less.
 
+## Follow-up 2: is Llama's vector gain an interaction with out? (registered 2026-11-01, after follow-up 1; before its own runs)
+
+Post hoc to follow-up 1, whose read-out chose the points: the final RMSNorm gain scales the logits, so a fast gain may
+stand in for the head's step (out wants 2^4.03 at d 512 and was at 1 throughout the vector sweep). Setting, base lr,
+treatment and seeds as phase B; earlier run files are read, never written; follow-up 1's verdict stands as registered.
+- **Points:** Llama d 512, out at 2^o(out, 512) = 2^4.03 (phase B's fit, as in C_T), vector at j = 0, 4 and 8
+  (follow-up 1's b, and a point between in case the optimum moves with out); every other role at 1; seeds 1-3: 9 runs.
+- **Read-out** (by code from the run files): Δ_j = V(j, out*) − V(0, out*) for j = 4, 8, Δ_j,s paired by seed, F = 0.0047.
+  Some Δ_j < −F with all its Δ_j,s < 0: "vector gain persists with out at its optimum" (the width-exponent verdict
+  stands as a theory lead); both Δ_j ≥ −F: "no vector gain at 2^4 or 2^8 beyond the floor with out at its optimum:
+  an interaction with out" (follow-up 1's verdict does not become an exponent item); else "inconclusive". A Δ with any ∞ is ∞; V(0, out*) = ∞: "inconclusive".
+- **Reported beside it** (gates nothing): follow-up 1's contrast with out at 1, −0.0756 (−0.0836, −0.0632, −0.0799),
+  the difference of the two contrasts (the interaction term), and both points' test losses (mean ± range).
+- **Limits:** one rival at one width (vector at d 128 with out at its optimum is not run), and two vector points:
+  "an interaction" does not show that no other j gains.
+- **Budget:** 9 Llama d 512 runs ≈ 9 min each on 4 workers, ≈ 30 min.
+
 ## Change log
 - Before any phase B run (phase A running; none of its results read), from the code review: a gap row whose test
   mean is ∞ never closes; no fraction, paired difference or "above null" label is computed from a non-finite mean.
