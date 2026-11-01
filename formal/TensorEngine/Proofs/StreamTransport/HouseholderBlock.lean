@@ -1,7 +1,7 @@
 /- A nontrivial instance of the moving-frame theorem (`lintegral_sup_interval_block_transport_le`): its hypotheses are
    jointly satisfiable by a block that is not the identity, with a nondegenerate weight law and frame maps of mean in
    (0, 1).
-   Block `F h w` = the reflection of `h` in the hyperplane orthogonal to the Gaussian weight `w`, tangent map `J h w` =
+   Block `F h w` = the reflection of `h` in the hyperplane orthogonal to the Gaussian weight `w`, a map `J h w` =
    `c(w)` times that reflection (`c(w) = 1 / (1 + ‖w‖²)`, so `J` is not the derivative of `F`), frame rotation `R h h'`
    = the reflection taking `h` to `h'` on the sphere. Equivariance of this block is proved, not tested; it is not the
    shipped block. -/
@@ -113,7 +113,7 @@ lemma householder_sub_householder {h w : E} (hw : inner ℝ h w ≠ 0) :
   have : inner ℝ w h ≠ 0 := by rwa [real_inner_comm]
   positivity
 
-/-- The weight-dependent scale of the tangent map. -/
+/-- The weight-dependent scale of `J`. -/
 noncomputable def tangentScale (w : E) : ℝ := 1 / (1 + ‖w‖ ^ 2)
 
 omit [InnerProductSpace ℝ E] in
@@ -173,12 +173,13 @@ noncomputable abbrev householderState (e : E) (r : ℝ) : ℕ → (ℕ → E) �
   blockState (fun h w => householder w h) (fun h h' => householder (h - h')) (r • e) 1 (fun j ω => ω j)
 
 /-- **A nontrivial instance of the moving-frame theorem.** Gaussian weights `w_j ~ N(0, 1_E)` i.i.d., block
-`F h w = H_w h`, tangent map `J h w = c(w) H_w`, frame rotation `R h h' = H_(h - h')` (`H_v` the reflection in `v^⊥`,
+`F h w = H_w h`, a map `J h w = c(w) H_w`, frame rotation `R h h' = H_(h - h')` (`H_v` the reflection in `v^⊥`,
 `c(w) = 1 / (1 + ‖w‖²)`), the state started at `r e` with the identity frame, `e ≠ 0` and `e^⊥ ≠ 0`. Every hypothesis of
 `lintegral_sup_interval_block_transport_le` holds, and the mean `lam` of the frame maps is in `(0, 1)`, so the interval
-Doob bound applies with a normalisation `|lam|^-(m-l)` that grows. Here the frame map is almost surely `c(w_j) 1`
-(`R H_w = 1` off a null set), with `c(w_j) < 1` almost surely: scalar, and `F` is linear in `h` so `J` does not depend
-on the state. Not the shipped block. -/
+Doob bound applies with a normalisation `|lam|^-(m-l)` that grows. The frame map at `j = 0` is almost surely
+`c(w_0) 1` (`R H_w = 1` off a null set) with `c(w_0) < 1` almost surely (in the proof, not stated); the frame maps
+are i.i.d. (`lintegral_sup_interval_block_transport_le`), so each has that law. `F` is linear in `h`, so `J` does not depend on
+the state, and `J` is not `F`'s derivative. Not the shipped block. -/
 theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠ 0) (hV : ∃ x, x ≠ 0 ∧ inner ℝ e x = 0) :
     ∃ lam : ℝ, 0 < lam ∧ lam < 1 ∧ (∀ j, ∫ ω, frameMap (fun i => tangentScale (ω i) • householder (ω i))
         (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) j ∂(gaussianWeights E) =
@@ -197,7 +198,7 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
     (measurePreserving_eval_infinitePi (fun _ : ℕ => stdGaussian E) j).map_eq
   have hJm : Measurable fun w : E => tangentScale w • householder w :=
     measurable_tangentScale.smul measurable_householder
-  obtain ⟨lam, hmean, hdoob⟩ := lintegral_sup_interval_block_transport_le (act := fun U w => U w)
+  obtain ⟨lam, -, -, hmean, hdoob⟩ := lintegral_sup_interval_block_transport_le (act := fun U w => U w)
     (F := fun h w => householder w h) (J := fun _ w => tangentScale w • householder w)
     (R := fun h h' => householder (h - h')) (e := e)
     (ι := (ℝ ∙ e)ᗮ.subtypeL) (μ := gaussianWeights E) (W := fun j ω => ω j) (h0 := r • e) (O0 := 1)

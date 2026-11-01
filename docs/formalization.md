@@ -731,10 +731,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   transports given independent, identically distributed, reflection-invariant Ã_j. `FrameLaw`: a reframing
   Φ(s_j, W_j) driven by states s_(j+1) = τ(s_j, W_j) keeps i.i.d. inputs i.i.d. when each Φ(s, ·) keeps their law.
   `BlockFrame`: on an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-transport item 1),
-  the Ã_j satisfy those hypotheses, so Doob holds for the block transports (`stream_transport_moving_frame`).
+  the Ã_j are i.i.d. (in the conclusion) and satisfy those hypotheses, so Doob holds for the block transports
+  (`stream_transport_moving_frame`; J any map with the tangency property, not required to be F's derivative).
   `HouseholderBlock`: the hypotheses are jointly satisfiable, with 0 < λ < 1, by a nontrivial block (reflection in a
-  Gaussian weight, scalar frame maps c(w_j) < 1 almost surely; `householder_block_transport`,
-  `householder_block_nondegenerate`), equivariance proved there. Not covered: that the shipped block meets the model
+  Gaussian weight; its proof shows the frame map at j = 0 is a.s. c(w_0)1 with c(w_0) < 1, so every i.i.d. frame map
+  has that law; `householder_block_transport`, `householder_block_nondegenerate`), equivariance proved there. Not covered: that the shipped block meets the model
   (equivariance is tested; R is extended to antipodal pairs and zero vectors, F to a zero pre-normalisation state;
   h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained.
 

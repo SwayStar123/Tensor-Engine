@@ -79,20 +79,21 @@ STREAM_TRANSPORT_SCALAR_MEAN = Claim(
 STREAM_TRANSPORT_MOVING_FRAME = Claim(
     name="stream_transport_moving_frame",
     used_by="research step toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport items 1 and 2)",
-    statement=("Equivariant block model: weights W_j i.i.d. with an O(E)-invariant law; block map F, tangent map J "
-               "(h ⊥ x implies F h w ⊥ J h w x) and frame rotation R (orthogonal, R h (F h w) h = F h w on the "
-               "sphere ||h|| = ||r e||, r != 0, so F preserves that sphere: the shipped stream only at stream "
-               "eps = 0, with R extended to antipodal pairs) all O(E)-equivariant; h_(j+1) = F h_j W_j, O_(j+1) = "
-               "R(h_j, h_(j+1)) O_j from an orthogonal O_0 with O_0^T h_0 = r e; Q_j = O_j iota, iota an isometry "
-               "of V onto e^⊥; J(r e, W_0) integrable; measurable maps, second-countable Borel operator spaces. "
-               "Then the frame maps Ã_j = Q_(j+1)^T A_j Q_j (A_j = J h_j W_j) have one mean lam 1, and if "
-               "lam != 0, for every real p > 1, E sup_(l<=m<=L) (|lam|^-(m-l) ||A_(m-1)...A_l Q_l||)^p <= "
-               "(p/(p-1))^(2p) E (|lam|^-L ||A_(L-1)...A_0 Q_0||)^p. The hypotheses are jointly satisfiable by a "
+    statement=("Equivariant block model: weights W_j i.i.d. with an O(E)-invariant law; block map F, a map J (not "
+               "required to be F's derivative; h ⊥ x implies F h w ⊥ J h w x) and frame rotation R (orthogonal, R h "
+               "(F h w) h = F h w on the sphere ||h|| = ||r e||, r != 0, so F preserves that sphere: the shipped "
+               "stream only at stream eps = 0, with R extended to antipodal pairs) all O(E)-equivariant; h_(j+1) = F "
+               "h_j W_j, O_(j+1) = R(h_j, h_(j+1)) O_j from an orthogonal O_0 with O_0^T h_0 = r e; Q_j = O_j iota, "
+               "iota an isometry of V onto e^⊥; J(r e, W_0) integrable; measurable maps, second-countable Borel "
+               "operator spaces. Then the frame maps Ã_j = Q_(j+1)^T A_j Q_j (A_j = J h_j W_j) are i.i.d. with mean "
+               "lam 1, and if lam != 0, for every real p > 1, E sup_(l<=m<=L) (|lam|^-(m-l) ||A_(m-1)...A_l Q_l||)^p "
+               "<= (p/(p-1))^(2p) E (|lam|^-L ||A_(L-1)...A_0 Q_0||)^p. The hypotheses are jointly satisfiable by a "
                "nontrivial block with Gaussian weights and 0 < lam < 1 (householder_block_transport: F, R not the "
-               "identity, frame maps the scalars c(w_j), below 1 almost surely; F linear in h, J = c(w) F's "
-               "reflection, not its derivative); that block is not the shipped one. Remaining "
-               "to NORMALIZED_STREAM_TRANSPORT: the shipped block's O(E)-equivariance and sphere identity (tested, "
-               "not proved), fixed h_0, stream eps > 0, the endpoint moment bound uniform in L, every trained point."),
+               "identity; J = c(w) F's reflection, not its derivative, F linear in h; its proof shows the frame map "
+               "at j = 0 is a.s. c(w_0) 1 with c(w_0) < 1, so each i.i.d. frame map has that law, not stated); "
+               "that block is not the shipped one. Remaining to "
+               "NORMALIZED_STREAM_TRANSPORT: the shipped block's O(E)-equivariance and sphere identity (tested, not "
+               "proved), fixed h_0, stream eps > 0, the endpoint moment bound uniform in L, every trained point."),
     terms=(),
     lean_identity="""
 ∀ {E V W Ω : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [CompleteSpace E] [NormedAddCommGroup V]
@@ -116,7 +117,15 @@ STREAM_TRANSPORT_MOVING_FRAME = Claim(
   (∀ U ∈ unitary (E →L[ℝ] E), (μ.map (Wt 0)).map (act U) = μ.map (Wt 0)) →
   Integrable (fun ω => J (r • e) (Wt 0 ω)) μ →
   O0 ∈ unitary (E →L[ℝ] E) → star O0 h0 = r • e →
-  ∃ lam : ℝ, (∀ j, ∫ ω, StreamTransport.frameMap (fun i => J (StreamTransport.blockState F R h0 O0 Wt i ω).1 (Wt i ω))
+  ∃ lam : ℝ, ProbabilityTheory.iIndepFun (fun j ω => StreamTransport.frameMap
+      (fun i => J (StreamTransport.blockState F R h0 O0 Wt i ω).1 (Wt i ω))
+      (fun i => (StreamTransport.blockState F R h0 O0 Wt i ω).2 ∘L ι) j) μ ∧
+    (∀ j, ProbabilityTheory.IdentDistrib (fun ω => StreamTransport.frameMap
+      (fun i => J (StreamTransport.blockState F R h0 O0 Wt i ω).1 (Wt i ω))
+      (fun i => (StreamTransport.blockState F R h0 O0 Wt i ω).2 ∘L ι) j) (fun ω => StreamTransport.frameMap
+      (fun i => J (StreamTransport.blockState F R h0 O0 Wt i ω).1 (Wt i ω))
+      (fun i => (StreamTransport.blockState F R h0 O0 Wt i ω).2 ∘L ι) 0) μ μ) ∧
+    (∀ j, ∫ ω, StreamTransport.frameMap (fun i => J (StreamTransport.blockState F R h0 O0 Wt i ω).1 (Wt i ω))
       (fun i => (StreamTransport.blockState F R h0 O0 Wt i ω).2 ∘L ι) j ∂μ = lam • (1 : V →L[ℝ] V)) ∧
     (lam ≠ 0 → ∀ p : ℝ, 1 < p → ∀ L : ℕ,
       ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (((|lam| ^ (m - l))⁻¹ *
