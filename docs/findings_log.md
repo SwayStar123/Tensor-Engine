@@ -10,7 +10,7 @@ gives a.s. convergence under every coupling of the widths, and under Yang's prod
 convergence (`as_coupling`). So `netsor_general_master_theorem` holds a.s. with no new hypothesis
 (`netsor_general_master_as`), and NETSOR⊤+ holds a.s. when the zero-pivot events are summable (`RankStableI
 SummableRate`, the zero-pivot part of Yang's a.s. rank stability; `netsor_moment_master_rate`). The in-probability
-`RankStableG` is strictly weaker: x_u = relu(relu(m1)² − |m2|)·𝟏 (m1, m2 averages of two iid N(0, 1) G-vars) has
+`RankStableG` is strictly weaker: x_3 = relu(relu(m1)² − |m2|)·𝟏 (m1, m2 averages of two iid N(0, 1) G-vars) has
 P(empirical pivot ≠ 0) ≥ c/√n, not summable, yet → 0 (`rank_stability_witness`). For nonlinearities Lipschitz-stable at
 the limit moments (`StableLipAt`) no rank hypothesis is needed: the frozen program is moment-free and the executed one
 stays within O(n⁻²) bad events of it (`netsor_moment_master_stable_as`, degree-1 tests). Even `RankStableG` can fail
