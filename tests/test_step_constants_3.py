@@ -1,3 +1,5 @@
+import pytest
+
 from tests.step_constants_cases import (
     test_the_rank_cap_constants_are_the_claims,
     test_a_spectral_probe_corrects_muons_gain_for_many_uses,
@@ -28,3 +30,5 @@ from tests.step_constants_cases import (
     test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,
 
 )
+
+pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
