@@ -47,6 +47,13 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 50 | integration train 5a, engine core: #37, #44, #48, #50, #55, #56 |
 | 51 | integration train 5b, library and optimizers: #52, #53, #57, #59 |
 | 52 | test suite and Lean build in minutes, not hours |
+| 53 | astra: learning-rate transfer for nonlinear networks (Codex Cloud) |
+| 54 | astra: block depth 2, TP6 vs CompleteP (Codex Cloud) |
+| 55 | astra: a central limit theorem for Tensor Programs (Codex Cloud) |
+| 56 | astra: the Master Theorem with variable dimensions (Codex Cloud) |
+| 57 | astra: long training, the width limit uniform in time (Codex Cloud) |
+| 58 | adjudicate and fix the Lean statement audit (27 must-fix) |
+| 59 | integration train 6, Lean TP: #51, #62–#69 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
