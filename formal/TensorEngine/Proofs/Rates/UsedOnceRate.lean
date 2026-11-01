@@ -35,7 +35,7 @@ theorem XSpace.ext_col {n : ℕ} : ∀ {k : ℕ} {ξ ξ' : XSpace n k},
 
 /-- r̂_j as a function of the columns (it only reads the first j). -/
 def rCol : {k : ℕ} → Fin k → XSpace n k → ℝ
-  | k + 1, j => if j.val = k then fun ξ => rHat σ φ n k ξ.1 else fun ξ => rCol ⟨j, by omega⟩ ξ.1
+  | k + 1, j => if h : j.val = k then fun ξ => rHat σ φ n k ξ.1 else fun ξ => rCol ⟨j, by omega⟩ ξ.1
 
 @[simp] theorem rCol_last (k : ℕ) (ξ : XSpace n (k + 1)) :
     rCol σ φ n (Fin.last k) ξ = rHat σ φ n k ξ.1 := by
@@ -114,7 +114,7 @@ theorem lintegral_rCol (hφ : ∀ k, Continuous (φ k)) {F : ℝ → ℝ≥0∞}
 theorem gaussIter_nonneg : ∀ (k : ℕ) (v : Fin k → NNReal) (ψ : (Fin k → ℝ) → ℝ), (∀ u, 0 ≤ ψ u) →
     0 ≤ gaussIter k v ψ
   | 0, _, _, h => h _
-  | k + 1, v, ψ, h => gaussIter_nonneg k _ _ fun _ => integral_nonneg fun _ => h _
+  | k + 1, _, _, h => gaussIter_nonneg k _ _ fun _ => integral_nonneg fun _ => h _
 
 theorem uoG_nonneg (k : ℕ) : 0 ≤ uoG σ φ k := gaussIter_nonneg k _ _ fun _ => sq_nonneg _
 
@@ -127,8 +127,9 @@ theorem sqrt_progVar : ∀ (k : ℕ) (j : Fin k),
     | last =>
       have h : progVar σ φ (k + 1) (Fin.last k)
           = (σ k ^ 2 * gaussIter k (progVar σ φ k) (fun u => φ k u ^ 2)).toNNReal := by simp [progVar]
-      rw [h, NNReal.coe_sqrt, Real.coe_toNNReal _ (mul_nonneg (sq_nonneg _) (uoG_nonneg σ φ k)),
-        Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq_eq_abs]
+      have h0 : 0 ≤ σ k ^ 2 * gaussIter k (progVar σ φ k) (fun u => φ k u ^ 2) :=
+        mul_nonneg (sq_nonneg _) (uoG_nonneg σ φ k)
+      rw [h, Real.coe_sqrt, Real.coe_toNNReal _ h0, Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq_eq_abs]
       rfl
     | cast j =>
       have h : progVar σ φ (k + 1) j.castSucc = progVar σ φ k j := by simp [progVar]
@@ -154,8 +155,7 @@ theorem abs_Lφ_mul_sqrt
     |Lφ k| * Real.sqrt (∑ j, w k j ^ 2 * e j ^ 2) = Lφ k * Real.sqrt (∑ j, w k j ^ 2 * e j ^ 2) := by
   by_cases hw : ∀ j, w k j = 0
   · simp [hw]
-  · push_neg at hw
-    obtain ⟨j, hj⟩ := hw
+  · obtain ⟨j, hj⟩ := not_forall.1 hw
     have h := hlip k (Pi.single j (1 / w k j)) 0
     simp [Pi.single_apply, hj] at h
     rw [abs_of_nonneg ((abs_nonneg _).trans h)]
@@ -175,7 +175,7 @@ theorem lintegral_sq_mul_sqrt_le {Ω : Type*} [MeasurableSpace Ω] (μ : Measure
     rw [← ENNReal.ofReal_mul (sq_nonneg _), mul_pow, Real.sq_sqrt (hf ω)]
   simp_rw [e]
   rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top, ENNReal.ofReal_mul (sq_nonneg _)]
-  exact mul_le_mul_left' h _
+  gcongr
 
 theorem ms_eq_meanSquare {n : ℕ} (v : Fin n → ℝ) : Programs.Stab.ms v = Ops.meanSquare n v := by
   rw [Ops.meanSquare_eq]
@@ -183,7 +183,7 @@ theorem ms_eq_meanSquare {n : ℕ} (v : Fin n → ℝ) : Programs.Stab.ms v = Op
 
 /-! ### The induction -/
 
-variable {σ φ Lφ w}
+variable {σ φ Lφ w n}
 
 /-- E (r̂_k − r*_k)² ≤ e_k² / n, r*_k = |σ_k| √G_k and e_k = |σ_k| X_k. -/
 def RateAt (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (Lφ : ℕ → ℝ) (w : (k : ℕ) → Fin k → ℝ) (n k : ℕ) : Prop :=
@@ -204,12 +204,12 @@ theorem ms_mix_le (hφ : ∀ k, Continuous (φ k)) (hn : 0 < n) (k : ℕ)
   have hj : ∀ j : Fin k, ∫⁻ ξ, ENNReal.ofReal ((rCol σ φ n j ξ - (NNReal.sqrt (progVar σ φ k j) : ℝ)) ^ 2)
       ∂(xiLaw n k) ≤ ENNReal.ofReal (uoE σ φ Lφ w k j ^ 2 / n) := fun j => by
     rw [lintegral_rCol σ φ n hφ (F := fun x => ENNReal.ofReal ((x - (NNReal.sqrt (progVar σ φ k j) : ℝ)) ^ 2))
-      (by fun_prop) k j, sqrt_progVar, uoE_apply σ φ Lφ w k j, ← mul_pow]
+      (by fun_prop) k j, sqrt_progVar, uoE_apply σ φ Lφ w k j]
     exact ih j.val j.isLt
   calc ∑ j, ENNReal.ofReal (c j ^ 2) * ∫⁻ ξ, ENNReal.ofReal
         ((rCol σ φ n j ξ - (NNReal.sqrt (progVar σ φ k j) : ℝ)) ^ 2) ∂(xiLaw n k)
       ≤ ∑ j, ENNReal.ofReal (c j ^ 2) * ENNReal.ofReal (uoE σ φ Lφ w k j ^ 2 / n) :=
-        Finset.sum_le_sum fun j _ => mul_le_mul_left' (hj j) _
+        Finset.sum_le_sum fun j _ => by gcongr; exact hj j
     _ = ENNReal.ofReal ((∑ j, c j ^ 2 * uoE σ φ Lφ w k j ^ 2) / n) := by
         simp_rw [← ENNReal.ofReal_mul (sq_nonneg _)]
         rw [← ENNReal.ofReal_sum_of_nonneg fun j _ => by positivity, Finset.sum_div]
@@ -268,7 +268,7 @@ theorem stage_dev
     simp only [hb, sq_abs]
     exact h
   have hM := lintegral_sq_add_le (xiLaw n k) ham.aemeasurable hbm.aemeasurable hA hB
-  rw [minkowski_arith (abs_nonneg _) hm, hL', abs_Lφ_mul_sqrt σ φ Lφ w hlip k] at hM
+  rw [minkowski_arith (abs_nonneg _) hm, abs_Lφ_mul_sqrt φ Lφ w hlip k] at hM
   exact (lintegral_mono fun ξ => ENNReal.ofReal_le_ofReal (hpath ξ)).trans hM
 
 /-- E (r̂_k − r*_k)² ≤ e_k² / n for every k. -/
@@ -287,11 +287,11 @@ theorem rate_at
     simp_rw [e, ENNReal.ofReal_mul (sq_nonneg _)]
     rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top, mul_pow, sq_abs, mul_div_assoc,
       ENNReal.ofReal_mul (sq_nonneg _)]
-    exact mul_le_mul_left' h _
+    gcongr
 
 /-! ### The theorem -/
 
-theorem measurable_gvars_rms (hφ : ∀ k, Continuous (φ k)) (k : ℕ) (a : Fin k → ℝ) (c : ℝ) :
+theorem measurable_gvars_rms (k : ℕ) (a : Fin k → ℝ) (c : ℝ) :
     Measurable fun g : Fin n → Fin k → ℝ => ENNReal.ofReal
       ((Real.sqrt (Ops.meanSquare n fun i => ∑ j, a j * g i j) - c) ^ 2) := by
   refine ENNReal.measurable_ofReal.comp ((Measurable.sub_const (Measurable.sqrt
@@ -322,7 +322,7 @@ theorem used_once_init_rate
         (measurable_pi_iff.2 fun i => (hφ k).measurable.comp (measurable_pi_apply i)))) _).pow_const 2)
     rw [lintegral_gvars_eq σ φ n hφ k hF]
     exact stage_dev hlip hn k ih
-  · rw [lintegral_gvars_eq σ φ n hφ k (measurable_gvars_rms n hφ k a _)]
+  · rw [lintegral_gvars_eq σ φ n hφ k (measurable_gvars_rms (n := n) k a _)]
     set r : Fin k → ℝ := fun j => (NNReal.sqrt (progVar σ φ k j) : ℝ) with hr
     set d : XSpace n k → Fin n → ℝ := fun ξ i => ∑ j, a j * ((rCol σ φ n j ξ - r j) * XSpace.col j ξ i)
       with hd
