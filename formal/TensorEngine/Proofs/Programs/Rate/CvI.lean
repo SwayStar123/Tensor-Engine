@@ -41,6 +41,11 @@ lemma CvI.transport (hI : RateIdeal I) {Ω' : ℕ → Type*} [∀ n, MeasurableS
   rw [hmap n] at this
   exact this
 
+/-- A smaller ideal gives a stronger convergence. -/
+lemma CvI.of_subset {J : (ℕ → ℝ≥0∞) → Prop} (hIJ : ∀ {a}, I a → J a) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) :
+    CvI J μ X c :=
+  fun ε hε => hIJ (h ε hε)
+
 lemma CvI.congr_lim {X : ∀ n, Ω n → ℝ} {c c' : ℝ} (h : CvI I μ X c) (e : c = c') : CvI I μ X c' := e ▸ h
 
 lemma CvI.abs_sub {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) : CvI I μ (fun n ω => |X n ω - c|) 0 :=

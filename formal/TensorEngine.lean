@@ -72,3 +72,4 @@ import TensorEngine.Axioms.Universality
 import TensorEngine.Axioms.AdamNet
 import TensorEngine.Axioms.TransformerAdam
 import TensorEngine.Axioms.DepthRay
+import TensorEngine.Axioms.RatesGeneral

@@ -16,7 +16,6 @@
    The networks of `AttnNet`, `Heads`, `NormAdam` and `PreNormLimit` fix their input (frozen tokens or E x) and their
    backward head (ℓ' v / n), so they do not compose into blocks; the block here is written from the ops directly. -/
 import TensorEngine.Ops.Attention
-import TensorEngine.Ops.Elementwise
 import TensorEngine.Ops.Norm
 import TensorEngine.Proofs.AttentionAdam.MatrixInvariant
 import TensorEngine.Proofs.Transformer.Cfg

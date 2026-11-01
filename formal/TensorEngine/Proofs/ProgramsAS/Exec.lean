@@ -3,7 +3,7 @@
    network (`step_as`, used by `StableCor`). The network read from distinct Gaussian blocks of the program's array has
    exactly the law `netLawD 2` (`matsLaw_map_blockNetworkD`), so every bad event of the executed output has under
    `netLawD 2` the probability it has for the program's arrays, which is that of the program moment (`tState_out`,
-   `net_out_after`): the rates of the program (`netsor_mlp_t_steps_rate`) transfer, and complete convergence gives a.s.
+   `net_out_after`): the rates of the program (`netsor_mlp_t_steps_as`) transfer, and complete convergence gives a.s.
    under any coupling of iid networks (`ae_all_tendsto_of_invSq`). -/
 import TensorEngine.Proofs.ProgramsAS.Cor
 
@@ -117,7 +117,7 @@ lemma executed_as (ha : Lip act) (hd : Lip dact) (hl : Lip dl) {c : ℕ → ℝ}
     the widths.** -/
 theorem netsor_mlp_t_steps_executed_as : TensorEngine.netsor_mlp_t_steps_executed_as_identity := by
   intro act dact dl η T ha hd hl hη hinj hdact hdact2 hdl hbd
-  have hrate := (netsor_mlp_t_steps_rate.{0} act dact dl η T ha hd hl hη hinj hdact hdact2 hdl hbd).2.1
+  have hrate := (netsor_mlp_t_steps_as.{0} act dact dl η T ha hd hl hη hinj hdact hdact2 hdl hbd).2.1
   exact executed_as ha hd hl (T := T) (η := η)
     fun t ht => hrate (outIdx T t) (idx_lt_tK T (by unfold bsz; omega) ht).le
 

@@ -119,6 +119,16 @@ theorem thetaStar_frozen : ∀ k, k ≤ K →
         inpM_frozen mat tr σ φ ψ θ θ hkK h4 u
       fin_cases q <;> simp [newRowStar, hz, hs, hg, hi]
 
+/-- The limit Gram-Schmidt residual of the frozen program is that of the program. -/
+lemma resStar_frozen {k : ℕ} (hk : k < K) :
+    resStar mat tr σ (phiFrozen mat tr σ φ ψ K) ψ K k = resStar mat tr σ φ ψ K k := by
+  have h4 : ∀ b < k, pg (thetaStarG mat tr σ φ ψ K k) 4 b b = momStar mat tr σ φ ψ K b :=
+    fun b hb => pg_star4_eq mat tr σ φ ψ hb
+  funext ξ
+  unfold resStar
+  rw [thetaStar_frozen mat tr σ φ ψ k hk.le, gramG_frozen mat tr σ φ ψ hk _ h4, zG_frozen mat tr σ φ ψ hk.le _ h4,
+    stG_frozen mat tr σ φ ψ k hk.le _ h4, inpM_frozen mat tr σ φ ψ _ _ hk h4]
+
 end SameLimit
 
 /-! ### Freezing the moment maps -/

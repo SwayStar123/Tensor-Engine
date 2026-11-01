@@ -37,6 +37,11 @@
   sub-Gaussian operator norm (`claims/universality.py`, 16 claims). Haar-orthogonal square layered forward passes,
   any pseudo-Lipschitz φ and test degree, have the Gaussian limit; a witness shows the transposed one does not
   (`netsor_layered_haar`, `haar_transposed_witness`).
+- **Task 46: finite-width rates and the minimum width (2026-10-31/11-01; findings too).** Non-asymptotic NETSOR⊤+
+  master theorem (`netsor_master_rate`, exponent-only constants) with the T-step SGD MLP rate and witnesses; usable
+  constants by an executed-to-limit coupling: `used_once_init_rate`, `residual_init_window`,
+  `mlp_init_rate_homogeneous`, `first_layer_rate`, window lemmas. Engine: `min_width.min_widths` reports per parameter
+  × coefficient the least proved width (chains, residual MLPs at init) or `Undetermined` with its reason.
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

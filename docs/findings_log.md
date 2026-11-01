@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does
+
+`KinksOK` (no atom at the kink) gives limits but no rate: with g0 = W·1, m1 = avg(g0² − 1) and a moment
+heav((g0 − 1)² + m1), every pivot is ≥ 1 and `KinksOK` holds, yet the error is ~0.46 n^-1/4 (numerical, n = 1e3–1e6).
+A margin condition E[w·1{|κ*| ≤ s}] ≤ c s restores n^-1/2 and follows from the pivots for the relu MLP; not formalized.
+
+## 2026-11-01 — Usable proved widths come from coupling the executed program to its limit, not from the general master theorem
+
+Refines 2026-10-31. The general constant explodes in the parameter-perturbation term of the rate LLN: each stage's
+tail is the integrand's Lipschitz constant squared times the previous tail, and that constant compounds through
+products (×10^25, 10^47, 10^68 per stage of a 4-layer MLP); Cholesky, pivots, union bounds and Chebyshev add only
+~10^2 per stage. Coupling the executed program to the limit-scale one on the same Gaussian columns (RMS scale) gives a
+linear recursion with the limit's own variances (`used_once_init_rate`, `residual_init_window`), and homogeneous φ an
+exact one (`mlp_init_rate_homogeneous`): relu chain widths 15, 52, 89, 127 (was 29, 1398, 6898, 28787), residual MLP
+(branch L^-½) relu 624 at L = 4 and 874 at L = 12, tanh 157 and 202 (F = 2, δ = 0.25; true widths ~10–200).
+
 ## 2026-11-01 — At α = 1 one trained step forgets the hidden init weights on joint width–depth rays
 
 Task 45. After one SGD step at the engine's α = 1 rates (residual L^-1, hidden lr L), the executed single-matrix
@@ -17,6 +33,16 @@ uniformly in n (a sketch, unproved), and the Tensor-Program moment route gives n
 = ½ the analogous coherence statement is proved only for linear blocks at one step, first order in the rates
 (`prefix_linear_one_step_alpha_half`, constant uniform in n and L).
 
+## 2026-10-31 — Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers
+
+The Tensor Programs limit holds at rate n^-1/2 with constants computable from the program (`netsor_master_rate`, task
+46): reused-use pivots bounded below, last uses may be exactly degenerate (the n^-1/4 of a √ of the Schur complement
+is an artefact of working through Gram entries; the residual-norm route avoids it). The proved constants are ~1e14 for
+one instruction, ~1e115 for a 3-instruction program and 10^(6.4e7) for one SGD step of a 2-hidden-layer MLP:
+Lipschitz chaining with uniform constants plus Chebyshev compounds at least ~1e5 per instruction, so no proved width is
+informative beyond toy programs. The init-chain bound (`mlp_init_rate`) is usable: n_min ≈ 30 at the first matrix's
+output to ~3e4 at the fourth (relu, F = 2, δ = 0.25), about 4–5× per layer after the first, and the executed failure
+rate at the reported width is below δ (`tests/test_min_width.py`). The engine reports widths only for init scales; training coefficients stay undetermined.
 ## 2026-10-31 — In the width limit at fixed ε₀, W_Q and W_K get no first Adam update; every other group does (small lr)
 
 At init the n-scaled backward of the pre-norm transformer is odd and the forward even under the readout flip R → −R

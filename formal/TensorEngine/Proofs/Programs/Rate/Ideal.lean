@@ -1,4 +1,4 @@
-/- The three rate ideals `ProbRate`, `SummableRate`, `InvSqRate` and the closure lemmas the
+/- The rate ideals `ProbRate`, `SummableRate`, `InvSqRate`, `InvRate` and the closure lemmas the
    rate-ideal version of the in-probability proof uses (zero, domination, finite sums, C/n² bounds). -/
 import Mathlib.Analysis.PSeries
 import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
@@ -96,6 +96,32 @@ theorem rateIdeal_invSqRate : RateIdeal InvSqRate where
   inv_sq C hC := ⟨C, hC, fun n hn => by
     refine ENNReal.div_le_div_left ?_ C
     exact_mod_cast Nat.pow_le_pow_left (Nat.le_succ n) 2⟩
+
+theorem rateIdeal_invRate : RateIdeal InvRate where
+  null {a} := by
+    rintro ⟨C, hC, h⟩
+    have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
+      simpa only [mul_zero, div_eq_mul_inv] using
+        ENNReal.Tendsto.const_mul ENNReal.tendsto_inv_nat_nhds_zero (Or.inr hC)
+    exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds h0
+      (Eventually.of_forall fun n => zero_le) ((eventually_ge_atTop 1).mono h)
+  mono {a b} h1 hev := by
+    rintro ⟨C, hC, hb⟩
+    obtain ⟨N, hN⟩ := eventually_atTop.1 hev
+    refine ⟨C + N, ENNReal.add_ne_top.2 ⟨hC, by simp⟩, fun n hn => ?_⟩
+    by_cases hnN : N ≤ n
+    · exact ((hN n hnN).trans (hb n hn)).trans (ENNReal.div_le_div_right le_self_add _)
+    · refine (h1 n).trans ?_
+      rw [ENNReal.le_div_iff_mul_le (Or.inl (Nat.cast_ne_zero.2 (by omega))) (Or.inl (by simp)), one_mul]
+      exact le_add_left (by exact_mod_cast (not_le.1 hnN).le)
+  add := by
+    rintro a b ⟨C, hC, ha⟩ ⟨D, hD, hb⟩
+    refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
+    rw [Pi.add_apply, ENNReal.add_div]
+    exact add_le_add (ha n hn) (hb n hn)
+  inv_sq C hC := ⟨C, hC, fun n _ => by
+    refine ENNReal.div_le_div_left ?_ C
+    exact_mod_cast (by nlinarith : n ≤ (n + 1) ^ 2)⟩
 
 namespace RateIdeal
 

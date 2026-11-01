@@ -48,8 +48,8 @@ theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_i
 theorem netsor_mlp_sgd_step_rate_identity_holds : netsor_mlp_sgd_step_rate_identity :=
   ProgramsAS.netsor_mlp_sgd_step_rate
 
-theorem netsor_mlp_t_steps_rate_identity_holds : netsor_mlp_t_steps_rate_identity :=
-  ProgramsAS.netsor_mlp_t_steps_rate
+theorem netsor_mlp_t_steps_as_identity_holds : netsor_mlp_t_steps_as_identity :=
+  ProgramsAS.netsor_mlp_t_steps_as
 
 theorem netsor_mlp_t_steps_executed_as_identity_holds : netsor_mlp_t_steps_executed_as_identity :=
   ProgramsAS.netsor_mlp_t_steps_executed_as

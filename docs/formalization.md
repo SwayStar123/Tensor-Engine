@@ -1065,7 +1065,26 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   n^−1/2, ℓ' bounded Lipschitz (`mlp_training_step_rate`). Constants explicit and loose (up to ~1e11; training bound
   ~2e5–3.4e5 × the measured error). Lean non-vacuity witness linear (φ = id); relu / gelu / silu nondegeneracy numerical
   (arc-cosine argument stated)
-- Open: degenerate limit kernels; several steps, Adam, batches, deeper training networks; sharper constants
+- [x] Task 46 (`claims/rates_general.py`, `Proofs/RatesGeneral/`): the non-asymptotic NETSOR⊤+ master theorem
+  (`netsor_master_rate`): for every `GenX` program with `PhiReg` nonlinearities, reused-use limit pivots ≥ lam, last-use
+  pivots 0 or ≥ lam (`PivotOK`) and limit parameters ≤ Θ: P(|executed avg − limit| ≥ t) ≤ A/(n t²) + B/n for test
+  averages and moments, A, B a closed-form recursion (`rTest`, `rMom`; Chebyshev, so 1/δ). Also `netsor_limit_param_bound`,
+  the T-step MLP output (`netsor_mlp_t_steps_rate`, act' bounded), two witnesses (`netsor_master_rate_witness`,
+  `netsor_mlp_t_steps_rate_witness`), `rate_to_width`, `mse_window`. Constants astronomical: ~1e14 (one instruction),
+  ~1e115 (witness), 10^(6.4e7) (T = 1 training witness): the content is the n^−1/2 exponent, not a width
+- [x] Task 46 round 2 (`claims/rates.py`, `Proofs/Rates/`): usable constants by coupling the executed program to the
+  limit-scale one on the same Gaussian columns (RMS scale, linear recursion, no pivots): `used_once_init_rate` (every
+  matrix used once), `residual_init_rate` and `residual_init_window` (the executed residual MLP with its n×d0
+  embedding, window included), `mlp_init_rate_homogeneous` (exact recursion; homogeneity only), `first_layer_rate`,
+  window / embedding / measurability lemmas. The general constant explodes in the parameter-perturbation term of the
+  rate LLN (the integrand's Lipschitz constant compounds through products: ×10^25, 10^47, 10^68 per stage)
+- [x] `min_width` reports the least width over the proved certificates a program meets (`mlp_init_rate`,
+  `mlp_init_rate_homogeneous`, `first_layer_rate`, `residual_init_window`); relu chain 15/52/89/127, residual MLP
+  (branch L^-½) relu 624 (L = 4), 874 (L = 12) at F = 2, δ = 0.25; training coefficients `Undetermined`
+- Open: pre-norm residual (inverse-moment bound), attention at init (shared matrices across positions need a pivot
+  coupling; softmax reads width moments); log(1/δ) (Mathlib has no sub-exponential Bernstein); degenerate reused pivots
+  with a rate; relu training rate (`KinksOK` alone gives n^-1/4: findings 2026-11-01; a margin condition restores
+  n^-1/2); a training-coefficient width (exact limit moments of the engine's training program)
 
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in

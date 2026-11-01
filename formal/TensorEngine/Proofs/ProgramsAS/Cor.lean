@@ -1,7 +1,7 @@
 /- Corollaries of the rate-ideal master theorem: NETSOR⊤+ with bad events in a rate ideal and almost surely
    (`netsor_moment_master_rate`), the general NETSOR⊤ master theorem almost surely at rate n⁻²
    (`netsor_general_master_as`), and one SGD step / T SGD steps of an MLP with rate n⁻² and a.s. (`netsor_mlp_sgd_step_rate`,
-   `netsor_mlp_t_steps_rate`), stated as the generated claims. Rate n⁻² gives complete convergence (`invSq_summable`),
+   `netsor_mlp_t_steps_as`), stated as the generated claims. Rate n⁻² gives complete convergence (`invSq_summable`),
    hence a.s. under every coupling of the widths (`ae_tendsto_of_summable`). -/
 import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
@@ -97,7 +97,7 @@ theorem netsor_mlp_sgd_step_rate : TensorEngine.netsor_mlp_sgd_step_rate_identit
     (h1 f L p hf) P W hW hlaw, ae_all_tendsto_of_invSq (K := 7) (μ := fun n => Programs.matsLaw 5 n) h2 P W hW hlaw⟩⟩
 
 /-- **T μP SGD steps of an MLP, rate n⁻² and almost surely.** -/
-theorem netsor_mlp_t_steps_rate : TensorEngine.netsor_mlp_t_steps_rate_identity := by
+theorem netsor_mlp_t_steps_as : TensorEngine.netsor_mlp_t_steps_as_identity := by
   intro act dact dl η T ha hd hl hη hinj hdact hdact2 hdl hbd
   have hφ := jointPL_tPhi (η := η) (T := T) ha hd hl
   have hψ := jointPL_tPsi (η := η) (T := T) ha hd hl

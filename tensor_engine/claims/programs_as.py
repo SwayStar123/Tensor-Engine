@@ -366,8 +366,8 @@ NETSOR_MLP_SGD_STEP_RATE = Claim(
 """,
 )
 
-NETSOR_MLP_T_STEPS_RATE = Claim(
-    name="netsor_mlp_t_steps_rate",
+NETSOR_MLP_T_STEPS_AS = Claim(
+    name="netsor_mlp_t_steps_as",
     used_by=("the engine's SGD μP exponents give a deterministic O(1) limit, a.s., of T SGD steps of an MLP (the "
              "outputs f_0, ..., f_T along training): strengthens `netsor_mlp_t_steps`"),
     statement=("The T-step program and hypotheses of `netsor_mlp_t_steps` (act, act', ℓ' Lipschitz; act injective "
@@ -403,7 +403,7 @@ NETSOR_MLP_T_STEPS_EXECUTED_AS = Claim(
                "read from blocks 0, 1, 2, U's unused second column from block 3) give the same bad-event "
                "probabilities (`matsLaw_map_blockNetworkD`, `tState_eq_sgdRun`); at every width the output is the "
                "program moment f_t (`netsor_mlp_t_steps_executed` (1)), so the bad events are those of "
-               "`netsor_mlp_t_steps_rate`. Incomparable with `netsor_mlp_t_steps_executed_free_as`: that one needs "
+               "`netsor_mlp_t_steps_as`. Incomparable with `netsor_mlp_t_steps_executed_free_as`: that one needs "
                "act' bounded, this one act bounded injective, act' ≠ 0, ℓ' ≠ 0."),
     terms=(),
     lean_identity=f"""
@@ -480,7 +480,7 @@ NETSOR_MLP_T_STEPS_FREE_AS = Claim(
     name="netsor_mlp_t_steps_free_as",
     used_by=("the engine's SGD μP exponents give a deterministic O(1) limit, a.s., of T SGD steps of an MLP (the "
              "outputs f_0, ..., f_T along training) with no nondegeneracy assumption: strengthens "
-             "`netsor_mlp_t_steps_free` to O(n⁻²) and a.s., and extends `netsor_mlp_t_steps_rate` to the squared "
+             "`netsor_mlp_t_steps_free` to O(n⁻²) and a.s., and extends `netsor_mlp_t_steps_as` to the squared "
              "loss and the degenerate cases with act' bounded (degree-1 tests)"),
     statement=("The T-step program and hypotheses of `netsor_mlp_t_steps_free` (act, act' and ℓ' Lipschitz, act' "
                "bounded). " + _FREE_NEW + "Also not assumed: act injective and bounded, act' never 0 and not "
@@ -641,7 +641,7 @@ BLOCK_MASTER_RATE = Claim(
 
 CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_MOMENT_MASTER_RATE,
                              NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_MLP_SGD_STEP_RATE,
-                             NETSOR_MLP_T_STEPS_RATE, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
+                             NETSOR_MLP_T_STEPS_AS, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
                              NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,
                              NETSOR_MLP_TANH_LOGISTIC_AS, NETSOR_MLP_STEP_EXECUTED_FREE_AS,
                              RANK_STABILITY_WITNESS, BLOCK_MASTER_RATE)

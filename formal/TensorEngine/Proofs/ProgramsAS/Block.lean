@@ -71,7 +71,7 @@ theorem block_events_I (hI : RateIdeal I) (hPL : Blocks.BlockPL S) (K : ℕ)
       simp only [Function.comp]
       rw [hmom, Blocks.restrictW_extW]
     rw [e]
-    exact (Blocks.measurable_momF' (Blocks.jointMeas_of_jointPL hψ) (b * (D * D))).comp
+    exact (Programs.GenX.measurable_momF hψ (b * (D * D))).comp
       ((Programs.GenX.measurable_gvarsTM (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) hX (n := m)
         (K * (D * D))).comp (Blocks.measurable_extW S))
 

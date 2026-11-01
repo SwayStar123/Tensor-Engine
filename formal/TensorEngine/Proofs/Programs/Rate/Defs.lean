@@ -9,7 +9,8 @@
    uses (eventual domination of a probability sequence, sums) and containing the iid fourth-moment LLN rate C/(n+1)².
    The in-probability proof of the NETSOR⊤+ master theorem is the instance `ProbRate` (→ 0) of the rate-ideal proof;
    the others are `SummableRate` (complete convergence: a.s. under every coupling of the widths, and under Yang's
-   product coupling equivalent to a.s.) and `InvSqRate` (O(n⁻²)). -/
+   product coupling equivalent to a.s.), `InvSqRate` (O(n⁻²)) and `InvRate` (O(n⁻¹), the Chebyshev rate of the
+   explicit-constant `RatesGen.CvR`). -/
 import Mathlib.Topology.Instances.ENNReal.Lemmas
 
 open Filter Topology
@@ -35,5 +36,8 @@ def SummableRate (a : ℕ → ℝ≥0∞) : Prop := ∑' n, a n ≠ ∞
 
 /-- Rate n⁻². -/
 def InvSqRate (a : ℕ → ℝ≥0∞) : Prop := ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n : ℕ, 1 ≤ n → a n ≤ C / (n : ℝ≥0∞) ^ 2
+
+/-- Rate n⁻¹. -/
+def InvRate (a : ℕ → ℝ≥0∞) : Prop := ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n : ℕ, 1 ≤ n → a n ≤ C / (n : ℝ≥0∞)
 
 end TensorEngine.Rate

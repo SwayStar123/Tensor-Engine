@@ -374,17 +374,29 @@ lemma pg_star_own_inv {K k m : ℕ} (hkm : k < m) (hl : usedLater mat K k) :
   simp [newRowStar, hl]
 
 /-- The limit parameters of the earlier stages, read at stage u, are the stage-u Cholesky quantities. -/
-lemma pg_star_chol (hφ : JointPL φ) {K u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
+lemma pg_star_chol_of_cont {K u s t : ℕ} (hGC : GramCont mat tr σ φ ψ K u) (hs : s < u) (ht : t ≤ s) :
     pg (thetaStarG mat tr σ φ ψ K u) 0 s t
       = cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s t :=
   (pg_star_own_chol mat tr σ ψ hs ht).trans
-    (cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage mat tr σ hφ hs.le hc hd).symm) t)
+    (cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage_of_cont mat tr σ hGC hs.le hc hd).symm) t)
+
+lemma pg_star_chol (hφ : JointPL φ) {K u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
+    pg (thetaStarG mat tr σ φ ψ K u) 0 s t
+      = cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s t :=
+  pg_star_chol_of_cont mat tr σ ψ (gramCont_of_jointPL mat tr σ hφ) hs ht
+
+lemma pg_star_inv_of_cont {K u s : ℕ} (hGC : GramCont mat tr σ φ ψ K u) (hs : s < u) (hu : u < K)
+    (hm : mat u = mat s) :
+    pg (thetaStarG mat tr σ φ ψ K u) 3 s s
+      = (cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s s)⁻¹ :=
+  (pg_star_own_inv mat tr σ ψ hs ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩).trans
+    (congrArg _ (cholRec_congr (cls mat tr) s
+      (fun c d hc hd => (gramGM_stage_of_cont mat tr σ hGC hs.le hc hd).symm) s))
 
 lemma pg_star_inv (hφ : JointPL φ) {K u s : ℕ} (hs : s < u) (hu : u < K) (hm : mat u = mat s) :
     pg (thetaStarG mat tr σ φ ψ K u) 3 s s
       = (cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s s)⁻¹ :=
-  (pg_star_own_inv mat tr σ ψ hs ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩).trans
-    (congrArg _ (cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage mat tr σ hφ hs.le hc hd).symm) s))
+  pg_star_inv_of_cont mat tr σ ψ (gramCont_of_jointPL mat tr σ hφ) hs hu hm
 
 /-- **Gram-Schmidt in L².** If the limit pivots of the earlier uses of u's class are nonzero (u < K), the limit
     pivot of u is the L² norm of its Gram-Schmidt residual: L*_uu² = E res_u(ξ)². -/

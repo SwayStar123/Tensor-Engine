@@ -69,6 +69,7 @@ from . import programs_as
 from . import universality
 from . import adam_net, transformer_adam
 from . import depth_ray
+from . import rates_general
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -138,6 +139,7 @@ from .universality import *  # noqa: F401,F403
 from .adam_net import *  # noqa: F401,F403
 from .transformer_adam import *  # noqa: F401,F403
 from .depth_ray import *  # noqa: F401,F403
+from .rates_general import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -150,7 +152,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
                              blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
                              net_law, lora_onset, lipschitz, no_rank, programs_as, universality, adam_net,
-                             transformer_adam, depth_ray)}
+                             transformer_adam, depth_ray, rates_general)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
