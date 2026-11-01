@@ -3,7 +3,6 @@
 import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import TensorEngine.Proofs.RuleCheck.SweepConv
 import TensorEngine.Proofs.RuleCheck.LangSound
-import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Proofs.RuleCheck.WitnessGrown
 open MeasureTheory
 

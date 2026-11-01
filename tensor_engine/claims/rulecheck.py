@@ -18,7 +18,6 @@ AREA = "RuleCheck"
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
                                  "TensorEngine.Proofs.RuleCheck.SweepConv", "TensorEngine.Proofs.RuleCheck.LangSound",
-                                 "TensorEngine.Proofs.RuleCheck.SweepHyp",
                                  "TensorEngine.Proofs.RuleCheck.WitnessGrown")
 LEAN_OPENS = ("MeasureTheory",)
 AXIOM_IMPORTS = ("TensorEngine.Generated.RuleCheckHomogeneity",)
