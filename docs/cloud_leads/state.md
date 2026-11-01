@@ -54,7 +54,7 @@ every line as predicted).
 | #77 | 54 | block depth 2, round 3: sound; α = 1 has a Θ(1) relative gap at an explicit point; α = ½ is absolute O(L^-½) | moonshots lead: 4 framing fixes + symmetric α = ½ round (stacked); after train 6; symmetric α = ½ round on `cl-bd2-sym` running in the cloud (`task54-round4-sym`) |
 | #78 | 56 | VarDim, commensurate Master Theorem (ρ on transposes, moment feedback, Ż = d·X, SiLU universality witnesses) | re-review passed (6c1d2e26); two nits to the moonshots lead; lands after train 6 (base `cl-tp-universal`) |
 | #79 | 56/P3 | VarDim real ratios: Cauchy-route convergence for Lipschitz moment-free programs (reviewed) | cloud bridge to #78's commensurate theorem running (`task56-p3-bridge`) |
-| #80 | 57/P1 | uniform-in-time: order-one theorem closed and reviewed (|y| ≤ 1, η ≤ 2⁻⁹⁶⁰, executed tanh net, all t; init event bites for n > 2⁶⁴) | cleanup + certified feature motion running; then a cloud round (Final.lean, wiring) |
+| #80 | 57/P1 | uniform-in-time: small-target and order-one all-time theorems + certified first-step feature learning (reviewed) | cloud round running (`task57-cloud-round`): Final.lean, fresh build, claims wiring |
 
 Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
