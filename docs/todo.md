@@ -367,10 +367,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           residual's near-identity row bounds the action by the incoming stream change, which the LP holds only as an
           upper bound: the row binds exactly in the evaluation pass, not in the LP. Validation
           only: the cross-layer coherence of grown-map propagation on a small trained pretrained-block or mHC replica.
-          Cost: a derivation takes ~1.5x master's time (deepseek_v41 smoke 226-231 s vs 148 s, near
-          `test_gpu_experiment_smoke`'s 240 s guard): the fourth channel and one more stream-lowering round in `_solve`.
-          Of a deep transformer's `rules.delta` calls only ~half are distinct within a context: a per-context memo
-          that replays emits / requirements would cut ~15-20%.
+          Cost: the fourth channel and one more stream-lowering round in `_solve` (runtime: item 12).
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **O(1) constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). The experiment's answer: **no step-1 criterion explains the sweep's per-group constants**; the
@@ -596,6 +593,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - copy onset: the onset analysis (`copies.onset`, `Transform.copy_power`) was removed until a derived result
         consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
         init-scale closure); unify `onset._copies` with `copies.flows`;
+      - `copies.flows` raises a bare `KeyError` on the per-copy weight (`W_down`) of a branch applied per stream on
+        an expanded residual stream (task 36's hand-built graphs; same on master): report it or derive it;
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
         row sums and a small eps: execute an iteration schedule growing logarithmically in the axes, state or derive its
         `C rho^K` contraction law, and retain both constants before using the residual scale in copy backpropagation;
@@ -695,9 +694,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        shuffled-alignment null for Adam, but Muon's boundary contrast needs a larger calibration or widths
        (findings 2026-10-22). (f) A built share whose fixed point jumps inside the cone is read per axis
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
-       n = L) instead. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
-       on this branch before the share-state reuse; an Adam profile put 61 s in propagation sweeps (delta-term
-       construction). Post-change timings are not measured (the cloud profiling runs timed out).
+       n = L) instead. (g) Runtime: DeepSeek-V4 `derive_for` 104-134 s per optimizer (task 36; was 297-376 s); what remains is item 12.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect
@@ -952,9 +949,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
-    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a cloud pool task. Lean incremental
-    cost: a `delta` edit rebuilds 84 modules; `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs.
+12. **Test runtime follow-up.** `derive_for` is 2.5-3x faster (task 36: frontier replicas 0.8-2.5 min); `--shard I/N`
+    splits the suite over machines. Open: the HiGHS solves of
+    `desiderata.split` / `certify` / `explore` (now most of a frontier derivation; no identical repeats left), and the TP limit's norm VJP under functorch
+    (`test_grouped_heads_limit[sgd]` 205 s vs 12 s for Adam). The rulecheck attribute-corpus file is the longest (~51
+    min, 4.0 GB): a ~17 min build, then six witness tests that each replay it; a child-process build would cut the
+    memory but needs subprocess coverage. Files above 2 GB that a test exists for: `test_release_train`,
+    `test_copy_sum`, `test_tp_limit`, `test_claims_blocks`. Lean fan-out (~230 proofs import the whole rule model) stays
+    parked; a `delta` edit rebuilds 84 modules (`Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` are hubs).
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.

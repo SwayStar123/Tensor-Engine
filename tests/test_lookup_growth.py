@@ -2,7 +2,6 @@
 from dataclasses import replace
 
 import pytest
-import torch
 
 from tensor_engine import Law, Mono, derive_for, parameterize
 from tensor_engine.calculus import ADAM, MUON, SGD
@@ -75,10 +74,10 @@ def _off(checks, tol, expected=()):
     return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
 
 
+@pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     """Executed lookup slopes match the derivation; stored-matrix gradient RMS includes vocabulary sparsity."""
-    torch.set_num_threads(1)
     checks = conformance(lookup_mlp(positions=True), opt, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=3)
     assert measured(checks) == expected_quantities(lookup_mlp(positions=True))
@@ -89,12 +88,12 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     assert _off(checks, 0.15, expected={("param", "embed"), ("param", "pos_embed")}) == []
 
 
+@pytest.mark.usefixtures("one_thread")
 def test_conformance_sees_the_dense_reading(monkeypatch):
     """The check can fire: reading the lookup as a dense sum over its fan-in (the old rule) puts the embedding's forward
     scale n^-1/2 off the engine's, in the executed network."""
     from tensor_engine.rulelang import vocabulary
     from tensor_engine.primitives import linear
-    torch.set_num_threads(1)
     monkeypatch.setattr(linear, "_selects", lambda op: False)              # the executor's init
     monkeypatch.setitem(vocabulary.FLAGS, "selects", lambda env: False)      # the rules' fan-in
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4, seeds=3)

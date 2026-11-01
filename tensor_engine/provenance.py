@@ -39,6 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
+from . import rule_memo
 from .assumptions import BroadcastMean, Propagation, Structure
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param, Tensor, along_scale
@@ -410,6 +411,7 @@ def built_parts(d) -> list[BuiltPart]:
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
     settled = ctx.settled
+    swept = {}      # scaled scales -> the sweep's settledness, changes and logs (its other inputs are this call's)
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -434,12 +436,19 @@ def built_parts(d) -> list[BuiltPart]:
                              if o.param is graph.params[name] and through[o.output] is not None
                              and grad[o.output] is not None)
             scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
-        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, a, factors)
+        key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
+        if key in swept:
+            swept[key][2].replay()
+        else:
+            (built_ctx, _, built_change, _), logs = rule_memo.recorded(
+                lambda: solve._sweep(graph, scaled, a, factors, like=ctx))
+            swept[key] = built_ctx.settled, built_change, logs
+        built_settled, built_change, _ = swept[key]
         built = _size(built_change[x])
         forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
-                               settled and ctx.settled and built_ctx.settled and forward_settled))
+                               settled and ctx.settled and built_settled and forward_settled))
     return parts
 
 
@@ -462,15 +471,15 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
         if all(m is None for m in change[v.inputs[0]].values()):
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
-        local = solve._EvalContext(graph, a, factors)
-        terms = solve._delta_terms(v, [fwd[t] for t in v.inputs], change, random, random, local)
+        local = solve._EvalContext(graph, a, factors, like=ctx)
+        terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in v.inputs], change, random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:
             injected[v.output] = size
     if not injected:
         return None, True
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected)
+    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
     return _size(via_forward[use.inputs[0]]), swept.settled
 
 

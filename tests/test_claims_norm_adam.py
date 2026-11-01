@@ -27,6 +27,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import (BETAS, EPS0, ETA, adam_hist, check_limit, groups, mc_limit, outer_avg, outer_avg_T,
                             run_program)
+from .cached import copied
 
 D = torch.float64
 GAMMA, ETA_G, EPS_N, T = 1.3, 0.5, 0.2, 2
@@ -122,7 +123,7 @@ def _prog(normalise=True, eta_g=ETA_G, scale=_s):
     return mat, tr, (1.0,) * K, inputs, moments
 
 
-@functools.cache
+@copied
 def _gain_rule():
     """The engine's μP Adam rule for the RMSNorm gain of this network (pre-norm placement between W_in and W_h1)."""
     g = Graph()

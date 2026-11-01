@@ -5,7 +5,6 @@ fixed seeds); verdicts and numbers in docs/findings_log.md, 2026-10-29. Sections
 """
 import math
 from fractions import Fraction
-from functools import lru_cache
 
 import numpy as np
 import pytest
@@ -28,6 +27,7 @@ from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.validate import conformance
 from tests import references as ref
+from tests.cached import copied
 
 DT = torch.float64
 
@@ -44,12 +44,13 @@ def _rms(t: torch.Tensor) -> float:
     return float(t.pow(2).mean().sqrt())
 
 
-@lru_cache(maxsize=None)
-def _derived(make, optimizer, args: tuple = (), training: TrainingScale | None = None, **kw):
-    """(graph, derivation, rules) of ``make(*args)``; ``kw`` go to `derive_for`. Under a monkeypatched rule call
+@copied
+def _derived(make, optimizer, args: tuple = (), training: TrainingScale | None = None,
+             assumptions: Assumptions = Assumptions(), init_independent_of: tuple[str, ...] = ()):
+    """(graph, derivation, rules) of ``make(*args)``, a fresh copy per call. Under a monkeypatched rule call
     ``_derived.__wrapped__`` (the cache would return the unpatched derivation)."""
     graph = make(*args)
-    d = derive_for(graph, optimizer, **kw)
+    d = derive_for(graph, optimizer, assumptions, init_independent_of)
     return graph, d, parameterize(d, optimizer, training=training)
 
 
