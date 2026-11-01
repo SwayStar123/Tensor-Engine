@@ -20,5 +20,8 @@ from tests.rulecheck_differential_shared import (
     test_finite_rank_helper_attribute_read_fails_encoding_coverage,
     test_attribute_witness_search_restores_owner_attributes,
     test_lean_rule_model_equals_rules_py,
+    test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs,
+    test_supplemental_calls_are_built_independently,
+    test_serialization_caches_equal_fresh_formatting,
     isolated_attribute_corpora,
 )
