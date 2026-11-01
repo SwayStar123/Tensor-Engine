@@ -1,4 +1,7 @@
 # Done
+- **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
+  transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
+  `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
 - **Task 46: finite-width rates and the minimum width (2026-10-31/11-01; findings too).** Non-asymptotic NETSOR⊤+
   master theorem (`netsor_master_rate`, exponent-only constants) with the T-step SGD MLP rate and witnesses; usable
   constants by an executed-to-limit coupling: `used_once_init_rate`, `residual_init_window`,

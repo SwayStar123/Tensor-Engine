@@ -1,4 +1,4 @@
-"""Instance Lean theorem: the shipped Gaussian-init tanh MLP's SGD step is the Lean network `Programs.GenX`."""
+"""`tanh_one_step_lr_transfer`: the shipped Gaussian-init tanh MLP's SGD step matches a torch twin of `Programs.GenX`."""
 from fractions import Fraction
 
 import pytest

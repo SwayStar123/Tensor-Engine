@@ -249,7 +249,7 @@ Statement review (what each says; what it does not):
   hence quadratic loss growth; a measurable argmin selector exists and every selector → η* in probability.
   `test_learning_rate_transfer_instance.py` checks the engine's μP rules execute this network (not a Lean theorem
   about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): order-one targets (§2 interval certificate),
-  T ≥ 2 argmin-set transfer (§3; uniqueness fails), the rate.
+  T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2, unverified), the rate.
 - [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound
   on an initialization event whose probability tends to one (operator norm ≤ 8, readout mean square ≤ 2).
   `tExec_lipschitzOn_compact` covers every finite T, but its constant may depend on width and initialization.

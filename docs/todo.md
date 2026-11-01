@@ -1292,10 +1292,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
   fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
   unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one
-  targets (§2 interval certificate); T ≥ 2 argmin-set transfer (§3; uniqueness fails); the rate.
-  Zero-readout invariance refutes
-  graph-only exponent necessity; its engine bridge is tested. Adam needs optimizer-state continuity/tail
-  bounds; growing T needs uniform-in-T control of the recursion bounds.
+  targets (§2 interval certificate); T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2,
+  unverified); the rate. Zero-readout invariance refutes graph-only exponent necessity; its engine bridge is
+  tested. Adam needs optimizer-state continuity/tail bounds; growing T needs uniform-in-T control of the
+  recursion bounds.
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.
