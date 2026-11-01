@@ -533,7 +533,8 @@ def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
 def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     """Aitken's extrapolation of three successive damped iterates to their limit, per use and per axis: exact when the
     shares move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. A use whose
-    share is None or an envelope in any of the three, or does not move, keeps its latest value. None if nothing moves."""
+    share is None or an envelope in any of the three, or does not move, keeps its latest value. None if nothing
+    moves."""
     a, b, c = trail[-3:]
     uses = sorted({u for p in (a, b, c) for u, _ in p.shares})
     shares = []

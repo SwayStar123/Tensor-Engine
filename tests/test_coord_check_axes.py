@@ -727,9 +727,9 @@ def test_prediction_along_a_joint_ray_is_the_derivation_evaluated_on_that_ray(en
 
     branches = {"mid.*.attn.out_proj", "mid.*.ff.down_proj"}
     assert nonzero(("depth_mid",)) == {m: -1.0 for m in branches}
-    assert nonzero(("width_outer",)) == {m: -0.5 for m in branches}
+    assert nonzero(("width_outer",)) == {}          # the writers are bounded at merge's change, not its init
     assert nonzero(("depth_mid", "width_outer")) == {m: -1.0 for m in branches}
-    assert nonzero(("width_mid",)) == {} and nonzero(("width_outer", "width_mid")) == {m: -0.5 for m in branches}
+    assert nonzero(("width_mid",)) == {} and nonzero(("width_outer", "width_mid")) == {}
     outer = {"down.*.attn.out_proj", "down.*.ff.down_proj", "up.*.attn.out_proj", "up.*.ff.down_proj"}
     assert nonzero(("depth_outer",)) == {m: -1.0 for m in outer}
     assert nonzero(("depth_outer", "depth_mid")) == {m: -1.0 for m in outer | branches}

@@ -110,9 +110,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
-        raise ValueError(f"the derivation reads streams {', '.join(d.assumptions.grown_starts)} at their start's change, "
-                         "which a step growing with the gradient does not support (`solve._for`): derive it with "
-                         "derive_for(graph, optimizer)")
+        streams = ", ".join(d.assumptions.grown_starts)
+        raise ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
+                         "the gradient does not support (`solve._for`): derive it with derive_for(graph, optimizer)")
     rules = {}
     positions = d.graph.positions
     if training and positions.axes & (B + D).axes:
