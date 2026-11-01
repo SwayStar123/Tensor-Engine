@@ -7,6 +7,7 @@
    zero limit pivot forces a zero input at every width (act and act' are continuous, so an input vanishing a.e. in
    the limit vanishes identically). `NoRank.master_of_rewrite` then gives every degree for the original program. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Programs.NoRank.Opp
 import TensorEngine.Proofs.Programs.NoRank.RewriteMaster
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

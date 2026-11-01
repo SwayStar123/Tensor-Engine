@@ -7,6 +7,7 @@
    `jointPL_rewritePhi`), and bounded moments of P′ give those of P (`momBdd_of_rewrite`): a use whose pivot is
    zero only through the factor c can have a factored input with a positive pivot. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.NoRank.PLMoments
 
 open MeasureTheory ProbabilityTheory Filter Finset
