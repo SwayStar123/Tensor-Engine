@@ -56,7 +56,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import itertools
-from functools import reduce
+from functools import cache, reduce
 from math import gcd
 
 import highspy
@@ -545,6 +545,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     maximum): an alternative another alternative of the same desideratum implies (b <= a everywhere, so a <= 0 gives
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
+    implies = cache(_implies)        # desiderata share alternatives: the same pair is asked many times
     current = list(desiderata)
     steps = []
     position = 0
@@ -565,7 +566,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
                 seen.append(alternative)
                 index += 1
         for a in list(alternatives):
-            target = next((b for b in alternatives if b != a and _implies(a, b)), None)
+            target = next((b for b in alternatives if b != a and implies(a, b)), None)
             if target is not None:
                 replacement = replace(d, alternatives=tuple(x for x in alternatives if x != a))
                 steps.append(PruningStep("alternative", position, d, replacement, ((a, target),)))
@@ -582,9 +583,9 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     while position < len(current):
         d = current[position]
         witness = next((e for e in current if e is not d and
-                        all(any(_implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
+                        all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
         if witness is not None:
-            pairs = tuple((x, next(y for y in d.alternatives if _implies(x, y))) for x in witness.alternatives)
+            pairs = tuple((x, next(y for y in d.alternatives if implies(x, y))) for x in witness.alternatives)
             steps.append(PruningStep("desideratum", position, d, witness, pairs))
             del current[position]
         else:
