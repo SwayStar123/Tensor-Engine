@@ -13,8 +13,9 @@ theorem uniform_in_time (η y : ℝ) (hη : 0 < η) (hstep : η ≤ 1 / 784) (hy
     ∀ ε > 0, Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (𝓝 0) :=
-  uniform_in_time_of_fixed_time η y hη hstep hy fun t =>
-    tExec_out_limit_free tanh_lip D_lip D_bounds (loss_lip y) (η := η) (T := t) le_rfl
+  uniform_in_time_of_fixed_time η y hη hstep hy (by
+    intro t
+    exact tExec_out_limit_free tanh_lip D_lip D_bounds (loss_lip y) (η := η) (T := t) le_rfl)
 
 set_option exponentiation.threshold 2048 in
 /-- For 0 < η ≤ 2⁻⁹⁶⁰ and every |y| ≤ 1 (order-one targets), the executed output converges to `fixedLimit`
@@ -23,8 +24,9 @@ theorem uniform_in_time_order_one (η y : ℝ) (hη : 0 < η) (hstep : η ≤ (2
     ∀ ε > 0, Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (𝓝 0) :=
-  uniform_in_time_order_one_of_fixed_time η y hη hstep hy fun t =>
-    tExec_out_limit_free tanh_lip D_lip D_bounds (loss_lip y) (η := η) (T := t) le_rfl
+  uniform_in_time_order_one_of_fixed_time η y hη hstep hy (by
+    intro t
+    exact tExec_out_limit_free tanh_lip D_lip D_bounds (loss_lip y) (η := η) (T := t) le_rfl)
 
 end TensorEngine.UniformInTime.Tanh
 
