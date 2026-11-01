@@ -291,7 +291,7 @@ lemma energy_growth_bounds {c c0 : ℝ} (hc : c ^ 2 * L ≤ c0 ^ 2) {k : ℕ} (h
       have hkr : (k : ℝ) ≤ L := by exact_mod_cast hk
       nlinarith [mul_le_mul_of_nonneg_left hkr (sq_nonneg c)])
 
-/-- At every width, forward and backward energies stay within fixed nonzero multiples of their data energies. -/
+/-- Expected forward and backward energies lie between fixed multiples of their boundary energies. -/
 theorem gauss_init_stable (hn : 0 < n) {c c0 : ℝ} (hc : c ^ 2 * L ≤ c0 ^ 2)
     (u v : Vec n) {k : ℕ} (hk : k ≤ L) :
     (ms u ≤ ∫ Ws, ms (netX c (gaussA Ws) (gaussB Ws) u k) ∂matsLaw (2 * L) n) ∧

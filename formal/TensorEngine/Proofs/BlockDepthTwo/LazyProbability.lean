@@ -144,28 +144,30 @@ theorem probability_firstLazyRatio_le {c c0 a H ε : ℝ} (hn : 0 < n) (hL : 0 <
     (add_le_add (first_forward_lowerTail hn hL u hu0) hprob))
 
 /-- The Gaussian ratio describes a genuine Taylor denominator with high probability, rather than `0 / 0`. -/
-theorem probability_firstDerivative_zero_le {c0 a anet t : ℝ} (hn : 0 < n) (hL : 0 < L)
-    (hc0 : 0 < c0) (ha : a ≠ 0) (hnet : 0 < anet) (hnet2 : 2 * anet < 1) (ht : 0 ≤ t)
-    (hsmall : |c0 / (L : ℝ)| * (t / (1 - 2 * anet)) ^ 2 < 1)
-    (χ : (Idx (2 * L) n → ℝ) → ℝ) (u v : Vec n) (hu : 0 < Stab.ms u) (hv : 0 < nrm v)
-    (hχ : ∀ W, χ W ≠ 0) :
-    matsLaw (2 * L) n {W | firstDerivative (c0 / L) a χ u v W = 0}
+theorem probability_firstDerivative_zero_le {c a anet t : ℝ} (hn : 0 < n) (hL : 0 < L)
+    (hc : c ≠ 0) (ha : a ≠ 0) (hnet : 0 < anet) (hnet2 : 2 * anet < 1) (ht : 0 ≤ t)
+    (hsmall : |c| * (t / (1 - 2 * anet)) ^ 2 < 1)
+    (χ : (Idx (2 * L) n → ℝ) → ℝ) (u v : Vec n) (hu : 0 < Stab.ms u) (hv : 0 < nrm v) :
+    matsLaw (2 * L) n {W | firstDerivative c a χ u v W = 0}
       ≤ ENNReal.ofReal (2 * (L : ℝ) * ((1 + 2 / anet) ^ 2 * Real.exp (-(t ^ 2 / 2))) ^ n)
-        + ENNReal.ofReal (Real.exp (-(n : ℝ) / 8)) := by
+        + ENNReal.ofReal (Real.exp (-(n : ℝ) / 8)) + matsLaw (2 * L) n {W | χ W = 0} := by
   let R := t / (1 - 2 * anet)
   have hR : 0 ≤ R := div_nonneg ht (by linarith)
-  have hc : c0 / (L : ℝ) ≠ 0 := div_ne_zero hc0.ne' (Nat.cast_ne_zero.mpr hL.ne')
-  have hsub : {W | firstDerivative (c0 / L) a χ u v W = 0} ⊆
-      {W | ¬ ∀ k, Stab.OpNormLe (fun i j => DepthRay.wOf W k i j / Real.sqrt n) R} ∪
-        {W | 16 * Stab.ms (mv (gaussA W 0) u) ≤ Stab.ms u} := by
+  have hsub : {W | firstDerivative c a χ u v W = 0} ⊆
+      ({W | ¬ ∀ k, Stab.OpNormLe (fun i j => DepthRay.wOf W k i j / Real.sqrt n) R} ∪
+        {W | 16 * Stab.ms (mv (gaussA W 0) u) ≤ Stab.ms u}) ∪ {W | χ W = 0} := by
     intro W hzero
+    by_cases hχ : χ W = 0
+    · exact Or.inr hχ
+    apply Or.inl
     by_cases he : ∀ k, Stab.OpNormLe (fun i j => DepthRay.wOf W k i j / Real.sqrt n) R
     · by_cases hf : 16 * Stab.ms (mv (gaussA W 0) u) ≤ Stab.ms u
       · exact Or.inr hf
       · exact False.elim ((firstDerivative_ne_zero_on_event hR hc ha hsmall χ u v hu hv
-          (hχ W) he (not_le.mp hf).le) hzero)
+          hχ he (not_le.mp hf).le) hzero)
     · exact Or.inl he
-  refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add ?_ (first_forward_lowerTail hn hL u hu)))
+  refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add ?_ le_rfl))
+  refine (measure_union_le _ _).trans (add_le_add ?_ (first_forward_lowerTail hn hL u hu))
   simpa only [Nat.cast_mul, Nat.cast_ofNat] using DepthRay.event_compl_le (2 * L) n hnet hnet2 ht
 
 /-- A nonzero actual derivative also certifies the finite parameter map's nonlinearity required by CompleteP. -/

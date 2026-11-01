@@ -1,4 +1,4 @@
-/- A practical nonzero-rate Gaussian-network witness at the square-root depth scale. -/
+/- An absolute Gaussian-network bound at the square-root depth scale, without a relative-error guarantee. -/
 import TensorEngine.Proofs.BlockDepthTwo.HalfProbability
 import TensorEngine.Proofs.BlockDepthTwo.HalfRates
 import TensorEngine.Proofs.BlockDepthTwo.Witness
@@ -62,7 +62,7 @@ lemma half_witness_moment : Real.sqrt (Real.exp ((1 / 64 : ℝ) ^ 2)) ≤ 2 := b
   have h : Real.exp ((1 / 64 : ℝ) ^ 2) ≤ Real.exp 1 := Real.exp_le_exp.mpr (by norm_num)
   nlinarith [Real.exp_one_lt_three]
 
-/-- At width and depth 1024, rate-one coordinate SGD on the linear loss has a useful finite error guarantee. -/
+/-- An absolute output-error bound at width and depth 1024; the threshold need not resolve the step effect. -/
 theorem half_actualSGD_gaussian_network_witness :
     matsLaw (2 * 1024) 1024 {W | (1 / 10 : ℝ) ≤
       halfLossSGDGap (1 / 64) 1 id (fun _ => 1) (fun _ => 1) W} ≤ ENNReal.ofReal (1 / 100) := by

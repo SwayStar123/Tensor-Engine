@@ -6,13 +6,33 @@ import TensorEngine.Proofs.BlockDepthTwo
 import TensorEngine.Proofs.BlockDepthTwo.HalfWitness
 import TensorEngine.Proofs.BlockDepthTwo.GenXBridge
 import TensorEngine.Proofs.BlockDepthTwo.HalfJoint
+import TensorEngine.Proofs.BlockDepthTwo.OneTwoStepLazy
+import TensorEngine.Proofs.BlockDepthTwo.RelativeWitness
+import TensorEngine.Proofs.BlockDepthTwo.TwoStepSeparation
 
 namespace TensorEngine
 
+#print axioms block_depth_two_half_second_sgd_identity_holds
+#print axioms block_depth_two_one_second_sgd_identity_holds
+#print axioms block_depth_two_learned_mean_identity_holds
 #print axioms block_depth_two_half_sgd_identity_holds
 #print axioms block_depth_two_sgd_joint_identity_holds
 #print axioms block_depth_two_init_energy_identity_holds
 #print axioms block_depth_two_correlation_identity_holds
+#print axioms BlockDepthTwo.half_secondSGD_probability_joint
+#print axioms BlockDepthTwo.half_secondSGD_probability_le
+#print axioms BlockDepthTwo.one_secondSGD_gaussian_nonvanishing
+#print axioms BlockDepthTwo.one_secondSGD_relative_gaussian_theta
+#print axioms BlockDepthTwo.secondSGD_depth_scale_separation
+#print axioms BlockDepthTwo.one_secondSGD_local_gaussian_nonvanishing
+#print axioms BlockDepthTwo.gauss_corr_mean
+#print axioms BlockDepthTwo.gauss_sgd_corr_mean
+#print axioms BlockDepthTwo.gauss_sgd_corr_mean_witness_bound
+#print axioms BlockDepthTwo.gauss_sgd_corr_mean_negative_quartic_ray
+#print axioms BlockDepthTwo.gauss_sgd_corr_mean_theta_one_quartic_ray
+#print axioms BlockDepthTwo.gaussian_firstBlock_relative_witness
+#print axioms BlockDepthTwo.firstBlock_lazy_joint_ray
+#print axioms BlockDepthTwo.secondSGDLinear_hasDerivAt
 #print axioms BlockDepthTwo.half_actualSGD_probability_le
 #print axioms BlockDepthTwo.half_actualSGD_probability_equal_ray
 #print axioms BlockDepthTwo.half_actualSGD_probability_joint

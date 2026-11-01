@@ -1,6 +1,6 @@
-"""Two-matrix identity blocks: engine rates and the exact one-step SGD interaction.
+"""Two-matrix identity blocks: engine rates and executed SGD interactions.
 
-The engine's non-lazy scale verdict at alpha = 1 does not prove a lower bound on the Taylor remainder.
+Initialization width cancellation is shared across depth exponents; step two recomputes every signal.
 """
 from fractions import Fraction
 from functools import lru_cache
@@ -159,6 +159,86 @@ def test_executed_stack_sgd_product_keeps_the_forward_backward_pairing(alpha, se
         torch.testing.assert_close(hidden_output - tangent_output,
             _linear(propagated_products, params[-1], factors[-1]).squeeze(), rtol=1e-10, atol=1e-13)
     torch.testing.assert_close(outputs[0], outputs[1], rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("alpha", ALPHAS)
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_two_executed_steps_recompute_pairings_and_propagate_products(alpha, seed):
+    """Autograd checks the learned-pairing decomposition and the actual second-step output telescope."""
+    _, derivation = _engine(alpha, frozen_boundaries=True)
+    n, depth, eta0, c0 = 9, 4, 0.21, 0.7
+    rate = eta0 * parameterize(derivation, SGD)["W1"].lr.value({"width": n, "depth": depth})
+    c = c0 * depth ** -float(alpha)
+    rng = torch.Generator().manual_seed(seed)
+    weights = [(torch.randn(n, n, generator=rng, dtype=DT) / math.sqrt(n)).requires_grad_()
+               for _ in range(2 * depth)]
+    boundary = torch.ones(n, dtype=DT)
+
+    def forward(matrices):
+        x, states = boundary, [boundary]
+        for layer in range(depth):
+            x = torch_ops.residual(x, _linear(_linear(x, matrices[2 * layer]), matrices[2 * layer + 1]), c)
+            states.append(x)
+        return _linear(x, boundary.unsqueeze(0), 1 / n).squeeze(), states
+
+    def pairing(A, B, x, d):
+        return (_linear(x, A) * _linear(d, B.T)).mean()
+
+    previous = None
+    for step in range(2):
+        output, states = forward(weights)
+        adjoints = [n * d.detach() for d in torch.autograd.grad(output, states[1:], retain_graph=True)]
+        loss = torch.nn.functional.softplus(-output)
+        slope, *gradients = torch.autograd.grad(loss, [output, *weights])
+        updates = [-rate * grad for grad in gradients]
+        updated = [weight + update for weight, update in zip(weights, updates)]
+        if previous is not None:
+            old_weights, old_states, old_adjoints, old_slope = previous
+            s = rate * c * old_slope
+            for layer in range(depth):
+                A, B = old_weights[2 * layer:2 * layer + 2]
+                A1, B1 = weights[2 * layer:2 * layer + 2]
+                x, d = old_states[layer], old_adjoints[layer]
+                dx, dd = states[layer] - x, adjoints[layer] - d
+                mass = x.square().mean() * _linear(d, B.T).square().mean()
+                mass += _linear(x, A).square().mean() * d.square().mean()
+                frozen = (1 + s.square() * x.square().mean() * d.square().mean()) * pairing(A, B, x, d) - s * mass
+                correction = pairing(A1, B1, dx, d) + pairing(A1, B1, x, dd) + pairing(A1, B1, dx, dd)
+                torch.testing.assert_close(pairing(A1, B1, states[layer], adjoints[layer]),
+                                           frozen + correction, rtol=1e-11, atol=1e-13)
+        tangent, tangent_inputs = boundary, []
+        first_order = torch.zeros((), dtype=DT)
+        for layer in range(depth):
+            A, B = weights[2 * layer:2 * layer + 2]
+            dA, dB = updates[2 * layer:2 * layer + 2]
+            x, d = states[layer], adjoints[layer]
+            mass = x.square().mean() * _linear(d, B.T).square().mean()
+            mass += _linear(x, A).square().mean() * d.square().mean()
+            first_order = first_order - rate * c ** 2 * slope * mass
+            torch.testing.assert_close(dA, -rate * c * slope * torch.outer(_linear(d, B.T), x) / n,
+                                       rtol=1e-11, atol=1e-13)
+            torch.testing.assert_close(dB, -rate * c * slope * torch.outer(d, _linear(x, A)) / n,
+                                       rtol=1e-11, atol=1e-13)
+            tangent_inputs.append(tangent)
+            branch = (_linear(_linear(tangent, A), B) + _linear(_linear(tangent, dA), B)
+                      + _linear(_linear(tangent, A), dB))
+            tangent = torch_ops.residual(tangent, branch, c)
+        path_t = torch.zeros((), dtype=DT, requires_grad=True)
+        path_output = forward([w.detach() + path_t * dw.detach() for w, dw in zip(weights, updates)])[0]
+        path_derivative, = torch.autograd.grad(path_output, path_t)
+        torch.testing.assert_close(path_derivative, first_order, rtol=1e-11, atol=1e-13)
+        propagated = torch.zeros_like(boundary)
+        for layer, tangent_input in enumerate(tangent_inputs):
+            remainder = c * _linear(_linear(tangent_input, updates[2 * layer]), updates[2 * layer + 1])
+            for later in range(layer + 1, depth):
+                remainder = torch_ops.residual(remainder,
+                    _linear(_linear(remainder, updated[2 * later]), updated[2 * later + 1]), c)
+            propagated = propagated + remainder
+        trained_output, trained_states = forward(updated)
+        torch.testing.assert_close(trained_states[-1] - tangent, propagated, rtol=1e-10, atol=1e-13)
+        torch.testing.assert_close(trained_output - tangent.mean(), propagated.mean(), rtol=1e-10, atol=1e-13)
+        previous = ([w.detach() for w in weights], [x.detach() for x in states], adjoints, slope.detach())
+        weights = [w.detach().requires_grad_() for w in updated]
 
 
 @pytest.mark.parametrize("alpha", ALPHAS)

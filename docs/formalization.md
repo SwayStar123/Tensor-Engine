@@ -1205,32 +1205,33 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).
 
 ## L4 — task 54: two-matrix identity residual blocks (`claims/block_depth_two.py`)
-- Proved in Lean: at α = ½, one hidden-matrix SGD step (lr η, residual c₀/√L) has output difference → 0 in probability
-  from its blockwise linearization (`half_actualSGD_probability_joint`) on growing rays with Lqⁿ → 0 and
-  L²(5e⁻⁴)ⁿ → 0; n = L is included. The finite bound is two explicit
-  Gaussian tail terms plus C/(ε√(nL)) (`half_actualSGD_probability_le`); initial interval control and propagation through
-  both updated stacks are derived, not assumed. The same Gaussian, boundary and loss assumptions below apply.
-- Proved in Lean: at α = 1, the output difference between one **hidden-matrix-only**, derivative-defined SGD step
-  (lr ηL, residual c₀/L) and its blockwise linearization tends to zero on joint rays with Lqⁿ → 0
-  (`BlockDepthTwo.actualSGD_probability_tendsto`; n = L included). Gaussian hidden matrices; fixed deterministic
-  input/readout of bounded RMS; differentiable scalar loss with bounded derivative. This does not assert that either
-  output separately converges. `netX_eq_GenX` / `trained_eq_GenX` identify their forward execution, not a TP training limit.
-- Proved in Lean: the first block's CompleteP Taylor ratio tends to zero with a nonzero denominator with probability
-  tending to one (`firstBlock_lazy_joint`); nonzero derivative implies the finite parameter-pair map is non-affine.
-  `linear_loss_first_block_lazy` instantiates n = L = N+1, nonzero rates and unit boundaries. Thus task 54's proposed
-  universal first-step SGD non-laziness at α = 1 is false. This does not refute CompleteP's AdamW/SignGD claims or later-time
-  learning: `papers/completep.md` §§5–6 use an N=1 Taylor argument; `papers/tp6.md` §5.4 gives a block-depth-two argument,
-  not a joint-ray theorem. Blockwise linearization retains interactions between different blocks.
-- Proved in Lean: initialization forward/backward expected energies are exactly (1+c²)ᵏ times their boundary energies;
-  uniformly bounded above and below by those energies and exp(c₀²) times them for α ≥ ½ (`gauss_init_stable_ray`).
-  The local pairing has exact second moment ms(u)ms(v)(1+c²)^(L−1)/n (`gauss_corr_sq`). These are expectation statements,
-  not trained-time Θ bounds. Practical witnesses give P(output gap ≥ 0.1) ≤ 0.01 for both α at n = L = 1024, c₀ = 1/64,
-  η = 1, linear loss (`actualSGD_gaussian_network_witness`, `half_actualSGD_gaussian_network_witness`). Frozen boundaries preserve the hidden engine rates
-  (`tests/test_claims_block_depth_two.py`); no engine rule was changed.
-- Open: trained forward/backward Θ(1) and Θ(1) output movement (first gap: a uniform positive response-energy lower
-  bound through the trained prefixes/suffixes); T ≥ 2 (the local matrices are no longer independent of their signals);
-  non-identity homogeneous activations (the activation remainder); optimal-hyperparameter transfer (a uniform limiting
-  loss surface and nondegenerate optimum). TP6's shift/shape discussion is not such a theorem.
+- Initialization decorrelation (`gauss_corr_mean`, `gauss_corr_sq`) gives E[corr]=0 and
+  E[corr²]=ms(u)ms(v)(1+c²)^(L−1)/n for every residual coefficient. Under c²L≤c₀² it is O(1/n);
+  learning-rate prefactors remain explicit. T = 1 does not select α. `firstBlock_lazy_joint_ray` and
+  `linear_loss_first_block_lazy` give vanishing first-block initialization `def:lazy` ratios for every α∈[½,1]
+  at engine rates under their bounded-χ and joint-ray hypotheses. Nonvanishing χ is required only with
+  probability →1. Thus `def:lazy` at initialization fails for every engine α, not just α=1.
+- Proved in Lean: `secondSGD_depth_scale_separation` compares the SAME Gaussian n=L⁴ model, unit data, linear loss,
+  c₀=2⁻³⁶ and base learning rate 2³⁶. After two actual coordinate-gradient steps, α=½ has full blockwise gap→0;
+  at α=1, gap/|true global first-order term| lies between 1/13107200 and 2²⁴/3 with probability →1, and the
+  denominator is ≥3/2⁴³. The α=½ theorem also covers general bounded-slope differentiable losses and joint rays
+  (`half_secondSGD_probability_joint`); trained bounds follow from initialization, without fresh independence.
+- At α=1, `one_secondSGD_local_gaussian_nonvanishing` proves every block pair's actual local derivative nonzero and
+  Taylor ratio≥1/204800 with probability →1 on n=L² at the same constants. These are asymptotic existence results
+  with conservative small residual/large learning-rate bases and width bounds, not practical finite-size guarantees.
+- `gauss_sgd_corr_mean`, for fixed linear loss χz and a=ηc, gives the actual learned mean as
+  −2aχ ms(u)ms(v)(1+c²)^(L−1) plus the expected three changed-prefix/adjoint correction terms.
+  `gauss_sgd_corr_mean_negative_quartic_ray` bounds the recomputed mean by −1/128 uniformly over layers
+  eventually on n=L⁴; its magnitude is eventually ≤6401. Explicit polynomial moments and Gaussian
+  tails control rare large matrices. No posttraining independence or integrability rate is assumed.
+- `gaussian_firstBlock_relative_witness`: n=L=1024, c₀=1/128, base rate1, linear loss and unit data; with ≥99%
+  probability, the first-block-only |derivative|≥2⁻³⁰ and |remainder|<10% of it. Other blocks stay fixed. The old
+  absolute 0.1 bounds are not relative-error witnesses. `actualSGD_eq_trained` and GenX bridges identify execution;
+  the blockwise comparator retains cross-block interactions, unlike the global Taylor expansion.
+- Open: broader α=1 base constants/losses and efficient finite-width bounds; the sharp α=½ learned-mean rate;
+  T≥3, trained Θ stability, nonlinear activation remainders, and uniform loss-surface/optimum control for transfer.
+  Initialization energy stability remains an expectation statement. Attribution: `papers/completep.md` §§5–6;
+  `papers/tp6.md` §5.4 is an informal block-depth argument.
 
 ## L4 — task 45 (2026-10-31): the joint width–depth ray (`claims/depth_ray.py`; `Proofs/DepthRay/*.lean`)
 End goal: for the pre-norm stack under SGD and Adam at the engine's exponents, n, L → ∞ jointly, the T-step trajectory

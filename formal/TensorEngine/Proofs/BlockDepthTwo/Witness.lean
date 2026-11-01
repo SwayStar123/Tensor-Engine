@@ -1,4 +1,4 @@
-/- A nonzero-rate instance whose full Gaussian-network probability bound is useful at width 1024. -/
+/- An absolute Gaussian-network error bound; it does not certify error relative to the step effect. -/
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.BlockDepthTwo.LazyJoint
 
@@ -46,7 +46,7 @@ lemma witness_q : (81 : ℝ) * Real.exp (-8) ≤ 1 / 2 := by
 lemma ones_nrm {n : ℕ} (hn : 0 < n) : nrm (fun _ : Fin n => (1 : ℝ)) = 1 := by
   simp [nrm, Stab.ms, Nat.cast_ne_zero.2 hn.ne']
 
-/-- Genuine Gaussian hidden matrices, nonzero SGD rate, and a practical nontrivial error guarantee. -/
+/-- An absolute threshold bound for Gaussian hidden matrices and a nonzero SGD rate. -/
 theorem gaussian_network_witness :
     matsLaw (2 * 1024) 1024 {W | (1 / 10 : ℝ) ≤
       outputGap ((1 / 64) / 1024) (1 / 64) (fun _ => 1)
@@ -104,12 +104,15 @@ theorem actualSGD_gaussian_network_witness :
   simp_rw [he]
   exact gaussian_network_witness
 
-/-- A growing, Gaussian, nonzero-rate instance: the first block's true Taylor ratio tends to zero. -/
-theorem linear_loss_first_block_lazy (ε : ℝ) (hε : 0 < ε) :
+/-- Every engine depth ray has a growing Gaussian witness with vanishing genuine Taylor ratio. -/
+theorem linear_loss_first_block_lazy (α : ℝ) (hα : 1 / 2 ≤ α) (hα1 : α ≤ 1)
+    (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun N : ℕ => matsLaw (2 * (N + 1)) (N + 1)
-      {W | firstDerivative ((1 / 64) / (N + 1)) (1 / 64) (fun _ => 1)
+      {W | firstDerivative ((1 / 64) * (N + 1 : ℝ) ^ (-α))
+          ((1 / 64) * (N + 1 : ℝ) ^ (α - 1)) (fun _ => 1)
           (fun _ => 1) (fun _ => 1) W = 0 ∨
-        ε ≤ firstLazyRatio ((1 / 64) / (N + 1)) (1 / 64) (fun _ => 1)
+        ε ≤ firstLazyRatio ((1 / 64) * (N + 1 : ℝ) ^ (-α))
+          ((1 / 64) * (N + 1 : ℝ) ^ (α - 1)) (fun _ => 1)
           (fun _ => 1) (fun _ => 1) W}) atTop (𝓝 0) := by
   let q : ℝ := (1 + 2 / (1 / 4)) ^ 2 * Real.exp (-(4 ^ 2 / 2))
   have hq0 : 0 ≤ q := by unfold q; positivity
@@ -123,14 +126,19 @@ theorem linear_loss_first_block_lazy (ε : ℝ) (hε : 0 < ε) :
     intro N
     rw [← nrm_sq, ones_nrm (Nat.succ_pos N)]
     norm_num
-  simpa only [Nat.cast_add, Nat.cast_one] using firstBlock_lazy_joint (anet := 1 / 4) (t := 4) (c0 := 1 / 64) (a := 1 / 64)
-    (H := 1) (K := 1) (by norm_num) (by norm_num) (by norm_num)
-    (by norm_num) (by norm_num) (by norm_num) (by norm_num)
-    (fun N => N + 1) (fun N => N + 1) hn hn hq
-    (fun _ _ => 1) (fun _ _ => 1) (fun _ _ => 1)
-    (fun N => (ones_nrm (Nat.succ_pos N)).le) (fun N => (ones_nrm (Nat.succ_pos N)).le)
-    hums (fun N => by rw [ones_nrm (Nat.succ_pos N)]; norm_num)
-    (fun _ _ => by norm_num) (fun _ _ => by norm_num) ε hε
+  have hχ0 : Tendsto (fun N : ℕ => matsLaw (2 * (N + 1)) (N + 1)
+      {W : Idx (2 * (N + 1)) (N + 1) → ℝ | (1 : ℝ) = 0}) atTop (𝓝 0) := by
+    simp only [one_ne_zero, Set.ofPred_false, measure_empty]
+    exact tendsto_const_nhds
+  simpa only [Nat.cast_add, Nat.cast_one, one_mul] using
+    firstBlock_lazy_joint_ray (anet := 1 / 4) (t := 4) (c0 := 1 / 64) (η := 1) (α := α)
+      (H := 1) (K := 1) (by norm_num) (by norm_num) (by norm_num)
+      (by norm_num) (by norm_num) hα hα1 (by norm_num) (by norm_num)
+      (fun N => N + 1) (fun N => N + 1) hn hn hq
+      (fun _ _ => 1) (fun _ _ => 1) (fun _ _ => 1)
+      (fun N => (ones_nrm (Nat.succ_pos N)).le) (fun N => (ones_nrm (Nat.succ_pos N)).le)
+      hums (fun N => by rw [ones_nrm (Nat.succ_pos N)]; norm_num)
+      (fun _ _ => by norm_num) hχ0 ε hε
 
 end TensorEngine.BlockDepthTwo
 
