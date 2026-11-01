@@ -155,27 +155,28 @@ theorem updateGainsPart_split {fi fo : Exp} {how : String} {positions : Exp} {ra
     · simp [updateGainsPart, hs, h]
     · simp [updateGainsPart, hs]
 
-/-- Whenever a propagation gain is defined (`hpg`), its CLT part, and its built part for a present share, are. -/
-theorem propagationGainPart_ok {fi fo : Exp} {share : Option Exp} {pg : Exp}
-    (h : propagationGain fi fo share = pure pg) {part : String}
-    (hp : part = "clt" ∨ (part = "built" ∧ share ≠ none)) : ∃ ts, propagationGainPart fi fo share part = pure ts := by
+/-- Whenever a propagation gain is defined, its parts are tied to it: with no share it is the CLT part; with a share the
+    built and CLT parts are single terms and the whole is their max (claims.PROPAGATION_SPLIT's two terms). -/
+theorem propagationGainPart_split {fi fo : Exp} {share : Option Exp} {pg : Exp}
+    (h : propagationGain fi fo share = pure pg) :
+    (share = none ∧ propagationGainPart fi fo share "clt" = pure [pg]) ∨
+    ∃ t b c, share = some t ∧ propagationGainPart fi fo share "built" = pure [b] ∧
+      propagationGainPart fi fo share "clt" = pure [c] ∧ pg = Exp.max b c := by
   cases share with
   | none =>
-    rcases hp with rfl | ⟨-, hn⟩
-    · exact ⟨_, by simp [propagationGainPart]; rfl⟩
-    · exact absurd rfl hn
+    refine Or.inl ⟨rfl, ?_⟩
+    have h' := (Prod.mk.inj (Except.ok.inj (congrFun h {}))).1
+    simp [propagationGainPart, h']
   | some t =>
-    unfold propagationGain at h
-    simp only [Claim.exponent] at h
-    cases hE : PROPAGATION_SPLIT.terms.mapM (PROPAGATION_SPLIT.termValue
-        [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one), ("factor", Exp.one), ("share", t)]) with
-    | error e =>
-      rw [hE] at h
-      have := congrFun h {}
-      simp [StateT.lift, bind, StateT.bind, pure, StateT.pure, Except.bind, Except.pure] at this
-    | ok terms =>
-      rcases hp with rfl | ⟨rfl, -⟩ <;>
-        exact ⟨_, by simp [propagationGainPart, Claim.exponent, hE]; rfl⟩
+    refine Or.inr ⟨t, ?_⟩
+    obtain ⟨b, c, hE⟩ : ∃ b c, PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo),
+        ("dx", Exp.one), ("factor", Exp.one), ("share", t)] = pure [b, c] := ⟨_, _, by
+      simp [Claim.exponent, PROPAGATION_SPLIT, Claim.termValue]; rfl⟩
+    refine ⟨b, c, rfl, ?_, ?_, ?_⟩
+    · simp [propagationGainPart, hE]
+    · simp [propagationGainPart, hE]
+    · simp [propagationGain, hE, maxOf, Exp.maxList, need] at h
+      exact (Prod.mk.inj (Except.ok.inj (congrFun h {}))).1.symm
 
 @[simp] theorem eval_linearGains (env : Env) :
     eval env Gen.linearGains = (do

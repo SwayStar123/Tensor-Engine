@@ -115,13 +115,19 @@ theorem delta_linear_split_shared_run (op : OpInfo) (hk : op.kind = "linear") (e
           (if op.privateInput = true then [] else ogs.map (fun o => ((g.add o).add k).add x)),
           { s with emits := s.emits ++ (if op.privateInput = true
               then ogs.map (fun o => ("local", ((g.add o).add k).add x)) else []) }) := by
-  obtain ⟨cs, hc⟩ := propagationGainPart_ok hpg (part := "clt") (Or.inl rfl)
+  obtain ⟨cs, hc⟩ : ∃ cs, propagationGainPart (fans op).1 (fans op).2 (shareOf op ctx.assumptions) "clt" = pure cs := by
+    rcases propagationGainPart_split hpg with ⟨-, hc⟩ | ⟨_, _, _, -, -, hc, -⟩
+    · exact ⟨_, hc⟩
+    · exact ⟨_, hc⟩
   simp [delta, hk, hst, hrank, hf, hr, hsh, nth, need, hcg, hog, hc, emitAll_run, ← List.map_eq_flatMap,
     Gen.linearSplitDelta, Gen.linearCoherentGains, Gen.linearOwnGains, Gen.linearBuilt, Gen.linearClt]
   by_cases hn : shareOf op ctx.assumptions = none
   · simp [hn]
     cases op.privateInput <;> simp [Function.comp_def]
-  · obtain ⟨bs, hbs⟩ := propagationGainPart_ok hpg (part := "built") (Or.inr ⟨rfl, hn⟩)
+  · obtain ⟨bs, hbs⟩ : ∃ bs, propagationGainPart (fans op).1 (fans op).2 (shareOf op ctx.assumptions) "built" = pure bs := by
+      rcases propagationGainPart_split hpg with ⟨h0, -⟩ | ⟨_, _, _, -, hb, -, -⟩
+      · exact absurd h0 hn
+      · exact ⟨_, hb⟩
     simp [hn, hbs]
     cases op.privateInput <;> simp [Function.comp_def]
 
