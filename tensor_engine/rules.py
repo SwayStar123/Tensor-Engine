@@ -468,7 +468,9 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     Convention: this is one use's gradient, i.e. the step's gradient is the mean over the parameter's uses: the mean
     loss's (`torch_model.loss_fn`, `validate`, `step_constants`) for a parameter used once per loss position; tensor
     gradients are the position-summed loss's (O(1) per output entry). The mean's coherent part is one use's (the
-    aligned reading), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2.
+    aligned reading), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2. At init the use's terms are
+    that noise: the init reading is one use's over sqrt(K), K the use's positions relative to the graph's
+    (`solve.position_counts`, e.g. T / r after a `pool`).
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 

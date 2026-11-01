@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — The init reading averages a use over its own positions
+
+Under the mean loss a parameter's step is the mean of its uses' terms; at init they are independent, so the step is
+one use's over sqrt(K) for K uses. The engine's init reading had no K: right while every use sits at the graph's
+positions (sde's noise frame), wrong after a `pool` (K = B T / r). It now carries K relative to the graph's positions
+(`solve.position_counts`, `Primitive.positions`). Pool case, along compression (B 8, T 32, r 2-8):
+- **W_out:** one use r^-1/2 (its input), mean of B T / r terms r^+1/2: 0, was -1/2. Measured -0.20 (12 seeds x 64
+  batches): the noise part is flat (2.67e-2, 2.64e-2, 2.67e-2), the coherent part E[(p - y) x^T] ~ W Σ_x / C falls as
+  r^-1 (measured -0.89) and is 0.94, 0.53, 0.28 of the noise at r = 2, 4, 8. Pre-asymptotic: the slope tends to 0.
+- **Pooled biases:** one use r^-1 (the softmax derivative), init -1/2 (was -1; the training reading stays -1); their
+  expected entries are gone. Measured -0.33 (plain) and -0.43 (overlap): the (1 - 1/n) of v_j - out over n = r (2r)
+  entries adds +0.20 (+0.08) over r = 2-8.
+- Parameters before the pool keep the count-lineage deviation (+1 in both readings): their K is the graph's.
+
 ## 2026-10-31 — mHC res path: radial mixing gradient, a second-order attained part, and a float32 floor
 
 Refines 2026-10-30's "mHC res path". On copied streams the mixing's gradient G_jk = <g_k, X_j> splits into a

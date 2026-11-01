@@ -7,6 +7,7 @@ rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -321,6 +322,23 @@ def test_gradients_are_read_at_the_step_they_are_measured_at(monkeypatch, step):
     assert slopes[GradientScale.INIT] == pytest.approx({"grad": -0.5, "param": -0.5})
     assert slopes[GradientScale.TRAINING] == pytest.approx({"grad": 0, "param": 0})
     assert got == pytest.approx(slopes[GradientScale.INIT if step == 1 else GradientScale.TRAINING])
+
+
+def test_the_init_reading_averages_a_use_over_its_own_positions():
+    """At init the step's mean over a use's positions adds independent terms: a parameter used at the T / r pooled
+    positions (W_out, the pooled biases) reads (T / r)^-1/2 of one use's gradient, +1/2 along compression; the uses at
+    the graph's T positions and the training reading (coherent: the mean is one use's) are unchanged."""
+    from tensor_engine.primitives.pool import conformance_graph
+    graph = conformance_graph()
+    d = derive_for(graph, ADAM)
+    readings = {scale: _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
+                for scale in GradientScale}
+    slopes = {scale: {name: p.grad.at({"compression": 1}) for name, p in r.params.items()}
+              for scale, r in readings.items()}
+    before = {name: -1 for name in ("W_in", "W_v", "W_z", "W_v2", "W_z2")}
+    assert slopes[GradientScale.TRAINING] == {**before, "W_out": 0, "pooled_bias": -1, "pooled_overlap_bias": -1}
+    assert slopes[GradientScale.INIT] == {**before, "W_out": 0, "pooled_bias": Fraction(-1, 2),
+                                          "pooled_overlap_bias": Fraction(-1, 2)}
 
 
 # ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------

@@ -2733,6 +2733,8 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
     ``names`` (default: all)."""
     uses: dict[str, list[Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
+    init = ctx.assumptions.gradient_scale == GradientScale.INIT
+    counts = position_counts(graph) if init else {}
     for op in graph.ops:
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
             continue
@@ -2740,8 +2742,23 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            uses.setdefault(op.param.name, []).append(g + activation + tied.get(op.param.name, ONE))
+            use = g + activation + tied.get(op.param.name, ONE)
+            if init:
+                # the step's mean of the use's K positions (`rules.param_activation`), independent at init (CLT): K^-1/2
+                # of one use's, K relative to the graph's positions (whose own count is the noise `sde` reads)
+                count = counts[op.output]
+                use = use + rules.init_gain(count) - count
+            uses.setdefault(op.param.name, []).append(use)
     return uses
+
+
+def position_counts(graph: Graph) -> dict[Tensor, Mono]:
+    """Each op output's number of positions relative to the graph's (`Primitive.positions`; graph inputs at the
+    graph's)."""
+    counts: dict[Tensor, Mono] = {}
+    for op in graph.ops:
+        counts[op.output] = primitives.of(op).positions(op, [counts.get(t, ONE) for t in op.inputs])
+    return counts
 
 
 def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dict[str, Mono]:

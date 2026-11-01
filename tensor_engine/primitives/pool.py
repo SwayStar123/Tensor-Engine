@@ -133,6 +133,9 @@ class Pool(Primitive):
         (d_bias,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=xs[0], size=_size(op))
         return d_bias
 
+    def positions(self, op, xs):
+        return xs[0] - _size(op)        # one output per block of r positions
+
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
 
@@ -218,13 +221,10 @@ class Pool(Primitive):
         before = ("the step is the mean loss's over the T / r pooled positions (`validate`): r times the mean over "
                   "the T uses of a parameter before the pool, which its per-use gradient (`rules.param_activation`) "
                   "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
-        pooled = ("used at the T / r pooled positions, which compression shrinks: the use mean of their incoherent "
-                  "gradients at init grows as (T / r)^-1/2, +1/2 (measured +0.5 to +0.7; the training reading is 0)")
         return ConformanceCase(conformance_graph, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8)),
-                               expected=tuple((("compression", "param", name), reason) for name, reason in (
-                                   ("W_in", before), ("W_v", before), ("W_v2", before), ("W_z", before),
-                                   ("W_z2", before), ("pooled_bias", pooled), ("pooled_overlap_bias", pooled))))
+                               expected=tuple((("compression", "param", name), before)
+                                              for name in ("W_in", "W_v", "W_v2", "W_z", "W_z2")))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

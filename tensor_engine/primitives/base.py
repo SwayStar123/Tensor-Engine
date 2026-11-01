@@ -314,6 +314,11 @@ class Primitive:
         map per index). Only ops with a parameter define it."""
         raise NotImplementedError(f"{self.kind} has no parameter")
 
+    def positions(self, op: Op, xs: list[Mono]) -> Mono:
+        """The output's number of positions relative to the graph's, from its inputs' (``xs``; `solve.position_counts`):
+        the first input's (an op that keeps its positions)."""
+        return xs[0]
+
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`)."""

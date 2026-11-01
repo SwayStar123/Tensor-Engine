@@ -422,6 +422,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The init reading averages a use over its own positions](findings_log.md#2026-11-01--the-init-reading-averages-a-use-over-its-own-positions)
 - [mHC res path: radial mixing gradient, a second-order attained part, and a float32 floor](findings_log.md#2026-10-31--mhc-res-path-radial-mixing-gradient-a-second-order-attained-part-and-a-float32-floor)
 - [A stack's first block: the gate now predicts the block average; DeepSeek's pre-gate residue is 2 blocks](findings_log.md#2026-10-31--a-stacks-first-block-the-gate-now-predicts-the-block-average-deepseeks-pre-gate-residue-is-2-blocks)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
