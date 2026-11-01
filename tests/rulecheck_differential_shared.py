@@ -62,7 +62,8 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Reduction, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
-from tests.cached import cache, copied
+from tests import disk_cache
+from tests.cached import cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
@@ -390,10 +391,15 @@ class _Piecewise(Exception):
     """A piecewise scale in a query: the call is compared along rays instead (module doc)."""
 
 
+@functools.cache
+def _powers(powers: tuple) -> str:
+    return "1" if not powers else ",".join(f"{a}:{p}" for a, p in powers)
+
+
 def _m(m: Mono) -> str:
     if isinstance(m, Envelope):
         raise _Piecewise(str(m))
-    return "1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)
+    return _powers(m.powers)
 
 
 def _o(m) -> str:
@@ -419,6 +425,7 @@ def _parse_opt(s: str):
     return None if s == "_" else _parse_mono(s)
 
 
+@functools.cache
 def _name(name: str) -> str:
     """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
     return quote(name, safe="")
@@ -683,8 +690,8 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
     """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
     has_factor = "factor" in op.attrs
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
-    merged = fn == "delta" and channel in PROPAGATED         # Lean's one `prop` channel (`merged_prop`)
     if fn in ("forward", "delta"):
+        merged = fn == "delta" and channel in PROPAGATED         # Lean's one `prop` channel (`merged_prop`)
         fields.update(_param_fields(p), channel="prop" if merged else channel,
                       factor=_o(factor if has_factor else None), exact=_o(exact),
                       deviation_axis=deviation_axis or "-", deviation=_dev(deviation))
@@ -694,6 +701,15 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
         fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
     else:
         fields.update(factor=_m(factor))
+    expected = _expected_answer(impl, fn, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis, deviation)
+    return _query(fn, fields), expected
+
+
+def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
+                     deviation_axis="", deviation=None):
+    """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `_Piecewise` where a term is piecewise."""
+    has_factor = "factor" in op.attrs
+    merged = fn == "delta" and channel in PROPAGATED
     lean = None
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
@@ -713,11 +729,9 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
                 else:
                     expected = run(channel)
         elif fn == "backward":
-            fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
             with _rule_window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
         else:
-            fields.update(factor=_m(factor))
             with _rule_window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
     except Exception:            # noqa: BLE001  (the Lean model must fail too)
@@ -727,7 +741,7 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
         _l([*terms, *(m for pair in requires for m in pair), *(m for _, m in emits)])
         if merged:
             expected = _bounded(op, expected, lean)
-    return _query(fn, fields), expected
+    return expected
 
 
 def _rays(axes) -> list[dict[str, Fraction]]:
@@ -1256,7 +1270,7 @@ def collected():
     """The collected queries, failures and branches (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
-    queries, failed, arms, *_ = _attribute_corpus()
+    queries, failed, arms, _ = _attribute_summary()
     return queries, failed, arms
 
 
@@ -1289,14 +1303,16 @@ def test_every_rule_set_branch_is_exercised():
     from tensor_engine.rulelang.lean import arms, rule_sets
     from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
     owners: dict = {}
+    numbers = _node_numbers()
     for rs in rule_sets():
         for (_, direction, node, arm), (name, _, text, _) in arms(rs).items():
-            names, _ = owners.get((direction, node, arm), ((), text))
-            owners[direction, node, arm] = (names + (name,), text)
+            names, _ = owners.get((direction, numbers[node], arm), ((), text))
+            owners[direction, numbers[node], arm] = (names + (name,), text)
     labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
     # Python also runs the branches on a channel the model does not have (`lean_view`), which Lean does not read
-    python_only = {key[1:] for rs in rule_sets() for key in set(arms(rs, view=lambda n: n)) - set(arms(rs))}
-    taken = {key[1:] for key in _attribute_corpus()[4]} - python_only
+    python_only = {(key[1], numbers[key[2]], key[3]) for rs in rule_sets()
+                   for key in set(arms(rs, view=lambda n: n)) - set(arms(rs))}
+    taken = {key[1:] for key in _attribute_summary()[3]} - python_only
     assert taken <= set(labels)
     missing = {labels[key] for key in set(labels) - taken}
     unlisted = sorted(missing - set(UNEXERCISED_RULE_ARMS))
@@ -2160,38 +2176,54 @@ class _AttributeReads(dict):
 
 def _attribute_rule_args(impl, op):
     assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(default=None)))
+    ranks = ((op.param.name, USES_RANK),) if op.param else ()
+    variants = [replace(a, update_alignment=alignment, update_ranks=ranks)         # `replace` is the generator's cost
+                for a in assumptions for alignment in ("aligned", "sign", "flat")]
+    xs = [Mono.of(depth=Fraction(i + 1, 7)) for i in range(len(op.inputs))]
+    dxs = [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))]
     for fn in impl:
-        for a in assumptions:
-            for alignment in ("aligned", "sign", "flat"):
-                for scales in (rules.ParamScales(Mono.of(width=-5), Mono(), None),
-                               rules.ParamScales(None, None, Mono()), None):
-                    for channel in solve.CHANNELS if fn == "delta" else ("shared",):
-                        yield (impl, fn, op,
-                               [Mono.of(depth=Fraction(i + 1, 7)) for i in range(len(op.inputs))],
-                               [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))],
-                               Mono(), scales, Mono(), Mono(),
-                               replace(a, update_alignment=alignment,
-                                       update_ranks=((op.param.name, USES_RANK),) if op.param else ()),
-                               channel)
+        for variant in variants:
+            for scales in (rules.ParamScales(Mono.of(width=-5), Mono(), None),
+                           rules.ParamScales(None, None, Mono()), None):
+                for channel in solve.CHANNELS if fn == "delta" else ("shared",):
+                    yield impl, fn, op, list(xs), list(dxs), Mono(), scales, Mono(), Mono(), variant, channel
+
+
+class _RecordedAttrs:
+    """Data descriptor standing in for an owner's ``attrs`` instance attribute: wraps it while a rule executes."""
+
+    def __init__(self, active_reads):
+        self.active_reads = active_reads
+
+    def __get__(self, owner, cls=None):
+        if owner is None:
+            return self
+        try:
+            value = vars(owner)["attrs"]
+        except KeyError:
+            raise AttributeError("attrs") from None
+        reads = self.active_reads[0]
+        return value if reads is None else _AttributeReads(value, reads.setdefault(owner, set()))
+
+    def __set__(self, owner, value):
+        vars(owner)["attrs"] = value
+
+    def __delete__(self, owner):
+        try:
+            del vars(owner)["attrs"]
+        except KeyError:
+            raise AttributeError("attrs") from None
 
 
 @contextlib.contextmanager
 def _attribute_accesses(active_reads):
+    """Record every ``attrs`` read of a graph object (an `Op`, or a `Graph` a rule reads) while ``active_reads`` is set,
+    through a descriptor only on that name: every other attribute access keeps the interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
-            if not isinstance(cls, type) or cls.__module__ != graph_module.__name__:
-                continue
-            original = cls.__getattribute__
-
-            def access(owner, name, original=original):
-                value = original(owner, name)
-                reads = active_reads[0]
-                if name == "attrs" and reads is not None:
-                    return _AttributeReads(value, reads.setdefault(owner, set()))
-                return value
-
-            patch.setattr(cls, "__getattribute__", access)
+            if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
+                patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         yield
 
 
@@ -2201,9 +2233,8 @@ def _instrument_attribute_call(args, reads):
         return _call_with_attribute_reads(args, reads, active_reads)
 
 
-def _call_with_attribute_reads(args, reads, active_reads):
-    impl, fn, *_ = args
-
+def _instrumented(impl, fn, reads, active_reads):
+    """``impl`` with its rule ``fn`` recording the attribute reads it makes into ``reads``."""
     def instrument(*rule_args):
         active_reads[0] = reads
         try:
@@ -2211,10 +2242,20 @@ def _call_with_attribute_reads(args, reads, active_reads):
         finally:
             active_reads[0] = None
 
-    return _call({**impl, fn: instrument}, *args[1:])
+    return {**impl, fn: instrument}
 
 
-def _build_attribute_corpus():
+def _call_with_attribute_reads(args, reads, active_reads):
+    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+
+
+def _replay_attribute_reads(args, reads, active_reads):
+    """Add the reads of ``args``' rule to ``reads``; its query is not serialized (the replay compares no answer)."""
+    return _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+
+
+def _build_attribute_corpus(graphs=None):
+    gather = collect if graphs is None else (lambda: collect(graphs, builtin=False))
     calls = {}
     snapshots = {}
     real = _call
@@ -2254,10 +2295,10 @@ def _build_attribute_corpus():
             if HAVE_MONITORING:
                 modules, functions = recorder_scope()
                 with BranchRecorder(modules, functions) as recorder:
-                    queries, failed = collect()
+                    queries, failed = gather()
                 arms = recorder.arms()
             else:
-                queries, failed = collect()
+                queries, failed = gather()
                 arms = None
     finally:
         module._call = real
@@ -2279,15 +2320,56 @@ def _gc_paused():
             gc.enable()
 
 
+def _node_numbers() -> dict:
+    """The number of each rule-set node in a fixed walk order: the node's id differs between processes, its number not."""
+    from tensor_engine.rulelang import walk
+    from tensor_engine.rulelang.lean import rule_sets
+    numbers: dict = {}
+    for rs in rule_sets():
+        for _, roots in rs.roots():
+            for root in roots:
+                for node in walk(root):
+                    numbers.setdefault(id(node), len(numbers))
+    return numbers
+
+
+def _build_corpus_payloads(graphs=None) -> bytes:
+    """The summary and calls pickles of the corpus (of these ``graphs`` of `GRAPHS`: default all), length-prefixed."""
+    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(graphs)
+    numbers = _node_numbers()
+    rule_arms = frozenset((name, direction, numbers[node], arm) for name, direction, node, arm in rule_arms)
+    summary = pickle.dumps((queries, failed, arms, rule_arms))
+    del queries, failed, arms, rule_arms
+    calls = pickle.dumps(calls)
+    return len(summary).to_bytes(8, "big") + summary + calls
+
+
+def _split_corpus_payloads(body):
+    size = int.from_bytes(body[:8], "big")
+    return body[8:8 + size], body[8 + size:]
+
+
 @cache
-def _attribute_corpus_payload():
-    return pickle.dumps(_build_attribute_corpus())
+def _attribute_corpus_payloads():
+    """The corpus' summary and calls pickles, built once per run (`tests.disk_cache`)."""
+    return _split_corpus_payloads(disk_cache.payload("corpus", disk_cache.source_key(),
+                                                     f"{__name__}:_build_corpus_payloads"))
+
+
+def _loaded(payload):
+    with _gc_paused():
+        return pickle.loads(payload)
+
+
+def _attribute_summary():
+    """A fresh copy of the corpus' queries, failures, branches and rule-set arms, without its calls."""
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
 
 
 def _attribute_corpus():
-    payload = _attribute_corpus_payload()                   # a first build's garbage is collected before the load
-    with _gc_paused():
-        return pickle.loads(payload)
+    summary, calls = _attribute_corpus_payloads()
+    queries, failed, arms, rule_arms = _loaded(summary)
+    return queries, failed, arms, _loaded(calls), rule_arms
 
 
 @pytest.mark.slow
@@ -2296,7 +2378,7 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
     channels = {args[10] for args, _ in calls if args[1] == "delta"}
     del calls                                               # one corpus copy alive at a time
-    assert _attribute_corpus_payload() is _attribute_corpus_payload()
+    assert _attribute_corpus_payloads() is _attribute_corpus_payloads()
     again = _attribute_corpus()[0]
     assert again == queries and again is not queries
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
@@ -2316,7 +2398,6 @@ def test_attribute_corpus_preserves_mutated_query_owners():
     assert {False, True} in states.values()
 
 
-@copied
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -2354,7 +2435,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
             # contexts are not mutated after recording; a piecewise answer raises only when encoded, after the reads.
             if replay:
                 try:
-                    _call_with_attribute_reads(args, actual_reads, active_reads)
+                    _replay_attribute_reads(args, actual_reads, active_reads)
                 except _Piecewise:
                     pass
             for owner, attrs in actual_reads.items():
@@ -2426,15 +2507,17 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     return witnesses
 
 
-@cache
-def _attribute_witness_payload():
+def _build_witness_payload() -> bytes:
     return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
+@cache
+def _attribute_witness_payload():
+    return disk_cache.payload("witnesses", disk_cache.source_key(), f"{__name__}:_build_witness_payload")
+
+
 def _attribute_encoding_witnesses():
-    payload = _attribute_witness_payload()
-    with _gc_paused():
-        return pickle.loads(payload)
+    return _loaded(_attribute_witness_payload())
 
 
 def _attribute_witness_calls(witnesses):
@@ -2462,10 +2545,8 @@ def _assert_attribute_encoding(witnesses):
 
 
 def _isolated_attribute_corpus():
-    queries, failed, arms, calls, rule_arms = _attribute_corpus()
-    isolated_calls = tuple((args, {owner: set(attrs) for owner, attrs in reads.items()})
-                           for args, reads in calls)
-    return queries, list(failed), arms, isolated_calls, rule_arms
+    """A private load of the corpus' calls in `_attribute_corpus()`'s shape: the tests that use it read no more."""
+    return {}, [], None, _loaded(_attribute_corpus_payloads()[1]), frozenset()
 
 
 def test_slots_attribute_witness_encoding(monkeypatch):
@@ -2660,9 +2741,47 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
     assert reads[recorded_args[2]] == {"probe"}
 
 
+def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs():
+    graph = attnres_graph()
+    op = next(op for op in graph.ops if op.kind == "depth_read")
+    attrs = vars(op)["attrs"]
+    reads = {}
+    active_reads = [None]
+    with _attribute_accesses(active_reads):
+        assert op.attrs is attrs
+        active_reads[0] = reads
+        assert op.attrs.get("absent") is None and "other" not in op.attrs
+        assert op.kind == "depth_read" and op.inputs and reads == {op: {"absent", "other"}}
+        op.attrs = {"replaced": 1}
+        active_reads[0] = None
+        assert op.attrs == {"replaced": 1}
+    assert "attrs" not in vars(type(op)) and op.attrs == {"replaced": 1}
+
+
+@pytest.mark.slow
+def test_supplemental_calls_are_built_independently():
+    first_candidates, first = _attribute_supplemental_calls()
+    second_candidates, second = _attribute_supplemental_calls()
+    assert first[0][2] is not second[0][2] and len(first) == len(second)
+    first_candidates[0][1].attrs["probe"] = Mono()
+    assert "probe" not in second_candidates[0][1].attrs
+
+
+def test_serialization_caches_equal_fresh_formatting():
+    names = ["W", "h.0.attn q", "a/b", "w%1", "é"]
+    assert [_name(n) for n in names] == [_name(n) for n in names] == [quote(n, safe="") for n in names]
+    assert len({_name(n) for n in names}) == len(names)
+    monos = [Mono(), Mono.of(width=1), Mono.of(width=Fraction(1, 2), depth=-3), Mono.of(width=Fraction(1, 3))]
+    fresh = [("1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)) for m in monos]
+    assert [_m(m) for m in monos] == [_m(m) for m in monos] == fresh
+    assert len(set(fresh)) == len(monos)
+    with pytest.raises(_Piecewise):
+        _m(Envelope(((Mono(), Mono.of(width=1)),)))
+
+
 @pytest.mark.slow
 def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
-    supplemental = _attribute_supplemental_calls()                  # a copy per call: pin the one the search uses
+    supplemental = _attribute_supplemental_calls()                  # a fresh build per call: pin the one the search uses
     monkeypatch.setattr(importlib.import_module(__name__), "_attribute_supplemental_calls", lambda: supplemental)
     candidates, _ = supplemental
     owners = {op: op.attrs.copy() for _, op in candidates}
@@ -2710,33 +2829,38 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         _assert_attribute_encoding({key: witnesses[key]})
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("access", ("get", "subscript", "contains"))
-def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
-    real = vocabulary.VARS["param_fan_in"]
+def helper_only_attribute_read_test(*accesses):
+    """`test_helper_only_attribute_read_fails_encoding_coverage` for these ``accesses``: one topic file each, so
+    `--dist loadfile` runs them apart."""
+    @pytest.mark.slow
+    @pytest.mark.parametrize("access", accesses)
+    def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
+        real = vocabulary.VARS["param_fan_in"]
 
-    def fan_in(env):
-        op = env.op
-        if access == "get":
-            extra = op.attrs.get("helper_only", Mono())
-        elif access == "subscript":
-            try:
-                extra = op.attrs["helper_only"]
-            except KeyError:
-                extra = Mono()
+        def fan_in(env):
+            op = env.op
+            if access == "get":
+                extra = op.attrs.get("helper_only", Mono())
+            elif access == "subscript":
+                try:
+                    extra = op.attrs["helper_only"]
+                except KeyError:
+                    extra = Mono()
+            else:
+                extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
+            return real(env) + extra
+
+        monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
+        if access == "contains":
+            with pytest.raises(AssertionError, match="helper_only"):
+                _build_attribute_encoding_witnesses()
         else:
-            extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
-        return real(env) + extra
+            witnesses = _build_attribute_encoding_witnesses()
+            assert ("linear", "helper_only") in witnesses
+            with pytest.raises(AssertionError, match="helper_only"):
+                _assert_attribute_encoding(witnesses)
 
-    monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
-    if access == "contains":
-        with pytest.raises(AssertionError, match="helper_only"):
-            _build_attribute_encoding_witnesses()
-    else:
-        witnesses = _build_attribute_encoding_witnesses()
-        assert ("linear", "helper_only") in witnesses
-        with pytest.raises(AssertionError, match="helper_only"):
-            _assert_attribute_encoding(witnesses)
+    return test_helper_only_attribute_read_fails_encoding_coverage
 
 
 @pytest.mark.slow

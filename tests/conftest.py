@@ -34,7 +34,7 @@ if "PYTEST_XDIST_WORKER" in os.environ:
 import pytest
 import torch
 
-from tests import cached
+from tests import cached, disk_cache
 from tests.lean_runner import LEAN_SKIP_REASON
 
 ROOT = Path(__file__).parent.parent
@@ -372,6 +372,15 @@ def _marked_torch_threads(request):
             f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
     with torch_threads(marker.args[0]) if marker else nullcontext():
         yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _disk_cache_root(tmp_path_factory):
+    """Where the workers of this run share `tests.disk_cache` entries: the parent of the per-worker temp roots, or
+    ``DISK_CACHE_ROOT`` (entries are keyed on their sources, so a directory may outlive the run)."""
+    if disk_cache.ROOT is None:
+        root = tmp_path_factory.getbasetemp()
+        disk_cache.ROOT = root.parent if os.environ.get("PYTEST_XDIST_WORKER") else root
 
 
 @pytest.fixture(autouse=True, scope="module")
