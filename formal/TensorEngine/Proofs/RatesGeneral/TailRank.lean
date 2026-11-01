@@ -10,6 +10,18 @@ noncomputable section
 
 namespace TensorEngine.RatesGen
 
+/-! ### Union bounds over a finite family of events -/
+
+lemma measure_finset_iUnion_ofReal {α ι : Type*} [MeasurableSpace α] (ν : Measure α) (E : ι → Set α)
+    (S : Finset ι) {m : ℕ} (hS : S.card ≤ m) {b : ℝ} (hb : 0 ≤ b) (h : ∀ i ∈ S, ν (E i) ≤ ENNReal.ofReal b) :
+    ν (⋃ i ∈ S, E i) ≤ ENNReal.ofReal (m * b) := by
+  refine (measure_biUnion_finset_le S E).trans ?_
+  calc ∑ i ∈ S, ν (E i) ≤ ∑ _i ∈ S, ENNReal.ofReal b := Finset.sum_le_sum h
+    _ = ENNReal.ofReal (S.card * b) := by
+      rw [Finset.sum_const, nsmul_eq_mul, ENNReal.ofReal_mul (Nat.cast_nonneg _), ENNReal.ofReal_natCast]
+    _ ≤ ENNReal.ofReal (m * b) :=
+      ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right (by exact_mod_cast hS) hb)
+
 /-! ### Sums with few nonzero terms -/
 
 section Sum
