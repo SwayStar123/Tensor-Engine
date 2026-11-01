@@ -46,6 +46,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 49 | speed bundle: #46 + #60 with one full verification (Lean differential included) |
 | 50 | integration train 5a, engine core: #37, #44, #48, #50, #55, #56 |
 | 51 | integration train 5b, library and optimizers: #52, #53, #57, #59 |
+| 52 | test suite and Lean build in minutes, not hours |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
