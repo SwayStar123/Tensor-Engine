@@ -133,6 +133,34 @@ phases A-B is dropped.
 - Init is not probed: a gap that C_T does not close points at init or interactions.
 - #53's limits: a quarter epoch of CIFAR-10, early-training optima.
 
+## Follow-up: extended search for the undetermined roles (registered 2026-11-01, after every phase B result; before its own runs)
+
+Post hoc to phase B, whose read-out chose the targets. Setting, base lr, treatment, seeds, fit and verdict rules as
+phase B; its run files are read, never written; its verdicts, C_T, C_P and gap readings stand (no new combined points).
+- **Targets:** ViT write, d 128 and d 512 (edge toward down at -5 and -7); Llama vector, d 512 (edge toward up at 7)
+  and d 128 (determined at -0.13, but its 3-seed points stop at 2).
+- **Schedule** per target: J = the j where all 3 seeds ran or any seed's val is ∞; b = `_best` of V over J; the
+  missing seeds run at whichever of b ± 1 is not in J; repeat. |j| ≤ 13 at both widths (6 octaves past phase B's
+  ±7); a neighbour beyond it is not run, so b stays an edge. Llama vector d 128 first runs j = 3..7, all seeds.
+- **Frozen point:** ViT write at multiplier 0 (lr 0, so no decay: the j → −∞ limit of the treatment), 3 seeds,
+  both widths. It feeds no fit.
+- **Floor F** (phase B's post-hoc max |Δval|, fixed now): ViT 0.0047 (d 128), 0.0084 (d 512); Llama 0.0070, 0.0047.
+  It is the largest of three single-pair |Δ|; a mean of three paired differences spreads ~1/√3 of one pair, so
+  comparing it with F errs toward "not distinguishable". Seed × treatment noise is left to the per-seed signs.
+- **Read-out** ("Follow-up (post hoc to phase B)" in `analyze`): per target V(j) over J, b, o over b ± 1 with the
+  registered undetermined reasons, `seed_optimum` per seed, g = V(0) − V(b) and g_s; o is "flat" (location is
+  noise) if both V(b ± 1) − V(b) ≤ F. These o give each role's shift and verdict 1-5, ViT's with "(null fired)".
+- **ViT write**, at a width where o is undetermined at the low edge: Δ = V(frozen) − V(min J), Δ_s paired by seed.
+  Δ > F and all Δ_s > 0: "optimum below 2^min J, above 0"; Δ < −F and all Δ_s < 0: "frozen best at this horizon";
+  else "not distinguishable from frozen at this horizon". Elsewhere Δ is only reported.
+- **Llama vector:** d 512 at the edge j = 13: "no optimum up to 2^13"; diverged neighbour toward up: "best at 2^b,
+  the next octave diverges". d 128 "improves at high multipliers" iff b ≥ 3, g > F and all g_s > 0.
+- **Divergence:** an ∞ V is never b; as b's neighbour it makes o undetermined (diverged neighbour) and closes that
+  side; elsewhere in J it is only reported. A mean or Δ with any ∞ is ∞.
+- **Budget**, worst case in the target directions: 39 d 512 runs (ViT write -8..-13 plus frozen, 21 × 8.5 min; Llama
+  vector 8..13, 18 × 9 min), ≤ 8 d 512 gap fills (ViT -2, -1; Llama 1, 2), ≈ 60 short d 128 runs. Each extension
+  waits on the last: ≈ 2 h wall on 4 workers, expected far less.
+
 ## Change log
 - Before any phase B run (phase A running; none of its results read), from the code review: a gap row whose test
   mean is ∞ never closes; no fraction, paired difference or "above null" label is computed from a non-finite mean.
