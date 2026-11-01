@@ -52,6 +52,24 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
             assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
 
 
+def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not_enlarged():
+    """Shampoo2's matrices (degree -1) state `FALLING_STEP`, its Adam vectors and SGD / Adam do not. W_q's init gradient
+    (n^-3/2) is below its training one (n^-1): the damping set at the training scale makes its first step n^1/2 smaller,
+    not larger (degree +1 below the damping); W_v's equal gradients give the full step."""
+    from tensor_engine.calculus import FALLING_STEP
+    graph = attention_graph(scale_heads=False)
+    r = _report(graph, SHAMPOO2, steps=1)
+    matrices = {name for name, p in graph.params.items() if p.is_matrix}
+    assert matrices and set(graph.params) - matrices
+    assert {name for name, s in r.derivation.param_stated.items() if FALLING_STEP in s} == matrices
+    for optimizer in (ADAM, SGD):
+        d = derive_for(graph, optimizer)
+        assert FALLING_STEP not in d.stated and not any(FALLING_STEP in s for s in d.param_stated.values())
+    assert r.training["W_q"] - r.retained["W_q"] == HALF
+    assert r.steps["W_q"][0].deficit == HALF and r.update("W_q", 1).value == r.derivation.params["W_q"].mu - HALF
+    assert r.retained["W_v"] == r.training["W_v"] and r.steps["W_v"][0].deficit == ONE
+
+
 def test_an_undamped_normaliser_takes_the_full_step():
     r = _report(attention_graph(scale_heads=False), LION)
     assert r.damped == {}
