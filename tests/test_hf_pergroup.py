@@ -152,6 +152,20 @@ def test_train_runs_with_the_scaled_lrs_and_records_the_multipliers(model, tmp_p
     assert all(m for name, m in moved.items() if expected_role(model, name) == "out")
 
 
+def test_a_zero_multiplier_gives_the_role_lr_exactly_zero_and_its_parameters_never_move(model):
+    net, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1, {"write": 0.0})
+    start = {name: p.detach().clone() for name, p in net.named_parameters()}
+    generator = torch.Generator().manual_seed(0)
+    for _ in range(3):
+        for p in net.parameters():
+            p.grad = torch.randn(p.shape, generator=generator)
+        optimizer.step()
+    write = [g for g in optimizer.param_groups if g["role"] == "write"]
+    assert write and all(g["lr"] == 0.0 and g["weight_decay"] > 0 for g in write)     # decay is lr-coupled: none
+    for name, p in net.named_parameters():
+        assert torch.equal(p, start[name]) == (expected_role(model, name) == "write"), name
+
+
 # ---------------------------------------------------------------- synthetic landscapes
 
 CURVATURE = 0.1
@@ -162,14 +176,19 @@ def optima_table(**per_role):
     return {r: v if isinstance(v, dict) else dict.fromkeys(WIDTHS, v) for r, v in per_role.items()}
 
 
-def landscape(optima, seed_shift=0.0, test_shift=0.0):
+def landscape(optima, seed_shift=0.0, test_shift=0.0, vector_limit=1, frozen=None):
     """(val, test) loss of an engine point: a separable bowl in the octave of every role (seed s moves a role's
-    optimum by (s - 2) * seed_shift); the test optimum is test_shift octaves away and the test loss 0.5 higher."""
+    optimum by (s - 2) * seed_shift); the test optimum is test_shift octaves away and the test loss 0.5 higher. The
+    vector role diverges at `vector_limit` octaves; a frozen role (octave None) adds frozen[width] to the loss."""
+    def term(width, octs, seed, shift, role, o):
+        if octs.get(role, 0.0) is None:
+            return frozen[width]
+        return CURVATURE * (octs.get(role, 0.0) - o[width] - shift - (seed - 2) * seed_shift) ** 2
+
     def loss(width, octs, seed, shift=0.0):
-        if octs.get("vector", 0) >= 1 and "vector" in optima:       # the vector role diverges at 2x its lr
+        if octs.get("vector", 0) >= vector_limit and "vector" in optima:
             return INF
-        return 1 + sum(CURVATURE * (octs.get(r, 0.0) - o[width] - shift - (seed - 2) * seed_shift) ** 2
-                       for r, o in optima.items())
+        return 1 + sum(term(width, octs, seed, shift, r, o) for r, o in optima.items())
     return lambda width, octs, seed: (loss(width, octs, seed), loss(width, octs, seed, test_shift) + 0.5)
 
 
@@ -504,7 +523,7 @@ BASE_K = -20
 
 def fake_train(land, calls):
     def train(p, model, point, source, role_lr=None):
-        octs = {r: math.log2(m) for r, m in (role_lr or {}).items()}
+        octs = {r: None if m == 0 else math.log2(m) for r, m in (role_lr or {}).items()}
         val, test = land(point.width, octs, point.seed)
         calls.append((point.width, tuple(sorted(octs.items()))))
         return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
@@ -604,6 +623,44 @@ def test_analyze_refuses_a_phase_a_of_other_data(phase_b, tmp_path):
     write_phase_a(tmp_path / "other", "vit", P, source="elsewhere")
     with pytest.raises(ValueError, match="different vit provenance"):
         hp.analyze(phase_b[2], tmp_path / "other")
+
+
+def refuse_to_trace(*args):
+    raise AssertionError("the model was traced")
+
+
+def test_run_saves_the_role_members_and_analyze_reads_them_without_tracing(phase_b, base, monkeypatch):
+    _, _, out = phase_b
+    assert json.loads(hp.roles_path(out, "vit").read_text()) == MEMBERS
+    monkeypatch.setattr(h, "engine", refuse_to_trace)
+    monkeypatch.setattr(hp, "role_members", refuse_to_trace)
+    s = hp.analyze(out, base)["vit"]
+    assert s["complete"] and s["members"] == MEMBERS
+
+
+def test_a_plain_run_on_a_finished_phase_b_only_writes_the_roles_file(phase_b, base, monkeypatch):
+    _, _, out = phase_b
+    hp.roles_path(out, "vit").unlink()
+    before = {f.name: f.read_bytes() for f in (out / "runs").glob("*.json")}
+    calls = []
+    run_phase_b(out, base, monkeypatch, landscape(BASE_OPTIMA), calls)
+    assert calls == [] and json.loads(hp.roles_path(out, "vit").read_text()) == MEMBERS
+    assert {f.name: f.read_bytes() for f in (out / "runs").glob("*.json")} == before
+
+
+def test_roles_that_derive_differently_than_the_saved_membership_are_refused_before_any_run(phase_b, base, monkeypatch):
+    _, _, out = phase_b
+    calls = []
+    with pytest.raises(ValueError, match="holds other role members than the model derives now"):
+        run_phase_b(out, base, monkeypatch, landscape(BASE_OPTIMA), calls, members={**MEMBERS, "in": ["embed.weight"]})
+    assert calls == [] and json.loads(hp.roles_path(out, "vit").read_text()) == MEMBERS
+
+
+def test_analyze_without_a_saved_membership_refuses(phase_b, base):
+    _, _, out = phase_b
+    hp.roles_path(out, "vit").unlink()
+    with pytest.raises(ValueError, match="roles_vit.json is missing"):
+        hp.analyze(out, base)
 
 
 def analysis(runs, runs_a=None, members=MEMBERS):
@@ -819,6 +876,478 @@ def test_a_diverged_combined_seed_prints_n_a_and_never_closes(phase_b):
     assert "| C_T | base × role optima | 3 | n/a | n/a |" in text
     assert "Fraction of the E - tuned SP gap closed by C_T: not available" in text
     assert "Paired, C_T" not in text and "Paired, C_P - E: seed 1 -0.1370" in text
+
+
+# ---------------------------------------------------------------- follow-up: the extended search
+
+def table(points):
+    """(j, seed) -> loss from {j: one loss for every seed, three losses, or {seed: loss} for the seeds that ran}."""
+    val = {}
+    for j, v in points.items():
+        by_seed = v if isinstance(v, dict) else dict(zip(h.SEEDS, v if isinstance(v, list) else [v] * 3))
+        val |= {(j, s): x for s, x in by_seed.items()}
+    return val
+
+
+def target(role="write", width=128, floor=0.25, reading=hp.FROZEN_WRITE, first=()):
+    return hp.Target("vit", role, width, floor, reading, first)
+
+
+def needs(val, t=None):
+    return hp.search_points(val, t or target())
+
+
+def test_the_registered_targets_and_floors_are_the_preregistrations():
+    assert hp.TARGETS == (hp.Target("vit", "write", 128, 0.0047, hp.FROZEN_WRITE),
+                          hp.Target("vit", "write", 512, 0.0084, hp.FROZEN_WRITE),
+                          hp.Target("llama", "vector", 512, 0.0047, hp.VECTOR_UP),
+                          hp.Target("llama", "vector", 128, 0.0070, hp.VECTOR_HIGH, (3, 4, 5, 6, 7)))
+    assert hp.BOUND == 13
+
+
+def test_j_is_the_j_with_every_seed_or_a_diverged_seed_and_a_mean_with_a_diverged_seed_is_infinite():
+    val = table({-2: {1: 1.5}, 0: 1.0, 1: [1.25, 1.5, 1.75], 2: {2: INF}, 3: {1: 1.0, 3: INF}, 4: {1: 1.0, 2: 1.0}})
+    assert hp.searched(val) == {0: 1.0, 1: 1.5, 2: INF, 3: INF}                 # -2 and 4 lack a seed and none diverged
+
+
+def test_the_missing_seeds_run_at_whichever_neighbour_of_the_best_is_outside_j():
+    val = table({-7: 1.25, -6: 1.5, -5: 1.75, 0: 2.0})                           # b = -7: only -8 is outside J
+    assert needs(val) == [(-8, 1), (-8, 2), (-8, 3)]
+    val = table({-7: 1.75, -6: 1.5, -5: 1.25, 0: 2.0, -4: {1: 1.5}, -1: {1: 1.75}})   # a gap in J; -4 has seed 1 only
+    assert needs(val) == [(-4, 2), (-4, 3)]
+    val = table({-7: 1.75, -6: 1.5, -5: 1.25, -4: 1.5, -3: 1.75, 0: 2.0})                # no neighbour outside J left
+    assert needs(val) == []
+
+
+def test_both_neighbours_run_when_both_are_outside_j():
+    val = table({-3: 1.25, 0: 2.0, 5: 1.5})
+    assert needs(val) == [(-4, 1), (-4, 2), (-4, 3), (-2, 1), (-2, 2), (-2, 3)]
+
+
+def test_a_best_at_the_wrong_edge_of_j_is_completed_on_the_open_side_and_then_determined():
+    val = table({-7: 1.75, -6: 1.5, -5: 1.25, 0: 2.0})            # the search aims down but the best is J's upper end
+    assert needs(val) == [(-4, s) for s in h.SEEDS]
+    fit = hp.extended_fit(val)
+    assert (fit.best, fit.points, fit.optimum, fit.why) == (-5, [-6, -5], None, "edge")
+    assert hp.direction(fit, val) == "up"
+    val |= table({-4: 1.5})
+    fit = hp.extended_fit(val)
+    assert needs(val) == [] and (fit.best, fit.points, fit.optimum, fit.why) == (-5, [-6, -5, -4], -5.0, None)
+    assert fit.seed_optima == [-5.0] * 3
+
+
+def test_the_search_stops_at_13_octaves_and_the_best_there_stays_an_edge():
+    val = table({-12: 1.25, -11: 1.5, 0: 2.0})
+    assert needs(val) == [(-13, s) for s in h.SEEDS]                             # -13 runs, -14 never does
+    val |= table({-13: 1.0})
+    fit = hp.extended_fit(val)
+    assert needs(val) == [] and (fit.best, fit.points, fit.optimum, fit.why) == (-13, [-13, -12], None, "edge")
+    assert hp.direction(fit, val) == "down"
+    up = table({12: 1.5, 13: 1.0, 0: 2.0})
+    fit = hp.extended_fit(up)
+    assert needs(up) == [] and (fit.best, fit.why, hp.direction(fit, up)) == (13, "edge", "up")
+
+
+def test_a_diverged_point_is_in_j_closes_its_side_and_is_never_the_best():
+    val = table({-7: 1.25, -6: 1.5, 0: 2.0, -8: {1: INF}})                       # one seed diverged: -8 is in J
+    fit = hp.extended_fit(val)
+    assert needs(val) == [] and (fit.best, fit.points, fit.optimum, fit.why) == (-7, [-8, -7, -6], None,
+                                                                                  "diverged neighbour")
+    assert hp.direction(fit, val) == "down"
+    assert fit.seed_optima == [-7.0, None, None]                                 # seeds 2 and 3 never ran -8
+    val = table({-7: 1.25, -6: 1.5, 0: 2.0, -8: {1: INF}, -5: [1.75, INF, 1.75]})
+    assert hp.extended_fit(val).best == -7 and needs(val) == []
+    all_inf = table({0: INF, 1: [INF, INF, 1.0]})
+    assert needs(all_inf) == [] and hp.extended_fit(all_inf).why == "no finite loss"
+
+
+def test_the_first_j_of_a_target_run_at_every_seed_before_the_fill_rule():
+    t = target("vector", 128, reading=hp.VECTOR_HIGH, first=(3, 4, 5, 6, 7))
+    val = table({-1: 1.25, 0: 1.0, 1: 1.25, 2: 1.5})                             # best 0, neighbours in J
+    assert needs(val, t) == [(j, s) for j in (3, 4, 5, 6, 7) for s in h.SEEDS]
+    val |= table({3: {1: 1.5}, 4: 1.5, 5: 1.5, 6: 1.5, 7: 1.5})
+    assert needs(val, t) == [(3, 2), (3, 3)]
+    val |= table({3: 1.5})
+    assert needs(val, t) == []                                                   # b = 0 again: nothing outside J
+
+
+def test_the_fit_is_the_parabola_through_the_best_and_its_neighbours_per_seed_too():
+    val = table({-10: [1.25, 1.5, 1.25], -9: 1.0, -8: [1.5, 1.25, 1.25], 0: 2.0})
+    fit = hp.extended_fit(val)
+    assert fit.best == -9 and fit.points == [-10, -9, -8] and fit.why is None and fit.optimum == pytest.approx(-9.0)
+    assert fit.seed_optima == pytest.approx([-9 - 1 / 6, -9 + 1 / 6, -9.0])      # (y0 - y2) / (2 curvature) = -+1/6
+
+
+def test_flat_when_both_neighbours_are_within_the_floor_of_a_determined_optimum():
+    val = table({-1: 1.125, 0: 1.0, 1: 1.25})
+    fit = hp.extended_fit(val)
+    assert hp.is_flat(val, fit, 0.25) is True                                    # 0.125 and 0.25: both <= floor
+    assert hp.is_flat(val, fit, 0.125) is False
+    edge = table({0: 1.0, 1: 1.0625})
+    assert hp.is_flat(edge, hp.extended_fit(edge), 0.25) is False                # undetermined: no location to call flat
+    diverged = table({-1: 1.0625, 0: 1.0, 1: INF})
+    assert hp.is_flat(diverged, hp.extended_fit(diverged), 0.25) is False
+
+
+# ---- readings
+
+def reading_of(t, val, frozen=None):
+    fit = hp.extended_fit(val)
+    return hp.target_reading(t, fit, val, hp.gain(val, fit), frozen and hp.frozen_delta(val, frozen))
+
+
+LOW_EDGE = table({**{j: 1.0 + (j + 13) / 16 for j in range(-13, -6)}, 0: 2.0})     # V(-13) = 1.0 is the best
+
+
+def frozen_at(*losses):
+    return {(0, s): x for s, x in zip(h.SEEDS, losses)}
+
+
+@pytest.mark.parametrize("frozen, delta, reading", [
+    ((1.5, 1.5, 1.5), 0.5, "optimum below 2^-13, above 0"),
+    ((1.25, 1.25, 1.25), 0.25, "not distinguishable from frozen at this horizon"),        # Δ = F is not > F
+    ((1.75, 1.75, 0.75), 5 / 12, "not distinguishable from frozen at this horizon"),      # a seed's Δ_s < 0
+    ((1.5, 1.5, 1.0), 1 / 3, "not distinguishable from frozen at this horizon"),         # a seed's Δ_s = 0
+    ((0.5, 0.5, 0.5), -0.5, "frozen best at this horizon"),
+    ((0.75, 0.75, 0.75), -0.25, "not distinguishable from frozen at this horizon"),       # Δ = -F is not < -F
+    ((0.0, 0.5, 1.25), -5 / 12, "not distinguishable from frozen at this horizon"),       # a seed's Δ_s > 0
+])
+def test_the_frozen_readings_at_a_low_edge(frozen, delta, reading):
+    d = hp.frozen_delta(LOW_EDGE, frozen_at(*frozen))
+    assert d["min_j"] == -13 and d["mean"] == pytest.approx(delta)
+    assert d["per_seed"] == pytest.approx([x - 1.0 for x in frozen])
+    assert reading_of(target(), LOW_EDGE, frozen_at(*frozen)) == reading
+
+
+def test_a_frozen_delta_is_only_reported_off_the_low_edge_and_infinite_with_a_diverged_point():
+    interior = table({-10: 1.25, -9: 1.0, -8: 1.25, 0: 2.0})
+    d = hp.frozen_delta(interior, frozen_at(1.5, 1.5, 1.5))
+    assert (d["min_j"], d["mean"], d["frozen"]) == (-10, 0.25, 1.5)
+    assert reading_of(target(), interior, frozen_at(1.5, 1.5, 1.5)) is None             # o is determined
+    upper = table({13: 1.0, 12: 1.25, 0: 2.0})                                            # an edge toward up
+    assert reading_of(target(), upper, frozen_at(1.5, 1.5, 1.5)) is None
+    assert hp.frozen_delta(LOW_EDGE, frozen_at(1.5, INF, 1.5))["mean"] == INF
+    assert reading_of(target(), LOW_EDGE, frozen_at(1.5, INF, 1.5)) is None
+    diverged_low = table({-13: [1.0, INF, 1.0], -12: 1.5, 0: 2.0})
+    assert hp.frozen_delta(diverged_low, frozen_at(1.5, 1.5, 1.5))["per_seed"] == [INF] * 3
+
+
+def vector(width, floor=0.25):
+    return target("vector", width, floor, hp.VECTOR_UP if width == 512 else hp.VECTOR_HIGH)
+
+
+def test_the_llama_vector_readings_at_d512():
+    edge = table({**{j: 1.0 + (13 - j) / 16 for j in range(8, 14)}, 0: 2.0})
+    assert reading_of(vector(512), edge) == "no optimum up to 2^13"
+    diverged = table({5: 1.5, 6: 1.25, 7: 1.0, 8: {2: INF}, 0: 2.0})
+    assert reading_of(vector(512), diverged) == "best at 2^7, the next octave diverges"
+    down = table({-8: {1: INF}, -7: 1.0, -6: 1.25, 0: 2.0})                              # diverges on the other side
+    assert reading_of(vector(512), down) is None
+    both = table({6: {1: INF}, 7: 1.0, 8: {1: INF}, 0: 2.0})
+    assert reading_of(vector(512), both) is None
+    interior = table({6: 1.25, 7: 1.0, 8: 1.25, 0: 2.0})
+    assert reading_of(vector(512), interior) is None
+    assert reading_of(vector(512), table({-13: 1.0, -12: 1.25, 0: 2.0})) is None          # an edge, but not at 13
+
+
+@pytest.mark.parametrize("points, reading", [
+    ({0: 2.0, 3: 1.5, 4: 1.0, 5: 1.5}, "improves at high multipliers"),                       # b = 4, g = 1 > F
+    ({0: 2.0, 2: 1.25, 3: 1.0, 4: 1.5}, "improves at high multipliers"),                      # b = 3 counts
+    ({0: 2.0, 1: 1.5, 2: 1.0, 3: 1.5}, "no improvement at high multipliers"),                 # b = 2 < 3
+    ({0: 1.25, 3: 1.5, 4: 1.0, 5: 1.5}, "no improvement at high multipliers"),                # g = F is not > F
+    ({0: [2.0, 2.0, 1.0], 3: 1.5, 4: 1.0, 5: 1.5}, "no improvement at high multipliers"),     # a seed's g_s = 0
+    ({0: [2.0, 2.0, 0.5], 3: 1.5, 4: 1.0, 5: 1.5}, "no improvement at high multipliers"),     # a seed's g_s < 0
+    ({0: INF, 3: INF}, "no improvement at high multipliers"),                                 # nothing finite
+])
+def test_the_llama_vector_reading_at_d128(points, reading):
+    assert reading_of(vector(128), table(points)) == reading
+
+
+# ---- the whole model's read-out on landscapes played in memory
+
+WRITE_MEMBERS = {role: MEMBERS[role] for role in ("write", "other")}
+VECTOR_MEMBERS = {"vector": MEMBERS["vector"]}
+
+
+def play_followup(land, roles, model, p=P):
+    """Phase B's role schedules, then the follow-up's schedule, against one landscape; both run tables."""
+    runs_b = play(land, roles, 128) | play(land, roles, 512)
+    runs_f = {}
+    while points := hp.followup_points(runs_b, runs_f, p, model):
+        for pt in points:
+            runs_f.setdefault((pt.arm, pt.width, pt.depth), {})[(pt.k, pt.seed)] = record_of(
+                *land(pt.width, hp.octaves(pt), pt.seed))
+    return runs_b, runs_f
+
+
+def write_land(write, other=0.0, excess=0.5):
+    return landscape(optima_table(write=write, other={128: 0.0, 512: other}), frozen={128: excess, 512: excess})
+
+
+def test_the_first_points_follow_the_table_order_with_the_frozen_runs_last():
+    land = write_land({128: -8.6, 512: -9.4})
+    runs_b = play(land, ["write", "other"], 128) | play(land, ["write", "other"], 512)
+    frozen = (("write", None),)
+    assert hp.followup_points(runs_b, {}, P, "vit") == (
+        [hp.RolePoint("write", w, 2, -8, s) for w in (128, 512) for s in h.SEEDS]
+        + [hp.RolePoint(hp.FROZEN, w, 2, 0, s, frozen) for w in (128, 512) for s in h.SEEDS])
+
+
+def test_vit_write_determined_at_both_widths_gets_a_shift_a_verdict_and_the_frozen_delta_only_reported():
+    runs_b, runs_f = play_followup(write_land({128: -8.6, 512: -9.4}), ["write", "other"], "vit")
+    s = hp.followup_model(runs_b, runs_f, P, WRITE_MEMBERS, "vit")
+    r = s["roles"]["write"]
+    assert s["complete"] and s["widths"] == [128, 512] and r["verdict"] == "width exponent off"
+    assert [f["optimum"] for f in r["fits"]] == pytest.approx([-8.6, -9.4])
+    assert r["shift"] == pytest.approx(-0.8) and r["seed_shifts"]["values"] == pytest.approx([-0.8] * 3)
+    near, far = r["targets"]
+    assert (near["best"], far["best"]) == (-9, -9) and not near["flat"] and not far["flat"]
+    assert [v["j"] for v in far["searched"]] == [-10, -9, -8, -7, -6, -5, -4, -3, 0]
+    assert far["searched"][0]["mean"] == pytest.approx(1.036)
+    assert near["gain"]["mean"] == pytest.approx(7.38) and far["gain"]["mean"] == pytest.approx(8.82)
+    assert near["frozen"]["mean"] == pytest.approx(0.304) and far["frozen"]["mean"] == pytest.approx(0.464)
+    assert near["reading"] is None and far["reading"] is None                     # o is determined: Δ only reported
+    assert sum(len(v) for k, v in runs_f.items() if k[0] == "write") == 18        # -8, -9, -10 at each width
+
+
+def test_the_verdict_carries_null_fired_when_phase_bs_null_role_fired():
+    runs_b, runs_f = play_followup(write_land({128: -8.6, 512: -9.4}, other=1.0), ["write", "other"], "vit")
+    s = hp.followup_model(runs_b, runs_f, P, WRITE_MEMBERS, "vit")
+    assert s["null_fired"] is True and s["roles"]["write"]["verdict"] == "width exponent off (null fired)"
+    no_null = hp.followup_model(runs_b, runs_f, P, {"write": WRITE_MEMBERS["write"]}, "vit")
+    assert no_null["null_fired"] is False and no_null["roles"]["write"]["verdict"] == "width exponent off"
+
+
+@pytest.mark.parametrize("excess, delta, reading", [
+    (0.9, 0.5, "optimum below 2^-13, above 0"),
+    (-0.1, -0.5, "frozen best at this horizon"),
+    (0.405, 0.005, "not distinguishable from frozen at this horizon")])         # 0.005 is under the floor 0.0084
+def test_vit_write_at_the_low_edge_reads_the_frozen_point(excess, delta, reading):
+    runs_b, runs_f = play_followup(write_land({128: -8.6, 512: -15.0}, excess=excess), ["write", "other"], "vit")
+    r = hp.followup_model(runs_b, runs_f, P, WRITE_MEMBERS, "vit")["roles"]["write"]
+    near, far = r["targets"]
+    assert r["verdict"] == "undetermined" and r["shift"] is None
+    assert far["fit"]["why"] == "edge" and far["fit"]["direction"] == "down" and far["best"] == -13
+    assert far["searched"][0] == {"j": -13, "mean": pytest.approx(1.4)}          # 1 + 0.1 * 2^2
+    assert far["frozen"]["mean"] == pytest.approx(delta) and far["reading"] == reading
+    assert near["fit"]["optimum"] == pytest.approx(-8.6) and near["reading"] is None
+    assert sum(len(v) for k, v in runs_f.items() if k[0] == "write") == 27      # -8..-10 at d128, -8..-13 at d512
+
+
+def test_a_wide_floor_labels_a_determined_target_flat_and_the_report_prints_the_follow_up_section(monkeypatch):
+    runs_b, runs_f = play_followup(write_land({128: -8.6, 512: -15.0}, excess=0.9), ["write", "other"], "vit")
+    monkeypatch.setattr(hp, "TARGETS", tuple(t._replace(floor=0.45) for t in hp.TARGETS))
+    s = hp.followup_model(runs_b, runs_f, P, WRITE_MEMBERS, "vit")
+    assert [t["flat"] for t in s["roles"]["write"]["targets"]] == [True, False]       # d512 is an undetermined edge
+    text = hp.format_followup(h._json_safe({"vit": s, "llama": {"complete": False, "missing": 4}}))
+    assert text.count("### vit: Follow-up (post hoc to phase B)\n") == 1
+    assert ("null role fired in phase B: False. Floor F (phase B's max |val diff|): write d128 0.45, write d512 0.45"
+            in text)
+    lines = text.splitlines()
+    for line in (
+            "| write | 1 | -8.60 | -8.60 .. -8.60 | (edge, toward down; best -13) | n/a | n/a | n/a, n/a, n/a "
+            "| undetermined |",
+            "| write | 128 | -9 | flat | n/a |",
+            "| write | 512 | -13 |  | optimum below 2^-13, above 0 |",
+            "| write | 128 | -10 | 1.1960 |", "| write | 512 | -13 | 1.4000 |",
+            "| write | 128 | 1.9000 | -10 | 0.7040 (0.7040, 0.7040, 0.7040) |",
+            "| write | 512 | 1.9000 | -13 | 0.5000 (0.5000, 0.5000, 0.5000) |",
+            "### llama: Follow-up (post hoc to phase B): not run (at least 4 points missing); no verdicts"):
+        assert line in lines, line
+
+
+def vector_land(vector, limit=INF):
+    return landscape(optima_table(vector=vector), vector_limit=limit)
+
+
+LLAMA_OPTIMA = {128: 0.2, 512: 20.0}
+
+
+def test_llama_vector_d128_runs_j_3_to_7_first_and_d512_fills_beyond_phase_bs_edge():
+    land = vector_land(LLAMA_OPTIMA)
+    runs_b = play(land, ["vector"], 128) | play(land, ["vector"], 512)
+    assert hp.followup_points(runs_b, {}, P, "llama") == (
+        [hp.RolePoint("vector", 512, 2, 8, s) for s in h.SEEDS]
+        + [hp.RolePoint("vector", 128, 2, j, s) for j in (3, 4, 5, 6, 7) for s in h.SEEDS])
+
+
+def test_llama_vector_with_no_optimum_stops_at_13_and_reads_no_optimum_up_to_2_13():
+    runs_b, runs_f = play_followup(vector_land(LLAMA_OPTIMA), ["vector"], "llama")
+    r = hp.followup_model(runs_b, runs_f, P, VECTOR_MEMBERS, "llama")["roles"]["vector"]
+    near, far = r["targets"]
+    assert r["verdict"] == "undetermined"
+    assert far["best"] == 13 and far["fit"]["why"] == "edge" and far["reading"] == "no optimum up to 2^13"
+    assert sorted({j for j, _ in runs_f[("vector", 512, 2)]}) == [8, 9, 10, 11, 12, 13]
+    assert near["fit"]["optimum"] == pytest.approx(0.2) and near["best"] == 0 and near["gain"]["mean"] == 0.0
+    assert near["reading"] == "no improvement at high multipliers"
+    assert sorted({j for j, _ in runs_f[("vector", 128, 2)]}) == [3, 4, 5, 6, 7]
+    assert sum(len(v) for v in runs_f.values()) == 33 and not any(k[0] == hp.FROZEN for k in runs_f)
+
+
+def test_llama_vector_whose_next_octave_diverges_reads_best_at_2_b():
+    runs_b, runs_f = play_followup(vector_land(LLAMA_OPTIMA, limit=8), ["vector"], "llama")
+    far = hp.followup_model(runs_b, runs_f, P, VECTOR_MEMBERS, "llama")["roles"]["vector"]["targets"][1]
+    assert far["fit"]["why"] == "diverged neighbour" and far["fit"]["direction"] == "up" and far["best"] == 7
+    assert far["reading"] == "best at 2^7, the next octave diverges"
+    assert sorted(runs_f[("vector", 512, 2)]) == [(8, 1), (8, 2), (8, 3)]                # one octave, all seeds
+
+
+# ---- on disk: the runs, phase B untouched, refusals
+
+@pytest.fixture
+def write_world(tmp_path, base, monkeypatch):
+    """Phase B on disk (roles write and other) on a landscape whose write optima, -8.6 and -9.4, are below its edge."""
+    land = write_land({128: -8.6, 512: -9.4})
+    run_phase_b(tmp_path / "b", base, monkeypatch, land, members=WRITE_MEMBERS)
+    return land, tmp_path / "b"
+
+
+def follow_up(out, phase_b, base, monkeypatch, land, calls=None, members=WRITE_MEMBERS):
+    monkeypatch.setattr(h, "train", fake_train(land, [] if calls is None else calls))
+    monkeypatch.setattr(hp, "role_members", lambda model, p: members)
+    hp.execute_followup(InlinePool(), P, "vit", base, phase_b, out, "cifar")
+
+
+def snapshot(directory):
+    return {str(f.relative_to(directory)): (f.read_bytes(), f.stat().st_mtime_ns)
+            for f in sorted(directory.rglob("*")) if f.is_file()}
+
+
+def test_the_follow_up_runs_into_its_own_directory_never_writes_phase_b_and_resumes(write_world, base, tmp_path,
+                                                                                  monkeypatch):
+    land, phase_b = write_world
+    before, out, calls = snapshot(phase_b), tmp_path / "f", []
+    follow_up(out, phase_b, base, monkeypatch, land, calls)
+    assert snapshot(phase_b) == before
+    names = {f.name for f in (out / "runs").glob("*.json")}
+    assert len(names) == 24 == len(calls)                                       # 2 x (-8, -9, -10) x 3 seeds, 2 x 3 frozen
+    assert {"vit_w128_write_j-10_s1.json", "vit_w512_write_j-8_s3.json", "vit_w128_frozen_s1.json",
+            "vit_w512_frozen_s3.json"} <= names
+    assert calls.count((128, (("write", None),))) == 3 and calls.count((512, (("write", None),))) == 3
+    frozen = json.loads((out / "runs" / "vit_w512_frozen_s2.json").read_text())
+    assert (frozen["name"], frozen["octaves"], frozen["role_lr"], frozen["log2_lr"]) == (
+        "frozen", {"write": None}, {"write": 0.0}, BASE_K * h.LOG2_STEP)
+    searched = json.loads((out / "runs" / "vit_w128_write_j-10_s2.json").read_text())
+    assert (searched["name"], searched["j"], searched["role_lr"]) == ("write", -10, {"write": 2.0 ** -10})
+    after, again = snapshot(out), []
+    follow_up(out, phase_b, base, monkeypatch, land, again)
+    assert again == [] and snapshot(out) == after and snapshot(phase_b) == before
+
+
+def test_analyze_followup_prints_the_read_out_from_the_run_files_and_writes_only_its_own_summary(
+        write_world, base, tmp_path, monkeypatch):
+    land, phase_b = write_world
+    out = tmp_path / "f"
+    follow_up(out, phase_b, base, monkeypatch, land)
+    before = snapshot(phase_b)
+    monkeypatch.setattr(h, "engine", refuse_to_trace)
+    monkeypatch.setattr(hp, "role_members", refuse_to_trace)
+    summary = hp.analyze_followup(out, phase_b, base)
+    assert snapshot(phase_b) == before and json.loads((out / "summary.json").read_text()) == summary
+    r = summary["vit"]["roles"]["write"]
+    assert r["verdict"] == "width exponent off" and r["shift"] == pytest.approx(-0.8)
+    assert [t["frozen"]["mean"] for t in r["targets"]] == pytest.approx([0.304, 0.464])
+    lines = hp.format_followup(summary).splitlines()
+    for line in (
+            "| write | 1 | -8.60 | -8.60 .. -8.60 | -9.40 | -9.40 .. -9.40 | -0.80 | -0.80, -0.80, -0.80 "
+            "| width exponent off |",
+            "| write | 7.3800 (7.3800, 7.3800, 7.3800) | 8.8200 (8.8200, 8.8200, 8.8200) |",
+            "| write | 128 | 1.5000 | -10 | 0.3040 (0.3040, 0.3040, 0.3040) |",
+            "| write | 512 | 1.5000 | -10 | 0.4640 (0.4640, 0.4640, 0.4640) |"):
+        assert line in lines, line
+
+
+def test_an_unfinished_follow_up_reports_not_run_and_no_verdicts(write_world, base, tmp_path, monkeypatch):
+    land, phase_b = write_world
+    out = tmp_path / "f"
+    follow_up(out, phase_b, base, monkeypatch, land)
+    (out / "runs" / "vit_w512_frozen_s3.json").unlink()
+    summary = hp.analyze_followup(out, phase_b, base)
+    assert summary == {"vit": {"complete": False, "missing": 1}}
+    assert hp.format_followup(summary) == (
+        "\n### vit: Follow-up (post hoc to phase B): not run (at least 1 points missing); no verdicts")
+
+
+def edit(path, change):
+    path.write_text(json.dumps(change(json.loads(path.read_text()))))
+
+
+def other_data_in_phase_a(tmp_path, base, phase_b):
+    write_phase_a(tmp_path / "a2", "vit", P, engine_at=-10.0, source="elsewhere")
+    return tmp_path / "a2", phase_b, WRITE_MEMBERS
+
+
+def other_data_in_phase_b(tmp_path, base, phase_b):
+    edit(phase_b / "provenance.json", lambda x: {**x, "vit": {**x["vit"], "data": "elsewhere"}})
+    return base, phase_b, WRITE_MEMBERS
+
+
+def other_protocol_in_phase_b(tmp_path, base, phase_b):
+    edit(phase_b / "protocol.json", lambda x: {**x, "steps": 5})
+    return base, phase_b, WRITE_MEMBERS
+
+
+def unfinished_phase_b(tmp_path, base, phase_b):
+    (phase_b / "runs" / "vit_w512_write_j-3_s1.json").unlink()
+    return base, phase_b, WRITE_MEMBERS
+
+
+def other_base_lr_in_phase_b(tmp_path, base, phase_b):
+    edit(phase_b / "runs" / "vit_w512_write_j-3_s1.json", lambda x: {**x, "log2_lr": -9.5})
+    return base, phase_b, WRITE_MEMBERS
+
+
+def other_roles_than_phase_b_used(tmp_path, base, phase_b):
+    return base, phase_b, {**WRITE_MEMBERS, "write": ["other.weight"]}
+
+
+def phase_b_without_roles(tmp_path, base, phase_b):
+    hp.roles_path(phase_b, "vit").unlink()
+    return base, phase_b, WRITE_MEMBERS
+
+
+@pytest.mark.parametrize("broken, message", [
+    (other_data_in_phase_a, "\\(phase A\\) and this run ran on different vit provenance"),
+    (other_data_in_phase_b, "\\(phase B\\) and this run ran on different vit provenance"),
+    (other_protocol_in_phase_b, "holds a different protocol"),
+    (unfinished_phase_b, "phase B is unfinished \\(1 points missing\\)"),
+    (other_base_lr_in_phase_b, "not phase A's"),
+    (other_roles_than_phase_b_used, "holds other role members than the model derives now"),
+    (phase_b_without_roles, "roles_vit.json is missing")])
+def test_a_follow_up_on_a_mismatched_phase_a_or_b_is_refused_before_it_runs_or_creates_anything(
+        broken, message, write_world, base, tmp_path, monkeypatch):
+    land, phase_b = write_world
+    base, phase_b, members = broken(tmp_path, base, phase_b)
+    out, calls = tmp_path / "f", []
+    with pytest.raises(ValueError, match=message):
+        follow_up(out, phase_b, base, monkeypatch, land, calls, members)
+    assert calls == [] and not out.exists()
+
+
+def test_the_follow_up_refuses_phase_bs_own_directory_as_its_output(write_world, base, monkeypatch):
+    land, phase_b = write_world
+    before = snapshot(phase_b)
+    with pytest.raises(ValueError, match="the follow-up's --out is phase B's directory"):
+        follow_up(phase_b, phase_b, base, monkeypatch, land)
+    assert snapshot(phase_b) == before
+
+
+def test_the_cli_routes_follow_up_and_phase_b_commands_with_their_default_directories(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(hp, "run_followup", lambda *args: seen.append(("run follow-up", *args)))
+    monkeypatch.setattr(hp, "run_pergroup", lambda *args: seen.append(("run phase B", *args)))
+    monkeypatch.setattr(hp, "analyze_followup", lambda *args: seen.append(("analyze follow-up", *args)) or {})
+    monkeypatch.setattr(hp, "analyze", lambda *args: seen.append(("analyze phase B", *args)) or {})
+    hp.main(["run", "--followup", "--model", "llama", "--phase-b", "pb", "--base", "pa"])
+    hp.main(["run", "--model", "llama", "--base", "pa"])
+    hp.main(["analyze", "--followup", "f", "--out", "pb", "--base", "pa"])
+    hp.main(["analyze", "--base", "pa"])
+    assert seen == [("run follow-up", "llama", "pa", "pb", "results/hf_pergroup_followup", 4, None),
+                    ("run phase B", "llama", "pa", "results/hf_pergroup", 4, None),
+                    ("analyze follow-up", "f", "pb", "pa"), ("analyze phase B", "results/hf_pergroup", "pa")]
+    with pytest.raises(SystemExit):
+        hp.main(["run", "--followup", "--model", "vit"])
+    assert "--data" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------- toy end to end, and the one CLI rule

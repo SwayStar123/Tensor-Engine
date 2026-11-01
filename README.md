@@ -225,6 +225,9 @@ python -m experiments.hf_transfer analyze --diagnostic --out results/hf_transfer
 python -m experiments.hf_pergroup run --model vit --data <cifar-10-batches-py>
 python -m experiments.hf_pergroup run --model llama
 python -m experiments.hf_pergroup analyze
+python -m experiments.hf_pergroup run --followup --model vit --data <cifar-10-batches-py>
+python -m experiments.hf_pergroup run --followup --model llama
+python -m experiments.hf_pergroup analyze --followup results/hf_pergroup_followup
 for out in results/hf_transfer results/hf_transfer_matched; do python -m experiments.hf_transfer analyze --out $out && python -m experiments.hf_transfer plot --out $out; done
 ```
 

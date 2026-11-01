@@ -2,10 +2,15 @@
 
     python -m experiments.hf_pergroup run --model vit --data <cifar-10-batches-py> --base results/hf_transfer_matched
     python -m experiments.hf_pergroup analyze --base results/hf_transfer_matched
+    python -m experiments.hf_pergroup run --followup --model vit --data <cifar-10-batches-py>
+    python -m experiments.hf_pergroup analyze --followup results/hf_pergroup_followup
 
 Pre-registered in hf_pergroup_preregistration.md. `--base` is phase A's results (`experiments.hf_transfer`'s matched
 follow-up), `--out` phase B's: each graph-derived role's lr x 2^j, then every role at its own optimum. Everything the
 schedule decides is a pure function of the run files, so a run resumes and `analyze` recomputes every selection.
+`run` saves the role membership it used (`roles_<model>.json`), which `analyze` reads instead of tracing the model.
+`--followup` is the extended search for the roles phase B left undetermined: it reads phase B (`--phase-b`) and writes
+only its own `--out`.
 """
 from __future__ import annotations
 
@@ -21,27 +26,30 @@ import experiments.hf_transfer as h
 from experiments.release.arms import ROLES, engine_roles
 
 ALL, COMBINED, CARRIED = "all", "combined", "carried"   # runs beside the roles: C_T (each width's own optima), C_P
+FROZEN = "frozen"                              # the follow-up's run with a role's multiplier exactly 0 (octave None)
 NULL_ROLE = "other"                            # ViT: a 10-entry logit bias, whose multiplier should barely matter
 OCTAVE = 1.0                                   # grid spacing in log2 of the multiplier
 GRID = {"radius": 2, "extend_by": 1, "max_extensions": 2, "max_shifts": 2}    # hf_transfer's schedule, in octaves
 THRESHOLD = 2 * h.SLOPE_MAX                    # octaves: the slope gate's 0.25 per doubling over the two doublings
-DEFAULT_OUT = "results/hf_pergroup"
+DEFAULT_OUT, DEFAULT_FOLLOWUP_OUT = "results/hf_pergroup", "results/hf_pergroup_followup"
 BASE = h.MATCHED_OUT
 WIDTH_OFF, BASE_OFF, CONSISTENT = "width exponent off", "base constant off", "consistent with the engine"
 INCONCLUSIVE, UNDETERMINED = "inconclusive", "undetermined"
+FLAGGED = (WIDTH_OFF, BASE_OFF)                # the verdicts that the null role's firing marks
 NOISE, NULL_FIRED = "noise-limited", "null fired"
 # PR #53's matched follow-up at d512 (test loss: 3-seed mean, range) and its proxy optimum (log2 lr)
 PR53 = {"vit": {"engine_transfer": (1.720, 0.064), "tuned_sp": (1.632, 0.035), "proxy_log2_lr": -10.0}}
 
 
 class RolePoint(NamedTuple):
-    """`h.Point`'s fields, so `h._drive` takes it: `arm` is a role, ALL, COMBINED or CARRIED; `k` is the exponent j."""
+    """`h.Point`'s fields, so `h._drive` takes it: `arm` is a role, ALL, COMBINED, CARRIED or FROZEN; `k` is the
+    exponent j."""
     arm: str
     width: int
     depth: int
-    k: int                                     # octaves of the multiplier; 0 for ALL, COMBINED and CARRIED
+    k: int                                     # octaves of the multiplier; 0 for ALL, COMBINED, CARRIED, FROZEN
     seed: int
-    octaves: tuple = ()                        # COMBINED, CARRIED: ((role, octave), ...)
+    octaves: tuple = ()                        # COMBINED, CARRIED, FROZEN: ((role, octave), ...); FROZEN's is None
 
 
 def role_protocol(p: h.Protocol) -> h.Protocol:
@@ -49,15 +57,20 @@ def role_protocol(p: h.Protocol) -> h.Protocol:
     return dataclasses.replace(p, **GRID)
 
 
-def octaves(point: RolePoint) -> dict[str, float]:
-    """Octave of the lr multiplier each role of the point carries (roles not named run at 1)."""
-    if point.arm in (COMBINED, CARRIED):
+def octaves(point: RolePoint) -> dict[str, float | None]:
+    """Octave of the lr multiplier each role of the point carries (roles not named run at 1); None is exactly 0."""
+    if point.arm in (COMBINED, CARRIED, FROZEN):
         return dict(point.octaves)
     return {} if point.arm == ALL else {point.arm: point.k}
 
 
+def multipliers(point: RolePoint) -> dict[str, float]:
+    """The lr multiplier of each role the point names: 2^octave, or exactly 0 for an octave of None."""
+    return {role: 0.0 if octave is None else 2.0 ** octave for role, octave in octaves(point).items()}
+
+
 def run_path(out: Path, model: str, point: RolePoint) -> Path:
-    j = "" if point.arm in (COMBINED, CARRIED) else f"_j{point.k}"
+    j = "" if point.arm in (COMBINED, CARRIED, FROZEN) else f"_j{point.k}"
     return out / "runs" / f"{model}_w{point.width}_{point.arm}{j}_s{point.seed}.json"
 
 
@@ -129,12 +142,17 @@ def missing_points(runs: h.Runs, roles: list[str], p: h.Protocol) -> list[RolePo
 
 # ---------------------------------------------------------------- phase A, roles, execution
 
+def check_protocol(directory, p: h.Protocol) -> None:
+    """Refuse a results directory of another protocol than the matched follow-up."""
+    saved = h.read_protocol(Path(directory))
+    if saved != p:
+        raise ValueError(f"{directory} holds a different protocol than the matched follow-up: {saved} != {p}")
+
+
 def base_index(base, model: str, p: h.Protocol) -> int:
     """Phase A's proxy-optimal engine grid index; refuses a phase A of another protocol and an undetermined optimum."""
     base = Path(base)
-    if h.read_protocol(base) != p:
-        raise ValueError(f"{base} holds a different protocol than the matched follow-up: "
-                         f"{h.read_protocol(base)} != {p}")
+    check_protocol(base, p)
     fits = h.sweep_fits(h.load_runs(base, model), p, "W")
     k = h.transfer_indices(fits)["engine"]
     if k is None:
@@ -143,15 +161,15 @@ def base_index(base, model: str, p: h.Protocol) -> int:
     return k
 
 
-def check_same_data(base, model: str, provenance: dict) -> None:
-    """Refuse a phase B whose provenance (data, constants, library versions) differs from phase A's."""
-    path = Path(base) / "provenance.json"
+def check_same_data(reference, model: str, provenance: dict, name: str = "phase A") -> None:
+    """Refuse a run whose provenance (data, constants, library versions) differs from `name`'s, kept in `reference`."""
+    path = Path(reference) / "provenance.json"
     saved = json.loads(path.read_text()).get(model) if path.exists() else None
     if saved is None:
-        raise ValueError(f"{path}: phase A has no {model} provenance; run phase A first")
+        raise ValueError(f"{path}: {name} has no {model} provenance; run {name} first")
     if saved != provenance:
-        raise ValueError(f"{base} and phase B ran on different {model} provenance (data paths compare as strings): "
-                         f"{saved} != {provenance}")
+        raise ValueError(f"{reference} ({name}) and this run ran on different {model} provenance (data paths "
+                         f"compare as strings): {saved} != {provenance}")
 
 
 def role_members(model: str, p: h.Protocol) -> dict[str, list[str]]:
@@ -159,6 +177,34 @@ def role_members(model: str, p: h.Protocol) -> dict[str, list[str]]:
     traced, _, rules = h.engine(model, p)
     found = engine_roles(traced, rules)
     return {role: [name for name, r in found.items() if r == role] for role in ROLES if role in found.values()}
+
+
+def roles_path(out, model: str) -> Path:
+    return Path(out) / f"roles_{model}.json"
+
+
+def saved_members(out, model: str) -> dict[str, list[str]]:
+    """The role membership `run` saved in `out`."""
+    path = roles_path(out, model)
+    if not path.exists():
+        raise ValueError(f"{path} is missing: `run` on {out} saves the role membership its runs used")
+    return json.loads(path.read_text())
+
+
+def check_members(out, model: str, now: dict[str, list[str]]) -> None:
+    """Refuse a model whose roles now derive differently than the runs in `out` used."""
+    saved = saved_members(out, model)
+    if saved != now:
+        raise ValueError(f"{roles_path(out, model)} holds other role members than the model derives now: "
+                         f"{saved} != {now}")
+
+
+def save_members(out, model: str, now: dict[str, list[str]]) -> None:
+    """Write the membership the runs use, or check it against the file already there."""
+    if roles_path(out, model).exists():
+        check_members(out, model, now)
+    else:
+        h._write_atomic(roles_path(out, model), json.dumps(now, indent=1))
 
 
 def load_runs(out: Path, model: str, base_k: int) -> h.Runs:
@@ -175,8 +221,8 @@ def load_runs(out: Path, model: str, base_k: int) -> h.Runs:
 def _execute(base_k: int, job) -> tuple:
     p, model, source, out, point = job
     base = h.Point("engine", point.width, point.depth, base_k, point.seed)
-    role_lr = {role: 2.0 ** octave for role, octave in octaves(point).items()}
-    record = {**h.train(p, model, base, source, role_lr), "name": point.arm, "j": point.k, "octaves": octaves(point)}
+    record = {**h.train(p, model, base, source, multipliers(point)), "name": point.arm, "j": point.k,
+              "octaves": octaves(point)}
     h._write_atomic(run_path(Path(out), model, point), json.dumps(record))
     return point, record
 
@@ -189,7 +235,9 @@ def execute_pergroup(pool, p: h.Protocol, model: str, base, out, source=None) ->
     check_same_data(base, model, h.provenance(model, source))
     h._check_out(out, p, model, source)
     h.write_engine_report(out, model, p)
-    roles = list(role_members(model, p))
+    members = role_members(model, p)
+    save_members(out, model, members)
+    roles = list(members)
     runs = load_runs(out, model, base_k)
     job, execute = h._job(p, model, source, out), functools.partial(_execute, base_k)
     for cond in h.conditions(p, "W"):
@@ -235,7 +283,7 @@ def role_verdict(near: h.Fit, far: h.Fit) -> tuple[str, bool]:
 
 def verdict_label(rule: str, noisy: bool, fired: bool) -> str:
     """The rule with its suffixes; the null role's verdict 2 or 3 (`fired`) marks every exponent or constant verdict."""
-    marked = fired and rule in (WIDTH_OFF, BASE_OFF)
+    marked = fired and rule in FLAGGED
     return rule + (f" ({NOISE})" if noisy else "") + (f" ({NULL_FIRED})" if marked else "")
 
 
@@ -261,7 +309,7 @@ def direction(fit: h.Fit, val: dict) -> str | None:
         return "up" if fit.best == fit.points[-1] else "down"
     if fit.why == "diverged neighbour":
         sides = [name for name, j in (("down", fit.best - 1), ("up", fit.best + 1))
-                 if any(math.isinf(val[(j, s)]) for s in h.SEEDS)]
+                 if any(math.isinf(val[(j, s)]) for s in h.SEEDS if (j, s) in val)]
         return sides[0] if len(sides) == 1 else None
     return None
 
@@ -305,13 +353,17 @@ PAIRS = (("E", "tuned SP"), ("C_T", "tuned SP"), ("C_P", "tuned SP"), ("C_T", "E
          ("tuned engine", "tuned SP"))
 
 
+def shift_verdict(fits: list[h.Fit]) -> dict:
+    """A role's shift between the two widths, per seed, and the registered verdict rule that applies."""
+    rule, noisy = role_verdict(*fits)
+    return {"shift": h._shift(fits), "seed_shifts": h.seed_shifts(fits), "rule": rule, "noisy": noisy}
+
+
 def role_summary(runs: h.Runs, role: str, conds: list[tuple], p: h.Protocol) -> dict:
     fits = [role_fit(runs, role, cond, p) for cond in conds]
     vals = [role_losses(runs, role, cond) for cond in conds]
-    rule, noisy = role_verdict(*fits)
     return {"fits": [{**dataclasses.asdict(f), "direction": direction(f, v)} for f, v in zip(fits, vals)],
-            "shift": h._shift(fits), "seed_shifts": h.seed_shifts(fits), "rule": rule, "noisy": noisy,
-            "gains": [gain(v, f) for v, f in zip(vals, fits)]}
+            **shift_verdict(fits), "gains": [gain(v, f) for v, f in zip(vals, fits)]}
 
 
 def agrees(row: dict | None, reference: tuple) -> bool | None:
@@ -421,7 +473,7 @@ def analyze_model(runs: h.Runs, runs_a: h.Runs, p: h.Protocol, members: dict[str
     if missing:
         return {"complete": False, "missing": len(missing)}
     roles = {role: role_summary(runs, role, conds, p) for role in members}
-    fired = NULL_ROLE in roles and roles[NULL_ROLE]["rule"] in (WIDTH_OFF, BASE_OFF)
+    fired = NULL_ROLE in roles and roles[NULL_ROLE]["rule"] in FLAGGED
     null_gains = roles[NULL_ROLE]["gains"] if NULL_ROLE in roles else [None] * len(conds)
     for role, r in roles.items():
         r["verdict"] = verdict_label(r["rule"], r["noisy"], fired)
@@ -445,7 +497,7 @@ def analyze(out, base=BASE) -> dict:
         check_same_data(base, model, json.loads((out / "provenance.json").read_text())[model])
         base_k = base_index(base, model, p)
         summary[model] = analyze_model(load_runs(out, model, base_k), h.load_runs(base, model), p,
-                                       role_members(model, p), base_k, model)
+                                       saved_members(out, model), base_k, model)
     safe = h._json_safe(summary)
     (out / "summary.json").write_text(json.dumps(safe, indent=1))
     return safe
@@ -575,6 +627,255 @@ def format_analysis(summary: dict) -> str:
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------- follow-up: extended search (post hoc to phase B)
+
+FOLLOWUP_TITLE = "Follow-up (post hoc to phase B)"
+BOUND = 13                                     # |j| of the extended search: 6 octaves past phase B's +-7
+FROZEN_WRITE, VECTOR_UP, VECTOR_HIGH = "frozen write", "vector up", "vector high"   # which registered reading applies
+
+
+class Target(NamedTuple):
+    """One search of the pre-registration, "Follow-up: extended search for the undetermined roles"."""
+    model: str
+    role: str
+    width: int
+    floor: float                               # F: phase B's post-hoc max |val diff| there
+    reading: str
+    first: tuple = ()                          # j that run first, at every seed
+
+
+TARGETS = (Target("vit", "write", 128, 0.0047, FROZEN_WRITE),
+           Target("vit", "write", 512, 0.0084, FROZEN_WRITE),
+           Target("llama", "vector", 512, 0.0047, VECTOR_UP),
+           Target("llama", "vector", 128, 0.0070, VECTOR_HIGH, first=(3, 4, 5, 6, 7)))
+
+
+def target_cond(t: Target, p: h.Protocol) -> tuple[int, int]:
+    return t.width, p.proxy[1]
+
+
+def target_val(runs_b: h.Runs, runs_f: h.Runs, t: Target, p: h.Protocol) -> dict[tuple, float]:
+    """The target's (j, seed) val losses: phase B's, which include j = 0, and the follow-up's."""
+    cond = target_cond(t, p)
+    return role_losses(runs_b, t.role, cond) | h.losses(runs_f, t.role, cond)
+
+
+def searched(val: dict) -> dict[int, float]:
+    """V(j) over J: the j where every seed ran or any seed diverged; a mean with a diverged seed is infinite."""
+    out = {}
+    for j in sorted({j for j, _ in val}):
+        ran = [val[(j, s)] for s in h.SEEDS if (j, s) in val]
+        if len(ran) == len(h.SEEDS) or math.inf in ran:
+            out[j] = h.mean(ran)
+    return out
+
+
+def search_points(val: dict, t: Target) -> list[tuple[int, int]]:
+    """(j, seed) the target's search still needs: its first j, then the missing seeds at each neighbour of the best
+    j that is outside J and within the bound."""
+    first = [(j, s) for j in t.first for s in h.SEEDS if (j, s) not in val]
+    if first:
+        return first
+    v = searched(val)
+    best = h._best(v)
+    if best is None:
+        return []
+    return [(j, s) for j in (best - 1, best + 1) if j not in v and abs(j) <= BOUND for s in h.SEEDS
+            if (j, s) not in val]
+
+
+def extended_fit(val: dict) -> h.Fit:
+    """The optimum of a finished search in octaves: the parabola through V at b - 1, b, b + 1 (b is the best j).
+    A neighbour outside J (past the bound) makes b an edge; `seed_optima` is None where a seed did not run a point."""
+    v = searched(val)
+    best = h._best(v)
+    nones = [None] * len(h.SEEDS)
+    if best is None:
+        return h.Fit(list(v), None, None, "no finite loss", nones)
+    trio = [j for j in (best - 1, best, best + 1) if j in v]
+    if len(trio) < 3:
+        return h.Fit(trio, best, None, "edge", nones)
+    xs, ys = [float(j) for j in trio], [v[j] for j in trio]
+    optimum = h.vertex(xs, ys)
+    why = None if optimum is not None else "diverged neighbour" if math.inf in ys else "not convex"
+    seeds = [h.seed_optimum(xs, [val[(j, s)] for j in trio]) if all((j, s) in val for j in trio) else None
+             for s in h.SEEDS]
+    return h.Fit(trio, best, optimum, why, seeds)
+
+
+def is_flat(val: dict, fit: h.Fit, floor: float) -> bool:
+    """A determined optimum is noise if both neighbours of the best j are within the floor of it."""
+    v = searched(val)
+    return fit.optimum is not None and all(v[fit.best + d] - v[fit.best] <= floor for d in (-1, 1))
+
+
+def frozen_delta(val: dict, frozen: dict) -> dict:
+    """V(frozen) - V(min J), mean and per seed; infinite wherever a diverged seed is involved."""
+    v = searched(val)
+    low = min(v)
+    at_zero = h.mean(frozen[(0, s)] for s in h.SEEDS)
+    if not (math.isfinite(v[low]) and math.isfinite(at_zero)):
+        return {"min_j": low, "frozen": at_zero, "mean": math.inf, "per_seed": [math.inf] * len(h.SEEDS)}
+    return {"min_j": low, "frozen": at_zero, "mean": at_zero - v[low],
+            "per_seed": [frozen[(0, s)] - val[(low, s)] for s in h.SEEDS]}
+
+
+def target_reading(t: Target, fit: h.Fit, val: dict, g: dict | None, delta: dict | None) -> str | None:
+    """The target's pre-registered reading; None where none applies."""
+    if t.reading == FROZEN_WRITE:
+        if fit.why != "edge" or direction(fit, val) != "down" or not math.isfinite(delta["mean"]):
+            return None
+        if delta["mean"] > t.floor and all(d > 0 for d in delta["per_seed"]):
+            return f"optimum below 2^{delta['min_j']}, above 0"
+        if delta["mean"] < -t.floor and all(d < 0 for d in delta["per_seed"]):
+            return "frozen best at this horizon"
+        return "not distinguishable from frozen at this horizon"
+    if t.reading == VECTOR_HIGH:
+        improves = fit.best is not None and fit.best >= 3 and g["mean"] > t.floor and all(x > 0 for x in g["per_seed"])
+        return "improves at high multipliers" if improves else "no improvement at high multipliers"
+    if fit.why == "edge" and fit.best == BOUND:
+        return f"no optimum up to 2^{BOUND}"
+    if fit.why == "diverged neighbour" and direction(fit, val) == "up":
+        return f"best at 2^{fit.best}, the next octave diverges"
+    return None
+
+
+def frozen_targets(model: str) -> list[Target]:
+    return [t for t in TARGETS if t.model == model and t.reading == FROZEN_WRITE]
+
+
+def followup_points(runs_b: h.Runs, runs_f: h.Runs, p: h.Protocol, model: str) -> list[RolePoint]:
+    """Points the follow-up still needs: each target's search, then the frozen runs."""
+    points = []
+    for t in TARGETS:
+        if t.model == model:
+            points += [RolePoint(t.role, *target_cond(t, p), j, s)
+                       for j, s in search_points(target_val(runs_b, runs_f, t, p), t)]
+    for t in frozen_targets(model):
+        cond = target_cond(t, p)
+        done = runs_f.get((FROZEN, *cond), {})
+        points += [RolePoint(FROZEN, *cond, 0, s, ((t.role, None),)) for s in h.SEEDS if (0, s) not in done]
+    return points
+
+
+def finished_phase_b(phase_b, model: str, base_k: int, p: h.Protocol) -> tuple[h.Runs, dict[str, list[str]]]:
+    """Phase B's runs (at phase A's base lr) and role membership; refuses an unfinished phase B."""
+    members = saved_members(phase_b, model)
+    runs = load_runs(Path(phase_b), model, base_k)
+    missing = missing_points(runs, list(members), p)
+    if missing:
+        raise ValueError(f"{phase_b}: phase B is unfinished ({len(missing)} points missing)")
+    return runs, members
+
+
+def execute_followup(pool, p: h.Protocol, model: str, base, phase_b, out, source=None) -> None:
+    """Run the follow-up's searches and frozen runs on `pool` into `out`, at phase A's base lr; phase B is only read."""
+    out = Path(out)
+    if out.resolve() == Path(phase_b).resolve():
+        raise ValueError(f"the follow-up's --out is phase B's directory {phase_b}")
+    base_k = base_index(base, model, p)
+    now = h.provenance(model, source)
+    for name, directory in (("phase A", base), ("phase B", phase_b)):
+        check_same_data(directory, model, now, name)
+    check_protocol(phase_b, p)
+    runs_b, _ = finished_phase_b(phase_b, model, base_k, p)
+    check_members(phase_b, model, role_members(model, p))
+    h._check_out(out, p, model, source)
+    runs_f = load_runs(out, model, base_k)
+    h._drive(pool, runs_f, lambda: followup_points(runs_b, runs_f, p, model), h._job(p, model, source, out),
+             f"{model} follow-up", functools.partial(_execute, base_k))
+
+
+def run_followup(model: str, base, phase_b, out, workers: int = 4, source=None) -> None:
+    """The follow-up on a spawn pool of single-threaded workers, at the matched follow-up's protocol."""
+    with h._spawn_pool(workers) as pool:
+        execute_followup(pool, h.Protocol(**h.FOLLOWUP), model, base, phase_b, out, source)
+
+
+def target_summary(t: Target, val: dict, fit: h.Fit, frozen: dict | None) -> dict:
+    g = gain(val, fit)
+    delta = None if frozen is None else frozen_delta(val, frozen)
+    return {"role": t.role, "width": t.width, "floor": t.floor, "best": fit.best, "flat": is_flat(val, fit, t.floor),
+            "searched": [{"j": j, "mean": v} for j, v in searched(val).items()], "gain": g, "frozen": delta,
+            "fit": {**dataclasses.asdict(fit), "direction": direction(fit, val)},
+            "reading": target_reading(t, fit, val, g, delta)}
+
+
+def followup_model(runs_b: h.Runs, runs_f: h.Runs, p: h.Protocol, members: dict[str, list[str]], model: str) -> dict:
+    """Everything the follow-up quotes for one model, from phase B's and the follow-up's runs: per target the search,
+    optimum, gain and reading, per role the shift and verdict 1-5; a model with a point missing gets no verdicts."""
+    missing = followup_points(runs_b, runs_f, p, model)
+    if missing:
+        return {"complete": False, "missing": len(missing)}
+    conds = h.conditions(p, "W")
+    null_fits = [role_fit(runs_b, NULL_ROLE, c, p) for c in conds] if NULL_ROLE in members else None
+    fired = null_fits is not None and role_verdict(*null_fits)[0] in FLAGGED
+    roles = {}
+    for role in dict.fromkeys(t.role for t in TARGETS if t.model == model):
+        targets = [next(t for t in TARGETS if t.model == model and t.role == role and t.width == c[0]) for c in conds]
+        vals = [target_val(runs_b, runs_f, t, p) for t in targets]
+        fits = [extended_fit(v) for v in vals]
+        frozen = [h.losses(runs_f, FROZEN, target_cond(t, p)) if t.reading == FROZEN_WRITE else None
+                  for t in targets]
+        parts = [target_summary(t, v, f, z) for t, v, f, z in zip(targets, vals, fits, frozen)]
+        roles[role] = {"fits": [x["fit"] for x in parts], **shift_verdict(fits), "gains": [x["gain"] for x in parts],
+                       "targets": parts}
+        roles[role]["verdict"] = verdict_label(roles[role]["rule"], roles[role]["noisy"], fired)
+    return {"complete": True, "widths": [c[0] for c in conds], "null_fired": fired, "roles": roles,
+            "members": {role: members[role] for role in roles}}
+
+
+def analyze_followup(out, phase_b=DEFAULT_OUT, base=BASE) -> dict:
+    """Write summary.json in the follow-up directory `out` for every model with runs there and return it."""
+    out, phase_b, base = Path(out), Path(phase_b), Path(base)
+    p = h.read_protocol(out)
+    check_protocol(phase_b, p)
+    summary = {}
+    for model in (m for m in h.MODELS if list((out / "runs").glob(f"{m}_*.json"))):
+        saved = json.loads((out / "provenance.json").read_text())[model]
+        for name, directory in (("phase A", base), ("phase B", phase_b)):
+            check_same_data(directory, model, saved, name)
+        base_k = base_index(base, model, p)
+        runs_b, members = finished_phase_b(phase_b, model, base_k, p)
+        summary[model] = followup_model(runs_b, load_runs(out, model, base_k), p, members, model)
+    safe = h._json_safe(summary)
+    (out / "summary.json").write_text(json.dumps(safe, indent=1))
+    return safe
+
+
+def _followup_lines(model: str, s: dict) -> list[str]:
+    floors = ", ".join(f"{t['role']} d{t['width']} {t['floor']}" for r in s["roles"].values() for t in r["targets"])
+    lines = [f"\n### {model}: {FOLLOWUP_TITLE}", "",
+             f"Extended search of the roles phase B left undetermined; null role fired in phase B: {s['null_fired']}. "
+             f"Floor F (phase B's max |val diff|): {floors}", "", *_role_lines(s), "",
+             "| role | width | best j | flat | reading |", "|---|---|---|---|---|"]
+    targets = [t for r in s["roles"].values() for t in r["targets"]]
+    lines += [f"| {t['role']} | {t['width']} | {t['best']} | {'flat' if t['flat'] else ''} | {t['reading'] or 'n/a'} |"
+              for t in targets]
+    lines += ["", "V(j), val loss over J (mean over seeds; n/a: a seed diverged):", "", "| role | width | j | V(j) |",
+              "|---|---|---|---|"]
+    lines += [f"| {t['role']} | {t['width']} | {v['j']} | {h._fmt(v['mean'], 4)} |" for t in targets
+              for v in t["searched"]]
+    frozen = [t for t in targets if t["frozen"]]
+    if frozen:
+        lines += ["", "Frozen (multiplier 0): V(frozen) and Δ = V(frozen) - V(min J), mean (per seed):", "",
+                  "| role | width | V(frozen) | min J | Δ |", "|---|---|---|---|---|"]
+        lines += [f"| {t['role']} | {t['width']} | {h._fmt(t['frozen']['frozen'], 4)} | {t['frozen']['min_j']}"
+                  f" | {_gain_cell(t['frozen'])} |" for t in frozen]
+    return lines
+
+
+def format_followup(summary: dict) -> str:
+    lines = []
+    for model, s in summary.items():
+        if s["complete"]:
+            lines += _followup_lines(model, s)
+        else:
+            lines.append(f"\n### {model}: {FOLLOWUP_TITLE}: not run (at least {s['missing']} points missing); "
+                         "no verdicts")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- CLI
 
 def main(argv=None) -> None:
@@ -582,19 +883,29 @@ def main(argv=None) -> None:
     sub = ap.add_subparsers(dest="command", required=True)
     commands = {name: sub.add_parser(name) for name in ("run", "analyze")}
     for command in commands.values():
-        command.add_argument("--out", default=DEFAULT_OUT, help="phase B results directory")
+        command.add_argument("--out", default=None, help=f"phase B results directory (default {DEFAULT_OUT}; with "
+                             f"`run --followup` the follow-up's, default {DEFAULT_FOLLOWUP_OUT})")
         command.add_argument("--base", default=BASE, help="phase A results: the matched follow-up")
     run = commands["run"]
     run.add_argument("--model", choices=h.MODELS, required=True)
     run.add_argument("--workers", type=int, default=4)
     run.add_argument("--data", default=None, help="TinyStories shard (llama) or CIFAR-10 batches folder (vit)")
+    run.add_argument("--followup", action="store_true", help="the extended search for the undetermined roles")
+    run.add_argument("--phase-b", default=DEFAULT_OUT, help="with --followup: phase B's results, read only")
+    commands["analyze"].add_argument("--followup", default=None,
+                                     help="print the read-out of this follow-up directory instead")
     args = ap.parse_args(argv)
     if args.command == "run":
         if args.model == "vit" and args.data is None:
             ap.error("--data (the CIFAR-10 python batches folder) is required for vit")
-        run_pergroup(args.model, args.base, args.out, args.workers, args.data)
+        if args.followup:
+            run_followup(args.model, args.base, args.phase_b, args.out or DEFAULT_FOLLOWUP_OUT, args.workers, args.data)
+        else:
+            run_pergroup(args.model, args.base, args.out or DEFAULT_OUT, args.workers, args.data)
+    elif args.followup:
+        print(format_followup(analyze_followup(args.followup, args.out or DEFAULT_OUT, args.base)))
     else:
-        print(format_analysis(analyze(args.out, args.base)))
+        print(format_analysis(analyze(args.out or DEFAULT_OUT, args.base)))
 
 
 if __name__ == "__main__":
