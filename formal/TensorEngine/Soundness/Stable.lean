@@ -14,29 +14,42 @@ open Programs (Tight CvP tight_const)
 
 variable {k d : ℕ} (S : Setup k d)
 
-/-- Tightness from a pointwise bound that holds off a vanishing set. -/
+/-- Tightness from an eventual pointwise bound that holds off a vanishing set. -/
 private lemma tight_of_le_on {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     {X Y : ∀ n, Ω n → ℝ} {P : ∀ n, Ω n → Prop} (hX : Tight μ X)
-    (hP : Tendsto (fun n => μ n {ω | ¬P n ω}) atTop (𝓝 0)) (h : ∀ n ω, P n ω → Y n ω ≤ X n ω) :
+    (hP : Tendsto (fun n => μ n {ω | ¬P n ω}) atTop (𝓝 0)) (h : ∀ᶠ n in atTop, ∀ ω, P n ω → Y n ω ≤ X n ω) :
     Tight μ Y :=
-  tight_of_bad hX (tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hP (fun _ => zero_le)
-    fun n => measure_mono fun ω hω => by
+  tight_of_bad hX (tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hP
+    (Eventually.of_forall fun _ => zero_le) (h.mono fun n hn => measure_mono fun ω hω => by
       by_contra hc
-      exact absurd (h n ω (not_not.1 hc)) (not_le.2 hω))
+      exact absurd (hn ω (not_not.1 hc)) (not_le.2 hω)))
+
+/-- A layer's RMS against its rate: `layerRms ≤ (layerRms / n^e) n^e`, the normalised size a `BigOP` bounds. -/
+private lemma layerRms_le_rate {n : ℕ} (hn : 0 < n) (f : Par k d n → ℝ) (l : Fin (k + 1)) (e : ℝ) :
+    layerRms f l ≤ layerRms f l / (n : ℝ) ^ e * (n : ℝ) ^ e :=
+  (div_mul_cancel₀ _ (Real.rpow_pos_of_pos (Nat.cast_pos.2 hn) e).ne').ge
+
+private lemma rate_nonneg {n : ℕ} (f : Par k d n → ℝ) (l : Fin (k + 1)) (e : ℝ) :
+    0 ≤ layerRms f l / (n : ℝ) ^ e :=
+  div_nonneg (Real.sqrt_nonneg _) (Real.rpow_nonneg (Nat.cast_nonneg n) e)
+
+/-- The normalised step's layer RMS is `O(n^μ)` deterministically. -/
+lemma bigOP_step (hS : Hyp S) (p : Coord k → ℝ) (l : Fin (k + 1)) :
+    BigOP (law k d) (fun _ z => layerRms (S.step p (S.init p z)) l) (p (l, .mu)) :=
+  (tight_const (S.c (l, .mu))).mono (Eventually.of_forall fun n _ =>
+    div_le_of_le_mul₀ (Real.rpow_nonneg (Nat.cast_nonneg n) _) (hS.consts _).le (S.layerRms_step_le hS p _ l))
 
 private lemma nat_mul_rpow_neg_one_le (n : ℕ) : (n : ℝ) * (n : ℝ) ^ (-1 : ℝ) ≤ 1 := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · simp
   · rw [Real.rpow_neg_one, mul_inv_cancel₀ (Nat.cast_pos.2 hn).ne']
 
-private lemma rms_zero_of_ge {p : Coord k → ℝ} {n : ℕ} (z : Par k d n → ℝ) {m : ℕ} (hm : ¬m < k - 1) :
-    rms (S.hInit p z (m + 1)) = 0 ∧ rms (fun i => S.hStep p z (m + 1) i - S.hInit p z (m + 1) i) = 0 := by
-  simp [Setup.hInit, Setup.hStep, S.pre_succ_of_ge _ _ hm, rms]
-
 section Helpers
 
 variable {S} {p : Coord k → ℝ}
   (hp : ∀ l : Fin (k + 1), l ≠ Fin.last k → ∀ κ, p (l, κ) = xstar k (l, κ))
+  {Δ : ∀ n, (Par k d n → ℝ) → Par k d n → ℝ}
+  (hΔ : ∀ l, BigOP (law k d) (fun n z => layerRms (Δ n z) l) (p (l, .mu)))
 
 include hp in
 /-- The init pre-activations are O_P(1) when the non-readout init exponents are x*'s. -/
@@ -52,29 +65,33 @@ private lemma tight_hInit (hS : Hyp S) (m : ℕ) : Tight (law k d) fun _ z => rm
       exact tight_of_le_on (ih.const_mul (a := 8 * S.c (hidL ⟨m, hm⟩, .sigma) * L)
           (mul_nonneg (mul_nonneg (by norm_num) hc) L.2))
         (P := fun n z => Programs.Stab.OpNormLe (fun i j => z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n) 8)
-        (opNorm_hidden ⟨m, hm⟩) fun n z hop => S.rms_hInit_succ_le hp hS hL z hm hop
-    · exact (tight_const 0).mono (Eventually.of_forall fun n z => ((rms_zero_of_ge S z hm).1).le)
+        (opNorm_hidden ⟨m, hm⟩) (Eventually.of_forall fun n z hop => S.rms_hInit_succ_le hp hS hL z hm hop)
+    · refine (tight_const 0).mono (Eventually.of_forall fun n z => ?_)
+      simp [Setup.hInit, S.pre_succ_of_ge _ _ hm, rms]
 
-include hp in
+include hp hΔ in
 /-- The one-step changes of the pre-activations are O_P(1) when the non-readout exponents are x*'s. -/
 private lemma tight_change (hS : Hyp S) (m : ℕ) :
-    Tight (law k d) fun _ z => rms fun i => S.hStep p z m i - S.hInit p z m i := by
+    Tight (law k d) fun n z => rms fun i => S.pre (S.init p z + Δ n z) (S.init p z + Δ n z) m i - S.hInit p z m i := by
   obtain ⟨L, hL⟩ := hS.lip
   induction m with
   | zero =>
-    exact (tight_const (S.c (0, .mu) * d * rms S.x)).mono
-      (Eventually.of_forall fun n z => S.rms_change_zero_le hp hS z)
+    refine ((hΔ 0).mul (tight_const (d * rms S.x)) fun _ _ => mul_nonneg (Nat.cast_nonneg d) (rms_nonneg _)).mono ?_
+    filter_upwards [eventually_gt_atTop 0] with n hn z
+    exact (S.rms_change_zero_le hp hS z (rate_nonneg _ _ _) (layerRms_le_rate hn _ _ _)).trans_eq (mul_assoc _ _ _)
   | succ m ih =>
     by_cases hm : m < k - 1
-    · have hμ := (hS.consts (hidL ⟨m, hm⟩, .mu)).le
-      have hσ := (hS.consts (hidL ⟨m, hm⟩, .sigma)).le
-      refine tight_of_le_on
-        (((tight_hInit hp hS m).const_mul (a := S.c (hidL ⟨m, hm⟩, .mu) * L) (mul_nonneg hμ L.2)).add
-          (ih.const_mul (a := L * (S.c (hidL ⟨m, hm⟩, .mu) + 8 * S.c (hidL ⟨m, hm⟩, .sigma)))
-            (mul_nonneg L.2 (add_nonneg hμ (mul_nonneg (by norm_num) hσ)))))
+    · have hσ := (hS.consts (hidL ⟨m, hm⟩, .sigma)).le
+      refine tight_of_le_on ((((hΔ (hidL ⟨m, hm⟩)).mul (tight_const (L : ℝ)) fun _ _ => L.2).mul
+          (tight_hInit hp hS m) fun _ _ => rms_nonneg _).add
+          ((((hΔ (hidL ⟨m, hm⟩)).add (tight_const (8 * S.c (hidL ⟨m, hm⟩, .sigma)))).const_mul L.2).mul ih
+            fun _ _ => rms_nonneg _))
         (P := fun n z => Programs.Stab.OpNormLe (fun i j => z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n) 8)
-        (opNorm_hidden ⟨m, hm⟩) fun n z hop => S.rms_change_succ_le hp hS hL z hm hop
-    · exact (tight_const 0).mono (Eventually.of_forall fun n z => ((rms_zero_of_ge S z hm).2).le)
+        (opNorm_hidden ⟨m, hm⟩) ?_
+      filter_upwards [eventually_gt_atTop 0] with n hn z hop
+      exact S.rms_change_succ_le hp hS hL z hm hop (rate_nonneg _ _ _) (layerRms_le_rate hn _ _ _)
+    · refine (tight_const 0).mono (Eventually.of_forall fun n z => ?_)
+      simp [Setup.hInit, S.pre_succ_of_ge _ _ hm, rms]
 
 omit hp in
 /-- Backprop's size: `n · rms(∂f/∂h)` at distance `r` from the readout is O_P(1) at x*. -/
@@ -105,7 +122,7 @@ private lemma tight_bpR (hS : Hyp S) (r : ℕ) :
           (mul_nonneg L.2 (mul_nonneg (by norm_num) hc)))
         (P := fun n z => Programs.Stab.OpNormLe
           (fun i j => z (.inr (.inl (⟨k - 2 - r, hm⟩, i, j))) / Real.sqrt n) 8)
-        (opNorm_hidden ⟨k - 2 - r, hm⟩) fun n z hop => ?_
+        (opNorm_hidden ⟨k - 2 - r, hm⟩) (Eventually.of_forall fun n z hop => ?_)
       calc (n : ℝ) * rms (S.bpR (S.init (xstar k) z) (r + 1))
           ≤ n * (L * (8 * S.c (hidL ⟨k - 2 - r, hm⟩, .sigma)) * rms (S.bpR (S.init (xstar k) z) r)) :=
             mul_le_mul_of_nonneg_left (S.rms_bpR_succ_le hp hS hL z hr ⟨k - 2 - r, hm⟩ rfl hop)
@@ -117,26 +134,26 @@ private lemma tight_bpR (hS : Hyp S) (r : ℕ) :
         simp [Setup.bpR, hr]
       simp [this, rms]
 
-include hp in
-/-- A hidden weight's local action ΔW·u(θ₀) is O_P(1). -/
+include hp hΔ in
+/-- A non-readout weight's local action ΔW·u(θ₀) is O_P(1). -/
 private lemma tight_action_pre (hS : Hyp S) {l : ℕ} (hl : l < k) :
-    Tight (law k d) fun _ z => rms (S.pre (S.step p (S.init p z)) (S.init p z) l) := by
+    Tight (law k d) fun n z => rms (S.pre (Δ n z) (S.init p z) l) := by
   obtain ⟨L, hL⟩ := hS.lip
   cases l with
   | zero =>
-    refine (tight_const (S.c (0, .mu) * d * rms S.x)).mono ?_
+    refine ((hΔ 0).mul (tight_const (d * rms S.x)) fun _ _ => mul_nonneg (Nat.cast_nonneg d) (rms_nonneg _)).mono ?_
     filter_upwards [eventually_gt_atTop 0] with n hn z
     rw [S.pre_zero]
-    exact S.rms_dstep_in_le hp hS hn _ _
+    exact (Setup.rms_dstep_in_le hp hS.depth hn (rate_nonneg _ _ _) (layerRms_le_rate hn _ _ _) _).trans_eq
+      (mul_assoc _ _ _)
   | succ m =>
     have hm : m < k - 1 := by omega
-    refine (((tight_hInit hp hS m).const_mul (a := S.c (hidL ⟨m, hm⟩, .mu) * L)
-      (mul_nonneg (hS.consts _).le L.2))).mono ?_
+    refine ((hΔ (hidL ⟨m, hm⟩)).mul ((tight_hInit hp hS m).const_mul L.2)
+      fun _ _ => mul_nonneg L.2 (rms_nonneg _)).mono ?_
     filter_upwards [eventually_gt_atTop 0] with n hn z
     rw [S.pre_succ _ _ hm]
-    refine (S.rms_dstep_hid_le hp hS hn _ ⟨m, hm⟩ _).trans ?_
-    rw [mul_assoc]
-    exact mul_le_mul_of_nonneg_left (S.rms_phi_le hS hL _) (hS.consts _).le
+    exact (Setup.rms_dstep_hid_le hp hn ⟨m, hm⟩ (rate_nonneg _ _ _) (layerRms_le_rate hn _ _ _) _).trans
+      (mul_le_mul_of_nonneg_left (S.rms_phi_le hS hL _) (rate_nonneg _ _ _))
 
 end Helpers
 
@@ -150,7 +167,7 @@ lemma bigOP_bp (hS : Hyp S) (m : ℕ) : BigOP (law k d) (fun n z => n * rms (S.b
 lemma bigOP_change (hS : Hyp S) {p : Coord k → ℝ}
     (hp : ∀ l : Fin (k + 1), l ≠ Fin.last k → ∀ κ, p (l, κ) = xstar k (l, κ)) (m : ℕ) :
     BigOP (law k d) (fun _ z => rms fun i => S.hStep p z m i - S.hInit p z m i) 0 :=
-  bigOP_zero_iff.2 (tight_change hp hS m)
+  bigOP_zero_iff.2 (tight_change hp (Δ := fun _ z => S.step p (S.init p z)) (bigOP_step S hS p) hS m)
 
 private lemma rpow_neg_one_mul_sqrt {n : ℕ} (hn : 0 < n) : (n : ℝ) ^ (-1 : ℝ) * Real.sqrt n = 1 / Real.sqrt n := by
   have hs : 0 < Real.sqrt n := Real.sqrt_pos.2 (Nat.cast_pos.2 hn)
@@ -204,54 +221,50 @@ lemma f0_cvP (hS : Hyp S) : CvP (law k d) (fun _ z => S.f0 (xstar k) z) 0 := by
     _ ≤ δ / 2 + δ / 2 := add_le_add (h3.trans hηδ.le) h1
     _ = δ := ENNReal.add_halves δ
 
-private lemma probe_init_out (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
-    S.probe p (.init .out) n z = |S.f0 p z| :=
-  rms_fin_one _
+/-- Every probe at x* is O_P(1) after any step whose every layer RMS is O_P(n^μ) (μ x*'s). -/
+theorem stable_of_step (hS : Hyp S) {Δ : ∀ n, (Par k d n → ℝ) → Par k d n → ℝ}
+    (hΔ : ∀ l, BigOP (law k d) (fun n z => layerRms (Δ n z) l) (xstar k (l, .mu))) (q : Probe k) :
+    BigOP (law k d) (fun n z => S.probeAt (S.init (xstar k) z) (S.init (xstar k) z + Δ n z) q) 0 := by
+  obtain ⟨L, hL⟩ := hS.lip
+  have hp : ∀ l : Fin (k + 1), l ≠ Fin.last k → ∀ κ, xstar k (l, κ) = xstar k (l, κ) := fun _ _ _ => rfl
+  have hσ := xstar_last_sigma hS.depth
+  have hμ := xstar_last_mu hS.depth
+  have hH := tight_hInit (S := S) hp hS
+  have hD := tight_change (S := S) hp hΔ hS
+  rw [bigOP_zero_iff]
+  rcases q with (t | t | l)
+  · rcases t with (m | m | _)
+    · exact hH m
+    · exact ((hH m).const_mul L.2).mono (Eventually.of_forall fun n z => S.rms_phi_le hS hL _)
+    · exact (tight_of_cvP ((f0_cvP S hS).comp abs continuous_abs.continuousAt)).mono
+        (Eventually.of_forall fun n z => (rms_fin_one _).le)
+  · rcases t with (m | m | _)
+    · exact hD m
+    · exact ((hD m).const_mul L.2).mono (Eventually.of_forall fun n z => S.rms_phi_sub_le hL _ _)
+    · have hX1 := (hΔ (Fin.last k)).mul (((hH (k - 1)).add (hD (k - 1))).const_mul L.2)
+        fun n z => mul_nonneg L.2 (add_nonneg (rms_nonneg _) (rms_nonneg _))
+      have hX2 := Tight.mul ((tight_of_cvP (cvP_rms_out (k := k) (d := d))).const_mul
+        (hS.consts (Fin.last k, .sigma)).le) ((hD (k - 1)).const_mul L.2)
+        fun n z => mul_nonneg L.2 (rms_nonneg _)
+      refine (hX1.add hX2).mono ?_
+      filter_upwards [eventually_gt_atTop 0] with n hn z
+      exact (rms_fin_one _).trans_le <| S.abs_f1_sub_f0_le hS hL hσ hμ z (rate_nonneg _ _ _) (layerRms_le_rate hn _ _ _)
+  · simp only [Setup.probeAt, add_sub_cancel_left]
+    split_ifs with hl
+    · exact tight_action_pre hp hΔ hS hl
+    · obtain rfl : l = Fin.last k := Fin.eq_last_of_not_lt hl
+      refine ((hΔ (Fin.last k)).mul ((hH (k - 1)).const_mul L.2) fun _ _ => mul_nonneg L.2 (rms_nonneg _)).mono ?_
+      filter_upwards [eventually_gt_atTop 0] with n hn z
+      rw [rms_fin_one, S.out_eq]
+      exact (Setup.abs_dstep_out_le hS.depth hμ (rate_nonneg _ _ _) (layerRms_le_rate hn _ _ _) _).trans
+        (mul_le_mul_of_nonneg_left (S.rms_phi_le hS hL _) (rate_nonneg _ _ _))
 
 /-- The output-change probe is the absolute change of the output. -/
 lemma probe_change_out (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
     S.probe p (.change .out) n z = |S.f1 p z - S.f0 p z| :=
   rms_fin_one _
 
-private lemma probe_action_out (p : Coord k → ℝ) {n : ℕ} (z : Par k d n → ℝ) :
-    S.probe p (.action (Fin.last k)) n z =
-      |∑ j, S.step p (S.init p z) (.inr (.inr j)) * S.φ (S.hInit p z (k - 1) j)| := by
-  simp only [Setup.probe, Setup.probeAt, Fin.val_last, lt_irrefl, ite_false, add_sub_cancel_left]
-  rw [rms_fin_one, S.out_eq]
-  rfl
-
-theorem stable_xstar (hS : Hyp S) : S.Stable (xstar k) := by
-  obtain ⟨L, hL⟩ := hS.lip
-  have hp : ∀ l : Fin (k + 1), l ≠ Fin.last k → ∀ κ, xstar k (l, κ) = xstar k (l, κ) := fun _ _ _ => rfl
-  have hH := tight_hInit (S := S) hp hS
-  have hD := tight_change (S := S) hp hS
-  intro q
-  rw [bigOP_zero_iff]
-  rcases q with (t | t | l)
-  · rcases t with (m | m | _)
-    · exact hH m
-    · exact ((hH m).const_mul L.2).mono (Eventually.of_forall fun n z => S.rms_phi_le hS hL _)
-    · refine (tight_of_cvP ((f0_cvP S hS).comp abs continuous_abs.continuousAt)).mono
-        (Eventually.of_forall fun n z => (probe_init_out S _ z).le)
-  · rcases t with (m | m | _)
-    · exact hD m
-    · exact ((hD m).const_mul L.2).mono (Eventually.of_forall fun n z => S.rms_phi_sub_le hL _ _)
-    · have hX1 := (((hH (k - 1)).add (hD (k - 1))).const_mul L.2).const_mul (hS.consts (Fin.last k, .mu)).le
-      have hX2 := Tight.mul ((tight_of_cvP (cvP_rms_out (k := k) (d := d))).const_mul
-        (hS.consts (Fin.last k, .sigma)).le) ((hD (k - 1)).const_mul L.2)
-        fun n z => mul_nonneg L.2 (rms_nonneg _)
-      refine (hX1.add hX2).mono (Eventually.of_forall fun n z => ?_)
-      rw [probe_change_out]
-      exact S.abs_f1_sub_f0_le hS hL (xstar_last_sigma hS.depth) (xstar_last_mu hS.depth) z
-  · by_cases hl : l.val < k
-    · exact (tight_action_pre hp hS hl).mono
-        (Eventually.of_forall fun n z => (S.probe_pre _ z hl).le)
-    · obtain rfl : l = Fin.last k := Fin.eq_last_of_not_lt hl
-      refine ((hH (k - 1)).const_mul (a := S.c (Fin.last k, .mu) * L)
-        (mul_nonneg (hS.consts _).le L.2)).mono (Eventually.of_forall fun n z => ?_)
-      rw [probe_action_out]
-      refine (S.abs_dstep_out_le (p := xstar k) hS (xstar_last_mu hS.depth) (S.init (xstar k) z) _).trans ?_
-      rw [mul_assoc]
-      exact mul_le_mul_of_nonneg_left (S.rms_phi_le hS hL _) (hS.consts _).le
+theorem stable_xstar (hS : Hyp S) : S.Stable (xstar k) :=
+  stable_of_step S hS (bigOP_step S hS (xstar k))
 
 end TensorEngine.Soundness

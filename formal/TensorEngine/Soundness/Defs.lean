@@ -87,7 +87,7 @@ def layerRms (θ : Par k d n → ℝ) (l : Fin (k + 1)) : ℝ :=
   Real.sqrt ((∑ e ∈ entries l, θ e ^ 2) / (entries l : Finset (Par k d n)).card)
 
 /-- What a run is executed with besides the exponents: input, activation, loss, optimizer and constants (`c (l, sigma)`
-    init std, `c (l, mu)` step size, `ε₀` Adam's ε relative to the gradient's RMS). -/
+    init std, `c (l, mu)` step size, `ε₀` Adam's ε relative to the gradient's RMS, or to `n^g` in `shipStep`). -/
 structure Setup (k d : ℕ) where
   x : Fin d → ℝ
   φ : ℝ → ℝ
@@ -163,6 +163,17 @@ def probeAt (θ₀ θ₁ : Par k d n → ℝ) : Probe k → ℝ
 def probe (p : Coord k → ℝ) (q : Probe k) : ∀ n, (Par k d n → ℝ) → ℝ := fun _ z =>
   let θ₀ := S.init p z
   S.probeAt θ₀ (θ₀ + S.step p θ₀) q
+
+/-- The shipped step: `step` with the gradient's RMS replaced by `n^g` (the engine's gradient exponent `g`), i.e. the
+    engine's deterministic hyperparameters: SGD at lr `c n^(μ - g)` on the raw gradient, Adam's first step at lr `c n^μ`
+    with ε = `ε₀ n^g`. -/
+def shipStep (g : Fin (k + 1) → ℝ) (p : Coord k → ℝ) (θ : Par k d n → ℝ) (e : Par k d n) : ℝ :=
+  -(S.c (layer e, .mu) * (n : ℝ) ^ p (layer e, .mu)) * S.opt.dir S.ε₀ ((n : ℝ) ^ g (layer e)) (S.grad θ e)
+
+/-- A probe after the shipped step. -/
+def shipProbe (g : Fin (k + 1) → ℝ) (p : Coord k → ℝ) (q : Probe k) : ∀ n, (Par k d n → ℝ) → ℝ := fun _ z =>
+  let θ₀ := S.init p z
+  S.probeAt θ₀ (θ₀ + S.shipStep g p θ₀) q
 
 /-- The RMS of weight `l`'s gradient at init. -/
 def gradRms (p : Coord k → ℝ) (l : Fin (k + 1)) : ∀ n, (Par k d n → ℝ) → ℝ := fun _ z =>

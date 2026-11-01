@@ -1,5 +1,6 @@
 """Engine soundness: the engine's point for depth-k MLPs is executed-maximal and lexicographically maximal (k = 1 and
-k = 2 proved; every k from the readout coherence, the output change and the middle layers' changes, open for k >= 3).
+k = 2 proved; every k from the readout coherence, the output change and the middle layers' changes, open for k >= 3);
+under the shipped deterministic lr and eps it is stable and maximal at every k.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Soundness.lean`; proofs in
 `formal/TensorEngine/Proofs/Soundness.lean` from `formal/TensorEngine/Soundness/` (statements `Basic`, `Statement`;
@@ -30,7 +31,8 @@ SOUNDNESS_STAGE1_ONE = Claim(
                "is Theta_P(1)); it is the lexicographic maximum, in the engine's order (`solve._objective_order`), of "
                "the executed feasible set (every probe O_P(1), plus the stated desiderata) and of the stability set "
                "alone; and the gradient RMS of each layer at x* is Theta_P(n^gradExp). Not stated: more than one "
-               "step; the shipped deterministic lr (normalised SGD is used; transfer is open); depth k >= 3 "
+               "step; the shipped deterministic lr and eps (normalised steps are used; at x* see "
+               "`soundness_shipped_xstar`); depth k >= 3 "
                "(`soundness_stage1_two` is depth two); the general-graph EndGoal is a schema."),
     terms=(),
     lean_identity="Soundness.Stage1At 1",
@@ -99,7 +101,29 @@ SOUNDNESS_HYP_WITNESS = Claim(
                    "Soundness.Hyp (⟨x, Real.arctan, fun y => (y - 1) ^ 2 / 2, opt, c, ε₀⟩ : Soundness.Setup k d)"),
 )
 
+SOUNDNESS_SHIPPED_XSTAR = Claim(
+    name="soundness_shipped_xstar",
+    used_by=("verification of the hyperparameters the engine ships for bias-free depth-k MLPs at its point (SGD lr "
+             "exponent mu - grad_peak, Adam lr exponent mu and eps exponent grad): one step of either is stable and "
+             "maximal; no engine rule computes from it"),
+    statement=("The shipped deterministic lr and eps at x*, at every depth k and for every `Hyp` setup: one step of "
+               "SGD at lr c n^(mu - gradExp) on the raw gradient, or Adam's first step at lr c n^mu with eps = "
+               "eps0 n^gradExp (`Setup.shipStep`, gradExp the engine's gradient exponent), from the init at x*: every "
+               "probe is O_P(1) and every weight's local action is Theta_P(1). Per draw the shipped step is a "
+               "normalised step with a random step constant (SGD) or relative eps (Adam), set by the gradient's RMS "
+               "over n^gradExp, which is Theta_P(1) at x*: stability holds for any step with layer RMS O_P(n^mu), "
+               "and each action is at least a normalised run's. Only x* is claimed: the lexicographic maximality of `soundness_stage1_one` is false in shipped "
+               "coordinates (executed counterexample: k = 1, tanh, sigma_in = 0, input lr exponent mu - gradExp = 2 > "
+               "1, sigma_out = -2: every probe O(1) and the step not lazy)."),
+    terms=(),
+    lean_identity=("∀ k (d : ℕ) (S : Soundness.Setup k d), Soundness.Hyp S → "
+                   "(∀ q, Soundness.BigOP (Soundness.law k d) "
+                   "(S.shipProbe (Soundness.gradExp k) (Soundness.xstar k) q) 0) ∧ "
+                   "∀ l, Soundness.ThetaP (Soundness.law k d) "
+                   "(S.shipProbe (Soundness.gradExp k) (Soundness.xstar k) (.action l)) 0"),
+)
+
 CLAIMS: tuple[Claim, ...] = (SOUNDNESS_STAGE1_ONE, SOUNDNESS_STAGE1_TWO, SOUNDNESS_INIT_FACTS, SOUNDNESS_STAGE1_OF_STEP,
-                             SOUNDNESS_HYP_WITNESS)
+                             SOUNDNESS_HYP_WITNESS, SOUNDNESS_SHIPPED_XSTAR)
 
 __all__ = claim_exports(globals())

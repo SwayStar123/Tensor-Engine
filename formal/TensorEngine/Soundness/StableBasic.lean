@@ -117,48 +117,38 @@ lemma init_hid (z : Par k d n → ℝ) (m : Fin (k - 1)) (i j : Fin n) :
     Real.rpow_neg (Nat.cast_nonneg n), ← Real.sqrt_eq_rpow]
   ring
 
-lemma step_in_sq (hS : Hyp S) (θ : Par k d n → ℝ) :
-    ∑ i, ∑ a, S.step p θ (.inl (i, a)) ^ 2 ≤ S.c (0, .mu) ^ 2 * (n * d) := by
-  have h0 : (0 : Fin (k + 1)) ≠ Fin.last k := by
-    simp [Fin.ext_iff]
-    have := hS.depth
-    omega
-  have := S.layerRms_step_le hS p θ 0
-  rw [hp 0 h0, xstar_zero_mu, Real.rpow_zero, mul_one] at this
-  exact sq_sum_in_le hS.depth _ this
-
-lemma step_hid_sq (hS : Hyp S) (θ : Par k d n → ℝ) (m : Fin (k - 1)) :
-    ∑ i, ∑ j, S.step p θ (.inr (.inl (m, i, j))) ^ 2 ≤ (S.c (hidL m, .mu) * (n : ℝ) ^ (-1 : ℝ)) ^ 2 * (n * n) := by
-  have := S.layerRms_step_le hS p θ (hidL m)
-  rw [hp _ (hidL_ne_last m), xstar_hid_mu] at this
-  exact sq_sum_hid_le m _ this
-
 omit hp in
 lemma step_out_sq (hS : Hyp S) (θ : Par k d n → ℝ) :
     ∑ j, S.step p θ (.inr (.inr j)) ^ 2 ≤ (S.c (Fin.last k, .mu) * (n : ℝ) ^ p (Fin.last k, .mu)) ^ 2 * (1 * n) :=
   sq_sum_out_le hS.depth _ (S.layerRms_step_le hS p θ (Fin.last k))
 
-lemma rms_dstep_in_le (hS : Hyp S) (hn : 0 < n) (θ : Par k d n → ℝ) (v : Fin d → ℝ) :
-    rms (fun i => ∑ a, S.step p θ (.inl (i, a)) * v a) ≤ S.c (0, .mu) * d * rms v :=
-  rms_frob_le hn _ v (hS.consts _).le (S.step_in_sq hp hS θ)
+/-! A step `Δ` whose layer RMS is at most `C n^μ` moves each layer's output by at most `C` times its input. -/
 
-lemma rms_dstep_hid_le (hS : Hyp S) (hn : 0 < n) (θ : Par k d n → ℝ) (m : Fin (k - 1)) (v : Fin n → ℝ) :
-    rms (fun i => ∑ j, S.step p θ (.inr (.inl (m, i, j))) * v j) ≤ S.c (hidL m, .mu) * rms v := by
-  have hc := (hS.consts (hidL m, .mu)).le
-  have h := rms_frob_le hn _ v (mul_nonneg hc (Real.rpow_nonneg (Nat.cast_nonneg n) _)) (S.step_hid_sq hp hS θ m)
-  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
-  rwa [mul_assoc (S.c _), mul_assoc, Real.rpow_neg_one, inv_mul_cancel₀ hn'.ne', one_mul] at h
+lemma rms_dstep_in_le (hk : 1 ≤ k) (hn : 0 < n) {Δ : Par k d n → ℝ} {C : ℝ} (hC : 0 ≤ C)
+    (hΔ : layerRms Δ 0 ≤ C * (n : ℝ) ^ p (0, .mu)) (v : Fin d → ℝ) :
+    rms (fun i => ∑ a, Δ (.inl (i, a)) * v a) ≤ C * d * rms v := by
+  have h0 : (0 : Fin (k + 1)) ≠ Fin.last k := by
+    simp [Fin.ext_iff]
+    omega
+  rw [hp 0 h0, xstar_zero_mu, Real.rpow_zero, mul_one] at hΔ
+  exact rms_frob_le hn _ v hC (sq_sum_in_le hk Δ hΔ)
+
+lemma rms_dstep_hid_le (hn : 0 < n) (m : Fin (k - 1)) {Δ : Par k d n → ℝ} {C : ℝ} (hC : 0 ≤ C)
+    (hΔ : layerRms Δ (hidL m) ≤ C * (n : ℝ) ^ p (hidL m, .mu)) (v : Fin n → ℝ) :
+    rms (fun i => ∑ j, Δ (.inr (.inl (m, i, j))) * v j) ≤ C * rms v := by
+  rw [hp _ (hidL_ne_last m), xstar_hid_mu] at hΔ
+  have h := rms_frob_le hn _ v (mul_nonneg hC (Real.rpow_nonneg (Nat.cast_nonneg n) _)) (sq_sum_hid_le m Δ hΔ)
+  rwa [mul_assoc C, mul_assoc, Real.rpow_neg_one, inv_mul_cancel₀ (Nat.cast_pos.2 hn).ne', one_mul] at h
 
 omit hp in
-lemma abs_dstep_out_le (hS : Hyp S) (hμ : p (Fin.last k, .mu) = -1) (θ : Par k d n → ℝ) (v : Fin n → ℝ) :
-    |∑ j, S.step p θ (.inr (.inr j)) * v j| ≤ S.c (Fin.last k, .mu) * rms v := by
-  have hc := (hS.consts (Fin.last k, .mu)).le
+lemma abs_dstep_out_le (hk : 1 ≤ k) (hμ : p (Fin.last k, .mu) = -1) {Δ : Par k d n → ℝ} {C : ℝ} (hC : 0 ≤ C)
+    (hΔ : layerRms Δ (Fin.last k) ≤ C * (n : ℝ) ^ p (Fin.last k, .mu)) (v : Fin n → ℝ) :
+    |∑ j, Δ (.inr (.inr j)) * v j| ≤ C * rms v := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
-  · simpa using mul_nonneg hc (rms_nonneg v)
-  have h := abs_dot_le (fun j => S.step p θ (.inr (.inr j))) v
-    (mul_nonneg hc (Real.rpow_nonneg (Nat.cast_nonneg n) (p (Fin.last k, .mu)))) (S.step_out_sq hS θ)
-  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
-  rwa [hμ, mul_assoc (S.c _), mul_assoc, Real.rpow_neg_one, inv_mul_cancel₀ hn'.ne', one_mul] at h
+  · simpa using mul_nonneg hC (rms_nonneg v)
+  have h := abs_dot_le (fun j => Δ (.inr (.inr j))) v
+    (mul_nonneg hC (Real.rpow_nonneg (Nat.cast_nonneg n) (p (Fin.last k, .mu)))) (sq_sum_out_le hk Δ hΔ)
+  rwa [hμ, mul_assoc C, mul_assoc, Real.rpow_neg_one, inv_mul_cancel₀ (Nat.cast_pos.2 hn).ne', one_mul] at h
 
 omit hp in
 lemma abs_dinit_out_le (hS : Hyp S) (hσ : p (Fin.last k, .sigma) = -1) (z : Par k d n → ℝ) (u : Fin n → ℝ) :
@@ -266,81 +256,85 @@ lemma rms_bpR_succ_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (z :
         mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hT hc.le) L.2
     _ = _ := by ring
 
-/-! ### One-layer recursion of the step's change -/
+/-! ### One-layer recursion of a step's change
+
+A step `Δ` from the init, θ₁ = θ₀ + Δ, with layer RMS at most `C n^μ` per layer. -/
 
 omit hp in
-lemma rms_hStep_le (z : Par k d n → ℝ) (m : ℕ) :
-    rms (S.hStep p z m) ≤ rms (S.hInit p z m) + rms fun i => S.hStep p z m i - S.hInit p z m i :=
-  (rms_add_le (S.hInit p z m) fun i => S.hStep p z m i - S.hInit p z m i).trans_eq' (by simp)
+lemma rms_pre_le (z : Par k d n → ℝ) (θ₁ : Par k d n → ℝ) (m : ℕ) :
+    rms (S.pre θ₁ θ₁ m) ≤ rms (S.hInit p z m) + rms fun i => S.pre θ₁ θ₁ m i - S.hInit p z m i :=
+  (rms_add_le (S.hInit p z m) fun i => S.pre θ₁ θ₁ m i - S.hInit p z m i).trans_eq' (by simp)
 
 include hp in
-lemma rms_change_zero_le (hS : Hyp S) (z : Par k d n → ℝ) :
-    rms (fun i => S.hStep p z 0 i - S.hInit p z 0 i) ≤ S.c (0, .mu) * d * rms S.x := by
-  have hc := (hS.consts (0, .mu)).le
+lemma rms_change_zero_le (hS : Hyp S) (z : Par k d n → ℝ) {Δ : Par k d n → ℝ} {C : ℝ} (hC : 0 ≤ C)
+    (hΔ : layerRms Δ 0 ≤ C * (n : ℝ) ^ p (0, .mu)) :
+    rms (fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) 0 i - S.hInit p z 0 i) ≤ C * d * rms S.x := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · rw [rms_width_zero]
-    exact mul_nonneg (mul_nonneg hc (Nat.cast_nonneg d)) (rms_nonneg _)
-  have h : (fun i => S.hStep p z 0 i - S.hInit p z 0 i) =
-      fun i => ∑ a, S.step p (S.init p z) (.inl (i, a)) * S.x a := by
+    exact mul_nonneg (mul_nonneg hC (Nat.cast_nonneg d)) (rms_nonneg _)
+  have h : (fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) 0 i - S.hInit p z 0 i) =
+      fun i => ∑ a, Δ (.inl (i, a)) * S.x a := by
     funext i
-    simp only [hStep, hInit, θ1, pre_zero, Pi.add_apply, add_mul, sum_add_distrib]
+    simp only [hInit, pre_zero, Pi.add_apply, add_mul, sum_add_distrib]
     ring
   rw [h]
-  exact S.rms_dstep_in_le hp hS hn _ _
+  exact rms_dstep_in_le hp hS.depth hn hC hΔ _
 
 include hp in
 lemma rms_change_succ_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (z : Par k d n → ℝ) {m : ℕ}
     (hm : m < k - 1)
-    (hop : Programs.Stab.OpNormLe (fun i j => z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n) 8) :
-    rms (fun i => S.hStep p z (m + 1) i - S.hInit p z (m + 1) i) ≤
-      S.c (hidL ⟨m, hm⟩, .mu) * L * rms (S.hInit p z m) +
-      L * (S.c (hidL ⟨m, hm⟩, .mu) + 8 * S.c (hidL ⟨m, hm⟩, .sigma)) *
-        rms (fun i => S.hStep p z m i - S.hInit p z m i) := by
-  have hμ := (hS.consts (hidL ⟨m, hm⟩, .mu)).le
+    (hop : Programs.Stab.OpNormLe (fun i j => z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n) 8)
+    {Δ : Par k d n → ℝ} {C : ℝ} (hC : 0 ≤ C)
+    (hΔ : layerRms Δ (hidL ⟨m, hm⟩) ≤ C * (n : ℝ) ^ p (hidL ⟨m, hm⟩, .mu)) :
+    rms (fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) (m + 1) i - S.hInit p z (m + 1) i) ≤
+      C * L * rms (S.hInit p z m) +
+      L * (C + 8 * S.c (hidL ⟨m, hm⟩, .sigma)) *
+        rms (fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) m i - S.hInit p z m i) := by
   have hσ := (hS.consts (hidL ⟨m, hm⟩, .sigma)).le
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · rw [rms_width_zero]
-    exact add_nonneg (mul_nonneg (mul_nonneg hμ L.2) (rms_nonneg _))
-      (mul_nonneg (mul_nonneg L.2 (add_nonneg hμ (mul_nonneg (by norm_num) hσ))) (rms_nonneg _))
-  set D : Fin n → ℝ := fun i => S.hStep p z m i - S.hInit p z m i with hD
-  have h : (fun i => S.hStep p z (m + 1) i - S.hInit p z (m + 1) i) = fun i =>
-      (∑ j, S.step p (S.init p z) (.inr (.inl (⟨m, hm⟩, i, j))) * S.φ (S.hStep p z m j)) +
+    exact add_nonneg (mul_nonneg (mul_nonneg hC L.2) (rms_nonneg _))
+      (mul_nonneg (mul_nonneg L.2 (add_nonneg hC (mul_nonneg (by norm_num) hσ))) (rms_nonneg _))
+  set θ₁ := S.init p z + Δ with hθ₁
+  set D : Fin n → ℝ := fun i => S.pre θ₁ θ₁ m i - S.hInit p z m i with hD
+  have h : (fun i => S.pre θ₁ θ₁ (m + 1) i - S.hInit p z (m + 1) i) = fun i =>
+      (∑ j, Δ (.inr (.inl (⟨m, hm⟩, i, j))) * S.φ (S.pre θ₁ θ₁ m j)) +
         S.c (hidL ⟨m, hm⟩, .sigma) * ∑ j, z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n *
-          (S.φ (S.hStep p z m j) - S.φ (S.hInit p z m j)) := by
-    unfold hStep hInit
+          (S.φ (S.pre θ₁ θ₁ m j) - S.φ (S.hInit p z m j)) := by
+    unfold hInit
     rw [S.pre_succ _ _ hm, S.pre_succ _ _ hm]
     funext i
-    simp only [θ1, Pi.add_apply, S.init_hid hp, mul_sum, ← sum_sub_distrib, ← sum_add_distrib]
+    simp only [hθ₁, Pi.add_apply, S.init_hid hp, mul_sum, ← sum_sub_distrib, ← sum_add_distrib]
     exact sum_congr rfl fun j _ => by ring
-  have h1 := S.rms_dstep_hid_le hp hS hn (S.init p z) ⟨m, hm⟩ (fun j => S.φ (S.hStep p z m j))
+  have h1 := rms_dstep_hid_le hp hn ⟨m, hm⟩ hC hΔ (fun j => S.φ (S.pre θ₁ θ₁ m j))
   have h2 : rms (fun i => ∑ j, z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n *
-      (S.φ (S.hStep p z m j) - S.φ (S.hInit p z m j))) ≤
-      8 * rms (fun j => S.φ (S.hStep p z m j) - S.φ (S.hInit p z m j)) := rms_op_le (by norm_num) hop _
-  have h3 := S.rms_phi_sub_le hL (S.hStep p z m) (S.hInit p z m)
-  have h4 := S.rms_hStep_le (p := p) z m
-  have h5 := S.rms_phi_le hS hL (S.hStep p z m)
+      (S.φ (S.pre θ₁ θ₁ m j) - S.φ (S.hInit p z m j))) ≤
+      8 * rms (fun j => S.φ (S.pre θ₁ θ₁ m j) - S.φ (S.hInit p z m j)) := rms_op_le (by norm_num) hop _
+  have h3 := S.rms_phi_sub_le hL (S.pre θ₁ θ₁ m) (S.hInit p z m)
+  have h4 := S.rms_pre_le (p := p) z θ₁ m
+  have h5 := S.rms_phi_le hS hL (S.pre θ₁ θ₁ m)
   rw [h]
   refine (rms_add_le _ _).trans ?_
   rw [rms_smul, abs_of_nonneg hσ]
-  calc _ ≤ S.c (hidL ⟨m, hm⟩, .mu) * rms (S.φ ∘ S.hStep p z m) +
-        S.c (hidL ⟨m, hm⟩, .sigma) * (8 * rms fun j => S.φ (S.hStep p z m j) - S.φ (S.hInit p z m j)) :=
+  calc _ ≤ C * rms (S.φ ∘ S.pre θ₁ θ₁ m) +
+        S.c (hidL ⟨m, hm⟩, .sigma) * (8 * rms fun j => S.φ (S.pre θ₁ θ₁ m j) - S.φ (S.hInit p z m j)) :=
         add_le_add h1 (mul_le_mul_of_nonneg_left h2 hσ)
-    _ ≤ S.c (hidL ⟨m, hm⟩, .mu) * (L * (rms (S.hInit p z m) + rms D)) +
-        S.c (hidL ⟨m, hm⟩, .sigma) * (8 * (L * rms D)) :=
-        add_le_add (mul_le_mul_of_nonneg_left (h5.trans (mul_le_mul_of_nonneg_left h4 L.2)) hμ)
+    _ ≤ C * (L * (rms (S.hInit p z m) + rms D)) + S.c (hidL ⟨m, hm⟩, .sigma) * (8 * (L * rms D)) :=
+        add_le_add (mul_le_mul_of_nonneg_left (h5.trans (mul_le_mul_of_nonneg_left h4 L.2)) hC)
           (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left h3 (by norm_num)) hσ)
     _ = _ := by ring
 
 omit hp in
 /-- The output change: the readout's step on the new activations plus its init times the activations' change. -/
-lemma f1_sub_f0 (p : Coord k → ℝ) (z : Par k d n → ℝ) :
-    S.f1 p z - S.f0 p z =
-      (∑ j, S.step p (S.init p z) (.inr (.inr j)) * S.φ (S.hStep p z (k - 1) j)) +
-        ∑ j, S.init p z (.inr (.inr j)) * (S.φ (S.hStep p z (k - 1) j) - S.φ (S.hInit p z (k - 1) j)) := by
-  simp only [f1, f0, out_eq]
+lemma f1_sub_f0 (p : Coord k → ℝ) (z Δ : Par k d n → ℝ) :
+    S.out (S.init p z + Δ) (S.init p z + Δ) 0 - S.f0 p z =
+      (∑ j, Δ (.inr (.inr j)) * S.φ (S.pre (S.init p z + Δ) (S.init p z + Δ) (k - 1) j)) +
+        ∑ j, S.init p z (.inr (.inr j)) *
+          (S.φ (S.pre (S.init p z + Δ) (S.init p z + Δ) (k - 1) j) - S.φ (S.hInit p z (k - 1) j)) := by
+  simp only [f0, out_eq]
   rw [← sum_sub_distrib, ← sum_add_distrib]
   refine sum_congr rfl fun j _ => ?_
-  simp only [θ1, Pi.add_apply, hStep, hInit]
+  simp only [Pi.add_apply, hInit]
   ring
 
 omit hp in
@@ -353,33 +347,35 @@ lemma f1_sub_f0_coh (p : Coord k → ℝ) (hn : 0 < n) (z : Par k d n → ℝ) :
     have : (n : ℝ) ≠ 0 := (Nat.cast_pos.2 hn).ne'
     unfold coh
     field_simp
-  rw [f1_sub_f0, hcoh, Finset.mul_sum, add_comm]
+  rw [show S.f1 p z - S.f0 p z = _ from S.f1_sub_f0 p z (S.step p (S.init p z)), hcoh, Finset.mul_sum, add_comm]
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  simp only [init, layer]
+  simp only [init, layer, hStep, θ1]
   ring
 
 omit hp in
 /-- The output's change is bounded by the hidden activation's size and change (readout exponents -1). -/
 lemma abs_f1_sub_f0_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (hσ : p (Fin.last k, .sigma) = -1)
-    (hμ : p (Fin.last k, .mu) = -1) (z : Par k d n → ℝ) :
-    |S.f1 p z - S.f0 p z| ≤
-      S.c (Fin.last k, .mu) * (L * (rms (S.hInit p z (k - 1)) +
-        rms fun i => S.hStep p z (k - 1) i - S.hInit p z (k - 1) i)) +
+    (hμ : p (Fin.last k, .mu) = -1) (z : Par k d n → ℝ) {Δ : Par k d n → ℝ} {C : ℝ} (hC : 0 ≤ C)
+    (hΔ : layerRms Δ (Fin.last k) ≤ C * (n : ℝ) ^ p (Fin.last k, .mu)) :
+    |S.out (S.init p z + Δ) (S.init p z + Δ) 0 - S.f0 p z| ≤
+      C * (L * (rms (S.hInit p z (k - 1)) +
+        rms fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) (k - 1) i - S.hInit p z (k - 1) i)) +
       S.c (Fin.last k, .sigma) * rms (fun j => z (.inr (.inr j))) *
-        (L * rms fun i => S.hStep p z (k - 1) i - S.hInit p z (k - 1) i) := by
-  have h1 := S.abs_dstep_out_le hS hμ (S.init p z) fun j => S.φ (S.hStep p z (k - 1) j)
-  have h2 := S.abs_dinit_out_le hS hσ z fun j => S.φ (S.hStep p z (k - 1) j) - S.φ (S.hInit p z (k - 1) j)
-  have h3 := S.rms_phi_sub_le hL (S.hStep p z (k - 1)) (S.hInit p z (k - 1))
-  have h4 := S.rms_hStep_le (p := p) z (k - 1)
-  have h5 := S.rms_phi_le hS hL (S.hStep p z (k - 1))
+        (L * rms fun i => S.pre (S.init p z + Δ) (S.init p z + Δ) (k - 1) i - S.hInit p z (k - 1) i) := by
+  set θ₁ := S.init p z + Δ
+  have h1 := abs_dstep_out_le hS.depth hμ hC hΔ fun j => S.φ (S.pre θ₁ θ₁ (k - 1) j)
+  have h2 := S.abs_dinit_out_le hS hσ z fun j => S.φ (S.pre θ₁ θ₁ (k - 1) j) - S.φ (S.hInit p z (k - 1) j)
+  have h3 := S.rms_phi_sub_le hL (S.pre θ₁ θ₁ (k - 1)) (S.hInit p z (k - 1))
+  have h4 := S.rms_pre_le (p := p) z θ₁ (k - 1)
+  have h5 := S.rms_phi_le hS hL (S.pre θ₁ θ₁ (k - 1))
   rw [f1_sub_f0]
   calc _ ≤ _ := abs_add_le _ _
-    _ ≤ S.c (Fin.last k, .mu) * rms (S.φ ∘ S.hStep p z (k - 1)) +
+    _ ≤ C * rms (S.φ ∘ S.pre θ₁ θ₁ (k - 1)) +
         S.c (Fin.last k, .sigma) * rms (fun j => z (.inr (.inr j))) *
-          rms fun j => S.φ (S.hStep p z (k - 1) j) - S.φ (S.hInit p z (k - 1) j) := add_le_add h1 h2
+          rms fun j => S.φ (S.pre θ₁ θ₁ (k - 1) j) - S.φ (S.hInit p z (k - 1) j) := add_le_add h1 h2
     _ ≤ _ := add_le_add
-        (mul_le_mul_of_nonneg_left (h5.trans (mul_le_mul_of_nonneg_left h4 L.2)) (hS.consts _).le)
+        (mul_le_mul_of_nonneg_left (h5.trans (mul_le_mul_of_nonneg_left h4 L.2)) hC)
         (mul_le_mul_of_nonneg_left h3 (mul_nonneg (hS.consts _).le (rms_nonneg _)))
 
 end Setup
