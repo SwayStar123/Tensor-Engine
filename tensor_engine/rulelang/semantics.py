@@ -298,7 +298,7 @@ def _eval_UpdateGains(node, env) -> list:
 
 def _eval_OnTestedInput(node, env) -> list:
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
-    read_under(*rules.tested_use_stated(how, positions), over=fan_in)     # its premise: the action's sum over fan_in
+    read_under(*rules.tested_use_stated(how, positions, fan_in))
     return rules.update_gains(fan_in, fan_out, how, positions, rank)
 
 

@@ -4,7 +4,7 @@ import pytest
 from tensor_engine import Assumptions, Mono, activations, primitives
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT, declared_positions)
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
 
@@ -224,18 +224,38 @@ def test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows(out_wid
         assert {name for name, found in regimes.items() if stated in found} == carriers, stated.name
 
 
+@pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_in", "fixed_fan_in"])
+def test_tested_use_conditions_are_stated_only_over_a_growing_fan_in(grows):
+    """A sign update's action on its tested input sums over its fan-in (`rules.tested_use_stated`): non-cancellation and
+    the declared P_eff are stated, by the forward use (`Linear.stated`) and the backward (`OnTestedInput`) alike, only
+    where the fan-in grows. V reads a fixed or growing input, R the growing hidden width (a fixed fan-out: V's gradient
+    through R^T reads no tested use)."""
+    from tensor_engine import ADAM, Graph, derive_for
+    g = Graph()
+    d_in, n, out = g.dim("in", **({"width": 1} if grows else {})), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "V"), "relu", "h"), out, "R"))
+    d = derive_for(g, ADAM)
+    for op in (op for op in g.ops if op.param is not None):
+        stated = primitives.of(op).stated(op, d.assumptions)
+        assert (TESTED_USE_NONCANCELLATION in stated) == (grows or op.param.name == "R")
+    assert (TESTED_USE_NONCANCELLATION in d.param_stated["V"]) == grows
+
+
 def test_a_gated_claim_reads_its_regime_only_at_a_growing_count():
     """`Claim.over`: claims.CONTRACT_BACKWARD_KEYS's regime is about its sum over the keys: logged at a growing count,
-    not at a fixed one; a coefficient read, with no count, fails closed."""
+    not at a fixed one; a coefficient read, with no count, fails closed; ``over`` names an exponent argument."""
+    from dataclasses import replace
+
     from tensor_engine.claims import CONTRACT_BACKWARD_KEYS
     from tensor_engine.claims.core import regimes_read
-    from tensor_engine.exponents import ONE
     for count, logged in ((ONE, []), (Mono.of(seq=1), [(0, CONTRACT_BACKWARD_KEYS.regime)])):
         with regimes_read(1) as log:
             CONTRACT_BACKWARD_KEYS.exponent(grad=ONE, factor=ONE, count=count, mean=ONE, noise=ONE)
         assert log == logged
-    with regimes_read(1), pytest.raises(ValueError, match="no 'count' count"):
+    with regimes_read(1), pytest.raises(ValueError, match="gives no 'count' to gate"):
         CONTRACT_BACKWARD_KEYS.coef(0, "count")
+    with pytest.raises(ValueError, match="over='keys' is not one of its exponent arguments"):
+        replace(CONTRACT_BACKWARD_KEYS, over="keys")
 
 
 def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
@@ -314,6 +334,20 @@ def test_tied_transformer_states_random_backward_independence_at_init():
     g = M.deep_transformer(tied=True)
     trained = {name for name, p in g.params.items() if p.trainable}
     assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == trained - {"ln_f"}
+
+
+@pytest.mark.parametrize("vocab_grows", [True, False], ids=["growing_vocab", "fixed_vocab"])
+def test_a_tied_head_states_random_backward_independence_over_a_growing_vocabulary(vocab_grows):
+    """embed -> W -> relu -> ln_f -> the tied head embed^T: the head's backward sums over the vocabulary, so ln_f and W
+    (upstream of the head only) rest on its random backward exactly when the vocabulary grows; embed always does
+    (through W^T, a sum over the growing width)."""
+    from tensor_engine import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab", **({"width": 1} if vocab_grows else {})), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W"), "relu", "a")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    expected = {"embed", "W", "ln_f"} if vocab_grows else {"embed"}
+    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == expected
 
 
 @pytest.mark.parametrize("taps", [0, 1], ids=["fixed_kernel", "growing_kernel"])
@@ -524,26 +558,52 @@ def _symbolic_backward(op, scale):
                              range(len(op.inputs))], Mono.of(g=1), p, Mono.of(factor=1))
 
 
+def _backward_switches():
+    """(op, input index, init gradient, training gradient, whether a regime is declared for it at both gradient scales)
+    for every backward reading in `_backward_corpus` that differs between the init and the training gradient scale,
+    and the kinds seen."""
+    from tensor_engine.claims.core import ALL_INPUTS
+    seen, switches = set(), []
+    for graph in _backward_corpus():
+        for op in graph.ops:
+            seen.add(op.kind)
+            (init_read, init), (training_read, training) = (_symbolic_backward(op, s) for s in ("init", "training"))
+            switches += [(op, i, a, b, all(read.get(i) or read.get(ALL_INPUTS) for read in (init_read, training_read)))
+                         for i, (a, b) in enumerate(zip(init, training)) if a != b]
+    return switches, seen
+
+
 def test_every_backward_reading_that_changes_in_training_declares_its_regime(ungated):
     """A backward rule whose gradient to an input differs between the init and the training gradient scale (an
     independent sum read aligned in training) rests on a regime it declares for that input's gradient, at both
     gradient scales (a claim's `Claim.regime` or `read_under`, under `gradient_of`), which
     `provenance.backward_regimes` gives the parameters upstream of it. Declared at every count: at a fixed one the
-    regime says nothing and is not stated (`test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows`)."""
-    from tensor_engine.claims.core import ALL_INPUTS
-    seen, switched, undeclared = set(), set(), []
-    for graph in _backward_corpus():
-        for op in graph.ops:
-            seen.add(op.kind)
-            (init_read, init), (training_read, training) = (_symbolic_backward(op, s) for s in ("init", "training"))
-            for i, (a, b) in enumerate(zip(init, training)):
-                if a != b:
-                    switched.add(op.kind)
-                    if not all(read.get(i) or read.get(ALL_INPUTS) for read in (init_read, training_read)):
-                        undeclared.append((op.kind, op.output.name, i))
+    regime says nothing and is not stated (`test_an_undeclared_backward_switch_only_adds_terms`)."""
+    switches, seen = _backward_switches()
     assert seen == primitives.KINDS
-    assert {"attend", "contract", "delta_rule", "hyper_residual", "linear", "mix", "route", "shortconv"} <= switched
-    assert not undeclared
+    assert {"attend", "contract", "delta_rule", "hyper_residual", "linear", "mix", "route", "shortconv"} <= {
+        op.kind for op, *_ in switches}
+    assert not [(op.kind, op.output.name, i) for op, i, _, _, declared in switches if not declared]
+
+
+def _rereads():
+    """The undeclared switches whose init terms are not all among the training ones: a sum read differently, not a
+    term added."""
+    def groups(x):
+        return set(x.groups) if isinstance(x, Envelope) else {(x,)}
+    switches, _ = _backward_switches()
+    return [(op.kind, op.output.name, i, str(a), str(b)) for op, i, a, b, declared in switches
+            if not declared and not groups(a) <= groups(b)]
+
+
+def test_an_undeclared_backward_switch_only_adds_terms(monkeypatch):
+    """With the shipped gate a switch at a fixed count declares no regime; it may then only add terms (the grown part's
+    reading, present in training only), never read a sum differently: a gate keyed on a count other than the summed
+    one leaves a re-read sum undeclared. The check can fire: with every gate closed the re-read sums surface."""
+    from tensor_engine.claims import core
+    assert not _rereads()
+    monkeypatch.setattr(core, "growing", lambda count: False)
+    assert {kind for kind, *_ in _rereads()} == {"attend", "contract", "delta_rule", "hyper_residual", "mix", "route"}
 
 
 def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
@@ -594,16 +654,13 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
     assert not wrong
 
 
-@pytest.mark.parametrize("grown,expected", [(True, {"embed", "ln", "W_pre", "W_post", "W_res", "W_up", "W_down"}),
-                                            (False, set())])
-def test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feature_sum(grown, expected):
-    """The mixing's and the write's gradients sum over the stream's feature coordinates (a coefficient's): a fixed
-    feature width states nothing."""
+def _hyper_graph(width=False, streams=False):
+    """tokens -> embed -> n stream copies -> one multi-stream residual block (pre / post gates, a Sinkhorn mixing, an
+    MLP branch) -> collapse -> head; ``width`` / ``streams``: whether the features / the streams grow."""
     from tensor_engine import Graph
-    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     g = Graph()
-    vocab, n = g.dim("vocab"), g.dim("n")
-    growth = {"width": 1} if grown else {}
+    vocab, n = g.dim("vocab"), g.dim("n", **({"streams": 1} if streams else {}))
+    growth = {"width": 1} if width else {}
     d, d_ff = g.dim("d", **growth), g.dim("d_ff", **growth)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
@@ -614,7 +671,38 @@ def test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feat
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res")
     g.loss(g.linear(g.norm(g.mix(A, X, n, "collapse"), "ln_f"), vocab, "head"))
-    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+    return g
+
+
+@pytest.mark.parametrize("grown,expected", [(True, {"embed", "ln", "W_pre", "W_post", "W_res", "W_up", "W_down"}),
+                                            (False, set())])
+def test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feature_sum(grown, expected):
+    """The mixing's and the write's gradients sum over the stream's feature coordinates (a coefficient's): a fixed
+    feature width states nothing."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    assert _carriers(_hyper_graph(width=grown), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+
+
+@pytest.mark.parametrize("streams", [0, 1], ids=["fixed_streams", "growing_streams"])
+def test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count(streams):
+    """The branch's gradient sum_k c_k g_k sums over the streams (`STREAM_GRADIENT_INDEPENDENCE`, gated on their
+    count): the backward reads it for growing streams only. The builder rejects a growing stream axis, so the rule is
+    read on the conformance op with its stream dim replaced; a derivation meets fixed streams only, stating none."""
+    from tensor_engine import Graph
+    from tensor_engine.graph import Op, Tensor
+    from tensor_engine.primitives import hyper_residual
+    from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
+    op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
+    stream = op.inputs[0]
+    n = Graph().dim(stream.dims[0].name, **({"streams": 1} if streams else {}))
+    read, _ = _regimes_by_input(Op(op.kind, (Tensor(stream.name, (n, *stream.dims[1:])), *op.inputs[1:]), op.output,
+                                   op.param, op.attrs), Assumptions())
+    assert (STREAM_GRADIENT_INDEPENDENCE in read.get(3, set())) == bool(streams)
+    if streams:
+        with pytest.raises(ValueError, match="growing stream axis"):
+            _hyper_graph(streams=True)
+    else:
+        assert _carriers(_hyper_graph(), STREAM_GRADIENT_INDEPENDENCE) == set()
 
 
 def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_branch(ungated):

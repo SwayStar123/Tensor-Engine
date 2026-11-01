@@ -270,10 +270,13 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
 
 
-def tested_use_stated(how: Structure | str, positions: Mono) -> tuple[Stated, ...]:
+def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono) -> tuple[Stated, ...]:
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
-    on: a sign-like update's non-cancellation and its declared P_eff."""
-    return (TESTED_USE_NONCANCELLATION, declared_positions(positions)) if how == Structure.SIGN else ()
+    on: a sign-like update's non-cancellation and its declared P_eff, statements about its sum over ``fan_in``
+    (`claims.core.growing`), forward and backward alike."""
+    if how != Structure.SIGN or not claims.core.growing(fan_in):
+        return ()
+    return TESTED_USE_NONCANCELLATION, declared_positions(positions)
 
 
 def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:

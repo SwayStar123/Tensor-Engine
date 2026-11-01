@@ -139,7 +139,7 @@ class Linear(Primitive):
         if assumptions is not None:
             structure = rules.param_structure(op, assumptions)
             routed = structure == Structure.SIGN and "support_over" in op.attrs
-            update = (rules.tested_use_stated(structure, semantics.quantity(POSITIONS, op))
+            update = (rules.tested_use_stated(structure, semantics.quantity(POSITIONS, op), read_fans(op)[0])
                       + ((ROUTED_SIGN_COHERENCE,) if routed else ()))
         if op.param.zero_init:
             return self.assumes + update
