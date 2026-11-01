@@ -384,10 +384,10 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
         "the histories of real training, whose gradients depend on W_B,l through the backward pass: there HDEPTH remains "
         "a hypothesis, supported only by the measured cross terms ~ 0 (tests/test_claims_trained_deep.py) and by the heuristic "
         "that the adversary controlling the propagated change through bounded-entry steps can align at most an O(1/L) "
-        "fraction of the stream change per block (measured, tests/test_claims_trained_deep_sym.py: an ADAPTIVE Adam-form history whose grown parts are sign patterns aligned "
-        "with the blocks' init matrices raises the aggregate / diagonal ratio of the prop changes from 1.05-1.15 to "
-        "1.1-1.25 "
-        "at alpha = 1/2 but it does not grow with L up to 32; no counterexample was found and none is proved, so the symmetry is "
+        "fraction of the stream change per block (tests/test_claims_trained_deep_sym.py: an ADAPTIVE Adam-form history whose grown parts are sign patterns aligned "
+        "with the blocks' init matrices gives the aggregate / diagonal ratio of the prop changes 1.1-1.25 at alpha = 1/2, "
+        "against 0.9-1.15 for the oblivious one: no rise beyond the sampling spread, and no growth with L up to 32, so "
+        "this adversary is weak evidence; no counterexample was found and none is proved, so the symmetry is "
         "a SUFFICIENT condition for HDEPTH, not shown necessary). Needs eps > 0."),
     terms=(),
     lean_identity="""

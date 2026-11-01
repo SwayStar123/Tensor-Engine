@@ -399,18 +399,18 @@ Not done:
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
 - [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all four
   change channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds
-  (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims' coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
-  by the `rulecheck` exe
-- [x] One source for 36 of 40 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python): their rules are rule-language data (`tensor_engine/rulelang`,
-  `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by
+  (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims' coefficients generated from the Python claims by
+  `tests/gen_rulecheck_claims.py`, one module per claim), evaluated by the `rulecheck` exe
+- [x] One source for 36 of 40 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python): their
+  rules are rule-language data (`tensor_engine/rulelang`, `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
   The evaluator, vocabulary and shared gains remain two implementations (Python / Lean), tied by the differential test.
   The sweep takes solve's copy deviations (hyper_residual) as input; Lean does not derive them.
   The symbolic affine branch of `Saturate` (`_LPContext.minimum`), including its LP rows and disjunction, is Python-only
   and is not covered by `LangSound`; likewise `Flag("factor_unknown")` (the factor is an LP variable: dropout's
-  requirement that a derived ratio is O(1)), which is never true in the Mono-only Lean model. Python's `Saturate` is the context's piecewise minimum (an Envelope for unordered
-  monomials), Lean's the ordered choice: equal on ordered inputs, an upper bound otherwise. A negative `Scale` of a
-  multi-term argument raises in Python only.
+  requirement that a derived ratio is O(1)), which is never true in the Mono-only Lean model. Python's `Saturate` is
+  the context's piecewise minimum (an Envelope for unordered monomials), Lean's the ordered choice: equal on ordered
+  inputs, an upper bound otherwise. A negative `Scale` of a multi-term argument raises in Python only.
 - [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
   bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (incl. a
@@ -447,9 +447,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   totals and the flat update's rank derived
 - [x] Round 3, more concrete networks: Muon MLP, plain and rank-capped (`mlp2_relu_muon_bounds`,
   `mlp2_relu_muon_rank_bounds`, `mlpMuon_net_bounds`); nGPT's normalised stream with sphere weights
-  (`ngpt_sphere_bounds`; the head's stream bound derived from per-block hypotheses by a discrete Gronwall induction,
-  `gronwall_discrete`, `streamClaims_of_blocks`, `ngpt_sphere_bounds_blocks`); a concatenation feeding a norm with lower
-  bounds carried through it (`cat_norm_adam_bounds`, `evaluate_sound_lowerC`)
+  (`ngpt_sphere_bounds`; the head's stream bound from per-block hypotheses by a discrete Gronwall induction,
+  `gronwall_discrete`, `streamClaims_of_blocks`, `ngpt_sphere_bounds_blocks`, which assume the head's and the input's
+  prop change zero, so they do not apply to the engine's nGPT prop value `depth^-1/2`); a concatenation feeding a norm
+  with lower bounds carried through it (`cat_norm_adam_bounds`, `evaluate_sound_lowerC`)
 - [x] Round 3, the stream loop: converges iff an iterate within the cap is a fixed point (`evaluateStreams_converges_iff`);
   stabilises within 2K(|V| + 1) + 1 sweeps when the values stay in a finite set (`iterFrom_reaches_fixed`); no
   structural cap below 80 exists (`slowStream_sweeps_40_80`: same-structure graphs need 40 and 80 sweeps), so solve

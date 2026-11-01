@@ -1,30 +1,17 @@
 # Done
-- **P0.8.2 delta_rule and hyper_residual in the rule language (2026-10-31).** 36 of 40 kinds. `Item(what, slot)` reads an input by the
-  name the op gives it (`attrs["slots"]`; also `feature_size`, the last dim's size, Lean `OpInfo.inFeatures`);
-  `Str("slot")` names the input an `Each` is at, so the per-input backward `Case`s on it. The "growing memory next to a
-  decay gate" diagnostic is `Primitive.issues`, reported once per derivation by `solve`. hyper_residual: vocabulary
-  `defect` and `copy_axis_size` (the dim an op records as its `copy_axis`); `Deviation` (with a fallback) / `DeviatingAlong`
-  read the context's copy deviation along that axis (Lean carries input 0 along `copy_axis` only and throws otherwise);
-  `Fail` formats named expressions; an `Acting` whose map is an input (the mixing) reads it as a fixed matrix.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
-- **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push, sinkhorn, route
-  and shortconv in the rule language (2026-10-30).** 34 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
-  gradient per input as a `backward`, Lean `Backward.each`), `EffectiveCount`, `Prune`, `Scale` by a claim input's
-  coefficient and `UPDATE`; vocabulary gains `dominant_input_size`, `stack_depth` (Lean `OpInfo.stackDepth`, any op's
-  stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,
-  `same_inputs`, `kernel_size`, `top`, `normalize` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
-- **Four-channel Lean rule model (P0.8.4 (A), 2026-10-30).** `Lang.acting` / `actingClaim` route a map's init and
-  grown parts as `rules.acting_routes`, `require` carries its bound, and
-  `deltaChannels` / the sweep carry prop and prop_grown separately (streams hold both); the generator emits Acting and
-  Require(bound) as they are (decision B's view removed) and the differential test compares every query exactly in
-  all four channels. The soundness proofs, concrete networks and real-op links are ported to four channels and
-  build; the trained stacks read the stream's change through the grown maps, and the stream's init-map part at
-  alpha = 1 is bounded, with the norms' change it causes, for Adam and Muon (`prenorm_stream_init_part_one`), only
-  for histories that do not depend on the blocks' last init matrices: not a theorem about gradient training.
+- **Task 29 (2026-10-30/31): the rest of the rules in the rule language, four-channel Lean model.** 36 of 40 kinds in
+  the rule language. `rulelang` reads every input of a variable-arity op (`Each` / `Item`, `Str("slot")`; one gradient
+  per input as a `backward`), `EffectiveCount`, `Prune`, `Scale` by a claim coefficient, `Deviation` /
+  `DeviatingAlong` (hyper_residual's copy deviation), `Acting` with an input as its map, and the vocabulary these
+  need. `Primitive.issues` carries the graph-only diagnostics. Lean routes a map's init and grown parts as
+  `rules.acting_routes` and carries prop and prop_grown separately; the differential test compares all four channels.
+  The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`) only for
+  histories independent of the blocks' last init matrices: not a theorem about gradient training.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`; superseded: the four-channel model, task 29). `lint` moved to `tensor_engine.linting`.

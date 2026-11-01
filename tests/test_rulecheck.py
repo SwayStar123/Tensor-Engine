@@ -59,9 +59,7 @@ MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "id
 NOT_YET_MODELLED_ACTIVATIONS = set()
 
 # (rule kind, upstream owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.
-NOT_MODELLED_UPSTREAM_ATTRIBUTES = {
-    ("attend", "contract", "over"): "the upstream contracted-axis regime diagnostic does not change exponents",
-}
+NOT_MODELLED_UPSTREAM_ATTRIBUTES = {}   # stale entries fail `test_upstream_exemption_staleness_check_fires`
 
 # Frontier optimizer-calculus features checked before their outputs enter the rule-model corpus. ScoreClip is an
 # executed, coefficient-only post-step operation, not a calculus Transform; it changes no exponent under its assumption.
