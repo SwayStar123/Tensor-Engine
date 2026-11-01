@@ -53,6 +53,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 56 | astra: the Master Theorem with variable dimensions (Codex Cloud) |
 | 57 | astra: long training, the width limit uniform in time (Codex Cloud) |
 | 58 | adjudicate and fix the Lean statement audit (27 must-fix) |
+| 59 | integration train 6, Lean TP: #51, #62–#69 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
