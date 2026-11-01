@@ -10,6 +10,10 @@ Exponent bookkeeping:
   more power of r (moments, see `bilinear(..., moment=...)`);
 * the derivative of such a sum with respect to one coordinate has no such factor;
 * a broadcast over a width-growing dim in the forward pass is such a sum in the backward pass.
+
+Fresh Gaussian readout contractions are conditionally Gaussian with the scaled empirical feature Gram as covariance.
+Under the fresh-readout theorem's assumptions, the Monte Carlo error vanishes as particle count V grows
+(the unit-variance linear witness has excess kurtosis 6/V).
 """
 from __future__ import annotations
 

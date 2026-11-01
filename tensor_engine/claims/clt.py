@@ -1,6 +1,9 @@
 """Gaussian limits of executed network statistics and fresh readouts.
 
-Centered energy CLTs include arbitrary fixed-depth positively homogeneous MLPs.
+Centered hidden-statistic CLTs cover arbitrary fixed-depth single-input Gaussian
+MLPs with continuous polynomial-growth activations and positive preceding energy
+kernels, including finite families of pseudo-Lipschitz tests and the propagated
+random-kernel covariance term.
 Fresh readout Gram limits follow from the NETSOR master theorem. The calculator
 samples a conditionally Gaussian fluctuation with empirical Gram; its Monte Carlo
 error vanishes with the particle count. The finite-particle witness checks this distinction.
@@ -11,14 +14,17 @@ from .core import Claim, claim_exports
 
 AREA = "CLT"
 LEAN_IMPORTS = (
-    "TensorEngine.OpsReal.Elementwise",
-    "TensorEngine.Proofs.CLT.Homogeneous",
-    "TensorEngine.Proofs.CLT.NetworkFinite",
-    "TensorEngine.Proofs.CLT.NetworkJointWitness",
-    "TensorEngine.Proofs.CLT.NetworkLayer",
-    "TensorEngine.Proofs.CLT.NetworkNative",
+    'TensorEngine.OpsReal.Elementwise',
+    'TensorEngine.Proofs.CLT.Homogeneous',
+    'TensorEngine.Proofs.CLT.LayeredVector',
+    'TensorEngine.Proofs.CLT.LayeredWitness',
+    'TensorEngine.Proofs.CLT.NetworkFinite',
+    'TensorEngine.Proofs.CLT.NetworkJointWitness',
+    'TensorEngine.Proofs.CLT.NetworkLayer',
+    'TensorEngine.Proofs.NetLaw.Transport',
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
+AXIOM_IMPORTS = ("TensorEngine.Proofs.CLT.TwoLayerVector",)
 
 _USED_BY = ("validation (tests/test_claims_clt.py): the Gaussian target and covariance of a fresh fixed-dimensional "
             "readout retained by LimitModel(fluctuations=True); its finite-particle contraction has a random "
@@ -331,16 +337,172 @@ CLT.readoutCovariance CLT.initMat (fun _ => false) (fun _ => 1) (CLT.initPhi (fu
 """,
 )
 
+TWO_LAYER_JOINT_STATISTIC_CLT = Claim(
+    name="two_layer_joint_statistic_clt",
+    used_by="formal validation of hidden empirical-statistic fluctuations and propagated kernel noise at initialization",
+    statement=("For the actual two-layer Gaussian MLP under Limits.law, fixed input x and scale sigma, continuous "
+               "polynomial-growth activation phi and test psi have a joint CLT for the first feature energy and "
+               "the second preactivation's empirical test average. The computed first feature energy q must be "
+               "positive. The covariance is [[kappa,d*kappa],[d*kappa,V+d^2*kappa]], where kappa is the first "
+               "feature-square variance, V=Var psi(sigma*sqrt(q)*G), and d is the explicit Gaussian score "
+               "derivative scaledGaussianSlope. The previous kernel's fluctuation is retained; no LLN, CLT, "
+               "derivative, or covariance-convergence hypothesis is assumed. Pseudo-Lipschitz activations/tests "
+               "are included; homogeneity is not required."),
+    terms=(),
+    lean_identity="""
+∀ (φ ψ : ℝ → ℝ) (Cφ Cψ : ℝ) (pφ pψ : ℕ),
+  Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+  Continuous ψ → (∀ z, |ψ z| ≤ Cψ * (1 + |z| ^ pψ)) →
+  ∀ (d0 : ℕ) (σ : ℝ) (x : Fin d0 → ℝ),
+  let q := CLT.twoLayerEnergy φ σ x
+  0 < q → TendstoInDistribution
+    (CLT.twoLayerJointStatistic σ φ ψ x q (∫ z, ψ (σ * Real.sqrt q * z) ∂gaussianReal 0 1))
+    Filter.atTop id (fun n => Limits.law d0 n 2)
+    (multivariateGaussian 0 (CLT.twoStageCovariance
+      Var[fun z => φ (σ * Real.sqrt (Ops.meanSquare d0 x) * z) ^ 2; gaussianReal 0 1]
+      Var[fun z => ψ (σ * Real.sqrt q * z); gaussianReal 0 1]
+      (CLT.scaledGaussianSlope ψ σ q)))
+""",
+)
+
+SHIFTED_TANH_COS_JOINT_CLT = Claim(
+    name="shifted_tanh_cos_joint_clt",
+    used_by="nondegenerate executed witness for the hidden-statistic CLT beyond energy and homogeneous activations",
+    statement=("With unit scalar input and Gaussian scale, phi=2+tanh and psi=cos, the executed two-layer MLP's "
+               "joint centered first-energy and second-statistic fluctuations are Gaussian with positive covariance "
+               "determinant. q=E(2+tanh G)^2>=1, the statistic mean is exp(-q/2), and its mean-response derivative "
+               "is d=-exp(-q/2)/2. The propagated variance d^2*Var[(2+tanh G)^2] is strictly positive. "
+               "The activation is nonhomogeneous and the test is not energy. No hypotheses are required."),
+    terms=(),
+    lean_identity="""
+0 < (-Real.exp (-CLT.shiftedTanhEnergy / 2) / 2) ^ 2 *
+    Var[fun x => CLT.shiftedTanh x ^ 2; gaussianReal 0 1] ∧
+  0 < CLT.shiftedTanhCosCovariance.det ∧
+  TendstoInDistribution
+    (CLT.twoLayerJointStatistic 1 CLT.shiftedTanh Real.cos (fun _ : Fin 1 => 1)
+      CLT.shiftedTanhEnergy (Real.exp (-CLT.shiftedTanhEnergy / 2))) Filter.atTop id
+    (fun n => Limits.law 1 n 2) (multivariateGaussian 0 CLT.shiftedTanhCosCovariance)
+""",
+)
+
+LAYERED_ENERGY_CLT = Claim(
+    name="layered_energy_clt",
+    used_by="formal validation of the random-kernel fluctuation recursion for executed Gaussian MLPs",
+    statement=("At every fixed depth l of the actual single-input Gaussian MLP, a continuous polynomial-growth "
+               "activation has a centered empirical-energy CLT, provided all preceding deterministic energy "
+               "kernels are positive. Its variance is computed recursively: V_0=0 and "
+               "V_(k+1)=Var[phi(sigma*sqrt(P_k)*G)^2]+d_(phi^2)(P_k)^2*V_k. "
+               "P_k is the existing postKernel recursion and d is scaledGaussianSlope. Homogeneity is not "
+               "required; the previous layer's CLT and all conditional-noise replacements are proved."),
+    terms=(),
+    lean_identity="""
+∀ (φ : ℝ → ℝ) (Cφ : ℝ) (pφ : ℕ),
+  Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+  ∀ (d0 : ℕ) (σ : ℝ) (x : Fin d0 → ℝ) (l : ℕ),
+  (∀ k < l, 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) k) →
+  TendstoInDistribution
+    (fun n (ω : Limits.Space d0 n l) => Real.sqrt n *
+      (Ops.meanSquare (Limits.fanIn d0 n l) (Limits.post d0 n σ φ x l ω) -
+        Limits.postKernel σ φ (Ops.meanSquare d0 x) l))
+    Filter.atTop id (fun n => Limits.law d0 n l)
+    (gaussianReal 0 (CLT.layerEnergyVariance σ φ (Ops.meanSquare d0 x) l).toNNReal)
+""",
+)
+
+LAYERED_PSEUDOLIPSCHITZ_CLT = Claim(
+    name="layered_pseudolipschitz_clt",
+    used_by="formal validation of general hidden statistics beyond the first Gaussian MLP layer",
+    statement=("For an actual single-input Gaussian MLP at any fixed hidden depth l+1, every pseudo-Lipschitz "
+               "scalar test psi has a centered sqrt(n) empirical-statistic CLT. The activation is continuous "
+               "with polynomial growth, and deterministic post-activation energies P_0 through P_l are positive. "
+               "The variance is Var[psi(sigma*sqrt(P_l)*G)]+d_psi(P_l)^2*V_l, where V_l is the proved "
+               "recursive energy-fluctuation variance. No smoothness of psi, assumed CLT, or assumed derivative "
+               "is required. Depth, input, activation and scale are fixed as width grows."),
+    terms=(),
+    lean_identity="""
+∀ (φ ψ : ℝ → ℝ) (Cφ L : ℝ) (pφ p : ℕ),
+  Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+  Limits.PseudoLipschitz (fun u : Fin 1 → ℝ => ψ (u 0)) L p →
+  ∀ (d0 : ℕ) (σ : ℝ) (x : Fin d0 → ℝ) (l : ℕ),
+  (∀ k ≤ l, 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) k) →
+  TendstoInDistribution
+    (fun n (ω : Limits.Space d0 n (l + 1)) => Real.sqrt n *
+      ((∑ i, ψ (Limits.pre d0 n σ φ x l ω i)) / n -
+        Limits.gaussAvg ψ (Limits.kernel σ φ (Ops.meanSquare d0 x) l).toNNReal))
+    Filter.atTop id (fun n => Limits.law d0 n (l + 1))
+    (gaussianReal 0 (CLT.layerStatisticVariance σ ψ
+      (Limits.postKernel σ φ (Ops.meanSquare d0 x) l)
+      (CLT.layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)).toNNReal)
+""",
+)
+
+LAYERED_FINITE_PSEUDOLIPSCHITZ_CLT = Claim(
+    name="layered_finite_pseudolipschitz_clt",
+    used_by="formal validation of the full covariance of finite families of executed hidden statistics",
+    statement=("Under the fixed-depth single-input Gaussian MLP hypotheses, a finite family of pseudo-Lipschitz "
+               "tests converges jointly. At hidden layer l+1 the covariance is "
+               "K_ij=Cov[psi_i(sigma*sqrt(P_l)*G),psi_j(sigma*sqrt(P_l)*G)]+V_l*d_i*d_j. "
+               "The first term is the fresh conditional sampling covariance and the second propagates the "
+               "random input kernel through the explicit Gaussian mean derivatives. Singular covariance is "
+               "allowed. The tests share a polynomial degree but may have different constants. This is a "
+               "hidden-statistic theorem under Limits.law, not a fresh-readout theorem."),
+    terms=(),
+    lean_identity="""
+∀ {ι : Type*} [Fintype ι] [DecidableEq ι]
+  (φ : ℝ → ℝ) (ψ : ι → ℝ → ℝ) (Cφ : ℝ) (L : ι → ℝ) (pφ p : ℕ),
+  Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+  (∀ i, Limits.PseudoLipschitz (fun u : Fin 1 → ℝ => ψ i (u 0)) (L i) p) →
+  ∀ (d0 : ℕ) (σ : ℝ) (x : Fin d0 → ℝ) (l : ℕ),
+  (∀ k ≤ l, 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) k) →
+  TendstoInDistribution (CLT.layeredStatistics σ φ ψ x l) Filter.atTop id
+    (fun n => Limits.law d0 n (l + 1))
+    (multivariateGaussian 0 (CLT.twoLayerTestCovariance (gaussianReal 0 1)
+      (fun i z => ψ i (σ * Real.sqrt (Limits.postKernel σ φ (Ops.meanSquare d0 x) l) * z))
+      (CLT.layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
+      (fun i => CLT.scaledGaussianSlope (ψ i) σ (Limits.postKernel σ φ (Ops.meanSquare d0 x) l))))
+""",
+)
+
+SHIFTED_TANH_LAYERED_COS_CLT = Claim(
+    name="shifted_tanh_layered_cos_clt",
+    used_by="nonhomogeneous, non-energy witness for hidden fluctuations at every fixed executed depth",
+    statement=("For unit input and scale, activation 2+tanh and test cos, the actual MLP has a nondegenerate "
+               "centered hidden-statistic CLT at every fixed depth l+1. Its mean is exp(-P_l/2) and variance "
+               "is shiftedTanhLayeredCosVariance(l)>0. The propagated kernel contribution is strictly positive "
+               "at every hidden layer beyond the first. All energy positivity hypotheses are discharged; "
+               "the theorem has no assumptions."),
+    terms=(),
+    lean_identity="""
+∀ l : ℕ,
+  (0 < CLT.scaledGaussianSlope Real.cos 1 (Limits.postKernel 1 CLT.shiftedTanh 1 (l + 1)) ^ 2 *
+    CLT.layerEnergyVariance 1 CLT.shiftedTanh 1 (l + 1)) ∧
+  0 < CLT.shiftedTanhLayeredCosVariance l ∧
+  TendstoInDistribution
+    (fun n (ω : Limits.Space 1 n (l + 1)) => Real.sqrt n *
+      ((∑ i, Real.cos (Limits.pre 1 n 1 CLT.shiftedTanh (fun _ => 1) l ω i)) / n -
+        Real.exp (-Limits.postKernel 1 CLT.shiftedTanh 1 l / 2)))
+    Filter.atTop id (fun n => Limits.law 1 n (l + 1))
+    (gaussianReal 0 (CLT.shiftedTanhLayeredCosVariance l).toNNReal)
+""",
+)
+
 CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
           HOMOGENEOUS_ENERGY_CLT, LINEAR_CHAIN_ENERGY_CLT, RELU_HE_ENERGY_CLT,
           NETWORK_JOINT_READOUT_CLT, NETWORK_JOINT_READOUT_CLT_FREE, NETWORK_LAYER_CLT, NETWORK_LAYER_CLT_FREE,
           INIT_MLP_READOUT_CLT, SHIFTED_TANH_MLP_READOUT_CLT, CORRELATED_NETWORK_READOUT_CLT,
-          MLP_READOUT_TEST_BOUND, LINEAR_MLP_READOUT_TEST_BOUND, ONE_PARTICLE_OUTPUT_NOT_GAUSSIAN)
+          MLP_READOUT_TEST_BOUND, LINEAR_MLP_READOUT_TEST_BOUND, ONE_PARTICLE_OUTPUT_NOT_GAUSSIAN,
+          TWO_LAYER_JOINT_STATISTIC_CLT, SHIFTED_TANH_COS_JOINT_CLT,
+          LAYERED_ENERGY_CLT, LAYERED_PSEUDOLIPSCHITZ_CLT, LAYERED_FINITE_PSEUDOLIPSCHITZ_CLT,
+          SHIFTED_TANH_LAYERED_COS_CLT)
 
 EXTRA_THEOREMS = ("CLT.first_layer_joint_clt", "CLT.network_gram_cvp", "CLT.network_gram_cvp_free", "CLT.readoutCovariance_posSemidef",
                   "CLT.networkReadout_eq_mulVec", "CLT.networkLayer_eq_mulVec", "CLT.init_readout_eq",
                   "CLT.initVariance_gaussian_recursion", "CLT.homogeneous_energy_law", "CLT.homEnergyVariance_succ",
                   "CLT.homEnergyVariance_linear", "CLT.gaussian_relu_fourth", "CLT.gaussian_readout_test_bound",
-                  "CLT.init_input_hidden_law", "CLT.native_init_law")
+                  "CLT.init_input_hidden_law", "CLT.native_init_law", "CLT.two_layer_joint_law",
+                  "CLT.two_layer_statistic_clt", "CLT.gaussAvg_hasDerivAt", "CLT.centered_noise_replacement",
+                  "CLT.shiftedTanh_not_homogeneous", "CLT.two_layer_finite_statistic_clt",
+                  "CLT.layered_statistic_clt", "CLT.layered_finite_statistic_clt",
+                  "CLT.shiftedTanh_layered_energy_clt", "CLT.shiftedTanh_layered_cos_propagation_pos")
 
 __all__ = claim_exports(globals())

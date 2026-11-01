@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.CLT
+import TensorEngine.Proofs.CLT.TwoLayerVector
 
 namespace TensorEngine
 
@@ -21,6 +22,12 @@ namespace TensorEngine
 #print axioms mlp_readout_test_bound_identity_holds
 #print axioms linear_mlp_readout_test_bound_identity_holds
 #print axioms one_particle_output_not_gaussian_identity_holds
+#print axioms two_layer_joint_statistic_clt_identity_holds
+#print axioms shifted_tanh_cos_joint_clt_identity_holds
+#print axioms layered_energy_clt_identity_holds
+#print axioms layered_pseudolipschitz_clt_identity_holds
+#print axioms layered_finite_pseudolipschitz_clt_identity_holds
+#print axioms shifted_tanh_layered_cos_clt_identity_holds
 #print axioms CLT.first_layer_joint_clt
 #print axioms CLT.network_gram_cvp
 #print axioms CLT.network_gram_cvp_free
@@ -36,5 +43,15 @@ namespace TensorEngine
 #print axioms CLT.gaussian_readout_test_bound
 #print axioms CLT.init_input_hidden_law
 #print axioms CLT.native_init_law
+#print axioms CLT.two_layer_joint_law
+#print axioms CLT.two_layer_statistic_clt
+#print axioms CLT.gaussAvg_hasDerivAt
+#print axioms CLT.centered_noise_replacement
+#print axioms CLT.shiftedTanh_not_homogeneous
+#print axioms CLT.two_layer_finite_statistic_clt
+#print axioms CLT.layered_statistic_clt
+#print axioms CLT.layered_finite_statistic_clt
+#print axioms CLT.shiftedTanh_layered_energy_clt
+#print axioms CLT.shiftedTanh_layered_cos_propagation_pos
 
 end TensorEngine

@@ -234,13 +234,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
      Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
      against `Structure.FLAT`;
-   - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth homogeneous MLP energy,
-     and fresh fixed-dimensional `GenX` readouts (including hidden transposes/reuse), with explicit covariance and a
+   - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
+     hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
+     (including hidden transposes/reuse), with explicit covariance and a
      Lipschitz readout rate. `LimitModel(fluctuations=True)` samples a conditionally Gaussian fresh readout with empirical
      Gram; its Monte Carlo error vanishes with particle count (linear witness excess kurtosis `6/V`). Runtime unchanged.
+     The hidden-statistic covariance includes propagated kernel variance. Nonhomogeneous shifted-tanh/cosine has a
+     nonzero propagated contribution beyond layer 1; the two-layer joint kernel/statistic CLT is proved.
      The independence assumption in `moment_fluctuation`'s RMS for deeper-layer, growing-output zero-limit moments
      has neither a proof nor a counterexample.
-     Open: general layered statistics (`layer_empirical_taylor`, joint random-covariance Taylor remainder);
+     Open: general layered programs (`layered_gram_statistic_joint_clt`, joint full empirical-Gram/next-statistic
+     fluctuations and matrix-covariance expansion, including singular kernels); multiple inputs and history statistics;
      one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
      (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional
      third moments and smoothing); growing-output moments,

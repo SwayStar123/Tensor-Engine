@@ -16,7 +16,7 @@ logits) keeps its scaled particle contraction as a term (`bilinear`, ``fluctuati
 `LimitModel(fluctuations=False)` drops it again). A fresh Gaussian readout is conditionally Gaussian
 given its features, using their empirical Gram as a Monte Carlo estimate of covariance, with the
 readout's scales included. Under the fresh-readout theorem's assumptions the estimation error
-vanishes as the particle count grows; at finite particle count the unconditional law can be a mixture.
+vanishes as particle count V grows; the unit-variance linear witness has excess kurtosis 6/V.
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
 matrix, a set of initial vectors) is a *source*; flipping its sign is a symmetry of the init

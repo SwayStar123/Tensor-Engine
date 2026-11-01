@@ -2,6 +2,8 @@
 import TensorEngine.Generated.CLT
 import TensorEngine.Proofs.CLT.FirstLayer
 import TensorEngine.Proofs.CLT.HomogeneousRelu
+import TensorEngine.Proofs.CLT.LayeredPL
+import TensorEngine.Proofs.CLT.NetworkNative
 import TensorEngine.Proofs.CLT.ReadoutRateWitness
 
 namespace TensorEngine
@@ -52,5 +54,26 @@ theorem one_particle_output_not_gaussian_identity_holds : one_particle_output_no
 theorem correlated_network_readout_clt_identity_holds : correlated_network_readout_clt_identity :=
   ⟨CLT.correlated_network_covariance, CLT.correlated_network_covariance_det,
     CLT.correlated_network_readout_clt⟩
+
+theorem two_layer_joint_statistic_clt_identity_holds : two_layer_joint_statistic_clt_identity :=
+  fun φ ψ Cφ Cψ pφ pψ hφc hφ hψc hψ d0 σ x hq =>
+    CLT.two_layer_joint_statistic_clt_computed hφc hφ hψc hψ d0 σ x hq
+
+theorem shifted_tanh_cos_joint_clt_identity_holds : shifted_tanh_cos_joint_clt_identity :=
+  ⟨CLT.shiftedTanh_cos_propagation_pos, CLT.shiftedTanh_cos_joint_clt⟩
+
+theorem layered_energy_clt_identity_holds : layered_energy_clt_identity :=
+  fun φ Cφ pφ hφc hφ d0 σ x l hpos => CLT.layered_energy_clt hφc hφ d0 σ x l hpos
+
+theorem layered_pseudolipschitz_clt_identity_holds : layered_pseudolipschitz_clt_identity :=
+  fun φ ψ Cφ L pφ p hφc hφ hψ d0 σ x l hpos =>
+    CLT.layered_pseudoLipschitz_clt hφc hφ hψ d0 σ x l hpos
+
+theorem layered_finite_pseudolipschitz_clt_identity_holds : layered_finite_pseudolipschitz_clt_identity :=
+  fun φ ψ Cφ L pφ p hφc hφ hψ d0 σ x l hpos =>
+    CLT.layered_finite_pseudoLipschitz_clt hφc hφ hψ d0 σ x l hpos
+
+theorem shifted_tanh_layered_cos_clt_identity_holds : shifted_tanh_layered_cos_clt_identity :=
+  fun l => ⟨CLT.shiftedTanh_layered_cos_propagation_pos l, CLT.shiftedTanh_layered_cos_clt l⟩
 
 end TensorEngine
