@@ -7,9 +7,8 @@ import TensorEngine.Proofs.AdamSdeLimit
 namespace TensorEngine
 
 #print axioms adam_sde_limit_column_sums_identity_holds
-#print axioms adam_sde_limit_fixed_identity_holds
-#print axioms adam_sde_limit_lr_identity_holds
-#print axioms adam_sde_limit_lr_scaling_holds
+#print axioms adam_sde_limit_classes_identity_holds
+#print axioms adam_sde_limit_classes_scaling_holds
 #print axioms adam_sde_limit_decay_identity_holds
 #print axioms adam_sde_limit_decay_scaling_holds
 

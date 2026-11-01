@@ -62,7 +62,7 @@ ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS = Claim(
 ADAM_SDE_SCALED_LINEAR_RESPONSE = Claim(
     name="adam_sde_scaled_linear_response",
     used_by=("AdEMAMix.response_claims, read by sde.schedule; adam_sde_linear_response for numerator rows of any "
-             "positive sum A"),
+             "positive sum A (steps 1, 2 of adam_sde_mixture_linear_response)"),
     statement=("For iid N(0, 1) innovations, c ≥ 0 with Σ c = 1, c_k = 0 ⇒ a_k = 0, A = Σ a > 0 and e > 0: "
                "|E u(r) − J r| ≤ (A + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (u is A times the unit-sum step of a/A, "
                "whose Λ is Λ/A)."),
@@ -91,26 +91,35 @@ ADAM_SDE_SCALED_VAR_M_LOWER = Claim(
 """,
 )
 
-ADAM_SDE_MIXTURE_LAMBDA = Claim(
-    name="adam_sde_mixture_lambda",
-    used_by=("AdEMAMix.response_scope, read by sde.schedule; the window condition β1² < β2, β3² < β2 under which "
-             "the remainder constant of scaled_linear_response is uniform in t"),
-    statement=("For AdEMAMix's rows at step t + 1 (0 ≤ β1, β3 < 1, 0 < β2 < 1, α ≥ 0) with β1² < β2 and β3² < β2: "
-               "Λ_t = √(Σ_k a_k²/c_k) ≤ √(β2/((1 − β2)(β2 − β1²))) + α √(β2/((1 − β2)(β2 − β3²))) for every t "
-               "(Minkowski on a/√c, then adam_sde_ema_lambda's bound for each EMA; the slow row is "
-               "(1 − β3^(t+1)) ≤ 1 times the bias-corrected one)."),
+ADAM_SDE_MIXTURE_LINEAR_RESPONSE = Claim(
+    name="adam_sde_mixture_linear_response",
+    used_by=("AdEMAMix.response_claims, read by sde.schedule; the remainder of AdEMAMix's response, uniform in t, "
+             "K, β1, β3 and α (β2 ≥ β_min > 0): the β2 row alone sets the denominator"),
+    statement=("For AdEMAMix's rows at any step t + 1 (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, "
+               "iid N(0, 1) innovations): |E u(r) − J r| ≤ (1 + α) L r² for every r, with "
+               "L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/β_min))/e²), K_V = 3 e^{1/β_min}/β_min². For t + 1 ≥ 3 "
+               "this is adam_sde_ema_linear_response's E[1/V] ≤ K_V (the β2 row only) in "
+               "adam_sde_linear_response_uniform for the unit-sum row a/A, times A = 1 + α (1 − β3^(t+1)) ≤ 1 + α; "
+               "at steps 1, 2 adam_sde_scaled_linear_response with Λ ≤ (1 + α) √(2/β2) (Minkowski over the fast and "
+               "slow rows; their β2 weights are ≥ β2/2). No window: the β1² < β2 and β3² < β2 of Λ_t "
+               "(adam_sde_ema_lambda) are not needed."),
     terms=(),
-    lean_identity="""
-∀ (K : ℕ) (b1 b2 b3 α : ℝ) (t : Fin K), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α →
-  b1 ^ 2 < b2 → b3 ^ 2 < b2 →
+    lean_identity=PROBABILITY + """
+  (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 b3 α bmin e : ℝ) (t : Fin K),
+  iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
+  0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →
   let a : Fin K → ℝ := fun k => """ + MIXTURE_ROW + """
   let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
-  Real.sqrt (∑ k, a k ^ 2 / c k) ≤
-    Real.sqrt (b2 / ((1 - b2) * (b2 - b1 ^ 2))) + α * Real.sqrt (b2 / ((1 - b2) * (b2 - b3 ^ 2)))
+  let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
+  let L := max (max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e)) ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2)
+  ∀ r, |(∫ ω, (∑ k, a k * (r + ξ ((k : ℕ) + 1) ω)) /
+        (Real.sqrt (∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) -
+      (∑ k, a k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c l * ξ ((l : ℕ) + 1) ω ^ 2) + e)) * r|
+    ≤ (1 + α) * L * r ^ 2
 """,
 )
 
 CLAIMS = (ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_SCALED_LINEAR_RESPONSE,
-          ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_MIXTURE_LAMBDA)
+          ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_MIXTURE_LINEAR_RESPONSE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

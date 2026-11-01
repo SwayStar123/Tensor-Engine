@@ -36,34 +36,43 @@ lemma remainder_of_lambda {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (
   refine h.trans (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right ?_ (by positivity)) (sq_nonneg r))
   linarith [Real.sqrt_le_sqrt hΛ]
 
-theorem adam_sde_limit_fixed_identity_holds : adam_sde_limit_fixed_identity := by
-  intro Ω _ _ ξ s b1 b2 e φ hind hlaw he hφ hb10 hlt hb21 hs a c L S
-  have hb20 : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hlt
-  have hb11 : b1 < 1 := by nlinarith
-  have hrem : ∀ (K : ℕ) (t : Fin K) (r : ℝ), _ := fun K t r =>
-    remainder_of_lambda hind hlaw hb10 hb11 hb20 hb21 he t
-      ((adam_sde_ema_lambda_identity_holds K b1 b2 t hb10 hb11 hb20 hb21).1 hlt) r
-  have hL0 : 0 ≤ L := by positivity
-  exact ⟨hrem, fun K => executed_bounds hind hlaw hb10 hb11 hb20 hb21 (hs K) he hφ hL0 K fun t => hrem K t _⟩
-
-theorem adam_sde_limit_lr_identity_holds : adam_sde_limit_lr_identity := by
-  intro Ω _ _ ξ b1 b2 s e φ bmin L hind hlaw he hφ hbmin hb a c hrem S L' K
-  obtain ⟨hb10, hb11, hb2min, hb21, hsK⟩ := hb K
-  have hb20 : 0 < b2 K := lt_of_lt_of_le hbmin hb2min
-  have hearly : 0 ≤ (1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2 := by positivity
-  refine executed_bounds hind hlaw hb10 hb11 hb20 hb21 hsK he hφ (le_max_of_le_right hearly) K fun t => ?_
+/-- The remainder of every step of the shipped rows, uniform in t, K and the betas: `adam_sde_ema_linear_response`
+    for t ≥ 2 (0-based), `remainder_of_lambda` with Λ² ≤ 2/β2 for steps 1, 2. -/
+lemma step_remainder {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {ξ : ℕ → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ j, HasLaw (ξ j) N1) {b1 b2 bmin e : ℝ} (hb10 : 0 ≤ b1)
+    (hb11 : b1 < 1) (hbmin : 0 < bmin) (hb2min : bmin ≤ b2) (hb21 : b2 < 1) (he : 0 < e) {K : ℕ} (t : Fin K)
+    (r : ℝ) :
+    |(∫ ω, (∑ k, emaRow b1 t k * (r + ξ ((k : ℕ) + 1) ω)) /
+        (Real.sqrt (∑ k, emaRow b2 t k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) -
+      (∑ k, emaRow b1 t k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 /
+        (Real.sqrt (∑ l, emaRow b2 t l * ξ ((l : ℕ) + 1) ω ^ 2) + e)) * r|
+      ≤ max (max ((1 + 2 * Real.sqrt (2 * (3 * Real.exp (1 / bmin) / bmin ^ 2))) / e ^ 2) (3 / e))
+          ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2) * r ^ 2 := by
+  have hb20 : 0 < b2 := lt_of_lt_of_le hbmin hb2min
   by_cases ht : 2 ≤ (t : ℕ)
-  · exact (hrem K t ht _).trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (sq_nonneg _))
-  · have hΛ : ∑ k, emaRow (b1 K) t k ^ 2 / emaRow (b2 K) t k ≤ 2 / bmin :=
+  · exact ((adam_sde_ema_linear_response_identity_holds ξ K b1 b2 bmin e t hind hlaw hb10 hb11 hbmin hb2min hb21
+      he ht).2 r).trans (mul_le_mul_of_nonneg_right ((le_max_left _ _).trans (le_max_left _ _)) (sq_nonneg _))
+  · have hΛ : ∑ k, emaRow b1 t k ^ 2 / emaRow b2 t k ≤ 2 / bmin :=
       (lambda_sq_early hb10 hb11 hb20 hb21 t (by omega)).trans (div_le_div_of_nonneg_left (by norm_num) hbmin hb2min)
-    exact (remainder_of_lambda hind hlaw hb10 hb11 hb20 hb21 he t hΛ _).trans
+    exact (remainder_of_lambda hind hlaw hb10 hb11 hb20 hb21 he t hΛ r).trans
       (mul_le_mul_of_nonneg_right (le_max_right _ _) (sq_nonneg _))
 
-theorem adam_sde_limit_lr_scaling_holds : adam_sde_limit_lr_scaling := by
-  intro Ω _ _ ξ b1 b2 s e φ bmin L hind hlaw he hφ hbmin hb a c hrem S η0 γ hη0 η
-  have hB := adam_sde_limit_lr_identity_holds ξ b1 b2 s e φ bmin L hind hlaw he hφ hbmin hb hrem
+theorem adam_sde_limit_classes_identity_holds : adam_sde_limit_classes_identity := by
+  intro Ω _ _ ξ b1 b2 s e φ bmin hind hlaw he hφ hbmin hb a c S KV L
+  have hL0 : 0 ≤ L := le_max_of_le_right (by positivity)
+  refine ⟨fun K t r => ?_, fun K => ?_⟩
+  · obtain ⟨hb10, hb11, hb2min, hb21, -⟩ := hb K
+    exact step_remainder hind hlaw hb10 hb11 hbmin hb2min hb21 he t r
+  · obtain ⟨hb10, hb11, hb2min, hb21, hsK⟩ := hb K
+    exact executed_bounds hind hlaw hb10 hb11 (lt_of_lt_of_le hbmin hb2min) hb21 hsK he hφ hL0 K fun t =>
+      step_remainder hind hlaw hb10 hb11 hbmin hb2min hb21 he t _
+
+theorem adam_sde_limit_classes_scaling_holds : adam_sde_limit_classes_scaling := by
+  intro Ω _ _ ξ b1 b2 s e φ bmin hind hlaw he hφ hbmin hb a c S KV L η0 γ hη0 η
+  have hB := (adam_sde_limit_classes_identity_holds ξ b1 b2 s e φ bmin hind hlaw he hφ hbmin hb).2
   dsimp only at hB
-  set L' := max L ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2)
+  set L' := max (max ((1 + 2 * Real.sqrt (2 * (3 * Real.exp (1 / bmin) / bmin ^ 2))) / e ^ 2) (3 / e))
+    ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2)
   have hL' : 0 ≤ L' := le_max_of_le_right (by positivity)
   have h3e : 0 < Real.sqrt 3 + e := by positivity
   have hsqrt : ∀ K : ℕ, Real.sqrt K = (K : ℝ) ^ ((1 : ℝ) / 2) := fun K => Real.sqrt_eq_rpow _

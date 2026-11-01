@@ -30,7 +30,9 @@ from typing import TYPE_CHECKING, Callable
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_EMA_LAMBDA,
-                     ADAM_SDE_EXECUTED_TIE, ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LINEAR_RESPONSE,
+                     ADAM_SDE_EMA_LINEAR_RESPONSE, ADAM_SDE_EXECUTED_TIE, ADAM_SDE_INTEGRATED_COVARIANCE,
+                     ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_DECAY,
+                     ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM, ADAM_SDE_NEG_MOMENT,
                      ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
                      ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
@@ -786,20 +788,22 @@ class SecondMoment(Choice):
         return self is SecondMoment.ROWS and not law.matrix
 
 
-def _ema_rows_uniform(betas) -> bool:
-    return betas[0] ** 2 < betas[1]
+def _second_moment_memory_positive(betas) -> bool:
+    return 0 < betas[1] < 1
 
 
 ADAM_RESPONSE_SCOPE = ResponseScope(
     proved="centring, R'(0) = J with two-sided bounds, the r^2 remainder and the integrated covariance at r = 0 "
-           "within two-sided bounds, for constant f, s over the window",
-    gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, the upper bound "
-         "Var M_K = O(K) for EMA rows (D3; the lower bound Var M_K >= K is proved), Lemma N. Still assumed: the "
-         "frozen parameter and the SDE limit itself.",
-    window="beta1^2 < beta2",
-    window_why="the Lean remainder constant (adam_sde_ema_lambda's Lambda) is uniform in t only then; the paper's "
-               "response does not need it (Lemma N, paper-only)",
-    window_holds=_ema_rows_uniform)
+           "within two-sided bounds, and the horizon increment's drift, diffusion and decay exponents for every "
+           "memory class, for constant f, s over the window",
+    gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the sharp (1 - beta2) log N regime (C5, and its "
+         "block converse C6), Lemma N for p = 2, the Var M_K asymptotics beyond Theta(K) (D3), non-Gaussian "
+         "innovations. Still assumed: the frozen parameter and the SDE limit itself (the moving-parameter limit; "
+         "Lean proves the frozen-parameter horizon increment).",
+    window="beta2 > 0",
+    window_why="the remainder constant is uniform in t for beta2 > 0 (adam_sde_ema_linear_response; steps 1-2 use "
+               "the pathwise bound, Lambda^2 <= 2/beta2), with no condition on beta1",
+    window_holds=_second_moment_memory_positive)
 
 
 @dataclass(frozen=True)
@@ -880,8 +884,9 @@ class Elementwise(Transform):
             return ()
         return self.centring_claims + (
             ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
-            ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_EMA_LAMBDA, ADAM_SDE_INTEGRATED_COVARIANCE,
-            ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_VAR_M_LOWER)
+            ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_EMA_LAMBDA, ADAM_SDE_NEG_MOMENT, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
+            ADAM_SDE_EMA_LINEAR_RESPONSE, ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_CROSS_COVARIANCE,
+            ADAM_SDE_VAR_M_LOWER, ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_DECAY)
 
     @property
     def response_scope(self):

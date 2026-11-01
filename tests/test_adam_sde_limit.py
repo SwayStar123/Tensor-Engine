@@ -2,7 +2,7 @@
 import pytest
 
 from tensor_engine.calculus import Elementwise
-from tensor_engine.claims import ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LIMIT_LR
+from tensor_engine.claims import ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_DECAY
 from tensor_engine.exponents import Mono
 from tensor_engine.sde import TrainingScale, schedule
 

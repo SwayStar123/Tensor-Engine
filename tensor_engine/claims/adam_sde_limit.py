@@ -2,9 +2,10 @@
 part E): K = D/B executed Adam steps (the shipped bias-corrected rows) at a frozen parameter under iid N(0, 1)
 innovations, weak force r = φ/√K, co-scaled eps = e s. The horizon increment S_K = Σ_t u_t has mean Θ(φ √K) and
 standard deviation Θ(√K) with explicit constants, so η S_K has drift and diffusion both Θ(1) iff η ∝ K^(-1/2) = (B/D)^½;
-a decoupled per-step decay keeps the retention (1 − λ)^K in (0, 1) iff λ ∝ B/D. Fixed memory unconditionally; hybrid
-and slow memory given a remainder bound uniform in K for steps t ≥ 3 (the only non-uniform input: Λ_t grows with K).
-Not read by the engine: tests/test_adam_sde_limit.py checks the exponents against `sde.schedule`. Lean: statements in
+a decoupled per-step decay keeps the retention (1 − λ)^K in (0, 1) iff λ ∝ B/D. Unconditional for every memory class
+(β1(K), β2(K) any sequences with β2 ≥ β_min > 0): the remainder constant is uniform in t, K and the betas
+(`adam_sde_ema_linear_response`). Listed by `Elementwise.response_claims`; tests/test_adam_sde_limit.py checks the
+exponents against `sde.schedule`. Lean: statements in
 `Generated/AdamSdeLimit.lean`, proofs in `Proofs/AdamSdeLimit.lean` (helpers in `Proofs/AdamSdeLimit/`)."""
 from __future__ import annotations
 
@@ -52,17 +53,19 @@ def _bounds(rem: str) -> str:
       Real.sqrt (variance (S K) volume) ≤ Real.sqrt K * (Real.sqrt 6 / e + (1 + e) / e ^ 2 * φ)"""
 
 
-_GENERAL = PROBABILITY + """
-  (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin L : ℝ),""" + IID_GAUSSIAN_STREAM + """
+_CLASSES = PROBABILITY + """
+  (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin : ℝ),""" + IID_GAUSSIAN_STREAM + """
   0 < e → 0 ≤ φ → 0 < bmin →
-  (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →""" + _rows("(b1 K)", "(b2 K)") + """
-  (∀ (K : ℕ) (t : Fin K), 2 ≤ (t : ℕ) → ∀ r : ℝ,
-    """ + REMAINDER.replace("\n", "\n  ") + """) →""" + _increment("(b1 K)", "(b2 K)")
+  (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →""" + _rows("(b1 K)", "(b2 K)") + _increment(
+    "(b1 K)", "(b2 K)") + """
+  let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
+  let L := max (max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e)) ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2)"""
 
 ADAM_SDE_LIMIT_COLUMN_SUMS = Claim(
     name="adam_sde_limit_column_sums",
-    used_by=("not read by the engine; with adam_sde_var_m_lower, Var M_K = Σ W² = Θ(K) for every β1 (so in every "
-             "memory class, β1 may depend on K): the diffusion scale behind adam_sde_limit_lr"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; with adam_sde_var_m_lower, Var M_K = Σ W² = Θ(K) for "
+             "every β1 (so in every memory class, β1 may depend on K): the diffusion scale behind "
+             "adam_sde_limit_classes"),
     statement=("For the shipped bias-corrected rows a_tk = emaWeight β (t+1) (k+1) (k ≤ t) on a window of K steps, "
                "0 ≤ β < 1: a_tk ≤ 1/(t+1) + (1 − β) β^(t−k) (β^t (1 + t(1 − β)) ≤ 1, Bernoulli), so the column sum "
                "W_k = Σ_t a_tk ≤ 1 + H_k with H_k = Σ_{t ≥ k} 1/(t+1); Σ_k H_k² ≤ 2K (exactly 2K − H_0, by "
@@ -76,44 +79,28 @@ ADAM_SDE_LIMIT_COLUMN_SUMS = Claim(
 """,
 )
 
-ADAM_SDE_LIMIT_FIXED = Claim(
-    name="adam_sde_limit_fixed",
-    used_by=("not read by the engine; the fixed memory class (constant β1² < β2): discharges the remainder "
-             "hypothesis of adam_sde_limit_lr at every step, so its bounds and exponent hold unconditionally"),
-    statement=("For K executed Adam steps (constant 0 ≤ β1, β1² < β2 < 1) at gradients f + s ξ_j, iid N(0, 1) ξ, "
-               "f/s = φ/√K, φ ≥ 0, eps = e s (e > 0): every step has |E u_t(r) − J_t r| ≤ L r² with "
-               "L = (1 + 2Λ)/e², Λ² = β2/((1 − β2)(β2 − β1²)) (adam_sde_linear_response, adam_sde_ema_lambda), and "
-               "S_K = Σ_t u_t satisfies φ√K/(√3 + e) − Lφ² ≤ E S_K ≤ φ√K/e + Lφ² and "
-               "√K (1/(√3 + e) − (1 + e)φ/e²) ≤ √Var S_K ≤ √K (√6/e + (1 + e)φ/e²), for every K. The constants are "
+ADAM_SDE_LIMIT_CLASSES = Claim(
+    name="adam_sde_limit_classes",
+    used_by=("Elementwise.response_claims, read by sde.schedule (its lr = horizon − response comes from "
+             "sde_horizon_response for every transform); tests/test_adam_sde_limit.py checks that its exponent is "
+             "sde.schedule's Adam lr for fixed, hybrid and slow memory under TrainingScale.weak_force()"),
+    statement=("For K executed Adam steps with betas β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1) for every K, bmin > 0, any "
+               "dependence on K (so the fixed, hybrid and slow clocks are instances), gradients f + s ξ_j with iid "
+               "N(0, 1) ξ, f/s = φ/√K, φ ≥ 0 and eps = e s (e > 0): every step t has |E u_t(r) − J_t r| ≤ L r² with "
+               "L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/bmin))/e²), K_V = 3 e^{1/bmin}/bmin², uniform in t, K and "
+               "the betas (adam_sde_ema_linear_response for steps t ≥ 3, adam_sde_linear_response with "
+               "Λ² ≤ 2/β2 for steps 1, 2), and S_K = Σ_t u_t satisfies φ√K/(√3 + e) − Lφ² ≤ E S_K ≤ φ√K/e + Lφ² and "
+               "√K (1/(√3 + e) − (1 + e)φ/e²) ≤ √Var S_K ≤ √K (√6/e + (1 + e)φ/e²) for every K (the Var bounds need "
+               "no remainder: Σ W² ∈ [K, 6K] and the pathwise |u(r) − u(0)| ≤ |r|(1/e + |m|/e²)). The constants are "
                "e-dependent (vacuous as e → 0, like the 1/e bounds of adam_sde) and the variance lower bound is "
-               "positive only for φ < e²/((√3 + e)(1 + e))."),
-    terms=(),
-    lean_identity=PROBABILITY + """
-  (ξ : ℕ → Ω → ℝ) (s : ℕ → ℝ) (b1 b2 e φ : ℝ),""" + IID_GAUSSIAN_STREAM + """
-  0 < e → 0 ≤ φ → 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → (∀ K, 0 < s K) →""" + _rows("b1", "b2") + """
-  let L := (1 + 2 * Real.sqrt (b2 / ((1 - b2) * (b2 - b1 ^ 2)))) / e ^ 2""" + _increment("b1", "b2") + """
+               "positive only for φ < e²/((√3 + e)(1 + e)). Exponent reading: for η_K = η0 K^(−γ), η0 > 0, the "
+               "drift η_K E S_K is eventually in some [m, M] ⊂ (0, ∞) iff γ = 1/2 (when φ > 0), and so is the "
+               "diffusion η_K² Var S_K (when φ < e²/((√3 + e)(1 + e))): lr ∝ h^½, h = B/D = 1/K."),
+    terms=((("horizon", F(1, 2)),),),
+    lean_identity=_CLASSES + """
   (∀ (K : ℕ) (t : Fin K) (r : ℝ), """ + REMAINDER.replace("\n", "\n  ") + """) ∧
   ∀ K : ℕ,""" + _bounds("L") + "\n",
-)
-
-ADAM_SDE_LIMIT_LR = Claim(
-    name="adam_sde_limit_lr",
-    used_by=("not read by the engine (sde.schedule's lr = horizon − response comes from sde_horizon_response for "
-             "every transform); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for "
-             "fixed, hybrid and slow memory under TrainingScale.weak_force()"),
-    statement=("For K executed Adam steps with betas β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1) (any memory class; bmin > 0), "
-               "gradients f + s ξ_j with iid N(0, 1) ξ, f/s = φ/√K and eps = e s: if every step t ≥ 3 has "
-               "|E u_t(r) − J_t r| ≤ L r² (L uniform in K; steps 1, 2 are discharged with Λ² ≤ 2/β2), then "
-               "S_K = Σ_t u_t has the two-sided bounds of adam_sde_limit_fixed with L' = max(L, (1 + 2√(2/bmin))/e²) "
-               "(the Var bounds need no remainder: Σ W² ∈ [K, 6K] and the pathwise |u(r) − u(0)| ≤ |r|(1/e + |m|/e²)). "
-               "Exponent reading: for η_K = η0 K^(−γ), η0 > 0, the drift η_K E S_K is eventually in some "
-               "[m, M] ⊂ (0, ∞) iff γ = 1/2 (when φ > 0), and so is the diffusion η_K² Var S_K (when "
-               "φ < e²/((√3 + e)(1 + e))): lr ∝ h^½, h = B/D = 1/K."),
-    terms=((("horizon", F(1, 2)),),),
-    lean_identity=_GENERAL + """
-  let L' := max L ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2)
-  ∀ K : ℕ,""" + _bounds("L'") + "\n",
-    lean_scaling=_GENERAL + """
+    lean_scaling=_CLASSES + """
   ∀ η0 γ : ℝ, 0 < η0 →
   let η : ℕ → ℝ := fun K => η0 * (K : ℝ) ^ (-γ)
   (0 < φ → ((∃ m M : ℝ, 0 < m ∧ ∀ᶠ K : ℕ in Filter.atTop, m ≤ η K * ∫ ω, S K ω ∧ η K * ∫ ω, S K ω ≤ M) ↔
@@ -125,12 +112,13 @@ ADAM_SDE_LIMIT_LR = Claim(
 
 ADAM_SDE_LIMIT_DECAY = Claim(
     name="adam_sde_limit_decay",
-    used_by=("not read by the engine; tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's "
-             "decoupled weight decay for fixed, hybrid and slow memory under TrainingScale.weak_force()"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; tests/test_adam_sde_limit.py checks that its "
+             "exponent is sde.schedule's decoupled weight decay for fixed, hybrid and slow memory under "
+             "TrainingScale.weak_force()"),
     statement=("A decoupled per-step decay ℓ/K over the horizon of K steps retains e^(−2ℓ) ≤ (1 − ℓ/K)^K ≤ e^(−ℓ) "
                "when 2ℓ ≤ K. Exponent reading: for λ_K = c K^(−γ), c > 0, the retention (1 − λ_K)^K is eventually in "
                "some [m, M] ⊂ (0, 1) iff γ = 1, i.e. per-step decay ∝ h = B/D (the lr-coupled λ ∝ h/η = (B/D)^½ "
-               "follows with adam_sde_limit_lr)."),
+               "follows with adam_sde_limit_classes)."),
     terms=((("horizon", F(1)),),),
     lean_identity="""
 ∀ (l : ℝ) (K : ℕ), 0 ≤ l → 2 * l ≤ K →
@@ -143,6 +131,6 @@ ADAM_SDE_LIMIT_DECAY = Claim(
 """,
 )
 
-CLAIMS = (ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_FIXED, ADAM_SDE_LIMIT_LR, ADAM_SDE_LIMIT_DECAY)
+CLAIMS = (ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_DECAY)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

@@ -13,9 +13,10 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform, Wrapper
+from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
+                       Wrapper)
 from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
-                     ADAM_SDE_MIXTURE_LAMBDA, ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE,
+                     ADAM_SDE_MIXTURE_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE,
                      ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS,
                      ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY)
 from .linear_filter import Filter
@@ -109,7 +110,7 @@ class AdEMAMix(Wrapper):
             return ()
         return self.centring_claims + (
             ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS,
-            ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_LAMBDA, ADAM_SDE_INTEGRATED_COVARIANCE,
+            ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE, ADAM_SDE_INTEGRATED_COVARIANCE,
             ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_SCALED_VAR_M_LOWER)
 
     @property
@@ -122,14 +123,12 @@ class AdEMAMix(Wrapper):
                    "the window",
             gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, Var M_K = "
                  "O(K) (D3 for the fast rows; the slow rows add at most alpha to each W_k; Var M_K >= K is proved), "
-                 "Lemma N. Still assumed: the frozen parameter and the SDE limit itself.",
-            window="beta3^2 < beta2, beta3 = 1 - (1 - beta1) / memory (it implies beta1^2 < beta2)",
-            window_why="the Lean remainder constant (adam_sde_mixture_lambda's Lambda) is uniform in t only then; the "
-                       "paper's response does not need it (Lemma N, paper-only)",
-            window_holds=self._rows_uniform)
-
-    def _rows_uniform(self, betas) -> bool:
-        return self.mixture(self.warmup, betas[0])[1] ** 2 < betas[1]
+                 "Lemma N, the sharp (1 - beta2) log N regime (C5, C6), non-Gaussian innovations. Still assumed: the "
+                 "frozen parameter and the SDE limit itself.",
+            window=ADAM_RESPONSE_SCOPE.window,
+            window_why="the remainder constant is uniform in t for beta2 > 0 (adam_sde_mixture_linear_response; "
+                       "the beta2 row alone sets the denominator), with no condition on beta1, beta3 or alpha",
+            window_holds=ADAM_RESPONSE_SCOPE.window_holds)
 
     @property
     def one_use_direction(self):

@@ -174,7 +174,8 @@ def adam_sde_var_m_lower_identity : Prop :=
     ∑ k, ∑ t, a t k = K ∧ (K : ℝ) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2
 
 /-- For iid N(0, 1) innovations, a row c ≥ 0 with at least m ≥ 3 weights c_k ≥ c_* > 0, and any r: V = Σ c (r + ξ)² has 1/V integrable and E[1/V] ≤ 1/((m − 2) c_*) (1/V = ∫_0^∞ e^{−λV} dλ, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ). The bound uses only the m largest weights (for the shipped EMA rows the min(t + 1, ⌊1/(1 − β2)⌋ + 2) newest, adam_sde_ema_linear_response), so it is loose by a constant factor.
-    Used by: not yet consumed by the engine; the denominator input of adam_sde_linear_response_uniform. -/
+    Used by: Elementwise.response_claims, read by sde.schedule; the denominator input of adam_sde_linear_response_uniform.
+    Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_neg_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m : ℕ),
@@ -184,7 +185,8 @@ def adam_sde_neg_moment_identity : Prop :=
     Integrable (fun ω => 1 / V ω) ∧ ∫ ω, 1 / V ω ≤ 1 / (((m : ℝ) - 2) * cs)
 
 /-- For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and E[1/V(s)] ≤ K (1/V(s) integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1, K > 0: |E u(r) − J r| ≤ max((1 + 2√(2K))/e², 3/e) r² for every r. No Λ = √(Σ a²/c): along the line the pathwise |u''| ≤ (2 + 4|m|/√V)/e², Tonelli moves E inside the Taylor integral, and AM–GM gives E|m|/√V ≤ √(E m² · E[1/V]) ≤ √(2K); |r| > 1 is the crude |E u| + |J r| ≤ (1 + 2|r|)/e. The 1/e² factor is the same as in adam_sde_linear_response (large at the shipped e = ε/s).
-    Used by: not yet consumed by the engine; the β-free form of adam_sde_linear_response. -/
+    Used by: Elementwise.response_claims, read by sde.schedule; the β-free form of adam_sde_linear_response.
+    Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_linear_response_uniform_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K : ℝ),
@@ -198,7 +200,8 @@ def adam_sde_linear_response_uniform_identity : Prop :=
     ∀ r, |(∫ ω, u r ω) - J * r| ≤ max ((1 + 2 * Real.sqrt (2 * K)) / e ^ 2) (3 / e) * r ^ 2
 
 /-- For the shipped bias-corrected rows (as in adam_sde_executed_tie) at step t + 1 ≥ 3 of a window of K steps, iid N(0, 1) innovations ξ_1, ξ_2, …, any β1 ∈ [0, 1), β2 ∈ [β_min, 1) with β_min > 0 and e > 0: E[1/V(r)] ≤ K_V = 3 e^{1/β_min}/β_min² for every r (adam_sde_neg_moment on the j + 2 newest weights, j = min(t − 1, ⌊1/(1 − β2)⌋)), and |E u(r) − J r| ≤ max((1 + 2√(2K_V))/e², 3/e) r² for every r: uniform in t, K and β1, and bounded as β2 → 1 (K_V → 3e), unlike Λ_t (adam_sde_ema_lambda). K_V blows up as β_min → 0 (the paper's Lemma N has β2^{-3}); steps 1, 2 are not covered.
-    Used by: not yet consumed by the engine; the uniform-in-K remainder that adam_sde_limit_lr takes as a hypothesis for steps t ≥ 3. -/
+    Used by: Elementwise.response_claims, read by sde.schedule; the remainder of Adam's response for steps t ≥ 3, uniform in t, K and β1 for every β2 ≥ β_min > 0 (steps 1, 2: adam_sde_limit_classes), so the response claims need no window beyond β2 > 0.
+    Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_linear_response_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 bmin e : ℝ) (t : Fin K),

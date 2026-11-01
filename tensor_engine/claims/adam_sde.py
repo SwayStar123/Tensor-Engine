@@ -2,9 +2,9 @@
 for general weight rows a, c (so the bias-corrected EMA rows of any β schedule are covered): Gaussian, except the
 centring and cross-covariance claims, which need a sign-symmetric law (task 47; `docs/research/adam_sde_theorem.md`).
 `sde.schedule` reads them through `Transform.centring_claims` / `response_claims` / `response_scope` (`Innovations`),
-for constant betas and a frozen parameter (`adam_sde_executed_tie`); the denominator moments, the window bound,
-`adam_sde_ema_rho` and the β-free response (`neg_moment`, `linear_response_uniform`, `ema_linear_response`) are not yet
-read. Lean: statements in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean`
+for constant betas and a frozen parameter (`adam_sde_executed_tie`), with the β-free response (`neg_moment`,
+`linear_response_uniform`, `ema_linear_response`); the denominator moments, the window bound and `adam_sde_ema_rho` are
+not yet read. Lean: statements in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean`
 (helpers in `Proofs/AdamSde/`)."""
 from __future__ import annotations
 
@@ -284,7 +284,8 @@ ADAM_SDE_LINEAR_RESPONSE = Claim(
 
 ADAM_SDE_NEG_MOMENT = Claim(
     name="adam_sde_neg_moment",
-    used_by="not yet consumed by the engine; the denominator input of adam_sde_linear_response_uniform",
+    used_by=("Elementwise.response_claims, read by sde.schedule; the denominator input of "
+             "adam_sde_linear_response_uniform"),
     statement=("For iid N(0, 1) innovations, a row c ≥ 0 with at least m ≥ 3 weights c_k ≥ c_* > 0, and any r: "
                "V = Σ c (r + ξ)² has 1/V integrable and E[1/V] ≤ 1/((m − 2) c_*) (1/V = ∫_0^∞ e^{−λV} dλ, Tonelli, "
                "E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ). "
@@ -301,7 +302,7 @@ ADAM_SDE_NEG_MOMENT = Claim(
 
 ADAM_SDE_LINEAR_RESPONSE_UNIFORM = Claim(
     name="adam_sde_linear_response_uniform",
-    used_by="not yet consumed by the engine; the β-free form of adam_sde_linear_response",
+    used_by="Elementwise.response_claims, read by sde.schedule; the β-free form of adam_sde_linear_response",
     statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and "
                "E[1/V(s)] ≤ K (1/V(s) integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1, K > 0: "
                "|E u(r) − J r| ≤ max((1 + 2√(2K))/e², 3/e) r² for every r. No Λ = √(Σ a²/c): along the line the "
@@ -323,8 +324,9 @@ ADAM_SDE_LINEAR_RESPONSE_UNIFORM = Claim(
 
 ADAM_SDE_EMA_LINEAR_RESPONSE = Claim(
     name="adam_sde_ema_linear_response",
-    used_by=("not yet consumed by the engine; the uniform-in-K remainder that adam_sde_limit_lr takes as a "
-             "hypothesis for steps t ≥ 3"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; the remainder of Adam's response for steps t ≥ 3, "
+             "uniform in t, K and β1 for every β2 ≥ β_min > 0 (steps 1, 2: adam_sde_limit_classes), so the response "
+             "claims need no window beyond β2 > 0"),
     statement=("For the shipped bias-corrected rows (as in adam_sde_executed_tie) at step t + 1 ≥ 3 of a window of K "
                "steps, iid N(0, 1) innovations ξ_1, ξ_2, …, any β1 ∈ [0, 1), β2 ∈ [β_min, 1) with β_min > 0 and "
                "e > 0: E[1/V(r)] ≤ K_V = 3 e^{1/β_min}/β_min² for every r (adam_sde_neg_moment on the j + 2 newest "

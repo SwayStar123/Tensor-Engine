@@ -10,6 +10,6 @@ namespace TensorEngine
 #print axioms adam_sde_scaled_susceptibility_bounds_identity_holds
 #print axioms adam_sde_scaled_linear_response_identity_holds
 #print axioms adam_sde_scaled_var_m_lower_identity_holds
-#print axioms adam_sde_mixture_lambda_identity_holds
+#print axioms adam_sde_mixture_linear_response_identity_holds
 
 end TensorEngine

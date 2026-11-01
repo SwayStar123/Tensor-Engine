@@ -1,8 +1,9 @@
 /- Proofs for `tensor_engine/claims/adam_sde_variants.py`: the AdamSde claims for numerator rows of any sum, by
    rescaling the unit-sum ones (`Proofs/AdamSde.lean`), and AdEMAMix's rows: Adam's at (β1, β2) plus α (1 − β3^t) times
-   Adam's at (β3, β2), with Λ bounded by Minkowski. -/
+   Adam's at (β3, β2), whose remainder is β-free from the β2 row's negative moment (Λ by Minkowski at steps 1, 2). -/
 import TensorEngine.Generated.AdamSdeVariants
 import TensorEngine.Proofs.AdamSde
+import TensorEngine.Proofs.AdamSde.Early
 
 open MeasureTheory ProbabilityTheory
 
@@ -48,6 +49,49 @@ lemma sqrt_sum_sq_div_add_le {n : ℕ} (x y c : Fin n → ℝ) (hc : ∀ k, 0 �
   rw [← Real.sqrt_sq (by positivity : 0 ≤ Real.sqrt P + Real.sqrt Q)]
   refine Real.sqrt_le_sqrt ?_
   nlinarith [Real.sq_sqrt hP, Real.sq_sqrt hQ]
+
+/-- A step with numerator rows of sum A > 0 is A times the unit-sum step of a/A: its remainder is A times that one's. -/
+lemma scaled_remainder {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n : ℕ}
+    (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e r B : ℝ) (hA : 0 < ∑ k, a k)
+    (h : |(∫ ω, (∑ k, a k / (∑ l, a l) * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)) -
+      (∑ k, a k / (∑ l, a l) * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)) * r| ≤ B * r ^ 2) :
+    |(∫ ω, (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)) -
+      (∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)) * r| ≤ (∑ k, a k) * B * r ^ 2 := by
+  set A := ∑ k, a k
+  have hscale : ∀ z : Fin n → ℝ, ∑ k, a k * z k = A * ∑ k, a k / A * z k := fun z => by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun k _ => by field_simp
+  have hu : (fun ω => (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)) = fun ω =>
+      A * ((∑ k, a k / A * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)) := by
+    funext ω
+    rw [hscale fun k => r + ξ k ω, mul_div_assoc]
+  rw [hu, integral_const_mul, hscale fun k => ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e), mul_assoc,
+    ← mul_sub, abs_mul, abs_of_pos hA, mul_assoc]
+  exact mul_le_mul_of_nonneg_left h hA.le
+
+/-- AdEMAMix's row at steps 1 and 2: Λ = √(Σ a²/c) ≤ (1 + α) √(2/β2), by Minkowski over the fast and slow rows. -/
+lemma mixture_lambda_early {b1 b2 b3 α : ℝ} (hb10 : 0 ≤ b1) (hb11 : b1 < 1) (hb20 : 0 < b2) (hb21 : b2 < 1)
+    (hb30 : 0 ≤ b3) (hb31 : b3 < 1) (hα : 0 ≤ α) {K : ℕ} (t : Fin K) (ht : (t : ℕ) ≤ 1) :
+    Real.sqrt (∑ k, (emaRow b1 t k + α * (1 - b3 ^ ((t : ℕ) + 1)) * emaRow b3 t k) ^ 2 / emaRow b2 t k) ≤
+      (1 + α) * Real.sqrt (2 / b2) := by
+  set β := α * (1 - b3 ^ ((t : ℕ) + 1))
+  have hβ0 : 0 ≤ β := mul_nonneg hα (by linarith [pow_le_one₀ hb30 hb31.le (n := (t : ℕ) + 1)])
+  have hβα : β ≤ α := by nlinarith [pow_nonneg hb30 ((t : ℕ) + 1)]
+  have hslow : Real.sqrt (∑ k, (β * emaRow b3 t k) ^ 2 / emaRow b2 t k) =
+      β * Real.sqrt (∑ k, emaRow b3 t k ^ 2 / emaRow b2 t k) := by
+    have : ∑ k, (β * emaRow b3 t k) ^ 2 / emaRow b2 t k = β ^ 2 * ∑ k, emaRow b3 t k ^ 2 / emaRow b2 t k := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun k _ => by ring
+    rw [this, Real.sqrt_mul (sq_nonneg β), Real.sqrt_sq hβ0]
+  have l1 := Real.sqrt_le_sqrt (lambda_sq_early hb10 hb11 hb20 hb21 t ht)
+  have l3 := Real.sqrt_le_sqrt (lambda_sq_early hb30 hb31 hb20 hb21 t ht)
+  calc Real.sqrt (∑ k, (emaRow b1 t k + β * emaRow b3 t k) ^ 2 / emaRow b2 t k)
+      ≤ Real.sqrt (∑ k, emaRow b1 t k ^ 2 / emaRow b2 t k) +
+          Real.sqrt (∑ k, (β * emaRow b3 t k) ^ 2 / emaRow b2 t k) :=
+        sqrt_sum_sq_div_add_le _ _ _ (emaRow_nonneg hb20.le hb21 t)
+    _ ≤ (1 + α) * Real.sqrt (2 / b2) := by
+        rw [hslow]
+        nlinarith [Real.sqrt_nonneg (2 / b2)]
 
 end AdamSde
 
@@ -115,33 +159,15 @@ theorem adam_sde_scaled_linear_response_identity_holds : adam_sde_scaled_linear_
     simp only [a', ← Finset.sum_div]
     exact div_self hA.ne'
   have hac' : ∀ k, c k = 0 → a' k = 0 := fun k h => by simp [a', hac k h]
-  have h : |(∫ ω, (∑ k, a' k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)) -
-      (∑ k, a' k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)) * r| ≤
-      (1 + 2 * Real.sqrt (∑ k, a' k ^ 2 / c k)) / e ^ 2 * r ^ 2 :=
-    adam_sde_linear_response_identity_holds n ξ a' c e hind hlaw he hc0 hac' ha' hc r
-  have hscale : ∀ z : Fin n → ℝ, ∑ k, a k * z k = A * ∑ k, a' k * z k := fun z => by
-    rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun k _ => by simp only [a']; field_simp
-  have hu : (fun ω => u r ω) = fun ω =>
-      A * ((∑ k, a' k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)) := by
-    funext ω
-    simp only [u]
-    rw [hscale fun k => r + ξ k ω, mul_div_assoc]
-  have hJ : J = A * ∑ k, a' k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e) :=
-    hscale fun k => ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
+  have h := adam_sde_linear_response_identity_holds n ξ a' c e hind hlaw he hc0 hac' ha' hc r
   have hΛ : Real.sqrt (∑ k, a' k ^ 2 / c k) = Real.sqrt (∑ k, a k ^ 2 / c k) / A := by
     have : ∑ k, a' k ^ 2 / c k = (∑ k, a k ^ 2 / c k) / A ^ 2 := by
       rw [Finset.sum_div]
       exact Finset.sum_congr rfl fun k _ => by simp only [a']; rw [div_pow]; ring
     rw [this, Real.sqrt_div' _ (sq_nonneg A), Real.sqrt_sq hA.le]
-  rw [show (∫ ω, u r ω) = ∫ ω, A * ((∑ k, a' k * (r + ξ k ω)) /
-      (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)) from congrArg (fun F => ∫ ω, F ω) hu,
-    integral_const_mul, hJ, mul_assoc, ← mul_sub, abs_mul, abs_of_pos hA]
-  calc A * |_| ≤ A * ((1 + 2 * Real.sqrt (∑ k, a' k ^ 2 / c k)) / e ^ 2 * r ^ 2) :=
-        mul_le_mul_of_nonneg_left h hA.le
-    _ = (A + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * r ^ 2 := by
-        rw [hΛ]
-        field_simp
+  refine (scaled_remainder ξ a c e r _ hA h).trans_eq ?_
+  rw [hΛ]
+  field_simp
 
 theorem adam_sde_scaled_var_m_lower_identity_holds : adam_sde_scaled_var_m_lower_identity := by
   intro n K a
@@ -155,32 +181,56 @@ theorem adam_sde_scaled_var_m_lower_identity_holds : adam_sde_scaled_var_m_lower
       _ ≤ _ := Finset.sum_le_sum fun t _ => h1 t
   exact pow_le_pow_left₀ (Nat.cast_nonneg K) hK 2
 
-theorem adam_sde_mixture_lambda_identity_holds : adam_sde_mixture_lambda_identity := by
-  intro K b1 b2 b3 α t hb10 hb11 hb20 hb21 hb30 hb31 hα h1 h3 a c
+theorem adam_sde_mixture_linear_response_identity_holds : adam_sde_mixture_linear_response_identity := by
+  intro Ω _ _ ξ K b1 b2 b3 α bmin e t hind hlaw hb10 hb11 hb30 hb31 hα hbmin hb2min hb21 he a c KV L r
+  have hb20 : 0 < b2 := hbmin.trans_le hb2min
   set β := α * (1 - b3 ^ ((t : ℕ) + 1))
-  have hb3t : 0 ≤ b3 ^ ((t : ℕ) + 1) := pow_nonneg hb30 _
   have hβ0 : 0 ≤ β := mul_nonneg hα (by linarith [pow_le_one₀ hb30 hb31.le (n := (t : ℕ) + 1)])
-  have hβα : β ≤ α := by nlinarith
+  have hβα : β ≤ α := by nlinarith [pow_nonneg hb30 ((t : ℕ) + 1)]
   have ha : ∀ k, a k = emaRow b1 t k + β * emaRow b3 t k := fun k => mixture_row b1 α hb30 hb31 t k
-  have l1 : ∑ k, emaRow b1 t k ^ 2 / emaRow b2 t k ≤ b2 / ((1 - b2) * (b2 - b1 ^ 2)) :=
-    (adam_sde_ema_lambda_identity_holds K b1 b2 t hb10 hb11 hb20 hb21).1 h1
-  have l3 : ∑ k, emaRow b3 t k ^ 2 / emaRow b2 t k ≤ b2 / ((1 - b2) * (b2 - b3 ^ 2)) :=
-    (adam_sde_ema_lambda_identity_holds K b3 b2 t hb30 hb31 hb20 hb21).1 h3
-  have hslow : Real.sqrt (∑ k, (β * emaRow b3 t k) ^ 2 / emaRow b2 t k) =
-      β * Real.sqrt (∑ k, emaRow b3 t k ^ 2 / emaRow b2 t k) := by
-    have : ∑ k, (β * emaRow b3 t k) ^ 2 / emaRow b2 t k = β ^ 2 * ∑ k, emaRow b3 t k ^ 2 / emaRow b2 t k := by
-      rw [Finset.mul_sum]
-      exact Finset.sum_congr rfl fun k _ => by ring
-    rw [this, Real.sqrt_mul (sq_nonneg β), Real.sqrt_sq hβ0]
-  show Real.sqrt (∑ k, a k ^ 2 / emaRow b2 t k) ≤ _
-  simp only [ha]
-  calc Real.sqrt (∑ k, (emaRow b1 t k + β * emaRow b3 t k) ^ 2 / emaRow b2 t k)
-      ≤ Real.sqrt (∑ k, emaRow b1 t k ^ 2 / emaRow b2 t k) +
-          Real.sqrt (∑ k, (β * emaRow b3 t k) ^ 2 / emaRow b2 t k) :=
-        sqrt_sum_sq_div_add_le _ _ _ (emaRow_nonneg hb20.le hb21 t)
-    _ ≤ _ := by
-        rw [hslow]
-        exact add_le_add (Real.sqrt_le_sqrt l1)
-          (mul_le_mul hβα (Real.sqrt_le_sqrt l3) (Real.sqrt_nonneg _) hα)
+  have hsum : ∑ k, a k = 1 + β := by
+    simp only [ha, Finset.sum_add_distrib, ← Finset.mul_sum, sum_emaRow hb10 hb11, sum_emaRow hb30 hb31, mul_one]
+  have hA : 0 < ∑ k, a k := by rw [hsum]; linarith
+  have hc0 : ∀ k, 0 ≤ c k := emaRow_nonneg hb20.le hb21 t
+  have hc : ∑ k, c k = 1 := sum_emaRow hb20.le hb21 t
+  have hac : ∀ k, c k = 0 → a k = 0 := fun k h => by
+    rw [ha, emaRow_eq_zero hb20 hb21 t k h, emaRow_eq_zero (b1 := b3) hb20 hb21 t k h]
+    ring
+  have hindζ : iIndepFun fun k : Fin K => ξ ((k : ℕ) + 1) :=
+    hind.precomp fun i j h => Fin.ext (by simpa using h)
+  have hlawζ : ∀ k : Fin K, HasLaw (ξ ((k : ℕ) + 1)) (gaussianReal 0 1) := fun k => hlaw _
+  by_cases ht : 2 ≤ (t : ℕ)
+  · have hneg := (adam_sde_ema_linear_response_identity_holds ξ K b1 b2 bmin e t hind hlaw hb10 hb11 hbmin hb2min
+      hb21 he ht).1
+    have hu := adam_sde_linear_response_uniform_identity_holds K (fun k ω => ξ ((k : ℕ) + 1) ω)
+      (fun k => a k / ∑ l, a l) c e KV hindζ hlawζ he (fun k => div_nonneg (by rw [ha]; exact add_nonneg
+        (emaRow_nonneg hb10 hb11 t k) (mul_nonneg hβ0 (emaRow_nonneg hb30 hb31 t k))) hA.le) hc0
+      (fun k h => by simp [hac k h]) (by simp only [← Finset.sum_div]; exact div_self hA.ne') hc
+      (by positivity) (fun s _ => hneg s) r
+    have h := scaled_remainder (fun k ω => ξ ((k : ℕ) + 1) ω) a c e r _ hA hu
+    have hML : max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e) ≤ L := le_max_left _ _
+    refine h.trans ?_
+    rw [hsum, mul_assoc, mul_assoc]
+    exact mul_le_mul_of_nonneg_right (mul_le_mul (by linarith) hML (le_max_of_le_right (by positivity)) (by linarith))
+      (sq_nonneg r)
+  · have hΛ : Real.sqrt (∑ k, a k ^ 2 / c k) ≤ (1 + α) * Real.sqrt (2 / b2) := by
+      have := mixture_lambda_early hb10 hb11 hb20 hb21 hb30 hb31 hα t (by omega)
+      simp only [ha]
+      exact this
+    have hΛ2 : Real.sqrt (∑ k, a k ^ 2 / c k) ≤ (1 + α) * Real.sqrt (2 / bmin) :=
+      hΛ.trans (mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (div_le_div_of_nonneg_left (by norm_num) hbmin hb2min))
+        (by linarith))
+    have h := adam_sde_scaled_linear_response_identity_holds K (fun k ω => ξ ((k : ℕ) + 1) ω) a c e hindζ hlawζ he
+      hc0 hac hA hc r
+    have hLe : (1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2 ≤ L := le_max_right _ _
+    refine h.trans ?_
+    rw [hsum]
+    calc (1 + β + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * r ^ 2
+        ≤ (1 + α) * ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2) * r ^ 2 := by
+          rw [← mul_div_assoc]
+          refine mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right ?_ (by positivity)) (sq_nonneg r)
+          nlinarith
+      _ ≤ (1 + α) * L * r ^ 2 :=
+          mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hLe (by linarith)) (sq_nonneg r)
 
 end TensorEngine
