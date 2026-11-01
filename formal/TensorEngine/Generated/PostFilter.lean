@@ -90,7 +90,7 @@ def post_filter_muon_descent_mean_identity : Prop :=
     MeasureTheory.Integrable P μ ∧ MeasureTheory.Integrable D μ ∧
     17 / 25 * MeasureTheory.integral μ D ≤ MeasureTheory.integral μ P ∧ 0 < MeasureTheory.integral μ D
 
-/-- For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0, the entry derivatives sum to E<G, orthogonalise(G)>/v (Gaussian shift: the derivative of E Phi_ij(G + tau E_ij) is E[Phi_ij(G) G_ij]/v), and this trace is at least (17/25) E[‖G‖_F²/(‖G‖_F + eps)]/v > 0.
+/-- For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0 with derivative E[G_ij orthogonalise(G)_ij]/v (Gaussian shift), these derivatives sum to E<G, orthogonalise(G)>/v, and this trace is at least (17/25) E[‖G‖_F²/(‖G‖_F + eps)]/v > 0.
     Used by: not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for Muon's isotropic susceptibility J (docs/research/adam_sde_theorem.md, Muon section 3), whence tr J > 0. -/
 def post_filter_muon_susceptibility_trace_identity : Prop :=
   ∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
@@ -100,7 +100,8 @@ def post_filter_muon_susceptibility_trace_identity : Prop :=
       (∑ i, ∑ j, g i j ^ 2) / (Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)
     let R : Fin m → Fin n → ℝ → ℝ := fun i j τ => MeasureTheory.integral μ fun g =>
       Ops.orthogonalise steps eps (g + τ • (Pi.single i (Pi.single j 1) : Fin m → Fin n → ℝ)) i j
-    (∀ i j, DifferentiableAt ℝ (R i j) 0) ∧
+    (∀ i j, HasDerivAt (R i j)
+      ((MeasureTheory.integral μ fun g => g i j * Ops.orthogonalise steps eps g i j) / v) 0) ∧
     ∑ i, ∑ j, deriv (R i j) 0 =
       MeasureTheory.integral μ (fun g => ∑ i, ∑ j, g i j * Ops.orthogonalise steps eps g i j) / v ∧
     17 / 25 * MeasureTheory.integral μ D / v ≤ ∑ i, ∑ j, deriv (R i j) 0 ∧ 0 < ∑ i, ∑ j, deriv (R i j) 0

@@ -30,25 +30,6 @@ lemma emaRow_spread {b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) {K : ℕ} {t : Fin K} 
     omega
   · refine ⟨⟨0, by omega⟩, fun h => hk (by rw [← h]), emaRow_pos hb0 hb1 (Fin.le_iff_val_le_val.2 (Nat.zero_le _))⟩
 
-/-- Λ_t² = Σ_k a_k²/c_k ≤ (t + 1)/β2^t at step t + 1 (weights ≥ β2^t/(t + 1)), every β1. -/
-lemma lambda_sq_le {b1 b2 : ℝ} (hb10 : 0 ≤ b1) (hb11 : b1 < 1) (hb20 : 0 < b2) (hb21 : b2 < 1) {K : ℕ}
-    (t : Fin K) : ∑ k, emaRow b1 t k ^ 2 / emaRow b2 t k ≤ ((t : ℕ) + 1) / b2 ^ (t : ℕ) := by
-  set B : ℝ := ((t : ℕ) + 1) / b2 ^ (t : ℕ)
-  calc ∑ k, emaRow b1 t k ^ 2 / emaRow b2 t k ≤ ∑ k, B * emaRow b1 t k := Finset.sum_le_sum fun k _ => by
-        have ha0 := emaRow_nonneg hb10 hb11 t k
-        have ha1 : emaRow b1 t k ≤ 1 :=
-          (sum_emaRow hb10 hb11 t) ▸ Finset.single_le_sum (fun l _ => emaRow_nonneg hb10 hb11 t l) (Finset.mem_univ k)
-        by_cases hk : k ≤ t
-        · have hc : b2 ^ (t : ℕ) / ((t : ℕ) + 1) ≤ emaRow b2 t k := by
-            simp only [emaRow, hk, ↓reduceIte]
-            exact emaWeight_ge hb20.le hb21 (Fin.le_iff_val_le_val.1 hk)
-          calc emaRow b1 t k ^ 2 / emaRow b2 t k ≤ emaRow b1 t k ^ 2 / (b2 ^ (t : ℕ) / ((t : ℕ) + 1)) :=
-                div_le_div_of_nonneg_left (sq_nonneg _) (by positivity) hc
-            _ = B * emaRow b1 t k ^ 2 := by simp only [B]; field_simp
-            _ ≤ B * emaRow b1 t k := mul_le_mul_of_nonneg_left (by nlinarith) (by positivity)
-        · simp [emaRow, hk]
-    _ = B := by rw [← Finset.mul_sum, sum_emaRow hb10 hb11 t, mul_one]
-
 /-- Steps 1–6: Λ_t² ≤ 6/bmin⁵. -/
 lemma lambda_sq_early_le {b1 b2 bmin : ℝ} (hb10 : 0 ≤ b1) (hb11 : b1 < 1) (hm0 : 0 < bmin) (hmb : bmin ≤ b2)
     (hb21 : b2 < 1) {K : ℕ} (t : Fin K) (ht : (t : ℕ) < 6) :
@@ -103,8 +84,8 @@ lemma ema_mean_bounds (hind : iIndepFun ξ) (hlaw : ∀ j, HasLaw (ξ j) N1) {b1
   set R : Fin K → ℝ := fun t => ∫ ω, stepAt (emaRow b1) (emaRow b2) e r t (fun k => ξ ((k : ℕ) + 1) ω)
   have h1 : Integrable (fun y : ℝ => y) N1 := by simpa using integrable_pow_gauss 1
   have hint : ∀ t, Integrable fun ω => stepAt (emaRow b1) (emaRow b2) e r t (fun k => ξ ((k : ℕ) + 1) ω) :=
-    fun t => (adam_sde_centring_identity_holds K N1 (fun k ω => ξ ((k : ℕ) + 1) ω) (emaRow b1 t) (emaRow b2 t) e h1
-      gauss_symm hindζ hlawζ he).1 r
+    fun t => (adam_sde_centring_identity_holds K (fun _ => N1) (fun k ω => ξ ((k : ℕ) + 1) ω) (emaRow b1 t)
+      (emaRow b2 t) e (fun _ => h1) (fun _ => gauss_symm) hindζ hlawζ he).1 r
   have hS : ∫ ω, incr (emaRow b1) (emaRow b2) e r (fun k : Fin K => ξ ((k : ℕ) + 1) ω) = ∑ t, R t :=
     integral_finsetSum _ fun t _ => hint t
   have hearly : ∀ t : Fin K, (t : ℕ) < 6 → |R t| ≤ Λ := fun t ht => by

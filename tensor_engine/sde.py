@@ -266,12 +266,16 @@ def _claim_names(claims) -> str:
     return ", ".join(claim.name for claim in claims)
 
 
-def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, eps_response,
-                           declared_response: bool) -> str | None:
-    """Why a stated innovation law leaves a fixed-memory response with claims stated (None: the law derives it)."""
+def _has_joint_scaling(m: Mono, gamma: Mono, horizon: Mono) -> bool:
+    return SDE_FIXED_MATCHING.exponent(mean_response=m, integrated_covariance=gamma)[0] == horizon
+
+
+def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, eps_response, *,
+                           declared_response: bool, fixed: bool) -> str | None:
+    """Why a stated innovation law leaves a response with claims stated (None: the law derives it)."""
     if declared_response:
         return "the declared response and covariance win"
-    if scale.stationary_response is StationaryResponse.CENTRED:
+    if fixed and scale.stationary_response is StationaryResponse.CENTRED:
         return "the user states the response as centred, which wins (the offset is still certified)"
     if scale.innovations is not Innovations.GAUSSIAN:
         return "the response claims need Gaussian innovations, and only a sign-symmetric law is stated"
@@ -283,12 +287,23 @@ def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, ep
     return None
 
 
+def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope, betas, joint: str = "") -> Stated:
+    """What the transform's response claims prove under iid Gaussian innovations, and what stays assumed (``joint``:
+    the memory class's own joint limit, for a class whose exponents the claims do not read)."""
+    checked = "betas not given, so not checked" if betas is None else f"checked at betas {betas}"
+    return Stated("iid Gaussian innovations, frozen parameter",
+                  f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
+                  f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
+                  f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
+
+
 def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
                              exposure: Exposure) -> tuple[Stated, CertificateStatus]:
     if scale.innovations is not None and data.centring_claims:
-        return (Stated("iid sign-symmetric innovations",
-                       "The gradient innovations are iid across steps and across the entries the step's second moment "
-                       "pools, with a sign-symmetric law and E|xi| < infinity, so, for constant betas and a frozen "
+        return (Stated("independent sign-symmetric innovations",
+                       "The gradient innovations are independent across steps and across the entries the step's second "
+                       "moment pools, each with a sign-symmetric law and E|xi| < infinity (the laws need not be "
+                       "identical: pooled entries may differ in scale or shape), so, for constant betas and a frozen "
                        "parameter, the offset of the fixed-memory step is exactly zero at every batch size, with no B "
                        f"versus sqrt(D) condition ({_claim_names(data.centring_claims)})."),
                 CertificateStatus.PASSED)
@@ -378,9 +393,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         assumptions.append(FORGETTING_CONDITION)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope
-    stays_stated = None         # why a stated law leaves this fixed-memory response with claims stated
-    if scale.innovations is not None and scope is not None and memory is MemoryClass.FIXED:
-        stays_stated = _response_stays_stated(scale, scope, betas, eps_response, declared_response)
+    stays_stated = None         # why a stated law leaves this response with claims stated
+    if scale.innovations is not None and scope is not None:
+        stays_stated = _response_stays_stated(scale, scope, betas, eps_response, declared_response=declared_response,
+                                              fixed=memory is MemoryClass.FIXED)
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     if custom_clocks and not declared_response and not moment_error:
@@ -445,13 +461,21 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             if m is None or gamma is None:
                 moment_error = "fixed-memory stationary response and integrated covariance are underived"
         elif degree is not None or scale.stationary_response is StationaryResponse.CENTRED:
-            gaussian_response = scope is not None and scale.innovations is not None and stays_stated is None
             if degree is None:
                 degree = sum(output)
                 assumptions.append(Stated(
                     "transform response degree",
                     f"The executed homogeneity {output} gives centred response degree {degree}.",
                 ))
+            m = SDE_FIXED_MEAN_RESPONSE.exponent(
+                mean_gradient=scale.mean_gradient, response_adjustment=(degree - 1) * b)[0]
+            gamma = SDE_FIXED_INTEGRATED_COVARIANCE.exponent(degree_root=degree * b)[0]
+            gaussian_response = scope is not None and scale.innovations is not None and stays_stated is None
+            if gaussian_response and not _has_joint_scaling(m, gamma, horizon):
+                gaussian_response = False       # derived only when the rule is determined
+                stays_stated = ("the scalings derived for this scale violate 2 * mean_response - integrated_covariance "
+                                "= batch/tokens (no joint drift and diffusion limit), so the proved weak-force class "
+                                "does not apply")
             if scale.stationary_response is StationaryResponse.CENTRED:
                 response_source = "stated"
                 assumptions.append(Stated(
@@ -460,17 +484,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 ))
             else:
                 response_source = "derived" if gaussian_response else "transform_declared"
-            m = SDE_FIXED_MEAN_RESPONSE.exponent(
-                mean_gradient=scale.mean_gradient, response_adjustment=(degree - 1) * b)[0]
-            gamma = SDE_FIXED_INTEGRATED_COVARIANCE.exponent(degree_root=degree * b)[0]
             offset_assumption, offset_certificate_status = _fixed_offset_assumption(data, scale, betas, exposure)
             if gaussian_response:
-                checked = "betas not given, so not checked" if betas is None else f"checked at betas {betas}"
-                assumptions.append(Stated(
-                    "iid Gaussian innovations, frozen parameter",
-                    f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
-                    f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
-                    f"({checked}): {scope.window_why}. {scope.gaps}"))
+                assumptions.append(_gaussian_response_assumption(data, scope, betas))
             else:
                 assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
             assumptions.append(offset_assumption)
@@ -478,14 +494,16 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             m = gamma = None
             response_source = "underived"
             moment_error = f"transform {name} fixed-beta stationary response and integrated covariance are underived"
-        matching = None if moment_error else SDE_FIXED_MATCHING.exponent(
-            mean_response=m, integrated_covariance=gamma)[0]
-        if not moment_error and matching != horizon:
+        if not moment_error and not _has_joint_scaling(m, gamma, horizon):
             moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m)[0] if not moment_error else Mono()
         decay = m if not moment_error else Mono()
     else:
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
+        if scope is not None and scale.innovations is not None and stays_stated is None:
+            assumptions.append(_gaussian_response_assumption(
+                data, scope, betas, f" The {memory.value}-memory limit stated above (the joint, moving-parameter "
+                                    "limit of its filter state with the parameters) stays assumed."))
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=u)[0]
         decay = u
     if moment_error:
@@ -504,7 +522,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
                 coupled_l2 = a - parameter_scale
-    if stays_stated:
+    if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,

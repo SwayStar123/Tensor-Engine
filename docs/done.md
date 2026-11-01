@@ -1,10 +1,10 @@
 # Done
-- **Adam's batch / duration rule under Gaussian innovations (task 47, 2026-10-31).** Frozen parameter, iid Gaussian
-  innovations: Adam's exponents in the fixed, hybrid and slow classes equal `sde.schedule`'s (no rule change). Paper
-  proof (part E rests on D3 / D4); Lean: the fixed-class pieces, 14 AdamSde claims (scale invariance, centring,
-  susceptibility and covariance bounds, denominator moments and window, executed tie, EMA rows) and Muon's M1. The
-  Muon counterexample is a reproducible rigorous interval enclosure (mpmath). Paper-only parts and missing lemmas:
-  `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.
+- **Adam's batch / duration rule under Gaussian innovations (task 47, 2026-10-31).** At a frozen parameter, iid
+  Gaussian innovations, weak force and co-scaled eps, Adam's exponents in the fixed, hybrid and slow classes equal
+  `sde.schedule`'s (no rule change): Lean `adam_sde_limit_classes` (Θ only, eventually in K, large constants) with 22
+  AdamSde claims, `sde.schedule` cites them for every memory class and calls a response derived only when the schedule
+  is determined. Muon: M1, the descent step and tr J > 0 for isotropic noise in Lean; the counterexample is a rigorous
+  interval enclosure (mpmath). Open lemmas: `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter

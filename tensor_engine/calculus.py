@@ -29,11 +29,13 @@ from typing import TYPE_CHECKING, Callable
 
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
-from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_EMA_LAMBDA,
-                     ADAM_SDE_EMA_LINEAR_RESPONSE, ADAM_SDE_EXECUTED_TIE, ADAM_SDE_INTEGRATED_COVARIANCE,
-                     ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_DECAY,
-                     ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM, ADAM_SDE_NEG_MOMENT,
-                     ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
+from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
+                     ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
+                     ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
+                     ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS,
+                     ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
+                     ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
+                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
                      ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -326,9 +328,10 @@ class Transform:
     damping_homogeneity = None
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
-    # Claims proving the executed step has zero mean under iid sign-symmetric gradient innovations (centring), and the
-    # pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative, remainder,
-    # covariance bounds and the tie to the executed op; `response_scope` says what they leave open. Empty: not proved.
+    # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
+    # and the pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative,
+    # remainder, covariance bounds and the tie to the executed op; `response_scope` says what they leave open. Empty:
+    # not proved.
     centring_claims: tuple = ()
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
@@ -794,12 +797,15 @@ def _second_moment_memory_positive(betas) -> bool:
 
 ADAM_RESPONSE_SCOPE = ResponseScope(
     proved="centring, R'(0) = J with two-sided bounds, the r^2 remainder and the integrated covariance at r = 0 "
-           "within two-sided bounds, and the horizon increment's drift, diffusion and decay exponents for every "
-           "memory class, for constant f, s over the window",
+           "within two-sided bounds, and, for every memory class (any beta clocks with beta2 >= bmin > 0), the "
+           "horizon increment's drift and diffusion of order sqrt(K) and K, so lr ~ (B/D)^(1/2) and decay ~ B/D, "
+           "eventually in K (Theta only, no limit constants, large constants), all at a frozen parameter with the "
+           "weak force f/s = phi/sqrt(K) of K executed steps and eps = e s co-scaled with the noise s",
     gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the sharp (1 - beta2) log N regime (C5, and its "
-         "block converse C6), Lemma N for p = 2, the Var M_K asymptotics beyond Theta(K) (D3), non-Gaussian "
-         "innovations. Still assumed: the frozen parameter and the SDE limit itself (the moving-parameter limit; "
-         "Lean proves the frozen-parameter horizon increment).",
+         "block converse C6), the Var M_K asymptotics beyond Theta(K) (D3). Not derived: the beta-clock exponents (no "
+         "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the memory "
+         "class), the moving-parameter SDE limit (Lean proves the frozen-parameter horizon increment, so the joint "
+         "limit stays assumed), non-Gaussian innovations.",
     window="beta2 > 0",
     window_why="the remainder constant is uniform in t for beta2 > 0 (adam_sde_ema_linear_response; steps 1-2 use "
                "the pathwise bound, Lambda^2 <= 2/beta2), with no condition on beta1",
@@ -872,7 +878,8 @@ class Elementwise(Transform):
     def centring_claims(self):
         # one coordinate's step Σ a g / (√(Σ c g²) + ε) over its window (whatever eps > 0): per entry, reaching the
         # executed op through the tie; a row or column block is the same form at zero mean, its other entries'
-        # innovations in V with a = 0 (tests/test_adam_sde_variants.py ties the executed step); not factored, not eps on g²
+        # innovations in V with a = 0 and their own sign-symmetric laws (the centring claim takes independent,
+        # not identical, laws; tests/test_adam_sde_variants.py ties the executed step); not factored, not eps on g²
         if self.step_form is StepForm.ADAM:
             return ADAM_SDE_EXECUTED_TIE, ADAM_SDE_CENTRING
         return (ADAM_SDE_CENTRING,) if self.damped and self.power == 1 and self.moment.squares_mean else ()
@@ -884,9 +891,11 @@ class Elementwise(Transform):
             return ()
         return self.centring_claims + (
             ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
-            ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_EMA_LAMBDA, ADAM_SDE_NEG_MOMENT, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
+            ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_NEG_MOMENT, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
             ADAM_SDE_EMA_LINEAR_RESPONSE, ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_CROSS_COVARIANCE,
-            ADAM_SDE_VAR_M_LOWER, ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_DECAY)
+            ADAM_SDE_VAR_M_LOWER, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE,
+            ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_CLASSES,
+            ADAM_SDE_LIMIT_DECAY)
 
     @property
     def response_scope(self):

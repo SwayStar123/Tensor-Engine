@@ -1,7 +1,9 @@
 # Adam's batch / duration rule from Gaussian innovations (task 47)
 
-Paper proofs, 2026-10-31; Lean status per part below and in `docs/formalization.md` (AdamSde, PostFilter). Numerics (float64, the shipped
-`Elementwise().execute`, 2·10⁵ paths) agree with every exact formula within 2 SE; they validate, they are not inputs.
+Paper proofs, 2026-10-31; Lean status per part below and in `docs/formalization.md` (AdamSde*, PostFilter). A part the
+Lean statements prove has no paper proof here, only its Lean marker; the paper proofs left are the parts marked
+paper-only. Numerics (float64, the shipped `Elementwise().execute`, 2·10⁵ paths) agree with every exact formula within 2
+SE; they validate, they are not inputs.
 
 ## Theorem (one coordinate of the shipped Adam step, frozen parameter)
 
@@ -9,21 +11,22 @@ Setting and notation in §1: steps t = 1..K, u_t = m̂_t/(√v̂_t + ε), weight
 schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (G), r = f/s, ε = es (e > 0),
 ρ_t² = Σ_k c_{t,k}², W_k = Σ_t a_{t,k}, M_K = Σ_k W_kξ_k, S_K = Σ_t u_t.
 
-- **A (exact).** The law of (u_t) depends only on (r, e, a, c); E u_t is odd in r, so the stationary offset is exactly
-  0 at every batch size; at r = 0, Cov(u_s, u_t) = Σ_k a_{s,k}a_{t,k} E[ξ_k²ψ(V_s)ψ(V_t)] ≥ 0. (2) and (3) need only
-  iid sign-symmetric innovations. *Lean:* `adam_sde_scale_invariance`, `_centring`, `_cross_covariance`.
-- **B (susceptibility).** R_t(r) = E u_t is C^∞ with J_t = R_t'(0) = Σ_k a_{t,k}E[ξ_k²ψ(V_t)];
-  Σ_k a_{t,k}ψ(1 + 2c_{t,k}) ≤ J_t ≤ 1/e (so J_t ≥ 1/(√3 + e)); |J_t − 1/(1+e)| ≤ √6ρ_t/(e(1+e)) (e-free and
-  O(ρ_t²) forms: unused statements); |R_t(r) − J_t r| ≤ L r² with L uniform in t ≥ 3 for all β1, β2 ∈ (0,1) (β1² < β2 is not needed).
-  *Lean:* `adam_sde_susceptibility` (differentiable, R'(0) = J), `_susceptibility_bounds` (the Jensen lower bound, the
-  1/e upper bound, the e-dependent |J − φ1| bound, and the e-free upper bound √(2/π)Σ_k a_k/√c_k), `_linear_response`
-  (|R − Jr| ≤ (1 + 2Λ)r²/e², Λ = (Σa²/c)^{1/2}), `_ema_lambda` (Λ_t bounded in t iff β1² < β2), and the β-free
-  remainder: `_neg_moment` (E[1/V] ≤ 1/((m − 2)c_*) when m ≥ 3 weights are ≥ c_*, any shift), `_linear_response_uniform`
-  (L = max((1 + 2√(2K))/e², 3/e) given E[1/V(s)] ≤ K for |s| ≤ 1), `_ema_linear_response` (shipped rows, t ≥ 3:
-  K = 3e^{1/β2}/β2², uniform in t and β1, → 3e as β2 → 1).
-  e-free (Lean, unread): `_neg_moment` for every p, `_ema_neg_moment` (K_p = (p(2p+1)e^{1/β_min}/β_min^{2p})^p/(p−1)!
-  at t ≥ 2p + 1), `_linear_response_efree` / `_ema_linear_response_efree` (J ≤ √(3K₁), L = K₁ + 2√(2K₃) on |r| ≤ 1).
-  *Paper-only:* C^∞, the unused e-free O(ρ) / O(ρ²) forms, and Lemma N's sharper constants.
+- **A (exact).** The law of (u_t) depends only on (r, e, a, c); E u_t is odd in r, so the stationary offset is exactly 0
+  at every batch size; at r = 0, Cov(u_s, u_t) = Σ_k a_{s,k}a_{t,k} E[ξ_k²ψ(V_s)ψ(V_t)] ≥ 0. (2) and (3) need only
+  independent sign-symmetric innovations (the centring: not nec. identical laws, so pooled entries may differ in scale
+  or shape). *Lean:* `adam_sde_scale_invariance`, `_centring`, `_cross_covariance`.
+- **B (susceptibility).** R_t(r) = E u_t is C^∞ with J_t = R_t'(0) = Σ_k a_{t,k}E[ξ_k²ψ(V_t)]; Σ_k a_{t,k}ψ(1 +
+  2c_{t,k}) ≤ J_t ≤ 1/e (so J_t ≥ 1/(√3 + e)); |J_t − 1/(1+e)| ≤ √6ρ_t/(e(1+e)); |R_t(r) − J_t r| ≤ L r² with L uniform
+  in t ≥ 3 for all β1 and every β2 ≥ β_min > 0 (β1² < β2 is not needed). *Lean:* `adam_sde_susceptibility`
+  (differentiable, R'(0) = J), `_susceptibility_bounds` (the Jensen lower bound, the 1/e upper bound, the e-dependent |J
+  − φ1| bound, and the upper bound √(2/π)Σ_k a_k/√c_k), `_linear_response` (|R − Jr| ≤ (1 + 2Λ)r²/e², Λ =
+  (Σa²/c)^{1/2}), `_ema_lambda` (Λ_t bounded in t iff β1² < β2; context only), and the β-free remainder: `_neg_moment`
+  (E[1/V] ≤ 1/((m − 2)c_*) when m ≥ 3 weights are ≥ c_*, any shift), `_linear_response_uniform` (L = max((1 +
+  2√(2K))/e², 3/e) given E[1/V(s)] ≤ K for |s| ≤ 1), `_ema_linear_response` (shipped rows, t ≥ 3: K =
+  3exp(1/β_min)/β_min², uniform in t and β1). e-free (consumed by `adam_sde_limit_classes`): `_neg_moment` for every p,
+  `_ema_neg_moment` (K_p = (p(2p+1)exp(1/β_min)/β_min^{2p})^p/(p−1)! at t ≥ 2p + 1), `_linear_response_efree` /
+  `_ema_linear_response_efree` (J ≤ √(3K₁), L = K₁ + 2√(2K₃) on |r| ≤ 1, t + 1 ≥ 7). *Paper-only:* C^∞, the e-free O(ρ)
+  / O(ρ²) forms (B3, unused), Lemma N's sharper constants.
 - **C (denominator concentration).** With Ṽ_t = v̂_t/(s²(1+r²)): E(Ṽ_t − 1)² = 2ρ_t²(1+2r²)/(1+r²)²,
   E(Ṽ_t − 1)⁴ ≤ 48Σc⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴, sub-exponential tails, and for the EMA
   ρ_t² = ((1−β2)/(1+β2))((1+β2^t)/(1−β2^t)). **β regime (C6, sharp up to constants):** concentration uniform on a window
@@ -33,27 +36,29 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
   `_ema_rho`. *Paper-only:* sub-exponential tails, the sharp (1−β2)·log N regime and its converse.
 - **D (integrated covariance).** Var M_K/(√3+e)² ≤ Var S_K(0) ≤ Var M_K/e²;
   |Var S_K(0) − Var M_K/(1+e)²| ≤ (2√6/(e²(1+e)))Σ_k W_kΣ_t a_{t,k}ρ_t; K ≤ Var M_K ≤ (2.7822√K + 1.2826)² in every
-  class (bias-corrected EMA: K + (π²/6 + o(1))/(1−β1) for fixed β1 → 1; v(κ)K for 1−β1 = κ/K); Var S_K(r) = Θ(K) for
-  |r| ≤ r*, explicit r*, constants free of e.
-  *Lean:* `adam_sde_integrated_covariance` (the two-sided bounds, the e-dependent identification, the e-free upper
-  bound), `_var_m_lower` (Var M_K ≥ K), `adam_sde_limit_column_sums` (Var M_K ≤ 6K, every β1: W_k ≤ 1 + H_k,
-  Σ_k H_k² ≤ 2K), `adam_sde_limit_classes` (D4 on the shipped rows: K/(4(√3+e)²) ≤ Var S_K(φ/√K) ≤ C(φ)K
-  eventually in K, every φ and e, constants free of e; route below D4). *Paper-only:* the Var M_K asymptotics (D3),
-  D4's Poincaré upper bound.
-- **E (scaling).** With s ∝ B^-½, f ∝ D^-½ (weak force), K = D/B: drift and diffusion of the frozen-parameter
-  increment are both Θ(1) iff η ∝ √(B/D), in all three memory classes; ε ∝ B^-½ D^0 (the law depends strictly on e);
-  decoupled per-step decay ∝ B/D, lr-coupled ∝ √(B/D). These are `sde.schedule`'s exponents for FIXED, HYBRID and SLOW
-  memory: no rule changes. *Lean:* `adam_sde_limit_classes` (eventually in K, for every φ and e: drift in
+  class (bias-corrected EMA: K + (π²/6 + o(1))/(1−β1) for fixed β1 → 1; v(κ)K for 1−β1 = κ/K).
+  *Lean:* `adam_sde_integrated_covariance` (the two-sided bounds, the e-dependent identification, the upper bound
+  without e), `_var_m_lower` (Var M_K ≥ K), `adam_sde_limit_column_sums` (Var M_K ≤ 6K, every β1: W_k ≤ 1 + H_k,
+  Σ_k H_k² ≤ 2K), `_integrated_covariance_efree` / `_ema_integrated_covariance_efree` (√Var S_K(0) ≤
+  (3K₂)^{1/4}√(6K) + 8/β_min^{3/2}), `adam_sde_limit_classes` (D4 below). *Paper-only:* the Var M_K asymptotics (D3).
+- **E (scaling).** Hypotheses: a frozen parameter (f, s constant over the horizon), iid N(0,1) innovations, the weak
+  force f/s = φ/√K (f ∝ D^-½, s ∝ B^-½, K = D/B), ε = e s co-scaled with the noise, any β1(K) ∈ [0, 1) and
+  β2(K) ∈ [β_min, 1) with β_min > 0. Then, eventually in K and for every fixed φ ≥ 0 and e > 0, the frozen-parameter
+  increment has mean Θ(φ√K) (φ > 0) and standard deviation Θ(√K), with Θ only (no limit constants) and large
+  constants (K₃ ≈ 9.3·10⁴ even as β_min → 1); so η-scaled drift and diffusion are both Θ(1) iff η ∝ (B/D)^½, in all
+  three memory classes; decoupled per-step decay ∝ B/D, lr-coupled ∝ (B/D)^½. These are `sde.schedule`'s exponents for
+  FIXED, HYBRID and SLOW memory: no rule changes. *Lean:* `adam_sde_limit_classes` (drift in
   [φ√K/(2(√3+e)), (√(3K₁)+1)φ√K], diffusion in [K/(4(√3+e)²), C(φ)K], on K `Ops.adamUpdate` steps; the iff γ = 1/2
-  for η = η0 K^(−γ)), unconditional for every memory class, no constant growing as e → 0 (the drift uses
-  `adam_sde_ema_linear_response_efree` at t ≥ 7, steps 1–6 |u_t| ≤ √(6/β_min⁵)); `adam_sde_limit_decay`
-  (retention Θ(1) iff decoupled decay ∝ 1/K). ε ∝ s is `adam_sde_scale_invariance`.
+  for η = η0 K^(−γ); the constants do not grow as e → 0), `adam_sde_limit_decay` (retention Θ(1) iff decoupled decay
+  ∝ 1/K). ε ∝ s: the "if" direction is `adam_sde_scale_invariance` (the law depends on (f, s, ε) only through
+  (f/s, ε/s)); that matching laws across B force e fixed (the law depends strictly on e) is paper-only (§6).
 
 **Stays stated.** (H1) frozen parameter: f, s constant over the horizon (the moving second-moment target is what fixes
-1−β2 ∝ B/D among all 1−β2 → 0, and the slow class's joint convergence); (H2) Gaussian innovations for B's constants (A(2),
-A(3) need only sign symmetry); (H3) the SDE limit itself (only the first two moments of the horizon increment are
+1−β2 ∝ B/D among all 1−β2 → 0, and the slow class's joint convergence); (H2) Gaussian innovations for B's constants
+(A(2), A(3) need only sign symmetry); (H3) the SDE limit itself (only the first two moments of the horizon increment are
 controlled, at the Θ level, plus the hybrid / slow constants); (H4) the exact Var S_K(r)/K at r ≠ 0 (only Θ,
-eventually in K at r = φ/√K); (H5) the β clocks come from the memory class.
+eventually in K at r = φ/√K); (H5) the β clocks come from the memory class (the frozen model is indifferent to them: no
+claim derives 1−β ∝ B/D); (H6) the sharp (1−β2) log N regime (C5, C6) and the Var M_K asymptotics (D3) are paper-only.
 
 ## 1. Setting, notation, standard facts
 
@@ -70,20 +75,14 @@ unit-row-sum weight array. "EMA" means the bias-corrected EMA weights.
 
 **Gaussian moments used (named).** For ξ ~ N(0,1): E ξ² = 1, E ξ⁴ = 3, E ξ⁶ = 15, E ξ⁸ = 105, odd moments 0,
 E|ξ| = √(2/π). With ζ = ξ² − 1: E ζ = 0, E ζ² = 2, E ζ⁴ = 60 (= 105 − 4·15 + 6·3 − 4 + 1), E[ξ² ζ] = 2,
-E[ξ² ζ²] = 10 (= 15 − 6 + 1), E[ξ⁴ ζ²] = 78 (= 105 − 30 + 3). For w = (r + ξ)² − (1 + r²) = ζ + 2rξ (the centred
-noncentral χ²₁, noncentrality r²): E w² = κ2 = 2(1 + 2r²), E w⁴ = 60 + 240r² + 48r⁴, κ4 = E w⁴ − 3κ2² = 48(1 + 4r²)
-(expand: E ζ⁴ = 60, E ζ²(2rξ)² = 4r²·10, E (2rξ)⁴ = 48r⁴, odd terms vanish; agrees with κ_n = 2^{n−1}(n−1)!(1 + n r²)).
+E[ξ² ζ²] = 10 (= 15 − 6 + 1), E[ξ⁴ ζ²] = 78 (= 105 − 30 + 3).
 χ² Laplace transform: E e^{−λ c ξ²} = (1 + 2λc)^{−1/2}, E[ξ² e^{−λ c ξ²}] = (1 + 2λc)^{−3/2} (λ c > −1/2).
 
 **Standard tools (named).**
-- (Stein) E[ξ_k G(ξ)] = E[∂_k G(ξ)] for G absolutely continuous in ξ_k on almost every line, with E|∂_k G| < ∞.
-- (Sign flip) The law of ξ is invariant under ξ_k ↦ −ξ_k for any single k, and under ξ ↦ −ξ.
 - (Anderson, 1-D) P(|τ + ξ| ≤ a) ≤ P(|ξ| ≤ a) for all τ, a; so (τ + ξ)² ≥_st ξ², and since V is an
   increasing function of the independent squares, V(τ) ≥_st V(0): E h(V(τ)) ≤ E h(V(0)) for nonincreasing h ≥ 0.
-- (Gaussian Poincaré) Var G(ξ) ≤ Σ_k E (∂_k G)² for locally Lipschitz G with square-integrable gradient.
-- (Jensen, tilted) dQ_k = ξ_k² dP is a probability measure; for convex h, E[ξ_k² h(X)] ≥ h(E[ξ_k² X]).
 
-**Properties of ψ (P1–P5).** With y = √x:
+**Properties of ψ (P1–P4).** With y = √x:
 - (P1) 0 < ψ ≤ 1/e; ψ is decreasing; ψ'(x) = −1/(2y(y+e)²); ψ''(x) = (3y + e)/(4y³(y+e)³) > 0, so ψ is convex
   (equivalently: t ↦ 1/(t+e) is convex and decreasing, and √ is concave). ψ'' is decreasing in x
   (d log ψ''/dy = 3/(3y+e) − 3/y − 3/(y+e) < 0).
@@ -92,46 +91,30 @@ noncentral χ²₁, noncentrality r²): E w² = κ2 = 2(1 + 2r²), E w⁴ = 60 +
 - (P4) (used only by B3(iii)) g(x) := ψ(x) − φ1 − ψ'(1)(x−1) satisfies 0 ≤ g(x) ≤ K2(e)(x−1)² with
   K2(e) = max{(3/2 + e)/(1/2 + e)³, (16/9)(1/(e(1+e)) − 1/(2(1+e)²))} (convexity; Taylor with ψ'' decreasing for
   x ≥ 1/4; g ≤ g(0) below).
-- (P5) |C_t| ≤ √V_t (Cauchy–Schwarz with Σc = 1), so |C ψ'(V)| ≤ 1/(2(√V+e)²) ≤ 1/(2e²).
 
 ## 2. Part A (exact)
 
-**A(1).** u_t = Σ a(f + sξ)/(√(Σ c (f+sξ)²) + es) = Σ a(r + ξ)/(√(Σ c(r+ξ)²) + e) pointwise (divide numerator and
-denominator by s > 0). So (u_1..u_K) is a fixed function of (ξ_1..ξ_K) and (r, e, a, c). □
-
-**A(2).** u_t(−r; −ξ) = −u_t(r; ξ) pointwise (m flips sign, V is unchanged), and −ξ =d ξ, so
-(u_1..u_K)(−r) =d −(u_1..u_K)(r). With |u_t| ≤ |m_t|/e integrable, E u_t(−r) = −E u_t(r) and E u_t(0) = 0 for every
-t, at every batch size. Only the symmetry ξ =d −ξ and independence across k are used (not Gaussianity). □
-
-**A(3).** At r = 0, Cov(u_s,u_t) = E[u_s u_t] = Σ_{k,l} a_{s,k} a_{t,l} E[ξ_k ξ_l ψ(V_s)ψ(V_t)] (finite: |·| ≤ |ξ_kξ_l|/e²).
-For k ≠ l flip ξ_k alone: V_s, V_t are unchanged and ξ_kξ_l changes sign, so the term is 0. Hence
-Cov(u_s,u_t) = Σ_k a_{s,k}a_{t,k} E[ξ_k² ψ(V_s)ψ(V_t)] ≥ 0. Again only per-coordinate sign symmetry is used. □
+Proved in Lean (`adam_sde_scale_invariance`, `_centring`, `_cross_covariance`): u_t is a fixed function of (r + ξ) after
+dividing by s; flipping the signs of all coordinates (or of one, for the covariance of two steps) preserves the law of
+independent sign-symmetric coordinates, leaves V unchanged and flips the numerator. No paper proof is kept.
 
 ## 3. Part B (susceptibility)
 
-### B1. Smoothness and the formula
-Let F(y) = (Σ_k a_k y_k) ψ(Σ_k c_k y_k²) on ℝ^t (row t). |F(y)| ≤ ‖y‖₁/e. R_t(r) = ∫ F(y) γ_t(y − r𝟙) dy (γ_t the
-standard density). For |r| ≤ r0, |∂_r γ_t(y − r𝟙)| = |Σ_l(y_l − r)| γ_t(y − r𝟙) ≤ (‖y‖₁ + t r0)(2π)^{−t/2}
-exp(−‖y‖²/2 + r0‖y‖₁), and ‖y‖₁(‖y‖₁ + t r0)·that is integrable. By dominated differentiation (repeatedly), R_t ∈ C^∞(ℝ)
-and R_t'(r) = E[F(ξ + r𝟙) Σ_l ξ_l]. At r = 0, sign flips kill k ≠ l:
+### B1. Smoothness (paper-only)
+R_t ∈ C^∞(ℝ): R_t(r) = ∫ F(y) γ_t(y − r𝟙) dy with F(y) = (Σ_k a_k y_k) ψ(Σ_k c_k y_k²), |F| ≤ ‖y‖₁/e, and the
+r-derivatives of γ_t(y − r𝟙) are polynomially bounded against the Gaussian, so dominated differentiation applies
+repeatedly; the derivative falls on the density, so no differentiability of √ at 0 is needed. R_t is odd (A), so
+R_t''(0) = 0. At t = 1: R_1(r) = E[(r+ξ)/(|r+ξ| + e)], J_1 = E[ξ²/(|ξ| + e)]. Lean proves differentiability at 0 and
+R'(0) = J only.
 
-  J_t = R_t'(0) = Σ_k a_{t,k} E[ξ_k² ψ(V_t)]  (V_t at r = 0).   □
+### B2. Proved in Lean
+The two-sided bounds, the e-dependent |J − φ1| bound, the remainder (K_V = 3exp(1/β_min)/β_min² from the block variant
+of Lemma N below, steps 1, 2 by the pathwise bound |m_t| ≤ Λ_t √V_t with Λ_t² ≤ 2/β2) and their e-free forms: see the
+Lean markers in the theorem. The Lean remainder is uniform in t only through K_V; Λ_t alone is bounded in t iff β1² < β2
+(`adam_sde_ema_lambda`: a proof artefact of the pointwise bound, the expectation needs only E V^{−1} < ∞, true for t ≥ 3
+at every β).
 
-No differentiability of √ at 0 is needed (the derivative falls on the Gaussian density). At t = 1:
-R_1(r) = E[(r+ξ)/(|r+ξ| + e)], J_1 = E[ξ²/(|ξ| + e)]. By A(2) R_t is odd, so R_t''(0) = 0.
-
-### B2. Two-sided bounds
-Under Q_k (dQ_k = ξ_k² dP), E_{Q_k} V_t = Σ_{l≠k} c_l E[ξ_k²]E[ξ_l²] + c_k E ξ⁴ = 1 + 2c_{t,k}. Jensen (P1):
-
-  Σ_k a_{t,k} ψ(1 + 2c_{t,k}) ≤ J_t ≤ 1/e,   so J_t ≥ ψ(1 + 2 c_max,t) ≥ ψ(3) = 1/(√3 + e).
-
-e-free upper bound (t ≥ 3, EMA): J_t ≤ Σ_k a_k E[ξ_k² V^{−1/2}] ≤ √3 √(E V^{−1}) ≤ √(3K_V) (Lemma N). □
-
-### B3. Denominator concentration
-(i) e-dependent, general weights. By P2 and Cauchy–Schwarz with E ξ⁴ = 3 and C1 (E(V−1)² = 2ρ² at r = 0):
-
-  |J_t − φ1| ≤ Σ_k a_k E[ξ_k²|V−1|]/(e(1+e)) ≤ √6 ρ_t/(e(1+e)),   C_B = √6/(1+e).
-
+### B3. Paper-only, unused statements (e-free and O(ρ_t²) forms of |J_t − φ1|)
 (ii) e-free, EMA, t ≥ 3 (statement, unused; useful for e ≪ 1, the shipped ε = 1e-8): by P2 in the form
 |ψ(x) − φ1| ≤ |x−1|/((1+e)√x), Lemma N and E[ξ_k⁴(V−1)²] = 6ρ² + 72c_k²,
 |J_t − φ1| ≤ √K_V ρ_t √(6 + 288ρ_t²)/(1+e).
@@ -139,28 +122,6 @@ e-free upper bound (t ≥ 3, EMA): J_t ≤ Σ_k a_k E[ξ_k² V^{−1/2}] ≤ √
 (iii) The true order is ρ_t² (general weights; statement, unused). With E[ξ_k²(V−1)] = 2c_k, E[ξ_k²(V−1)²] = 2ρ² + 8c_k²
 and P4: −Σ_k a_k c_k/(1+e)² ≤ J_t − φ1 ≤ −Σ_k a_k c_k/(1+e)² + K2(e)(2ρ_t² + 8Σ_k a_k c_k²); for EMA
 |J_t − φ1| ≤ ρ_t²[2/(1+e)² + K2(e)(2 + 32ρ_t²)]. □
-
-### B4. Linear response, L_t uniform in t
-For |τ| ≤ 1 and a.e. ξ, u is C^∞ in τ (B1); with C' = 1, m' = 1, V' = 2C:
-u'' = 4Cψ'(V) + 2mψ'(V) + 4mC²ψ''(V). By P1, P5 (C² ≤ V, 3y + e ≤ 3(y+e)):
-
-  |u''| ≤ 2/(√V+e)² + 4|m|/(√V(√V+e)²) ≤ (2 + 4|m|/√V)/e².
-
-Since R is C^∞ and R'(τ) − R'(0) = ∫_0^τ E u''(σ)dσ (Fubini, with the integrable bound below),
-|R_t(r) − J_t r| ≤ (r²/2) sup_{|τ|≤|r|} E|u''(τ)|. Bounds on E|m|/√V:
-- t = 1: direct, u'' = −2e·sgn(x)/(|x|+e)³, |u''| ≤ 2/e²: L_1 = 1/e².
-- t = 2: pointwise Cauchy–Schwarz |m| ≤ Λ_2 √V with Λ_2² = Σ_k a_{2,k}²/c_{2,k} = (1+β2)(β2+β1²)/(β2(1+β1)²):
-  L_2 = (1 + 2Λ_2)/e².
-- t ≥ 3: E|m|/√V ≤ ‖m‖₂ ‖V(τ)^{−1/2}‖₂ ≤ √(τ² + Σa²)·√(E V(0)^{−1}) ≤ √2 √K_V (Anderson, Lemma N):
-  **L_t = (1 + 2√(2K_V))/e²**, K_V = 1.4427 + 3.0025 β2^{−3}.
-- |r| > 1: |R_t(r) − J_t r| ≤ E|m|/e + |r|/e ≤ (2|r| + 1)/e ≤ 3r²/e.
-So |R_t(r) − J_t r| ≤ L r² for all r with L = max(L_t, 3/e), uniform in t ≥ 3 and in β1 ∈ (0,1), with β2 entering only
-through β2^{−3} (bounded as β2 → 1; it blows up as β2 → 0, where the t ≤ 2 constants do too). □
-*Lean form.* `adam_sde_ema_linear_response` proves this with K_V = 3e^{1/β2}/β2² in place of Lemma N's constant (block
-bound below on the j + 2 newest weights, j = min(t − 1, ⌊1/(1 − β2)⌋)), and with τ shifted directly (no Anderson).
-
-**Where β1² < β2 comes from (a proof artefact).** The pointwise bound |m_t|/√V_t ≤ Λ_t = (Σ_k a²/c)^{1/2} is bounded in
-t iff β1² < β2 (the bounded-Adam-step condition); the expectation needs only E V^{−1} < ∞ (Lemma N), true for t ≥ 3 at every β.
 
 **Lemma N (negative moments; general weights, sorted c_(1) ≥ c_(2) ≥ …).**
 E V^{−1} ≤ 1/ln2 + 3.0025 (c_(1)/c_(3))^{3/2} and E V^{−2} ≤ 1/(ln2)² + 12.748 (c_(1)/c_(5))^{5/2} at r = 0, and the
@@ -179,27 +140,12 @@ E V(τ)^{−p} ≤ ∫_0^∞ λ^{p−1}(1 + 2λc_*)^{−m/2} dλ/(p − 1)! ≤ 
 
 ## 4. Part C (denominator concentration)
 
-Ṽ_t = v̂_t/(s²(1+r²)) = Σ_k c_k w̃_k + 1 with w̃_k = w_k/(1+r²) (w as in §1), iid centred.
-
-**C1 (exact second moment, every r).** E(Ṽ_t − 1)² = ρ_t² κ2/(1+r²)² = 2ρ_t²(1 + 2r²)/(1+r²)² ≤ 2ρ_t²
-(since 1 + 2r² ≤ (1+r²)²). □
-
-**C2 (exact fourth moment, every r).** Induction on S_n = S_{n−1} + c_n w̃_n with S_{n−1} ⟂ w̃_n, E w̃ = 0:
-E S_n⁴ = E S_{n−1}⁴ + 6c_n² E S_{n−1}² E w̃² + c_n⁴ E w̃⁴ (the terms with one factor of w̃_n or of E S_{n−1} vanish).
-Summing: E(Ṽ−1)⁴ = [κ4 Σc⁴ + 3κ2² ρ⁴]/(1+r²)⁴ = [48(1+4r²)Σ_k c_k⁴ + 12(1+2r²)²ρ⁴]/(1+r²)⁴
-≤ 48Σ_k c_k⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴ (1+4r² ≤ (1+r²)⁴, (1+2r²)² ≤ (1+r²)⁴, Σc⁴ ≤ ρ⁴). C_4 = 60 is attained (t = 1, r = 0);
-for EMA after burn-in Σc⁴ ≈ (1−β2)³/4 ≪ ρ⁴ ≈ (1−β2)²/4, so the effective constant is 12. □
-
-**C3 (union bound).** Markov on the fourth power and a union bound: P(max_{t∈W}|Ṽ_t−1| ≥ λ) ≤ Σ_{t∈W}(48Σc⁴ + 12ρ_t⁴)/λ⁴
-≤ 60 Σ_{t∈W} ρ_t⁴/λ⁴. □
-
-**C4 (EMA closed forms).** Σ_k c_{t,k}² = (1−β2)²(1−β2^{2t})/((1−β2²)(1−β2^t)²), i.e.
-
-  ρ_t² = [(1−β2)/(1+β2)]·[(1+β2^t)/(1−β2^t)],   Σ_k c_{t,k}⁴ = (1−β2)⁴(1−β2^{4t})/((1−β2⁴)(1−β2^t)⁴),
-
-ρ_1 = 1, ρ_t² ↓ (1−β2)/(1+β2), ρ_t² ≥ 1/t. Burn-in: ρ_t² ≤ 1−β2 ⟺ β2^{t−1}(2+β2) ≤ 1, i.e.
-t ≥ 1 + ln(2+β2)/ln(1/β2) (≈ 1.1/(1−β2)). Uniformly: since 1 − β^t ≥ tδ/(1+tδ) (δ = 1−β),
-ρ_t² ≤ 2(1/t + 1−β2)/(1+β2). Also c_max,t = (1−β2)/(1−β2^t) ≤ (1+β2)ρ_t²/(1+β2^t) ≤ 2ρ_t². □
+Ṽ_t = v̂_t/(s²(1+r²)) = Σ_k c_k w̃_k + 1 with w̃_k = w_k/(1+r²), w_k = (r + ξ_k)² − (1 + r²), iid centred. C1–C4 are
+proved in Lean (`_second_moment`, `_fourth_moment`, `_window`, `_ema_rho`): E(Ṽ_t − 1)² = 2ρ_t²(1+2r²)/(1+r²)² ≤ 2ρ_t²;
+E(Ṽ_t − 1)⁴ ≤ 48Σ_k c_k⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴; the union bound P(max_{t∈W}|Ṽ_t−1| ≥ λ) ≤ 60 Σ_{t∈W} ρ_t⁴/λ⁴; and for the
+EMA ρ_t² = [(1−β2)/(1+β2)]·[(1+β2^t)/(1−β2^t)], ρ_1 = 1, ρ_t² ↓ (1−β2)/(1+β2), ρ_t² ≥ 1/t, ρ_t² ≤ 2(1/t + 1−β2)/(1+β2),
+c_max,t = (1−β2)/(1−β2^t) ≤ 2ρ_t²; burn-in: ρ_t² ≤ 1−β2 ⟺ t ≥ 1 + ln(2+β2)/ln(1/β2) (≈ 1.1/(1−β2)). C5 and C6 are
+paper-only.
 
 **C5 (sub-exponential tails).** X = Σc_k(ξ_k²−1). For 0 ≤ θ < 1/(2c_max): log E e^{θX} = Σ[−½log(1−2θc_k) − θc_k]
 ≤ Σθ²c_k²/(1−2θc_k) (series: (2y)^n/(2n) ≤ y²(2y)^{n−2} for n ≥ 2) ≤ θ²ρ²/(1−2θc_max); θ = λ/(2(ρ² + c_maxλ)) gives
@@ -231,25 +177,12 @@ Numerics (shipped step, λ = 0.5, 2000 paths): P(max_W Ṽ ≥ 1.5) = 0.82 / 1.0
 0.69); 0.09 / 0.60 / 1.00 at δ = 0.03, N = 10² / 10³ / 10⁴; 0.000 / 0.002 / 0.018 / 0.052 at δ = 0.01,
 N = 10² … 3·10⁴: the transition sits at δ ln N ≈ 0.1–0.3, between the two constants (0.0104 and 7.04).
 
+
 ## 5. Part D (integrated covariance)
 
-**D1 (two-sided, r = 0, general weights).** By A(3), Var S_K = Σ_k E[ξ_k² Y_k²] with Y_k = Σ_t a_{t,k}ψ(V_t) ∈ [0, W_k/e].
-Upper: ≤ Σ_k W_k²/e² = Var M_K/e². Lower: Jensen under Q_k (E_Q Y² ≥ (E_Q Y)²) and B2 for each t:
-
-  Var M_K/(√3+e)² ≤ Σ_k (Σ_t a_{t,k}ψ(1 + 2c_{t,k}))² ≤ Var S_K ≤ Var M_K/e².   □
-
-
-**D2 (identification with concentration).** Y_k² − (W_kφ1)² = (Y_k − W_kφ1)(Y_k + W_kφ1), |Y_k + W_kφ1| ≤ 2W_k/e,
-|Y_k − W_kφ1| ≤ Σ_t a_{t,k}|V_t−1|/(e(1+e)) (P2), and E[ξ_k²|V_t−1|] ≤ √6ρ_t:
-
-  |Var S_K − Var M_K/(1+e)²| ≤ (2√6/(e²(1+e))) Σ_k W_k Σ_t a_{t,k} ρ_t,  C_D = 2√6/(1+e).
-
-*Size.* Σ_kW_kΣ_ta_{t,k}ρ_t ≤ max_kW_k·Σ_tρ_t ≤ (2 + 1/e_E + min(ln K, ln(1 + 1/(1−β1))))·√2(2√K + K√(1−β2))
-(D3, C4), against Var M_K ≥ K: the relative error is O(log·(K^{−1/2} + (1−β2)^{1/2})) → 0 iff β2 → 1, i.e. in the
-hybrid and slow classes; for fixed β2 only D1 holds (9% off at β2 = 0.6, 0.8% at 0.999). □
-*e-free form (EMA; statement, unused).* For s, t ≥ 5, Hölder (2,4,4) with E[ξ_k⁴(V−1)²] = 6ρ² + 72c_k² and Lemma N
-bound the pairs by ((√K_{V,2} + √K_V)/(1+e)) Σ_k W_k Σ_t a_{t,k}ρ_t√(6 + 288ρ_t²) plus an O(1) term from the pairs with
-min(s,t) ≤ 4; no negative power of e.
+D1 (the two-sided bounds, by the covariance kernel A(3), Jensen under dQ_k = ξ_k² dP and B2) and D2 (the identification
+with concentration, e-dependent) are proved in Lean (`adam_sde_integrated_covariance`); so are Var M_K ≥ K and Var M_K ≤
+6K. D3 below is paper-only; D4 is the Lean route to Var S_K(φ/√K) = Θ(K).
 
 **D3 (Var M_K for bias-corrected EMA).**
 - Exact: expanding 1/(1−β^t) = Σ_{i≥0}β^{it}, W_k = (1−β1)Σ_{i≥0} β1^{ik}(1 − β1^{(i+1)(K−k+1)})/(1−β1^{i+1})
@@ -274,73 +207,58 @@ min(s,t) ≤ 4; no negative power of e.
   1.2049). The plain integrated-OU value 1 − 2(1−e^{−κ})/κ + (1−e^{−2κ})/(2κ) (0.381 at κ = 2) is not the shipped
   step's.
 
-**D4 (new: Var S_K(r) = Θ(K) for small r, EMA).** Let ψ3 = ψ(3), ω² = Σ_k(W^c_k)²/Var M_K (≤ 7.75 + O(K^{−1/2}), D3).
-*Lower.* M = Σ_kW_kξ_k; Var S ≥ Cov(S,M)²/Var M. Cov(S(r),M) = Σ_kW_k G_k(r), G_k(r) = E[ξ_k S(r)]. At r = 0,
-G_k(0) = Σ_t a_{t,k}E[ξ_k²ψ(V_t)] ≥ ψ3 W_k (B2). G_k'(τ) = E[ξ_k S'(τ)] (dominated: |ξ_kS'| ≤ |ξ_k|Σ_t(1/e + |m_t|/e²))
-= E[∂_k S'(τ)] (Stein on a.e. line: S' is smooth off the point x = 0). With ∂_k u' = 2c_kx_kψ' + 2a_kCψ' + 2mc_kψ' +
-4mCc_kx_kψ'' and P1, P5:
 
-  E|∂_k u_t'(τ)| ≤ (1/e²)[a_{t,k} + c_{t,k}Θ_t],  Θ_t = sup_{|τ|≤1,k} E[|x_k|/√V_t + |m_t|/√V_t + 3|m_t||x_k|/V_t].
-
-For t ≥ 5, |τ| ≤ 1: E m² ≤ 2, E m⁴ ≤ 10 (m = τ + n, Var n ≤ 1), same for x_k, so Θ_t ≤ 2√(2K_V) + 3√(10K_{V,2}) =: Θ.
-For t ≤ 4 the pointwise bounds |x_k|/√V ≤ c_{t,k}^{−1/2}, |m|/√V ≤ Λ_t give c_{t,k}·(…) ≤ √c_{t,k}(1+3Λ_t) + c_{t,k}Λ_t,
-a finite early term E_k (k ≤ 4 only). Hence for |r| ≤ 1,
-Cov(S(r),M) ≥ Var M_K[ψ3 − (|r|/e²)(1 + Θω + Σ_{k≤4}W_kE_k/K)], and for
-
-  |r| ≤ r* := ψ3 e²/(2(1 + Θω + Σ_{k≤4}W_kE_k/K)):   Var S_K(r) ≥ ψ3² Var M_K/4 ≥ K/(4(√3+e)²).
-
-*Upper (Gaussian Poincaré).* ∂_kS = Σ_t[a_{t,k}ψ(V_t) + 2c_{t,k}m_tx_kψ'(V_t)], |2ψ'(V)| ≤ 1/(√V e²);
-‖m_tx_k/√V_t‖₂ ≤ (E m⁸E x⁸)^{1/8}K_{V,2}^{1/4} ≤ 764^{1/4}K_{V,2}^{1/4} =: μ3 for t ≥ 5 (E(τ+n)⁸ ≤ 764 for |τ| ≤ 1,
-Var n ≤ 1), while for t ≤ 4, c_{t,k}|m||x_k|/√V ≤ √c_{t,k}|m| has L² norm ≤ √(2c_{t,k}). Poincaré and Minkowski:
-√Var S_K(r) ≤ √Var M_K/e + μ3√(Σ_k(W^c_k)²)/e² + O(1). So Var S_K(r) = Θ(K) for |r| ≤ r*, all three classes. □
-*e-free form (Lean, `adam_sde_limit_classes`).* Steps t + 1 ≥ 7 (E[1/V(s)] ≤ K₁, E[1/V(s)³] ≤ K₃ on |s| ≤ 1): the
-ξ_k-slope of the line derivative D is ≤ a_k/V + c_k(w² + w⁶ + Σ_l a_l(y_l² + y_l⁶) + 3/V³) (q + e ≥ q, AM–GM), so
-fibrewise Stein in ξ_k (D is C¹ in ξ_k once some other c_l > 0, a.s.) gives |E[ξ_k D(ξ + s𝟙)]| ≤ a_kK₁ + c_k(156 + 3K₃)
-and |G_k^t(r) − G_k^t(0)| ≤ |r|(a_tkK₁ + c_tk(156 + 3K₃)); steps 1–6 move Cov(S, M) by ≤ 2√Λ₂ E|M|, Λ₂ = 6/β_min⁵.
-So Cov(S(r), M) ≥ Σ W²/(√3+e) − 6(K₁ + 156 + 3K₃)φ√K − 12√(6Λ₂K), and r* is not needed: r = φ/√K → 0. Upper:
-(u(r) − u(0))² ≤ r²(2/V_r + (2/3)m₀⁶ + (2/3)/V_r³ + (2/3)/V₀³) (two points, no Poincaré), and Var S(0) e-free
-(`adam_sde_ema_integrated_covariance_efree`).
+**D4 (Var S_K(φ/√K) = Θ(K), EMA; Lean, `adam_sde_limit_classes`).** Lower: Var S ≥ Cov(S, M)²/Var M, M = Σ_k W_kξ_k, Var
+M = Σ_k W_k² ∈ [K, 6K]; Cov(S(0), M) ≥ Σ_k W_k²/(√3+e) (sign flips, Jensen, B2); moving r from 0 to φ/√K changes it by
+O(φ√K): for steps t + 1 ≥ 7 one-coordinate Gaussian integration by parts on the line derivative, with E[1/V(s)] ≤ K₁ and
+E[1/V(s)³] ≤ K₃ on |s| ≤ 1 (`adam_sde_ema_neg_moment`), gives at most |r|(a_{t,k}K₁ + c_{t,k}(156 + 3K₃)) per (t, k);
+steps 1–6 are bounded pathwise (|u_t| ≤ √Λ₂, Λ₂ = 6/β_min⁵). Upper: Var S(0) by
+`adam_sde_ema_integrated_covariance_efree`, and (u(r) − u(0))² ≤ r²(2/V_r + (2/3)m₀⁶ + (2/3)/V_r³ + (2/3)/V₀³) (two
+points, no Poincaré). Drift: `_ema_linear_response_efree` at t + 1 ≥ 7, J_t ≥ 1/(√3 + e). No constant grows as e → 0.
 
 ## 6. Part E (scaling; identification with `sde.schedule`)
 
-Put s = σB^{−1/2}, f = φD^{−1/2}, K = D/B, h = B/D, so r = (φ/σ)h^{1/2} → 0, and Δ = −η S_K (frozen parameter).
-- Drift: E Δ = −η Σ_t R_t(r) = −ηKJ̄_K r + E_1, J̄_K = K^{−1}Σ_tJ_t ∈ [ψ(3), 1/e] (B2), |E_1| ≤ ηK L r² (B4).
-  With η = c h^γ: ηKr = c(φ/σ)h^{γ−1/2} is Θ(1) iff γ = 1/2, and then |E_1| ≤ cL(φ/σ)²h^{1/2} → 0.
-- Diffusion: Var Δ = η² Var S_K(r) ∈ [η²K/(4(√3+e)²), η²·O(K)] for r ≤ r* (D4; at r = 0 D1), i.e. Θ(η²K) = Θ(h^{2γ−1}):
-  Θ(1) iff γ = 1/2. Drift and diffusion are both Θ(1) only at **η ∝ (B/D)^{1/2}**, in every memory class (D3 makes
-  Var M_K = Θ(K) whatever β1 does; B2 makes J̄ = Θ(1) whatever β2 does).
-- ε: by A(1) the per-step law is invariant iff (r, e, a, c) are; the law depends on e strictly (E u_t² at r = 0 is
-  strictly decreasing in e), so matching laws across B forces e fixed: **ε ∝ s ∝ B^{−1/2}D^0**.
-- Decay (frozen gradient, AdamW decoupled): θ_K = (1−ηλ)^Kθ_0 − ηΣ_t(1−ηλ)^{K−t}u_t. Fixed retention (1−ηλ)^K → e^{−ℓ}
-  needs the per-step **ηλ ∝ 1/K = B/D**, i.e. the lr-coupled **λ ∝ h/η = (B/D)^{1/2}**. The weights (1−ηλ)^{K−t} ∈
-  [e^{−ℓ}, 1] leave B2 and D1/D4 intact (A(3) holds for any nonnegative weights, with W_k replaced by
-  Σ_t w_ta_{t,k} ∈ [e^{−ℓ}W_k, W_k]).
+Hypotheses as in the theorem (frozen parameter, iid Gaussian, weak force, co-scaled ε, β2 ≥ β_min > 0). Put s =
+σB^{−1/2}, f = φD^{−1/2}, K = D/B, h = B/D, so r = (φ/σ)h^{1/2} → 0, and Δ = −η S_K (frozen parameter).
+- Drift and diffusion (Lean, `adam_sde_limit_classes`): E Δ = −η Σ_t R_t(r) = −ηKJ̄_K r + E_1 with J̄_K ∈ [ψ(3), 1/e]
+  (B2) and |E_1| ≤ ηK L r²; Var Δ = η² Var S_K(r) = Θ(η²K). With η = c h^γ: ηKr = Θ(h^{γ−1/2}) and η²K = Θ(h^{2γ−1}),
+  both Θ(1) iff γ = 1/2, i.e. **η ∝ (B/D)^{1/2}**, in every memory class (Var M_K = Θ(K) whatever β1 does, J̄ = Θ(1)
+  whatever β2 does).
+- ε (the "only if" is paper-only): by A(1) (Lean) the per-step law is invariant iff (r, e, a, c) are; the law depends on
+  e strictly (E u_t² at r = 0 is strictly decreasing in e), so matching laws across B forces e fixed: **ε ∝ s ∝
+  B^{−1/2}D^0**.
+- Decay (Lean, `adam_sde_limit_decay`; frozen gradient, AdamW decoupled): θ_K = (1−ηλ)^Kθ_0 − ηΣ_t(1−ηλ)^{K−t}u_t. Fixed
+  retention (1−ηλ)^K → e^{−ℓ} needs the per-step **ηλ ∝ 1/K = B/D**, i.e. the lr-coupled **λ ∝ h/η = (B/D)^{1/2}**. The
+  weights (1−ηλ)^{K−t} ∈ [e^{−ℓ}, 1] leave B2 and D1/D4 intact (A(3) holds for any nonnegative weights; no transform
+  reads this case yet).
 - β clocks are inputs (memory class), not outputs, of the frozen model: it is consistent with all three.
-- Hybrid / slow constants: J̄_K → 1/(1+e) (B3(i): K^{−1}Σ_t|J_t − φ1| ≤ (√6/(e(1+e)))√2(2K^{−1/2} + (1−β2)^{1/2}))
-  and Var S_K(0)/Var M_K → 1/(1+e)² (D2), with Var M_K/K → 1 (hybrid) or v(κ1) (slow, D3).
-- Fixed class, stationary limits (FIXED_MEMORY_RESPONSE): for constant β, the weight rows converge in ℓ² to the
-  stationary EMA rows; u_t → u_t^∞ in L² (|u − u^∞| ≤ |m − m^∞|/e + |m^∞|√|V − V^∞|/e², P3), so J_t → J_∞ and, by
+- Hybrid / slow constants (paper-only): J̄_K → 1/(1+e) (B3: K^{−1}Σ_t|J_t − φ1| ≤ (√6/(e(1+e)))√2(2K^{−1/2} +
+  (1−β2)^{1/2})) and Var S_K(0)/Var M_K → 1/(1+e)² (D2), with Var M_K/K → 1 (hybrid) or v(κ1) (slow, D3).
+- Fixed class, stationary limits (paper-only; FIXED_MEMORY_RESPONSE): for constant β, the weight rows converge in ℓ² to
+  the stationary EMA rows; u_t → u_t^∞ in L² (|u − u^∞| ≤ |m − m^∞|/e + |m^∞|√|V − V^∞|/e², P3), so J_t → J_∞ and, by
   the domination |Cov(u_s,u_t)| ≤ e^{−2}Σ_ka_{s,k}a_{t,k} ≤ C β1^{|s−t|} and Cesàro, Var S_K(0)/K → Γ_∞ ∈ [ψ(3)², 1/e²].
 
 **Engine comparison** (`sde.schedule(Elementwise(memory_class=…), TrainingScale.weak_force())`, run 2026-10-31): FIXED,
 HYBRID and SLOW all give steps B⁻¹D, lr B^½D^−½, ε B^−½, coupled decay B^½D^−½ and decoupled decay B D⁻¹, differing
 only in the clocks (1−β1: 1, 1, B D⁻¹; 1−β2: 1, B D⁻¹, B D⁻¹): they agree with the theory.
 
-The fixed branch of `sde.schedule` reads the discharged assumptions (centred response law and susceptibility: A, B, D1 /
-D4; the stationary limits above) from `Elementwise.response_claims`, and the offset certificate from
-`TrainingScale.innovations`. `StepForm.ADAM` keys the claims; `response_scope` carries what is proved in Lean and what
-is paper-only (C5/C6, Lemma N's p = 2, D3's asymptotics, the moving-parameter limit, non-Gaussian innovations). The
-Lean remainder constant Λ (`adam_sde_ema_lambda`) is uniform in t only when β1² < β2, but the β-free remainder
-(`adam_sde_ema_linear_response`, `adam_sde_mixture_linear_response` for AdEMAMix) is read by the engine, so it derives
-the response for every β2 > 0 (or betas not given). The proofs use only the entrywise form, output homogeneity
-(1, −1), a convex nonincreasing bounded scale-covariant ψ and E u odd.
+`sde.schedule` reads the claims from `Elementwise.response_claims` for fixed memory (the derived response source, the
+offset certificate from `TrainingScale.innovations`) and cites them next to the stated joint limit for hybrid and slow
+memory under the default Gaussian innovations; `StepForm.ADAM` keys the claims and `response_scope` carries what is
+proved and what stays open (C5/C6, D3's asymptotics, the β-clock exponents, the moving-parameter limit, non-Gaussian
+innovations). A schedule whose scalings have no joint drift and diffusion limit is not called derived. The engine reads
+the β-free remainder (`adam_sde_ema_linear_response`, `adam_sde_mixture_linear_response` for AdEMAMix), so it derives
+the response for every β2 > 0 (or betas not given). The proofs use only the entrywise form, output homogeneity (1, −1),
+a convex nonincreasing bounded scale-covariant ψ and E u odd.
 
 ## Muon (executed polynomial): susceptibility under a spectral condition, and a counterexample
 
-Validation numerics are evidence, not inputs; `experiments/muon_susceptibility.py` (float64, the shipped `orthogonalise` and quintic).
-*Lean:* M1 (`post_filter_muon_odd`, `_scale`, `_zero_mean`) and Theorem I's descent step in expectation
-(`post_filter_muon_descent_mean`, §3). Theorems I, P and Γ are otherwise paper proofs; the counterexample (§5) is a
-rigorous interval enclosure (`muon_susceptibility.py cert`, mpmath), not Lean.
+Validation numerics are evidence, not inputs; `experiments/muon_susceptibility.py` (float64, the shipped `orthogonalise`
+and quintic).
+*Lean:* M1 (`post_filter_muon_odd`, `_scale`, `_zero_mean`), Theorem I's descent step in expectation
+(`post_filter_muon_descent_mean`) and tr J = E⟨G, Φ(G)⟩/v > 0 for iid N(0, v) entries
+(`post_filter_muon_susceptibility_trace`, §3). J = jI (Schur), the explicit constants, Theorems P and Γ are paper
+proofs; the counterexample (§5) is a rigorous interval enclosure (`muon_susceptibility.py cert`, mpmath), not Lean.
 
 ### Setting
 
@@ -407,14 +325,11 @@ x ↦ x²/(x+ε) is convex, so Jensen gives E ≥ (17/25)(E‖G‖)²/(E‖G‖ 
 inequality Γ(x+½)/Γ(x) ≥ x/√(x+½)). ∎
 
 *Lean.* `post_filter_muon_descent_mean`: for iid N(0, v) entries (v ≠ 0), ε > 0 and any step count, ⟨G, Φ(G)⟩ and
-‖G‖²/(‖G‖+ε) are integrable and E⟨G, Φ(G)⟩ ≥ (17/25) E[‖G‖²/(‖G‖+ε)] > 0. What tr J > 0 still needs in Lean is the
-identification tr J = E⟨Φ(G), G⟩/σ² for J_Σ[M] = d/dτ E Φ(τM + G). Route (R2), the shorter: per entry, Fubini out
-coordinate ij (as `integral_stdPi_insertNth`) and differentiate the translated 1-d density under the integral; Φ bounded
-measurable suffices, no derivative of Φ. Route (R1 + Stein): J = E DΦ(G) by dominated differentiation, then `stein_stdPi`
-per entry; its everywhere-HasFDerivAt hypothesis holds (Φ_ε is C¹ at 0 too, see Setting), so no a.e. variant is needed,
-but Φ's Fréchet derivative, a polynomial bound on it (‖DN(G)‖ ≤ 1/ε + c‖G‖/ε², DP bounded on the unit ball) and the
-transport from `stdPi (mn)` to the matrix law are missing. Jensen and Wendel only give the explicit constant; J = jI
-(Schur) is not attempted.
+‖G‖²/(‖G‖+ε) are integrable and E⟨G, Φ(G)⟩ ≥ (17/25) E[‖G‖²/(‖G‖+ε)] > 0. `post_filter_muon_susceptibility_trace`: every
+entry response τ ↦ E Φ(G + τE_ij)_ij is differentiable at 0 with derivative E[G_ij Φ(G)_ij]/v (Gaussian shift: Φ bounded
+and measurable suffices, no derivative of Φ; route R2), these sum to E⟨G, Φ(G)⟩/v, and the trace is
+≥ (17/25) E[‖G‖²/(‖G‖+ε)]/v > 0. So tr J > 0 for isotropic noise is proved in Lean; J = jI (Schur) and the explicit
+constant (Jensen, Wendel) are not.
 
 ### 4. Near-isotropic Σ: positive, explicit constant (theorem)
 
@@ -558,6 +473,6 @@ rank-deficient (there Φ(Y) ∈ span(I) a.s.).
 
 The fixed-memory linear-response derivation needs E Φ(Y) = 0 (M1: always), a finite nondegenerate Γ (§7: always for
 Σ ≻ 0) and a positive susceptibility J. Only the last can fail: it fails for noise concentrated near a matrix ray with a
-bad normalised spectrum (§5); it is proved positive for isotropic (Theorem I: any shape, ε ≥ 0) and near-isotropic
-(Theorem P: ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n}(ε₀)) noise and
-numerically positive for every independent-entry / Kronecker Σ tried (§6).
+bad normalised spectrum (§5); it is proved positive for isotropic (Theorem I: any shape, ε ≥ 0; tr J > 0 in Lean) and
+near-isotropic (Theorem P: ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n}(ε₀)) noise and numerically positive for every
+independent-entry / Kronecker Σ tried (§6).

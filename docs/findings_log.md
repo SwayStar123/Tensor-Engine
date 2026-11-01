@@ -7,23 +7,28 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Task 47; paper proofs in `docs/research/adam_sde_theorem.md`, Lean status in `docs/formalization.md`, numerics (shipped step,
 float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not inputs.
-- **Exponents.** Under iid Gaussian innovations and a frozen parameter, the shipped Adam step's batch / duration exponents
-  in all three memory classes (fixed, hybrid, slow) equal `sde.schedule`'s: lr and coupled decay √(B/D), decoupled decay
-  B/D, ε ∝ B^-½. No rule changes. Paper proof (part E rests on D3 / D4); Lean: the fixed-class pieces, and the engine
-  reads the claims only in the fixed branch. The stationary offset is exactly zero under any sign-symmetric law
-  (`adam_sde_centring`); the engine's ρ3 = E|z|³ certificate is only sufficient and, unless innovations are stated,
-  stays unchecked although the offset vanishes.
+- **Exponents.** At a frozen parameter with iid Gaussian innovations, the weak force f/s = φ/√K, eps = e s co-scaled
+  with the noise and β2(K) ≥ β_min > 0, the executed Adam step's horizon increment has, eventually in K, mean Θ(φ√K) and
+  standard deviation Θ(√K) (Lean, `adam_sde_limit_classes`; Θ only, constants large: K₃ ≈ 9.3·10⁴ even as β_min → 1), so
+  the batch / duration exponents in all three memory classes equal `sde.schedule`'s: lr and coupled decay √(B/D),
+  decoupled decay B/D, ε ∝ B^-½ (the "if" direction: `adam_sde_scale_invariance`; strict dependence on e is paper-only).
+  No rule changes. Not derived: the β-clock exponents (the frozen model is indifferent to the clocks), the
+  moving-parameter limit, the sharp C5 / C6 regime, non-Gaussian innovations. `sde.schedule` cites the claims for every
+  memory class under the default Gaussian innovations, and calls a response derived only when the schedule is
+  determined. The stationary offset is exactly zero for independent sign-symmetric laws (`adam_sde_centring`); the
+  engine's ρ3 = E|z|³ certificate is only sufficient and, unless innovations are stated, stays unchecked although the
+  offset vanishes.
 - **β regime.** Denominator concentration uniformly on a window of N steps holds iff (1−β2)·log N → 0 (paper; Lean has the
   sufficient fourth-moment union bound, `adam_sde_denominator_window`). β1² < β2 is not needed for the response (a
-  proof artefact of the pathwise bound |m| ≤ Λ√V); it is exactly what keeps Λ_t bounded (`adam_sde_ema_lambda`).
+  proof artefact of the pathwise bound |m| ≤ Λ√V); it only keeps Λ_t bounded (`adam_sde_ema_lambda`, context).
 - **Bias correction.** Var M_K = K + (π²/6 + o(1))/(1−β1) for the shipped step, not K − O(1/(1−β1)) (that is the uncorrected
   filter). The slow class's diffusion constant is the bias-corrected v(κ) ≥ 1 (v(2) = 1.607), not the integrated-OU
   value 0.381 at κ = 2. `adam_clock_rule.md`'s ninth follow-up note gives the latter for a stationary momentum; that is
   not the shipped step (zero-initialised, bias-corrected), and the note now says so. Its exponents are unaffected.
 - **Muon.** The executed map's susceptibility J (λ_min of its symmetric part; also the real eigenvalue where one is
-  forced) is proved positive (paper) for isotropic noise, any shape and ε ≥ 0 (J = jI, σj ≥ (17/25)/√(mn+1) at ε = 0;
-  Lean has the descent step in expectation, `post_filter_muon_descent_mean`), and for ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n} =
-  1.36/(√6·1.21·√min(m,n)·√(mn+1)) (0.145 at 2x2, 0.056 at 4x4, ≈ 0.46 n^-3/2; a smaller threshold for ε₀ > 0);
+  forced) is positive for isotropic noise, any shape and ε ≥ 0 (paper: J = jI, σj ≥ (17/25)/√(mn+1) at ε = 0;
+  Lean: tr J > 0, `post_filter_muon_susceptibility_trace`), and, near-isotropic, for ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n} =
+  1.36/(√6·1.21·√min(m,n)·√(mn+1)) (paper; τ = 0.145 at 2x2, 0.056 at 4x4, ≈ 0.46 n^-3/2; smaller for ε₀ > 0);
   numerically positive for independent-entry / Kronecker noise. Counterexample: 2x2, Σ = ½vec(I)vec(I)ᵀ + δI. At δ = 0
   the traceless-symmetric eigenvalue L(ε₀) has rigorous enclosures (`python -m experiments.muon_susceptibility cert`,
   mpmath interval arithmetic, ~5 min) [0.7998, 0.8143] at ε₀ = 1e-3, [−2.6273, −2.6153] at 1e-4, [−6.0865, −6.0606] at

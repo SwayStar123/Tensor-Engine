@@ -316,7 +316,7 @@ theorem post_filter_muon_susceptibility_trace_identity_holds : post_filter_muon_
     rw [integral_finsetSum _ fun j _ => integrable_entry_mul_orthogonalise steps heps v i j, Finset.sum_div]
   obtain ⟨_, _, hle, hpos⟩ := post_filter_muon_descent_mean_identity_holds m n steps eps v heps hv hm hn
   have hvpos : (0 : ℝ) < v := NNReal.coe_pos.2 (pos_iff_ne_zero.2 hv)
-  refine ⟨fun i j => (hentry i j).differentiableAt, htrace, ?_, ?_⟩
+  refine ⟨hentry, htrace, ?_, ?_⟩
   · rw [htrace]
     exact div_le_div_of_nonneg_right hle hvpos.le
   · rw [htrace]

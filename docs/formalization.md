@@ -307,42 +307,53 @@ Statement review (what each says; what it does not):
 
 ## L2 — Adam's batch / duration rule from Gaussian innovations (`claims/adam_sde.py`, `claims/post_filter.py`; task 47)
 One coordinate of the shipped Adam step, frozen parameter, iid Gaussian innovations; the theorem and its paper proofs are in
-`docs/research/adam_sde_theorem.md`. `Elementwise.response_claims` names ten of the 14 claims (rule bridge, read by
-`sde.schedule`: the tie, centring, scale invariance, susceptibility and its bounds, linear response, EMA Λ, integrated
-covariance, cross covariance, Var M_K ≥ K); the denominator moments / window and EMA ρ stay research. No rule changes.
-- [x] AdamSde, 17 claims: scale invariance of the law in (f/s, ε/s) (`adam_sde_scale_invariance`); zero offset at every batch
-  size under any sign-symmetric law (`_centring`); the steps' cross covariance (`_cross_covariance`); R'(0) = J
-  (`_susceptibility`); |R(r) − Jr| ≤ (1 + 2Λ)r²/e² (`_linear_response`); J's Jensen / 1/e / concentration / e-free bounds
-  (`_susceptibility_bounds`); the denominator's exact second and fourth moments (`_denominator_second_moment`,
-  `_fourth_moment`) and the union bound over a window (`_denominator_window`, sufficient only); Var S_K two-sided bounds and
-  the e-dependent identification with Var M_K (`_integrated_covariance`); Var M_K ≥ K (`_var_m_lower`); ρ_t² of the EMA
-  rows (`_ema_rho`); Λ_t bounded iff β1² < β2 (`_ema_lambda`); the tie of the frozen-parameter model to `Ops.adamUpdate`
-  for constant betas (`_executed_tie`); E[1/V^p] ≤ (p/((m − 2p)c_*))^p/(p − 1)! from m > 2p weights ≥ c_*, any shift
-  (`_neg_moment`), uniform for the shipped rows at t ≥ 2p + 1 (`_ema_neg_moment`); the
-  Λ-free |R(r) − Jr| ≤ max((1 + 2√(2K))/e², 3/e)r² given E[1/V(s)] ≤ K on |s| ≤ 1 (`_linear_response_uniform`); for the
-  shipped rows at t ≥ 3, K = 3e^{1/β_min}/β_min², uniform in t, K and β1 (`_ema_linear_response`); the engine reads these,
-  so its derivation gate is β2 > 0. AdEMAMix's remainder is β-free the same way (`adam_sde_mixture_linear_response`, all steps).
-  e-free (not yet read): J ≤ √(3K₁), |R(r) − Jr| ≤ (K₁ + 2√(2K₃))r² on |r| ≤ 1 (`_linear_response_efree`; shipped rows,
-  t ≥ 7: `_ema_linear_response_efree`) and √Var S(0) ≤ (3K₂)^{1/4}√(Σ W²) + early term
-  (`_integrated_covariance_efree`; shipped rows: ≤ (3K₂)^{1/4}√(6K) + 8/β_min^{3/2}, `_ema_integrated_covariance_efree`).
-- [x] AdamSdeLimit (`claims/adam_sde_limit.py`), part E on the executed step (K `Ops.adamUpdate` steps, r = φ/√K, eps = e s):
-  K ≤ Var M_K ≤ 6K for every β1 (`adam_sde_limit_column_sums`); for any β1(K) ∈ [0, 1), β2(K) ≥ β_min > 0 (fixed, hybrid
-  and slow clocks alike), every φ ≥ 0 and e > 0, eventually in K: φ√K/(2(√3+e)) ≤ E S_K ≤ (√(3K₁)+1)φ√K (φ > 0) and
-  K/(4(√3+e)²) ≤ Var S_K ≤ C(φ)K with C free of e, so drift / diffusion of η_K S_K are Θ(1) iff η_K ∝ K^(-1/2) (`_classes`;
-  D4 lower by fibrewise Stein on the line derivative's ξ_k-slope, `AdamSdeLimit/Coord.lean`, `Step.lean`, `Efree.lean`);
-  retention (1 − λ_K)^K in (0, 1) iff λ_K ∝ 1/K (`_decay`).
+`docs/research/adam_sde_theorem.md`. `Elementwise.response_claims` names 15 of the 22 AdamSde claims and the three
+AdamSdeLimit ones (rule bridge, read by `sde.schedule`: the tie, centring, scale invariance, susceptibility and its
+bounds, linear response with its β-free forms, integrated covariance, cross covariance, Var M_K ≥ K, and the three
+e-free claims `adam_sde_limit_classes` consumes). Not read: the denominator moments / window and EMA ρ (research), EMA Λ
+(context only: the engine's window is β2 > 0), and the two general-rows e-free lemmas (consumed through their EMA
+forms). No rule changes.
+- [x] AdamSde, 22 claims: scale invariance of the law in (f/s, ε/s) (`adam_sde_scale_invariance`); zero offset at every
+  batch size for independent sign-symmetric laws, not nec. identical (`_centring`); the steps' cross covariance
+  (`_cross_covariance`); R'(0) = J (`_susceptibility`); |R(r) − Jr| ≤ (1 + 2Λ)r²/e² (`_linear_response`); J's Jensen /
+  1/e / concentration / e-free bounds (`_susceptibility_bounds`); the denominator's exact second and fourth moments
+  (`_denominator_second_moment`, `_fourth_moment`) and the union bound over a window (`_denominator_window`, sufficient
+  only); Var S_K two-sided bounds and the e-dependent identification with Var M_K (`_integrated_covariance`); Var M_K ≥
+  K (`_var_m_lower`); ρ_t² of the EMA rows (`_ema_rho`); Λ_t bounded iff β1² < β2 (`_ema_lambda`); the tie of the
+  frozen-parameter model to `Ops.adamUpdate` for constant betas (`_executed_tie`); E[1/V^p] ≤ (p/((m − 2p)c_*))^p/(p −
+  1)! from m > 2p weights ≥ c_*, any shift (`_neg_moment`), uniform for the shipped rows at t ≥ 2p + 1
+  (`_ema_neg_moment`); the Λ-free |R(r) − Jr| ≤ max((1 + 2√(2K))/e², 3/e)r² given E[1/V(s)] ≤ K on |s| ≤ 1
+  (`_linear_response_uniform`); for the shipped rows at t ≥ 3, K = 3exp(1/β_min)/β_min², uniform in t, K and β1
+  (`_ema_linear_response`); the engine reads these, so its derivation gate is β2 > 0. AdEMAMix's remainder is β-free the
+  same way (`adam_sde_mixture_linear_response`, all steps). e-free (read through `adam_sde_limit_classes`): J ≤ √(3K₁),
+  |R(r) − Jr| ≤ (K₁ + 2√(2K₃))r² on |r| ≤ 1 (`_linear_response_efree`; shipped rows, t ≥ 7:
+  `_ema_linear_response_efree`) and √Var S(0) ≤ (3K₂)^{1/4}√(Σ W²) + early term (`_integrated_covariance_efree`; shipped
+  rows: ≤ (3K₂)^{1/4}√(6K) + 8/β_min^{3/2}, `_ema_integrated_covariance_efree`).
+- [x] AdamSdeLimit (`claims/adam_sde_limit.py`), part E on the executed step (K `Ops.adamUpdate` steps at a frozen
+  parameter, iid N(0, 1) innovations, weak force r = φ/√K, eps = e s co-scaled with the noise): K ≤ Var M_K ≤ 6K for
+  every β1 (`adam_sde_limit_column_sums`); for any β1(K) ∈ [0, 1), β2(K) ≥ β_min > 0 (fixed, hybrid and slow clocks
+  alike), every φ ≥ 0 and e > 0, eventually in K: φ√K/(2(√3+e)) ≤ E S_K ≤ (√(3K₁)+1)φ√K (φ > 0) and K/(4(√3+e)²) ≤ Var
+  S_K ≤ C(φ)K with C free of e, so drift / diffusion of η_K S_K are Θ(1) iff η_K ∝ K^(-1/2) (`_classes`; D4 lower by
+  fibrewise Stein on the line derivative's ξ_k-slope, `AdamSdeLimit/Coord.lean`, `Step.lean`, `Efree.lean`); retention
+  (1 − λ_K)^K in (0, 1) iff λ_K ∝ 1/K (`_decay`). Θ only (no limit constants), large constants (K₃ ≈ 9.3·10⁴ even as
+  β_min → 1); ε ∝ s is only the "if" direction (`adam_sde_scale_invariance`), strict dependence on e is paper-only. The
+  β-clock exponents (the frozen model is indifferent to the clocks) and the moving-parameter limit are not claimed.
 - [x] PostFilter Muon, M1 on `Ops.orthogonalise` (`post_filter_muon_odd`, `_scale`, `_zero_mean`): oddness, scale
-  covariance with ε co-scaled, zero mean under a negation-invariant law.
+  covariance with ε co-scaled, zero mean under a negation-invariant law; the descent step in expectation E⟨G, Φ(G)⟩ ≥
+  (17/25) E[‖G‖²/(‖G‖+ε)] > 0 (`_descent_mean`); and, for iid N(0, v) entries, the per-entry derivative of τ ↦ E Φ(G +
+  τE_ij)_ij at 0 equals E[G_ij Φ(G)_ij]/v, so tr J = E⟨G, Φ(G)⟩/v > 0 (`_susceptibility_trace`).
 - Open (paper proofs only; the missing lemmas):
-  - Lemma N's sharper constants (Lean has the block form for every p, `adam_sde_neg_moment`); the e-free O(ρ) / O(ρ²)
-    forms and C^∞ of R;
-  - Bernstein tails for weighted χ² (sub-exponential tails, C5) and the block converse (C6), for the sharp
-    (1−β2)·log N regime;
-  - D3: the Var M_K asymptotics (K + (π²/6 + o(1))/(1−β1); v(κ) for the slow class);
-  - Muon: Mehler / Hermite chaos for Γ (positive integrated covariance), Schur for O(m)×O(n) for the isotropic J = jI
-    (Theorem I), the Gaussian heat equation in Σ for near-isotropic J (Theorem P); the 2×2 counterexample stays a rigorous
-    mpmath interval enclosure (`experiments/muon_susceptibility.py cert`), not Lean.
-
+  - the sharp (1−β2)·log N regime: Bernstein tails for weighted χ² (C5) and the block converse (C6);
+  - D3: the Var M_K asymptotics (K + (π²/6 + o(1))/(1−β1); v(κ) for the slow class) and Var M asymptotics beyond Θ(K);
+  - the moving-parameter SDE limit and the β-clock exponents; non-Gaussian innovations;
+  - Muon: J = jI by Schur for O(m)×O(n) (Theorem I), the Gaussian heat equation in Σ for near-isotropic J (Theorem P),
+    Mehler / Hermite chaos for Γ (positive integrated covariance); the 2×2 counterexample stays a rigorous mpmath
+    interval enclosure (`experiments/muon_susceptibility.py cert`), not Lean;
+  - Adafactor: the claims restated for a general scale-covariant ψ (its factored second moment and ε on g² are outside
+    the entrywise form); Adam-mini: a remainder free of the block width (a block's response to its entry's own mean
+    shifts part of V);
+  - Lemma N's sharper constants (Lean has the block form for every p, `adam_sde_neg_moment`), the e-free O(ρ) / O(ρ²)
+    forms and C^∞ of R (unused).
 ## L2 — frontier primitives (2026-10-03, branch `frontier-arch`; areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms)
 
 Every claim the new primitives and transforms read is proved, with no sorry; the axioms are only the standard

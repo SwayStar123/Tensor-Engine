@@ -118,13 +118,15 @@ class AdEMAMix(Wrapper):
         if not self.centring_claims:
             return None
         return ResponseScope(
-            proved="centring, R'(0) = J with two-sided bounds (scaled by the row sum 1 + alpha (1 - beta3^t)), the r^2 "
-                   "remainder and the integrated covariance at r = 0 within two-sided bounds, for constant f, s over "
-                   "the window",
-            gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, Var M_K = "
-                 "O(K) (D3 for the fast rows; the slow rows add at most alpha to each W_k; Var M_K >= K is proved), "
-                 "Lemma N, the sharp (1 - beta2) log N regime (C5, C6), non-Gaussian innovations. Still assumed: the "
-                 "frozen parameter and the SDE limit itself.",
+            proved="at a frozen parameter with constant f, s over the window and eps = e s co-scaled with the noise: "
+                   "centring, R'(0) = J with two-sided bounds (scaled by the row sum 1 + alpha (1 - beta3^t)), the r^2 "
+                   "remainder, Var M_K >= K and the integrated covariance at r = 0 within two-sided bounds",
+            gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, the "
+                 "Var M_K asymptotics beyond Var M_K >= K (D3 for the fast rows; the slow rows add at most alpha to "
+                 "each W_k), the sharp (1 - beta2) log N regime (C5, C6). Not derived: the horizon increment's "
+                 "exponents (adam_sde_limit_classes is Adam's rows, not the mixture's), the beta-clock exponents (no "
+                 "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the "
+                 "memory class), the moving-parameter SDE limit, non-Gaussian innovations.",
             window=ADAM_RESPONSE_SCOPE.window,
             window_why="the remainder constant is uniform in t for beta2 > 0 (adam_sde_mixture_linear_response; "
                        "the beta2 row alone sets the denominator), with no condition on beta1, beta3 or alpha",

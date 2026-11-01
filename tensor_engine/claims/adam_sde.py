@@ -3,9 +3,9 @@ for general weight rows a, c (so the bias-corrected EMA rows of any β schedule 
 centring and cross-covariance claims, which need a sign-symmetric law (task 47; `docs/research/adam_sde_theorem.md`).
 `sde.schedule` reads them through `Transform.centring_claims` / `response_claims` / `response_scope` (`Innovations`),
 for constant betas and a frozen parameter (`adam_sde_executed_tie`), with the β-free response (`neg_moment`,
-`linear_response_uniform`, `ema_linear_response`); the denominator moments, the window bound and `adam_sde_ema_rho` are
-not yet read. Lean: statements in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean`
-(helpers in `Proofs/AdamSde/`)."""
+`linear_response_uniform`, `ema_linear_response`) and the e-free claims `adam_sde_limit_classes` consumes; the
+denominator moments, the window bound, `adam_sde_ema_rho` and `ema_lambda` (context) are not read. Lean: statements
+in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean` (helpers in `Proofs/AdamSde/`)."""
 from __future__ import annotations
 
 from .core import Claim, PROBABILITY, claim_exports
@@ -18,6 +18,10 @@ IID_GAUSSIAN = """
   iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →"""
 IID_SYMMETRIC = """
   μ.map (fun y => -y) = μ → iIndepFun ξ → (∀ k, HasLaw (ξ k) μ) →"""
+# independent entries with their own symmetric laws
+INDEPENDENT_SYMMETRIC = """
+  (∀ k, Integrable (fun y => y) (μ k)) → (∀ k, (μ k).map (fun y => -y) = μ k) →
+  iIndepFun ξ → (∀ k, HasLaw (ξ k) (μ k)) →"""
 
 ADAM_SDE_SCALE_INVARIANCE = Claim(
     name="adam_sde_scale_invariance",
@@ -39,13 +43,14 @@ ADAM_SDE_CENTRING = Claim(
     used_by=("Elementwise.centring_claims and response_claims, read by sde.schedule; for stated sign-symmetric "
              "innovations (Gaussian among them), the zero offset of the fixed-memory step at every batch size, with "
              "no B vs √D condition, and the centring of the Gaussian response"),
-    statement=("For iid innovations ξ with a sign-symmetric integrable law μ (μ∘neg = μ, E|ξ| < ∞), any weight rows "
-               "a, c and e > 0, the step u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e) is integrable, odd in mean, "
-               "E u(−r) = −E u(r), and E u(0) = 0."),
+    statement=("For independent innovations ξ_k with sign-symmetric integrable laws μ_k (μ_k∘neg = μ_k, E|ξ_k| < ∞; "
+               "not nec. identical), any weight rows a, c and e > 0, the step u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) "
+               "+ e) is integrable, odd in mean, E u(−r) = −E u(r), and E u(0) = 0 (the proof flips the signs of all "
+               "coordinates, which preserves ⊗ μ_k)."),
     terms=(),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
-  Integrable (fun y => y) μ →""" + IID_SYMMETRIC + """ 0 < e →
+  (n : ℕ) (μ : Fin n → Measure ℝ) [∀ k, IsProbabilityMeasure (μ k)]
+  (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),""" + INDEPENDENT_SYMMETRIC + """ 0 < e →
   let u : ℝ → Ω → ℝ := fun r ω =>
     (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
   (∀ r, Integrable (u r)) ∧ (∀ r, ∫ ω, u (-r) ω = -∫ ω, u r ω) ∧ ∫ ω, u 0 ω = 0
@@ -84,9 +89,11 @@ ADAM_SDE_SUSCEPTIBILITY_BOUNDS = Claim(
     statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums and e > 0, "
                "J = Σ_k a_k E[ξ_k² / (√(Σ c ξ²) + e)] satisfies Σ_k a_k / (√(1 + 2 c_k) + e) ≤ J ≤ 1 / e and "
                "|J − 1/(1 + e)| ≤ √6 ρ / (e (1 + e)), ρ = √(Σ c²) (Jensen under ξ_k² dP from below, "
-               "AM-GM with E ξ⁴ = 3 and E(V − 1)² = 2ρ² for the concentration). The 1/e bound is vacuous at the "
-               "shipped e = ε/s ≲ 1e-3; the e-free bound J ≤ √(2/π) Σ_k a_k / √c_k holds when c_k = 0 ⇒ a_k = 0 "
-               "(√V ≥ √c_k |ξ_k| and E|ξ| = √(2/π))."),
+               "AM-GM with E ξ⁴ = 3 and E(V − 1)² = 2ρ² for the concentration). The 1/e bound and the concentration "
+               "bound are vacuous at the shipped e = ε/s ≲ 1e-3; the e-free bound J ≤ √(2/π) Σ_k a_k / √c_k holds "
+               "when c_k = 0 ⇒ a_k = 0 (√V ≥ √c_k |ξ_k| and E|ξ| = √(2/π)) but is uniform in t on the shipped rows "
+               "only for β1 < √β2 (adam_sde_ema_lambda). Superseded for the shipped rows by the t-uniform e-free "
+               "J ≤ √(3K₁) of adam_sde_ema_linear_response_efree."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),""" + IID_GAUSSIAN + """ 0 < e →
@@ -138,9 +145,11 @@ ADAM_SDE_INTEGRATED_COVARIANCE = Claim(
     statement=("For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 with Σ_k c_tk = 1 over a common window and "
                "e > 0, S = Σ_t u_t and M = Σ_t Σ_k a_tk ξ_k (W_k = Σ_t a_tk) satisfy Var M = Σ W², "
                "Σ_k (Σ_t a_tk / (√(1 + 2c_tk) + e))² ≤ Var S, Σ W² / (√3 + e)² ≤ Var S ≤ Σ W² / e², and "
-               "|Var S − Σ W² / (1 + e)²| ≤ 2√6 / (e² (1 + e)) Σ_k W_k Σ_t a_tk ρ_t. The 1/e² bound is vacuous at the "
-               "shipped e; the e-free bound Var S ≤ Σ_k (Σ_t a_tk / √c_tk)² holds when c_tk = 0 ⇒ a_tk = 0 "
-               "(|ξ_k| Σ_t a_tk ψ_t ≤ Σ_t a_tk / √c_tk pathwise)."),
+               "|Var S − Σ W² / (1 + e)²| ≤ 2√6 / (e² (1 + e)) Σ_k W_k Σ_t a_tk ρ_t. The 1/e² bound and the "
+               "concentration bound are vacuous at the shipped e; the e-free bound Var S ≤ Σ_k (Σ_t a_tk / √c_tk)² "
+               "holds when c_tk = 0 ⇒ a_tk = 0 (|ξ_k| Σ_t a_tk ψ_t ≤ Σ_t a_tk / √c_tk pathwise) but, on the shipped "
+               "rows, is t-uniform (so O(K)) only for β1 < √β2 (adam_sde_ema_lambda). Superseded for the shipped "
+               "rows by adam_sde_ema_integrated_covariance_efree (Var S_K = O(K) at every e)."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n K : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin K → Fin n → ℝ) (e : ℝ),""" + IID_GAUSSIAN + """ 0 < e →
@@ -230,8 +239,9 @@ ADAM_SDE_EMA_RHO = Claim(
 
 ADAM_SDE_EMA_LAMBDA = Claim(
     name="adam_sde_ema_lambda",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the β-dependent constants of the shipped rows in "
-             "linear_response (Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t when β1² < β2"),
+    used_by=("context only, no longer read: the engine's window is β2 > 0 (adam_sde_ema_linear_response), not "
+             "β1² < β2; the β-dependent constants of the shipped rows in linear_response (Λ_t² = Σ a²/c) and "
+             "susceptibility_bounds (Σ a/√c), uniform in t when β1² < β2"),
     statement=("For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 "
                "(0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)² and 1/(1 − β2), so "
                "Λ_t² ≤ β2/((1 − β2)(β2 − β1²)) for every t when β1² < β2, and Λ_t² ≥ (1 − β1)² (t + 1) when "
@@ -304,16 +314,17 @@ ADAM_SDE_NEG_MOMENT = Claim(
 
 ADAM_SDE_EMA_NEG_MOMENT = Claim(
     name="adam_sde_ema_neg_moment",
-    used_by=("not yet consumed by the engine; the denominator moments (p = 1, 2, 3) of the e-free remainder, "
-             "susceptibility and integrated covariance of the shipped rows"),
+    used_by=("Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it at "
+             "p = 1, 2, 3 (the denominator moments of the e-free remainder, susceptibility and integrated "
+             "covariance of the shipped rows)"),
     statement=("For the shipped bias-corrected β2 rows (as in adam_sde_executed_tie, β2 = β2(K) ∈ [β_min, 1) for each "
                "window of K steps, β_min > 0), iid N(0, 1) innovations ξ_1, ξ_2, …, p ≥ 1 and every step t + 1 ≥ 2p + 1 "
-               "and shift s: E[1/V_t(s)^p] ≤ K_p = (p (2p + 1) e^{1/β_min}/β_min^{2p})^p/(p − 1)!, uniform in t, K and "
-               "β2 (adam_sde_neg_moment on the j + 2p newest weights, j = min(t + 1 − 2p, ⌊1/(1 − β2)⌋), all "
+               "and shift s: E[1/V_t(s)^p] ≤ K_p = (p (2p + 1) exp(1/β_min)/β_min^{2p})^p/(p − 1)!, uniform in t, "
+               "K and β2 (adam_sde_neg_moment on the j + 2p newest weights, j = min(t + 1 − 2p, ⌊1/(1 − β2)⌋), all "
                "≥ (1 − β2) β2^{j+2p−1}/(1 − β2^{t+1}); (1 − β2^{t+1})/(j (1 − β2)) ≤ (2p + 1)/β2 and "
-               "β2^j ≥ e^{−1/β2}). K_1 = 3 e^{1/β_min}/β_min² (adam_sde_ema_linear_response's K_V); as "
-               "β_min → 1, K_p → (p (2p + 1) e)^p/(p − 1)!. Loose by a constant factor; it blows up as β_min → 0, like "
-               "the paper's Lemma N."),
+               "β2^j ≥ exp(−1/β2)). K_1 = 3 exp(1/β_min)/β_min² (adam_sde_ema_linear_response's K_V); as "
+               "β_min → 1, K_p → (p (2p + 1) exp(1))^p/(p − 1)!. Loose by a constant factor; it blows up as β_min → 0, "
+               "like the paper's Lemma N."),
     terms=(),
     lean_identity=PROBABILITY + """
   (ξ : ℕ → Ω → ℝ) (b2 : ℕ → ℝ) (bmin : ℝ) (p : ℕ),
@@ -352,16 +363,17 @@ ADAM_SDE_LINEAR_RESPONSE_UNIFORM = Claim(
 
 ADAM_SDE_EMA_LINEAR_RESPONSE = Claim(
     name="adam_sde_ema_linear_response",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the remainder of Adam's response for steps t ≥ 3, "
-             "uniform in t, K and β1 for every β2 ≥ β_min > 0 (steps 1, 2: adam_sde_limit_classes), so the response "
-             "claims need no window beyond β2 > 0"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; the e-dependent remainder (1/e²) of Adam's response "
+             "for steps t + 1 ≥ 3, uniform in t, K and β1 for every β2 ≥ β_min > 0, so the response claims need no "
+             "window beyond β2 > 0 (steps 1, 2: adam_sde_linear_response with Λ² ≤ 2/β2, the lemma lambda_sq_early). "
+             "adam_sde_limit_classes uses the e-free form instead (adam_sde_ema_linear_response_efree)"),
     statement=("For the shipped bias-corrected rows (as in adam_sde_executed_tie) at step t + 1 ≥ 3 of a window of K "
                "steps, iid N(0, 1) innovations ξ_1, ξ_2, …, any β1 ∈ [0, 1), β2 ∈ [β_min, 1) with β_min > 0 and "
-               "e > 0: E[1/V(r)] ≤ K_V = 3 e^{1/β_min}/β_min² for every r (adam_sde_neg_moment on the j + 2 newest "
+               "e > 0: E[1/V(r)] ≤ K_V = 3 exp(1/β_min)/β_min² for every r (adam_sde_neg_moment on the j + 2 newest "
                "weights, j = min(t − 1, ⌊1/(1 − β2)⌋)), and |E u(r) − J r| ≤ max((1 + 2√(2K_V))/e², 3/e) r² for "
-               "every r: uniform in t, K and β1, and bounded as β2 → 1 (K_V → 3e), unlike Λ_t "
-               "(adam_sde_ema_lambda). K_V blows up as β_min → 0 (the paper's Lemma N has β2^{-3}); steps 1, 2 "
-               "are not covered."),
+               "every r: uniform in t, K and β1, with K_V depending on β_min only (K_V → 3 exp(1) as β_min → 1, so no "
+               "growth as β2 → 1), unlike Λ_t (adam_sde_ema_lambda). K_V blows up as β_min → 0 (the paper's Lemma N "
+               "has β2^{-3}); steps 1, 2 are not covered (adam_sde_linear_response with Λ² ≤ 2/β2 gives them)."),
     terms=(),
     lean_identity=PROBABILITY + """
   (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 bmin e : ℝ) (t : Fin K),
@@ -381,8 +393,8 @@ ADAM_SDE_EMA_LINEAR_RESPONSE = Claim(
 
 ADAM_SDE_LINEAR_RESPONSE_EFREE = Claim(
     name="adam_sde_linear_response_efree",
-    used_by=("not yet consumed by the engine; the e-free drift constants (J and the remainder) behind "
-             "adam_sde_ema_linear_response_efree"),
+    used_by=("the general-rows form of adam_sde_ema_linear_response_efree (J and the remainder without a power "
+             "of e), consumed through it by adam_sde_limit_classes"),
     statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and "
                "E[1/V(s)] ≤ K₁, E[1/V(s)³] ≤ K₃ (integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1: J ≤ √(3K₁) and "
                "|E u(r) − J r| ≤ (K₁ + 2√(2K₃)) r² for |r| ≤ 1, with no power of e. J: x_k² ψ ≤ x_k²/√V and AM–GM "
@@ -407,14 +419,14 @@ ADAM_SDE_LINEAR_RESPONSE_EFREE = Claim(
 
 ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE = Claim(
     name="adam_sde_ema_linear_response_efree",
-    used_by=("not yet consumed by the engine; the e-free drift constants of the shipped rows (the e-free form of "
-             "adam_sde_ema_linear_response, for adam_sde_limit_classes' drift at the shipped e = ε/s)"),
+    used_by=("Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it "
+             "(the e-free form of adam_sde_ema_linear_response: its drift at the shipped e = ε/s)"),
     statement=("For the shipped bias-corrected rows (as in adam_sde_executed_tie; β1 = β1(K) ∈ [0, 1), "
                "β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations and e > 0: "
                "J_t ≤ √(3K₁) at every step t + 1 ≥ 3 and |E u_t(r) − J_t r| ≤ (K₁ + 2√(2K₃)) r² for |r| ≤ 1 at every "
-               "step t + 1 ≥ 7, with K₁ = 3e^{1/β_min}/β_min² and K₃ = (21 e^{1/β_min}/β_min⁶)³/2 "
+               "step t + 1 ≥ 7, with K₁ = 3 exp(1/β_min)/β_min² and K₃ = (21 exp(1/β_min)/β_min⁶)³/2 "
                "(adam_sde_ema_neg_moment at p = 1, 3 in adam_sde_linear_response_efree): uniform in t, K, the betas "
-               "and e. The constants are large (K₃ ≈ 9.4·10⁴ as β_min → 1, from the loose block bound) but O(1), "
+               "and e. The constants are large (K₃ ≈ 9.3·10⁴ as β_min → 1, from the loose block bound) but O(1), "
                "against the 1/e² of adam_sde_ema_linear_response; steps 1–6 keep the e-dependent remainder."),
     terms=(),
     lean_identity=PROBABILITY + """
@@ -439,8 +451,8 @@ ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE = Claim(
 
 ADAM_SDE_INTEGRATED_COVARIANCE_EFREE = Claim(
     name="adam_sde_integrated_covariance_efree",
-    used_by=("not yet consumed by the engine; the e-free diffusion upper bound behind "
-             "adam_sde_ema_integrated_covariance_efree"),
+    used_by=("the general-rows form of adam_sde_ema_integrated_covariance_efree (the diffusion upper bound without "
+             "a power of e), consumed through it by adam_sde_limit_classes"),
     statement=("For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 over a common window with c_tk = 0 ⇒ a_tk = 0, "
                "e > 0, and E[1/V_t²] ≤ K₂ (integrable, V_t = Σ_k c_tk ξ_k²) for the rows t ≥ t₀: at r = 0, "
                "√Var S ≤ (3K₂)^{1/4} √(Σ_k W_k²) + √(Σ_k (Σ_{t < t₀} a_tk/√c_tk)²), with no power of e. "
@@ -463,11 +475,11 @@ ADAM_SDE_INTEGRATED_COVARIANCE_EFREE = Claim(
 
 ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE = Claim(
     name="adam_sde_ema_integrated_covariance_efree",
-    used_by=("not yet consumed by the engine; the e-free diffusion upper bound of the shipped rows at r = 0 (the "
-             "e-free form of adam_sde_integrated_covariance's Var S ≤ Var M/e², for adam_sde_limit_classes)"),
+    used_by=("Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it "
+             "(the e-free form of adam_sde_integrated_covariance's Var S ≤ Var M/e², at r = 0)"),
     statement=("For the shipped bias-corrected rows (β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1), β_min > 0), "
                "iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: "
-               "√Var S_K ≤ (3K₂)^{1/4} √(6K) + 8/β_min^{3/2}, K₂ = (10 e^{1/β_min}/β_min⁴)² "
+               "√Var S_K ≤ (3K₂)^{1/4} √(6K) + 8/β_min^{3/2}, K₂ = (10 exp(1/β_min)/β_min⁴)² "
                "(adam_sde_integrated_covariance_efree with t₀ = 4, adam_sde_ema_neg_moment at p = 2, "
                "Σ_k W_k² ≤ 6K from adam_sde_limit_column_sums; steps 1–4 have weights ≥ β2³/4, so their "
                "term is ≤ 4 · 2/β_min^{3/2}). Uniform in K, the betas and e: Var S_K = O(K) at the shipped e."),

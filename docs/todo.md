@@ -944,14 +944,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       final-loss qualification; generic schedules report trajectory matching only. Then run GPU arm D and merge GPU arm N with the
       P2.16 wd-transfer sweep; both require a JUPITER Slurm bundle.
     - **SDE limit for transforms that normalise after the momentum filter.** Done (task 47, `docs/done.md`): Adam's
-      denominator concentration with its β regime, susceptibility and covariance-kernel bounds, the executed tie, and
-      Muon's M1 with the counterexample. Open: (a) the moving-parameter SDE limit (the proofs freeze the parameter): diffusion for
-      κ<1, integrated-OU endpoint at κ=1, homogenisation corrector;
-      (b) in Lean, D3 / D4, Lemma N's p = 2 and C5-C6 (`docs/formalization.md`); (c) fixed-memory Muon stays underived: its
+      frozen-parameter horizon increment (Lean, every memory class), the executed tie, and Muon's M1 with the
+      counterexample. Open: (a) the moving-parameter SDE limit (the proofs freeze the parameter), and the β-clock
+      exponents (the frozen model is indifferent to the clocks): diffusion for κ<1, integrated-OU endpoint at κ=1,
+      homogenisation corrector;
+      (b) in Lean, D3 and C5-C6 (`docs/formalization.md`); (c) fixed-memory Muon stays underived: its
       susceptibility is positive only under a spectral condition (near-isotropic, paper-only) and fails at condition
-      number ≈ 1e4 in a 2x2 family; (d) the engine's innovations input (`TrainingScale.innovations`) is opt-in, and
-      validated response declarations are not yet consumed by the joint lr / beta rule with an executed-path
-      regression.
+      number ≈ 1e4 in a 2x2 family; (d) validated response declarations are not yet consumed by the joint lr / beta
+      rule with an executed-path regression (the default Gaussian `TrainingScale.innovations` derive Adam's).
 
 12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
     change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a cloud pool task. Lean incremental

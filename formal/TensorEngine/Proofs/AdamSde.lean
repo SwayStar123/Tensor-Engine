@@ -35,7 +35,7 @@ theorem adam_sde_centring_identity_holds : adam_sde_centring_identity := by
   intro Ω _ _ n μ _ ξ a c e h1 hs hind hlaw he u
   have hmeas : ∀ r, Measurable fun x : Fin n → ℝ => upd a c e (fun k => r + x k) := fun r =>
     (measurable_upd a c e).comp (by fun_prop)
-  have hint : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => r + x k) ∂Measure.pi fun _ : Fin n => μ := fun r =>
+  have hint : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => r + x k) ∂Measure.pi μ := fun r =>
     integral_vec hind hlaw (hmeas r)
   have hodd : ∀ r, ∫ ω, u (-r) ω = -∫ ω, u r ω := fun r => by
     rw [hint, hint, ← integral_flip hs (fun _ => True), ← integral_neg]
@@ -47,7 +47,7 @@ theorem adam_sde_centring_identity_holds : adam_sde_centring_identity := by
       exact Finset.sum_congr rfl fun k _ => by ring
     · congr 2
       exact Finset.sum_congr rfl fun k _ => by ring
-  refine ⟨fun r => integrable_vec hind hlaw (integrable_upd_shift h1 a c he r), hodd, ?_⟩
+  refine ⟨fun r => integrable_vec hind hlaw (integrable_upd_shift_pi h1 a c he r), hodd, ?_⟩
   have h := hodd 0
   rw [neg_zero] at h
   linarith
@@ -136,8 +136,8 @@ lemma susceptibility_eq_stepD {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasu
 theorem adam_sde_linear_response_identity_holds : adam_sde_linear_response_identity := by
   intro Ω _ _ n ξ a c e hind hlaw he hc0 hac ha hc u J r
   have hR : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => x k + r) ∂γ n := integral_step_vec hind hlaw a c e
-  have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e
-    (by simpa using integrable_pow_gauss 1) gauss_symm hind hlaw he).2.2
+  have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n (fun _ => N1) ξ a c e
+    (fun _ => by simpa using integrable_pow_gauss 1) (fun _ => gauss_symm) hind hlaw he).2.2
   have hJ : J = ∫ x, stepD a c e (fun k => x k + 0) ∂γ n := susceptibility_eq_stepD hind hlaw he hc0 hac ha hc
   have h := response_bound he hc0 hac ha hc 0 r
   rw [← hR 0, hu0, ← hJ] at h
@@ -322,8 +322,8 @@ theorem adam_sde_neg_moment_identity_holds : adam_sde_neg_moment_identity := by
 theorem adam_sde_linear_response_uniform_identity_holds : adam_sde_linear_response_uniform_identity := by
   intro Ω _ _ n ξ a c e K hind hlaw he ha0 hc0 hac ha hc hK hV u J r
   have hR : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => x k + r) ∂γ n := integral_step_vec hind hlaw a c e
-  have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e
-    (by simpa using integrable_pow_gauss 1) gauss_symm hind hlaw he).2.2
+  have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n (fun _ => N1) ξ a c e
+    (fun _ => by simpa using integrable_pow_gauss 1) (fun _ => gauss_symm) hind hlaw he).2.2
   have hJ : J = ∫ x, stepD a c e (fun k => x k + 0) ∂γ n := susceptibility_eq_stepD hind hlaw he hc0 hac ha hc
   have hVc : NegMomentLine c 1 K := fun s hs => by
     have hF : Measurable fun x : Fin n → ℝ => 1 / ∑ k, c k * (s + x k) ^ 2 := by fun_prop
@@ -431,8 +431,8 @@ theorem adam_sde_linear_response_efree_identity_holds : adam_sde_linear_response
     simp only [zero_add] at hi hle
     exact suscept_le_efree hind hlaw he ha0 hc0 hac ha hK₁ hi hle
   · have hR : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => x k + r) ∂γ n := integral_step_vec hind hlaw a c e
-    have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e
-      (by simpa using integrable_pow_gauss 1) gauss_symm hind hlaw he).2.2
+    have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n (fun _ => N1) ξ a c e
+      (fun _ => by simpa using integrable_pow_gauss 1) (fun _ => gauss_symm) hind hlaw he).2.2
     have hJ : J = ∫ x, stepD a c e (fun k => x k + 0) ∂γ n := susceptibility_eq_stepD hind hlaw he hc0 hac ha hc
     have h := response_efree he hc0 hac ha0 ha hc hK₁.le hK₃ h₁ h₃ hr
     rwa [← hR 0, hu0, ← hJ, ← hR r, sub_zero, mul_comm r] at h

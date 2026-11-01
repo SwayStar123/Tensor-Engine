@@ -50,14 +50,14 @@ def adam_sde_scaled_linear_response_identity : Prop :=
     ∀ r, |(∫ ω, u r ω) - J * r| ≤ (∑ k, a k + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * r ^ 2
 
 /-- For K rows over n innovations with sums A_t = Σ_k a_tk: Σ_k W_k = Σ_t A_t (W_k = Σ_t a_tk), so (Σ_t A_t)² ≤ n Σ_k W_k² by Cauchy–Schwarz, and K² ≤ n Σ_k W_k² when every A_t ≥ 1.
-    Used by: AdEMAMix.response_claims, read by sde.schedule; Var M_K ≥ K for rows summing to at least 1 (AdEMAMix), and (Σ_t A_t)² / n for any row sums A_t (AdamW's decay weights).
+    Used by: AdEMAMix.response_claims, read by sde.schedule; Var M_K ≥ K for rows summing to at least 1 (AdEMAMix), and (Σ_t A_t)² / n for any row sums A_t (the general form: AdamW's decay weights would be a case, read by no transform).
     Read by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scaled_var_m_lower_identity : Prop :=
   ∀ (n K : ℕ) (a : Fin K → Fin n → ℝ),
     ∑ k, ∑ t, a t k = ∑ t, ∑ k, a t k ∧ (∑ t, ∑ k, a t k) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2 ∧
       ((∀ t, 1 ≤ ∑ k, a t k) → (K : ℝ) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2)
 
-/-- For AdEMAMix's rows at any step t + 1 (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, iid N(0, 1) innovations): |E u(r) − J r| ≤ (1 + α) L r² for every r, with L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/β_min))/e²), K_V = 3 e^{1/β_min}/β_min². For t + 1 ≥ 3 this is adam_sde_ema_linear_response's E[1/V] ≤ K_V (the β2 row only) in adam_sde_linear_response_uniform for the unit-sum row a/A, times A = 1 + α (1 − β3^(t+1)) ≤ 1 + α; at steps 1, 2 adam_sde_scaled_linear_response with Λ ≤ (1 + α) √(2/β2) (Minkowski over the fast and slow rows; their β2 weights are ≥ β2/2). No window: the β1² < β2 and β3² < β2 of Λ_t (adam_sde_ema_lambda) are not needed.
+/-- For AdEMAMix's rows at any step t + 1 (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, iid N(0, 1) innovations): |E u(r) − J r| ≤ (1 + α) L r² for every r, with L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/β_min))/e²), K_V = 3 exp(1/β_min)/β_min². For t + 1 ≥ 3 this is adam_sde_ema_linear_response's E[1/V] ≤ K_V (the β2 row only) in adam_sde_linear_response_uniform for the unit-sum row a/A, times A = 1 + α (1 − β3^(t+1)) ≤ 1 + α; at steps 1, 2 adam_sde_scaled_linear_response with Λ ≤ (1 + α) √(2/β2) (Minkowski over the fast and slow rows; their β2 weights are ≥ β2/2). No window: the β1² < β2 and β3² < β2 of Λ_t (adam_sde_ema_lambda) are not needed.
     Used by: AdEMAMix.response_claims, read by sde.schedule; the remainder of AdEMAMix's response, uniform in t, K, β1, β3 and α (β2 ≥ β_min > 0): the β2 row alone sets the denominator.
     Read by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_mixture_linear_response_identity : Prop :=

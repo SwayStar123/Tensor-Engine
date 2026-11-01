@@ -194,8 +194,7 @@ def test_memory_clocks_and_hybrid_all_regimes():
 
 
 def _clock_data(base, memory, clocks):
-    return TransformRuleData(base, memory, base.output_homogeneity, base.damping_homogeneity, True,
-                             base.stationary_response_degree, True, clocks)
+    return transform_rule_data(base, memory_class=memory, memory_clocks=clocks)
 
 
 def test_declared_clocks_pass_through_and_lr_matches_declared_response():
@@ -519,9 +518,13 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
         assert claim.name in response.statement
     scope = FIXED_ADAM.response_scope
     assert scope.proved in response.statement and scope.gaps in response.statement
-    assert "frozen parameter and the SDE limit itself" in response.statement
-    assert "Paper proofs only" in response.statement
-    assert "Var M_K asymptotics" in response.statement and "Lemma N" in response.statement
+    for hypothesis in ("frozen parameter", "weak force", "co-scaled", "eventually in K", "Theta only"):
+        assert hypothesis in scope.proved, hypothesis
+    assert "Paper proofs only" in response.statement and "(C5" in response.statement
+    assert "Var M_K asymptotics" in response.statement and "Lemma N" not in response.statement
+    for gap in ("beta-clock exponents", "frozen model is indifferent to the clocks", "moving-parameter SDE limit",
+                "non-Gaussian innovations"):
+        assert gap in scope.gaps, gap
     window = "uniform over the window when beta2 > 0 (betas not given, so not checked)"
     assert window in response.statement.lower()
     assert scope.window_why in response.statement and "adam_sde_ema_linear_response" in scope.window_why
@@ -532,12 +535,33 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
 @pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
 def test_the_offset_read_states_only_sign_symmetry(scale, exposure, law):
     result = schedule(FIXED_ADAM, with_innovations(scale, law), exposure=exposure)
-    offset = next(item for item in result.assumes if item.name == "iid sign-symmetric innovations")
+    offset = next(item for item in result.assumes if item.name == "independent sign-symmetric innovations")
     assert "gaussian" not in offset.statement.lower()
     assert "adam_sde_centring" in offset.statement and "adam_sde_executed_tie" in offset.statement
     assert "constant betas" in offset.statement
     assert "E|xi| < infinity" in offset.statement
     assert result.offset_certificate_status.value == "passed"
+
+
+UNDETERMINED_FIXED_SCALES = [
+    TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                  mean_noise_ratio=0.25),
+    TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=2),      # strong force
+]
+
+
+@pytest.mark.parametrize("scale", UNDETERMINED_FIXED_SCALES)
+def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scale):
+    result = schedule(FIXED_ADAM, scale)
+    stated_only = schedule(FIXED_ADAM, with_innovations(scale, None))
+    assert isinstance(result.lr, Undetermined) and result.lr.reason == NO_JOINT_DRIFT_DIFFUSION_SCALING
+    assert exponents(result) == exponents(stated_only)
+    assert result.response_source == "transform_declared"
+    assert not assumption(result, "iid Gaussian innovations, frozen parameter")
+    assert CENTRED_RESPONSE_LAW in result.assumes
+    (stays,) = assumption(result, "Gaussian response not derived")
+    assert "violate 2 * mean_response - integrated_covariance = batch/tokens" in stays.statement
+    assert "proved weak-force class does not apply" in stays.statement
 
 
 GAUSSIAN_SCALE = ranged(Mono.of(tokens="-1/2"))
@@ -603,7 +627,7 @@ def test_block_second_moments_get_the_exact_offset_but_a_stated_response(moment,
     assert result.response_source == stated.response_source == "transform_declared"
     assert CENTRED_RESPONSE_LAW in result.assumes and CENTRED_RESPONSE_SUSCEPTIBILITY in result.assumes
     assert exponents(result) == exponents(stated)
-    offset = assumption(result, "iid sign-symmetric innovations")[0].statement
+    offset = assumption(result, "independent sign-symmetric innovations")[0].statement
     assert "across steps and across the entries the step's second moment pools" in offset
     assert not assumption(result, "iid Gaussian innovations, frozen parameter")
     assert not assumption(result, "Gaussian response not derived")     # it has no response claims to leave unused
@@ -633,14 +657,48 @@ def test_a_user_stated_centred_response_stays_stated_under_the_default_law():
     assert "centred" in assumption(result, "Gaussian response not derived")[0].statement
 
 
-@pytest.mark.parametrize("law", [None, *Innovations])
+@pytest.mark.parametrize("law", [None, Innovations.SIGN_SYMMETRIC])
 @pytest.mark.parametrize("memory", ["slow", "hybrid"])
-def test_innovations_leave_slow_and_hybrid_memory_untouched_and_unstated(memory, law):
+def test_slow_and_hybrid_memory_cite_the_frozen_response_claims_only_under_gaussian_innovations(memory, law):
     transform = Elementwise(memory_class=memory)
     scale = ranged(Mono.of(tokens="-1/2"))
     none = schedule(transform, with_innovations(scale, None), betas=(0.9, 0.99))
     assert schedule(transform, with_innovations(scale, law), betas=(0.9, 0.99)) == none
-    assert schedule(transform, scale, betas=(0.9, 0.99)) == none
+    assert not assumption(none, "iid Gaussian innovations, frozen parameter")
+    gaussian = schedule(transform, scale, betas=(0.9, 0.99))
+    assert gaussian == schedule(transform, with_innovations(scale, Innovations.GAUSSIAN), betas=(0.9, 0.99))
+    assert exponents(gaussian) == exponents(none)
+    assert gaussian.response_source == none.response_source
+    (cited,) = assumption(gaussian, "iid Gaussian innovations, frozen parameter")
+    assert gaussian.assumes == none.assumes + (cited,)
+    stated_limit = "slow-memory OU limit" if memory == "slow" else "hybrid two-moment limit"
+    assert assumption(gaussian, stated_limit)
+    for claim in transform.response_claims:
+        assert claim.name in cited.statement
+    assert "adam_sde_limit_classes" in cited.statement
+    scope = transform.response_scope
+    assert scope.proved in cited.statement and scope.gaps in cited.statement
+    assert f"The {memory}-memory limit stated above" in cited.statement and "stays assumed" in cited.statement
+    assert "checked at betas (0.9, 0.99)" in cited.statement
+
+
+@pytest.mark.parametrize("memory", ["slow", "hybrid"])
+def test_slow_and_hybrid_memory_keep_their_limit_assumptions_without_claims_to_cite(memory):
+    for transform in (Elementwise(memory_class=memory, power=2), Elementwise(memory_class=memory, moment="block")):
+        assert not transform.response_claims
+        none = schedule(transform, with_innovations(ranged(Mono.of(tokens="-1/2")), None), betas=(0.9, 0.99))
+        assert schedule(transform, ranged(Mono.of(tokens="-1/2")), betas=(0.9, 0.99)) == none
+
+
+@pytest.mark.parametrize("memory,betas", [("slow", (0.9, 0.0)), ("hybrid", (0.9, 0.0))])
+def test_slow_and_hybrid_memory_cite_the_claims_only_inside_their_window(memory, betas):
+    transform = Elementwise(memory_class=memory)
+    scale = ranged(Mono.of(tokens="-1/2"))
+    result = schedule(transform, scale, betas=betas)
+    assert not assumption(result, "iid Gaussian innovations, frozen parameter")
+    assert result == schedule(transform, with_innovations(scale, None), betas=betas)
+    eps = ranged(Mono.of(tokens="-1/2"), epsilon_response="fixed_dominant")
+    assert not assumption(schedule(transform, eps, betas=(0.9, 0.99)), "iid Gaussian innovations, frozen parameter")
 
 
 def test_a_declared_response_wins_over_the_default_law_and_says_so():
@@ -660,9 +718,11 @@ def test_the_innovation_claims_are_transform_data_of_per_entry_adam_only():
     assert [claim.name for claim in FIXED_ADAM.centring_claims] == ["adam_sde_executed_tie", "adam_sde_centring"]
     assert {"adam_sde_susceptibility", "adam_sde_linear_response", "adam_sde_susceptibility_bounds",
             "adam_sde_integrated_covariance", "adam_sde_cross_covariance", "adam_sde_scale_invariance",
-            "adam_sde_ema_lambda", "adam_sde_var_m_lower", "adam_sde_neg_moment", "adam_sde_linear_response_uniform",
-            "adam_sde_ema_linear_response", "adam_sde_limit_column_sums", "adam_sde_limit_classes",
+            "adam_sde_var_m_lower", "adam_sde_neg_moment", "adam_sde_linear_response_uniform",
+            "adam_sde_ema_linear_response", "adam_sde_ema_neg_moment", "adam_sde_ema_linear_response_efree",
+            "adam_sde_ema_integrated_covariance_efree", "adam_sde_limit_column_sums", "adam_sde_limit_classes",
             "adam_sde_limit_decay"} <= {claim.name for claim in FIXED_ADAM.response_claims}
+    assert "adam_sde_ema_lambda" not in {claim.name for claim in FIXED_ADAM.response_claims}      # context only
     assert set(FIXED_ADAM.centring_claims) <= set(FIXED_ADAM.response_claims)
     assert FIXED_ADAM.response_scope.window_holds((0.9, 0.99)) and FIXED_ADAM.response_scope.window_holds((0.9, 0.7))
     assert not FIXED_ADAM.response_scope.window_holds((0.9, 0.0))

@@ -1,7 +1,8 @@
 """The AdamSde claims for Adam-family steps whose numerator rows do not sum to 1 (task 47): AdEMAMix's step is Adam's at
 the same second moment with the slow EMA added to the numerator, rows a = a_fast + α a_slow with Σ a = 1 + α (1 − β3^t);
-AdamW's decay weights the steps of a window by (1 − η λ)^(K − t). The unit-sum claims of `adam_sde` rescale (J, the
-remainder and Var M scale with Σ a); `AdEMAMix.response_claims` reads them, `sde.schedule` through it. Lean:
+AdamW's decay would weight the steps of a window by (1 − η λ)^(K − t) (no transform reads that case). The unit-sum
+claims of `adam_sde` rescale (J, the remainder and Var M scale with Σ a); `AdEMAMix.response_claims` reads them,
+`sde.schedule` through it. Lean:
 statements in `Generated/AdamSdeVariants.lean`, proofs in `Proofs/AdamSdeVariants.lean`."""
 from __future__ import annotations
 
@@ -80,7 +81,8 @@ ADAM_SDE_SCALED_LINEAR_RESPONSE = Claim(
 ADAM_SDE_SCALED_VAR_M_LOWER = Claim(
     name="adam_sde_scaled_var_m_lower",
     used_by=("AdEMAMix.response_claims, read by sde.schedule; Var M_K ≥ K for rows summing to at least 1 "
-             "(AdEMAMix), and (Σ_t A_t)² / n for any row sums A_t (AdamW's decay weights)"),
+             "(AdEMAMix), and (Σ_t A_t)² / n for any row sums A_t (the general form: AdamW's decay weights would be "
+             "a case, read by no transform)"),
     statement=("For K rows over n innovations with sums A_t = Σ_k a_tk: Σ_k W_k = Σ_t A_t (W_k = Σ_t a_tk), so "
                "(Σ_t A_t)² ≤ n Σ_k W_k² by Cauchy–Schwarz, and K² ≤ n Σ_k W_k² when every A_t ≥ 1."),
     terms=(),
@@ -97,7 +99,7 @@ ADAM_SDE_MIXTURE_LINEAR_RESPONSE = Claim(
              "K, β1, β3 and α (β2 ≥ β_min > 0): the β2 row alone sets the denominator"),
     statement=("For AdEMAMix's rows at any step t + 1 (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, "
                "iid N(0, 1) innovations): |E u(r) − J r| ≤ (1 + α) L r² for every r, with "
-               "L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/β_min))/e²), K_V = 3 e^{1/β_min}/β_min². For t + 1 ≥ 3 "
+               "L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/β_min))/e²), K_V = 3 exp(1/β_min)/β_min². For t + 1 ≥ 3 "
                "this is adam_sde_ema_linear_response's E[1/V] ≤ K_V (the β2 row only) in "
                "adam_sde_linear_response_uniform for the unit-sum row a/A, times A = 1 + α (1 − β3^(t+1)) ≤ 1 + α; "
                "at steps 1, 2 adam_sde_scaled_linear_response with Λ ≤ (1 + α) √(2/β2) (Minkowski over the fast and "
