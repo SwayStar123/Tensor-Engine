@@ -1,0 +1,77 @@
+/- The ideal NormAdam program of a pair (Fs, Gs) at width n, frozen (as `AdamMlp.IdealProg`): its inputs read the
+   limit moments m* in place of its own (`GenX.phiFrozen`), so it is moment-free and obeys the master theorem with
+   no rank hypothesis, with the limit rows of the moment program (`uStar`, `zStar`). Its rows and events (`idA`,
+   `idZ`), its inputs in terms of the row functions (`xin_ideal`), the stored limit moments μ*_t, f*_t, τ*_t as
+   expectations over the limit rows (`mStar_psi`), and the law of large numbers for vectors of ideal row quantities
+   (`ideal_rows_lln`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import TensorEngine.Proofs.NormAdam.Consistent
+import TensorEngine.Proofs.Programs.Adam.IdealProg
+
+open MeasureTheory Finset
+
+set_option linter.deprecated false
+
+noncomputable section
+
+namespace TensorEngine.Programs.NormAdamExec
+
+open GenX Limits Stab InProb AdamMlp
+
+section Prog
+
+variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
+
+/-- The frozen inputs: the moments replaced by their limits m*. -/
+abbrev idPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ :=
+  GenX.phiFrozen (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T)
+
+abbrev idX : InMap := xM (fun _ => 1) (idPhi c T Fs Gs) (idealPsi c Fs Gs)
+
+/-- Its G-vars, rows and events (the events read m*). -/
+abbrev idG : Fin n → Fin (K T) → ℝ := GenX.gvarsT (aMat T) aTr (idX c T Fs Gs) n (K T) Ws
+abbrev idA (i : Fin n) : ℕ → ℝ := eg (idG c T Fs Gs Ws i)
+abbrev idZ (i : Fin n) : ℕ → ℝ := idealZ c Fs Gs (idA c T Fs Gs Ws i) (mStar c T Fs Gs)
+
+lemma xin_ideal {k : ℕ} (hk : k < K T) (j : Fin n) :
+    GenX.xin (idX c T Fs Gs) (GenX.gvarsT (aMat T) aTr (idX c T Fs Gs) n k Ws) k j
+      = phiRow c k (idA c T Fs Gs Ws j) (idZ c T Fs Gs Ws j) :=
+  (xin_frozen_rowPhi (aMat T) aTr (fun _ => 1) (idealPsi c Fs Gs) (phiRow c) (idealZ c Fs Gs) hk (fun _ _ => rfl)
+    (fun _ _ _ _ hu hm => phiRow_congr k _ _ _ _ hu fun e _ => idealZ_congr Fs Gs _ _ _ _ e
+      (fun b _ => hu b (by omega)) fun b _ => hm b (by omega)) Ws j).trans (one_mul _)
+
+end Prog
+
+/-! ### The limit moments and the LLN for ideal rows -/
+
+section LLN
+
+variable {c : Cfg} (hc : Reg c) (T : ℕ) {Fs Gs : OuterFns} (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs)
+include hc hF hG
+
+/-- The stored limit moment of instruction k is the expectation of its moment summand over the limit rows. -/
+lemma mStar_psi {k : ℕ} (hk : k < K T) :
+    mStar c T Fs Gs k = ∫ ξ, psiRow c k (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) ∂(stdPi (K T)) := by
+  have h := GenX.momStar_full (aMat T) aTr (fun _ => 1) hk
+    (GenX.measurable_psi_zG _ _ _ (jointPL_idealPhi hc hF hG) (jointPL_idealPsi hc hF hG) _ _)
+  rw [← GenX.pg_star4_eq _ _ _ _ _ hk] at h
+  refine h.trans (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
+  have hu : ∀ b < k, eg (fun c' : Fin k => GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T)
+      (thStar c T Fs Gs) ξ (Fin.castLE hk.le c')) b = uStar c T Fs Gs ξ b := fun b hb => eg_castLE' hk.le _ hb
+  have hm := fun b (hb : b < k) => GenX.eg_momStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hk.le hb
+  exact psiRow_congr k _ _ _ _ hu fun e he =>
+    idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))
+
+/-- **LLN for vectors of ideal row quantities**: for row functionals q_d that are pseudo-Lipschitz through the
+    events and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i)) → E f(q(limit row)). No rank hypothesis: the frozen
+    program is moment-free. -/
+theorem ideal_rows_lln {D : ℕ} (q : Fin D → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : ∀ d, GenPL (q d))
+    (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ} (hf : PseudoLipschitz f Lf pf) :
+    ToConst (M := K T + 1) (fun n Ws => (∑ i, f (fun d => q d (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))) / n)
+      (∫ ξ, f (fun d => q d (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)) ∂(stdPi (K T))) :=
+  GenX.frozen_rows_lln (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG) (jointPL_idealPsi hc hF hG)
+    (fun u => idealZ c Fs Gs u (mStar c T Fs Gs)) (fun _ hU => plx_idealZ hc hF hG hU fun _ => plx_const _) q hq f hf
+
+end LLN
+
+end TensorEngine.Programs.NormAdamExec

@@ -14,7 +14,7 @@ namespace TensorEngine.Programs.GenX.MuonBatch
 
 section Cols
 
-variable (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact dl : ℝ → ℝ) (η lam : ℝ)
+variable (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam : ℝ)
 
 /-- δx1 of column q = t B + a in terms of the G-vars and moments (the weight of sample a of step t in h1). -/
 def dx1B (u m : ℕ → ℝ) (t a : ℕ) : ℝ :=
@@ -54,14 +54,16 @@ lemma vB_col (u m : ℕ → ℝ) (t : ℕ) {b : ℕ} (hb : b < C.B) :
 lemma vB_blocks (u m : ℕ → ℝ) (t : ℕ) :
     vB C μ ks nz act dact dl η lam u m ((t + 1) * C.B)
       = vB C μ ks nz act dact dl η lam u m (t * C.B)
-        - η / C.B * ∑ a : Fin C.B, dl (m (C.lay.outIdx (t * C.B + a)))
+        - η / C.B * ∑ a : Fin C.B, dl a (m (C.lay.outIdx (t * C.B + a)))
             * act (h2B C μ ks nz act dact dl η lam u m (t * C.B + a)) := by
   rcases Nat.eq_zero_or_pos C.B with h0 | hB
   · simp [vB, h0]
   unfold vB
   rw [Nat.mul_div_cancel _ hB, Nat.mul_div_cancel _ hB,
-    sum_fin_succ_blocks (fun q => dl (m (C.lay.outIdx q)) * act (h2B C μ ks nz act dact dl η lam u m q)) C.B t,
-    sum_fin_blocks (fun q => dl (m (C.lay.outIdx q)) * act (h2B C μ ks nz act dact dl η lam u m q)) C.B t]
+    sum_fin_succ_blocks (fun q => dl (q % C.B) (m (C.lay.outIdx q)) * act (h2B C μ ks nz act dact dl η lam u m q))
+      C.B t,
+    sum_fin_blocks (fun q => dl (q % C.B) (m (C.lay.outIdx q)) * act (h2B C μ ks nz act dact dl η lam u m q)) C.B t]
+  simp only [Nat.mul_add_mod_of_lt (Fin.isLt _)]
   ring
 
 end Cols

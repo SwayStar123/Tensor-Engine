@@ -4,10 +4,12 @@
    * `kinksOK_ideal`: `KinksOK` of the program (eφ, eψ), from the no-atom hypothesis `NullTop` on the limit
      pre-activations (the kinks of every nonlinearity are steps of h1*_r, h2*_r evaluated at stage-a restrictions
      of the top-stage limit row: `noKink_lift_iff`, `ptAt_pw`);
-   * the program (pwFun eφ, pwFun eψ) and the ideal program agree on the first K T instructions: same
-     parameters (`thetaStar_pw`), same G-vars and moments (`gvars_pw`, `mom_pw`);
+   * the program (pwFun eφ, pwFun eψ) and the frozen ideal program agree on the first K T instructions: the
+     limit parameters of the moment-reading ideal program (`thetaStar_pw`, via `GenX.thetaStar_frozen`), the
+     G-vars of the frozen one (`gvars_pw`);
    * `ideal_lln_pw`: (1/n) Σ_i f(q(row i)) → E f(q(limit row)) for pseudo-Lipschitz f of piecewise row functionals
-     q (`PW` at the top-stage limit point), under `NonDegenerateG` of the ideal program. -/
+     q (`PW` at the top-stage limit point, through the frozen events), under `NonDegenerateG` of the ideal
+     program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.IdealSetup
 import TensorEngine.Proofs.AdamRelu.MasterMom
@@ -73,19 +75,28 @@ section Prog
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns} (H : IdealHyp c T Fs Gs)
 
-lemma heqφ {j : ℕ} (hj : j < K T) : pwFun (eφ H) j = idealPhi c Fs Gs j := pwFun_eφ H hj.le
+lemma heqφ {j : ℕ} (hj : j < K T) : pwFun (eφ H) j = idPhi c T Fs Gs j := pwFun_eφ H hj
 
 lemma heqψ {j : ℕ} (hj : j < K T) : pwFun (eψ H) j = idealPsi c Fs Gs j := pwFun_eψ H hj.le
 
 lemma thetaStar_pw {k : ℕ} (hk : k ≤ K T) :
     GenX.thetaStarG (aMat T) aTr (fun _ => 1) (pwFun (eφ H)) (pwFun (eψ H)) (K T) k
       = GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) k :=
-  GenX.thetaStarG_congr (aMat T) aTr (fun _ => 1) (K T) k (fun j hj => heqφ H (by omega))
-    (fun j hj => heqψ H (by omega))
+  (GenX.thetaStarG_congr (aMat T) aTr (fun _ => 1) (K T) k (fun j hj => heqφ H (by omega))
+    (fun j hj => heqψ H (by omega))).trans (GenX.thetaStar_frozen _ _ _ _ _ k hk)
+
+/-- The stage-u limit moments are the limit moments m*. -/
+lemma pg_star4 {u b : ℕ} (hb : b < u) :
+    GenX.pg (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) u) 4 b b
+      = GenX.momStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) b :=
+  GenX.pg_star4_eq _ _ _ _ _ hb
 
 lemma zG_pw : GenX.zG (aMat T) aTr (fun _ => 1) (pwFun (eφ H)) (K T)
-    = GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T) :=
-  GenX.zG_congrφ (aMat T) aTr (fun _ => 1) (K T) (fun j hj => heqφ H hj)
+      (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) (K T))
+    = GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T)
+      (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) (K T)) := by
+  rw [GenX.zG_congrφ (aMat T) aTr (fun _ => 1) (K T) (fun j hj => heqφ H hj)]
+  exact GenX.zG_frozen _ _ _ _ _ le_rfl _ fun b hb => pg_star4 hb
 
 lemma uStar_castLE {a : ℕ} (ha : a ≤ K T) (ξ : Fin (K T) → ℝ) (j : Fin a) :
     uStar c T Fs Gs ξ j = GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T)
@@ -127,11 +138,11 @@ lemma nonDegenerate_pw
   intro u j huj hj hm
   have h := hND u j huj hj hm
   rw [GenX.gramG_congrφ (aMat T) aTr (fun _ => 1) u (fun j hj => heqφ H (by omega)),
-    thetaStar_pw H (by omega)]
+    thetaStar_pw H (by omega), GenX.gramG_frozen _ _ _ _ _ (by omega) _ fun b hb => pg_star4 hb]
   exact h
 
 lemma pX_eq {a : ℕ} (ha : a < K T) {n : ℕ} (G : Fin n → Fin a → ℝ) :
-    GenX.xM (fun _ => 1) (pwFun (eφ H)) (pwFun (eψ H)) a G = idX c Fs Gs a G := by
+    GenX.xM (fun _ => 1) (pwFun (eφ H)) (pwFun (eψ H)) a G = idX c T Fs Gs a G := by
   have hm : (fun b : Fin a => GenX.momF (pwFun (eψ H)) G b)
       = fun b : Fin a => GenX.momF (idealPsi c Fs Gs) G b :=
     funext fun b => momF_congr G b (fun j hj => heqψ H (by have := b.isLt; omega))
@@ -142,12 +153,6 @@ lemma gvars_pw {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) :
     GenX.gvarsT (aMat T) aTr (GenX.xM (fun _ => 1) (pwFun (eφ H)) (pwFun (eψ H))) n (K T) Ws
       = idG c T Fs Gs Ws :=
   gvarsT_congrX (aMat T) aTr (K T) (fun a ha G => pX_eq H ha G) Ws
-
-lemma mom_pw {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (b : Fin (K T)) :
-    GenX.momF (pwFun (eψ H)) (GenX.gvarsT (aMat T) aTr (GenX.xM (fun _ => 1) (pwFun (eφ H)) (pwFun (eψ H)))
-      n (K T) Ws) b = idMo c T Fs Gs Ws b := by
-  rw [gvars_pw H Ws]
-  exact momF_congr _ b (fun j hj => heqψ H (by have := b.isLt; omega))
 
 lemma rv_ptI_top (ξ : Fin (K T) → ℝ) : rv (ptI c T Fs Gs (K T) ξ) = uStar c T Fs Gs ξ := by
   funext b
@@ -171,9 +176,10 @@ lemma zv_ptI_top (ξ : Fin (K T) → ℝ) : zv c Fs Gs (ptI c T Fs Gs (K T) ξ) 
 
 /-! ### The law of large numbers for piecewise row functionals of the ideal rows -/
 
-/-- A row functional q is piecewise-expressible at the top-stage limit point (the hypothesis of the LLN). -/
+/-- A row functional q is piecewise-expressible at the top-stage limit point, through the frozen events (the
+    hypothesis of the LLN). -/
 def GenPW (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
-  PW (stdPi (K T)) (ptI c T Fs Gs (K T)) fun v => q (rv v) (zv c Fs Gs v)
+  PW (stdPi (K T)) (ptI c T Fs Gs (K T)) fun v => q (rv v) (idealZ c Fs Gs (rv v) (mStar c T Fs Gs))
 
 include H in
 /-- **LLN for piecewise row functionals of the ideal rows**: for q_d with `GenPW` and f pseudo-Lipschitz,
@@ -185,7 +191,7 @@ theorem ideal_lln_pw
     InProb.ToConst (M := K T + 1) (fun n Ws => (∑ i, f (fun d => q d (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))) / n)
       (∫ ξ, f (fun d => q d (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)) ∂(stdPi (K T))) := by
   obtain ⟨e, hwf, hk, heq⟩ := PW.comp (μ := stdPi (K T)) (pt := ptI c T Fs Gs (K T))
-    (h := f) ⟨Lf, pf, hf⟩ (F := fun d v => q d (rv v) (zv c Fs Gs v)) hq
+    (h := f) ⟨Lf, pf, hf⟩ (F := fun d v => q d (rv v) (idealZ c Fs Gs (rv v) (mStar c T Fs Gs))) hq
   have hRS := rankStable_of_nonDegenerate _ _ _ (nonDegenerate_pw H hND)
   have hKO := kinksOK_ideal H
   have hfk : e.NoKinkAtom (stdPi (K T)) (limPt (aMat T) aTr (fun _ => 1) (eφ H) (eψ H) (K T) (K T)) := by
@@ -201,17 +207,15 @@ theorem ideal_lln_pw
     intro Ws i
     have hu : GenX.gvarsT (aMat T) aTr (GenX.xM (fun _ => 1) (pwFun (eφ H)) (pwFun (eψ H))) n (K T) Ws i
         = idG c T Fs Gs Ws i := congrFun (gvars_pw H Ws) i
-    have hm : (fun b : Fin (K T) => GenX.momF (pwFun (eψ H)) (GenX.gvarsT (aMat T) aTr
-        (GenX.xM (fun _ => 1) (pwFun (eφ H)) (pwFun (eψ H))) n (K T) Ws) b) = idMo c T Fs Gs Ws :=
-      funext fun b => mom_pw H Ws b
-    rw [hu, hm, heq]
-    simp only [zv, rv_append, mv_append]
+    rw [hu, heq]
+    simp only [rv_append]
   have e2 : ∫ ξ, e.eval (limPt (aMat T) aTr (fun _ => 1) (eφ H) (eψ H) (K T) (K T) ξ) ∂(stdPi (K T))
       = ∫ ξ, f (fun d => q d (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)) ∂(stdPi (K T)) := by
     congr 1
     funext ξ
     rw [limPt_pw H, heq]
-    simp only [zv_ptI_top, rv_ptI_top]
+    simp only [rv_ptI_top]
+    rfl
   congr 1
   ext Ws
   simp only [Set.mem_setOf_eq, e1, e2]

@@ -13,7 +13,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import DUAL, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
@@ -113,6 +113,11 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
+# Explained first-step deviations. AdaMuon: one use, no momentum history yet, so Sign(M) is exactly rank one and acts
+# aligned, above the flat full-rank rule its training steps follow (`update_norms.SIGN_RANK_ONE_STEP`)
+FIRST_STEP_EXPECTED = {"sign_muon_entry_moment_rms": {("delta", n) for n in ("W_h1", "b_h1", "h1", "W_out", "b_out")}}
+
+
 @pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
                          + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal")],
                          ids=lambda v: getattr(v, "name", v))
@@ -121,11 +126,15 @@ def test_mlp_width(opt, init_law):
     DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
     noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). Orthogonal init changes no exponent
-    (`init_law`)."""
-    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+    (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
+    checks it is undetermined), so its biases start at unit scale."""
+    graph = mlp(zero_bias=not opt.transform.weight_relative)
+    checks = conformance(graph, opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, init_law=init_law)
-    assert measured(checks) == expected_quantities(mlp())
-    assert off(checks, 0.15) == []
+    assert measured(checks) == expected_quantities(graph)
+    deviating = [c for c in checks if c.exceeds(0.15)]
+    assert {(c.quantity, c.name) for c in deviating} == FIRST_STEP_EXPECTED.get(opt.name, set())
+    assert all(c.measured > c.engine for c in deviating)
 
 
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
@@ -142,7 +151,7 @@ ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow
 
 
 @pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
-@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
+@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
@@ -252,8 +261,8 @@ def test_attention_sequence_gradients():
     """The audit's bug: dq_i = sum_j dS_ij k_j sums over keys (the engine said T^-1 before the fix).
     Measured at init, each q, k, v gradient slope must lie between the engine's init-scale value (the
     keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
-    only through the shared input (relative size n^-1/2), so at d_model 64 the two parts cross near
-    T ~ 64 and the slope sits in between."""
+    only through the shared input, adding T_eff / d_model to dq's mean square (tests/test_rule_findings.py), so
+    over T = 16..256 at d_model 64 the slope sits in between."""
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}

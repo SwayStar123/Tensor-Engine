@@ -44,7 +44,7 @@ theorem netsorPW_master_mom (hφ : PWF eφ) (hψ : PWF eψ) (K : ℕ)
         - ∫ ξ, f.eval (limPt mat tr σ eφ eψ K K ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
   intro ε hε
   have hX := meas_xM_pw σ hφ hψ
-  have hθ := thetaHatPW_cvp mat tr σ hφ hψ (GenX.pivotsOK_of_rankStable mat tr σ hRS K) hKO K le_rfl
+  have hθ := thetaHatPW_cvp mat tr σ hφ hψ (GenX.pivotsOK_of_rankStable mat tr σ hRS K) hKO K le_rfl le_rfl
   have hnorm := GenX.cvp_norm_parGM hθ
   have hK := kinkAt_star mat tr σ hφ hKO (le_refl K)
   have hu : ∀ i : Fin (K + K), LocReg (fun (θ : GenX.ParG K) (e : Fin K → ℝ) =>

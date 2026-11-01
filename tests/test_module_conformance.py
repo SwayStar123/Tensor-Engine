@@ -473,8 +473,9 @@ def _projection_values(cls, name):
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
     traced, values, passes = _projection_values(SharedHeadsAttention, "k")
+    uses = SDPA_EXAMPLE(None)[0][..., 0].numel()   # the probe steps the mean loss; its gradient is reported x B T
     for (probe, _, after), measured_values in zip(passes, values.values()):
-        expected = {"forward": _rms([probe]), "grad": _rms([probe.grad], [probe]),
+        expected = {"forward": _rms([probe]), "grad": uses * _rms([probe.grad], [probe]),
                     "delta": _rms([after - probe.detach()])}
         assert {key for key in measured_values if "_key_" in key[1]} == {
             (quantity, f"{SDPA}key_{step}") for step in ("singletons", "canonical", "shared")
@@ -617,6 +618,40 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
         assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
         moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
     assert moved, "no selection moved: the test would not tell holding from redrawing"
+
+
+def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scores_counting_queries():
+    traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    model = TopKAttention(16)
+    recorder = _ModuleRecorder(model, traced.stacks)
+    out = recorder.run(*SDPA_EXAMPLE(model))
+    roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
+    (index,) = recorder.objectives
+    assert traced.loss_roles[index] == ("batch", "pos", "key")
+    assert recorder.rows(roles_at) == (2, 6)
+    scores = recorder.values[index]
+    total = out.sum() + scores[~torch.isneginf(scores)].sum()
+    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-6)
+
+
+class FlatScores(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.q = nn.Linear(16, width, bias=False)
+        self.k = nn.Linear(16, width, bias=False)
+
+    def forward(self, x):
+        return (self.q(x) @ self.k(x).transpose(-1, -2)).flatten(1)
+
+
+def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
+    """The merged axis is (query, key) pairs: neither the queries a pairwise loss averages over nor plain positions."""
+    traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    assert traced.loss_roles == {}
+    recorder = _ModuleRecorder(FlatScores(16), traced.stacks)
+    recorder.run(*SDPA_EXAMPLE(None))
+    with pytest.raises(ValueError, match="no traced axis roles"):
+        recorder.rows({})
 
 
 def _topk(selector):

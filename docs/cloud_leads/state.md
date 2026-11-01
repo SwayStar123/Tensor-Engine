@@ -3,7 +3,7 @@
 A snapshot, so check it against `gh pr list` and `git log origin/master`.
 
 ## Master
-At `956453e0` or later. Landed so far:
+At `81de48cc` or later. Landed so far:
 - **Merge train 1** (#27, tasks 1): 31 branches.
 - **Integration train 2** (#33, tasks 2, 3, 4, 5, 7, 9):
   - DUAL;
@@ -17,12 +17,15 @@ At `956453e0` or later. Landed so far:
 - **Integration train 3** (#43, tasks 6, 10, 11, 19): the rule language, the depth-coherence split in it (decision
   B), frontend reach, TeX-sourced paper references.
 
-For each, the execution golden was checked on the Windows reference machine (train 3: unchanged).
+- **Integration train 4** (#54, tasks 12, 13, 21, 24, 26): open rule findings (use-mean stepping), the attained step
+  magnitude across the optimizer calculus, eight new optimizers, TP limits without pivot hypotheses.
+
+For each, the execution golden was checked on the Windows reference machine (train 3: unchanged; train 4: regenerated,
+every line as predicted).
 
 ## Open PRs
 | PR | Task | What | Next step |
 |---|---|---|---|
-| #54 | 26 | Integration train 4: #42, #39, #45, #35 | lead self-check, then verify + Windows golden + merge |
 | #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
 | #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
 | #46 | 20 | test suite speed and memory | reviewed and fixed (head c12bcd3); after #54: lands with #60 (one full verify incl. Lean differential) |
@@ -44,7 +47,8 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 ## Not yet landed
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
-- **Task 26** (integration train 4: #42, #39, #45, #35): running.
+- **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
+  Train 6 (Lean TP: #51 #62 #63 #64, later #40 #43 #45 #46 #47) when their self-checks are back.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
 - **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)

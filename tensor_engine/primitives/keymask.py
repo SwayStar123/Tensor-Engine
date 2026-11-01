@@ -227,6 +227,8 @@ class Keymask(Primitive):
         if node.target is objective:
             x = args[0]
             builder.g.loss(x.tensor)
+            if (roles := x.loss_roles()) is not None:
+                builder.traced.loss_roles[node.name] = roles
             return x
         scores = args[0]
         if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:

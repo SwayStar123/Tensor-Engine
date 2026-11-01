@@ -5,7 +5,6 @@
    array (`gvar_use`, `mom_eq`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AttentionLimit.LinProg
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

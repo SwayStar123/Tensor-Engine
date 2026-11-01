@@ -154,8 +154,7 @@ class Fail(Expr):
 @dataclass(frozen=True, eq=False)
 class Require(Expr):
     """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}.
-    Lean, which reads exact exponents, requires each term of e - bound to be O(1) (no rule it reads has a bound yet:
-    residual's grown-map row is on a channel it does not have)."""
+    Lean reads no bound (residual's bounded grown-map row is on a channel Lean does not have): its generator raises."""
     e: Expr
     why: str
     bound: Expr = Unit()        # one term

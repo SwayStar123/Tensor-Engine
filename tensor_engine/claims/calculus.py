@@ -276,7 +276,7 @@ KRONECKER_SINGULAR_MAP = Claim(
 
 ADAM_STEP_BOUND = Claim(
     name="adam_step_bound",
-    used_by="calculus.Elementwise.entry (Adam / Adafactor with damping: entries of Q(G) are O(1), exponent 0)",
+    used_by="calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0)",
     statement=("The executed Adam step u_t = (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) with zero-initialised "
                "EMAs m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2 (0 <= b1 < 1, 0 < b2 < 1, eps >= 0) "
                "satisfies, for t = n + 1 updates, |u_t| <= (1 - b1)/(1 - b1^t) * sqrt((1 - b2^t)/(1 - b2)) * "
@@ -382,16 +382,18 @@ SGD_MOMENTUM = Claim(
 
 ADAM_DAMPING = Claim(
     name="adam_damping",
-    used_by=("calculus.Elementwise.eps (Adam: eps is added to sqrt(v), exponent = gradient's; Adafactor: added to "
-             "v, twice that)"),
+    used_by=("calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: "
+             "eps1 added to g^2, twice that)"),
     statement=("The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised "
                "second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient "
                "sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent "
                "= the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is "
-               "homogeneous of degree 2 (exact, the identity; Adafactor adds its eps1 to this quantity, so "
-               "`Elementwise.eps` multiplies the exponent by `power` = 2 there; its factored "
-               "row/column second moment is also degree 2 but is not executed here, the identity is "
-               "for the unfactored one). So eps must be of the same order as the gradient for the damped "
+               "homogeneous of degree 2 (exact, the identity). Adafactor adds its eps1 to g^2 before its "
+               "statistics, so `Elementwise.eps` multiplies the exponent by `power` = 2 there; its factored "
+               "estimator R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1) is also "
+               "degree 2 when eps1 scales as g^2, but it is not v + eps1 and the identity is for the "
+               "unfactored EMA (Adam-mini's block EMA of mean(g^2) is this EMA for the block's root mean "
+               "square). So eps must be of the same order as the gradient for the damped "
                "ratio to be scale-free (`adam_step_bound`'s scaling reading)."),
     terms=((("grad", F(1)),),),
     lean_identity=f"""

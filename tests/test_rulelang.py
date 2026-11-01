@@ -154,12 +154,13 @@ def test_a_requirement_without_terms_reads_no_bound():
     assert _forward(Require(NOTHING, "w", bound=NOTHING)) == []
 
 
-def test_a_requirement_compares_with_its_bound_and_lean_reads_the_difference():
+def test_a_requirement_compares_with_its_bound_and_lean_refuses_a_bound():
     ctx = _Ctx()
     ctx.require_le = lambda expr, bound, why: ctx.calls.append(("require", expr, bound, why))
     assert _forward(Require(Input(0), "{name}", bound=Input(1)), [W, L], ctx) == []
     assert ctx.calls == [("require", W, L, "y")]
-    assert expr(Require(Input(0), "w", bound=Input(1))) == "(.require (.sub (.input 0) (.input 1)))"
+    with pytest.raises(ValueError, match="Lean reads no requirement against a bound"):
+        expr(Require(Input(0), "w", bound=Input(1)))
     assert expr(Require(Input(0), "w")) == "(.require (.input 0))"
 
 

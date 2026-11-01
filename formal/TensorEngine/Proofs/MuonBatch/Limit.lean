@@ -25,7 +25,7 @@ open TensorEngine.Programs.GenX.Muon (nzExec nzClip nzClip_eq lip_nzClip gramTr)
 
 section NzCongr
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact dl : ℝ → ℝ} {η lam : ℝ} (nz nz' : ℝ → ℝ)
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ} (nz nz' : ℝ → ℝ)
 
 lemma h1B_nz (u m : ℕ → ℝ) : ∀ p, (∀ w < p / C.B, coreB C μ ks nz m w = coreB C μ ks nz' m w) →
     h1B C μ ks nz act dact η lam u m p = h1B C μ ks nz' act dact η lam u m p := by
@@ -143,11 +143,11 @@ end Clip
 
 section Limit
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact dl : ℝ → ℝ} {η lam κ ε0 : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam κ ε0 : ℝ}
 
 /-- **The clipped batch Muon program in the limit**: jointly pseudo-Lipschitz, so under nondegeneracy (a hypothesis of
     the master theorem's proof) every pseudo-Lipschitz average of its G-vars and every moment converges. -/
-theorem muon_clip_limit (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hκ : 0 < κ) (hε : 0 ≤ ε0)
+theorem muon_clip_limit (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hκ : 0 < κ) (hε : 0 ≤ ε0)
     (hND : NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
       (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK) :
     (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
@@ -166,29 +166,21 @@ theorem muon_clip_limit (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hκ : 0 < 
   exact ⟨netsorGenM_master C.lay.tMat C.lay.tTr (fun _ => 1) hφ hψ C.lay.tK hND,
     fun b hb => netsorGenM_moments C.lay.tMat C.lay.tTr (fun _ => 1) hφ hψ C.lay.tK hND hb⟩
 
-/-- **T executed batch Muon steps in the limit.** Under the hypotheses of `muon_clip_limit` and τ*_w > κ for every
-    w < T (the limit Frobenius moments of the Nesterov inputs, computed from the clipped program's limit moments),
-    every moment and every pseudo-Lipschitz G-var average of the EXECUTED program converges to the clipped
-    program's limit, and so does the executed network's output on every training input after t ≤ T steps. -/
-theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hκ : 0 < κ) (hε : 0 ≤ ε0)
+/-- **On an event of probability → 1 the executed program is the clipped one** (hypotheses of `muon_exec_limit`): its
+    G-vars and moments agree, and every realised Frobenius moment τ̂_w (w < T) of the clipped program is ≥ κ. -/
+lemma exec_clip_event (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hκ : 0 < κ)
+    (hε : 0 ≤ ε0)
     (hND : NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
       (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK)
     (hτ : ∀ w < C.T, κ < tauB C μ (muMomStar C μ ks (nzClip κ ε0) act dact dl η lam) w) :
-    (∀ b < C.lay.tK, ∀ ε > 0, Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-        |muMo C μ ks (nzExec ε0) act dact dl η lam Ws b
-          - muMomStar C μ ks (nzClip κ ε0) act dact dl η lam b|}) atTop (𝓝 0)) ∧
-    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
-      Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-        |(∑ i, f (muG C μ ks (nzExec ε0) act dact dl η lam Ws i)) / n
-        - ∫ ξ, f (zG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK
-            (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
-              (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ) ∂(Programs.stdPi C.lay.tK)|})
-        atTop (𝓝 0)) ∧
-    (∀ t ≤ C.T, ∀ b < C.B, ∀ ε > 0, Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-        |nOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1 (muState C μ ks act dact dl η lam Ws ε0 t).1
-          (muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
-          - muMomStar C μ ks (nzClip κ ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b))|}) atTop (𝓝 0)) := by
-  obtain ⟨hG, hM⟩ := muon_clip_limit (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hl hκ hε hND
+    ∃ E : ∀ n, Set (Programs.Idx (C.lay.tK + 1) n → ℝ),
+      Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n (E n)ᶜ) atTop (𝓝 0) ∧
+      ∀ n Ws, Ws ∈ E n →
+        (muG C μ ks (nzExec ε0) act dact dl η lam Ws = muG C μ ks (nzClip κ ε0) act dact dl η lam Ws ∧
+          ∀ b < C.lay.tK, muMo C μ ks (nzExec ε0) act dact dl η lam Ws b
+            = muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws b) ∧
+        ∀ w < C.T, κ ≤ tauB C μ (muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws) w := by
+  obtain ⟨-, hM⟩ := muon_clip_limit (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hl hκ hε hND
   -- the realised Frobenius moments of the clipped program
   set τh : ∀ n, (Programs.Idx (C.lay.tK + 1) n → ℝ) → ℕ → ℝ := fun n Ws w =>
     tauB C μ (muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws) w with hτh
@@ -246,7 +238,7 @@ theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : Lip 
       ∀ b < C.lay.tK, muMo C μ ks (nzExec ε0) act dact dl η lam Ws b
         = muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws b := by
     intro n Ws hWs
-    refine Muon.gvarsT_moment_congr C.lay.tMat C.lay.tTr (fun _ => 1) _ _ _ _ C.lay.tK Ws fun k hk u => ?_
+    refine gvarsT_moment_congr C.lay.tMat C.lay.tTr (fun _ => 1) _ _ _ _ C.lay.tK Ws fun k hk u => ?_
     have hc : ∀ w < C.lay.stepOf k / C.B,
         coreB C μ ks (nzClip κ ε0) (eg fun b : Fin k => muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws b) w
           = coreB C μ ks (nzExec ε0) (eg fun b : Fin k => muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws b) w := by
@@ -279,6 +271,33 @@ theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : Lip 
           (C.lay.bS_le_bS hwk).trans (C.lay.bS_stepOf_le hek)
         exact eg_mom _ (lt_of_lt_of_le hb this)
     exact ⟨muPhi_nz _ _ k _ u hc, muPsi_nz _ _ k _ u hc⟩
+  exact ⟨E, hE, fun n Ws hWs => ⟨heq n Ws hWs, hWs⟩⟩
+
+/-- **T executed batch Muon steps in the limit.** Under the hypotheses of `muon_clip_limit` and τ*_w > κ for every
+    w < T (the limit Frobenius moments of the Nesterov inputs, computed from the clipped program's limit moments),
+    every moment and every pseudo-Lipschitz G-var average of the EXECUTED program converges to the clipped
+    program's limit, and so does the executed network's output on every training input after t ≤ T steps. -/
+theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hκ : 0 < κ) (hε : 0 ≤ ε0)
+    (hND : NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
+      (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK)
+    (hτ : ∀ w < C.T, κ < tauB C μ (muMomStar C μ ks (nzClip κ ε0) act dact dl η lam) w) :
+    (∀ b < C.lay.tK, ∀ ε > 0, Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
+        |muMo C μ ks (nzExec ε0) act dact dl η lam Ws b
+          - muMomStar C μ ks (nzClip κ ε0) act dact dl η lam b|}) atTop (𝓝 0)) ∧
+    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
+      Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
+        |(∑ i, f (muG C μ ks (nzExec ε0) act dact dl η lam Ws i)) / n
+        - ∫ ξ, f (zG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK
+            (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
+              (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ) ∂(Programs.stdPi C.lay.tK)|})
+        atTop (𝓝 0)) ∧
+    (∀ t ≤ C.T, ∀ b < C.B, ∀ ε > 0, Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
+        |BatchLimit.netOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1 (muState C μ ks act dact dl η lam Ws ε0 t).1
+          (muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
+          - muMomStar C μ ks (nzClip κ ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b))|}) atTop (𝓝 0)) := by
+  obtain ⟨hG, hM⟩ := muon_clip_limit (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hl hκ hε hND
+  obtain ⟨E, hE, hev⟩ := exec_clip_event hB ha hd hl hκ hε hND hτ
+  have heq := fun n Ws hWs => (hev n Ws hWs).1
   refine ⟨fun b hb => ?_, fun f L p hf => ?_, fun t htT b hb => ?_⟩
   · exact Muon.cvp_of_eq_on (hM b hb.le) hE fun n Ws hWs => (heq n Ws hWs).2 b hb
   · exact Muon.cvp_of_eq_on (hG f L p hf) hE fun n Ws hWs => by rw [(heq n Ws hWs).1]
