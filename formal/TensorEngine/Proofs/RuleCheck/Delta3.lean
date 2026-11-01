@@ -1,6 +1,7 @@
 /- Soundness of the model's delta rules, continued: gain, lerp, contract, attend, the shape ops. All through
    `present_sound_opt` (absent changes are zero quantities). -/
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnRule
 import TensorEngine.Proofs.RuleCheck.Delta2Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
@@ -249,6 +250,17 @@ theorem valueChangeGains_dominates {kx ag : Exp} {a : Assumptions} {gs : List Ex
   cases h6
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h8)
   exact prune_dominates _ ag (by simp)
+
+/-- The `valueChangeGains` case the soundness theorem is about is reachable: independent alignment and
+    `valueIndependence = 1/2` at `K = seq^1` give the gain `K^(3/4)`, strictly above the alignment's `K^(1/2)`
+    (tests/test_coherence.py). -/
+theorem valueChangeGains_beta_reachable :
+    alignedGain [("seq", 1)] "independent"
+        = pure (Exp.smul (1/2) [("seq", 1)]) ∧
+    valueChangeGains [("seq", 1)] ({ activationAlignment := "independent", valueIndependence := "1/2" } : Assumptions)
+        = pure [Exp.smul (3/4) [("seq", 1)]] :=
+  ⟨eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel),
+   eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)⟩
 
 /-- The alignment's bound `G` on the value term: a value-change gain `u` with `Upper G u` exists. -/
 theorem upper_valueChangeGain (hr : ∀ a, 0 ≤ r a) {kx ag : Exp} {a : Assumptions} {gs : List Exp} {G : ℝ → ℝ}

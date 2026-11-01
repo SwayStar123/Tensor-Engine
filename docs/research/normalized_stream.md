@@ -42,13 +42,12 @@ minimal rotation from h_j to h_{j+1}, the maps Ã_j = Q_{j+1}^T A_j Q_j on e_1^�
 identity for isometric frames (`stream_transport_frame_change`); the scalar mean from invariance under line reflections
 (`stream_transport_scalar_mean`); a past-driven reframing keeps i.i.d. weights i.i.d. (`iIndepFun_reframe`); and
 `stream_transport_moving_frame`: on an abstract block model with an O(E)-invariant weight law, the Ã_j are i.i.d. with
-mean λI (both in the conclusion) and Doob over intervals holds. Its hypotheses (O(E)-equivariance of block, tangent map and R; the sphere
-identity R h (F h w) h = F h w; a fixed h_0) are only tested for the shipped block. They are jointly satisfiable, with
-0 < λ < 1, by a nontrivial block (`householder_block_transport`: reflection in a Gaussian weight, i.i.d. frame maps
+mean λI (both in the conclusion) and Doob over intervals holds. Its hypotheses (O(E)-equivariance of block, J and R; the
+sphere identity R h (F h w) h = F h w; a fixed h_0) are only tested for the shipped block. They are jointly satisfiable,
+with 0 < λ < 1, by a nontrivial block (`householder_block_transport`: reflection in a Gaussian weight, i.i.d. frame maps
 with the law of c(w_0)I, c(w_0) < 1 almost surely (shown in its proof, not stated), F linear in h, J not F's
-derivative), which is not the shipped one. R must also
-be extended to antipodal pairs and zero vectors, F to a zero pre-normalisation state (NaN in the code at ε = 0); a
-random embedding needs conditioning; stream ε = 0.
+derivative), which is not the shipped one. R must also be extended to antipodal pairs and zero vectors, F to a zero
+pre-normalisation state (NaN in the code at ε = 0); a random embedding needs conditioning; stream ε = 0.
 
 ### Doob over intervals (item 2)
 

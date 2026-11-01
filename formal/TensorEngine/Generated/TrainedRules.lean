@@ -121,15 +121,15 @@ def trained_in_probability_identity : Prop :=
         volume.real {ω | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n N) (X N ω)}
           ≤ 1 / t + volume.real (E N)ᶜ
 
-/-- Let T agree with M on the events E_N in every change tensor (`Mlp2Agree`, as the truncation `mlp2Trunc E M` does), let the mean square of T's output change per channel (dz3) be integrable, and let the model's evaluation of `Mlp2.ops` bound T (the conclusion of `rule_model_mlp2_trained` / the Gaussian theorems). Then for each channel c of the output change whose exponent e in that evaluation is present: there is C > 0 such that for all t > 0 and N >= 1, P(ms(change of M, channel c) >= t C N^(2 val e)) <= 1/t + P(E_N^c). (Markov for the truncated bound plus the event's complement; `trained_in_probability` specialised to the output.) SCOPE of the bounded quantities: they are the Lean MODEL's channel decomposition at the hybrid base point (each linear layer at its init weights W0, biases at their base value, the activations of that point), NOT the executed activations of the trained network. For a linear layer y = k W x the decomposition is shared: k dW x + k dW dx_S + k G dx_S, local: k W0 dx_L + k G dx_L + k W0 dx_S, prop: k W0 dx_P + k G dx_P; it drops dW dx_L and dW dx_P (second order) and G x (the grown part acting on the base input). 
+/-- Let T agree with M on the events E_N in every change tensor (`Mlp2Agree`, as the truncation `mlp2Trunc E M` does), let the mean square of T's output change per channel (dz3) be integrable, and let the model's evaluation of `Mlp2.ops` (`Mlp2.vals`) bound T (the conclusion of `rule_model_mlp2_trained` / the Gaussian theorems). Then for each channel c of the output change whose exponent e in that evaluation is present: there is C > 0 such that for all t > 0 and N >= 1, P(ms(change of M, channel c) >= t C N^(2 val e)) <= 1/t + P(E_N^c). (Markov for the truncated bound plus the event's complement; `trained_in_probability` specialised to the output.) SCOPE of the bounded quantities: they are the Lean MODEL's channel decomposition at the hybrid base point (each linear layer at its init weights W0, biases at their base value, the activations of that point), NOT the executed activations of the trained network. For a linear layer y = k W x the decomposition is shared: k dW x + k dW dx_S + k G dx_S, local: k W0 dx_L + k G dx_L + k W0 dx_S, prop: k W0 dx_P + k G dx_P; it drops dW dx_L and dW dx_P (second order) and G x (the grown part acting on the base input). 
     Used by: reading the trained theorems' bounds on the output (logit) change as an in-probability bound for the untruncated network M, per channel of its output-change decomposition (M.dz3 c: shared / local / prop). -/
 def trained_output_in_probability_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ) (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
     [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N))
     (M T : Rules.Mlp2Net Ω d0 n1 n2 n3),
     (∀ N (ω : Ω N), ω ∈ E N → Rules.Trained.Mlp2Agree M T N ω) → (∀ c, Rules.MsInt Ω n3 (T.dz3 c)) →
-    ∀ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs → (∀ i (hi : i < vs.length), Rules.ChangeR A r (T.q i) vs[i]) →
-    ∃ (h8 : 8 < vs.length), let v := vs[8]
+    (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (T.q i) Rules.Mlp2.vals[i]) →
+    ∃ (h8 : 8 < Rules.Mlp2.vals.length), let v := Rules.Mlp2.vals[8]
     (∀ e, v.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
       volume.real {ω : Ω N | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 0 N ω)}
         ≤ 1 / t + volume.real (E N)ᶜ) ∧

@@ -181,7 +181,14 @@ Doob bound applies with a normalisation `|lam|^-(m-l)` that grows. The frame map
 are i.i.d. (`lintegral_sup_interval_block_transport_le`), so each has that law. `F` is linear in `h`, so `J` does not depend on
 the state, and `J` is not `F`'s derivative. Not the shipped block. -/
 theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠ 0) (hV : ∃ x, x ≠ 0 ∧ inner ℝ e x = 0) :
-    ∃ lam : ℝ, 0 < lam ∧ lam < 1 ∧ (∀ j, ∫ ω, frameMap (fun i => tangentScale (ω i) • householder (ω i))
+    ∃ lam : ℝ, 0 < lam ∧ lam < 1 ∧
+      iIndepFun (fun j ω => frameMap (fun i => tangentScale (ω i) • householder (ω i))
+        (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) j) (gaussianWeights E) ∧
+      (∀ j, IdentDistrib (fun ω => frameMap (fun i => tangentScale (ω i) • householder (ω i))
+        (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) j) (fun ω => frameMap
+          (fun i => tangentScale (ω i) • householder (ω i))
+          (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) 0) (gaussianWeights E) (gaussianWeights E)) ∧
+      (∀ j, ∫ ω, frameMap (fun i => tangentScale (ω i) • householder (ω i))
         (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) j ∂(gaussianWeights E) =
           lam • 1) ∧
       ∀ p : ℝ, 1 < p → ∀ L : ℕ,
@@ -198,7 +205,7 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
     (measurePreserving_eval_infinitePi (fun _ : ℕ => stdGaussian E) j).map_eq
   have hJm : Measurable fun w : E => tangentScale w • householder w :=
     measurable_tangentScale.smul measurable_householder
-  obtain ⟨lam, -, -, hmean, hdoob⟩ := lintegral_sup_interval_block_transport_le (act := fun U w => U w)
+  obtain ⟨lam, hind, hid, hmean, hdoob⟩ := lintegral_sup_interval_block_transport_le (act := fun U w => U w)
     (F := fun h w => householder w h) (J := fun _ w => tangentScale w • householder w)
     (R := fun h h' => householder (h - h')) (e := e)
     (ι := (ℝ ∙ e)ᗮ.subtypeL) (μ := gaussianWeights E) (W := fun j ω => ω j) (h0 := r • e) (O0 := 1)
@@ -288,11 +295,11 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
     rw [hlam]
     simp at hf
     linarith
-  exact ⟨lam, hpos, hlt, hmean, fun p hp L => hdoob hpos.ne' p hp L⟩
+  exact ⟨lam, hpos, hlt, hind, hid, hmean, fun p hp L => hdoob hpos.ne' p hp L⟩
 
 omit [CompleteSpace E] in
-/-- The instance is not degenerate: for `w ≠ 0` the block moves `w` (`F w w = -w ≠ w`), the reflection in the tangent
-map and the frame rotation `R w (F w w) = H_(2 w)` are not the identity, the tangent scale takes different values at `0`
+/-- The instance is not degenerate: for `w ≠ 0` the block moves `w` (`F w w = -w ≠ w`), the reflection in `J`
+and the frame rotation `R w (F w w) = H_(2 w)` are not the identity, the tangent scale takes different values at `0`
 and `w` (it is not a constant function), and the weight law has positive variance along `w`. -/
 theorem householder_block_nondegenerate {w : E} (hw : w ≠ 0) :
     householder w w ≠ w ∧ householder w ≠ 1 ∧ householder (w - householder w w) ≠ 1 ∧
