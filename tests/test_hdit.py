@@ -156,6 +156,27 @@ def test_independent_level_widths_derive_cross_level_rules():
 
 
 @pytest.mark.slow
+def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
+    """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
+    along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
+    w_outer factor; merge's and split's inits are the certified two-width envelopes."""
+    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    t = trace(lambda width_outer, width_mid, depth_outer, depth_mid: HDiT(
+        width_outer=width_outer, width_mid=width_mid, depth_outer=depth_outer, depth_mid=depth_mid),
+        lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
+        axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)}, check=False)
+    d = derive(t.graph)
+    r = parameterize(d, ADAM)
+    assert d.issues == [] and d.joint_optimality_unchecked == []
+    for name in ("mid.0.attn.out_proj.weight", "mid.0.ff.down_proj.weight"):
+        assert r[name].lr == Mono.of(depth_mid=-1, width_mid=-1), name
+    o = lambda p: Mono.of(width_outer=p)  # noqa: E731
+    m = lambda p: Mono.of(width_mid=p)    # noqa: E731
+    assert r["merge.proj.weight"].init_std == mono_min([o("-1/2"), o(-1) + m("1/2")])
+    assert r["split.proj.weight"].init_std == mono_min([m("-1/2"), m(-1) + o("1/2")])
+
+
+@pytest.mark.slow
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
     with pytest.raises(FrontendError, match=r"graph check could not run an engine op: getitem: sliced feature reshape"):
         trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),

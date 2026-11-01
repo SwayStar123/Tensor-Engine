@@ -322,6 +322,41 @@ def test_an_init_whose_fans_grow_on_different_axes_is_the_joint_rule(optimizer):
                 assert getattr(r, kind).at(rates) == getattr(along.params[name], kind).get("t"), (ray, name, kind)
 
 
+def _readout_into_stack(frozen: bool = False) -> Graph:
+    """A residual stack (axis ``depth``, width ``inner``) whose stream starts at a readout of the ``outer`` level:
+    the start's init is outer^-1/2 along ``outer``, its first-step change Theta(1) unless ``frozen``."""
+    g = Graph()
+    outer, inner, ff = g.dim("a", outer=1), g.dim("b", inner=1), g.dim("f", inner=1)
+    d_in, d_out = g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
+    m = g.stream(g.linear(h, inner, "merge"), "mid", depth=Mono.of(depth=1))
+    u = g.act(g.linear(g.norm(m, "mid.norm", gain=False), ff, "mid.up"), "gelu")
+    m = g.residual(m, g.linear(u, inner, "mid.down", zero_init=True), "mid.res", scale=None, free_axes=("depth",))
+    g.loss(g.linear(g.act(g.linear(m, outer, "split"), "tanh"), d_out, "W_out"))
+    if frozen:
+        g.freeze("W_in", "W_a", "merge")
+    return g
+
+
+def test_a_stream_is_read_at_its_starts_first_step_change():
+    """The stream starts at merge's output, outer^-1/2 at init (a readout's) but Theta(1) after merge's first update:
+    the blocks read and are sized by that trained scale, so their writer's lr has no outer factor (read at the init
+    scale it was capped at min(inner^-1, L^1/2 inner^-1 outer^-1/2))."""
+    d = derive_for(_readout_into_stack(), ADAM)
+    assert d.issues == [] and d.joint_optimality_unchecked == []
+    assert d.forward["mid"] == ONE and d.forward["merge"].get("outer") == Fraction(-1, 2)
+    assert d.params["mid.down"].mu == Mono.of(inner=-1)
+
+
+def test_a_stream_whose_start_does_not_change_is_read_at_its_init_scale():
+    """Control: the start frozen at a given vanishing init (nothing upstream trains) has no first-step change, so the
+    stream is read at its init scale and the blocks' writer keeps the cap, its read reported degenerate."""
+    d = derive_for(_readout_into_stack(frozen=True), ADAM, init={"merge": Mono.of(outer=-1)})
+    assert d.forward["mid"] == Mono.of(outer="-1/2") and d.delta["merge"] is None
+    assert d.params["mid.down"].mu == Mono.of(inner=-1, outer="-1/2")
+    assert any(issue.startswith("degenerate: norm mid.norm reads its input mid") for issue in d.issues)
+
+
 def test_an_init_coupling_without_a_certified_atlas_is_held_and_reported(monkeypatch):
     """Sampled pieces are not trusted for an init: where the component's atlas is not certified (here its budget is
     exhausted), the crossed fans' inits keep their per-axis product and the derivation says so."""

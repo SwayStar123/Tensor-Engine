@@ -492,6 +492,10 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
                     and all(attained[v.owner] == d.forward[v.owner]
                             for v, coefficient in term.coeffs if v.kind == "F" and coefficient < 0)):
                 attained_terms.append(_substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
+        start = op.inputs[0].name if op.inputs else None
+        if primitives.of(op).stream_role == "start" and d.delta[start] is not None:    # read at its change too
+            all_terms.append(d.delta[start])
+            attained_terms += [d.attained_delta[start]] if d.attained_delta.get(start) is not None else []
         full = mono_max(all_terms)
         if full != d.forward[op.output.name]:
             raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
@@ -741,7 +745,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         term_reads = claims.enter_context(claim_terms_used())
         ctx.used_known = False
         raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
-        forward_terms = [ctx.sound(t) for t in raw_forward_terms]
+        # a stream whose start changes by more than its init scale (the previous solve's) is read at that change
+        outgrown = op.inputs and known.get(out.name, ONE) != known.get(op.inputs[0].name, ONE)
+        grown_start = _start_change(op, change) if outgrown else []
+        forward_terms = [ctx.sound(t) for t in raw_forward_terms] + grown_start
         ctx.operands = None
         forward_frozen = ctx.used_known
         # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
@@ -771,7 +778,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
         exact_inputs = [exact[t] for t in op.inputs]
         exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
-        exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
+        exact[out] = exact_terms[0] if len(exact_terms) == 1 and not grown_start else None
         if exact[out] is not None:
             ctx.divisors[out.name] = exact[out]
         if out in graph.unit_tensors:
@@ -2925,7 +2932,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx)) if forward is None else forward[out.name]
+        fwd[out] = (mono_max(rules.forward(op, xs, scales.get(name), ctx) + _start_change(op, change))
+                    if forward is None else forward[out.name])
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
@@ -2969,6 +2977,18 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         values = [v for v in attained.values() if v is not None]
         ctx.attained_change[out.name] = mono_max(values) if values else None
     return fwd, change, updated
+
+
+def _start_change(op: Op, change: dict) -> list:
+    """The change per step of a residual stream's start, which the stream is read at besides its init scale (as a
+    zero-init layer's output is read at the size it grows to, `claims.LINEAR_ZERO_INIT_GROWN`): its blocks read and
+    are sized by the stream they see in training, which the start's own change sets at the first step even where its
+    init vanishes (a readout's). A start with no change (nothing upstream trains) is read at its init scale; the
+    blocks' own changes are not counted, so they cannot license themselves. Empty for any other op. The linear program
+    reads it only where the previous solve's start outgrew its init (else the exact init scale stays the divisor)."""
+    if primitives.of(op).stream_role != "start":
+        return []
+    return [v for v in change[op.inputs[0]].values() if v is not None]
 
 
 def _trained_scale(fwd: Mono, change: dict) -> Mono:
