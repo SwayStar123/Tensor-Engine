@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from experiments import hdit_transfer as ht
+from experiments import hf_transfer as hf
 
 JUPITER = ht.Protocol(steps=5000, batch=128, proxy=(256, 512, 4, 4), centre=-10.0, device="cuda", matmul="high")
 
@@ -31,7 +32,7 @@ class RunConfig:
 
     @property
     def run_protocol(self) -> ht.Protocol:
-        return ht.Protocol(**{key: tuple(v) if isinstance(v, list) else v for key, v in self.protocol.items()})
+        return hf.protocol_of(self.protocol, ht.Protocol)
 
     @property
     def name(self) -> str:
@@ -47,4 +48,4 @@ class RunConfig:
         return cls(**values)
 
     def dump(self, path) -> None:
-        Path(path).write_text(json.dumps(asdict(self), indent=1, sort_keys=True) + "\n")
+        Path(path).write_text(json.dumps(asdict(self), indent=1) + "\n")

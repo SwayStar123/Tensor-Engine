@@ -1,14 +1,17 @@
 #!/bin/bash
-# Before the sweep: 30-step engine runs at the proxy and at every sweep's target, one batch of four GPUs on the
-# development partition. Reads memory and speed from the logs (PROTOCOL.md, "Stage S").
+# Stage S, before the sweep (PROTOCOL.md): memory and speed probes at the proxy and every target, the GPU-vs-CPU parity
+# point, and a short-limit job that must be signalled and requeued. Two submissions on the development partition;
+# when both have ended, `stage smoke-report` evaluates the gates. Delete $HDIT_SMOKE before repeating after a change.
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel) || { echo "run smoke.sh from the repository" >&2; exit 1; }
 source "$repo/experiments/hdit_jupiter/slurm/env.sh"
 cd "$repo"
-smoke=$HDIT_ROOT/smoke
-plan=$("${release_python[@]}" -m experiments.hdit_jupiter.stage smoke --out "$smoke" --data "$HDIT_DATA" --python "$python_command")
+plan=$("${release_python[@]}" -m experiments.hdit_jupiter.stage smoke --root "$HDIT_SMOKE" --data "$HDIT_DATA" --python "$python_command")
 echo "$plan"
-tasks=$("${release_python[@]}" -c 'import json,sys; print(json.load(sys.stdin)["tasks"])' <<<"$plan")
-job=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=develbooster --array=0-0 --time=00:30:00 \
-    experiments/release/slurm/pack.sbatch "$tasks" 4)
-echo "smoke job ${job%%;*}; logs in $RELEASE_ROOT/logs/$(basename "${tasks%.*}")/ (peak GiB and seconds per run)"
+readarray -t fields < <("${release_python[@]}" -c 'import json,sys; p=json.load(sys.stdin); print(p["tasks"]); print(p["elements"]); print(p["requeue_tasks"]); print(p["requeue_time"])' <<<"$plan")
+job=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=develbooster --array="0-$((fields[1] - 1))" --time=00:30:00 \
+    experiments/release/slurm/pack.sbatch "${fields[0]}" 4)
+requeue=$(sbatch --parsable --account="$ACCOUNT" --partition=develbooster --array=0-0 --time="${fields[3]}" \
+    experiments/release/slurm/pack.sbatch "${fields[2]}" 1)
+echo "smoke jobs ${job%%;*} and ${requeue%%;*}; when both have ended:"
+echo "  ${release_python[*]} -m experiments.hdit_jupiter.stage smoke-report --root $HDIT_SMOKE"

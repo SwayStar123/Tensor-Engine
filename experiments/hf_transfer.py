@@ -732,9 +732,13 @@ def load_runs(out: Path, model: str) -> Runs:
     return runs
 
 
-def read_protocol(out: Path, protocol: type = Protocol):
-    raw = json.loads((out / "protocol.json").read_text())
+def protocol_of(raw: dict, protocol: type = Protocol):
+    """A protocol from its JSON dict (lists back to tuples)."""
     return protocol(**{k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()})
+
+
+def read_protocol(out: Path, protocol: type = Protocol):
+    return protocol_of(json.loads((out / "protocol.json").read_text()), protocol)
 
 
 def provenance(model: str, source) -> dict:

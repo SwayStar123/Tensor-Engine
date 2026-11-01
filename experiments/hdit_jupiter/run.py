@@ -2,10 +2,10 @@
 
     python -m experiments.hdit_jupiter.run CONFIG [CONFIG ...] [--threads N]
 
-A stage driver's task line is one GPU slot: its configs run one after the other, a run whose file exists is skipped,
-and after SIGUSR1 (Slurm's warning before the time limit) no further run starts: the exit code is `REQUEUE` (3,
-pack.sbatch's requeue code) if runs remain. A run killed by the limit leaves no file; the next round schedules it
-again.
+A stage driver's task line is one GPU slot: its configs run one after the other and a run whose file exists is
+skipped. Runs are not checkpointed. After SIGUSR1 (Slurm's warning, 600 s before the limit) no further run starts:
+the exit code is `REQUEUE` (3, pack.sbatch's requeue code) if runs remain, and the requeued element resumes at run
+granularity. A run killed by the limit leaves no file; the next round schedules it again.
 """
 from __future__ import annotations
 
@@ -13,47 +13,66 @@ import argparse
 import json
 import signal
 import sys
+import time
+from dataclasses import asdict
 from pathlib import Path
+from typing import NamedTuple
 
 import torch
 
 from experiments import hdit_transfer as ht
+from experiments.hdit_jupiter import pin
 from experiments.hdit_jupiter.config import RunConfig
-from experiments.hdit_jupiter.stage import check_pin
 
 REQUEUE = 3
+EXECUTIONS, STOPS = "executions.jsonl", "stops.jsonl"      # per-results-directory logs the smoke gates read
 
 
-def check_file(path: Path, text: str) -> None:
-    """Refuse a results file that is missing or differs (written once by `stage init`; slots only read it, since
-    concurrent rewrites of one file race)."""
-    if not path.exists():
-        raise ValueError(f"{path} is missing: run `stage init` first")
-    if path.read_text() != text:
-        raise ValueError(f"{path} differs from this run's:\n{text}")
+class Slot(NamedTuple):
+    out: Path
+    protocol: ht.Protocol
+    tree: str                   # the pinned engine tree, carried by every job
+    derived: ht.Derived
+
+
+def open_slot(configs: list[RunConfig]) -> Slot:
+    """Check the configs share one results directory, protocol and data, that this checkout is the pinned tree and
+    that the directory's protocol.json and engine.txt equal this process's (the derivation runs here too)."""
+    first = configs[0]
+    if any((c.out, c.protocol, c.data) != (first.out, first.protocol, first.data) for c in configs):
+        raise ValueError("the configs of one slot must share their results directory, protocol and data")
+    out, p = Path(first.out), first.run_protocol
+    tree = pin.check(out)
+    ht.write_once(out / "protocol.json", json.dumps(asdict(p), indent=1))
+    derived = ht.derive_engine(p) if any(c.arm == "engine" for c in configs) else ht.Derived({}, {}, "")
+    if derived.report:
+        ht.write_once(out / "engine.txt", derived.report)
+    return Slot(out, p, tree, derived)
+
+
+def log(out: Path, name: str, entry: dict) -> None:
+    with (out / name).open("a") as f:
+        f.write(json.dumps(entry) + "\n")
 
 
 def execute(configs: list[RunConfig], stopped=lambda: False) -> int:
-    """Run the configs (one results directory and protocol); 0 when all are done, `REQUEUE` when stopped first."""
-    first = configs[0]
-    out, p = Path(first.out), first.run_protocol
-    if any((c.out, c.protocol, c.data) != (first.out, first.protocol, first.data) for c in configs):
-        raise ValueError("the configs of one slot must share their results directory, protocol and data")
-    tree = check_pin(out)
-    check_file(out / "protocol.json", json.dumps(first.protocol, indent=1))
-    derived = ht.derive_engine(p) if any(c.arm == "engine" for c in configs) else ht.Derived({}, {}, "")
-    if derived.report:
-        check_file(out / "engine.txt", derived.report)
-    for config in configs:
+    """Run the configs; 0 when all are done, `REQUEUE` when stopped with runs left."""
+    out, p, tree, derived = open_slot(configs)
+    cuda = p.device.startswith("cuda")
+    for i, config in enumerate(configs):
         if ht.run_path(out, config.point).exists():
             continue
         if stopped():
+            log(out, STOPS, {"remaining": sum(not ht.run_path(out, c.point).exists() for c in configs[i:])})
             return REQUEUE
-        if p.device.startswith("cuda"):
+        if cuda:
             torch.cuda.reset_peak_memory_stats()
+        start = time.time()
         _, record = ht._execute((p, config.data, derived.rules, derived.factors, str(out), config.point, tree))
-        peak = f", peak {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GiB" if p.device.startswith("cuda") else ""
-        print(f"{config.name}: val={record['val']} test={record['test']} ({record['seconds']:.0f} s{peak})", flush=True)
+        peak = torch.cuda.max_memory_allocated() / 2 ** 30 if cuda else None
+        log(out, EXECUTIONS, {"name": config.name, "seconds": time.time() - start, "peak_gib": peak})
+        print(f"{config.name}: val={record['val']} test={record['test']} ({record['seconds']:.0f} s, "
+              f"peak GiB {peak})", flush=True)
     return 0
 
 

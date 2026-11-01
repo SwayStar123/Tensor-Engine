@@ -93,7 +93,7 @@ class Protocol:
 
 @dataclass(frozen=True)
 class Budget:
-    load_factor: float                      # median proxy seed-1 run seconds over REFERENCE_SECONDS
+    load_factor: float | None               # median proxy seed-1 run seconds over REFERENCE_SECONDS; None: unused
     mup_seeds: tuple
     baseline_transfer_seeds: tuple          # seeds of SP and muP at the targets
 
@@ -427,9 +427,12 @@ def check_trees(runs: Runs, current: str | None = None) -> None:
 
 
 def write_once(path: Path, text: str) -> None:
-    """Write the file, or refuse if it exists with other content."""
-    if path.exists() and path.read_text() != text:
-        raise ValueError(f"{path} differs from this run's:\n{text}")
+    """Write the file, or refuse if it exists with other content (an equal file is left alone: concurrent writers
+    would race on the temporary)."""
+    if path.exists():
+        if path.read_text() != text:
+            raise ValueError(f"{path} differs from this run's:\n{text}")
+        return
     write_atomic(path, text)
 
 
@@ -448,6 +451,18 @@ def write_budget(out: Path, runs: Runs, p: Protocol) -> Budget:
     return budget
 
 
+PHASES = ("proxy", "sweeps", "transfer")
+
+
+def phase_points(phase: str, runs: Runs, p: Protocol, b: Budget | None = None) -> list[Point]:
+    """Points the schedule can run now in `phase` (after "proxy", `b` is the budget): the proxy's seed-1 grids, every
+    sweep's schedule, then the transfer points; each phase is complete before the next."""
+    if phase == "proxy":
+        return proxy_points(runs, p)
+    points = sweep_points if phase == "sweeps" else transfer_points
+    return list(dict.fromkeys(point for sweep in p.sweeps for point in points(runs, p, b, sweep)))
+
+
 def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
     """The proxy's seed-1 grids, the budget, every protocol sweep's schedule, then the transfer points, on `pool`;
     run files already in `out` are reused."""
@@ -459,13 +474,9 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
     tree = tree_hash()
     check_trees(runs, tree)
     job = lambda point: (p, str(root), derived.rules, derived.factors, str(out), point, tree)  # noqa: E731
-    drive(pool, runs, lambda: proxy_points(runs, p), _execute, job, "proxy grid", run_key)
+    drive(pool, runs, lambda: phase_points("proxy", runs, p), _execute, job, "proxy grid", run_key)
     budget = write_budget(out, runs, p)
-
-    def scheduled():
-        return list(dict.fromkeys(point for sweep in p.sweeps for point in sweep_points(runs, p, budget, sweep)))
-
-    drive(pool, runs, scheduled, _execute, job, "sweeps", run_key)
+    drive(pool, runs, lambda: phase_points("sweeps", runs, p, budget), _execute, job, "sweeps", run_key)
     for sweep in p.sweeps:
         for arm in SWEEPS[sweep].arms:
             if dead := sorted(centres(runs, p, sweep, arm)[1]):
@@ -474,10 +485,7 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
         if skipped:
             print(f"{sweep}: proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
 
-    def transfers():
-        return list(dict.fromkeys(pt for sweep in p.sweeps for pt in transfer_points(runs, p, budget, sweep)))
-
-    drive(pool, runs, transfers, _execute, job, "transfer", run_key)
+    drive(pool, runs, lambda: phase_points("transfer", runs, p, budget), _execute, job, "transfer", run_key)
 
 
 def run(p: Protocol, out, root, workers: int = 4) -> None:
@@ -593,8 +601,8 @@ def optimum_table(sweep: str, s: dict) -> list[str]:
 
 def format_summary(summary: dict) -> str:
     b, spread = summary["budget"], summary["proxy"]
-    lines = [f"Engine tree {summary['engine_tree']}; load factor {b['load_factor']:.3f}, muP seeds {b['mup_seeds']}, "
-             f"SP / muP transfer seeds {b['baseline_transfer_seeds']}", "",
+    lines = [f"Engine tree {summary['engine_tree']}; load factor {fmt(b['load_factor'], 3)}, "
+             f"muP seeds {b['mup_seeds']}, SP / muP transfer seeds {b['baseline_transfer_seeds']}", "",
              "Per-seed optimum at the proxy (log2 lr), sample SD in octaves:"]
     lines += [f"{arm}: " + ", ".join(fmt(o) for o in optima) + f" (SD {fmt(spread['sd'][arm])})"
               for arm, optima in spread["seed_optima"].items()]
