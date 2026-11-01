@@ -1483,10 +1483,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
-    keeps_sign = {name: optimizer.transform_for(p, geometry[name]).keeps_sign
-                  and optimizer.manifold_for(p, geometry[name]) is None
-                  for name, p in graph.params.items() if p.trainable}
-    readouts = readout_coherence(coherent_readouts(d, keeps_sign))
+    readouts = readout_coherence(coherent_readouts(d, optimizer))
     d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
     d.param_stated = by_param
     return d

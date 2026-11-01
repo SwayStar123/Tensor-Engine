@@ -376,17 +376,38 @@ def contractions(graph: Graph) -> list:
     return out
 
 
-def coherent_readouts(d, keeps_sign: dict[str, bool]) -> dict[str, tuple[str, ...]]:
+def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
     """The parameters of the contractions whose init weight acts on a built input change with a coherent gain above the
     CLT one (claims.PROPAGATION_SPLIT's coherent term minus its CLT term, (fan_in - fan_out)/2 + share, positive on some
-    axis), for a `solve.Derivation` ``d``, each with why its coherence coefficient may cancel at particular base
-    constants: the `coherence_sign` of every changing op upstream of its input (told whether a trained matrix other than
-    the readout reads its output, so that matrix's own update reads x . x'), and the trained parameters there whose
-    first step does not keep the gradient's signs (``keeps_sign``, `Transform.keeps_sign`)."""
+    axis), for a `solve.Derivation` ``d`` under ``optimizer``, each with why its coherence coefficient may cancel at
+    particular base constants: the `coherence_sign` of every changing op upstream of its input (told whether a trained
+    matrix other than the readout reads its output, so that matrix's own update reads x . x'), and the trained
+    parameters there whose first step does not keep the gradient's signs: used more than once per step (tied, shared or
+    over positions: their gradient is not rank one) or run by a transform or manifold that does not
+    (`Transform.keeps_sign`)."""
+    from .param_geometry import param_geometry
     from .primitives import of
     from .primitives.linear import read_fans
     from .rules import built_share
     graph, out = d.graph, {}
+    geometry = param_geometry(graph)
+    users: dict[str, list] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            users.setdefault(op.param.name, []).append(op)
+
+    def once(name: str) -> bool:
+        """One use, applied once per sample: no growing use count, and no output dim the parameter lacks. (A fixed
+        number of samples or positions is not recorded by the exponents: the stated condition assumes one.)"""
+        (op, *rest) = users[name]
+        p = op.param
+        return (not rest and op.attrs.get("uses", ONE) == ONE and graph.positions == ONE
+                and {dim.name for dim in op.output.dims} <= {dim.name for dim in p.out_dims + p.in_dims + p.group_dims})
+
+    def keeps(name: str) -> bool:
+        p = graph.params[name]
+        return (optimizer.transform_for(p, geometry[name]).keeps_sign
+                and optimizer.manifold_for(p, geometry[name]) is None)
     matrices = [c for c in graph.ops if c.param is not None and c.param.trainable and c.param.is_matrix
                 and of(c).applies_matrix]
     for use in contractions(graph):
@@ -396,13 +417,18 @@ def coherent_readouts(d, keeps_sign: dict[str, bool]) -> dict[str, tuple[str, ..
         fan_in, fan_out = read_fans(use)
         if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
             continue
-        reasons, unsigned = set(), set()
+        reasons, reused, unsigned = set(), set(), set()
         for op in Graph._upstream_ops((x,)):
             if d.delta[op.output.name] is None:
                 continue
             reasons.add(of(op).coherence_sign(op, any(c is not use and op.output in c.inputs for c in matrices)))
-            if op.param is not None and not keeps_sign.get(op.param.name, True):
-                unsigned.add(op.param.name)
+            if op.param is not None and op.param.trainable:
+                if not once(op.param.name):
+                    reused.add(op.param.name)
+                elif not keeps(op.param.name):
+                    unsigned.add(op.param.name)
+        if reused:
+            reasons.add(f"{', '.join(sorted(reused))} used more than once per step (no one-use sign rule)")
         if unsigned:
             reasons.add(f"no sign rule for the first step of {', '.join(sorted(unsigned))}")
         out[use.param.name] = tuple(sorted(set(out.get(use.param.name, ())) | reasons - {None}))

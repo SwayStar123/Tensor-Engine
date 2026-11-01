@@ -6,8 +6,8 @@ matrix-preconditioned optimizers"), each primitive says
   * ``entry``: the entry scale of Q(G) (one unit of lr), from which lr = (stored update size) - entry;
   * ``eps``: the scale of the quantity its damping is added to (damping must track it);
   * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses;
-  * ``keeps_sign``: whether the first step on one sample has the sign of -G entry by entry (the readout-coherence
-    sign argument, `provenance.coherent_readouts`).
+  * ``keeps_sign``: whether the first step on one sample's rank-one gradient has the sign of -G entry by entry (the
+    readout-coherence sign argument, `provenance.coherent_readouts`).
 Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenvalue lambda = ||G||_F^2.
 Momentum and EMAs change no exponents.
 
@@ -694,7 +694,6 @@ class Orthogonal(Transform):
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov momentum
     memory_class: MemoryClass = MemoryClass.FIXED
-    keeps_sign = True           # a rank-one G = s u v^T orthogonalises to u v^T = G / s
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
     normalises_after_filter = True
@@ -742,6 +741,10 @@ class Orthogonal(Transform):
     @property
     def structure(self):
         return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
+
+    @property
+    def keeps_sign(self):
+        return self.rank == "one"           # a rank-one G = s u v^T orthogonalises to u v^T = G / s
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out)

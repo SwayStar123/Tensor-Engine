@@ -6,18 +6,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-10-31 — The readout's coherent term can vanish for a monotone non-odd activation
 
 `derive_for(mlp(k, act, biases=False))` gives the readout init n^-1 for every activation: the readout's coherent term
-n^(1+σ_out)·(1/n)Σ_j Z_out,j Δφ(h_(k-1))_j must have a nonzero limit K. For φ = 1 + logsigmoid (strictly increasing,
-not odd), k = 2, one step of normalised SGD, K is affine in the hidden step constant and vanishes at one value
-(c(h,μ) ≈ 3.11 with c(in,σ) = 0.3, c(in,μ) = 5): W_h's own update, read on its moved input, has the sign of
+n^(1+σ_out)·(1/n)Σ_j Z_out,j Δφ(h_(k-1))_j must have a nonzero limit K. For φ = 1 + logsigmoid (strictly
+increasing, not odd), k = 2, one step of normalised SGD, K is affine in the hidden step constant and vanishes at one
+value (c(h,μ) ≈ 3.11 with c(in,σ) = 0.3, c(in,μ) = 5): W_h's own update, read on its moved input, has the sign of
 E[φ(h⁰)φ(h¹)] < 0 there and cancels the propagated term. At that constant σ_out = -1/2 is stable (Monte Carlo to
-n = 16384), so x* is not the lexicographic maximum of the executed feasible set. For odd strictly increasing φ,
-sign K = -sign ℓ'(0) at every constant and depth, for SGD and Adam, is proved at k = 2 (`stage1At_two`: the induction
-ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing) and a conjecture for k ≥ 3 (open `Coherence k`, todo P0.4),
-backed by ~650 numerical configurations without a counterexample. The k = 2 numerics converge (n = 8192, tanh:
-SGD coh ≈ 0.43, Adam ≈ 0.34, sign -sign ℓ'(0)). A one-signed monotone φ makes ρ_m ≥ 0 trivially; softplus, sigmoid
-and relu show no sign change over a grid of 48 constant settings (n = 2048) at k = 2 and 3 with SGD and k = 2 with Adam
-(a conjecture, unproved). The soundness statement (`Soundness/Statement.lean`) assumes odd φ in `Hyp`. Generic
-constants still give K ≠ 0.
+n = 16384), so x* is not the lexicographic maximum of the executed feasible set. For odd strictly increasing φ, sign
+K = -sign ℓ'(0) at every constant and depth, for SGD and Adam, is proved at k = 2 (`stage1At_two`: the induction
+ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing) and a conjecture for k ≥ 3 (open `Coherence k`, todo
+P0.4), backed by ~650 numerical configurations without a counterexample. The k = 2 numerics converge (n = 8192, tanh:
+SGD coh ≈ 0.43, Adam ≈ 0.34, sign -sign ℓ'(0)). A one-signed monotone φ makes ρ_m ≥ 0 trivially; softplus,
+sigmoid and relu show no sign change over a grid of 48 constant settings (n = 2048) at k = 2 and 3 with SGD and k = 2
+with Adam (a conjecture, unproved). The soundness statement (`Soundness/Statement.lean`) assumes odd φ in `Hyp`.
+Generic constants still give K ≠ 0.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

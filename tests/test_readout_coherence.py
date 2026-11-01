@@ -5,7 +5,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, SHAMPOO, Graph, derive_for
+from tensor_engine import ADAM, MUON, SGD, SHAMPOO, Graph, Mono, derive_for
+from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.assumptions import READOUT_COHERENCE, READOUT_COHERENCE_GENERIC
 from tensor_engine.model_zoo.models import mlp
@@ -55,11 +56,36 @@ def test_only_an_activation_a_trained_matrix_reads_needs_odd_or_one_sign(witness
 
 
 def test_a_first_step_that_does_not_keep_the_gradients_signs_makes_it_generic():
-    """Muon orthogonalises one sample's rank-one gradient to G / ||G||: it keeps the signs. Shampoo declares no sign
+    """Muon keeps the signs only at rank one (a rank-one G orthogonalises to G / ||G||): default MUON assumes a
+    full-rank gradient, while rank "auto" resolves to one for the MLP's single-use matrices. Shampoo declares no sign
     rule (`Transform.keeps_sign`)."""
-    assert set(_coherence(mlp(2, "tanh", biases=False), MUON)) == {READOUT_COHERENCE}
-    (statement,) = _coherence(mlp(2, "tanh", biases=False), SHAMPOO).values()
+    graph = mlp(2, "tanh", biases=False)
+    (statement,) = _coherence(graph, MUON).values()
     assert statement.endswith("Per readout:\nW_out: no sign rule for the first step of W_h1, W_in")
+    assert set(_coherence(graph, Chain(Orthogonal("auto"), "muon_auto"))) == {READOUT_COHERENCE}
+    (statement,) = _coherence(graph, SHAMPOO).values()
+    assert statement.endswith("Per readout:\nW_out: no sign rule for the first step of W_h1, W_in")
+
+
+def _mlp_with(hidden_use):
+    """x -> W_in -> tanh -> (``hidden_use``) -> tanh -> W_out."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    h = g.act(hidden_use(g, h, n), "tanh", name="h1")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("hidden_use, reason", [
+    (lambda g, h, n: g.linear(g.act(g.linear(h, n, "W_h"), "tanh", name="h_mid"), n, "W_h2", shared="W_h"),
+     "W_h used more than once per step (no one-use sign rule)"),
+    (lambda g, h, n: g.linear(h, n, "W_h", uses=Mono.of(width=1)),
+     "W_h used more than once per step (no one-use sign rule)")], ids=["shared", "growing_uses"])
+def test_a_matrix_used_more_than_once_per_step_makes_it_generic(hidden_use, reason):
+    """A shared matrix or one applied at a growing number of positions has a gradient of rank above one."""
+    (statement,) = _coherence(_mlp_with(hidden_use), SGD).values()
+    assert statement.endswith(f"Per readout:\nW_out: {reason}")
 
 
 def test_each_readout_states_its_own_reasons():
@@ -79,47 +105,62 @@ def test_a_zero_initialised_readout_states_nothing():
     assert _coherence(mlp_zero_readout(), SGD) == {}
 
 
-def _readout_coefficient(fn: str, step: dict[str, float], n: int = 1024, seed: int = 0) -> float:
-    """(1/n) sum_j Z_out,j (phi(h1') - phi(h1))_j after one step of the Lean model's normalised SGD (`Soundness.step`,
-    c n^mu g / rms(g)), not the shipped optimizer: a check of the theory the stated condition rests on, for the
-    bias-free depth-2 MLP at the engine's exponents, x = 1, l(y) = (y - 1)^2 / 2, every init constant 1 except W_in's
-    0.3."""
+def _readout_coefficient(fn: str, step: dict[str, float], depth: int = 2, adam: bool = False, n: int = 1024,
+                         seed: int = 0) -> float:
+    """(1/n) sum_j Z_out,j (phi(h') - phi(h))_j of the last hidden layer after one step of the Lean model's update
+    (`Soundness.step`: normalised SGD c n^mu g / rms(g), or Adam's first step c n^mu g / (|g| + rms(g))), not the
+    shipped optimizer: a check of the theory the stated condition rests on, for the bias-free MLP at the engine's
+    exponents, x = 1, l(y) = (y - 1)^2 / 2, every init constant 1 except W_in's 0.3."""
     import torch
     phi = resolve(ACTIVATIONS[fn].torch)
-    d = derive_for(mlp(2, fn, biases=False), SGD)
-    names = ("W_in", "W_h1", "W_out")
-    sigma = {k: float(d.scales[k].sigma.get("width")) for k in names}
-    mu = {k: float(d.scales[k].mu.get("width")) for k in names}
+    d = derive_for(mlp(depth, fn, biases=False), ADAM if adam else SGD)
+    names = ("W_in", *(f"W_h{i}" for i in range(1, depth)), "W_out")
     g = torch.Generator().manual_seed(seed)
-    z = {"W_in": torch.randn(n, 1, generator=g, dtype=torch.float64),
-         "W_h1": torch.randn(n, n, generator=g, dtype=torch.float64),
-         "W_out": torch.randn(1, n, generator=g, dtype=torch.float64)}
-    init = {"W_in": 0.3, "W_h1": 1.0, "W_out": 1.0}
-    w = {k: (init[k] * n ** sigma[k] * z[k]).requires_grad_() for k in names}
-    x = torch.ones(1, dtype=torch.float64)
+    sizes = [(n, 1), *[(n, n)] * (depth - 1), (1, n)]
+    z = {k: torch.randn(*size, generator=g, dtype=torch.float64) for k, size in zip(names, sizes)}
+    init = {k: 0.3 if k == "W_in" else 1.0 for k in names}
+    w = {k: (init[k] * n ** float(d.scales[k].sigma.get("width")) * z[k]).requires_grad_() for k in names}
 
     def last_hidden(p):
-        return phi(p["W_h1"] @ phi(p["W_in"] @ x))
+        a = torch.ones(1, dtype=torch.float64)
+        for k in names[:-1]:
+            a = phi(p[k] @ a)
+        return a
     before = last_hidden(w)
     loss = ((w["W_out"] @ before).squeeze() - 1) ** 2 / 2
     grads = dict(zip(names, torch.autograd.grad(loss, [w[k] for k in names])))
     with torch.no_grad():
-        moved = {k: w[k] - step[k] * n ** mu[k] * grads[k] / grads[k].pow(2).mean().sqrt() for k in names}
+        moved = {}
+        for k in names:
+            rms = grads[k].pow(2).mean().sqrt()
+            direction = grads[k] / (grads[k].abs() + rms) if adam else grads[k] / rms
+            moved[k] = w[k] - step[k] * n ** float(d.scales[k].mu.get("width")) * direction
         return (z["W_out"].squeeze() * (last_hidden(moved) - before)).mean().item()
 
 
 def test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant(witness):
     """On the Lean model's step: for 1 + logsigmoid the coefficient is positive at W_h1's step constant 1 and negative
     at 10 (W_in's 5), so it vanishes in between (findings_log 2026-10-31: near 3.1), where a larger readout init is
-    stable. tanh and softplus keep the sign -l'(0) > 0 over W_h1's constants 0.3 to 30, as their stated condition
-    says."""
+    stable. tanh and softplus keep the sign -l'(0) > 0 over W_in's constants 0.5 and 5, W_h1's 0.3 to 30, SGD and
+    Adam, as their stated condition says."""
     import torch
     y = resolve(ACTIVATIONS[witness].torch)(torch.linspace(-8, 8, 4001, dtype=torch.float64))
     assert (y.diff() > 0).all() and y.min() < 0 < y.max() and not torch.allclose(y.flip(0), -y)    # as declared
 
-    def coefficient(fn, hidden):
-        return _readout_coefficient(fn, {"W_in": 5.0, "W_h1": hidden, "W_out": 1.0})
-    assert coefficient(witness, 1.0) > 0.3 and coefficient(witness, 10.0) < -1.0
+    def coefficient(fn, first, hidden, adam=False):
+        return _readout_coefficient(fn, {"W_in": first, "W_h1": hidden, "W_out": 1.0}, adam=adam)
+    assert coefficient(witness, 5.0, 1.0) > 0.3 and coefficient(witness, 5.0, 10.0) < -1.0
     for fn in ("tanh", "softplus"):
-        for hidden in (0.3, 1.0, 3.0, 10.0, 30.0):
-            assert coefficient(fn, hidden) > 0.3, (fn, hidden)
+        for adam in (False, True):
+            for first in (0.5, 5.0):
+                for hidden in (0.3, 1.0, 3.0, 10.0, 30.0):
+                    assert coefficient(fn, first, hidden, adam) > 0.05, (fn, adam, first, hidden)
+
+
+def test_the_witness_keeps_its_sign_at_depth_one(witness):
+    """At depth 1 the witness feeds only the readout, and the stated condition holds at every constant: the coefficient
+    stays positive over W_in's step constants 1 to 100 with SGD and Adam (the Lean model's step)."""
+    for adam in (False, True):
+        for first in (1.0, 3.0, 10.0, 30.0, 100.0):
+            value = _readout_coefficient(witness, {"W_in": first, "W_out": 1.0}, depth=1, adam=adam)
+            assert value > 0.1, (adam, first, value)
