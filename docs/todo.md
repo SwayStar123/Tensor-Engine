@@ -366,8 +366,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         step-1 lower bounds given backward alignment; the α = ½ init limit and init backward bound; the
         depth-coherence policy as a Lean predicate (`PrefixSlack`) with its stability theorem; nGPT α = 1 transport.
         Open:
-        - the α = 1 trained limit beyond one step: T ≥ 2 (the one-step chain: `backward_leave_one_out`,
-          `trained_limit_one_step_alpha_one`, `zero_branch_ode_alpha_one`); the TP moment route gives no rate uniform
+        - the α = 1 trained limit beyond one step: T ≥ 2 (one step is done: `trained_limit_joint_ray_alpha_one`, on
+          rays with log L = o(n)); its nondegeneracy f* ≠ f⁰ (tanh: κ ≥ 0 at nonnegative correlation); the TP moment
+          route gives no rate uniform
           in program length (the backward product doubles the moment order per stage), so it reduces to the L² route;
         - backward alignment at c₀ = O(1) (the lower bounds' θ): neither filtration makes the backward increments
           martingale differences for a fixed readout; with a Gaussian readout the alignment is vᵀMv/n with E tr M/n = 1
