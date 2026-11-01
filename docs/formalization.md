@@ -489,7 +489,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   ≤ (9e^−8)^(n+m) (`trained_gaussian_event`); conditioning and in-probability transfer (`trained_conditioning`,
   `trained_in_probability`). `rule_model_mlp2_trained(_gaussian)`, `rule_model_mlp2_adam_trained(_gaussian)`,
   `rule_model_mlp2_muon_trained(_gaussian)`: the Lean model's evaluation of the 2-layer relu MLP
-  (`EvaluatesTo 1 Mlp2.ops`, checked equal to the engine's by the differential test) bounds E[1_E ms] of every tensor
+  (`EvaluatesTo 1 Mlp2.ops Mlp2.vals`, the exponents stated; checked equal to the engine's by the differential test,
+  and to the strict run by `Mlp2.evaluate_eq`) bounds E[1_E ms] of every tensor
   and channel change (not the unconditional E[ms]; in probability for the network,
   `trained_output_in_probability`), for ANY training history whose steps are Adam's executed directions (or Muon's
   orthogonalise) of ARBITRARY gradients (worst case; deterministic η, ε > 0), with no GIA and no assumed actions. Scope:
@@ -516,8 +517,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Composed (task 31): `attend_claims_spread` (spread causal softmax discharges p2; linear values of fixed tokens;
   witness `asWitness_claims`: dV on the most peaked draw `asStar`, dP = 0 in one channel, `asWitness_p2_gt` refutes
   the independent K = 1) and `residual_claims_last_matrix` (a last random matrix gives `Deep.ods`' orthogonality;
-  witness `rlWitness_claims`: blocks read the residual stream, `rl_stream` / `rl_dstream`). Still assumed: p1 / p3,
-  fixed tokens, pointwise bounded scores, the prop independence (fails under backpropagation)
+  witness `rlWitness_claims`: blocks read the residual stream, `rl_stream` / `rl_dstream`; its hypotheses hold at a
+  Gaussian init for changes not built through W_l). Still assumed: p1 / p3, fixed tokens, pointwise bounded scores, the
+  prop independence (fails under backpropagation)
 - [x] Round 4, dropout in the rule model (`Rules/Model.lean`: forward, delta incl. the noise channel, backward; the
   differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
   (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine
@@ -565,7 +567,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     κ Σ_(l<j) E[1_E ms dB_(l,P)] for the blocks' propagated changes (κ = 1 orthogonal; 1 + ρL equicorrelated with ρ = O(1/L));
     not implied by the rest (without it the Gronwall factor is exp(O(L)));
   - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: `ChangeR` at the evaluation's `stream` / `res` entries of the
-    max over blocks l ≤ L of E[1_E ms x_l] and E[1_E ms s_l] (`qStream`, dominating both tensors' quantities);
+    max over blocks l ≤ L of E[1_E ms x_l] and E[1_E ms s_l] (`qStream`, dominating both tensors' quantities): O(1),
+    an upper bound only;
   - witnesses on a ray where width AND depth grow (n = m = L = ⌈N⌉ + 1, ε = 1): both α (HORTH by a measure-preserving sign
     flip of each block's second matrix; HDEPTH with κ = 1 for zero changes) with zero history, and α = 1 with a nonzero
     (frozen-gradient, init-independent) Adam history (`prenorm_trained_nonvacuous`, `_history`).
@@ -735,10 +738,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   transports given independent, identically distributed, reflection-invariant Ã_j. `FrameLaw`: a reframing
   Φ(s_j, W_j) driven by states s_(j+1) = τ(s_j, W_j) keeps i.i.d. inputs i.i.d. when each Φ(s, ·) keeps their law.
   `BlockFrame`: on an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-transport item 1),
-  the Ã_j satisfy those hypotheses, so Doob holds for the block transports (`stream_transport_moving_frame`).
+  the Ã_j are i.i.d. (in the conclusion) and satisfy those hypotheses, so Doob holds for the block transports
+  (`stream_transport_moving_frame`; J any map with the tangency property, not required to be F's derivative).
   `HouseholderBlock`: the hypotheses are jointly satisfiable, with 0 < λ < 1, by a nontrivial block (reflection in a
-  Gaussian weight, scalar frame maps c(w_j) < 1 almost surely; `householder_block_transport`,
-  `householder_block_nondegenerate`), equivariance proved there. Not covered: that the shipped block meets the model
+  Gaussian weight; its proof shows the frame map at j = 0 is a.s. c(w_0)1 with c(w_0) < 1, so every i.i.d. frame map
+  has that law; `householder_block_transport`, `householder_block_nondegenerate`), equivariance proved there. Not covered: that the shipped block meets the model
   (equivariance is tested; R is extended to antipodal pairs and zero vectors, F to a zero pre-normalisation state;
   h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained.
 
@@ -1249,9 +1253,11 @@ Statement review (what each says; tied to the shipped code by; what it does not 
 - `trained_propagation_gain`: about the model's `propagationGain` (differentially tested against `rules.propagation_gain`); it does not say which share s is right for a use.
 
 ## Averaged value changes (2026-10-30, `Proofs/RuleCheck/Delta3.lean`)
-- [x] `averagedProductDelta_sound` / `delta_attend_sound`: the rule is sound under the declared alignment's bound (a
-  monotonicity argument: every value-change gain it reads is at least that gain). The β reading is not proved; it is
-  stated (`VALUE_CHANGE_COHERENCE`).
+- [x] `averagedProductDelta_sound` / `delta_attend_sound`: the rule is sound for any list of weight changes (pool's
+  `moved.map some` included; the pool op itself has no per-op delta theorem) when the averaged values' change is
+  bounded at one of the value-change gains (the β reading: a hypothesis, stated as `VALUE_CHANGE_COHERENCE`, not
+  proved). The alignment's reading is the special case (`valueChangeGains_dominates`), used by the concrete
+  attention proofs.
 
 ## L4 — wave 2, T10 (2026-10-04/05): the master theorem with dimension classes and per-head blocks (`claims/blocks.py`; `Proofs/Blocks.lean`, `Proofs/Blocks/*.lean`)
 New area `Blocks` (44 claims with task 33; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed natural block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block. Thus its class rays have exact fixed rational ratios; dimension-class programs at sizes d_c m + o(m) (Lipschitz φ), and at real ratios for bounded Lipschitz φ and f, transfer to it (`RectZdot/Ray*.lean`, below).

@@ -1,7 +1,7 @@
 /- Init-transport item 1 (moving frame) of `docs/research/normalized_stream.md` on an equivariant block model: if
-   the weight law is invariant under `O(E)` and the block map, its tangent map and the frame rotation are
-   `O(E)`-equivariant, the moving-frame maps are i.i.d. with a reflection-invariant law, so Doob over intervals holds
-   for the transports. -/
+   the weight law is invariant under `O(E)` and the block map, a map J (not required to be its derivative) and the
+   frame rotation are `O(E)`-equivariant, the moving-frame maps are i.i.d. with a reflection-invariant law, so Doob
+   over intervals holds for the transports. -/
 import TensorEngine.Proofs.StreamTransport.MovingFrame
 import TensorEngine.Proofs.StreamTransport.FrameLaw
 
@@ -122,11 +122,11 @@ noncomputable abbrev blockState {Ω : Type*} [MeasurableSpace 𝒲] (h0 : E) (O0
   chainState (h0, O0) (blockStep F R) W
 
 /-- **Moving frame on an equivariant block model (init-transport item 1, with item 2).** Weights `W_j` i.i.d. with an
-`O(E)`-invariant law; block map `F`, tangent map `J` (`h ⊥ x → F h w ⊥ J h w x`) and frame rotation `R` (orthogonal,
-`R h (F h w) h = F h w` on the sphere `‖h‖ = ‖r e‖`, `r ≠ 0`) all `O(E)`-equivariant; states `h_(j+1) = F h_j W_j`,
-frames `O_(j+1) = R(h_j, h_(j+1)) O_j` from an orthogonal `O_0` with `O_0^† h_0 = r e`; `Q_j = O_j ι` with `ι` an
+`O(E)`-invariant law; block map `F`, a map `J` (`h ⊥ x → F h w ⊥ J h w x`; not required to be `F`'s derivative) and
+frame rotation `R` (orthogonal, `R h (F h w) h = F h w` on the sphere `‖h‖ = ‖r e‖`, `r ≠ 0`) all
+`O(E)`-equivariant; states `h_(j+1) = F h_j W_j`, frames `O_(j+1) = R(h_j, h_(j+1)) O_j` from an orthogonal `O_0` with `O_0^† h_0 = r e`; `Q_j = O_j ι` with `ι` an
 isometry of `V` onto `e^⊥`; `J(r e, W_0)` integrable. Then the frame maps `Ã_j = Q_(j+1)^† A_j Q_j`
-(`A_j = J h_j W_j`) have mean `λ 1`, and if `λ ≠ 0`, for every `p > 1`,
+(`A_j = J h_j W_j`) are i.i.d. with mean `λ 1`, and if `λ ≠ 0`, for every `p > 1`,
 `E sup_(l<=m<=L) (|λ|^-(m-l) ‖T_(m<-l) Q_l‖)^p <= (p/(p-1))^(2p) E (|λ|^-L ‖T_(L<-0) Q_0‖)^p`. -/
 theorem lintegral_sup_interval_block_transport_le {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
     [CompleteSpace V] [MeasurableSpace 𝒲] [MeasurableSpace E] [MeasurableSpace (E →L[ℝ] E)] [BorelSpace (E →L[ℝ] E)]
@@ -146,7 +146,12 @@ theorem lintegral_sup_interval_block_transport_le {V : Type*} [NormedAddCommGrou
     (hinv : ∀ U ∈ unitary (E →L[ℝ] E), (μ.map (W 0)).map (act U) = μ.map (W 0))
     (hint : Integrable (fun ω => J (r • e) (W 0 ω)) μ)
     {h0 : E} {O0 : E →L[ℝ] E} (hO0 : O0 ∈ unitary (E →L[ℝ] E)) (hO0h : star O0 h0 = r • e) :
-    ∃ lam : ℝ, (∀ j, ∫ ω, frameMap (fun i => J (blockState F R h0 O0 W i ω).1 (W i ω))
+    ∃ lam : ℝ, iIndepFun (fun j ω => frameMap (fun i => J (blockState F R h0 O0 W i ω).1 (W i ω))
+        (fun i => (blockState F R h0 O0 W i ω).2 ∘L ι) j) μ ∧
+      (∀ j, IdentDistrib (fun ω => frameMap (fun i => J (blockState F R h0 O0 W i ω).1 (W i ω))
+        (fun i => (blockState F R h0 O0 W i ω).2 ∘L ι) j) (fun ω => frameMap
+          (fun i => J (blockState F R h0 O0 W i ω).1 (W i ω)) (fun i => (blockState F R h0 O0 W i ω).2 ∘L ι) 0) μ μ) ∧
+      (∀ j, ∫ ω, frameMap (fun i => J (blockState F R h0 O0 W i ω).1 (W i ω))
         (fun i => (blockState F R h0 O0 W i ω).2 ∘L ι) j ∂μ = lam • 1) ∧
       (lam ≠ 0 → ∀ p : ℝ, 1 < p → ∀ L : ℕ,
         ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (((|lam| ^ (m - l))⁻¹ *
@@ -260,6 +265,12 @@ theorem lintegral_sup_interval_block_transport_le {V : Type*} [NormedAddCommGrou
       have hactU : Measurable (act (fixReflection e ι v)) := hact.comp (measurable_const.prodMk measurable_id)
       refine IdentDistrib.comp ⟨(hW'm 0).aemeasurable, (hactU.comp (hW'm 0)).aemeasurable, ?_⟩ hΨ
       rw [← Measure.map_map hactU (hW'm 0), (hlaw' 0).map_eq, hinv _ hU])
-  exact ⟨lam, hmean, hdoob⟩
+  have hBf : (fun j ω => frameMap (fun i => J (st i ω).1 (W i ω)) (fun i => (st i ω).2 ∘L ι) j) =
+      fun j ω => Ψ (W' j ω) := funext fun j => funext fun ω => hB j ω
+  refine ⟨lam, ?_, fun j => ?_, hmean, hdoob⟩
+  · rw [hBf]
+    exact hind'.comp (fun _ => Ψ) fun _ => hΨ
+  · simp only [hB]
+    exact (hΨW j).trans (hΨW 0).symm
 
 end TensorEngine.StreamTransport

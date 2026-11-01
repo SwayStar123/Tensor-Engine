@@ -218,9 +218,11 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_softmax (op := (Deep.ops[9]'(by decide)).op) (ctx := (Deep.ops[9]'(by decide)).ctx)
         (p := none) rfl rfl hprobs
     | 10, _ =>
-      exact nodeHyp_attend (op := (Deep.ops[10]'(by decide)).op) (ctx := (Deep.ops[10]'(by decide)).ctx)
+      exact nodeHyp_attend hr (gs := [one]) (op := (Deep.ops[10]'(by decide)).op)
+        (ctx := (Deep.ops[10]'(by decide)).ctx)
         (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hattn
+        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
+        (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 11, _ =>
       exact nodeHyp_reshape (op := (Deep.ops[11]'(by decide)).op) (ctx := (Deep.ops[11]'(by decide)).ctx)
         (p := none) rfl hmerge

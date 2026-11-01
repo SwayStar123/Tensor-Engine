@@ -180,12 +180,13 @@ PRENORM_MUON_TRAINED_NONVACUOUS = Claim(
                "history was not constructed (it needs `Ops.orthogonalise` of a nonzero matrix at every width, only the "
                "single-entry case is proved in `TrainedRules`)."),
     terms=(),
-    lean_identity=f"""(∃ vs, Rules.EvaluatesTo 1 Rules.PreNorm.ops vs ∧ ∀ i (hi : i < vs.length),
+    lean_identity=f"""(Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧
+    ∀ i (hi : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r ({_W}.net1.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
-      vs[i]) ∧
-  (∃ vs, Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf vs ∧ ∀ i (hi : i < vs.length),
+      Rules.PreNorm.vals[i]) ∧
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r ({_W}.netH.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
-      vs[i])""",
+      Rules.PreNorm.valsHalf[i])""",
 )
 
 
@@ -247,7 +248,8 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
                "scales (as `prenorm_adam_trained_alpha_one`) and ANY gain histories in Adam's step form with the gains' "
                "learning-rate scales, every tensor's and channel change's truncated expected mean square of the absorbed "
                "network is at most a constant times N^(2 e) for the exponent e of the model's evaluation of the "
-               "gain-free graph (`EvaluatesTo 1 PreNorm.ops`), which the differential test checks equal to the "
+               "gain-free graph (`EvaluatesTo 1 PreNorm.ops PreNorm.vals`, the lax run; the strict run agrees, "
+               "`PreNorm.evaluate_eq`), which the differential test checks equal to the "
                "engine's evaluation of the gain-free graph, and E fails with probability at most the union bound. No "
                "orthogonality hypothesis. " + _GAIN_REL + _SCOPE + _GAIN_NOTCOV),
     terms=(),
@@ -347,25 +349,25 @@ PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
   (c ≠ 0 → ∀ N : ℝ, 0 < N →
     ({_W}.gstep b1 b2 ε t c 0 N ≠ 0 ∧ (2 ≤ t → {_W}.ggrown b1 b2 ε t c 0 N ≠ 0)) ∧
     ({_W}.gstep b1 b2 ε t c (-(1 / 2)) N ≠ 0 ∧ (2 ≤ t → {_W}.ggrown b1 b2 ε t c (-(1 / 2)) N ≠ 0))) ∧
-  ((∃ vs, Rules.EvaluatesTo 1 Rules.PreNorm.ops vs ∧ ∀ i (hi : i < vs.length),
+  ((Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r
       ((({_W}.histNet b1 b2 ε t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c 0) ({_W}.gainHist b1 b2 ε t c 0)).q
-        (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) vs[i]) ∧
+        (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.vals[i]) ∧
     {_UNION_W}) ∧
-  ((∃ vs, Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf vs ∧ ∀ i (hi : i < vs.length),
+  ((Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r
       ((({_W}.histNetH b1 b2 ε t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c (-(1 / 2))) ({_W}.gainHist b1 b2 ε t c 0)).q
-        (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) vs[i]) ∧
+        (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
     {_UNION_W}) ∧
-  ((∃ vs, Rules.EvaluatesTo 1 Rules.PreNorm.ops vs ∧ ∀ i (hi : i < vs.length),
+  ((Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r
       (({_W}.net1.absorb (fun _ => {_W}.gainHist b1 b2 ε t c 0) ({_W}.gainHist b1 b2 ε t c 0)).q
-        (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) vs[i]) ∧
+        (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.vals[i]) ∧
     {_UNION_W}) ∧
-  ((∃ vs, Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf vs ∧ ∀ i (hi : i < vs.length),
+  ((Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r
       (({_W}.netH.absorb (fun _ => {_W}.gainHist b1 b2 ε t c (-(1 / 2))) ({_W}.gainHist b1 b2 ε t c 0)).q
-        (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) vs[i]) ∧
+        (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
     {_UNION_W})""",
 )
 
