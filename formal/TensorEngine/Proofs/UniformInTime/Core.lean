@@ -1,32 +1,37 @@
 import Mathlib
+import TensorEngine.Proofs.Programs.Plumbing
 
 /-! Conditional tools for the engine's squared-loss SGD assumptions; no network estimates are claimed. -/
 
-open Filter MeasureTheory Set
+open Filter MeasureTheory Set TensorEngine.Programs
 open scoped Topology BigOperators
 
 namespace TensorEngine.UniformInTime
 
 noncomputable section
 
-variable {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℝ H] [CompleteSpace H]
+variable {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℝ H]
 
 private lemma secant (F : H → ℝ) (G : H → H) (x : H) (η y : ℝ)
-    (hF : ∀ z, HasGradientAt F (G z) z) :
+    (hF : ∀ s ∈ Icc (0 : ℝ) 1,
+      HasFDerivAt F (innerSL ℝ (G (x - (s * (η * (F x - y))) • G x)))
+        (x - (s * (η * (F x - y))) • G x)) :
     ∃ s ∈ Ioo (0 : ℝ) 1,
       F (x - (η * (F x - y)) • G x) - y =
         (F x - y) * (1 - η * inner ℝ (G (x - (s * (η * (F x - y))) • G x)) (G x)) := by
   let v := (η * (F x - y)) • G x
-  have hd (s : ℝ) : HasDerivAt (fun s : ℝ => F (x - s • v))
+  have hd (s : ℝ) (hs : s ∈ Icc (0 : ℝ) 1) : HasDerivAt (fun s : ℝ => F (x - s • v))
       (inner ℝ (G (x - s • v)) (-v)) s := by
     simpa only [Function.comp_def, Pi.sub_apply, id_eq, zero_sub, one_smul,
-      InnerProductSpace.toDual_apply_apply] using
-      (hF (x - s • v)).hasFDerivAt.comp_hasDerivAt s
+      innerSL_apply_apply] using
+      (by simpa [v, smul_smul] using hF s hs :
+        HasFDerivAt F (innerSL ℝ (G (x - s • v))) (x - s • v)).comp_hasDerivAt s
         ((hasDerivAt_const s x).sub ((hasDerivAt_id s).smul_const v))
   obtain ⟨s, hs, he⟩ := exists_hasDerivAt_eq_slope
     (fun s : ℝ => F (x - s • v))
     (fun s => inner ℝ (G (x - s • v)) (-v)) (by norm_num : (0 : ℝ) < 1)
-    (fun s _ => (hd s).continuousAt.continuousWithinAt) (fun s _ => hd s)
+    (fun s hs => (hd s hs).continuousAt.continuousWithinAt)
+    (fun s hs => hd s ⟨hs.1.le, hs.2.le⟩)
   refine ⟨s, hs, ?_⟩
   simp [v, inner_smul_right, smul_smul] at he
   nlinarith [he]
@@ -34,7 +39,8 @@ private lemma secant (F : H → ℝ) (G : H → H) (x : H) (η y : ℝ)
 /-- Lemma (8): local gradient alignment certifies residual decay and the entire SGD path. -/
 theorem residual_contraction (F : H → ℝ) (G : H → H) (θ : ℕ → H)
     (y R B k η : ℝ) (hR : 0 ≤ R) (hk : 0 < k) (hη : 0 < η)
-    (hstep : η ≤ (B ^ 2)⁻¹) (hF : ∀ x, HasGradientAt F (G x) x)
+    (hstep : η ≤ (B ^ 2)⁻¹)
+    (hF : ∀ x ∈ Metric.closedBall (θ 0) R, HasFDerivAt F (innerSL ℝ (G x)) x)
     (hB : ∀ x ∈ Metric.closedBall (θ 0) R, ‖G x‖ ≤ B)
     (halign : ∀ x ∈ Metric.closedBall (θ 0) R,
       ∀ z ∈ Metric.closedBall (θ 0) R, k ≤ inner ℝ (G x) (G z))
@@ -105,7 +111,7 @@ theorem residual_contraction (F : H → ℝ) (G : H → H) (θ : ℕ → H)
           _ ≤ R := hbudget.trans (by linarith)
       have ht := hseg 0 (by norm_num)
       simp only [zero_mul, zero_smul, sub_zero] at ht
-      obtain ⟨s, hs, he⟩ := secant F G (θ t) η y hF
+      obtain ⟨s, hs, he⟩ := secant F G (θ t) η y (fun s hs => hF _ (hseg s hs))
       let I := inner ℝ (G (θ t - (s * (η * (F (θ t) - y))) • G (θ t))) (G (θ t))
       have hIlo : k ≤ I := halign _ (hseg s ⟨hs.1.le, hs.2.le⟩) _ ht
       have hIhi : I ≤ B ^ 2 := by
@@ -161,45 +167,48 @@ theorem residual_contraction (F : H → ℝ) (G : H → H) (θ : ℕ → H)
   module
 
 /-- Lemma (11): fixed-time convergence and a high-probability geometric tail imply all-time convergence. -/
-theorem all_time_from_fixed_time {Ω : Type*} [MeasurableSpace Ω]
-    (μ : Measure Ω) [IsProbabilityMeasure μ]
-    (f : ℕ → ℕ → Ω → ℝ) (fLimit : ℕ → ℝ) (E : ℕ → Set Ω) (y C q : ℝ)
-    (hq : 0 < q ∧ q < 1)
-    (hfixed : ∀ t, TendstoInMeasure μ (f t) atTop (fun _ => fLimit t))
-    (hEm : ∀ n, MeasurableSet (E n))
-    (hE : Tendsto (fun n => μ (E n)) atTop (𝓝 1))
-    (htail : ∀ n ω, ω ∈ E n → ∀ t, |f t n ω - y| ≤ C * q ^ t) :
-    ∀ ε > 0, Tendsto (fun n => μ {ω | ∃ t, ε < |f t n ω - fLimit t|}) atTop (𝓝 0) := by
-  have hfixed' (t : ℕ) (ε : ℝ) (hε : 0 < ε) :
-      Tendsto (fun n => μ {ω | ε ≤ |f t n ω - fLimit t|}) atTop (𝓝 0) := by
-    simpa only [Real.dist_eq] using (tendstoInMeasure_iff_dist.mp (hfixed t)) ε hε
+theorem all_time_from_fixed_time {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
+    (f : ℕ → ∀ n, Ω n → ℝ) (fLimit : ℕ → ℝ) (E : ∀ n, Set (Ω n)) (y C q : ℝ)
+    (hq : 0 ≤ q ∧ q < 1)
+    (hfixed : ∀ t, CvP μ (f t) (fLimit t))
+    (hE : Tendsto (fun n => μ n (E n)ᶜ) atTop (𝓝 0))
+    (htail : ∀ n, ∀ ω ∈ E n, ∀ t, |f t n ω - y| ≤ C * q ^ t) :
+    ∀ ε > 0, Tendsto (fun n => μ n {ω | ∃ t, ε ≤ |f t n ω - fLimit t|})
+      atTop (𝓝 0) := by
   have hlimit (t : ℕ) : |fLimit t - y| ≤ C * q ^ t := by
     by_contra hn
     have hδ : 0 < (|fLimit t - y| - C * q ^ t) / 2 := by linarith
-    have hle (n : ℕ) : μ (E n) ≤
-        μ {ω | (|fLimit t - y| - C * q ^ t) / 2 ≤ |f t n ω - fLimit t|} := by
-      apply measure_mono
-      intro ω hω
-      have hab := abs_sub_le (fLimit t) (f t n ω) y
-      rw [abs_sub_comm (fLimit t) (f t n ω)] at hab
-      have := htail n ω hω t
-      dsimp
-      linarith
-    have := le_of_tendsto_of_tendsto hE (hfixed' t _ hδ) (Eventually.of_forall hle)
-    norm_num at this
-  have hEc : Tendsto (fun n => μ (E n)ᶜ) atTop (𝓝 0) := by
-    have hh := ENNReal.Tendsto.sub tendsto_const_nhds hE (Or.inl ENNReal.one_ne_top)
-    simpa only [measure_compl (hEm _) (measure_ne_top _ _), measure_univ, tsub_self] using hh
+    have hle (n : ℕ) : (1 : ENNReal) ≤ μ n (E n)ᶜ +
+        μ n {ω | (|fLimit t - y| - C * q ^ t) / 2 ≤ |f t n ω - fLimit t|} := by
+      calc
+        (1 : ENNReal) = μ n Set.univ := (measure_univ).symm
+        _ ≤ μ n ((E n)ᶜ ∪
+            {ω | (|fLimit t - y| - C * q ^ t) / 2 ≤ |f t n ω - fLimit t|}) := by
+          apply measure_mono
+          intro ω _
+          by_cases hω : ω ∈ E n
+          · right
+            have hab := abs_sub_le (fLimit t) (f t n ω) y
+            rw [abs_sub_comm (fLimit t) (f t n ω)] at hab
+            have := htail n ω hω t
+            dsimp
+            linarith
+          · exact Or.inl hω
+        _ ≤ _ := measure_union_le _ _
+    have hh := le_of_tendsto_of_tendsto tendsto_const_nhds
+      (hE.add (hfixed t _ hδ)) (Eventually.of_forall hle)
+    norm_num at hh
   intro ε hε
-  have hp := tendsto_pow_atTop_nhds_zero_of_lt_one hq.1.le hq.2
+  have hp := tendsto_pow_atTop_nhds_zero_of_lt_one hq.1 hq.2
   have hdecay : Tendsto (fun t : ℕ => 2 * C * q ^ t) atTop (𝓝 (0 : ℝ)) := by
     simpa using hp.const_mul (2 * C)
   obtain ⟨T, hT⟩ := eventually_atTop.mp (hdecay.eventually (gt_mem_nhds hε))
-  have hbound (n : ℕ) : μ {ω | ∃ t, ε < |f t n ω - fLimit t|} ≤
-      μ (E n)ᶜ + ∑ t ∈ Finset.range T, μ {ω | ε ≤ |f t n ω - fLimit t|} := by
+  have hbound (n : ℕ) : μ n {ω | ∃ t, ε ≤ |f t n ω - fLimit t|} ≤
+      μ n (E n)ᶜ + ∑ t ∈ Finset.range T, μ n {ω | ε ≤ |f t n ω - fLimit t|} := by
     calc
-      μ {ω | ∃ t, ε < |f t n ω - fLimit t|}
-          ≤ μ ((E n)ᶜ ∪ ⋃ t ∈ Finset.range T, {ω | ε ≤ |f t n ω - fLimit t|}) := by
+      μ n {ω | ∃ t, ε ≤ |f t n ω - fLimit t|}
+          ≤ μ n ((E n)ᶜ ∪ ⋃ t ∈ Finset.range T, {ω | ε ≤ |f t n ω - fLimit t|}) := by
             apply measure_mono
             rintro ω ⟨t, ht⟩
             by_cases hω : ω ∈ E n
@@ -212,55 +221,103 @@ theorem all_time_from_fixed_time {Ω : Type*} [MeasurableSpace Ω]
                 have := hlimit t
                 have := hT t (by omega)
                 linarith
-              exact mem_iUnion.mpr ⟨t, mem_iUnion.mpr ⟨Finset.mem_range.mpr htT, ht.le⟩⟩
+              exact mem_iUnion.mpr ⟨t, mem_iUnion.mpr ⟨Finset.mem_range.mpr htT, ht⟩⟩
             · exact Or.inl hω
-      _ ≤ μ (E n)ᶜ + μ (⋃ t ∈ Finset.range T, {ω | ε ≤ |f t n ω - fLimit t|}) := measure_union_le _ _
-      _ ≤ μ (E n)ᶜ + ∑ t ∈ Finset.range T, μ {ω | ε ≤ |f t n ω - fLimit t|} :=
-        add_le_add le_rfl (measure_biUnion_finset_le _ _)
-  have hsum : Tendsto (fun n => ∑ t ∈ Finset.range T, μ {ω | ε ≤ |f t n ω - fLimit t|})
+      _ ≤ μ n (E n)ᶜ + μ n (⋃ t ∈ Finset.range T, {ω | ε ≤ |f t n ω - fLimit t|}) :=
+        measure_union_le _ _
+      _ ≤ _ := add_le_add le_rfl (measure_biUnion_finset_le _ _)
+  have hsum : Tendsto (fun n => ∑ t ∈ Finset.range T, μ n {ω | ε ≤ |f t n ω - fLimit t|})
       atTop (𝓝 0) := by
-    simpa using tendsto_finsetSum (Finset.range T) (fun t _ => hfixed' t ε hε)
+    simpa using tendsto_finsetSum (Finset.range T) (fun t _ => hfixed t ε hε)
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
-    (by simpa using hEc.add hsum) (fun _ => zero_le) hbound
+    (by simpa using hE.add hsum) (fun _ => zero_le) hbound
+private abbrev Plane := EuclideanSpace ℝ (Fin 2)
 
-/-- A linear scalar model has sharp alignment and a nonzero residual at every finite time. -/
-theorem linear_witness :
-    let F : ℝ → ℝ := id
-    let G : ℝ → ℝ := fun _ => 1
-    let θ : ℕ → ℝ := fun t => (1 / 4) * (1 / 2) ^ t
+private def witnessF (x : Plane) : ℝ := x 0 + (x 1) ^ 2 / 16
+
+private def witnessG (x : Plane) : Plane := WithLp.toLp 2 ![1, x 1 / 8]
+
+private def witnessPath (t : ℕ) : Plane := WithLp.toLp 2 ![(1 / 16) * (7 / 8) ^ t, 0]
+
+private lemma witness_deriv (x : Plane) :
+    HasFDerivAt witnessF (innerSL ℝ (witnessG x)) x := by
+  have h0 := (EuclideanSpace.proj (𝕜 := ℝ) (0 : Fin 2)).hasFDerivAt (x := x)
+  have h1 := (EuclideanSpace.proj (𝕜 := ℝ) (1 : Fin 2)).hasFDerivAt (x := x)
+  convert h0.add ((h1.mul h1).mul_const (1 / 16 : ℝ)) using 1
+  · funext v
+    simp [witnessF, div_eq_mul_inv, pow_two]
+  · ext v
+    simp [witnessG, innerSL_apply_apply, PiLp.inner_apply, Fin.sum_univ_two]
+    ring
+
+private lemma witness_coord {x : Plane} (hx : x ∈ Metric.closedBall (witnessPath 0) 1) :
+    |x 1| ≤ 1 := by
+  have h := (PiLp.norm_apply_le (x - witnessPath 0) (1 : Fin 2)).trans
+    (Metric.mem_closedBall.mp hx)
+  simpa [dist_eq_norm, witnessPath] using h
+
+private lemma witness_bound (x : Plane) (hx : x ∈ Metric.closedBall (witnessPath 0) 1) :
+    ‖witnessG x‖ ≤ 2 := by
+  have h := witness_coord hx
+  have he := EuclideanSpace.real_norm_sq_eq (witnessG x)
+  simp [witnessG, Fin.sum_univ_two] at he
+  have hh := (abs_le.mp h)
+  have hs : (x 1) ^ 2 ≤ 1 := (sq_le_one_iff_abs_le_one _).mpr h
+  dsimp [witnessG] at *
+  nlinarith [norm_nonneg (WithLp.toLp 2 ![1, x 1 / 8])]
+
+private lemma witness_align (x : Plane) (hx : x ∈ Metric.closedBall (witnessPath 0) 1)
+    (z : Plane) (hz : z ∈ Metric.closedBall (witnessPath 0) 1) :
+    (1 / 2 : ℝ) ≤ inner ℝ (witnessG x) (witnessG z) := by
+  have h := abs_le.mp (witness_coord hx)
+  have h' := abs_le.mp (witness_coord hz)
+  simp [witnessG, PiLp.inner_apply, Fin.sum_univ_two]
+  nlinarith [mul_nonneg (by linarith : 0 ≤ 1 + x 1) (by linarith : 0 ≤ 1 + z 1),
+    mul_nonneg (by linarith : 0 ≤ 1 - x 1) (by linarith : 0 ≤ 1 - z 1)]
+
+/-- A nonlinear planar objective exercises alignment with nonparallel gradients and never reaches zero. -/
+theorem nonlinear_witness :
+    ∃ (F : EuclideanSpace ℝ (Fin 2) → ℝ) (G : EuclideanSpace ℝ (Fin 2) → EuclideanSpace ℝ (Fin 2))
+      (θ : ℕ → EuclideanSpace ℝ (Fin 2)),
     (∀ x, HasGradientAt F (G x) x) ∧
-    (∀ x ∈ Metric.closedBall (θ 0) 1, ‖G x‖ ≤ 1) ∧
+    (∀ x ∈ Metric.closedBall (θ 0) 1, ‖G x‖ ≤ 2) ∧
     (∀ x ∈ Metric.closedBall (θ 0) 1, ∀ z ∈ Metric.closedBall (θ 0) 1,
-      (1 : ℝ) ≤ inner ℝ (G x) (G z)) ∧
-    (0 : ℝ) < 1 ∧ (0 : ℝ) < 1 / 2 ∧ (1 / 2 : ℝ) ≤ ((1 : ℝ) ^ 2)⁻¹ ∧
-    |F (θ 0) - 0| ≤ (1 : ℝ) * 1 / (2 * 1) ∧
-    (∀ t, θ (t + 1) = θ t - ((1 / 2) * (F (θ t) - 0)) • G (θ t)) ∧
-    (∀ t, 0 < |F (θ t) - 0|) ∧
+      (1 / 2 : ℝ) ≤ inner ℝ (G x) (G z)) ∧
+    (∃ x ∈ Metric.closedBall (θ 0) 1, ∃ z ∈ Metric.closedBall (θ 0) 1,
+      ∀ a : ℝ, G z ≠ a • G x) ∧
+    |F (θ 0)| ≤ (1 : ℝ) * (1 / 2) / (2 * 2) ∧
+    (∀ t, θ (t + 1) = θ t - ((1 / 8) * (F (θ t) - 0)) • G (θ t)) ∧
+    (∀ t, 0 < |F (θ t)|) ∧
     (∀ t, θ t ∈ Metric.closedBall (θ 0) 1) ∧
     (∀ t s, s ∈ Icc (0 : ℝ) 1 →
-      θ t - (s * ((1 / 2) * (F (θ t) - 0))) • G (θ t) ∈ Metric.closedBall (θ 0) 1) ∧
-    (∀ t, |F (θ t) - 0| ≤ |F (θ 0) - 0| * (1 - (1 / 2) * 1) ^ t) ∧
-    (∀ t, ∑ j ∈ Finset.range t, ‖θ (j + 1) - θ j‖ ≤ 1 * |F (θ 0) - 0| / 1) := by
-  dsimp only
-  have hF (x : ℝ) : HasGradientAt (id : ℝ → ℝ) 1 x := by
-    simpa using (hasDerivAt_id x).hasGradientAt
-  have hB (x : ℝ) (_ : x ∈ Metric.closedBall ((1 / 4 : ℝ) * (1 / 2) ^ (0 : ℕ)) 1) :
-      ‖(1 : ℝ)‖ ≤ 1 := by norm_num
-  have hA (x : ℝ) (_ : x ∈ Metric.closedBall ((1 / 4 : ℝ) * (1 / 2) ^ (0 : ℕ)) 1)
-      (z : ℝ) (_ : z ∈ Metric.closedBall ((1 / 4 : ℝ) * (1 / 2) ^ (0 : ℕ)) 1) :
-      (1 : ℝ) ≤ inner ℝ (1 : ℝ) (1 : ℝ) := by norm_num
-  have hθ (t : ℕ) : (1 / 4 : ℝ) * (1 / 2) ^ (t + 1) =
-      (1 / 4 : ℝ) * (1 / 2) ^ t - ((1 / 2) * (id ((1 / 4 : ℝ) * (1 / 2) ^ t) - 0)) • (1 : ℝ) := by
-    simp only [pow_succ, id_eq, sub_zero, smul_eq_mul]
-    ring
-  have hc := residual_contraction (id : ℝ → ℝ) (fun _ => (1 : ℝ))
-    (fun t => (1 / 4 : ℝ) * (1 / 2) ^ t) 0 1 1 1 (1 / 2)
-    (by norm_num) (by norm_num) (by norm_num) (by norm_num) hF hB hA (by norm_num) hθ
-  refine ⟨hF, hB, hA, by norm_num, by norm_num, by norm_num, by norm_num, hθ,
-    ?_, hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.1⟩
-  intro t
-  simp only [id_eq, sub_zero]
-  positivity
+      θ t - (s * ((1 / 8) * (F (θ t) - 0))) • G (θ t) ∈ Metric.closedBall (θ 0) 1) ∧
+    (∀ t, |F (θ t)| ≤ |F (θ 0)| * (1 - (1 / 8) * (1 / 2)) ^ t) ∧
+    (∀ t, ∑ j ∈ Finset.range t, ‖θ (j + 1) - θ j‖ ≤ 2 * |F (θ 0)| / (1 / 2)) := by
+  have hθ (t : ℕ) : witnessPath (t + 1) = witnessPath t -
+      ((1 / 8) * (witnessF (witnessPath t) - 0)) • witnessG (witnessPath t) := by
+    ext i
+    fin_cases i
+    · simp [witnessPath, witnessF, witnessG, pow_succ]
+      ring
+    · simp [witnessPath, witnessF, witnessG]
+  have hc := residual_contraction witnessF witnessG witnessPath 0 1 2 (1 / 2) (1 / 8)
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (fun x _ => witness_deriv x) witness_bound witness_align
+    (by norm_num [witnessF, witnessPath]) hθ
+  refine ⟨witnessF, witnessG, witnessPath, fun x => witness_deriv x,
+    witness_bound, witness_align, ?_, by norm_num [witnessF, witnessPath], hθ,
+    ?_, hc.1, hc.2.1, ?_, ?_⟩
+  · let z : Plane := WithLp.toLp 2 ![1 / 16, 1 / 2]
+    refine ⟨witnessPath 0, Metric.mem_closedBall_self (by norm_num), z, ?_, ?_⟩
+    · rw [Metric.mem_closedBall, dist_eq_norm, EuclideanSpace.norm_eq]
+      norm_num [z, witnessPath, Fin.sum_univ_two]
+    · intro a ha
+      have he := congrArg (fun v : Plane => v 1) ha
+      norm_num [witnessG, z, witnessPath] at he
+  · intro t
+    simp [witnessF, witnessPath]
+  · simpa only [sub_zero] using hc.2.2.1
+  · simpa only [sub_zero] using hc.2.2.2.1
 
 end
 
@@ -268,4 +325,4 @@ end TensorEngine.UniformInTime
 
 #print axioms TensorEngine.UniformInTime.residual_contraction
 #print axioms TensorEngine.UniformInTime.all_time_from_fixed_time
-#print axioms TensorEngine.UniformInTime.linear_witness
+#print axioms TensorEngine.UniformInTime.nonlinear_witness
