@@ -10,7 +10,7 @@ def _commit(message: str, *parents: str) -> str:
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
-def test_nearest_is_the_closest_cached_ancestor_and_never_a_descendant_or_unrelated_commit():
+def test_nearest_is_the_closest_cached_ancestor_and_never_a_descendant_or_unrelated_commit(capsys):
     root = _commit("root")
     older = _commit("older", root)
     parent = _commit("parent", older)
@@ -20,3 +20,5 @@ def test_nearest_is_the_closest_cached_ancestor_and_never_a_descendant_or_unrela
     assert nearest([older, head], head) == head
     assert nearest([head], older) is None              # a descendant's build is not restored
     assert nearest([unrelated], head) is None
+    assert nearest(["0" * 40, parent], head) == parent
+    assert "1 cached commits are not in this clone's history" in capsys.readouterr().err

@@ -14,6 +14,7 @@ import argparse
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -38,11 +39,17 @@ def cached_commits(remote: str) -> list[str]:
 
 def nearest(commits: list[str], head: str) -> str | None:
     """The cached commit that is an ancestor of `head` (or `head` itself) with the fewest commits between them."""
-    distance = {}
+    distance, unknown = {}, []
     for commit in commits:
-        if subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], cwd=ROOT,
-                          capture_output=True).returncode == 0:
+        status = subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], cwd=ROOT,
+                                capture_output=True).returncode
+        if status == 0:
             distance[commit] = int(git("rev-list", "--count", f"{commit}..{head}"))
+        elif status != 1:       # 1: not an ancestor; otherwise the commit is not in this clone
+            unknown.append(commit)
+    if unknown:
+        print(f"{len(unknown)} cached commits are not in this clone's history (shallow clone?); "
+              "`git fetch --unshallow` lets them count", file=sys.stderr)
     return min(distance, key=distance.get) if distance else None
 
 
@@ -53,13 +60,16 @@ def fetch(remote: str) -> None:
         print("no published build is an ancestor of HEAD: `lake build` builds the project from scratch")
         return
     git("fetch", "--depth=1", remote, f"refs/heads/{PREFIX}{commit}:refs/remotes/{remote}/{PREFIX}{commit}")
-    shutil.rmtree(BUILD, ignore_errors=True)
-    BUILD.mkdir(parents=True)
+    staging = BUILD.with_name("build.restoring")      # a failed extraction leaves the old build in place
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
     archive = subprocess.Popen(["git", "archive", f"refs/remotes/{remote}/{PREFIX}{commit}"], cwd=ROOT,
                                stdout=subprocess.PIPE)
-    subprocess.run(["tar", "-x", "-C", str(BUILD)], stdin=archive.stdout, check=True)
+    subprocess.run(["tar", "-x", "-C", str(staging)], stdin=archive.stdout, check=True)
     if archive.wait():
         raise SystemExit("git archive failed")
+    shutil.rmtree(BUILD, ignore_errors=True)
+    staging.rename(BUILD)
     print(f"restored the build of {commit[:12]} ({git('rev-list', '--count', f'{commit}..HEAD')} commits behind HEAD)")
 
 

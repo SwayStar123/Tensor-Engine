@@ -421,7 +421,18 @@ tests; an unmarked run executes everything (`tests/conftest.py` lists them): `le
 than about 10 s, `reference` compares with a reference implementation.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
-tests run when `lake` is on PATH and are skipped otherwise. After editing a claim, run
+tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the
+Mathlib cache and the build of the nearest published ancestor commit, then `lake build` rebuilds only what changed
+(Lake checks each module's source, imports and toolchain hashes, so a restored artifact is never trusted for a changed
+input):
+
+```bash
+python tools/lean_cache.py fetch      # once per VM / checkout (Mathlib cache + project build)
+python tools/lean_cache.py publish    # after a full `lake build` of a pushed commit: share it as lean-cache/<commit>
+```
+
+Published builds live on branches `lean-cache/<commit>` of `origin` (one commit each; unchanged artifacts are stored
+once). Cloud sessions can create them but not delete them; prune old ones from a local checkout. After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
 
 Design principles and the full project brief: [`CLAUDE.md`](CLAUDE.md).
