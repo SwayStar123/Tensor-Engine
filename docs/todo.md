@@ -367,7 +367,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         depth-coherence policy as a Lean predicate (`PrefixSlack`) with its stability theorem; nGPT α = 1 transport.
         Open:
         - the α = 1 trained limit beyond one step: T ≥ 2 (one step is done: `trained_limit_joint_ray_alpha_one`, on
-          rays with log L = o(n)); its nondegeneracy f* ≠ f⁰ (tanh: κ ≥ 0 at nonnegative correlation); the TP moment
+          rays with log L = O(n)); the TP moment
           route gives no rate uniform
           in program length (the backward product doubles the moment order per stage), so it reduces to the L² route;
         - backward alignment at c₀ = O(1) (the lower bounds' θ): neither filtration makes the backward increments
