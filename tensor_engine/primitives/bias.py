@@ -84,6 +84,9 @@ class Bias(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def coherence_sign(self, op):
+        return None                         # db adds its own update, whose sign its structure sets (`SIGN_KEEPING`)
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
 

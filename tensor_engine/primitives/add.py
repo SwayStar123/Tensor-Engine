@@ -41,6 +41,9 @@ class Add(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def coherence_sign(self, op):
+        return None                         # the coefficient is linear in the change
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])
 

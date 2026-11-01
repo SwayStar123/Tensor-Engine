@@ -443,6 +443,12 @@ class Primitive:
         """Whether an axis-sum of the output has the entries' two-sided scale."""
         return False
 
+    def coherence_sign(self, op: Op) -> str | None:
+        """Why this op can flip the sign of a change's terms along a readout's init weight, so that its coherence
+        coefficient cancels at particular base constants (`assumptions.readout_coherence`); None: it keeps every
+        term's sign at every constant."""
+        return f"{self.kind} has no sign rule"
+
     def equivariant_at(self, op: Op) -> bool:
         """`equivariant` for this op (a variant of the kind may not be)."""
         return self.equivariant

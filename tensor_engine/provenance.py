@@ -376,6 +376,48 @@ def contractions(graph: Graph) -> list:
     return out
 
 
+def coherent_readouts(graph: Graph, a, scales: dict, change: dict) -> dict[str, tuple[str, ...]]:
+    """The contractions whose init weight acts on a built input change with a coherent gain above the CLT one
+    (claims.PROPAGATION_SPLIT's coherent term minus its CLT term, (fan_in - fan_out)/2 + share, positive on some axis),
+    by use, each with why its coherence coefficient may cancel at particular base constants: the `coherence_sign` of
+    every changing op upstream of its input and every trained update there whose structure is not `SIGN_KEEPING`."""
+    from .assumptions import SIGN_KEEPING
+    from .primitives import of
+    from .primitives.linear import read_fans
+    from .rules import built_share, param_structure
+    out = {}
+    for use in contractions(graph):
+        x, share = use.inputs[0], built_share(a, use)
+        if share is None or scales[use.param.name].sigma is None or _size(change[x]) is None:
+            continue
+        fan_in, fan_out = read_fans(use)
+        if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
+            continue
+        reasons, structures = set(), {}
+        for op in _upstream(x):
+            if _size(change[op.output]) is None:
+                continue
+            reasons.add(of(op).coherence_sign(op))
+            if op.param is not None and op.param.trainable and param_structure(op, a) not in SIGN_KEEPING:
+                structures.setdefault(param_structure(op, a), set()).add(op.param.name)
+        reasons |= {f"update structure {how} ({', '.join(sorted(names))}) has no sign rule"
+                    for how, names in structures.items()}
+        out[use.output.name] = tuple(sorted(reasons - {None}))
+    return out
+
+
+def _upstream(x: Tensor) -> list:
+    """The ops x depends on."""
+    seen, stack, out = set(), [x], []
+    while stack:
+        op = stack.pop().producer
+        if op is not None and id(op) not in seen:
+            seen.add(id(op))
+            out.append(op)
+            stack.extend(op.inputs)
+    return out
+
+
 def _size(channels: dict) -> Mono | None:
     return mono_max(v for v in channels.values() if v is not None)
 

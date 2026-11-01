@@ -14,7 +14,10 @@ n = 16384), so x* is not the lexicographic maximum of the executed feasible set.
 sign K = -sign ℓ'(0) at every constant and depth, for SGD and Adam, is proved at k = 2 (`stage1At_two`: the induction
 ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing) and a conjecture for k ≥ 3 (open `Coherence k`, todo P0.4),
 backed by ~650 numerical configurations without a counterexample. The k = 2 numerics converge (n = 8192, tanh:
-SGD coh ≈ 0.43, Adam ≈ 0.34, sign -sign ℓ'(0)). The engine states no condition on it; the soundness statement
+SGD coh ≈ 0.43, Adam ≈ 0.34, sign -sign ℓ'(0)). A one-signed monotone φ makes ρ_m ≥ 0 trivially (softplus, sigmoid,
+relu: no sign change over 48 constants, k = 2, 3 with SGD, k = 2 with Adam, n = 2048). The derivation states the condition (`readout coherence`): at every
+base constant when every activation on the readout input's path is monotone and odd or one-signed and every update
+keeps the gradient's sign, else for generic constants only, with the reason; the soundness statement
 (`Soundness/Statement.lean`) assumes odd φ in `Hyp`. Generic constants still give K ≠ 0.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
