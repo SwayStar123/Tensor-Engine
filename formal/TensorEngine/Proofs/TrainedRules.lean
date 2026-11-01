@@ -1,16 +1,15 @@
 /- Proofs of the generated claim statements of area TrainedRules (`TensorEngine/Generated/TrainedRules.lean`, generated
    from `tensor_engine/claims/trained_rules.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedRules/`. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedRules
+import TensorEngine.Proofs.Blocks.RectZdot.Gain
 import TensorEngine.Proofs.TrainedRules.InProbMlp
-import TensorEngine.Proofs.TrainedRules.SplitWitness
-import TensorEngine.Proofs.TrainedRules.WitnessHist3ModelClaims
-import TensorEngine.Proofs.TrainedRules.WitnessHist6
-import TensorEngine.Proofs.TrainedRules.ZdotBound
 import TensorEngine.Proofs.TrainedRules.SplitNodeB
 import TensorEngine.Proofs.TrainedRules.SplitTight
+import TensorEngine.Proofs.TrainedRules.SplitWitness
+import TensorEngine.Proofs.TrainedRules.WitnessHist3ModelClaims
 import TensorEngine.Proofs.TrainedRules.WitnessHist4ModelClaims
+import TensorEngine.Proofs.TrainedRules.WitnessHist6
 
 open MeasureTheory ProbabilityTheory
 
@@ -64,9 +63,23 @@ theorem propagation_split_scaling_holds : propagation_split_scaling := by
       mul_nonneg hA0.le (mul_nonneg hF0.le hC0)]
 
 theorem propagation_zdot_identity_holds : propagation_zdot_identity := by
-  intro M mat tr σ φ ψ hφ K k
-  exact ⟨Programs.GenX.zdot_bessel mat tr σ φ ψ hφ, fun hφd t htk hc hind =>
-    Programs.GenX.zdotGM_eq_zero_of_indep mat tr σ ψ hφ hφd htk hc hind⟩
+  intro D S hPL hlab K k hk
+  refine ⟨Blocks.rect_zdot_bessel S hPL hlab hk, Blocks.rect_zdot_gain S hPL hlab hk,
+    ⟨fun t htk ht hind => Blocks.rect_zdot_gia S hPL hlab hk htk ht hind,
+      fun hind => Blocks.rect_zdot_gia_all S hPL hlab hk hind⟩, fun m hm hd ho => ?_⟩
+  have hd' : (0 : ℝ) < S.dI (S.mat k) := by exact_mod_cast hd
+  have ho' : (0 : ℝ) < S.outD k := by exact_mod_cast ho
+  refine ⟨?_, ?_⟩
+  · rw [div_pow, Real.sq_sqrt (by positivity)]
+    field_simp
+  · field_simp
+
+theorem propagation_zdot_scaling_holds : propagation_zdot_scaling := by
+  intro N κ σ fi fo ε ς hN
+  rw [← Real.rpow_sub hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN,
+    ← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
+  congr 1
+  ring
 
 theorem propagation_split_nonvacuous_identity_holds : propagation_split_nonvacuous_identity := by
   intro m p hm hp k hk

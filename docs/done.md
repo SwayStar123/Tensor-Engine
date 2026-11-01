@@ -21,6 +21,11 @@
   proved. `Stated` links the claims proving its consequence or a special case; backward reliances reach the
   parameters upstream through claim regimes; no assumption is silent. Map: rule model 24% (old test) -> 21%, cited
   4% -> 6%, single-source 8%; 20 of 108 assumptions have their consequence proved.
+- **Rectangular-class Z-dot (2026-10-30, task 33).** `Blocks/RectZdot`: the block Z-dot coefficient is the class-filtered
+  Gaussian projection coefficient, the class-normalised Gram-Schmidt recursion, rho-weighted Bessel, gain and GIA,
+  four witnesses; class sizes d_c·m + o(m) (rational ratios, Lipschitz φ) and real ratios for bounded Lipschitz φ and f
+  transfer to block programs. `propagation_zdot` states the rectangular result: the fixed-ratio case of
+  `propagation_split`'s coherent term, read by no rule.
 - **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
   (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals
   and the moving frame on an abstract block model. Trained decoupling refuted; the α = ½ drift is a finite-depth
