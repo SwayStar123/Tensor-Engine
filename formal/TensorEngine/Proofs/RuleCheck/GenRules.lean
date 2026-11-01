@@ -3,8 +3,8 @@
    lemma here shows the generated expression computes exactly that. The definitions are specifications for the proofs,
    not part of the model: the model runs `Gen.*` (`Rules/Model.lean`). -/
 import TensorEngine.Proofs.RuleCheck.Exp
-import TensorEngine.Rules.Gen
 import TensorEngine.Proofs.RuleCheck.ModelSpec
+import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
 

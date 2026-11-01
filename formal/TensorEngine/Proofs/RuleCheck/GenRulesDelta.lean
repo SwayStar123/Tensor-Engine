@@ -3,7 +3,6 @@
    backward proofs do not rebuild with the delta rule. -/
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Delta
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 namespace TensorEngine.Rules
 

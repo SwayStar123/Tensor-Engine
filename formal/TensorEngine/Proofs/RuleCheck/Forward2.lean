@@ -3,7 +3,6 @@ import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Forward
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

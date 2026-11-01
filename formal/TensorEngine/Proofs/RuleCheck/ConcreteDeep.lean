@@ -9,7 +9,6 @@
    bounds of their inputs, propagated from the embedding through the stream and the residual sums. -/
 import TensorEngine.Proofs.RuleCheck.ConcreteAttn
 import TensorEngine.Proofs.RuleCheck.ConcreteDeepRule
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

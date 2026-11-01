@@ -16,7 +16,6 @@
 import TensorEngine.Proofs.RuleCheck.BridgeGraph
 import TensorEngine.Proofs.RuleCheck.WitnessNet
 import TensorEngine.Rules.Examples
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 namespace TensorEngine.Rules
 

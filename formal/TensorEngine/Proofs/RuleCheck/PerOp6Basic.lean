@@ -1,6 +1,5 @@
 /- Lemmas on kept and paired term lists for `PerOp6.lean`'s backward theorems. -/
 import TensorEngine.Proofs.RuleCheck.PerOp5
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

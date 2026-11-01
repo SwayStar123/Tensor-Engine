@@ -16,7 +16,6 @@
 import TensorEngine.Proofs.RuleCheck.ConcreteDeep
 import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Rules.ExamplesMore
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

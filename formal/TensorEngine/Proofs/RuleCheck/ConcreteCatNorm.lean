@@ -5,7 +5,6 @@
    from below, the part's dominance computed on the evaluator's inputs). -/
 import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
 import TensorEngine.Proofs.RuleCheck.LowerConcat
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

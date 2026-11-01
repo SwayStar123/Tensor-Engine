@@ -1,7 +1,9 @@
 /- Proof-side specifications the per-op theorems state the generated rules' results through: helpers the hand-written
    rule model had (the model runs the generated rule sets only, `Rules/Model.lean`), each shown equal to what the
    generated rule computes where it is used. Not part of the model. Lean core only. -/
-import TensorEngine.Rules.Gen
+import TensorEngine.Rules.Claims.MulDelta
+import TensorEngine.Rules.Gains
+import TensorEngine.Rules.Op
 
 namespace TensorEngine.Rules
 

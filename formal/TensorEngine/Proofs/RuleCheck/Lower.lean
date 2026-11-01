@@ -8,7 +8,6 @@
    is attained when one of them dominates on every axis (a computable side condition). -/
 import TensorEngine.Proofs.RuleCheck.LowerRule
 import TensorEngine.Proofs.RuleCheck.Sweep
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

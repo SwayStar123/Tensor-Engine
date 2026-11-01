@@ -14,7 +14,6 @@ import TensorEngine.Proofs.RuleCheck.Link7Claims
 import TensorEngine.Proofs.RuleCheck.Link7Rule
 import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
 import TensorEngine.Proofs.RuleCheck.SweepHyp
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

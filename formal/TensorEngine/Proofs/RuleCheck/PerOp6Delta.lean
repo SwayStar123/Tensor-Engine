@@ -1,6 +1,5 @@
 /- The change rule's soundness for the normalized residual and softmax. -/
 import TensorEngine.Proofs.RuleCheck.PerOp6Basic
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

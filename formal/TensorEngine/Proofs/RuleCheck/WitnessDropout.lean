@@ -12,7 +12,6 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Probability.ProbabilityMassFunction.Integrals
 import TensorEngine.Proofs.RuleCheck.LinkDropout
 import TensorEngine.Rules.Model
-import TensorEngine.Proofs.RuleCheck.ModelSpec
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
