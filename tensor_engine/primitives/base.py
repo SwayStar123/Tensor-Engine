@@ -627,12 +627,15 @@ def base_std(op: Op, ctx) -> float:
     return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
 
+def stored_std(op: Op, ctx) -> float:
+    """Entry std of an op's stored parameter at init, from the rules (0: a zero init)."""
+    scale = ctx.init_scale(op)
+    return 0.0 if scale is None else base_std(op, ctx) * scale
+
+
 def weight_std(op: Op, ctx) -> float:
     """Entry std of an op's effective weight (multiplier x stored) at init, from the rules."""
-    scale = ctx.init_scale(op)
-    if scale is None:
-        return 0.0
-    return base_std(op, ctx) * scale * ctx.multiplier(op)
+    return stored_std(op, ctx) * ctx.multiplier(op)
 
 
 def visible_keys(t) -> "Mono | None":
@@ -651,12 +654,14 @@ def finite_keys(op, ctx) -> int:
     return ctx.position_count(op.attrs.get("position_count"))
 
 
-def require_square_first_step(op, keys: int, seq_len: int) -> None:
-    """Reject attention whose source axis has a different extent than its queries (unequal extents, windows, appended keys):
-    no source-axis covariance is derived for it."""
-    if keys != seq_len:
-        raise UnsupportedFirstStepError(
-            op.kind, op, f"unequal query/source extents ({seq_len} queries, {keys} keys) have no derived first-step constants")
+def first_step_keys(op, sc, source) -> int:
+    """An attention op's key count (`finite_keys`), checked against its key-side operand's position extent (``source``, a
+    `step_constants.Stat`)."""
+    keys = finite_keys(op, sc.ctx)
+    if sc.extent(source) != keys:
+        raise ValueError(f"{op.output.name}: its key-side operand has {sc.extent(source)} positions but the op counts "
+                         f"{keys} keys")
+    return keys
 
 
 def mix(a: Moments, b: Moments) -> Moments:

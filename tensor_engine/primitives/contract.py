@@ -12,7 +12,9 @@ from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
-from .base import KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
+from .base import (KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
+                   passes)
+from .softmax import ScoreClasses
 
 
 INDEPENDENT_ROWS = Stated(
@@ -192,10 +194,11 @@ class Contract(Primitive):
         f = sc.ctx.factor(op)
         # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
         # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
-        # _QUERIES, independent keys); the position average of the row sums is that of the column sums
+        # _QUERIES, independent keys); the position average of the row sums is that of the column sums when queries == keys
         a, b = xs
-        queries = sc.seq_len
-        keys = finite_keys(op, sc.ctx)
+        queries = sc.extent(a)
+        keys = first_step_keys(op, sc, b)
+        classes = _score_classes(op, _shares(sc.uses_of(a).within), _normalised(sc.uses_of(b).within))
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
 
@@ -215,7 +218,8 @@ class Contract(Primitive):
             raw = transport(sc.uses_of(g).within)
             scale = float(np.diag(raw).mean())
             if scale <= 0:
-                raise UnsupportedFirstStepError(op.kind, op, "a score gradient with energy carries no covariance to an operand")
+                raise UnsupportedFirstStepError(op.kind, op,
+                                                "a score gradient with energy carries no covariance to an operand")
             kernel = None if g.loss_kernel is None else Uses(transport(g.loss_kernel.within) / scale, 0.0)
             out = passed(g, other, Uses(raw / scale, 0.0), fan_in)
             return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), loss_kernel=kernel)
@@ -223,15 +227,34 @@ class Contract(Primitive):
         def backward(g):
             rows = g.score_rows
             if rows is None:            # no softmax row moments (linear attention, a soft-capped score, ...)
+                if classes is not None and not classes.one_law:
+                    raise UnsupportedFirstStepError(
+                        op.kind, op, "its score gradient carries no softmax row moments (no softmax, an elementwise map "
+                                     "of the scores, or several readers' gradients merged), and the independent rows "
+                                     "that replace them need its operands' positions at one law: these have zero or "
+                                     "unequal per-position variances")
+                if queries != keys:
+                    raise UnsupportedFirstStepError(
+                        op.kind, op, f"independent score rows with {queries} queries and {keys} keys: without "
+                                     "softmax row moments the score gradient does not record which queries see "
+                                     "each key, so the key gradient's per-key profile is not derived")
                 sc.state(INDEPENDENT_ROWS)
                 return (passed(g, b, query_independent, sizes[0]),
                         replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
             # side against the queries' position covariance Q); no between-sequence part
+            if rows.visible.shape != (queries, keys):
+                raise ValueError(f"score rows' visibility {rows.visible.shape} against ({queries}, {keys}) "
+                                 "queries and keys")
+            if rows.classes is not classes:
+                raise UnsupportedFirstStepError(
+                    op.kind, op, "its score rows were not built on its operands' zero or unequal per-position variances "
+                                 "(an op between it and the softmax is not position-wise: it drops `Stat.score_classes`)")
             sc.state(rows.stated)
             q = sc.uses_of(a).within
-            return (through_rows(g, b, rows.query, sizes[0]), through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
-        return StepRule(backward, positions=queries)
+            return (through_rows(g, b, rows.query, sizes[0]),
+                    through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
+        return StepRule(backward, positions=queries, classes=classes)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs
@@ -245,3 +268,33 @@ class Contract(Primitive):
             if best is not None:
                 model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
         return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
+
+
+def _normalised(within: np.ndarray) -> np.ndarray:
+    """A position covariance over its mean variance (all zero for a zero operand)."""
+    mean = np.diag(within).mean()
+    return within / mean if mean > 0 else np.zeros_like(within)
+
+
+def _shares(within: np.ndarray) -> np.ndarray:
+    """Each position's variance over the mean (all zero for a zero operand)."""
+    return np.diag(_normalised(within))
+
+
+def _score_classes(op, query_share: np.ndarray, keys: np.ndarray) -> ScoreClasses | None:
+    """The score rows' classes of operands with these query variance shares and normalised key covariance (None: every
+    position at one law, independent keys): a zero key is a constant key (score 0), a zero query a row of score RMS 0; the
+    nonzero keys need one variance."""
+    key_share = np.diag(keys)
+    constant = key_share <= 1e-12
+    nonzero = key_share[~constant]
+    if nonzero.size and not np.allclose(nonzero, nonzero.mean(), rtol=1e-9, atol=0.0):
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"heterogeneous nonzero per-position variances of the keys ({key_share.round(3).tolist()} of "
+                         "their mean): per-key score scales are not exchangeable")
+    # the predicted score RMS averages over every (query, key) pair: the score variance at (t, s) is it times
+    # query_share_t key_share_s, so a row's Gaussian keys sit at sqrt(query_share_t * the nonzero keys' share) times it
+    # (their key-centred part: `softmax.classified`)
+    classes = ScoreClasses(np.sqrt(query_share * (nonzero.mean() if nonzero.size else 0.0)), constant, keys)
+    independent = np.allclose(keys, np.diag(key_share), rtol=0.0, atol=1e-12)
+    return None if classes.one_law and independent else classes

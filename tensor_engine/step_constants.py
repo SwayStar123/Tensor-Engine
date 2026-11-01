@@ -66,7 +66,7 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
                      STEP_NORM_MEAN)
 
 if TYPE_CHECKING:
-    from .primitives.softmax import ScoreRows
+    from .primitives.softmax import ScoreClasses, ScoreRows
 
 
 def sign_mean() -> float:
@@ -89,7 +89,8 @@ class Stat:
     mean absolute value and kurtosis (fourth moment over squared second moment). Array-valued fields take no part in
     equality or repr (numpy equality is elementwise). A score gradient's row structure (``score_rows``) is
     dropped by every rule that changes its entries (`mixed_gaussian`, `product_stat`, act, dropout, position maps), and a
-    pairwise gradient's ``key_uses`` by `mixed_gaussian`, which every pairwise rule's output passes through."""
+    pairwise gradient's ``key_uses`` by `mixed_gaussian`, which every pairwise rule's output passes through. A forward tensor's
+    ``score_classes`` is set by its rule (`StepRule.classes`) and passed on by position-wise maps (`StepRule.inherit`)."""
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
@@ -121,6 +122,9 @@ class Stat:
     # a pairwise (query, key) tensor's gradient: its covariance on the source (key) axis, unit mean diagonal, merged like
     # ``uses`` (None: no key-axis covariance carried)
     key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
+    # scores and the softmax weights read from them: their operands' position classes (`softmax.ScoreClasses`; None: one
+    # law, independent keys, or dropped by an op that is not position-wise)
+    score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -507,11 +511,11 @@ class StepRule:
     abs_mean: float | None = None
     gradient: Callable[[Stat], GradientLaw] | None = None
     kurt: float = 3.0
-    rho_across: float | None = None     # correlation of its output between two sequences where the primitive knows it
-    uses: Uses | None = None            # the correlation structure of its output across uses, where it is not its input's
-    inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
+    uses: Uses | None = None            # its output's correlations across uses (setting rho, rho_across), if not its input's
+    inherit: bool = False               # its output's uses and score classes are its first input's (a position-wise map)
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
+    classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
 
 
 @dataclass
@@ -530,13 +534,17 @@ class StepContext:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
         self.stated[assumption] = None
 
+    def extent(self, x: Stat) -> int:
+        """A tensor's position extent: its own, else the sequence length."""
+        return self.seq_len if x.positions is None else x.positions
+
     def uses(self, op, x: Stat | None = None) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
-        return float(self.batch * (self.seq_len if x is None or x.positions is None else x.positions))
+        return float(self.batch * (self.seq_len if x is None else self.extent(x)))
 
     def uses_of(self, x: Stat, positions: int | None = None) -> Uses:
         """The correlation structure of a tensor's uses: its own, or equicorrelated from its ``rho`` / ``rho_across``."""
-        positions = (self.seq_len if x.positions is None else x.positions) if positions is None else positions
+        positions = self.extent(x) if positions is None else positions
         if x.uses is not None:
             if x.uses.within.shape != (positions, positions):
                 raise ValueError(f"use correlation has shape {x.uses.within.shape}; expected "
@@ -1136,7 +1144,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     unknown = input_stats.keys() - input_names
     if unknown:
         raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
-    inputs = {t: (replace(input_stats[t.name], positions=_input_positions(t, sc))
+    inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
@@ -1159,10 +1167,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                            abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
+        classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-        stat = Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt,
-                    y1[1] if rule.rho_across is None else rule.rho_across, uses,
-                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)), positions=positions)
+        stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
+                                spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
+                                positions=positions, score_classes=classes))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -1276,6 +1285,14 @@ def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_pr
     kernel = Uses(w_within, w_across)
     return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / rows, m4 / m2 ** 2, float(np.asarray(w_across).mean()),
                 kernel, positions=positions, loss_kernel=kernel)
+
+
+def _correlated(stat: Stat) -> Stat:
+    """``stat`` with its uses' mean correlations (within: off-diagonal) as ``rho`` / ``rho_across`` when they span several
+    positions; one position has no within-sequence pair, so its scalar readings stand."""
+    if stat.uses is None or stat.uses.seq == 1:
+        return stat
+    return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
 def _total(parts: list[Stat]) -> Stat:

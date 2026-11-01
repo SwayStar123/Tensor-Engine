@@ -4,12 +4,18 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **Attention first steps beyond masks (2026-10-31).** One exact two-class (Gaussian and constant keys), key-centred
+  score-row law for any values' covariance; zero key / value / query positions (add_zero_attn, zero bias_k / bias_v)
+  derive as constant keys, checked executed with a slot-as-Gaussian null; a random bias's init energy enters `Bias`.
 - **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
   (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals
   and the moving frame on an abstract block model. Trained decoupling refuted; the α = ½ drift is a finite-depth
   correction (heuristic closed form, TP agrees); the L^-1/2 score read is a forced corner; attention transport measured
   flat in L. Desiderata solves hold bound variables at their terms and name a canonical minimal conflict. Notes:
   `docs/research/normalized_stream.md`; leftovers: todo item 1.
+- **Mask-aware attention first-step statistics (2026-10-29).** Softmax / attend / contract first-step rules read the
+  visible-key matrix of a single-part fixed mask (rectangular causal, unequal-length, sliding window) on each operand's
+  own position extent, checked on the executed path (3 seed blocks, nulls); `require_square_first_step` is gone.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.

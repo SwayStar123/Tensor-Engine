@@ -34,15 +34,19 @@ Direct operand reads are classified from attained forward and change alternative
 `eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
-A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
-fixed masks without a derivable visibility law reject. First-step constants of unequal-length and windowed attention
-reject. In square attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key
-gradients' position covariances are the softmax score rows' second moments (stated row law), not the query-axis loss
-kernel. Open: correlated operands (lookups, a second layer: the query side and W_v); W_q's between-sequence part at a
-skewed law, a 1/width term (0.10 at width 8); T = 16 at a skewed law degrades (W_q within 20%, W_v within 14% and
-between-sequence 1.3x its budget; not in the test suite); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at
-T = 4 / 8 / 16, its trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79).
-Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
+A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
+masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of a
+single-part fixed mask and zero key / value / query positions (add_zero_attn, zero bias_k / bias_v) as constant keys and
+zero rows, on the stated score-row law (`softmax.SCORE_ROWS`): row expectations are exact under it given its fixed-seed
+20000-draw moment tables; the key-centred reading is exact for equicorrelated keys only (findings 2026-10-29,
+2026-10-31). Other masks reject (todo P0.7.6 item 5). Executed, the query and key gradients' position covariances are
+the rows' second moments, not the query-axis loss kernel. The slot null (no score classes) fails only the value slots'
+gradients, 4 x 6's key slot and W_q's RMS (T = 4's key slot: no power); it reads every key at the pair-averaged score
+RMS (sigma sqrt(4/5) at T = 4), so it combines the slot read as Gaussian with under-scaled real keys. Open (todo
+P0.10.3; numbers and pins in the log): the query side on correlated operands (realised position correlations; the
+values' shared part is not centred); W_q's RMS is low and W_v's falls with T; W_q's between-sequence part at a skewed
+law (a 1/width term); the key slot's gradient; plain forward `predict` reads zero positions as Gaussian keys. Every
+auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths.
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
@@ -428,6 +432,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The score-row law is exact, key-centred, and covers zero positions](findings_log.md#2026-10-31--the-score-row-law-is-exact-key-centred-and-covers-zero-positions)
+- [Attention's first-step statistics hold for single-part fixed masks](findings_log.md#2026-10-29--attentions-first-step-statistics-hold-for-single-part-fixed-masks)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)
