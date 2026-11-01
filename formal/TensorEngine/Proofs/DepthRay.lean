@@ -10,7 +10,7 @@ theorem depth_ray_sgd_exponents_identity_holds : depth_ray_sgd_exponents_identit
   exact DepthRay.sgd_exponents_identity
 
 theorem avg_opnorm_event_identity_holds : avg_opnorm_event_identity :=
-  fun L n hn => DepthRay.avg_opnorm_event L n hn
+  fun L n _ _ _ hn ha ha2 ht hδ => DepthRay.avg_opnorm_event L n hn ha ha2 ht hδ
 
 theorem prenorm_sgd_t_steps_alpha_one_identity_holds : prenorm_sgd_t_steps_alpha_one_identity :=
   DepthRay.sgd_t_steps_alpha_one
