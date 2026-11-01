@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Depth coherence on the joint ray: α = 1 exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised](findings_log.md#2026-10-31--depth-coherence-on-the-joint-ray-α--1-exponents-hold-for-every-history-α--½-coherence-stays-bounded-κ--16-but-untheorised)
+- [Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised](findings_log.md#2026-10-31--depth-coherence-on-the-joint-ray-α--1-upper-bound-exponents-hold-for-every-history-α--½-coherence-stays-bounded-κ--16-but-untheorised)
 - [At a nonzero limit gradient the first Adam step has a limit even at ε = 0](findings_log.md#2026-10-30--at-a-nonzero-limit-gradient-the-first-adam-step-has-a-limit-even-at-ε--0)
 - [Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches](findings_log.md#2026-10-30--act-generic-adam-limits-need-no-bounded-act-relu-adam-needs-a-no-atom-device-disjoint-supports-give-it-for-batches)
 - [A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction](findings_log.md#2026-10-30--a-zero-input-breaks-batch-relus-syntactic-kinksok-at-one-step-it-is-the-only-obstruction)
@@ -268,7 +268,9 @@ recorded, while preregistered rows remain unchanged.
 
 The α = ½ trained-transformer theorem is conditional on prefix and own-channel bounds that remain unproved for
 gradient histories. Measurements through depth 128 are finite-range evidence, not a depth-uniform result; the formal
-witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
+witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement. For
+the pre-norm MLP stack the init-map prefix constant stays ≤ 1.2 (seed means) through depth 512, also finite-range
+evidence (findings 2026-10-31).
 
 Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
 centring alone supplies neither, and missing or incompatible matching data are undetermined. Scalar sign with Gaussian

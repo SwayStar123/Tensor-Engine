@@ -1,6 +1,6 @@
 # Done
 - **Task 45: the joint width–depth ray (2026-10-31; findings too).** New area `DepthRay`: the engine's SGD depth
-  exponents; α = 1 T-step SGD (ρ form, decay) and AdamW bounds on executed stacks, uniform in n and L (exponents
+  exponents; α = 1 T-step SGD (ρ form, decay) and AdamW upper bounds on executed stacks, uniform in n and L (exponents
   only), with the depth-averaged operator-norm event; step-1 lower bounds given alignment; α = 1 init limit; α = ½
   init joint limit and init backward bound; the depth-coherence predicate `PrefixSlack` and its martingale routes;
   nGPT α = 1 transport (exponents only); `experiments.prop_prefix`. Open: the trained limits and α = ½ for gradient

@@ -3,12 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-31 — Depth coherence on the joint ray: α = 1 exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised
+## 2026-10-31 — Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised
 
-Task 45 (`docs/formalization.md` "task 45"). At α = 1 the exponents need no coherence policy and no width–depth
-relation: T SGD steps (decay included, single-matrix stack) and AdamW (two-matrix stack) keep the stream displacement,
-each block's own update × L and the depth sum bounded uniformly in n and L, and the init stream tends to the embedding
-as L → ∞ for every n. These certify exponents only: the constants and the SGD lr threshold are not numerically useful.
+Task 45 (`docs/formalization.md` "task 45"). At α = 1 the upper-bound exponents need no coherence policy: T SGD steps
+(decay included, single-matrix stack, no width–depth relation) and AdamW (two-matrix stack, power-law rays with
+log L = o(n)) keep the stream displacement, each block's own update × L and the depth sum bounded uniformly in n and L,
+and the init stream tends to the embedding as L → ∞ for every n; lower bounds are proved at step 1 only, under an
+alignment hypothesis. These certify exponents only: the constants and the SGD lr threshold are not numerically useful.
 At α = ½ the init stream's mean square has a joint limit (any order of n, L; two-matrix relu block) and the backward
 signal is O(1) when log L = O(n), but the policy `DEPTH_COHERENCE` (the Lean predicate `PrefixSlack`) stays unproved
 for gradient histories.
