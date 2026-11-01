@@ -15,8 +15,9 @@ No engine rule computes from these claims (no exponent reading). Programs use th
     column u of P as c(m) times column u of P' (executed exactly, same matrices);
   * the spike of `netsor_moment_master_rank_opp` ("not covered"): a normalised vanishing Gram-Schmidt residual whose
     fourth moment grows like n^(1/2) while the G-vars' moments stay at their limits;
-  * `netsor_moment_master_zdot`: in the same spike program the Z-dot term of the spiky direction has a bounded (indeed
-    falling) fourth moment while the direction's grows (ZdotMom is weaker than the direction bounds);
+  * `netsor_moment_master_zdot`: in the same spike program the Z-dot term of the spiky direction has a bounded fourth
+    moment (its coefficient is O(n^(-1/2)), derived) while the direction's grows (observed here, not proved: ZdotMom
+    holds where the direction bounds fail);
   * `netsor_mlp_sgd_step_all_degrees`: the SGD-step program of tests/test_claims_programs.py with l'(f*) = 0 (squared
     loss, target 0), where use 5 has a zero limit pivot and a nonzero empirical one: degree-3 averages still converge.
 """
@@ -474,22 +475,25 @@ def _zdot_checks(scaled_r, scaled_l11):
 
 
 def test_spiky_direction_zdot_term_has_bounded_fourth_moment():
-    """In the spike program the Z-dot term of the spiky direction t = 1 (q_1 above), read by the later opposite use k = 2,
-    is <a_1, x3>_n q_1 (`_tent_zdot`). Its fourth moment is (coefficient)^4 mean q_1^4 <= (coefficient)^4 n (mean q^2 = 1
-    gives q_i^2 <= n), so ZdotMom holds here (observed here, not proved to be weaker than the direction bounds) once the
-    coefficient is O(n^(-1/2)). The coefficient is decomposed as 21 L_11 <a_1, a_1>_n + R (comment above): sqrt(n) R is
-    asymptotically N(0, E g^2 = 1.758) and sqrt(n) L_11 -> 0 like n^(-1/4) (`_zdot_checks`; both limits are derived
-    from the program, no constant was fitted to a run). Observed over 1000 / 80 / 40 draws at n = 500 / 2000 / 4000
-    (deterministic seeds): mean of sqrt(n) R MEAN_R, sample variance VAR_R (E g^2 = 1.758); sqrt(n) L_11 median MED_L,
-    maximum MAX_L (envelope ENV_L). The scaled coefficient sqrt(n) |<a_1, x3>_n| has 90% quantile Q90_C (the bias term
-    21 sqrt(n) L_11 <a_1, a_1> dominates it at n = 500), and the term's fourth moment (1/n) sum_i (<a_1, x3>_n q_1,i)^4
-    has median MED_T, flat between n = 2000 and 4000 while the direction's own fourth moment (median of mean q^4) rises
-    59 / 91 / 105. Quantiles, not means: ZdotMom is a statement in probability and the term is heavy-tailed. The
-    negative control puts the Cauchy-Schwarz bound sqrt(ms(a_1) ms(x3)) behind the direction bounds in the
-    coefficient's place: sqrt(n) times it grows like sqrt(n) (29 / 59 / 84 at the 90% quantile), so the mean of
-    sqrt(n) R_cs is many sigma from 0 at every width (MEAN_CS) and the derived checks reject it. The answer identity
-    h^2 = L_10 a_0 + L_11 a_1 holds to float32 matvec error (< 1e-4, measured about 5e-6), so a_1 is the executed answer."""
-    scaled_r, scaled_r_cs, scaled_l11, coefs, terms, pred_means = {}, {}, {}, {}, {}, {}
+    """In the spike program (direction spiky as asserted above) the Z-dot term of the spiky direction t = 1 (q_1 above),
+    read by the later opposite use k = 2, is <a_1, x3>_n q_1 (`_tent_zdot`). Its fourth moment is (coefficient)^4 mean
+    q_1^4 <= (coefficient)^4 n (mean q^2 = 1 gives q_i^2 <= n), so ZdotMom holds here once the coefficient is
+    O(n^(-1/2)); it is observed to hold here where the direction bounds fail, not proved to be a weaker hypothesis. The
+    coefficient is decomposed as 21 L_11 <a_1, a_1>_n + R (comment above): sqrt(n) R -> N(0, E g^2 = 1.758) and
+    sqrt(n) L_11 -> 0 like n^(-1/4) (`_zdot_checks`; both limits are derived from the program, nothing is fitted to a
+    run). Observed over 1000 / 80 / 40 draws at n = 500 / 2000 / 4000 (deterministic seeds): mean of sqrt(n) R 0.001 /
+    -0.065 / -0.065 (sigma 0.042 / 0.15 / 0.21), sample variance 1.60 / 1.61 / 1.19 (sigma 0.079 / 0.28 / 0.40); sqrt(n)
+    L_11 median 0.10 / 0.046 / 0.084 and maximum 1.19 / 0.80 / 0.35 against the envelope 2.6 / 1.9 / 1.6. Over four seed
+    offsets every statistic stayed within 2.1 sigma of its limit (limit 5) and the maxima at least 2.1 times below the
+    envelope. The scaled coefficient sqrt(n) |<a_1, x3>_n| (90% quantile 7.9 / 6.7 / 5.3) is dominated at n = 500 by
+    the slowly decaying bias 21 sqrt(n) L_11 <a_1, a_1>_n, so no absolute bound on it is asserted. The term's fourth
+    moment (1/n) sum_i (<a_1, x3>_n q_1,i)^4 has median 8.0e-3 / 3.5e-4 / 2.1e-4 (flat to noisy from 2000 to 4000, not
+    asserted as a trend). The negative control puts the Cauchy-Schwarz bound sqrt(ms(a_1) ms(x3)) behind the direction
+    bounds in the coefficient's place: sqrt(n) times it grows like sqrt(n) (mean of sqrt(n) R_cs 26 / 54 / 80), 620 /
+    370 / 380 sigma from 0, so the mean and the variance checks reject it at every width. The
+    answer identity h^2 = L_10 a_0 + L_11 a_1 holds to float32 matvec error (< 1e-4, measured about 5e-6), so a_1 is
+    the executed answer."""
+    scaled_r, scaled_r_cs, scaled_l11, coefs, terms = {}, {}, {}, {}, {}
     for n, seeds in ((500, 1000), (2000, 80), (4000, 40)):
         draws = []
         for seed in range(seeds):
@@ -506,13 +510,7 @@ def test_spiky_direction_zdot_term_has_bounded_fourth_moment():
         coefs[n] = np.array([rn * abs(d["coef"]) for d in draws])
         terms[n] = np.array([np.mean((d["coef"] * d["q"]) ** 4) for d in draws])
         assert np.all(terms[n] <= coefs[n] ** 4 / n * (1 + 1e-9))                       # (coef q)^4 mean <= coef^4 n
-        pred = [np.mean(d["q"] ** 4) * 10 * PHI_K0 * d["delta"] / 9 for d in draws if np.any(d["q"])]
-        pred_means[n] = (np.mean(pred), np.std(pred, ddof=1) / math.sqrt(len(pred)))   # mean q^4 = 9 / (10 phi delta)
-        assert abs(pred_means[n][0] - 1) < 5 * pred_means[n][1], (n, pred_means[n])    # the direction is spiky: delta -> 0
     mean_ok, var_ok, l11_ok = _zdot_checks(scaled_r, scaled_l11)
-    stats = {n: (scaled_r[n].mean(), scaled_r[n].var(ddof=1), np.median(scaled_l11[n]), scaled_l11[n].max(),
-                 np.quantile(coefs[n], 0.9), np.median(terms[n])) for n in sorted(scaled_r)}
-    assert all(mean_ok) and all(var_ok) and all(l11_ok), (mean_ok, var_ok, l11_ok, stats)
-    mean_ok_cs, var_ok_cs, l11_ok_cs = _zdot_checks(scaled_r_cs, scaled_l11)
-    assert not any(mean_ok_cs) and not all(var_ok_cs) and all(l11_ok_cs), (mean_ok_cs, var_ok_cs, l11_ok_cs)
-    print(stats, {n: v.mean() for n, v in scaled_r_cs.items()})
+    assert all(mean_ok) and all(var_ok) and all(l11_ok), (mean_ok, var_ok, l11_ok)
+    mean_ok_cs, var_ok_cs, l11_ok_cs = _zdot_checks(scaled_r_cs, scaled_l11)           # negative control
+    assert not any(mean_ok_cs) and not any(var_ok_cs) and all(l11_ok_cs), (mean_ok_cs, var_ok_cs, l11_ok_cs)
