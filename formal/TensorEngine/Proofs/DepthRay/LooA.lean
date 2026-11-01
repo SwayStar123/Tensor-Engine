@@ -37,6 +37,12 @@ lemma vjp_zero (x : Fin n → ℝ) : Ops.rmsnormGainVjp ε (fun _ => γ) (fun _ 
   funext i
   simp [vjp_apply]
 
+lemma vjp_neg (x g : Fin n → ℝ) :
+    Ops.rmsnormGainVjp ε (fun _ => γ) (fun j => -g j) x = fun i => -Ops.rmsnormGainVjp ε (fun _ => γ) g x i := by
+  funext i
+  simp only [vjp_apply, neg_mul, Finset.sum_neg_distrib]
+  ring
+
 /-- The norm backward in normalised form: (γ/r)(g − ⟨g, x̂⟩_n x̂) with x̂ = `nz ε 1 x`. -/
 lemma vjp_hat (hε : 0 < ε) (g x : Fin n → ℝ) (i : Fin n) :
     Ops.rmsnormGainVjp ε (fun _ => γ) g x i = γ / rr ε x * (g i - crossN g (nz ε 1 x) * nz ε 1 x i) := by
@@ -128,6 +134,11 @@ section Step
 
 variable {act dact dl : ℝ → ℝ} {ε γ c : ℝ} {n : ℕ} {A Bd Bl R : ℝ}
 
+lemma branchGrad_neg (W : Fin n → Fin n → ℝ) (x δ : Fin n → ℝ) :
+    branchGrad dact ε γ c (fun a b => -W a b) x δ = fun j => -branchGrad dact ε γ c W x δ j := by
+  funext j
+  simp [branchGrad, Ops.linearT_apply, Finset.sum_neg_distrib]
+
 lemma nrm_branchGrad_le (hc : 0 ≤ c) (hb : Bounds act dact dl A Bd Bl) (hR : 0 ≤ R) {W : Fin n → Fin n → ℝ}
     (hW : Programs.Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R) (x δ : Fin n → ℝ) :
     nrm (branchGrad dact ε γ c W x δ) ≤ c * Bd * R * nrm δ := by
@@ -156,14 +167,15 @@ lemma nrm_hadamard_le (hb : Bounds act dact dl A Bd Bl) (hR : 0 ≤ R) {W : Fin 
   refine mul_le_mul_of_nonneg_right ((abs_sub _ _).trans ?_) (abs_nonneg _)
   linarith [hb.bdd (nz ε γ x j), hb.bdd (nz ε γ x' j)]
 
-/-- One backward step through a block W kept in both networks: stream points x, x', incoming signals δ, δ', and any
-    third signal δ''. Every term is O(c)·(a difference) except the Hadamard term c K ‖Δ ⊙ Wᵀδ''/√n‖. -/
-theorem loo_step (hε : 0 < ε) (hc : 0 ≤ c) (hb : Bounds act dact dl A Bd Bl) (hR : 0 ≤ R)
+/-- The increments of one backward step through a block W kept in both networks: stream points x, x', incoming
+    signals δ, δ', and any third signal δ''. Every term is c·(a difference) except the Hadamard term
+    c K ‖Δ ⊙ Wᵀδ''/√n‖. -/
+theorem loo_incr (hε : 0 < ε) (hc : 0 ≤ c) (hb : Bounds act dact dl A Bd Bl) (hR : 0 ≤ R)
     {W : Fin n → Fin n → ℝ} (hW : Programs.Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R)
     (x x' δ δ' δ'' : Fin n → ℝ) :
-    nrm (fun i => (δ i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i)
-        - (δ' i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x' δ') x' i))
-      ≤ (1 + c * (Bd * (2 * |γ| / Real.sqrt ε) * R)) * nrm (fun i => δ i - δ' i)
+    nrm (fun i => Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i
+        - Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x' δ') x' i)
+      ≤ c * (Bd * (2 * |γ| / Real.sqrt ε) * R) * nrm (fun i => δ i - δ' i)
         + c * (2 * Bd * (2 * |γ| / Real.sqrt ε) * R) * nrm (fun i => δ' i - δ'' i)
         + c * (6 * |γ| / ε * (Bd * R * nrm δ') * nrm (fun i => x i - x' i))
         + c * (2 * |γ| / Real.sqrt ε) * nrm (fun j => (dact (nz ε γ x j) - dact (nz ε γ x' j))
@@ -179,10 +191,10 @@ theorem loo_step (hε : 0 < ε) (hc : 0 ≤ c) (hb : Bounds act dact dl A Bd Bl)
     funext j
     simp only [g1, g3, g4, g', Δ, branchGrad, Ops.linearT_apply, sub_mul, Finset.sum_sub_distrib]
     ring
-  have e : (fun i => (δ i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i)
-        - (δ' i + Ops.rmsnormGainVjp ε (fun _ => γ) g' x' i))
-      = fun i => ((((δ i - δ' i) + Ops.rmsnormGainVjp ε (fun _ => γ) g1 x i)
-          + Ops.rmsnormGainVjp ε (fun _ => γ) g3 x i) + Ops.rmsnormGainVjp ε (fun _ => γ) g4 x i)
+  have e : (fun i => Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i
+        - Ops.rmsnormGainVjp ε (fun _ => γ) g' x' i)
+      = fun i => ((Ops.rmsnormGainVjp ε (fun _ => γ) g1 x i + Ops.rmsnormGainVjp ε (fun _ => γ) g3 x i)
+          + Ops.rmsnormGainVjp ε (fun _ => γ) g4 x i)
           + (Ops.rmsnormGainVjp ε (fun _ => γ) g' x i - Ops.rmsnormGainVjp ε (fun _ => γ) g' x' i) := by
     funext i
     rw [hsplit]
@@ -204,18 +216,37 @@ theorem loo_step (hε : 0 < ε) (hc : 0 ≤ c) (hb : Bounds act dact dl A Bd Bl)
     (nrm_vjp_sub_le hε g' x x').trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
       (nrm_branchGrad_le hc hb hR hW x' δ') (by positivity)) (nrm_nonneg _))
   rw [e]
-  calc _ ≤ nrm (fun i => δ i - δ' i) + nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g1 x)
+  calc _ ≤ nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g1 x)
         + nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g3 x) + nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g4 x)
         + nrm (fun i => Ops.rmsnormGainVjp ε (fun _ => γ) g' x i - Ops.rmsnormGainVjp ε (fun _ => γ) g' x' i) := by
         refine (nrm_add_le _ _).trans (add_le_add ?_ le_rfl)
         refine (nrm_add_le _ _).trans (add_le_add ?_ le_rfl)
-        refine (nrm_add_le _ _).trans (add_le_add ?_ le_rfl)
         exact nrm_add_le _ _
-    _ ≤ nrm (fun i => δ i - δ' i) + K * (c * Bd * R * nrm (fun i => δ i - δ' i))
+    _ ≤ K * (c * Bd * R * nrm (fun i => δ i - δ' i))
         + K * (c * nrm (fun j => Δ j * Ops.linearT (1 / Real.sqrt n) W δ'' j))
         + K * (c * (2 * Bd * (R * nrm (fun i => δ' i - δ'' i))))
         + 6 * |γ| / ε * (c * Bd * R * nrm δ') * nrm (fun i => x i - x' i) := by gcongr
     _ = _ := by ring
+
+/-- One backward step through a block W kept in both networks (`loo_incr` plus the carried difference). -/
+theorem loo_step (hε : 0 < ε) (hc : 0 ≤ c) (hb : Bounds act dact dl A Bd Bl) (hR : 0 ≤ R)
+    {W : Fin n → Fin n → ℝ} (hW : Programs.Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R)
+    (x x' δ δ' δ'' : Fin n → ℝ) :
+    nrm (fun i => (δ i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i)
+        - (δ' i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x' δ') x' i))
+      ≤ (1 + c * (Bd * (2 * |γ| / Real.sqrt ε) * R)) * nrm (fun i => δ i - δ' i)
+        + c * (2 * Bd * (2 * |γ| / Real.sqrt ε) * R) * nrm (fun i => δ' i - δ'' i)
+        + c * (6 * |γ| / ε * (Bd * R * nrm δ') * nrm (fun i => x i - x' i))
+        + c * (2 * |γ| / Real.sqrt ε) * nrm (fun j => (dact (nz ε γ x j) - dact (nz ε γ x' j))
+            * Ops.linearT (1 / Real.sqrt n) W δ'' j) := by
+  have e : (fun i => (δ i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i)
+        - (δ' i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x' δ') x' i))
+      = fun i => (δ i - δ' i) + (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i
+        - Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x' δ') x' i) := funext fun i => by ring
+  rw [e]
+  have := loo_incr (γ := γ) hε hc hb hR hW x x' δ δ' δ''
+  linarith [nrm_add_le (fun i => δ i - δ' i) (fun i => Ops.rmsnormGainVjp ε (fun _ => γ)
+    (branchGrad dact ε γ c W x δ) x i - Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x' δ') x' i)]
 
 end Step
 
@@ -253,6 +284,25 @@ lemma l2_smul {f : Ω → ℝ} {a B : ℝ} (hf : ∫ ω, f ω ^ 2 ∂μ ≤ B ^ 
 lemma l2_const [IsProbabilityMeasure μ] (C : ℝ) : ∫ _ : Ω, C ^ 2 ∂μ ≤ C ^ 2 := by
   simp
 
+/-- Minkowski in L² over a finite sum. -/
+lemma l2_sum {ι : Type*} (s : Finset ι) {f : ι → Ω → ℝ} {a : ι → ℝ} (hf : ∀ i ∈ s, MemLp (f i) 2 μ)
+    (ha : ∀ i ∈ s, 0 ≤ a i) (hfa : ∀ i ∈ s, ∫ ω, f i ω ^ 2 ∂μ ≤ a i ^ 2) :
+    ∫ ω, (∑ i ∈ s, f i ω) ^ 2 ∂μ ≤ (∑ i ∈ s, a i) ^ 2 := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => simp
+  | insert i s hi ih =>
+    simp only [Finset.sum_insert hi]
+    have hs : ∀ j ∈ s, j ∈ insert i s := fun j hj => Finset.mem_insert_of_mem hj
+    exact l2_add (hf i (Finset.mem_insert_self i s)) (memLp_finsetSum s fun j hj => hf j (hs j hj))
+      (ha i (Finset.mem_insert_self i s)) (Finset.sum_nonneg fun j hj => ha j (hs j hj))
+      (hfa i (Finset.mem_insert_self i s)) (ih (fun j hj => hf j (hs j hj)) (fun j hj => ha j (hs j hj))
+        fun j hj => hfa j (hs j hj))
+
+lemma integral_le_of_le [IsProbabilityMeasure μ] {f : Ω → ℝ} {C : ℝ} (h0 : ∀ ω, 0 ≤ f ω) (h : ∀ ω, f ω ≤ C) :
+    ∫ ω, f ω ∂μ ≤ C :=
+  (integral_mono_of_nonneg (ae_of_all _ h0) (integrable_const C) (ae_of_all _ h)).trans (by simp)
+
 lemma measurable_nrm {n : ℕ} {x : Ω → Fin n → ℝ} (hx : ∀ i, Measurable fun ω => x ω i) :
     Measurable fun ω => nrm (x ω) := by
   unfold nrm Programs.Stab.ms
@@ -263,6 +313,15 @@ lemma memLp_nrm [IsFiniteMeasure μ] {n : ℕ} {x : Ω → Fin n → ℝ} (hx : 
   MemLp.of_bound (measurable_nrm hx).aestronglyMeasurable B (ae_of_all _ fun ω => by
     rw [Real.norm_eq_abs, abs_of_nonneg (nrm_nonneg _)]
     exact hB ω)
+
+/-- Bounded measurable coordinates are in L² (`L2v`), at every width. -/
+lemma L2v_of_nrm [IsFiniteMeasure μ] {n : ℕ} (hn : 0 < n) {x : Ω → Fin n → ℝ} (hx : ∀ i, Measurable fun ω => x ω i)
+    {B : ℝ} (hB : ∀ ω, nrm (x ω) ≤ B) : L2v μ x := fun i =>
+  MemLp.of_bound (hx i).aestronglyMeasurable (Real.sqrt (n * B ^ 2)) (ae_of_all _ fun ω => by
+    rw [Real.norm_eq_abs]
+    refine abs_le_of_ms hn ?_ i
+    rw [← nrm_sq]
+    exact pow_le_pow_left₀ (nrm_nonneg _) (hB ω) 2)
 
 end L2
 
@@ -341,6 +400,74 @@ lemma tW_congr_mem {Ws Ws' : Idx L n → ℝ} {b : ℕ} (hb : b ∈ S) (h : ∀ 
   · rw [hk, tW_mem hb, tW_mem hb]
   · exact tW_congr h hk
 
+/-! Block sign flips: σ_l negates block l, preserves the Gaussian law, negates the truncated block l and fixes every
+truncated family with block l removed. -/
+
+/-- Negate block l of the family. -/
+def flipBlk (l : ℕ) (Ws : Idx L n → ℝ) : Idx L n → ℝ := fun p => if (p.1 : ℕ) = l then -Ws p else Ws p
+
+lemma flipBlk_mp (l : ℕ) : MeasurePreserving (flipBlk (L := L) (n := n) l) (matsLaw L n) (matsLaw L n) := by
+  refine measurePreserving_pi (ι := Idx L n) (f := fun (p : Idx L n) (x : ℝ) => if (p.1 : ℕ) = l then -x else x)
+    (fun _ => gaussianReal 0 1) (fun _ => gaussianReal 0 1) fun p => ?_
+  by_cases h : (p.1 : ℕ) = l
+  · simp only [h, ↓reduceIte]
+    exact ⟨measurable_neg, by rw [gaussianReal_map_neg, neg_zero]⟩
+  · simp only [h, ↓reduceIte]
+    exact MeasurePreserving.id _
+
+lemma flipBlk_off {l : ℕ} (Ws : Idx L n → ℝ) {p : Idx L n} (h : (p.1 : ℕ) ≠ l) : flipBlk l Ws p = Ws p := by
+  simp [flipBlk, h]
+
+lemma opNormLe_neg {n : ℕ} {M : Fin n → Fin n → ℝ} {C : ℝ} (h : Programs.Stab.OpNormLe M C) :
+    Programs.Stab.OpNormLe (fun i j => -M i j) C := fun y => by
+  simpa [neg_mul, Finset.sum_neg_distrib, neg_sq] using h y
+
+lemma tblk_neg (W : Fin n → Fin n → ℝ) : tblk R (fun i j => -W i j) = fun i j => -tblk R W i j := by
+  have h : Programs.Stab.OpNormLe (fun i j => -W i j / Real.sqrt n) R
+      ↔ Programs.Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R := by
+    simp_rw [neg_div]
+    exact ⟨fun h => by simpa using opNormLe_neg h, opNormLe_neg⟩
+  funext i j
+  rw [tblk_apply, tblk_apply, h]
+  split_ifs <;> simp
+
+lemma tblk_flip_self (l : ℕ) (Ws : Idx L n → ℝ) :
+    tblk R (wOf (flipBlk l Ws) l) = fun i j => -tblk R (wOf Ws l) i j := by
+  have e : wOf (flipBlk l Ws) l = fun i j => -wOf Ws l i j := by
+    unfold wOf
+    split_ifs
+    · funext i j
+      simp [flipBlk, Programs.blk]
+    · funext i j
+      simp
+  rw [e, tblk_neg]
+
+lemma tW_flip_self {l : ℕ} (h : l ∉ S) (Ws : Idx L n → ℝ) :
+    tW R S (flipBlk l Ws) l = fun i j => -tW R S Ws l i j := by
+  simp only [tW, h, ↓reduceIte, tblk_flip_self]
+
+/-- Blocks past the depth are 0. -/
+lemma tW_ge {k : ℕ} (hk : L ≤ k) (Ws : Idx L n → ℝ) : tW R S Ws k = fun _ _ => 0 := by
+  funext i j
+  have e : wOf Ws k = fun _ _ => 0 := by simp [wOf, Nat.not_lt.2 hk]
+  unfold tW
+  split_ifs
+  · rfl
+  · rw [tblk_apply, e]
+    simp
+
+/-- On the operator-norm event the truncated family is the family. -/
+lemma tW_empty_eq {Ws : Idx L n → ℝ} (h : ∀ k, Programs.Stab.OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R) :
+    tW R ∅ Ws = wOf Ws := by
+  funext k i j
+  simp [tW, tblk_apply, h k]
+
+lemma tW_flip_ne {l k : ℕ} (h : k ≠ l) (Ws : Idx L n → ℝ) : tW R S (flipBlk l Ws) k = tW R S Ws k :=
+  tW_congr (fun _ hp => flipBlk_off Ws hp) h
+
+lemma tW_flip_mem {l : ℕ} (h : l ∈ S) (Ws : Idx L n → ℝ) : tW R S (flipBlk l Ws) = tW R S Ws :=
+  tW_congr_mem h fun _ hp => flipBlk_off Ws hp
+
 end Trunc
 
 section NetMeas
@@ -359,21 +486,35 @@ lemma netX_congr {W W' : ℕ → Fin n → Fin n → ℝ} (u : Fin n → ℝ) :
 
 variable {α : Type*} [MeasurableSpace α] {W : α → ℕ → Fin n → Fin n → ℝ}
 
-lemma netX_meas_of (hact : Measurable act) (hW : ∀ k i j, Measurable fun a => W a k i j) (u : Fin n → ℝ) :
-    ∀ m i, Measurable fun a => netX act ε γ c (W a) u m i := by
+lemma netX_meas_of (hact : Measurable act) (hW : ∀ k i j, Measurable fun a => W a k i j) {u : α → Fin n → ℝ}
+    (hu : ∀ i, Measurable fun a => u a i) : ∀ m i, Measurable fun a => netX act ε γ c (W a) (u a) m i := by
   intro m
   induction m with
-  | zero => exact fun _ => measurable_const
+  | zero => exact hu
   | succ m ih =>
     intro i
     simp only [netX_succ_apply, Ops.linear_apply]
     refine (ih i).add (measurable_const.mul ((Finset.measurable_sum _ fun j _ => ?_).mul_const _))
     exact (hW m i j).mul (hact.comp (measurable_nz ih j))
 
+/-- One backward increment, the norm backward at x of the branch gradient of a block, is measurable in its inputs. -/
+lemma vjp_branch_meas (hdact : Measurable dact) {M : α → Fin n → Fin n → ℝ} {x δ : α → Fin n → ℝ}
+    (hM : ∀ i j, Measurable fun a => M a i j) (hx : ∀ i, Measurable fun a => x a i)
+    (hδ : ∀ i, Measurable fun a => δ a i) (i : Fin n) :
+    Measurable fun a => Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (M a) (x a) (δ a)) (x a) i := by
+  have hg : ∀ j, Measurable fun a => branchGrad dact ε γ c (M a) (x a) (δ a) j := fun j => by
+    simp only [branchGrad, Ops.linearT_apply]
+    exact (measurable_const.mul (hdact.comp (measurable_nz hx j))).mul
+      ((Finset.measurable_sum _ fun i _ => (hδ i).mul (hM i j)).mul_const _)
+  simp only [vjp_apply]
+  exact ((measurable_const.div (measurable_rr hx)).mul (hg i)).add
+    (((measurable_const.mul ((Finset.measurable_sum _ fun j _ => (hg j).mul (hx j)).div_const _)).div
+      ((measurable_rr hx).pow_const 3)).neg.mul (hx i))
+
 lemma netDk_meas_of (hact : Measurable act) (hdact : Measurable dact) (hdl : Measurable dl)
     (hW : ∀ k i j, Measurable fun a => W a k i j) (u v : Fin n → ℝ) :
     ∀ k i, Measurable fun a => netDk act dact dl ε γ c L (W a) u v k i := by
-  have hx := netX_meas_of (ε := ε) (γ := γ) (c := c) hact hW u
+  have hx := netX_meas_of (ε := ε) (γ := γ) (c := c) hact hW (u := fun _ => u) fun _ => measurable_const
   intro k
   induction k with
   | zero =>
@@ -383,19 +524,7 @@ lemma netDk_meas_of (hact : Measurable act) (hdact : Measurable dact) (hdl : Mea
     exact (hdl.comp ((Finset.measurable_sum _ fun j _ => measurable_const.mul (hx L j)).div_const _)).mul_const _
   | succ k ih =>
     intro i
-    set b := L - (k + 1)
-    have hg : ∀ j, Measurable fun a => branchGrad dact ε γ c (W a b) (netX act ε γ c (W a) u b)
-        (netDk act dact dl ε γ c L (W a) u v k) j := fun j => by
-      simp only [branchGrad, Ops.linearT_apply]
-      exact (measurable_const.mul (hdact.comp (measurable_nz (hx b) j))).mul
-        ((Finset.measurable_sum _ fun i _ => (ih i).mul (hW b i j)).mul_const _)
-    show Measurable fun a => netDk act dact dl ε γ c L (W a) u v k i + Ops.rmsnormGainVjp ε (fun _ => γ)
-      (branchGrad dact ε γ c (W a b) (netX act ε γ c (W a) u b) (netDk act dact dl ε γ c L (W a) u v k))
-      (netX act ε γ c (W a) u b) i
-    simp only [vjp_apply]
-    exact (ih i).add (((measurable_const.div (measurable_rr (hx b))).mul (hg i)).add
-      (((measurable_const.mul ((Finset.measurable_sum _ fun j _ => (hg j).mul (hx b j)).div_const _)).div
-        ((measurable_rr (hx b)).pow_const 3)).neg.mul (hx b i)))
+    exact (ih i).add (vjp_branch_meas hdact (hW (L - (k + 1))) (hx (L - (k + 1))) ih i)
 
 end NetMeas
 
@@ -521,8 +650,9 @@ theorem hadamard_loo (hε : 0 < ε) (hd2 : ∀ x y, |dact x - dact y| ≤ Bd2 * 
     - dact (nz ε γ (netX act ε γ c (tW R (insert m S) Ws) u b) j)
   set w : (Idx L n → ℝ) → Fin n → ℝ := fun Ws => netDk act dact dl ε γ c L (tW R (insert b (insert m S)) Ws) u v k
   have hΔm : ∀ j, Measurable fun Ws => Δ Ws j := fun j =>
-    (hdm.comp (measurable_nz (netX_meas_of hm (fun k i j => tW_meas S k i j) u b) j)).sub
-      (hdm.comp (measurable_nz (netX_meas_of hm (fun k i j => tW_meas (insert m S) k i j) u b) j))
+    (hdm.comp (measurable_nz (netX_meas_of hm (fun k i j => tW_meas S k i j) (u := fun _ => u)
+      (fun _ => measurable_const) b) j)).sub (hdm.comp (measurable_nz (netX_meas_of hm
+        (fun k i j => tW_meas (insert m S) k i j) (u := fun _ => u) (fun _ => measurable_const) b) j))
   have hwm : ∀ j, Measurable fun Ws => w Ws j :=
     netDk_meas_of hm hdm hlm (fun k i j => tW_meas (insert b (insert m S)) k i j) u v k
   have hΔd : ∀ j, Det {p : Idx L n | (p.1 : ℕ) ≠ b} fun Ws => Δ Ws j := fun j Ws Ws' h => by
@@ -706,7 +836,8 @@ theorem loo_core (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ x y
       refine memLp_nrm (fun j => ?_) (B := 2 * Bd * (R * Db)) fun Ws =>
         (nrm_hadamard_le hb hR (tW_opNormLe hR S Ws b) _ _ _).trans
           (by gcongr; exact hDb _ Ws k hkL)
-      have hx := fun T => netX_meas_of (ε := ε) (γ := γ) (c := c) hm (fun k i j => tW_meas (L := L) (R := R) T k i j) u b
+      have hx := fun T => netX_meas_of (ε := ε) (γ := γ) (c := c) hm
+        (fun k i j => tW_meas (L := L) (R := R) T k i j) (u := fun _ => u) (fun _ => measurable_const) b
       simp only [hHdef, Ops.linearT_apply]
       exact ((hdm.comp (measurable_nz (hx S) j)).sub (hdm.comp (measurable_nz (hx (insert m S)) j))).mul
         ((Finset.measurable_sum _ fun i _ => (hDm _ k i).mul (tW_meas S b i j)).mul_const _)
@@ -763,10 +894,6 @@ lemma measurable_of_lip {f : ℝ → ℝ} {B : ℝ} (h : ∀ x y, |f x - f y| �
   have : LipschitzWith B.toNNReal f := LipschitzWith.of_dist_le_mul fun x y => by
     simpa [Real.dist_eq, Real.coe_toNNReal _ (lip_nonneg h)] using h x y
   exact this.continuous.measurable
-
-lemma opNormLe_neg {n : ℕ} {M : Fin n → Fin n → ℝ} {C : ℝ} (h : Programs.Stab.OpNormLe M C) :
-    Programs.Stab.OpNormLe (fun i j => -M i j) C := fun y => by
-  simpa [neg_mul, Finset.sum_neg_distrib, neg_sq] using h y
 
 variable {act dact dl : ℝ → ℝ} {ε γ c c0 : ℝ} {L n : ℕ} {A Bd Bl Bl2 R : ℝ} (u v : Fin n → ℝ)
   (S : Finset ℕ) (m : ℕ) (Ws : Idx L n → ℝ)
