@@ -17,6 +17,7 @@ import TensorEngine.Proofs.DepthRay.Basic
 import TensorEngine.Proofs.DepthRay.StreamScale
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 set_option linter.unusedSectionVars false
 
@@ -304,49 +305,13 @@ end Resample
 
 
 
-section Gauss
-
-variable {A : Type*} [Fintype A] [DecidableEq A]
-
-/-- A linear map of the iid N(0, 1) family has a centred Gaussian coordinate law of variance Σ_a coef². -/
-lemma map_linear_coord {ι : Type*} [Fintype ι] (L : (A → ℝ) →ₗ[ℝ] (ι → ℝ)) (i : ι) :
-    (stdG A).map (fun x => L x i)
-      = gaussianReal 0 ⟨∑ a, Programs.coefOf L i a ^ 2, Finset.sum_nonneg fun _ _ => sq_nonneg _⟩ := by
-  have hG : HasGaussianLaw (fun x i => L x i) (stdG A) :=
-    (IsGaussian.hasGaussianLaw_id (μ := stdG A)).map_fun (LinearMap.toContinuousLinearMap L)
-  have hmeas : AEMeasurable (fun x => L x i) (stdG A) :=
-    ((continuous_apply i).comp (LinearMap.continuous_of_finiteDimensional L)).measurable.aemeasurable
-  rw [(hG.eval i).map_eq_gaussianReal]
-  have hmean : (stdG A)[fun x => L x i] = 0 := by
-    have : (fun x => L x i) = fun x => ∑ a, Programs.coefOf L i a * x a :=
-      funext fun x => Programs.linear_eq_sum L x i
-    rw [this, integral_finsetSum _ fun a _ => ((Programs.memLp_coord a).const_mul _).integrable one_le_two]
-    refine Finset.sum_eq_zero fun a _ => ?_
-    rw [integral_const_mul]
-    have h0 : ∫ x : A → ℝ, x a ∂(stdG A) = 0 := by
-      have := integral_map (μ := stdG A) (φ := fun x : A → ℝ => x a) (f := id)
-        (measurable_pi_apply a).aemeasurable aestronglyMeasurable_id
-      rw [Programs.map_coord] at this
-      simpa using this.symm
-    rw [h0, mul_zero]
-  have hvar : Var[fun x => L x i; stdG A] = ∑ a, Programs.coefOf L i a ^ 2 := by
-    rw [← covariance_self hmeas, Programs.cov_linear]
-    exact Finset.sum_congr rfl fun _ _ => (sq _).symm
-  rw [hmean, hvar, Real.toNNReal_of_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _)]
-  rfl
-
-end Gauss
-
 section OneDim
 
 variable (σ : NNReal)
 
-lemma integrable_gauss_pow (k : ℕ) : Integrable (fun z : ℝ => z ^ k) (gaussianReal 0 σ) := by
-  rcases Nat.eq_zero_or_pos k with rfl | hk
-  · simp
-  · have := (memLp_id_gaussianReal (μ := 0) (v := σ) k).integrable_norm_pow hk.ne'
-    refine this.mono' (measurable_id.pow_const k).aestronglyMeasurable (Filter.Eventually.of_forall fun z => ?_)
-    simp
+lemma integrable_gauss_pow (k : ℕ) : Integrable (fun z : ℝ => z ^ k) (gaussianReal 0 σ) :=
+  (Limits.integrable_abs_pow_gaussian k σ).mono' (measurable_id.pow_const k).aestronglyMeasurable
+    (Filter.Eventually.of_forall fun z => by simp)
 
 lemma integral_gauss_pow : ∫ z : ℝ, z ^ 0 ∂gaussianReal 0 σ = 1 ∧ ∫ z : ℝ, z ^ 1 ∂gaussianReal 0 σ = 0 ∧
     ∫ z : ℝ, z ^ 2 ∂gaussianReal 0 σ = σ ∧ ∫ z : ℝ, z ^ 3 ∂gaussianReal 0 σ = 0 ∧
@@ -445,9 +410,12 @@ lemma sum_coef_rowL (v : Fin n → ℝ) (i : Fin n) :
 
 lemma rowg_law (v : Fin n → ℝ) (i : Fin n) :
     (stdG (Fin n × Fin n)).map (fun Z => rowg v Z i) = gaussianReal 0 (msN v) := by
-  have := map_linear_coord (rowL v i) ()
-  simp only [sum_coef_rowL] at this
-  exact this
+  have h := Programs.Stab.map_sum_gaussian (fun a => Programs.coefOf (rowL v i) () a)
+  simp only [sum_coef_rowL, Real.toNNReal_of_nonneg (ms_nonneg v)] at h
+  have e : (fun Z : Fin n × Fin n → ℝ => ∑ a, Z a * Programs.coefOf (rowL v i) () a) = fun Z => rowg v Z i :=
+    funext fun Z => by simp only [mul_comm (Z _), ← Programs.linear_eq_sum (rowL v i) Z ()]; rfl
+  rw [e] at h
+  exact h
 
 end Row
 

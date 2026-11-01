@@ -5,7 +5,6 @@
    and total movement of the stream; `mlp_trained_one` instantiates it with `mlpSub` in every block and the AdamW
    envelopes of `TfNet` (`mgs_of_adamw`, `mlpEnv_mgs`) and `mlp_trained_one_natural` adds the Gaussian tail of the
    operator-norm event (`PMEvent`, 2L + 1 matrices). -/
-import TensorEngine.Proofs.TrainedStack.HalfStack
 import TensorEngine.Proofs.TrainedStack.TfGauss
 
 set_option linter.unusedSectionVars false

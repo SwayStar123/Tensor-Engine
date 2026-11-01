@@ -11,6 +11,7 @@
    bound with probability ≥ 1 − L(2 e^(−n/8) + (81 e^(−8))^n) → 1 on every ray with log L = o(n). The operator-norm
    event is proved for square blocks (m = n) only; the (BF0) tail holds for all m, n. -/
 import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.DepthRay.AvgEvent
 import TensorEngine.Proofs.DepthRay.Sphere
 import TensorEngine.Proofs.DepthRay.Suffix
 import TensorEngine.Proofs.Programs.Stability.OpNorm
@@ -451,23 +452,13 @@ lemma opG_of_opNormLe {W : Fin n → Fin n → ℝ} (h : Programs.Stab.OpNormLe 
   rw [mul_pow, nrm_sq, nrm_sq] at this
   simpa [TensorEngine.Rules.TrainedDeep.ms, meanSquare_eq, ms] using this
 
-lemma measurableSet_opBad :
-    MeasurableSet {W : Fin n → Fin n → ℝ | ¬ Programs.Stab.OpNormLe (fun i j => W i j / Real.sqrt n) 8} := by
-  have e : {W : Fin n → Fin n → ℝ | ¬ Programs.Stab.OpNormLe (fun i j => W i j / Real.sqrt n) 8}
-      = (⋂ y : Fin n → ℝ, {W : Fin n → Fin n → ℝ |
-          ∑ i, (∑ j, W i j / Real.sqrt n * y j) ^ 2 ≤ 8 ^ 2 * ∑ j, y j ^ 2})ᶜ := by
-    ext W
-    simp [Programs.Stab.OpNormLe]
-  rw [e]
-  exact (isClosed_iInter fun y => isClosed_le (by fun_prop) continuous_const).measurableSet.compl
-
 /-- **Gaussian operator norm at a square block**: P(W_a has gain > 8 on some input) ≤ (81 e^(−8))^n (`opNorm_bad_le`
     through the law of one block of `matsLaw`). -/
 lemma opG_bad_le :
     blkLaw n n {W | ¬ OpG (1 / Real.sqrt n) W.1 8} ≤ ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
   have h := Programs.Stab.opNorm_bad_le 1 0 n
   have hlaw := law_blk (L := 1) (n := n) 0
-  have hS := measurableSet_opBad (n := n)
+  have hS := measurableSet_opBad (n := n) 8
   have hνb : νb n {W | ¬ Programs.Stab.OpNormLe (fun i j => W i j / Real.sqrt n) 8}
       ≤ ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
     rw [← hlaw, Measure.map_apply (by unfold Programs.blk; fun_prop) hS]

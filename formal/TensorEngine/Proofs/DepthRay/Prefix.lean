@@ -4,7 +4,7 @@
    split for the ReLU prop channel (`prefix_split_add`), the α = 1 reading (`prefix_slack_one`: the engine's L^-1/2
    `prop` entry), and the L² and Doob forms that DC stands for (`prefix_l2`, `prefix_max_slack`). -/
 import Mathlib.Probability.Martingale.OptionalStopping
-import TensorEngine.Proofs.TrainedStack.HalfStack
+import TensorEngine.Proofs.TrainedStack.SubStack
 
 open Finset
 
