@@ -12,6 +12,15 @@
   `compounding`: stored-add rounding (bit-exact against torch CPU kernels): Adam-v freeze / ratchet / flush, structured
   update bias, accumulation stall, per-group onsets. Preregistered width test with a saturation addendum; a derived
   seed-power analysis in `experiments/release/PROTOCOL.md`.
+- **P0.8.4 (b) cited theorems tied to their rules (2026-10-30).** The trained-network theorems conclude bounds on
+  `EvaluatesTo 1 <ops> vs`, the evaluation the differential test compares with the engine (which now also asserts the
+  engine equals the Lean reading on residual streams). The map's statement test counts the evaluator only, not
+  exponent literals or tables, and credits a claim whose proof lies inside an engine root's (via use). Rules read
+  their claims' facts (proved Lean propositions), the Newton-Schulz band (proved down to 1/500, also in
+  `muon_rank_cap`), `centred_mean_square` (LayerNorm) and the momentum ledger; unmasked softmax shift invariance is
+  proved. `Stated` links the claims proving its consequence or a special case; backward reliances reach the
+  parameters upstream through claim regimes; no assumption is silent. Map: rule model 24% (old test) -> 21%, cited
+  4% -> 6%, single-source 8%; 20 of 108 assumptions have their consequence proved.
 - **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
   (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals
   and the moving frame on an abstract block model. Trained decoupling refuted; the α = ½ drift is a finite-depth

@@ -40,7 +40,7 @@ from dataclasses import dataclass, field, replace
 from collections.abc import Mapping
 from fractions import Fraction
 
-from .assumptions import BroadcastMean, Propagation, Structure
+from .assumptions import BroadcastMean, Propagation, Stated, Structure
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
 from .graph import Graph, Param, Tensor, along_scale
@@ -385,6 +385,51 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
         c = of(op).change_coherence(op, trained, a)
         if c is not None:
             out.append(c)
+    return out
+
+
+# ----- the regimes backward readings rest on, given to the parameters whose gradients pass them --------------------
+
+def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
+    """The regimes each trained parameter's gradient rests on: those of the backward rule (`claims.core.regimes_read`:
+    its claims' `Claim.regime` and those it declares) of every op whose output the loss's gradient reaches, given to
+    the trained parameters upstream of its inputs along the gradient's flow (stop_gradient and frozen parameters cut
+    it; a stream's repeated block is upstream of its own ops, the earlier layers'). At the parameter ``scales``."""
+    from . import rules
+    from .claims.core import claim_terms_used, claims_used, regimes_read
+    from .roles import blocks
+    flows, read = {}, {}
+    for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
+        p = scales[op.param.name] if op.param is not None else None
+        with claims_used(), claim_terms_used(), regimes_read() as regimes:     # kept out of any enclosing log
+            grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
+        flows[op] = [t.name for t, g in zip(op.inputs, grads) if g is not None]
+        read[op] = tuple(dict.fromkeys(regimes))
+    repeated = blocks(graph).values()
+    live, todo = set(), [t.name for t in graph.loss_inputs]
+    while todo:                         # back from the loss along the flow; a block's output feeds its stream
+        name = todo.pop()
+        if name not in live:
+            live.add(name)
+            producer = graph.tensors[name].producer
+            todo += (flows[producer] if producer is not None else []) + [
+                block.output.name for block in repeated if block.stream.name == name]
+    entering: dict[str, frozenset[str]] = {}
+    while True:                         # a block's parameters enter at its stream, to a fixed point
+        upstream = {t.name: entering.get(t.name, frozenset()) for t in graph.tensors.values() if t.producer is None}
+        for op in graph.ops:
+            own = {op.param.name} if op.param is not None and op.param.trainable else set()
+            upstream[op.output.name] = frozenset(own).union(entering.get(op.output.name, ()),
+                                                            *(upstream[name] for name in flows[op]))
+        reached = {block.stream.name: upstream[block.output.name] for block in repeated}
+        if reached == entering:
+            break
+        entering = reached
+    out: dict[str, tuple[Stated, ...]] = {}
+    for op in graph.ops:
+        if read[op] and op.output.name in live:
+            for name in sorted(set().union(*(upstream[t] for t in flows[op]))):
+                out[name] = tuple(dict.fromkeys(out.get(name, ()) + read[op]))
     return out
 
 

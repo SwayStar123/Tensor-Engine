@@ -65,10 +65,14 @@ def test_no_references_to_deleted_torch_preconditioners():
 
 
 def test_every_claim_states_its_theorems():
-    """A claim with an exponent reading (terms) states it in Lean, so its coefficients are proved too."""
+    """A claim with an exponent reading (terms) states it in Lean, so its coefficients are proved too; each fact a rule
+    reads is a Lean statement of its own (`<claim>_<fact>`)."""
     for module in AREAS.values():
         for c in module.CLAIMS:
             assert re.fullmatch(r"[a-z][a-z0-9_]*", c.name), c.name
+            for fact in c.facts:
+                assert re.fullmatch(r"[a-z][a-z0-9_]*", fact) and fact not in ("identity", "scaling"), (c.name, fact)
+                assert f"def {c.name}_{fact} : Prop" in c.lean() and f"{c.name}_{fact}_holds" in c.theorems()
             if c.terms:
                 assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
 
@@ -142,6 +146,116 @@ def test_new_claims_drive_their_rules(monkeypatch):
     assert rules.forward(rope, [n], None, ctx) == [n * 3]
     assert rules.delta(rope, [n], [n / 2], None, ctx) == [n * F(3, 2)]
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
+
+
+def test_every_reader_of_a_regime_claim_states_the_regime():
+    """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: each
+    primitive that reads the claim (`claim_readers.readers`) states the regime for an op the claim is read for, in
+    graphs where the derivation reads it (a backward or copy-centred backward reading: for a parameter upstream). A
+    reader outside the primitives, or one without such an op here, fails: extend the graphs or this test."""
+    import inspect
+
+    from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.model_zoo.models import deep_transformer, hdit_graph
+    from tensor_engine.primitives import PRIMITIVES, hyper_residual, of
+
+    def experts():                                  # a broadcast then a batched grouped use, a trained V upstream
+        g = Graph()
+        d_in, n, group, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out")
+        h = g.grouped(g.linear(g.input("x", d_in, encoding="dense"), n, "V"), group, n, "W_e")
+        g.loss(g.grouped(h, group, out, "W_b"))
+        return g
+
+    def routed():                                   # a router on the routed experts dim, a trained V upstream
+        g = Graph(positions=Mono.of(positions=1))
+        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+        h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+        scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+        g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
+        return g
+
+    runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
+            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
+            (hyper_residual.conformance_graph(), ADAM)]   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
+    read_in = []                                    # per run: its graph, derivation and the claims it read
+    for graph, optimizer in runs:
+        with claims_used() as read:
+            derivation = derive_for(graph, optimizer)
+        read_in.append((graph, derivation, {claim.name for claim in read}))
+    regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
+    assert regime_claims
+    for claim in regime_claims:
+        for label in readers().get(claim.name, ()):
+            area, module = label.split(".")[:2]
+            assert area == "primitives", \
+                f"{claim.name} is read by {label}, outside the primitives: state its regime there"
+            home = f"tensor_engine.primitives.{module}"
+            kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
+            ops = [(graph, op, derivation) for graph, derivation, read in read_in if claim.name in read
+                   for op in graph.ops if op.kind in kinds]
+            assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
+            if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
+                assert any(_regime_reaches_upstream(claim.regime, op, graph, derivation)
+                           for graph, op, derivation in ops), \
+                    f"{label} reads {claim.name} but no trained parameter strictly upstream states " \
+                    f"`{claim.regime.name}`"
+            else:
+                assert any(claim.regime in of(op).stated(op, derivation.assumptions) for _, op, derivation in ops), \
+                    f"{label} reads {claim.name} but states no `{claim.regime.name}`"
+
+
+def _regime_reaches_upstream(regime, op, graph, derivation) -> bool:
+    """Whether a trained parameter strictly upstream of ``op``'s inputs (graph reachability through the ops, cut at
+    stop_gradient; ``op``'s own parameter excluded) rests on ``regime`` through the backward reading, not through a
+    forward statement of the ops that read that parameter."""
+    from tensor_engine.primitives import of
+    upstream, todo = set(), [t for t in op.inputs]
+    while todo:
+        producer = todo.pop().producer
+        if producer is not None and producer.kind != "stop_gradient" and producer not in upstream:
+            upstream.add(producer)
+            todo += producer.inputs
+    for param in {producer.param.name for producer in upstream if producer.param is not None
+                  and producer.param.trainable and producer.param is not op.param}:
+        forward = {s for other in graph.ops if other.param is not None and other.param.name == param
+                   for s in of(other).stated(other, derivation.assumptions)}
+        if regime in derivation.param_stated[param] and regime not in forward:
+            return True
+    return False
+
+
+def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
+    """On the pre-norm, normalised-stream and hierarchical-DiT test graphs under Adam and SGD, each derivation that
+    reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`; every such claim read
+    by an engine function (`claim_readers.readers`) is read by one of these derivations, and the claims with no reader
+    are the listed ones. Only claims read by forward readers only: a backward regime is stated only when a trained
+    parameter is upstream (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
+    from tensor_engine import ADAM, SGD, derive_for
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.model_zoo.models import deep_transformer, hdit_graph
+
+    read_in = []                                    # per graph: its derivation and the claims it read
+    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph()):
+        for optimizer in (ADAM, SGD):
+            with claims_used() as read:
+                derivation = derive_for(graph, optimizer)
+            read_in.append((derivation, {claim.name for claim in read}))
+    regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
+    unread = {claim.name for claim in regime_claims if claim.name not in readers()}
+    assert unread == {"rms_norm_output_nonuniform"}
+    forward_only = [claim for claim in regime_claims if claim.name not in unread
+                    and not any(label.endswith(".backward") for label in readers()[claim.name])]
+    assert forward_only
+    for claim in forward_only:
+        reading = [derivation for derivation, read in read_in if claim.name in read]
+        assert reading, f"no graph here reads {claim.name} ({readers()[claim.name]}): extend the graphs"
+        for derivation in reading:
+            assert claim.regime in derivation.stated, \
+                f"a derivation reads {claim.name} without stating `{claim.regime.name}`"
 
 
 # ----- the Lean checks --------------------------------------------------------------------------------------------

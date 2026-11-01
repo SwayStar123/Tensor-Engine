@@ -35,9 +35,9 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
-from .calculus import (ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise, MemoryClass, Momentum,
-                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map)
-from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
+from .calculus import (ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, MemoryClass, Momentum, OneUseDirection, Orthogonal,
+                       SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map, orthogonal_saturated_branch)
+from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
 BALANCED_FLAT_SPECTRUM = Stated(
@@ -46,7 +46,17 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "horizon) has its Frobenius norm spread evenly over its r = min(R, fan_in, fan_out) singular values. The rank "
     "bound is exact (claims.BALANCED_DIAGONAL: a diagonal rescaling keeps the rank) and R = 1 is exact "
     "(claims.BALANCED_RANK_ONE_SIGN: a sign outer product); comparable singular values for R > 1 require comparable, "
-    "nearly orthogonal terms, as for Muon's flat spectrum.")
+    "nearly orthogonal terms, as for Muon's flat spectrum.",
+    special_cases=("balanced_rank_one_sign",))
+
+DENSE_RANK_ONE_FACTOR = Stated(
+    "dense rank-one factor",
+    "A rank-one gradient a b^T's factor along the last-normalised side (b for side=\"in\", a for \"out\") has no zero "
+    "entries, and no entry of the other factor is at most tau x its mean magnitude (zeroed rows): the balanced step is "
+    "then exactly sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its "
+    "action by sqrt(n_b / n) and the kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the "
+    "input is sparse.",
+    consequence=("balanced_rank_one_sign",))
 
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",
@@ -218,6 +228,12 @@ class Clipped(Wrapper):
 ADAFACTOR = Chain(Clipped(Elementwise(power=2, moment="factored"), 1.0), "adafactor")
 
 
+def _rank_one_is_sign(iterations: int) -> bool:
+    """Balanced on a rank-one gradient is a sign outer product (claims.BALANCED_RANK_ONE_SIGN, proved for at least
+    three normalisations; one keeps the fan-in factor's magnitudes)."""
+    return iterations >= 3 and "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts
+
+
 @dataclass(frozen=True)
 class Balanced(Transform):
     """Sinkhorn-balanced Nesterov update.
@@ -275,17 +291,24 @@ class Balanced(Transform):
     @property
     def one_use_direction(self):
         # tau > 0 zeroes the rows of G' under tau x the mean row norm, which a rank-one G can have: not a multiple of Sign(G)
-        return OneUseDirection.SIGN if self.tau == 0 else None
+        return OneUseDirection.SIGN if self.tau == 0 and _rank_one_is_sign(self.iterations) else None
+
+    @property
+    def _sign_outer_product(self):
+        return self.rank == "one" and _rank_one_is_sign(self.iterations)
 
     @property
     def assumes(self):
-        return () if self.rank == "one" else (BALANCED_FLAT_SPECTRUM,)
+        return (DENSE_RANK_ONE_FACTOR,) if self._sign_outer_product else (BALANCED_FLAT_SPECTRUM,)
 
     @property
     def cap(self):
-        """R (claims.BALANCED_DIAGONAL: the step's rank is at most its gradient's): None for "full", ONE for "one",
-        `USES_RANK` (resolved per use by the linear rule), or the Mono."""
-        if self.rank == "full":
+        """R (claims.BALANCED_DIAGONAL: the step's rank is at most its gradient's): ONE for "one", `USES_RANK`
+        (resolved per use by the linear rule) or the Mono; None (no cap) for "full", or without the fact
+        `step_rank_at_most_gradient_rank` (rank "one" stays capped by `rank_one_step_is_sign_outer_product`)."""
+        if self._sign_outer_product:
+            return ONE
+        if self.rank == "full" or "step_rank_at_most_gradient_rank" not in BALANCED_DIAGONAL.facts:
             return None
         return ONE if self.rank == "one" else self.rank
 
@@ -293,7 +316,7 @@ class Balanced(Transform):
     def structure(self):
         # rank one: an aligned sign outer product (claims.BALANCED_RANK_ONE_SIGN); else a rank-capped flat update
         # (claims.BALANCED_DIAGONAL)
-        return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
+        return Structure.ALIGNED if self._sign_outer_product else Structure.FLAT
 
     def entry(self, g, fi, fo):
         (out,) = BALANCED_UNIT_ROWS.exponent(grad=g)
@@ -304,10 +327,10 @@ class Balanced(Transform):
 
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
-        `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`). Several
-        uses: the executed alternating row / column normalisations of a rank-R matrix have no closed form; read on the
-        gradient's draw (`drawn_step`)."""
-        if law.uses > 1:
+        `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`).
+        Several uses, or too few normalisations for the sign outer product: the executed alternating row / column
+        normalisations have no closed form; read on the gradient's draw (`drawn_step`)."""
+        if law.uses > 1 or not _rank_one_is_sign(self.iterations):
             from .step_constants import drawn_step
             return drawn_step(law, self, betas)
         return Elementwise().first_step(law, betas)
@@ -392,7 +415,8 @@ class SignOrthogonal(Orthogonal):
     @property
     def assumes(self):
         regime = () if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
-        return SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE
+        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, orthogonal_saturated_branch(),
+                ORTHOGONAL_INPUT_CAPTURE)
 
     def resolved(self, geometry):
         if self.rank != "auto":

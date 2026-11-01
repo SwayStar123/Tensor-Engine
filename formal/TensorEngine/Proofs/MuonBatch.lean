@@ -58,10 +58,10 @@ theorem muon_batch_witness_identity_holds : muon_batch_witness_identity := by
 
 theorem muon_rank_cap_identity_holds : muon_rank_cap_identity := by
   intro m n steps eps heps g
-  refine ⟨fun R hR => Rules.Actions.RankCap.orthogonalise_frobenius_le steps eps heps g R hR, fun _ => ?_,
+  refine ⟨fun R hR => Rules.Actions.RankCap.orthogonalise_frobenius_le steps eps heps g R hR,
+    fun _ => Rules.Actions.exists_orth_diag _ (by simp), fun _ => Rules.Actions.exists_orth_diag _ (by simp),
     fun hmn hk V d hV hB => Rules.Actions.RankCap.orthogonalise_frobenius_ge_wide hmn steps hk eps heps g d hV hB,
     fun hmn hk V d hV hB => Rules.Actions.RankCap.orthogonalise_frobenius_ge_tall hmn steps hk eps heps g d hV hB⟩
-  exact Rules.Actions.exists_orth_diag _ (by simp)
 
 theorem muon_batch_repeated_identity_holds : muon_batch_repeated_identity := by
   refine ⟨fun C B σ s dl dl' act dact hB hle hagg hs hds μ ks η lam ε0 {n} Ws t =>

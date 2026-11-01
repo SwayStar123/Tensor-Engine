@@ -46,13 +46,15 @@ SPREAD_ROUTING = Stated(
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients")
+    "the routed output and its gradients",
+    consequence=("route_normalizer",))
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
     "selection and the weights depend on the router's weights only), claims.ROUTE_FORWARD's hypothesis; members that "
-    "share weights, or outputs correlated with their scores (in training), add more coherently")
+    "share weights, or outputs correlated with their scores (in training), add more coherently",
+    consequence=("route_forward",))
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",
@@ -69,7 +71,8 @@ BALANCED_EXPOSURE = Stated(
     "are), so a member's parameter gradient sums over 1 + Binomial(P - 1, k / N) of them "
     "(claims.ROUTED_EFFECTIVE_POSITIONS); routers that specialise by sequence or domain correlate the selections and "
     "raise that count. Unbalanced routing gives members different exposures (each its own lr / eps requirement), not "
-    "modelled.")
+    "modelled.",
+    consequence=("routed_effective_positions",))
 
 
 class Route(Primitive):

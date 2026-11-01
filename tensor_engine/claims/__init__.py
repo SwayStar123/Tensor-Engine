@@ -12,7 +12,7 @@ The claims live in one module per area (`sums`, `linear`, `norm`, `attention`, `
 areas without touching the same files. For area <A> (its Lean name, e.g. ``Norm``):
   * ``formal/TensorEngine/Generated/<A>.lean``: the statements (GENERATED from the area module);
   * ``formal/TensorEngine/Proofs/<A>.lean``: their proofs, one ``<claim>_identity_holds`` (and
-    ``<claim>_scaling_holds`` if the claim has an exponent reading) per claim;
+    ``<claim>_scaling_holds`` if the claim has an exponent reading, ``<claim>_<fact>_holds`` per fact) per claim;
   * ``formal/TensorEngine/Axioms/<A>.lean``: ``#print axioms`` of every proof (GENERATED);
   * ``formal/TensorEngine/Ops/<A>.lean`` and ``formal/TensorEngine/OpsReal/<A>.lean``: the area's
     executable op definitions (Lean core only; run on Float by the area's ``primcheck`` exe, which a

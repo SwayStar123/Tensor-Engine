@@ -186,9 +186,10 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
     gradients with bounded magnitude ratio make it two-sided. Zero-mean sign-flipping gradients not covered); sign
     entries ±1, scale-invariant (`sign_step`)
   - [x] Orthogonal: ‖U diag σ Vᵀ‖_F² = Σσ², = r s² when flat (`spectral_entry_scale`: −max/2 or −(fi+fo)/2). Round 3,
-    how far the executed Newton–Schulz realises s = 1: orbit bounds min(3^k t, 0.68) ≤ p^k(t) ≤ min(3.4445^k t, 1.21),
-    explicit step count for a band, and Frobenius bounds on the executed output. Normalisation alone gives no t_min: the
-    fixed 5 steps cover a flat spectrum up to r ≈ 1.3e5 (proved), and give −rank/2 instead of 0 as r → ∞ (engine finding 2)
+    how far the executed Newton–Schulz realises s = 1: orbit bounds min(3.21^k t, 0.68) ≤ p^k(t) ≤ min(3.4445^k t, 1.21)
+    (constants read from `newton_schulz_band`), explicit step count for a band, and Frobenius bounds on the executed
+    output. Normalisation alone gives no t_min: the fixed 5 steps cover a flat spectrum up to r = 500² = 250000
+    (proved), and give −rank/2 instead of 0 as r → ∞ (engine finding 2)
   - [x] Kronecker rank one: cfc f(GGᵀ) G cfc h(GᵀG) = f(λ) h(λ) G, λ = ‖G‖_F², incl. the damped root
     (`kronecker_rank_one`); full rank via the spectral power on the range (`kronecker_singular_map`,
     `gram_eigenvalue`, `flat_singular_value`)
@@ -202,7 +203,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] calculus eps: Adam / Adafactor (`adam_damping`, degree 1 / 2), Muon (`orthogonal_damping`), Shampoo
   (`kronecker_damping`), grafted; SOAP (round 2: `rotated_damping`, two-sided and one-sided on a rank-one G, step 1;
   matches the executed `torch_precond` SOAP; routes `calculus.Rotated.eps`; the spread reduction is an assumption)
-- [x] Newton–Schulz: the executed `orthogonalise` maps singular values exactly by the quintic (`newton_schulz_spectral`); after ≥ 5 steps they lie in [0.68, 1.21] for t ≥ 0.0028 (`newton_schulz_band`) — NOT unit; differential test ≤ 4.5e-15 (or: a bound on the singular
+- [x] Newton–Schulz: the executed `orthogonalise` maps singular values exactly by the quintic (`newton_schulz_spectral`); after ≥ 5 steps they lie in [0.68, 1.21] for t ≥ 1/500, below the linear crossover 3.4445^-5 ≈ 0.00206 (`newton_schulz_band`, with growth ≥ (321/100)^k t below the band) — NOT unit; differential test ≤ 4.5e-15 (or: a bound on the singular
   values after 5 steps) — ties `orthogonalise` to the Orthogonal transform
 
 ## L2 — first-step coefficients (wave 2, T11: `claims/step_constants.py`, `Primitive.first_step`, `Transform.first_step`, `step_constants.py`)
@@ -240,12 +241,12 @@ Statement review (what each says; what it does not):
   (17/25)² ‖g u‖²/(‖g‖_F + eps)² ≤ ‖U u‖² ≤ (121/100)² ‖u‖², hence Σ_j ‖U x_j‖² ≥ (17/25)² γ ‖g‖_F²/(‖g‖_F + eps)²
   when every row has Σ_j (g_i · x_j)² ≥ γ ‖g_i‖²
 - [x] Descent (`capture_descent`): ⟨g, U⟩ ≥ (17/25) ‖g‖_F²/(‖g‖_F + eps) for the executed op
-- [x] Key null (`key_position_null`): `Ops.causalSoftmax` is invariant under row-constant score shifts (the engine's
-  KEYS invariance); the textbook softmax VJP sums to zero over keys and a key projection's gradient then annihilates
-  position-constant input directions
+- [x] Key null (`key_position_null`): `Ops.causalSoftmax` and the unmasked `Ops.softmaxRow` are invariant under
+  row-constant score shifts (the engine's KEYS invariance per mask); the textbook softmax VJP sums to zero over keys
+  and a key projection's gradient then annihilates position-constant input directions
 - [x] Momentum ledger (`momentum_ledger`) and weighted Kantorovich (`depth_cone`)
 - Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
-  The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
+  The key null's VJP parts take the textbook VJP as given (it is not derived from the executed op's derivative).
   `momentum_ledger` is about an abstract normed space and projection, for any taps-plus-geometric-tails filter from a
   zero state (its closed-form constant is sum_k k |h_k| when the tails share a sign past the taps, an upper bound
   otherwise), plus a first-step term e_T G_0 (MARS's uncorrected step: e's closed form); the leak premise, the
@@ -487,8 +488,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   delta_propagation = 'independent' (`trained_propagation_gain`); Gaussian W0 has that norm except with probability
   ≤ (9e^−8)^(n+m) (`trained_gaussian_event`); conditioning and in-probability transfer (`trained_conditioning`,
   `trained_in_probability`). `rule_model_mlp2_trained(_gaussian)`, `rule_model_mlp2_adam_trained(_gaussian)`,
-  `rule_model_mlp2_muon_trained(_gaussian)`: the engine's exponents for the 2-layer relu MLP (`Mlp2.vals`, kernel-computed)
-  bound E[1_E ms] of every tensor and channel change (not the unconditional E[ms]; in probability for the network,
+  `rule_model_mlp2_muon_trained(_gaussian)`: the Lean model's evaluation of the 2-layer relu MLP
+  (`EvaluatesTo 1 Mlp2.ops`, checked equal to the engine's by the differential test) bounds E[1_E ms] of every tensor
+  and channel change (not the unconditional E[ms]; in probability for the network,
   `trained_output_in_probability`), for ANY training history whose steps are Adam's executed directions (or Muon's
   orthogonalise) of ARBITRARY gradients (worst case; deterministic η, ε > 0), with no GIA and no assumed actions. Scope:
   the MODEL's channel decomposition at the hybrid base point (layers at W0, grown biases), not the executed activations
@@ -510,7 +512,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   {width, seq}), `deep_witness_bounds` (`deep_adam_bounds_derived(_orth)` on {width, depth}). Weak by design: only the
   key count and the block count grow (value / stream width 1), the deep witness has one key, the other tensors are
   zero-change scalar quantities, attention weights deterministic, ρ = 0, depth sums zero: they show joint satisfiability
-  and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses
+  and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses.
+  Composed (task 31): `attend_claims_spread` (spread causal softmax discharges p2; linear values of fixed tokens;
+  witness `asWitness_claims`: dV on the most peaked draw `asStar`, dP = 0 in one channel, `asWitness_p2_gt` refutes
+  the independent K = 1) and `residual_claims_last_matrix` (a last random matrix gives `Deep.ods`' orthogonality;
+  witness `rlWitness_claims`: blocks read the residual stream, `rl_stream` / `rl_dstream`). Still assumed: p1 / p3,
+  fixed tokens, pointwise bounded scores, the prop independence (fails under backpropagation)
 - [x] Round 4, dropout in the rule model (`Rules/Model.lean`: forward, delta incl. the noise channel, backward; the
   differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
   (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine
@@ -557,7 +564,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     E[1_E ⟨x_l, b_l⟩] = 0, and HDEPTH, the one hypothesis on the trained network: E[1_E ms(Σ_(l<j) dB_(l,P))] ≤
     κ Σ_(l<j) E[1_E ms dB_(l,P)] for the blocks' propagated changes (κ = 1 orthogonal; 1 + ρL equicorrelated with ρ = O(1/L));
     not implied by the rest (without it the Gronwall factor is exp(O(L)));
-  - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: the stream and its change bounded uniformly over all blocks l ≤ L;
+  - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: `ChangeR` at the evaluation's `stream` / `res` entries of the
+    max over blocks l ≤ L of E[1_E ms x_l] and E[1_E ms s_l] (`qStream`, dominating both tensors' quantities);
   - witnesses on a ray where width AND depth grow (n = m = L = ⌈N⌉ + 1, ε = 1): both α (HORTH by a measure-preserving sign
     flip of each block's second matrix; HDEPTH with κ = 1 for zero changes) with zero history, and α = 1 with a nonzero
     (frozen-gradient, init-independent) Adam history (`prenorm_trained_nonvacuous`, `_history`).
@@ -962,7 +970,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   stable at the limit moments). Trained averages of h1, h2, v (`muon_mlp_trained_averages`). The pivot route stays as
   `muon_mlp_t_steps_pivots` (round 2's act conditions, η ≠ 0, μ ≠ −1: τ*_w > 0, every-degree averages). Matches the
   engine's Muon μP exponents (lr and ε width-independent in the multiplier-free gauge). Caveat: the band [0.68, 1.21]
-  needs each normalised singular value ≥ 0.0028; at step 1 of the test configuration the second is 0.0084, and
+  needs each normalised singular value ≥ 1/500; at step 1 of the test configuration the second is 0.0084, and
   aligned gradients or longer horizons can leave a direction below the band (engine finding 2)
 - [x] Round 4, batch B ≥ 1 (`claims/muon_batch.py`): executed Muon (Nesterov) on W, μP SGD on U, v, batch-mean gradient,
   every width (`muon_batch_executed`; `muon_orthogonalise_core` with (w+1)B columns), gradients (`muon_batch_gradient`);
@@ -975,7 +983,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Takes `FwdCond`
   (nonsingular Gram or ridge separation). Unequal multiplicities: `muon_batch_tanh_weighted` (output; MuonBatch takes per-sample ℓ'_b).
 - [x] Round 6 (T3), rank-capped Muon (`muon_rank_cap`, `Proofs/MuonBatch/RankCap.lean`): rank g ≤ R implies ‖orthogonalise g‖_F² ≤ (121/100)² R
-  for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 7/2500}; exact trace
+  for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 1/500} (`newton_schulz_band`); exact trace
   identity Σ_j φ^k(d_j). Closes "rank-capped Muon" for the finite-size action / entry scale; the Tensor Programs regime is
   `muon_batch_limit`'s (w+1)B columns.
 - [x] iid-network-law corollaries, outputs and trained averages (`muon_mlp_t_steps_network_law`, `muon_batch_network_law`)
@@ -1150,10 +1158,13 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;
-  - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym`,
-    `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed
-    statement have the zero history). The statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
-    graph attributes the gain's change to the norm's shared channel, so it is not an equality with the engine's per-channel table;
+  - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`,
+    `prenorm_gain_adam_trained_alpha_half_sym`, `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam
+    gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed statement have the zero history). The
+    statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
+    graph's table dominates it entrywise (tested), strictly where the absorbed channel is 0 (ln / ln_f shared, W_a / act
+    / W_out local), so it is an upper bound for the absorbed network, not for the gain network's own channels (todo
+    P0.8.4);
   - the sublayer stack: `substack_stream_bound`, `substack_nonvacuous`. The depth recursion for arbitrary sublayers on T tokens (`Sub` / `substate`,
     norm the largest token mean square) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ);
   - the transformer: `attention_ops_global` (RMSNorm 1/√ε-Lipschitz, causal softmax ½-oscillation ℓ1), `attention_score_features` (identity
@@ -1286,7 +1297,7 @@ Recorded in `docs/findings.md`; listed here so each is traceable to the claim th
    intermediate p_max (`softmax_derivative`; findings 2026-10-02, now a stated assumption of the primitive); the score
    lrs hold (findings 2026-10-29).
 2. Orthogonal assumes unit singular values; the fixed 5 Newton–Schulz steps give −rank/2 as r → ∞ (irrelevant up to
-   ~1.3e5 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
+   250000 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
 3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one
    structure need 40 and 80 sweeps, `slowStream_sweeps_40_80`); the Lean cap is a parameter, raising solve's to 200 is
    planned.

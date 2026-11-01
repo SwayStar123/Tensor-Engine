@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Callable, Mapping
 
@@ -21,6 +21,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k)_[A-Za-z0-9_]+)\}")
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
+_REGIMES: ContextVar[list | None] = ContextVar("regimes_read", default=None)
 
 
 @contextmanager
@@ -46,6 +47,25 @@ def claim_terms_used():
         _TERMS_USED.reset(token)
 
 
+@contextmanager
+def regimes_read():
+    """The regimes the readings evaluated inside the block rest on, in order: each read claim's `Claim.regime` and
+    those a rule declares for a reading of its own (`read_under`)."""
+    log: list = []
+    token = _REGIMES.set(log)
+    try:
+        yield log
+    finally:
+        _REGIMES.reset(token)
+
+
+def read_under(*regimes: Stated) -> None:
+    """Declare the regimes a reading without a claim of its own rests on (`regimes_read`)."""
+    log = _REGIMES.get()
+    if log is not None:
+        log.extend(regimes)
+
+
 @dataclass(frozen=True)
 class Claim:
     """One exact finite-size identity the engine uses, with its exponent reading.
@@ -60,8 +80,10 @@ class Claim:
     (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
     reads an unattained claim supports none (`solve._build`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
-    `Stated` assumption shared with the rule and written into the scaling doc comment.
-    ``facts``: named exact consequences that non-exponent rules consume.
+    `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
+    (`regimes_read`).
+    ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
+    Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
     """
     name: str
@@ -74,7 +96,7 @@ class Claim:
     unattained: str = ""
     regime: Stated | None = None
     activation: str | None = None                    # executed activation instantiated by an activation-specific claim
-    facts: frozenset[str] = frozenset()
+    facts: Mapping[str, str] = field(default_factory=dict, hash=False)
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
 
@@ -83,6 +105,7 @@ class Claim:
         log = _USED.get()
         if log is not None:
             log.append(self)
+        self._read_regime()
         out = []
         for term in self.terms:
             m = Mono()
@@ -97,11 +120,16 @@ class Claim:
         return out
 
     def coef(self, term: int, name: str) -> Fraction:
+        self._read_regime()
         term_log = _TERMS_USED.get()
         if term_log is not None:
             index = self.term_indices[term] if self.term_indices else term
             term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
         return dict(self.terms[term]).get(name, Fraction(0))
+
+    def _read_regime(self) -> None:
+        if self.regime is not None:
+            read_under(self.regime)
 
     def value(self, name: str) -> Fraction:
         return dict(self.constants)[name]
@@ -113,7 +141,7 @@ class Claim:
 
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""
-        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else [])
+        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)
         return [f"{self.name}_{part}_holds" for part in parts]
 
     def _fill(self, template: str) -> str:
@@ -138,6 +166,9 @@ class Claim:
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
                     f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
+        for fact, template in self.facts.items():
+            out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
+                    f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
         return out
 
 

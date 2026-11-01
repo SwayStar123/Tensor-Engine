@@ -430,6 +430,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
+- [The backward reading rests on independence wherever W0^T g is read; the trained theorems bound the evaluation](findings_log.md#2026-10-30--the-backward-reading-rests-on-independence-wherever-w0t-g-is-read-the-trained-theorems-bound-the-evaluation)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)
 - [Averaged value changes keep the values' common part (typical reading)](findings_log.md#2026-10-30--averaged-value-changes-keep-the-values-common-part-typical-reading)
 - [The seeded escape extends to block Jacobians; a positive curvature block lets decay hold the saddle](findings_log.md#2026-10-30--the-seeded-escape-extends-to-block-jacobians-a-positive-curvature-block-lets-decay-hold-the-saddle)

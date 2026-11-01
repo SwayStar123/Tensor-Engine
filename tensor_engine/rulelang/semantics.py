@@ -9,6 +9,8 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
+from ..assumptions import BACKWARD_ALIGNMENT
+from ..claims.core import read_under
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
                Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
@@ -282,8 +284,10 @@ def _eval_Do(node, env) -> list:
 
 def _eval_UpdateGains(node, env) -> list:
     fan_in, fan_out = _one(evaluate(node.fan_in, env), "fan_in"), _one(evaluate(node.fan_out, env), "fan_out")
-    return rules.update_gains(fan_in, fan_out, _str(node.how, env), _one(evaluate(node.positions, env), "positions"),
-                              _opt(evaluate(node.rank, env), "rank"))
+    how, positions = _str(node.how, env), _one(evaluate(node.positions, env), "positions")
+    if env.direction == "backward":         # a grown part acting on g with the fans swapped: g is its tested input
+        read_under(BACKWARD_ALIGNMENT, *rules.tested_use_stated(how, positions))
+    return rules.update_gains(fan_in, fan_out, how, positions, _opt(evaluate(node.rank, env), "rank"))
 
 
 def _eval_SumGains(node, env) -> list:

@@ -84,6 +84,8 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded
 from .parametric_explore import explore
 from .parametric_verify import atlas_envelope, verify_atlas
+from .provenance import (backward_regimes, broadcast_parameter_means, copy_common, damp_propagation, derive_propagation,
+                         extrapolate_propagation, init_coherence)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -281,10 +283,11 @@ class Derivation(DesiderataReport):
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, str] = field(default_factory=dict)
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
-    # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
-    # transforms the trained parameters run (`calculus.Transform.assumes`).
+    # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
+    # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
-    # Assumptions attached by the optimizer transform selected for each trained parameter.
+    # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), and
+    # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
@@ -1665,10 +1668,15 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
-        at_init = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)
+        init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+        at_init = _evaluate(graph, d.scales, init_scale, d.evaluated_factors)
+        init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
+                if r.param.trainable and optimizer.step_gradient(r) != r.grad:   # sized by the init gradient
+                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
+                    d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import cancelled, onset
     zero = {name for name, p in graph.params.items()
             if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
@@ -1686,6 +1694,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    for name, regimes in d.param_stated.items():            # its gradient's readings (`derive`)
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + regimes))
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
@@ -1755,6 +1765,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     try:
         derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
+        derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
+        derivation.stated = tuple(dict.fromkeys(
+            derivation.stated + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -2051,7 +2064,6 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 
 def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
     """Reject a supplied mean on a use without copies (the user's graph only: a resolved default re-enters equal)."""
-    from .provenance import broadcast_parameter_means     # cycle: provenance imports solve
     inferred = dict(broadcast_parameter_means(graph))
     supplied = dict(assumptions.broadcast_means or ())
     for op in graph.ops:
@@ -2069,7 +2081,6 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     (`provenance.copy_common`)."""
 
     from . import roles
-    from .provenance import broadcast_parameter_means, copy_common, init_coherence     # cycle: provenance imports solve
     decay = assumptions.sinkhorn_defect_decay
     if decay.powers:
         if decay.axes - graph.scaling_axes:
@@ -2734,7 +2745,6 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     if assumptions.propagation is not None:
         return final(assumptions)
 
-    from .provenance import damp_propagation, derive_propagation, extrapolate_propagation
 
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""

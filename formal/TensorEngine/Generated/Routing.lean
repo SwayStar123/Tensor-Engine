@@ -77,14 +77,15 @@ def sparse_rms_scaling : Prop :=
     (N ^ ξ) ^ 2 * (N ^ κ / N ^ ν) = (N ^ ((1 : ℝ) * ξ + ((1 : ℝ) / 2) * κ + ((-1 : ℝ) / 2) * ν)) ^ 2
 
 /-- A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal (aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with k = N^active, n = N^total, rms(u) = N^x: active / 2 + total / 2 + x. A dense aligned sum (k = n) is the law-of-large-numbers n rms(u); terms supported on k of the n members gain only sqrt(k n) over their RMS taken over all n.
-    Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient; the members' grown parts act along the shared input's directions, so their contributions are aligned.
+    Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the blocks' grown parts act along the shared input's directions, so their contributions are aligned.
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def sparse_aligned_sum_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) →
     (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
     ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 
-/-- Exponent reading of `sparse_aligned_sum_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `sparse_aligned_sum_identity` (coefficients generated from the engine).
+    Conditional: the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are aligned (a coherent sum over them, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs would add incoherently. A flat (Muon) update is read the same way: each active block's grown rows act on its gradient as a flat update with the fans swapped, summed coherently over the active blocks -/
 def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2

@@ -142,11 +142,17 @@ USES_RANK = "uses"
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
     that makes it, and reported with the derivation that used it (e.g. a softmax derivative read for spread
-    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank). ``entails``:
-    assumptions it includes (its statement says so; `calculus.reduced` drops them beside it); not part of its
-    identity."""
+    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank).
+
+    ``consequence``: claims (`Claim.name`) from which the rule's reading follows given this assumption (as a
+    hypothesis, or as the value of a parameter the claim leaves free). ``special_cases``: claims proving the
+    assumption itself in a narrower setting their statements name. Neither discharges it;
+    `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
+    says so; `calculus.reduced` drops them beside it); not part of its identity."""
     name: str
     statement: str
+    consequence: tuple[str, ...] = ()
+    special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
 
 
@@ -193,18 +199,53 @@ VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
     "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
+    special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
-SIMPLE_GIA_CHECK = Stated(
-    "Simple GIA Check",
-    "The backward gradient-independence reading assumes the Simple GIA Check: no transposed weight pair, and an "
-    "independent zero-mean output layer unused in the network interior. See `docs/papers/tp3.md` 9b.",
+RANDOM_BACKWARD_INDEPENDENCE = Stated(
+    "random backward independence",
+    "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
+    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds "
+    "the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only for "
+    "a matrix used at most once forward and once transposed; elsewhere the operator norm bounds W0^T g above when "
+    "fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
+    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
 )
+
+BACKWARD_ALIGNMENT = Stated(
+    "backward alignment",
+    "A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it "
+    "acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output "
+    "side does not relate to g as its input side relates to the tested input.",
+)
+
+CONTRACT_GRADIENT_INDEPENDENCE = Stated(
+    "gradient independence",
+    "a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated "
+    "content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square "
+    "(T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr "
+    "overstated, Adam / Muon eps understated",
+    consequence=("contract_backward_keys", "contract_backward_queries"))
+
+COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
+    "coefficient-gradient independence",
+    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
+    "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
+    "the two are correlated, which the aligned (training) reading takes as complete alignment")
+
+ALIGNED_MEMBERS = Stated(
+    "aligned members",
+    "the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's "
+    "blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are "
+    "aligned (a coherent sum over them, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs "
+    "would add incoherently. A flat (Muon) update is read the same way: each active block's grown rows act on its "
+    "gradient as a flat update with the fans swapped, summed coherently over the active blocks")
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "
     "init-map prefix bound.",
+    special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 
 GROWN_MAP_ATTAINMENT = Stated(
@@ -218,6 +259,7 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
     "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push sum their "
     "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
+    consequence=("forced_response_near_identity",),
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
@@ -367,10 +409,11 @@ INDEPENDENT_CONFINEMENT_RATIOS = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "K_eff = 1 / sum_k p_k^2 is Theta(keys) (score range O(1), as at init): weights ~1/keys, softmax derivative "
-    "exponent v - keys. With K_eff = O(1) from a parameter-independent score offset (a sink) these per-entry readings "
-    "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); sharpness learned through q.k is not "
-    "covered")
+    "K_eff = 1 / sum_k p_k^2 is Theta(keys) (a score range bounded independently of the scaling axes suffices): "
+    "weights ~1/keys, softmax derivative exponent v - keys. With K_eff = O(1) from a parameter-independent score "
+    "offset (a sink) these per-entry readings under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); "
+    "sharpness learned through q.k is not covered",
+    special_cases=("softmax_uniform_init",))
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",
@@ -410,10 +453,14 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "random initialization and uniformly over a bounded range of the base learning rate, and grows at most "
     "subpolynomially in width")
 
-LAYER_NORM_IID = Stated(
-    "LayerNorm iid coordinates",
-    "a LayerNorm input has iid, zero-mean feature coordinates, so centring multiplies its expected second moment "
-    "by 1 - 1/n; nonzero means and correlations, including those created by an earlier LayerNorm, violate this law")
+LAYER_NORM_UNCORRELATED = Stated(
+    "LayerNorm uncorrelated coordinates",
+    "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
+    "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
+    "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
+    "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
+    "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
+    consequence=("centred_mean_square",))
 
 
 @dataclass(frozen=True)
@@ -568,7 +615,8 @@ class Assumptions:
         coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
-        eps C rho^(K-1) is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0 (`Sinkhorn.copy_backward`).
+        eps C rho^(K-1), C with any matrix-size factor, is at most c eps prod N_axis^(-gamma_axis), a Mono of the
+        gammas > 0 (`Sinkhorn.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the

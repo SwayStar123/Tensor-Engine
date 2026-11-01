@@ -5,8 +5,7 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure,
-                           declared_positions)
+from ..assumptions import VANISHING_Z_DOT, Stated, Structure
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
@@ -131,14 +130,16 @@ class Linear(Primitive):
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
-        if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN:
-            update = ((TESTED_USE_NONCANCELLATION, declared_positions(semantics.quantity(POSITIONS, op)))
-                      + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ()))
+        if assumptions is not None:
+            structure = rules.param_structure(op, assumptions)
+            routed = structure == Structure.SIGN and "support_over" in op.attrs
+            update = (rules.tested_use_stated(structure, semantics.quantity(POSITIONS, op))
+                      + ((ROUTED_SIGN_COHERENCE,) if routed else ()))
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
-        return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
+        return self.assumes + forward + update
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

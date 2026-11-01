@@ -138,4 +138,30 @@ theorem equicorrelated_sum_uniform {Ω : Type*} [MeasureSpace Ω] [IsProbability
   rw [(equicorrelated_sum_identity_holds K 1 c X hL2 hv hc).1]
   ring
 
+/-- LayerNorm's centring: the corollary of `equicorrelated_sum` at c = 0. -/
+theorem centred_mean_square_identity_holds : centred_mean_square_identity := by
+  intro Ω _ _ n X hL2 hoff
+  rcases Nat.eq_zero_or_pos n with h0 | hpos
+  · subst h0
+    simp
+  have hn : (0 : ℝ) < n := by exact_mod_cast hpos
+  -- E[(Σ X_j)²] = Σ E[X_j²]: `equicorrelated_sum` at c = 0, v the average second moment
+  have hS := (equicorrelated_sum_identity_holds n ((∑ i, ∫ ω, (X i ω) ^ 2) / n) 0 X hL2
+    (by field_simp) (by rw [hoff]; ring)).1
+  simp only [sumFin_eq_sum, mul_zero, add_zero] at hS
+  have hpt : ∀ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
+      = (∑ i, X i ω ^ 2) / n - (∑ j, X j ω) ^ 2 / n ^ 2 := by
+    intro ω
+    simp only [sub_sq, Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.sum_mul, ← Finset.mul_sum,
+      Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    field_simp
+    ring
+  simp_rw [hpt]
+  have hsq : Integrable (fun ω => (∑ j, X j ω) ^ 2) :=
+    (memLp_finsetSum' (Finset.univ : Finset (Fin n)) fun j _ => hL2 j).integrable_sq.congr
+      (Filter.Eventually.of_forall fun ω => by simp [Finset.sum_apply])
+  rw [integral_sub ((integrable_finsetSum _ fun i _ => (hL2 i).integrable_sq).div_const _) (hsq.div_const _),
+    integral_div, integral_div, integral_finsetSum _ fun i _ => (hL2 i).integrable_sq, hS]
+  field_simp
+
 end TensorEngine
