@@ -264,7 +264,7 @@ def complete(rows, variables, order, axis, pinned, choices, solution, point):
     from .lp import Polyhedron, rational_point
     index = {v: i for i, v in enumerate(variables)}
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    active = [min(d.alternatives, key=lambda alt: _value(alt, variables, point, axis)) for d in choices]
+    active = [min(d.alternatives, key=lambda alt: _value(alt, index, weights, point)) for d in choices]
     selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
     exact = [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
     fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
@@ -277,10 +277,8 @@ def complete(rows, variables, order, axis, pinned, choices, solution, point):
     return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None
 
 
-def _value(alternative: Affine, variables: list[Var], point: list, axis) -> float:
+def _value(alternative: Affine, index: dict[Var, int], weights: dict[str, Fraction], point: list) -> float:
     """The left side of an alternative at a numeric LP point."""
-    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    index = {variable: i for i, variable in enumerate(variables)}
     return float(alternative.const.at(weights)) + sum(
         float(coefficient) * point[index[variable]] for variable, coefficient in alternative.coeffs)
 
