@@ -66,8 +66,8 @@ def test_spectral_counterfactual_rescales_only_normalized_sphere_groups():
     shipped = _optimizer(EngineOptimizer, nn.Parameter(unconstrained.detach().clone()), False)
     state_a = {"t": 1}
     state_b = {"t": 1}
-    actual = counterfactual._direction(counterfactual.param_groups[0], state_a, gradient, free_parameter.detach())
-    expected = shipped._direction(shipped.param_groups[0], state_b, gradient, free_parameter.detach())
+    actual = counterfactual._direction(counterfactual.param_groups[0], state_a, gradient, unconstrained.detach())
+    expected = shipped._direction(shipped.param_groups[0], state_b, gradient, unconstrained.detach())
     assert torch.equal(actual, expected)
 
 
