@@ -9,10 +9,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 2, 3, 4, 5, 7, 9 | done (train 2, #33) |
 | 6, 10, 11 | done (train 3, #43) |
 | 19 | done (#43) |
-| 8 | start now (`lint()` is on master) |
+| 8 | in progress (launched 2026-10-31) |
 | 12, 13 | done; landing in 26 |
-| 14–17 | in progress |
-| 18 | in progress (remove the lr-free research) |
+| 14 | done (#37); landing in train 5 |
+| 15–17 | in progress |
+| 18 | in progress (remove the lr-free research; launched 2026-10-31) |
 | 20 | test suite speed and memory; start now |
 | 21 | done; landing in 26 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
@@ -25,6 +26,27 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 29 | rule language 2: 4-channel Lean model, then port the remaining kinds; start now, merge train 4 when it lands |
 | 30 | superset of Modula: DUAL for tied parameters, manifold steepest descent, certificate exponents; start now |
 | 31 | tie the cited trained-network theorems to the rules they justify (P0.8.4 b); start now |
+| 32 | TP Master Theorem part 2 (#35's open items); from #35's head, merge master after train 4 |
+| 33 | the rectangular-class Z-dot theorem behind the fan_in / fan_out decomposition; start now |
+| 34 | module conformance on both release models (unblocks gate 1a.1); start now |
+| 35 | CPU transfer evidence on real HF models through the public API; start now |
+| 36 | faster derivations and a sharded suite, no behaviour change; start now, lands after #46 and #54 |
+| 37 | routed experts' changes add as √k, not aligned (route over-estimate found by #49); start now |
+| 38 | DeepSeek passes gate 1a.1 on its merits (every #49 miss fixed at its root); stacks on #49 |
+| 39 | Master Theorem with almost-sure convergence (Lean); from #51's head |
+| 40 | NETSOR⊤+ moments without rank stability (Lean); from #51's head |
+| 41 | Master Theorem beyond Gaussian init: universality, then Haar-orthogonal (Lean); from #51's head |
+| 42 | which ViT parameter group's coefficient is off (per-group lr diagnostic); from #53's head |
+| 43 | the engine's soundness theorem: derive() returns the maximal-update parametrization (Lean) |
+| 44 | a multi-layer transformer trained under Adam, every layer, every step (Lean) |
+| 45 | the joint width-depth limit for gradient-trained residual stacks (Lean); launch when limits allow |
+| 46 | finite-width error bounds and the engine's minimum width (Lean + engine); launch when limits allow |
+| 47 | an SDE theorem for Adam's batch and duration rules (Lean + theory); launch when limits allow |
+| 48 | HDiT with independent stage widths and depths: the merge / split defect, multi-axis transfer |
+| 49 | speed bundle: #46 + #60 with one full verification (Lean differential included) |
+| 50 | integration train 5a, engine core: #37, #44, #48, #50, #55, #56 |
+| 51 | integration train 5b, library and optimizers: #52, #53, #57, #59 |
+| 52 | test suite and Lean build in minutes, not hours |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -62,7 +84,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - Opus for judgement calls and theory.
   - Name the model on every subagent call.
 - **You run in the cloud, not on the user's PC.** The local-machine limits in the lead's notes (no full suite, no
-  Lake builds) don't apply to you: run the full suite and the Lean builds yourself.
+  Lake builds) don't apply to you: run the tests and the Lean builds yourself.
 - **You are a lead: delegate, don't do the work yourself.** CLAUDE.md's "at most 3 local workers per lead" protects
   the user's PC and does not apply here.
   - First split the task into independent sub-items. Give each one its own subagent, with a self-contained prompt:
@@ -96,8 +118,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - run `python tools/lean_imports.py --write` after moving declarations.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Full Python suite** (`python -m pytest -n auto --dist loadfile`) before opening the PR. Paste the real summary
-  line(s) into the PR.
+- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean"`) plus every touched or added test file in
+  full (slow tests included), at the final head; paste the real summary lines into the PR. The full suite
+  (`python -m pytest -n auto --dist loadfile`) runs once per integration train, at its final head; a task whose file
+  says to run it does too.
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.

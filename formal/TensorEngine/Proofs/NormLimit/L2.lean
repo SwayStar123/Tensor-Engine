@@ -44,31 +44,31 @@ theorem l2normVjp_eq_rms {n : ℕ} (hn : 0 < n) (eps : ℝ) (u x : Fin n → ℝ
 
 section L2Net
 
-variable (act dact dl : ℝ → ℝ) (ε γ : ℝ) {n : ℕ}
+variable (act dact dl : ℝ → ℝ) (ε : ℝ) {n : ℕ} (g : Fin n → ℝ)
 
 /-- The L2-normalised network's second layer: h2 = W l2norm(a) (no 1/√n multiplier; the L2 norm carries it), with the unit-L2
     norm's eps = n ε̄ in the gauge where ε̄ is the RMS norm's eps. -/
 def netH2L (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (x : Fin 2 → ℝ) : Fin n → ℝ :=
-  Ops.linear 1 W (Ops.l2normGain (n * ε) (fun _ => γ) (netAN act U x))
+  Ops.linear 1 W (Ops.l2normGain (n * ε) g (netAN act U x))
 
 /-- The L2-normalised network's gradient at the norm's input: the executed `Ops.l2normGainVjp` of the gradient
     `Ops.linearT 1 W δh2` at the L2 output. -/
 def netDAL (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) (x : Fin 2 → ℝ) : Fin n → ℝ :=
-  Ops.l2normGainVjp (n * ε) (fun _ => γ) (Ops.linearT 1 W (netDelta2N act dact dl ε γ W U v x)) (netAN act U x)
+  Ops.l2normGainVjp (n * ε) g (Ops.linearT 1 W (netDelta2N act dact dl ε g W U v x)) (netAN act U x)
 
 theorem netH2L_eq (hn : 0 < n) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (x : Fin 2 → ℝ) (i : Fin n) :
-    netH2L act ε γ W U x i = netH2N act ε γ W U x i := by
+    netH2L act ε g W U x i = netH2N act ε g W U x i := by
   simp only [netH2L, netH2N, netX1, Ops.linear_apply, mul_one]
-  simp_rw [l2normGain_eq_rms hn ε (fun _ => γ) (netAN act U x)]
+  simp_rw [l2normGain_eq_rms hn ε g (netAN act U x)]
   rw [Finset.sum_mul]
   exact Finset.sum_congr rfl fun j _ => by ring
 
 theorem netDAL_eq (hn : 0 < n) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) (x : Fin 2 → ℝ)
-    (i : Fin n) : netDAL act dact dl ε γ W U v x i = netDAN act dact dl ε γ W U v x i := by
+    (i : Fin n) : netDAL act dact dl ε g W U v x i = netDAN act dact dl ε g W U v x i := by
   have hnr : (0 : ℝ) < n := Nat.cast_pos.2 hn
   have hs : 0 < Real.sqrt n := Real.sqrt_pos.2 hnr
-  have hδ : ∀ j, Ops.linearT 1 W (netDelta2N act dact dl ε γ W U v x) j
-      = Real.sqrt n * netDx1N act dact dl ε γ W U v x j := by
+  have hδ : ∀ j, Ops.linearT 1 W (netDelta2N act dact dl ε g W U v x) j
+      = Real.sqrt n * netDx1N act dact dl ε g W U v x j := by
     intro j
     rw [Ops.linearT_apply, netDx1N_apply]
     field_simp
@@ -76,8 +76,8 @@ theorem netDAL_eq (hn : 0 < n) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 
   simp only [Ops.l2normGainVjp, Ops.rmsnormGainVjp]
   rw [l2normVjp_eq_rms hn ε, Ops.rmsnormVjp_apply, Ops.rmsnormVjp_apply]
   simp_rw [hδ]
-  have hsum : ∑ j, Real.sqrt n * netDx1N act dact dl ε γ W U v x j * γ * netAN act U x j
-      = Real.sqrt n * ∑ j, netDx1N act dact dl ε γ W U v x j * γ * netAN act U x j := by
+  have hsum : ∑ j, Real.sqrt n * netDx1N act dact dl ε g W U v x j * g j * netAN act U x j
+      = Real.sqrt n * ∑ j, netDx1N act dact dl ε g W U v x j * g j * netAN act U x j := by
     rw [Finset.mul_sum]
     exact Finset.sum_congr rfl fun j _ => by ring
   rw [hsum]

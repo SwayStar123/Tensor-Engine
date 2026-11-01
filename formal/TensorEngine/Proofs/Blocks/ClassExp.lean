@@ -10,7 +10,6 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.ClassZdot
 import TensorEngine.Proofs.Blocks.Moe
-import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Composition3.ReuseMoments
 
 open MeasureTheory ProbabilityTheory Filter Topology

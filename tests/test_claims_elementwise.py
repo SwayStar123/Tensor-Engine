@@ -621,15 +621,18 @@ def test_concat_rule_is_size_weighted():
 
 
 def test_concat_total_is_a_parts_size_and_is_read_only_for_a_part_that_is_present():
-    """Parts growing along different axes have no single leading part (their sum is an envelope): the rule refuses, but
-    only when a part contributes."""
+    """Parts growing along different axes have no single leading part (their sum is an envelope): the builder refuses,
+    and so does the rule on an op made without it, but only when a part contributes."""
     g = Graph()
     wide, deep, cat = g.dim("wide", width=1), g.dim("deep", depth=1), g.dim("cat", width=1, depth=1)
     x = g.input("x", g.dim("in"))
-    op = g.concat([g.linear(x, wide, "Wa"), g.linear(x, deep, "Wb")], (cat,), "cat").producer
-    with pytest.raises(NotImplementedError, match="no input size dominates"):
+    parts = (g.linear(x, wide, "Wa"), g.linear(x, deep, "Wb"))
+    with pytest.raises(ValueError, match="no part dominates the size"):
+        g.concat(list(parts), (cat,), "cat")
+    op = g._op("concat", parts, (cat,), "cat", along="features", axis=cat).producer
+    with pytest.raises(ValueError, match="no part dominates the size"):
         rules.forward(op, [Mono(), Mono()], None, _Ctx())
-    with pytest.raises(NotImplementedError, match="no input size dominates"):
+    with pytest.raises(ValueError, match="no part dominates the size"):
         rules.delta(op, [Mono(), Mono()], [Mono(), None], None, _Ctx())
     assert rules.delta(op, [Mono(), Mono()], [None, None], None, _Ctx()) == []
 

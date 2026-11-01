@@ -228,7 +228,7 @@ def test_each_as_a_backward_is_one_gradient_per_input_and_reads_nothing_outside_
 def test_the_dominant_input_size_is_one_of_the_inputs_sizes():
     dominant = RuleSet("t", Var("dominant_input_size"), NOTHING, ())
     assert run_forward(dominant, _op_with_inputs(W, W / 2, Mono()), [], None, _Ctx()) == [W]
-    with pytest.raises(NotImplementedError, match="no input size dominates"):
+    with pytest.raises(ValueError, match="no part dominates the size"):
         run_forward(dominant, _op_with_inputs(W, L), [], None, _Ctx())
 
 

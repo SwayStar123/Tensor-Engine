@@ -60,14 +60,18 @@ def _inserts_constant(env):
     return inserts_constant(env.op.attrs["transform"])
 
 
-def _dominant_input_size(env):
-    """The largest input's size, which must be one of the inputs' sizes (inputs growing along different axes have no
-    single leading one: their sum is an envelope)."""
-    sizes = [t.size for t in env.op.inputs]
+def leading(sizes: list[Mono], name: str) -> Mono:
+    """Leading order of sum_i N^size_i: the largest size on every ray, which must be one of them (sizes growing along
+    different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
     largest = mono_max(sizes)
     if largest not in sizes:
-        raise NotImplementedError(f"{env.op.kind} {env.op.output.name}: no input size dominates ({sizes})")
+        raise ValueError(f"{name}: no part dominates the size ({', '.join(map(str, sizes))})")
     return largest
+
+
+def _dominant_input_size(env):
+    """The leading order of the inputs' summed sizes (`leading`)."""
+    return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
 
 
 def _stack_depth(env):

@@ -284,57 +284,136 @@ theorem capture_frame_identity_holds : capture_frame_identity := by
       _ = ∑ j, c * ∑ i, (∑ l, g i l * x j l) ^ 2 := by rw [Finset.mul_sum]
       _ ≤ _ := Finset.sum_le_sum fun j _ => hj j
 
-/-- Σ_{j ≤ T} j μ^j ≤ μ / (1 - μ)², the partial sums of the derivative of the geometric series. -/
-private theorem sum_mul_geometric_le {μ : ℝ} (h0 : 0 ≤ μ) (h1 : μ < 1) (T : ℕ) :
-    ∑ j ∈ Finset.range (T + 1), (j : ℝ) * μ ^ j ≤ μ / (1 - μ) ^ 2 := by
-  have hn : ‖μ‖ < 1 := by rw [Real.norm_eq_abs, abs_of_nonneg h0]; exact h1
+/-- Σ_{j < N} j ρ^j ≤ ρ / (1 - ρ)², the partial sums of the derivative of the geometric series. -/
+private theorem sum_mul_geometric_le {ρ : ℝ} (h0 : 0 ≤ ρ) (h1 : ρ < 1) (N : ℕ) :
+    ∑ j ∈ Finset.range N, (j : ℝ) * ρ ^ j ≤ ρ / (1 - ρ) ^ 2 := by
+  have hn : ‖ρ‖ < 1 := by rw [Real.norm_eq_abs, abs_of_nonneg h0]; exact h1
   rw [← tsum_coe_mul_geometric_of_norm_lt_one hn]
   exact Summable.sum_le_tsum _ (fun j _ => by positivity) (summable_pow_mul_geometric_of_norm_lt_one 1 hn |>.congr
     fun j => by simp)
+
+/-- Σ_{L ≤ j < M} j ρ^j ≤ ρ^L (L (1 - ρ) + ρ) / (1 - ρ)²: a geometric tail's weighted sum past the taps. -/
+private theorem sum_Ico_mul_geometric_le {ρ : ℝ} (h0 : 0 ≤ ρ) (h1 : ρ < 1) (L M : ℕ) :
+    ∑ j ∈ Finset.Ico L M, (j : ℝ) * ρ ^ j ≤ ρ ^ L * (L * (1 - ρ) + ρ) / (1 - ρ) ^ 2 := by
+  have hpos : 0 < 1 - ρ := by linarith
+  rw [Finset.sum_Ico_eq_sum_range]
+  have hsplit : ∑ k ∈ Finset.range (M - L), ((L + k : ℕ) : ℝ) * ρ ^ (L + k)
+      = ρ ^ L * ((L : ℝ) * ∑ k ∈ Finset.range (M - L), ρ ^ k + ∑ k ∈ Finset.range (M - L), (k : ℝ) * ρ ^ k) := by
+    simp only [mul_add, Finset.mul_sum, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    push_cast
+    ring
+  rw [hsplit]
+  have hgeom : ∑ k ∈ Finset.range (M - L), ρ ^ k ≤ 1 / (1 - ρ) := by
+    rw [one_div, ← tsum_geometric_of_lt_one h0 h1]
+    exact (summable_geometric_of_lt_one h0 h1).sum_le_tsum _ fun k _ => by positivity
+  have hder := sum_mul_geometric_le h0 h1 (M - L)
+  calc ρ ^ L * ((L : ℝ) * ∑ k ∈ Finset.range (M - L), ρ ^ k + ∑ k ∈ Finset.range (M - L), (k : ℝ) * ρ ^ k)
+      ≤ ρ ^ L * ((L : ℝ) * (1 / (1 - ρ)) + ρ / (1 - ρ) ^ 2) := by gcongr
+    _ = ρ ^ L * (L * (1 - ρ) + ρ) / (1 - ρ) ^ 2 := by field_simp
 
 theorem capture_descent_identity_holds : capture_descent_identity := by
   intro m n k eps g heps
   simpa using Capture.orthogonalise_descent k eps heps g
 
+/-- The ledger: a taps-plus-tails filter from a zero state leaks at most its closed form times max q max d. -/
+private theorem momentum_ledger_bound : ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n T : ℕ)
+    (f : ℕ → ℝ) (c r : Fin n → ℝ) (qmax dmax : ℝ) (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ),
+    let h : ℕ → ℝ := fun k => f k + if 1 ≤ k then ∑ i, c i * r i ^ k else 0
+    (∀ s ∈ Finset.range (T + 1), ‖P (G s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k) →
+    (∀ k, L ≤ k → f k = 0) → (∀ i, |r i| < 1) → (∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
+    ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖
+      ≤ (∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
+          ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) * qmax * dmax := by
+  intro E _ _ L n T f c r qmax dmax G P q d h hs hf hr hq hd
+  have hqmax : 0 ≤ qmax := le_trans (hq 0).1 (hq 0).2
+  have hdmax : 0 ≤ dmax := le_trans (hd 0).1 (hd 0).2
+  have hweights : ∑ j ∈ Finset.range (T + 1), (j : ℝ) * |h j|
+      ≤ ∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
+          ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2 := by
+    have hsub : ∑ j ∈ Finset.range (T + 1), (j : ℝ) * |h j| ≤ ∑ j ∈ Finset.range (max (T + 1) L), (j : ℝ) * |h j| :=
+      Finset.sum_le_sum_of_subset_of_nonneg (Finset.range_subset_range.mpr (le_max_left _ _)) fun j _ _ => by positivity
+    rw [← Finset.sum_range_add_sum_Ico (fun j => (j : ℝ) * |h j|) (le_max_right (T + 1) L)] at hsub
+    refine hsub.trans (add_le_add le_rfl ?_)
+    have hterm : ∀ j ∈ Finset.Ico L (max (T + 1) L), (j : ℝ) * |h j| ≤ ∑ i, |c i| * ((j : ℝ) * |r i| ^ j) := by
+      intro j hj
+      rcases Nat.eq_zero_or_pos j with rfl | hj1
+      · simp
+      · have hh : h j = ∑ i, c i * r i ^ j := by
+          have h1j : 1 ≤ j := hj1
+          show f j + (if 1 ≤ j then ∑ i, c i * r i ^ j else 0) = _
+          simp only [hf j (Finset.mem_Ico.mp hj).1, h1j, ↓reduceIte, zero_add]
+        calc (j : ℝ) * |h j| ≤ (j : ℝ) * ∑ i, |c i| * |r i| ^ j := by
+              rw [hh]
+              refine mul_le_mul_of_nonneg_left ((Finset.abs_sum_le_sum_abs _ _).trans_eq ?_) (Nat.cast_nonneg j)
+              exact Finset.sum_congr rfl fun i _ => by rw [abs_mul, abs_pow]
+          _ = ∑ i, |c i| * ((j : ℝ) * |r i| ^ j) := by
+              rw [Finset.mul_sum]
+              exact Finset.sum_congr rfl fun i _ => by ring
+    calc ∑ j ∈ Finset.Ico L (max (T + 1) L), (j : ℝ) * |h j|
+        ≤ ∑ j ∈ Finset.Ico L (max (T + 1) L), ∑ i, |c i| * ((j : ℝ) * |r i| ^ j) := Finset.sum_le_sum hterm
+      _ = ∑ i, |c i| * ∑ j ∈ Finset.Ico L (max (T + 1) L), (j : ℝ) * |r i| ^ j := by
+          rw [Finset.sum_comm]
+          exact Finset.sum_congr rfl fun i _ => by rw [Finset.mul_sum]
+      _ ≤ ∑ i, |c i| * (|r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) :=
+          Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_left
+            (sum_Ico_mul_geometric_le (abs_nonneg _) (hr i) L _) (abs_nonneg _)
+      _ = _ := Finset.sum_congr rfl fun i _ => by ring
+  have hterm : ∀ s ∈ Finset.range (T + 1),
+      |h (T - s)| * ‖P (G s)‖ ≤ qmax * dmax * (((T - s : ℕ) : ℝ) * |h (T - s)|) := by
+    intro s hsT
+    have hsum : ∑ k ∈ Finset.Ioc s T, d k ≤ ((T - s : ℕ) : ℝ) * dmax := by
+      calc ∑ k ∈ Finset.Ioc s T, d k ≤ ∑ _k ∈ Finset.Ioc s T, dmax := Finset.sum_le_sum fun k _ => (hd k).2
+        _ = _ := by rw [Finset.sum_const, Nat.card_Ioc, nsmul_eq_mul]
+    have hs0 : 0 ≤ ∑ k ∈ Finset.Ioc s T, d k := Finset.sum_nonneg fun k _ => (hd k).1
+    have hPs : ‖P (G s)‖ ≤ qmax * (((T - s : ℕ) : ℝ) * dmax) :=
+      (hs s hsT).trans (mul_le_mul (hq s).2 hsum hs0 hqmax)
+    calc |h (T - s)| * ‖P (G s)‖ ≤ |h (T - s)| * (qmax * (((T - s : ℕ) : ℝ) * dmax)) :=
+          mul_le_mul_of_nonneg_left hPs (abs_nonneg _)
+      _ = _ := by ring
+  have hreflect : ∑ s ∈ Finset.range (T + 1), ((T - s : ℕ) : ℝ) * |h (T - s)|
+      = ∑ j ∈ Finset.range (T + 1), (j : ℝ) * |h j| := by
+    rw [← Finset.sum_range_reflect (fun j => (j : ℝ) * |h j|) (T + 1)]
+    exact Finset.sum_congr rfl fun s _ => by simp only [Nat.add_sub_cancel]
+  calc ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖
+      = ‖∑ s ∈ Finset.range (T + 1), h (T - s) • P (G s)‖ := by simp only [map_sum, map_smul]
+    _ ≤ ∑ s ∈ Finset.range (T + 1), |h (T - s)| * ‖P (G s)‖ :=
+        (norm_sum_le _ _).trans_eq (Finset.sum_congr rfl fun s _ => by rw [norm_smul, Real.norm_eq_abs])
+    _ ≤ ∑ s ∈ Finset.range (T + 1), qmax * dmax * (((T - s : ℕ) : ℝ) * |h (T - s)|) := Finset.sum_le_sum hterm
+    _ = qmax * dmax * ∑ j ∈ Finset.range (T + 1), (j : ℝ) * |h j| := by rw [← Finset.mul_sum, hreflect]
+    _ ≤ qmax * dmax * (∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
+          ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) :=
+        mul_le_mul_of_nonneg_left hweights (mul_nonneg hqmax hdmax)
+    _ = _ := by ring
+
+/-- The first-step term e_T G_0 is the ledger of the one-shot sequence [s = 0] G_0 through e. -/
 theorem momentum_ledger_identity_holds : momentum_ledger_identity := by
-  intro E _ _ μ qmax dmax T G P q d h0 h1
-  have h1μ : 0 ≤ 1 - μ := by linarith
-  refine ⟨?_, fun hT hs => ?_, fun hq hd => ?_⟩
-  · simp only [smul_add, Finset.smul_sum, smul_smul]
-    congr 1
-    refine Finset.sum_congr rfl fun s _ => ?_
-    ring_nf
-  · rw [map_add, map_smul, hT, smul_zero, zero_add, map_smul, map_sum, norm_smul, Real.norm_eq_abs,
-      abs_of_nonneg h0]
-    refine mul_le_mul_of_nonneg_left ((norm_sum_le _ _).trans (Finset.sum_le_sum fun s hsT => ?_)) h0
-    rw [map_smul, norm_smul, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-    exact mul_le_mul_of_nonneg_left (hs s hsT) (by positivity)
-  · have hdmax : 0 ≤ dmax := le_trans (hd 0).1 (hd 0).2
-    have hqmax : 0 ≤ qmax := le_trans (hq 0).1 (hq 0).2
-    have term : ∀ s ∈ Finset.range (T + 1),
-        (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)
-          ≤ (1 - μ) * qmax * dmax * (((T - s : ℕ) : ℝ) * μ ^ (T - s)) := fun s _ => by
-      have hsum : ∑ k ∈ Finset.Ioc s T, d k ≤ ((T - s : ℕ) : ℝ) * dmax := by
-        calc ∑ k ∈ Finset.Ioc s T, d k ≤ ∑ _k ∈ Finset.Ioc s T, dmax := Finset.sum_le_sum fun k _ => (hd k).2
-          _ = _ := by rw [Finset.sum_const, Nat.card_Ioc, nsmul_eq_mul]
-      have hs0 : 0 ≤ ∑ k ∈ Finset.Ioc s T, d k := Finset.sum_nonneg fun k _ => (hd k).1
-      have hqs : q s * ∑ k ∈ Finset.Ioc s T, d k ≤ qmax * (((T - s : ℕ) : ℝ) * dmax) :=
-        mul_le_mul (hq s).2 hsum hs0 hqmax
-      have hc : 0 ≤ (1 - μ) * μ ^ (T - s) := by positivity
-      nlinarith [mul_le_mul_of_nonneg_left hqs hc]
-    have hreflect : ∑ s ∈ Finset.range (T + 1), (((T - s : ℕ) : ℝ) * μ ^ (T - s))
-        = ∑ j ∈ Finset.range (T + 1), (j : ℝ) * μ ^ j := by
-      rw [← Finset.sum_range_reflect (fun j => (j : ℝ) * μ ^ j) (T + 1)]
-      exact Finset.sum_congr rfl fun s hs => by
-        rw [Finset.mem_range] at hs
-        congr 2
-    have hgeo := sum_mul_geometric_le h0 h1 T
-    calc μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)
-        ≤ μ * ((1 - μ) * qmax * dmax * ∑ j ∈ Finset.range (T + 1), (j : ℝ) * μ ^ j) :=
-          mul_le_mul_of_nonneg_left ((Finset.sum_le_sum term).trans_eq (by rw [← Finset.mul_sum, hreflect])) h0
-      _ ≤ μ * ((1 - μ) * qmax * dmax * (μ / (1 - μ) ^ 2)) := by
-          gcongr
-      _ = μ ^ 2 / (1 - μ) * qmax * dmax := by field_simp
+  intro E _ _ L n L' n' T f f' c r c' r' qmax dmax G P q d h e hs hf hr hf' hr' hq hd
+  set G' : ℕ → E := fun s => if s = 0 then G 0 else 0 with hG'
+  have hs' : ∀ s ∈ Finset.range (T + 1), ‖P (G' s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k := by
+    intro s hsT
+    rcases Nat.eq_zero_or_pos s with rfl | hs0
+    · simpa [hG'] using hs 0 hsT
+    · simp only [hG', hs0.ne', ↓reduceIte, map_zero, norm_zero]
+      exact mul_nonneg (hq s).1 (Finset.sum_nonneg fun k _ => (hd k).1)
+  have hone : ∑ s ∈ Finset.range (T + 1), e (T - s) • G' s = e T • G 0 := by
+    rw [Finset.sum_eq_single 0 (fun s _ hs0 => by simp [hG', hs0]) (fun h0 => absurd (Finset.mem_range.2
+      (Nat.succ_pos T)) h0)]
+    simp [hG']
+  have hmain : ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖
+      ≤ (∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
+          ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) * qmax * dmax :=
+    momentum_ledger_bound L n T f c r qmax dmax G P q d hs hf hr hq hd
+  have hstart : ‖P (e T • G 0)‖
+      ≤ (∑ k ∈ Finset.range L', (k : ℝ) * |e k| +
+          ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2) * qmax * dmax := by
+    rw [← hone]
+    exact momentum_ledger_bound L' n' T f' c' r' qmax dmax G' P q d hs' hf' hr' hq hd
+  calc ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s - e T • G 0)‖
+      ≤ ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖ + ‖P (e T • G 0)‖ := by
+        rw [map_sub]
+        exact norm_sub_le _ _
+    _ ≤ _ := (add_le_add hmain hstart).trans_eq (by ring)
 
 theorem key_position_null_identity_holds : key_position_null_identity := by
   refine ⟨fun T s c => ?_, fun T dk n p g q x v c hp hx => ?_⟩

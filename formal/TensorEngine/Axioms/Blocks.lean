@@ -119,7 +119,7 @@ namespace TensorEngine
 #print axioms Blocks.ts_row_proj
 #print axioms Blocks.ts_row_u
 #print axioms Blocks.train_exec_limit
-#print axioms Blocks.integral_odd_zero
+#print axioms Programs.integral_odd_zero
 #print axioms Blocks.twMom1_f0
 #print axioms Blocks.twAttnStat_at
 #print axioms Blocks.twit_attn_positive

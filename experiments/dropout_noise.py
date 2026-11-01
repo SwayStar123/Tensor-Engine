@@ -36,11 +36,11 @@ from tensor_engine.parameterize import parameterize
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import measure_noise_layers
+from tensor_engine.validate import _mean_loss, measure_noise_layers
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 
 D_IN, D_OUT, VOCAB = 32, 10, 64
-BASE_LR, BASE_EPS = 3e-3, 1e-8
+BASE_LR, BASE_EPS = 3e-3, 1e-8                     # eps negligible against the mean loss's gradient at any seq here
 TEACHER_SEED = 1234
 OUT = Path("results") / "dropout_noise"
 
@@ -55,18 +55,18 @@ def build(graph, base: dict, ratios: dict, base_depth: dict | None = None, init=
 
 
 def train(model, batches, steps: int, base_lr: float = BASE_LR):
-    """``steps`` Adam steps (EngineOptimizer on param_groups) of cross-entropy summed over positions, mean over the
-    batch (the engine's convention), on ``batches(step) -> (inputs, targets)``; dropout on (the model's training mode)."""
+    """``steps`` Adam steps (EngineOptimizer on param_groups) of the mean loss (`validate._mean_loss`, the engine's
+    use-mean step) on ``batches(step) -> (inputs, targets)``; dropout on (the model's training mode)."""
     opt = EngineOptimizer(param_groups(model, base_lr, BASE_EPS, optimizer=ADAM))
     model.train()
     for step in range(steps):
         inputs, targets = batches(step)
-        (y,), _ = model(None, inputs=inputs)
-        loss = F.cross_entropy(y.flatten(0, 1), targets.flatten(), reduction="sum") / y.shape[0]
+        logits, _ = model(None, inputs=inputs)
+        loss = _mean_loss(model.graph, logits, targets, targets.shape[0])
         opt.zero_grad()
         loss.backward()
         opt.step()
-    return float(loss.detach()) / y.shape[1]
+    return float(loss.detach())
 
 
 # ----- tasks ----------------------------------------------------------------------------------------------------------

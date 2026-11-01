@@ -286,7 +286,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
-        # Shape is display-only; plain_step permits an entrywise Torch optimizer.
+        # Shape is display-only; plain_step permits a stock Torch optimizer (`Transform.plain_step`).
         parameters[name] = {
             "shape": rule.shape,
             "plain_step": rule.plain_step,

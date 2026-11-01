@@ -61,8 +61,10 @@ class Norm(Primitive):
     constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
-                      "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
-                      "exponent while the gradient's radial share cos^2(g, x) stays below a constant < 1"))
+                      "the output gradient's radial share stays below a constant c < 1, so the input gradient is the "
+                      "output gradient times the gain over the input's RMS (exact in exponent); a consumer reading the "
+                      "output's magnitude at a higher order than its direction (a loss on it) breaks this: "
+                      "over-estimate, stable"))
 
     rule_set = rulelang.RuleSet(
         "norm",

@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive, derive_for, parameterize
+from tensor_engine import ADAM, ADEMAMIX, MARS, derive, derive_for, parameterize
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import MultiplierFree, UnitInit
@@ -251,9 +251,11 @@ def test_plain_optimizers_are_accepted():
         assert generate(traced, MLP(128), rules, {"width": 128}, 3e-3, numeric_scales={}).groups
 
 
-@pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP])
+@pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP,
+                                       ADEMAMIX, MARS], ids=lambda o: o.name)
 def test_codegen_refuses_what_it_cannot_express(optimizer):
-    """Rules of a sphere or a matrix transform are refused on the default path, not emitted as AdamW-style groups."""
+    """Rules of a sphere, a matrix transform or an entrywise transform with settings of its own (AdEMAMix's slow EMA,
+    MARS's correction: `Transform.plain_step`) are refused on the default path, not emitted as AdamW-style groups."""
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
     with pytest.raises(ValueError, match="plain per-group"):

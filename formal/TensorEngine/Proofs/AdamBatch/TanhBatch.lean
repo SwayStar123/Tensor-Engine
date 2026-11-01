@@ -1,14 +1,13 @@
 /- tanh with the logistic loss on a labelled batch: the regularity and the loss / activation hypotheses of the pivot
-   theorem are discharged, so under the forward pivot condition alone the executed outputs and trained averages
-   converge (`tanh_adam_batch_out_limit`, `tanh_adam_batch_avg_limit`).
+   theorem are discharged, so the transposed pivots are nonzero under the forward pivot condition alone
+   (`pivots_tanhCfg`).
 
    `tanhCfg`: act = tanh, act' = 1 − tanh², per-sample loss ℓ_b(f) = log(1 + e^(−y_b f)) with ℓ_b' = `ylogistic (y_b)`
    (y_b ≠ 0, e.g. ±1). With 0 < β₂ < 1, ε > 0: `Reg` holds (`reg_tanhCfg`); tanh' is not constant and ℓ_b' < 0 or > 0
    never 0, so `pivot_bI_of_fwd` applies. -/
 import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamBatch.Pivots
-import TensorEngine.Proofs.AdamBatch.Rank
-import TensorEngine.Proofs.Programs.General.X.MlpT
+import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset
 
@@ -19,24 +18,6 @@ namespace TensorEngine.Programs.AdamBatch
 open GenX Limits
 
 variable {d : ℕ}
-
-/-- ℓ'(f) of the logistic loss with label y: ℓ(f) = log(1 + e^(−y f)), ℓ'(f) = y · dlogistic(y f). -/
-def ylogistic (y f : ℝ) : ℝ := y * dlogistic (y * f)
-
-lemma lip_ylogistic (y : ℝ) : Lip (ylogistic y) := by
-  obtain ⟨L, hL0, hL⟩ := lip_dlogistic
-  refine ⟨|y| * L * |y|, by positivity, fun f f' => ?_⟩
-  unfold ylogistic
-  rw [← mul_sub, abs_mul]
-  have h := hL (y * f) (y * f')
-  rw [← mul_sub, abs_mul] at h
-  calc |y| * |dlogistic (y * f) - dlogistic (y * f')| ≤ |y| * (L * (|y| * |f - f'|)) :=
-        mul_le_mul_of_nonneg_left h (abs_nonneg _)
-    _ = |y| * L * |y| * |f - f'| := by ring
-
-lemma ylogistic_ne_zero {y : ℝ} (hy : y ≠ 0) (f : ℝ) : ylogistic y f ≠ 0 := by
-  obtain ⟨-, -, -, hdl, -⟩ := tanh_logistic_T_hyps
-  exact mul_ne_zero hy (hdl _)
 
 /-- tanh with the logistic loss on the batch with labels ys. -/
 def tanhCfg (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) : Cfg d :=
@@ -79,15 +60,7 @@ include hys hβ₂ hβ₂' hε hfwd
 lemma pivots_tanhCfg : ∀ t ≤ T, ∀ b < B, pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
     (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (bI B d t b) :=
   pivot_bI_of_fwd (reg_tanhCfg hβ₂ hβ₂' hε) (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).1
-    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 dact_tanhCfg (dl_tanhCfg hys) hfwd
-
-lemma rankStable_tanhCfg : RankStableG (aMat B d T) (aTr d) (fun _ => 1)
-    (idealPhi (tanhCfg B hB ys xs η β₁ β₂ ε) (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
-      (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T))
-    (idealPsi (tanhCfg B hB ys xs η β₁ β₂ ε) (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
-      (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)) (K B d T) :=
-  rankStable_of_pivots (reg_tanhCfg hβ₂ hβ₂' hε) T (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).1
-    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 (pivots_tanhCfg T hys hβ₂ hβ₂' hε hfwd)
+    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 dact_tanhCfg (fun _ _ b hb => dl_tanhCfg hys b hb _) hfwd
 
 end Final
 

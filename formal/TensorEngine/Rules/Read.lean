@@ -90,11 +90,11 @@ def broadcastMeanOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) :=
   | none => throw s!"broadcast gradient mean of {op.outputName} was not resolved"
   | some (_, mean, trainingOnly) => pure (if trainingOnly && a.gradientScale == "init" then none else mean)
 
-/-- `vocabulary._dominant_input_size`: the largest input's size, which must be one of the inputs' sizes. -/
+/-- `vocabulary._dominant_input_size`: the largest input's size, which must be one of the inputs' sizes (`leading`). -/
 def dominantInputSize (op : OpInfo) : RuleM Exp := do
   let total ← maxOf op.inputSizes
   if op.inputSizes.contains total then return total
-  throw s!"{op.kind} {op.outputName}: no input size dominates"
+  throw s!"{op.kind} {op.outputName}: no part dominates the size"
 
 /-- `rules._sum`: sum of exponents, `none` if any is absent. -/
 def sumOpt (parts : List (Option Exp)) : Option Exp :=

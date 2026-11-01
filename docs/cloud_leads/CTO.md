@@ -41,6 +41,38 @@ keep the docs current. The user decides priorities and tradeoffs. Everything els
   like) are dropped before that.
 
 ## How merging works
+0. **Before evaluating or reviewing anything, send the lead the self-check below** (`pool_send`), and wait for its
+   reply and updated PR. Every lead, every time it reports done.
+   > Before I review this: is this the best you can do for this task? Go back over your whole diff and the task file,
+   > check each point below, and fix what you find.
+   > 1. **Correctness.** Every claim in the PR description matches the code and the raw test / Lean output. No test
+   >    weakened, skipped or deleted, no tolerance loosened, no input changed to make a test pass. No silent fallback:
+   >    no broad `except` that continues, no default that hides a missing rule, no branch that drops a case.
+   > 2. **Completeness.** Every item in the task file is done, or recorded open in `docs/todo.md` with the precise
+   >    missing piece. Nothing is claimed done that is only partly done. Tests cover the edge cases the change touches:
+   >    zero or degenerate inputs, tied and shared parameters, stacked / depth blocks, every optimizer transform and
+   >    every primitive kind it affects.
+   > 3. **Generality.** No architecture-, layer-role-, optimizer- or name-specific branch. The knowledge sits in a
+   >    per-primitive or per-transform rule, so a new architecture or optimizer needs no edits elsewhere.
+   > 4. **Strength.** Where you stated an assumption, rejected a case or proved a weaker statement, is the stronger
+   >    result, the exact treatment or the more general rule reachable? If so, do it.
+   > 5. **Code quality.** No dead code, duplication, unneeded abstraction or `;`-chained lines. Names and structure
+   >    match the surrounding code; one concept per module.
+   > 6. **Speed and memory.** New code and tests are no slower or heavier than they need to be: shared fixtures,
+   >    the smallest sizes that exercise the same path and assertion, no unbounded caches. Report the times of the
+   >    heaviest new tests.
+   > 7. **No regressions.** Merge current origin/master. If that merge or this round changed any code, rerun the fast
+   >    tier and every touched test file at the final head (a train reruns the full suite); if nothing changed since
+   >    your last run, that run stands. If Lean is touched, build the touched modules, their importers and
+   >    `rulecheck`. Against master: no newly failing, skipped or markedly slower tests; no golden line changes except
+   >    the ones you predict and explain; every generated file regenerated and committed.
+   > 8. **Docs.** todo / done / findings / README entries, docstrings and comments are as short as their content
+   >    allows, with no stale text. A findings entry exists where the theory was refined or contradicted.
+   > 9. **Lean** (if any). The statement review for every headline theorem: what it bounds, which hypotheses could
+   >    fail, a nondegenerate witness, prose that does not overstate it.
+   >
+   > Push the improvements and update the PR description, with fresh test summary lines. Then reply with what you
+   > changed, and what you checked and found nothing to change.
 1. **Read the PR's raw test output and Lean status,** never just its claims.
    - Expected failures on Linux: the execution golden (it is Windows-generated) and OOM-killed workers that are
      rerun.

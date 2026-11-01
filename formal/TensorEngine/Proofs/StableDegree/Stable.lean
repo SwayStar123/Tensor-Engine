@@ -7,7 +7,8 @@
    `GenX.netsorGenM_master_deg`) and is the one extra hypothesis otherwise. Applied to T μP SGD steps of the MLP
    (`mlpT_degree`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
 import TensorEngine.Proofs.StableDegree.Upgrade
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -24,16 +25,16 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
     stable inputs, stable moment averages; no rank hypothesis), averages of every pseudo-Lipschitz test function of
     degree p of the executed program's G-vars converge in probability to the limit row map's expectation if and only
     if the (p+1)-th powers of the executed rows are empirically uniformly integrable in probability. -/
-theorem stable_master_degree (hψ : GenX.JointPL ψ) {K : ℕ}
+theorem stable_master_degree {K : ℕ}
     (hφS : ∀ k < K, GenX.MsStab (φ k) (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c))
     (hψS : ∀ b ≤ K, GenX.AvgStab (ψ b) (fun c : Fin b => GenX.momStar mat tr σ φ ψ K c)) (p : ℕ) :
     ConvDeg p (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws)
         (GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ ψ K K))
       ↔ TailUI (p + 1) (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := by
-  have hZ := (GenX.good_frozen mat tr σ hψ hφS (le_refl K)).1
+  have hZ := (GenX.good_frozen mat tr σ hφS hψS (le_refl K)).1
   have h1 : ConvDeg 1 (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws)
       (GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ ψ K K)) :=
-    fun f L hf ε hε => (GenX.netsorGenM_master_frozen mat tr σ hψ hφS hψS).1 f L hf ε hε
+    fun f L hf ε hε => (GenX.netsorGenM_master_frozen mat tr σ hφS hψS).1 f L hf ε hε
   exact ⟨fun h => tailUI_of_convDeg hZ p h, fun h => convDeg_of_tailUI hZ h1 p h⟩
 
 /-- Degree 0 is contained in degree 1. -/
@@ -47,17 +48,17 @@ lemma pl_zero_to_one {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hf : Pse
 
 /-- Under the hypotheses of the stable theorem, `TailUI (p+1)` is automatic for p ≤ 1 (round 3's degree 1 and the
     converse of the upgrade). -/
-theorem tailUI_of_stable_le_one (hψ : GenX.JointPL ψ) {K : ℕ}
+theorem tailUI_of_stable_le_one {K : ℕ}
     (hφS : ∀ k < K, GenX.MsStab (φ k) (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c))
     (hψS : ∀ b ≤ K, GenX.AvgStab (ψ b) (fun c : Fin b => GenX.momStar mat tr σ φ ψ K c)) {p : ℕ} (hp : p ≤ 1) :
     TailUI (p + 1) (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := by
   have h1 : ConvDeg 1 (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws)
       (GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ ψ K K)) :=
-    fun f L hf ε hε => (GenX.netsorGenM_master_frozen mat tr σ hψ hφS hψS).1 f L hf ε hε
+    fun f L hf ε hε => (GenX.netsorGenM_master_frozen mat tr σ hφS hψS).1 f L hf ε hε
   interval_cases p
-  · refine (stable_master_degree mat tr σ φ ψ hψ hφS hψS 0).1 ?_
+  · refine (stable_master_degree mat tr σ φ ψ hφS hψS 0).1 ?_
     exact fun f L hf ε hε => h1 f |L| (pl_zero_to_one hf) ε hε
-  · exact (stable_master_degree mat tr σ φ ψ hψ hφS hψS 1).1 h1
+  · exact (stable_master_degree mat tr σ φ ψ hφS hψS 1).1 h1
 
 /-- Degree-p convergence of a rank-stable program (the all-degree `GenX.netsorGenM_master_deg`), so TailUI of every order. -/
 theorem tailUI_of_rankStable (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ) (hRS : GenX.RankStableG mat tr σ φ ψ K) (p : ℕ) :
@@ -82,8 +83,7 @@ theorem mlpT_degree {act dact dl : ℝ → ℝ} {B : ℝ} (ha : GenX.Lip act) (h
       ↔ TailUI (p + 1) (fun n Ws => GenX.gvarsT (GenX.tMat T) (GenX.tTr T)
         (GenX.xM (fun _ => 1) (GenX.tPhi act dact dl η T) (GenX.tPsi act dact dl η T)) n (GenX.tK T) Ws) :=
   stable_master_degree (GenX.tMat T) (GenX.tTr T) (fun _ => 1) (GenX.tPhi act dact dl η T)
-    (GenX.tPsi act dact dl η T) (GenX.jointPL_tPsi (act := act) (dact := dact) (dl := dl) (η := η) (T := T) ha hd hl)
-    (K := GenX.tK T) (fun _ _ => GenX.msStab_tPhi ha hd hB hl.continuous η T _)
+    (GenX.tPsi act dact dl η T) (K := GenX.tK T) (fun _ _ => GenX.msStab_tPhi ha hd hB hl.continuous η T _)
     (fun _ _ => GenX.avgStab_tPsi ha hd hB hl.continuous η T _) p
 
 end TensorEngine.Programs.StableDeg

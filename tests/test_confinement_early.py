@@ -10,6 +10,7 @@ import torch
 
 from tensor_engine import adam_noise, sampled_map, walk
 from tensor_engine.calculus import transform_named
+from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import EngineOptimizer
 
 BETAS = (0.9, 0.99)
@@ -73,7 +74,7 @@ def test_early_gram_matches_monte_carlo_and_the_stationary_rule_does_not():
     scale = np.sqrt(np.diag(second))
     sampled = second / np.outer(scale, scale)
     model = adam_noise.step_gram(BETAS, 0, count)
-    stationary = walk.filter_gram((0.1, 0.1, 0.9), 0, count)
+    stationary = walk.filter_gram(Filter.ema(0.9), 0, count)
     assert np.abs(model - sampled).max() < 3e-3
     assert model.sum() / sampled.sum() == pytest.approx(1.0, abs=5e-4)
     assert stationary.sum() / sampled.sum() > 1.007
@@ -84,7 +85,7 @@ def test_early_gram_blocks_and_the_stationary_limit():
     np.testing.assert_allclose(adam_noise.step_gram(BETAS, 5, 70), whole[5:, 5:], atol=1e-12)
     np.testing.assert_allclose(adam_noise.step_gram(BETAS, 33, 70), whole[33:, 33:], atol=1e-12)
     late = adam_noise.step_gram(BETAS, 3000, 3030)
-    np.testing.assert_allclose(late, walk.filter_gram((0.1, 0.1, 0.9), 3000, 3030), atol=3e-4)       # the stationary correction (v's own noise), ~2e-4
+    np.testing.assert_allclose(late, walk.filter_gram(Filter.ema(0.9), 3000, 3030), atol=3e-4)       # the stationary correction (v's own noise), ~2e-4
     assert adam_noise.remainder(BETAS) < 3e-4
     assert np.all(np.linalg.eigvalsh(whole) > -1e-6)                     # a correlation matrix
 
@@ -145,7 +146,7 @@ def test_sign_steps_follow_the_gaussian_spread_model(filt, eta0):
     steps, window, dim, reps = 160, 60, 512, 2000
     eta = eta0 * (1 + 0.5 * np.linspace(0, 1, steps))
     sign_map = transform_named("lion").correlation_map(64, 64)
-    mean, rel_var, _ = walk.window_null(filt, sign_map, eta, window, dim, dim)
+    mean, rel_var, _ = walk.window_null(Filter.geometric(*filt), sign_map, eta, window, dim, dim)
     theta2 = _simulate_filtered(filt, torch.sign, steps, window, dim, reps, eta)
     se = theta2.std().item() / math.sqrt(reps)
     assert theta2.mean().item() == pytest.approx(mean, abs=4 * se)
@@ -156,15 +157,52 @@ def test_lion_filter_is_the_executed_one():
     """The steps' filter for Lion (sign of b1 m + (1 - b1) g) is what the null uses; its early steps need no model."""
     lion = transform_named("lion")
     assert lion.null_from_start and lion.early_steps(BETAS) is None
-    a, c, r = lion.momentum_filter(BETAS)
-    assert (a, r) == pytest.approx((0.1, 0.99)) and c == pytest.approx(0.9 * 0.01 / 0.99)
+    assert lion.momentum_filter(BETAS) == Filter.geometric(1 - 0.9, 0.9 * (1 - 0.99) / 0.99, 0.99)
 
 
 def test_transforms_declare_whether_their_null_is_exact_from_the_start():
-    exact = {t: transform_named(t).null_from_start for t in ("sgd", "adam", "lion", "muon", "shampoo", "soap")}
-    assert exact == dict(sgd=True, adam=True, lion=True, muon=True, shampoo=False, soap=False)
+    names = ("sgd", "adam", "lion", "muon", "shampoo", "soap", "muon_rms", "adam_trust", "sgd_trust",
+             "ademamix_adam", "mars_adam")
+    exact = {t: transform_named(t).null_from_start for t in names}
+    assert exact == dict(sgd=True, adam=True, lion=True, muon=True, shampoo=False, soap=False, muon_rms=True,
+                         adam_trust=True, sgd_trust=True, ademamix_adam=False, mars_adam=False)
     assert walk.first_window_start(20, [transform_named("adam"), transform_named("muon")]) == 0
     assert walk.first_window_start(20, [transform_named("adam"), transform_named("soap")]) == 20
+
+
+def _executed_sphere_walk(transform, shape, window, reps, eta, seed=0):
+    """theta^2 over the first ``window`` steps from the init of the executed transform's normalised steps on the unit
+    sphere of (rows x cols) matrices, per replicate, pure noise."""
+    gen = torch.Generator().manual_seed(seed)
+    theta2 = torch.empty(reps, dtype=torch.float64)
+    for r in range(reps):
+        x = torch.randn(*shape, generator=gen, dtype=torch.float64)
+        x /= x.norm()
+        start, state = x.clone(), {}
+        for t in range(1, window + 1):
+            u = transform.execute(torch.randn(*shape, generator=gen, dtype=torch.float64), state, t, BETAS, 1e-8,
+                                  weight=x)
+            x = x - eta * u / u.norm()
+            x /= x.norm()
+        theta2[r] = (2 * torch.asin((x - start).norm() / 2)) ** 2
+    return theta2
+
+
+@pytest.mark.parametrize("name", ["muon_rms", "adam_trust", "sgd_trust"])
+def test_null_from_step_0_follows_the_executed_wrappers(name):
+    """Wrappers declaring ``null_from_start`` (their inner's): the null (with the inner's early model or measured
+    map) matches the executed walk from the init. AdEMAMix / MARS declare False: their first window waits one check."""
+    transform, shape, window, reps, eta = transform_named(name), (32, 32), 30, 300, 0.03
+    dim = shape[0] * shape[1]
+    f = sampled_map.null_correlation_map(transform, *shape, BETAS)
+    f = f.refine(walk.WALK_MAP_ERROR) if hasattr(f, "refine") else f        # muon_rms: measured at this shape
+    mean, rel_var, _ = walk.window_null(transform.momentum_filter(BETAS), f, np.full(window, eta), window, dim, dim)
+    theta2 = _executed_sphere_walk(transform, shape, window, reps, eta)
+    se = theta2.std().item() / math.sqrt(reps)
+    assert theta2.mean().item() == pytest.approx(mean, abs=4 * se)
+    assert (theta2.std() / theta2.mean()).item() == pytest.approx(math.sqrt(rel_var), rel=0.2)
+    assert walk.first_window_start(20, [transform, transform_named("ademamix_adam")]) == 20
+    assert walk.first_window_start(20, [transform, transform_named("mars_adam")]) == 20
 
 
 def test_confinement_floor_is_the_weighted_sensitivity_times_map_error():
@@ -213,11 +251,11 @@ def test_the_walk_uses_the_per_shape_orthogonalisation_map():
 
     muon = transform_named("muon")
     group = dict(transform=muon, sphere=True, per="matrix", step="normalized", side="in")
-    kappa, r = walk.lag_correlation(*walk.momentum_filter(muon, (0.9, 0.99)))
+    rho = walk.momentum_filter(muon, (0.9, 0.99)).autocorrelation()
     lags = np.arange(1, 60)
 
     def table_walk(shape):
-        total = 60 + 2 * float(np.sum((60 - lags) * muon.correlation_map(*shape)(kappa * r ** lags)))
+        total = 60 + 2 * float(np.sum((60 - lags) * muon.correlation_map(*shape)(rho(lags))))
         return math.sqrt((1 - 1 / (shape[0] * shape[1])) * total)
 
     square, wide = (32, 32), (128, 344)

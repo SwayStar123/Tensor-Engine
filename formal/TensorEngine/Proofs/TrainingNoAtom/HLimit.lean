@@ -119,7 +119,7 @@ theorem adamT_limit_twoSlope_le (α β η ε β₁ β₂ M : ℝ) (dloss : ℕ �
   have key := adamT_limit_jump_le (Lφ := |α| + |β|) (M := |α| + |β|) (L' := 0) (twoSlope_lipschitz α β)
     (slope_measurable α β) (slope_bound α β) le_rfl
     (fun x y hx hy => by simp [slope, hx, hy]) (fun x y hx hy => by simp [slope, not_lt.2 hx.le, not_lt.2 hy.le])
-    hℓ hβ₁ hβ₁'.le hβ₂ hβ₂' hε ξs (T * B) (fun s b hb hs => hatom0 s b hb (by
+    hℓ hβ₁ hβ₁'.le hβ₂.le hβ₂' hε ξs (T * B) (fun s b hb hs => hatom0 s b hb (by
       have : s + 1 ≤ T := Nat.le_of_mul_le_mul_right (by linarith) hB
       omega))
   refine ⟨hatom0, key.1, fun t x ht => key.2.1 t x (Nat.mul_le_mul_right B ht),

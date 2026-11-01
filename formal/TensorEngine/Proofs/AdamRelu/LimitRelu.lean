@@ -10,6 +10,7 @@
      expectation over the limit rows. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.CloseRelu
+import TensorEngine.Proofs.Programs.Adam.Limit
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

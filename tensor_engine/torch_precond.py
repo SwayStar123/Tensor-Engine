@@ -34,8 +34,10 @@ class TransformGroups:
 
 
 def chain_direction(kind: str, g: torch.Tensor, state: dict, t: int, betas, eps: float, momentum: float = 0.95,
-                    e_left: float = 0.25, e_right: float = 0.25, every: int = 10) -> torch.Tensor:
-    """The update direction (per unit lr) of the transform named ``kind`` for matrix gradient g at step t,
-    updating ``state``; the keyword settings apply to the transforms that have them (`calculus.with_settings`)."""
+                    e_left: float = 0.25, e_right: float = 0.25, every: int = 10,
+                    weight: torch.Tensor | None = None) -> torch.Tensor:
+    """The update direction (per unit lr) of the transform named ``kind`` for matrix gradient g of the matrix
+    ``weight`` at step t, updating ``state``; the keyword settings apply to the transforms that have them
+    (`calculus.with_settings`)."""
     transform = transform_named(kind, momentum=momentum, e_left=e_left, e_right=e_right, every=every)
-    return transform.execute(g, state, t, betas, eps)
+    return transform.execute(g, state, t, betas, eps, weight=weight)

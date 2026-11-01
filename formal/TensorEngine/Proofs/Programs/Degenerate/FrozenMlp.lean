@@ -5,6 +5,7 @@
    test functions of degree 1 and every moment (the outputs along training). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
+import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -21,23 +22,8 @@ section Blocks
 
 variable {a k : ℕ} {m0 : Fin a → ℝ}
 
-lemma eg_lip (j : ℕ) (u v : Fin k → ℝ) : |eg u j - eg v j| ≤ 1 * ‖u - v‖ := by
-  unfold eg
-  split_ifs with h
-  · rw [one_mul, ← Pi.sub_apply, ← Real.norm_eq_abs]
-    exact norm_le_pi_norm (u - v) ⟨j, h⟩
-  · simp
-
 lemma msStab_eg (j : ℕ) : MsStab (fun (_ : Fin a → ℝ) (u : Fin k → ℝ) => eg u j) m0 :=
   msStab_lip (eg_lip j)
-
-lemma continuous_eg (j : ℕ) : Continuous fun m : Fin a → ℝ => eg m j := by
-  unfold eg
-  by_cases h : j < a
-  · simp only [dif_pos h]
-    exact continuous_apply _
-  · simp only [dif_neg h]
-    exact continuous_const
 
 lemma msStab_comp_bdd {g : ℝ → ℝ} (hg : Lip g) {B : ℝ} (hB : ∀ x, |g x| ≤ B)
     {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : MsStab h m0) {h2 : (Fin a → ℝ) → (Fin k → ℝ) → ℝ}

@@ -169,27 +169,20 @@ variable {c : AdamMlp.Cfg} {T t : ℕ}
 
 /-- Since the executed output converges to a deterministic limit, its Lipschitz loss derivative exceeds one fixed
     threshold only on an event whose probability tends to zero. -/
-lemma adam_dl_eventual_bound (hc : AdamMlp.Reg c)
-    (hRS : GenX.RankStableG (AdamMlp.aMat T) AdamMlp.aTr (fun _ => 1)
-      (AdamMlp.idealPhi c (AdamMlp.Fstar c T) (AdamMlp.Gstar c T))
-      (AdamMlp.idealPsi c (AdamMlp.Fstar c T) (AdamMlp.Gstar c T)) (AdamMlp.K T))
-    (ht : t ≤ T) :
+lemma adam_dl_eventual_bound (hc : AdamMlp.Reg c) (ht : t ≤ T) :
     ∃ C : ℝ, 0 < C ∧ Tendsto (fun n => Programs.matsLaw (AdamMlp.K T + 1) n
       {Ws | C < |c.dl (GenX.netOut c.act (AdamMlp.run c (AdamMlp.init c T Ws) t).W
         (AdamMlp.run c (AdamMlp.init c T Ws) t).U (AdamMlp.run c (AdamMlp.init c T Ws) t).v AdamMlp.x0)|})
       atTop (𝓝 0) :=
-  eventual_bound_of_toConst_lip (AdamMlp.adam_out_limit hc hRS ht) hc.dl
+  eventual_bound_of_toConst_lip (AdamMlp.adam_out_limit hc ht) hc.dl
 
 end LossScalar
 
 section Main
 
 variable {c : AdamMlp.Cfg} {T : ℕ} (hc : AdamMlp.Reg c)
-  (hRS : GenX.RankStableG (AdamMlp.aMat T) AdamMlp.aTr (fun _ => 1)
-    (AdamMlp.idealPhi c (AdamMlp.Fstar c T) (AdamMlp.Gstar c T))
-    (AdamMlp.idealPsi c (AdamMlp.Fstar c T) (AdamMlp.Gstar c T)) (AdamMlp.K T))
 
-include hc hRS
+include hc
 
 /-- **First layer and readout of the executed Adam network, every degree, no integrability hypothesis.** The
     selected quantities are among h1_t, act(h1_t), v_t (t ≤ T). -/
@@ -199,7 +192,7 @@ theorem adam_net_avg_degree_free {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel 
       (fun ξ d => AdamMlp.trainQ c (sel d).1 (sel d).2
         (AdamMlp.uStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)
         (AdamMlp.zStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)) := by
-  refine (adam_net_avg_degree hc hRS sel hsel p).2 ?_
+  refine (adam_net_avg_degree hc sel hsel p).2 ?_
   choose C hC0 hCb using fun d => netQ_row_bound T hc (hk d).1 (hk d).2 (hsel d)
   have hCs : 0 ≤ ∑ d, C d := sum_nonneg fun d _ => (hC0 d).le
   refine tailUI_of_dom (C := ∑ d, C d + 1) (H := initCols c T) (by linarith) (fun n Ws i => ?_)

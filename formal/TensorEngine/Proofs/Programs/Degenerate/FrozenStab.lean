@@ -1,6 +1,6 @@
 /- Mean-square stable nonlinearities (`MsStab`, `AvgStab`, `Good` in `FrozenDefs.lean`): the calculus.
 
-   * scalars "→ 0 in probability" (`ToZero`) and "bounded in probability" (`Stab.BddInProb`): sums, domination,
+   * scalars "→ 0 in probability" (`ToZeroAbove`) and "bounded in probability" (`Stab.BddInProb`): sums, domination,
      products bounded × vanishing; a continuous function of moments converging in probability converges;
    * a good array (`Good G Z`): averages converge, mean squares are bounded in probability, and the values of a
      pseudo-Lipschitz function of the rows are empirically uniformly integrable (`Stab.EmpUI`, via cutoffs);
@@ -28,11 +28,11 @@ variable {M : ℕ}
 /-! ### Scalars in probability -/
 
 /-- A width-indexed random scalar tends to 0 in probability (read from above: P(ε ≤ Y) → 0). -/
-def ToZero (Y : (n : ℕ) → (Idx M n → ℝ) → ℝ) : Prop :=
+def ToZeroAbove (Y : (n : ℕ) → (Idx M n → ℝ) → ℝ) : Prop :=
   ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ Y n Ws}) atTop (𝓝 0)
 
-lemma toZero_add {Y1 Y2 : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h1 : ToZero Y1) (h2 : ToZero Y2) :
-    ToZero (fun n Ws => Y1 n Ws + Y2 n Ws) := by
+lemma toZeroAbove_add {Y1 Y2 : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h1 : ToZeroAbove Y1) (h2 : ToZeroAbove Y2) :
+    ToZeroAbove (fun n Ws => Y1 n Ws + Y2 n Ws) := by
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset (fun n Ws (hw : ε ≤ Y1 n Ws + Y2 n Ws) => ?_)
     (h1 (ε / 2) (by linarith)) (h2 (ε / 2) (by linarith))
@@ -40,13 +40,13 @@ lemma toZero_add {Y1 Y2 : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h1 : ToZero 
   simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hc
   linarith [hc.1, hc.2]
 
-lemma toZero_of_le {Y Y' : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZero Y) (hY : ∀ n Ws, 0 ≤ Y n Ws) (c : ℝ)
-    (hle : ∀ n Ws, Y' n Ws ≤ c * Y n Ws) : ToZero Y' := by
+lemma toZeroAbove_of_le {Y Y' : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZeroAbove Y) (hY : ∀ n Ws, 0 ≤ Y n Ws) (c : ℝ)
+    (hle : ∀ n Ws, Y' n Ws ≤ c * Y n Ws) : ToZeroAbove Y' := by
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ Y' n Ws) => ?_) (h (ε / (|c| + 1)) (by positivity))
   exact Stab.le_of_le_mul_abs (hY n Ws) (hw.trans (hle n Ws))
 
-lemma bdd_of_toZero {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZero Y) : Stab.BddInProb Y := by
+lemma bdd_of_toZeroAbove {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZeroAbove Y) : Stab.BddInProb Y := by
   intro δ hδ
   refine ⟨1, ?_⟩
   have := ENNReal.tendsto_nhds_zero.1 (h 1 one_pos) δ hδ
@@ -54,8 +54,8 @@ lemma bdd_of_toZero {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZero Y)
   exact (measure_mono fun Ws (hw : 1 < Y n Ws) => hw.le).trans hn
 
 /-- Vanishing times bounded in probability vanishes. -/
-lemma toZero_mul_bdd {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : ToZero X) (hX0 : ∀ n Ws, 0 ≤ X n Ws)
-    (hY : Stab.BddInProb Y) : ToZero (fun n Ws => X n Ws * Y n Ws) := by
+lemma toZeroAbove_mul_bdd {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : ToZeroAbove X) (hX0 : ∀ n Ws, 0 ≤ X n Ws)
+    (hY : Stab.BddInProb Y) : ToZeroAbove (fun n Ws => X n Ws * Y n Ws) := by
   intro ε hε
   rw [ENNReal.tendsto_nhds_zero]
   intro δ hδ
@@ -75,14 +75,14 @@ lemma toZero_mul_bdd {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : ToZer
   have h4 : X n Ws * B' < ε := by rwa [lt_div_iff₀ hB'0] at hXs
   linarith
 
-lemma toZero_bdd_mul {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : Stab.BddInProb X) (hY : ToZero Y)
-    (hY0 : ∀ n Ws, 0 ≤ Y n Ws) : ToZero (fun n Ws => X n Ws * Y n Ws) := by
-  have h := toZero_mul_bdd hY hY0 hX
+lemma toZeroAbove_bdd_mul {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : Stab.BddInProb X) (hY : ToZeroAbove Y)
+    (hY0 : ∀ n Ws, 0 ≤ Y n Ws) : ToZeroAbove (fun n Ws => X n Ws * Y n Ws) := by
+  have h := toZeroAbove_mul_bdd hY hY0 hX
   intro ε hε
   simpa only [mul_comm] using h ε hε
 
-lemma toZero_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (h : CvP (fun n => matsLaw M n) X c) :
-    ToZero (fun n Ws => (X n Ws - c) ^ 2) := by
+lemma toZeroAbove_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (h : CvP (fun n => matsLaw M n) X c) :
+    ToZeroAbove (fun n Ws => (X n Ws - c) ^ 2) := by
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ (X n Ws - c) ^ 2) => ?_)
     (h (Real.sqrt ε) (Real.sqrt_pos.2 hε))
@@ -90,7 +90,7 @@ lemma toZero_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (
   rw [← Real.sqrt_sq_eq_abs]
   exact Real.sqrt_le_sqrt hw
 
-lemma cvp_zero_of_toZero_sq {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZero (fun n Ws => X n Ws ^ 2)) :
+lemma cvp_zero_of_toZeroAbove_sq {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZeroAbove (fun n Ws => X n Ws ^ 2)) :
     CvP (fun n => matsLaw M n) X 0 := by
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |X n Ws - 0|) => ?_) (h (ε ^ 2) (by positivity))
@@ -104,7 +104,7 @@ lemma bdd_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (h :
   Stab.bddInProb_of_tendsto (c ^ 2) (h.comp (fun x => x ^ 2) (continuous_pow 2).continuousAt)
 
 lemma msToZero_of_toZero {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ}
-    (h : ToZero Y) (hle : ∀ n Ws, Stab.ms (V n Ws) ≤ Y n Ws) : Stab.MsToZero V := fun ε hε =>
+    (h : ToZeroAbove Y) (hle : ∀ n Ws, Stab.ms (V n Ws) ≤ Y n Ws) : Stab.MsToZero V := fun ε hε =>
   Stab.tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ Stab.ms (V n Ws)) => hw.trans (hle n Ws)) (h ε hε)
 
 /-- A function continuous at m0 of moments converging in probability to m0 converges in probability. -/
@@ -131,7 +131,7 @@ lemma cvp_comp_vec {a : ℕ} {m : (n : ℕ) → (Idx M n → ℝ) → Fin a → 
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le)
     fun n => (measure_mono (hsub n)).trans (measure_iUnion_fintype_le _ _)
 
-/-! ### Good arrays -/
+/-! ### Good arrays and regular values -/
 
 section GoodArr
 
@@ -151,36 +151,43 @@ lemma Good.cvp (hG : Good G Z) {F : (Fin k → ℝ) → ℝ} (hF : Plx F) :
 lemma plx_sq {F : (Fin k → ℝ) → ℝ} (hF : Plx F) : Plx fun u => F u ^ 2 := by
   simpa only [sq] using hF.mul hF
 
-lemma Good.bdd_ms (hG : Good G Z) {F : (Fin k → ℝ) → ℝ} (hF : Plx F) :
-    Stab.BddInProb (fun n Ws => Stab.ms (fun i => F (G n Ws i))) := by
-  refine Stab.bddInProb_of_tendsto (∫ ξ, F (Z ξ) ^ 2 ∂(stdPi j)) (fun ε hε => ?_)
-  have h := hG.cvp (plx_sq hF) ε hε
-  simpa only [Stab.ms] using h
+/-- The values q(G_i) along the array G have mean squares bounded in probability and are empirically uniformly
+    integrable. -/
+def RegAlong (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (q : (Fin k → ℝ) → ℝ) : Prop :=
+  Stab.BddInProb (fun n Ws => Stab.ms fun i => q (G n Ws i)) ∧ Stab.EmpUI (fun n Ws i => q (G n Ws i))
 
-lemma Good.empUI (hG : Good G Z) {F : (Fin k → ℝ) → ℝ} (hF : Plx F) :
-    Stab.EmpUI (fun n Ws i => F (G n Ws i)) := by
-  refine Stab.empUI_of_tendsto _ (fun R => ∫ ξ, max (F (Z ξ) ^ 2 - R ^ 2) 0 ∂(stdPi j)) (fun R ε hε => ?_) ?_
-  · have hlip : Lip fun x : ℝ => max (x - R ^ 2) 0 := ⟨1, zero_le_one, fun x y => by
+/-- Regular values from a law of large numbers: averages of pseudo-Lipschitz functions of q(G_i) converge to their
+    expectations over a limit with a finite second moment. -/
+lemma regAlong_of_lln {q : (Fin k → ℝ) → ℝ} (hint : Integrable (fun ξ => q (Z ξ) ^ 2) (stdPi j))
+    (hl : ∀ f : ℝ → ℝ, Plx (fun v : Fin 1 → ℝ => f (v 0)) →
+      CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, f (q (G n Ws i))) / n) (∫ ξ, f (q (Z ξ)) ∂(stdPi j))) :
+    RegAlong G q := by
+  have hsq : Plx fun v : Fin 1 → ℝ => v 0 ^ 2 := plx_sq (plx_coord 0)
+  refine ⟨Stab.bddInProb_of_tendsto (∫ ξ, q (Z ξ) ^ 2 ∂(stdPi j)) fun ε hε => ?_, ?_⟩
+  · simpa only [Stab.ms] using hl (fun x => x ^ 2) hsq ε hε
+  · refine Stab.empUI_of_tendsto _ (fun R => ∫ ξ, max (q (Z ξ) ^ 2 - R ^ 2) 0 ∂(stdPi j)) (fun R ε hε => ?_)
+      (Stab.exists_cutoff_integral_lt hint)
+    have hlip : Lip fun x : ℝ => max (x - R ^ 2) 0 := ⟨1, zero_le_one, fun x y => by
       rw [one_mul]
       have := abs_max_sub_max_le_abs (x - R ^ 2) (y - R ^ 2) 0
       simpa using this⟩
-    exact hG.cvp ((plx_sq hF).comp hlip) ε hε
-  · obtain ⟨L, p, h⟩ := (hG.plx_comp hF).pl
-    have hi : Integrable (fun ξ => F (Z ξ) ^ 2) (stdPi j) := by
-      simpa only [sq] using integrable_sq_of_pl h
-    exact Stab.exists_cutoff_integral_lt hi
+    exact hl (fun x => max (x ^ 2 - R ^ 2) 0) (hsq.comp hlip) ε hε
+
+lemma Good.regAlong (hG : Good G Z) {F : (Fin k → ℝ) → ℝ} (hF : Plx F) : RegAlong G F := by
+  obtain ⟨L, p, h⟩ := (hG.plx_comp hF).pl
+  have hi : Integrable (fun ξ => F (Z ξ) ^ 2) (stdPi j) := by simpa only [sq] using integrable_sq_of_pl h
+  refine regAlong_of_lln hi fun f hf => ?_
+  obtain ⟨Lf, pf, hpf⟩ := hf.pl
+  have hc : Plx fun u => f (F u) := LocPL.comp_pl hpf (F := fun (_ : Fin 1) (_ : ℝ) u => F u) fun _ => hF
+  exact hG.cvp (F := fun u => f (F u)) hc
 
 end GoodArr
 
-/-! ### Mean-square stable functions -/
+/-! ### Stability along an array -/
 
-section MsStabCalc
+section StabAlongCalc
 
-variable {a k : ℕ} {m0 : Fin a → ℝ}
-
-lemma MsStab.plx {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (hh : MsStab h m0) : Plx (h m0) := by
-  obtain ⟨L, p, hp⟩ := hh.1
-  exact LocPL.of_pl hp
+variable {a k : ℕ} {m0 : Fin a → ℝ} {G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ}
 
 lemma ms_sub_le_two {n : ℕ} (x y : Fin n → ℝ) :
     Stab.ms (fun i => x i + y i) ≤ 2 * Stab.ms x + 2 * Stab.ms y := by
@@ -191,25 +198,20 @@ lemma ms_sub_le_two {n : ℕ} (x y : Fin n → ℝ) :
   exact sum_le_sum fun i _ => by nlinarith [sq_nonneg (x i - y i)]
 
 /-- A Lipschitz function of the row is stable. -/
-theorem msStab_lip {r : (Fin k → ℝ) → ℝ} {L : ℝ} (hr : ∀ u v, |r u - r v| ≤ L * ‖u - v‖) :
-    MsStab (fun (_ : Fin a → ℝ) u => r u) m0 := by
-  refine ⟨⟨L, 0, fun u v => by simpa using hr u v⟩, fun G G' Z m _ hd _ => ?_⟩
+lemma stabAlong_lip {r : (Fin k → ℝ) → ℝ} {L : ℝ} (hr : ∀ u v, |r u - r v| ≤ L * ‖u - v‖) :
+    StabAlong G (fun (_ : Fin a → ℝ) u => r u) m0 := fun G' _ hd _ => by
   have h := Stab.msToZero_rowwise r hr G' G (fun s => ?_)
   · exact h
   · refine Stab.msToZero_of_le (c := 1) (fun n Ws => ?_) (hd s)
     rw [one_mul]
     exact le_of_eq (by unfold Stab.ms; congr 1; refine sum_congr rfl fun i _ => by ring)
 
-lemma msStab_const (c : ℝ) : MsStab (fun (_ : Fin a → ℝ) (_ : Fin k → ℝ) => c) m0 :=
-  msStab_lip (r := fun _ => c) (L := 0) fun u v => by simp
-
-lemma msStab_add {h1 h2 : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s1 : MsStab h1 m0) (s2 : MsStab h2 m0) :
-    MsStab (fun m u => h1 m u + h2 m u) m0 := by
-  refine ⟨(s1.plx.add s2.plx).pl, fun G G' Z m hG hd hm => ?_⟩
-  have e1 := s1.2 G G' Z m hG hd hm
-  have e2 := s2.2 G G' Z m hG hd hm
-  refine msToZero_of_toZero (toZero_add (toZero_of_le e1 (fun _ _ => Stab.ms_nonneg _) 2 fun _ _ => le_rfl)
-    (toZero_of_le e2 (fun _ _ => Stab.ms_nonneg _) 2 fun _ _ => le_rfl)) fun n Ws => ?_
+lemma stabAlong_add {h1 h2 : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s1 : StabAlong G h1 m0) (s2 : StabAlong G h2 m0) :
+    StabAlong G (fun m u => h1 m u + h2 m u) m0 := fun G' m hd hm => by
+  have e1 := s1 G' m hd hm
+  have e2 := s2 G' m hd hm
+  refine msToZero_of_toZero (toZeroAbove_add (toZeroAbove_of_le e1 (fun _ _ => Stab.ms_nonneg _) 2 fun _ _ => le_rfl)
+    (toZeroAbove_of_le e2 (fun _ _ => Stab.ms_nonneg _) 2 fun _ _ => le_rfl)) fun n Ws => ?_
   have := ms_sub_le_two (fun i => h1 (m n Ws) (G' n Ws i) - h1 m0 (G n Ws i))
     (fun i => h2 (m n Ws) (G' n Ws i) - h2 m0 (G n Ws i))
   refine le_of_eq_of_le ?_ this
@@ -217,47 +219,39 @@ lemma msStab_add {h1 h2 : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s1 : MsS
   congr 1
   exact sum_congr rfl fun i _ => by ring
 
-lemma msStab_smulc (c : ℝ) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : MsStab h m0) :
-    MsStab (fun m u => c * h m u) m0 := by
-  refine ⟨((plx_const c).mul s.plx).pl, fun G G' Z m hG hd hm => ?_⟩
-  refine Stab.msToZero_of_le (c := c ^ 2) (fun n Ws => le_of_eq ?_) (s.2 G G' Z m hG hd hm)
+lemma stabAlong_smulc (c : ℝ) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : StabAlong G h m0) :
+    StabAlong G (fun m u => c * h m u) m0 := fun G' m hd hm => by
+  refine Stab.msToZero_of_le (c := c ^ 2) (fun n Ws => le_of_eq ?_) (s G' m hd hm)
   unfold Stab.ms
   rw [mul_div_assoc', mul_sum]
   congr 1
   exact sum_congr rfl fun i _ => by ring
 
-lemma msStab_sub {h1 h2 : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s1 : MsStab h1 m0) (s2 : MsStab h2 m0) :
-    MsStab (fun m u => h1 m u - h2 m u) m0 := by
-  have := msStab_add s1 (msStab_smulc (-1) s2)
-  refine ⟨?_, ?_⟩
-  · obtain ⟨L, p, hp⟩ := this.1
-    exact ⟨L, p, fun u v => by have := hp u v; simpa [sub_eq_add_neg] using this⟩
-  · intro M j G G' Z m hG hd hm
-    have h := this.2 G G' Z m hG hd hm
-    simpa [sub_eq_add_neg] using h
+lemma stabAlong_sub {h1 h2 : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s1 : StabAlong G h1 m0) (s2 : StabAlong G h2 m0) :
+    StabAlong G (fun m u => h1 m u - h2 m u) m0 := fun G' m hd hm => by
+  simpa [sub_eq_add_neg] using stabAlong_add s1 (stabAlong_smulc (-1) s2) G' m hd hm
 
-lemma msStab_congr {h h' : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : MsStab h m0) (he : ∀ m u, h m u = h' m u) :
-    MsStab h' m0 := by
+lemma stabAlong_congr {h h' : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : StabAlong G h m0) (he : ∀ m u, h m u = h' m u) :
+    StabAlong G h' m0 := by
   have : h = h' := funext fun m => funext fun u => he m u
   rw [← this]
   exact s
 
-lemma msStab_finset_sum {ι : Type*} (S : Finset ι) {h : ι → (Fin a → ℝ) → (Fin k → ℝ) → ℝ}
-    (s : ∀ i ∈ S, MsStab (h i) m0) : MsStab (fun m u => ∑ i ∈ S, h i m u) m0 := by
+lemma stabAlong_finset_sum {ι : Type*} (S : Finset ι) {h : ι → (Fin a → ℝ) → (Fin k → ℝ) → ℝ}
+    (s : ∀ i ∈ S, StabAlong G (h i) m0) : StabAlong G (fun m u => ∑ i ∈ S, h i m u) m0 := by
   classical
   induction S using Finset.induction_on with
-  | empty => simpa using msStab_const (a := a) (k := k) (m0 := m0) 0
+  | empty => simpa using stabAlong_lip (G := G) (a := a) (m0 := m0) (r := fun _ => (0 : ℝ)) (L := 0) fun u v => by simp
   | insert x S hx ih =>
-      refine msStab_congr (msStab_add (s x (mem_insert_self x S)) (ih fun i hi => s i (mem_insert_of_mem hi)))
+      refine stabAlong_congr (stabAlong_add (s x (mem_insert_self x S)) (ih fun i hi => s i (mem_insert_of_mem hi)))
         fun m u => ?_
       rw [sum_insert hx]
 
 /-- A Lipschitz function of a stable function is stable. -/
-lemma msStab_comp {g : ℝ → ℝ} (hg : Lip g) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : MsStab h m0) :
-    MsStab (fun m u => g (h m u)) m0 := by
-  obtain ⟨L, hL0, hL⟩ := hg
-  refine ⟨(s.plx.comp ⟨L, hL0, hL⟩).pl, fun G G' Z m hG hd hm => ?_⟩
-  refine Stab.msToZero_of_le (c := L ^ 2) (fun n Ws => ?_) (s.2 G G' Z m hG hd hm)
+lemma stabAlong_comp {g : ℝ → ℝ} (hg : Lip g) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : StabAlong G h m0) :
+    StabAlong G (fun m u => g (h m u)) m0 := fun G' m hd hm => by
+  obtain ⟨L, _, hL⟩ := hg
+  refine Stab.msToZero_of_le (c := L ^ 2) (fun n Ws => ?_) (s G' m hd hm)
   unfold Stab.ms
   rw [mul_div_assoc', mul_sum]
   refine div_le_div_of_nonneg_right (sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
@@ -268,19 +262,18 @@ lemma msStab_comp {g : ℝ → ℝ} (hg : Lip g) {h : (Fin a → ℝ) → (Fin k
     _ ≤ (L * |h (m n Ws) (G' n Ws i) - h m0 (G n Ws i)|) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) h1 2
     _ = L ^ 2 * (h (m n Ws) (G' n Ws i) - h m0 (G n Ws i)) ^ 2 := by rw [mul_pow, sq_abs]
 
-/-- A coefficient continuous in the moments times a stable function is stable. -/
-lemma msStab_smul {c : (Fin a → ℝ) → ℝ} (hc : ContinuousAt c m0) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ}
-    (s : MsStab h m0) : MsStab (fun m u => c m * h m u) m0 := by
-  refine ⟨((plx_const (c m0)).mul s.plx).pl, fun G G' Z m hG hd hm => ?_⟩
+/-- A coefficient continuous in the moments times a stable function with regular values is stable. -/
+lemma stabAlong_smul {c : (Fin a → ℝ) → ℝ} (hc : ContinuousAt c m0) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ}
+    (hr : RegAlong G (h m0)) (s : StabAlong G h m0) : StabAlong G (fun m u => c m * h m u) m0 := fun G' m hd hm => by
   have hcv := cvp_comp_vec hm hc
-  have hΔ := s.2 G G' Z m hG hd hm
-  have t1 : ToZero (fun n Ws => (c (m n Ws)) ^ 2 * Stab.ms (fun i => h (m n Ws) (G' n Ws i) - h m0 (G n Ws i))) :=
-    toZero_bdd_mul (bdd_sq_of_cvp hcv) (fun ε hε => hΔ ε hε) (fun _ _ => Stab.ms_nonneg _)
-  have t2 : ToZero (fun n Ws => (c (m n Ws) - c m0) ^ 2 * Stab.ms (fun i => h m0 (G n Ws i))) :=
-    toZero_mul_bdd (toZero_sq_of_cvp hcv) (fun _ _ => sq_nonneg _) (hG.bdd_ms s.plx)
-  refine msToZero_of_toZero (toZero_add
-    (toZero_of_le t1 (fun _ _ => mul_nonneg (sq_nonneg _) (Stab.ms_nonneg _)) 2 fun _ _ => le_rfl)
-    (toZero_of_le t2 (fun _ _ => mul_nonneg (sq_nonneg _) (Stab.ms_nonneg _)) 2 fun _ _ => le_rfl)) fun n Ws => ?_
+  have hΔ := s G' m hd hm
+  have t1 : ToZeroAbove (fun n Ws => (c (m n Ws)) ^ 2 * Stab.ms (fun i => h (m n Ws) (G' n Ws i) - h m0 (G n Ws i))) :=
+    toZeroAbove_bdd_mul (bdd_sq_of_cvp hcv) (fun ε hε => hΔ ε hε) (fun _ _ => Stab.ms_nonneg _)
+  have t2 : ToZeroAbove (fun n Ws => (c (m n Ws) - c m0) ^ 2 * Stab.ms (fun i => h m0 (G n Ws i))) :=
+    toZeroAbove_mul_bdd (toZeroAbove_sq_of_cvp hcv) (fun _ _ => sq_nonneg _) hr.1
+  refine msToZero_of_toZero (toZeroAbove_add
+    (toZeroAbove_of_le t1 (fun _ _ => mul_nonneg (sq_nonneg _) (Stab.ms_nonneg _)) 2 fun _ _ => le_rfl)
+    (toZeroAbove_of_le t2 (fun _ _ => mul_nonneg (sq_nonneg _) (Stab.ms_nonneg _)) 2 fun _ _ => le_rfl)) fun n Ws => ?_
   set cm := c (m n Ws)
   set c0 := c m0
   have key : Stab.ms (fun i => cm * h (m n Ws) (G' n Ws i) - c0 * h m0 (G n Ws i))
@@ -296,13 +289,14 @@ lemma msStab_smul {c : (Fin a → ℝ) → ℝ} (hc : ContinuousAt c m0) {h : (F
     nlinarith [sq_nonneg (cm * (x - y) - (cm - c0) * y)]
   exact key
 
-/-- A bounded stable function times a stable function is stable (truncation with empirical uniform integrability). -/
-lemma msStab_mul_bdd {β h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sβ : MsStab β m0) {B : ℝ} (hB : ∀ m u, |β m u| ≤ B)
-    (s : MsStab h m0) : MsStab (fun m u => β m u * h m u) m0 := by
-  refine ⟨(sβ.plx.mul s.plx).pl, fun G G' Z m hG hd hm => ?_⟩
-  have hβΔ := sβ.2 G G' Z m hG hd hm
-  have hhΔ := s.2 G G' Z m hG hd hm
-  have hui := hG.empUI s.plx
+/-- A bounded stable function times a stable function with regular values is stable (truncation with empirical
+    uniform integrability). -/
+lemma stabAlong_mul_bdd {β h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sβ : StabAlong G β m0) {B : ℝ}
+    (hB : ∀ m u, |β m u| ≤ B) (hr : RegAlong G (h m0)) (s : StabAlong G h m0) :
+    StabAlong G (fun m u => β m u * h m u) m0 := fun G' m hd hm => by
+  have hβΔ := sβ G' m hd hm
+  have hhΔ := s G' m hd hm
+  have hui := hr.2
   intro ε hε
   set c3 : ℝ := 8 * B ^ 2 with hc3
   have hc30 : 0 ≤ c3 := by positivity
@@ -372,27 +366,25 @@ lemma avg_mul_sq_le {n : ℕ} (x y : Fin n → ℝ) : ((∑ i, x i * y i) / n) ^
   rw [div_pow, div_mul_div_comm, sq (n : ℝ)]
   exact div_le_div_of_nonneg_right (Finset.sum_mul_sq_le_sq_mul_sq univ x y) (by positivity)
 
-/-- A product of two stable functions has stable averages. -/
-theorem avgStab_mul {F H : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sF : MsStab F m0) (sH : MsStab H m0) :
-    AvgStab (fun m u => F m u * H m u) m0 := by
-  refine ⟨(sF.plx.mul sH.plx).pl, fun G G' Z m hG hd hm => ?_⟩
-  refine cvp_zero_of_toZero_sq ?_
-  have hF := sF.2 G G' Z m hG hd hm
-  have hH := sH.2 G G' Z m hG hd hm
+/-- A product of two stable functions with regular values has stable averages. -/
+theorem avgStabAlong_mul {F H : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sF : StabAlong G F m0) (sH : StabAlong G H m0)
+    (rF : RegAlong G (F m0)) (rH : RegAlong G (H m0)) : AvgStabAlong G (fun m u => F m u * H m u) m0 :=
+    fun G' m hd hm => by
+  refine cvp_zero_of_toZeroAbove_sq ?_
+  have hF := sF G' m hd hm
+  have hH := sH G' m hd hm
   set dF := fun n Ws => Stab.ms (fun i => F (m n Ws) (G' n Ws i) - F m0 (G n Ws i))
   set dH := fun n Ws => Stab.ms (fun i => H (m n Ws) (G' n Ws i) - H m0 (G n Ws i))
   set F0 := fun n Ws => Stab.ms (fun i => F m0 (G n Ws i))
   set H0 := fun n Ws => Stab.ms (fun i => H m0 (G n Ws i))
-  have tF : ToZero dF := fun ε hε => hF ε hε
-  have tH : ToZero dH := fun ε hε => hH ε hε
-  have t1 : ToZero (fun n Ws => dF n Ws * H0 n Ws) := toZero_mul_bdd tF (fun _ _ => Stab.ms_nonneg _)
-    (hG.bdd_ms sH.plx)
-  have t2 : ToZero (fun n Ws => dF n Ws * dH n Ws) := toZero_mul_bdd tF (fun _ _ => Stab.ms_nonneg _)
-    (bdd_of_toZero tH)
-  have t3 : ToZero (fun n Ws => F0 n Ws * dH n Ws) := toZero_bdd_mul (hG.bdd_ms sF.plx) tH
-    (fun _ _ => Stab.ms_nonneg _)
-  have tsum := toZero_add (toZero_add t1 t2) t3
-  refine toZero_of_le tsum (fun n Ws => ?_) 4 fun n Ws => ?_
+  have tF : ToZeroAbove dF := fun ε hε => hF ε hε
+  have tH : ToZeroAbove dH := fun ε hε => hH ε hε
+  have t1 : ToZeroAbove (fun n Ws => dF n Ws * H0 n Ws) := toZeroAbove_mul_bdd tF (fun _ _ => Stab.ms_nonneg _) rH.1
+  have t2 : ToZeroAbove (fun n Ws => dF n Ws * dH n Ws) := toZeroAbove_mul_bdd tF (fun _ _ => Stab.ms_nonneg _)
+    (bdd_of_toZeroAbove tH)
+  have t3 : ToZeroAbove (fun n Ws => F0 n Ws * dH n Ws) := toZeroAbove_bdd_mul rF.1 tH (fun _ _ => Stab.ms_nonneg _)
+  have tsum := toZeroAbove_add (toZeroAbove_add t1 t2) t3
+  refine toZeroAbove_of_le tsum (fun n Ws => ?_) 4 fun n Ws => ?_
   · have := Stab.ms_nonneg (fun i => F (m n Ws) (G' n Ws i) - F m0 (G n Ws i))
     have := Stab.ms_nonneg (fun i => H (m n Ws) (G' n Ws i) - H m0 (G n Ws i))
     have := Stab.ms_nonneg (fun i => F m0 (G n Ws i))
@@ -417,6 +409,84 @@ theorem avgStab_mul {F H : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sF : Ms
     simp only [dF, dH, F0, H0]
     nlinarith
 
+lemma avgStabAlong_congr {h h' : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : AvgStabAlong G h m0)
+    (he : ∀ m u, h m u = h' m u) : AvgStabAlong G h' m0 := by
+  have : h = h' := funext fun m => funext fun u => he m u
+  rw [← this]
+  exact s
+
+lemma avgStabAlong_const_zero : AvgStabAlong G (fun (_ : Fin a → ℝ) (_ : Fin k → ℝ) => (0 : ℝ)) m0 :=
+  fun _ _ _ _ ε hε => by simp [not_le.mpr hε]
+
+end StabAlongCalc
+
+/-! ### Mean-square stable functions -/
+
+section MsStabCalc
+
+variable {a k : ℕ} {m0 : Fin a → ℝ}
+
+lemma MsStab.plx {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (hh : MsStab h m0) : Plx (h m0) := by
+  obtain ⟨L, p, hp⟩ := hh.1
+  exact LocPL.of_pl hp
+
+/-- A Lipschitz function of the row is stable. -/
+theorem msStab_lip {r : (Fin k → ℝ) → ℝ} {L : ℝ} (hr : ∀ u v, |r u - r v| ≤ L * ‖u - v‖) :
+    MsStab (fun (_ : Fin a → ℝ) u => r u) m0 :=
+  ⟨⟨L, 0, fun u v => by simpa using hr u v⟩, fun _ _ _ => stabAlong_lip hr⟩
+
+lemma msStab_const (c : ℝ) : MsStab (fun (_ : Fin a → ℝ) (_ : Fin k → ℝ) => c) m0 :=
+  msStab_lip (r := fun _ => c) (L := 0) fun u v => by simp
+
+lemma msStab_add {h1 h2 : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s1 : MsStab h1 m0) (s2 : MsStab h2 m0) :
+    MsStab (fun m u => h1 m u + h2 m u) m0 :=
+  ⟨(s1.plx.add s2.plx).pl, fun G Z hG => stabAlong_add (s1.2 G Z hG) (s2.2 G Z hG)⟩
+
+lemma msStab_smulc (c : ℝ) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : MsStab h m0) :
+    MsStab (fun m u => c * h m u) m0 :=
+  ⟨((plx_const c).mul s.plx).pl, fun G Z hG => stabAlong_smulc c (s.2 G Z hG)⟩
+
+lemma msStab_sub {h1 h2 : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s1 : MsStab h1 m0) (s2 : MsStab h2 m0) :
+    MsStab (fun m u => h1 m u - h2 m u) m0 :=
+  ⟨(s1.plx.sub s2.plx).pl, fun G Z hG => stabAlong_sub (s1.2 G Z hG) (s2.2 G Z hG)⟩
+
+lemma msStab_congr {h h' : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : MsStab h m0) (he : ∀ m u, h m u = h' m u) :
+    MsStab h' m0 := by
+  have : h = h' := funext fun m => funext fun u => he m u
+  rw [← this]
+  exact s
+
+lemma msStab_finset_sum {ι : Type*} (S : Finset ι) {h : ι → (Fin a → ℝ) → (Fin k → ℝ) → ℝ}
+    (s : ∀ i ∈ S, MsStab (h i) m0) : MsStab (fun m u => ∑ i ∈ S, h i m u) m0 := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => simpa using msStab_const (a := a) (k := k) (m0 := m0) 0
+  | insert x S hx ih =>
+      refine msStab_congr (msStab_add (s x (mem_insert_self x S)) (ih fun i hi => s i (mem_insert_of_mem hi)))
+        fun m u => ?_
+      rw [sum_insert hx]
+
+/-- A Lipschitz function of a stable function is stable. -/
+lemma msStab_comp {g : ℝ → ℝ} (hg : Lip g) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : MsStab h m0) :
+    MsStab (fun m u => g (h m u)) m0 :=
+  ⟨(s.plx.comp hg).pl, fun G Z hG => stabAlong_comp hg (s.2 G Z hG)⟩
+
+/-- A coefficient continuous in the moments times a stable function is stable. -/
+lemma msStab_smul {c : (Fin a → ℝ) → ℝ} (hc : ContinuousAt c m0) {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ}
+    (s : MsStab h m0) : MsStab (fun m u => c m * h m u) m0 :=
+  ⟨((plx_const (c m0)).mul s.plx).pl, fun G Z hG => stabAlong_smul hc (hG.regAlong s.plx) (s.2 G Z hG)⟩
+
+/-- A bounded stable function times a stable function is stable. -/
+lemma msStab_mul_bdd {β h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sβ : MsStab β m0) {B : ℝ} (hB : ∀ m u, |β m u| ≤ B)
+    (s : MsStab h m0) : MsStab (fun m u => β m u * h m u) m0 :=
+  ⟨(sβ.plx.mul s.plx).pl, fun G Z hG => stabAlong_mul_bdd (sβ.2 G Z hG) hB (hG.regAlong s.plx) (s.2 G Z hG)⟩
+
+/-- A product of two stable functions has stable averages. -/
+theorem avgStab_mul {F H : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sF : MsStab F m0) (sH : MsStab H m0) :
+    AvgStab (fun m u => F m u * H m u) m0 :=
+  ⟨(sF.plx.mul sH.plx).pl, fun G Z hG => avgStabAlong_mul (sF.2 G Z hG) (sH.2 G Z hG) (hG.regAlong sF.plx)
+    (hG.regAlong sH.plx)⟩
+
 lemma avgStab_congr {h h' : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : AvgStab h m0) (he : ∀ m u, h m u = h' m u) :
     AvgStab h' m0 := by
   have : h = h' := funext fun m => funext fun u => he m u
@@ -424,7 +494,7 @@ lemma avgStab_congr {h h' : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s : Av
   exact s
 
 lemma avgStab_const_zero : AvgStab (fun (_ : Fin a → ℝ) (_ : Fin k → ℝ) => (0 : ℝ)) m0 :=
-  ⟨⟨0, 0, fun u v => by simp⟩, fun G G' Z m _ _ _ ε hε => by simp [not_le.mpr hε]⟩
+  ⟨⟨0, 0, fun u v => by simp⟩, fun _ _ _ => avgStabAlong_const_zero⟩
 
 end MsStabCalc
 

@@ -6,11 +6,13 @@ import math
 import numpy as np
 
 from .. import provenance, rulelang
+from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
+from ..rulelang.vocabulary import leading
 from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
 from .dependence import Gather
 
@@ -25,7 +27,7 @@ FORWARD = Each(_share("input"))
 # Each input gets its slice of g (a gather, claims.RESHAPE_FORWARD): g's scale if g's entries are alike over the parts
 # (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) / total fixes only the
 # slices' weighted mean. In training a downstream grown weight adds a part of g proportional to the forward activation
-# cat(xs), whose slice i has relative scale x_i - x_cat.
+# cat(xs), whose slice i has relative scale x_i - x_cat, if the consumer's update is proportional to its input (stated).
 SLICE = MaxOf(claim("RESHAPE_FORWARD", x=G))
 
 
@@ -44,13 +46,14 @@ class Concat(Gather, Primitive):
         backward=Each(If(TRAINING,
                          MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
     claims = rule_set.claims()
+    assumes = (INPUT_PROPORTIONAL_UPDATE,)
 
     builders = ("concat",)
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",
                physical_axis: int | None = None, source_extent=None) -> Tensor:
-        """Concatenate features or a recorded physical axis; the output scale is the maximum part scale."""
+        """Concatenate features or a recorded physical axis; its mean square is the parts' size-weighted one."""
         if along not in ("features", "positions"):
             raise ValueError(f"unknown concat axis {along!r}")
         if along == "positions":
@@ -68,7 +71,19 @@ class Concat(Gather, Primitive):
                        and x.dims[axis] != dims[axis] for x in xs)]
         if len(axes) != 1:
             raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
-        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=dims[axes[0]])
+        # the joined extent is the parts' sum, whose leading order the axis must carry
+        axis, parts = dims[axes[0]], [x.dims[axes[0]].size for x in xs]
+        if axis.size != (lead := leading(parts, f"concat {name}")):
+            raise ValueError(f"concat {name}: {axis.name} scales as {axis.size}, but the sum of the parts' extents "
+                             f"({', '.join(map(str, parts))}) as {lead}")
+        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
+
+    def stated(self, op, assumptions=None):
+        # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
+        if op.attrs["along"] != "features" or (assumptions is not None
+                                               and assumptions.gradient_scale != GradientScale.TRAINING):
+            return ()
+        return self.assumes
 
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
