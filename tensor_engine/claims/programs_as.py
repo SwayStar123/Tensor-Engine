@@ -200,7 +200,9 @@ NETSOR_GENERAL_MASTER_AS = Claim(
                "converges to E ψ(Z) a.s. " + _COUPLING_NOTE + "Proof: the moment-free case of "
                "`netsor_moment_master_rate` with I = `InvSqRate` (rank stability in every rate ideal: the zero-pivot "
                "uses are exact at every width, `netsor_rank_stability_rate`), then `as_rate_ideals` and "
-               "`as_coupling`. C is not explicit and may be large; Gaussian weights, square n x n matrices."),
+               "`as_coupling`. Contains the reuse and FwdThenBwd classes with their limits "
+               "(`netsor_general_special_cases`). C is not explicit and may be large; Gaussian weights, square n x n "
+               "matrices."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),

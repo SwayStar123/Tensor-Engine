@@ -140,18 +140,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Almost-sure convergence (task 39, `claims/programs_as.py`): done for general NETSOR⊤ (O(n⁻²), no hypothesis),
-     NETSOR⊤+ under summable zero-pivot events, the NonDegenerateG MLP programs, executed networks and blocks. Open:
-     (i) NETSOR⊤+ under in-probability `RankStableG` only (findings 2026-10-31: strictly weaker, witness not
-     formalized); missing lemma: a rated `netsor_moment_master_stable` (`MsStab` / `AvgStab` / `msStab_mul_bdd` /
-     `avg_limit_transfer` with bad events in a rate ideal; the operator-norm event is already exponentially small);
-     the same chain gives a.s. for every frozen-route limit (the `_free` MLP limits, Adam, Muon, batch, NormAdam,
-     attention); (ii) sharper rates: O(n^-q) for every q (Marcinkiewicz–Zygmund moments) and TP4b's a.s. Õ(n^-1/2);
-     (iii) the in-probability chain (`CvP` calculus, `lln_rows`, `lln_param`, `cholRec_cvp(_deg)`, `thetaHatGM_cvp_deg`,
-     `netsorGenM_master_deg`, ...) is the I = `ProbRate` instance of `Proofs/ProgramsAS/`; the other copies of that
-     induction (`General/RowCvp`, `General/X/MRowCvp`, `Transpose`, `NonSmooth`, `cvp_norm_parG(M)`) are not yet
-     instances; likewise `Exec.netLawD_run_bad` repeats
-     the read-off steps of `NetLaw/Transport.netLaw_tendsto_unused` (share one equal-probabilities lemma);
+   - Almost-sure convergence (task 39, `claims/programs_as.py`): done for general NETSOR⊤ (O(n⁻²)), NETSOR⊤+
+     under summable zero-pivot events, NETSOR⊤+ with no rank hypothesis for `StableLipAt` nonlinearities (degree-1
+     tests), the MLP programs incl. `_free`, executed networks, blocks. Open: (i) JointPL outside `StableLipAt` and
+     tests of degree > 1 under in-probability `RankStableG` only; first missing lemma: rated higher-moment closeness
+     of executed and frozen G-vars, ∀ r, CvI I (avg ‖P_i − F_i‖^(2r)) 0 (deterministically false; the doubled program
+     is rank unstable); (ii) a.s. for the other frozen-route and piecewise limits (Adam, Muon, batch, NormAdam,
+     attention, `netsor_piecewise_master_theorem`, the fixed-fan-in `training_*`); (iii) O(n^-q) for every q and
+     TP4b's a.s. Õ(n^-1/2); (iv) the remaining copies of the in-probability induction (`General/RowCvp`,
+     `General/X/MRowCvp`, `Transpose`, `NonSmooth`, `cvp_norm_parG(M)`) are not yet `ProbRate` instances, and
+     `Exec.netLawD_run_bad` repeats `NetLaw/Transport.netLaw_tendsto_unused`'s read-off;
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm > 0; ε_norm = 0 needs act bounded away from 0
      on a half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, Lipschitz

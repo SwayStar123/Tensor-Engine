@@ -795,8 +795,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   ideal (→ 0, summable, O(n⁻²); fourth-moment LLN), a.s. under every coupling of the widths, equivalent to a.s. under
   Yang's product coupling (`as_coupling`). General NETSOR⊤ at O(n⁻²) with no new hypothesis
   (`netsor_general_master_as`); NETSOR⊤+ under rank stability in the same rate ideal (`netsor_moment_master_rate`,
-  `netsor_rank_stability_rate`); MLP SGD step / T steps, executed networks from iid N(0, 1) weights (`netLawD 2`;
-  any coupling of the widths), block programs (`netsor_mlp_*_rate`, `*_as`, `block_master_rate`).
+  `netsor_rank_stability_rate`); NETSOR⊤+ with no rank hypothesis for `StableLipAt` nonlinearities, degree-1 tests
+  (`netsor_moment_master_stable_as`, frozen-program comparison); MLP SGD step / T steps incl. the `_free` forms,
+  executed networks from iid N(0, 1) weights (`netLawD 2`), block programs (`netsor_mlp_*`, `block_master_rate`).
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
