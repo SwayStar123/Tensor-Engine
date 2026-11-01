@@ -1,5 +1,4 @@
-/- Tail constants `rChol` of the empirical Cholesky entries: nonnegative, monotone in the Gram constants and in the
-   column index. -/
+/- Tail constants `rChol` of the empirical Cholesky entries: nonnegative and monotone in the column index. -/
 import TensorEngine.Proofs.RatesGeneral.Tail
 
 noncomputable section

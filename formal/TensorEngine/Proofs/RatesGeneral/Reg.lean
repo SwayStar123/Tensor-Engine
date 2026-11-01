@@ -11,7 +11,7 @@ namespace TensorEngine.RatesGen
 
 open Limits (PseudoLipschitz)
 
-/-! ### Order and monotonicity of the constants -/
+/-! ### Order of the constants -/
 
 /-- Componentwise order of regularity constants. -/
 instance : LE QC := ⟨fun x y => x.L ≤ y.L ∧ x.p ≤ y.p ∧ x.g ≤ y.g⟩
@@ -24,14 +24,6 @@ lemma QC.le_trans {x y z : QC} (h1 : x ≤ y) (h2 : y ≤ z) : x ≤ z :=
 lemma le_qMax_left (x y : QC) : x ≤ qMax x y := ⟨le_max_left _ _, le_max_left _ _, le_max_left _ _⟩
 
 lemma le_qMax_right (x y : QC) : y ≤ qMax x y := ⟨le_max_right _ _, le_max_right _ _, le_max_right _ _⟩
-
-lemma qComp_mono {Lψ Lψ' : ℝ} {pψ pψ' : ℕ} {x x' : QC} (h0 : 0 ≤ Lψ) (hx0 : 0 ≤ x.L) (hL : Lψ ≤ Lψ')
-    (hp : pψ ≤ pψ') (hx : x ≤ x') : qComp Lψ pψ x ≤ qComp Lψ' pψ' x' := by
-  refine ⟨?_, Nat.add_le_add (Nat.mul_le_mul hx.2.2 hp) hx.2.1, Nat.mul_le_mul hx.2.2 (by omega)⟩
-  have h1 : 1 ≤ 1 + 2 * x'.L := by linarith [hx.1]
-  have h2 : (1 + 2 * x.L) ^ (pψ + 1) ≤ (1 + 2 * x'.L) ^ (pψ' + 1) :=
-    (pow_le_pow_left₀ (by linarith) (by linarith [hx.1]) _).trans (pow_le_pow_right₀ h1 (by omega))
-  exact mul_le_mul hL h2 (by positivity) (h0.trans hL)
 
 /-! ### The calculus -/
 

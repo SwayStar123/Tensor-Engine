@@ -1,6 +1,6 @@
 /- The tail calculus of `CvR`: closure under the operations the row-average induction uses (sum, product, inverse,
-   square root, sup norm, transport), each with the constants `rAdd`, `rSum`, `rMul`, `rInv`, `rSqrt`, `rScale` of
-   `Defs.lean`, and nonnegativity / monotonicity of those constants. -/
+   square root, transport), each with the constants `rAdd`, `rSum`, `rMul`, `rInv`, `rSqrt`, `rScale` of
+   `Defs.lean`, and nonnegativity of those constants. -/
 import TensorEngine.Proofs.RatesGeneral.Defs
 
 open MeasureTheory
@@ -9,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.RatesGen
 
-/-! ### Constants: nonnegativity and monotonicity -/
+/-! ### Constants: nonnegativity and order -/
 
 /-- Nonnegative tail constants. -/
 abbrev RC.Nn (x : RC) : Prop := 0 ≤ x.A ∧ 0 ≤ x.B
@@ -42,37 +42,6 @@ lemma rMax_nonneg {x y : RC} (hx : x.Nn) : (rMax x y).Nn :=
 lemma rScale_nonneg (m : ℕ) {x : RC} (hx : x.Nn) : (rScale m x).Nn :=
   ⟨mul_nonneg (Nat.cast_nonneg m) hx.1, mul_nonneg (Nat.cast_nonneg m) hx.2⟩
 
-lemma rAdd_mono {x x' y y' : RC} (hx : x.Le x') (hy : y.Le y') : (rAdd x y).Le (rAdd x' y') :=
-  ⟨by unfold rAdd; linarith [hx.1, hy.1], by unfold rAdd; linarith [hx.2, hy.2]⟩
-
-lemma rSum_mono (m : ℕ) {x x' : RC} (h : x.Le x') : (rSum m x).Le (rSum m x') :=
-  ⟨mul_le_mul_of_nonneg_left h.1 (by positivity), mul_le_mul_of_nonneg_left h.2 (Nat.cast_nonneg m)⟩
-
-lemma rMul_mono {x x' y y' : RC} (Cb Db : ℝ) (hx : x.Le x') (hy : y.Le y') :
-    (rMul x y Cb Db).Le (rMul x' y' Cb Db) := by
-  refine ⟨?_, ?_⟩
-  · unfold rMul
-    have h1 := mul_le_mul_of_nonneg_right hx.1 (sq_nonneg (1 + Db))
-    have h2 := mul_le_mul_of_nonneg_right hy.1 (sq_nonneg Cb)
-    simp only
-    linarith
-  · unfold rMul
-    linarith [hx.2, hy.2, hy.1]
-
-lemma rInv_mono {x x' : RC} (lam : ℝ) (h : x.Le x') : (rInv x lam).Le (rInv x' lam) := by
-  refine ⟨?_, ?_⟩
-  · unfold rInv
-    exact div_le_div_of_nonneg_right (by linarith [h.1]) (by positivity)
-  · unfold rInv
-    have := div_le_div_of_nonneg_right (by linarith [h.1] : 4 * x.A ≤ 4 * x'.A) (sq_nonneg lam)
-    linarith [h.2]
-
-lemma rSqrt_mono {x x' : RC} (lam : ℝ) (h : x.Le x') : (rSqrt x lam).Le (rSqrt x' lam) :=
-  ⟨div_le_div_of_nonneg_right h.1 (sq_nonneg lam), h.2⟩
-
-lemma rMax_mono {x x' y y' : RC} (hx : x.Le x') (hy : y.Le y') : (rMax x y).Le (rMax x' y') :=
-  ⟨max_le_max hx.1 hy.1, max_le_max hx.2 hy.2⟩
-
 lemma rMax_left (x y : RC) : x.Le (rMax x y) := ⟨le_max_left _ _, le_max_left _ _⟩
 
 lemma rMax_right (x y : RC) : y.Le (rMax x y) := ⟨le_max_right _ _, le_max_right _ _⟩
@@ -85,15 +54,15 @@ lemma measure_union_ofReal {α : Type*} [MeasurableSpace α] (ν : Measure α) {
   rw [ENNReal.ofReal_add ha hb]
   exact (measure_mono hs).trans ((measure_union_le _ _).trans (add_le_add h₁ h₂))
 
-lemma measure_iUnion_ofReal {α ι : Type*} [MeasurableSpace α] [Fintype ι] (ν : Measure α) (E : ι → Set α) {b : ℝ}
-    (h : ∀ i, ν (E i) ≤ ENNReal.ofReal b) : ν (⋃ i, E i) ≤ ENNReal.ofReal (Fintype.card ι * b) := by
-  refine (measure_iUnion_fintype_le ν E).trans ?_
-  calc ∑ i, ν (E i) ≤ ∑ _i : ι, ENNReal.ofReal b := Finset.sum_le_sum fun i _ => h i
-    _ = ENNReal.ofReal (Fintype.card ι * b) := by
-      rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
-      rcases le_or_gt 0 b with hb | hb
-      · rw [ENNReal.ofReal_mul (Nat.cast_nonneg _), ENNReal.ofReal_natCast]
-      · simp [ENNReal.ofReal_of_nonpos hb.le]
+lemma measure_finset_iUnion_ofReal {α ι : Type*} [MeasurableSpace α] (ν : Measure α) (E : ι → Set α)
+    (S : Finset ι) {m : ℕ} (hS : S.card ≤ m) {b : ℝ} (hb : 0 ≤ b) (h : ∀ i ∈ S, ν (E i) ≤ ENNReal.ofReal b) :
+    ν (⋃ i ∈ S, E i) ≤ ENNReal.ofReal (m * b) := by
+  refine (measure_biUnion_finset_le S E).trans ?_
+  calc ∑ i ∈ S, ν (E i) ≤ ∑ _i ∈ S, ENNReal.ofReal b := Finset.sum_le_sum h
+    _ = ENNReal.ofReal (S.card * b) := by
+      rw [Finset.sum_const, nsmul_eq_mul, ENNReal.ofReal_mul (Nat.cast_nonneg _), ENNReal.ofReal_natCast]
+    _ ≤ ENNReal.ofReal (m * b) :=
+      ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right (by exact_mod_cast hS) hb)
 
 /-! ### Closure of `CvR` -/
 
@@ -187,10 +156,10 @@ lemma CvR.finset_sum {m : ℕ} {X : Fin m → ∀ n, Ω n → ℝ} {c : Fin m �
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
   have htm : 0 < t / m := by positivity
   have hnt : 0 < (n : ℝ) * (t / m) ^ 2 := by positivity
-  have hsub : {ω | t ≤ |∑ i, X i n ω - ∑ i, c i|} ⊆ ⋃ i : Fin m, {ω | t / m ≤ |X i n ω - c i|} := by
+  have hsub : {ω | t ≤ |∑ i, X i n ω - ∑ i, c i|} ⊆ ⋃ i ∈ Finset.univ, {ω | t / m ≤ |X i n ω - c i|} := by
     intro ω hω
     by_contra hcon
-    simp only [Set.mem_iUnion, not_exists, Set.mem_ofPred_eq, not_le] at hcon
+    simp only [Set.mem_iUnion, Finset.mem_univ, exists_prop, true_and, not_exists, Set.mem_ofPred_eq, not_le] at hcon
     have h1 : |∑ i, X i n ω - ∑ i, c i| ≤ ∑ i, |X i n ω - c i| := by
       rw [← Finset.sum_sub_distrib]
       exact Finset.abs_sum_le_sum_abs _ _
@@ -198,10 +167,9 @@ lemma CvR.finset_sum {m : ℕ} {X : Fin m → ∀ n, Ω n → ℝ} {c : Fin m �
       Finset.sum_lt_sum_of_nonempty ⟨⟨0, hm⟩, Finset.mem_univ _⟩ fun i _ => hcon i
     rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_div_cancel₀ _ hm'.ne'] at h2
     exact absurd (hω : t ≤ _) (not_le.mpr (h1.trans_lt h2))
-  refine (measure_mono hsub).trans ((measure_iUnion_ofReal (μ n) _ fun i => h i n hn _ htm).trans
-    (le_of_eq ?_))
+  refine (measure_mono hsub).trans ((measure_finset_iUnion_ofReal (μ n) _ Finset.univ
+    (m := m) (by simp) (by positivity) fun i _ => h i n hn _ htm).trans (le_of_eq ?_))
   congr 1
-  rw [Fintype.card_fin]
   unfold rSum
   field_simp
 

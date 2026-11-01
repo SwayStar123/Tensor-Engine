@@ -1,9 +1,6 @@
-/- Proofs of the generated claim statements of area RatesGeneral (`TensorEngine/Generated/RatesGeneral.lean`, generated
-   from `tensor_engine/claims/rates_general.py`). One `<claim>_identity_holds` per claim. Lemmas under
-   `Proofs/RatesGeneral/`: `Defs.lean` (the constants), `Tail*`, `Reg*`, `RowReg`, `Gauss` (tail and regularity
-   calculi, the rate LLN), `Diag*`, `Param*` (empirical parameters: `thetaHat_cvr`), `Master*` (`netsor_master_rate`),
-   `Bound` (`netsor_limit_param_bound`), `Train*` (the T-step SGD program), `Witness` / `TrainWitness*` (non-vacuity),
-   `Width` (`rate_to_width`, `mse_window`). -/
+/- Proofs of the generated RatesGeneral claims (`Generated/RatesGeneral.lean`, from `claims/rates_general.py`): one
+   `<claim>_identity_holds` each, built from the lemmas under `Proofs/RatesGeneral/` (the `RatesGen` constants, the
+   tail and regularity calculi, `netsor_master_rate`, the T-step SGD program, witnesses, `rate_to_width`). -/
 import TensorEngine.Generated.RatesGeneral
 import TensorEngine.Proofs.RatesGeneral.Train
 import TensorEngine.Proofs.RatesGeneral.TrainWitness

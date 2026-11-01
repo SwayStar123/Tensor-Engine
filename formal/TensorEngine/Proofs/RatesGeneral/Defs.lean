@@ -1,15 +1,6 @@
-/- Definitions the RatesGeneral claims are stated about: the explicit constants of the non-asymptotic NETSOR⊤+
-   master theorem (`Programs.GenX`, the program object of `netsor_moment_master_theorem`). No proofs here.
-
-   Two calculi carry the constants, each a closed-form recursion over program data:
-   * tail constants `RC` (A, B) of a quantitative convergence in probability (`CvR`): P(|X_n − c| ≥ t) ≤
-     A/(n t²) + B/n for every n ≥ 1 and t > 0 (Chebyshev, so the dependence on a failure probability δ is 1/δ);
-   * regularity constants `QC` (L, p, g) of a function F(θ, e) of a parameter θ (within distance 1 of θ₀) and a
-     Gaussian row e (`QPL`): growth L (1 + ‖e‖)^g and Lipschitz modulus L (1 + ‖e‖ + ‖e'‖)^p in (θ, e).
-   The row map (`GenX.stG`) gets `qSt`; the empirical parameters (`GenX.thetaHatG`) get `rPar`; the test averages
-   `rTest`; the limit parameters are bounded by `thBd`. Program data: σ, the regularity constants of the input and
-   moment nonlinearities with the moments as parameter (`PhiReg`), a lower bound lam on every limit pivot, a bound
-   Θ on the limit parameters and the largest class size (`cMax`). The constants are uniform over instructions. -/
+/- Constants of the non-asymptotic NETSOR⊤+ master theorem (`Programs.GenX`): tail constants `RC` of a quantitative
+   convergence in probability (`CvR`), regularity constants `QC` of parameter-dependent row functions (`QPL`), and the
+   recursions `qSt`, `rPar`, `rTest`, `thBd` over program data. No proofs here. -/
 import Mathlib.Probability.Moments.Basic
 
 open MeasureTheory
