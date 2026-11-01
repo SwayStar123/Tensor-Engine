@@ -794,18 +794,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31). Open: one GPT
        run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy; μP across the full sweeps
        has one seed (pre-registered budget drop; 3 seeds only at the width target). From task 42 (per-role lr,
-       findings 2026-10-31):
-       - ViT's exponent verdicts, as its pre-registration requires, all uncalibrated (the null role fired): re-derive
-         the step of out (`head.weight`: lr n^-1, wd n; shift +0.71, seeds 0.67 / 0.68 / 0.19, the one curved, high-gain
-         shift; Llama's head, same rule, +0.12), hidden (`qkv`, `fc1`: lr n^-1, wd n; shift +0.93, one seed 0.33, gain ≤
-         0.0023), vector (norm gains and biases, `qkv` / `fc1` biases: lr 1; `proj` / `fc2` biases: lr L^-1; flat at d
-         512, same-sign seeds by construction) and other (`head.bias`: lr 1; gain ≤ 0.0015), then a coordinate check,
-         before calling any a bug.
-       - Llama's norm-gain lr (lr 1) is undetermined at d 512 (still falling at the 2-shift limit, +7; gain 0.050; d 128
-         never ran above +2): run d 128 at +3..+7, and both widths with out at its optimum, before reading width
-         dependence.
-       - ViT's d 128 constants transfer incompletely (C_T − C_P -0.04 to -0.09, post hoc; source unmeasured); whether
-         the constants hold with training length; write at zero init.
+       findings 2026-11-01), derivation first, then a coordinate check, before calling anything a bug:
+       - Llama's RMSNorm-gain lr (lr 1; 1-D, undecayed here) gains at d 512 and not at d 128, also with out at its
+         optimum (registered): re-derive its width exponent.
+       - ViT out (`head.weight`: lr n^-1, wd n; shift +0.71; Llama's head, same rule, +0.12) and hidden (`qkv`, `fc1`:
+         lr n^-1, wd n; shift +0.93, gain not above null): null-fired, noise-limited leads.
+       - ViT write (`proj`, `fc2`: lr L^-1 n^-1, wd L n) is flat at both widths (registered): no re-derivation; recheck
+         it, best near frozen (post hoc), at a longer horizon and at zero init. ViT vector and other gain no more than
+         the null role.
+       - Document per-group constants: editing `group["lr"]` after `Traced.param_groups` sets one, and under torch
+         AdamW also scales lr·wd, while the engine's decay rule is derived at its own lr. The engine's structural role
+         is `Rule.role`; task 42's six labels are experiment code (`experiments.release.arms.engine_roles`).
        Batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½), so state them as such in the docs
        until validated. Frontend items from the CPU run:
        - depth-axis discovery on HF blocks: `repeated_blocks` traces a standalone decoder layer without inputs (FX and
@@ -1242,9 +1241,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). T11 (2026-10-05): no step-1 criterion explains
     the sweep's constants; the horizon compresses the embedding's to ~3 octaves (sweep 2.4) and not the vector class's.
     Need a theory that includes the long horizon (P0.7.6.1), or online estimation of a few per-group scalars.
-    Task 42 (400 steps, d 128 / 512): one lr for all roles leaves 0.05-0.15 nats on ViT and Llama (paired C_T − E);
-    out's constant is ~2^4 on both, in's and write's differ. Test out's at a longer horizon and at L 8 before
-    positing a structural readout factor (T11's readout constant moved with the horizon).
+    Task 42 (400 steps, d 128 / 512): one lr for all roles leaves 0.0490-0.1542 nats on ViT and Llama (paired C_T − E);
+    out's constant is 2^3.92-2^4.74 on both, write's below 1 (flat on ViT), in's differs by model. Test out's at a
+    longer horizon and at L 8 before positing a structural readout factor (T11's readout constant moved with the
+    horizon).
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread: derived from the gradient covariance's spectral decay (2026-10-03, T7: `Rotated(decay=...)`,
     `gradient_spectrum`; spread = clip(2 (1 − a), 0, 1), asymptotic: over a 4x range of widths the apparent spread is a
