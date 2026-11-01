@@ -43,6 +43,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 46 | finite-width error bounds and the engine's minimum width (Lean + engine); launch when limits allow |
 | 47 | an SDE theorem for Adam's batch and duration rules (Lean + theory); launch when limits allow |
 | 48 | HDiT with independent stage widths and depths: the merge / split defect, multi-axis transfer |
+| 49 | speed bundle: #46 + #60 with one full verification (Lean differential included) |
+| 50 | integration train 5a, engine core: #37, #44, #48, #50, #55, #56 |
+| 51 | integration train 5b, library and optimizers: #52, #53, #57, #59 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
