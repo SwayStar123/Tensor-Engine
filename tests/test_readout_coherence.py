@@ -184,11 +184,12 @@ def test_the_witness_keeps_its_sign_at_depth_one(witness):
 @pytest.mark.parametrize("fn, biases", [
     ("relu", False), ("bounded_decay", False), ("hardsigmoid", False), ("relu6", False), ("sqrt_softplus", False),
     ("softplus", False), ("sigmoid", False), ("tanh", True)])
-def test_the_coefficient_keeps_its_sign_at_the_derived_exponents_for_the_cases_without_a_proof(fn, biases):
-    """The stated condition for the cases the Lean proof does not cover (relu and the other one-signed kinks, a
-    decreasing phi, biases): the readout coefficient stays positive (sign -l'(0), x = 1) over W_in init 0.3 and 3,
-    W_in step 0.5 and 5, hidden step 0.3, 3 and 30, SGD and Adam, k = 2 and 3, two seeds, n = 512. The floor is small
-    because bounded_decay's slope is. No proof backs these cases: this is the evidence the stated text cites."""
+def test_the_coefficient_keeps_its_sign_at_the_derived_exponents_numerically(fn, biases):
+    """Numerical evidence for the stated condition, mainly where the Lean proof does not reach (relu and the other
+    one-signed kinks, a decreasing phi, biases; softplus and sigmoid are also proved): the readout coefficient stays
+    positive (sign -l'(0), x = 1) over W_in init 0.3 and 3, W_in step 0.5 and 5, hidden step 0.3, 3 and 30, SGD and
+    Adam, k = 2 and 3, two seeds, n = 512. The floor is small because bounded_decay's slope is. This is the evidence
+    the stated text cites."""
     for adam in (False, True):
         for depth in (2, 3):
             for seed, init_in, first, hidden in itertools.product((0, 1), (0.3, 3.0), (0.5, 5.0), (0.3, 3.0, 30.0)):

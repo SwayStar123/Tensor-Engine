@@ -4,7 +4,8 @@
 
    Parameters are sequences θ : ℕ → ℝ of which only the first T entries matter; their distance is
    `pd T θ θ'` = max_(s<T) |θ s − θ' s|.
-   * `lln_param_of_dist` (the one proof; `lln_param_of_cvP` for a `Fin r` parameter) and `lln_paramT`: if θ_n s → θ* s in probability for s < T and |Ψ(θ, r) − Ψ(θ*, r)| ≤ pd T θ θ* · K(r) near θ*,
+   * `lln_param_of_dist` (the one proof; `lln_param_of_cvP` for a `Fin r` parameter) and `lln_paramT`: if
+     θ_n s → θ* s in probability for s < T and |Ψ(θ, r) − Ψ(θ*, r)| ≤ pd T θ θ* · K(r) near θ*,
      with Ψ(θ*, ·), K ∈ L², then (1/n) Σ_i Ψ(θ_n, E i) → E Ψ(θ*, ξ).
    * `LocPoly T F θ0`: F(θ, ·) measurable, and near θ0 (pd ≤ 1) both |F| and its Lipschitz constant in θ are
      bounded by C (1 + ‖r‖)^q. Closed under rows of polynomial growth, coordinates θ s (s < T), +, −, ×,

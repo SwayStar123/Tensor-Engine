@@ -11,11 +11,11 @@ The lexicographic claim does not: k = 1, tanh, σ_in = 0, input lr exponent λ_i
 O(1) and is not lazy (executed numerically, not in Lean), so x* is not the maximum there. The shipped lr differs from
 the normalised step by random factors of order one (Θ_P(1)), so the normalised step's argument is not uniform in the
 constants.
-Activations: what was measured is the readout coherence coefficient at the derived exponents (the K of 2026-10-31,
-the sign `Coherence k` needs), on the Lean model's step, n = 2048, seed 0, over the 48-setting grid of 2026-10-31. It
-is positive in every setting for relu, softplus, sigmoid, gelu and silu at k = 1, 2 with SGD and Adam (k = 3 with SGD
-for relu, softplus, sigmoid). The proof covers strictly increasing C¹ φ, odd or one-signed (softplus, sigmoid; relu
-needs a kink / no-atom route, gelu / silu new integral sign proofs). Monotone non-odd sign-indefinite φ
+Activations: what was measured is the readout coherence coefficient at the derived exponents (the K of 2026-10-31, the
+sign `Coherence k` needs), on the Lean model's step, n = 2048, seed 0, a 48-setting grid of constants like
+2026-10-31's. It is positive in every setting for relu, softplus, sigmoid, gelu and silu at k = 1, 2 with SGD and Adam
+(k = 3 with SGD for relu, softplus, sigmoid). The proof covers strictly increasing C¹ φ, odd or one-signed (softplus,
+sigmoid; relu needs a kink / no-atom route, gelu / silu new integral sign proofs). Monotone non-odd sign-indefinite φ
 (1 + logsigmoid) makes it false at one constant (2026-10-31).
 
 ## 2026-10-31 — The readout's coherent term can vanish for a monotone non-odd activation

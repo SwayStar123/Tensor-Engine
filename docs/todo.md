@@ -146,8 +146,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      2026-11-01), the shipped step's desiderata at x* (needs the gradient-RMS ratio to converge in probability);
      (ii) activations: relu (kink: needs a no-atom route), gelu / silu (non-monotone: new integral sign proofs);
      monotone φ taking both signs without being odd is false at one constant; (iii) residual depth α, other
-     optimizers, other graph classes (`EndGoal` is a schema); (iv) generalise `lln_paramT` (`LocPoly.lean`) to
-     arbitrary μ / sample maps so Soundness's `lln_param_of_cvP` and the `LocPolyF` shim can go.
+     optimizers, other graph classes (`EndGoal` is a schema); (iv) the `LocPolyF` adapter (`RatesJoint.lean`):
+     restate `LocPoly` for `Fin r` parameters so it can go.
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm > 0; ε_norm = 0 needs act bounded away from 0
      on a half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, Lipschitz

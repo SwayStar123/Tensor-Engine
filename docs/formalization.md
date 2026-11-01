@@ -1287,8 +1287,8 @@ plus the stated desiderata).
   set of φ' (`derivNull`), probes on raw weight entries (removed).
 - Open (todo P0.4): more than one step, batches, the shipped lr in the lexicographic part; relu, gelu / silu
   (numerically true at k ≤ 2, findings 2026-11-01); residual depth α, other
-  optimizers, other graph classes (`EndGoal` is a schema); generalising `lln_paramT` (`LocPoly.lean`) so Soundness's
-  `lln_param_of_cvP` and `LocPolyF` shim go.
+  optimizers, other graph classes (`EndGoal` is a schema); the `LocPolyF` adapter (`RatesJoint.lean`; needs `LocPoly`
+  for `Fin r` parameters).
 
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
