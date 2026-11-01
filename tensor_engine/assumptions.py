@@ -229,9 +229,17 @@ CONTRACT_GRADIENT_INDEPENDENCE = Stated(
 
 COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "coefficient-gradient independence",
-    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
-    "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
-    "the two are correlated, which the aligned (training) reading takes as complete alignment")
+    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry, an attention probability, a "
+    "routing weight) is read with the output gradient fixed, independent of the noise of the vector it multiplies "
+    "(claims.COEFFICIENT_GRADIENT, claims.ATTEND_BACKWARD_PROBS); in training the two are correlated, which the aligned "
+    "(training) reading takes as complete alignment")
+
+VALUES_GRADIENT_INDEPENDENCE = Stated(
+    "values-gradient independence",
+    "the values' gradient sum_k w_k g_k of a weighted sum over a growing number of output gradients (a mix's targets: "
+    "claims.WEIGHTED_SUM_VJP; attention's queries: claims.ATTEND_BACKWARD_VALUES) is read with the gradients' noise "
+    "independent of the weights, their common part independent (a mix) or the values' repeated content (attention: "
+    "value_independence) at init, and completely aligned with the weights in training")
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",

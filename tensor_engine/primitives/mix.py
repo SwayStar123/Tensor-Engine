@@ -20,11 +20,11 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import VALUES_GRADIENT_INDEPENDENCE, Coherence, GradientScale, Stated
 from ..capture import averaged
 from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                       WEIGHTED_SUM_VJP)
-from ..claims.core import read_under
+from ..claims.core import gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
@@ -36,12 +36,6 @@ ORTHOGONAL_TERMS = Stated(
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be")
-
-VALUES_GRADIENT_INDEPENDENCE = Stated(
-    "mix values-gradient independence",
-    "the values' gradient sum_k w_ik g_k over a growing number of targets (claims.WEIGHTED_SUM_VJP) is read with the "
-    "output gradient independent of the weights at init (a CLT sum) and completely aligned with them in training")
-
 
 def _laid_out(op, step):
     """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
@@ -152,15 +146,17 @@ class Mix(Primitive):
         count = _summed(op)
         training = a.gradient_scale == GradientScale.TRAINING
         common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
-        d_weights = COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
-                                                  factor=factor)
+        with gradient_of(0):
+            d_weights = COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
+                                                      factor=factor)
         # values: dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
         target_count = total_size(op.attrs.get("targets", ()))
-        if target_count != ONE:
-            read_under(VALUES_GRADIENT_INDEPENDENCE)
-        targets = rules.aligned_gain(target_count, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
-        d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]
+        with gradient_of(1):
+            if target_count != ONE:
+                read_under(VALUES_GRADIENT_INDEPENDENCE)
+            targets = rules.aligned_gain(target_count, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
+            d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]
         return [mono_max(d_weights), mono_max(d_values)]
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):

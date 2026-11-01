@@ -20,7 +20,8 @@ Theory (claims in `claims/routing.py`):
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
   B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
   selecting the member (claims.ROUTED_EFFECTIVE_POSITIONS); the scores' gradient is c <g, v_e - u> / S over the value
-  coordinates (CLT at init, aligned in training) on the selected members (claims.SPARSE_RMS over the N members).
+  coordinates (CLT at init, aligned in training: coefficient-gradient independence) on the selected members
+  (claims.SPARSE_RMS over the N members).
 
 `refresh_routed_support` marks the matrix parameters whose output gradient the route supports on its selected members
 (derived from the dims, the consumers and each primitive's `local_along`, never names) with the count k, which their
@@ -32,9 +33,11 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, Coherence, GradientScale,
+                           JointLaw, Stated)
 from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
+from ..claims.core import gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, no_rule
@@ -180,11 +183,14 @@ class Route(Primitive):
         d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
         # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
         training = a.gradient_scale == GradientScale.TRAINING
-        summed = rules.sum_gains(op.output.size, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
-        per_member = [factor + g + xs[1] + gain for gain in summed]
-        if normaliser is not None:
-            per_member = [t for m in per_member for t in ROUTE_WEIGHT_CHANGE.exponent(dscore=m, normalizer=normaliser)]
-        d_scores = [t for m in per_member for t in SPARSE_RMS.exponent(x=m, active=top, total=over)]
+        with gradient_of(0):
+            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE)
+            summed = rules.sum_gains(op.output.size, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
+            per_member = [factor + g + xs[1] + gain for gain in summed]
+            if normaliser is not None:
+                per_member = [t for m in per_member
+                              for t in ROUTE_WEIGHT_CHANGE.exponent(dscore=m, normalizer=normaliser)]
+            d_scores = [t for m in per_member for t in SPARSE_RMS.exponent(x=m, active=top, total=over)]
         return [mono_max(d_scores), mono_max(d_values)]
 
     def carried(self, op):

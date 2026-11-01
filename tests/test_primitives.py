@@ -53,7 +53,7 @@ def test_declared_claims_are_the_ones_the_module_reads(kind):
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
-    own_rules = vars(type(primitive)).get("rule_set") is not None      # an inherited rule set's claims are its owner's
+    own_rules = "rule_set" in vars(type(primitive))     # an inherited rule set's claims are its owner's
     assert set(primitive.claims) == held | (set(primitive.rule_set.claims()) if own_rules else set())
     assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 
@@ -284,8 +284,8 @@ def test_tied_transformer_states_random_backward_independence_at_init():
 @pytest.mark.parametrize("zero_init", [False, True])
 def test_short_convolution_backward_regimes_reach_upstream(zero_init):
     """Random taps read their transposed convolution under tap independence, grown taps aligned with g: V's gradient
-    passes the one the taps have; S carries tap independence itself either way (`ShortConv.assumes`). At the init
-    gradient scale, so the random readout R's grown part does not act."""
+    passes the one the taps have, S's own gradient neither. At the init gradient scale, so the random readout R's grown
+    part does not act."""
     from tensor_engine import Graph
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
@@ -294,7 +294,7 @@ def test_short_convolution_backward_regimes_reach_upstream(zero_init):
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     g.loss(g.linear(g.shortconv(h, kernel, "S", zero_init=zero_init), out, "R"))
     init = Assumptions(gradient_scale="init")
-    assert _carriers(g, TAP_INDEPENDENCE, assumptions=init) == ({"S"} if zero_init else {"S", "V"})
+    assert _carriers(g, TAP_INDEPENDENCE, assumptions=init) == (set() if zero_init else {"V"})
     assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == ({"V"} if zero_init else set())
 
 
@@ -355,24 +355,93 @@ def _mix_graph(cut=None, targets=False):
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
-@pytest.mark.parametrize("targets,expected", [(True, {"V", "Ww", "Wx"}), (False, set())])
+@pytest.mark.parametrize("targets,expected", [(True, {"V", "Wx"}), (False, set())])
 def test_mix_values_gradient_rests_on_its_target_sum(gradient_scale, targets, expected):
     """The values' gradient sum_k w_ik g_k over a growing target count (CLT at init, aligned in training): the
-    parameters upstream carry it at both gradient scales; no growing targets (the plain stream read) states nothing."""
-    from tensor_engine.primitives.mix import VALUES_GRADIENT_INDEPENDENCE
+    parameters upstream of the values carry it at both gradient scales, not the weights' Ww; no growing targets (the
+    plain stream read) states nothing."""
+    from tensor_engine.assumptions import VALUES_GRADIENT_INDEPENDENCE
     assumptions = Assumptions(gradient_scale=gradient_scale)
     assert _carriers(_mix_graph(targets=targets), VALUES_GRADIENT_INDEPENDENCE, assumptions=assumptions) == expected
 
 
-@pytest.mark.parametrize("cut,expected", [(None, {"V", "Ww", "Wx"}), ("frozen", {"V", "Wx"}),
-                                          ("stop_gradient", {"Ww", "Wx"})])
+@pytest.mark.parametrize("cut,expected", [(None, {"V", "Ww"}), ("frozen", {"V"}), ("stop_gradient", {"Ww"})])
 def test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_the_weights(cut, expected):
-    """claims.COEFFICIENT_GRADIENT's regime (the mix weights' gradient) on the parameters upstream of the mix's inputs
-    (`provenance.backward_regimes` gives an op's regimes to all of them, so the values' Wx too), not the readout R."""
+    """claims.COEFFICIENT_GRADIENT's regime (the mix weights' gradient) on the parameters upstream of the weights, not
+    the values' Wx (its gradient w g reads no coefficient gradient) or the readout R."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     from tensor_engine.primitives.mix import Mix
     assert COEFFICIENT_GRADIENT_INDEPENDENCE not in Mix.assumes
     assert _carriers(_mix_graph(cut), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+
+
+def test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_input():
+    """attend's probabilities' gradient sum_c g_c v_kc (a coefficient's) and its values' gradient sum_q p_qk g_q: each
+    on the parameters upstream of its own input only."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
+    assert _carriers(M.attention_block(), COEFFICIENT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
+    assert _carriers(M.attention_block(), VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
+
+
+def test_hyper_residual_backward_regimes_belong_to_their_own_gradient():
+    """The stream's gradient M g reads no regime, the mixing's and the write's the coefficient gradient's, the
+    branch's sum_k c_k g_k the stream gradient's (`claims.core.gradient_of`)."""
+    from tensor_engine import rules
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import hyper_residual
+    from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
+    op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
+    with regimes_read() as log:
+        rules.backward(op, [ONE] * 4, ONE, None, ONE if op.has_factor else None, Assumptions())
+    assert sorted(log, key=lambda read: read[0]) == [(1, COEFFICIENT_GRADIENT_INDEPENDENCE),
+                                                     (2, COEFFICIENT_GRADIENT_INDEPENDENCE),
+                                                     (3, STREAM_GRADIENT_INDEPENDENCE)]
+
+
+def _backward_corpus():
+    """Graphs that together use every primitive, with growing sums (heads, head dims, positions, members)."""
+    from tensor_engine import Graph
+    from tensor_engine.primitives import conformance_cases
+    from tests import models_coverage as C
+    yield from (case.graph() for case in conformance_cases().values())
+    yield from (C.shared_qk_attention(), M.deep_transformer(), M.completep_transformer(), M.hdit_graph(),
+                M.dropout_mlp(), C.rope_on_fixed_input())
+    g = Graph()
+    g.loss(g.scale(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("out"), "W"), name="scaled"))
+    yield g
+
+
+def test_every_backward_reading_that_changes_in_training_declares_its_regime():
+    """A backward rule whose gradient to an input differs between the init and the training gradient scale (an
+    independent sum read aligned in training) rests on a regime it declares for that input's gradient (a claim's
+    `Claim.regime` or `read_under`), which `provenance.backward_regimes` gives the parameters upstream of it. At
+    generic symbolic scales, so no sum's two readings coincide by accident."""
+    from tensor_engine import rules
+    from tensor_engine.claims.core import regimes_read
+    p = rules.ParamScales(Mono.of(sigma=1), Mono.of(mu=1), Mono.of(grown=1))
+    seen, switched, undeclared = set(), set(), []
+    for graph in _backward_corpus():
+        for op in graph.ops:
+            seen.add(op.kind)
+            reads = {}
+            for scale in ("init", "training"):
+                with regimes_read() as log:
+                    grads = rules.backward(op, [Mono.of(**{f"x{i}": 1}) for i in range(len(op.inputs))],
+                                           Mono.of(g=1), None if op.param is None else p,
+                                           Mono.of(factor=1) if op.has_factor else None,
+                                           Assumptions(gradient_scale=scale))
+                reads[scale] = grads, log
+            (init, _), (training, log) = reads["init"], reads["training"]
+            for i, (a, b) in enumerate(zip(init, training)):
+                if a != b:
+                    switched.add(op.kind)
+                    if not any(index in (i, None) for index, _ in log):
+                        undeclared.append((op.kind, op.output.name, i))
+    assert seen == primitives.KINDS
+    assert {"attend", "contract", "delta_rule", "hyper_residual", "linear", "mix", "route", "shortconv"} <= switched
+    assert not undeclared
 
 
 def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_branch():

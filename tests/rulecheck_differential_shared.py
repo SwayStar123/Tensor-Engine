@@ -124,6 +124,16 @@ def keyed_mix_graph() -> Graph:
     return g
 
 
+def targets_mix_graph() -> Graph:
+    """A mix into a growing number of targets: its values' gradient sums over them (`Mix.backward`)."""
+    g = Graph()
+    n, targets, d = g.dim("n"), g.dim("targets", width=1), g.dim("hidden", width=1)
+    weights = g.input("weights", (n, targets), encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    g.loss(g.mix(weights, values, n, "mix"))
+    return g
+
+
 def growing_mix_graph() -> Graph:
     """A mix whose summation dimension has a nonzero exponent."""
     g = Graph()
@@ -299,6 +309,7 @@ GRAPHS = {
     "frontier_depth_read_random": random_query_depth_read_graph,
     "frontier_mix": mix_graph,
     "frontier_mix_keyed": keyed_mix_graph,
+    "frontier_mix_targets": targets_mix_graph,
     "frontier_grouped": grouped_block,
     "frontier_grouped_routed": grouped_routed_graph,
     "frontier_grouped_routed_zero": lambda: grouped_routed_graph(zero_init=True),

@@ -9,12 +9,11 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..assumptions import BACKWARD_ALIGNMENT
-from ..claims.core import read_under
+from ..claims.core import gradient_of, read_under
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
                Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
-               Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
+               Sub, Sum, SumGains, Term, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
 
 _recording: list[set] = []
@@ -282,11 +281,15 @@ def _eval_Do(node, env) -> list:
     return evaluate(node.then, env)
 
 
+def _eval_Under(node, env) -> list:
+    read_under(*node.stated)
+    return evaluate(node.e, env)
+
+
 def _eval_UpdateGains(node, env) -> list:
     fan_in, fan_out = _one(evaluate(node.fan_in, env), "fan_in"), _one(evaluate(node.fan_out, env), "fan_out")
     how, positions = _str(node.how, env), _one(evaluate(node.positions, env), "positions")
-    if env.direction == "backward":         # a grown part acting on g with the fans swapped: g is its tested input
-        read_under(BACKWARD_ALIGNMENT, *rules.tested_use_stated(how, positions))
+    read_under(*rules.tested_use_stated(how, positions))
     return rules.update_gains(fan_in, fan_out, how, positions, _opt(evaluate(node.rank, env), "rank"))
 
 
@@ -326,6 +329,7 @@ _EVALUATORS = {
     Emit: _eval_Emit,
     Acting: _eval_Acting,
     Do: _eval_Do,
+    Under: _eval_Under,
     UpdateGains: _eval_UpdateGains,
     SumGains: _eval_SumGains,
     PropagationGain: _eval_PropagationGain,
@@ -404,7 +408,11 @@ def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
 
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
-    return [_max(evaluate(e, env)) for e in rs.backward]
+    out = []
+    for i, e in enumerate(rs.backward):
+        with gradient_of(i):
+            out.append(_max(evaluate(e, env)))
+    return out
 
 
 def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):

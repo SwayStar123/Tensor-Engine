@@ -149,10 +149,11 @@ def test_new_claims_drive_their_rules(monkeypatch):
 
 
 def test_every_reader_of_a_regime_claim_states_the_regime():
-    """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: each
-    primitive that reads the claim (`claim_readers.readers`) states the regime for an op the claim is read for, in
-    graphs where the derivation reads it (a backward or copy-centred backward reading: for a parameter upstream). A
-    reader outside the primitives, or one without such an op here, fails: extend the graphs or this test."""
+    """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
+    each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
+    reads the claim states the regime (a backward reading: every op whose backward reads it, for a trained parameter
+    upstream). A reader outside the primitives, or one without such an op here, fails: extend the graphs or this
+    test."""
     import inspect
 
     from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
@@ -198,13 +199,42 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                    for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
             if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
-                assert any(_regime_reaches_upstream(claim.regime, op, graph, derivation)
-                           for graph, op, derivation in ops), \
-                    f"{label} reads {claim.name} but no trained parameter strictly upstream states " \
-                    f"`{claim.regime.name}`"
+                readers_ = [(graph, op, derivation) for graph, op, derivation in ops
+                            if claim in _backward_claims(op, derivation)]
+                assert readers_, f"no op of {sorted(kinds)} reads {claim.name} in its backward ({label})"
+                for graph, op, derivation in readers_:
+                    assert _regime_reaches_upstream(claim.regime, op, graph, derivation) or not _trained_upstream(op), \
+                        f"{op.output.name} reads {claim.name} but no trained parameter strictly upstream states " \
+                        f"`{claim.regime.name}`"
             else:
-                assert any(claim.regime in of(op).stated(op, derivation.assumptions) for _, op, derivation in ops), \
-                    f"{label} reads {claim.name} but states no `{claim.regime.name}`"
+                for _, op, derivation in ops:
+                    assert claim.regime in of(op).stated(op, derivation.assumptions), \
+                        f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
+
+
+def _backward_claims(op, derivation) -> list:
+    """The claims ``op``'s backward rule reads at the derivation's parameter scales (`provenance.backward_regimes`)."""
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.exponents import ONE
+    p = derivation.scales[op.param.name] if op.param is not None else None
+    with claims_used() as used:
+        rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, derivation.assumptions)
+    return used
+
+
+def _upstream_ops(op) -> set:
+    """The ops strictly upstream of ``op``'s inputs (graph reachability, cut at stop_gradient)."""
+    upstream, todo = set(), [t for t in op.inputs]
+    while todo:
+        producer = todo.pop().producer
+        if producer is not None and producer.kind != "stop_gradient" and producer not in upstream:
+            upstream.add(producer)
+            todo += producer.inputs
+    return upstream
+
+
+def _trained_upstream(op) -> bool:
+    return any(o.param is not None and o.param.trainable and o.param is not op.param for o in _upstream_ops(op))
 
 
 def _regime_reaches_upstream(regime, op, graph, derivation) -> bool:
@@ -212,13 +242,7 @@ def _regime_reaches_upstream(regime, op, graph, derivation) -> bool:
     stop_gradient; ``op``'s own parameter excluded) rests on ``regime`` through the backward reading, not through a
     forward statement of the ops that read that parameter."""
     from tensor_engine.primitives import of
-    upstream, todo = set(), [t for t in op.inputs]
-    while todo:
-        producer = todo.pop().producer
-        if producer is not None and producer.kind != "stop_gradient" and producer not in upstream:
-            upstream.add(producer)
-            todo += producer.inputs
-    for param in {producer.param.name for producer in upstream if producer.param is not None
+    for param in {producer.param.name for producer in _upstream_ops(op) if producer.param is not None
                   and producer.param.trainable and producer.param is not op.param}:
         forward = {s for other in graph.ops if other.param is not None and other.param.name == param
                    for s in of(other).stated(other, derivation.assumptions)}

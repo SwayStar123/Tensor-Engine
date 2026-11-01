@@ -10,7 +10,8 @@ from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let,
-                                    MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
+                                    MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, Under, UpdateGains, claim,
+                                    present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -108,6 +109,28 @@ class _Ctx:
 
 def _forward(e, xs=(), ctx=None):
     return run_forward(RuleSet("t", e, NOTHING, ()), _Op(), list(xs), None, ctx or _Ctx())
+
+
+def test_under_declares_its_assumptions_and_lean_reads_its_expression():
+    """`Under` declares its stated assumptions when evaluated (`claims.core.read_under`); the Lean model, which states
+    none, reads its expression alone."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    with regimes_read() as log:
+        assert _forward(Under((BACKWARD_ALIGNMENT,), Input(0)), [W]) == [W]
+    assert log == [(None, BACKWARD_ALIGNMENT)]
+    assert expr(Under((BACKWARD_ALIGNMENT,), Input(0))) == expr(Input(0))
+
+
+@pytest.mark.parametrize("how, stated", [("sign", True), ("flat", False), ("aligned", False)])
+def test_update_gains_declare_the_tested_use_in_every_direction(how, stated):
+    """An update's gains on its tested input rest on `rules.tested_use_stated` (a sign update's noncancellation and
+    P_eff) whatever the rule's direction."""
+    from tensor_engine.claims.core import regimes_read
+    gains = UpdateGains(Input(0), Input(0), how, ONE_, NOTHING)
+    with regimes_read() as log:
+        _forward(gains, [W])
+    assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE)) if stated else [])
 
 
 def test_sum_adds_every_combination_first_operand_outermost():

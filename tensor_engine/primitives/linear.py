@@ -5,14 +5,15 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import VANISHING_Z_DOT, Stated, Structure
+from ..assumptions import BACKWARD_ALIGNMENT, VANISHING_Z_DOT, Stated, Structure
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
-                        MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
+                        MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under, UpdateGains, Var, claim, present_,
+                        str_eq)
 from .base import POSITION, Primitive, passes, stored_std, weight_std
 
 
@@ -45,7 +46,12 @@ def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) 
     structure too: the whole matrix's spectral bound needs g along its top singular directions, which spread over
     every block, so a gradient on k of N blocks overlaps them by (k / N)^1/2 and the bound overcounts by (N / k)^1/2."""
     return Sum(claim("SPARSE_ALIGNED_SUM", active=active, total=blocks, x=G), GROWN, K,
-               UpdateGains(block_fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK))
+               transposed_gains(block_fan_out, fan_in))
+
+
+def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
+    """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment)."""
+    return Under((BACKWARD_ALIGNMENT,), UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK))
 
 
 BACKWARD = Cat(
@@ -57,7 +63,7 @@ BACKWARD = Cat(
        If(present_(ROUTED), routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
           If(str_eq(STRUCTURE, "aligned"),
              claim("LINEAR_BACKWARD_ALIGNED", grown=GROWN, fan_out=FAN_OUT, g=G, factor=K),
-             Sum(G, K, GROWN, UpdateGains(FAN_OUT, FAN_IN, STRUCTURE, BACKWARD_POSITIONS, RANK)))),
+             Sum(G, K, GROWN, transposed_gains(FAN_OUT, FAN_IN)))),
        NOTHING))
 
 FORWARD = If(Absent(SIGMA),

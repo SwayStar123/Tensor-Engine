@@ -35,7 +35,6 @@ TAP_INDEPENDENCE = Stated(
 class ShortConv(Primitive):
     kind = "shortconv"
     affine = True
-    assumes = (TAP_INDEPENDENCE,)
 
     claims = ("SHORTCONV_WINDOW",)
 

@@ -213,7 +213,15 @@ class Do(Expr):
 
 
 @dataclass(frozen=True, eq=False)
-class UpdateGains(Expr):        # rules.update_gains
+class Under(Expr):
+    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); Lean reads ``e``: its model
+    states no assumptions."""
+    stated: tuple
+    e: Expr
+
+
+@dataclass(frozen=True, eq=False)
+class UpdateGains(Expr):        # rules.update_gains; its reading on the tested input rests on `rules.tested_use_stated`
     fan_in: Expr
     fan_out: Expr
     how: Any                    # a `Str`

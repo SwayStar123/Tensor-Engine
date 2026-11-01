@@ -22,6 +22,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k)_[A-Za-z0-9_]+)\}")
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
 _REGIMES: ContextVar[list | None] = ContextVar("regimes_read", default=None)
+_GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
 
 
 @contextmanager
@@ -49,8 +50,9 @@ def claim_terms_used():
 
 @contextmanager
 def regimes_read():
-    """The regimes the readings evaluated inside the block rest on, in order: each read claim's `Claim.regime` and
-    those a rule declares for a reading of its own (`read_under`)."""
+    """The regimes the readings evaluated inside the block rest on, in order, as (input index, regime): each read
+    claim's `Claim.regime` and those a rule declares for a reading of its own (`read_under`); the index is the input
+    whose gradient a backward rule was computing (`gradient_of`), None for a reading every input's gradient shares."""
     log: list = []
     token = _REGIMES.set(log)
     try:
@@ -59,11 +61,21 @@ def regimes_read():
         _REGIMES.reset(token)
 
 
+@contextmanager
+def gradient_of(index: int):
+    """The readings inside compute the gradient of the op's input ``index`` (`regimes_read`)."""
+    token = _GRADIENT_OF.set(index)
+    try:
+        yield
+    finally:
+        _GRADIENT_OF.reset(token)
+
+
 def read_under(*regimes: Stated) -> None:
     """Declare the regimes a reading without a claim of its own rests on (`regimes_read`)."""
     log = _REGIMES.get()
     if log is not None:
-        log.extend(regimes)
+        log.extend((_GRADIENT_OF.get(), regime) for regime in regimes)
 
 
 PROBABILITY_WEIGHTS = "probability_weights"   # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
