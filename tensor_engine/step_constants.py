@@ -57,7 +57,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .assumptions import DataLaw, SpectralProbe, Stated
+from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
 from .init_law import InitLaw
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
@@ -483,14 +483,6 @@ def shared_factor(coh: Coherence | None, share: float) -> float:
     return 1.0 if coh is None else STEP_FUNCTION_SPACE_COHERENT.formula(coh.shared, share)
 
 
-FIRST_STEP_COHERENCE_RATIOS = Stated(
-    "first-step coherence ratios",
-    "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) as "
-    "ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not "
-    "proved, not exact at a fixed number of uses.",
-)
-
-
 @dataclass(frozen=True)
 class StepResponse:
     """A transform's first step on a gradient law, per unit lr: ``gain`` = E <G, T(G)> (the first-order loss decrease)
@@ -914,7 +906,8 @@ class ParamStep:
     @property
     def ratio_closure(self) -> bool:
         """Whether its function-space factors read a ratio of random quantities as a ratio of expectations: gamma^2 / w
-        (`shared_factor`), the Wishart anisotropy (`logit_moment`), or a spectral step's divided-difference response."""
+        (`shared_factor`), the Wishart anisotropy (`logit_moment`), or
+        a spectral step's divided-difference response."""
         return ((self.mixed and (self.shared_factor != 1.0 or self.logit_moment != 1.0))
                 or (self.spectral and self.response.shared is not None))
 

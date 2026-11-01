@@ -1,8 +1,8 @@
 /- Non-vacuity witness, part 3: the base hypotheses `PNBase0` of the witness for both alphas, the Gaussian theorem's
-   instance at alpha = 1, and the alpha = 1/2 hypotheses `PNHalf0`: the depth-sum hypothesis (the trivial history gives
-   zero changes, by the pointwise Gronwall bound with zero step gains) and the base point's forward orthogonality of
-   each block's branch to the stream (the sign symmetry of the block's last Gaussian matrix, a measure-preserving flip
-   of its coordinates that fixes the event and the stream and negates the branch). -/
+   instance at alpha = 1, and the alpha = 1/2 hypotheses `PNHalf0`: the depth-sum hypothesis on the init-map parts (the
+   trivial history gives zero changes, by the pointwise Gronwall bound with zero step gains) and the base point's
+   forward orthogonality of each block's branch to the stream (the sign symmetry of the block's last Gaussian matrix, a
+   measure-preserving flip of its coordinates that fixes the event and the stream and negates the branch). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -148,15 +148,16 @@ theorem wnet_ms_ss (κ : ℝ → ℝ) (N : ℝ) (ω : Om N) (hω : ω ∈ PNEven
     nlinarith
   exact h.trans (mul_nonpos_of_nonpos_of_nonneg hfirst (pow_nonneg hbase _))
 
-/-- On the event, every propagated block change has mean square 0, so the depth sums are 0. -/
+/-- On the event, every init-map part of a propagated block change has mean square 0, so the depth sums are 0. -/
 theorem wnet_hdepth (κ : ℝ → ℝ) :
     ∃ k : ℝ, 0 ≤ k ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
       ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator
-        (fun ω => ms (n N) (fun i => ∑ l ∈ range j, (wnet κ Hist.zero).db N ω l 2 i)) ω
-      ≤ k * ∑ l ∈ range j, ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator (fun ω => ms (n N) ((wnet κ Hist.zero).db N ω l 2)) ω := by
+        (fun ω => ms (n N) (fun i => ∑ l ∈ range j, (wnet κ Hist.zero).dbW N ω l i)) ω
+      ≤ k * ∑ l ∈ range j, ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator
+        (fun ω => ms (n N) ((wnet κ Hist.zero).dbW N ω l)) ω := by
   refine ⟨1, zero_le_one, fun N hN j hj => ?_⟩
   have hrhs : 0 ≤ 1 * ∑ l ∈ range j, ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator
-      (fun ω => ms (n N) ((wnet κ Hist.zero).db N ω l 2)) ω :=
+      (fun ω => ms (n N) ((wnet κ Hist.zero).dbW N ω l)) ω :=
     mul_nonneg zero_le_one (Finset.sum_nonneg fun l _ => integral_nonneg fun ω =>
       Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) ω)
   refine le_trans ?_ hrhs
@@ -166,21 +167,19 @@ theorem wnet_hdepth (κ : ℝ → ℝ) :
   have hm0 : 0 < m N := by simp [m, n]
   set gA : ℝ := 1 ^ 2 * (64 * (N ^ (-(1 / 2 : ℝ))) ^ 2) * ((n N : ℝ) + (n N : ℝ) ^ 2 / m N) with hgA
   set gB : ℝ := 1 ^ 2 * (64 * (N ^ (-(1 / 2 : ℝ))) ^ 2) * ((m N : ℝ) + (m N : ℝ) ^ 2 / n N) with hgB
-  have hgA0 : 0 ≤ gA := by rw [hgA]; positivity
   have hgB0 : 0 ≤ gB := by rw [hgB]; positivity
   have hbg : ∀ l < Lb N, (wnet κ Hist.zero).BlockGains N ω l gA 0 0 gB 0 0 := fun l hl =>
     ⟨gains_zero_hist hm0 hn0 1 (N ^ (-(1 / 2 : ℝ))) _ _ _ (hopb l hl).1 (fun _ _ => rfl) (fun _ _ => rfl),
       gains_zero_hist hn0 hm0 1 (N ^ (-(1 / 2 : ℝ))) _ _ _ (hopb l hl).2 (fun _ _ => rfl) (fun _ _ => rfl)⟩
-  have hdb : ∀ l < Lb N, ms (n N) ((wnet κ Hist.zero).db N ω l 2) ≤ 0 := fun l hl => by
-    have h1 := ((wnet κ Hist.zero).db_bounds one_pos (hbg l hl)).2.2
+  have hdb : ∀ l < Lb N, ms (n N) ((wnet κ Hist.zero).dbW N ω l) ≤ 0 := fun l hl => by
+    have h1 := (wnet κ Hist.zero).dbW_le one_pos (hbg l hl) hgB0
     have h2 := wnet_ms_ss κ N ω hω l hl.le
-    have hG0 : 0 ≤ blkG (wnet κ Hist.zero).eps gA 0 0 gB 0 0 := by
-      unfold blkG
+    have hc : 0 ≤ gB * (3 * (gA + 0) * (4 / (wnet κ Hist.zero).eps)) := by
       have : (0 : ℝ) < 4 / (wnet κ Hist.zero).eps := by simp [wnet]
       positivity
-    exact h1.trans (mul_nonpos_of_nonneg_of_nonpos hG0 h2)
-  have hsum := ms_sum_range_le (n N) j (fun l => (wnet κ Hist.zero).db N ω l 2)
-  have hsum0 : ∑ l ∈ range j, ms (n N) ((wnet κ Hist.zero).db N ω l 2) ≤ 0 :=
+    nlinarith [mul_nonpos_of_nonneg_of_nonpos hc h2]
+  have hsum := ms_sum_range_le (n N) j (fun l => (wnet κ Hist.zero).dbW N ω l)
+  have hsum0 : ∑ l ∈ range j, ms (n N) ((wnet κ Hist.zero).dbW N ω l) ≤ 0 :=
     Finset.sum_nonpos fun l hl => hdb l (by have := Finset.mem_range.1 hl; omega)
   have hj0 : (0 : ℝ) ≤ j := Nat.cast_nonneg _
   exact hsum.trans (mul_nonpos_of_nonneg_of_nonpos hj0 hsum0)

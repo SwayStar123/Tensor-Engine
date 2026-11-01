@@ -34,7 +34,8 @@ SDE_STEPS = Claim(
     name="sde_steps",
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
-               "K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), which has "
+               "K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), "
+               "which has "
                "the same exponent when D >= B). Exponent reading: K = D^1 B^-1."),
     terms=((("tokens", F(1)), ("batch", F(-1))),),
     lean_identity="""

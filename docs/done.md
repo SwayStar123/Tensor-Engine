@@ -1,4 +1,10 @@
 # Done
+- **Lean statement audit (2026-11-01, task 58).** 27 must-fix / 12 should-fix adjudicated against the code: 9 already
+  covered, 3 false positives, 3 moot (#58), the rest fixed. The engine now states the premise behind each upper bound
+  it reads as attained (gradient-free steps, delta-rule write/erasure paths, centred pooled values, uniform head scores,
+  decay equilibrium, first-step coherence ratios). New Lean: Muon / learned-gain α = ½ under HDEPTH on the init-map part
+  only (Adam's restated too), nonzero Muon and HDEPTH witnesses, `KinksOK` at B = 1, L2 = RMS training, the composed
+  Newton–Schulz divided difference, Lipschitz for every routed activation.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter

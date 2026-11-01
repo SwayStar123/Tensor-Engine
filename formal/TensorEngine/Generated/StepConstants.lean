@@ -130,11 +130,11 @@ def readout_coherence_identity : Prop :=
     (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
       = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)
 
-/-- The scalar divided difference of the composed Newton--Schulz quintic, as executed. For p(x) = a x + b x^3 + c x^5 and P = p^k, D = (t P(t) - s P(s)) / (t^2 - s^2) and its companion C = (s P(t) - t P(s)) / (t^2 - s^2) obey the odd-map chain rule D' = L D + M C, C' = L C + M D with L = a + b (u^2 + v^2) + c (u^4 + u^2 v^2 + v^4), M = u v (b + c (u^2 + v^2)) at (u, v) = (P(s), P(t)), from D_0 = 1, C_0 = 0 (the polynomial identity (t^2 - s^2) D_k = t P(t) - s P(s), (t^2 - s^2) C_k = s P(t) - t P(s) for all s, t). Hence for s != +-t the quotients; for s = t != 0 D = (P(s) + s P'(s)) / (2 s), C = (s P'(s) - P(s)) / (2 s); at 0, D = P'(0) = a^k, C = 0. The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step coherence ratios`).
+/-- The scalar divided difference of the composed Newton--Schulz quintic, as executed. For p(x) = a x + b x^3 + c x^5 and P = p^k, D = (t P(t) - s P(s)) / (t^2 - s^2) and its companion C = (s P(t) - t P(s)) / (t^2 - s^2) obey the odd-map chain rule D' = L D + M C, C' = L C + M D with L = a + b (u^2 + v^2) + c (u^4 + u^2 v^2 + v^4), M = u v (b + c (u^2 + v^2)) at (u, v) = (P(s), P(t)), from D_0 = 1, C_0 = 0 (the polynomial identity (t^2 - s^2) D_k = t P(t) - s P(s), (t^2 - s^2) C_k = s P(t) - t P(s) for all s, t). Hence for s != +-t the quotients; for s = t != 0 D = (P(s) + s P'(s)) / (2 s), C = (s P'(s) - P(s)) / (2 s); at 0, D = P'(0) = a^k, C = 0. The last conjunct instantiates it with Muon's executed polynomial (`Updates.nsPoly`, a = 3.4445, b = -4.7750, c = 2.0315, the one `step_first_order_gain` and the Newton--Schulz identity iterate). The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step coherence ratios`).
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): `ns_divided_difference`, the composed Newton--Schulz quintic's scalar divided difference.
     Read by (generated): step_constants.ns_divided_difference. -/
 def quintic_divided_difference_identity : Prop :=
-  ∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
+  (∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
     ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) →
     (∀ k s t, D (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * D k s t + (p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2))) * C k s t ∧
       C (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * C k s t + (p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2))) * D k s t) →
@@ -143,6 +143,7 @@ def quintic_divided_difference_identity : Prop :=
         C k s t = (s * p^[k] t - t * p^[k] s) / (t ^ 2 - s ^ 2)) ∧
       (∀ s, s ≠ 0 → D k s s = (p^[k] s + s * deriv (p^[k]) s) / (2 * s) ∧
         C k s s = (s * deriv (p^[k]) s - p^[k] s) / (2 * s)) ∧
-      (D k 0 0 = a ^ k ∧ C k 0 0 = 0 ∧ deriv (p^[k]) 0 = a ^ k)
+      (D k 0 0 = a ^ k ∧ C k 0 0 = 0 ∧ deriv (p^[k]) 0 = a ^ k)) ∧
+  (∀ x : ℝ, Updates.nsPoly x = 3.4445 * x + -4.7750 * x ^ 3 + 2.0315 * x ^ 5)
 
 end TensorEngine

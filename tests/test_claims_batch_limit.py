@@ -256,11 +256,13 @@ def test_claims_statements():
     assert "ASSUMED" in BATCH_RELU_MLP_T_STEPS.statement and "not for B ≥ 2" in BATCH_RELU_MLP_T_STEPS.statement
     for claim in (BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES):
         assert "`batch_relu_mlp_t_steps_nonvacuous`" in claim.statement
-    # the witness: KinksOK is a conclusion for every T (not a hypothesis), with a concrete loss satisfying the hypotheses
+    # the witness: KinksOK is a conclusion for every T (not a hypothesis), with a concrete loss meeting the hypotheses
     ident = BATCH_RELU_MLP_T_STEPS_NONVACUOUS.lean_identity
     assert ident.index("let c := BatchLimit.reluCfg dl η T") < ident.index("KinksOK c.tMat")
-    assert "∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ)" in ident and "c.T = T" in ident and "Programs.GenX.dlogistic f ≠ 0" in ident
-    assert "checks it numerically at its two runs" in BATCH_RELU_MLP_T_STEPS.statement and "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ)" in ident and "c.T = T" in ident
+    assert "Programs.GenX.dlogistic f ≠ 0" in ident
+    assert "checks it numerically at its two runs" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
     assert "relu'(0) = 0" in BATCH_MLP_GRADIENT.statement and "does NOT apply" in BATCH_MLP_GRADIENT.statement
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity
     assert "Lip c.act" not in ident and "pwFun c.tPhiE = c.tPhi" in ident

@@ -51,7 +51,8 @@ theorem batch_relu_trained_averages_identity_holds : batch_relu_trained_averages
 
 theorem batch_relu_mlp_t_steps_nonvacuous_identity_holds : batch_relu_mlp_t_steps_nonvacuous_identity :=
   ⟨⟨Programs.GenX.lip_dlogistic, Programs.GenX.dlogistic_ne_zero⟩, fun _ _ _ hl hdl hη =>
-    ⟨rfl, rfl, rfl, rfl, fun _ => hl, BatchLimit.reluCfg_kinksOK hl hη hdl⟩⟩
+    ⟨rfl, rfl, rfl, rfl, fun _ => hl, rfl, rfl, rfl, fun _ => rfl, fun _ _ => rfl,
+      BatchLimit.reluCfg_kinksOK hl hη hdl⟩⟩
 
 theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identity := by
   refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩

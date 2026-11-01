@@ -42,7 +42,8 @@ def test_claims_registered():
 
 @pytest.mark.parametrize("gain,opt", [(False, MUON), (True, ADAM), (True, MUON)])
 def test_alpha_half_premise_is_the_stated_depth_coherence(gain, opt):
-    """The alpha = 1/2 Muon / gain theorems take HDEPTH, the premise the engine states (`DEPTH_COHERENCE`), not the symmetry."""
+    """The alpha = 1/2 Muon / gain theorems take HDEPTH, the premise the engine states (`DEPTH_COHERENCE`), not the
+    symmetry."""
     from tensor_engine.claims import trained_stack as ts
     scale, iio = ALPHAS["1/2"]
     d = derive_for(M.prenorm_mlp_stack(scale, gain=gain, final_gain=gain), opt, Assumptions(), init_independent_of=iio)

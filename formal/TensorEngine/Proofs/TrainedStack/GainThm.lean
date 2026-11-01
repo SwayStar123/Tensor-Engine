@@ -2,7 +2,7 @@
    with the gains absorbed into the layers that read them (`Gain.lean`). The gain vectors are trained by Adam (bounded
    entries), the matrices by Adam (`PNBase`) or Muon (`PNCore` + `PNMuon`: a MIXED optimizer statement), at alpha = 1 with no
    further hypothesis and at alpha = 1/2 under HORTH and HDEPTH of the absorbed network (`PNHalfG0`) or under the sign
-   symmetry (the gain vectors' history invariant under it, like every other grown part and step), a sufficient condition. -/
+   symmetry (the gain vectors' history invariant under it, like every other grown part and step), which gives them. -/
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedStack.CoreC
@@ -38,8 +38,7 @@ theorem prenorm_one_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb :
   rw [vals_eq]
   exact core_bounds_c hr H G (by rw [val_one]; ring) le_rfl hS hX hSc hXc
 
-/-- alpha = 1/2 from the gains `Gs` with uS = 2 val depth^(-1/2) and the stream controls they give (`stream_half` under
-    HDEPTH, `stream_half_sym_c` under the sign symmetry). -/
+/-- alpha = 1/2 from the gains `Gs` with uS = 2 val depth^(-1/2) and the stream controls they give. -/
 theorem prenorm_half_of_ctrl (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
     (H : PNCore M Lb E A r (PreNorm.depth (-1/2)))
     {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ}
@@ -67,15 +66,6 @@ theorem prenorm_half_of_ctrl (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {L
   rw [valsHalf_eq]
   exact core_bounds_c hr H G rfl huS0 hS hX hSc hXc
 
-/-- alpha = 1/2 from the gains under the sign symmetry. -/
-theorem prenorm_half_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
-    (H : PNCore M Lb E A r (PreNorm.depth (-1/2)))
-    {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ}
-    (G : Gs M Lb E (2 * val A r (PreNorm.depth (-1/2))) gE sE tE gA sA tA gB sB tB gO sO tO)
-    (Hs : PNHalfS M Lb E) :
-    ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
-  prenorm_half_of_ctrl hr H G fun huS0 hk hLU => stream_half_sym_c hr H G huS0 Hs hk hLU
-
 /-- alpha = 1/2 from the gains under HORTH and HDEPTH (`PNHalf`). -/
 theorem prenorm_half_of_gs_hdepth (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
     (H : PNCore M Lb E A r (PreNorm.depth (-1/2)))
@@ -85,6 +75,15 @@ theorem prenorm_half_of_gs_hdepth (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d
     ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
   prenorm_half_of_ctrl hr H G fun huS0 hk hLU =>
     stream_half H.hX H.heps (fun N => (H.pos N).2.2.2.2) G huS0 Hh hk hLU
+
+/-- alpha = 1/2 from the gains under the sign symmetry (which gives HORTH and HDEPTH, `PNHalfS.toHalf`). -/
+theorem prenorm_half_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    (H : PNCore M Lb E A r (PreNorm.depth (-1/2)))
+    {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ}
+    (G : Gs M Lb E (2 * val A r (PreNorm.depth (-1/2))) gE sE tE gA sA tA gB sB tB gO sO tO)
+    (Hs : PNHalfS M Lb E) :
+    ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
+  prenorm_half_of_gs_hdepth hr H G (Hs.toHalf H.hX H.heps G)
 
 /-- **alpha = 1/2, trained by Muon, under HORTH and HDEPTH.** -/
 theorem prenorm_trained_half_muon (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
@@ -159,7 +158,8 @@ theorem PNNet.b_absorb (M : PNNet Ω d0 n m d3) (gb : ℕ → GainVec Ω n) (gf 
   rfl
 
 /-- The alpha = 1/2 hypotheses of the absorbed network under HDEPTH: measurability of the matrices and the gain vectors,
-    HORTH at the base point (which the gains leave unchanged) and HDEPTH of the absorbed network's propagated changes. -/
+    HORTH at the base point (which the gains leave unchanged) and HDEPTH of the init-map parts of the absorbed network's
+    propagated changes. -/
 structure PNHalfG0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (gb : ℕ → GainVec Ω n)
     (gf : GainVec Ω n) : Prop where
   meas : PNMeas M
@@ -167,13 +167,22 @@ structure PNHalfG0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (
   gfm : GainMeas gf
   horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0
   hdepth : ∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
-    ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, (M.absorb gb gf).db N ω l 2 i)) ω
-      ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) ((M.absorb gb gf).db N ω l 2)) ω
+    ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, (M.absorb gb gf).dbW N ω l i)) ω
+      ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) ((M.absorb gb gf).dbW N ω l)) ω
 
 theorem PNHalfG0.toHalf {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {gb : ℕ → GainVec Ω n}
     {gf : GainVec Ω n} (H : PNHalfG0 M Lb E gb gf) (hEm : ∀ N, MeasurableSet (E N)) : PNHalf (M.absorb gb gf) Lb E :=
   ⟨⟨H.meas.absorb H.gbm H.gfm, fun N l hl => by simp only [PNNet.xs_absorb, PNNet.b_absorb]; exact H.horth N l hl,
     H.hdepth⟩, hEm⟩
+
+/-- Under the absorbed network's gains, the sign symmetry with invariant gain histories gives `PNHalfG0`. -/
+theorem PNHalfSG.toG0 {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {gb : ℕ → GainVec Ω n}
+    {gf : GainVec Ω n} {uS : ℝ} {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (Hs : PNHalfSG M Lb E gb gf)
+    (hX : ∃ Cx, ∀ N ω, ms (d0 N) ((M.absorb gb gf).X0 N ω) ≤ Cx) (heps : 0 < (M.absorb gb gf).eps)
+    (G : Gs (M.absorb gb gf) Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) : PNHalfG0 M Lb E gb gf :=
+  ⟨Hs.meas, Hs.gbm, Hs.gfm, fun N l hl => by
+    obtain ⟨τ, hτ, -⟩ := Hs.sym N l hl
+    exact horth_of_sym hτ, (Hs.toS.toHalf hX heps G).hdepth⟩
 
 /-! ### the theorems -/
 

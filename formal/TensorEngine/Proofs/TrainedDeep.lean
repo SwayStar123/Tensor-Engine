@@ -49,7 +49,8 @@ theorem prenorm_hdepth_from_symmetry_identity_holds : prenorm_hdepth_from_symmet
     fun _ _ _ _ _ _ _ _ _ hmeas hEm heps N L hsym Bw hBw hbw j hj =>
       (Rules.TrainedDeep.E_ms_Sw hmeas hEm heps N hsym hBw hbw j hj).2,
     fun _ _ _ _ _ _ _ _ _ hmeas hEm heps N L hsym gA sA tA gB sB tB Bs hg hgA htA hgB htB hBs0 hBs iss =>
-      Rules.TrainedDeep.agg_bound_at hmeas hEm heps N hsym hg hgA htA hgB htB hBs0 hBs iss⟩
+      Rules.TrainedDeep.agg_bound_at hmeas hEm heps N hsym hg hgA htA hgB htB hBs0 hBs iss,
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hs hX heps G => Hs.toHalf hX heps G⟩
 
 theorem prenorm_adam_trained_alpha_half_sym_identity_holds : prenorm_adam_trained_alpha_half_sym_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg hmeas hsym hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb hindo

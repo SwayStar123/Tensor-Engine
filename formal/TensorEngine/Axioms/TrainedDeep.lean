@@ -53,7 +53,11 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.horth_of_sym
 #print axioms Rules.TrainedDeep.E_ms_Sw
 #print axioms Rules.TrainedDeep.agg_bound_at
-#print axioms Rules.TrainedDeep.stream_half_sym
+#print axioms Rules.TrainedDeep.agg_bound_of
+#print axioms Rules.TrainedDeep.PNNet.dbW_le
+#print axioms Rules.TrainedDeep.PNNet.dbG_le
+#print axioms Rules.TrainedDeep.ss_bdd
+#print axioms Rules.TrainedDeep.PNHalfS.toHalf
 #print axioms Rules.TrainedDeep.prenorm_trained_half_sym
 #print axioms Rules.TrainedDeep.prenorm_trained_half_sym_natural
 #print axioms Rules.TrainedDeep.PNNet.db_two

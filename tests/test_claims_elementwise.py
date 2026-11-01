@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, rules
-from tensor_engine.activations import ACTIVATIONS, DECAY_LOG_FLOOR
+from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
@@ -326,8 +326,9 @@ def test_act_lipschitz_covers_every_activation_the_delta_routes_to_it():
         assert f"lipschitz_{name}" in constants, name
         assert f"{{k_lipschitz_{name}}}" in ACT_LIPSCHITZ.lean_identity, name
         assert float(constants[f"lipschitz_{name}"]) >= ACTIVATIONS[name].lipschitz, name
-    assert set(constants) - {"decay_log_floor"} == {f"lipschitz_{name}" for name in routed}
+    assert set(constants) - {"decay_log_floor", "decay_float32_gap"} == {f"lipschitz_{name}" for name in routed}
     assert constants["decay_log_floor"] == F(DECAY_LOG_FLOOR)
+    assert constants["decay_float32_gap"] == F(DECAY_FLOAT32_GAP)
 
 
 # needs rule integration

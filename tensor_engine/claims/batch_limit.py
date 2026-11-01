@@ -215,7 +215,8 @@ BATCH_RELU_MLP_T_STEPS = Claim(
                "converge in probability (`Cfg.relu_limit`, via `netsor_piecewise_master_frozen` and "
                "`netsor_piecewise_rank_stable`). Under (ND) `Programs.GenX.NonDegenerateG` too, averages of every "
                "degree converge (`Cfg.relu_limit_of_pivots`). KO is proved for one input, B = 1 "
-               "(`batch_relu_mlp_t_steps_nonvacuous`), not for B ≥ 2; tests/test_claims_batch_limit.py checks it numerically at its two runs "
+               "(`batch_relu_mlp_t_steps_nonvacuous`), not for B ≥ 2; tests/test_claims_batch_limit.py checks it "
+               "numerically at its two runs "
                "(generic and repeated input: the limit mass of h1_s, h2_s within δ of 0 shrinks like δ). " + _INIT),
     terms=(),
     lean_identity=f"""
@@ -243,7 +244,8 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
              "RELU network converges at infinite width under no atom at the kinks, with no pivot hypothesis "
              "(`batch_mlp_trained_averages` for relu)"),
     statement=("The executed relu network of `batch_relu_mlp_t_steps` (act = relu, act' = relu' = 1[· > 0], every ℓ'_b "
-               "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED, as there (witnessed only at B = 1, "
+               "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED, as there (witnessed only at B "
+               "= 1, "
                "d = 1: `batch_relu_mlp_t_steps_nonvacuous`); no pivot "
                "hypothesis. Then for every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the averages of "
                "φ(h1_i), φ(h2_i), φ(v_i) (the executed first layer `BatchLimit.netH1`, second layer `netH2` and readout "
@@ -274,13 +276,18 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
 BATCH_RELU_MLP_T_STEPS_NONVACUOUS = Claim(
     name="batch_relu_mlp_t_steps_nonvacuous",
     used_by=("non-vacuity of `batch_relu_mlp_t_steps`, `batch_relu_trained_averages` and "
-             "`batch_relu_mlp_t_steps_network_law`: their no-atom hypothesis `KinksOK` holds for a trained batch program"),
-    statement=("A batch program (`BatchLimit.reluCfg ℓ' η T`: input dimension d = 1, one input x = 1, batch size B = 1, "
-               "no evaluation input, act = relu, act' = 1[· > 0]) with ANY number of steps T, learning rate η ≠ 0 and "
+             "`batch_relu_mlp_t_steps_network_law`: their no-atom hypothesis `KinksOK` holds for a trained batch "
+             "program"),
+    statement=("A batch program (`BatchLimit.reluCfg ℓ' η T`: input dimension d = 1, one input x = 1, batch size B = "
+               "1, "
+               "no evaluation input, act = relu, act' = 1[· > 0]; the conjuncts d = 1, E = 0, η, ℓ' and X = 1 expose "
+               "it, so the program is trained, η ≠ 0) with ANY number of steps T, learning rate η ≠ 0 and "
                "loss derivative ℓ' Lipschitz and never 0, e.g. the logistic loss (`GenX.dlogistic`, first conjunct), "
                "satisfies every hypothesis of those claims, `NonSmooth.KinksOK` included. Proof: KinksOK of any `Cfg` "
-               "follows from null zero sets of h1_r, h2_r at every stage reading them (`Cfg.kinksOK_of_null`); this Cfg "
-               "is round 3's one-input program index by index with the same limit point (`rc_lpt`), whose zero sets are "
+               "follows from null zero sets of h1_r, h2_r at every stage reading them (`Cfg.kinksOK_of_null`); this "
+               "Cfg "
+               "is round 3's one-input program index by index with the same limit point (`rc_lpt`), whose zero sets "
+               "are "
                "null by its nonzero pivots (`relu_t_nonDegenerate`, `relu_t_last_pivot`). Not covered: B ≥ 2, d ≥ 2, "
                "evaluation inputs, repeated inputs."),
     terms=(),
@@ -289,6 +296,7 @@ BATCH_RELU_MLP_T_STEPS_NONVACUOUS = Claim(
 ∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
   let c := BatchLimit.reluCfg dl η T
   c.T = T ∧ c.B = 1 ∧ c.act = Ops.relu ∧ c.dact = {_NS}.heav ∧ (∀ b, Programs.GenX.Lip (c.dl b)) ∧
+    c.d = 1 ∧ c.E = 0 ∧ c.η = η ∧ (∀ b, c.dl b = dl) ∧ (∀ a b, c.X a b = 1) ∧
     {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K
 """,
 )

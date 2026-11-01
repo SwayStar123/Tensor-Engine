@@ -54,6 +54,20 @@ def test_derived_decay_states_its_equilibrium_assumption():
     assert any(r.weight_decay is None and r.lr is not None for r in sphere_rules.values())
 
 
+def test_schedule_undetermined_decay_states_no_equilibrium_assumption():
+    """A schedule that leaves the decay undetermined leaves nothing for the equilibrium assumption to cover."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    from tensor_engine.calculus import Chain, Identity
+    from tensor_engine.sde import StationaryResponse, Undetermined
+    from tests.test_batch_duration import ranged
+    optimizer = Chain(Identity(memory_class="fixed"))
+    derivation = derive_for(mlp(biases=False), optimizer)
+    training = ranged(stationary_response=StationaryResponse.UNDETERMINED)
+    rule = parameterize(derivation, optimizer, training=training)["W_h1"]
+    assert isinstance(rule.weight_decay, Undetermined)
+    assert DECAY_EQUILIBRIUM not in rule.assumes
+
+
 @pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
 def test_init_reading_holds_the_init_radius(opt):
     """wd = 2 (mu - sigma) - lr; zero-initialised weights fall back to the grown scale (wd = -lr)."""

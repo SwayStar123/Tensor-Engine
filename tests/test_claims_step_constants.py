@@ -419,25 +419,29 @@ def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, 
     """The executable recurrence is each branch of the generated Lean identity for the composed quintic."""
     from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
 
+    from fractions import Fraction
+    fa, fb, fc, fs, ft = map(Fraction, (a, b, c, s, t))     # the floats' exact values: the closed forms stay exact
+
     def power(x):
         for _ in range(steps):
-            x = a * x + b * x ** 3 + c * x ** 5
+            x = fa * x + fb * x ** 3 + fc * x ** 5
         return x
 
     def derivative(x):
-        d = 1.0
+        d = Fraction(1)
         for _ in range(steps):
-            d *= a + 3 * b * x ** 2 + 5 * c * x ** 4
-            x = a * x + b * x ** 3 + c * x ** 5
+            d *= fa + 3 * fb * x ** 2 + 5 * fc * x ** 4
+            x = fa * x + fb * x ** 3 + fc * x ** 5
         return d
 
-    if s == t == 0:
-        expected = a ** steps
-    elif s == t:
-        expected = (power(s) + s * derivative(s)) / (2 * s)
+    if fs == ft == 0:
+        expected = fa ** steps
+    elif fs == ft:
+        expected = (power(fs) + fs * derivative(fs)) / (2 * fs)
     else:
-        expected = (t * power(t) - s * power(s)) / (t ** 2 - s ** 2)
-    assert QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, steps, s, t) == pytest.approx(expected, rel=1e-9, abs=1e-12)
+        expected = (ft * power(ft) - fs * power(fs)) / (ft ** 2 - fs ** 2)
+    got = QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, steps, s, t)
+    assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-14)
 
 
 def test_quintic_divided_difference_rejects_opposite_inputs():
@@ -503,14 +507,21 @@ def test_a_markov_data_law_samples_its_chain():
 
 
 def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():
-    """A readout-only model has trivial coherence factors and does not state the ratio closure; an MLP's hidden parameters
-    (Wishart anisotropy, shared Jacobian) do, under Adam and under Muon."""
+    """A readout-only model has trivial coherence factors and does not state the ratio closure; an MLP's hidden
+    parameters (Wishart anisotropy, shared Jacobian) do, under Adam and under Muon."""
     from tensor_engine import MUON
     from tensor_engine.model_zoo.models import mlp
-    def stated(graph, optimizer):
+    from tensor_engine.assumptions import FIRST_STEP_COHERENCE_RATIOS
+
+    def constants(graph, optimizer):
         d = derive_for(graph, optimizer)
         model = GraphModel(graph, d, parameterize(d, optimizer), Shape(MLP_BASE, _ratios_of({"width": 1.0}), {}))
-        return {s.name for s in sc.step_constants(model, optimizer, batch=4).stated}
+        return sc.step_constants(model, optimizer, batch=4)
+
+    def stated(graph, optimizer):
+        return {s.name for s in constants(graph, optimizer).stated}
     for optimizer in (ADAM, MUON):
-        assert sc.FIRST_STEP_COHERENCE_RATIOS.name in stated(mlp(depth=2), optimizer)
-    assert sc.FIRST_STEP_COHERENCE_RATIOS.name not in stated(mlp(depth=0, biases=False), ADAM)
+        assert FIRST_STEP_COHERENCE_RATIOS.name in stated(mlp(depth=2), optimizer)
+    assert FIRST_STEP_COHERENCE_RATIOS.name not in stated(mlp(depth=0, biases=False), ADAM)
+    readout = next(p for key, p in constants(mlp(depth=1, biases=False), MUON).params.items() if key[0] == "W_out")
+    assert readout.spectral and not readout.mixed and readout.ratio_closure   # the divided-difference branch alone

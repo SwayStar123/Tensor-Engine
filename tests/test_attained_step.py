@@ -206,7 +206,8 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     graph = deep_transformer(biases=True)
     kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
     assert {"sign", "spectral", "columns"} <= set(kinds.values())
-    assert _attained(graph, DUAL) == {name for name, kind in kinds.items() if kind != "spectral"}     # sign: gradient-free
+    # sign: gradient-free
+    assert _attained(graph, DUAL) == {name for name, kind in kinds.items() if kind != "spectral"}
     stated = derive_for(graph, DUAL).param_stated
     assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name, kind in kinds.items() if kind == "spectral")
 

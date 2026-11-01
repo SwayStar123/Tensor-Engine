@@ -37,7 +37,6 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.gs_of_muon
 #print axioms Rules.TrainedDeep.core_bounds_c
 #print axioms Rules.TrainedDeep.stream_one_c
-#print axioms Rules.TrainedDeep.stream_half_sym_c
 #print axioms Rules.TrainedDeep.prenorm_trained_one_muon
 #print axioms Rules.TrainedDeep.prenorm_trained_half_muon_sym
 #print axioms Rules.TrainedDeep.prenorm_trained_one_muon_natural
@@ -178,9 +177,11 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.prenorm_trained_half_muon_gain
 #print axioms Rules.TrainedDeep.prenorm_trained_half_gain_natural
 #print axioms Rules.TrainedDeep.prenorm_trained_half_muon_gain_natural
-#print axioms Rules.TrainedDeep.Witness.netH_muon
-#print axioms Rules.TrainedDeep.Witness.absorb_gainHist_zero
-#print axioms Rules.TrainedDeep.Witness.netH_halfG0
+#print axioms Rules.TrainedDeep.PNHalfSG.toG0
+#print axioms Rules.TrainedDeep.Witness.muonNetH_half0
+#print axioms Rules.TrainedDeep.Witness.muonNetH_halfG0
+#print axioms Rules.TrainedDeep.Witness.histNetH_halfG0
+#print axioms Rules.TrainedDeep.Witness.wnet_halfSG
 #print axioms Rules.TrainedDeep.Witness.witness_half_muon_hdepth
 #print axioms Rules.TrainedDeep.Witness.witness_half_gain_hdepth
 #print axioms Rules.TrainedDeep.Witness.witness_half_muon_gain_hdepth

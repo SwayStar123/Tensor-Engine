@@ -43,7 +43,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.integral_ind_odd", "Rules.TrainedDeep.BSymAt.state", "Rules.TrainedDeep.BSymAt.dbW_fix",
     "Rules.TrainedDeep.BSymAt.dbW_flip", "Rules.TrainedDeep.BSymAt.dbG_fix", "Rules.TrainedDeep.BSymAt.b_flip",
     "Rules.TrainedDeep.horth_of_sym", "Rules.TrainedDeep.E_ms_Sw", "Rules.TrainedDeep.agg_bound_at",
-    "Rules.TrainedDeep.stream_half_sym", "Rules.TrainedDeep.prenorm_trained_half_sym",
+    "Rules.TrainedDeep.agg_bound_of", "Rules.TrainedDeep.PNNet.dbW_le", "Rules.TrainedDeep.PNNet.dbG_le",
+    "Rules.TrainedDeep.ss_bdd", "Rules.TrainedDeep.PNHalfS.toHalf", "Rules.TrainedDeep.prenorm_trained_half_sym",
     "Rules.TrainedDeep.prenorm_trained_half_sym_natural", "Rules.TrainedDeep.PNNet.db_two",
     "Rules.TrainedDeep.Witness.wnet_bsym", "Rules.TrainedDeep.Witness.hist_adamHalf",
     "Rules.TrainedDeep.Witness.histHalf_nonzero", "Rules.TrainedDeep.Witness.witness_half_hist",
@@ -189,23 +190,26 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "Statement: as `prenorm_adam_trained_alpha_one` with the engine's alpha = 1/2 scales (blocks' learning "
                "rate depth^-1/2 width^-1 = `muHalf`, branch multiplier depth^-1/2), for networks that satisfy, on the "
                "event E, `PNHalf0`: (a) the matrices and the input are measurable, (b) HORTH (a base-point / "
-               "initialisation hypothesis): E[1_E <x_l, b_l>/n] = 0 for every block, the block's branch is "
-               "orthogonal to the stream it is added to (true at initialisation: the sign symmetry of the block's "
-               "last Gaussian matrix, `Witness.wnet_horth`), and (c) HDEPTH (the one hypothesis on the TRAINED "
-               "network): there is kappa >= 0 with E[1_E ms(sum_{l<j} dB_l,P)] <= kappa sum_{l<j} E[1_E ms dB_l,P] for "
-               "every j <= L, N >= 1, where dB_l,P is block l's PROPAGATED (prop-channel) change: the aggregate cross "
-               "terms of different blocks' propagated changes are at most (kappa - 1) times their diagonal (kappa = 1: "
-               "orthogonal; kappa = 1 + rho L: equicorrelation rho = O(1/L)). This is exactly what the engine's "
-               "alpha = 1/2 rules read (the incoherent L reading of the prop channel instead of the coherent L^2 "
-               "one, `prenorm_prop_alpha`) and is not implied by the other hypotheses: without it only the coherent "
-               "bound holds, whose Gronwall factor exp(4 k^2 L^2 G) = exp(O(L)) is not uniform in depth. With it the "
-               "expected change recursion a_j <= A0 + 4 k^2 kappa G sum_{l<j} a_l closes with k^2 L = O(1) and "
-               "HORTH gives the base-point stream E ms x_(l+1) = E ms x_l + k^2 E ms b_l, so every bound holds with "
-               "the exponents of `PreNorm.valsHalf`: the blocks' own (shared, local) changes depth^-1/2 and the "
-               "propagated change and the stream's change Theta(1). Measured on small trained stacks "
-               "(tests/test_claims_trained_deep.py): the aggregate cross terms of the propagated changes are near 0 "
-               "for independently initialised blocks and of order L for blocks that share their matrices, so HDEPTH "
-               "holds with small kappa for the former and fails (kappa ~ L) for the latter. " + _SCOPE + _HYPS +
+               "initialisation hypothesis): E[1_E <x_l, b_l>/n] = 0 for every block, the block's branch is orthogonal "
+               "to the stream it is added to (true at initialisation: the sign symmetry of the block's last Gaussian "
+               "matrix, `Witness.wnet_horth`), and (c) HDEPTH (the one hypothesis on the TRAINED network): block l's "
+               "PROPAGATED (prop-channel) change splits as dB_l,P = dbW_l + dbG_l (`PNNet.db_two`), its part k W0_B,l "
+               "dh_l through the block's INIT matrix and its part k G_B,l dh_l through the grown part; there is kappa "
+               ">= 0 with E[1_E ms(sum_{l<j} dbW_l)] <= kappa sum_{l<j} E[1_E ms dbW_l] for every j <= L, N >= 1: the "
+               "aggregate cross terms of different blocks' init-map parts are at most (kappa - 1) times their diagonal "
+               "(kappa = 1: orthogonal). This is exactly what the engine states (`assumptions.DEPTH_COHERENCE`: untied "
+               "init-map propagation read independently over depth, the incoherent L reading instead of the coherent "
+               "L^2 one, `prenorm_prop_alpha`); the grown-map parts are NOT assumed incoherent: they are summed "
+               "coherently (Cauchy-Schwarz, `agg_bound_of`), as the engine reads PROP_GROWN, which costs L tB = O(1) "
+               "at alpha = 1/2. HDEPTH is not implied by the other hypotheses: without it only the coherent bound "
+               "holds, whose Gronwall factor exp(O(L)) is not uniform in depth. With it the expected change recursion "
+               "a_j <= A0 + 8 k^2 (kappa gB + L tB) Gc sum_{l<j} a_l closes with k^2 L = O(1) and HORTH gives the "
+               "base-point stream E ms x_(l+1) = E ms x_l + k^2 E ms b_l, so every bound holds with the exponents of "
+               "`PreNorm.valsHalf`: the blocks' own (shared, local) changes depth^-1/2 and the propagated change and "
+               "the stream's change Theta(1). Measured on small trained stacks (tests/test_claims_trained_deep.py): "
+               "the aggregate cross terms of the propagated changes are near 0 for independently initialised blocks "
+               "and of order L for blocks that share their matrices, so HDEPTH holds with small kappa for the former "
+               "and fails (kappa ~ L) for the latter. " + _SCOPE + _HYPS +
                "Not covered: networks violating HDEPTH, that HDEPTH holds for a given training run (it is a "
                "hypothesis, not derived), the same exclusions as `prenorm_adam_trained_alpha_one`."),
     terms=(),
@@ -264,19 +268,19 @@ PRENORM_TRAINED_NONVACUOUS = Claim(
                "standard Gaussians, one per entry of the 2 L(N) + 2 init matrices (a product of Gaussian measures); "
                "init W_e = Z, the blocks' W_a, W_b = N^(-1/2) Z, W_out = N^(-1) Z (the engine's init scales, "
                "non-degenerate); input the all-ones vector; norm eps 1; the branch multiplier N^-1 (alpha = 1) or "
-               "N^(-1/2) (alpha = 1/2). The training history is TRIVIAL (every grown part and step is zero, which "
-               "is Adam's step form with learning rate 0): the hypotheses involve no other degeneracy. All "
-               "hypotheses hold: `PNBase0` for both alphas (sizes, scales, `PNAdam`, the readout's forward claim "
-               "with the moment fields from the Gaussian law and row independence from the independence of disjoint "
-               "coordinate sets, the stream depending on no readout coordinate), `PNIsGauss`, measurability, "
-               "independence and law of the Z's, and for alpha = 1/2 `PNHalf0`: HORTH by the measure-preserving sign "
-               "flip of block l's second matrix (fixes the event and the stream, negates the branch) and HDEPTH "
-               "(kappa = 1; with the zero history every propagated change is 0 by the pointwise Gronwall bound with "
-               "zero step gains). The conclusions (the engine's exponents bound every tensor and change; "
-               "probability of the event) therefore hold for it. This shows the hypotheses are jointly satisfiable "
-               "on a growing width-and-depth ray with Gaussian init; it does not show that nontrivial training "
-               "histories satisfy them (`PNAdam` is satisfiable by every Adam trajectory by the theorem's own form; "
-               "for alpha = 1/2 HDEPTH is what a nonzero history must supply)."),
+               "N^(-1/2) (alpha = 1/2). The training history is TRIVIAL (every grown part and step is zero, which is "
+               "Adam's step form with learning rate 0): the hypotheses involve no other degeneracy. All hypotheses "
+               "hold: `PNBase0` for both alphas (sizes, scales, `PNAdam`, the readout's forward claim with the moment "
+               "fields from the Gaussian law and row independence from the independence of disjoint coordinate sets, "
+               "the stream depending on no readout coordinate), `PNIsGauss`, measurability, independence and law of "
+               "the Z's, and for alpha = 1/2 `PNHalf0`: HORTH by the measure-preserving sign flip of block l's second "
+               "matrix (fixes the event and the stream, negates the branch) and HDEPTH (both sides 0: with the zero "
+               "history every init-map part is 0 by the pointwise Gronwall bound with zero step gains). The "
+               "conclusions (the engine's exponents bound every tensor and change; probability of the event) therefore "
+               "hold for it. This shows the hypotheses are jointly satisfiable on a growing width-and-depth ray with "
+               "Gaussian init; it does not show that nontrivial training histories satisfy them (`PNAdam` is "
+               "satisfiable by every Adam trajectory by the theorem's own form; for alpha = 1/2 with a nonzero history "
+               "see `prenorm_trained_nonvacuous_history_half`)."),
     terms=(),
     lean_identity=f"""Rules.TrainedDeep.PNBase0 {_W}.net1 {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.width (-1))
       (Rules.PreNorm.depth (-1)) ∧
@@ -344,27 +348,32 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
              "(tests/test_claims_trained_deep_sym.py)"),
     statement=(
         _SEMANTICS + "Block l's propagated change splits as db_l,P = k_B W0_B,l dh_l + k_B G_B,l dh_l (`PNNet.db_two`): the part through "
-        "the init matrix of its second layer (`dbW`) and the part through that layer's grown part (`dbG`). The SIGN SYMMETRY of block l "
-        "(`BSym`): a measure-preserving equivalence tau of the draws of width N that fixes the event E, the input, every layer's "
-        "step and grown part and every init matrix except W0_B,l, which it negates. It fixes the stream x_k and its change s_k "
-        "for k <= l (they read only the blocks before l: `BSymAt.state`), so dbW_l and the branch b_l are ODD and every earlier "
-        "dbW_j (j < l) is EVEN. Consequences, with NO assumption on the training history beyond the symmetry: (1) HORTH: "
-        "E[1_E <x_l, b_l>_n] = 0 (`horth_of_sym`). (2) exact orthogonality of the init matrices' parts: E[1_E ms(Σ_(l<j) dbW_l)] = "
-        "Σ_(l<j) E[1_E ms(dbW_l)] (`E_ms_Sw`: cross terms are odd under tau_j; needs the pointwise bound of ms dbW on E for "
-        "integrability, and the matrices' measurability). (3) HDEPTH in the form the recursion uses (`agg_bound_at`): on the "
-        "operator-norm event, with the layers' gains (gA, tA; gB, tB) of the blocks, E[1_E ms(Σ_(l<j) db_l,P)] <= GP "
-        "Σ_(l<j) E[1_E ms s_l], GP = 2 (gB + L tB) 3 (gA + tA) (4/eps): the init matrices' parts add in quadrature (bound "
-        "gB per block) and the grown parts (bounded entries, gain tB = O(1/L) at alpha = 1/2) coherently (Cauchy–Schwarz, "
-        "costing L tB = O(1)). Not a hypothesis on the trained network: the symmetry holds for every history invariant under "
-        "the sign flip of each block's last init matrix, in particular every history independent of the init matrices "
-        "(deterministic histories, e.g. frozen-gradient Adam: `prenorm_trained_nonvacuous_history_half`). It does NOT hold for "
-        "the histories of real training, whose gradients depend on W_B,l through the backward pass: there HDEPTH remains "
-        "a hypothesis, supported only by the measured cross terms ~ 0 (tests/test_claims_trained_deep.py) and by the heuristic "
-        "that the adversary controlling the propagated change through bounded-entry steps can align at most an O(1/L) "
-        "fraction of the stream change per block (measured, tests/test_claims_trained_deep_sym.py: an ADAPTIVE Adam-form history whose grown parts are sign patterns aligned "
-        "with the blocks' init matrices raises the aggregate / diagonal ratio of the propagated changes from 1.0-1.1 to 1.3-1.5 "
-        "at alpha = 1/2 but it does not grow with L up to 32; no counterexample was found and none is proved, so the symmetry is "
-        "a SUFFICIENT condition for HDEPTH, not shown necessary). Needs eps > 0."),
+        "the init matrix of its second layer (`dbW`) and the part through that layer's grown part (`dbG`). The SIGN "
+        "SYMMETRY of block l (`BSym`): a measure-preserving equivalence tau of the draws of width N that fixes the "
+        "event E, the input, every layer's step and grown part and every init matrix except W0_B,l, which it negates. "
+        "It fixes the stream x_k and its change s_k for k <= l (they read only the blocks before l: `BSymAt.state`), "
+        "so dbW_l and the branch b_l are ODD and every earlier dbW_j (j < l) is EVEN. Consequences, with NO assumption "
+        "on the training history beyond the symmetry: (1) HORTH: E[1_E <x_l, b_l>_n] = 0 (`horth_of_sym`). (2) exact "
+        "orthogonality of the init matrices' parts: E[1_E ms(Σ_(l<j) dbW_l)] = Σ_(l<j) E[1_E ms(dbW_l)] (`E_ms_Sw`: "
+        "cross terms are odd under tau_j; needs the pointwise bound of ms dbW on E for integrability, and the "
+        "matrices' measurability): HDEPTH with kappa = 1. (3) The depth sum the recursion uses (`agg_bound_at`, i.e. "
+        "`agg_bound_of` with kappa = 1): on the operator-norm event, with the layers' gains (gA, tA; gB, tB) of the "
+        "blocks, E[1_E ms(Σ_(l<j) db_l,P)] <= GP Σ_(l<j) E[1_E ms s_l], GP = 2 (gB + L tB) 3 (gA + tA) (4/eps): the "
+        "init matrices' parts add in quadrature (bound gB per block) and the grown parts (bounded entries, gain tB = "
+        "O(1/L) at alpha = 1/2) coherently (Cauchy–Schwarz, costing L tB = O(1)). Not a hypothesis on the trained "
+        "network: the symmetry holds for every history invariant under the sign flip of each block's last init matrix, "
+        "in particular every history independent of the init matrices (deterministic histories, e.g. frozen-gradient "
+        "Adam: `prenorm_trained_nonvacuous_history_half`). It does NOT hold for the histories of real training, whose "
+        "gradients depend on W_B,l through the backward pass: there HDEPTH remains a hypothesis, supported only by the "
+        "measured cross terms ~ 0 (tests/test_claims_trained_deep.py) and by the heuristic that the adversary "
+        "controlling the propagated change through bounded-entry steps can align at most an O(1/L) fraction of the "
+        "stream change per block (measured, tests/test_claims_trained_deep_sym.py: an ADAPTIVE Adam-form history whose "
+        "grown parts are sign patterns aligned with the blocks' init matrices raises the aggregate / diagonal ratio of "
+        "the propagated changes from 1.0-1.1 to 1.3-1.5 at alpha = 1/2 but it does not grow with L up to 32; no "
+        "counterexample was found and none is proved, so the symmetry is a SUFFICIENT condition for HDEPTH, not shown "
+        "necessary). (4) `PNHalfS.toHalf`: under the layers' gains on E (`Gs`, any optimizer) and a bounded input, "
+        "measurability and the symmetry of every block at every width give `PNHalf` (HORTH and HDEPTH with kappa = 1), "
+        "the hypotheses of `prenorm_adam_trained_alpha_half`. Needs eps > 0."),
     terms=(),
     lean_identity="""
 (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -388,7 +397,13 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
     (∀ l ≤ L, Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω l))) →
     ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => ∑ l ∈ Finset.range j, M.db N ω l 2 i)) ω
       ≤ 2 * (gB + L * tB) * (3 * (gA + tA) * (4 / M.eps)) *
-        ∑ l ∈ Finset.range j, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω l)) ω)
+        ∑ l ∈ Finset.range j, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω l)) ω) ∧
+(∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N))
+    (uS : ℝ) (gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ),
+  Rules.TrainedDeep.PNHalfS M Lb E → (∃ Cx, ∀ N ω, Rules.TrainedDeep.ms (d0 N) (M.X0 N ω) ≤ Cx) →
+    0 < M.eps →
+    Rules.TrainedDeep.Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO → Rules.TrainedDeep.PNHalf M Lb E)
 """,
 )
 
@@ -398,19 +413,20 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
              "`init_independent_of=('depth',)`): the incoherent propagated-change reading over depth, on a trained stack, "
              "with HDEPTH and HORTH DERIVED from the sign symmetry instead of assumed"),
     statement=("alpha = 1/2, TRAINED by Adam, Gaussian init, sign-symmetric history. " + _SEMANTICS + _GAUSS +
-               "Statement: as `prenorm_adam_trained_alpha_half`, with the hypotheses HORTH and HDEPTH (`PNHalf0`) replaced by (a) the "
-               "measurability of the matrices and input (`PNMeas`) and (b) the sign symmetry of every block's second init matrix "
-               "at every width (`BSym`, see `prenorm_hdepth_from_symmetry`: a measure-preserving flip fixing the event, the "
-               "input, every step and grown part and every other matrix and negating W0_B,l). Conclusion: every tensor's and "
-               "channel change's truncated expected mean square is at most a constant times N^(2 e) for the exponent e of "
-               "`PreNorm.valsHalf` (the blocks' own changes depth^-1/2, the propagated change and the stream's change "
-               "Theta(1)), and E fails with probability at most the union bound. Proof: `stream_half_sym` is the proof of "
-               "`prenorm_adam_trained_alpha_half` with its depth-sum step replaced by `agg_bound_at`. THIS IS NOT A THEOREM "
-               "ABOUT REAL TRAINING: the symmetry holds for histories independent of the blocks' last init matrices "
-               "(deterministic histories), not for gradient-based ones, where HDEPTH of `prenorm_adam_trained_alpha_half` stays a "
-               "hypothesis. What it does show: HDEPTH is not an independent assumption about the training dynamics but the "
-               "statement that the history does not correlate with the blocks' last init matrices, and it is true with kappa = O(1) "
-               "(here GP = O(1)) whenever that holds. " + _SCOPE + _HYPS +
+               "Statement: as `prenorm_adam_trained_alpha_half`, with the hypotheses HORTH and HDEPTH (`PNHalf0`) "
+               "replaced by (a) the measurability of the matrices and input (`PNMeas`) and (b) the sign symmetry of "
+               "every block's second init matrix at every width (`BSym`, see `prenorm_hdepth_from_symmetry`: a "
+               "measure-preserving flip fixing the event, the input, every step and grown part and every other matrix "
+               "and negating W0_B,l). Conclusion: every tensor's and channel change's truncated expected mean square "
+               "is at most a constant times N^(2 e) for the exponent e of `PreNorm.valsHalf` (the blocks' own changes "
+               "depth^-1/2, the propagated change and the stream's change Theta(1)), and E fails with probability at "
+               "most the union bound. Proof: `prenorm_adam_trained_alpha_half` with its hypotheses from the symmetry "
+               "(`PNHalfS.toHalf`). THIS IS NOT A THEOREM ABOUT REAL TRAINING: the symmetry holds for histories "
+               "independent of the blocks' last init matrices (deterministic histories), not for gradient-based ones, "
+               "where HDEPTH of `prenorm_adam_trained_alpha_half` stays a hypothesis. What it does show: HDEPTH is not "
+               "an independent assumption about the training dynamics but the statement that the history does not "
+               "correlate with the blocks' last init matrices, and it is true with kappa = O(1) (here GP = O(1)) "
+               "whenever that holds. " + _SCOPE + _HYPS +
                "Not covered: adaptive histories, attention, Muon (see `trained_stack`), the same exclusions as "
                "`prenorm_adam_trained_alpha_one`."),
     terms=(),

@@ -356,6 +356,11 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
         have e : 1 * Real.sigmoid y + y * (Real.sigmoid y * (1 - Real.sigmoid y))
             = Real.sigmoid y * (1 + y * (1 - Real.sigmoid y)) := by ring
         rw [e]; exact silu_deriv_abs_le y) a b
+  have hdecay : ∀ a b : ℝ, |min (Real.exp (-5 * Ops.sigmoid a)) (1 - (1 : ℝ) / 16777216)
+      - min (Real.exp (-5 * Ops.sigmoid b)) (1 - (1 : ℝ) / 16777216)| ≤ 5 / 4 * |a - b| := fun a b => by
+    refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
+    simp only [sub_self, abs_zero]
+    exact max_le (decay_lipschitz a b) (by positivity)
   exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d, meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
     meanSquare_change_le (f := Ops.sigmoid) hsig n x d, meanSquare_change_le (f := Ops.silu) hsilu n x d,
     by simpa using Gelu.lipschitz n x d,
@@ -364,7 +369,8 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     meanSquare_change_le (f := fun a => a * Ops.hardSigmoid a) hardswish_lipschitz n x d,
     meanSquare_change_le (f := Ops.geluTanh) geluTanh_lipschitz n x d,
     meanSquare_change_le (f := Ops.Scalar.sin) hsin n x d,
-    meanSquare_change_le (f := fun a => Real.exp (-5 * Ops.sigmoid a)) decay_lipschitz n x d⟩
+    meanSquare_change_le
+      (f := fun a => min (Real.exp (-5 * Ops.sigmoid a)) (1 - (1 : ℝ) / 16777216)) hdecay n x d⟩
 
 /-! ### mul -/
 

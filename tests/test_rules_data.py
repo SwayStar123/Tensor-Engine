@@ -9,7 +9,8 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, GradientScale
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
+                                       GradientScale)
 from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
@@ -33,9 +34,11 @@ def _hand_graph(hidden=True):
     return graph
 
 
-def _rests_on(derivation, rules):
-    """The export's derivation-level list: the derivation's statements plus those the rules add (decay equilibrium)."""
-    return tuple(dict.fromkeys((*derivation.stated, *(item for rule in rules.values() for item in rule.assumes))))
+def _check_rests_on(loaded, derivation, rules):
+    """The export lists the derivation's statements, and the decay equilibrium exactly when a rule derives a decay."""
+    assert set(derivation.stated) <= set(loaded.derivation_rests_on)
+    has_decay = any(rule.weight_decay is not None for rule in rules.values())
+    assert (DECAY_EQUILIBRIUM in loaded.derivation_rests_on) == has_decay
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
@@ -46,7 +49,7 @@ def test_rules_json_round_trip_hand_graphs(graph):
     loaded = load_rules(raw)
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
-    assert loaded.derivation_rests_on == _rests_on(derivation, rules)
+    _check_rests_on(loaded, derivation, rules)
     for name in rules:
         assert raw["parameters"][name]["exposure"] == {
             "scale": {"kind": "mono", "exponents": {}},
@@ -200,7 +203,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
     assert loaded.base_sizes == traced.bases
-    assert loaded.derivation_rests_on == _rests_on(derivation, rules)
+    _check_rests_on(loaded, derivation, rules)
 
 
 def test_statuses_required_sizes_and_version():

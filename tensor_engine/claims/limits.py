@@ -69,7 +69,8 @@ MLP_GAUSSIAN_PROCESS_LIMIT = Claim(
                "Gaussian given a), and no biases. Exponent reading: each layer is `linear_init_forward` "
                "(output exponent sigma + fan_in/2 + x + factor, the same coefficients); with the GP init "
                "(sigma + factor = -fan_in/2) the composed map leaves the exponent unchanged at every depth, i.e. "
-               "hidden activations are Θ(1) (width-independent), provided the limit q_l is > 0; the last conjunct proves "
+               "hidden activations are Θ(1) (width-independent), provided the limit q_l is > 0; the last conjunct "
+               "proves "
                "q_l > 0 at every depth when σ ≠ 0, ms(x) > 0 and φ is not identically zero."),
     terms=_linear.LINEAR_INIT_FORWARD.terms,
     lean_identity="""

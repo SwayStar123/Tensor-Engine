@@ -74,7 +74,8 @@ VALIDATION_MODULES = ("tp", "validate")
 DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differential tests execute)
     MODEL_ENTRY: MODEL_BRIDGE,
     "TensorEngine.Ops": "ops", "TensorEngine.Ops.Norm": "ops", "TensorEngine.Ops.Attention": "ops",
-    "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.GeluTanh": "ops", "TensorEngine.Ops.Updates": "ops",
+    "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.GeluTanh": "ops",
+    "TensorEngine.Ops.Updates": "ops",
 }
 BRIDGE_TEXT = {
     "rule": "claims -> rule (single-source; the rule computes from the claim)",
@@ -129,7 +130,8 @@ ASSUMPTION_DISPOSITIONS = {
     "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
-    "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
+    "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
+    "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
     "loss reads every output entry": "diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",

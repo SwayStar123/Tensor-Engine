@@ -55,7 +55,10 @@ class Attend(Primitive):
 
     def stated(self, op, assumptions=None):
         sizes = self._score_sizes(op)
-        if sizes is not None and any(power > 0 and sizes[1].get(axis) == 0 for axis, power in sizes[2].powers):
+        if sizes is None:
+            return self.assumes
+        _, contracted, retained = sizes
+        if any(power > 0 and contracted.get(axis) == 0 for axis, power in retained.powers):
             return self.assumes + (UNIFORM_HEAD_SCORES,)    # a retained (head) axis grows at a fixed contracted size
         return self.assumes
 
