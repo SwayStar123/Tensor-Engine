@@ -28,6 +28,10 @@ abbrev WIdx (n : C → ℕ) := Σ w : Fin S.M, Fin (n (S.target w)) × Fin (n (S
 
 def law (n : C → ℕ) : Measure (WIdx S n → ℝ) := Measure.pi fun _ => gaussianReal 0 1
 
+instance law_isProbabilityMeasure (n : C → ℕ) : IsProbabilityMeasure (law S n) := by
+  unfold law
+  infer_instance
+
 def matrix {n : C → ℕ} (W : WIdx S n → ℝ) (w : Fin S.M) :
     Fin (n (S.target w)) → Fin (n (S.source w)) → ℝ := fun i j => W ⟨w, i, j⟩
 

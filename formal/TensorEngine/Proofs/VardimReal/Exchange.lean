@@ -191,10 +191,8 @@ private theorem continuous_scaledInput {k : ℕ} {L : ℝ} (hL : 0 ≤ L)
   exact hl.continuous
 
 /-- Moment-free Lipschitz programs define measurable coordinate vectors under the seed law. -/
-theorem continuous_execute (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|) :
+theorem continuous_execute (N : C → ℕ) {T : ℕ} {L : ℝ}
+    (P : LipschitzProgram S T L) :
     ∀ k ≤ T, ∀ j : Fin k, ∀ i, Continuous (fun W : WIdx S N → ℝ => execute S N W k j i) := by
   intro k
   induction k with
@@ -217,9 +215,9 @@ theorem continuous_execute (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
       have he : (fun W : WIdx S N → ℝ => input S N (execute S N W k) i) =
           fun W => S.σ k * S.φ k 0 (history S (S.inputClass k) (execute S N W k) i) := by
         funext W
-        exact congrArg (fun x => S.σ k * x) (hMF k hkT _ 0 _)
+        exact congrArg (fun x => S.σ k * x) (P.momentFree k hkT _ 0 _)
       rw [he]
-      exact (continuous_scaledInput S hL (hLip k hkT)).comp hh
+      exact (continuous_scaledInput S P.L_nonneg (P.lipschitz k hkT)).comp hh
     refine Fin.lastCases ?_ (fun j => ?_) j
     · simp only [execute, Fin.snoc_last]
       unfold next
@@ -237,16 +235,11 @@ theorem continuous_execute (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
     · simpa only [execute, Fin.snoc_castSucc] using hH j i
 
 /-- The joint law of every executed coordinate history is invariant under class permutations. -/
-theorem execution_exchangeable (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+theorem execution_exchangeable (N : C → ℕ) {T : ℕ}
+    (hX : Measurable (fun W : WIdx S N → ℝ => execute S N W T))
     (π : CoordinatePerm N) :
     ((law S N).map (fun W => execute S N W T)).map (permuteHistory S π) =
       (law S N).map (fun W => execute S N W T) := by
-  have hX : Measurable (fun W : WIdx S N → ℝ => execute S N W T) :=
-    measurable_pi_iff.2 fun j => measurable_pi_iff.2 fun i =>
-      (continuous_execute S N hL hMF hLip T le_rfl j i).measurable
   have hp : Measurable (permuteHistory S π (k := T)) :=
     measurable_pi_iff.2 fun j => measurable_pi_iff.2 fun i =>
       (measurable_pi_apply _).comp (measurable_pi_apply j)
@@ -404,10 +397,9 @@ private theorem equivariant_discarded_mass (c : C) (X : (WIdx S N → ℝ) → V
       exact (lintegral_congr htotal).symm
 
 /-- Exchangeability identifies the expected discarded fraction exactly on every invariant class event. -/
-theorem discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+theorem discarded_mass_expectation (N : C → ℕ) {T : ℕ}
+    (hMeas : ∀ j : Fin T, ∀ i : Fin (N (S.outputClass j)),
+      Measurable (fun W : WIdx S N → ℝ => execute S N W T j i))
     (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
     (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
     (j : Fin T) (a : ℕ) (ha : a ≤ N (S.outputClass j)) (hN : 0 < N (S.outputClass j)) :
@@ -419,7 +411,7 @@ theorem discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 �
             N (S.outputClass j)) else 0 ∂law S N := by
   refine equivariant_discarded_mass S (S.outputClass j)
     (fun W => WithLp.toLp 2 fun i => execute S N W T j i)
-    (fun i => (continuous_execute S N hL hMF hLip T le_rfl j i).measurable) ?_ G hG hInv a ha hN
+    (hMeas j) ?_ G hG hInv a ha hN
   intro π W i
   simp [execute_permute, permuteHistory, coordinateMap, i.isLt]
 
@@ -431,10 +423,8 @@ theorem execution_input_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (
   rw [execute_permute]
   exact input_permute S π (execute S N W k) i
 
-private theorem continuous_execution_input (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+private theorem continuous_execution_input (N : C → ℕ) {T : ℕ} {L : ℝ}
+    (P : LipschitzProgram S T L)
     {k : ℕ} (hk : k < T) (i : Fin (N (S.inputClass k))) :
     Continuous (fun W : WIdx S N → ℝ => inputE S N (execute S N W k) i) := by
   have hh : Continuous (fun W : WIdx S N → ℝ =>
@@ -443,23 +433,22 @@ private theorem continuous_execution_input (N : C → ℕ) {T : ℕ} {L : ℝ} (
     intro j
     unfold history
     split_ifs
-    · exact continuous_execute S N hL hMF hLip k hk.le j i
+    · exact continuous_execute S N P k hk.le j i
     · exact continuous_const
   have he : (fun W : WIdx S N → ℝ => inputE S N (execute S N W k) i) =
       fun W => S.σ k * S.φ k 0 (history S (S.inputClass k) (execute S N W k) i) := by
     funext W
-    exact congrArg (fun x => S.σ k * x) (hMF k hk _ 0 _)
+    exact congrArg (fun x => S.σ k * x) (P.momentFree k hk _ 0 _)
   rw [he]
-  exact (continuous_scaledInput S hL (hLip k hk)).comp hh
+  exact (continuous_scaledInput S P.L_nonneg (P.lipschitz k hk)).comp hh
 
 /-- The discarded fraction identity also holds for nonlinear inputs on invariant events. -/
-theorem input_discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+theorem input_discarded_mass_expectation (N : C → ℕ) {k : ℕ}
+    (hMeas : ∀ i : Fin (N (S.inputClass k)),
+      Measurable (fun W : WIdx S N → ℝ => inputE S N (execute S N W k) i))
     (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
     (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
-    {k : ℕ} (hk : k < T) (a : ℕ) (ha : a ≤ N (S.inputClass k))
+    (a : ℕ) (ha : a ≤ N (S.inputClass k))
     (hN : 0 < N (S.inputClass k)) :
     (∫⁻ W, if W ∈ G then ENNReal.ofReal
         (discarded ha (inputE S N (execute S N W k)) ^ 2) else 0 ∂law S N) =
@@ -468,12 +457,8 @@ theorem input_discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL
           (‖inputE S N (execute S N W k)‖ ^ 2 / N (S.inputClass k)) else 0 ∂law S N := by
   exact equivariant_discarded_mass S (S.inputClass k)
     (fun W => inputE S N (execute S N W k))
-    (fun i => (continuous_execution_input S N hL hMF hLip hk i).measurable)
+    hMeas
     (fun π W i => execution_input_permute S π W k i) G hG hInv a ha hN
-
-/-- Explicit normalized input budget, including the nonlinear bias at this instruction. -/
-def inputBudget (T : ℕ) (K L R : ℝ) (k : ℕ) : ℝ :=
-  |S.σ k * S.φ k 0 0| + L * ∑ j : Fin k, normBudget S T K L R j
 
 private theorem event_norm_square_bound {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     [IsProbabilityMeasure μ] {d : ℕ} (G : Set Ω) (X : Ω → Vec d) (B : ℝ)
@@ -506,16 +491,13 @@ theorem execution_discarded_bound {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
   by_cases hne : G.Nonempty
   · obtain ⟨W₀, hW₀⟩ := hne
     let P₀ := P W₀ hW₀
-    have hd : (0 : ℝ) < N (S.outputClass j) := by exact_mod_cast P₀.large_pos _
-    have hδ0 : 0 ≤ δ := (sub_nonneg.2 ((div_le_one hd).2 (by exact_mod_cast h _))).trans (P₀.loss _)
-    have : IsProbabilityMeasure (law S N) := by
-      unfold law
-      infer_instance
+    have hδ0 : 0 ≤ δ := P₀.loss_nonneg
     have hb := event_norm_square_bound (law S N) G
       (fun W => WithLp.toLp 2 fun i => execute S N W T j i) (normBudget S T K L R j)
       (fun W hW => by
         simpa only [execute_at, nextE] using execution_norm_bound S (P W hW) j.isLt)
-    rw [discarded_mass_expectation S N P₀.L_nonneg P₀.momentFree P₀.lipschitz G hG hInv j
+    rw [discarded_mass_expectation S N
+      (fun j i => (continuous_execute S N P₀.toLipschitzProgram T le_rfl j i).measurable) G hG hInv j
       (n (S.outputClass j)) (h _) (P₀.large_pos _)]
     calc
       _ ≤ ENNReal.ofReal δ * ENNReal.ofReal (normBudget S T K L R j ^ 2) :=
@@ -536,15 +518,12 @@ theorem execution_input_discarded_bound {n : C → ℕ} {T : ℕ} {K L R δ : �
   by_cases hne : G.Nonempty
   · obtain ⟨W₀, hW₀⟩ := hne
     let P₀ := P W₀ hW₀
-    have hd : (0 : ℝ) < N (S.inputClass k) := by exact_mod_cast P₀.large_pos _
-    have hδ0 : 0 ≤ δ := (sub_nonneg.2 ((div_le_one hd).2 (by exact_mod_cast h _))).trans (P₀.loss _)
-    have : IsProbabilityMeasure (law S N) := by
-      unfold law
-      infer_instance
+    have hδ0 : 0 ≤ δ := P₀.loss_nonneg
     have hb := event_norm_square_bound (law S N) G
       (fun W => inputE S N (execute S N W k)) (inputBudget S T K L R k)
       (fun W hW => execution_input_norm_bound S (P W hW) hk)
-    rw [input_discarded_mass_expectation S N P₀.L_nonneg P₀.momentFree P₀.lipschitz G hG hInv hk
+    rw [input_discarded_mass_expectation S N
+      (fun i => (continuous_execution_input S N P₀.toLipschitzProgram hk i).measurable) G hG hInv
       (n (S.inputClass k)) (h _) (P₀.large_pos _)]
     calc
       _ ≤ ENNReal.ofReal δ * ENNReal.ofReal (inputBudget S T K L R k ^ 2) :=
@@ -609,16 +588,11 @@ theorem execution_discarded_first_moment {n : C → ℕ} {T : ℕ} {K L R δ : �
   by_cases hne : G.Nonempty
   · obtain ⟨W₀, hW₀⟩ := hne
     let P₀ := P W₀ hW₀
-    have hδ : 0 ≤ δ := (sub_nonneg.2 ((div_le_one (show (0 : ℝ) < N (S.outputClass j) by
-      exact_mod_cast P₀.large_pos _)).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    have hδ : 0 ≤ δ := P₀.loss_nonneg
     have hB : 0 ≤ normBudget S T K L R j :=
       (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_norm_bound S P₀ j.isLt)
     have hm := ((continuous_discarded (h (S.outputClass j))).comp ((PiLp.continuous_toLp 2 _).comp
-      (continuous_pi fun i => continuous_execute S N P₀.L_nonneg P₀.momentFree
-        P₀.lipschitz T le_rfl j i))).measurable
-    have : IsProbabilityMeasure (law S N) := by
-      unfold law
-      infer_instance
+      (continuous_pi fun i => continuous_execute S N P₀.toLipschitzProgram T le_rfl j i))).measurable
     exact event_sqrt_bound (law S N) G hG _ hm
       (fun _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)) hδ hB
       (execution_discarded_bound S G hG hInv P j h)
@@ -637,26 +611,20 @@ theorem execution_input_discarded_first_moment {n : C → ℕ} {T : ℕ} {K L R 
   by_cases hne : G.Nonempty
   · obtain ⟨W₀, hW₀⟩ := hne
     let P₀ := P W₀ hW₀
-    have hδ : 0 ≤ δ := (sub_nonneg.2 ((div_le_one (show (0 : ℝ) < N (S.inputClass k) by
-      exact_mod_cast P₀.large_pos _)).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    have hδ : 0 ≤ δ := P₀.loss_nonneg
     have hB : 0 ≤ inputBudget S T K L R k :=
       (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_input_norm_bound S P₀ hk)
     have hm := ((continuous_discarded (h (S.inputClass k))).comp
       ((PiLp.continuous_toLp 2 _).comp (continuous_pi fun i =>
-        continuous_execution_input S N P₀.L_nonneg P₀.momentFree P₀.lipschitz hk i))).measurable
-    have : IsProbabilityMeasure (law S N) := by
-      unfold law
-      infer_instance
+        continuous_execution_input S N P₀.toLipschitzProgram hk i))).measurable
     exact event_sqrt_bound (law S N) G hG _ hm
       (fun _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)) hδ hB
       (execution_input_discarded_bound S G hG hInv P hk h)
   · have he : G = ∅ := Set.not_nonempty_iff_eq_empty.1 hne
     simp [he]
 
-private theorem continuous_execution_next (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+private theorem continuous_execution_next (N : C → ℕ) {T : ℕ} {L : ℝ}
+    (P : LipschitzProgram S T L)
     {k : ℕ} (hk : k < T) :
     Continuous (fun W : WIdx S N → ℝ => nextE S N W (execute S N W k)) := by
   have he : (fun W : WIdx S N → ℝ => nextE S N W (execute S N W k)) =
@@ -666,7 +634,7 @@ private theorem continuous_execution_next (N : C → ℕ) {T : ℕ} {L : ℝ} (h
     rw [execute_at]
   rw [he]
   exact (PiLp.continuous_toLp 2 _).comp
-    (continuous_pi fun i => continuous_execute S N hL hMF hLip T le_rfl ⟨k, hk⟩ i)
+    (continuous_pi fun i => continuous_execute S N P T le_rfl ⟨k, hk⟩ i)
 
 /-- Explicit forcing coefficient, independent of the two profile dimensions and their loss. -/
 def forcingBudget (T : ℕ) (K L R : ℝ) (k : ℕ) : ℝ :=
@@ -683,8 +651,7 @@ theorem execution_forcing_expectation {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
   by_cases hne : G.Nonempty
   · obtain ⟨W₀, hW₀⟩ := hne
     let P₀ := P W₀ hW₀
-    have hδ : 0 ≤ δ := (sub_nonneg.2 ((div_le_one (show (0 : ℝ) < N (S.inputClass k) by
-      exact_mod_cast P₀.large_pos _)).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    have hδ : 0 ≤ δ := P₀.loss_nonneg
     have hδs : δ ≤ Real.sqrt δ := Real.le_sqrt_self_iff.2 (by linarith [P₀.half])
     have hU : 0 ≤ normBudget S T K L R k :=
       (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_norm_bound S P₀ hk)
@@ -701,14 +668,11 @@ theorem execution_forcing_expectation {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
     have hm : Measurable f := by
       apply Measurable.ite hG _ measurable_const
       exact ENNReal.measurable_ofReal.comp (((continuous_discarded _).comp
-        (continuous_execution_next S N P₀.L_nonneg P₀.momentFree P₀.lipschitz hk)).measurable)
+        (continuous_execution_next S N P₀.toLipschitzProgram hk)).measurable)
     have hy := execution_discarded_first_moment S G hG hInv P ⟨k, hk⟩ h
     have hy' : (∫⁻ W, f W ∂law S N) ≤ ENNReal.ofReal (Real.sqrt δ * normBudget S T K L R k) := by
       simpa only [f, y, execute_at, nextE] using hy
     have hx := execution_input_discarded_first_moment S G hG hInv P hk h
-    have : IsProbabilityMeasure (law S N) := by
-      unfold law
-      infer_instance
     calc
       _ ≤ ∫⁻ W, ENNReal.ofReal (δ * normBudget S T K L R k) + f W + ENNReal.ofReal a * g W
           ∂law S N := by
@@ -748,14 +712,11 @@ theorem execution_forcing_expectation {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
     simp [he]
 
 private theorem continuous_forcing (N : C → ℕ) {n : C → ℕ} (h : ∀ c, n c ≤ N c)
-    {T : ℕ} {K L R δ : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+    {T : ℕ} {K L R δ : ℝ} (P : LipschitzProgram S T L)
     {k : ℕ} (hk : k < T) : Continuous (fun W : WIdx S N → ℝ => forcing S h W K R δ k) := by
-  have hy := continuous_execution_next S N hL hMF hLip hk
+  have hy := continuous_execution_next S N P hk
   have hx := (PiLp.continuous_toLp 2 _).comp
-    (continuous_pi fun i => continuous_execution_input S N hL hMF hLip hk i)
+    (continuous_pi fun i => continuous_execution_input S N P hk i)
   exact ((hy.norm.div_const _).const_mul δ).add
     (((continuous_discarded _).comp hy)) |>.add
       (((continuous_discarded _).comp hx).const_mul _)
@@ -779,8 +740,7 @@ theorem execution_error_expectation {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
     have hK := P₀.K_nonneg
     have hR := P₀.R_nonneg hk
     have hL := P₀.L_nonneg
-    have hδ : 0 ≤ δ := (sub_nonneg.2 ((div_le_one (show (0 : ℝ) < N (S.inputClass k) by
-      exact_mod_cast P₀.large_pos _)).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    have hδ : 0 ≤ δ := P₀.loss_nonneg
     let a := (1 + Real.sqrt 2 * K * R * L) ^ (k + 1)
     have ha : 0 ≤ a := by
       dsimp [a]
@@ -788,8 +748,8 @@ theorem execution_error_expectation {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
     let f := fun j : Fin (k + 1) => fun W =>
       if W ∈ G then ENNReal.ofReal (forcing S h W K R δ j) else 0
     have hm : ∀ j, Measurable (f j) := fun j => Measurable.ite hG
-      (ENNReal.measurable_ofReal.comp (continuous_forcing S N h P₀.L_nonneg P₀.momentFree
-        P₀.lipschitz (by omega : j.val < T)).measurable) measurable_const
+      (ENNReal.measurable_ofReal.comp (continuous_forcing S N h P₀.toLipschitzProgram
+        (by omega : j.val < T)).measurable) measurable_const
     have hb : ∀ j : Fin (k + 1), 0 ≤ forcingBudget S T K L R j := by
       intro j
       unfold forcingBudget inputBudget normBudget biasBudget
@@ -829,6 +789,7 @@ theorem execution_error_expectation {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
 #print axioms execution_error_expectation
 #print axioms execution_discarded_bound
 #print axioms discarded_mass_expectation
+#print axioms continuous_execute
 #print axioms execution_exchangeable
 #print axioms operatorEvent_permute_iff
 #print axioms execute_permute

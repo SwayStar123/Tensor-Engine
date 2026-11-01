@@ -14,7 +14,7 @@ def historySize (N : C → ℕ) {k : ℕ} (H : Fin k → ℕ → ℝ) (j : Fin k
   ‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass j)) => H j i)‖ /
     Real.sqrt (N (S.outputClass j))
 
-/-- Pseudo-Lipschitz φ/tests need the source's §2 moments and are not covered. -/
+/-- A normalized nonlinear input is bounded by its bias and the sum of normalized history norms. -/
 theorem input_norm_bound (hN : ∀ c, 0 < N c) {k : ℕ} (H : Fin k → ℕ → ℝ)
     {L : ℝ} (hL : 0 ≤ L)
     (hMF : ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
@@ -145,10 +145,7 @@ private theorem raw_operator_tail (N : C → ℕ) (w : Fin S.M) :
         64 * ((N (S.source w) : ℝ) + N (S.target w)) * ∑ j, u j ^ 2} ≤
       ENNReal.ofReal ((9 * Real.exp (-8)) ^ (N (S.source w) + N (S.target w))) := by
   let : MeasureSpace (WIdx S N → ℝ) := ⟨law S N⟩
-  have : IsProbabilityMeasure (volume : Measure (WIdx S N → ℝ)) := by
-    change IsProbabilityMeasure (law S N)
-    unfold law
-    infer_instance
+  let : IsProbabilityMeasure (volume : Measure (WIdx S N → ℝ)) := law_isProbabilityMeasure S N
   have hind : iIndepFun (fun q : Fin (N (S.target w)) × Fin (N (S.source w)) =>
       fun W : WIdx S N → ℝ => W ⟨w, q⟩) (law S N) := by
     apply (iIndepFun_pi (X := fun _ => id) (μ := fun _ : WIdx S N => gaussianReal 0 1)
@@ -226,11 +223,15 @@ theorem operator_event_probability (N : ℕ → C → ℕ) (hN : ∀ᶠ m in atT
   filter_upwards [hN, hQ] with m hm hqm
   exact gaussian_operator_event S (N m) hm hqm
 
+/-- Explicit normalized input budget, including the nonlinear bias at this instruction. -/
+def inputBudget (T : ℕ) (K L R : ℝ) (k : ℕ) : ℝ :=
+  |S.σ k * S.φ k 0 0| + L * ∑ j : Fin k, normBudget S T K L R j
+
 /-- The solved norm budget bounds every nonlinear input as well as every matrix output. -/
 theorem execution_input_norm_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
     (P : PropagationAssumptions S n N W T K L R δ) {k : ℕ} (hk : k < T) :
     ‖inputE S N (execute S N W k)‖ / Real.sqrt (N (S.inputClass k)) ≤
-      |S.σ k * S.φ k 0 0| + L * ∑ j : Fin k, normBudget S T K L R j := by
+      inputBudget S T K L R k := by
   have hh : ∀ j : Fin k, historySize S N (execute S N W k) j ≤ normBudget S T K L R j := by
     intro j
     have he := execution_norm_bound S P (j.isLt.trans hk)
@@ -238,31 +239,6 @@ theorem execution_input_norm_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : 
   exact (input_norm_bound S P.large_pos (execute S N W k) P.L_nonneg
     (P.momentFree k hk) (P.lipschitz k hk)).trans
       (add_le_add le_rfl (mul_le_mul_of_nonneg_left (sum_le_sum fun j _ => hh j) P.L_nonneg))
-
-omit [DecidableEq C] in
-/-- Each matrix has its own exact aspect-ratio threshold under the original fused factor. -/
-theorem gaussian_matrix_operator_tail (N : C → ℕ) (hN : ∀ c, 0 < N c) (w : Fin S.M) :
-    law S N {W | ¬ ∀ v, ‖linearE (factor S N w) (matrix S W w) v‖ ≤
-      (8 * Real.sqrt (1 + (N (S.target w) : ℝ) / N (S.source w))) * ‖v‖} ≤
-      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (N (S.source w) + N (S.target w))) := by
-  refine le_trans ?_ (raw_operator_tail S N w)
-  apply measure_mono
-  intro W hW hraw
-  exact hW (fun v => fused_operator_bound (hN _) (matrix S W w) hraw le_rfl v)
-
-/-- A nonzero linear history test accompanies the strict rectangular tanh witness. -/
-theorem tanh_lipschitz_test_witness :
-    ∃ (P : PropagationAssumptions tanhSpec tanhSmall tanhLarge tanhWeights 2 1 1 2 (1 / 3))
-      (test : (Fin 2 → ℝ) → ℝ),
-      test (fun _ => 1) ≠ 0 ∧
-      (∀ u v, |test u - test v| ≤ ∑ j, |u j - v j|) ∧
-      0 < forcing tanhSpec P.le tanhWeights 1 2 (1 / 3) 0 := by
-  obtain ⟨_, _, _, _, _, _, P, hforce, _⟩ := tanh_propagation_witness
-  refine ⟨P, (fun u => ∑ j, u j), ?_, ?_, hforce⟩
-  · norm_num
-  · intro u v
-    rw [← Finset.sum_sub_distrib]
-    exact Finset.abs_sum_le_sum_abs _ _
 
 omit [DecidableEq C] in
 /-- The operator event is measurable despite quantifying over all adaptive inputs. -/
@@ -288,8 +264,6 @@ theorem measurableSet_operatorEvent (N : C → ℕ) (K : ℝ) : MeasurableSet (o
 
 #print axioms measurableSet_operatorEvent
 #print axioms execution_input_norm_bound
-#print axioms gaussian_matrix_operator_tail
-#print axioms tanh_lipschitz_test_witness
 #print axioms operator_event_probability
 #print axioms gaussian_operator_event
 #print axioms execution_norm_bound

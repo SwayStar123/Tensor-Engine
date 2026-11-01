@@ -4,6 +4,7 @@ import Mathlib.NumberTheory.Real.Irrational
 import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory Filter Topology
+open scoped ENNReal
 
 noncomputable section
 
@@ -42,12 +43,13 @@ private theorem base_ratio (D : ℕ) (hD : 0 < D) :
 
 /-- Finite positive real profiles admit a common eventually dominating rational profile. -/
 theorem rational_upper_approximation {C : Type} [Fintype C]
-    (ρ : C → ℝ) (n : C → ℕ → ℕ) (hρ : ∀ c, 0 < ρ c)
-    (hn : ∀ c, Tendsto (fun m => (n c m : ℝ) / m) atTop (𝓝 (ρ c)))
+    (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     {η : ℝ} (hη : 0 < η) :
     ∃ D : ℕ, 0 < D ∧ ∃ s : C → ℕ, (∀ c, 0 < s c) ∧
       (∀ c, ρ c < (s c : ℝ) / D ∧ (s c : ℝ) / D < ρ c + η) ∧
       Tendsto (base D) atTop atTop ∧
+      ∀ (n : C → ℕ → ℕ),
+      (∀ c, Tendsto (fun m => (n c m : ℝ) / m) atTop (𝓝 (ρ c))) →
       (∀ᶠ m in atTop, ∀ c, n c m ≤ base D m * s c) ∧
       (∀ᶠ m in atTop, ∀ c, 0 < n c m) ∧
       (∀ᶠ m in atTop, ∀ c,
@@ -94,7 +96,9 @@ theorem rational_upper_approximation {C : Type} [Fintype C]
     intro c
     convert (base_ratio D hD).const_mul (s c : ℝ) using 1 <;> simp [div_eq_mul_inv, mul_comm, mul_left_comm]
   refine ⟨D, hD, s, hs, (fun c => ⟨(hq c).1, by linarith [(hq c).2]⟩),
-    base_tendsto D hD, ?_, ?_, ?_⟩
+    base_tendsto D hD, ?_⟩
+  intro n hn
+  refine ⟨?_, ?_, ?_⟩
   · apply eventually_all.2
     intro c
     have ht := (hN c).sub (hn c)
@@ -136,6 +140,43 @@ theorem rational_upper_approximation {C : Type} [Fintype C]
         (n c m : ℝ) / (base D m * s c : ℕ) := by simp [div_div_div_cancel_right₀ hm']
     rw [hr] at hm
     exact hm.le
+
+/-- The rational upper profile is chosen from ρ and η alone, independently of execution and width sequence. -/
+def rationalApproximant {C : Type} [Fintype C] (ρ : C → ℝ) (η : ℝ) : ℕ × (C → ℕ) :=
+  if hv : (∀ c, 0 < ρ c) ∧ 0 < η then
+    let h := rational_upper_approximation ρ hv.1 hv.2
+    ⟨h.choose, h.choose_spec.2.choose⟩
+  else ⟨1, fun _ => 1⟩
+
+/-- The chosen profile dominates every sequence with the prescribed positive real ratios. -/
+theorem rationalApproximant_spec {C : Type} [Fintype C] (ρ : C → ℝ) {η : ℝ}
+    (hρ : ∀ c, 0 < ρ c) (hη : 0 < η) :
+    let D := (rationalApproximant ρ η).1
+    let s := (rationalApproximant ρ η).2
+    0 < D ∧ (∀ c, 0 < s c) ∧
+      (∀ c, ρ c < (s c : ℝ) / D ∧ (s c : ℝ) / D < ρ c + η) ∧
+      Tendsto (base D) atTop atTop ∧
+      ∀ (n : C → ℕ → ℕ),
+      (∀ c, Tendsto (fun m => (n c m : ℝ) / m) atTop (𝓝 (ρ c))) →
+      (∀ᶠ m in atTop, ∀ c, n c m ≤ base D m * s c) ∧
+      (∀ᶠ m in atTop, ∀ c, 0 < n c m) ∧
+      (∀ᶠ m in atTop, ∀ c, 1 - (n c m : ℝ) / (base D m * s c : ℕ) ≤ η) := by
+  simp only [rationalApproximant, dite_eq_left (And.intro hρ hη)]
+  have h := rational_upper_approximation ρ hρ hη
+  exact ⟨h.choose_spec.1, h.choose_spec.2.choose_spec⟩
+
+/-- The commensurate width uses the canonical denominator and multiplicities chosen from ρ and η. -/
+def rationalProfile {C : Type} [Fintype C] (ρ : C → ℝ) (η : ℕ → ℝ) (j m : ℕ) (c : C) : ℕ :=
+  base (rationalApproximant ρ (η j)).1 m * (rationalApproximant ρ (η j)).2 c
+
+/-- Every real-ratio width sequence is eventually dominated by each canonical upper profile. -/
+theorem rationalProfile_domination {C : Type} [Fintype C]
+    (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (η : ℕ → ℝ) (hη : ∀ j, 0 < η j)
+    (n : ℕ → C → ℕ)
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) (j : ℕ) :
+    ∀ᶠ m in atTop, ∀ c, n m c ≤ rationalProfile ρ η j m c := by
+  obtain ⟨_, _, _, _, hp⟩ := rationalApproximant_spec ρ hρ (hη j)
+  exact (hp (fun c m => n m c) hn).1
 
 /-- Convergence in probability is preserved by any diverging width reindexing. -/
 theorem cvp_reindex {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)]
@@ -191,6 +232,104 @@ theorem two_limit
     _ ≤ ε / 2 + ε / 2 := add_le_add (hm.trans hj1.le) hb
     _ = ε := ENNReal.add_halves ε
 
+/-- Two deterministic probability limits of the same observations coincide. -/
+theorem cvp_limit_unique {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)]
+    (ν : ∀ m, Measure (Ω m)) [∀ m, IsProbabilityMeasure (ν m)]
+    (A : ∀ m, Ω m → ℝ) {a b : ℝ} (ha : CvP ν A a) (hb : CvP ν A b) : a = b := by
+  by_contra hab
+  let t := |a - b| / 2
+  have ht : 0 < t := half_pos (abs_pos.2 (sub_ne_zero.2 hab))
+  have hsmall (x : ℝ) (hx : CvP ν A x) :
+      ∀ᶠ m in atTop, ν m {ω | t ≤ |A m ω - x|} ≤ (1 / 4 : ℝ≥0∞) :=
+    ENNReal.tendsto_nhds_zero.1 (hx t ht) _ (by norm_num)
+  obtain ⟨m, hm, hm'⟩ := ((hsmall a ha).and (hsmall b hb)).exists
+  have hs : (Set.univ : Set (Ω m)) ⊆
+      {ω | t ≤ |A m ω - a|} ∪ {ω | t ≤ |A m ω - b|} := by
+    intro ω _
+    by_contra hn
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hn
+    have hh := abs_sub_le a (A m ω) b
+    rw [abs_sub_comm a (A m ω)] at hh
+    dsimp [t] at hn
+    linarith
+  have hh := (measure_mono (μ := ν m) hs).trans (measure_union_le _ _)
+  have : (1 : ℝ≥0∞) ≤ 1 / 4 + 1 / 4 := by
+    simpa only [measure_univ] using hh.trans (add_le_add hm hm')
+  have hreal := ENNReal.toReal_mono (by finiteness) this
+  norm_num [ENNReal.toReal_add] at hreal
+
+/-- Probability laws and vanishing coupling errors force the commensurate limits to be Cauchy. -/
+theorem two_limit_cauchy
+    {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)]
+    (ν : ∀ m, Measure (Ω m)) [∀ m, IsProbabilityMeasure (ν m)]
+    (A : ∀ m, Ω m → ℝ) (hA : ∀ᶠ m in atTop, Measurable (A m))
+    {Λ : ℕ → ℕ → Type*} [∀ j m, MeasurableSpace (Λ j m)]
+    (μ : ∀ j m, Measure (Λ j m)) (π : ∀ j m, Λ j m → Ω m)
+    (hπ : ∀ j, ∀ᶠ m in atTop, MeasurePreserving (π j m) (μ j m) (ν m))
+    (B : ∀ j m, Λ j m → ℝ)
+    (F' : ℕ → ℝ) (hcv : ∀ j, CvP (μ j) (B j) (F' j)) (e : ℕ → ℝ → ENNReal)
+    (he : ∀ t > 0, Tendsto (fun j => e j t) atTop (𝓝 0))
+    (hc : ∀ j t, 0 < t → ∀ᶠ m in atTop,
+      μ j m {ω | t ≤ |A m (π j m ω) - B j m ω|} ≤ e j t) :
+    ∃ F, Tendsto F' atTop (𝓝 F) ∧ CvP ν A F := by
+  have hC : CauchySeq F' := by
+    apply Metric.cauchySeq_iff.2
+    intro ε hε
+    let t := ε / 4
+    have ht : 0 < t := by
+      dsimp [t]
+      positivity
+    obtain ⟨J, hJ⟩ := eventually_atTop.1
+      ((he t ht).eventually (gt_mem_nhds (by norm_num : (0 : ℝ≥0∞) < 1 / 8)))
+    refine ⟨J, ?_⟩
+    intro j hj k hk
+    have hbound (i : ℕ) (hi : J ≤ i) :
+        ∀ᶠ m in atTop, ν m {ω | 2 * t ≤ |A m ω - F' i|} ≤ (1 / 4 : ℝ≥0∞) := by
+      have hsmall := ENNReal.tendsto_nhds_zero.1 (hcv i t ht)
+        (1 / 8) (by norm_num)
+      filter_upwards [hc i t ht, hsmall, hπ i, hA] with m hm hb hπm hAm
+      have hs : {ω | 2 * t ≤ |A m (π i m ω) - F' i|} ⊆
+          {ω | t ≤ |A m (π i m ω) - B i m ω|} ∪ {ω | t ≤ |B i m ω - F' i|} := by
+        intro ω hω
+        by_contra hn
+        simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hn
+        have hh := abs_sub_le (A m (π i m ω)) (B i m ω) (F' i)
+        change 2 * t ≤ |A m (π i m ω) - F' i| at hω
+        linarith [hn.1, hn.2]
+      have hmset : MeasurableSet {ω | 2 * t ≤ |A m ω - F' i|} := by measurability
+      calc
+        _ = μ i m {ω | 2 * t ≤ |A m (π i m ω) - F' i|} :=
+          (hπm.measure_preimage hmset.nullMeasurableSet).symm
+        _ ≤ μ i m {ω | t ≤ |A m (π i m ω) - B i m ω|} +
+            μ i m {ω | t ≤ |B i m ω - F' i|} :=
+          (measure_mono hs).trans (measure_union_le _ _)
+        _ ≤ 1 / 8 + 1 / 8 := add_le_add (hm.trans (hJ i hi).le) hb
+        _ = _ := by
+          apply (ENNReal.toReal_eq_toReal_iff' (by finiteness) (by finiteness)).1
+          norm_num [ENNReal.toReal_add]
+    obtain ⟨m, hm, hm'⟩ := ((hbound j hj).and (hbound k hk)).exists
+    have hex : ∃ ω : Ω m, |A m ω - F' j| < 2 * t ∧ |A m ω - F' k| < 2 * t := by
+      by_contra hn
+      have hs : (Set.univ : Set (Ω m)) ⊆
+          {ω | 2 * t ≤ |A m ω - F' j|} ∪ {ω | 2 * t ≤ |A m ω - F' k|} := by
+        intro ω _
+        by_contra hω
+        simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hω
+        exact hn ⟨ω, hω⟩
+      have hh := (measure_mono (μ := ν m) hs).trans (measure_union_le _ _)
+      have : (1 : ℝ≥0∞) ≤ 1 / 4 + 1 / 4 := by
+        simpa only [measure_univ] using hh.trans (add_le_add hm hm')
+      have hreal := ENNReal.toReal_mono (by finiteness) this
+      norm_num [ENNReal.toReal_add] at hreal
+    obtain ⟨ω, hω, hω'⟩ := hex
+    have hh := abs_sub_le (F' j) (A m ω) (F' k)
+    rw [abs_sub_comm (F' j) (A m ω)] at hh
+    rw [Real.dist_eq]
+    dsimp [t] at hω hω'
+    linarith
+  obtain ⟨F, hF⟩ := cauchySeq_tendsto_of_complete hC
+  exact ⟨F, hF, two_limit ν A hA μ π hπ B F' F hcv hF e he hc⟩
+
 /-- An irrational asymptotic ratio satisfies the rational-profile reduction hypotheses. -/
 theorem irrational_ratio_witness :
     Irrational (Real.sqrt 2) ∧
@@ -207,14 +346,19 @@ theorem irrational_ratio_witness :
     simpa only [Function.comp_def] using
       (tendsto_nat_floor_mul_div_atTop (Real.sqrt_nonneg (2 : ℝ))).comp tendsto_natCast_atTop_atTop
   refine ⟨irrational_sqrt_two, hlim, ?_⟩
-  exact rational_upper_approximation (η := (1 : ℝ) / 10) (fun _ : Unit => Real.sqrt 2)
-    (fun _ m => ⌊Real.sqrt 2 * m⌋₊) (fun _ => Real.sqrt_pos.2 (by norm_num))
-    (fun _ => hlim) (by norm_num)
+  obtain ⟨D, hD, s, hs, hq, hb, hp⟩ :=
+    rational_upper_approximation (η := (1 : ℝ) / 10) (fun _ : Unit => Real.sqrt 2)
+      (fun _ => Real.sqrt_pos.2 (by norm_num)) (by norm_num)
+  exact ⟨D, hD, s, hs, hq, hb, hp (fun _ m => ⌊Real.sqrt 2 * m⌋₊) (fun _ => hlim)⟩
 
 #print axioms base_tendsto
 #print axioms rational_upper_approximation
+#print axioms rationalApproximant_spec
+#print axioms rationalProfile_domination
 #print axioms cvp_reindex
 #print axioms two_limit
+#print axioms cvp_limit_unique
+#print axioms two_limit_cauchy
 #print axioms irrational_ratio_witness
 
 end TensorEngine.VardimReal

@@ -3,6 +3,8 @@ import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Tactic.FinCases
 
+/-! Pseudo-Lipschitz growth requires the source's §2 moments and is outside this Lipschitz setting. -/
+
 noncomputable section
 
 namespace TensorEngine.VardimReal
@@ -169,16 +171,20 @@ theorem step_error_bound (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : �
   field_simp [hd.ne', hb.ne']
   ring
 
-/-- The finite-horizon assumptions use one operator bound for each original matrix. -/
-structure PropagationAssumptions (n N : C → ℕ) (W : WIdx S N → ℝ) (T : ℕ) (K L R δ : ℝ) : Prop where
-  le : ∀ c, n c ≤ N c
-  large_pos : ∀ c, 0 < N c
+/-- Size-independent moment-free Lipschitz assumptions shared by the finite-horizon proofs. -/
+structure LipschitzProgram (T : ℕ) (L : ℝ) : Prop where
   L_nonneg : 0 ≤ L
-  loss : ∀ c, 1 - (n c : ℝ) / N c ≤ δ
-  half : δ ≤ 1 / 2
   momentFree : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u
   lipschitz : ∀ k < T, ∀ u v,
     |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|
+
+/-- The finite-horizon assumptions use one operator bound for each original matrix. -/
+structure PropagationAssumptions (n N : C → ℕ) (W : WIdx S N → ℝ) (T : ℕ) (K L R δ : ℝ)
+    extends LipschitzProgram S T L where
+  le : ∀ c, n c ≤ N c
+  large_pos : ∀ c, 0 < N c
+  loss : ∀ c, 1 - (n c : ℝ) / N c ≤ δ
+  half : δ ≤ 1 / 2
   /-- R converts normalized input errors to normalized output errors. -/
   aspect : ∀ k < T,
     Real.sqrt (N (S.inputClass k)) ≤ R * Real.sqrt (N (S.outputClass k))
@@ -195,6 +201,12 @@ theorem small_pos (P : PropagationAssumptions S n N W T K L R δ) (c : C) : 0 < 
   have hh := P.loss c
   simp only [hz, Nat.cast_zero, zero_div, sub_zero] at hh
   linarith [P.half]
+
+omit [DecidableEq C] in
+theorem loss_nonneg (P : PropagationAssumptions S n N W T K L R δ) : 0 ≤ δ := by
+  let c := S.source (S.mat 0)
+  have hd : (0 : ℝ) < N c := by exact_mod_cast P.large_pos c
+  exact (sub_nonneg.2 ((div_le_one hd).2 (by exact_mod_cast P.le c))).trans (P.loss c)
 
 omit [DecidableEq C] in
 theorem K_nonneg (P : PropagationAssumptions S n N W T K L R δ) : 0 ≤ K := by
@@ -281,11 +293,7 @@ theorem execution_error_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
       (1 + Real.sqrt 2 * K * R * L) ^ (k + 1) *
       ∑ j ∈ Finset.range (k + 1), forcing S P.le W K R δ j := by
   rw [execution_error_eq]
-  have hδ0 : 0 ≤ δ := by
-    let c := S.source (S.mat 0)
-    have hNc : (0 : ℝ) < N c := by exact_mod_cast P.large_pos c
-    have hnc : (n c : ℝ) ≤ N c := by exact_mod_cast P.le c
-    exact (sub_nonneg.2 ((div_le_one hNc).2 hnc)).trans (P.loss c)
+  have hδ0 : 0 ≤ δ := P.loss_nonneg
   have hf : ∀ j < T, 0 ≤ forcing S P.le W K R δ j := by
     intro j _
     have hK0 := P.K_nonneg
@@ -361,13 +369,7 @@ private theorem selection_norm (v : Vec 3) :
 
 private theorem tanh_assumptions :
     PropagationAssumptions tanhSpec tanhSmall tanhLarge tanhWeights 2 1 1 2 (1 / 3) := by
-  refine ⟨?_, ?_, (by norm_num), ?_, (by norm_num), ?_, ?_, ?_, ?_⟩
-  · intro c
-    cases c <;> norm_num [tanhSmall, tanhLarge]
-  · intro c
-    cases c <;> norm_num [tanhLarge]
-  · intro c
-    cases c <;> norm_num [tanhSmall, tanhLarge]
+  refine ⟨⟨by norm_num, ?_, ?_⟩, ?_, ?_, ?_, by norm_num, ?_, ?_⟩
   · intro k _ μ μ' u
     rfl
   · intro k _ u v
@@ -380,6 +382,12 @@ private theorem tanh_assumptions :
         congr 1
         ring
       _ ≤ ∑ j, |u j - v j| := Finset.abs_sum_le_sum_abs _ _
+  · intro c
+    cases c <;> norm_num [tanhSmall, tanhLarge]
+  · intro c
+    cases c <;> norm_num [tanhLarge]
+  · intro c
+    cases c <;> norm_num [tanhSmall, tanhLarge]
   · intro k _
     have h3 : 0 ≤ Real.sqrt 3 := Real.sqrt_nonneg _
     have hs : Real.sqrt 3 ^ 2 = 3 := Real.sq_sqrt (by norm_num)

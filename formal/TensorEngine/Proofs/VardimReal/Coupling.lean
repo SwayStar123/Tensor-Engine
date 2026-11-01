@@ -210,17 +210,6 @@ private theorem primitive_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
   simp only [PiLp.sub_apply, PiLp.add_apply, PiLp.smul_apply, smul_eq_mul, project_apply]
   split_ifs <;> ring
 
-/-- Equation (3.8), normalized by the actual source dimensions. -/
-private theorem forward_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    (hB0 : 0 < B)
-    (W : Fin A → Fin B → ℝ) (x : Vec b) (z : Vec B) :
-    pad (linearE (1 / Real.sqrt (b : ℝ))
-      (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (B : ℝ)) W z =
-      scale b B • project ha (linearE (1 / Real.sqrt (B : ℝ)) W (pad x - z)) +
-      (scale b B - 1) • project ha (linearE (1 / Real.sqrt (B : ℝ)) W z) -
-      (linearE (1 / Real.sqrt (B : ℝ)) W z - project ha (linearE (1 / Real.sqrt (B : ℝ)) W z)) :=
-  primitive_identity ha hb hB0 W x z
-
 private theorem transpose_linearE {u v : ℕ} (α : ℝ) (V : Fin u → Fin v → ℝ) (q : Fin u → ℝ) :
     WithLp.toLp 2 (Ops.linearT α V q) = linearE α (fun j i => V i j) (WithLp.toLp 2 q) := by
   ext i
@@ -260,17 +249,6 @@ private theorem primitive_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ 
     exact mul_le_mul_of_nonneg_left (project_norm ha _) (abs_nonneg _)
   exact (norm_sub_le _ _).trans
     ((add_le_add (norm_add_le _ _) le_rfl).trans (add_le_add (add_le_add hfirst hsecond) le_rfl))
-
-/-- The forward error bound uses the actual source dimensions. -/
-private theorem forward_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    (hB0 : 0 < B) (W : Fin A → Fin B → ℝ)
-    (x : Vec b) (z : Vec B) (K : ℝ)
-    (hK : ∀ v : Vec B, ‖linearE (1 / Real.sqrt (B : ℝ)) W v‖ ≤ K * ‖v‖) :
-    ‖pad (linearE (1 / Real.sqrt (b : ℝ))
-      (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (B : ℝ)) W z‖ ≤
-    scale b B * K * ‖pad x - z‖ + |scale b B - 1| * ‖linearE (1 / Real.sqrt (B : ℝ)) W z‖ +
-      ‖linearE (1 / Real.sqrt (B : ℝ)) W z - project ha (linearE (1 / Real.sqrt (B : ℝ)) W z)‖ :=
-  primitive_norm_bound ha hb hB0 W x z K hK
 
 private theorem linearE_matrix {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) :
     (Matrix.toEuclideanLin (Matrix.of (fun i j => W i j * α))) x = linearE α W x := by
@@ -356,7 +334,8 @@ theorem next_forward_identity (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     pad y - v = lam • project (h (S.target w))
       (linearE (factor S N w) (matrix S W w) (pad x - z)) +
       (lam - 1) • project (h (S.target w)) v - (v - project (h (S.target w)) v) := by
-  have he := forward_identity (h (S.target (S.mat k))) (h (S.source (S.mat k)))
+  have he := primitive_identity (s := n (S.source (S.mat k))) (L := N (S.source (S.mat k)))
+    (h (S.target (S.mat k))) (h (S.source (S.mat k)))
     (hN _) (matrix S W (S.mat k))
     (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i)
   simp only [linearE] at he
@@ -405,7 +384,8 @@ theorem next_norm_bound (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
       ‖nextE S N W H - project (h (S.outputClass k)) (nextE S N W H)‖ := by
   unfold nextE inputE Spec.outputClass Spec.inputClass
   cases htr : S.tr k
-  · have he := forward_norm_bound (h (S.target (S.mat k))) (h (S.source (S.mat k)))
+  · have he := primitive_norm_bound (s := n (S.source (S.mat k)))
+      (h (S.target (S.mat k))) (h (S.source (S.mat k)))
       (hN _) (matrix S W (S.mat k))
       (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i) K hK
     simp only [linearE] at he
