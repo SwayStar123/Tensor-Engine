@@ -1,7 +1,6 @@
 /- The horizon increment of the executed Adam step (`claims/adam_sde_limit.py`): K updates `Ops.adamUpdate` at
    gradients f + s ξ_j with f/s = φ/√K, eps = e s, are the increment S(φ/√K) of `Increment.lean` on the shipped rows
    (`adam_sde_executed_tie`), whose column sums give K ≤ Σ W² ≤ 6K. -/
-import TensorEngine.Proofs.AdamSde.Early
 import TensorEngine.Proofs.AdamSdeLimit.Columns
 import TensorEngine.Proofs.AdamSdeLimit.Increment
 

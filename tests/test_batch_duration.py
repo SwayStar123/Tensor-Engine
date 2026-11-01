@@ -521,10 +521,10 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     assert scope.proved in response.statement and scope.gaps in response.statement
     assert "frozen parameter and the SDE limit itself" in response.statement
     assert "Paper proofs only" in response.statement
-    assert "Var M_K = O(K)" in response.statement and "Lemma N" in response.statement
-    window = "uniform over the window when beta1^2 < beta2 (betas not given, so not checked)"
+    assert "Var M_K asymptotics" in response.statement and "Lemma N" in response.statement
+    window = "uniform over the window when beta2 > 0 (betas not given, so not checked)"
     assert window in response.statement.lower()
-    assert scope.window_why in response.statement and "adam_sde_ema_lambda" in scope.window_why
+    assert scope.window_why in response.statement and "adam_sde_ema_linear_response" in scope.window_why
     assert not assumption(gaussian, "Gaussian response not derived")
 
 
@@ -543,23 +543,25 @@ def test_the_offset_read_states_only_sign_symmetry(scale, exposure, law):
 GAUSSIAN_SCALE = ranged(Mono.of(tokens="-1/2"))
 
 
-def test_gaussian_response_is_derived_where_the_ema_rows_are_uniform_over_the_window():
-    stated_only = schedule(FIXED_ADAM, with_innovations(GAUSSIAN_SCALE, None), betas=(0.9, 0.99))
-    derived = schedule(FIXED_ADAM, GAUSSIAN_SCALE, betas=(0.9, 0.99))
+@pytest.mark.parametrize("betas", [(0.9, 0.99), (0.9, 0.7), (0.5, 0.25)])
+def test_gaussian_response_is_derived_wherever_the_second_moment_has_memory(betas):
+    """The remainder is uniform in t for any beta2 > 0 (adam_sde_ema_linear_response), also where beta1^2 >= beta2."""
+    stated_only = schedule(FIXED_ADAM, with_innovations(GAUSSIAN_SCALE, None), betas=betas)
+    derived = schedule(FIXED_ADAM, GAUSSIAN_SCALE, betas=betas)
     assert derived.response_source == "derived" and not assumption(derived, "Gaussian response not derived")
-    assert "checked at betas (0.9, 0.99)" in assumption(derived, "iid Gaussian innovations, frozen parameter")[0].statement
+    assert f"checked at betas {betas}" in assumption(derived, "iid Gaussian innovations, frozen parameter")[0].statement
     assert exponents(derived) == exponents(stated_only)
 
 
-@pytest.mark.parametrize("betas", [(0.9, 0.7), (0.5, 0.25)])
-def test_gaussian_response_is_not_derived_where_the_ema_rows_are_not_uniform(betas):
+@pytest.mark.parametrize("betas", [(0.9, 0.0)])
+def test_gaussian_response_is_not_derived_without_a_second_moment_memory(betas):
     stated_only = schedule(FIXED_ADAM, with_innovations(GAUSSIAN_SCALE, None), betas=betas)
     result = schedule(FIXED_ADAM, GAUSSIAN_SCALE, betas=betas)
     assert result.response_source == "transform_declared"
     assert CENTRED_RESPONSE_LAW in result.assumes
     assert not assumption(result, "iid Gaussian innovations, frozen parameter")
     (stays,) = assumption(result, "Gaussian response not derived")
-    assert "beta1^2 < beta2" in stays.statement and str(betas) in stays.statement
+    assert "beta2 > 0" in stays.statement and str(betas) in stays.statement
     assert FIXED_ADAM.response_scope.window_why in stays.statement
     assert result.offset_certificate_status.value == "passed"      # centring holds for any betas
     assert exponents(result) == exponents(stated_only)
@@ -607,7 +609,7 @@ def test_block_second_moments_get_the_exact_offset_but_a_stated_response(moment,
     assert not assumption(result, "Gaussian response not derived")     # it has no response claims to leave unused
 
 
-@pytest.mark.parametrize("betas,derived", [((0.9, 0.99), True), ((0.9, 0.98), False)])
+@pytest.mark.parametrize("betas,derived", [((0.9, 0.99), True), ((0.9, 0.98), True), ((0.9, 0.0), False)])
 def test_ademamix_reads_its_own_window(betas, derived):
     mixture = AdEMAMix(FIXED_ADAM, alpha=3.0, memory=10.0)       # beta3 = 0.99 at beta1 = 0.9
     stated = schedule(mixture, with_innovations(GAUSSIAN_SCALE, None), betas=betas)
@@ -619,7 +621,7 @@ def test_ademamix_reads_its_own_window(betas, derived):
     stays = assumption(result, "Gaussian response not derived")
     assert len(stays) == (not derived)
     if stays:
-        assert "beta3^2 < beta2" in stays[0].statement and str(betas) in stays[0].statement
+        assert "beta2 > 0" in stays[0].statement and str(betas) in stays[0].statement
 
 
 def test_a_user_stated_centred_response_stays_stated_under_the_default_law():
@@ -658,10 +660,12 @@ def test_the_innovation_claims_are_transform_data_of_per_entry_adam_only():
     assert [claim.name for claim in FIXED_ADAM.centring_claims] == ["adam_sde_executed_tie", "adam_sde_centring"]
     assert {"adam_sde_susceptibility", "adam_sde_linear_response", "adam_sde_susceptibility_bounds",
             "adam_sde_integrated_covariance", "adam_sde_cross_covariance", "adam_sde_scale_invariance",
-            "adam_sde_ema_lambda", "adam_sde_var_m_lower"} <= {claim.name for claim in FIXED_ADAM.response_claims}
+            "adam_sde_ema_lambda", "adam_sde_var_m_lower", "adam_sde_neg_moment", "adam_sde_linear_response_uniform",
+            "adam_sde_ema_linear_response", "adam_sde_limit_column_sums", "adam_sde_limit_classes",
+            "adam_sde_limit_decay"} <= {claim.name for claim in FIXED_ADAM.response_claims}
     assert set(FIXED_ADAM.centring_claims) <= set(FIXED_ADAM.response_claims)
-    assert FIXED_ADAM.response_scope.window_holds((0.9, 0.99))
-    assert not FIXED_ADAM.response_scope.window_holds((0.9, 0.7))
+    assert FIXED_ADAM.response_scope.window_holds((0.9, 0.99)) and FIXED_ADAM.response_scope.window_holds((0.9, 0.7))
+    assert not FIXED_ADAM.response_scope.window_holds((0.9, 0.0))
     for transform in NO_CLAIMS:
         assert (transform.centring_claims, transform.response_claims, transform.response_scope) == ((), (), None), \
             transform

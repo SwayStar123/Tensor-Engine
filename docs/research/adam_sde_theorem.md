@@ -35,15 +35,15 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
   |r| ≤ r*, explicit r*.
   *Lean:* `adam_sde_integrated_covariance` (the two-sided bounds, the e-dependent identification, the e-free upper
   bound), `_var_m_lower` (Var M_K ≥ K), `adam_sde_limit_column_sums` (Var M_K ≤ 6K, every β1: W_k ≤ 1 + H_k,
-  Σ_k H_k² ≤ 2K), `adam_sde_limit_fixed` / `_lr` (Var S_K(r) = Θ(K) for |φ| < e²/((√3+e)(1+e)), r = φ/√K, by the
+  Σ_k H_k² ≤ 2K), `adam_sde_limit_classes` (Var S_K(r) = Θ(K) for |φ| < e²/((√3+e)(1+e)), r = φ/√K, by the
   pathwise |u(r) − u(0)| ≤ |r|(1/e + |m|/e²) in place of D4's Poincaré / Stein). *Paper-only:* the Var M_K
   asymptotics (D3), D4's r* as stated.
 - **E (scaling).** With s ∝ B^-½, f ∝ D^-½ (weak force), K = D/B: drift and diffusion of the frozen-parameter
   increment are both Θ(1) iff η ∝ √(B/D), in all three memory classes; ε ∝ B^-½ D^0 (the law depends strictly on e);
   decoupled per-step decay ∝ B/D, lr-coupled ∝ √(B/D). These are `sde.schedule`'s exponents for FIXED, HYBRID and SLOW
-  memory: no rule changes. *Lean:* `adam_sde_limit_lr` (two-sided drift / diffusion bounds on K `Ops.adamUpdate` steps
-  and the iff γ = 1/2 for η = η0 K^(−γ)), unconditional for fixed memory (`adam_sde_limit_fixed` discharges its remainder
-  hypothesis), for hybrid / slow given |E u_t(r) − J_t r| ≤ L r² uniform in K at t ≥ 3 (Lemma N); `adam_sde_limit_decay`
+  memory: no rule changes. *Lean:* `adam_sde_limit_classes` (two-sided drift / diffusion bounds on K `Ops.adamUpdate` steps
+  and the iff γ = 1/2 for η = η0 K^(−γ)), unconditional for every memory class: its remainder is
+  `adam_sde_ema_linear_response` at t ≥ 3, uniform in K; `adam_sde_limit_decay`
   (retention Θ(1) iff decoupled decay ∝ 1/K). ε ∝ s is `adam_sde_scale_invariance`.
 
 **Stays stated.** (H1) frozen parameter: f, s constant over the horizon (the moving second-moment target is what fixes
@@ -318,9 +318,10 @@ only in the clocks (1−β1: 1, 1, B D⁻¹; 1−β2: 1, B D⁻¹, B D⁻¹): th
 The fixed branch of `sde.schedule` reads the discharged assumptions (centred response law and susceptibility: A, B, D1 /
 D4; the stationary limits above) from `Elementwise.response_claims`, and the offset certificate from
 `TrainingScale.innovations`. `StepForm.ADAM` keys the claims; `response_scope` carries what is proved in Lean and what
-is paper-only (D3, D4, the frozen parameter). The Lean remainder constant Λ (`adam_sde_ema_lambda`) is uniform
-in t only when β1² < β2, so the engine derives the response only for betas passing that gate (or not given); the
-β-free remainder (`adam_sde_ema_linear_response`) is proved but not yet read by the engine. The proofs use only the entrywise form, output homogeneity
+is paper-only (C5/C6, Lemma N's p = 2, D3's asymptotics, the moving-parameter limit, non-Gaussian innovations). The
+Lean remainder constant Λ (`adam_sde_ema_lambda`) is uniform in t only when β1² < β2, but the β-free remainder
+(`adam_sde_ema_linear_response`, `adam_sde_mixture_linear_response` for AdEMAMix) is read by the engine, so it derives
+the response for every β2 > 0 (or betas not given). The proofs use only the entrywise form, output homogeneity
 (1, −1), a convex nonincreasing bounded scale-covariant ψ and E u odd.
 
 ## Muon (executed polynomial): susceptibility under a spectral condition, and a counterexample

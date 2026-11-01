@@ -11,7 +11,13 @@ HORIZON = Mono.of(batch=1, tokens=-1)      # h = B/D = 1/K
 
 @pytest.mark.parametrize("memory", ["fixed", "hybrid", "slow"])
 def test_schedule_matches_the_proved_exponents(memory):
-    """Fixed memory unconditionally; hybrid and slow given the claim's uniform-remainder hypothesis (steps t >= 3)."""
+    """The claim is unconditional for every memory class (any beta schedule with beta2 >= bmin > 0)."""
     exps = schedule(Elementwise(memory_class=memory), TrainingScale.weak_force())
-    assert exps.lr == ADAM_SDE_LIMIT_LR.exponent(horizon=HORIZON)[0] == Mono.of(batch="1/2", tokens="-1/2")
+    assert exps.lr == ADAM_SDE_LIMIT_CLASSES.exponent(horizon=HORIZON)[0] == Mono.of(batch="1/2", tokens="-1/2")
     assert exps.weight_decay_decoupled == ADAM_SDE_LIMIT_DECAY.exponent(horizon=HORIZON)[0] == HORIZON
+
+
+def test_adam_reads_the_limit_claims():
+    names = {claim.name for claim in Elementwise().response_claims}
+    assert {claim.name for claim in (ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_DECAY)} <= names
+    assert "adam_sde_limit_column_sums" in names

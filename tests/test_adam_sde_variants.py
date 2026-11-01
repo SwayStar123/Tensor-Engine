@@ -61,7 +61,7 @@ def test_the_claims_are_keyed_on_the_step_form_and_settings_not_names():
     ademamix = AdEMAMix(adam)
     assert adam.step_form is StepForm.ADAM and ademamix.step_form is None
     assert [c.name for c in ademamix.centring_claims] == ["adam_sde_mixture_tie", "adam_sde_centring"]
-    assert {"adam_sde_scaled_susceptibility_bounds", "adam_sde_scaled_linear_response", "adam_sde_mixture_lambda",
+    assert {"adam_sde_scaled_susceptibility_bounds", "adam_sde_scaled_linear_response", "adam_sde_mixture_linear_response",
             "adam_sde_scaled_var_m_lower", "adam_sde_integrated_covariance", "adam_sde_cross_covariance",
             "adam_sde_susceptibility"} <= {c.name for c in ademamix.response_claims}
     for untied in (AdEMAMix(adam, warmup=10), AdEMAMix(adam, alpha=-1.0), AdEMAMix(Elementwise(moment="rows"))):
@@ -74,21 +74,22 @@ def test_the_claims_are_keyed_on_the_step_form_and_settings_not_names():
         assert (other.centring_claims, other.response_claims, other.response_scope) == ((), (), None), other
 
 
-def test_ademamix_window_is_beta3_squared_below_beta2():
-    """`adam_sde_mixture_lambda` bounds Lambda uniformly when beta3^2 < beta2 (beta3 >= beta1, so beta1^2 < beta2)."""
+def test_ademamix_window_is_a_second_moment_with_memory():
+    """`adam_sde_mixture_linear_response` is uniform in t for any beta2 > 0, whatever beta1, beta3 (no beta3^2 < beta2)."""
     scope = AdEMAMix(memory=10.0).response_scope       # beta3 = 0.99 at beta1 = 0.9
-    assert scope.window_holds((0.9, 0.99)) and not scope.window_holds((0.9, 0.98))
-    assert not AdEMAMix().response_scope.window_holds((0.9, 0.999))     # the paper's beta3 = 0.9999
+    assert scope.window_holds((0.9, 0.99)) and scope.window_holds((0.9, 0.98))
+    assert AdEMAMix().response_scope.window_holds((0.9, 0.999))     # the paper's beta3 = 0.9999
+    assert not scope.window_holds((0.9, 0.0))
 
 
-def test_ademamix_response_is_derived_inside_its_window_only():
+def test_ademamix_response_is_derived_wherever_the_second_moment_has_memory():
     transform = AdEMAMix(Elementwise(memory_class="fixed"), memory=10.0)
-    inside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.99))
-    outside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.98))
+    inside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.98))     # beta3^2 > beta2: no longer a limit
+    outside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.0))
     assert inside.response_source == "derived"
-    assert any("adam_sde_mixture_lambda" in s.statement for s in inside.assumes)
+    assert any("adam_sde_mixture_linear_response" in s.statement for s in inside.assumes)
     assert outside.response_source == "transform_declared"
-    assert any("beta3^2 < beta2" in s.statement for s in outside.assumes)
+    assert any("beta2 > 0" in s.statement for s in outside.assumes)
     assert (inside.lr, inside.eps) == (outside.lr, outside.eps)
 
 

@@ -1,6 +1,7 @@
 /- Proofs for `tensor_engine/claims/adam_sde_limit.py`: the batch / duration exponents of the executed Adam step from
    the AdamSde claims (helpers in `AdamSdeLimit/`). -/
 import TensorEngine.Generated.AdamSdeLimit
+import TensorEngine.Proofs.AdamSde.Early
 import TensorEngine.Proofs.AdamSdeLimit.Executed
 import TensorEngine.Proofs.AdamSdeLimit.Rates
 
@@ -51,7 +52,7 @@ lemma step_remainder {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
   have hb20 : 0 < b2 := lt_of_lt_of_le hbmin hb2min
   by_cases ht : 2 ≤ (t : ℕ)
   · exact ((adam_sde_ema_linear_response_identity_holds ξ K b1 b2 bmin e t hind hlaw hb10 hb11 hbmin hb2min hb21
-      he ht).2 r).trans (mul_le_mul_of_nonneg_right ((le_max_left _ _).trans (le_max_left _ _)) (sq_nonneg _))
+      he ht).2 r).trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (sq_nonneg _))
   · have hΛ : ∑ k, emaRow b1 t k ^ 2 / emaRow b2 t k ≤ 2 / bmin :=
       (lambda_sq_early hb10 hb11 hb20 hb21 t (by omega)).trans (div_le_div_of_nonneg_left (by norm_num) hbmin hb2min)
     exact (remainder_of_lambda hind hlaw hb10 hb11 hb20 hb21 he t hΛ r).trans

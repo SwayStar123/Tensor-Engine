@@ -319,12 +319,13 @@ covariance, cross covariance, Var M_K ≥ K); the denominator moments / window a
   rows (`_ema_rho`); Λ_t bounded iff β1² < β2 (`_ema_lambda`); the tie of the frozen-parameter model to `Ops.adamUpdate`
   for constant betas (`_executed_tie`); E[1/V] ≤ 1/((m − 2)c_*) from m ≥ 3 weights ≥ c_*, any shift (`_neg_moment`); the
   Λ-free |R(r) − Jr| ≤ max((1 + 2√(2K))/e², 3/e)r² given E[1/V(s)] ≤ K on |s| ≤ 1 (`_linear_response_uniform`); for the
-  shipped rows at t ≥ 3, K = 3e^{1/β_min}/β_min², uniform in t, K and β1 (`_ema_linear_response`).
+  shipped rows at t ≥ 3, K = 3e^{1/β_min}/β_min², uniform in t, K and β1 (`_ema_linear_response`); the engine reads these,
+  so its derivation gate is β2 > 0. AdEMAMix's remainder is β-free the same way (`adam_sde_mixture_linear_response`, all steps).
 - [x] AdamSdeLimit (`claims/adam_sde_limit.py`), part E on the executed step (K `Ops.adamUpdate` steps, r = φ/√K, eps = e s):
-  K ≤ Var M_K ≤ 6K for every β1 (`adam_sde_limit_column_sums`); for constant β1² < β2, φ√K/(√3+e) − Lφ² ≤ E S_K ≤
-  φ√K/e + Lφ² and √K(1/(√3+e) − (1+e)φ/e²) ≤ √Var S_K ≤ √K(√6/e + (1+e)φ/e²) (`_fixed`); the same for any β schedule
-  given a remainder bound uniform in K at steps t ≥ 3, and drift / diffusion of η_K S_K Θ(1) iff η_K ∝ K^(-1/2)
-  (`_lr`); retention (1 − λ_K)^K in (0, 1) iff λ_K ∝ 1/K (`_decay`). r ≠ 0 diffusion from the pathwise
+  K ≤ Var M_K ≤ 6K for every β1 (`adam_sde_limit_column_sums`); for any β1(K) ∈ [0, 1), β2(K) ≥ β_min > 0 (fixed, hybrid
+  and slow clocks alike), φ√K/(√3+e) − Lφ² ≤ E S_K ≤ φ√K/e + Lφ² and √K(1/(√3+e) − (1+e)φ/e²) ≤ √Var S_K ≤
+  √K(√6/e + (1+e)φ/e²) with L uniform in t, K and the betas, and drift / diffusion of η_K S_K Θ(1) iff η_K ∝ K^(-1/2)
+  (`_classes`, unconditional via `adam_sde_ema_linear_response`); retention (1 − λ_K)^K in (0, 1) iff λ_K ∝ 1/K (`_decay`). r ≠ 0 diffusion from the pathwise
   |u(r) − u(0)| ≤ |r|(1/e + |m|/e²), no Poincaré / Stein needed.
 - [x] PostFilter Muon, M1 on `Ops.orthogonalise` (`post_filter_muon_odd`, `_scale`, `_zero_mean`): oddness, scale
   covariance with ε co-scaled, zero mean under a negation-invariant law.
@@ -334,8 +335,6 @@ covariance, cross covariance, Var M_K ≥ K); the denominator moments / window a
   - Bernstein tails for weighted χ² (sub-exponential tails, C5) and the block converse (C6), for the sharp
     (1−β2)·log N regime;
   - D3: the Var M_K asymptotics (K + (π²/6 + o(1))/(1−β1); v(κ) for the slow class);
-  - E for hybrid / slow memory: plugging `adam_sde_ema_linear_response` (the remainder uniform in K at steps t ≥ 3) into
-    the hypothesis of `adam_sde_limit_lr`;
   - Muon: Mehler / Hermite chaos for Γ (positive integrated covariance), Schur for O(m)×O(n) for the isotropic J = jI
     (Theorem I), the Gaussian heat equation in Σ for near-isotropic J (Theorem P); the 2×2 counterexample stays a rigorous
     mpmath interval enclosure (`experiments/muon_susceptibility.py cert`), not Lean.

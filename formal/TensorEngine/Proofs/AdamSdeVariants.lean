@@ -168,6 +168,7 @@ theorem adam_sde_scaled_linear_response_identity_holds : adam_sde_scaled_linear_
   refine (scaled_remainder ξ a c e r _ hA h).trans_eq ?_
   rw [hΛ]
   field_simp
+  rfl
 
 theorem adam_sde_scaled_var_m_lower_identity_holds : adam_sde_scaled_var_m_lower_identity := by
   intro n K a
@@ -191,6 +192,9 @@ theorem adam_sde_mixture_linear_response_identity_holds : adam_sde_mixture_linea
   have hsum : ∑ k, a k = 1 + β := by
     simp only [ha, Finset.sum_add_distrib, ← Finset.mul_sum, sum_emaRow hb10 hb11, sum_emaRow hb30 hb31, mul_one]
   have hA : 0 < ∑ k, a k := by rw [hsum]; linarith
+  have ha0 : ∀ k, 0 ≤ a k := fun k => by
+    rw [ha]
+    exact add_nonneg (emaRow_nonneg hb10 hb11 t k) (mul_nonneg hβ0 (emaRow_nonneg hb30 hb31 t k))
   have hc0 : ∀ k, 0 ≤ c k := emaRow_nonneg hb20.le hb21 t
   have hc : ∑ k, c k = 1 := sum_emaRow hb20.le hb21 t
   have hac : ∀ k, c k = 0 → a k = 0 := fun k h => by
@@ -203,14 +207,13 @@ theorem adam_sde_mixture_linear_response_identity_holds : adam_sde_mixture_linea
   · have hneg := (adam_sde_ema_linear_response_identity_holds ξ K b1 b2 bmin e t hind hlaw hb10 hb11 hbmin hb2min
       hb21 he ht).1
     have hu := adam_sde_linear_response_uniform_identity_holds K (fun k ω => ξ ((k : ℕ) + 1) ω)
-      (fun k => a k / ∑ l, a l) c e KV hindζ hlawζ he (fun k => div_nonneg (by rw [ha]; exact add_nonneg
-        (emaRow_nonneg hb10 hb11 t k) (mul_nonneg hβ0 (emaRow_nonneg hb30 hb31 t k))) hA.le) hc0
+      (fun k => a k / ∑ l, a l) c e KV hindζ hlawζ he (fun k => div_nonneg (ha0 k) hA.le) hc0
       (fun k h => by simp [hac k h]) (by simp only [← Finset.sum_div]; exact div_self hA.ne') hc
       (by positivity) (fun s _ => hneg s) r
     have h := scaled_remainder (fun k ω => ξ ((k : ℕ) + 1) ω) a c e r _ hA hu
     have hML : max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e) ≤ L := le_max_left _ _
     refine h.trans ?_
-    rw [hsum, mul_assoc, mul_assoc]
+    rw [hsum]
     exact mul_le_mul_of_nonneg_right (mul_le_mul (by linarith) hML (le_max_of_le_right (by positivity)) (by linarith))
       (sq_nonneg r)
   · have hΛ : Real.sqrt (∑ k, a k ^ 2 / c k) ≤ (1 + α) * Real.sqrt (2 / b2) := by
