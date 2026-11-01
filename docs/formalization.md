@@ -741,8 +741,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   the Ã_j are i.i.d. (in the conclusion) and satisfy those hypotheses, so Doob holds for the block transports
   (`stream_transport_moving_frame`; J any map with the tangency property, not required to be F's derivative).
   `HouseholderBlock`: the hypotheses are jointly satisfiable, with 0 < λ < 1, by a nontrivial block (reflection in a
-  Gaussian weight; its proof shows the frame map at j = 0 is a.s. c(w_0)1 with c(w_0) < 1, so every i.i.d. frame map
-  has that law; `householder_block_transport`, `householder_block_nondegenerate`), equivariance proved there. Not covered: that the shipped block meets the model
+  Gaussian weight; its proof shows the frame map at j = 0 is a.s. c(w_0)1, so every i.i.d. frame map has that law;
+  `householder_block_transport`, `householder_block_nondegenerate`), equivariance proved there; `lam < 1` is proved, the
+  frame maps' almost sure non-constancy is not. Not covered: that the shipped block meets the model
   (equivariance is tested; R is extended to antipodal pairs and zero vectors, F to a zero pre-normalisation state;
   h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained.
 

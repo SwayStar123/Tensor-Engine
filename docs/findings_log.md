@@ -8,42 +8,41 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `softmax.RowLaw` evaluates every softmax-row expectation exactly under the stated row law (Gaussian keys and constant
 keys of score 0, a score RMS per row), given its fixed-seed 20000-draw moment tables (Monte Carlo, seed-dependent: E c^4
 24% off 2M draws at score RMS 3, 8 + 1 keys; `ScoreRows.source` 0.5-0.8%; score RMS rounded to 3 decimals), for any
-values' covariance V, replacing the beta Pi V Pi same-row term (Monte Carlo, one row at score RMS 3, skewed V, 5 keys:
+values' covariance V; it replaces the beta Pi V Pi same-row term (one row at score RMS 3, skewed V, 5 keys:
 off-diagonal 0.7% off, the old form 28%). A part shared by every key position cancels in the softmax and in dS's zero
-row sums, so rows read at score RMS x sqrt(centred share), exact for equicorrelated keys (a random key bias) when the
+row sums, so rows read at score RMS x sqrt(centred share): exact for equicorrelated keys (a random key bias) when the
 row sees no constant key. Against a constant key's score 0 the common part does not cancel (a random offset the
-two-class law has no class for): read at the centred share it was off by +0.6..+2.2% / 7-15% (E Sum p^2 / D_tt,
-equicorrelated 0.5 / 0.8 plus one constant key; reproduced +0.0..+2.1% / 7-14% at 4 + 1 keys, score RMS 1-3), so such
-rows now reject (`classified`). Other key covariances read at their centred mean (independent review's Monte Carlo of
-Gaussian scores with covariance K against `classified` + `build_score_rows`): AR(0.7) +3% / 12%, two blocks at 0.9 +29%
-/ 44%; two_layer's actual K within 0.3% (energy 0.8%), the old uncentred reading 15-30% off. The query side centres the
-keys but not the values' shared part: centring both reads two_layer's W_q at 0.40 of the executed, 2.5x low (the
-realised-correlation gap of 2026-10-24). RMS ratios (W_q / W_k / W_v, 1800 passes) after centring: two_layer 1.11 / 0.92
-/ 1.07 -> 0.749 / 1.15 / 1.00 (the old over-estimated score scale had hidden the 0.75-0.85 W_q deficit of the other
-cases), lookup 1.09 / 1.03 -> 0.91 / 1.16 (W_q / W_k), the random-key-bias case 0.796 / 0.95 / 0.95; the two W_q values
-are outside the RMS budget and pinned. Covariance distances, two_layer W_q / W_k / W_v: 0.19 / 0.13 / 0.18 -> 0.155 /
-0.11 / 0.12. Positions' unequal powers from an upstream attention are read at their mean.
+two-class law has no class for): at the centred share it was off by +0.6..+2.2% / 7-15% (E Sum p^2 / D_tt,
+equicorrelated 0.5 / 0.8 plus one constant key; +0.0..+2.1% / 7-14% at 4 + 1 keys, score RMS 1-3), so such rows reject
+(`classified`). Other key covariances read at their centred mean (independent review's Monte Carlo against `classified`
++ `build_score_rows`): AR(0.7) +3% / 12%, two blocks at 0.9 +29% / 44%; two_layer's K within 0.3% (energy 0.8%), the
+old uncentred reading 15-30% off. The query side centres the keys but not the values' shared part: centring both reads
+two_layer's W_q at 0.40 of the executed, 2.5x low (the realised-correlation gap of 2026-10-24). Positions' unequal
+powers from an upstream attention are read at their mean. RMS ratios after centring (W_q / W_k / W_v, 1800 passes):
+two_layer 1.11 / 0.92 / 1.07 -> 0.749 / 1.15 / 1.00 (the old over-estimated score scale had hidden the 0.75-0.85 W_q
+deficit of the other cases), lookup 1.09 / 1.03 -> 0.91 / 1.16 (W_q / W_k), random key bias 0.796 / 0.95 / 0.95; the two
+W_q values are outside the RMS budget and pinned. Covariance distances, two_layer W_q / W_k / W_v: 0.19 / 0.13 / 0.18 ->
+0.155 / 0.11 / 0.12.
 
 Zero key / value / query positions (add_zero_attn, zero-initialised bias_k / bias_v, zero tokens) are constant keys and
 zero rows (`softmax.ScoreClasses`): the first-step constants derive. Executed (`zero_slot_T4` 4 + 1 keys,
 `zero_slot_cross_4q_6k` 4 x 6 + 1, three blocks of 1800 seeds, both target laws) every comparison passes at the shared
-budgets; first-block RMS ratios W_q / W_k / W_v 0.83 / 0.98 / 0.96 and 0.82 / 1.08 / 0.96. The null power is weak: the
-slot read as an ordinary Gaussian key fails the value slot's gradient (3.8x and 8.7x the executed, 5.8 and 8.6 budgets),
-the 4 x 6 key slot's (2.6x, 2.7 budgets) and W_q's RMS (0.69 in both, 1.2 budgets); it passes every kernel (at most 0.55
-of the budget), every step coherence, W_k's and W_v's RMS and the T = 4 key slot (1.15x): one slot among 5 or 7 keys
-barely moves them. The null reads every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4), so it combines
+budgets; first-block RMS ratios W_q / W_k / W_v 0.83 / 0.98 / 0.96 and 0.82 / 1.08 / 0.96. The null (the slot read as an
+ordinary Gaussian key) has weak power: it fails the value slot's gradient (3.8x and 8.7x the executed, 5.8 and 8.6
+budgets), the 4 x 6 key slot's (2.6x, 2.7 budgets) and W_q's RMS (0.69 in both, 1.2 budgets), and passes every kernel
+(at most 0.55 of the budget), every step coherence, W_k's and W_v's RMS and the T = 4 key slot (1.15x): one slot among 5
+or 7 keys barely moves them. It reads every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4), combining
 the slot read as Gaussian with under-scaled real keys. Open, pinned two-sided on each block (pooled over the three
-blocks): T = 4's key slot gradient 0.776 of the executed, W_q 0.785 (T = 4) and 0.775 (4 x 6); inside the budget: 4 x 6's
-key slot 0.802, the value slots 0.986 / 0.863. The mask cases' W_q outside the budget is pinned the same way: 0.792 /
-0.772 / 0.788 for 4 x 6 causal, unmasked and windowed (6 x 4 causal 0.814 and the windows over 8 or 4 keys 0.83 / 0.82
+blocks): T = 4's key slot gradient 0.776 of the executed, W_q 0.785 (T = 4) and 0.775 (4 x 6); inside the budget: 4 x
+6's key slot 0.802, the value slots 0.986 / 0.863. The mask cases' W_q outside the budget is pinned the same way: 0.792
+/ 0.772 / 0.788 for 4 x 6 causal, unmasked and windowed (6 x 4 causal 0.814 and the windows over 8 or 4 keys 0.83 / 0.82
 stay inside).
 
 A random bias's init energy now enters `Bias.predict` and its first-step uses (it was read as zero): a random bias on the
-keys is a shared key part (cancels, above), a random bias_k appended position still rejects at position concat (a
+keys is a shared key part (cancels, above); a random bias_k appended position still rejects at position concat (a
 nonzero constant token shared across sequences). Other primitives with the same gap: todo P0.7.6 item 9. Plain forward
 `predict` reads zero positions as Gaussian keys and does not centre the score RMS (stated). Still rejecting: todo
-P0.7.6 item 5, including sinks (their rows are the constant-slot law now; `sink_softmax` still excludes first steps for
-the joint per-key attention-mass moments and the sink logit's own gradient law).
+P0.7.6 item 5 (sinks included: their rows are the constant-slot law now).
 
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 
@@ -73,20 +72,21 @@ the band (`tests/test_attained_step.py::test_newton_schulz_rows_are_unit_exactly
 ## 2026-10-30 — The backward reading rests on independence wherever W0^T g is read; the trained theorems bound the evaluation
 
 - **Backward assumptions belong to the parameters upstream.** The linear backward reads W0^T g at its CLT size
-  (`LINEAR_BACKWARD_RANDOM`), assumed attained. The operator norm bounds it only from above (fan-out <= fan-in), and
-  TP3's thm:GIA is about computing an NTK, not about each backward vector; so no graph structure removes the
-  assumption. The old `Simple GIA Check` was attached to every linear's own parameter, including graphs that violate
-  the Check. A first rework that exempted uses by structure was unsound: with a zero-init readout, the gradient on the
-  input projection is Theta(1) by Stein while the engine reads n^-1/2, and it went unstated. Now each backward claim's
-  `regime` (and a grown part's alignment) is reported for the trained parameters whose gradients pass through it
-  (`provenance.backward_regimes`); the aligned training readings (scan, mix, routed members) are alignment
-  assumptions too and are stated in both modes. Derived exponents are unchanged.
+  (`LINEAR_BACKWARD_RANDOM`), assumed attained: the operator norm bounds it only from above (fan-out <= fan-in), and TP3's
+  thm:GIA is about computing an NTK, not each backward vector, so no graph structure removes the assumption. The old
+  `Simple GIA Check` was attached to every linear's own parameter, including graphs that violate it. A first rework that
+  exempted uses by structure was unsound: with a zero-init readout the gradient on the input projection is Theta(1) by
+  Stein while the engine reads n^-1/2, unstated. Now each backward claim's `regime` (and a grown part's alignment) is
+  attributed per input (`claims.core.gradient_of`; an untagged read in a multi-input backward raises) and reported for
+  the trained parameters whose gradients pass through it (`provenance.backward_regimes`); the aligned training readings
+  (scan, mix, routed members) are alignment assumptions too, stated in both modes. Derived exponents are unchanged.
+  `DRAWN_STEP` is stated where a first step reads a non-exact gradient draw.
 - **Unmasked softmax shift invariance is an identity**, now proved (`key_position_null`), not assumed.
-- **The Newton-Schulz band holds from t = 1/500** (was 7/2500), below the linear crossover a^-K ~ 2.06e-3; Muon's
-  saturated branch needs a Theta(1) fraction of directions above it, not all (a square Gaussian gradient has ~1% below
-  at n = 64).
+- **The Newton-Schulz band holds from t = 1/500** (was 7/2500), below the linear crossover a^-K ~ 2.06e-3; the
+  coefficient certificates read δ = 1/500 from its claim. Muon's saturated branch needs a Theta(1) fraction of
+  directions above it, not all (a square Gaussian gradient has ~1% below at n = 64).
 - **The trained-network theorems now bound the model's evaluation** of their graph (`EvaluatesTo`), which the
-  differential test compares with the engine; before they bounded hand-written tables, tied only by separate kernel
+  differential test compares with the engine; before, they bounded hand-written tables tied only by separate kernel
   equalities. The map's old statement test counted exponent literals as "about the model" (24%); the strict test gives
   20% after the restatement.
 
@@ -94,12 +94,12 @@ the band (`tests/test_attained_step.py::test_newton_schulz_rows_are_unit_exactly
 
 Task 33 (`Blocks/RectZdot`, `propagation_zdot`). For any block program, the Z-dot term of a rectangular use is the
 class-filtered Gaussian projection of its input's Gram-Schmidt residual, with mean square at most
-kappa^2 n_in (n_in / n_out) times the built part's: the coherent term's constant kappa^2 n_in (n_in / n_out) is confirmed
-as a function of the fixed aspect ratio (the exponents coincide with CLT's there), attained by forward and transposed
-uses. Two refinements: (1) the theorem is about the innovation; earlier same-class uses carry their own Z-dot, and its
-independence condition is on the residual, not on the change; (2) a fixed-ratio limit cannot fix exponents for fans
-growing at different rates, where the coherent term binds: that rests on `propagation_split`'s finite-width
-operator-norm bound, which `propagation_gain` and its Lean model read. `propagation_zdot` is read by no rule.
+kappa^2 n_in (n_in / n_out) times the built part's: the coherent term's constant is confirmed as a function of the fixed
+aspect ratio (exponents coincide with CLT's there), attained by forward and transposed uses. Two refinements: (1) the
+theorem is about the innovation; earlier same-class uses carry their own Z-dot, and its independence condition is on the
+residual, not on the change; (2) a fixed-ratio limit cannot fix exponents for fans growing at different rates, where the
+coherent term binds: that rests on `propagation_split`'s finite-width operator-norm bound, which `rules.propagation_gain`
+reads (claim PROPAGATION_SPLIT) and its Lean model carries. `propagation_zdot` is read by no rule.
 
 ## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
 
@@ -115,20 +115,20 @@ entail attainment.
 Σ_k P_k ΔW a_k = ΔW Σ_k P_k a_k: one position-shared weight change keeps its inputs' key-common part, so attend's and
 pool's weights-on-value-change term reads the more coherent of activation_alignment and β (`rules.value_change_gains`).
 attn_plain (independent activations, β = ½): W_v init seq^-¼ → 1, W_o seq^½ → seq^¼, attn seq^-½ → seq^-¼. Shipped path
-(`experiments/attn_seq_nonlazy`, Adam, d_model 64, seq 16-1024, 5 seeds): slopes W_v 0.000, W_o +0.250, attn
--0.218±0.009; the attention average of W_v's own change falls -0.129±0.014 (CLT null -0.358±0.017). The β term is a
-typical reading, not a bound: a position-shared value change (a value bias) averages without shrinking;
-`VALUE_CHANGE_COHERENCE` states it. Lean: `delta_attend_sound` checks the rule with the value term at a value-change
-gain (the β reading as a hypothesis); the reading itself is stated, not proved. Open: Δattn/attn -0.150±0.013 against a
-derived 0, because `attention_block` declares P_eff fixed along seq while token data with β = ½ make it grow (measured:
-W_v seq^0.42, W_o seq^0.21); `Derivation.stated` lists each sign-like update's declared P_eff.
+(`experiments/attn_seq_nonlazy`, Adam, d_model 64, seq 16-1024, 5 seeds): slopes W_v 0.000, W_o +0.250, attn -0.218±0.009;
+the attention average of W_v's own change falls -0.129±0.014 (CLT null -0.358±0.017). The β term is a typical reading,
+not a bound (a position-shared value change, e.g. a value bias, averages without shrinking): `VALUE_CHANGE_COHERENCE`
+states it. Lean: `delta_attend_sound` checks the rule with the value term at a value-change gain (the β reading a
+hypothesis); the reading itself is stated, not proved. Open: Δattn/attn -0.150±0.013 against a derived 0, because
+`attention_block` declares P_eff fixed along seq while token data with β = ½ make it grow (measured: W_v seq^0.42, W_o
+seq^0.21); `Derivation.stated` lists each sign-like update's declared P_eff.
 
 ## 2026-10-30 — The SGD W_v update needs no softmax joint law for its mean square
 
 W_v's first-step gradient is k u x̄ᵀ per probability row (x̄ = Σ_j p_j x_j), rank one like a dense layer's, and
-K ms(x̄) >= ms(x) for any probabilities when inputs at different keys have nonnegative normalised inner products.
-That settles the SGD mean square (`mu[W_v]`, `mu[W_o]` certify, lower ends ~1e-27 at K = 2^16). Adam's E|x̄| needs the
-stated `attention_conditional_law`; ms(x̄)'s lower bound needs the stated `attended_input_correlation`.
+K ms(x̄) >= ms(x) for any probabilities when inputs at different keys have nonnegative normalised inner products. That
+settles the SGD mean square (`mu[W_v]`, `mu[W_o]` certify, lower ends ~1e-27 at K = 2^16). Adam's E|x̄| needs the stated
+`attention_conditional_law`; ms(x̄)'s lower bound the stated `attended_input_correlation`.
 
 ## 2026-10-30 — The W_q backward bound is only as good as the softmax floor
 
@@ -139,29 +139,27 @@ and K) and an exp atom.
 ## 2026-10-30 — The seeded escape extends to block Jacobians; a positive curvature block lets decay hold the saddle
 
 On the copies' zero-sum mode the right factor's output does not move at first order, so the Gauss-Newton term and the
-right's diagonal block vanish exactly (measured |H_RR| = 0 on every run). The mode map is I - M,
-M = [[Y, Xᵀ], [X, 0]]: X the cross block (φ' on the path), Y the left's curvature block (residual-weighted φ''; ReLU
-gives exactly 0 on a finite batch off its kinks). x = -λ_min(M) is Θ(‖X‖) wherever ‖Y‖ = O(‖X‖), ties included,
-for either sign of Y; beyond that it lies in [‖X‖²/‖Y‖, ‖Y‖], and Y's sign picks the end. So `seeded.blocks` reports
-both exponents and lambda is undetermined only where the curvature outgrows the cross block. Under GD alone the mode
-is always unstable (det M < 0). `pair_path` now admits activations, norms, frozen biases and skips; trainable ops,
-stream ops and ops reached through two inputs are rejected. 42 zoo pairs pass (1 before), every one at
-(cross, curvature) = (Θ(1), Θ(1)) under SGD. `symmetric_pairs` is still empty on the zoo, because equal-row neurons
-are outside the IR. Shipped path (`experiments/seeded_escape_curved.py`, one neuron's copies, φ between the factors,
-x read off the shipped Hessian, 10 seeds unless stated, n = 64/256/1024):
+right's diagonal block vanish exactly (measured |H_RR| = 0 on every run). The mode map is I - M, M = [[Y, Xᵀ], [X, 0]]:
+X the cross block (φ' on the path), Y the left's curvature block (residual-weighted φ''; ReLU gives exactly 0 on a finite
+batch off its kinks). x = -λ_min(M) is Θ(‖X‖) wherever ‖Y‖ = O(‖X‖), ties included, for either sign of Y; beyond that it
+lies in [‖X‖²/‖Y‖, ‖Y‖], and Y's sign picks the end. So `seeded.blocks` reports both exponents and lambda is undetermined
+only where the curvature outgrows the cross block. Under GD alone the mode is always unstable (det M < 0). `pair_path`
+now admits activations, norms, frozen biases and skips; trainable ops, stream ops and ops reached through two inputs are
+rejected. 42 zoo pairs pass (1 before), every one at (cross, curvature) = (Θ(1), Θ(1)) under SGD. `symmetric_pairs` is
+still empty on the zoo (equal-row neurons are outside the IR). Shipped path (`experiments/seeded_escape_curved.py`, one
+neuron's copies, φ between the factors, x read off the shipped Hessian, 10 seeds unless stated, n = 64/256/1024):
 - Fixed-order fp32 never splits the copies.
 - Injected modes grow at exactly the predicted rate (5 digits).
-- bf16 stochastic-rounding escapes are width-free as predicted but run systematically about one step late.
-  Measured minus predicted steps at 40 seeds (38 escaped at tanh n = 1024; ± SE, per-seed sd 3.4-4.5):
-  - tanh: +0.7 ± 0.7, +1.6 ± 0.6, +1.0 ± 0.6;
-  - ReLU: +1.2 ± 0.7, +1.4 ± 0.6, +0.4 ± 0.6.
-  Pooled, each is +1.0 ± 0.35, about 3σ. ReLU has no curvature block, so the curvature rule is not the cause. The
-  10-seed ReLU miss at n = 64 (+3.4 ± 1.1) shrinks to +1.2 ± 0.7 at 40 seeds. GELU at 10 seeds:
-  12.2/13.7/13.6 against 12.9/13.9/13.6. The offset is unexplained (open in `todo.md`).
+- bf16 stochastic-rounding escapes are width-free as predicted but run systematically about one step late. Measured
+  minus predicted steps at 40 seeds (38 escaped at tanh n = 1024; ± SE, per-seed sd 3.4-4.5): tanh +0.7 ± 0.7, +1.6 ±
+  0.6, +1.0 ± 0.6; ReLU +1.2 ± 0.7, +1.4 ± 0.6, +0.4 ± 0.6. Pooled, each is +1.0 ± 0.35, about 3σ. ReLU has no
+  curvature block, so the curvature rule is not the cause. The 10-seed ReLU miss at n = 64 (+3.4 ± 1.1) shrinks to
+  +1.2 ± 0.7 at 40 seeds. GELU at 10 seeds: 12.2/13.7/13.6 against 12.9/13.9/13.6. The offset is unexplained (open in
+  `todo.md`).
 - The shuffled-order shift from n = 64 follows the √n reduction seed within noise.
-- With decoupled decay (plain GD, lr·wd = 0.12), the decayed fixed point's Y is positive definite. Measured growth
-  equals the block prediction, -0.014/-0.058/-0.053, while the cross block alone gives +0.048/+0.012/+0.025, and
-  stochastic rounding never escapes in 300 steps.
+- With decoupled decay (plain GD, lr·wd = 0.12), the decayed fixed point's Y is positive definite. Measured growth equals
+  the block prediction, -0.014/-0.058/-0.053, while the cross block alone gives +0.048/+0.012/+0.025, and stochastic
+  rounding never escapes in 300 steps.
 - The saddle search fails for some GELU seeds (6, 9 and 5 of 10 found).
 
 ## 2026-10-30 — Quantisation bias leaves a residual deviation, not an instability
@@ -188,60 +186,57 @@ ones are dithered, so the stall sits near M ~ 1/(uρ) (ρ the micro-batch |μ|/�
 
 The score-row law (`softmax.ScoreRows`) and the value transport (`attend`) read each query row's visible keys (entry
 2026-10-23); they now take the visible-key matrix (queries x keys, top-left aligned) of any single-part fixed mask
-(`keymask.Visibility`), each operand on its own position extent, and a key no query sees gets exactly zero. Executed
-(width 8, batch 4, Adam, i.i.d. and skewed targets, three disjoint 1800-seed blocks each passing alone;
+(`keymask.Visibility`), each operand on its own position extent; a key no query sees gets exactly zero. Executed (width
+8, batch 4, Adam, i.i.d. and skewed targets, three disjoint 1800-seed blocks each passing alone;
 `tests/test_attention_mask_signals.py`), rectangular causal (4 x 6, 6 x 4), unequal-length unmasked (4 x 6) and sliding
 windows (3 over T = 8, 4 x 6, 6 x 4) meet the square cases' budgets for covariances, loss kernels, RMS and step
-coherence, with the square cases' gaps (W_q's RMS 0.80-0.85 of the executed; its skewed between-sequence part). The
-prediction with the mask's structure ignored fails every covariance and loss-kernel comparison, but not all RMS (2 of 18
-cells) and coherence ones (11 of 30, all of window3_T8's): there those checks cannot tell the mask apart. With top-left
-alignment the masked keys > queries cases are square plus never-visible keys; bottom-right alignment (KV cache) is not
-expressible. Square causal T = 16 degrades as recorded and is pinned: W_q / W_v RMS 0.764 / 0.777, W_v's skewed
-between-sequence kernel 22% off.
+coherence, with the square cases' gaps (W_q's RMS 0.80-0.85 of the executed; its skewed between-sequence part). Ignoring
+the mask's structure fails every covariance and loss-kernel comparison, but not all RMS (2 of 18 cells) and coherence
+ones (11 of 30, all of window3_T8's): those checks cannot tell the mask apart. With top-left alignment the masked keys >
+queries cases are square plus never-visible keys; bottom-right alignment (KV cache) is not expressible. Square causal T =
+16 degrades as recorded and is pinned: W_q / W_v RMS 0.764 / 0.777, W_v's skewed between-sequence kernel 22% off.
 
 ## 2026-10-29 — The release protocol's seed power: 3 seeds fail gate 2.1 by noise once r ≳ 0.75
 
-Derived in `experiments/release/PROTOCOL.md` ("Noise floor and power"), checked by `experiments/optimum_power.py` (a
-Monte Carlo of the protocol's own estimator, `analyze.parabola_optimum` / `drift_slope` / `claim_verdict`). With
-r = σ/(κh²): the 3-point vertex SE is r·h·√((1 + 12d²/h²)/(2s)) for r ≲ 0.1 and breaks by r = 0.25; the shipped
-estimator gives SE ≈ 0.3r octaves at 3 seeds, and extra seeds barely help once r ≳ 0.5 (its best ± 1 window mixes in
-points only seed 1 ran). Gate 2.1 false-fails 14-19% per architecture at r = 0.75, 33-36% at r = 1. The range claim
-rule calls a true 2σ gap a match 55% of the time at 3 seeds and grows more lenient with more seeds. Loss noise is
-first order in function divergence (σ_L ∝ D_f); σ² = σ²_init (engine ∝ 1/n) + σ²_data (not width-tamed, predicted) +
-σ²_prec (≈ 0.6 σ²_init once the toy's bf16 divergence saturates at 0.79× the seed null). No arm, gate or seed count was changed.
+Derived in `experiments/release/PROTOCOL.md` ("Noise floor and power"), checked by `experiments/optimum_power.py` (a Monte
+Carlo of the protocol's own estimator, `analyze.parabola_optimum` / `drift_slope` / `claim_verdict`). With r = σ/(κh²):
+the 3-point vertex SE is r·h·√((1 + 12d²/h²)/(2s)) for r ≲ 0.1 and breaks by r = 0.25; the shipped estimator gives SE ≈
+0.3r octaves at 3 seeds, and extra seeds barely help once r ≳ 0.5 (its best ± 1 window mixes in points only seed 1 ran).
+Gate 2.1 false-fails 14-19% per architecture at r = 0.75, 33-36% at r = 1. The range claim rule calls a true 2σ gap a
+match 55% of the time at 3 seeds and grows more lenient with more seeds. Loss noise is first order in function
+divergence (σ_L ∝ D_f); σ² = σ²_init (engine ∝ 1/n) + σ²_data (not width-tamed, predicted) + σ²_prec (≈ 0.6 σ²_init once
+the toy's bf16 divergence saturates at 0.79× the seed null). No arm, gate or seed count was changed.
 
 ## 2026-10-29 — Width tames bf16 rounding divergence at the seed-null scale; reordered fp32 escapes by rare events
 
 Preregistered (`experiments/width_butterfly_preregistration.md`; saturation addendum
-`width_butterfly_saturation_preregistration.md`, each committed before its run); model-zoo MLP, Adam, 3 seeds; verdict
-tables via `python -m experiments.width_butterfly --report`. 300 steps, n = 64-2048: same-seed fp32 vs bf16 function
-divergence falls like n^-0.47 under the engine's rules (H1) and n^-0.43 under SP with lr ∝ 1/n; SP at a fixed lr grows
-(+0.77); every hypothesis confirmed except H2 (refuted) and H9 (not evaluable: nothing saturated). Mechanism: an
-incoherent perturbation of relative size ρ (weight divergence over the update, width-independent) moves the output by
-ρ·n^-1/2 (CLT vs LLN). 10k steps, n = 64-512: pairs saturate at 0.79× the seed null at every width (t* ≈ 3000,
-width-free) and keep the null's slope (n^-0.38 each, ratio slope 0.00); fc2 weight divergence is width-flat at 0.57×
-the null. So width tames the function to the fluctuation scale, which itself falls more slowly than n^-1/2 here.
-Addendum verdicts (band; mean [min, max]): S1 bf16/null D_f ≥ 0.5: 0.77 [0.75, 0.78] confirmed; S2 bf16 D_f slope
-[-0.75, -0.15]: -0.38 [-0.40, -0.36] confirmed; S3 fc2 D_W/null ≥ 0.5: 0.57 confirmed, its slope [-0.25, 0.25]: +0.03
-confirmed; S4 ratio slope [-0.25, 0.25]: -0.00 confirmed; S5 sp_inv ratio slope [-0.75, -0.15]: -0.38 [-0.51, -0.21]
-confirmed; S6 sign of t*(n) (σ = 0.30): confirmed but weak (t* ties at 3000 at almost every width).
-Refuted (H2): fp32 with reordered batch rows stays at u level until a discrete event (one ReLU gate flip) fires, whose
-rate grows with width. Adam's first step turns a relative-u gradient error into ρ0 ≈ 2√u (sign flips). Premise
-corrections: the bound needs a deterministic limit, incoherent rounding, fixed T and compute (not storage) precision,
-not μP as such; SP with lr ∝ 1/n is deterministic only conditional on its O(1) Gaussian f0. The r^-1/2 rate after init
-is assumed, not computed by the engine (todo 5).
+`width_butterfly_saturation_preregistration.md`, each committed before its run); model-zoo MLP, Adam, 3 seeds; verdicts
+via `python -m experiments.width_butterfly --report`. 300 steps, n = 64-2048: same-seed fp32 vs bf16 function divergence
+falls like n^-0.47 under the engine's rules (H1) and n^-0.43 under SP with lr ∝ 1/n; SP at a fixed lr grows (+0.77);
+every hypothesis confirmed except H2 (refuted) and H9 (not evaluable: nothing saturated). Mechanism: an incoherent
+perturbation of relative size ρ (weight divergence over the update, width-independent) moves the output by ρ·n^-1/2 (CLT
+vs LLN). 10k steps, n = 64-512: pairs saturate at 0.79× the seed null at every width (t* ≈ 3000, width-free) and keep the
+null's slope; fc2 weight divergence is width-flat. So width tames the function to the fluctuation scale, which itself
+falls more slowly than n^-1/2 here. Addendum verdicts, all confirmed (band; mean [min, max]): S1 bf16/null D_f ≥ 0.5:
+0.77 [0.75, 0.78]; S2 its slope [-0.75, -0.15]: -0.38 [-0.40, -0.36] (n^-0.38 each); S3 fc2 D_W/null ≥ 0.5: 0.57, its
+slope [-0.25, 0.25]: +0.03; S4 ratio slope [-0.25, 0.25]: -0.00; S5 sp_inv ratio slope [-0.75, -0.15]: -0.38 [-0.51,
+-0.21]; S6 sign of t*(n) (σ = 0.30): weak (t* ties at 3000 at almost every width). Refuted (H2): fp32 with reordered batch rows stays at u level
+until a discrete event (one ReLU gate flip) fires, whose rate grows with width. Adam's first step turns a relative-u
+gradient error into ρ0 ≈ 2√u (sign flips). Premise corrections: the bound needs a deterministic limit, incoherent
+rounding, fixed T and compute (not storage) precision, not μP as such; SP with lr ∝ 1/n is deterministic only conditional
+on its O(1) Gaussian f0. The r^-1/2 rate after init is assumed, not computed by the engine (todo 5).
 
 ## 2026-10-29 — Low-precision Adam v is biased high, not low, in bf16 minibatch training
 
 With 1-β₂ ≤ u/2 (bf16 at β₂ ≥ 0.998) a stored v never decreases and rises only when g²/v exceeds (u/(2(1-β₂)),
 u/(1-β₂)] (two-step kernels; one more for a single rounding). On noisy gradients v ratchets high: ×4 after 30k steps,
 within 1% of the mean-field `compounding.ratchet_path` (3 seeds); after a 100× gradient drop the step falls to ×0.09
-within 6k steps (effective lr collapse, no blow-up). v is biased low only for steady gradients (it stops at
-[0.26, 0.51)·g²: steps ×1.4, ×1.95 fused) and under fp16 flush (v = 0 for |g| ≤ 5.5e-3; eps ≤ 3e-8 also flushes and the
-step is non-finite at step 1, predicted per group from the derived exponents). Under the engine's clock 1-β₂ ∝ B/D
-every long bf16 run reaches the freeze. Torch CPU facts: `add_` casts alpha to the state dtype; foreach casts β to it
-(bf16(0.999) = 1). The task's "biased low,
-larger steps" premise holds only for those two narrow cases. `experiments/compounding_bias.py`.
+within 6k steps (effective lr collapse, no blow-up). v is biased low only for steady gradients (it stops at [0.26,
+0.51)·g²: steps ×1.4, ×1.95 fused) and under fp16 flush (v = 0 for |g| ≤ 5.5e-3; eps ≤ 3e-8 also flushes and the step is
+non-finite at step 1, predicted per group from the derived exponents). Under the engine's clock 1-β₂ ∝ B/D every long
+bf16 run reaches the freeze. Torch CPU facts: `add_` casts alpha to the state dtype; foreach casts β to it (bf16(0.999)
+= 1). The task's "biased low, larger steps" premise holds only for those two narrow cases.
+`experiments/compounding_bias.py`.
 
 ## 2026-10-29 — Rounding-seeded escape matches ln(c/s)/λ within about one step on the shipped path
 
@@ -415,8 +410,8 @@ over all L is 2.2e4; at L = 256 the per-block bounds are within 1.2–1.3× of m
 loose. Stream ε > 0: P(G^c) ≤ C_1 ε² and ε_0 ≈ 1.6–2.1e-6 over L ≥ 16, so the shipped 1e-12 meets the hypotheses for
 every L ≥ 16 at n ≥ 32 and at n = 16 truncated. Lean (`TensorEngine.StreamTransport`): Doob over intervals (every real
 p > 1); the moving frame on an abstract equivariant block model, its hypotheses only tested for the shipped block
-(jointly satisfiable, with 0 < λ < 1, by a nontrivial Householder block with scalar frame maps, not the shipped
-block). Measured: the init sup is flat in L = 16–256; over n ≥ 128 a 20% drift in n is not excluded.
+(jointly satisfiable, with 0 < λ < 1 proved, by a Householder block with scalar frame maps, not the shipped block; the
+frame maps' almost sure non-constancy is not proved). Measured: the init sup is flat in L = 16–256; over n ≥ 128 a 20% drift in n is not excluded.
 Open: an expectation bound on G^c; ε of order one. `normalized_stream.md`, "Init transport".
 
 ## 2026-10-29 — Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling

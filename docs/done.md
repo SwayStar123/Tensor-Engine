@@ -4,48 +4,36 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
-- **Attention first steps beyond masks (2026-10-31).** One two-class (Gaussian and constant keys), key-centred score-row
-  law for any values' covariance, exact under its Monte Carlo tables (key-centring: for equicorrelated keys, without
-  constant keys); zero key / value / query positions (add_zero_attn, zero bias_k / bias_v)
-  derive as constant keys, checked executed with a slot-as-Gaussian null; a random bias's init energy enters `Bias`.
-- **Pathwise precision effects (2026-10-30, cloud task 17).** Exact arithmetic is stated where results rest on it:
-  `EXACT_CANCELLATION` (invariance zeros under updates not linear in the gradient) and `EXACT_COPIES` (computed copies);
-  the zero-init deadlock is exact in floats unless eps vanishes. `seeded`: bilinear pairs read from the graph, escape
-  after ln(c/s)/λ steps (measured within about one step) with a scale-free coupling and path reduction seeds, a `lint`
-  finding; validated on the shipped path. The `seeded` lint has no real-model trigger yet: it fires on no zoo model.
-  `compounding`: stored-add rounding (bit-exact against torch CPU kernels): Adam-v freeze / ratchet / flush, structured
-  update bias, accumulation stall, per-group onsets. Preregistered width test with a saturation addendum; a derived
-  seed-power analysis in `experiments/release/PROTOCOL.md`.
-- **P0.8.4 (b) cited theorems tied to their rules (2026-10-30).** The trained-network theorems conclude bounds on
-  `EvaluatesTo 1 <ops> vs`, the evaluation the differential test compares with the engine (which now also asserts the
-  engine equals the Lean reading on residual streams). The map's statement test counts the evaluator only, not
-  exponent literals or tables, and credits a claim whose proof lies inside an engine root's (via use). Rules read
-  their claims' facts (proved Lean propositions), the Newton-Schulz band (proved down to 1/500, also in
-  `muon_rank_cap`), `centred_mean_square` (LayerNorm) and the momentum ledger; unmasked softmax shift invariance is
-  proved. `Stated` links the claims proving its consequence or a special case; backward reliances reach the
-  parameters upstream through claim regimes; no assumption is silent. Map: rule model 24% (old test) -> 21%, cited
-  4% -> 6%, single-source 8%; 20 of 108 assumptions have their consequence proved.
-- **Rectangular-class Z-dot (2026-10-30, task 33).** `Blocks/RectZdot`: the block Z-dot coefficient is the class-filtered
-  Gaussian projection coefficient, the class-normalised Gram-Schmidt recursion, rho-weighted Bessel, gain and GIA,
-  four witnesses; class sizes d_c·m + o(m) (rational ratios, Lipschitz φ) and real ratios for bounded Lipschitz φ and f
-  transfer to block programs. `propagation_zdot` states the rectangular result: the fixed-ratio case of
-  `propagation_split`'s coherent term, read by no rule.
-- **P0.3 coefficient certificates, task 25 (2026-10-30).** 79 of 92 → 105 of 121 certified (DeepTransformerSgd: 21/29).
-  Adam step 1 pairs as ⟨G, U⟩ >= ‖G‖₁²/(‖G‖₁ + nnz ε) (`mu[W_in]` ×3, `mu[W_o]`); attend's value backward is read
-  (`mu[W_v]` as the attend output's change at fixed probabilities, Θ(1) at some visible key; the SGD case needs no
-  softmax joint law for its mean square, Adam's E|x̄| needs `attention_conditional_law`, ms(x̄)'s lower bound
-  `attended_input_correlation`); `gain_sgd_step` (norm gain, SGD); `fresh_weight_conditioning(_sum)` retires
-  `conditional_weight_independence`; `normalized_residual_forward_lower` attains the 110 blocked nGPT init rows.
-  W_q lower / upper bounds are groundwork no certificate reads.
-- **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
-  (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals
-  and the moving frame on an abstract block model. Trained decoupling refuted; the α = ½ drift is a finite-depth
-  correction (heuristic closed form, TP agrees); the L^-1/2 score read is a forced corner; attention transport measured
-  flat in L. Desiderata solves hold bound variables at their terms and name a canonical minimal conflict. Notes:
+- **Attention first steps beyond squares (task 22, 2026-10-29/31).** Single-part fixed masks (visible-key matrix per
+  operand extent) and zero key / value / query positions (constant keys) read one two-class, key-centred score-row law,
+  exact under its Monte Carlo tables (equicorrelated keys without constant keys; zero with correlated keys reject); a
+  random bias's init energy enters `Bias`; `require_square_first_step` is gone. Checked executed, with nulls.
+- **Pathwise precision effects (task 17, 2026-10-30).** `EXACT_CANCELLATION` / `EXACT_COPIES` state the exact arithmetic
+  results rest on; `seeded` (bilinear-pair escape after ln(c/s)/λ steps, within about one step measured; a `lint`
+  finding firing on no zoo model) and `compounding` (stored-add rounding, bit-exact against torch CPU: Adam-v freeze /
+  ratchet / flush, update bias, accumulation stall); preregistered width test, seed-power analysis
+  (`experiments/release/PROTOCOL.md`).
+- **P0.8.4 (b), task 31 (2026-10-30).** Trained-network theorems bound `EvaluatesTo 1 <ops> vs`, which the differential
+  test compares with the engine; rules read their claims' facts, the Newton-Schulz band (proved to 1/500, also in
+  `muon_rank_cap`), `centred_mean_square`, the momentum ledger; unmasked softmax shift invariance proved. Backward
+  regimes attach per input to the parameters upstream (an untagged read in a multi-input backward raises); `DRAWN_STEP`
+  is stated where a first step reads a non-exact gradient draw; `Stated` links its consequence's claims. Map at the
+  train head: rule model 18% (24% under the old statement test), cited 4.9%, single-source 7%; 21 assumptions have their
+  consequence proved.
+- **Rectangular Z-dot, task 33 (2026-10-30).** `Blocks/RectZdot`: the block Z-dot coefficient is the class-filtered
+  Gaussian projection coefficient (class Gram-Schmidt, Bessel, gain, GIA); sizes d_c·m + o(m) and real ratios (bounded
+  Lipschitz φ, f) transfer to block programs. `propagation_zdot` (fixed-ratio case of `propagation_split`'s coherent
+  term) is read by no rule (research); `rules.propagation_gain` reads PROPAGATION_SPLIT.
+- **P0.3 coefficient certificates, task 25 (2026-10-30).** 79 of 92 → 105 of 121 certified (DeepTransformerSgd 21/29):
+  Adam step 1 pairs ⟨G, U⟩ >= ‖G‖₁²/(‖G‖₁ + nnz ε), attend's value backward (`mu[W_v]`), `gain_sgd_step`,
+  `fresh_weight_conditioning(_sum)` (retires `conditional_weight_independence`), `normalized_residual_forward_lower`
+  (the 110 blocked nGPT init rows); the Newton-Schulz band δ = 1/500 is read from its claim; W_q bounds are groundwork
+  no certificate reads.
+- **P0.1 normalised stream, task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
+  constants (shipped ε = 1e-12 included; width-uniformity asymptotic; Lean: Doob, moving frame); trained decoupling
+  refuted; α = ½ drift a finite-depth correction (TP agrees); L^-1/2 score read a forced corner; attention transport
+  flat in L; desiderata solves hold bound variables at their terms and name a canonical minimal conflict.
   `docs/research/normalized_stream.md`; leftovers: todo item 1.
-- **Mask-aware attention first-step statistics (2026-10-29).** Softmax / attend / contract first-step rules read the
-  visible-key matrix of a single-part fixed mask (rectangular causal, unequal-length, sliding window) on each operand's
-  own position extent, checked on the executed path (3 seed blocks, nulls); `require_square_first_step` is gone.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.
