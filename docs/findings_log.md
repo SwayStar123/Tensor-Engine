@@ -28,6 +28,17 @@ where fan_out grows strictly slower than fan_in and R. NorMuon's classifier head
 undecided: at rank 1 of 12 outputs (12 x 96) the executed row norms^2 spread 0.0013-0.18, at rank >= 12 they stay in
 the band (`tests/test_attained_step.py::test_newton_schulz_rows_are_unit_exactly_at_full_row_rank`).
 
+## 2026-10-30 — The rectangular Z-dot fixes the coherent gain's form at fixed ratio, for the innovation only
+
+Task 33 (`Blocks/RectZdot`, `propagation_zdot`). For any block program, the Z-dot term of a rectangular use is the
+class-filtered Gaussian projection of its input's Gram-Schmidt residual, with mean square at most
+kappa^2 n_in (n_in / n_out) times the built part's: the engine's coherent term (exponent fan_in - fan_out/2 at unit entry
+scale) is confirmed in form at every fixed aspect ratio, attained by forward and transposed uses. Two refinements: (1) the theorem is
+about the innovation; earlier same-class uses carry their own Z-dot, and its independence condition (the engine's share
+`none`) is on the residual, not on the change; (2) a fixed-ratio limit cannot fix exponents for fans growing at
+different rates, which still rest on `propagation_split`'s finite-width operator-norm bound. No rule value changed;
+`propagation_gain` and its Lean model now read their coherent term from `propagation_zdot`.
+
 ## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
 
 NorMuon's and AdaMuon's eps on the root second moment of the Newton-Schulz output is a damping of its own, which

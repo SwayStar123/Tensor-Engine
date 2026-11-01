@@ -439,7 +439,7 @@ def test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not():
     ("propagation", "init_gain"),
     [(Propagation(default=None), Mono.of(width="1/2")), (Propagation(default=Mono()), Mono.of(width=1))],
 )
-def test_depth_read_init_query_reads_a_changed_unit_key_through_the_propagation_split(propagation, init_gain, dx):
+def test_depth_read_init_query_reads_a_changed_unit_key_through_the_propagation_gain(propagation, init_gain, dx):
     graph = Graph()
     feature = graph.dim("feature", width=1)
     x = graph.input("x", feature, encoding="dense")

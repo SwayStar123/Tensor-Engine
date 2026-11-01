@@ -6,7 +6,7 @@ import TensorEngine.Rules.Claims.EquicorrelatedSum
 import TensorEngine.Rules.Claims.FlatUpdateAction
 import TensorEngine.Rules.Claims.IndependentUpdateAction
 import TensorEngine.Rules.Claims.LinearInitForward
-import TensorEngine.Rules.Claims.PropagationSplit
+import TensorEngine.Rules.Claims.PropagationZdot
 import TensorEngine.Rules.Claims.SignUpdateCoherence
 import TensorEngine.Rules.Claims.SumOfMeanPlusNoise
 import TensorEngine.Rules.Parse
@@ -61,13 +61,16 @@ def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank 
   sumGains fi how positions
 
 /-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input, relative to the change:
-    max(CLT gain, coherent gain + share) (claims.PROPAGATION_SPLIT), or the CLT gain alone (claims.LINEAR_INIT_FORWARD)
+    max(CLT gain, coherent gain + share) (claims.LINEAR_INIT_FORWARD, claims.PROPAGATION_ZDOT), or the CLT gain alone
     when no part of the change is built through W^T (`none`). -/
 def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
   match share with
   | none => return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
-  | some t => maxOf (← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
-                                                   ("factor", Exp.one), ("share", t)])
+  | some t =>
+    let coherent ← PROPAGATION_ZDOT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
+                                              ("factor", Exp.one), ("share", t)]
+    let clt ← LINEAR_INIT_FORWARD.exponent [("sigma", Exp.one), ("fan_in", fi), ("x", Exp.one), ("factor", Exp.one)]
+    maxOf (coherent ++ clt)
 
 def memoryGain (memory : Exp) (how : String) : Exp :=
   memory.smul (DELTA_RULE_READOUT_MOMENT.coef (if how == "aligned" then 0 else 1) "size")

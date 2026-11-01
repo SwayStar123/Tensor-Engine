@@ -430,6 +430,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
+- [The rectangular Z-dot fixes the coherent gain's form at fixed ratio, for the innovation only](findings_log.md#2026-10-30--the-rectangular-z-dot-fixes-the-coherent-gains-form-at-fixed-ratio-for-the-innovation-only)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)
 - [Averaged value changes keep the values' common part (typical reading)](findings_log.md#2026-10-30--averaged-value-changes-keep-the-values-common-part-typical-reading)
 - [Open rule findings settled: four narrowed conditions, one double count, one table misreading](findings_log.md#2026-10-29--open-rule-findings-settled-four-narrowed-conditions-one-double-count-one-table-misreading)

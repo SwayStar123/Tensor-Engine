@@ -2,7 +2,7 @@
 through that layer's own weight transpose, and what the engine does with its size.
 
 `provenance.built_parts` / `derive_propagation` (the derivation), `Assumptions.propagation` (where it lives), the rule
-(`rules.propagation_gain`, claims.PROPAGATION_SPLIT) and the solver's fixed point (`solve._derived_propagation`).
+(`rules.propagation_gain`, claims.PROPAGATION_ZDOT) and the solver's fixed point (`solve._derived_propagation`).
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
 from dataclasses import replace

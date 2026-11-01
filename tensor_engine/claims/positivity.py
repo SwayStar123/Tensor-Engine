@@ -846,20 +846,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'delta', 'sign_update_coherence', 1, 'factor+gain+mu+x0'):
         ("upper_only: own update dW x (the step acting on the layer's input): "
          + _OWN),
-    ('linear', 'delta', 'propagation_split', 0, 'dx0+factor+gain+sigma'):
+    ('linear', 'delta', 'propagation_zdot', 0, 'dx0+factor+gain+sigma'):
         ('upper_only: W_random @ (the part of dx built through W^T) is attained (the mean term of transpose_reuse_action) '
          'only for a built part dx = W^T dy; for other built parts it is an operator-norm upper bound'),
-    ('linear', 'delta', 'propagation_split', 0, 'emit local: dx0+factor+gain+sigma'):
+    ('linear', 'delta', 'propagation_zdot', 0, 'emit local: dx0+factor+gain+sigma'):
         ('upper_only: W_random @ (the part of dx built through W^T) is attained (the mean term of transpose_reuse_action) '
          'only for a built part dx = W^T dy; for other built parts it is an operator-norm upper bound'),
-    ('linear', 'delta', 'propagation_split', 1, 'dx0+factor+gain+sigma'):
-        ('upper_only: the CLT term of the part of dx independent of W; the whole of a change built through W^T is '
-         'bounded by the coherent term, and the bound for the independent part is exact only if it is truly independent '
-         'of W (propagation_split)'),
-    ('linear', 'delta', 'propagation_split', 1, 'emit local: dx0+factor+gain+sigma'):
-        ('upper_only: the CLT term of the part of dx independent of W; the whole of a change built through W^T is '
-         'bounded by the coherent term, and the bound for the independent part is exact only if it is truly independent '
-         'of W (propagation_split)'),
     ('linear', 'backward', 'equicorrelated_sum', 0, 'in0: factor+g+gain+grown'):
         ('upper_only: grown part acting on the gradient: assumed coherence of a fractional update '
          'structure; '

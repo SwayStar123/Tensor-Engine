@@ -4,6 +4,11 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **Rectangular-class Z-dot (2026-10-30, task 33).** `Blocks/RectZdot`: the block Z-dot coefficient is the class-filtered
+  Gaussian projection coefficient, the class-normalised Gram-Schmidt recursion, rho-weighted Bessel, gain and GIA,
+  three witnesses (the third with a random Ż); dimension-class programs of any sizes transfer to block programs (inexact ratios;
+  real ratios for bounded nonlinearities). `propagation_zdot` states the rectangular result and supplies
+  `propagation_gain`'s coherent term.
 - **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
   (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals
   and the moving frame on an abstract block model. Trained decoupling refuted; the α = ½ drift is a finite-depth

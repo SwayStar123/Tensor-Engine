@@ -19,9 +19,11 @@ from .core import Claim, claim_exports
 
 AREA = "Blocks"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Multivariate",
-                                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaG",
+                                 "TensorEngine.Proofs.Blocks.GqaG",
                                  "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeTrainGrad",
                                  "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandOut",
+                                 "TensorEngine.Proofs.Blocks.RectZdot.ClassRay",
+                                 "TensorEngine.Proofs.Blocks.RectZdot.OppPair", "TensorEngine.Proofs.Blocks.RectZdot.WitnessT",
                                  "TensorEngine.Proofs.Blocks.TrainGrad", "TensorEngine.Proofs.Blocks.TrainWit2")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -988,9 +990,9 @@ BLOCK_CLASS_ZDOT = Claim(
                "BlockPL and BlockMomentFree (inputs do not read moments) the two block averages converge "
                "(`block_master_free`) to the same limit: `blockLimit` of the left test function equals `blockLimit` of the "
                "right one. This is the general class-level statement; it is an identity between the two sides, not a "
-               "closed-form coefficient. The CLOSED FORM ρ-weighted recursion for a general program is NOT proved "
-               "(it would need the Gram-Schmidt recursion at the embedded level); the explicit closed form is proved for "
-               "the activation-expansion family `block_class_zdot_expansion`."),
+               "closed-form coefficient. The closed form for a general program is `block_rect_zdot` (the class-filtered "
+               "Gaussian projection coefficient, aspect ratio included); the explicit form is `block_class_zdot_expansion` "
+               "for the activation-expansion family."),
     terms=(),
     lean_identity="""
 ∀ {D : ℕ} (S : Blocks.Spec D) (m : ℕ) (W : Blocks.DIdx S m → ℝ) {t k K : ℕ} (htK : t < K) (hkK : k < K),
@@ -1414,6 +1416,165 @@ BLOCK_MOE_TRAIN_GRAD = Claim(
 """,
 )
 
+BLOCK_RECT_ZDOT = Claim(
+    name="block_rect_zdot",
+    used_by=("`propagation_zdot` (its coherent gain is bounded through these coefficients); the class-level Ż of a rectangular use, generalising `block_class_zdot` and `block_class_zdot_expansion`"),
+    statement=("Class-level Ż of a rectangular use k of ANY block program (`Blocks.Spec`, dimension classes dO, dI of any "
+               "ratio; BlockPL, injective labels), in the embedded LIMIT program (not the executed network at finite "
+               "width): w is (m dO) x (m dI) with factor 1/√(m dI), and t ranges over the earlier uses of w in the other "
+               "orientation. `bZdot`, the Ż term of output channel a, is that of the Gram-Schmidt residual (innovation) of "
+               "k's input (earlier same-class uses carry their own Ż): Σ_t c_t(a) D_t(a) over those uses (no "
+               "nondegeneracy), c_t(a) the class-filtered Gaussian projection coefficient Σ_b E[ξ_(t; b, a) res_k(b)] / "
+               "√(dI w) of the input's Gram-Schmidt residual on the opposite class's Gaussians (`rect_zdot_coef`; "
+               "`rect_res_channel`: the embedded residual of (k; a, b) is res_k(b) / √(dI w) for every a). The "
+               "class-normalised recursion (`rect_zdot_class`, `rect_class_gs`) writes the same term with one coefficient "
+               "set for all outD channels (class directions orthonormal for (1/outD) Σ_a E, class Gaussians standard and "
+               "uncorrelated) when the earlier class pivots are nonzero."),
+    terms=(),
+    lean_identity="""
+(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ),
+   Programs.GenX.resStar (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) (Blocks.eIdx k (S.chO k a) (S.chI k b))
+         (fun i => ξ (Fin.castLE (Blocks.eIdx_lt hk _ _).le i))
+       = Blocks.bRes S K k (S.chI k b) ξ / Real.sqrt (S.dI (S.mat k)))
+∧
+(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)),
+   (∀ ξ : Fin (K * (D * D)) → ℝ, Blocks.bZdot S K k (S.chO k a) ξ
+       = ∑ t : Fin k, if Blocks.OppUse S t k then Blocks.bZdotC S K k t (S.chO k a) * Blocks.bDir S K (S.chO k a) ξ t else 0) ∧
+     ∀ t : ℕ, t < k → Blocks.OppUse S t k →
+       Blocks.bZdotC S K k t (S.chO k a)
+         = (∑ b : Fin (S.inD k), Blocks.bProj S K k t (S.chO k a) (S.chI k b)) / Real.sqrt (S.dI (S.mat k)))
+∧
+(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K) (hpiv : ∀ t < k, Blocks.OppUse S t k → Blocks.cChol S K k t t ≠ 0),
+   ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), Blocks.bZdot S K k (S.chO k a) ξ
+       = ∑ t : Fin k, if Blocks.OppUse S t k then Blocks.cZdotC S K k t * Blocks.cDir S K k (S.chO k a) ξ t else 0)
+∧
+(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K),
+   (∀ t u : Fin k, Blocks.OppUse S t k → Blocks.OppUse S u k →
+       (∑ a : Fin (S.outD k), ∫ ξ, Blocks.cDir S K k (S.chO k a) ξ t * Blocks.cDir S K k (S.chO k a) ξ u ∂(Programs.stdPi (K * (D * D))))
+           / S.outD k = if t = u ∧ Blocks.cChol S K k t t ≠ 0 then 1 else 0) ∧
+     (∀ (b : Fin (S.inD k)) (t u : Fin k), Blocks.OppUse S t k → Blocks.OppUse S u k →
+       ∫ ξ, Blocks.cXi S K k (S.chI k b) ξ t * Blocks.cXi S K k (S.chI k b) ξ u ∂(Programs.stdPi (K * (D * D)))
+         = if t = u ∧ Blocks.cChol S K k t t ≠ 0 then 1 else 0))
+""",
+)
+
+BLOCK_RECT_ZDOT_WITNESS = Claim(
+    name="block_rect_zdot_witness",
+    used_by=("validation that `block_rect_zdot` and `propagation_zdot`'s gain constant are attained (by a forward and a transposed use) and ratio-dependent, not vacuous"),
+    statement=("Four block programs satisfying every hypothesis of `block_rect_zdot` and the bounds of `propagation_zdot`. "
+               "`rzSpec dO dI` (any dO, dI >= 1, dO ≠ dI allowed): W transposed on the constant 1, then forward on its output; the class "
+               "coefficient is 1, the Ż term of every output channel is 1, the residual is wholly built so the gain bound "
+               "holds with equality, and the limit of the forward output summed over its dO channels is dO (gradient "
+               "independence predicts 0). `prSpec` (dO = 2, profile (1, 2)): channel pivots 1 and 2, class pivot √(5/2), Ż "
+               "term of channel a the profile c_a. `pr2Spec`: two correlated opposite uses, class Gram [[5/2, 5/2], "
+               "[5/2, 7/2]], Cholesky entries √(5/2), √(5/2), 1, Ż coefficients (cZdotC) √10 and 1, Ż term 2 c_a + g_a, "
+               "limit 2 c_a. `rtSpec dO dI`: the transposed twin of `rzSpec` (W forward on 1, then transposed): class pivot 1, "
+               "class coefficient and Ż term dO / dI, gain bound with equality at inD / dI = dO / dI, summed limit dO."),
+    terms=(),
+    lean_identity="""
+(∀ (dO dI : ℕ) (hO : 0 < dO) (hI : 0 < dI),
+   Blocks.BlockPL (Blocks.rzSpec dO dI hO) ∧ Blocks.BlockMomentFree (Blocks.rzSpec dO dI hO) ∧ Blocks.LabInj (Blocks.rzSpec dO dI hO) ∧
+     Blocks.cChol (Blocks.rzSpec dO dI hO) 2 1 0 0 = 1 ∧ (Blocks.rzSpec dO dI hO).outD 1 = dO ∧ (Blocks.rzSpec dO dI hO).inD 1 = dI ∧
+     Blocks.cZdotC (Blocks.rzSpec dO dI hO) 2 1 0 = 1 ∧
+     (∀ (a : Fin ((Blocks.rzSpec dO dI hO).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
+       Blocks.bZdot (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chO 1 a) ξ = 1) ∧
+     ∑ b : Fin ((Blocks.rzSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chI 1 b) = dO ∧
+     ∑ b : Fin ((Blocks.rzSpec dO dI hO).inD 1),
+       ∫ ξ, Blocks.bRes (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
+     (∑ a : Fin ((Blocks.rzSpec dO dI hO).outD 1), ∫ ξ, Blocks.bZdot (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chO 1 a) ξ ^ 2
+         ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI))))) / dO
+       = (dI : ℝ) / dI * ((dI : ℝ) / dO)
+         * ((∑ b : Fin ((Blocks.rzSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chI 1 b)) / dI) ∧
+     Blocks.blockLimit (Blocks.rzSpec dO dI hO) 2
+       (fun r => ∑ a : Fin ((Blocks.rzSpec dO dI hO).outD 1), r 1 ((Blocks.rzSpec dO dI hO).chO 1 a)) = dO)
+∧
+(∀ (dI : ℕ) (hI : 0 < dI),
+   Blocks.BlockPL (Blocks.prSpec dI) ∧ Blocks.BlockMomentFree (Blocks.prSpec dI) ∧ Blocks.LabInj (Blocks.prSpec dI) ∧ (Blocks.prSpec dI).outD 1 = 2 ∧
+     (∀ (a : Fin ((Blocks.prSpec dI).outD 1)) (ξ : Fin (2 * ((2 + dI) * (2 + dI))) → ℝ),
+       Blocks.bInp (Blocks.prSpec dI) 2 0 ((Blocks.prSpec dI).chO 1 a) ξ = Blocks.prc a) ∧
+     Blocks.bChol (Blocks.prSpec dI) 2 ⟨0, by omega⟩ 0 0 = 1 ∧ Blocks.bChol (Blocks.prSpec dI) 2 ⟨1, by omega⟩ 0 0 = 2 ∧
+     Blocks.cChol (Blocks.prSpec dI) 2 1 0 0 = Real.sqrt (5 / 2) ∧ Blocks.cZdotC (Blocks.prSpec dI) 2 1 0 = Real.sqrt (5 / 2) ∧
+     (∀ (a : Fin ((Blocks.prSpec dI).outD 1)) (ξ : Fin (2 * ((2 + dI) * (2 + dI))) → ℝ),
+       Blocks.bZdot (Blocks.prSpec dI) 2 1 ((Blocks.prSpec dI).chO 1 a) ξ = Blocks.prc a) ∧
+     ∀ a : Fin ((Blocks.prSpec dI).outD 1), Blocks.blockLimit (Blocks.prSpec dI) 2 (fun r => r 1 ((Blocks.prSpec dI).chO 1 a)) = Blocks.prc a)
+∧
+(∀ (dI : ℕ) (hI : 0 < dI),
+   Blocks.BlockPL (Blocks.pr2Spec dI) ∧ Blocks.BlockMomentFree (Blocks.pr2Spec dI) ∧ Blocks.LabInj (Blocks.pr2Spec dI) ∧ (Blocks.pr2Spec dI).outD 3 = 2 ∧
+     Blocks.cChol (Blocks.pr2Spec dI) 4 3 1 1 = Real.sqrt (5 / 2) ∧ Blocks.cChol (Blocks.pr2Spec dI) 4 3 2 1 = Real.sqrt (5 / 2) ∧
+     Blocks.cChol (Blocks.pr2Spec dI) 4 3 2 2 = 1 ∧ Blocks.cZdotC (Blocks.pr2Spec dI) 4 3 1 = Real.sqrt 10 ∧ Blocks.cZdotC (Blocks.pr2Spec dI) 4 3 2 = 1 ∧
+     (∀ (a : Fin ((Blocks.pr2Spec dI).outD 3)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ),
+       Blocks.bZdot (Blocks.pr2Spec dI) 4 3 ((Blocks.pr2Spec dI).chO 3 a) ξ
+         = Blocks.bInp (Blocks.pr2Spec dI) 4 1 ((Blocks.pr2Spec dI).chO 3 a) ξ + Blocks.bInp (Blocks.pr2Spec dI) 4 2 ((Blocks.pr2Spec dI).chO 3 a) ξ) ∧
+     ∀ a : Fin ((Blocks.pr2Spec dI).outD 3),
+       Blocks.blockLimit (Blocks.pr2Spec dI) 4 (fun r => r 3 ((Blocks.pr2Spec dI).chO 3 a)) = 2 * Blocks.prc a)
+∧
+(∀ (dO dI : ℕ) (hO : 0 < dO) (hI : 0 < dI),
+   Blocks.BlockPL (Blocks.rtSpec dO dI hO) ∧ Blocks.BlockMomentFree (Blocks.rtSpec dO dI hO) ∧ Blocks.LabInj (Blocks.rtSpec dO dI hO) ∧
+     Blocks.cChol (Blocks.rtSpec dO dI hO) 2 1 0 0 = 1 ∧ (Blocks.rtSpec dO dI hO).outD 1 = dI ∧ (Blocks.rtSpec dO dI hO).inD 1 = dO ∧
+     Blocks.cZdotC (Blocks.rtSpec dO dI hO) 2 1 0 = (dO : ℝ) / dI ∧
+     (∀ (a : Fin ((Blocks.rtSpec dO dI hO).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
+       Blocks.bZdot (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chO 1 a) ξ = (dO : ℝ) / dI) ∧
+     ∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b) = dO ∧
+     ∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1),
+       ∫ ξ, Blocks.bRes (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
+     (∑ a : Fin ((Blocks.rtSpec dO dI hO).outD 1), ∫ ξ, Blocks.bZdot (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chO 1 a) ξ ^ 2
+         ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI))))) / dI
+       = (dO : ℝ) / dI * ((dO : ℝ) / dI)
+         * ((∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b)) / dO) ∧
+     Blocks.blockLimit (Blocks.rtSpec dO dI hO) 2
+       (fun r => ∑ a : Fin ((Blocks.rtSpec dO dI hO).outD 1), r 1 ((Blocks.rtSpec dO dI hO).chO 1 a)) = dO)
+""",
+)
+
+BLOCK_RAY_WITNESS = Claim(
+    name="block_ray_witness",
+    used_by=("validation, on two witness programs, that the class-level coefficient is also the limit at inexact and irrational size ratios (not a general transfer: `block_ray_transfer`)"),
+    statement=("Two witnesses on arbitrary positive size sequences, with no block structure assumed. (1) `rect_ray_witness`: U an n_O x n_I matrix of iid N(0, 1), used forward on 1 and transposed on act(U 1/√n_I) (act Lipschitz), both with factor 1/√n_I. Exactly, the mean of the transposed output over its n_I coordinates is (n_O / n_I) times the mean of act(g1) g1 over g1's n_O coordinates; for any sizes with n_I -> ∞ and n_O / n_I -> ρ > 0 it converges in probability to ρ E[ξ act(ξ)]. (2) `class_ray_witness` (`rayP`: W, n_0 x n_1, forward on 1 then transposed on its output): exactly, the class-1 mean of vector 1 is (n_0 / n_1) times the class-0 mean square of vector 0, and for any sizes with n_c(N) / N -> ρ_c > 0 it converges in probability to ρ_0 / ρ_1, nonzero and ratio-dependent."),
+    terms=(),
+    lean_identity="""
+(∀ (nO nI : ℕ → ℕ) (ρ : ℝ) (hρ : 0 < ρ) (hI : Filter.Tendsto nI Filter.atTop Filter.atTop) (hr : Filter.Tendsto (fun n => (nO n : ℝ) / nI n) Filter.atTop (nhds ρ)) (act : ℝ → ℝ) (Ca : ℝ) (hCa : 0 ≤ Ca) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|),
+   (∀ n (U : Fin (nO n) → Fin (nI n) → ℝ),
+       (∑ j, Ops.linearT (1 / Real.sqrt (nI n)) U
+           (fun i => act (Ops.linear (1 / Real.sqrt (nI n)) U (fun _ => 1) i)) j) / nI n
+         = (nO n : ℝ) / nI n * ((∑ i, act (Ops.linear (1 / Real.sqrt (nI n)) U (fun _ => 1) i)
+             * Ops.linear (1 / Real.sqrt (nI n)) U (fun _ => 1) i) / nO n)) ∧
+     ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Limits.weightLaw (nO n) (nI n)
+       {U | ε ≤ |(∑ j, Ops.linearT (1 / Real.sqrt (nI n)) U
+           (fun i => act (Ops.linear (1 / Real.sqrt (nI n)) U (fun _ => 1) i)) j) / nI n
+         - ρ * ∫ x, act x * x ∂(gaussianReal 0 1)|}) Filter.atTop (nhds 0))
+∧
+(∀ (n : ℕ → Fin Blocks.rayP.C → ℕ) (ρ : Fin Blocks.rayP.C → ℝ) (hρ : ∀ c, 0 < ρ c) (hn : ∀ c, Filter.Tendsto (fun N => (n N c : ℝ) / N) Filter.atTop (nhds (ρ c))),
+   (∀ N (W : Blocks.CIdx Blocks.rayP (n N) → ℝ), Blocks.cAvg Blocks.rayP (n N) W 2 1 (fun r => r 1)
+       = (n N 0 : ℝ) / n N 1 * ((∑ i : Fin (n N 0), Blocks.cvars Blocks.rayP (n N) W 2 0 i ^ 2) / n N 0)) ∧
+     ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun N => Blocks.cLaw Blocks.rayP (n N)
+       {W | ε ≤ |Blocks.cAvg Blocks.rayP (n N) W 2 1 (fun r => r 1) - ρ 0 / ρ 1|}) Filter.atTop (nhds 0))
+""",
+)
+
+BLOCK_RAY_TRANSFER = Claim(
+    name="block_ray_transfer",
+    used_by=("the block limits describe class-size programs: (1) rational limit ratios with inexact sizes, (2) real ratios for bounded Lipschitz nonlinearities and test functions, (3) the limit object of (1) for the `block_ray_witness` program"),
+    statement=("Transfer of the block limit to dimension-class programs (`Blocks.CSpec`: classes of sizes n_c, matrices dense n_(rowC) x n_(colC) iid N(0, 1)). (1) `class_ray_transfer`: with Lipschitz nonlinearities and class sizes n_c(N) = d_c m(N) + o(m(N)), m(N) -> ∞, the class-c average of any pseudo-Lipschitz (degree 1) test function converges in probability to the limit of the block program of exact sizes d_c m (`toBlock`). (2) `class_ray_transfer_real`: for bounded Lipschitz nonlinearities and test functions and any real ratios n_c(N) / N -> ρ_c > 0 the class average converges in probability to a deterministic L, and L is the limit of the block limits of every rational approximation d_c(j) / q(j) -> ρ_c. (3) `class_ray_witness_block`: the block program of `rayP` (`block_ray_witness`) at exact sizes d has the class-1 limit d_0 / d_1, the limit object of (1) for that witness. Programs with an unbounded nonlinearity are covered by (1) at rational ratios only. The nonzero instances on irrational ratios are the witnesses of `block_ray_witness` (unbounded test functions and transposed outputs), outside (2)'s bounded hypotheses; a bounded nonzero witness of (2) is open."),
+    terms=(),
+    lean_identity="""
+(∀ (P : Blocks.CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D) (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (n : ℕ → Fin P.C → ℕ) (m : ℕ → ℕ) (hm : Filter.Tendsto m Filter.atTop Filter.atTop) (hn : ∀ c, Filter.Tendsto (fun N => ((n N c : ℝ) - d c * m N) / m N) Filter.atTop (nhds 0)) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ) (hf : Limits.PseudoLipschitz f L 1) (ε : ℝ) (hε : 0 < ε),
+   Filter.Tendsto (fun N => Blocks.cLaw P (n N)
+       {W | ε ≤ |Blocks.cAvg P (n N) W K c f - Blocks.blockLimit (Blocks.toBlock P d hD hdD) K (Blocks.classTest P d hdD c f)|})
+       Filter.atTop (nhds 0))
+∧
+(∀ (P : Blocks.CSpec) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (hφb : ∀ k, ∃ B : ℝ, ∀ u, |P.φ k u| ≤ B) (n : ℕ → Fin P.C → ℕ) (ρ : Fin P.C → ℝ) (hρ : ∀ c, 0 < ρ c) (hn : ∀ c, Filter.Tendsto (fun N => (n N c : ℝ) / N) Filter.atTop (nhds (ρ c))) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (Lf : NNReal) (hf : LipschitzWith Lf f) (hfb : ∃ B : ℝ, ∀ u, |f u| ≤ B),
+   ∃ L : ℝ, (∀ ε : ℝ, 0 < ε →
+         Filter.Tendsto (fun N => Blocks.cLaw P (n N) {W | ε ≤ |Blocks.cAvg P (n N) W K c f - L|}) Filter.atTop (nhds 0)) ∧
+       ∀ (D : ℕ → ℕ) (d : ℕ → Fin P.C → ℕ) (q : ℕ → ℕ) (hD : ∀ j, 0 < D j) (hdD : ∀ j c, d j c ≤ D j),
+         (∀ c, Filter.Tendsto (fun j => (d j c : ℝ) / q j) Filter.atTop (nhds (ρ c))) →
+         Filter.Tendsto (fun j => Blocks.blockLimit (Blocks.toBlock P (d j) (hD j) (hdD j)) K (Blocks.classTest P (d j) (hdD j) c f))
+           Filter.atTop (nhds L))
+∧
+(∀ (d : Fin Blocks.rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D) (hdD : ∀ c, d c ≤ D),
+   Blocks.blockLimit (Blocks.toBlock Blocks.rayP d hD hdD) 2 (Blocks.classTest Blocks.rayP d hdD 1 (fun r : Fin 2 → ℝ => r 1)) = (d 0 : ℝ) / d 1)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
@@ -1423,7 +1584,8 @@ CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MA
                              BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE, BLOCK_TOPK_GATES, BLOCK_MOE_TOPK,
                              BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER, BLOCK_MOE_EXPERT_WITNESS,
                              BLOCK_MASTER_STAT_PIECEWISE, BLOCK_MOE_TRAIN_STEP, BLOCK_MOE_TRAIN_EXEC,
-                             BLOCK_MOE_TRAIN_GRAD)
+                             BLOCK_MOE_TRAIN_GRAD, BLOCK_RECT_ZDOT, BLOCK_RECT_ZDOT_WITNESS, BLOCK_RAY_WITNESS,
+                             BLOCK_RAY_TRANSFER)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
