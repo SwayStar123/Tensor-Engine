@@ -358,9 +358,21 @@ def test_the_ray_search_is_exact_against_an_independent_lp(seed):
     for _ in range(25):
         axes = rng.sample(AXES, rng.randint(1, 4))
         rows = [r for (r,) in _random_groups(rng, rng.randint(1, 12), 1, axes) if r.powers] or [Mono.of(width=-1)]
-        ray = _positive_ray(rows)
+        ray = _positive_ray.__wrapped__(tuple(rows))
         assert (ray is not None) == _has_positive_ray(rows)
         assert ray is None or all(r.at(ray) > 0 for r in rows)
+
+
+def test_the_ray_cache_returns_the_fresh_ray_and_misses_on_any_changed_row():
+    rows = (Mono.of(width=-1, depth=1), Mono.of(width=1, depth=-Fraction(1, 2)))
+    _positive_ray.cache_clear()
+    fresh = _positive_ray.__wrapped__(rows)
+    assert _positive_ray(rows) == fresh
+    assert _positive_ray(rows) is _positive_ray(rows)
+    for changed in (rows[::-1], rows[:1], (*rows, Mono.of(depth=1)), (rows[0], Mono.of(width=2, depth=-1))):
+        before = _positive_ray.cache_info().misses
+        assert _positive_ray(changed) == _positive_ray.__wrapped__(changed)
+        assert _positive_ray.cache_info().misses == before + 1
 
 
 @pytest.mark.parametrize("seed", range(20))

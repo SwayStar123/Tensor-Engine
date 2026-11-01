@@ -423,23 +423,24 @@ def _search(options: list[tuple[tuple[Mono, ...], list[Mono]]]) -> dict[str, Fra
     """A ray where every (F, H) of ``options`` has a strict minimiser h of H with h < m (or h = m) for each m of F."""
     if not all(hs for _, hs in options):
         return None
-    return _choose(sorted(options, key=lambda o: len(o[1])), [], None) if options else {}
+    return _choose(sorted(options, key=lambda o: len(o[1])), (), None) if options else {}
 
 
-def _choose(options, rows: list[Mono], ray) -> dict[str, Fraction] | None:
+def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     (group, first), rest = options[0], options[1:]
     for h in first:
         new = [m - h for m in group if m != h] + [o - h for o in first if o != h]
         # the parent's ray serves where it already lies in this cone
-        w = ray if ray is not None and all(r.at(ray) > 0 for r in new) else _positive_ray(rows + new)
+        w = ray if ray is not None and all(r.at(ray) > 0 for r in new) else _positive_ray(rows + tuple(new))
         if w is not None and rest:
-            w = _choose(rest, rows + new, w)
+            w = _choose(rest, rows + tuple(new), w)
         if w is not None:
             return w
     return None
 
 
-def _positive_ray(rows: list[Mono]) -> dict[str, Fraction] | None:
+@lru_cache(maxsize=1 << 18)       # results are shared: callers copy a ray before handing it out
+def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     """Return a nonnegative ray positive on every row, or None."""
     if any(not r.powers for r in rows):
         return None
