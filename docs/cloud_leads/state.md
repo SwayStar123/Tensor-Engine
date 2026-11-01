@@ -45,7 +45,7 @@ every line as predicted).
 | #61 | 28 | library silent failures | train 5b |
 | #62 | 41 | TP universality (Haar) | lead self-check; train 6 |
 | #63 | 39 | TP almost-sure convergence | lead self-check; train 6 |
-| #64 | 44 | multi-layer trained transformer | lead self-check; train 6 |
+| #64 | 44 | trained L-layer pre-norm transformer under Adam (every group but W_Q/W_K at step 1; QK later steps open: `AdamNet.lr_deriv`) | self-check done (head 9195104); train 6 |
 | #65 | 40 | TP moments without rank stability (six theorems; transposed case open) | lead self-check; train 6 |
 | #66 | 45 | joint width–depth limit (α = 1 exponents for every history; trained limit open: `netDk_loo_L2`) | lead self-check; stacked on #51; train 6 |
 
