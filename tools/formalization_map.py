@@ -232,6 +232,7 @@ RESEARCH_AREA_REASONS = {
     "TrainedStack": "trained-stack theory, not a shipped rule",
     "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
+    "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
 }
 

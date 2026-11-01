@@ -1,4 +1,5 @@
 /- A signed learned mean after the genuine first SGD step, with rare Gaussian matrices included. -/
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.BlockDepthTwo.BoundaryRates
 import TensorEngine.Proofs.BlockDepthTwo.EventMean
 import TensorEngine.Proofs.BlockDepthTwo.GaussianUI

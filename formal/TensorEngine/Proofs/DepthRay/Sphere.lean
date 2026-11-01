@@ -21,7 +21,7 @@
    `ngpt_mlp_transport` instantiates the executed ReLU MLP branch W_b relu(W_a x) with operator-norm envelopes. For a
    Gaussian init (BF0) is `SphereInit.lean`. -/
 import TensorEngine.Proofs.DepthRay.Basic
-import TensorEngine.Proofs.DepthRay.OpBounds
+import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.TrainedStack.MlpSub
 
 open Finset

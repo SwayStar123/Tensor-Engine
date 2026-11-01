@@ -16,7 +16,8 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # configuration (`NormAdam.Cfg`) and ideal program (`NormAdam.Construction`) no longer import the executed network;
 # 183 (Ops.Norm) and 122 (Generated.Norm) with the DepthRay area (task 45): `OpBounds`, `StreamNet`, `TStep` and `Lower`
 # read the executed pre-norm network through `PreNormLimit`, `AdamMlp` and `Sphere` the trained stacks through
-# `TrainedStack`; `StreamScale`, `AvgEvent`, `InitLimit` and `Prefix` do not read the norm.
+# `TrainedStack`; `StreamScale`, `AvgEvent`, `InitLimit` and `Prefix` do not read the norm. 184 and 122 with
+# BlockDepthTwo, which reads only the norm-free DepthRay modules (`OpNorm`, `SuffixBound`, `Trunc`, `Flip`, `ReluTail`).
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 190}
 GENERATED_BUDGET = 130

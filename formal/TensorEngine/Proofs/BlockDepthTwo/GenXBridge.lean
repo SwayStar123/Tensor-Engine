@@ -1,6 +1,7 @@
 /- Exact forward execution by GenX; this does not invoke a training-program limit theorem. -/
 import TensorEngine.Proofs.BlockDepthTwo.Causal
 import TensorEngine.Proofs.BlockDepthTwo.Gradient
+import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 noncomputable section
 
