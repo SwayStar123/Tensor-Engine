@@ -230,10 +230,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-vit]",
 ))
 
-# files whose own-process peak RSS exceeds 2 GB (measured in PRs #46 and #60; every other file is below 2 GB): under
-# `--dist loadfile` they share one scope, so two never run at once (two workers, 4.6 and 4.5 GB, the corpus file and
-# test_copy_sum, were OOM-killed when their files overlapped). A file's peak is measured in its own process:
-# `python -m pytest -p no:xdist <file>`, peak RSS from `/usr/bin/time -v` (or `resource.getrusage` of the child).
+# files whose own-process peak RSS exceeds 2 GB (measured in PRs #46, #60): two overlapping ones were OOM-killed
+# (workers of 4.6 and 4.5 GB in a 14 GB cgroup at -n 4), so under `--dist loadfile` they share one scope
 HEAVY = frozenset(f"tests/{name}" for name in (
     "test_claims_blocks.py",
     "test_copy_sum.py",
@@ -412,24 +410,27 @@ def pytest_xdist_make_scheduler(config, log):
         def _split_scope(self, nodeid):
             return scope_of(nodeid)
 
+        weights = None      # per file of the collection, read once at the first assignment
+
         def _assign_work_unit(self, node):
-            files = sorted({*suite_files(), *(nodeid.split("::", 1)[0] for nodeid in self.collection)})
-            weights = file_weights(json.loads(FILE_TIMES.read_text()), files)
+            if self.weights is None:
+                files = {*suite_files(), *(nodeid.split("::", 1)[0] for nodeid in self.collection)}
+                self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files))
 
             def seconds(scope):
-                return sum(weights[file] for file in {nodeid.split("::", 1)[0]
-                                                      for nodeid, done in self.workqueue[scope].items() if not done})
+                return sum(self.weights[file] for file in {nodeid.split("::", 1)[0]
+                                                           for nodeid, done in self.workqueue[scope].items()
+                                                           if not done})
             self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (-seconds(scope), scope)), last=False)
             super()._assign_work_unit(node)
 
         def remove_node(self, node):
             workload = self.assigned_work[node]
-            crashed = next(((self._split_scope(nodeid), nodeid) for unit in workload.values()
-                            for nodeid, done in unit.items() if not done), None)
+            crashed = next((nodeid for unit in workload.values() for nodeid, done in unit.items() if not done), None)
             if crashed:
-                workload[crashed[0]][crashed[1]] = True     # xdist would re-queue it for the next worker to crash on
+                workload[self._split_scope(crashed)][crashed] = True    # xdist would re-queue it for the next worker
             super().remove_node(node)
-            return crashed and crashed[1]
+            return crashed
     return LongestScopeFirst(config, log)
 
 

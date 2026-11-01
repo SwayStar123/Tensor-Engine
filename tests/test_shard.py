@@ -156,7 +156,7 @@ def xdist_run(tmp_path):
 
     def run(files, *args):
         suite = tmp_path / "t"
-        suite.mkdir()
+        suite.mkdir(exist_ok=True)
         for name, source in files.items():
             (suite / name).write_text(source)
         junit = tmp_path / "junit.xml"
@@ -186,6 +186,24 @@ def test_the_table_is_written_from_an_xdist_run_when_every_collected_test_report
     code, _, table, out = xdist_run(passing, "--write-file-times")
     assert code == pytest.ExitCode.OK, out
     assert set(table) == {"tests/other.py", "t/test_h2.py", "t/test_l.py"}
+
+
+DROPS_A_TEST = (
+    "def pytest_runtest_protocol(item, nextitem):\n"
+    "    if item.name == 'test_dropped':     # finishes without a report, as a scheduler losing a queued test would\n"
+    "        item.ihook.pytest_runtest_logstart(nodeid=item.nodeid, location=item.location)\n"
+    "        item.ihook.pytest_runtest_logfinish(nodeid=item.nodeid, location=item.location)\n"
+    "        return True\n")
+
+
+def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(xdist_run):
+    suite = {**CRASHING_SUITE, "conftest.py": DROPS_A_TEST,
+             "test_l.py": CRASHING_SUITE["test_l.py"] + "\ndef test_dropped():\n    pass\n"}
+    code, _, table, out = xdist_run(suite, "--write-file-times")
+    assert code == pytest.ExitCode.TESTS_FAILED, out
+    assert table == {"tests/other.py": 7.0}
+    assert "unexpected failures ['t/test_h1.py::test_crash (???)']" in out
+    assert "no report for collected tests ['t/test_l.py::test_dropped']" in out
 
 
 def test_no_report_for_a_collected_test_refuses_the_write():
