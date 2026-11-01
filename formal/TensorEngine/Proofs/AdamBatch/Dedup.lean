@@ -108,10 +108,6 @@ def qIdx (s : ℝ) (k : Fin 5) : Fin 5 := if s = 0 ∧ k = 4 then 3 else k
     the δh2 of a zero sample (its δh2 is ℓ'_b(0) act'(0) v). -/
 def qCoef (s r z : ℝ) (k : Fin 5) : ℝ := ![s, s, s, 1, if s = 0 then z else s * r] k
 
-lemma qIdx_one (k : Fin 5) : qIdx 1 k = k := by simp [qIdx]
-
-lemma qCoef_one (z : ℝ) (k : Fin 5) : qCoef 1 1 z k = 1 := by fin_cases k <;> simp [qCoef]
-
 section Run
 
 variable {n : ℕ} (h : Dedup c c' σ s)

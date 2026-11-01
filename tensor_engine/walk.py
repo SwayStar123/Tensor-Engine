@@ -8,9 +8,10 @@ units, is
     walk(W)^2 = (1 - 1/D) sum_{i,j < W} f(rho_|i-j|)
 
 * ``rho_d``: the lag-d autocorrelation of the momentum filter's output. Each transform states its executed filter
-  (`calculus.Transform.momentum_filter`) as a leading tap and a geometric tail, h_0 = a, h_k = c r^k (k >= 1), so
-  rho_d = kappa r^d with kappa = (a c + c^2 s) / (a^2 + c^2 s), s = r^2 / (1 - r^2) (`lag_correlation`); an EMA
-  (a = c = 1 - beta1) has kappa = 1 (`torch_optim.momentum_walk`'s model); no first moment (b1 = 0): rho_d = 0, walk = sqrt(W).
+  (`calculus.Transform.momentum_filter`) as leading taps plus geometric tails (`linear_filter.Filter`), whose
+  autocorrelation is of the same form (`Filter.autocorrelation`): one tap and tail h_0 = a, h_k = c r^k give
+  rho_d = kappa r^d with kappa = (a c + c^2 s) / (a^2 + c^2 s), s = r^2 / (1 - r^2); an EMA (a = c = 1 - beta1) has
+  kappa = 1 (`torch_optim.momentum_walk`'s model); no first moment (b1 = 0): rho_d = 0, walk = sqrt(W).
 * ``f``: the transform's correlation map (`calculus.Transform.correlation_map`), E<u(A), u(B)> / E|u|^2 for
   jointly Gaussian A, B of entry correlation rho (Mehler: a power series in rho with nonnegative coefficients,
   f(0) = 0, f(1) = 1); each transform states its own, with its approximation. Where the stated map is only
@@ -34,36 +35,32 @@ import numpy as np
 from .claims.schedules import CONFINEMENT_NULL_SPREAD
 
 from .calculus import group_transform
+from .linear_filter import Filter
 
 
-def momentum_filter(transform, betas=(0.9, 0.99)) -> tuple[float, float, float]:
-    """(a, c, r): the step's momentum filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1),
-    as `torch_optim.EngineOptimizer` executes ``transform``."""
+BETAS = (0.9, 0.99)     # the group betas a filter is read at when none are given
+
+
+def momentum_filter(transform, betas=BETAS) -> Filter:
+    """The step's momentum filter on the gradient sequence as `torch_optim.EngineOptimizer` executes ``transform``."""
     return transform.momentum_filter(betas)
 
 
-def filter_walk(t: int, kappa: float, r: float) -> float:
-    """The stationary pure-noise walk of t steps, in step units, for a linear direction whose steps have
-    lag correlation rho_d = kappa r^d (`lag_correlation`): sqrt(t + 2 sum_{1 <= d < t} (t - d) kappa r^d),
-    in closed form (accurate for 1 - r >> 1e-7). kappa = 1 is the EMA's `torch_optim.momentum_walk`;
-    r = 0: sqrt(t)."""
-    if r == 0 or kappa == 0:
-        return math.sqrt(t)
-    return math.sqrt(t + 2 * kappa * r * ((t - 1) - t * r + r ** t) / (1 - r) ** 2)
-
-
-def lag_correlation(a: float, c: float, r: float) -> tuple[float, float]:
-    """(kappa, r) with rho_d = kappa r^d (d >= 1) for the filter h_0 = a, h_k = c r^k."""
-    if r == 0 or c == 0:
-        return 0.0, 0.0
-    s = r * r / (1 - r * r)
-    return (a * c + c * c * s) / (a * a + c * c * s), r
+def filter_walk(t: int, rho: Filter) -> float:
+    """The stationary pure-noise walk of t steps, in step units, for a linear direction whose steps have lag
+    correlation ``rho`` (`Filter.autocorrelation`): sqrt(t + 2 sum_{1 <= d < t} (t - d) rho_d), each geometric tail
+    kappa r^d in closed form (accurate for 1 - r >> 1e-7). One tail with kappa = 1 is the EMA's
+    `torch_optim.momentum_walk`; no tail and no lagged tap: sqrt(t)."""
+    total = t + sum(2 * (t - d) * rho.taps[d] for d in range(1, min(t, len(rho.taps))))
+    for kappa, r in rho.tails:
+        total += 2 * kappa * r * ((t - 1) - t * r + r ** t) / (1 - r) ** 2
+    return math.sqrt(total)
 
 
 def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -> float:
     """Correlation inflation ``K_a`` for a decayed stationary update sequence.
 
-    This is ``1 + 2 sum_(d>=1) a^d f(kappa r^d)`` from claim
+    This is ``1 + 2 sum_(d>=1) a^d f(rho_d)`` from claim
     ``weight_decay_equilibrium`` (d), using the transform's shape-refined null
     correlation map. It assumes stationary steps: claim (d)'s Toeplitz Gram
     holds from step 0, after any optimizer burn-in. Terms end when geometric
@@ -71,13 +68,13 @@ def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -
     """
     if abs(a) >= 1:
         raise ValueError("decay contraction must satisfy |a| < 1")
-    kappa, r = lag_correlation(*transform.momentum_filter(betas))
+    rho = transform.momentum_filter(betas).autocorrelation()
     correlation = _per_shape_map(transform, rows, cols)
     if a == 0:
         return 1.0
     n = math.ceil(math.log(np.finfo(float).eps) / math.log(abs(a)))
     d = np.arange(1, n + 1)
-    total = np.sum(a ** d * correlation(kappa * r ** d))
+    total = np.sum(a ** d * correlation(rho(d)))
     return 1 + 2 * float(total)
 
 
@@ -101,20 +98,20 @@ def _per_shape_map(transform, rows: int, cols: int) -> Callable[[np.ndarray], np
     return f.refine(WALK_MAP_ERROR) if hasattr(f, "refine") else f
 
 
-def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99)) -> dict[int, float]:
+def noise_walk(rows: int, cols: int, group: dict, windows, betas=BETAS) -> dict[int, float]:
     """Derived angle moved over each window of steps, in units of the step angle, by a sphere matrix
     updated like ``group`` (its transform, per, side; normalised steps) on pure-noise gradients. Same
     meaning as the simulator `tests/walk_simulation.noise_walk`."""
     if not (group.get("sphere") and group.get("step") == "normalized"):
         raise ValueError("the derived walk is in step-angle units: normalised steps on a sphere only")
     transform = group_transform(group)
-    kappa, r = lag_correlation(*momentum_filter(transform, betas))
+    rho = momentum_filter(transform, betas).autocorrelation()
     f = _per_shape_map(transform, rows, cols)
     tangent = 1 - 1 / sphere_dim(rows, cols, group.get("per", "matrix"), group.get("side", "in"))
     out = {}
     for w in windows:
         d = np.arange(1, w)
-        total = w + 2 * float(np.sum((w - d) * f(kappa * r ** d))) if w > 1 else float(w)
+        total = w + 2 * float(np.sum((w - d) * f(rho(d)))) if w > 1 else float(w)
         out[w] = math.sqrt(tangent * total)
     return out
 
@@ -131,26 +128,19 @@ def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99)) ->
 # concentrates on the result (fluctuations O(D^-1/2), mean correction O(1/D)). Its spread comes from the
 # same recursion, first order in the Gram matrix's sampling fluctuations (`sphere_walk_null`).
 
-def filter_gram(filt: tuple[float, float, float], start: int, stop: int) -> np.ndarray:
+def filter_gram(filt: Filter, start: int, stop: int) -> np.ndarray:
     """Correlations of the inputs the transform sees at steps start..stop-1 (step 0: the filter's first,
-    its state starting at zero), for the filter h_0 = a, h_j = c r^j truncated at the first gradient: step
-    k's input is sum_{j <= k} h_j g_{k-j}, so for i < k = i + d, with s_i = r^2 (1 - r^(2i)) / (1 - r^2),
-    <in_i, in_k> = c r^d (a + c s_i) and |in_i|^2 = a^2 + c^2 s_i. Stationary limit: kappa r^d
-    (`lag_correlation`)."""
-    a, c, r = filt
-    i = np.arange(start, stop, dtype=float)
-    if r == 0 or c == 0:
-        return np.eye(len(i))
-    s = r * r * (1 - r ** (2 * i)) / (1 - r * r)
-    norm = a * a + c * c * s
+    its state starting at zero), for the filter truncated at the first gradient: step k's input is
+    sum_{j <= k} h_j g_{k-j}, so for i <= k = i + d, <in_i, in_k> = sum_{m <= i} h_m h_{m+d}
+    (`Filter.truncated_cross`). Stationary limit: the filter's autocorrelation."""
+    i = np.arange(start, stop)
     lo = np.minimum.outer(i, i)
     d = np.abs(np.subtract.outer(i, i))
-    cross = c * r ** d * (a + c * r * r * (1 - r ** (2 * lo)) / (1 - r * r))
-    gram = np.where(d > 0, cross, np.diag(norm))
-    return gram / np.sqrt(np.outer(norm, norm))
+    norm = filt.truncated_cross(i, 0)
+    return filt.truncated_cross(lo, d) / np.sqrt(np.outer(norm, norm))
 
 
-def step_gram(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.ndarray], start: int,
+def step_gram(filt: Filter, f: Callable[[np.ndarray], np.ndarray], start: int,
               stop: int) -> np.ndarray:
     """E<u_i, u_k> for the unit steps taken on pure noise at steps start..stop-1: the transform's
     correlation map f (`correlation_map`) applied to its inputs' correlations (`filter_gram`). A map with a ``gram``
@@ -163,13 +153,15 @@ def step_gram(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.nda
     return gram
 
 
-def history_start(t: int, window: int, filt: tuple[float, float, float], tol: float = 1e-6) -> int:
+def history_start(t: int, window: int, filt: Filter, tol: float = 1e-6) -> int:
     """The first step the exact null at step t needs: earlier steps correlate with the window's by less
-    than ``tol`` (lag correlation <= r^lag, since f(rho) <= rho), so the walk may restart there from a
-    point independent of the steps."""
-    r = filt[2]
-    burn = 0 if r == 0 or filt[1] == 0 else math.ceil(math.log(tol) / math.log(r))
-    return max(0, t - window - burn)
+    than ``tol`` (past the leading taps, |rho_d| <= max(1, sum |kappa_i|) r^d with r the slowest tail, and
+    f(rho) <= rho), so the walk may restart there from a point independent of the steps."""
+    rho = filt.autocorrelation()
+    r = filt.slowest
+    weight = max(1.0, sum(abs(kappa) for kappa, _ in rho.tails))
+    burn = 0 if r == 0 else math.ceil(math.log(tol / weight) / math.log(r))
+    return max(0, t - window - max(burn, len(rho.taps) - 1))
 
 
 def sphere_walk_null(gram: np.ndarray, angles, window: int, dim: int, numel: int | None = None
@@ -248,7 +240,7 @@ def sphere_walk_null(gram: np.ndarray, angles, window: int, dim: int, numel: int
 
 def confinement_schedule(r: float) -> tuple[int, int]:
     """(window, check_every) of the confinement test for momentum filters whose slowest tail ratio is ``r``
-    (`lag_correlation`); the first window starts at step ``check_every``, so the first check is at
+    (`Filter.slowest`); the first window starts at step ``check_every``, so the first check is at
     ``window + check_every``. Derived from the walk, not chosen:
 
     * The statistic is the moved angle^2 over its exact null (`window_null`), whose sd is a few 1e-3 here
@@ -299,7 +291,7 @@ def confinement_floor(weights, sensitivities, map_errors) -> float:
     return sum(w * s * e for w, s, e in zip(weights, sensitivities, map_errors)) / total
 
 
-def window_null(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.ndarray], angles, window: int,
+def window_null(filt: Filter, f: Callable[[np.ndarray], np.ndarray], angles, window: int,
                 dim: int, numel: int) -> tuple[float, float, float]:
     """`sphere_walk_null` for the last ``window`` of the steps taken so far, ``angles`` (one per step since
     the filter's first, the executed step angles): the steps' Gram from the momentum filter ``filt`` and

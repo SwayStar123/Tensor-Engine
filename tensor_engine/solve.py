@@ -1454,7 +1454,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
-            optimizer.noise_powers(p, geometry[name])[0] for name, p in graph.params.items() if p.trainable):
+            optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         at_init = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)

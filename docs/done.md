@@ -12,42 +12,38 @@
   when ℓ'(0) ≠ 0 (`adam_eps0_one_step_limit`). Act-generic batch Adam / NormAdam limits (no bounded act); relu on that
   seam, ℓ' ≠ 0 only at the limit outputs (`adam_relu_squared`): batch under disjoint supports
   (`adam_batch_relu_limit_disjoint`), NormAdam with a trained or gain-only gain (`norm_mlp_adam_relu_eps0_limit`).
-- **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Every Adam limit without pivot or rank hypotheses
-  (ε > 0): the executed program is compared with the frozen ideal program, which reads the limit moments and is
-  moment-free (`GenX.phiFrozen`, `Degenerate/FrozenRows.lean`): MLP, batch (any inputs, cancelling classes included),
-  NormAdam with a trained gain and ε_norm ≥ 0, attention for every S, d, T and Lipschitz loss
-  (`adam_mlp_t_steps_limit`, `adam_batch_limit`, `norm_mlp_adam_t_steps_limit`, `norm_mlp_adam_eps0_limit`,
-  `attention_adam_limit`), and the MLP network laws. Pivot facts kept as structure: batch pivots for sign-distinct
-  inputs, the zero pivot of a cancelling class, NormAdam pivots for acts without a zero (sigmoid), the vanishing
-  step-1 attention pivot, the step-1 attention output sign. NormNet's gain is a vector with its derivative. Attention
-  step 2 for any tokens and target, one head (`attention_step2_tokens`) or H heads with a trained embedding
-  (`heads_step2_tokens`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
-  inputs (signed dedup). Muon limits on the same frozen route: no pivot or input condition (ε0 > 0 or τ*_w > 0), batch
-  and B = 1 trained averages (`muon_batch_limit`, `muon_mlp_trained_averages`). Attention Adam row averages and iid
-  network law (`attention_adam_avg_limit`, `attention_adam_network_law`). Piecewise programs: rank stability from
-  `KinksOK` alone (`netsor_piecewise_rank_stable`), so batch ReLU SGD needs no `NonDegenerateG` and gets trained
-  averages (`batch_relu_mlp_t_steps`, `batch_relu_trained_averages`, and under the network law); witness of a zero
-  pivot that only `KinksOK` rank stability covers (`rankStableG_pw_ae`). The five Adam closeness inductions (MLP,
-  batch, NormAdam, attention, ReLU) are instances of one generic theorem (`GenX.rows_close`,
-  `Degenerate/FrozenClose.lean`). iid network laws for every MLP program on one transport (`netLawD_tendsto`); Monte
-  Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
-- **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
-  routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
-  the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
-  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
+- **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
+  only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
+  strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
+  (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
+  E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
+  the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
+  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.
+- **Open rule findings, P2.13-15 (2026-10-29, task 21).** Gain / lerp grown terms confirmed; sharp attention, dependent
+  contract values, the norm's radial share and concat's training backward narrowed to stated conditions
+  (`SPREAD_ATTENTION`, `INPUT_PROPORTIONAL_UPDATE`); the concat builder refuses an off-order joined dim; positions grown
+  with the batch double count (`PER_TOKEN_POSITIONS`); `validate` / `step_constants` step on the mean loss. Evidence:
+  `tests/test_rule_findings.py`.
+- **More optimizers in the calculus (2026-10-29, task 24).** Adafactor, Adam-mini, LAMB, LARS, NorMuon, AdaMuon,
+  AdEMAMix and MARS as general rules over `calculus.Wrapper` (`SecondMoment`, `Clipped`, `relative.Relative`,
+  `PostSecondMoment`, `SignOrthogonal`, `linear_filter.Filter`): executed, conformance-checked, derive-and-execute
+  checked on two zoo models, recorded against their papers (`tests/references.py`).
+- **Tensor Programs Master Theorem items (2026-10-25/29, task 12).** Adam (ε > 0) and Muon (ε0 > 0, or τ*_w > 0, which
+  at ε0 = 0 is proved only under the `muon_mlp_t_steps_pivots` / `muon_batch_pivots` hypotheses) limits need no pivot,
+  rank or input hypothesis (ReLU excepted: `NonDegenerateG` and no-atom): the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
+  `GenX.rows_close`) for the MLP, batches, NormAdam and multi-position attention; batch ReLU SGD limits need no pivot
+  hypothesis beyond `KinksOK` (frozen route: `netsor_piecewise_rank_stable` for the frozen program,
+  `netsor_piecewise_master_frozen`; conditional on `KinksOK`, discharged by task 32).
+- **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
+  per-step and cumulative moving-event iffs and executed-run limits (SiLU, GELU, tanh, sigmoid; executed runs of SiLU / GELU need β₂ > 0; ReLU under bounded ℓ' and small η/ε; relu6 /
+  hardsigmoid on the limit row only; relu6 per-step counterexample). Gain lr rests on attained step magnitude, stated for every damped update unless the
+  transform's own assumption entails it (Muon's certified input capture, where the step keeps the Newton-Schulz row
+  space).
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
-  through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
-  with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
-  masks, rotary angles) are fixed tables; hand-written RMS norms and registry activation formulas canonicalise to the
-  identical op; activation options select registry entries (`gelu_tanh`; unknown options reject instead of silently
-  tracing the default); empty concat operands drop (KV cache); copies among features (`repeat_kv`); batch x position
-  flattening for row-wise maps (GPT-2's Conv1D via addmm); Dynamo-inlined Conv2d refolds to its module; one-element
-  buffers are scalar constants; integer-input feature maps (timestep embeddings) enter as stated dense inputs;
-  GroupNorm is a norm over a grouped `Reduction` (each channel group and the positions). The check
-  computes through explicit float casts in float64. Fixed: Dynamo `sym_size` reads were untracked runtime extents,
-  Dynamo value names collided with renamed inputs, a class token's concat extent read the patch count, a feature concat
-  of conv-layout tensors joined along the wrong axis, and a reshape after a pending transpose read the untransposed
-  tensor.
+  through Dynamo; the corpus derives 11 of 16 models (was 1 of 5) and rejects the rest with exact reasons. New
+  canonicalisations: fixed tables, RMS-norm and activation formulas, KV-cache concats, `repeat_kv`, Conv1D / Conv2d,
+  GroupNorm; the check computes in float64. Fixed: untracked `sym_size` reads, name collisions, concat extents.
 - **Paper references sourced (2026-10-25).** All 205 `PAPER_CLAIM_RECORDS` fields parse from literal TeX (prose
   depth-coherence claims as checked quotes); `UNSOURCED_PAPER_CLAIMS` is gone. New records: spectral parametrization,
   Moonlight's and Jordan's Muon, Modula, nGPT. New notes: Lion, Adafactor, Shampoo, Hyper-Connections, mHC.
@@ -574,8 +570,6 @@
   earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
 
 - **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps; the TP limit rejects every sphere mode explicitly.
-
-- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
 
 - **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
   unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero

@@ -1,8 +1,7 @@
 """Area NetLaw (tensor_engine/claims/net_law.py): the limit theorems under the iid network law.
 
-The Lean runs that the network-law claims start from iid N(0, 1) weights (`AdamMlp.run` from `networkState`,
-`Muon.muRun`) are transcribed here step by step and checked against the shipped `EngineOptimizer` from iid weights:
-the claims are about the optimizer users run, not only about the program's arrays.
+Only the Adam MLP (`AdamMlp.run` from `networkState`) and the Muon MLP (`Muon.muRun`) transcriptions are compared
+with the shipped `EngineOptimizer` from iid N(0, 1) weights; the other network-law claims are not checked against it.
 """
 import math
 
@@ -11,10 +10,12 @@ import torch
 from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_NET_AVG_ALL_DEGREES, ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW,
                                   ATTENTION_ADAM_NETWORK_LAW,
                                   ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_LIMIT_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW,
-                                  ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
+                                  ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
                                   BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
                                   BATCH_RELU_NETWORK_LAW_FRESH, BATCH_RELU_NETWORK_LAW_ONE_STEP, MUON_BATCH_NETWORK_LAW,
-                                  MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
+                                  MUON_EPS0_NETWORK_LAW, MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_MLP_T_STEPS_NETWORK_LAW,
+                                  NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+                                  NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW, NORM_MLP_ADAM_RELU_NETWORK_LAW,
                                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
                                   NORM_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_TANH_NETWORK_LAW)
 from tensor_engine.torch_optim import EngineOptimizer
@@ -42,21 +43,23 @@ def _iid(n, seed):
     return [torch.randn(*s, generator=gen, dtype=D) for s in ((n, 2), (n, n), (n,))]
 
 
-def test_claims_registered():
+def test_network_law_claims_state_the_iid_network_law():
+    """Every claim of the area is stated under the iid network law (`netLawD`, `attnLawD`), not the program-array law,
+    except the plumbing claim about the unused input column, which states no limit."""
     two_column = (ADAM_MLP_T_STEPS_NETWORK_LAW, MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, NORM_MLP_T_STEPS_NETWORK_LAW,
-                  NORM_MLP_TANH_NETWORK_LAW)
+                  NORM_MLP_TANH_NETWORK_LAW, NETSOR_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+                  ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW, NORM_MLP_ADAM_RELU_NETWORK_LAW, NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW,
+                  MUON_EPS0_NETWORK_LAW)
     d_column = (BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_NETWORK_LAW_FRESH,
                 BATCH_RELU_NETWORK_LAW_ONE_STEP, ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW,
                 ADAM_BATCH_RELU_LIMIT_NETWORK_LAW, MUON_BATCH_NETWORK_LAW)
-    for claim in two_column + d_column:
-        assert claim in AREAS["NetLaw"].CLAIMS
+    assert {*two_column, *d_column, ATTENTION_ADAM_NETWORK_LAW, ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN} == set(
+        AREAS["NetLaw"].CLAIMS)
     for claim in two_column:
         assert "Programs.GenX.netLawD 2 n" in claim.lean_identity
     for claim in d_column:
         assert "Programs.GenX.netLawD" in claim.lean_identity and "Programs.matsLaw" not in claim.lean_identity
-    assert ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW in AREAS["NetLaw"].CLAIMS
-    assert ATTENTION_ADAM_NETWORK_LAW in AREAS["NetLaw"].CLAIMS
     assert "Programs.GenX.attnLawD" in ATTENTION_ADAM_NETWORK_LAW.lean_identity
     assert "Programs.matsLaw" not in ATTENTION_ADAM_NETWORK_LAW.lean_identity
 

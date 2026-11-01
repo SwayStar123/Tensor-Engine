@@ -127,7 +127,8 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   (size_i − total)/2, two-sided up to the number of parts (`concat_forward`, routes `rules._concat` for forward and
   delta; round 2: was the max over the parts, which over-estimates a small part at a large scale). Backward: each
   part gets its slice of g, read as g (`reshape_forward`'s slice; g's entries alike over the parts, as at init), and in
-  training also g + x_i − x_cat (a downstream grown weight's part of g ∝ cat(xs)); total = the largest part's size
+  training also g + x_i − x_cat (a downstream grown weight's part of g ∝ cat(xs); stated `INPUT_PROPORTIONAL_UPDATE`:
+  a column-normalised consumer leaves the slices alike, findings 2026-10-29); total = the largest part's size
 - [x] gain / lerp deltas: the exact product identities with the second-order terms (`gain_delta`: [σ+dx, μ+x, grown+dx];
   `lerp_delta`: + grown+db, grown+da, with a proved 7-term mean-square bound; round 2: the rules had only the
   first-order terms). Changes the learned logit scale's step from n^1/2 to 1 in `deep_transformer(logit_scale=True)`
@@ -141,7 +142,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] norm backward (rms and l2): `Ops.rmsnormVjp` / `l2normVjp` are the VJP (HasDerivAt); exact
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
-  radial gradient)
+  radial gradient; in exponent only when a consumer reads the output's magnitude, findings 2026-10-29)
 - [x] contract backward: `Ops.contractBackA/B` (VJP, `contract_vjp`): da_q = Σ_k dS_qk b_k over the keys,
   db_k over the queries; E[da²] = factor²((Σ dS μ)² + (Σ dS²) s²) ≤ … (Cauchy–Schwarz; coherent T², independent
   T) (`contract_backward_keys`, `contract_backward_queries`); readings are upper bounds attained when aligned
@@ -149,7 +150,8 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   at constant scores dS = (dP − mean dP)/(q+1), Σ dS² ≤ Σ dP²/K² (`softmax_derivative`). Round 3, any scores:
   Σ dS² = Σ P_k²(v_k − D)² exactly, ≤ ¼ Σ v²; worst-case gain Θ(p_max(1 − p_max)) (upper bound and attaining v);
   random v: gain² ~ 1/(K K_eff). So the rule's −keys reading holds for spread rows (p_max = O(1/K)) and saturated rows,
-  but under-estimates by up to (1 − μ) keys when p_max = K^−μ, 0 ≤ μ < 1: it assumes spread attention (engine finding 1)
+  but under-estimates by up to (1 − μ) keys when p_max = K^−μ, 0 ≤ μ < 1: it assumes spread attention (engine finding 1);
+  through attend the W_q / W_k lrs still hold (findings 2026-10-29)
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
@@ -244,8 +246,11 @@ Statement review (what each says; what it does not):
 - [x] Momentum ledger (`momentum_ledger`) and weighted Kantorovich (`depth_cone`)
 - Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
   The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
-  `momentum_ledger` is about an abstract normed space and projection; its part (1) is an algebraic identity, and with
-  eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; connecting the executed update to the
+  `momentum_ledger` is about an abstract normed space and projection, for any taps-plus-geometric-tails filter from a
+  zero state (its closed-form constant is sum_k k |h_k| when the tails share a sign past the taps, an upper bound
+  otherwise), plus a first-step term e_T G_0 (MARS's uncorrected step: e's closed form); the leak premise, the
+  unit-DC-gain normalisation and F are the engine's stated premise, and with eps > 0 the executed and stated
+  normalisations differ. `depth_cone` is a pure inequality; connecting the executed update to the
   residual tangent, its sign and support, and its PSD-kernel conditioning remain stated. Rule B's centred-gradient
   identity and bound are also stated, not derived. The engine prints the frame and descent constants in its
   certificates; no coefficient depends on them. Open: these witnesses and a population frame gap from the graph.
@@ -392,10 +397,9 @@ Not done:
 
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
-- [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all three
-  channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds
-  (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims' coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
-  by the `rulecheck` exe
+- [x] Executable Lean model of the rules (`Rules/Model.lean` and its modules: forward, delta in all three channels,
+  backward, param_activation; 37 of 40 kinds, not `feature_reduce`, `unfold`, `zero`), with claim coefficients
+  generated by `tests/gen_rulecheck_claims.py` (one module per claim), evaluated by the `rulecheck` exe
 - [x] One source for 22 of 40 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python): their rules are rule-language data (`tensor_engine/rulelang`,
   `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
@@ -796,10 +800,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   of the MLP holds at every degree with act, act', ℓ' Lipschitz only, ℓ'(f*) = 0 included
   (`netsor_mlp_sgd_step_all_degrees`; T ≥ 2 steps: open, see below)
 - [ ] Open: `MomBdd` for a zero-limit-pivot use with a nonzero empirical pivot that a later opposite use reads (todo
-  item 4); TailUI (parked; L4 — stability below)
-  for degree ≥ 2 tests of Adam's h2_t without pivots (round 4, `stable_degree`); the initial-weight law in network form
-  is done for every MLP program (`*_network_law`); B = 1 Muon transfers the output only (batch Muon trained
-  averages: `muon_batch_trained_averages`); almost-sure convergence; non-Gaussian weights.
+  item 4); TailUI (parked; L4 — stability below) for degree ≥ 2 tests of Adam's h2_t without pivots (round 4,
+  `stable_degree`); the initial-weight law in network form is done for every MLP program (`*_network_law`); only B = 1
+  ReLU SGD transfers the output alone (`netsor_relu_mlp_t_steps_network_law`; batch ReLU SGD, Muon and the rest state
+  trained averages too); almost-sure convergence; non-Gaussian weights.
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
@@ -813,8 +817,17 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`training_batch_sgd_limit`) and T Adam steps (the shipped `calculus.Elementwise.execute` with EMA moments and bias correction,
   `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
   (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
-  rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below). Adam / Muon / relu on an n×n hidden matrix
-  over T steps: the sections below
+  rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below).
+  Every later Adam step, `B = 1`, any `d`: the row moves on a positive-measure set iff the gradient history allows it
+  (`adam_moving_event_iff`) and the executed run's per-step movement has a positive limit iff the same holds for θ*
+  (`*_adam_feature_moves`, `Training/AdamMove*.lean`; β₂ > 0 for linear tails; ReLU also needs bounded ℓ' and η/ε below
+  the `lipSeq` threshold; relu6 / hardsigmoid on the limit row only), and cumulatively iff some earlier gradient
+  is nonzero (`adam_cumulative_moving_event_iff`); bounded activations (`adam_moving_event_iff_slow`; cumulatively with an
+  exponential tail, `adam_cumulative_moving_event_iff_exp`); clamped activations cumulatively
+  (`adam_cumulative_moving_event_iff_flat`, `_flat_left` for ReLU at any β₂; the per-step iff fails,
+  `relu6_adam_moving_event_counterexample`, and for ReLU at β₂ = 0 < β₁,
+  `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs
+  no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden matrix over T steps: the sections below
 
 ## L4 — stability (`claims/stability.py`)
 - [x] Gaussian operator norm: an n×n iid N(0, 1) matrix has ‖W/√n‖ ≤ 8 except with probability ≤ (81e^−8)^n at every n
@@ -1007,7 +1020,8 @@ network form is restated for every MLP instance, batch programs included (`*_net
   every input is nonzero (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law); a zero input with T ≥ 1
   breaks the syntactic hypothesis. Witnesses: B = 1 at every T, B = 2 at T = 1 and B = 2 with orthogonal inputs at T = 2,
   where freshness is new (`wit2Cfg`, `batch_relu_fresh_witness`). Open: non-orthogonal B ≥ 2 with T ≥ 2 (first gap
-  `zG_update_later`, proposed), and T ≥ 2 without freshness (cancelling histories). The step is torch's relu'(0) = 0
+  `zG_update_later`, proposed), and T ≥ 2 without freshness (cancelling histories). Tests check the limit kink mass
+  shrinks like δ at a generic and a repeated batch. The step is torch's relu'(0) = 0
 - [x] RMSNorm / L2 norm (`claims/norm_limit.py`): pre-norm MLP x ↦ ⟨v, act(W x1/√n)⟩/n, x1 = γ a/sqrt(ms(a) + ε)
   (executed `Ops.rmsnormGain`, fixed scalar γ), T μP SGD steps: exact executed program and gradients through the norm
   (`norm_mlp_t_steps_executed`, `norm_mlp_gradient_is_derivative`), limit with no pivots (`norm_mlp_t_steps_limit`);
@@ -1049,7 +1063,7 @@ network form is restated for every MLP instance, batch programs included (`*_net
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
   late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: outputs, scores, attention weights and
-  attendBackP converge for every S, d, T, tokens and Lipschitz loss under `Prog.Reg` alone (`attention_adam_limit`, T2
+  attendBackP converge for every S, d, T, tokens and loss with Lipschitz ℓ' under `Prog.Reg` alone (`attention_adam_limit`, T2
   below); the step-1 output has the sign of −η⟨x_0, k_0⟩ (`attention_adam_step1_output_sign`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
   trained embedding at step 2: `heads_step2_tokens`
 
@@ -1203,7 +1217,7 @@ T2 (attention):
   bounded and Lipschitz for positive epsilon. Task 12: the outer-event GenX program and its execution induction
   (`attention_adam_t_steps_executed`, engine μP Adam rates), consistent outer functions (`attention_adam_outer_consistent`),
   and the limit of outputs, scores, attention weights and attendBackP for every S, d, T, tokens (dependent included)
-  and Lipschitz loss under `Prog.Reg` only (`attention_adam_limit`): the executed program is compared with the frozen
+  and loss with Lipschitz ℓ' under `Prog.Reg` only (`attention_adam_limit`): the executed program is compared with the frozen
   ideal program (inputs read the limit moments `Prog.mStar`), moment-free and so with no rank hypothesis
   (`Prog.good_all`). The moment-reading ideal program is not rank stable for S ≥ 2: a step-1 W_O pivot is 0 in the
   limit (`attention_adam_step1_pivot_vanishes`). Sign law: η⟨x_0, k_0⟩ f*_10 < 0, witnessed at every S
@@ -1283,7 +1297,8 @@ Recorded in `docs/findings.md`; each traceable to the claim or test that found i
 ## Engine findings (round 3)
 Recorded in `docs/findings.md`; listed here so each is traceable to the claim that found it.
 1. The softmax backward / delta reading (−keys) assumes spread attention (K_eff ~ K); it under-estimates for
-   intermediate p_max (`softmax_derivative`; findings 2026-10-02, now a stated assumption of the primitive).
+   intermediate p_max (`softmax_derivative`; findings 2026-10-02, now a stated assumption of the primitive); the score
+   lrs hold (findings 2026-10-29).
 2. Orthogonal assumes unit singular values; the fixed 5 Newton–Schulz steps give −rank/2 as r → ∞ (irrelevant up to
    ~1.3e5 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
 3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one

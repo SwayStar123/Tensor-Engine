@@ -1,4 +1,4 @@
-/- The infinite-width limit of T executed μP Adam steps of softmax attention, for every S, T and every Lipschitz loss.
+/- The infinite-width limit of T executed μP Adam steps of softmax attention (every S, T, loss with Lipschitz ℓ').
 
    The executed program is compared with the frozen ideal program (`idX`: its inputs read the limit moments m*), which
    is moment-free, so the master theorem holds for it with no rank hypothesis (`ideal_rows_lln`), with the limit rows
