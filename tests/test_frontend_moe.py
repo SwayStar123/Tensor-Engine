@@ -12,7 +12,8 @@ from torch import nn
 
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine import topk_dispatch
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.reshape import Reshape
 
@@ -53,6 +54,8 @@ class _MoE(nn.Module):
         if self.variant == "biased":           # select on biased scores, weigh by the unbiased ones
             members = torch.topk(scores + self.bias, self.k, dim=-1).indices
             weights = scores.gather(-1, members)
+        elif self.variant == "keyword_topk":
+            weights, members = torch.topk(input=scores, k=self.k, dim=-1)
         else:
             weights, members = torch.topk(scores, self.k, dim=-1)
         if self.normalize:
@@ -303,6 +306,14 @@ def test_dispatch_written_with_keyword_arguments_traces():
     assert routed.attrs["base_scale"] == 0.5 and routed.attrs["top_dim"].base_size == 2
     assert [op.param.name for op in traced.graph.ops if op.kind == "grouped"] == ["up", "down"]
     assert any(op.kind == "norm" for op in traced.graph.ops)
+
+
+@pytest.mark.parametrize("dispatch", ["batched", "scattered"])
+def test_selection_written_with_keyword_arguments_traces(dispatch):
+    """``torch.topk(input=scores, k=2)``: the selected tensor is read by keyword like any other argument."""
+    traced = _trace(dispatch=dispatch, variant="keyword_topk")
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["top_dim"].base_size == 2
 
 
 def test_routing_weights_divided_by_zero_reject():

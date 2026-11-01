@@ -4,7 +4,8 @@ import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
 from tensor_engine.exponents import mono_max
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph

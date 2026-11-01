@@ -13,7 +13,8 @@ from torch import nn
 
 from tensor_engine import Mono
 from tensor_engine.assumptions import LOADED_SAMPLING_SDS
-from tensor_engine.frontend import FrontendError, _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
@@ -1112,7 +1113,8 @@ def test_added_buffer_growing_along_positions_rejects():
                                      lambda width: torch.ones(width) / width], ids=["growing", "shrinking"])
 @pytest.mark.parametrize("use_export", [False, True])
 def test_added_buffer_whose_rms_changes_with_the_width_rejects(entries, use_export):
-    """The loaded table's entries are stated Theta(1): its RMS is compared between the builds, in either direction."""
+    """The loaded table's entries are stated Theta(1): its RMS is compared between the builds, in either direction (at
+    widths whose sampling noise, 3 / sqrt(n) of the log RMS, is below the drift)."""
     class Entries(_Block):
         def __init__(self, width):
             super().__init__(width, lambda self, y: y + self.table)
@@ -1120,19 +1122,18 @@ def test_added_buffer_whose_rms_changes_with_the_width_rejects(entries, use_expo
 
     with pytest.raises(FrontendError, match="the growing buffer 'table' has RMS .* that changes with width; its "
                                             "entries are stated Θ\\(1\\)"):
-        trace(Entries, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+        trace(Entries, TOKENS, (128, 256), {"x": "BTF"}, use_export=use_export)
 
 
 def _two_value_table(width, rms_ratio):
-    """Alternating 1 and 2 (kurtosis 1.36) scaled so the 16-wide build's RMS is ``rms_ratio`` times the 8-wide's."""
+    """Alternating 1 and 2 scaled so the 16-wide build's RMS is ``rms_ratio`` times the 8-wide's."""
     return torch.tensor([1.0, 2.0] * (width // 2)) * (rms_ratio if width == 16 else 1.0)
 
 
 def _sampling_band():
-    """Three sampling standard deviations of the log RMS ratio of the two builds' two-value tables
-    (`LOADED_SAMPLING_SDS`; relative sd sqrt(kappa - 1) / (2 sqrt(n)) per build)."""
-    kappa = 8.5 / 2.5 ** 2
-    return LOADED_SAMPLING_SDS * math.sqrt((kappa - 1) / 4 * (1 / 8 + 1 / 16))
+    """Three sampling standard deviations of the log RMS ratio of 8 and 16 entries (`LOADED_SAMPLING_SDS`; relative
+    sd 1 / sqrt(2 n) per build, Gaussian entries as `LOADED_TABLE_ENTRIES` states)."""
+    return LOADED_SAMPLING_SDS * math.sqrt(1 / 16 + 1 / 32)
 
 
 @pytest.mark.parametrize("side, within", [(1, True), (1, False), (-1, True), (-1, False)])
@@ -1151,6 +1152,23 @@ def test_added_buffer_rms_drift_is_accepted_inside_its_sampling_noise_only(side,
     else:
         with pytest.raises(FrontendError, match="the growing buffer 'table' has RMS .* that changes with width"):
             trace(Entries, TOKENS, (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("entries, accepted", [
+    (lambda width: torch.full((width,), 0.1), True),            # equal RMS up to rounding: inside any band
+    (lambda width: F.one_hot(torch.tensor(3), width).float(), False),    # RMS ~ width^-1/2, kurtosis n: not hidden by it
+], ids=["constant", "one-hot"])
+def test_added_constant_and_sparse_buffers_are_judged_against_the_stated_gaussian_noise(entries, accepted):
+    class Entries(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y + self.table)
+            self.register_buffer("table", entries(width))
+
+    if accepted:
+        assert trace(Entries, TOKENS, (128, 256), {"x": "BTF"})
+    else:
+        with pytest.raises(FrontendError, match="the growing buffer 'table' has RMS .* that changes with width"):
+            trace(Entries, TOKENS, (128, 256), {"x": "BTF"})
 
 
 @pytest.mark.parametrize("use_export", [False, True])
@@ -1177,8 +1195,8 @@ def test_eval_batch_norm_whose_running_variance_grows_with_the_width_rejects():
             return self.norm(x)
 
     def traced(variance):
-        return trace(lambda width: Norm(width, variance), lambda m: (torch.randn(4, m.norm.num_features),), (8, 16),
-                     {"x": "BF"})
+        return trace(lambda width: Norm(width, variance), lambda m: (torch.randn(4, m.norm.num_features),),
+                     (128, 256), {"x": "BF"})
 
     assert traced(lambda width: 1.0)
     with pytest.raises(FrontendError, match="norm: the running variance's inverse deviation has RMS .* changes with "

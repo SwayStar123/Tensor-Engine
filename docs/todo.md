@@ -743,8 +743,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          min(t+1, K) rows; irregular fixed masks and finite additive biases lack a visible-count / score rule; masks
          with MultiheadAttention appended key / value positions need rectangular semantics; eager attention's additive
          lowest-value masks reject (T5 eager's decoder);
-       - key restrictions: an op that declares neither `keeps_hidden` nor `reveals_hidden` refuses a restriction where
-         it is read; masked logits are not carried through gain, mul, dropout or a negative scale;
+       - key restrictions: an op without a `hidden_after` rule refuses a restriction where it is read; masked
+         logits are not carried through gain, mul, dropout or a negative scale;
        - `score_bias` (T5): per-row pair counts hold at the traced length only (far buckets collect Θ(T) to Θ(T²)
          pairs: a growing position axis rejects until the row-exposure law is stated); its first-step constants, TP
          limit and Lipschitz bound are open;
@@ -759,8 +759,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        - Θ(1) guards of width-dependent tables: an input feature map is compared on one draw of its data and accepted
          where `exponents` reads exponent 0 (|e| < 1/32; a random per-build table such as `sin(t * B)`, or a sin-only
          map whose RMS only converges, can reject); a loaded buffer's RMS ratio is accepted within
-         `LOADED_SAMPLING_SDS` sampling sds of its entries (kurtosis-based; about width^0.4 at 100 Gaussian entries),
-         so two builds cannot refuse a smaller drift; neither law is derivable from two builds;
+         `LOADED_SAMPLING_SDS` sampling sds of Gaussian entries (about width^0.4 at 100 entries; a one-hot or other
+         sparse table is refused only above ~60 entries), so two builds cannot refuse a smaller drift; neither law is
+         derivable from two builds;
        - rope: the frequency-vector form has no Lean executable op or differential case (`Ops.rope` takes a base);
          frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
        - `lint` liveness cannot execute the GPT-2, Whisper, ViT and UNet traces, nor a graph loading module buffers

@@ -276,7 +276,8 @@ class Route(Primitive):
         return (route,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         configurations = builder.literal(node, 6, "configuration")
         if any(configuration is not None for configuration in configurations):
             names = sorted({type(configuration).__name__ for configuration in configurations

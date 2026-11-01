@@ -26,7 +26,7 @@ from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import ZERO, Primitive
+from .base import KEPT, ZERO, Primitive
 from .dependence import pointwise
 
 PER = ("coordinate", "example")
@@ -102,8 +102,8 @@ class Dropout(Primitive):
     def homogeneous(self, op):
         return (0,)  # m x / q
 
-    def keeps_hidden(self, op, hidden):
-        return hidden == ZERO               # a kept or dropped zero weight stays 0; -inf times 0 is NaN
+    def hidden_after(self, op, hidden):
+        return KEPT if hidden == ZERO else None     # a kept or dropped zero weight stays 0; -inf times 0 is NaN
 
     def carried(self, op):
         return op.inputs
@@ -238,7 +238,7 @@ class Dropout(Primitive):
         per-example one (drop-path: stochastic depth); a mask shared by the whole batch (torchvision's mode "batch") and
         a drop-path without the 1 / q rescaling are not inverted dropout and are refused."""
         import torch.nn.functional as F
-        from ..frontend import FrontendError
+        from ..errors import FrontendError
 
         def arg(index, key, default=None):
             return builder.literal(node, index, key, default)
@@ -265,7 +265,7 @@ class Dropout(Primitive):
         first (the op is named ``name``, default the node's). Identity when no build drops."""
         from dataclasses import replace
 
-        from ..frontend import FrontendError
+        from ..errors import FrontendError
         if len(set(training)) != 1:
             raise FrontendError(f"{node.name}: the training flag differs between builds")
         if not training[0] or all(p == 0 for p in rates):

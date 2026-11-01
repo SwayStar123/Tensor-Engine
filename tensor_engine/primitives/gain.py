@@ -5,7 +5,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import POSITION, ZERO, Primitive, mapped_parameter, passes
+from .base import KEPT, POSITION, ZERO, Primitive, mapped_parameter, passes
 from .dependence import param_copies, pointwise
 
 
@@ -64,8 +64,8 @@ class Gain(Primitive):
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
 
-    def keeps_hidden(self, op, hidden):
-        return hidden == ZERO               # 0 g = 0 for a finite gain; -inf g has g's (either) sign
+    def hidden_after(self, op, hidden):
+        return KEPT if hidden == ZERO else None     # 0 g = 0 for a finite gain; -inf g has g's (either) sign
 
     def carried(self, op):
         return op.inputs

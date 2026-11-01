@@ -13,7 +13,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
+from .base import KEPT, POSITION, Primitive, UnsupportedFirstStepError, passes
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -131,8 +131,9 @@ class Reshape(Gather, Primitive):
     def coordinate_scale_input(self, op, dims):
         return 0 if not op.attrs else None
 
-    def keeps_hidden(self, op, hidden):
-        return True                         # moves feature entries only: each (query, key) keeps its entries
+    def hidden_after(self, op, hidden):
+        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries
+        return None if {"position_index", "physical_index"} & set(op.attrs) else KEPT
 
     def carried(self, op):
         return op.inputs

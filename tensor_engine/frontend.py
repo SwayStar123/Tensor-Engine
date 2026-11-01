@@ -1474,13 +1474,9 @@ def _exponent_reading(change: float, ratio: float) -> Fraction:
 
 
 def _rms_spread(table: torch.Tensor) -> tuple[float, float]:
-    """A table's RMS and its relative standard deviation over a fresh draw of its n entries: sqrt(kappa - 1) / (2
-    sqrt(n)) for kurtosis kappa (the delta method on the mean of x^2, so 1 / sqrt(2n) for a Gaussian)."""
-    x = table.detach().double().reshape(-1)
-    second, fourth = x.square().mean(), x.pow(4).mean()
-    if not second:
-        return 0.0, 0.0
-    return float(second.sqrt()), float((fourth / second ** 2 - 1).clamp(min=0).sqrt() / (2 * math.sqrt(x.numel())))
+    """A table's RMS and the relative standard deviation 1 / sqrt(2 n) of the RMS of n Gaussian entries drawn again
+    (kurtosis 3, stated in `LOADED_TABLE_ENTRIES`: not the sample's, which a sparse table would inflate to n)."""
+    return float(table.detach().double().square().mean().sqrt()), 1 / math.sqrt(2 * table.numel())
 
 
 def _apply(node, args, kwargs, modules=None):
@@ -3140,8 +3136,9 @@ class _Builder:
 
     def sampling_drift(self, tables: list[torch.Tensor]) -> tuple[str | None, list[float]]:
         """The first axis along which a table's RMS in the next build vanishes or differs from the base build's by
-        more than `LOADED_SAMPLING_SDS` standard deviations of the two draws' sampling noise (`_rms_spread`), and the
-        RMS in each build. For tables each build draws for itself, which two builds cannot resolve beyond that noise."""
+        more than `LOADED_SAMPLING_SDS` standard deviations of the two builds' sampling noise (`_rms_spread`), and the
+        RMS in each build. For tables each build draws for itself, which two builds cannot resolve beyond that noise
+        (a constant table is exactly equal, inside any band)."""
         stats = [_rms_spread(table) for table in tables]
         rms = [value for value, _ in stats]
         if not any(rms):

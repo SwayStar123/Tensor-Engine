@@ -8,7 +8,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, K, X, claim, present
-from .base import MASKED, POSITION, Primitive, every_entry, loaded_table_stated, passes
+from .base import KEPT, MASKED, POSITION, Primitive, every_entry, loaded_table_stated, passes
 from .dependence import pointwise
 
 
@@ -51,12 +51,13 @@ class Scale(Primitive):
     def keeps_entries(self, op):
         return True
 
-    def keeps_hidden(self, op, hidden):
+    def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or
         # zero one makes +inf or NaN); a buffer's entries are not recorded
         test = (lambda c: c > 0) if hidden == MASKED else math.isfinite
-        return ("buffer" not in op.attrs and test(op.attrs.get("base_factor", 1.0))
-                and every_entry(op.attrs.get("table_value", 1.0), test))
+        keeps = ("buffer" not in op.attrs and test(op.attrs.get("base_factor", 1.0))
+                 and every_entry(op.attrs.get("table_value", 1.0), test))
+        return KEPT if keeps else None
 
     def homogeneous(self, op):
         return (0,)

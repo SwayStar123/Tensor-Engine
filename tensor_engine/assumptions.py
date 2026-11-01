@@ -276,14 +276,23 @@ ALIGNED_HEAD_CHANGE = Stated(
 
 LOADED_SAMPLING_SDS = 3     # the sampling standard deviations of an RMS ratio between builds taken as no drift
 
+# stated by the bias and add primitives
+SHIFTED_ZEROS = Stated(
+    "shifted zero weights",
+    "a bias, or a summand that is not itself restricted, added to attention weights that are zero outside their "
+    "visible keys is nonzero at the hidden keys, so every key counts as visible (a bias still at its zero init shifts "
+    "nothing: the count is then an upper bound)")
+
 # stated by the offset and scale primitives
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
     "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
     "entries: at the traced scales its RMS differs from the base build's by at most "
-    f"{LOADED_SAMPLING_SDS} sampling standard deviations of the two builds' own draws (relative sd sqrt(kappa - 1) / "
-    "(2 sqrt(n)) over n entries of kurtosis kappa), so a drift inside that noise is accepted (about width^0.4 "
-    "across a factor-2 step at 100 Gaussian entries per build); the offset's max(x, 1) is then exact, an upper bound if the table is "
+    f"{LOADED_SAMPLING_SDS} sampling standard deviations of the two builds' RMS over n entries, taken as "
+    "sqrt(1 / (2 n)) each (Gaussian entries, kurtosis 3: a heavier-tailed random table is refused more often, which "
+    "is the safe side; a sparse table's own kurtosis is not used, it would hide its drift), so a drift inside that "
+    "noise is accepted (about width^0.4 across a factor-2 step at 100 entries per build); the offset's max(x, 1) is "
+    "then exact, an upper bound if the table is "
     "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
     "from zero. Two builds do not determine these laws")
 

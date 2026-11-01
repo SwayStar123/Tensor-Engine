@@ -10,7 +10,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import Primitive
+from .base import KEPT, Primitive
 from .dependence import Gather
 
 
@@ -55,8 +55,8 @@ class Expand(Gather, Primitive):
                                   mean=G, noise=G), Flag("copy_common")),))
     claims = rule_set.claims()
 
-    def keeps_hidden(self, op, hidden):
-        return True                         # copies feature entries only: each (query, key) keeps its entries
+    def hidden_after(self, op, hidden):
+        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
 
     def carried(self, op):
         return op.inputs

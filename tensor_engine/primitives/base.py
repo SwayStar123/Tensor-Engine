@@ -65,7 +65,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..rulelang import semantics
-from ..assumptions import LOADED_TABLE_ENTRIES, Stated
+from ..assumptions import LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, Stated
 from ..capture import Law
 from ..exponents import ONE, Mono, mono_max
 
@@ -77,6 +77,7 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
+KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
 
 
 @dataclass(frozen=True)
@@ -411,28 +412,24 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
-    def keeps_hidden(self, op: Op, hidden: str) -> bool:
-        """Whether a restricted input's entries held at ``hidden`` stay so held and the others stay off it, so its
-        `KeyRestriction` passes through (a multiplier of exactly 0 also zeroes visible weights: the count is then an
-        upper bound); the rules assume finite activations and parameters. An op that does not declare this loses the
-        restriction: it is underived where read."""
-        return False
-
-    def reveals_hidden(self, op: Op, hidden: str) -> bool:
-        """Whether the op moves every entry held at ``hidden`` to a visible value (a shifted zero weight), so every key
-        is visible: the restriction is then dropped, derived."""
-        return False
+    def hidden_after(self, op: Op, hidden: str) -> str | None:
+        """What the op does to a restricted input's entries held at ``hidden``: `KEPT` (they stay so held and the
+        others stay off it, so the `KeyRestriction` passes through; a multiplier of exactly 0 also zeroes visible
+        weights, the count then an upper bound), `RELEASED` (the output no longer holds them: they moved to visible
+        values, or the keys were summed over) or None (not known: the restriction is underived where read). The rules
+        assume finite activations and parameters."""
+        return None
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
-        the one restricted input's through an op that keeps its hidden entries (`keeps_hidden`), dropped when the op
-        reveals them (`reveals_hidden`); an op declaring neither, or several kept restrictions: underived."""
-        found = [r for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        lost = [r for r in found if not self.keeps_hidden(op, r.hidden) and not self.reveals_hidden(op, r.hidden)]
+        the one restricted input's through an op that keeps its hidden entries, dropped when the op releases them; an
+        op that does neither (`hidden_after`), or several kept restrictions: underived."""
+        found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
+        lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
             return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
-        kept = [r for r in found if self.keeps_hidden(op, r.hidden)]
+        kept = [r for r, state in found if state == KEPT]
         if len(kept) > 1:
             return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
                                                         "restrictions: the keys it leaves visible are not derived")
@@ -672,6 +669,12 @@ def weight_std(op: Op, ctx) -> float:
 def every_entry(table, test) -> bool:
     """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
+
+
+def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+    """`Primitive.stated` of an op that shifts zero attention weights off zero (`Primitive.hidden_after` RELEASED)."""
+    shifted = any((r := visible_keys(t)) is not None and r.hidden == ZERO for t in op.inputs)
+    return (SHIFTED_ZEROS,) if shifted and visible_keys(op.output) is None else ()
 
 
 def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:

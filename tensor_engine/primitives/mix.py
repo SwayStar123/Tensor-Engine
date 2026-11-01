@@ -320,7 +320,8 @@ class Mix(Primitive):
         return (mix,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         weights, values = args[:2]
         if weights.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: mix sums over the weights' last axis, which must be a feature axis")

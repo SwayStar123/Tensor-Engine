@@ -11,7 +11,8 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import ADAM, derive, lint, parameterize
-from tensor_engine.frontend import FrontendError, runtime_mask_reason, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import runtime_mask_reason, trace
 
 
 @dataclass(frozen=True)
