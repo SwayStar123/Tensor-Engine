@@ -432,6 +432,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [HDiT on CPU along four axes: no sweep passes its gate; above the proxy the engine's optimum holds along width_outer, drifts like SP's along width_mid](findings_log.md#2026-11-01--hdit-on-cpu-along-four-axes-no-sweep-passes-its-gate-above-the-proxy-the-engines-optimum-holds-along-width_outer-drifts-like-sps-along-width_mid)
 - [HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init](findings_log.md#2026-10-31--hdit-merge--split-the-inits-couple-the-two-widths-zero-init-writes-into-a-stream-after-a-readout-were-capped-by-its-init)
 - [HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies](findings_log.md#2026-10-31--hf-llama-and-timm-vit-on-cpu-the-lr-optimum-transfers-at-width-512-the-engine-trails-tuned-sp-on-vit-even-with-matched-policies)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)

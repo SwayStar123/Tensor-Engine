@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — HDiT on CPU along four axes: no sweep passes its gate; above the proxy the engine's optimum holds along width_outer, drifts like SP's along width_mid
+
+`experiments/hdit_transfer.py`, pre-registered (`experiments/hdit_transfer_preregistration.md`), public API only,
+engine pinned at b9386fae6 (the final head derives the same rules): CIFAR-10 diffusion, 300 steps, proxy width_outer 32
+/ width_mid 64 / depths 1, nine sweeps (four axes, five pairs), SP / μP / engine, 702 runs. Optima in log2 lr; slopes
+in octaves per doubling. The proxy is noisy (engine per-seed SD 0.32 > 0.3), so every verdict is labelled.
+- **Gates:** no sweep passes plainly. lo, l and wm_lo pass (noise-limited, uninformative: SP also stays in range);
+  wo, w, wm_lm fail; wm, lm, wo_lm fail (noise-limited). w fails only on determinacy (the 64 / 128 optimum is at an
+  edge; range 0.41, slope -0.04).
+- **width_outer:** engine -7.77 / -6.26 / -6.22 / -6.34 at 16 / 32 / 64 / 128: the one-head below-proxy point carries the
+  failure; above the proxy the slope is -0.04 (seeds -0.23..-0.12) against SP -0.41 and μP +0.82 (one seed).
+- **width_mid:** engine slope above the proxy -0.60 (seeds -0.74..-0.45), SP -0.59, μP +0.17 (one seed); wm_lm -0.39.
+  The engine's init and lr equal μP's here; they differ in ε (negligible at 1e-8) and in ≥2-D decay (engine keeps
+  lr·wd fixed, μP's falls as 1/ñ). Not diagnosed.
+- **wo_lm:** engine +0.40 (seeds +0.28..+0.41), SP -0.35.
+- **Test loss at the targets**, engine at the proxy's lr vs tuned SP (3 seeds each): within the larger 3-seed range at
+  wo, wm, lo, lm, w, wo_lm, wm_lm; better beyond it at l (-0.0084) and wm_lo (-0.0068); at lm the engine is worse in
+  3/3 seeds (+0.0047, within range).
+- Below TP5's scale (one-head widths, 300 steps): read as early-training evidence, not a transfer claim.
+
 ## 2026-10-31 — HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init
 
 **Crossed fans.** merge maps fan-in fi = 4 w_outer to fan-out fo = w_mid; Adam's lr ~ 1/fi on every ray. The init

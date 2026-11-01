@@ -1,4 +1,9 @@
 # Done
+- **Task 48: HDiT with independent stage widths and depths (2026-11-01).** Merge / split: crossed fans' inits solved on
+  joint rays, and zero-init writes into a stream after a readout bounded at the start's trained scale (`solve`, three
+  review rounds; findings 2026-10-31). A four-axis CPU coordinate check (`experiments/coord_check_axes.py`), a
+  pre-registered four-axis CPU transfer (`experiments/hdit_transfer.py`, 702 runs; findings 2026-11-01) and a JUPITER
+  bundle for larger sizes (`experiments/hdit_jupiter/`, not run).
 - **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
   tested in `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API,
   widths 64-512 and depths 2-8 (386 runs), plus a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay

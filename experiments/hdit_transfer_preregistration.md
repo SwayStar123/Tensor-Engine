@@ -251,3 +251,9 @@ proxy's 53 s.
 - 2026-11-01, before any sweep run: the pin line's promise is carried out by `python -m experiments.hdit_transfer engine
   --out <results dir>`, which derives `engine.txt` at the current tree and prints, per section, "identical" or the diff
   from the pinned one, with both tree hashes; no analysis step reads it.
+- After the sweep: every run was made by the code at c2c322775 (tree 8c8a7536, the pin), 2026-11-01 06:24-19:41 UTC.
+  A container restart killed the sweep at about 07:21; it resumed at 09:04 from the saved runs, same commit (no run
+  file was partial: they are written atomically). The proxy's load factor was 1.454 (4 workers beside other jobs), so
+  both budget drops applied: μP ran seed 1 only, and SP- / μP-transfer points 1 seed. `hdit_transfer engine` at the
+  final head of `cl-hdit` (tree 42115c78): every rule section of `engine.txt` identical to the pin; the Stated list
+  differs in two entries (the grown-starts text reworded; "inits held on joint rays" added).
