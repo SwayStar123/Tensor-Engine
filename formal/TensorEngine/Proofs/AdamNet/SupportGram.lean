@@ -86,6 +86,30 @@ theorem gram_pos_of_corr (hL : L2Vec μ L) (hR : L2Vec μ R) {g : α → ℝ} (h
   rw [e]
   exact add_pos_of_nonneg_of_pos hnn hpos
 
+omit [IsProbabilityMeasure μ] in
+/-- **A Gram product dominates a diagonal of the left Gram**: if E[(Σ_p w_p R_p)²] ≥ Σ_p σ_p w_p² for every w, then
+    Σ_pq E[L_p L_q] E[R_p R_q] ≥ Σ_p σ_p E[L_p²]. -/
+theorem gram_ge_diag (hL : L2Vec μ L) (hR : L2Vec μ R) {σ : Fin P → ℝ}
+    (hgram : ∀ w : Fin P → ℝ, ∑ p, σ p * w p ^ 2 ≤ ∫ ξ, (∑ p, w p * R ξ p) ^ 2 ∂μ) :
+    ∑ p, σ p * ∫ ξ, L ξ p ^ 2 ∂μ ≤ ∑ p, ∑ q, (∫ ξ, L ξ p * L ξ q ∂μ) * ∫ ξ, R ξ p * R ξ q ∂μ := by
+  have hpt : ∀ ξ, ∑ p, σ p * L ξ p ^ 2 ≤ ∑ p, ∑ q, (∫ ξ', R ξ' p * R ξ' q ∂μ) * (L ξ p * L ξ q) := fun ξ => by
+    refine (hgram (L ξ)).trans_eq ?_
+    rw [integral_sq_sum_mul hR]
+    exact sum_congr rfl fun p _ => sum_congr rfl fun q _ => by ring
+  have i1 : Integrable (fun ξ => ∑ p, σ p * L ξ p ^ 2) μ :=
+    integrable_finsetSum _ fun p _ => (hL.memLp p).integrable_sq.const_mul _
+  have i2 : Integrable (fun ξ => ∑ p, ∑ q, (∫ ξ', R ξ' p * R ξ' q ∂μ) * (L ξ p * L ξ q)) μ :=
+    integrable_finsetSum _ fun p _ => integrable_finsetSum _ fun q _ => (hL.integrable_mul p q).const_mul _
+  calc ∑ p, σ p * ∫ ξ, L ξ p ^ 2 ∂μ = ∫ ξ, ∑ p, σ p * L ξ p ^ 2 ∂μ := by
+        rw [integral_finsetSum _ fun p _ => (hL.memLp p).integrable_sq.const_mul _]
+        exact sum_congr rfl fun p _ => (integral_const_mul _ _).symm
+    _ ≤ ∫ ξ, ∑ p, ∑ q, (∫ ξ', R ξ' p * R ξ' q ∂μ) * (L ξ p * L ξ q) ∂μ := integral_mono i1 i2 hpt
+    _ = _ := by
+        rw [integral_finsetSum _ fun p _ => integrable_finsetSum _ fun q _ => (hL.integrable_mul p q).const_mul _]
+        refine sum_congr rfl fun p _ => ?_
+        rw [integral_finsetSum _ fun q _ => (hL.integrable_mul p q).const_mul _]
+        exact sum_congr rfl fun q _ => by rw [integral_const_mul, mul_comm]
+
 end Corr
 
 /-- Adding an uncorrelated term does not decrease the second moment: E[F²] ≤ E[(F + r D)²] when E[F D] = 0. -/
@@ -128,6 +152,18 @@ lemma integral_sq_pos_of_ne_pair {k : ℕ} {F : (Fin k → ℝ) → ℝ} {L : �
   by_cases hx : F x = 0
   · exact integral_sq_pos_of_ne hF (fun hy => hxy (hx.trans hy.symm))
   · exact integral_sq_pos_of_ne hF hx
+
+/-- **A function moving linearly with a coordinate is not a.e. zero**: if F is continuous,
+    F(ξ with ξ_j := x) = F ξ + (x − ξ_j) s ξ and s ≠ 0 somewhere, F is not a.e. zero. -/
+lemma not_ae_zero_of_update {k : ℕ} {F s : (Fin k → ℝ) → ℝ} (hF : Continuous F) (j : Fin k)
+    (hupd : ∀ ξ x, F (Function.update ξ j x) = F ξ + (x - ξ j) * s ξ) (hs : ∃ ξ, s ξ ≠ 0) :
+    ¬ ∀ᵐ ξ ∂(stdPi k), F ξ = 0 := fun hae => by
+  have := GenX.isOpenPosMeasure_stdPi k
+  have h0 := congrFun ((hF.ae_eq_iff_eq (stdPi k) continuous_const).1 hae)
+  obtain ⟨ξ, hξ⟩ := hs
+  have h1 := hupd ξ (ξ j + 1)
+  rw [h0, h0, add_sub_cancel_left, one_mul, zero_add] at h1
+  exact hξ h1.symm
 
 end TensorEngine.Programs.AdamNet
 

@@ -290,6 +290,22 @@ lemma Witness.dl_ne {c : Cfg} (hw : Witness c) : ∃ p o, c.dl p (fun _ => 0) o 
   · simp [Loss.deriv, GenX.ylogistic, GenX.dlogistic, hy]
 
 omit hc hz htok hb hres in
+/-- The witness at zero lr: regular, every lr zero, and some readout row has a nonzero loss derivative, hence a nonzero
+    top correlation, at some position. -/
+lemma Witness.zeroLr {c : Cfg} (hw : Witness c) (T : ℕ) : Reg (c.scaleLr 0) ∧ (∀ g, (c.scaleLr 0).lr g = 0) ∧
+    ∃ o p, (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 ∧ bTop (c := c.scaleLr 0) T o p ≠ 0 := by
+  have hr := hw.reg
+  have hc' : Reg (c.scaleLr 0) :=
+    ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₁nonneg, hr.β₁lt, hr.β₂pos, hr.β₂lt, hr.eps⟩
+  have hz' : ∀ g, (c.scaleLr 0).lr g = 0 := fun _ => zero_mul _
+  obtain ⟨p, o, hdl⟩ := hw.dl_ne
+  have hdl' : (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 := by
+    have h0 : (fun j => ms0 (c.scaleLr 0) T (.f p j)) = fun _ => 0 := funext fun j => fStar_zero T hc' hz' p j
+    rw [h0]
+    exact hdl
+  exact ⟨hc', hz', o, p, hdl', mul_ne_zero (sN_pos hr.εN _).ne' hdl'⟩
+
+omit hc hz htok hb hres in
 /-- **Init positivity at the witness** (zero lr, any horizon T): the step-0 gradient Grams of W_O and W_down in every
     layer and head, of some embedding column, of the final gain and of some readout row are positive. -/
 theorem witness_gramPos {c : Cfg} (hw : Witness c) (T : ℕ) :
@@ -302,20 +318,11 @@ theorem witness_gramPos {c : Cfg} (hw : Witness c) (T : ℕ) :
     GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad .gF).l ((tfNet (c.scaleLr 0)).vgrad .gF).r ∧
     ∃ o, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.rd o)).l
       ((tfNet (c.scaleLr 0)).vgrad (.rd o)).r := by
-  have hr := hw.reg
-  have hc' : Reg (c.scaleLr 0) :=
-    ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₁nonneg, hr.β₁lt, hr.β₂pos, hr.β₂lt, hr.eps⟩
-  have hz' : ∀ g, (c.scaleLr 0).lr g = 0 := fun _ => zero_mul _
-  obtain ⟨p, o, hdl⟩ := hw.dl_ne
-  have hdl' : (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 := by
-    have h0 : (fun j => ms0 (c.scaleLr 0) T (.f p j)) = fun _ => 0 := funext fun j => fStar_zero T hc' hz' p j
-    rw [h0]
-    exact hdl
-  have hb : ∃ p, bTop (c := c.scaleLr 0) T o p ≠ 0 := ⟨p, mul_ne_zero (sN_pos hr.εN _).ne' hdl'⟩
+  obtain ⟨hc', hz', o, p, hdl', hb⟩ := hw.zeroLr T
   have hres : ∀ l : Fin c.L, (c.scaleLr 0).res ≠ 0 := fun l =>
     div_ne_zero hw.c₀ (Nat.cast_ne_zero.2 l.pos.ne')
-  exact ⟨fun l h => gramPos_o T hc' hz' hw.tokens hb (hres l) l h,
-    fun l => gramPos_down T hc' hz' hw.tokens hb (hres l) hw.act_moves l, gramPos_emb T hc' hz' hw.tokens hb,
+  exact ⟨fun l h => gramPos_o T hc' hz' hw.tokens ⟨p, hb⟩ (hres l) l h,
+    fun l => gramPos_down T hc' hz' hw.tokens ⟨p, hb⟩ (hres l) hw.act_moves l, gramPos_emb T hc' hz' hw.tokens ⟨p, hb⟩,
     gramPos_gF T hc' hz' hw.tokens ⟨p, hdl'⟩, o, gramPos_rd_vec T hc' hz' hw.tokens ⟨p, hdl'⟩⟩
 
 end TensorEngine.Programs.Transformer
