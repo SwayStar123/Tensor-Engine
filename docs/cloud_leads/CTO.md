@@ -61,9 +61,9 @@ keep the docs current. The user decides priorities and tradeoffs. Everything els
    > 6. **Speed and memory.** New code and tests are no slower or heavier than they need to be: shared fixtures,
    >    the smallest sizes that exercise the same path and assertion, no unbounded caches. Report the times of the
    >    heaviest new tests.
-   > 7. **No regressions.** Merge current origin/master. If that merge or this round changed any code, rerun the full
-   >    suite once at the final head (iterate on the fast tier and the touched test files first); if nothing changed
-   >    since your last full run, that run stands. If Lean is touched, build the touched modules, their importers and
+   > 7. **No regressions.** Merge current origin/master. If that merge or this round changed any code, rerun the fast
+   >    tier and every touched test file at the final head (a train reruns the full suite); if nothing changed since
+   >    your last run, that run stands. If Lean is touched, build the touched modules, their importers and
    >    `rulecheck`. Against master: no newly failing, skipped or markedly slower tests; no golden line changes except
    >    the ones you predict and explain; every generated file regenerated and committed.
    > 8. **Docs.** todo / done / findings / README entries, docstrings and comments are as short as their content
