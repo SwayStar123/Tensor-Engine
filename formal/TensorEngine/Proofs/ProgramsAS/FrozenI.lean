@@ -93,17 +93,18 @@ lemma frozen_mom_I {K b : ℕ}
   rwa [hm] at this
 
 /-- The weight averages of the frozen rows converge with bad events in I: (1/n) Σ_i (1 + ‖F_i‖)^(q+1) and
-    (1/n) Σ_i ‖F_i‖² (sup norms), F the frozen G-vars at the horizon K, to their limit-row expectations. -/
+    (1/n) Σ_i ‖F_i‖² (sup norms), F the frozen G-vars at a stage k ≤ K, to their limit-row expectations. -/
 theorem frozen_weights_I (hI : RateIdeal I) {K : ℕ}
     (hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p)
-    (hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p) :
+    (hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p)
+    {k : ℕ} (hk : k ≤ K) :
     (∀ q : ℕ, CvI I (fun n => matsLaw M n) (fun n Ws =>
-        (∑ i, (1 + ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i‖) ^ (q + 1)) / n)
-      (∫ ξ, (1 + ‖zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ‖) ^ (q + 1) ∂(stdPi K))) ∧
+        (∑ i, (1 + ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i‖) ^ (q + 1)) / n)
+      (∫ ξ, (1 + ‖zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ‖) ^ (q + 1) ∂(stdPi k))) ∧
     CvI I (fun n => matsLaw M n) (fun n Ws =>
-        (∑ i, ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i‖ ^ 2) / n)
-      (∫ ξ, ‖zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ‖ ^ 2 ∂(stdPi K)) := by
-  have hG := good_frozen_I mat tr σ hI hφP hψP (le_refl K)
+        (∑ i, ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i‖ ^ 2) / n)
+      (∫ ξ, ‖zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ‖ ^ 2 ∂(stdPi k)) := by
+  have hG := good_frozen_I mat tr σ hI hφP hψP hk
   exact ⟨fun q => hG.2 (fun u => (1 + ‖u‖) ^ (q + 1)) _ _ (pseudoLipschitz_one_add_norm_pow q),
     hG.2 (fun u => ‖u‖ ^ 2) _ _ Programs.Stab.pseudoLipschitz_normSq⟩
 

@@ -20,7 +20,9 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsAS"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEngine.Proofs.Blocks.Block",
-                                 "TensorEngine.Proofs.NetLaw.Transport")
+                                 "TensorEngine.Proofs.NetLaw.Transport",
+                                 "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+                                 "TensorEngine.Proofs.ProgramsAS.StableDefs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -227,8 +229,11 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
                "class. It is strictly stronger than `RankStableG` (findings 2026-10-31, witness not formalized: "
                "there summability of the zero-pivot events is not needed for the a.s. limit, but some rank condition "
                "is needed in general, TP2 [F:395-402]). "
-               "A.s. under `RankStableG` alone is open; the missing lemma is a rated form of "
-               "`netsor_moment_master_stable` (MsStab / AvgStab with bad events in I). " + _RATE_PROOF),
+               "Without any rank hypothesis `netsor_moment_master_stable_as` gives O(n⁻²) and a.s. for the "
+               "`StableLipAt` class (degree-1 tests). Open: a.s. under `RankStableG` alone for jointly "
+               "pseudo-Lipschitz programs outside that class, and tests of degree > 1; the first missing lemma is "
+               "rated higher-moment closeness of the executed and frozen G-vars: for every r, (1/n) Σ_i |P_i − F_i|^(2r) "
+               "→ 0 with bad events in I. " + _RATE_PROOF),
     terms=(),
     lean_identity=f"""
 {_HEAD}
@@ -237,6 +242,57 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
   (ProgramsAS.RankStableI ProgramsAS.SummableRate mat tr σ φ ψ K →
     {_coupling("M")}
     {_as_concl(_GEN, "K")})
+""",
+)
+
+_STAB_MS = "Programs.GenX.momStar mat tr σ φ ψ K"
+
+NETSOR_MOMENT_MASTER_STABLE_AS = Claim(
+    name="netsor_moment_master_stable_as",
+    used_by=("NETSOR⊤+ with NO rank or nondegeneracy hypothesis, almost surely and with O(n⁻²) bad events, for "
+             "Lipschitz-stable nonlinearities: strengthens `netsor_moment_master_stable` on that class and covers "
+             "the degenerate programs `netsor_moment_master_rate` excludes (zero-limit-pivot uses that read moments "
+             "with non-summable or probability-one pivot events, e.g. the squared loss with target 0)"),
+    statement=("The program, degree-1 test functions and limits of `netsor_moment_master_stable` (no joint regularity "
+               "of φ, ψ in the moments). Hypotheses: every input φ_k (k < K) is `ProgramsAS.StableLipAt 0` and every "
+               "moment map ψ_b (b <= K) is `StableLipAt 1` at the limit moments m* (`momStar`): for some r > 0, L, p "
+               "and all m with |m − m*| <= r and rows u, u' (sup norms), |h(m; u) − h(m*; u')| <= L (1 + |u| + "
+               "|u'|)^q (|u − u'| + (1 + |u'|)^p min(1, |m − m*| + |u − u'|)). The class contains Lipschitz "
+               "functions of the row, coefficients Lipschitz at m*, sums, Lipschitz compositions, products with a "
+               "factor bounded near m* and, for q = 1, products of two q = 0 members: ℓ'(m) v act'(h) with act' "
+               "bounded Lipschitz, the inputs and moments of one μP SGD step, the findings witness "
+               "relu(relu(m1)² − |m2|)·1. It excludes inputs x = g g' (two unbounded G-vars), coefficients only "
+               "continuous at m*, and divisions by a moment with limit 0. NO rank or nondegeneracy hypothesis. "
+               "(1) For every f pseudo-Lipschitz of degree 1 and ε > 0, P(|(1/n) Σ_i f(g_i) − E f(Z)| >= ε) <= C/n² "
+               "(n >= 1, C < ∞ depending on the program, f and ε), and the same for every moment m_b (b <= K) "
+               "against m*_b; (2) the averages and all moments converge a.s. " + _COUPLING_NOTE + "Proof: the frozen "
+               "program (moments replaced by m*) is moment-free, so its master theorem holds at every stage with "
+               "bad events O(n⁻²) (`ProgramsAS.good_frozen_I`, rank stability exact) and has the same limit "
+               "(`thetaStar_frozen`). On the same matrices, off an operator-norm event of probability <= (81e⁻⁸)ⁿ, "
+               "ms(g^k − g^k_frozen) <= 64 ms(x^k − x^k_frozen), and the hypothesis gives ms(x^k − x^k_frozen) <= "
+               "2σ_k²L²(D + Δ W₂ + √W₄ √D), D the earlier G-var distance, Δ the moment error, W_j frozen averages "
+               "of (1 + |u|)^(jp) (`ProgramsAS.ms_stableLip_le`); these converge at O(n⁻²), by induction over "
+               "instructions with the moments (q = 1 by Cauchy–Schwarz, `avg_stableLip_le`; `frozen_close_I`), and "
+               "degree-1 tests transfer by `Stab.avg_diff_sq_le`. Not covered: tests of degree > 1 and inputs of "
+               "degree >= 1 in the row (g g'), which need higher-moment closeness of the executed and frozen "
+               "G-vars (open, see `netsor_moment_master_rate`). Gaussian weights, square n x n matrices; the "
+               "constant C is not explicit."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+  (K : ℕ),
+  (∀ k < K, ProgramsAS.StableLipAt 0 (φ k) (fun c : Fin k => {_STAB_MS} c)) →
+  (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ψ b) (fun c : Fin b => {_STAB_MS} c)) →
+  ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+      {_inv_sq("M", f"ε ≤ |{_GEN['avg']('Ws')}{chr(10)}      - {_GEN['lim']}|")}) ∧
+   (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+      {_inv_sq("M", f"ε ≤ |{_GEN['mom']('Ws')}{chr(10)}      - {_STAB_MS} b|")})) ∧
+  ({_coupling("M")}
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_GEN['avg']('(W n ω)')}) Filter.atTop
+        (nhds ({_GEN['lim']}))) ∧
+    ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => {_GEN['mom']('(W n ω)')}) Filter.atTop
+      (nhds ({_STAB_MS} b)))
 """,
 )
 
@@ -402,7 +458,8 @@ BLOCK_MASTER_RATE = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_MOMENT_MASTER_RATE,
-                             NETSOR_RANK_STABILITY_RATE, NETSOR_MLP_SGD_STEP_RATE, NETSOR_MLP_T_STEPS_RATE,
-                             NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_TANH_LOGISTIC_AS, BLOCK_MASTER_RATE)
+                             NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_MLP_SGD_STEP_RATE,
+                             NETSOR_MLP_T_STEPS_RATE, NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_TANH_LOGISTIC_AS,
+                             BLOCK_MASTER_RATE)
 
 __all__ = claim_exports(globals())
