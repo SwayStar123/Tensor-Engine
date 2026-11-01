@@ -63,7 +63,8 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
     tested-use ratio of W_v's and W_o's own sign updates (at the data's measured P_eff) follow the derived seq powers
     (finite-size slack 0.1 / 0.05). The attention average of W_v's own change, relative to the change, keeps more than
     the CLT reading allows: its slope exceeds the keys-sign-shuffled null's (the finite-size CLT value, about -0.3) by
-    0.1 and lies below -0.05, so seq^-1/2 and the flat aligned reading both fail it. It does not confirm the derived
+    0.1 and lies in (-0.375, -0.05) (-0.375 is the midpoint of the CLT -1/2 and the derived -1/4), so seq^-1/2 and the
+    flat aligned reading both fail it even when the null measures low. It does not confirm the derived
     seq^-1/4 (measured -0.13 +- 0.01, findings 2026-10-30; open, todo item 1: the data's P_eff grows with seq).
     Delta attn / attn has only the weak bound > -0.3 (excludes seq^-1/2); the derivation keeps it flat and the
     measurement is -0.15 +- 0.01, the same open gap, so neither value is asserted."""
@@ -84,5 +85,5 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
     for key, (exponent, slack) in want.items():
         assert fit(key) == pytest.approx(exponent, abs=slack), key
     kept, null = fit("P own W_v / own"), fit("P own W_v null / own")
-    assert kept < -0.05 and kept - null > 0.1, (kept, null)
+    assert -0.375 < kept < -0.05 and kept - null > 0.1, (kept, null)
     assert fit("d attn / attn") > -0.3
