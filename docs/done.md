@@ -1,15 +1,12 @@
 # Done
-- **Task 43: engine soundness, Stage 1 (2026-10-31; findings too).** The pointwise reading of "derive() returns the
-  maximal-update parametrization" is false; stated lexicographically over the executed network (`Soundness/Statement`)
-  and adversarially reviewed (three false drafts fixed: odd φ, `derivNull`, no raw-entry probes). Proved for depth-k
-  MLPs, one step of normalised SGD or Adam: k = 1 (`stage1One`) and k = 2 (`stage1At_two`, unconditional). For every
-  k: x* maximal, lexicographically maximal over the stable set, with the gradient rates, from `Coherence k`
-  (`stage1Stable_of_coherence`); `Stage1At k` from `Coherence k`, `OutChange k`, `ChangeLower k`
-  (`stage1At_of_step`); the init-level facts (`deepInit_all`, `backpropInit_all`, `backpropDeloc_all`, exact
-  `nonDeg_all`). `Hyp` is satisfiable (`hyp_arctan`). x*, the order and the gradient exponents are tied to
-  `derive_for` (`test_claims_soundness.py`). `derive_for` states `Coherence k` per readout (`readout coherence`): at
-  every base constant when the path's ops and first steps keep each term's sign (`Primitive.coherence_sign`,
-  `Transform.keeps_sign`), else for generic constants with the reason (1 + logsigmoid: `test_readout_coherence.py`).
+- **Task 43: engine soundness (2026-11-01; findings too).** "derive() returns the maximal-update parametrization" is
+  false pointwise; stated lexicographically over the executed network (`Soundness/Statement`), adversarially reviewed
+  (three false drafts fixed: odd φ, `derivNull`, no raw probes). Proved at every depth (`stage1_all : Stage1`): the
+  bias-free MLP, odd strictly increasing φ, one step of normalised SGD or Adam: x* is executed-maximal and the
+  lexicographic maximum. Also: exact init facts, `hyp_arctan`, and `shipped_xstar` (the shipped lr and ε at x*: every
+  probe O_P(1), every action Θ_P(1); the lexicographic claim does not transfer to shipped coordinates). Tied to
+  `derive_for` (`test_claims_soundness.py`), which states `Coherence k` per readout (`readout coherence`): at every
+  constant when the path keeps each term's sign, else generic constants with the reason (`test_readout_coherence.py`).
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [The lexicographic maximum does not transfer to the shipped lr](findings_log.md#2026-11-01--the-lexicographic-maximum-does-not-transfer-to-the-shipped-lr)
 - [The readout's coherent term can vanish for a monotone non-odd activation](findings_log.md#2026-10-31--the-readouts-coherent-term-can-vanish-for-a-monotone-non-odd-activation)
 - [At a nonzero limit gradient the first Adam step has a limit even at ε = 0](findings_log.md#2026-10-30--at-a-nonzero-limit-gradient-the-first-adam-step-has-a-limit-even-at-ε--0)
 - [Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches](findings_log.md#2026-10-30--act-generic-adam-limits-need-no-bounded-act-relu-adam-needs-a-no-atom-device-disjoint-supports-give-it-for-batches)

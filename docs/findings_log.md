@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — The lexicographic maximum does not transfer to the shipped lr
+
+`Stage1` is proved at every depth for the normalised step (one step of normalised SGD or Adam). With the engine's
+deterministic lr and ε (`shipped_xstar`) the facts at x* transfer: every probe is O_P(1) and every local action Θ_P(1).
+The lexicographic claim does not: k = 1, tanh, σ_in = 0, input lr exponent λ_in = 2 > 1, σ_out = -2 has every probe
+O(1) and is not lazy (executed), so x* is not the maximum there. The shipped lr differs from the normalised step by
+random factors tending to constants, which is no longer uniform in the constants.
+Activations: the statement holds numerically at k = 1, 2 for relu, softplus, sigmoid (φ ≥ 0), gelu and silu; the proof
+route covers odd strictly increasing φ only (φ ≥ 0 needs a kink / no-atom route for relu, gelu / silu new integral sign
+proofs). Monotone non-odd sign-indefinite φ (1 + logsigmoid) makes it false at one constant (2026-10-31).
+
 ## 2026-10-31 — The readout's coherent term can vanish for a monotone non-odd activation
 
 `derive_for(mlp(k, act, biases=False))` gives the readout init n^-1 for every activation: the readout's coherent term
@@ -11,13 +22,11 @@ increasing, not odd), k = 2, one step of normalised SGD, K is affine in the hidd
 value (c(h,μ) ≈ 3.11 with c(in,σ) = 0.3, c(in,μ) = 5): W_h's own update, read on its moved input, has the sign of
 E[φ(h⁰)φ(h¹)] < 0 there and cancels the propagated term. At that constant σ_out = -1/2 is stable (Monte Carlo to
 n = 16384), so x* is not the lexicographic maximum of the executed feasible set. For odd strictly increasing φ, sign
-K = -sign ℓ'(0) at every constant and depth, for SGD and Adam, is proved at k = 2 (`stage1At_two`: the induction
-ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing) and a conjecture for k ≥ 3 (open `Coherence k`, todo
-P0.4), backed by ~650 numerical configurations without a counterexample. The k = 2 numerics converge (n = 8192, tanh:
-SGD coh ≈ 0.43, Adam ≈ 0.34, sign -sign ℓ'(0)). A one-signed monotone φ makes ρ_m ≥ 0 trivially; softplus,
-sigmoid and relu show no sign change over a grid of 48 constant settings (n = 2048) at k = 2 and 3 with SGD and k = 2
-with Adam (a conjecture, unproved). The soundness statement (`Soundness/Statement.lean`) assumes odd φ in `Hyp`.
-Generic constants still give K ≠ 0.
+K = -sign ℓ'(0) at every constant and depth, for SGD and Adam, is proved (`stage1_all`: the induction
+ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing); the generic-constants-only case for non-odd monotone φ
+stands (`Hyp` assumes odd φ). A one-signed monotone φ makes ρ_m ≥ 0 trivially; softplus, sigmoid and relu show no sign
+change over a grid of 48 constant settings (n = 2048) at k = 2 and 3 with SGD and k = 2 with Adam (numerical, not
+proved). Generic constants still give K ≠ 0.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

@@ -1267,29 +1267,25 @@ exponents with every tensor Θ(1) and every update moving its output Θ(1)") is 
 Adam; any readout init ≤ n^-1 gives the same limit after step 1). What holds is lexicographic (`Statement.lean`,
 `EndGoal`): x* is executed-maximal and the lexicographic maximum, in the engine's order (`solve._objective_order`), of the
 executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian init, plus the stated desiderata).
-- Stage 1 (`Stage1 := ∀ k, Stage1At k`): depth-k MLPs, one step of normalised SGD (μ is the update size) or Adam's
-  first step with ε = ε₀ rms(g); hypotheses `Hyp` (odd strictly increasing C¹ φ, φ and φ' Lipschitz, φ' vanishing on a
-  null set; ℓ'(0) ≠ 0, null zero set of ℓ'; satisfiable: `hyp_arctan`, claim `soundness_hyp_witness`). `order`,
-  `xstar`, `gradExp` are tied to `derive_for` and `_objective_order` by `tests/test_claims_soundness.py` (k ≤ 4,
-  tanh / identity, SGD / Adam).
-- [x] k = 1 (`stage1One : Stage1At 1`, claim `soundness_stage1_one`).
-- [x] Init-level facts for every k (`deepInit_all`, `backpropInit_all`, `backpropDeloc_all`, `nonDeg_all`; claim
-  `soundness_init_facts`) by layer-by-layer Gaussian conditioning and rank-one conditioning for the transposed use
-  (`GaussLayer.lean`); `NonDeg` is exact (every width n ≥ 1, every p).
-- [x] Every k from `Coherence k` alone: x* executed-maximal, the lexicographic maximum of the stability set, and the
-  gradient rates (`stage1Stable_of_coherence`); `Stage1At k` from `Coherence k`, `OutChange k` and `ChangeLower k`
-  (hidden layers 0 < m < k - 1; the last follows from `Coherence k`, `changeLast_of_coherence`; vacuous for k ≤ 2)
-  (`stage1At_of_step`; claim `soundness_stage1_of_step`).
-- [x] k = 2 (`stage1At_two`, claim `soundness_stage1_two`): rank-two Gaussian conditioning of the hidden matrix
-  (`GaussLayer2`), the draw as iid row families (`K2Law`), joint LLNs with random parameters and a random step function
-  (`RatesJoint`, `RatesRows`), the limit's signs by pairing (`K2Signs`).
-- [ ] `Coherence k`, `OutChange k`, `ChangeLower k` (middle layers) for k ≥ 3 (todo P0.4).
-- Statement review: three drafts were false and fixed before proving. (1) Non-odd monotone φ: the readout's coherent
-  term vanishes at one constant (findings 2026-10-31). (2) A fat Cantor zero set of φ' lets a tiny hidden init kill
-  every gradient below it (`derivNull`). (3) Probes on raw weight entries made rejections trivial (removed). Weak
-  points: the shipped deterministic lr and ε differ from the normalised step by random factors tending to constants,
-  and transferring the lexicographic claim needs the bounds uniformly over compact sets of constants (open); `EndGoal`
-  over a general graph is a schema, not a theorem.
+- Proved, every depth (`stage1_all : Stage1`, `soundness_stage1`): bias-free MLP, one input, one step of normalised
+  SGD (μ is the update size) or Adam's first step with ε = ε₀ rms(g); `Hyp`: odd strictly increasing C¹ φ, φ and φ'
+  Lipschitz, φ' zero set null; ℓ C¹, ℓ'(0) ≠ 0, ℓ' zero set null; satisfiable (`hyp_arctan`, `soundness_hyp_witness`).
+  `order`, `xstar`, `gradExp` are tied to `derive_for` and `_objective_order` by `tests/test_claims_soundness.py`.
+- Init facts, exact for every k (`deepInit_all`, `backpropInit_all`, `backpropDeloc_all`, `nonDeg_all`;
+  `soundness_init_facts`); `Stage1At k` follows from `Coherence k`, `OutChange k`, `ChangeLower k` (`stage1At_of_step`).
+- Shipped lr (`shipped_xstar`, `soundness_shipped_xstar`): under the engine's lr and ε, at x* every probe is O_P(1)
+  and every local action Θ_P(1), every depth. The lexicographic claim does not transfer: at k = 1, tanh,
+  σ_in = 0, input lr exponent λ_in = 2 > 1, σ_out = -2 all probes are O(1) and the net is not lazy (executed).
+- Route: Gaussian conditioning (rank one for the transposed use, iterated rank two for a hidden matrix's three uses:
+  `GaussLayer*`, `LawK`), row LLNs with random parameters and a random step function (`RowsLln`, `Rates*`, `LlnK*`), and
+  the layer sign induction ρ_m = E[a a']/E[a²] > 0 by pairing (`SignsK*`, `PairSign`).
+- Statement review: three drafts were false and fixed before proving: non-odd monotone φ (the readout's coherent term
+  vanishes at one constant, findings 2026-10-31; non-odd monotone φ holds for generic constants only), a fat Cantor zero
+  set of φ' (`derivNull`), probes on raw weight entries (removed).
+- Open (todo P0.4): more than one step, batches, the shipped lr in the lexicographic part; activations beyond odd
+  strictly increasing (φ ≥ 0, gelu / silu: numerically true at k ≤ 2, findings 2026-11-01); residual depth α, other
+  optimizers, other graph classes (`EndGoal` is a schema); generalising `lln_paramT` (`LocPoly.lean`) so Soundness's
+  `lln_param_of_cvP` and `LocPolyF` shim go.
 
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
