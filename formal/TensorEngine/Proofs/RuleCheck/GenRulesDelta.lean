@@ -72,14 +72,15 @@ theorem delta_norm_rms (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind �
   rw [delta_norm_run op hk _ _ (normOutput_rms op hl σ mu gr) x xr (some d) dr ctx xe hxe]
   cases mu <;> rfl
 
-/-- The generated delta of a linear op (all of `Rules/Gen.lean`'s `linear` delta that the proofs read): the step's action
+/-- The generated delta of a linear op not summed by a route (`Plain`): the step's action
     (mu + gain + factor + x), the init part (sigma + propagation gain + dx + factor; in the shared channel emitted to
     the local one instead), and the grown part (grown + gain + factor + dx); an absent part has no term. -/
 theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) :
+    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects)
+    (hplain : Plain op) :
     (delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s
       = .ok (keep ((gs.map (·.add k)).map (fun u => sumOpt [mu, some u, some x])
           ++ [if ctx.channel = "shared" then none else sumOpt [some σ, some pg, dx, some k]]
@@ -87,7 +88,8 @@ theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st
         { s with emits := s.emits ++
             ((if ctx.channel = "shared" then (sumOpt [some σ, some pg, dx, some k]).toList else []).map
               fun e => ("local", e)) }) := by
-  simp [delta, hk, hst, hrank, hug, hf, hpg, nth, need, ctxFactor, emitAll_run]
+  have hp : op.supportOver = none := hplain
+  simp [delta, hk, hst, hrank, hug, hf, hpg, hp, nth, need, ctxFactor, emitAll_run]
   by_cases hsh : ctx.channel = "shared"
   · cases mu <;> cases gr <;> cases dx <;>
       simp [hsh, emitAll_run, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map,
@@ -95,12 +97,47 @@ theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st
   · cases mu <;> cases gr <;> cases dx <;>
       simp [hsh, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map, Function.comp_def] <;> rfl
 
+/-- The generated delta of a routed linear op (`support_over` present) in the shared channel, for a live update of
+    the grown size `g` with no input changing (the call `rules.forward` makes for a pretrained weight): the coherent
+    parts of the step's action (g + coherent gain + factor + x) are terms of the shared channel in both cases; the own
+    parts (g + own gain + factor + x) are emitted to the local channel on a member-private input (`private_input`) and
+    are terms of the shared channel otherwise (`primitives.linear.SPLIT_DELTA`); the init and grown parts need an input
+    change and are absent. -/
+theorem delta_linear_split_shared_run (op : OpInfo) (hk : op.kind = "linear") (e : Exp) (hr : op.supportOver = some e)
+    (ctx : Ctx) (hsh : ctx.channel = "shared") (st : String) (hst : structureOf op ctx.assumptions = pure st)
+    (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk) (cgs ogs : List Exp)
+    (hcg : updateGainsPart (fans op).1 (fans op).2 st (positionsOf op) rk "coherent" = pure cgs)
+    (hog : updateGainsPart (fans op).1 (fans op).2 st (positionsOf op) rk "own" = pure ogs) (pg : Exp)
+    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (k : Exp)
+    (hf : ctx.factor = some k) (x σ g : Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) :
+    (delta op (x :: xr) (none :: dr) (some ⟨some σ, some g, none⟩) ctx).run s
+      = .ok (cgs.map (fun c => ((g.add c).add k).add x) ++
+          (if op.privateInput = true then [] else ogs.map (fun o => ((g.add o).add k).add x)),
+          { s with emits := s.emits ++ (if op.privateInput = true
+              then ogs.map (fun o => ("local", ((g.add o).add k).add x)) else []) }) := by
+  obtain ⟨cs, hc⟩ : ∃ cs, propagationGainPart (fans op).1 (fans op).2 (shareOf op ctx.assumptions) "clt" = pure cs := by
+    rcases propagationGainPart_split hpg with ⟨-, hc⟩ | ⟨_, _, _, -, -, hc, -⟩
+    · exact ⟨_, hc⟩
+    · exact ⟨_, hc⟩
+  simp [delta, hk, hst, hrank, hf, hr, hsh, nth, need, hcg, hog, hc, emitAll_run, ← List.map_eq_flatMap,
+    Gen.linearSplitDelta, Gen.linearCoherentGains, Gen.linearOwnGains, Gen.linearBuilt, Gen.linearClt]
+  by_cases hn : shareOf op ctx.assumptions = none
+  · simp [hn]
+    cases op.privateInput <;> simp [Function.comp_def]
+  · obtain ⟨bs, hbs⟩ : ∃ bs, propagationGainPart (fans op).1 (fans op).2 (shareOf op ctx.assumptions) "built" = pure bs := by
+      rcases propagationGainPart_split hpg with ⟨h0, -⟩ | ⟨_, _, _, -, hb, -, -⟩
+      · exact absurd h0 hn
+      · exact ⟨_, hb⟩
+    simp [hn, hbs]
+    cases op.privateInput <;> simp [Function.comp_def]
+
 /-- `delta_linear_run` as an equation of computations (a change of the effects, then the terms). -/
 theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) :
+    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp))
+    (hplain : Plain op) :
     delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx
       = (do
         modify fun s => { s with emits := s.emits ++
@@ -110,6 +147,6 @@ theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st 
           ++ [if ctx.channel = "shared" then none else sumOpt [some σ, some pg, dx, some k]]
           ++ (gs.map (·.add k)).map (fun u => sumOpt [gr, some u, dx])))) := by
   funext s
-  exact delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf hpg x σ mu gr dx xr dr s
+  exact delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf hpg x σ mu gr dx xr dr s hplain
 
 end TensorEngine.Rules

@@ -47,7 +47,9 @@ ROUTE_NORMALIZER = Claim(
 
 ROUTE_FORWARD = Claim(
     name="route_forward",
-    used_by="the route primitive's forward (the routed sum at init)",
+    used_by=("the route primitive's forward (the routed sum at init) and its change in the local channel (the members' "
+             "own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, "
+             "`route.UNCORRELATED_MEMBERS`, not derived)"),
     statement=("out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the "
                "members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != j, e.g. independent with "
                "mean zero): E[out^2] = c^2 sum_j w_j^2 E[y_j^2], exactly. At init this holds conditionally on the "
@@ -279,9 +281,11 @@ _DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bo
 _SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the routed members: the aligned sum over "
                  "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "
                  "(stated: aligned members)")
-_ROUTE_ALIGNED = ("upper_only: assumed alignment of the k selected members' changes (activation_alignment aligned); "
-                  "measured: the members' own changes add aligned along width and experts, as sqrt(k) along "
-                  "granularity (findings 2026-10-30); the weights' change nearly independently")
+_ROUTE_ALIGNED = ("upper_only: the k selected members' coherent changes (shared channel), inherited changes and, in "
+                  "training, the weights' change read aligned (activation_alignment aligned): an upper bound")
+_ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at the init reading, Cov(v) g, D^-1/2 of a "
+                  "member's term (given uncorrelated selected members): attained by the router's own descent, an "
+                  "upper bound for score changes uncorrelated with <g, v_e - u>")
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
     **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"
@@ -296,6 +300,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
     ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
+    # the members' own changes (local channel)
+    **{("route", "delta", "route_forward", 0, role): "exact: given uncorrelated selected members"
+       for role in ("dx1+factor", "dx1+factor+x0")},
     ("route", "backward", "route_backward_values", 0, "in1: factor+g"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
@@ -306,6 +313,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: the selected member's term c <g, v_e - u> / S is an upper bound (see equicorrelated_sum)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    **{("route", "delta", "equicorrelated_sum", i, role): (_ROUTE_WEIGHTS if i == 0 else
+                                                            "upper_only: product terms of a change can cancel (ties)")
+       for i in (0, 1) for role in ("dx0+factor+gain+gain-gain-x0+x1", "dx0+factor+gain+gain-gain+x1")},
     **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
@@ -325,21 +335,23 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
 
 def _grouped_entries() -> dict:
     """The grouped map's per-member terms are the linear map's: the same keys under the grouped kind."""
-    from .positivity import ATTAINS
+    from .positivity import ATTAINS, GROUPED_EMITTED
     keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"), ("param_activation", "passthrough", 0, "factor+x0"),
             ("backward", "linear_backward_random", 0, "in0: factor+g+sigma"),
             ("backward", "linear_backward_aligned", 0, "in0: factor+g+grown")]
     keys += [("backward", c, i, "in0: factor+g+gain+grown") for c, i in (
         ("equicorrelated_sum", 0), ("flat_update_action", 0), ("independent_update_action", 0),
         ("sign_update_coherence", 0), ("sign_update_coherence", 1))]
+    updates = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_update_action", 0),
+               ("independent_update_action", 0), ("sign_update_coherence", 0), ("sign_update_coherence", 1))
     for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown", "factor+gain+mu+x0"):
-        keys += [("delta", c, i, role) for c, i in (("aligned_update_action", 0), ("equicorrelated_sum", 0),
-                                                     ("flat_update_action", 0), ("independent_update_action", 0),
-                                                     ("sign_update_coherence", 0), ("sign_update_coherence", 1))]
+        keys += [("delta", c, i, role) for c, i in updates]
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
         keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
                                                      ("propagation_split", 1))]
-    return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys}
+    emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
+               for role, terms in GROUPED_EMITTED.items() for c, i in terms}
+    return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys} | emitted
 
 
 ATTAINS_ENTRIES.update(_grouped_entries())

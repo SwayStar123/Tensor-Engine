@@ -30,6 +30,7 @@ inductive StrVar
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
+  | privateInput
 
 inductive Str
   | var (v : StrVar)
@@ -64,9 +65,9 @@ inductive Expr
   | regime (operand gain : Expr) (saturates : Bool)
   | emit (channel : String) (e : Expr)
   | seq (effect next : Expr)
-  | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr)
+  | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr) (part : String)
   | sumGains (size : Expr) (how : Str)
-  | propagationGain (fanIn fanOut share : Expr)
+  | propagationGain (fanIn fanOut share : Expr) (part : String)
 
 /-- A claim's named arguments, in order. -/
 inductive Args
@@ -166,6 +167,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .batched => env.op.batched
   | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName
   | .insertsConstant => env.op.insertsConstant
+  | .privateInput => env.op.privateInput
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))
@@ -254,19 +256,19 @@ def eval (env : Env) : Expr → RuleM (List Exp)
   | .seq effect next => do
     let _ ← eval env effect
     eval env next
-  | .updateGains fi fo how positions rank => do
+  | .updateGains fi fo how positions rank part => do
     let fi ← oneTerm (← eval env fi)
     let fo ← oneTerm (← eval env fo)
     let how ← env.str how
     let positions ← oneTerm (← eval env positions)
     let rank ← optTerm (← eval env rank)
-    updateGains fi fo how positions rank
+    updateGainsPart fi fo how positions rank part
   | .sumGains size how => do sumGains (← oneTerm (← eval env size)) (← env.str how)
-  | .propagationGain fi fo share => do
+  | .propagationGain fi fo share part => do
     let fi ← oneTerm (← eval env fi)
     let fo ← oneTerm (← eval env fo)
     let share ← optTerm (← eval env share)
-    return [← propagationGain fi fo share]
+    propagationGainPart fi fo share part
 
 def evalArgs (env : Env) : Args → RuleM (List (String × List Exp))
   | .nil => pure []

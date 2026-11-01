@@ -562,6 +562,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, MoE:**
     - Muon along granularity: the experts' changes (gate, glu, W_down) and the routed output measure 0.3-1.0 below the
       engine's exponent 0 (same on master; not the rank regime);
+    - the rulecheck differential runs the `moe` / `moe_unnormalized` graphs under Adam only (`SLOW`: their attribute
+      corpora outgrow 15 GB under every optimizer); the member-private `private_input` branch is checked under every
+      optimizer on the small `frontier_route_private` graph;
     - routed counts not derived (rejected): values reaching two routes over one group (a union of selections), nested
       routes over different groups, a batch-statistics norm between a member's weight and its route;
     - Adam's EMAs when P k/N < 1: a member gets no gradient on most steps, and the zeros in v inflate m / sqrt(v) on the
@@ -588,8 +591,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - S5b (copied-stream column sums, ε > 0) is proved in Lean (`sinkhorn_column_sum_sensitivity`, `spectral_view.md`
         §1.5) with an existential ρ < 1 astronomically close to 1 and a C carrying a proof artefact exp(2H·κ) (splitting on
         κv ≤ 1 would make C polynomial in 1/(1−λ)); an informative rate (measured 0.03–0.3) stays open;
-      - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
-        `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
+      - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (more than 32 monomials
+        in `Route.delta`); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
         `route`, `pool`, `depth_read`); each can tighten only with an additional law for its masks, selections, winners,
         state, or mixing weights. RoPE remains conservative when its rotary dimension is the copy axis because its
@@ -714,11 +717,22 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          or DeepSeek's MoE res rows sit at the float32 floor; the row-sum half of `MARGINAL_CONTRACTION` is not
          formalised; the read gates' finite-depth residue at 2 blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after;
          findings 2026-10-31) stays in the depth fit;
-       - `Route.delta` sums the k members' changes aligned (`_ROUTE_ALIGNED`); along granularity they add as √k
-         (`test_granularity_conformance` pins -0.47). Fix (task 37, `docs/cloud_leads/37.md`): aligned gain only for the
-         members' shared (coherent) part, √k for the rest, `max(w + coherent + k, w + whole + k/2)`; needs the SIGN /
-         FLAT fluctuation terms routed to the LOCAL channel and a built-part read of the route's values (check every
-         LOCAL reader);
+       - `Route.delta` reads the members' own (local) changes as √k only for sign updates: a flat (Muon) update has no
+         coherent / fluctuation split (FLAT_UPDATE_ACTION is a row-space identity; heuristically term 0 fi - P_eff/2,
+         term 1 fi/2 with P_eff the gradient's rank), so Muon's routed change stays aligned (scores frozen: -0.54 for
+         0); inherited (prop) changes stay aligned at the route (their part built through a member's transpose needs a
+         prop split, a depth change); SGD's and Muon's weights' change along width × granularity measures -0.28 / -0.05
+         for the init reading's -1/2, the router's own change +0.11 / +0.32 above the engine (the score normaliser; the
+         factor routed minus scores is -0.38 / -0.37 under Adam, SGD and Muon alike: `MOE_EXPECTED`, findings
+         2026-10-31);
+       - a shared input's fluctuations (correlation ~ k / N) are read aligned: the routed change measures -0.20 ± 0.06
+         for the engine's 0 (the √k reading's -1/2 excluded), the partial correlation not derived;
+       - `member_private` is conservative: a shared parameter or an input without the group (a bias, a gain) makes the
+         input shared; the fluctuations' mean beyond the Stein term on a nonzero-mean input (silu) is not counted, as
+         for a dense use;
+       - the joint (multi-axis) rules of `moe_block(normalize=False)` are sampled-on-budget: W_down's lr changed on
+         width × granularity rays (findings 2026-10-31) with no CPU-sized check of the joint rule (conformance measures
+         one named axis; a single-ray derivation holds its own inits and is a different problem);
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
          (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
        - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);

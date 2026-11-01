@@ -363,6 +363,6 @@ theorem node_split_has_instances :
     (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
     (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) share_lt_zero share_nonpos r_nonneg lay Xc DX
     Bz Ee hop_lay measurableSet_Ev (fun c N ω j => rfl) (fun c N j => (MemLp.zero : MemLp (fun _ : Om N => (0 : ℝ)) 2 (volume : Measure (Om N)))) (fun c N j => memLp_Ec N j)
-    (fun c N i => indep_row_E N i) hshare_lay hrest_lay tclaims_lay
+    (fun c N i => indep_row_E N i) hshare_lay hrest_lay tclaims_lay rfl
 
 end TensorEngine.Rules.Trained.SplitNode

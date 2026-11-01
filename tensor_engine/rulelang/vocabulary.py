@@ -94,4 +94,5 @@ FLAGS: dict[str, Callable] = {
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,
+    "private_input": lambda env: bool(env.op.attrs.get("private_input")),
 }

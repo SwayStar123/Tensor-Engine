@@ -1,15 +1,21 @@
 # Done
+- **Task 37: routed members' own changes add as √k (2026-10-31).** A routed matrix use's change splits by channel
+  (coherent parts in "shared"; the CLT action, and the fluctuations on a member-private input, in "local"); `Route.delta`
+  reads member-private values' local change as an uncorrelated sum, and at the init reading the weights' change as
+  D^-1/2 coherent plus √k. Along granularity the full block stays at 0 (the weights' part along g, pre-asymptotic to
+  k ~ 2e5); scores frozen it conforms at −1/2 (findings 2026-10-31). Routed linear uses' per-channel soundness theorems
+  are open (`Plain`, `docs/formalization.md`).
+- **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
+  only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
+  strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
+  (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
+  E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
 - **Task 34: module conformance on both release models (2026-10-30).** `module_conformance` measures every quantity
   of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, every axis with its stacks at
   ≥ 2 blocks, every top-k selection (keymask, route: `torch_ops.select`) held through the step in both executors,
   `Check.se` per slope, and
   `gradient_scale` reading the shipped scales (it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1
   applies to both models again: Llama passes; DeepSeek's misses are attributed (findings 2026-10-30).
-- **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
-  only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
-  strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
-  (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
-  E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.

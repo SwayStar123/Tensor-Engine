@@ -428,6 +428,15 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   as PROP), elsewhere with the engine. The generated rules carry this reading: `rulelang.Acting` keeps both parts
   and a branch on the grown-map channel is generated as its alternative (`rulelang.lean.LEAN_CHANNELS`): the rule
   theorems are about the model's channels only. The 4-channel model is todo P0.8.4 (A).
+- [ ] **Routed linear uses' change channels.** A matrix use under a route (`support_over` set) splits its change into
+  shared (coherent) and local (own) parts (`primitives.linear.SPLIT_DELTA`), and `Route`'s member sum adds the members'
+  own changes to the local one; per-channel soundness of both is open. Covered: a routed pretrained weight's grown
+  part, whose all-channel terms equal the plain use's up to `prune`, whether the own parts are emitted (member-private
+  input) or kept in shared (`grownDelta_linear`). Excluded by `Plain`
+  (`op.supportOver = none`): `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound`,
+  `delta_linear_shared_aligned_sound`, `deltaChannels_linear_sound(_none)`, `deltaHyp_linear_sound`, `DeltaHyp.linear`,
+  `deltaHyp_linear_of_actions`, `nodeHyp_linearInit`, `nodeHyp_linear_real`, `nodeHyp_linear_trained`,
+  `nodeHyp_linear_split`. Grouped ops have no grown theorem (`withEmits_delta_ke`).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + three channels, final streams,
   convergence, sweep count) with solve: 131 sweeps, 45,649 queries, all equal. Proved: sweeps only grow the streams;

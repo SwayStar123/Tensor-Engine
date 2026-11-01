@@ -34,9 +34,10 @@ theorem forwardNode_localSound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option
     subst hts
     subst hs
     -- the first part's checks hold: they are a prefix of the final ones
+    obtain ⟨ts3, s3, h3, -, hs3⟩ := withEmits_run h2
     have hpre := kr_delta op es (es.map fun _ => none) (some ⟨some σ, some g, none⟩) { ctx with channel := "shared" }
-      s1 ts2 s2 h2
-    have hreq1 : ∀ b ∈ s1.requires, b.1.le b.2 = true := fun b hb' => hreq b (hpre.subset hb')
+      s1 ts3 s3 h3
+    have hreq1 : ∀ b ∈ s1.requires, b.1.le b.2 = true := fun b hb' => hreq b (by rw [hs3]; exact hpre.subset hb')
     obtain ⟨hU1, hne1⟩ := fwdHypPrim_sound hr hb hes h1 hreq1
     obtain ⟨m1, hm1⟩ := hne1 hnc
     have hUS := hd es hes s1 ts2 s2 h2

@@ -171,7 +171,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (Attn.ops[0]'(by decide)).op) (ctx := (Attn.ops[0]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
       exact nodeHyp_norm (op := (Attn.ops[1]'(by decide)).op) (ctx := (Attn.ops[1]'(by decide)).ctx)
         (gr := one) rfl (by decide) rfl (hL 1 (by decide) rfl) hln
@@ -179,17 +179,17 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (Attn.ops[2]'(by decide)).op) (ctx := (Attn.ops[2]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_q
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_q rfl
     | 3, _ =>
       exact nodeHyp_linearInit (op := (Attn.ops[3]'(by decide)).op) (ctx := (Attn.ops[3]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_k
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_k rfl
     | 4, _ =>
       exact nodeHyp_linearInit (op := (Attn.ops[4]'(by decide)).op) (ctx := (Attn.ops[4]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v rfl
     | 5, _ =>
       exact nodeHyp_contract (op := (Attn.ops[5]'(by decide)).op) (ctx := (Attn.ops[5]'(by decide)).ctx)
         (p := none) rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hscores
@@ -207,7 +207,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (Attn.ops[9]'(by decide)).op) (ctx := (Attn.ops[9]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_o
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_o rfl
     | 10, _ =>
       exact nodeHyp_add (op := (Attn.ops[10]'(by decide)).op) (ctx := (Attn.ops[10]'(by decide)).ctx)
         (p := none) rfl hres
@@ -218,7 +218,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (Attn.ops[12]'(by decide)).op) (ctx := (Attn.ops[12]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hunembed
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hunembed rfl
     | n + 13, h => exact absurd h (by omega)
 
 end TensorEngine.Rules

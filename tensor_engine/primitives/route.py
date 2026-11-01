@@ -12,10 +12,15 @@ Theory (claims in `claims/routing.py`):
   by the input and the router), so the output's second moment is c^2 sum w^2 E[v^2]: scale + weight + top / 2 + value
   (claims.ROUTE_FORWARD); normalised weights are each ~1/k (claims.ROUTE_NORMALIZER: weight = -top), so the routed
   sum is k^(-1/2) of a member's output;
-* change: the weights' change times the values plus the weights times the values' change (claims.MUL_DELTA through
-  `rules._product_delta`), summed over the k selected members aligned (they are trained by the same output gradient,
-  `Assumptions.activation_alignment`); a normalised weight's change is (score change) / S (claims.ROUTE_WEIGHT_CHANGE);
-  the selected set is held fixed over a step (stated);
+* change: the weights' change times the values plus the weights times the values' change (claims.MUL_DELTA), summed
+  over the k selected members aligned (they are trained by the same output gradient,
+  `Assumptions.activation_alignment`), except the members' own changes (the local channel of a member-private matrix
+  use, `member_values`: CLT actions, and fluctuations on a member-private input), which add as an uncorrelated sum
+  (claims.ROUTE_FORWARD's identity on the changes, UNCORRELATED_MEMBERS); a
+  normalised weight's change is (score change) / S (claims.ROUTE_WEIGHT_CHANGE); the selected set is held fixed over a
+  step (stated). The weights' change keeps a part along the output gradient that does not shrink with k (the router's
+  own descent): aligned in training; at the init reading D^-1/2 of a member's term, the rest sqrt(k) (findings
+  2026-10-31);
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
   B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
@@ -34,7 +39,8 @@ from fractions import Fraction
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
-from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
+from ..claims import (MUL_DELTA, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE,
+                      SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, no_rule
@@ -51,8 +57,10 @@ SPREAD_ROUTING = Stated(
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
-    "selection and the weights depend on the router's weights only), claims.ROUTE_FORWARD's hypothesis; members that "
-    "share weights, or outputs correlated with their scores (in training), add more coherently")
+    "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis. A member's own change "
+    "(its init's CLT action; on a member-private input its update's and grown map's fluctuations, mean zero given "
+    "what the members share) adds as sqrt(k); on a shared input the fluctuations correlate through the shared "
+    "positions (~ k / N) and add aligned, as do the coherent parts, inherited changes and the second-order term")
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",
@@ -81,8 +89,9 @@ class Route(Primitive):
     output_factor = True
     assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE)
 
-    claims = ("ROUTE_NORMALIZER", "ROUTE_FORWARD", "ROUTE_BACKWARD_VALUES", "ROUTE_WEIGHT_CHANGE", "SPARSE_RMS")
-    # its change: `rules._product_delta` (claims.MUL_DELTA) and the shared sum gains (claims.EQUICORRELATED_SUM)
+    claims = ("ROUTE_NORMALIZER", "ROUTE_FORWARD", "ROUTE_BACKWARD_VALUES", "ROUTE_WEIGHT_CHANGE", "SPARSE_RMS",
+              "MUL_DELTA")
+    # its change also reads the shared sum gains (claims.EQUICORRELATED_SUM)
 
     builders = ("route",)
 
@@ -166,7 +175,21 @@ class Route(Primitive):
             (dweight,) = ROUTE_WEIGHT_CHANGE.exponent(dscore=dscore, normalizer=normaliser)
         # the k selected members are trained by the same output gradient: aligned
         gain = rules.aligned_gain(op.attrs["top"], ctx.assumptions.activation_alignment)
-        return [t + ctx.factor(op) for t in rules._product_delta(weight, dweight, xs[1], dvalue, gain)]
+        da_b, a_db, da_db = (rules._present_terms(MUL_DELTA, (i,), a=weight, da=dweight, b=xs[1], db=dvalue)
+                             for i in range(len(MUL_DELTA.terms)))
+        weights, members = [t + gain for t in da_b], [t + gain for t in a_db]
+        if op.attrs["member_values"]:
+            if ctx.channel == rules.Channel.LOCAL and dvalue is not None:
+                # the members' own changes are uncorrelated across them (UNCORRELATED_MEMBERS): ROUTE_FORWARD's identity
+                members = ROUTE_FORWARD.exponent(scale=ONE, weight=weight, top=op.attrs["top"], value=dvalue)
+            if ctx.assumptions.gradient_scale != GradientScale.TRAINING:
+                # the weights' change: its part along the output gradient (Cov(v) g) is D^-1/2 of a member's term while
+                # <g, v_e - u> is a CLT sum over the values' D coordinates (as `backward`), the rest adds as sqrt(k)
+                size = op.output.size
+                coherent = rules.aligned_gain(size, Coherence.INDEPENDENT) - rules.aligned_gain(size, Coherence.ALIGNED)
+                own = rules.aligned_gain(op.attrs["top"], Coherence.INDEPENDENT)
+                weights = [t + gain + coherent for t in da_b] + [t + own for t in da_b]
+        return [t + ctx.factor(op) for t in weights + members + [t + gain for t in da_db]]
 
     def backward(self, op, xs, g, p, factor, a):
         top, over = op.attrs["top"], op.inputs[0].size     # inputs[0] has the one dim `over` (checked in `route`)
@@ -317,12 +340,14 @@ DENSE = "dense"
 
 def refresh_routed_support(graph: Graph) -> None:
     """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
-    (`carried_selections`) with ``support_over`` = the group, ``support`` = k and the route's exposure, from the whole
-    graph (`solve.derive` re-runs it, so a consumer added after the route counts)."""
+    (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure and whether its input
+    is member-private (``private_input``, `member_private`), and each route with whether its values are a member-private
+    matrix use (``member_values``), from the whole graph (`solve.derive` re-runs it, so a consumer added after the route
+    counts)."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
-            for attr in ROUTED_ATTRS:
+            for attr in ROUTED_ATTRS + ("private_input",):
                 op.attrs.pop(attr, None)
     for over in groups:
         carried = carried_selections(graph, over)
@@ -335,12 +360,49 @@ def refresh_routed_support(graph: Graph) -> None:
                                  f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
                                                route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+            op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
+    for op in graph.ops:
+        if op.kind == Route.kind:
+            op.attrs["member_values"] = member_values(op)
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:
     """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count)
     and spread weights."""
     return (BALANCED_EXPOSURE, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+
+
+def member_values(op: Op) -> bool:
+    """Whether a route's values are a member-private matrix use (`private_rows`) whose change splits by coherence (it
+    carries this route's selection, ``support_over``, `primitives.linear.SPLIT_DELTA`): its local-channel change is then
+    uncorrelated across the members (UNCORRELATED_MEMBERS)."""
+    producer, over = op.inputs[1].producer, op.inputs[0].dims[0]
+    return producer is not None and producer.attrs.get("support_over") == over and private_rows(producer, over)
+
+
+def private_rows(op: Op, over: Dim) -> bool:
+    """Whether ``op`` is a matrix use with a random init whose rows along ``over`` are each member's own (the group is
+    among its parameter's dims, not summed, and in its output)."""
+    from . import of
+    from .linear import summed_side
+    p = op.param
+    return (p is not None and of(op).applies_matrix and not p.zero_init and over in p.shape
+            and over not in summed_side(op) and over in op.output.dims)
+
+
+def member_private(t: Tensor, over: Dim) -> bool:
+    """Whether each member's slice of ``t`` (along ``over``) is a function of that member's own init and of what the
+    members share, with no part common to them: the output of `private_rows`, or of a parameter-free op local along
+    ``over`` (`Primitive.local_along`) whose inputs all carry ``over`` and are member-private. Conservative: an input
+    without the group, or a shared parameter, adds a part common to the members."""
+    from . import of
+    op = t.producer
+    if op is None or over not in t.dims:
+        return False
+    if private_rows(op, over):
+        return True
+    return op.param is None and all(of(op).local_along(op, over, i) is True and member_private(x, over)
+                                    for i, x in enumerate(op.inputs))
 
 
 def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
@@ -435,9 +497,15 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
 # measured deviations (findings): conformance of the MoE block, Adam and Muon, along width and experts, at batch 2 x
-# seq 16. The granularity axis is measured by tests/test_routing.py, with its own open deviations (Muon: the experts'
-# changes; both: the routed change, `Route.delta`'s aligned member sum, todo P0.10 item 2).
+# seq 16. The granularity axis is measured by tests/test_routing.py (its entries are qualified by the axis; Muon's
+# experts' changes are open there).
 MOE_EXPECTED: tuple = (
+    (("granularity", "delta", "routed"),
+     "pre-asymptotic: the engine's 0 (the training reading, the weights' term aligned whole; the init reading's "
+     "D^-1/2 part along the output gradient gives the same 0 along granularity alone) is the router's own descent, "
+     "k^0, which in a toy layer (D = 32) is 40x below the members' term at k = 128, so the members' term (k^-1/2) "
+     "dominates to k ~ 2e5 (measured -0.47 at k = 2-8; scores frozen: -0.48 for the engine's -1/2; findings "
+     "2026-10-31)"),
     (("experts", "delta", "routed"),
      "pre-asymptotic in P k / N, the positions routed to a member per step, whose sign-update dilution the engine's "
      "P_eff -> 1 drops (stated, measured: Adam +0.28 at 4-16 experts, +0.12 at 16-64; +0.09 at P = 4; findings "
@@ -457,6 +525,13 @@ MOE_EXPECTED: tuple = (
      "Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the flat-spectrum "
      "assumption (min(fan_in, fan_out) <= positions); conforms at 512 positions"),
     (("delta", "scores"), "as delta W_router (the sigmoid-like score of the router's change)"),
+    # the router-only block along width x granularity jointly (axis "t", tests/test_routing.py), 12 seeds x 8 offsets
+    (("t", "delta", "scores"),
+     "the score normaliser above, in the router's change: Adam -0.15, SGD +0.11 ± 0.04, Muon +0.32 ± 0.02 for the "
+     "engine's 0"),
+    (("t", "delta", "routed"),
+     "carries the scores' deviation: SGD -0.28 ± 0.06 and Muon -0.05 ± 0.04 for the engine's -1/2 (Adam -0.53 "
+     "conforms); the factor the weights' rule sets (routed minus scores) measures -0.37 to -0.38 under all three"),
 )
 
 

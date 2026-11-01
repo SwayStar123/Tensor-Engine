@@ -87,7 +87,7 @@ class RowInfo:
     # factor; "?<var>" for a variable that is none of them), with coefficients; and an activation's function
     symbols: tuple[tuple[str, Fraction], ...] = ()
     fn: str | None = None
-    emitted: bool = False         # a shared change a random weight rotated into the local channel ("emit local")
+    emitted: bool = False         # a term another channel's call sent here ("emit local" / "emit shared")
 
     @property
     def cited(self) -> tuple[ClaimRef, ...]:
@@ -248,7 +248,7 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
         changes = kinds & {"Dshared", "Dlocal", "Dprop", "Dprop_grown", "S"}
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
-        if channel == "Dshared":
+        if channel == "Dshared" or (channel == "Dlocal" and "mu" in kinds):   # Dlocal: a routed update's fluctuation
             return ("grown" if "mu" in kinds and changes else "update"), channel, owner, None
         if channel.startswith("N"):                  # a fresh-per-step noise channel (`rules.NOISE_CHANNELS`)
             return "noise", channel, owner, None
@@ -323,8 +323,16 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
                              str(term) if term is not None else "", refs, assumption,
                              attainment.symbols(term, op) if term is not None and op is not None else (),
                              primitives.of(op).variant(op) if op is not None else None,
-                             channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term))))
+                             _emitted(channel, term)))
     return infos
+
+
+def _emitted(channel: str | None, term: Affine | None) -> bool:
+    """Whether the other update-driven channel's call emitted a change row's term: it reads that channel's change, or
+    it is in "local" and reads an update (live only in the "shared" call)."""
+    other = {"Dlocal": "Dshared", "Dshared": "Dlocal"}.get(channel)
+    kinds = {v.kind for v in _vars(term)} if term is not None else set()
+    return other is not None and (other in kinds or (channel == "Dlocal" and "mu" in kinds))
 
 
 def _pseudo_source(term: Affine) -> tuple[ClaimRef, ...]:

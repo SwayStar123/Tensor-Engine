@@ -59,7 +59,7 @@ theorem mlp2_relu_adam_bounds_real (hr : ∀ a, 0 ≤ r a) {d0 n1 n2 n3 : ℝ �
     exact nodeHyp_linear_real (op := (Mlp2.ops[0]'(by decide)).op) (ctx := (Mlp2.ops[0]'(by decide)).ctx)
       rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel) hr M.L1 M.X0
-      noChange hM.hL1
+      noChange hM.hL1 rfl
   | 1, _ =>
     exact nodeHyp_biasZero_real (op := (Mlp2.ops[1]'(by decide)).op) (ctx := (Mlp2.ops[1]'(by decide)).ctx) rfl
       M.y1 M.B1 M.ΔB1 M.dy1 iy1 iB1 iΔ1 idy1 hM.hB1 hM.hΔB1
@@ -70,7 +70,7 @@ theorem mlp2_relu_adam_bounds_real (hr : ∀ a, 0 ≤ r a) {d0 n1 n2 n3 : ℝ �
     exact nodeHyp_linear_real (op := (Mlp2.ops[3]'(by decide)).op) (ctx := (Mlp2.ops[3]'(by decide)).ctx)
       rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel) hr M.L2 M.h1
-      M.dh1 hM.hL2
+      M.dh1 hM.hL2 rfl
   | 4, _ =>
     exact nodeHyp_biasZero_real (op := (Mlp2.ops[4]'(by decide)).op) (ctx := (Mlp2.ops[4]'(by decide)).ctx) rfl
       M.y2 M.B2 M.ΔB2 M.dy2 iy2 iB2 iΔ2 idy2 hM.hB2 hM.hΔB2
@@ -81,7 +81,7 @@ theorem mlp2_relu_adam_bounds_real (hr : ∀ a, 0 ≤ r a) {d0 n1 n2 n3 : ℝ �
     exact nodeHyp_linear_real (op := (Mlp2.ops[6]'(by decide)).op) (ctx := (Mlp2.ops[6]'(by decide)).ctx)
       rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel) hr M.L3 M.h2
-      M.dh2 hM.hL3
+      M.dh2 hM.hL3 rfl
   | 7, _ =>
     exact nodeHyp_biasZero_real (op := (Mlp2.ops[7]'(by decide)).op) (ctx := (Mlp2.ops[7]'(by decide)).ctx) rfl
       M.y3 M.B3 M.ΔB3 M.dy3 iy3 iB3 iΔ3 idy3 hM.hB3 hM.hΔB3

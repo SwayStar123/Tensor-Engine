@@ -219,6 +219,11 @@ class UpdateGains(Expr):        # rules.update_gains
     how: Any                    # a `Str`
     positions: Expr
     rank: Expr                  # absent: no cap
+    part: str = "whole"         # or "coherent" / "own" (`rules.update_gains`)
+
+    def __post_init__(self):
+        if self.part not in ("whole", "coherent", "own"):
+            raise ValueError(f"unknown update gain part {self.part!r}")
 
 
 @dataclass(frozen=True, eq=False)
@@ -232,6 +237,11 @@ class PropagationGain(Expr):    # rules.propagation_gain
     fan_in: Expr
     fan_out: Expr
     share: Expr                 # absent: no part built through the transpose
+    part: str = "whole"         # or "built" / "clt" (`rules.propagation_gain`)
+
+    def __post_init__(self):
+        if self.part not in ("whole", "built", "clt"):
+            raise ValueError(f"unknown propagation gain part {self.part!r}")
 
 
 NOTHING = Cat()
