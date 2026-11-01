@@ -10,13 +10,12 @@ gives a.s. convergence under every coupling of the widths, and under Yang's prod
 convergence (`as_coupling`). So `netsor_general_master_theorem` holds a.s. with no new hypothesis
 (`netsor_general_master_as`), and NETSOR⊤+ holds a.s. when the zero-pivot events are summable (`RankStableI
 SummableRate`, the zero-pivot part of Yang's a.s. rank stability; `netsor_moment_master_rate`). The in-probability
-`RankStableG` is strictly weaker: x_u = relu(relu(m0)² − |m1|)·𝟏 (m0, m1 averages of two iid N(0, 1) G-vars) has
-P(empirical pivot ≠ 0) ≈ 1/√(2πn), not summable, yet its use W x_u/√n → 0 a.s. (not formalized): in this witness the
-summability of the zero-pivot events is not needed for the a.s. limit; some rank condition is needed in general (TP2
-[F:395-402]). For nonlinearities Lipschitz-stable at the limit moments (`StableLipAt`, which contains the witness and
-the SGD-step programs) no rank hypothesis is needed at all: the frozen program is moment-free and the executed one
-stays close to it off O(n⁻²) events (`netsor_moment_master_stable_as`, degree-1 tests). n⁻² is this proof's rate, not
-the sharp one.
+`RankStableG` is strictly weaker: x_u = relu(relu(m1)² − |m2|)·𝟏 (m1, m2 averages of two iid N(0, 1) G-vars) has
+P(empirical pivot ≠ 0) ≥ c/√n, not summable, yet → 0 (`rank_stability_witness`). For nonlinearities Lipschitz-stable at
+the limit moments (`StableLipAt`) no rank hypothesis is needed: the frozen program is moment-free and the executed one
+stays within O(n⁻²) bad events of it (`netsor_moment_master_stable_as`, degree-1 tests). Even `RankStableG` can fail
+there: x_3 = 𝟏 + relu(m1)·g0 has P(empirical pivot ≠ 0) bounded below (same claim). In general some rank condition is
+needed (TP2 [F:395-402]). n⁻² is this proof's rate, not the sharp one.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 
