@@ -144,7 +144,7 @@ def test_a_backward_entry_declares_its_regime_for_its_own_input(entry):
 @pytest.mark.parametrize("how, stated", [("sign", True), ("flat", False), ("aligned", False)])
 def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
     """`UpdateGains` itself reads no assumption, in any direction; `OnTestedInput` reads the tested-use conditions of
-    its structure (`rules.tested_use_stated`: a sign update's noncancellation and P_eff)."""
+    its structure (`rules.tested_use_stated`: a sign update's noncancellation and P_eff) over a growing fan-in only."""
     from tensor_engine.claims.core import regimes_read
     gains = UpdateGains(Input(0), Input(0), how, ONE_, NOTHING)
     with regimes_read(1) as log:
@@ -153,7 +153,10 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
     assert log == []
     with regimes_read(1) as log:
         assert _forward(OnTestedInput(gains), [W]) == _forward(gains, [W])
-    assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE)) if stated else [])
+    assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE, W)) if stated else [])
+    with regimes_read(1) as log:
+        _forward(OnTestedInput(gains), [ONE])
+    assert log == []
     assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
     with pytest.raises(TypeError, match="not an UpdateGains"):
         OnTestedInput(Input(0))

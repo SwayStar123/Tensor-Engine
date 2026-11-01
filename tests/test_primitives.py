@@ -383,6 +383,27 @@ def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_
     assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
 
 
+@pytest.mark.parametrize("queries_grow,keys_grow", [(True, False), (False, True), (True, True)],
+                         ids=["cross_attention", "fixed_queries", "self_attention"])
+def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(queries_grow, keys_grow):
+    """The queries' gradient da_q = sum_k dS_qk b_k sums over the keys, the keys' db_k = sum_q dS_qk a_q and the values'
+    dv_k = sum_q p_qk g_q over the queries (claims.CONTRACT_BACKWARD_KEYS / _QUERIES, ATTEND_BACKWARD_VALUES): each
+    regime is stated where its own count grows. Cross-attention to a fixed source (keys fixed, queries growing) puts it
+    on W_k and W_v only; fixed queries over growing keys on W_q only."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
+    g = Graph(seq=Mono.of(seq=1) if queries_grow else ONE)
+    keys = Mono.of(keys=1) if keys_grow else ONE
+    d_in, heads, head_dim, out = g.dim("in"), g.dim("heads"), g.dim("head_dim", width=1), g.dim("out")
+    x = g.input("x", d_in, encoding="dense")
+    q, k, v = (g.linear(x, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", keys=keys), "probs", mask="none", keys=keys)
+    g.loss(g.linear(g.attend(probs, v, "attn", keys=keys), out, "R"))
+    expected = {name for name, grows in (("W_q", keys_grow), ("W_k", queries_grow)) if grows}
+    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == expected
+    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == ({"W_v"} if queries_grow else set())
+
+
 def _scan_graph():
     """x -> V -> L2-normalised q (Q), k (frozen K); x -> U -> stop_gradient -> values (Wv); a delta-rule scan, R."""
     from tensor_engine import Graph
