@@ -19,7 +19,8 @@ structure Problem (ι : Type*) where
   sem : Set (ι → ℝ)
   /-- The executed maximal-update predicate (`Setup.Maximal`: every weight's local action is Θ_P(1)). -/
   maximal : (ι → ℝ) → Prop
-  /-- The engine's point (certified the lexicographic maximum of its own LP: `Solver.Uniqueness.Sound`). -/
+  /-- The engine's point (for `mlp`: the closed form `xstar`, tied to `derive_for` by
+    `tests/test_claims_soundness.py`). -/
   xstar : ι → ℝ
 
 /-- x* is executed-maximal and the lexicographic maximum of the executed feasible set in the engine's order (no

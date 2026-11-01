@@ -216,6 +216,51 @@ lemma tendsto_of_subset {E E' : ∀ n, Set (Ω n)} (hE : Tendsto (fun n => μ n 
   tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hE (fun _ => zero_le)
     fun n => measure_mono (h n)
 
+/-- `|X| ≳ 1` when X is, off a vanishing set, one of two variables with nonzero limits in probability. -/
+lemma aboveP_abs_of_two {X Y₁ Y₂ : ∀ n, Ω n → ℝ} {c₁ c₂ : ℝ} {B : ∀ n, Set (Ω n)}
+    (hB : Tendsto (fun n => μ n (B n)) atTop (𝓝 0)) (h₁ : CvP μ Y₁ c₁) (h₂ : CvP μ Y₂ c₂)
+    (hc₁ : c₁ ≠ 0) (hc₂ : c₂ ≠ 0)
+    (hX : ∀ᶠ n in atTop, ∀ ω, ω ∉ B n → X n ω = Y₁ n ω ∨ X n ω = Y₂ n ω) :
+    AboveP μ (fun n ω => |X n ω|) fun _ _ => 1 := by
+  set b := min |c₁| |c₂| / 2 with hb
+  have hb0 : 0 < b := by
+    have := abs_pos.2 hc₁
+    have := abs_pos.2 hc₂
+    positivity
+  have hb1 : b ≤ |c₁| / 2 := by
+    have := min_le_left |c₁| |c₂|
+    linarith
+  have hb2 : b ≤ |c₂| / 2 := by
+    have := min_le_right |c₁| |c₂|
+    linarith
+  have hlim : Tendsto (fun n => μ n {ω | |X n ω| < b * 1}) atTop (𝓝 0) := by
+    have hs : Tendsto (fun n => μ n (B n) + μ n {ω | |c₁| / 2 ≤ |Y₁ n ω - c₁|} +
+        μ n {ω | |c₂| / 2 ≤ |Y₂ n ω - c₂|}) atTop (𝓝 0) := by
+      simpa using ((hB.add (h₁ (|c₁| / 2) (half_pos (abs_pos.2 hc₁)))).add
+        (h₂ (|c₂| / 2) (half_pos (abs_pos.2 hc₂))))
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hs
+      (Eventually.of_forall fun n => zero_le) ?_
+    filter_upwards [hX] with n hn
+    refine (measure_mono fun ω (hω : |X n ω| < b * 1) => ?_).trans
+      ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _))
+    by_cases hωB : ω ∈ B n
+    · exact Or.inl (Or.inl hωB)
+    · rcases hn ω hωB with h | h
+      · refine Or.inl (Or.inr ?_)
+        rw [h, mul_one] at hω
+        show |c₁| / 2 ≤ |Y₁ n ω - c₁|
+        have := abs_sub_abs_le_abs_sub c₁ (Y₁ n ω)
+        rw [abs_sub_comm] at this
+        linarith
+      · refine Or.inr ?_
+        rw [h, mul_one] at hω
+        show |c₂| / 2 ≤ |Y₂ n ω - c₂|
+        have := abs_sub_abs_le_abs_sub c₂ (Y₂ n ω)
+        rw [abs_sub_comm] at this
+        linarith
+  intro δ hδ
+  exact ⟨b, hb0, ((tendsto_order.1 hlim).2 δ hδ).mono fun n hn => hn.le⟩
+
 end RatesBasic
 
 section Model

@@ -2,6 +2,7 @@
    `lln_paramProd` (the law of large numbers with random parameters that depend on the past), `cvP_chi2_weighted`
    (conditional Chebyshev for Σ D_i² (ζ_i² − 1)), the quadratic minimum, and the unit-vector fourth moment. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
+import TensorEngine.Proofs.Programs.Training.LocPoly
 import TensorEngine.Soundness.Rates
 import TensorEngine.Soundness.Vec
 
@@ -12,6 +13,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (Tight CvP stdG)
+open Programs.Training (lln_param_of_cvP)
 
 section Prod
 
@@ -28,7 +30,7 @@ private lemma cvP_prod_snd {X : ∀ n, (Fin n → ℝ) → ℝ} {c : ℝ} (h : C
   h.transport (fun _ => measurable_snd) fun n => by
     rw [Measure.map_snd_prod, measure_univ, one_smul]
 
-/-- `lln_paramN` on a product space: random parameters `θ n ω` of the past `ω ~ μ n` converging in probability,
+/-- `lln_param_of_cvP` on a product space: random parameters `θ n ω` of the past `ω ~ μ n` converging in probability,
     and the sample `ζ ~ N(0, I_n)` fresh. -/
 theorem lln_paramProd {r : ℕ} (Ψ : (Fin r → ℝ) → ℝ → ℝ) (θs : Fin r → ℝ) (K : ℝ → ℝ)
     (hΨ : MemLp (Ψ θs) 2 (gaussianReal 0 1)) (hK : MemLp K 2 (gaussianReal 0 1))

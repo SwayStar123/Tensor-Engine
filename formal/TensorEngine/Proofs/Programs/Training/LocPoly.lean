@@ -4,7 +4,7 @@
 
    Parameters are sequences θ : ℕ → ℝ of which only the first T entries matter; their distance is
    `pd T θ θ'` = max_(s<T) |θ s − θ' s|.
-   * `lln_paramT`: if θ_n s → θ* s in probability for s < T and |Ψ(θ, r) − Ψ(θ*, r)| ≤ pd T θ θ* · K(r) near θ*,
+   * `lln_param_of_dist` (the one proof; `lln_param_of_cvP` for a `Fin r` parameter) and `lln_paramT`: if θ_n s → θ* s in probability for s < T and |Ψ(θ, r) − Ψ(θ*, r)| ≤ pd T θ θ* · K(r) near θ*,
      with Ψ(θ*, ·), K ∈ L², then (1/n) Σ_i Ψ(θ_n, E i) → E Ψ(θ*, ξ).
    * `LocPoly T F θ0`: F(θ, ·) measurable, and near θ0 (pd ≤ 1) both |F| and its Lipschitz constant in θ are
      bounded by C (1 + ‖r‖)^q. Closed under rows of polynomial growth, coordinates θ s (s < T), +, −, ×,
@@ -36,18 +36,32 @@ lemma pd_lt_of_forall {T : ℕ} {θ θ' : ℕ → ℝ} {δ : ℝ} (hδ : 0 < δ)
     pd T θ θ' < δ :=
   (pi_norm_lt_iff hδ).2 fun s => by simpa [Real.norm_eq_abs] using h s s.2
 
-/-- **LLN with a vector of random scalar parameters.** -/
-theorem lln_paramT {k T : ℕ} (Ψ : (ℕ → ℝ) → (Fin k → ℝ) → ℝ) (θs : ℕ → ℝ) (K : (Fin k → ℝ) → ℝ)
-    (hΨ : MemLp (Ψ θs) 2 (stdPi k)) (hK : MemLp K 2 (stdPi k))
-    (hlip : ∀ θ r, pd T θ θs ≤ 1 → |Ψ θ r - Ψ θs r| ≤ pd T θ θs * K r)
-    {θ : ∀ n, (Fin n → Fin k → ℝ) → ℕ → ℝ}
-    (hθ : ∀ s < T, CvP (fun n => Limits.weightLaw n k) (fun n E => θ n E s) (θs s)) :
-    CvP (fun n => Limits.weightLaw n k) (fun n E => (∑ i, Ψ (θ n E) (E i)) / n)
-      (∫ r, Ψ θs r ∂(stdPi k)) := by
-  have hA := lln_memLp hΨ
-  have hB := lln_memLp hK
-  set a := ∫ r, Ψ θs r ∂(stdPi k)
-  set b := ∫ r, K r ∂(stdPi k)
+/-- Coordinatewise convergence in probability gives the sup norm: `‖θ − θs‖` is eventually small. -/
+lemma tendsto_norm_of_cvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {r : ℕ} {θs : Fin r → ℝ} {θ : ∀ n, Ω n → Fin r → ℝ}
+    (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (θs a)) {δ : ℝ} (hδ : 0 < δ) :
+    Tendsto (fun n => μ n {ω | δ ≤ ‖θ n ω - θs‖}) atTop (𝓝 0) := by
+  have hsum : Tendsto (fun n => ∑ a, μ n {ω | δ ≤ |θ n ω a - θs a|}) atTop (𝓝 0) := by
+    simpa using tendsto_finsetSum Finset.univ fun a _ => hθ a δ hδ
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hsum
+    (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => ?_)
+  refine le_trans (measure_mono fun ω hω => ?_) (measure_iUnion_fintype_le _ _)
+  simp only [Set.mem_ofPred_eq] at hω
+  simp only [Set.mem_iUnion, Set.mem_ofPred_eq]
+  by_contra hc
+  push Not at hc
+  exact absurd hω (not_le.2 ((pi_norm_lt_iff hδ).2 fun a => by simpa using hc a))
+
+/-- The LLN proof with a vector of random parameters `θ` of any type `P`: `d` measures the distance to `θs`, and the
+    averages of `Ψ θs` and of the Lipschitz constant `K` over any samples `s` converge. -/
+theorem lln_param_of_dist {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {X P : Type*}
+    (Ψ : P → X → ℝ) (θs : P) (d : P → ℝ) (K : X → ℝ) (hd0 : ∀ θ, 0 ≤ d θ)
+    (hlip : ∀ θ x, d θ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ d θ * K x) (s : ∀ n, Ω n → Fin n → X)
+    {θ : ∀ n, Ω n → P} {a b : ℝ}
+    (hA : CvP μ (fun n ω => (∑ i, Ψ θs (s n ω i)) / n) a)
+    (hB : CvP μ (fun n ω => (∑ i, K (s n ω i)) / n) b)
+    (hθ : ∀ δ, 0 < δ → Tendsto (fun n => μ n {ω | δ ≤ d (θ n ω)}) atTop (𝓝 0)) :
+    CvP μ (fun n ω => (∑ i, Ψ (θ n ω) (s n ω i)) / n) a := by
   intro ε hε
   set δ : ℝ := min 1 (ε / (2 * (|b| + 1))) with hδ
   have hδ0 : 0 < δ := lt_min one_pos (div_pos hε (by positivity))
@@ -56,36 +70,65 @@ theorem lln_paramT {k T : ℕ} (Ψ : (ℕ → ℝ) → (Fin k → ℝ) → ℝ) 
     have h1 : δ ≤ ε / (2 * (|b| + 1)) := min_le_right _ _
     calc δ * (|b| + 1) ≤ ε / (2 * (|b| + 1)) * (|b| + 1) := by gcongr
       _ = ε / 2 := by field_simp
-  have hsub : ∀ n, {E : Fin n → Fin k → ℝ | ε ≤ |(∑ i, Ψ (θ n E) (E i)) / n - a|}
-      ⊆ ({E | ε / 2 ≤ |(∑ i, Ψ θs (E i)) / n - a|} ∪ ⋃ s : Fin T, {E | δ ≤ |θ n E s - θs s|})
-        ∪ {E | 1 ≤ |(∑ i, K (E i)) / n - b|} := by
-    intro n E hE
+  have hsub : ∀ n, {ω : Ω n | ε ≤ |(∑ i, Ψ (θ n ω) (s n ω i)) / n - a|}
+      ⊆ ({ω | ε / 2 ≤ |(∑ i, Ψ θs (s n ω i)) / n - a|} ∪ {ω | δ ≤ d (θ n ω)})
+        ∪ {ω | 1 ≤ |(∑ i, K (s n ω i)) / n - b|} := by
+    intro n ω hω
     by_contra hc
-    simp only [Set.mem_union, Set.mem_iUnion, Set.mem_setOf_eq, not_or, not_exists, not_le] at hc hE
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hc hω
     obtain ⟨⟨hA', hθ'⟩, hB'⟩ := hc
-    have hpd : pd T (θ n E) θs < δ := pd_lt_of_forall hδ0 fun s hs => hθ' ⟨s, hs⟩
-    have hθ1 : pd T (θ n E) θs ≤ 1 := hpd.le.trans hδ1
+    have hθ1 : d (θ n ω) ≤ 1 := hθ'.le.trans hδ1
     have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
-    have hBle : (∑ i, K (E i)) / n ≤ |b| + 1 := by
+    have hBle : (∑ i, K (s n ω i)) / n ≤ |b| + 1 := by
       have := (abs_lt.1 hB').2
       linarith [le_abs_self b]
-    have hdiff : |(∑ i, Ψ (θ n E) (E i)) / n - (∑ i, Ψ θs (E i)) / n|
-        ≤ pd T (θ n E) θs * ((∑ i, K (E i)) / n) := by
+    have hdiff : |(∑ i, Ψ (θ n ω) (s n ω i)) / n - (∑ i, Ψ θs (s n ω i)) / n|
+        ≤ d (θ n ω) * ((∑ i, K (s n ω i)) / n) := by
       rw [← sub_div, abs_div, abs_of_nonneg hn, ← Finset.sum_sub_distrib, mul_div_assoc', Finset.mul_sum]
       exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans
         (sum_le_sum fun i _ => hlip _ _ hθ1)) hn
-    have h1 : pd T (θ n E) θs * ((∑ i, K (E i)) / n) ≤ pd T (θ n E) θs * (|b| + 1) :=
-      mul_le_mul_of_nonneg_left hBle (pd_nonneg _ _ _)
-    have h2 : pd T (θ n E) θs * (|b| + 1) < δ * (|b| + 1) := mul_lt_mul_of_pos_right hpd (by positivity)
-    have h3 := abs_sub_le ((∑ i, Ψ (θ n E) (E i)) / n) ((∑ i, Ψ θs (E i)) / n) a
+    have h1 : d (θ n ω) * ((∑ i, K (s n ω i)) / n) ≤ d (θ n ω) * (|b| + 1) :=
+      mul_le_mul_of_nonneg_left hBle (hd0 _)
+    have h2 : d (θ n ω) * (|b| + 1) < δ * (|b| + 1) := mul_lt_mul_of_pos_right hθ' (by positivity)
+    have h3 := abs_sub_le ((∑ i, Ψ (θ n ω) (s n ω i)) / n) ((∑ i, Ψ θs (s n ω i)) / n) a
     linarith
-  have hU : Tendsto (fun n => ∑ s : Fin T, Limits.weightLaw n k {E | δ ≤ |θ n E s - θs s|}) atTop (𝓝 0) := by
-    simpa using tendsto_finsetSum (Finset.univ : Finset (Fin T)) fun s _ => hθ s s.2 δ hδ0
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (by simpa using ((hA (ε / 2) (by positivity)).add hU).add (hB 1 one_pos))
+    (by simpa using ((hA (ε / 2) (by positivity)).add (hθ δ hδ0)).add (hB 1 one_pos))
+    (Eventually.of_forall fun n => zero_le)
+    (Eventually.of_forall fun n => (measure_mono (hsub n)).trans
+      ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _)))
+
+/-- `lln_param_of_dist` for a `Fin r` parameter converging coordinatewise. -/
+theorem lln_param_of_cvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {X : Type*}
+    {r : ℕ} (Ψ : (Fin r → ℝ) → X → ℝ) (θs : Fin r → ℝ) (K : X → ℝ)
+    (hlip : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ ‖θ - θs‖ * K x) (s : ∀ n, Ω n → Fin n → X)
+    {θ : ∀ n, Ω n → Fin r → ℝ} {a b : ℝ}
+    (hA : CvP μ (fun n ω => (∑ i, Ψ θs (s n ω i)) / n) a)
+    (hB : CvP μ (fun n ω => (∑ i, K (s n ω i)) / n) b)
+    (hθ : ∀ c, CvP μ (fun n ω => θ n ω c) (θs c)) :
+    CvP μ (fun n ω => (∑ i, Ψ (θ n ω) (s n ω i)) / n) a :=
+  lln_param_of_dist Ψ θs (fun θ => ‖θ - θs‖) K (fun _ => norm_nonneg _) hlip s hA hB
+    fun _ hδ => tendsto_norm_of_cvP hθ hδ
+
+/-- **LLN with a vector of random scalar parameters.** -/
+theorem lln_paramT {k T : ℕ} (Ψ : (ℕ → ℝ) → (Fin k → ℝ) → ℝ) (θs : ℕ → ℝ) (K : (Fin k → ℝ) → ℝ)
+    (hΨ : MemLp (Ψ θs) 2 (stdPi k)) (hK : MemLp K 2 (stdPi k))
+    (hlip : ∀ θ r, pd T θ θs ≤ 1 → |Ψ θ r - Ψ θs r| ≤ pd T θ θs * K r)
+    {θ : ∀ n, (Fin n → Fin k → ℝ) → ℕ → ℝ}
+    (hθ : ∀ s < T, CvP (fun n => Limits.weightLaw n k) (fun n E => θ n E s) (θs s)) :
+    CvP (fun n => Limits.weightLaw n k) (fun n E => (∑ i, Ψ (θ n E) (E i)) / n)
+      (∫ r, Ψ θs r ∂(stdPi k)) := by
+  refine lln_param_of_dist (μ := fun n => Limits.weightLaw n k) (θ := θ) Ψ θs (fun θ => pd T θ θs) K
+    (fun _ => pd_nonneg _ _ _) hlip (fun _ E i => E i) (lln_memLp hΨ) (lln_memLp hK) fun δ hδ => ?_
+  have hU : Tendsto (fun n => ∑ s : Fin T, Limits.weightLaw n k {E | δ ≤ |θ n E s - θs s|}) atTop (𝓝 0) := by
+    simpa using tendsto_finsetSum (Finset.univ : Finset (Fin T)) fun s _ => hθ s s.2 δ hδ
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hU
     (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => ?_)
-  refine (measure_mono (hsub n)).trans ((measure_union_le _ _).trans (add_le_add_left ?_ _))
-  exact (measure_union_le _ _).trans (add_le_add_right (measure_iUnion_fintype_le _ _) _)
+  refine le_trans (measure_mono fun E hE => ?_) (measure_iUnion_fintype_le _ _)
+  simp only [Set.mem_iUnion, Set.mem_ofPred_eq]
+  by_contra hc
+  push Not at hc
+  exact absurd hE (not_le.2 (pd_lt_of_forall hδ fun s hs => hc ⟨s, hs⟩))
 
 /-! ### Locally Lipschitz in the parameters, polynomially bounded in the row -/
 

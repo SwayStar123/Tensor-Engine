@@ -1,6 +1,6 @@
 /- The k = 1 network after one step at x*: the readout's coherence (`coherence_one`) and the output change
    (`outChange_one`) are bounded away from 0. Both are row averages with random parameters (1/ρ, 1/r) of the exact
-   step (`K1StepBasic`, `lln_paramN`), with limits of sign -s, s = sign ℓ'(f₀). -/
+   step (`K1StepBasic`, `lln_param_of_cvP`), with limits of sign -s, s = sign ℓ'(f₀). -/
 import TensorEngine.Soundness.K1StepBasic
 import TensorEngine.Soundness.NonDegK
 import TensorEngine.Soundness.PairSign
@@ -12,7 +12,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (CvP stdPi flipA flipA_measurePreserving)
-open Programs.Training (lln_memLp memLp_of_sq_bound)
+open Programs.Training (lln_memLp lln_param_of_cvP memLp_of_sq_bound)
 
 /-! ### Row functions of linear growth and pairing -/
 
@@ -336,7 +336,8 @@ lemma cvP_rowParam (hS : Hyp S) {G : (Fin 2 → ℝ) → (Fin (d + 1) → ℝ) �
   CvP.transport (μ := fun n => Limits.weightLaw n (d + 1)) (μ' := law 1 d)
     (f := fun n => rowsOf (d := d) (n := n)) (fun n => (rows_mp n).measurable) (fun n => (rows_mp n).map_eq)
     (X := fun n E => (∑ i, G (parOf S E) (E i)) / n)
-    (lln_paramN G (parStar S) K hG hK hlip (θ := fun _ E => parOf S E) (cvP_par S hS))
+    (lln_param_of_cvP (μ := fun n => Limits.weightLaw n (d + 1)) (θ := fun _ E => parOf S E) G (parStar S) K hlip
+      (fun _ E i => E i) (lln_memLp hG) (lln_memLp hK) (cvP_par S hS))
 
 /-- The coherence average converges. -/
 lemma cvP_psiC (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) :
@@ -513,59 +514,6 @@ lemma f1_sub_f0_eq (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
   simp [parOf, div_eq_inv_mul]
 
 end Average
-
-/-! ### Bounded away from 0 -/
-
-section Combine
-
-variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-
-/-- `|X| ≳ 1` when X is, off a vanishing set, one of two variables with nonzero limits in probability. -/
-lemma aboveP_abs_of_two {X Y₁ Y₂ : ∀ n, Ω n → ℝ} {c₁ c₂ : ℝ} {B : ∀ n, Set (Ω n)}
-    (hB : Tendsto (fun n => μ n (B n)) atTop (𝓝 0)) (h₁ : CvP μ Y₁ c₁) (h₂ : CvP μ Y₂ c₂)
-    (hc₁ : c₁ ≠ 0) (hc₂ : c₂ ≠ 0)
-    (hX : ∀ᶠ n in atTop, ∀ ω, ω ∉ B n → X n ω = Y₁ n ω ∨ X n ω = Y₂ n ω) :
-    AboveP μ (fun n ω => |X n ω|) fun _ _ => 1 := by
-  set b := min |c₁| |c₂| / 2 with hb
-  have hb0 : 0 < b := by
-    have := abs_pos.2 hc₁
-    have := abs_pos.2 hc₂
-    positivity
-  have hb1 : b ≤ |c₁| / 2 := by
-    have := min_le_left |c₁| |c₂|
-    linarith
-  have hb2 : b ≤ |c₂| / 2 := by
-    have := min_le_right |c₁| |c₂|
-    linarith
-  have hlim : Tendsto (fun n => μ n {ω | |X n ω| < b * 1}) atTop (𝓝 0) := by
-    have hs : Tendsto (fun n => μ n (B n) + μ n {ω | |c₁| / 2 ≤ |Y₁ n ω - c₁|} +
-        μ n {ω | |c₂| / 2 ≤ |Y₂ n ω - c₂|}) atTop (𝓝 0) := by
-      simpa using ((hB.add (h₁ (|c₁| / 2) (half_pos (abs_pos.2 hc₁)))).add
-        (h₂ (|c₂| / 2) (half_pos (abs_pos.2 hc₂))))
-    refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hs
-      (Eventually.of_forall fun n => zero_le) ?_
-    filter_upwards [hX] with n hn
-    refine (measure_mono fun ω (hω : |X n ω| < b * 1) => ?_).trans
-      ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _))
-    by_cases hωB : ω ∈ B n
-    · exact Or.inl (Or.inl hωB)
-    · rcases hn ω hωB with h | h
-      · refine Or.inl (Or.inr ?_)
-        rw [h, mul_one] at hω
-        show |c₁| / 2 ≤ |Y₁ n ω - c₁|
-        have := abs_sub_abs_le_abs_sub c₁ (Y₁ n ω)
-        rw [abs_sub_comm] at this
-        linarith
-      · refine Or.inr ?_
-        rw [h, mul_one] at hω
-        show |c₂| / 2 ≤ |Y₂ n ω - c₂|
-        have := abs_sub_abs_le_abs_sub c₂ (Y₂ n ω)
-        rw [abs_sub_comm] at this
-        linarith
-  intro δ hδ
-  exact ⟨b, hb0, ((tendsto_order.1 hlim).2 δ hδ).mono fun n hn => hn.le⟩
-
-end Combine
 
 section Targets
 

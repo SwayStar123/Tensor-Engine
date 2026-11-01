@@ -12,7 +12,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (CvP stdPi)
-open Programs.Training (lln_memLp)
+open Programs.Training (lln_memLp lln_param_of_cvP tendsto_norm_of_cvP)
 
 section RowsLln
 

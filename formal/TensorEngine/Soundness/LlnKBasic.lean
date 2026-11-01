@@ -202,28 +202,18 @@ section Bound
 
 variable {r q : ℕ}
 
-private lemma pd_extN' (θ θs : Fin r → ℝ) : pd r (extN θ) (extN θs) = ‖θ - θs‖ := by
-  rw [pd]
-  congr 1
-  funext c
-  simp [extN, c.2]
-
-private lemma extN_fin' (θ : Fin r → ℝ) : (fun c : Fin r => extN θ c) = θ := by
-  funext c
-  simp [extN, c.2]
-
 /-- A `LocPolyF` function is polynomially bounded in the row, uniformly near the limit parameter. -/
 lemma LocPolyF.bound {Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ} {θs : Fin r → ℝ} (h : LocPolyF r Ψ θs) :
     ∃ C : ℝ, 0 ≤ C ∧ ∃ m : ℕ, ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x| ≤ C * (1 + ‖x‖) ^ m := by
   obtain ⟨-, C, hC, m, hb⟩ := h
   refine ⟨C, hC, m, fun θ x hθ => ?_⟩
-  have hθ' : pd r (extN θ) (extN θs) ≤ 1 := by rwa [pd_extN']
+  have hθ' : pd r (extN θ) (extN θs) ≤ 1 := by rwa [pd_extN]
   have h0 : pd r (extN θs) (extN θs) ≤ 1 := by
-    rw [pd_extN']
+    rw [pd_extN]
     simp
   have := (hb (extN θ) (extN θs) x hθ' h0).1
   beta_reduce at this
-  rwa [extN_fin'] at this
+  rwa [extN_fin] at this
 
 end Bound
 
