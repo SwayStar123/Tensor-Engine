@@ -39,9 +39,13 @@ Adam, 30 steps; slope of the last width pair):
   outer gradient w^-0.31, merge / split totals +0.21 / +0.12. The one-width trace's rules (equal on this ray to the
   shipped two-width envelope, which was not itself run) give every term within +-0.1.
 
-**Four-axis coordinate check** (`experiments/coord_check_axes.py`, CIFAR-10, Adam, 10 steps, widths 32-256): see the
-verdicts below. Along w_outer alone it still fails (merge -0.36, split -0.46, mid blocks -0.37 at 32-256), which the
-synthetic diagnostic reads as the transient above; that is not measured on CIFAR beyond 256.
+**Four-axis coordinate check** (`experiments/coord_check_axes.py` at ab7f8b4b2: CIFAR-10, Adam, 10 steps, ratios
+1-8 of 32 / 64 / 1 / 1, 3 seeds, each module within 0.2 of `Derivation.delta` on the joint ray): PASS for w_mid, L_mid
+and w_mid + L_mid; conformance PASS (0 of 184 checks per axis exceed 0.4). w_outer + w_mid: merge / split -0.05 /
+-0.03 (were -0.24 / -0.49), FAIL on the AdaNorm conditioning linears (+0.23..+0.34) and two writers at -0.20 / +0.21.
+w_outer alone: the mid ff writer -0.39, last doubling -0.18 (was -0.68 / -0.51), the attention writer within 0.2 (was
+-0.52); merge -0.36, split -0.46, the mid blocks -0.37: FAIL, which the synthetic diagnostic reads as the transient
+above (not measured on CIFAR beyond 256). The depth conditions fail on the down level's norms as before.
 
 Open: init couplings other than crossed fans are held at the per-axis product, unreported.
 
