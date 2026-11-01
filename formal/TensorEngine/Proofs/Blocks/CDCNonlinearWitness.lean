@@ -140,8 +140,6 @@ theorem siluExpansion_rademacher_master (d : ℕ) (hd : 0 < d) :
     siluExpansion_classLimit] at h
   exact h
 
-lemma siluExpansion_limit_pos (d : ℕ) (hd : 0 < d) : 0 < (d : ℝ) / 2 := by positivity
-
 #print axioms siluExpansion_output
 #print axioms rademacher_ne_gaussian
 #print axioms siluExpansion_blocks
