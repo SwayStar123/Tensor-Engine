@@ -1226,12 +1226,13 @@ constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not
   `prop` entry L^-1/2 at trajectory level).
 - [x] α = 1, the one-step trained limit: the backward leave-one-out bound in L², (C/L)² uniformly in n
   (`backward_leave_one_out`); one SGD step of the executed stack is within O(L^-1/2) in RMS of its zero-init-branch
-  network, an exact Euler scheme (1−ω)u + β_l v, uniformly in n (`trained_limit_one_step_alpha_one`); the scheme tracks
-  its ODE at C/L and its coefficient obeys a width LLN at 1/√n (`zero_branch_ode_alpha_one`). On the event that every
-  block has ‖W_k/√n‖ ≤ R; single input; ε > 0; exponents only (constants double-exponential in |γ|/√ε and R). The
-  joint limit: at Gaussian init the one-step output converges in probability to (1 − ω)(β*(1) − η_v ℓ'(0)), β* the
-  limit ODE's solution, along every ray with L·qⁿ → 0, i.e. log L = O(n) (n = L, n = L²; not fixed n) (`trained_limit_joint_ray_alpha_one`; the
-  event fails with probability ≤ L·qⁿ, q < 1 from operator-norm level 4.27). T ≥ 2: open.
+  network, an exact Euler scheme (1−ω)u + β_l v, uniformly in n (`trained_limit_one_step_alpha_one`); the scheme
+  tracks its ODE at C/L and its coefficient obeys a width LLN at 1/√n (`zero_branch_ode_alpha_one`). On the event that
+  every block has ‖W_k/√n‖ ≤ R; single input; ε > 0; exponents only (constants double-exponential in |γ|/√ε and R).
+  The joint limit: at Gaussian init the one-step output converges in probability to (1 − ω)(β*(1) − η_v ℓ'(0)), β* the
+  limit ODE's solution, along every ray with L·qⁿ → 0, i.e. log L = O(n) (n = L, n = L²; not fixed n)
+  (`trained_limit_joint_ray_alpha_one`; the event fails with probability ≤ L·qⁿ, q < 1 from operator-norm level 4.27).
+  T ≥ 2: open.
 - [x] α = ½, init: ms(x_l) → q(l/L), q' = c₀²q/(2(q+ε)), for the engine's two-matrix relu block with a bound
   independent of L, so n, L → ∞ in any order (`two_matrix_joint_ray`; mean square, square blocks; resolving the
   ODE's excursion c₀²/2 to δ = 0.1 needs n ≈ 10⁵); the stream keeps its embedding scale on every ray
