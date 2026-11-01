@@ -522,6 +522,7 @@ EXTRA_THEOREMS = (
     "Blocks.CDC.class_adjoint_limit", "Blocks.CDC.class_adjoint_ratio",
     "VardimReal.execute_normalize", "VardimReal.execute_eq_natView", "VardimReal.classRows_eq_history",
     "VardimReal.rationalProfile_cvp", "VardimReal.rational_profiles_cvp_cauchy",
+    "VardimReal.tanh_real_ratio_instance",
 )
 
 __all__ = claim_exports(globals())
