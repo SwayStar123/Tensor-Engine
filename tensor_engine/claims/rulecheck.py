@@ -471,8 +471,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # delta, per op
     "delta_add_sound", "delta_act_sound", "delta_bias_sound", "delta_mul_sound", "delta_norm_rms_sound",
     "drop_of_absent", "scaled_of_inputs", "delta_gain_sound", "delta_lerp_sound", "productDelta_sound",
-    "averagedProductDelta_sound", "delta_contract_sound", "delta_attend_sound", "delta_reshape_sound",
-    "delta_expand_sound", "delta_rope_sound",
+    "averagedProductDelta_sound", "valueChangeGains_dominates", "delta_contract_sound", "delta_attend_sound",
+    "delta_reshape_sound", "delta_expand_sound", "delta_rope_sound",
     "delta_offset_sound", "delta_stream_sound", "delta_scale_sound", "delta_linear_shared_aligned_sound",
     "sumGains_sound", "delta_residual_sound",
     # backward, per op

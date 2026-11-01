@@ -82,6 +82,7 @@ namespace TensorEngine
 #print axioms Rules.delta_lerp_sound
 #print axioms Rules.productDelta_sound
 #print axioms Rules.averagedProductDelta_sound
+#print axioms Rules.valueChangeGains_dominates
 #print axioms Rules.delta_contract_sound
 #print axioms Rules.delta_attend_sound
 #print axioms Rules.delta_reshape_sound

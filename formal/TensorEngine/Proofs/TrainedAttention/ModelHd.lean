@@ -141,9 +141,11 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_softmax (op := (AttnHd.ops[6]'(by decide)).op) (ctx := (AttnHd.ops[6]'(by decide)).ctx)
         (p := none) rfl rfl hprobs
     | 7, _ =>
-      exact nodeHyp_attend (op := (AttnHd.ops[7]'(by decide)).op) (ctx := (AttnHd.ops[7]'(by decide)).ctx)
+      exact nodeHyp_attend hr (gs := [Attn.seq 1]) (op := (AttnHd.ops[7]'(by decide)).op)
+        (ctx := (AttnHd.ops[7]'(by decide)).ctx)
         (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hattn
+        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
+        (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 8, _ =>
       exact nodeHyp_reshape (op := (AttnHd.ops[8]'(by decide)).op) (ctx := (AttnHd.ops[8]'(by decide)).ctx)
         (p := none) rfl hmerge

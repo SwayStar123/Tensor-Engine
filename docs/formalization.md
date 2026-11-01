@@ -1245,9 +1245,11 @@ Statement review (what each says; tied to the shipped code by; what it does not 
 - `trained_propagation_gain`: about the model's `propagationGain` (differentially tested against `rules.propagation_gain`); it does not say which share s is right for a use.
 
 ## Averaged value changes (2026-10-30, `Proofs/RuleCheck/Delta3.lean`)
-- [x] `averagedProductDelta_sound` / `delta_attend_sound`: the rule is sound under the declared alignment's bound (a
-  monotonicity argument: every value-change gain it reads is at least that gain). The β reading is not proved; it is
-  stated (`VALUE_CHANGE_COHERENCE`).
+- [x] `averagedProductDelta_sound` / `delta_attend_sound`: the rule is sound for any list of weight changes (pool's
+  `moved.map some` included; the pool op itself has no per-op delta theorem) when the averaged values' change is
+  bounded at one of the value-change gains (the β reading: a hypothesis, stated as `VALUE_CHANGE_COHERENCE`, not
+  proved). The alignment's reading is the special case (`valueChangeGains_dominates`), used by the concrete
+  attention proofs.
 
 ## L4 — wave 2, T10 (2026-10-04/05): the master theorem with dimension classes and per-head blocks (`claims/blocks.py`; `Proofs/Blocks.lean`, `Proofs/Blocks/*.lean`)
 New area `Blocks` (40 claims, 50 Lean files, ~17,600 lines; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed natural block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block. Thus its class rays have exact fixed rational ratios. The area does not cover arbitrary sequences `n_a(n) / n -> rho_a`, in particular inexact ratios.

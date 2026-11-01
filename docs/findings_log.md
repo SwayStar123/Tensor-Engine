@@ -65,10 +65,10 @@ attn_plain (independent activations, β = ½): W_v init seq^-¼ → 1, W_o seq^�
 (`experiments/attn_seq_nonlazy`, Adam, d_model 64, seq 16-1024, 5 seeds): slopes W_v 0.000, W_o +0.250, attn
 -0.218±0.009; the attention average of W_v's own change falls -0.129±0.014 (CLT null -0.358±0.017). The β term is a
 typical reading, not a bound: a position-shared value change (a value bias) averages without shrinking;
-`VALUE_CHANGE_COHERENCE` states it. Lean: `delta_attend_sound` is sound under the declared alignment's bound only; the β
-reading is stated, not proved. Open: Δattn/attn -0.150±0.013 against a derived 0, because `attention_block` declares
-P_eff fixed along seq while token data with β = ½ make it grow (measured: W_v seq^0.42, W_o seq^0.21);
-`Derivation.stated` lists each sign-like update's declared P_eff.
+`VALUE_CHANGE_COHERENCE` states it. Lean: `delta_attend_sound` checks the rule with the value term at a value-change
+gain (the β reading as a hypothesis); the reading itself is stated, not proved. Open: Δattn/attn -0.150±0.013 against a
+derived 0, because `attention_block` declares P_eff fixed along seq while token data with β = ½ make it grow (measured:
+W_v seq^0.42, W_o seq^0.21); `Derivation.stated` lists each sign-like update's declared P_eff.
 
 ## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
 
