@@ -10,7 +10,8 @@ empirical moments of every order (`netsor_moment_master_moments`); rank stabilit
 They hold when every rank-unstable use is unread by later opposite uses (`RankStableOpp`, so every program in one
 orientation per matrix). Outside that class the term-wise route fails: a normalised vanishing Gram-Schmidt residual can
 have unbounded higher moments (a tent of width |m − m*|: fourth moment ∝ n^(1/2)), while the G-vars' moments stay at
-their limits in numerics (the tent program of `tests/test_claims_no_rank.py`; the spikes cancel across a span). TP3's
+their limits in numerics (the tent program of `tests/test_claims_no_rank.py`: the spiky direction's Ż coefficient is
+O(n^(−1/2)), so the Ż term ⟨a_t, x̃^k⟩_n q_t stays bounded; the exact remaining condition is `ZdotMom`). TP3's
 `thm:PLNetsorT+MasterTheoremNoRS` proof (proofs.tex 3869-3968) asserts lemma ADeltah without proof, conditioning on a
 vanishing set whose limit Gram is degenerate (coefficients E ∂Z^Δh/∂Z^v̄ with Z^v̄ = 0 are undefined), and cases 1-2
 condition on the core set though θ reads the vanishing set; line 3932's h¹ should be ĥ⁰/(‖ĥ⁰‖/√n). Belief: the theorem
