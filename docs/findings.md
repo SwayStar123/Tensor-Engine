@@ -6,11 +6,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-10-31)
 
-A matrix whose fan-out grows faster than its fan-in along one axis and slower along another (HDiT's merge / split
-with independent level widths) has the coupled init min(fan_in^-1/2, fan_out^1/2 / fan_in), which the engine
-derives as an envelope; per axis it is a readout's and an input layer's rule, and their product starves the
-middle level when both widths grow. A residual stream is read at its start's trained scale (max(init, the start's
-change)): a stack after such a readout is no longer starved (findings 2026-10-31).
+A matrix whose fan-out grows faster than its fan-in along one axis and slower along another has the coupled init
+min(fan_in^-1/2, fan_out^1/2 / fan_in), derived as an envelope. Zero-init writes into a stream whose start vanishes at
+init are bounded at the start's trained scale for steps that do not grow with the gradient (findings 2026-10-31).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
@@ -432,7 +430,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [HDiT merge / split: their inits couple the two widths, and the middle stack was sized by merge's vanishing init (both fixed)](findings_log.md#2026-10-31--hdit-merge--split-their-inits-couple-the-two-widths-and-the-middle-stack-was-sized-by-merges-vanishing-init-both-fixed)
+- [HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init](findings_log.md#2026-10-31--hdit-merge--split-the-inits-couple-the-two-widths-zero-init-writes-into-a-stream-after-a-readout-were-capped-by-its-init)
 - [HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies](findings_log.md#2026-10-31--hf-llama-and-timm-vit-on-cpu-the-lr-optimum-transfers-at-width-512-the-engine-trails-tuned-sp-on-vit-even-with-matched-policies)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
