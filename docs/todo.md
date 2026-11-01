@@ -759,8 +759,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        - Θ(1) guards of width-dependent tables: an input feature map is compared on one draw of its data and accepted
          where `exponents` reads exponent 0 (|e| < 1/32; a random per-build table such as `sin(t * B)`, or a sin-only
          map whose RMS only converges, can reject); a loaded buffer's RMS ratio is accepted within
-         `LOADED_SAMPLING_SDS` sampling sds of Gaussian entries (about width^0.4 at 100 entries; a one-hot or other
-         sparse table is refused only above ~60 entries), so two builds cannot refuse a smaller drift; neither law is
+         `LOADED_SAMPLING_SDS` sampling sds of Gaussian entries (a factor-2 step passes width^-1 below 14 base
+         entries and width^-1/2 below 56; a one-hot table is refused only above ~60), so two builds cannot refuse a
+         smaller drift; a table the engine cannot tell is deterministic gets the same Gaussian band; neither law is
          derivable from two builds;
        - rope: the frequency-vector form has no Lean executable op or differential case (`Ops.rope` takes a base);
          frequencies computed in forward from a literal pow base are checked at the traced head sizes only;

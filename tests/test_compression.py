@@ -397,6 +397,23 @@ def test_a_restriction_is_consumed_by_the_attend_that_sums_over_its_keys():
     assert g.attend(gated, v2, "att2").producer.attrs["keys"] == Mono()
 
 
+def test_position_reduce_over_the_keys_releases_zero_weights_but_over_the_queries_does_not():
+    """Layer 1 returns the weights' mass over the keys; layer 2 gates its window weights by it. Summed over the
+    queries instead, the key axis stays and the restriction is underived."""
+    def gated(axis):
+        g, masked, other, v, heads = _window_graph(Mono())
+        w1 = g.softmax(masked, "w1", mask="none")
+        w1.layout = ("batch", Mono(), Mono(), heads)
+        mass = g.position_reduce(w1, "mass", axes=(axis,), operation="sum")
+        w2 = g.softmax(g.keymask(other, "m2", "window", count=4), "w2", mask="none")
+        return g, g.mul(w2, mass, "gated"), v
+    g, product, v = gated(2)
+    assert g.attend(product, v, "att").producer.attrs["keys"] == Mono()
+    g, product, v = gated(1)
+    with pytest.raises(ValueError, match="the keys of gated are needed: mul gated combines 2 key restrictions"):
+        g.attend(product, v, "att")
+
+
 def test_feature_slices_and_copies_keep_zero_weights_but_position_slices_do_not():
     g, masked, _, _, heads = _window_graph()
     window = g.softmax(masked, "window", mask="none")

@@ -291,8 +291,10 @@ LOADED_TABLE_ENTRIES = Stated(
     f"{LOADED_SAMPLING_SDS} sampling standard deviations of the two builds' RMS over n entries, taken as "
     "sqrt(1 / (2 n)) each (Gaussian entries, kurtosis 3: a heavier-tailed random table is refused more often, which "
     "is the safe side; a sparse table's own kurtosis is not used, it would hide its drift), so a drift inside that "
-    "noise is accepted (about width^0.4 across a factor-2 step at 100 entries per build); the offset's max(x, 1) is "
-    "then exact, an upper bound if the table is "
+    "noise is accepted: across a factor-2 step a width^-1 drift passes below 14 entries in the base build and a "
+    "width^-1/2 drift below 56 (3 hypot(1 / sqrt(2 n), 1 / sqrt(4 n)) >= e ln 2 for width^-e), about width^0.4 at "
+    "100; every table gets this band, deterministic or not; the "
+    "offset's max(x, 1) is then exact, an upper bound if the table is "
     "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
     "from zero. Two builds do not determine these laws")
 
