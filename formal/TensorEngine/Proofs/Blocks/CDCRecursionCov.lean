@@ -1,4 +1,5 @@
 /- The Gaussian covariance of a scalar CDC instruction, assembled from its square submatrices. -/
+import TensorEngine.Proofs.Blocks.CDCRecursion
 import TensorEngine.Proofs.Blocks.CDCRecursionHat
 import TensorEngine.Proofs.Blocks.CDCZdotIndex
 

@@ -1,4 +1,4 @@
-"""Checked commensurate CDC limits; arbitrary asymptotic dimension ratios remain open.
+"""Checked CDC limits: commensurate rays, and real ratios for Lipschitz moment-free programs.
 
 No rule computes from these claims. The graph regressions compare the executed engine and
 its TP calculator with the proved dense-network limits; particle conditioning is numerical.
@@ -7,26 +7,15 @@ from .core import Claim, claim_exports
 
 AREA = "Vardim"
 LEAN_IMPORTS = (
-    "TensorEngine.Proofs.Blocks.UniversalWitness",
-    "TensorEngine.Proofs.Blocks.RectMLP",
     "TensorEngine.Proofs.Blocks.RectangularTranspose",
-    "TensorEngine.Proofs.Blocks.StackedMLP",
-    "TensorEngine.Proofs.Blocks.CDCRegularity",
-    "TensorEngine.Proofs.Blocks.CDCMarginal",
-    "TensorEngine.Proofs.Blocks.CDCFactor",
-    "TensorEngine.Proofs.Blocks.CDCFactorMoments",
-    "TensorEngine.Proofs.Blocks.CDCUniversal",
     "TensorEngine.Proofs.Blocks.CDCIID",
     "TensorEngine.Proofs.Blocks.CDCWitness",
     "TensorEngine.Proofs.Blocks.CDCRecursionWitness",
-    "TensorEngine.Proofs.Blocks.CDCMaster",
-    "TensorEngine.Proofs.Blocks.CDCMasterFrozen",
-    "TensorEngine.Proofs.Blocks.CDCCanonicalKernel",
-    "TensorEngine.Proofs.Blocks.CDCExpansionCorrection",
-    "TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite",
-    "TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit",
     "TensorEngine.Proofs.Blocks.CDCNonlinearWitness",
     "TensorEngine.Proofs.Blocks.CDCBackpropStacked",
+    "TensorEngine.Proofs.VardimReal.Master",
+    "TensorEngine.Proofs.Blocks.CDCFrozen",
+    "TensorEngine.Proofs.Blocks.CDCMomentWitness",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -465,11 +454,36 @@ Blocks.blockLimit Blocks.CDC.fourExpansion.blocks 1
 """,
 )
 
+CDC_MASTER_REAL_RATIOS = Claim(
+    name="cdc_master_real_ratios",
+    used_by=("Existence and width-sequence independence of the real-ratio VarDim limit for Lipschitz moment-free "
+             "programs and Lipschitz tests; the value tp/gaussian.py GaussianMatrix computes at real rho "
+             "(E psi(Z_rho)) is not certified. No rule consumes this claim."),
+    statement=(
+        "For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with "
+        "sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its "
+        "class-c average of psi converge in probability to the same F: the limit of the commensurate limits "
+        "(netsor_master_vardim_commensurate) at chosen rational profiles s_j/D_j in (rho, rho+1/(j+2)). "
+        "NOT covered: F = E psi(Z_rho) (source section 3.6), pseudo-Lipschitz maps or tests, moment-dependent inputs."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
+  ∀ {T : ℕ} {L Lψ : ℝ} (P : VardimReal.LipschitzProgram S T L), 0 ≤ Lψ →
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), (∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) →
+  ∃ F, Tendsto (S.profileLimit P ρ c ψ) atTop (𝓝 F) ∧
+    ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+      Programs.CvP (fun m => VardimReal.law S (n m))
+        (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) F
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
           CDC_CHANNEL_WITNESS, CDC_MASTER_COMMENSURATE, CDC_ZDOT_IDENTIFICATION,
-          CDC_PLUS_MASTER_COMMENSURATE, CDC_MOMENT_FEEDBACK_WITNESS, CDC_SILU_UNIVERSALITY_WITNESS)
+          CDC_PLUS_MASTER_COMMENSURATE, CDC_MOMENT_FEEDBACK_WITNESS, CDC_SILU_UNIVERSALITY_WITNESS,
+          CDC_MASTER_REAL_RATIOS)
 EXTRA_THEOREMS = (
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
     "Blocks.RectangularTranspose.deviation_le",
@@ -505,6 +519,9 @@ EXTRA_THEOREMS = (
     "Blocks.CDC.Backprop.master_scaled", "Blocks.CDC.Backprop.master_four",
     "Blocks.CDC.Backprop.Stacked.forward_eq_dense", "Blocks.CDC.Backprop.Stacked.backward_eq_dense",
     "Blocks.CDC.Backprop.Stacked.up_law",
+    "Blocks.CDC.class_adjoint_limit", "Blocks.CDC.class_adjoint_ratio",
+    "VardimReal.execute_normalize", "VardimReal.execute_eq_natView", "VardimReal.classRows_eq_history",
+    "VardimReal.rationalProfile_cvp", "VardimReal.rational_profiles_cvp_cauchy",
 )
 
 __all__ = claim_exports(globals())

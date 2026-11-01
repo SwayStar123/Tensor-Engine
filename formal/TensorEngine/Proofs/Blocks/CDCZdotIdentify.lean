@@ -1,8 +1,7 @@
 /- Identification of the actual transpose correction with the canonical scalar CDC regression. -/
 import TensorEngine.Proofs.Blocks.CDCScalarRegression
-import TensorEngine.Proofs.Blocks.CDCZdotRegression
 import TensorEngine.Proofs.Blocks.CDCZdotEquations
-import TensorEngine.Proofs.Blocks.CDCFactorMoments
+import TensorEngine.Proofs.Blocks.CDCZdotRegression
 
 open MeasureTheory ProbabilityTheory Finset
 

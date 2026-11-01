@@ -530,8 +530,8 @@ theorem rational_profiles_coupling [Fintype C] (ρ : C → ℝ) (n : ℕ → C �
     hN hle hloss hQ haspect hgrowth c ψ hψ
   exact ⟨hD, hs, hq, hh⟩
 
-/-- Real-ratio convergence from large-program convergence `hcv` at the rational profiles (to be supplied by
-    `netsor_master_vardim_commensurate` through a Profile ↔ Blocks bridge, not yet proved). -/
+/-- Real-ratio convergence from large-program convergence `hcv` at the rational profiles (discharged in
+    `VardimReal.Master`). -/
 theorem rational_profiles_cvp [Fintype C] (ρ : C → ℝ) (n : ℕ → C → ℕ)
     (hρ : ∀ c, 0 < ρ c)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (nhds (ρ c)))
@@ -560,7 +560,7 @@ theorem rational_profiles_cvp [Fintype C] (ρ : C → ℝ) (n : ℕ → C → �
     (fun j m W => empiricalAverage S (rationalProfile ρ η j m)
       (execute S (rationalProfile ρ η j m) W T) c ψ) F' F hcv hF _ he hc
 
-/-- From `hcv` alone (bridge not yet proved), the real-profile average converges to a unique deterministic limit;
+/-- Given the per-profile limits `hcv`, the real-profile average converges to a unique deterministic limit;
     no continuity of the limit law in ρ is used. -/
 theorem rational_profiles_cvp_cauchy [Fintype C] (ρ : C → ℝ) (n : ℕ → C → ℕ)
     (hρ : ∀ c, 0 < ρ c)

@@ -1,11 +1,8 @@
 /- Full coordinate exchangeability turns deterministic empirical limits into factorized
    finite-coordinate limits. The finite error is the collision probability of sampling
    with replacement; no finite-width independence is used. -/
-import Mathlib.Data.Fintype.CardEmbedding
-import Mathlib.Logic.Equiv.Fintype
 import Mathlib.Analysis.SpecialFunctions.Choose
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.RandStream
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

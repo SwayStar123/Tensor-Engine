@@ -1,6 +1,6 @@
 /- Original-instruction Cholesky expansion of the actual assembled Gaussian hats. -/
+import TensorEngine.Proofs.Blocks.CDCRecursionCov
 import TensorEngine.Proofs.Blocks.CDCScalarDirection
-import TensorEngine.Proofs.Blocks.CDCRecursionLaw
 import TensorEngine.Proofs.Programs.General.X.MYang
 
 open MeasureTheory ProbabilityTheory Finset

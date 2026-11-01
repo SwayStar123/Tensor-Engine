@@ -26,6 +26,7 @@ namespace TensorEngine
 #print axioms cdc_plus_master_commensurate_identity_holds
 #print axioms cdc_moment_feedback_witness_identity_holds
 #print axioms cdc_silu_universality_witness_identity_holds
+#print axioms cdc_master_real_ratios_identity_holds
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy
 #print axioms Blocks.block_univ_expansion
@@ -85,5 +86,12 @@ namespace TensorEngine
 #print axioms Blocks.CDC.Backprop.Stacked.forward_eq_dense
 #print axioms Blocks.CDC.Backprop.Stacked.backward_eq_dense
 #print axioms Blocks.CDC.Backprop.Stacked.up_law
+#print axioms Blocks.CDC.class_adjoint_limit
+#print axioms Blocks.CDC.class_adjoint_ratio
+#print axioms VardimReal.execute_normalize
+#print axioms VardimReal.execute_eq_natView
+#print axioms VardimReal.classRows_eq_history
+#print axioms VardimReal.rationalProfile_cvp
+#print axioms VardimReal.rational_profiles_cvp_cauchy
 
 end TensorEngine

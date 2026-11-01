@@ -1,6 +1,6 @@
 /- Singular class regression by Gram-Schmidt. Compatibility at zero pivots is stated as annihilation
    of null vectors and is derived below from a proportional Gram representation. -/
-import TensorEngine.Proofs.Blocks.CDCRegressionDefs
+import TensorEngine.Proofs.Programs.Degenerate.GS
 
 open Finset
 

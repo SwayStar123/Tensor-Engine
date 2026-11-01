@@ -1,10 +1,5 @@
 /- The unit-size CDC model has unit covariance
    and adjoint dimension factors. -/
-import TensorEngine.Proofs.Blocks.CDCRegularity
-import TensorEngine.Proofs.Blocks.CDCRecursionLaw
-import TensorEngine.Proofs.Blocks.CDCScalarDirection
-import TensorEngine.Proofs.Blocks.CDCScalarRegression
-import TensorEngine.Proofs.Blocks.CDCMaster
 import TensorEngine.Proofs.Blocks.CDCMasterFrozen
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

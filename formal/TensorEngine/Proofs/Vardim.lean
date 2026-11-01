@@ -1,5 +1,10 @@
-/- Checked commensurate CDC-network claims. Arbitrary asymptotic dimension ratios remain open. -/
+/- Checked CDC-network claims: commensurate rays, and real ratios for Lipschitz moment-free programs. -/
 import TensorEngine.Generated.Vardim
+import TensorEngine.Proofs.Blocks.CDCCanonicalKernel
+import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
+import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
+import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
+import TensorEngine.Proofs.Blocks.UniversalWitness
 
 namespace TensorEngine
 
@@ -65,5 +70,8 @@ theorem cdc_gaussian_kernel_identity_holds : cdc_gaussian_kernel_identity :=
 theorem cdc_channel_witness_identity_holds : cdc_channel_witness_identity :=
   ⟨Blocks.CDC.fourFactor_nonconstant, Blocks.CDC.fourExpansion_factorization,
     Blocks.CDC.constantUse_forward_variance, Blocks.CDC.constantUse_transpose_variance⟩
+
+theorem cdc_master_real_ratios_identity_holds : cdc_master_real_ratios_identity :=
+  fun S => VardimReal.netsor_master_vardim_real_lipschitz S
 
 end TensorEngine

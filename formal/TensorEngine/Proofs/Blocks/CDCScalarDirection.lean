@@ -1,6 +1,6 @@
 /- Scalar CDC Gram-Schmidt directions. The Gram is computed from the proved class limit law. -/
-import TensorEngine.Proofs.Blocks.CDCZdotDirections
 import TensorEngine.Proofs.Blocks.CDCRegressionDefs
+import TensorEngine.Proofs.Blocks.CDCZdotDirections
 
 open MeasureTheory ProbabilityTheory Finset
 

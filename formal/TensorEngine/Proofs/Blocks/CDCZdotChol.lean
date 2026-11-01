@@ -1,6 +1,6 @@
 /- The square submatrices of one CDC matrix share their input Cholesky coefficients. -/
+import TensorEngine.Proofs.Blocks.CDCRecursion
 import TensorEngine.Proofs.Blocks.CDCZdotIndex
-import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory ProbabilityTheory Finset
 
