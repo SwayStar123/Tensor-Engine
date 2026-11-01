@@ -251,3 +251,31 @@ def test_independent_rows_take_unequal_key_variances():
     assert INDEPENDENT_ROWS in sc.stated
     np.testing.assert_allclose(dq.uses.within, np.eye(4), atol=0.0)
     np.testing.assert_allclose(dk.uses.within, np.eye(4), atol=0.0)
+
+
+@pytest.mark.parametrize("sink", [True, False], ids=["sink", "no_sink"])
+def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
+    """Block causality leaves the first block's queries without a key (`softmax.visible_rows`): with a sink their
+    weight is all on it, a defined row with no key energy, so the forward prediction reads them; without one the row
+    is undefined and the prediction raises the engine's error."""
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.attend import attend_moments
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.test_coefficient_certificates import _attention_graph as attention
+
+    def probs(g, scores):
+        masked = g.keymask(scores, "masked", "blocks", block=g.dim("block"))
+        return (g.sink_softmax if sink else g.softmax)(masked, "probs", mask="none")
+    graph = attention(probs)
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(
+        {"vocab": 11, "d_model": 16, "heads": 2, "head_dim": 8, "block": 2}, {"width": 1.0}, {}))
+    if not sink:
+        with pytest.raises(DerivationError, match="query row 0 sees no key and no sink"):
+            model.predicted_rms(8)
+        return
+    (rms,) = model.predicted_rms(8)["attn"]
+    assert np.isfinite(rms) and rms > 0
+    energy, _ = attend_moments(8, 4, 1.0, Visibility("blocks", block=2, sink=0.0))
+    assert (energy[:2] == 0).all() and (energy[2:] > 0).all()

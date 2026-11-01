@@ -12,6 +12,7 @@ import numpy as np
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Stated
 from ..claims import KEY_POSITION_NULL
+from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -563,19 +564,24 @@ def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len
         raise UnsupportedFirstStepError(
             op.kind, op, f"`Attend.predict` and the forward moments take the query count from the loss length "
                          f"({seq_len}), so {queries} queries have no forward moments")
-    try:
-        return visible_rows(mask, queries, keys)
-    except ValueError as error:
-        raise UnsupportedFirstStepError(op.kind, op, str(error)) from None
+    visible = mask.mask(queries, keys)
+    empty = _empty_rows(visible)
+    if empty.size:
+        raise UnsupportedFirstStepError(op.kind, op, f"query row {empty[0]} sees no key: the score-row law reads one")
+    return visible
 
 
 def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
-    """``mask``'s (queries, keys) visible keys, every query row seeing one (else its softmax row is undefined)."""
+    """``mask``'s (queries, keys) visible keys; a row seeing none is defined only with a sink (all its weight on it)."""
     visible = mask.mask(queries, keys)
-    empty = np.flatnonzero(~visible.any(axis=1))
-    if empty.size:
-        raise ValueError(f"query row {empty[0]} sees no key: its softmax row is undefined")
+    empty = _empty_rows(visible)
+    if empty.size and mask.sink is None:
+        raise DerivationError(f"query row {empty[0]} sees no key and no sink: its softmax row is undefined")
     return visible
+
+
+def _empty_rows(visible: np.ndarray) -> np.ndarray:
+    return np.flatnonzero(~visible.any(axis=1))
 
 
 def readable(mask: str, constants):
