@@ -474,7 +474,7 @@ class Assumptions:
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
     grown_starts: output names of the residual streams whose start changes per step by more than its init scale (a
         readout's output): their zero-init writes are bounded over depth against max(init, the start's change)
-        (`solve._start_change`); every other read of the stream stays at init. None (default): derived by `derive` and
+        (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
         `evaluate` from the parameterization (rule-level calls read none). A tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
         eps C rho^(K-1) is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0 (`Sinkhorn.copy_backward`).

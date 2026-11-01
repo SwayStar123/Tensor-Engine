@@ -109,7 +109,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
-    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer, d.assumptions):
+    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         raise ValueError(f"the derivation reads streams {', '.join(d.assumptions.grown_starts)} at their start's change, "
                          "which a step growing with the gradient does not support (`solve._for`): derive it with "
                          "derive_for(graph, optimizer)")
