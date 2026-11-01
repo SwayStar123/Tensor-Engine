@@ -1260,7 +1260,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 ## Open questions (not tasks yet)
 
 - HDiT merge / split (findings 2026-10-31). Derived: crossed fans' inits couple on joint rays; zero-init writes into
-  a stream after a readout are bounded at the start's trained scale (Adam, sign, Muon). Open:
+  a stream after a readout are bounded at the start's trained scale (steps not growing with the gradient;
+  ray-checked for Adam and Muon). Open:
   - SGD keeps the init reading, not derived: its init-scale gradient (`derive_for`) counts the writes' grown size
     against the stream's vanishing init; with the trained reading its rates are incoherent. The switch is global (any
     trained step growing with the gradient).
@@ -1268,7 +1269,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     along an `init_independent_of` axis (validate.conformance defaults to depth) and without a certified atlas;
   - envelope-valued propagation shares need not commute with the projection to a ray: moe_block under SGD fails its
     gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s);
-  - the trained reading holds above a crossover width (base-lr dependent): the HDiT four-axis check along width_outer
-    (merge -0.36, split -0.46 over 32-256) fails below it; not measured above; no Muon conformance test yet.
+  - the trained reading is stated to hold above a crossover width (base-lr dependent), not measured: the HDiT
+    four-axis check along width_outer fails (merge -0.36, split -0.46 over 32-256), hypothetically below it; test:
+    width_outer at ratios to 32. No Muon conformance test yet.
 - CNN lr grid not bracketed.
 - Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/research/cross_arch_constants.md`).

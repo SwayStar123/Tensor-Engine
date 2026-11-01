@@ -7,22 +7,14 @@ reaches it through merge rather than the skip, and split's lerp output change. S
 images, `hdit_task`'s noise law); widths vary one axis at a time, and both together on the diagonal width_mid =
 2 width_outer under the two-axis rules and under the rules traced along the diagonal as one axis.
 
-Prediction (written before any run, at a313b74, whose two-axis inits were the product of the per-axis ones; measured
-outcome and the fix: docs/findings_log.md 2026-10-31):
-- Along width_outer (width_mid fixed) merge is a readout of the outer level (init and lr ~ 1/width_outer) and split
-  an input layer of it (width_outer-independent). Asymptotically flat: merge dW x0, the built part of merge W0 dx,
-  split W0 dx and split dW dx. Finite-width pieces with slope -1/2: merge W0 x0 (exactly), the CLT part of merge
-  W0 dx, and split dW x0 (split's input at init is merge's init output). So merge's total change has a slope in
-  (-1/2, 0) that flattens with width (kappa growing ~ width_outer^1/2 once the built part dominates); a constant
-  slope near -0.4 with a flat kappa ~ 1 would mean the built part never arrives (the readout init is not needed).
-  The merge-path share of the outer stream's gradient is flat.
-- Along width_mid (width_outer fixed) the mirror image: merge an input layer (all terms flat), split a readout
-  (dW x0 flat; W0 x0 slope -1/2; W0 dx between -1/2 and 0); the merge-path gradient share falls as width_mid^-1/2.
-- On the diagonal both rule sets have the same lrs (Adam's 1/fan_in); the two-axis inits are the product of the
-  per-axis ones, ~1/width, below the one-axis derivation's width^-1/2 (the maximal stable init is a min over the two
-  axes, which a product of monomials cannot express): merge's init output W0 x0 then falls as width^-1/2 under the
-  two-axis rules and is flat under the one-axis ones; the changes are flat under both. (Since the fix the engine's
-  two-axis inits are that min, so its two-axis rules on the diagonal are the one-axis ones.)
+Measured at a313b74, before the crossed-fan init and grown-stream-start fixes (numbers: docs/findings_log.md
+2026-10-31). Prediction, written before any run:
+- Along width_outer merge is a readout (init and lr ~ 1/width_outer), split an input layer: merge dW x0, the built
+  part of merge W0 dx and split's W0 dx, dW dx flat; merge W0 x0, the CLT part of merge W0 dx and split dW x0 slope
+  -1/2. Merge's total change flattens with width as kappa grows (a constant slope near -0.4 with kappa ~ 1 would mean
+  the built part never arrives). Along width_mid the mirror image.
+- On the diagonal a313b74's two-axis inits (the product of the per-axis ones, ~1/width) are below the one-axis
+  derivation's width^-1/2: merge W0 x0 falls as width^-1/2 under them and is flat under the one-axis rules.
 
     python -m experiments.merge_split_diagnostic            # every sweep, 3 seeds
     python -m experiments.merge_split_diagnostic --quick    # smoke run
@@ -88,7 +80,7 @@ class Probe:
 
 
 def run(builder, rules_of, scale, seed, steps, record):
-    """Train ``steps`` Adam steps under the engine rules at ``scale``; the per-term changes at each step in ``record``."""
+    """Train ``steps`` Adam steps under the engine rules at ``scale``; each step's per-term changes in ``record``."""
     traced, rules = rules_of
     torch.manual_seed(seed)
     model = builder(**scale)
