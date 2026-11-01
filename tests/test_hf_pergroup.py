@@ -536,12 +536,12 @@ def fake_train(land, calls, code):
     return train
 
 
-def run_phase_b(out, base, monkeypatch, land, calls=None, members=MEMBERS):
+def run_phase_b(out, base, monkeypatch, land, calls=None, members=MEMBERS, model="vit", source="cifar"):
     monkeypatch.setattr(h, "train", fake_train(land, [] if calls is None else calls, PHASE_B_CODE))
     monkeypatch.setattr(h, "write_engine_report", lambda *args: None)
     monkeypatch.setattr(hp, "role_members", lambda model, p: members)
-    hp.execute_pergroup(InlinePool(), P, "vit", base, out, "cifar")
-    return hp.load_runs(out, "vit", BASE_K)
+    hp.execute_pergroup(InlinePool(), P, model, base, out, source)
+    return hp.load_runs(out, model, BASE_K)
 
 
 @pytest.fixture
@@ -1144,7 +1144,8 @@ def test_a_wide_floor_labels_a_determined_target_flat_and_the_report_prints_the_
     monkeypatch.setattr(hp, "TARGETS", tuple(t._replace(floor=0.45) for t in hp.TARGETS))
     s = hp.followup_model(runs_b, runs_f, P, WRITE_MEMBERS, "vit")
     assert [t["flat"] for t in s["roles"]["write"]["targets"]] == [True, False]       # d512 is an undetermined edge
-    text = hp.format_followup(h._json_safe({"vit": s, "llama": {"complete": False, "missing": 4}}))
+    text = hp.format_followup(h._json_safe({"vit": {**s, "interaction": None},
+                                            "llama": {"complete": False, "missing": 4, "interaction": None}}))
     assert text.count("### vit: Follow-up (post hoc to phase B)\n") == 1
     assert ("null role fired in phase B: False. Floor F (phase B's max |val diff|): write d128 0.45, write d512 0.45"
             in text)
@@ -1199,10 +1200,10 @@ def write_world(tmp_path, base, monkeypatch):
     return land, tmp_path / "b"
 
 
-def follow_up(out, phase_b, base, monkeypatch, land, calls=None, members=WRITE_MEMBERS):
+def follow_up(out, phase_b, base, monkeypatch, land, calls=None, members=WRITE_MEMBERS, model="vit", source="cifar"):
     monkeypatch.setattr(h, "train", fake_train(land, [] if calls is None else calls, FOLLOWUP_CODE))
     monkeypatch.setattr(hp, "role_members", lambda model, p: members)
-    hp.execute_followup(InlinePool(), P, "vit", base, phase_b, out, "cifar")
+    hp.execute_followup(InlinePool(), P, model, base, phase_b, out, source)
 
 
 def snapshot(directory):
@@ -1259,7 +1260,7 @@ def test_an_unfinished_follow_up_reports_not_run_and_no_verdicts(write_world, ba
     follow_up(out, phase_b, base, monkeypatch, land)
     (out / "runs" / "vit_w512_frozen_s3.json").unlink()
     summary = hp.analyze_followup(out, phase_b, base)
-    assert summary == {"vit": {"complete": False, "missing": 1}}
+    assert summary == {"vit": {"complete": False, "missing": 1, "interaction": None}}
     assert hp.format_followup(summary) == (
         "\n### vit: Follow-up (post hoc to phase B): not run (at least 1 points missing); no verdicts")
 
@@ -1352,6 +1353,163 @@ def test_the_cli_takes_followup_and_the_directories_the_same_way_in_run_and_anal
         with pytest.raises(SystemExit):
             hp.main(argv)
         assert message in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- follow-up 2: Llama's vector gain and out
+
+LLAMA_MEMBERS = {role: MEMBERS[role] for role in ("out", "vector")}
+OUT_STAR = 1.7                                  # out's optimum at both widths of the landscape below
+
+
+def interacting(width, octs, seed):
+    """Val loss with out's bowl at 1.7 and the vector's bowl at 8, which out at 1.7 halves (the interaction)."""
+    out, vector = octs.get("out", 0.0), octs.get("vector", 0.0)
+    val = 1 + 0.1 * (out - OUT_STAR) ** 2 + (0.1 if out == 0 else 0.05) * (vector - 8) ** 2
+    return val, val + 0.5
+
+
+@pytest.fixture
+def llama_world(tmp_path, monkeypatch):
+    """Phase B on disk for Llama (roles out and vector) on `interacting`; phase A beside it; the files' snapshots."""
+    need("llama")
+    write_phase_a(tmp_path / "a", "llama", P, "shard")
+    run_phase_b(tmp_path / "b", tmp_path / "a", monkeypatch, interacting, members=LLAMA_MEMBERS, model="llama",
+                source="shard")
+    return tmp_path / "a", tmp_path / "b", tmp_path / "f"
+
+
+def llama_follow_up(world, monkeypatch, calls=None, land=interacting):
+    base, phase_b, out = world
+    follow_up(out, phase_b, base, monkeypatch, land, calls, LLAMA_MEMBERS, "llama", "shard")
+
+
+def interaction_names(out):
+    return sorted(f.name for f in (out / "runs").glob("llama_w512_interaction_*.json"))
+
+
+def test_the_nine_points_are_llama_vector_d512_at_0_4_8_with_out_at_phase_bs_d512_fit(llama_world):
+    base, phase_b, out = llama_world
+    runs_b = hp.load_runs(phase_b, "llama", BASE_K)
+    points = hp.interaction_points(runs_b, {}, P, "llama")
+    assert [(pt.arm, pt.width, pt.depth, pt.k, pt.seed) for pt in points] == [
+        ("interaction", 512, 2, j, s) for j in (0, 4, 8) for s in (1, 2, 3)]
+    assert all(pt.octaves == (("out", pytest.approx(1.7)), ("vector", pt.k)) for pt in points)
+    assert hp.multipliers(points[3]) == {"out": pytest.approx(2 ** 1.7), "vector": 16.0}
+    roles = list(LLAMA_MEMBERS)
+    assert hp.combined_octaves(runs_b, roles, P)[(hp.COMBINED, COND[512])]["out"] == points[0].octaves[0][1]
+    assert hp.interaction_points(runs_b, {}, P, "vit") == []
+    done = {("interaction", 512, 2): {(0, 1): {}, (4, 2): {}, (8, 3): {}}}
+    assert [(pt.k, pt.seed) for pt in hp.interaction_points(runs_b, done, P, "llama")] == [
+        (0, 2), (0, 3), (4, 1), (4, 3), (8, 1), (8, 2)]
+
+
+def test_the_out_octave_is_phase_bs_fit_at_d512_not_d128():
+    land = landscape(optima_table(out={128: 0.4, 512: 2.5}, vector=0.0), vector_limit=INF)
+    runs_b = play(land, ["out"], 128) | play(land, ["out"], 512)
+    assert hp.out_octave(runs_b, P) == pytest.approx(2.5)
+
+
+def d(mean, *per_seed):
+    return {"mean": mean, "per_seed": list(per_seed)}
+
+
+def test_paired_delta_is_the_mean_and_per_seed_difference_and_infinite_with_a_diverged_seed():
+    delta = hp.paired_delta([1.0, 2.0, 3.5], [1.5, 2.0, 3.0])
+    assert delta == {"mean": 0.0, "per_seed": [-0.5, 0.0, 0.5]}
+    assert hp.paired_delta([1.0, INF, 1.0], [1.0] * 3) == {"mean": INF, "per_seed": [INF] * 3}
+    assert hp.paired_delta([1.0] * 3, [1.0, 1.0, INF]) == {"mean": INF, "per_seed": [INF] * 3}
+
+
+@pytest.mark.parametrize("deltas, v0, reading", [
+    ([d(-0.01, -0.01, -0.02, -0.0001), d(-0.02, -0.02, -0.02, -0.02)], 1.0, hp.PERSISTS),
+    ([d(-0.001, -0.001, -0.001, -0.001), d(-0.0048, -0.01, -0.01, -0.0001)], 1.0, hp.PERSISTS),   # one is enough
+    ([d(-0.0047, -0.01, -0.01, -0.01), d(0.3, 0.3, 0.3, 0.3)], 1.0, hp.AN_INTERACTION),            # -F is not < -F
+    ([d(-0.001, -0.001, -0.001, -0.001), d(0.0, 0.0, 0.0, 0.0)], 1.0, hp.AN_INTERACTION),
+    ([d(-0.01, -0.02, -0.02, 0.0), d(0.0, 0.0, 0.0, 0.0)], 1.0, hp.INCONCLUSIVE),                  # a seed is not < 0
+    ([d(-0.01, -0.02, -0.02, 0.01), d(0.0, 0.0, 0.0, 0.0)], 1.0, hp.INCONCLUSIVE),
+    ([d(-0.02, -0.02, -0.02, 0.01), d(-0.02, -0.03, -0.02, 0.01)], 1.0, hp.INCONCLUSIVE),
+    ([d(-0.0047, -0.0047, -0.0047, -0.0047), d(-0.0048, -0.01, -0.01, 0.0)], 1.0, hp.INCONCLUSIVE),
+    ([d(-0.02, -0.02, -0.02, -0.02), d(INF, INF, INF, INF)], 1.0, hp.PERSISTS),                    # Δ_8 = ∞
+    ([d(-0.001, -0.001, -0.001, -0.001), d(INF, INF, INF, INF)], 1.0, hp.AN_INTERACTION),
+    ([d(INF, INF, INF, INF), d(INF, INF, INF, INF)], 1.0, hp.AN_INTERACTION),
+    ([d(-0.02, -0.02, -0.02, -0.02), d(-0.02, -0.02, -0.02, -0.02)], INF, hp.INCONCLUSIVE),       # V(0) = ∞
+    ([d(INF, INF, INF, INF), d(INF, INF, INF, INF)], INF, hp.INCONCLUSIVE)])
+def test_the_three_readings_with_the_floor_the_per_seed_signs_and_infinite_deltas(deltas, v0, reading):
+    assert hp.interaction_reading(deltas, v0, 0.0047) == reading
+
+
+def test_the_registered_setting_floor_and_labels_of_follow_up_2():
+    t = hp.LLAMA_VECTOR_512
+    assert (t.model, t.role, t.width, t.floor) == ("llama", "vector", 512, 0.0047)
+    assert (hp.INTERACTION_OUT, hp.INTERACTION_JS) == ("out", (0, 4, 8))
+    assert (hp.PERSISTS, hp.AN_INTERACTION) == (
+        "vector gain persists with out at its optimum",
+        "no vector gain at 2^4 or 2^8 beyond the floor with out at its optimum: an interaction with out")
+
+
+def test_the_interaction_runs_a_rerun_runs_nothing_and_phase_bs_files_are_never_written(llama_world, monkeypatch):
+    base, phase_b, out = llama_world
+    before = {d: snapshot(d) for d in (base, phase_b)}
+    calls = []
+    llama_follow_up(llama_world, monkeypatch, calls)
+    assert {d: snapshot(d) for d in (base, phase_b)} == before
+    assert interaction_names(out) == [f"llama_w512_interaction_j{j}_s{s}.json" for j in (0, 4, 8) for s in (1, 2, 3)]
+    assert sum(1 for c in calls if c[1] == (("out", pytest.approx(1.7)), ("vector", 4))) == 3
+    record = json.loads((out / "runs" / "llama_w512_interaction_j4_s2.json").read_text())
+    assert (record["name"], record["j"], record["seed"], record["log2_lr"]) == (
+        "interaction", 4, 2, BASE_K * h.LOG2_STEP)
+    assert record["octaves"] == {"out": pytest.approx(1.7), "vector": 4}
+    assert record["role_lr"] == {"out": pytest.approx(2 ** 1.7), "vector": 16.0}
+    after, again = snapshot(out), []
+    llama_follow_up(llama_world, monkeypatch, again)
+    assert again == [] and snapshot(out) == after
+    for f in (out / "runs").glob("llama_w512_interaction_*.json"):     # follow-up 1 is complete: only these 9 re-run
+        f.unlink()
+    rerun = []
+    llama_follow_up(llama_world, monkeypatch, rerun)
+    assert len(rerun) == 9 and {c[0] for c in rerun} == {512}
+    assert sorted({dict(c[1])["vector"] for c in rerun}) == [0, 4, 8] and len(interaction_names(out)) == 9
+    assert {d: snapshot(d) for d in (base, phase_b)} == before
+
+
+def test_analyze_prints_follow_up_2_under_its_own_heading_after_follow_up_1(llama_world, monkeypatch):
+    base, phase_b, out = llama_world
+    llama_follow_up(llama_world, monkeypatch)
+    summary = hp.analyze_followup(out, phase_b, base)
+    assert json.loads((out / "summary.json").read_text()) == summary
+    s = summary["llama"]["interaction"]
+    assert s["reading"] == hp.PERSISTS and s["out"] == pytest.approx(1.7) and s["top"] == 8
+    assert [(x["j"], x["mean"]) for x in s["deltas"]] == [(4, pytest.approx(-2.4)), (8, pytest.approx(-3.2))]
+    assert s["contrast_out_1"]["mean"] == pytest.approx(-6.4) and s["difference"]["mean"] == pytest.approx(3.2)
+    lines = hp.format_followup(summary).splitlines()
+    for line in (
+            "### llama: Follow-up (post hoc to phase B)",
+            "### llama: Follow-up 2 (post hoc to follow-up 1)",
+            "Vector at 2^j, out at 2^1.70 (phase B's optimum), floor F 0.0047. Reading: "
+            "vector gain persists with out at its optimum",
+            "Δ_4 = V(4) - V(0), out at its optimum: -2.4000 (-2.4000, -2.4000, -2.4000)",
+            "Δ_8 = V(8) - V(0), out at its optimum: -3.2000 (-3.2000, -3.2000, -3.2000)",
+            "Δ_8 with out at 1 (follow-up 1's contrast): -6.4000 (-6.4000, -6.4000, -6.4000)",
+            "Difference of the two contrasts at j = 8: 3.2000 (3.2000, 3.2000, 3.2000)",
+            "| 0 | 4.2000 | 4.7000 ± 0.0000 |", "| 4 | 1.8000 | 2.3000 ± 0.0000 |",
+            "| 8 | 1.0000 | 1.5000 ± 0.0000 |"):
+        assert line in lines, line
+    assert lines.index("### llama: Follow-up (post hoc to phase B)") < lines.index(
+        "### llama: Follow-up 2 (post hoc to follow-up 1)")
+    assert sum("Follow-up 2" in line for line in lines) == 1
+
+
+def test_before_the_nine_runs_analyze_says_follow_up_2_has_not_run(llama_world, monkeypatch):
+    base, phase_b, out = llama_world
+    llama_follow_up(llama_world, monkeypatch)
+    for f in (out / "runs").glob("llama_w512_interaction_*_s3.json"):
+        f.unlink()
+    summary = hp.analyze_followup(out, phase_b, base)
+    assert summary["llama"]["interaction"] == {"complete": False, "missing": 3}
+    text = hp.format_followup(summary)
+    assert ("\n### llama: Follow-up 2 (post hoc to follow-up 1): not run (at least 3 points missing); no verdicts"
+            in text)
+    assert "### llama: Follow-up (post hoc to phase B)\n" in text           # follow-up 1's section is still read out
 
 
 # ---------------------------------------------------------------- toy end to end, and the one CLI rule

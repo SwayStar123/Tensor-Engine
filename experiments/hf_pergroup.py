@@ -7,9 +7,10 @@
 
 Pre-registered in hf_pergroup_preregistration.md. `--base` is phase A's results (`experiments.hf_transfer`'s matched
 follow-up), `--out` those of the command: phase B (each graph-derived role's lr x 2^j, then every role at its own
-optimum) or, with `--followup`, the extended search for the roles phase B left undetermined, which reads phase B
-(`--phase-b`) and writes only its own `--out`. Everything the schedule decides is a pure function of the run files, so a
-run resumes and `analyze` recomputes every selection, from the role membership `run` saved (`roles_<model>.json`).
+optimum) or, with `--followup`, the extended search for the roles phase B left undetermined and follow-up 2's Llama
+points (vector at j, out at its optimum), which reads phase B (`--phase-b`) and writes only its own `--out`. Everything
+the schedule decides is a pure function of the run files, so a run resumes and `analyze` recomputes every selection,
+from the role membership `run` saved (`roles_<model>.json`).
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from experiments.release.arms import ROLES, engine_roles
 
 ALL, COMBINED, CARRIED = "all", "combined", "carried"   # runs beside the roles: C_T (each width's own optima), C_P
 FROZEN = "frozen"                              # the follow-up's run with a role's multiplier exactly 0 (octave None)
+INTERACTION = "interaction"                    # follow-up 2's runs: Llama's vector at j with out at its phase B optimum
 NULL_ROLE = "other"                            # ViT: a 10-entry logit bias, whose multiplier should barely matter
 OCTAVE = 1.0                                   # grid spacing in log2 of the multiplier
 GRID = {"radius": 2, "extend_by": 1, "max_extensions": 2, "max_shifts": 2}    # hf_transfer's schedule, in octaves
@@ -41,14 +43,14 @@ PR53 = {"vit": {"engine_transfer": (1.720, 0.064), "tuned_sp": (1.632, 0.035), "
 
 
 class RolePoint(NamedTuple):
-    """`h.Point`'s fields, so `h._drive` takes it: `arm` is a role, ALL, COMBINED, CARRIED or FROZEN; `k` is the
-    exponent j."""
+    """`h.Point`'s fields, so `h._drive` takes it: `arm` is a role, ALL, COMBINED, CARRIED, FROZEN or INTERACTION; `k`
+    is the exponent j (INTERACTION: the vector's)."""
     arm: str
     width: int
     depth: int
     k: int                                     # octaves of the multiplier; 0 for ALL, COMBINED, CARRIED, FROZEN
     seed: int
-    octaves: tuple = ()                        # COMBINED, CARRIED, FROZEN: ((role, octave), ...); FROZEN's is None
+    octaves: tuple = ()                        # COMBINED, CARRIED, FROZEN, INTERACTION: ((role, octave), ...); FROZEN's is None
 
 
 def role_protocol(p: h.Protocol) -> h.Protocol:
@@ -58,7 +60,7 @@ def role_protocol(p: h.Protocol) -> h.Protocol:
 
 def octaves(point: RolePoint) -> dict[str, float | None]:
     """Octave of the lr multiplier each role of the point carries (roles not named run at 1); None is exactly 0."""
-    if point.arm in (COMBINED, CARRIED, FROZEN):
+    if point.arm in (COMBINED, CARRIED, FROZEN, INTERACTION):
         return dict(point.octaves)
     return {} if point.arm == ALL else {point.arm: point.k}
 
@@ -273,13 +275,16 @@ def verdict_label(rule: str, noisy: bool, fired: bool) -> str:
     return rule + (f" ({NOISE})" if noisy else "") + (f" ({NULL_FIRED})" if marked else "")
 
 
+def losses_at(val: dict, j: int) -> list[float]:
+    return [val[(j, s)] for s in h.SEEDS]
+
+
 def gain(val: dict, fit: h.Fit) -> dict | None:
     """g = V(0) - V(best) over the seeds' mean and per seed (may be negative); None with no finite best."""
     if fit.best is None:
         return None
-    def at(j):
-        return [val[(j, s)] for s in h.SEEDS]
-    return {"mean": h.mean(at(0)) - h.mean(at(fit.best)), "per_seed": [a - b for a, b in zip(at(0), at(fit.best))]}
+    at_zero, at_best = losses_at(val, 0), losses_at(val, fit.best)
+    return {"mean": h.mean(at_zero) - h.mean(at_best), "per_seed": [a - b for a, b in zip(at_zero, at_best)]}
 
 
 def above_null(g: dict | None, null: dict | None) -> bool | None:
@@ -636,9 +641,9 @@ class Target(NamedTuple):
     frozen: bool = False                       # also run the role at multiplier 0
 
 
+LLAMA_VECTOR_512 = Target("llama", "vector", 512, 0.0047, VECTOR_UP)      # also follow-up 2's setting and floor
 TARGETS = (Target("vit", "write", 128, 0.0047, FROZEN_WRITE, frozen=True),
-           Target("vit", "write", 512, 0.0084, FROZEN_WRITE, frozen=True),
-           Target("llama", "vector", 512, 0.0047, VECTOR_UP),
+           Target("vit", "write", 512, 0.0084, FROZEN_WRITE, frozen=True), LLAMA_VECTOR_512,
            Target("llama", "vector", 128, 0.0070, VECTOR_HIGH, first=(3, 4, 5, 6, 7)))
 
 
@@ -764,8 +769,10 @@ def execute_followup(pool, p: h.Protocol, model: str, base, phase_b, out, source
     check_members(phase_b, model, role_members(model, p))
     h._check_out(out, p, model, source)
     runs_f = load_runs(out, model, base_k)
-    h._drive(pool, runs_f, lambda: followup_points(runs_b, runs_f, p, model), h._job(p, model, source, out),
-             f"{model} follow-up", functools.partial(_execute, base_k))
+    def wanted():
+        return followup_points(runs_b, runs_f, p, model) + interaction_points(runs_b, runs_f, p, model)
+    h._drive(pool, runs_f, wanted, h._job(p, model, source, out), f"{model} follow-up",
+             functools.partial(_execute, base_k))
 
 
 def target_summary(t: Target, val: dict, fit: h.Fit, frozen: dict | None) -> dict:
@@ -811,7 +818,9 @@ def analyze_followup(out, phase_b=DEFAULT_OUT, base=BASE) -> dict:
     """The follow-up's read-out for every model with runs in the follow-up directory `out`."""
     def one(p, base_k, model):
         runs_b, members = finished_phase_b(phase_b, model, base_k, p)
-        return followup_model(runs_b, load_runs(Path(out), model, base_k), p, members, model)
+        runs_f = load_runs(Path(out), model, base_k)
+        return {**followup_model(runs_b, runs_f, p, members, model),
+                "interaction": interaction_summary(runs_b, runs_f, p, model)}
     return summarize(out, base, phase_b, one)
 
 
@@ -846,7 +855,88 @@ def format_followup(summary: dict) -> str:
         else:
             lines.append(f"\n### {model}: {FOLLOWUP_TITLE}: not run (at least {s['missing']} points missing); "
                          "no verdicts")
+        if s["interaction"]:
+            lines += _interaction_lines(model, s["interaction"])
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- follow-up 2: Llama's vector gain and out
+
+FOLLOWUP2_TITLE = "Follow-up 2 (post hoc to follow-up 1)"
+INTERACTION_OUT, INTERACTION_JS = "out", (0, 4, 8)   # the role held at its phase B optimum; the vector's octaves
+PERSISTS = "vector gain persists with out at its optimum"
+AN_INTERACTION = "no vector gain at 2^4 or 2^8 beyond the floor with out at its optimum: an interaction with out"
+
+
+def out_octave(runs_b: h.Runs, p: h.Protocol) -> float:
+    """The octave of out at the target width that C_T used (phase B's fit)."""
+    fit = role_fit(runs_b, INTERACTION_OUT, target_cond(LLAMA_VECTOR_512, p), p)
+    return chosen_octaves({INTERACTION_OUT: fit})[INTERACTION_OUT]
+
+
+def interaction_points(runs_b: h.Runs, runs_f: h.Runs, p: h.Protocol, model: str) -> list[RolePoint]:
+    """Follow-up 2's points that have not run: Llama's vector d512 at each j in INTERACTION_JS, out at its optimum."""
+    t = LLAMA_VECTOR_512
+    if model != t.model:
+        return []
+    cond, out = target_cond(t, p), out_octave(runs_b, p)
+    done = runs_f.get((INTERACTION, *cond), {})
+    return [RolePoint(INTERACTION, *cond, j, s, ((INTERACTION_OUT, out), (t.role, j)))
+            for j in INTERACTION_JS for s in h.SEEDS if (j, s) not in done]
+
+
+def paired_delta(a: list[float], b: list[float]) -> dict:
+    """mean(a) - mean(b) and a - b per seed; infinite wherever a diverged seed is involved."""
+    if not all(math.isfinite(x) for x in [*a, *b]):
+        return {"mean": math.inf, "per_seed": [math.inf] * len(a)}
+    return {"mean": h.mean(a) - h.mean(b), "per_seed": [x - y for x, y in zip(a, b)]}
+
+
+def interaction_reading(deltas: list[dict], v0: float, floor: float) -> str:
+    """The pre-registered reading from Δ_j = V(j) - V(0) with out at its optimum (j > 0) and V(0); a diverged V(0)
+    is inconclusive."""
+    if not math.isfinite(v0):
+        return INCONCLUSIVE
+    if any(d["mean"] < -floor and all(x < 0 for x in d["per_seed"]) for d in deltas):
+        return PERSISTS
+    return AN_INTERACTION if all(d["mean"] >= -floor for d in deltas) else INCONCLUSIVE
+
+
+def interaction_summary(runs_b: h.Runs, runs_f: h.Runs, p: h.Protocol, model: str) -> dict | None:
+    """Follow-up 2's read-out from the run files: the reading, Δ_j, follow-up 1's contrast with out at 1 (which needs
+    follow-up 1's runs) and the difference, and each point's val and test loss; None for a model it does not concern,
+    and no reading while a point is missing."""
+    t = LLAMA_VECTOR_512
+    if model != t.model:
+        return None
+    missing = interaction_points(runs_b, runs_f, p, model) + followup_points(runs_b, runs_f, p, model)
+    if missing:
+        return {"complete": False, "missing": len(missing)}
+    cond, top = target_cond(t, p), INTERACTION_JS[-1]
+    val, one = h.losses(runs_f, INTERACTION, cond), target_val(runs_b, runs_f, t, p)
+    deltas = [{"j": j, **paired_delta(losses_at(val, j), losses_at(val, 0))} for j in INTERACTION_JS[1:]]
+    contrast = paired_delta(losses_at(one, top), losses_at(one, 0))
+    return {"complete": True, "out": out_octave(runs_b, p), "floor": t.floor, "top": top, "deltas": deltas,
+            "reading": interaction_reading(deltas, h.mean(losses_at(val, 0)), t.floor), "contrast_out_1": contrast,
+            "difference": paired_delta(deltas[-1]["per_seed"], contrast["per_seed"]),
+            "points": [{"j": j, "val": h.mean(losses_at(val, j)),
+                        "test": h._test_at(runs_f, INTERACTION, cond, j, h.SEEDS)} for j in INTERACTION_JS]}
+
+
+def _interaction_lines(model: str, s: dict) -> list[str]:
+    heading = f"\n### {model}: {FOLLOWUP2_TITLE}"
+    if not s["complete"]:
+        return [f"{heading}: not run (at least {s['missing']} points missing); no verdicts"]
+    top = s["top"]
+    lines = [heading, "", f"Vector at 2^j, out at 2^{h._fmt(s['out'])} (phase B's optimum), floor F {s['floor']}. "
+             f"Reading: {s['reading']}", ""]
+    lines += [f"Δ_{d['j']} = V({d['j']}) - V(0), out at its optimum: {_gain_cell(d)}" for d in s["deltas"]]
+    lines += [f"Δ_{top} with out at 1 (follow-up 1's contrast): {_gain_cell(s['contrast_out_1'])}",
+              f"Difference of the two contrasts at j = {top}: {_gain_cell(s['difference'])}", "",
+              "Out at its optimum: val loss (mean), test loss (mean ± range):", "", "| j | val | test |",
+              "|---|---|---|"]
+    return lines + [f"| {x['j']} | {h._fmt(x['val'], 4)} | {h._fmt(x['test']['mean'], 4)} ± "
+                    f"{h._fmt(x['test']['range'], 4)} |" for x in s["points"]]
 
 
 # ---------------------------------------------------------------- CLI
