@@ -192,7 +192,7 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
 
     if not residual(dual) and all(value >= 0 for value in dual.values()):
         return dual
-    used = [r for r, value in enumerate(multipliers) if value > 0]
+    used = [int(r) for r in np.flatnonzero(values > 0)]
     free = sorted({i for r in used for i in rows[r][0]} - set(fixed) | {i for i in form if i not in fixed})
 
     def solved_on(support):

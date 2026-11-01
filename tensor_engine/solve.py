@@ -1415,7 +1415,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
 def _row_forms(exprs: list[Affine], variables: list[Var], weights: dict[str, Fraction]) -> list[tuple]:
     """Each ``expr <= 0`` as an LP row over ``variables`` along ``weights``: (exact form, bound, float form). Within a
-    `derive` call (`_solve_memo`) the rows of every solve over the same variables and weights are shared: read only."""
+    `derive` call (`_solve_memo`) the rows of each expression object (by identity, kept with its row) in the solves over
+    the same variables and weights are shared: read only."""
     index = {v: i for i, v in enumerate(variables)}
 
     def form(expr: Affine) -> tuple:
@@ -1425,8 +1426,14 @@ def _row_forms(exprs: list[Affine], variables: list[Var], weights: dict[str, Fra
     memo = _solve_memo.get()
     if memo is None:
         return [form(expr) for expr in exprs]
-    known = memo.setdefault(("rows", tuple(variables), tuple(weights.items())), {})
-    return [known[expr] if expr in known else known.setdefault(expr, form(expr)) for expr in exprs]
+    known = memo.setdefault(("rows", tuple(variables), tuple(weights.items())), {})     # id -> (expression, row)
+    rows = []
+    for expr in exprs:
+        found = known.get(id(expr))
+        if found is None or found[0] is not expr:
+            found = known[id(expr)] = expr, form(expr)
+        rows.append(found[1])
+    return rows
 
 
 def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
@@ -1498,6 +1505,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
             raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis,
                               model.modelStatusToString(status))
         solved = model.getSolution()
+        values = solved.col_value         # (each read converts the whole vector)
         try:
             dual = exact_dual(exact_rows, fixed_indices, {i: Fraction(1)},
                               np.maximum(-np.array(solved.row_dual), 0.0))
@@ -1506,15 +1514,15 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         # fix the exact upper bound of a feasible dual (HiGHS's maximum within TOL; attained by the certified point
         # when certifying) rather than a rounding of HiGHS's value, which can exceed the maximum
         value = sum(y * adjusted(exact_rows[r], fixed_indices) for r, y in dual.items())
-        if abs(float(value) - solved.col_value[i]) > TOL * max(1.0, abs(solved.col_value[i])):
+        if abs(float(value) - values[i]) > TOL * max(1.0, abs(values[i])):
             raise CertificateValidationError(
-                f"[{axis}] exact dual of stage {v}: bound {value} != HiGHS maximum {solved.col_value[i]}")
+                f"[{axis}] exact dual of stage {v}: bound {value} != HiGHS maximum {values[i]}")
         solution[v] = value
         if certifying:
             steps.append((i, dual))
         fixed_indices[i] = value
         if point is not None:
-            point[:] = list(solved.col_value)
+            point[:] = values
         model.changeColBounds(i, float(value), float(value))
     status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
     if status is not None and status != highspy.HighsModelStatus.kOptimal:
