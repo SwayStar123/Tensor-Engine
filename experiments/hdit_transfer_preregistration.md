@@ -26,7 +26,7 @@ drifts? μP (TP5 Table 3) is the width baseline.
 
 The sweep runs on `cl-hdit` at the commit after task 48 item 1 (the merge / split derivation) lands. Before the first
 sweep run, the change log records that commit, its `tensor_engine/` tree hash and `engine.txt` (rule table, stated
-assumptions, coupled entries); the 5cce0bd description below is then replaced by that table and the conditions and
+assumptions, coupled entries); the 5cce0bd description below was then replaced by that table and the conditions and
 the engine-vs-μP differences are rechecked against it. The sweep starts after task 48 item 2's coordinate check has
 run on that commit; its result is reported whatever it is and does not gate the sweep. Each run records its commit, a
 dirty flag and the tree hash; the analysis refuses runs whose trees differ. No rule changes during the sweep.
@@ -51,14 +51,12 @@ coefficient. SP and μP decay is lr-coupled (torch AdamW), as TP5 prescribes (`d
 - **Engine.** Width axes are traced at (proxy, 2 × proxy), depth axes at (1, 2) (the frontend traces one block per
   stack, so depth bases are 1, as the proxy's are). A run refuses to start on `derivation.issues`, on any
   `Undetermined` lr / ε / weight-decay / β rule it uses, or on a rule AdamW cannot execute (task 35).
-- **At the proxy** (checked at 5cce0bd, nothing trained): every engine group's lr factor, ε, decay and β equal the base
-  values, but `init_` draws Gaussian at the trace's base build's *sample* std, which differs from SP's 1/√(3 fan_in)
-  by up to 3.2% per tensor. So the engine is not exactly SP there and runs its own proxy grid. μP is exactly SP at
-  the proxy (every ñ = 1) and uses SP's proxy runs.
-- **Coupled entries at 5cce0bd.** `derive` lists `mu[mid.0.attn.out_proj.weight]` and `mu[mid.0.ff.down_proj.weight]`:
-  lr = min(depth_mid⁻¹ width_mid⁻¹, depth_mid^(−½) width_mid⁻¹ width_outer^(−½)) (ratios). The ε of every other
-  middle-stack parameter is the same envelope, and those two projections' decay is its reciprocal max(…) (lr·wd
-  fixed).
+- **At the proxy** (pinned engine, nothing trained): every engine group's lr factor, ε, decay and β equal the base
+  values, but `init_` draws Gaussian at the seeded trace's base-build sample std, which differs from SP's 1/√(3 fan_in)
+  by up to 2.5% per tensor (`time_in`). So the engine is not exactly SP there and runs its own proxy grid. μP is
+  exactly SP at the proxy (every ñ = 1) and uses SP's proxy runs.
+- **Coupled entries (pinned engine).** `sigma[merge.proj.weight]` = min(width_mid^½ width_outer⁻¹, width_outer^(−½)) and
+  `sigma[split.proj.weight]` = min(width_mid⁻¹ width_outer^½, width_mid^(−½)), both certified; nothing held unchecked.
 - **μP** (TP5 Table 3, base-width form, `docs/papers/tp5.md` §4). Table 3 gives SP Adam lr 1 on every tensor, μP
   1/fan_in on hidden and output (TP5.tex:427-458; argument in App. J, TP5.tex:2295ff). SP's init variance is already
   ∝ 1/fan_in (TP5's SP, TP5.tex:398-399), so only output tensors change: 1/fan_in² is 1/(fan_in·ñ) in base-width form
@@ -84,15 +82,11 @@ coefficient. SP and μP decay is lr-coupled (torch AdamW), as TP5 prescribes (`d
 ("–": no grown dim, SP.) μP is width-only: it is not run on sweeps with a depth axis (on depth sweeps it equals SP;
 on the cross pairs it differs from SP along one width axis only, which that axis's own sweep measures).
 
-- **Engine vs μP at 5cce0bd** (rules evaluated tensor by tensor, nothing trained), so a failure can be attributed.
-  Init and lr match μP on every tensor except:
-  - `wo`: the middle stack's `attn.out_proj` and `ff.down_proj` lr ∝ width_outer^(−½) for width_outer ≥ 32 (μP:
-    SP's, constant);
-  - `w`: `merge` and `split` init std ∝ n⁻¹ (μP, hidden: n^(−½)); the same two middle projections' lr ∝ n^(−3/2)
-    above the proxy (μP: n⁻¹);
-  - `wm`: none.
-  In every sweep the engine's ε scales with width (μP: 1e-8) and its ≥2-D decay keeps lr·wd fixed (μP's lr·wd falls
-  as 1/ñ).
+- **Engine vs μP (pinned engine**; every arm built at every width condition, per-tensor lr and init std compared,
+  nothing trained), so a failure can be attributed. Init and lr match μP on every tensor except at the below-proxy
+  conditions (`wo` 16, `wm` 32), where `merge`'s and `split`'s init std is ×0.71 of μP's (the crossed-fan envelope
+  switches branch at the proxy). In every sweep the engine's ε scales with width (μP: 1e-8) and its ≥2-D decay keeps
+  lr·wd fixed (μP's lr·wd falls as 1/ñ).
 
 ## Conditions
 
@@ -248,3 +242,9 @@ proxy's 53 s.
   `optimum_shift`, `finite`, `fmt`, `span`, `check_adamw_executable`, `width_role`, `tree_hash`, ...), `gate` is split
   into `_verdict` / `_engine_noise` / `engine_verdict`, and the images are held as uint8 and converted per batch
   (identical values, a quarter of the memory per worker).
+- 2026-11-01, engine pin, before any sweep run: `cl-hdit` at b9386fae6 (`tensor_engine/` tree
+  8c8a75364c8c24c6914ffd9eb662038a3a7d28505a20dda9920bd7a202a6965d, the tree the four-axis coordinate check ran on at
+  ab7f8b4b2; its verdicts are in the 2026-10-31 HDiT merge / split finding). `engine.txt` sha256
+  c331365ab926dae5672e0aaca3d4dc7901835128052cd336cb1ec9587ad121a2. The 5cce0bd descriptions (proxy, coupled entries,
+  engine vs μP) are replaced by the pinned engine's. The engine fix was still under review at pin time; the analysis
+  reports whether the final head of `cl-hdit` derives the same `engine.txt` for this trace.
