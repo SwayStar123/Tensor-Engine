@@ -52,6 +52,7 @@ every line as predicted).
 | #68 | 47 | Adam SDE theorem (agrees with `sde.schedule`; Muon susceptibility counterexample; innovations become a stated default) | lead self-check; train 6 |
 | #69 | 43 | engine soundness: x* is the lexicographic max of the executed stable set (k = 1, 2 unconditional; k ≥ 3 given named facts); silent alignment gap at a non-odd activation | lead self-check (engine fix asked); based on #51; train 6 |
 | #70 | 42 | ViT per-group diagnostic: the width-512 gap is per-role O(1) base constants (out ≈ 2^4, write ≤ 2^-5), not exponents; 96% closed | lead self-check; stacked on #53; lands after train 5b |
+| #71 | 37 | route √k: experts' own changes add as √k (frozen-router test −0.50 ± 0.015); routed output stays 0 along granularity (#49's −0.47 is finite-size); DeepSeek / Kimi exponents unchanged | lead self-check; builds on #49 |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
