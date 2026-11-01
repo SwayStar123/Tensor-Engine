@@ -70,7 +70,8 @@ theorem input_error_bound (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
         ext i
         simp [g, hc]
       rw [he, norm_zero]
-      exact mul_nonneg (Real.sqrt_nonneg _) (show 0 ≤ error S n N G H j from div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
+      exact mul_nonneg (Real.sqrt_nonneg _)
+        (show 0 ≤ error S n N G H j from div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
   have hp : ‖project (h c) e‖ ≤ L * ∑ j, ‖g j‖ := by
     apply norm_le_sum _ g hL
     intro i

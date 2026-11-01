@@ -141,7 +141,8 @@ private theorem project_norm {a A : ℕ} (h : a ≤ A) (x : Vec A) : ‖project 
   · exact le_rfl
   · simpa using sq_nonneg (x i)
 
-private theorem sum_pad {a A : ℕ} (h : a ≤ A) (f : Fin A → ℝ) :
+/-- Zero padding preserves the sum over the retained coordinates. -/
+theorem sum_pad {a A : ℕ} (h : a ≤ A) (f : Fin A → ℝ) :
     (∑ i : Fin A, if i.val < a then f i else 0) = ∑ i : Fin a, f (Fin.castLE h i) := by
   rw [← Finset.sum_filter]
   have he : (Finset.univ.filter fun i : Fin A => i.val < a) =
@@ -274,7 +275,8 @@ private theorem forward_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
 private theorem linearE_matrix {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) :
     (Matrix.toEuclideanLin (Matrix.of (fun i j => W i j * α))) x = linearE α W x := by
   ext i
-  simp only [Matrix.toEuclideanLin, Matrix.toLpLin_apply, PiLp.toLp_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, linearE_apply]
+  simp only [Matrix.toEuclideanLin, Matrix.toLpLin_apply, PiLp.toLp_apply, Matrix.mulVec, dotProduct,
+    Matrix.of_apply, linearE_apply]
   rw [Finset.sum_mul]
   apply Finset.sum_congr rfl
   intro j _
@@ -346,7 +348,8 @@ theorem next_forward_identity (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     let z : Vec (N (S.source w)) := WithLp.toLp 2 fun i =>
       inputE S N H ⟨i, by simpa only [Spec.inputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
     let y : Vec (n (S.target w)) := WithLp.toLp 2 fun i =>
-      nextE S n (crop S h W) G ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
+      nextE S n (crop S h W) G
+        ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
     let v : Vec (N (S.target w)) := WithLp.toLp 2 fun i =>
       nextE S N W H ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
     let lam := scale (n (S.source w)) (N (S.source w))
@@ -373,7 +376,8 @@ theorem next_transpose_identity (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     let z : Vec (N (S.target w)) := WithLp.toLp 2 fun i =>
       inputE S N H ⟨i, by simpa only [Spec.inputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
     let y : Vec (n (S.source w)) := WithLp.toLp 2 fun i =>
-      nextE S n (crop S h W) G ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
+      nextE S n (crop S h W) G
+        ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
     let v : Vec (N (S.source w)) := WithLp.toLp 2 fun i =>
       nextE S N W H ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
     let lam := scale (n (S.source w)) (N (S.source w))

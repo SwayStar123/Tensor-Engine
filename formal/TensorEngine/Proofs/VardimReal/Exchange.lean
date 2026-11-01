@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.VardimReal.Event
+import Mathlib.MeasureTheory.Integral.MeanInequalities
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -290,30 +291,22 @@ theorem operatorEvent_permute_iff (π : CoordinatePerm N) (W : WIdx S N → ℝ)
     rwa [he] at hh
   · exact operatorEvent_permute S π W
 
-/-- Invariant class events give equal expected squared mass to every coordinate. -/
-theorem coordinate_mass_equal (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+private theorem coordinate_mass_equal (c : C) (X : (WIdx S N → ℝ) → Vec (N c))
+    (hX : ∀ i, Measurable (fun W => X W i))
+    (hEq : ∀ π W i, X (permuteWeights S π W) i = X W (π c i))
     (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
     (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
-    (j : Fin T) (i l : Fin (N (S.outputClass j))) :
-    (∫⁻ W, if W ∈ G then ENNReal.ofReal ((execute S N W T j i) ^ 2) else 0 ∂law S N) =
-      ∫⁻ W, if W ∈ G then ENNReal.ofReal ((execute S N W T j l) ^ 2) else 0 ∂law S N := by
-  let π : CoordinatePerm N := fun c => if hc : c = S.outputClass j then
-    hc.symm ▸ Equiv.swap i l else Equiv.refl _
-  have hp : π (S.outputClass j) = Equiv.swap i l := by simp [π]
-  have he : ∀ W, execute S N (permuteWeights S π W) T j i = execute S N W T j l := by
-    intro W
-    rw [execute_permute]
-    simp [permuteHistory, coordinateMap, i.isLt, hp]
-  have hm : Measurable (fun W : WIdx S N → ℝ =>
-      if W ∈ G then ENNReal.ofReal ((execute S N W T j i) ^ 2) else 0) := by
-    apply Measurable.ite hG
-    · exact ENNReal.measurable_ofReal.comp ((continuous_execute S N hL hMF hLip T le_rfl j i).measurable.pow_const 2)
-    · exact measurable_const
+    (i l : Fin (N c)) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal ((X W i) ^ 2) else 0 ∂law S N) =
+      ∫⁻ W, if W ∈ G then ENNReal.ofReal ((X W l) ^ 2) else 0 ∂law S N := by
+  let π : CoordinatePerm N := fun d => if hd : d = c then
+    hd.symm ▸ Equiv.swap i l else Equiv.refl _
+  have hp : π c = Equiv.swap i l := by simp [π]
+  have hm : Measurable (fun W =>
+      if W ∈ G then ENNReal.ofReal ((X W i) ^ 2) else 0) :=
+    Measurable.ite hG (ENNReal.measurable_ofReal.comp ((hX i).pow_const 2)) measurable_const
   have hh := (permuteWeights_measurePreserving S π).lintegral_comp hm
-  simpa only [hInv π, he] using hh.symm
+  simpa only [hInv π, hEq, hp, Equiv.swap_apply_left] using hh.symm
 
 private theorem selected_lintegral {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     {d : ℕ} (hd : 0 < d) (f : Fin d → Ω → ℝ≥0∞) (hm : ∀ i, Measurable (f i))
@@ -335,41 +328,37 @@ private theorem discarded_sq_sum {a A : ℕ} (h : a ≤ A) (v : Vec A) :
   · simp [project, pad, restrict, hi, Nat.not_le_of_lt hi]
   · simp [project, pad, restrict, hi, Nat.le_of_not_gt hi]
 
-/-- Exchangeability identifies the expected discarded fraction exactly on every invariant class event. -/
-theorem discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hLip : ∀ k < T, ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+private theorem equivariant_discarded_mass (c : C) (X : (WIdx S N → ℝ) → Vec (N c))
+    (hX : ∀ i, Measurable (fun W => X W i))
+    (hEq : ∀ π W i, X (permuteWeights S π W) i = X W (π c i))
     (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
     (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
-    (j : Fin T) (a : ℕ) (ha : a ≤ N (S.outputClass j)) (hN : 0 < N (S.outputClass j)) :
-    (∫⁻ W, if W ∈ G then ENNReal.ofReal (discarded ha
-        (WithLp.toLp 2 fun i => execute S N W T j i) ^ 2) else 0 ∂law S N) =
-      ENNReal.ofReal (1 - (a : ℝ) / N (S.outputClass j)) *
-        ∫⁻ W, if W ∈ G then ENNReal.ofReal
-          (‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass j)) => execute S N W T j i)‖ ^ 2 /
-            N (S.outputClass j)) else 0 ∂law S N := by
-  let d := N (S.outputClass j)
+    (a : ℕ) (ha : a ≤ N c) (hN : 0 < N c) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal (discarded ha (X W) ^ 2) else 0 ∂law S N) =
+      ENNReal.ofReal (1 - (a : ℝ) / N c) *
+        ∫⁻ W, if W ∈ G then ENNReal.ofReal (‖X W‖ ^ 2 / N c) else 0 ∂law S N := by
+  let d := N c
   let I := Finset.univ.filter (fun i : Fin d => a ≤ i.val)
   let f := fun i : Fin d => fun W : WIdx S N → ℝ =>
-    if W ∈ G then ENNReal.ofReal ((execute S N W T j i) ^ 2) / (d : ℝ≥0∞) else 0
+    if W ∈ G then ENNReal.ofReal ((X W i) ^ 2) / (d : ℝ≥0∞) else 0
   have hm : ∀ i, Measurable (f i) := by
     intro i
     apply Measurable.ite hG
     · exact (ENNReal.measurable_ofReal.comp
-        ((continuous_execute S N hL hMF hLip T le_rfl j i).measurable.pow_const 2)).div_const _
+        ((hX i).pow_const 2)).div_const _
     · exact measurable_const
   have he : ∀ i l, (∫⁻ W, f i W ∂law S N) = ∫⁻ W, f l W ∂law S N := by
     intro i l
-    have hh := coordinate_mass_equal S N hL hMF hLip G hG hInv j i l
+    have hh := coordinate_mass_equal S c X hX hEq G hG hInv i l
     have heq : ∀ i W, f i W = (d : ℝ≥0∞)⁻¹ *
-        (if W ∈ G then ENNReal.ofReal ((execute S N W T j i) ^ 2) else 0) := by
+        (if W ∈ G then ENNReal.ofReal ((X W i) ^ 2) else 0) := by
       intro i W
       by_cases hW : W ∈ G <;> simp [f, hW, div_eq_mul_inv, mul_comm]
     simp_rw [heq]
-    rw [lintegral_const_mul' _ _ (by simp [show d ≠ 0 from hN.ne']), lintegral_const_mul' _ _ (by simp [show d ≠ 0 from hN.ne']), hh]
+    rw [lintegral_const_mul' _ _ (by simp [show d ≠ 0 from hN.ne']),
+      lintegral_const_mul' _ _ (by simp [show d ≠ 0 from hN.ne']), hh]
   have hpoint : ∀ W, (if W ∈ G then ENNReal.ofReal (discarded ha
-      (WithLp.toLp 2 fun i => execute S N W T j i) ^ 2) else 0) = ∑ i ∈ I, f i W := by
+      (WithLp.toLp 2 fun i => X W i) ^ 2) else 0) = ∑ i ∈ I, f i W := by
     intro W
     by_cases hW : W ∈ G
     · simp only [hW, ite_true, f]
@@ -378,7 +367,7 @@ theorem discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 �
       simp [I, d, div_eq_mul_inv, Finset.sum_mul]
     · simp [f, hW]
   have htotal : ∀ W, (if W ∈ G then ENNReal.ofReal
-      (‖(WithLp.toLp 2 fun i : Fin d => execute S N W T j i)‖ ^ 2 / d) else 0) = ∑ i, f i W := by
+      (‖(WithLp.toLp 2 fun i : Fin d => X W i)‖ ^ 2 / d) else 0) = ∑ i, f i W := by
     intro W
     by_cases hW : W ∈ G
     · simp only [hW, ite_true, f]
@@ -414,6 +403,97 @@ theorem discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 �
       congr 1
       exact (lintegral_congr htotal).symm
 
+/-- Exchangeability identifies the expected discarded fraction exactly on every invariant class event. -/
+theorem discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
+    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hLip : ∀ k < T, ∀ u v,
+      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+    (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
+    (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
+    (j : Fin T) (a : ℕ) (ha : a ≤ N (S.outputClass j)) (hN : 0 < N (S.outputClass j)) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal (discarded ha
+        (WithLp.toLp 2 fun i => execute S N W T j i) ^ 2) else 0 ∂law S N) =
+      ENNReal.ofReal (1 - (a : ℝ) / N (S.outputClass j)) *
+        ∫⁻ W, if W ∈ G then ENNReal.ofReal
+          (‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass j)) => execute S N W T j i)‖ ^ 2 /
+            N (S.outputClass j)) else 0 ∂law S N := by
+  refine equivariant_discarded_mass S (S.outputClass j)
+    (fun W => WithLp.toLp 2 fun i => execute S N W T j i)
+    (fun i => (continuous_execute S N hL hMF hLip T le_rfl j i).measurable) ?_ G hG hInv a ha hN
+  intro π W i
+  simp [execute_permute, permuteHistory, coordinateMap, i.isLt]
+
+/-- Nonlinear executed inputs inherit the same class equivariance as outputs. -/
+theorem execution_input_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (k : ℕ)
+    (i : Fin (N (S.inputClass k))) :
+    inputE S N (execute S N (permuteWeights S π W) k) i =
+      inputE S N (execute S N W k) (π (S.inputClass k) i) := by
+  rw [execute_permute]
+  exact input_permute S π (execute S N W k) i
+
+private theorem continuous_execution_input (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
+    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hLip : ∀ k < T, ∀ u v,
+      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+    {k : ℕ} (hk : k < T) (i : Fin (N (S.inputClass k))) :
+    Continuous (fun W : WIdx S N → ℝ => inputE S N (execute S N W k) i) := by
+  have hh : Continuous (fun W : WIdx S N → ℝ =>
+      history S (S.inputClass k) (execute S N W k) i) := by
+    apply continuous_pi
+    intro j
+    unfold history
+    split_ifs
+    · exact continuous_execute S N hL hMF hLip k hk.le j i
+    · exact continuous_const
+  have he : (fun W : WIdx S N → ℝ => inputE S N (execute S N W k) i) =
+      fun W => S.σ k * S.φ k 0 (history S (S.inputClass k) (execute S N W k) i) := by
+    funext W
+    exact congrArg (fun x => S.σ k * x) (hMF k hk _ 0 _)
+  rw [he]
+  exact (continuous_scaledInput S hL (hLip k hk)).comp hh
+
+/-- The discarded fraction identity also holds for nonlinear inputs on invariant events. -/
+theorem input_discarded_mass_expectation (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
+    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hLip : ∀ k < T, ∀ u v,
+      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+    (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
+    (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
+    {k : ℕ} (hk : k < T) (a : ℕ) (ha : a ≤ N (S.inputClass k))
+    (hN : 0 < N (S.inputClass k)) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal
+        (discarded ha (inputE S N (execute S N W k)) ^ 2) else 0 ∂law S N) =
+      ENNReal.ofReal (1 - (a : ℝ) / N (S.inputClass k)) *
+        ∫⁻ W, if W ∈ G then ENNReal.ofReal
+          (‖inputE S N (execute S N W k)‖ ^ 2 / N (S.inputClass k)) else 0 ∂law S N := by
+  exact equivariant_discarded_mass S (S.inputClass k)
+    (fun W => inputE S N (execute S N W k))
+    (fun i => (continuous_execution_input S N hL hMF hLip hk i).measurable)
+    (fun π W i => execution_input_permute S π W k i) G hG hInv a ha hN
+
+/-- Explicit normalized input budget, including the nonlinear bias at this instruction. -/
+def inputBudget (T : ℕ) (K L R : ℝ) (k : ℕ) : ℝ :=
+  |S.σ k * S.φ k 0 0| + L * ∑ j : Fin k, normBudget S T K L R j
+
+private theorem event_norm_square_bound {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsProbabilityMeasure μ] {d : ℕ} (G : Set Ω) (X : Ω → Vec d) (B : ℝ)
+    (hbudget : ∀ ω ∈ G, ‖X ω‖ / Real.sqrt d ≤ B) :
+    (∫⁻ ω, if ω ∈ G then ENNReal.ofReal (‖X ω‖ ^ 2 / d) else 0 ∂μ) ≤ ENNReal.ofReal (B ^ 2) := by
+  calc
+    _ ≤ ∫⁻ _ω : Ω, ENNReal.ofReal (B ^ 2) ∂μ := by
+      apply lintegral_mono
+      intro ω
+      dsimp only
+      by_cases hω : ω ∈ G
+      · rw [ite_eq_left hω]
+        apply ENNReal.ofReal_le_ofReal
+        have he := hbudget ω hω
+        have hs := (sq_le_sq₀ (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
+          ((div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans he)).2 he
+        rwa [div_pow, Real.sq_sqrt (show (0 : ℝ) ≤ d from Nat.cast_nonneg _)] at hs
+      · simp [hω]
+    _ = _ := by simp
+
 /-- The operator-event norm budget turns discarded mass into an explicit δ U² expectation bound. -/
 theorem execution_discarded_bound {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
     (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
@@ -431,26 +511,10 @@ theorem execution_discarded_bound {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
     have : IsProbabilityMeasure (law S N) := by
       unfold law
       infer_instance
-    have hb : (∫⁻ W, if W ∈ G then ENNReal.ofReal
-        (‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass j)) => execute S N W T j i)‖ ^ 2 /
-          N (S.outputClass j)) else 0 ∂law S N) ≤ ENNReal.ofReal (normBudget S T K L R j ^ 2) := by
-      calc
-        _ ≤ ∫⁻ _W : WIdx S N → ℝ, ENNReal.ofReal (normBudget S T K L R j ^ 2) ∂law S N := by
-          apply lintegral_mono
-          intro W
-          dsimp only
-          by_cases hW : W ∈ G
-          · rw [ite_eq_left hW]
-            apply ENNReal.ofReal_le_ofReal
-            have hv := execution_norm_bound S (P W hW) j.isLt
-            have he : (‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass j)) => execute S N W T j i)‖ /
-                Real.sqrt (N (S.outputClass j))) ≤ normBudget S T K L R j := by
-              simpa only [execute_at, nextE] using hv
-            have hs := (sq_le_sq₀ (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
-              ((div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans he)).2 he
-            rwa [div_pow, Real.sq_sqrt hd.le] at hs
-          · simp [hW]
-        _ = _ := by simp
+    have hb := event_norm_square_bound (law S N) G
+      (fun W => WithLp.toLp 2 fun i => execute S N W T j i) (normBudget S T K L R j)
+      (fun W hW => by
+        simpa only [execute_at, nextE] using execution_norm_bound S (P W hW) j.isLt)
     rw [discarded_mass_expectation S N P₀.L_nonneg P₀.momentFree P₀.lipschitz G hG hInv j
       (n (S.outputClass j)) (h _) (P₀.large_pos _)]
     calc
@@ -460,6 +524,309 @@ theorem execution_discarded_bound {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
   · have he : G = ∅ := Set.not_nonempty_iff_eq_empty.1 hne
     simp [he]
 
+/-- The same squared discarded-mass bound holds for nonlinear executed inputs. -/
+theorem execution_input_discarded_bound {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
+    (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
+    (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
+    (P : ∀ W ∈ G, PropagationAssumptions S n N W T K L R δ)
+    {k : ℕ} (hk : k < T) (h : ∀ c, n c ≤ N c) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal (discarded (h (S.inputClass k))
+        (inputE S N (execute S N W k)) ^ 2) else 0 ∂law S N) ≤
+      ENNReal.ofReal (δ * inputBudget S T K L R k ^ 2) := by
+  by_cases hne : G.Nonempty
+  · obtain ⟨W₀, hW₀⟩ := hne
+    let P₀ := P W₀ hW₀
+    have hd : (0 : ℝ) < N (S.inputClass k) := by exact_mod_cast P₀.large_pos _
+    have hδ0 : 0 ≤ δ := (sub_nonneg.2 ((div_le_one hd).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    have : IsProbabilityMeasure (law S N) := by
+      unfold law
+      infer_instance
+    have hb := event_norm_square_bound (law S N) G
+      (fun W => inputE S N (execute S N W k)) (inputBudget S T K L R k)
+      (fun W hW => execution_input_norm_bound S (P W hW) hk)
+    rw [input_discarded_mass_expectation S N P₀.L_nonneg P₀.momentFree P₀.lipschitz G hG hInv hk
+      (n (S.inputClass k)) (h _) (P₀.large_pos _)]
+    calc
+      _ ≤ ENNReal.ofReal δ * ENNReal.ofReal (inputBudget S T K L R k ^ 2) :=
+        mul_le_mul (ENNReal.ofReal_le_ofReal (P₀.loss _)) hb bot_le bot_le
+      _ = _ := (ENNReal.ofReal_mul hδ0).symm
+  · have he : G = ∅ := Set.not_nonempty_iff_eq_empty.1 hne
+    simp [he]
+
+private theorem first_moment_le {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsProbabilityMeasure μ] {X : Ω → ℝ} (hm : Measurable X) (hX : ∀ ω, 0 ≤ X ω)
+    {a : ℝ} (ha : 0 ≤ a)
+    (hb : (∫⁻ ω, ENNReal.ofReal (X ω ^ 2) ∂μ) ≤ ENNReal.ofReal (a ^ 2)) :
+    (∫⁻ ω, ENNReal.ofReal (X ω) ∂μ) ≤ ENNReal.ofReal a := by
+  have he : ∀ x : ℝ, 0 ≤ x → ENNReal.ofReal (x ^ 2) ^ (1 / 2 : ℝ) = ENNReal.ofReal x := by
+    intro x hx
+    rw [ENNReal.ofReal_rpow_of_nonneg (sq_nonneg _) (by norm_num),
+      ← Real.sqrt_eq_rpow, Real.sqrt_sq hx]
+  have hh := ENNReal.lintegral_mul_norm_pow_le
+    (μ := μ) (f := fun ω => ENNReal.ofReal (X ω ^ 2)) (g := fun _ => 1)
+    (ENNReal.measurable_ofReal.comp (hm.pow_const 2)).aemeasurable
+    aemeasurable_const (p := (1 / 2 : ℝ)) (q := (1 / 2 : ℝ))
+    (by norm_num) (by norm_num) (by norm_num)
+  simp only [ENNReal.one_rpow, mul_one, he _ (hX _), lintegral_const, measure_univ] at hh
+  exact hh.trans ((ENNReal.rpow_le_rpow hb (by norm_num)).trans_eq (he a ha))
+
+private theorem event_sqrt_bound {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsProbabilityMeasure μ] (G : Set Ω) (hG : MeasurableSet G) (X : Ω → ℝ)
+    (hm : Measurable X) (hX : ∀ ω, 0 ≤ X ω) {δ B : ℝ} (hδ : 0 ≤ δ) (hB : 0 ≤ B)
+    (hb : (∫⁻ ω, if ω ∈ G then ENNReal.ofReal (X ω ^ 2) else 0 ∂μ) ≤ ENNReal.ofReal (δ * B ^ 2)) :
+    (∫⁻ ω, if ω ∈ G then ENNReal.ofReal (X ω) else 0 ∂μ) ≤ ENNReal.ofReal (Real.sqrt δ * B) := by
+  let Y := fun ω => if ω ∈ G then X ω else 0
+  have hY : Measurable Y := Measurable.ite hG hm measurable_const
+  have hh := first_moment_le μ hY (fun ω => by
+    dsimp [Y]
+    split_ifs
+    · exact hX ω
+    · exact le_rfl) (mul_nonneg (Real.sqrt_nonneg δ) hB) (by
+      simpa only [Y, ite_pow, zero_pow (by omega : 2 ≠ 0), apply_ite ENNReal.ofReal,
+        ENNReal.ofReal_zero, mul_pow, Real.sq_sqrt hδ] using hb)
+  simpa only [Y, apply_ite ENNReal.ofReal, ENNReal.ofReal_zero] using hh
+
+private theorem continuous_discarded {a d : ℕ} (h : a ≤ d) : Continuous (discarded h) := by
+  have hp : Continuous (project h) := by
+    apply (PiLp.continuous_toLp 2 _).comp
+    apply continuous_pi
+    intro i
+    simp only [restrict]
+    split_ifs
+    · fun_prop
+    · exact continuous_const
+  exact (continuous_id.sub hp).norm.div_const _
+
+/-- Squared discarded-mass control implies its sharp first-moment bound on the good event. -/
+theorem execution_discarded_first_moment {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
+    (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
+    (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
+    (P : ∀ W ∈ G, PropagationAssumptions S n N W T K L R δ)
+    (j : Fin T) (h : ∀ c, n c ≤ N c) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal (discarded (h (S.outputClass j))
+        (WithLp.toLp 2 fun i => execute S N W T j i)) else 0 ∂law S N) ≤
+      ENNReal.ofReal (Real.sqrt δ * normBudget S T K L R j) := by
+  by_cases hne : G.Nonempty
+  · obtain ⟨W₀, hW₀⟩ := hne
+    let P₀ := P W₀ hW₀
+    have hδ : 0 ≤ δ := (sub_nonneg.2 ((div_le_one (show (0 : ℝ) < N (S.outputClass j) by
+      exact_mod_cast P₀.large_pos _)).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    have hB : 0 ≤ normBudget S T K L R j :=
+      (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_norm_bound S P₀ j.isLt)
+    have hm := ((continuous_discarded (h (S.outputClass j))).comp ((PiLp.continuous_toLp 2 _).comp
+      (continuous_pi fun i => continuous_execute S N P₀.L_nonneg P₀.momentFree
+        P₀.lipschitz T le_rfl j i))).measurable
+    have : IsProbabilityMeasure (law S N) := by
+      unfold law
+      infer_instance
+    exact event_sqrt_bound (law S N) G hG _ hm
+      (fun _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)) hδ hB
+      (execution_discarded_bound S G hG hInv P j h)
+  · have he : G = ∅ := Set.not_nonempty_iff_eq_empty.1 hne
+    simp [he]
+
+/-- Nonlinear inputs have the same square-root-loss first-moment bound. -/
+theorem execution_input_discarded_first_moment {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
+    (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
+    (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
+    (P : ∀ W ∈ G, PropagationAssumptions S n N W T K L R δ)
+    {k : ℕ} (hk : k < T) (h : ∀ c, n c ≤ N c) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal (discarded (h (S.inputClass k))
+        (inputE S N (execute S N W k))) else 0 ∂law S N) ≤
+      ENNReal.ofReal (Real.sqrt δ * inputBudget S T K L R k) := by
+  by_cases hne : G.Nonempty
+  · obtain ⟨W₀, hW₀⟩ := hne
+    let P₀ := P W₀ hW₀
+    have hδ : 0 ≤ δ := (sub_nonneg.2 ((div_le_one (show (0 : ℝ) < N (S.inputClass k) by
+      exact_mod_cast P₀.large_pos _)).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    have hB : 0 ≤ inputBudget S T K L R k :=
+      (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_input_norm_bound S P₀ hk)
+    have hm := ((continuous_discarded (h (S.inputClass k))).comp
+      ((PiLp.continuous_toLp 2 _).comp (continuous_pi fun i =>
+        continuous_execution_input S N P₀.L_nonneg P₀.momentFree P₀.lipschitz hk i))).measurable
+    have : IsProbabilityMeasure (law S N) := by
+      unfold law
+      infer_instance
+    exact event_sqrt_bound (law S N) G hG _ hm
+      (fun _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)) hδ hB
+      (execution_input_discarded_bound S G hG hInv P hk h)
+  · have he : G = ∅ := Set.not_nonempty_iff_eq_empty.1 hne
+    simp [he]
+
+private theorem continuous_execution_next (N : C → ℕ) {T : ℕ} {L : ℝ} (hL : 0 ≤ L)
+    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hLip : ∀ k < T, ∀ u v,
+      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+    {k : ℕ} (hk : k < T) :
+    Continuous (fun W : WIdx S N → ℝ => nextE S N W (execute S N W k)) := by
+  have he : (fun W : WIdx S N → ℝ => nextE S N W (execute S N W k)) =
+      fun W => WithLp.toLp 2 fun i : Fin (N (S.outputClass k)) => execute S N W T ⟨k, hk⟩ i := by
+    funext W
+    unfold nextE
+    rw [execute_at]
+  rw [he]
+  exact (PiLp.continuous_toLp 2 _).comp
+    (continuous_pi fun i => continuous_execute S N hL hMF hLip T le_rfl ⟨k, hk⟩ i)
+
+/-- Explicit forcing coefficient, independent of the two profile dimensions and their loss. -/
+def forcingBudget (T : ℕ) (K L R : ℝ) (k : ℕ) : ℝ :=
+  2 * normBudget S T K L R k + Real.sqrt 2 * K * R * inputBudget S T K L R k
+
+/-- Expected forcing on an invariant operator event is at most its explicit budget times √δ. -/
+theorem execution_forcing_expectation {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
+    (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
+    (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
+    (P : ∀ W ∈ G, PropagationAssumptions S n N W T K L R δ)
+    {k : ℕ} (hk : k < T) (h : ∀ c, n c ≤ N c) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal (forcing S h W K R δ k) else 0 ∂law S N) ≤
+      ENNReal.ofReal (forcingBudget S T K L R k * Real.sqrt δ) := by
+  by_cases hne : G.Nonempty
+  · obtain ⟨W₀, hW₀⟩ := hne
+    let P₀ := P W₀ hW₀
+    have hδ : 0 ≤ δ := (sub_nonneg.2 ((div_le_one (show (0 : ℝ) < N (S.inputClass k) by
+      exact_mod_cast P₀.large_pos _)).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    have hδs : δ ≤ Real.sqrt δ := Real.le_sqrt_self_iff.2 (by linarith [P₀.half])
+    have hU : 0 ≤ normBudget S T K L R k :=
+      (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_norm_bound S P₀ hk)
+    have hI : 0 ≤ inputBudget S T K L R k :=
+      (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_input_norm_bound S P₀ hk)
+    let a := Real.sqrt 2 * K * R
+    have ha : 0 ≤ a := mul_nonneg (mul_nonneg (Real.sqrt_nonneg _) P₀.K_nonneg) (P₀.R_nonneg hk)
+    let y := fun W => discarded (h (S.outputClass k)) (nextE S N W (execute S N W k))
+    let x := fun W => discarded (h (S.inputClass k)) (inputE S N (execute S N W k))
+    have hy0 : ∀ W, 0 ≤ y W := fun _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+    have hx0 : ∀ W, 0 ≤ x W := fun _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+    let f := fun W => if W ∈ G then ENNReal.ofReal (y W) else 0
+    let g := fun W => if W ∈ G then ENNReal.ofReal (x W) else 0
+    have hm : Measurable f := by
+      apply Measurable.ite hG _ measurable_const
+      exact ENNReal.measurable_ofReal.comp (((continuous_discarded _).comp
+        (continuous_execution_next S N P₀.L_nonneg P₀.momentFree P₀.lipschitz hk)).measurable)
+    have hy := execution_discarded_first_moment S G hG hInv P ⟨k, hk⟩ h
+    have hy' : (∫⁻ W, f W ∂law S N) ≤ ENNReal.ofReal (Real.sqrt δ * normBudget S T K L R k) := by
+      simpa only [f, y, execute_at, nextE] using hy
+    have hx := execution_input_discarded_first_moment S G hG hInv P hk h
+    have : IsProbabilityMeasure (law S N) := by
+      unfold law
+      infer_instance
+    calc
+      _ ≤ ∫⁻ W, ENNReal.ofReal (δ * normBudget S T K L R k) + f W + ENNReal.ofReal a * g W
+          ∂law S N := by
+        apply lintegral_mono
+        intro W
+        by_cases hW : W ∈ G
+        · simp only [hW, ite_true, f, g]
+          rw [← ENNReal.ofReal_mul ha,
+            ← ENNReal.ofReal_add (mul_nonneg hδ hU) (hy0 W),
+            ← ENNReal.ofReal_add (add_nonneg (mul_nonneg hδ hU) (hy0 W)) (mul_nonneg ha (hx0 W))]
+          apply ENNReal.ofReal_le_ofReal
+          have hh := mul_le_mul_of_nonneg_left (execution_norm_bound S (P W hW) hk) hδ
+          dsimp [forcing, localForcing, y, x, a]
+          linarith
+        · simp [hW]
+      _ = ENNReal.ofReal (δ * normBudget S T K L R k) +
+          (∫⁻ W, f W ∂law S N) + ENNReal.ofReal a * ∫⁻ W, g W ∂law S N := by
+        rw [lintegral_add_left (f := fun W => ENNReal.ofReal (δ * normBudget S T K L R k) + f W)
+          (measurable_const.add hm), lintegral_add_left measurable_const,
+          lintegral_const_mul' _ _ (by simp)]
+        simp
+      _ ≤ ENNReal.ofReal (δ * normBudget S T K L R k) +
+          ENNReal.ofReal (Real.sqrt δ * normBudget S T K L R k) +
+          ENNReal.ofReal a * ENNReal.ofReal (Real.sqrt δ * inputBudget S T K L R k) :=
+        add_le_add (add_le_add le_rfl hy') (mul_le_mul le_rfl hx bot_le bot_le)
+      _ = ENNReal.ofReal ((δ + Real.sqrt δ) * normBudget S T K L R k +
+          a * (Real.sqrt δ * inputBudget S T K L R k)) := by
+        rw [← ENNReal.ofReal_mul ha, ← ENNReal.ofReal_add (mul_nonneg hδ hU) (by positivity),
+          ← ENNReal.ofReal_add (by positivity) (by positivity)]
+        congr 1
+        ring
+      _ ≤ _ := by
+        apply ENNReal.ofReal_le_ofReal
+        dsimp [forcingBudget, a]
+        nlinarith [mul_le_mul_of_nonneg_right hδs hU]
+  · have he : G = ∅ := Set.not_nonempty_iff_eq_empty.1 hne
+    simp [he]
+
+private theorem continuous_forcing (N : C → ℕ) {n : C → ℕ} (h : ∀ c, n c ≤ N c)
+    {T : ℕ} {K L R δ : ℝ} (hL : 0 ≤ L)
+    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hLip : ∀ k < T, ∀ u v,
+      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+    {k : ℕ} (hk : k < T) : Continuous (fun W : WIdx S N → ℝ => forcing S h W K R δ k) := by
+  have hy := continuous_execution_next S N hL hMF hLip hk
+  have hx := (PiLp.continuous_toLp 2 _).comp
+    (continuous_pi fun i => continuous_execution_input S N hL hMF hLip hk i)
+  exact ((hy.norm.div_const _).const_mul δ).add
+    (((continuous_discarded _).comp hy)) |>.add
+      (((continuous_discarded _).comp hx).const_mul _)
+
+/-- Explicit coefficient for the expected propagated error at instruction k. -/
+def errorBudget (T : ℕ) (K L R : ℝ) (k : ℕ) : ℝ :=
+  (1 + Real.sqrt 2 * K * R * L) ^ (k + 1) * ∑ j : Fin (k + 1), forcingBudget S T K L R j
+
+/-- The deterministic recursion and expected forcing give an explicit √δ error expectation. -/
+theorem execution_error_expectation {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
+    (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
+    (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
+    (P : ∀ W ∈ G, PropagationAssumptions S n N W T K L R δ)
+    {k : ℕ} (hk : k < T) (h : ∀ c, n c ≤ N c) :
+    (∫⁻ W, if W ∈ G then ENNReal.ofReal (error S n N
+        (execute S n (crop S h W) T) (execute S N W T) ⟨k, hk⟩) else 0 ∂law S N) ≤
+      ENNReal.ofReal (errorBudget S T K L R k * Real.sqrt δ) := by
+  by_cases hne : G.Nonempty
+  · obtain ⟨W₀, hW₀⟩ := hne
+    let P₀ := P W₀ hW₀
+    have hK := P₀.K_nonneg
+    have hR := P₀.R_nonneg hk
+    have hL := P₀.L_nonneg
+    have hδ : 0 ≤ δ := (sub_nonneg.2 ((div_le_one (show (0 : ℝ) < N (S.inputClass k) by
+      exact_mod_cast P₀.large_pos _)).2 (by exact_mod_cast h _))).trans (P₀.loss _)
+    let a := (1 + Real.sqrt 2 * K * R * L) ^ (k + 1)
+    have ha : 0 ≤ a := by
+      dsimp [a]
+      positivity
+    let f := fun j : Fin (k + 1) => fun W =>
+      if W ∈ G then ENNReal.ofReal (forcing S h W K R δ j) else 0
+    have hm : ∀ j, Measurable (f j) := fun j => Measurable.ite hG
+      (ENNReal.measurable_ofReal.comp (continuous_forcing S N h P₀.L_nonneg P₀.momentFree
+        P₀.lipschitz (by omega : j.val < T)).measurable) measurable_const
+    have hb : ∀ j : Fin (k + 1), 0 ≤ forcingBudget S T K L R j := by
+      intro j
+      unfold forcingBudget inputBudget normBudget biasBudget
+      positivity
+    calc
+      _ ≤ ∫⁻ W, ENNReal.ofReal a * ∑ j, f j W ∂law S N := by
+        apply lintegral_mono
+        intro W
+        by_cases hW : W ∈ G
+        · simp only [f, hW, ite_true]
+          rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ => by
+            dsimp [forcing, localForcing, discarded]
+            positivity), ← ENNReal.ofReal_mul ha]
+          apply ENNReal.ofReal_le_ofReal
+          simpa only [a, ← Fin.sum_univ_eq_sum_range] using execution_error_bound S (P W hW) hk
+        · simp [hW, f]
+      _ = ENNReal.ofReal a * ∑ j, ∫⁻ W, f j W ∂law S N := by
+        rw [lintegral_const_mul' _ _ (by simp), lintegral_finsetSum _ (fun j _ => hm j)]
+      _ ≤ ENNReal.ofReal a * ∑ j : Fin (k + 1),
+          ENNReal.ofReal (forcingBudget S T K L R j * Real.sqrt δ) := by
+        gcongr with j
+        exact execution_forcing_expectation S G hG hInv P (by omega : j.val < T) h
+      _ = _ := by
+        rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ => mul_nonneg (hb j) (Real.sqrt_nonneg _)),
+          ← ENNReal.ofReal_mul ha]
+        congr 1
+        simp only [errorBudget, a, Finset.sum_mul, mul_assoc]
+  · have he : G = ∅ := Set.not_nonempty_iff_eq_empty.1 hne
+    simp [he]
+
+#print axioms execution_input_permute
+#print axioms input_discarded_mass_expectation
+#print axioms execution_input_discarded_bound
+#print axioms execution_discarded_first_moment
+#print axioms execution_input_discarded_first_moment
+#print axioms execution_forcing_expectation
+#print axioms execution_error_expectation
 #print axioms execution_discarded_bound
 #print axioms discarded_mass_expectation
 #print axioms execution_exchangeable

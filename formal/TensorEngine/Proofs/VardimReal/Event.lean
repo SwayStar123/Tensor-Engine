@@ -14,7 +14,7 @@ def historySize (N : C → ℕ) {k : ℕ} (H : Fin k → ℕ → ℝ) (j : Fin k
   ‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass j)) => H j i)‖ /
     Real.sqrt (N (S.outputClass j))
 
-/-- Lipschitz restriction; polynomial-growth tests and nonlinearities require the source's §2 moments. -/
+/-- Pseudo-Lipschitz φ/tests need the source's §2 moments and are not covered. -/
 theorem input_norm_bound (hN : ∀ c, 0 < N c) {k : ℕ} (H : Fin k → ℕ → ℝ)
     {L : ℝ} (hL : 0 ≤ L)
     (hMF : ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
@@ -104,7 +104,8 @@ theorem execution_size_recursion {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : �
   have hI' := (div_le_iff₀ hb).1 hI
   have hn : 0 ≤ |S.σ k * S.φ k 0 0| + L * ∑ j : Fin k,
       ‖nextE S N W (execute S N W j)‖ / Real.sqrt (N (S.outputClass j)) :=
-    add_nonneg (abs_nonneg _) (mul_nonneg P.L_nonneg (sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)))
+    add_nonneg (abs_nonneg _) (mul_nonneg P.L_nonneg
+      (sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)))
   have hR := mul_le_mul_of_nonneg_left (P.aspect k hk) hn
   have hmul := mul_le_mul_of_nonneg_left (hI'.trans hR) P.K_nonneg
   apply (div_le_iff₀ hd).2
@@ -208,8 +209,8 @@ theorem gaussian_operator_event (N : C → ℕ) (hN : ∀ c, 0 < N c) {Q : ℝ}
 
 omit [DecidableEq C] in
 /-- Growing profiles with bounded matrix aspect ratios have operator-event probability tending to one. -/
-theorem operator_event_probability (N : ℕ → C → ℕ) (hN : ∀ m c, 0 < N m c) {Q : ℝ}
-    (hQ : ∀ m w, (N m (S.target w) : ℝ) / N m (S.source w) ≤ Q)
+theorem operator_event_probability (N : ℕ → C → ℕ) (hN : ∀ᶠ m in atTop, ∀ c, 0 < N m c) {Q : ℝ}
+    (hQ : ∀ᶠ m in atTop, ∀ w, (N m (S.target w) : ℝ) / N m (S.source w) ≤ Q)
     (hgrowth : ∀ w, Tendsto (fun m => N m (S.source w) + N m (S.target w)) atTop atTop) :
     Tendsto (fun m => law S (N m) (operatorEvent S (N m) (8 * Real.sqrt (1 + Q)))ᶜ)
       atTop (nhds 0) := by
@@ -220,8 +221,10 @@ theorem operator_event_probability (N : ℕ → C → ℕ) (hN : ∀ m c, 0 < N 
     have hh := tendsto_finsetSum Finset.univ (fun w (_ : w ∈ Finset.univ) =>
       ENNReal.continuous_ofReal.continuousAt.tendsto.comp (hp.comp (hgrowth w)))
     simpa using hh
-  exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds ht
-    (fun _ => bot_le) (fun m => gaussian_operator_event S (N m) (hN m) (hQ m))
+  apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds ht
+    (Eventually.of_forall fun _ => bot_le)
+  filter_upwards [hN, hQ] with m hm hqm
+  exact gaussian_operator_event S (N m) hm hqm
 
 /-- The solved norm budget bounds every nonlinear input as well as every matrix output. -/
 theorem execution_input_norm_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
