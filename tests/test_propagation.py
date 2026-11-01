@@ -194,7 +194,7 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     [-1/2, 0], whose fixed point is -1/4. A plain iteration alternates between 0 and -1/2."""
     from tensor_engine import provenance
 
-    def implied(d):
+    def implied(d, per_axis=frozenset()):
         s = d.assumptions.propagation.share("u")
         return Propagation((("u", W * F(-1, 2) - s),)) if W * F(-1, 2) - s != ONE else Propagation()
     monkeypatch.setattr(provenance, "derive_propagation", implied)
@@ -209,7 +209,7 @@ def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch
     from tensor_engine import provenance
     n = [0]
 
-    def implied(d):
+    def implied(d, per_axis=frozenset()):
         n[0] += 1
         return Propagation((("u", W * F(-n[0], 7)),))           # never repeats
     monkeypatch.setattr(provenance, "derive_propagation", implied)
@@ -217,6 +217,25 @@ def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation()
     assert any("did not settle" in i for i in result.issues)
+
+
+def test_shares_without_a_joint_fixed_point_are_read_on_each_axis(monkeypatch):
+    """A use whose joint share iteration never settles is iterated again with its share read on each axis alone
+    (`derive_propagation`'s per-axis reading), and that fixed point is kept; the other uses stay joint."""
+    from tensor_engine import provenance
+    n, asked = [0], []
+
+    def implied(d, per_axis=frozenset()):
+        asked.append(per_axis)
+        if "u" in per_axis:
+            return Propagation((("u", W * F(-1, 2)),))
+        n[0] += 1
+        return Propagation((("u", W * F(-n[0], 7)),))           # jointly: never repeats
+    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    step, _ = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    assert result.issues == [] and asked[-1] == frozenset({"u"})
 
 
 def test_derive_propagation_lists_only_non_default_shares():

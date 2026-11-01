@@ -2477,8 +2477,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     consumer of a tensor can grow to the largest size (the gauge freedom of a network) the share is 0 and the first step
     is the fixed point. Where one cannot (a pinned init, a fixed multiplier) the map from shares to shares is
     decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
-    maps of exponents, whose slopes are -1). Shares that still do not settle are read as the whole change built, the
-    larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
+    maps of exponents, whose slopes are -1). The uses whose shares still move are then read on each axis alone
+    (`provenance.derive_propagation`'s per-axis reading, stated) and iterated again; shares that still do not settle
+    are read as the whole change built, the larger coherent gain and so the stricter stability constraint, and
+    reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
     depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
     the fixed point of the cheaper ``step``, whose shares it re-checks."""
@@ -2488,7 +2490,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
     from .provenance import damp_propagation, derive_propagation, extrapolate_propagation
 
-    def iterate(step, shares):
+    moving: set[str] = set()                         # the uses whose shares the last unsettled iteration still moved
+
+    def iterate(step, shares, per_axis=frozenset()):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
         seen, trail, weight, derivation = [], [], Fraction(1), None
         evaluations = {}
@@ -2496,7 +2500,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         def evaluate(current):
             if current not in evaluations:
                 result = step(replace(assumptions, propagation=current))
-                evaluations[current] = (result, derive_propagation(result) if result.settled else None)
+                evaluations[current] = (result, derive_propagation(result, per_axis) if result.settled else None)
             return evaluations[current]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -2527,16 +2531,24 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                             return derivation, None
             except ScaleTooComplex as error:
                 return derivation, f"are not derived ({error})"
+            moving.clear()
+            moving.update(u for u, _ in shares.shares + derived.shares if shares.share(u) != derived.share(u))
             shares = damp_propagation(shares, derived, weight)
         return derivation, f"did not settle ({shares})"
 
+    def solved(start, per_axis=frozenset()):
+        derivation, why = iterate(step, start, per_axis)
+        if step is not final:
+            if why is None:          # the returned rules' shares, from the cheaper step's fixed point
+                derivation, why = iterate(final, derivation.assumptions.propagation, per_axis)
+            if why is not None:
+                derivation, why = iterate(final, start, per_axis)
+        return derivation, why
+
     start = start if start is not None else Propagation()
-    derivation, why = iterate(step, start)
-    if step is not final:
-        if why is None:          # the returned rules' shares, from the cheaper step's fixed point
-            derivation, why = iterate(final, derivation.assumptions.propagation)
-        if why is not None:
-            derivation, why = iterate(final, start)
+    derivation, why = solved(start)
+    if why is not None and why.startswith("did not settle") and moving:
+        derivation, why = solved(start, frozenset(moving))
     if why is None:
         return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():

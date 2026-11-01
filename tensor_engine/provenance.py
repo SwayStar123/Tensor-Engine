@@ -39,7 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from .assumptions import INDEPENDENT_WEIGHTS, BroadcastMean, Propagation, Structure
+from .assumptions import INDEPENDENT_WEIGHTS, PER_AXIS_SHARES, BroadcastMean, Propagation, Structure
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param, Tensor, along_scale
 
@@ -497,17 +497,20 @@ def _built_reading(graph: Graph, a, use):
     return replace(a, propagation=Propagation(own, default=None))
 
 
-def derive_propagation(d) -> Propagation:
+def derive_propagation(d, per_axis: frozenset[str] = frozenset()) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
     whole change built (0) for every use not listed. A share whose evaluation does not settle inside the cone (a fixed
-    point that jumps, `solve._sweep`) is read on each axis alone (`Graph.along`), where it is exact: their product is
-    kept and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not settle either)."""
+    point that jumps, `solve._sweep`), or a use in ``per_axis`` (its share iteration has no joint fixed point,
+    `solve._derived_propagation`), is read on each axis alone (`Graph.along`), where it is exact: their product is kept,
+    stated (`PER_AXIS_SHARES`) and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not
+    settle either)."""
     parts = built_parts(d)
     if parts:
         d.stated = tuple(dict.fromkeys(d.stated + (INDEPENDENT_WEIGHTS,)))
     shares = {p.use: p.share for p in parts if p.change is not None}
-    unsettled = [p.use for p in parts if p.change is not None and not p.settled]
+    unsettled = [p.use for p in parts if p.change is not None and (not p.settled or p.use in per_axis)]
     if unsettled:
+        d.stated = tuple(dict.fromkeys(d.stated + (PER_AXIS_SHARES,)))
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
         along = {axis: {p.use: p for p in built_parts(_along(d, axis))} for axis in axes}
         for use in unsettled:
@@ -515,8 +518,9 @@ def derive_propagation(d) -> Propagation:
             exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
-            note = (f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
-                    f"{shares[use]} is kept, joint optimality is not checked")
+            why = ("its share iteration has no joint fixed point" if use in per_axis
+                   else "its evaluation does not settle inside the cone")
+            note = f"built share of {use}: {why}; the per-axis share {shares[use]} is kept, joint optimality is not checked"
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))

@@ -185,6 +185,14 @@ INDEPENDENT_WEIGHTS = Stated(
     "and what it changes downstream carries other vectors' coordinates.",
 )
 
+PER_AXIS_SHARES = Stated(
+    "per-axis built shares",
+    "A built share whose evaluation does not settle inside the cone, or whose share iteration has no joint fixed point "
+    "(`solve._derived_propagation`), is read on each axis alone (`Graph.along`) and their product kept: the rules are "
+    "not checked for optimality on rays where several axes grow together (`Derivation.joint_optimality_unchecked` names "
+    "the uses).",
+)
+
 SIMPLE_GIA_CHECK = Stated(
     "Simple GIA Check",
     "The backward gradient-independence reading assumes the Simple GIA Check: no transposed weight pair, and an "
