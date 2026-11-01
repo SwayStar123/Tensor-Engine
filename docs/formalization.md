@@ -1349,7 +1349,8 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   E ψ(Z_ρ) (`Spec.realLimit`, the real-ratio recursion of `RealRecursion`: hat covariance t_B E[XX'], correction
   γ_B⁻¹C⁺b). Route: `real_ratio_limit_exists` (limit of the commensurate limits at rational profiles, via
   `VardimReal.Bridge`); `RealBridge` (each commensurate limit is the recursion at its profile s_j/D_j, no rank
-  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, via p3b (5.1), (5.10), (5.11)).
+  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, via p3b (5.1), (5.10), (5.11));
+  shared layers `RealRecursionLaw`, `RealRecursionStep`, `RealRowLip`.
 - **Open:** pseudo-Lipschitz φ and tests at real ratios; moment-dependent inputs.
   Energy test x² not covered (ψ must be ℓ¹-Lipschitz).
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
