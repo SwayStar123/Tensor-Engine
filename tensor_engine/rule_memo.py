@@ -7,7 +7,7 @@ import contextlib
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from .claims.core import claim_terms_used, claims_used, log_claim_reads
+from .claims.core import claim_terms_used, claims_used, log_claim_reads, regimes_active
 from .exponents import exact_key
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
@@ -161,7 +161,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     """``compute(op, xs, change, live, frozen, ctx)`` (`solve._delta_terms` on an evaluation context), replayed with
     its effects (issues, claim reads, rule branches taken, the context's channel and emitted terms) where recorded."""
     memo = _MEMO.get()
-    if memo is None:
+    if memo is None or regimes_active():        # (a replay would skip the regimes the rule reads inside `regimes_read`)
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     key = (op, id(ctx.assumptions), ctx.deviation_axis, exact_key(xs),

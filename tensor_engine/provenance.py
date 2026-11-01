@@ -42,6 +42,7 @@ from fractions import Fraction
 
 from . import rule_memo
 from .assumptions import BroadcastMean, Propagation, Stated, Structure
+from .claims.core import regimes_active
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
 from .graph import Graph, Param, Tensor, along_scale
@@ -544,7 +545,7 @@ def built_parts(d) -> list[BuiltPart]:
                              and grad[o.output] is not None)
             scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
         key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
-        if key in swept:
+        if key in swept and not regimes_active():       # (a replay would skip the regimes read inside `regimes_read`)
             swept[key][2].replay()
         else:
             (built_ctx, _, built_change, _), logs = rule_memo.recorded(

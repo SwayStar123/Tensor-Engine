@@ -79,6 +79,11 @@ def regimes_read(inputs: int):
         _REGIMES.reset(regimes_token)
 
 
+def regimes_active() -> bool:
+    """Whether a `regimes_read` is open: its readings must run, not be replayed from a record that lacks their regimes."""
+    return _REGIMES.get() is not None
+
+
 @contextmanager
 def gradient_of(index: int | _AllInputs):
     """The readings inside compute the gradient of the op's input ``index``, or every input's (`ALL_INPUTS`)."""

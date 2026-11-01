@@ -8,7 +8,8 @@ import pytest
 import tensor_engine
 from tensor_engine import ADAM, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
-from tensor_engine.claims.core import claim_terms_used, claims_used
+from tensor_engine.assumptions import Stated
+from tensor_engine.claims.core import claim_terms_used, claims_used, read_under, regimes_read
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -131,6 +132,15 @@ def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch, op
     assert memoised == plain
 
 
+def test_the_built_parts_sweep_memo_is_not_replayed_while_regimes_are_read(monkeypatch):
+    """(Its derivation's own backward readings do not run inside a real `regimes_read`: the predicate is forced.)"""
+    graph, _ = free_multiplier_case()
+    d = derive_for(graph, ADAM)
+    monkeypatch.setattr(provenance, "regimes_active", lambda: True)
+    _, inside = built_parts_observed(monkeypatch, d, True)
+    assert inside == built_parts_observed(monkeypatch, d, False)[1]     # every sweep ran
+
+
 def fixture():
     """A free multiplier op, and a rule call that reads it and a copy deviation, raises an issue and counts its runs."""
     graph = Graph()
@@ -237,3 +247,25 @@ def test_a_recorded_regime_reaches_the_context_on_replay():
         call(MONO, MONO)
         call(MONO, MONO)
     assert len(calls) == 1 and regimes == [(0, "gate", True, ONE)] * 2
+
+
+def test_a_call_inside_regimes_read_logs_its_regimes_each_time():
+    """A rule reading `read_under` inside `regimes_read` logs it on every call: the memo does not replay it there."""
+    regime = Stated("regime", "a regime the reading rests on")
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+
+    def compute(op, xs, change, live, frozen, ctx):
+        read_under(regime)
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        ctx.channel = CHANGE_CHANNELS[0]
+        return {c: [ONE] for c in CHANGE_CHANNELS}
+
+    def call():
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None)
+        change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+        return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
+
+    with rule_memo.scope(), regimes_read(1) as log:
+        assert call() == call()
+    assert log == [(0, regime)] * 2
