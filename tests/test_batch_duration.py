@@ -518,7 +518,7 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
         assert claim.name in response.statement
     scope = FIXED_ADAM.response_scope
     assert scope.proved in response.statement and scope.gaps in response.statement
-    for hypothesis in ("frozen parameter", "weak force", "co-scaled", "eventually in K", "Theta only"):
+    for hypothesis in ("frozen parameter", "weak force", "co-scaled", "Theta only", "K >= phi^2"):
         assert hypothesis in scope.proved, hypothesis
     assert "Paper proofs only" in response.statement and "(C5" in response.statement
     assert "Var M_K asymptotics" in response.statement and "Lemma N" not in response.statement

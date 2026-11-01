@@ -1,6 +1,4 @@
-/- The e-free limit of the executed Adam step on the shipped rows (`claims/adam_sde_limit.py`,
-   `adam_sde_limit_classes`): for every φ ≥ 0, e > 0 and β2(K) ≥ bmin, with r = φ/√K → 0, eventually in K
-   φ√K/(2(√3 + e)) ≤ E S_K ≤ (√(3K₁) + 1) φ√K and K/(4(√3 + e)²) ≤ Var S_K ≤ (24√(3K₂) + 4φ²(2K₁ + 10 + 4K₃/3) + 1) K.
+/- The shipped rows for `adam_sde_limit_classes` (`claims/adam_sde_limit.py`) and the drift of the executed increment.
    Steps t + 1 ≥ 7 carry the negative moments of `adam_sde_ema_neg_moment`; steps 1–6 have weights ≥ bmin⁵/6, so
    Σ a²/c ≤ 6/bmin⁵ and |u_t| ≤ √(6/bmin⁵) pathwise (`Efree.lean`'s t₀ = 6, Λ₂ = 6/bmin⁵). -/
 import TensorEngine.Proofs.AdamSde
@@ -46,7 +44,8 @@ lemma ema_negMomentLine (hind : iIndepFun ξ) (hlaw : ∀ j, HasLaw (ξ j) N1) {
     (hm0 : 0 < bmin) (hb2 : ∀ K, bmin ≤ b2 K ∧ b2 K < 1) {p : ℕ} (hp : 1 ≤ p) {K : ℕ} (t : Fin K)
     (ht : 2 * p ≤ (t : ℕ)) :
     NegMomentLine (emaRow (b2 K) t) p
-      (((p : ℝ) * (2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / (p - 1).factorial) := fun s _ => by
+      (((2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1)) :=
+    fun s _ => by
   obtain ⟨hindζ, hlawζ⟩ := iid_window hind hlaw K
   have hF : Measurable fun x : Fin K → ℝ => 1 / (∑ k, emaRow (b2 K) t k * (s + x k) ^ 2) ^ p := by fun_prop
   obtain ⟨hi, hle⟩ := adam_sde_ema_neg_moment_identity_holds ξ b2 bmin p hind hlaw hm0 hb2 hp K t ht s

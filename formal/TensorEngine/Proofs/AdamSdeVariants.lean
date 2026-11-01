@@ -307,7 +307,10 @@ theorem adam_sde_mixture_efree_identity_holds : adam_sde_mixture_efree_identity 
       ∫ ω, 1 / (∑ k, c k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ 3 ≤ K₃ := fun ht s => by
     obtain ⟨hi, hle⟩ := adam_sde_ema_neg_moment_identity_holds ξ (fun _ => b2) bmin 3 hind hlaw hbmin hb2
       (by norm_num) K t ht s
-    exact ⟨hi, hle.trans_eq (by show _ = (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2; norm_num)⟩
+    exact ⟨hi, hle.trans_eq (by
+      show _ = (7 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 15
+      simp only [Finset.prod_range_succ, Finset.prod_range_zero]
+      norm_num)⟩
   have ha1 : ∑ k, a k / ∑ l, a l = 1 := by
     simp only [← Finset.sum_div]
     exact div_self hA.ne'
@@ -358,7 +361,10 @@ theorem adam_sde_mixture_covariance_efree_identity_holds : adam_sde_mixture_cova
     obtain ⟨hi, hle⟩ := adam_sde_ema_neg_moment_identity_holds ξ (fun _ => b2) bmin 2 hind hlaw hbmin
       (fun _ => ⟨hb2min, hb21⟩) (by norm_num) K t (by omega) 0
     simp only [zero_add] at hi hle
-    exact ⟨hi, hle.trans_eq (by show _ = (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2; norm_num)⟩
+    exact ⟨hi, hle.trans_eq (by
+      show _ = (5 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2 / 3
+      simp only [Finset.prod_range_succ, Finset.prod_range_zero]
+      norm_num)⟩
   have h := adam_sde_integrated_covariance_efree_identity_holds K K (fun k ω => ξ ((k : ℕ) + 1) ω) (a K) (c K) e K₂ 4
     hindζ hlawζ he hK₂ ha0 hc0 hac hV
   have hS : S K = fun ω => ∑ t : Fin K, (∑ k, a K t k * ξ ((k : ℕ) + 1) ω) *
@@ -366,7 +372,7 @@ theorem adam_sde_mixture_covariance_efree_identity_holds : adam_sde_mixture_cova
     funext ω
     exact Finset.sum_congr rfl fun t _ => div_eq_mul_one_div _ _
   rw [hS]
-  refine h.trans ?_
+  refine ⟨h.1, h.2.trans ?_⟩
   -- Σ_k W_k² ≤ (1 + α)² 6K from the fast rows' column sums
   have hW : Real.sqrt (∑ k, (∑ t, a K t k) ^ 2) ≤ (1 + α) * Real.sqrt (6 * K) := by
     have hcol := fun b (hb0 : 0 ≤ b) (hb1 : b < 1) =>

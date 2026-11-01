@@ -173,8 +173,8 @@ def adam_sde_var_m_lower_identity : Prop :=
   ∀ (n K : ℕ) (a : Fin K → Fin n → ℝ), (∀ t, ∑ k, a t k = 1) →
     ∑ k, ∑ t, a t k = K ∧ (K : ℝ) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2
 
-/-- For iid N(0, 1) innovations, a row c ≥ 0 with at least m > 2p weights c_k ≥ c_* > 0 (p ≥ 1) and any r: V = Σ c (r + ξ)² has 1/V^p integrable and E[1/V^p] ≤ (p/((m − 2p) c_*))^p/(p − 1)! (1/V^p = ∫_0^∞ λ^{p−1} e^{−λV} dλ/(p − 1)!, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, Bernoulli 2λc_*(α − 1) ≤ (1 + 2λc_*)^α at α = m/(2p), and ∫_0^∞ (1 + 2λc_*)^{−α} dλ). At p = 1: 1/((m − 2) c_*). The bound uses only the m largest weights (for the shipped EMA rows the min(t + 1, ⌊1/(1 − β2)⌋ + 2p) newest, adam_sde_ema_neg_moment), so it is loose by a constant factor.
-    Used by: Elementwise.response_claims, read by sde.schedule; the denominator input (p = 1) of adam_sde_linear_response_uniform.
+/-- For iid N(0, 1) innovations, a row c ≥ 0 with at least m > 2p weights c_k ≥ c_* > 0 (p ≥ 1) and any r: V = Σ c (r + ξ)² has 1/V^p integrable and E[1/V^p] ≤ 1/Π_{j < p} ((m − 2p + 2j) c_*), the χ²_m moment E[(c_* χ²_m)^{−p}] (exact for m equal weights and r = 0). 1/V^p = ∫_0^∞ λ^{p−1} e^{−λV} dλ/(p − 1)!, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ λ^{p−1} (1 + 2λc_*)^{−m/2} dλ as a double Γ integral. Only the m largest weights enter.
+    Used by: Elementwise.response_claims, read by sde.schedule; the denominator input of adam_sde_linear_response_uniform (p = 1) and of adam_sde_ema_neg_moment, which adam_sde_limit_classes consumes at p = 1, 2, 3.
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_neg_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -183,7 +183,7 @@ def adam_sde_neg_moment_identity : Prop :=
     (∀ k, 0 ≤ c k) → 0 < cs → 1 ≤ p → 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
     let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
     Integrable (fun ω => 1 / V ω ^ p) ∧
-      ∫ ω, 1 / V ω ^ p ≤ ((p : ℝ) / (((m : ℝ) - 2 * p) * cs)) ^ p / (p - 1).factorial
+      ∫ ω, 1 / V ω ^ p ≤ 1 / ∏ j ∈ Finset.range p, (((m : ℝ) - 2 * p + 2 * j) * cs)
 
 /-- For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and E[1/V(s)] ≤ K (1/V(s) integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1, K > 0: |E u(r) − J r| ≤ max((1 + 2√(2K))/e², 3/e) r² for every r. No Λ = √(Σ a²/c): along the line the pathwise |u''| ≤ (2 + 4|m|/√V)/e², Tonelli moves E inside the Taylor integral, and AM–GM gives E|m|/√V ≤ √(E m² · E[1/V]) ≤ √(2K); |r| > 1 is the crude |E u| + |J r| ≤ (1 + 2|r|)/e. The 1/e² factor is the same as in adam_sde_linear_response (large at the shipped e = ε/s).
     Used by: Elementwise.response_claims, read by sde.schedule; the β-free form of adam_sde_linear_response.
@@ -218,7 +218,7 @@ def adam_sde_ema_linear_response_identity : Prop :=
         (∑ k, a k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c l * ξ ((l : ℕ) + 1) ω ^ 2) + e)) * r|
       ≤ max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e) * r ^ 2
 
-/-- For the shipped bias-corrected β2 rows (as in adam_sde_executed_tie, β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations ξ_1, ξ_2, …, p ≥ 1 and every step t + 1 ≥ 2p + 1 and shift s: E[1/V_t(s)^p] ≤ K_p = (p (2p + 1) exp(1/β_min)/β_min^{2p})^p/(p − 1)!, uniform in t, K and β2 (adam_sde_neg_moment on the j + 2p newest weights, j = min(t + 1 − 2p, ⌊1/(1 − β2)⌋), all ≥ (1 − β2) β2^{j+2p−1}/(1 − β2^{t+1}); (1 − β2^{t+1})/(j (1 − β2)) ≤ (2p + 1)/β2 and β2^j ≥ exp(−1/β2)). K_1 = 3 exp(1/β_min)/β_min² (adam_sde_ema_linear_response's K_V); as β_min → 1, K_p → (p (2p + 1) exp(1))^p/(p − 1)!. Loose by a constant factor; it blows up as β_min → 0, like the paper's Lemma N.
+/-- For the shipped bias-corrected β2 rows (as in adam_sde_executed_tie, β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations ξ_1, ξ_2, …, p ≥ 1 and every step t + 1 ≥ 2p + 1 and shift s: E[1/V_t(s)^p] ≤ K_p = ((2p + 1) exp(1/β_min)/β_min^{2p})^p/Π_{i < p} (2i + 1), uniform in t, K and β2 (adam_sde_neg_moment on the j + 2p newest weights, j = min(t + 1 − 2p, ⌊1/(1 − β2)⌋), all ≥ c_* = (1 − β2) β2^{j+2p−1}/(1 − β2^{t+1}): (j + 2p) c_* ≥ β2^{2p} exp(−1/β2) and (j + 2i)/(j + 2p) ≥ (2i + 1)/(2p + 1)). K₁ = 3 exp(1/β_min)/β_min² (adam_sde_ema_linear_response's K_V), K₂ = (5 exp(1/β_min)/β_min⁴)²/3, K₃ = (7 exp(1/β_min)/β_min⁶)³/15; as β_min → 1, K₁, K₂, K₃ → 8.2, 62, 469 against the uniform optimum of the χ² bound, 3, 8.4, 23 (the two worst cases, step 2p + 1 at β2 → 1 and t ≫ 1/(1 − β2), are combined, which costs about e^p). It blows up as β_min → 0, like the paper's Lemma N.
     Used by: Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it at p = 1, 2, 3 (the denominator moments of the e-free remainder, susceptibility and integrated covariance of the shipped rows).
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_neg_moment_identity : Prop :=
@@ -228,7 +228,7 @@ def adam_sde_ema_neg_moment_identity : Prop :=
     0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → 1 ≤ p →
     let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
       if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
-    let Kp := ((p : ℝ) * (2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / (p - 1).factorial
+    let Kp := ((2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1)
     ∀ (K : ℕ) (t : Fin K), 2 * p ≤ (t : ℕ) → ∀ s : ℝ,
       Integrable (fun ω => 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p) ∧
         ∫ ω, 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p ≤ Kp
@@ -249,7 +249,7 @@ def adam_sde_linear_response_efree_identity : Prop :=
     let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
     J ≤ Real.sqrt (3 * K₁) ∧ ∀ r, |r| ≤ 1 → |(∫ ω, u r ω) - J * r| ≤ (K₁ + 2 * Real.sqrt (2 * K₃)) * r ^ 2
 
-/-- For the shipped bias-corrected rows (as in adam_sde_executed_tie; β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations and e > 0: J_t ≤ √(3K₁) at every step t + 1 ≥ 3 and |E u_t(r) − J_t r| ≤ (K₁ + 2√(2K₃)) r² for |r| ≤ 1 at every step t + 1 ≥ 7, with K₁ = 3 exp(1/β_min)/β_min² and K₃ = (21 exp(1/β_min)/β_min⁶)³/2 (adam_sde_ema_neg_moment at p = 1, 3 in adam_sde_linear_response_efree): uniform in t, K, the betas and e. The constants are large (K₃ ≈ 9.3·10⁴ as β_min → 1, from the loose block bound) but O(1), against the 1/e² of adam_sde_ema_linear_response; steps 1–6 keep the e-dependent remainder.
+/-- For the shipped bias-corrected rows (as in adam_sde_executed_tie; β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations and e > 0: J_t ≤ √(3K₁) at every step t + 1 ≥ 3 and |E u_t(r) − J_t r| ≤ (K₁ + 2√(2K₃)) r² for |r| ≤ 1 at every step t + 1 ≥ 7, with K₁ = 3 exp(1/β_min)/β_min² and K₃ = (7 exp(1/β_min)/β_min⁶)³/15 (adam_sde_ema_neg_moment at p = 1, 3 in adam_sde_linear_response_efree): uniform in t, K, the betas and e. The constants are O(1) (K₃ ≈ 469 as β_min → 1), against the 1/e² of adam_sde_ema_linear_response; steps 1–6 keep the e-dependent remainder.
     Used by: Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it (the e-free form of adam_sde_ema_linear_response: its drift at the shipped e = ε/s).
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_linear_response_efree_identity : Prop :=
@@ -262,7 +262,7 @@ def adam_sde_ema_linear_response_efree_identity : Prop :=
     let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
       if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let K₁ := 3 * Real.exp (1 / bmin) / bmin ^ 2
-    let K₃ := (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2
+    let K₃ := (7 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 15
     let J : (K : ℕ) → Fin K → ℝ := fun K t =>
       ∑ k, a K t k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c K t l * ξ ((l : ℕ) + 1) ω ^ 2) + e)
     (∀ (K : ℕ) (t : Fin K), 2 ≤ (t : ℕ) → J K t ≤ Real.sqrt (3 * K₁)) ∧
@@ -271,7 +271,7 @@ def adam_sde_ema_linear_response_efree_identity : Prop :=
           (Real.sqrt (∑ k, c K t k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) - J K t * r|
         ≤ (K₁ + 2 * Real.sqrt (2 * K₃)) * r ^ 2
 
-/-- For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 over a common window with c_tk = 0 ⇒ a_tk = 0, e > 0, and E[1/V_t²] ≤ K₂ (integrable, V_t = Σ_k c_tk ξ_k²) for the rows t ≥ t₀: at r = 0, √Var S ≤ (3K₂)^{1/4} √(Σ_k W_k²) + √(Σ_k (Σ_{t < t₀} a_tk/√c_tk)²), with no power of e. Var S = Σ_k E[ξ_k² B_k²], B_k = Σ_t a_tk ψ_t (adam_sde_cross_covariance); E[ξ_k² ψ_t²] ≤ √(3K₂) for t ≥ t₀ (ψ² ≤ 1/V, AM–GM, E ξ⁴ = 3) and ≤ 1/c_tk for t < t₀ (|ξ_k| ψ_t ≤ 1/√c_tk), then E(Σ_t a_tk |ξ_k| ψ_t)² ≤ (Σ_t a_tk β_t)² (weighted Cauchy–Schwarz) and Minkowski over k.
+/-- For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 over a common window with c_tk = 0 ⇒ a_tk = 0, e > 0, and E[1/V_t²] ≤ K₂ (integrable, V_t = Σ_k c_tk ξ_k²) for the rows t ≥ t₀: at r = 0, S ∈ L² and √Var S ≤ (3K₂)^{1/4} √(Σ_k W_k²) + √(Σ_k (Σ_{t < t₀} a_tk/√c_tk)²), with no power of e. Var S = Σ_k E[ξ_k² B_k²], B_k = Σ_t a_tk ψ_t (adam_sde_cross_covariance); E[ξ_k² ψ_t²] ≤ √(3K₂) for t ≥ t₀ (ψ² ≤ 1/V, AM–GM, E ξ⁴ = 3) and ≤ 1/c_tk for t < t₀ (|ξ_k| ψ_t ≤ 1/√c_tk), then E(Σ_t a_tk |ξ_k| ψ_t)² ≤ (Σ_t a_tk β_t)² (weighted Cauchy–Schwarz) and Minkowski over k.
     Used by: the general-rows form of adam_sde_ema_integrated_covariance_efree (the diffusion upper bound without a power of e), consumed through it by adam_sde_limit_classes. -/
 def adam_sde_integrated_covariance_efree_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -283,10 +283,10 @@ def adam_sde_integrated_covariance_efree_identity : Prop :=
     let ψ : Fin K → Ω → ℝ := fun t ω => 1 / (Real.sqrt (∑ k, c t k * ξ k ω ^ 2) + e)
     let S : Ω → ℝ := fun ω => ∑ t, (∑ k, a t k * ξ k ω) * ψ t ω
     let W : Fin n → ℝ := fun k => ∑ t, a t k
-    Real.sqrt (variance S volume) ≤ Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (∑ k, W k ^ 2) +
+    MemLp S 2 ∧ Real.sqrt (variance S volume) ≤ Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (∑ k, W k ^ 2) +
       Real.sqrt (∑ k, (∑ t : Fin K, if (t : ℕ) < t₀ then a t k / Real.sqrt (c t k) else 0) ^ 2)
 
-/-- For the shipped bias-corrected rows (β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1), β_min > 0), iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: √Var S_K ≤ (3K₂)^{1/4} √(6K) + 8/β_min^{3/2}, K₂ = (10 exp(1/β_min)/β_min⁴)² (adam_sde_integrated_covariance_efree with t₀ = 4, adam_sde_ema_neg_moment at p = 2, Σ_k W_k² ≤ 6K from adam_sde_limit_column_sums; steps 1–4 have weights ≥ β2³/4, so their term is ≤ 4 · 2/β_min^{3/2}). Uniform in K, the betas and e: Var S_K = O(K) at the shipped e.
+/-- For the shipped bias-corrected rows (β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1), β_min > 0), iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: S_K ∈ L² and √Var S_K ≤ (3K₂)^{1/4} √(6K) + 8/β_min^{3/2}, K₂ = (5 exp(1/β_min)/β_min⁴)²/3 (adam_sde_integrated_covariance_efree with t₀ = 4, adam_sde_ema_neg_moment at p = 2, Σ_k W_k² ≤ 6K from adam_sde_limit_column_sums; steps 1–4 have weights ≥ β2³/4, so their term is ≤ 4 · 2/β_min^{3/2}). Uniform in K, the betas and e: Var S_K = O(K) at the shipped e.
     Used by: Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it (the e-free form of adam_sde_integrated_covariance's Var S ≤ Var M/e², at r = 0).
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_integrated_covariance_efree_identity : Prop :=
@@ -298,10 +298,10 @@ def adam_sde_ema_integrated_covariance_efree_identity : Prop :=
       if k ≤ t then Ops.emaWeight (b1 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
       if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
-    let K₂ := (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2
+    let K₂ := (5 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2 / 3
     let S : ℕ → Ω → ℝ := fun K ω => ∑ t : Fin K,
       (∑ k, a K t k * ξ ((k : ℕ) + 1) ω) / (Real.sqrt (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) + e)
-    ∀ K : ℕ, Real.sqrt (variance (S K) volume) ≤
+    ∀ K : ℕ, MemLp (S K) 2 ∧ Real.sqrt (variance (S K) volume) ≤
       Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (6 * K) + 8 / (bmin * Real.sqrt bmin)
 
 end TensorEngine

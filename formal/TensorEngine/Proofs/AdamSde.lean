@@ -382,9 +382,11 @@ theorem adam_sde_ema_neg_moment_identity_holds : adam_sde_ema_neg_moment_identit
   obtain ⟨hindζ, hlawζ⟩ := iid_window hind hlaw K
   have hF : Measurable fun x : Fin K → ℝ => 1 / (∑ k, emaRow (b2 K) t k * (s + x k) ^ 2) ^ p := by fun_prop
   obtain ⟨hi, hle⟩ := ema_neg_moment (hm0.trans_le hmb) hb21 hp t ht s
-  have hK : ((p : ℝ) * (2 * p + 1) * Real.exp (1 / b2 K) / b2 K ^ (2 * p)) ^ p / (p - 1).factorial ≤ Kp := by
+  have hK : ((2 * p + 1) * Real.exp (1 / b2 K) / b2 K ^ (2 * p)) ^ p / ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1)
+      ≤ Kp := by
     have := hm0.trans_le hmb
-    show _ ≤ ((p : ℝ) * (2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / (p - 1).factorial
+    have : 0 < ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1) := Finset.prod_pos fun i _ => by positivity
+    show _ ≤ ((2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1)
     gcongr
   exact ⟨integrable_vec hindζ hlawζ hi, ((integral_vec hindζ hlawζ hF).trans_le hle).trans hK⟩
 
@@ -453,7 +455,10 @@ theorem adam_sde_ema_linear_response_efree_identity_holds : adam_sde_ema_linear_
       Integrable (fun ω => 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ 3) ∧
         ∫ ω, 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ 3 ≤ K₃ := fun K t ht s => by
     obtain ⟨hi, hle⟩ := adam_sde_ema_neg_moment_identity_holds ξ b2 bmin 3 hind hlaw hm0 hb2 (by norm_num) K t ht s
-    exact ⟨hi, hle.trans_eq (by show _ = (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2; norm_num)⟩
+    exact ⟨hi, hle.trans_eq (by
+      show _ = (7 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 15
+      simp only [Finset.prod_range_succ, Finset.prod_range_zero]
+      norm_num)⟩
   have hrows : ∀ K (t : Fin K), (∀ k, 0 ≤ a K t k) ∧ (∀ k, 0 ≤ c K t k) ∧ (∀ k, c K t k = 0 → a K t k = 0) ∧
       ∑ k, a K t k = 1 ∧ ∑ k, c K t k = 1 := fun K t => by
     obtain ⟨hb10, hb11, hmb, hb21⟩ := hb K
@@ -475,6 +480,7 @@ theorem adam_sde_integrated_covariance_efree_identity_holds : adam_sde_integrate
   intro Ω _ _ n K ξ a c e K₂ t₀ hind hlaw he hK₂ ha hc0 hac hV ψ S W
   obtain ⟨hVS, -⟩ := variance_steps (c := c) hind hlaw ha he
   have hVS' : variance S volume = _ := hVS
+  refine ⟨memLp_steps hind hlaw ha he, ?_⟩
   set q := Real.sqrt (Real.sqrt (3 * K₂))
   have hq : 0 < q := Real.sqrt_pos.2 (Real.sqrt_pos.2 (by positivity))
   set E : Fin n → ℝ := fun k => ∑ t : Fin K, if (t : ℕ) < t₀ then a t k / Real.sqrt (c t k) else 0
@@ -618,7 +624,10 @@ theorem adam_sde_ema_integrated_covariance_efree_identity_holds :
     obtain ⟨hi, hle⟩ := adam_sde_ema_neg_moment_identity_holds ξ b2 bmin 2 hind hlaw hm0
       (fun K => ⟨(hb K).2.2.1, (hb K).2.2.2⟩) (by norm_num) K t ht 0
     simp only [zero_add] at hi hle
-    exact ⟨hi, hle.trans_eq (by show _ = (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2; norm_num)⟩
+    exact ⟨hi, hle.trans_eq (by
+      show _ = (5 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2 / 3
+      simp only [Finset.prod_range_succ, Finset.prod_range_zero]
+      norm_num)⟩
   have h := adam_sde_integrated_covariance_efree_identity_holds K K (fun k ω => ξ ((k : ℕ) + 1) ω) (a K) (c K) e K₂ 4
     hindζ hlawζ he hK₂ (fun t => emaRow_nonneg hb10 hb11 t) (fun t => emaRow_nonneg hb20.le hb21 t)
     (fun t => emaRow_eq_zero hb20 hb21 t) hV
@@ -627,8 +636,8 @@ theorem adam_sde_ema_integrated_covariance_efree_identity_holds :
     funext ω
     exact Finset.sum_congr rfl fun t _ => div_eq_mul_one_div _ _
   rw [hS]
-  refine h.trans (add_le_add (mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt ?_) (Real.sqrt_nonneg _))
-    (ema_early_sum_le hb10 hb11 hm0 hmb hb21 K))
-  exact AdamSdeLimit.sum_colW_sq hb10 hb11 K
+  exact ⟨h.1, h.2.trans (add_le_add (mul_le_mul_of_nonneg_left
+    (Real.sqrt_le_sqrt (AdamSdeLimit.sum_colW_sq hb10 hb11 K)) (Real.sqrt_nonneg _))
+    (ema_early_sum_le hb10 hb11 hm0 hmb hb21 K))⟩
 
 end TensorEngine

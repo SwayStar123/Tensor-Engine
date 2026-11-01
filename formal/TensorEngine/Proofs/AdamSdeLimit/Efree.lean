@@ -2,7 +2,7 @@
    canonical space: steps t ≥ t₀ have E[1/V(s)] ≤ K₁, E[1/V(s)³] ≤ K₃ for |s| ≤ 1, steps t < t₀ have
    Σ a²/c ≤ Λ₂ (so |u_t| ≤ √Λ₂ pathwise).
    Lower: Var S(r) ≥ Cov(S(r), M)²/Var M, M = Σ_k W_k ξ_k, Var M = Σ W²; Cov(S(0), M) ≥ Σ W²/(√3 + e) (sign flips and
-   Jensen per row), late steps move Cov by at most |r| Σ_k W_k (a_tk K₁ + c_tk (156 + 3K₃)) (`Step.lean`), early ones
+   Jensen per row), late steps move Cov by at most |r| Σ_k W_k (a_tk K₁ + c_tk (320 + 9K₃/8)) (`Step.lean`), early ones
    by at most 2√Λ₂ E|M| ≤ 2√Λ₂ √(Σ W²).
    Upper: Var S(r) ≤ 2 Var S(0) + 2 E(S(r) − S(0))², and E(S(r) − S(0))² ≤ 2K² r² (2K₁ + 10 + 4K₃/3) + 8 t₀² Λ₂
    (`TwoPoint.lean`). -/
@@ -106,19 +106,19 @@ lemma integral_upd_mul_lin (hc0 : ∀ l, 0 ≤ c l) (hac : ∀ l, c l = 0 → a 
   rw [integral_finsetSum _ fun k _ => (integrable_coord_mul_upd hc0 hac he k s).const_mul (W k)]
   simp_rw [integral_const_mul]
 
-/-- A late step moves E[u M] by at most |r| Σ_k W_k (a_k K₁ + c_k (156 + 3K₃)). -/
+/-- A late step moves E[u M] by at most |r| Σ_k W_k (a_k K₁ + c_k (320 + 9K₃/8)). -/
 lemma cov_shift_late (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, a l = 1) (hc0 : ∀ l, 0 ≤ c l) (hc : ∑ l, c l = 1)
     (hac : ∀ l, c l = 0 → a l = 0) (he : 0 < e) (hl : ∀ k, ∃ l, l ≠ k ∧ 0 < c l) {K1 K3 : ℝ}
     (h1 : NegMomentLine c 1 K1) (h3 : NegMomentLine c 3 K3) {W : Fin n → ℝ} (hW : ∀ k, 0 ≤ W k) {r : ℝ} (hr : |r| ≤ 1) :
     ∫ x, upd a c e (fun l => x l + 0) * ∑ k, W k * x k ∂γ n -
-        |r| * ∑ k, W k * (a k * K1 + c k * (156 + 3 * K3)) ≤
+        |r| * ∑ k, W k * (a k * K1 + c k * (320 + 9 / 8 * K3)) ≤
       ∫ x, upd a c e (fun l => x l + r) * ∑ k, W k * x k ∂γ n := by
   rw [integral_upd_mul_lin hc0 hac he, integral_upd_mul_lin hc0 hac he, Finset.mul_sum, ← Finset.sum_sub_distrib]
   refine Finset.sum_le_sum fun k _ => ?_
   have hb := coord_increment_le ha0 ha hc0 hc hac he (hl k) h1 h3 hr
   have e0 : ∫ x, x k * upd a c e (fun l => x l + 0) ∂γ n = ∫ x, x k * upd a c e x ∂γ n := by simp
   rw [e0]
-  have := mul_le_mul_of_nonneg_left (show ∫ x, x k * upd a c e x ∂γ n - |r| * (a k * K1 + c k * (156 + 3 * K3)) ≤
+  have := mul_le_mul_of_nonneg_left (show ∫ x, x k * upd a c e x ∂γ n - |r| * (a k * K1 + c k * (320 + 9 / 8 * K3)) ≤
     ∫ x, x k * upd a c e (fun l => x l + r) ∂γ n by linarith [(abs_le.1 hb).1]) (hW k)
   linarith
 
@@ -224,8 +224,21 @@ lemma memLp_lin (W : Fin K → ℝ) : MemLp (fun x : Fin K → ℝ => ∑ k, W k
   memLp_finsetSum _ fun k _ => ((memLp_two_iff_integrable_sq (measurable_pi_apply k).aestronglyMeasurable).2
     (integrable_coord_pow k 2)).const_mul (W k)
 
+/-- Cov(S(r), M)² ≤ Var S(r) Var M, M = Σ_k W_k ξ_k, Var M = Σ W². -/
+lemma cov_sq_le (hc0 : ∀ t k, 0 ≤ c t k) (hac : ∀ t k, c t k = 0 → a t k = 0) (he : 0 < e) (r : ℝ) :
+    (∫ x, incr a c e r x * ∑ k, (∑ t, a t k) * x k ∂γ K) ^ 2 ≤
+      Var[incr a c e r; γ K] * ∑ k, (∑ t, a t k) ^ 2 := by
+  set W : Fin K → ℝ := fun k => ∑ t, a t k
+  have hX := memLp_incr hc0 hac he r (a := a)
+  have hY := memLp_lin W
+  have hEM0 : ∫ x, ∑ k, W k * x k ∂γ K = 0 := integral_lin W
+  have hVM : Var[fun x : Fin K → ℝ => ∑ k, W k * x k; γ K] = ∑ k, W k ^ 2 := by
+    rw [variance_of_integral_eq_zero hY.aemeasurable hEM0, integral_lin_sq]
+  have hsq := covariance_sq_le hX hY
+  rwa [covariance_eq_sub hX hY, hEM0, mul_zero, sub_zero, hVM] at hsq
+
 /-- The covariance of S(r) with M = Σ_k W_k ξ_k, free of e: at least
-    Σ W²/(√3 + e) − |r| (K₁ Σ W² + (156 + 3K₃) Σ_k W_k W^c_k) − 2 t₀ √Λ₂ √(Σ W²). -/
+    Σ W²/(√3 + e) − |r| (K₁ Σ W² + (320 + 9K₃/8) Σ_k W_k W^c_k) − 2 t₀ √Λ₂ √(Σ W²). -/
 theorem cov_lower (ha0 : ∀ t k, 0 ≤ a t k) (ha : ∀ t, ∑ k, a t k = 1) (hc0 : ∀ t k, 0 ≤ c t k)
     (hc : ∀ t, ∑ k, c t k = 1) (hac : ∀ t k, c t k = 0 → a t k = 0) (he : 0 < e) {t0 : ℕ} {Λ2 K1 K3 : ℝ}
     (hK1 : 0 ≤ K1) (hK3 : 0 ≤ K3)
@@ -233,12 +246,12 @@ theorem cov_lower (ha0 : ∀ t k, 0 ≤ a t k) (ha : ∀ t, ∑ k, a t k = 1) (h
       (∀ k, ∃ l, l ≠ k ∧ 0 < c t l) ∧ NegMomentLine (c t) 1 K1 ∧ NegMomentLine (c t) 3 K3)
     (hearly : ∀ t : Fin K, (t : ℕ) < t0 → ∑ k, a t k ^ 2 / c t k ≤ Λ2) {r : ℝ} (hr : |r| ≤ 1) :
     (∑ k, (∑ t, a t k) ^ 2) / (Real.sqrt 3 + e) -
-        |r| * (K1 * ∑ k, (∑ t, a t k) ^ 2 + (156 + 3 * K3) * ∑ k, (∑ t, a t k) * ∑ t, c t k) -
+        |r| * (K1 * ∑ k, (∑ t, a t k) ^ 2 + (320 + 9 / 8 * K3) * ∑ k, (∑ t, a t k) * ∑ t, c t k) -
         2 * t0 * Real.sqrt Λ2 * Real.sqrt (∑ k, (∑ t, a t k) ^ 2) ≤
       ∫ x, incr a c e r x * ∑ k, (∑ t, a t k) * x k ∂γ K := by
   set W : Fin K → ℝ := fun k => ∑ t, a t k
   have hW : ∀ k, 0 ≤ W k := fun k => Finset.sum_nonneg fun t _ => ha0 t k
-  set B := 156 + 3 * K3
+  set B := 320 + 9 / 8 * K3
   have hB : 0 ≤ B := by positivity
   set EM := ∫ x, |∑ k, W k * x k| ∂γ K
   have hEM : 0 ≤ EM := integral_nonneg fun x => abs_nonneg _
@@ -292,22 +305,43 @@ theorem var_lower (ha0 : ∀ t k, 0 ≤ a t k) (ha : ∀ t, ∑ k, a t k = 1) (h
       (∀ k, ∃ l, l ≠ k ∧ 0 < c t l) ∧ NegMomentLine (c t) 1 K1 ∧ NegMomentLine (c t) 3 K3)
     (hearly : ∀ t : Fin K, (t : ℕ) < t0 → ∑ k, a t k ^ 2 / c t k ≤ Λ2) {r : ℝ} (hr : |r| ≤ 1)
     (hC : 0 ≤ (∑ k, (∑ t, a t k) ^ 2) / (Real.sqrt 3 + e) -
-        |r| * (K1 * ∑ k, (∑ t, a t k) ^ 2 + (156 + 3 * K3) * ∑ k, (∑ t, a t k) * ∑ t, c t k) -
+        |r| * (K1 * ∑ k, (∑ t, a t k) ^ 2 + (320 + 9 / 8 * K3) * ∑ k, (∑ t, a t k) * ∑ t, c t k) -
         2 * t0 * Real.sqrt Λ2 * Real.sqrt (∑ k, (∑ t, a t k) ^ 2)) :
     ((∑ k, (∑ t, a t k) ^ 2) / (Real.sqrt 3 + e) -
-        |r| * (K1 * ∑ k, (∑ t, a t k) ^ 2 + (156 + 3 * K3) * ∑ k, (∑ t, a t k) * ∑ t, c t k) -
+        |r| * (K1 * ∑ k, (∑ t, a t k) ^ 2 + (320 + 9 / 8 * K3) * ∑ k, (∑ t, a t k) * ∑ t, c t k) -
         2 * t0 * Real.sqrt Λ2 * Real.sqrt (∑ k, (∑ t, a t k) ^ 2)) ^ 2 ≤
       Var[incr a c e r; γ K] * ∑ k, (∑ t, a t k) ^ 2 := by
-  have hcov := cov_lower ha0 ha hc0 hc hac he hK1 hK3 hlate hearly hr
+  exact (pow_le_pow_left₀ hC (cov_lower ha0 ha hc0 hc hac he hK1 hK3 hlate hearly hr) 2).trans
+    (cov_sq_le hc0 hac he r)
+
+/-- Var S(0) ≥ Σ W²/(√3 + e)² for every K and every row, early ones included: Cov(S(0), M) ≥ Σ W²/(√3 + e)
+    (`cov_zero_row`). -/
+theorem var_zero_lower (ha0 : ∀ t k, 0 ≤ a t k) (hc0 : ∀ t k, 0 ≤ c t k) (hc : ∀ t, ∑ k, c t k = 1)
+    (hac : ∀ t k, c t k = 0 → a t k = 0) (he : 0 < e) :
+    (∑ k, (∑ t, a t k) ^ 2) / (Real.sqrt 3 + e) ^ 2 ≤ Var[incr a c e 0; γ K] := by
   set W : Fin K → ℝ := fun k => ∑ t, a t k
-  have hX := memLp_incr hc0 hac he r (a := a)
-  have hY := memLp_lin W
-  have hEM0 : ∫ x, ∑ k, W k * x k ∂γ K = 0 := integral_lin W
-  have hVM : Var[fun x : Fin K → ℝ => ∑ k, W k * x k; γ K] = ∑ k, W k ^ 2 := by
-    rw [variance_of_integral_eq_zero hY.aemeasurable hEM0, integral_lin_sq]
-  have hsq := covariance_sq_le hX hY
-  rw [covariance_eq_sub hX hY, hEM0, mul_zero, sub_zero, hVM] at hsq
-  exact (pow_le_pow_left₀ hC hcov 2).trans hsq
+  have hW : ∀ k, 0 ≤ W k := fun k => Finset.sum_nonneg fun t _ => ha0 t k
+  have hsplit : ∫ x, incr a c e 0 x * ∑ k, W k * x k ∂γ K =
+      ∑ t, ∫ x, upd (a t) (c t) e (fun l => x l + 0) * ∑ k, W k * x k ∂γ K := by
+    simp only [incr, stepAt_eq, Finset.sum_mul]
+    exact integral_finsetSum _ fun t _ => integrable_upd_mul_lin (hc0 t) (hac t) he W 0
+  have hcov : (∑ k, W k ^ 2) / (Real.sqrt 3 + e) ≤ ∫ x, incr a c e 0 x * ∑ k, W k * x k ∂γ K := by
+    rw [hsplit]
+    calc (∑ k, W k ^ 2) / (Real.sqrt 3 + e) = ∑ t, ∑ k, a t k * W k / (Real.sqrt 3 + e) := by
+          rw [Finset.sum_comm, Finset.sum_div]
+          refine Finset.sum_congr rfl fun k _ => ?_
+          rw [← Finset.sum_div, ← Finset.sum_mul]
+          show W k ^ 2 / _ = W k * W k / _
+          ring
+      _ ≤ _ := Finset.sum_le_sum fun t _ => cov_zero_row (ha0 t) (hc0 t) (hc t) he hW
+  have hSW : 0 ≤ ∑ k, W k ^ 2 := Finset.sum_nonneg fun k _ => sq_nonneg _
+  have hsq := (pow_le_pow_left₀ (by positivity) hcov 2).trans (cov_sq_le hc0 hac he 0)
+  rcases hSW.eq_or_lt with h0 | hpos
+  · rw [← h0, zero_div]
+    exact variance_nonneg _ _
+  · rw [div_pow, div_le_iff₀ (by positivity)] at hsq
+    rw [div_le_iff₀ (by positivity)]
+    nlinarith
 
 /-- Var S(r) ≤ 2 Var S(0) + 2 (2K² r² (2K₁ + 10 + 4K₃/3) + 8 t₀² Λ₂), free of e. -/
 theorem var_upper (ha0 : ∀ t k, 0 ≤ a t k) (ha : ∀ t, ∑ k, a t k = 1) (hc0 : ∀ t k, 0 ≤ c t k)

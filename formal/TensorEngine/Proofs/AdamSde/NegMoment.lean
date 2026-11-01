@@ -1,9 +1,9 @@
 /- Negative moments of the Adam denominator (`claims/adam_sde.py`): for V = Σ_k c_k (τ + x_k)² under iid N(0, 1) and
-   m > 2p weights c_k ≥ c_* > 0, E[1/V^p] ≤ (p/((m − 2p) c_*))^p/(p − 1)!, at every shift τ. Route:
-   1/V^p = ∫_0^∞ λ^{p−1} e^{−λV} dλ/(p − 1)! (Γ integral, Tonelli), E e^{−a(τ + ξ)²} ≤ (1 + 2a)^{−1/2} (completing the
-   square), the product over the m large weights, Bernoulli λ^{p−1} ≤ ((1 + 2λc_*)^α/(2c_*(α − 1)))^{p−1} at α = m/(2p),
-   and ∫_0^∞ (1 + 2λc_*)^{−α} dλ = 1/(2c_*(α − 1)). For the shipped β2 rows at step ≥ 2p + 1 a block of
-   min(t + 1, ⌊1/(1 − β2)⌋ + 2p) newest weights gives (p (2p + 1) e^{1/β2}/β2^{2p})^p/(p − 1)!, uniform in t. -/
+   m > 2p weights c_k ≥ c_* > 0, E[1/V^p] ≤ 1/Π_{j < p} ((m − 2p + 2j) c_*) = E[(c_* χ²_m)^{−p}], at every shift τ.
+   Route: 1/V^p = ∫_0^∞ λ^{p−1} e^{−λV} dλ/(p − 1)! (Γ integral, Tonelli), E e^{−a(τ + ξ)²} ≤ (1 + 2a)^{−1/2}
+   (completing the square), the product over the m large weights, and ∫_0^∞ λ^{p−1} (1 + 2λc_*)^{−m/2} dλ as a double
+   Γ integral. For the shipped β2 rows at step ≥ 2p + 1 a block of min(t + 1, ⌊1/(1 − β2)⌋ + 2p) newest weights gives
+   ((2p + 1) e^{1/β2}/β2^{2p})^p/Π_{i < p} (2i + 1), uniform in t. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Integral.Pi

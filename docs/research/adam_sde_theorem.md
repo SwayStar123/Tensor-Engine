@@ -21,12 +21,13 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
   (differentiable, R'(0) = J), `_susceptibility_bounds` (the Jensen lower bound, the 1/e upper bound, the e-dependent |J
   − φ1| bound, and the upper bound √(2/π)Σ_k a_k/√c_k), `_linear_response` (|R − Jr| ≤ (1 + 2Λ)r²/e², Λ =
   (Σa²/c)^{1/2}), `_ema_lambda` (Λ_t bounded in t iff β1² < β2; context only), and the β-free remainder: `_neg_moment`
-  (E[1/V] ≤ 1/((m − 2)c_*) when m ≥ 3 weights are ≥ c_*, any shift), `_linear_response_uniform` (L = max((1 +
+  (E[1/V^p] ≤ 1/Π_{j<p}((m − 2p + 2j)c_*) when m > 2p weights are ≥ c_*, any shift: the χ²_m moment), `_linear_response_uniform` (L = max((1 +
   2√(2K))/e², 3/e) given E[1/V(s)] ≤ K for |s| ≤ 1), `_ema_linear_response` (shipped rows, t ≥ 3: K =
-  3exp(1/β_min)/β_min², uniform in t and β1). e-free (consumed by `adam_sde_limit_classes`): `_neg_moment` for every p,
-  `_ema_neg_moment` (K_p = (p(2p+1)exp(1/β_min)/β_min^{2p})^p/(p−1)! at t ≥ 2p + 1), `_linear_response_efree` /
+  3exp(1/β_min)/β_min², uniform in t and β1). e-free (consumed by `adam_sde_limit_classes`): `_neg_moment`,
+  `_ema_neg_moment` (K_p = ((2p+1)exp(1/β_min)/β_min^{2p})^p/Π_{i<p}(2i+1) at t ≥ 2p + 1; K₁, K₂, K₃ → 8.2, 62, 469
+  as β_min → 1, about e^p above the χ² bound's uniform optimum 3, 8.4, 23), `_linear_response_efree` /
   `_ema_linear_response_efree` (J ≤ √(3K₁), L = K₁ + 2√(2K₃) on |r| ≤ 1, t + 1 ≥ 7). *Paper-only:* C^∞, the e-free O(ρ)
-  / O(ρ²) forms (B3, unused), Lemma N's sharper constants.
+  / O(ρ²) forms (B3, unused).
 - **C (denominator concentration).** With Ṽ_t = v̂_t/(s²(1+r²)): E(Ṽ_t − 1)² = 2ρ_t²(1+2r²)/(1+r²)²,
   E(Ṽ_t − 1)⁴ ≤ 48Σc⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴, sub-exponential tails, and for the EMA
   ρ_t² = ((1−β2)/(1+β2))((1+β2^t)/(1−β2^t)). **β regime (C6, sharp up to constants):** concentration uniform on a window
@@ -39,16 +40,16 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
   class (bias-corrected EMA: K + (π²/6 + o(1))/(1−β1) for fixed β1 → 1; v(κ)K for 1−β1 = κ/K).
   *Lean:* `adam_sde_integrated_covariance` (the two-sided bounds, the e-dependent identification, the upper bound
   without e), `_var_m_lower` (Var M_K ≥ K), `adam_sde_limit_column_sums` (Var M_K ≤ 6K, every β1: W_k ≤ 1 + H_k,
-  Σ_k H_k² ≤ 2K), `_integrated_covariance_efree` / `_ema_integrated_covariance_efree` (√Var S_K(0) ≤
+  Σ_k H_k² ≤ 2K), `_integrated_covariance_efree` / `_ema_integrated_covariance_efree` (S_K(0) ∈ L², √Var S_K(0) ≤
   (3K₂)^{1/4}√(6K) + 8/β_min^{3/2}), `adam_sde_limit_classes` (D4 below). *Paper-only:* the Var M_K asymptotics (D3).
 - **E (scaling).** Hypotheses: a frozen parameter (f, s constant over the horizon), iid N(0,1) innovations, the weak
   force f/s = φ/√K (f ∝ D^-½, s ∝ B^-½, K = D/B), ε = e s co-scaled with the noise, any β1(K) ∈ [0, 1) and
-  β2(K) ∈ [β_min, 1) with β_min > 0. Then, eventually in K and for every fixed φ ≥ 0 and e > 0, the frozen-parameter
-  increment has mean Θ(φ√K) (φ > 0) and standard deviation Θ(√K), with Θ only (no limit constants) and large
-  constants (K₃ ≈ 9.3·10⁴ even as β_min → 1); so η-scaled drift and diffusion are both Θ(1) iff η ∝ (B/D)^½, in all
+  β2(K) ∈ [β_min, 1) with β_min > 0. Then, for every φ ≥ 0, e > 0 and K ≥ φ², the frozen-parameter increment has
+  explicit two-sided bounds on its mean (Θ(φ√K), φ > 0) and standard deviation (Θ(√K)), Θ only (no limit constants;
+  thresholds in D4); so η-scaled drift and diffusion are both Θ(1) iff η ∝ (B/D)^½, in all
   three memory classes; decoupled per-step decay ∝ B/D, lr-coupled ∝ (B/D)^½. These are `sde.schedule`'s exponents for
-  FIXED, HYBRID and SLOW memory: no rule changes. *Lean:* `adam_sde_limit_classes` (drift in
-  [φ√K/(2(√3+e)), (√(3K₁)+1)φ√K], diffusion in [K/(4(√3+e)²), C(φ)K], on K `Ops.adamUpdate` steps; the iff γ = 1/2
+  FIXED, HYBRID and SLOW memory: no rule changes. *Lean:* `adam_sde_limit_classes` (the bounds of D4 on K
+  `Ops.adamUpdate` steps; the iff γ = 1/2
   for η = η0 K^(−γ); the constants do not grow as e → 0), `adam_sde_limit_decay` (retention Θ(1) iff decoupled decay
   ∝ 1/K). ε ∝ s: the "if" direction is `adam_sde_scale_invariance` (the law depends on (f, s, ε) only through
   (f/s, ε/s)); that matching laws across B force e fixed (the law depends strictly on e) is paper-only (§6).
@@ -57,7 +58,7 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
 1−β2 ∝ B/D among all 1−β2 → 0, and the slow class's joint convergence); (H2) Gaussian innovations for B's constants
 (A(2), A(3) need only sign symmetry); (H3) the SDE limit itself (only the first two moments of the horizon increment are
 controlled, at the Θ level, plus the hybrid / slow constants); (H4) the exact Var S_K(r)/K at r ≠ 0 (only Θ,
-eventually in K at r = φ/√K); (H5) the β clocks come from the memory class (the frozen model is indifferent to them: no
+with explicit bounds for K ≥ φ² at r = φ/√K); (H5) the β clocks come from the memory class (the frozen model is indifferent to them: no
 claim derives 1−β ∝ B/D); (H6) the sharp (1−β2) log N regime (C5, C6) and the Var M_K asymptotics (D3) are paper-only.
 
 ## 1. Setting, notation, standard facts
@@ -208,13 +209,34 @@ with concentration, e-dependent) are proved in Lean (`adam_sde_integrated_covari
   step's.
 
 
-**D4 (Var S_K(φ/√K) = Θ(K), EMA; Lean, `adam_sde_limit_classes`).** Lower: Var S ≥ Cov(S, M)²/Var M, M = Σ_k W_kξ_k, Var
-M = Σ_k W_k² ∈ [K, 6K]; Cov(S(0), M) ≥ Σ_k W_k²/(√3+e) (sign flips, Jensen, B2); moving r from 0 to φ/√K changes it by
-O(φ√K): for steps t + 1 ≥ 7 one-coordinate Gaussian integration by parts on the line derivative, with E[1/V(s)] ≤ K₁ and
-E[1/V(s)³] ≤ K₃ on |s| ≤ 1 (`adam_sde_ema_neg_moment`), gives at most |r|(a_{t,k}K₁ + c_{t,k}(156 + 3K₃)) per (t, k);
-steps 1–6 are bounded pathwise (|u_t| ≤ √Λ₂, Λ₂ = 6/β_min⁵). Upper: Var S(0) by
-`adam_sde_ema_integrated_covariance_efree`, and (u(r) − u(0))² ≤ r²(2/V_r + (2/3)m₀⁶ + (2/3)/V_r³ + (2/3)/V₀³) (two
-points, no Poincaré). Drift: `_ema_linear_response_efree` at t + 1 ≥ 7, J_t ≥ 1/(√3 + e). No constant grows as e → 0.
+**D4 (Var S_K(φ/√K) = Θ(K), EMA; Lean, `adam_sde_limit_classes`).** For every K ≥ φ², with r = φ/√K, L = K₁ + 2√(2K₃),
+B = K₁ + 320 + 9K₃/8, Λ = 6/β_min⁵ (K_p of `adam_sde_ema_neg_moment`):
+- drift φ√K/(√3+e) − Lφ² − 6(1 + √Λ) ≤ E S_K ≤ √(3K₁)φ√K + Lφ² + 6√Λ (`_ema_linear_response_efree` at t + 1 ≥ 7,
+  J_t ≥ 1/(√3+e); steps 1–6 pathwise |u_t| ≤ √Λ);
+- √Var S_K ≥ √K/(√3+e) − √6Bφ − 12√Λ: Var S ≥ Cov(S, M)²/Var M, M = Σ_k W_kξ_k, Var M = Σ_k W_k² ∈ [K, 6K];
+  Cov(S(0), M) ≥ Σ_k W_k²/(√3+e) (sign flips, Jensen, B2); for steps t + 1 ≥ 7 one-coordinate Gaussian integration by
+  parts on the line derivative moves E[ξ_k u_t] by at most |r|(a_{t,k}K₁ + c_{t,k}(320 + 9K₃/8)) (weighted AM–GM
+  against E(ξ+s)⁶ ≤ 76 and E[1/V³] ≤ K₃), and Σ_k W_kW^c_k ≤ √(Σ W²)√(6K); steps 1–6 move it by ≤ 12√Λ√(Σ W²);
+- at φ = 0, Var S_K ≥ Σ W²/(√3+e)² ≥ K/(√3+e)² for every K;
+- Var S_K ≤ (24√(3K₂) + 4φ²(2K₁ + 10 + 4K₃/3))K + 256/β_min³ + 3456/β_min⁵ (`_ema_integrated_covariance_efree` at r = 0,
+  (u(r) − u(0))² ≤ r²(2/V_r + (2/3)m₀⁶ + (2/3)/V_r³ + (2/3)/V₀³) by two points, no Poincaré).
+
+No constant grows as e → 0. K at which the lower bounds turn positive (e → 0; e = 1 multiplies by (√3+1)²/3 ≈ 2.5;
+half-size, a bound at least half its leading term, is 4×), against the former "eventually" thresholds (half-size):
+
+| β_min | φ | drift | diffusion | former drift, diffusion |
+|---|---|---|---|---|
+| 0.999 | 1 | 2.4·10⁴ | 1.4·10⁷ | 9.7·10⁶, 3.5·10¹³ |
+| 0.999 | 0.1 | 1.4·10⁵ | 1.7·10⁵ | 1.0·10⁶, 3.5·10¹¹ |
+| 0.9 | 1 | 1.5·10⁵ | 4.8·10⁸ | 8.5·10⁷, 2.9·10¹⁵ |
+| 0.9 | 0.1 | 2.2·10⁵ | 5.0·10⁶ | 3.2·10⁶, 2.9·10¹³ |
+
+The diffusion threshold grows like (φK₃)²: the bound perturbs linearly in r around r = 0, while E[ξ_k u_t(r)] is even
+in r, so an O(r²) argument (third derivatives of u) would make it linear in the constants. A numpy check of the shipped step at K = 2000
+(β = (0.9, 0.999), (0.9, 0.9), (0, 0.999), φ ∈ {0.1, 1}, e = 10⁻³, 4000 runs) has E S/(φ√K) ∈ [0.84, 1.10] and
+Var S/K ∈ [0.97, 1.04], so the true thresholds are O(1). The next constant lever is K₃: the χ² bound's
+uniform optimum is 23, not 469 (per factor, the minimum over the block size sits at its endpoints by log-concavity; not
+formalised).
 
 ## 6. Part E (scaling; identification with `sde.schedule`)
 

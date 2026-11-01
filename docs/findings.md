@@ -7,8 +7,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 ## Current beliefs (summary; updated 2026-10-31)
 
 At a frozen parameter, iid Gaussian innovations, the weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
-batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only, eventually in K, large
-constants; the β-clock exponents and the moving-parameter limit are not derived); the offset is exactly zero for
+batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for
+K ≥ φ², drift positive from K ≈ 2·10⁴, diffusion from K ≈ 2·10⁵ at φ = 0.1 and ≈ 10⁷ at φ = 1; the β-clock exponents and the moving-parameter limit are not derived); the offset is exactly zero for
 independent sign-symmetric laws. Denominator concentration needs (1−β2)·log N → 0 on a window of N steps (paper);
 Var M_K = K + (π²/6 + o(1))/(1−β1) with bias correction. The executed Muon map's susceptibility is indefinite for noise
 near a bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived

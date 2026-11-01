@@ -1,11 +1,11 @@
 """The step from the AdamSde claims to the batch / duration exponents (task 47, `docs/research/adam_sde_theorem.md`
 part E). Hypotheses: K = D/B executed Adam steps (the shipped bias-corrected rows) at a frozen parameter, iid N(0, 1)
 innovations, the weak force f/s = φ/√K, eps = e s co-scaled with the noise s, any β1(K) ∈ [0, 1) and β2(K) ∈ [bmin, 1)
-with bmin > 0 (so the fixed, hybrid and slow clocks are instances). Then for every fixed φ ≥ 0 and e > 0 the horizon
-increment S_K = Σ_t u_t has, eventually in K, mean Θ(φ √K) (φ > 0) and standard deviation Θ(√K), the constants
-depending on e only through the lower bounds' 1/(√3 + e), so η S_K has drift and diffusion both Θ(1) iff
+with bmin > 0 (so the fixed, hybrid and slow clocks are instances). Then for every φ ≥ 0, e > 0 and K ≥ φ² the horizon
+increment S_K = Σ_t u_t has explicit two-sided bounds on its mean (Θ(φ √K)) and standard deviation (Θ(√K)), the
+constants depending on e only through the lower bounds' 1/(√3 + e), so η S_K has drift and diffusion both Θ(1) iff
 η ∝ K^(-1/2) = (B/D)^½; a decoupled per-step decay keeps the retention (1 − λ)^K in (0, 1) iff λ ∝ B/D. Θ only (no
-limit constants), and the constants are large (K₃ ≈ 9.3·10⁴ even as bmin → 1). Not proved: the moving-parameter SDE
+limit constants); the diffusion lower bound needs K ≳ (φ K₃)² (claim text). Not proved: the moving-parameter SDE
 limit, the β-clock exponents (the frozen model is indifferent to the clocks), the sharp regimes C5 / C6, Var M
 asymptotics beyond Θ(K), non-Gaussian innovations (`calculus.ADAM_RESPONSE_SCOPE`). Listed by
 `Elementwise.response_claims`; tests/test_adam_sde_limit.py checks the exponents against `sde.schedule`. Lean:
@@ -38,11 +38,14 @@ _CLASSES = PROBABILITY + """
   0 < e → 0 ≤ φ → 0 < bmin →
   (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →""" + _increment("(b1 K)", "(b2 K)")
 
-# the negative moments of adam_sde_ema_neg_moment at p = 1, 2, 3
-_NEG_MOMENTS = """
+# the negative moments of adam_sde_ema_neg_moment at p = 1, 2, 3 and the derived constants
+_CONSTANTS = """
   let K₁ := 3 * Real.exp (1 / bmin) / bmin ^ 2
-  let K₂ := (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2
-  let K₃ := (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2"""
+  let K₂ := (5 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2 / 3
+  let K₃ := (7 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 15
+  let L := K₁ + 2 * Real.sqrt (2 * K₃)
+  let B := K₁ + 320 + 9 / 8 * K₃
+  let Λ := 6 / bmin ^ 5"""
 
 ADAM_SDE_LIMIT_COLUMN_SUMS = Claim(
     name="adam_sde_limit_column_sums",
@@ -68,30 +71,27 @@ ADAM_SDE_LIMIT_CLASSES = Claim(
              "innovations, for fixed (the derived response) and for hybrid and slow memory (next to their stated joint "
              "limit); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for all three "
              "under TrainingScale.weak_force()"),
-    statement=("For K executed Adam steps with betas β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1) for every K, bmin > 0, any "
-               "dependence on K (so the fixed, hybrid and slow clocks are instances), gradients f + s ξ_j with iid "
-               "N(0, 1) ξ, f/s = φ/√K for a fixed φ ≥ 0 of any size and eps = e s (e > 0, any size), the horizon "
-               "increment S_K = Σ_t u_t satisfies, eventually in K: φ√K/(2(√3 + e)) ≤ E S_K ≤ (√(3K₁) + 1) φ√K "
-               "(when φ > 0) and K/(4(√3 + e)²) ≤ Var S_K ≤ (24√(3K₂) + 4φ²(2K₁ + 10 + 4K₃/3) + 1) K, with "
-               "K_p the negative moments of adam_sde_ema_neg_moment (K₁ = 3 exp(1/bmin)/bmin², "
-               "K₂ = (10 exp(1/bmin)/bmin⁴)², K₃ = (21 exp(1/bmin)/bmin⁶)³/2): no constant grows as e → 0 (the shipped "
-               "e = ε/s ≲ 1e-3), and none depends on φ except the variance ceiling. Θ only (no limit constants), and "
-               "the constants are large (K₃ ≈ 9.3·10⁴ even as bmin → 1). Diffusion lower bound (D4): "
-               "Var S ≥ Cov(S, M)²/Var M for M = Σ_k W_k ξ_k, Var M = Σ W² ∈ [K, 6K]; Cov(S(0), M) ≥ Σ W²/(√3 + e) "
-               "(sign flips, Jensen); each step t + 1 ≥ 7 moves E[ξ_k u_t] by at most |r| (a_tk K₁ + c_tk (156 + 3K₃)) "
-               "(one-coordinate Gaussian integration by parts on the line derivative, whose ξ_k-slope is "
-               "≤ a_k/V + c_k (polynomial + 3/V³) for every e), so Cov moves by O(|r| K) = O(φ√K), and steps 1–6 "
-               "(Σ a²/c ≤ 6/bmin⁵, |u_t| ≤ √Λ_t) by O(√K). Upper: Var S(0) from "
-               "adam_sde_ema_integrated_covariance_efree, E(u_t(r) − u_t(0))² ≤ r² (2K₁ + 10 + 4K₃/3). Drift: "
-               "adam_sde_ema_linear_response_efree for steps t + 1 ≥ 7, J_t ≥ 1/(√3 + e). Exponent reading: for "
-               "η_K = η0 K^(−γ), η0 > 0, the drift η_K E S_K (φ > 0) and the diffusion η_K² Var S_K (every φ ≥ 0) "
-               "are eventually in some [m, M] ⊂ (0, ∞) iff γ = 1/2: lr ∝ h^½, h = B/D = 1/K."),
+    statement=("For K executed Adam steps (β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1), bmin > 0, any K-dependence, so every "
+               "memory class), gradients f + s ξ_j with iid N(0, 1) ξ, f/s = φ/√K (φ ≥ 0) and eps = e s (e > 0), "
+               "S_K = Σ_t u_t satisfies for every K ≥ φ²: φ√K/(√3 + e) − Lφ² − 6(1 + √Λ) ≤ E S_K ≤ "
+               "√(3K₁) φ√K + Lφ² + 6√Λ, √Var S_K ≥ √K/(√3 + e) − √6 Bφ − 12√Λ, Var S_K ≤ "
+               "(24√(3K₂) + 4φ²(2K₁ + 10 + 4K₃/3)) K + 256/bmin³ + 3456/bmin⁵, and at φ = 0 Var S_K ≥ K/(√3 + e)² "
+               "for every K; K_p from adam_sde_ema_neg_moment, L = K₁ + 2√(2K₃), B = K₁ + 320 + 9K₃/8, "
+               "Λ = 6/bmin⁵, none growing as e → 0. The lower bounds turn positive at K ≈ 2.4·10⁴ (drift) and "
+               "1.4·10⁷ (diffusion) for bmin = 0.999, φ = 1, e → 0; the diffusion threshold grows like (φK₃)² "
+               "(table: docs/research/adam_sde_theorem.md D4). Exponent reading: for η_K = η0 K^(−γ), η0 > 0, "
+               "η_K E S_K (φ > 0) and η_K² Var S_K (every φ ≥ 0) are eventually in some [m, M] ⊂ (0, ∞) iff "
+               "γ = 1/2: lr ∝ h^½, h = B/D = 1/K."),
     terms=((("horizon", F(1, 2)),),),
-    lean_identity=_CLASSES + _NEG_MOMENTS + """
-  (0 < φ → ∀ᶠ K : ℕ in Filter.atTop, φ * Real.sqrt K / (2 * (Real.sqrt 3 + e)) ≤ ∫ ω, S K ω ∧
-    ∫ ω, S K ω ≤ (Real.sqrt (3 * K₁) + 1) * φ * Real.sqrt K) ∧
-  ∀ᶠ K : ℕ in Filter.atTop, K / (4 * (Real.sqrt 3 + e) ^ 2) ≤ variance (S K) volume ∧
-    variance (S K) volume ≤ (24 * Real.sqrt (3 * K₂) + 4 * φ ^ 2 * (2 * K₁ + 10 + 4 / 3 * K₃) + 1) * K
+    lean_identity=_CLASSES + _CONSTANTS + """
+  (∀ K : ℕ, φ ^ 2 ≤ K →
+    φ * Real.sqrt K / (Real.sqrt 3 + e) - L * φ ^ 2 - 6 * (1 + Real.sqrt Λ) ≤ ∫ ω, S K ω ∧
+    ∫ ω, S K ω ≤ Real.sqrt (3 * K₁) * φ * Real.sqrt K + L * φ ^ 2 + 6 * Real.sqrt Λ) ∧
+  (∀ K : ℕ, φ ^ 2 ≤ K →
+    Real.sqrt K / (Real.sqrt 3 + e) - Real.sqrt 6 * B * φ - 12 * Real.sqrt Λ ≤ Real.sqrt (variance (S K) volume) ∧
+    variance (S K) volume ≤
+      (24 * Real.sqrt (3 * K₂) + 4 * φ ^ 2 * (2 * K₁ + 10 + 4 / 3 * K₃)) * K + 256 / bmin ^ 3 + 3456 / bmin ^ 5) ∧
+  (φ = 0 → ∀ K : ℕ, K / (Real.sqrt 3 + e) ^ 2 ≤ variance (S K) volume)
 """,
     lean_scaling=_CLASSES + """
   ∀ η0 γ : ℝ, 0 < η0 →

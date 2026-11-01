@@ -102,7 +102,7 @@ lemma abs_integral_coord_mul_stepD_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ 
     exact hins y t l
   simp only [hF, hS]
   set A := ∑ j, c j * y0 y j ^ 2 - c k * y0 y k ^ 2
-  set G0 := a k / A + c k * (4 * (1 + ∑ l, |y0 y l|) ^ 6 + 3 / A ^ 3)
+  set G0 := a k / A + c k * (12 * (1 + ∑ l, |y0 y l|) ^ 6 + 9 / 8 / A ^ 3)
   have hG0 : 0 ≤ G0 := by
     have := ha0 k
     have := hc0 k

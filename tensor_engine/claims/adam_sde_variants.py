@@ -132,7 +132,7 @@ ADAM_SDE_MIXTURE_EFREE = Claim(
     used_by=("AdEMAMix.response_claims, read by sde.schedule; the e-free J and r² remainder of AdEMAMix's response "
              "(adam_sde_mixture_linear_response keeps the 1/e² factor), linear in 1 + α"),
     statement=("For AdEMAMix's rows (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, iid N(0, 1) "
-               "innovations) and K₁ = 3 exp(1/β_min)/β_min², K₃ = (21 exp(1/β_min)/β_min⁶)³/2 as in "
+               "innovations) and K₁ = 3 exp(1/β_min)/β_min², K₃ = (7 exp(1/β_min)/β_min⁶)³/15 as in "
                "adam_sde_ema_linear_response_efree: J ≤ (1 + α) √(3K₁) at every step t + 1 ≥ 3 and "
                "|E u(r) − J r| ≤ (1 + α) (K₁ + 2√(2K₃)) r² for |r| ≤ 1 at every step t + 1 ≥ 7, with no power of e. "
                "The row a/A, A = 1 + α (1 − β3^(t+1)) ≤ 1 + α, has unit sum and the denominator is Adam's own β2 row, "
@@ -145,7 +145,7 @@ ADAM_SDE_MIXTURE_EFREE = Claim(
   let a : Fin K → ℝ := fun k => """ + MIXTURE_ROW + """
   let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let K₁ := 3 * Real.exp (1 / bmin) / bmin ^ 2
-  let K₃ := (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2
+  let K₃ := (7 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 15
   let J := ∑ k, a k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c l * ξ ((l : ℕ) + 1) ω ^ 2) + e)
   (2 ≤ (t : ℕ) → J ≤ (1 + α) * Real.sqrt (3 * K₁)) ∧
   (6 ≤ (t : ℕ) → ∀ r, |r| ≤ 1 →
@@ -160,7 +160,7 @@ ADAM_SDE_MIXTURE_COVARIANCE_EFREE = Claim(
     used_by=("AdEMAMix.response_claims, read by sde.schedule; the e-free diffusion upper bound of AdEMAMix's "
              "integrated covariance at r = 0 (adam_sde_integrated_covariance keeps the 1/e² factor), linear in 1 + α"),
     statement=("For AdEMAMix's rows (constants as in adam_sde_mixture_efree) and every window of K steps at r = 0: "
-               "√Var S_K ≤ (1 + α) ((3K₂)^{1/4} √(6K) + 8/β_min^{3/2}), K₂ = (10 exp(1/β_min)/β_min⁴)², "
+               "S_K ∈ L² and √Var S_K ≤ (1 + α) ((3K₂)^{1/4} √(6K) + 8/β_min^{3/2}), K₂ = (5 exp(1/β_min)/β_min⁴)²/3, "
                "(1 + α) times adam_sde_ema_integrated_covariance_efree's bound, so Var S_K = O(K) at every e. "
                "adam_sde_integrated_covariance_efree (no unit-sum hypothesis on a) with t₀ = 4 and "
                "adam_sde_ema_neg_moment at p = 2 for the β2 rows; its Σ_k W_k² term is ≤ (1 + α)² 6K and its "
@@ -171,10 +171,10 @@ ADAM_SDE_MIXTURE_COVARIANCE_EFREE = Claim(
   let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k => """ + MIXTURE_ROW + """
   let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
     if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
-  let K₂ := (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2
+  let K₂ := (5 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2 / 3
   let S : ℕ → Ω → ℝ := fun K ω => ∑ t : Fin K,
     (∑ k, a K t k * ξ ((k : ℕ) + 1) ω) / (Real.sqrt (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) + e)
-  ∀ K : ℕ, Real.sqrt (variance (S K) volume) ≤
+  ∀ K : ℕ, MemLp (S K) 2 ∧ Real.sqrt (variance (S K) volume) ≤
     (1 + α) * (Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (6 * K) + 8 / (bmin * Real.sqrt bmin))
 """,
 )

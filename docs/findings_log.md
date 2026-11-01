@@ -9,7 +9,9 @@ Task 47; paper proofs in `docs/research/adam_sde_theorem.md`, Lean status in `do
 float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not inputs.
 - **Exponents.** At a frozen parameter with iid Gaussian innovations, the weak force f/s = φ/√K, eps = e s co-scaled
   with the noise and β2(K) ≥ β_min > 0, the executed Adam step's horizon increment has, eventually in K, mean Θ(φ√K) and
-  standard deviation Θ(√K) (Lean, `adam_sde_limit_classes`; Θ only, constants large: K₃ ≈ 9.3·10⁴ even as β_min → 1), so
+  standard deviation Θ(√K) (Lean, `adam_sde_limit_classes`; Θ only, explicit for K ≥ φ²: at β_min = 0.999 the drift lower bound is positive
+  from K ≈ 2.4·10⁴, the diffusion's from K ≈ 1.7·10⁵ at φ = 0.1 and 1.4·10⁷ at φ = 1, every K at φ = 0; numerics at
+  K = 2000 put the true constants within 16% of 1), so
   the batch / duration exponents in all three memory classes equal `sde.schedule`'s: lr and coupled decay √(B/D),
   decoupled decay B/D, ε ∝ B^-½ (the "if" direction: `adam_sde_scale_invariance`; strict dependence on e is paper-only).
   No rule changes. Not derived: the β-clock exponents (the frozen model is indifferent to the clocks), the

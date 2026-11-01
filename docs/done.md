@@ -1,7 +1,7 @@
 # Done
 - **Adam's batch / duration rule under Gaussian innovations (task 47, 2026-10-31).** At a frozen parameter, iid
   Gaussian innovations, weak force and co-scaled eps, Adam's exponents in the fixed, hybrid and slow classes equal
-  `sde.schedule`'s (no rule change): Lean `adam_sde_limit_classes` (Θ only, eventually in K, large constants) with 22
+  `sde.schedule`'s (no rule change): Lean `adam_sde_limit_classes` (Θ only; explicit bounds, thresholds in `docs/formalization.md`) with 22
   AdamSde claims, `sde.schedule` cites them for every memory class and calls a response derived only when the schedule
   is determined. Muon: M1, the descent step and tr J > 0 for isotropic noise in Lean; the counterexample is a rigorous
   interval enclosure (mpmath). Open lemmas: `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.

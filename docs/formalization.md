@@ -320,23 +320,25 @@ forms). No rule changes.
   (`_denominator_second_moment`, `_fourth_moment`) and the union bound over a window (`_denominator_window`, sufficient
   only); Var S_K two-sided bounds and the e-dependent identification with Var M_K (`_integrated_covariance`); Var M_K ≥
   K (`_var_m_lower`); ρ_t² of the EMA rows (`_ema_rho`); Λ_t bounded iff β1² < β2 (`_ema_lambda`); the tie of the
-  frozen-parameter model to `Ops.adamUpdate` for constant betas (`_executed_tie`); E[1/V^p] ≤ (p/((m − 2p)c_*))^p/(p −
-  1)! from m > 2p weights ≥ c_*, any shift (`_neg_moment`), uniform for the shipped rows at t ≥ 2p + 1
-  (`_ema_neg_moment`); the Λ-free |R(r) − Jr| ≤ max((1 + 2√(2K))/e², 3/e)r² given E[1/V(s)] ≤ K on |s| ≤ 1
+  frozen-parameter model to `Ops.adamUpdate` for constant betas (`_executed_tie`); E[1/V^p] ≤ 1/Π_{j<p}((m − 2p +
+  2j)c_*), the χ²_m moment, from m > 2p weights ≥ c_*, any shift (`_neg_moment`), uniform for the shipped rows at
+  t ≥ 2p + 1 with K_p = ((2p+1)e^{1/β_min}/β_min^{2p})^p/Π_{i<p}(2i+1) (`_ema_neg_moment`); the Λ-free |R(r) − Jr| ≤ max((1 + 2√(2K))/e², 3/e)r² given E[1/V(s)] ≤ K on |s| ≤ 1
   (`_linear_response_uniform`); for the shipped rows at t ≥ 3, K = 3exp(1/β_min)/β_min², uniform in t, K and β1
   (`_ema_linear_response`); the engine reads these, so its derivation gate is β2 > 0. AdEMAMix's remainder is β-free the
-  same way (`adam_sde_mixture_linear_response`, all steps). e-free (read through `adam_sde_limit_classes`): J ≤ √(3K₁),
+  same way (`adam_sde_mixture_linear_response`, all steps with the 1/e² remainder; e-free J at t ≥ 2 and remainder at
+  t ≥ 6, `adam_sde_mixture_efree`, and diffusion, `adam_sde_mixture_covariance_efree`). e-free (read through `adam_sde_limit_classes`): J ≤ √(3K₁),
   |R(r) − Jr| ≤ (K₁ + 2√(2K₃))r² on |r| ≤ 1 (`_linear_response_efree`; shipped rows, t ≥ 7:
-  `_ema_linear_response_efree`) and √Var S(0) ≤ (3K₂)^{1/4}√(Σ W²) + early term (`_integrated_covariance_efree`; shipped
+  `_ema_linear_response_efree`) and S(0) ∈ L², √Var S(0) ≤ (3K₂)^{1/4}√(Σ W²) + early term (`_integrated_covariance_efree`; shipped
   rows: ≤ (3K₂)^{1/4}√(6K) + 8/β_min^{3/2}, `_ema_integrated_covariance_efree`).
 - [x] AdamSdeLimit (`claims/adam_sde_limit.py`), part E on the executed step (K `Ops.adamUpdate` steps at a frozen
   parameter, iid N(0, 1) innovations, weak force r = φ/√K, eps = e s co-scaled with the noise): K ≤ Var M_K ≤ 6K for
   every β1 (`adam_sde_limit_column_sums`); for any β1(K) ∈ [0, 1), β2(K) ≥ β_min > 0 (fixed, hybrid and slow clocks
-  alike), every φ ≥ 0 and e > 0, eventually in K: φ√K/(2(√3+e)) ≤ E S_K ≤ (√(3K₁)+1)φ√K (φ > 0) and K/(4(√3+e)²) ≤ Var
-  S_K ≤ C(φ)K with C free of e, so drift / diffusion of η_K S_K are Θ(1) iff η_K ∝ K^(-1/2) (`_classes`; D4 lower by
-  fibrewise Stein on the line derivative's ξ_k-slope, `AdamSdeLimit/Coord.lean`, `Step.lean`, `Efree.lean`); retention
-  (1 − λ_K)^K in (0, 1) iff λ_K ∝ 1/K (`_decay`). Θ only (no limit constants), large constants (K₃ ≈ 9.3·10⁴ even as
-  β_min → 1); ε ∝ s is only the "if" direction (`adam_sde_scale_invariance`), strict dependence on e is paper-only. The
+  alike), every φ ≥ 0, e > 0 and K ≥ φ², explicit bounds φ√K/(√3+e) − O(1) ≤ E S_K ≤ √(3K₁)φ√K + O(1),
+  √Var S_K ≥ √K/(√3+e) − √6Bφ − 12√Λ, Var S_K ≤ C(φ)K + O(1), all free of e, and Var S_K ≥ K/(√3+e)² at φ = 0 for every
+  K, so drift / diffusion of η_K S_K are Θ(1) iff η_K ∝ K^(-1/2) (`_classes`; D4 lower by fibrewise Stein on the line
+  derivative's ξ_k-slope, `AdamSdeLimit/Coord.lean`, `Step.lean`, `Efree.lean`); retention (1 − λ_K)^K in (0, 1) iff
+  λ_K ∝ 1/K (`_decay`). Θ only (no limit constants); at β_min = 0.999, φ = 1, e → 0 the lower bounds turn positive at
+  K ≈ 2.4·10⁴ (drift) and 1.4·10⁷ (diffusion, growing like (φK₃)²; table in the theorem note's D4); ε ∝ s is only the "if" direction (`adam_sde_scale_invariance`), strict dependence on e is paper-only. The
   β-clock exponents (the frozen model is indifferent to the clocks) and the moving-parameter limit are not claimed.
 - [x] PostFilter Muon, M1 on `Ops.orthogonalise` (`post_filter_muon_odd`, `_scale`, `_zero_mean`): oddness, scale
   covariance with ε co-scaled, zero mean under a negation-invariant law; the descent step in expectation E⟨G, Φ(G)⟩ ≥

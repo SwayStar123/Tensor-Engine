@@ -1,7 +1,7 @@
 /- The covariance of one Adam step with an innovation moves slowly along the shift, free of e
    (`claims/adam_sde_limit.py`, D4 lower bound): g(s) = E[ξ_k u(ξ + s𝟙)] has g'(s) = E[ξ_k D(ξ + s𝟙)] (the pathwise
-   Taylor bound times ξ_k), |g'(s)| ≤ E slopeB(ξ + s𝟙) ≤ a_k K₁ + c_k (156 + 3 K₃) on |s| ≤ 1 (`Coord.lean`, with
-   E[1/V(s)] ≤ K₁ and E[1/V(s)³] ≤ K₃ for |s| ≤ 1, `NegMomentLine`), so |g(r) − g(0)| ≤ |r| (a_k K₁ + c_k (156 + 3 K₃)). -/
+   Taylor bound times ξ_k), |g'(s)| ≤ E slopeB(ξ + s𝟙) ≤ a_k K₁ + c_k (320 + 9K₃/8) on |s| ≤ 1 (`Coord.lean`, with
+   E[1/V(s)] ≤ K₁ and E[1/V(s)³] ≤ K₃ for |s| ≤ 1, `NegMomentLine`), so |g(r) − g(0)| ≤ |r| (a_k K₁ + c_k (320 + 9K₃/8)). -/
 import TensorEngine.Proofs.AdamSde.Moments
 import TensorEngine.Proofs.AdamSde.ResponseUniform
 import TensorEngine.Proofs.AdamSdeLimit.Coord
@@ -16,22 +16,23 @@ open AdamSde
 
 variable {n : ℕ}
 
-/-- (y + s)² + (y + s)⁶ as a degree-8 polynomial in y. -/
-def polyShift (s : ℝ) : Fin 9 → ℝ := ![s ^ 6 + s ^ 2, 6 * s ^ 5 + 2 * s, 15 * s ^ 4 + 1, 20 * s ^ 3, 15 * s ^ 2, 6 * s, 1, 0, 0]
+/-- 4 (y + s)² + 2 (y + s)⁶ as a degree-8 polynomial in y. -/
+def polyShift (s : ℝ) : Fin 9 → ℝ :=
+  ![2 * s ^ 6 + 4 * s ^ 2, 12 * s ^ 5 + 8 * s, 30 * s ^ 4 + 4, 40 * s ^ 3, 30 * s ^ 2, 12 * s, 2, 0, 0]
 
-lemma polyShift_eq (s y : ℝ) : (y + s) ^ 2 + (y + s) ^ 6 = ∑ i : Fin 9, polyShift s i * y ^ (i : ℕ) := by
+lemma polyShift_eq (s y : ℝ) : 4 * (y + s) ^ 2 + 2 * (y + s) ^ 6 = ∑ i : Fin 9, polyShift s i * y ^ (i : ℕ) := by
   simp [polyShift, Fin.sum_univ_succ]
   ring
 
-/-- E[(ξ_l + s)² + (ξ_l + s)⁶] ≤ 78 for |s| ≤ 1. -/
 lemma integrable_polyShift (l : Fin n) (s : ℝ) :
-    Integrable (fun x : Fin n → ℝ => (x l + s) ^ 2 + (x l + s) ^ 6) (γ n) := by
+    Integrable (fun x : Fin n → ℝ => 4 * (x l + s) ^ 2 + 2 * (x l + s) ^ 6) (γ n) := by
   simp_rw [polyShift_eq]
   exact integrable_coord_comp l (integrable_poly8 _)
 
+/-- E[4 (ξ_l + s)² + 2 (ξ_l + s)⁶] = 2s⁶ + 30s⁴ + 94s² + 34 ≤ 160 for |s| ≤ 1. -/
 lemma integral_polyShift_le (l : Fin n) {s : ℝ} (hs : |s| ≤ 1) :
-    ∫ x, (x l + s) ^ 2 + (x l + s) ^ 6 ∂γ n ≤ 78 := by
-  rw [integral_coord l (by fun_prop : Measurable fun y : ℝ => (y + s) ^ 2 + (y + s) ^ 6)]
+    ∫ x, 4 * (x l + s) ^ 2 + 2 * (x l + s) ^ 6 ∂γ n ≤ 160 := by
+  rw [integral_coord l (by fun_prop : Measurable fun y : ℝ => 4 * (y + s) ^ 2 + 2 * (y + s) ^ 6)]
   simp_rw [polyShift_eq]
   rw [integral_poly8]
   have h2 : s ^ 2 ≤ 1 := by nlinarith [abs_nonneg s, sq_abs s]
@@ -40,15 +41,15 @@ lemma integral_polyShift_le (l : Fin n) {s : ℝ} (hs : |s| ≤ 1) :
   simp [polyShift]
   nlinarith
 
-/-- E slopeB(ξ + s𝟙) ≤ a_k K₁ + c_k (156 + 3 K₃) for |s| ≤ 1. -/
+/-- E slopeB(ξ + s𝟙) ≤ a_k K₁ + c_k (320 + 9K₃/8) for |s| ≤ 1. -/
 lemma integral_slopeB_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, a l = 1) (hc0 : ∀ l, 0 ≤ c l)
     (k : Fin n) {K1 K3 : ℝ} (h1 : NegMomentLine c 1 K1) (h3 : NegMomentLine c 3 K3) {s : ℝ} (hs : |s| ≤ 1) :
     Integrable (fun x : Fin n → ℝ => slopeB a c k (fun l => x l + s)) (γ n) ∧
-      ∫ x, slopeB a c k (fun l => x l + s) ∂γ n ≤ a k * K1 + c k * (156 + 3 * K3) := by
+      ∫ x, slopeB a c k (fun l => x l + s) ∂γ n ≤ a k * K1 + c k * (320 + 9 / 8 * K3) := by
   set W : ℕ → (Fin n → ℝ) → ℝ := fun p x => 1 / (∑ l, c l * (s + x l) ^ 2) ^ p
-  set P : Fin n → (Fin n → ℝ) → ℝ := fun l x => (x l + s) ^ 2 + (x l + s) ^ 6
+  set P : Fin n → (Fin n → ℝ) → ℝ := fun l x => 4 * (x l + s) ^ 2 + 2 * (x l + s) ^ 6
   have hsl : (fun x : Fin n → ℝ => slopeB a c k (fun l => x l + s)) =
-      fun x => a k * W 1 x + c k * (P k x + ∑ l, a l * P l x + 3 * W 3 x) := funext fun x => by
+      fun x => a k * W 1 x + c k * (P k x + ∑ l, a l * P l x + 9 / 8 * W 3 x) := funext fun x => by
     have hV : ∑ l, c l * (x l + s) ^ 2 = ∑ l, c l * (s + x l) ^ 2 :=
       Finset.sum_congr rfl fun l _ => by ring
     simp only [slopeB, W, P, hV, pow_one]
@@ -56,26 +57,26 @@ lemma integral_slopeB_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : �
   have hP : ∀ l, Integrable (P l) (γ n) := fun l => integrable_polyShift l s
   have hsum : Integrable (fun x => ∑ l, a l * P l x) (γ n) :=
     integrable_finsetSum _ fun l _ => (hP l).const_mul _
-  have hint : Integrable (fun x => a k * W 1 x + c k * (P k x + ∑ l, a l * P l x + 3 * W 3 x)) (γ n) :=
-    ((h1 s hs).1.const_mul _).add ((((hP k).add hsum).add ((h3 s hs).1.const_mul 3)).const_mul _)
+  have hint : Integrable (fun x => a k * W 1 x + c k * (P k x + ∑ l, a l * P l x + 9 / 8 * W 3 x)) (γ n) :=
+    ((h1 s hs).1.const_mul _).add ((((hP k).add hsum).add ((h3 s hs).1.const_mul (9 / 8))).const_mul _)
   rw [hsl]
   refine ⟨hint, ?_⟩
-  rw [integral_add (f := fun x => a k * W 1 x) (g := fun x => c k * (P k x + ∑ l, a l * P l x + 3 * W 3 x))
-      ((h1 s hs).1.const_mul _) ((((hP k).add hsum).add ((h3 s hs).1.const_mul 3)).const_mul _),
+  rw [integral_add (f := fun x => a k * W 1 x) (g := fun x => c k * (P k x + ∑ l, a l * P l x + 9 / 8 * W 3 x))
+      ((h1 s hs).1.const_mul _) ((((hP k).add hsum).add ((h3 s hs).1.const_mul (9 / 8))).const_mul _),
     integral_const_mul, integral_const_mul,
-    integral_add (f := fun x => P k x + ∑ l, a l * P l x) (g := fun x => 3 * W 3 x) ((hP k).add hsum)
-      ((h3 s hs).1.const_mul 3),
+    integral_add (f := fun x => P k x + ∑ l, a l * P l x) (g := fun x => 9 / 8 * W 3 x) ((hP k).add hsum)
+      ((h3 s hs).1.const_mul (9 / 8)),
     integral_add (f := P k) (g := fun x => ∑ l, a l * P l x) (hP k) hsum, integral_const_mul,
     integral_finsetSum _ fun l _ => (hP l).const_mul _]
   simp_rw [integral_const_mul]
-  have hPl : ∀ l, ∫ x, P l x ∂γ n ≤ 78 := fun l => integral_polyShift_le l hs
-  have hsP : ∑ l, a l * ∫ x, P l x ∂γ n ≤ 78 := by
-    calc ∑ l, a l * ∫ x, P l x ∂γ n ≤ ∑ l, a l * 78 :=
+  have hPl : ∀ l, ∫ x, P l x ∂γ n ≤ 160 := fun l => integral_polyShift_le l hs
+  have hsP : ∑ l, a l * ∫ x, P l x ∂γ n ≤ 160 := by
+    calc ∑ l, a l * ∫ x, P l x ∂γ n ≤ ∑ l, a l * 160 :=
           Finset.sum_le_sum fun l _ => mul_le_mul_of_nonneg_left (hPl l) (ha0 l)
-      _ = 78 := by rw [← Finset.sum_mul, ha, one_mul]
+      _ = 160 := by rw [← Finset.sum_mul, ha, one_mul]
   have := mul_le_mul_of_nonneg_left (h1 s hs).2 (ha0 k)
-  have := mul_le_mul_of_nonneg_left (show ∫ x, P k x ∂γ n + ∑ l, a l * ∫ x, P l x ∂γ n + 3 * ∫ x, W 3 x ∂γ n ≤
-    156 + 3 * K3 by linarith [hPl k, (h3 s hs).2]) (hc0 k)
+  have := mul_le_mul_of_nonneg_left (show ∫ x, P k x ∂γ n + ∑ l, a l * ∫ x, P l x ∂γ n + 9 / 8 * ∫ x, W 3 x ∂γ n ≤
+    320 + 9 / 8 * K3 by linarith [hPl k, (h3 s hs).2]) (hc0 k)
   linarith
 
 /-- |u| ≤ Λ = √(Σ a²/c) pathwise, every e > 0. -/
@@ -151,12 +152,12 @@ lemma hasDerivAt_coord_mean {a c : Fin n → ℝ} (hc0 : ∀ l, 0 ≤ c l) (hac 
   funext r
   simp only [add_sub_cancel]
 
-/-- |E[ξ_k u(ξ + r𝟙)] − E[ξ_k u(ξ)]| ≤ |r| (a_k K₁ + c_k (156 + 3 K₃)) for |r| ≤ 1, every e > 0. -/
+/-- |E[ξ_k u(ξ + r𝟙)] − E[ξ_k u(ξ)]| ≤ |r| (a_k K₁ + c_k (320 + 9K₃/8)) for |r| ≤ 1, every e > 0. -/
 theorem coord_increment_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, a l = 1) (hc0 : ∀ l, 0 ≤ c l)
     (hc : ∑ l, c l = 1) (hac : ∀ l, c l = 0 → a l = 0) {e : ℝ} (he : 0 < e) {k : Fin n}
     (hl : ∃ l, l ≠ k ∧ 0 < c l) {K1 K3 : ℝ} (h1 : NegMomentLine c 1 K1) (h3 : NegMomentLine c 3 K3) {r : ℝ} (hr : |r| ≤ 1) :
     |∫ x, x k * upd a c e (fun l => x l + r) ∂γ n - ∫ x, x k * upd a c e x ∂γ n| ≤
-      |r| * (a k * K1 + c k * (156 + 3 * K3)) := by
+      |r| * (a k * K1 + c k * (320 + 9 / 8 * K3)) := by
   set g := fun r => ∫ x, x k * upd a c e (fun l => x l + r) ∂γ n
   have hg0 : ∫ x, x k * upd a c e x ∂γ n = g 0 := by simp [g]
   rw [hg0]
@@ -164,7 +165,7 @@ theorem coord_increment_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : 
   have hmem : ∀ {t : ℝ}, |t| ≤ 1 → t ∈ Set.Icc (-1 : ℝ) 1 := fun ht => abs_le.1 ht
   have hb := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le (𝕜 := ℝ) (f := g)
     (f' := fun s => ∫ x, x k * stepD a c e (fun l => x l + s) ∂γ n) (s := Set.Icc (-1) 1)
-    (C := a k * K1 + c k * (156 + 3 * K3))
+    (C := a k * K1 + c k * (320 + 9 / 8 * K3))
     (fun s _ => (hasDerivAt_coord_mean hc0 hac ha hc he k s).hasDerivWithinAt)
     (fun s hs => by
       have hs' : |s| ≤ 1 := abs_le.2 hs

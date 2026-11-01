@@ -457,7 +457,7 @@ ADAM_SDE_INTEGRATED_COVARIANCE_EFREE = Claim(
              "a power of e), consumed through it by adam_sde_limit_classes"),
     statement=("For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 over a common window with c_tk = 0 ⇒ a_tk = 0, "
                "e > 0, and E[1/V_t²] ≤ K₂ (integrable, V_t = Σ_k c_tk ξ_k²) for the rows t ≥ t₀: at r = 0, "
-               "√Var S ≤ (3K₂)^{1/4} √(Σ_k W_k²) + √(Σ_k (Σ_{t < t₀} a_tk/√c_tk)²), with no power of e. "
+               "S ∈ L² and √Var S ≤ (3K₂)^{1/4} √(Σ_k W_k²) + √(Σ_k (Σ_{t < t₀} a_tk/√c_tk)²), with no power of e. "
                "Var S = Σ_k E[ξ_k² B_k²], B_k = Σ_t a_tk ψ_t (adam_sde_cross_covariance); E[ξ_k² ψ_t²] ≤ √(3K₂) for "
                "t ≥ t₀ (ψ² ≤ 1/V, AM–GM, E ξ⁴ = 3) and ≤ 1/c_tk for t < t₀ (|ξ_k| ψ_t ≤ 1/√c_tk), then "
                "E(Σ_t a_tk |ξ_k| ψ_t)² ≤ (Σ_t a_tk β_t)² (weighted Cauchy–Schwarz) and Minkowski over k."),
@@ -470,7 +470,7 @@ ADAM_SDE_INTEGRATED_COVARIANCE_EFREE = Claim(
   let ψ : Fin K → Ω → ℝ := fun t ω => 1 / (Real.sqrt (∑ k, c t k * ξ k ω ^ 2) + e)
   let S : Ω → ℝ := fun ω => ∑ t, (∑ k, a t k * ξ k ω) * ψ t ω
   let W : Fin n → ℝ := fun k => ∑ t, a t k
-  Real.sqrt (variance S volume) ≤ Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (∑ k, W k ^ 2) +
+  MemLp S 2 ∧ Real.sqrt (variance S volume) ≤ Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (∑ k, W k ^ 2) +
     Real.sqrt (∑ k, (∑ t : Fin K, if (t : ℕ) < t₀ then a t k / Real.sqrt (c t k) else 0) ^ 2)
 """,
 )
@@ -480,7 +480,7 @@ ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE = Claim(
     used_by=("Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it "
              "(the e-free form of adam_sde_integrated_covariance's Var S ≤ Var M/e², at r = 0)"),
     statement=("For the shipped bias-corrected rows (β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1), β_min > 0), "
-               "iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: "
+               "iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: S_K ∈ L² and "
                "√Var S_K ≤ (3K₂)^{1/4} √(6K) + 8/β_min^{3/2}, K₂ = (5 exp(1/β_min)/β_min⁴)²/3 "
                "(adam_sde_integrated_covariance_efree with t₀ = 4, adam_sde_ema_neg_moment at p = 2, "
                "Σ_k W_k² ≤ 6K from adam_sde_limit_column_sums; steps 1–4 have weights ≥ β2³/4, so their "
@@ -497,7 +497,7 @@ ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE = Claim(
   let K₂ := (5 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2 / 3
   let S : ℕ → Ω → ℝ := fun K ω => ∑ t : Fin K,
     (∑ k, a K t k * ξ ((k : ℕ) + 1) ω) / (Real.sqrt (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) + e)
-  ∀ K : ℕ, Real.sqrt (variance (S K) volume) ≤
+  ∀ K : ℕ, MemLp (S K) 2 ∧ Real.sqrt (variance (S K) volume) ≤
     Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (6 * K) + 8 / (bmin * Real.sqrt bmin)
 """,
 )

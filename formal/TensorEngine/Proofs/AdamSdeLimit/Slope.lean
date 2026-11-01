@@ -1,7 +1,7 @@
 /- The coordinate slope of the Adam step's line derivative, free of e (`claims/adam_sde_limit.py`, D4 lower bound):
    along y + θ e_k the line derivative D = 1/(q + e) − m C/(q (q + e)²) (q = √V) has derivative
    −(γ w + α C + γ m)/(q (q + e)²) + γ m C w (3q + e)/(q³ (q + e)³) with α = a_k, γ = c_k, w = y_k + θ, and
-   |·| ≤ α/V + γ (w² + m² + m⁶ + w⁶ + 3/V³) for every e > 0 (|C| ≤ q, q + e ≥ q, AM–GM). -/
+   |·| ≤ α/V + γ (4 (w² + m²) + 2 (m⁶ + w⁶) + (9/8)/V³) for every e > 0 (|C| ≤ q, q + e ≥ q, weighted AM–GM). -/
 import Mathlib.Analysis.MeanInequalitiesPow
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import TensorEngine.Proofs.AdamSde.Response
@@ -51,13 +51,18 @@ lemma hasDerivAt_kline {m₀ C₀ A z α g e : ℝ} (hA : 0 < A) (hg : 0 ≤ g) 
     field_simp
     ring
 
-/-- |w| u ≤ (w² + u²)/2 and 3 z u² ≤ z³ + 2 u³ (z, u ≥ 0): the AM–GM steps of `abs_kform_le`. -/
+/-- 3 z u² ≤ z³ + 2 u³ (z, u ≥ 0). -/
 lemma amgm3 {z u : ℝ} (hz : 0 ≤ z) (hu : 0 ≤ u) : 3 * z * u ^ 2 ≤ z ^ 3 + 2 * u ^ 3 := by
   nlinarith [mul_nonneg (sq_nonneg (z - u)) (by positivity : 0 ≤ z + 2 * u)]
 
-/-- e-free bound on the coordinate slope: α/q² + γ (w² + m² + m⁶ + w⁶ + 3/q⁶) when |C| ≤ q. -/
+/-- 3 z u² ≤ 4 z³ + u³ (z, u ≥ 0): 4z³ + u³ − 3zu² = (u − 2z)² (u + z), the weighted AM–GM step of `abs_kform_le`. -/
+lemma amgm3_four {z u : ℝ} (hz : 0 ≤ z) (hu : 0 ≤ u) : 3 * z * u ^ 2 ≤ 4 * z ^ 3 + u ^ 3 := by
+  nlinarith [mul_nonneg (sq_nonneg (u - 2 * z)) (by positivity : 0 ≤ u + z)]
+
+/-- e-free bound on the coordinate slope: α/q² + γ (4 (w² + m²) + 2 (m⁶ + w⁶) + (9/8)/q⁶) when |C| ≤ q. The AM–GM
+    weights balance E(ξ + s)⁶ ≤ 76 against the large E[1/V³]. -/
 lemma abs_kform_le {m C w q α g e : ℝ} (hq : 0 < q) (he : 0 < e) (hα : 0 ≤ α) (hg : 0 ≤ g) (hC : |C| ≤ q) :
-    |kform m C w q α g e| ≤ α / q ^ 2 + g * (w ^ 2 + m ^ 2 + m ^ 6 + w ^ 6 + 3 / q ^ 6) := by
+    |kform m C w q α g e| ≤ α / q ^ 2 + g * (4 * (w ^ 2 + m ^ 2) + 2 * (m ^ 6 + w ^ 6) + 9 / 8 / q ^ 6) := by
   have hqe : q ≤ q + e := by linarith
   set u := 1 / q
   have hu : 0 < u := by positivity
@@ -96,21 +101,21 @@ lemma abs_kform_le {m C w q α g e : ℝ} (hq : 0 < q) (he : 0 < e) (hα : 0 ≤
           div_le_div₀ (by positivity) hnum (by positivity) (mul_le_mul_of_nonneg_left hden2 (by positivity))
       _ = 3 * g * (|m| * |w|) * u ^ 4 := by simp only [u]; field_simp
   -- AM–GM
-  have a1 : |w| * u ^ 3 ≤ (w ^ 2 + u ^ 6) / 2 := by
-    nlinarith [sq_nonneg (|w| - u ^ 3), sq_abs w]
-  have a2 : |m| * u ^ 3 ≤ (m ^ 2 + u ^ 6) / 2 := by
-    nlinarith [sq_nonneg (|m| - u ^ 3), sq_abs m]
-  have a3 : 3 * (|m| * |w|) * u ^ 4 ≤ (|m| * |w|) ^ 3 + 2 * u ^ 6 := by
-    have := amgm3 (by positivity : 0 ≤ |m| * |w|) (by positivity : 0 ≤ u ^ 2)
+  have a1 : |w| * u ^ 3 ≤ 4 * w ^ 2 + u ^ 6 / 16 := by
+    nlinarith [sq_nonneg (8 * |w| - u ^ 3), sq_abs w]
+  have a2 : |m| * u ^ 3 ≤ 4 * m ^ 2 + u ^ 6 / 16 := by
+    nlinarith [sq_nonneg (8 * |m| - u ^ 3), sq_abs m]
+  have a3 : 3 * (|m| * |w|) * u ^ 4 ≤ 4 * (|m| * |w|) ^ 3 + u ^ 6 := by
+    have := amgm3_four (by positivity : 0 ≤ |m| * |w|) (by positivity : 0 ≤ u ^ 2)
     calc 3 * (|m| * |w|) * u ^ 4 = 3 * (|m| * |w|) * (u ^ 2) ^ 2 := by ring
-      _ ≤ (|m| * |w|) ^ 3 + 2 * (u ^ 2) ^ 3 := this
-      _ = (|m| * |w|) ^ 3 + 2 * u ^ 6 := by ring
+      _ ≤ 4 * (|m| * |w|) ^ 3 + (u ^ 2) ^ 3 := this
+      _ = 4 * (|m| * |w|) ^ 3 + u ^ 6 := by ring
   have a4 : (|m| * |w|) ^ 3 ≤ (m ^ 6 + w ^ 6) / 2 := by
     have h6 : ∀ x : ℝ, |x| ^ 6 = x ^ 6 := fun x => by
       rw [show (6 : ℕ) = 2 * 3 by norm_num, pow_mul, sq_abs, ← pow_mul]
     nlinarith [sq_nonneg (|m| ^ 3 - |w| ^ 3), h6 m, h6 w]
   have hu2 : α / q ^ 2 = α * u ^ 2 := by simp only [u]; field_simp
-  have hu6 : 3 / q ^ 6 = 3 * u ^ 6 := by simp only [u]; field_simp
+  have hu6 : 9 / 8 / q ^ 6 = 9 / 8 * u ^ 6 := by simp only [u]; field_simp
   have hαq : α * q * u ^ 3 = α * u ^ 2 := by
     rw [show α * q * u ^ 3 = α * (q * u) * u ^ 2 by ring, hqu, mul_one]
   unfold kform
@@ -119,9 +124,9 @@ lemma abs_kform_le {m C w q α g e : ℝ} (hq : 0 < q) (he : 0 < e) (hα : 0 ≤
     _ ≤ (g * |w| + α * q + g * |m|) * u ^ 3 + 3 * g * (|m| * |w|) * u ^ 4 := add_le_add t1 t2
     _ = α * u ^ 2 + g * (|w| * u ^ 3) + g * (|m| * u ^ 3) + g * (3 * (|m| * |w|) * u ^ 4) := by
         rw [← hαq]; ring
-    _ ≤ α * u ^ 2 + g * ((w ^ 2 + u ^ 6) / 2) + g * ((m ^ 2 + u ^ 6) / 2) +
-          g * ((m ^ 6 + w ^ 6) / 2 + 2 * u ^ 6) := by gcongr; linarith
-    _ ≤ α * u ^ 2 + g * (w ^ 2 + m ^ 2 + m ^ 6 + w ^ 6 + 3 * u ^ 6) := by
+    _ ≤ α * u ^ 2 + g * (4 * w ^ 2 + u ^ 6 / 16) + g * (4 * m ^ 2 + u ^ 6 / 16) +
+          g * (4 * ((m ^ 6 + w ^ 6) / 2) + u ^ 6) := by gcongr; linarith
+    _ ≤ α * u ^ 2 + g * (4 * (w ^ 2 + m ^ 2) + 2 * (m ^ 6 + w ^ 6) + 9 / 8 * u ^ 6) := by
         have h6 : 0 ≤ m ^ 6 := by positivity
         have h6' : 0 ≤ w ^ 6 := by positivity
         nlinarith [mul_nonneg hg (sq_nonneg w), mul_nonneg hg (sq_nonneg m), mul_nonneg hg h6, mul_nonneg hg h6']
@@ -168,7 +173,7 @@ lemma pow_mix_le {a : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, a l =
 /-- The e-free majorant of the coordinate slope at the point y. -/
 def slopeB (a c : Fin n → ℝ) (k : Fin n) (y : Fin n → ℝ) : ℝ :=
   a k / ∑ l, c l * y l ^ 2 +
-    c k * (y k ^ 2 + y k ^ 6 + ∑ l, a l * (y l ^ 2 + y l ^ 6) + 3 / (∑ l, c l * y l ^ 2) ^ 3)
+    c k * (4 * y k ^ 2 + 2 * y k ^ 6 + ∑ l, a l * (4 * y l ^ 2 + 2 * y l ^ 6) + 9 / 8 / (∑ l, c l * y l ^ 2) ^ 3)
 
 lemma measurable_slopeB (a c : Fin n → ℝ) (k : Fin n) : Measurable (slopeB a c k) := by
   unfold slopeB
@@ -177,7 +182,8 @@ lemma measurable_slopeB (a c : Fin n → ℝ) (k : Fin n) : Measurable (slopeB a
 lemma slopeB_nonneg {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (hc0 : ∀ l, 0 ≤ c l) (k : Fin n) (y : Fin n → ℝ) :
     0 ≤ slopeB a c k y := by
   have hV : 0 ≤ ∑ l, c l * y l ^ 2 := Finset.sum_nonneg fun l _ => mul_nonneg (hc0 l) (sq_nonneg _)
-  have hs : 0 ≤ ∑ l, a l * (y l ^ 2 + y l ^ 6) := Finset.sum_nonneg fun l _ => mul_nonneg (ha0 l) (by positivity)
+  have hs : 0 ≤ ∑ l, a l * (4 * y l ^ 2 + 2 * y l ^ 6) :=
+    Finset.sum_nonneg fun l _ => mul_nonneg (ha0 l) (by positivity)
   unfold slopeB
   have := ha0 k
   have := hc0 k
@@ -227,13 +233,15 @@ lemma abs_kslope_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, 
   refine hb.trans ?_
   unfold slopeB
   rw [hV, hw, show (q ^ 2) ^ 3 = q ^ 6 by ring]
-  have hsum : ∑ l, a l * (y' l ^ 2 + y' l ^ 6) = ∑ l, a l * y' l ^ 2 + ∑ l, a l * y' l ^ 6 := by
-    rw [← Finset.sum_add_distrib]
+  have hsum : ∑ l, a l * (4 * y' l ^ 2 + 2 * y' l ^ 6) =
+      4 * ∑ l, a l * y' l ^ 2 + 2 * ∑ l, a l * y' l ^ 6 := by
+    rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
     exact Finset.sum_congr rfl fun l _ => by ring
   rw [hsum]
-  have := mul_le_mul_of_nonneg_left (show y' k ^ 2 + (∑ l, a l * y l + a k * θ) ^ 2 +
-    (∑ l, a l * y l + a k * θ) ^ 6 + y' k ^ 6 + 3 / q ^ 6 ≤
-      y' k ^ 2 + y' k ^ 6 + (∑ l, a l * y' l ^ 2 + ∑ l, a l * y' l ^ 6) + 3 / q ^ 6 by linarith) hck
+  have := mul_le_mul_of_nonneg_left (show 4 * (y' k ^ 2 + (∑ l, a l * y l + a k * θ) ^ 2) +
+    2 * ((∑ l, a l * y l + a k * θ) ^ 6 + y' k ^ 6) + 9 / 8 / q ^ 6 ≤
+      4 * y' k ^ 2 + 2 * y' k ^ 6 + (4 * ∑ l, a l * y' l ^ 2 + 2 * ∑ l, a l * y' l ^ 6) + 9 / 8 / q ^ 6 by
+    linarith) hck
   linarith
 
 /-- Polynomial growth of slopeB along y + t e_k when Σ_{l ≠ k} c_l y_l² = A > 0. -/
@@ -241,7 +249,7 @@ lemma slopeB_growth {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, 
     (y : Fin n → ℝ) (k : Fin n) (hA : 0 < ∑ l, c l * y l ^ 2 - c k * y k ^ 2) (t : ℝ) :
     slopeB a c k (fun l => y l + t * ek k l) ≤
       (a k / (∑ l, c l * y l ^ 2 - c k * y k ^ 2) +
-        c k * (4 * (1 + ∑ l, |y l|) ^ 6 + 3 / (∑ l, c l * y l ^ 2 - c k * y k ^ 2) ^ 3)) * (1 + |t|) ^ 6 := by
+        c k * (12 * (1 + ∑ l, |y l|) ^ 6 + 9 / 8 / (∑ l, c l * y l ^ 2 - c k * y k ^ 2) ^ 3)) * (1 + |t|) ^ 6 := by
   set A := ∑ l, c l * y l ^ 2 - c k * y k ^ 2
   set R := ∑ l, |y l|
   have hck := hc0 k
@@ -272,22 +280,23 @@ lemma slopeB_growth {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, 
   have hVA : A ≤ ∑ l, c l * y' l ^ 2 := by rw [hV]; nlinarith [mul_nonneg hck (sq_nonneg (y k + t))]
   have hVpos : 0 < ∑ l, c l * y' l ^ 2 := lt_of_lt_of_le hA hVA
   have h1 : a k / ∑ l, c l * y' l ^ 2 ≤ a k / A := div_le_div_of_nonneg_left hak hA hVA
-  have h3 : 3 / (∑ l, c l * y' l ^ 2) ^ 3 ≤ 3 / A ^ 3 :=
+  have h3 : 9 / 8 / (∑ l, c l * y' l ^ 2) ^ 3 ≤ 9 / 8 / A ^ 3 :=
     div_le_div_of_nonneg_left (by norm_num) (by positivity) (pow_le_pow_left₀ hA.le hVA 3)
-  have hsum : ∑ l, a l * (y' l ^ 2 + y' l ^ 6) ≤ 2 * X ^ 6 := by
-    calc ∑ l, a l * (y' l ^ 2 + y' l ^ 6) ≤ ∑ l, a l * (2 * X ^ 6) :=
+  have hsum : ∑ l, a l * (4 * y' l ^ 2 + 2 * y' l ^ 6) ≤ 6 * X ^ 6 := by
+    calc ∑ l, a l * (4 * y' l ^ 2 + 2 * y' l ^ 6) ≤ ∑ l, a l * (6 * X ^ 6) :=
           Finset.sum_le_sum fun l _ => mul_le_mul_of_nonneg_left (by linarith [hp2 l, hp6 l]) (ha0 l)
-      _ = 2 * X ^ 6 := by rw [← Finset.sum_mul, ha, one_mul]
-  have hpoly : y' k ^ 2 + y' k ^ 6 + ∑ l, a l * (y' l ^ 2 + y' l ^ 6) ≤ 4 * (1 + R) ^ 6 * (1 + |t|) ^ 6 := by
+      _ = 6 * X ^ 6 := by rw [← Finset.sum_mul, ha, one_mul]
+  have hpoly : 4 * y' k ^ 2 + 2 * y' k ^ 6 + ∑ l, a l * (4 * y' l ^ 2 + 2 * y' l ^ 6) ≤
+      12 * (1 + R) ^ 6 * (1 + |t|) ^ 6 := by
     have : X ^ 6 = (1 + R) ^ 6 * (1 + |t|) ^ 6 := by simp only [X]; ring
     linarith [hp2 k, hp6 k]
   unfold slopeB
-  have hA3 : 0 ≤ 3 / A ^ 3 := by positivity
+  have hA3 : 0 ≤ 9 / 8 / A ^ 3 := by positivity
   have hAk : 0 ≤ a k / A := by positivity
-  calc a k / ∑ l, c l * y' l ^ 2 + c k * (y' k ^ 2 + y' k ^ 6 + ∑ l, a l * (y' l ^ 2 + y' l ^ 6) +
-        3 / (∑ l, c l * y' l ^ 2) ^ 3)
-      ≤ a k / A + c k * (4 * (1 + R) ^ 6 * (1 + |t|) ^ 6 + 3 / A ^ 3) := by gcongr
-    _ ≤ (a k / A + c k * (4 * (1 + R) ^ 6 + 3 / A ^ 3)) * (1 + |t|) ^ 6 := by
+  calc a k / ∑ l, c l * y' l ^ 2 + c k * (4 * y' k ^ 2 + 2 * y' k ^ 6 + ∑ l, a l * (4 * y' l ^ 2 + 2 * y' l ^ 6) +
+        9 / 8 / (∑ l, c l * y' l ^ 2) ^ 3)
+      ≤ a k / A + c k * (12 * (1 + R) ^ 6 * (1 + |t|) ^ 6 + 9 / 8 / A ^ 3) := by gcongr
+    _ ≤ (a k / A + c k * (12 * (1 + R) ^ 6 + 9 / 8 / A ^ 3)) * (1 + |t|) ^ 6 := by
         nlinarith [mul_le_mul_of_nonneg_left hT1 hAk, mul_le_mul_of_nonneg_left hT1 (mul_nonneg hck hA3)]
 
 end TensorEngine.AdamSdeLimit

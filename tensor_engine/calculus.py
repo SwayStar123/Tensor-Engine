@@ -799,8 +799,8 @@ ADAM_RESPONSE_SCOPE = ResponseScope(
     proved="centring, R'(0) = J with two-sided bounds, the r^2 remainder and the integrated covariance at r = 0 "
            "within two-sided bounds, and, for every memory class (any beta clocks with beta2 >= bmin > 0), the "
            "horizon increment's drift and diffusion of order sqrt(K) and K, so lr ~ (B/D)^(1/2), and decay ~ B/D for a "
-           "fixed retention over the horizon (the trajectory-matching convention), eventually in K (thresholds in "
-           "docs/formalization.md; Theta only, no limit constants, large constants), all at a frozen parameter with "
+           "fixed retention over the horizon (the trajectory-matching convention), with explicit bounds for K >= phi^2 "
+           "(thresholds in docs/formalization.md; Theta only, no limit constants), all at a frozen parameter with "
            "the weak force f/s = phi/sqrt(K) of K executed steps and eps = e s co-scaled with the noise s",
     gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the sharp (1 - beta2) log N regime (C5, and its "
          "block converse C6), the Var M_K asymptotics beyond Theta(K) (D3). Not derived: the beta-clock exponents (no "
