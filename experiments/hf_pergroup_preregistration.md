@@ -168,10 +168,11 @@ stand in for the head's step (out wants 2^4.03 at d 512 and was at 1 throughout 
 treatment and seeds as phase B; earlier run files are read, never written; follow-up 1's verdict stands as registered.
 - **Points:** Llama d 512, out at 2^o(out, 512) = 2^4.03 (phase B's fit, as in C_T), vector at j = 0, 4 and 8
   (follow-up 1's b, and a point between in case the optimum moves with out); every other role at 1; seeds 1-3: 9 runs.
-- **Read-out** (by code from the run files): Δ_j = V(j, out*) − V(0, out*) for j = 4, 8, Δ_j,s paired by seed, F = 0.0047.
-  Some Δ_j < −F with all its Δ_j,s < 0: "vector gain persists with out at its optimum" (the width-exponent verdict
-  stands as a theory lead); both Δ_j ≥ −F: "no vector gain at 2^4 or 2^8 beyond the floor with out at its optimum:
-  an interaction with out" (follow-up 1's verdict does not become an exponent item); else "inconclusive". A Δ with any ∞ is ∞; V(0, out*) = ∞: "inconclusive".
+- **Read-out** (by code from the run files): Δ_j = V(j, out*) − V(0, out*) for j = 4, 8, Δ_j,s paired by seed, F =
+  0.0047. Some Δ_j < −F with all its Δ_j,s < 0: "vector gain persists with out at its optimum" (the width-exponent
+  verdict stands as a theory lead); both Δ_j ≥ −F: "no vector gain at 2^4 or 2^8 beyond the floor with out at its
+  optimum: an interaction with out" (follow-up 1's verdict does not become an exponent item); else "inconclusive". A Δ
+  with any ∞ is ∞; V(0, out*) = ∞: "inconclusive".
 - **Reported beside it** (gates nothing): follow-up 1's contrast with out at 1, −0.0756 (−0.0836, −0.0632, −0.0799),
   the difference of the two contrasts (the interaction term), and both points' test losses (mean ± range).
 - **Limits:** one rival at one width (vector at d 128 with out at its optimum is not run), and two vector points:
