@@ -949,13 +949,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up.** `derive_for` is 2.5-3x faster (task 36). Open: the HiGHS solves of `desiderata.split` /
-    `certify` / `explore` (most of a frontier derivation, no identical repeats), and the TP limit's norm VJP under
-    functorch (`test_grouped_heads_limit[sgd]` 205 s vs 12 s for Adam). The rulecheck attribute-corpus file (~63 min,
-    4.6 GB) is now the `HEAVY` scope's bulk and sets the `-n 4` wall time: a child-process build would cut its memory
-    but needs subprocess coverage. Lean fan-out (~230 proofs import the whole rule model) stays parked; a `delta` edit
-    rebuilds 84 modules (`Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` are hubs).
-
+12. **Test runtime follow-up** (task 52: fast tier 10 min, full suite 41 min on a quiet 4-core VM; targets 5 / 15).
+    Both tiers are CPU-bound over a broad tail (`tests/file_times.json`, ~2.5 CPU-hours). Open, largest first:
+    - single-derivation replica files (Kimi K3, DeepSeek V4 / V4.1, xarch LoRA: 115-370 s each): HiGHS is 25-43% of a
+      derivation and the desiderata case split's exact checks most of the rest; warm starts could change the vertex;
+    - the rulecheck attribute corpus build (~500 CPU-s, once per run, in a subprocess) gates the six attribute files;
+      `helper_only[contains]`'s witness search over every `linear` context (~190 s);
+    - `tests.cached.copied` deep-copies `Derivation.certificates` per test (~1.6 s each, ~80 s in the Kimi file);
+    - Muon `SampledMap` sampling (~60 s per file in four files) has no cross-file store;
+    - a sound in-process `derive_for` memo would save ~140 CPU-s of the fast tier (census, task 52).
+    Lean fan-out (~230 proofs import the whole rule model) stays parked; `tools/lean_cache.py` restores a master build.
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
     - Adam-mini's per-head Q/K blocks need the score's contraction axes in `ParamGeometry` (rows are used: constants only).

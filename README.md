@@ -414,8 +414,10 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
-On 4 cores in a 14 GB memory cgroup the full suite with the Lean tests takes ~80 min at `-n 4` (peak 11.9 GB of
-anonymous memory over all workers); the fast tier ~12 min. `--dist loadfile` runs each file on one worker, so module
+On a quiet 4-core, 15 GB cloud VM at `-n 4` the full suite with the Lean tests takes ~41 min (peak 11.3 GB RSS over
+all workers) and the fast tier ~10 min (4.7 GB). Both are CPU-bound (`tests/file_times.json` sums to ~2.5 CPU-hours);
+the rulecheck attribute corpus is built once per run in a subprocess and shared by the workers through
+`tests/disk_cache.py`. `--dist loadfile` runs each file on one worker, so module
 fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never overlap, and work units
 go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
 threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale
