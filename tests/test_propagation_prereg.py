@@ -28,9 +28,9 @@ STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the inde
 INDEXER = "the indexer's detached input invokes the stop-gradient contraction rule"
 COPY_MIXING = ("mixing contracts each block write rather than summing over blocks, so alpha_res and base_res lose "
                "their old depth factor")
-MIXING_LOGIT = ("Sinkhorn.copy_backward propagates the source-centered output cotangent (not its epsilon defect); "
-                "HyperResidual.copy_backward then contracts it with the stream deviation, changing the mixing-logit "
-                "linear gradient from L^-1/2 (or L^-1) to 1")
+SINKHORN_COPY_BOUND = ("the res logits' gradient is the source-centred cotangent's backward plus the column defect at eps + "
+                       "cotangent (both L^-1; findings 2026-10-31 'mHC res path'), not the raw Sinkhorn gradient (1); "
+                       "with post at L^-1 and pre at L^-2 the coefficient projection's gradient is L^-1")
 COLLAPSE = ("the collapse gate reads the source-centered stream deviation, which is L^-1, rather than the unchanged "
             "copy component")
 EXPERT_PARAM = ("routed_linear changes the expert intermediate width from n to n/granularity: LINEAR_INIT_FORWARD "
@@ -127,7 +127,8 @@ def _deepseek_changes(version, optimizer):
         old_depth = "L^-1" if version == "deepseek_v41" and hc.startswith("dec.") else "L^(-1/2)"
         changes[("params", f"{hc}.alpha_res")] = ([old_depth, old_depth], ["1", "1"], COPY_MIXING)
         changes[("params", f"{hc}.base_res")] = ([None, old_depth], [None, "1"], COPY_MIXING)
-        changes[("uses", f"{hc}.fn.weight", "grad")] = (old_depth, "1", MIXING_LOGIT)
+        if old_depth != "L^-1":
+            changes[("uses", f"{hc}.fn.weight", "grad")] = (old_depth, "L^-1", SINKHORN_COPY_BOUND)
     for body in experts:
         params = [f"{body}.w_{part}" for part in ("gate", "up", "down")]
         prefix = "L^-1 "
