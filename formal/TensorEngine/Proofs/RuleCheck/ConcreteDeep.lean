@@ -57,7 +57,7 @@ theorem Deep.evaluate_eq :
   decide +kernel
 
 theorem Deep.evaluates : EvaluatesTo 1 Deep.ops Deep.vals :=
-  evaluatesTo_of_run (S := [("stream", some one)]) (k := 2) (by decide +kernel)
+  evaluatesTo_of_run (S := [("stream", (some (Deep.depth (-1/2)), some one))]) (k := 2) (by decide +kernel)
 
 /-- **The engine's derived scales are upper bounds for the derived deep pre-norm transformer** (Adam,
     `Rules/Examples.lean`, solve's network by the differential test), residual stream included: at every tensor, the

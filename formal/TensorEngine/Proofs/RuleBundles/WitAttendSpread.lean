@@ -232,7 +232,7 @@ theorem scoreCyl_measure (N : ℝ) (ω' : asΩ N) : volume.real (scoreCyl N ω')
   simp
 
 /-- avgMs of the value change: 2^T on the cylinder of `asStar`, else 0. -/
-theorem asY (N : ℝ) (c : Fin 3) (ω : asΩ N) :
+theorem asY (N : ℝ) (c : Fin 4) (ω : asΩ N) :
     avgMs (asData.DV c N ω) = (scoreCyl N (asStar N)).indicator (fun _ => (2 : ℝ) ^ atT N) ω := by
   have hT : (atT N : ℝ) ≠ 0 := by exact_mod_cast (atT_pos N).ne'
   simp only [avgMs, asData, asDV, atd, Ops.meanSquare_eq, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
@@ -244,7 +244,7 @@ theorem asY (N : ℝ) (c : Fin 3) (ω : asΩ N) :
 
 /-- The value change has E avgMs = 1 and the value 2^T at `asStar`: a constant only bounds it by `prodBound_of_le`
     with K ≥ 2^T. -/
-theorem asDV_moments (N : ℝ) (c : Fin 3) :
+theorem asDV_moments (N : ℝ) (c : Fin 4) :
     (∫ ω, avgMs (asData.DV c N ω)) = 1 ∧ avgMs (asData.DV c N (asStar N)) = 2 ^ atT N := by
   simp only [asY]
   refine ⟨?_, by simp [scoreCyl]⟩

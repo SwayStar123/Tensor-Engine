@@ -336,9 +336,10 @@ theorem averagedProductDelta_sound (hr : ∀ a, 0 ≤ r a) (w v kx ag u : Exp) (
     · simp [claimSum, termProd, MUL_DELTA, Q]
   have hval : UpperSum A r (fun N => G' N * (qa N * qdb N)) (avg.map (·.add u)) :=
     upperSum_map_add havg hG' (fun N hN => mul_nonneg (na N hN) (ndb N hN)) nG' 1 fun N _ => by simp
-  have hval' : UpperSum A r (fun N => G' N * (qa N * qdb N)) (gs.flatMap fun g => avg.map (·.add g)) :=
-    upperSum_of_dominated hr hval fun t ht =>
-      ⟨t, List.mem_flatMap.mpr ⟨u, hu, ht⟩, fun _ => le_refl _⟩
+  have hval' : UpperSum A r (fun N => G' N * (qa N * qdb N)) (avg.flatMap fun t => gs.map t.add) :=
+    upperSum_of_dominated hr hval fun t ht => by
+      obtain ⟨t0, ht0, rfl⟩ := List.mem_map.mp ht
+      exact ⟨t0.add u, List.mem_flatMap.mpr ⟨t0, ht0, List.mem_map.mpr ⟨u, hu, rfl⟩⟩, fun _ => le_refl _⟩
   have hall := upperSum_append (upperSum_append hm0 hval' (fun N _ => le_refl _)) hm1 (fun N _ => le_refl _)
   have hS : ∀ N : ℝ, 1 ≤ N → 0 ≤ (qdas.map (· N)).sum := fun N hN =>
     List.sum_nonneg fun x hx => by

@@ -51,7 +51,7 @@ def averagedProductDelta (w : Exp) (dws : List (Option Exp)) (v : Exp) (dv : Opt
   let moved ← dws.mapM fun dw => productDelta none dw (some v) none gain
   let averaged ← MUL_DELTA.present [("a", some w), ("da", none), ("b", some v), ("db", dv)]
   let second ← dws.mapM fun dw => productDelta none dw none dv gain
-  return moved.flatten ++ gains.flatMap (fun g => averaged.map (·.add g)) ++ second.flatten
+  return moved.flatten ++ averaged.flatMap (fun t => gains.map t.add) ++ second.flatten
 
 def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
 
