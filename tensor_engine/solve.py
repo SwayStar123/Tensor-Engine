@@ -2477,8 +2477,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     consumer of a tensor can grow to the largest size (the gauge freedom of a network) the share is 0 and the first step
     is the fixed point. Where one cannot (a pinned init, a fixed multiplier) the map from shares to shares is
     decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
-    maps of exponents, whose slopes are -1). The uses whose shares still move are then read on each axis alone
-    (`provenance.derive_propagation`'s per-axis reading, stated) and iterated again; shares that still do not settle
+    maps of exponents, whose slopes are -1), and stops at once where a damped iterate maps back onto an earlier state
+    (a map that jumps: halving cannot reach a fixed point). The uses whose shares still move are then read on each axis
+    alone (`provenance.derive_propagation`'s per-axis reading, stated) and iterated again; shares that still do not settle
     are read as the whole change built, the larger coherent gain and so the stricter stability constraint, and
     reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
@@ -2515,10 +2516,14 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                     return derivation, "are not derived: the residual streams did not settle"
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
                 continue
+            moving.clear()
+            moving.update(u for u, _ in shares.shares + derived.shares if shares.share(u) != derived.share(u))
             try:
                 if derived == shares:
                     return derivation, None
-                if derived in seen and weight == 1:      # revisiting a state: oscillating
+                if derived in seen and weight != 1:      # halving converges on a continuous map; this one jumps
+                    return derivation, f"did not settle (the implied shares jump back to {derived})"
+                if derived in seen:                      # revisiting a state: oscillating
                     weight = Fraction(1, 2)
                     trail = []                           # the damped iterates start here
                 seen.append(shares)
@@ -2531,8 +2536,6 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                             return derivation, None
             except ScaleTooComplex as error:
                 return derivation, f"are not derived ({error})"
-            moving.clear()
-            moving.update(u for u, _ in shares.shares + derived.shares if shares.share(u) != derived.share(u))
             shares = damp_propagation(shares, derived, weight)
         return derivation, f"did not settle ({shares})"
 

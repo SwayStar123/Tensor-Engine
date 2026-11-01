@@ -238,6 +238,26 @@ def test_shares_without_a_joint_fixed_point_are_read_on_each_axis(monkeypatch):
     assert result.issues == [] and asked[-1] == frozenset({"u"})
 
 
+def test_a_jumping_share_map_is_left_as_soon_as_a_damped_iterate_maps_back(monkeypatch):
+    """G(s) = -1/2 for s > -1/2 and 0 at s <= -1/2 (DeepSeek-V4's w_gate on the width = granularity ray) has no fixed
+    point: the plain iteration cycles 0 -> -1/2 -> 0, the halved one maps back onto those states, and the per-axis retry
+    starts after 3 evaluations instead of running out the iteration limit."""
+    from tensor_engine import provenance
+    joint = []
+
+    def implied(d, per_axis=frozenset()):
+        if "u" in per_axis:
+            return Propagation((("u", W * F(-1, 4)),))
+        joint.append(d.assumptions.propagation)
+        s = d.assumptions.propagation.share("u")
+        return Propagation((("u", W * F(-1, 2)),)) if s.get("width") > F(-1, 2) else Propagation()
+    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    step, _ = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
+    assert len(joint) == 3
+
+
 def test_derive_propagation_lists_only_non_default_shares():
     d = derive_for(M.two_heads(detach=True), ADAM)
     assert derive_propagation(d) == Propagation((("W_side", None),))
