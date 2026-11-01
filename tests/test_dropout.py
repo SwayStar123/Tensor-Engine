@@ -22,6 +22,9 @@ from tensor_engine.validate import measure_noise, measure_noise_layers
 
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+
 HALF = Fraction(1, 2)
 
 

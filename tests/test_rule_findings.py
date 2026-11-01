@@ -29,6 +29,9 @@ from tensor_engine.validate import conformance
 from tests import references as ref
 from tests.cached import copied
 
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+
 DT = torch.float64
 
 
@@ -462,7 +465,6 @@ def _trained_transformer_shares(stream: str, widths=(64, 128, 256), steps: int =
 _NORM_SLOPE_SD = 0.033   # per-seed sd of a non-final norm's slope, pooled over both streams' norms (seeds 0-5)
 
 
-@pytest.mark.usefixtures("one_thread")
 def test_trained_tangential_share_excludes_the_inverse_width_rate():
     """Pre-norm and normalised-stream (nGPT stream, not the Sphere optimizer) zoo transformers after engine-Adam
     training, widths 64-256, 3 seeds. Every norm's tangential share 1 - cos^2 (= exact / bound) has a seed-mean width
@@ -518,7 +520,6 @@ def _radial_head_slopes(radial: bool, seed: int, widths=(64, 128, 256, 512, 1024
     return _slope(widths, grads), float(d.grad[norm.inputs[0].name].get("width")), _slope(widths, tangential)
 
 
-@pytest.mark.usefixtures("one_thread")
 def test_radial_loss_head_makes_the_engine_over_estimate():
     """A loss read off a norm's output with O(1) per-entry sensitivity (1/2 |y|^2, a function of |y| alone) adds a
     gradient along x that the norm annihilates. Predicted: 1 - cos^2 ~ n^-1, and the gradient reaching the norm's
