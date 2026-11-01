@@ -140,7 +140,7 @@ def feature_pieces(net: Net):
     """Two tensors concatenated along features, then a random feature range of the result."""
     x, g = net.pick(), net.g
     y = net.pick(lambda p: p.n == x.n)
-    wide, half = net.fresh_dim("wide", 2 * D), net.fresh_dim("half", D)
+    wide, half = net.fresh_dim("wide", 2 * D, width=1), net.fresh_dim("half", D, width=1)
     cat = g.concat([x.t, y.t], (wide,), net.fresh("cat"))
     low, high = net.rng.choice(((0.0, 0.5), (0.5, 1.0), (0.25, 0.75)))
     return Pos(net.linear(g.slice(cat, (half,), net.fresh("range"), select={0: (low, high)}), net.d), x.n)
@@ -210,7 +210,7 @@ def pooling(net: Net):
     if net.rng.random() < 0.5:
         pooled = g.pool(x.t, net.linear(x.t, net.d), net.block, name, bias=net.rng.random() < 0.5)
     else:
-        half = net.fresh_dim("half", D // 2)
+        half = net.fresh_dim("half", D // 2, width=1)
         pooled = g.pool(x.t, net.linear(x.t, net.d), net.block, name, overlap=True, out=(half,))
         pooled = g.concat([pooled, pooled], (net.d,), net.fresh("full"))
     return Pos(pooled, x.n // BLOCK)

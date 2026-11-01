@@ -24,29 +24,6 @@ open GenX
 
 variable {d : ℕ}
 
-/-! ### Network coordinates -/
-
-section Coord
-
-variable {n : ℕ} {act dact : ℝ → ℝ}
-
-lemma bH1_apply (U : Fin n → Fin d → ℝ) (x : Fin d → ℝ) (i : Fin n) : bH1 U x i = ∑ j, U i j * x j := by
-  simp [bH1]
-
-lemma bH2_apply (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (x : Fin d → ℝ) (i : Fin n) :
-    bH2 act W U x i = (∑ j, W i j * act (bH1 U x j)) * (1 / Real.sqrt n) := by
-  simp [bH2]
-
-lemma bOut_apply (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (x : Fin d → ℝ) :
-    bOut act W U v x = (∑ i, v i * act (bH2 act W U x i)) * (1 / (n : ℝ)) := by
-  simp [bOut]
-
-lemma bDx1_apply (dlb : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (x : Fin d → ℝ)
-    (i : Fin n) :
-    bDx1 act dact dlb W U v x i = (∑ l, bDelta2 act dact dlb W U v x l * W l i) * (1 / Real.sqrt n) := by
-  simp [bDx1]
-
-end Coord
 
 variable (c : Cfg d)
 
@@ -172,34 +149,34 @@ lemma inv_zero : Inv c T Ws 0 := by
 variable {c T Ws}
 
 lemma inv_h1 {t : ℕ} (hI : Inv c T Ws t) (b : ℕ) (i : Fin n) :
-    bH1 (Sx t).U (c.xs b) i = h1 c (Aa i) (Zz i) t b := by
-  rw [bH1_apply]
+    BatchLimit.netH1 (Sx t).U (c.xs b) i = h1 c (Aa i) (Zz i) t b := by
+  rw [BatchLimit.netH1_apply]
   unfold h1 h1of
   exact sum_congr rfl fun j _ => by rw [hI.1 i j, mul_comm]
 
 lemma inv_h2 {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (hI : Inv c T Ws t) (i : Fin n) :
-    bH2 c.act (Sx t).W (Sx t).U (c.xs b) i = h2 c (Aa i) (Zz i) t b := by
-  rw [bH2_apply]
+    BatchLimit.netH2 c.act (Sx t).W (Sx t).U (c.xs b) i = h2 c (Aa i) (Zz i) t b := by
+  rw [BatchLimit.netH2_apply]
   simp_rw [inv_h1 hI b]
   rw [hI.2.2.1 _ i, h2, aZ_fwd c T Ws i hb, aA_fI c T Ws ht hb i]
   rfl
 
 lemma inv_out {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (hI : Inv c T Ws t) :
-    bOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)
+    BatchLimit.netOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)
       = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t b)) / n := by
-  rw [bOut_apply, mul_one_div]
+  rw [BatchLimit.netOut_apply, mul_one_div]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [hI.2.1 i, inv_h2 ht hb hI i]
 
 lemma inv_delta2 {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (hI : Inv c T Ws t) (i : Fin n) :
-    bDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i = dd c (Aa i) (Zz i) t b := by
-  unfold bDelta2 dd
+    BatchLimit.netDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i = dd c (Aa i) (Zz i) t b := by
+  unfold BatchLimit.netDelta2 dd
   rw [inv_out ht hb hI, hI.2.1 i, inv_h2 ht hb hI i, ← aZ_out c T Ws i hb]
 
 lemma inv_dx1 {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (hI : Inv c T Ws t) (j : Fin n) :
-    bDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) j = d1 c (Aa j) (Zz j) t b := by
-  rw [bDx1_apply]
+    BatchLimit.netDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) j = d1 c (Aa j) (Zz j) t b := by
+  rw [BatchLimit.netDx1_apply]
   simp_rw [inv_delta2 ht hb hI]
   rw [hI.2.2.2.1 _ j, ← aA_bI c T Ws ht hb j, d1, aZ_bwd c T Ws j hb]
 
@@ -218,10 +195,10 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   have hgU : ∀ i (j : Fin d), gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
       = gUh c T Ws i j t / n := by
     intro i j
-    simp only [gradU]
+    simp only [gradU, BatchLimit.netGradU]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
-    have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * bDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
-        * c.dact (bH1 (Sx t).U (c.xs b) i) * c.xs b j
+    have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
+        * c.dact (BatchLimit.netH1 (Sx t).U (c.xs b) i) * c.xs b j
         = 1 / (n : ℝ) * (d1 c (Aa i) (Zz i) t b * c.dact (h1of c (hh c (Aa i) (Zz i) t) b) * c.xs b j) := by
       intro b hb
       have hbB := mem_range.1 hb
@@ -232,10 +209,10 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     field_simp
   have hgV : ∀ i, gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i = gVh c T Ws i t / n := by
     intro i
-    simp only [gradV]
+    simp only [gradV, BatchLimit.netGradV]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
-    have hs : ∀ b ∈ range c.B, c.dl b (bOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)) * (1 / (n : ℝ))
-        * c.act (bH2 c.act (Sx t).W (Sx t).U (c.xs b) i)
+    have hs : ∀ b ∈ range c.B, c.dl b (BatchLimit.netOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)) * (1 / (n : ℝ))
+        * c.act (BatchLimit.netH2 c.act (Sx t).W (Sx t).U (c.xs b) i)
         = 1 / (n : ℝ) * (c.dl b (Zz i (eO c.B t b)) * c.act (h2 c (Aa i) (Zz i) t b)) := by
       intro b hb
       have hbB := mem_range.1 hb
@@ -247,11 +224,11 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   have hgW : ∀ i j, gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
       = pWh c T Ws i j t / (n * Real.sqrt n) := by
     intro i j
-    simp only [gradW]
+    simp only [gradW, BatchLimit.netGradW]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
     have hsn : Real.sqrt n ≠ 0 := (sqrt_n_pos i).ne'
-    have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * bDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
-        * c.act (bH1 (Sx t).U (c.xs b) j) * (1 / Real.sqrt n)
+    have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
+        * c.act (BatchLimit.netH1 (Sx t).U (c.xs b) j) * (1 / Real.sqrt n)
         = 1 / ((n : ℝ) * Real.sqrt n) * (dd c (Aa i) (Zz i) t b * x1 c (Aa j) (Zz j) t b) := by
       intro b hb
       have hbB := mem_range.1 hb
@@ -351,12 +328,12 @@ theorem inv_all : ∀ t ≤ T, Inv c T Ws t
 theorem run_identity {t : ℕ} (ht : t ≤ T) :
     (∀ i (j : Fin d), (Sx t).U i j = hh c (Aa i) (Zz i) t j) ∧ (∀ i, (Sx t).v i = vv c (Aa i) (Zz i) t) ∧
     ∀ b < c.B,
-      bOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)
+      BatchLimit.netOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)
         = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t b)) / n ∧
-      (∀ i, bH1 (Sx t).U (c.xs b) i = h1 c (Aa i) (Zz i) t b) ∧
-      (∀ i, bH2 c.act (Sx t).W (Sx t).U (c.xs b) i = h2 c (Aa i) (Zz i) t b) ∧
-      (∀ i, bDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i = dd c (Aa i) (Zz i) t b) ∧
-      (∀ j, bDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) j = d1 c (Aa j) (Zz j) t b) := by
+      (∀ i, BatchLimit.netH1 (Sx t).U (c.xs b) i = h1 c (Aa i) (Zz i) t b) ∧
+      (∀ i, BatchLimit.netH2 c.act (Sx t).W (Sx t).U (c.xs b) i = h2 c (Aa i) (Zz i) t b) ∧
+      (∀ i, BatchLimit.netDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i = dd c (Aa i) (Zz i) t b) ∧
+      (∀ j, BatchLimit.netDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) j = d1 c (Aa j) (Zz j) t b) := by
   have hI := inv_all (c := c) (Ws := Ws) t ht
   exact ⟨hI.1, hI.2.1, fun b hb => ⟨inv_out ht hb hI, inv_h1 hI b, inv_h2 ht hb hI, inv_delta2 ht hb hI,
     inv_dx1 ht hb hI⟩⟩

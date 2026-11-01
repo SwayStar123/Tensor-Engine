@@ -3,7 +3,7 @@
 A snapshot, so check it against `gh pr list` and `git log origin/master`.
 
 ## Master
-At `956453e0` or later. Landed so far:
+At `81de48cc` or later. Landed so far:
 - **Merge train 1** (#27, tasks 1): 31 branches.
 - **Integration train 2** (#33, tasks 2, 3, 4, 5, 7, 9):
   - DUAL;
@@ -17,15 +17,18 @@ At `956453e0` or later. Landed so far:
 - **Integration train 3** (#43, tasks 6, 10, 11, 19): the rule language, the depth-coherence split in it (decision
   B), frontend reach, TeX-sourced paper references.
 
-For each, the execution golden was checked on the Windows reference machine (train 3: unchanged).
+- **Integration train 4** (#54, tasks 12, 13, 21, 24, 26): open rule findings (use-mean stepping), the attained step
+  magnitude across the optimizer calculus, eight new optimizers, TP limits without pivot hypotheses.
+
+For each, the execution golden was checked on the Windows reference machine (train 3: unchanged; train 4: regenerated,
+every line as predicted).
 
 ## Open PRs
 | PR | Task | What | Next step |
 |---|---|---|---|
-| #54 | 26 | Integration train 4: #42, #39, #45, #35 | lead self-check, then verify + Windows golden + merge |
 | #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
 | #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
-| #46 | 20 | test suite speed and memory | reviewed and fixed (head c12bcd3); after #54: merge onto master + one full verify, then land alone |
+| #46 | 20 | test suite speed and memory | reviewed and fixed (head c12bcd3); after #54: lands with #60 (one full verify incl. Lean differential) |
 | #48 | 25 | open coefficient certificates (105/121) | reviewed, two fix rounds (head 5c99976); train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
 | #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
@@ -34,15 +37,24 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | reviewed, fixed (head f2f302c); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
 | #55 | 33 | rectangular-class Z-dot, read by `rules.propagation_gain` (touches one `Rules/` arm: reconcile with task 29) | self-check done (head d0a4ce1); train 5 |
+| #59 | 8 | lint part 2 (gauge, starvation, fading; per-entry liveness; identical-writes engine fix) | self-check done (head 2f3fe63e); train 5; resolve with #57: router flagged starved under `norm_topk_prob=False` |
+| #60 | 36 | derive_for 2.5–3× faster (byte-identical), `pytest --shard` | self-check done (head 9b5735e); lands with #46 after #54 (Lean differential tests must run: it memoises rule computations) |
 | #56 | 22 | attention first-step statistics under masks | finished, self-check done (head a70ed24d); train 5 (execution dump: 78 last-digit summation-order changes) |
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
+| #58 | 18 | remove the lr-free research | lead self-check |
+| #61 | 28 | library silent failures | train 5b |
+| #62 | 41 | TP universality (Haar) | lead self-check; train 6 |
+| #63 | 39 | TP almost-sure convergence | lead self-check; train 6 |
+| #64 | 44 | multi-layer trained transformer | lead self-check; train 6 |
+| #65 | 40 | TP moments without rank stability (six theorems; transposed case open) | lead self-check; train 6 |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
-- **Task 26** (integration train 4: #42, #39, #45, #35): running.
+- **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
+  Train 6 (Lean TP: #51 #62 #63 #64 #65, later tasks 43 45 46 47) when their self-checks are back.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
 - **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)
@@ -66,6 +78,9 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - `tests/test_exact_arithmetic.py:~92-112`: make the "not stated elsewhere" check zoo-wide (no `ZERO_PRODUCTS` in any
   `param_stated` without a delayed first update).
 - The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
+
+## Follow-ups after train 5
+- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (stated, not fixed).
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.

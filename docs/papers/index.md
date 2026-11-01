@@ -73,6 +73,13 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | slug | arXiv | paper |
 |---|---|---|
 | anthology | 2409.20325v2 | Old Optimizer, New Norm: An Anthology |
+| normuon | 2510.05491v1 | NorMuon: Making Muon more efficient and scalable |
+| adamuon | 2507.11005v3 | AdaMuon: Adaptive Muon Optimizer |
+| lamb | 1904.00962v5 | Large Batch Optimization for Deep Learning: Training BERT in 76 minutes (LAMB) |
+| lars | 1708.03888v3 | Large Batch Training of Convolutional Networks (LARS) |
+| ademamix | 2409.03137v2 | The AdEMAMix Optimizer: Better, Faster, Older |
+| mars | 2411.10438v4 | MARS: Unleashing the Power of Variance Reduction for Training Large Models |
+| adam_mini | 2406.16793v7 | Adam-mini: Use Fewer Learning Rates To Gain More |
 | modular_norm | 2405.14813v1 | Scalable Optimization in the Modular Norm |
 | scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
 | muon_scalable | 2502.16982v1 | Muon is Scalable for LLM Training |

@@ -591,8 +591,8 @@ NETSOR_MOMENT_MASTER_STABLE = Claim(
              "programs (`netsor_mlp_sgd_step_limit_free`, `netsor_mlp_t_steps_free`), including the degenerate uses "
              "that read a moment, which `netsor_moment_master_theorem` needs rank stability for"),
     statement=("Master theorem for NETSOR⊤+ with mean-square stable nonlinearities, in probability, with NO rank or "
-               "nondegeneracy hypothesis. " + _PROGRAM_M + " Hypotheses: ψ jointly pseudo-Lipschitz "
-               "(`Programs.GenX.JointPL`); every input nonlinearity φ_k (k < K) is mean-square stable at the limit "
+               "nondegeneracy hypothesis. " + _PROGRAM_M + " Hypotheses (none on the joint regularity of ψ in "
+               "the moments): every input nonlinearity φ_k (k < K) is mean-square stable at the limit "
                "moments m* (`Programs.GenX.MsStab`, m*_b = `Programs.GenX.momStar … K b` = E ψ_b(m*_(<b); Z^(b))): "
                "φ_k(m*; ·) is pseudo-Lipschitz and, for every width-indexed array G obeying the master theorem with "
                "a pseudo-Lipschitz limit row map (`Programs.GenX.Good`), every array G' whose columns are close to "
@@ -614,7 +614,9 @@ NETSOR_MOMENT_MASTER_STABLE = Claim(
                "comparison below controls G-var differences in mean square only). Proof: the FROZEN program (every "
                "moment in the inputs replaced by its limit value, `Programs.GenX.phiFrozen`) is moment-free, hence "
                "rank stable (`netsor_rank_stability`), so its master theorem holds at every stage "
-               "(`Programs.GenX.good_frozen`), and it has the same limit parameters (`Programs.GenX.thetaStar_frozen`: "
+               "(`Programs.GenX.good_frozen`; its G-vars read ψ only through inputs that ignore it, so it is also the "
+               "frozen program of ψ frozen at m*, `Programs.GenX.psiFrozen`, jointly pseudo-Lipschitz as each "
+               "ψ_b(m*; ·) is), and it has the same limit parameters (`Programs.GenX.thetaStar_frozen`: "
                "the original limit row map reads the moments from the limit parameters, which are m*). On the same "
                "matrices the original program's G-vars stay within o(1) of the frozen program's in mean square in "
                "probability (`Programs.Stab.gvars_msClose'`, the operator-norm bound discharged), by induction over "
@@ -623,8 +625,8 @@ NETSOR_MOMENT_MASTER_STABLE = Claim(
                "(`Programs.Stab.avg_limit_transfer`). Gaussian weights, square n x n matrices; no rate."),
     terms=(),
     lean_identity="""
-∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
-  Programs.GenX.JointPL ψ → ∀ (K : ℕ),
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+  (K : ℕ),
   (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) →
   (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c)) →
   (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
@@ -1586,10 +1588,13 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
                "U and v (μP in this gauge), gradient of the mean batch loss; loss gradients `chiHatA`. (1) Exactly, at "
                "every width: after t steps U_i, v_i follow the per-row recursion `rsA` at the realised "
                "χ's, with rescaled moments m_exec = m/n, w_exec = N²/n² (N = n √w_exec, so the per-row update is "
-               "(m/(1-β₁^t))/(N/√(1-β₂^t) + ε), Θ(1)); χ_p is ℓ'_b of a row average. (2) |m| <= K_t N per coordinate "
-               "(`momK`: K_0 = 0, K_(t+1) = β₁ K_t/√β₂ + (1-β₁)/√(1-β₂)): this makes the update Lipschitz in the "
-               "loss gradients although √ is not. Throughout: 0 <= β₁ < 1 (β₁ = 1 would divide by 1 - β₁^t = 0: "
-               "Lean's x/0 = 0 against torch's NaN), 0 < β₂ < 1. (3) The limit gradients `thetaStarA` "
+               "(m/(1-β₁^t))/(N/√(1-β₂^t) + ε), Θ(1)); χ_p is ℓ'_b of a row average. (2) Unless β₂ = 0 < β₁, |m| <= K_t N per "
+               "coordinate (`momK`: K_0 = 0, K_(t+1) = β₁ K_t/√β₂ + (1-β₁)/√(1-β₂); β₂ = 0, β₁ = 0: K_(t+1) = 1), a "
+               "gradient-free bound on the step; the limit does not need it (N = √(β₂ N² + (1-β₂) g²) is Lipschitz, "
+               "`emaN_lip`, and the ε > 0 in the denominator bounds the ratio by |m|/ε, so the update is locally "
+               "Lipschitz in the loss gradients with polynomial growth, `LPS.ratio`). Throughout: "
+               "0 <= β₁ < 1 (β₁ = 1 would divide by 1 - β₁^t = 0: Lean's x/0 = 0 against torch's NaN), "
+               "0 <= β₂ < 1 (β₂ = 0: the second moment is the current g²). (3) The limit gradients `thetaStarA` "
                "satisfy χ̊_p = ℓ'_b(E fRowA_p(χ̊)); χ_p → χ̊_p, the output after t steps on any x and ms(h^t(x) - "
                "h^0(x)) converge, under the hypotheses on φ' below and ε > 0 FIXED (ε → 0, pure sign, is "
                "discontinuous and excluded). Hypotheses: φ Lipschitz, ℓ'_b continuous; " + _JUMP + _ROW_PROGRAM +
@@ -1598,7 +1603,7 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
     lean_identity="""
 ∀ {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (Lφ η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ),
   (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → (∀ b, Continuous (dloss b)) →
-  0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+  0 ≤ β₁ → β₁ < 1 → 0 ≤ β₂ → β₂ < 1 → 0 < ε →
   (∀ {n : ℕ} (E : Fin n → Fin (d + 1) → ℝ) (t : ℕ) (i : Fin n),
     (Programs.Training.trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U i
       = (Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t (Programs.Training.chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (E i)).u ∧
@@ -1616,7 +1621,7 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
   (∀ p, Programs.Training.thetaStarA φ φ' dloss η ε β₁ β₂ B ξs p = dloss (p % B)
     (∫ r, Programs.Training.fRowA φ φ' η ε β₁ β₂ B ξs p (Programs.Training.thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r
       ∂(Programs.stdPi (d + 1)))) ∧
-  (∀ (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d),
+  ((β₂ = 0 → β₁ = 0) → ∀ (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d),
     |(Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t θ r).m j|
       ≤ Programs.Training.momK β₁ β₂ t * (Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t θ r).N j) ∧
   ((∃ L', ∀ x y, |φ' x - φ' y| ≤ L' * |x - y|) ∨
@@ -1705,7 +1710,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.momF_top_resGenM", "Programs.GenX.locPL_inpM", "Programs.GenX.locPL_stGM",
     "Programs.GenX.locPL_mom_zGM", "Programs.GenX.thetaHatGM_cvp", "Programs.GenX.momStar_eq",
     "Programs.GenX.netsorGenM_master", "Programs.GenX.netsorGenM_moments", "Programs.GenX.cholRec_first",
-    "Programs.GenX.isOpenPosMeasure_stdPi", "Programs.GenX.pivot_first_ne", "Programs.GenX.zG_first_use",
+    "Programs.isOpenPosMeasure_stdPi", "Programs.GenX.pivot_first_ne", "Programs.GenX.zG_first_use",
     "Programs.GenX.jointPL_mlpPhi", "Programs.GenX.jointPL_mlpPsi", "Programs.GenX.mlp_nonDegenerate",
     "Programs.GenX.mlp_step_limit", "Programs.GenX.differentiable_stGM", "Programs.GenX.zdotStar_eq_cov",
     "Programs.GenX.zdotGM_stein", "Programs.GenX.zdotGM_eq_zero_of_indep",
@@ -1725,13 +1730,54 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.tMo_q", "Programs.GenX.tInv_succ", "Programs.GenX.tState_out", "Programs.GenX.tExec_out_limit",
     "Programs.Training.rowProg_limit", "Programs.Training.lln_LPS", "Programs.Training.LPS.jump",
     "Programs.Training.LPS.ratio", "Programs.Training.noAtom_zero", "Programs.Training.rsA_moment_bound",
-    "Programs.Training.rsA_scalar_first_moment", "Programs.Training.rsA_scalar_first_moment_coeff_nonneg",
-    "Programs.Training.rsA_scalar_second_moment", "Programs.Training.rsA_scalar_second_moment_sqrt",
-    "Programs.Training.rsA_scalar_second_moment_coeff_nonneg",
-    "Programs.Training.rsA_scalar_preactivation",
+    "Programs.Training.rsA_one_first_moment", "Programs.Training.rsA_one_first_moment_coeff_nonneg",
+    "Programs.Training.rsA_one_second_moment", "Programs.Training.rsA_one_second_moment_sqrt",
+    "Programs.Training.rsA_one_second_moment_coeff_nonneg",
+    "Programs.Training.rsA_one_preactivation", "Programs.Training.adam_moving_event_iff",
+    "Programs.Training.relu_adam_moving_event_iff", "Programs.Training.silu_adam_moving_event_iff",
+    "Programs.Training.gelu_adam_moving_event_iff", "Programs.Training.adam_moving_meanSquare_pos_iff",
+    "Programs.Training.adamT_featureMove_limit_of_rule_le", "Programs.Training.relu_adam_feature_moves",
+    "Programs.Training.silu_adam_feature_moves", "Programs.Training.gelu_adam_feature_moves",
+    "Programs.Training.adam_first_step_magnitude", "Programs.Training.adam_second_moment_le",
+    "Programs.Training.sum_sqrt_quad_ge_spread", "Programs.Training.col_norm_sum_ge_spread",
+    "Programs.Training.adam_late_pairing", "Programs.Training.adam_momentum_hat_step",
+    "Programs.Training.adam_momentum_hat_weights_sum", "Programs.Training.adam_momentum_hat_weight_ge",
+    "Programs.Training.tail_sum_ge", "Programs.Training.exists_zLim_ne", "Programs.Training.zLim_eq_zero",
+    "Programs.Training.rsA_one_large_second_moment", "Programs.Training.rsA_one_large_displacement",
+    "Programs.Training.adam_cumulative_moving_event_iff", "Programs.Training.relu_adam_cumulative_moving_event_iff",
+    "Programs.Training.silu_adam_cumulative_moving_event_iff",
+    "Programs.Training.gelu_adam_cumulative_moving_event_iff",
+    "Programs.Training.adam_cumulative_meanSquare_pos_iff", "Programs.Training.adam_moving_event_iff_beta_zero",
+    "Programs.Training.adam_feature_moves_pos_of_rule", "Programs.Training.relu_adam_feature_moves_pos",
+    "Programs.Training.silu_adam_feature_moves_pos", "Programs.Training.gelu_adam_feature_moves_pos",
     "Programs.Training.relu_adam_feature_integral_pos", "Programs.Training.silu_adam_feature_integral_pos",
     "Programs.Training.gelu_adam_feature_integral_pos", "Programs.Training.relu_adam_feature_limit_pos",
     "Programs.Training.silu_adam_feature_limit_pos", "Programs.Training.gelu_adam_feature_limit_pos",
+    "Programs.Training.adam_moving_event_iff_slow", "Programs.Training.slowTail_tanh",
+    "Programs.Training.slowTail_sigmoid", "Programs.Training.tanh_adam_moving_event_iff",
+    "Programs.Training.sigmoid_adam_moving_event_iff",
+    "Programs.Training.adam_moving_meanSquare_pos_iff_slow", "Programs.Training.adam_feature_moves_of_rule_slow",
+    "Programs.Training.tanh_adam_feature_moves", "Programs.Training.sigmoid_adam_feature_moves",
+    "Programs.Training.exists_theta_ne_of_cumulative_event", "Programs.Training.rsA_one_exp_limit",
+    "Programs.Training.exists_ldY_ne", "Programs.Training.adam_cumulative_moving_event_iff_exp",
+    "Programs.Training.expTail_tanh", "Programs.Training.expTail_sigmoid",
+    "Programs.Training.tanh_adam_cumulative_moving_event_iff",
+    "Programs.Training.sigmoid_adam_cumulative_moving_event_iff",
+    "Programs.Training.adam_cumulative_meanSquare_pos_iff_exp", "Programs.Training.adam_feature_moves_of_rule_exp",
+    "Programs.Training.tanh_adam_feature_moves_pos", "Programs.Training.sigmoid_adam_feature_moves_pos",
+    "Programs.Training.measure_pos_of_row", "Programs.Training.theta_ne_of_moving_event",
+    "Programs.Training.adam_cumulative_moving_event_iff_flat", "Programs.Training.flatEdge_relu6",
+    "Programs.Training.flatEdge_hardSigmoid", "Programs.Training.relu6_adam_cumulative_moving_event_iff",
+    "Programs.Training.hardSigmoid_adam_cumulative_moving_event_iff",
+    "Programs.Training.adam_cumulative_meanSquare_pos_iff_flat",
+    "Programs.Training.relu6_adam_cumulative_meanSquare_pos_iff",
+    "Programs.Training.hardSigmoid_adam_cumulative_meanSquare_pos_iff", "Programs.Training.adam_moving_event_of_window",
+    "Programs.Training.adam_moving_event_iff_of_window", "Programs.Training.relu6_adam_moving_event_iff_of_window",
+    "Programs.Training.hardSigmoid_adam_moving_event_iff_of_window",
+    "Programs.Training.relu6_adam_moving_event_counterexample", "Programs.Training.relu6_adam_moving_event_iff_fails",
+    "Programs.Training.rsA_flip", "Programs.Training.adam_cumulative_moving_event_iff_flat_left",
+    "Programs.Training.flatEdge_relu_flip", "Programs.Training.relu_adam_moving_event_counterexample_beta2_zero",
+    "Programs.Training.relu_adam_moving_event_iff_fails_beta2_zero",
     "Programs.cholRec_cvp_deg", "Programs.gs_bilin0", "Programs.pivot_zero_of_span", "Programs.dir_mem_span",
     "Programs.GenX.rowPivot_measure", "Programs.GenX.thetaHatGM_cvp_deg", "Programs.GenX.netsorGenM_master_deg",
     "Programs.GenX.netsorGenM_moments_deg", "Programs.GenX.limit_span_of_pivot_zero", "Programs.GenX.rowmap_surj",

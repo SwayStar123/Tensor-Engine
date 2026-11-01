@@ -132,7 +132,7 @@ theorem batchSGD_limit_jump_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → �
     (fun _ _ hF h => hF.jump hφ'm hM hL' hpos hneg h) hatom
 
 theorem rsA_LPS_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) {η ε β₁ β₂ : ℝ}
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
     (T : ℕ) (θ0 : ℕ → ℝ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
     (hrule : ∀ F, LPS T F θ0 → P F → LPS T (fun θ r => φ' (F θ r)) θ0)
     (hP : ∀ s b, b < B → (s + 1) * B ≤ T → P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ B ξs s θ r).u (ξs b))) :
@@ -166,48 +166,35 @@ theorem rsA_LPS_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ
           (LPS.const (1 / (B : ℝ)))).congr fun θ r => by ring
       have hs2 : 0 < Real.sqrt (1 - β₂ ^ (t + 1)) := by
         apply Real.sqrt_pos.2
-        have : β₂ ^ (t + 1) < 1 := pow_lt_one₀ hβ₂.le hβ₂' (Nat.succ_ne_zero t)
+        have : β₂ ^ (t + 1) < 1 := pow_lt_one₀ hβ₂ hβ₂' (Nat.succ_ne_zero t)
         linarith
       have hεs : 0 < ε * Real.sqrt (1 - β₂ ^ (t + 1)) := mul_pos hε hs2
-      have hKs : 0 ≤ momK β₁ β₂ (t + 1) * (Real.sqrt (1 - β₂ ^ (t + 1)) / |1 - β₁ ^ (t + 1)|) :=
-        mul_nonneg (momK_nonneg hβ₁ hβ₁' _) (by positivity)
       -- one coordinate: given LPS of (m, N, g), the new (m', N', update) are LPS
       have step : ∀ (mF NF gF uF : (ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ),
           LPS T mF θ0 → LPS T NF θ0 → LPS T gF θ0 → LPS T uF θ0 →
-          (∀ θ r, 0 ≤ NF θ r ∧ |mF θ r| ≤ momK β₁ β₂ t * NF θ r) →
           LPS T (fun θ r => β₁ * mF θ r + (1 - β₁) * gF θ r) θ0 ∧
           LPS T (fun θ r => Real.sqrt (β₂ * NF θ r ^ 2 + (1 - β₂) * gF θ r ^ 2)) θ0 ∧
           LPS T (fun θ r => uF θ r - η * ((β₁ * mF θ r + (1 - β₁) * gF θ r) / (1 - β₁ ^ (t + 1))
             / (Real.sqrt (β₂ * NF θ r ^ 2 + (1 - β₂) * gF θ r ^ 2) / Real.sqrt (1 - β₂ ^ (t + 1)) + ε))) θ0 := by
-        intro mF NF gF uF hm hN hg hu' hinv
+        intro mF NF gF uF hm hN hg hu'
         have hm' := (hm.const_mul β₁).add (hg.const_mul (1 - β₁))
-        have hN' := hN.comp₂ hg (emaN_lip hβ₂.le hβ₂'.le)
+        have hN' := hN.comp₂ hg (emaN_lip hβ₂ hβ₂'.le)
         refine ⟨hm', hN', ?_⟩
         have hr := (hm'.mul (LPS.const (Real.sqrt (1 - β₂ ^ (t + 1)) / (1 - β₁ ^ (t + 1))))).ratio hN'
-          (fun θ r => Real.sqrt_nonneg _) hKs (fun r => ?_) hεs
-        · exact (hu'.sub (hr.const_mul η)).congr fun θ r => by
-            rw [adam_ratio_form _ _ _ _ hs2 (Real.sqrt_nonneg _) hε]
-        · obtain ⟨hN0, hmb⟩ := hinv θ0 r
-          have hb := ema_bound (g := gF θ0 r) hβ₁ hβ₁' hβ₂ hβ₂' (momK_nonneg hβ₁ hβ₁' t) hN0 hmb
-          rw [abs_mul, abs_div, abs_of_nonneg (Real.sqrt_nonneg _)]
-          calc |β₁ * mF θ0 r + (1 - β₁) * gF θ0 r| * (Real.sqrt (1 - β₂ ^ (t + 1)) / |1 - β₁ ^ (t + 1)|)
-              ≤ momK β₁ β₂ (t + 1) * Real.sqrt (β₂ * NF θ0 r ^ 2 + (1 - β₂) * gF θ0 r ^ 2)
-                  * (Real.sqrt (1 - β₂ ^ (t + 1)) / |1 - β₁ ^ (t + 1)|) :=
-                mul_le_mul_of_nonneg_right hb (by positivity)
-            _ = _ := by ring
-      have hinv := rsA_moment_bound φ φ' (η := η) (ε := ε) hβ₁ hβ₁' hβ₂ hβ₂' B ξs t
+          (fun θ r => Real.sqrt_nonneg _) hεs
+        exact (hu'.sub (hr.const_mul η)).congr fun θ r => by
+          rw [adam_ratio_form _ _ _ _ hs2 (Real.sqrt_nonneg _) hε]
       refine ⟨fun j => ?_, ?_⟩
       · obtain ⟨h1, h2, h3⟩ := step _ _ _ _ (hj j).2.1 (hj j).2.2 (hgu j) (hj j).1
-          (fun θ r => (hinv θ r).1 j)
         exact ⟨h3.congr fun θ r => by simp only [rsA, S], h1.congr fun θ r => by simp only [rsA, S],
           h2.congr fun θ r => by simp only [rsA, S]⟩
-      · obtain ⟨h1, h2, h3⟩ := step _ _ _ _ hmv hNv hgv hv (fun θ r => (hinv θ r).2)
+      · obtain ⟨h1, h2, h3⟩ := step _ _ _ _ hmv hNv hgv hv
         exact ⟨h3.congr fun θ r => by simp only [rsA, S], h1.congr fun θ r => by simp only [rsA, S],
           h2.congr fun θ r => by simp only [rsA, S]⟩
 
 theorem adamT_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ : ℝ}
     (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hℓ : ∀ b, Continuous (dloss b)) {η ε β₁ β₂ : ℝ}
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ) (H : ℕ)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ) (H : ℕ)
     (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
     (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) → P F →
       LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs))
@@ -230,14 +217,14 @@ theorem adamT_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → �
     intro p hp
     refine rowProg_limit_le (fun p => dloss (p % B)) (fRowA φ φ' η ε β₁ β₂ B ξs) (fun p => hℓ _)
       (fRowA_congr φ φ' η ε β₁ β₂ B ξs) H (fun p hp => ?_)
-      (fun n E p => chiHatA_eq φ φ' dloss η ε β₁ β₂ hβ₂.le hβ₂'.le ξs E p) p hp
+      (fun n E p => chiHatA_eq φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E p) p hp
     obtain ⟨hj, hv, -⟩ := hrows p hp (p / B) (Nat.div_mul_le_self p B)
     exact hv.mul ((LPS.hu (fun j => (hj j).1) _).comp hφ)
   refine ⟨hchi, fun t x ht => ?_, fun t x ht => ?_⟩
   · obtain ⟨hj, hv, -⟩ := hrows (t * B) ht t le_rfl
     have hL := lln_LPS (hv.mul ((LPS.hu (fun j => (hj j).1) x).comp hφ))
       (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (fun s hs => hchi s (by omega))
-    exact CvP.congr (fun n E => (out_trajA_eq φ φ' dloss η ε β₁ β₂ hβ₂.le hβ₂'.le ξs E t x).symm) hL
+    exact CvP.congr (fun n E => (out_trajA_eq φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E t x).symm) hL
   · obtain ⟨hj, -⟩ := hrows (t * B) ht t le_rfl
     have h0 : LPS (t * B) (fun _ r => hu (Fin.init r) x) θs :=
       LPS.hu (fun j => LPS.of_row (measurable_pi_apply _) zero_le_one 1 fun r => by
@@ -252,7 +239,7 @@ theorem adamT_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → �
     rw [Ops.meanSquare_eq]
     congr 1
     refine Finset.sum_congr rfl fun i _ => ?_
-    rw [hid_eq_hu, hid_eq_hu, (trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂.le hβ₂'.le ξs E t i).1]
+    rw [hid_eq_hu, hid_eq_hu, (trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E t i).1]
     rfl
 
 /-- **T μP Adam steps, relu-type φ', horizon H = T B.** -/
@@ -261,7 +248,7 @@ theorem adamT_limit_jump_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ}
     (hpos : ∀ x y, 0 < x → 0 < y → |φ' x - φ' y| ≤ L' * |x - y|)
     (hneg : ∀ x y, x < 0 → y < 0 → |φ' x - φ' y| ≤ L' * |x - y|)
     (hℓ : ∀ b, Continuous (dloss b)) {η ε β₁ β₂ : ℝ}
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ)
     (H : ℕ)
     (hatom : ∀ s b, b < B → (s + 1) * B ≤ H → stdPi (d + 1)
       {r | hu (rsA φ φ' η ε β₁ β₂ B ξs s (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r).u (ξs b) = 0} = 0) :
