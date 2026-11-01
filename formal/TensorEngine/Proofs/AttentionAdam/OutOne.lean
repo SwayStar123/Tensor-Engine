@@ -1,7 +1,8 @@
 /- The step-1 limit output at position 0. -/
+import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.AttentionAdam.MomLim
 import TensorEngine.Proofs.AttentionAdam.PivotVanish
-import TensorEngine.Proofs.Programs.Adam.Pivots
+import TensorEngine.Proofs.Programs.General.Algebra
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset
@@ -11,31 +12,6 @@ noncomputable section
 namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open GenX Ops
-
-/-- **Adam's update moves with the sign of the newest gradient entry**: b (adS(…, b) − adS(…, −b)) > 0. -/
-lemma adS_flip_pos (a : AdamMlp.Cfg) (hβ0 : 0 ≤ a.β₁) (hβ1 : a.β₁ < 1) (hε : 0 < a.ε) {t : ℕ}
-    (g : Fin (t + 1) → ℝ) {b : ℝ} (hb : b ≠ 0) :
-    0 < b * (AdamMlp.adS a (fun r => if (r : ℕ) = t then b else g r)
-      - AdamMlp.adS a (fun r => if (r : ℕ) = t then -b else g r)) := by
-  unfold AdamMlp.adS Training.adamUpd
-  rw [AdamMlp.piv_ema_split, AdamMlp.piv_ema_split, AdamMlp.piv_ema_split, AdamMlp.piv_ema_split]
-  have hlt : ∀ r : Fin t, ((r : ℕ) = t) = False := fun r => by simp [Nat.ne_of_lt r.isLt]
-  simp only [Fin.val_castSucc, Fin.val_last, hlt, ↓reduceIte, neg_mul_neg]
-  set A := ∑ r : Fin t, (1 - a.β₁) * a.β₁ ^ (t - (r : ℕ)) * g (Fin.castSucc r)
-  set D := Real.sqrt ((∑ r : Fin t, (1 - a.β₂) * a.β₂ ^ (t - (r : ℕ)) * (g (Fin.castSucc r) * g (Fin.castSucc r))
-    + (1 - a.β₂) * (b * b)) / (1 - a.β₂ ^ (t + 1))) + a.ε
-  have hD : 0 < D := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) hε
-  have hp : 0 < 1 - a.β₁ ^ (t + 1) := by
-    have := pow_lt_one₀ hβ0 hβ1 (n := t + 1) (by omega)
-    linarith
-  have h : b * ((A + (1 - a.β₁) * b) / (1 - a.β₁ ^ (t + 1)) / D - (A + (1 - a.β₁) * -b) / (1 - a.β₁ ^ (t + 1)) / D)
-      = 2 * (1 - a.β₁) * (b * b) / ((1 - a.β₁ ^ (t + 1)) * D) := by
-    field_simp
-    ring
-  rw [h]
-  have := mul_self_pos.2 hb
-  have : 0 < 1 - a.β₁ := by linarith
-  positivity
 
 /-- A nonnegative pseudo-Lipschitz function nonzero at one point has a positive Gaussian mean. -/
 lemma integral_plx_pos {N : ℕ} {F : (Fin N → ℝ) → ℝ} (hF : Plx F) (hnn : ∀ ξ, 0 ≤ F ξ) {ξ₀ : Fin N → ℝ}
@@ -559,20 +535,17 @@ lemma psi_fm10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) (ξ : Fin (K S d T) → �
 
 /-! ### Signs -/
 
+lemma stepReg_adam (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) : AdamNet.StepReg c.adam :=
+  ⟨hβ0, hβ1, hc.β₂pos.le, hc.β₂lt, hc.εpos⟩
+
 /-- x ψ(x) > 0 for x ≠ 0, ψ Adam's first step. -/
 lemma adS1_mul_pos (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) {x : ℝ} (hx : x ≠ 0) :
-    0 < x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) := by
-  have e : ∀ b : ℝ, (fun r : Fin (0 + 1) => if (r : ℕ) = 0 then b else 0) = fun _ => b :=
-    fun b => funext fun r => by simp
-  have h := adS_flip_pos (t := 0) c.adam hβ0 hβ1 hc.εpos (fun _ => 0) hx
-  rw [e, e, AdamMlp.adS_neg c.adam (fun _ : Fin 1 => x)] at h
-  linarith
+    0 < x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) :=
+  AdamNet.mul_adS₁_pos c.adam (stepReg_adam hc hβ0 hβ1) hx
 
 lemma adS1_mul_nonneg (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (x : ℝ) :
-    0 ≤ x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) := by
-  rcases eq_or_ne x 0 with rfl | hx
-  · rw [zero_mul]
-  · exact (adS1_mul_pos hc hβ0 hβ1 hx).le
+    0 ≤ x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) :=
+  AdamNet.mul_adS₁_nonneg c.adam (stepReg_adam hc hβ0 hβ1) x
 
 /-- E[ψ(y X) y X] ≥ 0. -/
 lemma integral_adS1_mul_nonneg (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (y : ℝ)

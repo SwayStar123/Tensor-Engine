@@ -63,6 +63,41 @@ theorem tendsto_of_map_eq {M : ℕ} {α : ℕ → Type*} [∀ n, MeasurableSpace
   rw [← hmap n, Measure.map_apply (hR n) (measurableSet_le measurable_const (((hF n).sub_const _).abs))]
   rfl
 
+/-- Row i of block b of the array. -/
+def rowSel {M n : ℕ} (b : Fin M) (i : Fin n) : Finset (Idx M n) :=
+  univ.map ⟨fun l => (b, i, l), fun _ _ h => (Prod.mk.inj (Prod.mk.inj h).2).2⟩
+
+lemma mem_rowSel {M n : ℕ} {b : Fin M} {i : Fin n} {x : Idx M n} : x ∈ rowSel b i ↔ x.1 = b ∧ x.2.1 = i := by
+  obtain ⟨x1, x2, x3⟩ := x
+  simp only [rowSel, Finset.mem_map, Finset.mem_univ, true_and]
+  constructor
+  · rintro ⟨_, h⟩
+    cases h
+    exact ⟨rfl, rfl⟩
+  · rintro ⟨h1, h2⟩
+    subst h1 h2
+    exact ⟨x3, rfl⟩
+
+lemma card_rowSel {M n : ℕ} (b : Fin M) (i : Fin n) : (rowSel b i).card = n := by
+  simp [rowSel]
+
+/-- **Reading the network off the array.** A read-off that reshapes (`shape`) the normalised sums of the array over
+    disjoint coordinate sets `sel k` pushes the array law forward to the law ν of the network, when `shape` pushes
+    the iid law of the entries to ν (at width 0 the network space is a point). -/
+theorem map_matsLaw_sel {κ α : Type*} [Fintype κ] [DecidableEq κ] [MeasurableSpace α] {M n : ℕ}
+    (sel : κ → Finset (Idx M n)) (hcard : 0 < n → ∀ k, 0 < (sel k).card)
+    (hdisj : ∀ k k', k ≠ k' → Disjoint (sel k) (sel k')) {shape : (κ → ℝ) → α} (hshape : Measurable shape)
+    {ν : Measure α} [IsProbabilityMeasure ν] (hν : (stdG κ).map shape = ν) (h0 : n = 0 → Subsingleton α)
+    {R : (Idx M n → ℝ) → α} (hR : ∀ Ws, R Ws = shape fun k => (∑ a ∈ sel k, Ws a) / Real.sqrt (sel k).card) :
+    (matsLaw M n).map R = ν := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · have := h0 rfl
+    exact probMeasure_eq_of_subsingleton _ _
+  have e : R = shape ∘ fun (x : Idx M n → ℝ) k => (∑ a ∈ sel k, x a) / Real.sqrt (sel k).card := funext hR
+  have hm : Measurable fun (x : Idx M n → ℝ) k => (∑ a ∈ sel k, x a) / Real.sqrt (sel k).card :=
+    measurable_pi_iff.2 fun k => (Finset.measurable_sum _ fun a _ => measurable_pi_apply a).div_const _
+  rw [e, ← Measure.map_map hshape hm, ← stdG_idx, Blocks.map_sel_sum_var sel (hcard hn) hdisj, hν]
+
 section Law
 
 variable {M n d : ℕ} (w₀ wv : Fin M) (wU : Fin d → Fin M)
@@ -73,26 +108,9 @@ lemma measurable_blockNetworkD : Measurable fun Ws : Idx M n → ℝ => blockNet
 
 /-- The coordinates of the array that each network entry sums. -/
 def selD : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n) → Finset (Idx M n)
-  | .inl (i, j) => univ.map ⟨fun l => (wU j, i, l), fun _ _ h => (Prod.mk.inj (Prod.mk.inj h).2).2⟩
+  | .inl (i, j) => rowSel (wU j) i
   | .inr (.inl (i, j)) => {(w₀, i, j)}
-  | .inr (.inr i) => univ.map ⟨fun l => (wv, i, l), fun _ _ h => (Prod.mk.inj (Prod.mk.inj h).2).2⟩
-
-/-- Membership in `selD`. -/
-def selP (k : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)) (a : Idx M n) : Prop :=
-  match k with
-  | .inl (i, j) => a.1 = wU j ∧ a.2.1 = i
-  | .inr (.inl (i, j)) => a = (w₀, i, j)
-  | .inr (.inr i) => a.1 = wv ∧ a.2.1 = i
-
-lemma mem_selD (k : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)) (a : Idx M n) :
-    a ∈ selD w₀ wv wU k ↔ selP w₀ wv wU k a := by
-  obtain ⟨a1, a2, a3⟩ := a
-  rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i
-  · simp only [selD, selP, Finset.mem_map, Finset.mem_univ, true_and]
-    exact ⟨fun ⟨_, h⟩ => by cases h; exact ⟨rfl, rfl⟩, fun ⟨h1, h2⟩ => ⟨a3, by subst h1 h2; rfl⟩⟩
-  · simp [selD, selP]
-  · simp only [selD, selP, Finset.mem_map, Finset.mem_univ, true_and]
-    exact ⟨fun ⟨_, h⟩ => by cases h; exact ⟨rfl, rfl⟩, fun ⟨h1, h2⟩ => ⟨a3, by subst h1 h2; rfl⟩⟩
+  | .inr (.inr i) => rowSel wv i
 
 /-- Reshape the entries into the network's weights. -/
 def shapeD (y : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n) → ℝ) :
@@ -114,16 +132,15 @@ lemma stdG_map_shapeD : (stdG ((Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)
 variable {w₀ wv wU}
 
 lemma selD_card (hn : 0 < n) (k : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)) : 0 < (selD w₀ wv wU k).card := by
-  rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i <;> simp [selD, hn]
+  rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i <;> simp [selD, card_rowSel, hn]
 
 lemma selD_disjoint (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv : ∀ j, wU j ≠ wv) (h0v : w₀ ≠ wv)
     (k k' : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)) (hk : k ≠ k') :
     Disjoint (selD (n := n) w₀ wv wU k) (selD w₀ wv wU k') := by
   rw [Finset.disjoint_left]
   rintro ⟨a1, a2, a3⟩ h h'
-  rw [mem_selD] at h h'
   rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i <;> rcases k' with ⟨i', j'⟩ | ⟨i', j'⟩ | i' <;>
-    simp only [selP, Prod.mk.injEq] at h h'
+    simp only [selD, mem_rowSel, Finset.mem_singleton, Prod.mk.injEq] at h h'
   · exact hk (by rw [← h.2, ← h'.2, hU (h.1.symm.trans h'.1)])
   · exact h0 j (h.1.symm.trans h'.1)
   · exact hv j (h.1.symm.trans h'.1)
@@ -137,16 +154,11 @@ lemma selD_disjoint (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv
 /-- **Distinct blocks give the iid network law**: U's d columns, v (normalised row sums of their blocks) and W. -/
 theorem matsLaw_map_blockNetworkD (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv : ∀ j, wU j ≠ wv)
     (h0v : w₀ ≠ wv) : (matsLaw M n).map (fun Ws => blockNetworkD Ws w₀ wv wU) = netLawD d n := by
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · exact probMeasure_eq_of_subsingleton _ _
-  have hsum := Blocks.map_sel_sum_var (selD w₀ wv wU) (selD_card hn) (selD_disjoint hU h0 hv h0v)
-  have e : (fun Ws => blockNetworkD Ws w₀ wv wU) =
-      shapeD ∘ fun (x : Idx M n → ℝ) k => (∑ a ∈ selD w₀ wv wU k, x a) / Real.sqrt (selD w₀ wv wU k).card := by
-    funext Ws
-    refine Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext (funext fun i => funext fun j => ?_)
-      (funext fun i => ?_)) <;>
-      simp [blockNetworkD, shapeD, selD, gaussianColumn, blk, div_eq_mul_inv] <;> exact Or.inl rfl
-  rw [e, ← Measure.map_map (by unfold shapeD; fun_prop) (by fun_prop), ← stdG_idx, hsum, stdG_map_shapeD]
+  refine map_matsLaw_sel (selD w₀ wv wU) (fun hn => selD_card hn) (selD_disjoint hU h0 hv h0v)
+    (by unfold shapeD; fun_prop) stdG_map_shapeD (fun h => by subst h; infer_instance) fun Ws => ?_
+  refine Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext (funext fun i => funext fun j => ?_)
+    (funext fun i => ?_)) <;>
+    simp [blockNetworkD, shapeD, selD, rowSel, gaussianColumn, blk, div_eq_mul_inv] <;> exact Or.inl rfl
 
 /-- The standard read-off: W = block 0, U's column j = block j + 1, v = block d + 1. -/
 noncomputable def stdNetworkD (hM : d + 1 < M) (Ws : Idx M n → ℝ) :

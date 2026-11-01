@@ -4,7 +4,7 @@
    one-step theorem for every depth (reused from the no-norm network, whose statements do not involve the norm); the
    operator-norm event fails with probability ≤ L (81 e^(-8))^n → 0 (the matrices are the program's, as in `ResNet.rW0`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.NormLimit.Scale
+import TensorEngine.Proofs.NormLimit.ScaleFn
 import TensorEngine.Proofs.PreNormLimit.ExecProg
 import TensorEngine.Proofs.ResidualLimit.Prob
 import TensorEngine.Proofs.ResidualLimit.Witness

@@ -6,8 +6,7 @@
    the events it reads are (the same major bounds as `Congr.lean`). The causal softmax is 2-Lipschitz in the scores
    (`AttnNet.softmaxRow_lip`) and its backward is a polynomial in the softmax and the moments. -/
 import TensorEngine.Proofs.AttentionAdam.Ideal
-import TensorEngine.Proofs.AttentionLimit.Softmax
-import TensorEngine.Proofs.Programs.Adam.IdealPL
+import TensorEngine.Proofs.AttentionLimit.SoftmaxPlx
 
 open Finset
 
@@ -31,13 +30,8 @@ def OuterPL (Of : OuterFns S) : Prop := ∀ o t, ∃ L, PseudoLipschitz (Of o t)
 
 variable {c : Cfg S d}
 
-lemma adS_pl (hc : Reg c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS c.adam g) L 0 := by
-  obtain ⟨L, -, hL⟩ := AdamMlp.adS_lip hc.β₂pos hc.β₂lt hc.εpos t
-  exact ⟨L, fun g g' => by simpa using hL g g'⟩
-
-lemma softmax_pl (p q : Fin S) : PseudoLipschitz (fun s : Fin S → ℝ => causalSoftmaxRow p s q) 2 0 := fun s s' => by
-  rw [pow_zero, mul_one, abs_sub_comm, norm_sub_rev]
-  exact AttnNet.softmaxRow_lip p q s s'
+lemma adS_pl (hc : Reg c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS c.adam g) L 0 :=
+  AdamMlp.adS_plip hc.β₂pos hc.β₂lt hc.εpos t
 
 section Plx
 
@@ -53,7 +47,7 @@ lemma plx_ev {mj : ℕ} (hE : base S d mj ≤ E) (s : Slot S d) (hs : s.major < 
 omit hc hU in
 lemma plx_softmax {t : ℕ} (hE : base S d (8 + 10 * t) ≤ E) (p q : Fin S) :
     Plx fun v => pR (d := d) (Zs v) t p q :=
-  AdamMlp.Plx.comp_vec (softmax_pl p q) fun k => plx_ev hZ hE _ (by major_tac)
+  AdamMlp.Plx.comp_vec (AttnNet.softmaxRow_pl p q) fun k => plx_ev hZ hE _ (by major_tac)
 
 omit hc hZ in
 lemma plx_hR (p : Fin S) : Plx fun v => hR c (U v) p :=
@@ -91,12 +85,11 @@ lemma plx_gAR {t : ℕ} (hE : base S d (13 + 10 * t) ≤ E) (p : Fin S) : Plx fu
   ((plx_ev hZ hE _ (by major_tac)).comp (hc.dl p)).mul ((hU _).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac))))
 
 omit hc hU in
-lemma plx_dSR {t : ℕ} (hE : base S d (14 + 10 * t) ≤ E) (p q : Fin S) : Plx fun v => dSR (d := d) (Zs v) t p q := by
-  have hP : ∀ k, Plx fun v => causalSoftmaxRow p (fun k' => scR (d := d) (Zs v) t p k') k := fun k =>
-    plx_softmax hZ ((base_mono (by omega)).trans hE) p k
-  have hD : ∀ k, Plx fun v => Zs v (idx (.dp t p k : Slot S d)) := fun k => plx_ev hZ hE _ (by major_tac)
-  simp only [dSR, causalSoftmaxBackRow_apply]
-  exact (hP q).mul ((hD q).sub (AdamMlp.Plx.sum _ fun j _ => (hD j).mul (hP j)))
+lemma plx_dSR {t : ℕ} (hE : base S d (14 + 10 * t) ≤ E) (p q : Fin S) : Plx fun v => dSR (d := d) (Zs v) t p q :=
+  AttnNet.plx_softmaxBack (sc := fun k v => scR (d := d) (Zs v) t p k)
+    (dp := fun k v => Zs v (idx (.dp t p k : Slot S d)))
+    (fun k => plx_ev (mj := 8 + 10 * t) hZ ((base_mono (by omega)).trans hE) (.sc t p k) (by major_tac))
+    (fun k => plx_ev hZ hE _ (by major_tac)) p q
 
 section Signals
 

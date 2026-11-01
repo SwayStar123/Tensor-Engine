@@ -225,7 +225,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      relu with a trained gain the shared gain g_t moves with every example's backward coordinate, so earlier same-step
      forward inputs move along every candidate coordinate; missing is a no-atom argument for h2*_(t,b) that avoids a
      fresh Cholesky coordinate (cf. the ξ_d-section argument above);
-   - Unify the three Adam program forks (`Programs/Adam`, `AdamBatch`, `NormAdam`: `Consistent` up to 79% identical; `zV`,
+   - Unify the Adam program forks onto `AdamNet` (task 44's generic IR, the target; none of the four forks is ported
+     yet: `Programs/Adam`, `AdamBatch`, `NormAdam`, `AttentionAdam`: `Consistent` up to 79% identical; `zV`,
      `PairHyp`, `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG
      by-cases) and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu
      work added `RowPW` / `IdealPW` / `Exist` to each;
@@ -339,12 +340,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, area `Blocks`, `docs/done.md`).
       Open:
-      1. T >= 2 steps with a trained stream / readout: needs rank stability of the training program (W_Q applied to a vector
-         nonlinear in the moments), or a hypercontractive L^p (p > 2) bound for (1/m) sum |(W delta)_i|^p with delta
-         W-measurable, or equicontinuity in the moments of the frozen-program averages. Also several layers, Adam, GQA / MQA
-         training, S -> infinity as a block program, a Lean nondegeneracy witness for the all-trained step, a trained witness on
-         the random stream; Parked 2026-10-22 after a gpt-6-astra round with no limit result; first missing
-         lemma: the finite-T block unrolling with its finite-pivot rank bound;
+      1. T >= 2 steps with a trained stream / readout: done under Adam (ε > 0) for the square regime (head_dim = d_ff = n,
+         H fixed; task 44, `docs/done.md`). Open: the block regime (fixed head_dim, heads ∝ n: rank stability of the
+         training program, or a hypercontractive L^p bound, or equicontinuity of the frozen-program averages; first missing
+         lemma: the finite-T block unrolling with its finite-pivot rank bound), SGD, GQA / MQA training, S -> infinity, a
+         trained witness on the random stream. Task 44 leftovers: the lower bound at a fixed lr (proved only below η₀);
+         W_Q / W_K at t >= 2 (expected O(η²): needs the lr derivative of the limit, `AdamNet.lr_deriv` (to be
+         written), and a dP_1 not constant across keys at a witness); G3 at practical widths (it binds only for
+         n ≳ (C/ε₀)² by a heuristic estimate: a finite-width rate); d_ff ≠ n; degree > 1 tests; a per-position (not summed) lower bound;
       2. MoE: T >= 2 steps, a trained stream / readout, Adam, sigmoid / unnormalised gates in training, a Lean witness for the
          trained statistics, top-k over a GROWING number of experts with a capacity fraction (the threshold is an empirical
          quantile: needs its convergence, then `block_master_stat_piecewise` applies), the exact selection frequency k/N

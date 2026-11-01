@@ -53,58 +53,60 @@ lemma cvp_zero_of_odd {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ :
   have := ge_of_tendsto' hlim hone
   exact absurd this (by simp)
 
-/-! ### The flip of one matrix -/
+/-! ### The flip of matrix blocks -/
 
-/-- The sign of matrix block w reversed. -/
-def flipW {M n : ℕ} (w : Fin M) (Ws : Idx M n → ℝ) : Idx M n → ℝ := fun c => if c.1 = w then - Ws c else Ws c
+section Flip
 
-lemma flipW_flipW {M n : ℕ} (w : Fin M) (Ws : Idx M n → ℝ) : flipW w (flipW w Ws) = Ws := by
+variable {M n : ℕ} (F : Fin M → Bool)
+
+/-- The arrays with the blocks w where F w negated. -/
+def flipArr (Ws : Idx M n → ℝ) : Idx M n → ℝ := fun c => if F c.1 then -Ws c else Ws c
+
+lemma flipArr_flipArr (Ws : Idx M n → ℝ) : flipArr F (flipArr F Ws) = Ws := by
   funext c
-  unfold flipW
-  by_cases hc : c.1 = w
-  · simp [hc]
-  · simp [hc]
+  unfold flipArr
+  split_ifs <;> simp
 
-lemma measurable_flipW {M n : ℕ} (w : Fin M) : Measurable (flipW (n := n) w) := by
+lemma measurable_flipArr : Measurable (flipArr (n := n) F) := by
   refine measurable_pi_iff.2 fun c => ?_
-  unfold flipW
-  by_cases hc : c.1 = w
-  · simp only [hc, if_true]
-    exact (measurable_pi_apply c).neg
-  · simp only [hc, if_false]
-    exact measurable_pi_apply c
+  unfold flipArr
+  split_ifs
+  · exact (measurable_pi_apply c).neg
+  · exact measurable_pi_apply c
 
 /-- The flip as a measurable equivalence. -/
-def flipE (M n : ℕ) (w : Fin M) : (Idx M n → ℝ) ≃ᵐ (Idx M n → ℝ) where
-  toFun := flipW w
-  invFun := flipW w
-  left_inv := fun Ws => flipW_flipW w Ws
-  right_inv := fun Ws => flipW_flipW w Ws
-  measurable_toFun := measurable_flipW w
-  measurable_invFun := measurable_flipW w
+def flipArrE (M n : ℕ) (F : Fin M → Bool) : (Idx M n → ℝ) ≃ᵐ (Idx M n → ℝ) where
+  toFun := flipArr F
+  invFun := flipArr F
+  left_inv := flipArr_flipArr F
+  right_inv := flipArr_flipArr F
+  measurable_toFun := measurable_flipArr F
+  measurable_invFun := measurable_flipArr F
 
-lemma flipE_apply {M n : ℕ} (w : Fin M) (Ws : Idx M n → ℝ) : flipE M n w Ws = flipW w Ws := rfl
-
-lemma flipE_measurePreserving (M n : ℕ) (w : Fin M) :
-    MeasurePreserving (flipE M n w) (matsLaw M n) (matsLaw M n) := by
+/-- The iid Gaussian law of the arrays is invariant under the flip. -/
+lemma flipArrE_mp : MeasurePreserving (flipArrE M n F) (matsLaw M n) (matsLaw M n) := by
   have hneg : MeasurePreserving (fun x : ℝ => -x) (gaussianReal 0 1) (gaussianReal 0 1) := by
     refine ⟨measurable_neg, ?_⟩
     rw [gaussianReal_map_neg]
     simp
-  have h := measurePreserving_pi (fun _ : Idx M n => gaussianReal 0 1) (fun _ : Idx M n => gaussianReal 0 1)
-    (f := fun c (x : ℝ) => if c.1 = w then -x else x) fun c => by
-      by_cases hc : c.1 = w
+  exact measurePreserving_pi (fun _ : Idx M n => gaussianReal 0 1) (fun _ : Idx M n => gaussianReal 0 1)
+    (f := fun c (x : ℝ) => if F c.1 then -x else x) fun c => by
+      by_cases hc : F c.1
       · simpa [hc] using hneg
-      · have e : (fun x : ℝ => if c.1 = w then -x else x) = id := by
-          funext x
-          simp [hc]
-        rw [e]
+      · simp only [hc, Bool.false_eq_true, ite_false]
         exact MeasurePreserving.id _
-  have e : (flipE M n w : (Idx M n → ℝ) → (Idx M n → ℝ)) = fun a c => if c.1 = w then -(a c) else a c := by
-    funext a c
-    rfl
-  rw [e]
-  exact h
+
+end Flip
+
+/-- The sign of matrix block w reversed. -/
+abbrev flipW {M n : ℕ} (w : Fin M) : (Idx M n → ℝ) → Idx M n → ℝ := flipArr fun m => decide (m = w)
+
+abbrev flipE (M n : ℕ) (w : Fin M) : (Idx M n → ℝ) ≃ᵐ (Idx M n → ℝ) := flipArrE M n fun m => decide (m = w)
+
+lemma flipE_apply {M n : ℕ} (w : Fin M) (Ws : Idx M n → ℝ) : flipE M n w Ws = flipW w Ws := rfl
+
+lemma flipE_measurePreserving (M n : ℕ) (w : Fin M) :
+    MeasurePreserving (flipE M n w) (matsLaw M n) (matsLaw M n) := flipArrE_mp _
 
 /-! ### The score moment of block 0 is odd under the flip of W_Q -/
 
@@ -121,11 +123,11 @@ def wQ (S d T : ℕ) : Fin (nMat (numbering S d T) 4) := ⟨0, by unfold nMat; o
 lemma flip_blk_other (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (m : Fin (nMat (numbering S d T) 4))
     (hm : m ≠ wQ S d T) : blk (flipW (wQ S d T) Ws) m = blk Ws m := by
   funext i j
-  simp [blk, flipW, hm]
+  simp [blk, flipW, flipArr, hm]
 
 lemma flip_blk_self (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (i j : Fin n) :
     blk (flipW (wQ S d T) Ws) (wQ S d T) i j = - blk Ws (wQ S d T) i j := by
-  simp [blk, flipW]
+  simp [blk, flipW, flipArr]
 
 /-- The G-var of an embedding column does not use W_Q. -/
 lemma g_emb (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (c : Fin d) (i : Fin n) :

@@ -24,7 +24,7 @@ namespace TensorEngine.Programs.Heads
 
 open Programs.AttnNet (Gx)
 
-open Programs.AttnNet (bs nMat nIns freshMat flipW flipE flipE_apply flipE_measurePreserving cvp_zero_of_odd)
+open Programs.AttnNet (bs nMat nIns freshMat flipW flipArr flipE flipE_apply flipE_measurePreserving cvp_zero_of_odd)
 
 variable {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
 
@@ -48,7 +48,7 @@ def wmat (H S d T : ℕ) (w : Fin (4 * H)) : Fin (nMat (numbering H S d T) (4 * 
 
 lemma blk_flipW {M n : ℕ} (tg : Fin M) (Ws : Idx M n → ℝ) (m : Fin M) (i j : Fin n) :
     blk (flipW tg Ws) m i j = if m = tg then - blk Ws m i j else blk Ws m i j := by
-  simp [blk, flipW]
+  simp [blk, flipW, flipArr]
 
 lemma fresh_ne_wmat (a : Tag H S d T) (w : Fin (4 * H)) :
     freshMat (numbering H S d T) (4 * H) ((numbering H S d T).idx a) ≠ wmat H S d T w := by

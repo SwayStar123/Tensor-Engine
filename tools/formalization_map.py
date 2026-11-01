@@ -225,6 +225,8 @@ RESEARCH_AREA_REASONS = {
     "Limits": "limit-theorem infrastructure, not a shipped rule",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
+    "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
+    "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
     "RuleCheck": "model metatheory counts only when its statement calls a model function",
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",

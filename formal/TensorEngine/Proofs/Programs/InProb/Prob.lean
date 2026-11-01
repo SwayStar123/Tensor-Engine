@@ -2,6 +2,7 @@
    `matsLaw M n`; bad sets measured by the outer measure, as in the master theorems): `ToZero` (→ 0 in
    probability), its algebra with `Stab.BddInProb` (bounded in probability), and the link with `Stab.MsToZero`. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
@@ -148,5 +149,58 @@ lemma le_of_toConst [∀ n, IsProbabilityMeasure (P n)] {X Y : RV M} {a b : ℝ}
       _ ≤ _ := measure_union_le _ _
   have := ge_of_tendsto hsum (Eventually.of_forall hone)
   simp at this
+
+/-- Variables that agree for n ≥ 1 have the same limit in probability. -/
+lemma toConst_congr {X X' : RV M} {c : ℝ} (h : ∀ n, 0 < n → ∀ Ws, X n Ws = X' n Ws)
+    (hX' : ToConst X' c) : ToConst X c := fun ε hε =>
+  (hX' ε hε).congr' (Filter.eventually_atTop.2 ⟨1, fun n hn => by
+    congr 1
+    ext Ws
+    simp only [Set.mem_ofPred_eq, h n hn Ws]⟩)
+
+/-- **A diagonal argument**: if Y k → c k in probability for every k, and Y (κ n) → c₀ in probability (at width n)
+    along every κ → ∞, then c k → c₀. -/
+lemma tendsto_of_diag {Y : ℕ → RV M} {c : ℕ → ℝ} {c₀ : ℝ} (hY : ∀ k, ToConst (Y k) (c k))
+    (hd : ∀ κ : ℕ → ℕ, Tendsto κ atTop atTop → ToConst (fun n Ws => Y (κ n) n Ws) c₀) :
+    Tendsto c atTop (𝓝 c₀) := by
+  rw [Metric.tendsto_atTop]
+  intro ε hε
+  have hε3 : 0 < ε / 3 := by positivity
+  have hhalf : (0 : ENNReal) < 1 / 2 := by simp
+  obtain ⟨N, hN, hNY⟩ := extraction_forall_of_eventually fun k =>
+    (hY k (ε / 3) hε3).eventually (gt_mem_nhds hhalf)
+  let κ : ℕ → ℕ := fun n => Nat.findGreatest (fun k => N k ≤ n) n
+  have hκN : ∀ k, κ (N k) = k := fun k => le_antisymm
+    (hN.le_iff_le.1 (Nat.findGreatest_spec (P := fun j => N j ≤ N k) (hN.id_le k) le_rfl))
+    (Nat.le_findGreatest (hN.id_le k) le_rfl)
+  have hκ : Tendsto κ atTop atTop := tendsto_atTop_atTop.2 fun K =>
+    ⟨N K, fun n hn => Nat.le_findGreatest ((hN.id_le K).trans hn) hn⟩
+  obtain ⟨K, hK⟩ := eventually_atTop.1
+    (((hd κ hκ (ε / 3) hε3).comp hN.tendsto_atTop).eventually (gt_mem_nhds hhalf))
+  refine ⟨K, fun k hk => ?_⟩
+  have h1 := hNY k
+  have h2 := hK k hk
+  simp only [Function.comp_apply, hκN] at h2
+  obtain ⟨Ws, hW⟩ : ∃ Ws, Ws ∉ {Ws | ε / 3 ≤ |Y k (N k) Ws - c k|} ∪ {Ws | ε / 3 ≤ |Y k (N k) Ws - c₀|} := by
+    by_contra hcon
+    push Not at hcon
+    have hU := (measure_union_le (μ := matsLaw M (N k)) _ _).trans_lt (ENNReal.add_lt_add h1 h2)
+    rw [Set.eq_univ_of_forall hcon, measure_univ, ENNReal.add_halves] at hU
+    exact lt_irrefl _ hU
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hW
+  rw [Real.dist_eq]
+  calc |c k - c₀| ≤ |c k - Y k (N k) Ws| + |Y k (N k) Ws - c₀| := abs_sub_le _ _ _
+    _ < ε / 3 + ε / 3 := by
+      rw [abs_sub_comm]
+      exact add_lt_add hW.1 hW.2
+    _ < ε := by linarith
+
+/-- **Continuity from sequences**: c is continuous at x₀ when the executed quantities X x converge in probability to
+    c x' along every sequence x n → x' (at width n). -/
+lemma continuousAt_of_seq {X : ℝ → RV M} {c : ℝ → ℝ} {x₀ : ℝ}
+    (h : ∀ (x : ℕ → ℝ) (x' : ℝ), Tendsto x atTop (𝓝 x') → ToConst (fun n Ws => X (x n) n Ws) (c x')) :
+    ContinuousAt c x₀ :=
+  tendsto_nhds_iff_seq_tendsto.2 fun x hx => tendsto_of_diag (Y := fun k => X (x k))
+    (fun k => h (fun _ => x k) (x k) tendsto_const_nhds) fun κ hκ => h (x ∘ κ) x₀ (hx.comp hκ)
 
 end TensorEngine.Programs.InProb

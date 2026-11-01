@@ -69,3 +69,5 @@ import TensorEngine.Axioms.Lipschitz
 import TensorEngine.Axioms.NoRank
 import TensorEngine.Axioms.ProgramsAS
 import TensorEngine.Axioms.Universality
+import TensorEngine.Axioms.AdamNet
+import TensorEngine.Axioms.TransformerAdam

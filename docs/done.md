@@ -1,4 +1,15 @@
 # Done
+- **Task 44: a pre-norm transformer under Adam: Θ(1) own updates for every group but W_Q / W_K
+  at small lr (2026-10-31; findings too).**
+  Generic IR for Adam-trained networks (`Proofs/AdamNet/`): executed run = GenX program (`Net.exec_eq`); limits of
+  moments, row averages and own updates with no pivot or rank hypothesis (`Net.mom_limit`, `avg_limit`, `own_limit`);
+  continuity in the lr scale (`Net.ownDir_cont`); a table-checked parity principle (`mStar_odd`). The L-layer, H-head
+  pre-norm transformer at the engine's Adam exponents is one instance (`Transformer/`; executed run = IR run,
+  `transformer_adam_executed`): G1 its TP limit exists for every L, H, T (`transformer_adam_limit`,
+  `_limit_program`); G2 below a non-constructive η₀(T) every group but W_Q / W_K (γ_A when H ≥ 1) has a positive own
+  update at every step 1..T at the witness (`transformer_adam_feature_learning`); G3 in the width limit at fixed
+  ε₀, W_Q / W_K get no step-1 update (`transformer_adam_qk_step1_law`; heuristically only for n ≳ (C/ε₀)²). Fixed L; the
+  Lean-to-shipped tie is a Python transcription.
 - **Task 40: NETSOR⊤+ moments without rank stability (2026-10-31; findings too).** For jointly PL φ, ψ every degree
   (every program vector) ⇔ bounded empirical moments (`netsor_moment_master_moments`); those follow from bounded Ż terms
   (`netsor_moment_master_zdot`) and hold under `RankStableOpp`, e.g. one orientation per matrix

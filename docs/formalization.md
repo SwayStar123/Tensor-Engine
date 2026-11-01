@@ -1207,6 +1207,29 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   - [x] `GrownDelta` for the normalized residual step (grown step times the unchanged stream/branch over the shared
     depth sum) and concat (parameter-independent, hence zero).
 
+## L4 — task 44 (2026-10-31): an L-layer pre-norm transformer under Adam (`claims/adam_net.py`, `transformer_adam.py`)
+Width-only limits (L, H, S, d, O, T fixed; head_dim = d_ff = n), Gaussian init, executed ops, shipped bias-corrected Adam
+(ε > 0, ε_norm > 0) at the engine's exponents (`tests/test_claims_transformer_adam.py` pins the table and ties the Lean
+gauge to `EngineOptimizer`; the Lean backward and gauge are checked there only through a Python transcription, not the
+Lean itself, which is noncomputable over ℝ).
+- [x] Generic IR (`Proofs/AdamNet/`): row expressions, matrix / vector parameters, executed run = GenX program
+  (`Net.exec_eq`); moments, degree-1 averages and own updates converge (`Net.mom_limit`, `avg_limit`, `own_limit`,
+  `vown_limit`); continuity in the lr scale (`Net.ownDir_cont`; `ownStar_div_tendsto`: own-update ms over η² tends to
+  the direction integral) and positivity at small lr (`exists_ownStar_pos_of_dir`); zero lr is static
+  (`momR_mStar_static`); step-1 alignment (`integral_ownVec_sq_pos`); parity (`mStar_odd`, `own_ms_zero`); step-0
+  support / independence (`reR0_indep`, a lemma: no claim).
+- [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
+  `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
+  `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a
+  hypothesis of the route (ε → 0 can fail), not a verified side; G2
+  `transformer_adam_feature_learning` (lower side for every group but W_Q / W_K, γ_A when H ≥ 1, at the witness:
+  orthonormal tokens, gelu / tanh, a loss with Lipschitz ℓ', ℓ'(0) ≠ 0 somewhere (squared, logistic, softmax CE); below a non-constructive η₀ depending
+  on T and the config);
+  G3 `transformer_adam_qk_step1_law` (a width limit at fixed ε₀: heuristically binds only for n ≳ (C/ε₀)², astronomical at the
+  default ε₀). All at fixed L: no depth exponent is verified.
+  - [ ] W_Q / W_K at t ≥ 2; a fixed lr; heads ∝ n; d_ff ≠ n; depth exponents
+    (task 45).
+
 ## L4 — round 6 (cloud wave 1, PR #2, 2026-10-03): depth α on both sides, the attention witness, limits with fixed-dimension fluctuations
 Lean: only propext / Classical.choice / Quot.sound, no sorry, no native_decide; claims regenerated. T3's and T4's items are in the sections they
 extend (L2 update response, Adam batch, Muon batch, Nondegeneracy).

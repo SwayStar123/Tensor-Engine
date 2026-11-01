@@ -21,6 +21,7 @@
 import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.Programs.InProb.Outer
 import TensorEngine.Proofs.Programs.InProb.Scalar
+import TensorEngine.Proofs.Programs.InProb.Trunc
 import TensorEngine.Proofs.Programs.NonSmooth.PB
 import TensorEngine.Proofs.Programs.NonSmooth.Tent
 import TensorEngine.Proofs.Programs.Outer.Basic
@@ -217,6 +218,21 @@ lemma avg_mul_close {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z
   InProb.avg_mul_close (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z r) (Y' := rowVal A' Z' r) hq hr
     (h.msBdd hqP) (h.msBdd hrP)
 
+/-- An outer average of close rows (the executed one) is close to its limit F(R'_i) at the second rows. -/
+theorem outer_close_vec {D : ℕ} {R : Fin D → RowFn} (hRP : ∀ d, P (R d)) (hR : ∀ d, RowClose A Z A' Z' (R d))
+    {Q : (Fin D → ℝ) → (Fin D → ℝ) → ℝ} (hQ : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT Q L B)
+    (hreg : ∃ B L, 0 ≤ L ∧ Outer.Regular Q B L) :
+    Close (fun n Ws i => (∑ j, Q (fun d => R d (A n Ws i) (Z n Ws i)) (fun d => R d (A n Ws j) (Z n Ws j))) / n)
+      (fun n Ws i => Outer.outerLim (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) Q
+        (fun d => R d (A' n Ws i) (Z' n Ws i))) := by
+  obtain ⟨L, B, hL, hB, hQ⟩ := hQ
+  obtain ⟨B', L', -, hreg⟩ := hreg
+  have h1 := close_outer (R := fun n Ws i d => R d (A n Ws i) (Z n Ws i))
+    (R' := fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) hL hB hQ hR fun d => h.msBdd (hRP d)
+  obtain ⟨hmeas, hmom⟩ := integrable_sq_of_pb (Φ := fun ξ d => R d (U ξ) (Zs ξ)) fun d => h.pb _ (hRP d)
+  exact h1.trans (Outer.outer_lln (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) hmeas.aemeasurable hmom
+    (fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) (fun f Lf hf ε hε => h.lln R hRP f hf ε hε) Q hreg)
+
 /-- An outer event, the executed average (1/n) Σ_j Q(R_i, R_j) and the frozen value its limit E Q(R_i, R*), is close
     once the row R it reads is. -/
 theorem outer_close {D : ℕ} {R : Fin D → RowFn} (hRP : ∀ d, P (R d)) (hR : ∀ d, RowClose A Z A' Z' (R d))
@@ -226,30 +242,67 @@ theorem outer_close {D : ℕ} {R : Fin D → RowFn} (hRP : ∀ d, P (R d)) (hR :
     (hI : ∀ n Ws i, Z' n Ws i e = Outer.outerLim (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) Q
       (fun d => R d (A' n Ws i) (Z' n Ws i))) :
     RowClose A Z A' Z' fun _ z => z e := by
-  obtain ⟨L, B, hL, hB, hQ⟩ := hQ
-  obtain ⟨B', L', -, hreg⟩ := hreg
-  have h1 := close_outer (R := fun n Ws i d => R d (A n Ws i) (Z n Ws i))
-    (R' := fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) hL hB hQ hR fun d => h.msBdd (hRP d)
-  obtain ⟨hmeas, hmom⟩ := integrable_sq_of_pb (Φ := fun ξ d => R d (U ξ) (Zs ξ)) fun d => h.pb _ (hRP d)
-  have h2 := Outer.outer_lln (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) hmeas.aemeasurable hmom
-    (fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) (fun f Lf hf ε hε => h.lln R hRP f hf ε hε) Q hreg
-  unfold RowClose
-  refine close_of_eq ?_ ?_ (h1.trans h2)
+  refine close_of_eq ?_ ?_ (h.outer_close_vec hRP hR hQ hreg)
   · funext n Ws i
     exact hE n Ws i
   · funext n Ws i
     exact hI n Ws i
+
+/-- **Degree-1 averages of vectors close to the second rows' row functionals converge to the limit.** -/
+theorem avg_transfer_of_close {D : ℕ} {q : Fin D → RowFn} (hq : ∀ d, P (q d))
+    {X : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin D → ℝ}
+    (hc : ∀ d, Close (fun n Ws i => X n Ws i d) (fun n Ws i => q d (A' n Ws i) (Z' n Ws i)))
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (fun n Ws => (∑ i, f (X n Ws i)) / n) (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K)) :=
+  avg_limit_transfer (fun n Ws i d => q d (A' n Ws i) (Z' n Ws i)) X (fun d => msToZero_comm.1 (hc d)) _
+    (h.lln q hq (fun v => ‖v‖ ^ 2) pseudoLipschitz_normSq) hf _ (h.lln q hq f hf)
 
 /-- **Degree-1 averages of close row functionals converge to the limit.** -/
 theorem avg_transfer {D : ℕ} {q : Fin D → RowFn} (hq : ∀ d, P (q d)) (hc : ∀ d, RowClose A Z A' Z' (q d))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
     ToConst (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
       (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K)) :=
-  avg_limit_transfer (fun n Ws i d => q d (A' n Ws i) (Z' n Ws i)) (fun n Ws i d => q d (A n Ws i) (Z n Ws i))
-    (fun d => msToZero_comm.1 (hc d)) _ (h.lln q hq (fun v => ‖v‖ ^ 2) pseudoLipschitz_normSq) hf _
-    (h.lln q hq f hf)
+  h.avg_transfer_of_close hq hc hf
+
+/-- **A bounded Lipschitz map of sums of products of close row functionals is close**, no boundedness of the factors
+    (the Adam map of a gradient Σ_p l_p r_p; the products of two unbounded close rows are not close in mean square,
+    `InProb.close_lip_bdd_mul`). -/
+theorem rowClose_lip_sum_mul {t N : ℕ} {q r : Fin t → Fin N → RowFn}
+    (hq : ∀ s p, RowClose A Z A' Z' (q s p)) (hr : ∀ s p, RowClose A Z A' Z' (r s p))
+    (hqP : ∀ s p, P (q s p)) (hrP : ∀ s p, P (r s p)) {g : (Fin t → ℝ) → ℝ} {B L : ℝ}
+    (hB : ∀ x, |g x| ≤ B) (hL : ∀ x y, |g x - g y| ≤ L * ‖x - y‖) :
+    RowClose A Z A' Z' fun u z => g fun s => ∑ p, q s p u z * r s p u z := by
+  let e : Fin t × Fin N ≃ Fin (t * N) := finProdFinEquiv
+  let g' : (Fin (t * N) → ℝ) → ℝ := fun x => g fun s => ∑ p, x (e (s, p))
+  have hL' : ∀ x y, |g' x - g' y| ≤ (|L| * N) * ‖x - y‖ := fun x y => by
+    refine (hL _ _).trans ?_
+    have hn : ‖(fun s => ∑ p, x (e (s, p))) - fun s => ∑ p, y (e (s, p))‖ ≤ N * ‖x - y‖ := by
+      refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun s => ?_
+      rw [Pi.sub_apply, ← sum_sub_distrib, Real.norm_eq_abs]
+      refine (abs_sum_le_sum_abs _ _).trans ?_
+      calc ∑ p, |x (e (s, p)) - y (e (s, p))| ≤ ∑ _p : Fin N, ‖x - y‖ :=
+            sum_le_sum fun p _ => by simpa using norm_le_pi_norm (x - y) (e (s, p))
+        _ = N * ‖x - y‖ := by simp
+    calc L * ‖(fun s => ∑ p, x (e (s, p))) - fun s => ∑ p, y (e (s, p))‖
+        ≤ |L| * (N * ‖x - y‖) := mul_le_mul (le_abs_self L) hn (norm_nonneg _) (abs_nonneg L)
+      _ = _ := by ring
+  have hc := close_lip_bdd_mul (g := g')
+    (X := fun c => rowVal A Z (q (e.symm c).1 (e.symm c).2)) (X' := fun c => rowVal A' Z' (q (e.symm c).1 (e.symm c).2))
+    (Y := fun c => rowVal A Z (r (e.symm c).1 (e.symm c).2)) (Y' := fun c => rowVal A' Z' (r (e.symm c).1 (e.symm c).2))
+    (fun c => hq _ _) (fun c => hr _ _) (fun c => h.msBdd (hqP _ _)) (fun c => h.msBdd (hrP _ _)) (fun x => hB _) hL'
+  refine close_of_eq ?_ ?_ hc
+  · funext n Ws i
+    simp only [rowVal, g', e, Equiv.symm_apply_apply]
+  · funext n Ws i
+    simp only [rowVal, g', e, Equiv.symm_apply_apply]
 
 end RowsLLN
+
+/-- The LLN for rows survives overwriting entry E of the events by a constant. -/
+lemma RowsLLN.update {K : ℕ} {U Zs : (Fin K → ℝ) → ℕ → ℝ} (h : RowsLLN GenPL A Z U Zs) (E : ℕ) (c : ℝ) :
+    RowsLLN GenPL A (fun n Ws i => Function.update (Z n Ws i) E c) U (fun ξ => Function.update (Zs ξ) E c) :=
+  ⟨fun q hq f _ _ hf => h.lln (fun d u z => q d u (Function.update z E c)) (fun d => (hq d).update E c) f hf,
+    fun q hq => h.pb (fun u z => q u (Function.update z E c)) (hq.update E c)⟩
 
 /-! ### The columns -/
 
