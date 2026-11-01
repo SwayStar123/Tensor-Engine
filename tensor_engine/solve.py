@@ -503,6 +503,7 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
 # upper-bound variables (each <= 1 by its own row): forward, trained, stream change, copy deviation, change and noise per
 # channel
 BOUND_KINDS = frozenset({"F", "T", "S", "Sprop", "V", *("D" + c for c in Channel), *("N" + c for c in Channel)})
+UNBOUNDED_KINDS = frozenset({"sigma", "mu", "alpha", "M"})     # parameter exponents, multipliers, exact minimums
 
 
 def _bound(v: Var) -> bool:
@@ -510,7 +511,7 @@ def _bound(v: Var) -> bool:
     (`_LPContext.minimum`, which has no upper bound of its own)."""
     if v.kind in BOUND_KINDS:
         return True
-    if v.kind in ("sigma", "mu", "alpha", "M"):
+    if v.kind in UNBOUNDED_KINDS:
         return False
     raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
@@ -538,9 +539,6 @@ def _implies(a: Affine, b: Affine) -> bool:
             return False
         gap[v] = left - c
     return _upper_bounded(((v, c) for v, c in gap.items() if c), const)
-
-
-UNBOUNDED_KINDS = frozenset({"sigma", "mu", "alpha", "M"})
 
 
 def _unbounded_part(expr: Affine) -> frozenset | None:
@@ -1397,14 +1395,13 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         token = _solve_certificates.set(emitted)
         try:
             solution = _lexicographic_solve(rows, variables, order, axis, pinned, values, constraint_set)
+        except BaseException:
+            if point is not None and values:
+                point[:] = values               # a failed solve's last values, as uncached
+            raise
         finally:
             _solve_certificates.reset(token)
-            if point is not None and values:
-                point[:] = values
-        memo[key] = (solution, values, emitted)
-        if certificates is not None:
-            certificates.extend(map(_fresh_certificate, emitted))
-        return dict(solution)
+        memo[key] = solution, values, emitted
     solution, values, emitted = memo[key]
     if point is not None and values:
         point[:] = values
@@ -1437,7 +1434,7 @@ def _row_forms(exprs: list[Affine], variables: list[Var], weights: dict[str, Fra
 
 
 def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
-    """A copy of a certificate as `_lexicographic_solve` makes it that shares no container with it."""
+    """A copy of a certificate as `_lexicographic_solve` makes it, sharing no container with it."""
     copy = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
                                    if isinstance(value := getattr(certificate, f.name), (list, dict))})
     copy.rows = [(dict(form), bound) for form, bound in certificate.rows]

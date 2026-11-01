@@ -92,8 +92,10 @@ def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
 
 
 def test_row_forms_are_shared_only_between_equal_variables_and_weights():
-    """`_row_forms` in `derive`'s memo equals its computation outside, per (variables, weights)."""
-    exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])] + [Affine(Mono.of(depth=1), ((A, F(1)),))]
+    """`_row_forms` in `derive`'s memo equals its computation outside, per (variables, weights) and for equal
+    expressions that are other objects."""
+    exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])]
+    exprs.append(Affine(Mono.of(depth=1), ((A, F(1)),)))
     cases = [([A, B, C], {"width": F(1)}), ([C, B, A], {"width": F(1)}), ([A, B, C], {"width": F(2)}),
              ([A, B, C], {"width": F(1), "depth": F(1)})]
     fresh = [solve._row_forms(exprs, variables, weights) for variables, weights in cases]
@@ -103,6 +105,8 @@ def test_row_forms_are_shared_only_between_equal_variables_and_weights():
     try:
         for _ in range(2):
             assert [solve._row_forms(exprs, variables, weights) for variables, weights in cases] == fresh
+        twins = [Affine(expr.const, expr.coeffs) for expr in exprs]
+        assert [solve._row_forms(twins, variables, weights) for variables, weights in cases] == fresh
     finally:
         solve._solve_memo.reset(token)
     assert len(memo) == len(cases)

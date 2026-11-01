@@ -217,8 +217,8 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
 
 
 def test_pruning_skips_only_pairs_whose_unbounded_parts_differ():
-    """`_pruned` calls `_implies` only between Affines whose `_unbounded_part`s agree (or one is None): every implication
-    holds between such a pair."""
+    """`_pruned` calls `_implies` only between Affines whose `_unbounded_part`s agree (or one is None): every
+    implication holds between such a pair."""
     import random
     from tensor_engine.exponents import mono_max
     from tensor_engine.solve import _implies, _unbounded_part
