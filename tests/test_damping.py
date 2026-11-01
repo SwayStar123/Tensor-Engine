@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SOAP, Chain, Elementwise, Graph,
+from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for)
 from tensor_engine.damping import Estimate, _built_deficit, damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
@@ -34,6 +34,22 @@ def test_retained_attention_gradient_damps_the_first_step_only(optimizer):
         assert (second.grad, second.built, second.deficit) == (Mono.of(width=-1), True, ONE)
         assert r.update(p, 1).value == r.derivation.params[p].mu - HALF
         assert r.update(p, 1).status == "exact"
+
+
+def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
+    """The reference is `Optimizer.step_gradient`: a normaliser makes W_r's init gradient (n^1/2) exceed its training
+    one (1); SGD's lr is sized by that peak, so W_r's and embed's delayed steps (a zero-init readout) fall n^1/2 short;
+    Shampoo's falling step (degree -1) is sized by the training gradient, so they are full."""
+    g = Graph()
+    vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
+    g.loss(g.linear(y, vocab, "unembed", zero_init=True))
+    for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
+        r = _report(g, optimizer)
+        assert (r.retained["W_r"], r.training["W_r"]) == (HALF, ONE)
+        for p in ("embed", "W_r"):
+            assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
 
 
 def test_an_undamped_normaliser_takes_the_full_step():
