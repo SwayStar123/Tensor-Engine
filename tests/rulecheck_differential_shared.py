@@ -2679,7 +2679,7 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
     witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_init_structure")
     assert key in witnesses
-    assert witnesses[key][0][-2].gradient_scale == "init"
+    assert witnesses[key][0][9].gradient_scale == "init"
     with pytest.raises(AssertionError, match="helper_init_structure"):
         _assert_attribute_encoding({key: witnesses[key]})
 
