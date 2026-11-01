@@ -102,7 +102,8 @@ theorem mse_minkowski {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s 
     Finset.aemeasurable_sum s fun a ha => ((hX a ha).sub_const _).const_mul _
   simp_rw [hsum]
   rw [lintegral_sq_eq μ hm]
-  have hb : eLpNorm (∑ a ∈ s, fun ω => w a * (X a ω - x a)) 2 μ ≤ ENNReal.ofReal (∑ a ∈ s, w a * Real.sqrt (M a / n)) := by
+  have hb : eLpNorm (∑ a ∈ s, fun ω => w a * (X a ω - x a)) 2 μ
+      ≤ ENNReal.ofReal (∑ a ∈ s, w a * Real.sqrt (M a / n)) := by
     refine (eLpNorm_sum_le (by norm_num)).trans ?_
     rw [ENNReal.ofReal_sum_of_nonneg fun a ha => mul_nonneg (hw a ha) (Real.sqrt_nonneg _)]
     refine Finset.sum_le_sum fun a ha => ?_
@@ -238,7 +239,8 @@ lemma sq_sqrt_sub_le {ι : Type*} (s : Finset ι) (X r w : ι → ℝ) (hw : ∀
     (X_a a.e. measurable, w, M ≥ 0). -/
 theorem rms_wsum {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ)
     (hX : ∀ a ∈ s, AEMeasurable (X a) μ) (r M w : ι → ℝ) (n : ℕ) (hw : ∀ a ∈ s, 0 ≤ w a)
-    (hM : ∀ a ∈ s, 0 ≤ M a) (h : ∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) :
+    (hM : ∀ a ∈ s, 0 ≤ M a)
+    (h : ∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) :
     ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (∑ a ∈ s, w a * X a ω ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2) ∂μ
       ≤ ENNReal.ofReal ((∑ a ∈ s, w a * M a) / n) := by
   calc _ ≤ ∫⁻ ω, ∑ a ∈ s, ENNReal.ofReal (w a) * ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ := by
@@ -248,11 +250,13 @@ theorem rms_wsum {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s : Fin
         exact Finset.sum_congr rfl fun a ha => ENNReal.ofReal_mul (hw a ha)
     _ = ∑ a ∈ s, ENNReal.ofReal (w a) * ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ := by
         rw [lintegral_finsetSum' _ fun a ha => (((hX a ha).sub_const _).pow_const 2).ennreal_ofReal.const_mul _]
-        exact Finset.sum_congr rfl fun a ha => lintegral_const_mul'' _ (((hX a ha).sub_const _).pow_const 2).ennreal_ofReal
+        exact Finset.sum_congr rfl fun a ha =>
+          lintegral_const_mul'' _ (((hX a ha).sub_const _).pow_const 2).ennreal_ofReal
     _ ≤ ∑ a ∈ s, ENNReal.ofReal (w a) * ENNReal.ofReal (M a / n) :=
         Finset.sum_le_sum fun a ha => mul_le_mul_right (h a ha) _
     _ = _ := by
-        rw [Finset.sum_div, ENNReal.ofReal_sum_of_nonneg fun a ha => div_nonneg (mul_nonneg (hw a ha) (hM a ha)) n.cast_nonneg]
+        rw [Finset.sum_div, ENNReal.ofReal_sum_of_nonneg fun a ha =>
+          div_nonneg (mul_nonneg (hw a ha) (hM a ha)) n.cast_nonneg]
         exact Finset.sum_congr rfl fun a ha => by
           rw [mul_div_assoc, ENNReal.ofReal_mul (hw a ha)]
 

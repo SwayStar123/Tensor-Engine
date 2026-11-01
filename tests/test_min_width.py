@@ -18,7 +18,8 @@ from tensor_engine import ADAM, SGD, derive_for, min_width, parameterize
 from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_LIPSCHITZ
-from tensor_engine.claims.rates import (MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS, RESIDUAL_INIT_RATE, RateConstants)
+from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS, RESIDUAL_INIT_RATE,
+                                        RMS_WINDOW, RateConstants)
 from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.graph import Graph
@@ -109,6 +110,13 @@ def homogeneous_constants(model, name, q):
     return bound
 
 
+def first_layer_constants(q):
+    """The first-layer claim's M (constant in n) at the first layer's limit q_0."""
+    def bound(n):
+        return FIRST_LAYER_RATE.evaluate(kernel=q[0]).ms[0][1]
+    return bound
+
+
 def reachable(bound, q, n, factor, delta):
     return bound(n) <= Fraction(delta) * n * (Fraction(q) * (1 - Fraction(factor) ** -2)) ** 2
 
@@ -128,10 +136,10 @@ def least_width(bound, q, factor, delta):
 @pytest.mark.parametrize("factor, delta", SETTINGS)
 def test_width_is_the_least_the_claim_certifies(act, factor, delta):
     """Depth 3 (sigmoid has phi(0) != 0): each chain claim's least width from its own evaluator at the exact q (the margin
-    on q is safe). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim for relu,
-    and at the first layer, where the bound does not involve phi), it satisfies the inequality of the claim that gave
-    it, every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A layer
-    the residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own test."""
+    on q is safe). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim for relu;
+    at the first layer the phi-free first-layer claim alone), it satisfies the inequality of the claim that gave it,
+    every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A layer the
+    residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own test."""
     model = model_of(mlp(depth=3, act=act))
     rms = model.predicted_rms(1)
     result = min_width.min_widths(model, factor, delta)
@@ -139,8 +147,9 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
     q = [rms[p][0] ** 2 for p in names]
     for k, name in enumerate(names):
         cert = result[name]["init"]
-        bounds = {MLP_INIT_RATE.name: lean_constants(model, name, act, q)}
-        if act == "relu" or k == 0:
+        bounds = {FIRST_LAYER_RATE.name: first_layer_constants(q)} if k == 0 else {
+            MLP_INIT_RATE.name: lean_constants(model, name, act, q)}
+        if act == "relu" and k > 0:
             bounds[MLP_INIT_RATE_HOMOGENEOUS.name] = homogeneous_constants(model, name, q)
         least = {claim: least_width(bound, q[k], factor, delta) for claim, bound in bounds.items()}
         claim = cert.claim.split(" + ")[0]
@@ -157,14 +166,14 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
         assert n <= min(least.values()) * (1 + 1e-6) + 1, (name, n, least)
 
 
-def test_homogeneous_chain_is_narrower_and_the_witness_needs_no_nonlinearity():
+def test_homogeneous_chain_is_narrower_and_the_first_layer_is_phi_free():
     """relu: the homogeneous claim beats the generic constant at every later layer (growth linear, not geometric in
-    depth), and the first layer, whose bound does not involve phi, takes it for any activation (relu witnesses); a tanh
-    chain's later layers keep the generic constant."""
+    depth); the first layer, whose bound does not involve phi, is certified by the first-layer claim for any activation;
+    a tanh chain's later layers keep the generic constant."""
     for act, later in (("relu", MLP_INIT_RATE_HOMOGENEOUS.name), ("tanh", MLP_INIT_RATE.name)):
         model = model_of(mlp(depth=4, act=act))
         result = min_width.min_widths(model, 2.0, 0.25)
-        assert result["W_in"]["init"].claim.startswith(MLP_INIT_RATE_HOMOGENEOUS.name)
+        assert result["W_in"]["init"].claim.startswith(FIRST_LAYER_RATE.name)
         assert result["W_h2"]["init"].claim.startswith(later) and result["W_h3"]["init"].claim.startswith(later)
     model = model_of(mlp(depth=4, act="relu"))
     rms = model.predicted_rms(1)
@@ -179,23 +188,29 @@ def test_homogeneous_chain_is_narrower_and_the_witness_needs_no_nonlinearity():
 
 @pytest.fixture
 def generic_only(monkeypatch):
-    """Isolate the window step the certificates share: a chain certified by `MLP_INIT_RATE` alone."""
-    monkeypatch.setattr(min_width._Chain, "certificates", lambda self: [min_width._Certificate(
-        MLP_INIT_RATE, min_width._generic_ms)])
+    """Isolate the window step the certificates share: every chain certified by `MLP_INIT_RATE` alone."""
+    analyse = min_width._analyse
+
+    def generic(*args):
+        chain = analyse(*args)
+        return chain if isinstance(chain, Undetermined) else dataclasses.replace(
+            chain, certificates=(min_width._Certificate(MLP_INIT_RATE, min_width._generic_ms),))
+    monkeypatch.setattr(min_width, "_analyse", generic)
 
 
 def test_threshold_is_valid_around_the_reported_window(monkeypatch, generic_only):
-    """The window is centred on the prediction q but the limit lies in [q (1 - m), q (1 + m)]: `mse_window_interval` is
-    applied at F'^2 = F^2 q_low / q (its window then lies inside the reported one for every limit in the interval), so the
-    first layer's width is 4 q_high^2 / (delta t^2) with t = q_low (1 - F'^-2) = q_low - q / F^2, more than the centred
-    q (1 - F^-2) gives (and F near 1 with a large m leaves no room)."""
+    """The window is centred on the prediction q but the limit lies in the enclosure of its kernel recursion, q_0 in
+    [q (1 - m)², q (1 + m)²] at the first layer (sigma widened by m): `mse_window_interval` is applied at F'^2 = F^2
+    q_low / q (its window then lies inside the reported one for every limit in the interval), so the first layer's width
+    is 4 q_high^2 / (delta t^2) with t = q_low (1 - F'^-2) = q_low - q / F^2, more than the centred q (1 - F^-2) gives
+    (and F near 1 with a large m leaves no room)."""
     model = model_of(mlp(depth=2, act="tanh"))
     factor, delta, m = 2.0, 0.25, Fraction(1, 20)
     monkeypatch.setattr(min_width, "MARGIN", m)
     cert = min_width.min_widths(model, factor, delta)["W_in"]["init"]
     q = Fraction(cert.scale) ** 2
-    t = q * (1 - m) - q / 4
-    expected = math.ceil(4 * (q * (1 + m)) ** 2 / (Fraction(delta) * t ** 2))
+    t = q * (1 - m) ** 2 - q / 4
+    expected = math.ceil(4 * (q * (1 + m) ** 2) ** 2 / (Fraction(delta) * t ** 2))
     assert expected <= cert.width <= expected + 1
     assert cert.width > math.ceil(4 / (delta * (1 - factor ** -2) ** 2)) * 1.1
     assert isinstance(min_width.min_widths(model, 1.02, delta)["W_in"]["init"], Undetermined)
@@ -212,10 +227,10 @@ def scaled_evaluator(claim, k):
 
 
 def test_width_reads_its_claim(monkeypatch):
-    """Each certificate reads its claim: scaling the generic evaluator by k scales the first layer's width to the
-    formula's (q cancels: M = 4 k q²) and moves the deeper ones, a changed Lipschitz constant of the activation changes the
-    deeper widths; the homogeneous claim and the residual claim's evaluators likewise move the widths they give. Nothing is
-    copied from the claims."""
+    """Each certificate reads its claim: scaling the generic evaluator by k moves the deeper widths (the first layer is
+    the first-layer claim's), a changed Lipschitz constant of the activation changes the deeper widths; the homogeneous,
+    the first-layer (to the formula's width: q cancels, M = 2 k q²) and the residual claim's evaluators likewise move the
+    widths they give. Nothing is copied from the claims."""
     from tensor_engine import claims
     model = model_of(mlp(depth=3, act="tanh"))
     factor, delta, k = 2.0, 0.25, Fraction(100)
@@ -224,14 +239,14 @@ def test_width_reads_its_claim(monkeypatch):
     patch_claim(monkeypatch, rates, "MLP_INIT_RATE", scaled_evaluator(MLP_INIT_RATE, k))
     after = min_width.min_widths(model, factor, delta)
     assert after["W_h2"]["init"].width > before["W_h2"]["init"].width
-    assert after["W_in"]["init"] == before["W_in"]["init"]                       # the homogeneous claim wins there
+    assert after["W_in"]["init"] == before["W_in"]["init"]                       # the first-layer claim has it
     monkeypatch.undo()
 
     constants = tuple((fn, Fraction(2) if fn == "tanh" else v) for fn, v in ACT_LIPSCHITZ.constants)
     patch_claim(monkeypatch, elementwise, "ACT_LIPSCHITZ", dataclasses.replace(ACT_LIPSCHITZ, constants=constants))
     steeper = min_width.min_widths(model, factor, delta)
     assert steeper["W_h2"]["init"].width > before["W_h2"]["init"].width
-    assert steeper["W_in"]["init"].width == before["W_in"]["init"].width
+    assert steeper["W_in"]["init"].width == before["W_in"]["init"].width        # phi-free
     monkeypatch.undo()
 
     relu = model_of(mlp(depth=3, act="relu"))
@@ -239,9 +254,14 @@ def test_width_reads_its_claim(monkeypatch):
     assert before["W_in"]["init"].width == math.ceil(2 / (delta * (1 - factor ** -2) ** 2))              # M = 2 q²
     patch_claim(monkeypatch, rates, "MLP_INIT_RATE_HOMOGENEOUS", scaled_evaluator(MLP_INIT_RATE_HOMOGENEOUS, k))
     after = min_width.min_widths(relu, factor, delta)
-    assert after["W_in"]["init"].claim.startswith(MLP_INIT_RATE.name)               # 100 x 15 > 29: the generic claim wins
-    assert after["W_in"]["init"].width == math.ceil(4 / (delta * (1 - factor ** -2) ** 2))
+    assert after["W_in"]["init"] == before["W_in"]["init"]
     assert after["W_h2"]["init"].width > before["W_h2"]["init"].width
+    monkeypatch.undo()
+    patch_claim(monkeypatch, rates, "FIRST_LAYER_RATE", scaled_evaluator(FIRST_LAYER_RATE, k))
+    after = min_width.min_widths(relu, factor, delta)
+    assert after["W_in"]["init"].claim.startswith(FIRST_LAYER_RATE.name)
+    assert after["W_in"]["init"].width == math.ceil(200 / (delta * (1 - factor ** -2) ** 2))              # M = 200 q²
+    assert after["W_h2"]["init"] == before["W_h2"]["init"]
     monkeypatch.undo()
 
     deep = residual_model(3, "tanh")
@@ -882,9 +902,9 @@ def test_engine_path_mean_square_bound_smoke(act):
         for name in ("W_h2", "W_h3"):
             tensor = model.graph.tensors[name]
             chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
-            q = float(chain.limit())
+            q = float(chain.predicted())
             mse = np.mean([(float(run[name][0].pow(2).mean()) - q) ** 2 for run in runs])
-            for certificate in chain.certificates():
+            for certificate in chain.certificates:
                 bound = float(chain.bound(certificate, n))
                 assert mse <= bound / n, (act, name, n, certificate.claim.name, mse, bound / n)
 
@@ -919,7 +939,7 @@ def test_reported_width_holds_on_the_executed_residual_mlp(act, name, factor, de
     the output's RMS leaving [scale / F, scale F] is consistent with <= delta (one-sided binomial; the bound is
     sufficient, so this rejects a width too small, not one too large). The embedding is a lookup, so its RMS is the draw's."""
     cert = min_width.min_widths(residual_model(3, act), factor, delta)[name]["init"]
-    assert cert.claim.startswith(RESIDUAL_INIT_RATE.name) or act == "relu"
+    assert cert.claim == f"{RESIDUAL_INIT_RATE.name} + {RMS_WINDOW.name}"
     for width in (cert.width, 2 * cert.width):
         fails = rms_failures(name, 3, act, width, 100, cert.scale, factor)
         assert not_rejected(fails, 100, delta), (act, name, width, fails)

@@ -1,31 +1,12 @@
-"""The width from which an init-scale prediction holds, from a proved finite-width rate.
+"""The width from which an init-scale prediction holds, from proved finite-width rates.
 
-`min_widths` certifies, for every parameter, that the RMS of its op output at init is within a factor F of
-`GraphModel.predicted_rms` with probability at least 1 - delta, for every width n >= `MinWidth.width`; or says why it
-cannot (`sde.Undetermined`). A parameter of a repeated block is certified at every layer (the program is unrolled,
-`netsor.program`; a matrix tied across depth is outside). The certificates, each read through its claim's evaluator, so
-the number is what the generated Lean statement states, and the least width among those whose hypotheses the program
-meets is reported (`MinWidth.claim` names it):
-
-* plain chains, input -> W -> (phi -> W)*: `claims.MLP_INIT_RATE` (any Lipschitz phi), and for a phi that declares
-  `Activation.homogeneity_claim` (relu) `claims.MLP_INIT_RATE_HOMOGENEOUS`, whose exact gain gives growth linear in depth.
-  Mean-square rates, turned into the window probability by `claims.MSE_WINDOW_INTERVAL` (Chebyshev around the
-  prediction, the limit anywhere in its enclosure) and combined over positions by `claims.MSE_WINDOW` (Minkowski);
-* the residual MLP of `claims.RESIDUAL_INIT_RATE` (an embedding, then blocks g^k = W_k act(g^0 + c sum_j g^j) with one
-  act, sigma and c; the add / scale / residual ops are `netsor.Combine` instructions): RMS-scale rates with the
-  constants of `claims.USED_ONCE_INIT_RATE`, the embedding by `claims.EMBED_LAW`, the limits by `claims.GAUSS_ITER_WSUM`,
-  the window by `claims.RMS_WINDOW`. A used-once program of any other shape has no theorem tying the executed forward to
-  the abstract program (`used_once_init_rate` is stated for `Limits.gvars`) and is undetermined.
-
-The hypotheses are the class matchers `_analyse` and `_used_once`: Gaussian-init matrices with one nonlinearity of a
-proved Lipschitz constant in between, read off the graph by each primitive's `netsor`. The a.e. measurability the
-windows need holds because the executed statistic is a continuous function of the Gaussian weights. Training
+`min_widths` certifies, per parameter, that the RMS of its op output at init is within a factor F of
+`GraphModel.predicted_rms` with probability >= 1 - delta for every width n >= `MinWidth.width`, or says why it cannot
+(`sde.Undetermined`). The program upstream is read off the graph by each primitive's `netsor` (`netsor.program`): a
+plain chain (`mlp_init_rate`, `mlp_init_rate_homogeneous`, `first_layer_rate`) or the residual MLP
+(`residual_init_rate`), each read through its claim's evaluator and the windows. The bounds are sufficient, not tight;
+they and the comparisons are exact rational arithmetic, the float inputs widened by a stated margin. Training
 coefficients have no rate theorem.
-
-The constants are loose (Chebyshev, plus the claims' slack), so a width is sufficient, not tight (relu chain layers 0-3:
-15, 52, 89, 127; the generic constant: 29, 1398, 6898, 28787; F = 2, delta = 1/4). The bounds and the comparisons are
-exact rational arithmetic (a width beyond float range is returned as the integer it is); the float inputs (sigma,
-the predicted limits, the quadrature values) are widened by a stated relative margin first.
 """
 from __future__ import annotations
 
@@ -36,10 +17,11 @@ from fractions import Fraction
 from typing import Mapping, NamedTuple, Sequence
 
 from .activations import ACTIVATIONS
-from .claims import (EMBED_LAW, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS, MLP_TRAINING_STEP_RATE,
-                     MSE_WINDOW, MSE_WINDOW_INTERVAL, RESIDUAL_INIT_RATE, RMS_WINDOW, USED_ONCE_INIT_RATE)
+from .claims import (EMBED_LAW, FIRST_LAYER_RATE, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
+                     MLP_TRAINING_STEP_RATE, MSE_WINDOW, MSE_WINDOW_INTERVAL, RESIDUAL_INIT_RATE, RMS_WINDOW,
+                     USED_ONCE_INIT_RATE)
 from .claims.coefficient_certificates import claim_enclosure, theta, upper_sqrt
-from .constants import act_fourth, act_rms
+from .constants import act_moment, act_rms
 from .exponents import ONE
 from .netsor import Combine, Identity, MatMul, Nonlin, Outside, Step, instructions, program
 from .param_geometry import is_lookup_input
@@ -54,6 +36,7 @@ LR_REASON = ("lr: its effect is the change of the op output over the steps of tr
              "SGD step of a one-hidden-layer network with a scalar loss)")
 STATE_REASON = "{field}: acts through the optimizer's state over many steps; no finite-width rate theorem covers it"
 MARGIN = Fraction(1, 10 ** 9)            # relative widening of sigma, of every q_l and of every quadrature value
+Z4 = Fraction(13161, 10 ** 4)            # an upper bound of 3^(1/4) = (E Z⁴)^(1/4)
 MIN_KERNEL = 1e-100                      # a smaller non-zero q_l may be float underflow, not a value
 MAX_WIDTH_BITS = 1024                    # no width search beyond 2^MAX_WIDTH_BITS
 
@@ -61,9 +44,10 @@ MAX_WIDTH_BITS = 1024                    # no width search beyond 2^MAX_WIDTH_BI
 @dataclass(frozen=True)
 class MinWidth:
     """P(RMS of ``tensor`` outside [scale / factor, scale * factor]) <= delta for every ``width`` >= `width` (the
-    number of coordinates of ``dim``, the tensor's width dims), at ``layer`` of its block (the worst layer). `width` is
-    certified, not necessarily the least: a chain's search can miss the least by rounding, and every larger width is
-    covered because the proved constant M(n) is antitone."""
+    number of coordinates of ``dim``, the tensor's width dims). `width` is certified, not necessarily the least: a
+    chain's search can miss the least by rounding, and every larger width is covered because the proved constant M(n)
+    is antitone. A parameter of a repeated block has the largest width over its layers; every other field, ``layer``
+    included, is that layer's."""
     tensor: str
     dim: str
     scale: float                        # the RMS the parameter's init predicts (`predicted_rms`); 0 if exactly zero
@@ -157,7 +141,7 @@ def _at_layer(model, table, op, layer, factor, delta, stated, predict) -> MinWid
     steps = program(model, op.output, table, layer)           # a zero-init bias passes its input through (Identity)
     if isinstance(steps, Outside):
         return Undetermined(steps.reason)
-    certificates = [_analyse(model, steps, op.output, stated, predict, layer or 0),
+    certificates = [_analyse(model, steps, op.output, stated, predict),
                     _used_once(model, steps, op.output, stated, predict, layer or 0)]
     widths = [c.width(factor, delta) for c in certificates if not isinstance(c, Undetermined)]
     found = [w for w in widths if isinstance(w, MinWidth)]
@@ -179,9 +163,41 @@ def _spread(x: float) -> Interval:
     return q * (1 - MARGIN), q * (1 + MARGIN)
 
 
-def _hull(values: Sequence[float]) -> Interval:
-    """The interval of relative margin `MARGIN` around the smallest and the largest of ``values``."""
-    return Fraction(min(values)) * (1 - MARGIN), Fraction(max(values)) * (1 + MARGIN)
+def _moment(phi: Nonlin, p: int, q: Interval) -> Interval:
+    """An enclosure of E phi(√Q Z)^p, Z ~ N(0, 1), for every variance Q in ``q`` (p = 2 or 4): the quadrature value at
+    a float m inside the roots [r1, r2] of ``q``, widened by `MARGIN`, plus a radius. With d = max(r2 - m, m - r1) and L
+    the Lipschitz constant the claim proves, |phi(rZ)^p - phi(mZ)^p| <= p L d |Z| W^(p-1), W = |phi(mZ)| + L d |Z| >=
+    |phi(rZ)|, for every r in [r1, r2]; E |Z| W^(p-1) is at most sqrt(E phi(mZ)²) + L d (p = 2: Cauchy-Schwarz, Minkowski)
+    or 3^(1/4) (E phi(mZ)⁴)^(1/4) + ... (p = 4: Hölder), so nothing is assumed of the monotonicity of the moment in r."""
+    r1, r2 = claim_enclosure(("sqrt", theta("x"), None), {"x": q})
+    mid = float((r1 + r2) / 2)
+    m = Fraction(mid)
+    d = max(r2 - m, m - r1)
+    value = act_rms(phi.fn, mid) ** 2 if p == 2 else act_moment(phi.fn, p, mid)
+    low, high = _spread(value)
+    slack = phi.lipschitz * d
+    reach = upper_sqrt(high) + slack if p == 2 else Z4 * (upper_sqrt(upper_sqrt(high)) + Z4 * slack) ** 3
+    radius = p * slack * reach
+    return max(low - radius, Fraction(0)), high + radius
+
+
+def _homogeneous_moments(phi: Nonlin) -> tuple[Interval, Interval]:
+    """(G(1), E phi(Z)⁴) of ``phi``."""
+    one = (Fraction(1), Fraction(1))
+    return _moment(phi, 2, one), _moment(phi, 4, one)
+
+
+def _embed_scale(matrix: MatMul, x) -> float:
+    """sqrt(q_0 / ms(x)) of a matrix on the graph input ``x``: std sqrt(fan_in) (`EMBED_LAW`: s0 = this times √ms(x)),
+    a lookup column's std."""
+    return matrix.std * (1.0 if is_lookup_input(x) else math.sqrt(matrix.fan_in))
+
+
+def _exact_zero(tensor, dim, claim, predicted: float, factor, delta) -> MinWidth | Undetermined:
+    """The limit is exactly 0: width 1 if the engine predicts 0 as well."""
+    if predicted != 0:
+        return Undetermined(f"{tensor!r}: the limit is exactly 0 but the engine predicts {predicted:g}")
+    return MinWidth(tensor, dim, 0.0, factor, delta, 1, f"{claim} (limit 0: the output is 0)", ())
 
 
 def _predictor(model):
@@ -239,7 +255,7 @@ def _grows(model, steps, matrices, dims) -> str | None:
     return None
 
 
-# ---- plain chains: mlp_init_rate, mlp_init_rate_homogeneous ----------------------------------------------------------
+# ---- plain chains: mlp_init_rate, mlp_init_rate_homogeneous, first_layer_rate ----------------------------------------
 class _Certificate(NamedTuple):
     claim: object
     ms: object          # (chain, kernel, n) -> an upper bound of M(n) at the last layer
@@ -261,51 +277,60 @@ def _homogeneous_ms(chain, kernel, n) -> Fraction:
                                               depth=len(kernel)).ms[-1][1]
 
 
+def _first_layer_ms(chain, kernel, n) -> Fraction:
+    return FIRST_LAYER_RATE.evaluate(kernel=kernel[0]).ms[0][1]
+
+
+class _Position(NamedTuple):
+    weight: Fraction
+    kernel: Kernel          # enclosures of the limit q_l of each matrix's output: the claims' `Limits.kernel` recursion
+    predicted: float        # the engine's predicted mean square of the output
+
+
 @dataclass(frozen=True)
 class _Chain:
-    """A chain inside the claims' class: what `MLP_INIT_RATE` (and, with ``gain`` and ``fourth`` of a homogeneous phi,
-    `MLP_INIT_RATE_HOMOGENEOUS`) is evaluated at."""
+    """A chain inside the claims' class: what `MLP_INIT_RATE` (with ``gain`` and ``fourth`` of a homogeneous phi,
+    `MLP_INIT_RATE_HOMOGENEOUS`; with no nonlinearity, `FIRST_LAYER_RATE`) is evaluated at."""
     tensor: str
     dim: str
-    kernels: list[tuple[Fraction, Kernel]]       # (weight, kernel) per distinct input mean square
+    positions: list[_Position]                   # one per distinct input mean square
     sigma: Interval
     lipschitz: Fraction
-    phi0: float
+    phi0: Interval                               # |phi(0)|
     gain: Interval | None                        # G(1) = E phi(Z)² and E phi(Z)⁴ of a homogeneous phi
     fourth: Interval | None
+    certificates: tuple[_Certificate, ...]
     approximations: tuple[str, ...]
 
-    def interval(self) -> Interval:
-        """The output's mean square, averaged over the positions: the last layer's (lo, hi)."""
-        return sum(w * k[-1][0] for w, k in self.kernels), sum(w * k[-1][1] for w, k in self.kernels)
+    def limit(self) -> Interval:
+        """The enclosure of the limit of the output's mean square, averaged over the positions."""
+        return (sum(p.weight * p.kernel[-1][0] for p in self.positions),
+                sum(p.weight * p.kernel[-1][1] for p in self.positions))
 
-    def limit(self) -> Fraction:
-        """The predicted mean square of the output: the middle of its interval."""
-        low, high = self.interval()
-        return (low + high) / 2
-
-    def certificates(self) -> list[_Certificate]:
-        return [_Certificate(MLP_INIT_RATE, _generic_ms)] + (
-            [] if self.gain is None else [_Certificate(MLP_INIT_RATE_HOMOGENEOUS, _homogeneous_ms)])
+    def predicted(self) -> Fraction:
+        """The engine's predicted mean square of the output, averaged over the positions: the value reported."""
+        return sum(p.weight * Fraction(p.predicted) for p in self.positions)
 
     def bound(self, certificate: _Certificate, n: int) -> Fraction:
         """An upper bound of M(n): E(X - q)² <= M(n) / n, composing the positions by `MSE_WINDOW`'s Minkowski part."""
-        total = sum(w * upper_sqrt(certificate.ms(self, k, n)) for w, k in self.kernels)
+        total = sum(p.weight * upper_sqrt(certificate.ms(self, p.kernel, n)) for p in self.positions)
         return total ** 2
 
     def width(self, factor: float, delta: float) -> MinWidth | Undetermined:
-        found = [self._width(c, factor, delta) for c in self.certificates()]
+        found = [self._width(c, factor, delta) for c in self.certificates]
         widths = [w for w in found if isinstance(w, MinWidth)]
         return min(widths, key=lambda w: w.width) if widths else found[0]
 
     def _width(self, certificate: _Certificate, factor: float, delta: float) -> MinWidth | Undetermined:
-        q = self.limit()
-        q_low, q_high = self.interval()
-        if q == 0:
-            return MinWidth(self.tensor, self.dim, 0.0, factor, delta, 1,
-                            f"{certificate.claim.name} (q = 0: the output is 0)", ())
-        # `MSE_WINDOW_INTERVAL`: the limit lies anywhere in [q_low, q_high], the reported value is q; with F'² = F² min(q_low
-        # / q, q / q_high) > 1 the failure probability is <= M / (n (q_low (1 - F'^-2))²).
+        q = self.predicted()
+        limit_low, limit_high = self.limit()
+        if limit_high == 0:
+            return _exact_zero(self.tensor, self.dim, certificate.claim.name, float(q), factor, delta)
+        if q <= 0 or limit_low <= 0:
+            return Undetermined("the limit's enclosure or the engine's prediction reaches 0 where the other does not")
+        # `MSE_WINDOW_INTERVAL`: the limit lies in [q_low, q_high] (the hull holds the reported q too); with F'² = F²
+        # min(q_low / q, q / q_high) > 1 the failure probability is <= M / (n (q_low (1 - F'^-2))²).
+        q_low, q_high = min(limit_low, q), max(limit_high, q)
         window = Fraction(factor) ** 2 * min(q_low / q, q / q_high)
         t = q_low * (1 - 1 / window) if window > 1 else Fraction(0)
         if t <= 0:
@@ -317,6 +342,16 @@ class _Chain:
         names = (certificate.claim.name, MSE_WINDOW.name, MSE_WINDOW_INTERVAL.name)
         return MinWidth(self.tensor, self.dim, math.sqrt(float(q)), factor, delta, width, " + ".join(names),
                         self.approximations)
+
+
+def _certificates(first_layer: bool, homogeneous: bool) -> tuple[_Certificate, ...]:
+    """The claims whose hypotheses the chain meets: for the first layer alone, whatever phi, `FIRST_LAYER_RATE` (its
+    constant is sharper than the generic one); else `MLP_INIT_RATE`, and `MLP_INIT_RATE_HOMOGENEOUS` for a homogeneous
+    phi."""
+    if first_layer:
+        return (_Certificate(FIRST_LAYER_RATE, _first_layer_ms),)
+    return (_Certificate(MLP_INIT_RATE, _generic_ms),) + (
+        (_Certificate(MLP_INIT_RATE_HOMOGENEOUS, _homogeneous_ms),) if homogeneous else ())
 
 
 def _alternation(steps: list[Step]) -> tuple[list[tuple[Step, MatMul]], list[tuple[Step, Nonlin]]] | Undetermined:
@@ -345,12 +380,7 @@ def _alternation(steps: list[Step]) -> tuple[list[tuple[Step, MatMul]], list[tup
     return mats, acts
 
 
-def _homogeneous_moments(fn: str) -> tuple[Interval, Interval]:
-    """(G(1), E phi(Z)⁴) of ``fn`` by `constants` quadrature, widened by `MARGIN`."""
-    return _hull([act_rms(fn, 1.0) ** 2]), _hull([act_fourth(fn, 1.0)])
-
-
-def _analyse(model, steps: list[Step], tensor, stated, predict, layer: int = 0) -> _Chain | Undetermined:
+def _analyse(model, steps: list[Step], tensor, stated, predict) -> _Chain | Undetermined:
     """The hypotheses of `MLP_INIT_RATE` as code: input -> W -> (phi -> W)*, zero-init biases between, one phi, the
     same width n on every layer, one sigma on layers >= 2, none of them growing with n, ending at ``tensor``.
 
@@ -358,9 +388,8 @@ def _analyse(model, steps: list[Step], tensor, stated, predict, layer: int = 0) 
     pre-activation RMS sqrt(q_l)), a function of q_l alone, so it is width-free exactly when the exponents checked in
     `_grows` make q_l so. A matrix carrying one has no derived width law.
 
-    `MLP_INIT_RATE_HOMOGENEOUS` applies when phi declares a homogeneity claim. At the first layer its bound does not
-    involve phi (h^1 is linear in x), so a chain with no nonlinearity upstream takes a homogeneous activation of the
-    registry as the witness."""
+    `MLP_INIT_RATE_HOMOGENEOUS` applies when phi declares a homogeneity claim, `FIRST_LAYER_RATE` to a matrix with no
+    nonlinearity upstream."""
     found = _alternation(steps)
     if isinstance(found, Undetermined):
         return found
@@ -382,26 +411,30 @@ def _analyse(model, steps: list[Step], tensor, stated, predict, layer: int = 0) 
     problem = _grows(model, steps, [(step, m, x if k == 0 else None) for k, (step, m) in enumerate(mats)], dims)
     if problem is not None:
         return Undetermined(problem)
-    lipschitz, phi0 = (acts[0][1].lipschitz, acts[0][1].phi0) if acts else (Fraction(0), 0.0)
+    phi = acts[0][1] if acts else None
     silent = [m.std == 0 for _, m in mats]
-    kernels = _kernels(model, [(step.op.output.name, step.layer) for step, _ in mats], silent, x, phi0, stated, predict)
+    kernels = _kernels(model, [(step.op.output.name, step.layer) for step, _ in mats], silent, x, phi, sigmas,
+                       _embed_scale(mats[0][1], x), stated, predict)
     if isinstance(kernels, Undetermined):
         return kernels
     sigma = sigmas[-1]
     if not (math.isfinite(sigma) and (sigma > MIN_KERNEL or silent[-1])):
         return Undetermined(f"sigma = {sigma} of the last matrix is not a representable positive float")
-    homogeneous = acts[0][1].homogeneity if acts else next(
-        (a.homogeneity_claim for a in ACTIVATIONS.values() if a.homogeneity_claim), None)
-    witness = acts[0][1].fn if acts else next((fn for fn, a in ACTIVATIONS.items() if a.homogeneity_claim), None)
-    gain, fourth = _homogeneous_moments(witness) if homogeneous is not None and not silent[-1] else (None, None)
+    homogeneous = phi is not None and phi.homogeneity is not None and not silent[-1]
+    try:
+        gain, fourth = _homogeneous_moments(phi) if homogeneous else (None, None)
+    except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+        return Undetermined(f"the homogeneous moments cannot be evaluated: {error}")
+    lipschitz, phi0 = (phi.lipschitz, _spread(phi.phi0)) if phi else (Fraction(0), (Fraction(0), Fraction(0)))
     return _Chain(tensor.name, _names(dims), kernels, _spread(sigma), lipschitz, phi0, gain, fourth,
-                  _approximations(acts, x, stated, witness if gain is not None else None))
+                  _certificates(phi is None, homogeneous), _approximations(acts, x, stated, homogeneous))
 
 
 def _least(ok) -> int | None:
     """The least n >= 1 with ok(n) as far as a search can tell (squaring up, then bisection); None beyond
     2^MAX_WIDTH_BITS. Outward rounding may break monotonicity, so the search can miss the least width; the n it returns
-    satisfies ok, which certifies every n' >= n (M is antitone: M(n') <= M(n) <= M_hi(n) <= delta n t² <= delta n' t²)."""
+    satisfies ok, which certifies every n' >= n (M is antitone, `Rates.postConst_antitone` / `Rates.homMs_antitone`, and
+    constant for `FIRST_LAYER_RATE`: M(n') <= M(n) <= M_hi(n) <= delta n t² <= delta n' t²)."""
     lo, hi = 0, 1
     while not ok(hi):
         lo, hi = hi, (hi * hi if hi > 1 else 2)
@@ -413,51 +446,76 @@ def _least(ok) -> int | None:
     return hi
 
 
-def _kernels(model, names, silent, x, phi0, stated, predict) -> list[tuple[Fraction, Kernel]] | Undetermined:
-    """(weight, [(lo, hi) of q_l of each matrix's output]) per distinct stated mean square of the input (one-hot: one
-    class), q_l the squared `predicted_rms` widened by `MARGIN`; ``names``: (output, layer) per matrix. A layer is exactly
-    0 when its matrix has std 0, or its input is 0 and phi(0) = 0 (the claim's degenerate case, where the prediction's
-    correlation map is undefined); any other q_l that is not a finite float of at least `MIN_KERNEL` is no value to
-    certify."""
+def _limit_kernel(phi, s0: float, sigmas, zero) -> Kernel:
+    """The enclosures of q_l of each matrix: q_0 = s0², q_(l+1) = sigma² E phi(√q_l Z)² (`Limits.kernel`), with ``s0`` and
+    the sigma floats widened by `MARGIN` and the moments by `_moment`. ``zero[l]``: the matrix is silent, or its input is
+    0 and phi(0) = 0 (the claim's degenerate case, where the prediction's correlation map is undefined): q_l = 0."""
+    kernel: Kernel = []
+    for l, off in enumerate(zero):
+        if off:
+            kernel.append((Fraction(0), Fraction(0)))
+            continue
+        if l == 0:
+            low, high = _spread(s0)
+            q = (low ** 2, high ** 2)
+        else:
+            g = _moment(phi, 2, kernel[-1])
+            low, high = _spread(abs(sigmas[l]))
+            q = (low ** 2 * g[0], high ** 2 * g[1])
+        kernel.append(q)
+    return kernel
+
+
+def _kernels(model, names, silent, x, phi, sigmas, first, stated, predict) -> list[_Position] | Undetermined:
+    """Per distinct stated mean square v of the input (one-hot: one class, weight = share of the positions), the limit
+    enclosures q_l of `_limit_kernel` (``first`` √v = the first pre-activation's RMS) and the engine's predicted
+    mean square of the output; ``names``: (output, layer) per matrix. Any predicted q_l that is not a finite float of at
+    least `MIN_KERNEL` (and not structurally 0) is no value to certify."""
     values = _positions(x, stated)
     if isinstance(values, Undetermined):
         return values
+    phi0 = 0.0 if phi is None else phi.phi0
     out = []
     for v in sorted(set(values), key=lambda v: -1 if v is None else v):
-        dead = []
-        for k, off in enumerate(silent):
-            dead.append(off or ((v == 0) if k == 0 else (dead[-1] and phi0 == 0)))
-        if all(dead):
-            k = [(Fraction(0), Fraction(0))] * len(names)
-        else:
-            try:
-                rms = predict(() if v is None else ((x.name, v),))
-            except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
-                return Undetermined(f"the engine's prediction cannot be evaluated at this scale: {error}")
+        zero = []
+        for l, off in enumerate(silent):
+            zero.append(off or ((v == 0) if l == 0 else (zero[-1] and phi0 == 0)))
+        try:
+            kernel = _limit_kernel(phi, first * math.sqrt(1.0 if v is None else v), sigmas, zero)
+            rms = None if all(zero) else predict(() if v is None else ((x.name, v),))
+        except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+            return Undetermined(f"the engine's prediction cannot be evaluated at this scale: {error}")
+        for (name, _), (low, _), off in zip(names, kernel, zero):
+            if not off and low <= 0:
+                return Undetermined(f"the enclosure of the limit q_l of {name!r} reaches 0: the Lipschitz radius of the "
+                                    "moments at the earlier layers, amplified by about L sqrt(q) per layer, exceeds "
+                                    "their value")
+        predicted = 0.0
+        if rms is not None:
             qs = [rms[name][layer] ** 2 for name, layer in names]
-            for (name, _), q, zero in zip(names, qs, dead):
-                if not zero and not (math.isfinite(q) and q >= MIN_KERNEL):
+            for (name, _), q, off in zip(names, qs, zero):
+                if not off and not (math.isfinite(q) and q >= MIN_KERNEL):
                     return Undetermined(f"the predicted limit mean square {q} of {name!r} is not a representable "
                                         "positive float (underflow or overflow)")
-            k = [(Fraction(0), Fraction(0)) if zero else _spread(q) for q, zero in zip(qs, dead)]
-        out.append((Fraction(values.count(v), len(values)), k))
+            predicted = 0.0 if zero[-1] else qs[-1]
+        out.append(_Position(Fraction(values.count(v), len(values)), kernel, predicted))
     return out
 
 
-def _approximations(acts, x, stated, witness=None) -> tuple[str, ...]:
+def _approximations(acts, x, stated, homogeneous: bool) -> tuple[str, ...]:
     out = []
     if acts and ACTIVATIONS[acts[0][1].fn].second_moment_claim is None:
         out.append(f"q_l: E phi(sqrt(q) Z)^2 of {acts[0][1].fn} by composite Gauss-Legendre quadrature "
                    "(constants.act_rms), not a closed form")
-    if witness is not None:
-        out.append(f"{MLP_INIT_RATE_HOMOGENEOUS.name}: E phi(Z)^4 of {witness} by composite Gauss-Legendre quadrature "
-                   "(constants.act_fourth)" + ("" if acts else f"; no nonlinearity upstream: {witness} witnesses the "
-                                               "first layer, whose bound does not involve phi"))
+    if homogeneous:
+        out.append(f"{MLP_INIT_RATE_HOMOGENEOUS.name}: E phi(Z)^4 of {acts[0][1].fn} by composite Gauss-Legendre "
+                   "quadrature (constants.act_moment)")
     if x.name in stated:
         out.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
     out.append(f"sigma and every q_l (floats; their rounding and quadrature error is assumed at most 1e-15 relative) "
-               f"widened by the relative margin {float(MARGIN):g} in the unfavourable direction; the constants, the "
-               "bound and the comparison are then exact rational arithmetic with outward rounding to 15 digits")
+               f"widened by the relative margin {float(MARGIN):g} in the unfavourable direction, quadrature values "
+               "enclosed over the q_l intervals by `_moment`; the constants, the bound and the comparison are then "
+               "exact rational arithmetic with outward rounding to 15 digits")
     return tuple(out)
 
 
@@ -538,13 +596,12 @@ def _residual_shape(reads: list[_Read], target: dict[int, Fraction]) -> tuple | 
     return a, Fraction(0) if c is None else c, phi, 0.0 if sigma is None else sigma
 
 
-def _gaussian_moments(fn: str | None, q: Interval) -> tuple[Interval, Interval]:
-    """(E psi(√Q Z)², E psi(√Q Z)⁴) for psi = ``fn`` (None: a constant 1) at the variance interval ``q``, by quadrature
-    at the ends (`GAUSS_ITER_WSUM`: the iterated Gaussian integral of psi(Σ a_j u_j) is this average at Q = Σ a_j² v_j)."""
-    if fn is None:
+def _gaussian_moments(phi: Nonlin | None, q: Interval) -> tuple[Interval, Interval]:
+    """(E psi(√Q Z)², E psi(√Q Z)⁴) for psi = ``phi`` (None: a constant 1) over the variance interval ``q``
+    (`GAUSS_ITER_WSUM`: the iterated Gaussian integral of psi(Σ a_j u_j) is this average at Q = Σ a_j² v_j)."""
+    if phi is None:
         return (Fraction(1), Fraction(1)), (Fraction(1), Fraction(1))
-    roots = [math.sqrt(float(end)) for end in q]
-    return (_hull([act_rms(fn, r) ** 2 for r in roots]), _hull([act_fourth(fn, r) for r in roots]))
+    return _moment(phi, 2, q), _moment(phi, 4, q)
 
 
 class _Class(NamedTuple):
@@ -568,7 +625,7 @@ class _UsedOnce:
         high = sum(c.weight * c.mean_square[1] for c in self.classes)
         predicted = math.sqrt(sum(float(c.weight) * c.predicted for c in self.classes))
         if high == 0:
-            return MinWidth(self.tensor, self.dim, predicted, factor, delta, 1, f"{claim} (limit 0: the output is 0)", ())
+            return _exact_zero(self.tensor, self.dim, claim, predicted, factor, delta)
         point = {"x": (low, high)}
         r_lo, r_hi = claim_enclosure(("sqrt", theta("x"), None), point)
         rt = Fraction(predicted)
@@ -612,10 +669,8 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
     values = _positions(x, stated)
     if isinstance(values, Undetermined):
         return values
-    embed = reads[0].matrix
-    base = embed.std * (1.0 if is_lookup_input(x) else math.sqrt(embed.fan_in))      # EMBED_LAW: s0 = base √ms(x)
+    base = _embed_scale(reads[0].matrix, x)                                          # EMBED_LAW: s0 = base √ms(x)
     count = len(reads)
-    fn = None if phi is None else phi.fn
     lip = Fraction(0) if phi is None else phi.lipschitz
     weights = [{}] + [{0: Fraction(1), **{j: c for j in range(1, k)}} for k in range(1, count)]
     classes = []
@@ -624,20 +679,23 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
             rms = predict(() if v is None else ((x.name, v),))
             s0 = _spread(abs(float(a)) * base * (1.0 if v is None else math.sqrt(v)))
             out = USED_ONCE_INIT_RATE.evaluate(
-                sigma=[s0] + [_spread(sigma)] * (count - 1), lipschitz=[0] + [lip] * (count - 1), weights=weights,
-                moments=lambda k, q: _gaussian_moments(None if k == 0 else fn, q), readouts=[{count - 1: Fraction(1)}])
+                sigma=[s0] + [_spread(abs(sigma))] * (count - 1), lipschitz=[0] + [lip] * (count - 1), weights=weights,
+                moments=lambda k, q: _gaussian_moments(None if k == 0 else phi, q), readouts=[{count - 1: Fraction(1)}])
         except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
             return Undetermined(f"the engine's prediction or the limit constants cannot be evaluated at this scale: "
                                 f"{error}")
         classes.append(_Class(Fraction(values.count(v), len(values)), out.read[0][1], out.mean_square[0],
                               rms[tensor.name][layer] ** 2))
-    notes = [f"G_k and the fourth moment of {fn}(√Q Z) at the limit variances Q: composite Gauss-Legendre quadrature "
-             f"({GAUSS_ITER_WSUM.name} makes them the iterated Gaussian integrals), widened by the margin"
-             if fn is not None else "", f"the first layer is the constant-input G-var of s0 = std sqrt(fan_in ms(x)) "
-             f"({EMBED_LAW.name})" if not is_lookup_input(x) else ""]
+    notes = []
+    if phi is not None:
+        notes.append(f"G_k and the fourth moment of {phi.fn}(√Q Z) over the limit variances Q: composite Gauss-Legendre "
+                     f"quadrature at the middle of the interval plus a Lipschitz radius ({GAUSS_ITER_WSUM.name} makes "
+                     "them the iterated Gaussian integrals)")
+    if not is_lookup_input(x):
+        notes.append(f"the first layer is the constant-input G-var of s0 = std sqrt(fan_in ms(x)) ({EMBED_LAW.name})")
     if x.name in stated:
         notes.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
     notes.append(f"sigma and the quadrature values (floats, error assumed at most 1e-15 relative) widened by the "
                  f"relative margin {float(MARGIN):g}; the constants, the window and the comparison are exact rational "
                  "arithmetic with outward rounding to 15 digits")
-    return _UsedOnce(tensor.name, _names(dims), classes, tuple(n for n in notes if n))
+    return _UsedOnce(tensor.name, _names(dims), classes, tuple(notes))

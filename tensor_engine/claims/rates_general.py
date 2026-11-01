@@ -35,10 +35,10 @@ _PIVOTS = """(∀ u < K, RatesGen.PivotOK lam (Programs.cholRec (Programs.cls ma
 
 NETSOR_MASTER_RATE = Claim(
     name="netsor_master_rate",
-    used_by=("no engine width reads it (min_width reads `mlp_init_rate` and `mse_window`): the n^-1/2 exponent and the "
-             "1/δ dependence for general NETSOR⊤+ programs; nontrivial only for n ≳ 1e14/(t² δ) (one instruction) to "
-             "1e115/(t² δ) (the 3-instruction witness)"),
-    statement=("Non-asymptotic master theorem for NETSOR⊤+ (the program of `netsor_moment_master_theorem`: "
+    used_by=("no engine width reads it: the n^-1/2 exponent and the 1/δ dependence for general NETSOR⊤+ programs; "
+             "nontrivial only for n ≳ 1e14/(t² δ) (one instruction) to 1e115/(t² δ) (the 3-instruction witness)"),
+    statement=("Exponent-only result (the n^-1/2 rate and the 1/δ dependence; the constants are astronomical, not a usable "
+               "width). Non-asymptotic master theorem for NETSOR⊤+ (the program of `netsor_moment_master_theorem`: "
                "`GenX.gvarsT` with the input map `GenX.xM σ φ ψ`, M square n x n matrices with iid N(0, 1) entries, "
                "any number of forward and transposed uses of each matrix, scalar moments entering later inputs as "
                "coefficients). " + _HYP + _FORM + "Conclusions, with the constants of `RatesGeneral/Defs.lean` "
@@ -75,7 +75,8 @@ NETSOR_MASTER_RATE = Claim(
 NETSOR_LIMIT_PARAM_BOUND = Claim(
     name="netsor_limit_param_bound",
     used_by="hypothesis (iii) of `netsor_master_rate` from (i) and (ii): a proved Θ (`netsor_mlp_t_steps_rate`)",
-    statement=("Under (ii) of `netsor_master_rate`, and (i) at every moment bound Θ' >= 0, every entry of θ*_K is "
+    statement=("Exponent-only, as `netsor_master_rate`. Under (ii) of `netsor_master_rate`, and (i) at every moment "
+               "bound Θ' >= 0, every entry of θ*_K is "
                "bounded by `RatesGen.thBd` (defined stage by stage in Defs.lean). Much cruder than the limit itself "
                "(1e205 for the 3-instruction witness, whose θ* entries are 0 or 1)."),
     terms=(),
@@ -112,7 +113,8 @@ NETSOR_MLP_T_STEPS_RATE = Claim(
     name="netsor_mlp_t_steps_rate",
     used_by=("the n^-1/2 rate of the EXECUTED network's output along T training steps: the rate version of "
              "`netsor_mlp_t_steps_executed_free` (same executed output, same limit); no engine code reads it"),
-    statement=("The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T "
+    statement=("Exponent-only, as `netsor_master_rate` (the constant below is no usable width). The executed network "
+               "of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T "
                "steps with dact and dl, learning rate η n, on x0 = (1, 0); μP SGD on a loss ℓ when dact = act', "
                "dl = ℓ'). Hypotheses: act, dact, dl κ-Lipschitz, |act 0|, |dl 0| <= κ, |dact| <= κ (tanh, gelu, silu); "
                "the program's limit pivots satisfy (ii) of `netsor_master_rate`. (1) The inputs and moments are "
@@ -221,11 +223,10 @@ RATE_TO_WIDTH = Claim(
 
 MSE_WINDOW = Claim(
     name="mse_window",
-    used_by=("min_width (`_Chain.width`, `_Chain.bound`: from the mean-square bound E (X − x*)² <= M/n of "
-             "`mlp_init_rate` to the window probability, X the executed mean square, a continuous function of the "
-             "Gaussian weights, so measurable): (1) P(X ∉ [x*/F², F² x*]) <= M / (n (x*(1 − F⁻²))²) (Chebyshev); "
-             "(2) a nonnegative combination Σ_a w_a X_a of mean-square-controlled statistics has root-mean-square "
-             "error <= Σ_a w_a √(M_a/n) (Minkowski; no independence across a)"),
+    used_by=("min_width (`_Chain.bound`, `_Chain._width`; only part (2): a nonnegative combination Σ_a w_a X_a of "
+             "mean-square-controlled statistics, the executed mean squares at the stated positions, has "
+             "root-mean-square error <= Σ_a w_a √(M_a/n) (Minkowski; no independence across a). Part (1), the "
+             "Chebyshev window around the limit, is `mse_window_interval` with the limit as the reported value)"),
     statement=("(1) `RatesGen.mse_to_width`: for X measurable on a probability space or any measure space, x* > 0, "
                "F > 1, ∫ (X − x*)² <= M/n implies μ{X < x*/F² or X > F² x*} <= M / (n (x*(1 − F⁻²))²). "
                "(2) `RatesGen.mse_minkowski`: for a finite family X_a with ∫ (X_a − x_a)² <= M_a/n and weights "

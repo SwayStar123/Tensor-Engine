@@ -1,25 +1,18 @@
-"""Quantitative rates for infinite-width limits at init (O(1/n) mean-square, O(n^-1/2) L¹ convergence), round 3.
+"""Quantitative rates for the infinite-width limits at init: O(1/n) mean square, O(n^-1/2) in L¹, explicit constants.
 
-Claims: `mlp_init_rate` (one input) and `mlp_pair_rate` (two inputs through the same weights). Lean: statements
-generated into `formal/TensorEngine/Generated/Rates.lean`; proofs assembled in `formal/TensorEngine/Proofs/Rates.lean`
-from `formal/TensorEngine/Proofs/Rates/`:
-  * `Defs.lean` / `PairDefs.lean`: the explicit constants (`Rates.postConst`, `msConst`, `testConst`; `Rates.Cov2`,
-    `chol`, `gauss2`, `kernel2`, `cholGain`, `pairConst`, `crossConst`, `pairTestConst`) the statements name;
-  * `Gaussian.lean`: one-variance Gaussian bounds (Lipschitz functions, exact mean-square error of an iid average,
-    fourth moment, Lipschitz dependence of Gaussian averages on √v);
-  * `MLP.lean`: one layer given the previous ones, the induction over depth, the degenerate case q_l = 0;
-  * `L1.lean`: Jensen for lower integrals, the L¹ rates;
-  * `Ortho.lean`: the law of a pair of rows (Gram–Schmidt and rotation invariance of the standard Gaussian);
-  * `Chol.lean`: Cholesky perturbation with only the limit in denominators;
-  * `Gauss2.lean`: Gaussian pair averages for Lipschitz test functions of a pair;
-  * `PairLayer.lean`: one layer for a pair of inputs (row averages, the cross term by polarization);
-  * `Pair.lean`: the induction over depth for the pair kernel and the claim's consequences.
+* `mlp_init_rate`, `mlp_pair_rate`: the MLP at init with one fixed input / two inputs through the same weights; the
+  constants grow geometrically in depth. Sharper ones: `mlp_init_rate_homogeneous` (positively homogeneous φ, linear
+  growth) and `first_layer_rate` (first layer, any φ).
+* `used_once_init_rate` (programs whose matrices are each used once; `gauss_iter_wsum` for its limits) and
+  `residual_init_rate` (the executed forward of the residual MLP; `embed_law` for its embedding): RMS-scale rates.
+* `rms_window`, `mse_window_interval`: from a mean-square or RMS rate to the probability that a statistic leaves a window
+  around its reported value.
 
-The claims quantify `mlp_gaussian_process_limit` (tensor_engine/claims/limits.py, same MLP objects): the hidden
-activations' Gram data is width-independent up to an O(n^-1/2) fluctuation with an explicit constant. No rule
-computes from them; they validate reading a hidden layer's scale as a deterministic constant at finite width.
-`mlp_init_rate`'s constants are single-sourced: the Lean statement renders the expressions `POST_STEP` / `MS_CONST`,
-which the claim's evaluator encloses in exact arithmetic (`min_width` reads it).
+`min_width` reads every claim but `mlp_pair_rate`; `mlp_pair_rate` quantifies `mlp_gaussian_process_limit`
+(tensor_engine/claims/limits.py, same objects) and validates reading a hidden layer's scale as a width-independent
+constant. The constants are single-sourced: the Lean statements render the expressions below, which each claim's evaluator
+encloses in exact arithmetic. Lean statements are generated into `formal/TensorEngine/Generated/Rates.lean`; proofs are in
+`formal/TensorEngine/Proofs/Rates/` (`*Defs.lean` hold the constants the statements name).
 """
 from __future__ import annotations
 
@@ -32,7 +25,7 @@ from .core import Claim, claim_exports
 
 AREA = "Rates"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs",
-                                 "TensorEngine.Proofs.Rates.UsedOnceDefs",
+                                 "TensorEngine.Proofs.Rates.HomDefs", "TensorEngine.Proofs.Rates.UsedOnceDefs",
                                  "TensorEngine.Proofs.ResidualLimit.Init")
 LEAN_OPENS = ("MeasureTheory",)
 
@@ -320,7 +313,7 @@ _PROGRAM = """∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ
 
 USED_ONCE_INIT_RATE = Claim(
     name="used_once_init_rate",
-    used_by=("min_width (`_used_once_width`, through `residual_init_rate`: the init RMS of a `linear` op output of a "
+    used_by=("min_width (`_UsedOnce.width`, through `residual_init_rate`: the init RMS of a `linear` op output of a "
              "residual-MLP-shaped program, whose `add` / `scale` / `residual` ops are `Combine` instructions of the "
              "stream and whose `act` is the nonlinearity); quantifies netsor_master (`Limits.netsor_master`) for "
              "programs with every matrix used once"),
@@ -365,10 +358,9 @@ USED_ONCE_INIT_RATE = Claim(
 
 RESIDUAL_INIT_RATE = Claim(
     name="residual_init_rate",
-    used_by=("min_width (`_used_once_width`: the init RMS of a `linear` op output of a program whose `act` reads the "
+    used_by=("min_width (`_UsedOnce.width`: the init RMS of a `linear` op output of a program whose `act` reads the "
              "stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine instructions with one nonlinearity, one σ "
-             "and one c, and of the stream itself); the executed-forward bridge of used_once_init_rate for "
-             "residual_init_limit"),
+             "and one c); the executed-forward bridge of used_once_init_rate for residual_init_limit"),
     statement=(
         "The instance of used_once_init_rate for the residual MLP of residual_init_limit (`Programs.ResNet.execX`: the "
         "stream x_l = g^0 + c Σ_(1 <= j <= l) g^j, g^0 = (s0/√n) W^0 1, block k reads act x_(k-1); `initσ`, `initφ`, "
@@ -400,7 +392,7 @@ RESIDUAL_INIT_RATE = Claim(
 
 GAUSS_ITER_WSUM = Claim(
     name="gauss_iter_wsum",
-    used_by=("min_width (`_moments`: the limits G_k = E ψ_k(√Q Z)² and E ψ_k(√Q Z)⁴ of an instruction reading "
+    used_by=("min_width (`_gaussian_moments`: the limits G_k = E ψ_k(√Q Z)² and E ψ_k(√Q Z)⁴ of an instruction reading "
              "ψ_k(Σ_j a_j g^j), as Gaussian averages of ψ_k² and ψ_k⁴ at variance Q = Σ_j a_j² v_j, by quadrature of "
              "the activation `act` applies)"),
     statement=("The iterated Gaussian integral of f(Σ_j a_j u_j), u_j ~ N(0, v_j) independent (`Limits.gaussIter`), for "
@@ -417,7 +409,7 @@ GAUSS_ITER_WSUM = Claim(
 
 EMBED_LAW = Claim(
     name="embed_law",
-    used_by=("min_width (`_Program` first instruction: a `linear` op reading a graph input — a dense input of stated "
+    used_by=("min_width (`_program` first instruction: a `linear` op reading a graph input — a dense input of stated "
              "mean square or a one-hot lookup — is the constant-input G-var g^0 = (s0/√n) W 1 of residual_init_rate, "
              "s0 = std √(fan_in ms(x)), lookup s0 = std)"),
     statement=("A fan-in-d0 layer on a fixed x, (s/√d0) W x with W an n × d0 matrix of iid N(0, 1) entries, has the "
@@ -436,23 +428,20 @@ _UNIT_WINDOW = """∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.o
 
 RMS_WINDOW = Claim(
     name="rms_window",
-    used_by=("min_width (`_UsedOnce.width`: from E (X − r)² <= M/n for X the executed RMS of a `linear` op output over "
-             "the stated positions, to the probability that it leaves [p/F, F p] around the engine's prediction p, "
-             "the limit r lying in the enclosure [r_lo, r_hi] of the used-once constants)"),
+    used_by=("min_width (`_UsedOnce.width`: (1) the weighted ℓ² combination of the stated positions, (2) from E (X − r)² "
+             "<= M/n for X the executed RMS of a `linear` op output to the probability that it leaves [p/F, F p] "
+             "around the engine's prediction p, the limit r lying in the enclosure [r_lo, r_hi] of the used-once "
+             "constants)"),
     statement=(
-        "RMS-scale windows. (1) X a.e. measurable, r > 0, F > 1, E (X − r)² <= M/n: P(X < r/F or X > F r) <= M / (n "
-        "(r (1 − 1/F))²) (Chebyshev). (2) Positions: for X_a a.e. measurable, w_a, M_a >= 0, E (X_a − r_a)² <= M_a/n: "
+        "RMS-scale windows. (1) Positions: for X_a a.e. measurable, w_a, M_a >= 0, E (X_a − r_a)² <= M_a/n: "
         "E (√Σ w_a X_a² − √Σ w_a r_a²)² <= Σ w_a M_a / n (reverse triangle inequality in weighted ℓ²; no independence "
-        "across a). (3) Reported value r_t (the engine's prediction) and true limit x both in [r_lo, r_hi], F' = F "
-        "min(r_lo/r_t, r_t/r_hi) > 1: P(X < r_t/F or X > F r_t) <= M / (n (r_lo (1 − 1/F'))²). Lower integrals, no "
+        "across a). (2) Reported value r_t (the engine's prediction) and true limit x both in [r_lo, r_hi], F' = F "
+        "min(r_lo/r_t, r_t/r_hi) > 1, E (X − x)² <= M/n: P(X < r_t/F or X > F r_t) <= M / (n (r_lo (1 − 1/F'))²) "
+        "(Chebyshev). Lower integrals, no "
         "integrability side condition; the a.e. measurability of the executed RMS is `measurable_rms_gvars` / "
         "`measurable_rms_input` (a continuous function of the Gaussian weights)."),
     terms=(),
     lean_identity=f"""
-(∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
-  ∀ (r F M : ℝ) (n : ℕ), 0 < r → 1 < F →
-    ∫⁻ ω, ENNReal.ofReal ((X ω - r) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
-    μ {{ω | X ω < r / F ∨ F * r < X ω}} ≤ ENNReal.ofReal (M / (n * (r * (1 - 1 / F)) ^ 2))) ∧
 (∀ {{Ω ι : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ),
   (∀ a ∈ s, AEMeasurable (X a) μ) → ∀ (r M w : ι → ℝ) (n : ℕ), (∀ a ∈ s, 0 ≤ w a) → (∀ a ∈ s, 0 ≤ M a) →
     (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) →
@@ -469,9 +458,9 @@ RMS_WINDOW = Claim(
 MSE_WINDOW_INTERVAL = Claim(
     name="mse_window_interval",
     used_by=("min_width (`_Chain.width`: the mean-square window of a chain certificate (`mlp_init_rate`, "
-             "`mlp_init_rate_homogeneous`) around the engine's prediction q_t = the middle of the limit's enclosure "
-             "[q_lo, q_hi]; replaces the earlier containment argument in Python)"),
-    statement=("Mean-square scale of rms_window (3): X a.e. measurable, the true limit x and the reported value r_t in "
+             "`mlp_init_rate_homogeneous`, `first_layer_rate`) around the engine's prediction q_t, the limit lying "
+             "anywhere in the enclosure [q_lo, q_hi] of its kernel recursion)"),
+    statement=("Mean-square scale of rms_window (2): X a.e. measurable, the true limit x and the reported value r_t in "
                "[r_lo, r_hi] (r_lo > 0), F'² = F² min(r_lo/r_t, r_t/r_hi) > 1 and E (X − x)² <= M/n give P(X < r_t/F² "
                "or X > F² r_t) <= M / (n (r_lo (1 − 1/F'²))²). F is the ratio on the RMS: the window is [r_t/F², "
                "F² r_t] on the mean square."),
@@ -521,17 +510,17 @@ def _hom_constants(_constants, *, sigma, gain, fourth, q0, width, depth: int) ->
 
 MLP_INIT_RATE_HOMOGENEOUS = Claim(
     name="mlp_init_rate_homogeneous",
-    used_by=("min_width (`_Chain.widths`: the width of a plain chain `linear`, `act`, ... whose `act` declares "
+    used_by=("min_width (`_Chain.width`: the width of a plain chain `linear`, `act`, ... whose `act` declares "
              "`Activation.homogeneity_claim`; linear, not geometric, growth in depth)"),
     statement=(
         "Setting of mlp_init_rate (`Limits.pre`, `Limits.law`; any d0, x, σ, l, n >= 1) for φ positively homogeneous, "
         "φ(c y) = c φ(y) for c >= 0 (relu, leaky relu, id; Lipschitz follows and is not assumed). With G(1) = E φ(Z)² "
         "(`Rates.homG`), κ = Var φ(Z)² (`homKappa`), S_0 = q0², S_(l+1) = σ⁴ (G(1)² + κ/n) S_l (`homSq`: E ms(a^l)² "
-        "= S_l / σ⁴ at q0 = ms x), C_0 = 0, C_(l+1) = σ⁴ (κ S_l + G(1)² C_l) (`homConst`, C_l/n bounds E (ms(a^l) − "
+        "<= S_l at q0 = ms x), C_0 = 0, C_(l+1) = σ⁴ (κ S_l + G(1)² C_l) (`homConst`, C_l/n bounds E (ms(a^l) − "
         "P_l)²): E (ms(h^(l+1)) − q_l)² <= σ⁴ (2 S_l + C_l) / n (`homMs`). Homogeneity gives the exact conditional "
         "variance κ V² and gain G(V) = G(1) V, so the recursion has the true gain σ² G(1) (1 for relu at σ² = 2: C_l "
-        "→ 5 l q0² as n → ∞ there) where mlp_init_rate has σ⁴ L⁴ per layer. At l = 0 the bound does not involve φ "
-        "(h^1 is a linear function of x): 2 σ⁴ q0² / n."),
+        "→ 5 l q0² as n → ∞ there) where mlp_init_rate has σ⁴ L⁴ per layer. `homMs` is decreasing in n (n <= m: "
+        "homMs(m) <= homMs(n)), so a width certified at n holds at every larger width."),
     terms=(),
     lean_identity=f"""
 (∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ) (n : ℕ),
@@ -542,6 +531,8 @@ MLP_INIT_RATE_HOMOGENEOUS = Claim(
   (∀ l : ℕ, Rates.homMs σ φ q0 n l = {render_lean(HOM_MS, _HOM_LEAN)})) ∧
 (∀ φ : ℝ → ℝ, Rates.homG φ = Limits.gaussAvg (fun z => φ z ^ 2) 1 ∧
   Rates.homKappa φ = {render_lean(HOM_VARIANCE, _HOM_LEAN)}) ∧
+(∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ), (∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) →
+  ∀ n m : ℕ, 0 < n → n ≤ m → ∀ l : ℕ, Rates.homMs σ φ q0 m l ≤ Rates.homMs σ φ q0 n l) ∧
 ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ), (∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) →
   ∀ l n : ℕ, 0 < n →
     ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x l z)
@@ -551,8 +542,39 @@ MLP_INIT_RATE_HOMOGENEOUS = Claim(
     evaluator=_hom_constants,
 )
 
+FIRST_LAYER_MS = _mul(lit(2), _pow(KERNEL, 2))                   # 2 q_0²
+_FIRST_LEAN = {"kernel": "Limits.kernel σ φ (Ops.meanSquare d0 x) 0"}
+
+
+class FirstLayerConstants(NamedTuple):
+    ms: list[Interval]      # enclosure of M = 2 q_0² at layer 0
+
+
+def _first_layer_constants(_constants, *, kernel) -> FirstLayerConstants:
+    """The enclosure of 2 q_0², q_0 = `Limits.kernel` at layer 0 (a number or a (lo, hi) pair)."""
+    return FirstLayerConstants([claim_enclosure(FIRST_LAYER_MS, {"kernel": _interval(kernel)})])
+
+
+FIRST_LAYER_RATE = Claim(
+    name="first_layer_rate",
+    used_by=("min_width (`_analyse`: the width of a matrix on a graph input, with no nonlinearity upstream; its "
+             "constant does not involve φ and is sharper than mlp_init_rate's 4 q_0²)"),
+    statement=("First layer of the MLP of mlp_init_rate, any φ (`Limits.pre … 0` does not depend on φ; any d0, x, σ, "
+               "n >= 1): with q_0 = `Limits.kernel` at layer 0 = σ² ms(x), E (ms(h^1) − q_0)² <= 2 q_0² / n (the "
+               "exact χ² variance: h^1 is iid N(0, q_0) per coordinate)."),
+    terms=(),
+    lean_identity=f"""
+∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (n : ℕ), 0 < n →
+  ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x 0 z)
+      - Limits.kernel σ φ (Ops.meanSquare d0 x) 0) ^ 2) ∂(Limits.law d0 n 1)
+    ≤ ENNReal.ofReal ({render_lean(FIRST_LAYER_MS, _FIRST_LEAN)} / n)
+""",
+    evaluator=_first_layer_constants,
+)
+
 CLAIMS: tuple[Claim, ...] = (MLP_INIT_RATE, MLP_PAIR_RATE, USED_ONCE_INIT_RATE, RESIDUAL_INIT_RATE,
-                             MLP_INIT_RATE_HOMOGENEOUS, GAUSS_ITER_WSUM, EMBED_LAW, RMS_WINDOW, MSE_WINDOW_INTERVAL)
+                             MLP_INIT_RATE_HOMOGENEOUS, FIRST_LAYER_RATE, GAUSS_ITER_WSUM, EMBED_LAW, RMS_WINDOW,
+                             MSE_WINDOW_INTERVAL)
 
 # further Lean theorems (the lemmas the claim is built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -563,7 +585,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rates.pair_orthonormal", "Rates.map_pair", "Rates.chol_perturb", "Rates.gauss2_sq_diff", "Rates.var_lip_chol",
     "Rates.pair_inner", "Rates.entry_bound", "Rates.test_bound", "Rates.cross_bound", "Rates.post_pair_mse",
     "Rates.pair_cross_mse", "Rates.pair_test_mse", "Rates.pair_cross_l1", "Rates.pair_test_l1",
-    "Rates.two_le_of_nondeg", "Rates.postConst_antitone",
+    "Rates.two_le_of_nondeg", "Rates.postConst_antitone", "Rates.homMs_antitone",
     "Rates.gauss2_moments",
     "Rates.measurable_pre", "Rates.measurable_ms_pre", "Rates.measurable_rms_gvars", "Rates.measurable_rms_input",
 )

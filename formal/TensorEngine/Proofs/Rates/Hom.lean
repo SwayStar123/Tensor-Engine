@@ -1,9 +1,9 @@
 /- The R1h rate of the plain MLP at init for positively homogeneous φ (relu, leaky relu, id): G(v) = v G(1) and
    Var φ(Z)² = v² κ exactly, so the mean-square recursion of `Rates/MLP.lean` has the exact gain σ² G(1) and the
-   exact conditional variance (constants `homSq`, `homConst`, `homMs` of `UsedOnceDefs.lean`). Only homogeneity of φ
+   exact conditional variance (constants `homSq`, `homConst`, `homMs` of `HomDefs.lean`). Only homogeneity of φ
    is assumed: it forces φ = a relu(y) − b relu(−y), hence Lipschitz (`hom_lip`). -/
 import TensorEngine.Proofs.Rates.MLP
-import TensorEngine.Proofs.Rates.UsedOnceDefs
+import TensorEngine.Proofs.Rates.HomDefs
 
 open MeasureTheory ProbabilityTheory
 
@@ -109,6 +109,41 @@ lemma homKappa_nonneg (hh : ∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) : 
   rw [NNReal.coe_one, one_pow, one_mul] at h
   rw [← h]
   exact variance_nonneg _ _
+
+/-- S_l(n) only grows when n shrinks (κ ≥ 0). -/
+lemma homSq_antitone (σ q0 : ℝ) (hκ : 0 ≤ homKappa φ) {n m : ℕ} (hn : 0 < n) (h : n ≤ m) (l : ℕ) :
+    homSq σ φ q0 m l ≤ homSq σ φ q0 n l := by
+  induction l with
+  | zero => exact le_rfl
+  | succ l ih =>
+    have hκm : homKappa φ / (m : ℝ) ≤ homKappa φ / n :=
+      div_le_div_of_nonneg_left hκ (by exact_mod_cast hn) (by exact_mod_cast h)
+    have hnn := homSq_nonneg σ φ q0 m hκ l
+    simp only [homSq]
+    calc σ ^ 4 * (homG φ ^ 2 + homKappa φ / m) * homSq σ φ q0 m l
+        ≤ σ ^ 4 * (homG φ ^ 2 + homKappa φ / n) * homSq σ φ q0 m l := by gcongr
+      _ ≤ _ := by gcongr
+
+/-- C_l(n) only grows when n shrinks. -/
+lemma homConst_antitone (σ q0 : ℝ) (hκ : 0 ≤ homKappa φ) {n m : ℕ} (hn : 0 < n) (h : n ≤ m) (l : ℕ) :
+    homConst σ φ q0 m l ≤ homConst σ φ q0 n l := by
+  induction l with
+  | zero => exact le_rfl
+  | succ l ih =>
+    have hS := homSq_antitone σ q0 hκ hn h l
+    have hCm := homConst_nonneg σ φ q0 m hκ l
+    have hSm := homSq_nonneg σ φ q0 m hκ l
+    simp only [homConst]
+    gcongr
+
+/-- **The homogeneous constant is antitone in the width:** `homMs`_l(m) ≤ `homMs`_l(n) for m ≥ n ≥ 1. -/
+lemma homMs_antitone (σ q0 : ℝ) (hh : ∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) {n m : ℕ} (hn : 0 < n)
+    (h : n ≤ m) (l : ℕ) : homMs σ φ q0 m l ≤ homMs σ φ q0 n l := by
+  have hκ := homKappa_nonneg hh
+  simp only [homMs]
+  gcongr
+  · exact homSq_antitone σ q0 hκ hn h l
+  · exact homConst_antitone σ q0 hκ hn h l
 
 lemma postKernel_nonneg (σ : ℝ) (φ : ℝ → ℝ) {q0 : ℝ} (hq0 : 0 ≤ q0) : ∀ l, 0 ≤ postKernel σ φ q0 l
   | 0 => hq0
@@ -263,7 +298,8 @@ theorem mlp_init_rate_homogeneous (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ
       + (gaussAvg (fun y : ℝ => y ^ 2) (σ ^ 2 * Ops.meanSquare (fanIn d0 n l) (post d0 n σ φ x l ω)).toNNReal
           - kernel σ φ (Ops.meanSquare d0 x) l) ^ 2
       = 2 * σ ^ 4 / n * Ops.meanSquare (fanIn d0 n l) (post d0 n σ φ x l ω) ^ 2
-        + σ ^ 4 * (Ops.meanSquare (fanIn d0 n l) (post d0 n σ φ x l ω) - postKernel σ φ (Ops.meanSquare d0 x) l) ^ 2 := by
+        + σ ^ 4 * (Ops.meanSquare (fanIn d0 n l) (post d0 n σ φ x l ω)
+          - postKernel σ φ (Ops.meanSquare d0 x) l) ^ 2 := by
     intro ω
     set r := Ops.meanSquare (fanIn d0 n l) (post d0 n σ φ x l ω)
     have hr : 0 ≤ r := Ops.meanSquare_nonneg _ _
@@ -279,5 +315,16 @@ theorem mlp_init_rate_homogeneous (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ
   congr 1
   simp only [homMs]
   field_simp
+
+/-- **First layer, any φ** (`pre … 0` does not depend on φ): E (ms(h¹) − q)² ≤ 2 q² / n for q = `kernel` at layer 0
+    = σ² ms(x) (the exact χ² variance; the case l = 0 of `mlp_init_rate_homogeneous` at φ = id). -/
+theorem first_layer_rate (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (n : ℕ) (hn : 0 < n) :
+    ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (pre d0 n σ φ x 0 z)
+        - kernel σ φ (Ops.meanSquare d0 x) 0) ^ 2) ∂(law d0 n 1)
+      ≤ ENNReal.ofReal ((2 * kernel σ φ (Ops.meanSquare d0 x) 0 ^ 2) / n) := by
+  refine (mlp_init_rate_homogeneous d0 x σ id (fun _ _ _ => rfl) 0 n hn).trans_eq ?_
+  simp only [homMs, homSq, homConst, add_zero, kernel]
+  congr 1
+  ring
 
 end TensorEngine.Rates

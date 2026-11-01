@@ -81,22 +81,18 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     claim = REGISTRY[fn].second_moment_claim
     if claim is not None:
         return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
-    r = abs(input_rms)
-    if r == 0:
-        return abs(float(ACTIVATIONS[fn](np.array(0.0))))
-    f = ACTIVATIONS[fn]
-    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
-    return math.sqrt(gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=breaks))
+    return math.sqrt(act_moment(fn, 2, input_rms))
 
 
-def act_fourth(fn: str, input_rms: float = 1.0) -> float:
-    """E[fn(x)^4] for x ~ N(0, input_rms^2), by the same quadrature as `act_rms` (no activation declares it)."""
+def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
+    """E[fn(x)^p] for x ~ N(0, input_rms^2) by composite Gauss-Legendre quadrature at the activation's own length scale
+    (`gaussian_mean`); exactly fn(0)^p at input RMS 0."""
     r = abs(input_rms)
     f = ACTIVATIONS[fn]
     if r == 0:
-        return float(f(np.array(0.0))) ** 4
+        return float(f(np.array(0.0))) ** p
     breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
-    return gaussian_mean(lambda z: f(r * z) ** 4, feature=1.0 / r, breaks=breaks)
+    return gaussian_mean(lambda z: f(r * z) ** p, feature=1.0 / r, breaks=breaks)
 
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
@@ -305,8 +301,8 @@ def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     if r == 0:
         return 1.0 if float(f(np.array(0.0))) else 3.0
     breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
-    m2 = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=breaks)
-    return gaussian_mean(lambda z: f(r * z) ** 4, feature=1.0 / r, breaks=breaks) / m2 ** 2 if m2 > 0 else 3.0
+    m2 = act_moment(fn, 2, r)
+    return act_moment(fn, 4, r) / m2 ** 2 if m2 > 0 else 3.0
 
 
 def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:

@@ -7,7 +7,10 @@
    the pre-activations' mean square and Lipschitz test functions; the degenerate case q_l = 0), `Rates/L1.lean`
    (Jensen for lower integrals: the L¹ rates). Two inputs: `Rates/Ortho.lean` (the law of a pair of rows:
    Gram–Schmidt and rotation invariance), `Rates/Chol.lean` (Cholesky perturbation), `Rates/Gauss2.lean`
-   (Gaussian pair averages), `Rates/PairLayer.lean` (one layer), `Rates/Pair.lean` (depth). -/
+   (Gaussian pair averages), `Rates/PairLayer.lean` (one layer), `Rates/Pair.lean` (depth). Homogeneous φ and the
+   first layer: `Rates/HomDefs.lean`, `Rates/Hom.lean`. Used-once programs: `Rates/UsedOnce*.lean`. The residual MLP:
+   `Rates/ResidualRate.lean` (rate), `Rates/ResidualWindow.lean` (executed embedding, RMS window). Also
+   `Rates/Embed.lean`, `Rates/GaussWsum.lean`, `Rates/MeasMs.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Rates
 import TensorEngine.Proofs.Rates.Embed
@@ -49,7 +52,11 @@ theorem residual_init_rate_identity_holds : residual_init_rate_identity :=
 
 theorem mlp_init_rate_homogeneous_identity_holds : mlp_init_rate_homogeneous_identity :=
   ⟨fun σ φ q0 n => ⟨rfl, fun l => rfl, rfl, fun l => rfl, fun l => rfl⟩, fun φ => ⟨rfl, rfl⟩,
+    fun σ φ q0 hh n m hn h l => Rates.homMs_antitone σ q0 hh hn h l,
     fun d0 x σ φ hh l n hn => Rates.mlp_init_rate_homogeneous d0 x σ φ hh l n hn⟩
+
+theorem first_layer_rate_identity_holds : first_layer_rate_identity :=
+  fun d0 x σ φ n hn => Rates.first_layer_rate d0 x σ φ n hn
 
 theorem gauss_iter_wsum_identity_holds : gauss_iter_wsum_identity :=
   fun m a f La p => Rates.gaussIter_wsum m a f La p
@@ -58,8 +65,7 @@ theorem embed_law_identity_holds : embed_law_identity :=
   fun n d0 s x => Rates.embed_law n d0 s x
 
 theorem rms_window_identity_holds : rms_window_identity :=
-  ⟨fun μ X hX r F M n hr hF h => RatesGen.rms_window μ X hX r F M n hr hF h,
-    fun μ s X hX r M w n hw hM h => RatesGen.rms_wsum μ s X hX r M w n hw hM h,
+  ⟨fun μ s X hX r M w n hw hM h => RatesGen.rms_wsum μ s X hX r M w n hw hM h,
     fun μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h =>
       RatesGen.rms_window_interval μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h⟩
 
