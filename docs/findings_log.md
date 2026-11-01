@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — Usable proved widths come from coupling the executed program to its limit, not from the general master theorem
+
+Refines 2026-10-31. The general constant explodes in the parameter-perturbation term of the rate LLN: each stage's
+tail is the integrand's Lipschitz constant squared times the previous tail, and that constant compounds through
+products (×10^25, 10^47, 10^68 per stage of a 4-layer MLP); Cholesky, pivots, union bounds and Chebyshev add only
+~10^2 per stage. Coupling the executed program to the limit-scale one on the same Gaussian columns (RMS scale) gives a
+linear recursion with the limit's own variances (`used_once_init_rate`, `residual_init_window`), and homogeneous φ an
+exact one (`mlp_init_rate_homogeneous`): relu chain widths 15, 52, 89, 127 (was 29, 1398, 6898, 28787), residual MLP
+(branch L^-½) relu 624 at L = 4 and 874 at L = 12, tanh 157 and 202 (F = 2, δ = 0.25; true widths ~10–200).
+
+## 2026-11-01 — KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does
+
+`KinksOK` (no atom at the kink) gives limits but no rate: with g0 = W·1, m1 = avg(g0² − 1) and a moment
+heav((g0 − 1)² + m1), every pivot is ≥ 1 and `KinksOK` holds, yet the error is ~0.46 n^-1/4 (numerical, n = 1e3–1e6).
+A margin condition E[w·1{|κ*| ≤ s}] ≤ c s restores n^-1/2 and follows from the pivots for the relu MLP; not formalized.
+
 ## 2026-10-31 — Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers
 
 The Tensor Programs limit holds at rate n^-1/2 with constants computable from the program (`netsor_master_rate`, task
