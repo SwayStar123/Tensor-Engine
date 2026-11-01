@@ -162,7 +162,6 @@ def _evaluate(claim: Claim, inputs: Mapping[str, Mono]) -> list[Mono]:
     return out
 
 
-# A frozen claim and equal input monomials (compared structurally) determine the terms, so they are shared.
 class _ById:
     """A claim compared by identity (and kept alive by it), for caches that must not conflate equal claims."""
     __slots__ = ("claim",)
@@ -184,6 +183,7 @@ def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
     return replace(claim, terms=tuple(claim.terms[i] for i in indices), term_indices=indices)
 
 
+# A frozen claim and equal input monomials (compared structurally) determine the terms, so they are shared.
 @lru_cache(maxsize=1 << 16)
 def _reading(claim: Claim, inputs: tuple[tuple[str, Mono], ...]) -> tuple[Mono, ...]:
     return tuple(_evaluate(claim, dict(inputs)))
