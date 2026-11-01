@@ -337,7 +337,8 @@ def _grouped_entries() -> dict:
                                                      ("flat_update_action", 0), ("independent_update_action", 0),
                                                      ("sign_update_coherence", 0), ("sign_update_coherence", 1))]
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
-        keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_zdot", 0))]
+        keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
+                                                     ("propagation_split", 1))]
     return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys}
 
 

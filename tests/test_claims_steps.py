@@ -5,7 +5,7 @@
     correlation that breaks independence after one step (`sgd_step_correlation`), the sign of a rank-one gradient
     (`sign_rank_one_action`);
 (b) the claims' exponent readings equal what the current rules compute (`rules.propagation_gain`, `update_gains`);
-(c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_ZDOT``
+(c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_SPLIT``
     and ``rules.LINEAR_INIT_FORWARD``);
 (d) round 3: which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
     exact moments) and the gain bound for an input change with any dependence on W (`transpose_reuse_upper`).
@@ -193,9 +193,7 @@ def test_split_is_max_of_clt_gain_on_the_change_and_coherent_gain_on_the_built_p
     expected = sigma + k + mono_max([fi / 2 + dx, fi - fo / 2 + built])
     got = sigma + rules.propagation_gain(fi, fo, share) + dx + k
     assert got == expected
-    # the split's two terms are the claim's, in order: coherent (built part), CLT (the change); the CLT term is
-    # LINEAR_INIT_FORWARD's (x renamed dx)
-    assert dict(PROPAGATION_SPLIT.terms[1]) == {("dx" if n == "x" else n): c for n, c in LINEAR_INIT_FORWARD.terms[0]}
+    # the split's two terms are the claim's, in order: coherent (built part), CLT (the change)
     assert PROPAGATION_SPLIT.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx, factor=k, share=share) == [
         sigma + fi - fo / 2 + dx + k + share, sigma + fi / 2 + dx + k]
     # a built part no larger than the change can only lower the gain, to the CLT term at the least
@@ -276,23 +274,29 @@ def test_deterministic_claims_have_no_reading():
 def test_propagation_gain_uses_its_claim(monkeypatch):
     n, m = Mono.of(width=2), Mono.of(width=1)
     assert rules.propagation_gain(n, m, ONE) == n - m / 2
-    changed = _with_terms(PROPAGATION_ZDOT, (
-        (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1)), ("share", F(1))),))
-    patch_claim(monkeypatch, rules, "PROPAGATION_ZDOT", changed)
+    assert rules.propagation_gain(n, n, Mono.of(width="-1/2")) == n / 2
+    changed = _with_terms(PROPAGATION_SPLIT, (
+        (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1)), ("share", F(1))),
+        (("sigma", F(1)), ("fan_in", F(3, 5)), ("dx", F(1)), ("factor", F(1)))))
+    patch_claim(monkeypatch, rules, "PROPAGATION_SPLIT", changed)
     assert rules.propagation_gain(n, m, ONE) == n - m / 4
     assert rules.propagation_gain(n, m, Mono.of(width="-1/2")) == n - m / 4 - Mono.of(width="1/2")
+    # the CLT term of a share is the split's term 1, not linear_init_forward's
+    assert rules.propagation_gain(n, n, Mono.of(width="-1/2")) == n * F(3, 5)
 
 
-def test_propagation_gain_is_the_zdot_claims_coherent_term_and_the_clt_term():
-    """The rule's coherent term is `propagation_zdot`'s (the split's term 0 is the same object), its CLT term the init claim's."""
-    assert PROPAGATION_SPLIT.terms[0] is PROPAGATION_ZDOT.terms[0]
+def test_propagation_gain_reads_the_split_and_not_its_fixed_ratio_special_case():
+    """`propagation_zdot` is the fixed-ratio limit case of the split's coherent term (the same term object), read by
+    no rule: at a fixed ratio it never exceeds the CLT term, so it never decides the rule's max."""
+    from tensor_engine.claim_readers import readers
+    read = readers()
+    assert "rules.propagation_gain" in read[PROPAGATION_SPLIT.name]
+    assert PROPAGATION_ZDOT.name not in read
+    assert PROPAGATION_ZDOT.terms == (PROPAGATION_SPLIT.terms[0],)
     for fi in FANS:
-        for fo in FANS:
-            for share in (ONE, Mono.of(width="-1/4"), Mono.of(depth="-1"), Mono.of(width="-2", depth="-1/2")):
-                clt = LINEAR_INIT_FORWARD.exponent(sigma=ONE, fan_in=fi, x=ONE, factor=ONE)
-                zdot = PROPAGATION_ZDOT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
-                assert rules.propagation_gain(fi, fo, share) == mono_max(zdot + clt)
-            assert rules.propagation_gain(fi, fo, None) == clt[0]
+        for share in (ONE, Mono.of(width="-1/4"), Mono.of(depth="-1")):
+            (coherent,) = PROPAGATION_ZDOT.exponent(sigma=ONE, fan_in=fi, fan_out=fi, dx=ONE, factor=ONE, share=share)
+            assert mono_max([coherent, fi / 2]) == fi / 2 == rules.propagation_gain(fi, fi, share)
 
 
 def test_independent_propagation_uses_init_claim(monkeypatch):

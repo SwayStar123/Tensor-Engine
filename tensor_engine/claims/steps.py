@@ -58,7 +58,7 @@ SGD_STEP_TWO_LAYER = Claim(
 TRANSPOSE_REUSE_ACTION = Claim(
     name="transpose_reuse_action",
     used_by=("validation of rules.propagation_gain (its coherent term, attained by a change built by backprop through W "
-             "itself, dx = W^T dy; the rule reads `propagation_zdot`, which carries this term for the built part of a "
+             "itself, dx = W^T dy; the rule reads `propagation_split`, which carries this term for the built part of a "
              "change and `linear_init_forward`'s CLT term for the rest)"),
     statement=("A random p x m matrix W (fan_in m, fan_out p) acting (`Ops.linear` k) on the change "
                "dx = `Ops.linearT` k W dy that backprop through W produces, z = k^2 W W^T dy. Hypotheses: ALL "
