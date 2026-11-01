@@ -167,6 +167,7 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+- A routed matrix use's members' own changes add as √k (member-private input), not aligned (2026-10-31).
 - Parameter-free growing position sums and means use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -409,6 +410,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups (todo P1.7, P1.9a, P2.17a-b).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
+- **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
+  finite-size factors (2026-10-31).
 - **Rerun the key pre-fix results** with 3 seeds.
 - **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not

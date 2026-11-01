@@ -77,7 +77,8 @@ theorem upperSum_of_prune {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q 
     `g` with the input unchanged has the terms g + gain + factor + x, one per gain (a sign update's coherent and own
     gains `t0`, `t1` are its whole gains `prune [t0, t1]` unpruned, `updateGainsPart_split`). `qg` is the quantity of
     the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size `qmu` summed with the
-    update structure's action `Gq`, as for a live step). -/
+    update structure's action `Gq`, as for a live step). Its only concrete instance (`WitnessGrown`) is a plain op with
+    an aligned update: no routed or sign-update witness discharges `hid`. -/
 theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear") {st : String}
     {rk : Option Exp} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)

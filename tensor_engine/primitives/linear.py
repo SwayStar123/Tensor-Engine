@@ -123,6 +123,13 @@ ROUTED_SIGN_COHERENCE = Stated(
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
     "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+ROUTED_FLAT_RISE = Stated(
+    "routed flat-update rise",
+    "a flat (orthogonalised) update of a routed matrix use: the routed change at a small base grows faster along width "
+    "x granularity than the rules read, beyond the `selected-mean centering` and `row-space share` factors, with "
+    "normalised weights or not (measured for the router's update; open, not derived), so a base tuned there does not "
+    "see the rise (findings 2026-10-31)")
+
 
 def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
@@ -156,8 +163,12 @@ class Linear(Primitive):
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
-        if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN:
-            update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
+        routed = "support_over" in op.attrs
+        structure = None if assumptions is None else rules.param_structure(op, assumptions)
+        if structure == Structure.SIGN:
+            update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if routed else ())
+        elif structure == Structure.FLAT and routed:
+            update = (ROUTED_FLAT_RISE,)
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)

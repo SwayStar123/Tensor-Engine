@@ -223,8 +223,8 @@ _REGISTRY_CACHE = ("the corpus never changes the activation registry; tests/test
 _GUARDED_BUILT = ("an error path: a part built through W^T needs a share; the linear rule reads its built part only "
                   "when the share is present (`primitives.linear.BUILT`), so no query reaches it")
 
-_VALIDATED_PART = ("an error path: the rule language rejects an unknown part when the rule is written "
-                   "(`rulelang.UpdateGains`, `rulelang.PropagationGain`), so no query reaches it")
+_VALIDATED_PART = ("an error path: the shipped rules' parts are literals (`primitives.linear`), so no query reaches "
+                   "it; tests/test_claims_linear.py::test_gain_parts_are_validated does")
 
 UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part == "built"', "true"): _GUARDED_BUILT,

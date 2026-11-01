@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (11522 of 155111 lines); **claim-count share: 23%** (145 of 635 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 22%** (34602 of 155111 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 30%; 30% including TP. Generated Lean is not counted in those hand-written shares: 30275 lines, of which 19653 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (11522 of 155375 lines); **claim-count share: 23%** (145 of 635 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 22%** (34861 of 155375 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 30%; 30% including TP. Generated Lean is not counted in those hand-written shares: 30290 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -65,14 +65,14 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 11207 | 7.2% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.2% | claims -> executor (the training code reads the claim) |
-| rule model | 34602 | 22.3% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 34861 | 22.4% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 58 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 5982 | 3.9% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 50669 | 32.7% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 50499 | 32.6% | none (research) |
-| unreached | 1320 | 0.9% | none (no root uses it) |
+| extra | 50669 | 32.6% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 50499 | 32.5% | none (research) |
+| unreached | 1325 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -81,8 +81,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
 | Programs | 32795 | 1% | extra | 0 / 35 | - | 766 (0) |
+| RuleCheck | 14423 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | Blocks | 14239 | 0% | extra | 0 / 40 | - | 506 (0) |
-| RuleCheck | 14219 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | TrainedStack | 4588 | 89% | rule model | 0 / 22 | - | 407 (0) |
 | AdamBatch | 4269 | 0% | research | 0 / 15 | - | 290 (0) |
@@ -90,7 +90,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | PreNormLimit | 4043 | 0% | research | 0 / 12 | - | 231 (0) |
 | TrainedDeep | 3672 | 99% | rule model | 0 / 10 | - | 205 (0) |
 | MuonBatch | 3630 | 6% | research | 1 / 9 | step_constants | 183 (0) |
-| TrainedRules | 3627 | 93% | rule model | 1 / 18 | rules | 250 (0) |
+| TrainedRules | 3629 | 93% | rule model | 1 / 18 | rules | 250 (0) |
 | AttentionHeads | 3596 | 0% | extra | 0 / 10 | - | 181 (0) |
 | AttentionAdam | 3572 | 0% | research | 0 / 11 | - | 145 (0) |
 | NormAdam | 2508 | 0% | research | 0 / 11 | - | 139 (0) |
@@ -102,8 +102,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | NormLimit | 2124 | 0% | research | 0 / 9 | - | 173 (0) |
 | Rates | 2076 | 0% | extra | 0 / 2 | - | 81 (0) |
 | BatchLimit | 1999 | 0% | research | 0 / 9 | - | 120 (0) |
+| RuleModel | 1763 | 100% | rule model | - | - | 580 (0) |
 | NetLaw | 1717 | 0% | research | 0 / 15 | - | 247 (0) |
-| RuleModel | 1705 | 100% | rule model | - | - | 565 (0) |
 | Solver | 1679 | 0% | cited | 0 / 3 | - | 18905 (18889) |
 | StreamMix | 1640 | 96% | rule | 10 / 10 | primitives | 205 (0) |
 | UpdateActions | 1575 | 96% | rule model | 0 / 10 | - | 66 (0) |
@@ -273,10 +273,12 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - post_moment_shared_damping — conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked: `update_norms.POST_MOMENT_SHARED_DAMPING`
 - query update as a readout — conditional modelling assumption — query updates behave as readouts only under the stated dependence structure: `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
 - relative step weight scale — conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined: `relative.RELATIVE_WEIGHT_SCALE`
+- routed flat-update rise — conditional modelling assumption — a routed matrix's flat update changes the routed output more than the rules read at a small base; the size is measured, not derived: `primitives.linear.ROUTED_FLAT_RISE`
 - routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law: `primitives.linear.ROUTED_SIGN_COHERENCE`
 - row-space share — conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law: `capture.ROW_SPACE_SHARE`
 - scan gradient independence — conditional modelling assumption — scan states and their backward signals can correlate after training: `primitives.delta_rule.GRADIENT_INDEPENDENCE`, `primitives.delta_rule.DeltaRule.assumes`
 - second-moment blocks are dense — conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested): `calculus.BLOCK_SECOND_MOMENT`
+- selected-mean centering — conditional modelling approximation — the members' deviations from their selected mean carry (k - 1) / k of a member's square, read as 1 (bounds this factor's contribution to the rise at a small base, not the total rise): `primitives.route.SELECTED_MEAN_CENTERING`
 - selection fixed over a step — conditional modelling assumption — routing boundaries can change during a finite update: `primitives.keymask.SELECTION_FIXED`, `primitives.keymask.Keymask.assumes`, `primitives.route.FIXED_SELECTION`, `primitives.route.Route.assumes`
 - sgd sized by its largest gradient — conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention: `calculus.SGD_PEAK`
 - sign_correlation_map — approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality: `update_norms.SIGN_CORRELATION_MAP`

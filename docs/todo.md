@@ -717,22 +717,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          or DeepSeek's MoE res rows sit at the float32 floor; the row-sum half of `MARGINAL_CONTRACTION` is not
          formalised; the read gates' finite-depth residue at 2 blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after;
          findings 2026-10-31) stays in the depth fit;
-       - `Route.delta` reads the members' own (local) changes as √k only for sign updates: a flat (Muon) update has no
-         coherent / fluctuation split (FLAT_UPDATE_ACTION is a row-space identity; heuristically term 0 fi - P_eff/2,
-         term 1 fi/2 with P_eff the gradient's rank), so Muon's routed change stays aligned (scores frozen: -0.54 for
-         0); inherited (prop) changes stay aligned at the route (their part built through a member's transpose needs a
-         prop split, a depth change); SGD's and Muon's weights' change along width × granularity measures -0.28 / -0.05
-         for the init reading's -1/2, the router's own change +0.11 / +0.32 above the engine (the score normaliser; the
-         factor routed minus scores is -0.38 / -0.37 under Adam, SGD and Muon alike: `MOE_EXPECTED`, findings
-         2026-10-31);
-       - a shared input's fluctuations (correlation ~ k / N) are read aligned: the routed change measures -0.20 ± 0.06
-         for the engine's 0 (the √k reading's -1/2 excluded), the partial correlation not derived;
-       - `member_private` is conservative: a shared parameter or an input without the group (a bias, a gain) makes the
-         input shared; the fluctuations' mean beyond the Stein term on a nonzero-mean input (silu) is not counted, as
-         for a dense use;
+       - routed changes (findings 2026-10-31): a flat (Muon) update has no coherent / fluctuation split, so `Route.delta`
+         reads its members' changes aligned (scores frozen: -0.54 for 0). The part along g_p of its action on a training
+         input needs E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩, a spectral integral (Stein on g_p, Daleckii–Krein) not yet derived.
+         Inherited (prop) changes stay aligned at the route (a prop split is a depth change). Muon's routed change
+         stays 0.10-0.13 above the rule at 8-16 positions per step (k_base = 8, N_base = 16) with its scores
+         conforming, normalised or not, beyond both stated finite-size factors (`routed flat-update rise`, stated);
+       - a shared input's fluctuations are read aligned: exact while k / N or k is fixed, an over-estimate on joint
+         experts × granularity rays. Reading them needs the route to see the own fluctuation apart from the coherent
+         parts in "shared" (a channel-model change); only test graphs route a shared-input matrix use;
+       - `member_private` is conservative (a shared parameter, or an input without the group, makes it shared); the
+         fluctuations' mean beyond the Stein term on a nonzero-mean input (silu) is not counted, as for a dense use;
        - the joint (multi-axis) rules of `moe_block(normalize=False)` are sampled-on-budget: W_down's lr changed on
-         width × granularity rays (findings 2026-10-31) with no CPU-sized check of the joint rule (conformance measures
-         one named axis; a single-ray derivation holds its own inits and is a different problem);
+         width × granularity rays with no CPU-sized check (conformance measures one named axis);
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
          (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
        - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);

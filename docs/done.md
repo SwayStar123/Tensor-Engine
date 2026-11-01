@@ -1,10 +1,11 @@
 # Done
 - **Task 37: routed members' own changes add as √k (2026-10-31).** A routed matrix use's change splits by channel
-  (coherent parts in "shared"; the CLT action, and the fluctuations on a member-private input, in "local"); `Route.delta`
-  reads member-private values' local change as an uncorrelated sum, and at the init reading the weights' change as
-  D^-1/2 coherent plus √k. Along granularity the full block stays at 0 (the weights' part along g, pre-asymptotic to
-  k ~ 2e5); scores frozen it conforms at −1/2 (findings 2026-10-31). Routed linear uses' per-channel soundness theorems
-  are open (`Plain`, `docs/formalization.md`).
+  (coherent parts "shared"; the CLT action and, on a member-private input, the fluctuations "local"); `Route.delta` sums
+  member-private values' local change as uncorrelated and, at the init reading, the weights' change as D^-1/2 coherent
+  plus √k. Scores frozen the routed change conforms at −1/2; the full block stays at 0 along granularity (pre-asymptotic
+  to k ~ 2e5). Shared-input fluctuations have a closed form; the router-only rise from below is stated as two finite-size
+  factors (selected-mean centering, row-space share), Muon's routed change beyond both open. Findings 2026-10-31; the routed uses'
+  per-channel soundness theorems are open (`docs/formalization.md`).
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
