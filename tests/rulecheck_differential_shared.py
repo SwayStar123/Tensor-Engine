@@ -1599,6 +1599,19 @@ NEW_KIND_GRAPHS = {
 }
 
 
+class _EmitShifted:
+    """The wrapped rule context with every emitted term moved by one width power; all else is read through."""
+
+    def __init__(self, ctx):
+        self._ctx = ctx
+
+    def emit(self, channel, term):
+        self._ctx.emit(channel, term + Mono.of(width=1))
+
+    def __getattr__(self, name):
+        return getattr(self._ctx, name)
+
+
 @pytest.mark.parametrize(("kind", "direction"), [
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
@@ -1626,13 +1639,7 @@ def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkey
         if op.kind != kind:
             return real(op, *args)
         if direction == "delta":        # emitted terms too: a routing emit moves a term, it is still the rule's result
-            ctx = args[-1]
-            emit = ctx.emit
-            ctx.emit = lambda channel, term: emit(channel, term + Mono.of(width=1))
-            try:
-                result = real(op, *args)
-            finally:
-                ctx.emit = emit
+            result = real(op, *args[:-1], _EmitShifted(args[-1]))
         else:
             result = real(op, *args)
         if direction == "param_activation":
