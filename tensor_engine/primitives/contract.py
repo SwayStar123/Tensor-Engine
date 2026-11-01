@@ -10,7 +10,7 @@ from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
                       KEY_POSITION_NULL)
-from ..claims.core import ALL_INPUTS, gradient_of
+from ..claims.core import gradient_of
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
@@ -93,9 +93,11 @@ class Contract(Primitive):
         keys = op.attrs.get("keys", ONE)
         training = a.gradient_scale == GradientScale.TRAINING
         common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
-        with gradient_of(ALL_INPUTS):           # both operands' gradients read dS under one regime
-            return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
-                    for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
+        with gradient_of(0):
+            d_a = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=keys, mean=xs[1] + common, noise=xs[1])
+        with gradient_of(1):
+            d_b = CONTRACT_BACKWARD_QUERIES.exponent(grad=g, factor=factor, count=keys, mean=xs[0] + common, noise=xs[0])
+        return [mono_max(d_a), mono_max(d_b)]
 
     def homogeneous(self, op):
         return (0, 1)  # bilinear

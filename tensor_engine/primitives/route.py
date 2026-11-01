@@ -184,7 +184,7 @@ class Route(Primitive):
         # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
         training = a.gradient_scale == GradientScale.TRAINING
         with gradient_of(0):
-            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE)
+            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=op.output.size)
             summed = rules.sum_gains(op.output.size, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
             per_member = [factor + g + xs[1] + gain for gain in summed]
             if normaliser is not None:

@@ -215,12 +215,12 @@ class DeltaRule(Primitive):
         x = _parts(op, xs)
         key_size, value_size, memory = _sizes(op)
         how = Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
-        with gradient_of(ALL_INPUTS):           # every slot's gradient reads the backward sums
+        with gradient_of(ALL_INPUTS):           # every slot's claim reads memory_sum, and the key or value sum
             read_under(GRADIENT_INDEPENDENCE)   # CLT at init, aligned in training
-        key = rules.aligned_gain(key_size, how)
-        common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
-                      value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),
-                      channel_sum=key if _scalar_decay(op) else ONE)
+            key = rules.aligned_gain(key_size, how)
+            common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
+                          value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),
+                          channel_sum=key if _scalar_decay(op) else ONE)
         paths = 2 if op.attrs["erase"] else 1               # write path, and erasure path
         claims = {"q": DELTA_RULE_BACKWARD_QUERY, "k": DELTA_RULE_BACKWARD_KEY, "v": DELTA_RULE_BACKWARD_VALUE,
                   "beta": DELTA_RULE_BACKWARD_BETA, "decay": DELTA_RULE_BACKWARD_DECAY}

@@ -339,12 +339,14 @@ def test_scan_gradient_independence_rests_on_the_parameters_upstream_of_the_scan
     assert _carriers(_scan_graph(), GRADIENT_INDEPENDENCE, assumptions=assumptions) == {"V", "Q", "Wv"}
 
 
-def _mix_graph(cut=None, targets=False):
+def _mix_graph(cut=None, targets=False, grown=True):
     """x -> V -> sigmoid(Ww h) weights and Wx h values (n of them) -> mix -> R. ``cut``: Ww frozen, or V's output
-    detached. ``targets``: one weight per (value, hidden coordinate), mixing the values into n targets."""
+    detached. ``targets``: one weight per (value, hidden coordinate), mixing the values into n targets. ``grown``:
+    whether n grows with the width (else the sums over it are over a fixed count)."""
     from tensor_engine import Graph
     g = Graph()
-    d_in, n, streams, out = g.dim("in"), g.dim("hidden", width=1), g.dim("streams"), g.dim("out")
+    growth = {"width": 1} if grown else {}
+    d_in, n, streams, out = g.dim("in"), g.dim("hidden", **growth), g.dim("streams"), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     if cut == "stop_gradient":
         h = g.stop_gradient(h, "h_detached")
@@ -368,12 +370,20 @@ def test_mix_values_gradient_rests_on_its_target_sum(gradient_scale, targets, ex
 
 @pytest.mark.parametrize("cut,expected", [(None, {"V", "Ww"}), ("frozen", {"V"}), ("stop_gradient", {"Ww"})])
 def test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_the_weights(cut, expected):
-    """claims.COEFFICIENT_GRADIENT's regime (the mix weights' gradient) on the parameters upstream of the weights, not
+    """The mix weights' gradient (a coefficient's, over a growing sum) on the parameters upstream of the weights, not
     the values' Wx (its gradient w g reads no coefficient gradient) or the readout R."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     from tensor_engine.primitives.mix import Mix
     assert COEFFICIENT_GRADIENT_INDEPENDENCE not in Mix.assumes
     assert _carriers(_mix_graph(cut), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+
+
+@pytest.mark.parametrize("grown,expected", [(True, {"V", "Ww"}), (False, set())])
+def test_coefficient_gradient_independence_is_stated_only_for_a_growing_sum(grown, expected):
+    """The mix weights' gradient is a sum over the values' other coordinates: a statement about a growing sum, so a
+    fixed count states nothing (as attend's, route's and the multi-stream residual's coefficient gradients)."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    assert _carriers(_mix_graph(grown=grown), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
 
 
 def test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_input():
@@ -388,18 +398,20 @@ def test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_inp
     assert _carriers(M.attention_block(), VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
 
 
-def test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_scores():
-    """The route's score gradient c <g, v_e - u> / S (a coefficient's): the router W_r and V upstream of the scores,
-    not the members W_e, whose gradient (the weights times g) reads none."""
+@pytest.mark.parametrize("grown,expected", [(True, {"V", "W_r"}), (False, set())])
+def test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_scores(grown, expected):
+    """The route's score gradient c <g, v_e - u> / S (a coefficient's, a sum over the value coordinates): the router
+    W_r and V upstream of the scores, not the members W_e, whose gradient (the weights times g) reads none; a fixed
+    value width states nothing."""
     from tensor_engine import Graph
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     g = Graph(positions=Mono.of(positions=1))
-    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    d_in, n, out = g.dim("in"), g.dim("hidden", **({"width": 1} if grown else {})), g.dim("out")
     group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
     g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
-    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == {"V", "W_r"}
+    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
 
 
 def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
@@ -489,36 +501,74 @@ def test_every_backward_reading_that_changes_in_training_declares_its_regime():
 
 
 def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
-    """Soundness of the per-input tags: the claim readings (`Claim.exponent`, a sum's gain included) made under
+    """Soundness of the per-input tags. The readings (a claim's `Claim.exponent`, a sum's gain) made under
     `gradient_of(i)` of an input with a regime reach that input's gradient and no other, and one of them reaches it (a
-    reading may only size a statement, e.g. a declared P_eff). Each reading adds a fresh axis to all its terms (no
-    term's dominance changes); the gradients that carry it are the ones it computes."""
+    reading may only size a statement, e.g. a declared P_eff). The readings made under `ALL_INPUTS` of an op with a
+    shared regime reach every gradient it computes, each through at least one of them. Each reading adds a fresh axis to
+    all its terms (no term's dominance changes); the gradients that carry it are the ones it computes."""
+    from tensor_engine import rules
     from tensor_engine.claims import core
+    from tensor_engine.claims.core import ALL_INPUTS
+    from tensor_engine.primitives import delta_rule
     made = []
 
     def probe(fn):
         def probed(*args, **kwargs):
             axis = f"probe{len(made)}"
             made.append((core._GRADIENT_OF.get(), axis))
-            return [t + Mono.of(**{axis: 1}) for t in fn(*args, **kwargs)]
+            out = fn(*args, **kwargs)
+            fresh = Mono.of(**{axis: 1})
+            return out + fresh if isinstance(out, Mono) else [t + fresh for t in out]
         return probed
 
-    monkeypatch.setattr(core.Claim, "exponent", probe(core.Claim.exponent))
+    for owner, name in ((core.Claim, "exponent"), (rules, "aligned_gain"), (rules, "sum_gains"),
+                        (delta_rule, "_memory_gain")):
+        monkeypatch.setattr(owner, name, probe(getattr(owner, name)))
     checked, wrong = set(), []
     for graph in _backward_corpus():
         for op in graph.ops:
             for scale in ("init", "training"):
                 made.clear()
                 read, grads = _symbolic_backward(op, scale)
-                reached = {}            # tagged input -> the gradients its readings reach
+                carriers = [j for j, grad in enumerate(grads) if grad is not None]
+                reached, shared = {}, set()         # tagged input -> the gradients its readings reach; the shared ones
                 for index, axis in made:
-                    if isinstance(index, int) and read.get(index):
-                        reached.setdefault(index, set()).update(
-                            j for j, grad in enumerate(grads) if grad is not None and axis in grad.axes)
-                checked |= {op.kind} if reached else set()
+                    hit = {j for j in carriers if axis in grads[j].axes}
+                    if index == ALL_INPUTS and read.get(ALL_INPUTS):
+                        shared |= hit
+                    elif isinstance(index, int) and read.get(index):
+                        reached.setdefault(index, set()).update(hit)
+                if read.get(ALL_INPUTS):
+                    checked.add(op.kind)
+                    wrong += [] if shared == set(carriers) else [(op.kind, op.output.name, scale, "all", sorted(shared))]
+                if reached:
+                    checked.add(op.kind)
                 wrong += [(op.kind, op.output.name, scale, i, sorted(r)) for i, r in reached.items() if r != {i}]
-    assert {"attend", "hyper_residual", "linear", "mix", "route"} <= checked
+    assert {"attend", "contract", "delta_rule", "hyper_residual", "linear", "mix", "route"} <= checked
     assert not wrong
+
+
+@pytest.mark.parametrize("grown,expected", [(True, {"embed", "ln", "W_pre", "W_post", "W_res", "W_up", "W_down"}),
+                                            (False, set())])
+def test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feature_sum(grown, expected):
+    """The mixing's and the write's gradients sum over the stream's feature coordinates (a coefficient's): a fixed
+    feature width states nothing."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n")
+    growth = {"width": 1} if grown else {}
+    d, d_ff = g.dim("d", **growth), g.dim("d_ff", **growth)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
+    xh = g.norm(X, "xh", gain=False)
+    A, C = (g.act(g.linear(xh, (n,), "W_" + name), "sigmoid", name=name) for name in ("pre", "post"))
+    B = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B")
+    h = g.norm(g.mix(A, X, n, "read"), "ln")
+    branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
+    X = g.hyper_residual(X, B, C, branch, "res")
+    g.loss(g.linear(g.norm(g.mix(A, X, n, "collapse"), "ln_f"), vocab, "head"))
+    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
 
 
 def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_branch():

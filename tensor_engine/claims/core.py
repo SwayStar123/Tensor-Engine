@@ -9,7 +9,7 @@ from fractions import Fraction
 from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
-from ..exponents import Mono
+from ..exponents import ONE, Mono
 
 F = Fraction
 
@@ -23,9 +23,15 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
 _REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
-_GRADIENT_OF: ContextVar[int | str | None] = ContextVar("gradient_of", default=None)
 
-ALL_INPUTS = "all inputs"       # `gradient_of`: a reading every input's gradient shares
+
+class _AllInputs:
+    def __repr__(self) -> str:
+        return "ALL_INPUTS"
+
+
+ALL_INPUTS = _AllInputs()       # `gradient_of`: a reading every input's gradient shares
+_GRADIENT_OF: ContextVar[int | _AllInputs | None] = ContextVar("gradient_of", default=None)
 
 
 @contextmanager
@@ -56,16 +62,16 @@ def regimes_read(inputs: int):
     """The (input index or `ALL_INPUTS`, regime) pairs the backward readings of an op with ``inputs`` inputs evaluated
     inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in."""
     log: list = []
-    token, outer = _REGIMES.set((log, inputs)), _GRADIENT_OF.set(None)
+    regimes_token, gradient_token = _REGIMES.set((log, inputs)), _GRADIENT_OF.set(None)
     try:
         yield log
     finally:
-        _GRADIENT_OF.reset(outer)
-        _REGIMES.reset(token)
+        _GRADIENT_OF.reset(gradient_token)
+        _REGIMES.reset(regimes_token)
 
 
 @contextmanager
-def gradient_of(index: int | str):
+def gradient_of(index: int | _AllInputs):
     """The readings inside compute the gradient of the op's input ``index``, or every input's (`ALL_INPUTS`)."""
     token = _GRADIENT_OF.set(index)
     try:
@@ -74,11 +80,12 @@ def gradient_of(index: int | str):
         _GRADIENT_OF.reset(token)
 
 
-def read_under(*regimes: Stated) -> None:
-    """Declare the regimes a reading without a claim of its own rests on (`regimes_read`). Fails closed: in the
-    backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
+def read_under(*regimes: Stated, over: Mono | None = None) -> None:
+    """Declare the regimes a reading without a claim of its own rests on (`regimes_read`). ``over``: the count the
+    reading sums, whose regimes are statements about a growing sum: nothing is declared for a count that does not grow.
+    Fails closed: in the backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
     state = _REGIMES.get()
-    if state is None or not regimes:
+    if state is None or not regimes or over == ONE:
         return
     log, inputs = state
     index = _GRADIENT_OF.get()

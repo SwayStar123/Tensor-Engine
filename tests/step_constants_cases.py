@@ -1311,6 +1311,60 @@ def test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw():
         assert DRAWN_STEP not in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
 
 
+def _drawn_cases():
+    from tensor_engine.calculus import Elementwise, Identity, Kronecker, Orthogonal, Rotated
+    from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
+    return [
+        # (transform, method, uses, reads the gradient's draw)
+        (Kronecker(0.25, 0.25), "first_step", 8, True),
+        (Rotated(), "first_step", 8, True),
+        (Orthogonal(), "first_step", 8, True),
+        (Balanced(), "first_step", 8, True),
+        (Balanced(iterations=1), "first_step", 1, True),            # too few normalisations for the sign outer product
+        (Elementwise(power=2, moment="factored"), "first_step", 8, True),
+        (Elementwise(moment="rows"), "first_step", 8, True),
+        (Elementwise(moment="rows"), "action_ratio", 8, True),
+        (SignOrthogonal(), "first_step", 8, True),
+        (SignOrthogonal(), "action_ratio", 1, True),
+        (PostSecondMoment(Orthogonal(), "entry"), "first_step", 8, True),
+        (PostSecondMoment(Orthogonal(), "rows"), "first_step", 8, True),
+        (PostSecondMoment(Orthogonal(), "rows"), "action_ratio", 8, True),
+        (Elementwise(), "first_step", 8, False),                    # Adam's sign step: closed form
+        (Elementwise(), "action_ratio", 8, False),
+        (Identity(), "first_step", 8, False),                       # SGD
+        (Identity(), "action_ratio", 8, False),
+        (Balanced(), "first_step", 1, False),                       # rank one: the sign outer product
+        (SignOrthogonal(), "first_step", 1, False),                 # Sign(G) of one use: closed form
+        (PostSecondMoment(Orthogonal(), "rows"), "first_step", 1, False),     # one use: the row block's closed form
+    ]
+
+
+@pytest.mark.parametrize("transform, method, uses, reads", _drawn_cases(),
+                         ids=lambda case: case if isinstance(case, (str, int)) else type(case).__name__)
+def test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw(transform, method, uses, reads):
+    """`DRAWN_STEP` is stated in the law's step context (`GradientLaw.context`) by every transform step read on the
+    gradient's draw (`_gradient_draw`), and not by those with a closed form over the law."""
+    from tensor_engine.step_constants import DRAWN_STEP, StepContext
+    sc = StepContext(None, 1, 1)
+    getattr(transform, method)(dataclasses.replace(_law(uses), context=sc), BETAS)
+    assert (DRAWN_STEP in sc.stated) == reads
+
+
+@pytest.mark.parametrize("uses, exact", [(1, True), (8, False)])
+def test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step(uses, exact):
+    """Muon's spectrum and Stein ratio on a single use read an exactly rank-one matrix (one singular value, ||G||_F;
+    R = 1): no draw is assumed. Several uses read the draw; a drawn entry read (`gradient_matrix`) always does."""
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.step_constants import DRAWN_STEP, StepContext, gradient_matrix
+    sc = StepContext(None, 1, 1)
+    law = dataclasses.replace(_law(uses), context=sc)
+    Orthogonal().first_step(law, BETAS)
+    assert (DRAWN_STEP not in sc.stated) == exact
+    sc.stated.clear()
+    gradient_matrix(law)
+    assert DRAWN_STEP in sc.stated
+
+
 def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
     """`drawn_step` / `drawn_action` run the executed step on `gradient_matrix`'s draw: on Muon (`gradient_spectrum`'s
     draw) they give `muon_spectrum_response` exactly, on the sign step and SGD the closed-form expectations up to the

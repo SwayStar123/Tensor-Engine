@@ -12,8 +12,8 @@ from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
-                        MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, TESTED_USE, Under, UpdateGains, Var, claim,
-                        present_, str_eq)
+                        MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under, UpdateGains, Var,
+                        claim, present_, str_eq)
 from .base import POSITION, Primitive, passes, stored_std, weight_std
 
 
@@ -51,7 +51,7 @@ def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) 
 
 def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
     """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment)."""
-    return Under((BACKWARD_ALIGNMENT, TESTED_USE), UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK))
+    return Under((BACKWARD_ALIGNMENT,), OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK)))
 
 
 BACKWARD = Cat(

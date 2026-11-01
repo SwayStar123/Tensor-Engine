@@ -20,7 +20,8 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import VALUES_GRADIENT_INDEPENDENCE, Coherence, GradientScale, Stated
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE, Coherence, GradientScale,
+                           Stated)
 from ..capture import averaged
 from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                       WEIGHTED_SUM_VJP)
@@ -147,14 +148,14 @@ class Mix(Primitive):
         training = a.gradient_scale == GradientScale.TRAINING
         common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
         with gradient_of(0):
+            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=count)
             d_weights = COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
                                                       factor=factor)
         # values: dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
         target_count = total_size(op.attrs.get("targets", ()))
         with gradient_of(1):
-            if target_count != ONE:
-                read_under(VALUES_GRADIENT_INDEPENDENCE)
+            read_under(VALUES_GRADIENT_INDEPENDENCE, over=target_count)
             targets = rules.aligned_gain(target_count, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
             d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]
         return [mono_max(d_weights), mono_max(d_values)]

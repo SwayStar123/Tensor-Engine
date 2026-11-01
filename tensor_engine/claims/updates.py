@@ -190,6 +190,8 @@ NEWTON_SCHULZ_SPECTRAL = Claim(
 )
 
 _BAND_STEPS = 5                     # Newton-Schulz steps from which the band holds
+_DELTA, _LO, _HI, _GROWTH = F(1, 500), F(17, 25), F(121, 100), F(321, 100)
+_A = 3.4445                         # the quintic's linear coefficient (`newton_schulz.NEWTON_SCHULZ`)
 
 NEWTON_SCHULZ_BAND = Claim(
     name="newton_schulz_band",
@@ -199,16 +201,16 @@ NEWTON_SCHULZ_BAND = Claim(
              "constants; tests/test_lean_differential_updates.py)"),
     statement=("The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 does NOT converge to 1 (it is not "
                f"the polar factor): (1) for k >= {_BAND_STEPS} steps and any normalised singular value t in [delta, 1], "
-               f"p^k(t) lies in [lo, hi] = [0.68, 1.21], delta = 1/500, below the linear crossover a^-{_BAND_STEPS} = "
-               f"{3.4445 ** -_BAND_STEPS:.3g} (a = 3.4445); (2) on [0, hi], p^k(t) >= min(g^k t, lo) with g = 321/100 "
+               f"p^k(t) lies in [lo, hi] = [{float(_LO):g}, {float(_HI):g}], delta = {_DELTA}, below the linear crossover "
+               f"a^-{_BAND_STEPS} = {_A ** -_BAND_STEPS:.3g} (a = {_A}); (2) on [0, hi], p^k(t) >= min(g^k t, lo) with "
+               f"g = {_GROWTH} "
                "and p^k(t) <= hi for every k: smaller values grow at least g-fold per step until they enter the band. "
                f"(1) follows from (2) since g^{_BAND_STEPS} delta >= lo. (Numerically the band is [0.6818, 1.2024] and "
                "the threshold ~0.0015; the stated rational constants are slightly looser.) Applied to the executed op "
                "by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram "
                "eigenvalues)."),
     terms=(),
-    constants=(("delta", F(1, 500)), ("lo", F(17, 25)), ("hi", F(121, 100)), ("growth", F(321, 100)),
-               ("steps", F(_BAND_STEPS))),
+    constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("growth", _GROWTH), ("steps", F(_BAND_STEPS))),
     lean_identity="""
 (∀ (k : ℕ) (t : ℝ), {n_steps} ≤ k → {k_delta} ≤ t → t ≤ 1 →
   {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧

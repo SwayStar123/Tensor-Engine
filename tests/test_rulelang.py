@@ -10,8 +10,8 @@ from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let,
-                                    MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, TESTED_USE, Term, Under,
-                                    UpdateGains, Var, claim, present)
+                                    MaxOf, OnTestedInput, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term,
+                                    Under, UpdateGains, Var, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -143,9 +143,8 @@ def test_a_backward_entry_declares_its_regime_for_its_own_input(entry):
 
 @pytest.mark.parametrize("how, stated", [("sign", True), ("flat", False), ("aligned", False)])
 def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
-    """`UpdateGains` itself reads no assumption, in any direction; `Under((TESTED_USE,), ...)` reads the tested-use
-    conditions of its structure (`rules.tested_use_stated`: a sign update's noncancellation and P_eff), and only over
-    an `UpdateGains`."""
+    """`UpdateGains` itself reads no assumption, in any direction; `OnTestedInput` reads the tested-use conditions of
+    its structure (`rules.tested_use_stated`: a sign update's noncancellation and P_eff)."""
     from tensor_engine.claims.core import regimes_read
     gains = UpdateGains(Input(0), Input(0), how, ONE_, NOTHING)
     with regimes_read(1) as log:
@@ -153,10 +152,9 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
         run_delta(RuleSet("t", NOTHING, gains, ()), _Op(), [W], [], None, _Ctx())
     assert log == []
     with regimes_read(1) as log:
-        assert _forward(Under((TESTED_USE,), gains), [W]) == _forward(gains, [W])
+        assert _forward(OnTestedInput(gains), [W]) == _forward(gains, [W])
     assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE)) if stated else [])
-    with pytest.raises(TypeError, match="not an UpdateGains"):
-        Under((TESTED_USE,), Input(0))
+    assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
 
 
 def test_sum_adds_every_combination_first_operand_outermost():

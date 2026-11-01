@@ -212,19 +212,19 @@ class Do(Expr):
     then: Expr
 
 
-TESTED_USE = "tested use"        # `Under`: the tested-use conditions of the update structure (`rules.tested_use_stated`)
-
-
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
-    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`), `TESTED_USE` among them
-    for the `UpdateGains` ``e`` acting on its tested input. Lean reads ``e``: its model states no assumptions."""
+    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`). Lean reads ``e``: its model
+    states no assumptions."""
     stated: tuple
     e: Expr
 
-    def __post_init__(self):
-        if TESTED_USE in self.stated and not isinstance(self.e, UpdateGains):
-            raise TypeError(f"Under: {TESTED_USE} over a {type(self.e).__name__}, not an UpdateGains")
+
+@dataclass(frozen=True, eq=False)
+class OnTestedInput(Expr):
+    """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
+    (`rules.tested_use_stated`). Lean reads ``e``."""
+    e: Expr
 
 
 @dataclass(frozen=True, eq=False)
