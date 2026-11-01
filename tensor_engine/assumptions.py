@@ -444,6 +444,10 @@ class Assumptions:
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
         coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
+    grown_starts: output names of the residual streams read at their start's trained scale, max(init, the start's
+        change per step) (`solve._start_change`): those whose start changes by more than its init scale (a readout's
+        output). None (default): derived by `derive` from its own solution; `evaluate` reads every stream at its start's
+        init scale. A tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
         eps C rho^(K-1) is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0 (`Sinkhorn.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
@@ -482,6 +486,7 @@ class Assumptions:
     init_coherent: tuple[Tensor, ...] | None = None
     depth_tied: tuple[str, ...] | None = None
     copy_common: tuple[str, ...] | None = None
+    grown_starts: tuple[str, ...] | None = None
     sinkhorn_defect_decay: Mono = Mono()
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
@@ -503,7 +508,7 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in ("depth_tied", "copy_common"):
+        for name in ("depth_tied", "copy_common", "grown_starts"):
             if getattr(self, name) is not None:
                 put(name, tuple(getattr(self, name)))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):

@@ -492,8 +492,8 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
                     and all(attained[v.owner] == d.forward[v.owner]
                             for v, coefficient in term.coeffs if v.kind == "F" and coefficient < 0)):
                 attained_terms.append(_substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
-        start = op.inputs[0].name if op.inputs else None
-        if primitives.of(op).stream_role == "start" and d.delta[start] is not None:    # read at its change too
+        if _start_change(op, {t: {Channel.SHARED: d.delta[t.name]} for t in op.inputs}, d.assumptions):
+            start = op.inputs[0].name           # read at its change too
             all_terms.append(d.delta[start])
             attained_terms += [d.attained_delta[start]] if d.attained_delta.get(start) is not None else []
         full = mono_max(all_terms)
@@ -745,9 +745,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         term_reads = claims.enter_context(claim_terms_used())
         ctx.used_known = False
         raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
-        # a stream whose start changes by more than its init scale (the previous solve's) is read at that change
-        outgrown = op.inputs and known.get(out.name, ONE) != known.get(op.inputs[0].name, ONE)
-        grown_start = _start_change(op, change) if outgrown else []
+        grown_start = _start_change(op, change, a)
         forward_terms = [ctx.sound(t) for t in raw_forward_terms] + grown_start
         ctx.operands = None
         forward_frozen = ctx.used_known
@@ -1699,10 +1697,16 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
     streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")
+    derive_starts = assumptions.grown_starts is None
+    if derive_starts:
+        assumptions = replace(assumptions, grown_starts=())
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                             pinned_factors=pinned_factors)
-        if derivation.forward == known:
+        starts = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
+        if starts != assumptions.grown_starts:      # read at the start's change from the next solve on
+            assumptions = replace(assumptions, grown_starts=starts)
+        elif derivation.forward == known:
             if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
                                                            fixed, grown, frozenset(),
                                                            pinned_factors=pinned_factors)):
@@ -2932,7 +2936,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        fwd[out] = (mono_max(rules.forward(op, xs, scales.get(name), ctx) + _start_change(op, change))
+        fwd[out] = (mono_max(rules.forward(op, xs, scales.get(name), ctx) + _start_change(op, change, ctx.assumptions))
                     if forward is None else forward[out.name])
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
@@ -2979,16 +2983,24 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     return fwd, change, updated
 
 
-def _start_change(op: Op, change: dict) -> list:
-    """The change per step of a residual stream's start, which the stream is read at besides its init scale (as a
-    zero-init layer's output is read at the size it grows to, `claims.LINEAR_ZERO_INIT_GROWN`): its blocks read and
-    are sized by the stream they see in training, which the start's own change sets at the first step even where its
-    init vanishes (a readout's). A start with no change (nothing upstream trains) is read at its init scale; the
-    blocks' own changes are not counted, so they cannot license themselves. Empty for any other op. The linear program
-    reads it only where the previous solve's start outgrew its init (else the exact init scale stays the divisor)."""
-    if primitives.of(op).stream_role != "start":
+def _start_change(op: Op, change: dict, assumptions: Assumptions) -> list:
+    """The change per step of a residual stream's start, which the stream is read at besides its init scale where the
+    start changes by more than that (`Assumptions.grown_starts`), as a zero-init layer's output is read at the size it
+    grows to (`claims.LINEAR_ZERO_INIT_GROWN`): the blocks read and are sized by the stream they see in training, which
+    the start's own change sets at the first step even where its init vanishes (a readout's). Only the start's change
+    counts, so the blocks cannot license themselves; a start that does not change keeps its init. Empty for any other
+    op."""
+    if op.output.name not in (assumptions.grown_starts or ()):
         return []
     return [v for v in change[op.inputs[0]].values() if v is not None]
+
+
+def _grown_starts(graph: Graph, d: Derivation) -> tuple[str, ...]:
+    """The streams whose start changes per step by more than its init scale on some axis (`Assumptions.grown_starts`)."""
+    def grown(t: Tensor) -> bool:
+        return d.delta[t.name] is not None and not d.delta[t.name].le(d.forward[t.name])
+    return tuple(sorted(op.output.name for op in graph.ops
+                        if primitives.of(op).stream_role == "start" and grown(op.inputs[0])))
 
 
 def _trained_scale(fwd: Mono, change: dict) -> Mono:
