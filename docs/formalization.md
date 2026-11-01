@@ -1137,9 +1137,9 @@ Lean itself, which is noncomputable over ℝ).
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a
   hypothesis of the route (ε → 0 can fail), not a verified side; G2
   `transformer_adam_feature_learning` (lower side for every group but W_Q / W_K, γ_A when H ≥ 1, at the witness:
-  orthonormal tokens, gelu / tanh, squared / logistic loss with a nonzero label; below a non-constructive η₀ depending
+  orthonormal tokens, gelu / tanh, a loss with Lipschitz ℓ', ℓ'(0) ≠ 0 somewhere (squared, logistic, softmax CE); below a non-constructive η₀ depending
   on T and the config);
-  G3 `transformer_adam_qk_step1_law` (a width limit at fixed ε₀: binds only for n ≳ (L/ε₀)², astronomical at the
+  G3 `transformer_adam_qk_step1_law` (a width limit at fixed ε₀: heuristically binds only for n ≳ (C/ε₀)², astronomical at the
   default ε₀). All at fixed L: no depth exponent is verified.
   - [ ] W_Q / W_K at t ≥ 2; a fixed lr; heads ∝ n; d_ff ≠ n; depth exponents
     (task 45).

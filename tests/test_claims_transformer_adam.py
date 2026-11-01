@@ -308,3 +308,25 @@ def test_lean_step_is_the_lean_gauge_run():
         torch.testing.assert_close(f_l, f_a, rtol=0, atol=1e-9)
         for k in SHAPES:
             torch.testing.assert_close(w_l[k], w_a[k], rtol=0, atol=1e-9)
+
+
+def test_witness_ce_derivative_is_torch_cross_entropy():
+    """`Witness.lean`'s `ceDeriv` (the causal softmax at the last row, where no logit is masked, minus the target) is the
+    gradient of torch's cross-entropy in the logits, and at the init limit output f = 0 it is 1/O − y, nonzero for a
+    one-hot target with O ≥ 2 (the `Loss.ce` witness condition)."""
+    torch.manual_seed(0)
+    o_dim = 4
+    causal_last = torch.tril(torch.ones(o_dim, o_dim, dtype=torch.bool))[o_dim - 1]
+
+    def ce_deriv(y, f):
+        return torch.softmax(f.masked_fill(~causal_last, float("-inf")), -1) - y
+
+    for f in (torch.randn(o_dim, dtype=D) * 3, torch.zeros(o_dim, dtype=D)):
+        for t in range(o_dim):
+            y = torch.nn.functional.one_hot(torch.tensor(t), o_dim).to(D)
+            logits = f.clone().requires_grad_(True)
+            torch.nn.functional.cross_entropy(logits[None], torch.tensor([t])).backward()
+            assert torch.allclose(logits.grad, ce_deriv(y, f), atol=1e-12)
+    zero = ce_deriv(torch.nn.functional.one_hot(torch.tensor(1), o_dim).to(D), torch.zeros(o_dim, dtype=D))
+    assert torch.allclose(zero, torch.full((o_dim,), 1 / o_dim, dtype=D) - torch.eye(o_dim, dtype=D)[1])
+    assert zero.abs().min() > 0.2

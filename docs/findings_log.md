@@ -10,7 +10,7 @@ At init the n-scaled backward of the pre-norm transformer is odd and the forward
 step-1 scores 0 and causal-uniform attention (`transformer_adam_qk_step1_law`; engine finding 9 was SGD, one block).
 The step-1 W_Q / W_K gradient is at the init (incoherent) scale, n^-1/2 below the training scale that the engine's ε
 rule tracks (`gradient_scale = TRAINING`, `ATTEND_BACKWARD_PROBS`), so Adam damps it: the normalised update is
-~ L/(ε₀√n) and the limit binds only for n ≳ (L/ε₀)², astronomical at the default ε₀ = 1e-12; at practical widths the
+~ C/(ε₀√n), C = O(1) (heuristic estimate, not proved), so the limit binds only for n ≳ (C/ε₀)², astronomical at the default ε₀ = 1e-12; at practical widths the
 step-1 update is plausibly sign-like (not proved). At the witness and below a non-constructive η₀(T, config), every
 group but W_Q / W_K (γ_A when H ≥ 1) has Θ(1) own updates at every step 1..T (`transformer_adam_feature_learning`; steps
 ≥ 2 follow from step 1 by continuity in η). The trained embedding alone moves the stream by Θ(1), so stream movement is

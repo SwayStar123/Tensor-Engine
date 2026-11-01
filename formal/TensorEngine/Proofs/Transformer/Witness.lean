@@ -19,7 +19,7 @@ structure Loss {S O : ℕ} (dl : Fin S → (Fin O → ℝ) → Fin O → ℝ) : 
   ne : ∃ p o, dl p (fun _ => 0) o ≠ 0
 
 /-- The feature-learning witness: orthonormal inputs (so d ≥ S), act gelu or tanh with dact its executed VJP at
-    dy = 1, a `Loss` (squared or logistic with a nonzero label, softmax cross-entropy with a non-uniform target:
+    dy = 1, a `Loss` (squared or logistic with a nonzero label, softmax cross-entropy with y_po ≠ 1/O somewhere:
     `Loss.squared`, `Loss.logistic`, `Loss.ce`), c₀ ≠ 0, εN > 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, every epsilon and every
     base lr (the lr ratios r_g of `Cfg.scaleLr`) positive; L and H arbitrary. -/
 structure Witness : Prop where
@@ -68,7 +68,8 @@ lemma Loss.logistic (y : Fin S → Fin O → ℝ) (hy : ∃ p o, y p o ≠ 0) :
 def ceDeriv (y f : Fin O → ℝ) (o : Fin O) : ℝ :=
   Ops.causalSoftmaxRow ⟨O - 1, by have := o.isLt; omega⟩ f o - y o
 
-/-- Softmax cross-entropy whose target is not uniform at some position is a witness loss (ℓ'_p(0) = 1/O − y_p). -/
+/-- Softmax cross-entropy with y_po ≠ 1/O somewhere (e.g. a one-hot target, O ≥ 2) is a witness loss
+    (ℓ'_p(0) = 1/O − y_p). -/
 lemma Loss.ce (y : Fin S → Fin O → ℝ) (hy : ∃ p o, y p o ≠ 1 / O) : Loss fun p => ceDeriv (y p) := by
   refine ⟨fun p => ⟨2, LipschitzWith.of_dist_le_mul fun f f' => ?_⟩, ?_⟩
   · refine (dist_pi_le_iff (by positivity)).2 fun o => ?_
