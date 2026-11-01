@@ -1,6 +1,7 @@
 """Linear reductions over position axes, including growing pooled counts."""
 from ..assumptions import Stated
 from ..capture import averaged
+from ..claims import EQUICORRELATED_SUM          # read by its rule's sums (`rules.sum_gains`, not the rule set)
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, Primitive, passes
@@ -25,6 +26,7 @@ def _reduction_size(reduced):
 class PositionReduce(Primitive):
     kind = "position_reduce"
     affine = True
+    claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
@@ -78,7 +80,6 @@ class PositionReduce(Primitive):
         return averaged(laws[0])
 
     rule_set = linear_reduction("position_reduce", Need(Attr("size"), "attrs[size]"))      # over the reduced positions
-    claims = rule_set.claims()
 
     def homogeneous(self, op):
         return (0,)
