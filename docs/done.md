@@ -1,4 +1,6 @@
 # Done
+- **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit holds uniformly in time
+  (small and order-one targets) and its first step moves features order one; claims area `UniformInTime`.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
