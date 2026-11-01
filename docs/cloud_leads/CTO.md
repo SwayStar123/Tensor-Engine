@@ -91,7 +91,9 @@ keep the docs current. The user decides priorities and tradeoffs. Everything els
   - verification runs on a pushed branch, in the cloud, with raw logs;
   - a stated lemma to prove.
 - Keep with Claude: task design, priorities, adjudicating findings, anything where Codex would choose what to do.
-- Sol by default; astra (or astra at `ultra`) only where sol stalls on hard math, once, with the full history.
+- Local sol for implementation and formalisation. No astra or `ultra` by default: it eats the plan's limits.
+- Hard maths goes to gpt-6-pro (no repo access, so put everything in the prompt). Its proof goes into
+  `docs/research/` as unverified; then sol formalises it, and a Claude reviewer checks the statements.
 - A larger Codex job gets a local Opus pool lead that writes the Codex prompts, checks their output and opens the PR.
   Pushing its execution to Codex Cloud keeps this PC free.
 
