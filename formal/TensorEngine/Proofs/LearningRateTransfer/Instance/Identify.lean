@@ -636,20 +636,6 @@ theorem updated_transpose_coefficient (y η : ℝ) :
     (measurable_snd.mul (continuous_X _).measurable), column_stein,
     even_absolute_step D D_even, backward_scale]
   ring
-private lemma beta_positive : 0 < beta := by
-  have hd : ∀ z : ℝ, 0 < d (H z) := by
-    intro z
-    have h := Real.abs_tanh_lt_one (H z)
-    have h0 := abs_nonneg (Real.tanh (H z))
-    unfold d
-    nlinarith [sq_abs (Real.tanh (H z))]
-  have hs : Function.support (fun z : ℝ => d (H z) ^ 2) = Set.univ := by
-    ext z
-    simp only [Function.mem_support, Set.mem_univ, iff_true]
-    exact pow_ne_zero 2 (hd z).ne'
-  change 0 < ∫ z, d (H z) ^ 2 ∂γ
-  rw [integral_pos_iff_support_of_nonneg (fun z => sq_nonneg _) (integrable_d_sq continuous_H.measurable), hs]
-  simp
 
 private lemma backward_direction_eight (y η : ℝ) (e : Fin 8 → ℝ) :
     GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
@@ -673,7 +659,7 @@ theorem updated_transpose_correction (y η : ℝ) (e : Fin 8 → ℝ) :
   · subst y
     simp
   · have hb : Real.sqrt (y ^ 2 * beta) ≠ 0 :=
-      (Real.sqrt_pos.mpr (mul_pos (sq_pos_of_ne_zero hy) beta_positive)).ne'
+      (Real.sqrt_pos.mpr (mul_pos (sq_pos_of_ne_zero hy) beta_pos)).ne'
     field_simp
 
 private lemma updated_original_variance (y η : ℝ) :
@@ -866,12 +852,4 @@ theorem one_step_limit_rows (y η : ℝ) (e : Fin 12 → ℝ) :
 
 end TensorEngine.LearningRateTransfer.Instance
 
-#print axioms TensorEngine.LearningRateTransfer.Instance.initial_output_zero
-#print axioms TensorEngine.LearningRateTransfer.Instance.backward_variance
-#print axioms TensorEngine.LearningRateTransfer.Instance.forward_covariance
-#print axioms TensorEngine.LearningRateTransfer.Instance.updated_forward_gram
-#print axioms TensorEngine.LearningRateTransfer.Instance.updated_forward_cholesky
-#print axioms TensorEngine.LearningRateTransfer.Instance.updated_transpose_coefficient
-#print axioms TensorEngine.LearningRateTransfer.Instance.updated_transpose_correction
-#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_limit_rows
 #print axioms TensorEngine.LearningRateTransfer.Instance.programOutput_eq_F

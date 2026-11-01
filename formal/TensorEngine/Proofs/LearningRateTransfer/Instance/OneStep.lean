@@ -7,7 +7,7 @@ import Mathlib.Topology.Order.IntermediateValue
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 
-/-! One-step tanh integrals for the engine's μP SGD program; the TP-law identification remains open. -/
+/-! Perturbative tanh instance: s = ηy ≤ 1/256, F(s) = s·A(s), and A stays close to K ∈ [2/3, 1]. -/
 
 open MeasureTheory ProbabilityTheory
 open TensorEngine.Programs TensorEngine.Programs.GenX
@@ -134,7 +134,7 @@ lemma beta_jensen : (1 - chi) ^ 2 ≤ beta := by
   rw [hexp] at hnon
   nlinarith
 
-/-- The source's elementary bound (34), without a numerical integration certificate. -/
+/-- The elementary bound (34) of docs/research/lr_transfer_instance.md. -/
 theorem K_bounds : 2 / 3 ≤ K ∧ K ≤ 1 := by
   have hqa := combined_moment_bounds (h := id) measurable_id
   have hcb := combined_moment_bounds continuous_H.measurable
@@ -208,11 +208,11 @@ def G (s : ℝ) (w : ℝ × ℝ) : ℝ :=
 /-- The second-layer preactivation with the corrected update. -/
 def Hplus (s : ℝ) (w : (ℝ × ℝ) × ℝ) : ℝ := G s w.1 + J s * w.2 * d (H w.1.1)
 
-/-- Equation (3), pending identification with the engine's TP limit. -/
+/-- The one-step output law (3) of docs/research/lr_transfer_instance.md. -/
 def F (s : ℝ) : ℝ :=
   ∫ w, (w.2 + s * Real.tanh (H w.1.1)) * Real.tanh (Hplus s w) ∂rowLaw
 
-/-- The coefficient in the source's Stein representation (32). -/
+/-- The Stein coefficient (32) of docs/research/lr_transfer_instance.md. -/
 def A (s : ℝ) : ℝ :=
   (C s + D s) * (∫ w, d (H w.1.1) * d (Hplus s w) ∂rowLaw) +
     ∫ w, Real.tanh (H w.1.1) * Real.tanh (Hplus s w) ∂rowLaw
@@ -303,15 +303,6 @@ lemma D_bounds (s : ℝ) : 0 ≤ D s ∧ D s ≤ 1 := by
           nlinarith [(d_bounds w.1).1, (d_bounds w.1).2, (d_bounds (u s w)).1, (d_bounds (u s w)).2]
       _ = 1 := by simp
 
-lemma Q_bounds (s : ℝ) : 0 ≤ Q s ∧ Q s ≤ 1 := by
-  constructor
-  · exact integral_nonneg fun _ => sq_nonneg _
-  · calc
-      _ ≤ ∫ _ : ℝ × ℝ, (1 : ℝ) ∂columnLaw :=
-        integral_mono (integrable_tanh_sq (continuous_u s).measurable) (integrable_const _)
-          fun w => (tanh_sq_bounds (u s w)).2
-      _ = 1 := by simp
-
 lemma gaussian_sq : (∫ z : ℝ, z ^ 2 ∂γ) = 1 := by
   have h := variance_of_integral_eq_zero (μ := γ) (X := fun z : ℝ => z)
     measurable_id.aemeasurable (by simp)
@@ -362,7 +353,7 @@ lemma X_difference (s t : ℝ) (w : ℝ × ℝ) :
     |X s w - X t w| ≤ |s - t| * |Real.sqrt beta * w.2| :=
   (tanh_lipschitz _ _).trans (u_difference s t w)
 
-/-- The scalar covariance is globally 1-Lipschitz, as in (35). -/
+/-- The covariance bound (35) of docs/research/lr_transfer_instance.md. -/
 theorem C_lipschitz (s t : ℝ) : |C s - C t| ≤ |s - t| := by
   rw [C, C, ← integral_sub (integrable_C s) (integrable_C t)]
   apply abs_integral_le_integral_abs.trans
@@ -378,7 +369,7 @@ theorem C_lipschitz (s t : ℝ) : |C s - C t| ≤ |s - t| := by
       rw [integral_const_mul]
       exact mul_le_of_le_one_right (abs_nonneg _) mean_abs_B_le_one
 
-/-- The derivative correlation is globally 2-Lipschitz, as in (35). -/
+/-- The derivative correlation bound (35) of docs/research/lr_transfer_instance.md. -/
 theorem D_lipschitz (s t : ℝ) : |D s - D t| ≤ 2 * |s - t| := by
   rw [D, D, ← integral_sub (integrable_D s) (integrable_D t)]
   apply abs_integral_le_integral_abs.trans
@@ -444,31 +435,43 @@ lemma q_pos : 0 < q := by
   have ht : Real.tanh z = 0 := sq_eq_zero_iff.mp hz
   exact hne (Real.tanh_injective (ht.trans Real.tanh_zero.symm))
 
-lemma sigma_sq_nonneg (s : ℝ) : 0 ≤ Q s - C s ^ 2 / q := by
-  have hX : Integrable (fun w => X s w ^ 2) columnLaw :=
-    integrable_tanh_sq (continuous_u s).measurable
-  have hphi : Integrable (fun w : ℝ × ℝ => Real.tanh w.1 ^ 2) columnLaw :=
-    integrable_tanh_sq measurable_fst
-  have hnon := integral_nonneg (μ := columnLaw)
-    (f := fun w => (X s w - (C s / q) * Real.tanh w.1) ^ 2) (fun w => sq_nonneg _)
-  have he : (∫ w, (X s w - (C s / q) * Real.tanh w.1) ^ 2 ∂columnLaw) =
-      Q s - (2 * (C s / q)) * C s + (C s / q) ^ 2 * q := by
-    have hfun : (fun w : ℝ × ℝ => (X s w - (C s / q) * Real.tanh w.1) ^ 2) =
-        (fun w => (X s w ^ 2 - (2 * (C s / q)) * (Real.tanh w.1 * X s w)) +
-          (C s / q) ^ 2 * Real.tanh w.1 ^ 2) := by
-      funext w
-      ring
-    rw [hfun, integral_add (f := fun w => X s w ^ 2 - (2 * (C s / q)) * (Real.tanh w.1 * X s w))
-      (hX.sub ((integrable_C s).const_mul _)) (hphi.const_mul _),
-      integral_sub (f := fun w => X s w ^ 2) hX ((integrable_C s).const_mul _),
-      integral_const_mul, integral_const_mul,
-      integral_fun_fst (μ := γ) (ν := γ) (fun z : ℝ => Real.tanh z ^ 2)]
-    simp only [probReal_univ, one_smul, Q, C, q]
-  rw [he] at hnon
-  have heq : Q s - C s ^ 2 / q = Q s - (2 * (C s / q)) * C s + (C s / q) ^ 2 * q := by
-    field_simp [q_pos.ne']
-    ring
-  rwa [heq]
+private lemma derivative_moment_pos {h : ℝ → ℝ} (hh : Measurable h) :
+    0 < ∫ z, d (h z) ^ 2 ∂γ := by
+  have hd (z : ℝ) : 0 < d (h z) := by
+    have ht := Real.abs_tanh_lt_one (h z)
+    unfold d
+    nlinarith [sq_abs (Real.tanh (h z)), abs_nonneg (Real.tanh (h z))]
+  have hs : Function.support (fun z : ℝ => d (h z) ^ 2) = Set.univ := by
+    ext z
+    simp only [Function.mem_support, Set.mem_univ, iff_true]
+    exact pow_ne_zero 2 (hd z).ne'
+  rw [integral_pos_iff_support_of_nonneg (fun z => sq_nonneg _) (integrable_d_sq hh), hs]
+  simp
+
+/-- The first-layer derivative moment in (42) of docs/research/lr_transfer_instance.md is positive. -/
+theorem alpha_pos : 0 < alpha := derivative_moment_pos measurable_id
+
+/-- The second-layer derivative moment in (42) of docs/research/lr_transfer_instance.md is positive. -/
+theorem beta_pos : 0 < beta := derivative_moment_pos continuous_H.measurable
+
+/-- The readout activation moment in (42) of docs/research/lr_transfer_instance.md is positive. -/
+theorem chi_pos : 0 < chi := by
+  have hc : 0 ≤ chi := (moment_bounds continuous_H.measurable).1
+  by_contra hn
+  have hz : chi = 0 := le_antisymm (le_of_not_gt hn) hc
+  have ha := (integral_eq_zero_iff_of_nonneg (μ := γ) (fun z : ℝ => sq_nonneg (Real.tanh (H z)))
+    (integrable_tanh_sq continuous_H.measurable)).mp hz
+  have : NullSingletonClass γ := nullSingletonClass_gaussianReal (by norm_num)
+  obtain ⟨z, hz, hne⟩ := (ha.and (γ.ae_ne 0)).exists
+  have ht : H z = 0 := Real.tanh_injective ((sq_eq_zero_iff.mp hz).trans Real.tanh_zero.symm)
+  exact hne ((mul_eq_zero.mp ht).resolve_left (Real.sqrt_pos.mpr q_pos).ne')
+
+/-- All three squared-update coefficients in (42) of docs/research/lr_transfer_instance.md are positive. -/
+theorem update_coefficients_pos {s : ℝ} (hs : s ≠ 0) :
+    0 < s ^ 2 * alpha * beta ∧ 0 < s ^ 2 * q * beta ∧ 0 < s ^ 2 * chi := by
+  have hs2 := sq_pos_of_ne_zero hs
+  exact ⟨mul_pos (mul_pos hs2 alpha_pos) beta_pos,
+    mul_pos (mul_pos hs2 q_pos) beta_pos, mul_pos hs2 chi_pos⟩
 
 lemma l2_inner_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f g : Ω → ℝ}
     (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
@@ -656,7 +659,7 @@ lemma integrable_Hplus_difference (s t : ℝ) :
     (((continuous_Hplus s).sub (continuous_Hplus t)).measurable.aestronglyMeasurable)
     (Filter.Eventually.of_forall (Hplus_difference s t))
 
-/-- The canonical row coupling proves the source's mean increment bound (36). -/
+/-- The row increment bound (36) of docs/research/lr_transfer_instance.md. -/
 theorem Hplus_increment_abs {R s t : ℝ} (ht : |t| ≤ R) :
     (∫ w, |Hplus s w - Hplus t w| ∂rowLaw) ≤ (3 + 3 * R) * |s - t| := by
   have hg : Integrable (fun w : (ℝ × ℝ) × ℝ => |G s w.1 - G t w.1|) rowLaw :=
@@ -738,7 +741,7 @@ lemma rowC_difference (s t : ℝ) :
     (fun x z => by simpa only [one_mul] using tanh_lipschitz x z)
     (integrable_rowC s) (integrable_rowC t) (integrable_Hplus_difference s t)
 
-/-- The source's coefficient bound (37), using the canonical two-Gaussian coupling. -/
+/-- The coefficient bound (37) of docs/research/lr_transfer_instance.md. -/
 theorem A_lipschitz (s t : ℝ) (ht : |t| ≤ 1 / 8) : |A s - A t| ≤ 20 * |s - t| := by
   have he : A s - A t = ((C s + D s) - (C t + D t)) * rowD s +
       (C t + D t) * (rowD s - rowD t) + (rowC s - rowC t) := by
@@ -856,7 +859,7 @@ lemma A_zero : A 0 = K := by
   dsimp [K]
   ring
 
-/-- Equation (13) identifies the original output integral with its Stein coefficient. -/
+/-- The Stein factorization (13) of docs/research/lr_transfer_instance.md. -/
 theorem F_factor (s : ℝ) : F s = s * A s := by
   have ho := (integrable_rowC s).const_mul s
   have hv : Integrable (fun w : (ℝ × ℝ) × ℝ => w.2 * Real.tanh (Hplus s w)) rowLaw := by
@@ -926,7 +929,7 @@ lemma D_even (s : ℝ) : D (-s) = D s := by
   apply integral_congr_ae
   exact Filter.Eventually.of_forall fun w => by simp only [u_neg]
 
-/-- The corrected one-step law is odd in its signed step, as in (16). -/
+/-- The oddness identity (16) of docs/research/lr_transfer_instance.md. -/
 theorem F_odd (s : ℝ) : F (-s) = -F s := by
   rw [F, ← row_reflection
     (fun w => (w.2 + -s * Real.tanh (H w.1.1)) * Real.tanh (Hplus (-s) w))]
@@ -941,7 +944,7 @@ theorem F_odd (s : ℝ) : F (-s) = -F s := by
   simp only [neg_mul]
   ring
 
-/-- Elementary reduction from coefficient control to the increment estimate (38). -/
+/-- The coefficient-to-increment reduction (38) of docs/research/lr_transfer_instance.md. -/
 lemma coefficient_increment {B : ℝ → ℝ} {R : ℝ} (hR : 0 ≤ R)
     (hLip : ∀ s ∈ Set.Icc 0 R, ∀ t ∈ Set.Icc 0 R, |B s - B t| ≤ 20 * |s - t|)
     {s t : ℝ} (hs : s ∈ Set.Icc 0 R) (ht : t ∈ Set.Icc 0 R) (hst : s ≤ t) :
@@ -1033,29 +1036,6 @@ private lemma small_target_of_coefficient_control (B : ℝ → ℝ)
       rw [hroot]
       norm_num
 
-lemma F_increment {R s t : ℝ} (hR : R ≤ 1 / 8) (hs : s ∈ Set.Icc 0 R) (ht : t ∈ Set.Icc 0 R)
-    (hst : s ≤ t) : |F t - F s - K * (t - s)| ≤ 40 * R * (t - s) := by
-  rw [F_factor, F_factor, ← A_zero]
-  apply coefficient_increment (hs.1.trans hs.2) (fun v _ w hw => A_lipschitz v w ?_) hs ht hst
-  rw [abs_of_nonneg hw.1]
-  exact hw.2.trans hR
-
-lemma F_increment_lower {s t : ℝ} (hs : s ∈ Set.Icc (0 : ℝ) (1 / 256))
-    (ht : t ∈ Set.Icc (0 : ℝ) (1 / 256)) (hst : s ≤ t) :
-    (49 / 96 : ℝ) * (t - s) ≤ F t - F s := by
-  have hi := (abs_le.mp (F_increment (by norm_num) hs ht hst)).1
-  nlinarith [mul_nonneg (sub_nonneg.mpr hst) (sub_nonneg.mpr K_bounds.1)]
-
-lemma F_endpoints :
-    F ((1 / 2 : ℝ) / 512) / (1 / 512 : ℝ) ≤ 69 / 128 ∧
-    (113 / 96 : ℝ) ≤ F ((2 : ℝ) / 512) / (1 / 512 : ℝ) := by
-  have h1 := abs_le.mp (A_lipschitz (1 / 1024) 0 (by norm_num))
-  have h2 := abs_le.mp (A_lipschitz (1 / 256) 0 (by norm_num))
-  rw [A_zero] at h1 h2
-  rw [F_factor, F_factor]
-  norm_num at h1 h2 ⊢
-  constructor <;> nlinarith [K_bounds.1, K_bounds.2]
-
 /-- The Gaussian one-step law has an interior unique loss minimizer with explicit quadratic growth. -/
 theorem one_step_unique_minimizer :
     ∃ ηStar ∈ Set.Ioo (1 / 2 : ℝ) 2, F (ηStar / 512) = 1 / 512 ∧
@@ -1085,7 +1065,7 @@ theorem one_step_unique_minimizer :
   · rw [hloss, F_factor]
     exact hzero.mp
 
-/-- The existing limitingOutput definition expanded using only the permitted imports. -/
+/-- The literal one-step limitingOutput integral of the training program. -/
 def programOutput (y η : ℝ) : ℝ :=
   ∫ ξ, tPsi Real.tanh d (fun f => f - y) η 1 (outIdx 1 1)
       (fun c : Fin (outIdx 1 1) => pg (thetaStarG (tMat 1) (tTr 1) (fun _ => 1)
@@ -1094,10 +1074,6 @@ def programOutput (y η : ℝ) : ℝ :=
       (zG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1) (outIdx 1 1)
         (thetaStarG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
           (tPsi Real.tanh d (fun f => f - y) η 1) (tK 1) (outIdx 1 1)) ξ) ∂(stdPi (outIdx 1 1))
-
-lemma one_step_layout : tK 1 = 12 ∧ fIdx 1 0 = 3 ∧ outIdx 1 0 = 4 ∧ bIdx 1 0 = 6 ∧
-    pIdx 1 0 1 = 7 ∧ fIdx 1 1 = 8 ∧ outIdx 1 1 = 9 := by
-  norm_num [tK, bsz, fIdx, outIdx, bIdx, pIdx]
 
 /-- The transpose input contains the initial squared-loss residual. -/
 theorem transpose_input (y η : ℝ) (m u : Fin 6 → ℝ) :
@@ -1147,18 +1123,4 @@ theorem updated_output_moment (y η : ℝ) (m u : Fin 9 → ℝ) :
 
 end TensorEngine.LearningRateTransfer.Instance
 
-
-#print axioms TensorEngine.LearningRateTransfer.Instance.K_bounds
-#print axioms TensorEngine.LearningRateTransfer.Instance.C_lipschitz
-#print axioms TensorEngine.LearningRateTransfer.Instance.D_lipschitz
-#print axioms TensorEngine.LearningRateTransfer.Instance.X_increment_sq
-#print axioms TensorEngine.LearningRateTransfer.Instance.cholesky_increment_sq
-#print axioms TensorEngine.LearningRateTransfer.Instance.Hplus_increment_abs
-#print axioms TensorEngine.LearningRateTransfer.Instance.A_lipschitz
-#print axioms TensorEngine.LearningRateTransfer.Instance.gaussian_stein_tanh
-#print axioms TensorEngine.LearningRateTransfer.Instance.F_factor
-#print axioms TensorEngine.LearningRateTransfer.Instance.F_odd
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_unique_minimizer
-#print axioms TensorEngine.LearningRateTransfer.Instance.transpose_input
-#print axioms TensorEngine.LearningRateTransfer.Instance.updated_forward_input
-#print axioms TensorEngine.LearningRateTransfer.Instance.updated_output_moment
