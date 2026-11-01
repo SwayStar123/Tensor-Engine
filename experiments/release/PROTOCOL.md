@@ -341,12 +341,12 @@ array element when any trainer exits with the checkpoint code.
   A planted deviation of 1 is caught with probability > 0.9999 (`tests/test_release_coord_seeds.py`, which also checks
   the χ²₁ bound numerically for weighted χ²). A parameter's stacked blocks now count as one sample per seed
   (`_module_measure`). Cost: ~16× the 3-seed run (DeepSeek ≈ 1.6 h on the 4-core reference CPU).
-- 2026-10-31, before any stage ran (proposed by task 38's mHC item; the lead decides when it applies): a gradient the
+- 2026-10-31, before any stage ran (task 38's mHC item): a gradient the
   engine reports as an upper bound over a smaller attained reading (`Derivation.attained_grad`: a copy-symmetric part
   cancelled up to stated, contracting Sinkhorn marginal defects) is compared as the interval [attained, bound]
   (`validate.Check.bound`), tolerance unchanged; derivation in findings 2026-10-31. A cancelled part is measured at its
-  float32 rounding floor (DeepSeek's MoE res rows), so the conformance call should run in float64
-  (`module_conformance(dtype=torch.float64)`).
+  float32 rounding floor (DeepSeek's MoE res rows), so from 2026-11-01 the conformance call runs in float64
+  (`coord.py`: `module_conformance(dtype=torch.float64)`; the engine's claims are about exact arithmetic).
 - 2026-11-01, before any stage ran (task 38 item 7): gate 1a.1 compares the change made by the first optimizer step
   with the interval [eps-damped, sign-like] of the engine's step-1 readings (`validate._step_changes`, `Check.bound`),
   tolerance unchanged. Derivation: Adam's first step on an entry is −lr g / (|g| + ε). The engine's ε tracks the
@@ -368,3 +368,19 @@ array element when any trainer exits with the checkpoint code.
   0.28 ± 0.09 at widths 128, 256, 512, 1024 (c ≈ 0.085; χ² 2.4 on 3 dof against 9 for a flat E). The coherent
   part of W₀Δx then overtakes the CLT one (slope −0.55 measured) only at n ≈ 32 / c² ≈ 4400; under the gate's
   equal-constant envelope convention the reference is 0, and nothing in the exponents places that crossover.
+- 2026-11-01, before any stage ran (task 38, interval): the low end of a compared change also reads only the built
+  parts whose constants the structure fixes (`validate._step_changes`, `provenance.built_parts(structural=True)`),
+  tolerance unchanged. Derivation: a built share is an alignment. W₀Δx = W₀Δx_built + W₀Δx_rest; the exponents fix the
+  built part's share, not its constant c, and at finite n the sum's log-slope is the average of the coherent and the
+  CLT terms' slopes weighted by their shares of the sum, from the CLT one (c n^(coherent − CLT) ≪ 1) to the coherent
+  one. Where a source's gradient reaches the loss only through W, its whole update is built and W₀ meets it in a Gram
+  form W₀JJᵀW₀ᵀg, coherent at a constant the network fixes: kept (a sole readout; a frozen head beside a second one
+  measures −0.19 ± 0.02, alone −0.10 ± 0.01 at widths 64–1024, both conforming; `tests/test_conformance.py`
+  checks the two references). A source with other gradient paths (c a ratio of gradient parts) and an
+  opposite-orientation forward part (W₀JW₀ᵀz, a Gram form only for a positive J) are dropped. Damping's open low end
+  is gone: it fired only on an "upper_bound" status nothing set (0 open-below checks on either model); a deficit of
+  undetermined order is read at its smallest so far. Offline on #49's data no check changes (DeepSeek 2703 checks, 14
+  misses at 3 seeds; Llama 204, 0): wkv's low end stays n⁰ because its own update ΔW x₁ is n⁰ in both readings (its
+  measured RMS 0.0148, 0.0128, 0.0107 at widths 128–512, slope −0.23, against W₀Δx's 0.040, 0.026, 0.019), a Θ(1) term
+  with a 3× smaller constant than W₀Δx's there. That ratio is one of base constants across groups, which the gate's
+  equal-constant reference does not carry: the miss stays open.

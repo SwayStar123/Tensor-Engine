@@ -293,7 +293,7 @@ def engine_columns(d, rules, report, params):
     out = {}
     for p in params:
         m = width_exp(rules[p].multiplier)
-        out[p] = {"update": [None if (u := report.update(p, k)) is None else float(width_exp(u.value) - m)
+        out[p] = {"update": [None if (u := report.update(p, k)) is None else float(width_exp(u) - m)
                              for k in range(1, len(report.steps[p]) + 1)],
                   "ratio": [None if s.grad is None else float(peak - width_exp(report.training[p]))
                             for s, peak in zip(report.steps[p], _running_max(report.steps[p]))]}

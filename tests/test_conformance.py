@@ -522,6 +522,33 @@ def test_a_first_step_change_is_compared_with_the_interval_of_its_eps_regime(slo
     assert check.exceeds(0.4) is not conforms
 
 
+@pytest.mark.parametrize("heads,slope,conforms", [(2, 0.0, True), (2, -0.5, True), (2, -1.0, False),
+                                                   (1, 0.0, True), (1, -0.5, False)])
+def test_a_built_share_is_compared_down_to_the_clt_reading_unless_the_structure_fixes_its_constant(heads, slope,
+                                                                                                   conforms):
+    """A frozen head W reads h (n -> fixed out), so its output's change is W0 dh alone. Its built part (dh's part built
+    through W^T) has the whole change's exponent, but with a second head W_main reading h it is W's share of the update
+    of W_h, whose constant is the ratio of the two heads' gradient parts: its local slope lies between the CLT reading
+    (n^-1/2) and the coherent one (n^0). With W the only head the whole gradient comes through W^T, a Gram form whose
+    constant the network fixes: the lower end stays the coherent reading (`validate._step_changes`)."""
+    from tensor_engine.model_zoo.models import two_heads
+    graph = two_heads()
+    if heads == 1:
+        graph = Graph()
+        n, out = graph.dim("hidden", width=1), graph.dim("out")
+        h = graph.act(graph.linear(graph.input("x", graph.dim("in")), n, "W_h"), "relu", name="h1")
+        graph.loss(graph.linear(h, out, "W_side"))
+    graph.freeze("W_side")
+    d = derive_for(graph, ADAM)
+    ratios, key = (1, 2, 4, 8), ("delta", "W_side")
+    data = {r: {key: [float(r) ** slope]} for r in ratios}
+    (check,) = validate._checks(graph, d, parameterize(d, ADAM), ADAM, "width", ratios, data, before=0, through=1,
+                                positions=Mono(), seq=4, blocks={})
+    assert (check.engine, check.bound) == ((pytest.approx(-0.5), pytest.approx(0.0)) if heads == 2
+                                           else (pytest.approx(0.0), None))
+    assert check.exceeds(0.4) is not conforms
+
+
 @pytest.mark.slow
 def test_the_mhc_read_gate_gradient_is_pre_asymptotic_at_two_blocks_only():
     """The depth residue of mHC's read-gate gradient (findings 2026-10-31): over the live blocks (float64, 16 seeds) its

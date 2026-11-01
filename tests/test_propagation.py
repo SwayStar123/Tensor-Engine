@@ -96,8 +96,8 @@ def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monke
     _, d = audited(W * F(-3, 2))
     real = provenance.built_parts
 
-    def unsettled(derivation):
-        found = real(derivation)
+    def unsettled(derivation, structural=False):
+        found = real(derivation, structural)
         return found if isinstance(derivation, provenance._Along) else [replace(p, settled=False) for p in found]
 
     monkeypatch.setattr(provenance, "built_parts", unsettled)
@@ -194,7 +194,7 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     [-1/2, 0], whose fixed point is -1/4. A plain iteration alternates between 0 and -1/2."""
     from tensor_engine import provenance
 
-    def implied(d, per_axis=frozenset()):
+    def implied(d, per_axis=frozenset(), structural=False):
         s = d.assumptions.propagation.share("u")
         return Propagation((("u", W * F(-1, 2) - s),)) if W * F(-1, 2) - s != ONE else Propagation()
     monkeypatch.setattr(provenance, "derive_propagation", implied)
@@ -209,7 +209,7 @@ def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch
     from tensor_engine import provenance
     n = [0]
 
-    def implied(d, per_axis=frozenset()):
+    def implied(d, per_axis=frozenset(), structural=False):
         n[0] += 1
         return Propagation((("u", W * F(-n[0], 7)),))           # never repeats
     monkeypatch.setattr(provenance, "derive_propagation", implied)
@@ -217,6 +217,9 @@ def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation()
     assert any("did not settle" in i for i in result.issues)
+    low = solve._derived_propagation(Assumptions(), step, structural=True)      # the low end's bound: nothing built
+    assert low.assumptions.propagation == Propagation(default=None)
+    assert any("did not settle" in i and "nothing built" in i for i in low.issues)
 
 
 def test_shares_without_a_joint_fixed_point_are_read_on_each_axis(monkeypatch):
@@ -225,7 +228,7 @@ def test_shares_without_a_joint_fixed_point_are_read_on_each_axis(monkeypatch):
     from tensor_engine import provenance
     n, asked = [0], []
 
-    def implied(d, per_axis=frozenset()):
+    def implied(d, per_axis=frozenset(), structural=False):
         asked.append(per_axis)
         if "u" in per_axis:
             return Propagation((("u", W * F(-1, 2)),))
@@ -245,7 +248,7 @@ def test_a_jumping_share_map_is_left_as_soon_as_a_damped_iterate_maps_back(monke
     from tensor_engine import provenance
     joint = []
 
-    def implied(d, per_axis=frozenset()):
+    def implied(d, per_axis=frozenset(), structural=False):
         if "u" in per_axis:
             return Propagation((("u", W * F(-1, 4)),))
         joint.append(d.assumptions.propagation)
@@ -270,7 +273,7 @@ def test_the_retries_evaluate_each_state_once(monkeypatch):
             return SimpleNamespace(assumptions=a, issues=[], settled=True, kind=kind)
         return run
 
-    def implied(d, per_axis=frozenset()):
+    def implied(d, per_axis=frozenset(), structural=False):
         if d.kind == "step":
             return Propagation((("u", W * F(-1, 2)),))
         if "u" in per_axis:
