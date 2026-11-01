@@ -3,7 +3,7 @@
   (coherent parts in "shared"; the CLT action, and the fluctuations on a member-private input, in "local"); `Route.delta`
   reads member-private values' local change as an uncorrelated sum, and at the init reading the weights' change as
   D^-1/2 coherent plus √k. Along granularity the full block stays at 0 (the weights' part along g, pre-asymptotic to
-  k ~ 1e5); scores frozen it conforms at −1/2 (findings 2026-10-31).
+  k ~ 2e5); scores frozen it conforms at −1/2 (findings 2026-10-31).
 - **Task 34: module conformance on both release models (2026-10-30).** `module_conformance` measures every quantity
   of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, every axis with its stacks at
   ≥ 2 blocks, every top-k selection (keymask, route: `torch_ops.select`) held through the step in both executors,

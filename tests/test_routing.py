@@ -1056,7 +1056,9 @@ def test_module_conformance_holds_each_route_selection_fixed_through_the_measure
 def test_granularity_conformance():
     """Fine-grained experts (N and k grow, each expert's hidden width shrinks): forward scales, gradients, parameter
     gradients and the changes conform with Adam, except the routed output's change (pre-asymptotic,
-    `route.MOE_EXPECTED`).
+    `route.MOE_EXPECTED`). Derived under the default (training) gradient reading, where the weights' term is aligned
+    whole; the init reading's split gives the same 0 along granularity alone.
+
     Under the whole-change-built reading the changes did not: it started the
     experts' hidden activations at granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term
     d(gate) d(up) bounded the glu's change, which a first step at a small lr does not reach (glu engine 0, measured -0.64;
@@ -1126,17 +1128,23 @@ def test_member_private_input_is_structural():
 
 @pytest.mark.parametrize("private", [True, False])
 def test_granularity_conformance_member_input(private):
-    """The members' sign fluctuations add as sqrt(k) on a member-private input, so the routed change is g^-1/2; on a
-    shared input they are correlated through the positions the members share (correlation ~ k / N, fixed along
-    granularity), so they add aligned and the routed change is g^0, which -1/2 misses (measured -0.10 at k = 8-32; the
-    private input -0.47). Many positions per step (256) keep the coherent parts (g^-1/2) below the fluctuations."""
+    """The members' sign fluctuations add as sqrt(k) on a member-private input, so the routed change is g^-1/2
+    (measured -0.50 ± 0.015 over 24 seed offsets of 6 seeds, spread of the offsets' means). On a shared input they
+    are correlated through the positions the members share (correlation ~ k / N, fixed along granularity) and the
+    engine's g^0 (aligned) is an upper bound: measured -0.20 ± 0.06 (24 offsets x 6 seeds; -0.21 ± 0.03 for 8 offsets
+    x 24 seeds, -0.30 to -0.10 per 6-seed offset), the sqrt(k) reading's -1/2 excluded. The correlation is partial
+    (not derived: open, todo). Many positions per step (256) keep the coherent parts (g^-1/2) below the fluctuations."""
     from tensor_engine.validate import conformance
     base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": 4, "topk": 2}
     checks = conformance(_down_projection_block(private), ADAM, "granularity", ratios=(4, 8, 16), base=base, batch=16,
-                         seq=16, seeds=6, gradient_scale="init")
+                         seq=16, seeds=6 if private else 24, gradient_scale="init")
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
-    assert routed.engine == pytest.approx(-0.5 if private else 0) and not routed.exceeds(0.25), routed
-    assert abs(routed.measured - (0 if private else -0.5)) > 0.25, routed      # the other reading is excluded
+    if private:
+        assert routed.engine == pytest.approx(-0.5) and not routed.exceeds(0.25), routed
+        assert routed.measured < -0.25, routed                                 # the aligned reading is excluded
+    else:
+        # the bounds are 6 offset spreads (0.03 at 24 seeds) from the mean on both sides
+        assert routed.engine == 0 and -0.40 < routed.measured < 0, routed
 
 
 @pytest.mark.parametrize("normalize", [True, False])
@@ -1146,17 +1154,43 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
     along the output gradient is D^-1/2 of a member's term and the rest adds as sqrt(k) (`Route.delta`), so along width
     x granularity (D and k grow together) it is t^-1/2 below the aligned reading: normalised weights -1/2 (the aligned
     reading's 0 excluded); unnormalised weights grow with k, the router's lr follows and the change conforms at 0
-    (with the aligned reading's coefficients it measures -0.5 for that reading's 0). Muon: open (todo)."""
-    from tensor_engine.validate import conformance
-    graph = moe_block("sqrt_softplus", shared_act="softplus", normalize=normalize)
-    graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
-    graph = graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
-    checks = conformance(graph, ADAM, "t", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
-                         gradient_scale="init", assumptions=Assumptions(gradient_scale="init"))
+    (with the aligned reading's coefficients it measures -0.5 for that reading's 0). SGD and Muon: the next test."""
+    checks = _router_only_conformance(ADAM, normalize, seeds=3)
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
     assert routed.engine == pytest.approx(-0.5 if normalize else 0) and not routed.exceeds(0.25), routed
     if normalize:
         assert routed.measured < -0.25, routed
+
+
+def _router_only_conformance(optimizer, normalize: bool, seeds: int):
+    """The router-only MoE block along width x granularity jointly (axis "t"), at the init reading."""
+    from tensor_engine.validate import conformance
+    graph = moe_block("sqrt_softplus", shared_act="softplus", normalize=normalize)
+    graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
+    graph = graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
+    return conformance(graph, optimizer, "t", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=seeds,
+                       gradient_scale="init", assumptions=Assumptions(gradient_scale="init"))
+
+
+@pytest.mark.parametrize("optimizer, routed_off", [(ADAM, False), (SGD, None), (MUON, True)], ids=["adam", "sgd", "muon"])
+def test_routed_weights_factor(optimizer, routed_off):
+    """The factor the weights' rule sets, the routed change over the scores' (router-only, normalised, along width x
+    granularity, 12 seeds), measures -0.38 ± 0.04 (Adam), -0.38 ± 0.04 (SGD), -0.37 ± 0.03 (Muon) for the engine's -1/2
+    (8 offsets' spread), the rule's 1/2 reached from above: pre-asymptotic. The routed change itself carries the
+    scores' deviation (`route.MOE_EXPECTED`, axis "t": Adam -0.15, SGD +0.11, Muon +0.32 for 0): Adam conforms, SGD
+    (-0.28 ± 0.06) and Muon (-0.05 ± 0.04) read above -1/2. ``routed_off``: whether the routed change must (True),
+    must not (False) or may (None, borderline across seed offsets) exceed the tolerance."""
+    checks = _router_only_conformance(optimizer, True, seeds=12)
+    (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
+    (scores,) = [c for c in checks if (c.quantity, c.name) == ("delta", "scores")]
+    assert routed.engine == pytest.approx(-0.5) and scores.engine == 0
+    assert abs(routed.error - scores.error) < 0.25, (routed, scores)
+    along = {key[1:] for key, _ in MOE_EXPECTED if key[0] == "t"}
+    for c in (routed, scores):
+        assert not c.exceeds(0.25) or (c.quantity, c.name) in along, c
+    if routed_off is not None:
+        assert routed.exceeds(0.25) == routed_off, routed
+    assert scores.exceeds(0.25) == (optimizer is MUON), scores
 
 
 def test_granularity_conformance_muon():

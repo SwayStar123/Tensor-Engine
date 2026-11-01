@@ -57,16 +57,10 @@ SPREAD_ROUTING = Stated(
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
-    "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis. Their changes: a "
-    "member's CLT action of its own init (member-private values, `member_values`) and, on a member-private input "
-    "(`member_private`), its update's and grown map's fluctuations are functions of its own randomness with mean zero "
-    "given what the members share (input, output gradient, router): an uncorrelated sum (sqrt(k)). On a shared input "
-    "the fluctuations correlate through the positions the members share (~ k / N): aligned. The weights' change "
-    "sum_e dw_e (v_e - u) at the init reading (Gaussian member-private values, <g, v_e - u> a CLT sum): its part "
-    "along g is D^-1/2 of a member's term (findings 2026-10-31), the rest sqrt(k); in training, aligned. Coherent "
-    "parts, inherited changes and the second-order term are read aligned. The fluctuations' mean given what the "
-    "members share is the Stein term under claims.SIGN_UPDATE_COHERENCE's hypotheses; beyond them (a nonzero-mean "
-    "input) it is not counted, as for a dense use")
+    "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis. A member's own change "
+    "(its init's CLT action; on a member-private input its update's and grown map's fluctuations, mean zero given "
+    "what the members share) adds as sqrt(k); on a shared input the fluctuations correlate through the shared "
+    "positions (~ k / N) and add aligned, as do the coherent parts, inherited changes and the second-order term")
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",
@@ -508,9 +502,11 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 # experts' changes are open there).
 MOE_EXPECTED: tuple = (
     (("granularity", "delta", "routed"),
-     "pre-asymptotic: the engine's 0 is the weights' part along the output gradient (the router's own descent, k^0), "
-     "which in a toy layer (D = 32) is 40x below the members' term at k = 128, so the members' term (k^-1/2) dominates "
-     "to k ~ 1e5 (measured -0.47 at k = 2-8; scores frozen: -0.48 for the engine's -1/2; findings 2026-10-31)"),
+     "pre-asymptotic: the engine's 0 (the training reading, the weights' term aligned whole; the init reading's "
+     "D^-1/2 part along the output gradient gives the same 0 along granularity alone) is the router's own descent, "
+     "k^0, which in a toy layer (D = 32) is 40x below the members' term at k = 128, so the members' term (k^-1/2) "
+     "dominates to k ~ 2e5 (measured -0.47 at k = 2-8; scores frozen: -0.48 for the engine's -1/2; findings "
+     "2026-10-31)"),
     (("experts", "delta", "routed"),
      "pre-asymptotic in P k / N, the positions routed to a member per step, whose sign-update dilution the engine's "
      "P_eff -> 1 drops (stated, measured: Adam +0.28 at 4-16 experts, +0.12 at 16-64; +0.09 at P = 4; findings "
@@ -530,6 +526,13 @@ MOE_EXPECTED: tuple = (
      "Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the flat-spectrum "
      "assumption (min(fan_in, fan_out) <= positions); conforms at 512 positions"),
     (("delta", "scores"), "as delta W_router (the sigmoid-like score of the router's change)"),
+    # the router-only block along width x granularity jointly (axis "t", tests/test_routing.py), 12 seeds x 8 offsets
+    (("t", "delta", "scores"),
+     "the score normaliser above, in the router's change: Adam -0.15, SGD +0.11 ± 0.04, Muon +0.32 ± 0.02 for the "
+     "engine's 0"),
+    (("t", "delta", "routed"),
+     "carries the scores' deviation: SGD -0.28 ± 0.06 and Muon -0.05 ± 0.04 for the engine's -1/2 (Adam -0.53 "
+     "conforms); the factor the weights' rule sets (routed minus scores) measures -0.37 to -0.38 under all three"),
 )
 
 

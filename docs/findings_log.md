@@ -5,42 +5,55 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-31 — Routed members' own changes add as sqrt k on a member-private input; the weights' change is D^-1/2 coherent at init
 
-**Split.** A matrix use carrying a route's selection (`support_over`: values, gates, router) splits its change: coherent
-parts (SIGN_UPDATE_COHERENCE term 0, PROPAGATION_SPLIT term 0, a grown map's coherent action) in "shared", its init's CLT
-action in "local", and the update's / grown map's fluctuations (term 1) in "local" only on a member-private input
+**Split.** A matrix use carrying a route's selection (`support_over`: values, gates, router) sends its coherent parts
+(SIGN_UPDATE_COHERENCE term 0, PROPAGATION_SPLIT term 0, a grown map's coherent action) to "shared", its init's CLT
+action to "local", and the update's / grown map's fluctuations (term 1) to "local" only on a member-private input
 (`route.member_private`: a member-private matrix use's output through parameter-free ops local along the group), else
-in "shared": on a shared input they correlate through the positions the members share (~ k/N, fixed along
+to "shared": on a shared input they correlate through the positions the members share (~ k / N, fixed along
 granularity). The route reads member-private values' local change as √k (ROUTE_FORWARD's identity; stated,
-UNCORRELATED_MEMBERS). Shared silu(W_u x) into grouped W_down, scores frozen, 256 positions, k = 8-32, 6 seeds: routed
-−0.10 ± 0.04 (engine 0; the unconditional √k gave −1/2); member-private input −0.50 ± 0.02 (engine −1/2). Toy layer
-(D = P = 32): members' coherent and own parts both fall as k^-1/2, Var(Σ)/Σ Var = 1.00. Muon: open (todo).
-Only a route reads the split: depth reads "shared" and "local" aligned (`depth_coherence`), and applying the split
-to every matrix use (fluctuations in "local") changes no line of the derivation golden outside its two MoE graphs.
+UNCORRELATED_MEMBERS). Only a route reads the split (depth reads "shared" and "local" aligned, `depth_coherence`);
+applying it to every matrix use changes no line of the derivation golden outside its two MoE graphs.
+
+**Measured** (shipped path, Adam, scores frozen, 256 positions, k = 8-32; ± is the spread of the seed offsets' means).
+Member-private input: −0.50 ± 0.015 (24 offsets × 6 seeds; engine −1/2; the unconditional √k also gave −1/2).
+Shared silu(W_u x) input: −0.20 ± 0.06 (24 offsets × 6 seeds, per-offset range −0.30 to −0.10; −0.21 ± 0.03 over
+8 offsets × 24 seeds), engine 0: the aligned reading is an upper bound, the √k reading's −1/2 excluded, the
+correlation's partial size not derived (todo). An earlier "−0.10 ± 0.04" was the best of 8 offsets. Toy layer
+(D = P = 32): members' coherent and own parts both fall as k^-1/2, Var(Σ)/Σ Var = 1.00.
 
 **Weights' change.** Σ_e Δw_e (v_e − u) = (1/S) Σ_e Δs_e d_e. With member-private Gaussian values, integration by parts
 gives E[Δs_e d_e] = σ² E[∇_{d_e} Δs_e]; Δs_e depends on d_e through ⟨g, d_e⟩, Lipschitz at |Δs|/|⟨g, d_e⟩| (sign and
 Muon updates are degree 0 in the gradient, SGD degree 1), so while ⟨g, d_e⟩ is a CLT sum over the D value coordinates
 (the init reading, as `Route.backward`) the part along g is D^-1/2 of a member's term and adds aligned; the rest adds as
-√k: max(whole + gain − D/2, whole + k/2). Training keeps the aligned reading. Toy (linear members, router-only Adam
-step, k = 4, N = 8, P = 64, conditional mean over 200 member redraws × 2): the part along g at D = 8, 16, …, 256 is
-2.5e-5, 1.4e-5, 8.7e-6, 5.8e-6, 3.9e-6, 2.7e-6, local slopes −0.85 → −0.55: D^-1/2 with a D^-1 correction (fit
-c₂/c₁ ≈ 3), which the earlier D = 8 vs 32 comparison (−0.9) read. Shipped path, only the router training, along
-width × granularity, init-reading derivation, 3 × 3 seeds: normalised −0.50, −0.58, −0.63 (± 0.07; engine −1/2, before
-0); unnormalised conforms at 0 (−0.01, −0.02, −0.07), where the aligned reading's coefficients measured −0.50 for its 0.
-Muon: −0.00 / −0.12 (32 / 512 positions) for −1/2, the router's own change +0.2-0.3 above the engine: open.
-Along granularity alone (D fixed) the engine stays 0: in the toy layer (D = 32) the weights' part along g (k^0) is
-8.5e-6 against the members' term 3.3e-4 at k = 128 (k^-1/2), so the full block's −0.47 at k = 2-8 is the members' term
-and 0 takes over near k ~ 2e5, not at "k ~ D/ρ²" as recorded before.
+√k: max(whole + gain − D/2, whole + k/2). Training keeps the aligned reading (both readings give 0 along granularity
+alone). Toy (linear members, router-only Adam step, k = 4, N = 8, P = 64, conditional mean over 200 member redraws × 2):
+the part along g at D = 8, 16, …, 256 is 2.5e-5, 1.4e-5, 8.7e-6, 5.8e-6, 3.9e-6, 2.7e-6, local slopes −0.85 → −0.55:
+D^-1/2 with a D^-1 correction (c₂/c₁ ≈ 3). Shipped path, router-only, normalised, along width × granularity, init
+reading, 12 seeds × 8 offsets, routed / scores slopes (engine −1/2 / 0; routed was 0 before):
+
+| | routed | scores | routed − scores (engine −1/2) |
+|---|---|---|---|
+| Adam | −0.53 ± 0.04 | −0.15 ± 0.01 | −0.38 ± 0.04 |
+| SGD | −0.28 ± 0.06 | +0.11 ± 0.04 | −0.38 ± 0.04 |
+| Muon | −0.05 ± 0.04 | +0.32 ± 0.02 | −0.37 ± 0.03 |
+
+The score deviations are the known pre-asymptotic score normaliser (`route.MOE_EXPECTED`), which the routed change
+carries: the factor the rule sets is −0.37 to −0.38 for all three, 0.12 above the engine's −1/2 (the rule's D^-1
+correction, not separated here). Unnormalised (Adam) conforms at 0 (−0.01, −0.02, −0.07 over 3 seeds), where the aligned
+reading's coefficients measured −0.50. Muon at 512 positions: −0.12. Along granularity alone (D fixed) the engine
+stays 0: in the toy layer (D = 32) the weights' part along g (k^0) is 8.5e-6 against the members' term 3.3e-4 at
+k = 128 (k^-1/2), so the full block's −0.47 at k = 2-8 is the members' term and 0 takes over near k ~ 2e5, not at
+"k ~ D/ρ²" as recorded before.
 
 **Coefficients.** `derive_for(moe_block)` (sigmoid / sqrt_softplus × normalised or not × Adam / Muon × training / init
 reading, multi-axis and width × granularity): no coefficient changes by the init-reading rule; the init-reading routed
 change (normalised Adam) 1 → max(min(1, g^-1/2 n^1/2), n^-1/4). Since the task's base (66ffb2f8), unnormalised Adam
-on joint width × granularity rays: W_down's lr min(g^-1/2 n^-1/2, n^-1) → min(g^-1/2 n^1/2, n^-1) (init reading:
-min(g^-1/2 n^-1/4, n^-1)) and the eps of W_router, W_gate, W_up, embed and ln, from the members' own parts no longer read
-aligned; each axis alone is unchanged, and the joint rule is sampled-on-budget (checked on its sampled rays only).
-Release DeepSeek (coord config), DeepSeek-V4.1 and Kimi K3 replicas (axes width / depth / experts, k fixed; 2-4 routes, all
-member-private values): every exponent module conformance compares and every rule are identical to 66ffb2f8 (0 of
-1705 / 1705 / 2000).
+and nGPT on joint width × granularity rays: W_down's lr min(g^-1/2 n^-1/2, n^-1) → min(g^-1/2 n^1/2, n^-1) (init
+reading: min(g^-1/2 n^-1/4, n^-1)) and the eps of W_router, W_gate, W_up, embed and ln, from the members' own parts no
+longer read aligned; each axis alone is unchanged, and the joint rule is sampled-on-budget (checked on its sampled rays
+only). Release DeepSeek (coord config), DeepSeek-V4.1 and Kimi K3 replicas (axes width / depth / experts, k fixed; 2-4
+routes, all member-private values): every exponent module conformance compares and every rule are identical to 66ffb2f8
+(0 of 1705 / 1705 / 2000).
 
 ## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
 

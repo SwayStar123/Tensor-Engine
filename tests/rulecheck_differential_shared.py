@@ -255,6 +255,20 @@ def route_graph(*, normalize: bool = True, values_act: bool = False) -> Graph:
     return g
 
 
+def private_route_graph() -> Graph:
+    """A route over a member-private input: grouped up -> act -> grouped down (``private_input`` on the down use)."""
+    g = Graph()
+    members = g.dim("members", base_size=1, experts=1)
+    hidden, out = g.dim("hidden", width=1), g.dim("out", width=1)
+    source = g.input("source", g.dim("in", width=1), encoding="dense")
+    scores = g.linear(source, members, "W_scores")
+    up = g.act(g.grouped(source, members, hidden, "W_up"), "silu", "up")
+    routed = g.route(scores, g.grouped(up, members, out, "W_down"), members, Mono.of(experts=Fraction(1, 2)), "routed",
+                     top_base_size=1)
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    return g
+
+
 def routed_linear_graph(*, transpose: bool = False) -> Graph:
     """A linear map routed over one of its growing output blocks."""
     g = Graph()
@@ -314,6 +328,7 @@ GRAPHS = {
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
     "frontier_route_act_values": lambda: route_graph(values_act=True),
+    "frontier_route_private": private_route_graph,
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
