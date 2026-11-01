@@ -102,10 +102,9 @@ class Claim:
             term_log.append((self.name, tuple(zip(indices, out))))
         return out
 
-    @lru_cache(maxsize=1 << 12)
     def restricted(self, indices: tuple[int, ...]) -> "Claim":
         """The claim with only the terms at ``indices`` (kept in ``term_indices``)."""
-        return replace(self, terms=tuple(self.terms[i] for i in indices), term_indices=indices)
+        return _restricted(_ById(self), indices)
 
     def coef(self, term: int, name: str) -> Fraction:
         term_log = _TERMS_USED.get()
@@ -164,6 +163,27 @@ def _evaluate(claim: Claim, inputs: Mapping[str, Mono]) -> list[Mono]:
 
 
 # A frozen claim and equal input monomials (compared structurally) determine the terms, so they are shared.
+class _ById:
+    """A claim compared by identity (and kept alive by it), for caches that must not conflate equal claims."""
+    __slots__ = ("claim",)
+
+    def __init__(self, claim: Claim):
+        self.claim = claim
+
+    def __eq__(self, other) -> bool:
+        return self.claim is other.claim
+
+    def __hash__(self) -> int:
+        return id(self.claim)
+
+
+# keyed by identity: equal claims differ in `regime.entails` (not compared) and in the printing of their terms
+@lru_cache(maxsize=1 << 12)
+def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
+    claim = by_id.claim
+    return replace(claim, terms=tuple(claim.terms[i] for i in indices), term_indices=indices)
+
+
 @lru_cache(maxsize=1 << 16)
 def _reading(claim: Claim, inputs: tuple[tuple[str, Mono], ...]) -> tuple[Mono, ...]:
     return tuple(_evaluate(claim, dict(inputs)))
