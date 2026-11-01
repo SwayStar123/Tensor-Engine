@@ -167,6 +167,8 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+- A routed matrix use's members' own changes add as √k (member-private input), not aligned; Muon's routed weights'
+  factor is outside the stated finite-size factors and open (2026-10-31).
 - Parameter-free growing position sums and means use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter

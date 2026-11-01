@@ -3,7 +3,9 @@
   (coherent parts "shared"; the CLT action and, on a member-private input, the fluctuations "local"); `Route.delta` sums
   member-private values' local change as uncorrelated and, at the init reading, the weights' change as D^-1/2 coherent
   plus √k. Scores frozen the routed change conforms at −1/2; the full block stays at 0 along granularity (pre-asymptotic
-  to k ~ 2e5). Findings 2026-10-31; the routed uses' per-channel soundness theorems are open (`docs/formalization.md`).
+  to k ~ 2e5). Shared-input fluctuations have a closed form; the router-only rise from below is stated as two finite-size
+  factors (selected-mean centering, row-space share), Muon's weights' factor open. Findings 2026-10-31; the routed uses'
+  per-channel soundness theorems are open (`docs/formalization.md`).
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter

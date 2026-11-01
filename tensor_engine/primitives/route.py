@@ -59,7 +59,9 @@ SELECTED_MEAN_CENTERING = Stated(
     "mean u (claims.ROUTE_WEIGHT_CHANGE), which for uncorrelated members hold 1 - 2 w_e + sum_j w_j^2 ~ (k - 1) / k of "
     "a member's square; the rules read 1, an upper bound reached as k grows. Growing k from k_base, the change rises "
     "toward the rules by up to sqrt(k_base / (k_base - 1)) (squared for SGD, linear in the gradient), which a base "
-    "tuned there does not see (findings 2026-10-31)")
+    "tuned there does not see; the bound overshoots (SGD scores over k = 2-8: predicted +0.20, measured +0.11). Not "
+    "covered, open: Muon's weights' factor, with this and the row-space share its routed change stays 0.10-0.13 above "
+    "the rule at k_base = 8, 8-16 positions per step (`MOE_EXPECTED`, findings 2026-10-31)")
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
@@ -187,9 +189,9 @@ class Route(Primitive):
             (dweight,) = ROUTE_WEIGHT_CHANGE.exponent(dscore=dscore, normalizer=normaliser)
         top, size, private = op.attrs["top"], op.output.size, op.attrs["member_values"]
         gain = rules.aligned_gain(top, ctx.assumptions.activation_alignment)    # members trained by one gradient
-        # port: MUL_DELTA's terms by index, ROUTE_FORWARD on the change, SumGains differences
+        # MUL_DELTA's terms, one each: da b, a db, da db (a fourth term raises)
         da_b, a_db, da_db = (rules._present_terms(MUL_DELTA, (i,), a=weight, da=dweight, b=xs[1], db=dvalue)
-                             for i in range(3))
+                             for i in range(len(MUL_DELTA.terms)))
         # init reading: the weights' part along the output gradient is D^-1/2 of a member's term (<g, v_e - u> is a
         # CLT sum over D coordinates, as `backward`), the rest sqrt(k)
         init = ctx.assumptions.gradient_scale != GradientScale.TRAINING
@@ -536,13 +538,17 @@ MOE_EXPECTED: tuple = (
     # the router-only block along width x granularity (axis "t", tests/test_routing.py), 12 seeds x 8 offsets: the rules
     # are an upper bound reached from below
     (("t", "delta", "scores"),
-     "pre-asymptotic: SGD +0.11 ± 0.04 for 0 is the stated selected-mean centering (0.52 at k = 2); Muon +0.32 ± 0.02 "
-     "the stated row-space share (rank N = 4-16 below the ~26 distinct inputs per step; +0.09 at 4 positions); Adam "
-     "-0.15 lies below (findings 2026-10-31)"),
+     "pre-asymptotic: SGD +0.11 ± 0.04 for 0 (the selected-mean centering predicts +0.20 over t = 1-4: an upper "
+     "bound on the rise, not its size); Muon +0.32 ± 0.02 (the row-space share: rank N = 4-16 below the ~26 distinct "
+     "inputs per step; +0.09 at 4 positions); Adam -0.15 lies below (findings 2026-10-31)"),
     (("t", "delta", "routed"),
-     "pre-asymptotic: SGD -0.28 ± 0.06 and Muon -0.05 ± 0.04 for -1/2 (Adam -0.53) are the scores' rise times the "
-     "weights' factor (-0.37 to -0.38: the centering); local slopes reach -0.54 / -0.53 at t = 16-32, and at k_base = 8 "
-     "with 4 positions all three conform (findings 2026-10-31)"),
+     "pre-asymptotic: SGD -0.28 ± 0.06 (centering predicts -0.10), Muon -0.05 ± 0.04 and Adam -0.53 for -1/2, the "
+     "scores' deviation times the weights' factor (-0.37 to -0.38; centering predicts -0.30 for SGD, and over-corrects "
+     "Adam's: -0.68 at t = 1-2); local slopes reach -0.54 / -0.53 at t = 16-32, and at k_base = 8 with 4 positions all "
+     "three conform. Muon's weights' factor is not covered by the two stated factors (open, not derived): at "
+     "k_base = 8 (N_base = 16) the routed change stays above the rule by 0.10 ± 0.01 at 8 positions and 0.13 ± 0.01 at "
+     "16 (96 seeds x 16 offsets), the scores' +0.03 conforming, the factor -0.43 / -0.39 for -1/2 (findings "
+     "2026-10-31)"),
 )
 
 

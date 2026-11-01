@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import io
 import math
 from dataclasses import replace
@@ -35,7 +36,8 @@ from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import POSITIONS, ROUTED_SIGN_COHERENCE
-from tensor_engine.primitives.route import BALANCED_EXPOSURE, MOE_BASE, MOE_EXPECTED, SPREAD_ROUTING, moe_block, route
+from tensor_engine.primitives.route import (BALANCED_EXPOSURE, MOE_BASE, MOE_EXPECTED, SELECTED_MEAN_CENTERING,
+                                            SPREAD_ROUTING, moe_block, route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
 from tensor_engine.primitives.linear import read_fans
@@ -1094,24 +1096,32 @@ def test_granularity_conformance_scores_frozen():
     assert [str(c) for c in checks if c.quantity == "delta" and c.exceeds(0.25)] == []
 
 
-def _down_projection_block(private: bool) -> Graph:
-    """A routed down projection of a member-private hidden (each member's own silu(W_u x)) or of a shared input drawn
-    from SIGN_UPDATE_COHERENCE's law (dense i.i.d. Gaussian, positions independent). The scores are a fixed i.i.d.
-    input (exchangeable selections, independent across positions: BALANCED_EXPOSURE), so the routed change is the
-    members' term."""
+def _down_projection_block(inputs: str) -> Graph:
+    """A routed down projection of a member-private hidden (``inputs`` "private": each member's own silu(W_u x)), of a
+    shared input drawn from SIGN_UPDATE_COHERENCE's law ("iid": dense i.i.d. Gaussian, positions independent) or of
+    one hidden all members share, off that law ("tokens": silu(W_u x) of an embedded token, so tokens repeat and the
+    frozen W_u correlates the hidden's coordinates). The scores are a fixed i.i.d. input ("tokens": the router's of
+    the same stream), so the routed change is the members' term."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     experts = g.dim("experts", base_size=1, experts=1, granularity=1)
     topk = g.dim("topk", base_size=1, granularity=1)
-    x = g.input("x", d, encoding="dense")
-    scores = g.act(g.input("logits", experts, encoding="dense"), "sqrt_softplus", "scores")
-    if private:
-        u = g.act(g.grouped(g.norm(x, "ln"), experts, ff, "W_u"), "silu", "u")
-        g.freeze("ln", "W_u")
+    if inputs == "tokens":
+        h = g.linear(g.input("tokens", vocab), d, "embed")
+        x = g.norm(h, "ln")
+        scores = g.act(g.linear(x, experts, "W_router"), "sqrt_softplus", "scores")
+        u = g.act(g.linear(x, ff, "W_u"), "silu", "u")
+        g.freeze("embed", "ln", "W_router", "W_u")
     else:
-        u = g.input("u", ff, encoding="dense")
-    h = g.add(x, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
+        h = x = g.input("x", d, encoding="dense")
+        scores = g.act(g.input("logits", experts, encoding="dense"), "sqrt_softplus", "scores")
+        if inputs == "private":
+            u = g.act(g.grouped(g.norm(x, "ln"), experts, ff, "W_u"), "silu", "u")
+            g.freeze("ln", "W_u")
+        else:
+            u = g.input("u", ff, encoding="dense")
+    h = g.add(h, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
 
@@ -1137,32 +1147,39 @@ def test_member_private_input_is_structural():
     g = route_graph()
     (r,) = [op for op in g.ops if op.kind == "route"]
     assert flags(g) == {"W_scores": False, "W_values": False} and r.attrs["member_values"]
-    assert flags(_down_projection_block(True))["W_down"] and not flags(_down_projection_block(False))["W_down"]
+    assert {kind: flags(_down_projection_block(kind))["W_down"] for kind in ("private", "iid", "tokens")} == {
+        "private": True, "iid": False, "tokens": False}
 
 
-@pytest.mark.parametrize("private, experts", [(True, 4), (False, 4), (False, 16)],
-                         ids=["private", "shared-half", "shared-eighth"])
-def test_granularity_conformance_member_input(private, experts):
+@pytest.mark.parametrize("inputs, experts", [("private", 4), ("iid", 4), ("iid", 16), ("tokens", 4)],
+                         ids=["private", "shared-half", "shared-eighth", "off-law"])
+def test_granularity_conformance_member_input(inputs, experts):
     """The members' sign fluctuations add as sqrt(k) on a member-private input, so the routed change is g^-1/2
     (measured -0.51 ± 0.016, 24 offsets x 6 seeds, spread of the offsets' slopes). On a shared input they correlate
     through the positions the members share: (2/pi) arcsin((k-1)/(N-1)) per pair, fixed along granularity, so the
     engine's aligned g^0 is the exponent and `_shared_input_moment` the finite-k approach. Since the lr makes
     lr^2 n constant, the slope is the engine's 0 plus half the moment's log slope: -0.091 at k / N = 1/2 (measured
     -0.097 ± 0.007, 16 offsets x 24 seeds) and -0.323 at 1/8 (-0.329 ± 0.004, 8 offsets x 24 seeds); the router's
-    unequal weights (k sum w^2 = 1.03) account for about -0.006. The tolerance is three 24-seed spreads plus that."""
+    unequal weights (k sum w^2 = 1.03) account for about -0.006. The tolerance is three 24-seed spreads plus that.
+    Off the claim's law (``tokens``: 64 tokens repeat over 256 positions, so P_eff shrinks about 5x, and the frozen
+    W_u correlates the hidden's coordinates, both falling as g^-1) the closed form does not apply: the engine's 0 stays
+    an upper bound, measured -0.204 ± 0.035 (12 offsets x 24 seeds, spread of the offsets' slopes), the lower edge three
+    spreads below the mean."""
     from tensor_engine.validate import conformance
     base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": experts, "topk": 2}
     ratios = (4, 8, 16)
-    checks = conformance(_down_projection_block(private), ADAM, "granularity", ratios=ratios, base=base, batch=16,
-                         seq=16, seeds=6 if private else 24, gradient_scale="init")
+    checks = conformance(_down_projection_block(inputs), ADAM, "granularity", ratios=ratios, base=base, batch=16,
+                         seq=16, seeds=6 if inputs == "private" else 24, gradient_scale="init")
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
-    if private:
+    if inputs == "private":
         assert routed.engine == pytest.approx(-0.5) and not routed.exceeds(0.25), routed
         assert routed.measured < -0.25, routed                                 # the aligned reading is excluded
-        return
-    moments = [_shared_input_moment(2 * r, experts * r, base["ff"] // r, 16 * 16) for r in ratios]
-    predicted = routed.engine + 0.5 * float(np.polyfit(np.log(ratios), np.log(moments), 1)[0])
-    assert routed.engine == 0 and abs(routed.measured - predicted) < 0.03, (routed, predicted)
+    elif inputs == "tokens":
+        assert routed.engine == 0 and -0.31 < routed.measured <= 0, routed
+    else:
+        moments = [_shared_input_moment(2 * r, experts * r, base["ff"] // r, 16 * 16) for r in ratios]
+        predicted = routed.engine + 0.5 * float(np.polyfit(np.log(ratios), np.log(moments), 1)[0])
+        assert routed.engine == 0 and abs(routed.measured - predicted) < 0.03, (routed, predicted)
 
 
 @pytest.mark.parametrize("normalize", [True, False])
@@ -1205,9 +1222,10 @@ def test_routed_weights_factor(optimizer, band):
     routed change measures -0.53 ± 0.04 (Adam), -0.28 ± 0.06 (SGD), -0.05 ± 0.04 (Muon) for the engine's -1/2 (8
     offsets' spread; ``band`` pins each about four spreads wide): the scores' change (`route.MOE_EXPECTED`, axis "t":
     Adam -0.15, SGD +0.11, Muon +0.32 for 0) times the weights' factor (-0.37 to -0.38 under all three). Both rise
-    toward the rules from below, as the stated finite-size factors do: the selected-mean centering (k - 1) / k (the
-    factor; SGD's gradient too) and, under Muon, the router update's row-space share r / s (rank N below the ~26
-    distinct inputs per step). The next test removes them."""
+    toward the rules from below, in the direction of the stated finite-size factors: the selected-mean centering
+    (k - 1) / k, which overshoots (SGD over t = 1-4: scores predicted +0.20, factor -0.30, routed -0.10) and, under
+    Muon, the router update's row-space share r / s (rank N below the ~26 distinct inputs per step). The next test
+    removes them."""
     routed, scores = _routed_and_scores(_router_only_conformance(optimizer, True, seeds=12))
     assert routed.engine == pytest.approx(-0.5) and scores.engine == 0
     assert abs(routed.error - scores.error) < 0.25, (routed, scores)
@@ -1215,31 +1233,60 @@ def test_routed_weights_factor(optimizer, band):
     assert (scores.error > 0.2) if optimizer is MUON else not scores.exceeds(0.25), scores
 
 
+@functools.lru_cache(maxsize=None)
+def _router_only_derivation(optimizer, normalize: bool):
+    return derive_for(_router_only(normalize), optimizer, Assumptions(gradient_scale="init"))
+
+
+def _past_factors_conformance(optimizer, positions: int, seeds: int):
+    """`_router_only` at k_base = 8 (N_base = 16), ``positions`` positions per step."""
+    base = {**MOE_BASE, "experts": 16, "topk": 8}
+    return _routed_and_scores(_router_only_conformance(optimizer, True, seeds=seeds, base=base, batch=1, seq=positions))
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_routed_change_conforms_past_its_finite_size_factors(optimizer):
     """With k_base = 8 (centering 7/8 -> 31/32) and 4 positions per step (at most 4 distinct inputs, below N_base = 16:
-    Muon's row-space share is 1) the routed change conforms at the engine's -1/2 and the scores' at 0 under all three
-    (24 seeds; Adam -0.51, SGD -0.56, Muon -0.48), within 0.15, which the base's SGD and Muon values exclude. The
-    derivation states both factors (normalised weights only); at the base, 4 positions (all inputs inside the update's
-    row space) take most of Muon's scores rise away (+0.09 for +0.32)."""
+    Muon's row-space share is 1) the routed change conforms at the engine's -1/2 and the scores' at 0 under all three,
+    within 0.15. Measured at 96 seeds over 8 offsets (mean ± the offsets' spread): routed Adam -0.506 ± 0.014, SGD
+    -0.463 ± 0.030, Muon -0.457 ± 0.009; scores Adam -0.022 ± 0.004, SGD +0.013 ± 0.019, Muon -0.004 ± 0.005. SGD's
+    spread is 0.07 at 24 seeds (8 offsets): 96 seeds put the 0.15 tolerance 3.8 spreads from its mean error, and Muon's
+    scores are pinned two-sided (six spreads). The derivation states the centering for normalised weights only. More
+    positions break Muon's conformance: the next test."""
     from tensor_engine.capture import ROW_SPACE_SHARE
-    from tensor_engine.primitives.route import SELECTED_MEAN_CENTERING
-    base = {**MOE_BASE, "experts": 16, "topk": 8}
-    routed, scores = _routed_and_scores(_router_only_conformance(optimizer, True, seeds=24, base=base, batch=1, seq=4))
+    routed, scores = _past_factors_conformance(optimizer, positions=4, seeds=96)
     assert routed.engine == pytest.approx(-0.5) and not routed.exceeds(0.15), routed
     assert scores.engine == 0 and not scores.exceeds(0.15), scores
-    derivations = {normalize: derive_for(_router_only(normalize), optimizer, Assumptions(gradient_scale="init"))
-                   for normalize in (True, False)}
+    derivations = {normalize: _router_only_derivation(optimizer, normalize) for normalize in (True, False)}
     assert {n: SELECTED_MEAN_CENTERING in d.stated for n, d in derivations.items()} == {True: True, False: False}
     if optimizer is MUON:
         assert ROW_SPACE_SHARE in derivations[True].capture["W_router"].own.stated
-        _, scores = _routed_and_scores(_router_only_conformance(MUON, True, seeds=12, batch=1, seq=4))
-        assert scores.error < 0.2, scores
+        assert abs(scores.measured) < 0.03, scores
+
+
+@pytest.mark.parametrize("positions, routed_band", [(8, (0.05, 0.15)), (16, (0.10, 0.17))])
+def test_muon_routed_weights_factor_exceeds_both_stated_factors(positions, routed_band):
+    """Past the two stated factors Muon's routed change still sits above the rule once the positions per step reach
+    8-16 (k_base = 8, N_base = 16; 96 seeds, 16 offsets): routed error +0.099 ± 0.012 at 8 positions and +0.133 ± 0.009
+    at 16 (+0.184 ± 0.009 at 32, 8 offsets), the scores conforming (+0.031 ± 0.006, +0.027 ± 0.005; their rise
+    at 32, +0.078, is the row-space share), so the weights' factor is -0.43 / -0.39 for -1/2 (+0.07 / +0.11). The
+    centering predicts at most +0.04 of that over k = 8-32. The residual is in Muon's weights' factor, outside both
+    stated factors and not derived (`route.MOE_EXPECTED`, SELECTED_MEAN_CENTERING's text): ``routed_band`` is about four
+    spreads either side of the mean error, the scores' band (0, 0.06) about five."""
+    from tensor_engine.capture import ROW_SPACE_SHARE
+    routed, scores = _past_factors_conformance(MUON, positions, seeds=96)
+    assert routed.engine == pytest.approx(-0.5) and scores.engine == 0
+    assert routed_band[0] < routed.error < routed_band[1], routed
+    assert 0 < scores.measured < 0.06, scores
+    stated = _router_only_derivation(MUON, True)
+    assert SELECTED_MEAN_CENTERING in stated.stated and ROW_SPACE_SHARE in stated.capture["W_router"].own.stated
 
 
 def test_granularity_conformance_muon():
     """Muon along granularity, except the listed quantities.
-    The router entries are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`. The experts' changes
+    The listed router entries (parameter, gradients) are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`;
+    the router's change sits +0.22 / +0.24 above the engine at 32 positions per step, inside the tolerance, and
+    +0.02 / +0.04 at 4 (3 seeds): the row-space share (rank N = 4-16 below the ~26 distinct inputs). The experts' changes
     (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
     exponent 0, identically on master and at 8x the positions per step (so not the rank regime): an open Muon
     deviation along granularity, not covered by the theory; routed also carries the members' term read aligned under
