@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (11893 of 164918 lines); **claim-count share: 23%** (153 of 655 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 18%** (29476 of 164918 lines).
+- **single-source (claims the engine reads): 7%** (11893 of 164960 lines); **claim-count share: 23%** (153 of 655 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 18%** (29476 of 164960 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 25%; 25% including TP. Generated Lean is not counted in those hand-written shares: 30922 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,8 +70,8 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 8007 | 4.9% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 55864 | 33.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 57811 | 35.1% | none (research) |
+| extra | 55906 | 33.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 57811 | 35.0% | none (research) |
 | unreached | 1346 | 0.8% | none (no root uses it) |
 
 ### Per area
@@ -102,7 +102,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | NormLimit | 2124 | 0% | research | 0 / 9 | - | 173 (0) |
 | Rates | 2076 | 0% | extra | 0 / 2 | - | 81 (0) |
 | BatchLimit | 1999 | 0% | research | 0 / 9 | - | 120 (0) |
-| AttnBall | 1908 | 6% | research | 2 / 24 | primitives | 252 (0) |
+| AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
 | NetLaw | 1717 | 0% | research | 0 / 15 | - | 247 (0) |
 | RuleModel | 1717 | 100% | rule model | - | - | 565 (0) |
 | Solver | 1679 | 0% | cited | 0 / 3 | - | 18965 (18949) |
@@ -112,9 +112,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
 | Limits | 1344 | 2% | extra | 0 / 3 | tp | 43 (0) |
 | TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
+| StreamTransport | 1154 | 0% | extra | 0 / 4 | - | 68 (0) |
 | ActLower | 1140 | 0% | cited | 0 / 9 | - | 129 (0) |
 | Positivity | 1135 | 1% | extra | 0 / 19 | - | 272 (0) |
-| StreamTransport | 1117 | 0% | extra | 0 / 4 | - | 68 (0) |
 | StepConstants | 1073 | 98% | rule | 9 / 9 | primitives, step_constants | 124 (0) |
 | shared: Attention, AttnBall, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules, TrainedStack | 1065 | 46% | extra | - | - | 0 (0) |
 | StableDegree | 915 | 0% | research | 0 / 8 | - | 123 (0) |
@@ -192,7 +192,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 6 / 13 | 0 / 66 |
 | TrainedStack | 7 / 22 | 0 / 133 |
 
-319 of 2388 theorem roots.
+319 of 2390 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -310,7 +310,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - orthogonal mixed terms — conditional modelling assumption — cross-term cancellation depends on the joint input law. At `primitives.mix.ORTHOGONAL_TERMS`, `primitives.mix.Mix.assumes`
 - pair saddle — conditional modelling assumption — the pair's structure is checked from the graph (`seeded.pair_path`); the mode Hessian's constants are task statistics. At `assumptions.PAIR_SADDLE`, `seeded.PAIR_SADDLE`
 - path curvature — conditional modelling assumption, not proved: a curved path op's Jacobian moves by at most its input's relative change (`seeded.blocks`); checked against an executed tanh pair in tests/test_seeded.py. At `assumptions.PATH_CURVATURE`, `seeded.PATH_CURVATURE`
-- per-block grown action — conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`). At `assumptions.PER_BLOCK_ACTION`
+- per-block grown action — conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`). At `assumptions.PER_BLOCK_ACTION`, `primitives.linear.PER_BLOCK_ACTION`
 - per-token positions — conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5. At `assumptions.PER_TOKEN_POSITIONS`, `parameterize.PER_TOKEN_POSITIONS`
 - positive sinkhorn epsilon transfer — conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading. At `primitives.sinkhorn.POSITIVE_EPS_TRANSFER`
 - post-filter normalisation memory class — conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived. At `calculus.POST_FILTER_NORMALISATION_MEMORY`
@@ -318,7 +318,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - query update as a readout — conditional modelling assumption — query updates behave as readouts only under the stated dependence structure. At `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
 - regular map of a constant parameter — frontend representation — an elementwise map of a constant-initialised parameter (f, f' finite and nonzero there) is read as that parameter. At `frontend._Builder.visit_materialized`
 - relative step weight scale — conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined. At `relative.RELATIVE_WEIGHT_SCALE`
-- routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law. At `primitives.linear.ROUTED_SIGN_COHERENCE`
+- routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law. At `assumptions.ROUTED_SIGN_COHERENCE`, `rules.ROUTED_SIGN_COHERENCE`
 - row-space share — conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law. At `capture.ROW_SPACE_SHARE`
 - scan gradient independence — conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`). At `primitives.delta_rule.GRADIENT_INDEPENDENCE`
 - second-moment blocks are dense — conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested). At `calculus.BLOCK_SECOND_MOMENT`
