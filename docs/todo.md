@@ -949,19 +949,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up.** `derive_for` is 2.5-3x faster (task 36: frontier replicas 0.8-2.5 min); `--shard I/N`
-    splits the suite over machines. Open: the HiGHS solves of
-    `desiderata.split` / `certify` / `explore` (now most of a frontier derivation; no identical repeats left), and the TP limit's norm VJP under functorch
-    (`test_grouped_heads_limit[sgd]` 205 s vs 12 s for Adam). The rulecheck attribute-corpus file is the longest (~51
-    min, 4.0 GB): a ~17 min build, then six witness tests that each replay it; a child-process build would cut the
-    memory but needs subprocess coverage. Files above 2 GB that a test exists for: `test_release_train`,
-    `test_copy_sum`, `test_tp_limit`, `test_claims_blocks`. Lean fan-out (~230 proofs import the whole rule model) stays
-    parked; a `delta` edit rebuilds 84 modules (`Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` are hubs).
-    With Lean, `-n 4` exceeded 15 GB twice (task 49): `tools/lean_imports.py`'s `lean --run lean_decl_uses.lean`
-    peaks at 4.7 GB beside the 4-5 GB files; `-n 3` fits (13.7 GB). `tests/file_times.json` predates train 4 (8 of
-    its files take the median weight); `--write-file-times` refuses any run with a failure, and on Linux the
-    Windows-made execution golden always fails, so it can only be refreshed on the reference machine. `rule_memo`
-    passes `saturate` / `regime` / `sound` through unrecorded: sound only while they stay pure on `_EvalContext`.
+12. **Test runtime follow-up.** `derive_for` is 2.5-3x faster (task 36). Open: the HiGHS solves of `desiderata.split` /
+    `certify` / `explore` (most of a frontier derivation, no identical repeats), and the TP limit's norm VJP under
+    functorch (`test_grouped_heads_limit[sgd]` 205 s vs 12 s for Adam). The rulecheck attribute-corpus file (~63 min,
+    4.6 GB) is now the `HEAVY` scope's bulk and sets the `-n 4` wall time: a child-process build would cut its memory
+    but needs subprocess coverage. Lean fan-out (~230 proofs import the whole rule model) stays parked; a `delta` edit
+    rebuilds 84 modules (`Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` are hubs).
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
