@@ -12,7 +12,6 @@ import statistics
 import types
 from pathlib import Path
 
-import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -22,14 +21,10 @@ import experiments.hdit_transfer as ht
 import tensor_engine
 from experiments import hf_transfer as hf
 from tensor_engine import Mono, Undetermined
-from tests.test_hf_transfer import InlinePool, bowl
+from tests.experiment_helpers import PROXY, SYNTHETIC, TOY, InlinePool, P, bowl, landscape_train, synthetic_cifar
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-P = ht.Protocol()
-PROXY = P.proxy
-TOY = ht.Protocol(steps=2, batch=2, val_images=10, test_images=10, radius=1, max_extensions=0, max_shifts=0)
-TOY_AXES = ("width_outer", "width_mid")           # the toy engine traces the two width axes only (faster to derive)
 INF = math.inf
 ARMS3, ARMS2 = ("sp", "mup", "engine"), ("sp", "engine")
 
@@ -125,41 +120,6 @@ def test_load_factor_waits_for_and_includes_the_grid_extensions():
 
 
 # ---------------------------------------------------------------- the schedule on a synthetic landscape
-
-def octaves(cond):
-    return [math.log2(v / b) for v, b in zip(cond, PROXY)]
-
-
-def landscape_train(test_shift=0.0, diverge=(), sp_flat_below=False, engine_width=0.0, engine_depth=0.0, mup_width=0.0,
-                    seed_shift=None, engine_seed_width=(0.0, 0.0, 0.0), seconds=1.0, order=None):
-    """A noise-free `train`: SP's val optimum falls 0.5 octave per width doubling and 0.25 per depth doubling, muP's
-    drifts by `mup_width` and Engine's by `engine_width` / `engine_depth` per doubling (seed s adds
-    `engine_seed_width[s - 1]` per width doubling to Engine's); the test optimum is the val optimum + `test_shift`;
-    `seed_shift[arm]` moves seed s's optimum by (s-2) * shift."""
-    seed_shift = seed_shift or {}
-
-    def train(p, point, root, rules, factors):
-        wo, wm, lo, lm = octaves(point.cond)
-        width, depth = max(wo, wm, key=abs), max(lo, lm, key=abs)
-        if sp_flat_below and width < 0:
-            width = 0.0
-        x0 = {"sp": -9 - 0.5 * width - 0.25 * depth, "mup": -9 + mup_width * width,
-              "engine": -9 + (engine_width + engine_seed_width[point.seed - 1]) * width
-              + engine_depth * depth}[point.arm]
-        shift = seed_shift.get(point.arm, 0.0)
-        val = bowl(x0, seed_shift=shift)(point.k, point.seed)
-        test = bowl(x0 + test_shift, seed_shift=shift)(point.k, point.seed) + 0.5
-        lost = point.arm in diverge
-        if order is not None:
-            order.append(point)
-        return {"arm": point.arm, "condition": list(point.cond), "log2_lr": point.k * hf.LOG2_STEP, "seed": point.seed,
-                "steps": p.steps, "val": None if lost else val, "test": None if lost else test, "diverged": lost,
-                "seconds": seconds, "code": {"commit": "c" * 40, "dirty": False, "tree": ht.tree_hash()}}
-    return train
-
-
-SYNTHETIC = ht.Derived({}, {}, "synthetic engine report\n")
-
 
 def run_synthetic(out, monkeypatch, train, p=P, derived=SYNTHETIC):
     monkeypatch.setattr(ht, "train", train)
@@ -392,23 +352,11 @@ def test_sp_init_refuses_a_nonzero_matrix_that_is_not_an_nn_linear():
 
 # ---------------------------------------------------------------- the engine arm (toy derivation: two width axes)
 
-def toy_bases(p):
-    return {axis: v for axis, v in zip(ht.AXES, p.proxy) if axis in TOY_AXES}
-
-
 @pytest.fixture(autouse=True)
-def toy_engine(request, monkeypatch):
+def toy_engine_unless_slow(request):
     """Every test but the slow ones (which use the registered four axes) traces the two width axes."""
     if request.node.get_closest_marker("slow") is None:
-        monkeypatch.setattr(ht, "engine_bases", toy_bases)
-
-
-@pytest.fixture(scope="module")
-def toy():
-    """A real derivation of HDiT's two width axes (about 15 s; the four-axis one, about 90 s, is slow-marked)."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ht, "engine_bases", toy_bases)
-        return ht.derive_engine(TOY)
+        request.getfixturevalue("toy_engine")
 
 
 def toy_setup(derived):
@@ -515,16 +463,6 @@ def test_matched_policies_hold_in_every_arm(toy):
     assert any(g["params"][0].ndim >= 2 and g["weight_decay"] > 0 for g in optimizer.param_groups)
 
 
-def synthetic_cifar(root):
-    folder = Path(root) / "cifar"
-    folder.mkdir()
-    rng = np.random.default_rng(0)
-    for name in [f"data_batch_{i}" for i in range(1, 6)] + ["test_batch"]:
-        batch = {b"data": rng.integers(0, 256, (10, 3072), dtype=np.uint8), b"labels": list(rng.integers(0, 10, 10))}
-        (folder / name).write_bytes(pickle.dumps(batch))
-    return str(folder)
-
-
 def test_every_arm_steps_on_the_raw_gradient_and_sees_the_same_training_batches_for_a_seed(toy, monkeypatch, tmp_path):
     root = synthetic_cifar(tmp_path)
     nets, raw, steps, seen, running = [], {}, [], {}, []
@@ -601,7 +539,8 @@ def test_validation_and_test_batches_are_fixed_and_cover_every_image_once(tmp_pa
     assert not torch.equal(data.val[0][1], data.test[0][1])
     monkeypatch.setattr(hd, "diffusion_batch", lambda x0, generator: ((x0, x0[:, :1, 0, 0]), x0))   # eps = the image
     for split in ("val", "test"):
-        got = [tuple(image.flatten().tolist()) for _, eps in ht.eval_chunks(data.images, split, 0, "cpu") for image in eps]
+        chunks = ht.eval_chunks(data.images, split, 0, "cpu")
+        got = [tuple(image.flatten().tolist()) for _, eps in chunks for image in eps]
         want = [tuple(hd.pixels(image).flatten().tolist()) for image in getattr(data.images, split)]
         assert sorted(got) == sorted(want) and len(set(want)) == 10                     # every index, exactly once
 
@@ -768,6 +707,54 @@ def test_the_cli_builds_the_registered_protocol(tmp_path, monkeypatch):
     ht.main(["run", "--data", root, "--steps", "5", "--sweeps", "wo", "lm"])
     assert seen[0] == (P, "o", root, 2) and P.steps == 300 and P.batch == 32
     assert seen[1][0] == dataclasses.replace(P, steps=5, sweeps=("wo", "lm")) and seen[1][3] == 4
+
+
+def synthetic_report(**changed):
+    """An engine.txt with a one-line body per section, `changed` replacing bodies by the section's first word."""
+    bodies = {header: changed.get(header.split()[0].lower(), f"- {header} body") for header in ht.REPORT_SECTIONS}
+    return "\n\n".join(f"{header}\n{body}" for header, body in bodies.items()) + "\n"
+
+
+def test_the_real_report_splits_into_its_sections_and_equals_itself(toy):
+    sections = ht.report_sections(toy.report)
+    assert list(sections) == list(ht.REPORT_SECTIONS)
+    assert "\n\n".join(f"{header}\n{body}" for header, body in sections.items()) + "\n" == toy.report
+    assert set(ht.compare_reports(toy.report, toy.report).values()) == {"identical"}
+
+
+@pytest.mark.parametrize("section, keyword", [("Rules", "rules"), ("Stated assumptions", "stated"),
+                                              ("Coupled entries", "coupled")])
+def test_a_changed_section_is_reported_in_its_section_only(section, keyword):
+    pinned, current = synthetic_report(), synthetic_report(**{keyword: "- changed line"})
+    outcome = ht.compare_reports(pinned, current)
+    assert list(outcome) == list(ht.REPORT_SECTIONS)
+    assert [h for h, o in outcome.items() if o != "identical"] == [section]
+    assert f"-- {section} body" in outcome[section] and "+- changed line" in outcome[section]
+    assert outcome[section].startswith("--- pinned\n+++ current")
+
+
+def test_a_section_missing_from_one_report_is_a_difference():
+    outcome = ht.compare_reports(synthetic_report(), "Rules\n- Rules body\n")
+    assert outcome["Rules"] == "identical" and "Stated assumptions" not in ht.report_sections("Rules\nx\n")
+    assert "-- Stated assumptions body" in outcome["Stated assumptions"]
+
+
+def test_the_engine_command_compares_a_fresh_derivation_with_the_pinned_report(tmp_path, monkeypatch, capsys):
+    pinned = synthetic_report()
+    run_synthetic(tmp_path, monkeypatch, landscape_train(), derived=ht.Derived({}, {}, pinned))
+    derived = []
+    monkeypatch.setattr(ht, "derive_engine", lambda p: derived.append(p) or ht.Derived(
+        {}, {}, synthetic_report(rules="- other rule", stated="- other assumption")))
+    ht.main(["engine", "--out", str(tmp_path)])
+    text = capsys.readouterr().out
+    assert derived == [P]
+    for which in ("pinned", "current"):
+        assert f"{which} tensor_engine tree: {ht.tree_hash()}\n" in text + "\n"
+    blocks = {block.split(":", 1)[0]: block for block in text.split("\n\n")[1:]}
+    assert set(blocks) == set(ht.REPORT_SECTIONS)
+    for header, block in blocks.items():
+        changed = header in ("Rules", "Stated assumptions")
+        assert ("identical" not in block) == changed and ("+- other" in block) == changed, header
 
 
 def test_experiments_use_only_the_public_api():
@@ -1022,17 +1009,17 @@ def test_the_spawn_pool_path_runs_a_single_point(toy, tmp_path):
     with hf.spawn_pool(1) as pool:
         job = (TOY, root, toy.rules, toy.factors, str(out), ht.Point("sp", PROXY, -18, 1), hf.tree_hash())
         (out / "runs").mkdir(parents=True)
-        point, record = pool.submit(ht._execute, job).result()
+        point, record = pool.submit(ht.execute_job, job).result()
         assert point == job[-2] and ht.run_path(out, point).exists() and not record["diverged"]
         assert record["code"]["tree"] == hf.tree_hash()                     # the worker's hash is the driver's
         with pytest.raises(RuntimeError, match="is not the driver's"):
-            pool.submit(ht._execute, (*job[:-1], "0" * 64)).result()
+            pool.submit(ht.execute_job, (*job[:-1], "0" * 64)).result()
 
 
 def test_every_job_carries_the_launch_tree_hash_and_a_worker_on_another_tree_refuses(tmp_path, monkeypatch):
     jobs = []
-    worker = ht._execute
-    monkeypatch.setattr(ht, "_execute", lambda job: jobs.append(job) or worker(job))
+    worker = ht.execute_job
+    monkeypatch.setattr(ht, "execute_job", lambda job: jobs.append(job) or worker(job))
     run_synthetic(tmp_path, monkeypatch, landscape_train(), dataclasses.replace(P, sweeps=("lm",)))
     assert len(jobs) > 20 and {job[-1] for job in jobs} == {hf.tree_hash()}
     monkeypatch.setattr(ht, "train", lambda *args: pytest.fail("a run started on the wrong tree"))

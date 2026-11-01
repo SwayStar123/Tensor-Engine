@@ -248,3 +248,6 @@ proxy's 53 s.
   c331365ab926dae5672e0aaca3d4dc7901835128052cd336cb1ec9587ad121a2. The 5cce0bd descriptions (proxy, coupled entries,
   engine vs μP) are replaced by the pinned engine's. The engine fix was still under review at pin time; the analysis
   reports whether the final head of `cl-hdit` derives the same `engine.txt` for this trace.
+- 2026-11-01, before any sweep run: the pin line's promise is carried out by `python -m experiments.hdit_transfer engine
+  --out <results dir>`, which derives `engine.txt` at the current tree and prints, per section, "identical" or the diff
+  from the pinned one, with both tree hashes; no analysis step reads it.

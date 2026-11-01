@@ -68,7 +68,7 @@ def execute(configs: list[RunConfig], stopped=lambda: False) -> int:
         if cuda:
             torch.cuda.reset_peak_memory_stats()
         start = time.time()
-        _, record = ht._execute((p, config.data, derived.rules, derived.factors, str(out), config.point, tree))
+        _, record = ht.execute_job((p, config.data, derived.rules, derived.factors, str(out), config.point, tree))
         peak = torch.cuda.max_memory_allocated() / 2 ** 30 if cuda else None
         log(out, EXECUTIONS, {"name": config.name, "seconds": time.time() - start, "peak_gib": peak})
         print(f"{config.name}: val={record['val']} test={record['test']} ({record['seconds']:.0f} s, "

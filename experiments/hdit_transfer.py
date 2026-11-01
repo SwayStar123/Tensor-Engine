@@ -3,6 +3,7 @@
     python -m experiments.hdit_transfer run --data <cifar-10-batches-py> --out results/hdit_transfer
     python -m experiments.hdit_transfer analyze --out results/hdit_transfer
     python -m experiments.hdit_transfer plot --out results/hdit_transfer
+    python -m experiments.hdit_transfer engine --out results/hdit_transfer
 
 The engine arm uses only the public API (`trace`, `derive`, `parameterize`, `Traced.init_`, `apply_multipliers`,
 `param_groups`). The schedule is a pure function of the run files, so a sweep resumes and the analysis recomputes every
@@ -11,6 +12,7 @@ grid centre. The grid, fit, slope, gate and claim logic is `hf_transfer`'s.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import math
 import statistics
@@ -207,6 +209,10 @@ def transfer_points(runs: Runs, p: Protocol, b: Budget, sweep: str) -> list[Poin
 
 # ---------------------------------------------------------------- engine
 
+REPORT_SECTIONS = ("Traced axes (base values)", "Base init (the seeded trace's init std)", "Stated assumptions",
+                   "Coupled entries", "Joint optimality unchecked", "Derived free factors", "Rules")
+
+
 class Derived(NamedTuple):
     rules: dict
     factors: dict
@@ -244,11 +250,44 @@ def derive_engine(p: Protocol) -> Derived:
     factors = "\n".join(f"- {name}: {factor}" for name, factor in derivation.factors.items()) or "-"
     init = "\n".join(f"- {name}: {kind} {value!r}" for name, (kind, value) in traced.base_init.items())
     axes = ", ".join(f"{axis} {value}" for axis, value in traced.bases.items())
-    report = (f"Traced axes (base values)\n{axes}\n\nBase init (the seeded trace's init std)\n{init}\n\n"
-              f"Stated assumptions\n{stated}\n\nCoupled entries\n{coupled}\n\n"
-              f"Joint optimality unchecked\n{unchecked}\n\nDerived free factors\n{factors}\n\n"
-              f"Rules\n{format_table(rules)}\n")
+    bodies = (axes, init, stated, coupled, unchecked, factors, format_table(rules))
+    report = "\n\n".join(f"{header}\n{body}" for header, body in zip(REPORT_SECTIONS, bodies)) + "\n"
     return Derived(rules, derivation.factors, report)
+
+
+def report_sections(report: str) -> dict[str, str]:
+    """The sections of an engine.txt by the headers `derive_engine` writes."""
+    sections: dict[str, list[str]] = {}
+    for line in report.splitlines():
+        if line in REPORT_SECTIONS:
+            current = sections.setdefault(line, [])
+        elif sections:
+            current.append(line)
+    return {header: "\n".join(lines).strip("\n") for header, lines in sections.items()}
+
+
+def compare_reports(pinned: str, current: str) -> dict[str, str]:
+    """Per section, "identical" or the unified diff from the pinned report to the current one."""
+    old, new = report_sections(pinned), report_sections(current)
+    result = {}
+    for header in REPORT_SECTIONS:
+        before, after = old.get(header, ""), new.get(header, "")
+        diff = difflib.unified_diff(before.splitlines(), after.splitlines(), "pinned", "current", lineterm="")
+        result[header] = "\n".join(diff) or "identical"
+    return result
+
+
+def engine_check(out) -> str:
+    """Derive the engine at the current tree for the protocol in `out` and compare it with the directory's
+    engine.txt section by section, with the tree hashes of the pinned runs and of this tree."""
+    out = Path(out)
+    p = read_protocol(out, Protocol)
+    pinned_trees = sorted({r["code"]["tree"] for rs in load_runs(out, p).values() for r in rs.values()})
+    lines = [f"pinned tensor_engine tree: {', '.join(pinned_trees) or 'no runs'}",
+             f"current tensor_engine tree: {tree_hash()}"]
+    for header, outcome in compare_reports((out / "engine.txt").read_text(), derive_engine(p).report).items():
+        lines.append(f"\n{header}: {outcome}")
+    return "\n".join(lines)
 
 
 def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: float) -> list[dict]:
@@ -396,7 +435,7 @@ def run_key(point: Point) -> tuple:
     return (point.arm, *point.cond)
 
 
-def _execute(job) -> tuple:
+def execute_job(job) -> tuple:
     """One job on a worker; refuses to run if the worker's `tensor_engine` files are not the driver's (`tree`)."""
     p, root, rules, factors, out, point, tree = job
     if tree_hash() != tree:
@@ -474,9 +513,9 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
     tree = tree_hash()
     check_trees(runs, tree)
     job = lambda point: (p, str(root), derived.rules, derived.factors, str(out), point, tree)  # noqa: E731
-    drive(pool, runs, lambda: phase_points("proxy", runs, p), _execute, job, "proxy grid", run_key)
+    drive(pool, runs, lambda: phase_points("proxy", runs, p), execute_job, job, "proxy grid", run_key)
     budget = write_budget(out, runs, p)
-    drive(pool, runs, lambda: phase_points("sweeps", runs, p, budget), _execute, job, "sweeps", run_key)
+    drive(pool, runs, lambda: phase_points("sweeps", runs, p, budget), execute_job, job, "sweeps", run_key)
     for sweep in p.sweeps:
         for arm in SWEEPS[sweep].arms:
             if dead := sorted(centres(runs, p, sweep, arm)[1]):
@@ -485,7 +524,7 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
         if skipped:
             print(f"{sweep}: proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
 
-    drive(pool, runs, lambda: phase_points("transfer", runs, p, budget), _execute, job, "transfer", run_key)
+    drive(pool, runs, lambda: phase_points("transfer", runs, p, budget), execute_job, job, "transfer", run_key)
 
 
 def run(p: Protocol, out, root, workers: int = 4) -> None:
@@ -656,9 +695,9 @@ def plot_sweep(p: Protocol, b: Budget, runs: Runs, sweep: str, loss_axes, opt_ax
             ax.set_title(f"{sweep}: {short(cond, grown)}", fontsize=9)
             ax.set_xlabel("log2 lr")
             ax.set_ylabel("val loss")
-            finite = [v for k in ks if math.isfinite(v := val[(k, 1)])]
-            if finite:
-                ax.set_ylim(min(finite) * 0.98, min(max(finite), min(finite) * 1.5))
+            kept = [v for k in ks if math.isfinite(v := val[(k, 1)])]
+            if kept:
+                ax.set_ylim(min(kept) * 0.98, min(max(kept), min(kept) * 1.5))
         by_cond = dict(zip(conditions(p, sweep), fits[arm]))
         found = [by_cond[c] for c in ordered]
         opt_ax.plot([xs[c] for c in ordered], [np.nan if f.optimum is None else f.optimum for f in found], ms=5,
@@ -712,7 +751,7 @@ def plot(out) -> list[Path]:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    commands = {name: sub.add_parser(name) for name in ("run", "analyze", "plot")}
+    commands = {name: sub.add_parser(name) for name in ("run", "analyze", "plot", "engine")}
     for command in commands.values():
         command.add_argument("--out", default=DEFAULT_OUT, help=f"results directory (default {DEFAULT_OUT})")
     run_args = commands["run"]
@@ -727,8 +766,10 @@ def main(argv=None) -> None:
         run(Protocol(steps=args.steps, sweeps=tuple(args.sweeps)), args.out, args.data, args.workers)
     elif args.command == "analyze":
         print(format_summary(analyze(args.out)))
-    else:
+    elif args.command == "plot":
         print("\n".join(map(str, plot(args.out))))
+    else:
+        print(engine_check(args.out))
 
 
 if __name__ == "__main__":

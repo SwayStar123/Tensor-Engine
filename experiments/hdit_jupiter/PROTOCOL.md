@@ -65,7 +65,7 @@ and `plot` are its commands): nothing is reimplemented. This file states only wh
 `stage.sh --init` derives the engine once on the login node, writes `engine.txt` (as the CPU's: rule table, stated
 assumptions, coupled entries, base init stds, derived factors, unchecked joint optimality) and `pin.json` (HEAD commit and
 the hash of the `tensor_engine/` files on disk, committed or not: `hf_transfer.tree_hash`). Every job carries the pinned
-hash and `_execute` refuses a worker whose hash differs, as the CPU pool's does; each slot also re-derives and refuses
+hash and `execute_job` refuses a worker whose hash differs, as the CPU pool's does; each slot also re-derives and refuses
 an `engine.txt` that differs; the analysis refuses mixed trees. The sweep runs on the commit the CPU sweep ran on (task 48
 items 1-3), unless the CPU result changes a rule, in which case the new commit is used and the change log says so. Before
 the first round the change log records that commit, the tree hash, the sha256 of `engine.txt` and the smoke time scale,

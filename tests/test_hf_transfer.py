@@ -1,7 +1,6 @@
 """experiments/hf_transfer.py: analysis on known landscapes, the schedule, and a toy end-to-end run of the CLI path."""
 from __future__ import annotations
 
-import concurrent.futures
 import dataclasses
 import itertools
 import json
@@ -18,6 +17,7 @@ import torch
 import experiments.hf_transfer as h
 import tensor_engine
 from tensor_engine import Undetermined
+from tests.experiment_helpers import InlinePool, bowl
 
 P = h.Protocol()
 TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_windows=8, val_images=10,
@@ -26,13 +26,6 @@ TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_
 MATCHED = dataclasses.replace(TOY, matched_policies=True)
 FOLLOWUP_P = h.Protocol(**h.FOLLOWUP)
 INF = math.inf
-
-
-def bowl(x0, curvature=0.1, seed_shift=0.0):
-    """Loss over the grid index k: a parabola with minimum at log2 lr = x0 (seed s shifts it by (s-2)*seed_shift)."""
-    def loss(k, s):
-        return 1 + curvature * (k * h.LOG2_STEP - x0 - (s - 2) * seed_shift) ** 2
-    return loss
 
 
 def play(landscape, centre=-18, p=P, seeds=h.SEEDS):
@@ -566,15 +559,6 @@ def test_seed_controls_init_and_the_first_batch_and_nothing_else(model, monkeypa
         firsts.append(batches[0])
     assert all(torch.equal(x, y) for x, y in zip(firsts[0], firsts[1]))
     assert not all(torch.equal(x, y) for x, y in zip(firsts[0], firsts[2]))
-
-
-class InlinePool:
-    """Executor running jobs in this process, so a patched `train` reaches them."""
-
-    def submit(self, fn, *args):
-        future = concurrent.futures.Future()
-        future.set_result(fn(*args))
-        return future
 
 
 TOY_FOLLOWUP = dataclasses.replace(TOY, **{**h.FOLLOWUP, "widths": TOY.widths})

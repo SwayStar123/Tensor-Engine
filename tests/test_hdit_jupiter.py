@@ -23,7 +23,7 @@ from experiments import hf_transfer as hf
 from experiments.hdit_jupiter import budget, data, pin, probe, run, stage
 from experiments.hdit_jupiter.config import JUPITER, RunConfig
 from experiments.release.pack import commands
-from tests.test_hdit_transfer import SYNTHETIC, TOY, landscape_train, synthetic_cifar, toy_bases
+from tests.experiment_helpers import SYNTHETIC, TOY, InlinePool, landscape_train, synthetic_cifar
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -108,19 +108,6 @@ def test_the_real_jupiter_protocol_derives_and_its_engine_proxy_carries_the_dept
 # ---------------------------------------------------------------- the single-run entry point
 
 @pytest.fixture
-def toy_engine(monkeypatch):
-    """The engine traces the two width axes only (as test_hdit_transfer's toy: faster to derive)."""
-    monkeypatch.setattr(ht, "engine_bases", toy_bases)
-
-
-@pytest.fixture(scope="module")
-def toy():
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ht, "engine_bases", toy_bases)
-        return ht.derive_engine(TOY)
-
-
-@pytest.fixture
 def prepared(tmp_path, toy, toy_engine, monkeypatch):
     """A results directory prepared for TOY, a synthetic CIFAR folder, and a `derive_engine` that returns `toy`."""
     derivations = []
@@ -170,8 +157,8 @@ def test_a_stopped_slot_requeues_and_the_rerun_skips_finished_runs(prepared, mon
     out, root, _ = prepared
     configs = [config_of(out, root, "sp", seed=s) for s in (1, 2, 3)]
     finished = []
-    real = ht._execute
-    monkeypatch.setattr(ht, "_execute", lambda job: finished.append(job[-2]) or real(job))
+    real = ht.execute_job
+    monkeypatch.setattr(ht, "execute_job", lambda job: finished.append(job[-2]) or real(job))
     assert run.execute(configs, stopped=lambda: len(finished) >= 1) == run.REQUEUE == 3
     assert [ht.run_path(out, c.point).exists() for c in configs] == [True, False, False]
     first = ht.run_path(out, configs[0].point).stat().st_mtime_ns
@@ -186,8 +173,8 @@ def test_a_stopped_slot_requeues_and_the_rerun_skips_finished_runs(prepared, mon
 def test_every_job_carries_the_pinned_tree_and_the_workers_check_refuses_another(prepared, monkeypatch):
     out, root, _ = prepared
     jobs = []
-    real = ht._execute
-    monkeypatch.setattr(ht, "_execute", lambda job: jobs.append(job) or real(job))
+    real = ht.execute_job
+    monkeypatch.setattr(ht, "execute_job", lambda job: jobs.append(job) or real(job))
     run.execute([config_of(out, root, "sp")])
     assert [job[-1] for job in jobs] == [json.loads((out / "pin.json").read_text())["tree"]] == [ht.tree_hash()]
     with pytest.raises(RuntimeError, match="is not the driver's"):
@@ -308,7 +295,6 @@ def test_the_batch_wise_schedule_reaches_the_same_runs_as_the_cpu_sweeps_continu
     assert "load factor n/a" in ht.format_summary(ht.analyze(out))
     reference = tmp_path / "continuous"
     monkeypatch.setattr(ht, "train", landscape_train())
-    from tests.test_hf_transfer import InlinePool
     ht.execute(InlinePool(), p, reference, "unused", SYNTHETIC)
     names = lambda d: sorted(f.name for f in (d / "runs").glob("*.json"))  # noqa: E731
     assert names(out) == names(reference) and len(names(out)) > 100
@@ -562,7 +548,7 @@ def test_a_failed_submission_is_not_a_round_and_a_failed_follow_up_is_reported(f
         assert stage_sh(env, FAKE_SBATCH_FAIL_ALL="1").returncode != 0
     assert stage.log_entries(out) == [] and not (out / "stage" / "STOPPED").exists()
     (log.parent / "calls").unlink()
-    follow = stage_sh(env, FAKE_SBATCH_FAIL_NTH="2")                       # the array job: call 1, the follow-up: call 2
+    follow = stage_sh(env, FAKE_SBATCH_FAIL_NTH="2")                    # the array job is call 1, the follow-up call 2
     assert follow.returncode == 1 and "follow-up is not" in follow.stderr
     assert [e["round"] for e in stage.log_entries(out)] == [1]             # the array job is a round all the same
 

@@ -35,9 +35,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+import tensor_engine
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
-import tensor_engine
 from tensor_engine import ADAM, Undetermined, derive, format_table, parameterize, trace
 
 MODELS = ("llama", "vit")
@@ -484,16 +484,19 @@ def split_indices(n_train: int, n_test: int, val_images: int, test_images: int) 
     return order[:-val_images], order[-val_images:], test
 
 
+def read_cifar(root, names) -> tuple[torch.Tensor, torch.Tensor]:
+    """uint8 (N, 3, 32, 32) images and their labels from CIFAR-10 python batch files of the folder `root`."""
+    batches = [pickle.loads((Path(root) / name).read_bytes(), encoding="bytes") for name in names]
+    x = torch.tensor(np.concatenate([b[b"data"] for b in batches])).view(-1, 3, IMAGE, IMAGE)
+    return x, torch.tensor(np.concatenate([b[b"labels"] for b in batches]), dtype=torch.long)
+
+
 def image_data(p: Protocol, root) -> Data:
-    def load(names):
-        batches = [pickle.loads((Path(root) / name).read_bytes(), encoding="bytes") for name in names]
-        x = torch.tensor(np.concatenate([b[b"data"] for b in batches])).view(-1, 3, IMAGE, IMAGE)
-        return x, torch.tensor(np.concatenate([b[b"labels"] for b in batches]), dtype=torch.long)
     def scale(x):
         return x.float() / 127.5 - 1
 
-    x, y = load([f"data_batch_{i}" for i in range(1, 6)])
-    test_x, test_y = load(["test_batch"])
+    x, y = read_cifar(root, [f"data_batch_{i}" for i in range(1, 6)])
+    test_x, test_y = read_cifar(root, ["test_batch"])
     train, val, test = split_indices(len(x), len(test_x), p.val_images, p.test_images)
 
     def batch(rng):

@@ -79,3 +79,22 @@ def one_thread():
     torch.set_num_threads(1)
     yield
     torch.set_num_threads(threads)
+
+
+@pytest.fixture
+def toy_engine(monkeypatch):
+    """The HDiT experiments' engine traces the two width axes only (faster to derive than the registered four)."""
+    import experiments.hdit_transfer as ht
+    from tests.experiment_helpers import toy_bases
+    monkeypatch.setattr(ht, "engine_bases", toy_bases)
+
+
+@pytest.fixture(scope="module")
+def toy():
+    """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+    slow-marked)."""
+    import experiments.hdit_transfer as ht
+    from tests.experiment_helpers import TOY, toy_bases
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ht, "engine_bases", toy_bases)
+        return ht.derive_engine(TOY)

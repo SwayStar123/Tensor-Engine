@@ -1,49 +1,26 @@
 """Coordinate check for HDiT along four independent axes (CPU), through the public API only.
 
-Axes: width_outer, width_mid, depth_outer, depth_mid. Each is varied alone and each pair of axes is grown together by
-the same ratio (default ratios 1, 2, 4, 8 of the bases 32 / 64 / 1 / 1; ``--conditions`` and ``--ratios`` select
-others, e.g. to extend one axis further). Two arms train a few Adam steps on CIFAR-10 diffusion: ``engine`` (the
-traced rules: `Traced.init_`, `apply_multipliers`, `param_groups`) and ``standard`` (the model's own PyTorch init, one
-lr). Every module's RMS output change on a fixed probe batch, and its RMS output at init, are recorded per run;
-``analyze`` fits their exponents over the ratios. The trace is built with ``check=False``
-(``hdit_diffusion.TRACE_CHECK``): the graph-equals-model check cannot run on HDiT, so a mistrace is not excluded.
-
-Pass criterion (``EXPONENT_TOLERANCE``), engine arm, every module judged on the seed-mean: |measured slope - predicted
-slope| <= 0.2, where the slope is the exponent p of change ~ ratio^p, a least-squares fit of log2(change) on
-log2(ratio). The prediction is read from the derivation on the condition's joint ray (every grown axis at rate 1, so
-envelope rules are evaluated on the ray actually run): the exponent of ``Derivation.delta`` of the engine tensor the
-module outputs, found through the FX node the module returns (`Traced.tensor_nodes`). It is the change per step; the
-runs take several steps, whose cumulative change has the same exponent under the engine's alignment assumption. The
-delta of a residual branch's output projection is Theta(1/L) per block along a depth ray, and the module is judged
-against that, not against 0. Where no parameter reaches the module (``delta`` is None) the engine predicts no change,
-and a measured change is a failure. A module whose change is exactly zero in every run is judged by the zero check:
-the engine must predict that zero (``validate.expected_quantities``, a first-step prediction, does not list the
-module's output) and the standard arm must have it too; the zero modules are listed by name. A module zero in only
-some runs, or non-finite, fails. A condition with no judged module fails. A module whose per-seed slopes straddle the
-tolerance band around the prediction (some seed within it, some beyond) is reported noise-limited. Block changes in a
-depth stack are pooled by RMS over the blocks (`down.0.x`, `down.1.x` -> `down.*.x`). Init RMS is reported against
-``Derivation.forward`` without a verdict, except that its zero modules obey the same zero check. The standard arm gets
-the same statistics and no verdict. The last-doubling slope (the last two ratios) separates a finite-width
-transient from a wrong exponent. A condition run at more than 4 ratios also lists the slope over each doubling for
-the focus modules and the mid-stack writers: shrinking toward the prediction is a transient, constant a wrong
-exponent.
-
-This criterion replaced the pre-baseline one after the baseline run: that one judged |slope| <= 0.2 for every module
-and set aside modules whose lr depended on a depth axis, evaluated on the condition's depth axes only. The baseline
-verdict stays reproducible from the git history (commit e1ccd29e7). `conformance` checks the engine's own per-quantity
-predictions along each single axis at ratios (1, 2, 4).
-
-Records carry the settings (including the ratio set, which all records of a directory share) and the code version they
-were run with (commit, whether tracked files differed from it, and `hf_transfer.tree_hash`, a hash of the imported
-``tensor_engine/`` files). A sweep refuses an existing record of other settings or another tree, and ``analyze``
-refuses records of mixed settings or trees, or of a tree other than the
-current one (it reads the current engine's predictions).
-
     python -m experiments.coord_check_axes run --data /workspace/data/cifar-10-batches-py --out results/coord_check_axes
     python -m experiments.coord_check_axes analyze --out results/coord_check_axes
     python -m experiments.coord_check_axes conformance --out results/coord_check_axes
     python -m experiments.coord_check_axes run --conditions width_outer --ratios 1,2,4,8,16,32 \\
         --out results/coord_check_wide
+
+Each of width_outer, width_mid, depth_outer, depth_mid is grown alone and each pair together (``--conditions``,
+``--ratios``; default ratios 1, 2, 4, 8). Two arms train a few Adam steps on CIFAR-10 diffusion: ``engine`` (the traced
+rules) and ``standard`` (the model's own init, one lr). Every module's RMS output change on a fixed probe batch and its
+RMS output at init are recorded; ``analyze`` fits their exponents over the ratios. The trace is built with
+``check=False`` (``hdit_diffusion.TRACE_CHECK``), so a mistrace is not excluded.
+
+Criterion (engine arm, per module, on the seed-mean): |measured slope - predicted slope| <= ``EXPONENT_TOLERANCE``, the
+slope being the exponent p of change ~ ratio^p. The prediction is the exponent of ``Derivation.delta`` of the module's
+output tensor on the condition's joint ray (every grown axis at rate 1). Modules that are exactly zero get a zero
+check, and ones whose per-seed slopes straddle the band are reported noise-limited; the standard arm gets no verdict.
+It replaced the pre-baseline criterion (|slope| <= 0.2 for every module) after the baseline run; that verdict is
+reproducible from commit e1ccd29e7. `conformance` checks the engine's per-quantity predictions along each single axis.
+
+Records carry their settings and code version (commit, dirty flag, ``hf_transfer.tree_hash``); a sweep refuses an
+existing record of other settings or another tree and ``analyze`` refuses mixed or non-current ones.
 """
 from __future__ import annotations
 
@@ -51,7 +28,6 @@ import argparse
 import itertools
 import json
 import math
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -65,7 +41,7 @@ from torch.nn.utils import parametrize
 from tensor_engine import ADAM, validate
 from experiments.hdit_diffusion import (BASES, DEFAULT_ROOT, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
-from experiments.hf_transfer import code_version, tree_hash
+from experiments.hf_transfer import code_version, tree_hash, write_atomic
 
 EXPONENT_TOLERANCE = 0.2
 CONFORMANCE_TOLERANCE = 0.4
@@ -120,7 +96,7 @@ def check_same(record, settings, where):
 
 
 def check_uniform(records):
-    """Refuse records of mixed settings or trees; the one settings dict and the (commit, dirty) of each record."""
+    """Refuse records of mixed settings or trees, or of a tree other than the current one."""
     if not records:
         raise ValueError("no records")
     settings = {json.dumps(r["settings"], sort_keys=True) for r in records}
@@ -211,13 +187,6 @@ def record_path(out, arm, condition, ratio, seed):
     return Path(out) / f"{arm}__{name_of(condition)}__r{ratio}__s{seed}.json"
 
 
-def write_record(path, record):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record))
-    os.replace(temporary, path)
-
-
 def read_record(path):
     record = json.loads(Path(path).read_text())
     if record.get("schema") != SCHEMA or set(record) != FIELDS:
@@ -239,7 +208,8 @@ def run_sweep(images, out, engine, conditions=CONDITIONS, ratios=RATIOS, seeds=S
             check_same(read_record(path), settings, path)
             continue
         record = run_one(images, engine, arm, condition, ratio, seed, ratios=ratios, **options)
-        write_record(path, record)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, json.dumps(record))
         done += 1
         log(f"{arm:8s} {name_of(condition):26s} r{ratio} s{seed}: {record['seconds']:6.1f}s "
             f"loss {record['losses'][-1]:.4f}")
@@ -487,7 +457,6 @@ def condition_lines(arm, condition, records, prediction, standard=None):
             slope_fail = slope_failures(fits, exponents)
             if arm == "engine":
                 failing.update({f"{label}: {n}": why for n, why in slope_fail.items()})
-            if arm == "engine":
                 lines.append(f"    failing: {len(slope_fail)} "
                              f"({sum(fits[n].noise_limited(exponents[n]) for n in slope_fail)} noise-limited): "
                              + ("; ".join(describe(n, fits[n], exponents[n]) for n in slope_fail) or "none"))
@@ -511,8 +480,6 @@ def analysis_text(records, engine):
     commits = sorted({(r["code"]["commit"][:9], r["code"]["dirty"]) for r in records})
     lines = [f"exponent tolerance {EXPONENT_TOLERANCE}; slopes are exponents of change ~ ratio^p over ratios {ratios}, "
              f"judged against the engine's exponent along each condition's joint ray",
-             "this criterion replaced the pre-baseline one after the baseline run (|slope| <= 0.2 for every module, "
-             "modules with a depth-scaled lr set aside); that verdict is reproducible from commit e1ccd29e7",
              f"settings {json.dumps(records[0]['settings'])}",
              f"code: commits {', '.join(c + (' (dirty)' if dirty else '') for c, dirty in commits)}; "
              f"tensor_engine tree {records[0]['code']['tree'][:12]}",

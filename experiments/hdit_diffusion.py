@@ -5,15 +5,13 @@ and the rest in train; a fixed seeded 2500 of the test images are test. Pixels a
 """
 from __future__ import annotations
 
-import pickle
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
-from experiments.hf_transfer import derived_rules, split_indices
+from experiments.hf_transfer import derived_rules, read_cifar, split_indices
 from tensor_engine import ADAM, derive, trace
 from tensor_engine.model_zoo.hdit import HDiT
 
@@ -50,11 +48,9 @@ def split_images(train_x, test_x, val_images=VAL_IMAGES, test_images=TEST_IMAGES
 
 def load_cifar(root=DEFAULT_ROOT, val_images=VAL_IMAGES, test_images=TEST_IMAGES) -> Images:
     """The CIFAR-10 python batches folder."""
-    def load(names):
-        batches = [pickle.loads((Path(root) / name).read_bytes(), encoding="bytes") for name in names]
-        return torch.tensor(np.concatenate([b[b"data"] for b in batches])).view(-1, 3, IMAGE, IMAGE)
-
-    return split_images(load(CIFAR_FILES[:-1]), load(CIFAR_FILES[-1:]), val_images, test_images)
+    train, _ = read_cifar(root, CIFAR_FILES[:-1])
+    test, _ = read_cifar(root, CIFAR_FILES[-1:])
+    return split_images(train, test, val_images, test_images)
 
 
 def diffusion_batch(x0, generator):

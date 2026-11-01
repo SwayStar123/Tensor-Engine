@@ -356,8 +356,10 @@ def test_analysis_refuses_mixed_settings_mixed_trees_and_a_tree_other_than_the_c
 
 
 def test_sweep_runs_the_given_conditions_and_ratios_and_records_the_ratio_set(monkeypatch, tmp_path):
-    monkeypatch.setattr(c, "run_one", lambda images, engine, arm, condition, ratio, seed, **options: records_of(
-        arm, condition, {"m": lambda r, s: 1.0}, seeds=seed + 1, ratios=(ratio,), settings=c.settings_of(**options))[-1])
+    monkeypatch.setattr(
+        c, "run_one", lambda images, engine, arm, condition, ratio, seed, **options: records_of(
+            arm, condition, {"m": lambda r, s: 1.0}, seeds=seed + 1, ratios=(ratio,),
+            settings=c.settings_of(**options))[-1])
     sweep = dict(conditions=[("width_outer",), ("width_outer", "width_mid")], seeds=1, log=lambda line: None)
     ratios = (1, 2, 4, 8, 16)
     assert c.run_sweep(None, tmp_path, None, ratios=ratios, **sweep) == 2 * 2 * len(ratios)
@@ -750,7 +752,6 @@ def test_analysis_runs_on_real_records_with_zero_modules_checked_against_the_eng
     records = [r for r in c.load_records(out) if r["condition"] == ["depth_mid"]]
     text = c.analysis_text(records, engine)
     assert "trace check=False: the graph-equals-model check did not run" in text
-    assert "replaced the pre-baseline one after the baseline run" in text and "e1ccd29e7" in text
     assert "engine   depth_mid" in text and "standard depth_mid" in text and "criterion: " in text
     traced, derivation, _ = engine
     tensors = c.module_tensors(traced, hd.build_hdit(**hd.BASES))
