@@ -1172,24 +1172,20 @@ def _router_only_conformance(optimizer, normalize: bool, seeds: int):
                        gradient_scale="init", assumptions=Assumptions(gradient_scale="init"))
 
 
-@pytest.mark.parametrize("optimizer, routed_off", [(ADAM, False), (SGD, None), (MUON, True)], ids=["adam", "sgd", "muon"])
-def test_routed_weights_factor(optimizer, routed_off):
+@pytest.mark.parametrize("optimizer, band", [(ADAM, (-0.7, -0.3)), (SGD, (-0.55, -0.05)), (MUON, (-0.3, 0.2))],
+                         ids=["adam", "sgd", "muon"])
+def test_routed_weights_factor(optimizer, band):
     """The factor the weights' rule sets, the routed change over the scores' (router-only, normalised, along width x
     granularity, 12 seeds), measures -0.38 ± 0.04 (Adam), -0.38 ± 0.04 (SGD), -0.37 ± 0.03 (Muon) for the engine's -1/2
     (8 offsets' spread), the rule's 1/2 reached from above: pre-asymptotic. The routed change itself carries the
-    scores' deviation (`route.MOE_EXPECTED`, axis "t": Adam -0.15, SGD +0.11, Muon +0.32 for 0): Adam conforms, SGD
-    (-0.28 ± 0.06) and Muon (-0.05 ± 0.04) read above -1/2. ``routed_off``: whether the routed change must (True),
-    must not (False) or may (None, borderline across seed offsets) exceed the tolerance."""
+    scores' deviation (`route.MOE_EXPECTED`, axis "t": Adam -0.15, SGD +0.11, Muon +0.32 for 0), so it measures
+    -0.53 ± 0.04, -0.28 ± 0.06, -0.05 ± 0.04: ``band`` pins each about four offset spreads wide."""
     checks = _router_only_conformance(optimizer, True, seeds=12)
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
     (scores,) = [c for c in checks if (c.quantity, c.name) == ("delta", "scores")]
     assert routed.engine == pytest.approx(-0.5) and scores.engine == 0
     assert abs(routed.error - scores.error) < 0.25, (routed, scores)
-    along = {key[1:] for key, _ in MOE_EXPECTED if key[0] == "t"}
-    for c in (routed, scores):
-        assert not c.exceeds(0.25) or (c.quantity, c.name) in along, c
-    if routed_off is not None:
-        assert routed.exceeds(0.25) == routed_off, routed
+    assert band[0] < routed.measured < band[1], routed
     assert (scores.error > 0.2) if optimizer is MUON else not scores.exceeds(0.25), scores
 
 

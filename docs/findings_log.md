@@ -98,7 +98,7 @@ gate's training reading, 117 under the init reading (an identical run: 268 / 116
   is the SIGN rule's √(1 + n/P_eff) crossover, while provenance reads W₀·Δx as built (n^0): a bound reported as attained.
 
 MoE primitive case: `Route.delta` reads the k members' changes aligned but along granularity they add as √k (routed
-change g^-1/2 measured, g^0 engine); fix design in todo P0.10 item 2 (task 37).
+change g^-1/2 measured, g^0 engine); superseded by 2026-10-31.
 Measurement fixes on the way: a one-block depth base (Llama's attention-norm delta +1.54), `gradient_scale="init"`
 reading the shipped scales instead of re-solving, and top-k selections (keymask, route) held through the measured step
 (unheld, DeepSeek's stream deltas were -0.5), so the gate does not test selection flips.
