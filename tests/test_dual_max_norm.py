@@ -556,6 +556,41 @@ def test_a_tied_matrix_stored_transposed_steps_transposed():
     torch.testing.assert_close(steps[1], steps[0].T)
 
 
+def _shared_score_bias() -> Graph:
+    """Two causal attention layers adding one learned (bucket, head) score-bias table, shared by name."""
+    g = Graph()
+    feats, d, classes = g.dim("feats"), g.dim("d_model", width=1), g.dim("classes")
+    heads, head_dim, buckets = g.dim("heads", width=1), g.dim("head_dim"), g.dim("buckets", base_size=4)
+    index = [[min(q - k, 3) if k <= q else -1 for k in range(5)] for q in range(5)]
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "embed")
+    for i in range(2):
+        q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}{i}") for c in "qkv")
+        scores = g.contract(q, k, over=head_dim, name=f"scores{i}", scale=None, free_axes=("width",))
+        biased = g.score_bias(scores, f"biased{i}", buckets, index, (heads,), zero_init=False, param_name="rel")
+        attn = g.reshape(g.attend(g.softmax(biased, f"probs{i}"), v, f"attn{i}"), (d,), f"merge{i}")
+        h = g.add(h, g.linear(attn, d, f"W_o{i}"), f"res{i}")
+    g.loss(g.linear(h, classes, "head"))
+    return g
+
+
+def test_a_score_bias_table_shared_by_two_layers_steps_in_its_one_norm():
+    """A `score_bias` table read by two layers reads alike in both (every stored axis written): one "columns" norm of
+    the whole table, not a max of uses' norms; DUAL derives it with no lazy tensor and steps it to unit RMS along its
+    gradient."""
+    graph = _shared_score_bias()
+    norm = param_geometry(graph)["rel"].norm
+    assert norm.kind == "columns" and norm.uses == () and all(f"biased{i}" in norm.reason for i in range(2))
+    d = derive_for(graph, DUAL)
+    assert d.lazy() == {}
+    table = torch.nn.Parameter(torch.zeros(4, 8, dtype=torch.double))
+    (group,) = bridge_param_groups({"rel": table}, parameterize(d, DUAL), {"width": 1.0}, 1.0, 1e-12, optimizer=DUAL,
+                                   graph=graph)
+    torch.manual_seed(7)
+    table.grad = torch.randn_like(table)
+    EngineOptimizer([group], momentum=0.0).step()
+    torch.testing.assert_close(-table.detach() / group["lr"], table.grad / table.grad.square().mean().sqrt())
+
+
 class _Attention(torch.nn.Module):
     """nn.MultiheadAttention with separate q / k / v projections (kdim, vdim): its in_proj_bias is packed, read in
     thirds."""

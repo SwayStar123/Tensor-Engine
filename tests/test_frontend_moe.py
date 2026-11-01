@@ -10,11 +10,14 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive, derive_for, parameterize
 from tensor_engine import topk_dispatch
+from tensor_engine.dual import DUAL
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.graph import Graph
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.reshape import Reshape
+from tensor_engine.torch_optim import EngineOptimizer
 
 TOKENS = lambda m: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
 
@@ -137,6 +140,29 @@ def test_softmax_router_dispatch_traces_as_a_route(dispatch, normalize):
     assert routed.attrs["normalize"] is normalize and routed.attrs["top_dim"].base_size == 2
     assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params) == \
         {"embed.weight", "router.weight", "up", "down", "head.weight"}
+
+
+def test_dual_steps_each_traced_member_by_its_own_gradient():
+    """DUAL on a traced dispatch: the members' stacked matrices are read per member (`grouped`), so each gets the
+    spectral norm, the derivation leaves no tensor lazy, and the shipped path steps each member by its own gradient's
+    step (a joint step over the stack would mix them)."""
+    traced = _trace(dispatch="scattered", normalize=False, softmax=True)
+    d = derive_for(traced.graph, DUAL)
+    assert d.lazy() == {}
+    rules = parameterize(d, DUAL)
+    model = _MoE(16, dispatch="scattered", normalize=False, softmax=True).double()
+    groups = {g["name"]: g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL)}
+    torch.manual_seed(0)
+    model(*TOKENS(model)).square().mean().backward()
+    for name in ("up", "down"):
+        assert param_geometry(traced.graph)[name].norm.kind == "spectral"
+        group = groups[name]
+        (p,) = group["params"]
+        before, grad = p.detach().clone(), p.grad.clone()
+        EngineOptimizer([group], momentum=0.0).step()
+        for member, g in zip((before - p.detach()) / group["lr"], grad):
+            assert g.abs().sum() > 0
+            torch.testing.assert_close(member, group["transform"].direction(g, group["eps"]))
 
 
 def test_grouped_matmul_dispatch_rejects_at_an_op_of_unknown_semantics():
