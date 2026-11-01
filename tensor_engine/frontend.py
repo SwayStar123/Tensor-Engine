@@ -559,7 +559,7 @@ def _fixed_rng(function):
     caller's RNG, and the trace leaves the caller's RNG untouched."""
     @functools.wraps(function)
     def wrapper(*args, **kwargs):
-        with torch.random.fork_rng():
+        with torch.random.fork_rng(devices=[]):
             torch.manual_seed(TRACE_SEED)
             return function(*args, **kwargs)
     return wrapper

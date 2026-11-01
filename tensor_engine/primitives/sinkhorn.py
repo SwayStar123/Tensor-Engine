@@ -46,7 +46,7 @@ MARGINAL_CONTRACTION = Stated(
     "Sinkhorn's marginal convergence): every row sum moves by at most C' rho'^(K-1) v. A cotangent constant along the "
     "sources (targets) reaches the logits only through the column (row) sums, so copy backprop keeps those parts as "
     "upper-bound terms at the exponent of a fixed K; leaving them out of the attained reading "
-    "(`Derivation.attained_grad`) rests on the executed contraction (rho ~ 0.06 at the replicas' logit scale, "
+    "(`solve.attained_grads`) rests on the executed contraction (rho ~ 0.06 at the replicas' logit scale, "
     "rho^(K-1) ~ 1e-17 at K = 20: findings 2026-10-23), not on the proved rate")
 
 

@@ -31,7 +31,8 @@ from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.torch_ops import norm as norm_op
-from tensor_engine.solve import _along_assumptions, _evaluate, derive, derive_for, resolve_assumptions
+from tensor_engine.solve import (_along_assumptions, _evaluate, attained_grads, derive, derive_for,
+                                 resolve_assumptions)
 from tensor_engine.torch_model import GraphModel, Shape
 
 L = Mono.of(depth=1)
@@ -502,7 +503,7 @@ def test_a_fork_reads_every_continuation_whatever_the_build_order():
 
 
 def test_streams_without_a_linear_update_or_continued_mid_stream_are_not_radial():
-    """Only updates declaring a linear transport plus a write (`Primitive.radial_update`) and continuations from the
+    """Only updates declaring a linear transport plus a write (`Primitive.radial_terms`) and continuations from the
     stream's final state keep the radial reading: a continuation into an nGPT-normalised stream, or one started from
     the stream's first state, leaves the stream out."""
     from tensor_engine import copies
@@ -529,13 +530,44 @@ def test_streams_without_a_linear_update_or_continued_mid_stream_are_not_radial(
         assert copies.radial_streams(g, invariances(g)[0]) == radial
 
 
+def _plain_stream(end: str) -> Graph:
+    """A residual stream read through norms whose final state is a loss input (``end`` "loss"), a returned output read
+    by a norm ("returned") or read only by a norm ("norm")."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    X = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=L)
+    X = g.residual(X, g.linear(g.norm(X, "ln"), d, "W"), "res")
+    g.loss(X if end == "loss" else g.linear(g.norm(X, "ln_f"), vocab, "head"))
+    if end == "returned":
+        g.return_inputs.append(X)
+    return g
+
+
+def test_a_stream_update_forgets_distant_deviations_by_its_transports_contraction():
+    """A multi-stream update's `mixing_bound` over its stream axis is its Sinkhorn mixing's (contracting), from which
+    `copies.distant_reads` derives the readers outside its block; a plain residual transports by none."""
+    from tensor_engine import copies
+    g = conformance_graph()
+    op = g.tensors["res"].producer
+    bound = of(op).mixing_bound(op, "n")
+    assert bound.contracting and bound.stated == op.attrs["mixing_bound"] and of(op).mixing_bound(op, "d") is None
+    assert copies.distant_reads(g) == {("xf", 0), ("collapse", 1)}
+    plain = _plain_stream("norm")
+    assert of(plain.tensors["res"].producer).mixing_bound(plain.tensors["res"].producer, "d") is None
+    assert not copies.distant_reads(plain)
+
+
 def test_radial_streams_are_those_read_only_through_scale_invariant_readers():
+    """A loss input or a returned output reads the stream's scale, like a reader that is not scale-invariant."""
     from tensor_engine import copies
     from tensor_engine.onset import invariances
     for final_norm, chained, expected in ((True, False, {"stream": ()}), (False, False, {}),
                                           (True, True, {"stream": ("stream2",), "stream2": ()}), (False, True, {})):
         g = _norm_read_stream(final_norm, chained)
         assert copies.radial_streams(g, invariances(g)[0]) == expected
+    for end, expected in (("norm", {"stream": ()}), ("loss", {}), ("returned", {})):
+        g = _plain_stream(end)
+        assert copies.radial_streams(g, invariances(g)[0]) == expected, end
 
 
 def test_a_stream_continuing_into_another_reads_the_later_streams_writes_too():
@@ -558,8 +590,44 @@ def test_copied_stream_res_path_reads_radial_and_reports_the_attained_second_ord
     assert d.grad["B"] == Mono.of(depth="-1/2", width="-1/2")
     bound = Mono.of(depth=-1, width=-1)
     assert d.grad["S_res"] == (bound if eps == 0 else mono_max([bound, Mono.of(depth="-3/2", width="-1/2")]))
-    assert d.attained_grad[("grad", "S_res")] == d.attained_grad[("param", "S_res")] == Mono.of(depth=-2, width="-3/2")
-    assert ("grad", "B") not in d.attained_grad
+    attained = attained_grads(d)
+    assert attained[("grad", "S_res")] == attained[("param", "S_res")] == Mono.of(depth=-2, width="-3/2")
+    assert ("grad", "B") not in attained
+
+
+def test_the_attained_reading_is_computed_on_request_not_by_every_evaluation(monkeypatch):
+    """`solve.attained_grads` runs the attained backward pass for `validate`; an evaluation (run in every propagation
+    fixed-point iteration) does not."""
+    from tensor_engine import solve
+    attained = []
+    backward = solve._backward
+
+    def recording(*args, symmetry=None, **kwargs):
+        attained.append(symmetry is not None and symmetry.attained)
+        return backward(*args, symmetry=symmetry, **kwargs)
+    monkeypatch.setattr(solve, "_backward", recording)
+    d = _init_reading(conformance_graph())
+    assert attained and not any(attained)
+    assert attained_grads(d) and attained[-1]
+
+
+def test_a_gradient_without_attained_terms_is_compared_as_its_bound(monkeypatch):
+    """A tensor whose attained backward gives no term, and a parameter none of whose uses gets one, are both absent from
+    `solve.attained_grads` (compared as a point at the bound), never open below."""
+    from tensor_engine import solve
+    backward = solve._backward
+
+    def dropping(graph, *args, symmetry=None, **kwargs):
+        grad, rest = backward(graph, *args, symmetry=symmetry, **kwargs)
+        if symmetry is not None and symmetry.attained:
+            grad[graph.tensors["S_res"]] = None
+        return grad, rest
+    graph = conformance_graph()
+    d = _init_reading(graph)
+    monkeypatch.setattr(solve, "_backward", dropping)
+    attained = attained_grads(d)
+    assert ("grad", "S_res") not in attained and ("param", "S_res") not in attained
+    assert attained[("grad", "W_res")] != d.grad["W_res"]
     assert "Sinkhorn marginal contraction" in {s.name for s in d.stated}
 
 

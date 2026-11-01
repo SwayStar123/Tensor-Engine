@@ -2412,121 +2412,141 @@
      "forward",
      "ln_attn",
      0.0,
-     0.0
+     0.0,
+     null
     ],
     [
      "grad",
      "ln_attn",
      -1.32,
-     -1.5
+     -1.5,
+     null
     ],
     [
      "forward",
      "W_k",
      -0.517,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "W_k",
      -0.355,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "forward",
      "W_v",
      -0.482,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "W_v",
      -0.363,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "forward",
      "ln_f",
      -0.0,
-     0.0
+     0.0,
+     null
     ],
     [
      "grad",
      "ln_f",
      -1.003,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "forward",
      "unembed",
      -0.505,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "unembed",
      -0.001,
-     0.0
+     0.0,
+     null
     ],
     [
      "param",
      "ln_attn",
      -1.347,
-     -1.5
+     -1.5,
+     null
     ],
     [
      "param",
      "W_k",
      -0.394,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "param",
      "W_v",
      -0.381,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "param",
      "ln_f",
      -1.054,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "param",
      "unembed",
      -0.001,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "ln_attn",
      -0.14,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "W_k",
      -0.475,
+     -0.5,
      0.0
     ],
     [
      "delta",
      "W_v",
      -0.36,
+     -0.5,
      0.0
     ],
     [
      "delta",
      "ln_f",
      -0.136,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "unembed",
      -0.542,
-     0.0
+     0.0,
+     null
     ]
    ]
   },
@@ -2628,121 +2648,141 @@
      "forward",
      "ln_attn",
      0.0,
-     0.0
+     0.0,
+     null
     ],
     [
      "grad",
      "ln_attn",
      -1.32,
-     -1.5
+     -1.5,
+     null
     ],
     [
      "forward",
      "W_k",
      -0.517,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "W_k",
      -0.355,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "forward",
      "W_v",
      -0.482,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "W_v",
      -0.363,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "forward",
      "ln_f",
      -0.0,
-     0.0
+     0.0,
+     null
     ],
     [
      "grad",
      "ln_f",
      -1.003,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "forward",
      "unembed",
      -0.505,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "unembed",
      -0.001,
-     0.0
+     0.0,
+     null
     ],
     [
      "param",
      "ln_attn",
      -1.347,
-     -1.5
+     -1.5,
+     null
     ],
     [
      "param",
      "W_k",
      -0.394,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "param",
      "W_v",
      -0.381,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "param",
      "ln_f",
      -1.054,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "param",
      "unembed",
      -0.001,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "ln_attn",
      -0.285,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "W_k",
      -0.783,
+     -0.5,
      0.0
     ],
     [
      "delta",
      "W_v",
      -0.561,
+     -0.5,
      0.0
     ],
     [
      "delta",
      "ln_f",
-     -0.282,
-     0.0
+     -0.281,
+     0.0,
+     null
     ],
     [
      "delta",
      "unembed",
      -0.678,
-     0.0
+     0.0,
+     null
     ]
    ],
    "tp": [
@@ -6678,43 +6718,50 @@
      "forward",
      "h1",
      -0.051,
-     0.0
+     0.0,
+     null
     ],
     [
      "grad",
      "h1",
      -0.95,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "forward",
      "W_out",
      -0.505,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "W_out",
      0.001,
-     0.0
+     0.0,
+     null
     ],
     [
      "param",
      "W_out",
      -0.05,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "h1",
      -0.025,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "W_out",
      -0.133,
-     0.0
+     0.0,
+     null
     ]
    ],
    "tp": [
@@ -6864,43 +6911,50 @@
      "forward",
      "h1",
      -0.051,
-     0.0
+     0.0,
+     null
     ],
     [
      "grad",
      "h1",
      -0.95,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "forward",
      "W_out",
      -0.505,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "W_out",
      0.001,
-     0.0
+     0.0,
+     null
     ],
     [
      "param",
      "W_out",
      -0.05,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "h1",
      0.061,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "W_out",
      -0.059,
-     0.0
+     0.0,
+     null
     ]
    ],
    "tp": [
@@ -9778,49 +9832,57 @@
      "forward",
      "ln_f",
      0.0,
-     0.0
+     0.0,
+     null
     ],
     [
      "grad",
      "ln_f",
      -1.029,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "forward",
      "unembed",
      -0.484,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "unembed",
      -0.0,
-     0.0
+     0.0,
+     null
     ],
     [
      "param",
      "ln_f",
      -0.983,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "param",
      "unembed",
      0.007,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "ln_f",
      -0.013,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "unembed",
      -0.433,
-     0.0
+     0.0,
+     null
     ]
    ]
   },
@@ -9900,49 +9962,57 @@
      "forward",
      "ln_f",
      0.0,
-     0.0
+     0.0,
+     null
     ],
     [
      "grad",
      "ln_f",
      -1.029,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "forward",
      "unembed",
      -0.484,
-     -0.5
+     -0.5,
+     null
     ],
     [
      "grad",
      "unembed",
      -0.0,
-     0.0
+     0.0,
+     null
     ],
     [
      "param",
      "ln_f",
      -0.983,
-     -1.0
+     -1.0,
+     null
     ],
     [
      "param",
      "unembed",
      0.007,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "ln_f",
      -0.021,
-     0.0
+     0.0,
+     null
     ],
     [
      "delta",
      "unembed",
-     -0.451,
-     0.0
+     -0.452,
+     0.0,
+     null
     ]
    ],
    "tp": [

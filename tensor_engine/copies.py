@@ -192,7 +192,7 @@ class Symmetry:
     backprop keeps only as stated upper bounds (a mixing's marginal defects, contracting in its iteration count:
     `MixingBound.contracting`) and the centered contributions of the ``distant`` edges ((consumer output, input index):
     readers of a stream outside its block, whose gradient deviation the stream's updates forget geometrically,
-    `Primitive.forgets_copy_deviations`). ``radial``: the streams read only through scale-invariant readers,
+    `distant_reads`). ``radial``: the streams read only through scale-invariant readers,
     each with the streams it continues into (`radial_streams`)."""
     flows: tuple[Flow, ...]
     deviations: dict
@@ -216,25 +216,27 @@ class Symmetry:
 
 
 def radial_streams(graph: Graph, kinds: dict[str, frozenset]) -> dict[str, tuple[str, ...]]:
-    """The streams (start names) whose every update is a linear transport plus a write (`Primitive.radial_update`) and
+    """The streams (start names) whose every update is a linear transport plus a write (`Primitive.radial_terms`) and
     whose every reader other than their updates' stream slot is scale-invariant for it (`SCALE` among its operand's
     invariances, ``kinds``: `onset.invariances`) or starts another such stream from its final state, each with every
     stream it continues into (forks included, once each). A start op is a step of the chain (identity transport, no
     write; a fork is the map x -> (x, x) onto the product state), so scaling the chain from a block on with every later
     write leaves the loss unchanged, and the gradient's radial part is minus all later writes' terms
     (claims.RADIAL_STREAM_GRADIENT). Exact for exactly scale-invariant readers; a norm with eps > 0 is so only up to its
-    relative eps (eps / mean square)."""
+    relative eps (eps / mean square). A loss input or a returned output reads its scale."""
     from .primitives.base import ANY, SCALE
     updates = stream_updates(graph)
     readers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i, t in enumerate(op.inputs):
             readers.setdefault(t.name, []).append((op, i))
+    outputs = {t.name for t in (*graph.loss_inputs, *graph.return_inputs)}
     radial: dict[str, tuple[str, ...]] = {}
     for start in reversed(list(updates)):
         own = {u.name for u in updates[start]}
         final = updates[start][-1].name
-        ok = all(of(u.producer).radial_update(u.producer) for u in updates[start])
+        ok = (all(of(u.producer).radial_terms(u.producer) is not None for u in updates[start])
+              and not outputs & {start, *own})
         after: dict[str, None] = {}
         for tensor in [start, *own]:
             for op, i in readers.get(tensor, ()):
@@ -254,13 +256,16 @@ def radial_streams(graph: Graph, kinds: dict[str, frozenset]) -> dict[str, tuple
 
 def distant_reads(graph: Graph) -> frozenset[tuple[str, int]]:
     """The (consumer output, input index) edges reading a stream tensor outside the stream's block, for streams whose
-    every update forgets copy deviations (`Primitive.forgets_copy_deviations`)."""
+    every update forgets copy deviations: it transports the stream by a mixing that contracts them geometrically per
+    block (its `Primitive.mixing_bound` over one of its axes is `MixingBound.contracting`), so a deviation entering
+    the stream away from a block (its final readers' gradient deviation) is forgotten at a typical block."""
     from .roles import blocks
     out = set()
     updates = stream_updates(graph)
     for block in blocks(graph).values():
         own = updates.get(block.stream.name, [])
-        if not own or not all(of(u.producer).forgets_copy_deviations(u.producer) for u in own):
+        if not own or not all(any((bound := of(u.producer).mixing_bound(u.producer, d.name)) is not None
+                                      and bound.contracting for d in u.dims) for u in own):
             continue
         tensors = {block.stream.name} | {u.name for u in own}
         inside = {op.output.name for op in block.ops}

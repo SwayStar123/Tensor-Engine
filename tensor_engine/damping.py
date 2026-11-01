@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from enum import Enum
 from functools import reduce
 
 from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, GradientScale
@@ -11,12 +12,26 @@ from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
 from .solve import Derivation, _derived_propagation, _evaluate
 
+class StepStatus(Enum):
+    EXACT = "exact"
+    STRUCTURAL_ZERO = "structural_zero"     # onset: the parameter does not update yet
+    UNDETERMINED = "undetermined"           # its built term passes an op of undetermined derivative order
+
+
 @dataclass(frozen=True)
 class Step:
     grad: Mono | None
     built: bool
     deficit: Mono | None
-    status: str = "exact"
+    status: StepStatus = StepStatus.EXACT
+    undetermined_by: str | None = None      # UNDETERMINED: that op's kind
+
+    def __str__(self) -> str:
+        if self.status == StepStatus.UNDETERMINED:
+            return f"undetermined: {self.undetermined_by} derivative order"
+        if self.deficit is None:
+            return "-"
+        return f"{self.deficit} ({self.grad}{'*' if self.built else ''}; {self.status.value})"
 
 
 @dataclass
@@ -25,7 +40,17 @@ class Damping:
     retained: dict[str, Mono]
     training: dict[str, Mono]
     steps: dict[str, list[Step]]
-    change: list[dict[str, Mono | None]]       # per step, each tensor's change at the damped updates
+    readings: list[Derivation]                  # per step, the derivation at the damped updates
+    onset: dict[str, int | None]                # each tensor's first changing step (`onset.Onset.change`)
+
+    @property
+    def change(self) -> list[dict[str, Mono | None]]:
+        """Per step, each tensor's change at the damped updates."""
+        return self.changes(lambda reading: reading.delta)
+
+    def changes(self, of) -> list[dict[str, Mono | None]]:
+        """Per step, the changes ``of`` reads from the damped reading (e.g. `solve.first_block_change`)."""
+        return [_from_onset(of(reading), self.onset, k) for k, reading in enumerate(self.readings, 1)]
 
     def update(self, param: str, k: int) -> Mono | None:
         step = self.steps[param][k - 1]
@@ -40,10 +65,8 @@ class Damping:
     def __str__(self) -> str:
         lines = [f"{'param':14s} {'retained':12s} {'training':12s} steps: update deficit (gradient, * = built term)"]
         for p, steps in self.steps.items():
-            cells = [(s.status if s.deficit is None and s.status != "structural_zero" else "-")
-                     if s.deficit is None else f"{s.deficit} ({s.grad}{'*' if s.built else ''}; {s.status})"
-                     for s in steps]
-            lines.append(f"{p:14s} {str(self.retained[p]):12s} {str(self.training[p]):12s} " + " | ".join(cells))
+            lines.append(f"{p:14s} {str(self.retained[p]):12s} {str(self.training[p]):12s} "
+                         + " | ".join(map(str, steps)))
         return "\n".join(lines)
 
 
@@ -146,17 +169,17 @@ def damping(derivation: Derivation, optimizer, steps: int = 3, structural: bool 
     peak: dict[str, Mono] = {}
     least: dict[str, Mono] = {}               # smallest deficit so far per parameter (its accumulated updates')
     accumulated: dict[str, Mono] = {}         # accumulated change deficit per tensor
-    changes = []
+    readings = []
     for k in range(1, steps + 1):
         for p in trained:
             start = on.update[p]
             if start is None or k < start:
-                history[p].append(Step(None, False, None, "structural_zero"))
+                history[p].append(Step(None, False, None, StepStatus.STRUCTURAL_ZERO))
                 continue
             terms = [(G0[p], False)] if start == 1 else []
             built = [accumulated[t] * order for t, order in reads[p].items() if t in accumulated]
             if built and unsupported[p] is not None:
-                history[p].append(Step(None, False, None, f"undetermined: {unsupported[p]} derivative order"))
+                history[p].append(Step(None, False, None, StepStatus.UNDETERMINED, unsupported[p]))
                 continue
             if built:
                 terms.append((E[p] - reduce(Mono.min, built), True))
@@ -170,20 +193,24 @@ def damping(derivation: Derivation, optimizer, steps: int = 3, structural: bool 
         scales = dict(d.scales)
         for p in trained:
             s, step = d.scales[p], history[p][-1]
-            deficit = least.get(p) if step.status.startswith("undetermined") else step.deficit
+            deficit = least.get(p) if step.status == StepStatus.UNDETERMINED else step.deficit
             scales[p] = replace(s, mu=None if deficit is None else s.mu - deficit,
                                 grown=s.grown - least[p] if p in least else s.grown)
         reading = d.assumptions.gradient_scale if accumulated else GradientScale.INIT
         evaluated = _derived_propagation(replace(d.assumptions, gradient_scale=reading, propagation=None),
                                          lambda a, scales=scales: _evaluate(graph, scales, a, d.evaluated_factors),
                                          structural=structural)
-        change = {t: v if v is not None and (c := on.change.get(t)) is not None and c <= k else None
-                  for t, v in evaluated.delta.items()}
-        changes.append(change)
+        readings.append(evaluated)
+        change = _from_onset(evaluated.delta, on.change, k)
         for t, v in change.items():
             if v is not None and t in full:
                 gap = (full[t] - v).max(ONE)
                 accumulated[t] = accumulated[t].min(gap) if t in accumulated else gap
     if any(step.built for steps_for_param in history.values() for step in steps_for_param):
         d = replace(d, stated=tuple(dict.fromkeys(d.stated + (BUILT_DERIVATIVE_ORDER,))))
-    return Damping(d, G0, E, history, changes)
+    return Damping(d, G0, E, history, readings, on.change)
+
+
+def _from_onset(change: dict[str, Mono | None], onset: dict[str, int | None], k: int) -> dict[str, Mono | None]:
+    """Step ``k``'s changes, None for a tensor whose onset is later."""
+    return {t: v if v is not None and (c := onset.get(t)) is not None and c <= k else None for t, v in change.items()}

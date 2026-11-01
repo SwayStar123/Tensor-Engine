@@ -400,10 +400,33 @@ def test_a_nan_error_fails_the_tolerance_filter():
     assert not Check("forward", "x", 0.0, 0.1, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2, 0.1).exceeds(0.15)
 
 
+def test_an_inverted_interval_raises():
+    """A low end above the upper one is no interval: it raises rather than letting every slope above it conform."""
+    assert Check("grad", "x", -0.5, 0.3, 0.1, bound=0.0).error == 0.3
+    with pytest.raises(ValueError, match="above its upper end"):
+        Check("grad", "x", 0.5, 0.3, 0.1, bound=0.0)
+
+
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
 def test_measure_rejects_invalid_selected_steps(step):
     with pytest.raises(ValueError, match="positive integer selected step"):
         validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=step)
+
+
+def test_a_layered_parameters_gradient_is_one_value_per_seed():
+    """`measure_seeds` records a parameter of a repeated block once per seed (the mean over its layers), as the module
+    executor does, so `_slope_se` counts seeds, not seeds x layers."""
+    from tensor_engine.model_zoo.models import prenorm_mlp_stack
+    kwargs = dict(base={"in": 16, "d_model": 16, "d_ff": 32, "out": 16}, base_depth={"stream": 3}, batch=1, seq=2)
+
+    def gradients(**options):
+        data = validate.measure_seeds(prenorm_mlp_stack(), ADAM, "width", (1,), **kwargs, **options)[2][1]
+        return {key: values for key, values in data.items() if key[0] == "param"}
+    both = gradients(seeds=2)
+    first, second = gradients(seeds=1), gradients(seeds=1, seed_offset=1)
+    assert {"W_a", "W_b"} <= {name for _, name in both}
+    assert all(len(values) == 2 and values == first[key] + second[key] and values[0] != values[1]
+               for key, values in both.items())
 
 
 def test_measure_runs_updates_through_the_selected_step(monkeypatch):
@@ -522,6 +545,29 @@ def test_a_first_step_change_is_compared_with_the_interval_of_its_eps_regime(slo
     assert check.exceeds(0.4) is not conforms
 
 
+def test_a_block_changes_first_block_is_read_at_each_compared_ends_reading(monkeypatch):
+    """A block tensor's change is compared with the RMS over its blocks at each end of its interval; the first block's
+    part is read at that end's reading (`validate._step_readings`): step 1's init-scale one above, the damped one
+    (W_pre's update eps-damped) below, never the derivation's training reading."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.solve import first_block_change
+    graph = conformance_graph()
+    d = derive_for(graph, ADAM, init_independent_of=())
+    seen = []
+
+    def recording(reading):
+        seen.append(reading)
+        return first_block_change(reading)
+    monkeypatch.setattr(validate, "first_block_change", recording)
+    ratios, key = (1, 2, 4, 8), ("delta", "W_pre")
+    data = {r: {key: [float(r) ** -0.25]} for r in ratios}
+    validate._checks(graph, d, parameterize(d, ADAM), ADAM, "width", ratios, data, before=0, through=1,
+                     positions=Mono(), seq=4, blocks={("tensor", "W_pre"): lambda ratio: 2})
+    assert d.assumptions.gradient_scale == GradientScale.TRAINING
+    assert len(seen) == 2 and all(r.assumptions.gradient_scale == GradientScale.INIT for r in seen)
+    assert seen[0].scales["W_pre"].mu == d.scales["W_pre"].mu != seen[1].scales["W_pre"].mu
+
+
 @pytest.mark.parametrize("heads,slope,conforms", [(2, 0.0, True), (2, -0.5, True), (2, -1.0, False),
                                                    (1, 0.0, True), (1, -0.5, False)])
 def test_a_built_share_is_compared_down_to_the_clt_reading_unless_the_structure_fixes_its_constant(heads, slope,
@@ -532,8 +578,9 @@ def test_a_built_share_is_compared_down_to_the_clt_reading_unless_the_structure_
     (n^-1/2) and the coherent one (n^0). With W the only head the whole gradient comes through W^T, a Gram form whose
     constant the network fixes: the lower end stays the coherent reading (`validate._step_changes`)."""
     from tensor_engine.model_zoo.models import two_heads
-    graph = two_heads()
-    if heads == 1:
+    if heads == 2:
+        graph = two_heads()
+    else:
         graph = Graph()
         n, out = graph.dim("hidden", width=1), graph.dim("out")
         h = graph.act(graph.linear(graph.input("x", graph.dim("in")), n, "W_h"), "relu", name="h1")

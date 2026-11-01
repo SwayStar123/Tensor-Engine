@@ -36,7 +36,8 @@ MEASURED = {"mlp_readout": ({"in": 32, "hidden": 32, "out": 32}, {}, 1, 1),
 
 
 def measured(case: P.Case, optimizer_name: str) -> list:
-    """Finite-width slopes at the contractions along width (`validate.conformance`): (quantity, name, measured, engine)."""
+    """Finite-width slopes at the contractions along width (`validate.conformance`): (quantity, name, measured, engine,
+    bound): the engine's slope, or its interval's low end and upper bound (None: a point)."""
     from tensor_engine.validate import conformance
     base, depth, batch, seq = MEASURED[case.name]
     names = set()
@@ -44,7 +45,8 @@ def measured(case: P.Case, optimizer_name: str) -> list:
         names |= {op.inputs[0].name, op.output.name, op.param.name}
     checks = conformance(case.build(), P.OPTIMIZERS[optimizer_name], "width", ratios=(1, 2, 4, 8), base=base,
                          base_depth=depth, batch=batch, seq=seq, seeds=3)
-    return [[c.quantity, c.name, round(c.measured, 3), round(c.engine, 3)] for c in checks if c.name in names]
+    return [[c.quantity, c.name, round(c.measured, 3), round(c.engine, 3),
+             None if c.bound is None else round(c.bound, 3)] for c in checks if c.name in names]
 
 
 def derived_assumptions(case: P.Case, reading: str | None) -> Assumptions:

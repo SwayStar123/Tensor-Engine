@@ -209,10 +209,6 @@ class Derivation(DesiderataReport):
     grad: dict[str, Mono | None]
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
-    # by ("grad", tensor) or ("param", parameter): the attained reading of a gradient that `grad` / `params` report as
-    # an upper bound resting on stated, unattained copy-backprop terms (`copies.Symmetry.attained`); the gradient lies
-    # in [attained, bound]; absent: the bound is the attained reading
-    attained_grad: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
@@ -2691,7 +2687,6 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
         params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure)
-    attained_grad = {} if symmetry is None else _attained_grads(graph, acts, scales, ctx, symmetry, grad, params, null)
 
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
@@ -2699,7 +2694,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     return Derivation(graph, assumptions, params,
                       forward={t.name: v for t, v in fwd.items()},
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
-                      attained_delta=ctx.attained_change, attained_grad=attained_grad,
+                      attained_delta=ctx.attained_change,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
@@ -2712,18 +2707,26 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       scales=scales, evaluated_factors=dict(factors), settled=ctx.settled)
 
 
-def _attained_grads(graph: Graph, acts: dict, scales: dict[str, ParamScales], ctx: _EvalContext, symmetry,
-                    grad: dict, params: dict, null: set[str]) -> dict:
-    """`Derivation.attained_grad`: the backward pass at the attained reading (`copies.Symmetry.attained`), by ("grad",
-    tensor) and ("param", parameter) where it is below the upper bound. A parameter null at the copies' symmetric point
-    keeps its copies-broken reading."""
+def attained_grads(d: Derivation) -> dict[tuple[str, str], Mono]:
+    """By ("grad", tensor) and ("param", parameter): the attained reading of a gradient that ``d`` reports as an upper
+    bound resting on stated, unattained copy-backprop terms (`copies.Symmetry.attained`): the gradient lies in
+    [attained, bound]. Absent where it is the bound or has no attained term (then compared as the bound). A parameter
+    null at the copies' symmetric point keeps its copies-broken reading."""
+    graph, a = d.graph, d.assumptions
+    ctx, fwd, change, _ = _sweep(graph, d.scales, a, d.evaluated_factors)
+    symmetry = _copy_symmetry(graph, ctx, fwd, d.scales, a)
+    if symmetry is None:
+        return {}
+    acts = _activations(a, fwd, change)
     issues = len(ctx.issues)
-    attained, _ = _backward(graph, acts, scales, ctx, symmetry=replace(symmetry, attained=True))
-    ctx.issues[issues:] = [f"attained reading: {issue}" for issue in ctx.issues[issues:]]
-    uses = _param_uses(graph, attained, acts, ctx, names=set(params) - null)
-    out = {("grad", t.name): v for t, v in attained.items() if v != grad[t]}
-    out.update({("param", name): v for name, values in uses.items()
-                if (v := mono_max(values)) != params[name].grad})
+    attained, _ = _backward(graph, acts, d.scales, ctx, symmetry=replace(symmetry, attained=True))
+    if ctx.issues[issues:]:
+        raise DerivationError("attained reading: " + "; ".join(ctx.issues[issues:]))
+    bound = {t: d.grad[t.name] for t in attained}
+    null = set(graph.params) - set(_param_uses(graph, bound, acts, ctx))
+    uses = _param_uses(graph, attained, acts, ctx, names=set(d.params) - null)
+    out = {("grad", t.name): v for t, v in attained.items() if v is not None and v != bound[t]}
+    out.update({("param", name): v for name, values in uses.items() if (v := mono_max(values)) != d.params[name].grad})
     return out
 
 
@@ -3140,7 +3143,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                                            symmetry.at(op, fwd[op.output], out, later))
             if chain is not None:
                 radial.setdefault(stream, []).extend(
-                    primitives.of(op).radial_terms(op, xs, g, gxs, factor, ctx.assumptions))
+                    primitives.of(op).radial_terms(op)(xs, g, gxs, factor, ctx.assumptions))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             if gx is None:                       # no gradient reaches this input (e.g. a stopped one)
                 continue

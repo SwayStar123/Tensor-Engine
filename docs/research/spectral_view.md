@@ -150,7 +150,7 @@ first-block logits (α_res · random per-copy linear `fn` + base_res) are not sy
 SINKHORN_EXECUTED's fixed-size exponent ε + cotangent with coefficient C ρ^(K−1) (S5b, proved below;
 `sinkhorn.MARGINAL_CONTRACTION` also states the ε-independent row-sum analogue, not formalised; under
 `Assumptions.sinkhorn_defect_decay` the ε scale minus γ). Both marginal defects are upper-bound terms only:
-`Derivation.attained_grad` leaves them out, on the executed contraction rather than the proved rate (findings
+`solve.attained_grads` leaves them out, on the executed contraction rather than the proved rate (findings
 2026-10-31, "mHC res path").
 
 ## 2. Normalised stream: a pathwise operator-norm reduction of the transport hypothesis

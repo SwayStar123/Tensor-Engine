@@ -12,7 +12,7 @@ from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import ALL, Primitive, mix, passes
+from .base import ALL, MixingBound, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -28,7 +28,7 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 RADIAL_STREAM = Stated(
     "radial stream gradient",
-    "on a stream of linear updates (`Primitive.radial_update`) read only through scale-invariant readers, or continuing "
+    "on a stream of linear updates (`Primitive.radial_terms`) read only through scale-invariant readers, or continuing "
     "from its final state into such streams (`copies.radial_streams`), the transported part <G_(l+1), M^T X_l> is minus "
     "every later write's term, over every update of the stream and of every continuation "
     "(claims.RADIAL_STREAM_GRADIENT: exact for exactly scale-invariant readers; a norm with eps > 0 is so only up to its "
@@ -199,15 +199,17 @@ class HyperResidual(Primitive):
                                                                                        mean=mean)]
         return [t + sources for t in on_deviation + on_mean]
 
-    def radial_update(self, op):
-        return True                         # M^T X + s c (x) b
+    def radial_terms(self, op):
+        # M^T X + s c (x) b: sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) summed over the depth
+        # (`RADIAL_STREAM`, stated)
+        return lambda xs, g, grads, factor, a: rules.radial_depth_sum(
+            op, RADIAL_STREAM_GRADIENT.exponent(write=xs[2], write_grad=grads[2]), a)
 
-    def radial_terms(self, op, xs, g, grads, factor, a):
-        # sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) summed over the depth (`RADIAL_STREAM`, stated)
-        return rules.radial_depth_sum(op, RADIAL_STREAM_GRADIENT.exponent(write=xs[2], write_grad=grads[2]), a)
-
-    def forgets_copy_deviations(self, op):
-        return op.attrs["contracting"]
+    def mixing_bound(self, op, source, composition_depth=None):
+        """Its transport's: the mixing's over the stream axis."""
+        if source != op.inputs[0].dims[0].name:
+            return None
+        return MixingBound(op.attrs["mixing_bound"], op.attrs["defect"], op.attrs["contracting"])
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
@@ -237,7 +239,7 @@ class HyperResidual(Primitive):
             cen[1][axis] = against(c) if net else first
             if sym.radial is not None:
                 # minus the later writes' terms: every update's of this stream and of the streams it continues into
-                terms = self.radial_terms(op, xs, g, grads, factor, a) + list(sym.radial)
+                terms = self.radial_terms(op)(xs, g, grads, factor, a) + list(sym.radial)
                 grads[1] = mono_max(terms + ([] if first is None else [first]))
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
@@ -369,13 +371,11 @@ class HyperResidual(Primitive):
         expected = tuple(((q, name), read) for q in ("grad", "param")
                          for name in ("A", "W_pre", "S_pre", "W_head_pre", "S_head_pre"))
         expected += tuple((("grad", name), eps_width) for name in ("xf", "head_pre"))
-        expected += ((("width", "param", "S_res"), "inside [attained n^-3/2, bound] up to seed noise: a bias summed over "
-                      "8 positions, -1.75 +- 0.17 at 3 seeds (at 32 positions and 4 seeds it conforms: "
-                      "tests/test_streammix.py, res path)"),)
         expected += tuple((("delta", name), eps) for name in ("B", "W_res", "S_res"))
+        # 32 positions x 3 seeds: S_res's gradient (a bias's, summed over the positions) resolves inside its interval
         return ConformanceCase(graph=conformance_graph, axes=("width", "depth"), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
-                                       ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4), ("seeds", 3),
+                                       ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 16), ("seeds", 3),
                                        ("init_independent_of", ())),
                                expected=expected)
 

@@ -79,18 +79,20 @@ class Residual(Primitive):
 
     builders = ("residual",)
 
-    def radial_update(self, op):
-        return not _normalized(op)          # x + s b; nGPT renormalises the sum
+    def radial_terms(self, op):
+        if _normalized(op):                 # nGPT renormalises x + s b
+            return None
 
-    def radial_terms(self, op, xs, g, grads, factor, a):
-        # <g, s b> (claims.RADIAL_STREAM_GRADIENT with a unit write coefficient; its gradient claims.COEFFICIENT_GRADIENT)
-        # summed over the depth (`hyper_residual.RADIAL_STREAM`, stated)
-        count = total_size(op.inputs[0].dims)
-        common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
-                                         else Coherence.INDEPENDENT) / 2
-        coefficient = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
-                                                             factor=factor))
-        return rules.radial_depth_sum(op, RADIAL_STREAM_GRADIENT.exponent(write=ONE, write_grad=coefficient), a)
+        def terms(xs, g, grads, factor, a):
+            # <g, s b> (claims.RADIAL_STREAM_GRADIENT with a unit write coefficient; its gradient
+            # claims.COEFFICIENT_GRADIENT) summed over the depth (`hyper_residual.RADIAL_STREAM`, stated)
+            count = total_size(op.inputs[0].dims)
+            common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
+                                             else Coherence.INDEPENDENT) / 2
+            coefficient = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common,
+                                                                 noise=xs[1], factor=factor))
+            return rules.radial_depth_sum(op, RADIAL_STREAM_GRADIENT.exponent(write=ONE, write_grad=coefficient), a)
+        return terms
 
     def local_along(self, op, dim, index):
         return not _normalized(op)              # nGPT's normalisation mixes the features

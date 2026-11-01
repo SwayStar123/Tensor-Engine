@@ -2,17 +2,27 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
+from scipy import stats
 
 from .arms import build, engine_conformance
 from .config import RunConfig
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
-CONFORMANCE_SEEDS = 49    # PROTOCOL 1a.1 (2026-10-31): 273 param checks <= chi^2_1 per seed, no null miss w.p. 0.95
+CONFORMANCE_SEEDS = 49    # PROTOCOL 1a.1 (2026-10-31): #49's 273 param checks meet FAMILY_WISE_MISS at it
+FAMILY_WISE_MISS = 0.05   # bound on P(any null parameter check misses), `conformance_failures`
+
+
+def miss(nu, k, deviation=0.0):
+    """Probability that a parameter check whose per-seed mean square is chi^2_nu misses by more than TOLERANCE at k
+    seeds: the slope error is deviation + log(M_4 / M_1) / (4 ln 2) with M ~ chi^2_(k nu) / (k nu), an F ratio."""
+    low, high = (math.exp(4 * math.log(2) * (bound - deviation)) for bound in (-TOLERANCE, TOLERANCE))
+    return stats.f.cdf(low, k * nu, k * nu) + stats.f.sf(high, k * nu, k * nu)
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -77,8 +87,9 @@ def _config(args, arch, arm, width, seed, widths):
 
 
 def conformance_failures(args, widths):
-    """Engine-arm checks missing the measured slope by more than TOLERANCE, or the error that stopped the measurement
-    (its type and message); PROTOCOL 1a.1 gates both."""
+    """Engine-arm checks missing the measured slope by more than TOLERANCE, the error that stopped the measurement (its
+    type and message), or too few CONFORMANCE_SEEDS for the parameter checks measured: Boole's bound on a null miss
+    among them, each bounded by chi^2_1 per seed (`miss`), above FAMILY_WISE_MISS; PROTOCOL 1a.1 gates all three."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         # float64: the engine's claims are exact-arithmetic ones; mHC's cancelled parts sit at float32's floor (1a.1)
@@ -87,7 +98,12 @@ def conformance_failures(args, widths):
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
         return [f"{type(error).__name__}: {error}"]
-    return [
+    params = sum(check.quantity == "param" for axis_checks in checks.values() for check in axis_checks)
+    bound = params * miss(1, CONFORMANCE_SEEDS)
+    seeds = ([] if bound <= FAMILY_WISE_MISS else
+             [f"{params} parameter checks at {CONFORMANCE_SEEDS} seeds: a null miss among them has probability up to "
+              f"{bound:.3f} > {FAMILY_WISE_MISS} (raise CONFORMANCE_SEEDS)"])
+    return seeds + [
         f"{axis}: {check}"
         for axis, axis_checks in checks.items()
         for check in axis_checks
