@@ -124,12 +124,13 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
         derive_for(saddle, ADAM)
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 @pytest.mark.parametrize("model", MODEL_ZOO)
-def test_zero_products_are_stated_on_no_zoo_parameter_without_a_delayed_first_update(model):
+def test_zero_products_are_stated_on_no_zoo_parameter_without_a_delayed_first_update(model, optimizer):
     """`ZERO_PRODUCTS` is stated exactly on the parameters whose first update waits for a zero-init's dependents
     (`onset`'s update > 1), and globally only if on one of them."""
     graph = MODEL_ZOO[model]()
-    d = derive_for(graph, SGD)
+    d = derive_for(graph, optimizer)
     zero = {name for name, p in graph.params.items() if p.zero_init and not p.pretrained}
     delayed = {name for name, u in onset(graph, zero).update.items() if u is not None and u > 1}
     stated = {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s}

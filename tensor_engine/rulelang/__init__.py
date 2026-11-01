@@ -227,6 +227,10 @@ class OnTestedInput(Expr):
     (`rules.tested_use_stated`). Lean reads ``e``."""
     e: Expr
 
+    def __post_init__(self):
+        if not isinstance(self.e, UpdateGains):
+            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains")
+
 
 @dataclass(frozen=True, eq=False)
 class UpdateGains(Expr):        # rules.update_gains

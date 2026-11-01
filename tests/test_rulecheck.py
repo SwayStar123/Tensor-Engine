@@ -79,6 +79,15 @@ NOT_MODELLED_CALCULUS_TRANSFORMS = {
 }
 
 
+@pytest.mark.parametrize("name", sorted(NOT_EXPONENT_READS))
+def test_a_claim_outside_the_exponent_reads_has_no_exponent_terms(name):
+    """An exponent rule reads a claim only through its terms, so a claim with none cannot change any exponent; this
+    fails the moment an exempted claim gains terms (checked on the claim, not by re-running the corpus)."""
+    from tensor_engine import claims
+    assert getattr(claims, name).terms == ()
+    assert NOT_EXPONENT_READS[name]
+
+
 def test_every_kind_is_modelled_or_listed():
     """Coverage gate (docs/todo.md P0.8.1): every registered primitive kind and activation is either in the Lean rule
     model or in the explicit not-yet-modelled lists above, so the gap between the engine and the verified model can

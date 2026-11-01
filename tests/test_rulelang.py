@@ -155,6 +155,8 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
         assert _forward(OnTestedInput(gains), [W]) == _forward(gains, [W])
     assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE)) if stated else [])
     assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
+    with pytest.raises(TypeError, match="not an UpdateGains"):
+        OnTestedInput(Input(0))
 
 
 def test_sum_adds_every_combination_first_operand_outermost():
