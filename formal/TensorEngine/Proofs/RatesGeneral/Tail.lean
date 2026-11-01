@@ -54,16 +54,6 @@ lemma measure_union_ofReal {α : Type*} [MeasurableSpace α] (ν : Measure α) {
   rw [ENNReal.ofReal_add ha hb]
   exact (measure_mono hs).trans ((measure_union_le _ _).trans (add_le_add h₁ h₂))
 
-lemma measure_finset_iUnion_ofReal {α ι : Type*} [MeasurableSpace α] (ν : Measure α) (E : ι → Set α)
-    (S : Finset ι) {m : ℕ} (hS : S.card ≤ m) {b : ℝ} (hb : 0 ≤ b) (h : ∀ i ∈ S, ν (E i) ≤ ENNReal.ofReal b) :
-    ν (⋃ i ∈ S, E i) ≤ ENNReal.ofReal (m * b) := by
-  refine (measure_biUnion_finset_le S E).trans ?_
-  calc ∑ i ∈ S, ν (E i) ≤ ∑ _i ∈ S, ENNReal.ofReal b := Finset.sum_le_sum h
-    _ = ENNReal.ofReal (S.card * b) := by
-      rw [Finset.sum_const, nsmul_eq_mul, ENNReal.ofReal_mul (Nat.cast_nonneg _), ENNReal.ofReal_natCast]
-    _ ≤ ENNReal.ofReal (m * b) :=
-      ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right (by exact_mod_cast hS) hb)
-
 /-! ### Closure of `CvR` -/
 
 section Closure
@@ -141,37 +131,6 @@ lemma CvR.sub (hX : CvR μ X c x) (hY : CvR μ Y d y) (hx : x.Nn) (hy : y.Nn) :
   have e : X n ω - Y n ω - (c - d) = (X n ω - c) - (Y n ω - d) := by ring
   rw [e] at h
   linarith [hcon.1, hcon.2]
-
-lemma CvR.finset_sum {m : ℕ} {X : Fin m → ∀ n, Ω n → ℝ} {c : Fin m → ℝ}
-    (h : ∀ i, CvR μ (X i) (c i) x) :
-    CvR μ (fun n ω => ∑ i, X i n ω) (∑ i, c i) (rSum m x) := by
-  intro n hn t ht
-  rcases Nat.eq_zero_or_pos m with rfl | hm
-  · have : {ω | t ≤ |∑ i : Fin 0, X i n ω - ∑ i : Fin 0, c i|} = (∅ : Set (Ω n)) := by
-      ext ω
-      simp [not_le.mpr ht]
-    rw [this, measure_empty]
-    exact bot_le
-  have hm' : (0 : ℝ) < m := by exact_mod_cast hm
-  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  have htm : 0 < t / m := by positivity
-  have hnt : 0 < (n : ℝ) * (t / m) ^ 2 := by positivity
-  have hsub : {ω | t ≤ |∑ i, X i n ω - ∑ i, c i|} ⊆ ⋃ i ∈ Finset.univ, {ω | t / m ≤ |X i n ω - c i|} := by
-    intro ω hω
-    by_contra hcon
-    simp only [Set.mem_iUnion, Finset.mem_univ, exists_prop, true_and, not_exists, Set.mem_ofPred_eq, not_le] at hcon
-    have h1 : |∑ i, X i n ω - ∑ i, c i| ≤ ∑ i, |X i n ω - c i| := by
-      rw [← Finset.sum_sub_distrib]
-      exact Finset.abs_sum_le_sum_abs _ _
-    have h2 : ∑ i, |X i n ω - c i| < ∑ _i : Fin m, t / m :=
-      Finset.sum_lt_sum_of_nonempty ⟨⟨0, hm⟩, Finset.mem_univ _⟩ fun i _ => hcon i
-    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_div_cancel₀ _ hm'.ne'] at h2
-    exact absurd (hω : t ≤ _) (not_le.mpr (h1.trans_lt h2))
-  refine (measure_mono hsub).trans ((measure_finset_iUnion_ofReal (μ n) _ Finset.univ
-    (m := m) (by simp) (by positivity) fun i _ => h i n hn _ htm).trans (le_of_eq ?_))
-  congr 1
-  unfold rSum
-  field_simp
 
 lemma CvR.mul {Cb Db : ℝ} (hX : CvR μ X c x) (hY : CvR μ Y d y) (hc : |c| ≤ Cb) (hd : |d| ≤ Db) (hx : x.Nn)
     (hy : y.Nn) : CvR μ (fun n ω => X n ω * Y n ω) (c * d) (rMul x y Cb Db) := by

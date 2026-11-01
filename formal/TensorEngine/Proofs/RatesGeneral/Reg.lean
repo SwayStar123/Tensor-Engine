@@ -1,6 +1,6 @@
 /- The calculus of `QPL` (regularity of F(θ, e) in a parameter and a Gaussian row, with explicit constants): each
-   combinator of `Defs.lean` (`qAdd`, `qMul`, `qSum`, `qSmul`, `qComp`, ...) is the constant its lemma proves, and each
-   is monotone, so every def is an upper bound the proofs may use through `QPL.mono`. Template: `LocPL`. -/
+   combinator of `Defs.lean` (`qAdd`, `qMul`, `qSum`, `qSmul`, `qComp`, ...) is the constant its lemma proves, and
+   `QPL.mono` lets the proofs use any larger constant. Template: `LocPL`. -/
 import TensorEngine.Proofs.RatesGeneral.Defs
 import TensorEngine.Proofs.Programs.General.Defs
 import TensorEngine.Proofs.Programs.Transpose.LocPL
