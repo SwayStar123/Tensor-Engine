@@ -3,7 +3,6 @@
    limit row-map value, with no nondegeneracy hypothesis. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.ResidualLimit.RowsPL
 import TensorEngine.Proofs.ResidualLimit.RowsStab
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -43,7 +42,7 @@ theorem resT_limit (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (
         - GenX.momStar (rMat L T) (rTr L T) (rSig s0 σv) (rPhi act dact dl c ηu ηW ηv L T)
             (rPsi act dact dl c ηu ηW ηv L T) (tK L T) b|}) atTop (𝓝 0)) := by
   have h := netsorGenM_master_frozen (rMat L T) (rTr L T) (rSig s0 σv)
-    (jointPL_rPsi c ηu ηW ηv L T ha hd hl) (K := tK L T)
+    (K := tK L T)
     (fun k _ => msStab_rPhi c ηu ηW ηv L T ha hd hB (lip_continuous hl) _)
     (fun b _ => avgStab_rPsi c ηu ηW ηv L T ha hd hB (lip_continuous hl) _)
   exact ⟨h.1, fun b hb ε hε => h.2 b hb ε hε⟩

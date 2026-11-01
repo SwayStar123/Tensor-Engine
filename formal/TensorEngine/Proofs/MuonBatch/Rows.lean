@@ -40,7 +40,7 @@ end Arith
 
 section RowFns
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 lemma h1B_eq (u m : ℕ → ℝ) (p : ℕ) :
     h1B C μ ks nz act dact η lam u m p = (∑ k : Fin C.d, C.x (p % C.B) k * u k)

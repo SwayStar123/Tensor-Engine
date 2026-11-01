@@ -4,11 +4,12 @@
    * The transposed use of column p < S: round 2's later-use pivot lemma `pivot_ne_of_dep`; its input δh2_p depends on
      the Gaussian coordinate of the forward use of the same column through act'(h2_p) (act' not constant; v ≠ 0 at a
      row with ξ_d large, act bounded), which comes after every earlier transposed use.
-   * The forward use of column p = t B + b: `pivot_ne_of_shift` with the rows of `fwd_exists` (the Gram matrix of the
-     training inputs is nonsingular, act injective, act' ≠ 0, η ≠ 0): the earlier forward uses do not move while the
-     use of column p does. -/
+   * The forward use of column p = t B + b (`FwdCond`): with a nonsingular Gram matrix and act injective,
+     `pivot_ne_of_shift` with the rows of `fwd_exists` (the earlier forward uses do not move while the use of column p
+     does); with act' = act's derivative separating the inputs (any rank), a zero pivot would force the ridge relation
+     of `mu_fwd_rel` at every point, which `AdamBatch.RidgeSep` excludes. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.MuonBatch.PivotsFwd
+import TensorEngine.Proofs.MuonBatch.PivotsRel
 
 set_option linter.deprecated false
 
@@ -20,13 +21,12 @@ namespace TensorEngine.Programs.GenX.MuonBatch
 
 section Piv
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
-variable (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) (hB : 0 < C.B)
-  (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hinj : Function.Injective act)
-  (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ f, dl f ≠ 0)
+variable (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) (hB : 0 < C.B) (hin : FwdCond C act dact) (hη : η ≠ 0)
+  (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
   (hbd : ∃ B, ∀ x, |act x| ≤ B)
-include hφ hB hK hη hinj hdact hdact2 hdl hbd
+include hφ hB hin hη hdact hdact2 hdl hbd
 
 /-- **Every needed pivot is nonzero**: the forward use of W at column p (p + 1 < nb) and its transposed use (p < S). -/
 theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
@@ -71,6 +71,11 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
         omega
       exact mu_slope_ne hφ (C.lay.bIdx_lt_fIdx hcp)
         ((ih (t' * C.B + a) hcp (by omega)).2 hcS)
+    rcases hin with ⟨hK, hinj⟩ | ⟨hsep, hact⟩
+    swap
+    · intro h0
+      obtain ⟨β, hrel⟩ := mu_fwd_rel hφ hB hη hdact hact hp hsl fun h => h h0
+      exact hsep (p % C.B) (Nat.mod_lt _ hB) β 0 fun Z => ⟨Z, fun j => by simp, hrel Z⟩
     refine pivot_ne_of_shift C.lay.tMat C.lay.tTr (fun _ => 1) (muPsi C μ ks nz act dact dl η lam) hφ hFK hprev ?_
     obtain ⟨ξ, ξ', hA, hN⟩ := fwd_exists hB hK hη hdact hp hsl
     refine ⟨ξ, ξ', fun s hs hc => ?_, ?_⟩
@@ -112,7 +117,7 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
     have : C.lay.e = C.d + 1 := rfl
     have := C.lay.e_le_bIdx p
     omega
-  set R : ℝ := 1 + |η| / C.B * ∑ q : Fin ((p / C.B) * C.B), |dl (mo (C.lay.outIdx q))| * Bd with hR
+  set R : ℝ := 1 + |η| / C.B * ∑ q : Fin ((p / C.B) * C.B), |dl ((q : ℕ) % C.B) (mo (C.lay.outIdx q))| * Bd with hR
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = C.d then R else 0 with hξ0
   set L := pg (muTh C μ ks nz act dact dl η lam u) 0 (C.lay.fIdx p) (C.lay.fIdx p) with hL
   have hLne : L ≠ 0 := mu_slope_ne hφ hj hF
@@ -128,9 +133,9 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
   have hv0 : vB C μ ks nz act dact dl η lam (muRow C μ ks nz act dact dl η lam u ξ0) mo p ≠ 0 := by
     unfold vB
     rw [hone]
-    have hb : |η / C.B * ∑ q : Fin ((p / C.B) * C.B), dl (mo (C.lay.outIdx q))
+    have hb : |η / C.B * ∑ q : Fin ((p / C.B) * C.B), dl ((q : ℕ) % C.B) (mo (C.lay.outIdx q))
           * act (h2B C μ ks nz act dact dl η lam (muRow C μ ks nz act dact dl η lam u ξ0) mo q)|
-        ≤ |η| / C.B * ∑ q : Fin ((p / C.B) * C.B), |dl (mo (C.lay.outIdx q))| * Bd := by
+        ≤ |η| / C.B * ∑ q : Fin ((p / C.B) * C.B), |dl ((q : ℕ) % C.B) (mo (C.lay.outIdx q))| * Bd := by
       rw [abs_mul, abs_div, Nat.abs_cast]
       refine mul_le_mul_of_nonneg_left ((Finset.abs_sum_le_sum_abs _ _).trans
         (Finset.sum_le_sum fun s _ => ?_)) (by positivity)
@@ -164,19 +169,19 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
         (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L))) mo p
       = vB C μ ks nz act dact dl η lam (muRow C μ ks nz act dact dl η lam u ξ0) mo p :=
     (vB_congr _ _ mo p hagree).symm
-  change dl (mo (C.lay.outIdx p))
+  change dl (p % C.B) (mo (C.lay.outIdx p))
       * vB C μ ks nz act dact dl η lam
         (muRow C μ ks nz act dact dl η lam u
           (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L))) mo p
       * dact (h2B C μ ks nz act dact dl η lam
         (muRow C μ ks nz act dact dl η lam u
           (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L))) mo p)
-    ≠ dl (mo (C.lay.outIdx p)) * vB C μ ks nz act dact dl η lam
+    ≠ dl (p % C.B) (mo (C.lay.outIdx p)) * vB C μ ks nz act dact dl η lam
         (muRow C μ ks nz act dact dl η lam u ξ0) mo p
       * dact (h2B C μ ks nz act dact dl η lam (muRow C μ ks nz act dact dl η lam u ξ0) mo p)
   rw [hval, hvsame, ← ha]
   intro h
-  exact hya (mul_left_cancel₀ (mul_ne_zero (hdl _) hv0) h)
+  exact hya (mul_left_cancel₀ (mul_ne_zero (hdl _ (Nat.mod_lt _ hB) _) hv0) h)
 
 end Piv
 

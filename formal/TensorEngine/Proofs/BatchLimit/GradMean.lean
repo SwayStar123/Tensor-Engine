@@ -2,6 +2,7 @@
    of the per-example derivatives (`Grad.lean`), and the step subtracts η n times it. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Grad
+import TensorEngine.Proofs.BatchLimit.Net
 
 noncomputable section
 
