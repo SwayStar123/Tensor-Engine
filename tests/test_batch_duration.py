@@ -461,6 +461,13 @@ DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedu
                    mean_noise_ratio=0.5), EXPERT_EXPOSURE)]
 
 
+NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform,
+             *(Elementwise(moment=moment) for moment in ("block", "rows", "columns", "factored"))]
+NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
+                   Elementwise(power=2, memory_class="fixed"),
+                   *(Elementwise(moment=moment, memory_class="fixed") for moment in ("block", "rows", "columns", "factored"))]
+
+
 def with_innovations(scale, innovations):
     return replace(scale, innovations=innovations)
 
@@ -490,19 +497,52 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     response = next(item for item in gaussian.assumes if item.name == "Gaussian innovations, frozen parameter")
     for claim in FIXED_ADAM.response_claims:
         assert claim.name in response.statement
+    scope = FIXED_ADAM.response_scope
+    assert scope.proved in response.statement and scope.gaps in response.statement
     assert "frozen parameter and the SDE limit itself" in response.statement
     assert "Paper proofs only" in response.statement
+    assert "Var M_K = O(K)" in response.statement and "Lemma N" in response.statement
+    assert "uniform over the window when beta1^2 < beta2 (betas not given, so not checked)" in response.statement.lower()
     offset = next(item for item in gaussian.assumes if item.name == "iid gaussian innovations")
-    assert "adam_sde_centring" in offset.statement
+    assert "adam_sde_centring" in offset.statement and "adam_sde_executed_tie" in offset.statement
+    assert "constant betas" in offset.statement
     assert "E|xi| < infinity" in offset.statement
 
 
-def test_a_fixed_epsilon_keeps_the_stated_response_but_not_the_offset_condition():
+def assumption(result, name):
+    return [item for item in result.assumes if item.name == name]
+
+
+GAUSSIAN_SCALE = with_innovations(ranged(Mono.of(tokens="-1/2")), Innovations.GAUSSIAN)
+
+
+def test_gaussian_response_is_derived_where_the_ema_rows_are_uniform_over_the_window():
+    stated_only = schedule(FIXED_ADAM, ranged(Mono.of(tokens="-1/2")), betas=(0.9, 0.99))
+    derived = schedule(FIXED_ADAM, GAUSSIAN_SCALE, betas=(0.9, 0.99))
+    assert derived.response_source == "derived" and not assumption(derived, "innovations not read")
+    assert "checked at betas (0.9, 0.99)" in assumption(derived, "Gaussian innovations, frozen parameter")[0].statement
+    assert exponents(derived) == exponents(stated_only)
+
+
+@pytest.mark.parametrize("betas", [(0.9, 0.7), (0.5, 0.25)])
+def test_gaussian_response_is_not_derived_where_the_ema_rows_are_not_uniform(betas):
+    stated_only = schedule(FIXED_ADAM, ranged(Mono.of(tokens="-1/2")), betas=betas)
+    result = schedule(FIXED_ADAM, GAUSSIAN_SCALE, betas=betas)
+    assert result.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in result.assumes and not assumption(result, "Gaussian innovations, frozen parameter")
+    (unread,) = assumption(result, "innovations not read")
+    assert "beta1^2 < beta2" in unread.statement and str(betas) in unread.statement
+    assert result.offset_certificate_status.value == "passed"      # centring holds for any betas
+    assert exponents(result) == exponents(stated_only)
+
+
+def test_a_fixed_epsilon_keeps_the_stated_response_and_certifies_the_offset():
     scale = ranged(Mono.of(tokens=-1), epsilon_response="fixed_dominant", innovations="gaussian")
     result = schedule(FIXED_ADAM, scale)
     assert result.response_source == "transform_declared"
     assert CENTRED_RESPONSE_LAW in result.assumes
     assert result.offset_certificate_status.value == "passed"
+    assert "co-scaled" in assumption(result, "innovations not read")[0].statement
 
 
 @pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
@@ -516,6 +556,7 @@ def test_sign_symmetric_innovations_certify_the_offset_only(scale, exposure):
     assert CENTRED_RESPONSE_SUSCEPTIBILITY in symmetric.assumes
     offset = next(item for item in symmetric.assumes if item.name == "iid sign-symmetric innovations")
     assert "E|xi| < infinity" in offset.statement
+    assert not assumption(symmetric, "innovations not read")
 
 
 def test_a_user_stated_centred_response_stays_stated_under_gaussian_innovations():
@@ -524,29 +565,58 @@ def test_a_user_stated_centred_response_stays_stated_under_gaussian_innovations(
     assert result.response_source == "stated"
     assert CENTRED_RESPONSE_LAW in result.assumes
     assert result.offset_certificate_status.value == "passed"
+    assert "centred" in assumption(result, "innovations not read")[0].statement
 
 
-def test_the_innovation_claims_are_transform_data_of_damped_power_one_elementwise_only():
-    assert [claim.name for claim in FIXED_ADAM.centring_claims] == ["adam_sde_centring"]
-    assert {"adam_sde_executed_tie", "adam_sde_susceptibility", "adam_sde_linear_response",
-            "adam_sde_susceptibility_bounds", "adam_sde_integrated_covariance", "adam_sde_cross_covariance",
-            "adam_sde_scale_invariance"} <= {claim.name for claim in FIXED_ADAM.response_claims}
+@pytest.mark.parametrize("memory,word", [("slow", "slow memory"), ("hybrid", "hybrid memory")])
+def test_innovations_are_reported_unread_for_slow_and_hybrid_memory(memory, word):
+    transform = Elementwise(memory_class=memory)
+    scale = ranged(Mono.of(tokens="-1/2"))
+    before = schedule(transform, scale, betas=(0.9, 0.99))
+    after = schedule(transform, with_innovations(scale, Innovations.GAUSSIAN), betas=(0.9, 0.99))
+    (unread,) = assumption(after, "innovations not read")
+    assert word in unread.statement and "gaussian" in unread.statement
+    assert replace(after, assumes=before.assumes) == before
+
+
+def test_a_declared_response_wins_over_stated_innovations():
+    declared = dict(stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"), integrated_covariance=Mono())
+    scale = TrainingScale(Mono.of(batch="-1/4"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
+                          mean_noise_ratio=0.1, **declared)
+    before = schedule(FIXED_ADAM, scale)
+    after = schedule(FIXED_ADAM, with_innovations(scale, Innovations.GAUSSIAN))
+    assert after.response_source == before.response_source == "stated"
+    assert "declared response" in assumption(after, "innovations not read")[0].statement
+    assert replace(after, assumes=before.assumes) == before
+
+
+def test_the_innovation_claims_are_transform_data_of_per_entry_adam_only():
+    assert [claim.name for claim in FIXED_ADAM.centring_claims] == ["adam_sde_executed_tie", "adam_sde_centring"]
+    assert {"adam_sde_susceptibility", "adam_sde_linear_response", "adam_sde_susceptibility_bounds",
+            "adam_sde_integrated_covariance", "adam_sde_cross_covariance", "adam_sde_scale_invariance",
+            "adam_sde_ema_lambda", "adam_sde_var_m_lower"} <= {claim.name for claim in FIXED_ADAM.response_claims}
     assert set(FIXED_ADAM.centring_claims) <= set(FIXED_ADAM.response_claims)
-    for transform in (LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform):
-        assert (transform.centring_claims, transform.response_claims) == ((), ()), transform
-    assert transform_rule_data(FIXED_ADAM).centring_claims == FIXED_ADAM.centring_claims
+    assert FIXED_ADAM.response_scope.window_holds((0.9, 0.99))
+    assert not FIXED_ADAM.response_scope.window_holds((0.9, 0.7))
+    for transform in NO_CLAIMS:
+        assert (transform.centring_claims, transform.response_claims, transform.response_scope) == ((), (), None), \
+            transform
+    carried = transform_rule_data(FIXED_ADAM)
+    assert (carried.centring_claims, carried.response_scope) == (FIXED_ADAM.centring_claims, FIXED_ADAM.response_scope)
     sphere = transform_rule_data(FIXED_ADAM, normalised_after_filter=True)
-    assert (sphere.centring_claims, sphere.response_claims) == ((), ())
+    assert (sphere.centring_claims, sphere.response_claims, sphere.response_scope) == ((), (), None)
 
 
-@pytest.mark.parametrize("transform", [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
-                                        Elementwise(power=2, memory_class="fixed"),
-                                        transform_rule_data(FIXED_ADAM, normalised_after_filter=True)])
+@pytest.mark.parametrize("transform", NO_CLAIMS_FIXED + [transform_rule_data(FIXED_ADAM, normalised_after_filter=True)])
 @pytest.mark.parametrize("innovations", list(Innovations))
-def test_innovations_leave_transforms_without_claims_unchanged(transform, innovations):
+def test_innovations_leave_transforms_without_claims_unchanged_and_say_so(transform, innovations):
     scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
     before = schedule(transform, scale, betas=(0.9, 0.99))
-    assert schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99)) == before
+    after = schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99))
+    assert replace(after, assumes=before.assumes) == before
+    (unread,) = assumption(after, "innovations not read")
+    assert "no innovation claims" in unread.statement
+    assert after.assumes == before.assumes + (unread,)
     assert before.offset_certificate_status.value != "passed"
 
 
@@ -625,7 +695,9 @@ def test_innovations_do_not_reach_a_sphere_normalised_step():
     rules = [parameterize(derivation, optimizer, training=ranged(stationary_response="centred", innovations=law))["W_h1"]
              for law in (None, "gaussian")]
     assert rules[0].offset_certificate_status.value == rules[1].offset_certificate_status.value == "unchecked"
-    assert rules[0].assumes == rules[1].assumes
+    (unread,) = [item for item in rules[1].assumes if item.name == "innovations not read"]
+    assert "no innovation claims" in unread.statement
+    assert rules[0].assumes == tuple(item for item in rules[1].assumes if item is not unread)
     assert rules[0].response_source == rules[1].response_source == "stated"
 
 

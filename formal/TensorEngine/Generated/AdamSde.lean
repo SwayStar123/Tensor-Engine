@@ -17,7 +17,7 @@ def adam_sde_scale_invariance_identity : Prop :=
 
 /-- For iid innovations ξ with a sign-symmetric integrable law μ (μ∘neg = μ, E|ξ| < ∞), any weight rows a, c and e > 0, the step u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e) is integrable, odd in mean, E u(−r) = −E u(r), and E u(0) = 0.
     Used by: Elementwise.centring_claims and response_claims, read by sde.schedule; for stated sign-symmetric innovations (Gaussian among them), the zero offset of the fixed-memory step at every batch size, with no B vs √D condition, and the centring of the Gaussian response.
-    Read by (generated): calculus.Elementwise.centring_claims, calculus.Elementwise.response_claims. -/
+    Read by (generated): calculus.Elementwise.centring_claims. -/
 def adam_sde_centring_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
@@ -136,7 +136,7 @@ def adam_sde_integrated_covariance_identity : Prop :=
 
 /-- At gradients g_j = f + s ξ_j (constant mean f and scale s over the window: a frozen parameter) and eps = e s (s > 0, constant β1, β2 ∈ [0, 1)), the executed one-coordinate Adam update at every step t + 1 ≤ K equals Σ_k a_tk (f/s + ξ_{k+1}) / (√(Σ_k c_tk (f/s + ξ_{k+1})²) + e), with a, c the shipped bias-corrected EMA rows on the window Fin K (zero for k > t); these are nonnegative with unit sums, and for β2 > 0 c_tk = 0 ⇒ a_tk = 0, so every AdamSde claim applies to the executed op at r = f/s. Constant betas only: the shipped running-product bias correction for changing betas is not tied.
     Used by: Elementwise.response_claims, read by sde.schedule; ties the AdamSde claims to the executed op Ops.adamUpdate.
-    Read by (generated): calculus.Elementwise.response_claims. -/
+    Read by (generated): calculus.Elementwise.centring_claims. -/
 def adam_sde_executed_tie_identity : Prop :=
   ∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 < s →
     let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
@@ -167,7 +167,8 @@ def adam_sde_ema_lambda_identity : Prop :=
     (Real.sqrt b2 ≤ b1 → (1 - b1) * ((t : ℕ) + 1) ≤ ∑ k, a k / Real.sqrt (c k))
 
 /-- For K unit-sum rows over n innovations, Σ_k W_k = K (W_k = Σ_t a_tk), so by Cauchy–Schwarz K² ≤ n Σ_k W_k²; on the shipped window (n = K) Var M_K = Σ W² ≥ K.
-    Used by: not yet consumed by the engine; Var M_K ≥ K in every memory class (window n = K). -/
+    Used by: Elementwise.response_claims, read by sde.schedule; the lower half of Var M_K = Θ(K) in every memory class (window n = K).
+    Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_var_m_lower_identity : Prop :=
   ∀ (n K : ℕ) (a : Fin K → Fin n → ℝ), (∀ t, ∑ k, a t k = 1) →
     ∑ k, ∑ t, a t k = K ∧ (K : ℝ) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2

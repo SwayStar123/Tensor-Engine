@@ -148,6 +148,18 @@ def test_gaussian_innovations_reach_the_exported_assumptions():
     assert exported["gaussian"]["entries"] == exported[None]["entries"]
 
 
+def test_unread_innovations_reach_the_exported_assumptions():
+    training = TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
+                             innovations="gaussian")
+    derivation = derive_for(mlp(biases=False), ADAM)
+    rules = parameterize(derivation, ADAM, training=training)
+    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    (unread,) = [item for item in data["parameters"]["W_h1"]["rests_on"] if item["name"] == "innovations not read"]
+    assert "slow memory" in unread["statement"]
+    assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].assumes == rules["W_h1"].assumes
+
+
 def test_undetermined_skew_coefficients_survive_public_export():
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
     optimizer = Chain(Elementwise(memory_class="fixed"))

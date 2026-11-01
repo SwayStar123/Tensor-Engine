@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from .assumptions import Choice, Stated
-from .calculus import MemoryClass, MemoryClocks, Transform, TransformRuleData, transform_rule_data
+from .calculus import MemoryClass, MemoryClocks, ResponseScope, Transform, TransformRuleData, transform_rule_data
 from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -187,8 +187,8 @@ class TrainingScale:
             raise ValueError("eps_bias must be nonnegative")
         if self.innovations is not None and (self.rho3 is not None or self.eps_bias is not None
                                              or self.stationary_response is StationaryResponse.SKEWED):
-            raise ValueError("innovations are a symmetric law; rho3, eps_bias and a skewed stationary response "
-                             "describe a skewed one")
+            raise ValueError("innovations are a symmetric law; the skew certificate inputs (rho3, eps_bias) and a "
+                             "skewed stationary response describe a skewed one")
 
     def _dominant(self, label: str, noise: Mono) -> tuple[Mono | None, str | None]:
         if self.mean_gradient == noise:
@@ -265,14 +265,34 @@ def _claim_names(claims) -> str:
     return ", ".join(claim.name for claim in claims)
 
 
+def _unread_innovations(scale: TrainingScale, reason: str | None) -> tuple[Stated, ...]:
+    """The stated law that this derivation does not read, and why (one `TrainingScale` serves every parameter group)."""
+    if scale.innovations is None or reason is None:
+        return ()
+    law = scale.innovations.value.replace("_", "-")
+    return (Stated("innovations not read", f"The stated {law} innovations are not read here: {reason}."),)
+
+
+def _response_not_derived(scale: TrainingScale, scope: ResponseScope, betas, eps_response) -> str | None:
+    """Why Gaussian innovations leave a fixed-memory response with claims transform-declared (None: they derive it)."""
+    if scale.stationary_response is StationaryResponse.CENTRED:
+        return "the user states the response as centred, which wins (the offset is still certified)"
+    if eps_response is not EpsilonResponse.CO_SCALED:
+        return "the response claims are for an eps co-scaled with the noise, not a fixed one"
+    if betas is not None and not scope.window_holds(betas):
+        return (f"the response claims hold uniformly over the window only when {scope.window}, and the betas {betas} "
+                "violate it")
+    return None
+
+
 def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
                              exposure: Exposure) -> tuple[Stated, CertificateStatus]:
     if scale.innovations is not None and data.centring_claims:
         law = scale.innovations.value.replace("_", "-")
         return (Stated(f"iid {law} innovations",
-                       f"The innovations of each gradient entry are iid with a {law} law and E|xi| < infinity, so "
-                       f"the offset of the fixed-memory step is exactly zero at every batch size, with no B versus "
-                       f"sqrt(D) condition ({_claim_names(data.centring_claims)})."),
+                       f"The innovations of each gradient entry are iid with a {law} law and E|xi| < infinity, so, for "
+                       f"constant betas and a frozen parameter, the offset of the fixed-memory step is exactly zero at "
+                       f"every batch size, with no B versus sqrt(D) condition ({_claim_names(data.centring_claims)})."),
                 CertificateStatus.PASSED)
     base = "Centred limit requires b_B=o(sqrt(h));"
     if not data.entrywise:
@@ -359,6 +379,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
+    unread = None       # why a stated innovations law is not read
+    if declared_response:
+        unread = "the declared response and covariance win"
+    elif not data.centring_claims:
+        unread = f"transform {name} has no innovation claims"
+    elif memory is not MemoryClass.FIXED:
+        unread = f"the claims are for the fixed-memory step, not {memory.value} memory"
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     if custom_clocks and not declared_response and not moment_error:
@@ -381,6 +408,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
 
     if moment_error:
         unknown = Undetermined(moment_error)
+        assumptions.extend(_unread_innovations(scale, unread or f"the schedule is undetermined ({moment_error})"))
         return ScheduleExponents(steps=steps, lr=unknown,
                                  eps=unknown if data.damping_homogeneity else None, weight_decay=unknown,
                                  weight_decay_decoupled=unknown,
@@ -423,9 +451,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             if m is None or gamma is None:
                 moment_error = "fixed-memory stationary response and integrated covariance are underived"
         elif degree is not None or scale.stationary_response is StationaryResponse.CENTRED:
-            gaussian_response = (scale.innovations is Innovations.GAUSSIAN and bool(data.response_claims)
-                                 and scale.stationary_response is not StationaryResponse.CENTRED
-                                 and eps_response is EpsilonResponse.CO_SCALED)
+            scope = data.response_scope
+            if scale.innovations is Innovations.GAUSSIAN and scope is not None:
+                unread = _response_not_derived(scale, scope, betas, eps_response)
+            gaussian_response = scale.innovations is Innovations.GAUSSIAN and scope is not None and unread is None
             if degree is None:
                 degree = sum(output)
                 assumptions.append(Stated(
@@ -445,14 +474,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             gamma = SDE_FIXED_INTEGRATED_COVARIANCE.exponent(degree_root=degree * b)[0]
             offset_assumption, offset_certificate_status = _fixed_offset_assumption(data, scale, betas, exposure)
             if gaussian_response:
+                checked = "betas not given, so not checked" if betas is None else f"checked at betas {betas}"
                 assumptions.append(Stated(
                     "Gaussian innovations, frozen parameter",
-                    f"Proved in Lean for the executed step under iid Gaussian innovations and a frozen parameter "
-                    f"(constant f, s over the window): centring, R'(0) = J with two-sided bounds, the r^2 remainder, "
-                    f"and the integrated covariance at r = 0 within two-sided bounds "
-                    f"({_claim_names(data.response_claims)}). Paper proofs only "
-                    f"(docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, the O(K) bound for "
-                    f"EMA rows, Lemma N. Still assumed: the frozen parameter and the SDE limit itself."))
+                    f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
+                    f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
+                    f"({checked}). {scope.gaps}"))
             else:
                 assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
             assumptions.append(offset_assumption)
@@ -486,6 +513,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
                 coupled_l2 = a - parameter_scale
+    assumptions.extend(_unread_innovations(scale, unread))
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,

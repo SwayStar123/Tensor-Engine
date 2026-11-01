@@ -1,19 +1,9 @@
-"""One coordinate of the executed Adam step under iid gradient innovations, Gaussian except for the centring and
-cross-covariance claims, which need only a sign-symmetric law (task 47, parts A-D of
-`docs/research/adam_sde_theorem.md`).
-
-The step is u = (Σ_k a_k g_k) / (√(Σ_k c_k g_k²) + ε) with GENERAL weight rows a, c over the innovations of a
-window, so the general-row claims cover the bias-corrected EMA rows of any β schedule at every step; with
-g_k = f + s ξ_k (ξ iid N(0, 1)) and ε = e s it reads, by scale invariance, u = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e),
-r = f / s. No exponent reading: these are the exact finite-size facts behind `sde.schedule`'s stated response
-laws for Adam. `sde.schedule` reads them through the transform data `Transform.centring_claims` /
-`response_claims` (`Innovations`); the denominator moments and window bound (hybrid and slow memory) are not yet
-read. `adam_sde_executed_tie` identifies the executed `Ops.adamUpdate` with this step for constant betas and a frozen
-parameter (gradients of constant mean and scale over the window), so every claim applies to it there; the shipped
-running-product bias correction for changing betas is not tied.
-
-Lean: statements generated into `formal/TensorEngine/Generated/AdamSde.lean`; proofs in
-`formal/TensorEngine/Proofs/AdamSde.lean` (helpers in `Proofs/AdamSde/`)."""
+"""One coordinate of the executed Adam step u = (Σ_k a_k g_k) / (√(Σ_k c_k g_k²) + ε) under iid gradient innovations,
+for general weight rows a, c (so the bias-corrected EMA rows of any β schedule are covered): Gaussian, except the
+centring and cross-covariance claims, which need a sign-symmetric law (task 47; `docs/research/adam_sde_theorem.md`).
+`sde.schedule` reads them through `Transform.centring_claims` / `response_claims` / `response_scope` (`Innovations`),
+for constant betas and a frozen parameter (`adam_sde_executed_tie`); the denominator moments and window bound are not
+yet read. Lean: statements in `Generated/AdamSde.lean`, proofs in `Proofs/AdamSde.lean` (helpers in `Proofs/AdamSde/`)."""
 from __future__ import annotations
 
 from .core import Claim, PROBABILITY, claim_exports
@@ -261,7 +251,7 @@ ADAM_SDE_EMA_LAMBDA = Claim(
 
 ADAM_SDE_VAR_M_LOWER = Claim(
     name="adam_sde_var_m_lower",
-    used_by="not yet consumed by the engine; Var M_K ≥ K in every memory class (window n = K)",
+    used_by="Elementwise.response_claims, read by sde.schedule; the lower half of Var M_K = Θ(K) in every memory class (window n = K)",
     statement=("For K unit-sum rows over n innovations, Σ_k W_k = K (W_k = Σ_t a_tk), so by Cauchy–Schwarz "
                "K² ≤ n Σ_k W_k²; on the shipped window (n = K) Var M_K = Σ W² ≥ K."),
     terms=(),
