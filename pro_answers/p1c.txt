@@ -1,0 +1,987 @@
+**Proved.** The theorem survives with \(\|A_0\|_{\mathrm{op}}\le 8\). A convenient replacement has
+\[
+\boxed{
+|y|\le1,\qquad 0<\eta\le 2^{-228},\qquad
+|f_0|\le2^{-14},\qquad \|z_0\|_n^2\ge\frac19.
+}
+\]
+Its initialization event satisfies
+\[
+\boxed{
+\Pr(E_n^c)\le (81e^{-8})^n+\frac{2^{28}+1403}{n}.
+}
+\]
+Every probability estimate uses an \(\varepsilon\)-net, Markov, or Chebyshev. The feature lower bound uses only the second and fourth Gaussian moments.
+
+The deterministic argument retains your checked secant and cubic-invariant arguments. The additional estimate is a strengthening of the secant lower bound that keeps its positive middle-layer contribution. That contribution controls the cumulative movement of \(A_t\) and permits the improvement from \(2^{-360}\) to \(2^{-228}\).
+
+All mathematical claims below are labelled **proved**. There are no heuristic or numerical steps. These are analytic proofs; I have not machine-checked the new statements in Lean.
+
+---
+
+## 1. **Proved:** revised theorem and constants
+
+Use the normalized coordinates
+\[
+u=h^1,\qquad A=W^2,\qquad a=nW^3,
+\]
+and write
+\[
+x=\tanh u,\qquad v=Ax,\qquad z=\tanh v,\qquad
+f=\langle a,z\rangle_n,
+\]
+where
+\[
+\langle h,k\rangle_n=\frac1n\sum_{i=1}^n h_i k_i,
+\qquad
+\|h\|_n^2=\langle h,h\rangle_n.
+\]
+
+Let
+\[
+D(w)=\operatorname{sech}^2w,\qquad
+p=a\odot D(v),\qquad
+g=A^\top p,\qquad
+c=D(u)\odot g.
+\]
+For
+\[
+s=\eta(y-f),
+\]
+the exact executed updates are
+\[
+u^+=u+sc,\qquad
+A^+=A+s\frac{px^\top}{n},\qquad
+a^+=a+sz.                                                   \tag{1.1}
+\]
+
+Define
+\[
+q=\|z\|_n^2,\qquad
+K_A=\|p\|_n^2\|x\|_n^2,\qquad
+K=q+K_A+\|c\|_n^2.
+\]
+
+### The initialization event
+
+Set
+\[
+b=\alpha=2^{-14},\qquad
+S_*=2^{-8},\qquad
+\gamma=\frac{15}{16},\qquad
+k=2^{-43}.
+\]
+Let
+\[
+E_n=
+\left\{
+\begin{array}{l}
+\|A_0\|_{\mathrm{op}}\le8,\\
+\|a_0\|_n\le5/4,\\
+\|z_0\|_n^2\ge1/9,\\
+\displaystyle\frac1n\sum_i e^{a_{0i}^2/8}\le2,\\
+|f_0|\le b.
+\end{array}
+\right\}.                                                  \tag{1.2}
+\]
+
+**Proved.** For every deterministic initialization in \(E_n\), every \(|y|\le1\), and every \(0<\eta\le2^{-228}\), the trajectory satisfies, for all \(t\ge0\),
+\[
+\boxed{
+|f_t-y|
+\le |f_0-y|
+\left(1-\eta\gamma k\right)^t,
+}                                                          \tag{1.3}
+\]
+and
+\[
+\boxed{
+\|a_t\|_n<2^{22},\qquad
+\|A_t\|_{\mathrm{op}}<2^{22},\qquad
+q_t\ge k,\qquad K_t\ge k.
+}                                                          \tag{1.4}
+\]
+Moreover, with
+\[
+S_t=\sum_{j<t}|s_j|,
+\]
+we have
+\[
+\boxed{
+S_t<\frac98\,2^{42}<2^{43}.
+}                                                          \tag{1.5}
+\]
+
+For the Gaussian initialization in the question,
+\[
+\boxed{
+\Pr(E_n^c)\le (81e^{-8})^n+\frac{2^{28}+1403}{n}.
+}                                                          \tag{1.6}
+\]
+
+Consequently, using the fixed-time limit assumed in the question, for every fixed \(|y|\le1\) and fixed \(0<\eta\le2^{-228}\),
+\[
+\boxed{
+\sup_{t\ge0}|f_t(n)-f_t^\infty|\longrightarrow0
+\quad\text{in probability}.
+}                                                          \tag{1.7}
+\]
+The fixed-time ingredient is the same Tensor Programs limit as before. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c.html?utm_source=chatgpt.com)
+
+---
+
+## 2. **Proved:** why the old anchor certificate fails, and what changes
+
+With the old initial feature norm \(2/5\) and initial-phase coefficient \(85\), the decreasing feature envelope has total available integral
+\[
+\gamma\int_0^{(2/5)/85}(2/5-85S)^2\,dS
+=\frac1{4250}.
+\]
+The old required displacement was
+\[
+\alpha_*+b_*=\frac5{4096}>\frac1{4250}.
+\]
+
+**Proved.** Decreasing \(\eta\) alone cannot repair that particular comparison: neither side of this envelope-budget inequality depends on \(\eta\). This identifies a failure of the certificate, without establishing a failure of the trajectory.
+
+The repair is to choose the initial-output tolerance and anchor together:
+\[
+\boxed{b=\alpha=2^{-14}.}
+\]
+We can then use the weaker and easier initialization bound
+\[
+\|z_0\|_n\ge\frac13.
+\]
+Its envelope still has sufficient budget:
+\[
+\gamma\int_0^{1/255}(1/3-85S)^2\,dS
+=\frac1{7344}
+>
+\frac1{8192}
+=\alpha+b.
+\]
+The induction below uses a barrier strictly before the zero of this envelope.
+
+---
+
+## 3. **Proved:** strengthened executed-step secant
+
+This is the only strengthening of the checked deterministic ingredients needed for the improved learning rate.
+
+Suppose the current state satisfies
+\[
+\|A\|_{\mathrm{op}}\le B,\qquad
+\|a\|_n\le\mathcal A,\qquad
+q\ge k,
+\]
+and
+\[
+\|a\,1_{\{|a|>L\}}\|_n\le\tau.
+\]
+Let
+\[
+C\ge\mathcal A(B^2+1).
+\]
+
+Assume
+\[
+|s|B^2\mathcal A\le\frac{\sqrt{k}}{16}.                       \tag{3.1}
+\]
+For \(s\ne0\), define
+\[
+I=\frac{f^+-f}{s}.
+\]
+
+### 3.1. Retaining the middle-layer term
+
+Since \(|\tanh w|\le |w|\),
+\[
+q=\|\tanh(Ax)\|_n^2\le B^2\|x\|_n^2.
+\]
+Also,
+\[
+\|\Delta x\|_n\le |s|\|c\|_n\le |s|B\mathcal A.
+\]
+Therefore
+\[
+\frac{\|\Delta x\|_n}{\|x\|_n}
+\le
+\frac{|s|B^2\mathcal A}{\sqrt q}
+\le\frac1{16}.
+\]
+It follows that
+\[
+\boxed{
+\langle x,x^+\rangle_n\ge\gamma\|x\|_n^2.
+}                                                          \tag{3.2}
+\]
+
+The exact second-layer increment is
+\[
+\Delta v=A\Delta x+s p\langle x,x^+\rangle_n.                 \tag{3.3}
+\]
+Because \(\tanh\) is nondecreasing and \(D(u)\ge0\),
+\[
+\frac{\langle g,\Delta x\rangle_n}{s}\ge0
+\]
+for either sign of \(s\). For example, coordinatewise,
+\[
+\Delta x_i
+=sD(u_i)g_i\int_0^1D\bigl(u_i+\theta sD(u_i)g_i\bigr)\,d\theta.
+\]
+Consequently,
+\[
+\frac{\langle p,\Delta v\rangle_n}{s}
+=
+\frac{\langle g,\Delta x\rangle_n}{s}
++\|p\|_n^2\langle x,x^+\rangle_n
+\ge\gamma K_A.                                              \tag{3.4}
+\]
+
+### 3.2. The same readout-tail remainder
+
+We have
+\[
+\|\Delta v\|_n
+\le |s|\mathcal A(B^2+1)
+\le |s|C.
+\]
+Write
+\[
+\Delta z=D(v)\odot\Delta v+R.
+\]
+The bounds \(|\tanh'|\le1\) and \(|\tanh''|\le2\) give
+\[
+|R_i|\le\min\{|\Delta v_i|^2,\,2|\Delta v_i|\}.
+\]
+Splitting at \(|a_i|=L\),
+\[
+\frac{|\langle a,R\rangle_n|}{|s|}
+\le |s|LC^2+2C\tau.                                         \tag{3.5}
+\]
+
+Since
+\[
+f^+-f=\langle a,\Delta z\rangle_n+s\langle z,z^+\rangle_n
+\]
+and
+\[
+\langle z,z^+\rangle_n\ge q-|s|C,
+\]
+we obtain
+\[
+\boxed{
+I\ge q+\gamma K_A-\delta,\qquad
+\delta:=|s|(C+LC^2)+2C\tau.
+}                                                          \tag{3.6}
+\]
+The original upper bound remains
+\[
+\boxed{I\le\mathcal AC+1.}                                   \tag{3.7}
+\]
+
+In particular, if \(\delta\le k/16\), then
+\[
+\boxed{I\ge\gamma(q+K_A).}                                   \tag{3.8}
+\]
+
+### 3.3. Explicit global secant budget
+
+Use
+\[
+\boxed{
+\mathcal A=B=2^{22},\quad
+C=2^{67},\quad
+\overline S=2^{43},\quad
+L=2^{44},\quad
+\tau=2^{-117}.
+}                                                          \tag{3.9}
+\]
+Indeed,
+\[
+\mathcal A(B^2+1)=2^{66}+2^{22}<2^{67}=C.
+\]
+
+Whenever \(|f-y|\le1+b<2\) and \(\eta\le2^{-228}\),
+\[
+|s|\le2^{-227}.
+\]
+Thus
+\[
+|s|B^2\mathcal A\le2^{-161}\le\frac{\sqrt{k}}{16},
+\]
+and
+\[
+\begin{aligned}
+\delta
+&\le2^{-160}+2^{-49}+2^{-49}\\
+&<2^{-47}
+=\frac{k}{16}.
+\end{aligned}                                               \tag{3.10}
+\]
+Also,
+\[
+\eta I\le\eta(\mathcal AC+1)<2^{-138}<1.
+\]
+Hence the exact residual update
+\[
+f^+-y=(f-y)(1-\eta I)
+\]
+preserves its sign and satisfies
+\[
+\boxed{
+|f^+-y|\le(1-\eta\gamma k)|f-y|.
+}                                                          \tag{3.11}
+\]
+
+### 3.4. Verification of the tail budget
+
+The coordinatewise update gives
+\[
+|a_{ti}-a_{0i}|\le S_t.
+\]
+If \(S_t\le\overline S\) and \(|a_{ti}|>L=2\overline S\), then
+\[
+|a_{0i}|>\overline S,\qquad |a_{ti}|\le2|a_{0i}|.
+\]
+
+For \(x^2\ge L_0^2\),
+\[
+4x^2\le64e^{-L_0^2/16}e^{x^2/8}.
+\]
+One elementary proof uses \(x^2\le16e^{x^2/16}\), followed by
+\(e^{x^2/16}\le e^{-L_0^2/16}e^{x^2/8}\).
+
+Taking \(L_0=\overline S=2^{43}\), the initialization event gives
+\[
+\begin{aligned}
+\|a_t1_{\{|a_t|>L\}}\|_n^2
+&\le128e^{-\overline S^2/16}\\
+&=2^7e^{-2^{82}}\\
+&\le2^{-234}=\tau^2.
+\end{aligned}                                               \tag{3.12}
+\]
+For the last inequality, it suffices to use \(2^{82}\ge256\) and \(e\ge2\):
+\(2^7e^{-2^{82}}\le2^{7-256}\le2^{-234}\).
+
+---
+
+## 4. **Proved:** initial phase and anchor under the operator bound \(8\)
+
+The following initial-phase bounds hold whenever \(S_t\le S_*=1/256\).
+
+First,
+\[
+\|a_t\|_n\le\frac54+S_t\le\frac{81}{64}.
+\]
+Using
+\[
+\|A_{j+1}-A_j\|_{\mathrm{op}}
+\le |s_j|\|a_j\|_n,
+\]
+we get
+\[
+\|A_t\|_{\mathrm{op}}
+\le8+\left(\frac54+S_t\right)S_t
+\le\frac{65}{8}.
+\]
+Consequently,
+\[
+\|a_t\|_n\bigl(\|A_t\|_{\mathrm{op}}^2+1\bigr)
+\le
+\frac{81}{64}\left[\left(\frac{65}{8}\right)^2+1\right]
+=
+\frac{347409}{4096}
+<85.                                                       \tag{4.1}
+\]
+
+The increment estimate used in §3 now gives
+\[
+\|z_t-z_0\|_n\le85S_t.
+\]
+Thus, throughout \(0\le S_t\le S_*\),
+\[
+\boxed{
+q_t\ge q_*(S_t):=\left(\frac13-85S_t\right)^2.
+}                                                          \tag{4.2}
+\]
+The quantity inside the square is positive on this interval:
+\[
+\frac13-85S_*=\frac1{768}.
+\]
+In particular,
+\[
+q_*(S_*)=\frac1{768^2}>2^{-20}>k.                            \tag{4.3}
+\]
+
+Define
+\[
+\begin{aligned}
+H(S)
+&=\gamma\int_0^S q_*(v)\,dv\\
+&=\frac{15}{16}
+\left(
+\frac S9-\frac{85S^2}{3}+\frac{7225S^3}{3}
+\right).
+\end{aligned}                                               \tag{4.4}
+\]
+The exact rational comparison needed for Lean is
+\[
+\boxed{
+H(3S_*/4)
+=\frac{2301455}{2^{34}}
+>
+\frac{2097152}{2^{34}}
+=2b=\alpha+b.
+}                                                          \tag{4.5}
+\]
+The positive difference is \(204303/2^{34}\).
+
+### 4.1. The phase barrier
+
+By the symmetry \(a\mapsto-a,\ y\mapsto-y\), it suffices to treat \(y\ge0\). This transformation leaves the hidden-state trajectory unchanged and reverses the output.
+
+Before reaching an anchor, maintain
+\[
+S_t<\frac34S_*.
+\]
+The step-size bound gives
+\[
+|s_t|\le2^{-227}<S_*/8,
+\]
+so the prospective endpoint satisfies
+\[
+S_{t+1}<\frac78S_*<S_*.
+\]
+Therefore all feature-envelope estimates remain valid at that endpoint.
+
+The no-overshoot property makes the output trajectory monotone. Since \(q_*\) is decreasing on \([0,S_*]\),
+\[
+\begin{aligned}
+|f_{t+1}-f_0|
+&=\sum_{j\le t}|s_j|I_j\\
+&\ge\gamma\sum_{j\le t}|s_j|q_*(S_j)\\
+&\ge H(S_{t+1}).
+\end{aligned}                                               \tag{4.6}
+\]
+The final inequality is the left-Riemann-sum inequality on the partition
+\(0=S_0\le S_1\le\cdots\le S_{t+1}\).
+
+There are two cases.
+
+- **If \(0\le y\le\alpha\):** no overshoot gives
+  \[
+  |f_{t+1}-f_0|\le\alpha+b.
+  \]
+  By (4.5)–(4.6), \(S_{t+1}<3S_*/4\). This phase continues for all time.
+
+- **If \(y>\alpha\):** while \(f_{t+1}<\alpha\),
+  \[
+  f_{t+1}-f_0<\alpha+b,
+  \]
+  so again \(S_{t+1}<3S_*/4\). On the first step reaching
+  \(f_{t+1}\ge\alpha\), the endpoint instead satisfies
+  \[
+  S_{t+1}<7S_*/8,\qquad
+  \|a_{t+1}\|_n^2
+  \le(81/64)^2<2.
+  \]
+
+If \(f_0=\alpha\) and \(y>\alpha\), the anchor is already present at time zero.
+
+### 4.2. Explicit finite anchor time
+
+**Proved.** If \(y>\alpha\), the anchor occurs at a finite index \(j\), with
+\[
+\boxed{
+j\le
+\left\lceil
+\frac{3S_*}{4\eta(y-\alpha)}
+\right\rceil.
+}                                                          \tag{4.7}
+\]
+Indeed, before the anchor,
+\[
+s_t=\eta(y-f_t)>\eta(y-\alpha).
+\]
+If the anchor had not occurred by \(N\), then
+\[
+S_N>N\eta(y-\alpha),
+\]
+whereas the phase barrier gives \(S_N<3S_*/4\). Taking the displayed ceiling produces a contradiction.
+
+This bound depends on \(y-\alpha\). That dependence causes no difficulty: the region \(0\le y\le\alpha\) already has all-time contraction within the initial phase.
+
+---
+
+## 5. **Proved:** cubic continuation and the improved matrix bound
+
+Suppose \(y>\alpha\), and let \(j\) be an anchor index. Then
+\[
+f_j\ge\alpha,\qquad Q_j:=\|a_j\|_n^2<2.
+\]
+
+### 5.1. Cubic invariant
+
+For completeness, the checked invariant applies because \(s\ge0\), \(f>0\), and
+\[
+I\ge\gamma q\ge\frac23q.
+\]
+The exact identities are
+\[
+Q^+=Q+2sf+s^2q,\qquad f^+=f+sI,\qquad f^2\le Qq.
+\]
+Expanding \(Q(f+sI)^3\), its linear term is at least \(2sf^4\), its quadratic term is at least \(s^2f^3q\), and its cubic term is nonnegative. Hence
+\[
+Q(f^+)^3\ge f^3Q^+,
+\]
+or
+\[
+\frac{Q^+}{(f^+)^3}\le\frac Q{f^3}.
+\]
+
+Therefore, at and after the anchor,
+\[
+\boxed{
+Q_t\le2\alpha^{-3}f_t^3=2^{43}f_t^3.
+}                                                          \tag{5.1}
+\]
+Since \(f_t\le y\le1\),
+\[
+\|a_t\|_n<2^{22},
+\]
+and Cauchy–Schwarz gives
+\[
+\boxed{
+q_t\ge\frac{f_t^2}{Q_t}
+\ge\frac{2^{-43}}{f_t}
+\ge2^{-43}=k.
+}                                                          \tag{5.2}
+\]
+
+### 5.2. Cumulative step length
+
+After the anchor,
+\[
+s_t=\frac{f_{t+1}-f_t}{I_t}
+\le\frac{2^{43}}{\gamma}f_t(f_{t+1}-f_t).
+\]
+For an increasing nonnegative sequence,
+\[
+2f_t(f_{t+1}-f_t)\le f_{t+1}^2-f_t^2.
+\]
+Thus, for every \(N\ge j\),
+\[
+\sum_{t=j}^{N-1}s_t
+\le\frac{2^{43}}{2\gamma}.
+\]
+Combining this with \(S_j<S_*\),
+\[
+\boxed{
+S_N
+<S_*+\frac{16}{15}2^{42}
+<\frac98\,2^{42}
+<2^{43}.
+}                                                          \tag{5.3}
+\]
+The same bound holds in the initial phase because there \(S_N<S_*\).
+
+### 5.3. Matrix movement from the retained positive term
+
+The strengthened secant gives
+\[
+|s_t|K_{A,t}\le\frac{|f_{t+1}-f_t|}{\gamma}.
+\]
+The output is monotone, so
+\[
+\boxed{
+\sum_{t<N}|s_t|K_{A,t}
+\le\frac{|f_N-f_0|}{\gamma}
+\le\frac{1+b}{\gamma}
+<\frac98.
+}                                                          \tag{5.4}
+\]
+
+The rank-one update satisfies
+\[
+\|A_{t+1}-A_t\|_{\mathrm{op}}
+\le |s_t|\sqrt{K_{A,t}}.
+\]
+Weighted Cauchy–Schwarz and (5.3)–(5.4) yield
+\[
+\begin{aligned}
+\|A_N\|_{\mathrm{op}}
+&\le8+\sum_{t<N}|s_t|\sqrt{K_{A,t}}\\
+&\le8+
+\sqrt{
+S_N\sum_{t<N}|s_t|K_{A,t}
+}\\
+&<8+\frac98\,2^{21}\\
+&<2^{22}.
+\end{aligned}                                               \tag{5.5}
+\]
+
+This is the improvement that avoids the much larger estimate
+\(\sum |s_t|\|a_t\|_n\).
+
+### 5.4. Induction closure
+
+**Proved.** The argument is noncircular:
+
+1. The **current** bounds on \(a_t,A_t,q_t,S_t\), together with the initial readout-tail event, imply the executed-step secant estimates in §3.
+2. That secant gives no overshoot, residual contraction, and the new contribution to the sum in (5.4).
+3. The phase barrier or cubic invariant gives the **next-state** bounds on \(q_{t+1}\), \(a_{t+1}\), and \(S_{t+1}\).
+4. Equation (5.5) gives the next-state operator bound.
+5. The tail bound at the next state follows from its cumulative step-length bound.
+
+The initialization event supplies the base case. If a residual is zero, the state remains fixed and all conclusions continue immediately.
+
+This completes the deterministic proof of (1.3)–(1.5).
+
+---
+
+## 6. **Proved:** elementary initialization event
+
+Under the initialization in the question,
+\[
+u_{0i},\ a_{0i},\ W_{0ij}
+\]
+are mutually independent standard Gaussian variables, and
+\[
+A_0=W_0/\sqrt n.
+\]
+For \(u_0\), this follows directly from \(\|\xi\|^2=d\).
+
+### 6.1. Operator norm by a net
+
+Choose a \(1/4\)-net \(N\) of the Euclidean unit sphere with
+\[
+|N|\le9^n.
+\]
+The elementary covering argument gives
+\[
+\max_{p,q\in N}p^\top A_0q\ge\frac12\|A_0\|_{\mathrm{op}}.
+\]
+For fixed unit vectors \(p,q\),
+\[
+p^\top A_0q\sim N(0,1/n).
+\]
+Its moment-generating function and Markov at parameter \(4n\) give
+\[
+\Pr(p^\top A_0q>4)
+\le e^{-16n}e^{8n}
+=e^{-8n}.
+\]
+A union bound over at most \(81^n\) pairs proves
+\[
+\boxed{
+\Pr(\|A_0\|_{\mathrm{op}}>8)\le(81e^{-8})^n.
+}                                                          \tag{6.1}
+\]
+A one-sided tail suffices: the maximizing pair can be chosen with positive bilinear form.
+
+### 6.2. Readout norm by Chebyshev
+
+Since
+\[
+\mathbb E a_{0i}^2=1,\qquad
+\operatorname{Var}(a_{0i}^2)=2,
+\]
+we have
+\[
+\boxed{
+\Pr(\|a_0\|_n>5/4)
+\le
+\frac{2/n}{(25/16-1)^2}
+=\frac{512}{81n}.
+}                                                          \tag{6.2}
+\]
+
+### 6.3. Readout exponential moment by Chebyshev
+
+For \(Z\sim N(0,1)\), direct changes of variable in the Gaussian integral give
+\[
+\mathbb E e^{Z^2/8}=\frac2{\sqrt3}\le\frac65,
+\]
+and
+\[
+\operatorname{Var}(e^{Z^2/8})
+=\sqrt2-\frac43\le\frac16.
+\]
+Therefore
+\[
+\boxed{
+\Pr\left(\frac1n\sum_i e^{a_{0i}^2/8}>2\right)
+\le\frac{(1/6)/n}{(4/5)^2}
+=\frac{25}{96n}.
+}                                                          \tag{6.3}
+\]
+
+### 6.4. Elementary activation expectation bound
+
+**Proved.** For every \(\sigma\ge0\),
+\[
+\boxed{
+\mathbb E\tanh^2(\sigma Z)
+\ge\frac{\sigma^2}{1+3\sigma^2}.
+}                                                          \tag{6.4}
+\]
+
+First, \(|\sinh x|\ge|x|\), because \(\cosh x\ge1\). Thus
+\[
+\tanh^2x
+=\frac{\sinh^2x}{1+\sinh^2x}
+\ge\frac{x^2}{1+x^2}.
+\]
+Set \(X=\sigma Z\) and \(q=\sigma^2\). Cauchy–Schwarz gives
+\[
+\begin{aligned}
+q^2
+&=(\mathbb EX^2)^2\\
+&\le
+\mathbb E\frac{X^2}{1+X^2}\,
+\mathbb E[X^2(1+X^2)]\\
+&=
+\mathbb E\frac{X^2}{1+X^2}\,(q+3q^2).
+\end{aligned}
+\]
+Dividing for \(q>0\) proves (6.4); \(q=0\) is immediate.
+
+Only \(\mathbb EZ^2=1\) and \(\mathbb EZ^4=3\) are used.
+
+### 6.5. Conditional Gaussian law and the feature event
+
+Let
+\[
+\widehat q_1=\|x_0\|_n^2=\frac1n\sum_i\tanh^2u_{0i}.
+\]
+Equation (6.4) gives
+\[
+\mathbb E\tanh^2Z\ge\frac14.
+\]
+Any random variable in \([0,1]\) has variance at most \(1/4\), so
+\[
+\boxed{
+\Pr(\widehat q_1<1/5)
+\le
+\frac{1/(4n)}{(1/4-1/5)^2}
+=\frac{100}{n}.
+}                                                          \tag{6.5}
+\]
+
+For each fixed \(u_0\), independence of the rows of \(W_0\) gives
+\[
+(A_0x_0)_i
+=\frac1{\sqrt n}\sum_jW_{0ij}x_{0j}
+\]
+as independent centered Gaussian variables of variance \(\widehat q_1\). Thus
+\[
+\boxed{
+A_0x_0\mid u_0
+\ \stackrel d=\
+\sqrt{\widehat q_1}(Z_1,\ldots,Z_n).
+}                                                          \tag{6.6}
+\]
+
+On \(\widehat q_1\ge1/5\), equation (6.4) implies
+\[
+\mathbb E[\|z_0\|_n^2\mid u_0]
+\ge
+\frac{1/5}{1+3/5}
+=\frac18.
+\]
+Conditional variance is at most \(1/(4n)\). Therefore
+\[
+\boxed{
+\Pr\left(\|z_0\|_n^2<1/9,\ \widehat q_1\ge1/5\right)
+\le
+\frac{1/(4n)}{(1/8-1/9)^2}
+=\frac{1296}{n}.
+}                                                          \tag{6.7}
+\]
+Combining (6.5) and (6.7),
+\[
+\boxed{
+\Pr(\|z_0\|_n^2<1/9)\le\frac{1396}{n}.
+}                                                          \tag{6.8}
+\]
+
+For formalization, (6.6)–(6.7) can be expressed using Fubini: prove the probability bound for every fixed \(u_0\) satisfying \(\widehat q_1\ge1/5\), then integrate over \(u_0\). Apply this calculation before intersecting with the operator-norm event.
+
+### 6.6. Initial output by Chebyshev
+
+Conditionally on \(u_0,A_0\),
+\[
+f_0\sim N\left(0,\frac{\|z_0\|_n^2}{n}\right).
+\]
+Since \(\|z_0\|_n^2\le1\),
+\[
+\boxed{
+\Pr(|f_0|>2^{-14})\le\frac{2^{28}}n.
+}                                                          \tag{6.9}
+\]
+
+Finally,
+\[
+1396+\frac{512}{81}+\frac{25}{96}<1403,
+\]
+so the union bound proves (1.6).
+
+### 6.7. Explicit probability thresholds
+
+**Proved.** The displayed polynomial bounds imply
+\[
+\Pr(E_n)\ge\frac{999}{1000}
+\qquad\text{for }n\ge2^{39}.
+\]
+Indeed, \(e\ge2\) gives \((81e^{-8})^n\le2^{-n}\le1/n\), hence
+\[
+\Pr(E_n^c)
+\le\frac{2^{28}+1404}{n}
+<\frac{2^{29}}n
+\le2^{-10}<\frac1{1000}.
+\]
+
+If a one-dimensional Gaussian exponential-Markov estimate is convenient, (6.9) can be improved to
+\[
+\Pr(|f_0|>2^{-14})\le2e^{-n2^{-29}}.
+\]
+Then \(n\ge2^{32}\) suffices for the same probability:
+\[
+\Pr(E_n^c)
+\le2e^{-8}+\frac{1404}{2^{32}}
+<
+\frac2{2401}+2^{-21}
+<\frac1{1000}.
+\]
+Here \(e^2>7\), and hence \(e^8>2401\), follows directly from the exponential series.
+
+These are conservative bounds for the deterministic contraction event. They do not constitute a finite-width approximation-error bound at those widths.
+
+---
+
+## 7. **Proved:** passage to the all-time width limit
+
+Write
+\[
+\rho=1-\eta\gamma k\in(0,1).
+\]
+For each fixed \(t\), the fixed-time limit and \(f_0(n)\to0\) in probability allow passage through
+\[
+|f_t(n)-y|\le |f_0(n)-y|\rho^t
+\]
+on \(E_n\), whose probability tends to one. Therefore
+\[
+\boxed{
+|f_t^\infty-y|\le |y|\rho^t.
+}                                                          \tag{7.1}
+\]
+
+On \(E_n\), for every \(t\ge m\),
+\[
+\begin{aligned}
+|f_t(n)-f_t^\infty|
+&\le |f_t(n)-y|+|f_t^\infty-y|\\
+&\le (2|y|+b)\rho^m\\
+&\le(2+b)\rho^m.
+\end{aligned}                                               \tag{7.2}
+\]
+Given \(\varepsilon>0\), choose a fixed \(m\) making the last expression at most \(\varepsilon\). Then
+\[
+\Pr\left(\sup_{t\ge0}|f_t(n)-f_t^\infty|>\varepsilon\right)
+\le
+\Pr(E_n^c)
++
+\sum_{t<m}
+\Pr\left(|f_t(n)-f_t^\infty|>\varepsilon\right).
+\]
+The right side tends to zero. This proves the all-time statement and therefore every polynomial-horizon statement.
+
+---
+
+## 8. **Proved:** optional initialization using only polynomial moments
+
+If Gaussian quadratic-exponential moment identities are inconvenient in Lean, the learning-rate constant \(2^{-228}\) can be retained while replacing
+\[
+\frac1n\sum_i e^{a_{0i}^2/8}\le2
+\]
+by
+\[
+\boxed{\frac1n\sum_i a_{0i}^8\le256.}                         \tag{8.1}
+\]
+
+With \(\overline S=2^{43}\) and \(L=2\overline S\),
+\[
+|a_{ti}|>L
+\implies |a_{0i}|>\overline S,\quad a_{ti}^2\le4a_{0i}^2.
+\]
+Hence
+\[
+\begin{aligned}
+\|a_t1_{\{|a_t|>L\}}\|_n^2
+&\le
+4\overline S^{-6}\frac1n\sum_i a_{0i}^8\\
+&\le2^{10}2^{-258}\\
+&=2^{-248}\le2^{-234}=\tau^2.
+\end{aligned}
+\]
+This supplies exactly the same tail input to the secant estimate.
+
+The Gaussian moments
+\[
+\mathbb EZ^8=105,\qquad
+\mathbb EZ^{16}=2027025
+\]
+give
+\[
+\operatorname{Var}(Z^8)=2016000.
+\]
+Thus
+\[
+\Pr\left(\frac1n\sum_i a_{0i}^8>256\right)
+\le\frac{2016000}{151^2n}<\frac{89}{n}.
+\]
+The alternative event therefore has failure probability
+\[
+\boxed{
+(81e^{-8})^n+\frac{2^{28}+1492}{n}.
+}                                                          \tag{8.2}
+\]
+All Gaussian moments used here follow from the integration-by-parts recursion
+\(\mathbb EZ^{2j}=(2j-1)\mathbb EZ^{2j-2}\).
+
+---
+
+## 9. **Proved:** one exact two-input extension
+
+An explicit two-input dataset covered by the same constants is
+\[
+(\xi,y),\qquad(-\xi,-y),
+\]
+trained by full-batch gradient descent on the **average** of the two squared losses.
+
+Because the network has odd activation and no biases,
+\[
+f_\theta(-\xi)=-f_\theta(\xi)
+\]
+for every parameter state. Consequently, the averaged two-input loss is exactly
+\[
+\frac12\left[
+\frac{(f_\theta(\xi)-y)^2}{2}
++
+\frac{(f_\theta(-\xi)+y)^2}{2}
+\right]
+=
+\frac{(f_\theta(\xi)-y)^2}{2}.
+\]
+Its gradient and executed trajectory are therefore precisely the single-input ones.
+
+The unnormalized two-input tangent Gram matrix is
+\[
+K_t
+\begin{pmatrix}
+1&-1\\
+-1&1
+\end{pmatrix}.
+\]
+It has eigenvalue \(2K_t\ge2k\) on the antisymmetric residual subspace containing every residual of this dataset. This gives an exact multiple-input corollary, with a Gram lower bound on the relevant residual subspace. A general full-rank multiple-input theorem would require an additional argument beyond the scalar cubic invariant used here.

@@ -1,0 +1,1431 @@
+## Results
+
+**Proved.** The commensurate-to-real reduction works for a **fixed finite Gaussian NETSOR\({}^{\top}\) program with pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests**, including arbitrary matrix reuse and transposes. It requires two ingredients beyond a bound on matrix operator norms:
+
+1. Uniform bounds on all coordinate moments of both executions being compared.
+2. Continuity of the \(Z_{\mathrm{VarDim}}\) law as the positive dimension ratios vary, including at singular covariance matrices.
+
+I prove both below. The resulting dimension-perturbation estimate has explicit, recursively computable constants.
+
+**Proved.** The proposed general conclusion for degenerate ratios is false: a fixed-dimensional random bottleneck can make a growing class’s empirical distribution converge to a **random** probability measure. Unbounded aspect ratios can also destroy tightness. Precise surviving conditional statements appear in §5.
+
+**Proved.** For rectangular Haar matrices, the Gaussian forward-only limit holds under the appropriate variance normalization. The proof below permits **adaptive reuse of a matrix in one orientation**, provided every CDC grows. It does not permit using both a matrix and its transpose; that extension has a simple counterexample.
+
+**Proved — relation to the paper.** Appendix F already states the positive-real-ratio theorem, with no commensurability restriction. Its proof is left to modifications of the square proof. Thus the first result below supplies a reduction suitable for extending your existing formalization. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+All mathematical results below are labeled **proved**. There are no heuristic or numerical steps. The proofs use standard finite-dimensional linear algebra, Gaussian integration by parts, ordinary Hölder inequalities, and the explicitly stated Schatten Hölder inequality.
+
+---
+
+# 1. Precise positive-ratio theorem — **proved**
+
+Fix a finite program. Assume:
+
+- Every dimension \(n_{\mathfrak c}(m)\) is a positive integer.
+- For each CDC,
+  \[
+  \frac{n_{\mathfrak c}(m)}m\longrightarrow \rho_{\mathfrak c}\in(0,\infty).
+  \]
+- Initial coordinate tuples have fixed jointly Gaussian laws, independently across coordinates, with the usual independent-family initialization across CDCs and independently of the matrices.
+- Distinct original matrices are independent, and
+  \[
+  W_{ij}\sim N\!\left(0,\frac{\sigma_W^2}{n_{\mathfrak b}}\right),
+  \qquad W:\mathfrak b\to\mathfrak a.
+  \]
+- Nonlinearities are fixed pseudo-Lipschitz functions. Program length and functions do not vary with \(m\).
+
+For bookkeeping, use the following equivalent pseudo-Lipschitz convention: for some integer \(d\ge0\) and \(L<\infty\),
+\[
+|f(x)-f(y)|
+\le L(1+\|x\|_1+\|y\|_1)^d\|x-y\|_1.
+\tag{1.1}
+\]
+Enlarging \(d,L\) converts the usual finite-order definitions to this one.
+
+Then, assuming your commensurate theorem, for every fixed tuple \(h^1,\dots,h^k\) in CDC \(\mathfrak c\) and every pseudo-Lipschitz \(\psi\),
+\[
+\boxed{
+\frac1{n_{\mathfrak c}(m)}
+\sum_{i=1}^{n_{\mathfrak c}(m)}
+\psi(h_i^1,\dots,h_i^k)
+\ \xrightarrow{\mathbb P}\
+\mathbb E\psi(Z_{\rho}^{h^1},\dots,Z_{\rho}^{h^k}).
+}
+\tag{1.2}
+\]
+
+Here \(Z_\rho\) is exactly the variable-dimension recursion, including
+\[
+\sigma_{W^\top,\infty}^{2}
+=\frac{\rho_{\mathfrak a}}{\rho_{\mathfrak b}}\sigma_W^2.
+\]
+
+No rank-stability hypothesis is needed for this statement with pseudo-Lipschitz nonlinearities and tests.
+
+Dimensions themselves must be integers; the theorem permits arbitrary rounding, including \(n_{\mathfrak c}(m)=\lfloor \rho_{\mathfrak c}m\rfloor\) for irrational \(\rho_{\mathfrak c}\).
+
+The proof occupies §§2–4.
+
+---
+
+# 2. Uniform moments without invoking a Master Theorem — **proved**
+
+This lemma supplies the higher-moment control needed by the cropping argument.
+
+## 2.1 Statement and explicit recurrences — **proved**
+
+Suppose all dimension ratios under consideration lie in a fixed compact positive range. Choose \(R\ge1\) and \(S<\infty\) such that every oriented multiplication can be written
+\[
+A=\frac{\tau}{\sqrt b}G:\mathbb R^b\to\mathbb R^a,
+\qquad
+R^{-1}\le a/b\le R,\quad 0\le\tau\le S,
+\tag{2.1}
+\]
+where the entries of \(G\) are independent standard Gaussians.
+
+For a transpose, \(G\) is the transpose of the original seed matrix, and \(\tau\) is its correctly adjusted oriented scale.
+
+For even integers \(p\ge2\), define
+\[
+M_p(v)
+=
+\left(\mathbb E\frac1{n_v}\sum_i|v_i|^p\right)^{1/p}.
+\tag{2.2}
+\]
+
+Temporarily assume smooth nonlinearities. Let \(J_v\) be the Jacobian of \(v\) with respect to **all independent standard Gaussian seeds** in the program, and put
+\[
+K_p(v)
+=
+\left[
+\mathbb E\frac1{n_v}
+\operatorname{tr}\bigl((J_vJ_v^\top)^{p/2}\bigr)
+\right]^{1/p}.
+\tag{2.3}
+\]
+
+Set
+\[
+B_p=S\left(5\sqrt{1+R}+4\sqrt p\right).
+\tag{2.4}
+\]
+
+Suppose a smooth nonlinearity satisfies
+\[
+|\phi(x)|,\ |\partial_j\phi(x)|
+\le C\left(1+\sum_{\ell=1}^k|x_\ell|^q\right)
+\tag{2.5}
+\]
+for an integer \(q\ge1\). The following bounds hold.
+
+**Initial Gaussian vector**, with coordinate marginal \(N(\mu,s^2)\):
+\[
+M_p(v)\le|\mu|+s\sqrt p,\qquad K_p(v)=s.
+\tag{2.6}
+\]
+
+**Nonlin**, \(y=\phi(x^1,\dots,x^k)\):
+\[
+M_p(y)
+\le C\left(1+\sum_jM_{pq}(x^j)^q\right),
+\tag{2.7}
+\]
+\[
+K_p(y)
+\le
+C\left(1+\sum_jM_{2pq}(x^j)^q\right)
+\sum_jK_{2p}(x^j).
+\tag{2.8}
+\]
+
+**MatMul**, \(y=Ax\), with arbitrary dependence between \(A\) and \(x\):
+\[
+K_p(y)
+\le R^{1/p}B_{2p}K_{2p}(x)+S M_p(x),
+\tag{2.9}
+\]
+\[
+M_p(y)
+\le S\sqrt R\,K_2(x)+2\sqrt p\,K_p(y).
+\tag{2.10}
+\]
+
+These are genuine recursive bounds: higher moments on the right concern earlier program variables. Replacing the inequalities by definitions of upper bounds produces explicit finite constants.
+
+After the smoothing argument in §2.6, they imply:
+
+> For every program vector \(h\) and every finite \(p\), there is a dimension-independent constant \(U_{h,p}<\infty\) such that
+> \[
+> M_p(h)\le U_{h,p}.
+> \tag{2.11}
+> \]
+
+For non-even \(p\), use the next larger even moment.
+
+## 2.2 Gaussian operator-norm estimates — **proved**
+
+A \(1/4\)-net of the unit sphere in \(\mathbb R^d\) has cardinality at most \(9^d\). Using nets on both sides of \(A\), the usual approximation inequality gives
+\[
+\|A\|_{\mathrm{op}}
+\le2\max_{u,v\text{ in the nets}}|u^\top Av|.
+\]
+Each \(u^\top Av\) is \(N(0,\tau^2/b)\). A union bound therefore yields
+\[
+\Pr\!\left(
+\|A\|_{\mathrm{op}}>
+\frac{2\tau}{\sqrt b}
+\left[\sqrt{2(a+b)\log9}+u\right]
+\right)
+\le2e^{-u^2/2}.
+\tag{2.12}
+\]
+
+Since \(2\sqrt{2\log9}<5\), integration of this tail gives
+\[
+\bigl\|\|A\|_{\mathrm{op}}\bigr\|_{L^p}
+\le B_p.
+\tag{2.13}
+\]
+
+For completeness, when \(p=2k\), the positive excess above
+\(5\tau\sqrt{1+R}\) has \(L^p\)-norm at most
+\[
+\frac{2\tau}{\sqrt b}
+\left(2^{k+1}k!\right)^{1/(2k)}
+\le4\tau\sqrt p.
+\]
+This proves (2.13), including a bound uniform over \(b\ge1\).
+
+Taking \(u=\sqrt b\) in (2.12) also gives the useful fixed threshold
+\[
+K=S\left(5\sqrt{1+R}+2\right),
+\qquad
+\Pr(\|A\|_{\mathrm{op}}>K)\le2e^{-b/2}.
+\tag{2.14}
+\]
+
+## 2.3 An explicit Gaussian \(L^p\) derivative inequality — **proved**
+
+For a smooth polynomially growing function \(f\) of a standard Gaussian vector \(Z\),
+\[
+\|f(Z)-\mathbb Ef(Z)\|_{L^p}
+\le2\sqrt p\,\bigl\|\|\nabla f(Z)\|_2\bigr\|_{L^p},
+\qquad p\ge2\text{ even}.
+\tag{2.15}
+\]
+
+To prove this, let \(Z'\) be independent and standard Gaussian, and define
+\[
+Z_t=Z\cos t+Z'\sin t,\qquad
+V_t=-Z\sin t+Z'\cos t.
+\]
+For each \(t\), \(Z_t,V_t\) are independent standard Gaussians. Jensen, the fundamental theorem of calculus, and Minkowski imply
+\[
+\begin{aligned}
+\|f(Z)-\mathbb Ef(Z)\|_p
+&\le\|f(Z)-f(Z')\|_p\\
+&\le\int_0^{\pi/2}
+\|\langle\nabla f(Z_t),V_t\rangle\|_p\,dt\\
+&=\frac\pi2\|N(0,1)\|_p
+\,\bigl\|\|\nabla f(Z)\|_2\bigr\|_p.
+\end{aligned}
+\]
+Now \(\|N(0,1)\|_p\le\sqrt p\) and \(\pi/2<2\).
+
+For a positive semidefinite matrix \(Q\), spectral decomposition and scalar Jensen give
+\[
+\sum_i Q_{ii}^{p/2}\le\operatorname{tr}(Q^{p/2}).
+\]
+Consequently,
+\[
+\left(
+\mathbb E\frac1{n_v}\sum_i|v_i-\mathbb Ev_i|^p
+\right)^{1/p}
+\le2\sqrt p\,K_p(v).
+\tag{2.16}
+\]
+
+## 2.4 Nonlin bounds — **proved**
+
+The value bound (2.7) follows from Minkowski.
+
+For the derivative bound, write
+\[
+J_y=\sum_j\operatorname{diag}(\partial_j\phi(x))J_{x^j}.
+\]
+The finite-dimensional Schatten Hölder inequality used here is
+\[
+\|BC\|_{S_p}\le\|B\|_{S_{2p}}\|C\|_{S_{2p}}.
+\]
+In the required normalized form,
+\[
+n^{-1/p}\|\operatorname{diag}(a)J\|_{S_p}
+\le
+\left(\frac1n\sum_i|a_i|^{2p}\right)^{1/(2p)}
+n^{-1/(2p)}\|J\|_{S_{2p}}.
+\tag{2.17}
+\]
+Apply ordinary Hölder to the two random factors, then use (2.5). This proves (2.8).
+
+This is the only Schatten Hölder estimate needed in the argument.
+
+## 2.5 MatMul bounds, including reuse and transposes — **proved**
+
+Differentiating \(y=Ax\) gives
+\[
+J_y=AJ_x+H,
+\tag{2.18}
+\]
+where \(H\) is the direct derivative through the displayed occurrence of \(A\). Dependence of \(x\) on \(A\) is already included in \(AJ_x\).
+
+Direct calculation gives
+\[
+HH^\top
+=\tau^2\left(\frac1b\sum_jx_j^2\right)I_a.
+\tag{2.19}
+\]
+Transposition only permutes the seed coordinates, so the identity remains valid.
+
+Thus
+\[
+\left\|a^{-1/p}\|H\|_{S_p}\right\|_{L^p}
+\le S M_p(x).
+\]
+For the other term,
+\[
+a^{-1/p}\|AJ_x\|_{S_p}
+\le
+\|A\|_{\mathrm{op}}(b/a)^{1/p}
+b^{-1/p}\|J_x\|_{S_p}.
+\]
+Normalized Schatten norms increase with their exponent:
+\[
+b^{-1/p}\|J_x\|_{S_p}
+\le b^{-1/(2p)}\|J_x\|_{S_{2p}}.
+\]
+Hölder and (2.13) prove (2.9).
+
+It remains to bound the mean. Gaussian integration by parts gives
+\[
+\mathbb Ey_i
+=\frac{\tau}{\sqrt b}
+\sum_j\mathbb E\frac{\partial x_j}{\partial G_{ij}}.
+\]
+Hence
+\[
+|\mathbb Ey_i|
+\le
+\tau
+\left(
+\mathbb E\sum_j
+\left|\frac{\partial x_j}{\partial G_{ij}}\right|^2
+\right)^{1/2}.
+\tag{2.20}
+\]
+
+Partition the Jacobian columns belonging to \(G\) into its \(a\) oriented row blocks. Their expected squared Frobenius norms are equal. Indeed, a coordinate permutation in the output CDC induces:
+
+- the same permutation on all vectors in that CDC;
+- the corresponding row or column permutations on incident matrices;
+- both permutations on a matrix whose two CDCs coincide;
+- a permutation of the initial Gaussian seed blocks.
+
+The seed law is unchanged, and every program instruction is equivariant. Therefore the row-block expectations agree, including for reused matrices and transposes.
+
+The derivatives appearing in (2.20) are a subset of one such block. Consequently,
+\[
+\mathbb E\sum_j
+\left|\frac{\partial x_j}{\partial G_{ij}}\right|^2
+\le\frac1a\mathbb E\|J_x\|_F^2
+=\frac ba K_2(x)^2.
+\]
+Thus
+\[
+|\mathbb Ey_i|\le S\sqrt R\,K_2(x).
+\]
+Combining this with (2.16) proves (2.10).
+
+## 2.6 Removing smoothness — **proved**
+
+Suppose \(\phi:\mathbb R^k\to\mathbb R\) satisfies (1.1), with exponent \(d\), and set \(q=d+1\).
+
+Convolve \(\phi\) with a smooth probability density supported in an \(\ell^1\)-ball of radius \(\varepsilon\le1\). Denote the result by \(\phi_\varepsilon\).
+
+The growth and local Lipschitz bounds give
+\[
+|\phi_\varepsilon(x)|
+\le2^q(|\phi(0)|+L)(1+\|x\|_1)^q,
+\]
+\[
+|\partial_j\phi_\varepsilon(x)|
+\le3^{q-1}L(1+\|x\|_1)^q.
+\]
+Using
+\[
+(1+\|x\|_1)^q
+\le(k+1)^{q-1}\left(1+\sum_j|x_j|^q\right),
+\]
+one valid constant in (2.5), uniformly over \(0<\varepsilon\le1\), is
+\[
+\boxed{
+C=(k+1)^{q-1}
+\left[2^q(|\phi(0)|+L)+3^{q-1}L\right].
+}
+\tag{2.21}
+\]
+
+Apply the preceding recurrences to the mollified program. For every fixed finite set of dimensions, its execution converges pointwise to the original execution as \(\varepsilon\downarrow0\), by continuity and induction over the finite program.
+
+Fatou passes every value-moment bound to the original program. This proves (2.11) without differentiating the original nonlinearities and without using any Master Theorem. ∎
+
+---
+
+# 3. Padding/cropping stability and continuity of the limit — **proved**
+
+## 3.1 Exact coupling of two dimension profiles — **proved**
+
+Consider two profiles
+\[
+n_{\mathfrak c}\le N_{\mathfrak c},
+\qquad
+\delta=\max_{\mathfrak c}
+\left(1-\frac{n_{\mathfrak c}}{N_{\mathfrak c}}\right)
+\le\frac12.
+\tag{3.1}
+\]
+Assume their ratios satisfy the compact bounds used in §2.
+
+Write \(h\) for the smaller execution and \(\widetilde h\) for the larger one. Let
+\[
+E_{\mathfrak c}:\mathbb R^{n_{\mathfrak c}}
+\longrightarrow\mathbb R^{N_{\mathfrak c}}
+\]
+be zero-padding, and \(P_{\mathfrak c}=E_{\mathfrak c}E_{\mathfrak c}^\top\).
+
+Couple initial vectors by sharing their first \(n_{\mathfrak c}\) coordinate tuples. For each original matrix \(W:\mathfrak b\to\mathfrak a\), sample the larger matrix \(\widetilde W\) and set
+\[
+\boxed{
+W=\lambda_W E_{\mathfrak a}^\top\widetilde W E_{\mathfrak b},
+\qquad
+\lambda_W=\sqrt{\frac{N_{\mathfrak b}}{n_{\mathfrak b}}}.
+}
+\tag{3.2}
+\]
+This has exactly the desired smaller Gaussian law.
+
+**The same \(\lambda_W\) is used for \(W^\top\):**
+\[
+W^\top
+=\lambda_W E_{\mathfrak b}^\top\widetilde W^\top E_{\mathfrak a}.
+\tag{3.3}
+\]
+It depends on the original matrix’s column dimension, even during a transpose instruction.
+
+All reuses share the same coupled matrix.
+
+Let \(J\) be the number of original matrices and define
+\[
+\mathcal G=\{\|\widetilde W\|_{\mathrm{op}}\le K
+\text{ for every original }W\}.
+\]
+By (2.14),
+\[
+\Pr(\mathcal G^c)\le2J e^{-N_{\min}/2},
+\qquad N_{\min}=\min_{\mathfrak c}N_{\mathfrak c}.
+\tag{3.4}
+\]
+
+For a variable \(h\in\mathfrak c\), define the error
+\[
+d_h=
+\left[
+\mathbb E\,1_{\mathcal G}
+\frac{\|E_{\mathfrak c}h-\widetilde h\|_2^2}
+{N_{\mathfrak c}}
+\right]^{1/2}.
+\tag{3.5}
+\]
+
+The bounds below close by induction.
+
+## 3.2 Initial vectors — **proved**
+
+Coordinates agree on the retained set. Exchangeability of the larger execution gives
+\[
+\boxed{d_h\le U_{h,2}\sqrt\delta.}
+\tag{3.6}
+\]
+
+The same reasoning gives, for every larger-program vector \(v\),
+\[
+\left[
+\mathbb E\frac{\|(I-P_{\mathfrak c})\widetilde v\|_2^2}
+{N_{\mathfrak c}}
+\right]^{1/2}
+\le U_{v,2}\sqrt\delta.
+\tag{3.7}
+\]
+
+## 3.3 MatMul and transpose perturbation bounds — **proved**
+
+Let \(y=Ax\), where \(A\) is either an original matrix or its transpose. Put \(e_x=E x-\widetilde x\), with embeddings in the appropriate classes.
+
+The coupling gives the exact identity
+\[
+E y-\widetilde y
+=
+\lambda P_{\mathrm{out}}\widetilde A e_x
++(\lambda-1)P_{\mathrm{out}}\widetilde y
+-(I-P_{\mathrm{out}})\widetilde y.
+\tag{3.8}
+\]
+
+Because \(\delta\le1/2\),
+\[
+\lambda\le\sqrt2,\qquad |\lambda-1|\le2\delta.
+\]
+On \(\mathcal G\), the first term is bounded using the operator norm. Thus
+\[
+\boxed{
+d_y
+\le \sqrt2K\sqrt R\,d_x
++3U_{y,2}\sqrt\delta.
+}
+\tag{3.9}
+\]
+
+This is the required perturbation bound for **both orientations**, with no independence assumption between the matrix and its input.
+
+## 3.4 Nonlin perturbation bound — **proved**
+
+Let \(y=\phi(x^1,\dots,x^k)\), and suppose \(\phi\) satisfies (1.1) with exponent \(d\).
+
+On retained coordinates, Hölder with exponents \(3,6\) gives
+\[
+\|\phi(x)-\phi(\widetilde x)\|_{L^2}
+\le
+L\left\|(1+\|x\|_1+\|\widetilde x\|_1)^d\right\|_{L^6}
+\sum_j\|x^j-\widetilde x^j\|_{L^3}.
+\]
+Here all norms use probability times normalized counting measure, restricted to \(\mathcal G\) and the retained coordinates.
+
+Interpolation gives
+\[
+\|e\|_{L^3}\le\|e\|_{L^2}^{1/2}\|e\|_{L^6}^{1/2}.
+\]
+The endpoint moment lemma gives
+\[
+\|E x^j-\widetilde x^j\|_{L^6}\le2U_{x^j,6}.
+\]
+
+Define
+\[
+H_\phi=
+\begin{cases}
+(1+2\sum_jU_{x^j,6d})^d,&d\ge1,\\
+1,&d=0.
+\end{cases}
+\]
+Adding the deleted output coordinates using (3.7), we obtain
+\[
+\boxed{
+d_y\le
+L H_\phi\sum_j
+\sqrt{2U_{x^j,6}}\;d_{x^j}^{1/2}
++U_{y,2}\sqrt\delta.
+}
+\tag{3.10}
+\]
+
+For a globally Lipschitz nonlinearity, the stronger bound is
+\[
+\boxed{
+d_y\le L\sum_jd_{x^j}+U_{y,2}\sqrt\delta.
+}
+\tag{3.11}
+\]
+
+The higher-moment bounds in §2 are what make (3.10) valid. A bound on operator norms and normalized \(L^2\) error alone would not suffice.
+
+## 3.5 Explicit stability of empirical tests — **proved**
+
+Let \(s\) be the number of Nonlin instructions for which we use (3.10), and set
+\[
+\alpha=2^{-(s+1)}.
+\tag{3.12}
+\]
+Equations (3.6), (3.9), and (3.10) give recursively computable constants \(C_h\) such that
+\[
+d_h\le C_h\delta^\alpha.
+\tag{3.13}
+\]
+
+For example, valid recursive constants are
+\[
+C_{\mathrm{init}}=U_{h,2},
+\]
+\[
+C_y=\sqrt2K\sqrt R\,C_x+3U_{y,2}
+\quad\text{for MatMul},
+\]
+\[
+C_y=L H_\phi\sum_j\sqrt{2U_{x^j,6}C_{x^j}}+U_{y,2}
+\quad\text{for (3.10)}.
+\]
+One can retain a separate exponent at each line for a sharper bound.
+
+Now define the smaller and larger empirical tests \(A_n,A_N\). Splitting retained-coordinate differences, denominator changes, and deleted coordinates gives
+\[
+\begin{aligned}
+A_n-A_N
+={}&\frac1n\sum_{i\le n}
+  [\psi(h_i)-\psi(\widetilde h_i)]\\
+&+\left(\frac1n-\frac1N\right)
+  \sum_{i\le n}\psi(\widetilde h_i)
+-\frac1N\sum_{i>n}\psi(\widetilde h_i).
+\end{aligned}
+\tag{3.14}
+\]
+
+If \(\psi\) has exponent \(d_\psi\) and constant \(L_\psi\), put
+\[
+H_\psi=
+\begin{cases}
+(1+2\sum_jU_{h^j,2d_\psi})^{d_\psi},&d_\psi\ge1,\\
+1,&d_\psi=0.
+\end{cases}
+\]
+Also take any bound
+\[
+V_\psi\ge\mathbb E|\psi(\widetilde h_i^1,\dots,\widetilde h_i^k)|.
+\]
+For example,
+\[
+V_\psi=
+(|\psi(0)|+L_\psi)
+\left(1+\sum_jU_{h^j,d_\psi+1}\right)^{d_\psi+1}
+\tag{3.15}
+\]
+is valid.
+
+Cauchy–Schwarz on the first term of (3.14), and exchangeability on the other two, yield
+\[
+\mathbb E[1_{\mathcal G}|A_n-A_N|]
+\le2L_\psi H_\psi\sum_jd_{h^j}+3\delta V_\psi.
+\]
+Therefore, with
+\[
+C_{\mathcal P,\psi}
+=2L_\psi H_\psi\sum_jC_{h^j}+3V_\psi,
+\]
+we have the nonasymptotic bound
+\[
+\boxed{
+\Pr(|A_n-A_N|>t)
+\le
+2J e^{-N_{\min}/2}
++\frac{C_{\mathcal P,\psi}}t\,\delta^\alpha.
+}
+\tag{3.16}
+\]
+
+If all nonlinearities are globally Lipschitz, one may take \(\alpha=1/2\).
+
+This proves the required dimension robustness independently of the commensurate theorem.
+
+---
+
+## 3.6 Continuity of the \(Z_{\mathrm{VarDim}}\) law — **proved**
+
+We must identify the limit of rational-ratio approximations. Directly asserting continuity of a pseudoinverse would leave a gap.
+
+For an oriented matrix \(A\), write
+\[
+r_A=\frac{\rho_{\mathrm{out}}}{\rho_{\mathrm{in}}},
+\qquad
+t_A=\sigma_{A,\infty}^2.
+\]
+Then
+\[
+t_{A^\top}=r_A t_A.
+\tag{3.17}
+\]
+
+For the opposite-orientation multiplications relevant to \(Ax\), write
+\[
+Y=(Z^{y_1},\dots,Z^{y_k}),\qquad
+V=(\widehat Z^{A^\top y_1},\dots,\widehat Z^{A^\top y_k}),
+\]
+\[
+C=\mathbb E[YY^\top],\qquad b=\mathbb E[VZ^x].
+\]
+The derivative-free correction is
+\[
+\dot Z^{Ax}=Y^\top a,\qquad
+a=r_A^{-1}C^+b.
+\tag{3.18}
+\]
+These are the paper’s variable-dimension correction conventions. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+We will use bounded representatives of the same correction.
+
+### Singular Gaussian Stein lemma — **proved**
+
+Let \(H\) be a finite Gaussian vector, possibly singular. Let \(V\) be a centered coordinate block independent of the remaining coordinate blocks, and write \(S=\operatorname{Cov}(V)\).
+
+If \(F\) satisfies (1.1), then there exists a vector \(c\) such that
+\[
+\mathbb E[VF(H)]=Sc,
+\tag{3.19}
+\]
+with
+\[
+|c_j|\le3^dL\,\mathbb E(1+\|H\|_1)^d.
+\tag{3.20}
+\]
+
+**Proof.** Mollify \(F\). The derivative bound used in §2 gives
+\[
+|\partial_jF_\varepsilon(x)|
+\le3^dL(1+\|x\|_1)^d.
+\]
+Write \(H=\mu+BG\), where \(G\) is standard Gaussian; \(B\) need not be invertible. Gaussian integration by parts gives
+\[
+\mathbb E[VF_\varepsilon(H)]
+=S\,\mathbb E[\nabla_VF_\varepsilon(H)].
+\]
+The derivative expectations lie in the compact box (3.20). Extract a convergent subsequence as \(\varepsilon\downarrow0\). Polynomial growth gives \(F_\varepsilon(H)\to F(H)\) in \(L^2\), so the identity passes to the limit. ∎
+
+### Bounded correction representatives — **proved**
+
+Every program variable is a formal pseudo-Lipschitz function of the finitely many Gaussian hat variables and the previously chosen correction coefficients.
+
+Take the reverse-hat block \(V\) and the other available hat families as \(H\). If convenient, include every already constructed reverse hat; formal derivatives for unused coordinates are zero.
+
+The hat rule gives
+\[
+\operatorname{Cov}(V)=t_{A^\top}C=r_A t_A C.
+\]
+Applying (3.19) to \(Z^x=F_x(H)\), and setting \(a=t_Ac\), gives
+\[
+\boxed{Ca=r_A^{-1}b.}
+\tag{3.21}
+\]
+The coefficients \(a\) have the explicit bound from (3.20), multiplied by \(t_A\).
+
+Every solution of (3.21) yields the same correction. Indeed, if \(a,a'\) are solutions,
+\[
+\mathbb E[(Y^\top(a-a'))^2]
+=(a-a')^\top C(a-a')=0.
+\tag{3.22}
+\]
+Thus this bounded representative agrees almost surely with (3.18).
+
+### Uniform bounds on compact positive ratio sets — **proved**
+
+Proceed through the finite limiting recursion.
+
+- Previously bounded coefficients give uniform polynomial growth and pseudo-Lipschitz bounds for the existing formal functions.
+- Existing Gaussian moments are bounded by their covariance trace.
+- Equation (3.20) bounds the next correction coefficients.
+- The next hat variance is
+  \[
+  t_A\,\mathbb E|Z^x|^2,
+  \]
+  which is bounded by the preceding polynomial-growth estimates.
+
+This induction is noncircular.
+
+For explicit composition bookkeeping, suppose
+\[
+|F_j(z)|\le A_j(1+\|z\|_1)^p,
+\]
+\[
+|F_j(z)-F_j(z')|
+\le B_j(1+\|z\|_1+\|z'\|_1)^{p-1}\|z-z'\|_1.
+\]
+Put \(A=\sum_jA_j\), \(B=\sum_jB_j\). If \(\phi\) satisfies (1.1), then \(\phi(F_1,\dots,F_k)\) has valid constants
+\[
+p'=p(d+1),\quad
+A'=|\phi(0)|+LA(1+A)^d,\quad
+B'=L(1+2A)^dB.
+\tag{3.23}
+\]
+Linear combinations use sums of absolute coefficients. Gaussian moments are explicit; for \(G\in\mathbb R^D\),
+\[
+\mathbb E\|G\|_2^{2q}=D(D+2)\cdots(D+2q-2).
+\]
+
+### Passage to a limiting ratio — **proved**
+
+Let \(\rho_j\to\rho\) inside the positive orthant. Choose the bounded correction representatives just constructed.
+
+From any subsequence, extract a further subsequence along which all correction coefficients and the final finite hat covariance matrix converge:
+\[
+a^{(j)}\to a^*,\qquad \Sigma_j\to\Sigma_*.
+\]
+Couple the hats by
+\[
+H_j=\mu+\Sigma_j^{1/2}G.
+\]
+
+The positive semidefinite square-root map is continuous even at singular matrices. One explicit bound is
+\[
+\|\sqrt A-\sqrt B\|_F^2
+\le\sqrt D\,\|A-B\|_F.
+\tag{3.24}
+\]
+To verify it, diagonalize \(A,B\), put \(w_{ij}=|u_i^\top v_j|^2\), and use
+\[
+(\sqrt{\lambda_i}-\sqrt{\mu_j})^2\le|\lambda_i-\mu_j|,
+\]
+followed by Cauchy–Schwarz and \(\sum_{ij}w_{ij}=D\).
+
+Fixed syntax and coefficient convergence now give pointwise convergence of every formal output. The common polynomial envelope gives convergence in every finite \(L^p\).
+
+Pass to the limit in the hat covariance equations and in (3.21). The limiting variables satisfy the \(Z_{\mathrm{VarDim}}\) recursion at \(\rho\).
+
+That recursion determines the joint law uniquely: Gaussian covariance determines the hat extension, and (3.22) makes the correction independent of the chosen solution of the normal equations. Therefore every extracted limit is \(Z_\rho\).
+
+We have proved
+\[
+\boxed{
+\rho_j\to\rho
+\quad\Longrightarrow\quad
+\mathbb E\psi(Z_{\rho_j}^{h^1},\dots,Z_{\rho_j}^{h^k})
+\to
+\mathbb E\psi(Z_{\rho}^{h^1},\dots,Z_{\rho}^{h^k})
+}
+\tag{3.25}
+\]
+for every pseudo-Lipschitz \(\psi\), without a fixed-rank assumption. ∎
+
+---
+
+# 4. Reduction to the commensurate theorem — **proved**
+
+Choose rational numbers \(q_{\mathfrak c}>\rho_{\mathfrak c}\), all close to \(\rho_{\mathfrak c}\). Write
+\[
+q_{\mathfrak c}=\frac{s_{\mathfrak c}}D
+\]
+with a common positive integer denominator \(D\) and positive integer numerators \(s_{\mathfrak c}\).
+
+Define
+\[
+N_{\mathfrak c}(m)
+=s_{\mathfrak c}\left\lceil\frac mD\right\rceil.
+\tag{4.1}
+\]
+Then
+\[
+\frac{N_{\mathfrak c}(m)}m\to q_{\mathfrak c},
+\]
+and \(N_{\mathfrak c}(m)\ge n_{\mathfrak c}(m)\) eventually.
+
+For this **fixed** rational profile, your commensurate theorem applies with base width \(\lceil m/D\rceil\):
+\[
+A_{N(m)}\xrightarrow{\mathbb P}F_\psi(q),
+\qquad
+F_\psi(q)=\mathbb E\psi(Z_q).
+\tag{4.2}
+\]
+Multiplying every dimension ratio by \(D\) leaves the \(Z\)-recursion unchanged, so the integer profile \(s\) has the same limiting law as \(q\).
+
+Moreover,
+\[
+\delta_m\to
+\delta(q,\rho)
+:=\max_{\mathfrak c}\left(1-\frac{\rho_{\mathfrak c}}{q_{\mathfrak c}}\right).
+\tag{4.3}
+\]
+All constants in (3.16) can be chosen uniformly as \(q\) ranges in a fixed compact neighborhood of \(\rho\).
+
+Fix \(t>0\). Choose \(q\) close enough that \(|F_\psi(q)-F_\psi(\rho)|<t\), using (3.25). The triangle inequality, (3.16), and (4.2) imply
+\[
+\limsup_{m\to\infty}
+\Pr(|A_{n(m)}-F_\psi(\rho)|>3t)
+\le
+\frac{C_{\mathcal P,\psi}}t\,\delta(q,\rho)^\alpha.
+\]
+Now let \(q\downarrow\rho\) through rational profiles. The right side tends to zero.
+
+This proves (1.2).
+
+The order of limits is essential to this reduction: **hold the rational profile fixed, send the base width to infinity, and then refine the rational profile.** No uniform version of your commensurate theorem is assumed. ∎
+
+---
+
+# 5. Degenerate ratios: counterexamples and surviving statements — **proved**
+
+Degeneracy relative to an arbitrary reference parameter is not itself an obstruction: if all widths remain mutually comparable and diverge, one can rebase the scale. The problems below concern genuinely degenerate relative widths or fixed-width classes.
+
+## 5.1 A fixed bottleneck can prevent a deterministic LLN in a growing class — **proved**
+
+Take CDC dimensions \(1\) and \(N\). Let
+\[
+Z\sim N(0,1),\qquad W_i\stackrel{\mathrm{iid}}{\sim}N(0,1),
+\]
+independently, and compute
+\[
+y_i=W_iZ.
+\]
+The matrix normalization is exactly \(1/n_{\mathrm{source}}=1\).
+
+For the pseudo-Lipschitz test \(\psi(t)=t^2\),
+\[
+S_N=\frac1N\sum_i y_i^2
+=Z^2\frac1N\sum_iW_i^2.
+\]
+On a coupling with the same \(Z\) across \(N\),
+\[
+\boxed{
+\mathbb E(S_N-Z^2)^2=\frac6N.
+}
+\tag{5.1}
+\]
+Indeed, \(\mathbb EZ^4=3\) and the variance of the average of \(W_i^2\) is \(2/N\).
+
+Thus \(S_N\to Z^2\) in probability, and \(S_N\) cannot converge in probability to \(1\), or to any deterministic constant.
+
+The surviving empirical law is the random measure \(N(0,Z^2)\).
+
+## 5.2 Unbounded aspect ratios can destroy tightness — **proved**
+
+Let
+\[
+W\in\mathbb R^{N\times d_N},
+\qquad W_{ij}\sim N(0,1/d_N),
+\qquad z=W^\top\mathbf1_N.
+\]
+Put \(r_N=N/d_N\). The coordinates of \(z\) are independent \(N(0,r_N)\), and
+\[
+\frac{\|z\|^2}{d_N}
+=r_N\frac{\chi^2_{d_N}}{d_N}.
+\]
+If \(r_N\to\infty\) and \(d_N\to\infty\),
+\[
+\Pr\!\left(\frac{\|z\|^2}{d_N}\le\frac{r_N}{2}\right)
+\le\frac8{d_N}.
+\tag{5.2}
+\]
+Hence the normalized second moment diverges in probability.
+
+If \(d_N\) is fixed, even a single coordinate is not tight.
+
+Conversely, if \(r_N\to0\), then
+\[
+\mathbb E\frac{\|W^\top\mathbf1_N\|^2}{d_N}=r_N\to0.
+\tag{5.3}
+\]
+Thus a boundary ratio can cause collapse, divergence, or persistent randomness. There is no universal finite-valued deterministic extension obtained simply by substituting \(0\) or \(\infty\) into the positive-ratio recursion.
+
+## 5.3 A precise conditional LLN for fresh Gaussian layers — **proved**
+
+Let \(\mathcal F_N\) be the previous history, let
+\[
+H_N\in\mathbb R^{n_N\times k}
+\]
+be \(\mathcal F_N\)-measurable, and let an independent fresh matrix have entries
+\[
+(W_N)_{ij}\sim N(0,\sigma^2/n_N).
+\]
+Set
+\[
+K_N=H_N^\top H_N/n_N,\qquad Y_N=W_NH_N,
+\]
+with \(p_N\) output rows.
+
+Conditionally on \(\mathcal F_N\), those rows are independent \(N(0,\sigma^2K_N)\). Therefore
+\[
+\boxed{
+\Pr\!\left(
+\left|
+\frac1{p_N}\sum_i\psi(Y_{N,i})
+-\mathbb E_g\psi(\sigma gK_N^{1/2})
+\right|>\varepsilon
+\,\middle|\,\mathcal F_N
+\right)
+\le
+\frac{\operatorname{Var}_g(\psi(\sigma gK_N^{1/2}))}
+{p_N\varepsilon^2}.
+}
+\tag{5.4}
+\]
+
+For pseudo-Lipschitz \(\psi\), tightness of \(\|K_N\|_{\mathrm{op}}\) makes the conditional variance tight. Hence \(p_N\to\infty\) gives conditional self-averaging, with **no assumption on \(n_N/p_N\)**.
+
+If \(K_N\to K\) in probability:
+
+- deterministic \(K\) gives a deterministic Gaussian empirical limit;
+- random \(K\), on a common probability space, gives a random empirical limit.
+
+Without a common coupling for the latent variables, formulate the latter as convergence in distribution or as the conditional approximation (5.4).
+
+## 5.4 Fixed head dimension is a block LLN — **proved**
+
+Let \(d\) be fixed and let \(X_1,\dots,X_H\in\mathbb R^d\) be independent identically distributed head outputs. Define
+\[
+B_h=\frac1d\sum_{j=1}^d\psi(X_{h,j}).
+\]
+Then
+\[
+\boxed{
+\Pr\!\left(
+\left|\frac1{Hd}\sum_{h,j}\psi(X_{h,j})-\mathbb EB_1\right|>\varepsilon
+\right)
+\le\frac{\operatorname{Var}(B_1)}{H\varepsilon^2}.
+}
+\tag{5.5}
+\]
+
+Dependence within a head is allowed. Independence, or an appropriate conditional independence statement, is needed across heads.
+
+If heads are conditionally independent given a shared latent variable \(U\), the limiting average is \(\mathbb E[B_1\mid U]\), which can remain random. The two class sizes \(d\) and \(Hd\) alone do not encode the required head independence.
+
+---
+
+# 6. Rectangular Haar, including forward reuse — **proved**
+
+## 6.1 Exact normalization and theorem — **proved**
+
+Let \(Q\in\mathbb R^{p\times n}\) be uniform on the appropriate Stiefel manifold:
+\[
+QQ^\top=I_p\quad(p\le n),\qquad
+Q^\top Q=I_n\quad(p\ge n).
+\]
+Put \(D=\max(p,n)\).
+
+Invariance and \(\|Q\|_F^2=\min(p,n)\) imply
+\[
+\mathbb EQ_{ij}^2=\frac1D.
+\]
+Thus the variance-matched matrix is
+\[
+\boxed{W=\sigma_N\sqrt{\frac Dn}\,Q.}
+\tag{6.1}
+\]
+
+**Theorem H — proved.** Consider a fixed finite base NETSOR program with fixed pseudo-Lipschitz nonlinearities and fixed Gaussian initialization laws. Allow arbitrary adaptive matrix reuse, but use each independent original matrix in only one orientation. Suppose every CDC width tends to infinity and each matrix is normalized as in (6.1), with
+\[
+\sigma_N\to\sigma\in(0,\infty).
+\]
+Then all empirical pseudo-Lipschitz conclusions hold with the Gaussian forward covariance rule
+\[
+\boxed{
+\operatorname{Cov}(Z^{Wh},Z^{W\bar h})
+=\sigma^2\mathbb E[Z^hZ^{\bar h}].
+}
+\tag{6.2}
+\]
+There are no \(ZDot\) corrections. No aspect-ratio bound or limit is required.
+
+For **unscaled** \(Q\), use
+\[
+\sigma_N^2=\frac nD.
+\]
+In particular, if \(p/n\to r\in(0,\infty)\), its effective variance parameter is
+\[
+\boxed{\sigma^2=\frac1{\max(1,r)}.}
+\tag{6.3}
+\]
+
+Exactly zero matrices may be removed. The theorem as stated does not include a nonzero scale tending to zero.
+
+The proof follows.
+
+## 6.2 Conditional Haar law under adaptive queries — **proved**
+
+Fix a matrix \(Q\). Let the previous queried inputs span a \(k\)-dimensional subspace with orthonormal basis \(U\), and let
+\[
+A=QU.
+\]
+
+If \(p\le n\), choose an orthonormal complement \(U_\perp\) and write
+\[
+Q[U,U_\perp]=[A,B].
+\]
+Then
+\[
+BB^\top=S:=I_p-AA^\top.
+\tag{6.4}
+\]
+Conditionally on the transcript, \(B\) is uniform on
+\[
+\{B:BB^\top=S\},
+\]
+equivalently invariant under right multiplication by \(O(n-k)\).
+
+This includes singular \(S\). Matrices with the same row Gram matrix form one right-orthogonal orbit: the isometry between their row spans extends to an orthogonal map.
+
+If \(p\ge n\), the remaining map
+\[
+Q|_{U^\perp}:U^\perp\longrightarrow(QU)^\perp
+\]
+is a uniform isometric embedding.
+
+These descriptions remain valid for adaptive queries. To see this, maintain the conditional independence of the matrix oracles and their uniform conditional laws. A new query is fixed given the transcript and observes only one oracle.
+
+In the row case, rotate its residual query to \(\ell e_1\). Observing the response fixes the first column of \(B\); the remaining block has its updated row Gram fixed. The subgroup acting on the remaining columns preserves the observation and acts transitively on the updated fiber. Averaging a regular conditional distribution over this compact subgroup identifies the uniform conditional law.
+
+In the column case, exposing one additional image of an orthonormal input direction leaves a uniform Stiefel frame in the corresponding orthogonal complement, by the same invariance argument. Deterministic Nonlin instructions reveal no additional information beyond the transcript.
+
+Measurable orthogonal completions can be obtained by Gram–Schmidt against the standard basis, choosing the first nonzero residual at each step.
+
+## 6.3 Exact residual representation — **proved**
+
+Let \(h_\perp\) be the residual of a new input after projection onto the previous input span. Write
+\[
+Wh=Ya_N+R_N,
+\]
+where \(Y\) contains the previous responses and \(a_N\) is the least-squares coefficient vector.
+
+Set
+\[
+\tau_N=\frac{\sigma_N\|h_\perp\|}{\sqrt n}.
+\]
+The conditional residual has a representation
+\[
+\boxed{R_N=\tau_N\,t^{-1}Tz,}
+\tag{6.5}
+\]
+where, conditionally on the history,
+\[
+z\sim N(0,I_p),\qquad
+t^2\sim\chi^2_{D-k}/D,
+\tag{6.6}
+\]
+and
+\[
+\|T\|_{\mathrm{op}}\le1,\qquad
+\operatorname{rank}(T-I_p)\le k,\qquad
+\|T-I_p\|_{\mathrm{op}}\le1.
+\tag{6.7}
+\]
+The variables \(t,z\) need not be independent.
+
+In the column case, take
+\[
+T=P=I_p-AA^\top,\qquad
+t=\|Pz\|/\sqrt p.
+\]
+The normalized projected Gaussian is uniform on the sphere in \(\operatorname{range}P\).
+
+In the row case, take \(T=S^{1/2}\). For \(g\sim N(0,I_{n-k})\), right invariance gives
+\[
+R_N\overset d=
+\sigma_N\|h_\perp\|\frac{B_0g}{\|g\|},
+\qquad B_0B_0^\top=S.
+\]
+One can couple \(B_0g=S^{1/2}z\), including for singular \(S\), by
+\[
+z=S^{+1/2}B_0g+(I-P_S)\eta,
+\]
+where \(\eta\) is independent standard Gaussian and \(P_S\) projects onto \(\operatorname{range}S\). This \(z\) has covariance \(I_p\). Set \(t=\|g\|/\sqrt n\).
+
+## 6.4 Explicit residual error bound — **proved**
+
+For \(q\ge2\), write
+\[
+\|v\|_{q,p}^q=\frac1p\sum_i|v_i|^q,
+\qquad
+\mu_q=\mathbb E|N(0,1)|^q.
+\]
+If \(E=T-I_p\), then
+\[
+\mathbb E[\|Ez\|_{q,p}^q\mid\mathcal F]
+\le\frac{\mu_q k}{p}.
+\tag{6.8}
+\]
+Indeed, each coordinate variance \(v_i=(EE^\top)_{ii}\) lies in \([0,1]\), and
+\[
+\sum_i v_i=\|E\|_F^2\le k.
+\]
+Thus \(\sum_i v_i^{q/2}\le k\).
+
+Also,
+\[
+\Pr(|t^2-1|>\eta\mid\mathcal F)
+\le\frac{2(D-k)+k^2}{D^2\eta^2}.
+\tag{6.9}
+\]
+On \(|t^2-1|\le\eta\le1/2\),
+\[
+|t^{-1}-1|\le2\eta,\qquad t^{-1}\le\sqrt2.
+\]
+Consequently, on histories with \(\tau_N\le T_0\),
+\[
+\boxed{
+\begin{aligned}
+&\Pr(\|R_N-\tau_Nz\|_{q,p}>\varepsilon\mid\mathcal F)\\
+&\le
+\frac{2(D-k)+k^2}{D^2\eta^2}
++\left(\frac{T_0}{\varepsilon}\right)^q
+2^{q-1}\mu_q
+\left((2\eta)^q+2^{q/2}\frac{k}{p}\right).
+\end{aligned}}
+\tag{6.10}
+\]
+
+Take \(\eta=D^{-1/4}\). Since the program is finite, \(k\) is bounded. If \(n,p\to\infty\) and \(\tau_N\) is tight,
+\[
+\|R_N-\tau_Nz\|_{q,p}\xrightarrow{\mathbb P}0
+\tag{6.11}
+\]
+for every fixed \(q\ge2\), irrespective of aspect ratios.
+
+## 6.5 Rank stability for the base program — **proved**
+
+For this forward-only theorem, the needed rank stability follows from the fixed program syntax.
+
+Maintain a finite collection of core variables in each CDC such that:
+
+1. Their limiting joint Gaussian covariance is positive definite.
+2. Every existing vector is exactly a fixed continuous function of their coordinate values.
+3. Every non-core MatMul output is an exact fixed linear combination of earlier MatMul outputs.
+
+At initialization, choose a basis of the centered Gaussian input covariance. Omitted initial vectors are exact affine functions of that basis. Nonlin preserves the continuous-function representation.
+
+For a particular matrix, express its previous inputs as fixed continuous functions \(f_1,\dots,f_s\) of the current source core. Since a nondegenerate Gaussian has full support,
+\[
+\mathbb E f(Z)^2=0\quad\Longleftrightarrow\quad f\equiv0
+\tag{6.12}
+\]
+for continuous \(f\). The nontrivial direction follows by finding an open ball on which a nonzero continuous function stays bounded away from zero.
+
+Choose a basis of the **pointwise** linear span of the previous input functions. Its limiting Gram matrix is positive definite. All omitted input functions are exact fixed linear combinations, so the corresponding finite-width vectors satisfy those identities exactly.
+
+By the already-established empirical induction for preceding variables, the basis’s empirical Gram converges to its positive definite limit. Hence it is invertible with probability tending to one, and the full finite-width input rank equals the selected basis size on that event.
+
+For the new input:
+
+- If its function lies in the previous pointwise span, its output is exactly the same linear combination of previous outputs.
+- Otherwise its limiting squared distance from that span is strictly positive. Its output will add a nonzero independent Gaussian innovation, preserving positive definiteness of the core covariance.
+
+Thus rank stability is established within the induction, without an extra hypothesis.
+
+## 6.6 Closing the Haar induction — **proved**
+
+Let \(X_N\) contain the stable basis of previous inputs, and set
+\[
+\Gamma_N=X_N^\top X_N/n,\quad
+b_N=X_N^\top h_N/n,\quad
+c_N=\|h_N\|^2/n.
+\]
+The induction hypothesis gives
+\[
+\Gamma_N\to\Gamma\succ0,\qquad b_N\to b,\qquad c_N\to c.
+\]
+Therefore
+\[
+a_N=\Gamma_N^{-1}b_N\to a=\Gamma^{-1}b,
+\]
+\[
+\tau_N^2
+=\sigma_N^2(c_N-b_N^\top\Gamma_N^{-1}b_N)
+\to
+\tau^2=\sigma^2(c-b^\top\Gamma^{-1}b).
+\tag{6.13}
+\]
+
+Equations (6.5)–(6.11) yield
+\[
+W_Nh_N=Y_Na+\tau z_N+e_N,
+\qquad
+\|e_N\|_{q,p}\xrightarrow{\mathbb P}0
+\tag{6.14}
+\]
+for every finite \(q\ge2\), where \(z_N\) is conditionally iid standard Gaussian.
+
+To finish, let \(A_i\) denote the old destination-coordinate tuple. A pseudo-Lipschitz test has a growth bound
+\[
+|\psi(A_i,z_i)|\le B(1+\|A_i\|^r+|z_i|^r).
+\]
+Conditional independence gives
+\[
+\operatorname{Var}\!\left(
+\frac1p\sum_i\psi(A_i,z_i)\,\middle|\,\mathcal F
+\right)
+\le
+\frac{3B^2}{p}
+\left(1+\frac1p\sum_i\|A_i\|^{2r}+\mu_{2r}\right).
+\tag{6.15}
+\]
+The empirical moments on the right are tight by induction. Localization and Chebyshev make the conditional fluctuation vanish.
+
+The conditional expectation is the empirical average of
+\[
+A\longmapsto\mathbb E_z\psi(A,z),
+\]
+which is again pseudo-Lipschitz. Apply the induction hypothesis to it.
+
+The errors in (6.14) transfer to every pseudo-Lipschitz test by Hölder and empirical moment tightness. The new limiting variable is
+\[
+Z^{Wh}=a^\top Z^Y+\tau Z_0,
+\]
+where \(Z_0\) is independent standard Gaussian. Its covariance with the earlier \(W\)-outputs is \(\sigma^2b\), and its variance is \(\sigma^2c\). These are precisely (6.2). A positive \(\tau\) adds a nondegenerate core coordinate; the exact-dependence case was already handled.
+
+This proves Theorem H. ∎
+
+A genuinely acyclic graph of dimension classes is covered after choosing the orientation in which each matrix is used. Acyclicity of the instruction graph alone imposes no useful restriction, since every straight-line program already has such a graph.
+
+## 6.7 Both orientations change the limit — **proved counterexample**
+
+For square Haar \(Q\), let
+\[
+x=\mathbf1_n,\qquad y=Qx,\qquad z=Q^\top y.
+\]
+Then \(z=x\) exactly, so
+\[
+\frac1n\sum_i(z_i-1)^2=0.
+\]
+For iid Gaussian \(W_{ij}\sim N(0,1/n)\), the square Master Theorem gives
+\[
+Z^{W^\top W\mathbf1}=1+G,\qquad G\sim N(0,1),
+\]
+and the corresponding empirical average tends to \(1\).
+
+Thus the unrestricted Gaussian \(ZDot\) law does not extend to Haar matrices.
+
+---
+
+# 7. Finite-width rates for the real-ratio reduction — **proved**
+
+Equation (3.16) is an explicit finite-width **dimension-comparison rate**.
+
+For any larger commensurate profile \(N\) with limiting rational profile \(q\), it gives
+\[
+\boxed{
+\begin{aligned}
+&\Pr\!\left(
+|A_n-F_\psi(\rho)|
+>2t+|F_\psi(q)-F_\psi(\rho)|
+\right)\\
+&\le
+2J e^{-N_{\min}/2}
++\frac{C_{\mathcal P,\psi}}t\,\delta^\alpha
++\Pr(|A_N-F_\psi(q)|>t).
+\end{aligned}}
+\tag{7.1}
+\]
+Thus any quantitative commensurate theorem can be inserted directly.
+
+**Proved — no universal polynomial rate under the stated ratio hypothesis.** Take
+\[
+n_{\mathfrak b}=m,\qquad
+n_{\mathfrak a}=m+\lfloor m/\log m\rfloor,
+\]
+and \(z=W^\top\mathbf1_{n_{\mathfrak a}}\). If
+\[
+r_m=n_{\mathfrak a}/m,\qquad
+S_m=\|z\|^2/m,
+\]
+then
+\[
+\mathbb ES_m=r_m,\qquad
+\operatorname{Var}(S_m)=2r_m^2/m.
+\]
+Writing \(b_m=r_m-1\),
+\[
+\Pr(|S_m-1|\ge b_m/2)
+\ge1-\frac{8r_m^2}{mb_m^2}.
+\tag{7.2}
+\]
+Since \(b_m\sim1/\log m\), the error is at least order \(1/\log m\) with probability tending to one.
+
+A rate relative to the limiting \(Z_\rho\) therefore needs a quantitative assumption on the convergence of the dimension ratios, in addition to finite-width probabilistic estimates.
+
+---
+
+# 8. A precise NETSOR\({}^{\top+}\) extension — **proved**
+
+Here is a moment-program extension that follows from the preceding argument.
+
+Assume:
+
+- The initial scalar parameters are deterministic and converge to finite constants.
+- Moment integrands, scalar operations, and Nonlin\(+\) functions are jointly pseudo-Lipschitz in all their arguments.
+- All dimension ratios remain positive and finite as in Theorem 1.
+
+Then every scalar converges in probability to its \(ZMoment\) value, and every empirical pseudo-Lipschitz vector test converges to its \(Z_{\mathrm{VarDim}}\) value.
+
+For this statement, rank stability is unnecessary.
+
+## 8.1 Uniform moments with scalar feedback — **proved**
+
+Represent a scalar average, broadcast into an \(a\)-dimensional CDC, as
+\[
+y_i=\frac1b\sum_{j=1}^b x_j.
+\]
+The deterministic averaging-and-broadcasting map gives
+\[
+M_p(y)\le M_p(x),
+\]
+\[
+K_p(y)
+\le(a/b)^{1/2-1/p}K_p(x)
+\le\sqrt R\,K_p(x).
+\tag{8.1}
+\]
+The second inequality follows because the map has rank one and operator norm \(\sqrt{a/b}\).
+
+Treat broadcast scalar arguments as additional vector arguments in Nonlin. The moment proof of §2 therefore extends to these programs and gives uniform moments of every finite order.
+
+## 8.2 Moment perturbation bound — **proved**
+
+Let \(f,\widetilde f\) be the two integrand vectors, and let
+\[
+\theta_n=\frac1n\sum_i f_i,\qquad
+\theta_N=\frac1N\sum_i\widetilde f_i.
+\]
+The decomposition used in (3.14), followed by Jensen and exchangeability, gives
+\[
+\boxed{
+\|1_{\mathcal G}(\theta_n-\theta_N)\|_{L^2}
+\le2d_f+3\delta U_{f,2}.
+}
+\tag{8.2}
+\]
+After broadcasting, add at most \(\sqrt\delta\,U_{f,2}\) for the deleted coordinates.
+
+Thus dimension perturbations propagate through Moment instructions as well.
+
+## 8.3 Proof without assumptions on nearby rational ranks — **proved**
+
+There is also a direct reduction to the base theorem, avoiding any need to establish rank stability for nearby rational profiles.
+
+Order the finitely many scalar instructions. Before the first Moment instruction, apply the base theorem. It gives convergence in probability of that scalar. Uniform higher moments from §8.1 upgrade this to convergence in every finite \(L^p\).
+
+Freeze that scalar at its deterministic limit. Couple the frozen and original programs using the same matrices and initial vectors. The same-dimension versions of (3.9)–(3.11) show that replacing a scalar by an \(L^p\)-close scalar changes all subsequent vector prefixes by \(o_{\mathbb P}(1)\) in the required normalized norms.
+
+At the next Moment instruction, the frozen prefix is a base NETSOR\({}^{\top}\) program, so the base theorem identifies its limit. Equation (8.2), with no dimension mismatch, transfers that scalar limit to the original execution.
+
+Repeat through the finite scalar list. This proves the stated NETSOR\({}^{\top+}\) extension.
+
+**Proved — scope of this extension.** It concerns pseudo-Lipschitz tests and jointly pseudo-Lipschitz scalar dependence. It does not, by this argument, transfer arbitrary discontinuous polynomially bounded tests or every parameter-controlled function in Yang’s broader formulation.
+
+For example, \(h_m=e^{-m}g\) tends to zero in every normalized moment, but
+\[
+\frac1n\sum_i1_{\{h_{m,i}\ne0\}}=1
+\]
+almost surely, while the test evaluated at the limiting zero variable is \(0\). A moment-perturbation proof alone cannot transfer that discontinuous test.
+
+---
+
+# 9. Suggested formalization boundaries — **proved dependency structure**
+
+For the Gaussian positive-ratio result, the proof can be divided into the following reusable lemmas:
+
+| Lemma | Required conclusion |
+|---|---|
+| Gaussian operator norm | Equations (2.12)–(2.14) |
+| Gaussian derivative bound | Equation (2.15), proved by Gaussian rotation |
+| Uniform program moments | Recurrences (2.6)–(2.10), followed by mollification |
+| Coupled dimension execution | Exact matrix identities (3.2), (3.3), and (3.8) |
+| Instruction perturbations | Equations (3.9)–(3.11) |
+| Empirical-test perturbation | Equation (3.16) |
+| Singular Gaussian Stein | Equations (3.19)–(3.20) |
+| Correction representative invariance | Equations (3.21)–(3.22) |
+| Limit-law continuity | Compactness plus Gaussian square-root coupling |
+| Rational upper approximation | Equation (4.1) and the two-limit argument |
+
+The main new analytic dependency is the uniform-moment lemma. Once it is available, the dimension reduction is a finite instruction induction. The continuity proof uses normal equations and equality in \(L^2\), so it requires no claim that Moore–Penrose inverses remain continuous when rank changes.

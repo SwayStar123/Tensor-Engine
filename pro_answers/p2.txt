@@ -1,0 +1,2222 @@
+**Proved: the stated negative-alignment counterexample cannot exist for the exact polar factor.** The reason is a pointwise convexity inequality, independent of the noise distribution:
+
+\[
+\boxed{\langle P(A)-P(B),A-B\rangle_F\ge 0.}
+\]
+
+Moreover, **every positive definite Gaussian covariance gives a finite, self-adjoint, strictly positive definite susceptibility operator**. Kronecker structure is unnecessary for positivity, although it gives substantially better quantitative bounds.
+
+Here are the main results established below.
+
+| Setting | Result | Status |
+|---|---|---|
+| Exact polar, arbitrary noise | A finite susceptibility cannot have negative alignment | **Proved** |
+| Exact polar, any \(\Sigma\succ0\) Gaussian noise | \(J\succ0\), with explicit bounds | **Proved** |
+| Exact polar, Kronecker Gaussian noise | Uniform directional bounds of order \(n^{-1/2}\) when covariance spectra stay bounded | **Proved** |
+| Exact polar, \(AB^\top\), \(k<m\) | The expected directional update has a positive jump at zero signal | **Proved** |
+| Exact polar, \(AB^\top\), \(k=m\) | The directional susceptibility is infinite | **Proved** |
+| Exact polar, \(AB^\top\), \(k>m\) | \(J=c_{m,n,k}I\), with an exact formula and explicit bounds | **Proved** |
+| Fixed practical Newton–Schulz | Negative Gaussian alignment is possible; fixed-\(K\) width scaling differs from exact polar | **Proved** |
+
+There is one remaining limitation: I do **not** settle positivity for the practical five-step approximation at every finite dimension and every arbitrarily ill-conditioned two-sided Kronecker covariance. I prove eventual positivity for bounded Kronecker condition number, and give exact negative examples for non-Kronecker Gaussian covariances.
+
+No numerical evidence is needed for the results below.
+
+---
+
+# 1. Exact polar: the convexity obstruction to negative alignment
+
+## 1.1 Definition at deficient rank
+
+**Proved — definition and equivalence.** For the rank-deficient cases, use the canonical partial polar factor
+
+\[
+P(X)=U_rV_r^\top,
+\]
+
+where \(r=\operatorname{rank}X\) and only the positive singular values are retained. Equivalently,
+
+\[
+P(X)=X(X^\top X)^{\dagger/2}.
+\]
+
+For full row rank and \(m\le n\),
+
+\[
+P(X)=(XX^\top)^{-1/2}X.
+\]
+
+The ordinary inverse in \(X(X^\top X)^{-1/2}\) does not exist when \(m<n\). This distinction is irrelevant almost surely for a nondegenerate Gaussian when using the left formula, but matters for \(AB^\top\) when \(k<m\).
+
+Write \(N(X)=\|X\|_*\).
+
+## 1.2 Monotonicity
+
+**Proved.** For every matrix \(X\),
+
+\[
+\|P(X)\|_{\mathrm{op}}\le1,
+\qquad
+\langle P(X),X\rangle_F=N(X).
+\]
+
+The duality formula
+
+\[
+N(X)=\sup_{\|Q\|_{\mathrm{op}}\le1}\langle Q,X\rangle_F
+\]
+
+therefore implies
+
+\[
+P(X)\in\partial N(X).
+\]
+
+For any \(A,B\), the two subgradient inequalities are
+
+\[
+N(A)\ge N(B)+\langle P(B),A-B\rangle_F,
+\]
+
+\[
+N(B)\ge N(A)+\langle P(A),B-A\rangle_F.
+\]
+
+Adding them proves
+
+\[
+\boxed{\langle P(A)-P(B),A-B\rangle_F\ge0.}
+\tag{1}
+\]
+
+In particular, for fixed \(X,M\),
+
+\[
+t\longmapsto \langle P(X+tM),M\rangle_F
+\]
+
+is nondecreasing. Its absolute value is at most \(\|M\|_*\), so its expectation exists for **every** noise law, including laws without finite moments.
+
+Consequently,
+
+\[
+\boxed{\chi(M)\ge0}
+\tag{2}
+\]
+
+whenever the derivative defining \(\chi(M)\) exists finitely.
+
+If the noise is sign-symmetric, then the stronger finite-signal statement holds:
+
+\[
+\boxed{
+\mathbb E\langle P(\Xi+rM),M\rangle_F\ge0
+\quad\text{for every }r\ge0.
+}
+\tag{3}
+\]
+
+Thus a negative interval-arithmetic certificate cannot certify the quantity defined in the question for exact polar. A different map, pairing, or erroneous expression must be involved.
+
+---
+
+# 2. All nondegenerate Gaussian laws belong to \(\mathcal C\)
+
+Let \(D=mn\), identify matrices with \(\mathbb R^D\), and let
+
+\[
+X\sim N(0,\Sigma),\qquad \Sigma\succ0.
+\]
+
+## 2.1 Smoothness and a safe formula for \(J\)
+
+**Proved.** The function
+
+\[
+T(H)=\mathbb E P(X+H)
+\]
+
+is smooth, and
+
+\[
+\boxed{
+J(M)=
+\mathbb E\!\left[
+P(X)\,
+\big\langle \Sigma^{-1}\operatorname{vec}X,\operatorname{vec}M\big\rangle
+\right].
+}
+\tag{4}
+\]
+
+Here and below, covariance operators act on vectorizations.
+
+**Proof.** If \(p_\Sigma\) is the Gaussian density,
+
+\[
+T(H)=\int P(Y)p_\Sigma(Y-H)\,dY.
+\]
+
+Since \(\|P(Y)\|_F\le\sqrt m\), all derivatives can be transferred to the Gaussian density. Its derivatives are integrable polynomials times a Gaussian. The first derivative gives (4). ∎
+
+**Proved.** Define
+
+\[
+F(H)=\mathbb E N(X+H).
+\]
+
+The rank-deficient set has Lebesgue measure zero. At full row rank, \(\nabla N=P\), and \(N\) is \(\sqrt m\)-Lipschitz in Frobenius norm. Dominated differentiation therefore gives
+
+\[
+\nabla F(H)=T(H),\qquad J=\nabla^2F(0).
+\]
+
+Thus
+
+\[
+\boxed{J=J^\top,\qquad J\succeq0.}
+\tag{5}
+\]
+
+Formula (4), rather than an unjustified interchange with the pointwise derivative of \(P\), is particularly useful for square matrices.
+
+## 2.2 Exact isotropic coefficient
+
+**Proved.** For an iid standard Gaussian matrix \(Z\),
+
+\[
+\boxed{
+J_Z=c_{m,n}I,\qquad
+c_{m,n}=\frac{\mathbb E\|Z\|_*}{mn}>0.
+}
+\tag{6}
+\]
+
+Equivalently, the following is an exact finite-dimensional integral:
+
+\[
+\boxed{
+c_{m,n}
+=
+\frac{1}{mn(2\pi)^{mn/2}}
+\int_{\mathbb R^{m\times n}}
+\operatorname{tr}\sqrt{XX^\top}\,
+e^{-\|X\|_F^2/2}\,dX.
+}
+\tag{7}
+\]
+
+**Proof.** The polar map is equivariant under left and right orthogonal multiplication. Row and column sign flips force \(J(E_{ij})\) to be supported only at \((i,j)\); row and column permutations make these coefficients equal. Hence \(J=cI\).
+
+Taking the operator trace in (4),
+
+\[
+mn\,c
+=\mathbb E\langle P(Z),Z\rangle_F
+=\mathbb E\|Z\|_*.
+\]
+
+The expectation is strictly positive. ∎
+
+**Proved — explicit finite-size bounds.**
+
+\[
+\boxed{
+\frac1{\sqrt{m+n+1}}
+\le c_{m,n}\le\frac1{\sqrt n}.
+}
+\tag{8}
+\]
+
+**Proof.** Put \(T_j=\sum_i s_i^j\), where \(s_i\) are the singular values. Hölder gives
+
+\[
+T_2\le T_1^{2/3}T_4^{1/3},
+\]
+
+and another application over the probability space gives
+
+\[
+\mathbb ET_2
+\le(\mathbb ET_1)^{2/3}(\mathbb ET_4)^{1/3}.
+\]
+
+For \(W=ZZ^\top\),
+
+\[
+\mathbb E\operatorname{tr}W=mn.
+\]
+
+Also,
+
+\[
+\mathbb EW_{ii}^2=n(n+2),\qquad
+\mathbb EW_{ij}^2=n\quad(i\ne j),
+\]
+
+so
+
+\[
+\mathbb E\operatorname{tr}W^2=mn(m+n+1).
+\]
+
+Rearranging proves the lower bound. The upper bound follows from
+
+\[
+T_1\le\sqrt m\,T_2^{1/2}
+\]
+
+and Jensen. ∎
+
+For \(m=1\), this becomes the closed formula
+
+\[
+\boxed{
+c_{1,n}
+=\frac{\sqrt2\,\Gamma((n+1)/2)}
+{n\,\Gamma(n/2)}.
+}
+\tag{9}
+\]
+
+In particular, \(c_{1,1}=\sqrt{2/\pi}\).
+
+## 2.3 Explicit strict positivity for arbitrary covariance
+
+**Proved.** Let
+
+\[
+\lambda_-=\lambda_{\min}(\Sigma),\qquad
+\lambda_+=\lambda_{\max}(\Sigma).
+\]
+
+Then
+
+\[
+\boxed{
+c_{m,n}\frac{\lambda_-^{(D-1)/2}}{\sqrt{\det\Sigma}}I
+\preceq J_\Sigma
+\preceq
+c_{m,n}\frac{\lambda_+^{(D-1)/2}}{\sqrt{\det\Sigma}}I.
+}
+\tag{10}
+\]
+
+In particular,
+
+\[
+\boxed{\Sigma\succ0\implies J_\Sigma\succ0.}
+\tag{11}
+\]
+
+**Proof.** The Gaussian densities satisfy the pointwise inequalities
+
+\[
+\frac{\lambda_-^{D/2}}{\sqrt{\det\Sigma}}\,
+p_{\lambda_-I}(x)
+\le p_\Sigma(x)
+\le
+\frac{\lambda_+^{D/2}}{\sqrt{\det\Sigma}}\,
+p_{\lambda_+I}(x).
+\]
+
+For every \(h\ne0\), convexity gives
+
+\[
+\Delta_h(x):=
+\frac{N(x+hM)+N(x-hM)-2N(x)}{h^2}\ge0.
+\]
+
+Multiply the density inequalities by \(\Delta_h\), integrate, and let \(h\to0\). Gaussian smoothing justifies the limits. Positive homogeneity gives
+
+\[
+J_{\sqrt s Z}=\frac{c_{m,n}}{\sqrt s}I.
+\]
+
+Substitution proves (10). ∎
+
+The lower bound can be small, but it never changes sign. **There is no covariance condition-number threshold for exact-polar positivity.**
+
+**Proved — an alternative upper bound.** The score formula also gives
+
+\[
+\boxed{
+\chi(M)
+\le
+\sqrt{\frac2\pi}\,\|M\|_*
+\sqrt{\operatorname{vec}(M)^\top\Sigma^{-1}\operatorname{vec}(M)}
+\le
+\sqrt{\frac{2m}{\pi\lambda_-}}\|M\|_F^2.
+}
+\tag{12}
+\]
+
+Indeed, bound \(|\langle P(X),M\rangle|\) by \(\|M\|_*\), and use the absolute first moment of the Gaussian score.
+
+## 2.4 An explicit first-order remainder
+
+**Proved.** Let
+
+\[
+g_M(r)=\mathbb E\langle P(X+rM),M\rangle_F,\qquad
+v=\operatorname{vec}(M)^\top\Sigma^{-1}\operatorname{vec}(M).
+\]
+
+Then
+
+\[
+\boxed{
+|g_M(r)-r\chi(M)|
+\le
+\frac{\sqrt6}{6}\,\|M\|_*v^{3/2}|r|^3.
+}
+\tag{13}
+\]
+
+**Proof.** Sign symmetry makes \(g_M\) odd. Differentiating the Gaussian density three times gives a third-order Hermite polynomial:
+
+\[
+g_M'''(r)
+=
+\mathbb E\!\left[
+\langle P(X+rM),M\rangle
+(A^3-3vA)
+\right],
+\]
+
+where \(A\sim N(0,v)\). Therefore
+
+\[
+|g_M'''(r)|
+\le \|M\|_*v^{3/2}\mathbb E|Z^3-3Z|
+\le\sqrt6\,\|M\|_*v^{3/2}.
+\]
+
+Use \(g_M(0)=g_M''(0)=0\) and Taylor’s theorem. ∎
+
+---
+
+# 3. Kronecker noise: exact coefficients and bounds with the correct width exponent
+
+Let
+
+\[
+X=R^{1/2}ZC^{1/2},
+\qquad R\succ0,\quad C\succ0.
+\]
+
+Work in orthonormal eigenbases of \(R,C\), so
+
+\[
+R=\operatorname{diag}(r_i),\qquad
+C=\operatorname{diag}(c_j).
+\]
+
+Define
+
+\[
+r_-=\min r_i,\quad r_+=\max r_i,\quad
+c_-=\min c_j,\quad c_+=\max c_j,
+\]
+
+\[
+\kappa_r=r_+/r_-,\qquad
+\kappa_c=c_+/c_-,
+\qquad
+\lambda_-=r_-c_-,\quad
+\lambda_+=r_+c_+.
+\]
+
+## 3.1 The quantitative theorem
+
+**Proved.** In these eigenbases,
+
+\[
+\boxed{J(E_{ij})=j_{ij}E_{ij}.}
+\tag{14}
+\]
+
+Moreover,
+
+\[
+\boxed{
+\frac1{\sqrt{2\lambda_+(m+n+1)}}
+\le j_{ij}
+\le
+\min\left\{
+\frac{\kappa_c}{\sqrt{\lambda_- n}},
+\frac{\kappa_r}{\sqrt{\lambda_- m}}
+\right\}.
+}
+\tag{15}
+\]
+
+Consequently,
+
+\[
+\boxed{
+\frac{\|M\|_F^2}{\sqrt{2\lambda_+(m+n+1)}}
+\le\chi(M)
+\le
+\min\left\{
+\frac{\kappa_c}{\sqrt{\lambda_- n}},
+\frac{\kappa_r}{\sqrt{\lambda_- m}}
+\right\}\|M\|_F^2.
+}
+\tag{16}
+\]
+
+The lower bound does not depend on the condition number.
+
+Thus, if the covariance spectra stay bounded above and bounded away from zero,
+
+\[
+\boxed{
+\chi(M)=\Theta(n^{-1/2})\|M\|_F^2
+}
+\tag{17}
+\]
+
+uniformly over \(M\), including \(m=n\).
+
+Here is a proof of the quantitative result.
+
+## 3.2 A positive integral kernel
+
+**Proved.** For \(H\succ0\), define
+
+\[
+\mathcal K(H)
+=
+\int_0^\infty
+e^{-s}\det(I+2sH)^{-1/2}
+H(I+2sH)^{-1}\,ds.
+\]
+
+Gaussian integration gives
+
+\[
+\boxed{
+\mathcal K(H)
+=
+\mathbb E_z\frac{Hzz^\top}{1+z^\top Hz},
+\qquad z\sim N(0,I).
+}
+\tag{18}
+\]
+
+The expectation commutes with \(H\), so it is symmetric and positive semidefinite.
+
+To verify this, use
+
+\[
+\frac1{1+x}=\int_0^\infty e^{-s}e^{-sx}\,ds
+\]
+
+and, after diagonalizing \(H\),
+
+\[
+\mathbb E[zz^\top e^{-sz^\top Hz}]
+=
+\det(I+2sH)^{-1/2}(I+2sH)^{-1}.
+\]
+
+## 3.3 Exact formula for \(j_{ij}\)
+
+**Proved.** Let \(Z_{-j},C_{-j}\) denote deletion of column \(j\) and its covariance entry, and put
+
+\[
+H_j(t)
+=
+c_j\left(Z_{-j}C_{-j}Z_{-j}^\top+tR^{-1}\right)^{-1}.
+\]
+
+Then
+
+\[
+\boxed{
+j_{ij}
+=
+\frac1{\pi r_ic_j}
+\int_0^\infty
+t^{-1/2}\,
+\mathbb E[\mathcal K(H_j(t))_{ii}]\,dt.
+}
+\tag{19}
+\]
+
+**Proof.** Row and column sign flips imply (14), and the Gaussian score gives
+
+\[
+j_{ij}=\frac{\mathbb E[P_{ij}(X)X_{ij}]}{r_ic_j}.
+\]
+
+Use the scalar identity
+
+\[
+s^{-1}=\frac1\pi\int_0^\infty\frac{t^{-1/2}}{s^2+t}\,dt
+\]
+
+to obtain the polar resolvent representation
+
+\[
+P(X)=\frac1\pi\int_0^\infty
+t^{-1/2}(XX^\top+tI)^{-1}X\,dt.
+\]
+
+Isolate column \(x_j\), and let
+
+\[
+Q=(X_{-j}X_{-j}^\top+tI)^{-1}.
+\]
+
+Sherman–Morrison gives
+
+\[
+(XX^\top+tI)^{-1}x_j
+=\frac{Qx_j}{1+x_j^\top Qx_j}.
+\]
+
+Conditionally on the remaining columns,
+
+\[
+x_j=\sqrt{c_j}\,R^{1/2}z.
+\]
+
+Substitution gives precisely the diagonal entry of \(\mathcal K(H_j(t))\).
+
+For absolute integrability, an SVD gives
+
+\[
+\int_0^\infty t^{-1/2}
+\left|e_i^\top(XX^\top+tI)^{-1}x_j\right|dt
+\le
+\pi\sum_a|u_{ia}v_{ja}|
+\le\pi.
+\]
+
+Multiplying by \(|X_{ij}|\) gives an integrable bound. ∎
+
+## 3.4 Lower bound
+
+**Proved.** The kernel satisfies
+
+\[
+\boxed{
+\mathcal K(H)
+\succeq
+\frac{H}{1+\operatorname{tr}H+2\|H\|_{\mathrm{op}}}.
+}
+\tag{20}
+\]
+
+**Proof.** In an eigenbasis of \(H\), its \(i\)-th eigenvalue is
+
+\[
+\lambda_i\mathbb E
+\frac{z_i^2}{1+\sum_\ell\lambda_\ell z_\ell^2}.
+\]
+
+The measure with density \(z_i^2\) relative to Gaussian measure has total mass one. Jensen, together with \(\mathbb Ez_i^4=3\) and \(\mathbb Ez_i^2z_\ell^2=1\), gives
+
+\[
+\lambda_i\mathbb E
+\frac{z_i^2}{1+\sum_\ell\lambda_\ell z_\ell^2}
+\ge
+\frac{\lambda_i}{1+\operatorname{tr}H+2\lambda_i}.
+\]
+
+This implies (20). ∎
+
+Now
+
+\[
+H_j(t)\preceq \frac{c_j}{t}R.
+\]
+
+Set
+
+\[
+A=r_i\sum_{\ell\ne j}c_\ell,\qquad
+B=c_j(\operatorname{tr}R+2r_+).
+\]
+
+Using (20), the inverse-diagonal inequality \((Q^{-1})_{ii}\ge1/Q_{ii}\), and scalar Jensen,
+
+\[
+\mathbb E[\mathcal K(H_j(t))_{ii}]
+\ge
+\frac{t}{t+B}\,
+\frac{c_j}{\sum_{\ell\ne j}c_\ell+t/r_i}.
+\]
+
+Substituting in (19) yields
+
+\[
+j_{ij}\ge
+\frac1\pi\int_0^\infty
+\frac{\sqrt t}{(t+A)(t+B)}\,dt
+=
+\frac1{\sqrt A+\sqrt B}.
+\]
+
+Thus the sharper entrywise bound is
+
+\[
+\boxed{
+j_{ij}\ge
+\frac1{
+\sqrt{r_i\sum_{\ell\ne j}c_\ell}
++
+\sqrt{c_j(\operatorname{tr}R+2r_+)}
+}.
+}
+\tag{21}
+\]
+
+The integral identity follows by \(t=u^2\) and partial fractions; it remains valid when \(A=0\).
+
+Finally,
+
+\[
+A\le\lambda_+(n-1),\qquad
+B\le\lambda_+(m+2),
+\]
+
+so \(\sqrt A+\sqrt B\le\sqrt{2\lambda_+(m+n+1)}\). This proves the lower half of (15). Transposition gives a second entrywise lower bound with rows and columns exchanged.
+
+## 3.5 Upper bound
+
+**Proved.** If
+
+\[
+\alpha H_0\preceq H\preceq\beta H_0,\qquad 0<\alpha\le\beta,
+\]
+
+then
+
+\[
+\boxed{
+\mathcal K(H)
+\preceq\frac{\beta}{\alpha}\mathcal K(\alpha H_0).
+}
+\tag{22}
+\]
+
+Indeed, \(H\mapsto H(I+2sH)^{-1}\) is operator monotone, the determinant factor is decreasing in Loewner order, and
+
+\[
+\beta H_0(I+2s\beta H_0)^{-1}
+\preceq
+\frac{\beta}{\alpha}
+\alpha H_0(I+2s\alpha H_0)^{-1}.
+\]
+
+Integrate these inequalities.
+
+For a row-isotropic \(p\times q\) matrix \(Y=ZD^{1/2}\), write its susceptibility coefficient as \(h_j(D)\), independent of the row index. Then
+
+\[
+h_j(D)
+=
+\frac{\mathbb E[(Y^\top Y)^{1/2}_{jj}]}{p\,d_j}
+\le\frac1{\sqrt{p\,d_j}}.
+\tag{23}
+\]
+
+The identity follows by summing the Gaussian score over rows; the inequality follows from
+
+\[
+(S^{1/2})_{jj}\le\sqrt{S_{jj}},\qquad
+\mathbb ES_{jj}=p\,d_j.
+\]
+
+In (19), substitute \(t=r_+u\). With
+
+\[
+H_0=c_j(Z_{-j}C_{-j}Z_{-j}^\top+uI)^{-1},
+\]
+
+one has
+
+\[
+H_0/\kappa_r\preceq H_j(r_+u)\preceq H_0.
+\]
+
+Let \(C^{(j)}\) replace \(c_j\) by \(c_j/\kappa_r\). Equations (22)–(23) give
+
+\[
+j_{ij}
+\le
+\frac{\sqrt{r_+}}{r_i}h_j(C^{(j)})
+\le
+\frac{\sqrt{r_+\kappa_r}}{r_i\sqrt{m c_j}}
+\le
+\frac{\kappa_r}{\sqrt{\lambda_-m}}.
+\]
+
+Apply the same argument to \(X^\top\) for the other upper bound in (15). ∎
+
+## 3.6 What the singular-value law determines
+
+**Proved.** For every nondegenerate Gaussian covariance,
+
+\[
+\boxed{
+\operatorname{Tr}(\Sigma J)=\mathbb E\|X\|_*.
+}
+\tag{24}
+\]
+
+This follows directly from (4) and cyclicity of trace.
+
+For Kronecker noise, the actual directional response is
+
+\[
+\boxed{
+g_M(r)=
+r\sum_{i,j}j_{ij}\widetilde M_{ij}^{\,2}+O(r^3),
+}
+\tag{25}
+\]
+
+where \(\widetilde M\) is expressed in the covariance eigenbases and the explicit remainder is (13).
+
+The singular-value law determines the covariance-weighted trace (24). A general directional response also retains orientation information, as the exact coefficients (19) show.
+
+**Proved, invoking the classical Marchenko–Pastur theorem.** If \(m/n\to\rho\in(0,1]\), then
+
+\[
+\sqrt n\,c_{m,n}\longrightarrow\mu_\rho,
+\]
+
+where
+
+\[
+\mu_\rho=
+\frac1{2\pi\rho}
+\int_{(1-\sqrt\rho)^2}^{(1+\sqrt\rho)^2}
+\frac{\sqrt{((1+\sqrt\rho)^2-x)(x-(1-\sqrt\rho)^2)}}{\sqrt x}\,dx.
+\tag{26}
+\]
+
+In particular,
+
+\[
+\boxed{\mu_1=\frac8{3\pi}.}
+\tag{27}
+\]
+
+The imported theorem is convergence of the empirical eigenvalue law of \(ZZ^\top/n\) to the Marchenko–Pastur law. Passage to expected square-root moments follows from
+
+\[
+\sqrt x\,\mathbf1_{\{x>L\}}\le x/\sqrt L,
+\qquad
+\mathbb E\frac1m\operatorname{tr}(ZZ^\top/n)=1.
+\]
+
+Thus uniform integrability needs no separate extreme-eigenvalue theorem. The finite-dimensional results above do not depend on this imported asymptotic theorem. [ipgold.epfl.ch](https://ipgold.epfl.ch/~leveque/Matrix/marchenko_pastur.pdf?utm_source=chatgpt.com)
+
+---
+
+# 4. The polar differential and the square-matrix boundary term
+
+## 4.1 Pointwise differential
+
+**Proved.** At a full-row-rank matrix, choose coordinates
+
+\[
+X=U[S\ \ 0]V^\top,\qquad S=\operatorname{diag}(s_1,\dots,s_m),
+\]
+
+and write
+
+\[
+U^\top MV=[A\ \ B].
+\]
+
+Then
+
+\[
+\boxed{
+\langle DP(X)[M],M\rangle_F
+=
+\sum_{i<j}\frac{(A_{ij}-A_{ji})^2}{s_i+s_j}
++
+\sum_{i,\alpha}\frac{B_{i\alpha}^2}{s_i}.
+}
+\tag{28}
+\]
+
+Hence
+
+\[
+\boxed{
+\operatorname{Tr}DP(X)
+=
+(n-m)\sum_i\frac1{s_i}
++
+2\sum_{i<j}\frac1{s_i+s_j}.
+}
+\tag{29}
+\]
+
+**Proof.** Work at \(X=[S\ 0]\) and differentiate the left polar decomposition \(X=HP\), where \(H\) is symmetric positive definite. Differentiating \(PP^\top=I\) makes the first block of \(dP\) skew-symmetric. Comparing entries of
+
+\[
+M=(dH)P+H(dP)
+\]
+
+gives
+
+\[
+(dP)_{ij}=\frac{A_{ij}-A_{ji}}{s_i+s_j},
+\qquad
+(dP)_{i\alpha}=\frac{B_{i\alpha}}{s_i}.
+\]
+
+Taking the quadratic form and trace proves the formulas. ∎
+
+## 4.2 Why \(J=\mathbb E DP(X)\) needs justification
+
+**Proved.** The identity can fail for square matrices. Already for \(m=n=1\),
+
+\[
+P(x)=\operatorname{sign}x,\qquad P'(x)=0\quad(x\ne0),
+\]
+
+but
+
+\[
+\left.\frac d{dr}\right|_{0}\mathbb E\operatorname{sign}(Z+r)
+=\sqrt{2/\pi}.
+\]
+
+The missing contribution lies at the rank-loss set.
+
+For rectangular full-row-rank noise, a useful domination is
+
+\[
+\boxed{
+\|P(X+H)-P(X)\|_F
+\le\frac{2\|H\|_F}{s_{\min}(X)}.
+}
+\tag{30}
+\]
+
+To prove it, let \(Q=P(X+H)\). The nuclear-norm duality gap at \(X\) satisfies
+
+\[
+N(X)-\langle Q,X\rangle
+\ge\frac{s_{\min}(X)}2\|P(X)-Q\|_F^2.
+\]
+
+Add the nonnegative duality gap at \(X+H\), and apply Cauchy–Schwarz. Thus \(\mathbb Es_{\min}(X)^{-1}<\infty\) suffices to exchange derivative and expectation.
+
+Every summand in (28) is nonnegative. Missing a boundary contribution can produce an incorrect magnitude, but correctly evaluating the ordinary differential cannot produce negative alignment either.
+
+---
+
+# 5. Product noise \(X=AB^\top\)
+
+Assume independent standard Gaussian entries in
+
+\[
+A\in\mathbb R^{m\times k},\qquad
+B\in\mathbb R^{n\times k}.
+\]
+
+Write
+
+\[
+g_M(r)=\mathbb E\langle P(X+rM),M\rangle_F.
+\]
+
+For explicit constants, define
+
+\[
+v_d=\mathbb E\chi_d
+=\sqrt2\,\frac{\Gamma((d+1)/2)}{\Gamma(d/2)},
+\]
+
+and, for \(d>1\),
+
+\[
+u_d=\mathbb E\chi_d^{-1}
+=\frac{\Gamma((d-1)/2)}{\sqrt2\,\Gamma(d/2)}.
+\tag{31}
+\]
+
+For \(d>2\),
+
+\[
+u_d\le\frac1{\sqrt{d-2}}.
+\tag{32}
+\]
+
+## 5.1 Exact classification
+
+**Proved.** For every \(M\ne0\),
+
+\[
+\boxed{
+\begin{array}{c|l}
+k<m & \displaystyle \lim_{r\downarrow0}g_M(r)>0\\[2mm]
+k=m & \displaystyle g_M(r)\to0,\quad g_M(r)/r\to+\infty\\[2mm]
+k>m & \displaystyle J(M)=c_{m,n,k}M,\quad 0<c_{m,n,k}<\infty.
+\end{array}}
+\tag{33}
+\]
+
+Thus low-rank product noise can invalidate a finite linear-response model even though its vector covariance is
+
+\[
+\operatorname{Cov}(\operatorname{vec}X)=kI.
+\]
+
+That covariance identity follows by expanding the products and using independence.
+
+### Case \(k<m\): a positive jump
+
+**Proved.** Let \(Q_L,Q_R\) be the projections onto the left and right nullspaces of \(X\). Then
+
+\[
+\boxed{
+\lim_{r\downarrow0}g_M(r)
+=\mathbb E\|Q_LMQ_R\|_*
+\ge
+\frac{(m-k)(n-k)}{mn}
+\frac{\|M\|_F^2}{\|M\|_{\mathrm{op}}}>0.
+}
+\tag{34}
+\]
+
+**Proof.** The nuclear-norm subdifferential is
+
+\[
+\partial N(X)=
+\{P(X)+Q_LWQ_R:\|W\|_{\mathrm{op}}\le1\}.
+\]
+
+This follows from the dual representation: equality on every positive singular direction forces the dual optimizer to agree with the polar factor there, leaving a contraction on the nullspaces.
+
+Consequently,
+
+\[
+D_+N(X)[M]
+=\langle P(X),M\rangle+\|Q_LMQ_R\|_*.
+\]
+
+Difference quotients are bounded by \(\|M\|_*\), so expectation commutes with this one-sided derivative. Sign symmetry removes the first term. The expected polar projection is a subgradient selection of the scalar convex function \(\mathbb EN(X+rM)\), and its right limit is that function’s right derivative.
+
+The nullspaces of \(A,B\) are independently uniformly oriented, so
+
+\[
+\mathbb EQ_L=\frac{m-k}{m}I,\qquad
+\mathbb EQ_R=\frac{n-k}{n}I.
+\]
+
+Therefore
+
+\[
+\mathbb E\|Q_LMQ_R\|_F^2
+=\frac{(m-k)(n-k)}{mn}\|M\|_F^2.
+\]
+
+Finally use
+
+\[
+\|Q_LMQ_R\|_*
+\ge
+\frac{\|Q_LMQ_R\|_F^2}{\|M\|_{\mathrm{op}}}.
+\]
+
+∎
+
+### Cases \(k\ge m\): condition on \(A\)
+
+**Proved.** Put \(S=AA^\top\). Conditional on \(A\),
+
+\[
+X\stackrel d=S^{1/2}Z.
+\]
+
+The conditional Gaussian susceptibility satisfies
+
+\[
+\boxed{
+\operatorname{Tr}J_S
+=
+\mathbb E_Z\operatorname{tr}
+\left[
+S^{-1}(S^{1/2}ZZ^\top S^{1/2})^{1/2}
+\right].
+}
+\tag{35}
+\]
+
+This is the Gaussian score identity, since
+
+\[
+\operatorname{Tr}J_S
+=\mathbb E\langle P(X),S^{-1}X\rangle.
+\]
+
+**Proved — conditional bounds.**
+
+\[
+\boxed{
+v_{n-m+1}\operatorname{tr}S^{-1/2}
+\le\operatorname{Tr}J_S
+\le\sqrt n\,\operatorname{tr}S^{-1/2}.
+}
+\tag{36}
+\]
+
+For the upper bound, operator concavity of square root gives
+
+\[
+\mathbb E_Z(S^{1/2}ZZ^\top S^{1/2})^{1/2}
+\preceq\sqrt n\,S^{1/2}.
+\]
+
+For the lower bound, diagonalize \(S=\operatorname{diag}(d_i^2)\), and let \(H=(XX^\top)^{1/2}\). Cauchy–Schwarz gives
+
+\[
+H_{ii}\ge \frac1{(H^{-1})_{ii}}
+\ge\frac1{\sqrt{(H^{-2})_{ii}}}.
+\]
+
+The last expression is the distance of row \(i\) of \(X\) from the span of the other rows. Its expectation is \(d_i v_{n-m+1}\). Multiply by \(d_i^{-2}\) and sum.
+
+**Proved — the inverse-moment threshold.**
+
+\[
+\mathbb E\operatorname{tr}(AA^\top)^{-1/2}
+=
++\infty\quad(k=m),
+\]
+
+whereas, for \(k>m\),
+
+\[
+\boxed{
+\frac m{\sqrt k}
+\le
+\mathbb E\operatorname{tr}(AA^\top)^{-1/2}
+\le m\,u_{k-m+1}<\infty.
+}
+\tag{37}
+\]
+
+For the upper bound,
+
+\[
+\operatorname{tr}S^{-1/2}
+\le\sum_i\sqrt{(S^{-1})_{ii}},
+\]
+
+and
+
+\[
+\sqrt{(S^{-1})_{ii}}
+=
+\operatorname{dist}(A_i,\operatorname{span}\{A_j:j\ne i\})^{-1}
+\stackrel d=\chi_{k-m+1}^{-1}.
+\]
+
+At \(k=m\), the trace dominates each such quantity, whose expectation is infinite. For the lower bound, use
+
+\[
+\sum_i\lambda_i^{-1/2}
+\ge\frac{m^{3/2}}{\sqrt{\sum_i\lambda_i}},
+\]
+
+then Jensen and \(\mathbb E\operatorname{tr}S=mk\).
+
+### Why the critical case is infinite in every direction
+
+**Proved.** For fixed \(S\), Gaussian symmetry and convexity imply
+
+\[
+g_{S,M}(r)\ge0\quad(r>0),
+\qquad
+g_{S,M}(r)/r\to\langle J_S(M),M\rangle.
+\]
+
+At \(k=m\), equations (36)–(37) imply
+
+\[
+\mathbb E\operatorname{Tr}J_S=\infty.
+\]
+
+The law is invariant under independent left and right orthogonal transformations. Averaging the nonnegative quadratic form over signed row and column permutations therefore gives
+
+\[
+\mathbb E\langle J_S(M),M\rangle
+=
+\frac{\|M\|_F^2}{mn}\,
+\mathbb E\operatorname{Tr}J_S
+=\infty.
+\]
+
+Fatou proves \(g_M(r)/r\to+\infty\). Full row rank holds almost surely, so continuity and boundedness of \(P\) give \(g_M(r)\to0\).
+
+## 5.2 Exact finite coefficient for \(k>m\)
+
+**Proved.**
+
+\[
+\boxed{
+c_{m,n,k}
+=
+\frac1{mn}
+\mathbb E\operatorname{tr}
+\left[
+S^{-1}(S^{1/2}ZZ^\top S^{1/2})^{1/2}
+\right].
+}
+\tag{38}
+\]
+
+To justify differentiation through \(A\), uniformly in deterministic shifts \(H\),
+
+\[
+\left\|
+D\big(\mathbb E_ZP(S^{1/2}Z+H)\big)[M]
+\right\|_F
+\le
+\sqrt{\frac{2m}{\pi}}\,
+\|S^{-1/2}\|_{\mathrm{op}}\|M\|_F.
+\]
+
+Equation (37) makes this integrable. Orthogonal invariance then forces \(J=cI\).
+
+**Proved — explicit bounds valid for all \(m\le n,\ k>m\).**
+
+\[
+\boxed{
+\frac1{4\sqrt{nk}}
+\le c_{m,n,k}
+\le\frac{u_{k-m+1}}{\sqrt n}.
+}
+\tag{39}
+\]
+
+A sharper lower bound, except for its zero value at \(m=n=1\), is
+
+\[
+\boxed{
+c_{m,n,k}
+\ge
+\frac{n-(m+1)/2}{n\sqrt{nk}}.
+}
+\tag{40}
+\]
+
+**Proof of the lower bound.** Convexity and Fatou imply
+
+\[
+mn\,c_{m,n,k}\ge\mathbb E\operatorname{Tr}DP(X).
+\]
+
+This inequality remains valid for square matrices even when equality misses a boundary contribution. By Cauchy–Schwarz,
+
+\[
+(n-m)\sum_i\frac1{s_i}
++2\sum_{i<j}\frac1{s_i+s_j}
+\ge
+\frac{m^2[n-(m+1)/2]}{\sum_i s_i}.
+\]
+
+Also,
+
+\[
+\mathbb E\sum_i s_i
+\le\sqrt{m\,\mathbb E\|X\|_F^2}
+=m\sqrt{nk}.
+\]
+
+Jensen gives (40). For \(m\ge2\), its prefactor is at least \(1/4\). For \(m=1\), the exact formula is
+
+\[
+\boxed{
+c_{1,n,k}=\frac{v_n}{n}u_k,
+}
+\tag{41}
+\]
+
+which follows by conditioning on \(\|A\|\). Since \(v_n\ge\sqrt{2/\pi}\sqrt n\) and \(u_k\ge k^{-1/2}\), it also implies (39). The upper bound follows from (36)–(37). ∎
+
+For \(k\ge m+2\),
+
+\[
+\boxed{
+\frac1{4\sqrt{nk}}
+\le c_{m,n,k}
+\le\frac1{\sqrt{n(k-m-1)}}.
+}
+\tag{42}
+\]
+
+Thus, if \(m/n\to\rho\in(0,1]\) and \(k/m\to\kappa>1\),
+
+\[
+\boxed{
+\chi(M)=\Theta((nk)^{-1/2})\|M\|_F^2.
+}
+\tag{43}
+\]
+
+More explicitly,
+
+\[
+\liminf c_{m,n,k}\sqrt{nk}\ge1-\rho/2,
+\qquad
+\limsup c_{m,n,k}\sqrt{nk}\le\sqrt{\kappa/(\kappa-1)}.
+\]
+
+These bounds are not asserted sharp when \(k-m\) stays bounded; (38) remains exact there.
+
+**Proved — singular-value formula for \(n>m,\ k>m\).**
+
+\[
+\boxed{
+c_{m,n,k}
+=
+\frac1{mn}\mathbb E\left[
+(n-m)\sum_i\frac1{s_i}
++
+2\sum_{i<j}\frac1{s_i+s_j}
+\right].
+}
+\tag{44}
+\]
+
+Indeed, \(X=S^{1/2}Z\) and the row-distance argument above give
+
+\[
+\mathbb Es_{\min}(X)^{-1}
+\le m^2u_{k-m+1}u_{n-m+1}<\infty.
+\]
+
+Apply (30) and dominated differentiation, then (29).
+
+---
+
+# 6. Regularization, non-Gaussian laws, and momentum
+
+## 6.1 Spectral regularization makes positivity universal
+
+**Proved.** For every \(\varepsilon>0\),
+
+\[
+P_\varepsilon(X)
+=(XX^\top+\varepsilon^2I)^{-1/2}X
+=
+\nabla_X\,\operatorname{tr}(XX^\top+\varepsilon^2I)^{1/2}.
+\]
+
+For every \(X,M\),
+
+\[
+\boxed{
+\frac{\varepsilon^2}
+{(\|X\|_{\mathrm{op}}^2+\varepsilon^2)^{3/2}}\|M\|_F^2
+\le
+\langle DP_\varepsilon(X)[M],M\rangle_F
+\le
+\frac1\varepsilon\|M\|_F^2.
+}
+\tag{45}
+\]
+
+**Proof.** Write
+
+\[
+Y=[X\ \ \varepsilon I_m].
+\]
+
+Then \(\|Y\|_*=\operatorname{tr}(XX^\top+\varepsilon^2I)^{1/2}\), and its derivative in the first block is \(P_\varepsilon(X)\).
+
+Apply (28) to \(Y\) and perturbation \([M\ 0]\). Its smallest singular value is at least \(\varepsilon\), giving the upper bound. For the lower bound, retain only the right-nullspace term. If \(Q=Y^\top(YY^\top)^{-1}Y\), then
+
+\[
+\|[M\ 0](I-Q)\|_F^2
+=
+\operatorname{tr}\!\left[
+M\big(I-X^\top(XX^\top+\varepsilon^2I)^{-1}X\big)M^\top
+\right].
+\]
+
+The matrix in parentheses is at least
+
+\[
+\frac{\varepsilon^2}{\|X\|_{\mathrm{op}}^2+\varepsilon^2}I.
+\]
+
+Divide by \(s_{\max}(Y)=\sqrt{\|X\|_{\mathrm{op}}^2+\varepsilon^2}\). ∎
+
+Therefore, **every finite-valued noise law has a finite strictly positive regularized susceptibility**:
+
+\[
+\boxed{
+0<
+\mathbb E\frac{\varepsilon^2}
+{(\|\Xi\|_{\mathrm{op}}^2+\varepsilon^2)^{3/2}}\|M\|_F^2
+\le\chi_\varepsilon(M)
+\le\varepsilon^{-1}\|M\|_F^2.
+}
+\tag{46}
+\]
+
+No tail-moment assumption is required.
+
+## 6.2 Non-Gaussian sufficient conditions and failures
+
+**Proved.** Sign symmetry and sub-Gaussian tails alone do not imply strict positivity. In dimension one, take \(\Xi=\pm1\) with equal probability. For \(|r|<1\),
+
+\[
+\mathbb E\operatorname{sign}(\Xi+r)=0,
+\]
+
+so \(\chi(1)=0\).
+
+More generally, for scalar symmetric noise with a density continuous at zero,
+
+\[
+\boxed{\chi(1)=2p(0).}
+\tag{47}
+\]
+
+This follows directly by differentiating the distribution function.
+
+**Proved — density domination criterion.** Suppose a matrix-noise density \(p\) has integrable first weak derivatives and
+
+\[
+p(x)\ge\alpha\,p_{\Sigma_0}(x)
+\]
+
+for some \(\alpha>0,\ \Sigma_0\succ0\). Then \(J\) exists and
+
+\[
+\boxed{J\succeq\alpha J_{\Sigma_0}\succ0.}
+\tag{48}
+\]
+
+Integrable density derivatives justify differentiating the bounded polar convolution. The lower bound follows by integrating the nonnegative centered second differences used in the proof of (10). If \(\mathbb EN(\Xi)=\infty\), use the finite centered potential
+
+\[
+H\longmapsto\mathbb E[N(\Xi+H)-N(\Xi)].
+\]
+
+**Proved — Gaussian scale mixtures.** If \(S>0\) is independent of standard Gaussian \(Z\) and \(\mathbb ES^{-1}<\infty\), then
+
+\[
+\boxed{
+J_{SZ}=c_{m,n}\mathbb ES^{-1}\,I.
+}
+\tag{49}
+\]
+
+Condition on \(S\), use homogeneity, and dominate derivatives by a constant times \(S^{-1}\).
+
+For multivariate Student noise \(X=Z/\sqrt{V/\nu}\), with \(V\sim\chi_\nu^2\),
+
+\[
+\boxed{
+J_X
+=
+c_{m,n}
+\frac{\sqrt2\,\Gamma((\nu+1)/2)}
+{\sqrt\nu\,\Gamma(\nu/2)}I
+\succ0
+\quad\text{for every }\nu>0.
+}
+\tag{50}
+\]
+
+This includes Student laws without finite variance or finite first moment.
+
+## 6.3 Degenerate Gaussian covariance
+
+**Proved.** Degeneracy can destroy strictness. Let
+
+\[
+\Xi=
+\begin{pmatrix}A&-B\\B&A\end{pmatrix},
+\qquad A,B\stackrel{\mathrm{iid}}{\sim}N(0,1),
+\qquad
+M=\begin{pmatrix}1&0\\0&-1\end{pmatrix}.
+\]
+
+If \(R_0=\sqrt{A^2+B^2}\), direct \(2\times2\) algebra gives
+
+\[
+\|\Xi+tM\|_*=2\max(R_0,|t|).
+\]
+
+Hence
+
+\[
+\boxed{
+g_M(t)=2\operatorname{sign}(t)(1-e^{-t^2/2}),
+\qquad \chi(M)=0.
+}
+\tag{51}
+\]
+
+This covariance has rank two. Thus “all nondegenerate Gaussians” is a sufficient classification without any conditioning restriction; singular Gaussian laws require separate existence and strictness analysis.
+
+## 6.4 Independent momentum filtering
+
+**Proved.** For iid centered Gaussian innovations of covariance \(\Sigma\), the stationary normalized EMA
+
+\[
+\Xi_\beta=(1-\beta)\sum_{\ell=0}^\infty\beta^\ell\Xi_\ell,
+\qquad 0\le\beta<1,
+\]
+
+has covariance
+
+\[
+\frac{1-\beta}{1+\beta}\Sigma.
+\]
+
+Consequently,
+
+\[
+\boxed{
+J_{\Xi_\beta}
+=
+\sqrt{\frac{1+\beta}{1-\beta}}\,J_\Xi.
+}
+\tag{52}
+\]
+
+This convention preserves the mean signal.
+
+**Proved.** For independent product innovations,
+
+\[
+X=\sum_{\ell=1}^Lw_\ell A_\ell B_\ell^\top,\qquad w_\ell\ne0,
+\]
+
+the threshold in (33) becomes \(Lk\) versus \(m\). Conditional row covariance is
+
+\[
+S=\sum_{\ell=1}^Lw_\ell^2A_\ell A_\ell^\top.
+\]
+
+With \(w_{\min}=\min|w_\ell|\), the finite regime satisfies
+
+\[
+c\le\frac{u_{Lk-m+1}}{w_{\min}\sqrt n}.
+\]
+
+This follows by concatenating the factors and comparing \(S\) with \(w_{\min}^2A_{\rm cat}A_{\rm cat}^\top\). An upper comparison using \(w_{\max}\) preserves the critical divergence.
+
+For an infinite geometric EMA with \(0<\beta<1\), any finite initial block with \(Lk>m\) supplies the integrable lower covariance bound. Therefore its exact-polar susceptibility is finite and strictly positive, even if each individual innovation has \(k<m\). This statement assumes fresh independent factors.
+
+---
+
+# 7. Fixed Newton–Schulz: a different positivity and scaling problem
+
+The coefficients and normalization must be specified. I analyze the common real-arithmetic Muon map
+
+\[
+p(t)=\alpha t+\beta t^3+\gamma t^5,
+\]
+
+\[
+\alpha=\frac{6889}{2000},\qquad
+\beta=-\frac{191}{40},\qquad
+\gamma=\frac{4063}{2000},
+\]
+
+\[
+F_K(X)
+=
+T^{\circ K}\!\left(\frac X{\|X\|_F}\right),
+\qquad
+T(X)=\alpha X+\beta XX^\top X+\gamma(XX^\top)^2X.
+\tag{53}
+\]
+
+These are \(3.4445,-4.775,2.0315\), with Frobenius normalization; the implementation normally uses five steps and a small addition to the norm denominator. Its own description explicitly distinguishes this tuned iteration from an exact \(UV^\top\) computation. [GitHub](https://github.com/KellerJordan/Muon/blob/master/muon.py?utm_source=chatgpt.com)
+
+## 7.1 Fixed-\(K\) isotropic scaling
+
+**Proved.** Let \(f_K=p^{\circ K}\), and expand
+
+\[
+f_K(t)=\alpha^Kt+\sum_{j\ge1}d_{j,K}t^{2j+1},
+\qquad
+C_K=\sum_{j\ge1}|d_{j,K}|.
+\]
+
+For iid Gaussian \(Z\), with \(q=\|Z\|_F\),
+
+\[
+\boxed{
+J_K=c_KI,\qquad
+c_K=\frac1{mn}\mathbb E\sum_i s_i f_K(s_i/q).
+}
+\tag{54}
+\]
+
+Moreover,
+
+\[
+\boxed{
+\left|c_K-\alpha^K\frac{\mathbb Eq}{mn}\right|
+\le
+C_K\frac{\mathbb Eq}{mn}
+\frac{m+n+1}{mn+2}.
+}
+\tag{55}
+\]
+
+**Proof.** Gaussian score differentiation and orthogonal invariance give (54). For \(0\le t\le1\),
+
+\[
+|f_K(t)-\alpha^Kt|\le C_Kt^3.
+\]
+
+Gaussian radius and direction are independent, and
+
+\[
+\mathbb E\sum_i(s_i/q)^4
+=
+\frac{\mathbb E\operatorname{tr}(ZZ^\top)^2}{\mathbb Eq^4}
+=
+\frac{m+n+1}{mn+2}.
+\]
+
+Substitute these facts in (54). ∎
+
+Since
+
+\[
+\mathbb Eq=\sqrt2\,\frac{\Gamma((mn+1)/2)}{\Gamma(mn/2)}
+\sim\sqrt{mn},
+\]
+
+for fixed \(K\) and both dimensions tending to infinity,
+
+\[
+\boxed{
+c_K\sim\frac{\alpha^K}{\sqrt{mn}}.
+}
+\tag{56}
+\]
+
+At fixed positive aspect ratio, this is order \(n^{-1}\), whereas exact polar has order \(n^{-1/2}\).
+
+**Proved.** Nevertheless, iid Gaussian finite-\(K\) susceptibility is positive at every finite size. Indeed,
+
+\[
+\alpha-\frac{\beta^2}{4\gamma}>\frac35,
+\]
+
+so \(p(t)>0\) for \(t>0\), hence \(f_K(t)>0\). Every summand in (54) is positive.
+
+All constants are explicit without polynomial expansion: set
+
+\[
+B_0=1,\qquad
+B_{\ell+1}=|\alpha|B_\ell+|\beta|B_\ell^3+|\gamma|B_\ell^5.
+\]
+
+Then \(C_K\le B_K-\alpha^K\).
+
+## 7.2 Product noise under fixed \(K\)
+
+**Proved.** For any biorthogonally invariant noise with \(\mathbb E q^{-1}<\infty\), the finite-polynomial map has \(J_K=c_KI\) and
+
+\[
+\boxed{
+\left|
+c_K-\alpha^K\left(1-\frac1{mn}\right)\mathbb Eq^{-1}
+\right|
+\le
+\frac{\sum_{j\ge1}|d_{j,K}|\,[n+j(m+1)]}{mn}
+\mathbb Eq^{-1}.
+}
+\tag{57}
+\]
+
+Here is a direct derivative verification. For the normalized monomial
+
+\[
+F_j(X)=\frac{(XX^\top)^jX}{q^{2j+1}},
+\]
+
+write \(t_i=s_i/q\) and \(S_j=\sum_i t_i^{2j}\). Differentiating the singular-value map, or the matrix polynomial directly, gives
+
+\[
+\begin{aligned}
+q\,\operatorname{div}F_j
+={}&(n-m+2j+1)S_j\\
+&+2\sum_{i<\ell}\sum_{h=0}^{j}
+t_i^{2(j-h)}t_\ell^{2h}
+-(2j+1)S_{j+1}.
+\end{aligned}
+\]
+
+For \(j\ge1\),
+
+\[
+0\le\operatorname{div}F_j
+\le\frac{n+j(m+1)}q.
+\]
+
+The lower bound uses \(S_{j+1}\le S_j\). For the upper bound, use
+
+\[
+\sum_{h=0}^j x^{j-h}y^h
+\le\frac{j+1}{2}(x^j+y^j),
+\qquad S_j\le1.
+\]
+
+For \(j=0\), the divergence is \((mn-1)/q\). Taking expected traces proves (57). Differentiation under expectation follows from boundedness of \(F_K\) and \(\|DF_K(X)\|\le C/q\); splitting increments into \(q>2\|H\|\) and its complement gives an integrable difference-quotient bound.
+
+For \(X=AB^\top\),
+
+\[
+\boxed{
+\frac1{\sqrt{mnk}}
+\le\mathbb E\|X\|_F^{-1}
+\le u_nu_{mk}.
+}
+\tag{58}
+\]
+
+To prove the upper bound, condition on \(A\). If \(T=\|A\|_F^2\) and \(p_i\) are its normalized squared singular values, then
+
+\[
+\|X\|_F^2\stackrel d=T\sum_i p_iY_i,
+\qquad Y_i\stackrel{\mathrm{iid}}{\sim}\chi_n^2.
+\]
+
+Convexity gives
+
+\[
+\left(\sum_i p_iY_i\right)^{-1/2}
+\le\sum_i p_iY_i^{-1/2}.
+\]
+
+Average and use \(T\sim\chi_{mk}^2\). The lower bound is Jensen and \(\mathbb E\|X\|_F^2=mnk\).
+
+Thus, for \(n>2,mk>2\),
+
+\[
+\mathbb E\|X\|_F^{-1}
+\le\frac1{\sqrt{(n-2)(mk-2)}}.
+\]
+
+Combining with (57),
+
+\[
+\boxed{
+c_K\sim\frac{\alpha^K}{\sqrt{mnk}}
+\quad(m,n\to\infty,\ K\text{ fixed}),
+}
+\tag{59}
+\]
+
+uniformly over integer sequences \(k\ge1\). This includes rank-deficient product noise.
+
+## 7.3 Bounded-condition-number Kronecker noise: eventual positivity
+
+**Proved.** Let \(D=mn>1\), let \(\lambda_\pm\) be the Kronecker covariance eigenvalue bounds, and define
+
+\[
+t_\Sigma=\mathbb E\|X\|_F^{-1},
+\qquad
+L_K=\sum_{j\ge1}(2j+1)|d_{j,K}|.
+\]
+
+Then
+
+\[
+\boxed{
+\left\|J_K-\alpha^Kt_\Sigma I\right\|
+\le
+\frac{\lambda_+}{\lambda_-^{3/2}}u_D
+\left[
+\frac{\alpha^K}{D}
++
+L_K\sqrt{\frac{m+n+1}{D+2}}
+\right].
+}
+\tag{60}
+\]
+
+**Proof.** The derivative of \(X/\|X\|_F\) is
+
+\[
+q^{-1}(I-\theta\otimes\theta),\qquad \theta=X/q.
+\]
+
+For \(j\ge1\), differentiating the polynomial after normalization gives
+
+\[
+\|DF_j(X)\|
+\le(2j+1)\frac{\|X\|_{\mathrm{op}}^2}{q^3}.
+\]
+
+Under the Kronecker coupling,
+
+\[
+\|X\|_{\mathrm{op}}\le\sqrt{\lambda_+}\|Z\|_{\mathrm{op}},
+\qquad
+q\ge\sqrt{\lambda_-}\|Z\|_F.
+\]
+
+Gaussian radial independence and the fourth moment used in (55) imply
+
+\[
+\mathbb E\frac{\|Z\|_{\mathrm{op}}^2}{\|Z\|_F^3}
+\le
+u_D\sqrt{\frac{m+n+1}{D+2}}.
+\]
+
+Finally,
+
+\[
+J_0=t_\Sigma I-\mathbb E\frac{xx^\top}{q^3},
+\]
+
+and isotropic angular second moments give
+
+\[
+\left\|\mathbb E\frac{xx^\top}{q^3}\right\|
+\le
+\frac{\lambda_+}{\lambda_-^{3/2}}\frac{u_D}{D}.
+\]
+
+Combine these bounds. ∎
+
+Since \(t_\Sigma\ge u_D/\sqrt{\lambda_+}\), an explicit sufficient positivity condition is
+
+\[
+\boxed{
+\kappa(\Sigma)^{3/2}
+\left[
+\frac{\alpha^K}{D}
++
+L_K\sqrt{\frac{m+n+1}{D+2}}
+\right]
+<\alpha^K.
+}
+\tag{61}
+\]
+
+For fixed \(K\), bounded condition number, and \(m,n\to\infty\), this eventually holds.
+
+Also,
+
+\[
+t_\Sigma\sim(\operatorname{tr}\Sigma)^{-1/2}.
+\]
+
+For completeness, \(q^2/\operatorname{tr}\Sigma\to1\) in \(L^2\), since
+
+\[
+\frac{\operatorname{Var}(q^2)}{(\operatorname{tr}\Sigma)^2}
+\le\frac{2\kappa(\Sigma)^2}{D}.
+\]
+
+Uniform integrability of \(\sqrt{\operatorname{tr}\Sigma}/q\) follows from
+
+\[
+\mathbb E\frac{\operatorname{tr}\Sigma}{q^2}
+\le\frac{\kappa(\Sigma)D}{D-2}.
+\]
+
+Therefore
+
+\[
+\boxed{
+J_K=
+\frac{\alpha^K}{\sqrt{\operatorname{tr}\Sigma}}
+\bigl(I+o_{\mathrm{op}}(1)\bigr).
+}
+\tag{62}
+\]
+
+---
+
+# 8. Explicit negative Gaussian alignment for the finite quintic
+
+## 8.1 One step, condition number exactly \(10^4\)
+
+**Proved.** Define the Frobenius-orthonormal basis
+
+\[
+E_0=\frac1{\sqrt2}\begin{pmatrix}1&0\\0&1\end{pmatrix},
+\quad
+E_1=\frac1{\sqrt2}\begin{pmatrix}0&1\\-1&0\end{pmatrix},
+\]
+
+\[
+E_2=\frac1{\sqrt2}\begin{pmatrix}1&0\\0&-1\end{pmatrix},
+\quad
+E_3=\frac1{\sqrt2}\begin{pmatrix}0&1\\1&0\end{pmatrix}.
+\]
+
+Let
+
+\[
+\Xi=ZE_0+\frac1{100}(W_1E_1+W_2E_2+W_3E_3),
+\]
+
+with independent standard Gaussians. For \(F_1\) from (53),
+
+\[
+\boxed{\chi_{F_1}(E_2)<-\frac1{10}.}
+\tag{63}
+\]
+
+In entry order \((11,12,21,22)\), the covariance is
+
+\[
+\boxed{
+\Sigma=
+\begin{pmatrix}
+10001/20000&0&0&9999/20000\\
+0&1/10000&0&0\\
+0&0&1/10000&0\\
+9999/20000&0&0&10001/20000
+\end{pmatrix}.
+}
+\tag{64}
+\]
+
+Its eigenvalues are \(1,10^{-4},10^{-4},10^{-4}\). It is not Kronecker.
+
+### Proof
+
+For \(2\times2\) matrices, let \(QX=\operatorname{adj}(X)^\top\), \(q=\|X\|_F\), and \(d=\det(X/q)\). Cayley–Hamilton gives
+
+\[
+F_1(X)
+=
+\left(\frac{701}{1000}-\frac{4063}{2000}d^2\right)\frac Xq
++
+\frac{5487}{2000}d\,\frac{QX}{q}.
+\]
+
+The map \(Q\) acts by \(+1\) on \(E_0,E_1\) and \(-1\) on \(E_2,E_3\).
+
+Put \(\delta=1/100\),
+
+\[
+S^2=W_1^2+W_2^2+W_3^2,\qquad
+T_-=W_2^2+W_3^2,
+\]
+
+\[
+q^2=Z^2+\delta^2S^2,\qquad
+d=\frac12-\frac{\delta^2T_-}{q^2}.
+\]
+
+The \(E_2\)-component of \(F_1(\Xi)\) is
+
+\[
+\frac{\delta W_2}{q}H(d),
+\qquad
+H(d)=\frac{701}{1000}
+-\frac{5487}{2000}d
+-\frac{4063}{2000}d^2.
+\]
+
+The Gaussian score in direction \(E_2\) is \(W_2/\delta\), hence
+
+\[
+\chi_{F_1}(E_2)=\mathbb E\frac{W_2^2}{q}H(d).
+\]
+
+For \(-1/2\le d\le1/2\),
+
+\[
+H(1/2)=-\frac{9429}{8000},
+\]
+
+\[
+H(d)\le H(1/2)+\frac{191}{40}(1/2-d).
+\]
+
+Therefore
+
+\[
+\chi_{F_1}(E_2)
+\le-\frac{9429}{8000}A+\frac{191}{40}B,
+\]
+
+where
+
+\[
+A=\mathbb E\frac{W_2^2}{q},
+\qquad
+B=\delta^2\mathbb E\frac{W_2^2T_-}{q^3}.
+\]
+
+The required explicit bounds are
+
+\[
+A>\frac{11}{4},
+\qquad B<\frac{82}{125}.
+\]
+
+To prove the first, Jensen under the probability measure with density \(W_2^2\) gives
+
+\[
+A\ge\mathbb E_Z(Z^2+5\delta^2)^{-1/2}.
+\]
+
+With \(h=\sqrt5/100\) and \(\varphi(0)=(2\pi)^{-1/2}\),
+
+\[
+A\ge
+2\varphi(0)
+\left[\log(2/h)-\frac{\sqrt{1+h^2}}4\right].
+\]
+
+Use the elementary rational bounds
+
+\[
+2\varphi(0)>\frac7{10},\qquad
+\log(2/h)>\frac{17}{4},\qquad
+\sqrt{1+h^2}<\frac{101}{100}.
+\]
+
+They give \(A>11193/4000>11/4\). The logarithm bound follows from \(2/h>80\), \(e<11/4\), and \((11/4)^{17}<80^4\).
+
+For the second, integrate over \(Z\):
+
+\[
+\int_{\mathbb R}\frac{\varphi(z)}{(z^2+\delta^2S^2)^{3/2}}\,dz
+\le\frac{2\varphi(0)}{\delta^2S^2}.
+\]
+
+Gaussian spherical moments give
+
+\[
+\mathbb E\frac{W_2^2(W_2^2+W_3^2)}{S^2}=\frac45.
+\]
+
+Since \(2\varphi(0)<82/100\), this proves \(B<82/125\).
+
+Finally,
+
+\[
+\chi_{F_1}(E_2)
+<
+-\frac{9429}{8000}\frac{11}{4}
++\frac{191}{40}\frac{82}{125}
+=
+-\frac{17411}{160000}
+<-\frac1{10}.
+\]
+
+∎
+
+This is an actual negative-susceptibility mechanism: the covariance concentrates near scalar multiples of \(I\), and the quintic decreases the output in certain directions that split equal singular values.
+
+## 8.2 The practical five-step map also has a Gaussian counterexample
+
+**Proved.** At
+
+\[
+X_0=I/\sqrt2,\qquad M_0=\operatorname{diag}(1,-1)/\sqrt2,
+\]
+
+\[
+\langle DF_5(X_0)[M_0],M_0\rangle
+=f_5'(1/\sqrt2)<-1.
+\tag{65}
+\]
+
+This has a rational certificate. Set
+
+\[
+z_0=\frac12,\qquad
+z_{\ell+1}=z_\ell(\alpha+\beta z_\ell+\gamma z_\ell^2)^2.
+\]
+
+Then
+
+\[
+f_5'(1/\sqrt2)
+=\prod_{\ell=0}^4
+(\alpha+3\beta z_\ell+5\gamma z_\ell^2).
+\]
+
+Every endpoint in this table is an integer divided by \(10^6\):
+
+| \(\ell\) | Interval for \(z_\ell\) | Interval for derivative factor |
+|---|---:|---:|
+| 0 | \([500000,500000]/10^6\) | \([-1178625,-1178625]/10^6\) |
+| 1 | \([1224416,1224417]/10^6\) | \([1132784,1132837]/10^6\) |
+| 2 | \([507051,507074]/10^6\) | \([-1207847,-1207254]/10^6\) |
+| 3 | \([1211156,1211468]/10^6\) | \([990235,1002403]/10^6\) |
+| 4 | \([495691,500528]/10^6\) | \([-1229781,-1111522]/10^6\) |
+
+Each inclusion follows by rational interval addition and multiplication in the displayed recurrence. There are three negative factors, and the magnitude exceeds
+
+\[
+(11/10)^3(6/5)(99/100)>1.
+\]
+
+To make the Gaussian covariance fully explicit, define bounds for \(T^{\circ\ell}\) on the unit Frobenius ball:
+
+\[
+B_0=D_0=1,\qquad E_0=0,
+\]
+
+\[
+B_{\ell+1}=|\alpha|B_\ell+|\beta|B_\ell^3+|\gamma|B_\ell^5,
+\]
+
+\[
+L_\ell=|\alpha|+3|\beta|B_\ell^2+5|\gamma|B_\ell^4,
+\]
+
+\[
+D_{\ell+1}=L_\ell D_\ell,
+\]
+
+\[
+E_{\ell+1}
+=(6|\beta|B_\ell+20|\gamma|B_\ell^3)D_\ell^2+L_\ell E_\ell.
+\]
+
+Put \(H=E_5+6D_5\) and
+
+\[
+\delta=\frac1{\sqrt3}e^{-64H}.
+\]
+
+For \(W\sim N(0,I_{X_0^\perp})\) independent of \(Z\),
+
+\[
+\boxed{
+\Xi=ZX_0+\delta W
+\quad\Longrightarrow\quad
+\chi_{F_5}(M_0)<0.
+}
+\tag{66}
+\]
+
+Here is the estimate proving this construction. Product differentiation gives
+
+\[
+\sup_{\|X\|_F=1}\|D^2F_5(X)\|\le H.
+\]
+
+The normalization map has second-derivative norm at most \(6\) on that sphere. Homogeneity then bounds the Hessian along a segment between unit vectors in one hemisphere by \(2H\).
+
+Writing \(q^2=Z^2+\delta^2\|W\|^2\), oddness and homogeneity give
+
+\[
+\langle DF_5(\Xi)[M_0],M_0\rangle
+\le
+-\frac1q+
+\frac{4H\delta\|W\|}{Z^2+\delta^2\|W\|^2}.
+\]
+
+The second term has expectation below \(8H\), while Jensen and integration over \(\delta\sqrt3\le|Z|\le1\) give
+
+\[
+\mathbb Eq^{-1}
+\ge\frac14\log\frac1{\delta\sqrt3}
+=16H.
+\]
+
+Thus \(\chi_{F_5}(M_0)<-8H<0\). All constants are explicit, although deliberately conservative.
+
+## 8.3 Normalization matters separately from scalar monotonicity
+
+**Proved.** Even a globally monotone quintic can lose monotonicity after Frobenius normalization. Take
+
+\[
+p(t)=\frac{15}{8}t-\frac54t^3+\frac38t^5,
+\qquad p'(t)=\frac{15}{8}(1-t^2)^2\ge0.
+\]
+
+For
+
+\[
+X=\operatorname{diag}(3/5,4/5),\qquad
+M=\operatorname{diag}(2/5,19/20),
+\]
+
+one normalized step satisfies
+
+\[
+\boxed{
+\langle DF_1(X)[M],M\rangle=-\frac{429}{16000}<0.
+}
+\tag{67}
+\]
+
+Indeed, for diagonal \(X=\operatorname{diag}(t)\), \(\|t\|=1\), the diagonal derivative quadratic form is
+
+\[
+h^\top \operatorname{diag}(p'(t_i))(I-tt^\top)h.
+\]
+
+Substituting the stated rational values gives (67).
+
+Without data-dependent normalization, a nonnegative nondecreasing singular-value map \(f\) is the gradient of the convex function
+
+\[
+X\longmapsto\sum_i\int_0^{s_i(X)}f(t)\,dt.
+\]
+
+The normalization changes that geometry.
+
+The small epsilon added to the **norm denominator** in an implementation is also different from the spectral regularization in Section 6.1. It does not remove these counterexamples: for the one-step covariance (64),
+
+\[
+|\chi_\eta-\chi_0|\le 28\,\eta/\delta^2.
+\]
+
+Scaling the noise by \(L\) replaces a fixed denominator epsilon \(\varepsilon\) by \(\eta=\varepsilon/L\) and multiplies susceptibility by \(L^{-1}\). For example,
+
+\[
+L=1+28000\,\varepsilon/\delta^2
+\]
+
+preserves the negative sign.
+
+## 8.4 Exact scope of the finite-iteration answer
+
+**Proved.** One-sided Gaussian covariance retains positivity for every positive singular-value rescaling: the independent Haar basis on the isotropic side makes each score coefficient an expectation of positive terms.
+
+**Proved.** In \(2\times2\), one practical quintic step is positive for all Kronecker covariances. After diagonalizing the covariance factors, entries are independent. In the formula used above,
+
+\[
+\frac{701}{1000}-\frac{4063}{2000}d^2
+\ge\frac{1545}{8000}>0,
+\]
+
+and, for example,
+
+\[
+\mathbb E[X_{11}F_{11}(X)]
+=
+\mathbb E\left[
+\left(\frac{701}{1000}-\frac{4063}{2000}d^2\right)
+\frac{X_{11}^2}{q}
+\right]
++
+\frac{5487}{2000}
+\mathbb E\frac{X_{11}^2X_{22}^2}{q^3}>0.
+\]
+
+The omitted cross term vanishes under independent entry sign flips. The other entries follow identically.
+
+For five steps and arbitrary finite dimensions with arbitrary two-sided Kronecker conditioning, I have not supplied a complete positivity classification. The proved result there is the explicit sufficient condition (61). The exact-polar questions have no corresponding gap: **every positive definite Gaussian covariance is in \(\mathcal C\), and negative alignment is ruled out pointwise for every noise law whenever susceptibility exists.**

@@ -1,0 +1,1551 @@
+**Proved:** The order-one-target convergence question has a positive answer for this single-example, ordinary-\(\tanh\), Gaussian μP network. A direct finite-width argument gives
+\[
+\sup_{t\ge0}|f_t(n)-f_t^\infty|\xrightarrow{\mathbb P}0
+\]
+for every \(|y|\le1\) and every
+\[
+\boxed{0<\eta\le 2^{-360}.}
+\]
+It also proves quantitative exponential convergence of \(f_t^\infty\) to \(y\).
+
+The proof replaces the restart argument with a different estimate. It needs no bound on the moved backward vectors in empirical fourth norm. Its new ingredient is a discrete invariant:
+\[
+\boxed{\frac{\|a_t\|_n^2}{f_t^3}\ \text{is nonincreasing once }0<f_t\le y.}
+\]
+Here \(a=nW^3\), as in the previous answer.
+
+**Proved:** The initialization event used below has probability greater than \(0.999\) for \(n\ge2^{24}\). This removes the \(2^{158}\) initialization barrier, although the sufficient width remains large and the learning-rate bound is extremely conservative. The probability statement certifies the contraction event; it does not by itself give a numerical finite-versus-infinite-width error bound at that width.
+
+**Proved:** An exponentially growing prefix constant does **not** give \(n^{-1/2+\varepsilon}\) for every \(\varepsilon>0\) through prefix–tail balancing. It gives a weaker exponent, calculated below.
+
+**Proved:** Adam admits a local all-time theorem after replacing residual contraction by contraction of an explicit quantity involving the residual and momentum history. I prove that theorem below, including the required normalization of Adam. I do not extend the order-one-target theorem to Adam.
+
+All mathematical statements below are **proved**, with conditional hypotheses stated where needed. No numerical evidence is used.
+
+---
+
+# 1. Order-one targets: theorem
+
+## **Proved: all-time convergence with an explicit learning rate**
+
+Use
+\[
+u=h^1,\qquad A=W^2,\qquad a=nW^3,
+\]
+and
+\[
+x=\tanh u,\qquad v=Ax,\qquad z=\tanh v,\qquad
+f=\langle a,z\rangle_n,
+\]
+where
+\[
+\langle p,q\rangle_n=\frac1n p^\top q,\qquad
+\|p\|_n^2=\langle p,p\rangle_n.
+\]
+
+Define
+\[
+\begin{aligned}
+b_*&=2^{-10},&
+\alpha_*&=2^{-12},&
+S_*&=2^{-5},&
+\gamma&=\frac{15}{16},\\
+k_*&=2^{-37},&
+\eta_*&=2^{-360}.
+\end{aligned}
+\tag{1.1}
+\]
+
+Consider the initialization event
+\[
+\mathcal E_n=
+\left\{
+\begin{array}{l}
+\|A_0\|_{\mathrm{op}}\le5/2,\\
+\|a_0\|_n\le5/4,\\
+\|z_0\|_n^2\ge4/25,\\
+n^{-1}\sum_i e^{a_{0i}^2/8}\le2,\\
+|f_0|\le b_*
+\end{array}
+\right\}.
+\tag{1.2}
+\]
+Its failure probability satisfies
+\[
+\boxed{
+\begin{aligned}
+\mathbb P(\mathcal E_n^c)\le p_n:={}&
+e^{-n/8}+e^{-n/20}
++e^{-n/15488}+e^{-2n/600625}\\
+&+\frac{25}{96n}
++2e^{-n2^{-21}}.
+\end{aligned}
+}
+\tag{1.3}
+\]
+
+For every \(|y|\le1\) and \(0<\eta\le\eta_*\), on this event,
+\[
+\boxed{
+|f_t-y|
+\le |f_0-y|\,(1-\eta\gamma k_*)^t
+\qquad(t\ge0).
+}
+\tag{1.4}
+\]
+Moreover, simultaneously for all \(t\),
+\[
+\boxed{
+\begin{aligned}
+\|a_t\|_n&\le2^{19},\\
+\|A_t\|_{\mathrm{op}}&\le2^{59},\\
+\|z_t\|_n^2&\ge2^{-37},\\
+K_t=\|\nabla_{\mathcal H_n}f_t\|_{\mathcal H_n}^2&\ge2^{-37}.
+\end{aligned}
+}
+\tag{1.5}
+\]
+
+Consequently, the deterministic fixed-time limit satisfies
+\[
+\boxed{
+|f_t^\infty-y|
+\le |y|\,(1-\eta\gamma2^{-37})^t,
+}
+\tag{1.6}
+\]
+and
+\[
+\boxed{
+\sup_{t\ge0}|f_t(n)-f_t^\infty|
+\xrightarrow{\mathbb P}0.
+}
+\tag{1.7}
+\]
+
+The remainder of this section proves the theorem.
+
+---
+
+## 1.1. **Proved: an executed-step estimate using only a readout tail**
+
+Let
+\[
+D(s)=\operatorname{sech}^2s,
+\qquad
+p=a\odot D(v),\qquad
+b=A^\top p,\qquad
+c=D(u)\odot b.
+\]
+Write the signed scalar step as
+\[
+s=\eta(y-f).
+\]
+The exact updates are
+\[
+u^+=u+sc,\qquad
+A^+=A+s\frac{px^\top}{n},\qquad
+a^+=a+sz.
+\tag{1.8}
+\]
+
+Suppose the current state satisfies
+\[
+\|A\|_{\mathrm{op}}\le B,\qquad
+\|a\|_n\le\mathcal A,\qquad
+q:=\|z\|_n^2\ge k>0,
+\tag{1.9}
+\]
+and
+\[
+\|a\,1_{\{|a|>L\}}\|_n\le\tau.
+\tag{1.10}
+\]
+Let
+\[
+C\ge\mathcal A(B^2+1).
+\]
+If
+\[
+|s|B^2\mathcal A\le\sqrt{k},
+\tag{1.11}
+\]
+then, for \(s\ne0\), the executed secant coefficient
+\[
+I=\frac{f^+-f}{s}
+\]
+obeys
+\[
+\boxed{
+q-|s|(C+LC^2)-2C\tau
+\le I\le \mathcal AC+1.
+}
+\tag{1.12}
+\]
+
+### Proof
+
+Put \(\Delta x=x^+-x\), \(\Delta v=v^+-v\). Monotonicity of \(\tanh\), together with \(D(u_i)\ge0\), gives
+\[
+\frac{\langle b,\Delta x\rangle_n}{s}\ge0.
+\tag{1.13}
+\]
+This holds for either sign of \(s\).
+
+The exact second-layer preactivation change is
+\[
+\Delta v=A\Delta x+s p\langle x,x^+\rangle_n.
+\tag{1.14}
+\]
+Since \(\tanh\) is 1-Lipschitz,
+\[
+\|\Delta x\|_n\le |s|B\mathcal A,
+\qquad
+\boxed{\|\Delta v\|_n\le |s|C.}
+\tag{1.15}
+\]
+
+Write \(q_1=\|x\|_n^2\). Since \(\tanh(0)=0\),
+\[
+q\le\|v\|_n^2\le B^2q_1.
+\]
+Therefore \(q_1\ge k/B^2\), and
+\[
+\begin{aligned}
+\langle x,x^+\rangle_n
+&\ge q_1-\|x\|_n\|\Delta x\|_n\\
+&\ge q_1-|s|B\mathcal A\sqrt{q_1}
+\ge0
+\end{aligned}
+\]
+by (1.11). Hence
+\[
+\frac{\langle p,\Delta v\rangle_n}{s}
+=
+\frac{\langle b,\Delta x\rangle_n}{s}
++\|p\|_n^2\langle x,x^+\rangle_n
+\ge0.
+\tag{1.16}
+\]
+
+Taylor expansion of the outer tanh gives
+\[
+z^+-z=D(v)\Delta v+R,
+\]
+with
+\[
+|R_i|\le\min\{|\Delta v_i|^2,\,2|\Delta v_i|\}.
+\]
+Splitting at \(|a_i|=L\),
+\[
+\begin{aligned}
+|\langle a,R\rangle_n|
+&\le L\|\Delta v\|_n^2
++2\|a1_{\{|a|>L\}}\|_n\|\Delta v\|_n\\
+&\le Ls^2C^2+2\tau|s|C.
+\end{aligned}
+\tag{1.17}
+\]
+
+Finally,
+\[
+f^+-f
+=
+\langle a,z^+-z\rangle_n+s\langle z,z^+\rangle_n,
+\]
+and
+\[
+\langle z,z^+\rangle_n\ge q-|s|C.
+\]
+Divide by \(s\), use (1.16), and bound the remainder in absolute value. This gives the lower bound in (1.12). The upper bound follows from
+\[
+|f^+-f|
+\le
+\mathcal A\|\Delta v\|_n+|s|
+\le |s|(\mathcal AC+1).
+\qquad\square
+\]
+
+This estimate replaces the moved-backward-vector fourth-moment hypothesis.
+
+---
+
+## 1.2. **Proved: a uniform readout-tail estimate**
+
+Define the accumulated absolute scalar step
+\[
+S_t=\sum_{j<t}|s_j|.
+\tag{1.18}
+\]
+Since \(|z_{ji}|\le1\),
+\[
+|a_{ti}-a_{0i}|\le S_t.
+\tag{1.19}
+\]
+
+Suppose
+\[
+n^{-1}\sum_i e^{a_{0i}^2/8}\le2,
+\qquad S_t\le\overline S.
+\]
+For \(L_0\ge\overline S\), put \(L=\overline S+L_0\). Then
+\[
+\boxed{
+\|a_t1_{\{|a_t|>L\}}\|_n^2
+\le128e^{-L_0^2/16}.
+}
+\tag{1.20}
+\]
+
+Indeed, \(|a_t|>L\) implies \(|a_0|>L_0\), and then
+\[
+|a_t|^2\le4a_0^2.
+\]
+For \(|x|>L_0\),
+\[
+4x^2
+\le64e^{-L_0^2/16}e^{x^2/8},
+\]
+because \(x^2e^{-x^2/16}\le16\). Average and use the exponential-moment event.
+
+Thus an extremely small tail bound can be obtained by increasing a deterministic truncation threshold. It does not require an extremely unlikely initialization event.
+
+---
+
+## 1.3. **Proved: the discrete cubic invariant**
+
+Assume
+\[
+s\ge0,\qquad 0<f\le f^+\le y,
+\qquad I\ge\frac23q.
+\]
+Let \(Q=\|a\|_n^2\). Then
+\[
+Q^+=Q+2sf+s^2q,
+\qquad f^+=f+sI,
+\]
+and
+\[
+f^2\le Qq.
+\]
+Consequently,
+\[
+\boxed{
+\frac{Q^+}{(f^+)^3}\le\frac Q{f^3}.
+}
+\tag{1.21}
+\]
+
+To prove this, expand
+\[
+Q\left(1+\frac{sI}{f}\right)^3.
+\]
+Its linear term is at least
+\[
+3Q\frac{sI}{f}\ge2Q\frac{sq}{f}\ge2sf,
+\]
+and its quadratic term is at least
+\[
+3Q\frac{s^2I^2}{f^2}
+\ge\frac43Q\frac{s^2q^2}{f^2}
+\ge\frac43s^2q\ge s^2q.
+\]
+The cubic term is nonnegative. Thus the expansion is at least \(Q^+\), proving (1.21).
+
+---
+
+## 1.4. **Proved: choosing constants that close the global induction**
+
+Use the following global bounds:
+\[
+\boxed{
+\mathcal A=2^{19},\quad
+\overline S=2^{39},\quad
+B=2^{59},\quad
+C=2^{138},\quad
+L=2^{40},\quad
+\tau=2^{-181}.
+}
+\tag{1.22}
+\]
+They satisfy
+\[
+C\ge\mathcal A(B^2+1).
+\]
+
+Whenever the induction hypotheses give \(q\ge k_*=2^{-37}\), \(S_t\le\overline S\), and the norm bounds in (1.22), the readout-tail estimate with \(L_0=2^{39}\) gives
+\[
+\|a_t1_{\{|a_t|>L\}}\|_n^2
+\le2^7e^{-2^{74}}
+\le2^{-362}=\tau^2.
+\tag{1.23}
+\]
+
+The no-overshoot property will keep \(f_t\) between \(f_0\) and \(y\). In particular, \(|y-f_t|<2\). For \(\eta\le2^{-360}\),
+\[
+|s_t|\le2^{-359}.
+\]
+Therefore
+\[
+|s_t|B^2\mathcal A\le2^{-222}<\sqrt{k_*},
+\tag{1.24}
+\]
+and
+\[
+|s_t|(C+LC^2)<2^{-42}=\frac{k_*}{32},
+\qquad
+2C\tau=2^{-42}=\frac{k_*}{32}.
+\tag{1.25}
+\]
+Equation (1.12) consequently gives
+\[
+\boxed{
+I_t\ge q_t-\frac{k_*}{16}\ge\frac{15}{16}q_t=\gamma q_t.
+}
+\tag{1.26}
+\]
+Also
+\[
+\eta I_t\le\eta(\mathcal AC+1)<1.
+\]
+Hence
+\[
+r_{t+1}=r_t(1-\eta I_t),
+\tag{1.27}
+\]
+with no sign change or overshoot.
+
+It remains to prove that the hypotheses used in these estimates propagate. There are two phases.
+
+### Initial phase: control by accumulated step
+
+For \(S_t\le S_*=1/32\), the updates directly imply
+\[
+\|a_t\|_n\le\frac{41}{32},
+\qquad
+\|A_t\|_{\mathrm{op}}\le\frac{41}{16}.
+\]
+The coefficient in (1.15) is then bounded by
+\[
+\frac{41}{32}
+\left[\left(\frac{41}{16}\right)^2+1\right]
+=
+\frac{79417}{8192}<10.
+\]
+Thus
+\[
+\|z_t-z_0\|_n\le10S_t,
+\]
+and
+\[
+q_t\ge q_*(S_t):=\left(\frac25-10S_t\right)^2.
+\tag{1.28}
+\]
+In particular,
+\[
+q_*(S_*)=\frac{49}{6400}>\frac1{256}>k_*.
+\]
+
+Define
+\[
+H(S)
+=
+\gamma\int_0^S q_*(v)\,dv
+=
+\frac{15}{16}
+\left[
+\frac4{25}S-4S^2+\frac{100}{3}S^3
+\right].
+\tag{1.29}
+\]
+The exact values we need are
+\[
+\boxed{
+H(S_*)=\frac{1297}{655360}>
+\frac{1280}{655360}=2b_*,
+}
+\tag{1.30}
+\]
+and
+\[
+\boxed{
+H(S_*/2)=\frac{8113}{5242880}>
+\frac{6400}{5242880}=\frac54b_*.
+}
+\tag{1.31}
+\]
+
+The function \(q_*(S)\) decreases on \(0\le S\le1/25\). Consequently, as long as the previous states are in the initial phase, the left Riemann sum gives
+\[
+|f_t-f_0|
+=
+\sum_{j<t}|s_j|I_j
+\ge
+\sum_{j<t}|s_j|\gamma q_*(S_j)
+\ge H(S_t).
+\tag{1.32}
+\]
+The equality uses the constant residual sign from (1.27).
+
+This estimate also handles a proposed first crossing of \(S_*\): that step ends at
+\[
+S_{t+1}\le S_*+S_*/8=\frac9{256}<\frac1{25},
+\]
+so the same decreasing-function comparison remains valid. No estimate at the unproved endpoint is being assumed.
+
+### Small targets stay in the initial phase
+
+By symmetry under \((a,y,f)\mapsto(-a,-y,-f)\), it suffices to treat \(y\ge0\).
+
+If \(0\le y\le b_*\), then
+\[
+|y-f_0|\le2b_*.
+\]
+No overshoot gives \(|f_t-f_0|\le2b_*\). A first crossing of \(S_*\) would contradict (1.30)–(1.32). Thus this case stays in the initial phase forever.
+
+### Larger targets reach a positive anchor
+
+Suppose \(y>b_*\). If \(f_0\ge\alpha_*=b_*/4\), use time zero as the anchor.
+
+Otherwise, until the first time \(f_t\ge\alpha_*\),
+\[
+f_t<\alpha_*<y,\qquad s_t>0,
+\]
+and
+\[
+f_t-f_0<\alpha_*+b_*=\frac54b_*.
+\]
+Equations (1.31)–(1.32) imply
+\[
+S_t<S_*/2.
+\]
+The anchor-crossing step therefore ends with \(S_t\le5S_*/8\).
+
+The anchor is reached in finite time. Before reaching it,
+\[
+y-f_t\ge b_*-\alpha_*=3\alpha_*,
+\qquad q_t\ge1/256.
+\]
+Thus
+\[
+f_{t+1}-f_t
+\ge 3\eta\alpha_*\gamma/256.
+\]
+Since the initial gap to \(\alpha_*\) is at most \(5\alpha_*\), one explicit bound is
+\[
+\boxed{
+t_{\mathrm{anchor}}
+\le\left\lceil\frac{512}{\eta}\right\rceil.
+}
+\tag{1.33}
+\]
+
+At the anchor,
+\[
+\alpha_*\le f\le y,\qquad
+Q=\|a\|_n^2<2.
+\]
+
+### After the anchor: the invariant closes the proof
+
+Since \(\gamma>2/3\), (1.21) applies. As \(f_t\le y\le1\),
+\[
+Q_t
+\le2\left(\frac{f_t}{\alpha_*}\right)^3
+\le2\alpha_*^{-3}=2^{37}<\mathcal A^2.
+\tag{1.34}
+\]
+Also,
+\[
+q_t\ge\frac{f_t^2}{Q_t}
+\ge\frac{\alpha_*^3}{2f_t}
+\ge\frac{\alpha_*^3}{2}=2^{-37}=k_*.
+\tag{1.35}
+\]
+
+Because \(f_{t+1}-f_t=s_tI_t\ge\gamma k_*s_t\),
+\[
+\sum_{t\ge t_{\mathrm{anchor}}}s_t
+\le\frac1{\gamma k_*}<\frac2{k_*}.
+\]
+Therefore
+\[
+S_t\le S_*+2/k_*<2^{39}=\overline S.
+\]
+Finally,
+\[
+\|A_t\|_{\mathrm{op}}
+\le\|A_0\|_{\mathrm{op}}+\mathcal AS_t
+\le\frac52+2^{58}<2^{59}=B.
+\]
+
+Thus all the hypotheses used to prove the next-step bounds propagate. This proves
+\[
+|r_{t+1}|
+\le(1-\eta\gamma k_*)|r_t|
+\]
+for all \(t\), completing the deterministic part of the theorem.
+
+---
+
+## 1.5. **Proved: the initialization probability**
+
+Here are the probability estimates in (1.3).
+
+### Gaussian matrix norm
+
+For \(A_0=G/\sqrt n\), with \(G\) an iid standard Gaussian matrix,
+\[
+\mathbb E\|A_0\|_{\mathrm{op}}\le2.
+\]
+One proof compares the Gaussian processes \(u^\top Gv\) and \(g^\top u+h^\top v\): the latter has larger increment variances because
+\[
+2(1-\langle u,u'\rangle)(1-\langle v,v'\rangle)\ge0.
+\]
+Gaussian comparison then bounds the expected supremum by
+\[
+\mathbb E\|g\|+\mathbb E\|h\|\le2\sqrt n.
+\]
+Gaussian concentration for the \(1/\sqrt n\)-Lipschitz map \(G\mapsto\|G/\sqrt n\|_{\mathrm{op}}\) gives
+\[
+\mathbb P(\|A_0\|_{\mathrm{op}}>5/2)\le e^{-n/8}.
+\tag{1.36}
+\]
+This is the standard comparison-plus-concentration argument for Gaussian matrix norms. [anthonyhongxiao.github.io](https://anthonyhongxiao.github.io/pdfs/HDP-book.pdf?utm_source=chatgpt.com)
+
+### Readout norm
+
+The chi-square Chernoff bound gives
+\[
+\mathbb P(\|a_0\|_n>5/4)
+\le
+\exp\left[
+-\frac n2\left(\frac{25}{16}-1-\log\frac{25}{16}\right)
+\right]
+\le e^{-n/20}.
+\tag{1.37}
+\]
+For the last inequality, use \(\log(5/4)\le9/40\).
+
+### Feature norms
+
+The elementary inequality \(|\sinh x|\ge|x|\) implies
+\[
+\tanh^2x\ge\frac{x^2}{1+x^2}.
+\]
+Two Cauchy–Schwarz applications, for \(X=\sqrt qZ\), give
+\[
+\mathbb E\tanh^2X
+\ge\frac{(\mathbb E|X|)^2}{\mathbb E(1+X^2)}
+=\frac{2q}{\pi(1+q)}
+\tag{1.38}
+\]
+and
+\[
+\mathbb E\tanh^2X
+\ge\frac{(\mathbb EX^2)^2}{\mathbb E[X^2+X^4]}
+=\frac q{1+3q}.
+\tag{1.39}
+\]
+
+At \(q=1\), (1.38) gives
+\[
+\mathbb E\tanh^2Z\ge1/\pi\ge7/22.
+\]
+Since \(7/22-5/16=1/176\), Hoeffding yields
+\[
+\mathbb P(\|x_0\|_n^2<5/16)\le e^{-n/15488}.
+\tag{1.40}
+\]
+Conditionally on \(u_0\), the \(v_{0i}\) are independent Gaussians of variance \(\|x_0\|_n^2\). On the preceding good event, (1.39) gives
+\[
+\mathbb E[\tanh^2v_{0i}\mid u_0]\ge5/31.
+\]
+Since \(5/31-4/25=1/775\), conditional Hoeffding supplies
+\[
+\mathbb P(\|z_0\|_n^2<4/25)
+\le e^{-n/15488}+e^{-2n/600625}.
+\tag{1.41}
+\]
+
+### Exponential moment and initial output
+
+For \(X=e^{Z^2/8}\),
+\[
+\mathbb EX=2/\sqrt3\le6/5,
+\qquad
+\operatorname{Var}X=\sqrt2-4/3\le1/6.
+\]
+Chebyshev gives
+\[
+\mathbb P\!\left(n^{-1}\sum_i e^{a_{0i}^2/8}>2\right)
+\le\frac{25}{96n}.
+\tag{1.42}
+\]
+Conditionally on \(u_0,A_0\),
+\[
+f_0\sim N(0,\|z_0\|_n^2/n),\qquad \|z_0\|_n^2\le1,
+\]
+so
+\[
+\mathbb P(|f_0|>2^{-10})
+\le2e^{-n2^{-21}}.
+\tag{1.43}
+\]
+A union bound proves (1.3).
+
+For every \(n\ge2^{24}\), the right side of (1.3) is less than \(1/1000\). This can be checked without numerical approximation: \(e^2>7\), hence \(e^8>2401\), while each of the first four exponential terms is at most \(e^{-16}\). Thus
+\[
+p_n
+\le \frac2{2401}+\frac4{2401^2}
++\frac{25}{96\cdot2^{24}}
+<\frac1{1000}.
+\]
+
+---
+
+## 1.6. **Proved: passage to the infinite-width limit**
+
+Put
+\[
+q_\eta=1-\eta\gamma k_*.
+\]
+For each fixed \(t\), the finite-width bound and \(f_0(n)\to0\) imply
+\[
+|f_t^\infty-y|\le|y|q_\eta^t.
+\]
+On \(\mathcal E_n\),
+\[
+|f_t(n)-f_t^\infty|
+\le(2+b_*)q_\eta^t.
+\tag{1.44}
+\]
+For any fixed \(m\),
+\[
+\begin{aligned}
+\mathbb P\!\left(
+\sup_{t\ge0}|f_t(n)-f_t^\infty|>\varepsilon
+\right)
+\le{}&
+p_n\\
+&+\sum_{t=0}^{m}
+\mathbb P\!\left(
+|f_t(n)-f_t^\infty|>\varepsilon
+\right)
+\end{aligned}
+\]
+provided \((2+b_*)q_\eta^m\le\varepsilon\). Choose such an \(m\) independently of \(n\), and apply fixed-time convergence.
+
+This proves the requested convergence of the limit trajectory and the all-time width limit. The argument supplies all-time operator-norm and kernel lower bounds directly; it does not require discharging a moved-backward-vector \(L^4\) restart condition.
+
+**Proved—quantitative scope:** the price of this proof is the very small \(\eta_*=2^{-360}\), and its correspondingly slow certified convergence rate. It establishes the mathematical order-one-target result, not a useful lower bound on practical training speed.
+
+---
+
+# 2. The all-time \(n^{-1/2+\varepsilon}\) rate
+
+## **Proved: exponential prefix growth loses a fixed power**
+
+Let
+\[
+e_{n,t}=|f_t(n)-f_t^\infty|.
+\]
+Suppose a simultaneous prefix estimate has actually been proved for growing \(m\):
+\[
+\max_{t\le m}e_{n,t}
+\le A Z_n n^{-1/2}e^{am},
+\qquad Z_n=O_{\mathbb P}(1),
+\tag{2.1}
+\]
+and an all-time tail estimate holds with probability tending to one:
+\[
+e_{n,t}\le B e^{-\rho t}.
+\tag{2.2}
+\]
+Here \(a,\rho>0\).
+
+Then
+\[
+\boxed{
+\sup_{t\ge0}e_{n,t}
+=
+O_{\mathbb P}\!\left(
+n^{-\rho/[2(a+\rho)]}
+\right).
+}
+\tag{2.3}
+\]
+
+### Proof
+
+Take
+\[
+m_n=\left\lfloor\frac{\log n}{2(a+\rho)}\right\rfloor.
+\]
+The prefix is at most
+\[
+A Z_n n^{-1/2}e^{am_n}
+\le A Z_n n^{-\rho/[2(a+\rho)]}.
+\]
+The tail is at most
+\[
+B e^{-\rho m_n}
+\le Be^\rho n^{-\rho/[2(a+\rho)]}.
+\]
+Taking the maximum proves the assertion.
+
+For the new theorem,
+\[
+\rho=-\log(1-\eta\gamma2^{-37}).
+\]
+
+## **Proved: the exact condition for a prescribed \(\varepsilon\)**
+
+With \(m\sim c\log n\), obtaining a bound of order \(n^{-1/2+\varepsilon}\) requires
+\[
+ac<\varepsilon
+\]
+for the prefix and
+\[
+\rho c>\frac12-\varepsilon
+\]
+for the tail. Such a \(c\) exists precisely when
+\[
+\boxed{
+\varepsilon>\frac{a}{2(a+\rho)}.
+}
+\tag{2.4}
+\]
+
+Thus one fixed positive exponential growth rate \(a\) is insufficient for every \(\varepsilon>0\).
+
+The loss in (2.3) is sharp as an implication of these two estimates alone. The deterministic array
+\[
+e_{n,t}=\min\{n^{-1/2}e^{at},e^{-\rho t}\}
+\]
+satisfies both bounds and has
+\[
+e^{-a}n^{-\rho/[2(a+\rho)]}
+\le\sup_t e_{n,t}
+\le n^{-\rho/[2(a+\rho)]}.
+\]
+This is a counterexample to the proposed inference, not a neural-network counterexample to the actual near-\(n^{-1/2}\) rate.
+
+## **Proved, conditional: polynomial prefix growth would suffice**
+
+If instead
+\[
+\max_{t\le m}e_{n,t}
+\le A Z_n n^{-1/2}(1+m)^p,
+\]
+take
+\[
+m_n=\left\lceil\frac{\log n}{2\rho}\right\rceil.
+\]
+Then
+\[
+\boxed{
+\sup_t e_{n,t}
+=
+O_{\mathbb P}\!\left(n^{-1/2}(\log n)^p\right).
+}
+\tag{2.5}
+\]
+Consequently, for every fixed \(\varepsilon>0\),
+\[
+\mathbb P\!\left(
+\sup_t e_{n,t}>n^{-1/2+\varepsilon}
+\right)\to0.
+\]
+
+More generally, simultaneous prefix estimates with arbitrarily small exponential growth rate \(a>0\) suffice.
+
+**Scope:** neither the fixed-time Tensor Programs theorem nor the global residual proof above supplies this improved time dependence. I have not proved the requested near-\(n^{-1/2}\) all-time rate for nonzero targets.
+
+---
+
+## 2.1. **Proved, conditional: a comparison lemma that avoids strict state contraction**
+
+There is a more promising mechanism than prefix–tail balancing.
+
+Let two trajectories of the same scalar-output function \(F\) satisfy
+\[
+\theta_{t+1}=\theta_t-\eta r_t\nabla F(\theta_t),
+\qquad
+\psi_{t+1}=\psi_t-\eta s_t\nabla F(\psi_t),
+\]
+where
+\[
+|r_t|,|s_t|\le Rq^t,\qquad 0<q<1.
+\]
+Suppose, on the segments connecting their states,
+\[
+\|\nabla F\|\le B,\qquad
+\|\nabla^2F\|_{\mathrm{op}}\le H,\qquad
+\eta B^2\le1.
+\]
+Then, writing \(E_t=\|\theta_t-\psi_t\|\),
+\[
+\boxed{
+E_{t+1}^2
+\le
+\left[
+1+\eta H(|r_t|+|s_t|)
++2\eta^2H^2s_t^2
+\right]E_t^2.
+}
+\tag{2.6}
+\]
+
+### Proof
+
+Put \(d=\theta_t-\psi_t\), \(g=\nabla F(\theta_t)\), \(h=\nabla F(\psi_t)\), and \(\Delta r=r_t-s_t\). Taylor expansion at both endpoints gives
+\[
+\langle d,g\rangle=\Delta r+\epsilon_g,\qquad
+\langle d,h\rangle=\Delta r+\epsilon_h,
+\]
+with
+\[
+|\epsilon_g|,|\epsilon_h|\le H\|d\|^2/2.
+\]
+Hence
+\[
+\langle d,r_tg-s_th\rangle
+\ge
+(\Delta r)^2-\frac H2(|r_t|+|s_t|)\|d\|^2.
+\]
+Also,
+\[
+\|r_tg-s_th\|^2
+\le2B^2(\Delta r)^2+2H^2s_t^2\|d\|^2.
+\]
+Expanding the next squared distance leaves the additional term
+\[
+-2\eta(1-\eta B^2)(\Delta r)^2\le0,
+\]
+which proves (2.6).
+
+Thus the possible amplification is weighted by the summable residual, rather than accumulating a fixed factor at every step.
+
+For example, if \(q=1-\eta k\), direct summation gives
+\[
+\sup_tE_t
+\le
+E_0
+\exp\left[
+\frac{HR}{k}
++\frac{\eta H^2R^2}{k(2-\eta k)}
+\right].
+\tag{2.7}
+\]
+A persistent gradient-comparison error \(\delta\), multiplied by the residual in the update, changes the right side to
+\[
+\exp\left[
+\frac{HR}{k}
++\frac{\eta H^2R^2}{k(2-\eta k)}
+\right]
+\left(E_0+\frac{R\delta}{k}\right).
+\tag{2.8}
+\]
+
+**Scope:** applying this to finite versus infinite width requires a common-space coupling and a quantitative gradient-comparison bound. Those are not provided by the output-convergence proof above.
+
+---
+
+# 3. Adam: normalization and the contracted quantity
+
+## **Proved: fixed raw \(\varepsilon\) changes the width limit**
+
+Adam needs a normalization specification.
+
+Let \(e=\xi/\sqrt d\), so \(\|e\|_2=1\), and use the complete coordinates
+\[
+U=\sqrt n\,w^1,\qquad V=nw^2,\qquad a=\sqrt n\,w^3.
+\]
+The network has
+\[
+u=Ue,\qquad A=V/n.
+\]
+Use the weighted coordinate norm
+\[
+\|\Delta\theta\|_{\mathcal H_n}^2
+=
+\frac{\|\Delta U\|_F^2}{n}
++\frac{\|\Delta V\|_F^2}{n^2}
++\frac{\|\Delta a\|_2^2}{n}.
+\tag{3.1}
+\]
+The output gradient is
+\[
+G=(ce^\top,\;px^\top,\;z).
+\tag{3.2}
+\]
+
+The complete input coordinates matter because coordinatewise Adam is not invariant under rotations of the input parameters.
+
+Let
+\[
+\sigma_1=\sqrt n,\qquad \sigma_2=n,\qquad \sigma_3=\sqrt n.
+\]
+The original raw gradients are
+\[
+g_{\mathrm{raw}}^\ell=\frac{rG^\ell}{\sigma_\ell}.
+\]
+
+Two interpretations follow.
+
+| Raw hyperparameters | Exact normalized-coordinate update |
+|---|---|
+| \(\eta^\ell_{\rm raw}=\eta/\sigma_\ell,\ \varepsilon^\ell_{\rm raw}=\varepsilon/\sigma_\ell\) | \(\displaystyle \theta^+=\theta-\eta\frac{\widehat M}{\varepsilon+\sqrt{\widehat V}}\) |
+| Same raw \(\eta,\varepsilon\) in every original parameter block | \(\displaystyle \theta^+=\theta-\eta\frac{\widehat M}{\varepsilon+\sigma_\ell^{-1}\sqrt{\widehat V}}\) |
+
+Here \(\widehat M,\widehat V\) are the bias-corrected moment estimates of the normalized loss gradient \(rG\).
+
+In the second interpretation, at fixed training time the width limit is
+\[
+\theta^+=\theta-\frac{\eta}{\varepsilon}\widehat M.
+\]
+Thus it becomes bias-corrected momentum SGD; \(\beta_2\) disappears from the limiting update. The importance of scaling \(\varepsilon\) together with the gradients is explicitly discussed in TP IVb. [arxiv.org](https://arxiv.org/pdf/2308.01814?utm_source=chatgpt.com)
+
+The theorem below covers both interpretations.
+
+---
+
+## 3.1. **Proved: local all-time theorem for bias-corrected Adam**
+
+Consider a finite weighted coordinate Hilbert space and a scalar function \(F\), with \(G=\nabla F\). Suppose throughout a radius-one ball about \(\theta_0\),
+\[
+\|G(\theta)\|_2\le B_g,\qquad
+\|G(\theta)-G_0\|_2
+\le N_g\|\theta-\theta_0\|_2^{1/2},
+\tag{3.3}
+\]
+and initially
+\[
+\|G_0\|_2^2\ge k_0>0,\qquad
+\|G_0\|_4\le H_g.
+\tag{3.4}
+\]
+The weighted \(L^2\) and \(L^4\) norms use the same coordinate weights.
+
+Fix
+\[
+\beta_1,\beta_2\in[0,1),\qquad \varepsilon>0,
+\qquad \zeta=1-\beta_1.
+\]
+Set
+\[
+R_A=
+\min\left\{
+1,\left(\frac{k_0\zeta}{128B_gN_g}\right)^2
+\right\},
+\tag{3.5}
+\]
+\[
+\delta_A=
+\frac{\varepsilon}{B_g}
+\left(\frac{k_0\zeta}{64B_gH_g}\right)^2,
+\tag{3.6}
+\]
+and
+\[
+d_A=
+\min\left\{
+\frac{\delta_A}{2},
+\frac{R_Ak_0\zeta}{12B_g}
+\right\}.
+\tag{3.7}
+\]
+
+Assume zero initial moments,
+\[
+\boxed{
+0<\eta\le\frac{\varepsilon\zeta}{4B_g^2},
+\qquad |r_0|\le d_A.
+}
+\tag{3.8}
+\]
+
+Run bias-corrected Adam with coordinatewise denominator
+\[
+\varepsilon+c_j\sqrt{\widehat V_{t+1,j}},
+\qquad 0\le c_j\le1.
+\]
+Then
+\[
+\boxed{
+|r_t|
+\le\frac32|r_0|
+\left(1-\frac{\eta k_0}{4\varepsilon}\right)^t,
+}
+\tag{3.9}
+\]
+and
+\[
+\boxed{
+\sum_{t=0}^\infty
+\|\theta_{t+1}-\theta_t\|_2
+\le\frac{6B_g|r_0|}{k_0\zeta}
+\le R_A/2.
+}
+\tag{3.10}
+\]
+
+The theorem is uniform in \(\beta_2\). It also holds for the denominator
+\[
+\sqrt{\varepsilon^2+c_j^2\widehat V_{t+1,j}}.
+\]
+
+### Proof: scalar momentum histories
+
+Put \(b=\beta_1\). Define
+\[
+h_{t+1}=bh_t+(1-b)r_t,\qquad h_0=0,
+\]
+\[
+z_{t+1}=bz_t+(1-b)|r_t|,\qquad z_0=0.
+\]
+Let \(\widehat h_t,\widehat z_t\) be their bias-corrected versions, with both defined as zero at \(t=0\). Then
+\[
+\widehat h_{t+1}=(1-b_t)r_t+b_t\widehat h_t,
+\]
+\[
+\widehat z_{t+1}=(1-b_t)|r_t|+b_t\widehat z_t,
+\tag{3.11}
+\]
+where
+\[
+b_t=\frac{b(1-b^t)}{1-b^{t+1}}\in[0,b].
+\]
+
+Suppose the previous states lie in the radius-\(R_A\) ball and \(|r_s|\le\delta_A\). Write
+\[
+E=N_g\sqrt{R_A}.
+\]
+Since the corrected first moment is a convex average,
+\[
+\widehat M_{t+1}
+=
+\widehat h_{t+1}G_0+e^M_{t+1},
+\qquad
+\|e^M_{t+1}\|_2\le E\widehat z_{t+1},
+\tag{3.12}
+\]
+and
+\[
+\|\widehat M_{t+1}\|_2\le B_g\widehat z_{t+1}.
+\tag{3.13}
+\]
+The corrected second moment is also a convex average, so
+\[
+\|\sqrt{\widehat V_{t+1}}\|_2\le B_g\delta_A.
+\tag{3.14}
+\]
+
+### Proof: control of the adaptive denominator
+
+Let
+\[
+D_t=\operatorname{diag}\left[
+(\varepsilon+c_j\sqrt{\widehat V_{t+1,j}})^{-1}
+\right].
+\]
+For \(s\ge0\),
+\[
+0\le\varepsilon^{-1}-(\varepsilon+s)^{-1}
+\le\min\{\varepsilon^{-1},s\varepsilon^{-2}\}.
+\]
+Interpolation and Hölder therefore give
+\[
+\|(\varepsilon^{-1}I-D_t)G_0\|_2
+\le
+H_g\varepsilon^{-3/2}\sqrt{B_g\delta_A}.
+\tag{3.15}
+\]
+The same inequality follows for square-root regularization from the analogous bound on
+\(\varepsilon^{-1}-(\varepsilon^2+s^2)^{-1/2}\).
+
+Combining (3.12) and (3.15),
+\[
+\left\|
+D_t\widehat M_{t+1}
+-\varepsilon^{-1}\widehat h_{t+1}G_0
+\right\|_2
+\le
+\left[
+\frac E\varepsilon+
+H_g\varepsilon^{-3/2}\sqrt{B_g\delta_A}
+\right]\widehat z_{t+1}.
+\tag{3.16}
+\]
+
+### Proof: residual recursion
+
+The fundamental theorem of calculus along the executed step gives
+\[
+r_{t+1}
+=
+r_t-\lambda_0\widehat h_{t+1}+d_t,
+\qquad
+\lambda_0=\frac{\eta\|G_0\|_2^2}{\varepsilon},
+\tag{3.17}
+\]
+where
+\[
+|d_t|\le\tau_A\widehat z_{t+1},
+\]
+\[
+\tau_A=
+\frac{\eta}{\varepsilon}
+\left[
+2B_gE+
+B_gH_g\sqrt{\frac{B_g\delta_A}{\varepsilon}}
+\right].
+\tag{3.18}
+\]
+Writing
+\[
+a_*=\eta k_0/\varepsilon,
+\]
+the chosen constants imply
+\[
+\tau_A\le a_*\zeta/32,
+\qquad
+0<a_*\le\lambda_0\le\zeta/4.
+\tag{3.19}
+\]
+
+### Proof: the contracted quantity
+
+Define
+\[
+e_t=\widehat h_t-r_t
+\]
+and
+\[
+\boxed{
+W_t
+=
+|r_t|+\frac12|e_t|+\frac{a_*}{16}\widehat z_t.
+}
+\tag{3.20}
+\]
+This is the replacement for residual-only contraction.
+
+Equations (3.11) and (3.17) yield
+\[
+r_{t+1}=(1-\lambda_0)r_t-\lambda_0b_te_t+d_t,
+\]
+\[
+e_{t+1}=\lambda_0r_t+b_t(1+\lambda_0)e_t-d_t.
+\]
+Because \(\lambda_0\le\zeta/4\),
+\[
+b_t(1+3\lambda_0)\le1-\lambda_0/2.
+\]
+Thus, with \(V_t=|r_t|+\tfrac12|e_t|\),
+\[
+V_{t+1}
+\le(1-\lambda_0/2)V_t+\frac32|d_t|.
+\tag{3.21}
+\]
+Also
+\[
+\widehat z_{t+1}\le V_t+b\widehat z_t.
+\]
+Combining these bounds with (3.19),
+\[
+\begin{aligned}
+W_{t+1}\le{}&
+\left[1-\frac{a_*}{2}+\frac32\tau_A+\frac{a_*}{16}\right]V_t\\
+&+
+b\left[\frac32\tau_A+\frac{a_*}{16}\right]\widehat z_t.
+\end{aligned}
+\]
+The first coefficient is at most \(1-a_*/4\). For the second,
+\[
+b\left(1+\frac{24\tau_A}{a_*}\right)
+\le(1-\zeta)(1+3\zeta/4)
+\le1-\zeta/4
+\le1-a_*/4.
+\]
+Therefore
+\[
+\boxed{
+W_{t+1}\le(1-a_*/4)W_t.
+}
+\tag{3.22}
+\]
+Since \(W_0=\tfrac32|r_0|\), this proves (3.9) provided the locality induction closes.
+
+### Proof: closing the induction
+
+Equation (3.13) gives
+\[
+\|\theta_{t+1}-\theta_t\|_2
+\le\frac{\eta B_g}{\varepsilon}\widehat z_{t+1}.
+\]
+From the explicit EMA formula,
+\[
+\widehat z_{t+1}
+\le\sum_{s=0}^t b^{t-s}|r_s|.
+\]
+Hence the total previous path plus a prospective next segment is bounded by
+\[
+\begin{aligned}
+\frac{\eta B_g}{\varepsilon}
+\sum_t\widehat z_{t+1}
+&\le
+\frac{\eta B_g}{\varepsilon\zeta}\sum_s|r_s|\\
+&\le
+\frac{\eta B_g}{\varepsilon\zeta}
+\frac{(3/2)|r_0|}{a_*/4}\\
+&=\frac{6B_g|r_0|}{k_0\zeta}
+\le R_A/2.
+\end{aligned}
+\]
+Also
+\[
+|r_t|\le W_t\le\tfrac32d_A\le3\delta_A/4.
+\]
+Thus both the radius and residual hypotheses are preserved, completing the proof.
+
+---
+
+## 3.2. **Proved: applying the Adam theorem to this tanh network**
+
+The previous answer’s Gaussian initialization event supplies, in the full-coordinate metric (3.1),
+\[
+\boxed{
+B_g=28,\qquad N_g=128,\qquad k_0=2^{-14}.
+}
+\tag{3.23}
+\]
+It also supplies \(H_g=17\). Indeed, with the weighted fourth norm,
+\[
+\begin{aligned}
+\|G_0\|_4^4
+&=
+\|c_0\|_{4,n}^4\sum_j e_j^4
++\|p_0\|_{4,n}^4\|x_0\|_{4,n}^4
++\|z_0\|_{4,n}^4\\
+&\le16^4+2^4+1<17^4.
+\end{aligned}
+\]
+
+Consequently, use (3.5)–(3.7) with these constants and require
+\[
+\boxed{
+0<\eta\le\frac{\varepsilon(1-\beta_1)}{3136},
+\qquad |y|\le d_A/2.
+}
+\tag{3.24}
+\]
+The event needed for the theorem has failure probability at most
+\[
+\boxed{
+2e^{-3n}+\frac{192}{169n}
++2e^{-n/512}
++2e^{-nd_A^2/8}.
+}
+\tag{3.25}
+\]
+On that event, (3.9) is a uniform exponential tail. Fixed-time Adam convergence therefore gives
+\[
+\boxed{
+\sup_{t\ge0}|f_t(n)-f_t^\infty|
+\xrightarrow{\mathbb P}0.
+}
+\tag{3.26}
+\]
+
+For fixed time, the update with denominator \(\varepsilon+\sqrt v\) can be expressed as a function of the finite gradient history:
+\[
+Q(g)=\frac{\ell^\top g}{\varepsilon+\|Dg\|_2}.
+\]
+It satisfies
+\[
+|Q(g)-Q(h)|
+\le
+\left(\varepsilon^{-1}+\varepsilon^{-2}\|h\|_2\right)\|g-h\|_2,
+\]
+so it is pseudo-Lipschitz. This is the form of regularity required by TP IVb’s fixed-time optimizer limit theorem. [arxiv.org](https://arxiv.org/pdf/2308.01814?utm_source=chatgpt.com)
+
+**Scope:** this is a local small-target Adam result. The order-one SGD proof used exact properties of the rank-one SGD matrix update and a monotone output trajectory. The argument above does not establish an order-one-target Adam theorem.
+
+---
+
+## 3.3. **Proved: why the residual alone cannot contract under Adam**
+
+If \(r_t=0\) but the first moment is nonzero, Adam can move away from interpolation.
+
+For an exact scalar example, start standard bias-corrected Adam at
+\[
+r_0=\eta-\varepsilon>0,\qquad \eta>\varepsilon,
+\]
+with zero moments. The first step gives
+\[
+r_1=r_0-\eta\frac{r_0}{\varepsilon+|r_0|}=0.
+\]
+If \(\beta_1>0\), the first moment at the next step is nonzero, so \(r_2\ne0\).
+
+Thus an estimate \(|r_{t+1}|\le q|r_t|\), \(q<1\), is not generally available. Equation (3.22) contracts the augmented quantity that accounts for the stored momentum.
+
+## **Proved: Adam’s local normal stability boundary**
+
+At a zero-moment regular interpolator, the denominator is \(\varepsilon\) to first order. In a scalar output tangent direction with kernel \(K>0\), write
+\[
+h^+=(1-\beta_1)r+\beta_1h,
+\qquad
+r^+=r-\lambda h^+,
+\qquad \lambda=\eta K/\varepsilon.
+\]
+The characteristic polynomial is
+\[
+z^2-\left[1+\beta_1-\lambda(1-\beta_1)\right]z+\beta_1.
+\]
+Its roots lie strictly inside the unit disk exactly when
+\[
+\boxed{
+0<\frac{\eta K}{\varepsilon}
+<
+\frac{2(1+\beta_1)}{1-\beta_1}.
+}
+\tag{3.27}
+\]
+Indeed, the product of the roots is \(\beta_1<1\), and the endpoint conditions are
+\[
+p(1)=\lambda(1-\beta_1)>0,
+\]
+\[
+p(-1)=2(1+\beta_1)-\lambda(1-\beta_1)>0.
+\]
+For complex roots, their common modulus is \(\sqrt{\beta_1}<1\); for real roots, these conditions exclude crossing either endpoint.
+
+This is the autonomous linearization, and the limiting coefficient system for bias-corrected Adam. It is not a global convergence criterion. In particular, positive \(\varepsilon\) alone does not ensure stability.
+
+---
+
+# 4. A sharp SGD stability boundary and an actual all-time rate at \(y=0\)
+
+## **Proved: stable side of the previous counterexample**
+
+Let
+\[
+\phi_\beta(s)=\tanh(\beta s),\qquad \beta\ge1,\qquad y=0.
+\]
+Recall the explicit initial tangent limit
+\[
+k_\beta=q_2+(q_1+m_1)m_2,
+\]
+where
+\[
+q_1=\mathbb E\phi_\beta(Z)^2,\quad
+m_1=\mathbb E\phi_\beta'(Z)^2,
+\]
+\[
+q_2=\mathbb E\phi_\beta(\sqrt{q_1}Z)^2,\quad
+m_2=\mathbb E\phi_\beta'(\sqrt{q_1}Z)^2.
+\]
+
+If
+\[
+\boxed{0<\eta k_\beta<2,}
+\tag{4.1}
+\]
+then
+\[
+\boxed{
+\sup_{t\ge0}|f_t(n)-f_t^\infty|
+=O_{\mathbb P}(n^{-1/2}).
+}
+\tag{4.2}
+\]
+Here \(f_t^\infty=0\).
+
+### Proof with explicit constants
+
+Use the previously proved local estimates
+\[
+\|G(\theta)\|\le M=51\beta^2,\qquad
+\|G(\theta)-G_0\|\le N\sqrt{\|\theta-\theta_0\|},
+\quad N=307\beta^3.
+\]
+Define
+\[
+q_0=|1-\eta k_\beta|,\qquad
+q=\frac{1+q_0}{2}<1,
+\]
+\[
+\tau=\frac{1-q_0}{2\eta},
+\qquad
+R=\min\left\{1,\left(\frac{\tau}{4MN}\right)^2\right\}.
+\]
+On the initial moment event, additionally require
+\[
+|K_0-k_\beta|\le\tau/2,
+\qquad
+|f_0|\le\frac{R(1-q)}{2\eta M}.
+\tag{4.3}
+\]
+These events have probability tending to one.
+
+Inside the radius-\(R\) ball, the executed secant obeys
+\[
+|I_t-k_\beta|\le\tau.
+\]
+Therefore
+\[
+|f_{t+1}|
+=
+|1-\eta I_t|\,|f_t|
+\le q|f_t|.
+\]
+The prospective total path is at most
+\[
+\eta M|f_0|\sum_{t\ge0}q^t
+\le R/2,
+\]
+so the induction closes. Hence, on this event,
+\[
+\sup_{t\ge0}|f_t|=|f_0|.
+\]
+Finally,
+\[
+f_0\mid u_0,A_0\sim N(0,q_{2,n}/n),
+\qquad q_{2,n}\le1.
+\]
+This proves (4.2), and for every \(\varepsilon>0\),
+\[
+\mathbb P\!\left(
+\sup_t|f_t(n)|>n^{-1/2+\varepsilon}
+\right)\to0.
+\]
+
+## **Proved: strict stable/unstable classification at the zero-target limit**
+
+Combining this with the earlier escape proof gives:
+
+- \(0<\eta k_\beta<2\): all-time \(O_{\mathbb P}(n^{-1/2})\) output error.
+- \(\eta k_\beta>2\): escape from the zero infinite-width trajectory at logarithmic time, with threshold
+  \[
+  c_*=\frac1{2\log(\eta k_\beta-1)}.
+  \]
+- \(\eta k_\beta=2\): neither conclusion is established by these arguments.
+
+For \(0<\eta<2\), the readout identity
+\[
+\|a_{t+1}\|_n^2
+=
+\|a_t\|_n^2
+-\eta(2-\eta\|z_t\|_n^2)f_t^2
+\]
+also proves bounded outputs and \(f_t\to0\), including in the initially unstable interval
+\[
+2/k_\beta<\eta<2
+\]
+when that interval is nonempty.
+
+This bounds the edge-of-stability region on the actual Gaussian network. It concerns the zero-target interpolating limit; it is not a criterion based solely on \(K_0\) for order-one nonzero targets.
+
+**Scope of the proved results:** the order-one SGD convergence problem is discharged above, with explicit but conservative constants. The nonzero-target all-time near-\(n^{-1/2}\) rate and order-one-target Adam convergence remain unproved here. The exponential-prefix calculation shows precisely why the former does not follow from the proposed prefix–tail argument.

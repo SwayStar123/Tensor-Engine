@@ -1,0 +1,1244 @@
+**Proved:** There are complete instances for this executed network.
+
+- For **\(y=1\)**, I obtain a unique one-step zero-loss minimizer on
+  \[
+  I=\left[\frac{369}{100},\frac{371}{100}\right]=[3.69,3.71].
+  \]
+  The proof uses an **exact-integer interval certificate**, including quadrature and Gaussian-tail error bounds.
+- A substantially cheaper instance to formalize is
+  \[
+  \boxed{y=\frac1{512},\qquad T=t=1,\qquad \eta\in[1/2,2].}
+  \]
+  Its uniqueness proof uses Gaussian coupling and elementary inequalities, with **no quadrature**.
+- For **\(t=2,\ y=\pm1\)**, there are **at least two distinct zero-loss minimizers** on \([0,3.71]\). This follows from the one-step certificate and a Gaussian-conditioning expansion; no interchange of a derivative and the width limit is needed.
+
+**Numerical:** Evaluation of the exact one-step formula gives a root near
+\[
+3.700323215,
+\]
+rather than \(3.76\). The certified conclusion is the interval \(3.69<\eta_*<3.71\).
+
+The complete derivations, standalone certificate source, and successful certificate outputs are in [mup_sgd_proof_bundle.zip](https://chatgpt.com/library?file_id=libfile_edd836ce2e008191a6404d023a0dcd2a&account_id=personal). The certificate uses integer arithmetic throughout. **It has not yet been translated into or checked by Lean.**
+
+Below, assertions within a **proved** section are covered by that section’s proof. The rate discussion at the end explicitly separates its proved deterministic reduction from the additional fluctuation theorem that remains needed.
+
+# 1. Exact one-step law — **proved**
+
+Write
+\[
+\phi(z)=\tanh z,\qquad d(z)=\phi'(z)=\operatorname{sech}^2z.
+\]
+
+Define
+\[
+q=\mathbb E\phi(U)^2,\qquad
+\beta=\mathbb E d(\sqrt q\,Z)^2,
+\]
+where \(U,Z\) are standard Gaussian. Thus \(0<q,\beta\le1\).
+
+Let \(B\sim N(0,\beta)\), independently of \(U\). For \(s\in\mathbb R\), set
+\[
+u_s=U+s\,d(U)B,\qquad X_s=\phi(u_s),
+\]
+and define the three scalar functions
+\[
+\boxed{
+\begin{aligned}
+C(s)&=\mathbb E[\phi(U)X_s],\\
+Q(s)&=\mathbb E[X_s^2],\\
+D(s)&=\mathbb E[d(U)d(u_s)].
+\end{aligned}}
+\tag{1}
+\]
+
+Let \((H,G_s)\) be a centered Gaussian pair with covariance
+\[
+\operatorname{Cov}(H,G_s)
+=
+\begin{pmatrix}
+q&C(s)\\
+C(s)&Q(s)
+\end{pmatrix},
+\]
+and let \(V\sim N(0,1)\) be independent of this pair. Put
+\[
+J(s)=s\bigl(C(s)+D(s)\bigr),
+\qquad
+H_s^+=G_s+J(s)Vd(H).
+\tag{2}
+\]
+
+Then
+\[
+\boxed{
+f_1^\infty(\eta;y)=F(\eta y),\qquad
+F(s)=\mathbb E\!\left[
+\bigl(V+s\phi(H)\bigr)\phi(H_s^+)
+\right].
+}
+\tag{3}
+\]
+
+The two contributions to \(J(s)\) have distinct origins:
+
+\[
+\boxed{
+sC(s)\ \text{comes from the explicit update of }A,
+\qquad
+sD(s)\ \text{is the transpose/reuse correction}.
+}
+\tag{4}
+\]
+
+In particular, retaining only \(sC(s)\) gives the wrong limiting law.
+
+## 1.1 Finite-width conditioning proof
+
+Use the normalized inner product
+\[
+\langle x,z\rangle_n=\frac1n x^\top z.
+\]
+
+At initialization write
+\[
+h=\phi(u),\qquad z=Ah,\qquad p=a\odot d(z),\qquad b=A^\top p,
+\]
+and define
+\[
+q_n=\frac{\|h\|^2}{n},\qquad
+\tau_n^2=\frac{\|p\|^2}{n},\qquad
+\gamma_n=\frac{z^\top p}{\|h\|^2}.
+\]
+Let
+\[
+P_h=I-\frac{hh^\top}{\|h\|^2},
+\qquad
+P_p=I-\frac{pp^\top}{\|p\|^2}.
+\]
+The denominators are nonzero almost surely.
+
+Condition first on \((u,z,a)\). Conditioning an isotropic Gaussian matrix on \(Ah=z\) gives
+\[
+A=\frac{zh^\top}{\|h\|^2}+\widetilde A P_h,
+\]
+where \(\widetilde A\) has fresh iid \(N(0,1/n)\) entries. Consequently,
+\[
+\boxed{b=\gamma_n h+\tau_nP_h\xi,}
+\tag{5}
+\]
+with a fresh standard Gaussian vector \(\xi\).
+
+Condition next on \(b\). The exact conditional law is
+\[
+\boxed{
+A=
+\frac{zh^\top}{\|h\|^2}
++\frac{p(b-\gamma_nh)^\top}{\|p\|^2}
++P_p\overline A P_h,
+}
+\tag{6}
+\]
+where \(\overline A\) is fresh with iid \(N(0,1/n)\) entries.
+
+To verify (6), observe that
+\[
+h^\top(b-\gamma_nh)=z^\top p-\gamma_n\|h\|^2=0.
+\]
+The first two terms therefore satisfy both \(Ah=z\) and \(A^\top p=b\). Their orthogonal complement in the Gaussian matrix space consists exactly of matrices \(M=P_pMP_h\). Orthogonal components of an isotropic Gaussian are independent, proving the formula.
+
+The executed step parameter is
+\[
+s_n=\eta(y-f_0).
+\]
+Conditionally on \((u,z)\),
+\[
+\mathbb E[f_0^2\mid u,z]
+=\frac1{n^2}\sum_i\phi(z_i)^2
+\le\frac1n.
+\tag{7}
+\]
+Thus \(s_n\to s=\eta y\) in probability.
+
+Set
+\[
+h^+=\phi\bigl(u+s_n d(u)\odot b\bigr),
+\]
+and
+\[
+C_n=\langle h,h^+\rangle_n,\quad
+Q_n=\langle h^+,h^+\rangle_n,
+\]
+\[
+\zeta_n=\frac{(b-\gamma_nh)^\top h^+}{\|p\|^2},
+\qquad
+\nu_n^2=Q_n-\frac{C_n^2}{q_n}.
+\]
+Equation (6) gives, conditionally on the preceding variables,
+\[
+Ah^+
+=\frac{C_n}{q_n}z+\zeta_np+\nu_nP_p\xi',
+\]
+with a fresh standard Gaussian vector \(\xi'\). The matrix update adds \(s_nC_np\), so
+\[
+\boxed{
+z^+
+=\frac{C_n}{q_n}z+
+(\zeta_n+s_nC_n)p+
+\nu_nP_p\xi'.
+}
+\tag{8}
+\]
+
+Here are the required limits, including the dependence justification. One may generate the conditional laws using independent iid arrays \(U_i,Z_i,V_i,\xi_i,\xi_i'\), taking
+\[
+u_i=U_i,\qquad z_i=\sqrt{q_n}Z_i,\qquad a_i=V_i.
+\]
+The ordinary law of large numbers and boundedness of \(d,d'\) give
+\[
+q_n\to q,\qquad \tau_n^2\to\beta,\qquad \gamma_n\to0.
+\]
+For the last assertion, condition on \((u,z)\): the numerator \(n^{-1}z^\top p\) is centered Gaussian with conditional variance at most \(n^{-2}\|z\|^2\).
+
+Expanding (5),
+\[
+b=\tau_n\xi+
+\left(\gamma_n-\tau_n\frac{h^\top\xi}{\|h\|^2}\right)h.
+\]
+Conditionally on \(h\),
+\[
+\frac{h^\top\xi}{\|h\|^2}
+\sim N\!\left(0,\frac1{\|h\|^2}\right).
+\]
+It follows that
+\[
+\|b-\sqrt\beta\,\xi\|_{2,n}\longrightarrow0
+\quad\text{in probability}.
+\tag{9}
+\]
+Since \(\phi\) is 1-Lipschitz,
+\[
+h^+\sim\phi(U+s\,d(U)\sqrt\beta\,\xi)
+\]
+in normalized \(L^2\). Therefore
+\[
+C_n\to C(s),\qquad Q_n\to Q(s),
+\]
+and
+\[
+\zeta_n\to
+\frac{\mathbb E[B X_s]}{\beta}.
+\]
+
+Gaussian integration by parts gives
+\[
+\mathbb E[B X_s]
+=\beta\,\mathbb E[\partial_B X_s]
+=s\beta\,\mathbb E[d(U)d(u_s)]
+=s\beta D(s).
+\tag{10}
+\]
+For completeness, this follows by writing the Gaussian density \(\rho_\beta\), using \(b\rho_\beta(b)=-\beta\rho_\beta'(b)\), and integrating by parts. The boundary term vanishes because \(\phi\) is bounded.
+
+Thus
+\[
+\boxed{\zeta_n\to sD(s).}
+\tag{11}
+\]
+
+Finally, \(0\le\nu_n^2\le1\), and the discarded left projection has exact conditional mean-square bound
+\[
+\mathbb E\!\left[
+\|\nu_n(P_p\xi'-\xi')\|_{2,n}^2
+\mid\text{preceding variables}
+\right]
+=\frac{\nu_n^2}{n}\le\frac1n.
+\tag{12}
+\]
+Equation (8) consequently has scalar limit
+\[
+\frac{C(s)}qH+
+\sqrt{Q(s)-C(s)^2/q}\,E
++s(C(s)+D(s))Vd(H),
+\]
+where \(E\) is a fresh standard Gaussian.
+
+Meanwhile
+\[
+a^+=a+s_n\phi(z)
+\]
+has scalar limit \(V+s\phi(H)\). Boundedness and Lipschitzness of \(\phi\), Cauchy–Schwarz, and the iid law of large numbers now prove (3).
+
+This argument also explains the correction’s location: the initial backward vector has a centered Gaussian limit, while the subsequent multiplication \(Ah^+\) retains its dependence on that backward vector.
+
+## 1.2 Stein form and a two-dimensional outer integral
+
+Applying integration by parts in \(V\) to (3) gives
+\[
+\boxed{
+F(s)=J(s)\mathbb E[d(H)d(H_s^+)]
++s\,\mathbb E[\phi(H)\phi(H_s^+)].
+}
+\tag{13}
+\]
+
+Define
+\[
+\sigma^2(s)=Q(s)-\frac{C(s)^2}{q}.
+\]
+Cauchy–Schwarz gives \(\sigma^2\ge0\). If \(s\ne0\), equality would force \(X_s\) to be a constant multiple of \(\phi(U)\) almost surely. This is impossible because, conditional on any finite \(U\), \(X_s\) has nonzero variance as a function of \(B\). Hence
+\[
+\sigma^2(s)>0\qquad(s\ne0).
+\tag{14}
+\]
+
+For independent standard Gaussians \(X,Z\), put
+\[
+H=\sqrt q\,X,\qquad
+R_s(H)=\sigma^2(s)+J(s)^2d(H)^2,
+\]
+\[
+Y_s=\frac{C(s)}qH+\sqrt{R_s(H)}\,Z.
+\]
+Then (13) becomes
+\[
+\boxed{
+F(s)=\mathbb E\!\left[
+J(s)d(H)d(Y_s)+s\phi(H)\phi(Y_s)
+\right].
+}
+\tag{15}
+\]
+Thus all necessary integrals are at most two-dimensional.
+
+The functions \(C,Q,D\) are even in \(s\), by replacing \(B\) by \(-B\). Replacing \(V\) by \(-V\) in (3) then proves
+\[
+F(-s)=-F(s).
+\tag{16}
+\]
+
+# 2. Uniqueness for \(y=1\) — **proved by an exact-integer certificate**
+
+The certificate establishes the following **exact rational conclusions**:
+\[
+\boxed{
+\begin{aligned}
+F(369/100)&<9994/10000<1,\\
+F(371/100)&>10006/10000>1,\\
+F'(s)&>1/25
+&&\text{for every }s\in[369/100,371/100],\\
+Q_{\rm out}(s):=\mathbb E\phi(Y_s)^2&>1/2
+&&\text{throughout the same interval}.
+\end{aligned}}
+\tag{17}
+\]
+
+The intermediate value theorem and the derivative bound prove exactly one root \(\eta_*\) in the interval’s interior. Since squared loss is nonnegative and vanishes precisely at that root, the limiting loss has a unique minimizer there.
+
+Moreover,
+\[
+|F(\eta)-1|\ge\frac1{25}|\eta-\eta_*|
+\quad(\eta\in I),
+\tag{18}
+\]
+and
+\[
+L_1''(\eta_*)=F'(\eta_*)^2>\frac1{625}.
+\tag{19}
+\]
+
+The monotonicity proof here is a certified lower bound on a derivative expectation. It does not assert a pointwise-positive-integrand identity, monotonicity on all of \([2,6]\), or concavity.
+
+## 2.1 Explicit derivative being certified
+
+Let \(w=U+s\,d(U)B\). Differentiating (1),
+\[
+\begin{aligned}
+C'&=\mathbb E[\phi(U)d(w)d(U)B],\\
+Q'&=\mathbb E[2\phi(w)d(w)d(U)B],\\
+D'&=\mathbb E[-2d(U)^2\phi(w)d(w)B].
+\end{aligned}
+\tag{20}
+\]
+In particular,
+\[
+|C'|\le1,\qquad |Q'|,|D'|\le2.
+\tag{21}
+\]
+
+Write
+\[
+J'=C+D+s(C'+D'),
+\]
+and
+\[
+Y_s'=\frac{C'}qH+
+\frac{Q'-2CC'/q+2JJ'd(H)^2}
+{2\sqrt{R_s(H)}}\,Z.
+\tag{22}
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+F'(s)=\mathbb E\bigl[
+&J'd(H)d(Y_s)
+-2Jd(H)\phi(Y_s)d(Y_s)Y_s'\\
+&+\phi(H)\phi(Y_s)
++s\phi(H)d(Y_s)Y_s'
+\bigr].
+\end{aligned}}
+\tag{23}
+\]
+
+Differentiation under the expectation is valid on every compact interval excluding zero: (14) bounds the denominator away from zero locally, and the derivatives are dominated by integrable polynomials in the Gaussian variables. The certificate additionally proves the explicit uniform bound
+\[
+\sigma^2(s)>\frac14\qquad(s\in I).
+\tag{24}
+\]
+
+## 2.2 Certified enclosures
+
+The exact computation produces these outward-rounded decimal intervals; each displayed endpoint is a rational decimal.
+
+| Quantity | Certified enclosure |
+|---|---:|
+| \(F(3.69)\) | \([0.998861832062,\ 0.999324598710]\) |
+| \(F(3.71)\) | \([1.000613155133,\ 1.001081949831]\) |
+| \(F'(s)\), uniformly on \(I\) | \([0.040378631226,\ 0.133472956181]\) |
+| \(Q_{\rm out}(s)\), uniformly on \(I\) | \([0.563586382134,\ 0.571909568674]\) |
+| \(\sigma^2(s)\), uniformly on \(I\) | \([0.481079358388,\ 0.492974523751]\) |
+
+The assertions in (17) are checked directly by integer comparisons, independently of decimal formatting.
+
+## 2.3 Quadrature rule and complete error bound
+
+Every standard Gaussian coordinate is truncated to \([-8,8]\).
+
+- The calculations of \(q,\beta\) use 2048 equal one-dimensional cells.
+- Endpoint calculations use \(128^2\) square cells for each double integral.
+- The uniform derivative calculation uses \(64^2\) cells and the entire interval \(s\in I\) as an interval-valued parameter.
+
+On a cell of width \(h\), midpoint \(m\), use
+\[
+\mathcal Q_h f=
+\frac h2\left[
+f\!\left(m-\frac h{2\sqrt3}\right)
++
+f\!\left(m+\frac h{2\sqrt3}\right)
+\right].
+\]
+Its error satisfies
+\[
+\boxed{
+\left|\int_{\rm cell}f-\mathcal Q_hf\right|
+\le\frac{h^5}{4320}\sup_{\rm cell}|f^{(4)}|.
+}
+\tag{25}
+\]
+
+**Proof.** Interpolate \(f,f'\) at the two quadrature nodes by a cubic Hermite polynomial. The rule integrates that cubic exactly. Repeated Rolle’s theorem gives pointwise interpolation error bounded by
+\[
+\frac{\sup|f^{(4)}|}{24}
+(x-x_-)^2(x-x_+)^2.
+\]
+On \([-1,1]\),
+\[
+\int_{-1}^1(t^2-1/3)^2\,dt=\frac8{45}.
+\]
+Scaling to a cell of width \(h\) yields (25).
+
+For a square cell, positivity of the quadrature weights and the decomposition
+\[
+I_xI_z-Q_xQ_z=(I_x-Q_x)I_z+Q_x(I_z-Q_z)
+\]
+give
+\[
+\boxed{
+|\text{cell error}|
+\le
+\frac{h^6}{4320}
+\left(
+\sup|f_{xxxx}|+\sup|f_{zzzz}|
+\right).
+}
+\tag{26}
+\]
+
+The program bounds these derivatives over the **whole cell** using interval Taylor coefficients through degree four. For a composed function \(y(t)\), its fourth coefficient encloses \(y^{(4)}/24\). Products use convolution; the elementary-function recurrences follow from
+\[
+y'=(1-y^2)x'\quad(y=\tanh x),
+\qquad
+y'=x'y\quad(y=e^x),
+\qquad
+y^2=x\quad(y=\sqrt x).
+\]
+For example,
+\[
+k y_k
+=
+\sum_{j=1}^k jx_j[t^{k-j}](1-y^2)
+\]
+is the recurrence used for \(\tanh\). Induction on the coefficient index proves every enclosure.
+
+For uniform parameter bounds, the program computes \(C,Q,D\) at \(s_0=3.7\), computes \(C',Q',D'\) with interval input \(s\in I\), and uses
+\[
+C(I)\subset C(s_0)+(I-s_0)C'(I),
+\tag{27}
+\]
+and the corresponding formulas for \(Q,D\). The outer interval calculation therefore encloses every derivative value on \(I\); it is not sampling learning rates.
+
+## 2.4 Explicit Gaussian-tail bounds
+
+Let \(\varphi\) denote the standard Gaussian density. Since
+\[
+e>\frac83,\qquad
+(8/3)^8>2^{11},\qquad
+(2\pi)^{-1/2}<\frac12,
+\]
+we have
+\[
+\varphi(8)<2^{-45}.
+\]
+Also,
+\[
+\Pr(|Z|>8)
+=2\int_8^\infty\varphi(z)\,dz
+\le\frac14\varphi(8)<2^{-47},
+\tag{28}
+\]
+because \(1\le z/8\) on the integration domain.
+
+For independent standard \(X,Z\), outside \([-8,8]^2\),
+\[
+\Pr(\mathrm{out})<2^{-46},
+\]
+and
+\[
+\mathbb E[|Z|1_{\mathrm{out}}]
+\le 2\varphi(8)+\Pr(|X|>8)\mathbb E|Z|
+<2^{-43}.
+\tag{29}
+\]
+The same bound holds for \(X\).
+
+The \(q,\beta,C,Q,D\) expectation integrands are bounded by one; the three derivative integrands in (20) are bounded by \(2|Z|\). Adding
+\[
+[-2^{-40},2^{-40}]
+\]
+to each corresponding truncated integral covers its entire omitted tail.
+
+For the outer integral, the true parameters satisfy
+\[
+q\ge\tfrac14,\quad s\le4,\quad \sigma^2\ge\tfrac14,
+\]
+\[
+|C|,|D|\le1,\quad |C'|\le1,\quad |Q'|,|D'|\le2.
+\]
+Hence
+\[
+|J|\le8,\qquad |J'|\le14,\qquad
+|Y_s'|\le4|X|+234|Z|.
+\]
+The absolute value of the expectation integrand in (23) is therefore at most
+\[
+15+80|X|+4680|Z|.
+\]
+Using (29), its omitted tail is less than
+\[
+(15/8+4760)2^{-43}<2^{-30}.
+\tag{30}
+\]
+The \(F\) integrand is bounded by 12 and the \(Q_{\rm out}\) integrand by one. The program adds
+\[
+[-2^{-28},2^{-28}]
+\]
+to every outer integral, covering all these tails.
+
+## 2.5 Exact arithmetic and transcendental enclosures
+
+Every interval endpoint is an integer divided by \(2^{44}\). Addition, multiplication, and division use integer floor and ceiling. Machine-integer overflow is checked; a Lean implementation can use unbounded integers.
+
+For exponentials, the program checks \(|x|\le128\), sets \(t=x/256\), evaluates the degree-20 Taylor polynomial, and adds \(\pm2^{-44}\). This is valid because
+\[
+|t|\le\tfrac12,\qquad
+\left|e^t-\sum_{k=0}^{20}\frac{t^k}{k!}\right|
+\le\frac{2(1/2)^{21}}{21!}<2^{-44}.
+\]
+Eight interval squarings then enclose \(e^x\).
+
+Tanh uses oddness and
+\[
+\tanh x=\frac{1-e^{-2x}}{1+e^{-2x}}\qquad(x\ge0).
+\]
+Square roots use exact integer floor square roots of scaled integer radicands.
+
+The program computes \(\pi\) using
+\[
+\pi=16\arctan(1/5)-4\arctan(1/239),
+\]
+with the first 21 alternating-series terms and remainder bound
+\[
+\frac{(1/4)^{43}}{43}<2^{-44}.
+\]
+For the identity, the tangent addition formulas give
+\[
+\tan(2\arctan(1/5))=\frac5{12},
+\qquad
+\tan(4\arctan(1/5))=\frac{120}{119},
+\]
+and hence
+\[
+\tan\bigl(4\arctan(1/5)-\arctan(1/239)\bigr)=1.
+\]
+The angle lies in \((0,\pi/2)\), so it equals \(\pi/4\). These facts and the interval operations are sufficient to verify the certificate without trusting floating-point transcendental functions.
+
+The three completed runs are reproducible with:
+
+```bash
+g++ -O2 -std=c++17 cert_exact.cpp -o cert_exact
+./cert_exact 64 3.7 3.69 3.71
+./cert_exact 128 3.69
+./cert_exact 128 3.71
+```
+
+# 3. A cheaper analytic instance — **proved**
+
+Take
+\[
+\boxed{y=\frac1{512},\qquad \eta\in[1/2,2].}
+\tag{31}
+\]
+
+This proof uses the one-step law but none of the preceding quadrature.
+
+From (13), write
+\[
+F(s)=sA_s,
+\]
+where
+\[
+A_s=(C(s)+D(s))\mathbb E[d(H)d(H_s^+)]
++\mathbb E[\phi(H)\phi(H_s^+)].
+\tag{32}
+\]
+Define
+\[
+\alpha_0=\mathbb E d(U)^2,\qquad
+\chi=\mathbb E\phi(H)^2.
+\]
+At zero,
+\[
+A_0=K:=\chi+\beta(q+\alpha_0).
+\tag{33}
+\]
+
+## 3.1 An elementary bound: \(2/3\le K\le1\)
+
+For every \(z\in[0,1]\),
+\[
+\frac34\le z+(1-z)^2\le1.
+\]
+Taking \(z=\phi(U)^2\) gives
+\[
+\frac34\le q+\alpha_0\le1.
+\]
+Also,
+\[
+\beta=\mathbb E(1-\phi(H)^2)^2\ge(1-\chi)^2.
+\]
+Consequently,
+\[
+K\ge\chi+\frac34(1-\chi)^2
+=\frac23+\frac34(\chi-1/3)^2
+\ge\frac23.
+\]
+Conversely,
+\[
+K\le\chi+\beta
+=\mathbb E\bigl[\phi(H)^2+(1-\phi(H)^2)^2\bigr]
+\le1.
+\]
+Thus
+\[
+\boxed{\frac23\le K\le1.}
+\tag{34}
+\]
+
+## 3.2 A Gaussian coupling gives the explicit Lipschitz constant 20
+
+For any \(s,t\),
+\[
+\|X_s-X_t\|_2
+\le |s-t|\|d(U)B\|_2
+\le |s-t|.
+\]
+Therefore
+\[
+|C(s)-C(t)|\le|s-t|,
+\qquad
+|D(s)-D(t)|\le2|s-t|.
+\tag{35}
+\]
+
+Couple \((H,G_s,G_t)\) as a centered Gaussian triple whose covariance is the \(L^2\) Gram matrix of
+\[
+\bigl(\phi(U),X_s,X_t\bigr).
+\]
+This Gram matrix is positive semidefinite because every quadratic form is an expectation of a square. Its marginals are the required pairs, and
+\[
+\|G_s-G_t\|_2=\|X_s-X_t\|_2\le|s-t|.
+\]
+
+Let \(k_s=C(s)+D(s)\). Then
+\[
+|k_s|\le2,\qquad |k_s-k_t|\le3|s-t|.
+\]
+Using the same independent \(V\), for \(|s|,|t|\le R\),
+\[
+\mathbb E|H_s^+-H_t^+|
+\le (3+3R)|s-t|.
+\tag{36}
+\]
+
+In (32), changing \(k\), then \(d(H_s^+)\), then \(\phi(H_s^+)\), bounds the three differences by
+\[
+3|s-t|,\qquad
+4\mathbb E|H_s^+-H_t^+|,
+\qquad
+\mathbb E|H_s^+-H_t^+|.
+\]
+Hence, for \(R\le1/8\),
+\[
+\boxed{|A_s-A_t|\le20|s-t|.}
+\tag{37}
+\]
+In particular,
+\[
+|A_s-K|\le20|s|.
+\]
+
+For \(0\le s<t\le R\),
+\[
+F(t)-F(s)-K(t-s)
+=(t-s)(A_t-K)+s(A_t-A_s),
+\]
+so
+\[
+\boxed{
+|F(t)-F(s)-K(t-s)|
+\le40R(t-s).
+}
+\tag{38}
+\]
+
+## 3.3 Explicit endpoints and uniqueness
+
+For (31), take
+\[
+R=2y=\frac1{256}.
+\]
+Equations (34) and (38) give
+\[
+F(t)-F(s)
+\ge\left(\frac23-\frac5{32}\right)(t-s)
+=\frac{49}{96}(t-s)
+>\frac12(t-s).
+\tag{39}
+\]
+
+The endpoint estimates are
+\[
+\frac{f_1^\infty(1/2;y)}y
+=\frac12A_{y/2}
+\le\frac12\left(1+\frac5{64}\right)
+=\frac{69}{128}<1,
+\]
+and
+\[
+\frac{f_1^\infty(2;y)}y
+=2A_{2y}
+\ge2\left(\frac23-\frac5{64}\right)
+=\frac{113}{96}>1.
+\tag{40}
+\]
+
+Continuity, (39), and the intermediate value theorem prove exactly one root \(\eta_*\in(1/2,2)\), hence exactly one loss minimizer. Moreover,
+\[
+\boxed{
+|f_1^\infty(\eta;y)-y|
+\ge\frac y2|\eta-\eta_*|
+=\frac1{1024}|\eta-\eta_*|.
+}
+\tag{41}
+\]
+
+This instance trains all three layers nontrivially. For \(s=\eta y>0\), the squared update norms have positive limits
+\[
+\frac1n\|\Delta u\|^2\to s^2\alpha_0\beta,
+\qquad
+\|\Delta A\|_F^2\to s^2q\beta,
+\qquad
+\frac1n\|\Delta a\|^2\to s^2\chi.
+\tag{42}
+\]
+Every factor is strictly positive. Thus the example retains ordinary tanh and genuine updates in every active layer.
+
+# 4. Two-step non-uniqueness — **proved**
+
+The key identity is
+\[
+\boxed{
+(f_2^\infty)'(\eta_*)
+=
+\bigl(1-\eta_*K_1(\eta_*)\bigr)F'(\eta_*),
+}
+\tag{43}
+\]
+where
+\[
+K_1(s)
+=
+\mathbb E\phi(H_s^+)^2
++Q(s)\mathbb E p_1^2
++\mathbb E c_1^2
+\ge Q_{\rm out}(s).
+\tag{44}
+\]
+
+At the certified one-step root,
+\[
+\eta_*>\frac{369}{100},
+\qquad K_1(\eta_*)>\frac12,
+\qquad F'(\eta_*)>\frac1{25}.
+\]
+Therefore
+\[
+\boxed{
+(f_2^\infty)'(\eta_*)<-\frac{169}{5000}<0.
+}
+\tag{45}
+\]
+
+Also \(f_2^\infty(\eta_*)=1\): a zero residual causes the next update to vanish. Thus \(f_2^\infty(\eta)>1\) immediately to the left of \(\eta_*\), whereas \(f_2^\infty(0)=0\). Continuity and the intermediate value theorem give a second root strictly between zero and \(\eta_*\).
+
+The following construction proves (43) without assuming convergence of derivatives.
+
+## 4.1 An explicit two-parameter law
+
+Fix \(s>0\). Use two scalar probability spaces.
+
+On the **column space**, use \(U,B\) from Section 1 and set
+\[
+u_1=U+s\,d(U)B,\qquad h_0=\phi(U),\qquad h_1=\phi(u_1).
+\]
+
+On the **row space**, use \((H,G_s,V)\) from Section 1 and set
+\[
+p_0=Vd(H),\qquad a_1=V+s\phi(H),
+\]
+\[
+g_1=G_s+sD(s)p_0,\qquad
+H_1=g_1+sC(s)p_0,
+\qquad p_1=a_1d(H_1).
+\]
+
+Define two-dimensional vectors
+\[
+\mathbf h=(h_0,h_1)^\top,\quad
+\mathbf z=(H,g_1)^\top,\quad
+\mathbf p=(p_0,p_1)^\top,
+\]
+and matrices
+\[
+R=\mathbb E_{\rm col}\mathbf h\mathbf h^\top,\qquad
+S=\mathbb E_{\rm row}\mathbf p\mathbf p^\top,\qquad
+\mathcal T=\mathbb E_{\rm row}\mathbf z\mathbf p^\top.
+\tag{46}
+\]
+
+Let \(e_0=(1,0)^\top,e_1=(0,1)^\top\), and write
+\[
+t_j=\mathcal T e_j,\qquad
+\rho=S_{01},\qquad
+\omega=S_{11}-\rho^2/\beta.
+\]
+
+Both \(R\) and \(S\) are strictly positive definite.
+
+For \(R\), this follows from the conditional nonzero variance of \(h_1\) given \(U\). For \(S\), equality in Cauchy–Schwarz would force \(p_1=(\rho/\beta)p_0\) almost surely. Conditional on \((H,V)\), \(p_0\) is fixed while \(H_1\) has positive Gaussian variance \(\sigma^2(s)\). Except on the null event \(a_1=0\), \(a_1d(H_1)\) is nonconstant. Thus \(\omega>0\).
+
+Add a fresh independent standard Gaussian \(Z_1\) to the column space, and define
+\[
+\bar b_1=
+\mathbf h^\top R^{-1}
+\left(t_1-\frac\rho\beta t_0\right)
++\frac\rho\beta B+\sqrt\omega\,Z_1,
+\]
+\[
+b_1=\bar b_1+s\rho h_0,\qquad
+c_1=d(u_1)b_1.
+\tag{47}
+\]
+
+These are the scalar limits of \(A_0^\top p_1\), \(A_1^\top p_1\), and the first-layer gradient direction, respectively.
+
+For an independent signed second-step size \(\alpha\), set
+\[
+h_\alpha=\phi(u_1+\alpha c_1),
+\]
+\[
+k_\alpha=\mathbb E_{\rm col}[\mathbf h h_\alpha],
+\qquad
+m_\alpha=\mathbb E_{\rm col}[(B,\bar b_1)^\top h_\alpha],
+\]
+\[
+v_\alpha=\mathbb E_{\rm col}h_\alpha^2
+-k_\alpha^\top R^{-1}k_\alpha\ge0.
+\]
+On the row space put
+\[
+\begin{aligned}
+\mu_\alpha={}&
+\mathbf z^\top R^{-1}k_\alpha
++\mathbf p^\top S^{-1}
+\left(m_\alpha-\mathcal T^\top R^{-1}k_\alpha\right)\\
+&+s p_0(k_\alpha)_0
++\alpha p_1(k_\alpha)_1.
+\end{aligned}
+\tag{48}
+\]
+Finally, for
+\[
+\psi(m,v)=\mathbb E_N\phi(m+\sqrt v\,N),
+\]
+define
+\[
+\boxed{
+g(s,\alpha)
+=
+\mathbb E_{\rm row}
+\left[(a_1+\alpha\phi(H_1))\psi(\mu_\alpha,v_\alpha)\right].
+}
+\tag{49}
+\]
+
+Then the executed two-step limit for \(y=1\) is
+\[
+\boxed{
+f_2^\infty(\eta)=g\bigl(\eta,-\eta(F(\eta)-1)\bigr).
+}
+\tag{50}
+\]
+
+### Justification of this law
+
+The Gaussian regression identity generalizing (6) is as follows. After sequentially conditioning on
+\[
+A_0\mathsf H=\mathsf G,\qquad A_0^\top\mathsf P=\mathsf B,
+\]
+write
+\[
+R_n=\mathsf H^\top\mathsf H/n,\quad
+S_n=\mathsf P^\top\mathsf P/n,\quad
+T_n=\mathsf G^\top\mathsf P/n=\mathsf H^\top\mathsf B/n.
+\]
+When the Grams are invertible,
+\[
+\begin{aligned}
+A_0={}&
+\mathsf G R_n^{-1}\mathsf H^\top/n\\
+&+\mathsf P S_n^{-1}
+(\mathsf B-\mathsf H R_n^{-1}T_n)^\top/n
++P_{\mathsf P}\widetilde A P_{\mathsf H}.
+\end{aligned}
+\tag{51}
+\]
+Multiplying its mean by \(\mathsf H\) and its transpose by \(\mathsf P\) verifies both constraints. The homogeneous solution space is exactly the last projected matrix space, proving the conditional Gaussian law.
+
+Apply (51) in the actual order of observations: the initial forward action, the initial transpose action, the new forward action on \(h_1\), and then the transpose action on \(p_1\). Each new query vector is measurable before the remaining Gaussian matrix is queried. This gives (47). Applying (51) once more to \(h_\alpha\) gives (48), with the two rank-one updates contributing its last two terms.
+
+A rank-\(r\) discarded projection has conditional normalized squared error \(rv_\alpha/n\). Here \(r\le2\). The coefficient limits follow from the iid scalar representations and finite Gaussian moments, exactly as in Section 1. Strict positivity of the limiting Grams ensures their empirical inverses converge on events of probability tending to one.
+
+The necessary compatibility identities are
+\[
+\mathbb E_{\rm col}[\mathbf hB]=t_0,
+\qquad
+\mathbb E_{\rm col}[\mathbf h\bar b_1]=t_1.
+\tag{52}
+\]
+For the first, both sides equal
+\[
+(0,s\beta D(s))^\top,
+\]
+by centering and the Stein identity (10). The second follows by substituting (47) and using \(R=\mathbb E\mathbf h\mathbf h^\top\).
+
+At \(\alpha=0\), these identities imply
+\[
+k_0=Re_1,\qquad m_0=\mathcal T^\top e_1,
+\qquad v_0=0,\qquad \mu_0=H_1.
+\]
+Hence
+\[
+g(s,0)=F(s).
+\tag{53}
+\]
+
+## 4.2 Explicit expansion at zero second-step size
+
+The following bound resolves the potentially singular variance \(v_\alpha=0\).
+
+Let
+\[
+w=d(u_1)c_1=d(u_1)^2b_1,
+\quad
+k_w=\mathbb E_{\rm col}\mathbf h w,
+\quad
+m_w=\mathbb E_{\rm col}(B,\bar b_1)^\top w.
+\]
+Define row vectors
+\[
+L=R^{-1}\mathbf z-R^{-1}\mathcal TS^{-1}\mathbf p+s p_0e_0,
+\qquad
+J=S^{-1}\mathbf p,
+\]
+and
+\[
+M=L^\top k_w+J^\top m_w+p_1Q.
+\]
+
+For explicit remainder constants, put
+\[
+c_2=(\mathbb E_{\rm col}c_1^2)^{1/2},\qquad
+c_4=(\mathbb E_{\rm col}c_1^4)^{1/2},
+\]
+\[
+b_2=\left(\mathbb E_{\rm col}[B^2+\bar b_1^2]\right)^{1/2},
+\]
+\[
+B_{\rm rem}
+=\sqrt2\|L\|c_2^2+\|J\|b_2c_4+|p_1|c_2,
+\]
+and
+\[
+\boxed{
+E_s=\mathbb E_{\rm row}|M|
++\mathbb E_{\rm row}
+\left[(|a_1|+1)(M^2+B_{\rm rem}+c_2^2)\right].
+}
+\tag{54}
+\]
+These are explicit Gaussian expectations. They are finite and continuous for \(s>0\): on a compact neighborhood of any positive \(s\), Gram inverses are bounded, and all variables have growth bounded by polynomials in fixed Gaussian variables.
+
+For \(|\alpha|\le1\),
+\[
+\boxed{
+|g(s,\alpha)-F(s)-\alpha K_1(s)|
+\le\alpha^2 E_s.
+}
+\tag{55}
+\]
+
+**Proof.** The bound \(|\phi''|\le2\) gives
+\[
+|h_\alpha-h_1-\alpha w|\le\alpha^2c_1^2.
+\]
+Consequently,
+\[
+\|k_\alpha-Re_1-\alpha k_w\|
+\le\sqrt2\,\alpha^2c_2^2,
+\]
+\[
+\|m_\alpha-\mathcal T^\top e_1-\alpha m_w\|
+\le\alpha^2b_2c_4,
+\]
+and
+\[
+|(k_\alpha)_1-Q|\le|\alpha|c_2.
+\]
+Substitution into (48) yields
+\[
+|\mu_\alpha-H_1-\alpha M|
+\le\alpha^2B_{\rm rem}.
+\tag{56}
+\]
+
+The least-squares projection property gives
+\[
+0\le v_\alpha
+\le\mathbb E(h_\alpha-h_1)^2
+\le\alpha^2c_2^2.
+\tag{57}
+\]
+Taylor’s theorem, \(\mathbb EN=0\), and \(|\phi''|\le2\) imply
+\[
+|\psi(m,v)-\phi(m)|\le v.
+\]
+Together with (56),
+\[
+|\psi(\mu_\alpha,v_\alpha)
+-\phi(H_1)-\alpha d(H_1)M|
+\le\alpha^2(M^2+B_{\rm rem}+c_2^2).
+\]
+Multiplying by \(a_1+\alpha\phi(H_1)\), taking expectation, and bounding the remaining quadratic cross term by \(\alpha^2\mathbb E|M|\) proves (55).
+
+The coefficient of \(\alpha\) is
+\[
+\mathbb E\phi(H_1)^2+\mathbb E[p_1M].
+\]
+Using
+\[
+\mathbb E[\mathbf z p_1]=\mathcal T e_1,
+\qquad
+\mathbb E[\mathbf p p_1]=Se_1,
+\]
+the regression terms cancel:
+\[
+\begin{aligned}
+\mathbb E[p_1M]
+&=e_1^\top m_w+s\rho(k_w)_0+Q\mathbb E p_1^2\\
+&=\mathbb E_{\rm col}[(\bar b_1+s\rho h_0)w]
++Q\mathbb E p_1^2\\
+&=\mathbb E_{\rm col}c_1^2+Q\mathbb E p_1^2.
+\end{aligned}
+\]
+This proves (44) and completes the expansion proof.
+
+Now set
+\[
+\alpha(\eta)=-\eta(F(\eta)-1).
+\]
+At \(\eta_*\),
+\[
+\alpha(\eta_*)=0,\qquad
+\alpha'(\eta_*)=-\eta_*F'(\eta_*).
+\]
+The remainder in (55) is \(O((\eta-\eta_*)^2)\), with the explicit locally bounded coefficient \(E_s\). Substituting into (50) proves (43).
+
+Continuity of \(f_2^\infty\), used for the earlier root, also follows from your assumed uniform convergence: choose a subsequence converging uniformly almost surely, then use continuity of the executed functions.
+
+Thus there are **at least two** zeros. This proof neither claims exactly two nor certifies the smaller root’s location near \(1.52\).
+
+For \(y=-1\), simultaneously replace \(a_0\) by \(-a_0\) and \(y\) by \(-y\). At every finite-width step, \(u,A\) remain the same and \(a,f\) change sign. Gaussian initialization is invariant under this transformation, so
+\[
+f_t^\infty(\eta;-y)=-f_t^\infty(\eta;y).
+\]
+The same two learning rates are therefore zeros for target \(-1\).
+
+# 5. The correct argmin-set transfer statement — **proved**
+
+Let \(I\) be compact, let \(L\) be continuous, and define
+\[
+S=\operatorname{argmin}_{\eta\in I}L(\eta).
+\]
+Assume
+\[
+\Delta_n=\|L_n-L\|_{\infty,I}\to0
+\quad\text{in probability}.
+\]
+Then
+\[
+\boxed{
+\sup_{\widehat\eta\in\operatorname{argmin}_I L_n}
+\operatorname{dist}(\widehat\eta,S)
+\longrightarrow0
+\quad\text{in probability}.
+}
+\tag{58}
+\]
+
+**Proof.** For \(\varepsilon>0\), if the set below is nonempty, define
+\[
+g_\varepsilon=
+\min_{\substack{\eta\in I\\
+\operatorname{dist}(\eta,S)\ge\varepsilon}}
+\left(L(\eta)-\min_I L\right).
+\]
+The minimizing set is compact. Its minimum is positive, because equality to zero would put its minimizer in \(S\).
+
+For any minimizer \(\widehat\eta\) of \(L_n\), comparison with a point of \(S\) gives
+\[
+L(\widehat\eta)-\min_I L\le2\Delta_n.
+\]
+Hence
+\[
+\Pr\!\left(
+\sup_{\widehat\eta\in\arg\min L_n}
+\operatorname{dist}(\widehat\eta,S)\ge\varepsilon
+\right)
+\le
+\Pr(\Delta_n\ge g_\varepsilon/2)\to0.
+\]
+If the defining set is empty, the left event is empty.
+
+This is convergence toward the argmin set. It does not generally imply convergence to a preselected member or convergence in both directions in Hausdorff distance.
+
+# 6. Rate and further steps
+
+## Output-error-to-optimizer-error reduction — **proved**
+
+Suppose
+\[
+|F(\eta)-y|\ge c|\eta-\eta_*|
+\quad(\eta\in I),
+\]
+and put
+\[
+e_n=\|f_1(n,\cdot)-F\|_{\infty,I}.
+\]
+For every executed squared-loss minimizer \(\widehat\eta_n\),
+\[
+|f_1(n,\widehat\eta_n)-y|
+\le |f_1(n,\eta_*)-y|
+\le e_n.
+\]
+Therefore
+\[
+\boxed{
+|\widehat\eta_n-\eta_*|\le\frac{2e_n}{c}.
+}
+\tag{59}
+\]
+
+If the executed endpoint residuals retain opposite signs, continuity gives an executed zero. Every loss minimizer then has exactly zero residual, improving (59) to
+\[
+\boxed{
+|\widehat\eta_n-\eta_*|\le\frac{e_n}{c}.
+}
+\tag{60}
+\]
+
+For the certified \(y=1\) interval, \(c=1/25\), so
+\[
+|\widehat\eta_n-\eta_*|\le50e_n.
+\]
+When \(e_n<3/5000\), the certified endpoint margins preserve the signs, giving
+\[
+|\widehat\eta_n-\eta_*|\le25e_n.
+\tag{61}
+\]
+
+Consequently, **a separately proved**
+\[
+e_n=O_P(n^{-1/2})
+\]
+would immediately yield the requested optimizer rate.
+
+I have not established that uniform fluctuation estimate here. The qualitative Master Theorem and positive curvature do not themselves imply it: deterministic perturbations \(F_n=F+n^{-1/4}\) already demonstrate this logical gap. The explicit conditional representation in Section 1 provides a route to proving the needed quantitative estimate, but that is an additional theorem.
+
+## Several steps — **proved persistence, not a uniqueness theorem**
+
+The one-step root remains a zero at every later fixed step: once the limiting residual is zero, every subsequent update coefficient is zero. The two-step result shows that this persistence does not establish uniqueness on a larger learning-rate range.
+
+For a first Lean instance, the shortest completed route is therefore:
+
+\[
+\boxed{
+\text{one-step Gaussian law}
+\;+\;
+|A_s-A_t|\le20|s-t|
+\;+\;
+y=1/512,\ I=[1/2,2].
+}
+\]
+
+That route supplies an interior positive optimizer, ordinary tanh, all layers trained, and explicit separation constants without a numerical integration development.

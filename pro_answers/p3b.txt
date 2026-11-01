@@ -1,0 +1,1161 @@
+**Proved.** The Lipschitz restriction permits a substantial simplification:
+
+1. For tests of growth order \(p\le 2\), the normalized \(\ell^2\) estimate is sufficient. **No higher-moment argument is needed.**
+2. For general tests of growth order \(p>2\), the larger execution’s moments and an \(\ell^2\) comparison do not suffice by themselves. However, the missing smaller-execution moments follow from **scalar Gaussian concentration, scalar Lipschitz extension, and a coordinate-swap argument**.
+3. Continuity of \(Z_{\mathrm{VarDim}}\) can be proved without Stein’s identity, differentiation, mollification, fixed-rank arguments, or alternate correction representatives. The key is a boundedness lemma for the **actual Moore–Penrose correction coefficient**, followed by a direct estimate from the normal equations.
+4. For jointly Lipschitz scalar feedback, the \(+\) theorem follows by **successively freezing scalar limits**, without rank stability and without using the commensurate \(+\) theorem.
+
+I give the precise statements and proofs below. “**Proved**” denotes a mathematical proof, relative to your existing commensurate theorem and the explicitly stated standard Gaussian-concentration theorem; it does not mean that the new lemmas have already been checked in Lean. The only **heuristic** statements concern the suggested formalization order. There are no **numerical** claims.
+
+---
+
+# 1. Exactly which endpoint moments are needed?
+
+## 1.1. Conventions — **proved**
+
+I use “pseudo-Lipschitz of growth order \(p\ge1\)” to mean
+\[
+|\psi(u)-\psi(v)|
+\le L_\psi(1+\|u\|_1+\|v\|_1)^{p-1}\|u-v\|_1.
+\tag{1.1}
+\]
+If your definition calls the exponent on the weight the “degree,” replace \(p\) below by that degree plus one.
+
+Write
+\[
+\|x\|_{q,n}
+=\left(\frac1n\sum_{i=1}^n|x_i|^q\right)^{1/q}.
+\]
+Choose an even integer
+\[
+Q\ge \max\{2,\,2p-2\}.
+\tag{1.2}
+\]
+For integer \(p\), the smallest such \(Q\) is \(\max\{2,2p-2\}\). The finite-width moment proof below requires initial coordinate moments of order \(Q\).
+
+Throughout, initial vectors have the usual joint-i.i.d. interpretation within each CDC and are independent of the Gaussian matrices. The exchangeability arguments use the standard invariance under simultaneous coordinate permutations within each CDC.
+
+## 1.2. The deterministic test estimate — **proved**
+
+For two \(k\)-tuples of vectors \(u,v\) of the same dimension \(n\),
+\[
+\begin{aligned}
+&\frac1n\sum_i
+|\psi(u_i^1,\ldots,u_i^k)-\psi(v_i^1,\ldots,v_i^k)|\\
+&\quad\le
+L_\psi
+\left(\sum_{j=1}^k\|u^j-v^j\|_{2,n}\right)
+\left(
+1+\sum_{j=1}^k\|u^j\|_{Q,n}
++\sum_{j=1}^k\|v^j\|_{Q,n}
+\right)^{p-1}.
+\end{aligned}
+\tag{1.3}
+\]
+
+**Proof.** Apply (1.1), Cauchy–Schwarz to the coordinate average, and
+\[
+\left\|(1+\textstyle\sum_j|u^j|+\sum_j|v^j|)^{p-1}\right\|_{2,n}
+\le
+\left(1+\sum_j\|u^j\|_{Q,n}+\sum_j\|v^j\|_{Q,n}\right)^{p-1}.
+\]
+The last inequality follows from \(Q\ge2p-2\), monotonicity of normalized \(L^q\) norms, and Minkowski in \(L^Q\). For \(p=1\), the weight is \(1\). ∎
+
+Consequently, normalized \(\ell^2\) error \(o_P(1)\), together with tight empirical \(Q\)-moments at both endpoints, gives an \(o_P(1)\) test error.
+
+## 1.3. For \(p\le2\), larger-only moments suffice — **proved**
+
+Let \(E:\mathbb R^n\to\mathbb R^N\) be zero padding, and suppose \(n/N\ge1/2\). Then
+\[
+\|h\|_{2,n}
+\le
+\sqrt2\left(
+\|\widetilde h\|_{2,N}
++\|Eh-\widetilde h\|_{2,N}
+\right).
+\tag{1.4}
+\]
+
+Thus tightness of the larger execution’s second moment and tightness of the coupling error imply tightness of the smaller execution’s second moment. Since \(Q=2\) suffices in (1.3) when \(p\le2\), **no independent higher-moment bound for the smaller execution is needed**.
+
+The commensurate theorem gives tightness of its empirical moments. It does **not**, merely from convergence in probability, give a uniform bound on their expectations. For an expectation-level coupling estimate, use the elementary energy bound in §2.
+
+## 1.4. For \(p>2\), the stated larger-only information is insufficient — **proved**
+
+Consider a larger array identically zero. Let the smaller array have one nonzero coordinate, at a uniformly random location, of value \(n^{1/p}\). Then it is exchangeable and
+\[
+\frac1n\sum_i|h_i|^2=n^{2/p-1}\longrightarrow0,
+\qquad
+\frac1n\sum_i|h_i|^p=1.
+\tag{1.5}
+\]
+Every moment of the larger array is zero.
+
+This even fits the size of the padding estimate: take
+\[
+N=n+\lceil n^{2/p}\rceil.
+\]
+Then
+\[
+\|Eh-\widetilde h\|_{2,N}^2
+=\frac{n^{2/p}}N
+\asymp 1-\frac nN.
+\]
+
+This is a counterexample to the proposed **inference from moment and coupling estimates**, not a claim that these arrays arise from your fixed program.
+
+For general higher-order tests, one needs a smaller-endpoint tail condition, or another argument implying one. The next section supplies it.
+
+---
+
+# 2. A short finite-width moment lemma
+
+## 2.1. Three instruction-level invariants — **proved**
+
+Assume all relevant dimension ratios and their reciprocals are at most \(R\ge1\). Let \(G\) denote the concatenation of all independent standard Gaussian matrix entries, and write
+\[
+A_W=\frac{G_W}{\sqrt{n_{\mathrm{original\ column}(W)}}}.
+\]
+The same \(A_W\) and \(A_W^\top\) are reused throughout.
+
+For \(\kappa>0\), define
+\[
+S_\kappa=\{\|A_W\|_{\mathrm{op}}\le\kappa
+\text{ for every original matrix }W\}.
+\]
+
+Fix the entire initial array \(X\). For each vector \(h\), maintain:
+
+- \(B_h(X)\): a bound on \(\|h\|_{2,n_h}\) on \(S_\kappa\);
+- \(D_h(X)\): a Lipschitz constant, on \(S_\kappa\), for \(G\mapsto h(X,G)\), using **unnormalized Euclidean norm on the output vector** and Euclidean norm on all Gaussian seeds;
+- \(A_h\): a Lipschitz constant for \(X\mapsto h(X,G)\), using unnormalized Euclidean norms, for every fixed \(G\in S_\kappa\).
+
+If \(\phi\) is \(L_\phi\)-Lipschitz with respect to \(\ell^1\), the following recurrences are valid:
+
+| Instruction | \(B_h(X)\) | \(D_h(X)\) | \(A_h\) |
+|---|---:|---:|---:|
+| Initial vector \(v\) | \(\|v\|_{2,n_v}\) | \(0\) | \(1\) |
+| \(h=\phi(x^1,\ldots,x^k)\) | \(|\phi(0)|+L_\phi\sum_j B_{x^j}\) | \(L_\phi\sum_jD_{x^j}\) | \(L_\phi\sum_jA_{x^j}\) |
+| \(h=A_Wx\) or \(A_W^\top x\) | \(\kappa\sqrt R\,B_x\) | \(\kappa D_x+\sqrt R\,B_x\) | \(\kappa A_x\) |
+
+**Proof.** Only the Gaussian-seed estimate at MatMul needs explanation. For \(G,G'\in S_\kappa\),
+\[
+\begin{aligned}
+\|A(G)x(G)-A(G')x(G')\|_2
+&\le \kappa\|x(G)-x(G')\|_2\\
+&\quad+
+\frac{\|G_W-G'_W\|_F}{\sqrt{n_{\mathrm{original\ column}(W)}}}
+\|x(G')\|_2.
+\end{aligned}
+\]
+The last factor is bounded by
+\[
+\sqrt{\frac{n_{\mathrm{source}}}
+{n_{\mathrm{original\ column}(W)}}}\,B_x(X)
+\le\sqrt R\,B_x(X).
+\]
+The identical argument applies to a transpose. Dependence of \(x\) on the reused matrix causes no problem in this deterministic two-term decomposition. The other entries follow from the operator norm and Minkowski. ∎
+
+Both \(B_h\) and \(D_h\) are affine functions with nonnegative coefficients of the initial quantities \(\|v\|_{2,n_v}\).
+
+Put
+\[
+I_{v,Q}=(\mathbb E|v_1|^Q)^{1/Q},
+\]
+and define \(\overline B_{h,Q}\), \(\overline D_{h,Q}\) by replacing every initial \(\|v\|_{2,n_v}\) in those recurrences by \(I_{v,Q}\). Jensen and Minkowski give
+\[
+\|B_h(X)\|_{L^Q}\le\overline B_{h,Q},
+\qquad
+\|D_h(X)\|_{L^Q}\le\overline D_{h,Q}.
+\tag{2.1}
+\]
+
+In particular,
+\[
+\boxed{
+\mathbb E\!\left[1_{S_\kappa}\|h\|_{2,n_h}^{\,2}\right]
+\le\overline B_{h,2}^{\,2}.
+}
+\tag{2.2}
+\]
+
+This already supplies everything needed for tests with \(p\le2\).
+
+## 2.2. The operator-norm event — **proved**
+
+An event whose probability tends to one is sufficient; no almost-sure operator bound holding simultaneously for every width is needed.
+
+For an \(a\times b\) standard Gaussian matrix \(G\), \(a/b\le R\), set
+\[
+K_R=2\sqrt{2(1+R)\log9}+2.
+\]
+Then, for \(J\) original matrices,
+\[
+\mathbb P(S_{K_R}^{\,c})
+\le 2J e^{-n_{\min}/2}.
+\tag{2.3}
+\]
+
+**Proof.** Take \(1/4\)-nets of the two unit spheres, with cardinalities at most \(9^a\) and \(9^b\). The operator norm is at most twice the maximum bilinear form over the nets. Each such bilinear form for \(G/\sqrt b\) is \(N(0,1/b)\). The Gaussian tail bound and a union bound give
+\[
+\mathbb P\!\left(
+\|G/\sqrt b\|_{\mathrm{op}}>
+2\sqrt{2(a+b)\log9/b}+2
+\right)\le2e^{-b/2}.
+\]
+Sum over matrices. ∎
+
+## 2.3. Discarded coordinates need only the restricted second moment — **proved**
+
+Suppose \((\widetilde v,1_{\mathcal G})\) is jointly invariant under coordinate permutations in its CDC. Let \(P\) retain \(n\) of the \(N\) coordinates. Then
+\[
+\boxed{
+\mathbb E\!\left[
+1_{\mathcal G}\frac{\|(I-P)\widetilde v\|_2^2}{N}
+\right]
+=
+\left(1-\frac nN\right)
+\mathbb E\!\left[
+1_{\mathcal G}\frac{\|\widetilde v\|_2^2}{N}
+\right].
+}
+\tag{2.4}
+\]
+
+**Proof.** All \(N\) expectations
+\(\mathbb E[1_{\mathcal G}|\widetilde v_i|^2]\) are equal; sum \(N-n\) of them. ∎
+
+Therefore the answer to your discarded-coordinate question is **yes**: a uniform bound on
+\[
+\mathbb E[1_{\mathcal G}\|\widetilde v\|_2^2/N]
+\]
+is enough. No higher moment is involved.
+
+The qualification about the event matters: exchangeability of \(\widetilde v\) alone is insufficient if \(\mathcal G\) breaks the permutation symmetry. The larger execution’s operator-norm event preserves it.
+
+## 2.4. The only additional analytic input for higher-order tests — **proved, imported theorem**
+
+For a globally \(L\)-Lipschitz function \(f\) of a standard Gaussian vector,
+\[
+\mathbb P(|f-\mathbb Ef|>t)
+\le2e^{-t^2/(2L^2)}.
+\tag{GC}
+\]
+This is the standard Gaussian Lipschitz-concentration theorem; for example, Proposition 10.3 of Halko–Martinsson–Tropp states the one-sided version, and applying it to \(f\) and \(-f\) gives this form. [arxiv.org](https://arxiv.org/pdf/0909.4061?utm_source=chatgpt.com)
+
+For even \(Q\ge2\), tail integration yields
+\[
+\|f-\mathbb Ef\|_{L^Q}\le2\sqrt Q\,L.
+\tag{2.5}
+\]
+Indeed, for \(Q=2k\),
+\[
+\mathbb E|f-\mathbb Ef|^{2k}
+\le 2^{k+1}k!L^{2k}
+\le(2\sqrt{2k}\,L)^{2k}.
+\]
+
+## 2.5. Concentration on a restricted event — **proved**
+
+Let \(S\) have positive Gaussian measure \(\gamma\), and let \(f:S\to\mathbb R\) be \(L\)-Lipschitz. Define
+\[
+m=\gamma^{-1}\mathbb E[1_Sf].
+\]
+Then
+\[
+\boxed{
+\|1_S(f-m)\|_{L^Q}\le4\sqrt Q\,L.
+}
+\tag{2.6}
+\]
+
+**Proof.** Extend \(f\) to a globally \(L\)-Lipschitz scalar function \(F\), for example by
+\[
+F(g)=\inf_{z\in S}\{f(z)+L\|g-z\|\}.
+\]
+Put \(\mu=\mathbb EF\). Since \(F=f\) on \(S\),
+\[
+\gamma^{1/Q}|m-\mu|
+\le\|1_S(F-\mu)\|_{L^Q}.
+\]
+Consequently,
+\[
+\begin{aligned}
+\|1_S(f-m)\|_{L^Q}
+&\le \|1_S(F-\mu)\|_{L^Q}
++\gamma^{1/Q}|m-\mu|\\
+&\le2\|F-\mu\|_{L^Q}
+\le4\sqrt Q\,L.
+\end{aligned}
+\]
+There is no factor depending adversely on \(\gamma\). ∎
+
+Mathlib’s documented theorem `LipschitzOnWith.extend_real` supplies exactly the scalar extension used here. [leanprover-community.github.io](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Topology/MetricSpace/Lipschitz.html?utm_source=chatgpt.com)
+
+## 2.6. Controlling the conditional mean by coordinate swaps — **proved**
+
+Fix the initial array \(X\), and set
+\[
+\gamma=\mathbb P_G(S_\kappa)>0,\qquad
+m_h(X)=\gamma^{-1}\mathbb E_G[1_{S_\kappa}h(X,G)].
+\]
+The set \(S_\kappa\) contains a neighborhood of the zero seed, so \(\gamma>0\) at every finite dimension.
+
+The energy and initial-data Lipschitz bounds imply
+\[
+\|m_h(X)\|_{2,n_h}\le B_h(X),
+\qquad
+\|m_h(X)-m_h(X')\|_2\le A_h\|X-X'\|_2.
+\tag{2.7}
+\]
+
+Let \(h\) belong to CDC \(\mathfrak c\). Write \(X_i^{\mathfrak c}\) for the tuple of all initial coordinates in that CDC and put
+\[
+a_i=\|X_i^{\mathfrak c}\|_2,\qquad
+\beta_{\mathfrak c}
+=\left(\frac1{n_{\mathfrak c}}\sum_i a_i^2\right)^{1/2}.
+\]
+Empty initial tuples have norm zero.
+
+If \(P\) swaps coordinates \(i,j\) in that CDC, Gaussian seed invariance, invariance of \(S_\kappa\), and program equivariance give
+\[
+m_h(PX)=Pm_h(X).
+\]
+Therefore
+\[
+\sqrt2\,|m_{h,i}(X)-m_{h,j}(X)|
+\le A_h\sqrt2\,\|X_i^{\mathfrak c}-X_j^{\mathfrak c}\|_2.
+\]
+Average over \(j\), and use (2.7), to obtain
+\[
+\boxed{
+|m_{h,i}(X)|
+\le B_h(X)+A_h(a_i+\beta_{\mathfrak c}).
+}
+\tag{2.8}
+\]
+
+This argument conditions on possibly non-Gaussian initial vectors. It does not require Gaussian initial data.
+
+## 2.7. The resulting moment bound — **proved**
+
+Define
+\[
+I_{\mathfrak c,Q}
+=\left(\mathbb E\|X_1^{\mathfrak c}\|_2^Q\right)^{1/Q},
+\]
+and
+\[
+\boxed{
+U_{h,Q}
+=
+\overline B_{h,Q}
++2A_h I_{\mathfrak c,Q}
++4\sqrt Q\,\overline D_{h,Q}.
+}
+\tag{2.9}
+\]
+Then
+\[
+\boxed{
+\mathbb E\!\left[
+1_{S_\kappa}\frac1{n_h}\sum_i|h_i|^Q
+\right]\le U_{h,Q}^{\,Q}.
+}
+\tag{2.10}
+\]
+
+**Proof.** For each fixed \(X,i\), apply (2.6) to \(G\mapsto h_i(X,G)\) on \(S_\kappa\), whose Lipschitz constant is at most \(D_h(X)\). Combine the resulting fluctuation estimate with (2.8), then integrate over \(X\). Jensen gives
+\[
+\|\beta_{\mathfrak c}\|_{L^Q}\le I_{\mathfrak c,Q}.
+\]
+Equation (2.1) and Minkowski now give (2.9)–(2.10).
+
+No measurable choice of the scalar extensions as \(X\) varies is needed: the inequality is proved for every fixed \(X\), and the resulting bound concerns the original measurable program. ∎
+
+In particular,
+\[
+\mathbb P\!\left(\frac1{n_h}\sum_i|h_i|^Q>T\right)
+\le
+\mathbb P(S_\kappa^c)+\frac{U_{h,Q}^Q}{T}.
+\tag{2.11}
+\]
+
+This is all the smaller-execution moment control needed. **There is no need to control moments on the exceptional operator-norm event.**
+
+---
+
+# 3. Explicit coupling-to-test constants
+
+## 3.1. Instruction errors — **proved**
+
+Let \(n_{\mathfrak c}\le N_{\mathfrak c}\), and put
+\[
+\delta=\max_{\mathfrak c}\left(1-\frac{n_{\mathfrak c}}{N_{\mathfrak c}}\right)
+\le\frac12.
+\]
+Use your common-submatrix coupling. Let \(\mathcal G\) be the larger execution’s event \(\|A_W^N\|_{\mathrm{op}}\le K\).
+
+The smaller operator is
+\[
+A_W^n
+=\lambda_W E_{\mathfrak a}^{\top}A_W^N E_{\mathfrak b},
+\qquad
+\lambda_W=\sqrt{\frac{N_{\mathfrak b}}{n_{\mathfrak b}}},
+\]
+and its transpose uses the same \(\lambda_W\). On \(\mathcal G\), both executions have operator norms at most \(\sqrt2K\).
+
+Compute the preceding moment constants with cap \(\sqrt2K\). Define
+\[
+d_h=
+\left(
+\mathbb E[1_{\mathcal G}\|E h-\widetilde h\|_{2,N_h}^2]
+\right)^{1/2}.
+\]
+Then \(d_h\le c_h\sqrt\delta\), with valid recursive constants
+\[
+\begin{aligned}
+c_v&=I_{v,2} &&\text{for an initial vector},\\
+c_{\phi(x^1,\ldots,x^k)}
+&=L_\phi\sum_jc_{x^j}+\overline B_{\phi,2},\\
+c_{Bx}
+&=\sqrt2K\sqrt R\,c_x+3\overline B_{Bx,2}.
+\end{aligned}
+\tag{3.1}
+\]
+
+**Proof.** For a MatMul, your exact identity is, with \(P=EE^\top\),
+\[
+e_{Bx}
+=\lambda_W P_{\mathrm{out}}B e_x
++(\lambda_W-1)P_{\mathrm{out}}\widetilde{Bx}
+-(I-P_{\mathrm{out}})\widetilde{Bx}.
+\tag{3.2}
+\]
+Use \(\lambda_W\le\sqrt2\), \(\lambda_W-1\le2\delta\), the normalized operator bound, and (2.4). This gives the last recurrence. For Nonlin, use Lipschitzness on retained coordinates and (2.4) for the discarded output coordinates. Initial vectors use (2.4) directly. ∎
+
+## 3.2. Test comparison — **proved**
+
+Let \(U_{h,Q}\) dominate the restricted \(Q\)-moment constants for both executions. For \(Q=2\), one may use the energy constant \(\overline B_{h,2}\), without Gaussian concentration.
+
+For the tested vectors \(h^1,\ldots,h^k\), set
+\[
+H_\psi=\left(1+2\sum_jU_{h^j,Q}\right)^{p-1},
+\]
+\[
+V_\psi=(|\psi(0)|+L_\psi)
+\left(1+\sum_jU_{h^j,Q}\right)^p,
+\]
+and
+\[
+C_\psi=2L_\psi H_\psi\sum_jc_{h^j}+3V_\psi.
+\tag{3.3}
+\]
+Writing \(A_n,A_N\) for the two empirical test averages,
+\[
+\boxed{
+\mathbb E[1_{\mathcal G}|A_n-A_N|]
+\le C_\psi\sqrt\delta,
+}
+\tag{3.4}
+\]
+and hence
+\[
+\boxed{
+\mathbb P(|A_n-A_N|>t)
+\le2J e^{-N_{\min}/2}+\frac{C_\psi\sqrt\delta}{t}.
+}
+\tag{3.5}
+\]
+
+**Proof.** Split the difference into:
+
+1. the test differences on retained coordinates;
+2. the change from denominator \(n\) to denominator \(N\);
+3. the discarded larger-execution test values.
+
+For the first term, Cauchy–Schwarz on the product of the probability space and the uniform coordinate space gives
+\[
+2L_\psi H_\psi\sum_jd_{h^j}.
+\]
+The factor \(2\) uses \(N/n\le2\). The other two terms are bounded by \(3\delta V_\psi\), using exchangeability for the discarded terms and the growth bound
+\[
+|\psi(u)|\le(|\psi(0)|+L_\psi)(1+\|u\|_1)^p.
+\]
+Now use (3.1), \(\delta\le\sqrt\delta\), and Markov. ∎
+
+Thus your reduction can retain the exponent \(1/2\) at the test level, using initial moments of order \(Q=\max(2,2p-2)\) when \(p\) is an integer. The proposed \(2p\)-moment assumption is more than sufficient.
+
+---
+
+# 4. Scale invariance and what finite-width continuity proves
+
+## 4.1. The orientation factors and scale invariance — **proved**
+
+Let the original normalized operator be
+\[
+A:\mathfrak b\to\mathfrak a,\qquad
+r=\frac{\rho_{\mathfrak a}}{\rho_{\mathfrak b}}.
+\]
+For an oriented operator \(B\), define
+\[
+\gamma_B=\frac{\rho_{\mathrm{out}(B)}}{\rho_{\mathrm{in}(B)}},
+\qquad
+t_B=\text{its limiting variance parameter}.
+\]
+Under your normalization:
+
+| Oriented operator \(B\) | \(\gamma_B\) | \(t_B\) |
+|---|---:|---:|
+| \(A\) | \(r\) | \(1\) |
+| \(A^\top\) | \(r^{-1}\) | \(r\) |
+
+For \(g=Bx\), let the reverse history be
+\[
+Y=(Z^{y_i})_{i=1}^k,\qquad
+V=(\widehat Z^{B^\top y_i})_{i=1}^k,
+\]
+and put
+\[
+C=\mathbb E[YY^\top],\qquad b=\mathbb E[VZ^x].
+\]
+The derivative-free correction is
+\[
+\boxed{
+\dot Z^{Bx}=Y^\top a,\qquad
+a=\gamma_B^{-1}C^+b.
+}
+\tag{4.1}
+\]
+These are the orientation factors in Yang’s Definition F.6 and Remark F.7. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+In particular, for an application of \(A^\top\), the correction coefficient is
+\[
+a=r\,C^+b.
+\]
+The multiplier in the derivative presentation of that correction is also \(t_{A^\top}=r\). For a forward application of \(A\), the derivative multiplier is \(1\), while the derivative-free formula has prefactor \(r^{-1}\).
+
+As a check, the correction in \(A^\top A x\), for an initial \(x\), is \(rZ^x\).
+
+Multiplying every \(\rho_{\mathfrak c}\) by any common \(c>0\) leaves all \(\gamma_B,t_B\) unchanged. Induction over the recursion then leaves:
+
+- every hat covariance;
+- every \(C,b,a\);
+- every Nonlin output law
+
+unchanged. Therefore
+\[
+\boxed{\mathcal L(Z_{c\rho})=\mathcal L(Z_\rho).}
+\tag{4.2}
+\]
+
+This is equality of limiting laws, not equality of finite-width laws. In particular,
+\[
+Z_s\overset d=Z_{s/D},
+\]
+which justifies reading \(s_{\mathfrak c}\lceil m/D\rceil\) as the profile \(q=s/D\).
+
+## 4.2. Rational-profile continuity from finite-width coupling — **proved**
+
+For positive rational profiles \(q\), let
+\[
+F_\psi(q)=\mathbb E\psi(Z_q).
+\]
+Fix a compact box \([a,b]^{\mathcal C}\subset(0,\infty)^{\mathcal C}\). The constant \(C_\psi\) in (3.5) can be chosen uniformly on this box.
+
+For rational \(q,r\) sufficiently close, put \(u=q\vee r\). Choose a common denominator and execute the three exact commensurate profiles along the same integer multiplier. Then
+\[
+\boxed{
+|F_\psi(q)-F_\psi(r)|
+\le
+2C_\psi a^{-1/2}\|q-r\|_\infty^{1/2}.
+}
+\tag{4.3}
+\]
+
+**Proof.** Compare \(q\) with \(u\). Their relative discrepancy satisfies
+\[
+\delta\le\frac{\|q-r\|_\infty}{a}.
+\]
+Both empirical averages converge in probability to their respective constants by the commensurate theorem.
+
+Let \(d=|F_\psi(q)-F_\psi(u)|\). For every \(0<t<d\), the probability that the coupled averages differ by more than \(t\) tends to \(1\). Equation (3.5) implies
+\[
+1\le C_\psi\sqrt\delta/t.
+\]
+Let \(t\uparrow d\). Thus \(d\le C_\psi\sqrt\delta\). Repeat for \(r,u\) and use the triangle inequality. ∎
+
+It follows that \(F_\psi\) has a unique continuous extension \(\overline F_\psi\) to positive real profiles: every rational approximating sequence is Cauchy by (4.3), and interleaving two sequences proves independence of the choice.
+
+Your upper-profile coupling and two-limit lemma therefore prove
+\[
+A_{n(m)}\xrightarrow{P}\overline F_\psi(\rho)
+\]
+without any analysis of the irrational recursion.
+
+## 4.3. The remaining identification requirement — **proved**
+
+That argument alone does not identify \(\overline F_\psi(\rho)\) with the separately defined \(\mathbb E\psi(Z_\rho)\).
+
+A sufficient minimal bridge is:
+
+> For each target \(\rho\) and test \(\psi\), there exists one rational upper sequence \(q_j\to\rho\) such that
+> \[
+> \mathbb E\psi(Z_{q_j})\longrightarrow\mathbb E\psi(Z_\rho).
+> \tag{4.4}
+> \]
+
+The next proof establishes the stronger statement of continuity along every sequence, including at singular covariances. It is short enough that a separate construction of \(\overline F_\psi\) can be omitted from the main formal proof if desired.
+
+---
+
+# 5. A replacement for the singular Stein argument
+
+## 5.1. A Gaussian covariance lemma — **proved**
+
+Let \(V\in\mathbb R^k\) be centered Gaussian with covariance \(S\succeq0\). Let \(U\) be independent of \(V\). Suppose \(F(v,u)\) is uniformly \(L\)-Lipschitz in \(v\), for Euclidean norm, and \(F(V,U)\in L^2\). Put
+\[
+b=\mathbb E[VF(V,U)].
+\]
+Then
+\[
+\boxed{
+b\in\operatorname{range}S,\qquad
+\|S^+b\|_2\le L.
+}
+\tag{5.1}
+\]
+
+**Proof.** Fix \(w\in\mathbb R^k\). Set
+\[
+T=w^\top V,\qquad v=w^\top Sw.
+\]
+
+If \(v=0\), then \(T=0\) almost surely and \(Sw=0\), so \(w^\top b=0\).
+
+If \(v>0\), define
+\[
+u=\frac{Sw}{v},\qquad R=V-uT.
+\]
+The pair \((R,T)\) is jointly Gaussian, and
+\[
+\operatorname{Cov}(R,T)=Sw-uv=0.
+\]
+Thus \(T\) is independent of \((R,U)\). Conditional centering gives
+\[
+\begin{aligned}
+\left|\mathbb E_T[T F(R+uT,U)]\right|
+&=
+\left|\mathbb E_T[T(F(R+uT,U)-F(R,U))]\right|\\
+&\le L\|u\|\mathbb ET^2
+=L\|Sw\|.
+\end{aligned}
+\]
+Hence, for every \(w\),
+\[
+|w^\top b|\le L\|Sw\|.
+\tag{5.2}
+\]
+
+Taking \(w\in\ker S\) proves \(b\perp\ker S\), hence \(b\in\operatorname{range}S\). Let \(c=S^+b\), so \(Sc=b\) and \(c\in\operatorname{range}S\). Apply (5.2) with \(w=S^+c\):
+\[
+\|c\|^2=w^\top b\le L\|Sw\|=L\|c\|.
+\]
+Therefore \(\|c\|\le L\). ∎
+
+No derivative or Stein identity appears.
+
+## 5.2. The actual correction coefficients are bounded — **proved**
+
+For the notation in (4.1),
+\[
+S:=\operatorname{Cov}(V)
+=t_{B^\top}C
+=\gamma_Bt_BC.
+\tag{5.3}
+\]
+
+Expand the input \(Z^x\) as a formal function of primitive initial variables and Gaussian hats:
+\[
+Z^x=F_x(V,U).
+\]
+Here \(V\) contains the relevant reverse-hat family, and \(U\) contains the other primitive hat families and initial variables. Thus \(U\perp V\).
+
+It is important that \(U\) consists of **primitive variables**, not previous actual vector variables, which can depend on \(V\). No independence between \(Y\) and \(V\) is asserted or needed.
+
+If \(F_x\) has global Lipschitz constant \(\ell_x\), then (5.1) gives
+\[
+\boxed{
+\|a\|
+=\|t_BS^+b\|
+\le t_B\ell_x.
+}
+\tag{5.4}
+\]
+Moreover,
+\[
+\boxed{Ca=\gamma_B^{-1}b.}
+\tag{5.5}
+\]
+
+These bounds concern the actual Moore–Penrose coefficient in the recursion.
+
+**History convention.** Include every reverse hat needed to express the current input. An identity Nonlin before MatMul resolves a strict “introduced before the input” convention. Including additional unused reverse hats does not change the correction: block Gaussian regression gives
+\[
+b_1=C_{10}C_{00}^+b_0.
+\]
+Thus an old solution \(a_0\) extends to \((a_0,0)\) in the enlarged normal equations. Two solutions differ by an element \(z\in\ker C\), and
+\[
+\mathbb E(Y^\top z)^2=z^\top Cz=0.
+\]
+They therefore produce the same dot random variable.
+
+## 5.3. Uniform bounds for the formal limiting functions — **proved**
+
+Fix a compact positive profile set, and let
+\[
+t_*=\sup_{\rho,B}t_B(\rho)<\infty.
+\]
+Represent each limiting vector as
+\[
+Z_\rho^h=f_h^\rho(I,H_\rho),
+\]
+where \(I\) is the fixed initial coordinate tuple and \(H_\rho\) is the finite vector of Gaussian hats.
+
+Uniform Lipschitz constants \(\ell_h\) and intercept bounds \(b_h\), satisfying
+\[
+|f_h^\rho(z)|\le b_h+\ell_h\|z\|_2,
+\tag{5.6}
+\]
+are given by:
+
+\[
+\begin{array}{lll}
+\text{Initial:}
+&\ell_h=1,&b_h=0,\\[2mm]
+\text{Nonlin:}
+&\ell_h=L_\phi\sum_j\ell_{x^j},
+&b_h=|\phi(0)|+L_\phi\sum_jb_{x^j},\\[2mm]
+\text{MatMul }g=Bx:
+&\ell_g=1+t_*\ell_x\sum_i\ell_{y_i},
+&b_g=t_*\ell_x\sum_i b_{y_i}.
+\end{array}
+\tag{5.7}
+\]
+
+**Proof.** At a MatMul, use
+\[
+f_g^\rho=\text{new hat coordinate}+\sum_i a_i f_{y_i}^\rho
+\]
+and (5.4). The other cases are direct. All quantities used on the right are already defined. ∎
+
+For completeness, covariance and moment bounds are also explicit. Put
+\[
+M_I=\mathbb E\|I\|_2^2.
+\]
+Starting at \(T=0\), update a bound for the trace of the hat covariance at \(g=Bx\) by
+\[
+T_{\mathrm{new}}
+=
+T+2t_*\bigl[b_x^2+\ell_x^2(M_I+T)\bigr].
+\tag{5.8}
+\]
+This follows because the new hat variance is \(t_B\mathbb E|Z^x|^2\).
+
+If the full hat dimension is \(K\), then, for even \(Q\),
+\[
+\boxed{
+\|Z_\rho^h\|_{L^Q}
+\le
+b_h+\ell_h\left(
+\|\|I\|_2\|_{L^Q}+\sqrt{TKQ}
+\right).
+}
+\tag{5.9}
+\]
+Indeed, write \(H_\rho=\Sigma_\rho^{1/2}G\), use
+\(\|\Sigma_\rho^{1/2}\|_{\mathrm{op}}\le\sqrt T\), and
+\(\|\|G\|_2\|_{L^Q}\le\sqrt{KQ}\).
+
+These limiting-recursion bounds require no finite-width concentration argument.
+
+## 5.4. A direct continuity estimate for dot terms — **proved**
+
+Let \(Y_j,Y_0\in L^2(\Omega;\mathbb R^k)\), and define
+\[
+C_j=\mathbb E[Y_jY_j^\top].
+\]
+Suppose
+\[
+C_ja_j=d_j,\qquad C_0a_0=d_0,\qquad
+\|a_j\|,\|a_0\|\le M.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\|Y_j^\top a_j-Y_0^\top a_0\|_{L^2}
+\le{}&
+M\|Y_j-Y_0\|_{L^2(\ell^2)}\\
+&+
+\sqrt{2M\left(
+M\|C_j-C_0\|_{\mathrm{op}}+\|d_j-d_0\|
+\right)}.
+\end{aligned}
+}
+\tag{5.10}
+\]
+
+**Proof.** Split the difference into
+\[
+(Y_j-Y_0)^\top a_j+Y_0^\top(a_j-a_0).
+\]
+The first term has the stated linear bound. For the second,
+\[
+\|Y_0^\top(a_j-a_0)\|_{L^2}^2
+=(a_j-a_0)^\top C_0(a_j-a_0),
+\]
+while the normal equations give
+\[
+C_0(a_j-a_0)
+=(C_0-C_j)a_j+(d_j-d_0).
+\]
+Apply Cauchy–Schwarz and \(\|a_j-a_0\|\le2M\). ∎
+
+This avoids proving that \(a_j\to a_0\). It works across changes of rank.
+
+## 5.5. Gaussian square-root coupling — **proved**
+
+For \(K\times K\) positive semidefinite matrices,
+\[
+\boxed{
+\|A^{1/2}-B^{1/2}\|_F^2
+\le\sqrt K\,\|A-B\|_F.
+}
+\tag{5.11}
+\]
+
+**Proof.** Diagonalize \(A\) and \(B\), with eigenvalues \(\lambda_i,\mu_j\) and eigenvectors \(u_i,v_j\). Set \(w_{ij}=|\langle u_i,v_j\rangle|^2\). Then
+\[
+\begin{aligned}
+\|A^{1/2}-B^{1/2}\|_F^2
+&=\sum_{ij}w_{ij}(\sqrt{\lambda_i}-\sqrt{\mu_j})^2\\
+&\le\sum_{ij}w_{ij}|\lambda_i-\mu_j|\\
+&\le\sqrt K
+\left(\sum_{ij}w_{ij}(\lambda_i-\mu_j)^2\right)^{1/2}\\
+&=\sqrt K\,\|A-B\|_F.
+\end{aligned}
+\]
+Here \(\sum_{ij}w_{ij}=K\). ∎
+
+Consequently, if \(\Sigma_j\to\Sigma_0\), the coupling
+\[
+H_j=\Sigma_j^{1/2}G,\qquad H_0=\Sigma_0^{1/2}G
+\tag{5.12}
+\]
+satisfies \(H_j\to H_0\) in \(L^2\).
+
+## 5.6. Complete continuity induction — **proved**
+
+Use the following strengthened invariant for each program prefix:
+
+1. Its hat covariance \(\Sigma_\rho\) is continuous in \(\rho\).
+2. Whenever \(\rho_j\to\rho_0\) and the prefix hats are coupled with their prescribed Gaussian laws so that
+   \[
+   \|H_j-H_0\|_{L^2}\to0,
+   \]
+   using a common initial tuple \(I\) independent of the coupled hats, every evaluated output in the prefix converges in \(L^2\).
+
+Initial variables satisfy this trivially. Nonlin follows from global Lipschitzness.
+
+At a MatMul \(g=Bx\):
+
+**Covariance step.** Use the canonical coupling (5.12) for the old prefix. The induction hypothesis gives \(L^2\) convergence of all old outputs. Every entry of the new hat covariance is either zero or
+\[
+t_B(\rho)\,\mathbb E[Z_\rho^x Z_\rho^y],
+\]
+so it converges. The enlarged covariance is positive semidefinite because its own-family block is a Gram matrix.
+
+**Output step.** Now take an arbitrary \(L^2\)-convergent coupling of the enlarged hats. Its restriction to the old hats satisfies the induction hypothesis. Thus \(Y_j,V_j,Z_j^x\) converge in \(L^2\). In particular,
+\[
+C_j\to C_0,\qquad b_j=\mathbb E[V_jZ_j^x]\to b_0.
+\]
+Explicitly,
+\[
+\|C_j-C_0\|_{\mathrm{op}}
+\le
+(\|Y_j\|_{L^2}+\|Y_0\|_{L^2})\|Y_j-Y_0\|_{L^2},
+\]
+and
+\[
+\|b_j-b_0\|
+\le
+\|V_j-V_0\|_{L^2}\|Z_j^x\|_{L^2}
++\|V_0\|_{L^2}\|Z_j^x-Z_0^x\|_{L^2}.
+\]
+Hence \(d_j=\gamma_{B,j}^{-1}b_j\to d_0\). Equation (5.4) gives a uniform bound on the coefficients, and (5.10) proves convergence of the dot term. The new hat coordinate converges by assumption.
+
+Both invariant statements therefore hold for the enlarged prefix. This completes the finite induction.
+
+Finally, (1.1), Cauchy–Schwarz, and (5.9) give
+\[
+\mathbb E|\psi(Z_{\rho_j})-\psi(Z_{\rho_0})|\longrightarrow0.
+\tag{5.13}
+\]
+
+Thus
+\[
+\boxed{\rho\longmapsto\mathbb E\psi(Z_\rho)
+\text{ is continuous on }(0,\infty)^{\mathcal C}.}
+\]
+
+There is no separate singular-covariance case.
+
+For expectation continuity alone, initial moments of order \(\max(2,p)\) suffice: under the full canonical coupling, (5.6) gives the common envelope
+\[
+|Z_{\rho_j}^h|\le C_h(1+\|I\|+\|G\|),
+\]
+and the \(p\)-growth of \(\psi\) gives an integrable dominating envelope. The \(Q\)-moment/Cauchy–Schwarz version is the shorter argument if those moments are already available.
+
+---
+
+# 6. Scalar moment feedback
+
+## 6.1. Jointly globally Lipschitz feedback — **proved**
+
+Assume every Nonlin\(+\) function and Moment integrand is jointly globally Lipschitz in its vector-coordinate and scalar arguments. Fixed primitive scalar constants are allowed.
+
+A scalar can be represented, wherever used, by its constant broadcast vector. Averaging from dimension \(b\) and broadcasting to dimension \(a\) is the deterministic linear map
+\[
+T_{a,b}x=\frac1b\mathbf1_a\mathbf1_b^\top x.
+\]
+It satisfies
+\[
+\|T_{a,b}\|_{\mathrm{op}}=\sqrt{a/b},
+\qquad
+\|T_{a,b}x\|_{2,a}\le\|x\|_{2,b}.
+\tag{6.1}
+\]
+Therefore the invariant table in §2 acquires one row:
+\[
+\boxed{
+B_{T x}=B_x,\qquad
+D_{T x}=\sqrt R\,D_x,\qquad
+A_{T x}=\sqrt R\,A_x.
+}
+\tag{6.2}
+\]
+The entire restricted moment proof applies unchanged.
+
+For the dimension coupling, if
+\[
+\theta_n=\frac1n\sum_i f_i,\qquad
+\theta_N=\frac1N\sum_i\widetilde f_i,
+\]
+then
+\[
+\boxed{
+\|1_{\mathcal G}(\theta_n-\theta_N)\|_{L^2}
+\le2d_f+3\delta U_{f,2}.
+}
+\tag{6.3}
+\]
+
+**Proof.** Split into retained-coordinate differences, denominator change, and discarded coordinates. Cauchy–Schwarz bounds the first term by \(\sqrt2d_f\). For the other terms, Minkowski and exchangeability give bounds of order \(\delta U_{f,2}\); the displayed constants are conservative. ∎
+
+Broadcasting this scalar into a CDC adds at most
+\[
+\|1_{\mathcal G}(\theta_n-\theta_N)\|_{L^2}
++\sqrt\delta\,\|1_{\mathcal G}\theta_N\|_{L^2}.
+\tag{6.4}
+\]
+Thus the same finite recursive \(\sqrt\delta\) comparison and test estimate hold for the \(+\) program.
+
+## 6.2. Successive freezing removes the need for rank stability — **proved**
+
+Assume the moment-free real-ratio theorem has been established as above. Fix a positive real profile \(\rho\).
+
+Order the Moment instructions. Define their candidate limits successively by replacing all preceding scalar instructions by their already-defined deterministic limits and applying the moment-free limiting recursion.
+
+Suppose the first \(j-1\) scalar instructions have been proved to converge. Replace them by their limits in the prefix before Moment \(j\). This gives a fixed, moment-free, globally Lipschitz program.
+
+Couple the actual and frozen executions using the same initial vectors and matrices. On the operator-norm event, instruction induction gives
+\[
+\|h_{\mathrm{actual}}-h_{\mathrm{frozen}}\|_{2,n_h}
+\xrightarrow{P}0
+\tag{6.5}
+\]
+for every vector in that prefix: MatMul multiplies errors by a bounded factor, and Nonlin\(+\) adds the previous vector errors and scalar errors with its Lipschitz constant.
+
+For the next scalar,
+\[
+\begin{aligned}
+|\theta_j-\theta_{j,\mathrm{frozen}}|
+\le L_j\Big(
+\sum_r\|h^r_{\mathrm{actual}}-h^r_{\mathrm{frozen}}\|_{2,n}
++\sum_{\ell<j}|\theta_\ell-\theta_\ell^*|
+\Big)
+\xrightarrow{P}0.
+\end{aligned}
+\tag{6.6}
+\]
+The moment-free theorem applied to the frozen program identifies the limit of \(\theta_{j,\mathrm{frozen}}\). This proves convergence of scalar \(j\).
+
+There are finitely many scalar instructions, so induction finishes. Compare the final vectors with the fully frozen base program, and transfer pseudo-Lipschitz terminal tests using (1.3) and the moment bounds from (6.2).
+
+The candidate scalar limits are exactly the \(ZMoment\) recursion. Therefore the real-ratio \(+\) theorem holds under these joint Lipschitz assumptions **without rank stability**.
+
+This proof does not require rank stability at nearby rational profiles.
+
+## 6.3. Continuity for the \(+\) limit can come afterwards — **proved**
+
+Once §6.2 establishes the \(+\) theorem at every positive real profile, compare finite-width executions at \(\rho,\rho'\), using their coordinatewise maximum profile as the larger execution.
+
+Equations (6.3)–(6.4) extend (3.5). Applying the now-established theorem at both profiles identifies both limits with their \(Z_{\mathrm{VarDim}}^+\) expectations. The argument of §4.2 then proves continuity, with the same local \(1/2\)-Hölder modulus under the global Lipschitz assumptions.
+
+Thus a separate continuity proof for the \(+\) recursion is unnecessary.
+
+## 6.4. Quadratic Moments admit a cheap localized extension — **proved**
+
+The preceding global Lipschitz hypothesis excludes squared norms and inner products. They can still be covered without the old §2.
+
+Suppose a Moment integrand satisfies the order-two bound
+\[
+|\phi(u;\theta)-\phi(v;\eta)|
+\le
+L(1+\|u\|_1+\|v\|_1+\|\theta\|_1+\|\eta\|_1)
+(\|u-v\|_1+\|\theta-\eta\|_1).
+\]
+Let
+\[
+F_n(x;\theta)=\frac1n\sum_i\phi(x_i;\theta),
+\qquad
+B=\sum_j\|x^j\|_{2,n}+\|\theta\|_1.
+\]
+Then
+\[
+|F_n(x;\theta)|\le|\phi(0;0)|+L(B+B^2),
+\tag{6.7}
+\]
+and, for a second state of size \(B'\),
+\[
+\boxed{
+|F_n(x;\theta)-F_n(y;\eta)|
+\le
+L(1+B+B')
+\left(\sum_j\|x^j-y^j\|_{2,n}+\|\theta-\eta\|_1\right).
+}
+\tag{6.8}
+\]
+Both follow directly from Cauchy–Schwarz.
+
+The useful invariant is therefore:
+
+> Every nonmatrix operation is bounded and Lipschitz on bounded state sets, with constants independent of dimension, when vector states use normalized \(\ell^2\) norms and scalar states use absolute value.
+
+For vector nonlinearities, also require that freezing the scalar arguments produces a globally Lipschitz coordinate function, so the base theorem remains applicable. Globally Lipschitz feedback and scalar multiplication \((x,\theta)\mapsto\theta x\) satisfy these requirements; the latter has value bound \(B^2\) and Lipschitz bound \(B\) on a state ball of radius \(B\).
+
+Here is the full localization argument.
+
+Set
+\[
+T(X)=\sum_{v\text{ initial}}\|v\|_{2,n_v},
+\qquad
+I_0=\sum_{v\text{ initial}}I_{v,2}.
+\]
+Then
+\[
+\mathbb P(T(X)>M)\le I_0^2/M^2.
+\tag{6.9}
+\]
+On \(S_\kappa\cap\{T\le M\}\), finite instruction induction gives deterministic energy, Gaussian-seed sensitivity, and initial-data sensitivity bounds
+\[
+B_h(M),\quad D_h(M),\quad A_h(M).
+\]
+Use (6.7) for values and \(L(1+2B)\) for sensitivity at a quadratic Moment. For a general state operation with normalized Lipschitz constant \(L_B\), a conservative raw-vector sensitivity update is
+\[
+D_{\mathrm{out}}\le\sqrt R\,L_B\sum D_{\mathrm{in}},
+\qquad
+A_{\mathrm{out}}\le\sqrt R\,L_B\sum A_{\mathrm{in}}.
+\]
+The MatMul row remains the one in §2.
+
+The coordinate-swap argument remains valid because \(\{T\le M\}\) is invariant under swaps. Hence
+\[
+\boxed{
+\mathbb E\!\left[
+1_{S_\kappa}1_{\{T\le M\}}
+\frac1{n_h}\sum_i|h_i|^Q
+\right]
+\le
+\left[B_h(M)+2A_h(M)I_{\mathfrak c,Q}
++4\sqrt Q\,D_h(M)\right]^Q.
+}
+\tag{6.10}
+\]
+Together with (6.9), this proves empirical-moment tightness uniformly on compact positive profile sets.
+
+For dimension comparison, treat a quadratic Moment as an aggregate operation; do not require its integrand vector to satisfy an \(\ell^2\) energy bound. The exact identity
+\[
+F_N(Ex;\theta)
+=\frac nN F_n(x;\theta)
++\left(1-\frac nN\right)\phi(0;\theta)
+\tag{6.11}
+\]
+and (6.8) control its dimension error. On a state ball, this gives a fixed Lipschitz multiple of the existing errors plus \(O(\delta)\), with explicit constants from (6.7)–(6.8).
+
+Localizing on the larger initial-energy cap therefore gives
+\[
+\boxed{
+\mathbb P(|A_n-A_N|>t)
+\le
+2Je^{-N_{\min}/2}
++\frac{I_0^2}{M^2}
++\frac{C_\psi(M)\sqrt\delta}{t}.
+}
+\tag{6.12}
+\]
+The smaller initial energy is at most \(\sqrt2 M\) on that event, so its constants may be computed on the cap \(2M\).
+
+First choose \(M\) large, then \(\delta\) small. Successive freezing uses (6.8) and tight state norms in place of (6.6), and otherwise proceeds identically. This proves the same qualitative real-ratio and continuity conclusions, without rank stability, for quadratic Moments and the stated local scalar-feedback operations.
+
+Generic higher-degree Moments do not satisfy this particular \(\ell^2\)-state invariant: for \(q>2\),
+\[
+x=\sqrt n\,e_1
+\quad\Longrightarrow\quad
+\|x\|_{2,n}=1,\qquad
+\frac1n\sum_i|x_i|^q=n^{q/2-1}.
+\]
+They require additional higher-moment localization.
+
+## 6.5. Regularity in the scalar arguments is necessary — **proved**
+
+Being Lipschitz only in the vector arguments, for each fixed scalar, is insufficient.
+
+Let \(z_i\) be iid \(N(0,1)\), and set
+\[
+\theta_n=\frac1n\sum_i z_i,\qquad y_i=1_{\{\theta_n>0\}}.
+\]
+The vector-coordinate map is \(0\)-Lipschitz, and \(\theta_n\to0\) in probability. Nevertheless,
+\[
+\frac1n\sum_i y_i
+\]
+is Bernoulli\((1/2)\) for every \(n\), so it does not converge to the recursion’s value at scalar \(0\). There are no matrices, so matrix rank stability is vacuous.
+
+Joint Lipschitzness, or a suitable local parameter-control condition such as the one above, must be stated.
+
+---
+
+# 7. Suggested formalization order
+
+**Heuristic — formalization choice.** I would organize the development in this order:
+
+| Stage | Mathematical dependency proved above |
+|---|---|
+| Moment-free theorem for tests of growth order \(p\le2\) | Energy invariant, exchangeable deletion, existing coupling and two-limit lemma |
+| Identification with \(Z_\rho\) | Gaussian covariance lemma (5.1), normal-equation estimate (5.10), PSD square-root coupling |
+| Higher-order terminal tests | Restricted scalar concentration lemma (2.6), coordinate-swap mean bound, moment constant (2.9) |
+| Jointly Lipschitz \(+\) theorem | Averaging/broadcasting row and successive scalar freezing |
+| Quadratic Moments | Initial-energy localization and aggregate estimate (6.8) |
+
+**Proved.** With this organization, the mathematical proof requires none of the earlier Schatten-Jacobian, Gaussian-rotation, mollification, singular-Stein, or correction-representative machinery. The only substantial extra analytic input for higher-order finite-width tests is scalar Gaussian concentration. For tests through quadratic growth, even that input can be omitted.

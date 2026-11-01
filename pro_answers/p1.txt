@@ -1,0 +1,1542 @@
+**Proved:** There is an all-time output-convergence theorem for your actual Gaussian network with ordinary \(\tanh\), under a sufficiently small fixed target and learning rate. It allows nonvanishing changes in **both hidden feature layers** as \(n\to\infty\).
+
+**Proved:** There is also a bounded-output counterexample within your architecture, using a steep \(\tanh\). Its finite-width outputs eventually converge to the same optimum as the infinite-width limit, but develop a fixed-height transient discrepancy at time \(\Theta(\log n)\). For that example, the logarithmic threshold can be identified exactly.
+
+The positive theorem does **not** use strict contraction of the entire hidden state. Such contraction is generally impossible near interpolation. It uses a norm strong enough to control the executed updates, proves contraction of the residual, and combines that with fixed-time convergence.
+
+All mathematical results below are labelled **proved**, including conditional theorems whose hypotheses are stated explicitly. No numerical evidence is used. The explicit constants are conservative; the small-target theorem establishes a width-independent basin, not practical hyperparameter values.
+
+---
+
+# 1. Parametrization and exact finite-width dynamics
+
+## **Proved: your parametrization is already μP**
+
+Your exponents are exactly
+\[
+a_1=-\frac12,\qquad a_2=0,\qquad a_3=\frac12,
+\qquad b_1=b_2=b_3=\frac12,\qquad c=0.
+\]
+These agree with Yang–Hu’s Definition 4.1. The fixed normalization \(1/\sqrt d\) does not change the width scaling. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c.pdf?utm_source=chatgpt.com)
+
+For the single training input, introduce
+\[
+u=h^1,\qquad A=W^2,\qquad a=nW^3=\sqrt n\,w^3.
+\]
+Then initialization is exactly
+\[
+u_i,a_i\overset{\mathrm{iid}}{\sim}N(0,1),
+\qquad
+A_{ij}\overset{\mathrm{iid}}{\sim}N(0,1/n),
+\]
+with these three objects independent.
+
+Define
+\[
+\langle v,w\rangle_n=\frac1n v^\top w,\qquad
+\|v\|_n^2=\langle v,v\rangle_n,
+\]
+and write
+\[
+x=\phi(u),\qquad v=Ax,\qquad z=\phi(v),\qquad
+f=\langle a,z\rangle_n,\qquad r=f-y.
+\]
+The useful backward variables are
+\[
+p=a\odot\phi'(v),\qquad
+b=A^\top p,\qquad
+c=\phi'(u)\odot b.
+\]
+
+The original SGD updates become **exactly**
+\[
+\boxed{
+u^+=u-\eta r c,\qquad
+A^+=A-\eta r\,\frac{px^\top}{n},\qquad
+a^+=a-\eta r z.
+}
+\tag{1}
+\]
+
+For the first identity, the map \(w^1\mapsto u\) has rowwise squared norm
+\[
+n\frac{\|\xi\|^2}{d}=n.
+\]
+Components of \(w^1\) orthogonal to the training input are unchanged and irrelevant to this output.
+
+## **Proved: the appropriate state norm**
+
+Use the Hilbert norm
+\[
+\boxed{
+\|(\Delta u,\Delta A,\Delta a)\|_{\mathcal H_n}^2
+=
+\|\Delta u\|_n^2+\|\Delta A\|_F^2+\|\Delta a\|_n^2.
+}
+\tag{2}
+\]
+
+The gradient of \(f\) in this Hilbert structure is
+\[
+G(\theta)=\nabla_{\mathcal H_n}f(\theta)
+=
+\left(c,\frac{px^\top}{n},z\right),
+\qquad \theta=(u,A,a).
+\]
+Thus (1) is
+\[
+\theta^+=\theta-\eta rG(\theta),
+\tag{3}
+\]
+and the scalar tangent coefficient is
+\[
+\boxed{
+K(\theta)=\|G(\theta)\|_{\mathcal H_n}^2
+=
+\|c\|_n^2+\|p\|_n^2\|x\|_n^2+\|z\|_n^2.
+}
+\tag{4}
+\]
+
+This norm controls feature changes. For ordinary \(\tanh\),
+\[
+\|\Delta x\|_n\le\|\Delta u\|_n,
+\]
+and
+\[
+\|Ax-A'x'\|_n
+\le
+\|A-A'\|_{\mathrm{op}}\|x\|_n
++\|A'\|_{\mathrm{op}}\|x-x'\|_n.
+\]
+The Frobenius norm controls the operator norm of the matrix difference.
+
+There is no requirement that \(\|A_0\|_F\) be bounded: it is the **difference** \(\Delta A\) that is measured in Frobenius norm.
+
+---
+
+# 2. A deterministic lemma that gives uniformity
+
+## **Proved: local residual contraction with a closed path-length bound**
+
+Let \(F:\mathcal H\to\mathbb R\) be continuously differentiable on a finite-dimensional Hilbert space. Write \(G=\nabla F\). Consider
+\[
+\theta_{t+1}
+=
+\theta_t-\eta(F(\theta_t)-y)G(\theta_t).
+\]
+
+Suppose that throughout the closed ball
+\[
+\mathcal B=\{\theta:\|\theta-\theta_0\|\le R\}
+\]
+we have
+\[
+\|G(\theta)\|\le B
+\tag{5}
+\]
+and, for every \(\theta,\widetilde\theta\in\mathcal B\),
+\[
+\langle G(\theta),G(\widetilde\theta)\rangle\ge k>0.
+\tag{6}
+\]
+Assume
+\[
+0<\eta\le B^{-2},
+\qquad
+|r_0|\le\frac{Rk}{2B},
+\qquad r_t=F(\theta_t)-y.
+\tag{7}
+\]
+
+Then all iterates and all update segments remain in \(\mathcal B\), and
+\[
+\boxed{
+|r_t|\le |r_0|(1-\eta k)^t,
+\qquad
+\sum_{t=0}^{\infty}\|\theta_{t+1}-\theta_t\|
+\le \frac{B|r_0|}{k}\le \frac R2.
+}
+\tag{8}
+\]
+
+### Proof
+
+For a step whose segment is in \(\mathcal B\), the fundamental theorem of calculus gives
+\[
+r_{t+1}
+=
+r_t\left(1-\eta I_t\right),
+\]
+where
+\[
+I_t
+=
+\int_0^1
+\left\langle
+G(\theta_t-s\eta r_tG(\theta_t)),
+G(\theta_t)
+\right\rangle ds.
+\tag{9}
+\]
+Equations (5)–(6) imply
+\[
+k\le I_t\le B^2.
+\]
+Therefore
+\[
+0\le1-\eta I_t\le1-\eta k,
+\]
+which proves the residual estimate.
+
+To justify the segment condition without circularity, assume the previous residual estimates have been established. The total length of the previous steps **plus the proposed next segment** is at most
+\[
+\eta B\sum_{j=0}^{t}|r_j|
+\le
+\eta B|r_0|\sum_{j=0}^{t}(1-\eta k)^j
+\le \frac{B|r_0|}{k}
+\le R/2.
+\]
+Consequently that proposed segment is inside \(\mathcal B\). Induction proves both assertions. \(\square\)
+
+## **Proved: finite-time convergence plus a uniform tail gives all-time convergence**
+
+Suppose \(f_t(n)\to f_t^\infty\) in probability for every fixed integer \(t\). Suppose also that on events \(E_n\) with \(\mathbb P(E_n)\to1\),
+\[
+|f_t(n)-y|\le Cq^t
+\quad\text{for every }t\ge0,
+\qquad 0<q<1,
+\tag{10}
+\]
+where \(C,q\) are independent of \(n,t\).
+
+Then
+\[
+\boxed{
+\sup_{t\ge0}|f_t(n)-f_t^\infty|
+\xrightarrow{\mathbb P}0.
+}
+\tag{11}
+\]
+
+### Proof
+
+For each fixed \(t\), (10) and convergence in probability imply
+\[
+|f_t^\infty-y|\le Cq^t.
+\]
+Therefore, on \(E_n\),
+\[
+\sup_{t\ge m}|f_t(n)-f_t^\infty|
+\le2Cq^m.
+\]
+Given \(\varepsilon>0\), choose a fixed \(m\) with \(2Cq^m\le\varepsilon/2\). Then
+\[
+\mathbb P\!\left(
+\sup_{t\ge0}|f_t(n)-f_t^\infty|>\varepsilon
+\right)
+\le
+\mathbb P(E_n^c)
++
+\sum_{t=0}^{m}
+\mathbb P\!\left(|f_t(n)-f_t^\infty|>\varepsilon\right).
+\]
+Every term tends to zero. \(\square\)
+
+This lemma is why an exponentially growing finite-time comparison constant need not prevent an all-time output theorem.
+
+---
+
+# 3. An explicit all-time theorem for ordinary tanh
+
+## **Proved: theorem with completely specified constants**
+
+Use your Gaussian network with
+\[
+\phi(s)=\tanh s.
+\]
+Assume
+\[
+\boxed{
+0<\eta\le\frac1{784},
+\qquad
+|y|\le2^{-79}.
+}
+\tag{12}
+\]
+
+Define
+\[
+R=2^{-56},\qquad
+k=2^{-15},\qquad
+\delta=2^{-78},\qquad
+\kappa=\eta2^{-15},\qquad
+q=1-\kappa.
+\tag{13}
+\]
+
+There are events \(E_n\) with
+\[
+\boxed{
+\mathbb P(E_n^c)
+\le
+2e^{-3n}
++\frac{192}{169n}
++2e^{-n/512}
++2e^{-n2^{-159}}
+}
+\tag{14}
+\]
+such that, on \(E_n\), simultaneously for every \(t\ge0\),
+\[
+\boxed{
+|f_t(n)-y|
+\le |f_0(n)-y|q^t
+\le\delta q^t
+}
+\tag{15}
+\]
+and
+\[
+\boxed{
+\sum_{t=0}^{\infty}
+\|\theta_{t+1}-\theta_t\|_{\mathcal H_n}
+\le \frac{28|f_0(n)-y|}{k}
+\le \frac7{32}R.
+}
+\tag{16}
+\]
+
+Using the fixed-time Tensor Programs limit,
+\[
+\boxed{
+\sup_{t\ge0}|f_t(n)-f_t^\infty|
+\xrightarrow{\mathbb P}0.
+}
+\tag{17}
+\]
+
+In particular, your requested conclusion holds for \(T(n)=n^a\) with **every fixed \(a>0\)**; one explicit choice is \(a=1\).
+
+The small target in (12) is a sufficient local condition. This theorem does not establish the same conclusion for arbitrary targets of order one.
+
+## **Proved: construction of the initial event**
+
+Write
+\[
+D(s)=\tanh'(s)=\operatorname{sech}^2s.
+\]
+Take \(E_n\) to be the event
+\[
+\begin{gathered}
+\|A_0\|_{\mathrm{op}}\le8,\qquad
+\|a_0\|_{4,n}\le2,\qquad
+\|b_0\|_{4,n}\le16,\\
+\|x_0\|_n^2\ge2^{-7},\qquad
+\|z_0\|_n^2\ge2^{-14},\qquad
+|f_0|\le2^{-79},
+\end{gathered}
+\tag{18}
+\]
+where
+\[
+\|w\|_{4,n}^4=\frac1n\sum_iw_i^4.
+\]
+
+Here are the probability bounds.
+
+### Spectral norm
+
+A Euclidean \(1/4\)-net of the unit sphere can be chosen with at most \(9^n\) points. This follows by taking a maximal separated set and comparing the volumes of disjoint radius-\(1/8\) balls with a radius-\(9/8\) ball.
+
+If \(\|A_0\|_{\mathrm{op}}>8\), approximating a maximizing pair of unit vectors by net points gives a pair with
+\[
+|u^\top A_0v|>4.
+\]
+For each fixed pair, \(u^\top A_0v\sim N(0,1/n)\). The Gaussian tail bound and a union bound give
+\[
+\mathbb P(\|A_0\|_{\mathrm{op}}>8)
+\le 2\cdot9^{2n}e^{-8n}
+\le2e^{-3n}.
+\tag{19}
+\]
+
+### Fourth moments
+
+For independent standard Gaussians,
+\[
+\mathbb E\!\left[\frac1n\sum_i a_i^4\right]=3,
+\qquad
+\operatorname{Var}\!\left(\frac1n\sum_i a_i^4\right)=\frac{96}{n}.
+\]
+Thus Chebyshev gives
+\[
+\mathbb P(\|a_0\|_{4,n}>2)
+\le\frac{96}{169n}.
+\tag{20}
+\]
+
+Conditionally on \(u_0,A_0\),
+\[
+b_0=A_0^\top\operatorname{diag}(D(v_0))a_0
+\]
+is centered Gaussian with covariance
+\[
+\Sigma=A_0^\top\operatorname{diag}(D(v_0)^2)A_0.
+\]
+On the spectral-norm event,
+\[
+\|\Sigma\|_{\mathrm{op}}\le64.
+\]
+
+For a centered Gaussian vector \(X\) with covariance \(\Sigma\),
+\[
+\operatorname{Cov}(X_i^4,X_j^4)
+=
+72\Sigma_{ii}\Sigma_{jj}\Sigma_{ij}^2
++24\Sigma_{ij}^4.
+\tag{21}
+\]
+This follows by writing one of two correlated Gaussian variables as a linear function of the other plus an independent Gaussian and expanding, using the fourth, sixth, and eighth Gaussian moments.
+
+If \(\|\Sigma\|_{\mathrm{op}}\le s^2\), then
+\[
+\mathbb E\|X\|_{4,n}^4\le3s^4,
+\]
+and, because \(\sum_{ij}\Sigma_{ij}^2=\operatorname{tr}(\Sigma^2)\le ns^4\),
+\[
+\operatorname{Var}(\|X\|_{4,n}^4)
+\le\frac{96s^8}{n}.
+\tag{22}
+\]
+At \(s=8\), applying Chebyshev at threshold \((2s)^4\) gives
+\[
+\mathbb P\!\left(
+\|b_0\|_{4,n}>16,\ \|A_0\|_{\mathrm{op}}\le8
+\right)
+\le\frac{96}{169n}.
+\tag{23}
+\]
+
+### Initial feature norms
+
+For \(Z\sim N(0,1)\),
+\[
+\mathbb P(1\le|Z|\le2)\ge\frac1{16}.
+\]
+For example, bound the normal density below on these two intervals.
+
+Hoeffding’s inequality therefore gives
+\[
+\mathbb P\!\left(
+\#\{i:1\le|u_{0i}|\le2\}<n/32
+\right)
+\le e^{-n/512}.
+\]
+Since \(\tanh1\ge1/2\), outside this event
+\[
+\|x_0\|_n^2\ge\frac1{32}\cdot\frac14=\frac1{128}.
+\tag{24}
+\]
+
+Conditionally on \(u_0\),
+\[
+v_{0i}\overset{\mathrm{iid}}{\sim}N(0,\|x_0\|_n^2).
+\]
+Apply the same counting argument to the standardized variables. With an additional failure probability at most \(e^{-n/512}\), at least \(n/32\) coordinates satisfy
+\[
+|v_{0i}|\ge1/\sqrt{128}.
+\]
+The elementary inequality
+\[
+\tanh s\ge s/2\qquad(0\le s\le1)
+\]
+then yields
+\[
+\|z_0\|_n^2
+\ge\frac1{32}\cdot\frac1{512}
+=2^{-14}.
+\tag{25}
+\]
+
+### Initial output
+
+Conditionally on \(u_0,A_0\),
+\[
+f_0\sim N(0,\|z_0\|_n^2/n),
+\qquad \|z_0\|_n^2\le1.
+\]
+Hence
+\[
+\mathbb P(|f_0|>2^{-79})
+\le2\exp(-n2^{-159}).
+\tag{26}
+\]
+
+Combining (19), (20), (23), (24)–(26) proves (14).
+
+## **Proved: the needed gradient estimate is Hölder, with a width-independent constant**
+
+On the initial event in (18), for
+\[
+s=\|\theta-\theta_0\|_{\mathcal H_n}\le1,
+\]
+we have
+\[
+\boxed{
+\|G(\theta)\|_{\mathcal H_n}\le28,
+\qquad
+\|G(\theta)-G(\theta_0)\|_{\mathcal H_n}
+\le128\sqrt s.
+}
+\tag{27}
+\]
+
+This is the step that avoids a spurious \(\sqrt{\log n}\) factor from bounding the largest Gaussian coordinate.
+
+First,
+\[
+\|A\|_{\mathrm{op}}\le9,\qquad
+\|a\|_n\le3,\qquad
+\|p\|_n\le3.
+\]
+Thus
+\[
+\|c\|_n\le27,\qquad
+\left\|\frac{px^\top}{n}\right\|_F\le3,\qquad
+\|z\|_n\le1,
+\]
+so
+\[
+\|G(\theta)\|_{\mathcal H_n}^2\le27^2+3^2+1=739<28^2.
+\tag{28}
+\]
+
+Next,
+\[
+\|x-x_0\|_n\le s,
+\]
+and
+\[
+v-v_0=A_0(x-x_0)+(A-A_0)x
+\]
+gives
+\[
+\|v-v_0\|_n\le9s.
+\tag{29}
+\]
+
+Because \(D\in[0,1]\) and \(|D'|\le2\),
+\[
+\boxed{
+\|D(w)-D(w')\|_{4,n}
+\le\sqrt{2\|w-w'\|_n}.
+}
+\tag{30}
+\]
+Indeed, the coordinate difference is bounded by \(1\) and by \(2|w_i-w_i'|\), so its fourth power is at most \(4|w_i-w_i'|^2\).
+
+Normalized Hölder and (30) now give
+\[
+\begin{aligned}
+\|p-p_0\|_n
+&\le
+\|a-a_0\|_n
++\|a_0\|_{4,n}\|D(v)-D(v_0)\|_{4,n}\\
+&\le s+2\sqrt{18s}
+\le10\sqrt s,
+\end{aligned}
+\tag{31}
+\]
+and
+\[
+\|b-b_0\|_n
+\le8\|p-p_0\|_n+s\|p\|_n
+\le83\sqrt s.
+\tag{32}
+\]
+Therefore
+\[
+\begin{aligned}
+\|c-c_0\|_n
+&\le
+\|b-b_0\|_n
++\|b_0\|_{4,n}\|D(u)-D(u_0)\|_{4,n}\\
+&\le83\sqrt s+16\sqrt{2s}
+\le106\sqrt s.
+\end{aligned}
+\tag{33}
+\]
+
+The other gradient components satisfy
+\[
+\left\|\frac{px^\top-p_0x_0^\top}{n}\right\|_F
+\le10\sqrt s+2s
+\le12\sqrt s
+\tag{34}
+\]
+and
+\[
+\|z-z_0\|_n\le9s\le9\sqrt s.
+\tag{35}
+\]
+Since
+\[
+106^2+12^2+9^2=11461<128^2,
+\]
+(27) follows.
+
+## **Proved: closing the all-time argument**
+
+For \(\theta,\widetilde\theta\) in the radius-\(R=2^{-56}\) ball,
+\[
+\|G(\theta)-G_0\|\le128\sqrt R=2^{-21}.
+\]
+Also \(K_0\ge\|z_0\|_n^2\ge2^{-14}\). Therefore
+\[
+\begin{aligned}
+\langle G(\theta),G(\widetilde\theta)\rangle
+&\ge K_0-2\cdot28\cdot2^{-21}\\
+&\ge2^{-14}-2^{-15}
+=2^{-15}=k.
+\end{aligned}
+\tag{36}
+\]
+Here \(56\cdot2^{-21}\le2^{-15}\).
+
+On \(E_n\), the target condition gives
+\[
+|r_0|\le2^{-79}+2^{-79}=\delta.
+\]
+The total prospective path bound is
+\[
+\frac{28\delta}{k}
+=
+28\cdot2^{-63}
+=
+\frac7{32}R<R/2.
+\tag{37}
+\]
+The deterministic lemma applies with \(B=28\), proving (15)–(16).
+
+For each fixed \(t\), passing to the width limit gives the slightly sharper deterministic estimate
+\[
+|f_t^\infty-y|\le |y|q^t,
+\tag{38}
+\]
+because \(f_0(n)\to0\).
+
+Consequently, on \(E_n\),
+\[
+\sup_{t\ge m}|f_t(n)-f_t^\infty|
+\le
+\underbrace{3\cdot2^{-79}}_{C_{\mathrm{tail}}}q^m.
+\tag{39}
+\]
+For example, one may take
+\[
+m_\varepsilon
+=
+\max\left\{
+0,\
+\left\lceil
+\kappa^{-1}\log\frac{2C_{\mathrm{tail}}}{\varepsilon}
+\right\rceil
+\right\}.
+\]
+Then the finite-prefix argument proves (17).
+
+**Scope of this proved result:** the explicit contraction is
+\[
+|r_{t+1}|\le(1-\kappa)|r_t|,
+\qquad \kappa=\eta2^{-15}.
+\]
+I have not proved an all-time \(O_{\mathbb P}(n^{-1/2})\) discrepancy rate. The theorem proves the all-time convergence you requested without needing that stronger rate or a state-discrepancy contraction.
+
+---
+
+# 4. This theorem permits genuine feature learning
+
+## **Proved: nonvanishing first-layer activation movement**
+
+Let \(H,Z\) be independent standard Gaussians, and define
+\[
+q_1=\mathbb E[\tanh^2H],
+\qquad
+m=\mathbb E[\operatorname{sech}^4(\sqrt{q_1}Z)].
+\]
+Then
+\[
+\boxed{
+\|x^1_1-x^1_0\|_n^2
+\xrightarrow{\mathbb P}
+J(\eta,y),
+}
+\tag{40}
+\]
+where
+\[
+J(\eta,y)
+=
+\mathbb E\!\left[
+\left(
+\tanh\!\left(H+\eta y\sqrt m\,\operatorname{sech}^2(H)Z\right)
+-\tanh H
+\right)^2
+\right].
+\tag{41}
+\]
+For
+\[
+0<\eta|y|\le\frac12,
+\]
+we have the explicit bound
+\[
+\boxed{
+J(\eta,y)\ge2^{-25}\eta^2y^2>0.
+}
+\tag{42}
+\]
+
+### Proof of the limiting formula
+
+There is a convenient exact Gaussian conditioning identity.
+
+Condition on \(u_0\), \(v_0=A_0x_0\), and \(a_0\). Let
+\[
+q_{1,n}=\|x_0\|_n^2,\qquad
+m_n=\|p_0\|_n^2,\qquad
+P_x=I-\frac{x_0x_0^\top}{\|x_0\|_2^2}.
+\]
+The conditional law of \(b_0=A_0^\top p_0\) is
+\[
+\boxed{
+b_0
+\overset d=
+\frac{\langle v_0,p_0\rangle_n}{q_{1,n}}\,x_0
++\sqrt{m_n}\,P_xG,
+}
+\tag{43}
+\]
+where \(G\sim N(0,I_n)\) is independent of the conditioning variables.
+
+To derive it, condition each Gaussian row of \(A_0\) on its inner product with \(x_0\). Its conditional mean is \(v_{0i}x_0/\|x_0\|_2^2\), and its residual covariance is \(P_x/n\). Summing the rows with coefficients \(p_{0i}\) gives (43).
+
+The ordinary law of large numbers and conditional variance bounds give
+\[
+q_{1,n}\to q_1>0,\qquad m_n\to m,
+\qquad \langle v_0,p_0\rangle_n\to0
+\]
+in probability. For the last assertion, conditioning on \(u_0,v_0\) leaves independent centered \(a_{0i}\), and
+\[
+\operatorname{Var}(\langle v_0,p_0\rangle_n\mid u_0,v_0)
+\le \frac1{4n},
+\]
+using \(|s|\operatorname{sech}^2s\le1/2\).
+
+Also
+\[
+\mathbb E[\|P_xG-G\|_n^2\mid x_0]=1/n.
+\]
+Thus, under the coupling (43),
+\[
+\|b_0-\sqrt m\,G\|_n\to0
+\]
+in probability.
+
+Substitute this into
+\[
+u_1=u_0-\eta(f_0-y)D(u_0)b_0,
+\]
+use \(f_0\to0\), and use the Lipschitzness and boundedness of \(\tanh\). The empirical average converges to (41) by the law of large numbers for the independent pairs \((u_{0i},G_i)\).
+
+### Proof of the positive lower bound
+
+Since \(q_1\le1\),
+\[
+m\ge
+\mathbb P(|Z|\le1)\operatorname{sech}^4(1)
+\ge\frac14\cdot\frac1{16}
+=\frac1{64}.
+\]
+On
+\[
+|H|\le1,\qquad Z\,\operatorname{sgn}(y)\in[1,2],
+\]
+whose probability is at least \(1/128\), the change in the argument of \(\tanh\) has magnitude at least
+\[
+\eta|y|\cdot\frac18\cdot\frac14
+=\frac{\eta|y|}{32},
+\]
+and at most \(2\eta|y|\le1\). The whole segment lies in \([-2,2]\), where
+\[
+\tanh'(s)\ge1/16.
+\]
+Hence the squared activation change is at least
+\[
+\left(\frac{\eta|y|}{512}\right)^2.
+\]
+Multiplying by \(1/128\) proves (42).
+
+## **Proved: nonvanishing second-layer activation movement**
+
+For the same nonzero fixed \(y\) satisfying (12),
+\[
+\boxed{
+\mathbb P\!\left(
+\|x^2_1-x^2_0\|_n\ge2^{-17}\eta|y|
+\right)\to1.
+}
+\tag{44}
+\]
+
+Here is a proof that avoids computing the complete second-layer limit.
+
+Append to \(E_n\) the event
+\[
+\|p_0\|_n^2\ge1/128.
+\tag{45}
+\]
+Its failure probability is at most \(49152/n\): conditionally on \(u_0\), the summands
+\[
+a_{0i}^2\operatorname{sech}^4(v_{0i})
+\]
+are independent, have variance at most \(3\), and have mean at least \(1/64\).
+
+The squared norm of the hidden part of \(G_0\) is then at least
+\[
+\left\|\frac{p_0x_0^\top}{n}\right\|_F^2
+\ge2^{-7}2^{-7}=2^{-14}.
+\]
+
+Follow the first update segment in \(u,A\), while freezing \(a=a_0\). Its endpoint has exactly the actual \(z_1\), since \(z\) does not depend on \(a\). The gradient estimate above gives a hidden-gradient inner product at least \(2^{-15}\) along this segment. Therefore
+\[
+|\langle a_0,z_1-z_0\rangle_n|
+\ge\eta|r_0|2^{-15}.
+\]
+Using \(\|a_0\|_n\le2\),
+\[
+\|z_1-z_0\|_n\ge\eta|r_0|2^{-16}.
+\]
+Finally, \(|r_0|\to|y|>0\), proving (44).
+
+Thus the positive theorem has \(\Theta(1)\), in width, changes in both hidden activation vectors. Their constants are small because the sufficient target condition is small; they do not vanish with \(n\).
+
+---
+
+# 5. Why full-state contraction is the wrong general requirement
+
+## **Proved: strong convexity of the scalar loss does not imply contraction of hidden states**
+
+At any interpolating state \(F(\theta)=y\), the derivative of the GD map is
+\[
+D\!\left[\theta-\eta(F(\theta)-y)G(\theta)\right]
+=
+I-\eta G(\theta)\otimes G(\theta).
+\tag{46}
+\]
+Every vector in \(\ker DF(\theta)\) is an eigenvector with eigenvalue \(1\).
+
+There is an even more direct obstruction. For \(n\ge2\), choose a nonzero vector \(d\perp z\). Then all states
+\[
+(u,A,a+\varepsilon d)
+\]
+have the same output \(y\), and all are fixed points of GD. Distinct fixed points cannot lie in a neighborhood on which the map is strictly contractive in a genuine norm.
+
+This also applies to a metric that distinguishes hidden features while ignoring readout-only differences. Perturb \(u\) to \(u_\varepsilon\), keep \(A\) fixed, and set
+\[
+z_\varepsilon=\tanh(A\tanh u_\varepsilon),
+\]
+\[
+a_\varepsilon
+=
+a+
+\frac{y-\langle a,z_\varepsilon\rangle_n}
+{\|z_\varepsilon\|_n^2}z_\varepsilon.
+\tag{47}
+\]
+When \(z\ne0\), the denominator remains positive for sufficiently small perturbations. These states all interpolate, while their first-layer features differ.
+
+This rules out a general strict contraction of the entire feature state. It does **not** rule out a specially constructed executed-versus-limit estimate, but such an estimate needs additional structure; it does not follow from strong convexity in \(f\).
+
+---
+
+# 6. A bounded-output Gaussian-network counterexample
+
+## **Proved: failure by logarithmic time**
+
+Take
+\[
+\boxed{
+\phi(s)=\tanh(\beta s),\qquad
+\beta=12288,\qquad
+\eta=1,\qquad y=0.
+}
+\tag{48}
+\]
+
+Define
+\[
+M=51\beta^2,\qquad N=307\beta^3,
+\]
+\[
+R_*=(MN)^{-2},
+\qquad
+\boxed{
+\varepsilon_*=\frac{R_*}{4M}
+=\frac1{4\cdot51^3\cdot307^2\beta^{12}}.
+}
+\tag{49}
+\]
+Let
+\[
+T_n=\left\lceil\frac{\log n}{2\log5}\right\rceil.
+\]
+
+Then
+\[
+f_t^\infty=0\qquad\text{for every fixed }t,
+\]
+but
+\[
+\boxed{
+\begin{aligned}
+\mathbb P\!\left(
+\max_{0\le t\le T_n}|f_t(n)-f_t^\infty|
+\ge\varepsilon_*
+\right)
+\ge{}&
+\frac12-2e^{-n/128}-2e^{-3n}\\
+&-\frac{27648\beta^2+2}{n}.
+\end{aligned}
+}
+\tag{50}
+\]
+
+In particular, uniform convergence fails on this logarithmic horizon, and hence on every polynomial horizon.
+
+For every finite width and every realization,
+\[
+\boxed{
+\sup_t|f_t(n)|\le\|a_0\|_n,
+\qquad
+f_t(n)\longrightarrow0\quad(t\to\infty).
+}
+\tag{51}
+\]
+
+This is a transient discrepancy, with bounded outputs and the same eventual optimum.
+
+**Scope:** because \(y=0\), its deterministic fixed-time infinite-width trajectory is stationary. This is a counterexample to unconditional uniformity for the μP architecture. It is not a counterexample around an already nonconstant deterministic feature-learning trajectory. The positive theorem above separately proves compatibility with genuine feature learning.
+
+## **Proved: global boundedness and convergence back to zero**
+
+The readout update is
+\[
+a_{t+1}=a_t-f_tz_t.
+\]
+Since \(|\phi|\le1\),
+\[
+\begin{aligned}
+\|a_{t+1}\|_n^2
+&=\|a_t\|_n^2-2f_t^2+f_t^2\|z_t\|_n^2\\
+&\le\|a_t\|_n^2-f_t^2.
+\end{aligned}
+\tag{52}
+\]
+Hence
+\[
+\sum_{t=0}^\infty f_t^2\le\|a_0\|_n^2,
+\]
+which proves \(f_t\to0\). Cauchy–Schwarz gives the uniform output bound.
+
+## **Proved: local estimates and escape**
+
+Suppose initially
+\[
+\|A_0\|_{\mathrm{op}}\le8,\qquad
+\|a_0\|_{4,n}\le4,\qquad
+\|b_0\|_{4,n}\le32\beta.
+\tag{53}
+\]
+For \(\|\theta-\theta_0\|_{\mathcal H_n}=s\le1\),
+\[
+\boxed{
+\|G(\theta)\|\le M,\qquad
+\|G(\theta)-G_0\|\le N\sqrt s.
+}
+\tag{54}
+\]
+
+For completeness, the component bounds are as follows. Use
+\[
+|\phi|\le1,\quad |\phi'|\le\beta,\quad |\phi''|\le2\beta^2.
+\]
+Then
+\[
+\|A\|_{\mathrm{op}}\le9,\quad
+\|a\|_n\le5,\quad
+\|p\|_n\le5\beta,\quad
+\|c\|_n\le45\beta^2,
+\]
+so \(\|G\|\le45\beta^2+5\beta+1\le M\).
+
+The interpolation bound
+\[
+\|\phi'(w)-\phi'(w')\|_{4,n}
+\le2\beta^{3/2}\|w-w'\|_n^{1/2}
+\tag{55}
+\]
+follows by bounding each difference by both \(2\beta\) and \(2\beta^2|w_i-w_i'|\). Consequently,
+\[
+\begin{array}{c|c}
+\text{Quantity}&\text{Upper bound}\\ \hline
+\|v-v_0\|_n&9\beta s\\
+\|p-p_0\|_n&25\beta^2\sqrt s\\
+\|b-b_0\|_n&205\beta^2\sqrt s\\
+\|c-c_0\|_n&269\beta^3\sqrt s\\
+\|(px^\top-p_0x_0^\top)/n\|_F&29\beta^2\sqrt s\\
+\|z-z_0\|_n&9\beta^2\sqrt s
+\end{array}
+\]
+The last three constants sum to at most \(307\beta^3\), proving (54).
+
+Now also assume
+\[
+K_0=\|G_0\|^2\ge8.
+\tag{56}
+\]
+Inside the radius-\(R_*\) ball,
+\[
+|\langle G(\theta),G(\widetilde\theta)\rangle-K_0|
+\le2MN\sqrt{R_*}=2.
+\]
+Thus every such inner product is at least \(6\). The exact secant identity (9), with \(\eta=1,y=0\), gives
+\[
+\boxed{|f_{t+1}|\ge5|f_t|.}
+\tag{57}
+\]
+
+This remains valid until \(|f_t|\) reaches \(\varepsilon_*\). Indeed, reverse geometric summation gives
+\[
+\sum_{j=0}^{t}|f_j|
+\le\frac54|f_t|<2\varepsilon_*,
+\]
+so the preceding path and the next proposed segment have length less than
+\[
+2M\varepsilon_*=R_*/2.
+\]
+That closes the locality induction.
+
+If
+\[
+|f_0|\ge\frac1{8\sqrt n},
+\]
+then by time \(T_n\), geometric growth would give \(|f_{T_n}|\ge1/8>\varepsilon_*\) unless the threshold had already been crossed.
+
+## **Proved: probability of the escape conditions**
+
+Let
+\[
+q_{1,n}=\|x_0\|_n^2,\qquad q_{2,n}=\|z_0\|_n^2.
+\]
+
+Since \(\beta\ge2\), on \(|Z|\ge1/2\),
+\[
+|\tanh(\beta Z)|\ge1/2,
+\]
+and \(\mathbb P(|Z|\ge1/2)\ge1/2\). Thus
+\[
+\mathbb P(q_{1,n}<1/16)\le e^{-n/128}.
+\tag{58}
+\]
+Conditioning on \(u_0\) and repeating the argument gives
+\[
+\mathbb P(q_{2,n}<1/16)\le2e^{-n/128}.
+\tag{59}
+\]
+
+For \(q\in[1/16,1]\), if \(V\sim N(0,q)\), then on \(|V|\le1/\beta\),
+\[
+\phi'(V)\ge\beta/4.
+\]
+The Gaussian density on this interval is at least \(1/6\), so
+\[
+\mathbb E[\phi'(V)^2]\ge\frac\beta{48}.
+\tag{60}
+\]
+Conditionally on \(u_0\), the variables \(a_i^2\phi'(v_i)^2\) are independent, with variance at most \(3\beta^4\). Therefore
+\[
+\mathbb P\!\left(
+\|p_0\|_n^2<\beta/96,\ q_{1,n}\ge1/16
+\right)
+\le\frac{27648\beta^2}{n}.
+\tag{61}
+\]
+Outside these failures,
+\[
+K_0\ge q_{1,n}\|p_0\|_n^2
+\ge\frac{\beta}{1536}=8.
+\]
+
+The spectral and Gaussian fourth-moment arguments already proved give failure probability at most
+\[
+2e^{-3n}+2/n
+\]
+for (53).
+
+Finally, conditionally on \(u_0,A_0\),
+\[
+f_0\sim N(0,q_{2,n}/n).
+\]
+On \(q_{2,n}\ge1/16\),
+\[
+\mathbb P\!\left(
+|f_0|\ge\frac1{8\sqrt n}\mid u_0,A_0
+\right)
+\ge\mathbb P(|Z|\ge1/2)\ge1/2.
+\]
+A union bound proves (50).
+
+To verify \(f_t^\infty=0\) without any additional Tensor Programs result, note that inside the unit ball,
+\[
+|f_{t+1}|\le(1+M^2)|f_t|.
+\]
+For any fixed number of steps, \(f_0\to0\) makes both this output bound and the corresponding finite geometric path sum tend to zero. Thus the unit-ball induction closes for any fixed horizon.
+
+---
+
+# 7. The sharp logarithmic threshold, and what “generic” can mean
+
+## **Proved: exact threshold for the counterexample**
+
+For \(\phi_\beta(s)=\tanh(\beta s)\), define four explicit Gaussian moments:
+\[
+q_1=\mathbb E[\phi_\beta(Z)^2],
+\qquad
+m_1=\mathbb E[\phi_\beta'(Z)^2],
+\]
+\[
+q_2=\mathbb E[\phi_\beta(\sqrt{q_1}Z)^2],
+\qquad
+m_2=\mathbb E[\phi_\beta'(\sqrt{q_1}Z)^2].
+\]
+Set
+\[
+\boxed{k_\beta=q_2+(q_1+m_1)m_2.}
+\tag{62}
+\]
+For the counterexample, let
+\[
+\lambda=k_{12288}-1>1,
+\qquad
+\boxed{c_*=\frac1{2\log\lambda}.}
+\tag{63}
+\]
+
+Then:
+
+- If \(c<c_*\),
+  \[
+  \max_{t\le\lfloor c\log n\rfloor}|f_t(n)|
+  \xrightarrow{\mathbb P}0.
+  \]
+- If \(c>c_*\), there is an explicit fixed \(\varepsilon_c>0\) such that
+  \[
+  \mathbb P\!\left(
+  \max_{t\le\lfloor c\log n\rfloor}|f_t(n)|
+  \ge\varepsilon_c
+  \right)\to1.
+  \]
+
+No conclusion at equality \(c=c_*\) is asserted.
+
+### Initial tangent limit
+
+The Gaussian row-conditioning identity (43) works for \(\phi_\beta\) as well. Conditional laws of large numbers give
+\[
+\|x_0\|_n^2\to q_1,\qquad
+\|p_0\|_n^2\to m_2,\qquad
+\|z_0\|_n^2\to q_2.
+\]
+The conditional-mean component in (43) vanishes, because
+\[
+\mathbb E[\langle v_0,p_0\rangle_n^2]\le\beta^2/n.
+\]
+The projection correction vanishes as before. Thus, in an appropriate coupling,
+\[
+\|b_0-\sqrt{m_2}G\|_n\to0.
+\]
+Multiplying by the bounded \(\phi_\beta'(u_0)\) and using the ordinary law of large numbers gives
+\[
+\|c_0\|_n^2\to m_1m_2.
+\]
+Equation (4) proves
+\[
+K_0(n)\xrightarrow{\mathbb P}k_\beta.
+\tag{64}
+\]
+
+### Initial fluctuation size
+
+For every fixed \(\rho>0\),
+\[
+\boxed{
+\mathbb P\!\left(
+n^{-1/2-\rho}\le|f_0|\le n^{-1/2+\rho}
+\right)\to1.
+}
+\tag{65}
+\]
+The upper bound follows from \(\mathbb E f_0^2\le1/n\). For the lower bound, condition on \(u_0,A_0\) and use the Gaussian density bound together with \(q_{2,n}\to q_2>0\).
+
+### Threshold proof
+
+Choose a tolerance \(\tau>0\). On the event \(|K_0-k_\beta|\le\tau/2\), take
+\[
+r_\tau
+=
+\min\left\{1,\left(\frac{\tau}{4MN}\right)^2\right\}.
+\tag{66}
+\]
+For update segments inside this ball, (54) implies that the secant coefficient \(I_t\) lies in
+\[
+[k_\beta-\tau,k_\beta+\tau].
+\]
+Consequently, provided \(\lambda-\tau>1\),
+\[
+(\lambda-\tau)|f_t|
+\le|f_{t+1}|
+\le(\lambda+\tau)|f_t|.
+\tag{67}
+\]
+
+For \(c<c_*\), choose \(\tau,\rho>0\) so that
+\[
+c\log(\lambda+\tau)+\rho<1/2.
+\]
+Then, through \(T=\lfloor c\log n\rfloor\),
+\[
+|f_0|(\lambda+\tau)^T\to0
+\]
+in probability. The geometric path sum also tends to zero, so every proposed segment stays in the chosen ball. This proves the subcritical statement.
+
+For \(c>c_*\), choose \(\tau>0\) with
+\[
+\lambda_-:=\lambda-\tau>1,
+\qquad c\log\lambda_->1/2.
+\]
+One explicit threshold is
+\[
+\boxed{
+\varepsilon_c
+=
+\min\left\{
+1,\frac{r_\tau(\lambda_--1)}{4M\lambda_-}
+\right\}.
+}
+\tag{68}
+\]
+Before crossing this threshold, reverse geometric summation bounds the path length by \(r_\tau/4\), so (67) remains valid. Choose
+\[
+0<\rho<c\log\lambda_--1/2.
+\]
+Using (65), failure to cross by \(T=\lfloor c\log n\rfloor\) would imply
+\[
+|f_T|
+\ge
+\lambda_-^{-1}
+n^{c\log\lambda_--1/2-\rho},
+\]
+which eventually exceeds \(\varepsilon_c\). Contradiction.
+
+## **Proved, conditional: generic stability bounds give sufficient horizons, not universal sharp ones**
+
+If an actual coupled discrepancy satisfies
+\[
+e_{t+1}\le Le_t+\frac C{\sqrt n},
+\qquad e_0\le\frac{C_0}{\sqrt n},
+\qquad L>1,
+\tag{69}
+\]
+on an event whose probability tends to one, then
+\[
+\boxed{
+e_t
+\le
+\frac1{\sqrt n}
+\left[
+C_0L^t+C\frac{L^t-1}{L-1}
+\right].
+}
+\tag{70}
+\]
+Hence any
+\[
+T(n)\le c\log n,
+\qquad c<\frac1{2\log L},
+\]
+is sufficient. For an explicit margin, \(c=1/(4\log L)\) gives an \(O(n^{-1/4})\) bound on that event.
+
+If instead a proved uniform bound has the form
+\[
+e_t\le n^{-1/2}A\exp(Be^{\gamma t}),
+\]
+then
+\[
+T(n)\le\frac{\log\log n-\log(4B)}{\gamma}
+\]
+gives \(e_{T(n)}\le A n^{-1/4}\).
+
+These are conditional algebraic consequences. A fixed-time \(O_{\mathbb P}\) statement alone does not establish (69), its common event, or its constants.
+
+There is no single sharp horizon for the whole class in your question: the ordinary-tanh theorem above works for all time, whereas the steep-tanh example has the sharp logarithmic threshold (63).
+
+## **Proved: a precision issue with the stated finite-width premise**
+
+TP IV explicitly restricts its training-time conclusions to time independent of width. TP IVb supplies a quantitative fixed-program theorem, but its notation
+\[
+\widetilde O(n^{-1/2})
+\]
+means
+\[
+n^{1/2-\varepsilon}(c_n-c_\infty)\to0
+\quad\text{almost surely for every }\varepsilon>0,
+\]
+rather than literal \(O_{\mathbb P}(n^{-1/2})\). Neither statement supplies the explicit time dependence required for (69). [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c-supp.pdf?utm_source=chatgpt.com)
+
+Also, \(O_{\mathbb P}(n^{-1/2})\) cannot generally be replaced by a fixed \(C/\sqrt n\) bound holding with probability tending to one. Already at initialization,
+\[
+\sqrt n f_0\Rightarrow N(0,q_2),\qquad q_2>0,
+\]
+so for every finite \(C\),
+\[
+\mathbb P(|f_0|\le C/\sqrt n)
+\longrightarrow
+\mathbb P(|N(0,q_2)|\le C)<1.
+\]
+A confidence-dependent constant or a diverging factor is needed for that stronger probability formulation.
+
+---
+
+# 8. Duration scaling \(\eta T^{-1/2}\)
+
+## **Proved: in the controlled feature-learning regime, the macroscopic trajectory collapses**
+
+Retain ordinary \(\tanh\) and the fixed nonzero target from (12). Now train for \(T\) steps with
+\[
+\alpha_T=\eta/\sqrt T,
+\]
+where \(\eta>0\) is fixed. For sufficiently large \(T\), \(\alpha_T\le1/784\).
+
+The same event \(E_n\), independent of the learning-rate choice, gives
+\[
+|f_t^{n,T}-y|
+\le
+\delta\left(1-\frac{\eta k}{\sqrt T}\right)^t
+\le
+\delta\exp\left(-\frac{\eta kt}{\sqrt T}\right).
+\tag{71}
+\]
+
+Define the trajectory
+\[
+F_{n,T}(s)=f_{\lfloor sT\rfloor}^{n,T},
+\qquad 0\le s\le1.
+\]
+For every fixed \(s_0>0\),
+\[
+\boxed{
+\sup_{s\in[s_0,1]}|F_{n,T}(s)-y|
+\le
+\delta
+\exp\left[-\eta k\left(s_0\sqrt T-T^{-1/2}\right)\right]
+}
+\tag{72}
+\]
+on \(E_n\).
+
+Therefore, along **every** joint limit \(n\to\infty,T\to\infty\),
+\[
+F_{n,T}(0)\to0,
+\qquad
+F_{n,T}(s)\to y\quad\text{for every fixed }s>0.
+\tag{73}
+\]
+Convergence is uniform on every \([s_0,1]\).
+
+This is not the nondegenerate trajectory you requested. Moreover, for \(y\ne0\), there is no uniform limit on \([0,1]\): any candidate must have the pointwise values in (73), but at
+\[
+s_T=\frac1{2T}>0
+\]
+we still have
+\[
+F_{n,T}(s_T)=f_0\to0,
+\]
+while the candidate takes value \(y\).
+
+## **Proved: the relevant time scale**
+
+The accumulated learning-rate time at \(t=sT\) is
+\[
+t\alpha_T=\eta s\sqrt T.
+\]
+Thus the \(s=t/T\) scale sends every positive \(s\) to infinite optimization time.
+
+The initial evolution instead occupies \(t=\Theta(\sqrt T)\) steps. In the positive theorem, for \(t=\lfloor\tau\sqrt T\rfloor\), the residual is bounded between the corresponding finite-time exponential scales:
+\[
+|r_0|(1-\alpha_T\,28^2)^t
+\le |r_t|
+\le |r_0|(1-\alpha_T k)^t,
+\]
+for sufficiently large \(T\). Their limits are
+\[
+|y|e^{-\eta28^2\tau}
+\quad\text{and}\quad
+|y|e^{-\eta k\tau}.
+\]
+This identifies a noncollapsed time window, although these bounds alone do not prove uniqueness of a joint width/continuous-time trajectory limit.
+
+**Heuristic, not established here:** for a nondegenerate feature-learning trajectory on \(s=t/T\), the natural learning-rate scaling is \(\eta/T\). Alternatively, retain \(\eta/\sqrt T\) and observe \(t/\sqrt T\). Establishing a unique joint μP limit on those scales requires a separate continuous-time approximation argument.
+
+---
+
+# 9. Extensions and the remaining boundaries
+
+## **Proved, conditional: bounded \(C^2\) activations admit the same local argument**
+
+The Hölder argument is not specific to tanh. Suppose
+\[
+|\phi|\le M_0,\qquad
+|\phi'|\le D,\qquad
+|\phi''|\le L,
+\]
+and initially
+\[
+\|A_0\|_{\mathrm{op}}\le S,\qquad
+\|a_0\|_{4,n}\le A_4,\qquad
+\|b_0\|_{4,n}\le Q_4.
+\]
+Define
+\[
+V=SD+M_0,
+\qquad
+P=D+A_4\sqrt{2DLV},
+\]
+\[
+Q=SP+D(A_4+1),
+\qquad
+U=DQ+Q_4\sqrt{2DL},
+\]
+\[
+N^2
+=
+U^2+(M_0P+D^2A_4)^2+(DV)^2,
+\]
+and
+\[
+B^2
+=
+D^4(S+1)^2(A_4+1)^2
++D^2(A_4+1)^2M_0^2+M_0^2.
+\]
+The same decompositions used in (29)–(35) prove, for \(s\le1\),
+\[
+\|G(\theta)\|\le B,\qquad
+\|G(\theta)-G_0\|\le N\sqrt s.
+\]
+
+If \(K_0\ge k_0>0\), choose
+\[
+R\le
+\min\left\{1,\left(\frac{k_0}{4BN}\right)^2\right\},
+\qquad k=k_0/2.
+\]
+Then the deterministic contraction lemma applies whenever
+\[
+\eta\le B^{-2},
+\qquad |r_0|\le Rk/(2B).
+\]
+The case \(N=0\) simply needs no restriction from the fraction involving \(N\).
+
+This also permits restarting the argument at a fixed later training step. The initialization-specific small-target condition can therefore be replaced by an explicitly verified small-residual condition at a later state, together with bounds on its matrix operator norm and relevant fourth moments.
+
+## **Proved, conditional: extension to finitely many outputs or inputs**
+
+Let \(F:\mathcal H\to\mathbb R^m\), with Jacobian \(J_\theta\). Suppose
+\[
+\lambda_{\min}(J_0J_0^*)\ge k_0>0,\qquad
+\|J_0\|_{\mathrm{op}}\le B_0,
+\]
+and on a radius-\(R\) ball,
+\[
+\|J_\theta\|_{\mathrm{op}}\le B,\qquad
+\|J_\theta-J_0\|_{\mathrm{op}}\le\varepsilon,
+\]
+where
+\[
+2B_0\varepsilon+\varepsilon^2\le k_0/2.
+\]
+For squared loss, the exact residual update is
+\[
+r_{t+1}=(I-\eta M_t)r_t,
+\]
+with
+\[
+M_t=\int_0^1J_{\theta_t-s\eta J_{\theta_t}^*r_t}J_{\theta_t}^*\,ds.
+\]
+Although \(M_t\) need not be symmetric,
+\[
+\|M_t-J_0J_0^*\|_{\mathrm{op}}\le k_0/2.
+\]
+Thus, for \(\eta\le B_0^{-2}\),
+\[
+\|r_{t+1}\|
+\le(1-\eta k_0/2)\|r_t\|.
+\]
+The path-length bound is \(2B\|r_0\|/k_0\), so a sufficiently small initial residual closes the same induction. Fixed-time convergence plus this tail again gives all-time output convergence.
+
+Applying this to a particular dataset requires proving its initial Gram matrix has a positive minimum eigenvalue and verifying the stated Jacobian modulus. Those conditions are additional hypotheses, not consequences of scalar-loss convexity.
+
+## **Proved, conditional: when weight decay really gives state contraction**
+
+For
+\[
+\mathcal L(\theta)
+=
+\frac12(F(\theta)-y)^2+\frac\lambda2\|\theta\|^2,
+\]
+\[
+\nabla^2\mathcal L
+=
+G\otimes G+(F-y)\nabla^2F+\lambda I.
+\]
+Suppose on an invariant convex region
+\[
+\|G\|\le B,\qquad
+\|(F-y)\nabla^2F\|_{\mathrm{op}}\le H,
+\qquad \lambda>H.
+\]
+Then the Hessian eigenvalues lie in
+\[
+[\lambda-H,\lambda+B^2+H].
+\]
+For
+\[
+0<\eta\le(\lambda+B^2+H)^{-1},
+\]
+the GD map is contractive with factor
+\[
+1-\eta(\lambda-H).
+\]
+A proved one-step consistency error \(\delta_n\) in a common state space would then give
+\[
+e_t
+\le
+[1-\eta(\lambda-H)]^t e_0
++\frac{\delta_n}{\eta(\lambda-H)}.
+\]
+
+Adding decay alone does not verify the invariant region or the width-independent Hessian bound. It also changes the optimization objective.
+
+**Heuristic / unproved extensions:** I have not established an all-time \(O_{\mathbb P}(n^{-1/2})\) discrepancy rate, an arbitrary-target ordinary-tanh theorem for all sufficiently small fixed learning rates, or an Adam analogue. The proofs above establish all-time output convergence in a concrete genuinely feature-learning regime, an actual Gaussian-network logarithmic obstruction outside that regime, and the degeneration of the \(\eta/\sqrt T\), \(s=t/T\) trajectory scaling under the proved contraction conditions.
