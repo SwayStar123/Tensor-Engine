@@ -699,3 +699,47 @@ def test_exact_dual_of_a_dependent_support_is_basic():
     sets y_1 = 0 and y_0 = -1, so the dual is solved on a basic support: y = (0, 1/1001)."""
     rows = [({0: F(-1)}, F(0)), ({0: F(1001)}, F(1001))]
     assert exact_dual(rows, (), {0: F(1)}, [0.5, 1.5 / 1001]) == {1: F(1, 1001)}
+
+
+def test_joint_rays_require_the_imposed_scales_of_their_axes(monkeypatch):
+    """A branch scale imposed along depth (alpha = 1/2) must hold on every ray along depth, the joint ones too: their
+    solves request the imposed-scale desideratum, which held inits used to stand in for."""
+    from tensor_engine.model_zoo.models import deep_transformer
+    joint = []
+    real = solve._solve_axis
+
+    def recording(rows, variables, order, axis, pinned, desiderata=()):
+        if not isinstance(axis, str) and axis.get("depth"):
+            joint.append({item.family for item in desiderata})
+        return real(rows, variables, order, axis, pinned, desiderata)
+
+    monkeypatch.setattr(solve, "_solve_axis", recording)
+    derive_for(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), ADAM)
+    assert joint and all("imposed_scale" in families for families in joint)
+
+
+def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
+    """Where the explorer certifies no atlas for a component whose inits are solved, they are held and reported."""
+    from tensor_engine.model_zoo.models import hourglass
+    from tensor_engine.parametric_explore import AtlasUncertified
+
+    def uncertified(family, max_regions=None):
+        raise AtlasUncertified("probe")
+
+    monkeypatch.setattr(solve, "explore", uncertified)
+    d = derive_for(hourglass(), ADAM)
+    assert d.params["merge"].sigma == Mono.of(outer=-1) and d.params["split"].sigma == Mono.of(inner=-1)
+    assert any(note.startswith("every sigma over (inner, outer): held") and "(probe)" in note
+               for note in d.joint_optimality_unchecked)
+
+
+@pytest.mark.slow
+def test_moe_block_derives_under_sgd():
+    """The router is a crossed fan (width -> experts); under SGD its coupled derivation's certificates do not verify
+    (envelope-valued shares need not commute with the projection to an axis), so it derives again with crossed fans
+    held, and says so."""
+    from tensor_engine.calculus import SGD
+    from tensor_engine.primitives.route import moe_block
+    d = derive_for(moe_block("sqrt_softplus"), SGD)
+    assert d.issues == []
+    assert any(note.startswith("every crossed fan's init: held") for note in d.joint_optimality_unchecked)
