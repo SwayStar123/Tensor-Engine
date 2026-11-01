@@ -18,9 +18,11 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
 Lean tests need `lake` on PATH, otherwise they skip.
 """
+import ctypes
 import json
 import os
 import statistics
+import sys
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -374,7 +376,15 @@ def _marked_torch_threads(request):
         yield
 
 
+def release_freed_memory():
+    """Give glibc's freed-but-unreturned heap pages back to the OS (no-op elsewhere). A worker's RSS otherwise only
+    grows over its files: after a module the live objects are the same, but the heap keeps ~3x as many pages."""
+    if sys.platform == "linux":
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+
+
 @pytest.fixture(autouse=True, scope="module")
 def _clear_caches_after_module():
     yield
     cached.clear()
+    release_freed_memory()
