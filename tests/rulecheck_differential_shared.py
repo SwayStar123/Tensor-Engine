@@ -2323,7 +2323,6 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
-        "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
@@ -2352,7 +2351,12 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block", "rows", "targets", "copy_axis"}:
+                elif attr == "copy_axis":           # read by name too (`FixedSums`, `Deviation`): the op's own, another
+                    pair = (owner.attrs["copy_axis"], graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
+                elif attr == "slots":               # the op's own names, the last two swapped
+                    slots = tuple(owner.attrs["slots"])
+                    pair = (slots, slots[:-2] + slots[:-3:-1])
+                elif attr in {"over", "kernel", "block", "rows", "targets"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
