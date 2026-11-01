@@ -229,6 +229,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `PairHyp`, `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG
      by-cases) and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu
      work added `RowPW` / `IdealPW` / `Exist` to each;
+   - Universality beyond Gaussian init (done: `docs/formalization.md` "L4 — universality"). Open, each with its first
+     missing lemma there: relu² outside layered programs; rectangular hidden matrices; Lipschitz φ under finite moments;
+     relu SGD; Adam, Muon, norm and attention training; a nonzero trained-output limit; Haar with transposes (free
+     probability). Vector-like parameters are not universal (limits change), so never provable.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

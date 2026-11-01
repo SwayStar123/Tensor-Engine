@@ -58,7 +58,7 @@ import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
-from .init_law import InitLaw
+from . import init_law
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
@@ -994,7 +994,7 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
-    init_law: InitLaw = InitLaw.GAUSSIAN
+    init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
     @property
@@ -1022,11 +1022,7 @@ class StepConstants:
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
-        orthogonal = (Stated("orthogonal init maps", "the init matrices are orthogonal (`init_law`): their Jacobians' "
-                             "anisotropy follows `haar_inv_width` (Haar moments, tested, not proved); their outputs "
-                             "are read as Gaussian, their marginal as max(fan-in, fan-out) grows"),) \
-            if self.init_law == InitLaw.ORTHOGONAL else ()
-        return self.data.statements() + self.rules_stated + inputs + probes + orthogonal
+        return self.data.statements() + self.rules_stated + inputs + probes + self.init_stated
 
     @property
     def uses(self) -> float:
@@ -1231,7 +1227,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                                        base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
                          probe is not None, theory, overridden_inputs=frozenset(input_stats),
-                         init_law=model.ctx.init_law, rules_stated=tuple(sc.stated))
+                         init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated))
 
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,

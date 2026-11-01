@@ -1254,16 +1254,16 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
 
 @pytest.mark.parametrize("optimizer,tol", [(ADAM, 0.15), (SGD, 0.30), (MUON, 0.15)])
 @pytest.mark.parametrize("batch", [1, 8])
-@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal", "uniform"])
 def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law):
-    """Also under orthogonal init, where the constants state it (the gains read no Jacobian anisotropy; that is
-    `tests/test_init_law.py`'s)."""
+    """Also under orthogonal and uniform init, where the constants state it (the gains read no Jacobian anisotropy;
+    that is `tests/test_init_law.py`'s)."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)
     ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6, init_law=init_law)
     check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
-    assert ("orthogonal init maps" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
+    assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
 
 
 @pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,

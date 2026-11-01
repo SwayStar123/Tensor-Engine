@@ -75,3 +75,15 @@ lars 1708.03888v3
 ademamix 2409.03137v2
 mars 2411.10438v4
 adam_mini 2406.16793v7
+chen_lam_amp 2003.10431v2
+han_entrywise 2406.19061v2
+wzf_amp 2206.13037v5
+blm_amp 1207.7321v2
+hanin_gp 2107.01562v1
+fan_rotinv_amp 2008.11892v5
+orth_ntk 2004.05867v4
+dls_semirandom 2204.04281v2
+gjkp_universality 2604.11729v1
+giovagnini_universality 2605.02771v1
+celli_wide 2601.21539v1
+agazzi_quant_tp 2607.06290v1

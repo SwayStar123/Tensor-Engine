@@ -33,9 +33,10 @@ lemma opNorm_I (hI : RateIdeal I) {M : ℕ} (w : Fin M) :
   have := hC ⟨n, rfl⟩
   linarith
 
-/-- `MsToZero` is `CvI ProbRate` of the mean squares. -/
-lemma msToZero_iff_cvI {M : ℕ} {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} :
-    MsToZero V ↔ CvI ProbRate (fun n => matsLaw M n) (fun n Ws => ms (V n Ws)) 0 := by
+/-- `MsToZero` is `CvI ProbRate` of the mean squares, under any law. -/
+lemma msToZero_iff_cvI {M : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
+    {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} :
+    MsToZero V P ↔ CvI ProbRate P (fun n Ws => ms (V n Ws)) 0 := by
   refine forall₂_congr fun ε hε => ?_
   simp only [sub_zero, abs_of_nonneg (ms_nonneg _)]
   rfl

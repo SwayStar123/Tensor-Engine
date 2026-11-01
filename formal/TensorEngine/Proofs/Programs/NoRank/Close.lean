@@ -61,7 +61,7 @@ theorem close_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) {K k0 : ℕ} (hk0 
     GenX.good_frozen_of_jointPL mat tr σ hψ hφF hk
   have hBk : ∀ k ≤ k0, MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) := fun k hk =>
     momBdd_stage mat tr _ hk hB
-  refine GenX.frozen_close_upto mat tr σ hk0
+  refine GenX.frozen_close_upto mat tr σ (Stab.opNormBound_holds M) hk0
     (fun b hb => GenX.frozen_mom_lln mat tr σ (hGood b (hb.trans hk0))
       (LocPL.of_pl (hψ.pl_moments b _).choose_spec.choose_spec))
     (fun k hk m cols hm => ?_) fun b hb m cols hm => ?_

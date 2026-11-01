@@ -813,7 +813,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `stable_degree`); the initial-weight law in network form is done for every MLP program (`*_network_law`); only B = 1
   ReLU SGD transfers the output alone (`netsor_relu_mlp_t_steps_network_law`; batch ReLU SGD and Muon (`muon_batch_trained_averages`)
   state trained averages too); a.s. convergence of the frozen-route limits and of NETSOR⊤+ under in-probability rank stability only
-  (todo P0.4); non-Gaussian weights.
+  (todo P0.4); non-Gaussian weights outside the cases of L4 — universality below (rectangular matrices, relu SGD, ...).
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
@@ -838,6 +838,58 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `relu6_adam_moving_event_counterexample`, and for ReLU at β₂ = 0 < β₁,
   `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs
   no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden matrix over T steps: the sections below
+
+## L4 — universality beyond Gaussian init (`claims/universality.py`)
+Entries i.i.d. from a standardised law μ (mean 0, variance 1; the init rule fixes the variance); only the n×n hidden
+matrices are drawn from μ, input maps, readouts and biases keep the Gaussian law. Limit = the Gaussian init's, in
+probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
+- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (Lean: tanh; GELU, SiLU on paper; not relu), entries with
+  every moment (`netsor_general_master_univ`) or sub-Gaussian (`_subg`; bounded laws: uniform, Rademacher): every
+  pseudo-Lipschitz test function of every degree. Route: Golikov–Yang J.3 moment bounds + entry Lindeberg swap, the
+  Gaussian theorem as a black box for the limit, then mollification
+- [x] Mixed laws: only the matrices in a set S are μ, the rest Gaussian (`master_univ_mix`); same exclusions
+- [x] Lipschitz φ incl. relu, leaky relu, hard tanh, sub-Gaussian entries, tests of every degree
+  (`netsor_general_master_univ_lip`; Lean `netsor_general_master_univ_lip_deg`). Route: mollification to a PolySmooth
+  anchor with law-parametric stability (degree 1, operator norm), then a cavity coordinate-moment bound
+  (`moment_gvarsT`) + WeakTailUI for the degree upgrade
+- [x] Operator norm of sub-Gaussian matrices: ‖W/√n‖ ≤ 8√c except with probability ≤ (81e^−8)^n, independent entries, any
+  laws (`operator_norm_subgaussian`); the constant is the 1/4-net's, not sharp
+- [x] Layered programs (init forward pass: no transposes, φ_k reads only G-vars of earlier matrices) for any
+  pseudo-Lipschitz φ (relu, relu² included), tests of every degree, entries with every moment finite, no sub-Gaussian
+  tail (`netsor_layered_univ`). Route: conditional rows + Lindeberg; instructions are reordered by matrix
+  (`Layered/Reorder.lean`). Says nothing once a transpose appears
+- [x] Haar-orthogonal layered programs (`netsor_layered_haar`): square matrices √n·O, any pseudo-Lipschitz φ (relu²
+  included), tests of every degree; the Gaussian init's limit. Route: Gram–Schmidt coupling of Gaussian and Haar,
+  matrix by matrix. The law's facts (orthogonal, left and right invariant, operator norm ≤ 1 at every n):
+  `haar_orthogonal_init`
+- [x] Transposed Haar witness (`haar_transposed_witness`): g⁰ = W1/√n, g¹ = Wᵀg⁰/√n has ms(g¹) = 1 exactly under Haar,
+  → 2 under Gaussian; one program, one test, not a classification of which programs differ
+- [x] Entry-law witnesses (`entry_laws_standardised`): the uniform law on [−√3, √3], Rademacher and truncated Gaussians
+  are standardised and sub-Gaussian (any bounded mean-0 law after scaling); `netsor_tanh_uniform`: a tanh program with
+  transposes under uniform entries has the limit; two-matrix tanh and relu programs have positive limits
+  σ₁² E tanh(σ₀ξ)², σ₁²σ₀²/2 (`netsor_tanh_two_matrix_witness`, `netsor_relu_two_matrix_witness`)
+- [x] Training: T μP SGD steps of the MLP, executed output, hidden matrices in S i.i.d. sub-Gaussian
+  (`netsor_mlp_t_steps_executed_univ`; act, act', ℓ' Lipschitz, act' bounded, act and act' PolySmooth, so not relu), in
+  the network's own law (`netsor_mlp_t_steps_network_law_univ`, `netLawMu`), tanh with the logistic loss under uniform
+  init (`netsor_mlp_tanh_logistic_univ`). Route: the frozen layer and `Stab` are law-parametric; the network law by
+  splitting off the hidden block (`NetLaw/Mix.lean`, `tendsto_of_map_eq` with a source law). Embedding and readout stay
+  Gaussian. At t = 0 the limit is 0; a nonzero limit after training is not proved
+- [ ] Open: pseudo-Lipschitz non-smooth φ of degree > 0 (relu²) outside layered programs (with transposes or
+  non-layered reuse); first missing lemma: uniform single-coordinate moments of such programs under non-Gaussian
+  entries (the cavity bound `moment_gvarsT` for degree > 0: ‖φ(a) − φ(b)‖₂ then needs ‖a‖∞ = O(1), which the
+  cavity induction does not give); with it, mollification + `Haar.msToZero_rowwise_pl` would close the degree-1 step
+- [ ] Open: rectangular hidden matrices (iid and Haar); first missing lemma: the Gaussian master theorem for variable
+  dimensions n_k = ρ_k n (TP3's NETSOR⊤ VarDim), not in the repo
+- [ ] Open: Lipschitz φ under finite moments instead of sub-Gaussian; first missing lemma: ‖W/√n‖ = O(1) in probability
+  under finite fourth moments (Bai–Yin / Latała; not in Mathlib)
+- [ ] Open: relu SGD / backprop; first missing lemma: the rowwise closeness for relu' (a step function), a no-atom
+  (kink) argument under non-Gaussian entries, as `KinksOK` in the Gaussian piecewise theorem
+- [ ] Open: Adam, Muon, norm and attention training under non-Gaussian init: each family's frozen route needs its
+  law-parametric pass (the layer is ready)
+- [ ] Open: a nonzero trained-output limit (open for the Gaussian theorems too)
+- [ ] Open: Haar with transposes (a different limit; free probability)
+- [ ] Not universal: vector-like parameters (fan not growing: embeddings, first layer, readout, biases); their entry law
+  changes the limit (Golikov–Yang Principle 2; `init_law.vector_like`, `stated`)
 
 ## L4 — stability (`claims/stability.py`)
 - [x] Gaussian operator norm: an n×n iid N(0, 1) matrix has ‖W/√n‖ ≤ 8 except with probability ≤ (81e^−8)^n at every n
@@ -966,7 +1018,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   needed only at the limit outputs. Not covered: `NullTop` for overlapping, repeated or cancelling batches (the device
   fails; counter-direction x_b = (1, 1), w ∝ (1, −1)), including T = 1 for any nonzero inputs (missing
   `adam_batch_null_h2_one`, proposed: no atom of h2*_(1,b) when the readout coordinate enters nonlinearly)
-- [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, `adam_batch_network_law`; shared transport `netLaw_tendsto_cols` / `netLawD_tendsto`)
+- [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, `adam_batch_network_law`; shared transport `netLaw_tendsto_cols` / `tendsto_of_map_eq`, `NetLaw/Transport.lean`)
 - Open: the ε = 0 limit for T ≥ 2 (an a.e. outer LLN for the 0-homogeneous Q = m̂/√v̂ is missing); that the limit moves
   (checked numerically)
 

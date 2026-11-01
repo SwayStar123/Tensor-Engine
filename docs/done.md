@@ -11,6 +11,14 @@
   executed networks, blocks; witnesses that summable pivot events are strictly stronger than `RankStableG` and neither is necessary
   (`rank_stability_witness`)
   (`claims/programs_as.py`). The in-probability chain is now its `ProbRate` instance.
+- **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
+  standardised law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general NETSOR⊤
+  with transposes for smooth φ (Lean: tanh; every moment finite) and Lipschitz φ incl. relu (sub-Gaussian), at every test
+  degree; mixed laws; layered init forward passes for any pseudo-Lipschitz φ (relu² too) with every moment finite and no
+  sorting hypothesis; the SGD MLP executed output and network law (tanh + logistic under uniform init); the
+  sub-Gaussian operator norm (`claims/universality.py`, 16 claims). Haar-orthogonal square layered forward passes,
+  any pseudo-Lipschitz φ and test degree, have the Gaussian limit; a witness shows the transposed one does not
+  (`netsor_layered_haar`, `haar_transposed_witness`).
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

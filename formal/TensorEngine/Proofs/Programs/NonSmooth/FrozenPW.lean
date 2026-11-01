@@ -313,7 +313,7 @@ theorem frozen_close_pw
     refine CvP.congr (fun n Ws => rfl) (CvP.congr_lim ?_ h)
     unfold momStar limPt pwFun
     rfl
-  exact frozen_close mat tr σ (φ := pwFun eφ) (ψ := pwFun eψ) (K := K) hψL hφS hψS
+  exact frozen_close mat tr σ (φ := pwFun eφ) (ψ := pwFun eψ) (K := K) (Stab.opNormBound_holds M) hψL hφS hψS
 
 /-- **Master theorem for NETSOR⊤+ programs with piecewise nonlinearities that read the moments, no pivot
     hypothesis**: when the inputs are stable and the moments have stable averages along the frozen arrays, every

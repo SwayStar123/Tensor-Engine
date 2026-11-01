@@ -56,6 +56,26 @@ stays within O(n⁻²) bad events of it (`netsor_moment_master_stable_as`, degre
 there: x_3 = 𝟏 + relu(m1)·g0 has P(empirical pivot ≠ 0) bounded below (same claim). In general some rank condition is
 needed (TP2 [F:395-402]). n⁻² is this proof's rate, not the sharp one.
 
+## 2026-10-31 — Hidden matrices are universal; vector-like parameters are not
+
+The exponents never depend on the init law. The limits do not either for square hidden matrices (fan-in = fan-out, one
+width): any i.i.d. standardised entry law (PyTorch's uniform, truncated normal, Rademacher, any bounded mean-0 law
+rescaled) has the Gaussian init's limit for NETSOR⊤-form programs (linear maps and pointwise nonlinearities, with
+transposes and reuse): smooth φ (proved from `PolySmooth`, which Lean has for tanh; GELU / SiLU / sigmoid / softplus
+satisfy it on paper) under every finite moment, Lipschitz φ incl. relu under sub-Gaussian tails, every test degree; the
+init forward pass of any pseudo-Lipschitz φ (relu², every finite moment suffices); the
+executed SGD MLP's output and network law (a limit after training that is nonzero is not proved; the t = 0 one is 0)
+(`claims/universality.py`, area Universality; matrix-by-matrix mixtures too). Rectangular hidden matrices (d → 4d) and
+softmax / attention / norm ops are not covered. The constants of vector-like parameters (fan not growing: embeddings,
+first layer, readout, biases) depend on the entry law (Golikov–Yang Principle 2), so quantities read through them,
+first-step laws, unit-scaling quadratures, are the Gaussian init's: `init_law.stated` lists them (`vector_like`). Open:
+relu² outside layered programs, relu SGD, Adam / Muon / norm / attention training under non-Gaussian init.
+
+Refines "Orthogonal init changes constants, not exponents" (2026-10-23): for square Haar-orthogonal matrices the forward
+pass with each matrix used once has the Gaussian limit, any pseudo-Lipschitz φ and test degree
+(`netsor_layered_haar`); used transposed after a forward use it can differ (ms of Wᵀ W 1/n: 1 under Haar, 2 under
+Gaussian; `haar_transposed_witness`). Training-time limits under orthogonal init stay tested, not proved.
+
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 
 At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W

@@ -35,7 +35,8 @@ lemma bddInProb_ms_xin_stable {K : ℕ}
     (hφS : ∀ k < K, GenX.MsStab (φ k) (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c))
     (hψS : ∀ b ≤ K, GenX.AvgStab (ψ b) (fun c : Fin b => GenX.momStar mat tr σ φ ψ K c)) {k : ℕ} (hk : k < K) :
     Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k) := by
-  obtain ⟨hcl, hm⟩ := GenX.frozen_close_stab mat tr σ hφS hψS
+  obtain ⟨hcl, hm⟩ := GenX.frozen_close_stab mat tr σ (Stab.opNormBound_holds M) hφS hψS fun _ hk =>
+    GenX.good_frozen mat tr σ hφS hψS hk
   have hGk := GenX.good_frozen mat tr σ hφS hψS hk.le
   have cols := Stab.cols_restrict mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) (GenX.xM σ φ ψ) hk.le
     fun s _ => hcl s

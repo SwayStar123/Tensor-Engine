@@ -1,5 +1,5 @@
 /- Stability of programs (round 3): the program stability theorems with the operator-norm bound discharged
-   (`opNormBoundC_eight`, C = 8, so C² = 64).
+   (`opNormBoundC_eight`, C = 8, so C² = 64). Gaussian law only (the default `P`): the bound is proved for `matsLaw`.
 
    * `gvars_msClose'`: the instance I = `ProbRate` of `Rate.gvars_msClose_I`.
    * `gvars_msApprox64`: `gvars_msApprox` with C = 8 (inputs within θ k ⇒ G-var within 64 θ k). -/

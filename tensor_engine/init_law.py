@@ -1,20 +1,22 @@
 """Init laws: how a random parameter's entries are drawn at its rule's entry std.
 
 ``GAUSSIAN``: i.i.d. N(0, std^2), the law the engine's init claims are proved for.
+``UNIFORM``: i.i.d. U(-sqrt(3) std, sqrt(3) std), entry RMS std (PyTorch's default family).
 ``ORTHOGONAL`` (Modula's Linear / Conv init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols; a
 vector is one column) is a Haar semi-orthogonal Q times std sqrt(max(rows, cols)): entry RMS std, operator norm exactly
-std sqrt(max(rows, cols)). No derived exponent changes; why, and which constants do: findings 2026-10-23 "Orthogonal
-init changes constants, not exponents" (tested, not proved).
+std sqrt(max(rows, cols)). No derived exponent depends on the law; which constants do: findings 2026-10-23 "Orthogonal
+init changes constants, not exponents". ``stated`` says what each law's limits cover.
 """
 from __future__ import annotations
 
 from typing import Callable
 
-from .assumptions import Choice
+from .assumptions import Choice, Stated
 
 
 class InitLaw(Choice):
     GAUSSIAN = "gaussian"
+    UNIFORM = "uniform"
     ORTHOGONAL = "orthogonal"
 
 
@@ -41,3 +43,52 @@ def orthogonal_(p, std: float, members: int, rows: int):
             draw = torch.empty(member.shape, dtype=torch.promote_types(p.dtype, torch.float32), device=p.device)
             member.copy_(torch.nn.init.orthogonal_(draw, gain=std * max(member.shape) ** 0.5))
     return p
+
+
+def uniform_(p, std: float):
+    """Fill ``p`` in place, entries ``UNIFORM`` of RMS ``std``. `codegen._RUNTIME` repeats this bound."""
+    bound = 3 ** 0.5 * std
+    return p.uniform_(-bound, bound)
+
+
+def vector_like(graph) -> list[str]:
+    """The randomly initialised parameters with a fan that does not grow along any scaling axis (tables, readouts, input
+    maps, random biases): the limit depends on their entry law (not universal, Golikov-Yang Principle 2)."""
+    from .primitives import of
+
+    return sorted({op.param.name for op in graph.ops
+                   if op.param is not None and not of(op).constant_param and not op.param.zero_init
+                   and not op.param.pretrained and not (op.param.fan_in.axes and op.param.fan_out.axes)})
+
+
+def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
+    """What the infinite-width limits and the computed constants assume of ``law`` on ``graph`` (none for ``GAUSSIAN``,
+    the law they are derived for)."""
+    law = InitLaw(law)
+    if law == InitLaw.GAUSSIAN:
+        return ()
+    vectors = vector_like(graph)
+    if law == InitLaw.UNIFORM:
+        cover = ("square hidden matrices (fan-in = fan-out, one width) have the Gaussian init's limit at tests of "
+                 "every degree for any iid law of mean 0 and the rule's variance, in NETSOR⊤-form programs (linear "
+                 "maps, pointwise nonlinearities): with transposed uses, smooth nonlinearities with polynomially "
+                 "bounded derivatives if every moment is finite (`netsor_general_master_univ`; formalised for tanh "
+                 "only, GELU / SiLU / sigmoid / softplus satisfy it on paper) and Lipschitz ones incl. relu if the "
+                 "tails are sub-Gaussian (`netsor_general_master_univ_lip`); the forward pass at init for any "
+                 "pseudo-Lipschitz nonlinearity if every moment is finite (`netsor_layered_univ`); the executed SGD "
+                 "MLP's output law, smooth activation, input map and readout N(0, 1) (`uniform_` draws them uniform: "
+                 "not covered) (`netsor_mlp_t_steps_network_law_univ`; a nonzero limit after training is not "
+                 "proved); μ must not depend on the width (a low-precision copy of the draw is not covered); not "
+                 "covered: rectangular hidden matrices (d -> 4d), softmax / attention / norm ops, relu backward "
+                 "passes (relu' is not Lipschitz), Adam / Muon / norm training")
+    else:
+        cover = ("for square matrices, any pseudo-Lipschitz nonlinearity and tests of every degree the layered forward "
+                 "pass at init has the Gaussian init's limit (`netsor_layered_haar`; layered = an acyclic matrix "
+                 "read-graph); not covered: rectangular members (incl. stacked per-head d_head x d), softmax / "
+                 "attention / norm ops, a matrix reused along a path; with transposed uses (training) the limit can "
+                 "differ (a witness); outputs are read as "
+                 "Gaussian and the Jacobians' anisotropy follows `haar_inv_width` (Haar moments, tested, not proved)")
+    tail = (f"; vector-like parameters ({', '.join(vectors)}) are not universal: their limits depend on the entry "
+            "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
+            "the Gaussian init only" if vectors else "")
+    return (Stated(f"{law} init law", f"{cover}{tail}; no derived exponent depends on the law"),)

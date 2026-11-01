@@ -23,14 +23,15 @@ open Programs.GenX (JointPL gvarsT xM zG thetaStarG momStar pg phiFrozen psiFroz
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
   {I : (ℕ → ENNReal) → Prop}
 
-/-- The width-indexed array G obeys the master theorem with limit row map Z, with bad events in I: the limit row map
-    has pseudo-Lipschitz coordinates and averages of every pseudo-Lipschitz test function converge to their Gaussian
-    expectation. `GoodI ProbRate` is `Programs.GenX.Good`. -/
+/-- The width-indexed array G obeys the master theorem with limit row map Z under the law `P` of the matrices
+    (default Gaussian), with bad events in I: the limit row map has pseudo-Lipschitz coordinates and averages of
+    every pseudo-Lipschitz test function converge to their Gaussian expectation. `GoodI ProbRate` is
+    `Programs.GenX.Good`. -/
 def GoodI (I : (ℕ → ENNReal) → Prop) {k j : ℕ} (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ)
-    (Z : (Fin j → ℝ) → Fin k → ℝ) : Prop :=
+    (Z : (Fin j → ℝ) → Fin k → ℝ) (P : (n : ℕ) → Measure (Idx M n → ℝ) := fun n => matsLaw M n) : Prop :=
   (∀ c, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => Z ξ c) L p) ∧
   ∀ (f : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
-    CvI I (fun n => matsLaw M n) (fun n Ws => (∑ i, f (G n Ws i)) / n) (∫ ξ, f (Z ξ) ∂(stdPi j))
+    CvI I P (fun n Ws => (∑ i, f (G n Ws i)) / n) (∫ ξ, f (Z ξ) ∂(stdPi j))
 
 /-- **The frozen program obeys the master theorem at every stage with bad events in I**, for any jointly
     pseudo-Lipschitz frozen program. -/
@@ -71,13 +72,13 @@ theorem good_frozen_I (hI : RateIdeal I) {K : ℕ}
   rw [phiFrozen_psiFrozen, thetaStar_psiFrozen mat tr σ φ ψ hk] at h
   exact h
 
-/-- The frozen moment averages converge to the limit moments with bad events in I when the frozen arrays are good
-    and the moment integrand is pseudo-Lipschitz at the limit moments. -/
-lemma frozen_mom_I {K b : ℕ}
+/-- The frozen moment averages converge to the limit moments with bad events in I, under any law `P`, when the frozen
+    arrays are good under `P` and the moment integrand is pseudo-Lipschitz at the limit moments. -/
+lemma frozen_mom_I {K b : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
     (hG : GoodI I (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws)
-      (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b)))
+      (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b)) P)
     (hψ : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p) :
-    CvI I (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+    CvI I P (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
       (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) (momStar mat tr σ φ ψ K b) := by
   obtain ⟨L, p, h⟩ := hψ
   have hm : ∫ ξ, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)

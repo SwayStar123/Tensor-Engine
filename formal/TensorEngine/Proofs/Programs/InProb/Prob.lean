@@ -1,8 +1,7 @@
-/- Convergence in probability toolbox for width-indexed random reals under `matsLaw M n` (bad sets measured by the
-   outer measure, as in the master theorems): `ToZero` (→ 0 in probability), its algebra with `Stab.BddInProb`
-   (bounded in probability), and the link with `Stab.MsToZero`. -/
+/- Convergence in probability toolbox for width-indexed random reals under a law `P n` of the matrices (default
+   `matsLaw M n`; bad sets measured by the outer measure, as in the master theorems): `ToZero` (→ 0 in
+   probability), its algebra with `Stab.BddInProb` (bounded in probability), and the link with `Stab.MsToZero`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
@@ -13,23 +12,24 @@ namespace TensorEngine.Programs.InProb
 
 open Stab
 
-variable {M : ℕ}
+variable {M : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
 
 /-- A width-indexed random real. -/
 abbrev RV (M : ℕ) : Type := (n : ℕ) → (Idx M n → ℝ) → ℝ
 
 /-- Convergence to 0 in probability. -/
-def ToZero (Y : RV M) : Prop :=
-  ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |Y n Ws|}) atTop (𝓝 0)
+def ToZero (Y : RV M) (P : (n : ℕ) → Measure (Idx M n → ℝ) := fun n => matsLaw M n) : Prop :=
+  ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n {Ws | ε ≤ |Y n Ws|}) atTop (𝓝 0)
 
-lemma toZero_of_le {Y Y' : RV M} (h : ∀ n Ws, |Y n Ws| ≤ |Y' n Ws|) (hY' : ToZero Y') : ToZero Y :=
+lemma toZero_of_le {Y Y' : RV M} (h : ∀ n Ws, |Y n Ws| ≤ |Y' n Ws|) (hY' : ToZero Y' P) : ToZero Y P :=
   fun ε hε => tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |Y n Ws|) => hw.trans (h n Ws)) (hY' ε hε)
 
-lemma toZero_zero : ToZero (M := M) fun _ _ => 0 := fun ε hε => by
+lemma toZero_zero : ToZero (M := M) (fun _ _ => 0) P := fun ε hε => by
   refine tendsto_measure_zero_of_subset' (A := fun _ => ∅) (fun n Ws (hw : ε ≤ |(0 : ℝ)|) => ?_) (by simp)
   simp at hw; linarith
 
-lemma toZero_add {X Y : RV M} (hX : ToZero X) (hY : ToZero Y) : ToZero fun n Ws => X n Ws + Y n Ws := by
+lemma toZero_add {X Y : RV M} (hX : ToZero X P) (hY : ToZero Y P) :
+    ToZero (fun n Ws => X n Ws + Y n Ws) P := by
   intro ε hε
   refine tendsto_measure_zero_of_subset (fun n Ws hw => ?_) (hX (ε / 2) (by linarith)) (hY (ε / 2) (by linarith))
   have hw' : ε ≤ |X n Ws + Y n Ws| := hw
@@ -37,7 +37,7 @@ lemma toZero_add {X Y : RV M} (hX : ToZero X) (hY : ToZero Y) : ToZero fun n Ws 
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hc
   linarith [abs_add_le (X n Ws) (Y n Ws)]
 
-lemma toZero_const_mul {X : RV M} (hX : ToZero X) (a : ℝ) : ToZero fun n Ws => a * X n Ws := by
+lemma toZero_const_mul {X : RV M} (hX : ToZero X P) (a : ℝ) : ToZero (fun n Ws => a * X n Ws) P := by
   intro ε hε
   have ha : 0 < |a| + 1 := by positivity
   refine tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |a * X n Ws|) => ?_) (hX (ε / (|a| + 1)) (by positivity))
@@ -47,8 +47,8 @@ lemma toZero_const_mul {X : RV M} (hX : ToZero X) (a : ℝ) : ToZero fun n Ws =>
   nlinarith [abs_nonneg a, abs_nonneg (X n Ws)]
 
 /-- |Y| ≤ |X| Z with X → 0 and Z bounded in probability: Y → 0. -/
-lemma toZero_of_le_mul {X Y Z : RV M} (hX : ToZero X) (hZ : BddInProb Z)
-    (h : ∀ n Ws, |Y n Ws| ≤ |X n Ws| * Z n Ws) : ToZero Y := by
+lemma toZero_of_le_mul {X Y Z : RV M} (hX : ToZero X P) (hZ : BddInProb Z P)
+    (h : ∀ n Ws, |Y n Ws| ≤ |X n Ws| * Z n Ws) : ToZero Y P := by
   intro ε hε
   rw [ENNReal.tendsto_nhds_zero]
   intro δ hδ
@@ -70,7 +70,7 @@ lemma toZero_of_le_mul {X Y Z : RV M} (hX : ToZero X) (hZ : BddInProb Z)
   linarith [h n Ws]
 
 /-- Y² ≤ W with W → 0: Y → 0. -/
-lemma toZero_of_sq_le {Y W : RV M} (hW : ToZero W) (h : ∀ n Ws, Y n Ws ^ 2 ≤ W n Ws) : ToZero Y := by
+lemma toZero_of_sq_le {Y W : RV M} (hW : ToZero W P) (h : ∀ n Ws, Y n Ws ^ 2 ≤ W n Ws) : ToZero Y P := by
   intro ε hε
   refine tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |Y n Ws|) => ?_) (hW (ε ^ 2) (by positivity))
   show ε ^ 2 ≤ |W n Ws|
@@ -79,7 +79,7 @@ lemma toZero_of_sq_le {Y W : RV M} (hW : ToZero W) (h : ∀ n Ws, Y n Ws ^ 2 ≤
   exact this.trans ((h n Ws).trans (le_abs_self _))
 
 lemma msToZero_iff {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} :
-    MsToZero V ↔ ToZero fun n Ws => ms (V n Ws) := by
+    MsToZero V P ↔ ToZero (fun n Ws => ms (V n Ws)) P := by
   constructor
   · intro h ε hε
     refine tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |ms (V n Ws)|) => ?_) (h ε hε)
@@ -92,8 +92,8 @@ lemma msToZero_iff {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} :
 
 /-! ### Bounded in probability -/
 
-lemma toZero_sum {ι : Type*} (S : Finset ι) {Y : ι → RV M} (h : ∀ i ∈ S, ToZero (Y i)) :
-    ToZero fun n Ws => ∑ i ∈ S, Y i n Ws := by
+lemma toZero_sum {ι : Type*} (S : Finset ι) {Y : ι → RV M} (h : ∀ i ∈ S, ToZero (Y i) P) :
+    ToZero (fun n Ws => ∑ i ∈ S, Y i n Ws) P := by
   classical
   induction S using Finset.induction_on with
   | empty => simpa using (toZero_zero (M := M))
@@ -102,26 +102,27 @@ lemma toZero_sum {ι : Type*} (S : Finset ι) {Y : ι → RV M} (h : ∀ i ∈ S
       exact toZero_add (h j (mem_insert_self j S)) (ih fun i hi => h i (mem_insert_of_mem hi))
 
 /-- Convergence in probability to a constant c: Y − c → 0. -/
-def ToConst (Y : RV M) (c : ℝ) : Prop := ToZero fun n Ws => Y n Ws - c
+def ToConst (Y : RV M) (c : ℝ) (P : (n : ℕ) → Measure (Idx M n → ℝ) := fun n => matsLaw M n) : Prop :=
+  ToZero (fun n Ws => Y n Ws - c) P
 
-lemma toConst_const (c : ℝ) : ToConst (M := M) (fun _ _ => c) c := by
-  simpa [ToConst] using toZero_zero (M := M)
+lemma toConst_const (c : ℝ) : ToConst (M := M) (fun _ _ => c) c P := by
+  simpa [ToConst] using toZero_zero (M := M) (P := P)
 
-lemma ToConst.bdd {Y : RV M} {c : ℝ} (h : ToConst Y c) : BddInProb Y := bddInProb_of_tendsto c h
+lemma ToConst.bdd {Y : RV M} {c : ℝ} (h : ToConst Y c P) : BddInProb Y P := bddInProb_of_tendsto c h
 
-lemma ToConst.abs_bdd {Y : RV M} {c : ℝ} (h : ToConst Y c) : BddInProb fun n Ws => |Y n Ws| := by
+lemma ToConst.abs_bdd {Y : RV M} {c : ℝ} (h : ToConst Y c P) : BddInProb (fun n Ws => |Y n Ws|) P := by
   refine bddInProb_of_tendsto |c| fun ε hε => toZero_of_le (fun n Ws => ?_) h ε hε
   simpa using abs_abs_sub_abs_le_abs_sub (Y n Ws) c
 
-lemma ToConst.of_toZero {Y Y' : RV M} {c : ℝ} (h : ToConst Y' c) (hd : ToZero fun n Ws => Y n Ws - Y' n Ws) :
-    ToConst Y c := by
+lemma ToConst.of_toZero {Y Y' : RV M} {c : ℝ} (h : ToConst Y' c P) (hd : ToZero (fun n Ws => Y n Ws - Y' n Ws) P) :
+    ToConst Y c P := by
   have := toZero_add hd h
   simpa [ToConst] using this
 
 /-- Variables that agree off events of vanishing probability have the same limit in probability. -/
-lemma toConst_of_eq_off {X X' : RV M} {L : ℝ} {B : (n : ℕ) → Set (Idx M n → ℝ)} (h : ToConst X' L)
-    (hB : Tendsto (fun n => matsLaw M n (B n)) atTop (𝓝 0)) (hX : ∀ n Ws, Ws ∉ B n → X n Ws = X' n Ws) :
-    ToConst X L :=
+lemma toConst_of_eq_off {X X' : RV M} {L : ℝ} {B : (n : ℕ) → Set (Idx M n → ℝ)} (h : ToConst X' L P)
+    (hB : Tendsto (fun n => P n (B n)) atTop (𝓝 0)) (hX : ∀ n Ws, Ws ∉ B n → X n Ws = X' n Ws) :
+    ToConst X L P :=
   ToConst.of_toZero h fun ε hε => tendsto_measure_zero_of_subset' (fun n Ws hw => by
     by_contra hb
     have hw' : ε ≤ |X n Ws - X' n Ws| := hw
@@ -129,16 +130,17 @@ lemma toConst_of_eq_off {X X' : RV M} {L : ℝ} {B : (n : ℕ) → Set (Idx M n 
     linarith) hB
 
 /-- Limits in probability preserve ≤. -/
-lemma le_of_toConst {X Y : RV M} {a b : ℝ} (hX : ToConst X a) (hY : ToConst Y b) (h : ∀ n Ws, X n Ws ≤ Y n Ws) :
+lemma le_of_toConst [∀ n, IsProbabilityMeasure (P n)] {X Y : RV M} {a b : ℝ} (hX : ToConst X a P)
+    (hY : ToConst Y b P) (h : ∀ n Ws, X n Ws ≤ Y n Ws) :
     a ≤ b := by
   by_contra hab
   have hε : 0 < (a - b) / 2 := by linarith
   have hsum := (hX _ hε).add (hY _ hε)
   rw [add_zero] at hsum
-  have hone : ∀ n, 1 ≤ matsLaw M n {Ws | (a - b) / 2 ≤ |X n Ws - a|}
-      + matsLaw M n {Ws | (a - b) / 2 ≤ |Y n Ws - b|} := fun n => by
-    calc (1 : ENNReal) = matsLaw M n Set.univ := measure_univ.symm
-      _ ≤ matsLaw M n ({Ws | (a - b) / 2 ≤ |X n Ws - a|} ∪ {Ws | (a - b) / 2 ≤ |Y n Ws - b|}) :=
+  have hone : ∀ n, 1 ≤ P n {Ws | (a - b) / 2 ≤ |X n Ws - a|}
+      + P n {Ws | (a - b) / 2 ≤ |Y n Ws - b|} := fun n => by
+    calc (1 : ENNReal) = P n Set.univ := measure_univ.symm
+      _ ≤ P n ({Ws | (a - b) / 2 ≤ |X n Ws - a|} ∪ {Ws | (a - b) / 2 ≤ |Y n Ws - b|}) :=
           measure_mono fun Ws _ => by
             by_contra hc
             simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hc

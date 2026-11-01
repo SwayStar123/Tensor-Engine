@@ -180,7 +180,7 @@ theorem muon_out_limit_netLaw {t : ℕ} (ht : t ≤ T) :
       - muMomStar T μ ks (nzExec ε0) act dact dl η lam (outIdx T t)|}) atTop (𝓝 0) := by
   have h3 := three_lt_tK T
   have hlim := (muon_frozen_limit ha hd hdB hl hε hτ).2.2 t ht
-  refine netLaw_tendsto_cols h3
+  refine netLaw_tendsto_cols h3 (matsLaw_readsNet _)
     (fun n θ => netOut act (muRun μ ks act dact dl η lam ε0 θ t).2.1 (muRun μ ks act dact dl η lam ε0 θ t).1
       (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]) (fun n => ?_) (fun n θ z => ?_)
     (fun n Ws i k => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i k)
@@ -209,7 +209,7 @@ theorem muon_avg_netLaw {t : ℕ} (ht : t ≤ T) (k : Fin 3) {φ : ℝ → ℝ} 
             (muMomStar T μ ks (nzExec ε0) act dact dl η lam)) ∂(Programs.stdPi (tK T))|}) atTop (𝓝 0) := by
   have h3 := three_lt_tK T
   have hlim := trained_avg_limit ha hd hdB hl hε hτ ht k hφ
-  refine netLaw_tendsto_cols h3 (fun n θ => (∑ i, φ (trainQD μ ks act dact dl η lam ε0 θ k t i)) / n) (fun n => ?_)
+  refine netLaw_tendsto_cols h3 (matsLaw_readsNet _) (fun n θ => (∑ i, φ (trainQD μ ks act dact dl η lam ε0 θ k t i)) / n) (fun n => ?_)
     (fun n θ z => by simp only [trainQD_replace_second])
     (fun n Ws i k => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i k)
     (fun n Ws => (muRw_eq_gaussianColumn μ ks act dact dl η lam ε0 T Ws).1)

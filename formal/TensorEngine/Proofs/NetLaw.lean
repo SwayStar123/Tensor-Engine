@@ -25,7 +25,8 @@ theorem netsor_mlp_t_steps_network_law_identity_holds :
     netsor_mlp_t_steps_network_law_identity := by
   intro act dact dl η T ha hd hl ⟨B, hB⟩ t ht
   exact Programs.GenX.sgd_out_limit_netLaw act dact dl ha.continuous.measurable hd.continuous.measurable
-    hl.continuous.measurable η T t (Programs.GenX.tExec_out_limit_free ha hd hB hl (η := η) (T := T) ht)
+    hl.continuous.measurable η T t (Programs.GenX.matsLaw_readsNet _)
+    (Programs.GenX.tExec_out_limit_free ha hd hB hl (η := η) (T := T) ht)
 
 open Programs.GenX.NonSmooth in
 theorem netsor_relu_mlp_t_steps_network_law_identity_holds :
@@ -33,7 +34,7 @@ theorem netsor_relu_mlp_t_steps_network_law_identity_holds :
   intro dl η T hl hdl hη t ht
   have hND := relu_t_nonDegenerate (T := T) hl hη hdl
   exact Programs.GenX.sgd_out_limit_netLaw Ops.relu heav dl (by unfold Ops.relu; fun_prop) measurable_heav
-    hl.continuous.measurable η T t ((relu_t_steps_out hl hη hND).2.2.2 t ht)
+    hl.continuous.measurable η T t (Programs.GenX.matsLaw_readsNet _) ((relu_t_steps_out hl hη hND).2.2.2 t ht)
 
 theorem adam_mlp_t_steps_network_law_identity_holds : adam_mlp_t_steps_network_law_identity := by
   intro c T hc hb hd

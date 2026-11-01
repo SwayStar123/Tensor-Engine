@@ -32,17 +32,20 @@ def TailUI (q : ℕ) (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k �
   ∀ η : ℝ, 0 < η → ∃ R : ℝ, Tendsto (fun n => matsLaw M n {Ws | η ≤ tailPow q R (G n Ws)}) atTop (𝓝 0)
 
 /-- Weak empirical uniform integrability (tightness of the tails): for every η and δ there is a level R with
-    P(tailPow q R (G) ≥ η) ≤ δ for all large n. Implied by `TailUI` and by a bounded 2q-th empirical moment. -/
-def WeakTailUI (q : ℕ) (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) : Prop :=
+    P(tailPow q R (G) ≥ η) ≤ δ for all large n. Implied by `TailUI` and by a bounded 2q-th empirical moment. The matrix
+    laws `P` default to iid N(0, 1). -/
+def WeakTailUI (q : ℕ) (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ)
+    (P : (n : ℕ) → Measure (Idx M n → ℝ) := fun n => matsLaw M n) : Prop :=
   ∀ η : ℝ, 0 < η → ∀ δ : ENNReal, 0 < δ → ∃ R : ℝ, ∀ᶠ n in atTop,
-    matsLaw M n {Ws | η ≤ tailPow q R (G n Ws)} ≤ δ
+    P n {Ws | η ≤ tailPow q R (G n Ws)} ≤ δ
 
 /-- Degree-p convergence of a width-indexed array of rows to the Gaussian row map Z (ξ ~ N(0, I_j)): every
     pseudo-Lipschitz average of degree p converges in probability to the Gaussian expectation (the conclusion of the
-    master theorems; round 3's stable theorem has it for p = 1). -/
-def ConvDeg {j : ℕ} (p : ℕ) (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (Z : (Fin j → ℝ) → Fin k → ℝ) : Prop :=
+    master theorems; round 3's stable theorem has it for p = 1). The matrix laws `P` default to iid N(0, 1). -/
+def ConvDeg {j : ℕ} (p : ℕ) (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (Z : (Fin j → ℝ) → Fin k → ℝ)
+    (P : (n : ℕ) → Measure (Idx M n → ℝ) := fun n => matsLaw M n) : Prop :=
   ∀ (f : (Fin k → ℝ) → ℝ) (L : ℝ), PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n => matsLaw M n
+    Tendsto (fun n => P n
       {Ws | ε ≤ |(∑ i, f (G n Ws i)) / n - ∫ ξ, f (Z ξ) ∂(stdPi j)|}) atTop (𝓝 0)
 
 

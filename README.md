@@ -154,8 +154,9 @@ trace bases. Required axes (including stack, heads/groups/experts, batch, or tok
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
-Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); the derived rules are the
-same for both laws (`tests/test_init_law.py`). Pass the same `init_law` to `validate.module_conformance` and
+Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); `"uniform"` draws iid uniform at
+the same std. The derived rules are the same for every law (`tests/test_init_law.py`). `init_` returns the
+assumptions the law's limits rest on (`init_law.stated`). Pass the same `init_law` to `validate.module_conformance` and
 `codegen.generate`.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
