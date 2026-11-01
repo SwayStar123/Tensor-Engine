@@ -1,8 +1,7 @@
 /- A measurable maximal learning-rate minimizer for the executed Gaussian SP network. -/
-import TensorEngine.Proofs.LearningRateTransferSPInitMoments
+import TensorEngine.Proofs.LearningRateTransfer.MeasurableArgmin
 import TensorEngine.Proofs.LearningRateTransferSPNoTransfer
 import TensorEngine.Proofs.LearningRateTransferSPSmallProbability
-import TensorEngine.Proofs.LearningRateTransfer.MeasurableArgmin
 
 open Set MeasureTheory Filter Topology
 

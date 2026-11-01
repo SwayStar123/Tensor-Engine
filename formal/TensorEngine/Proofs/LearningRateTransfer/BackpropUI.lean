@@ -1,6 +1,8 @@
 /- Pointwise empirical uniform integrability of the executed T-step backward field. -/
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.LearningRateTransfer.Equicontinuity
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
+import TensorEngine.Proofs.Programs.General.X.MlpTExec
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

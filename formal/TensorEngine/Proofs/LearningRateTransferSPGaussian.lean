@@ -2,7 +2,6 @@
    This is a conditional Gaussian law bound, not an SP argmin theorem. -/
 import TensorEngine.Proofs.LearningRateTransferSP
 import TensorEngine.Proofs.NetLaw.Lemmas
-import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset
 

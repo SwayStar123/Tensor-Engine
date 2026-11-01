@@ -1,6 +1,6 @@
 /- Compact mean-square equicontinuity and empirical uniform integrability. -/
-import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import Mathlib.Topology.MetricSpace.Pseudo.Constructions
+import TensorEngine.Proofs.Programs.Stability.Inputs
 
 open MeasureTheory Filter Topology Finset Set
 

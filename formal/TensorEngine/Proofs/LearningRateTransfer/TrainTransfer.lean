@@ -1,9 +1,8 @@
 /- Compact-uniform learning-rate transfer for the executed fixed-T nonlinear GenX network. -/
 import TensorEngine.Proofs.LearningRateTransfer.TrainEquicontinuity
-import TensorEngine.Proofs.LearningRateTransfer.UniformEquicontinuity
 import TensorEngine.Proofs.LearningRateTransfer.Uniform
-import TensorEngine.Proofs.LearningRateTransferNet
-import TensorEngine.Proofs.Programs.General.X.MlpTanh
+import TensorEngine.Proofs.LearningRateTransfer.UniformEquicontinuity
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 
 open MeasureTheory Set Filter Topology
 

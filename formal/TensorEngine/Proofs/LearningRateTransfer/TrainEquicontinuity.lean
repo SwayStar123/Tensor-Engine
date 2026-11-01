@@ -1,11 +1,9 @@
 /- Exact state histories used to prove compact equicontinuity of nonlinear training. -/
-import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityMatrix
-import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityAlgebra
-import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityOps
-import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityBounds
 import TensorEngine.Proofs.LearningRateTransfer.BackpropUI
+import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityBounds
+import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityMatrix
+import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityOps
 import TensorEngine.Proofs.LearningRateTransfer.TrainUniformBounds
-import TensorEngine.Proofs.NetLaw.Lemmas
 
 open MeasureTheory Filter Topology Finset Set
 

@@ -4,7 +4,6 @@ import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.Topology.Order.IntermediateValue
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 
 /-! Perturbative tanh instance: s = ηy ≤ 1/256, F(s) = s·A(s), and A stays close to K ∈ [2/3, 1]. -/

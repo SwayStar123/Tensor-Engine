@@ -7,7 +7,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "LrTransfer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.TrainTransfer",)
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

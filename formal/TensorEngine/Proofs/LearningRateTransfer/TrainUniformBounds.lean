@@ -1,8 +1,8 @@
 /- Simultaneous probabilistic moment and tail bounds for actual executed training states. -/
-import TensorEngine.Proofs.LearningRateTransfer.TrainBounds
-import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityBounds
+import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityAlgebra
 import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityEnvelope
 import TensorEngine.Proofs.LearningRateTransfer.InitUI
+import TensorEngine.Proofs.LearningRateTransfer.TrainBounds
 
 open MeasureTheory Filter Topology Set Finset
 

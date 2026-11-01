@@ -1,7 +1,8 @@
 /- Under the same full-training Gaussian SP law, small interpolation roots exist
    with probability tending to one. -/
-import TensorEngine.Proofs.LearningRateTransferSPNoTransfer
+import TensorEngine.Proofs.LearningRateTransferSPInitMoments
 import TensorEngine.Proofs.LearningRateTransferSPSmallRoot
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

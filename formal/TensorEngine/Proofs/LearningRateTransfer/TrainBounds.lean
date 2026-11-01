@@ -1,7 +1,6 @@
 /- Deterministic, width-independent envelopes for every executed SGD step on a bounded LR set. -/
-import TensorEngine.Proofs.LearningRateTransferOneStep
-import TensorEngine.Proofs.NetLaw.Lemmas
 import TensorEngine.Proofs.LearningRateTransfer.Init
+import TensorEngine.Proofs.LearningRateTransferOneStep
 
 open Finset MeasureTheory Filter Topology
 

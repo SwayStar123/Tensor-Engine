@@ -1,5 +1,5 @@
 /- Empirical squared-tail control for the Gaussian initialization columns. -/
-import TensorEngine.Proofs.LearningRateTransfer.Init
+import TensorEngine.Proofs.NetLaw.Lemmas
 import TensorEngine.Proofs.Programs.Stability.Inputs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

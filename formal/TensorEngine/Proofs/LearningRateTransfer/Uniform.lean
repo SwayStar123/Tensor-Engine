@@ -1,5 +1,6 @@
 /- Compact uniform convergence from pointwise convergence and a common Lipschitz
    bound holding with probability tending to one. Outer measures suffice. -/
+import TensorEngine.Proofs.LearningRateTransfer
 import TensorEngine.Proofs.LearningRateTransferNet
 
 open MeasureTheory Set Filter Topology

@@ -1,9 +1,8 @@
 /- Compact learning-rate transfer for one executed nonlinear GenX SGD step. -/
-import TensorEngine.Proofs.LearningRateTransfer.Uniform
 import TensorEngine.Proofs.LearningRateTransfer.Init
 import TensorEngine.Proofs.LearningRateTransfer.InitColumns
+import TensorEngine.Proofs.LearningRateTransfer.Uniform
 import TensorEngine.Proofs.LearningRateTransferOneStep
-import TensorEngine.Proofs.Programs.General.X.MlpTanh
 
 open MeasureTheory Set Filter Topology
 

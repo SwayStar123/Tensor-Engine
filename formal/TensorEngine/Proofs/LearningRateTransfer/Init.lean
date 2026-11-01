@@ -1,8 +1,6 @@
 /- Width-independent initialization event for the one-step learning-rate modulus. -/
 import TensorEngine.Proofs.NetLaw.Lemmas
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Stability.OpNorm
-import TensorEngine.Proofs.Limits.MLP
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

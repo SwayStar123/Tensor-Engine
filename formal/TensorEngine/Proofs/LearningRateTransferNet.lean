@@ -1,6 +1,5 @@
 /- Finite learning-rate nets for the executed GenX network. The continuum estimate keeps
    its equicontinuity event explicit; no probability bound for that event is asserted. -/
-import TensorEngine.Proofs.LearningRateTransfer
 import TensorEngine.Proofs.RatesGeneral.Train
 import TensorEngine.Proofs.RatesGeneral.TrainWitness
 
