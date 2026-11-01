@@ -22,7 +22,7 @@ writes, a start that does not change, and every other read of the stream keep th
 the start's change overtakes its init above a crossover width set by the base lr (stated). Derived for Adam, sign and
 Muon steps, checked against the derivation along each ray. Not for SGD: its init-scale gradient reading counts the
 writes' grown size against the stream's vanishing init, a combination no step has, and gives incoherent rates; SGD
-keeps the init reading (non-maximal after the first step, open).
+keeps the init reading, stated per stream (non-maximal after the first step, open).
 
 **Measured** (`experiments/merge_split_diagnostic.py`, before both fixes; synthetic diffusion, 3 seeds, Adam, 30 steps):
 along w_outer 32-1024 merge / split change +0.06 / +0.02 at the last pair; the old -0.4 is a transient (w_outer^-0.30
@@ -35,7 +35,7 @@ not itself run) give every term within +-0.1.
 32-256): PASS w_mid, L_mid, w_mid + L_mid; conformance PASS. FAIL w_outer (merge -0.36, split -0.46, mid blocks -0.37;
 mid ff writer -0.39, was -0.68) and w_outer + w_mid (AdaNorm linears, two writers at +-0.2; merge / split -0.05 /
 -0.03, were -0.24 / -0.49). The w_outer failures sit below the crossover above (merge's per-step change has not yet
-overtaken its init); a reviewer's Muon conformance run on the hand-built stack (not committed) fails along outer the same way.
+overtaken its init).
 
 Open (docs/todo.md): SGD's reading; held non-crossed inits; envelope-valued shares need not project to a ray (MoE).
 

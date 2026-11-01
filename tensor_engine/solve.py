@@ -1463,7 +1463,10 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
-    if steps_grow_with_gradient(graph, optimizer, d.assumptions, geometry):
+    switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
+    if switched_off and not d.assumptions.grown_starts:
+        d.stated += (_grown_starts_off(switched_off),)
+    if d.assumptions.gradient_scale == GradientScale.TRAINING and steps_grow_with_gradient(graph, optimizer, geometry):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         at_init = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)
@@ -1532,28 +1535,24 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry). Where any trained
-    step grows with the gradient (SGD) no stream is read at its start's change (`Assumptions.grown_starts`), for the
-    whole graph: not derived. Such a step is sized by the init-scale gradient (`derive_for`), which counts the zero-init
-    writes at their grown size against the stream's vanishing init, a combination no step has (at step 0 the writes are
-    zero, after it the stream is Theta(1)); with the trained reading that gives incoherent rates, without it the writes'
-    cap is non-maximal after the first step (open, docs/todo.md)."""
+    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry). If any trained step
+    grows with the gradient (SGD), no stream is read at its start's change (`Assumptions.grown_starts`; stated,
+    `_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
     starts = assumptions.grown_starts
-    if starts is None and steps_grow_with_gradient(graph, optimizer, assumptions, geometry):
+    if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
     return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks,
                    grown_starts=starts)
 
 
-def steps_grow_with_gradient(graph: Graph, optimizer, assumptions: Assumptions, geometry=None) -> bool:
-    """Whether a trained parameter's step grows with its gradient (`Optimizer.noise_powers`) at the training scale."""
+def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
+    """Whether a trained parameter's step grows with its gradient (`Optimizer.noise_powers`)."""
     geometry = geometry or param_geometry(graph)
-    return assumptions.gradient_scale == GradientScale.TRAINING and any(
-        optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable)
+    return any(optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable)
 
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
@@ -1670,7 +1669,9 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     refresh_routed_support(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
-    pretrained = {}             # the frozen weights' pretraining derivations, which no share changes: derived once
+    # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
+    # holds their own inits if it must), so the held retry below reuses them
+    pretrained = {}
 
     def held(hold_inits: bool) -> Derivation:
         return _derived_propagation(
@@ -1770,6 +1771,9 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 known = {**known, **reads}
             else:
                 raise DerivationError(f"trained stream reads did not settle under the coupled rules: {reads}")
+            if derive_starts and _grown_starts(graph, derivation) != assumptions.grown_starts:
+                raise DerivationError(f"the coupled rules change which streams outgrow their start's init: "
+                                      f"{assumptions.grown_starts} -> {_grown_starts(graph, derivation)}")
             if couplings and certificates is not None:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
@@ -2910,12 +2914,16 @@ def _grown_starts_stated(a: Assumptions) -> tuple:
     if not a.grown_starts:
         return ()
     return (Stated("streams read at their start's change", f"stream {', '.join(a.grown_starts)}: its start's change per step "
-                   "outgrows its init scale, so its zero-init writes (read at the size they grow to) are bounded over depth "
-                   "against max(init, the start's change), the stream they write into once the start has moved. This is "
-                   "the exponents' ordering: with O(1) constants the start's change overtakes its init only above a "
-                   "crossover width set by the base lr (below it the writes' bound is the init one and they update faster "
-                   "than derived), as a norm's eps dominates only above one. Steps that grow with the gradient are not "
-                   "covered (`_for`); the stream's init scale, the gradients through it and every other read stay at init"),)
+                   "outgrows its init scale, so its zero-init writes, read at the size they grow to, are bounded over depth "
+                   "against max(init, the start's change). An exponent ordering: the change overtakes the init only above "
+                   "a crossover width set by the base lr. The stream's init scale stays the init one."),)
+
+
+def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
+    """The streams `derive_for` does not read at their start's change because some step grows with the gradient."""
+    return Stated("streams not read at their start's change", f"stream {', '.join(streams)}: its start outgrows its init "
+                  "scale, but a step grows with the gradient (`solve._for`), so for the whole graph its zero-init writes "
+                  "keep the init bound: not derived, and non-maximal after the first step (docs/todo.md).")
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:

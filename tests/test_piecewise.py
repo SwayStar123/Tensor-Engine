@@ -327,13 +327,17 @@ def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimi
     assert any(s.name == "streams read at their start's change" for s in d.stated)
 
 
-def test_a_step_growing_with_the_gradient_keeps_the_init_reading():
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale):
     """SGD's first step is sized by the gradient at init, which the norms reading the stream's vanishing init amplify:
-    no stream is read at its start's change, and the writer keeps the cap."""
-    d = derive_for(readout_into_stack(final_norm=True), SGD)
-    assert d.assumptions.grown_starts == ()
+    no stream is read at its start's change, at either gradient scale, the writer keeps the cap, and the derivation
+    says which stream it does not read so."""
+    d = derive_for(readout_into_stack(final_norm=True), SGD, Assumptions(gradient_scale=gradient_scale))
+    assert d.issues == [] and d.assumptions.grown_starts == ()
     assert d.params["mid.down"].mu.get("outer") == Fraction(-1, 2)
-    assert not any(s.name == "streams read at their start's change" for s in d.stated)
+    names = {s.name: s.statement for s in d.stated}
+    assert "streams read at their start's change" not in names
+    assert names["streams not read at their start's change"].startswith("stream mid:")
 
 
 @pytest.mark.slow
@@ -700,6 +704,7 @@ def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
     assert hash(left) == hash(right)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 @pytest.mark.parametrize("final_norm", [False, True], ids=["readout", "final_norm"])
 def test_a_stack_after_a_readout_is_the_derivation_along_each_ray(optimizer, final_norm):
@@ -719,8 +724,10 @@ def test_a_stack_after_a_readout_is_the_derivation_along_each_ray(optimizer, fin
     for ray in ({"outer": 1, "depth": 1}, {"inner": 1, "depth": 1}, {"outer": 1, "inner": 1, "depth": 1}):
         rates = {axis: Fraction(rate) for axis, rate in ray.items()}
         along = derive_for(g.along(rates), optimizer)
-        writer = d.params["mid.down"].mu.at(rates) + d.factors["mid.res"].at(rates)
-        assert writer == along.params["mid.down"].mu.get("t") + along.factors["mid.res"].get("t"), ray
+        for name, r in d.params.items():         # each step times the multiplier it writes through, if any
+            factor = d.factors["mid.res"].at(rates) if name == "mid.down" else 0
+            along_factor = along.factors["mid.res"].get("t") if name == "mid.down" else 0
+            assert r.mu.at(rates) + factor == along.params[name].mu.get("t") + along_factor, (ray, name)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])

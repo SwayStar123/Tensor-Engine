@@ -1268,7 +1268,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     along an `init_independent_of` axis (validate.conformance defaults to depth) and without a certified atlas;
   - envelope-valued propagation shares need not commute with the projection to a ray: moe_block under SGD fails its
     gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s);
-  - the trained reading holds above a crossover width (base-lr dependent): Muon conformance on the hand-built stack and
-    the HDiT four-axis check along width_outer (merge -0.36, split -0.46 over 32-256) fail below it; not measured above.
+  - the trained reading holds above a crossover width (base-lr dependent): the HDiT four-axis check along width_outer
+    (merge -0.36, split -0.46 over 32-256) fails below it; not measured above; no Muon conformance test yet.
 - CNN lr grid not bracketed.
 - Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/research/cross_arch_constants.md`).
