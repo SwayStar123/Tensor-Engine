@@ -2,8 +2,12 @@
 import TensorEngine.Generated.BlockDepthTwo
 import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepLimit
 import TensorEngine.Proofs.BlockDepthTwo.MeanLower
+import TensorEngine.Proofs.BlockDepthTwo.TwoStepSeparation
 
 namespace TensorEngine
+
+theorem block_depth_two_separation_identity_holds : block_depth_two_separation_identity :=
+  BlockDepthTwo.secondSGD_depth_scale_separation
 
 theorem block_depth_two_half_second_sgd_identity_holds : block_depth_two_half_second_sgd_identity := by
   intro anet t c0 η H K hnet hnet2 ht hc0 hK hH nN LN hn hL hspec hint ℓ hℓ hderiv u v hu hv ε hε

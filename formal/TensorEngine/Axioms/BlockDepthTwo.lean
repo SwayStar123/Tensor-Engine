@@ -12,6 +12,7 @@ import TensorEngine.Proofs.BlockDepthTwo.TwoStepSeparation
 
 namespace TensorEngine
 
+#print axioms block_depth_two_separation_identity_holds
 #print axioms block_depth_two_half_second_sgd_identity_holds
 #print axioms block_depth_two_one_second_sgd_identity_holds
 #print axioms block_depth_two_learned_mean_identity_holds
@@ -23,7 +24,6 @@ namespace TensorEngine
 #print axioms BlockDepthTwo.half_secondSGD_probability_le
 #print axioms BlockDepthTwo.one_secondSGD_gaussian_nonvanishing
 #print axioms BlockDepthTwo.one_secondSGD_relative_gaussian_theta
-#print axioms BlockDepthTwo.secondSGD_depth_scale_separation
 #print axioms BlockDepthTwo.one_secondSGD_local_gaussian_nonvanishing
 #print axioms BlockDepthTwo.gauss_corr_mean
 #print axioms BlockDepthTwo.gauss_sgd_corr_mean

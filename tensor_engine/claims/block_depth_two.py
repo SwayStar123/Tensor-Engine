@@ -122,7 +122,7 @@ BLOCK_DEPTH_TWO_CORRELATION = Claim(
 
 BLOCK_DEPTH_TWO_HALF_SECOND_SGD = Claim(
     name="block_depth_two_half_second_sgd",
-    used_by="executed two-step hidden SGD at the engine's square-root-depth coefficients",
+    used_by="Derivation.lazy() of the two-matrix identity residual graph (SGD): W1, W2 lazy at alpha=1/2 (absolute two-step gap)",
     statement=("At alpha=1/2, after recomputing gradients at the first updated network, the second-step full-output "
                "gap from its blockwise linearization tends to zero in probability on the stated Gaussian joint rays. "
                "The learning rate is eta and residual coefficient c0/sqrt(L). Initial interval bounds imply all "
@@ -148,7 +148,7 @@ BLOCK_DEPTH_TWO_HALF_SECOND_SGD = Claim(
 
 BLOCK_DEPTH_TWO_ONE_SECOND_SGD = Claim(
     name="block_depth_two_one_second_sgd",
-    used_by="executed two-step hidden SGD: a non-lazy alpha=1 Gaussian joint-ray example",
+    used_by="Derivation.lazy() of the two-matrix identity residual graph (SGD): no lazy group at alpha=1 (relative two-step gap, one explicit point)",
     statement=("After two actual SGD steps at alpha=1, a concrete Gaussian model has a nonvanishing "
                "full-output gap from the composed blockwise linearization bounded above and below relative to its "
                "genuine global first-order Taylor term. "
@@ -168,7 +168,7 @@ Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 2)
 
 BLOCK_DEPTH_TWO_LEARNED_MEAN = Claim(
     name="block_depth_two_learned_mean",
-    used_by="actual post-SGD pairing driving the second within-block product",
+    used_by="Derivation.lazy() of the two-matrix identity residual graph (SGD): the learned pairing behind the alpha=1 non-laziness",
     statement=("After one actual SGD step at alpha=1, the mean pairing using recomputed trained prefixes and "
                "adjoints is at most -1/128, eventually uniformly over all layers, on width n=L^4. "
                "The model uses linear loss, unit input equal to readout, residual 2^-36/L, and learning rate 2^36 L. "
@@ -185,7 +185,29 @@ BLOCK_DEPTH_TWO_LEARNED_MEAN = Claim(
 """,
 )
 
-CLAIMS = (BLOCK_DEPTH_TWO_HALF_SECOND_SGD, BLOCK_DEPTH_TWO_ONE_SECOND_SGD, BLOCK_DEPTH_TWO_LEARNED_MEAN,
+BLOCK_DEPTH_TWO_SEPARATION = Claim(
+    name="block_depth_two_separation",
+    used_by="Derivation.lazy() of the two-matrix identity residual graph (SGD): lazy W1, W2 exactly when alpha < 1, on matched data",
+    statement=("On one matched Gaussian family (width L^4, linear loss, unit input and readout, c0 = 2^-36, "
+               "c0 eta0 = 1), two executed SGD steps with recomputed gradients: at alpha=1/2 the absolute "
+               "full-output gap from the blockwise linearization tends to zero in probability; at alpha=1 the gap "
+               "relative to the true first-order term lies in [1/13107200, 2^24/3] with probability tending to one. "
+               "The alpha=1/2 side is absolute, not relative; the alpha=1 side holds at this one explicit point."),
+    terms=(),
+    lean_identity="""
+(∀ ε : ℝ, 0 < ε →
+  Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
+    {W | ε ≤ BlockDepthTwo.halfSecondGap (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W})
+    atTop (𝓝 0)) ∧
+Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
+  {W | |BlockDepthTwo.oneSecondLinear (1 / 68719476736) 1 (fun _ => 1) W| < 3 / 8796093022208 ∨
+    BlockDepthTwo.oneSecondRelativeGap (1 / 68719476736) 1 (fun _ => 1) W < 1 / 13107200 ∨
+    (16777216 / 3 : ℝ) < BlockDepthTwo.oneSecondRelativeGap (1 / 68719476736) 1 (fun _ => 1) W})
+  atTop (𝓝 0)
+""",
+)
+
+CLAIMS = (BLOCK_DEPTH_TWO_SEPARATION, BLOCK_DEPTH_TWO_HALF_SECOND_SGD, BLOCK_DEPTH_TWO_ONE_SECOND_SGD, BLOCK_DEPTH_TWO_LEARNED_MEAN,
           BLOCK_DEPTH_TWO_HALF_SGD, BLOCK_DEPTH_TWO_SGD_JOINT,
           BLOCK_DEPTH_TWO_INIT_ENERGY, BLOCK_DEPTH_TWO_CORRELATION)
 AXIOM_IMPORTS = (
@@ -201,7 +223,6 @@ EXTRA_THEOREMS = (
     "BlockDepthTwo.half_secondSGD_probability_le",
     "BlockDepthTwo.one_secondSGD_gaussian_nonvanishing",
     "BlockDepthTwo.one_secondSGD_relative_gaussian_theta",
-    "BlockDepthTwo.secondSGD_depth_scale_separation",
     "BlockDepthTwo.one_secondSGD_local_gaussian_nonvanishing",
     "BlockDepthTwo.gauss_corr_mean", "BlockDepthTwo.gauss_sgd_corr_mean",
     "BlockDepthTwo.gauss_sgd_corr_mean_witness_bound",

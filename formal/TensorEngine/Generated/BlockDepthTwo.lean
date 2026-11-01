@@ -9,8 +9,21 @@ open Topology
 
 namespace TensorEngine
 
+/-- On one matched Gaussian family (width L^4, linear loss, unit input and readout, c0 = 2^-36, c0 eta0 = 1), two executed SGD steps with recomputed gradients: at alpha=1/2 the absolute full-output gap from the blockwise linearization tends to zero in probability; at alpha=1 the gap relative to the true first-order term lies in [1/13107200, 2^24/3] with probability tending to one. The alpha=1/2 side is absolute, not relative; the alpha=1 side holds at this one explicit point.
+    Used by: Derivation.lazy() of the two-matrix identity residual graph (SGD): lazy W1, W2 exactly when alpha < 1, on matched data. -/
+def block_depth_two_separation_identity : Prop :=
+  (∀ ε : ℝ, 0 < ε →
+    Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
+      {W | ε ≤ BlockDepthTwo.halfSecondGap (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W})
+      atTop (𝓝 0)) ∧
+  Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
+    {W | |BlockDepthTwo.oneSecondLinear (1 / 68719476736) 1 (fun _ => 1) W| < 3 / 8796093022208 ∨
+      BlockDepthTwo.oneSecondRelativeGap (1 / 68719476736) 1 (fun _ => 1) W < 1 / 13107200 ∨
+      (16777216 / 3 : ℝ) < BlockDepthTwo.oneSecondRelativeGap (1 / 68719476736) 1 (fun _ => 1) W})
+    atTop (𝓝 0)
+
 /-- At alpha=1/2, after recomputing gradients at the first updated network, the second-step full-output gap from its blockwise linearization tends to zero in probability on the stated Gaussian joint rays. The learning rate is eta and residual coefficient c0/sqrt(L). Initial interval bounds imply all first-trained bounds; no fresh Gaussian independence or posttraining rate is assumed. The finite good-event error is at most a depth-independent constant divided by sqrt(L). Boundaries are fixed with bounded RMS, and the scalar loss is differentiable with bounded derivative.
-    Used by: executed two-step hidden SGD at the engine's square-root-depth coefficients. -/
+    Used by: Derivation.lazy() of the two-matrix identity residual graph (SGD): W1, W2 lazy at alpha=1/2 (absolute two-step gap). -/
 def block_depth_two_half_second_sgd_identity : Prop :=
   ∀ (anet t c0 η H K : ℝ), 0 < anet → 2 * anet < 1 → 0 < t →
     0 < c0 → 0 ≤ K → 0 ≤ H →
@@ -26,7 +39,7 @@ def block_depth_two_half_second_sgd_identity : Prop :=
       {W | ε ≤ BlockDepthTwo.halfSecondGap c0 η ℓ (u N) (v N) W}) atTop (𝓝 0)
 
 /-- After two actual SGD steps at alpha=1, a concrete Gaussian model has a nonvanishing full-output gap from the composed blockwise linearization bounded above and below relative to its genuine global first-order Taylor term. Width is L^2, residual multiplier 2^-36/L, normalized learning rate 2^36 L, linear loss and unit input/readout. The first-order denominator is bounded below with probability tending to one. This is an asymptotic example with conservative constants, not a practical finite-width guarantee or a theorem for arbitrary losses and base constants.
-    Used by: executed two-step hidden SGD: a non-lazy alpha=1 Gaussian joint-ray example. -/
+    Used by: Derivation.lazy() of the two-matrix identity residual graph (SGD): no lazy group at alpha=1 (relative two-step gap, one explicit point). -/
 def block_depth_two_one_second_sgd_identity : Prop :=
   Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 2)
     {W | |BlockDepthTwo.oneSecondLinear (1 / 68719476736) 1 (fun _ => 1) W| < 3 / 8796093022208 ∨
@@ -35,7 +48,7 @@ def block_depth_two_one_second_sgd_identity : Prop :=
     atTop (𝓝 0)
 
 /-- After one actual SGD step at alpha=1, the mean pairing using recomputed trained prefixes and adjoints is at most -1/128, eventually uniformly over all layers, on width n=L^4. The model uses linear loss, unit input equal to readout, residual 2^-36/L, and learning rate 2^36 L. The proof includes the changed-signal correction and controls rare large matrices using explicit Gaussian polynomial moments. It does not assume posttraining independence or uniform integrability.
-    Used by: actual post-SGD pairing driving the second within-block product. -/
+    Used by: Derivation.lazy() of the two-matrix identity residual graph (SGD): the learned pairing behind the alpha=1 non-laziness. -/
 def block_depth_two_learned_mean_identity : Prop :=
   ∀ (u : (L : ℕ) → BlockDepthTwo.Vec (L ^ 4)),
     (∀ L, 0 < L → Programs.ResNet.nrm (u L) = 1) →
