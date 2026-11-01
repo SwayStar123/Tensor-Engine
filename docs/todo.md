@@ -731,7 +731,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        execution); a runtime-selected multiplier's zero / finiteness checks read the whole source table.
        Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
        length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
-       law is stated). Open: its first-step constants, TP limit and Lipschitz bound; eager attention's additive
+       law is stated). Open: its first-step constants and TP limit; eager attention's additive
        lowest-value masks (T5 eager's decoder rejects at its softmax); masked logits are not carried through a gain,
        mul, dropout or negative scale to the softmax's keys (`Primitive.keeps_hidden`). Masked logits through exact
        identities on the pairwise tensor (reshape, expand, stop_gradient) and a positions concat of masked logits with

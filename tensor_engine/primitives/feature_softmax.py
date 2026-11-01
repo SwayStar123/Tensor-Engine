@@ -18,7 +18,7 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from .base import Primitive
 from .softmax import mean_sum_p2, softmax_draws
@@ -95,10 +95,9 @@ class FeatureSoftmax(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         # per row of N entries ||dp||_2 <= ||dp||_1 <= max |ds| (softmax's l1 bound) and ||p||_2 <= 1: over a slot's
         # numel / N rows the RMS change is at most max |ds| / sqrt(N) and the RMS at most 1 / sqrt(N)
-        n = ctx.size(op.attrs["over"])
-        unit = 1 / math.sqrt(n)
-        return OpBound(("max",), (const(unit),), const(unit),
-                       also={"max": const(1.0), "l1": const(ctx.numel(op.output.dims) / n)})
+        n = extent(ctx, (op.attrs["over"],))
+        unit = n ** -0.5
+        return OpBound(("max",), (unit,), unit, also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / n})
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):

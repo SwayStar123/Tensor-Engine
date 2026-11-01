@@ -10,7 +10,7 @@ constants at the traced length (they are not a law over a growing position axis)
 from __future__ import annotations
 
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import no_rule
+from ..lipschitz import OpBound, const, extent
 from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
 from .bias import Bias
 
@@ -70,8 +70,13 @@ class ScoreBias(Bias):
                      or KEYS in out and all(len(set(keys)) == 1 for keys in index))
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
+    lipschitz_layouts = Primitive.lipschitz_layouts      # its rule reads features on the trailing axes
+
     def lipschitz(self, op, xs, weight, ctx):
-        return no_rule(op, "no bound derived: an index table repeats its rows unequally over the slots")
+        # a slot adds rows of b (none at a -1 entry), each of RMS at most sqrt(R) RMS(b) over the R rows whatever the
+        # read counts; RMS(b) is its norm (its stored axes all written: one column, `param_geometry.ParamNorm`)
+        rows = extent(ctx, op.param.out_dims[:1]) ** 0.5
+        return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + rows * weight, weight=rows)
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
