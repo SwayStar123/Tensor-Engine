@@ -9,20 +9,29 @@ from fractions import Fraction
 from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
-from ..exponents import Mono
+from ..exponents import ONE, Mono
 
 F = Fraction
 
 PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]"""
 
-# placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants)
-_PLACEHOLDER = re.compile(r"\{((?:c\d+|k)_[A-Za-z0-9_]+)\}")
+# placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants, real),
+# {n_<name>} (integer constants, a natural-number literal)
+_PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
-_REGIMES: ContextVar[list | None] = ContextVar("regimes_read", default=None)
-_GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
+_REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
+
+
+class _AllInputs:
+    def __repr__(self) -> str:
+        return "ALL_INPUTS"
+
+
+ALL_INPUTS = _AllInputs()       # `gradient_of`: a reading every input's gradient shares
+_GRADIENT_OF: ContextVar[int | _AllInputs | None] = ContextVar("gradient_of", default=None)
 
 
 @contextmanager
@@ -49,21 +58,21 @@ def claim_terms_used():
 
 
 @contextmanager
-def regimes_read():
-    """The regimes the readings evaluated inside the block rest on, in order, as (input index, regime): each read
-    claim's `Claim.regime` and those a rule declares for a reading of its own (`read_under`); the index is the input
-    whose gradient a backward rule was computing (`gradient_of`), None for a reading every input's gradient shares."""
+def regimes_read(inputs: int):
+    """The (input index or `ALL_INPUTS`, regime) pairs the backward readings of an op with ``inputs`` inputs evaluated
+    inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in."""
     log: list = []
-    token = _REGIMES.set(log)
+    regimes_token, gradient_token = _REGIMES.set((log, inputs)), _GRADIENT_OF.set(None)
     try:
         yield log
     finally:
-        _REGIMES.reset(token)
+        _GRADIENT_OF.reset(gradient_token)
+        _REGIMES.reset(regimes_token)
 
 
 @contextmanager
-def gradient_of(index: int):
-    """The readings inside compute the gradient of the op's input ``index`` (`regimes_read`)."""
+def gradient_of(index: int | _AllInputs):
+    """The readings inside compute the gradient of the op's input ``index``, or every input's (`ALL_INPUTS`)."""
     token = _GRADIENT_OF.set(index)
     try:
         yield
@@ -71,11 +80,23 @@ def gradient_of(index: int):
         _GRADIENT_OF.reset(token)
 
 
-def read_under(*regimes: Stated) -> None:
-    """Declare the regimes a reading without a claim of its own rests on (`regimes_read`)."""
-    log = _REGIMES.get()
-    if log is not None:
-        log.extend((_GRADIENT_OF.get(), regime) for regime in regimes)
+def read_under(*regimes: Stated, over: Mono | None = None) -> None:
+    """Declare the regimes a reading without a claim of its own rests on (`regimes_read`). ``over``: the count the
+    reading sums, whose regimes are statements about a growing sum: nothing is declared for a count that does not grow.
+    Fails closed: in the backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
+    state = _REGIMES.get()
+    if state is None or not regimes or over == ONE:
+        return
+    log, inputs = state
+    index = _GRADIENT_OF.get()
+    if index is None:
+        if inputs > 1:
+            raise RuntimeError(f"{', '.join(r.name for r in regimes)} read outside `gradient_of` in the backward of an "
+                               f"op with {inputs} inputs: name the gradient it rests on, or ALL_INPUTS")
+        index = 0
+    elif index != ALL_INPUTS and index not in range(inputs):
+        raise IndexError(f"`gradient_of({index})` in the backward of an op with {inputs} inputs")
+    log.extend((index, regime) for regime in regimes)
 
 
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
@@ -89,7 +110,7 @@ class Claim:
     ``terms``: the output's scale exponent is the max over terms of sum coef * input exponent (empty for
     claims without an exponent reading, e.g. a deterministic algebraic identity used as a constant).
     ``constants``: named exact constants the rule reads (``value``), filled into the Lean statements as
-    ``{k_<name>}``.
+    ``{k_<name>}`` (a real) or ``{n_<name>}`` (a natural number).
     ``lean_identity``: Lean Prop, the exact identity; ``lean_scaling``: Lean Prop, its exponent reading
     (``{c<i>_<input>}`` placeholders), or None if the claim has none.
     ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
@@ -163,6 +184,8 @@ class Claim:
     def _fill(self, template: str) -> str:
         values = {f"c{i}_{name}": lean_real(coef) for i, term in enumerate(self.terms) for name, coef in term}
         values.update({f"k_{name}": lean_real(v) for name, v in self.constants})
+        naturals = ((name, Fraction(v)) for name, v in self.constants)
+        values.update({f"n_{name}": str(v.numerator) for name, v in naturals if v.denominator == 1 and v >= 0})
 
         def sub(match):
             key = match.group(1)

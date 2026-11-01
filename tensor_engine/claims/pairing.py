@@ -23,6 +23,8 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
+_BAND_STEPS = NEWTON_SCHULZ_BAND.value("steps")       # the Newton-Schulz steps from which the band holds
+
 AREA = "Pairing"
 # Lean modules the generated statements import: the executable Newton-Schulz `Ops.orthogonalise` and the gain ops over ℝ
 LEAN_IMPORTS: tuple[str, ...] = (
@@ -197,7 +199,7 @@ ORTHOGONAL_PAIRING = Claim(
                "(`Ops.orthogonalise` steps eps, eps >= 0, any number of steps; it acts on singular values only, "
                "`newton_schulz_spectral`) pairs nonnegatively and STRICTLY positively whenever G != 0 (each "
                "normalised singular value t in (0, 1] maps to p^k(t) >= min(g^k t, lo) > 0, `newton_schulz_band` (2)); "
-               "(iii) with >= 5 steps "
+               f"(iii) with >= {_BAND_STEPS} steps "
                "and every nonzero singular value s_k >= delta (||s||_2 + eps) (the hypothesis of "
                "`newton_schulz_band`, constants delta and lo read from that claim), <G, NS(G)>_F >= lo ||G||_* "
                ">= lo ||G||_F. Muon executes orthogonalise(g + mu m) (Nesterov): at step 1 its input is (1 + mu) G, "
@@ -205,7 +207,7 @@ ORTHOGONAL_PAIRING = Claim(
                "SVD of (1 + mu) G (same U, V; singular values (1 + mu) s). "
                "The SVD of G is a hypothesis (given orthonormal U, V), not Mathlib's SVD." + _FREE),
     terms=(),
-    constants=(("delta", NEWTON_SCHULZ_BAND.value("delta")), ("lo", NEWTON_SCHULZ_BAND.value("lo"))),
+    constants=tuple((k, NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "steps")),
     lean_identity="""
 ∀ (m n r steps : ℕ) (eps : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
   U.transpose * U = 1 → V.transpose * V = 1 → (∀ k, 0 ≤ s k) → 0 ≤ eps →
@@ -214,7 +216,7 @@ ORTHOGONAL_PAIRING = Claim(
     Real.sqrt (∑ i, ∑ j, G i j ^ 2) ≤ ∑ k, s k ∧
     0 ≤ ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j ∧
     (G ≠ 0 → 0 < ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j) ∧
-    (5 ≤ steps → (∀ k, s k = 0 ∨ {k_delta} * (Real.sqrt (∑ k', s k' ^ 2) + eps) ≤ s k) →
+    ({n_steps} ≤ steps → (∀ k, s k = 0 ∨ {k_delta} * (Real.sqrt (∑ k', s k' ^ 2) + eps) ≤ s k) →
       {k_lo} * ∑ k, s k ≤ ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j)
 """,
 )
@@ -415,12 +417,13 @@ SPHERE_STEP_NO_PAIRING = Claim(
                "row): P_T G = diag(4/25, -8/25), and the first-order change -<P_T G, u> (`sphere_step_pairing`) is "
                "POSITIVE (ascent) for (i) sign descent / Lion step 1, u = sign(G): <P_T G, u> = -4/25; (ii) Adam step "
                "1, u = G / (|G| + eps), for every 0 <= eps < 1/8; (iii) the exact polar factor U V^T = I of G; "
-               "(iv) the executed Newton-Schulz `Ops.orthogonalise` with >= 5 steps and 0 <= eps <= 1 (the band "
-               "[0.68, 1.21] of `newton_schulz_band` already forces 0.16 p1 - 0.32 p2 < 0). SGD descends on the "
+               f"(iv) the executed Newton-Schulz `Ops.orthogonalise` with >= {_BAND_STEPS} steps and 0 <= eps <= 1 (the "
+               "band [0.68, 1.21] of `newton_schulz_band` already forces 0.16 p1 - 0.32 p2 < 0). SGD descends on the "
                "same example (<P_T G, G> = 4/25 - 4/125 > 0). Mechanism: the normalised step weights the small "
                "gradient coordinate, which the tangent projection makes negative, as much as the large one. "
                "Reproduced with the real optimizer in tests/test_claims_pairing.py (EngineOptimizer, sphere=True)."),
     terms=(),
+    constants=(("steps", _BAND_STEPS),),
     lean_identity="""
 ∀ (W G PG : Matrix (Fin 2) (Fin 2) ℝ), W = !![1, 0; 0, 1 / 2] → G = !![1, 0; 0, 1 / 10] →
   (∀ i j, PG i j = G i j - (∑ i', ∑ j', G i' j' * W i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) →
@@ -429,7 +432,7 @@ SPHERE_STEP_NO_PAIRING = Claim(
   ∑ i, ∑ j, PG i j * Real.sign (G i j) < 0 ∧
   (∀ ε : ℝ, 0 ≤ ε → ε < 1 / 8 → ∑ i, ∑ j, PG i j * (G i j / (|G i j| + ε)) < 0) ∧
   ∑ i, ∑ j, PG i j * (1 : Matrix (Fin 2) (Fin 2) ℝ) i j < 0 ∧
-  (∀ (steps : ℕ) (eps : ℝ), 5 ≤ steps → 0 ≤ eps → eps ≤ 1 →
+  (∀ (steps : ℕ) (eps : ℝ), {n_steps} ≤ steps → 0 ≤ eps → eps ≤ 1 →
     ∑ i, ∑ j, PG i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j < 0)
 """,
 )

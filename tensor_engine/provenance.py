@@ -395,14 +395,14 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
     whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
     gradient's flow (stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream)."""
     from . import rules
-    from .claims.core import claim_terms_used, claims_used, regimes_read
+    from .claims.core import ALL_INPUTS, claim_terms_used, claims_used, regimes_read
     from .roles import blocks
     flows = {}       # op -> (input, the regimes its gradient rests on) for each input the gradient reaches
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
-        with claims_used(), claim_terms_used(), regimes_read() as regimes:     # kept out of any enclosing log
+        with claims_used(), claim_terms_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
-        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index in (i, None))))
+        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index in (i, ALL_INPUTS))))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
     repeated = blocks(graph).values()
     live, todo = set(), [t.name for t in graph.loss_inputs]

@@ -31,7 +31,7 @@ from ..capture import Law, averaged
 from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
                       DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_CONTRACTION,
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
-from ..claims.core import read_under
+from ..claims.core import ALL_INPUTS, gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
@@ -215,11 +215,12 @@ class DeltaRule(Primitive):
         x = _parts(op, xs)
         key_size, value_size, memory = _sizes(op)
         how = Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
-        read_under(GRADIENT_INDEPENDENCE)       # the backward sums: CLT at init, aligned in training
-        key = rules.aligned_gain(key_size, how)
-        common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
-                      value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),
-                      channel_sum=key if _scalar_decay(op) else ONE)
+        with gradient_of(ALL_INPUTS):           # every slot's claim reads memory_sum, and the key or value sum
+            read_under(GRADIENT_INDEPENDENCE)   # CLT at init, aligned in training
+            key = rules.aligned_gain(key_size, how)
+            common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
+                          value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),
+                          channel_sum=key if _scalar_decay(op) else ONE)
         paths = 2 if op.attrs["erase"] else 1               # write path, and erasure path
         claims = {"q": DELTA_RULE_BACKWARD_QUERY, "k": DELTA_RULE_BACKWARD_KEY, "v": DELTA_RULE_BACKWARD_VALUE,
                   "beta": DELTA_RULE_BACKWARD_BETA, "decay": DELTA_RULE_BACKWARD_DECAY}

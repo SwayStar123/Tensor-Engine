@@ -375,11 +375,11 @@ MUON_RANK_CAP = Claim(
   (n < m → ∃ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 ∧
     """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g)
       = V * Matrix.diagonal d * Matrix.transpose V) ∧
-  (m ≤ n → """ + str(_STEPS.numerator) + """ ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
+  (m ≤ n → {n_steps} ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
     Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V →
     {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
       ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2) ∧
-  (n < m → """ + str(_STEPS.numerator) + """ ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
+  (n < m → {n_steps} ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
     """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g) = V * Matrix.diagonal d * Matrix.transpose V →
     {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
       ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)

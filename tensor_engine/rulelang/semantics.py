@@ -12,8 +12,8 @@ from .. import rules
 from ..claims.core import gradient_of, read_under
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
-               Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
-               Sub, Sum, SumGains, Term, Under, Unit, UpdateGains, Var)
+               Le, Let, MaxOf, Need, Not, OnTestedInput, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale,
+               Str, StrIn, Sub, Sum, SumGains, Term, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
 
 _recording: list[set] = []
@@ -286,11 +286,20 @@ def _eval_Under(node, env) -> list:
     return evaluate(node.e, env)
 
 
-def _eval_UpdateGains(node, env) -> list:
+def _update_gains_args(node, env) -> tuple:
     fan_in, fan_out = _one(evaluate(node.fan_in, env), "fan_in"), _one(evaluate(node.fan_out, env), "fan_out")
-    how, positions = _str(node.how, env), _one(evaluate(node.positions, env), "positions")
+    return fan_in, fan_out, _str(node.how, env), _one(evaluate(node.positions, env), "positions"), _opt(
+        evaluate(node.rank, env), "rank")
+
+
+def _eval_UpdateGains(node, env) -> list:
+    return rules.update_gains(*_update_gains_args(node, env))
+
+
+def _eval_OnTestedInput(node, env) -> list:
+    fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
     read_under(*rules.tested_use_stated(how, positions))
-    return rules.update_gains(fan_in, fan_out, how, positions, _opt(evaluate(node.rank, env), "rank"))
+    return rules.update_gains(fan_in, fan_out, how, positions, rank)
 
 
 def _eval_SumGains(node, env) -> list:
@@ -330,6 +339,7 @@ _EVALUATORS = {
     Acting: _eval_Acting,
     Do: _eval_Do,
     Under: _eval_Under,
+    OnTestedInput: _eval_OnTestedInput,
     UpdateGains: _eval_UpdateGains,
     SumGains: _eval_SumGains,
     PropagationGain: _eval_PropagationGain,

@@ -1,5 +1,7 @@
 from tests.step_constants_cases import (
     test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw,
+    test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw,
+    test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step,
     test_the_rank_cap_range_reads_the_claims_constants,
     test_the_rank_cap_range_counts_the_executed_normalisation_and_steps,
     test_a_spectral_probe_corrects_muons_gain_for_many_uses,

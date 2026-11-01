@@ -7,11 +7,12 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
+from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION,
+                           VALUES_GRADIENT_INDEPENDENCE, Coherence, GradientScale)
 from ..capture import averaged
 from ..claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
                       ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT)
-from ..claims.core import gradient_of
+from ..claims.core import gradient_of, read_under
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
@@ -104,14 +105,16 @@ class Attend(Primitive):
         # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
         # independent terms
         summed = v.size - probs.size
-        v_common = -rules._effective_count(summed, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
         with gradient_of(0):
+            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=summed)
+            v_common = -rules._effective_count(summed, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
             d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
         # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
         # training, else a common part of relative size T^-beta/2 (value_independence)
         keys = op.attrs["keys"]
-        g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
         with gradient_of(1):
+            read_under(VALUES_GRADIENT_INDEPENDENCE, over=keys)
+            g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
             d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
@@ -219,9 +219,11 @@ class HyperResidual(Primitive):
         count = total_size(op.inputs[0].dims[1:])
         common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
         with gradient_of(1):
+            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=count)
             d_mixing = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=stream + common, noise=stream,
                                                               factor=ONE))
         with gradient_of(2):
+            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=count)
             d_write = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=branch + common, noise=branch,
                                                              factor=factor))
         # the branch: sum_k c_k g_k over the n streams, aligned in training, orthogonal at init

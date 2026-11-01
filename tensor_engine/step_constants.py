@@ -49,8 +49,6 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 from __future__ import annotations
 
 import math
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
@@ -368,6 +366,8 @@ class GradientLaw:
     # value); 0: none modelled
     mean: float = 0.0
     mean_sd: float = 0.0
+    # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
+    context: StepContext | None = field(default=None, compare=False, repr=False)
 
     @property
     def effective_uses(self) -> float:
@@ -649,10 +649,27 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
-def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
+DRAWN_STEP = Stated(
+    "drawn first step",
+    "a first step without a closed form over its gradient's law (a spectral map's singular values and Stein ratio, "
+    "unless the gradient is a single rank-one pair; a row, column or factored normalisation, Newton-Schulz of Sign(G), "
+    "a post-step second moment, a Sinkhorn balance not reduced to a sign step) is read on one fixed-seed draw of the "
+    "law's Gaussian ensemble (`_gradient_draw`): within O(1 / sqrt(rows cols)) of the ensemble's expectation by random "
+    "matrix theory (not proved); its Gaussian entries miss non-Gaussian signals")
+
+
+def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = False):
     """One draw of the assumed ensemble of the summed gradient (`gradient_spectrum`): (Delta, X) with G = Delta X^T when the uses
     are drawn (signals rows x K and inputs cols x K: correlated, or few independent ones), else (G, None). Correlated draws require
-    O((rows + cols) * K) memory; they never replace large-K correlations with independence."""
+    O((rows + cols) * K) memory; they never replace large-K correlations with independence. States `DRAWN_STEP` in the
+    law's step context, except for a ``spectral`` read of a single rank-one pair (or none): its spectrum is exact."""
+    a, b = _draw(law, rng)
+    if law.context is not None and not (spectral and (a is None or a.shape[1] == 1)):
+        law.context.state(DRAWN_STEP)
+    return a, b
+
+
+def _draw(law: GradientLaw, rng: np.random.Generator):
     k, m = int(round(law.uses)), law.rows
     coh = law.coherence
     if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
@@ -681,7 +698,7 @@ def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
     spectrum is within O(1/min(rows, cols)) of the ensemble's; not proved). A spectral transform's first step is a function
     of it."""
     frob = math.sqrt(law.grad_f2())
-    a, b = _gradient_draw(law, np.random.default_rng(0))
+    a, b = _gradient_draw(law, np.random.default_rng(0), spectral=True)
     if a is None:
         return np.zeros(0), 0.0
     s = np.linalg.svd(a if b is None else a @ b.T, compute_uv=False)
@@ -746,7 +763,7 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
     where the uses' correlations are not drawn (the law's own R applies). Also returns the template S_D M projected on the
     uses' block form (`use_kernels.project`), for the overlap with other parameters' coherent changes."""
     coh = law.coherence
-    a, b = _gradient_draw(law, np.random.default_rng(0))
+    a, b = _gradient_draw(law, np.random.default_rng(0), spectral=True)
     if b is None or coh is None:
         return None, (None, None)
     v, c = spectral_divergence(a @ b.T, f, df, normalised, divided_difference)
@@ -782,8 +799,9 @@ def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
                         eps: float = NEWTON_SCHULZ_EPS) -> tuple[float, float]:
     """The bracket lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G) of claim `muon_rank_cap` (any gradient;
     the lower bound needs its ``steps``, else 0), d_j = (s_j / (||G||_F + eps))^2, ``steps`` and ``eps`` by default
-    `newton_schulz.orthogonalise`'s. On `gradient_spectrum`'s draw, whose ||G||_F is the law's prediction of the executed
-    gradient's norm, in the executed units eps is added in (`GradientLaw`: the mean loss's gradient)."""
+    `newton_schulz.orthogonalise`'s, on `gradient_spectrum`'s draw. Its ||G||_F is sqrt(`law.grad_f2()`), the executed
+    gradient's norm: the backward is seeded with the mean loss's gradient (loss_ms = raw / loss_rows^2, as
+    `torch_model.loss_fn`), so eps is added in its units."""
     hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     s, frob = gradient_spectrum(law)
     if frob <= 0:
@@ -811,33 +829,11 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
 DRAWN_ENTRIES = 1 << 24
 
 
-DRAWN_STEP = Stated(
-    "drawn first step",
-    "a first step without a closed form over its gradient's law (a row, column or factored normalisation, "
-    "Newton-Schulz of Sign(G), a post-step second moment, a Sinkhorn balance not reduced to a sign step) is the "
-    "executed step on one fixed-seed draw of the law's Gaussian ensemble (`drawn_step`): within O(1 / sqrt(rows cols)) "
-    "of the ensemble's expectation by random matrix theory (not proved); its Gaussian entries miss non-Gaussian signals")
-
-_DRAWING: ContextVar[StepContext | None] = ContextVar("drawing", default=None)
-
-
-@contextmanager
-def _drawing_for(sc: StepContext):
-    """The first steps computed inside state `DRAWN_STEP` in ``sc`` when they read the gradient's draw."""
-    token = _DRAWING.set(sc)
-    try:
-        yield
-    finally:
-        _DRAWING.reset(token)
-
-
 def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
     """One fixed-seed draw of the summed gradient as its (rows, cols) matrix: the noise of `gradient_spectrum`'s draw
     rescaled to E ||noise||_F^2, zero columns for a lookup's inactive ones, plus the population mean and its spread
     (`GradientLaw.mean`); and the uses' inputs (cols x K) where the draw has them (None: a lookup, or many i.i.d. uses).
     Refused above `DRAWN_ENTRIES` entries."""
-    if (sc := _DRAWING.get()) is not None:
-        sc.state(DRAWN_STEP)
     cols = int(round(law.cols))
     if law.rows * cols > DRAWN_ENTRIES:
         raise NotImplementedError(f"a drawn first step of a {law.rows} x {cols} gradient: {law.rows * cols} entries "
@@ -1246,8 +1242,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             betas = group["betas"]
-            with _drawing_for(sc):
-                response, ratio = transform.first_step(law, betas), transform.action_ratio(law, betas)
+            in_context = replace(law, context=sc)          # a step read on its draw states DRAWN_STEP in sc
+            response, ratio = transform.first_step(in_context, betas), transform.action_ratio(in_context, betas)
             out[key] = ParamStep(op.param.name, layer, law, response, group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  ratio, g.mixed, g.share, law.coherence, transform.spectral,
