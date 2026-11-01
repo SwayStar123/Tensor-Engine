@@ -2,8 +2,10 @@
    u(r) − u(0) = r/(q_r + e) + m₀ (q₀ − q_r)/((q_r + e)(q₀ + e)) with |q₀ − q_r| ≤ |r|, so
    (u(r) − u(0))² ≤ r² (2/V_r + 2 m₀²/(V_r V₀)) ≤ r² (2/V_r + (2/3) m₀⁶ + (2/3)/V_r³ + (2/3)/V₀³) (AM–GM), and
    E(u(r) − u(0))² ≤ r² (2K₁ + 10 + (4/3) K₃). -/
+import TensorEngine.Proofs.AdamSde.Moments
+import TensorEngine.Proofs.AdamSde.ResponseUniform
 import TensorEngine.Proofs.AdamSdeLimit.Lipschitz
-import TensorEngine.Proofs.AdamSdeLimit.Step
+import TensorEngine.Proofs.AdamSdeLimit.Slope
 
 open MeasureTheory ProbabilityTheory
 

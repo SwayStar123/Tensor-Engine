@@ -6,8 +6,11 @@
    by at most 2√Λ₂ E|M| ≤ 2√Λ₂ √(Σ W²).
    Upper: Var S(r) ≤ 2 Var S(0) + 2 E(S(r) − S(0))², and E(S(r) − S(0))² ≤ 2K² r² (2K₁ + 10 + 4K₃/3) + 8 t₀² Λ₂
    (`TwoPoint.lean`). -/
+import TensorEngine.Proofs.AdamSde.Bounds
 import TensorEngine.Proofs.AdamSdeLimit.Increment
+import TensorEngine.Proofs.AdamSdeLimit.Step
 import TensorEngine.Proofs.AdamSdeLimit.TwoPoint
+import TensorEngine.Proofs.AdamSdeLimit.Variance
 
 open MeasureTheory ProbabilityTheory
 

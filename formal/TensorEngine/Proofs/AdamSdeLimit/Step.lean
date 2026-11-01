@@ -4,7 +4,6 @@
    E[1/V(s)] ≤ K₁ and E[1/V(s)³] ≤ K₃ for |s| ≤ 1, `NegMomentLine`), so |g(r) − g(0)| ≤ |r| (a_k K₁ + c_k (156 + 3 K₃)). -/
 import TensorEngine.Proofs.AdamSde.Moments
 import TensorEngine.Proofs.AdamSde.ResponseUniform
-import TensorEngine.Proofs.AdamSde.Taylor
 import TensorEngine.Proofs.AdamSdeLimit.Coord
 
 open MeasureTheory ProbabilityTheory

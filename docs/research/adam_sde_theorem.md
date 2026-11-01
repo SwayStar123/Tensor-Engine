@@ -34,25 +34,26 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
 - **D (integrated covariance).** Var M_K/(√3+e)² ≤ Var S_K(0) ≤ Var M_K/e²;
   |Var S_K(0) − Var M_K/(1+e)²| ≤ (2√6/(e²(1+e)))Σ_k W_kΣ_t a_{t,k}ρ_t; K ≤ Var M_K ≤ (2.7822√K + 1.2826)² in every
   class (bias-corrected EMA: K + (π²/6 + o(1))/(1−β1) for fixed β1 → 1; v(κ)K for 1−β1 = κ/K); Var S_K(r) = Θ(K) for
-  |r| ≤ r*, explicit r*.
+  |r| ≤ r*, explicit r*, constants free of e.
   *Lean:* `adam_sde_integrated_covariance` (the two-sided bounds, the e-dependent identification, the e-free upper
   bound), `_var_m_lower` (Var M_K ≥ K), `adam_sde_limit_column_sums` (Var M_K ≤ 6K, every β1: W_k ≤ 1 + H_k,
-  Σ_k H_k² ≤ 2K), `adam_sde_limit_classes` (Var S_K(r) = Θ(K) for |φ| < e²/((√3+e)(1+e)), r = φ/√K, by the
-  pathwise |u(r) − u(0)| ≤ |r|(1/e + |m|/e²) in place of D4's Poincaré / Stein). *Paper-only:* the Var M_K
-  asymptotics (D3), D4's r* as stated.
+  Σ_k H_k² ≤ 2K), `adam_sde_limit_classes` (D4 on the shipped rows: K/(4(√3+e)²) ≤ Var S_K(φ/√K) ≤ C(φ)K
+  eventually in K, every φ and e, constants free of e; route below D4). *Paper-only:* the Var M_K asymptotics (D3),
+  D4's Poincaré upper bound.
 - **E (scaling).** With s ∝ B^-½, f ∝ D^-½ (weak force), K = D/B: drift and diffusion of the frozen-parameter
   increment are both Θ(1) iff η ∝ √(B/D), in all three memory classes; ε ∝ B^-½ D^0 (the law depends strictly on e);
   decoupled per-step decay ∝ B/D, lr-coupled ∝ √(B/D). These are `sde.schedule`'s exponents for FIXED, HYBRID and SLOW
-  memory: no rule changes. *Lean:* `adam_sde_limit_classes` (two-sided drift / diffusion bounds on K `Ops.adamUpdate` steps
-  and the iff γ = 1/2 for η = η0 K^(−γ)), unconditional for every memory class: its remainder is
-  `adam_sde_ema_linear_response` at t ≥ 3, uniform in K; `adam_sde_limit_decay`
+  memory: no rule changes. *Lean:* `adam_sde_limit_classes` (eventually in K, for every φ and e: drift in
+  [φ√K/(2(√3+e)), (√(3K₁)+1)φ√K], diffusion in [K/(4(√3+e)²), C(φ)K], on K `Ops.adamUpdate` steps; the iff γ = 1/2
+  for η = η0 K^(−γ)), unconditional for every memory class, no constant growing as e → 0 (the drift uses
+  `adam_sde_ema_linear_response_efree` at t ≥ 7, steps 1–6 |u_t| ≤ √(6/β_min⁵)); `adam_sde_limit_decay`
   (retention Θ(1) iff decoupled decay ∝ 1/K). ε ∝ s is `adam_sde_scale_invariance`.
 
 **Stays stated.** (H1) frozen parameter: f, s constant over the horizon (the moving second-moment target is what fixes
 1−β2 ∝ B/D among all 1−β2 → 0, and the slow class's joint convergence); (H2) Gaussian innovations for B's constants (A(2),
 A(3) need only sign symmetry); (H3) the SDE limit itself (only the first two moments of the horizon increment are
-controlled, at the Θ level, plus the hybrid / slow constants); (H4) the exact Var S_K(r)/K at r ≠ 0 (only Θ for
-|r| ≤ r*); (H5) the β clocks come from the memory class.
+controlled, at the Θ level, plus the hybrid / slow constants); (H4) the exact Var S_K(r)/K at r ≠ 0 (only Θ,
+eventually in K at r = φ/√K); (H5) the β clocks come from the memory class.
 
 ## 1. Setting, notation, standard facts
 
@@ -292,6 +293,13 @@ Cov(S(r),M) ≥ Var M_K[ψ3 − (|r|/e²)(1 + Θω + Σ_{k≤4}W_kE_k/K)], and f
 ‖m_tx_k/√V_t‖₂ ≤ (E m⁸E x⁸)^{1/8}K_{V,2}^{1/4} ≤ 764^{1/4}K_{V,2}^{1/4} =: μ3 for t ≥ 5 (E(τ+n)⁸ ≤ 764 for |τ| ≤ 1,
 Var n ≤ 1), while for t ≤ 4, c_{t,k}|m||x_k|/√V ≤ √c_{t,k}|m| has L² norm ≤ √(2c_{t,k}). Poincaré and Minkowski:
 √Var S_K(r) ≤ √Var M_K/e + μ3√(Σ_k(W^c_k)²)/e² + O(1). So Var S_K(r) = Θ(K) for |r| ≤ r*, all three classes. □
+*e-free form (Lean, `adam_sde_limit_classes`).* Steps t + 1 ≥ 7 (E[1/V(s)] ≤ K₁, E[1/V(s)³] ≤ K₃ on |s| ≤ 1): the
+ξ_k-slope of the line derivative D is ≤ a_k/V + c_k(w² + w⁶ + Σ_l a_l(y_l² + y_l⁶) + 3/V³) (q + e ≥ q, AM–GM), so
+fibrewise Stein in ξ_k (D is C¹ in ξ_k once some other c_l > 0, a.s.) gives |E[ξ_k D(ξ + s𝟙)]| ≤ a_kK₁ + c_k(156 + 3K₃)
+and |G_k^t(r) − G_k^t(0)| ≤ |r|(a_tkK₁ + c_tk(156 + 3K₃)); steps 1–6 move Cov(S, M) by ≤ 2√Λ₂ E|M|, Λ₂ = 6/β_min⁵.
+So Cov(S(r), M) ≥ Σ W²/(√3+e) − 6(K₁ + 156 + 3K₃)φ√K − 12√(6Λ₂K), and r* is not needed: r = φ/√K → 0. Upper:
+(u(r) − u(0))² ≤ r²(2/V_r + (2/3)m₀⁶ + (2/3)/V_r³ + (2/3)/V₀³) (two points, no Poincaré), and Var S(0) e-free
+(`adam_sde_ema_integrated_covariance_efree`).
 
 ## 6. Part E (scaling; identification with `sde.schedule`)
 

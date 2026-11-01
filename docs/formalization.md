@@ -327,10 +327,10 @@ covariance, cross covariance, Var M_K ≥ K); the denominator moments / window a
   (`_integrated_covariance_efree`; shipped rows: ≤ (3K₂)^{1/4}√(6K) + 8/β_min^{3/2}, `_ema_integrated_covariance_efree`).
 - [x] AdamSdeLimit (`claims/adam_sde_limit.py`), part E on the executed step (K `Ops.adamUpdate` steps, r = φ/√K, eps = e s):
   K ≤ Var M_K ≤ 6K for every β1 (`adam_sde_limit_column_sums`); for any β1(K) ∈ [0, 1), β2(K) ≥ β_min > 0 (fixed, hybrid
-  and slow clocks alike), φ√K/(√3+e) − Lφ² ≤ E S_K ≤ φ√K/e + Lφ² and √K(1/(√3+e) − (1+e)φ/e²) ≤ √Var S_K ≤
-  √K(√6/e + (1+e)φ/e²) with L uniform in t, K and the betas, and drift / diffusion of η_K S_K Θ(1) iff η_K ∝ K^(-1/2)
-  (`_classes`, unconditional via `adam_sde_ema_linear_response`); retention (1 − λ_K)^K in (0, 1) iff λ_K ∝ 1/K (`_decay`). r ≠ 0 diffusion from the pathwise
-  |u(r) − u(0)| ≤ |r|(1/e + |m|/e²), no Poincaré / Stein needed.
+  and slow clocks alike), every φ ≥ 0 and e > 0, eventually in K: φ√K/(2(√3+e)) ≤ E S_K ≤ (√(3K₁)+1)φ√K (φ > 0) and
+  K/(4(√3+e)²) ≤ Var S_K ≤ C(φ)K with C free of e, so drift / diffusion of η_K S_K are Θ(1) iff η_K ∝ K^(-1/2) (`_classes`;
+  D4 lower by fibrewise Stein on the line derivative's ξ_k-slope, `AdamSdeLimit/Coord.lean`, `Step.lean`, `Efree.lean`);
+  retention (1 − λ_K)^K in (0, 1) iff λ_K ∝ 1/K (`_decay`).
 - [x] PostFilter Muon, M1 on `Ops.orthogonalise` (`post_filter_muon_odd`, `_scale`, `_zero_mean`): oddness, scale
   covariance with ε co-scaled, zero mean under a negation-invariant law.
 - Open (paper proofs only; the missing lemmas):
