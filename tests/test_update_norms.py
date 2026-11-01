@@ -9,12 +9,14 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import USES_RANK, Assumptions
-from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
+from tensor_engine.calculus import (ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named,
+                                    transform_rule_data)
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.sde import schedule
 from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
                                         score_clip_factors)
 
@@ -82,6 +84,15 @@ def test_unit_rms_settings_and_registry():
     assert not UnitRMS(Elementwise()).executable and UnitRMS(Elementwise(), by="actual").executable
     with pytest.raises(ValueError, match="by="):
         UnitRMS(by="frobenius")
+
+
+@pytest.mark.parametrize("inner,normalised", [(Elementwise(memory_class="hybrid"), True), (Orthogonal(), False)])
+def test_unit_rms_rule_data_keeps_the_inners_second_moment(inner, normalised):
+    """The batch / duration rule reads the wrapped transform's running second moment (hybrid memory needs one)."""
+    data = transform_rule_data(UnitRMS(inner))
+    assert data.second_moment_normalised is normalised and data.memory_class == transform_rule_data(inner).memory_class
+    if normalised:
+        assert schedule(UnitRMS(inner), TrainingScale.weak_force()).one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 
 
 # ----- UnitRMS: execution ----------------------------------------------------------------------------------------------
