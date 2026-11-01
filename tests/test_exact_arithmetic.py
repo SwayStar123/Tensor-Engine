@@ -14,7 +14,7 @@ import torch
 from experiments.compounding_bias import grid
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
-from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
+from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
@@ -268,6 +268,14 @@ def test_a_gradient_linear_update_does_not_state_the_cancellation():
     for step, stated in ((ManifoldStep.NORMALIZED, True), (ManifoldStep.RAW, False)):
         d = derive_for(conformance_graph(eps=0.0), Sphere(SGD, step=step))
         assert all((EXACT_CANCELLATION in d.param_stated[p]) == stated for p in ("W_pre", "W_res"))
+
+
+def test_a_linear_filter_under_a_division_is_not_gradient_linear():
+    """AdEMAMix's two-EMA numerator is linear in the gradients but is divided by sqrt(v) + eps (Adam's), so a residue
+    ~u still moves a parameter a full step: the cancellation is stated, as under Adam (`AdEMAMix.linear` stays False)."""
+    d = derive_for(_attention(rotated=False), ADEMAMIX)
+    assert EXACT_CANCELLATION in d.stated and EXACT_CANCELLATION in d.param_stated["b_k"]
+    assert not AdEMAMix().linear and not AdEMAMix().inner.linear
 
 
 def _dead_scaling(optimizer):
