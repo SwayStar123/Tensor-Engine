@@ -417,8 +417,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled`; every
       registered kind is modelled, every activation modelled or in an explicit not-yet-modelled list; attribute-value
       serialization (per-kind witnesses on collected queries and supplemental contexts) and executable
-      protocol-consumption gates added, see `done.md`). Open: diagnostic-listed upstream reads (e.g. activation `fn`) are exempt from witnesses even if a rule
-      starts using them for exponents; cross-owner attribute reads are not yet gated
+      protocol-consumption gates added, see `done.md`). Open: cross-owner attribute reads are not yet gated
       independently (a current-op witness can hide a same-name upstream dependency); attribute paths outside
       the tested contexts; upstream contraction-gap diagnostics remain explicitly outside the exponent protocol.
       ScoreClip remains explicitly outside the exponent model because its bounded post-step
@@ -590,7 +589,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - S5b (copied-stream column sums, ε > 0; distinct from the S3 sup-bound above): conjectured, with a proof outline
         in `spectral_view.md` §1.5 (steps 1 and 6 written, 2-4 stated, 5 and 7 sketched); no Lean;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
-        `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
+        `route.delta` via the `MUL_DELTA` present claim); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
         `route`, `pool`, `depth_read`); each can tighten only with an additional law for its masks, selections, winners,
         state, or mixing weights. RoPE remains conservative when its rotary dimension is the copy axis because its
@@ -607,9 +606,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         copy deviations and residual-gate transient orders"). Resolve the transient gate-gradient
         derivation, and the `xh` deviation (TP n^-1/2 at step 1, engine n^0; finite width
         n^-1/2 through step 2).
-      - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
-        `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
-        rule model;
+      - the combination logic of `copy_backward` (which overwrites gradients: `sinkhorn`'s fixed-size eps-scaled
+        bound, `mix`'s rescaling shortcut, the centered overrides) is not in the Lean rule model;
       - report where the width-constant eps term that moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD
         lr shift) sets an exponent: the crossover is symbolic until both competing coefficients are derived, and a
         report must arise only from an envelope actually selected during copy backpropagation;

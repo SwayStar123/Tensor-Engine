@@ -1,9 +1,4 @@
 # Done
-- **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
-  only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
-  strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
-  (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
-  E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
 - **Task 29 (2026-10-30/11-01): every rule in the rule language, four-channel Lean model.** 40 of 40 kinds in
   the rule language. `rulelang` reads every input of a variable-arity op (`Each` / `Item`, `Str("slot")`; one gradient
   per input as a `backward`), `EffectiveCount`, `Prune`, `Scale` by a claim coefficient, each input's copy deviation
@@ -12,6 +7,11 @@
   `rules.acting_routes` and carries prop and prop_grown separately; the differential test compares all four channels.
   The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`) only for
   histories independent of the blocks' last init matrices: not a theorem about gradient training.
+- **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
+  only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
+  strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
+  (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
+  E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`; superseded: the four-channel model, task 29). `lint` moved to `tensor_engine.linting`.

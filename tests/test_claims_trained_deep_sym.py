@@ -9,9 +9,9 @@ base point = init, every block with a step dW and a grown part G; the layers' sc
   * HORTH: E <x_l, b_l> = 0 (the branch is orthogonal to the stream it is added to);
   * `prenorm_stream_init_part_one` (alpha = 1): L E ms s^P_L stays O(1) as L grows, and grows like L for tied blocks;
   * ADAPTIVE history (grown parts chosen as sign patterns aligned with the init matrices: Adam-form entries, any gradient
-    sequence; the first matrix's grown part Ga drives db[2] through the relu's grown-map change): the ratio is 1.1-1.25
-    against 0.9-1.15 oblivious, no rise beyond the sampling spread, and no growth with L (to 32): a weak adversary; the
-    symmetry is sufficient, not shown necessary.
+    sequence; the first matrix's grown part Ga drives db[2] through the relu's grown-map change): the ratio is 1.11-1.23
+    (L = 4 to 32, 4 seeds) against 1.05-1.14 oblivious: higher by 0.01-0.14 at every L, within one per-seed standard
+    deviation (0.11-0.33), and no growth with L: a weak adversary; the symmetry is sufficient, not shown necessary.
 """
 from __future__ import annotations
 

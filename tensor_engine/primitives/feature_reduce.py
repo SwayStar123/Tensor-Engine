@@ -5,13 +5,11 @@ from collections import Counter
 import math
 
 from ..assumptions import Stated
-from ..claims import EQUICORRELATED_SUM          # read by its rule's sums (`linear_reduction`)
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, const
-from ..rulelang import Var
+from ..rulelang import Var, linear_reduction
 from .base import Primitive, passes
-from .position_reduce import linear_reduction
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -22,12 +20,12 @@ INDEPENDENT_COORDINATES = Stated(
 
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
-    claims = ("EQUICORRELATED_SUM",)
     affine = True
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
     rule_set = linear_reduction("feature_reduce", Var("over_size"))
+    claims = rule_set.claims()
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]

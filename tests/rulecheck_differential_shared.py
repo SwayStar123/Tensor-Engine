@@ -2315,6 +2315,11 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
                 yield args, owner, attr
 
 
+# the protocol field an upstream op's attribute reaches: the stream an op's input is a view of, or the sums its
+# producer fixes (a Sinkhorn projection's rows and eps)
+UPSTREAM_FIELDS = {"depth": "stack_depth", "copy_axis": "fixed_sums", "rows": "fixed_sums", "eps": "fixed_sums"}
+
+
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     from tests.test_rulecheck import MODELLED_KINDS
 
@@ -2375,8 +2380,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                 if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
                     continue
                 field = fields.get(attr, attr)
-                if owner is not op:     # the stream an op's input is a view of, or the sums its producer fixes
-                    field = "stack_depth" if attr == "depth" else "fixed_sums"
+                if owner is not op:
+                    field = UPSTREAM_FIELDS[attr]
                 encoded = []
                 for value in pair:
                     if field == "fixed_sums":

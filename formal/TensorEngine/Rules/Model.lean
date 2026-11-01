@@ -1,7 +1,7 @@
 /- Executable Lean model of `tensor_engine/rules.py` (`Mono` evaluation only), checked against it by
-   `tests/test_rulecheck_differential*.py`. Rule-language kinds run the generated rule sets (`Rules/Gen.lean`,
-   semantics `Rules/Lang.lean`); the others are hand-written. Split by rule: `Forward`, `Delta`, `Backward` and this
-   file (`forward`, `paramActivation`); helpers in `Gains` / `Read`, records in `Op`. -/
+   `tests/test_rulecheck_differential*.py`. Every kind runs its generated rule set (`Rules/Gen.lean`, semantics
+   `Rules/Lang.lean`). Split by rule: `Forward`, `Delta`, `Backward` and this file (`forward`, `paramActivation`);
+   records in `Op`; proof-only helpers in `Proofs/RuleCheck/ModelSpec.lean`. -/
 import TensorEngine.Rules.Delta
 import TensorEngine.Rules.Forward
 

@@ -1,12 +1,10 @@
 """Linear reductions over position axes, including growing pooled counts."""
-from .. import rulelang
 from ..assumptions import Stated
 from ..capture import averaged
-from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, Primitive, passes
-from ..rulelang import DX, G, K, NOTHING, X, Attr, If, Need, Absent, Sum, SumGains
+from ..rulelang import Attr, Need, linear_reduction
 
 
 INDEPENDENT_POSITIONS = Stated(
@@ -14,13 +12,6 @@ INDEPENDENT_POSITIONS = Stated(
     "positions entering a reduction are pairwise orthogonal in uncentered second moment at initialization "
     "(in particular, zero-mean pairwise-uncorrelated fluctuations suffice); the relevant trained changes are "
     "coherently aligned across every growing reduced position axis and therefore add with the full reduced count")
-
-
-def linear_reduction(name: str, size) -> rulelang.RuleSet:
-    """The rules of a fixed sum over ``size`` coordinates times the multiplier (claims.EQUICORRELATED_SUM): independent at
-    init, aligned in a change."""
-    return rulelang.RuleSet(name, forward=Sum(X, SumGains(size, "independent"), K),
-                            delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
 
 
 def _reduction_size(reduced):
@@ -34,7 +25,6 @@ def _reduction_size(reduced):
 class PositionReduce(Primitive):
     kind = "position_reduce"
     affine = True
-    claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
@@ -88,6 +78,7 @@ class PositionReduce(Primitive):
         return averaged(laws[0])
 
     rule_set = linear_reduction("position_reduce", Need(Attr("size"), "attrs[size]"))      # over the reduced positions
+    claims = rule_set.claims()
 
     def homogeneous(self, op):
         return (0,)

@@ -200,7 +200,7 @@ theorem delta_lerp_sound (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr :
     (.cons ⟨opt _ (optScale_termOf2 hG hda nG nda), nopt _ (nonneg_mul nG nda)⟩ .nil)))))))
     K fun N hN => by simpa [add_assoc] using hid N hN
 
-/-- The bilinear change through `_product_delta` (claims.MUL_DELTA), each term shifted by the sum's gain `g`:
+/-- The bilinear change through the generated `MUL_DELTA` present claim, each term shifted by the sum's gain `g`:
     ms ≤ K · G · (qda qb + qa qdb + qda qdb) with G of scale g. -/
 theorem productDelta_sound (a b : Exp) (da db : Option Exp) (g : Exp) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (productDelta (some a) da (some b) db g).run s = .ok (ts, s'))

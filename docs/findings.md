@@ -214,9 +214,8 @@ before they are relied on.
     $\alpha=\beta=\min(\beta_0,2)$ and that joint optimisation cannot yield Power Lines' polynomial horizon, although
     a fixed-$\eta$ fit can. The global asymptotics still need proof; arm-D / arm-N validation needs a JUPITER Slurm
     bundle.
-  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
-    kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
-    yet. The pretrained-weight drift from cloud
+  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers all 40
+    op kinds and every activation, and the rules are generated from the engine's rule sets. The pretrained-weight drift from cloud
     task T5 was closed in T14.
   - **Trained networks without the gradient-independence assumption:** the derived exponents bound
     - the 2-layer relu MLP (Adam, Muon);

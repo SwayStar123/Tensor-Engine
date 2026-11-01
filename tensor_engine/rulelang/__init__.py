@@ -444,6 +444,13 @@ def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
+def linear_reduction(name: str, size) -> RuleSet:
+    """The rules of a fixed sum over ``size`` coordinates times the multiplier (claims.EQUICORRELATED_SUM): independent at
+    init, aligned in a change."""
+    return RuleSet(name, forward=Sum(X, SumGains(size, "independent"), K),
+                   delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
+
+
 def walk(node):
     """The node and everything under it (expressions, conditions, strings), in pre-order."""
     yield node

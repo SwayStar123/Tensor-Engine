@@ -99,8 +99,11 @@ def fixes_sums(op, index: int, attr: str) -> bool:
     """Whether input ``index``'s producer fixes its sums over the dim the op records in ``attr`` exactly
     (`Primitive.fixed_sums`); false if the op records none."""
     from ..primitives import of
-    axis, producer = op.attrs.get(attr), op.inputs[index].producer
-    return axis is not None and producer is not None and axis.name in of(producer).fixed_sums(producer)
+    axis = op.attrs.get(attr)
+    if axis is None:
+        return False
+    producer = op.inputs[index].producer
+    return producer is not None and axis.name in of(producer).fixed_sums(producer)
 
 
 def _feature_size(env, index):

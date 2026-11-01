@@ -385,9 +385,9 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
         "a hypothesis, supported only by the measured cross terms ~ 0 (tests/test_claims_trained_deep.py) and by the heuristic "
         "that the adversary controlling the propagated change through bounded-entry steps can align at most an O(1/L) "
         "fraction of the stream change per block (tests/test_claims_trained_deep_sym.py: an ADAPTIVE Adam-form history whose grown parts are sign patterns aligned "
-        "with the blocks' init matrices gives the aggregate / diagonal ratio of the prop changes 1.1-1.25 at alpha = 1/2, "
-        "against 0.9-1.15 for the oblivious one: no rise beyond the sampling spread, and no growth with L up to 32, so "
-        "this adversary is weak evidence; no counterexample was found and none is proved, so the symmetry is "
+        "with the blocks' init matrices gives the aggregate / diagonal ratio of the prop changes 1.11-1.23 at alpha = 1/2 "
+        "(L = 4 to 32, 4 seeds), against 1.05-1.14 for the oblivious one: higher by 0.01-0.14 at every L, within one "
+        "per-seed standard deviation (0.11-0.33), and no growth with L, so this adversary is weak evidence; no counterexample was found and none is proved, so the symmetry is "
         "a SUFFICIENT condition for HDEPTH, not shown necessary). Needs eps > 0."),
     terms=(),
     lean_identity="""
