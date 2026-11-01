@@ -32,11 +32,7 @@ theorem netsor_moment_factor_rewrite_identity_holds : netsor_moment_factor_rewri
   fun mat tr σ φ ψ ω u c hu =>
     ⟨fun _n K Ws => Programs.NoRank.gvarsT_rewrite u c mat tr hu Ws K,
      fun L p hc hφ hψ hω K hRS =>
-      have hφ' := Programs.NoRank.jointPL_rewritePhi hc hφ hω
-      have hψ' := Programs.NoRank.jointPL_rewritePsi hc hψ
-      Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K
-        (Programs.NoRank.momBdd_of_rewrite u c ω φ ψ mat tr hu hc hψ'
-          (Programs.NoRank.momBdd_of_rankStableOpp mat tr _ _ _ hφ' hψ' K hRS))⟩
+      Programs.NoRank.master_of_rewrite mat tr σ φ ψ ω u c hu hc hφ hψ hω K hRS⟩
 
 theorem netsor_mlp_sgd_step_all_degrees_identity_holds : netsor_mlp_sgd_step_all_degrees_identity :=
   fun act dact dl ρ s η ha hd hl => Programs.GenX.NoRankMlp.mlp_step_all_degrees act dact dl ρ s η ha hd hl

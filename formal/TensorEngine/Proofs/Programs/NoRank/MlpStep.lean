@@ -5,10 +5,9 @@
    formalized). Factoring ℓ'(m_4) out of use 5 (`NoRank.gvarsT_rewrite`) leaves the program P′ whose use 5 reads
    g_2 act'(g_3), and P′ is in `RankStableOpp`: the only uses followed by an opposite use are 3 and 5, and for each a
    zero limit pivot forces a zero input at every width (act and act' are continuous, so an input vanishing a.e. in
-   the limit vanishes identically). `NoRank.master_of_momBdd` then gives every degree for the original program. -/
+   the limit vanishes identically). `NoRank.master_of_rewrite` then gives every degree for the original program. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.NoRank.Opp
-import TensorEngine.Proofs.Programs.NoRank.Rewrite
+import TensorEngine.Proofs.Programs.NoRank.RewriteMaster
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -242,15 +241,12 @@ theorem mlp_step_all_degrees (act dact dl : ℝ → ℝ) (ρ s η : ℝ) (ha : L
   have hφ := jointPL_mlpPhi ρ s η ha hd hl
   have hψ := jointPL_mlpPsi ρ s η ha hd hl
   obtain ⟨L, p, hc⟩ := pl_mlpCoef hl
-  have hψ' : JointPL (rPsi act dact dl ρ s η) := NoRank.jointPL_rewritePsi hc hψ
   have hφ' : JointPL (rPhi act dact dl ρ s η) := NoRank.jointPL_rewritePhi hc hφ (pl_mlpOmega hd)
   have hRS : NoRank.RankStableOpp mlpMat mlpTr (Function.update (fun _ : ℕ => (1 : ℝ)) 5 1)
       (rPhi act dact dl ρ s η) (rPsi act dact dl ρ s η) 7 := by
     rw [update_one]
     exact rankStableOpp_rewritten hφ'
-  exact NoRank.master_of_momBdd mlpMat mlpTr _ _ _ hφ hψ 7
-    (NoRank.momBdd_of_rewrite 5 (mlpCoef dl) (mlpOmega dact) _ _ mlpMat mlpTr factor_five hc hψ'
-      (NoRank.momBdd_of_rankStableOpp mlpMat mlpTr _ _ _ hφ' hψ' 7 hRS))
+  exact NoRank.master_of_rewrite mlpMat mlpTr _ _ _ _ 5 (mlpCoef dl) factor_five hc hφ hψ (pl_mlpOmega hd) 7 hRS
 
 end Rewritten
 

@@ -68,26 +68,35 @@ section Transport
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) {X : GenX.InMap} (hX : GenX.Meas X)
 include hX
 
-lemma measurable_gvarsT_X {n : ℕ} (k : ℕ) : Measurable (GenX.gvarsT mat tr X (M := M) n k) := by
-  have e : GenX.gvarsT mat tr X (M := M) n k
-      = GenX.Fprog mat tr X k ∘ GenX.ansR mat tr X (M := M) (n := n) k :=
-    funext fun W => (GenX.gvarsT_eq_Fprog mat tr X W k).1
-  rw [e]
-  exact (GenX.measurable_Fprog mat tr X hX k).comp (GenX.measurable_ansR mat tr X hX k)
+/-- Exact resampling transports tightness of a measurable functional of the answers. -/
+lemma tight_ansR_iff {m : ℕ} {f : ∀ n, (Fin n → Fin m → ℝ) → ℝ} (hf : ∀ n, Measurable (f n)) :
+    Tight (fun n => matsLaw M n) (fun n Ws => f n (GenX.ansR mat tr X m Ws)) ↔
+      Tight (fun n => Limits.weightLaw n m) (fun n E => f n (GenX.ansS mat tr X m E)) := by
+  have hlaw : ∀ n, (matsLaw M n).map (GenX.ansR mat tr X (n := n) m)
+      = (Limits.weightLaw n m).map (GenX.ansS mat tr X m) := by
+    intro n
+    have h := congrArg (Measure.map Prod.fst) (GenX.resampleGen_joint mat tr X hX (n := n) m)
+    rw [Measure.map_map measurable_fst (GenX.measurable_jointR mat tr X hX m),
+      Measure.map_map measurable_fst (GenX.measurable_jointS mat tr X hX m)] at h
+    have e : Prod.fst ∘ GenX.jointS mat tr X (M := M) (n := n) m = GenX.ansS mat tr X m ∘ Prod.fst := rfl
+    rwa [e, ← Measure.map_map (GenX.measurable_ansS mat tr X hX m) measurable_fst, Measure.map_fst_prod,
+      measure_univ, one_smul] at h
+  have key : ∀ n (B : ℝ), matsLaw M n {Ws | B < f n (GenX.ansR mat tr X m Ws)}
+      = Limits.weightLaw n m {E | B < f n (GenX.ansS mat tr X m E)} := by
+    intro n B
+    have hS : MeasurableSet {A : Fin n → Fin m → ℝ | B < f n A} := measurableSet_lt measurable_const (hf n)
+    rw [show {Ws | B < f n (GenX.ansR mat tr X m Ws)} = GenX.ansR mat tr X m ⁻¹' {A | B < f n A} from rfl,
+      show {E | B < f n (GenX.ansS mat tr X m E)} = GenX.ansS mat tr X m ⁻¹' {A | B < f n A} from rfl,
+      ← Measure.map_apply (GenX.measurable_ansR mat tr X hX m) hS,
+      ← Measure.map_apply (GenX.measurable_ansS mat tr X hX m) hS, hlaw n]
+  simp only [Tight, key]
 
 /-- Exact resampling transports tightness of a measurable functional of the G-vars. -/
 lemma tight_gvarsT_iff {m : ℕ} {f : ∀ n, (Fin n → Fin m → ℝ) → ℝ} (hf : ∀ n, Measurable (f n)) :
     Tight (fun n => matsLaw M n) (fun n Ws => f n (GenX.gvarsT mat tr X n m Ws)) ↔
       Tight (fun n => Limits.weightLaw n m) (fun n E => f n (GenX.resGen mat tr X m E)) := by
-  have key : ∀ n (B : ℝ), matsLaw M n {Ws | B < f n (GenX.gvarsT mat tr X n m Ws)}
-      = Limits.weightLaw n m {E | B < f n (GenX.resGen mat tr X m E)} := by
-    intro n B
-    have hS : MeasurableSet {G : Fin n → Fin m → ℝ | B < f n G} := measurableSet_lt measurable_const (hf n)
-    rw [show {Ws | B < f n (GenX.gvarsT mat tr X n m Ws)} = GenX.gvarsT mat tr X n m ⁻¹' {G | B < f n G} from rfl,
-      show {E | B < f n (GenX.resGen mat tr X m E)} = GenX.resGen mat tr X m ⁻¹' {G | B < f n G} from rfl,
-      ← Measure.map_apply (measurable_gvarsT_X mat tr hX m) hS,
-      ← Measure.map_apply (GenX.measurable_resGen mat tr X hX m) hS, GenX.resampleGen_law mat tr X hX m]
-  simp only [Tight, key]
+  simp only [fun n Ws => (GenX.gvarsT_eq_Fprog mat tr X (n := n) Ws m).1]
+  exact tight_ansR_iff mat tr hX fun n => (hf n).comp (GenX.measurable_Fprog mat tr X hX m)
 
 end Transport
 
