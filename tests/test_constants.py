@@ -17,6 +17,9 @@ from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.model_zoo.models import deep_transformer
 
 
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+
 def test_attention_math_is_owned_by_its_primitives():
     from tensor_engine import torch_ops
 

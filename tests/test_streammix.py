@@ -30,9 +30,20 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.cached import copied
+
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 L = Mono.of(depth=1)
 W = Mono.of(width=1)
+
+
+@copied
+def conformance_derivation(optimizer, assumptions=Assumptions(), init_independent_of=(), random_biases=False, eps=0.0,
+                           scale=None):
+    """`derive_for` of `conformance_graph` with these arguments, a fresh copy per call."""
+    return derive_for(conformance_graph(scale=scale, random_biases=random_biases, eps=eps), optimizer, assumptions,
+                      init_independent_of)
 
 
 # ----- (a) rules -----------------------------------------------------------------------------------------------
@@ -136,24 +147,24 @@ def _assert_sinkhorn_reads_unknown(d):
 
 def test_hyper_residual_derived_multiplier_and_depth_rules():
     for opt in (ADAM, MUON):
-        d = derive_for(conformance_graph(), opt)
+        d = conformance_derivation(opt)
         _assert_sinkhorn_reads_unknown(d)
         assert d.factors["res"] == Mono.of(depth=-1)
         assert d.params["W_res"].sigma == Mono.of(width=-1)
         assert d.params["W_res"].mu == Mono.of(width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")
         assert d.params["W_post"].mu == Mono.of(width=-1)
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    d = conformance_derivation(ADAM, init_independent_of=("depth",))
     _assert_sinkhorn_reads_unknown(d)
     assert d.params["W_res"].sigma == Mono.of(width=-1)
 
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
-    graphs = [conformance_graph(), conformance_graph()]
-    block = roles.blocks(graphs[1])["stream"]
-    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    graph = conformance_graph()
+    block = roles.blocks(graph)["stream"]
+    graph.tie_depth(*{op.param.name for op in block.ops if op.param is not None})
+    untied, tied = conformance_derivation(ADAM), derive_for(graph, ADAM)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("res",)
 
@@ -178,7 +189,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
 
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():
-    d = derive_for(conformance_graph(scale=Mono()), ADAM)
+    d = conformance_derivation(ADAM, scale=Mono())
     _assert_sinkhorn_reads_unknown(d)
     assert (d.params["W_down"].sigma, d.params["W_down"].mu) == (
         Mono.of(depth=-1, width="-1/2"), Mono.of(depth=-1, width=-1))
@@ -191,7 +202,7 @@ def test_mixing_change_acts_on_the_deviation():
     assert of(g.tensors["copies"].producer).copy_axes(g.tensors["copies"].producer) == (0,)
     (flow,) = copies.flows(g)
     assert flow.axis == "n" and "copies" in flow.exact and {"stream", "res"} <= flow.derived - flow.exact
-    d = derive_for(g, ADAM)
+    d = conformance_derivation(ADAM)
     assert d.deviation[("res", "n")] == Mono.of(depth=-1)
 
 
@@ -318,8 +329,7 @@ def test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient(random
     growth contracts it to the copies' centered part, which sets the logits' gradient and so Adam's epsilon. Exact
     column sums (eps = 0) are unchanged by a declaration; a declaration the graph cannot use is refused."""
     def scales(eps, decay):
-        d = derive_for(conformance_graph(random_biases=random_biases, eps=eps), ADAM,
-                       Assumptions(sinkhorn_defect_decay=decay))
+        d = conformance_derivation(ADAM, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases, eps=eps)
         r = parameterize(d, ADAM)
         return {name: (str(d.params[name].grad_out), str(r[name].eps)) for name in ("W_res", "S_res")}
 
@@ -377,7 +387,7 @@ def test_finite_sinkhorn_obeys_schur_bound(iters):
 
 
 def test_hyper_residual_reports_the_executed_mixing():
-    exact = derive_for(conformance_graph(eps=0.0), ADAM)
+    exact = conformance_derivation(ADAM)
     assert "finite Sinkhorn mixing" in {s.name for s in exact.stated}
     positive = conformance_graph(eps=1e-6)
     derived = derive_for(positive, ADAM)
@@ -577,9 +587,8 @@ def test_expand_executes_copies_and_repeats():
 
 
 def test_conformance_graph_executes():
-    g = conformance_graph()
-    d = derive_for(g, ADAM)
-    model = GraphModel(g, d, parameterize(d, ADAM),
+    d = conformance_derivation(ADAM)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM),
                        Shape({"vocab": 64, "d": 32, "n": 4, "d_ff": 64},
                              {"width": 1, "depth": 1}, {"stream": 3}))
     (logits,), rec = model(torch.randint(0, 64, (2, 6)), record=True)
@@ -667,6 +676,28 @@ def traced_mhc():
                  axes={"width": (32, 64), "depth": (1, 2)})
 
 
+@copied
+def mhc_derivation(optimizer):
+    """`derive_for` of the traced mHC graph, a fresh copy per call."""
+    return derive_for(traced_mhc().graph, optimizer)
+
+
+def _observed(d):
+    return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors))
+
+
+def test_the_shared_derivations_equal_fresh_ones_and_follow_every_argument():
+    assert _observed(conformance_derivation(ADAM)) == _observed(derive_for(conformance_graph(), ADAM))
+    assert _observed(mhc_derivation(ADAM)) == _observed(derive_for(traced_mhc().graph, ADAM))
+    base = _observed(conformance_derivation(ADAM))
+    unit = Assumptions(sinkhorn_defect_decay=Mono())
+    for other in (conformance_derivation(MUON), conformance_derivation(ADAM, scale=Mono()),
+                  conformance_derivation(ADAM, unit, eps=1e-6),
+                  conformance_derivation(ADAM, unit, random_biases=True, eps=1e-6)):
+        assert _observed(other) != base
+    assert _observed(mhc_derivation(MUON)) != _observed(mhc_derivation(ADAM))
+
+
 def test_mhc_model_runs():
     model = MHC(32, depth=2)
     assert model(torch.randint(0, 64, (2, 8))).shape == (2, 8, 64)
@@ -690,12 +721,12 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
     (block,) = roles.blocks(t.graph).values()
     assert block.residuals == 2
     assert t.engine_name("h.5.hc_mlp.fn.weight") == "h.0.hc_mlp.fn.weight"
-    assert derive_for(t.graph, ADAM).issues == []
+    assert mhc_derivation(ADAM).issues == []
 
 
 def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
     traced = traced_mhc()
-    derivation = derive_for(traced.graph, ADAM)
+    derivation = mhc_derivation(ADAM)
     model = MHC(64, depth=4)
     generated = generate(traced, model, parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
                          numeric_scales=derivation.numeric_scales).load()
@@ -709,7 +740,7 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
 
 def test_codegen_rejects_incomplete_sinkhorn_constants():
     traced = traced_mhc()
-    derivation = derive_for(traced.graph, ADAM)
+    derivation = mhc_derivation(ADAM)
     with pytest.raises(ValueError, match="complete derived numeric constants"):
         generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
                  numeric_scales={})
@@ -717,8 +748,7 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_mhc_derives_without_issues_and_leaves_its_mixing_reads_unknown(opt):
-    t = traced_mhc()
-    d = derive_for(t.graph, opt)
+    d = mhc_derivation(opt)
     _assert_sinkhorn_reads_unknown(d)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731

@@ -85,7 +85,8 @@ def test_the_representative_optimizers_cover_every_exported_optimizers_rule_bran
         except DerivationError:
             raised.append(name)
     assert raised == ["DUAL"]                  # `DerivationError` on these graphs: no rule branches to represent
-    representatives = [branch_sets(optimizer) for optimizer in OPTIMIZERS]
+    by_optimizer = {id(exported[name]): branches for name, branches in reached.items()}
+    representatives = [by_optimizer[id(optimizer)] for optimizer in OPTIMIZERS]
     assert len(set(representatives)) == len(OPTIMIZERS)
     assert [name for name, branches in reached.items() if branches not in representatives] == []
 

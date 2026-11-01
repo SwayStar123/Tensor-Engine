@@ -24,6 +24,9 @@ from tensor_engine.walk import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.patching import patch_claim
 
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+
 F = Fraction
 n = Mono.of(width=1)
 

@@ -26,6 +26,9 @@ from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.validate import conformance, expected_quantities, measured
 
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+
 DT = torch.float64
 n = lambda p: Mono.of(width=p)  # noqa: E731
 
