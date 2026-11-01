@@ -52,6 +52,7 @@ every line as predicted).
 | #75 | 57 | astra (ultra) long training, round 2: sound but weak (horizon divergence definitional; balanced / constant-feature results width-independent or tautological; counterexample only in absolute error) | review done: not mergeable as is; round 3 sent (`results/astra_prompts/57_round3.md`): explicit H(n) bound + horizon-independent stability on the Gaussian net |
 | #76 | 55 | astra (ultra) TP CLT: first-layer joint CLT, homogeneous-MLP energy CLT, moment-free readout CLT, two-layer MLP readout; refutes a "finite-particle Gaussian" claim (draft, base `cl-rates`) | statement review running (engine-impact of the refuted claim first) |
 | #77 | 54 | astra (ultra) block depth 2: first-step blockwise output gap → 0 at α = ½ and α = 1 (linear, Gaussian, engine lrs); claimed counterexample to α = 1 every-layer non-laziness (draft, base `cl-depth-limit`) | statement review running |
+| #78 | 56 | astra (ultra) VarDim: Master Theorem for commensurate dimensions (m·size(c)), NETSOR⊤+ and universality versions, square as a special case; engine instances d → 4d MLP, stacked heads, rectangular reuse (draft, base `cl-tp-universal`) | statement review running |
 
 Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
