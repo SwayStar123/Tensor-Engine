@@ -1346,10 +1346,11 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
 - **Proved in Lean:** `VardimReal.netsor_master_vardim_real_lipschitz` (claim `cdc_master_real_ratios`): for an engine
   program (`VardimReal.execute`, no external inputs) whose first T inputs ignore the moments, with σφ(0,·) and ψ
   ℓ¹-Lipschitz, every width sequence with `n_c(m)/m → ρ_c > 0` has its class average of ψ converge in probability to
-  one F, the limit of the commensurate limits at chosen rational profiles `s_j/D_j ∈ (ρ, ρ + 1/(j+2))`. `VardimReal.Bridge`
-  proves `execute` at widths `m·s(c)` is `Blocks.bvars` (`execute_eq_natView`, `classRows_eq_history`; channel bound
-  `max_c s(c)`), so `netsor_master_vardim_commensurate` discharges `rational_profiles_cvp_cauchy`'s `hcv`.
-- **Open:** F = E ψ(Z_ρ) (source §3.6); pseudo-Lipschitz φ and tests at real ratios; moment-dependent inputs.
+  E ψ(Z_ρ) (`Spec.realLimit`, the real-ratio recursion of `RealRecursion`: hat covariance t_B E[XX'], correction
+  γ_B⁻¹C⁺b). Route: `real_ratio_limit_exists` (limit of the commensurate limits at rational profiles, via
+  `VardimReal.Bridge`); `RealBridge` (each commensurate limit is the recursion at its profile s_j/D_j, no rank
+  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, via p3b (5.1), (5.10), (5.11)).
+- **Open:** pseudo-Lipschitz φ and tests at real ratios; moment-dependent inputs.
   Energy test x² not covered (ψ must be ℓ¹-Lipschitz).
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios

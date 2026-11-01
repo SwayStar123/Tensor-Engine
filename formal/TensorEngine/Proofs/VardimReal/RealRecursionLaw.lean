@@ -3,6 +3,7 @@
    ratios of ρ matter. -/
 import TensorEngine.Proofs.VardimReal.RealRecursion
 import TensorEngine.Proofs.VardimReal.Propagate
+import TensorEngine.Proofs.VardimReal.RealRowLip
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped MatrixOrder RealInnerProductSpace Matrix
@@ -103,106 +104,6 @@ lemma integral_trunc {k k' : ℕ} (hk : k ≤ k') {A : Matrix (Fin k') (Fin k') 
       (integral_map (trunc hk).continuous.aemeasurable (hmap ▸ hm)).symm
     _ = _ := by rw [hmap]
 
-/-- The input map of instruction i is Lipschitz with constant L in the ℓ¹ norm. -/
-def Spec.Lip (i : ℕ) (L : ℝ) : Prop :=
-  ∀ u v : Fin i → ℝ, |S.σ i * S.φ i 0 u - S.σ i * S.φ i 0 v| ≤ L * ∑ j, |u j - v j|
-
-private lemma rowInput_diff {k i : ℕ} {L : ℝ} (hi : i ≤ k) (hL : 0 ≤ L) (hlip : S.Lip i L)
-    (z z' : Fin k → ℝ) {B : ℝ} (hB : 0 ≤ B) (hz : ∀ t, |z t - z' t| ≤ B) :
-    |S.rowInput z i - S.rowInput z' i| ≤ L * (i * B) := by
-  unfold Spec.rowInput
-  refine (hlip _ _).trans (mul_le_mul_of_nonneg_left ?_ hL)
-  calc ∑ j : Fin i, |_| ≤ ∑ _j : Fin i, B := Finset.sum_le_sum fun t _ => ?_
-    _ = i * B := by simp
-  have ht : t.val < k := lt_of_lt_of_le t.isLt hi
-  simp only [ht, dite_true]
-  split_ifs
-  · exact hz _
-  · simpa using hB
-
-lemma row_lip (a : ℕ → ℕ → ℝ) {L : ℝ} (hL : 0 ≤ L) (k : ℕ) (hlip : ∀ i < k, S.Lip i L) :
-    ∃ C, 0 ≤ C ∧ ∀ h h' : ℕ → ℝ, ∀ t : Fin k,
-      |S.row a h k t - S.row a h' k t| ≤ C * ∑ j ∈ range k, |h j - h' j| := by
-  induction k with
-  | zero => exact ⟨0, le_rfl, fun h h' t => t.elim0⟩
-  | succ k ih =>
-    obtain ⟨C, hC, hrow⟩ := ih fun i hi => hlip i (by omega)
-    set A := ∑ i : Fin k, |a k i| with hA
-    have hA0 : 0 ≤ A := Finset.sum_nonneg fun i _ => abs_nonneg _
-    have hX : 0 ≤ A * L * k * C := by positivity
-    refine ⟨C + 1 + A * L * k * C, by positivity, fun h h' t => ?_⟩
-    have hS : 0 ≤ ∑ j ∈ range k, |h j - h' j| := Finset.sum_nonneg fun j _ => abs_nonneg _
-    have hd : 0 ≤ |h k - h' k| := abs_nonneg _
-    rw [Finset.sum_range_succ]
-    refine Fin.lastCases ?_ (fun t => ?_) t
-    · simp only [Spec.row, Fin.snoc_last]
-      have hterm : ∀ i : Fin k, |a k i * S.rowInput (S.row a h k) i - a k i * S.rowInput (S.row a h' k) i| ≤
-          |a k i| * (L * (k * (C * ∑ j ∈ range k, |h j - h' j|))) := fun i => by
-        rw [← mul_sub, abs_mul]
-        refine mul_le_mul_of_nonneg_left ?_ (abs_nonneg _)
-        have := rowInput_diff S (i := i) (k := k) i.isLt.le hL (hlip i (by omega)) (S.row a h k)
-          (S.row a h' k) (B := C * ∑ j ∈ range k, |h j - h' j|) (by positivity) (hrow h h')
-        refine this.trans (mul_le_mul_of_nonneg_left ?_ hL)
-        exact mul_le_mul_of_nonneg_right (by exact_mod_cast i.isLt.le) (by positivity)
-      calc _ = |(h k - h' k) + ∑ i : Fin k, (a k i * S.rowInput (S.row a h k) i -
-              a k i * S.rowInput (S.row a h' k) i)| := by
-            rw [Finset.sum_sub_distrib]
-            ring_nf
-        _ ≤ |h k - h' k| + ∑ i : Fin k, |a k i * S.rowInput (S.row a h k) i -
-              a k i * S.rowInput (S.row a h' k) i| :=
-            (abs_add_le _ _).trans (add_le_add le_rfl (Finset.abs_sum_le_sum_abs _ _))
-        _ ≤ |h k - h' k| + ∑ i : Fin k, |a k i| * (L * (k * (C * ∑ j ∈ range k, |h j - h' j|))) :=
-            add_le_add le_rfl (Finset.sum_le_sum fun i _ => hterm i)
-        _ = |h k - h' k| + A * (L * (k * (C * ∑ j ∈ range k, |h j - h' j|))) := by
-            rw [← Finset.sum_mul]
-        _ ≤ _ := by nlinarith [mul_nonneg hC hS, mul_nonneg hC hd, mul_nonneg hX hd, mul_nonneg hX hS]
-    · simp only [Spec.row, Fin.snoc_castSucc]
-      refine (hrow h h' t).trans ?_
-      nlinarith [mul_nonneg hC hS, mul_nonneg hC hd, mul_nonneg hX hd, mul_nonneg hX hS]
-
-lemma rowInput_row_lip (a : ℕ → ℕ → ℝ) {L : ℝ} (hL : 0 ≤ L) (i : ℕ) (hlip : ∀ i' ≤ i, S.Lip i' L) :
-    ∃ C, 0 ≤ C ∧ ∀ h h' : ℕ → ℝ, |S.rowInput (S.row a h i) i - S.rowInput (S.row a h' i) i| ≤
-      C * ∑ j ∈ range i, |h j - h' j| := by
-  obtain ⟨C, hC, hrow⟩ := row_lip S a hL i fun i' hi' => hlip i' hi'.le
-  refine ⟨L * (i * C), by positivity, fun h h' => ?_⟩
-  have hS : 0 ≤ ∑ j ∈ range i, |h j - h' j| := Finset.sum_nonneg fun j _ => abs_nonneg _
-  calc _ ≤ L * (i * (C * ∑ j ∈ range i, |h j - h' j|)) :=
-        rowInput_diff S le_rfl hL (hlip i le_rfl) _ _ (by positivity) (hrow h h')
-    _ = _ := by ring
-
-/-- The input X_i of instruction i, as a function of the first k ≥ i hats, is continuous and in L² of any Gaussian. -/
-lemma memLp_input (a : ℕ → ℕ → ℝ) {L : ℝ} (hL : 0 ≤ L) {i k : ℕ} (hik : i ≤ k)
-    (hlip : ∀ i' ≤ i, S.Lip i' L) (μ : Measure (EuclideanSpace ℝ (Fin k))) [IsGaussian μ] :
-    Continuous (fun h : EuclideanSpace ℝ (Fin k) => S.rowInput (S.row a (padHats h) i) i) ∧
-      MemLp (fun h : EuclideanSpace ℝ (Fin k) => S.rowInput (S.row a (padHats h) i) i) 2 μ := by
-  obtain ⟨C, hC, hX⟩ := rowInput_row_lip S a hL i hlip
-  set F : EuclideanSpace ℝ (Fin k) → ℝ := fun h => S.rowInput (S.row a (padHats h) i) i with hF
-  have hdist : ∀ h h' : EuclideanSpace ℝ (Fin k), dist (F h) (F h') ≤ (C * i) * dist h h' := by
-    intro h h'
-    rw [Real.dist_eq]
-    refine (hX _ _).trans ?_
-    have : ∑ j ∈ range i, |padHats h j - padHats h' j| ≤ ∑ _j ∈ range i, dist h h' := by
-      refine Finset.sum_le_sum fun j hj => ?_
-      have hj' : j < k := lt_of_lt_of_le (Finset.mem_range.1 hj) hik
-      simp only [padHats, hj', dite_true]
-      rw [← Real.norm_eq_abs, ← PiLp.sub_apply, dist_eq_norm]
-      exact PiLp.norm_apply_le _ _
-    calc _ ≤ C * ∑ _j ∈ range i, dist h h' := mul_le_mul_of_nonneg_left this hC
-      _ = _ := by simp [mul_assoc]
-  have hlipF : LipschitzWith (Real.toNNReal (C * i)) F := by
-    refine LipschitzWith.of_dist_le_mul fun h h' => ?_
-    rw [Real.coe_toNNReal _ (by positivity)]
-    exact hdist h h'
-  have hg : LipschitzWith (Real.toNNReal (C * i)) fun h => F h - F 0 := by
-    refine LipschitzWith.of_dist_le_mul fun h h' => ?_
-    rw [Real.coe_toNNReal _ (by positivity), Real.dist_eq, sub_sub_sub_cancel_right, ← Real.dist_eq]
-    exact hdist h h'
-  refine ⟨hlipF.continuous, ?_⟩
-  have h2 := (hg.comp_memLp (by simp) (IsGaussian.memLp_two_id (μ := μ))).add
-    (memLp_const (p := 2) (μ := μ) (F 0))
-  refine h2.ae_eq (.of_forall fun h => ?_)
-  simp
-
 /-- A Gram-type matrix, constant weights on blocks of equal key, is positive semidefinite. -/
 private lemma posSemidef_gram {n : ℕ} {Ω κ : Type} [MeasurableSpace Ω] {μ : Measure Ω} [DecidableEq κ] [Fintype κ]
     (key : Fin n → κ) (w : κ → ℝ) (hw : ∀ q, 0 ≤ w q) (Y : Fin n → Ω → ℝ)
@@ -289,12 +190,13 @@ theorem Spec.stage_posSemidef {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (
       exact i.elim0
     | succ k =>
       have hkT : k < T := hk
-      have hlip : ∀ i' ≤ k, S.Lip i' L := fun i' hi' => P.lipschitz i' (by omega)
       set μ := multivariateGaussian 0 ((S.stage ρ k).hatCov k) with hμ
       set X : ℕ → EuclideanSpace ℝ (Fin k) → ℝ := fun i h =>
         S.rowInput (S.row (S.stage ρ (k + 1)).coef (padHats h) i) i with hX
-      have hmem : ∀ i ≤ k, Continuous (X i) ∧ MemLp (X i) 2 μ := fun i hi =>
-        memLp_input S _ P.L_nonneg hi (fun i' hi' => hlip i' (hi'.trans hi)) μ
+      have hmem : ∀ i ≤ k, Continuous (X i) ∧ MemLp (X i) 2 μ := fun i hi => by
+        obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_rowInput P (S.stage ρ (k + 1)).coef (k := i) (i := i)
+          (by omega) le_rfl (by omega)
+        exact ⟨hX.continuous hK k, hX.memLp_gaussian hK μ⟩
       have hmarg : ∀ i j m, i ≤ m → j ≤ m → m ≤ k →
           (S.stage ρ m).expect m (fun h => S.rowInput (S.row (S.stage ρ (k + 1)).coef h i) i *
             S.rowInput (S.row (S.stage ρ (k + 1)).coef h j) j) = ∫ h, X i h * X j h ∂μ := by
@@ -311,9 +213,10 @@ theorem Spec.stage_posSemidef {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (
               (fun i' hi' => hh i' (by omega))]
           rw [hrow i hi, hrow j hj]
         · have hc : ∀ i ≤ m, Continuous fun h : EuclideanSpace ℝ (Fin m) =>
-              S.rowInput (S.row (S.stage ρ (k + 1)).coef (padHats h) i) i := fun i hi =>
-            (memLp_input S _ P.L_nonneg hi (fun i' hi' => hlip i' (by omega))
-              (multivariateGaussian 0 ((S.stage ρ m).hatCov m))).1
+              S.rowInput (S.row (S.stage ρ (k + 1)).coef (padHats h) i) i := fun i hi => by
+            obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_rowInput P (S.stage ρ (k + 1)).coef (k := i)
+              (i := i) (by omega) le_rfl (by omega)
+            exact hX.continuous hK m
           exact ((hc i hi).mul (hc j hj)).aestronglyMeasurable
       have hentry : (S.stage ρ (k + 1)).hatCov (k + 1) = Matrix.of fun i j : Fin (k + 1) =>
           if (S.mat i, S.tr i) = (S.mat j, S.tr j) then

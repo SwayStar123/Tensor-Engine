@@ -94,5 +94,17 @@ namespace TensorEngine
 #print axioms VardimReal.rationalProfile_cvp
 #print axioms VardimReal.rational_profiles_cvp_cauchy
 #print axioms VardimReal.tanh_real_ratio_instance
+#print axioms VardimReal.real_ratio_limit_exists
+#print axioms VardimReal.Spec.profileLimit_eq_realLimit
+#print axioms VardimReal.integral_canonicalClassRow_eq_realLimit
+#print axioms VardimReal.Spec.realLimit_continuousAt
+#print axioms VardimReal.Spec.realLimit_smul
+#print axioms VardimReal.Spec.stage_posSemidef
+#print axioms VardimReal.Spec.coef_normal
+#print axioms VardimReal.Identify.gaussian_covariance_solution
+#print axioms VardimReal.Identify.normalEquations_L2
+#print axioms VardimReal.Identify.psd_sqrt_coupling
+#print axioms VardimReal.Identify.singular_gaussian_witness
+#print axioms VardimReal.Identify.rank_change_witness
 
 end TensorEngine

@@ -6,7 +6,7 @@ import TensorEngine.Proofs.Blocks.CDCWitness
 import TensorEngine.Proofs.Blocks.CDCRecursionWitness
 import TensorEngine.Proofs.Blocks.CDCNonlinearWitness
 import TensorEngine.Proofs.Blocks.CDCBackpropStacked
-import TensorEngine.Proofs.VardimReal.Master
+import TensorEngine.Proofs.VardimReal.Identified
 import TensorEngine.Proofs.Blocks.CDCFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
 open MeasureTheory
@@ -228,15 +228,14 @@ def cdc_silu_universality_witness_identity : Prop :=
       (fun m x => (∑ q : Fin (m * (Blocks.CDC.siluExpansion d hd).size false), x q 1) /
         (m * (Blocks.CDC.siluExpansion d hd).size false : ℕ)) ((d : ℝ) / 2))
 
-/-- For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability to the same F: the limit of the commensurate limits (netsor_master_vardim_commensurate) at chosen rational profiles s_j/D_j in (rho, rho+1/(j+2)). NOT covered: F = E psi(Z_rho) (source section 3.6), pseudo-Lipschitz maps or tests, moment-dependent inputs.
-    Used by: Existence and width-sequence independence of the real-ratio VarDim limit for Lipschitz moment-free programs and Lipschitz tests; the value tp/gaussian.py GaussianMatrix computes at real rho (E psi(Z_rho)) is not certified. No rule consumes this claim.. -/
+/-- For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability to E psi(Z_rho) (VardimReal.Spec.realLimit): the real-ratio Z_VarDim recursion in which instruction k is a MatMul with hat covariance t_B E[X X'] within its oriented matrix class (t_B = rho_in / rho_source) and correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in). NOT covered: pseudo-Lipschitz maps or tests (e.g. the energy test x^2), moment-dependent inputs.
+    Used by: The value tp/gaussian.py GaussianMatrix (rho = n_out / n_in, so t_B and gamma_B) computes for the VarDim limit at non-commensurate shapes; tests/test_claims_vardim_real.py compares it with this claim's recursion. No rule consumes this claim.. -/
 def cdc_master_real_ratios_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
     ∀ {T : ℕ} {L Lψ : ℝ} (P : VardimReal.LipschitzProgram S T L), 0 ≤ Lψ →
     ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), (∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) →
-    ∃ F, Tendsto (S.profileLimit P ρ c ψ) atTop (𝓝 F) ∧
-      ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
-        Programs.CvP (fun m => VardimReal.law S (n m))
-          (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) F
+    ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+      Programs.CvP (fun m => VardimReal.law S (n m))
+        (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
 
 end TensorEngine

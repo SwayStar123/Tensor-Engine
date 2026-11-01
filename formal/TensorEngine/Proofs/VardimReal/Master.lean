@@ -2,8 +2,7 @@
 
    The large programs at the chosen rational profiles are CDC block programs (`Bridge`), so
    `netsor_master_vardim_commensurate` supplies the convergence that `rational_profiles_cvp_cauchy` assumes. The
-   real-ratio limit is the limit of those commensurate limits; its identification with E ψ(Z_ρ) (source §3.6) is not
-   proved here. -/
+   real-ratio limit is the limit of those commensurate limits; `Identified` identifies it with E ψ(Z_ρ). -/
 import TensorEngine.Proofs.VardimReal.Bridge
 import TensorEngine.Proofs.VardimReal.Coupled
 import TensorEngine.Proofs.Blocks.CDCMaster
@@ -127,11 +126,11 @@ theorem rationalProfile_cvp [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
   simp only [hrow] at hdense
   exact cvp_reindex hdense (rationalApproximant_spec ρ hρ (profileGap_pos j)).2.2.2.1
 
-/-- **Variable-dimension master theorem at real ratios (Lipschitz).** For a program whose first T inputs ignore the
-    moments with σ_k φ_k(0, ·) ℓ¹-Lipschitz, an ℓ¹-Lipschitz test ψ and widths n_c(m) / m → ρ_c > 0, the class
-    average of ψ over the executed histories converges in probability to the limit F of the commensurate limits at
-    the chosen rational profiles of ρ, for every width sequence with these ratios. -/
-theorem netsor_master_vardim_real_lipschitz [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
+/-- For a program whose first T inputs ignore the moments with σ_k φ_k(0, ·) ℓ¹-Lipschitz, an ℓ¹-Lipschitz test ψ
+    and widths n_c(m) / m → ρ_c > 0, the class average of ψ converges in probability to the limit F of the
+    commensurate limits at the chosen rational profiles of ρ, for every width sequence with these ratios
+    (`Identified` shows F = E ψ(Z_ρ)). -/
+theorem real_ratio_limit_exists [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L) (hLψ : 0 ≤ Lψ) (c : C) (ψ : (Fin T → ℝ) → ℝ)
     (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) :
     ∃ F, Tendsto (S.profileLimit P ρ c ψ) atTop (𝓝 F) ∧
@@ -151,17 +150,5 @@ theorem tanh_lipschitzProgram : LipschitzProgram tanhSpec 2 1 :=
 
 /-- The irrational class ratios ρ_false = √2, ρ_true = 1. -/
 def tanhRatio (c : Bool) : ℝ := if c then 1 else Real.sqrt 2
-
-/-- A nondegenerate instance: the transposed output averaged by ψ = Σu at ratios (√2, 1). -/
-theorem tanh_real_ratio_instance :
-    ∃ F, Tendsto (tanhSpec.profileLimit tanh_lipschitzProgram tanhRatio false fun u => ∑ j, u j) atTop (𝓝 F) ∧
-      ∀ n : ℕ → Bool → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (tanhRatio c))) →
-        CvP (fun m => law tanhSpec (n m))
-          (fun m W => empiricalAverage tanhSpec (n m) (execute tanhSpec (n m) W 2) false fun u => ∑ j, u j) F := by
-  refine netsor_master_vardim_real_lipschitz tanhSpec tanhRatio (fun c => ?_) tanh_lipschitzProgram zero_le_one
-    false _ fun u v => ?_
-  · cases c <;> simp [tanhRatio]
-  · rw [one_mul, ← Finset.sum_sub_distrib]
-    exact Finset.abs_sum_le_sum_abs _ _
 
 end TensorEngine.VardimReal

@@ -2,7 +2,7 @@
    covariance is continuous, and rows converge in L² under any L²-convergent coupling of the hats. At a MatMul the
    Moore–Penrose coefficient is bounded through the Gaussian covariance lemma (5.1) and the dot term converges by the
    normal-equation estimate (5.10), through rank changes; the square-root coupling (5.11) feeds the covariance step. -/
-import TensorEngine.Proofs.VardimReal.RealRecursionLaw
+import TensorEngine.Proofs.VardimReal.RealRecursionStep
 import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 import Mathlib.Algebra.Order.Chebyshev
 
@@ -14,84 +14,6 @@ noncomputable section
 namespace TensorEngine.VardimReal
 
 variable {C : Type} [DecidableEq C] (S : Spec C)
-
-/-! ### The rows are ℓ¹-Lipschitz in the hats -/
-
-omit [DecidableEq C] in
-variable {S} in
-theorem LipschitzProgram.mono {T T' : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (h : T' ≤ T) :
-    LipschitzProgram S T' L :=
-  ⟨P.L_nonneg, fun k hk => P.momentFree k (hk.trans_le h), fun k hk => P.lipschitz k (hk.trans_le h)⟩
-
-private theorem sum_fin_le_of_le {i k : ℕ} (hik : i ≤ k) (g : ℕ → ℝ) (hg : ∀ n, 0 ≤ g n) :
-    ∑ t : Fin i, g t ≤ ∑ t : Fin k, g t := by
-  rw [Fin.sum_univ_eq_sum_range g, Fin.sum_univ_eq_sum_range g]
-  exact sum_le_sum_of_subset_of_nonneg (range_subset_range.mpr hik) fun n _ _ => hg n
-
-theorem Spec.rowInput_lipschitz {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) {i k : ℕ} (hi : i < T)
-    (hik : i ≤ k) (z z' : Fin k → ℝ) :
-    |S.rowInput z i - S.rowInput z' i| ≤ L * ∑ t : Fin k, |z t - z' t| := by
-  let g : ℕ → ℝ := fun n => if h : n < k then |z ⟨n, h⟩ - z' ⟨n, h⟩| else 0
-  have hg : ∀ n, 0 ≤ g n := fun n => by
-    simp only [g]
-    split_ifs <;> positivity
-  refine (P.lipschitz i hi _ _).trans (mul_le_mul_of_nonneg_left ?_ P.L_nonneg)
-  calc
-    _ ≤ ∑ t : Fin i, g t := sum_le_sum fun t _ => by
-      have ht : (t : ℕ) < k := t.isLt.trans_le hik
-      simp only [g, ht, dite_true]
-      split_ifs <;> simp
-    _ ≤ ∑ t : Fin k, g t := sum_fin_le_of_le hik g hg
-    _ = _ := by simp [g]
-
-/-- The ℓ¹ Lipschitz constant of the first k rows when every used coefficient is at most M. -/
-def rowLip (L M : ℝ) : ℕ → ℝ
-  | 0 => 0
-  | k + 1 => rowLip L M k * (1 + k * M * L) + 1
-
-theorem rowLip_nonneg {L M : ℝ} (hL : 0 ≤ L) (hM : 0 ≤ M) (k : ℕ) : 0 ≤ rowLip L M k := by
-  induction k with
-  | zero => exact le_rfl
-  | succ k ih =>
-    simp only [rowLip]
-    positivity
-
-theorem continuous_rowLip (L : ℝ) (k : ℕ) : Continuous fun M => rowLip L M k := by
-  induction k with
-  | zero => exact continuous_const
-  | succ k ih =>
-    simp only [rowLip]
-    fun_prop
-
-theorem Spec.row_lipschitz {T : ℕ} {L M : ℝ} (P : LipschitzProgram S T L) (hM0 : 0 ≤ M)
-    {a : ℕ → ℕ → ℝ} {k : ℕ} (hk : k ≤ T) (hM : ∀ i < k, ∀ l < i, |a i l| ≤ M) (h h' : ℕ → ℝ) :
-    ∑ t : Fin k, |S.row a h k t - S.row a h' k t| ≤ rowLip L M k * ∑ t : Fin k, |h t - h' t| := by
-  induction k with
-  | zero => simp [rowLip]
-  | succ k ih =>
-    have ih := ih (by omega) fun i hi => hM i (by omega)
-    have hL := P.L_nonneg
-    have hΛ := rowLip_nonneg hL hM0 k
-    set D := ∑ t : Fin k, |S.row a h k t - S.row a h' k t|
-    set Dh := ∑ t : Fin k, |h t - h' t|
-    have hX : ∀ i : Fin k, |a k i * S.rowInput (S.row a h k) i - a k i * S.rowInput (S.row a h' k) i| ≤
-        M * (L * D) := fun i => by
-      rw [← mul_sub, abs_mul]
-      exact mul_le_mul (hM k (by omega) i i.isLt)
-        (S.rowInput_lipschitz P (by omega) i.isLt.le _ _) (abs_nonneg _) hM0
-    have hnew : |(h k + ∑ i : Fin k, a k i * S.rowInput (S.row a h k) i) -
-        (h' k + ∑ i : Fin k, a k i * S.rowInput (S.row a h' k) i)| ≤ |h k - h' k| + k * (M * (L * D)) := by
-      rw [add_sub_add_comm, ← sum_sub_distrib]
-      refine (abs_add_le _ _).trans ((add_le_add_iff_left _).mpr ?_)
-      refine (abs_sum_le_sum_abs _ _).trans ?_
-      simpa using sum_le_sum fun i (_ : i ∈ univ) => hX i
-    simp only [Fin.sum_univ_castSucc, Spec.row, Fin.snoc_castSucc, Fin.snoc_last, Fin.val_castSucc,
-      Fin.val_last]
-    have hD0 : 0 ≤ Dh := sum_nonneg fun _ _ => abs_nonneg _
-    have hkML : 0 ≤ (k : ℝ) * M * L := by positivity
-    have := mul_le_mul_of_nonneg_left ih hkML
-    simp only [rowLip]
-    nlinarith [abs_nonneg (h k - h' k), mul_nonneg hΛ hkML]
 
 /-! ### L² convergence of random variables -/
 
@@ -201,45 +123,6 @@ section Hats
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
 
-/-- F reads only the first n coordinates and is ℓ¹-Lipschitz there with constant K. -/
-def PrefixLip (n : ℕ) (K : ℝ) (F : (ℕ → ℝ) → ℝ) : Prop :=
-  ∀ h h', |F h - F h'| ≤ K * ∑ s : Fin n, |h s - h' s|
-
-theorem prefixLip_coord {i n : ℕ} (hi : i < n) : PrefixLip n 1 fun h => h i := fun h h' => by
-  simpa using single_le_sum (f := fun s : Fin n => |h s - h' s|) (fun _ _ => abs_nonneg _)
-    (mem_univ ⟨i, hi⟩)
-
-theorem PrefixLip.eq_of_agree {n : ℕ} {K : ℝ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixLip n K F) {h h' : ℕ → ℝ}
-    (hh : ∀ i < n, h i = h' i) : F h = F h' := by
-  have h0 : ∑ s : Fin n, |h s - h' s| = 0 := sum_eq_zero fun s _ => by simp [hh s s.isLt]
-  have := hF h h'
-  rw [h0, mul_zero] at this
-  exact sub_eq_zero.mp (abs_nonpos_iff.mp this)
-
-theorem abs_padHats_sub_le {m : ℕ} (v w : EuclideanSpace ℝ (Fin m)) (s : ℕ) :
-    |padHats v s - padHats w s| ≤ ‖v - w‖ := by
-  unfold padHats
-  split_ifs with hs
-  · simpa using PiLp.norm_apply_le (v - w) ⟨s, hs⟩
-  · simp
-
-theorem PrefixLip.lipschitzWith {n : ℕ} {K : ℝ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixLip n K F) (hK : 0 ≤ K)
-    (m : ℕ) : LipschitzWith (K * n).toNNReal fun v : EuclideanSpace ℝ (Fin m) => F (padHats v) := by
-  refine LipschitzWith.of_dist_le_mul fun v w => ?_
-  rw [Real.dist_eq, dist_eq_norm, Real.coe_toNNReal _ (by positivity)]
-  calc
-    _ ≤ K * ∑ s : Fin n, |padHats v s - padHats w s| := hF _ _
-    _ ≤ K * ∑ _s : Fin n, ‖v - w‖ := by
-      gcongr
-      exact abs_padHats_sub_le _ _ _
-    _ = _ := by
-      simp only [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
-      ring
-
-theorem PrefixLip.continuous {n : ℕ} {K : ℝ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixLip n K F) (hK : 0 ≤ K)
-    (m : ℕ) : Continuous fun v : EuclideanSpace ℝ (Fin m) => F (padHats v) :=
-  (hF.lipschitzWith hK m).continuous
-
 /-- H is distributed as a centred Gaussian with covariance V. -/
 structure HatLaw (μ : Measure Ω) {m : ℕ} (V : Matrix (Fin m) (Fin m) ℝ)
     (H : Ω → EuclideanSpace ℝ (Fin m)) : Prop where
@@ -251,22 +134,13 @@ theorem HatLaw.integral_eq {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ} {H : Ω �
     ∫ ω, F (padHats (H ω)) ∂μ = ∫ v, F (padHats v) ∂multivariateGaussian 0 V := by
   rw [← hH.map_eq, integral_map hH.measurable.aemeasurable hF.aestronglyMeasurable]
 
-theorem HatLaw.memLp [IsProbabilityMeasure μ] {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ}
-    {H : Ω → EuclideanSpace ℝ (Fin m)} (hH : HatLaw μ V H) {n : ℕ} {K : ℝ} {F : (ℕ → ℝ) → ℝ}
-    (hF : PrefixLip n K F) (hK : 0 ≤ K) : MemLp (fun ω => F (padHats (H ω))) 2 μ := by
-  have hid : MemLp H 2 μ := by
-    have h : MemLp id 2 (μ.map H) := by
-      rw [hH.map_eq]
-      exact IsGaussian.memLp_two_id
-    exact (memLp_map_measure_iff aestronglyMeasurable_id hH.measurable.aemeasurable).mp h
-  have hg : LipschitzWith (K * n).toNNReal fun v : EuclideanSpace ℝ (Fin m) =>
-      F (padHats v) - F (padHats (0 : EuclideanSpace ℝ (Fin m))) :=
-    LipschitzWith.of_dist_le_mul fun v w => by
-      rw [Real.dist_eq, sub_sub_sub_cancel_right, ← Real.dist_eq]
-      exact (hF.lipschitzWith hK m).dist_le_mul v w
-  convert (hg.comp_memLp (by simp) hid).add (memLp_const (F (padHats (0 : EuclideanSpace ℝ (Fin m))))) using 1
-  funext ω
-  simp
+theorem HatLaw.memLp {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ} {H : Ω → EuclideanSpace ℝ (Fin m)}
+    (hH : HatLaw μ V H) {n : ℕ} {K : ℝ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixLip n K F) (hK : 0 ≤ K) :
+    MemLp (fun ω => F (padHats (H ω))) 2 μ := by
+  have h : MemLp (fun v : EuclideanSpace ℝ (Fin m) => F (padHats v)) 2 (μ.map H) := by
+    rw [hH.map_eq]
+    exact hF.memLp_gaussian hK _
+  exact (memLp_map_measure_iff (hF.continuous hK m).aestronglyMeasurable hH.measurable.aemeasurable).mp h
 
 theorem integral_inner_sq_stdGaussian {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] (q : E) :
@@ -279,138 +153,14 @@ theorem integral_inner_sq_stdGaussian {E : Type*} [NormedAddCommGroup E] [InnerP
 
 end Hats
 
-/-! ### The Moore–Penrose solution -/
-
-section Pinv
-
-open Matrix
-
-variable {k : ℕ}
-
-private theorem cont_spec (G : Matrix (Fin k) (Fin k) ℝ) (f : ℝ → ℝ) : ContinuousOn f (spectrum ℝ G) :=
-  (Matrix.finite_spectrum G).continuousOn f
-
-theorem pinv_sandwich (G : Matrix (Fin k) (Fin k) ℝ) (hG : IsSelfAdjoint G) :
-    G * cfc (·⁻¹ : ℝ → ℝ) G * G = G := by
-  have e1 : cfc (fun x : ℝ => x * x⁻¹ * x) G = G * cfc (·⁻¹ : ℝ → ℝ) G * G := by
-    rw [cfc_mul _ _ G (cont_spec G _) (cont_spec G _), cfc_mul _ _ G (cont_spec G _) (cont_spec G _),
-      cfc_id' ℝ G]
-  rw [← e1]
-  conv_rhs => rw [← cfc_id' ℝ G]
-  refine cfc_congr fun x _ => ?_
-  by_cases hx : x = 0
-  · simp [hx]
-  · field_simp
-
-theorem pinv_mul_transpose (G : Matrix (Fin k) (Fin k) ℝ) (hG : IsSelfAdjoint G) :
-    (cfc (·⁻¹ : ℝ → ℝ) G * G)ᵀ = cfc (·⁻¹ : ℝ → ℝ) G * G := by
-  have hQ : cfc (·⁻¹ : ℝ → ℝ) G * G = cfc (fun x : ℝ => x⁻¹ * x) G := by
-    rw [cfc_mul _ _ G (cont_spec G _) (cont_spec G _), cfc_id' ℝ G]
-  rw [← conjTranspose_eq_transpose_of_trivial, hQ]
-  exact (IsSelfAdjoint.cfc (f := fun x : ℝ => x⁻¹ * x) (a := G)).star_eq
-
-/-- G⁺G is an orthogonal projection, hence a contraction. -/
-theorem pinv_contract (G : Matrix (Fin k) (Fin k) ℝ) (hG : IsSelfAdjoint G) (x : Fin k → ℝ) :
-    ‖WithLp.toLp 2 ((cfc (·⁻¹ : ℝ → ℝ) G * G) *ᵥ x)‖ ≤ ‖WithLp.toLp 2 x‖ := by
-  set Q := cfc (·⁻¹ : ℝ → ℝ) G * G
-  have hQ : Q = cfc (fun x : ℝ => x⁻¹ * x) G := by
-    rw [cfc_mul _ _ G (cont_spec G _) (cont_spec G _), cfc_id' ℝ G]
-  have hQQ : Q * Q = Q := by
-    rw [hQ, ← cfc_mul _ _ G (cont_spec G _) (cont_spec G _)]
-    refine cfc_congr fun x _ => ?_
-    by_cases hx : x = 0
-    · simp [hx]
-    · field_simp
-  have hin : inner ℝ (WithLp.toLp 2 (Q *ᵥ x)) (WithLp.toLp 2 (Q *ᵥ x)) =
-      inner ℝ (WithLp.toLp 2 x) (WithLp.toLp 2 (Q *ᵥ x)) := by
-    simp only [EuclideanSpace.inner_eq_star_dotProduct, star_trivial]
-    rw [dotProduct_mulVec, ← mulVec_transpose, pinv_mul_transpose G hG, mulVec_mulVec, hQQ,
-      dotProduct_comm]
-  have key : ‖WithLp.toLp 2 (Q *ᵥ x)‖ ^ 2 ≤ ‖WithLp.toLp 2 x‖ * ‖WithLp.toLp 2 (Q *ᵥ x)‖ := by
-    rw [← real_inner_self_eq_norm_sq, hin]
-    exact real_inner_le_norm _ _
-  nlinarith [norm_nonneg (WithLp.toLp 2 (Q *ᵥ x)), norm_nonneg (WithLp.toLp 2 x)]
-
-end Pinv
-
 /-! ### The quantities of one MatMul step -/
 
 section Step
 
 variable (ρ : C → ℝ)
 
-/-- The input X_i as a function of the hats, through the rows and coefficients of stage k. -/
-def Spec.stageX (k i : ℕ) (h : ℕ → ℝ) : ℝ := S.rowInput (S.row (S.stage ρ k).coef h k) i
-
-/-- The masked reverse-history Gram matrix G of instruction k. -/
-def Spec.gramMat (k : ℕ) : Matrix (Fin k) (Fin k) ℝ := Matrix.of fun i j =>
-  if S.reverse k i ∧ S.reverse k j then (S.stage ρ k).expect k (fun h => S.stageX ρ k i h * S.stageX ρ k j h)
-  else 0
-
-/-- The cross moments b_i = E[ĥ_i X_k] of instruction k with its reverse hats. -/
-def Spec.crossVec (k : ℕ) : Fin k → ℝ := fun i =>
-  if S.reverse k i then (S.stage ρ k).expect k (fun h => h i * S.stageX ρ k k h) else 0
-
-/-- The correction coefficients a = γ⁻¹ G⁺ b of instruction k. -/
-def Spec.coefVec (k : ℕ) : Fin k → ℝ :=
-  (S.aspect ρ k)⁻¹ • (cfc (·⁻¹ : ℝ → ℝ) (S.gramMat ρ k)).mulVec (S.crossVec ρ k)
-
 /-- t of the reverse orientation of instruction k: ρ_out / ρ_source. -/
 def Spec.revScale (k : ℕ) : ℝ := ρ (S.outputClass k) / ρ (S.source (S.mat k))
-
-theorem Spec.stage_succ_coef (k i j : ℕ) : (S.stage ρ (k + 1)).coef i j =
-    if i = k then (if hj : j < k then S.coefVec ρ k ⟨j, hj⟩ else 0) else (S.stage ρ k).coef i j := rfl
-
-theorem Spec.stage_succ_cov_of_lt (k : ℕ) {i j : ℕ} (hi : i < k) (hj : j < k) :
-    (S.stage ρ (k + 1)).cov i j = (S.stage ρ k).cov i j := by
-  have hc : ¬((i = k ∧ j ≤ k) ∨ (j = k ∧ i ≤ k)) := by omega
-  simp only [Spec.stage, Stage.step, hc, ↓reduceIte]
-
-theorem Spec.stage_succ_cov_new (k : ℕ) {i j : ℕ} (hij : (i = k ∧ j ≤ k) ∨ (j = k ∧ i ≤ k)) :
-    (S.stage ρ (k + 1)).cov i j =
-      if S.sameClass i j then S.hatScale ρ i * (S.stage ρ k).expect k (fun h => S.stageX ρ k i h * S.stageX ρ k j h)
-      else 0 := by
-  simp only [Spec.stage, Stage.step, hij, ↓reduceIte]
-  rfl
-
-/-- X_i read from the rows of length k is X_i read from its own prefix. -/
-theorem Spec.stageX_eq {k i : ℕ} (hik : i ≤ k) (h : ℕ → ℝ) :
-    S.stageX ρ k i h = S.rowInput (S.row (S.stage ρ k).coef h i) i :=
-  rowInput_row_of_le S _ h hik
-
-/-- The stage-k hat covariance: t_i E_k[X_i X_l] within a class, 0 across classes. -/
-theorem Spec.stage_cov_eq {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (hρ : ∀ c, 0 < ρ c) {k : ℕ}
-    (hk : k ≤ T) {i l : ℕ} (hi : i < k) (hl : l < k) :
-    (S.stage ρ k).cov i l = if S.sameClass i l then
-      S.hatScale ρ i * (S.stage ρ k).expect k (fun h => S.stageX ρ k i h * S.stageX ρ k l h) else 0 := by
-  set m := max i l
-  rw [cov_eq S ρ (T := k) (m := m) (by omega) (by omega) (by omega) (by omega)]
-  simp_rw [S.stageX_eq ρ hi.le, S.stageX_eq ρ hl.le]
-  set a := (S.stage ρ k).coef
-  have hlip : ∀ i' < k, S.Lip i' L := fun i' hi' => P.lipschitz i' (by omega)
-  have hc : ∀ {j}, j ≤ m → j < k →
-      Continuous fun v : EuclideanSpace ℝ (Fin m) => S.rowInput (S.row a (padHats v) j) j :=
-    fun hjm hjk => (memLp_input S a P.L_nonneg hjm (fun i' hi' => hlip i' (by omega))
-      (stdGaussian _)).1
-  rw [S.expect_stage_of_le ρ (P.mono hk) hρ (k := m) (by omega)]
-  · intro h h' hh
-    have hrow : ∀ {j}, j ≤ m → S.row a h j = S.row a h' j := fun hj =>
-      S.row_congr (fun _ _ _ => rfl) fun i' hi' => hh i' (by omega)
-    simp only [hrow (le_max_left i l), hrow (le_max_right i l)]
-  · exact ((hc (le_max_left i l) hi).mul (hc (le_max_right i l) hl)).aestronglyMeasurable
-
-theorem Spec.prefixLip_rowInput {T : ℕ} {L M : ℝ} (P : LipschitzProgram S T L) (hM0 : 0 ≤ M)
-    {a : ℕ → ℕ → ℝ} {k i : ℕ} (hk : k ≤ T) (hM : ∀ i < k, ∀ l < i, |a i l| ≤ M) (hik : i ≤ k)
-    (hi : i < T) : PrefixLip k (L * rowLip L M k) fun h => S.rowInput (S.row a h k) i := fun h h' =>
-  (S.rowInput_lipschitz P hi hik _ _).trans <| by
-    rw [mul_assoc]
-    exact mul_le_mul_of_nonneg_left (S.row_lipschitz P hM0 hk hM h h') P.L_nonneg
-
-theorem Spec.prefixLip_row {T : ℕ} {L M : ℝ} (P : LipschitzProgram S T L) (hM0 : 0 ≤ M)
-    {a : ℕ → ℕ → ℝ} {k : ℕ} (hk : k ≤ T) (hM : ∀ i < k, ∀ l < i, |a i l| ≤ M) (t : Fin k) :
-    PrefixLip k (rowLip L M k) fun h => S.row a h k t := fun h h' =>
-  (single_le_sum (f := fun t => |S.row a h k t - S.row a h' k t|) (fun _ _ => abs_nonneg _)
-    (mem_univ t)).trans (S.row_lipschitz P hM0 hk hM h h')
 
 omit [DecidableEq C] in
 theorem Spec.sameClass_iff_of_reverse {k i l : ℕ} (hi : S.reverse k i) :
@@ -429,15 +179,6 @@ theorem Spec.hatScale_of_reverse {k i : ℕ} (hi : S.reverse k i) : S.hatScale �
   revert ht
   cases S.tr i <;> cases S.tr k <;> simp
 
-theorem Spec.gramMat_isSelfAdjoint (k : ℕ) : IsSelfAdjoint (S.gramMat ρ k) := by
-  ext i j
-  simp only [Matrix.star_apply, Spec.gramMat, Matrix.of_apply, star_trivial]
-  by_cases h : S.reverse k i ∧ S.reverse k j
-  · simp only [h, and_self, ↓reduceIte]
-    simp_rw [mul_comm]
-  · have h' : ¬(S.reverse k j ∧ S.reverse k i) := fun h' => h ⟨h'.2, h'.1⟩
-    simp only [h, h', ↓reduceIte]
-
 /-- The square-root coupling of N(0, V). -/
 theorem hatLaw_sqrt {m : ℕ} (V : Matrix (Fin m) (Fin m) ℝ) :
     HatLaw (stdGaussian (EuclideanSpace ℝ (Fin m))) V (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt V)) :=
@@ -446,13 +187,13 @@ theorem hatLaw_sqrt {m : ℕ} (V : Matrix (Fin m) (Fin m) ℝ) :
 /-- (5.4)–(5.5): the actual coefficient solves the normal equations and is bounded by t ℓ_x / γ. -/
 theorem Spec.coef_normal {T : ℕ} {L M : ℝ} (P : LipschitzProgram S T L) (hρ : ∀ c, 0 < ρ c) {k : ℕ}
     (hk : k < T) (hM0 : 0 ≤ M) (hM : ∀ i < k, ∀ l < i, |(S.stage ρ k).coef i l| ≤ M) :
-    S.gramMat ρ k *ᵥ S.coefVec ρ k = (S.aspect ρ k)⁻¹ • S.crossVec ρ k ∧
+    S.gram ρ k *ᵥ S.coefVec ρ k = (S.aspect ρ k)⁻¹ • S.cross ρ k ∧
       ‖WithLp.toLp 2 (S.coefVec ρ k)‖ ≤ |(S.aspect ρ k)⁻¹ * S.revScale ρ k| * (L * rowLip L M k * k) ∧
       ∀ i : Fin k, ¬S.reverse k i → S.coefVec ρ k i = 0 := by
   set V := (S.stage ρ k).hatCov k
   have hV : V.PosSemidef := S.stage_posSemidef ρ P hρ hk.le
   set A := Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt V)
-  set X := S.stageX ρ k k
+  set X := S.stageInput ρ k k
   have hK : 0 ≤ L * rowLip L M k := mul_nonneg P.L_nonneg (rowLip_nonneg P.L_nonneg hM0 k)
   have hX : PrefixLip k (L * rowLip L M k) X := S.prefixLip_rowInput P hM0 hk.le hM le_rfl hk
   set F : EuclideanSpace ℝ (Fin k) → Unit → ℝ := fun v _ => X (padHats v)
@@ -472,40 +213,35 @@ theorem Spec.coef_normal {T : ℕ} {L M : ℝ} (P : LipschitzProgram S T L) (hρ
       ∫ g, X (padHats (A g)) • A g ∂stdGaussian _ := by
     rw [Identify.gaussianCovector, integral_fun_fst (fun g => X (padHats (A g)) • A g)]
     simp
-  have hcross : ∀ i : Fin k, S.reverse k i → S.crossVec ρ k i = (V *ᵥ c.ofLp) i := by
+  have hcross : ∀ i : Fin k, S.reverse k i → S.cross ρ k i = (V *ᵥ c.ofLp) i := by
     intro i hi
     have hcont : Continuous fun v : EuclideanSpace ℝ (Fin k) => padHats v i * X (padHats v) :=
       ((prefixLip_coord i.isLt).continuous zero_le_one k).mul (hX.continuous hK k)
     have hcomp := (EuclideanSpace.proj (𝕜 := ℝ) i).integral_comp_comm hint
     rw [← hgc, ← hc, hAA] at hcomp
-    simp only [Spec.crossVec, hi, ↓reduceIte, Stage.expect]
+    simp only [Spec.cross, hi, ↓reduceIte, Stage.expect]
     rw [← hlaw.integral_eq (F := fun h => h i * X h) hcont]
     simpa [padHats, mul_comm, A, X] using hcomp
-  have hbc : S.crossVec ρ k = S.revScale ρ k • (S.gramMat ρ k *ᵥ c.ofLp) := by
+  have hbc : S.cross ρ k = S.revScale ρ k • (S.gram ρ k *ᵥ c.ofLp) := by
     funext i
     by_cases hi : S.reverse k i
     · rw [hcross i hi]
       simp only [Matrix.mulVec, dotProduct, Pi.smul_apply, smul_eq_mul, mul_sum]
       refine sum_congr rfl fun l _ => ?_
-      simp only [V, Stage.hatCov, Matrix.of_apply, S.stage_cov_eq ρ P hρ hk.le i.isLt l.isLt, Spec.gramMat,
+      simp only [V, Stage.hatCov, Matrix.of_apply, S.stage_cov_eq ρ P hρ hk.le i.isLt l.isLt, Spec.gram,
         S.sameClass_iff_of_reverse hi, S.hatScale_of_reverse ρ hi, hi, true_and]
       split_ifs <;> ring
-    · simp [Spec.crossVec, Spec.gramMat, hi, Matrix.mulVec, dotProduct]
-  set G := S.gramMat ρ k
-  have hG := S.gramMat_isSelfAdjoint ρ k
+    · simp [Spec.cross, Spec.gram, hi, Matrix.mulVec, dotProduct]
+  set G := S.gram ρ k
+  have hG := S.gram_isSelfAdjoint ρ k
   have ha : S.coefVec ρ k = ((S.aspect ρ k)⁻¹ * S.revScale ρ k) • ((cfc (·⁻¹ : ℝ → ℝ) G * G) *ᵥ c.ofLp) := by
     rw [Spec.coefVec, hbc, Matrix.mulVec_smul, ← Matrix.mulVec_mulVec, smul_smul]
   refine ⟨?_, ?_, fun i hi => ?_⟩
-  · rw [ha, Matrix.mulVec_smul, Matrix.mulVec_mulVec, ← mul_assoc, pinv_sandwich G hG, hbc, smul_smul]
+  · exact mulVec_cfc_inv_normal hG (w := S.revScale ρ k • c.ofLp) (by rw [hbc, Matrix.mulVec_smul]) _
   · rw [ha, WithLp.toLp_smul, norm_smul, Real.norm_eq_abs]
-    refine mul_le_mul_of_nonneg_left ((pinv_contract G hG _).trans ?_) (abs_nonneg _)
+    refine mul_le_mul_of_nonneg_left ((norm_cfc_inv_mul_mulVec_le G hG _).trans ?_) (abs_nonneg _)
     simpa [Real.coe_toNNReal _ (mul_nonneg hK (Nat.cast_nonneg k))] using hcn
-  · have hrow : ∀ l, (cfc (·⁻¹ : ℝ → ℝ) G * G) i l = 0 := fun l => by
-      have hs := congrFun (congrFun (pinv_mul_transpose G hG) l) i
-      rw [Matrix.transpose_apply] at hs
-      rw [hs, Matrix.mul_apply]
-      exact sum_eq_zero fun m _ => by simp [G, Spec.gramMat, hi]
-    simp [ha, Matrix.mulVec, dotProduct, hrow]
+  · rw [Spec.coefVec, Pi.smul_apply, cfc_inv_mulVec_eq_zero hG (S.gram_row_eq_zero ρ hi), smul_zero]
 
 end Step
 
@@ -604,14 +340,14 @@ theorem Spec.integral_coupling_mul (P : LipschitzProgram S T L) {ρ : C → ℝ}
     (fun h h' hh => by simp only [h1.eq_of_agree hh, h2.eq_of_agree hh])
     ((h1.continuous hK₁ k).mul (h2.continuous hK₂ k)).aestronglyMeasurable
 
-theorem Spec.prefixLip_stageX (P : LipschitzProgram S T L) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) {k i : ℕ}
+theorem Spec.prefixLip_stageInput (P : LipschitzProgram S T L) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) {k i : ℕ}
     (hk : k ≤ T) (hik : i ≤ k) (hi : i < T) :
-    PrefixLip k (L * rowLip L (S.coefBound L ρ k) k) (S.stageX ρ k i) :=
+    PrefixLip k (L * rowLip L (S.coefBound L ρ k) k) (S.stageInput ρ k i) :=
   S.prefixLip_rowInput P (S.coefBound_nonneg L P.L_nonneg ρ k) hk
     (fun i' hi' l _ => (S.norm_coefVec_le L P hρ hk).1 i' hi' l) hik hi
 
 omit [DecidableEq C] in
-theorem Spec.stageX_const_nonneg (P : LipschitzProgram S T L) (ρ : C → ℝ) (k : ℕ) :
+theorem Spec.stageInput_const_nonneg (P : LipschitzProgram S T L) (ρ : C → ℝ) (k : ℕ) :
     0 ≤ L * rowLip L (S.coefBound L ρ k) k :=
   mul_nonneg P.L_nonneg (rowLip_nonneg P.L_nonneg (S.coefBound_nonneg L P.L_nonneg ρ k) k)
 
@@ -623,10 +359,10 @@ theorem Spec.inputs_conv [IsProbabilityMeasure μ] (P : LipschitzProgram S T L) 
     (hH : ∀ j, HatLaw μ (Vs j) (H j)) (hH₀ : HatLaw μ V₀ H₀)
     (hrow : ∀ t : Fin k, L2Tendsto μ (fun j ω => S.row (S.stage (ρs j) k).coef (padHats (H j ω)) k t)
       (fun ω => S.row (S.stage ρ₀ k).coef (padHats (H₀ ω)) k t)) {i : ℕ} (hik : i ≤ k) (hi : i < T) :
-    L2Tendsto μ (fun j ω => S.stageX (ρs j) k i (padHats (H j ω))) fun ω => S.stageX ρ₀ k i (padHats (H₀ ω)) :=
+    L2Tendsto μ (fun j ω => S.stageInput (ρs j) k i (padHats (H j ω))) fun ω => S.stageInput ρ₀ k i (padHats (H₀ ω)) :=
   L2Tendsto.of_lipschitz hrow
-    (fun j => (hH j).memLp (S.prefixLip_stageX P (hρs j) hk hik hi) (S.stageX_const_nonneg P _ k))
-    (hH₀.memLp (S.prefixLip_stageX P hρ₀ hk hik hi) (S.stageX_const_nonneg P _ k))
+    (fun j => (hH j).memLp (S.prefixLip_stageInput P (hρs j) hk hik hi) (S.stageInput_const_nonneg P _ k))
+    (hH₀.memLp (S.prefixLip_stageInput P hρ₀ hk hik hi) (S.stageInput_const_nonneg P _ k))
     fun _ _ => S.rowInput_lipschitz P hi hik _ _
 
 /-- (5.12): square-root couplings of converging covariances converge in L², through rank changes. -/
@@ -665,7 +401,7 @@ theorem sqrt_coupling_conv {m : ℕ} {Vs : ℕ → Matrix (Fin m) (Fin m) ℝ} {
 
 theorem Spec.coefVec_normal (P : LipschitzProgram S T L) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) {k : ℕ}
     (hk : k < T) :
-    S.gramMat ρ k *ᵥ S.coefVec ρ k = (S.aspect ρ k)⁻¹ • S.crossVec ρ k ∧
+    S.gram ρ k *ᵥ S.coefVec ρ k = (S.aspect ρ k)⁻¹ • S.cross ρ k ∧
       ∀ i : Fin k, ¬S.reverse k i → S.coefVec ρ k i = 0 :=
   have h := S.coef_normal ρ P hρ hk (S.coefBound_nonneg L P.L_nonneg ρ k)
     fun i hi l _ => (S.norm_coefVec_le L P hρ hk.le).1 i hi l
@@ -675,24 +411,24 @@ theorem Spec.coefVec_normal (P : LipschitzProgram S T L) {ρ : C → ℝ} (hρ :
 theorem Spec.gram_coupling [IsProbabilityMeasure μ] (P : LipschitzProgram S T L) {ρ : C → ℝ}
     (hρ : ∀ c, 0 < ρ c) {k m : ℕ} (hk : k < T) (hkm : k ≤ m) (hmT : m ≤ T) {H : Ω → EuclideanSpace ℝ (Fin m)}
     (hH : HatLaw μ ((S.stage ρ m).hatCov m) H)
-    (hY : ∀ i : Fin k, MemLp (fun ω => if S.reverse k i then S.stageX ρ k i (padHats (H ω)) else 0) 2 μ) :
-    Matrix.gram ℝ (fun i => (hY i).toLp _) = S.gramMat ρ k := by
+    (hY : ∀ i : Fin k, MemLp (fun ω => if S.reverse k i then S.stageInput ρ k i (padHats (H ω)) else 0) 2 μ) :
+    Matrix.gram ℝ (fun i => (hY i).toLp _) = S.gram ρ k := by
   ext a b
   rw [Matrix.gram_apply, inner_toLp]
-  simp only [Spec.gramMat, Matrix.of_apply]
+  simp only [Spec.gram, Matrix.of_apply]
   by_cases ha : S.reverse k a <;> by_cases hb : S.reverse k b <;> simp only [ha, hb, and_self, and_false,
     false_and, ↓reduceIte, mul_zero, zero_mul, integral_zero]
-  exact S.integral_coupling_mul P hρ hkm hmT hH (S.prefixLip_stageX P hρ hk.le a.isLt.le (by omega))
-    (S.prefixLip_stageX P hρ hk.le b.isLt.le (by omega)) (S.stageX_const_nonneg P _ k)
-    (S.stageX_const_nonneg P _ k)
+  exact S.integral_coupling_mul P hρ hkm hmT hH (S.prefixLip_stageInput P hρ hk.le a.isLt.le (by omega))
+    (S.prefixLip_stageInput P hρ hk.le b.isLt.le (by omega)) (S.stageInput_const_nonneg P _ k)
+    (S.stageInput_const_nonneg P _ k)
 
 theorem Spec.cross_coupling [IsProbabilityMeasure μ] (P : LipschitzProgram S T L) {ρ : C → ℝ}
     (hρ : ∀ c, 0 < ρ c) {k m : ℕ} (hk : k < T) (hkm : k ≤ m) (hmT : m ≤ T) {H : Ω → EuclideanSpace ℝ (Fin m)}
     (hH : HatLaw μ ((S.stage ρ m).hatCov m) H) (i : Fin k) (hi : S.reverse k i) :
-    S.crossVec ρ k i = ∫ ω, padHats (H ω) i * S.stageX ρ k k (padHats (H ω)) ∂μ := by
-  simp only [Spec.crossVec, hi, ↓reduceIte]
+    S.cross ρ k i = ∫ ω, padHats (H ω) i * S.stageInput ρ k k (padHats (H ω)) ∂μ := by
+  simp only [Spec.cross, hi, ↓reduceIte]
   exact (S.integral_coupling_mul P hρ hkm hmT hH (prefixLip_coord i.isLt)
-    (S.prefixLip_stageX P hρ hk.le le_rfl hk) zero_le_one (S.stageX_const_nonneg P _ k)).symm
+    (S.prefixLip_stageInput P hρ hk.le le_rfl hk) zero_le_one (S.stageInput_const_nonneg P _ k)).symm
 
 omit [DecidableEq C] in
 theorem Spec.continuousAt_aspect_inv {ρ₀ : C → ℝ} (hρ₀ : ∀ c, 0 < ρ₀ c) (k : ℕ) :
@@ -718,22 +454,22 @@ theorem Spec.dot_conv [IsProbabilityMeasure μ] (P : LipschitzProgram S T L) {ρ
     (hhat : ∀ i < k, L2Tendsto μ (fun j ω => padHats (H j ω) i) fun ω => padHats (H₀ ω) i)
     (hrow : ∀ t : Fin k, L2Tendsto μ (fun j ω => S.row (S.stage (ρs j) k).coef (padHats (H j ω)) k t)
       (fun ω => S.row (S.stage ρ₀ k).coef (padHats (H₀ ω)) k t)) :
-    L2Tendsto μ (fun j ω => ∑ i : Fin k, S.coefVec (ρs j) k i * S.stageX (ρs j) k i (padHats (H j ω)))
-      fun ω => ∑ i : Fin k, S.coefVec ρ₀ k i * S.stageX ρ₀ k i (padHats (H₀ ω)) := by
-  have hX : ∀ i ≤ k, L2Tendsto μ (fun j ω => S.stageX (ρs j) k i (padHats (H j ω)))
-      fun ω => S.stageX ρ₀ k i (padHats (H₀ ω)) := fun i hi =>
+    L2Tendsto μ (fun j ω => ∑ i : Fin k, S.coefVec (ρs j) k i * S.stageInput (ρs j) k i (padHats (H j ω)))
+      fun ω => ∑ i : Fin k, S.coefVec ρ₀ k i * S.stageInput ρ₀ k i (padHats (H₀ ω)) := by
+  have hX : ∀ i ≤ k, L2Tendsto μ (fun j ω => S.stageInput (ρs j) k i (padHats (H j ω)))
+      fun ω => S.stageInput ρ₀ k i (padHats (H₀ ω)) := fun i hi =>
     S.inputs_conv P hρs hρ₀ hk.le hH hH₀ hrow hi (by omega)
   have hY : ∀ i : Fin k, L2Tendsto μ
-      (fun j ω => if S.reverse k i then S.stageX (ρs j) k i (padHats (H j ω)) else 0)
-      fun ω => if S.reverse k i then S.stageX ρ₀ k i (padHats (H₀ ω)) else 0 := fun i => by
+      (fun j ω => if S.reverse k i then S.stageInput (ρs j) k i (padHats (H j ω)) else 0)
+      fun ω => if S.reverse k i then S.stageInput ρ₀ k i (padHats (H₀ ω)) else 0 := fun i => by
     by_cases hi : S.reverse k i
     · simp only [hi, ↓reduceIte]
       exact hX i i.isLt.le
     · simp only [hi, ↓reduceIte]
       exact L2Tendsto.const (memLp_const 0)
   set Y : ℕ → Fin k → Ω → ℝ := fun j i ω =>
-    if S.reverse k i then S.stageX (ρs j) k i (padHats (H j ω)) else 0
-  set Y₀ : Fin k → Ω → ℝ := fun i ω => if S.reverse k i then S.stageX ρ₀ k i (padHats (H₀ ω)) else 0
+    if S.reverse k i then S.stageInput (ρs j) k i (padHats (H j ω)) else 0
+  set Y₀ : Fin k → Ω → ℝ := fun i ω => if S.reverse k i then S.stageInput ρ₀ k i (padHats (H₀ ω)) else 0
   have hmask : ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ x : Fin k → ℝ,
       ∑ i, S.coefVec ρ k i * x i = ∑ i, S.coefVec ρ k i * (if S.reverse k i then x i else 0) :=
     fun hρ x => sum_congr rfl fun i _ => by
@@ -742,9 +478,9 @@ theorem Spec.dot_conv [IsProbabilityMeasure μ] (P : LipschitzProgram S T L) {ρ
       · simp [hi, (S.coefVec_normal P hρ hk).2 i hi]
   suffices key : L2Tendsto μ (fun j ω => ∑ i, S.coefVec (ρs j) k i * Y j i ω)
       fun ω => ∑ i, S.coefVec ρ₀ k i * Y₀ i ω by
-    have e : (fun j ω => ∑ i : Fin k, S.coefVec (ρs j) k i * S.stageX (ρs j) k i (padHats (H j ω))) =
+    have e : (fun j ω => ∑ i : Fin k, S.coefVec (ρs j) k i * S.stageInput (ρs j) k i (padHats (H j ω))) =
         fun j ω => ∑ i, S.coefVec (ρs j) k i * Y j i ω := funext fun j => funext fun ω => hmask (hρs j) _
-    have e₀ : (fun ω => ∑ i : Fin k, S.coefVec ρ₀ k i * S.stageX ρ₀ k i (padHats (H₀ ω))) =
+    have e₀ : (fun ω => ∑ i : Fin k, S.coefVec ρ₀ k i * S.stageInput ρ₀ k i (padHats (H₀ ω))) =
         fun ω => ∑ i, S.coefVec ρ₀ k i * Y₀ i ω := funext fun ω => hmask hρ₀ _
     rw [e, e₀]
     exact key
@@ -752,8 +488,8 @@ theorem Spec.dot_conv [IsProbabilityMeasure μ] (P : LipschitzProgram S T L) {ρ
   set Yl₀ : Fin k → Lp ℝ 2 μ := fun i => (hY i).2.1.toLp (Y₀ i)
   set a : ℕ → EuclideanSpace ℝ (Fin k) := fun j => WithLp.toLp 2 (S.coefVec (ρs j) k)
   set a₀ : EuclideanSpace ℝ (Fin k) := WithLp.toLp 2 (S.coefVec ρ₀ k)
-  set d : ℕ → EuclideanSpace ℝ (Fin k) := fun j => WithLp.toLp 2 ((S.aspect (ρs j) k)⁻¹ • S.crossVec (ρs j) k)
-  set d₀ : EuclideanSpace ℝ (Fin k) := WithLp.toLp 2 ((S.aspect ρ₀ k)⁻¹ • S.crossVec ρ₀ k)
+  set d : ℕ → EuclideanSpace ℝ (Fin k) := fun j => WithLp.toLp 2 ((S.aspect (ρs j) k)⁻¹ • S.cross (ρs j) k)
+  set d₀ : EuclideanSpace ℝ (Fin k) := WithLp.toLp 2 ((S.aspect ρ₀ k)⁻¹ • S.cross ρ₀ k)
   set M : ℕ → ℝ := fun j => S.coefNorm L (ρs j) k + S.coefNorm L ρ₀ k
   have hN : ∀ ρ : C → ℝ, 0 ≤ S.coefNorm L ρ k := fun ρ =>
     S.coefNorm_nonneg L P.L_nonneg ρ k (S.coefBound_nonneg L P.L_nonneg ρ k)
@@ -780,7 +516,7 @@ theorem Spec.dot_conv [IsProbabilityMeasure μ] (P : LipschitzProgram S T L) {ρ
     by_cases hi : S.reverse k i
     · simp only [S.cross_coupling P (hρs _) hk hkm hmT (hH _) i hi, S.cross_coupling P hρ₀ hk hkm hmT hH₀ i hi]
       exact (hhat i i.isLt).integral_mul (hX k le_rfl)
-    · simp [Spec.crossVec, hi]
+    · simp [Spec.cross, hi]
   have hR := (hM.mul ((tendsto_finsetSum univ fun i _ => (hYn i).pow 2).sqrt)).add
     ((((tendsto_const_nhds (x := (2 : ℝ))).mul hM).mul ((hM.mul hGn).add hdn)).sqrt)
   simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, sum_const_zero, Real.sqrt_zero,
@@ -823,20 +559,20 @@ variable {ρs : ℕ → C → ℝ} {ρ₀ : C → ℝ}
 theorem Spec.expect_conv (P : LipschitzProgram S T L) (hρs : ∀ j c, 0 < ρs j c) (hρ₀ : ∀ c, 0 < ρ₀ c)
     {k : ℕ} (hk : k ≤ T) (hcov : S.CovConv ρs ρ₀ k) (hrow : S.RowConv T ρs ρ₀ k) {i l : ℕ} (hi : i ≤ k)
     (hl : l ≤ k) (hiT : i < T) (hlT : l < T) :
-    Tendsto (fun j => (S.stage (ρs j) k).expect k fun h => S.stageX (ρs j) k i h * S.stageX (ρs j) k l h)
-      atTop (𝓝 ((S.stage ρ₀ k).expect k fun h => S.stageX ρ₀ k i h * S.stageX ρ₀ k l h)) := by
+    Tendsto (fun j => (S.stage (ρs j) k).expect k fun h => S.stageInput (ρs j) k i h * S.stageInput (ρs j) k l h)
+      atTop (𝓝 ((S.stage ρ₀ k).expect k fun h => S.stageInput ρ₀ k i h * S.stageInput ρ₀ k l h)) := by
   set H := fun j => Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S.stage (ρs j) k).hatCov k))
   set H₀ := Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S.stage ρ₀ k).hatCov k))
   have hH : ∀ j, HatLaw (stdGaussian _) ((S.stage (ρs j) k).hatCov k) (H j) := fun j => hatLaw_sqrt _
   have hH₀ : HatLaw (stdGaussian _) ((S.stage ρ₀ k).hatCov k) H₀ := hatLaw_sqrt _
   have hrows := hrow (stdGaussian _) le_rfl hk (fun j => H j) H₀ hH hH₀ fun i' _ =>
     sqrt_coupling_conv (fun j => S.stage_posSemidef (ρs j) P (hρs j) hk) (S.stage_posSemidef ρ₀ P hρ₀ hk) hcov i'
-  have he : ∀ {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c), ∫ g, S.stageX ρ k i (padHats
-      (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S.stage ρ k).hatCov k)) g)) * S.stageX ρ k l (padHats
+  have he : ∀ {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c), ∫ g, S.stageInput ρ k i (padHats
+      (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S.stage ρ k).hatCov k)) g)) * S.stageInput ρ k l (padHats
       (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S.stage ρ k).hatCov k)) g)) ∂stdGaussian _ =
-      (S.stage ρ k).expect k fun h => S.stageX ρ k i h * S.stageX ρ k l h := fun hρ =>
-    S.integral_coupling_mul P hρ le_rfl hk (hatLaw_sqrt _) (S.prefixLip_stageX P hρ hk hi hiT)
-      (S.prefixLip_stageX P hρ hk hl hlT) (S.stageX_const_nonneg P _ k) (S.stageX_const_nonneg P _ k)
+      (S.stage ρ k).expect k fun h => S.stageInput ρ k i h * S.stageInput ρ k l h := fun hρ =>
+    S.integral_coupling_mul P hρ le_rfl hk (hatLaw_sqrt _) (S.prefixLip_stageInput P hρ hk hi hiT)
+      (S.prefixLip_stageInput P hρ hk hl hlT) (S.stageInput_const_nonneg P _ k) (S.stageInput_const_nonneg P _ k)
   rw [← he hρ₀]
   exact ((S.inputs_conv P hρs hρ₀ hk hH hH₀ hrows hi hiT).integral_mul
     (S.inputs_conv P hρs hρ₀ hk hH hH₀ hrows hl hlT)).congr fun j => he (hρs j)
@@ -852,7 +588,7 @@ theorem Spec.covConv_succ (P : LipschitzProgram S T L) (hρs : ∀ j c, 0 < ρs 
   refine tendsto_pi_nhds.2 fun i => tendsto_pi_nhds.2 fun l => ?_
   simp only [Stage.hatCov, Matrix.of_apply]
   by_cases h : (i : ℕ) < k ∧ (l : ℕ) < k
-  · simp only [S.stage_succ_cov_of_lt _ k h.1 h.2]
+  · simp only [S.stage_cov_of_le _ k.le_succ h.1 h.2]
     have := tendsto_pi_nhds.1 (tendsto_pi_nhds.1 hcov ⟨i, h.1⟩) ⟨l, h.2⟩
     simpa [Stage.hatCov] using this
   · have hij : ((i : ℕ) = k ∧ (l : ℕ) ≤ k) ∨ ((l : ℕ) = k ∧ (i : ℕ) ≤ k) := by omega
@@ -870,8 +606,8 @@ theorem Spec.rowConv_succ (P : LipschitzProgram S T L) (hρs : ∀ j c, 0 < ρs 
   have hcongr : ∀ (ρ : C → ℝ) h, S.row (S.stage ρ (k + 1)).coef h k = S.row (S.stage ρ k).coef h k :=
     fun ρ h => S.row_congr (fun i hi j => by simp [S.stage_succ_coef, hi.ne]) fun _ _ => rfl
   have hnew : ∀ (ρ : C → ℝ) h, S.row (S.stage ρ (k + 1)).coef h (k + 1) (Fin.last k) =
-      h k + ∑ i : Fin k, S.coefVec ρ k i * S.stageX ρ k i h := fun ρ h => by
-    simp only [Spec.row, Fin.snoc_last, hcongr, Spec.stageX, S.stage_succ_coef, ↓reduceIte]
+      h k + ∑ i : Fin k, S.coefVec ρ k i * S.stageInput ρ k i h := fun ρ h => by
+    simp only [Spec.row, Fin.snoc_last, hcongr, Spec.stageInput, S.stage_succ_coef, ↓reduceIte]
     exact congrArg _ (sum_congr rfl fun i _ => by simp [i.isLt])
   refine Fin.lastCases ?_ (fun t => ?_) t
   · simp only [hnew]

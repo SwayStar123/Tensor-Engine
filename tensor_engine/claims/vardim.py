@@ -13,7 +13,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCRecursionWitness",
     "TensorEngine.Proofs.Blocks.CDCNonlinearWitness",
     "TensorEngine.Proofs.Blocks.CDCBackpropStacked",
-    "TensorEngine.Proofs.VardimReal.Master",
+    "TensorEngine.Proofs.VardimReal.Identified",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
 )
@@ -523,7 +523,13 @@ EXTRA_THEOREMS = (
     "Blocks.CDC.class_adjoint_limit", "Blocks.CDC.class_adjoint_ratio",
     "VardimReal.execute_normalize", "VardimReal.execute_eq_natView", "VardimReal.classRows_eq_history",
     "VardimReal.rationalProfile_cvp", "VardimReal.rational_profiles_cvp_cauchy",
-    "VardimReal.tanh_real_ratio_instance",
+    "VardimReal.tanh_real_ratio_instance", "VardimReal.real_ratio_limit_exists",
+    "VardimReal.Spec.profileLimit_eq_realLimit", "VardimReal.integral_canonicalClassRow_eq_realLimit",
+    "VardimReal.Spec.realLimit_continuousAt", "VardimReal.Spec.realLimit_smul", "VardimReal.Spec.stage_posSemidef",
+    "VardimReal.Spec.coef_normal",
+    "VardimReal.Identify.gaussian_covariance_solution", "VardimReal.Identify.normalEquations_L2",
+    "VardimReal.Identify.psd_sqrt_coupling", "VardimReal.Identify.singular_gaussian_witness",
+    "VardimReal.Identify.rank_change_witness",
 )
 
 __all__ = claim_exports(globals())

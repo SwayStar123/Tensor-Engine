@@ -1,4 +1,7 @@
 # Done
+- **Task 56 identification (2026-11-01).** The real-ratio limit is E ψ(Z_ρ) under the real-ratio Z_VarDim recursion
+  (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): commensurate limits equal the recursion at
+  their profiles, and ρ ↦ E ψ(Z_ρ) is continuous through rank changes. Tested against `GaussianMatrix` at ρ = (√2, 1).
 - **Task 56 P3 bridge (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: the class average of a
   Lipschitz test converges to a limit that exists and is independent of the width sequence, for Lipschitz moment-free
   programs (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`), via the exact `VardimReal.execute` ↔

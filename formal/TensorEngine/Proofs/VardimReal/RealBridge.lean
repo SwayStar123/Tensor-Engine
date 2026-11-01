@@ -1,6 +1,6 @@
 /- The real-ratio recursion at a size profile is the commensurate CDC limit. -/
 import TensorEngine.Proofs.VardimReal.Master
-import TensorEngine.Proofs.VardimReal.RealRecursionLaw
+import TensorEngine.Proofs.VardimReal.RealRecursionStep
 import TensorEngine.Proofs.Blocks.CDCCanonicalKernel
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -11,53 +11,6 @@ noncomputable section
 namespace TensorEngine.VardimReal
 
 open Programs
-
-section Pinv
-
-variable {n : Type*} [Fintype n] [DecidableEq n] (G : Matrix n n ℝ)
-
-/-- G G⁺ G = G for the spectral pseudo-inverse of a symmetric matrix. -/
-theorem mul_cfc_inv_mul (hG : IsSelfAdjoint G) : G * cfc (·⁻¹ : ℝ → ℝ) G * G = G := by
-  have hc : ContinuousOn (·⁻¹ : ℝ → ℝ) (spectrum ℝ G) := (Matrix.finite_spectrum G).continuousOn _
-  have hi : ContinuousOn (fun x : ℝ => x) (spectrum ℝ G) := continuousOn_id
-  have h1 := cfc_mul (fun x : ℝ => x) (·⁻¹ : ℝ → ℝ) G hi hc
-  have h2 := cfc_mul (fun x : ℝ => x * x⁻¹) (fun x : ℝ => x) G (hi.mul hc) hi
-  rw [cfc_id' ℝ G] at h1 h2
-  rw [← h1, ← h2]
-  nth_rw 2 [← cfc_id' ℝ G]
-  refine cfc_congr fun x _ => ?_
-  by_cases hx : x = 0
-  · simp [hx]
-  · field_simp
-
-/-- G⁺ = G G⁺ G⁺: the pseudo-inverse maps into the range of G. -/
-theorem cfc_inv_eq_mul (hG : IsSelfAdjoint G) :
-    cfc (·⁻¹ : ℝ → ℝ) G = G * (cfc (·⁻¹ : ℝ → ℝ) G * cfc (·⁻¹ : ℝ → ℝ) G) := by
-  have hc : ContinuousOn (·⁻¹ : ℝ → ℝ) (spectrum ℝ G) := (Matrix.finite_spectrum G).continuousOn _
-  have hi : ContinuousOn (fun x : ℝ => x) (spectrum ℝ G) := continuousOn_id
-  have h1 := cfc_mul (·⁻¹ : ℝ → ℝ) (·⁻¹ : ℝ → ℝ) G hc hc
-  have h2 := cfc_mul (fun x : ℝ => x) (fun x : ℝ => x⁻¹ * x⁻¹) G hi (hc.mul hc)
-  rw [cfc_id' ℝ G] at h2
-  rw [← h1, ← h2]
-  refine cfc_congr fun x _ => ?_
-  by_cases hx : x = 0
-  · simp [hx]
-  · field_simp
-
-variable {G}
-
-/-- With b = G w, the coefficients κ G⁺ b solve the normal equations G a = κ b. -/
-theorem mulVec_cfc_inv_normal (hG : IsSelfAdjoint G) {b w : n → ℝ} (hb : b = G *ᵥ w) (κ : ℝ) :
-    G *ᵥ (κ • cfc (·⁻¹ : ℝ → ℝ) G *ᵥ b) = κ • b := by
-  rw [Matrix.mulVec_smul, hb, Matrix.mulVec_mulVec, Matrix.mulVec_mulVec, mul_cfc_inv_mul G hG]
-
-/-- G⁺ b vanishes on every index whose row of G is zero. -/
-theorem cfc_inv_mulVec_eq_zero (hG : IsSelfAdjoint G) {i : n} (hi : ∀ j, G i j = 0) (b : n → ℝ) :
-    (cfc (·⁻¹ : ℝ → ℝ) G *ᵥ b) i = 0 := by
-  rw [cfc_inv_eq_mul G hG, ← Matrix.mulVec_mulVec]
-  simp [Matrix.mulVec, dotProduct, hi]
-
-end Pinv
 
 section Law
 
@@ -89,92 +42,6 @@ theorem map_toLp_eq_multivariateGaussian
     ring
 
 end Law
-
-section Recursion
-
-variable {C : Type} [DecidableEq C] (S : Spec C) (ρ : C → ℝ)
-
-/-- The input X_i of instruction i in stage k, as a function of the hats. -/
-def Spec.stageInput (k i : ℕ) (h : ℕ → ℝ) : ℝ := S.rowInput (S.row (S.stage ρ k).coef h k) i
-
-/-- The reverse-history Gram C of instruction k. -/
-def Spec.gram (k : ℕ) : Matrix (Fin k) (Fin k) ℝ := Matrix.of fun i j =>
-  if S.reverse k i ∧ S.reverse k j then
-    (S.stage ρ k).expect k (fun h => S.stageInput ρ k i h * S.stageInput ρ k j h) else 0
-
-/-- The reverse-history cross moments b of instruction k. -/
-def Spec.cross (k : ℕ) (i : Fin k) : ℝ :=
-  if S.reverse k i then (S.stage ρ k).expect k (fun h => h i * S.stageInput ρ k k h) else 0
-
-theorem Spec.stage_succ_coef (k : ℕ) {i : ℕ} (hi : i < k) :
-    (S.stage ρ (k + 1)).coef k i =
-      ((S.aspect ρ k)⁻¹ • cfc (·⁻¹ : ℝ → ℝ) (S.gram ρ k) *ᵥ S.cross ρ k) ⟨i, hi⟩ := by
-  simp only [Spec.stage, Stage.step, dite_eq_left hi]
-  rfl
-
-theorem Spec.stage_succ_cov_old (k : ℕ) {i j : ℕ} (hi : i < k) (hj : j < k) :
-    (S.stage ρ (k + 1)).cov i j = (S.stage ρ k).cov i j := by
-  simp only [Spec.stage, Stage.step]
-  rw [ite_eq_right (by omega)]
-
-theorem Spec.stage_succ_cov_new (k : ℕ) {i j : ℕ} (hij : (i = k ∧ j ≤ k) ∨ (j = k ∧ i ≤ k)) :
-    (S.stage ρ (k + 1)).cov i j = if S.sameClass i j then
-      S.hatScale ρ i * (S.stage ρ k).expect k (fun h => S.stageInput ρ k i h * S.stageInput ρ k j h)
-      else 0 := by
-  simp only [Spec.stage, Stage.step]
-  rw [ite_eq_left hij]
-  rfl
-
-theorem Spec.gram_isSelfAdjoint (k : ℕ) : IsSelfAdjoint (S.gram ρ k) :=
-  Matrix.IsHermitian.ext fun i j => by
-    simp only [Spec.gram, Matrix.of_apply, star_trivial, and_comm, mul_comm]
-
-theorem Spec.gram_row_eq_zero {k : ℕ} {i : Fin k} (hi : ¬S.reverse k i) (j : Fin k) :
-    S.gram ρ k i j = 0 := by
-  simp only [Spec.gram, Matrix.of_apply, ite_eq_right (fun h : _ ∧ _ => hi h.1)]
-
-/-- Rows are continuous in the hats when every input map σ_i φ_i(0, ·) with i < k is. -/
-theorem Spec.continuous_row (a : ℕ → ℕ → ℝ) {k : ℕ}
-    (hφ : ∀ i < k, Continuous fun u : Fin i → ℝ => S.σ i * S.φ i 0 u) :
-    Continuous fun h : ℕ → ℝ => S.row a h k := by
-  induction k with
-  | zero => exact continuous_of_const fun _ _ => funext fun t => t.elim0
-  | succ k ih =>
-    have ih' := ih fun i hi => hφ i (by omega)
-    refine ih'.finSnoc ((continuous_apply k).add (continuous_finsetSum _ fun i _ => ?_))
-    refine continuous_const.mul ((hφ i (by omega)).comp (continuous_pi fun t => ?_))
-    split_ifs
-    · exact (continuous_apply _).comp ih'
-    · exact continuous_const
-    · exact continuous_const
-
-theorem continuous_padHats (k : ℕ) : Continuous fun h : EuclideanSpace ℝ (Fin k) => padHats h :=
-  continuous_pi fun i => by
-    unfold padHats
-    split_ifs
-    · exact (EuclideanSpace.proj (𝕜 := ℝ) _).continuous
-    · exact continuous_const
-
-theorem Spec.continuous_rowInput {k : ℕ} {i : ℕ} (hi : Continuous fun u : Fin i → ℝ => S.σ i * S.φ i 0 u) :
-    Continuous fun z : Fin k → ℝ => S.rowInput z i := by
-  refine hi.comp (continuous_pi fun t => ?_)
-  split_ifs
-  · exact continuous_apply _
-  · exact continuous_const
-  · exact continuous_const
-
-omit [DecidableEq C] in
-variable {S} in
-theorem LipschitzProgram.continuous {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) {i : ℕ} (hi : i < T) :
-    Continuous fun u : Fin i → ℝ => S.σ i * S.φ i 0 u := by
-  refine (LipschitzWith.of_dist_le_mul (K := (L * i).toNNReal) fun u v => ?_).continuous
-  rw [Real.dist_eq, Real.coe_toNNReal _ (mul_nonneg P.L_nonneg i.cast_nonneg), mul_assoc]
-  refine (P.lipschitz i hi u v).trans (mul_le_mul_of_nonneg_left ?_ P.L_nonneg)
-  calc ∑ j, |u j - v j| ≤ ∑ _j : Fin i, dist u v :=
-        sum_le_sum fun j _ => by simpa [Real.dist_eq] using dist_le_pi_dist u v j
-    _ = i * dist u v := by simp
-
-end Recursion
 
 section Bridge
 
@@ -240,10 +107,10 @@ theorem momentFree_normalize : BlockMomentFree (S.sizeCDC T hD hs hle).blocks :=
 variable {S T hD hs hle} {L : ℝ} (P : LipschitzProgram S T L) (hPL : BlockPL (S.sizeCDC T hD hs hle).blocks)
 
 include P in
-theorem continuous_stageInput {k i : ℕ} (hk : k ≤ T) (hi : i < T) :
-    Continuous fun h : EuclideanSpace ℝ (Fin k) => S.stageInput (fun c => (s c : ℝ)) k i (padHats h) :=
-  (S.continuous_rowInput (P.continuous hi)).comp
-    ((S.continuous_row _ fun j hj => P.continuous (by omega)).comp (continuous_padHats k))
+theorem continuous_stageInput {k i : ℕ} (hk : k ≤ T) (hik : i ≤ k) (hi : i < T) :
+    Continuous fun h : EuclideanSpace ℝ (Fin k) => S.stageInput (fun c => (s c : ℝ)) k i (padHats h) := by
+  obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_rowInput P (S.stage (fun c => (s c : ℝ)) k).coef hk hik hi
+  exact hX.continuous hK k
 
 theorem stageInput_congr (ρ : C → ℝ) {k : ℕ} (i : ℕ) {h h' : ℕ → ℝ} (hh : ∀ j < k, h j = h' j) :
     S.stageInput ρ k i h = S.stageInput ρ k i h' := by
@@ -290,7 +157,8 @@ def HatsAgree (k : ℕ) : Prop :=
     multivariateGaussian 0 ((S.stage (fun c => (s c : ℝ)) k).hatCov k)
 
 include P in
-theorem integral_stageInput_mul {k i j : ℕ} (hk : k ≤ T) (hi : i < T) (hj : j < T)
+theorem integral_stageInput_mul {k i j : ℕ} (hk : k ≤ T) (hik : i ≤ k) (hjk : j ≤ k) (hi : i < T)
+    (hj : j < T)
     (hmap : HatsAgree S T hD hs hle k) :
     ∫ ξ, S.stageInput (fun c => (s c : ℝ)) k i (cdcHat S T hD hs hle ξ) *
         S.stageInput (fun c => (s c : ℝ)) k j (cdcHat S T hD hs hle ξ) ∂stdPi (T * (D * D)) =
@@ -299,7 +167,7 @@ theorem integral_stageInput_mul {k i j : ℕ} (hk : k ≤ T) (hi : i < T) (hj : 
   integral_cdcHat_eq_expect S T hD hs hle _ hmap
     (fun h => S.stageInput (fun c => (s c : ℝ)) k i h * S.stageInput (fun c => (s c : ℝ)) k j h)
     (fun _ _ hh => by rw [stageInput_congr _ i hh, stageInput_congr _ j hh])
-    ((continuous_stageInput P hk hi).mul (continuous_stageInput P hk hj))
+    ((continuous_stageInput P hk hik hi).mul (continuous_stageInput P hk hjk hj))
 
 include P in
 theorem integral_cdcHat_mul_stageInput {k i : ℕ} (hk : k < T) (hi : i < k) (hmap : HatsAgree S T hD hs hle k) :
@@ -308,8 +176,7 @@ theorem integral_cdcHat_mul_stageInput {k i : ℕ} (hk : k < T) (hi : i < k) (hm
       (S.stage (fun c => (s c : ℝ)) k).expect k (fun h => h i * S.stageInput (fun c => (s c : ℝ)) k k h) := by
   refine integral_cdcHat_eq_expect S T hD hs hle _ hmap (fun h => h i * _)
     (fun _ _ hh => by rw [hh i hi, stageInput_congr _ k hh]) ?_
-  refine Continuous.mul ?_ (continuous_stageInput P hk.le hk)
-  exact (continuous_apply i).comp (continuous_padHats k)
+  exact ((prefixLip_coord hi).continuous zero_le_one k).mul (continuous_stageInput P hk.le le_rfl hk)
 
 include P in
 /-- The new hat covariances of stage k + 1 are the CDC hat covariances. -/
@@ -335,7 +202,7 @@ theorem integral_cdcHat_mul_new {k t l : ℕ} (hk : k < T) (htl : (t = k ∧ l �
       rw [inputTest_eq_stageInput hPL hk.le (by omega) ht hrow, ← hin,
         inputTest_eq_stageInput hPL hk.le (by omega) hl hrow]
     refine congrArg _ ((integral_congr_ae (ae_of_all _ hint)).trans ?_)
-    exact integral_stageInput_mul P hk.le ht hl hmap
+    exact integral_stageInput_mul P hk.le (by omega) (by omega) ht hl hmap
   · rw [ite_eq_right (fun h => hc ((Programs.cls_eq_iff _ _).1 h.1)), ite_eq_right hc]
 
 omit [DecidableEq C] in
@@ -375,7 +242,7 @@ theorem l2Form_regressionInput {k : ℕ} (hk : k < T) (hrow : RowsAgree hPL k)
           (S.stageInput (fun c => (s c : ℝ)) k i (cdcHat S T hD hs hle ξ) *
             S.stageInput (fun c => (s c : ℝ)) k j (cdcHat S T hD hs hle ξ)) := fun ξ => by ring
     simp_rw [he]
-    rw [integral_const_mul, integral_stageInput_mul P hk.le (by omega) (by omega) hmap]
+    rw [integral_const_mul, integral_stageInput_mul P hk.le i.isLt.le j.isLt.le (by omega) (by omega) hmap]
     simp only [Spec.gram, Matrix.of_apply, ite_eq_left (And.intro hi hj)]
   · rw [ite_eq_right hj]
     simp only [Spec.gram, Matrix.of_apply, ite_eq_right (fun h : _ ∧ _ => hj h.2), mul_zero]
@@ -501,7 +368,7 @@ theorem canonicalDot_eq_real {k : ℕ} (hk : k < T) (hrow : RowsAgree hPL k)
     (fun i _ _ => one_mul _) (fun j => r * a j) hcoef
   rw [hsum, Submodule.coe_sum, Finset.sum_apply]
   refine Finset.sum_congr rfl fun j _ => ?_
-  rw [S.stage_succ_coef ρ k j.isLt]
+  rw [S.stage_succ_coef ρ k k j, ite_eq_left rfl, dite_eq_left j.isLt]
   by_cases hj : S.reverse k j
   · rw [ite_eq_left ((cls_eq_opp_iff_reverse S T hD hs hle k j).2 hj), Submodule.coe_smul, Pi.smul_apply,
       smul_eq_mul, regressionInput_eq_reverse hPL hk hrow j.isLt.le (Or.inr hj)]
@@ -544,7 +411,7 @@ theorem agree_of_le : ∀ k ≤ T, RowsAgree hPL k ∧ ∀ t l : Fin k,
         subst ht
         exact canonicalRow_eq_real P hPL htT hrow hmap ξ
     · by_cases htl : (t : ℕ) < k ∧ (l : ℕ) < k
-      · rw [S.stage_succ_cov_old _ k htl.1 htl.2]
+      · rw [S.stage_cov_of_le _ k.le_succ htl.1 htl.2]
         exact hcov ⟨t, htl.1⟩ ⟨l, htl.2⟩
       · exact integral_cdcHat_mul_new P hPL (by omega) (by omega) hrow hmap
 
@@ -572,8 +439,8 @@ theorem integral_canonicalClassRow_eq_realLimit (c : C) {ψ : (Fin T → ℝ) �
   have hc : Continuous (S.realRow (fun c => (s c : ℝ)) T c) := continuous_pi fun k => by
     unfold Spec.realRow
     split_ifs
-    · exact (continuous_apply k).comp
-        ((S.continuous_row _ fun i hi => P.continuous hi).comp (continuous_padHats T))
+    · obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_row P (S.stage (fun c => (s c : ℝ)) T).coef le_rfl k
+      exact hX.continuous hK T
     · exact continuous_const
   simp_rw [he]
   rw [Spec.realLimit, ← hmap]
