@@ -26,35 +26,37 @@ every line as predicted).
 ## Open PRs
 | PR | Task | What | Next step |
 |---|---|---|---|
-| #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
-| #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
-| #46 | 20 | test suite speed and memory | reviewed and fixed (head c12bcd3); after #54: lands with #60 (one full verify incl. Lean differential) |
-| #48 | 25 | open coefficient certificates (105/121) | reviewed, two fix rounds (head 5c99976); train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
-| #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | reviewed, fixed (head f2f302c); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
-| #55 | 33 | rectangular-class Z-dot, read by `rules.propagation_gain` (touches one `Rules/` arm: reconcile with task 29) | self-check done (head d0a4ce1); train 5 |
 | #59 | 8 | lint part 2 (gauge, starvation, fading; per-entry liveness; identical-writes engine fix) | self-check done (head 2f3fe63e); train 5; resolve with #57: router flagged starved under `norm_topk_prob=False` |
-| #60 | 36 | derive_for 2.5–3× faster (byte-identical), `pytest --shard` | self-check done (head 9b5735e); lands with #46 after #54 (Lean differential tests must run: it memoises rule computations) |
-| #56 | 22 | attention first-step statistics under masks | finished, self-check done (head a70ed24d); train 5 (execution dump: 78 last-digit summation-order changes) |
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
-| #58 | 18 | remove the lr-free research | lead self-check |
+| #58 | 18 | remove the lr-free research (coverage-checked; a kept rule regained a direct test) | self-check done (head 3c4bea04); lands after trains 5a and 5b: merge master, then the full suite once (it deletes widely) and the Windows golden (−sf=False ×304, two lr-free blocks deleted) |
 | #61 | 28 | library silent failures | train 5b |
-| #62 | 41 | TP universality (Haar) | lead self-check; train 6 |
-| #63 | 39 | TP almost-sure convergence | lead self-check; train 6 |
-| #64 | 44 | multi-layer trained transformer | lead self-check; train 6 |
-| #65 | 40 | TP moments without rank stability (six theorems; transposed case open) | lead self-check; train 6 |
+| #62 | 41 | TP universality (iid every degree, three classes; square Haar layered; rectangular open) | self-check done (head 2f04a8f9); train 6 |
+| #63 | 39 | TP almost-sure convergence (rank-free for `StableLipAt` nonlinearities; in-probability chain now a special case, −660 lines) | self-check done (head 89b955f); train 6 |
+| #64 | 44 | trained L-layer pre-norm transformer under Adam (every group but W_Q/W_K at step 1; QK later steps open: `AdamNet.lr_deriv`) | self-check done (head 9195104); train 6 |
+| #65 | 40 | TP moments without rank stability (transposed case reduced to one stated Prop, `ZdotMom`) | self-check done (head f0a26916); train 6; already merged train 4 + master into #51 (17 real conflicts: merge train 4's branch first so #35's head is the base): reuse it |
+| #66 | 45 | joint width–depth limit: α = 1 one-step trained limit proved along joint rays (log L = O(n)) via `netDk_loo_L2`; α = ½ prefix bound for linear ResNet; T ≥ 2 open | self-check done (head 6342f965); stacked on #51; train 6 |
+| #67 | 46 | finite-width TP rates: general n^-1/2 (exponent only); usable proved init widths for relu chains / residual MLPs (15, 52, 89, 127; residual 624–874); relu training rate refuted via KinksOK (n^-1/4 counterexample) | self-check done (head a9312de9); stacked on #51; train 6 |
+| #68 | 47 | Adam SDE theorem: chain to the exponents closed in Lean (`adam_sde_limit_classes`; diffusion bound explicit only for large K); Adam / AdamW / AdEMAMix covered; Muon trace positive (isotropic), counterexample recorded; innovations a stated default (derivation golden: 780 header lines) | self-check done (head 8c398e6b); train 6 |
+| #69 | 43 | engine soundness: x* is the lexicographic max of the executed stable set (k = 1, 2 unconditional; k ≥ 3 given named facts); silent alignment gap at a non-odd activation | lead self-check (engine fix asked); based on #51; train 6 |
+| #70 | 42 | ViT per-group diagnostic: per-role base constants, not exponents; Llama norm-gain lr is a theory lead (todo 10.7); undocumented lr·wd coupling under torch AdamW | self-check done (head 1e4a985); stacked on #53; lands after train 5b |
+| #71 | 37 | route √k: experts' own changes add as √k (frozen-router test −0.50 ± 0.015); routed output stays 0 along granularity (#49's −0.47 is finite-size); DeepSeek / Kimi exponents unchanged | lead self-check; builds on #49 |
+| #72 | 49 | speed bundle (#46 + #60 on train 4): byte-identical output, frontier 2.6× faster, full suite 1:20 at -n 4 with Lean (peak 11.9 GB) | self-check done (head a45fa02f); waits for #73, then the lead merges master, re-audits memo keys (3 known seams from its trial merge) and reruns memo / Lean differential / golden checks |
+| #73 | 50 | train 5a (#37 #44 #50 #55 #48 #56): Lean clean; suite 24 failed = 4 seam (fixed) + 19 env pins + golden | lead self-check (SHAMPOO2 init-step assumption asked); then Windows golden (78 rms last-digit lines) and merge; lands before #72 |
+| #74 | 29 | rule language 2: 4-channel Lean model, 36/40 kinds from one source (mix being ported), 0 differences on 360k cases, derivation golden identical | lead self-check; lands after #73 and train 5b (port #55's `Rules/` arm and #57's new kinds), own full suite |
 
-Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
+Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
-  Train 6 (Lean TP: #51 #62 #63 #64 #65, later tasks 43 45 46 47) when their self-checks are back.
+  Train 6 (Lean TP: #51 #62 #63 #64 #65 #66 #67 #68 #69) when their self-checks are back.
+  Train 6's #51 × train-4 merge: start from #65's resolution (f0a26916) rather than redoing it.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
 - **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)
