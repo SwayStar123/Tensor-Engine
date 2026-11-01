@@ -179,11 +179,22 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
     return {r: value for r, value in repaired.items() if value}
 
 
+def within(form: dict[int, Fraction], bound: Fraction, point: Sequence[Fraction]) -> bool:
+    """Exactly ``sum(c * point[i]) <= bound``, as one integer comparison (no per-term gcd)."""
+    num, den = 0, 1
+    for i, c in form.items():
+        p = point[i]
+        term_den = c.denominator * p.denominator
+        num = num * term_den + c.numerator * p.numerator * den
+        den *= term_den
+    return num * bound.denominator <= bound.numerator * den
+
+
 def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequence[float]) -> list[Fraction]:
     """Rationalise a solver point and repair its free coordinates exactly when rounding breaks feasibility."""
     n = len(values)
     point = [fixed[i] if i in fixed else rational(values[i]) for i in range(n)]
-    if all(sum(c * point[i] for i, c in form.items()) <= bound for form, bound in rows):
+    if all(within(form, bound, point) for form, bound in rows):
         return point
     slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
     free = [i for i in range(n) if i not in fixed]
@@ -194,7 +205,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     if repaired is None:
         raise ValueError("could not reconstruct exact primal point")
     point = [fixed[i] if i in fixed else repaired[i] for i in range(n)]
-    if any(sum(c * point[i] for i, c in form.items()) > bound for form, bound in rows):
+    if not all(within(form, bound, point) for form, bound in rows):
         raise ValueError("reconstructed primal point is infeasible")
     return point
 
@@ -300,7 +311,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
         if i >= len(point) or point[i] != value:
             problems.append(f"pin {i}: certificate value differs from requested {value}")
     for r, (form, bound) in enumerate(certificate.rows):
-        if sum(c * point[i] for i, c in form.items()) > bound:
+        if not within(form, bound, point):
             problems.append(f"row {r} ({certificate.whys[r]}) violated")
     fixed = set(certificate.pins)
     for target, dual in certificate.steps:

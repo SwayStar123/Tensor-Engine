@@ -10,7 +10,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import exact_dual, farkas_support
+from tensor_engine.lp import exact_dual, farkas_support, within
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -697,3 +697,14 @@ def test_exact_dual_of_a_dependent_support_is_basic():
     sets y_1 = 0 and y_0 = -1, so the dual is solved on a basic support: y = (0, 1/1001)."""
     rows = [({0: F(-1)}, F(0)), ({0: F(1001)}, F(1001))]
     assert exact_dual(rows, (), {0: F(1)}, [0.5, 1.5 / 1001]) == {1: F(1, 1001)}
+
+
+def test_within_is_the_fraction_sum_comparison():
+    rng = random.Random(0)
+    fraction = lambda: F(rng.randint(-6, 6), rng.randint(1, 7))  # noqa: E731
+    for _ in range(2000):
+        form = {i: fraction() for i in rng.sample(range(6), rng.randint(0, 4))}
+        point = [fraction() for _ in range(6)]
+        bound = sum((c * point[i] for i, c in form.items()), F(0)) + F(rng.randint(-1, 1), 3) * rng.randint(0, 1)
+        assert within(form, bound, point) == (sum(c * point[i] for i, c in form.items()) <= bound)
+    assert within({}, F(0), []) and not within({}, F(-1), [])

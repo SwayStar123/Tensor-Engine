@@ -216,6 +216,20 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
     assert [step.kind for step in pruning.steps] == ["alternative", "always", "desideratum"]
 
 
+def test_pruning_memo_changes_no_decision(monkeypatch):
+    """Pruning memoises `_implies` within one call; the pruning (steps included) equals the unmemoised one."""
+    from tensor_engine.solve import _pruned
+    mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
+    weaker = mu - Mono.of(width=1)
+    items = [solve.Desideratum("non_lazy", (mu, weaker, sigma), "first"),
+             solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always"),
+             solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first"),
+             solve.Desideratum("non_lazy", (mu, sigma), "mixed"), solve.Desideratum("non_lazy", (sigma, mu), "mixed")]
+    memoised = _pruned(items)
+    monkeypatch.setattr(solve, "cache", lambda function: function)
+    assert _pruned(items) == memoised
+
+
 def test_duplicate_pruning_is_an_ordered_replay_of_single_removals():
     """Adjacent and interleaved duplicates are each removed by one indexed rewrite."""
     from tensor_engine.solve import _pruned
