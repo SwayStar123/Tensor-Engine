@@ -421,15 +421,16 @@ which needs only enclosures of q (p is monotone on [0, s₁], [s₁, s₂], [s�
 of p^k on an interval follows from endpoint and critical values) and the monotone pieces of W (W' ∝ φ(u)(1 − u² − ε₀u)).
 
 **Enclosure** (`python -m experiments.muon_susceptibility cert`; rigorous: `mpmath.iv` interval arithmetic with directed
-rounding at 100 bits on float nodes, 2·10⁵ pieces per ε₀, 4.7 min for the four rows). The tail u > 8 adds at most
-1.21 W(8) (0 ≤ q ≤ 121/100 on [0, 1], Lean `nsPoly_iterate`; the same constant bounds the one non-monotone piece, around
-the maximum of W, by its total variation). The enclosures contain the adaptive quadrature of L(ε₀):
+rounding at 100 bits on float nodes, 2·10⁵ pieces per ε₀, 4.4 min for the four rows; ε₀ and √2 are enclosed exactly).
+The tail u > 8 adds at most q_max W(8), q_max = sup q on [0, 1/√2] = 1.2024 from the same range computation (Lean
+`nsPoly_iterate` gives 0 ≤ q ≤ 121/100 on [0, 1]); the same constant bounds the one non-monotone piece, around the
+maximum of W, by its total variation. The enclosures contain the adaptive quadrature of L(ε₀):
 
 | ε₀ | L(ε₀) enclosure | adaptive quadrature |
 |---|---|---|
-| 1e−3 | [0.7998, 0.8144] | 0.807056 |
+| 1e−3 | [0.7998, 0.8143] | 0.807056 |
 | 1e−4 | [−2.6273, −2.6153] | −2.621283 |
-| 1e−5 | [−6.0866, −6.0605] | −6.073548 |
+| 1e−5 | [−6.0865, −6.0606] | −6.073548 |
 | 1e−7 | [−13.854, −12.343] | −12.982784 |
 
 Asymptotically L(ε₀) = 2φ(0) q'(1/√2) ln(1/ε₀) + O(1) → −∞ (slope per decade −3.455 = 0.798 × (−1.8804) × ln 10, matched
