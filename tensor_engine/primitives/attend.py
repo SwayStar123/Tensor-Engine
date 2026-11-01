@@ -16,7 +16,7 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
 from .base import (Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
                    first_step_keys, visible_keys)
-from .softmax import classified, first_step_visibility, row_law
+from .softmax import classified, first_step_visibility, plain_rows, row_law
 
 
 class Attend(Primitive):
@@ -51,10 +51,10 @@ class Attend(Primitive):
                            ratio_of=scores, diagnostic=True),)
 
     def averaging(self, op, i):
-        # the claims are about softmax rows over a prefix of keys: weights that sum to 1 (a sink or sigmoid does not),
-        # not restricted upstream by a key mask
+        # the claims are about `Ops.causalSoftmaxRow`s: softmax rows over a prefix of the keys, summing to 1 (a sink, a
+        # sigmoid or dropout does not), i.e. the rows of a softmax's own mask (`softmax.plain_rows`); zero keys keep it
         softmax = op.inputs[0].producer
-        if i != 1 or softmax is None or softmax.kind != "softmax" or visible_keys(softmax.inputs[0]) is not None:
+        if i != 1 or softmax is None or softmax.kind != "softmax" or not plain_rows(softmax):
             return None
         return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
                          ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",

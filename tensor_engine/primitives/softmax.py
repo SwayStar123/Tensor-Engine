@@ -125,8 +125,7 @@ class Softmax(Primitive):
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
         # that reads these probabilities
-        restricted = ctx.notes.get(op.inputs[0])
-        ctx.notes[op.output] = (xs[0][0], restricted if isinstance(restricted, Visibility) else Visibility(_mask(op)))
+        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -166,6 +165,23 @@ class Softmax(Primitive):
 
 def _mask(op) -> str:
     return op.attrs.get("mask", "causal")
+
+
+def plain_rows(op) -> bool:
+    """Whether a softmax-like op's rows are its own mask's (causal or none: each row a softmax over a prefix of the
+    keys), not restricted upstream (a key mask or a join of them, `Primitive.visible_keys`)."""
+    return visible_keys(op.inputs[0]) is None
+
+
+def row_visibility(op, ctx) -> Visibility:
+    """The keys each row of a softmax-like op sees: its own mask's for `plain_rows`, else the restriction its input's
+    producer noted (`Keymask.predict`, `Concat.predict`)."""
+    if plain_rows(op):
+        return Visibility(_mask(op))
+    restricted = ctx.notes.get(op.inputs[0])
+    if not isinstance(restricted, Visibility):
+        raise ValueError(f"{op.output.name}: its keys are restricted upstream, but no key visibility was noted")
+    return restricted
 
 
 def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:

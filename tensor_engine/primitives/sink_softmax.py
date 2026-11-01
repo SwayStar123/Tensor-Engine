@@ -26,7 +26,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from .base import Primitive, RegimeRead, finite_keys
-from .softmax import MASKS, readable, softmax_keys
+from .softmax import MASKS, readable, row_visibility, softmax_keys
 
 
 class SinkSoftmax(Primitive):
@@ -150,11 +150,8 @@ class SinkSoftmax(Primitive):
         return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
 
     def predict(self, op, xs, ctx):
-        from .keymask import Visibility
-        restricted = ctx.notes.get(op.inputs[0])
-        base = restricted if isinstance(restricted, Visibility) else Visibility(op.attrs["mask"])
         # the sink logit at init: zero, or a draw of mean zero (a typical value)
-        ctx.notes[op.output] = (xs[0][0], base.with_sink(0.0))
+        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx).with_sink(0.0))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     def init(self, op, shape, scale, ctx):
