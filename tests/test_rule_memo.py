@@ -1,6 +1,7 @@
 """`rule_memo`: the memo of change-rule calls inside a derivation or evaluation changes no observable result, and an
 entry is replayed only where everything it read of the context is the same."""
 from dataclasses import replace
+from fractions import Fraction as F
 from types import SimpleNamespace
 
 import pytest
@@ -132,6 +133,25 @@ def test_once_runs_once_per_key_in_a_scope_and_replays_its_logs():
         assert [run(("k",), 1), run(("k",), 1)] == fresh and len(calls) == 3
         assert run(("other",), 2)[0] == [2] and len(calls) == 4
     assert run(("k",), 1) == fresh[0] and len(calls) == 5           # the scope's entries are gone
+
+
+def test_a_claims_shared_reading_is_its_evaluation_by_representation():
+    """`Claim.exponent` shares readings per claim (by identity) and input representation: a hit prints as the
+    claim's own evaluation, and equal envelopes printed differently read separately."""
+    from tensor_engine.claims import core
+    claim = core.Claim("shared_reading_test", "", "", terms=((("x", F(1)), ("y", F(-1, 2))), (("x", F(2)),)),
+                       lean_identity="")
+    twin = replace(claim, terms=((("x", 1), ("y", F(-1, 2))), (("x", 2),)))
+    assert claim == twin
+    for x in (MONO, *EQUAL_ENVELOPES):
+        for y in (L, *EQUAL_ENVELOPES):
+            fresh = repr(core._evaluate(claim, {"x": x, "y": y}))
+            assert repr(claim.exponent(x=x, y=y)) == repr(claim.exponent(x=x, y=y)) == fresh
+            assert repr(twin.exponent(x=x, y=y)) == repr(core._evaluate(twin, {"x": x, "y": y}))
+    core._reading.cache_clear()
+    for x in (*EQUAL_ENVELOPES, *EQUAL_ENVELOPES):
+        claim.exponent(x=x, y=L)
+    assert core._reading.cache_info()[:2] == (2, 2)          # (hits, misses): one entry per representation
 
 
 def built_parts_observed(monkeypatch, d, swept_memo: bool):
