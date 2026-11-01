@@ -62,3 +62,10 @@ lion 2302.06675v4
 adafactor 1804.04235v1
 shampoo 1802.09568v2
 hyper_connections 2409.19606v3
+normuon 2510.05491v1
+adamuon 2507.11005v3
+lamb 1904.00962v5
+lars 1708.03888v3
+ademamix 2409.03137v2
+mars 2411.10438v4
+adam_mini 2406.16793v7

@@ -1,13 +1,12 @@
 /- The limit of T executed batch Muon steps with the clip internal to the proof, and nondegeneracy.
 
    Inside the proof κ is any positive number below every τ*_w (w < T, `tau_exec_pos`): the clipped program
-   (normalisation 1/(√max(τ, κ) + ε0)) then has the same limit as the executed one (`thetaStarG_congr`: the two agree
+   (normalisation 1/(√max(τ, κ) + ε0)) then has the same limit as the executed one (`thetaStarG_congr_at`: the two agree
    at the limit moments), it is nondegenerate (`mu_nonDegenerate`), and `muon_exec_limit` transfers its limit to the
    executed program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Limit
 import TensorEngine.Proofs.MuonBatch.Pivots
-import TensorEngine.Proofs.Programs.Muon.LimCongr
 
 set_option linter.deprecated false
 
@@ -18,20 +17,20 @@ noncomputable section
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 open Limits (PseudoLipschitz)
-open TensorEngine.Programs.GenX.Muon (nzExec nzClip lip_nzClip thetaStarG_congr)
+open TensorEngine.Programs.GenX.Muon (nzExec nzClip lip_nzClip)
 
 section Nondeg
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 /-- **The batch Muon program is nondegenerate** (any normalisation map for which it is jointly pseudo-Lipschitz). -/
 theorem mu_nonDegenerate (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) (hB : 0 < C.B)
-    (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hinj : Function.Injective act)
-    (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ f, dl f ≠ 0)
+    (hin : FwdCond C act dact) (hη : η ≠ 0)
+    (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
     (hbd : ∃ B, ∀ x, |act x| ≤ B) :
     NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks nz act dact dl η lam)
       (muPsi C μ ks nz act dact dl η lam) C.lay.tK := by
-  have hpiv := mu_pivots hφ hB hK hη hinj hdact hdact2 hdl hbd
+  have hpiv := mu_pivots hφ hB hin hη hdact hdact2 hdl hbd
   have hSnb : C.lay.S < C.lay.nb := by show C.T * C.B < C.T * C.B + C.B; omega
   intro u j huj hj hm
   have hu : u < C.lay.tK := huj.trans hj
@@ -66,7 +65,7 @@ end Nondeg
 
 section Clip
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact dl : ℝ → ℝ} {η lam ε0 : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam ε0 : ℝ}
 
 /-- The limit moments of the executed program. -/
 local notation "MS" => muMomStar C μ ks (nzExec ε0) act dact dl η lam
@@ -114,7 +113,7 @@ lemma theta_clip_eq (hB : 0 < C.B) (κ : ℝ) {k : ℕ} (hk : k ≤ C.lay.tK)
         (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK k
       = thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzExec ε0) act dact dl η lam)
         (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK k :=
-  thetaStarG_congr C.lay.tMat C.lay.tTr (fun _ => 1) C.lay.tK k fun a ha u =>
+  thetaStarG_congr_at C.lay.tMat C.lay.tTr (fun _ => 1) C.lay.tK k fun a ha u =>
     clip_agree hB κ (lt_of_lt_of_le ha hk) (hc a ha) u
 
 lemma zG_clip_eq (hB : 0 < C.B) (κ : ℝ) {k : ℕ} (hk : k ≤ C.lay.tK)
@@ -126,7 +125,7 @@ lemma zG_clip_eq (hB : 0 < C.B) (κ : ℝ) {k : ℕ} (hk : k ≤ C.lay.tK)
         (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzExec ε0) act dact dl η lam)
           (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK k) := by
   rw [theta_clip_eq hB κ hk hc]
-  refine (Muon.zG_congr_phi C.lay.tMat C.lay.tTr (fun _ => 1) _ fun a ha u => ?_).symm
+  refine (zG_congr_phi C.lay.tMat C.lay.tTr (fun _ => 1) _ fun a ha u => ?_).symm
   have hm : (fun b : Fin a => pg (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
       (muPhi C μ ks (nzExec ε0) act dact dl η lam) (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK k) 4 b b)
       = ME a := funext fun b => pg_thetaStarGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) _ _ ha.le 4 b.isLt b.isLt

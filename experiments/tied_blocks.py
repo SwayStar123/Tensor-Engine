@@ -100,7 +100,7 @@ def forward_sum(alpha: str, tied: bool, seeds: int):
 def gradient_accumulation(alpha: str, seeds: int, weight: str = "W_q"):
     """Per depth: RMS gradient of the shared ``weight`` of the tied stack / RMS gradient of one layer's independent copy in the
     untied stack (mean over that stack's layers and over seeds), at init on one batch."""
-    from tensor_engine.validate import _objective
+    from tensor_engine.validate import _mean_loss
     d = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=alpha)), ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     out = []
@@ -112,7 +112,7 @@ def gradient_accumulation(alpha: str, seeds: int, weight: str = "W_q"):
                 graph, shape, model = _setup(alpha, tied, depth, seed, (d, rules))
                 targets = torch.randint(0, BASE["vocab"], (2, 8))
                 logits, _ = model(None, inputs=_inputs(graph, shape, 2, 8))
-                sum(_objective(t, y, targets, 2) for t, y in zip(graph.loss_inputs, logits)).backward()
+                _mean_loss(graph, logits, targets, 2).backward()
                 grads = [p.grad.pow(2).mean().sqrt().item() for k, p in model.params.items() if k.startswith(weight + "__")]
                 rms[tied] = float(np.mean(grads))
             ratios.append(rms[True] / rms[False])

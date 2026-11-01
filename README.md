@@ -67,7 +67,7 @@ Only names in `tensor_engine.__all__` are public API.
 import json
 import torch
 from torch import nn
-from tensor_engine import ADAM, derive, export_rules, format_table, parameterize, trace
+from tensor_engine import ADAM, derive_for, export_rules, format_table, parameterize, trace
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -81,7 +81,7 @@ class MLP(nn.Module):
 
 example = lambda model: (torch.randn(2, 8),)
 traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
-derivation = derive(traced.graph)
+derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))
 rule_document = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases,
@@ -101,30 +101,30 @@ For a hand-built IR, the same path starts with a `Graph`:
 
 <!-- package-check: no-torch hand-built-ir -->
 ```python
-from tensor_engine import ADAM, Graph, derive, format_table, parameterize
+from tensor_engine import ADAM, Graph, derive_for, format_table, parameterize
 
 graph = Graph()
 d_in, width, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
 hidden = graph.act(graph.linear(graph.input("x", d_in), width, "W_in"), "relu")
 hidden = graph.act(graph.linear(hidden, width, "W_h"), "relu")
 graph.loss(graph.linear(hidden, d_out, "W_out"))
-print(format_table(parameterize(derive(graph), ADAM)))
+print(format_table(parameterize(derive_for(graph, ADAM), ADAM)))
 ```
 
 For this three-layer graph the table is:
 
 ```text
-param  shape            multiplier  init std  lr    eps   wd  1-beta
------  ---------------  ----------  --------  ----  ----  --  ------
-W_in   hidden x in      1           1         1     n^-1  1   1
-W_h    hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1
-W_out  out x hidden     1           n^-1      n^-1  1     n   1
+param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----  ----  --  -------  -------
+W_in   hidden x in      1           1         1     n^-1  1   1        1
+W_h    hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1        1
+W_out  out x hidden     1           n^-1      n^-1  1     n   1        1
 ```
 
 This is μP for Adam, derived rather than looked up, including where ε must sit.
 
-Swap ADAM for MUON, SGD or LION to change the update geometry, or SOAP, SHAMPOO, ADAFACTOR
-for preconditioning, and the table changes the way the theory says it should.
+Swap ADAM for MUON, SGD or LION (derive with `derive_for(graph, OPT)`: the derivation depends on the optimizer) to change the update geometry, SOAP, SHAMPOO, ADAFACTOR or ADAM_MINI
+for preconditioning, or LAMB / LARS for weight-relative steps, and the table changes the way the theory says it should.
 
 ### 2. Apply and validate the rules
 
@@ -271,7 +271,7 @@ the derived rules with `Stiefel` weights an MLP's certified constants do not gro
 |---|---|
 | **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
-| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, Modula's dualisation without per-layer choices. `Sphere(...)` puts any of them on a hypersphere; `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
+| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, Modula's dualisation without per-layer choices. `Sphere(...)` puts any of them on a hypersphere; `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
 | **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
 | **Input capture** (`capture.py`) | Muon's lr assumes its update captures a Θ(1) share of the input energy. `Derivation.capture` gives each Muon parameter its own-input, population, persistence and depth obligations, each derived, conditional on stated premises or undetermined, from per-primitive input-law rules and the loss's position invariances. Conditional alternatives do not change coefficients. |

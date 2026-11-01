@@ -9,7 +9,8 @@ import torch
 
 from tensor_engine import (ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Sphere, SpectralBall, Stiefel,
                            derive_for, parameterize)
-from tensor_engine.calculus import Assignment
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
+from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_optim import EngineOptimizer, update_config
@@ -198,11 +199,20 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
     ball = _assignment(optimizer, SpectralBall())
     _, free_rules = _rules(optimizer)
     _, ball_rules = _rules(ball)
-    matrices = {name for name, p in mlp(2).params.items() if p.is_matrix}
-    # the projection is no plain step
-    unplain = {name: replace(r, plain_step=False) if name in matrices else r for name, r in free_rules.items()}
-    assert ball_rules == unplain
     graph = mlp(2)
+    geometry = param_geometry(graph)
+    matrices = {name for name, p in graph.params.items() if p.is_matrix}
+    kept = {name for name in matrices if optimizer.transform_for(graph.params[name], geometry[name]).keeps_row_space}
+    assert ball_rules.keys() == free_rules.keys()
+    for name, free in free_rules.items():
+        expected = replace(free, plain_step=False) if name in matrices else free     # the projection is no plain step
+        if name in kept:    # its clip leaves Muon's row space: the capture is uncertified and rests on attainment
+            assert set(ball_rules[name].assumes) == (set(free.assumes) - {ORTHOGONAL_INPUT_CAPTURE}) | {
+                UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE}
+            assert free.capture is not None and ball_rules[name].capture is None
+            expected = replace(expected, assumes=ball_rules[name].assumes, capture=None)
+        assert ball_rules[name] == expected, name
+    assert bool(kept) == (optimizer is MUON)
     for name, g in param_geometry(graph).items():
         param = graph.params[name]
         assert ball.noise_powers(param, g) == optimizer.noise_powers(param, g)

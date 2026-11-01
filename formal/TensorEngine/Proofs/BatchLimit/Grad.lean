@@ -1,10 +1,10 @@
 /- The per-example backward map of the executed network is the gradient of ℓ_b ∘ f (`netGradV`, `netGradW`,
-   `netGradU` of `Net.lean`, for inputs of any dimension d): coordinate derivatives of the executed forward pass
+   `netGradU` of `Sample.lean`, for inputs of any dimension d): coordinate derivatives of the executed forward pass
    (`Ops.linear`), for act differentiable with derivative act' and ℓ differentiable with derivative ℓ'. The batch step
    (`Cfg.stepU/W/V`) is then the SGD step of the mean loss (1/B) Σ_b ℓ_b(f(x_b)) (the derivative of a mean is the mean of
    the derivatives). Port of `Programs/General/X/MlpNet.lean` (d = 2) to general d. -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.BatchLimit.Net
+import TensorEngine.Proofs.BatchLimit.Sample
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open Finset

@@ -49,6 +49,7 @@ def derivation() -> str:
     from tensor_engine import rules, sde
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
+    from tensor_engine.update_norms import Clipped
     from tests.derivation_grid import ASSUMPTIONS, FULL_ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
     def show(d):
@@ -94,7 +95,8 @@ def derivation() -> str:
     # the optimizer calculus on its own
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
     transforms = {"id": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False),
-                  "adafactor": Elementwise(power=2), "muon": Orthogonal(), "muon1": Orthogonal("one"),
+                  "adafactor": Clipped(Elementwise(power=2, moment="factored")),
+                  "adam_mini": Elementwise(moment="block"), "muon": Orthogonal(), "muon1": Orthogonal("one"),
                   "sh": Kronecker(0.25, 0.25), "sh2": Kronecker(0.5, 0.5), "shfull": Kronecker(0.25, 0.25, rank="full"),
                   "shblock": Kronecker(0.25, 0.25, block=(Mono.of(block=1), Mono.of(block=1))),
                   "soap": Rotated(True, True), "soapL": Rotated(True, False),
@@ -142,8 +144,8 @@ def _model_cases():
 
 
 def _optimizers():
-    from tensor_engine.calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Kronecker,
-                                        Sphere)
+    from tensor_engine.calculus import ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Kronecker, Sphere
+    from tensor_engine.update_norms import ADAFACTOR
     return {
         "sgd": SGD, "adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "shampoo2": SHAMPOO2,
         "shampoo_asym": Chain(Kronecker(0.5, 0.25), "shampoo_asym"), "soap": SOAP, "adafactor": ADAFACTOR,
@@ -536,13 +538,15 @@ def correlation_section() -> list[str]:
     import numpy as np
 
     from tensor_engine import newton_schulz
-    from tensor_engine.step_correlation import lag_correlation
     out = []
     rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
     for direction, transform in _transforms().items():
         f = transform.momentum_filter((0.9, 0.99))
-        out.append(f"filter {direction}: {' '.join(_fl(x) for x in f)} "
-                   f"lag={' '.join(_fl(x) for x in lag_correlation(*f))}")
+        rho = f.autocorrelation()
+        tails = [x for tail in f.tails for x in tail]
+        lags = [*rho.taps[1:], *(x for tail in rho.tails for x in tail)]        # rho_0 = 1
+        out.append(f"filter {direction}: {' '.join(_fl(x) for x in (*f.taps, *tails))} "
+                   f"lag={' '.join(_fl(x) for x in lags)}")
         for shape in ((16, 16), (8, 32)):
             out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
     for shape in ((16, 16), (8, 32), (64, 16)):

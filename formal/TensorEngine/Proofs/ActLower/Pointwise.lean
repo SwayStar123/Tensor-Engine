@@ -58,6 +58,15 @@ lemma sq_le_tanh_sq_mul (x : ℝ) : x ^ 2 ≤ Real.tanh x ^ 2 * (1 + x ^ 2) := b
   rw [div_mul_eq_mul_div, le_div_iff₀ hpos]
   nlinarith
 
+/-- |tanh y| ≥ 1/2 for |y| ≥ 1 (from y² ≤ tanh² y (1 + y²)). -/
+lemma half_le_abs_tanh {y : ℝ} (hy : 1 ≤ |y|) : 1 / 2 ≤ |Real.tanh y| := by
+  have h := sq_le_tanh_sq_mul y
+  have hy2 : 1 ≤ y ^ 2 := by nlinarith [sq_abs y, abs_nonneg y]
+  by_contra hge
+  have h2 : Real.tanh y ^ 2 < 1 / 4 := by
+    nlinarith [abs_nonneg (Real.tanh y), sq_abs (Real.tanh y), lt_of_not_ge hge]
+  nlinarith
+
 /-- The quadratic minorant of tanh² tangent at x² = u₀: (1 + 2u₀) x² − x⁴ ≤ (1 + u₀)² tanh² x (any real u₀). -/
 lemma tanh_sq_quad (x u0 : ℝ) : (1 + 2 * u0) * x ^ 2 - x ^ 4 ≤ (1 + u0) ^ 2 * Real.tanh x ^ 2 := by
   have h := sq_le_tanh_sq_mul x

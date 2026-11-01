@@ -1,9 +1,10 @@
 """Correlations between an optimizer's successive steps on i.i.d. Gaussian gradients: derived, not simulated.
 
 * ``rho_d``: the lag-d autocorrelation of the momentum filter's output. Each transform states its executed filter
-  (`calculus.Transform.momentum_filter`) as a leading tap and a geometric tail, h_0 = a, h_k = c r^k (k >= 1), so
-  rho_d = kappa r^d with kappa = (a c + c^2 s) / (a^2 + c^2 s), s = r^2 / (1 - r^2) (`lag_correlation`); an EMA
-  (a = c = 1 - beta1) has kappa = 1; no first moment: rho_d = 0.
+  (`calculus.Transform.momentum_filter`) as leading taps plus geometric tails (`linear_filter.Filter`), whose
+  autocorrelation is of the same form (`Filter.autocorrelation`): one tap and tail h_0 = a, h_k = c r^k give
+  rho_d = kappa r^d with kappa = (a c + c^2 s) / (a^2 + c^2 s), s = r^2 / (1 - r^2); an EMA (a = c = 1 - beta1) has
+  kappa = 1; no first moment: rho_d = 0.
 * ``f``: the transform's correlation map (`calculus.Transform.correlation_map`), E<u(A), u(B)> / E|u|^2 for jointly
   Gaussian A, B of entry correlation rho (Mehler: a power series in rho with nonnegative coefficients, f(0) = 0,
   f(1) = 1); each transform states its own, with its approximation. Where the stated map is only adequate at some
@@ -22,35 +23,22 @@ from typing import Callable
 import numpy as np
 import torch
 
-
-def lag_correlation(a: float, c: float, r: float) -> tuple[float, float]:
-    """(kappa, r) with rho_d = kappa r^d (d >= 1) for the filter h_0 = a, h_k = c r^k."""
-    if r == 0 or c == 0:
-        return 0.0, 0.0
-    s = r * r / (1 - r * r)
-    return (a * c + c * c * s) / (a * a + c * c * s), r
+from .linear_filter import Filter
 
 
-def filter_gram(filt: tuple[float, float, float], start: int, stop: int) -> np.ndarray:
-    """Correlations of the inputs the transform sees at steps start..stop-1 (step 0: the filter's first,
-    its state starting at zero), for the filter h_0 = a, h_j = c r^j truncated at the first gradient: step
-    k's input is sum_{j <= k} h_j g_{k-j}, so for i < k = i + d, with s_i = r^2 (1 - r^(2i)) / (1 - r^2),
-    <in_i, in_k> = c r^d (a + c s_i) and |in_i|^2 = a^2 + c^2 s_i. Stationary limit: kappa r^d
-    (`lag_correlation`)."""
-    a, c, r = filt
-    i = np.arange(start, stop, dtype=float)
-    if r == 0 or c == 0:
-        return np.eye(len(i))
-    s = r * r * (1 - r ** (2 * i)) / (1 - r * r)
-    norm = a * a + c * c * s
+def filter_gram(filt: Filter, start: int, stop: int) -> np.ndarray:
+    """Correlations of the inputs the transform sees at steps start..stop-1 (step 0: the filter's first, its state
+    starting at zero), for the filter truncated at the first gradient: step k's input is sum_{j <= k} h_j g_{k-j}, so
+    for i <= k = i + d, <in_i, in_k> = sum_{m <= i} h_m h_{m+d} (`Filter.truncated_cross`). Stationary limit: the
+    filter's autocorrelation."""
+    i = np.arange(start, stop)
     lo = np.minimum.outer(i, i)
     d = np.abs(np.subtract.outer(i, i))
-    cross = c * r ** d * (a + c * r * r * (1 - r ** (2 * lo)) / (1 - r * r))
-    gram = np.where(d > 0, cross, np.diag(norm))
-    return gram / np.sqrt(np.outer(norm, norm))
+    norm = filt.truncated_cross(i, 0)
+    return filt.truncated_cross(lo, d) / np.sqrt(np.outer(norm, norm))
 
 
-def step_gram(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.ndarray], start: int,
+def step_gram(filt: Filter, f: Callable[[np.ndarray], np.ndarray], start: int,
               stop: int) -> np.ndarray:
     """E<u_i, u_k> for the unit steps taken on Gaussian gradients at steps start..stop-1: the correlation map f
     applied to the transform's inputs' correlations (`filter_gram`)."""
@@ -62,7 +50,7 @@ def step_gram(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.nda
 def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -> float:
     """Correlation inflation ``K_a`` for a decayed stationary update sequence.
 
-    This is ``1 + 2 sum_(d>=1) a^d f(kappa r^d)`` from claim ``weight_decay_equilibrium`` (d), using the
+    This is ``1 + 2 sum_(d>=1) a^d f(rho_d)`` from claim ``weight_decay_equilibrium`` (d), using the
     transform's correlation map at this shape (`shape_map`). It assumes stationary steps: claim (d)'s Toeplitz Gram
     holds from step 0, after any optimizer burn-in. Terms end when geometric decay reaches float resolution.
     """
@@ -70,11 +58,11 @@ def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -
         raise ValueError("decay contraction must satisfy |a| < 1")
     if a == 0:
         return 1.0
-    kappa, r = lag_correlation(*transform.momentum_filter(betas))
+    rho = transform.momentum_filter(betas).autocorrelation()
     correlation = shape_map(transform, rows, cols)
     n = math.ceil(math.log(np.finfo(float).eps) / math.log(abs(a)))
     d = np.arange(1, n + 1)
-    total = np.sum(a ** d * correlation(kappa * r ** d))
+    total = np.sum(a ** d * correlation(rho(d)))
     return 1 + 2 * float(total)
 
 
@@ -82,7 +70,7 @@ def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -
 
 RANDN_SLICE = 2 ** 20  # multiples of 16 preserve the CPU normal stream, including odd matrix shapes
 
-# input correlations at which the map is measured (the steps' lag correlations kappa r^d sweep (0, kappa];
+# input correlations at which the map is measured (the steps' lag correlations rho_d sweep (0, rho_1];
 # the correction to the stated map is interpolated linearly, zero at 0 and 1). The correction is convex at
 # small rho (up to 0.03 at 128 x 344), so a sparse grid's chords bias it: at spacing 0.05 the
 # interpolation error is ~1e-4.

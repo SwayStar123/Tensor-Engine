@@ -16,12 +16,11 @@ they have no exponent reading.
 """
 from __future__ import annotations
 
-from .adam_limit import _PIVOT
 from .core import Claim, claim_exports
 
 AREA = "StableDegree"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.TanhAdam",
-                                 "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit",
+                                 "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
                                  "TensorEngine.Proofs.StableDegree.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -131,7 +130,7 @@ DEGREE_UPGRADE = Claim(
 """,
 )
 
-_STABLE = ("Programs.GenX.JointPL ψ → ∀ (K : ℕ), "
+_STABLE = ("∀ (K : ℕ), "
            "(∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) → "
            "(∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c))")
 
@@ -140,7 +139,7 @@ STABLE_MASTER_DEGREE = Claim(
     used_by=("the NETSOR⊤+ master theorem for test functions of degree p > 1 without rank stability: the products "
              "and powers of G-vars of growth |u|^(p+1) (fourth moments, cubic tests); `mlp_t_steps_degree`"),
     statement=(_DEFS + " Program and hypotheses of `netsor_moment_master_stable` (NETSOR⊤+ program with input maps "
-               "φ_k and moment nonlinearities ψ_b: ψ jointly pseudo-Lipschitz; every φ_k (k < K) mean-square stable "
+               "φ_k and moment nonlinearities ψ_b: every φ_k (k < K) mean-square stable "
                "at the limit moments `momStar`; every ψ_b (b <= K) with stable averages; no rank or "
                "nondegeneracy hypothesis; Gaussian square n x n matrices; the executed program's G-vars "
                "`Programs.GenX.gvarsT`, the limit row map `Programs.GenX.zG` at the limit parameters). (1) For every "
@@ -214,48 +213,35 @@ ADAM_NET_AVG_DEGREE = Claim(
              "(fourth moments of the hidden pre-activation h2_t, cubic tests), and what they need beyond round 3's "
              "feature-change result ms(h1_t - h1_0), which is already a degree-1 average"),
     statement=(_DEFS + " The network, trained quantities and hypotheses of `adam_mlp_t_steps_limit` (μP Adam, T steps "
-               "of the shipped update; Reg c: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0; every "
-               "transposed use of W has a nonzero limit pivot in the ideal program, which is `Programs.GenX.RankStableG`; "
-               "discharged for η ≠ 0, act injective, act' never 0 and not constant, ℓ' never 0, 0 ≤ β₁ < 1). Let sel "
+               "of the shipped update; Reg c: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0; no pivot "
+               "condition). Let sel "
                "select D of the trained quantities q in {h1_t, act(h1_t), h2_t, v_t, δh2_t : t ≤ T} (`netQ` of the "
                "executed network after t steps; `trainQ` at the limit rows (`uStar`, `zStar`)). (1) For every p, ALL "
                "degree-p averages (1/n) sum_i f(q_sel(i)) of the executed network converge in probability to E f(q_sel "
                "at the limit row) IF AND ONLY IF the (p+1)-th powers of the selected quantities' row norms are "
                "empirically uniformly integrable in probability. Degree 1 (ms of any of them, ms(h2_t - h2_0), inner "
                "products) needs no such hypothesis (`adam_mlp_t_steps_limit`); degree p >= 2 (|h2|^4, cubic tests) "
-               "needs it, and it is NOT proved here: the ideal program is rank stable and satisfies it, but the "
-               "executed network is only close to it in mean square, which controls no higher moment. h2_t and δh2_t are not "
+               "needs it, and it is NOT proved here: the frozen ideal program (moment-free, hence rank stable) would "
+               "satisfy it (`stable_master_degree` (2); not instantiated here), but the executed network is only "
+               "close to it in mean square, which controls no higher moment. h2_t and δh2_t are not "
                "dominated by the initial Gaussian rows (δh2_t = ℓ'(f_t) v_t act'(h2_t) carries the random scalar ℓ'(f_t), "
                "not bounded in the hypotheses, and h2_t involves W_0 applied to vectors that depend on W_0), whereas h1_t, "
                "v_t, act(h1_t) are (`adam_net_avg_degree_free`). Unproved heuristic, not used anywhere: h2_t ≈ the G-var "
                "W_0 act(h1_t)/√n up to a bounded drift, so the hypothesis would be one on the executed G-vars W_0 x/√n. "
-               "The hypothesis is checked numerically (tests/test_claims_stable_degree.py). (2) tanh with the logistic loss: (1) holds with no "
-               "hypothesis beyond η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Proof: `degree_upgrade` with `adam_net_avg_limit` "
-               "(degree 1) and pseudo-Lipschitz limit coordinates (the limit rows are pseudo-Lipschitz in the "
-               "Gaussian row, `AdamMlp.idealPL_of_gen`, `locPL_stGM`)."),
+               "The hypothesis is checked numerically (tests/test_claims_stable_degree.py). tanh with the logistic loss satisfies Reg c "
+               "(`adam_mlp_tanh_logistic`), so (1) holds for it. Proof: `degree_upgrade` with `adam_net_avg_limit` (degree 1) and "
+               "pseudo-Lipschitz limit coordinates (the limit rows are pseudo-Lipschitz in the Gaussian row, "
+               "`AdamMlp.plx_uStar`, `AdamMlp.plx_zStar`)."),
     terms=(),
     lean_identity="""
-(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → (∀ t < T, """ + _PIVOT + """) →
+(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
     (Programs.StableDeg.ConvDeg p (fun n Ws i d => Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i)
         (fun ξ d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2
           (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
           (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ))
       ↔ Programs.StableDeg.TailUI (p + 1)
-        (fun n Ws i d => Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i))) ∧
-(∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
-  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
-    (Programs.StableDeg.ConvDeg p
-        (fun n Ws i d => Programs.AdamMlp.netQ (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T Ws (sel d).1 (sel d).2 i)
-        (fun ξ d => Programs.AdamMlp.trainQ (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) (sel d).1 (sel d).2
-          (Programs.AdamMlp.uStar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T
-            (Programs.AdamMlp.Fstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T)
-            (Programs.AdamMlp.Gstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T) ξ)
-          (Programs.AdamMlp.zStar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T
-            (Programs.AdamMlp.Fstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T)
-            (Programs.AdamMlp.Gstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T) ξ))
-      ↔ Programs.StableDeg.TailUI (p + 1)
-        (fun n Ws i d => Programs.AdamMlp.netQ (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T Ws (sel d).1 (sel d).2 i)))
+        (fun n Ws i d => Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i)))
 """,
 )
 
@@ -263,38 +249,33 @@ _ADAM_SEL = """(fun n Ws i d => Programs.AdamMlp.netQ {c} T Ws (sel d).1 (sel d)
         (fun ξ d => Programs.AdamMlp.trainQ {c} (sel d).1 (sel d).2
           (Programs.AdamMlp.uStar {c} T (Programs.AdamMlp.Fstar {c} T) (Programs.AdamMlp.Gstar {c} T) ξ)
           (Programs.AdamMlp.zStar {c} T (Programs.AdamMlp.Fstar {c} T) (Programs.AdamMlp.Gstar {c} T) ξ))"""
-_TANH = "(Programs.AdamMlp.tanhCfg η β₁ β₂ e0)"
 
 ADAM_NET_AVG_DEGREE_FREE = Claim(
     name="adam_net_avg_degree_free",
     used_by=("the executed Adam network (`adam_mlp_t_steps_limit`): every-degree averages of the first-layer "
              "pre-activation h1_t, act(h1_t) and the readout weights v_t, e.g. the first-layer feature change "
-             "(1/n) sum_i (h1_t - h1_0)_i^4, with no uniform integrability hypothesis (the Reg c and pivot hypotheses of `adam_mlp_t_steps_limit` remain)"),
+             "(1/n) sum_i (h1_t - h1_0)_i^4, with no uniform integrability hypothesis (the Reg c hypothesis of `adam_mlp_t_steps_limit` remains)"),
     statement=(_DEFS + " The network and notation of `adam_net_avg_degree`. (1) UNCONDITIONAL (no hypothesis on the "
                "configuration c or on T; the only part of this claim with no hypothesis): the first two executed G-vars, "
                "h1_0 = g^0 and v_0 = g^1 (`Programs.AdamMlp.aA` at 0, 1), are empirically uniformly integrable at every order: they are the G-vars of a two-instruction program with constant inputs "
                "(two independent matrices applied to the vector 1, exact N(0, 1) row sums), which is rank "
                "stable, so `netsor_moment_master_theorem` (every degree) and `degree_upgrade` give it. (2) UNDER the "
-               "hypotheses of `adam_mlp_t_steps_limit` (Reg c, nonzero pivots of the transposed uses; they are used for "
-               "the degree-1 convergence, only the integrability hypothesis is removed), and any "
+               "hypothesis of `adam_mlp_t_steps_limit` (Reg c; it is used for the degree-1 convergence, only the "
+               "integrability hypothesis is removed), and any "
                "selection sel of quantities among h1_t, act(h1_t), v_t (quantity indices 0, 1, 3; NOT h2_t = 2 or δh2_t = 4), "
                "every degree-p average of the executed network converges in probability to its expectation under the "
                "limit rows, for every p. Proof: Adam's update is bounded by one constant B (`adam_map_bounded_lipschitz`), "
                "so |h1_t - h1_0| <= t η B and |v_t - v_0| <= t η B, and |act| <= B_act; hence every selected row is "
                "dominated, |row_i| <= C (1 + |(h1_0, v_0)_i|), the (p+1)-th powers are uniformly integrable "
                "(domination: tail of the dominated array <= K times tail of the dominating one), and "
-               "`adam_net_avg_degree` applies. (3) tanh with the logistic loss: (2) with Reg c and the pivots "
-               "discharged, i.e. under the hyperparameter ranges η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0 only. Not covered: h2_t and δh2_t (`adam_net_avg_degree`)."),
+               "`adam_net_avg_degree` applies; tanh with the logistic loss satisfies Reg c (`adam_mlp_tanh_logistic`). Not covered: h2_t and δh2_t (`adam_net_avg_degree`)."),
     terms=(),
     lean_identity="""
 (∀ (c : Programs.AdamMlp.Cfg) (T p : ℕ), Programs.StableDeg.TailUI (p + 1)
     (fun n Ws i (j : Fin 2) => Programs.AdamMlp.aA c T Ws i (j : ℕ))) ∧
-(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → (∀ t < T, """ + _PIVOT + """) →
+(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 ≠ 2 ∧ (sel d).1 ≠ 4) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """) ∧
-(∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
-  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 ≠ 2 ∧ (sel d).1 ≠ 4) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c=_TANH) + """)
+    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """)
 """,
 )
 
@@ -302,15 +283,11 @@ ADAM_NET_AVG_DEGREE_FREE = Claim(
 ADAM_LOSS_SCALAR_BOUND = Claim(
     name="adam_loss_scalar_bound",
     used_by=("TailUI products containing the executed Adam loss derivative"),
-    statement=("Under `Reg c`, ideal-program rank stability, and `t ≤ T`, the executed loss derivative exceeds "
-               "some fixed threshold with probability tending to zero."),
+    statement=("Under `Reg c` and `t ≤ T`, the executed loss derivative exceeds some fixed threshold with "
+               "probability tending to zero (the executed output converges, `adam_mlp_t_steps_limit`)."),
     terms=(),
     lean_identity="""
-∀ (c : Programs.AdamMlp.Cfg) (T t : ℕ), Programs.AdamMlp.Reg c →
-  Programs.GenX.RankStableG (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr (fun _ => 1)
-    (Programs.AdamMlp.idealPhi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T))
-    (Programs.AdamMlp.idealPsi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T))
-    (Programs.AdamMlp.K T) → t ≤ T →
+∀ (c : Programs.AdamMlp.Cfg) (T t : ℕ), Programs.AdamMlp.Reg c → t ≤ T →
   ∃ C : ℝ, 0 < C ∧ Filter.Tendsto
     (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n
       {Ws | C < |c.dl (Programs.GenX.netOut c.act (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W

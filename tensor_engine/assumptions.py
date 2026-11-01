@@ -31,7 +31,7 @@ class Structure(Choice):
     (`rules.update_gains`). It belongs to the optimizer (`calculus`, `solve.derive_for`)."""
     ALIGNED = "aligned"           # (close to) rank one, built from past inputs: acts coherently (LLN); muP
     FLAT = "flat"                 # flat spectrum over min(fan_in, fan_out) directions (Muon, MuonH)
-    SIGN = "sign"                 # entrywise sign of a sum over positions (Adam, sign descent): diluted by them
+    SIGN = "sign"                 # a normalised sum over positions (Adam, Lion, Adafactor, Adam-mini): diluted by them
     INDEPENDENT = "independent"   # like a random matrix (CLT)
 
 
@@ -142,9 +142,12 @@ USES_RANK = "uses"
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
     that makes it, and reported with the derivation that used it (e.g. a softmax derivative read for spread
-    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank)."""
+    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank). ``entails``:
+    assumptions it includes (its statement says so; `calculus.reduced` drops them beside it); not part of its
+    identity."""
     name: str
     statement: str
+    entails: tuple = field(default=(), compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -206,14 +209,6 @@ ADAM_EPS_ABOVE_NOISE = Stated(
     "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
 )
 
-ADAFACTOR_ENTRYWISE = Stated(
-    "adafactor_entrywise",
-    "Adafactor's exponents are Adam's: its factored moment R C / 1^T R is taken within constant factors of the entrywise "
-    "one (exact for a rank-one mean of g^2, not in general), the update clipping as inactive (RMS(U) = Theta(1)), beta2 "
-    "as constant (the paper's 1 - beta2_t = t^-0.8 is not modelled), and the lr as absolute (the RMS(X)-relative step "
-    "and its rho_t schedule are not modelled; `docs/papers/adafactor.md` 9b).",
-)
-
 BUILT_DERIVATIVE_ORDER = Stated(
     "built gradients are first order",
     "Built gradient terms are first order in the perturbation: the expansion point has a nonvanishing first "
@@ -225,6 +220,16 @@ MOMENTUM_NONCANCELLATION = Stated(
     "The leading exponent of the filtered gradient numerator is the largest exponent in its history; leading "
     "coefficients of different steps do not cancel.",
 )
+
+ATTAINED_STEP_MAGNITUDE = Stated(
+    "attained step magnitude",
+    "A damped update's derived change reads its step bound as attained: writing the update over its normalisation "
+    "basis (entries, a column's or row's norm, eigen- or singular-vector pairs q p^T), on elements carrying a fixed "
+    "share of the input energy they act on (x_j^2 for an entry or column j, (p.x)^2 for a pair; uniform where only the "
+    "update's norm is used, as in a graft), the damped quantity is not below its damping and the numerator keeps a "
+    "fixed share of it (a coefficient-level `momentum numerator noncancellation`). A normalised step (sphere, update "
+    "RMS) has an exact total size but needs the same share. Otherwise the derived change is an upper bound only "
+    "(`docs/research/gain_cotangent_nondegeneracy.md`).")
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
@@ -257,15 +262,31 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "attention weights are spread over the keys: the effective number of keys 1 / sum_k p_k^2 is Theta(keys) (a "
-    "score range O(1), as at init), so the weights are ~1/keys and the softmax derivative's exponent is v - keys; "
-    "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
+    "K_eff = 1 / sum_k p_k^2 is Theta(keys) (score range O(1), as at init): weights ~1/keys, softmax derivative "
+    "exponent v - keys. With K_eff = O(1) from a parameter-independent score offset (a sink) these per-entry readings "
+    "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); sharpness learned through q.k is not "
+    "covered")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",
     "the leading trained attention-score change is shared across fixed heads, while their head-specific part remains "
     "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
     "horizon can depend on the O(1) step-size constant")
+
+
+# stated by the concat primitive (its training backward)
+INPUT_PROPORTIONAL_UPDATE = Stated(
+    "input-proportional consumer update",
+    "a feature concatenation's consumer has an update proportional to its input, so each part's trained gradient "
+    "slice scales as its RMS over the concatenation's; under a column-normalised update a diluted part's gradient and "
+    "upstream eps are over-estimated by that ratio (lazy, not unstable)")
+
+
+# stated by `parameterize` for training scales on a graph with a positions axis
+PER_TOKEN_POSITIONS = Stated(
+    "per-token positions",
+    "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
+    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)

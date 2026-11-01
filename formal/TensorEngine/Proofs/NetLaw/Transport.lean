@@ -1,0 +1,217 @@
+/- Measure transport from program arrays to the iid network law `netLawD` (U (n × d), W (n × n), v (n), all entries
+   iid N(0, 1)): an observable of the network weights that converges in probability when the weights are read from
+   distinct Gaussian blocks of the program's array (`blockNetworkD`) converges in probability under `netLawD`, since
+   the read-off pushes the array law forward to `netLawD` exactly (`matsLaw_map_blockNetworkD`: normalised row sums
+   of disjoint coordinate sets, `Blocks.map_sel_sum_var`) and a pushforward transports such limits
+   (`tendsto_of_map_eq`). -/
+import TensorEngine.Proofs.Blocks.Iid
+import TensorEngine.Proofs.NetLaw.Lemmas
+import TensorEngine.Proofs.Programs.InProb.Prob
+
+open MeasureTheory ProbabilityTheory Filter Topology Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.GenX
+
+/-- The iid network law with input dimension d: U (n × d), W (n × n) and v (n) independent, all entries
+    iid N(0, 1). -/
+def netLawD (d n : ℕ) : Measure ((Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :=
+  (Limits.weightLaw n d).prod ((Limits.weightLaw n n).prod (stdPi n))
+
+/-- The network read from distinct blocks: U's column j from block `wU j`, W = block w₀, v from block wv. -/
+def blockNetworkD {M n d : ℕ} (Ws : Idx M n → ℝ) (w₀ wv : Fin M) (wU : Fin d → Fin M) :
+    (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) :=
+  (fun i j => gaussianColumn Ws (wU j) i, blk Ws w₀, gaussianColumn Ws wv)
+
+/-- Two probability measures on a subsingleton space agree (the width-0 case of the read-off laws). -/
+lemma probMeasure_eq_of_subsingleton {α : Type*} [MeasurableSpace α] [Subsingleton α] (μ ν : Measure α)
+    [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] : μ = ν := by
+  ext s -
+  rcases s.eq_empty_or_nonempty with rfl | hs
+  · simp
+  · rw [Subsingleton.eq_univ_of_nonempty hs, measure_univ, measure_univ]
+
+/-- **Transport of convergence in probability**: along a measurable read-off R of the program's array that pushes
+    the array law forward to μ, a limit of a measurable observable of R holds under μ. -/
+theorem tendsto_of_map_eq {M : ℕ} {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] {μ : ∀ n, Measure (α n)}
+    {R : ∀ n, (Idx M n → ℝ) → α n} (hR : ∀ n, Measurable (R n)) (hmap : ∀ n, (matsLaw M n).map (R n) = μ n)
+    (F : ∀ n, α n → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |F n (R n Ws) - L|}) atTop (𝓝 0)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => μ n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) := by
+  intro ε hε
+  refine (h ε hε).congr' (Eventually.of_forall fun n => ?_)
+  dsimp only
+  rw [← hmap n, Measure.map_apply (hR n) (measurableSet_le measurable_const (((hF n).sub_const _).abs))]
+  rfl
+
+section Law
+
+variable {M n d : ℕ} (w₀ wv : Fin M) (wU : Fin d → Fin M)
+
+lemma measurable_blockNetworkD : Measurable fun Ws : Idx M n → ℝ => blockNetworkD Ws w₀ wv wU :=
+  (measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun _ => (measurable_pi_apply i).comp
+    (measurable_gaussianColumn _)).prodMk ((measurable_blk w₀).prodMk (measurable_gaussianColumn wv))
+
+/-- The coordinates of the array that each network entry sums. -/
+def selD : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n) → Finset (Idx M n)
+  | .inl (i, j) => univ.map ⟨fun l => (wU j, i, l), fun _ _ h => (Prod.mk.inj (Prod.mk.inj h).2).2⟩
+  | .inr (.inl (i, j)) => {(w₀, i, j)}
+  | .inr (.inr i) => univ.map ⟨fun l => (wv, i, l), fun _ _ h => (Prod.mk.inj (Prod.mk.inj h).2).2⟩
+
+/-- Membership in `selD`. -/
+def selP (k : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)) (a : Idx M n) : Prop :=
+  match k with
+  | .inl (i, j) => a.1 = wU j ∧ a.2.1 = i
+  | .inr (.inl (i, j)) => a = (w₀, i, j)
+  | .inr (.inr i) => a.1 = wv ∧ a.2.1 = i
+
+lemma mem_selD (k : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)) (a : Idx M n) :
+    a ∈ selD w₀ wv wU k ↔ selP w₀ wv wU k a := by
+  obtain ⟨a1, a2, a3⟩ := a
+  rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i
+  · simp only [selD, selP, Finset.mem_map, Finset.mem_univ, true_and]
+    exact ⟨fun ⟨_, h⟩ => by cases h; exact ⟨rfl, rfl⟩, fun ⟨h1, h2⟩ => ⟨a3, by subst h1 h2; rfl⟩⟩
+  · simp [selD, selP]
+  · simp only [selD, selP, Finset.mem_map, Finset.mem_univ, true_and]
+    exact ⟨fun ⟨_, h⟩ => by cases h; exact ⟨rfl, rfl⟩, fun ⟨h1, h2⟩ => ⟨a3, by subst h1 h2; rfl⟩⟩
+
+/-- Reshape the entries into the network's weights. -/
+def shapeD (y : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n) → ℝ) :
+    (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) :=
+  (fun i j => y (.inl (i, j)), fun i j => y (.inr (.inl (i, j))), fun i => y (.inr (.inr i)))
+
+lemma stdG_map_shapeD : (stdG ((Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n))).map shapeD = netLawD d n := by
+  have hU : MeasurePreserving (fun (x : Fin n × Fin d → ℝ) (i : Fin n) (j : Fin d) => x (i, j))
+      (stdG (Fin n × Fin d)) (Limits.weightLaw n d) := ⟨by fun_prop, Blocks.stdG_nested n d⟩
+  have hW : MeasurePreserving (fun (x : Fin n × Fin n → ℝ) (i : Fin n) (j : Fin n) => x (i, j))
+      (stdG (Fin n × Fin n)) (Limits.weightLaw n n) := ⟨by fun_prop, Blocks.stdG_nested n n⟩
+  have h2 := (measurePreserving_sumPiEquivProdPi (X := fun _ : (Fin n × Fin n) ⊕ Fin n => ℝ)
+    fun _ => gaussianReal 0 1)
+  have h1 := (measurePreserving_sumPiEquivProdPi
+    (X := fun _ : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n) => ℝ) fun _ => gaussianReal 0 1)
+  have h := (hU.prod ((hW.prod (MeasurePreserving.id (stdPi n))).comp h2)).comp h1
+  exact h.map_eq
+
+variable {w₀ wv wU}
+
+lemma selD_card (hn : 0 < n) (k : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)) : 0 < (selD w₀ wv wU k).card := by
+  rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i <;> simp [selD, hn]
+
+lemma selD_disjoint (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv : ∀ j, wU j ≠ wv) (h0v : w₀ ≠ wv)
+    (k k' : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)) (hk : k ≠ k') :
+    Disjoint (selD (n := n) w₀ wv wU k) (selD w₀ wv wU k') := by
+  rw [Finset.disjoint_left]
+  rintro ⟨a1, a2, a3⟩ h h'
+  rw [mem_selD] at h h'
+  rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i <;> rcases k' with ⟨i', j'⟩ | ⟨i', j'⟩ | i' <;>
+    simp only [selP, Prod.mk.injEq] at h h'
+  · exact hk (by rw [← h.2, ← h'.2, hU (h.1.symm.trans h'.1)])
+  · exact h0 j (h.1.symm.trans h'.1)
+  · exact hv j (h.1.symm.trans h'.1)
+  · exact h0 j' (h'.1.symm.trans h.1)
+  · exact hk (by rw [← h.2.1, ← h.2.2, ← h'.2.1, ← h'.2.2])
+  · exact h0v (h.1.symm.trans h'.1)
+  · exact hv j' (h'.1.symm.trans h.1)
+  · exact h0v (h'.1.symm.trans h.1)
+  · exact hk (by rw [← h.2, ← h'.2])
+
+/-- **Distinct blocks give the iid network law**: U's d columns, v (normalised row sums of their blocks) and W. -/
+theorem matsLaw_map_blockNetworkD (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv : ∀ j, wU j ≠ wv)
+    (h0v : w₀ ≠ wv) : (matsLaw M n).map (fun Ws => blockNetworkD Ws w₀ wv wU) = netLawD d n := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · have : IsProbabilityMeasure (netLawD d 0) := by unfold netLawD Limits.weightLaw; infer_instance
+    exact probMeasure_eq_of_subsingleton _ _
+  have hsum := Blocks.map_sel_sum_var (selD w₀ wv wU) (selD_card hn) (selD_disjoint hU h0 hv h0v)
+  have e : (fun Ws => blockNetworkD Ws w₀ wv wU) =
+      shapeD ∘ fun (x : Idx M n → ℝ) k => (∑ a ∈ selD w₀ wv wU k, x a) / Real.sqrt (selD w₀ wv wU k).card := by
+    funext Ws
+    refine Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext (funext fun i => funext fun j => ?_)
+      (funext fun i => ?_)) <;>
+      simp [blockNetworkD, shapeD, selD, gaussianColumn, blk, div_eq_mul_inv] <;> exact Or.inl rfl
+  rw [e, ← Measure.map_map (by unfold shapeD; fun_prop) (by fun_prop), ← stdG_idx, hsum, stdG_map_shapeD]
+
+/-- **Transfer to the iid network law**: convergence in probability of a measurable observable of the network read
+    from distinct blocks holds under `netLawD`. -/
+theorem netLawD_tendsto (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv : ∀ j, wU j ≠ wv) (h0v : w₀ ≠ wv)
+    (F : ∀ n, (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |F n (blockNetworkD Ws w₀ wv wU) - L|}) atTop
+      (𝓝 0)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) :=
+  tendsto_of_map_eq (fun _ => measurable_blockNetworkD w₀ wv wU) (fun _ => matsLaw_map_blockNetworkD hU h0 hv h0v)
+    F hF h
+
+/-- The standard read-off: W = block 0, U's column j = block j + 1, v = block d + 1. -/
+noncomputable def stdNetworkD (hM : d + 1 < M) (Ws : Idx M n → ℝ) :
+    (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) :=
+  blockNetworkD Ws ⟨0, by omega⟩ ⟨d + 1, hM⟩ fun j => ⟨j + 1, by omega⟩
+
+/-- `netLawD_tendsto` for the standard read-off. -/
+theorem netLawD_tendsto_std (hM : d + 1 < M)
+    (F : ∀ n, (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |F n (stdNetworkD hM Ws) - L|}) atTop (𝓝 0)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) :=
+  netLawD_tendsto (fun j j' h => Fin.ext (by simpa using h)) (fun j h => by simp [Fin.ext_iff] at h)
+    (fun j h => by simp [Fin.ext_iff] at h; omega) (by simp [Fin.ext_iff]) F hF h
+
+end Law
+
+/-- Block k < 4 of an array with more than three blocks. -/
+def blkI {M : ℕ} (hM : 3 < M) (k : ℕ) (hk : k < 4 := by omega) : Fin M := ⟨k, by omega⟩
+
+/-- **Transfer for programs whose network ignores U's second column** (input x0 = (1, 0)): a limit of an observable
+    of the network read as U = [block 1 column, 0], W = block 0, v = block 2 column holds under `netLawD 2`, when the
+    observable does not read U's second column. -/
+theorem netLaw_tendsto_unused {M : ℕ} (hM : 3 < M)
+    (G : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hG : ∀ n, Measurable (G n))
+    (hinv : ∀ n θ z, G n (replaceSecond θ.1 z, θ.2) = G n θ) {L : ℝ}
+    (h : InProb.ToConst (M := M) (fun n Ws => G n ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]),
+      blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2))) L) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤ |G n θ - L|}) atTop (𝓝 0) := by
+  have hB : ∀ n Ws, G n (blockNetworkD Ws (blkI hM 0) (blkI hM 2) ![blkI hM 1, blkI hM 3]) =
+      G n ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]), blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2)) := by
+    intro n Ws
+    rw [← hinv n ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]), blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2))
+      (gaussianColumn Ws (blkI hM 3))]
+    refine congrArg (G n) (Prod.ext (funext fun i => funext fun j => ?_) rfl)
+    fin_cases j <;> simp [blockNetworkD, replaceSecond]
+  refine netLawD_tendsto (w₀ := blkI hM 0) (wv := blkI hM 2) (wU := ![blkI hM 1, blkI hM 3]) (fun a b h => ?_) (fun j => ?_) (fun j => ?_) (by simp [blkI, Fin.ext_iff]) G hG ?_
+  · fin_cases a <;> fin_cases b <;> simp [blkI, Fin.ext_iff] at h ⊢
+  · fin_cases j <;> simp [blkI, Fin.ext_iff]
+  · fin_cases j <;> simp [blkI, Fin.ext_iff]
+  · simpa only [hB] using fun ε hε => h ε hε
+
+/-- **Transfer for programs whose network is read from their first two G-vars** g_0, g_1 (U = [g_0, 0], W = block 0,
+    v = g_1, the G-vars being the Gaussian columns of blocks 1 and 2): a limit of an observable that does not read U's
+    second column holds under `netLawD 2`. -/
+theorem netLaw_tendsto_cols {M : ℕ} (hM : 3 < M)
+    (G : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hG : ∀ n, Measurable (G n))
+    (hinv : ∀ n θ z, G n (replaceSecond θ.1 z, θ.2) = G n θ) (g : ∀ n, (Idx M n → ℝ) → Fin n → ℕ → ℝ)
+    (hg0 : ∀ n Ws, (fun i => g n Ws i 0) = gaussianColumn Ws (blkI hM 1))
+    (hg1 : ∀ n Ws, (fun i => g n Ws i 1) = gaussianColumn Ws (blkI hM 2)) {L : ℝ}
+    (h : InProb.ToConst (M := M) (fun n Ws => G n ((fun i => ![g n Ws i 0, 0]), blk Ws (blkI hM 0),
+      fun i => g n Ws i 1)) L) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤ |G n θ - L|}) atTop (𝓝 0) := by
+  refine netLaw_tendsto_unused hM G hG hinv ?_
+  have e : ∀ n (Ws : Idx M n → ℝ), ((fun i => ![g n Ws i 0, 0]), blk Ws (blkI hM 0), fun i => g n Ws i 1) =
+      ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]), blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2)) := by
+    intro n Ws
+    rw [← hg0, ← hg1]
+  simpa only [e] using h
+
+/-- `netLaw_tendsto_cols` for the average of a continuous f of D per-coordinate quantities Q. -/
+theorem netLaw_tendsto_avg_cols {M D : ℕ} (hM : 3 < M)
+    (Q : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → Fin D → Fin n → ℝ)
+    (hQ : ∀ n d i, Measurable fun θ => Q n θ d i) (hinv : ∀ n θ z, Q n (replaceSecond θ.1 z, θ.2) = Q n θ)
+    {f : (Fin D → ℝ) → ℝ} (hf : Continuous f) (g : ∀ n, (Idx M n → ℝ) → Fin n → ℕ → ℝ)
+    (hg0 : ∀ n Ws, (fun i => g n Ws i 0) = gaussianColumn Ws (blkI hM 1))
+    (hg1 : ∀ n Ws, (fun i => g n Ws i 1) = gaussianColumn Ws (blkI hM 2)) {L : ℝ}
+    (h : InProb.ToConst (M := M) (fun n Ws => (∑ i, f fun d => Q n ((fun i => ![g n Ws i 0, 0]),
+      blk Ws (blkI hM 0), fun i => g n Ws i 1) d i) / n) L) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤ |(∑ i, f fun d => Q n θ d i) / n - L|}) atTop
+      (𝓝 0) :=
+  netLaw_tendsto_cols hM (fun n θ => (∑ i, f fun d => Q n θ d i) / n)
+    (fun n => (Finset.measurable_sum _ fun i _ => hf.measurable.comp (measurable_pi_iff.2 fun d => hQ n d i)).div_const _)
+    (fun n θ z => by simp only [hinv]) g hg0 hg1 h
+
+end TensorEngine.Programs.GenX

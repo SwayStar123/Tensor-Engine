@@ -22,7 +22,7 @@ local notation "St" => stateN act dact dl s ε η γ T Ws
     scale hypothesis at this weight (`ScaleOK`) and ε ≥ 0 with ms(a) + ε > 0 (`ms_dA_formula` for ε > 0). -/
 lemma ms_dA_formula_gen (hε : 0 ≤ ε) (hS : ScaleOK act dact dl s ε η γ T Ws) {t : ℕ} (htT : t ≤ T)
     (hR : 0 < Mo (muI T t) + ε) :
-    Ops.meanSquare n (netDAN act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0])
+    Ops.meanSquare n (netDAN act dact dl ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0])
       = Mo (upI T t) / (Mo (muI T t) + ε)
         - Mo (tauI T t) ^ 2 * (Mo (muI T t) + 2 * ε) / (Mo (muI T t) + ε) ^ 3 := by
   have hI := invN_all hS t htT
@@ -30,22 +30,22 @@ lemma ms_dA_formula_gen (hε : 0 ≤ ε) (hS : ScaleOK act dact dl s ε η γ T 
   · simp [Ops.meanSquare_eq, MoN_up act dact dl s η γ T Ws htT, MoN_tau act dact dl s η γ T Ws htT]
   have hR' : 0 < Ops.meanSquare n (netAN act (St t).1 ![1, 0]) + ε := by
     rw [invN_ms hI htT]; exact hR
-  have h := (rms_norm_backward_identity_holds n ε (fun j => netDx1N act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2
-    ![1, 0] j * γ) (netAN act (St t).1 ![1, 0]) hn hε hR').1
-  have hdA : netDAN act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0]
-      = Ops.rmsnormVjp ε (fun j => netDx1N act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] j * γ)
+  have h := (rms_norm_backward_identity_holds n ε (fun j => netDx1N act dact dl ε (fun _ => γ)
+    (St t).2.1 (St t).1 (St t).2.2 ![1, 0] j * γ) (netAN act (St t).1 ![1, 0]) hn hε hR').1
+  have hdA : netDAN act dact dl ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0]
+      = Ops.rmsnormVjp ε (fun j => netDx1N act dact dl ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0] j * γ)
           (netAN act (St t).1 ![1, 0]) := rfl
   rw [hdA, h, invN_ms hI htT]
   have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
-  have hup : Ops.meanSquare n (fun j => netDx1N act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] j * γ)
+  have hup : Ops.meanSquare n (fun j => netDx1N act dact dl ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0] j * γ)
       = Mo (upI T t) := by
     rw [MoN_up act dact dl s η γ T Ws htT, Ops.meanSquare_eq]
     congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [invN_dx1 hI hS htT, sq]
     ring
-  have htau : ∑ j, netDx1N act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] j * γ * netAN act (St t).1 ![1, 0] j
-      = n * Mo (tauI T t) := by
+  have htau : ∑ j, netDx1N act dact dl ε (fun _ => γ)
+      (St t).2.1 (St t).1 (St t).2.2 ![1, 0] j * γ * netAN act (St t).1 ![1, 0] j = n * Mo (tauI T t) := by
     rw [MoN_tau act dact dl s η γ T Ws htT]
     field_simp
     refine Finset.sum_congr rfl fun j _ => ?_
@@ -72,16 +72,19 @@ theorem init_eps0_aux (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n
         (netAN act (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1 ![1, 0])) μs ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n
-        (netX1 act 0 γ (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1 ![1, 0])) (γ ^ 2) ∧
+        (netX1 act 0 (fun _ => γ) (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1 ![1, 0])) (γ ^ 2) ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n (fun j => γ *
-        netDx1N act dact dl 0 γ (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.1 (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1
+        netDx1N act dact dl 0 (fun _ => γ)
+          (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.1 (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1
           (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.2 ![1, 0] j)) υs ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => (∑ j, γ *
-        netDx1N act dact dl 0 γ (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.1 (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1
+        netDx1N act dact dl 0 (fun _ => γ)
+          (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.1 (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1
           (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.2 ![1, 0] j
         * netAN act (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1 ![1, 0] j) / n) τs ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n
-        (netDAN act dact dl 0 γ (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.1 (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1
+        (netDAN act dact dl 0 (fun _ => γ)
+          (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.1 (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1
           (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).2.2 ![1, 0])) (dAStar 0 υs τs μs) := by
   intro μs τs υs
   have hlim := (normNet_limit ha hd hB hl (sD_lip hδ) η γ 0).2
@@ -172,16 +175,16 @@ theorem normNet_init_eps0 (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| �
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n
         (netAN act (stateN act dact dl s 0 η γ 0 Ws 0).1 ![1, 0])) μs ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n
-        (netX1 act 0 γ (stateN act dact dl s 0 η γ 0 Ws 0).1 ![1, 0])) (γ ^ 2) ∧
+        (netX1 act 0 (fun _ => γ) (stateN act dact dl s 0 η γ 0 Ws 0).1 ![1, 0])) (γ ^ 2) ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n (fun j => γ *
-        netDx1N act dact dl 0 γ (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
+        netDx1N act dact dl 0 (fun _ => γ) (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
           (stateN act dact dl s 0 η γ 0 Ws 0).2.2 ![1, 0] j)) υs ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => (∑ j, γ *
-        netDx1N act dact dl 0 γ (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
+        netDx1N act dact dl 0 (fun _ => γ) (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
           (stateN act dact dl s 0 η γ 0 Ws 0).2.2 ![1, 0] j
         * netAN act (stateN act dact dl s 0 η γ 0 Ws 0).1 ![1, 0] j) / n) τs ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n
-        (netDAN act dact dl 0 γ (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
+        (netDAN act dact dl 0 (fun _ => γ) (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
           (stateN act dact dl s 0 η γ 0 Ws 0).2.2 ![1, 0])) (dAStar 0 υs τs μs) := by
   have hμpos := muStar_pos ha hne
   set μs := ∫ z, act z * act z ∂(gaussianReal 0 1) with hμs

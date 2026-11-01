@@ -218,16 +218,17 @@ include hφ hψ
 
 set_option maxHeartbeats 4000000 in
 /-- **Convergence of the parameters, including the moments**, for piecewise nonlinearities. Under
-    `PivotsOK … K K` (implied by `RankStableG`, hence by `NonDegenerateG`) and `KinksOK … K`, every empirical
-    parameter up to stage K converges in probability to the limit parameter. -/
-theorem thetaHatPW_cvp {K : ℕ} (hOK : PivotsOK mat tr σ (pwFun eφ) (pwFun eψ) K K)
+    `PivotsOK … K k0` (the pivots before k0; implied by `RankStableG`, hence by `NonDegenerateG`) and
+    `KinksOK … K`, every empirical parameter up to stage min(K, k0) converges in probability to the limit
+    parameter. -/
+theorem thetaHatPW_cvp {K k0 : ℕ} (hOK : PivotsOK mat tr σ (pwFun eφ) (pwFun eψ) K k0)
     (hKO : KinksOK mat tr σ eφ eψ K) :
-    ∀ k, k ≤ K → ∀ s t q, CvP (fun n => Limits.weightLaw n k)
+    ∀ k, k ≤ K → k ≤ k0 → ∀ s t q, CvP (fun n => Limits.weightLaw n k)
       (fun n E => thetaHatG mat tr σ (pwFun eφ) (pwFun eψ) K k E s t q)
       (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k s t q)
-  | 0, _, s, _, _ => s.elim0
-  | k + 1, hk, s, t, q => by
-      have ih := thetaHatPW_cvp hOK hKO k (Nat.le_of_succ_le hk)
+  | 0, _, _, s, _, _ => s.elim0
+  | k + 1, hk, hk0, s, t, q => by
+      have ih := thetaHatPW_cvp hOK hKO k (Nat.le_of_succ_le hk) (Nat.le_of_succ_le hk0)
       have hkK : k < K := Nat.lt_of_succ_le hk
       set φ := pwFun eφ with hφdef
       set ψ := pwFun eψ with hψdef
@@ -271,7 +272,7 @@ theorem thetaHatPW_cvp {K : ℕ} (hOK : PivotsOK mat tr σ (pwFun eφ) (pwFun e�
             atTop (𝓝 0) := by
         intro u hu ⟨j, huj, hjK, hm⟩
         rw [cholRec_congr (cls mat tr) u (fun c d hc hd => gramPW_stage mat tr σ hφ hu hc hd) u]
-        rcases hOK u j huj hjK (lt_of_le_of_lt hu hkK) hm with h | h
+        rcases hOK u j huj hjK (lt_of_le_of_lt hu (Nat.lt_of_succ_le hk0)) hm with h | h
         · exact Or.inl h
         · refine Or.inr ?_
           have hm' := fun n => rowPivot_measure_init_pw (n := n) mat tr σ hφ hψ hkK.le hu

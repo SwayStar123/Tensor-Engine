@@ -222,14 +222,12 @@ CONTRACT_BACKWARD_KEYS = Claim(
                "that used the keys, so treating it as independent of their noise is the gradient-independence "
                "approximation (as in `linear_backward_random`), not part of this identity. "
                "The init reading (mean = keys' scale - beta count/2) is an assumption on how dS correlates with "
-               "the keys, outside this identity, exact for one structure only (measured: docs/findings.md, "
-               "round-2 rule findings; checked loosely by tests/test_rule_findings.py): repeated content (keys equal for repeated tokens, so dP and dS "
-               "repeat with them) matches (slope -0.25 at beta = 1/2); a part constant over all keys is "
-               "annihilated (softmax rows sum to 0), so the reading over-estimates by T^((1-beta)/2); keys and "
-               "values computed from the same input correlate dS with the keys through it, a T-independent "
-               "part of relative size n^-1/2 (n = their fan-in) that the reading misses, dominant for T >> n "
-               "(slope about -0.1 to -0.2 vs -1/2 at beta = 1, d_model 32-64, seed-dependent). The training (aligned) reading bounds all "
-               "three."),
+               "the keys, outside this identity (tests/test_rule_findings.py): exact for repeated content (keys "
+               "equal for repeated tokens); a part constant over all keys is annihilated (softmax rows sum to 0), "
+               "an over-estimate by T^((1-beta)/2); keys and values read from one input x of width D give "
+               "da_q = factor W_k^T Cov_p(x) W_v g_q, whose T-independent mean adds T_eff / D to the mean "
+               "square (T_eff = (1 - sum p^2)^2 / sum p^2), missed once T_eff > D. The training (aligned) "
+               "reading bounds all three."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     lean_identity=PROBABILITY + """

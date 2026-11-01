@@ -421,8 +421,7 @@ theorem pivot_bI (t : ℕ) (ht : t < T) : pPiv c T Fs Gs (bI t) :=
 
 end Piv
 
-/-- **The pivots of the transposed uses of W for the consistent pair (Fstar, Gstar)**, in the form of `hP` of
-    `rankStable_of_pivots`. Hypotheses: Reg c; act injective; act' never 0 and not constant; ℓ' never 0; η ≠ 0;
+/-- **The pivots of the transposed uses of W for the consistent pair (Fstar, Gstar)** are nonzero. Hypotheses: Reg c; act injective; act' never 0 and not constant; ℓ' never 0; η ≠ 0;
     0 ≤ β₁ < 1. -/
 theorem pivot_bI_star {c : Cfg} (hc : Reg c) {T : ℕ} (hη : c.η ≠ 0) (hinj : Function.Injective c.act)
     (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ f, c.dl f ≠ 0)

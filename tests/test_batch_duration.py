@@ -232,7 +232,7 @@ def test_nonstandard_clocks_need_a_declared_response():
     missing = schedule(data, ranged(Mono.of(tokens="-1/2")))
     assert missing.one_minus_beta1 == delta
     assert isinstance(missing.lr, Undetermined)
-    assert str(base) in missing.lr.reason
+    assert base.name in missing.lr.reason
     m = h * Fraction(1, 4)
     declared = schedule(data, ranged(Mono.of(tokens="-1/2"), stationary_mean_response=m,
                                      integrated_covariance=m * 2 - h))

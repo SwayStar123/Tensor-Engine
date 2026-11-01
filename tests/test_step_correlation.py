@@ -9,6 +9,7 @@ import torch
 from tensor_engine import newton_schulz, step_correlation
 from tensor_engine.calculus import transform_named
 from tensor_engine.dual import Dual
+from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -18,12 +19,13 @@ DECAY = 0.98        # the contraction of `decay_correlation_factor` checked: a m
 
 
 @pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.0, 1.0, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99)])
-def test_lag_correlation_is_the_filters_autocorrelation(filt):
+def test_geometric_filter_autocorrelation_is_kappa_r_to_the_lag(filt):
     a, c, r = filt
     h = np.array([a] + [c * r ** k for k in range(1, 5000)])
-    kappa, ratio = step_correlation.lag_correlation(a, c, r)
+    rho = Filter.geometric(a, c, r).autocorrelation()
+    assert rho.taps == (1.0,) and [ratio for _, ratio in rho.tails] == [r]
     for d in (1, 2, 7, 30):
-        assert kappa * ratio ** d == pytest.approx((h[:-d] * h[d:]).sum() / (h * h).sum(), rel=1e-9)
+        assert rho(d) == pytest.approx((h[:-d] * h[d:]).sum() / (h * h).sum(), rel=1e-9)
 
 
 @pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99), (1.0, 0.0, 0.0)])
@@ -35,11 +37,11 @@ def test_filter_gram_is_the_truncated_filters_correlation(filt):
     coef = np.array([[h[k - i] if i <= k else 0.0 for i in range(n)] for k in range(n)])
     cov = coef @ coef.T
     expected = cov / np.sqrt(np.outer(np.diag(cov), np.diag(cov)))
-    np.testing.assert_allclose(step_correlation.filter_gram(filt, 0, n), expected, atol=1e-12)
-    np.testing.assert_allclose(step_correlation.filter_gram(filt, 25, n), expected[25:, 25:], atol=1e-12)
-    kappa, rr = step_correlation.lag_correlation(a, c, r)
-    late = step_correlation.filter_gram(filt, 10_000, 10_005)
-    assert late[0, 3] == pytest.approx(kappa * rr ** 3, abs=1e-12)
+    geometric = Filter.geometric(a, c, r)
+    np.testing.assert_allclose(step_correlation.filter_gram(geometric, 0, n), expected, atol=1e-12)
+    np.testing.assert_allclose(step_correlation.filter_gram(geometric, 25, n), expected[25:, 25:], atol=1e-12)
+    late = step_correlation.filter_gram(geometric, 10_000, 10_005)
+    assert late[0, 3] == pytest.approx(geometric.autocorrelation()(3), abs=1e-12)
 
 
 @pytest.mark.parametrize("shape", [(64, 64), (512, 512), (128, 352), (64, 256), (16, 512)])

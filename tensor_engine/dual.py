@@ -59,6 +59,10 @@ class Dual(Transform):
         return self._matrix
 
     @property
+    def keeps_row_space(self):
+        return self._matrix or self.kind == "rows"     # a scaled polar factor, or a left diagonal rescaling
+
+    @property
     def _orthogonal(self) -> Orthogonal:
         return Orthogonal(rank=self.rank, momentum=self.momentum)
 
@@ -124,7 +128,7 @@ class Dual(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         import torch
 

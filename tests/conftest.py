@@ -42,6 +42,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_hdit.py::test_hdit_depth_from_code_gives_each_stack_its_own_axis",
     "test_hdit.py::test_hdit_stacks_found_by_building_two_depths",
     "test_hdit.py::test_shared_conditioning_couples_stack_depths",
+    "test_rule_findings.py::test_trained_tangential_share_excludes_the_inverse_width_rate",
+    "test_rule_findings.py::test_sharp_attention_keeps_the_score_lrs",
+    "test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale",
     "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
 ))
 

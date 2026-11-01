@@ -29,6 +29,8 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of
 
+BETAS = (0.9, 0.99)    # a param group's (no first step these tests take reads them)
+
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
 D = torch.float64
@@ -73,10 +75,10 @@ def test_rules_compute_from_their_claims(monkeypatch):
     column = sc.Column(4, 1.0, 1.0)
     law = sc.GradientLaw(3, (column,), 1.0, sc.Stat(1.0), 5.0, True, sc.Stat(1.0))
     from tensor_engine.calculus import Elementwise
-    base = Elementwise().first_step(law).gain
+    base = Elementwise().first_step(law, BETAS).gain
     twice = ConstClaim(**{**STEP_GAIN_GAUSSIAN.__dict__, "exact": (("sign_mean", Exact("2 * x", 2 * SIGN_MEAN.value)),)})
     patch_claim(monkeypatch, sc, "STEP_GAIN_GAUSSIAN", twice)
-    assert Elementwise().first_step(law).gain == pytest.approx(2 * base, rel=1e-12)
+    assert Elementwise().first_step(law, BETAS).gain == pytest.approx(2 * base, rel=1e-12)
     changed = ConstClaim(**{**STEP_FIRST_ORDER_GAIN.__dict__, "constants": (
         ("ns_a", Fraction(3)), ("ns_b", STEP_FIRST_ORDER_GAIN.value("ns_b")), ("ns_c", STEP_FIRST_ORDER_GAIN.value("ns_c")),
         ("ns_lo", Fraction(0)), ("ns_hi", Fraction(0)))})

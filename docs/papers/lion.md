@@ -81,7 +81,7 @@ None. The paper has no formal statement.
 
 ### 9b. Discrepancies between this paper and our files
 
-Engine descriptor: `LION = Chain(Elementwise(damped=False), "lion")` (`tensor_engine/calculus.py:1357`); executed in `Elementwise.execute` (`calculus.py:543-557`).
+Engine descriptor: `LION = Chain(Elementwise(damped=False), "lion")` (`tensor_engine/calculus.py:1834`); executed in `Elementwise.execute` (`calculus.py:543-557`).
 
 1. **Update rule: matches.** `calculus.py:552-553` computes `sign(m*b1 + g*(1-b1))` then `m <- b2 m + (1-b2) g`, the order of [L:1128-1131]; `claims/pairing.py:96, 149` and `claims/update_actions.py:120` restate the same recursion. Sign convention `sign(0)=0` is torch's; the paper does not say.
 2. **Momentum filter: matches.** `calculus.py:596` returns `(1-b1, b1(1-b2)/b2, b2)`: weight on $g_t$ is $1-\beta_1$, on $g_{t-1-j}$ is $\beta_1(1-\beta_2)\beta_2^{j}$, as follows by expanding [L:1128, 1131]. `docs/research/adam_clock_rule.md:87` (w0 = 1-u, wj = u(1-v)v^{j-1}) agrees. `docs/research/munit_scaling.md:172` ("different β for the momentum update than for the interpolation") agrees with [L:1128-1131].
