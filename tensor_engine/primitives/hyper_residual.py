@@ -200,8 +200,8 @@ class HyperResidual(Primitive):
         return [t + sources for t in on_deviation + on_mean]
 
     def radial_terms(self, op):
-        # M^T X + s c (x) b: sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) summed over the depth (`RADIAL_STREAM`,
-        # stated)
+        # M^T X + s c (x) b: sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) summed over the depth
+        # (`RADIAL_STREAM`, stated)
         return lambda xs, g, grads, factor, a: rules.radial_depth_sum(
             op, RADIAL_STREAM_GRADIENT.exponent(write=xs[2], write_grad=grads[2]), a)
 

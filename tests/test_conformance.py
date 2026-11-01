@@ -547,8 +547,8 @@ def test_a_first_step_change_is_compared_with_the_interval_of_its_eps_regime(slo
 
 def test_a_block_changes_first_block_is_read_at_each_compared_ends_reading(monkeypatch):
     """A block tensor's change is compared with the RMS over its blocks at each end of its interval; the first block's
-    part is read at that end's reading (`validate._step_readings`): step 1's init-scale one above, the damped one (W_pre's
-    update eps-damped) below, never the derivation's training reading."""
+    part is read at that end's reading (`validate._step_readings`): step 1's init-scale one above, the damped one
+    (W_pre's update eps-damped) below, never the derivation's training reading."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.solve import first_block_change
     graph = conformance_graph()
