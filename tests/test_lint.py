@@ -205,6 +205,24 @@ def test_normalized_residuals_kept_by_their_change(branch_scale):
             if f.kind in ("fading", "unchecked")] == []
 
 
+def test_a_normalized_residuals_write_is_the_steps_scale_times_the_larger_of_stream_and_branch():
+    """One block's write of the nGPT update is a (branch - stream) at the factor: its scale is the factor plus the step's
+    plus the larger of the stream's and the branch's (`capture_write_scale`), not the branch's alone."""
+    g = Graph()
+    d = g.dim("d_model", width=1)
+    embedded = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "embed_norm", gain=False)
+    stream = g.stream(embedded, "stream", depth=Mono.of(depth=1))
+    branch = g.scale(g.norm(g.linear(stream, d, "W_a"), "bn", gain=False), Mono.of(depth="-1/2"), "damped")
+    g.loss(g.linear(g.residual(stream, branch, "res", scale=Mono.of(depth=-1), normalized="step"), g.dim("out"), "W_out"))
+    derivation = derive_for(g, ADAM)
+    op = g.tensors["res"].producer
+    forward = derivation.forward
+    assert forward["stream"] == ONE and forward["damped"] == Mono.of(depth="-1/2")
+    sigma = derivation.params["step"].sigma
+    share = of(op).depth_share(op, derivation)
+    assert share.each == op.factor + sigma + ONE != op.factor + sigma + forward["damped"]
+
+
 def test_normalized_residuals_with_a_vanishing_change_are_unchecked():
     """nGPT's steps frozen at L^-2: the change sum is L^-1 of the unit stream, and without an init sum the engine cannot
     tell whether the blocks fade: reported unchecked, once per residual, naming what is missing."""

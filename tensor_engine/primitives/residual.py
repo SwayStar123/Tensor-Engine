@@ -39,6 +39,10 @@ def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
 
+class _DerivedScales(dict):
+    """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
+
+
 class Residual(Primitive):
     kind = "residual"
     layout_preserving = True
@@ -133,10 +137,11 @@ class Residual(Primitive):
         change = mono_max(changes) if changes else None
         each_change = mono_max(one_changes) if one_changes else None
         bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
-        if _normalized(op):       # its forward rule gives no sum to read
-            fixed = op.factor if op.factor is not None else derivation.factors[op.output.name]
-            each = fixed + derivation.params[op.param.name].sigma + forward[branch.name]
-            return DepthShare(stream, (branch,), each, each_change, None, change,
+        if _normalized(op):       # its forward rule gives no sum to read; one block's write is the capture law's
+            scales = _DerivedScales(forward)
+            scales.factors = derivation.factors
+            scales.params = {name: result.sigma for name, result in derivation.params.items()}
+            return DepthShare(stream, (branch,), self.capture_write_scale(op, scales), each_change, None, change,
                               "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
                               "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
                               "earlier writes by a factor no rule bounds)", bound)

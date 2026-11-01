@@ -127,8 +127,9 @@ def _identical(graph: Graph, block_map: dict[str, Block], buffers_differ: bool) 
 def identical_writes(graph: Graph) -> list[str]:
     """The output names of the stream updates whose write is the same vector in every block at init: the update and
     what it reads besides its stream (input 0) are computed from nothing that differs across blocks (not this stream, nor
-    a stream start or update inside the block, which evolve with depth; nothing `_per_block`; a tensor computed before the
-    stream starts is read once by every block). The L writes then add coherently, L and not sqrt(L)
+    a stream start or update inside the block: another stream's updates evolve with depth, and even a parameter-free inner
+    chain is read conservatively as varying; nothing `_per_block`; a tensor computed before the stream starts is read once
+    by every block). The L writes then add coherently, L and not sqrt(L)
     (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are read coherently too, the bound.
     A per-layer buffer counts as differing, see `buffered_writes`."""
     return _identical(graph, blocks(graph), True)
