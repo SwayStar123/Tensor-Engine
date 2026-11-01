@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import Primitive
+from .base import Dependence, Primitive
 from .dependence import pointwise
 
 
@@ -57,6 +57,9 @@ class Offset(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # its input plus a constant
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

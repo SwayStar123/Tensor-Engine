@@ -21,7 +21,7 @@ From that the module derives what the engine otherwise configures:
 * `correlated_operands`: the ops whose rules read two operands as independent that read one source entry at one
   coordinate (each tensor's `lineage`, tracked in the same sweep): their exponents rest on a stated non-cancellation
   (`solve.derive`), every constant read from their independence rejects (`Correlated.reject`), except the init moment
-  of a scalar function of one tensor, computed under the activations' Gaussian law (`scalar_maps`).
+  of a scalar function of one Gaussian tensor (`scalar_maps`).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
   passed through W^T (TP's Z-dot term): a coherent part of the init action. (Same order as the
   Gaussian part for a matrix whose sides grow alike, so no exponent changes.)
@@ -112,6 +112,12 @@ def coherent_reason(subject: str, p: dict, q: dict, pretrained: frozenset) -> st
     return "; ".join(parts) or f"{subject} share no random source (deterministic)"
 
 
+def zero_mean(name: str, out) -> bool:
+    """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, or a Gaussian of a
+    random matrix (`Primitive.gaussian`; a moment's CLT limit, whose parity is even)."""
+    return name in out.gaussian or odd_product(without_sources(out.parity[name], out.pretrained), {})
+
+
 def shared_sources(p: dict, q: dict) -> list[str]:
     """Sources both depend on (non-even in both): what can make E[a b] nonzero."""
     return sorted(s for s in p.keys() & q.keys())
@@ -142,6 +148,7 @@ class Contraction:
     reason: str
     self_contraction: bool = False   # contract(a, a): the engine reads its diagonal whatever init_coherent says
     lineage: bool = False            # the verdict reads the operands' lineages (`apart`), not only their parities
+    operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
 
     def __str__(self) -> str:
         tag = "coherent (LLN)" if self.coherent else "independent (CLT)"
@@ -158,6 +165,8 @@ class InitProvenance:
     contractions: list[Contraction] = field(default_factory=list)
     zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
+    inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
+    gaussian: set = field(default_factory=set)                       # tensors Gaussian at init (`Primitive.gaussian`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
@@ -296,7 +305,8 @@ def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict]:
 def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
     from .primitives import of
-    out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero)
+    out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
+                         inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None))
     par, trans, lin = out.parity, out.transposes, out.lineage
     sweep = Sweep(out)
     for t in graph.tensors.values():
@@ -309,6 +319,8 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset)
         parity = of(op).init_parity(op, xs, sweep)
         par[op.output.name] = parity if layers_parity is None else par_merge(parity, layers_parity)
         trans[op.output.name] = sweep.hist
+        if of(op).gaussian(op, [t.name in out.gaussian for t in op.inputs], sweep) and layers_parity is None:
+            out.gaussian.add(op.output.name)
         lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
                                               layers_lineage])
     return out
@@ -352,7 +364,8 @@ def init_coherence(graph: Graph, init: dict | None = None) -> list[Contraction]:
 INDEPENDENT_DATA = Stated(
     "independent data coordinates",
     "operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates "
-    "(e.g. the halves of a rotation), are taken as independent: a property of the data law, not derived")
+    "(e.g. the halves of a rotation), are taken as independent, and entries of a graph input a sum reads as "
+    "uncorrelated (no shared mean) as such: a property of the data law, not derived")
 
 PRETRAINED_SOURCES = Stated(
     "pretrained weights as sources",
@@ -364,8 +377,8 @@ PRETRAINED_SOURCES = Stated(
 
 def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
     """Whether two pieces read independent uses of one matrix: in the width limit its Gaussian products W x and W y
-    with E[x y] = 0 there (an odd product, `source`) are independent; over a fixed summed side (``via`` None) the uses
-    stay correlated, E[(w.x)^2 (w.y)^2] carrying (x.y)^2."""
+    with E[x y] = 0 there (an odd product, `source`) are independent; over a fixed summed side or of a pretrained
+    matrix (``via`` None) they stay dependent (E[(w.x)^2 (w.y)^2] carries (x.y)^2; its rows are not independent)."""
     return p.via is not None and q.via is not None and odd_product(dict(p.via), dict(q.via))
 
 
@@ -395,11 +408,9 @@ NONCANCELLING = Stated(
     "correlated operands do not cancel",
     "ops reading operands that share a source as independent (`provenance.correlated_operands`): a sum's or "
     "product's exponent is read as not cancelling at leading order (a sum's the larger, a product's the sum); an "
-    "average keeps its exponent whatever the dependence over a fixed count or under random weights (a convex bound), "
-    "and over a growing count at uniform weights the derivation refuses; every constant read from their independence "
-    "(init moments, unit-scaling and first-step constants) rejects, except for an output that is a scalar function of "
-    "one zero-mean tensor z: its init moment and the unit-scaling constants it feeds are computed under the Gaussian "
-    "law the activation rules assume for z (`scalar_maps`; so mul(z, z) reads E[z^4] = 3 r^4)")
+    "average keeps its exponent over a fixed count or under random weights (a convex bound) and refuses over a growing "
+    "count at uniform weights; every constant read from their independence rejects, but the init moment of a scalar "
+    "function of one Gaussian tensor (`scalar_maps`)")
 
 
 def noncancelling(found: list[Correlated]) -> Stated:
@@ -450,18 +461,20 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
     from .primitives import of
     prov = init_provenance(graph, init)
-    lineages, pretrained = prov.lineage, prov.pretrained
-    inputs = {t.name for t in graph.tensors.values() if t.producer is None}
+    lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated = [], []
     for op in graph.ops:
         dependence = of(op).dependence(op)
+        coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
 
         def record(reason, sources, **kw):
             found.append(Correlated(op.output.name, op.kind, reason, tuple(sources), growing=growing, **kw))
         for i, j in dependence.pairs:
+            if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
+                continue
             a, b = op.inputs[i], op.inputs[j]
             la, lb = lineages[a.name], lineages[b.name]
             if pretrained & (la.keys() | lb.keys()):
@@ -480,12 +493,20 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
         for i, dim in dependence.along:
+            if i in coherent:
+                continue
             t = op.inputs[i]
             repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size))
                               | prov.undetermined)
+            random = sorted(lineages[t.name].keys() - inputs)
             if repeated:
-                record(f"reads the entries of {t.name} along {dim.name} as independent at init, but they read "
+                record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
                        f"{_names(repeated)} at more than one coordinate along it", repeated)
+            elif random and not zero_mean(t.name, prov):
+                record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but no flip of "
+                       f"{_names(random)} makes them odd: they may share a nonzero mean", random)
+            elif inputs & lineages[t.name].keys():
+                stated.append(INDEPENDENT_DATA)
         for i in dependence.layers:
             t = op.inputs[i]
             repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}).keys() | prov.undetermined)
@@ -495,7 +516,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     found += [Correlated(c.op, c.kind, f"reads its sum as a CLT sum, but it is coherent at init ({c.reason})",
                          derived=True) for c in prov.contractions if c.coherent]
     if any(not c.derived for c in found):
-        stated.append(noncancelling(found))
+        from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
+        stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     return found, tuple(dict.fromkeys(stated))
 
 

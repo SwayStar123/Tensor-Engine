@@ -6,7 +6,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, K, X, claim, present
-from .base import POSITION, Primitive, passes
+from .base import Dependence, POSITION, Primitive, passes
 from .dependence import pointwise
 
 
@@ -57,6 +57,9 @@ class Scale(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # its input times a fixed factor
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] + ctx.factor(op)

@@ -26,7 +26,7 @@ from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive
+from .base import Dependence, Primitive
 from .dependence import pointwise
 
 PER = ("coordinate", "example")
@@ -104,6 +104,9 @@ class Dropout(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # a mask drawn independently of every source
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]                       # the mask's mean is 1

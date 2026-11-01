@@ -278,3 +278,10 @@ def test_a_declared_stack_names_a_module():
 def test_nested_stacks_are_refused(stacks):
     with pytest.raises(FrontendError, match="stacks 'blocks' and 'blocks.0.inner' are nested"):
         trace(lambda width: _Stacked(width, inner=1), TOKENS, (8, 16), {"x": "BTF"}, stacks=stacks, check=False)
+
+
+def test_a_chunk_of_a_parameter_is_refused():
+    """``W.chunk(2)[0]`` is a parameter view the frontend does not select (it raised ZeroDivisionError)."""
+    with pytest.raises(FrontendError, match=r"^getitem: chunk of parameter 'q.weight' is not supported: a parameter "
+                                            r"view is selected by indexing$"):
+        _trace(lambda m, q, k: F.linear(q, m.q.weight.chunk(2)[0]))

@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
-from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, mix, passes, weight_std
+from .base import Dependence, ALL, KEYS, POSITION, SHIFTS, Primitive, mix, passes, weight_std
 from .dependence import param_copies, pointwise
 
 
@@ -84,6 +84,10 @@ class Bias(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def dependence(self, op):
+        # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
+        return Dependence()
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
 
@@ -110,6 +114,9 @@ class Bias(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # b is deterministic at init
+
+    def gaussian(self, op, ins, sweep):
+        return ins[0] and op.param.name not in sweep.out.pretrained     # plus zero or an independent Gaussian vector
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

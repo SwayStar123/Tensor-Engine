@@ -685,9 +685,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`Primitive.dependence`) but that share a source entry are found on every graph (`provenance.correlated_operands`,
        one parity / lineage sweep); their exponents rest on the stated non-cancellation, every constant read from their
        independence (init moments, unit scaling, first step) rejects, and an average of dependent entries over a growing
-       count is refused. A correlated op that is a scalar function of one zero-mean tensor (every kinked activation's input
-       affine in it: ReLU² as `u * u`, `x + gelu(x)`) gets its init moment under the activations' Gaussian law
-       (`scalar_maps`). Open: correlated operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention,
+       count is refused. A correlated op that is a scalar function of one tensor Gaussian at init (`Primitive.gaussian`:
+       a random matrix's product over a growing side; every kinked activation's input affine in it: ReLU² as `u * u`,
+       `x + gelu(x)`) gets its Gaussian init moment (`scalar_maps`, stated). Open: a contraction over a fixed `over`
+       reads each operand's coordinates along it as uncorrelated, unchecked: lineage cannot tell a copy from a rotation
+       (every RoPE, timm packed-qkv and GQA model reads one source entry at several head_dim coordinates, uncorrelated
+       given the block input), so it needs coordinate covariances; random biases are no lineage or parity source
+       (making them one changes the coherence verdicts of random-bias graphs, CompleteP's, so it needs its own review);
+       Wᵀ feeds are not carried across a stream's layers (only parities and lineages are, `provenance._layers`).
+       Correlated operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention,
        coherent contractions), a kink after a non-affine map, first-step constants of correlated ops, the update part's
        lineage (first-step operands built from updates), exact cancellation (`proj(h) - proj(h)` makes the
        non-cancellation assumption false, undetected), random-query tied depth reads (still stated UNCORRELATED:

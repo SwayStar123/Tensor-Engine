@@ -10,7 +10,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import Primitive
+from .base import Dependence, Primitive
 from .dependence import Gather
 
 
@@ -57,6 +57,9 @@ class Expand(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # its input's entries copied
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

@@ -3,7 +3,7 @@ import math
 
 from .. import provenance, rulelang
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from .base import Primitive, passes
+from .base import Dependence, Primitive, passes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -111,6 +111,9 @@ class SpatialPool(Reshape):
 
     def keeps_entries(self, op):
         return False
+
+    def dependence(self, op):
+        return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window
 
     rule_set = rulelang.identity("spatial_pool")
 

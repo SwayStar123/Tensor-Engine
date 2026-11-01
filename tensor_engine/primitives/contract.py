@@ -101,9 +101,10 @@ class Contract(Primitive):
         return ()                           # a new space (scores over pairs of positions)
 
     def dependence(self, op):
-        # `predict`'s CLT sum of products of independent operands over a fixed dim (over a growing one provenance
-        # derives the sum's coherence, `init_parity`)
-        return Dependence(() if provenance.grows(op.attrs["over"]) else ((0, 1),))
+        # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
+        # growing dim is its own record, `init_parity`); the coordinates along ``over`` are read as uncorrelated given
+        # the block's input unchecked (todo 10.1)
+        return Dependence(((0, 1),))
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):

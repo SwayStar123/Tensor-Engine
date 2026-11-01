@@ -13,7 +13,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
+from .base import Dependence, POSITION, Primitive, UnsupportedFirstStepError, passes
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -112,6 +112,9 @@ class Reshape(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # its input's entries regrouped, selected or rearranged
 
     def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output

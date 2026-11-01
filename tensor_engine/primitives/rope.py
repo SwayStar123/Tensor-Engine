@@ -8,7 +8,7 @@ from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Primitive
+from .base import Dependence, Primitive
 
 
 def rotary(x, inverse: bool = False, position_scale: float = 1):
@@ -106,6 +106,9 @@ class Rope(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # an orthogonal map of its one input at each position
 
     def lineage(self, op, ins, sweep):
         return lineage.spread(ins[0], op.output.dims)      # a rotated entry also reads its pair's

@@ -414,8 +414,13 @@ class Primitive:
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Default: nothing."""
-        return Dependence()
+        those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
+        raise NotImplementedError(f"{self.kind}: dependence")
+
+    def gaussian(self, op: Op, ins: list[bool], sweep) -> bool:
+        """Whether the output is Gaussian at init in the width limit, one variance at every position, given which inputs
+        are (``sweep``: as for `lineage`); `scalar_maps` reads it. Default: not known to be."""
+        return False
 
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):

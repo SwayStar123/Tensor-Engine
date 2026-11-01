@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
+from .. import lineage, provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import averaged
 from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
@@ -195,7 +195,8 @@ class Mix(Primitive):
         return op.inputs[1:]                # the values' other coordinates
 
     def dependence(self, op):
-        return Dependence(along=tuple((1, dim) for dim in op.attrs["over"]))     # `predict`'s orthogonal terms
+        # `predict`'s orthogonal terms, each of independent weight and value
+        return Dependence(((0, 1),), along=tuple((1, dim) for dim in op.attrs["over"]))
 
     def own_through(self, op, ins, fwd, scales, ctx):
         # an own component present in every term (copies) adds coherently: the weights' sum times it
@@ -217,8 +218,15 @@ class Mix(Primitive):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
         if provenance.grows(op.attrs["over"]):
             pw, pv = (provenance.without_sources(x, sweep.out.pretrained) for x in xs)
-            coherent = not provenance.odd_product(pw, pv)
-            if coherent:
+            # terms i != j: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or may have a mean
+            repeated = [sorted({k for dim in op.attrs["over"] if provenance.grows((dim,))
+                                for k in lineage.repeated_along(sweep.out.lineage[t.name], t.dims.index(dim),
+                                                                dim.base_size)}) for t in op.inputs]
+            correlated = [r or not provenance.zero_mean(t.name, sweep.out) for r, t in zip(repeated, op.inputs)]
+            coherent = not provenance.odd_product(pw, pv) or all(correlated)
+            if all(correlated) and any(repeated):
+                reason = f"terms read {', '.join(sorted(set().union(*repeated)))} at several coordinates"
+            elif coherent:
                 reason = provenance.coherent_reason("weights and values", *xs, sweep.out.pretrained)
             else:
                 reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))

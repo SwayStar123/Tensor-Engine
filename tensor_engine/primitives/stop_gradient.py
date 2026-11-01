@@ -16,7 +16,7 @@ from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, X
-from .base import Primitive
+from .base import Dependence, Primitive
 
 
 class StopGradient(Primitive):
@@ -41,6 +41,9 @@ class StopGradient(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # the identity
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

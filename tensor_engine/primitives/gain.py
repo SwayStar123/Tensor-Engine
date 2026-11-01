@@ -5,7 +5,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import POSITION, Primitive, mapped_parameter, passes
+from .base import Dependence, POSITION, Primitive, mapped_parameter, passes
 from .dependence import param_copies, pointwise
 
 
@@ -66,6 +66,9 @@ class Gain(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # its input times a parameter deterministic at init
 
     def own_through(self, op, ins, fwd, scales, ctx):
         sigma = scales[op.param.name].sigma

@@ -24,7 +24,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive, forward_homogeneous
+from .base import Dependence, Primitive, forward_homogeneous
 from .dependence import Gather
 
 
@@ -82,6 +82,9 @@ class DepthStack(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # the identity
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

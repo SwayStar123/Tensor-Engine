@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from .base import Primitive, passes
+from .base import Dependence, Primitive, passes
 from .reshape import Reshape
 from .spatial_pool import _pair
 
@@ -39,6 +39,10 @@ class Unfold(Reshape):
 
     def keeps_entries(self, op):
         return False
+
+    def dependence(self, op):
+        # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
+        return Dependence()
 
     def forward(self, op, xs, p, ctx):
         return [xs[0]]

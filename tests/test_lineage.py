@@ -15,18 +15,22 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.provenance import (INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES, correlated_operands,
                                       noncancelling)
+from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 
 
+VOCAB = 4096
+
+
 def _trace(body, setup=None, **options):
-    """``body(module, x)`` on a width-n projection ``x`` of a fixed-size input, read out to a fixed size; ``setup``
-    adjusts the module (ties, zero inits, freezing), ``options`` go to `trace`."""
+    """``body(module, x)`` on a width-n embedding ``x`` of tokens (a lookup: no input norm read, `Linear.lineage`), read
+    out to a fixed size; ``setup`` adjusts the module (ties, zero inits, freezing), ``options`` go to `trace`."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.width = width
-            self.inp = nn.Linear(5, width, bias=False)
+            self.inp = nn.Embedding(VOCAB, width)
             self.a = nn.Linear(width, width, bias=False)
             self.b = nn.Linear(width, width, bias=False)
             self.packed = nn.Linear(width, 2 * width, bias=False)
@@ -38,7 +42,7 @@ def _trace(body, setup=None, **options):
         def forward(self, x):
             return self.out(body(self, self.inp(x)))
 
-    return trace(Model, lambda _: (torch.randn(2, 4, 5),), (8, 16), {"x": "BTF"}, **options)
+    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options)
 
 
 def _trace_inputs(body, fan_in=None):
@@ -305,9 +309,11 @@ def test_a_scalar_function_of_one_tensor_has_its_gaussian_init_moment(body, op, 
     assert scalar.kinks(model.ctx, lambda o: 1.0) == pytest.approx(kinks, rel=1e-15, abs=0)
     predicted = model.predicted_rms(8, with_rho=True)
     (r, rho_z), ((rms, rho),) = predicted["inp.weight"][0], predicted[op]
-    assert rho_z == 0.0
+    assert rho_z == pytest.approx(1 / VOCAB, rel=1e-12)            # two positions hold one token
     assert rms == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, r, kinks + (0.0,))), rel=1e-12)
-    assert rho == pytest.approx(_gaussian(f, r, kinks + (0.0,)) ** 2 / rms ** 2, rel=1e-10)    # (E F)^2 / E F^2
+    assert rho == pytest.approx(_gaussian_pair(f, r, rho_z, kinks + (0.0,)), rel=1e-5)
+    rms_0, rho_0 = scalar.moments((r, 0.0), model.ctx, lambda o: 1.0)
+    assert rms_0 == rms and rho_0 == pytest.approx(_gaussian(f, r, kinks + (0.0,)) ** 2 / rms ** 2, rel=1e-10)
     # a correlated z: the 2-D panel rule, whose error for a kink is that of act_corr (up to 3e-6 for relu at r ~ 1)
     rms_c, rho_c = scalar.moments((1.3, 0.4), model.ctx, lambda o: 1.0)
     assert rms_c == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, 1.3, kinks + (0.0,))), rel=1e-12)
@@ -475,7 +481,7 @@ def test_a_branch_reading_the_multi_stream_without_a_fresh_weight_is_correlated(
     g.loss(g.linear(g.norm(g.mix(A, X, n, "collapse"), "ln_f"), vocab, "head"))
     found = {c.op: str(c) for c in correlated_operands(g)[0]}
     assert found["res"] == _correlated("res", "hyper_residual", "stream", "act", "embed")
-    assert found["read"] == ("read: mix reads the entries of stream along n as independent at init, but they read "
+    assert found["read"] == ("read: mix reads the entries of stream along n as uncorrelated at init, but they read "
                              "'embed' at more than one coordinate along it")
 
 
@@ -918,7 +924,7 @@ def test_completep_s_squared_relu_derives_exponents_and_reads_its_init_moment_as
     graph = completep_transformer()
     found, stated = correlated_operands(graph)
     assert [str(c) for c in found] == [_correlated("act_squared", "mul", "act", "act", "W_up")]
-    assert stated == (noncancelling(found),)
+    assert stated == (noncancelling(found), GAUSSIAN_SOURCE)
     derivation = derive_for(graph, ADAM)
     assert noncancelling(found) in derivation.stated
     assert derivation.forward["act_squared"] == derivation.forward["act"] * 2
@@ -1012,3 +1018,238 @@ def test_a_sum_over_pretrained_operands_is_coherent_naming_them(kind):
     (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == kind]
     assert contraction.coherent
     assert contraction.reason == f"{subject} share embed; {subject} read pretrained A, pretrained B"
+
+
+def test_every_primitive_declares_what_its_rules_read_as_independent():
+    """No default: a primitive whose rules read operands or entries as independent cannot go unchecked by omission."""
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.primitives.base import Primitive
+    assert [kind for kind, p in PRIMITIVES.items() if type(p).dependence is Primitive.dependence] == []
+    with pytest.raises(NotImplementedError, match="^custom: dependence$"):
+        type("Custom", (Primitive,), {"kind": "custom"})().dependence(None)
+
+
+def _rms_at(traced, derivation, width: int, seed: int = 0) -> dict[str, list[float]]:
+    """The executed module's init RMS of every tensor at ``width``, and the model."""
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    torch.manual_seed(seed)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": width}), {})).double()
+    return _measured_rms(model), model
+
+
+def _reduced(reduce, size=lambda width: 1):
+    """``reduce(module, z)`` of a width-n projection ``z`` of an embedding, to ``size(n)`` features, read out to a fixed
+    size; ``module.b`` maps z to n / 4 features."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.inp = nn.Embedding(VOCAB, width)
+            self.a = nn.Linear(width, width, bias=False)
+            self.b = nn.Linear(width, width // 4, bias=False)
+            self.out = nn.Linear(size(width), 3, bias=False)
+
+        def forward(self, x):
+            return self.out(reduce(self, self.a(self.inp(x))))
+    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"})
+
+
+def _groups(x):
+    return x.view(2, 4, -1, 4)
+
+
+def _quarter(width):
+    return width // 4
+
+
+@pytest.mark.parametrize("reduce, message", [
+    (lambda m, x: x.unsqueeze(-1).expand(*x.shape, 4).sum(-1),
+     "reads the entries of expand along f4 as uncorrelated at init, but they read 'a.weight' at more than one "
+     "coordinate along it"),
+    (lambda m, x: F.layer_norm(_groups(x), (4,)).sum(-1) + m.b(x),
+     "reads the entries of layer_norm along f4 as uncorrelated at init, but they read 'a.weight' at more than one "
+     "coordinate along it"),
+    (lambda m, x: F.relu(_groups(x)).sum(-1),
+     "reads the entries of relu along f4 as uncorrelated at init, but no flip of 'a.weight' makes them odd: they may "
+     "share a nonzero mean"),
+], ids=["copies", "centred_group", "shared_mean"])
+def test_a_sum_of_correlated_entries_over_a_fixed_dim_rejects_its_init_moment(reduce, message):
+    """sum over 4 copies (executed rms 4 r, CLT read 2 r), a layer-normed group (executed exactly 0, read 2), relu's 4
+    entries of mean E relu(z) (executed sqrt(4 E[relu^2] + 12 E[relu]^2)): the CLT moment rejects."""
+    traced = _reduced(reduce, (lambda width: width) if "expand" in message else _quarter)
+    (found,) = correlated_operands(traced.graph)[0]
+    assert (found.kind, found.reason) == ("feature_reduce", message)
+    with pytest.raises(NotImplementedError) as error:
+        _model(traced, derive_for(traced.graph, ADAM)).predicted_rms(8)
+    assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
+
+
+def test_a_sum_over_a_group_an_rms_norm_scales_keeps_its_clt_moment():
+    """rms_norm over groups of 4 couples their entries only through the scale (sign-symmetric: uncorrelated), so the
+    sum's CLT moment sqrt(4) holds, as executed."""
+    traced = _reduced(lambda m, x: F.rms_norm(_groups(x), (4,)).sum(-1), _quarter)
+    assert _found(traced) == []
+    measured, model = _rms_at(traced, derive_for(traced.graph, ADAM), 256)
+    predicted = model.predicted_rms(8)["sum_1"][0]
+    assert predicted == pytest.approx(2.0, rel=1e-6) and abs(measured["sum_1"][0] / predicted - 1) < 0.02
+
+
+def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbers_sum():
+    """mean(relu(z)) over the width tends to E relu(z) (Theta(1)), not n^-1/2: the derivation reads it coherent, as
+    executed (rms ratio ~1 from width 64 to 1024); its CLT init moment rejects."""
+    from tensor_engine.exponents import ONE
+    traced = _reduced(lambda m, x: F.relu(x).mean(-1, keepdim=True))
+    derivation = derive_for(traced.graph, ADAM)
+    assert derivation.forward["mean"] == ONE == derivation.forward["a.weight"]
+    (found,) = correlated_operands(traced.graph)[0]
+    assert found.derived and str(found) == ("mean: feature_reduce reads its sum as a CLT sum, but it is coherent at "
+                                            "init (no flip of a.weight makes its entries odd)")
+    small, model = _rms_at(traced, derivation, 64)
+    large, _ = _rms_at(traced, derivation, 1024)
+    assert abs(large["mean"][0] / small["mean"][0] - 1) < 0.05
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(8)
+    assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
+
+
+def test_a_contraction_over_a_growing_dim_reads_its_operands_as_independent_per_coordinate():
+    """a . (a * c) over n: odd in c, so a CLT sum, but its CLT moment needs E[a_i^2 b_i^2] = E[a^2] E[b^2] (here
+    E[a^4] E[c^2] = 3 r^6: the self-attended score is sqrt(3) above): it rejects."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.linear(x, d, "W_a")
+    s = g.contract(a, g.mul(a, g.linear(x, d, "W_c"), "b"), over=(d,), name="scores")
+    g.loss(g.linear(g.attend(g.softmax(s, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
+    assert not next(c for c in provenance.init_coherence(g) if c.op == "scores").coherent
+    found = {c.op: c for c in correlated_operands(g)[0]}
+    assert str(found["scores"]) == _correlated("scores", "contract", "W_a", "b", "W_a")
+    derivation = derive_for(g, ADAM)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape({"vocab": 32, "d": 64}, {"width": 1.0}, {}))
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(8)
+    assert str(error.value) == f"{found['scores']}: its init moment has no rule for correlated operands"
+
+
+def _two_maps(maps, layout="BTF", inputs=lambda: torch.randn(2, 4, 5)):
+    """``maps(module, x)`` of one input through two maps of it, ``module.u`` and ``module.v``, multiplied."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.u, self.v = maps(width), maps(width)
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(self.u(x) * self.v(x))
+    return trace(Model, lambda _: (inputs(),), (8, 16), {"x": layout})
+
+
+def test_two_maps_over_a_fixed_fan_in_share_its_input_s_norm():
+    """u = W x, v = W' x over 5 Gaussian features: uncorrelated, but E[u^2 v^2] = E|x|^4 = (1 + 2/5) E[u^2] E[v^2]
+    (executed): the product's moment rejects naming the input. A one-hot input has |x| = 1: exact, as executed."""
+    dense = _two_maps(lambda width: nn.Linear(5, width, bias=False))
+    message = _correlated("mul", "mul", "u.weight", "v.weight", "x")
+    assert _found(dense) == [message]
+    measured, model = _rms_at(dense, derive_for(dense.graph, ADAM), 256)
+    ratio = measured["mul"][0] ** 2 / (measured["u.weight"][0] * measured["v.weight"][0]) ** 2
+    assert abs(ratio - 1.4) < 0.05
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(8)
+    assert str(error.value) == message + ": its init moment has no rule for correlated operands"
+    lookup = _two_maps(lambda width: nn.Embedding(VOCAB, width), "BT", lambda: torch.randint(0, VOCAB, (2, 4)))
+    assert _found(lookup) == []
+    measured, model = _rms_at(lookup, derive_for(lookup.graph, ADAM), 256)
+    assert abs(measured["mul"][0] / model.predicted_rms(8)["mul"][0] - 1) < 0.05
+
+
+def test_two_uses_of_a_matrix_over_a_fixed_side_on_inputs_of_odd_product_are_one_source():
+    """W (R a) and W (R' a), R, R' to 4 features: E[(R a) . (R' a)] = 0, but over the fixed side the uses stay
+    dependent (E[(w.u)^2 (w.v)^2] carries (u.v)^2)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, k = g.dim("vocab"), g.dim("d", width=1), g.dim("k")
+    a = g.linear(g.input("tokens", vocab), d, "embed")
+    u = g.linear(g.linear(a, k, "R"), d, "W")
+    v = g.linear(g.linear(a, k, "R2"), d, "W_2", shared="W")
+    g.loss(g.linear(g.mul(u, v, "prod"), vocab, "head"))
+    assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("prod", "mul", "W", "W_2", "W")]
+
+
+def test_two_uses_of_a_pretrained_matrix_on_inputs_of_odd_product_are_one_source():
+    """a(x) and a(b(x)): independent for a random a (`test_uses_on_inputs_with_an_odd_product_are_independent`), not
+    for a pretrained one, whose rows are not independent (as `apart`)."""
+    traced = _trace(lambda m, x: m.a(x) + m.a(m.b(x)), _frozen, pretrained=True)
+    assert _found(traced) == [_correlated("add", "add", "a.weight", "a_1", "a.weight")]
+
+
+@pytest.mark.parametrize("body, source", [
+    (lambda m, x: (lambda n: n * n)(F.rms_norm(x.view(2, 4, -1, 4), (4,))).flatten(-2), "rms_norm"),
+    (lambda m, x: (lambda z: z * z)(F.scaled_dot_product_attention(m.a(x), m.b(x), m.packed(x)[..., :m.width])),
+     "scaled_dot_product_attention"),
+], ids=["normalised_group", "attention_output"])
+def test_a_scalar_function_of_a_tensor_not_gaussian_at_init_rejects(body, source):
+    """A group of 4 normalised by its RMS (a Beta law: n * n executed rms sqrt(2), not 3^1/2), an attention output (a
+    scale mixture): no Gaussian law for them, so the product's init moment rejects."""
+    traced = _trace(body)
+    found = {c.op: c for c in correlated_operands(traced.graph)[0]}
+    model = _model(traced, derive_for(traced.graph, ADAM))
+    assert set(found) == {"mul"} and model.scalar_maps == {} and source not in provenance.init_provenance(
+        traced.graph).gaussian
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(8)
+    assert str(error.value) == f"{found['mul']}: its init moment has no rule for correlated operands"
+
+
+def test_a_scalar_function_of_a_fixed_fan_in_projection_rejects():
+    """W x over 5 Gaussian features is a Gaussian scale mixture (kurtosis 3 (1 + 2/5)), not Gaussian: relu(u)^2's moment
+    rejects."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.inp, self.out = nn.Linear(5, width, bias=False), nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(F.relu(self.inp(x)) * F.relu(self.inp(x)))
+    traced = trace(Model, lambda _: (torch.randn(2, 4, 5),), (8, 16), {"x": "BTF"})
+    model = _model(traced, derive_for(traced.graph, ADAM))
+    assert model.scalar_maps == {}
+    with pytest.raises(NotImplementedError, match=r"^mul: mul reads relu and relu_1 .* init moment has no rule"):
+        model.predicted_rms(8)
+
+
+def test_a_mix_reads_its_weights_and_values_as_independent():
+    """sum_i tanh(u_i) u_i over 4 fixed terms: E[tanh(u) u] > 0, so not the orthogonal terms `predict` reads."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    u = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), n, "W")
+    g.loss(g.mix(g.act(u, "tanh", name="w"), u, n, "sum"))
+    (found,) = correlated_operands(g)[0]
+    assert str(found) == _correlated("sum", "mix", "w", "W", "W")
+
+
+def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
+    """sum_i w_i x over n copies of x with sigmoid weights (independent of x): x sum_i w_i ~ n E[w] x, not the CLT
+    sqrt(n) the parity alone reads (odd in the values' source): the derivation reads it coherent, as executed (rms x16
+    from n = 64 to 1024)."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d"), g.dim("n", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    w = g.act(g.linear(g.input("other", vocab), n, "W"), "sigmoid", name="w")
+    out = g.mix(w, g.expand(x, (n, d), "copies"), n, "sum")
+    g.loss(g.linear(out, vocab, "head"))
+    (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == "mix"]
+    assert contraction.coherent and contraction.reason == "terms read embed at several coordinates"
+    derivation = derive_for(g, ADAM)
+    assert derivation.forward["sum"] == derivation.forward["embed"] + Mono.of(width=1)
+    rms = []
+    for size in (64, 1024):
+        torch.manual_seed(0)
+        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                           Shape({"vocab": 256, "d": 16, "n": 64}, {"width": size / 64}, {})).double()
+        measured = _measured_rms(model, batch=256)
+        rms.append(measured["sum"][0] / measured["embed"][0])
+    assert abs(rms[1] / rms[0] / 16 - 1) < 0.1

@@ -14,7 +14,7 @@ from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
                         MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
-from .base import POSITION, Primitive, base_std, passes, weight_std
+from .base import Dependence, POSITION, Primitive, base_std, passes, weight_std
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -212,19 +212,35 @@ class Linear(Primitive):
     def carried(self, op):
         return ()                           # a new coordinate space
 
+    def dependence(self, op):
+        # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
+        return Dependence()
+
     def lineage(self, op, ins, sweep):
         # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its
-        # updates build), two uses one unless `provenance.distinct_uses`; after the other orientation it also reads,
-        # coordinate by coordinate, the vectors fed to that (W W^T y carries y: the Z-dot term of a matrix whose sides
-        # grow, an O(fixed side / n)^1/2 correlation at a fixed side)
+        # updates build), two uses of a random one one unless `provenance.distinct_uses`. Over a fixed summed side each
+        # entry also reads its input's norm (E[(w.x)^2 (w'.x)^2] carries E|x|^4), unless the input is one-hot. After the
+        # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
+        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side)
         p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
         x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
-        via = frozenset(x.items()) if provenance.grows(summed_side(op)) else None
-        own = lineage.source(p.name, op.output.dims, via)
-        if other not in sweep.out.transposes[op.inputs[0].name]:
-            return own
-        fed = sweep.fed[other]
-        return lineage.merged([own, *(lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in fed)])
+        grows = provenance.grows(summed_side(op))
+        via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
+        read = [lineage.source(p.name, op.output.dims, via)]
+        if not (grows or _selects(op)):
+            read.append(lineage.normed(ins[0], op.output.dims))
+        if other in sweep.out.transposes[op.inputs[0].name]:
+            read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
+        return lineage.merged(read)
+
+    def gaussian(self, op, ins, sweep):
+        # a random matrix's product over a growing side (a leaf of its Gaussian family; a moment of its input is not),
+        # not through its own transpose (the Z-dot term), or a one-hot lookup of its Gaussian entries
+        p, out = op.param, sweep.out
+        if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
+            return False
+        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
+        return _selects(op) or provenance.grows(summed_side(op)) and not moment
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):

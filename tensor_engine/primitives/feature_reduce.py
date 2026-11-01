@@ -4,13 +4,13 @@ from __future__ import annotations
 from collections import Counter
 import math
 
-from .. import rules
+from .. import lineage, provenance, rules
 from ..assumptions import Stated
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, const
-from .base import Primitive, passes
+from .base import Dependence, Primitive, passes
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -19,8 +19,8 @@ INDEPENDENT_COORDINATES = Stated(
     "changes may align and therefore add coherently")
 
 
-def linear_reduction_forward(x, size, factor):
-    return rules._prune([x + gain + factor for gain in rules.sum_gains(size, "independent")])
+def linear_reduction_forward(x, size, factor, how="independent"):
+    return rules._prune([x + gain + factor for gain in rules.sum_gains(size, how)])
 
 
 def linear_reduction_delta(dx, size, factor):
@@ -98,8 +98,10 @@ class FeatureReduce(Primitive):
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
 
     def forward(self, op, xs, p, ctx):
+        # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
         size = total_size(op.attrs["over"])
-        return linear_reduction_forward(xs[0], size, ctx.factor(op))
+        how = "aligned" if rules.init_coherent(op, ctx.assumptions) else "independent"
+        return linear_reduction_forward(xs[0], size, ctx.factor(op), how)
 
     def delta(self, op, xs, dxs, p, ctx):
         size = total_size(op.attrs["over"])
@@ -125,6 +127,9 @@ class FeatureReduce(Primitive):
     def carried(self, op):
         return ()
 
+    def dependence(self, op):
+        return Dependence(along=tuple((0, dim) for dim in op.attrs["over"]))     # `predict`'s CLT sum
+
     def invariance(self, op, out, copies):
         return [passes(out)]
 
@@ -138,6 +143,22 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
+        # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (no flip of a random source
+        # makes them odd; a graph input's entries rest on the data law) or read one source entry at several coordinates
+        x, over = op.inputs[0], op.attrs["over"]
+        if provenance.grows(over):
+            read = sweep.out.lineage[x.name]
+            random = read.keys() - sweep.out.inputs
+            repeated = sorted({k for dim in over if provenance.grows((dim,))
+                               for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
+            even = random and not provenance.zero_mean(x.name, sweep.out)
+            odd = ", ".join(k for k, v in xs[0].items() if v == -1)
+            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
+                      f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
+                      f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(repeated or even),
+                                                                 bool(repeated or even), reason, lineage=True,
+                                                                 operands=(0,)))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):

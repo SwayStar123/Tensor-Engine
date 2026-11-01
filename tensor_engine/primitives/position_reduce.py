@@ -5,7 +5,7 @@ from ..capture import averaged
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, Primitive, passes
+from .base import Dependence, POSITION, Primitive, passes
 from ..rulelang import DX, G, K, NOTHING, X, Attr, If, Need, Absent, Sum, SumGains
 
 
@@ -91,6 +91,9 @@ class PositionReduce(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # positions read as orthogonal: covered by INDEPENDENT_POSITIONS
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

@@ -13,7 +13,7 @@ from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, feature_axes, no_rule, normaliser, trailing
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
                         Sum, Term, Var, broadcast_pick, claim, str_eq)
-from .base import SCALE, Primitive, mapped_parameter, passes
+from .base import Dependence, SCALE, Primitive, mapped_parameter, passes
 
 
 def _per_statistic(op, t, reduce):
@@ -160,12 +160,16 @@ class Norm(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def dependence(self, op):
+        # the gain's RMS by construction; only eps's attenuation reads the centred moment as of uncorrelated entries
+        return Dependence()
+
     def lineage(self, op, ins, sweep):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
-        # is a law-of-large-numbers constant in the width limit)
+        # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
         over = op.attrs["over"]
         if over.size == ONE and any(isinstance(extent, Dim) for extent in over.extents):
-            return lineage.coupled(ins[0])
+            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
         return super().lineage(op, ins, sweep)
 
     def own_through(self, op, ins, fwd, scales, ctx):

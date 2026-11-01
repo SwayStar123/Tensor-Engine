@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm
+
+Review of the lineage sweep (task 28). `feature_reduce` read every sum as a CLT sum: `relu(z).mean(-1)` over the width
+derived n^-½ where it tends to E[relu(z)] (Θ(1), executed ratio 1.00 from n = 64 to 1024); it now records a coherence
+verdict (a possible shared mean, or one source entry at several coordinates) and derives the LLN sum, and over a fixed
+dim its CLT constant rejects for copies (4 r executed, 2 r read), a layer-normed group (0 executed, 2 read) or a shared
+mean. A mix of copies over a growing count with positive weights is likewise LLN (×16 from n = 64 to 1024), not CLT.
+Two maps of one fixed-size input are uncorrelated but share its norm: E[u²v²] / E[u²] E[v²] = 1 + 2/k (1.40 at k = 5,
+executed), so their product's constant rejects; a one-hot input is exempt. A scalar map's Gaussian law holds only for a
+random matrix's product over a growing side: a group RMS norm (n·n executed √2, read √3), an attention output (1.11 vs
+0.78) and a fixed fan-in projection now reject. Open: a contraction over a fixed head_dim reads its operands'
+coordinates as uncorrelated, which lineage cannot check (a rotation and a copy read alike; todo 10.1).
+
 ## 2026-10-30 — CompleteP's squared ReLU and Kimi's SiTU-GLU are correlated products: exponents right, constants were wrong
 
 The lineage sweep (task 28) finds ops whose rules read operands as independent although they share a source entry.
@@ -12,7 +25,7 @@ Gemma, Gemma3: coherent readouts). A product's or non-cancelling sum's exponent 
 their exponents stand (stated); their constants did not: `Mul.predict` gave RMS(u)² = 0.5 for ReLU of a unit Gaussian
 where √E[relu⁴] = √1.5 (×2.45); a depth-tied residual stack at L = 16 measures 10.3 against a predicted 3.0; a tied q/k
 score over head_dim 4 measures 3.0 against 1.0. A scalar function of one tensor (ReLU², SiTU) now gets its init moment
-under the activations' Gaussian law; the other constants reject. Two exponents were wrong too, and now derive or
+under its Gaussian law; the other constants reject. Two exponents were wrong too, and now derive or
 refuse: packed q/k (one matrix's distinct rows) is a CLT score (n^-½, measured slope -0.42), not coherent; an average
 over a growing count of entries from one source (keys = values over a growing length, tied AttnRes reads over depth)
 keeps Θ(1) where the rule gave count^-½ (refused).
