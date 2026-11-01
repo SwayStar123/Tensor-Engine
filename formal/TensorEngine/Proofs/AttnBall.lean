@@ -162,7 +162,7 @@ theorem attention_average_energy_identity_holds : attention_average_energy_ident
       _ = M := by rw [← Finset.sum_mul, hp1, one_mul]
 
 theorem attention_average_energy_probability_weights_holds : attention_average_energy_probability_weights :=
-  fun _ q z => ⟨causalSoftmaxRow_nonneg q z, causalSoftmaxRow_sum q z⟩
+  attention_value_weight_gradient_probability_weights_holds
 
 /-- `attention_average_energy`'s lower bound is attained: two orthonormal keys at equal scores (K = 2, m = 1, c = 0)
     give ||x_bar||^2 = 1/2 = m / K. -/

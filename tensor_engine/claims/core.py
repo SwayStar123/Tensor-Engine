@@ -78,7 +78,8 @@ def read_under(*regimes: Stated) -> None:
         log.extend((_GRADIENT_OF.get(), regime) for regime in regimes)
 
 
-PROBABILITY_WEIGHTS = "probability_weights"   # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
+# a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
+PROBABILITY_WEIGHTS = "probability_weights"
 
 
 @dataclass(frozen=True)
