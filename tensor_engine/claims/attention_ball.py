@@ -47,10 +47,10 @@ ATTENTION_VALUE_BACKWARD_ENERGY = Claim(
 # the weights both averaging claims read are probabilities (`primitives.base.Averaging` requires this fact)
 _PROBABILITY_ROW = """∀ (T : ℕ) (q : Fin T) (z : Fin T → ℝ),
   (∀ j, 0 ≤ Ops.causalSoftmaxRow q z j) ∧ ∑ j, Ops.causalSoftmaxRow q z j = 1"""
-# the executed rows the `q` of `_PROBABILITY_ROW` stands for
+# the executed rows the claims' `q` stands for
 _ROWS = (" Covers every row the averaging hook answers: executed causal row t is q = min(t, T - 1) (rows past the last "
-         "key are full rows); an unmasked or cross-attention row is q = Fin.last with T the key count "
-         "(`causalSoftmaxRow_last`: e^{z_j} / sum_k e^{z_k}); the query count does not enter.")
+         "key are full rows), self- or cross-attention; an unmasked (mask none) row is q = Fin.last with T the key "
+         "count (`causalSoftmaxRow_last`: e^{z_j} / sum_k e^{z_k}); the query count does not enter.")
 
 ATTENTION_VALUE_WEIGHT_GRADIENT = Claim(
     name="attention_value_weight_gradient",
