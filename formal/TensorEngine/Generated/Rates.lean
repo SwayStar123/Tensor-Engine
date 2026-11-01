@@ -2,12 +2,15 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Rates.lean. -/
 import TensorEngine.Proofs.Rates.Defs
 import TensorEngine.Proofs.Rates.PairDefs
+import TensorEngine.Proofs.Rates.UsedOnceDefs
+import TensorEngine.Proofs.ResidualLimit.Init
+open MeasureTheory
 
 namespace TensorEngine
 
 /-- Rate of the Gaussian-process limit of an MLP at init, single FIXED input. Setting exactly as mlp_gaussian_process_limit (`Limits.law`, `Limits.pre`): input x in R^d0 fixed (d0 arbitrary, fixed as n grows), every hidden layer of width n >= 1, layer l+1 computes h^(l+1) = `Ops.linear (σ/√fan_in) W^(l+1) a^l` with a^0 = x, a^l = φ(h^l), fan_in = d0 then n, independent weight matrices with iid N(0, 1) entries, no biases. Hypothesis on φ: L-Lipschitz, |φ y - φ y'| <= L |y - y'| for all y, y' (covers relu, tanh, sigmoid, silu, gelu, sin, leaky relu; φ 0 may be nonzero). No other hypothesis: σ, x arbitrary, q_l = 0 allowed. Let q_l = `Limits.kernel` (q_0 = σ² ms(x), q_(l+1) = σ² E φ(√q_l Z)²), a = |φ 0|, and the explicit constants (`Rates/Defs.lean`; the first conjuncts restate them) C_0(n) = 0, C_(l+1)(n) = 8 a⁴ + 48 L⁴ q_l² + (48 L⁴/n + (L² + 2 a L/√q_l)²) σ⁴ C_l(n) (2aL/√0 reads 0, Lean's x/0 = 0; C_l(n)/n bounds E(ms(a^l) - P_l)², P_0 = ms(x), P_(l+1) = E φ(√q_l Z)²). For 0 <= L and 0 < n <= m: 0 <= C_l(n), C_l(m) <= C_l(n) (decreasing in n, proved) and so C_l(n) <= C_l(1), an n-independent constant (last conjunct of the first part). Then for every depth l and width n >= 1 (expectations as lower integrals over the weights of layers 1..l+1, so no integrability side condition is hidden): (1) E (ms(h^(l+1)) - q_l)² <= (4 q_l² + (4/n + 1) σ⁴ C_l(n)) / n; (2) for every Lψ-Lipschitz test function ψ: E ((1/n) Σ_i ψ(h^(l+1)_i) - E ψ(√q_l Z))² <= Lψ² (3 q_l/2 + (1/(2n) + 1) σ⁴ C_l(n) / q_l) / n (when q_l = 0 the right side reads 0, and indeed h^(l+1) = 0 identically then); and in L¹ (Jensen, proved): E|ms(h^(l+1)) - q_l| <= √(msConst_l(n)/n) and E|(1/n) Σ_i ψ(h_i) - E ψ(√q_l Z)| <= √(testConst_l(n)/n), the O(n^-1/2) rate. The constants grow geometrically in depth (factor ~ (L² + 2aL/√q_l)² σ⁴ per layer, vs the true ~ (σ² dG/dq)² with G(q) = E φ(√q Z)²; loose: crude fourth-moment and Lipschitz bounds, not optimised; the measured slack of the mean-square bound is input- and activation-dependent: ~2x at the first layer, ~7-200x at the second, ~7-2000x at the third for sigmoid / relu / tanh on one input, tests/test_claims_rates.py). Gaussian weights are used (given the previous layers, h^(l+1) is exactly iid N(0, σ² ms(a^l))). NOT covered here: several inputs (the cross-input kernel: see mlp_pair_rate, two inputs, φ bounded and Lipschitz), non-Gaussian weights, biases, pseudo-Lipschitz (non-Lipschitz) φ or ψ. No exponent reading.
     Used by: min_width (`min_widths`: the width from which a layer's predicted RMS holds, from msConst) and validation (tests/test_claims_rates.py): the finite-width fluctuation of a hidden layer's mean square around the Gaussian-process kernel q_l at init is O(n^-1/2), with an explicit constant; quantifies mlp_gaussian_process_limit, behind reading init activation scales as width-independent constants.
-    Read by (generated): min_width._Chain.bound, min_width._Chain.width. -/
+    Read by (generated): min_width._generic_ms, min_width._Chain.certificates. -/
 def mlp_init_rate_identity : Prop :=
   (∀ (σ : ℝ) (φ : ℝ → ℝ) (L q0 : ℝ) (n : ℕ),
     Rates.postConst σ φ L q0 n 0 = 0 ∧
@@ -84,5 +87,109 @@ def mlp_pair_rate_identity : Prop :=
         ∫⁻ z, ENNReal.ofReal |(∑ i, ψ (Limits.pre d0 n σ φ x l z i, Limits.pre d0 n σ φ x' l z i)) / n
             - Rates.gauss2 ψ (Rates.kernel2 σ φ x x' l)| ∂(Limits.law d0 n (l + 1))
           ≤ ENNReal.ofReal (Real.sqrt (Rates.pairTestConst σ φ B L Lψ x x' n l / n))
+
+/-- Rate of the master theorem for NETSOR programs in which every matrix is used once (`Limits.gvars`, `Limits.progLaw`: instruction k computes g^k = `Ops.linear` (σ_k/√n) W^k x^k with a fresh n × n matrix of iid N(0, 1) entries and x^k_i = φ_k(g^0_i, ..., g^(k-1)_i)). Hypothesis: φ_k is Lipschitz through one linear functional, |φ_k u − φ_k u'| <= Lφ_k |Σ_j w_kj (u_j − u'_j)| (plain chain: w = e_(k-1); residual stream: w = (1, c, ..., c); constant input: Lφ = 0); no sign condition on Lφ is needed. Limits v = `progVar` (v_k = σ_k² G_k, G_k = `uoG` = E φ_k(Z)², Z_j ~ N(0, v_j) independent). Constants (`Rates/UsedOnceDefs.lean`, restated in the first conjuncts): X_k = Lφ_k (Σ_j w_kj² e_j²)^½ + (uoVar_k / G_k)^½, uoVar_k = E φ_k(Z)⁴ − G_k², e_k = |σ_k| X_k (x / 0 = 0). Then for every width n >= 1 and k (lower integrals): (1) E (rms x^k − √G_k)² <= X_k² / n; (2) for every fixed a ∈ R^k, E (rms(Σ_j a_j g^j) − (Σ_j a_j² v_j)^½)² <= ((Σ_j a_j² e_j²)^½ + (2 Σ_j a_j² v_j)^½)² / n = uoRead²/n (a = e_j: the G-var g^j itself). Proof: given the past, g^k = r̂_k ξ_k with ξ_k ~ N(0, I_n) independent of the past (exact resampling); couple to the ideal program x*^k = φ_k(√v ⊙ ξ) on the same ξ; ℓ²(rows) triangle inequality at root scale (a linear recursion: no growth degrees, no pivots); the columns are martingale increments; the ideal rows are iid. Sufficient, not tight: Lipschitz propagation is worst case (relu chains ×2 per layer in n; residual stream with c = 1 exponential in depth) and errors add in root scale (Minkowski). About `Limits.gvars`, not about an executed forward: an executed program needs its own bridge (`residual_init_rate`).
+    Used by: min_width (`_used_once_width`, through `residual_init_rate`: the init RMS of a `linear` op output of a residual-MLP-shaped program, whose `add` / `scale` / `residual` ops are `Combine` instructions of the stream and whose `act` is the nonlinearity); quantifies netsor_master (`Limits.netsor_master`) for programs with every matrix used once.
+    Read by (generated): min_width._used_once. -/
+def used_once_init_rate_identity : Prop :=
+  (∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (Lφ : ℕ → ℝ) (w : (k : ℕ) → Fin k → ℝ),
+    (∀ k, Rates.uoVar σ φ k = (Limits.gaussIter k (Limits.progVar σ φ k) (fun u => φ k u ^ 4) - Rates.uoG σ φ k ^ 2)) ∧
+    (∀ (k : ℕ) (e : Fin k → ℝ), Rates.uoX σ φ Lφ w k e = ((Lφ k * Real.sqrt (∑ j, w k j ^ 2 * e j ^ 2)) + Real.sqrt ((Rates.uoVar σ φ k / Rates.uoG σ φ k)))) ∧
+    (∀ k : ℕ, Rates.uoE σ φ Lφ w (k + 1) (Fin.last k) = (|σ k| * Rates.uoX σ φ Lφ w k (Rates.uoE σ φ Lφ w k)) ∧
+      ∀ j : Fin k, Rates.uoE σ φ Lφ w (k + 1) j.castSucc = Rates.uoE σ φ Lφ w k j) ∧
+    (∀ (k : ℕ) (a : Fin k → ℝ), Rates.uoRead σ φ Lφ w k a = (Real.sqrt (∑ j, a j ^ 2 * Rates.uoE σ φ Lφ w k j ^ 2) + Real.sqrt ((2 * ∑ j, a j ^ 2 * (Limits.progVar σ φ k j : ℝ)))))) ∧
+  ∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (Lφ : ℕ → ℝ) (w : (k : ℕ) → Fin k → ℝ),
+    (∀ k (u u' : Fin k → ℝ), |φ k u - φ k u'| ≤ Lφ k * |∑ j, w k j * (u j - u' j)|) →
+    ∀ n k : ℕ, 0 < n →
+      ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (fun i => φ k (Limits.gvars σ φ n k ω i)))
+          - Real.sqrt (Rates.uoG σ φ k)) ^ 2) ∂(Limits.progLaw n k)
+        ≤ ENNReal.ofReal (Rates.uoX σ φ Lφ w k (Rates.uoE σ φ Lφ w k) ^ 2 / n) ∧
+      ∀ a : Fin k → ℝ,
+        ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (fun i => ∑ j, a j * Limits.gvars σ φ n k ω i j))
+            - Real.sqrt (∑ j, a j ^ 2 * (Limits.progVar σ φ k j : ℝ))) ^ 2) ∂(Limits.progLaw n k)
+          ≤ ENNReal.ofReal (Rates.uoRead σ φ Lφ w k a ^ 2 / n)
+
+/-- The instance of used_once_init_rate for the residual MLP of residual_init_limit (`Programs.ResNet.execX`: the stream x_l = g^0 + c Σ_(1 <= j <= l) g^j, g^0 = (s0/√n) W^0 1, block k reads act x_(k-1); `initσ`, `initφ`, `resQ`, `Fsq`), act La-Lipschitz, any s0, σw, c, L: for every width n >= 1 and block l < L, (1) the branch output `Ops.linear (σw/√n) W^(l+1) (act x_l)` has E (rms − (σw² F(q_l))^½)² <= uoRead(e_(l+1))² / n; and for l <= L, (2) the executed stream x_l has E (rms x_l − √q_l)² <= uoRead(cf c)² / n. The constants are those of used_once_init_rate with Lφ_k = La on the blocks (0 on the constant input) and w_k = `cf c`; σ at index L + 1 and later is not read. The embedding is the constant-input G-var of residual_init_limit: embed_law says a fan-in-d0 layer on a fixed x, or a lookup column, has the law of (s/√n) W 1 with s = std √(d0 ms(x)) (lookup: s = std).
+    Used by: min_width (`_used_once_width`: the init RMS of a `linear` op output of a program whose `act` reads the stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine instructions with one nonlinearity, one σ and one c, and of the stream itself); the executed-forward bridge of used_once_init_rate for residual_init_limit.
+    Read by (generated): min_width._used_once, min_width._UsedOnce.width. -/
+def residual_init_rate_identity : Prop :=
+  ∀ (act : ℝ → ℝ) (La s0 σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
+    ∀ n l : ℕ, 0 < n →
+      (l < L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n
+            (Ops.linear (σw / Real.sqrt n) ω.2 (fun j => act (Programs.ResNet.execX act s0 σw c l ω.1 j))))
+          - Real.sqrt (σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act s0 σw c l))) ^ 2)
+          ∂(Limits.progLaw n (l + 2))
+        ≤ ENNReal.ofReal (Rates.uoRead (Programs.ResNet.initσ s0 σw 0 L) (Programs.ResNet.initφ act c L)
+            (fun k => if 1 ≤ k ∧ k ≤ L then La else 0) (fun _ j => Programs.ResNet.cf c j) (l + 2)
+            (fun j => if (j : ℕ) = l + 1 then 1 else 0) ^ 2 / n)) ∧
+      (l ≤ L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (Programs.ResNet.execX act s0 σw c l ω))
+          - Real.sqrt (Programs.ResNet.resQ act s0 σw c l)) ^ 2) ∂(Limits.progLaw n (l + 1))
+        ≤ ENNReal.ofReal (Rates.uoRead (Programs.ResNet.initσ s0 σw 0 L) (Programs.ResNet.initφ act c L)
+            (fun k => if 1 ≤ k ∧ k ≤ L then La else 0) (fun _ j => Programs.ResNet.cf c j) (l + 1)
+            (fun j => Programs.ResNet.cf c j) ^ 2 / n))
+
+/-- Setting of mlp_init_rate (`Limits.pre`, `Limits.law`; any d0, x, σ, l, n >= 1) for φ positively homogeneous, φ(c y) = c φ(y) for c >= 0 (relu, leaky relu, id; Lipschitz follows and is not assumed). With G(1) = E φ(Z)² (`Rates.homG`), κ = Var φ(Z)² (`homKappa`), S_0 = q0², S_(l+1) = σ⁴ (G(1)² + κ/n) S_l (`homSq`: E ms(a^l)² = S_l / σ⁴ at q0 = ms x), C_0 = 0, C_(l+1) = σ⁴ (κ S_l + G(1)² C_l) (`homConst`, C_l/n bounds E (ms(a^l) − P_l)²): E (ms(h^(l+1)) − q_l)² <= σ⁴ (2 S_l + C_l) / n (`homMs`). Homogeneity gives the exact conditional variance κ V² and gain G(V) = G(1) V, so the recursion has the true gain σ² G(1) (1 for relu at σ² = 2: C_l → 5 l q0² as n → ∞ there) where mlp_init_rate has σ⁴ L⁴ per layer. At l = 0 the bound does not involve φ (h^1 is a linear function of x): 2 σ⁴ q0² / n.
+    Used by: min_width (`_Chain.widths`: the width of a plain chain `linear`, `act`, ... whose `act` declares `Activation.homogeneity_claim`; linear, not geometric, growth in depth).
+    Read by (generated): min_width._homogeneous_ms, min_width._approximations, min_width._Chain.certificates. -/
+def mlp_init_rate_homogeneous_identity : Prop :=
+  (∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ) (n : ℕ),
+    Rates.homSq σ φ q0 n 0 = q0 ^ 2 ∧
+    (∀ l : ℕ, Rates.homSq σ φ q0 n (l + 1) = ((σ ^ 4 * (Rates.homG φ ^ 2 + (Rates.homKappa φ / n))) * Rates.homSq σ φ q0 n l)) ∧
+    Rates.homConst σ φ q0 n 0 = 0 ∧
+    (∀ l : ℕ, Rates.homConst σ φ q0 n (l + 1) = (σ ^ 4 * ((Rates.homKappa φ * Rates.homSq σ φ q0 n l) + (Rates.homG φ ^ 2 * Rates.homConst σ φ q0 n l)))) ∧
+    (∀ l : ℕ, Rates.homMs σ φ q0 n l = (σ ^ 4 * ((2 * Rates.homSq σ φ q0 n l) + Rates.homConst σ φ q0 n l)))) ∧
+  (∀ φ : ℝ → ℝ, Rates.homG φ = Limits.gaussAvg (fun z => φ z ^ 2) 1 ∧
+    Rates.homKappa φ = (Limits.gaussAvg (fun z => φ z ^ 4) 1 - Rates.homG φ ^ 2)) ∧
+  ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ), (∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) →
+    ∀ l n : ℕ, 0 < n →
+      ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x l z)
+          - Limits.kernel σ φ (Ops.meanSquare d0 x) l) ^ 2) ∂(Limits.law d0 n (l + 1))
+        ≤ ENNReal.ofReal (Rates.homMs σ φ (Ops.meanSquare d0 x) n l / n)
+
+/-- The iterated Gaussian integral of f(Σ_j a_j u_j), u_j ~ N(0, v_j) independent (`Limits.gaussIter`), for f pseudo-Lipschitz (|f x − f y| <= La (1 + |x| + |y|)^p |x − y|, La >= 0), is the one-dimensional Gaussian average of f at variance Σ_j a_j² v_j. So uoG and the fourth moment of used_once_init_rate are `Limits.gaussAvg` of ψ² and ψ⁴ (Lipschitz ψ: ψ² and ψ⁴ are pseudo-Lipschitz of degrees 1 and 3).
+    Used by: min_width (`_moments`: the limits G_k = E ψ_k(√Q Z)² and E ψ_k(√Q Z)⁴ of an instruction reading ψ_k(Σ_j a_j g^j), as Gaussian averages of ψ_k² and ψ_k⁴ at variance Q = Σ_j a_j² v_j, by quadrature of the activation `act` applies).
+    Read by (generated): min_width._used_once. -/
+def gauss_iter_wsum_identity : Prop :=
+  ∀ (m : ℕ) (a : Fin m → ℝ) (f : ℝ → ℝ) (La : ℝ) (p : ℕ), 0 ≤ La → Programs.ResNet.PL1 f La p →
+    ∀ v : Fin m → NNReal,
+      Limits.gaussIter m v (fun u => f (∑ j, a j * u j)) = Limits.gaussAvg f (∑ j, a j ^ 2 * (v j : ℝ)).toNNReal
+
+/-- A fan-in-d0 layer on a fixed x, (s/√d0) W x with W an n × d0 matrix of iid N(0, 1) entries, has the law of the n × n layer (s √ms(x) / √n) W' 1 on the all-ones vector (both are iid N(0, s² ms(x)) per coordinate); a lookup column is d0 = 1, x = 1.
+    Used by: min_width (`_Program` first instruction: a `linear` op reading a graph input — a dense input of stated mean square or a one-hot lookup — is the constant-input G-var g^0 = (s0/√n) W 1 of residual_init_rate, s0 = std √(fan_in ms(x)), lookup s0 = std).
+    Read by (generated): min_width._used_once. -/
+def embed_law_identity : Prop :=
+  ∀ (n d0 : ℕ) (s : ℝ) (x : Fin d0 → ℝ),
+    (Limits.weightLaw n d0).map (fun W => Ops.linear (s / Real.sqrt d0) W x)
+      = (Limits.weightLaw n n).map (fun W =>
+          Ops.linear (s * Real.sqrt (Ops.meanSquare d0 x) / Real.sqrt n) W (fun _ => 1))
+
+/-- RMS-scale windows. (1) X a.e. measurable, r > 0, F > 1, E (X − r)² <= M/n: P(X < r/F or X > F r) <= M / (n (r (1 − 1/F))²) (Chebyshev). (2) Positions: for X_a a.e. measurable, w_a, M_a >= 0, E (X_a − r_a)² <= M_a/n: E (√Σ w_a X_a² − √Σ w_a r_a²)² <= Σ w_a M_a / n (reverse triangle inequality in weighted ℓ²; no independence across a). (3) Reported value r_t (the engine's prediction) and true limit x both in [r_lo, r_hi], F' = F min(r_lo/r_t, r_t/r_hi) > 1: P(X < r_t/F or X > F r_t) <= M / (n (r_lo (1 − 1/F'))²). Lower integrals, no integrability side condition; the a.e. measurability of the executed RMS is `measurable_rms_gvars` / `measurable_rms_input` (a continuous function of the Gaussian weights).
+    Used by: min_width (`_UsedOnce.width`: from E (X − r)² <= M/n for X the executed RMS of a `linear` op output over the stated positions, to the probability that it leaves [p/F, F p] around the engine's prediction p, the limit r lying in the enclosure [r_lo, r_hi] of the used-once constants).
+    Read by (generated): min_width._UsedOnce.width. -/
+def rms_window_identity : Prop :=
+  (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
+    ∀ (r F M : ℝ) (n : ℕ), 0 < r → 1 < F →
+      ∫⁻ ω, ENNReal.ofReal ((X ω - r) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
+      μ {ω | X ω < r / F ∨ F * r < X ω} ≤ ENNReal.ofReal (M / (n * (r * (1 - 1 / F)) ^ 2))) ∧
+  (∀ {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ),
+    (∀ a ∈ s, AEMeasurable (X a) μ) → ∀ (r M w : ι → ℝ) (n : ℕ), (∀ a ∈ s, 0 ≤ w a) → (∀ a ∈ s, 0 ≤ M a) →
+      (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) →
+      ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (∑ a ∈ s, w a * X a ω ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2) ∂μ
+        ≤ ENNReal.ofReal ((∑ a ∈ s, w a * M a) / n)) ∧
+  (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
+    ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi →
+      1 < F * min (rlo / rt) (rt / rhi) → ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
+      μ {ω | X ω < rt / F ∨ F * rt < X ω}
+        ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F * min (rlo / rt) (rt / rhi)))) ^ 2)))
+
+/-- Mean-square scale of rms_window (3): X a.e. measurable, the true limit x and the reported value r_t in [r_lo, r_hi] (r_lo > 0), F'² = F² min(r_lo/r_t, r_t/r_hi) > 1 and E (X − x)² <= M/n give P(X < r_t/F² or X > F² r_t) <= M / (n (r_lo (1 − 1/F'²))²). F is the ratio on the RMS: the window is [r_t/F², F² r_t] on the mean square.
+    Used by: min_width (`_Chain.width`: the mean-square window of a chain certificate (`mlp_init_rate`, `mlp_init_rate_homogeneous`) around the engine's prediction q_t = the middle of the limit's enclosure [q_lo, q_hi]; replaces the earlier containment argument in Python).
+    Read by (generated): min_width._Chain._width. -/
+def mse_window_interval_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
+    ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi →
+      1 < F ^ 2 * min (rlo / rt) (rt / rhi) → ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
+      μ {ω | X ω < rt / F ^ 2 ∨ F ^ 2 * rt < X ω}
+        ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F ^ 2 * min (rlo / rt) (rt / rhi)))) ^ 2))
 
 end TensorEngine

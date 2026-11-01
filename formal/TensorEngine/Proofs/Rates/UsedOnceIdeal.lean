@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.Rates.UsedOnceDefs
-import TensorEngine.Proofs.Rates.Gaussian
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Rates.Gaussian
+import TensorEngine.Proofs.Rates.UsedOnceDefs
 
 /-! The ideal (limit-scale) program in ξ-space: the rows of the columns Ξ_0, ..., Ξ_(k-1) are iid `stdPi k`, so the
 mean square of x*_i = ψ(√v ⊙ row_i) is an iid average (`xi_rms_dev`), and the identity functional

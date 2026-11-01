@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Rates.UsedOnceDefs
 
 /-! The ξ-representation of a used-once program: given the past, the new G-var is √v̂ times a fresh standard vector,

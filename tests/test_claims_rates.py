@@ -1,5 +1,6 @@
 """Area Rates: O(1/n) mean-square rates of the MLP at init, tensor_engine/claims/rates.py (`mlp_init_rate`,
-`mlp_pair_rate`).
+`mlp_pair_rate`), and the usable-width claims (`used_once_init_rate`, `residual_init_rate`, `mlp_init_rate_homogeneous`,
+the windows).
 
 Numerics, float64 on CPU with the executed torch ops (`torch_ops.linear` with the fused factor sigma/sqrt(fan_in),
 `torch_ops.act`), the MLP of `Limits.pre`: for relu, tanh and sigmoid (phi(0) != 0) at widths 64..1024,
@@ -22,7 +23,9 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims.rates import MLP_INIT_RATE, MLP_PAIR_RATE
+from tensor_engine.claims import rates
+from tensor_engine.claims.rates import (EMBED_LAW, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS, MLP_PAIR_RATE,
+                                        MSE_WINDOW_INTERVAL, RESIDUAL_INIT_RATE, RMS_WINDOW, USED_ONCE_INIT_RATE)
 from tests.quadrature import gauss_avg, gauss_pair_avg
 
 # (activation, Lipschitz constant L, sigma)
@@ -285,3 +288,121 @@ def test_pair_rate_numeric():
             mae.append(err1)
         slope = np.polyfit(np.log(widths), np.log(np.array(mae).mean(axis=1)), 1)[0]
         assert -0.8 < slope < -0.3, (act, slope)
+
+
+# ---- the usable-width claims -----------------------------------------------------------------------------------------
+def _hom_recursion(sigma, g1, kappa, q0, n, depth):
+    """Rates.homMs at layers 0..depth-1 written out by hand from `Rates/UsedOnceDefs.lean` (not the evaluator)."""
+    sq, const, out = q0 ** 2, 0.0, []
+    for _ in range(depth):
+        out.append(sigma ** 4 * (2 * sq + const))
+        const, sq = (sigma ** 4 * (kappa * sq + g1 ** 2 * const), sigma ** 4 * (g1 ** 2 + kappa / n) * sq)
+    return out
+
+
+@pytest.mark.parametrize("sigma", (0.5, 1.0, math.sqrt(2.0)))
+def test_homogeneous_evaluator_agrees_with_the_hand_recursion(sigma):
+    for n in (1, 16, 1000):
+        for q0 in (0.0, 0.7, 3.0):
+            ms = MLP_INIT_RATE_HOMOGENEOUS.evaluate(sigma=sigma, gain=0.5, fourth=1.5, q0=q0, width=n, depth=5).ms
+            hand = _hom_recursion(sigma, 0.5, 1.25, q0, n, 5)
+            for (lo, hi), value in zip(ms, hand):
+                assert float(lo) <= value * (1 + 1e-12) and value <= float(hi) * (1 + 1e-12) and lo <= hi, (n, q0)
+    one = MLP_INIT_RATE_HOMOGENEOUS.evaluate(sigma=1.0, gain=Fraction(1, 2), fourth=Fraction(3, 2), q0=1, width=1, depth=3)
+    assert one.ms[0] == (2, 2) and one.ms[1] == (Fraction(17, 4),) * 2          # S_1 = 1/4 + 5/4, C_1 = 5/4: 2 S_1 + C_1
+    assert "Rates.homMs" in MLP_INIT_RATE_HOMOGENEOUS.lean_identity and MLP_INIT_RATE_HOMOGENEOUS.terms == ()
+
+
+def test_homogeneous_rate_numeric_and_sharper_than_the_generic_constant():
+    """relu (sigma² = 2, the critical gain σ² G(1) = 1): E (ms(h^l) - q_l)² <= homMs_l / n at widths 64..1024 (the sample mean
+    minus three standard errors below the bound) with a slack of at most 30x at every layer (the generic constant is
+    1e2-1e4 looser at depth 3), and the generic constant is above the homogeneous one at every layer past the first."""
+    depth, widths = 3, ((64, 1000), (256, 300), (1024, 80))
+    x = torch.randn(10, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    sigma, q0 = math.sqrt(2.0), x.pow(2).mean().item()
+    q = _kernel(sigma, "relu", q0, depth)
+    for width, seeds in widths:
+        gen = torch.Generator().manual_seed(300 + width)
+        sims = np.array([[h.pow(2).mean().item() for h in _simulate(sigma, "relu", x, depth, width, gen)]
+                         for _ in range(seeds)])
+        err = (sims - np.array(q)) ** 2
+        mse, se = err.mean(axis=0), err.std(axis=0) / math.sqrt(seeds)
+        hom = np.array([float(hi) / width for _, hi in MLP_INIT_RATE_HOMOGENEOUS.evaluate(
+            sigma=sigma, gain=0.5, fourth=1.5, q0=q0, width=width, depth=depth).ms])
+        generic = np.array([m / width for m in _constants(sigma, "relu", 1.0, q, width)[0]])
+        assert np.all(mse - 3 * se <= hom), (width, mse / hom)               # a one-sided 3-sigma test of the bound
+        assert np.all(hom <= generic * (1 + 1e-12)) and hom[1] < generic[1] and hom[2] < generic[2]
+        assert np.all(mse >= hom / 30), (width, mse / hom)
+
+
+def _gvars_program(sigma, act, forms, c_of, width, gen):
+    """One draw of a used-once program on executed ops: g^0 = s0 z (the embedding), g^k = (σ_k/√n) W^k x^k with fresh
+    W^k, x^k = act of the linear form forms[k] of the earlier G-vars (`Limits.gvars`)."""
+    g = [sigma[0] * torch.randn(width, generator=gen, dtype=torch.float64)]
+    for k in range(1, len(sigma)):
+        x = torch_ops.act(sum(w * g[j] for j, w in forms[k].items()), act)
+        w = torch.randn(width, width, generator=gen, dtype=torch.float64)
+        g.append(torch_ops.linear(x, w, 1, 1, factor=sigma[k] / math.sqrt(width)))
+    return g
+
+
+def _uo_inputs(sigma, act, lip, forms, nodes=301):
+    moments = lambda k, q: (
+        ((Fraction(1),) * 2, (Fraction(1),) * 2) if k == 0 else
+        tuple((Fraction(gauss_avg(lambda z: _NUMPY_ACT[act](z) ** p, float(q[0]), nodes)),) * 2 for p in (2, 4)))
+    return dict(sigma=sigma, lipschitz=[0] + [lip] * (len(sigma) - 1), weights=[{}] + forms[1:], moments=moments)
+
+
+@pytest.mark.parametrize("act, lip, sigma", [("tanh", 1.0, 1.0), ("relu", 1.0, math.sqrt(2.0))])
+@pytest.mark.parametrize("shape", ["chain", "residual"])
+def test_used_once_rate_numeric(act, lip, sigma, shape):
+    """used_once_init_rate (2) on executed ops, a plain chain (w = e_(k-1)) and the residual stream (w = (1, c, ..., c)):
+    every G-var's RMS has E (rms g^k - sqrt v_k)² <= uoRead_k² / n at widths 64..1024 and the error decays like n^-1/2; the
+    claim's own evaluator, the limits v_k are those of the Gaussian recursion."""
+    depth, seeds, widths, c = 4, 200, (64, 256, 1024), 0.5
+    forms = [{}] + [{k - 1: Fraction(1)} if shape == "chain" else {0: Fraction(1), **{j: Fraction(c) for j in range(1, k)}}
+                    for k in range(1, depth)]
+    sig = [sigma] * depth
+    out = USED_ONCE_INIT_RATE.evaluate(**_uo_inputs([Fraction(s) for s in sig], act, lip, forms),
+                                       readouts=[{k: Fraction(1)} for k in range(depth)])
+    limits = [float(lo) ** 0.5 for lo, _ in out.mean_square]
+    errors = []
+    for width in widths:
+        gen = torch.Generator().manual_seed(700 + width)
+        draws = [_gvars_program(sig, act, [{j: float(w) for j, w in f.items()} for f in forms], c, width, gen)
+                 for _ in range(seeds)]
+        err = np.mean([[(g[k].pow(2).mean().sqrt().item() - limits[k]) ** 2 for k in range(depth)] for g in draws], axis=0)
+        bound = np.array([float(hi) ** 2 for _, hi in out.read]) / width
+        assert np.all(err <= bound), (width, err / bound)
+        errors.append(np.sqrt(err))
+    slope = np.polyfit(np.log(widths), np.log(np.array(errors)[:, 1:].mean(axis=1)), 1)[0]
+    assert -0.7 < slope < -0.3, slope
+
+
+def test_used_once_evaluator_hand_values_and_degenerate_input():
+    """A constant input has no error (e_0 = 0); relu at v = 1: G = 1/2, E phi⁴ = 3/2, var = 5/4; x / 0 = 0 where G = 0."""
+    moments = lambda k, q: (((Fraction(1),) * 2, (Fraction(1),) * 2) if k == 0 else
+                            ((q[0] / 2, q[1] / 2), (3 * q[0] ** 2 / 2, 3 * q[1] ** 2 / 2)))
+    out = USED_ONCE_INIT_RATE.evaluate(sigma=[1, 1], lipschitz=[0, 1], weights=[{}, {0: 1}], moments=moments,
+                                       readouts=[{1: 1}])
+    assert out.error[0] == (0, 0) and out.limit[0] == (1, 1) and out.limit[1] == (Fraction(1, 2),) * 2
+    x1 = math.sqrt(1.25 / 0.5)
+    assert float(out.error[1][1]) == pytest.approx(x1, rel=1e-12) and float(out.read[0][1]) == pytest.approx(
+        x1 + 1.0, rel=1e-12)
+    zero = USED_ONCE_INIT_RATE.evaluate(sigma=[0, 1], lipschitz=[0, 1], weights=[{}, {0: 1}], moments=moments,
+                                        readouts=[{1: 1}])
+    assert zero.error == [(0, 0), (0, 0)] and zero.read == [(0, 0)] and zero.mean_square == [(0, 0)]
+
+
+def test_new_claims_state_what_the_engine_reads():
+    """The statements name the objects the evaluators and the engine use: constants as expressions, the executed forward of
+    the residual MLP, the windows' interval form; the claims the engine cites exist and are in the area."""
+    assert all(name in USED_ONCE_INIT_RATE.lean_identity for name in ("Rates.uoVar", "Rates.uoX", "Rates.uoRead",
+                                                                      "Limits.gvars", "Limits.progLaw"))
+    assert "Programs.ResNet.execX" in RESIDUAL_INIT_RATE.lean_identity and "(l ≤ L →" in RESIDUAL_INIT_RATE.lean_identity
+    assert "Limits.gaussIter" in GAUSS_ITER_WSUM.lean_identity and "Limits.weightLaw" in EMBED_LAW.lean_identity
+    assert "min (rlo / rt) (rt / rhi)" in RMS_WINDOW.lean_identity and "F ^ 2 * min" in MSE_WINDOW_INTERVAL.lean_identity
+    assert {c.name for c in rates.CLAIMS} >= {"used_once_init_rate", "residual_init_rate", "mlp_init_rate_homogeneous",
+                                              "gauss_iter_wsum", "embed_law", "rms_window", "mse_window_interval"}
+    for claim in (USED_ONCE_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS):
+        assert claim.terms == () and claim.evaluator is not None

@@ -31,7 +31,10 @@ from .coefficient_certificates import Expr, claim_enclosure, lit, render_lean, t
 from .core import Claim, claim_exports
 
 AREA = "Rates"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs",
+                                 "TensorEngine.Proofs.Rates.UsedOnceDefs",
+                                 "TensorEngine.Proofs.ResidualLimit.Init")
+LEAN_OPENS = ("MeasureTheory",)
 
 
 # Raw left-nested builders, not `coefficient_certificates.mul`: its normal form reorders factors, and the rendered
@@ -252,7 +255,304 @@ MLP_PAIR_RATE = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (MLP_INIT_RATE, MLP_PAIR_RATE)
+
+# ---- used-once programs: the constants of `Rates/UsedOnceDefs.lean` as expressions ---------------------------------
+LIP_K, ESUM, VAR, G, FOURTH, ABS_SIGMA, X_K, RSUM, VSUM = (theta(name) for name in
+    ("lip", "esum", "var", "g", "fourth", "abs_sigma", "x", "rsum", "vsum"))
+VARIANCE = _add(FOURTH, ("neg", _pow(G, 2)))                    # E φ⁴ − (E φ²)², of uoVar and of homKappa
+X_STEP = _add(_mul(LIP_K, ("sqrt", ESUM, None)), ("sqrt", _div(VAR, G), None))
+E_STEP = _mul(ABS_SIGMA, X_K)
+READ = _add(("sqrt", RSUM, None), ("sqrt", _mul(lit(2), VSUM), None))
+V_STEP = _mul(_pow(SIGMA, 2), G)                                 # v_k = σ_k² G_k (`Limits.progVar`)
+_UO_LEAN = {"lip": "Lφ k", "esum": "∑ j, w k j ^ 2 * e j ^ 2", "var": "Rates.uoVar σ φ k", "g": "Rates.uoG σ φ k",
+            "abs_sigma": "|σ k|", "x": "Rates.uoX σ φ Lφ w k (Rates.uoE σ φ Lφ w k)",
+            "rsum": "∑ j, a j ^ 2 * Rates.uoE σ φ Lφ w k j ^ 2",
+            "vsum": "∑ j, a j ^ 2 * (Limits.progVar σ φ k j : ℝ)", "fourth": "Limits.gaussIter k (Limits.progVar σ φ k) (fun u => φ k u ^ 4)"}
+
+
+class UsedOnceConstants(NamedTuple):
+    limit: list[Interval]          # v_k = `Limits.progVar` of each instruction
+    error: list[Interval]          # e_k = `Rates.uoE`, √n × the L² bound on r̂_k − √v_k
+    read: list[Interval]           # `Rates.uoRead` of each readout
+    mean_square: list[Interval]    # Σ_j a_j² v_j of each readout: the squared limit of the readout's RMS
+
+
+def _iadd(a: Interval, b: Interval) -> Interval:
+    return a[0] + b[0], a[1] + b[1]
+
+
+def _weighted_sum(coefficients, values, squared: bool) -> Interval:
+    """Σ_j c_j² x_j² (squared) or Σ_j c_j² x_j over the entries of ``coefficients`` (j -> interval), x_j >= 0 intervals."""
+    term = _mul(_pow(theta("c"), 2), _pow(theta("x"), 2) if squared else theta("x"))
+    total = (Fraction(0), Fraction(0))
+    for j, c in coefficients.items():
+        total = _iadd(total, claim_enclosure(term, {"c": _interval(c), "x": values[j]}))
+    return total
+
+
+def _used_once_constants(_constants, *, sigma, lipschitz, weights, moments, readouts) -> UsedOnceConstants:
+    """Rigorous enclosures of `Rates.uoE`, `Limits.progVar` and `Rates.uoRead` of the program with instruction k
+    reading ψ_k(Σ_j weights[k][j] g^j) (σ_k = sigma[k], Lφ_k = lipschitz[k]; a constant input: no weights, Lφ = 0), by
+    evaluating the expressions the generated Lean states in exact rational interval arithmetic. ``moments(k, Q)``: the
+    enclosures of (E ψ_k(√Q Z)², E ψ_k(√Q Z)⁴) at the variance interval Q of the functional (`Rates.uoG` and its
+    fourth moment: `gauss_iter_wsum`); the claim has no named constants. A negative variance enclosure is clipped at 0."""
+    v: list[Interval] = []
+    e: list[Interval] = []
+    for k, (s, lip, w) in enumerate(zip(sigma, lipschitz, weights)):
+        g, fourth = moments(k, _weighted_sum(w, v, False))
+        var = claim_enclosure(VARIANCE, {"fourth": fourth, "g": g})
+        point = {"lip": _interval(lip), "esum": _weighted_sum(w, e, True), "var": (max(var[0], Fraction(0)), var[1]),
+                 "g": g}
+        x = claim_enclosure(X_STEP, point)
+        s = _interval(s)
+        abs_sigma = (Fraction(0) if s[0] < 0 < s[1] else min(abs(s[0]), abs(s[1])), max(abs(s[0]), abs(s[1])))
+        v.append(claim_enclosure(V_STEP, {"sigma": s, "g": g}))
+        e.append(claim_enclosure(E_STEP, {"abs_sigma": abs_sigma, "x": x}))
+    read, mean_square = [], []
+    for a in readouts:
+        vsum = _weighted_sum(a, v, False)
+        read.append(claim_enclosure(READ, {"rsum": _weighted_sum(a, e, True), "vsum": vsum}))
+        mean_square.append(vsum)
+    return UsedOnceConstants(v, e, read, mean_square)
+
+
+_PROGRAM = """∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (Lφ : ℕ → ℝ) (w : (k : ℕ) → Fin k → ℝ)"""
+
+USED_ONCE_INIT_RATE = Claim(
+    name="used_once_init_rate",
+    used_by=("min_width (`_used_once_width`, through `residual_init_rate`: the init RMS of a `linear` op output of a "
+             "residual-MLP-shaped program, whose `add` / `scale` / `residual` ops are `Combine` instructions of the "
+             "stream and whose `act` is the nonlinearity); quantifies netsor_master (`Limits.netsor_master`) for "
+             "programs with every matrix used once"),
+    statement=(
+        "Rate of the master theorem for NETSOR programs in which every matrix is used once (`Limits.gvars`, "
+        "`Limits.progLaw`: instruction k computes g^k = `Ops.linear` (σ_k/√n) W^k x^k with a fresh n × n matrix of iid "
+        "N(0, 1) entries and x^k_i = φ_k(g^0_i, ..., g^(k-1)_i)). Hypothesis: φ_k is Lipschitz through one linear "
+        "functional, |φ_k u − φ_k u'| <= Lφ_k |Σ_j w_kj (u_j − u'_j)| (plain chain: w = e_(k-1); residual stream: "
+        "w = (1, c, ..., c); constant input: Lφ = 0); no sign condition on Lφ is needed. Limits v = `progVar` "
+        "(v_k = σ_k² G_k, G_k = `uoG` = E φ_k(Z)², Z_j ~ N(0, v_j) independent). Constants (`Rates/UsedOnceDefs.lean`, "
+        "restated in the first conjuncts): X_k = Lφ_k (Σ_j w_kj² e_j²)^½ + (uoVar_k / G_k)^½, uoVar_k = E φ_k(Z)⁴ − "
+        "G_k², e_k = |σ_k| X_k (x / 0 = 0). Then for every width n >= 1 and k (lower integrals): (1) E (rms x^k − "
+        "√G_k)² <= X_k² / n; (2) for every fixed a ∈ R^k, E (rms(Σ_j a_j g^j) − (Σ_j a_j² v_j)^½)² <= ((Σ_j a_j² "
+        "e_j²)^½ + (2 Σ_j a_j² v_j)^½)² / n = uoRead²/n (a = e_j: the G-var g^j itself). Proof: given the past, g^k = "
+        "r̂_k ξ_k with ξ_k ~ N(0, I_n) independent of the past (exact resampling); couple to the ideal program "
+        "x*^k = φ_k(√v ⊙ ξ) on the same ξ; ℓ²(rows) triangle inequality at root scale (a linear recursion: no growth "
+        "degrees, no pivots); the columns are martingale increments; the ideal rows are iid. Sufficient, not tight: "
+        "Lipschitz propagation is worst case (relu chains ×2 per layer in n; residual stream with c = 1 exponential in "
+        "depth) and errors add in root scale (Minkowski). About `Limits.gvars`, not about an executed forward: an "
+        "executed program needs its own bridge (`residual_init_rate`)."),
+    terms=(),
+    lean_identity=f"""
+({_PROGRAM},
+  (∀ k, Rates.uoVar σ φ k = {render_lean(VARIANCE, _UO_LEAN)}) ∧
+  (∀ (k : ℕ) (e : Fin k → ℝ), Rates.uoX σ φ Lφ w k e = {render_lean(X_STEP, _UO_LEAN)}) ∧
+  (∀ k : ℕ, Rates.uoE σ φ Lφ w (k + 1) (Fin.last k) = {render_lean(E_STEP, _UO_LEAN)} ∧
+    ∀ j : Fin k, Rates.uoE σ φ Lφ w (k + 1) j.castSucc = Rates.uoE σ φ Lφ w k j) ∧
+  (∀ (k : ℕ) (a : Fin k → ℝ), Rates.uoRead σ φ Lφ w k a = {render_lean(READ, _UO_LEAN)})) ∧
+{_PROGRAM},
+  (∀ k (u u' : Fin k → ℝ), |φ k u - φ k u'| ≤ Lφ k * |∑ j, w k j * (u j - u' j)|) →
+  ∀ n k : ℕ, 0 < n →
+    ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (fun i => φ k (Limits.gvars σ φ n k ω i)))
+        - Real.sqrt (Rates.uoG σ φ k)) ^ 2) ∂(Limits.progLaw n k)
+      ≤ ENNReal.ofReal (Rates.uoX σ φ Lφ w k (Rates.uoE σ φ Lφ w k) ^ 2 / n) ∧
+    ∀ a : Fin k → ℝ,
+      ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (fun i => ∑ j, a j * Limits.gvars σ φ n k ω i j))
+          - Real.sqrt (∑ j, a j ^ 2 * (Limits.progVar σ φ k j : ℝ))) ^ 2) ∂(Limits.progLaw n k)
+        ≤ ENNReal.ofReal (Rates.uoRead σ φ Lφ w k a ^ 2 / n)
+""",
+    evaluator=_used_once_constants,
+)
+
+RESIDUAL_INIT_RATE = Claim(
+    name="residual_init_rate",
+    used_by=("min_width (`_used_once_width`: the init RMS of a `linear` op output of a program whose `act` reads the "
+             "stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine instructions with one nonlinearity, one σ "
+             "and one c, and of the stream itself); the executed-forward bridge of used_once_init_rate for "
+             "residual_init_limit"),
+    statement=(
+        "The instance of used_once_init_rate for the residual MLP of residual_init_limit (`Programs.ResNet.execX`: the "
+        "stream x_l = g^0 + c Σ_(1 <= j <= l) g^j, g^0 = (s0/√n) W^0 1, block k reads act x_(k-1); `initσ`, `initφ`, "
+        "`resQ`, `Fsq`), act La-Lipschitz, any s0, σw, c, L: for every width n >= 1 and block l < L, (1) the branch "
+        "output `Ops.linear (σw/√n) W^(l+1) (act x_l)` has E (rms − (σw² F(q_l))^½)² <= uoRead(e_(l+1))² / n; and for "
+        "l <= L, (2) the executed stream x_l has E (rms x_l − √q_l)² <= uoRead(cf c)² / n. The constants are those of "
+        "used_once_init_rate with Lφ_k = La on the blocks (0 on the constant input) and w_k = `cf c`; σ at index "
+        "L + 1 and later is not read. The embedding is the constant-input G-var of residual_init_limit: embed_law says "
+        "a fan-in-d0 layer on a fixed x, or a lookup column, has the law of (s/√n) W 1 with s = std √(d0 ms(x)) "
+        "(lookup: s = std)."),
+    terms=(),
+    lean_identity="""
+∀ (act : ℝ → ℝ) (La s0 σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
+  ∀ n l : ℕ, 0 < n →
+    (l < L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n
+          (Ops.linear (σw / Real.sqrt n) ω.2 (fun j => act (Programs.ResNet.execX act s0 σw c l ω.1 j))))
+        - Real.sqrt (σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act s0 σw c l))) ^ 2)
+        ∂(Limits.progLaw n (l + 2))
+      ≤ ENNReal.ofReal (Rates.uoRead (Programs.ResNet.initσ s0 σw 0 L) (Programs.ResNet.initφ act c L)
+          (fun k => if 1 ≤ k ∧ k ≤ L then La else 0) (fun _ j => Programs.ResNet.cf c j) (l + 2)
+          (fun j => if (j : ℕ) = l + 1 then 1 else 0) ^ 2 / n)) ∧
+    (l ≤ L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (Programs.ResNet.execX act s0 σw c l ω))
+        - Real.sqrt (Programs.ResNet.resQ act s0 σw c l)) ^ 2) ∂(Limits.progLaw n (l + 1))
+      ≤ ENNReal.ofReal (Rates.uoRead (Programs.ResNet.initσ s0 σw 0 L) (Programs.ResNet.initφ act c L)
+          (fun k => if 1 ≤ k ∧ k ≤ L then La else 0) (fun _ j => Programs.ResNet.cf c j) (l + 1)
+          (fun j => Programs.ResNet.cf c j) ^ 2 / n))
+""",
+)
+
+GAUSS_ITER_WSUM = Claim(
+    name="gauss_iter_wsum",
+    used_by=("min_width (`_moments`: the limits G_k = E ψ_k(√Q Z)² and E ψ_k(√Q Z)⁴ of an instruction reading "
+             "ψ_k(Σ_j a_j g^j), as Gaussian averages of ψ_k² and ψ_k⁴ at variance Q = Σ_j a_j² v_j, by quadrature of "
+             "the activation `act` applies)"),
+    statement=("The iterated Gaussian integral of f(Σ_j a_j u_j), u_j ~ N(0, v_j) independent (`Limits.gaussIter`), for "
+               "f pseudo-Lipschitz (|f x − f y| <= La (1 + |x| + |y|)^p |x − y|, La >= 0), is the one-dimensional "
+               "Gaussian average of f at variance Σ_j a_j² v_j. So uoG and the fourth moment of used_once_init_rate "
+               "are `Limits.gaussAvg` of ψ² and ψ⁴ (Lipschitz ψ: ψ² and ψ⁴ are pseudo-Lipschitz of degrees 1 and 3)."),
+    terms=(),
+    lean_identity="""
+∀ (m : ℕ) (a : Fin m → ℝ) (f : ℝ → ℝ) (La : ℝ) (p : ℕ), 0 ≤ La → Programs.ResNet.PL1 f La p →
+  ∀ v : Fin m → NNReal,
+    Limits.gaussIter m v (fun u => f (∑ j, a j * u j)) = Limits.gaussAvg f (∑ j, a j ^ 2 * (v j : ℝ)).toNNReal
+""",
+)
+
+EMBED_LAW = Claim(
+    name="embed_law",
+    used_by=("min_width (`_Program` first instruction: a `linear` op reading a graph input — a dense input of stated "
+             "mean square or a one-hot lookup — is the constant-input G-var g^0 = (s0/√n) W 1 of residual_init_rate, "
+             "s0 = std √(fan_in ms(x)), lookup s0 = std)"),
+    statement=("A fan-in-d0 layer on a fixed x, (s/√d0) W x with W an n × d0 matrix of iid N(0, 1) entries, has the "
+               "law of the n × n layer (s √ms(x) / √n) W' 1 on the all-ones vector (both are iid N(0, s² ms(x)) per "
+               "coordinate); a lookup column is d0 = 1, x = 1."),
+    terms=(),
+    lean_identity="""
+∀ (n d0 : ℕ) (s : ℝ) (x : Fin d0 → ℝ),
+  (Limits.weightLaw n d0).map (fun W => Ops.linear (s / Real.sqrt d0) W x)
+    = (Limits.weightLaw n n).map (fun W =>
+        Ops.linear (s * Real.sqrt (Ops.meanSquare d0 x) / Real.sqrt n) W (fun _ => 1))
+""",
+)
+
+_UNIT_WINDOW = """∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n)"""
+
+RMS_WINDOW = Claim(
+    name="rms_window",
+    used_by=("min_width (`_UsedOnce.width`: from E (X − r)² <= M/n for X the executed RMS of a `linear` op output over "
+             "the stated positions, to the probability that it leaves [p/F, F p] around the engine's prediction p, "
+             "the limit r lying in the enclosure [r_lo, r_hi] of the used-once constants)"),
+    statement=(
+        "RMS-scale windows. (1) X a.e. measurable, r > 0, F > 1, E (X − r)² <= M/n: P(X < r/F or X > F r) <= M / (n "
+        "(r (1 − 1/F))²) (Chebyshev). (2) Positions: for X_a a.e. measurable, w_a, M_a >= 0, E (X_a − r_a)² <= M_a/n: "
+        "E (√Σ w_a X_a² − √Σ w_a r_a²)² <= Σ w_a M_a / n (reverse triangle inequality in weighted ℓ²; no independence "
+        "across a). (3) Reported value r_t (the engine's prediction) and true limit x both in [r_lo, r_hi], F' = F "
+        "min(r_lo/r_t, r_t/r_hi) > 1: P(X < r_t/F or X > F r_t) <= M / (n (r_lo (1 − 1/F'))²). Lower integrals, no "
+        "integrability side condition; the a.e. measurability of the executed RMS is `measurable_rms_gvars` / "
+        "`measurable_rms_input` (a continuous function of the Gaussian weights)."),
+    terms=(),
+    lean_identity=f"""
+(∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
+  ∀ (r F M : ℝ) (n : ℕ), 0 < r → 1 < F →
+    ∫⁻ ω, ENNReal.ofReal ((X ω - r) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
+    μ {{ω | X ω < r / F ∨ F * r < X ω}} ≤ ENNReal.ofReal (M / (n * (r * (1 - 1 / F)) ^ 2))) ∧
+(∀ {{Ω ι : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ),
+  (∀ a ∈ s, AEMeasurable (X a) μ) → ∀ (r M w : ι → ℝ) (n : ℕ), (∀ a ∈ s, 0 ≤ w a) → (∀ a ∈ s, 0 ≤ M a) →
+    (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) →
+    ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (∑ a ∈ s, w a * X a ω ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2) ∂μ
+      ≤ ENNReal.ofReal ((∑ a ∈ s, w a * M a) / n)) ∧
+(∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
+  ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi →
+    1 < F * min (rlo / rt) (rt / rhi) → {_UNIT_WINDOW} →
+    μ {{ω | X ω < rt / F ∨ F * rt < X ω}}
+      ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F * min (rlo / rt) (rt / rhi)))) ^ 2)))
+""",
+)
+
+MSE_WINDOW_INTERVAL = Claim(
+    name="mse_window_interval",
+    used_by=("min_width (`_Chain.width`: the mean-square window of a chain certificate (`mlp_init_rate`, "
+             "`mlp_init_rate_homogeneous`) around the engine's prediction q_t = the middle of the limit's enclosure "
+             "[q_lo, q_hi]; replaces the earlier containment argument in Python)"),
+    statement=("Mean-square scale of rms_window (3): X a.e. measurable, the true limit x and the reported value r_t in "
+               "[r_lo, r_hi] (r_lo > 0), F'² = F² min(r_lo/r_t, r_t/r_hi) > 1 and E (X − x)² <= M/n give P(X < r_t/F² "
+               "or X > F² r_t) <= M / (n (r_lo (1 − 1/F'²))²). F is the ratio on the RMS: the window is [r_t/F², "
+               "F² r_t] on the mean square."),
+    terms=(),
+    lean_identity=f"""
+∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
+  ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi →
+    1 < F ^ 2 * min (rlo / rt) (rt / rhi) → {_UNIT_WINDOW} →
+    μ {{ω | X ω < rt / F ^ 2 ∨ F ^ 2 * rt < X ω}}
+      ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F ^ 2 * min (rlo / rt) (rt / rhi)))) ^ 2))
+""",
+)
+
+# ---- homogeneous chains: `Rates.homSq` / `homConst` / `homMs` as expressions ----------------------------------------
+G1, KAPPA, SQ, CONST = (theta(name) for name in ("g1", "kappa", "sq", "const"))
+HOM_SQ_STEP = _mul(_pow(SIGMA, 4), _add(_pow(G1, 2), _div(KAPPA, WIDTH)), SQ)
+HOM_CONST_STEP = _mul(_pow(SIGMA, 4), _add(_mul(KAPPA, SQ), _mul(_pow(G1, 2), CONST)))
+HOM_MS = _mul(_pow(SIGMA, 4), _add(_mul(lit(2), SQ), CONST))
+HOM_VARIANCE = _add(theta("fourth"), ("neg", _pow(G1, 2)))
+_HOM_LEAN = {"sigma": "σ", "g1": "Rates.homG φ", "kappa": "Rates.homKappa φ", "width": "n",
+             "sq": "Rates.homSq σ φ q0 n l", "const": "Rates.homConst σ φ q0 n l",
+             "fourth": "Limits.gaussAvg (fun z => φ z ^ 4) 1"}
+
+
+class HomConstants(NamedTuple):
+    ms: list[Interval]      # enclosures of Rates.homMs at each layer
+
+
+def _hom_constants(_constants, *, sigma, gain, fourth, q0, width, depth: int) -> HomConstants:
+    """Enclosures of `Rates.homMs` at layers 0..depth-1, from the expressions the generated Lean states: ``sigma``,
+    ``gain`` (G(1) = E φ(Z)²), ``fourth`` (E φ(Z)⁴), ``q0`` (the mean square of the input, `Ops.meanSquare d0 x`) and
+    ``width`` are numbers or (lo, hi) pairs."""
+    g1 = _interval(gain)
+    kappa = claim_enclosure(HOM_VARIANCE, {"fourth": _interval(fourth), "g1": g1})
+    kappa = (max(kappa[0], Fraction(0)), kappa[1])
+    q0 = _interval(q0)
+    point = {"sigma": _interval(sigma), "g1": g1, "kappa": kappa, "width": _interval(width)}
+    sq = claim_enclosure(_pow(theta("q0"), 2), {"q0": q0})
+    const, ms = (Fraction(0), Fraction(0)), []
+    for _ in range(depth):
+        point = {**point, "sq": sq, "const": const}
+        ms.append(claim_enclosure(HOM_MS, point))
+        const = claim_enclosure(HOM_CONST_STEP, point)
+        sq = claim_enclosure(HOM_SQ_STEP, point)
+    return HomConstants(ms)
+
+
+MLP_INIT_RATE_HOMOGENEOUS = Claim(
+    name="mlp_init_rate_homogeneous",
+    used_by=("min_width (`_Chain.widths`: the width of a plain chain `linear`, `act`, ... whose `act` declares "
+             "`Activation.homogeneity_claim`; linear, not geometric, growth in depth)"),
+    statement=(
+        "Setting of mlp_init_rate (`Limits.pre`, `Limits.law`; any d0, x, σ, l, n >= 1) for φ positively homogeneous, "
+        "φ(c y) = c φ(y) for c >= 0 (relu, leaky relu, id; Lipschitz follows and is not assumed). With G(1) = E φ(Z)² "
+        "(`Rates.homG`), κ = Var φ(Z)² (`homKappa`), S_0 = q0², S_(l+1) = σ⁴ (G(1)² + κ/n) S_l (`homSq`: E ms(a^l)² "
+        "= S_l / σ⁴ at q0 = ms x), C_0 = 0, C_(l+1) = σ⁴ (κ S_l + G(1)² C_l) (`homConst`, C_l/n bounds E (ms(a^l) − "
+        "P_l)²): E (ms(h^(l+1)) − q_l)² <= σ⁴ (2 S_l + C_l) / n (`homMs`). Homogeneity gives the exact conditional "
+        "variance κ V² and gain G(V) = G(1) V, so the recursion has the true gain σ² G(1) (1 for relu at σ² = 2: C_l "
+        "→ 5 l q0² as n → ∞ there) where mlp_init_rate has σ⁴ L⁴ per layer. At l = 0 the bound does not involve φ "
+        "(h^1 is a linear function of x): 2 σ⁴ q0² / n."),
+    terms=(),
+    lean_identity=f"""
+(∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ) (n : ℕ),
+  Rates.homSq σ φ q0 n 0 = q0 ^ 2 ∧
+  (∀ l : ℕ, Rates.homSq σ φ q0 n (l + 1) = {render_lean(HOM_SQ_STEP, _HOM_LEAN)}) ∧
+  Rates.homConst σ φ q0 n 0 = 0 ∧
+  (∀ l : ℕ, Rates.homConst σ φ q0 n (l + 1) = {render_lean(HOM_CONST_STEP, _HOM_LEAN)}) ∧
+  (∀ l : ℕ, Rates.homMs σ φ q0 n l = {render_lean(HOM_MS, _HOM_LEAN)})) ∧
+(∀ φ : ℝ → ℝ, Rates.homG φ = Limits.gaussAvg (fun z => φ z ^ 2) 1 ∧
+  Rates.homKappa φ = {render_lean(HOM_VARIANCE, _HOM_LEAN)}) ∧
+∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ), (∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) →
+  ∀ l n : ℕ, 0 < n →
+    ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x l z)
+        - Limits.kernel σ φ (Ops.meanSquare d0 x) l) ^ 2) ∂(Limits.law d0 n (l + 1))
+      ≤ ENNReal.ofReal (Rates.homMs σ φ (Ops.meanSquare d0 x) n l / n)
+""",
+    evaluator=_hom_constants,
+)
+
+CLAIMS: tuple[Claim, ...] = (MLP_INIT_RATE, MLP_PAIR_RATE, USED_ONCE_INIT_RATE, RESIDUAL_INIT_RATE,
+                             MLP_INIT_RATE_HOMOGENEOUS, GAUSS_ITER_WSUM, EMBED_LAW, RMS_WINDOW, MSE_WINDOW_INTERVAL)
 
 # further Lean theorems (the lemmas the claim is built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -265,6 +565,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rates.pair_cross_mse", "Rates.pair_test_mse", "Rates.pair_cross_l1", "Rates.pair_test_l1",
     "Rates.two_le_of_nondeg", "Rates.postConst_antitone",
     "Rates.gauss2_moments",
+    "Rates.measurable_pre", "Rates.measurable_ms_pre", "Rates.measurable_rms_gvars", "Rates.measurable_rms_input",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

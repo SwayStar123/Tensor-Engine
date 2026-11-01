@@ -10,7 +10,12 @@
    (Gaussian pair averages), `Rates/PairLayer.lean` (one layer), `Rates/Pair.lean` (depth). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Rates
+import TensorEngine.Proofs.Rates.Embed
+import TensorEngine.Proofs.Rates.GaussWsum
+import TensorEngine.Proofs.Rates.Hom
+import TensorEngine.Proofs.Rates.MeasMs
 import TensorEngine.Proofs.Rates.Pair
+import TensorEngine.Proofs.Rates.ResidualRate
 
 open MeasureTheory ProbabilityTheory
 
@@ -33,5 +38,33 @@ theorem mlp_pair_rate_identity_holds : mlp_pair_rate_identity := by
   exact ⟨Rates.pair_cross_mse d0 x x' σ hφ hB hd0 hn l hS', Rates.pair_cross_l1 d0 x x' σ hφ hB hd0 hn l hS',
     fun ψ Lψ hψ => ⟨Rates.pair_test_mse d0 x x' σ hφ hB hd0 hn l hS hψ,
       Rates.pair_test_l1 d0 x x' σ hφ hB hd0 hn l hS hψ⟩⟩
+
+theorem used_once_init_rate_identity_holds : used_once_init_rate_identity :=
+  ⟨fun σ φ Lφ w => ⟨fun k => rfl, fun k e => rfl, fun k => ⟨Rates.uoE_succ_last σ φ Lφ w k, fun j =>
+    Rates.uoE_succ_castSucc σ φ Lφ w k j⟩, fun k a => rfl⟩,
+    fun _ _ _ _ hlip n k hn => Rates.used_once_init_rate hlip n k hn⟩
+
+theorem residual_init_rate_identity_holds : residual_init_rate_identity :=
+  fun act La s0 σw c L hlip n l hn => Rates.residual_init_rate act La s0 σw c L hlip n l hn
+
+theorem mlp_init_rate_homogeneous_identity_holds : mlp_init_rate_homogeneous_identity :=
+  ⟨fun σ φ q0 n => ⟨rfl, fun l => rfl, rfl, fun l => rfl, fun l => rfl⟩, fun φ => ⟨rfl, rfl⟩,
+    fun d0 x σ φ hh l n hn => Rates.mlp_init_rate_homogeneous d0 x σ φ hh l n hn⟩
+
+theorem gauss_iter_wsum_identity_holds : gauss_iter_wsum_identity :=
+  fun m a f La p => Rates.gaussIter_wsum m a f La p
+
+theorem embed_law_identity_holds : embed_law_identity :=
+  fun n d0 s x => Rates.embed_law n d0 s x
+
+theorem rms_window_identity_holds : rms_window_identity :=
+  ⟨fun μ X hX r F M n hr hF h => RatesGen.rms_window μ X hX r F M n hr hF h,
+    fun μ s X hX r M w n hw hM h => RatesGen.rms_wsum μ s X hX r M w n hw hM h,
+    fun μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h =>
+      RatesGen.rms_window_interval μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h⟩
+
+theorem mse_window_interval_identity_holds : mse_window_interval_identity :=
+  fun μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h =>
+    RatesGen.mse_window_interval μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h
 
 end TensorEngine

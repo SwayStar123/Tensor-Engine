@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.Rates.UsedOnceDefs
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Rates.Gaussian
-import TensorEngine.OpsReal
+import TensorEngine.Proofs.Rates.UsedOnceDefs
 
 /-! Martingale orthogonality of the columns Ξ_j: for Δ_j measurable functions of the earlier columns,
 E ms(Σ_j a_j Δ_j Ξ_j) = Σ_j a_j² E Δ_j² (`lintegral_ms_mix`) and E Δ_j² ms(Ξ_j) = E Δ_j² (`lintegral_sq_mul_ms`).

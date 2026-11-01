@@ -288,16 +288,20 @@ the derived rules with `Stiefel` weights an MLP's certified constants do not gro
 
 `min_width.min_widths(model, factor, delta, inputs=None)` (or `min_widths_module(traced, scale, factor, delta, rules)`)
 returns, per parameter and coefficient, the width from which the predicted init RMS of the parameter's op output holds
-within `factor` with probability at least `1 - delta`, or `Undetermined` with the reason. The constant is the proved
-finite-width rate `mlp_init_rate` (Gaussian-init chains of matrices and one Lipschitz nonlinearity, read off the graph by
-each primitive's `netsor`) with `mse_window` (Chebyshev window, Minkowski over positions); the numerical steps are listed
-in `MinWidth.approximations`. `inputs` lists a dense input's mean square at every position (equal weights).
+within `factor` with probability at least `1 - delta`, or `Undetermined` with the reason. Each primitive's `netsor` reads
+its op as an instruction (matrix, nonlinearity, or a sum with scalar multipliers for add / scale / residual; a repeated
+block is unrolled per layer, a tied matrix is outside), and the least width over the proved certificates whose hypotheses
+the program meets is reported (`MinWidth.claim`): plain chains by `mlp_init_rate` (any Lipschitz nonlinearity) and, for
+positively homogeneous ones (relu), `mlp_init_rate_homogeneous` (linear instead of geometric growth in depth); the
+residual MLP (embedding, blocks `W act(stream)`) by `residual_init_rate`, whose RMS-scale constants are those of
+`used_once_init_rate`. Other used-once shapes have no executed-forward bridge and are `Undetermined`. The numerical steps
+are listed in `MinWidth.approximations`. `inputs` lists a dense input's mean square at every position (equal weights).
 `min_widths_module` certifies the engine's Gaussian re-draw at the module's sample std, not the module's own init
-(constant-initialised and pretrained parameters are `Undetermined`). The widths are sufficient, not tight, and grow
-about 4-5x per layer after the first: for relu with factor 2 and delta 0.25 they are 29, 1.4e3, 6.9e3 and 2.9e4 at
-layers 0 to 3 (factor 1.1, delta 0.05: 2.7e3, 1.3e5, 6.4e5, 2.7e6), so beyond a few layers the number says only that no
-practical width is certified. Training coefficients are `Undetermined`: no proved finite-width training-rate
-certificate is tied to the program yet.
+(constant-initialised and pretrained parameters are `Undetermined`). The widths are sufficient, not tight. At factor 2,
+delta 0.25: relu chain layers 0 to 3 need 15, 52, 89, 127 (generic constant: 29, 1.4e3, 6.9e3, 2.9e4), the tanh chain 15,
+78, 7.1e3, 1.5e4; residual MLPs with branch multiplier depth^-1/2, over every matrix, need at most 624 (relu) and 157
+(tanh) at 4 blocks, 874 and 202 at 12 (factor 1.1, delta 0.05: 9.4e4 and 2.4e4 at 4 blocks). Training coefficients are
+`Undetermined`: no proved finite-width training-rate certificate is tied to the program yet.
 
 ## What it covers
 

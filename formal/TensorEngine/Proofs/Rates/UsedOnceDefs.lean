@@ -1,8 +1,5 @@
-import TensorEngine.Proofs.Programs.Defs
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Limits.Defs
-import TensorEngine.Proofs.Limits.MLP
-import TensorEngine.Proofs.ResidualLimit.Init
+import TensorEngine.Proofs.Programs.Gauss
 
 /-! Definitions of the used-once rate (`uo*`), the homogeneous MLP rate (`hom*`) and the ξ-space of the proof.
 

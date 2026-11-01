@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Rates.UsedOnceRate
+import TensorEngine.Proofs.ResidualLimit.Init
 
 /-! The residual MLP at init (`ResidualLimit.Init`) is a used-once program: instruction k ∈ [1, L] reads act of the
 stream `strmL c`, one linear functional of the earlier G-vars with Lipschitz constant La. `residual_init_rate` is

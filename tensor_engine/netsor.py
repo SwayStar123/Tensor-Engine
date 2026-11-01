@@ -1,9 +1,10 @@
 """The graph at init as a NETSOR program: the instructions the width theorems (`min_width`) are stated for.
 
 Each primitive reads its op as one instruction (`Primitive.netsor`) or says why it is none (`Outside`);
-`instructions` reads them all once and `program` collects them upstream of a tensor. The vocabulary grows with the
-theorems: an instruction carries its own scale (`MatMul.std`) and an identity for the random matrix it draws
-(`MatMul.matrix`, so a reused matrix is visible).
+`instructions` reads them all once and `program` collects them upstream of a tensor, a repeated block unrolled layer
+by layer. The vocabulary grows with the theorems: an instruction carries its own scale (`MatMul.std`,
+`Combine.coefficients`) and an identity for the random matrix it draws (`MatMul.matrix`, so a reused matrix is
+visible).
 """
 from __future__ import annotations
 
@@ -29,12 +30,19 @@ class Nonlin:
     """y = φ(x) entrywise, φ ``lipschitz``-Lipschitz (a constant a ``claim`` proves for the executed function)."""
     fn: str
     lipschitz: Fraction
-    phi0: float                 # |φ(0)|
+    phi0: float                         # |φ(0)|
+    homogeneity: str | None = None      # the claim proving φ(c y) = c φ(y) for c >= 0, if any
+
+
+@dataclass(frozen=True)
+class Combine:
+    """y = Σ_i c_i x_i over the op's inputs (an add, a scaling, a residual update): the executed c_i."""
+    coefficients: tuple[float, ...]
 
 
 @dataclass(frozen=True)
 class Identity:
-    """y = x at init (a zero-initialised bias)."""
+    """y = x at init (a zero-initialised bias, the start of a residual stream)."""
 
 
 @dataclass(frozen=True)
@@ -43,25 +51,24 @@ class Outside:
     reason: str
 
 
-Instruction = MatMul | Nonlin | Identity
+Instruction = MatMul | Nonlin | Combine | Identity
 
 
 class Step(NamedTuple):
     op: Op
     instruction: Instruction
-    scale: float                # the op's output multiplier (unit scaling's op constant)
+    scale: float                        # the op's output multiplier (unit scaling's op constant)
+    layer: int                          # the layer of the op's block (0 outside a block)
+    sources: tuple[int | None, ...]     # per input: the index of the step that produces it, None for a graph input
 
 
 def instructions(model, outside: Mapping[str, str] | None = None) -> dict[Op, Instruction | Outside]:
-    """Every op's instruction (or why it has none). An op of a repeated block (per-layer parameters) is outside, and so
-    is an op of a pretrained parameter and of a parameter in ``outside`` (name -> reason: its init is not the draw the
-    instruction assumes)."""
+    """Every op's instruction (or why it has none). An op of a pretrained parameter and of a parameter in ``outside``
+    (name -> reason: its init is not the draw the instruction assumes) has none."""
     from .primitives import of
     table = {}
     for op in model.graph.ops:
-        if op in model.in_block:
-            table[op] = Outside(f"{op.output.name!r} is in the repeated block of stream {model.in_block[op]!r}")
-        elif op.param is not None and op.param.pretrained:
+        if op.param is not None and op.param.pretrained:
             table[op] = Outside(f"{op.output.name!r}: pretrained checkpoint state, not a Gaussian draw")
         elif op.param is not None and op.param.name in (outside or {}):
             table[op] = Outside(f"{op.output.name!r}: {outside[op.param.name]}")
@@ -70,24 +77,65 @@ def instructions(model, outside: Mapping[str, str] | None = None) -> dict[Op, In
     return table
 
 
-def program(model, tensor: Tensor, table: Mapping[Op, Instruction | Outside] | None = None) -> list[Step] | Outside:
-    """The steps of every op upstream of ``tensor``, inputs first (``table``: `instructions`, read here if not
-    given). The nearest op with no instruction decides: its `Outside`. A matrix drawn by two ops is outside."""
+def _source(model, op: Op, layer: int, tensor: Tensor) -> tuple[Op, int] | Outside | None:
+    """The (op, layer) whose output ``op`` reads as ``tensor`` at ``layer``: None for a graph input. A block reads its
+    stream from the previous layer's block output (layer 0: from the stream's start); an op after the block reads the
+    last layer's output (what the executed model leaves in its tensor)."""
+    producer = tensor.producer
+    if producer is None:
+        return None
+    blocks = model.blocks
+    here, there = model.in_block.get(op), model.in_block.get(producer)
+    for stream, block in blocks.items():
+        if tensor is block.stream:
+            last = model.shape.blocks(model.graph, stream) - 1
+            if here != stream:
+                return block.output.producer, last
+            return (producer, 0) if layer == 0 else (block.output.producer, layer - 1)
+    if there is None:
+        return producer, 0
+    if here is None:
+        return producer, model.shape.blocks(model.graph, there) - 1
+    if here != there:
+        return Outside(f"{op.output.name!r} reads {tensor.name!r} of another stream's block")
+    return producer, layer
+
+
+def program(model, tensor: Tensor, table: Mapping[Op, Instruction | Outside] | None = None,
+            layer: int | None = None) -> list[Step] | Outside:
+    """The steps of every op upstream of ``tensor`` at ``layer`` (default: the last layer of its block), inputs first
+    (``table``: `instructions`, read here if not given). The nearest op with no instruction decides: its `Outside`. A
+    matrix drawn by two ops is outside, and so is a block's matrix tied across depth (`Graph.tie_depth`)."""
     table = instructions(model) if table is None else table
-    steps, seen = [], set()
-    pending = [(tensor.producer, False)]
+    stream = model.in_block.get(tensor.producer)
+    if layer is None:
+        layer = 0 if stream is None else model.shape.blocks(model.graph, stream) - 1
+    index: dict[tuple[Op, int], int] = {}
+    steps: list[Step] = []
+    seen = set()
+    pending = [((tensor.producer, layer if stream is not None else 0), False)]
     while pending:
-        op, done = pending.pop()
-        if op is None or (op in seen and not done):
+        node, done = pending.pop()
+        op, at = node
+        if op is None:
             continue
+        sources = [_source(model, op, at, t) for t in op.inputs]
         if done:
-            steps.append(Step(op, table[op], model.op_scale.get((op, 0), 1.0)))
+            steps.append(Step(op, table[op], model.op_scale.get((op, at), 1.0), at,
+                              tuple(None if s is None else index[s] for s in sources)))
+            index[node] = len(steps) - 1
             continue
-        seen.add(op)
+        if node in seen:
+            continue
+        seen.add(node)
         if isinstance(table[op], Outside):
             return table[op]
-        pending.append((op, True))
-        pending.extend((x.producer, False) for x in reversed(op.inputs))
-    drawn = [s.instruction.matrix for s in steps if isinstance(s.instruction, MatMul)]
-    reused = sorted({m for m in drawn if drawn.count(m) > 1})
+        for s in sources:
+            if isinstance(s, Outside):
+                return s
+        pending.append((node, True))
+        pending.extend((s, False) for s in reversed(sources) if s is not None)
+    drawn = [(s.instruction.matrix, 0 if s.instruction.matrix in model.graph.depth_tied else s.layer)
+             for s in steps if isinstance(s.instruction, MatMul)]
+    reused = sorted({key[0] for key in drawn if drawn.count(key) > 1})
     return Outside(f"matrix {reused[0]!r} is drawn by more than one op (a tied weight)") if reused else steps

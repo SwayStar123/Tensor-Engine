@@ -540,7 +540,7 @@ def upper_sqrt(x: Fraction) -> Fraction:
 
 def claim_enclosure(e: Expr, point: dict[str, tuple]) -> tuple:
     """A rigorous interval of a claim's own constant (``point``: a (lo, hi) pair of Fractions per constant; lit, theta,
-    add, mul, pow, inv, sqrt only), rounded outward to CLAIM_DIGITS digits at every node. As in Lean, x⁻¹ = 0 at the
+    add, mul, neg, pow, inv, sqrt only), rounded outward to CLAIM_DIGITS digits at every node. As in Lean, x⁻¹ = 0 at the
     point 0 (an interval straddling 0 raises): the claim's own statement, not a certificate's, so no cancellation relies
     on it."""
     kind = e[0]
@@ -548,9 +548,11 @@ def claim_enclosure(e: Expr, point: dict[str, tuple]) -> tuple:
         return e[1], e[1]
     if kind == "theta":
         return point[e[1]]
-    if kind not in ("add", "mul", "pow", "inv", "sqrt"):
+    if kind not in ("add", "mul", "neg", "pow", "inv", "sqrt"):
         raise ValueError(f"claim_enclosure: unsupported expression {kind!r}")
     a = claim_enclosure(e[1], point)
+    if kind == "neg":
+        return -a[1], -a[0]
     if kind in ("add", "mul"):
         b = claim_enclosure(e[2], point)
         lo, hi = (a[0] + b[0], a[1] + b[1]) if kind == "add" else _imul(a, b)

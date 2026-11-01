@@ -7,7 +7,8 @@ from tensor_engine import SGD, derive_for, parameterize
 from tensor_engine.graph import Graph
 from tensor_engine.init_law import InitLaw
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.netsor import Identity, MatMul, Nonlin, Outside, instructions, program
+from tensor_engine.exponents import Mono
+from tensor_engine.netsor import Combine, Identity, MatMul, Nonlin, Outside, instructions, program
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.torch_model import GraphModel, Shape
@@ -79,6 +80,85 @@ def test_act_is_phi_with_the_claims_constant_or_outside():
         assert f"states no Lipschitz constant for '{fn}'" in reason
 
 
+def test_act_carries_its_homogeneity_claim():
+    """Only an activation that declares a claim for phi(c y) = c phi(y) is homogeneous: relu, not tanh; the claim states it."""
+    from tensor_engine import claims
+    relu, tanh = (of(op_of(g, "h0")).netsor(op_of(g, "h0"), model_of(g).ctx) for g in (mlp(depth=1, act="relu"),
+                                                                                       mlp(depth=1, act="tanh")))
+    assert relu.homogeneity == "ACT_RELU_FORWARD" and tanh.homogeneity is None
+    assert "Ops.relu (c * z) = c * Ops.relu z" in getattr(claims, relu.homogeneity).lean_identity
+
+
+def stream_model(graph, depth, width=1.0):
+    d = derive_for(graph, SGD)
+    shape = Shape({"in": 8, "d": 16, "v": 8, "out": 4}, {"width": width, "depth": float(depth)}, {"stream": 1})
+    return GraphModel(graph, d, parameterize(d, SGD), shape).double()
+
+
+def test_sums_and_scalings_are_combinations_with_the_executed_coefficients():
+    """add: (1, 1); scale: (factor,), outside when the engine derives the factor; residual: (1, factor), outside when
+    normalised or derived; a stream's start is the identity."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("v")), d, "embed"), "stream", Mono.of(depth=1))
+    b = g.linear(g.act(h, "relu", name="a"), d, "W")
+    out = g.residual(h, b, "res", scale=Mono.of(depth=-1))
+    g.loss(g.scale(g.add(out, g.scale(out, Mono.of(width=1), name="up"), "sum"), None, name="free"))
+    model = stream_model(g, 3, width=4.0)
+    assert of(op_of(g, "stream")).netsor(op_of(g, "stream"), model.ctx) == Identity()
+    assert of(op_of(g, "res")).netsor(op_of(g, "res"), model.ctx) == Combine((1.0, 1 / 3))
+    assert of(op_of(g, "up")).netsor(op_of(g, "up"), model.ctx) == Combine((4.0,))
+    assert of(op_of(g, "sum")).netsor(op_of(g, "sum"), model.ctx) == Combine((1.0, 1.0))
+    assert "factor the engine derives" in of(op_of(g, "free")).netsor(op_of(g, "free"), model.ctx).reason
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("v")), d, "embed"), "stream", Mono.of(depth=1))
+    g.loss(g.residual(h, g.linear(h, d, "W"), "derived"))
+    assert "factor the engine derives" in of(op_of(g, "derived")).netsor(op_of(g, "derived"),
+                                                                       stream_model(g, 2).ctx).reason
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("v")), d, "embed"), "stream", Mono.of(depth=1))
+    g.loss(g.residual(h, g.linear(h, d, "W"), "nres", normalized="step"))
+    assert "normalised" in of(op_of(g, "nres")).netsor(op_of(g, "nres"), stream_model(g, 2).ctx).reason
+
+
+def stream_graph(tie=False):
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("v")), d, "embed"), "stream", Mono.of(depth=1))
+    out = g.residual(h, g.linear(g.act(h, "tanh", name="a"), d, "W"), "res", scale=Mono.of(depth=-1 if tie else -0.5))
+    g.loss(g.linear(out, d, "head"))
+    if tie:
+        g.tie_depth("W")
+    return g
+
+
+def test_program_unrolls_a_repeated_block_layer_by_layer():
+    """A block's layer l reads the stream of layer l - 1 (layer 0: the stream's start); an op after the block reads the last
+    layer's output; the steps say which step feeds each input, so the residual sums are visible."""
+    graph = stream_graph()
+    model = stream_model(graph, 3)
+    steps = program(model, graph.tensors["W"], layer=1)
+    assert [(s.op.output.name, s.layer) for s in steps] == [("embed", 0), ("stream", 0), ("a", 0), ("W", 0), ("res", 0),
+                                                           ("a", 1), ("W", 1)]
+    assert [s.sources for s in steps] == [(None,), (0,), (1,), (2,), (1, 3), (4,), (5,)]
+    assert [type(s.instruction) for s in steps] == [MatMul, Identity, Nonlin, MatMul, Combine, Nonlin, MatMul]
+    assert steps[4].instruction.coefficients == (1.0, 3 ** -0.5)
+    head = program(model, graph.tensors["head"])
+    assert [(s.op.output.name, s.layer) for s in head][-3:] == [("W", 2), ("res", 2), ("head", 0)]
+    assert len([s for s in head if s.op.output.name == "W"]) == 3
+    default = program(model, graph.tensors["W"])
+    assert [(s.op.output.name, s.layer) for s in default][-1] == ("W", 2)
+
+
+def test_a_matrix_tied_across_depth_is_outside():
+    graph = stream_graph(tie=True)
+    tied = program(stream_model(graph, 3), graph.tensors["W"])
+    assert isinstance(tied, Outside) and "'W'" in tied.reason and "tied weight" in tied.reason
+    assert not isinstance(program(stream_model(graph, 1), graph.tensors["W"]), Outside)     # one layer: one draw
+
+
 def test_bias_is_the_identity_when_zero_initialised():
     graph = mlp(depth=1)
     model = model_of(graph)
@@ -95,7 +175,7 @@ def test_default_is_outside_for_every_other_primitive():
     op = op_of(g, "ln")
     assert of(op).netsor(op, None) == Outside("norm 'ln': not a NETSOR instruction at init")
     overriding = {kind for kind, p in PRIMITIVES.items() if type(p).netsor is not Primitive.netsor}
-    assert overriding == {"linear", "grouped", "act", "bias"}               # grouped inherits Linear's, and is outside
+    assert overriding == {"linear", "grouped", "act", "bias", "add", "scale", "residual", "stream"}   # grouped is outside
     g = Graph()
     group, d = g.dim("group"), g.dim("d", width=1)
     g.grouped(g.input("x", d, encoding="dense"), group, d, "G")

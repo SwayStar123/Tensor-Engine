@@ -89,6 +89,16 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=breaks))
 
 
+def act_fourth(fn: str, input_rms: float = 1.0) -> float:
+    """E[fn(x)^4] for x ~ N(0, input_rms^2), by the same quadrature as `act_rms` (no activation declares it)."""
+    r = abs(input_rms)
+    f = ACTIVATIONS[fn]
+    if r == 0:
+        return float(f(np.array(0.0))) ** 4
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    return gaussian_mean(lambda z: f(r * z) ** 4, feature=1.0 / r, breaks=breaks)
+
+
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
