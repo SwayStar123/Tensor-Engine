@@ -261,6 +261,7 @@ RESEARCH_AREA_REASONS = {
     "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
+    "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
 }
 
 
