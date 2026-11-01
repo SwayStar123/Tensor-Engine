@@ -53,7 +53,7 @@ lemma LA_chol {s t : ℕ} (hs : s < nIns N) (ht : t ≤ s) :
     GenX.pg (thF N sp (nIns N)) 0 s t
       = cholRec (cls (pMat N sp) (pTr N sp))
         (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) s t :=
-  GenX.pg_star_chol (pMat N sp) (pTr N sp) (fun _ => 1) (pPsi N sp) (GenX.GramCont.of_jointPL (jointPL_phiF hR)) hs ht
+  GenX.pg_star_chol (pMat N sp) (pTr N sp) (fun _ => 1) (pPsi N sp) (jointPL_phiF hR) hs ht
 
 /-- The Cholesky diagonal entry. -/
 theorem LA_diag (a : Tag) :

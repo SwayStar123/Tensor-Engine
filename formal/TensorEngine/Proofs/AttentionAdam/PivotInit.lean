@@ -196,11 +196,11 @@ lemma stage_piv (hφ : JointPL (idealPhi c (Ostar c T))) {s u : ℕ} (hsu : s < 
       (pTh c T u)) s s
       = cholRec (cls (aMat S d T) (aTr S d)) (GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) s
         (pTh c T s)) s s :=
-  cholRec_congr _ s (fun _ _ ha hb => gramGM_stage _ _ _ (GramCont.of_jointPL hφ) hsu.le ha hb) s
+  cholRec_congr _ s (fun _ _ ha hb => gramGM_stage _ _ _ hφ hsu.le ha hb) s
 
 lemma slope_ne (hφ : JointPL (idealPhi c (Ostar c T))) {j u : ℕ} (hju : j < u) (hp : pPiv c T j) :
     GenX.pg (pTh c T u) 0 j j ≠ 0 := by
-  rw [pg_star_chol _ _ _ _ (GramCont.of_jointPL hφ) hju le_rfl, stage_piv hφ hju]
+  rw [pg_star_chol _ _ _ _ hφ hju le_rfl, stage_piv hφ hju]
   exact hp
 
 /-- The initial slots (embedding columns, initial readout) are their own Gaussian coordinates at every later stage. -/

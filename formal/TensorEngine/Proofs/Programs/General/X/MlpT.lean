@@ -483,12 +483,12 @@ lemma piv_stage (hφ : JointPL (tPhi act dact dl η T)) {s u : ℕ} (hsu : s < u
       = cholRec (cls (tMat T) (tTr T)) (gramG (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T) s
         (tTh act dact dl η T s)) s s :=
   cholRec_congr (cls (tMat T) (tTr T)) s
-    (fun c d hc hd => gramGM_stage (tMat T) (tTr T) (fun _ => 1) (GramCont.of_jointPL hφ) hsu.le hc hd) s
+    (fun c d hc hd => gramGM_stage (tMat T) (tTr T) (fun _ => 1) hφ hsu.le hc hd) s
 
 /-- The slope of the G-var of instruction j at stage u is its pivot (nonzero when the stage-j pivot is). -/
 lemma slope_ne (hφ : JointPL (tPhi act dact dl η T)) {j u : ℕ} (hju : j < u) (hp : tPiv act dact dl η T j) :
     pg (tTh act dact dl η T u) 0 j j ≠ 0 := by
-  rw [pg_star_chol (tMat T) (tTr T) (fun _ => 1) (tPsi act dact dl η T) (GramCont.of_jointPL hφ) hju le_rfl, piv_stage hφ hju]
+  rw [pg_star_chol (tMat T) (tTr T) (fun _ => 1) (tPsi act dact dl η T) hφ hju le_rfl, piv_stage hφ hju]
   exact hp
 
 variable (hφ : JointPL (tPhi act dact dl η T)) (hη : η ≠ 0) (hinj : Function.Injective act)

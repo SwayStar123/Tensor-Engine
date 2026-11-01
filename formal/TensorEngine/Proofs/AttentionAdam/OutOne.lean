@@ -69,7 +69,7 @@ lemma row_chol (hc : Reg c) {k : ℕ} (hk : k < K S d T) (ξ : Fin (K S d T) →
       + ∑ t : Fin k, if cls (aMat S d T) (aTr S d) t = oppClass (aMat S d T) (aTr S d) k then
           cxK c T k t * dirK c T ξ t else 0 := by
   have hφ := jointPL_idealPhi hc (outerPL_star T hc)
-  have hpg : ∀ s ≤ k, GenX.pg (pTh c T (K S d T)) 0 k s = cK c T k s := fun s hs => GenX.pg_star_chol _ _ _ _ (GenX.GramCont.of_jointPL hφ) hk hs
+  have hpg : ∀ s ≤ k, GenX.pg (pTh c T (K S d T)) 0 k s = cK c T k s := fun s hs => GenX.pg_star_chol _ _ _ _ hφ hk hs
   simp only [eg, hk, ↓reduceDIte]
   rw [GenX.zG_decomp _ _ _ _ _ hφ le_rfl hk]
   congr 1
@@ -246,7 +246,7 @@ abbrev gK : ℕ → ℕ → ℝ :=
 lemma cK_diag_ne (hc : Reg c) {a : ℕ} (ha : a < K S d T) (hp : pPiv c T a) : cK c T a a ≠ 0 := by
   have hφ := jointPL_idealPhi hc (outerPL_star T hc)
   unfold cK
-  rw [← GenX.pg_star_chol _ _ _ _ (GenX.GramCont.of_jointPL hφ) ha le_rfl]
+  rw [← GenX.pg_star_chol _ _ _ _ hφ ha le_rfl]
   exact slope_ne hφ ha hp
 
 /-- **The Cholesky identity** Σ_j L_aj L_bj = Γ_ab within a class of nonzero pivots. -/
@@ -640,7 +640,7 @@ lemma lam_bo0 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
   have hφ := jointPL_idealPhi hc (outerPL_star T hc)
   rw [GenX.pg_star_lam _ _ _ _ _ hφ (bo0_lt hT), ite_eq_left ⟨idx (.fo 1 0 : Slot S d),
     mem_Ioo.2 ⟨idx_lt_idx (by simp only [Slot.major]; omega), fo10_lt hT⟩, by rw [aMat_fo, aMat_bo]⟩,
-    GenX.pg_star_chol _ _ _ _ (GenX.GramCont.of_jointPL hφ) (bo0_lt hT) le_rfl]
+    GenX.pg_star_chol _ _ _ _ hφ (bo0_lt hT) le_rfl]
 
 /-- **The Gaussian part of Ŷ_10 against the step-0 readout gradient**: ⟨L_(fo 1 0), cG⟩ = ⟨x_0, k_0⟩. -/
 lemma inner_cG [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 ≤ T) :

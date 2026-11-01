@@ -176,7 +176,7 @@ lemma mom_q_gram {r s w : ℕ} (hrs : r ≤ s) (hsw : s ≤ w) (hw : w < T) :
   set q := qIdx T r s with hq
   set j := bIdx T s with hj
   have hqj : q ≤ j := by rw [hq, hj]; unfold qIdx bIdx; omega
-  rw [gramGM_stage (tMat T) (tTr T) (fun _ => 1) (GramCont.of_jointPL hφ) (bIdx_le_bIdx T hsw) le_rfl (bIdx_le_bIdx T hrs)]
+  rw [gramGM_stage (tMat T) (tTr T) (fun _ => 1) hφ (bIdx_le_bIdx T hsw) le_rfl (bIdx_le_bIdx T hrs)]
   set F : (Fin q → ℝ) → ℝ := fun v => d2M T μ ks nz act dact dl η lam (eg v) (eg fun b : Fin q => MN b) s
     * d2M T μ ks nz act dact dl η lam (eg v) (eg fun b : Fin q => MN b) r with hF
   have hFc : Continuous F := (continuous_d2M_row ha hd hl hnz s).mul (continuous_d2M_row ha hd hl hnz r)
@@ -242,7 +242,7 @@ lemma mom_p_gram {r s w : ℕ} (hrs : r ≤ s) (hsw : s ≤ w) (hw : w < T) :
   set j := fIdx T s with hj
   have hqj : q ≤ j := by rw [hq, hj]; unfold pIdx fIdx; omega
   have hbq : bS T s ≤ q := by rw [hq]; unfold bS pIdx; omega
-  rw [gramGM_stage (tMat T) (tTr T) (fun _ => 1) (GramCont.of_jointPL hφ) (fIdx_le_fIdx T hsw) le_rfl (fIdx_le_fIdx T hrs)]
+  rw [gramGM_stage (tMat T) (tTr T) (fun _ => 1) hφ (fIdx_le_fIdx T hsw) le_rfl (fIdx_le_fIdx T hrs)]
   set F : (Fin q → ℝ) → ℝ := fun v => act (h1M T μ ks nz act dact η lam (eg v) (eg fun b : Fin q => MN b) s)
     * act (h1M T μ ks nz act dact η lam (eg v) (eg fun b : Fin q => MN b) r) with hF
   have hFc : Continuous F := (continuous_h1M_row ha hd hnz s).mul (continuous_h1M_row ha hd hnz r)

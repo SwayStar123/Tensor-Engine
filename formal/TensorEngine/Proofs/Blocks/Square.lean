@@ -200,7 +200,7 @@ theorem square_master_aux (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
   have h := block_master (squareSpec mat tr σ φ ψ) hPL K hRS' (sqTest K F) (sqTest_pl K hF) ε hε
   refine h.congr fun m => ?_
   have hX : Meas (xM (eσ (squareSpec mat tr σ φ ψ)) (eφ (squareSpec mat tr σ φ ψ)) (eψ (squareSpec mat tr σ φ ψ))) :=
-    meas_xM _ (measurable_of_jointPL (jointPL_eφ _ hPL)) (measurable_of_jointPL (jointPL_eψ _ hPL))
+    meas_xM _ (jointPL_eφ _ hPL) (jointPL_eψ _ hPL)
   have hfm := measurable_blockTest (sqTest_pl K hF)
   have hgm : Measurable (fun Wd : DIdx (squareSpec mat tr σ φ ψ) m → ℝ =>
       (∑ j, sqTest K F (bvars (squareSpec mat tr σ φ ψ) m Wd K j)) / m) := by
@@ -262,7 +262,7 @@ lemma measurable_unasm (n K : ℕ) : Measurable (unasm n K) :=
 theorem square_resample_law_aux (hφ : JointMeas φ) (hψ : JointMeas ψ) (n K : ℕ) :
     (matsLaw M n).map (GenX.gvarsT mat tr (xM σ φ ψ) n (K * (1 * 1)))
       = (Limits.weightLaw n (K * (1 * 1))).map (resGen mat tr (xM σ φ ψ) (K * (1 * 1))) := by
-  have hX : Meas (xM σ φ ψ) := meas_xM σ hφ hψ
+  have hX : Meas (xM σ φ ψ) := meas_xM' hφ hψ
   have hX' : Meas (xM (eσ (squareSpec mat tr σ φ ψ)) (eφ (squareSpec mat tr σ φ ψ))
       (eψ (squareSpec mat tr σ φ ψ))) := by
     rw [square_eσ, square_eφ, square_eψ]

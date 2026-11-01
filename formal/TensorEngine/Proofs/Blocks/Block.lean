@@ -25,6 +25,9 @@ def blockZ (K : ℕ) (ξ : Fin (K * (D * D)) → ℝ) : Fin K → Fin D → ℝ 
 def blockLimit (K : ℕ) (f : (Fin K → Fin D → ℝ) → ℝ) : ℝ :=
   ∫ ξ, f (blockZ S K ξ) ∂(stdPi (K * (D * D)))
 
+lemma jointMeas_of_jointPL {f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (h : JointPL f) : JointMeas f :=
+  fun a => measurable_of_jointPL h a
+
 /-- **Exact resampling for block programs, every width m.** Only measurability of the block nonlinearities. -/
 theorem block_resample_law (h : BlockMeas S) (m K : ℕ) :
     (denseLaw S m).map (fun Wd => bvars S m Wd K)
@@ -80,7 +83,7 @@ theorem block_master (hPL : BlockPL S) (K : ℕ)
         {Wd | ε ≤ |(∑ j, f (bvars S m Wd K j)) / m - blockLimit S K f|}) atTop (𝓝 0) := by
   have hφ := jointPL_eφ S hPL
   have hψ := jointPL_eψ S hPL
-  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
+  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) hφ hψ
   have hOK := pivotsOK_of_rankStable (eMat S) (eTr S) (eσ S) hRS (K * (D * D))
   obtain ⟨L, p, hf'⟩ := pl_test S.hD hf
   have hmain := netsorGenM_master_deg (eMat S) (eTr S) (eσ S) hφ hψ (le_refl (K * (D * D))) hOK
@@ -112,7 +115,7 @@ theorem block_moments (hPL : BlockPL S) (K : ℕ)
         {Wd | ε ≤ |bmom S m (bvars S m Wd K) b - blockMomLimit S K b|}) atTop (𝓝 0) := by
   have hφ := jointPL_eφ S hPL
   have hψ := jointPL_eψ S hPL
-  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
+  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) hφ hψ
   have hOK := pivotsOK_of_rankStable (eMat S) (eTr S) (eσ S) hRS (K * (D * D))
   have hmain := netsorGenM_moments_deg (eMat S) (eTr S) (eσ S) hφ hψ (K * (D * D)) hOK
     (b := b * (D * D)) (Nat.mul_le_mul_right _ hb) ε hε
@@ -131,7 +134,7 @@ theorem block_moments (hPL : BlockPL S) (K : ℕ)
     simp only [Function.comp]
     rw [hmom, restrictW_extW]
   rw [e]
-  exact (measurable_momF (measurable_of_jointPL hψ) (b * (D * D))).comp
+  exact (measurable_momF' (jointMeas_of_jointPL hψ) (b * (D * D))).comp
     ((measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX (n := m) (K * (D * D))).comp (measurable_extW S))
 
 /-- The block program does not read the moments in its inputs (the moments may still be computed). -/

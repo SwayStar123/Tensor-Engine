@@ -24,8 +24,34 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 
 /-! ### Measurability -/
 
-lemma meas_xM_pw (hφ : PWF eφ) (hψ : PWF eψ) : Meas (xM σ (pwFun eφ) (pwFun eψ)) :=
-  meas_xM σ (measurable_pwFun_joint hφ) (measurable_pwFun_joint hψ)
+lemma measurable_momF_pw (hψ : PWF eψ) {n a : ℕ} :
+    ∀ b, Measurable fun G : Fin n → Fin a → ℝ => momF (pwFun eψ) G b := by
+  intro b
+  induction b using Nat.strong_induction_on with
+  | _ b ih =>
+  have e : (fun G : Fin n → Fin a → ℝ => momF (pwFun eψ) G b) = fun G => if h : b ≤ a then
+      (∑ i, pwFun eψ b (fun c : Fin b => momF (pwFun eψ) G c) (fun c => G i (Fin.castLE h c))) / n else 0 := by
+    funext G
+    rw [momF_eq]
+  rw [e]
+  by_cases h : b ≤ a
+  · simp only [dif_pos h]
+    refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
+    have hm : Measurable fun G : Fin n → Fin a → ℝ => (fun c : Fin b => momF (pwFun eψ) G c) :=
+      measurable_pi_iff.2 fun c => ih c c.isLt
+    have hr : Measurable fun G : Fin n → Fin a → ℝ => (fun c : Fin b => G i (Fin.castLE h c)) :=
+      measurable_pi_iff.2 fun c => (measurable_pi_apply _).comp (measurable_pi_apply i)
+    exact (measurable_pwFun_joint hψ b).comp (hm.prodMk hr)
+  · simp only [dif_neg h]
+    exact measurable_const
+
+lemma meas_xM_pw (hφ : PWF eφ) (hψ : PWF eψ) : Meas (xM σ (pwFun eφ) (pwFun eψ)) := by
+  intro n a
+  rw [measurable_pi_iff]
+  intro j
+  have hm : Measurable fun G : Fin n → Fin a → ℝ => (fun b : Fin a => momF (pwFun eψ) G b) :=
+    measurable_pi_iff.2 fun b => measurable_momF_pw hψ b
+  exact measurable_const.mul ((measurable_pwFun_joint hφ a).comp (hm.prodMk (measurable_pi_apply j)))
 
 lemma measurable_inp_zG (hφ : PWF eφ) {k : ℕ} (θ : ParG k) (a : ℕ) :
     Measurable fun ξ => inpM σ (pwFun eφ) θ k a (zG mat tr σ (pwFun eφ) k θ ξ) := by
