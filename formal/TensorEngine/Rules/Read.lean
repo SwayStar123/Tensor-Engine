@@ -89,6 +89,11 @@ def copyCommonAt (a : Assumptions) (name : String) : Bool :=
   | none => true
   | some l => l.contains name
 
+/-- `rules.value_change_gains`: the sum gains of an averaged values' change, the more coherent of the alignment's and
+    the values' own (value_independence); the generated rules spell it out, `Protocol.answer` queries it. -/
+def valueChangeGains (size : Exp) (a : Assumptions) : RuleM (List Exp) := do
+  return prune ((← sumGains size a.activationAlignment) ++ (← sumGains size a.valueIndependence))
+
 def nth (xs : List α) (i : Nat) (what : String) : RuleM α := need xs[i]? what
 
 end TensorEngine.Rules

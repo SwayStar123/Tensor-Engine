@@ -20,14 +20,14 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong, Deviation, FixedSums, Flag, If,
-                        Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Var, aligned_gain, claim, common_part, present,
+                        Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, aligned_gain, claim, common_part, present,
                         semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import ALL, SCALE, Primitive, passes
@@ -38,13 +38,6 @@ ORTHOGONAL_TERMS = Stated(
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be")
-
-GRADIENT_INDEPENDENCE = Stated(
-    "coefficient-gradient independence",
-    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
-    "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
-    "the two are correlated, which the aligned (training) reading takes as complete alignment")
-
 
 VALUES, OVER = Input(1), Var("over_size")
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
@@ -100,7 +93,7 @@ def mix(weights, values):
 class Mix(Primitive):
     kind = "mix"
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS, GRADIENT_INDEPENDENCE)
+    assumes = (ORTHOGONAL_TERMS,)
     output_factor = True
 
     rule_set = rulelang.RuleSet(
@@ -121,16 +114,22 @@ class Mix(Primitive):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
         # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        backward=(claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
-                        mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
-                  Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
-                      aligned_gain(Var("targets_size"), Str("gradient_coherence")))))
+        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                        claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
+                              mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
+                        SUMMED),
+                  Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
+                                                             aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
+                        Var("targets_size"))))
     claims = rule_set.claims()
 
     builders = ("mix",)
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
+
+    def linear_inputs(self, op):
+        return (0, 1)  # sum_i w_i x_i: bilinear in the weights and values
 
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
@@ -183,8 +182,7 @@ class Mix(Primitive):
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs.get("targets", ())}
         count = semantics.quantity(SUMMED, op)
-        training = a.gradient_scale == GradientScale.TRAINING
-        common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
         for axis in sym.axes[0]:
             grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
             cen[0][axis] = None if grad is None or dev is None else mono_max(

@@ -8,7 +8,7 @@ open TensorEngine.Coefficients
 
 /- Assumptions the certified coefficients are composed under (not proved in Lean):
     vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
-    gradient_independence: backward weights independent of the forward ones (exact at init)
+    gradient_independence: the backward use of a weight W (iid Gaussian init law) is independent of the gradient it multiplies and of every quantity whose dependence on W is not recorded in `Reading.occurrences`; for a fresh weight this is the product space of `fresh_weight_conditioning` (W independent of the other contributions, the multiplier and the downstream map). The backward W is the forward W, so in a real network this is the Tensor Programs gradient-independence assumption, not exact
     one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
     relu_shift_lower_bound: Adam on a relu bias: -E[uG] >= E[|u| K(u)], K >= H(|m|), H(m) = E[1[s>0] min(m,s)] nondecreasing, |m| >= k eta / 2 where |g| >= eps (`adam_step_half`), L the box's lower end of k eta / 2; the tail bound is `relu_shift_tail_lower`
@@ -41,17 +41,14 @@ def certificate : Certificate where
     ⟨"mu[W_in]: ms(change of W_in = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.theta 1) (.theta 1)) (.mul (.theta 2) (.theta 2))) (.inv (.theta 3))),
       ⟨(352783/5000000000000000000), (14641/100)⟩⟩,
-    ⟨"mu[W_in] side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 (Newton-Schulz band hypothesis)",
-      (.add (.mul (.mul (.mul (.lit (2493/5000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.theta 5)) (.theta 6)) (.mul (.lit (-7/2500)) (.theta 7))),
-      ⟨(6886/78125), (199439/100000)⟩⟩,
+    ⟨"mu[W_in] side: (1 - 1/500) ||G||_F - 1/500 eps > 0 (Newton-Schulz band hypothesis)",
+      (.add (.mul (.mul (.mul (.lit (499/1000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.theta 5)) (.theta 6)) (.mul (.lit (-1/500)) (.theta 7))),
+      ⟨(176423/2000000), (199599/100000)⟩⟩,
     -- mu[b_in]: Theta(1) from step 1; witness rows 8: term of Dshared[b_in], 9: b_in changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, mlp_init_backward, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
     ⟨"mu[b_in]: ms(change of b_in = k db) at step 1, lower bound",
-      (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 7)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 5))) (.inv (.theta 6)))) (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 7)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 5))) (.inv (.theta 6))))) (.inv .pi)) (.mul (.theta 1) (.theta 1))),
+      (.mul (.mul (.inv (.add (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit 2) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 7)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 5))) (.inv (.theta 6)))) (.mul (.mul (.mul (.mul (.mul (.inv (.add (.lit 1) (.neg (.inv (.theta 4))))) .pi) (.mul (.theta 7) (.theta 7))) (.theta 3)) (.inv (.mul (.theta 5) (.theta 5)))) (.inv (.mul (.theta 6) (.theta 6)))))) (.inv .pi)) (.mul (.theta 1) (.theta 1))),
       ⟨(318293/100000000000000), (31831/1000)⟩⟩,
-    ⟨"mu[b_in] side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
-      (.mul (.mul (.mul (.mul (.mul (.mul (.lit (1/2)) (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 7)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 5))) (.inv (.theta 6))))) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.inv (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩))) (.inv (.atom .sqrt (.theta 3) ⟨1, 256⟩))) (.theta 5)) (.theta 6)),
-      ⟨(194791/1000000000), (56419/50000)⟩⟩,
     -- sigma[W_h1]: Theta(1) from step 0; witness rows 0: term of F[W_in], 4: term of F[b_in], 10: term of F[h0], 14: term of F[W_h1], 15: W_h1 is O(1) at init
     --   claims: linear_init_forward, add_forward, act_relu_forward; assumptions: gp_limit
     ⟨"sigma[W_h1]: ms(W_h1) at init, exact",
@@ -62,17 +59,14 @@ def certificate : Certificate where
     ⟨"mu[W_h1]: ms(change of W_h1 = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.lit (1/2)) (.mul (.theta 1) (.theta 1))) (.mul (.theta 2) (.theta 2))) (.mul (.theta 0) (.theta 0))),
       ⟨(289/500000000000), (14641/50)⟩⟩,
-    ⟨"mu[W_h1] side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 (Newton-Schulz band hypothesis)",
-      (.add (.mul (.mul (.mul (.mul (.lit (2493/5000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.theta 0)) (.theta 6)) (.mul (.lit (-7/2500)) (.theta 7))),
-      ⟨(6886/78125), (510563/1000)⟩⟩,
+    ⟨"mu[W_h1] side: (1 - 1/500) ||G||_F - 1/500 eps > 0 (Newton-Schulz band hypothesis)",
+      (.add (.mul (.mul (.mul (.mul (.lit (499/1000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.theta 0)) (.theta 6)) (.mul (.lit (-1/500)) (.theta 7))),
+      ⟨(176423/2000000), (510973/1000)⟩⟩,
     -- mu[b_h1]: Theta(1) from step 1; witness rows 25: term of Dshared[b_h1], 26: b_h1 changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, mlp_init_backward, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
     ⟨"mu[b_h1]: ms(change of b_h1 = k db) at step 1, lower bound",
-      (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1/2)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.inv (.atom .sqrt (.lit (1/2)) ⟨(707106781/1000000000), (353553391/500000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 7)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 6)))) (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1/2)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.inv (.atom .sqrt (.lit (1/2)) ⟨(707106781/1000000000), (353553391/500000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 7)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 6))))) (.inv .pi)) (.mul (.theta 1) (.theta 1))),
+      (.mul (.mul (.inv (.add (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.inv (.atom .sqrt (.lit (1/2)) ⟨(707106781/1000000000), (353553391/500000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 7)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 6)))) (.mul (.mul (.mul (.mul (.mul (.lit (1/2)) (.inv (.add (.lit 1) (.neg (.inv (.theta 4)))))) .pi) (.mul (.theta 7) (.theta 7))) (.theta 3)) (.inv (.mul (.theta 6) (.theta 6)))))) (.inv .pi)) (.mul (.theta 1) (.theta 1))),
       ⟨(9947/3125000000000), (31831/1000)⟩⟩,
-    ⟨"mu[b_h1] side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
-      (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1/2)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.inv (.atom .sqrt (.lit (1/2)) ⟨(707106781/1000000000), (353553391/500000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 7)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 6)))) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.lit (1/2)) ⟨(707106781/1000000000), (353553391/500000000)⟩)) (.inv (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩))) (.inv (.atom .sqrt (.theta 3) ⟨1, 256⟩))) (.theta 6)),
-      ⟨(550961/1000000000), (797879/1000000)⟩⟩,
     -- sigma[W_out]: Theta(1) from step 1; witness rows 25: term of Dshared[b_h1], 31: term of Dshared[h1], 42: term of Dlocal[W_out], 43: W_out changes by O(1) per step, (readout of b_h1's update through relu)
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, linear_init_forward, add_forward, act_relu_forward, normal_cdf_brackets, relu_shift_tail_lower, first_step_descent, adam_first_step_pairing, adam_step_half, gaussian_regression; assumptions: vanishing_logits, gradient_independence, gp_limit, relu_shift_lower_bound, init_independence, readout_mean_lower_bound, readout_term_noncancellation, one_sample_one_position
     ⟨"sigma[W_out]: ms(change of W_out = W (F(s + k ds) - F(s)) through the update of b_h1) at step 1, lower bound",
@@ -86,17 +80,14 @@ def certificate : Certificate where
     ⟨"mu[W_out]: ms(change of W_out = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.mul (.mul (.mul (.lit (1/4)) (.inv (.theta 4))) (.mul (.theta 1) (.theta 1))) (.mul (.theta 2) (.theta 2))) (.theta 3)) (.mul (.theta 5) (.theta 5))) (.mul (.theta 0) (.theta 0))),
       ⟨(27561/25000000000000000000), 19190300⟩⟩,
-    ⟨"mu[W_out] side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 (Newton-Schulz band hypothesis)",
-      (.add (.mul (.mul (.mul (.mul (.lit (2493/5000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.theta 5)) (.theta 0)) (.mul (.lit (-7/2500)) (.theta 7))),
-      ⟨(6886/78125), (510563/1000)⟩⟩,
+    ⟨"mu[W_out] side: (1 - 1/500) ||G||_F - 1/500 eps > 0 (Newton-Schulz band hypothesis)",
+      (.add (.mul (.mul (.mul (.mul (.lit (499/1000)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 4)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.theta 5)) (.theta 0)) (.mul (.lit (-1/500)) (.theta 7))),
+      ⟨(176423/2000000), (510973/1000)⟩⟩,
     -- mu[b_out]: Theta(1) from step 1; witness rows 48: term of Dshared[b_out], 49: b_out changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, one_sample_one_position
     ⟨"mu[b_out]: ms(change of b_out = k db) at step 1, lower bound",
-      (.mul (.mul (.mul (.mul (.lit 4) (.mul (.add (.lit 1) (.mul (.mul (.mul (.lit (-1/2)) (.inv (.add (.lit 1) (.neg (.inv (.theta 4)))))) (.theta 4)) (.theta 7))) (.add (.lit 1) (.mul (.mul (.mul (.lit (-1/2)) (.inv (.add (.lit 1) (.neg (.inv (.theta 4)))))) (.theta 4)) (.theta 7))))) (.add (.lit 1) (.neg (.inv (.theta 4))))) (.inv (.theta 4))) (.mul (.theta 1) (.theta 1))),
-      ⟨(12191/40000000000000000), (199997/1000)⟩⟩,
-    ⟨"mu[b_out] side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
-      (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.mul (.mul (.mul (.lit (-1/2)) (.inv (.add (.lit 1) (.neg (.inv (.theta 4)))))) (.theta 4)) (.theta 7)))) (.add (.lit 1) (.neg (.inv (.theta 4))))) (.inv (.theta 4))),
-      ⟨(152487/10000000000), (199997/200000)⟩⟩
+      (.mul (.mul (.mul (.inv (.add (.add (.lit (1/4)) (.mul (.mul (.mul (.lit (1/4)) (.inv (.add (.lit 1) (.neg (.inv (.theta 4)))))) (.theta 4)) (.theta 7))) (.mul (.mul (.mul (.lit (1/16)) (.inv (.mul (.add (.lit 1) (.neg (.inv (.theta 4)))) (.add (.lit 1) (.neg (.inv (.theta 4))))))) (.mul (.theta 4) (.theta 4))) (.mul (.theta 7) (.theta 7))))) (.add (.lit 1) (.neg (.inv (.theta 4))))) (.inv (.theta 4))) (.mul (.theta 1) (.theta 1))),
+      ⟨(38097/125000000000000000), (199997/1000)⟩⟩
   ]
 
 /-- Kernel evaluation of the exact interval checker on the certificate. -/

@@ -309,9 +309,11 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_softmax (op := (Ngpt.ops[9]'(by decide)).op) (ctx := (Ngpt.ops[9]'(by decide)).ctx)
         (p := none) rfl rfl hprobs
     | 10, _ =>
-      exact nodeHyp_attend (op := (Ngpt.ops[10]'(by decide)).op) (ctx := (Ngpt.ops[10]'(by decide)).ctx)
+      exact nodeHyp_attend hr (gs := [one]) (op := (Ngpt.ops[10]'(by decide)).op)
+        (ctx := (Ngpt.ops[10]'(by decide)).ctx)
         (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hattn
+        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
+        (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 11, _ =>
       exact nodeHyp_reshape (op := (Ngpt.ops[11]'(by decide)).op) (ctx := (Ngpt.ops[11]'(by decide)).ctx)
         (p := none) rfl hmerge

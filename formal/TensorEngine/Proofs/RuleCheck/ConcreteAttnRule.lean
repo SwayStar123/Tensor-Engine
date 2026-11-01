@@ -19,6 +19,12 @@ theorem pureLike_alignedGain (size : Exp) (how : String) : PureLike (alignedGain
   pl_tac
   all_goals exact this _ _ _
 
+theorem pureLike_valueChangeGains (size : Exp) (a : Assumptions) : PureLike (valueChangeGains size a) := by
+  unfold valueChangeGains
+  have := pureLike_sumGains
+  pl_tac
+  all_goals exact this _ _ _
+
 /-! ### per op kind: the claims on the real quantities -/
 
 /-- An RMS norm with a gain (scale σ, step μ): claims.RMS_NORM_OUTPUT (forward); its change per channel: the

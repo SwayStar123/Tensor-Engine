@@ -7,8 +7,8 @@ from pathlib import Path
 
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub,
-               Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
+               OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
+               StrIn, Sub, Sum, SumGains, Term, Under, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
@@ -127,6 +127,8 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.actingClaim Claims.{n.e.name} {_args(n.e, names)} {routed})"
     if isinstance(n, Do):
         return f"(.seq {expr(n.effect, names)} {expr(n.then, names)})"
+    if isinstance(n, (Under, OnTestedInput)):        # the Lean model states no assumptions
+        return expr(n.e, names)
     if isinstance(n, UpdateGains):
         return (f"(.updateGains {expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} "
                 f"{expr(n.positions, names)} {expr(n.rank, names)})")

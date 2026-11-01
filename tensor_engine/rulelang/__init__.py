@@ -261,6 +261,27 @@ class Do(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Under(Expr):
+    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
+    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
+    stated: tuple
+    e: Expr
+    over: Expr | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class OnTestedInput(Expr):
+    """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
+    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Lean reads ``e``."""
+    e: Expr
+    routed: Cond | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.e, UpdateGains):
+            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains")
+
+
+@dataclass(frozen=True, eq=False)
 class UpdateGains(Expr):        # rules.update_gains
     fan_in: Expr
     fan_out: Expr
@@ -404,6 +425,22 @@ def trained_common(size: Expr, init) -> Expr:
 def aligned_gain(size: Expr, how) -> Expr:
     """The one term of the gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
     return Term(SumGains(size, how), 0, 1)
+
+
+def value_change_gains(size: Expr) -> Expr:
+    """The gains of an averaged values' change over ``size`` positions (`rules.value_change_gains`): the more coherent
+    of the alignment's and the values' own (value_independence)."""
+    return Prune(Cat(SumGains(size, Str("activation_alignment")), SumGains(size, Str("value_independence"))))
+
+
+def averaged_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: Expr, size: Expr) -> Expr:
+    """The change of a normalised average sum_k w_k v_k over ``size`` positions (claims.MUL_DELTA): each weights' change
+    (its terms ``dweights``, summing to zero over the positions, so it reads the values' deviation) on the values and on
+    their change with the alignment gain, the weights on the values' change with `value_change_gains`."""
+    return Let("moved", dweights, Let("gain", aligned_gain(size, Str("activation_alignment")), Cat(
+        Sum(present("MUL_DELTA", da=Ref("moved"), b=values), Ref("gain")),
+        Sum(present("MUL_DELTA", a=weight, b=values, db=dvalues), value_change_gains(size)),
+        Sum(present("MUL_DELTA", da=Ref("moved"), db=dvalues), Ref("gain")))))
 
 
 # ----- rule sets ---------------------------------------------------------------------------------------------------

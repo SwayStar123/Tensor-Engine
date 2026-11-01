@@ -20,7 +20,8 @@ Theory (claims in `claims/routing.py`):
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
   B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
   selecting the member (claims.ROUTED_EFFECTIVE_POSITIONS); the scores' gradient is c <g, v_e - u> / S over the value
-  coordinates (CLT at init, aligned in training) on the selected members (claims.SPARSE_RMS over the N members).
+  coordinates (CLT at init, aligned in training: coefficient-gradient independence) on the selected members
+  (claims.SPARSE_RMS over the N members).
 
 `refresh_routed_support` marks the matrix parameters whose output gradient the route supports on its selected members
 (derived from the dims, the consumers and each primitive's `local_along`, never names) with the count k, which their
@@ -32,13 +33,13 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, no_rule
-from ..rulelang import (DX, G, K, X, Attr, Change, Flag, If, Input, Need, Str, Sub, Sum, SumGains, Term, Var, claim,
-                        present)
+from ..rulelang import (DX, G, K, X, Attr, Change, Flag, If, Input, Need, Str, Sub, Sum, SumGains, Term, Under, Var,
+                        claim, present)
 from ..sde import Exposure
 from .base import Primitive
 
@@ -47,13 +48,15 @@ SPREAD_ROUTING = Stated(
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients")
+    "the routed output and its gradients",
+    consequence=("route_normalizer",))
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
     "selection and the weights depend on the router's weights only), claims.ROUTE_FORWARD's hypothesis; members that "
-    "share weights, or outputs correlated with their scores (in training), add more coherently")
+    "share weights, or outputs correlated with their scores (in training), add more coherently",
+    consequence=("route_forward",))
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",
@@ -70,7 +73,8 @@ BALANCED_EXPOSURE = Stated(
     "are), so a member's parameter gradient sums over 1 + Binomial(P - 1, k / N) of them "
     "(claims.ROUTED_EFFECTIVE_POSITIONS); routers that specialise by sequence or domain correlate the selections and "
     "raise that count. Unbalanced routing gives members different exposures (each its own lr / eps requirement), not "
-    "modelled.")
+    "modelled.",
+    consequence=("routed_effective_positions",))
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
@@ -85,8 +89,9 @@ GAIN = Term(SumGains(TOP, Str("activation_alignment")), 0, 1)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
 SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
 PER_MEMBER = Sum(K, G, VALUES, SUMMED)
-D_SCORES = claim("SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=PER_MEMBER, normalizer=NORMALIZER),
-                                    PER_MEMBER), active=TOP, total=MEMBERS)
+D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
+    "SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=PER_MEMBER, normalizer=NORMALIZER), PER_MEMBER),
+    active=TOP, total=MEMBERS), Var("output_size"))
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 
@@ -109,6 +114,9 @@ class Route(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
+
+    def linear_inputs(self, op):
+        return (1,)  # the scores pick the members (top-k) and weight them: linear in the values only
 
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
@@ -446,12 +454,13 @@ MOE_EXPECTED: tuple = (
 )
 
 
-def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True):
+def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation -> top-k route over SwiGLU
     experts (`grouped`: gate and up broadcast, down batched), plus a shared expert (``shared_act``), into a residual add
     and an unembedding. Axes: width (d_model, expert hidden), experts (N grows, k fixed), granularity (N and k grow,
-    the expert hidden width shrinks: fine-grained experts at a fixed active parameter count)."""
-    g = Graph()
+    the expert hidden width shrinks: fine-grained experts at a fixed active parameter count); ``positions``: the graph's
+    P_eff."""
+    g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     # base sizes 1: the exact exposure constant k/N is for the unit reference point

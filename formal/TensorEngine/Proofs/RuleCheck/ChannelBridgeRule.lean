@@ -122,12 +122,14 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hn : Nonneg G ∧ Nonneg kk ∧ Nonneg q1.1 ∧ Nonneg q2.1 ∧ ∀ c, Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * ((G N * kk N) * (chq q1 c N * q2.1 N + q1.1 N * chq q2 c N +
         chq q1 c N * chq q2 c N))) : DeltaHyp A r op p ctx (q1 :: q2 :: rest) qz
-  | attend {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx ag : Exp} {q1 q2 : ChangeQ}
-      {rest : List ChangeQ} {qz : ChangeQ} {G : ℝ → ℝ} (hk : op.kind = "attend") (hkeys : op.keys = some kx)
-      (hag : alignedGain kx ctx.assumptions.activationAlignment = pure ag) (hG : Upper A r G ag)
-      (hn : Nonneg G ∧ Nonneg q1.1 ∧ Nonneg q2.1 ∧ ∀ c, Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
-      (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (G N * (chq q1 c N * q2.1 N + q1.1 N * chq q2 c N +
-        chq q1 c N * chq q2 c N))) : DeltaHyp A r op p ctx (q1 :: q2 :: rest) qz
+  | attend {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx ag u : Exp} {gs : List Exp} {q1 q2 : ChangeQ}
+      {rest : List ChangeQ} {qz : ChangeQ} {G G' : ℝ → ℝ} (hk : op.kind = "attend") (hkeys : op.keys = some kx)
+      (hag : alignedGain kx ctx.assumptions.activationAlignment = pure ag)
+      (hvg : valueChangeGains kx ctx.assumptions = pure gs) (hu : u ∈ gs) (hG : Upper A r G ag)
+      (hG' : Upper A r G' u)
+      (hn : Nonneg G ∧ Nonneg G' ∧ Nonneg q1.1 ∧ Nonneg q2.1 ∧ ∀ c, Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
+      (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (G N * (chq q1 c N * q2.1 N + chq q1 c N * chq q2 c N) +
+        G' N * (q1.1 N * chq q2 c N))) : DeltaHyp A r op p ctx (q1 :: q2 :: rest) qz
   | softmax {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx : Exp} {q1 : ChangeQ} {rest : List ChangeQ}
       {qz : ChangeQ} {n : ℝ → ℝ} (hk : op.kind = "softmax") (hkeys : op.keys = some kx)
       (hnk : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (hn : ∀ c, Nonneg (chq q1 c)) (K : ℝ)

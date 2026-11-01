@@ -28,13 +28,13 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rulelang
+from .. import provenance, rulelang, rules
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, const, least
 from ..rulelang import (DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime, Require, Str, Sum,
-                        Term, Var, aligned_gain, claim, common_part, present)
+                        Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from .base import Primitive
 
 SPREAD_POOLING = Stated(
@@ -42,7 +42,8 @@ SPREAD_POOLING = Stated(
     "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
     "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant")
+    "block size makes this an exponent; at a fixed r it is a constant",
+    consequence=("convex_mean_plus_noise",))
 
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
@@ -64,6 +65,9 @@ class Pool(Primitive):
     assumes = (SPREAD_POOLING,)
 
     builders = ("pool",)
+
+    def stated(self, op, assumptions=None):
+        return self.assumes + (() if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -109,12 +113,10 @@ class Pool(Primitive):
             claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
                   mean=Sum(X, common_part(SIZE, Str("value_independence"))))))),
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # weights' change and the values' change act over the block like attention's, coherently once aligned
+        # change of the average as attention's (`averaged_product_delta`)
         delta=Do(Require(Change(1), "logits' change of {kind} {name} must be O(1)"),
                  Do(Require(UPDATE, "positional bias's change of {kind} {name} must be O(1)"),
-                    Sum(present("MUL_DELTA", a=WEIGHT, b=X, db=DX,
-                                da=Cat(_moved(Change(1)), _moved(UPDATE))),
-                        aligned_gain(SIZE, Str("activation_alignment"))))),
+                    averaged_product_delta(WEIGHT, Cat(_moved(Change(1)), _moved(UPDATE)), X, DX, SIZE))),
         # dv_j = p_j g (each value entry feeds one output entry); dz_j = p_j (v_j - out) g, the softmax derivative of
         # the values times g
         backward=(Sum(G, WEIGHT), Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=Sum(G, X), size=SIZE), 0, 1)),
@@ -124,6 +126,9 @@ class Pool(Primitive):
 
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
+
+    def linear_inputs(self, op):
+        return (0,)  # softmax(logits)-weighted sums of the values
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)

@@ -134,11 +134,11 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
-    unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure is "
-                "streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so its "
-                "backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) only "
-                "with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in the "
-                "streams' deviation, passes fully (`hyper_residual`'s conformance case); the projection is also "
+    unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure "
+                "is streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so "
+                "its backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) "
+                "only with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in "
+                "the streams' deviation, passes fully (`hyper_residual`'s conformance case); the projection is also "
                 "invariant to row / column gauge shifts of its logits"),
     lean_identity="""
 (∀ (n : ℕ) (x w : Fin n → ℝ) (i : Fin n),
@@ -252,7 +252,8 @@ SINKHORN_EXECUTED = Claim(
   (N ^ (e + v)) ^ 2 = (N ^ ({c0_eps} * e + {c0_change} * v)) ^ 2 ∧
     (N ^ k)⁻¹ = N ^ ({c1_size} * k)
 """,
-    facts=frozenset({"eps_zero_column_sums_one"}),
+    facts={"eps_zero_column_sums_one": """
+∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1"""},
 )
 
 # ----- stream mixing ------------------------------------------------------------------------------------------------
@@ -371,8 +372,8 @@ _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, iters)); "
-             "no lower bound is proved")
+_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, "
+             "iters)); no lower bound is proved")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),

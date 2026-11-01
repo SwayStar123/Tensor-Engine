@@ -5,16 +5,16 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure
+from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag,
-                        If, Let, MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_,
-                        str_eq)
-from .base import POSITION, Primitive, base_std, passes, weight_std
+                        If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under, UpdateGains,
+                        Var, claim, present_, str_eq)
+from .base import POSITION, Primitive, passes, stored_std, weight_std
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -29,12 +29,16 @@ FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _US
 # (claims.ROUTED_EFFECTIVE_POSITIONS); the group without its support raises (`vocabulary._support_over_size`), so the
 # dense branch is a plain use
 DENSE_POSITIONS = Else(Attr("positions"), ONE_)
+ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
 POSITIONS = Else(Attr("action_positions"),
-                 If(And(present_(Var("support_over_size")), present_(Attr("support"))),
+                 If(ROUTED_MEMBER,
                     MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
                                 members=Var("support_over_size"))),
                     DENSE_POSITIONS))
 BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # declared P_eff of the transposed action
+# whether `POSITIONS` / `BACKWARD_POSITIONS` read a routed member's M (no declared P_eff in its place)
+READS_M = And(Absent(Attr("action_positions")), ROUTED_MEMBER)
+BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
 GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK)
 GROWN_ACTS = And(present_(GROWN), Or(TRAINING, Absent(SIGMA)))
 
@@ -42,11 +46,16 @@ GROWN_ACTS = And(present_(GROWN), Or(TRAINING, Absent(SIGMA)))
 def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) -> Expr:
     """The grown part's backward on a gradient g (RMS over all its coordinates) supported on ``active`` of ``blocks``
     blocks of ``block_fan_out`` coordinates: each block's grown rows act on its own gradient like an update with the
-    fans swapped, and the blocks add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM). For Muon's flat
-    structure too: the whole matrix's spectral bound needs g along its top singular directions, which spread over
-    every block, so a gradient on k of N blocks overlaps them by (k / N)^1/2 and the bound overcounts by (N / k)^1/2."""
-    return Sum(claim("SPARSE_ALIGNED_SUM", active=active, total=blocks, x=G), GROWN, K,
-               UpdateGains(block_fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK))
+    fans swapped (`PER_BLOCK_ACTION`, stated where N / k grows: for a flat update it is (N / k)^1/2 below the whole
+    matrix's spectral bound), and the blocks add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM)."""
+    return Under((PER_BLOCK_ACTION,), Sum(claim("SPARSE_ALIGNED_SUM", active=active, total=blocks, x=G), GROWN, K,
+                                          transposed_gains(block_fan_out, fan_in)), Sub(blocks, active))
+
+
+def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
+    """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment)."""
+    gains = OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK), BACKWARD_READS_M)
+    return Under((BACKWARD_ALIGNMENT,), gains, fan_out)
 
 
 BACKWARD = Cat(
@@ -58,7 +67,7 @@ BACKWARD = Cat(
        If(present_(ROUTED), routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
           If(str_eq(STRUCTURE, "aligned"),
              claim("LINEAR_BACKWARD_ALIGNED", grown=GROWN, fan_out=FAN_OUT, g=G, factor=K),
-             Sum(G, K, GROWN, UpdateGains(FAN_OUT, FAN_IN, STRUCTURE, BACKWARD_POSITIONS, RANK)))),
+             Sum(G, K, GROWN, transposed_gains(FAN_OUT, FAN_IN)))),
        NOTHING))
 
 FORWARD = If(Absent(SIGMA),
@@ -93,12 +102,6 @@ def executes_plain_linear(op) -> bool:
     return op.kind == Linear.kind and op.attrs.get("kernel") is None and "embedding" not in op.attrs
 
 
-ROUTED_SIGN_COHERENCE = Stated(
-    "routed sign coherence",
-    "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
-    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
-
 def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
     attrs = op.attrs.get("spatial")
@@ -131,13 +134,14 @@ class Linear(Primitive):
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
-        if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN:
-            update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
+        if assumptions is not None:
+            update = rules.tested_use_stated(rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op),
+                                             read_fans(op)[0], semantics.condition(READS_M, op))
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
-        return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
+        return self.assumes + forward + update
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -209,6 +213,9 @@ class Linear(Primitive):
     def homogeneous(self, op):
         return (0, "param")  # W x: degree one in x and in W
 
+    def linear_inputs(self, op):
+        return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
+
     def carried(self, op):
         return ()                           # a new coordinate space
 
@@ -244,7 +251,7 @@ class Linear(Primitive):
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             key = (p.name, transpose)
-            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else dict(x)
+            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else x
             sweep.hist = sweep.hist | {key}
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
@@ -346,8 +353,7 @@ class Linear(Primitive):
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
-        scale = ctx.init_scale(op)
-        stored = 0.0 if scale is None else base_std(op, ctx) * scale
+        stored = stored_std(op, ctx)
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the

@@ -351,6 +351,8 @@ def answer (fn : String) (f : Fields) : Except String String := do
       (← opt f "rank")))
   if fn == "propagation_gain" then
     return runRule ((fun e => [some e]) <$> propagationGain (← mono f "fi") (← mono f "fo") (← opt f "share"))
+  if fn == "value_change_gains" then
+    return runRule (some' (valueChangeGains (← mono f "size") a))
   if fn == "effective_count" then
     return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
   if fn == "init_gain" then

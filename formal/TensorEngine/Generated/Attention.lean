@@ -123,14 +123,15 @@ def contract_backward_keys_identity : Prop :=
         = factor ^ 2 * ((∑ k, dS q k * μ k c) ^ 2 + (∑ k, dS q k ^ 2) * s ^ 2) ∧
       (∑ k, dS q k * μ k c) ^ 2 ≤ (∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2
 
-/-- Exponent reading of `contract_backward_keys_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `contract_backward_keys_identity` (coefficients generated from the engine).
+    Conditional: a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps understated -/
 def contract_backward_keys_scaling : Prop :=
   ∀ (N t γ κ μ σ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
       = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
         + (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + ((1 : ℝ) / 2) * t + (1 : ℝ) * σ)) ^ 2
 
-/-- The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch autograd of `torch_ops.contract`; `contract_vjp`): db_kc = sum_q (dS_qk * factor) a_qc, a sum over the queries. For queries a_qc = mu_q + xi_q (column c; xi_q pairwise uncorrelated over q (the independent case: corollary `contract_backward_queries_independent`), mean zero, second moment s^2) and a fixed dS: E[db_kc^2] = factor^2 ((sum_q dS_qk mu_q)^2 + (sum_q dS_qk^2) s^2), with (sum_q dS_qk mu_q)^2 <= (sum_q dS_qk^2)(sum_q mu_q^2). Exponent reading as `contract_backward_keys`, with count = the number of queries attending to key k. Causal attention: key k is attended by the T - k queries q >= k (dS_qk = 0 for q < k), with weights ~ 1/(q+1) at init; for a typical key that is Theta(T) queries (the rule's count = T: right in exponent), but the sums differ by log factors and early keys get larger gradients (sum_{q>=k} 1/(q+1)^2 ~ 1/k - 1/T), which exponents do not see. The identity takes dS as fixed (deterministic): treating it as independent of the queries' noise is the gradient-independence approximation, not part of this identity. At init the reading assumes the output gradient at query q repeats with the query's content; with gradients independent across positions db adds incoherently (measured -0.45 vs -1/4 at beta = 1/2: over-estimate); repeating by token it matches (-0.235) (docs/findings.md, round-2 rule findings; not a test).
+/-- The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch autograd of `torch_ops.contract`; `contract_vjp`): db_kc = sum_q (dS_qk * factor) a_qc. For queries a_qc = mu_q + xi_q (xi_q pairwise uncorrelated over q, mean zero, second moment s^2; the independent case: corollary `contract_backward_queries_independent`) and a fixed dS: E[db_kc^2] = factor^2 ((sum_q dS_qk mu_q)^2 + (sum_q dS_qk^2) s^2), with (sum_q dS_qk mu_q)^2 <= (sum_q dS_qk^2)(sum_q mu_q^2). Exponent reading as `contract_backward_keys`, count = the queries attending to key k. Causal attention: key k has T - k queries with weights ~ 1/(q+1) at init, so the rule's count = T is right in exponent; the sums differ by log factors and early keys get larger gradients, which exponents do not see. dS is fixed: its independence of the queries' noise is the gradient-independence approximation, not part of this identity. At init the reading assumes the output gradient at query q repeats with the query's content; independent across positions db adds incoherently (measured -0.45 vs -1/4 at beta = 1/2: over-estimate), repeating by token it matches (-0.235) (docs/findings.md, round-2 rule findings; not a test).
     Used by: rules.backward (contract: gradient to the second input, a sum over the queries).
     Read by (generated): primitives.contract.Contract.rule_set.backward. -/
 def contract_backward_queries_identity : Prop :=
@@ -145,7 +146,8 @@ def contract_backward_queries_identity : Prop :=
         = factor ^ 2 * ((∑ q, dS q k * μ q c) ^ 2 + (∑ q, dS q k ^ 2) * s ^ 2) ∧
       (∑ q, dS q k * μ q c) ^ 2 ≤ (∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2
 
-/-- Exponent reading of `contract_backward_queries_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `contract_backward_queries_identity` (coefficients generated from the engine).
+    Conditional: a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps understated -/
 def contract_backward_queries_scaling : Prop :=
   ∀ (N t γ κ μ σ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)

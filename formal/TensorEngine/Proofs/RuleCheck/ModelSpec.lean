@@ -2,8 +2,7 @@
    rule model had (the model runs the generated rule sets only, `Rules/Model.lean`), each shown equal to what the
    generated rule computes where it is used. Not part of the model. Lean core only. -/
 import TensorEngine.Rules.Claims.MulDelta
-import TensorEngine.Rules.Gains
-import TensorEngine.Rules.Op
+import TensorEngine.Rules.Read
 
 namespace TensorEngine.Rules
 
@@ -41,6 +40,18 @@ def keep (terms : List (Option Exp)) : List Exp := terms.filterMap id
 def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
   let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
   return ts.map (·.add gain)
+
+/-- The change of a normalised average (`rulelang.averaged_product_delta`): the weights' changes `dws` on the values
+    and on their change with the alignment gain, the weights `w` on the values' change with `valueChangeGains`
+    (claims.MUL_DELTA). -/
+def averagedProductDelta (w : Exp) (dws : List (Option Exp)) (v : Exp) (dv : Option Exp) (size : Exp)
+    (a : Assumptions) : RuleM (List Exp) := do
+  let gain ← alignedGain size a.activationAlignment
+  let gains ← valueChangeGains size a
+  let moved ← dws.mapM fun dw => productDelta none dw (some v) none gain
+  let averaged ← MUL_DELTA.present [("a", some w), ("da", none), ("b", some v), ("db", dv)]
+  let second ← dws.mapM fun dw => productDelta none dw none dv gain
+  return moved.flatten ++ gains.flatMap (fun g => averaged.map (·.add g)) ++ second.flatten
 
 def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
 

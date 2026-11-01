@@ -9,12 +9,13 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
+from ..claims.core import gradient_of, read_under
 from ..errors import DerivationError
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub,
-               Sum, SumGains, Term, Unit, UpdateGains, Var)
+               OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
+               StrIn, Sub, Sum, SumGains, Term, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
@@ -85,7 +86,7 @@ def _claim_combinations(node: Claim, env) -> tuple:
     c = getattr(claims_package, node.name)
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
-        if len(terms) > 1 and any(c.coef(i, name) < 0 for i in range(len(c.terms))):
+        if len(terms) > 1 and any(coef < 0 for term in c.terms for arg, coef in term if arg == name):   # not a read
             raise ValueError(f"claim {node.name}: argument {name} has {len(terms)} terms and a negative coefficient")
     return c, _combinations(args)
 
@@ -357,10 +358,25 @@ def _eval_Do(node, env) -> list:
     return evaluate(node.then, env)
 
 
-def _eval_UpdateGains(node, env) -> list:
+def _eval_Under(node, env) -> list:
+    read_under(*node.stated, over=None if node.over is None else _one(evaluate(node.over, env), "summed count"))
+    return evaluate(node.e, env)
+
+
+def _update_gains_args(node, env) -> tuple:
     fan_in, fan_out = _one(evaluate(node.fan_in, env), "fan_in"), _one(evaluate(node.fan_out, env), "fan_out")
-    return rules.update_gains(fan_in, fan_out, _str(node.how, env), _one(evaluate(node.positions, env), "positions"),
-                              _opt(evaluate(node.rank, env), "rank"))
+    return fan_in, fan_out, _str(node.how, env), _one(evaluate(node.positions, env), "positions"), _opt(
+        evaluate(node.rank, env), "rank")
+
+
+def _eval_UpdateGains(node, env) -> list:
+    return rules.update_gains(*_update_gains_args(node, env))
+
+
+def _eval_OnTestedInput(node, env) -> list:
+    fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
+    read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
+    return rules.update_gains(fan_in, fan_out, how, positions, rank)
 
 
 def _eval_SumGains(node, env) -> list:
@@ -404,6 +420,8 @@ _EVALUATORS = {
     Emit: _eval_Emit,
     Acting: _eval_Acting,
     Do: _eval_Do,
+    Under: _eval_Under,
+    OnTestedInput: _eval_OnTestedInput,
     UpdateGains: _eval_UpdateGains,
     SumGains: _eval_SumGains,
     PropagationGain: _eval_PropagationGain,
@@ -421,9 +439,18 @@ def evaluate(node: Expr, env) -> list:
 
 # ----- the four rules (`Primitive.forward` / `delta` / `backward` / `param_activation`) ----------------------------
 
+def _op_env(op):
+    return _Env(None, "", op, [], [], None, None, None, lambda: None, lambda: None)
+
+
 def quantity(e: Expr, op):
     """The one term of an expression of the op alone (its sizes and attributes), outside any rule."""
-    return _one(evaluate(e, _Env(None, "", op, [], [], None, None, None, lambda: None, lambda: None)), "quantity")
+    return _one(evaluate(e, _op_env(op)), "quantity")
+
+
+def condition(c: Cond, op) -> bool:
+    """Whether a condition of the op alone holds, outside any rule."""
+    return holds(c, _op_env(op))
 
 
 class _Recorder:
@@ -500,9 +527,12 @@ def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
 
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
-    if isinstance(rs.backward, Each):
-        return [_max(evaluate(rs.backward.body, env)) for _ in _items(0, env)]
-    return [_max(evaluate(e, env)) for e in rs.backward]
+    each = isinstance(rs.backward, Each)
+    out = []
+    for i in _items(0, env) if each else range(len(rs.backward)):
+        with gradient_of(i):        # the readings of input i's gradient
+            out.append(_max(evaluate(rs.backward.body if each else rs.backward[i], env)))
+    return out
 
 
 def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):

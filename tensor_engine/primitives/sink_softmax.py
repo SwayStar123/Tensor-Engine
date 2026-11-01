@@ -19,8 +19,6 @@ do not cover.
 """
 from __future__ import annotations
 
-from functools import lru_cache
-
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION
 from ..exponents import ONE, Mono, mono_max
@@ -30,7 +28,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from .base import Primitive, finite_keys
-from .softmax import MASKS, readable, softmax_keys
+from .softmax import MASKS, readable, row_visibility, softmax_keys
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -143,11 +141,8 @@ class SinkSoftmax(Primitive):
         return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
 
     def predict(self, op, xs, ctx):
-        from .keymask import Visibility
-        restricted = ctx.notes.get(op.inputs[0])
-        base = restricted if isinstance(restricted, Visibility) else Visibility(op.attrs["mask"])
         # the sink logit at init: zero, or a draw of mean zero (a typical value)
-        ctx.notes[op.output] = (xs[0][0], base.with_sink(0.0))
+        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx).with_sink(0.0))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     def init(self, op, shape, scale, ctx):
@@ -226,16 +221,3 @@ def sink_softmax(scores, sink, causal: bool = False):
     slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
 
-
-@lru_cache(maxsize=None)
-def mean_visible_weight_energy(keys: int, score_rms: float, sink: float | None,
-                               samples: int = 20000) -> float:
-    """Expected squared energy of visible weights when a sink logit is in the denominator."""
-    import numpy as np
-    if keys == 0:
-        return 0.0
-    s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
-    top = s.max(axis=1, keepdims=True) if sink is None else np.maximum(s.max(axis=1, keepdims=True), sink)
-    e = np.exp(s - top)
-    total = e.sum(axis=1, keepdims=True) + (0.0 if sink is None else np.exp(sink - top))
-    return float(((e / total) ** 2).sum(axis=1).mean())

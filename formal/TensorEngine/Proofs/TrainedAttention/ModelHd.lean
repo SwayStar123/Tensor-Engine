@@ -23,6 +23,9 @@ theorem AttnHd.evaluate_eq :
     evaluateStreams true AttnHd.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (AttnHd.vals, [], true, 1) := by
   decide +kernel
 
+theorem AttnHd.evaluates : EvaluatesTo 1 AttnHd.ops AttnHd.vals :=
+  evaluatesTo_of_run (S := []) (k := 1) (by decide +kernel)
+
 /-- **The engine's derived scales are upper bounds for the head_dim-growing attention block** (Adam), given the
     per-op claims on the real quantities: as `attn_plain_adam_bounds`, with the score contraction over head_dim
     (width^1) with multiplier width^-1 and aligned gain width^1. -/
@@ -138,9 +141,11 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_softmax (op := (AttnHd.ops[6]'(by decide)).op) (ctx := (AttnHd.ops[6]'(by decide)).ctx)
         (p := none) rfl rfl hprobs
     | 7, _ =>
-      exact nodeHyp_attend (op := (AttnHd.ops[7]'(by decide)).op) (ctx := (AttnHd.ops[7]'(by decide)).ctx)
+      exact nodeHyp_attend hr (gs := [Attn.seq 1]) (op := (AttnHd.ops[7]'(by decide)).op)
+        (ctx := (AttnHd.ops[7]'(by decide)).ctx)
         (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hattn
+        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
+        (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 8, _ =>
       exact nodeHyp_reshape (op := (AttnHd.ops[8]'(by decide)).op) (ctx := (AttnHd.ops[8]'(by decide)).ctx)
         (p := none) rfl hmerge

@@ -4,15 +4,15 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
-                        Deviation, Do, Fail, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains, Var,
-                        aligned_gain, claim, common_part, present, present_, str_eq)
+                        Deviation, Do, Fail, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains, Under,
+                        Var, aligned_gain, claim, common_part, present, present_, str_eq)
 from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
@@ -23,9 +23,8 @@ FIXED_MIXING = Stated(
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
-    "the mixing's and write's gradients (sums of g x over the stream's features) and the branch's (sum_k c_k g_k "
-    "over the streams) are read with the output gradient independent of the vectors it multiplies at init and fully "
-    "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
+    "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
+    "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
@@ -67,8 +66,9 @@ GRADIENT_MEAN = common_part(FEATURES, Str("gradient_coherence"))
 
 
 def coefficient_gradient(operand, factor):
-    return MaxOf(claim("COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
-                       factor=factor))
+    return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
+        "COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
+        factor=factor)), FEATURES)
 
 
 class HyperResidual(Primitive):
@@ -79,7 +79,7 @@ class HyperResidual(Primitive):
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE)
+    assumes = (FIXED_MIXING,)
 
     rule_set = rulelang.RuleSet(
         "hyper_residual",
@@ -100,8 +100,9 @@ class HyperResidual(Primitive):
         backward=(MaxOf(claim("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=G)),
                   coefficient_gradient(STREAM, ONE_),
                   coefficient_gradient(BRANCH, K),
-                  MaxOf(If(TRAINING, claim("WEIGHTED_SUM_COHERENT", size=STREAMS, weight=WRITE, x=G, factor=K),
-                           claim("WEIGHTED_SUM_ORTHOGONAL", size=STREAMS, weight=WRITE, x=G, factor=K)))))
+                  Under((STREAM_GRADIENT_INDEPENDENCE,), MaxOf(
+                      If(TRAINING, claim("WEIGHTED_SUM_COHERENT", size=STREAMS, weight=WRITE, x=G, factor=K),
+                         claim("WEIGHTED_SUM_ORTHOGONAL", size=STREAMS, weight=WRITE, x=G, factor=K))), STREAMS)))
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
@@ -208,8 +209,7 @@ class HyperResidual(Primitive):
             return grads, cen
         c, dev = sym.centered[axis], sym.devs[0][axis]
         count = total_size(op.inputs[0].dims[1:])
-        common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
-                                         else Coherence.INDEPENDENT) / 2
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
         cen[0][axis] = grads[0]
         if axis in sym.axes[1]:
             cen[1][axis] = None if dev is None else mono_max(

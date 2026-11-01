@@ -19,9 +19,9 @@ instance pnDecEqEvaluation : DecidableEq (Option (List ChangeVal × Streams × B
     (@instDecidableEqProd _ _ pnDecEqStreams inferInstance))
 
 /-- What the evaluator computes for the alpha = 1 stack (tensors x, W_e, stream, ln, W_a, act, W_b, res, ln_f,
-    W_out): forward scale and change per channel (shared, local, prop, prop_grown). Every activation and change Theta(1)
-    but the stream's change through the init maps, depth^-1/2 (the blocks' independent sum); the readout width^-1/2 at
-    init. -/
+    W_out): forward scale and change per channel (shared, local, prop, prop_grown). Every activation and change has
+    exponent 0 (the evaluator's reading; the theorems bound it above only) but the stream's change through the init
+    maps, depth^-1/2 (the blocks' independent sum); the readout width^-1/2 at init. -/
 def vals : List ChangeVal :=
   [(one, none, none, none, none), (one, some one, none, none, none), (one, none, none, some (depth (-1/2)), some one),
    (one, none, none, some (depth (-1/2)), some one), (one, some one, none, some one, some one),

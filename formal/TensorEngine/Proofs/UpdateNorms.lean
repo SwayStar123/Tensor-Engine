@@ -210,6 +210,12 @@ theorem balanced_diagonal_identity_holds : balanced_diagonal_identity := by
   rw [h]
   exact (Matrix.rank_mul_le_left _ _).trans (Matrix.rank_mul_le_right _ _)
 
+theorem balanced_diagonal_step_rank_at_most_gradient_rank_holds :
+    balanced_diagonal_step_rank_at_most_gradient_rank := by
+  intro m n _ _ G keep k
+  obtain ⟨-, -, -, h⟩ := balanced_diagonal_identity_holds m n G keep k
+  exact h
+
 /-! ### balanced_rank_one_sign -/
 
 lemma un_rowN_vec {m n : ℕ} (x : Fin m → ℝ) (y : Fin n → ℝ) :
@@ -282,6 +288,14 @@ theorem balanced_rank_one_sign_identity_holds : balanced_rank_one_sign_identity 
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [← un_sign_mul_self (b j)]
     ring
+
+theorem balanced_rank_one_sign_rank_one_step_is_sign_outer_product_holds :
+    balanced_rank_one_sign_rank_one_step_is_sign_outer_product := by
+  intro m n a b _ _ keep k
+  obtain ⟨-, -, hkeep, -, -⟩ := balanced_rank_one_sign_identity_holds m n a b
+  obtain ⟨-, hiter, -, -, -⟩ := balanced_rank_one_sign_identity_holds m n (fun i => keep i * a i) b
+  rw [hkeep keep]
+  exact hiter k
 
 /-! ### qk_clip -/
 

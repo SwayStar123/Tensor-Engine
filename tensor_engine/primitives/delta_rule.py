@@ -27,12 +27,13 @@ import math
 
 from .. import provenance, rulelang
 from ..assumptions import Coherence, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
-from ..rulelang import (G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Flag, If, Item, Le, Let, Need, Not, Or,
-                        Ref, Regime, Require, Str, Sum, SumGains, Term, claim, present, present_, str_eq)
+from ..rulelang import (G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If, Item, Le, Let, Need, Not,
+                        Or, Ref, Regime, Require, Str, Sum, SumGains, Term, Under, claim, present, present_, str_eq)
 from .base import Primitive
 
 UNCORRELATED_SCORES = Stated(
@@ -49,7 +50,8 @@ EFFECTIVE_MEMORY = Stated(
     "a decay whose executed values are bounded away from 1, as certified for ``bounded_decay``, or an erasure with "
     "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps); a given scaling, not "
     "derived from the decay. The decay is read as Theta(1) (required O(1)); a decay -> 0 shortens the memory and makes "
-    "the rule an over-estimate")
+    "the rule an over-estimate",
+    consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",
@@ -60,9 +62,9 @@ FIRST_ORDER_CHANGE = Stated(
 
 GRADIENT_INDEPENDENCE = Stated(
     "scan gradient independence",
-    "at init the delta rule's output gradient is treated as independent of its state and scores (so the backward "
-    "sums over the value channels and the memory are CLT sums); in a real backward pass the gradient is computed from "
-    "a forward pass that used them")
+    "the delta rule's backward sums over the key and value channels and the memory are read with the output gradient "
+    "independent of its state and scores at init (CLT sums) and completely aligned with them in training; a real "
+    "backward pass computes the gradient from a forward pass that used them")
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -133,14 +135,31 @@ DELTA = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
                         NOTHING)))))
 
 
-def _paths(name: str, **args):
-    """A gradient's write path, and its erasure path when the op erases."""
-    return Let("paths", claim(name, **args),
-               Cat(Term(Ref("paths"), 0, 2), If(Flag("erase"), Term(Ref("paths"), 1, 2), NOTHING)))
-
-
 # the decay has no key channel (one per head): its size falls below the query's
 SCALAR_DECAY = Not(Le(Item("size", "q"), Item("size", "decay")))
+# the count of each sum a gradient claim's argument reads
+SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=If(SCALAR_DECAY, KEY_SIZE, ONE_))
+
+
+def _summed(name: str, paths: int) -> Expr:
+    """The count the first ``paths`` terms of gradient claim ``name`` sum over: a product of counts grows iff one of
+    them does."""
+    terms = getattr(claim_registry, name).terms[:paths]
+    read = [SUMMED[s] for s in SUMMED if any(arg == s and coef for term in terms for arg, coef in term)]
+    return Sum(*read) if read else ONE_
+
+
+def _gradient(name: str, **args) -> Under:
+    """A gradient's claim, read under the scan's gradient independence (CLT at init, aligned in training)."""
+    return Under((GRADIENT_INDEPENDENCE,), claim(name, **args), _summed(name, 1))
+
+
+def _paths(name: str, **args) -> Under:
+    """A gradient's write path, and its erasure path when the op erases."""
+    return Under((GRADIENT_INDEPENDENCE,), Let("paths", claim(name, **args),
+                                               Cat(Term(Ref("paths"), 0, 2),
+                                                   If(Flag("erase"), Term(Ref("paths"), 1, 2), NOTHING))),
+                 If(Flag("erase"), _summed(name, 2), _summed(name, 1)))
 
 
 _GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
@@ -149,9 +168,9 @@ GRADIENT = Let("key", _gain(KEY_SIZE, Str("gradient_coherence")),
                Let("value", _gain(VALUE_SIZE, Str("gradient_coherence")),
                    Let("memory", _memory_gain(Str("gradient_coherence")),
                        Case(Str("slot"), (
-                           (("q",), claim("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT)),
+                           (("q",), _gradient("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT)),
                            (("k",), _paths("DELTA_RULE_BACKWARD_KEY", **_GRADIENT)),
-                           (("v",), claim("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
+                           (("v",), _gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
                            (("beta",), _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
                            (("decay",), _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
                                                channel_sum=If(SCALAR_DECAY, Ref("key"), ONE_))))))))
@@ -189,7 +208,7 @@ class DeltaRule(Primitive):
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
         "second moments of the gradient")
-    assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, GRADIENT_INDEPENDENCE, INTEGRABLE_READ)
+    assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
     builders = ("delta_rule",)
 
