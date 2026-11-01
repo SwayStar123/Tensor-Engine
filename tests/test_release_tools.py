@@ -916,14 +916,9 @@ def _synthetic_small_run(root, engine_drift=0.0):
     )
 
 
-def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots, monkeypatch):
+def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
     _synthetic_small_run(tmp_path)
-    real_plot = analyze.plot_landscapes
-    plotted = []    # the PNGs are drawn once, by `collect` below; `main` is only checked to ask for them
-    monkeypatch.setattr(analyze, "plot_landscapes", lambda rows, output: plotted.append(output))
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
-    assert plotted == [tmp_path / "analysis" / "small"]
-    monkeypatch.setattr(analyze, "plot_landscapes", real_plot)
     output = collect.collect("2", tmp_path)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
     with (tmp_path / "analysis" / "small" / "optima.csv").open() as stream:
@@ -955,7 +950,6 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots, monkeyp
 
     drifting = tmp_path / "drifting"
     _synthetic_small_run(drifting, engine_drift=0.3)
-    monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)    # only the gate is read
     assert _gate_status("2", drifting, "2.1") == "FAIL"
 
 

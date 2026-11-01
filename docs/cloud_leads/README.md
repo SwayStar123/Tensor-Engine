@@ -84,7 +84,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - Opus for judgement calls and theory.
   - Name the model on every subagent call.
 - **You run in the cloud, not on the user's PC.** The local-machine limits in the lead's notes (no full suite, no
-  Lake builds) don't apply to you: run the full suite and the Lean builds yourself.
+  Lake builds) don't apply to you: run the tests and the Lean builds yourself.
 - **You are a lead: delegate, don't do the work yourself.** CLAUDE.md's "at most 3 local workers per lead" protects
   the user's PC and does not apply here.
   - First split the task into independent sub-items. Give each one its own subagent, with a self-contained prompt:
@@ -118,10 +118,12 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - run `python tools/lean_imports.py --write` after moving declarations.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Full Python suite** (`python -m pytest -n auto --dist loadfile`) once, at the final head, before opening the PR.
-  Paste the real summary line(s) into the PR. While iterating (and in subagents), run the fast tier
-  (`-m "not slow and not lean"`) and the touched test files instead. Rerun the full suite only if code changed after
-  that run.
+- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean"`) plus every touched or added test file in
+  full (slow tests included), at the final head; paste the real summary lines into the PR. The full suite
+  (`python -m pytest -n auto --dist loadfile`) runs once per integration train, at its final head; a task whose file
+  says to run it does too.
+  Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
+  `tests/test_community_model_corpus.py` by design.
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.

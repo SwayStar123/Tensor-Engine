@@ -282,7 +282,7 @@ def test_muon_batch_limit_numeric():
     zero."""
     T, B = T_B, B_B
     prog, fns = _prog_batch()
-    lay, mat, tr = fns["lay"], prog[0], prog[1]
+    lay = fns["lay"]
     c, L, z, m = _limit_m(prog, samples=40_000)
     S, nb = lay["S"], lay["nb"]
     # every use of W but the last: forward p < nb − 1, transposed p < S

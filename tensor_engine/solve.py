@@ -56,7 +56,7 @@ from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import itertools
-from functools import reduce
+from functools import cache, reduce
 from math import gcd
 
 import highspy
@@ -559,10 +559,11 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     one implies (each of the other's alternatives implies one of its own). `_unbounded_part` skips pairs `_implies`
     rejects."""
     parts = {id(x): _unbounded_part(x) for d in desiderata for x in d.alternatives}
+    implied = cache(_implies)        # desiderata share alternatives: the same pair is asked many times
 
     def implies(a: Affine, b: Affine) -> bool:
         pa, pb = parts[id(a)], parts[id(b)]
-        return (pa is None or pb is None or pa == pb) and _implies(a, b)
+        return (pa is None or pb is None or pa == pb) and implied(a, b)
 
     current = list(desiderata)
     steps = []
