@@ -1,27 +1,15 @@
 # Done
-- **Lint: dead slices by invariance (2026-10-31).** `liveness` carries, per tensor entry and invariance kind, the
-  entries a change of that kind must leave unchanged (the primitives' `invariance` at each single output kind, through
-  the ops' demand maps), so a parameter slice the loss is invariant to is dead with its slice: timm's fused `qkv.bias`
-  key third. Identity activations pass every change; feature-only slices pass position shifts.
-- **Lint: depth-vanishing blocks (2026-10-31).** `fading`: per stream update, the L blocks' writes summed at init and
-  per step by its primitive (`Primitive.depth_share`; residual: CLT at init, coherent bound per step), reported where
-  the larger vanishes from the trained stream on some ray. All three stream updates: `hyper_residual`
-  (claims.HYPER_DEPTH_BOUND at init; depth-tied, no init sum: unchecked only where its change sum alone vanishes, and
-  its unproved depth bound is stated), `depth_push` (its share carries no depth factor of its own; it fades only when
-  its entry is below the stack's scale), nGPT's residual (no init sum: unchecked as for tied `hyper_residual`). Writes
-  identical in every block add coherently (`roles.identical_writes`; findings 2026-10-31 "Writes identical in every
-  block add coherently").
-- **Lint: starved parameters (2026-10-31).** `lint` reports each group of trainable parameters whose data exposure
-  (`Rule.exposure`, e.g. routed experts' k/N) vanishes on a ray, with the stated assumptions it rests on; a constant
-  exposure below 1 is silent (an O(1) constant in the rules).
-- **Lint: gauge directions (2026-10-31).** `rescaling.gauges` from per-primitive rescaling rules (`Primitive.rescaling`,
-  each checked on the executed ops): positive rescalings the loss is invariant to, one log-factor per parameter, as a
-  basis of elementary directions with their scope (per layer, moving a stream); `sum_p v_p ||theta_p||^2 / eta_p`
-  drifts with discrete steps, so lint asks for weight decay or a fixed-radius manifold. Findings name no parameter
-  dead whole, and walk past additive parameters to the maps that scale a read.
-- **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (asserted by `tests/test_lint_demo.py`): HF
-  Llama, HF / timm ViT findings, every Llama direction exact on the real model at c = 2; MoE and SD3 rejected by the
-  frontend with exact reasons (README).
+- **Lint: dead slices by invariance (2026-10-31).** `liveness` carries the primitives' invariances per tensor entry, so a
+  parameter slice the loss is invariant to is dead with its slice (timm's fused `qkv.bias` key third).
+- **Lint: depth-vanishing blocks (2026-10-31).** `fading`: per stream update, `Primitive.depth_share` reads the update's own
+  forward and delta rules for the L blocks' summed writes (`residual`, `hyper_residual`, `depth_push`); identical writes add
+  coherently (`roles.identical_writes`).
+- **Lint: starved parameters (2026-10-31).** `lint` reports trainable groups whose data exposure (`Rule.exposure`) vanishes
+  on a ray, with the stated assumptions it rests on.
+- **Lint: gauge directions (2026-10-31).** `rescaling.gauges` from per-primitive `rescaling` rules (checked on the executed
+  ops): the loss's rescaling invariances as a basis with scopes; nothing restores them without weight decay or a manifold.
+- **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (asserted by `tests/test_lint_demo.py`): HF Llama
+  and HF / timm ViT findings, every Llama direction exact at c = 2; MoE and SD3 rejected by the frontend (README).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

@@ -191,6 +191,24 @@ class DepthShare:
     change_reading: str             # the bound the change sum is
 
 
+class _DepthReading:
+    """The context a stream update's rules are read in by `Primitive.depth_rules`: the blocks' own channel
+    (`Channel.SHARED`), the derivation's factor; the forward rule's requirements are collected, not checked."""
+
+    def __init__(self, op, derivation):
+        from ..rules import Channel
+        self.assumptions, self.channel, self.deviation_axis = derivation.assumptions, Channel.SHARED, None
+        self.fixed = None if not op.has_factor else (
+            op.factor if op.factor is not None else derivation.factors[op.output.name])
+        self.required: list = []
+
+    def factor(self, op):
+        return self.fixed
+
+    def require_le(self, expr, bound, why):
+        self.required.append(expr)
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -413,6 +431,17 @@ class Primitive:
         """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
         from ``derivation``'s scales."""
         raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
+
+    def depth_rules(self, op: Op, derivation, dxs: list) -> tuple[list, list]:
+        """What a stream update's own rules say of its blocks' writes, for `depth_share` (so its sums cannot drift from
+        them): the terms its forward rule requires within the stream's scale (the writes summed over depth, relative to
+        the stream) and the terms of its delta rule in the blocks' own channel (coherent over depth) for the changes
+        ``dxs`` of its inputs (None: none; leave the stream's and mixings' out to read the writes alone)."""
+        reading = _DepthReading(op, derivation)
+        p = None if op.param is None else derivation.params[op.param.name]
+        xs = [derivation.forward[t.name] for t in op.inputs]
+        self.forward(op, xs, p, reading)
+        return reading.required, self.delta(op, xs, dxs, p, reading)
 
     def keeps_entries(self, op: Op) -> bool:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to

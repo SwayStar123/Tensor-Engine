@@ -12,7 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import Coherence
-from tensor_engine.claims import HYPER_DEPTH_BOUND, RESIDUAL_DEPTH_BOUND
+from tensor_engine.claims import DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE
 from tensor_engine.linting import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
@@ -23,6 +23,7 @@ from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import aligned_gain
 from tensor_engine.solve import evaluate
+from tests.patching import patch_depth_coherence
 from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
                                  window_blocks_graph)
 
@@ -299,6 +300,25 @@ def test_depth_push_share_is_one_entrys_at_every_depth(branch_scale):
     assert share.each == derivation.forward["sum_mlp1"] and share.change == share.each_change == derivation.delta["sum_mlp1"]
 
 
+@pytest.mark.parametrize("how", ["aligned", "independent"])
+@pytest.mark.parametrize("graph, output, uniform", [
+    (deep_transformer(), "res_attn", False), (conformance_graph(), "res", False), (attnres_graph(), "push", True)],
+    ids=["residual", "hyper_residual", "depth_push"])
+def test_depth_share_follows_the_rules_depth_sums(monkeypatch, graph, output, uniform, how):
+    """`depth_share` reads the primitive's own forward and delta rules: reading the blocks' own channel with another
+    depth coherence moves the per-step sum with the delta rule's (a stream update's change is the per-block change
+    times the sum's gain; a push's also times the uniform weight 1/n), and the sum never exceeds the stream's change
+    the derivation reports."""
+    patch_depth_coherence(monkeypatch, shared=how)
+    derivation = derive_for(graph, ADAM)
+    op = graph.tensors[output].producer
+    share = of(op).depth_share(op, derivation)
+    depth = Mono.of(depth=1)
+    weight = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)[0] if uniform else Mono()
+    assert share.change - share.each_change == weight + aligned_gain(depth, how)
+    assert share.change.le(derivation.delta[output])
+
+
 @pytest.mark.parametrize("branch_scale", [ONE, None])
 def test_depth_push_blocks_kept_in_the_stack(branch_scale):
     """AttnRes as Kimi K3 (no multiplier) and with derived sublayer multipliers: the entries are Theta(1) of the
@@ -436,7 +456,8 @@ SDPA = "softmax 'scaled_dot_product_attention_probs'@0"
 def rounding_bounds(model, inputs: tuple) -> tuple[float, float]:
     """(dead, live) bounds on the change of float64 ``model``'s output (relative to its largest) under a perturbation,
     from E32, the float32 forward error of the same output against float64: one the output is invariant to moves it by
-    rounding only, below `cancelled` (E32); one it is not moves it above `MARGIN` E32, far above float32's rounding."""
+    rounding only, below `cancelled` (E32, a chosen `MARGIN` times the derived float64 scale); one it is not moves it
+    above `MARGIN` E32, 2^29 = u32/u64 above the dead bound."""
     single = copy.deepcopy(model).float()
     with torch.no_grad():
         exact = model(*inputs)

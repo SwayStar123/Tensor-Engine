@@ -182,18 +182,17 @@ class HyperResidual(Primitive):
         return rules._keep(*writes, *acted)
 
     def depth_share(self, op, derivation):
-        """The L writes ``scale * c b`` summed as the rules sum them. Per step the delta rule's writes term
-        (claims.MUL_DELTA) coherently, a bound given the per-block changes (claims.RESIDUAL_DEPTH_SUMS (2)); the
-        mixing's change transports the stream and writes nothing. At init the forward rule's depth bound
+        """The L writes ``scale * c b`` summed as the rules sum them (`Primitive.depth_rules`). Per step the delta rule's
+        writes term (claims.MUL_DELTA) coherently, a bound given the per-block changes (claims.RESIDUAL_DEPTH_SUMS (2));
+        the mixing's change transports the stream and writes nothing. At init the forward rule's depth bound
         (claims.HYPER_DEPTH_BOUND: orthogonal across blocks, stated `FIXED_MIXING`), which derives none for writes read
         as one vector (`Assumptions.depth_tied`)."""
         stream, _, write, branch = op.inputs
-        forward, delta, depth = derivation.forward, derivation.delta, op.attrs["depth"]
+        forward, delta = derivation.forward, derivation.delta
         factor = op.factor if op.factor is not None else derivation.factors[op.output.name]
-        moved = rules._product_delta(forward[write.name], delta[write.name], forward[branch.name], delta[branch.name],
-                                     factor)
-        each_change = mono_max(moved) if moved else None
-        change = None if each_change is None else each_change + rules.aligned_gain(depth, Coherence.ALIGNED)
+        required, changes = self.depth_rules(op, derivation, [None, None, delta[write.name], delta[branch.name]])
+        change = mono_max(changes) if changes else None
+        each_change = None if change is None else change - rules.blocks_gain(op, derivation.assumptions)
         each = factor + forward[write.name] + forward[branch.name]
         bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
         if rules.stream_depth_tied(op, derivation.assumptions):
@@ -201,8 +200,7 @@ class HyperResidual(Primitive):
                               "not derived: claims.HYPER_DEPTH_BOUND reads the writes orthogonal across blocks, which "
                               "writes read as one vector (`Assumptions.depth_tied`) are not, and no rule sums them "
                               "coherently", bound)
-        (gap,) = HYPER_DEPTH_BOUND.exponent(factor=factor, depth=depth, write=forward[write.name],
-                                            branch=forward[branch.name], stream=forward[stream.name])
+        (gap,) = required
         return DepthShare(stream, (write, branch), each, each_change, gap + forward[stream.name], change,
                           "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND", bound)
 

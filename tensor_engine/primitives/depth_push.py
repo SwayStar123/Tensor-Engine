@@ -13,7 +13,6 @@ later read of the stack, `solve._repeated_reads`, reaching this op through the s
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import Coherence
 from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
@@ -75,16 +74,18 @@ class DepthPush(Gather, Primitive):
         return rules._keep(dxs[0], *(rules._sum(dxs[1], gain, weight) for gain in gains))
 
     def depth_share(self, op, derivation):
-        """The n blocks' entries as the rules hold them. At init side by side, no sum: each entry is its own slot of
-        the stack, whose scale is its entries' (the forward rule); per step the delta rule's uniform mixture, each
-        entry's change 1/n of it (claims.DEPTHMIX_UNIFORM_WEIGHTS) summed coherently (claims.RESIDUAL_DEPTH_SUMS (2)).
-        Both are one entry's share whatever the depth: a push cannot fade with depth, only with its entry."""
+        """The n blocks' entries as the rules hold them (`Primitive.depth_rules`). At init side by side, no sum: each entry
+        is its own slot of the stack, whose scale is its entries' (what the forward rule requires within the stack's); per
+        step the delta rule's uniform mixture, each entry's change 1/n of it (claims.DEPTHMIX_UNIFORM_WEIGHTS) summed
+        coherently (claims.RESIDUAL_DEPTH_SUMS (2)). Both are one entry's share whatever the depth: a push cannot fade
+        with depth, only with its entry."""
         stack, entry = op.inputs
-        each, each_change = derivation.forward[entry.name], derivation.delta[entry.name]
-        depth = stack_start(stack).attrs["depth"]
-        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)
-        change = None if each_change is None else each_change + weight + rules.aligned_gain(depth, Coherence.ALIGNED)
-        return DepthShare(stack, (entry,), each, each_change, each, change,
+        forward = derivation.forward
+        each_change = derivation.delta[entry.name]
+        required, changes = self.depth_rules(op, derivation, [None, each_change])
+        (init,) = required
+        return DepthShare(stack, (entry,), forward[entry.name], each_change, init + forward[stack.name],
+                          mono_max(changes) if changes else None,
                           "no sum: each entry its own slot of the stack, the forward rule",
                           "the uniform mixture's change, each entry 1/n summed coherently, "
                           "claims.DEPTHMIX_UNIFORM_WEIGHTS and claims.RESIDUAL_DEPTH_SUMS (2)")

@@ -2751,7 +2751,7 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     tied = set(a.depth_tied or ())
     gains = {}
     for name, block in roles.blocks(graph).items():
-        residuals = {op.output.name for op in block.ops if primitives.of(op).stream_role == "update"}
+        residuals = {op.output.name for op in block.updates}
         start = block.stream.producer
         depth = primitives.of(start).stream_depth(start)
         how = Coherence.ALIGNED if residuals and residuals <= tied else Coherence.INDEPENDENT
@@ -2762,16 +2762,24 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
-    """What the derivation reads for a depth-tied stream without deriving it, stated (never silently)."""
+    """What the derivation reads for depth-tied streams and per-layer buffers without deriving it, stated (never
+    silently)."""
     from . import roles
+    stated = []
+    buffered = [n for n in roles.buffered_writes(graph) if n not in (a.depth_tied or ())]
+    if buffered:
+        stated.append(Stated("per-layer buffers differ", f"{', '.join(buffered)}: a per-layer fixed buffer "
+                             "(`GraphModel.fixed_buffer`) is taken to differ across blocks, as the graph does not hold its "
+                             "values, so the writes it feeds are read as a CLT sum (sqrt L); if its values coincide they add "
+                             "coherently (L) and this reading under-estimates them"))
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
-    if not names:
-        return ()
-    return (Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their inputs are taken "
-                   "as near-identical (the stream is dominated by what precedes the blocks' writes), so the branch outputs at "
-                   "init, the propagated and rotated changes and the tied weights' gradient contributions are read as "
-                   "coherent sums over depth (L, not sqrt L: claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical "
-                   "the inputs are is not derived"),)
+    if names:
+        stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
+                             "inputs are taken as near-identical (the stream is dominated by what precedes the blocks' "
+                             "writes), so the branch outputs at init, the propagated and rotated changes and the tied "
+                             "weights' gradient contributions are read as coherent sums over depth (L, not sqrt L: "
+                             "claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical the inputs are is not derived"))
+    return tuple(stated)
 
 
 def _copy_stated(a: Assumptions) -> tuple:

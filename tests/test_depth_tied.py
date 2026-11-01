@@ -201,8 +201,41 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
         w = g.offset(w, "c_shift", table="shift")
         if source == "buffer":
             w.producer.attrs.update(buffer="shift", buffer_axis=-1)
-    g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
+    h = g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
     assert roles.identical_writes(g) == (["res_c"] if source == "table" else [])
+    assert roles.buffered_writes(g) == (["res_c"] if source == "buffer" else [])
+    stated = [item.name for item in derive_for(g, ADAM).stated]
+    assert ("per-layer buffers differ" in stated) == (source == "buffer")
+
+
+def _two_streams(b_first: bool) -> Graph:
+    """Stream ``sb`` adds the normalised ``sb`` itself (its own evolving write ``res_b``); stream ``sa`` adds a projection
+    of ``res_b`` shared across depth, so ``res_b`` is an op of ``sa``'s block."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    inp, starts = g.dim("in"), {}
+    for name in (("b", "a") if b_first else ("a", "b")):
+        starts[name] = g.stream(g.linear(g.input(f"x_{name}", inp, encoding="dense"), d, f"W_{name}"), f"s{name}",
+                                depth=Mono.of(depth=1))
+    res_b = g.residual(starts["b"], g.norm(starts["b"], "ln_b"), "res_b", scale=Mono.of(depth=-1))
+    res_a = g.residual(starts["a"], g.linear(res_b, d, "W_x"), "res_a", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(res_a, "ln_f"), g.dim("out"), "W_out"))
+    g.tie_depth("W_x")
+    return g
+
+
+@pytest.mark.parametrize("b_first", [True, False])
+def test_another_streams_updates_evolve_with_depth_inside_a_block(b_first):
+    """``res_b`` is read by ``sa``'s block, but it is another stream's update, whose value changes with depth: it is
+    neither listed as ``sa``'s write nor a constant input to it (``res_a`` reads it through the tied ``W_x``: not
+    the same vector in every block). Neither write is derived as one vector."""
+    g = _two_streams(b_first)
+    assert "res_b" in {op.output.name for op in roles.blocks(g)["sa"].ops}
+    assert [op.output.name for op in roles.blocks(g)["sa"].updates] == ["res_a"]
+    assert roles.identical_writes(g) == []
+    assert roles.depth_tied_residuals(g) == []
+    assert derive_for(g, ADAM).assumptions.depth_tied == ()
 
 
 def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():

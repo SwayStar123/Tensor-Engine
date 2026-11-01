@@ -248,19 +248,23 @@ def _invariance(gauge) -> str:
 
 
 def _drift(gauge, optimizer, derivation) -> str:
-    """The per-step bound from the derivation's relative update mu - sigma; a step that is the gradient itself,
-    theta_p -= eta_p g_p, moves Q_v by exactly sum_p v_p eta_p ||g_p||^2 (its cross term vanishes)."""
+    """What holds of Q_v = sum_p v_p ||theta_p||^2 / eta_p: gradient flow (theta_p -= eta_p g_p, the `Identity`
+    transform) conserves it and a momentum-free gradient step moves it by exactly sum_p v_p eta_p ||g_p||^2 (its cross
+    term vanishes); any other update has no such identity, only the first-order bound from the relative update
+    mu - sigma. Nothing restores Q."""
     from .calculus import Identity
     results = [derivation.params[p] for p in gauge.params]
-    text = ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow, restored by nothing: it "
-            "drifts with the steps")
+    flow = all(isinstance(optimizer.transform_for(r.param, r.geometry), Identity) for r in results)
+    text = ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is " + (
+        "conserved by gradient flow, restored by nothing: it drifts with the steps" if flow else
+        "not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps"))
     ratios = [r.mu - r.sigma for r in results if r.sigma is not None]
     if ratios:
         step = mono_max(ratios)
         text += f", each moving it by O({step}) relative to the init scale"
-        if all(isinstance(optimizer.transform_for(r.param, r.geometry), Identity) for r in results):
-            text += (f" (O({step * 2}) without momentum: a gradient step moves it by sum_p v_p eta_p ||g_p||^2, its "
-                     "cross term vanishes)")
+        if flow:
+            text += (f" (O({step * 2}) without momentum, beta1 = 0: a gradient step moves it by exactly "
+                     "sum_p v_p eta_p ||g_p||^2, its cross term vanishes)")
     zero = [r.param.name for r in results if r.sigma is None]
     start = "starts" if len(zero) == 1 else "start"
     return text + (f"; {', '.join(zero)} {start} at zero: no init scale to measure it against" if zero else "")
