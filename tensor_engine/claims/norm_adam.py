@@ -258,7 +258,8 @@ NORM_MLP_ADAM_PIVOTS = Claim(
              "the uses of W are linearly independent in L² (with `norm_mlp_adam_tanh_logistic`, "
              "`norm_mlp_adam_sigmoid_logistic`)"),
     statement=("`NormAdamExec.AllPivots` holds for the consistent pair of `norm_mlp_adam_outer_consistent` under "
-               + _HYP + ", η ≠ 0, γ ≠ 0, act injective, act' never 0 and not constant, ℓ' ≠ 0 at the limit outputs "
+               "`AdamMlp.Reg c.adam` (act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε_Adam > 0) and "
+               "ε_norm > 0, η ≠ 0, γ ≠ 0, act injective, act' never 0 and not constant, ℓ' ≠ 0 at the limit outputs "
                "f*_t = `NormAdamExec.fLim`, t < T (implied by ℓ' never 0), "
                "0 ≤ β₁ < 1 (`NormAdamExec.allPivots_star`); any T and any η_G; act need not have a zero (e.g. "
                "sigmoid). Proof as `adam_transposed_pivots`: fI 0, bI 0 are first uses (x1_0 ≠ 0 somewhere "

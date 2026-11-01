@@ -100,6 +100,7 @@ lemma cvp_zero_of_toZeroAbove_sq {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} (
   rw [← sq_abs (X n Ws)]
   exact pow_le_pow_left₀ hε.le hw 2
 
+-- Re-proved inline, for any measure family `P`: X² need not converge in `P` (`Stab.bddInProb_of_tendsto` needs that), only X → c.
 lemma bdd_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (h : CvP P X c) :
     Stab.BddInProb (fun n Ws => X n Ws ^ 2) P := by
   intro δ hδ

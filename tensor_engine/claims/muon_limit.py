@@ -269,9 +269,6 @@ MUON_MLP_T_STEPS_PIVOTS = Claim(
 """,
 )
 
-_MUON_ENGINE_TIE = ("The limit can fail at ε0 = 0 at a degenerate limit gradient (this witness; ℓ' ≡ 0 converges); the "
-                    "shipped optimizer's ε0 = 0 step is checked in tests/test_claims_muon_limit.py")
-
 _EPS0_SETTING = ("Setting (the witness): one step (T = 1), no momentum (μ = 0), act = id, act' = 1, η = 0 so U and v are "
                  "frozen and only the hidden matrix moves, x0 = (1, 0), ε0 = 0, any ks and λ, network of "
                  "`muon_mlp_t_steps_executed`. With ℓ' = id (squared loss, target 0) f*_0 = 0, so the limit gradient "
@@ -307,7 +304,7 @@ _TAU0 = ("Programs.GenX.Muon.tauM 1 0 (Programs.GenX.Muon.muMomStar 1 0 ks (Prog
 MUON_EPS0_ONE_STEP = Claim(
     name="muon_eps0_one_step",
     used_by=("`muon_eps0_degenerate_no_limit`, `muon_eps0_degenerate_undetermined`: the exact executed output of one "
-             "Muon step at ε0 = 0. " + _MUON_ENGINE_TIE),
+             "Muon step at ε0 = 0."),
     statement=("Exact, every width n ≥ 1, every weight value (U, W, v), every ks, λ, ℓ'. Setting: μ = 0, act = id, "
                "act' = 1, η = 0 (U and v frozen), ε0 = 0, x0 = (1, 0), network of `muon_mlp_t_steps_executed` "
                "(`Programs.GenX.Muon.muRun`). The output after one executed Muon step is f_0 − λ s_ks sign(ℓ'(f_0)) "
@@ -332,7 +329,8 @@ MUON_EPS0_ONE_STEP = Claim(
 MUON_EPS0_DEGENERATE_NO_LIMIT = Claim(
     name="muon_eps0_degenerate_no_limit",
     used_by=("the hypothesis `0 < ε0 ∨ τ*_w > 0` of `muon_mlp_t_steps_limit` cannot be removed: the witness has "
-             "ε0 = 0, τ*_0 = 0 and no limit. " + _MUON_ENGINE_TIE),
+             "ε0 = 0, τ*_0 = 0 and no limit. The limit can fail at ε0 = 0 at a degenerate limit gradient (this witness; "
+             "ℓ' ≡ 0 converges); the shipped optimizer's ε0 = 0 step is checked in tests/test_claims_muon_limit.py"),
     statement=(_EPS0_SETTING + " Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`). For every ks and "
                "λ ≠ 0: (1) τ*_0 = 0. (2) At ε0 = 0 the executed output after one step has NO limit in probability. (3) At "
                "every ε0 > 0 it tends to 0. (2): by `muon_eps0_one_step` the output is f_0 − λ s_ks sign(f_0) √(VH) with "
@@ -354,8 +352,8 @@ MUON_EPS0_DEGENERATE_NO_LIMIT = Claim(
 MUON_TAU_ALTERNATIVE_NEEDED = Claim(
     name="muon_tau_alternative_needed",
     used_by=("`muon_mlp_t_steps_limit` fails without its hypothesis `0 < ε0 ∨ τ*_w > 0` (witness of "
-             "`muon_eps0_degenerate_no_limit`). " + _MUON_ENGINE_TIE),
-    statement=(_EPS0_SETTING + " The hypotheses of `muon_mlp_t_steps_limit` other than the alternative "
+             "`muon_eps0_degenerate_no_limit`)."),
+    statement=("The setting of `muon_eps0_degenerate_no_limit`. The hypotheses of `muon_mlp_t_steps_limit` other than the alternative "
                "(act, act', ℓ' Lipschitz, act' bounded, ε0 ≥ 0) do not imply its conclusion (3) (the executed output "
                "converges to its limit moment f*_1 at t ≤ T): the witness satisfies them, has τ*_0 = 0 and ε0 = 0, and "
                "conclusion (3) fails at t = 1."),
@@ -369,9 +367,8 @@ MUON_TAU_ALTERNATIVE_NEEDED = Claim(
 
 MUON_EPS0_DEGENERATE_UNDETERMINED = Claim(
     name="muon_eps0_degenerate_undetermined",
-    used_by=("at τ*_w = 0 the limit program need not determine the executed limit at ε0 = 0. "
-             + _MUON_ENGINE_TIE),
-    statement=(_EPS0_SETTING + " An existence statement (the losses ℓ'' = |·|, −|·| below are not standard losses; "
+    used_by=("at τ*_w = 0 the limit program need not determine the executed limit at ε0 = 0."),
+    statement=("The setting of `muon_eps0_degenerate_no_limit`. An existence statement (the losses ℓ'' = |·|, −|·| below are not standard losses; "
                "they are Lipschitz, vanish at 0 and have constant sign elsewhere). For every normalisation map nz "
                "(any function of τ, replacing τ ↦ 1/(√τ + ε0)) and every ℓ'' with ℓ''(0) = 0: (1) the limit row map "
                "(`thetaStarG`, at every stage up to tK 1) and every limit moment of the program with ℓ'' are those of the "

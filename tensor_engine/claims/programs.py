@@ -619,7 +619,7 @@ NETSOR_MOMENT_MASTER_STABLE = Claim(
                "ψ_b(m*; ·) is), and it has the same limit parameters (`Programs.GenX.thetaStar_frozen`: "
                "the original limit row map reads the moments from the limit parameters, which are m*). On the same "
                "matrices the original program's G-vars stay within o(1) of the frozen program's in mean square in "
-               "probability (`Programs.Stab.gvars_msClose'`, the operator-norm bound discharged), by induction over "
+               "probability (`Programs.Stab.gvars_msClose`, the operator-norm bound discharged), by induction over "
                "instructions with the moments: at instruction k the earlier G-vars are close, so the earlier "
                "moments converge (AvgStab) and the inputs are close (MsStab). Degree-1 test averages then transfer "
                "(`Programs.Stab.avg_limit_transfer`). Gaussian weights, square n x n matrices; no rate."),

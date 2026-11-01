@@ -17,7 +17,7 @@
 
    **`rows_close`**: if both programs' inputs are one row functional φ_k of the rows and events, and φ_k is close
    whenever the columns below k are (the inputs are stable along the frozen program), every column is close (by
-   `Stab.gvars_msClose'`, as `frozen_close`). -/
+   `Stab.gvars_msClose`, as `frozen_close`). -/
 import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.Programs.InProb.Outer
 import TensorEngine.Proofs.Programs.InProb.Scalar
@@ -25,7 +25,6 @@ import TensorEngine.Proofs.Programs.InProb.Trunc
 import TensorEngine.Proofs.Programs.NonSmooth.PB
 import TensorEngine.Proofs.Programs.NonSmooth.Tent
 import TensorEngine.Proofs.Programs.Outer.Basic
-import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory Finset
 
@@ -325,7 +324,7 @@ theorem rows_close {X X' : InMap} {K : ℕ} (φ : ℕ → RowFn)
   have hcol : ∀ s (hs : s < K), RowClose (gRows mat tr X K) Z (gRows mat tr X' K) Z' (fun u _ => u s) ↔
       MsToZero fun n Ws i => gvarsT mat tr X n K Ws i ⟨s, hs⟩ - gvarsT mat tr X' n K Ws i ⟨s, hs⟩ := fun s hs => by
     simp only [RowClose, Close, rowVal, gRows, eg, hs, ↓reduceDIte]
-  have h := gvars_msClose' mat tr X X' K fun k hk hprev => by
+  have h := gvars_msClose (opNormBound_holds M) mat tr X X' K fun k hk hprev => by
     refine close_of_eq ?_ ?_ (hφ k hk fun s hs => (hcol s (by omega)).2 (hprev ⟨s, by omega⟩ hs))
     · funext n Ws j
       exact hX Ws hk j

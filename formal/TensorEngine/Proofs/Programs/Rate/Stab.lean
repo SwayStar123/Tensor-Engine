@@ -1,8 +1,7 @@
 /- Stability of programs under mean-square input perturbations with bad events in a rate ideal I: the operator norm of
    every matrix is ≤ 8 off an event in I (`opNorm_I`, from the exponential tail `opNorm_bad_le`) and the induction over
    instructions (`gvars_msClose_I`, domination off such an event is `CvI.of_dom`), the I-version of
-   `Stab.gvars_msApprox` at θ = 0. The in-probability `Stab.gvars_msClose'` is the instance I = `ProbRate`
-   (`msToZero_iff_cvI`). -/
+   `Stab.gvars_msApprox` at θ = 0. -/
 import Mathlib.Analysis.SpecificLimits.Normed
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.Programs.Stability.Perturb
@@ -32,14 +31,6 @@ lemma opNorm_I (hI : RateIdeal I) {M : ℕ} (w : Fin M) :
   rw [le_div_iff₀ (by positivity)]
   have := hC ⟨n, rfl⟩
   linarith
-
-/-- `MsToZero` is `CvI ProbRate` of the mean squares, under any law. -/
-lemma msToZero_iff_cvI {M : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
-    {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} :
-    MsToZero V P ↔ CvI ProbRate P (fun n Ws => ms (V n Ws)) 0 := by
-  refine forall₂_congr fun ε hε => ?_
-  simp only [sub_zero, abs_of_nonneg (ms_nonneg _)]
-  rfl
 
 section Program
 

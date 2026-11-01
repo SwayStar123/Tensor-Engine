@@ -175,11 +175,15 @@ def batch_relu_trained_averages_one_step_identity : Prop :=
       (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
-/-- Freshness is satisfiable, with its premise met. (1) `cfg1 dl η T`: one input, any T, ℓ' Lipschitz and never 0, η ≠ 0: the program is the single-input one, so `GenX.relu_t_nonDegenerate` gives both conditions; T = 2, ℓ' ≡ 1: BwdFresh applies at s = 2. (2) `witCfg`: T = 1, B = 2 inputs e₀, e₀ + e₁. (3) `wit2Cfg`: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu, ℓ' ≡ 1 (a linear loss: the backward is independent of the outputs), η = 1, the first B ≥ 2, T ≥ 2 case witnessed: FwdFresh, BwdFresh with its premise met (s = 5 in the final evaluation block, S = {2, 3} the batch sub-steps of step 1), and the other hypotheses of `batch_relu_mlp_t_steps_fresh` (relu, ℓ' Lipschitz, nonzero inputs), so that theorem applies there. Not witnessed: other B ≥ 2 with T ≥ 2.
+/-- Freshness is satisfiable, with its premise met. (1) `cfg1 dl η T`: one input, any T, ℓ' Lipschitz and never 0, η ≠ 0: the program is the single-input one, so `GenX.relu_t_nonDegenerate` gives both conditions, and its other hypotheses of `batch_relu_mlp_t_steps_fresh` (relu, ℓ' Lipschitz, nonzero input) hold; T = 2, ℓ' ≡ 1: BwdFresh applies at s = 2. (2) `witCfg`: T = 1, B = 2 inputs e₀, e₀ + e₁. (3) `wit2Cfg`: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu, ℓ' ≡ 1 (a linear loss: the backward is independent of the outputs), η = 1, the first B ≥ 2, T ≥ 2 case witnessed: FwdFresh, BwdFresh with its premise met (s = 5 in the final evaluation block, S = {2, 3} the batch sub-steps of step 1), and the other hypotheses of `batch_relu_mlp_t_steps_fresh` (relu, ℓ' Lipschitz, nonzero inputs), so that theorem applies there. Not witnessed: other B ≥ 2 with T ≥ 2.
     Used by: non-vacuity of `batch_relu_kinks_ok` and the `_fresh` claims. -/
 def batch_relu_fresh_witness_identity : Prop :=
   (∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
-      (BatchLimit.cfg1 dl η T).FwdFresh ∧ (BatchLimit.cfg1 dl η T).BwdFresh) ∧
+      (BatchLimit.cfg1 dl η T).FwdFresh ∧ (BatchLimit.cfg1 dl η T).BwdFresh ∧
+      (BatchLimit.cfg1 dl η T).act = Ops.relu ∧ (BatchLimit.cfg1 dl η T).dact = Programs.GenX.NonSmooth.heav ∧
+      (∀ b, Programs.GenX.Lip ((BatchLimit.cfg1 dl η T).dl b)) ∧
+      (0 < (BatchLimit.cfg1 dl η T).T → ∀ b < (BatchLimit.cfg1 dl η T).P,
+        ∃ j : Fin (BatchLimit.cfg1 dl η T).d, (BatchLimit.cfg1 dl η T).X b j ≠ 0)) ∧
     (BatchLimit.cfg1 (fun _ => 1) 1 2).FwdFresh ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).BwdFresh ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).η ≠ 0 ∧
     (∃ (s : ℕ) (S : Finset ℕ), (BatchLimit.cfg1 (fun _ => 1) 1 2).P ≤ s ∧ s < (BatchLimit.cfg1 (fun _ => 1) 1 2).nb ∧
       (∀ q ∈ S, (BatchLimit.cfg1 (fun _ => 1) 1 2).cut s - (BatchLimit.cfg1 (fun _ => 1) 1 2).P ≤ q ∧ q < (BatchLimit.cfg1 (fun _ => 1) 1 2).cut s ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).ex q < (BatchLimit.cfg1 (fun _ => 1) 1 2).B) ∧

@@ -1298,7 +1298,7 @@ Lean itself, which is noncomputable over ℝ).
   G3 `transformer_adam_qk_step1_law` (a width limit at fixed ε₀: heuristically binds only for n ≳ (C/ε₀)², astronomical at the
   default ε₀). All at fixed L: no depth exponent is verified.
   - [ ] W_Q / W_K at t ≥ 2; a fixed lr; heads ∝ n; d_ff ≠ n; depth exponents
-    (task 45).
+    (task 45 covers only the pre-norm MLP stack).
 
 ## L4 — round 6 (cloud wave 1, PR #2, 2026-10-03): depth α on both sides, the attention witness, limits with fixed-dimension fluctuations
 Lean: only propext / Classical.choice / Quot.sound, no sorry, no native_decide; claims regenerated. T3's and T4's items are in the sections they

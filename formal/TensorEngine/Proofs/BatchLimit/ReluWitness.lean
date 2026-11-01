@@ -1059,6 +1059,12 @@ theorem cfg1_fresh (hl : Lip dl) (hdl : ∀ f, dl f ≠ 0) (hη : η ≠ 0) :
     rw [cholK_recast _ _ _ _ _ _ hM (cfg1_K dl η T) (cfg1_tMat dl η T), cfg1_tTr, cfg1_tPhi, cfg1_tPsi]
     exact relu_t_last_pivot hl hη hdl
 
+/-- The remaining hypotheses of `relu_limit_fresh` for `cfg1`: relu with its derivative, ℓ' Lipschitz, nonzero input. -/
+theorem cfg1_hyps (hl : Lip dl) : (cfg1 dl η T).act = Ops.relu ∧ (cfg1 dl η T).dact = heav ∧
+    (∀ b, Lip ((cfg1 dl η T).dl b)) ∧
+    (0 < (cfg1 dl η T).T → ∀ b < (cfg1 dl η T).P, ∃ j : Fin (cfg1 dl η T).d, (cfg1 dl η T).X b j ≠ 0) :=
+  ⟨rfl, rfl, fun _ => hl, fun _ _ _ => ⟨(0 : Fin 1), one_ne_zero⟩⟩
+
 end OneInput
 
 /-- **A T = 2 witness**: one input, two steps, ℓ' ≡ 1, η = 1. -/

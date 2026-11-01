@@ -58,6 +58,7 @@ Lipschitz chaining with uniform constants plus Chebyshev compounds at least ~1e5
 informative beyond toy programs. The init-chain bound (`mlp_init_rate`) is usable: n_min ≈ 30 at the first matrix's
 output to ~3e4 at the fourth (relu, F = 2, δ = 0.25), about 4–5× per layer after the first, and the executed failure
 rate at the reported width is below δ (`tests/test_min_width.py`). The engine reports widths only for init scales; training coefficients stay undetermined.
+
 ## 2026-10-31 — In the width limit at fixed ε₀, W_Q and W_K get no first Adam update; every other group does (small lr)
 
 At init the n-scaled backward of the pre-norm transformer is odd and the forward even under the readout flip R → −R
@@ -87,28 +88,27 @@ the theorem is true; status: open (todo item 4: `ZdotMom`, with (M1)+(M2) suffic
 
 ## 2026-10-31 — Adam's batch / duration exponents under Gaussian innovations; fixed-memory Muon's susceptibility changes sign
 
-Task 47; paper proofs in `docs/research/adam_sde_theorem.md`, Lean status in `docs/formalization.md`, numerics (shipped step,
-float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not inputs.
+Task 47; paper proofs in `docs/research/adam_sde_theorem.md`, Lean status in `docs/formalization.md`; numerics (shipped
+step, float64, 2·10⁵ paths) are within 2 SE of every exact formula. Evidence, not inputs.
 - **Exponents.** At a frozen parameter with iid Gaussian innovations, the weak force f/s = φ/√K, eps = e s co-scaled
   with the noise and β2(K) ≥ β_min > 0, the executed Adam step's horizon increment has, eventually in K, mean Θ(φ√K) and
   standard deviation Θ(√K) (Lean, `adam_sde_limit_classes`; Θ only, explicit for K ≥ φ²: at β_min = 0.999 the drift lower bound is positive
   from K ≈ 2.4·10⁴, the diffusion's from K ≈ 1.7·10⁵ at φ = 0.1 and 1.4·10⁷ at φ = 1, every K at φ = 0; numerics at
-  K = 2000 put the true constants within 16% of 1), so
-  the batch / duration exponents in all three memory classes equal `sde.schedule`'s: lr and coupled decay √(B/D),
-  decoupled decay B/D, ε ∝ B^-½ (the "if" direction: `adam_sde_scale_invariance`; strict dependence on e is paper-only).
-  No rule changes. Not derived: the β-clock exponents (the frozen model is indifferent to the clocks), the
-  moving-parameter limit, the sharp C5 / C6 regime, non-Gaussian innovations. `sde.schedule` cites the claims for every
-  memory class under the default Gaussian innovations, and calls a response derived only when the schedule is
-  determined. The stationary offset is exactly zero for independent sign-symmetric laws (`adam_sde_centring`); the
-  engine's ρ3 = E|z|³ certificate is only sufficient and, unless innovations are stated, stays unchecked although the
-  offset vanishes.
+  K = 2000 put the true constants within 16% of 1), so the batch / duration exponents in all three memory classes equal
+  `sde.schedule`'s: lr and coupled decay √(B/D), decoupled decay B/D, ε ∝ B^-½ (the "if" direction:
+  `adam_sde_scale_invariance`; strict dependence on e is paper-only). No rule changes. Not derived: the β-clock
+  exponents (the frozen model ignores the clocks), the moving-parameter limit, the sharp C5 / C6 regime, non-Gaussian
+  innovations. `sde.schedule` cites the claims for every memory class under default Gaussian innovations and calls a
+  response derived only when the schedule is determined. The stationary offset is exactly zero for independent
+  sign-symmetric laws (`adam_sde_centring`); the ρ3 = E|z|³ certificate is only sufficient and, unless innovations are
+  stated, stays unchecked although the offset vanishes.
 - **β regime.** Denominator concentration uniformly on a window of N steps holds iff (1−β2)·log N → 0 (paper; Lean has the
-  sufficient fourth-moment union bound, `adam_sde_denominator_window`). β1² < β2 is not needed for the response (a
-  proof artefact of the pathwise bound |m| ≤ Λ√V); it only keeps Λ_t bounded (`adam_sde_ema_lambda`, context).
+  sufficient fourth-moment union bound, `adam_sde_denominator_window`). β1² < β2 is not needed for the response (a proof
+  artefact of |m| ≤ Λ√V); it only keeps Λ_t bounded (`adam_sde_ema_lambda`).
 - **Bias correction.** Var M_K = K + (π²/6 + o(1))/(1−β1) for the shipped step, not K − O(1/(1−β1)) (that is the uncorrected
   filter). The slow class's diffusion constant is the bias-corrected v(κ) ≥ 1 (v(2) = 1.607), not the integrated-OU
-  value 0.381 at κ = 2. `adam_clock_rule.md`'s ninth follow-up note gives the latter for a stationary momentum; that is
-  not the shipped step (zero-initialised, bias-corrected), and the note now says so. Its exponents are unaffected.
+  value 0.381 at κ = 2. `adam_clock_rule.md`'s ninth follow-up note gives the latter for a stationary momentum, not the shipped
+  (zero-initialised, bias-corrected) step, and now says so; its exponents are unaffected.
 - **Muon.** The executed map's susceptibility J (λ_min of its symmetric part; also the real eigenvalue where one is
   forced) is positive for isotropic noise, any shape and ε ≥ 0 (paper: J = jI, σj ≥ (17/25)/√(mn+1) at ε = 0;
   Lean: tr J > 0, `post_filter_muon_susceptibility_trace`), and, near-isotropic, for ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n} =
@@ -178,6 +178,7 @@ Refines "Orthogonal init changes constants, not exponents" (2026-10-23): for squ
 pass with each matrix used once has the Gaussian limit, any pseudo-Lipschitz φ and test degree
 (`netsor_layered_haar`); used transposed after a forward use it can differ (ms of Wᵀ W 1/n: 1 under Haar, 2 under
 Gaussian; `haar_transposed_witness`). Training-time limits under orthogonal init stay tested, not proved.
+
 ## 2026-10-31 — Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised
 
 Task 45 (`docs/formalization.md` "task 45"). At α = 1 the upper-bound exponents need no coherence policy: T SGD steps
@@ -202,6 +203,7 @@ like L^-½ (O(c) per block), which keeps the sum O(1). On n = L rays the statist
 this. The missing lemma is that drift budget for T ≥ 1. Conjecture (no theorem or experiment): breaking it needs a
 Θ(1)-lr group reading block Jacobians without a factor c, tied weights, T growing with L, or an atom of Adam's leading
 gradient at 0 as ε → 0. Evidence is ReLU, one loss family, n ≤ 512.
+
 ## 2026-10-31 — The readout's coherent term can vanish for a monotone non-odd activation
 
 `derive_for(mlp(k, act, biases=False))` gives the readout init n^-1 for every activation: the readout's coherent term

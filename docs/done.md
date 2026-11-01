@@ -1,4 +1,5 @@
 # Done
+- **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Task 43: engine soundness (2026-11-01; findings too).** "derive() returns the maximal-update parametrization" is
   false pointwise; stated lexicographically over the executed network (`Soundness/Statement`), adversarially reviewed
   (three false drafts fixed: odd φ, `derivNull`, no raw probes). Proved at every depth (`stage1_all : Stage1`): the
@@ -8,6 +9,11 @@
   not transfer to shipped coordinates). Tied to
   `derive_for` (`test_claims_soundness.py`), which states `Coherence k` per readout (`readout coherence`): at every
   constant when the path keeps each term's sign, else generic constants with the reason (`test_readout_coherence.py`).
+- **Task 46: finite-width rates and the minimum width (2026-10-31/11-01; findings too).** Non-asymptotic NETSOR⊤+
+  master theorem (`netsor_master_rate`, exponent-only constants) with the T-step SGD MLP rate and witnesses; usable
+  constants by an executed-to-limit coupling: `used_once_init_rate`, `residual_init_window`,
+  `mlp_init_rate_homogeneous`, `first_layer_rate`, window lemmas. Engine: `min_width.min_widths` reports per parameter
+  × coefficient the least proved width (chains, residual MLPs at init) or `Undetermined` with its reason.
 - **Task 45: the joint width–depth ray (2026-10-31; findings too).** New area `DepthRay`: the engine's SGD depth
   exponents; α = 1 T-step SGD (ρ form, decay) and AdamW upper bounds on executed stacks, uniform in n and L (exponents
   only), with the depth-averaged operator-norm event; step-1 lower bounds given alignment; α = 1 init limit; α = ½
@@ -36,8 +42,7 @@
   exactly Yang's a.s. under the product coupling: general NETSOR⊤ with no new hypothesis, NETSOR⊤+ under summable
   zero-pivot events or, with no rank hypothesis, for `StableLipAt` nonlinearities; MLP training incl. `_free`,
   executed networks, blocks; witnesses that summable pivot events are strictly stronger than `RankStableG` and neither is necessary
-  (`rank_stability_witness`)
-  (`claims/programs_as.py`). The in-probability chain is now its `ProbRate` instance.
+  (`rank_stability_witness`, `claims/programs_as.py`). The in-probability chain is now its `ProbRate` instance.
 - **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
   standardised law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general NETSOR⊤
   with transposes for smooth φ (Lean: tanh; every moment finite) and Lipschitz φ incl. relu (sub-Gaussian), at every test
@@ -46,11 +51,12 @@
   sub-Gaussian operator norm (`claims/universality.py`, 16 claims). Haar-orthogonal square layered forward passes,
   any pseudo-Lipschitz φ and test degree, have the Gaussian limit; a witness shows the transposed one does not
   (`netsor_layered_haar`, `haar_transposed_witness`).
-- **Task 46: finite-width rates and the minimum width (2026-10-31/11-01; findings too).** Non-asymptotic NETSOR⊤+
-  master theorem (`netsor_master_rate`, exponent-only constants) with the T-step SGD MLP rate and witnesses; usable
-  constants by an executed-to-limit coupling: `used_once_init_rate`, `residual_init_window`,
-  `mlp_init_rate_homogeneous`, `first_layer_rate`, window lemmas. Engine: `min_width.min_widths` reports per parameter
-  × coefficient the least proved width (chains, residual MLPs at init) or `Undetermined` with its reason.
+- **Adam's batch / duration rule under Gaussian innovations (task 47, 2026-10-31).** At a frozen parameter, iid
+  Gaussian innovations, weak force and co-scaled eps, Adam's exponents in the fixed, hybrid and slow classes equal
+  `sde.schedule`'s (no rule change): Lean `adam_sde_limit_classes` (Θ only; explicit bounds, thresholds in `docs/formalization.md`) with 22
+  AdamSde claims, `sde.schedule` cites them for every memory class and calls a response derived only when the schedule
+  is determined. Muon: M1, the descent step and tr J > 0 for isotropic noise in Lean; the counterexample is a rigorous
+  interval enclosure (mpmath). Open lemmas: `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:
@@ -59,12 +65,6 @@
   when ℓ'(0) ≠ 0 (`adam_eps0_one_step_limit`). Act-generic batch Adam / NormAdam limits (no bounded act); relu on that
   seam, ℓ' ≠ 0 only at the limit outputs (`adam_relu_squared`): batch under disjoint supports
   (`adam_batch_relu_limit_disjoint`), NormAdam with a trained or gain-only gain (`norm_mlp_adam_relu_eps0_limit`).
-- **Adam's batch / duration rule under Gaussian innovations (task 47, 2026-10-31).** At a frozen parameter, iid
-  Gaussian innovations, weak force and co-scaled eps, Adam's exponents in the fixed, hybrid and slow classes equal
-  `sde.schedule`'s (no rule change): Lean `adam_sde_limit_classes` (Θ only; explicit bounds, thresholds in `docs/formalization.md`) with 22
-  AdamSde claims, `sde.schedule` cites them for every memory class and calls a response derived only when the schedule
-  is determined. Muon: M1, the descent step and tr J > 0 for isotropic noise in Lean; the counterexample is a rigorous
-  interval enclosure (mpmath). Open lemmas: `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter

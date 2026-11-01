@@ -155,7 +155,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0; ε_norm = 0 needs |act| ≥ m > 0 on a
      half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, loss with Lipschitz ℓ', row averages;
-     `attention_adam_limit`, `attention_adam_avg_limit`). Open: degree ≥ 2 tests (TailUI, below);
+     `attention_adam_limit`, `attention_adam_avg_limit`). Open: degree ≥ 2 tests of h2_t without pivots (TailUI, below);
    - Muon limits need no pivot or input condition either, given ε0 > 0 or τ*_w > 0 (at ε0 = 0 only under `*_pivots`;
      frozen route; act, act', ℓ' Lipschitz, act' bounded), batch and B = 1, trained averages included. ε0 = 0
      without τ*_w > 0 can fail: a single one-step witness (act = id, squared loss, target 0) has no limit (`muon_eps0_degenerate_no_limit`, network law
@@ -202,7 +202,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      real-analytic on each open half-line and → 0 at 0). T ≥ 2 additionally needs no atom of h2*_(t,b), where ξ_d enters
      through v_(t-1) = ξ_d − η Σ adS(…); no lemma identified;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
-- NETSOR⊤+ without rank stability (task 40, `claims/no_rank.py`): for jointly PL programs every degree ⇔ `MomBdd`
+   - NETSOR⊤+ without rank stability (task 40, `claims/no_rank.py`): for jointly PL programs every degree ⇔ `MomBdd`
      (G-vars and inputs), and `ZdotMom` ⇒ `MomBdd`; both proved under `RankStableOpp` (every program using each matrix
      in one orientation, every rank-stable one) and for one μP SGD step (`netsor_mlp_sgd_step_all_degrees`). Open: (a)
      the first missing lemma, conjectured, not shown necessary (Ż terms could cancel): JointPL φ ψ → `NoRank.ZdotMom mat
@@ -400,7 +400,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         gradient-based training HDEPTH remains a hypothesis. P0.7.4 propagation routing split; evidence and limitations:
         findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
         certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
-        training and the joint width-depth ray.
+        training (the joint ray: task 45's bullet below).
       - Joint width–depth ray (task 45, `docs/formalization.md` "task 45", findings 2026-10-31). Done: α = 1 upper
         bounds (exponents only) for T SGD steps and AdamW (power-law rays) on executed stacks, uniform in n and L;
         step-1 lower bounds given backward alignment; the α = ½ init limit and init backward bound; the
@@ -415,23 +415,27 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           exactly, so missing: the quadratic-form variance, a second-moment bound on tr(M_l)/n − 1, and a uniform-in-l
           tail (Hanson–Wright);
         - α = ½ for gradient histories beyond the linear one-step case (`prefix_linear_one_step_alpha_half`):
-          nonlinear blocks, several inputs, T ≥ 2, finite rates; the trained weighted-insertion lemma; α = ½ nGPT.
+          nonlinear blocks, several inputs, T ≥ 2, finite rates; the trained weighted-insertion lemma; α = ½ nGPT; the
+          init double limit n, L → ∞ (Euler-scheme ODE q' = c0² F(q)) for the single-matrix `Programs.PreNorm` recursion (not closed at finite n; the
+          two-matrix relu block is done, `two_matrix_joint_ray`).
       - Open from T1:
-        - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
-          a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
-          multi-step): initialisation-dependent losses give κ = Θ(L) after three SGD or Adam steps, so a theorem must
-          restrict to fixed-data terminal losses and prove a drift budget. See `hdepth_one_step.md`, ordinary-training section (unverified: a fixed-loss zero-init counterexample); its 2026-10-16 section (unverified): the α = ½ prefix bound for a nonzero-init MLP at one input and one SGD step, and a counterexample to per-role lower bounds. The engine continues to expose whole-channel
-          coherence as a stated policy rather than importing the external calculation as a derivation.
-        - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
-          learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
-          included) after one SGD or first-step Adam step, and after two SGD steps for tanh (fixed finite nonnegative
-          block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (loss −y, zero or matched ε, no learned gains or weight
-          decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
-          verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
-          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the
-          external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
-          sixth follow-ups), other losses under Adam, the joint ray
-          L ≍ n, and a Lean version.
+        - **HDEPTH for gradient histories beyond task 45's α = 1 T-step upper bounds and α = ½ linear one-step case**:
+          extend the external width-first result to multiple steps, or construct a diverging witness. External,
+          unverified (`docs/research/hdepth_one_step.md`): a depth-uniform, learning-rate-dependent bound for the
+          width-limit analogue of the full propagated channel (grown weights included) after one SGD or first-step Adam
+          step, and after two SGD steps for tanh (fixed finite nonnegative block-rate multipliers, positive embedding
+          rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack
+          (loss −y, zero or matched ε, no learned gains or weight decay); but initialisation-dependent losses give
+          κ = Θ(L) after three SGD or Adam steps, so a theorem must restrict to fixed-data terminal losses and prove a
+          drift budget. Also there (unverified): the ordinary-training section (a fixed-loss zero-init counterexample)
+          and its 2026-10-16 section (the α = ½ prefix bound for a nonzero-init MLP at one input and one SGD step, and a
+          counterexample to per-role lower bounds). The engine exposes whole-channel coherence as a stated policy rather
+          than importing the external calculation as a derivation. Open: verification, transfer to the finite-width
+          event-truncated statement (needs a depth-uniform Gram error with a loss-modulus term; a 1/n rate is false),
+          three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post
+          channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the external one-step boundary
+          rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and sixth follow-ups), other
+          losses under Adam, the joint ray L ≍ n beyond task 45's cases, and a Lean version.
         - the transformer stack: done at α = 1 for fixed heads under Adam (`prenorm_transformer_trained_alpha_one`, an
           upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
@@ -459,8 +463,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           channel, so the engine's per-channel table is not what is bounded);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
-        - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): done at init for the two-matrix relu
-          block (`two_matrix_joint_ray`); the single-matrix `Programs.PreNorm` recursion is not closed at finite n;
         - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
@@ -931,7 +933,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        normalised-residual RMS rescaling from supported input and primitive laws.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`; Adam's centred
        response under Gaussian innovations is proved in Lean for the fixed class and a frozen parameter (P0.11;
-       D3 / D4 paper-only). Open: the same for non-Gaussian laws and for Muon, Lion and sign; measure the skew statistic
+       D3 and C5-C6 paper-only). Open: the same for non-Gaussian laws and for Muon, Lion and sign; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
     10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1

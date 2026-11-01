@@ -408,7 +408,7 @@ BATCH_RELU_FRESH_WITNESS = Claim(
     used_by="non-vacuity of `batch_relu_kinks_ok` and the `_fresh` claims",
     statement=("Freshness is satisfiable, with its premise met. (1) `cfg1 dl η T`: one input, any T, ℓ' Lipschitz "
                "and never 0, η ≠ 0: the program is the single-input one, so `GenX.relu_t_nonDegenerate` gives both "
-               "conditions; T = 2, ℓ' ≡ 1: BwdFresh applies at s = 2. (2) `witCfg`: T = 1, B = 2 inputs e₀, e₀ + e₁. "
+               "conditions, and its other hypotheses of `batch_relu_mlp_t_steps_fresh` (relu, ℓ' Lipschitz, nonzero input) hold; T = 2, ℓ' ≡ 1: BwdFresh applies at s = 2. (2) `witCfg`: T = 1, B = 2 inputs e₀, e₀ + e₁. "
                "(3) `wit2Cfg`: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu, ℓ' ≡ 1 (a linear loss: the backward "
                "is independent of the outputs), η = 1, the first B ≥ 2, T ≥ 2 case witnessed: FwdFresh, BwdFresh with "
                "its premise met (s = 5 in the final evaluation block, S = {2, 3} the batch sub-steps of step 1), and the other "
@@ -417,7 +417,11 @@ BATCH_RELU_FRESH_WITNESS = Claim(
     terms=(),
     lean_identity=f"""
 (∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
-    (BatchLimit.cfg1 dl η T).FwdFresh ∧ (BatchLimit.cfg1 dl η T).BwdFresh) ∧
+    (BatchLimit.cfg1 dl η T).FwdFresh ∧ (BatchLimit.cfg1 dl η T).BwdFresh ∧
+    (BatchLimit.cfg1 dl η T).act = Ops.relu ∧ (BatchLimit.cfg1 dl η T).dact = {_NS}.heav ∧
+    (∀ b, Programs.GenX.Lip ((BatchLimit.cfg1 dl η T).dl b)) ∧
+    (0 < (BatchLimit.cfg1 dl η T).T → ∀ b < (BatchLimit.cfg1 dl η T).P,
+      ∃ j : Fin (BatchLimit.cfg1 dl η T).d, (BatchLimit.cfg1 dl η T).X b j ≠ 0)) ∧
   {_C2}.FwdFresh ∧ {_C2}.BwdFresh ∧ {_C2}.η ≠ 0 ∧
   (∃ (s : ℕ) (S : Finset ℕ), {_C2}.P ≤ s ∧ s < {_C2}.nb ∧
     (∀ q ∈ S, {_C2}.cut s - {_C2}.P ≤ q ∧ q < {_C2}.cut s ∧ {_C2}.ex q < {_C2}.B) ∧

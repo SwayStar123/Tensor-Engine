@@ -567,6 +567,7 @@ class Wrapper(Transform):
 
     @property
     def keeps_sign(self):
+        # a weight-relative scale vanishes with RMS(W), but a step from a zero init is undetermined (`_weight_scale`)
         return self.scalar_multiple and self.inner.keeps_sign
 
     def needs_attained_step(self, capture_kept=True):

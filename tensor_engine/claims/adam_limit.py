@@ -167,7 +167,7 @@ _PROOF = ("Proof: the executed program (`adam_mlp_t_steps_executed`) is compared
           "functional that is piecewise at the limit point, with NO pivot hypothesis "
           "(`NonSmooth.frozen_rows_lln_pw`, from `NonSmooth.lln_frozen_expr`), with the limit rows of the moment "
           "program (`GenX.thetaStar_frozen`). Both run on the same matrices; by induction over the instructions every "
-          "input difference is small in mean square (`Stab.gvars_msClose'`, operator norm of the Gaussian matrices "
+          "input difference is small in mean square (`Stab.gvars_msClose`, operator norm of the Gaussian matrices "
           "≤ 8, `GenX.rows_close`): row functions are Lipschitz compositions; act' of a close pre-activation is close "
           "(`NonSmooth.rowClose_expr`: through each unit step of e by the tent bound ms(heav X − heav X') ≤ "
           "avg tent_δ(X') + ms(X − X')/δ², small because the limit has no atom at the kink, `GenX.RowsLLN.rowClose_heav`); "
@@ -297,8 +297,7 @@ _EPS0_NET = """Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |
 ADAM_EPS0_SIGN_STEP = Claim(
     name="adam_eps0_sign_step",
     used_by=("`adam_eps0_degenerate_no_limit`: the exact one-step update at ε = 0 is the sign update, which follows the "
-             "sign of the output at init; the shipped optimizer's ε = 0 step is checked in "
-             "tests/test_claims_adam_limit.py"),
+             "sign of the output at init"),
     statement=(_EPS0_SETTING + " Exact, every width n and weights θ = (U, W, v): after one Adam step from zero "
                "moments the readout weight is v_i − η g_i/(|g_i| + ε/n), g_i = ℓ'(f_0) act(h2_0,i)/n = `netGradV` "
                "(bias correction cancels the moments' scale: `Training.adamUpd` of ((1−β₁) g, (1−β₂) g²) at t = 1); at "

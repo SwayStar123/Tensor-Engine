@@ -73,7 +73,10 @@ theorem batch_relu_trained_averages_one_step_identity_holds : batch_relu_trained
   exact BatchLimit.Cfg.relu_trained_avg_one_step hT hact hdact hl hX ht hb hφ
 
 theorem batch_relu_fresh_witness_identity_holds : batch_relu_fresh_witness_identity :=
-  ⟨fun dl η T hl hdl hη => BatchLimit.cfg1_fresh dl η T hl hdl hη, BatchLimit.cfg1_two_fresh.1,
+  ⟨fun dl η T hl hdl hη =>
+      ⟨(BatchLimit.cfg1_fresh dl η T hl hdl hη).1, (BatchLimit.cfg1_fresh dl η T hl hdl hη).2,
+        BatchLimit.cfg1_hyps dl η T hl⟩,
+    BatchLimit.cfg1_two_fresh.1,
     BatchLimit.cfg1_two_fresh.2, BatchLimit.cfg1_two_bwdFresh_nonvacuous.1,
     BatchLimit.cfg1_two_bwdFresh_nonvacuous.2, BatchLimit.witCfg_fresh.1,
     BatchLimit.witCfg_fresh.2, BatchLimit.witCfg_bwdFresh_nonvacuous.1, BatchLimit.witCfg_bwdFresh_nonvacuous.2,

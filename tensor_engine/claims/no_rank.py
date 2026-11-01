@@ -54,7 +54,7 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
                "Proof: the frozen program (moments replaced by m*, `Programs.GenX.phiFrozen`) is moment "
                "free, hence rank stable, and obeys the master theorem at every degree with the same limit row map "
                "(`Programs.GenX.thetaStar_frozen`); by induction over instructions the executed G-vars stay o(1) close "
-               "to the frozen ones in mean square (`Programs.Stab.gvars_msClose'`): a jointly pseudo-Lipschitz "
+               "to the frozen ones in mean square (`Programs.Stab.gvars_msClose`): a jointly pseudo-Lipschitz "
                "difference h(m; G'_i) - h(m*; G_i) is controlled on rows of norm <= R by |m - m*| and the row distance "
                "and on the other rows by the tails of both arrays, which MomBdd and the frozen master theorem make "
                "tight (`Programs.NoRank.msToZero_jointPL`, `cvp_avg_jointPL`); so the moments converge and the inputs "

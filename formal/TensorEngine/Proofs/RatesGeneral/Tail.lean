@@ -1,8 +1,8 @@
 /- The tail calculus of `CvR`: closure under the operations the row-average induction uses (add, sub, product, inverse,
    square root, transport), each with the constants `rAdd`, `rSum`, `rMul`, `rInv`, `rSqrt`, `rScale` of
    `Defs.lean`, and nonnegativity of those constants; `CvR` is `Rate.CvI` with the ideal `Rate.InvRate` (`CvR.cvI`). -/
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.RatesGeneral.Defs
-import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory
 
@@ -300,7 +300,7 @@ theorem CvR.cvI (h : CvR μ X c x) : CvI InvRate μ X c := fun ε hε =>
     congr 1
     field_simp⟩
 
-theorem CvR.cvP (h : CvR μ X c x) : CvI ProbRate μ X c := h.cvI.of_subset rateIdeal_invRate.null
+theorem CvR.cvP (h : CvR μ X c x) : Programs.CvP μ X c := h.cvI.of_subset rateIdeal_invRate.null
 
 end Ideal
 

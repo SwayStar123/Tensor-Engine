@@ -1,4 +1,4 @@
-/- Stability of programs (round 3): discharging the input hypothesis `hin` of `gvars_msClose'`.
+/- Stability of programs (round 3): discharging the input hypothesis `hin` of `gvars_msClose`.
 
    Array level (G, G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ, rows G_i; column differences → 0 in mean
    square in probability):
@@ -313,7 +313,7 @@ theorem hin_of_split (X X' : GenX.InMap) (K : ℕ)
 
 /-- Non-vacuity witness: X rowwise Lipschitz, x̃^k_i = φ_k(g^0_i, ..., g^(k-1)_i) with φ_k L_k-Lipschitz (sup
     norm), and X' = X along the second program up to an error → 0 in mean square in probability. Then `hin`
-    holds, so (`gvars_msClose'`) every G-var difference → 0. -/
+    holds, so (`gvars_msClose`) every G-var difference → 0. -/
 theorem hin_rowwise (X X' : GenX.InMap) (K : ℕ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (L : ℕ → ℝ)
     (hφ : ∀ k u v, |φ k u - φ k v| ≤ L k * ‖u - v‖)
     (hX : ∀ (n k : ℕ) (G : Fin n → Fin k → ℝ) (i : Fin n), X k G i = φ k (G i))
