@@ -43,7 +43,7 @@ every line as predicted).
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
 | #58 | 18 | remove the lr-free research | lead self-check |
 | #61 | 28 | library silent failures | train 5b |
-| #62 | 41 | TP universality (Haar) | lead self-check; train 6 |
+| #62 | 41 | TP universality (iid every degree, three classes; square Haar layered; rectangular open) | self-check done (head 2f04a8f9); train 6 |
 | #63 | 39 | TP almost-sure convergence (rank-free for `StableLipAt` nonlinearities; in-probability chain now a special case, −660 lines) | self-check done (head 89b955f); train 6 |
 | #64 | 44 | trained L-layer pre-norm transformer under Adam (every group but W_Q/W_K at step 1; QK later steps open: `AdamNet.lr_deriv`) | self-check done (head 9195104); train 6 |
 | #65 | 40 | TP moments without rank stability (six theorems; transposed case open) | lead self-check; train 6 |
