@@ -3,14 +3,13 @@
     python -m experiments.hf_pergroup run --model vit --data <cifar-10-batches-py> --base results/hf_transfer_matched
     python -m experiments.hf_pergroup analyze --base results/hf_transfer_matched
     python -m experiments.hf_pergroup run --followup --model vit --data <cifar-10-batches-py>
-    python -m experiments.hf_pergroup analyze --followup results/hf_pergroup_followup
+    python -m experiments.hf_pergroup analyze --followup
 
 Pre-registered in hf_pergroup_preregistration.md. `--base` is phase A's results (`experiments.hf_transfer`'s matched
-follow-up), `--out` phase B's: each graph-derived role's lr x 2^j, then every role at its own optimum. Everything the
-schedule decides is a pure function of the run files, so a run resumes and `analyze` recomputes every selection.
-`run` saves the role membership it used (`roles_<model>.json`), which `analyze` reads instead of tracing the model.
-`--followup` is the extended search for the roles phase B left undetermined: it reads phase B (`--phase-b`) and writes
-only its own `--out`.
+follow-up), `--out` those of the command: phase B (each graph-derived role's lr x 2^j, then every role at its own
+optimum) or, with `--followup`, the extended search for the roles phase B left undetermined, which reads phase B
+(`--phase-b`) and writes only its own `--out`. Everything the schedule decides is a pure function of the run files, so a
+run resumes and `analyze` recomputes every selection, from the role membership `run` saved (`roles_<model>.json`).
 """
 from __future__ import annotations
 
@@ -115,22 +114,19 @@ def combined_octaves(runs: h.Runs, roles: list[str], p: h.Protocol) -> dict[tupl
             **{(CARRIED, cond): fits[conds[0]] for cond in conds[1:]}}
 
 
-def check_combined(runs: h.Runs, name: str, cond: tuple, chosen: dict[str, float]) -> None:
-    """Refuse combined runs taken at other octaves than the role runs now select."""
-    for (_, seed), record in runs.get((name, *cond), {}).items():
-        if record["octaves"] != chosen:
-            raise ValueError(f"{name} run d{cond[0]} seed {seed} used octaves {record['octaves']}, "
-                             f"the role runs select {chosen}")
-
-
 def combined_points(runs: h.Runs, roles: list[str], p: h.Protocol) -> list[RolePoint]:
-    """Combined-point seeds that have not run, once the role schedules they use are complete."""
+    """Combined-point seeds that have not run, once the role schedules they use are complete; refuses combined runs
+    taken at other octaves than the role runs now select."""
     points = []
     for (name, cond), chosen in combined_octaves(runs, roles, p).items():
-        if chosen is not None:
-            check_combined(runs, name, cond, chosen)
-            points += [RolePoint(name, *cond, 0, seed, tuple(chosen.items())) for seed in h.SEEDS
-                       if (0, seed) not in runs.get((name, *cond), {})]
+        if chosen is None:
+            continue
+        for (_, seed), record in runs.get((name, *cond), {}).items():
+            if record["octaves"] != chosen:
+                raise ValueError(f"{name} run d{cond[0]} seed {seed} used octaves {record['octaves']}, "
+                                 f"the role runs select {chosen}")
+        points += [RolePoint(name, *cond, 0, seed, tuple(chosen.items())) for seed in h.SEEDS
+                   if (0, seed) not in runs.get((name, *cond), {})]
     return points
 
 
@@ -142,34 +138,31 @@ def missing_points(runs: h.Runs, roles: list[str], p: h.Protocol) -> list[RolePo
 
 # ---------------------------------------------------------------- phase A, roles, execution
 
-def check_protocol(directory, p: h.Protocol) -> None:
-    """Refuse a results directory of another protocol than the matched follow-up."""
-    saved = h.read_protocol(Path(directory))
-    if saved != p:
-        raise ValueError(f"{directory} holds a different protocol than the matched follow-up: {saved} != {p}")
-
-
-def base_index(base, model: str, p: h.Protocol) -> int:
-    """Phase A's proxy-optimal engine grid index; refuses a phase A of another protocol and an undetermined optimum."""
-    base = Path(base)
-    check_protocol(base, p)
-    fits = h.sweep_fits(h.load_runs(base, model), p, "W")
+def check_inputs(model: str, p: h.Protocol, now: dict, out: Path, base, phase_b=None) -> int:
+    """Refuse an `out` that is phase A's or B's directory, or a phase A (B) of another protocol or other provenance
+    (data, constants, library versions) than `now`. Returns phase A's proxy-optimal engine grid index, which must be
+    determined."""
+    for name, directory in (("phase A", base), ("phase B", phase_b)):
+        if directory is None:
+            continue
+        directory = Path(directory)
+        if out.resolve() == directory.resolve():
+            raise ValueError(f"--out is {name}'s directory {directory}")
+        if (protocol := h.read_protocol(directory)) != p:
+            raise ValueError(f"{directory} ({name}) holds a different protocol than this run: {protocol} != {p}")
+        path = directory / "provenance.json"
+        saved = json.loads(path.read_text()).get(model) if path.exists() else None
+        if saved is None:
+            raise ValueError(f"{path}: {name} has no {model} provenance; run {name} first")
+        if saved != now:
+            raise ValueError(f"{directory} ({name}) and this run ran on different {model} provenance (data paths "
+                             f"compare as strings): {saved} != {now}")
+    fits = h.sweep_fits(h.load_runs(Path(base), model), p, "W")
     k = h.transfer_indices(fits)["engine"]
     if k is None:
         raise ValueError(f"{base}: the engine's proxy optimum is undetermined ({fits['engine'][0].why}): "
                          f"finish phase A first")
     return k
-
-
-def check_same_data(reference, model: str, provenance: dict, name: str = "phase A") -> None:
-    """Refuse a run whose provenance (data, constants, library versions) differs from `name`'s, kept in `reference`."""
-    path = Path(reference) / "provenance.json"
-    saved = json.loads(path.read_text()).get(model) if path.exists() else None
-    if saved is None:
-        raise ValueError(f"{path}: {name} has no {model} provenance; run {name} first")
-    if saved != provenance:
-        raise ValueError(f"{reference} ({name}) and this run ran on different {model} provenance (data paths "
-                         f"compare as strings): {saved} != {provenance}")
 
 
 def role_members(model: str, p: h.Protocol) -> dict[str, list[str]]:
@@ -231,8 +224,7 @@ def execute_pergroup(pool, p: h.Protocol, model: str, base, out, source=None) ->
     """Run phase B on `pool` at phase A's (`base`) proxy-optimal lr: each width's role schedules (proxy width first),
     then the combined points; run files already in `out` are reused."""
     out = Path(out)
-    base_k = base_index(base, model, p)
-    check_same_data(base, model, h.provenance(model, source))
+    base_k = check_inputs(model, p, h.provenance(model, source), out, base)
     h._check_out(out, p, model, source)
     h.write_engine_report(out, model, p)
     members = role_members(model, p)
@@ -246,12 +238,6 @@ def execute_pergroup(pool, p: h.Protocol, model: str, base, out, source=None) ->
             if role_fit(runs, role, cond, p).best is None:
                 print(f"d{cond[0]} {role}: no finite val loss: the combined points put it at j 0", flush=True)
     h._drive(pool, runs, lambda: combined_points(runs, roles, p), job, f"{model} combined", execute)
-
-
-def run_pergroup(model: str, base, out, workers: int = 4, source=None) -> None:
-    """Phase B on a spawn pool of single-threaded workers, at the matched follow-up's protocol."""
-    with h._spawn_pool(workers) as pool:
-        execute_pergroup(pool, h.Protocol(**h.FOLLOWUP), model, base, out, source)
 
 
 # ---------------------------------------------------------------- read-out (pure rules)
@@ -322,6 +308,10 @@ def closes(x: dict | None, sp: dict | None) -> bool | None:
     return math.isfinite(x["mean"]) and x["mean"] - sp["mean"] <= max(x["range"], sp["range"])
 
 
+def _finite(*rows: dict | None) -> bool:
+    return all(r is not None and math.isfinite(r["mean"]) for r in rows)
+
+
 def fractions(e: dict | None, x: dict | None, sp: dict | None, present: bool | None) -> dict | None:
     """(E - X) / (E - tuned SP): of the means only when the gap is present, per seed where the denominator is > 0;
     None unless all three rows ran the same seeds with finite means (so every per-seed loss is finite)."""
@@ -390,10 +380,6 @@ def phase_a_summary(runs_a: h.Runs, p: h.Protocol, base_k: int, model: str) -> d
         out["reproduction"]["proxy_optimum"] = {"grid": lr, "ref": ref["proxy_log2_lr"],
                                                 "agrees": lr == ref["proxy_log2_lr"]}
     return out
-
-
-def _finite(*rows: dict | None) -> bool:
-    return all(r is not None and math.isfinite(r["mean"]) for r in rows)
 
 
 def gap_report(runs: h.Runs, runs_a: h.Runs, p: h.Protocol) -> list[dict]:
@@ -488,19 +474,24 @@ def analyze_model(runs: h.Runs, runs_a: h.Runs, p: h.Protocol, members: dict[str
             "gap": gap, "post_hoc": post_hoc(runs, runs_a, conds, list(members), base_k, gap)}
 
 
-def analyze(out, base=BASE) -> dict:
-    """Write summary.json for every model with phase B runs in `out` and return it."""
-    out, base = Path(out), Path(base)
+def summarize(out, base, phase_b, one) -> dict:
+    """`one(p, base_k, model)` for every model with runs in `out`, after the input checks; written to summary.json."""
+    out = Path(out)
     p = h.read_protocol(out)
-    summary = {}
-    for model in (m for m in h.MODELS if list((out / "runs").glob(f"{m}_*.json"))):
-        check_same_data(base, model, json.loads((out / "provenance.json").read_text())[model])
-        base_k = base_index(base, model, p)
-        summary[model] = analyze_model(load_runs(out, model, base_k), h.load_runs(base, model), p,
-                                       saved_members(out, model), base_k, model)
+    provenance = json.loads((out / "provenance.json").read_text())
+    summary = {m: one(p, check_inputs(m, p, provenance[m], out, base, phase_b), m) for m in h.MODELS
+               if list((out / "runs").glob(f"{m}_*.json"))}
     safe = h._json_safe(summary)
     (out / "summary.json").write_text(json.dumps(safe, indent=1))
     return safe
+
+
+def analyze(out, base=BASE) -> dict:
+    """Phase B's read-out for every model with runs in `out`."""
+    def one(p, base_k, model):
+        return analyze_model(load_runs(Path(out), model, base_k), h.load_runs(Path(base), model), p,
+                             saved_members(out, model), base_k, model)
+    return summarize(out, base, None, one)
 
 
 # ---------------------------------------------------------------- report
@@ -642,10 +633,11 @@ class Target(NamedTuple):
     floor: float                               # F: phase B's post-hoc max |val diff| there
     reading: str
     first: tuple = ()                          # j that run first, at every seed
+    frozen: bool = False                       # also run the role at multiplier 0
 
 
-TARGETS = (Target("vit", "write", 128, 0.0047, FROZEN_WRITE),
-           Target("vit", "write", 512, 0.0084, FROZEN_WRITE),
+TARGETS = (Target("vit", "write", 128, 0.0047, FROZEN_WRITE, frozen=True),
+           Target("vit", "write", 512, 0.0084, FROZEN_WRITE, frozen=True),
            Target("llama", "vector", 512, 0.0047, VECTOR_UP),
            Target("llama", "vector", 128, 0.0070, VECTOR_HIGH, first=(3, 4, 5, 6, 7)))
 
@@ -721,10 +713,11 @@ def frozen_delta(val: dict, frozen: dict) -> dict:
 
 
 def target_reading(t: Target, fit: h.Fit, val: dict, g: dict | None, delta: dict | None) -> str | None:
-    """The target's pre-registered reading; None where none applies."""
+    """The target's pre-registered reading; None where none applies. "no improvement at high multipliers" is not a
+    registered label: it is the negation of the registered rule's "improves at high multipliers"."""
     if t.reading == FROZEN_WRITE:
         if fit.why != "edge" or direction(fit, val) != "down" or not math.isfinite(delta["mean"]):
-            return None
+            return None                        # Δ with any ∞ is ∞, which is no reading, not "optimum below ..."
         if delta["mean"] > t.floor and all(d > 0 for d in delta["per_seed"]):
             return f"optimum below 2^{delta['min_j']}, above 0"
         if delta["mean"] < -t.floor and all(d < 0 for d in delta["per_seed"]):
@@ -740,21 +733,16 @@ def target_reading(t: Target, fit: h.Fit, val: dict, g: dict | None, delta: dict
     return None
 
 
-def frozen_targets(model: str) -> list[Target]:
-    return [t for t in TARGETS if t.model == model and t.reading == FROZEN_WRITE]
-
-
 def followup_points(runs_b: h.Runs, runs_f: h.Runs, p: h.Protocol, model: str) -> list[RolePoint]:
     """Points the follow-up still needs: each target's search, then the frozen runs."""
-    points = []
-    for t in TARGETS:
-        if t.model == model:
-            points += [RolePoint(t.role, *target_cond(t, p), j, s)
-                       for j, s in search_points(target_val(runs_b, runs_f, t, p), t)]
-    for t in frozen_targets(model):
-        cond = target_cond(t, p)
-        done = runs_f.get((FROZEN, *cond), {})
-        points += [RolePoint(FROZEN, *cond, 0, s, ((t.role, None),)) for s in h.SEEDS if (0, s) not in done]
+    targets = [t for t in TARGETS if t.model == model]
+    points = [RolePoint(t.role, *target_cond(t, p), j, s) for t in targets
+              for j, s in search_points(target_val(runs_b, runs_f, t, p), t)]
+    for t in targets:
+        if t.frozen:
+            cond = target_cond(t, p)
+            done = runs_f.get((FROZEN, *cond), {})
+            points += [RolePoint(FROZEN, *cond, 0, s, ((t.role, None),)) for s in h.SEEDS if (0, s) not in done]
     return points
 
 
@@ -771,25 +759,13 @@ def finished_phase_b(phase_b, model: str, base_k: int, p: h.Protocol) -> tuple[h
 def execute_followup(pool, p: h.Protocol, model: str, base, phase_b, out, source=None) -> None:
     """Run the follow-up's searches and frozen runs on `pool` into `out`, at phase A's base lr; phase B is only read."""
     out = Path(out)
-    if out.resolve() == Path(phase_b).resolve():
-        raise ValueError(f"the follow-up's --out is phase B's directory {phase_b}")
-    base_k = base_index(base, model, p)
-    now = h.provenance(model, source)
-    for name, directory in (("phase A", base), ("phase B", phase_b)):
-        check_same_data(directory, model, now, name)
-    check_protocol(phase_b, p)
+    base_k = check_inputs(model, p, h.provenance(model, source), out, base, phase_b)
     runs_b, _ = finished_phase_b(phase_b, model, base_k, p)
     check_members(phase_b, model, role_members(model, p))
     h._check_out(out, p, model, source)
     runs_f = load_runs(out, model, base_k)
     h._drive(pool, runs_f, lambda: followup_points(runs_b, runs_f, p, model), h._job(p, model, source, out),
              f"{model} follow-up", functools.partial(_execute, base_k))
-
-
-def run_followup(model: str, base, phase_b, out, workers: int = 4, source=None) -> None:
-    """The follow-up on a spawn pool of single-threaded workers, at the matched follow-up's protocol."""
-    with h._spawn_pool(workers) as pool:
-        execute_followup(pool, h.Protocol(**h.FOLLOWUP), model, base, phase_b, out, source)
 
 
 def target_summary(t: Target, val: dict, fit: h.Fit, frozen: dict | None) -> dict:
@@ -799,6 +775,12 @@ def target_summary(t: Target, val: dict, fit: h.Fit, frozen: dict | None) -> dic
             "searched": [{"j": j, "mean": v} for j, v in searched(val).items()], "gain": g, "frozen": delta,
             "fit": {**dataclasses.asdict(fit), "direction": direction(fit, val)},
             "reading": target_reading(t, fit, val, g, delta)}
+
+
+def commits(runs: h.Runs) -> str:
+    """The commits (short, +dirty) that produced these runs, from their records' `code`."""
+    return ", ".join(sorted({r["code"]["commit"][:9] + ("+dirty" if r["code"]["dirty"] else "")
+                             for rs in runs.values() for r in rs.values()}))
 
 
 def followup_model(runs_b: h.Runs, runs_f: h.Runs, p: h.Protocol, members: dict[str, list[str]], model: str) -> dict:
@@ -815,37 +797,28 @@ def followup_model(runs_b: h.Runs, runs_f: h.Runs, p: h.Protocol, members: dict[
         targets = [next(t for t in TARGETS if t.model == model and t.role == role and t.width == c[0]) for c in conds]
         vals = [target_val(runs_b, runs_f, t, p) for t in targets]
         fits = [extended_fit(v) for v in vals]
-        frozen = [h.losses(runs_f, FROZEN, target_cond(t, p)) if t.reading == FROZEN_WRITE else None
-                  for t in targets]
+        frozen = [h.losses(runs_f, FROZEN, target_cond(t, p)) if t.frozen else None for t in targets]
         parts = [target_summary(t, v, f, z) for t, v, f, z in zip(targets, vals, fits, frozen)]
         roles[role] = {"fits": [x["fit"] for x in parts], **shift_verdict(fits), "gains": [x["gain"] for x in parts],
                        "targets": parts}
         roles[role]["verdict"] = verdict_label(roles[role]["rule"], roles[role]["noisy"], fired)
     return {"complete": True, "widths": [c[0] for c in conds], "null_fired": fired, "roles": roles,
-            "members": {role: members[role] for role in roles}}
+            "members": {role: members[role] for role in roles},
+            "commits": {"phase_b": commits(runs_b), "followup": commits(runs_f)}}
 
 
 def analyze_followup(out, phase_b=DEFAULT_OUT, base=BASE) -> dict:
-    """Write summary.json in the follow-up directory `out` for every model with runs there and return it."""
-    out, phase_b, base = Path(out), Path(phase_b), Path(base)
-    p = h.read_protocol(out)
-    check_protocol(phase_b, p)
-    summary = {}
-    for model in (m for m in h.MODELS if list((out / "runs").glob(f"{m}_*.json"))):
-        saved = json.loads((out / "provenance.json").read_text())[model]
-        for name, directory in (("phase A", base), ("phase B", phase_b)):
-            check_same_data(directory, model, saved, name)
-        base_k = base_index(base, model, p)
+    """The follow-up's read-out for every model with runs in the follow-up directory `out`."""
+    def one(p, base_k, model):
         runs_b, members = finished_phase_b(phase_b, model, base_k, p)
-        summary[model] = followup_model(runs_b, load_runs(out, model, base_k), p, members, model)
-    safe = h._json_safe(summary)
-    (out / "summary.json").write_text(json.dumps(safe, indent=1))
-    return safe
+        return followup_model(runs_b, load_runs(Path(out), model, base_k), p, members, model)
+    return summarize(out, base, phase_b, one)
 
 
 def _followup_lines(model: str, s: dict) -> list[str]:
     floors = ", ".join(f"{t['role']} d{t['width']} {t['floor']}" for r in s["roles"].values() for t in r["targets"])
     lines = [f"\n### {model}: {FOLLOWUP_TITLE}", "",
+             f"Run records' code: phase B at {s['commits']['phase_b']}; follow-up at {s['commits']['followup']}", "",
              f"Extended search of the roles phase B left undetermined; null role fired in phase B: {s['null_fired']}. "
              f"Floor F (phase B's max |val diff|): {floors}", "", *_role_lines(s), "",
              "| role | width | best j | flat | reading |", "|---|---|---|---|---|"]
@@ -883,29 +856,33 @@ def main(argv=None) -> None:
     sub = ap.add_subparsers(dest="command", required=True)
     commands = {name: sub.add_parser(name) for name in ("run", "analyze")}
     for command in commands.values():
-        command.add_argument("--out", default=None, help=f"phase B results directory (default {DEFAULT_OUT}; with "
-                             f"`run --followup` the follow-up's, default {DEFAULT_FOLLOWUP_OUT})")
+        command.add_argument("--followup", action="store_true", help="the extended search for the undetermined roles")
+        command.add_argument("--out", default=None, help=f"results directory (default {DEFAULT_OUT}; with --followup "
+                             f"{DEFAULT_FOLLOWUP_OUT})")
         command.add_argument("--base", default=BASE, help="phase A results: the matched follow-up")
+        command.add_argument("--phase-b", default=None, help=f"with --followup: phase B's results, read only "
+                             f"(default {DEFAULT_OUT})")
     run = commands["run"]
     run.add_argument("--model", choices=h.MODELS, required=True)
     run.add_argument("--workers", type=int, default=4)
     run.add_argument("--data", default=None, help="TinyStories shard (llama) or CIFAR-10 batches folder (vit)")
-    run.add_argument("--followup", action="store_true", help="the extended search for the undetermined roles")
-    run.add_argument("--phase-b", default=DEFAULT_OUT, help="with --followup: phase B's results, read only")
-    commands["analyze"].add_argument("--followup", default=None,
-                                     help="print the read-out of this follow-up directory instead")
     args = ap.parse_args(argv)
-    if args.command == "run":
-        if args.model == "vit" and args.data is None:
-            ap.error("--data (the CIFAR-10 python batches folder) is required for vit")
-        if args.followup:
-            run_followup(args.model, args.base, args.phase_b, args.out or DEFAULT_FOLLOWUP_OUT, args.workers, args.data)
-        else:
-            run_pergroup(args.model, args.base, args.out or DEFAULT_OUT, args.workers, args.data)
-    elif args.followup:
-        print(format_followup(analyze_followup(args.followup, args.out or DEFAULT_OUT, args.base)))
+    if args.phase_b and not args.followup:
+        ap.error("--phase-b applies only with --followup")
+    if args.command == "run" and args.model == "vit" and args.data is None:
+        ap.error("--data (the CIFAR-10 python batches folder) is required for vit")
+    out, phase_b = args.out or (DEFAULT_FOLLOWUP_OUT if args.followup else DEFAULT_OUT), args.phase_b or DEFAULT_OUT
+    if args.command == "analyze" and args.followup:
+        print(format_followup(analyze_followup(out, phase_b, args.base)))
+    elif args.command == "analyze":
+        print(format_analysis(analyze(out, args.base)))
     else:
-        print(format_analysis(analyze(args.out or DEFAULT_OUT, args.base)))
+        with h._spawn_pool(args.workers) as pool:
+            p = h.Protocol(**h.FOLLOWUP)
+            if args.followup:
+                execute_followup(pool, p, args.model, args.base, phase_b, out, args.data)
+            else:
+                execute_pergroup(pool, p, args.model, args.base, out, args.data)
 
 
 if __name__ == "__main__":
