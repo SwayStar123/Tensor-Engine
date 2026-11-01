@@ -56,9 +56,10 @@ norm saturates, as the engine allows for merge), and the blocks' total change ca
 output passes on. Only the start's change counts (what flows in from upstream), never the blocks' own, which would
 license themselves; a start that does not change (nothing upstream trains) is read at its init scale, keeps the cap,
 and its vanishing read is reported degenerate. This is the engine's reading of a zero-init layer's output
-(`claims.LINEAR_ZERO_INIT_GROWN`) and of nondegenerate reads (`Derivation.trained`). `solve._start_change` adds it to
-the stream op's forward, in the linear program from the previous solve's scales where the start outgrows its init
-(else the exact init scale stays the divisor). The four-axis rules are now L_mid^-1 w_mid^-1 on every ray, merge /
+(`claims.LINEAR_ZERO_INIT_GROWN`) and of nondegenerate reads (`Derivation.trained`). Which streams are read so is a
+derived assumption, `Assumptions.grown_starts` (the starts that change by more than their init, from the derivation's
+own solution), so the linear program and the exact evaluation agree (`solve._start_change`); elsewhere the exact init
+scale stays the divisor. The four-axis rules are now L_mid^-1 w_mid^-1 on every ray, merge /
 split's inits the certified envelopes, nothing held; the four-axis derive takes 72 s, was 184 s.
 
 Open: only crossed-fan inits are solved on joint rays, and only on rays with no `init_independent_of` axis; any other
