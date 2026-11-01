@@ -124,6 +124,97 @@ theorem rms_window {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω �
   have := mse_to_width μ X hX r (Real.sqrt F) M n hr hs1 h
   simpa only [Real.sq_sqrt (show 0 ≤ F by linarith)] using this
 
+/-- m = min(r_lo/r_t, r_t/r_hi) > 0 satisfies m r_t ≤ x and m x ≤ r_t for every x ∈ [r_lo, r_hi]. -/
+lemma min_ratio_le {rlo rhi rt x : ℝ} (hlo : 0 < rlo) (h1 : rlo ≤ rt) (h2 : rt ≤ rhi) (hx1 : rlo ≤ x) (hx2 : x ≤ rhi) :
+    0 < min (rlo / rt) (rt / rhi) ∧ min (rlo / rt) (rt / rhi) * rt ≤ x ∧ min (rlo / rt) (rt / rhi) * x ≤ rt := by
+  have hrt : 0 < rt := hlo.trans_le h1
+  have hrhi : 0 < rhi := hrt.trans_le h2
+  have hx : 0 < x := hlo.trans_le hx1
+  refine ⟨lt_min (div_pos hlo hrt) (div_pos hrt hrhi), ?_, ?_⟩
+  · calc min (rlo / rt) (rt / rhi) * rt ≤ rlo / rt * rt := by gcongr; exact min_le_left _ _
+      _ = rlo := by field_simp
+      _ ≤ x := hx1
+  · calc min (rlo / rt) (rt / rhi) * x ≤ rt / rhi * x := by gcongr; exact min_le_right _ _
+      _ ≤ rt / rhi * rhi := by gcongr
+      _ = rt := by field_simp
+
+/-- The bound M / (n t²) only grows when t shrinks. -/
+lemma ofReal_div_sq_mono (M : ℝ) (n : ℕ) {a b : ℝ} (hb : 0 < b) (hab : b ≤ a) :
+    ENNReal.ofReal (M / (n * a ^ 2)) ≤ ENNReal.ofReal (M / (n * b ^ 2)) := by
+  rcases lt_or_ge M 0 with hM | hM
+  · rw [ENNReal.ofReal_of_nonpos (div_nonpos_of_nonpos_of_nonneg hM.le (by positivity)),
+      ENNReal.ofReal_of_nonpos (div_nonpos_of_nonpos_of_nonneg hM.le (by positivity))]
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simp
+  refine ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_left hM (by positivity) ?_)
+  gcongr
+
+/-- **Mean-square window around a reported value.** For the true limit x ∈ [r_lo, r_hi] of X and the reported
+    r_t ∈ [r_lo, r_hi], with F'² = F² min(r_lo/r_t, r_t/r_hi) > 1: E(X − x)² ≤ M/n gives
+    μ{X < r_t/F² ∨ X > F² r_t} ≤ M / (n (r_lo (1 − 1/F'²))²). -/
+theorem mse_window_interval {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ) (hX : AEMeasurable X μ)
+    (rlo rhi rt x F M : ℝ) (n : ℕ) (hlo : 0 < rlo) (h1 : rlo ≤ rt) (h2 : rt ≤ rhi) (hx1 : rlo ≤ x) (hx2 : x ≤ rhi)
+    (hF : 1 < F ^ 2 * min (rlo / rt) (rt / rhi))
+    (h : ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n)) :
+    μ {ω | X ω < rt / F ^ 2 ∨ F ^ 2 * rt < X ω}
+      ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F ^ 2 * min (rlo / rt) (rt / rhi)))) ^ 2)) := by
+  obtain ⟨hm, hm1, hm2⟩ := min_ratio_le hlo h1 h2 hx1 hx2
+  set m := min (rlo / rt) (rt / rhi)
+  have hx : 0 < x := hlo.trans_le hx1
+  have hF2 : 0 < F ^ 2 := by
+    by_contra hc
+    have : F ^ 2 * m ≤ 0 := mul_nonpos_of_nonpos_of_nonneg (not_lt.1 hc) hm.le
+    linarith
+  have hs : 1 < Real.sqrt (F ^ 2 * m) := by
+    rw [Real.lt_sqrt zero_le_one]
+    linarith
+  have hw := mse_to_width μ X hX x (Real.sqrt (F ^ 2 * m)) M n hx hs h
+  rw [Real.sq_sqrt (mul_pos hF2 hm).le] at hw
+  refine (measure_mono fun ω hω => ?_).trans (hw.trans ?_)
+  · rcases hω with hω | hω
+    · refine Or.inl (hω.trans_le ?_)
+      rw [div_le_div_iff₀ hF2 (mul_pos hF2 hm)]
+      nlinarith
+    · refine Or.inr (lt_of_le_of_lt ?_ hω)
+      nlinarith
+  · refine ofReal_div_sq_mono M n (mul_pos hlo (sub_pos.2 ?_)) ?_
+    · rw [div_lt_one (by linarith)]
+      exact hF
+    · gcongr
+      rw [sub_nonneg, div_le_one (by linarith)]
+      exact hF.le
+
+/-- **RMS window around a reported value.** The same on the RMS scale (ratio F): for x ∈ [r_lo, r_hi], r_t ∈
+    [r_lo, r_hi] and F' = F min(r_lo/r_t, r_t/r_hi) > 1, E(X − x)² ≤ M/n gives
+    μ{X < r_t/F ∨ X > F r_t} ≤ M / (n (r_lo (1 − 1/F'))²). -/
+theorem rms_window_interval {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ) (hX : AEMeasurable X μ)
+    (rlo rhi rt x F M : ℝ) (n : ℕ) (hlo : 0 < rlo) (h1 : rlo ≤ rt) (h2 : rt ≤ rhi) (hx1 : rlo ≤ x) (hx2 : x ≤ rhi)
+    (hF : 1 < F * min (rlo / rt) (rt / rhi))
+    (h : ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n)) :
+    μ {ω | X ω < rt / F ∨ F * rt < X ω}
+      ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F * min (rlo / rt) (rt / rhi)))) ^ 2)) := by
+  obtain ⟨hm, hm1, hm2⟩ := min_ratio_le hlo h1 h2 hx1 hx2
+  set m := min (rlo / rt) (rt / rhi)
+  have hx : 0 < x := hlo.trans_le hx1
+  have hF0 : 0 < F := by
+    by_contra hc
+    have : F * m ≤ 0 := mul_nonpos_of_nonpos_of_nonneg (not_lt.1 hc) hm.le
+    linarith
+  have hw := rms_window μ X hX x (F * m) M n hx hF h
+  refine (measure_mono fun ω hω => ?_).trans (hw.trans ?_)
+  · rcases hω with hω | hω
+    · refine Or.inl (hω.trans_le ?_)
+      rw [div_le_div_iff₀ hF0 (mul_pos hF0 hm)]
+      nlinarith
+    · refine Or.inr (lt_of_le_of_lt ?_ hω)
+      nlinarith
+  · refine ofReal_div_sq_mono M n (mul_pos hlo (sub_pos.2 ?_)) ?_
+    · rw [div_lt_one (by linarith)]
+      exact hF
+    · gcongr
+      rw [sub_nonneg, div_le_one (by linarith)]
+      exact hF.le
+
 /-- Reverse triangle inequality for the weighted ℓ² norm: (√Σ w X² − √Σ w r²)² ≤ Σ w (X − r)². -/
 lemma sq_sqrt_sub_le {ι : Type*} (s : Finset ι) (X r w : ι → ℝ) (hw : ∀ a ∈ s, 0 ≤ w a) :
     (Real.sqrt (∑ a ∈ s, w a * X a ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2
