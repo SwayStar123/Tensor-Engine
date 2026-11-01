@@ -18,7 +18,7 @@ from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Un
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -51,6 +51,22 @@ def _expression(value: Mono | Envelope) -> dict:
         return {"kind": "min", "terms": [_mono_data(term) for term in value.groups[0]]}
     return {"kind": "max", "terms": [_mono_data(g[0]) if len(g) == 1 else
                                      {"kind": "min", "terms": [_mono_data(term) for term in g]} for g in value.groups]}
+
+
+def _stated(item: Stated) -> dict:
+    return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
+            "special_cases": list(item.special_cases)}
+
+
+def _load_stated(item, where: str) -> Stated:
+    """The one place a `Stated` is built with a computed name: a serialised assumption (`_stated`)."""
+    if (not isinstance(item, Mapping) or not isinstance(item.get("name"), str)
+            or not isinstance(item.get("statement"), str)
+            or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
+                   for key in ("consequence", "special_cases"))):
+        raise ValueError(f"{where}: each stated premise must contain string name and statement and the claim-name "
+                         "lists consequence and special_cases")
+    return Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]))
 
 
 def _rational(value, field: str) -> Fraction:
@@ -295,7 +311,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                          "constant": {"numerator": rule.exposure.constant.numerator,
                                       "denominator": rule.exposure.constant.denominator}},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
-            "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
+            "rests_on": [_stated(item) for item in rule.assumes],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
                 "offset_certificate_status": (None if rule.offset_certificate_status is None else
@@ -310,7 +326,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         }
     stated = tuple(dict.fromkeys((*derivation.stated,
                                  *(item for rule in rules.values() for item in rule.assumes))))
-    rests_on = [{"name": item.name, "statement": item.statement} for item in stated]
+    rests_on = [_stated(item) for item in stated]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
@@ -325,10 +341,10 @@ def _capture(c: Capture) -> dict:
     def obligation(o: Obligation | None):
         return None if o is None else {
             "outcome": o.outcome.value, "reason": o.reason,
-            "rests_on": [{"name": item.name, "statement": item.statement} for item in o.stated],
+            "rests_on": [_stated(item) for item in o.stated],
             "correction": None if o.correction is None else _expression(o.correction)}
     return {"law": c.law.value,
-            "law_rests_on": [{"name": item.name, "statement": item.statement} for item in c.law_stated],
+            "law_rests_on": [_stated(item) for item in c.law_stated],
             "position_null": c.position_null, "first_update": c.first_update,
             **{part: obligation(getattr(c, part)) for part in ("own", "population", "persistence", "depth")}}
 
@@ -348,12 +364,7 @@ def _load_capture(data, name: str) -> Capture | None:
                 raise ValueError(f"{part_where}: reason must be a string")
             if not isinstance(o["rests_on"], list):
                 raise ValueError(f"{part_where}: rests_on must be a list")
-            stated = []
-            for item in o["rests_on"]:
-                if (not isinstance(item, Mapping) or not isinstance(item.get("name"), str)
-                        or not isinstance(item.get("statement"), str)):
-                    raise ValueError(f"{part_where}: each stated premise must contain string name and statement")
-                stated.append(Stated(item["name"], item["statement"]))
+            stated = [_load_stated(item, part_where) for item in o["rests_on"]]
             outcome = Outcome(o["outcome"])
             correction = o["correction"]
             if outcome in (Outcome.DERIVED, Outcome.CONDITIONAL) and correction is not None:
@@ -369,12 +380,7 @@ def _load_capture(data, name: str) -> Capture | None:
             raise ValueError(f"{where}: first_update must be positive")
         if not isinstance(data["law_rests_on"], list):
             raise ValueError(f"{where}: law_rests_on must be a list")
-        law_stated = []
-        for item in data["law_rests_on"]:
-            if (not isinstance(item, Mapping) or not isinstance(item.get("name"), str)
-                    or not isinstance(item.get("statement"), str)):
-                raise ValueError(f"{where}: each law premise must contain string name and statement")
-            law_stated.append(Stated(item["name"], item["statement"]))
+        law_stated = [_load_stated(item, f"{where}.law_rests_on") for item in data["law_rests_on"]]
         return Capture(Law(data["law"]), data["position_null"], data["first_update"],
                        *(obligation(data[part], part) for part in ("own", "population", "persistence")),
                        obligation(data["depth"], "depth", optional=True), tuple(law_stated))
@@ -413,7 +419,7 @@ def load_rules(data: Mapping) -> LoadedRules:
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
-        assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
+        assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
         try:
@@ -481,7 +487,7 @@ def load_rules(data: Mapping) -> LoadedRules:
     used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
-    assumptions = tuple(Stated(item["name"], item["statement"]) for item in data["derivation_rests_on"])
+    assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
     raw_assumed = data["derivation_assumed"]
     if (not isinstance(raw_assumed, list)
             or any(not isinstance(item, str) or not item for item in raw_assumed)):

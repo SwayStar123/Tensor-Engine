@@ -19,7 +19,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
 | 24 | done; landing in 26 |
-| 25 | close the open coefficient certificates (todo item 3); start now |
+| 25 | PR #48 open: 105 of 121 coefficients certified; W_q / W_k open |
 | 26 | integration train 4: #42, #39, #45, #35; start now |
 | 27 | frontend reach 2 (torch top-k MoE dispatch, width-dependent tables, T5 bias, Whisper Conv1d); start now |
 | 28 | no silent failures on the library path (lineage overlap, layout views, an audit); start now |

@@ -665,6 +665,11 @@ theorem rotated_rank_one_identity_holds : rotated_rank_one_identity := by
   rw [hM, ← hL i, ← hR j]
   simp [Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply, ite_and, mul_ite, ite_mul]
 
+theorem rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one_holds :
+    rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one :=
+  fun m n a b ha hb QL QR hQL hQR hL hR G hG =>
+    (rotated_rank_one_identity_holds.1 m n a b ha hb QL QR hQL hQR hL hR G hG).2.2
+
 /-! ### SOAP's damping on a rank-one gradient (two-sided and one-sided) -/
 
 theorem rotated_damping_scaling_holds : rotated_damping_scaling := by

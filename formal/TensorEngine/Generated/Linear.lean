@@ -134,7 +134,8 @@ def linear_backward_random_identity : Prop :=
     ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
       = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 
-/-- Exponent reading of `linear_backward_random_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `linear_backward_random_identity` (coefficients generated from the engine).
+    Conditional: The backward product W0^T g of a random init matrix is read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only for a matrix used at most once forward and once transposed; elsewhere the operator norm bounds W0^T g above when fan-out <= fan-in (claims.PROPAGATION_SPLIT). -/
 def linear_backward_random_scaling : Prop :=
   ∀ (N f σ γ κ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
@@ -148,7 +149,8 @@ def linear_backward_aligned_identity : Prop :=
     Ops.linearT k (fun i j' => a i * x j') g j = k * (x j * ∑ i, a i * g i) ∧
     Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)
 
-/-- Exponent reading of `linear_backward_aligned_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `linear_backward_aligned_identity` (coefficients generated from the engine).
+    Conditional: A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output side does not relate to g as its input side relates to the tested input. -/
 def linear_backward_aligned_scaling : Prop :=
   ∀ (N f γ υ κ : ℝ), 0 < N →
     N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))

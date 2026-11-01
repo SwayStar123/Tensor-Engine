@@ -72,6 +72,10 @@ class Relative(Wrapper):
         return self.normalised or self.inner.normalises_after_filter
 
     @property
+    def linear(self):
+        return not self.normalised and self.inner.linear     # s is the weight's, no function of the gradient
+
+    @property
     def second_moment_normalised(self):
         return self.inner.second_moment_normalised and not self.normalised
 

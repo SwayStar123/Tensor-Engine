@@ -4,6 +4,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
+from ..assumptions import BACKWARD_ALIGNMENT, RANDOM_BACKWARD_INDEPENDENCE
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
@@ -188,6 +189,8 @@ LINEAR_BACKWARD_RANDOM = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
+    regime=RANDOM_BACKWARD_INDEPENDENCE,
+    over="fan_out",
 )
 
 LINEAR_BACKWARD_ALIGNED = Claim(
@@ -213,6 +216,8 @@ LINEAR_BACKWARD_ALIGNED = Claim(
   N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))
     = N ^ ({c0_grown} * (υ + γ) + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)
 """,
+    regime=BACKWARD_ALIGNMENT,
+    over="fan_out",
 )
 
 LINEAR_ZERO_INIT_GROWN = Claim(

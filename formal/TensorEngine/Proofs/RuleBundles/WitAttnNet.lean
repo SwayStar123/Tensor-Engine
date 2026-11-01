@@ -213,8 +213,8 @@ theorem attn_witness_bounds :
   have hunembed : LinearInitClaims anA anr (aq 12) (aq 13) (Attn.width (-1)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width 1) [Attn.width 1] :=
     linearInit_static _ _ _ _ _ _ _ af12 af13 (fun _ _ => zero_le_one) (fun N _ => rfl)
-  exact attn_plain_adam_bounds_derived anr_nonneg aq hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs
+  exact (attn_plain_adam_bounds_derived anr_nonneg aq hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs
     (atWitnessG anA anr (by simpa using val_as 1)) aq7_tied aq5_tied aq8_tied hmerge hW_o hres hres_low hln_f
-    hunembed
+    hunembed).2
 
 end TensorEngine.Rules.Bundles
