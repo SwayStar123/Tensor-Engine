@@ -9,19 +9,21 @@ import torch
 from experiments import seeded_escape_curved as curved
 from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint, seeded
-from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal, SpectralBall, Sphere,
-                                    Stiefel)
+from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
+                                    SpectralBall, Sphere, Stiefel)
 from tensor_engine.errors import DerivationError
+from tensor_engine.filter_transforms import Corrected
 from tensor_engine.graph import Graph
 from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
 from tensor_engine.parameterize import parameterize
+from tensor_engine.relative import Relative
 from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
 from tensor_engine.seeded import (EscapeScaling, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
                                   pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
-from tensor_engine.update_norms import UnitRMS
+from tensor_engine.update_norms import Clipped, UnitRMS
 from tools.desiderata_scan import MODEL_ZOO
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -405,12 +407,17 @@ def test_coupling_on_a_stream_loop_without_a_random_matrix():
 
 
 def test_gradient_linearity_is_declared_not_read_from_the_degree():
-    """SGD#Muon has output homogeneity degree 1 (the norm's) but is not linear in the gradient."""
+    """SGD#Muon has output homogeneity degree 1 (the norm's) but is not linear in the gradient; a wrapper is linear
+    only where its own map is (a prefilter, a constant or weight-set scale) and its inner is."""
     d = derive_for(_linear_chain(), SGD)
     r = d.params["W_1"]
+    fixed = Identity(memory_class=MemoryClass.FIXED)
     for transform, linear in ((Identity(), True), (Grafted(Identity(), Identity()), True),
                               (Grafted(Identity(), Orthogonal()), False), (Orthogonal(), False),
-                              (UnitRMS(Identity()), True), (UnitRMS(Identity(), by="actual"), False)):
+                              (UnitRMS(Identity()), True), (UnitRMS(fixed, by="actual"), False),
+                              (Corrected(Identity()), True), (Corrected(), False),
+                              (Relative(Identity(), normalised=False), True), (Relative(fixed), False),
+                              (Clipped(Identity()), False)):
         assert Chain(transform).gradient_linear(r.param, r.geometry) == linear, transform
     assert sum(Grafted(Identity(), Orthogonal()).output_homogeneity) == 1
     assert not ADAM.gradient_linear(r.param, r.geometry)

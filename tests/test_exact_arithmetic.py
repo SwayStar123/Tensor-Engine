@@ -17,7 +17,7 @@ from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios,
 from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
-from tensor_engine.calculus import ManifoldStep, Sphere
+from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.onset import DegenerateInit, cancelled, onset
 from tensor_engine.parameterize import parameterize
@@ -27,7 +27,8 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import KINDS
 
 EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
-DIVIDES = ("adam", "muon", "muon_rms", "balanced")     # a direction that divides by (a quantity that is 0) + eps
+DIVIDES = tuple(k for k in KINDS if k not in ("sgd", "lion", "mars_lion"))   # divide by (a quantity that is 0) + eps
+RELATIVE = tuple(k for k in KINDS if transform_named(k).weight_relative)     # no scale to step relative to at 0
 SEEDS = (0, 1, 2)
 
 
@@ -47,7 +48,7 @@ def test_products_with_an_exact_zero_are_exact_under_every_rounding(seed):
 
 
 @pytest.mark.parametrize("kind, mode", [(kind, mode) for kind in KINDS for mode in ("fp32", "bf16", "sr")
-                                        if not (mode == "bf16" and kind in EIGH)])
+                                        if not (mode == "bf16" and kind in EIGH) and kind not in RELATIVE])
 def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
     """`zero_gradient_fixed_point` executed in low precision: y = W2 relu(W1 x), W1 = W2 = 0, weight decay on, the
     shipped `EngineOptimizer`; native fp32 / bf16, or fp32 with gradients and weights stochastically rounded to bf16
@@ -74,7 +75,16 @@ def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
         assert (W1 == 0).all() and (W2 == 0).all()
 
 
-@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH])
+@pytest.mark.parametrize("kind", RELATIVE)
+def test_a_weight_relative_step_refuses_a_zero_init(kind):
+    """A step sized by the weight's own scale has none at a zero init: it raises, so there is no deadlock to keep."""
+    W = torch.zeros(6, 5, requires_grad=True)
+    W.grad = torch.zeros_like(W)
+    with pytest.raises(ValueError, match="zero weight at its first step has no scale to step relative to"):
+        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw"}]).step()
+
+
+@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH + RELATIVE])
 def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
     """The deadlock's exact zero needs eps > 0 in the state's dtype (`compounding.vanishes`): fp16 states with
     eps = 1e-8 <= tiny / 2 give 0/0 = NaN for every direction that divides by the running scale, not a silent escape;
