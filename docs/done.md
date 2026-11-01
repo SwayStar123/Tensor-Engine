@@ -1,4 +1,11 @@
 # Done
+- **Task 45: the joint width–depth ray (2026-10-31; findings too).** New area `DepthRay`: the engine's SGD depth
+  exponents; α = 1 T-step SGD (ρ form, decay) and AdamW upper bounds on executed stacks, uniform in n and L (exponents
+  only), with the depth-averaged operator-norm event; step-1 lower bounds given alignment; α = 1 init limit; α = ½
+  init joint limit and init backward bound; the depth-coherence predicate `PrefixSlack` and its martingale routes;
+  nGPT α = 1 transport (exponents only); the α = 1 one-step trained limit on joint rays (backward leave-one-out in L²,
+  Euler scheme, ODE); the α = ½ one-step prefix bound for linear blocks; `experiments.prop_prefix`. Open: T ≥ 2
+  and α = ½ beyond linear one-step (todo P0.7.4).
 - **Task 44: a pre-norm transformer under Adam: Θ(1) own updates for every group but W_Q / W_K
   at small lr (2026-10-31; findings too).**
   Generic IR for Adam-trained networks (`Proofs/AdamNet/`): executed run = GenX program (`Net.exec_eq`); limits of

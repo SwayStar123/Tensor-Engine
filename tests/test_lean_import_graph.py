@@ -13,11 +13,12 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # 432 (Ops.Norm). Master's trained-stack modules genuinely use Norm; the merged sizes are 114 and 143, and 151 once
 # the attention-ball claims (statements about the executed RMS-norm VJP) joined Ops.Norm's importers, and 163 with the
 # NormAdam program (Adam training through the executed RMS norm), 177 with its relu limits; 170 once the program's
-# configuration (`NormAdam.Cfg`) and ideal program (`NormAdam.Construction`) no longer import the executed network,
-# 190 with the pre-norm transformer (task 44; its network uses the executed RMS norm).
+# configuration (`NormAdam.Cfg`) and ideal program (`NormAdam.Construction`) no longer import the executed network;
+# 198 (Ops.Norm) and 122 (Generated.Norm) with the pre-norm transformer (task 44) and the DepthRay area (task 45), whose
+# networks use the executed RMS norm.
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
-           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 190}
-GENERATED_BUDGET = 120
+           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 200}
+GENERATED_BUDGET = 130
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):

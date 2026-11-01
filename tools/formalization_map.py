@@ -220,6 +220,7 @@ ASSUMPTION_DISPOSITIONS = {
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
+    "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
     "Limits": "limit-theorem infrastructure, not a shipped rule",

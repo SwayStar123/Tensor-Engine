@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — At α = 1 one trained step forgets the hidden init weights on joint width–depth rays
+
+Task 45. After one SGD step at the engine's α = 1 rates (residual L^-1, hidden lr L), the executed single-matrix
+pre-norm stack is within O(L^-1/2) in RMS of the same step taken from zero-initialised branches, uniformly in width on
+the event that every block has bounded operator norm (ε > 0, one input; exponents only, the constant is
+double-exponential) (`trained_limit_one_step_alpha_one`); that network is an exact Euler scheme (1−ω)u + β_l v whose
+scalar β follows an ODE (`zero_branch_ode_alpha_one`); at Gaussian init the output converges in probability along
+every ray with log L = O(n) (`trained_limit_joint_ray_alpha_one`). So at α = 1 the hidden init weights enter the trained
+stream only through the embedding and readout, and they drop out at most like the engine's `prop` entry L^-1/2. The
+key lemma is a backward leave-one-out bound in L² (`backward_leave_one_out`); the pathwise version appears to fail
+uniformly in n (a sketch, unproved), and the Tensor-Program moment route gives no rate uniform in program length. At α
+= ½ the analogous coherence statement is proved only for linear blocks at one step, first order in the rates
+(`prefix_linear_one_step_alpha_half`, constant uniform in n and L).
+
 ## 2026-10-31 — In the width limit at fixed ε₀, W_Q and W_K get no first Adam update; every other group does (small lr)
 
 At init the n-scaled backward of the pre-norm transformer is odd and the forward even under the readout flip R → −R
@@ -88,6 +102,30 @@ Refines "Orthogonal init changes constants, not exponents" (2026-10-23): for squ
 pass with each matrix used once has the Gaussian limit, any pseudo-Lipschitz φ and test degree
 (`netsor_layered_haar`); used transposed after a forward use it can differ (ms of Wᵀ W 1/n: 1 under Haar, 2 under
 Gaussian; `haar_transposed_witness`). Training-time limits under orthogonal init stay tested, not proved.
+## 2026-10-31 — Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised
+
+Task 45 (`docs/formalization.md` "task 45"). At α = 1 the upper-bound exponents need no coherence policy: T SGD steps
+(decay included, single-matrix stack, no width–depth relation) and AdamW (two-matrix stack, power-law rays with log L
+= o(n)) keep the stream displacement, each block's own update × L and the depth sum bounded uniformly in n and L, and
+the init stream tends to the embedding as L → ∞ for every n; lower bounds are proved at step 1 only, under an
+alignment hypothesis. These certify exponents only: the constants and the SGD lr threshold are not numerically useful.
+At α = ½ the init stream's mean square has a joint limit (any order of n, L; two-matrix relu block) and the backward
+signal is O(1) when log L = O(n), but the policy `DEPTH_COHERENCE` (the Lean predicate `PrefixSlack`) stays unproved
+for gradient histories.
+
+Measured on the shipped path (`experiments.prop_prefix`; α = ½, SGD and Adam with ε = 1e-4, P ∈ {1, 4}, T ≤ 8, rays n
+= L (L ≤ 256), n = 4L and n = 512 (L ≤ 128), n = 32 (L ≤ 512), n = 256 (L ≤ 512), ≥ 3 seeds): seed means κ ≤ 1.6 and
+prefix constant ≤ 1.2 everywhere (the prefix constant reaches 1.9 on single seeds). κ is not flat: on n = L with P = 1
+it rises from 0.56–0.66 at L = 8 toward 1 (all-L slopes up to +0.18 ± 0.07, L ≥ 16 slopes ≤ +0.09 ± 0.06), and with a
+frozen embedding it rises to 1.48–1.56 at L = 128 (all-L slopes +0.08 to +0.12 ± 0.03) and then flattens (n = 256, L =
+32–512: 1.46 → 1.53, +0.02 ± 0.02). Positive control: κ ≈ 0.22 L. The coupling that could break the policy is the
+backward-probe part of the Gaussian conditioning of B_l⁰ on the history. At n = 256 (P = 1, T = 8) the depth-averaged
+|cos(ζ_l, Δx_l)| between block l's init backward sensitivity and its stream change exceeds its random-direction null
+at every L, and √L × the excess falls from 0.16–0.30 at L = 16 to 0.06–0.14 at L = 128: the alignment decays at least
+like L^-½ (O(c) per block), which keeps the sum O(1). On n = L rays the statistic sits at its null and cannot resolve
+this. The missing lemma is that drift budget for T ≥ 1. Conjecture (no theorem or experiment): breaking it needs a
+Θ(1)-lr group reading block Jacobians without a factor c, tied weights, T growing with L, or an atom of Adam's leading
+gradient at 0 as ε → 0. Evidence is ReLU, one loss family, n ≤ 512.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

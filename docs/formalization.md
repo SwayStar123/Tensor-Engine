@@ -1313,6 +1313,59 @@ T2 (attention):
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).
 
+## L4 — task 45 (2026-10-31): the joint width–depth ray (`claims/depth_ray.py`; `Proofs/DepthRay/*.lean`)
+End goal: for the pre-norm stack under SGD and Adam at the engine's exponents, n, L → ∞ jointly, the T-step trajectory
+has a limit, each block's update moves the stream by Θ(1/L) and the depth sum is Θ(1), at α = 1 and ½. Each item is
+finite-width and uniform in n and L unless it says otherwise. The α = 1 trained items certify exponents only: their
+constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not numerically useful.
+- [x] Engine tie: `depth_ray_sgd_exponents` (residual L^-α, hidden SGD lr L^(2α-1), tested against `derive_for`).
+- [x] α = 1, SGD, T steps, executed single-matrix stack with coupled decay: stream displacement and output O(1), each
+  block's own update O(1/L) at its output and at x_L, depth sum O(1) (`prenorm_sgd_t_steps_alpha_one_rho`: the
+  norm's divisor ≥ ρ along training under an explicit lr + decay threshold, ≈ 5·10⁻¹¹/T at R̄ = 5). The
+  hypothesis Σ_l‖W_l/√n‖ ≤ R̄L (R̄ = 5 or more) holds with probability independent of L (`avg_opnorm_event`): no n–L
+  relation.
+- [x] α = 1, Adam: the executed two-matrix `prenorm_mlp_stack` under AdamW: displacement O(1), each block's own update
+  O(1/L) (measured at the init stream; its increment of the displacement is the trained-stream quantity), depth
+  sum O(1) (`prenorm_mlp_trained_alpha_one`, scales read from `Rules.PreNorm.ops`); constants per family of
+  histories; power-law rays (n, L powers of one parameter) with failure probability L·2(9e^-8)^(n+m), small when
+  log L = o(n).
+- [x] α = 1, step 1, lower bounds: Θ(1/L) per block and an aligned Θ(1) depth sum given the backward alignment θ
+  (`prenorm_one_step_lower_alpha_one`); θ is discharged only for c₀R̄B_d|γ|/ρ < log 2 (`_small`).
+- [x] α = 1, limit at init: x_l⁰ → u uniformly in l on every ray, L → ∞ suffices (`netX_init_limit_ray`; the engine's
+  `prop` entry L^-1/2 at trajectory level).
+- [x] α = 1, the one-step trained limit: the backward leave-one-out bound in L², (C/L)² uniformly in n
+  (`backward_leave_one_out`); one SGD step of the executed stack is within O(L^-1/2) in RMS of its zero-init-branch
+  network, an exact Euler scheme (1−ω)u + β_l v, uniformly in n (`trained_limit_one_step_alpha_one`); the scheme
+  tracks its ODE at C/L and its coefficient obeys a width LLN at 1/√n (`zero_branch_ode_alpha_one`). On the event that
+  every block has ‖W_k/√n‖ ≤ R; single input; ε > 0; exponents only (constants double-exponential in |γ|/√ε and R).
+  The joint limit: at Gaussian init the one-step output converges in probability to (1 − ω)(β*(1) − η_v ℓ'(0)), β* the
+  limit ODE's solution, along every ray with L·qⁿ → 0, i.e. log L = O(n) (n = L, n = L²; not fixed n)
+  (`trained_limit_joint_ray_alpha_one`; the event fails with probability ≤ L·qⁿ, q < 1 from operator-norm level 4.27);
+  for act = id the limit strictly depends on the hidden-block lr (`trained_limit_joint_ray_nondegenerate`). T ≥ 2: open.
+- [x] α = ½, init: ms(x_l) → q(l/L), q' = c₀²q/(2(q+ε)), for the engine's two-matrix relu block with a bound
+  independent of L, so n, L → ∞ in any order (`two_matrix_joint_ray`; mean square, square blocks; resolving the
+  ODE's excursion c₀²/2 to δ = 0.1 needs n ≈ 10⁵); the stream keeps its embedding scale on every ray
+  (`stream_min_ms`).
+- [x] α = ½, init backward: the executed `netDk` is O(1) uniformly in depth on rays with log L = O(n)
+  (`init_backward_alpha_half`: Gaussian MGF, Fubini over causal blocks, a ½-net); discharges the BACK hypothesis
+  of `oneStep_incoherent` at init.
+- [x] The depth-coherence policy as a predicate: `PrefixSlack` (additive slack, α-uniform); under it the stream is
+  bounded (`substack_slack`), ReLU remainders enter additively (`prefix_split_add`), and at α = 1 it gives the
+  engine's `prop` entry L^-1/2 (`prefix_slack_one`). Its martingale routes: `prefix_l2` (L²), `prefix_max_slack`
+  (Doob).
+- [x] α = ½, one step, linear blocks: the prop channel's prefix sums obey the L² prefix bound with constant
+  e^(3c₀²)c₀²(5 + 3c₀²)/L, uniform in n and L (`prefix_linear_one_step_alpha_half`: one input, first order in the rates,
+  Gaussian readout; proof by a matrix recursion for the prefix sum, isotropy and sign-flip orthogonality).
+- [ ] α = ½, gradient histories in general: `PrefixSlack` for nonlinear blocks, several inputs, T ≥ 2 and finite
+  rates (the one-step independence structure breaks at T ≥ 2); the trained weighted-insertion lemma. No counterexample
+  (findings 2026-10-31).
+- [x] Normalised (nGPT) streams, α = 1: transport linear in the base lr λ, C·λ on the final stream and O(λ/L) per
+  block at the init stream, embedding frozen (`ngpt_mlp_transport`), under a small-lr condition and a branch lower
+  bound at the init states; the latter holds at a Gaussian init with probability ≥ 1 − L(2e^(−n/8) + (81e^(−8))^n)
+  (`ngpt_mlp_transport_init`; square blocks, the rectangular case needs a rectangular operator-norm tail).
+  Exponents only: C ≈ 2·10³ at the init constants, so the small-lr condition admits only tiny λ. α = ½: open
+  (projected init products, a coherent perturbation budget).
+
 
 ## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
 Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branch completed with no `sorry`.

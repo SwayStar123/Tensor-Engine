@@ -385,6 +385,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
         certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
         training and the joint width-depth ray.
+      - Joint width–depth ray (task 45, `docs/formalization.md` "task 45", findings 2026-10-31). Done: α = 1 upper
+        bounds (exponents only) for T SGD steps and AdamW (power-law rays) on executed stacks, uniform in n and L;
+        step-1 lower bounds given backward alignment; the α = ½ init limit and init backward bound; the
+        depth-coherence policy as a Lean predicate (`PrefixSlack`) with its stability theorem; nGPT α = 1 transport.
+        Open:
+        - the α = 1 trained limit beyond one step: T ≥ 2 (one step is done: `trained_limit_joint_ray_alpha_one`, on
+          rays with log L = O(n)); the TP moment
+          route gives no rate uniform
+          in program length (the backward product doubles the moment order per stage), so it reduces to the L² route;
+        - backward alignment at c₀ = O(1) (the lower bounds' θ): neither filtration makes the backward increments
+          martingale differences for a fixed readout; with a Gaussian readout the alignment is vᵀMv/n with E tr M/n = 1
+          exactly, so missing: the quadratic-form variance, a second-moment bound on tr(M_l)/n − 1, and a uniform-in-l
+          tail (Hanson–Wright);
+        - α = ½ for gradient histories beyond the linear one-step case (`prefix_linear_one_step_alpha_half`):
+          nonlinear blocks, several inputs, T ≥ 2, finite rates; the trained weighted-insertion lemma; α = ½ nGPT.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
@@ -428,8 +443,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           channel, so the engine's per-channel table is not what is bounded);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
-        - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
-          recursion at each L only;
+        - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): done at init for the two-matrix relu
+          block (`two_matrix_joint_ray`); the single-matrix `Programs.PreNorm` recursion is not closed at finite n;
         - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
