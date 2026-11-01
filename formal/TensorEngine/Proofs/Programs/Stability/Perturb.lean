@@ -8,9 +8,9 @@
    STATEMENTS FOR USERS (namespace `TensorEngine.Programs.Stab`; `import TensorEngine.Proofs.Programs.Stability.Perturb`
    gives all of them; they live in Stability/Basic.lean (ms lemmas, `OpNormBoundC`, `MsApprox`, `BddInProb`,
    squeeze lemmas `tendsto_measure_zero_of_subset` (S ⊆ A ∪ B) / `tendsto_measure_zero_of_subset'` (S ⊆ A)),
-   Stability/Transfer.lean (averages) and this file (programs). `OpNormBound M` is DISCHARGED:
-   `opNormBound_holds M` and `opNormBoundC_eight M : OpNormBoundC M 8` in Stability/OpNorm.lean;
-   Stability/Program.lean has `gvars_msClose'` (no OpNormBound hypothesis) and `gvars_msApprox64` (C² = 64)):
+   Stability/Transfer.lean (averages) and this file (programs). The operator-norm hypothesis is DISCHARGED:
+   `opNormBoundC_eight M : OpNormBoundC M 8` in Stability/OpNorm.lean;
+   Stability/Program.lean has `gvars_msClose'` and `gvars_msApprox64` (C² = 64)):
 
    * `OpNormBoundC M C` : ∀ w : Fin M, P(¬ OpNormLe (blk Ws w / √n) C) → 0.
    * `MsApprox η V` : ∀ ε > 0, P(η + ε ≤ ms (V n Ws)) → 0   ("ms V ≤ η + o(1) in probability").
@@ -25,13 +25,10 @@
         ∀ s : Fin K, MsApprox (C ^ 2 * θ s) (fun n Ws i => gvarsT mat tr X n K Ws i s - gvarsT mat tr X' n K Ws i s)`
      (θ k is the user's bound on the input difference of instruction k; θ may be defined recursively from a
      modulus, since C is fixed first).
-   * `gvars_msClose (hM : OpNormBound M) (mat tr X X' K)
-        (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k →
-              MsToZero (fun n Ws i => gvarsT mat tr X n K Ws i s - gvarsT mat tr X' n K Ws i s)) →
-            MsToZero (fun n Ws => xin X (gvarsT mat tr X n k Ws) k - xin X' (gvarsT mat tr X' n k Ws) k)) :
-        ∀ s : Fin K, MsToZero (fun n Ws i => gvarsT mat tr X n K Ws i s - gvarsT mat tr X' n K Ws i s)`
-     Inputs at stage k read the stage-k arrays; `gvars_restrict` (h : k ≤ K) rewrites them to the first k columns
-     of the stage-K array, `gvars_col` is column k (the executed op on the input of k).
+   * `gvars_msClose'` (Stability/Program.lean, the instance I = `ProbRate` of `Rate.gvars_msClose_I`): if the
+     input of every instruction k is close in mean square (`MsToZero`) whenever the earlier G-vars are, every G-var
+     difference is. Inputs at stage k read the stage-k arrays; `gvars_restrict` (h : k ≤ K) rewrites them to the first
+     k columns of the stage-K array, `gvars_col` is column k (the executed op on the input of k).
 
    * `BddInProb Y` : ∀ δ > 0 (ENNReal), ∃ B, eventually P(B < Y n Ws) ≤ δ  (tight / bounded in probability).
    * `avg_transfer (G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin K → ℝ)
@@ -153,22 +150,5 @@ theorem gvars_msApprox (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.In
           subst heq
           exact gvar_step_msApprox mat tr X X' hsK hC (hin s hsK ih)
   exact fun s => this (s + 1) s (Nat.lt_succ_self _)
-
-/-- Program stability: if the input of every instruction k is close in mean square (→ 0 in probability)
-    whenever the earlier G-vars are, then every G-var difference → 0 in mean square, in probability. -/
-theorem gvars_msClose (hM : OpNormBound M) (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.InMap) (K : ℕ)
-    (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → MsToZero (fun n Ws i =>
-          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s)) →
-        MsToZero (fun n Ws => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
-          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k)) :
-    ∀ s : Fin K, MsToZero (fun n Ws i => GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) := by
-  obtain ⟨C, hC⟩ := hM
-  have h := gvars_msApprox mat tr X X' K hC (fun _ => 0) (fun k hk hs => by
-    simp only [mul_zero] at hs ⊢
-    exact msApprox_zero_iff.2 (hin k hk fun s hsk => msApprox_zero_iff.1 (hs s hsk)))
-  intro s
-  have := h s
-  simp only [mul_zero] at this
-  exact msApprox_zero_iff.1 this
 
 end TensorEngine.Programs.Stab

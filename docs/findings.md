@@ -422,6 +422,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The Master Theorem holds almost surely; in-probability rank stability is strictly weaker than Yang's](findings_log.md#2026-10-31--the-master-theorem-holds-almost-surely-in-probability-rank-stability-is-strictly-weaker-than-yangs)
 - [Without rank stability the NETSOR⊤+ gap is bounded moments; TP3's NoRS proof does not close it](findings_log.md#2026-10-31--without-rank-stability-the-netsor-gap-is-bounded-moments-tp3s-nors-proof-does-not-close-it)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)

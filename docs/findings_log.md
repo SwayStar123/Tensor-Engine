@@ -42,6 +42,20 @@ where fan_out grows strictly slower than fan_in and R. NorMuon's classifier head
 undecided: at rank 1 of 12 outputs (12 x 96) the executed row norms^2 spread 0.0013-0.18, at rank >= 12 they stay in
 the band (`tests/test_attained_step.py::test_newton_schulz_rows_are_unit_exactly_at_full_row_rank`).
 
+## 2026-10-31 — The Master Theorem holds almost surely; in-probability rank stability is strictly weaker than Yang's
+
+Complete convergence (bad-event probabilities summable; for moment-free programs O(n⁻²), from a fourth-moment LLN)
+gives a.s. convergence under every coupling of the widths, and under Yang's product coupling it is equivalent to a.s.
+convergence (`as_coupling`). So `netsor_general_master_theorem` holds a.s. with no new hypothesis
+(`netsor_general_master_as`), and NETSOR⊤+ holds a.s. when the zero-pivot events are summable (`RankStableI
+SummableRate`, the zero-pivot part of Yang's a.s. rank stability; `netsor_moment_master_rate`). The in-probability
+`RankStableG` is strictly weaker: x_3 = relu(relu(m1)² − |m2|)·𝟏 (m1, m2 averages of two iid N(0, 1) G-vars) has
+P(empirical pivot ≠ 0) ≥ c/√n, not summable, yet → 0 (`rank_stability_witness`). For nonlinearities Lipschitz-stable at
+the limit moments (`StableLipAt`) no rank hypothesis is needed: the frozen program is moment-free and the executed one
+stays within O(n⁻²) bad events of it (`netsor_moment_master_stable_as`, degree-1 tests). Even `RankStableG` can fail
+there: x_3 = 𝟏 + relu(m1)·g0 has P(empirical pivot ≠ 0) bounded below (same claim). In general some rank condition is
+needed (TP2 [F:395-402]). n⁻² is this proof's rate, not the sharp one.
+
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 
 At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W

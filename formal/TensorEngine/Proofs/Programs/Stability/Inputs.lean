@@ -1,4 +1,4 @@
-/- Stability of programs (round 3): discharging the input hypothesis `hin` of `gvars_msClose`.
+/- Stability of programs (round 3): discharging the input hypothesis `hin` of `gvars_msClose'`.
 
    Array level (G, G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ, rows G_i; column differences → 0 in mean
    square in probability):

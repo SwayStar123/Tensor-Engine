@@ -6,7 +6,6 @@
    * transport by `netLawD_tendsto_std` (`NetLaw.Transport`);
    * the program's initial G-vars are those columns (`Cfg.tRw_init`), so its initial state is `blockNetworkD`;
    * the executed run from any weights (`Cfg.netRun`) is measurable and is the program's `tState` from its arrays. -/
-import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.BatchLimit.Dedup
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.NonSmooth.Reg

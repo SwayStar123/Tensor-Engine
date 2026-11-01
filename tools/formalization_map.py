@@ -224,6 +224,7 @@ RESEARCH_AREA_REASONS = {
     "Gaussian": "probability infrastructure, not a shipped rule",
     "Limits": "limit-theorem infrastructure, not a shipped rule",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "RuleCheck": "model metatheory counts only when its statement calls a model function",
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",

@@ -2,7 +2,6 @@
    when U (n × d), W (n × n), v (n) have iid N(0, 1) entries and the Muon buffer starts at 0 (`netLawD`): the
    program's state `muState` is the run from any weights (`muRunD`) started at the network read from distinct blocks
    (`muState_eq`), the run is measurable (`measurable_muRunD`), and `netLawD_tendsto_std` transports. -/
-import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.MuonBatch.Trained
 import TensorEngine.Proofs.NetLaw.Muon
