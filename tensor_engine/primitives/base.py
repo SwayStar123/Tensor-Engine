@@ -130,14 +130,11 @@ def passes(out: frozenset, kinds=()) -> frozenset:
 
 @dataclass(frozen=True)
 class Averaging:
-    """One input x of an op read as x_bar = sum_j p_j x_j over ``keys`` positions, p_j >= 0 probabilities summing to 1
-    over the averaged axis, one shared vector of them per entry of ``rows`` (dims; empty: one row), not one per
-    coordinate of x. The Jensen bound ms(x_bar) <= ms_hi(x) and the lower bound (m + c) / keys - c need sum p = 1
-    (`energy_claim`, under ``correlation``: ms(x_bar) >= ms(x) / keys for nonnegatively correlated inputs); the gradient
-    at x_j is p_j times the output's (`gradient_claim`); the centred Gaussian law of x_bar, so E|x_bar|, needs ``law``.
-    Both claims must be statements about the op's weights and carry the fact `PROBABILITY_WEIGHTS`, which an op whose
-    weights need not sum to 1 (a sink, a sigmoid, a per-coordinate weight) cannot claim. ``weights`` and ``positions``
-    name p and j in reports."""
+    """One input x of an op read as x_bar = sum_j p_j x_j over ``keys`` positions, p_j >= 0 summing to 1, one shared
+    vector per entry of ``rows`` (dims; empty: one row). ``energy_claim`` bounds ms(x_bar) (under ``correlation``),
+    ``gradient_claim`` gives the gradient at x_j as p_j times the output's; both carry `PROBABILITY_WEIGHTS`, which an
+    op whose weights need not sum to 1 (a sink, a sigmoid, a per-coordinate weight) cannot claim. ``law`` is the
+    centred Gaussian law of x_bar; ``weights`` and ``positions`` name p and j in reports."""
     producer: str
     keys: Mono
     rows: tuple

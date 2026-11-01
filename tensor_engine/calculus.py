@@ -41,6 +41,8 @@ from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from .solve import ParamResult
     from .step_constants import StepResponse
 
@@ -424,7 +426,7 @@ class Transform:
         """f: the executed direction's correlation as a function of its input's (`walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
-    def early_steps(self, betas) -> tuple[Callable[[int, int], "np.ndarray"], float] | None:
+    def early_steps(self, betas) -> tuple[Callable[[int, int], np.ndarray], float] | None:
         """When the direction's preconditioner is not stationary in the first steps: (gram, remainder), ``gram(start,
         stop)`` the correlation matrix of the unit steps taken at steps start .. stop - 1 (counted from the first) on pure
         Gaussian noise, ``remainder`` the error left in it (`walk.step_gram`, `walk.confinement_floor`). None: the

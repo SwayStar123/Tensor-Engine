@@ -41,8 +41,7 @@ DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many e
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
 
-from ..provenance import (Parity, without_own, odd_product, par_even, par_generic, par_merge,  # noqa: E402,F401
-                          par_mul, source, zdot_parity)
+from ..provenance import Parity, odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
 from ..bitmask import Registry  # noqa: E402
 
 _FAMILIES = Registry()

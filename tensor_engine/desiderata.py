@@ -153,13 +153,11 @@ class DesiderataReport:
             self.reads, self.exempt = built.reads, built.exempt
 
     def unmet(self) -> dict[str, dict]:
-        """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them:
-        ``{"nondegenerate": degenerate(), "non_lazy": lazy()}`` restricted to the enabled ones and to the violated.
-        ``"coupled"`` records the rays where enforcement fell back to the order's solution, with the reason: sampled
-        rays (these can be unmet even when each axis alone satisfies the requirements) and axes, whether the case
-        split was abandoned at its limit or its maximum fails the exact check. ``"conflict"`` records the rays where
-        stability proves the stated desiderata infeasible (a forced tradeoff, not a failed derivation), with the
-        infeasibility reason."""
+        """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
+        (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
+        ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
+        or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
+        desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
         self._structure()
         found = {"nondegenerate": self._nondegenerate_violations(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
@@ -183,17 +181,10 @@ def _holds(desideratum: Desideratum, index: dict[Var, int], point: list, weights
 
 def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
             pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...]) -> dict[Var, Fraction]:
-    """The lexicographic maximum over the rows and the desiderata (at least one alternative of each holds).
-
-    The feasible set is a union of polyhedra, one per choice of alternatives, and the lexicographic maximum over a
-    union is the lexicographically largest of the maxima over the pieces. So: solve over the rows with the
-    single-alternative desiderata as rows; if some other desideratum has no alternative holding at the solution, split
-    on it (one subproblem per alternative, each a row) and keep the lexicographically largest feasible result.
-
-    The alternatives read the LP's bound variables where no exact expression exists, held at their terms
-    (`solve._term_splits`); a term that is only an upper bound still makes the set a relaxation of the exact
-    requirement: its maximum is the exact one only if it satisfies the exact check (`violates`), which the caller
-    makes."""
+    """The lexicographic maximum over the rows and the desiderata (at least one alternative of each holds): the largest
+    of the maxima over the polyhedra of one choice of alternatives, split on a desideratum no alternative of which holds
+    at the solution. A term that is only an upper bound makes it a relaxation: the maximum is exact only if it passes
+    `violates`, which the caller checks."""
     return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
 
 

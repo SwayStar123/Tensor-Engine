@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Pairing.lean`; pr
 `formal/TensorEngine/Proofs/Pairing.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
+from .core import Claim, PROBABILITY, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 _BAND_STEPS = NEWTON_SCHULZ_BAND.value("steps")       # the Newton-Schulz steps from which the band holds

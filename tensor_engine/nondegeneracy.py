@@ -4,7 +4,7 @@ The solver's exponents are maxima under "scale <= 1" rows. They are the true (at
 binding row is attained: the tensor that stops mu from growing really reaches c N^0 with c > 0. This module
 supplies the two engine-side pieces of that argument (docs: the nondegeneracy plan, D1 and D5):
 
-* **Onset** ("Theta(1) from step k"): the structural-zero analysis of `tensor_engine.onset` (re-exported here),
+* **Onset** ("Theta(1) from step k"): the structural-zero analysis of `tensor_engine.onset`,
   which `solve.derive` also runs to reject exact zero-init saddles.
 * **Witness paths.** For every maximised variable of every lexicographic solve, an optimal LP dual (its support
   is the chain of binding rows that stops the variable from growing). The LPs are degenerate, so the dual face
@@ -32,7 +32,6 @@ from fractions import Fraction
 from unittest import mock
 
 from . import primitives, rules, solve
-from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
 from .assumptions import GROWN_MAP_ATTAINMENT
 from .claims import CLAIMS
 from .claims import core as claims_core
@@ -42,7 +41,7 @@ from .claims.attainment import ClaimRef, MATCHES, attains_table
 from .exponents import ONE, Affine, Var
 from .graph import Op
 from .lp import Polyhedron, solve_exact
-from .onset import DegenerateInit, Onset, onset, zero_at_init  # noqa: F401  (re-exported)
+from .onset import Onset, onset, zero_at_init
 
 # =============================================================================================================
 # Witness paths: preferred LP duals

@@ -13,9 +13,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Calculus.lean`; p
 `formal/TensorEngine/Proofs/Calculus.lean`."""
 from __future__ import annotations
 
-from fractions import Fraction
-
-from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
+from .core import F, Claim, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Calculus"
@@ -398,7 +396,7 @@ ADAM_DAMPING = Claim(
                "square). So eps must be of the same order as the gradient for the damped "
                "ratio to be scale-free (`adam_step_bound`'s scaling reading)."),
     terms=((("grad", F(1)),),),
-    lean_identity=f"""
+    lean_identity="""
 ∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
   ∀ (c : ℝ), 0 < c →
     ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
@@ -406,13 +404,13 @@ ADAM_DAMPING = Claim(
       (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
       ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))
 """,
-    lean_scaling=f"""
+    lean_scaling="""
 ∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
   ∀ (N γ : ℝ), 0 < N →
     ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
       (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
       (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({{c0_grad}} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 """,
 )
 
