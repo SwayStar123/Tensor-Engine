@@ -105,8 +105,8 @@ private theorem xiLaw_prob (n : ℕ) : ∀ k, IsProbabilityMeasure (xiLaw n k)
     show IsProbabilityMeasure (Measure.dirac ())
     infer_instance
   | k + 1 => by
-    haveI := xiLaw_prob n k
-    haveI : IsProbabilityMeasure (Programs.stdPi n) := by unfold Programs.stdPi; infer_instance
+    have := xiLaw_prob n k
+    have : IsProbabilityMeasure (Programs.stdPi n) := by unfold Programs.stdPi; infer_instance
     show IsProbabilityMeasure ((xiLaw n k).prod (Programs.stdPi n))
     infer_instance
 
@@ -121,8 +121,8 @@ theorem lintegral_gvars_eq (hφ : ∀ k, Continuous (φ k)) (k : ℕ) {F : (Fin 
     rw [lintegral_dirac, lintegral_dirac]
     rfl
   | succ k ih =>
-    haveI := xiLaw_prob n k
-    haveI : IsProbabilityMeasure (Programs.stdPi n) := by unfold Programs.stdPi; infer_instance
+    have := xiLaw_prob n k
+    have : IsProbabilityMeasure (Programs.stdPi n) := by unfold Programs.stdPi; infer_instance
     set H : (Fin n → Fin k → ℝ) → ℝ≥0∞ := fun G => ∫⁻ z, F (fun i => Fin.snoc (α := fun _ => ℝ) (G i)
       (|σ k| * Real.sqrt (Ops.meanSquare n (fun j => φ k (G j))) * z i)) ∂Programs.stdPi n with hH
     have hstep : Measurable fun p : (Fin n → Fin k → ℝ) × (Fin n → ℝ) => F (fun i => Fin.snoc (α := fun _ => ℝ)
@@ -142,12 +142,12 @@ theorem lintegral_gvars_eq (hφ : ∀ k, Continuous (φ k)) (k : ℕ) {F : (Fin 
     have hHm : Measurable H := hstep.lintegral_prod_right'
     show ∫⁻ ω, F (gvars σ φ n (k + 1) ω) ∂(progLaw n k).prod (weightLaw n n)
       = ∫⁻ Ξ, F (gHat σ φ n (k + 1) Ξ) ∂(xiLaw n k).prod (Programs.stdPi n)
-    rw [lintegral_prod (f := fun z : PSpace n k × (Fin n → Fin n → ℝ) => F (gvars σ φ n (k + 1) z)) _
+    rw [lintegral_prod (f := fun z : PSpace n k × (Fin n → Fin n → ℝ) => F (gvars σ φ n (k + 1) z))
         ((hF.comp (measurable_gvars σ hφ n (k + 1))).aemeasurable),
-      lintegral_prod (f := fun z : XSpace n k × (Fin n → ℝ) => F (gHat σ φ n (k + 1) z)) _
+      lintegral_prod (f := fun z : XSpace n k × (Fin n → ℝ) => F (gHat σ φ n (k + 1) z))
         ((hF.comp (measurable_gHat σ φ n hφ (k + 1))).aemeasurable)]
     have hL : ∀ ω : PSpace n k, ∫⁻ W, F (gvars σ φ n (k + 1) (ω, W)) ∂weightLaw n n = H (gvars σ φ n k ω) :=
-      fun ω => lintegral_step n (σ k) (gvars σ φ n k ω) _ hF
+      fun ω => lintegral_step n (σ k) (gvars σ φ n k ω) (fun j => φ k (gvars σ φ n k ω j)) hF
     simp only [hL]
     exact (ih hHm)
 
