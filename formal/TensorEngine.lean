@@ -67,4 +67,5 @@ import TensorEngine.Axioms.NetLaw
 import TensorEngine.Axioms.LoraOnset
 import TensorEngine.Axioms.Lipschitz
 import TensorEngine.Axioms.AdamSde
+import TensorEngine.Axioms.AdamSdeLimit
 import TensorEngine.Axioms.AdamSdeVariants
