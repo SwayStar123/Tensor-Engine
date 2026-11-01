@@ -799,9 +799,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          optimum (registered): re-derive its width exponent.
        - ViT out (`head.weight`: lr n^-1, wd n; shift +0.71; Llama's head, same rule, +0.12) and hidden (`qkv`, `fc1`:
          lr n^-1, wd n; shift +0.93, gain not above null): null-fired, noise-limited leads.
-       - ViT write (`proj`, `fc2`: lr L^-1 n^-1, wd L n) is flat at both widths (registered): no re-derivation; recheck
-         it, best near frozen (post hoc), at a longer horizon and at zero init. ViT vector and other gain no more than
-         the null role.
+       - ViT vector (norm gains, `qkv` / `fc1` biases: lr 1; `proj` / `fc2` biases: lr L^-1) and other (`head.bias`:
+         lr 1): null-fired, gains not above the null role's; vector's same-sign seeds are by construction: leads.
+       - ViT write (`proj`, `fc2`: lr L^-1 n^-1, wd L n): optima flat at both widths (registered); the registration is
+         silent on flat optima, and not re-deriving it is a decision. Recheck it, best near frozen (post hoc), at a
+         longer horizon and at zero init.
        - Document per-group constants: editing `group["lr"]` after `Traced.param_groups` sets one, and under torch
          AdamW also scales lr·wd, while the engine's decay rule is derived at its own lr. The engine's structural role
          is `Rule.role`; task 42's six labels are experiment code (`experiments.release.arms.engine_roles`).
@@ -1241,10 +1243,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). T11 (2026-10-05): no step-1 criterion explains
     the sweep's constants; the horizon compresses the embedding's to ~3 octaves (sweep 2.4) and not the vector class's.
     Need a theory that includes the long horizon (P0.7.6.1), or online estimation of a few per-group scalars.
-    Task 42 (400 steps, d 128 / 512): one lr for all roles leaves 0.0490-0.1542 nats on ViT and Llama (paired C_T − E);
-    out's constant is 2^3.92-2^4.74 on both, write's below 1 (flat on ViT), in's differs by model. Test out's at a
-    longer horizon and at L 8 before positing a structural readout factor (T11's readout constant moved with the
-    horizon).
+    Task 42 (400 steps, d 128 / 512): one lr for all roles leaves 0.0490-0.1542 nats on ViT and Llama (paired
+    C_T − E, in-sample); out's constant is 2^3.92-2^4.74 on both, write's below 1 (flat on ViT), in's differs by
+    model. Test out's at a longer horizon and at L 8 before positing a structural readout factor (T11's readout
+    constant moved with the horizon).
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread: derived from the gradient covariance's spectral decay (2026-10-03, T7: `Rotated(decay=...)`,
     `gradient_spectrum`; spread = clip(2 (1 − a), 0, 1), asymptotic: over a 4x range of widths the apparent spread is a

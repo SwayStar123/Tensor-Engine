@@ -3,15 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-01 — Per-role lr on ViT and Llama: per-role base constants, not exponents; SP's single lr is no ceiling either
+## 2026-11-01 — Per-role lr on ViT and Llama: per-role base constants, no calibrated exponent; SP's single lr is no ceiling either
 
-ViT's width-512 gap is per-role O(1) base constants, which the engine's exponents transfer; one lr, the engine's or
-tuned SP's, leaves per-role gain on both models. One exponent lead survives a registered check: Llama's norm-gain lr.
+ViT's width-512 gap is per-role O(1) base constants: carried from d 128 by the engine's exponents (C_P) they close 0.960
+of it (registered); post hoc, C_T − C_P -0.0608 says the transfer is incomplete. SP's single lr is no ceiling either:
+on Llama C_P beats tuned SP in 3/3 seeds (on ViT it ties); C_T, selected in-sample, beats it everywhere. No calibrated
+exponent finding; the one lead given a registered check, Llama's norm-gain lr, passed it.
 
 `experiments/hf_pergroup.py`, pre-registered (`experiments/hf_pergroup_preregistration.md`; post hoc to #53; follow-ups
 1 and 2 registered before their own runs): #53's matched setting (400 steps, L 2, d 128 / 512, seeds 1-3); one
 graph-derived role's AdamW step (lr, and with it lr·wd) × 2^j, the rest at the engine's; base lr 2^-10 (ViT), 2^-9
-(Llama); phase A agrees with #53 on every check. Octaves of the multiplier; gain = val V(0) − V(best); ¹ from
+(Llama); phase A agrees with #53 (ViT). Octaves of the multiplier; gain = val V(0) − V(best); ¹ from
 follow-up 1 (phase B: undetermined at its search edge).
 
 | ViT | o 128 / 512 | shift (per seed) | gain 128 / 512 | verdict |
@@ -31,11 +33,12 @@ follow-up 1 (phase B: undetermined at its search edge).
 | out | 3.92 / 4.03 | 0.12 (-0.05, 0.11, 0.16) | 0.0397 / 0.0646 | base constant off |
 | vector¹ | 2.92 flat / 7.83 | 4.91 (3.75, 3.99, 5.25) | 0.0012 / 0.0756 | width exponent off |
 
-- Gap at d 512 (test, mean ± range): ViT engine 1.7203 ± 0.0746, tuned SP 1.6315 ± 0.0351; the d 128 optima carried by
-  the engine's exponents (C_P), 1.6350 ± 0.0380, close 0.960 of it (0.921, 1.007, 0.974): registered reading "per-role
-  base constants, and they transfer". Llama: "gap not reproduced".
-- Each role at its own optimum (C_T) − tuned SP is negative in every paired seed, both models, both widths; C_T − E
-  -0.0490 to -0.1542.
+- Gap at d 512 (test, mean ± range): ViT engine 1.7203 ± 0.0746, tuned SP 1.6315 ± 0.0351; the d 128 optima
+  carried by the engine's exponents (C_P), 1.6350 ± 0.0380, close 0.960 of it (0.921, 1.007, 0.974): registered
+  reading "per-role base constants, and they transfer". Llama: "gap not reproduced"; C_P − tuned SP -0.0869, -0.0618,
+  -0.0725.
+- Each role at its own optimum (C_T, selected in-sample) − tuned SP is negative in every paired seed, both models,
+  both widths; C_T − E -0.0490 to -0.1542.
 - ViT write: flat at both widths, so its verdict locates noise; not an exponent item. Frozen (lr 0) − V(min J), only
   reported since o is determined: +0.0020 / -0.0002 (F 0.0047 / 0.0084); read post hoc, write is best near frozen at
   this horizon.
