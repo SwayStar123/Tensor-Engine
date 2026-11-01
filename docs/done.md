@@ -59,6 +59,12 @@
   when ℓ'(0) ≠ 0 (`adam_eps0_one_step_limit`). Act-generic batch Adam / NormAdam limits (no bounded act); relu on that
   seam, ℓ' ≠ 0 only at the limit outputs (`adam_relu_squared`): batch under disjoint supports
   (`adam_batch_relu_limit_disjoint`), NormAdam with a trained or gain-only gain (`norm_mlp_adam_relu_eps0_limit`).
+- **Adam's batch / duration rule under Gaussian innovations (task 47, 2026-10-31).** At a frozen parameter, iid
+  Gaussian innovations, weak force and co-scaled eps, Adam's exponents in the fixed, hybrid and slow classes equal
+  `sde.schedule`'s (no rule change): Lean `adam_sde_limit_classes` (Θ only; explicit bounds, thresholds in `docs/formalization.md`) with 22
+  AdamSde claims, `sde.schedule` cites them for every memory class and calls a response derived only when the schedule
+  is determined. Muon: M1, the descent step and tr J > 0 for isotropic noise in Lean; the counterexample is a rigorous
+  interval enclosure (mpmath). Open lemmas: `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter

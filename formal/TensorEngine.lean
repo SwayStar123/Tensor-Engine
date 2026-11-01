@@ -74,3 +74,6 @@ import TensorEngine.Axioms.TransformerAdam
 import TensorEngine.Axioms.DepthRay
 import TensorEngine.Axioms.RatesGeneral
 import TensorEngine.Axioms.Soundness
+import TensorEngine.Axioms.AdamSde
+import TensorEngine.Axioms.AdamSdeLimit
+import TensorEngine.Axioms.AdamSdeVariants

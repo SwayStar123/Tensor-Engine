@@ -6,6 +6,14 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-10-31)
 
+At a frozen parameter, iid Gaussian innovations, the weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
+batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for
+K ≥ φ², drift positive from K ≈ 2·10⁴, diffusion from K ≈ 2·10⁵ at φ = 0.1 and ≈ 10⁷ at φ = 1; the β-clock exponents and the moving-parameter limit are not derived); the offset is exactly zero for
+independent sign-symmetric laws. Denominator concentration needs (1−β2)·log N → 0 on a window of N steps (paper);
+Var M_K = K + (π²/6 + o(1))/(1−β1) with bias correction. The executed Muon map's susceptibility is indefinite for noise
+near a bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived
+([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
+
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
 
@@ -432,6 +440,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [In the width limit at fixed ε₀, W_Q and W_K get no first Adam update; every other group does (small lr)](findings_log.md#2026-10-31--in-the-width-limit-at-fixed-ε₀-w_q-and-w_k-get-no-first-adam-update-every-other-group-does-small-lr)
 - [The Master Theorem holds almost surely; in-probability rank stability is strictly weaker than Yang's](findings_log.md#2026-10-31--the-master-theorem-holds-almost-surely-in-probability-rank-stability-is-strictly-weaker-than-yangs)
 - [Without rank stability the NETSOR⊤+ gap is bounded moments; TP3's NoRS proof does not close it](findings_log.md#2026-10-31--without-rank-stability-the-netsor-gap-is-bounded-moments-tp3s-nors-proof-does-not-close-it)
+- [Adam's batch / duration exponents under Gaussian innovations; fixed-memory Muon's susceptibility changes sign](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
 - [Hidden matrices are universal; vector-like parameters are not](findings_log.md#2026-10-31--hidden-matrices-are-universal-vector-like-parameters-are-not)

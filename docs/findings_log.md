@@ -85,6 +85,41 @@ conditioning on a vanishing set whose limit Gram is degenerate (coefficients E �
 and cases 1-2 condition on the core set though θ reads the vanishing set; line 3932's h¹ should be ĥ⁰/(‖ĥ⁰‖/√n). Belief:
 the theorem is true; status: open (todo item 4: `ZdotMom`, with (M1)+(M2) sufficient for it).
 
+## 2026-10-31 — Adam's batch / duration exponents under Gaussian innovations; fixed-memory Muon's susceptibility changes sign
+
+Task 47; paper proofs in `docs/research/adam_sde_theorem.md`, Lean status in `docs/formalization.md`, numerics (shipped step,
+float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not inputs.
+- **Exponents.** At a frozen parameter with iid Gaussian innovations, the weak force f/s = φ/√K, eps = e s co-scaled
+  with the noise and β2(K) ≥ β_min > 0, the executed Adam step's horizon increment has, eventually in K, mean Θ(φ√K) and
+  standard deviation Θ(√K) (Lean, `adam_sde_limit_classes`; Θ only, explicit for K ≥ φ²: at β_min = 0.999 the drift lower bound is positive
+  from K ≈ 2.4·10⁴, the diffusion's from K ≈ 1.7·10⁵ at φ = 0.1 and 1.4·10⁷ at φ = 1, every K at φ = 0; numerics at
+  K = 2000 put the true constants within 16% of 1), so
+  the batch / duration exponents in all three memory classes equal `sde.schedule`'s: lr and coupled decay √(B/D),
+  decoupled decay B/D, ε ∝ B^-½ (the "if" direction: `adam_sde_scale_invariance`; strict dependence on e is paper-only).
+  No rule changes. Not derived: the β-clock exponents (the frozen model is indifferent to the clocks), the
+  moving-parameter limit, the sharp C5 / C6 regime, non-Gaussian innovations. `sde.schedule` cites the claims for every
+  memory class under the default Gaussian innovations, and calls a response derived only when the schedule is
+  determined. The stationary offset is exactly zero for independent sign-symmetric laws (`adam_sde_centring`); the
+  engine's ρ3 = E|z|³ certificate is only sufficient and, unless innovations are stated, stays unchecked although the
+  offset vanishes.
+- **β regime.** Denominator concentration uniformly on a window of N steps holds iff (1−β2)·log N → 0 (paper; Lean has the
+  sufficient fourth-moment union bound, `adam_sde_denominator_window`). β1² < β2 is not needed for the response (a
+  proof artefact of the pathwise bound |m| ≤ Λ√V); it only keeps Λ_t bounded (`adam_sde_ema_lambda`, context).
+- **Bias correction.** Var M_K = K + (π²/6 + o(1))/(1−β1) for the shipped step, not K − O(1/(1−β1)) (that is the uncorrected
+  filter). The slow class's diffusion constant is the bias-corrected v(κ) ≥ 1 (v(2) = 1.607), not the integrated-OU
+  value 0.381 at κ = 2. `adam_clock_rule.md`'s ninth follow-up note gives the latter for a stationary momentum; that is
+  not the shipped step (zero-initialised, bias-corrected), and the note now says so. Its exponents are unaffected.
+- **Muon.** The executed map's susceptibility J (λ_min of its symmetric part; also the real eigenvalue where one is
+  forced) is positive for isotropic noise, any shape and ε ≥ 0 (paper: J = jI, σj ≥ (17/25)/√(mn+1) at ε = 0;
+  Lean: tr J > 0, `post_filter_muon_susceptibility_trace`), and, near-isotropic, for ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n} =
+  1.36/(√6·1.21·√min(m,n)·√(mn+1)) (paper; τ = 0.145 at 2x2, 0.056 at 4x4, ≈ 0.46 n^-3/2; smaller for ε₀ > 0);
+  numerically positive for independent-entry / Kronecker noise. Counterexample: 2x2, Σ = ½vec(I)vec(I)ᵀ + δI. At δ = 0
+  the traceless-symmetric eigenvalue L(ε₀) has rigorous enclosures (`python -m experiments.muon_susceptibility cert`,
+  mpmath interval arithmetic, ~5 min) [0.7998, 0.8143] at ε₀ = 1e-3, [−2.6273, −2.6153] at 1e-4, [−6.0865, −6.0606] at
+  1e-5, [−13.854, −12.343] at 1e-7, so it is negative for small δ > 0 (continuity); Monte Carlo puts the sign change at
+  condition number ≈ 1e4. Fixed-memory Muon's √(B/D) rule cannot be derived without a spectral premise; the engine's
+  refusal stands.
+
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 
 A step of negative gradient degree (Shampoo2: -1) is sized at the training scale but largest at a smaller gradient: it
