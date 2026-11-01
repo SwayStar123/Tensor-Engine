@@ -73,6 +73,13 @@ lemma kTh_succ_two (σ : ℝ) (m : ℕ) : kTh S Q σ (m + 1) 2 = kKappa S Q (m +
 
 lemma kTh_succ_three (σ : ℝ) (m : ℕ) : kTh S Q σ (m + 1) 3 = 1 / kR S Q (m + 1) := by simp [kTh]
 
+lemma kT_p4 (u : Fin (k - 1)) (i : Fin n) :
+    kT S Q (u.val + 1) i = tUp S u (p4 (kSu S Q u.val) (1 / kSu S Q (u.val + 1)) (kKappa S Q (u.val + 1))
+      (1 / kR S Q (u.val + 1))) (Q.2 u i) := by
+  rw [kT_up S Q 1 u i]
+  exact tUp_congr u (kTh_succ_zero Q 1 u.val) (kTh_succ_one Q 1 u.val) (kTh_succ_two Q 1 u.val)
+    (kTh_succ_three Q 1 u.val) _
+
 lemma kB_up (u : Fin (k - 1)) (i : Fin n) :
     kB S Q (u.val + 1) i = tUp S u (p4 (kSu S Q u.val) (1 / kSu S Q (u.val + 1)) (kKappa S Q (u.val + 1)) 1)
       (Q.2 u i) := by
@@ -229,9 +236,7 @@ private lemma down_T1 {m : ℕ} (hm1 : m < k - 1) (hn : DownP S (m + 1)) :
   refine CvP.congr (fun n Q => ?_) h
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
-  rw [kT_up S Q 1 ⟨m, hm1⟩ i]
-  exact congrArg _ (tUp_congr ⟨m, hm1⟩ (kTh_succ_zero Q 1 m) (kTh_succ_one Q 1 m) (kTh_succ_two Q 1 m)
-    (kTh_succ_three Q 1 m) _)
+  rw [kT_p4 Q ⟨m, hm1⟩ i]
 
 private lemma down_T2 {m : ℕ} (hm : m < k) :
     CvP (rowsLaw k d) (fun n Q => (∑ j, S.φ (kH S Q m j) * rEta Q m j) / n) 0 := by
