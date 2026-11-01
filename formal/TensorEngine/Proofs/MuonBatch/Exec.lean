@@ -22,34 +22,19 @@ open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core gramN)
 
 section Coord
 
-variable (act dact dl : ℝ → ℝ) {n d : ℕ}
-
-lemma nH1_apply (U : Fin n → Fin d → ℝ) (x : Fin d → ℝ) (i : Fin n) : nH1 U x i = ∑ j, U i j * x j := by
-  simp [nH1]
-
-lemma nH2_apply (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (x : Fin d → ℝ) (i : Fin n) :
-    nH2 act W U x i = (∑ j, W i j * act (nH1 U x j)) * (1 / Real.sqrt n) := by
-  simp [nH2]
-
-lemma nOut_apply (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (x : Fin d → ℝ) :
-    nOut act W U v x = (∑ i, v i * act (nH2 act W U x i)) * (1 / (n : ℝ)) := by
-  simp [nOut]
-
-lemma nDx1_apply (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (x : Fin d → ℝ) (i : Fin n) :
-    nDx1 act dact dl W U v x i = (∑ l, nDelta2 act dact dl W U v x l * W l i) * (1 / Real.sqrt n) := by
-  simp [nDx1]
+variable (act dact : ℝ → ℝ) {n d : ℕ}
 
 lemma nz_of {n : ℕ} (i : Fin n) : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
 
-variable (C : Cfg)
+variable (dl : ℕ → ℝ → ℝ) (C : Cfg)
 
 /-- One SGD step on U changes h1 on x' by −(η/B) Σ_b δx1_b act'(h1_b) ⟨x_b, x'⟩. -/
-lemma nH1_stepU (η : ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ)
+lemma BatchLimit.netH1_stepU (η : ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ)
     (x' : Fin C.d → ℝ) (i : Fin n) :
-    nH1 (bStepU C act dact dl η W U v) x' i = nH1 U x' i - η * (1 / (C.B : ℝ)) * ∑ b : Fin C.B,
-      (nDx1 act dact dl W U v (C.x b) i * dact (nH1 U (C.x b) i)) * ∑ k, C.x b k * x' k := by
+    BatchLimit.netH1 (bStepU C act dact dl η W U v) x' i = BatchLimit.netH1 U x' i - η * (1 / (C.B : ℝ)) * ∑ b : Fin C.B,
+      (BatchLimit.netDx1 act dact (dl b) W U v (C.x b) i * dact (BatchLimit.netH1 U (C.x b) i)) * ∑ k, C.x b k * x' k := by
   have hn := nz_of i
-  simp only [nH1_apply, bStepU, bGradU, nGradU, sub_mul, Finset.sum_sub_distrib]
+  simp only [BatchLimit.netH1_apply, bStepU, bGradU, BatchLimit.netGradU, sub_mul, Finset.sum_sub_distrib]
   congr 1
   simp only [Finset.mul_sum, Finset.sum_mul]
   rw [Finset.sum_comm]
@@ -63,7 +48,7 @@ end Coord
 
 section Exec
 
-variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
+variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
   (Ws : Idx (C.lay.tK + 1) n → ℝ)
 
 /-- Row i of the program (executed normalisation). -/
@@ -81,7 +66,7 @@ local notation "ST" => muState C μ ks act dact dl η lam Ws ε0
 
 /-- The invariant after t executed steps. -/
 def muInv (t : ℕ) : Prop :=
-  (∀ b < C.B, ∀ i, nH1 (ST t).1 (C.x b) i = h1B C μ ks (nzExec ε0) act dact η lam (RW i) MO (t * C.B + b)) ∧
+  (∀ b < C.B, ∀ i, BatchLimit.netH1 (ST t).1 (C.x b) i = h1B C μ ks (nzExec ε0) act dact η lam (RW i) MO (t * C.B + b)) ∧
   (∀ i, (ST t).2.2.1 i = vB C μ ks (nzExec ε0) act dact dl η lam (RW i) MO (t * C.B)) ∧
   (∀ i j, (ST t).2.2.2 i j
       = ∑ s : Fin t, μ ^ (t - 1 - s) * (1 / (C.B : ℝ) * ∑ a : Fin C.B,
@@ -97,7 +82,7 @@ def muInv (t : ℕ) : Prop :=
 
 lemma muInv_zero : muInv C μ ks act dact dl η lam ε0 Ws 0 := by
   refine ⟨fun b hb i => ?_, fun i => ?_, fun i j => ?_, fun x i => ?_, fun y j => ?_⟩
-  · rw [h1B_col C μ ks (nzExec ε0) act dact η lam _ _ 0 hb, nH1_apply]
+  · rw [h1B_col C μ ks (nzExec ε0) act dact η lam _ _ 0 hb, BatchLimit.netH1_apply]
     simp [muState, mul_comm]
   · simp [muState, vB]
   · simp [muState]
@@ -130,10 +115,10 @@ lemma lt_S_of' {t w r : ℕ} (htT : t ≤ C.T) (hw : w < t) (hr : r < (w + 1) * 
 
 lemma muInv_h2 {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t) {b : ℕ} (hb : b < C.B)
     (i : Fin n) :
-    nH2 act (ST t).2.1 (ST t).1 (C.x b) i = h2B C μ ks (nzExec ε0) act dact dl η lam (RW i) MO (t * C.B + b) := by
+    BatchLimit.netH2 act (ST t).2.1 (ST t).1 (C.x b) i = h2B C μ ks (nzExec ε0) act dact dl η lam (RW i) MO (t * C.B + b) := by
   obtain ⟨h1, -, -, h4, -⟩ := hI
   have hp := lt_nb htT hb
-  rw [nH2_apply]
+  rw [BatchLimit.netH2_apply]
   simp_rw [h1 b hb]
   rw [h4, h2B_col C μ ks (nzExec ε0) act dact dl η lam _ _ t hb,
     ← muG_fIdx C μ ks (nzExec ε0) act dact dl η lam Ws hp i]
@@ -147,24 +132,24 @@ lemma muInv_h2 {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η la
     (lt_S_of' htT hw hr) hp]
 
 lemma muInv_out {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t) {b : ℕ} (hb : b < C.B) :
-    nOut act (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) = MO (C.lay.outIdx (t * C.B + b)) := by
-  rw [nOut_apply, muMo_out C μ ks (nzExec ε0) act dact dl η lam Ws (lt_nb htT hb), mul_one_div]
+    BatchLimit.netOut act (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) = MO (C.lay.outIdx (t * C.B + b)) := by
+  rw [BatchLimit.netOut_apply, muMo_out C μ ks (nzExec ε0) act dact dl η lam Ws (lt_nb htT hb), mul_one_div]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [hI.2.1 i, vB_col C μ ks (nzExec ε0) act dact dl η lam _ _ t hb, muInv_h2 htT hI hb i]
 
 lemma muInv_delta2 {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t) {b : ℕ} (hb : b < C.B)
     (i : Fin n) :
-    nDelta2 act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i = DD (t * C.B + b) i := by
-  unfold nDelta2 d2B
-  rw [muInv_out htT hI hb, hI.2.1 i, vB_col C μ ks (nzExec ε0) act dact dl η lam _ _ t hb,
+    BatchLimit.netDelta2 act dact (dl b) (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i = DD (t * C.B + b) i := by
+  unfold BatchLimit.netDelta2 d2B
+  rw [Nat.mul_add_mod_of_lt hb, muInv_out htT hI hb, hI.2.1 i, vB_col C μ ks (nzExec ε0) act dact dl η lam _ _ t hb,
     muInv_h2 htT hI hb i]
 
 lemma muInv_dx1 {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t) {b : ℕ} (hb : b < C.B)
     (i : Fin n) :
-    nDx1 act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
+    BatchLimit.netDx1 act dact (dl b) (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
       = dx1B C μ ks (nzExec ε0) act dact η lam (RW i) MO t b := by
-  rw [nDx1_apply]
+  rw [BatchLimit.netDx1_apply]
   simp_rw [muInv_delta2 htT.le hI hb]
   unfold dx1B
   rw [hI.2.2.2.2 (fun l => DD (t * C.B + b) l) i,
@@ -182,7 +167,7 @@ lemma muInv_gradW {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η
     bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
       = 1 / (C.B : ℝ) * ∑ a : Fin C.B, 1 / (n : ℝ) * DD (t * C.B + a) i * XX (t * C.B + a) j
           * (1 / Real.sqrt n) := by
-  unfold bGradW nGradW
+  unfold bGradW BatchLimit.netGradW
   congr 1
   refine Finset.sum_congr rfl fun a _ => ?_
   rw [muInv_delta2 htT hI a.isLt i, hI.1 a a.isLt j]

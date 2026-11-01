@@ -18,10 +18,11 @@ _AXES = {
 # Symbols known scale-free: the blue base values of CompleteP's Table 1 (its caption: additional tunable parameters).
 _SYMBOLS = {symbol: axis for axis, group in _AXES.items() for symbol in group}
 _SYMBOLS.update({rf"\{name}_{{\text{{base}}}}": None for name in ("sigma", "eta", "lambda", "epsilon")})
-# Complete(d)P's macros (`docs/papers/complete_d_p.md`, [tab:7-13]); colour only.
+# Rewritten before parsing: Complete(d)P's macros (`docs/papers/complete_d_p.md`, [tab:7-13], colour only) and prose
+# stating a reciprocal.
 _MACROS = {
     r"\mNmone": "m_N^{-1}", r"\mNmtwo": "m_N^{-2}", r"\mNN": "m_N", r"\mLalphamone": r"m_L^{\alpha-1}",
-    r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D",
+    r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D", "inversely proportional to": "/",
 }
 _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -201,7 +202,15 @@ def _parse_exponents(source, root):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent"}  # what a Quote must say per category
+# What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs').
+_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\bsame\b"}
+# A negation within the three words before the category word reverses the claim ("not the same", "never correlated").
+_NEGATED = re.compile(r"(?:\b(?:not|no|never|neither|nor)\b|n't)\W+(?:\w+\W+){0,2}$", re.IGNORECASE)
+
+
+def _says(category, text):
+    """`text` names the category with some occurrence of its word that is not negated."""
+    return any(not _NEGATED.search(text[:match.start()]) for match in re.finditer(_CATEGORY_WORDS[category], text))
 
 
 def _check_coverage(records, evidence):
@@ -217,7 +226,7 @@ def _check_coverage(records, evidence):
 def _check_source(root, label, source, claim):
     if isinstance(source, ref.Quote):
         assert source.text in _excerpt(root, source), f"{label}: quoted text is not in its excerpt"
-        assert re.search(_CATEGORY_WORDS[claim], source.text), f"{label}: quoted text does not say {claim!r}"
+        assert _says(claim, source.text), f"{label}: quoted text does not say {claim!r}"
         return
     assert _parse_exponents(source, root) == claim, f"{label}: source value differs from the recorded claim"
 
@@ -237,6 +246,20 @@ def test_quote_must_name_the_recorded_category():
     _check_source(ROOT, "prop", quote, "independent")
     with pytest.raises(AssertionError, match="does not say"):
         _check_source(ROOT, "prop", quote, "aligned")
+
+
+@pytest.mark.parametrize("category, plain, negated", [
+    ("aligned", "the updates are correlated with the inputs", "the updates are not correlated with the inputs"),
+    ("independent", "the weights are independent of the inputs", "the weights are never independent of the inputs"),
+    ("same", "the same learning rate", "not the same learning rate"),
+])
+def test_category_check_rejects_a_negated_quote(tmp_path, category, plain, negated):
+    (tmp_path / "f.md").write_text(f"{plain}. {negated}. % [t:1]\n", encoding="utf-8")
+    assert _says(category, plain)
+    assert not _says(category, negated)
+    _check_source(tmp_path, "q", ref.Quote("f.md", "t:1", plain), category)
+    with pytest.raises(AssertionError, match="does not say"):
+        _check_source(tmp_path, "q", ref.Quote("f.md", "t:1", negated), category)
 
 
 def test_coverage_check_fails_when_a_field_loses_its_evidence():
@@ -308,6 +331,7 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
     assert parse(r"T^{-0.5}", bind=(("T", Mono.of(tokens=1, parameters=-1)),)) == Mono.of(tokens="-1/2", parameters="1/2")
     assert parse(r"$x_{a}=1/\sqrt{A}$", term=r"x_{a}=1/\sqrt{A}", bind=width) == Mono.of(width="-1/2")
     assert parse(r"$A^\top$", bind=width) == Mono.of(width=1)  # a transpose, not a power
+    assert parse(r"inversely proportional to $\sqrt{A}$", bind=width) == Mono.of(width="-1/2")
     with pytest.raises(ValueError, match="not a number"):
         parse(r"$2^{A}$", bind=width)
     half = width + (("a", ref.Number("f.md", "t:1", "a=1/2")),)

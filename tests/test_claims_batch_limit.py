@@ -22,7 +22,7 @@ import torch
 from tensor_engine import SGD, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_EXECUTED_FREE,
                                   BATCH_MLP_T_STEPS_FREE, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TRAINED_AVERAGES,
-                                  BATCH_RELU_MLP_T_STEPS)
+                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
@@ -233,7 +233,7 @@ def _inputs_case(T=2):
 def test_claims_statements():
     for claim in (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                   BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES, BATCH_RELU_MLP_T_STEPS,
-                  BATCH_MLP_TANH_LOGISTIC):
+                  BATCH_RELU_TRAINED_AVERAGES, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED):
         assert claim.terms == () and claim.lean_scaling is None
     # no pivot / nondegeneracy hypothesis, the stated hypotheses and caveats
     for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
@@ -242,18 +242,93 @@ def test_claims_statements():
         assert "Lip c.act" in ident and "Lip c.dact" in ident and "|c.dact x| ≤ B" in ident
         assert "NOT assumed" in text and "fixed number of steps T" in text and "no rate" in text
         assert "relu is excluded" in text
-    assert "Not formalized" in BATCH_MLP_T_STEPS_EXECUTED_FREE.statement
+    assert "`batch_mlp_t_steps_network_law`" in BATCH_MLP_T_STEPS_EXECUTED_FREE.statement
     assert "evaluation" in BATCH_MLP_T_STEPS_EXECUTED.statement
-    # the relu theorem is conditional: ND and KO are hypotheses, and what remains is said
+    # the relu theorems are conditional on KO only; ND enters only the every-degree conclusion
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity
-    assert "NonDegenerateG" in ident and "KinksOK" in ident and "→" in ident.split("KinksOK")[1]
+    assert "KinksOK" in ident and "→" in ident.split("KinksOK")[1]
+    assert ident.index("NonDegenerateG") > ident.index("Limits.PseudoLipschitz f L 1")
+    assert "Limits.PseudoLipschitz f L p" in ident.split("NonDegenerateG")[1]
+    ident = BATCH_RELU_TRAINED_AVERAGES.lean_identity
+    assert "KinksOK" in ident and "NonDegenerate" not in ident and "Programs.GenX.Lip φ" in ident
     assert "ASSUMED, not proved" in BATCH_RELU_MLP_T_STEPS.statement and "NOT proved here" in BATCH_RELU_MLP_T_STEPS.statement
-    assert "checked numerically only" in BATCH_RELU_MLP_T_STEPS.statement and "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "checks it numerically at its two runs" in BATCH_RELU_MLP_T_STEPS.statement and "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
     assert "relu'(0) = 0" in BATCH_MLP_GRADIENT.statement and "does NOT apply" in BATCH_MLP_GRADIENT.statement
+    ident = BATCH_RELU_MLP_T_STEPS.lean_identity
     assert "Lip c.act" not in ident and "pwFun c.tPhiE = c.tPhi" in ident
     assert BATCH_MLP_TRAINED_AVERAGES.terms == () and "Lipschitz φ" in BATCH_MLP_TRAINED_AVERAGES.statement
     ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
     assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident
+    # the weighted claim: the exact identity for every aggregation, the limit at the class σ b, the tanh instance
+    ident = BATCH_MLP_TANH_WEIGHTED.lean_identity
+    assert "Programs.Agg c.B B σ s dl c.dl" in ident and "s b * c.momLim (c.outIdx (t * c.P + σ b))" in ident
+    assert "s b * ys b = κ (σ b)" in ident and "fun b j => s b * X (σ b) j" in ident
+    assert "(B' : ℝ) * mult u / B" in ident and "NonDegenerate" not in ident
+
+
+def _sgd_run(X, labels, weights, init, n, T):
+    """T shipped `EngineOptimizer` SGD steps (lr η n) on Σ_s weights[s] softplus(-y_s f(x_s)); the weights and the
+    outputs on every input after each step."""
+    params = [p.clone().requires_grad_(True) for p in init]
+    opt = EngineOptimizer([dict(params=[p], lr=ETA * n, direction="sgd", betas=(0.0, 0.0)) for p in params])
+    x, y, w = torch.tensor(X, dtype=D), torch.tensor(labels, dtype=D), torch.tensor(weights, dtype=D)
+    record = []
+    for _ in range(T):
+        opt.zero_grad()
+        (w * torch.nn.functional.softplus(-y * _forward(None, *params, x)[2])).sum().backward()
+        opt.step()
+        record.append(([p.detach().clone() for p in params], _forward(None, *params, x)[2].detach()))
+    return record
+
+
+def _weighted_vs_expanded(weights_of):
+    """Multiplicities (1, 2, 3): the expanded batch's run vs the distinct batch's with per-class loss weights."""
+    xs, ys, mult = [[1.0, 0.3, -0.2], [-0.4, 0.9, 0.5], [0.3, -0.7, 1.1]], [1.0, -1.0, 1.0], (1, 2, 3)
+    sigma = [u for u, m in enumerate(mult) for _ in range(m)]
+    n, B, T = 24, len(sigma), 3
+    gen = torch.Generator().manual_seed(3)
+    init = (torch.randn(n, 3, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
+            torch.randn(n, generator=gen, dtype=D))
+    expanded = _sgd_run([xs[u] for u in sigma], [ys[u] for u in sigma], [1 / B] * B, init, n, T)
+    distinct = _sgd_run(xs, ys, weights_of(mult, B), init, n, T)
+    return init, sigma, expanded, distinct
+
+
+def _agree(sigma, expanded, distinct):
+    return all(torch.allclose(a, b, rtol=0, atol=1e-11) for (pe, _), (pd, _) in zip(expanded, distinct)
+               for a, b in zip(pe, pd)) and all(
+        torch.allclose(fe, fd[sigma], rtol=0, atol=1e-11) for (_, fe), (_, fd) in zip(expanded, distinct))
+
+
+def test_unequal_multiplicities_train_like_the_weighted_distinct_batch():
+    """`batch_mlp_tanh_weighted` (1): with multiplicities (1, 2, 3) the shipped SGD run on the expanded batch is the run
+    on the distinct batch with class-u loss weight B' m_u / B (mean over B'), at every step: weights and outputs."""
+    init, sigma, expanded, distinct = _weighted_vs_expanded(lambda mult, B: [m / B for m in mult])
+    assert _agree(sigma, expanded, distinct)
+    assert max(float((a - b).abs().max()) for a, b in zip(expanded[-1][0], init)) > 1e-3
+    # mutation: uniform class weights (the plain distinct batch) give a different run
+    _, sigma, expanded, uniform = _weighted_vs_expanded(lambda mult, B: [1 / len(mult)] * len(mult))
+    assert not _agree(sigma, expanded, uniform)
+
+
+def test_signed_batch_trains_like_the_weighted_distinct_batch():
+    """`batch_mlp_tanh_weighted` (3) with signs on the shipped SGD: the batch x_0 (label 1), −x_0 (label −1), 0, x_1
+    (label −1) trains exactly like the distinct batch x_0, x_1 with labels 1, −1 and class weights m_u / B = 2/4, 1/4;
+    the output on −x_0 is minus the output on x_0 and the zero sample's is 0."""
+    x0, x1 = [1.0, 0.3, -0.2], [-0.4, 0.9, 0.5]
+    n, T = 24, 3
+    gen = torch.Generator().manual_seed(5)
+    init = (torch.randn(n, 3, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
+            torch.randn(n, generator=gen, dtype=D))
+    signed = _sgd_run([x0, [-a for a in x0], [0.0] * 3, x1], [1.0, -1.0, 1.0, -1.0], [1 / 4] * 4, init, n, T)
+    distinct = _sgd_run([x0, x1], [1.0, -1.0], [2 / 4, 1 / 4], init, n, T)
+    for (ps, fs), (pd, fd) in zip(signed, distinct):
+        assert all(torch.allclose(a, b, rtol=0, atol=1e-11) for a, b in zip(ps, pd))
+        assert torch.allclose(fs, torch.stack([fd[0], -fd[0], torch.zeros((), dtype=D), fd[1]]), rtol=0, atol=1e-11)
+    assert max(float((a - b).abs().max()) for a, b in zip(signed[-1][0], init)) > 1e-3
+    # mutation: an inconsistent signed label on −x_0 gives a different run
+    other = _sgd_run([x0, [-a for a in x0], [0.0] * 3, x1], [1.0, 1.0, 1.0, -1.0], [1 / 4] * 4, init, n, T)
+    assert not all(torch.allclose(a, b, rtol=0, atol=1e-11) for a, b in zip(other[-1][0], distinct[-1][0]))
 
 
 def test_lean_batch_step_is_torch_batch_mean_sgd():
@@ -395,21 +470,37 @@ def test_batch_limit_numeric():
     assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
 
 
+def _kink_mass(cfg, delta, samples=60_000):
+    """P(|h1_s| < δ) and P(|h2_s| < δ) for each s and δ under the limit row map: the kink arguments of the relu program
+    (`KinksOK`: no atom at 0). Without an atom it shrinks like δ; an atom of mass p keeps it ≥ p."""
+    prog = _prog(cfg, np, "relu")
+    z, m = _limit_m(prog[:5], samples=samples, seed=0)[2:]
+    h1, h2 = prog[5][:2]
+    return np.array([[float(np.mean(np.abs(h(z, m, s)) < d)) for d in delta] for h in (h1, h2) for s in range(cfg.nb)])
+
+
 def _w_uses(cfg):
     return [cfg.f_idx(s) for s in range(cfg.nb)] + [cfg.b_idx(s) for s in range(cfg.N) if s % cfg.P < cfg.B]
 
 
 def test_relu_batch_limit_numeric():
-    """`batch_relu_mlp_t_steps` (conditional on ND and KO): for generic inputs the limit pivots of every use of W are
-    positive (ND, numerically) and the executed relu program approaches the limit, as for tanh. For a REPEATED input the
-    pivot of the second forward use is zero (ND fails: the repeated input has the same relu(h1) as the first), which the
-    tanh theorem `batch_mlp_t_steps_free` does not need."""
+    """`batch_relu_mlp_t_steps` / `batch_relu_trained_averages` (conditional on KO): for generic inputs the limit pivots
+    of every use of W are positive and the executed relu program approaches the limit, as for tanh. For a REPEATED input
+    (same label, so the step moves the outputs) the pivot of the second forward use is zero (ND fails: the repeated
+    input has the same relu(h1) as the first), and the executed program still approaches the limit: the theorem needs no
+    pivot hypothesis. At both runs KO holds numerically: the limit mass of every kink argument near 0 shrinks like δ."""
     cfg = _limit_case()
     L, target, errs = _limit_errors(cfg, "relu")
     assert min(L[k, k] for k in _w_uses(cfg)) > 0.05, {k: L[k, k] for k in _w_uses(cfg)}
     assert np.max(np.abs(target[3:6] - target[:3])) > 0.1
     assert np.all(errs[-1] < 0.25), (errs, target)
     assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
-    rep = Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, -1.0], E=1, T=1, eta=2.0)
-    Lr = _limit_m(_prog(rep, np, "relu")[:5], samples=20_000, seed=0)[1]
+    rep = Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, 1.0], E=1, T=1, eta=2.0)
+    Lr, target_r, errs_r = _limit_errors(rep, "relu")
     assert Lr[rep.f_idx(1), rep.f_idx(1)] < 1e-5 and Lr[rep.f_idx(0), rep.f_idx(0)] > 0.1
+    assert np.max(np.abs(target_r[3:6] - target_r[:3])) > 0.3, target_r    # measured 0.61
+    assert np.all(errs_r[-1] < 0.25), (errs_r, target_r)
+    assert errs_r[-1].mean() < 0.7 * errs_r[0].mean(), (errs_r, target_r)
+    for c in (cfg, rep):
+        mass = _kink_mass(c, (0.1, 0.01, 0.001))
+        assert np.all(mass[:, 1:] < 0.2 * mass[:, :-1]), mass       # measured ratio ≈ 0.1

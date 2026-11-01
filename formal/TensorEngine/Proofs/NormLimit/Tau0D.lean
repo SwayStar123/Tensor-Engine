@@ -24,7 +24,7 @@ theorem normNet_init_backward_attained (ha : Lip act) (hd : Lip dact) (hB : ∀ 
     {ε : ℝ} (hε : 0 < ε) (η γ : ℝ) (T : ℕ) :
     momStarN act dact dl (sN ε) η γ T (tauI T 0) = 0 ∧
     CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => Ops.meanSquare n
-        (netDAN act dact dl ε γ (stateN act dact dl (sN ε) ε η γ T Ws 0).2.1
+        (netDAN act dact dl ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws 0).2.1
           (stateN act dact dl (sN ε) ε η γ T Ws 0).1 (stateN act dact dl (sN ε) ε η γ T Ws 0).2.2 ![1, 0]))
       (momStarN act dact dl (sN ε) η γ T (upI T 0)
         / (momStarN act dact dl (sN ε) η γ T (muI T 0) + ε)) := by
@@ -39,10 +39,10 @@ theorem normNet_init_eps0_attained (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |
     (hne : ∃ x, act x ≠ 0) (η γ : ℝ) (s : ℝ → ℝ) :
     ∃ μs υs : ℝ, μs = ∫ z, act z * act z ∂(gaussianReal 0 1) ∧ 0 < μs ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n (fun j => γ *
-        netDx1N act dact dl 0 γ (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
+        netDx1N act dact dl 0 (fun _ => γ) (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
           (stateN act dact dl s 0 η γ 0 Ws 0).2.2 ![1, 0] j)) υs ∧
     CvP (fun n => matsLaw (kN 0 + 1) n) (fun n Ws => Ops.meanSquare n
-        (netDAN act dact dl 0 γ (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
+        (netDAN act dact dl 0 (fun _ => γ) (stateN act dact dl s 0 η γ 0 Ws 0).2.1 (stateN act dact dl s 0 η γ 0 Ws 0).1
           (stateN act dact dl s 0 η γ 0 Ws 0).2.2 ![1, 0])) (υs / μs) := by
   have hμpos := muStar_pos ha hne
   set μs := ∫ z, act z * act z ∂(gaussianReal 0 1) with hμs

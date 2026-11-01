@@ -34,7 +34,8 @@
    `Rank` (moment-free programs: a zero limit pivot is an exact linear relation at every width), `Bridge` (general
    NETSOR⊤ is the moment-free case of NETSOR⊤+), `Special` (no transposes), `Transpose` (class FwdThenBwd),
    `Kernel` (Yang's kernel with zero pivots), `FrozenDefs` / `FrozenStab` / `Frozen` (NETSOR⊤+ with mean-square stable
-   nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenMlp` / `FrozenMlpLimit` (the MLP
+   nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenRows` / `FrozenClose` (row functionals
+   of a frozen program: LLN, and closeness of an executed program to it), `FrozenMlp` / `FrozenMlpLimit` (the MLP
    training programs without pivot hypotheses))). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -42,11 +43,13 @@ import TensorEngine.Generated.Programs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Degenerate.Transpose
+import TensorEngine.Proofs.Programs.Examples
 import TensorEngine.Proofs.Programs.General.Example
 import TensorEngine.Proofs.Programs.General.X.MYang
 import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.Training.AdamMoveLimit
+import TensorEngine.Proofs.Programs.Training.AdamStep
 import TensorEngine.Proofs.Programs.Training.Claims
-import TensorEngine.Proofs.Programs.Examples
 
 open MeasureTheory ProbabilityTheory
 
@@ -122,8 +125,8 @@ theorem netsor_moment_master_theorem_identity_holds : netsor_moment_master_theor
     fun b hb ε hε => Programs.GenX.netsorGenM_moments_deg mat tr σ hφ hψ K hOK hb ε hε⟩
 
 theorem netsor_moment_master_stable_identity_holds : netsor_moment_master_stable_identity := by
-  intro M mat tr σ φ ψ hψ K hφS hψS
-  exact Programs.GenX.netsorGenM_master_frozen mat tr σ hψ hφS hψS
+  intro M mat tr σ φ ψ K hφS hψS
+  exact Programs.GenX.netsorGenM_master_frozen mat tr σ hφS hψS
 
 theorem netsor_mlp_sgd_step_limit_free_identity_holds : netsor_mlp_sgd_step_limit_free_identity := by
   refine ⟨fun act dact dl ρ s η ha hd hl ⟨B, hB⟩ => Programs.GenX.mlp_step_limit_free ha hd hB hl ρ s η,

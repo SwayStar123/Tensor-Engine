@@ -14,7 +14,7 @@ namespace TensorEngine.Programs.GenX.MuonBatch
 
 section Shift
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 lemma blk_le {B q c : ℕ} (h : q ≤ c) : (q / B) * B ≤ c := (Nat.div_mul_le_self q B).trans h
 

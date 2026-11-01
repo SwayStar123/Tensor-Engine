@@ -395,6 +395,23 @@ lemma sum_fin_extend {s k : ℕ} (hsk : s ≤ k) (g : ℕ → ℝ) (hg : ∀ t, 
   rw [Fin.sum_univ_eq_sum_range (fun t => g t) s, Fin.sum_univ_eq_sum_range (fun t => g t) k]
   exact Finset.sum_subset (Finset.range_mono hsk) (fun t _ ht => hg t (by simpa using ht))
 
+omit hφ in
+lemma sum_fin_lt {u k : ℕ} (hk : k ≤ u) (F : ℕ → ℝ) :
+    ∑ s : Fin k, F s = ∑ j : Fin u, if (j : ℕ) < k then F j else 0 := by
+  rw [Fin.sum_univ_eq_sum_range F k, Fin.sum_univ_eq_sum_range (fun j => if j < k then F j else 0) u,
+    ← Finset.sum_filter]
+  congr 1
+  ext j
+  simp only [Finset.mem_range, Finset.mem_filter]
+  omega
+
+omit hφ in
+lemma sum_ite_coord {u e : ℕ} (he : e < u) (ξ : Fin u → ℝ) :
+    ∑ j : Fin u, (if (j : ℕ) = e then (1 : ℝ) else 0) * ξ j = ξ ⟨e, he⟩ := by
+  rw [Finset.sum_eq_single ⟨e, he⟩ (fun j _ hj => by
+    simp only [show ¬ ((j : ℕ) = e) from fun h => hj (Fin.ext h), ↓reduceIte, zero_mul]) (by simp)]
+  simp
+
 
 /-- **The decomposition** Z_k = Ẑ_k + Σ_(t<k, opposite class) E[ξ_t x̃^k] dir_t (no pivot hypothesis; the stage u is
     at most the horizon K so that every earlier use of k's class is "used later"). -/
