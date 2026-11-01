@@ -209,10 +209,10 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
 
 ADAM_NET_PARITY = Claim(
     name="adam_net_parity",
-    used_by=("`Assumptions.activation_alignment` = ALIGNED (a change of one activation contracts coherently with "
-             "another, e.g. dq · k in attention) rests on a nonzero aggregate gradient: this is the exact case, "
-             "derived from the program's sign symmetry, where it fails (zero own factors, so Adam's update is 0); "
-             "instance `transformer_adam_qk_step1`"),
+    used_by=("the engine's training-scale gradient reading (`gradient_scale = TRAINING`, e.g. the attention "
+             "backward `ATTEND_BACKWARD_PROBS`) presumes a nonzero aggregate gradient: this is the exact case, derived "
+             "from the program's sign symmetry, where the limit gradient is 0 (zero own factors, so Adam's update → "
+             "0 in the limit); instance `transformer_adam_qk_step1`"),
     statement=("Probabilistic. Under " + _REG + " and a sign-flip symmetry of the frozen ideal program below slot J "
                "(`Net.Parity`: flags choosing the flipped matrices and free vector inits, classes ρ (even 1, odd −1, "
                "zero 0) for the instructions and vector parameters that every instruction below J respects, checked "

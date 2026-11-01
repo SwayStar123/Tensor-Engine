@@ -47,10 +47,11 @@ def LimitStatement : Prop :=
       Limits.PseudoLipschitz F K 1 →
       Converges c fun n θ => (∑ i, F fun k => (netW θ (sel k).2).fld (sel k).1 i) / n
 
-/-- (G2) At the witness, for every T there is a non-constructive η₀ > 0 (depending on T and the whole config) such that
-    for every base lr η ∈ (0, η₀) and step t < T, Σ_p ms of the own update of W_O, W_V, W_down, W_up, E, γ_A (when
-    H ≥ 1), γ_M, γ_F and R has a positive limit; for the matrices it is of order η² as η → 0 (`ownStar_div_tendsto`).
-    Verifies that the lr exponents of these groups only are not too small. -/
+/-- (G2) At the witness (`Witness`: squared, logistic or softmax cross-entropy loss), for every T there is a
+    non-constructive η₀ > 0 (depending on T and the config) such that for η ∈ (0, η₀) and t < T, every group but W_Q /
+    W_K (γ_A when H ≥ 1) has an own update whose Σ_p ms has a positive limit. Verifies the lr exponents are not too
+    small and the ε exponents not too large (lower side), for these groups; the steps ≥ 2 follow from step 1 by
+    continuity in η (at η → 0 every step's Adam direction is the step-1 direction). -/
 def FeatureLearningStatement : Prop :=
   ∀ c : Cfg, Witness c → ∀ T : ℕ, ∃ η₀ > 0, ∀ η, 0 < η → η < η₀ → ∀ t < T,
     (∀ l h, ConvergesPos (c.scaleLr η) (ownMs (c.scaleLr η) (.mat (.o l h)) t)) ∧
@@ -63,9 +64,11 @@ def FeatureLearningStatement : Prop :=
     ConvergesPos (c.scaleLr η) (ownMs (c.scaleLr η) .gainF t) ∧
     ConvergesPos (c.scaleLr η) (ownMs (c.scaleLr η) .readout t)
 
-/-- (G3) Under `Reg` only, at every lr: the step-1 own updates of W_Q and W_K vanish (Σ_p ms → 0), the step-1 scores
-    → 0 and the attention weights → causal-uniform. At the engine's ε exponents (ε tracks the gradient) the step-1
-    Q / K update → 0; with a smaller ε exponent Adam is sign-like and the update would be Θ(1). -/
+/-- (G3) Under `Reg`, at every lr: step-1 W_Q / W_K own updates and scores → 0, weights → causal-uniform. A width limit
+    at fixed ε₀: the step-1 W_Q / W_K gradient is at the init (incoherent, ~n^-1/2 smaller) scale, below the training
+    scale the engine's ε rule tracks (`gradient_scale = TRAINING`, `ATTEND_BACKWARD_PROBS`), so Adam damps it; in
+    normalised units the update is ~ L/(ε₀ √n), so the statement binds only for n ≳ (L/ε₀)² — astronomically large at
+    the default ε₀ = 1e-12; at practical widths the step-1 update is plausibly sign-like (not proved). -/
 def QKStep1Statement : Prop :=
   ∀ c : Cfg, Reg c → ∀ l h,
     CvP (law c) (ownMs c (.mat (.q l h)) 0) 0 ∧

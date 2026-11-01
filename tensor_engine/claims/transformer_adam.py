@@ -16,7 +16,8 @@ AREA = "TransformerAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.Limit",
                 "TensorEngine.Proofs.Transformer.QK",
                 "TensorEngine.Proofs.Transformer.InitPos")
-EXTRA_THEOREMS: tuple[str, ...] = ("Programs.Transformer.witnessCfg_witness",)
+EXTRA_THEOREMS: tuple[str, ...] = ("Programs.Transformer.witnessCfg_witness",
+                                   "Programs.Transformer.ceWitnessCfg_witness")
 
 X = "Programs.Transformer"
 _NET = f"({X}.tfNet c)"
@@ -24,7 +25,8 @@ _RE = "Programs.AdamNet.RE"
 _ARRAYS = f"Programs.Idx ({_NET}.nMat T) n → ℝ"
 _ENGINE = ("`derive_for` + `parameterize` on `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM (per-group "
            "init / lr / eps width and depth exponents, residual L^-1 and scores n^-1 factors), which "
-           "tests/test_claims_transformer_adam.py pins; the Lean gauge is tied to the shipped `EngineOptimizer` through a Python "
+           "tests/test_claims_transformer_adam.py pins; the Lean gauge is tied to the shipped `EngineOptimizer` "
+           "through a Python "
            "transcription of the Lean run (the differential test), not by executing the Lean")
 _NETWORK = ("The network (`Transformer/Net.lean`): the executed `Ops` transformer with embedding E x_p, L pre-norm "
             "layers (RMS norms with gains, H heads of causal softmax attention with scores ⟨Q, K⟩_n/n, residual factor "
@@ -206,20 +208,21 @@ _QK_MOM = f"{_NET}.momW ({_NET}.exRun T Ws 1).W ({_NET}.exRun T Ws 1).w"
 
 TRANSFORMER_ADAM_QK_STEP1 = Claim(
     name="transformer_adam_qk_step1",
-    used_by=("`Assumptions.activation_alignment` = ALIGNED (dq · k adds coherently, so W_q / W_k get a Θ(1) update) and "
-             "the stated tested-use noncancellation fail at step 1 of this network at the engine's ε exponents (ε "
-             "tracks the typical gradient): the step-1 gradient of W_Q and W_K → 0 in the limit and so does Adam's "
-             "update, whereas with a smaller ε exponent Adam is sign-like and the update would be Θ(1) "
-             "(`derive_for(deep_transformer(qk_norm=False, scale_heads=False), ADAM)` rules for W_q / W_k assume the "
-             "aligned update). Instance of `adam_net_parity`"),
+    used_by=("the engine's ε rule for W_q / W_k of `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM "
+             "tracks the training-scale gradient (`gradient_scale = TRAINING`: the attention backward ⟨∂L/∂A, V⟩ adds "
+             "coherently, `ATTEND_BACKWARD_PROBS`); at step 1 that gradient is at the init (incoherent) scale and → 0,"
+             " so in the width limit at fixed ε₀ Adam damps the update. The limit binds only for n ≳ (L/ε₀)² "
+             "(normalised update ~ L/(ε₀√n)), astronomical at the default ε₀ = 1e-12; at practical widths the step-1 "
+             "update is plausibly sign-like (not proved). A finding (docs/findings_log.md 2026-10-31). Instance of "
+             "`adam_net_parity`"),
     statement=("Probabilistic. For the network of `transformer_adam_limit_program` from the program's arrays, under "
                + _REG + ", every T ≥ 1, every lr, layer l and head h: Σ_p ms of the step-1 own updates "
                "(W_1 − W_0) a_1p/√n of W_Q^{lh} and W_K^{lh} → 0, the step-1 score moments ⟨q_1p, k_1r⟩_n → 0 and "
                "the step-1 attention weights → the causal-uniform 1/(p + 1) on keys q ≤ p. Mechanism: under "
                "R → −R the step-0 forward rows are even and every backward row odd, so ⟨∂L/∂A, V⟩ → 0 and the "
-               "softmax backward vanishes; Adam with ε > 0 maps a vanishing gradient to a vanishing update (at the "
-               "engine's ε exponents, where ε tracks the typical gradient; with a smaller ε exponent Adam is sign-like "
-               "and the update would be Θ(1)); then under W_Q^{lh} → −W_Q^{lh} the step-1 query is odd and the key "
+               "softmax backward vanishes; Adam with ε > 0 maps a vanishing gradient to a vanishing update in the "
+               "limit (it binds only for n ≳ (L/ε₀)²); then under W_Q^{lh} → −W_Q^{lh} the step-1 query is odd and "
+               "the key "
                "even (`adam_net_parity`). Stated for the program's arrays; the network's own iid initialization is "
                "`transformer_adam_qk_step1_law`. Not covered: step ≥ 2 (open)."),
     terms=(),
@@ -241,7 +244,9 @@ TRANSFORMER_ADAM_WITNESS_REG = Claim(
     used_by=(_ENGINE + ": non-vacuity of `transformer_adam_limit` and `transformer_adam_limit_program`: the "
              "configurations of the feature-learning witness meet their hypotheses"),
     statement=("Exact. Every configuration of the witness (`Witness`: orthonormal inputs, act gelu or tanh with act' "
-               "its executed VJP, a squared or logistic loss with some nonzero label, c₀ ≠ 0, ε_norm > 0, "
+               "its executed VJP, a loss whose derivative is Lipschitz and nonzero at f = 0 (squared or logistic with"
+               " a nonzero label, softmax cross-entropy with a non-uniform target: `Loss.squared`, `Loss.logistic`, "
+               "`Loss.ce`), c₀ ≠ 0, ε_norm > 0, "
                "0 ≤ β₁ < 1, 0 < β₂ < 1, every epsilon and every base lr positive; L and H arbitrary) satisfies "
                + _REG + ". It does not say that the witness's limits are nonzero."),
     terms=(),
@@ -267,7 +272,9 @@ TRANSFORMER_ADAM_WITNESS_GRAM_POS = Claim(
                "`adam_net_step_alignment`. Route: the left factors correlate with a readout row's init "
                "(`Net.reR0_indep`, `Net.integral_vslot_mul_reR0`), and the right factors move with the coordinate of "
                "their last use (causal softmax with a positive diagonal, nonzero W_V / W_up pivots, orthonormal "
-               "tokens, act nonconstant). Says nothing at η > 0."),
+               "tokens, act nonconstant). W_V, W_up and the block gains: `witness_initPos_bwd` (step-0 transposed "
+               "uses), "
+               "used by `transformer_adam_feature_learning`. Says nothing at η > 0."),
     terms=(),
     lean_identity=f"""
 ∀ {{c : {X}.Cfg}}, {X}.Witness c → ∀ (T : ℕ),
@@ -287,21 +294,26 @@ TRANSFORMER_ADAM_FEATURE_LEARNING = Claim(
              "config, for W_O, W_V, W_down, W_up, E, γ_A (when H ≥ 1), γ_M, γ_F and R; not W_Q / W_K "
              "(`transformer_adam_qk_step1_law`), not the depth exponents"),
     statement=("Probabilistic (`FeatureLearningStatement`, G2). At the witness (`Witness`: orthonormal inputs, act "
-               "gelu or tanh, a squared or logistic loss with a nonzero label, c₀ ≠ 0, ε_norm > 0, 0 ≤ β₁ < 1, "
+               "gelu or tanh, a loss whose derivative is Lipschitz and nonzero at f = 0 (squared or logistic with a "
+               "nonzero label, softmax cross-entropy with a non-uniform target: `Loss.squared`, `Loss.logistic`, "
+               "`Loss.ce`), c₀ ≠ 0, ε_norm > 0, 0 ≤ β₁ < 1, "
                "0 < β₂ < 1, every epsilon and base lr positive; L, H arbitrary), for every T there is η₀ > 0 such "
                "that for every base lr scale η ∈ (0, η₀) (`Cfg.scaleLr`), step t < T, layer and head: Σ_p ms of the "
                "own update at step t + 1 of W_O, W_V, W_down, W_up, the embedding, the attention gains (when H ≥ 1), "
                "the MLP gains, the final gain and the readout converges in probability (n → ∞, the network's own iid "
                "initialization) to a positive constant. These are own updates, not stream movement (the trained "
-               "embedding alone moves the stream by Θ(1)). Verifies the lower side for W_O, W_V, W_down, W_up, E, "
-               "γ_A (when H ≥ 1), γ_M, γ_F and R, at the witness, below η₀, which is non-constructive and depends "
+               "embedding alone moves the stream by Θ(1)). Verifies the lower side (lr exponents not too small, ε "
+               "exponents not too large) for W_O, W_V, W_down, W_up, E, γ_A (when H ≥ 1), γ_M, γ_F and R, at the "
+               "witness, below η₀, which is non-constructive and depends "
                "on T and the whole config. Route: "
                "`transformer_adam_witness_gram_pos` and, for W_V, W_up and the block gains, step-0 transposed uses "
                "(a transposed use whose input has positive second moment moves linearly with the coordinate of a "
                "transposed use of its matrix, zero pivots allowed: `Net.exists_pg_ne_bwd`, `Net.uStar_update_bwd`), "
                "Adam's first step and `adam_net_small_lr_positivity`; the own-update ms of the scaled net over η² "
                "tends to the positive step-1 direction integral as η → 0 (`Net.ownStar_div_tendsto`), which gives "
-               "positivity below η₀ and no size at a given η. Upper side: `transformer_adam_limit`. Not covered: "
+               "positivity below η₀ and no size at a given η; steps ≥ 2 follow from step 1 by this continuity (at "
+               "η → 0 every step's Adam direction is the step-1 direction, `adam_net_const_history`). Upper side: "
+               "`transformer_adam_limit`. Not covered: "
                "η ≥ η₀ (positivity can fail at isolated η), W_Q and W_K (`transformer_adam_qk_step1_law`), the "
                "attention gains when H = 0 (their gradient is 0). " + _DEPTH + "."),
     terms=(),
@@ -310,18 +322,19 @@ TRANSFORMER_ADAM_FEATURE_LEARNING = Claim(
 
 TRANSFORMER_ADAM_QK_STEP1_LAW = Claim(
     name="transformer_adam_qk_step1_law",
-    used_by=("`Assumptions.activation_alignment` = ALIGNED (dq · k adds coherently, so W_q / W_k get a Θ(1) "
-             "update) for W_q, W_k fails at step 1 of `deep_transformer(qk_norm=False, scale_heads=False)` under "
-             "ADAM at the engine's ε exponents (ε tracks the typical gradient): the step-1 gradient → 0 in the limit "
-             "and so does Adam's update; with a smaller ε exponent Adam is sign-like and the update would be Θ(1) "
-             "(a finding, docs/findings_log.md 2026-10-31)"),
+    used_by=("the engine's ε rule for W_q / W_k of `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM "
+             "tracks the training-scale gradient (`gradient_scale = TRAINING`: the attention backward ⟨∂L/∂A, V⟩ adds "
+             "coherently, `ATTEND_BACKWARD_PROBS`); at step 1 that gradient is at the init (incoherent) scale and → 0,"
+             " so in the width limit at fixed ε₀ Adam damps the update. The limit binds only for n ≳ (L/ε₀)² "
+             "(normalised update ~ L/(ε₀√n)), astronomical at the default ε₀ = 1e-12; at practical widths the step-1 "
+             "update is plausibly sign-like (not proved). A finding (docs/findings_log.md 2026-10-31)"),
     statement=("Probabilistic (`QKStep1Statement`, G3). `transformer_adam_qk_step1` for the network's own iid "
                "initialization (embedding, matrices and readout iid N(0, 1), gains 1, zero Adam moments): under "
                + _REG + ", every L, H, S, d, O, inputs and loss, every lr, layer l and head h, Σ_p ms of the step-1 "
                "own updates of W_Q^{lh} and W_K^{lh} → 0, the step-1 scores → 0 and the step-1 attention weights → "
-               "the causal-uniform 1/(p + 1) on keys q ≤ p, in probability (n → ∞), at the engine's ε exponents (ε "
-               "tracks the typical gradient; a smaller ε exponent makes Adam sign-like and the update Θ(1)). Not "
-               "covered: step ≥ 2 (open)."),
+               "the causal-uniform 1/(p + 1) on keys q ≤ p, in probability (n → ∞) at fixed ε₀: a width limit that "
+               "binds only "
+               "for n ≳ (L/ε₀)². Not covered: step ≥ 2 (open), practical widths at small ε₀."),
     terms=(),
     lean_identity=f"{X}.QKStep1Statement",
 )

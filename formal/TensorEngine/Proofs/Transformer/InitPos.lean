@@ -280,16 +280,6 @@ lemma Witness.act_moves {c : Cfg} (hw : Witness c) (y : ℝ) : ∃ y', c.act y' 
     exact ⟨y + 1, fun h => by simpa using Real.tanh_injective h⟩
 
 omit hc hz htok hb hres in
-/-- The witness loss has a nonzero derivative at the zero output. -/
-lemma Witness.dl_ne {c : Cfg} (hw : Witness c) : ∃ p o, c.dl p (fun _ => 0) o ≠ 0 := by
-  obtain ⟨ℓ, y, ⟨p, o, hy⟩, hdl⟩ := hw.loss
-  refine ⟨p, o, ?_⟩
-  rw [hdl]
-  cases ℓ
-  · simpa [Loss.deriv] using hy
-  · simp [Loss.deriv, GenX.ylogistic, GenX.dlogistic, hy]
-
-omit hc hz htok hb hres in
 /-- The witness at zero lr: regular, every lr zero, and some readout row has a nonzero loss derivative, hence a nonzero
     top correlation, at some position. -/
 lemma Witness.zeroLr {c : Cfg} (hw : Witness c) (T : ℕ) : Reg (c.scaleLr 0) ∧ (∀ g, (c.scaleLr 0).lr g = 0) ∧
@@ -298,7 +288,7 @@ lemma Witness.zeroLr {c : Cfg} (hw : Witness c) (T : ℕ) : Reg (c.scaleLr 0) �
   have hc' : Reg (c.scaleLr 0) :=
     ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₁nonneg, hr.β₁lt, hr.β₂pos, hr.β₂lt, hr.eps⟩
   have hz' : ∀ g, (c.scaleLr 0).lr g = 0 := fun _ => zero_mul _
-  obtain ⟨p, o, hdl⟩ := hw.dl_ne
+  obtain ⟨p, o, hdl⟩ := hw.loss.ne
   have hdl' : (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 := by
     have h0 : (fun j => ms0 (c.scaleLr 0) T (.f p j)) = fun _ => 0 := funext fun j => fStar_zero T hc' hz' p j
     rw [h0]
