@@ -88,7 +88,7 @@ The answer to `results/pro_prompts/P1b_followup.md` (full text `results/pro_answ
   - Executed-step secant estimate (1.12): needs only a readout tail ‖a 1_{|a|>L}‖ₙ ≤ τ, not moved L⁴ bounds.
   - Discrete cubic invariant (1.21): ‖a‖ₙ²/f³ is nonincreasing while 0 < f ≤ f⁺ ≤ y.
   - Two phases: accumulated-step control up to an anchor f ≥ 2⁻¹², then the invariant.
-  - Supersedes §3's small-target restriction (|y| ≤ 2⁻⁷⁹), at the price of a tiny η.
+  - Complements §3 rather than superseding it: order-one targets, but η ≤ 2⁻³⁶⁰ against §3's η ≤ 1/784.
 - **Rates (proved).** An exponential prefix C e^{am} and a tail e^{−ρt} give exactly sup_t = O_P(n^{−ρ/(2(a+ρ))}), sharp as
   an implication; a polynomial prefix would give n^{−1/2}(log n)^p (conditional).
 - **Adam (proved).** A fixed raw ε changes the width limit to momentum SGD. A local all-time theorem for bias-corrected
