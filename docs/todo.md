@@ -694,8 +694,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (making them one changes the coherence verdicts of random-bias graphs, CompleteP's, so it needs its own review);
        Wᵀ feeds are not carried across a stream's layers (only parities and lineages are, `provenance._layers`).
        A contraction or an attention reads its operands given their shared input (claims.CONTRACT_INIT_FORWARD,
-       ATTEND_MEAN_PLUS_NOISE): through a fixed-size input's norm its CLT constant is off by E|x|⁴ / E[|x|²]² (1 + 2/k
-       for Gaussian x of k features), unchecked.
+       ATTEND_MEAN_PLUS_NOISE; stated, `provenance.GIVEN_INPUT`): through a fixed-size input's norm a self-score is off
+       by E|x|⁴ / E[|x|²]² (1 + 2/k for Gaussian x of k features, 1.40 executed at k = 5), an attention by the
+       covariance of its weights with its values' norms; not derived. A contraction's operand coordinates along a fixed
+       `over` are stated uncorrelated where lineage repeats a source (`UNCORRELATED_COORDINATES`: every RoPE model's
+       rotated q, k; k copies would multiply the score's second moment by k). A lookup's z is Gaussian per entry, not
+       jointly across positions (two positions holding one token hold one row): scalar maps and `act` read the
+       cross-position correlation as a bivariate Gaussian's at ρ = 1/V, where the exact one is ρ + (1 − ρ) E[F]² /
+       E[F²] (emb(V) → relu → r·r at width 512: V = 4 predicts 0.295, executed 0.36–0.40, exact 0.375; V = 16: 0.195,
+       0.218, 0.219); open (it needs a tensor's pair-identity law, not only its mean correlation).
        Correlated operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention,
        coherent contractions), a kink after a non-affine map, first-step constants of correlated ops, the update part's
        lineage (first-step operands built from updates), exact cancellation (`proj(h) - proj(h)` makes the

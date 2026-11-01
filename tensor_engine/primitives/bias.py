@@ -115,8 +115,8 @@ class Bias(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # b is deterministic at init
 
-    def gaussian(self, op, ins, sweep):
-        return ins[0] and op.param.name not in sweep.out.pretrained     # plus zero or an independent Gaussian vector
+    def law(self, op, ins, sweep):
+        return None if op.param.name in sweep.out.pretrained else ins[0]    # plus zero or an independent Gaussian vector
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

@@ -114,8 +114,8 @@ def coherent_reason(subject: str, p: dict, q: dict, pretrained: frozenset) -> st
 
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, or a Gaussian of a
-    random matrix (`Primitive.gaussian`; a moment's CLT limit, whose parity is even)."""
-    return name in out.gaussian or odd_product(without_sources(out.parity[name], out.pretrained), {})
+    random matrix (`Primitive.law`; a moment's CLT limit, whose parity is even)."""
+    return out.law.get(name) == "gaussian" or odd_product(without_sources(out.parity[name], out.pretrained), {})
 
 
 def shared_sources(p: dict, q: dict) -> list[str]:
@@ -166,7 +166,7 @@ class InitProvenance:
     zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
-    gaussian: set = field(default_factory=set)                       # tensors Gaussian at init (`Primitive.gaussian`)
+    law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
@@ -319,8 +319,9 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset)
         parity = of(op).init_parity(op, xs, sweep)
         par[op.output.name] = parity if layers_parity is None else par_merge(parity, layers_parity)
         trans[op.output.name] = sweep.hist
-        if of(op).gaussian(op, [t.name in out.gaussian for t in op.inputs], sweep) and layers_parity is None:
-            out.gaussian.add(op.output.name)
+        law = of(op).law(op, [out.law.get(t.name) for t in op.inputs], sweep)
+        if law is not None and layers_parity is None:          # a stream also holds its other layers' writes
+            out.law[op.output.name] = law
         lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
                                               layers_lineage])
     return out
@@ -413,6 +414,20 @@ NONCANCELLING = Stated(
     "function of one Gaussian tensor (`scalar_maps`)")
 
 
+GIVEN_INPUT = Stated(
+    "operands read given their shared input",
+    "ops whose rules read two operands given an input both read only through its norm, a fixed-size input of random "
+    "maps (`Dependence.given_input`, `lineage.normed`): their marginal moments carry that norm's spread, which is not "
+    "derived (a self-score's E|x|^4 / E[|x|^2]^2, 1 + 2/k for Gaussian x of k features; an attention's covariance of "
+    "its weights with its values' norms)")
+
+UNCORRELATED_COORDINATES = Stated(
+    "operand coordinates uncorrelated",
+    "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
+    "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
+    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived")
+
+
 def noncancelling(found: list[Correlated]) -> Stated:
     """NONCANCELLING for the ops ``found`` whose exponents it covers."""
     ops = ", ".join(dict.fromkeys(c.op for c in found if not c.derived))
@@ -463,7 +478,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
-    found, stated = [], []
+    found, stated, given, rotated = [], [], [], []
     for op in graph.ops:
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
@@ -481,6 +496,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if pretrained & (la.keys() | lb.keys()):
                 stated.append(PRETRAINED_SOURCES)
             met = met_sources(a, b, la, lb)
+            through_norm = sorted(set(met_sources(a, b, lineages[a.name], lineages[b.name])) - set(met))
+            if through_norm:
+                given.append(f"{op.output.name} ({_names(through_norm)})")
             coupled = sorted(name for name in la.keys() & lb.keys() if any(p.coupled for p in la[name] | lb[name]))
             unknown = sorted(prov.undetermined)
             if met or coupled or unknown:
@@ -508,6 +526,11 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(random)} makes them odd: they may share a nonzero mean", random)
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
+        for i, dim in dependence.uncorrelated:
+            t = op.inputs[i]
+            repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size)
+            if repeated:
+                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:
             t = op.inputs[i]
             repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}).keys() | prov.undetermined)
@@ -519,7 +542,13 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     if any(not c.derived for c in found):
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
+    stated += [_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated)) if labels]
     return found, tuple(dict.fromkeys(stated))
+
+
+def _for(stated: Stated, labels: list[str]) -> Stated:
+    """``stated`` for the ops (and what they read) ``labels`` name."""
+    return replace(stated, statement=f"{', '.join(labels)}: {stated.statement}")
 
 
 def coherence_disagreements(graph: Graph, init_coherent: tuple[Tensor, ...] | None = None) -> list[Contraction]:

@@ -13,8 +13,8 @@ from torch import nn
 from tensor_engine import ADAM, derive_for, parameterize, provenance
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
-from tensor_engine.provenance import (INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES, correlated_operands,
-                                      noncancelling)
+from tensor_engine.provenance import (GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
+                                      UNCORRELATED_COORDINATES, correlated_operands, noncancelling)
 from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -954,19 +954,26 @@ def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
 
 def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     """CompleteP's ReLU^2; the tied head on a stream holding its own columns (coherent); the depth-tied stacks'
-    branches, which the stream already carries; the multi-stream graphs' reads and mixings over copied streams. Every
-    other shipped graph and torch model: nothing found, nothing stated."""
+    branches, which the stream already carries; the multi-stream graphs' reads and mixings over copied streams; the
+    roundtrips' two maps of one W^T c, which share c's norm (a fixed code). Every other shipped graph and torch model:
+    nothing found; RoPE's rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates
+    uncorrelated."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
     copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
     expected = {"completep_transformer": {"act_squared"}, "deep_transformer_tied": {"unembed"},
                 "deep_transformer_tied_depth": {"res_attn", "res_mlp"},
                 "deep_transformer_modern_tied_depth": {"res_attn", "res_mlp"},
-                "multi_stream": copies, "multi_stream_sigmoid": copies}
+                "multi_stream": copies, "multi_stream_sigmoid": copies,
+                "tied_roundtrip": {"logits"}, "untied_roundtrip": {"logits"}}
     assert found == {name: expected.get(name, set()) for name in found}
-    assert all(correlated_operands(build())[1] == () for name, build in MODEL_ZOO.items() if name not in expected)
-    for name in ("cnn", "gpt", "llama", "mlp"):
+    stated = {name: [s.name for s in correlated_operands(build())[1]] for name, build in MODEL_ZOO.items()
+              if name not in expected}
+    assert stated == {name: [UNCORRELATED_COORDINATES.name] * (name == "deep_transformer_modern") for name in stated}
+    for name in ("cnn", "gpt", "mlp"):
         assert correlated_operands(_frontend_graph(name)) == ([], ())
+    found, stated = correlated_operands(_frontend_graph("llama"))
+    assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
 
 
 def test_one_derivation_sweeps_the_graph_once(monkeypatch):
@@ -1195,7 +1202,7 @@ def test_a_scalar_function_of_a_tensor_not_gaussian_at_init_rejects(body, source
     found = {c.op: c for c in correlated_operands(traced.graph)[0]}
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert set(found) == {"mul"} and model.scalar_maps == {} and source not in provenance.init_provenance(
-        traced.graph).gaussian
+        traced.graph).law
     with pytest.raises(NotImplementedError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found['mul']}: its init moment has no rule for correlated operands"
@@ -1253,3 +1260,77 @@ def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
         measured = _measured_rms(model, batch=256)
         rms.append(measured["sum"][0] / measured["embed"][0])
     assert abs(rms[1] / rms[0] / 16 - 1) < 0.1
+
+
+def _dense_input(body, vocab=False):
+    """``body(module, h)`` on ``h`` = a width-n projection of 5 Gaussian features (or of a token embedding)."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.inp = nn.Embedding(VOCAB, width) if vocab else nn.Linear(5, width, bias=False)
+            self.a, self.b = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+            self.packed = nn.Linear(width, 2 * width, bias=False)
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(body(self, self.inp(x)))
+    example = (lambda _: (torch.randint(0, VOCAB, (2, 4)),)) if vocab else (lambda _: (torch.randn(2, 4, 5),))
+    return trace(Model, example, (8, 16), {"x": "BT" if vocab else "BTF"})
+
+
+def _relu_squared(z):
+    return F.relu(z) * F.relu(z)
+
+
+@pytest.mark.parametrize("body, vocab, message", [
+    (lambda m, h: m.a(h) * m.b(h), False, _correlated("mul", "mul", "a.weight", "b.weight", "x")),
+    (lambda m, h: _relu_squared(m.a(h)), False, _correlated("mul", "mul", "relu", "relu_1", "a.weight", "x")),
+    (lambda m, h: _relu_squared(m.b(F.scaled_dot_product_attention(m.a(h), m.packed(h)[..., :m.width], h,
+                                                                     is_causal=True))),
+     True, _correlated("mul", "mul", "relu", "relu_1", "b.weight")),
+], ids=["fixed_fan_in_two_layers_deep", "fixed_fan_in_scalar_map", "causal_attention_scalar_map"])
+def test_a_fixed_size_input_s_norm_and_a_position_mixture_reach_through_growing_maps(body, vocab, message):
+    """h = inp(x) over 5 features: a(h) b(h) share |x| through two growing maps (executed 1.31x of the independent
+    moment), and a(h) is no Gaussian of one variance (relu(a(h))^2 executed 1.30x); after causal attention each position
+    averages a different count (relu(b(attn))^2 executed 1.145x): the init moment rejects, no scalar map."""
+    traced = _dense_input(body, vocab)
+    assert _found(traced) == [message]
+    model = _model(traced, derive_for(traced.graph, ADAM))
+    assert model.scalar_maps == {}
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(8)
+    assert str(error.value) == message + ": its init moment has no rule for correlated operands"
+
+
+def test_operands_read_given_a_shared_fixed_size_input_are_stated():
+    """Attention on 5 Gaussian features: q, k, v share |x| (self-scores executed 1.40x their independent moment, 1 + 2/5),
+    which its claims read given x: nothing is found and the reading is stated, naming the ops and the input."""
+    from tests.step_constants_cases import _attention_graph
+    found, stated = correlated_operands(_attention_graph())
+    assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
+    assert stated[0].statement.startswith("scores ('x'), attended ('x'): ")
+    assert stated[0] in derive_for(_attention_graph(), ADAM).stated
+
+
+def test_copies_along_a_fixed_contracted_dim_are_stated():
+    """q, k copied twice along a fixed dim and contracted over it: the score's moment is 2x the CLT reading, which lineage
+    cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, dims and sources."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, half, two = g.dim("vocab"), g.dim("d", width=1), g.dim("half"), g.dim("two")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k = (g.expand(g.linear(x, half, f"W_{n}"), (half, two), n) for n in "qk")
+    scores = g.contract(q, k, over=(half, two), name="scores")
+    g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
+    found, stated = correlated_operands(g)
+    assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
+    assert stated[0].statement.startswith("scores (q along half: 'W_q'), scores (q along two: 'W_q'), "
+                                          "scores (k along half: 'W_k'), scores (k along two: 'W_k'): ")
+    derivation = derive_for(g, ADAM)
+    assert stated[0] in derivation.stated
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"vocab": 256, "d": 256, "half": 8, "two": 2}, {"width": 1.0}, {})).double()
+    ratio = _measured_rms(model, batch=64)["scores"][0] / model.predicted_rms(8)["scores"][0]
+    assert abs(ratio ** 2 / 2 - 1) < 0.15, ratio

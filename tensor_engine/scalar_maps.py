@@ -2,7 +2,7 @@
 
 An op reading as independent two operands computed from one tensor z by scalar functions at the same coordinates
 (`Primitive.scalar_function`: x + gelu(x), relu(u) * relu(u), tanh(a / 2) * sigmoid(a)) outputs y = F(z) entrywise.
-z must be a zero-mean Gaussian at init in the width limit with one variance at every position (`Primitive.gaussian`: a
+z must be a zero-mean Gaussian at init in the width limit with one variance at every position (`Primitive.law`: a
 random matrix's product over a growing side, plus independent Gaussian biases; GAUSSIAN_SOURCE). E[F(z)^2] and the
 correlation of F(z) across positions are then Gaussian expectations: the quadrature of `act.predict`
 (`constants.scalar_moments`: ~1e-12 relative for F smooth at z's scale; a sharp feature costs more, 6e-9 in the RMS
@@ -23,9 +23,10 @@ from .provenance import InitProvenance
 
 GAUSSIAN_SOURCE = Stated(
     "Gaussian scalar-map sources",
-    "an init moment computed as one scalar function of one tensor z (`scalar_maps`) reads z as Gaussian with one "
-    "variance at every position: its width limit (a random matrix's product over a growing side), approximate at "
-    "finite width")
+    "an init moment computed as one scalar function of one tensor z (`scalar_maps`) reads z per entry as Gaussian with "
+    "one variance at every position: its width limit (a random matrix's product over a growing side of a steady input, "
+    "or a one-hot lookup's rows), approximate at finite width; across positions as jointly Gaussian at z's correlation, "
+    "which a lookup's z is not (two positions holding one token hold one row; todo 10.1)")
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ def scalar_maps(graph: Graph, prov: InitProvenance, names) -> dict[str, ScalarMa
 
 
 def scalar_map_of(graph: Graph, op: Op, prov: InitProvenance, stop) -> ScalarMap | None:
-    """``op``'s output as a scalar function of one Gaussian tensor (`Primitive.gaussian`) through ops with a
+    """``op``'s output as a scalar function of one Gaussian tensor (`Primitive.law`) through ops with a
     `scalar_function`, every kinked op's input affine in it (``stop(t)``: a tensor the walk does not pass); None if
     there is no such tensor."""
     def passes(o):
@@ -95,7 +96,7 @@ def scalar_map_of(graph: Graph, op: Op, prov: InitProvenance, stop) -> ScalarMap
     if len(leaves) != 1:
         return None
     (source,) = leaves
-    if source.name not in prov.gaussian:
+    if prov.law.get(source.name) != "gaussian":
         return None
     ops = tuple(o for o in graph.ops if o in found)
     affine = {source}

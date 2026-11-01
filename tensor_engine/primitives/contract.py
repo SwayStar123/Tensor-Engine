@@ -103,8 +103,9 @@ class Contract(Primitive):
     def dependence(self, op):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
         # growing dim is its own record, `init_parity`), given the block's input as claims.CONTRACT_INIT_FORWARD reads
-        # it; the coordinates along ``over`` are read as uncorrelated unchecked (todo 10.1)
-        return Dependence(((0, 1),), given_input=True)
+        # it; each operand's coordinates along a fixed ``over`` dim as uncorrelated
+        fixed = [dim for dim in op.attrs["over"] if not provenance.grows((dim,))]
+        return Dependence(((0, 1),), given_input=True, uncorrelated=tuple((i, dim) for i in (0, 1) for dim in fixed))
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):

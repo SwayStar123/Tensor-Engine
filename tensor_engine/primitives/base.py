@@ -110,7 +110,8 @@ class Dependence:
     fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
     its init moment adds its pairs' second moments, which needs only their cross moments to vanish; ``given_input``: its
     rules read the pairs given the input they share, so a dependence only through that input's norm (`lineage.normed`)
-    is theirs."""
+    is theirs (stated, `provenance.GIVEN_INPUT`); ``uncorrelated``: the entries of an input along a fixed dim it reads as
+    uncorrelated where lineage cannot tell (a rotation and a copy read alike): stated where they repeat a source."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
@@ -118,6 +119,7 @@ class Dependence:
     weights: str | None = None
     sum: bool = False
     given_input: bool = False
+    uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -420,10 +422,12 @@ class Primitive:
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         raise NotImplementedError(f"{self.kind}: dependence")
 
-    def gaussian(self, op: Op, ins: list[bool], sweep) -> bool:
-        """Whether the output is Gaussian at init in the width limit, one variance at every position, given which inputs
-        are (``sweep``: as for `lineage`); `scalar_maps` reads it. Default: not known to be."""
-        return False
+    def law(self, op: Op, ins: list[str | None], sweep) -> str | None:
+        """The output's law at init in the width limit given its inputs' (``sweep``: as for `lineage`): "gaussian" (a
+        zero-mean Gaussian of one variance at every position), "steady" (its mean square over its features one constant
+        at every position) or None (not known: a position mixture, a fixed-size input's norm). Default: a scalar
+        function at every place (`scalar_function`) of steady inputs is steady. Read by `scalar_maps`."""
+        return "steady" if self.scalar_function(op) is not None and None not in ins else None
 
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):

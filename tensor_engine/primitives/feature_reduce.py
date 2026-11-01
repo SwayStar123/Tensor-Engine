@@ -13,10 +13,10 @@ from ..lipschitz import OpBound, const
 from .base import Dependence, Primitive, passes
 
 
-INDEPENDENT_COORDINATES = Stated(
-    "feature-reduction coordinate independence",
-    "the coordinates entering a fixed feature reduction are pairwise uncorrelated at initialization; trained "
-    "changes may align and therefore add coherently")
+ALIGNED_CHANGES = Stated(
+    "feature-reduction trained-change coherence",
+    "trained changes of the coordinates a feature reduction sums may align and therefore add coherently (at init their "
+    "dependence is checked, `provenance.correlated_operands`, but for a rotation lineage reads as a repeat)")
 
 
 def linear_reduction_forward(x, size, factor, how="independent"):
@@ -35,7 +35,7 @@ class FeatureReduce(Primitive):
     affine = True
     builders = ("feature_reduce",)
     output_factor = True
-    assumes = (INDEPENDENT_COORDINATES,)
+    assumes = (ALIGNED_CHANGES,)
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]

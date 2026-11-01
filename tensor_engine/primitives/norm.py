@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import lineage, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..exponents import ONE, mono_max
@@ -161,16 +161,21 @@ class Norm(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        # the gain's RMS by construction; only eps's attenuation reads the centred moment as of uncorrelated entries
+        # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
+        # layer norm passes its input's cross-position correlation, which centring changes (LAYER_NORM_IID, stated)
         return Dependence()
 
     def lineage(self, op, ins, sweep):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
-        over = op.attrs["over"]
-        if over.size == ONE and any(isinstance(extent, Dim) for extent in over.extents):
+        if _feature_group(op) == "fixed":
             return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
-        return super().lineage(op, ins, sweep)
+        read = super().lineage(op, ins, sweep)
+        return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
+
+    def law(self, op, ins, sweep):
+        # over a growing feature group its mean square is fixed at every position; over a fixed one, if its input's is
+        return {"growing": "steady", "fixed": ins[0] and "steady"}.get(_feature_group(op))
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] - fwd[op.inputs[0]] + fwd[op.output]          # divides by its input's scale
@@ -388,3 +393,11 @@ def reduction_count(op, ctx) -> int:
     over = op.attrs["over"]
     return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
+
+
+def _feature_group(op) -> str | None:
+    """Whether the norm's statistic is over a "fixed" or "growing" group of feature coordinates (None: other axes)."""
+    over = op.attrs["over"]
+    if not all(isinstance(extent, Dim) for extent in over.extents):
+        return None
+    return "fixed" if over.size == ONE else "growing" if provenance.grows(over.extents) else None

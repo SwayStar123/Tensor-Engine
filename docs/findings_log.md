@@ -14,9 +14,12 @@ maps of one fixed-size input are uncorrelated but share its norm: E[u²v²] / E[
 executed), so their product's constant rejects; a one-hot input is exempt. On DeepSeek V4.1 the indexer's top-k selector
 and the scores it masks now share the compressor's norm: the keymask constants reject (rules unchanged). A scalar map's
 Gaussian law holds only for a random matrix's product over a growing side: a group RMS norm (n·n executed √2, read √3),
-an attention output (1.11 vs 0.78) and a fixed fan-in projection now reject. Open: a contraction over a fixed head_dim
-reads its operands' coordinates as uncorrelated, which lineage cannot check (a rotation and a copy read alike; todo
-10.1).
+an attention output (1.11 vs 0.78) and a fixed fan-in projection now reject. The norm survives growing maps: a(h) · b(h)
+with h = inp(x) over 5 features executes 1.31× the independent moment, relu(a(h))² 1.30×, and after causal attention
+(each position averaging a different count) relu(b(·))² 1.145×; all now reject. Stated rather than derived: a
+contraction's or attention's operands read given their shared fixed-size input (self-scores 1.40× at k = 5), operand
+coordinates along a fixed contracted dim (2 copies: 2× the second moment; lineage reads RoPE's rotation alike), and a
+lookup's cross-position law (emb(4) → relu → r·r: ρ predicted 0.295, executed 0.36–0.40, exact 0.375; todo 10.1).
 
 ## 2026-10-30 — CompleteP's squared ReLU and Kimi's SiTU-GLU are correlated products: exponents right, constants were wrong
 

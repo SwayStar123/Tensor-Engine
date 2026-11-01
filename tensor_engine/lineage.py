@@ -67,7 +67,16 @@ def normed(lineage: dict, dims) -> dict:
 
 def unnormed(lineage: dict) -> dict:
     """``lineage`` without its reads through a fixed-size input's norm (`normed`)."""
-    out = {name: frozenset(p for p in pieces if p.own or p.coupled != "scaled") for name, pieces in lineage.items()}
+    return _kept(lineage, lambda p: p.own or p.coupled != "scaled")
+
+
+def norms(lineage: dict) -> dict:
+    """Only ``lineage``'s reads through a fixed-size input's norm (`normed`)."""
+    return _kept(lineage, lambda p: not p.own and p.coupled == "scaled")
+
+
+def _kept(lineage: dict, keep) -> dict:
+    out = {name: frozenset(filter(keep, pieces)) for name, pieces in lineage.items()}
     return {name: pieces for name, pieces in out.items() if pieces}
 
 
