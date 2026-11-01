@@ -1,10 +1,10 @@
-/- NETSOR⊤+ master theorem and moment convergence with bad events in a rate ideal I (`netsor_moment_master_rate`): a
-   copy of `Degenerate/Cvp.lean` (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) with `CvP`
-   replaced by `CvI I`. The exact law identities (`rowPivot_measure_init`, `resampleGen_law`, `rowInv_all`,
-   `momF_resGenM`) give EQUAL probabilities at every width, so they rewrite the probability sequence inside I. -/
-import TensorEngine.Generated.ProgramsAS
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.ProgramsAS.Param
+/- NETSOR⊤+ master theorem and moment convergence with bad events in a rate ideal I (`thetaHatGM_cvI_deg`,
+   `netsorGenM_master_I`, `netsorGenM_moments_I`, under `RankStableI` / `PivotsOKI`). The exact law identities
+   (`rowPivot_measure_init`, `resampleGen_law`, `rowInv_all`, `momF_resGenM`) give EQUAL probabilities at every
+   width, so they rewrite the probability sequence inside I. The in-probability theorems
+   (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) are the instances I = `ProbRate`, at the
+   end. -/
+import TensorEngine.Proofs.Programs.Degenerate.Cvp
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 open scoped ENNReal
@@ -19,6 +19,14 @@ open Programs (cls cholRec matsLaw stdPi LocPL Idx initCol measurable_initCol we
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
   {I : (ℕ → ℝ≥0∞) → Prop}
+
+/-- Rank stability with rate I: every use u of a matrix used again before K whose limit pivot is zero has a nonzero
+    empirical pivot only on events whose probabilities lie in I. `RankStableI ProbRate` is `RankStableG`. -/
+def RankStableI (I : (ℕ → ℝ≥0∞) → Prop) {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ) : Prop :=
+  ∀ u j, u < j → j < K → mat u = mat j →
+    cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) u u = 0 →
+      I fun n => matsLaw M n {Ws | empPivot mat tr σ φ ψ n u Ws ≠ 0}
 
 /-- Every pivot before k0 that a later use (before K) of the same matrix divides by is nonzero in the limit, or
     nonzero at finite width only on events in I. -/
@@ -40,7 +48,6 @@ section Lim
 variable (hI : RateIdeal I) (hφ : JointPL φ) (hψ : JointPL ψ)
 include hI hφ hψ
 
--- inherited from `thetaHatGM_cvp_deg` (Degenerate/Cvp.lean)
 set_option maxHeartbeats 4000000 in
 /-- **Convergence of the parameters with bad events in I, zero pivots allowed** (stage-wise): under `PivotsOKI I K k0`,
     every empirical parameter up to stage k0 ≤ K converges to the limit parameter. -/
@@ -280,23 +287,36 @@ theorem netsorGenM_moments_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K) {
 
 end Lim
 
-/-- NETSOR⊤+ with bad events in a rate ideal. -/
-theorem netsor_moment_master_rate : netsor_moment_master_rate_identity := by
-  intro M mat tr σ φ ψ hφ hψ K
-  refine ⟨fun I hI hR => ⟨fun f L p hf ε hε => ?_, fun b hb ε hε => ?_⟩, fun hR Ω _ P W hW hlaw => ?_⟩
-  · exact netsorGenM_master_I mat tr σ hI hφ hψ le_rfl (pivotsOKI_of_rankStableI mat tr σ hR K) f L p hf ε hε
-  · exact netsorGenM_moments_I mat tr σ hI hφ hψ K (pivotsOKI_of_rankStableI mat tr σ hR K) hb ε hε
-  · have hS := rateIdeal_summableRate
-    have hOK := pivotsOKI_of_rankStableI mat tr σ hR K
-    refine ⟨fun f L p hf => ae_tendsto_of_summable (μ := fun n => matsLaw M n)
-      (X := fun n Ws => (∑ i, f (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n) (fun ε hε => ?_) P W hW hlaw, ?_⟩
-    · exact netsorGenM_master_I mat tr σ hS hφ hψ le_rfl hOK f L p hf ε hε
-    · refine ae_all_iff.2 fun b => ?_
-      by_cases hb : b ≤ K
-      · refine (ae_tendsto_of_summable (μ := fun n => matsLaw M n)
-          (X := fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b) (fun ε hε => ?_) P W hW hlaw).mono
-          fun ω h _ => h
-        exact netsorGenM_moments_I mat tr σ hS hφ hψ K hOK hb ε hε
-      · exact Eventually.of_forall fun ω h => absurd h hb
-
 end TensorEngine.ProgramsAS
+
+namespace TensorEngine.Programs.GenX
+
+open Limits (PseudoLipschitz)
+open ProgramsAS (rateIdeal_probRate)
+
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
+  (hφ : JointPL φ) (hψ : JointPL ψ)
+include hφ hψ
+
+/-- **Convergence of the parameters, zero pivots allowed** (stage-wise): under `PivotsOK K k0`, every empirical
+    parameter up to stage k0 ≤ K converges in probability to the limit parameter. -/
+theorem thetaHatGM_cvp_deg {K k0 : ℕ} (hk0 : k0 ≤ K) (hOK : PivotsOK mat tr σ φ ψ K k0) :
+    ∀ k, k ≤ k0 → ∀ s t q, CvP (fun n => Limits.weightLaw n k)
+      (fun n E => thetaHatG mat tr σ φ ψ K k E s t q) (thetaStarG mat tr σ φ ψ K k s t q) :=
+  ProgramsAS.thetaHatGM_cvI_deg mat tr σ rateIdeal_probRate hφ hψ hk0 hOK
+
+/-- **Master theorem for NETSOR⊤+ programs, zero pivots allowed** (any stage k0 ≤ K, under `PivotsOK K k0`). -/
+theorem netsorGenM_master_deg {K k0 : ℕ} (hk0 : k0 ≤ K) (hOK : PivotsOK mat tr σ φ ψ K k0) :
+    ∀ (f : (Fin k0 → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
+      Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n k0 Ws i)) / n
+          - ∫ ξ, f (zG mat tr σ φ k0 (thetaStarG mat tr σ φ ψ K k0) ξ) ∂(stdPi k0)|}) atTop (𝓝 0) :=
+  ProgramsAS.netsorGenM_master_I mat tr σ rateIdeal_probRate hφ hψ hk0 hOK
+
+/-- **The moments of a NETSOR⊤+ program converge in probability, zero pivots allowed** (under `PivotsOK K K`). -/
+theorem netsorGenM_moments_deg (K : ℕ) (hOK : PivotsOK mat tr σ φ ψ K K) {b : ℕ} (hb : b ≤ K) :
+    ∀ ε > 0, Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
+        - ∫ ξ, ψ b (fun c : Fin b => pg (thetaStarG mat tr σ φ ψ K b) 4 c c)
+            (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b) ξ) ∂(stdPi b)|}) atTop (𝓝 0) :=
+  ProgramsAS.netsorGenM_moments_I mat tr σ rateIdeal_probRate hφ hψ K hOK hb
+
+end TensorEngine.Programs.GenX

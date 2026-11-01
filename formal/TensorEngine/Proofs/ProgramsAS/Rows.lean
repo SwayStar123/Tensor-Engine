@@ -1,8 +1,9 @@
 /- The law of large numbers for the rows of an iid Gaussian array with the rate n⁻² (`lln_rows_rate`) and its
-   membership in a rate ideal (`lln_rows_I`): the in-probability `lln_rows` (Programs/Master) with the fourth-moment
-   bound of Fourth.lean in place of Chebyshev. -/
+   membership in a rate ideal (`lln_rows_I`); the in-probability `lln_rows` (Programs/Master) is the instance
+   I = `ProbRate`. -/
 import Mathlib.MeasureTheory.Function.L2Space
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.ProgramsAS.CvI
 import TensorEngine.Proofs.ProgramsAS.Fourth
 
@@ -14,7 +15,7 @@ noncomputable section
 namespace TensorEngine.ProgramsAS
 
 open Limits (PseudoLipschitz)
-open Programs (stdPi weightLaw_eq_pi)
+open Programs (stdPi)
 
 /-- A pseudo-Lipschitz function has four moments under the standard Gaussian. -/
 lemma memLp_four_of_pl {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) :
@@ -33,7 +34,7 @@ lemma lln_rows_rate {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} 
     (hε : 0 < ε) : ∃ C : ℝ, ∀ n : ℕ, 0 < n →
       Limits.weightLaw n k {E | ε ≤ |(∑ i, f (E i)) / n - ∫ ξ, f ξ ∂(stdPi k)|} ≤ ENNReal.ofReal (C / (n : ℝ) ^ 2) := by
   obtain ⟨C, -, h⟩ := lln_pi_fourth_le (stdPi k) (memLp_four_of_pl hf) hε
-  exact ⟨C, fun n hn => by rw [weightLaw_eq_pi]; exact h n hn⟩
+  exact ⟨C, h⟩
 
 /-- The rows LLN with bad events in any rate ideal. -/
 theorem lln_rows_I {I : (ℕ → ENNReal) → Prop} (hI : RateIdeal I) {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}

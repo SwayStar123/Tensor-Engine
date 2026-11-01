@@ -20,7 +20,7 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsAS"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEngine.Proofs.Blocks.Block",
-                                 "TensorEngine.Proofs.NetLaw.Transport", "TensorEngine.Proofs.ProgramsAS.Defs")
+                                 "TensorEngine.Proofs.NetLaw.Transport")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -30,11 +30,11 @@ _IDEAL = ("A rate ideal (`ProgramsAS.RateIdeal`) is a class of null sequences of
 _COUPLING_NOTE = ("A.s. is over ANY coupling of the widths (any probability space with measurable maps W_n of law "
                   "`matsLaw M n`; no independence across n), including Yang's product coupling (`as_coupling`), and "
                   "for each fixed test function (the null set depends on it, as in Yang's statement). ")
-_RATE_PROOF = ("Proof: the in-probability proof (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, "
-               "`netsorGenM_moments_deg`) mirrored for convergence with bad events in I: it only uses exact law "
-               "identities (every n) and unions of finitely many bad events, and its Chebyshev LLNs for "
-               "pseudo-Lipschitz functions of iid Gaussian rows are replaced by the fourth-moment LLN, rate O(n⁻²) "
-               "(`ProgramsAS/Fourth.lean`). ")
+_RATE_PROOF = ("Proof: `thetaHatGM_cvI_deg`, `netsorGenM_master_I`, `netsorGenM_moments_I`, of which the "
+               "in-probability theorems (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) are "
+               "the instances I = `ProbRate`: they only use exact law identities (every n) and unions of finitely "
+               "many bad events, and the LLN for pseudo-Lipschitz functions of iid Gaussian rows is the "
+               "fourth-moment LLN, rate O(n⁻²) (`ProgramsAS/Fourth.lean`). ")
 
 
 def _prog(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> dict[str, object]:

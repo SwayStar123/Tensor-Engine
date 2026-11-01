@@ -1,7 +1,9 @@
-/- The two analytic engines of the parameter induction with bad events in a rate ideal I: the LLN with a parameter
-   converging with rate I (`lln_param_I`, from Programs/Transpose/LocPL) and continuity of the Cholesky
-   coefficients when zero pivots have nonzero empirical pivot only on events in I (`cholRec_cvI_deg`,
-   `inv_pivot_cvI_deg`, from Programs/Degenerate/Chol). -/
+/- The analytic engines of the parameter induction with bad events in a rate ideal I: the LLN with a parameter
+   converging with rate I (`lln_param_I`), continuity of the Cholesky coefficients when zero pivots have nonzero
+   empirical pivot only on events in I (`cholRec_cvI_deg`, `inv_pivot_cvI_deg`) and entrywise `CvI` of parameter
+   arrays giving convergence in norm (`cvI_norm_parGM`). Their in-probability versions are the instances
+   I = `ProbRate` (`lln_param`, `cholRec_cvp_deg`, `cholRec_cvp`, `inv_pivot_cvp_deg`, at the end). -/
+import TensorEngine.Proofs.Programs.General.X.MDefs
 import TensorEngine.Proofs.Programs.Transpose.LocPL
 import TensorEngine.Proofs.ProgramsAS.Rows
 
@@ -87,6 +89,27 @@ theorem lln_param_I {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {Θ :
   gcongr
   exact measure_union_le _ _
 
+/-- Entrywise `CvI` of parameter arrays gives convergence in norm with bad events in I. -/
+lemma cvI_norm_parGM {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {Ω : ℕ → Type*}
+    [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {k : ℕ}
+    {θ : ∀ n, Ω n → Programs.GenX.ParG k}
+    {θ₀ : Programs.GenX.ParG k} (h : ∀ s t q, CvI I μ (fun n ω => θ n ω s t q) (θ₀ s t q)) :
+    ∀ δ > 0, I fun n => μ n {ω | δ ≤ ‖θ n ω - θ₀‖} := by
+  intro δ hδ
+  have hsub : ∀ n, {ω | δ ≤ ‖θ n ω - θ₀‖}
+      ⊆ ⋃ p : Fin k × Fin k × Fin 5, {ω | δ ≤ |θ n ω p.1 p.2.1 p.2.2 - θ₀ p.1 p.2.1 p.2.2|} := by
+    intro n ω hω
+    by_contra hc
+    simp only [Set.mem_iUnion, Set.mem_ofPred_eq, not_exists, not_le] at hc
+    have : ‖θ n ω - θ₀‖ < δ := by
+      refine (pi_norm_lt_iff hδ).2 fun s => (pi_norm_lt_iff hδ).2 fun t => (pi_norm_lt_iff hδ).2 fun q => ?_
+      rw [Real.norm_eq_abs]
+      exact hc (s, t, q)
+    exact absurd hω (not_le.mpr this)
+  exact hI.of_le (fun n => prob_le_one) (fun n => (measure_mono (hsub n)).trans (measure_iUnion_fintype_le _ _))
+    (hI.finset_sum (a := fun (p : Fin k × Fin k × Fin 5) n => μ n {ω | δ ≤ |θ n ω p.1 p.2.1 p.2.2 - θ₀ p.1 p.2.1 p.2.2|}) Finset.univ
+      fun p _ => h p.1 p.2.1 p.2.2 δ hδ)
+
 variable {M : ℕ} (mat : ℕ → Fin M)
 
 /-- Continuity of `cholRec` with bad events in I, zero pivots allowed: every pivot of the same matrix before
@@ -148,7 +171,8 @@ theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {
 /-- The inverse pivot converges with bad events in I when the pivot is nonzero in the limit or nonzero
     empirically only on events in I (then both sides are 0⁻¹ = 0). -/
 theorem inv_pivot_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {Ω : ℕ → Type*}
-    [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {P : ∀ n, Ω n → ℝ} {p : ℝ} (hP : CvI I μ P p)
+    [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {P : ∀ n, Ω n → ℝ} {p : ℝ}
+    (hP : CvI I μ P p)
     (h : p ≠ 0 ∨ I fun n => μ n {ω | P n ω ≠ 0}) :
     CvI I μ (fun n ω => (P n ω)⁻¹) p⁻¹ := by
   by_cases h0 : p = 0
@@ -159,3 +183,46 @@ theorem inv_pivot_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
   · exact hP.comp hI (fun x => x⁻¹) (continuousAt_inv₀ h0)
 
 end TensorEngine.ProgramsAS
+
+namespace TensorEngine.Programs
+
+/-- **LLN with a random parameter.** If θ n E → θ₀ in probability (in norm) and F is LocPL at θ₀, then
+    (1/n) Σ_i F(θ n E, E i) → E F(θ₀, ξ), ξ ~ N(0, I_K), the rows E i being iid N(0, I_K). -/
+theorem lln_param {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ} {F : Θ → (Fin K → ℝ) → ℝ} {θ₀ : Θ}
+    (hF : LocPL F θ₀) (θ : ∀ n, (Fin n → Fin K → ℝ) → Θ)
+    (hθ : ∀ δ > 0, Tendsto (fun n => Limits.weightLaw n K {E | δ ≤ ‖θ n E - θ₀‖}) atTop (𝓝 0)) :
+    CvP (fun n => Limits.weightLaw n K) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) :=
+  ProgramsAS.lln_param_I ProgramsAS.rateIdeal_probRate hF θ hθ
+
+variable {M : ℕ} (mat : ℕ → Fin M)
+
+/-- **Continuity of `cholRec` in probability, zero pivots allowed.** If every Gram entry converges in probability,
+    and every pivot of the same matrix before instruction k is either nonzero in the limit or zero with probability
+    → 1 at finite n, then row k of the Cholesky coefficients converges in probability to the row of the limit. -/
+theorem cholRec_cvp_deg {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    [∀ n, IsProbabilityMeasure (μ n)]
+    (Γ : ∀ n, Ω n → ℕ → ℕ → ℝ) (Γs : ℕ → ℕ → ℝ) (hΓ : ∀ a b, CvP μ (fun n ω => Γ n ω a b) (Γs a b))
+    (k : ℕ) (hpiv : ∀ u < k, mat u = mat k → cholRec mat Γs u u ≠ 0 ∨
+      Tendsto (fun n => μ n {ω | cholRec mat (Γ n ω) u u ≠ 0}) atTop (𝓝 0)) :
+    ∀ s, CvP μ (fun n ω => cholRec mat (Γ n ω) k s) (cholRec mat Γs k s) :=
+  ProgramsAS.cholRec_cvI_deg mat ProgramsAS.rateIdeal_probRate Γ Γs hΓ k hpiv
+
+/-- Continuity of `cholRec` in probability: if every Gram entry converges in probability, and every pivot
+    of the same matrix before instruction k is nonzero in the limit, then row k of the Cholesky coefficients
+    converges in probability to the row of the limit. -/
+theorem cholRec_cvp {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    [∀ n, IsProbabilityMeasure (μ n)]
+    (Γ : ∀ n, Ω n → ℕ → ℕ → ℝ) (Γs : ℕ → ℕ → ℝ) (hΓ : ∀ a b, CvP μ (fun n ω => Γ n ω a b) (Γs a b))
+    (k : ℕ) (hpiv : ∀ u < k, mat u = mat k → cholRec mat Γs u u ≠ 0) :
+    ∀ s, CvP μ (fun n ω => cholRec mat (Γ n ω) k s) (cholRec mat Γs k s) :=
+  cholRec_cvp_deg mat Γ Γs hΓ k fun u hu hm => Or.inl (hpiv u hu hm)
+
+/-- The inverse pivot (the λ of a use whose matrix is used again) converges in probability when the pivot is
+    nonzero in the limit or zero with probability → 1 (then both sides are 0⁻¹ = 0). -/
+theorem inv_pivot_cvp_deg {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    [∀ n, IsProbabilityMeasure (μ n)] {P : ∀ n, Ω n → ℝ} {p : ℝ} (hP : CvP μ P p)
+    (h : p ≠ 0 ∨ Tendsto (fun n => μ n {ω | P n ω ≠ 0}) atTop (𝓝 0)) :
+    CvP μ (fun n ω => (P n ω)⁻¹) p⁻¹ :=
+  ProgramsAS.inv_pivot_cvI_deg ProgramsAS.rateIdeal_probRate hP h
+
+end TensorEngine.Programs

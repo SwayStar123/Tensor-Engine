@@ -1,7 +1,8 @@
 /- Block programs with bad events in a rate ideal (`block_master_rate`): every block event has, at every width, the
    probability of the matching event of the embedded square program (`Blocks.dense_event`), so
    `netsorGenM_master_I` / `netsorGenM_moments_I` transfer, and `ae_tendsto_of_summable` gives the a.s. parts. -/
-import TensorEngine.Proofs.ProgramsAS.Master
+import TensorEngine.Generated.ProgramsAS
+import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.Rank
 
 open MeasureTheory Filter Topology

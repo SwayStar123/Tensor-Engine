@@ -1,11 +1,13 @@
 /- Proofs of the generated claim statements of area ProgramsAS (`TensorEngine/Generated/ProgramsAS.lean`, generated
    from `tensor_engine/claims/programs_as.py`). One `<claim>_identity_holds` per claim.
 
-   The lemmas (`ProgramsAS/`): `Defs` (rate ideals, `RankStableI`), `Ideal` (the three instances), `Coupling`
-   (Borel–Cantelli under any coupling and under the product coupling), `Fourth` (fourth-moment LLN, rate n⁻²),
-   `CvI` (convergence with bad events in a rate ideal), `Rows` / `Param` (LLNs over the rows, with a parameter;
-   Cholesky continuity), `Rank` (rank stability in a rate ideal), `Master` (parameters, master theorem, moments),
-   `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs). -/
+   The lemmas (`ProgramsAS/`): `Defs` (rate ideals), `Ideal` (the three instances), `Coupling` (Borel–Cantelli under
+   any coupling and under the product coupling), `Fourth` (fourth-moment LLN, rate n⁻²), `CvI` (convergence with bad
+   events in a rate ideal), `Rows` / `Param` (LLNs over the rows, with a parameter; Cholesky continuity), `Master`
+   (`RankStableI`, parameters, master theorem, moments), `Rank` (rank stability in a rate ideal), `Cor` / `Exec`
+   (general NETSOR⊤, MLP training, executed networks), `Block` (block programs). The in-probability theorems of area
+   Programs are the instances I = `ProbRate` (the `CvP` calculus, `lln_rows`, `lln_param`, `cholRec_cvp_deg`,
+   `netsorGenM_master_deg`, ...). -/
 import TensorEngine.Proofs.ProgramsAS.Block
 import TensorEngine.Proofs.ProgramsAS.Exec
 

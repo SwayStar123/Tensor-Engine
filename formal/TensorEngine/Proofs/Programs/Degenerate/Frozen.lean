@@ -15,8 +15,8 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Degenerate.Rank
-import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.General.X.Congr
+import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

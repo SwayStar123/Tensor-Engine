@@ -1,6 +1,7 @@
 /- The three rate ideals `ProbRate`, `SummableRate`, `InvSqRate` and the closure lemmas the
    rate-ideal version of the in-probability proof uses (zero, domination, finite sums, C/n² bounds). -/
 import Mathlib.Analysis.PSeries
+import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
 import TensorEngine.Proofs.ProgramsAS.Defs
 
 open MeasureTheory Filter Topology

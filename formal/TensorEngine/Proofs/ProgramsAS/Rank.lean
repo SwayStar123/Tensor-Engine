@@ -2,7 +2,6 @@
    and degenerate-use moment-freeness give `RankStableI I` for every rate ideal (the pivot events are empty, hence
    in I by `RateIdeal.zero`), and `RankStableI I` gives `RankStableG` (rate ideals are null). -/
 import TensorEngine.Proofs.Programs.Degenerate.Rank
-import TensorEngine.Proofs.ProgramsAS.Ideal
 
 open MeasureTheory
 

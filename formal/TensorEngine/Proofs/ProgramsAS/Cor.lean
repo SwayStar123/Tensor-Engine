@@ -1,9 +1,11 @@
-/- Corollaries of the rate-ideal master theorem: the general NETSOR⊤ master theorem almost surely at rate n⁻²
+/- Corollaries of the rate-ideal master theorem: NETSOR⊤+ with bad events in a rate ideal and almost surely
+   (`netsor_moment_master_rate`), the general NETSOR⊤ master theorem almost surely at rate n⁻²
    (`netsor_general_master_as`), and one SGD step / T SGD steps of an MLP with rate n⁻² and a.s. (`netsor_mlp_sgd_step_rate`,
    `netsor_mlp_t_steps_rate`), stated as the generated claims. Rate n⁻² gives complete convergence (`invSq_summable`),
    hence a.s. under every coupling of the widths (`ae_tendsto_of_summable`). -/
+import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.ProgramsAS.Master
+import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.Rank
 
 open MeasureTheory Filter Topology
@@ -43,6 +45,25 @@ end Helpers
 
 open Programs.GenX (mlpMat mlpTr mlpPhi mlpPsi xM gvarsT thetaStarG zG momF pg tK tMat tTr tPhi tPsi jointPL_mlpPhi
   jointPL_mlpPsi mlp_nonDegenerate jointPL_tPhi jointPL_tPsi mlpT_nonDegenerate)
+
+/-- NETSOR⊤+ with bad events in a rate ideal. -/
+theorem netsor_moment_master_rate : netsor_moment_master_rate_identity := by
+  intro M mat tr σ φ ψ hφ hψ K
+  refine ⟨fun I hI hR => ⟨fun f L p hf ε hε => ?_, fun b hb ε hε => ?_⟩, fun hR Ω _ P W hW hlaw => ?_⟩
+  · exact netsorGenM_master_I mat tr σ hI hφ hψ le_rfl (pivotsOKI_of_rankStableI mat tr σ hR K) f L p hf ε hε
+  · exact netsorGenM_moments_I mat tr σ hI hφ hψ K (pivotsOKI_of_rankStableI mat tr σ hR K) hb ε hε
+  · have hS := rateIdeal_summableRate
+    have hOK := pivotsOKI_of_rankStableI mat tr σ hR K
+    refine ⟨fun f L p hf => ae_tendsto_of_summable (μ := fun n => Programs.matsLaw M n)
+      (X := fun n Ws => (∑ i, f (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n) (fun ε hε => ?_) P W hW hlaw, ?_⟩
+    · exact netsorGenM_master_I mat tr σ hS hφ hψ le_rfl hOK f L p hf ε hε
+    · refine ae_all_iff.2 fun b => ?_
+      by_cases hb : b ≤ K
+      · refine (ae_tendsto_of_summable (μ := fun n => Programs.matsLaw M n)
+          (X := fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b) (fun ε hε => ?_) P W hW hlaw).mono
+          fun ω h _ => h
+        exact netsorGenM_moments_I mat tr σ hS hφ hψ K hOK hb ε hε
+      · exact Eventually.of_forall fun ω h => absurd h hb
 
 /-- **General NETSOR⊤ master theorem, almost surely at rate n⁻².** -/
 theorem netsor_general_master_as : TensorEngine.netsor_general_master_as_identity := by

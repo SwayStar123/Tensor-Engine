@@ -3,7 +3,6 @@
    `avg_stableLip_le` for degree 1 (moments). Every probabilistic input is then an average of the frozen rows. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.ProgramsAS.StableDefs
 

@@ -1,5 +1,5 @@
-/- Convergence in probability with bad events in a rate ideal I (`CvI`): the calculus of `CvP` (Programs/Plumbing,
-   Degenerate/Chol, General/X/MRowCvp) with `Tendsto … (𝓝 0)` replaced by membership in I. `CvI ProbRate` is `CvP`. -/
+/- Convergence in probability with bad events in a rate ideal I (`CvI`): the calculus of `CvP` with `Tendsto … (𝓝 0)`
+   replaced by membership in I. `CvI ProbRate` is `CvP`. -/
 import TensorEngine.Proofs.ProgramsAS.Ideal
 
 open MeasureTheory Filter Topology
@@ -112,25 +112,6 @@ lemma CvI.inv_of_zero (hI : RateIdeal I) {Y : ∀ n, Ω n → ℝ} (hY : I fun n
   have h := CvI.div_of_den_zero (μ := μ) hI (X := fun _ _ => (1 : ℝ)) hY 1
   simp only [one_div] at h
   exact h
-
-/-- Entrywise `CvI` of parameter arrays gives convergence in norm with bad events in I. -/
-lemma cvI_norm_parGM (hI : RateIdeal I) {k : ℕ} {θ : ∀ n, Ω n → Programs.GenX.ParG k}
-    {θ₀ : Programs.GenX.ParG k} (h : ∀ s t q, CvI I μ (fun n ω => θ n ω s t q) (θ₀ s t q)) :
-    ∀ δ > 0, I fun n => μ n {ω | δ ≤ ‖θ n ω - θ₀‖} := by
-  intro δ hδ
-  have hsub : ∀ n, {ω | δ ≤ ‖θ n ω - θ₀‖}
-      ⊆ ⋃ p : Fin k × Fin k × Fin 5, {ω | δ ≤ |θ n ω p.1 p.2.1 p.2.2 - θ₀ p.1 p.2.1 p.2.2|} := by
-    intro n ω hω
-    by_contra hc
-    simp only [Set.mem_iUnion, Set.mem_ofPred_eq, not_exists, not_le] at hc
-    have : ‖θ n ω - θ₀‖ < δ := by
-      refine (pi_norm_lt_iff hδ).2 fun s => (pi_norm_lt_iff hδ).2 fun t => (pi_norm_lt_iff hδ).2 fun q => ?_
-      rw [Real.norm_eq_abs]
-      exact hc (s, t, q)
-    exact absurd hω (not_le.mpr this)
-  exact hI.of_le (fun n => prob_le_one) (fun n => (measure_mono (hsub n)).trans (measure_iUnion_fintype_le _ _))
-    (hI.finset_sum (a := fun (p : Fin k × Fin k × Fin 5) n => μ n {ω | δ ≤ |θ n ω p.1 p.2.1 p.2.2 - θ₀ p.1 p.2.1 p.2.2|}) Finset.univ
-      fun p _ => h p.1 p.2.1 p.2.2 δ hδ)
 
 end CvI
 
