@@ -96,12 +96,12 @@ lemma chol_sq_sum_le :
       funext ξ
       simp only [X, D, Submodule.coe_smul, Submodule.coe_sub, Submodule.coe_sum, Pi.smul_apply, Pi.sub_apply,
         Finset.sum_apply, smul_eq_mul]
-      rw [sg_dir_rec mat tr σ φ hs θ ξ, pg_star_inv mat tr σ ψ hGC hs hk ((cls_eq_iff mat tr).1 hc).1.symm]
+      rw [sg_dir_rec mat tr σ φ hs θ ξ, pg_star_inv_of_cont mat tr σ ψ hGC hs hk ((cls_eq_iff mat tr).1 hc).1.symm]
       congr 2
       refine Finset.sum_congr rfl fun t _ => ?_
       rw [hc]
       split_ifs with htc
-      · rw [pg_star_chol mat tr σ ψ hGC hs t.isLt.le]
+      · rw [pg_star_chol_of_cont mat tr σ ψ hGC hs t.isLt.le]
         simp [hθ]
       · simp)
   have h4 := hgs.2.2.2 k le_rfl rfl

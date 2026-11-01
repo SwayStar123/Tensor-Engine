@@ -351,7 +351,7 @@ lemma l2Form_apply {u : ℕ} (f g : plSub u) :
 variable (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {φ}
 
 /-- The limit parameters of the earlier stages, read at stage u, are the stage-u Cholesky quantities. -/
-lemma pg_star_chol (hφ : JointPL φ) {K u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
+lemma pg_star_chol_of_cont {K u s t : ℕ} (hGC : GramCont mat tr σ φ ψ K u) (hs : s < u) (ht : t ≤ s) :
     pg (thetaStarG mat tr σ φ ψ K u) 0 s t
       = cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s t := by
   rw [pg_thetaStarGM_stage mat tr σ φ ψ (Nat.succ_le_of_lt hs) 0 (Nat.lt_succ_self s)
@@ -359,9 +359,15 @@ lemma pg_star_chol (hφ : JointPL φ) {K u s t : ℕ} (hs : s < u) (ht : t ≤ s
   show pg (growP (thetaStarG mat tr σ φ ψ K s) _) 0 s t = _
   rw [pg_growP_new _ _ 0 (Nat.lt_succ_of_le ht)]
   show cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s t = _
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage mat tr σ hφ hs.le hc hd).symm) t
+  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage_of_cont mat tr σ hGC hs.le hc hd).symm) t
 
-lemma pg_star_inv (hφ : JointPL φ) {K u s : ℕ} (hs : s < u) (hu : u < K) (hm : mat u = mat s) :
+lemma pg_star_chol (hφ : JointPL φ) {K u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
+    pg (thetaStarG mat tr σ φ ψ K u) 0 s t
+      = cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s t :=
+  pg_star_chol_of_cont mat tr σ ψ (gramCont_of_jointPL mat tr σ hφ) hs ht
+
+lemma pg_star_inv_of_cont {K u s : ℕ} (hGC : GramCont mat tr σ φ ψ K u) (hs : s < u) (hu : u < K)
+    (hm : mat u = mat s) :
     pg (thetaStarG mat tr σ φ ψ K u) 3 s s
       = (cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s s)⁻¹ := by
   rw [pg_thetaStarGM_stage mat tr σ φ ψ (Nat.succ_le_of_lt hs) 3 (Nat.lt_succ_self s) (Nat.lt_succ_self s)]
@@ -371,7 +377,12 @@ lemma pg_star_inv (hφ : JointPL φ) {K u s : ℕ} (hs : s < u) (hu : u < K) (hm
     (cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s s)⁻¹ else 0) = _
   rw [if_pos ⟨rfl, ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩⟩]
   congr 1
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage mat tr σ hφ hs.le hc hd).symm) s
+  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage_of_cont mat tr σ hGC hs.le hc hd).symm) s
+
+lemma pg_star_inv (hφ : JointPL φ) {K u s : ℕ} (hs : s < u) (hu : u < K) (hm : mat u = mat s) :
+    pg (thetaStarG mat tr σ φ ψ K u) 3 s s
+      = (cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s s)⁻¹ :=
+  pg_star_inv_of_cont mat tr σ ψ (gramCont_of_jointPL mat tr σ hφ) hs hu hm
 
 /-- **Gram-Schmidt in L².** If the limit pivots of the earlier uses of u's class are nonzero (u < K), the limit
     pivot of u is the L² norm of its Gram-Schmidt residual: L*_uu² = E res_u(ξ)². -/
