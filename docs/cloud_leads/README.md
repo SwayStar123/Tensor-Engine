@@ -9,18 +9,18 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 2, 3, 4, 5, 7, 9 | done (train 2, #33) |
 | 6, 10, 11 | done (train 3, #43) |
 | 19 | done (#43) |
-| 8 | start now (`lint()` is on master) |
-| 12, 13 | done; in train 4 (#54) |
+| 8 | in progress (launched 2026-10-31) |
+| 12, 13 | done; landing in 26 |
 | 14 | done (#37); landing in train 5 |
 | 15–17 | in progress |
-| 18 | in progress (remove the lr-free research) |
+| 18 | in progress (remove the lr-free research; launched 2026-10-31) |
 | 20 | test suite speed and memory; start now |
-| 21 | done; in train 4 (#54) |
+| 21 | done; landing in 26 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
-| 24 | done; in train 4 (#54) |
+| 24 | done; landing in 26 |
 | 25 | close the open coefficient certificates (todo item 3); start now |
-| 26 | PR #54 |
+| 26 | integration train 4: #42, #39, #45, #35; start now |
 | 27 | frontend reach 2 (torch top-k MoE dispatch, width-dependent tables, T5 bias, Whisper Conv1d); start now |
 | 28 | no silent failures on the library path (lineage overlap, layout views, an audit); start now |
 | 29 | rule language 2: 4-channel Lean model, then port the remaining kinds; start now, merge train 4 when it lands |
@@ -30,6 +30,19 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 33 | the rectangular-class Z-dot theorem behind the fan_in / fan_out decomposition; start now |
 | 34 | module conformance on both release models (unblocks gate 1a.1); start now |
 | 35 | CPU transfer evidence on real HF models through the public API; start now |
+| 36 | faster derivations and a sharded suite, no behaviour change; start now, lands after #46 and #54 |
+| 37 | routed experts' changes add as √k, not aligned (route over-estimate found by #49); start now |
+| 38 | DeepSeek passes gate 1a.1 on its merits (every #49 miss fixed at its root); stacks on #49 |
+| 39 | Master Theorem with almost-sure convergence (Lean); from #51's head |
+| 40 | NETSOR⊤+ moments without rank stability (Lean); from #51's head |
+| 41 | Master Theorem beyond Gaussian init: universality, then Haar-orthogonal (Lean); from #51's head |
+| 42 | which ViT parameter group's coefficient is off (per-group lr diagnostic); from #53's head |
+| 43 | the engine's soundness theorem: derive() returns the maximal-update parametrization (Lean) |
+| 44 | a multi-layer transformer trained under Adam, every layer, every step (Lean) |
+| 45 | the joint width-depth limit for gradient-trained residual stacks (Lean); launch when limits allow |
+| 46 | finite-width error bounds and the engine's minimum width (Lean + engine); launch when limits allow |
+| 47 | an SDE theorem for Adam's batch and duration rules (Lean + theory); launch when limits allow |
+| 48 | HDiT with independent stage widths and depths: the merge / split defect, multi-axis transfer |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -101,8 +114,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - run `python tools/lean_imports.py --write` after moving declarations.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Full Python suite** (`python -m pytest -n auto --dist loadfile`) before opening the PR. Paste the real summary
-  line(s) into the PR.
+- **Full Python suite** (`python -m pytest -n auto --dist loadfile`) once, at the final head, before opening the PR.
+  Paste the real summary line(s) into the PR. While iterating (and in subagents), run the fast tier
+  (`-m "not slow and not lean"`) and the touched test files instead. Rerun the full suite only if code changed after
+  that run.
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.
