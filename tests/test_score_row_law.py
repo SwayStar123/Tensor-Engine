@@ -283,11 +283,14 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     assert (np.diag(mass)[:2] == 0).all() and (np.diag(mass)[2:] < 1).all()       # the sink keeps part of each row
 
 
-@pytest.mark.parametrize("value_rho", [0.0, 0.09, 0.5, 1.0])
+@pytest.mark.parametrize("value_rho", [0.0, 0.09, 0.5, pytest.param(1.0, marks=pytest.mark.xfail(strict=True, reason=(
+    "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean "
+    "(0.665 against the covariance ratio 0.652 here): docs/todo.md")))])
 def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     """With a sink a row's key weights sum to m_t < 1 (0 on a keyless row), so values with a common part of share rho
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
-    `attend_out`'s RMS and mean cosine over the rows of nonzero power against the shipped sink softmax. Tolerance:
+    `attend_out`'s RMS and correlation against the shipped sink softmax, the latter as its consumers read it (a uniform
+    off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Tolerance:
     4 SE of the difference, from the spread of 10 batches of `softmax.SAMPLES` draws (the engine's tables are one such
     batch)."""
     from tensor_engine.primitives import softmax as softmax_module
@@ -306,13 +309,18 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     def statistics(o):
         cov = o.T @ o / len(o)
         power = np.diag(cov)
-        live = np.flatnonzero(power > 1e-12)
-        cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
-        return np.array([np.sqrt(power.mean()), (cos.sum() - np.trace(cos)) / (len(live) * (len(live) - 1))])
+        return np.array([np.sqrt(power.mean()), (cov.sum() - power.sum()) / ((len(power) - 1) * power.sum())])
     measured = statistics(out)
     spread = np.std([statistics(o) for o in np.split(out, batches)], axis=0, ddof=1)
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
     assert (np.abs(predicted - measured) < 4 * spread * np.sqrt(1 + 1 / batches)).all(), (predicted, measured, spread)
+
+
+@pytest.mark.parametrize("value_rho", [0.0, 1.0])
+def test_attend_output_with_one_live_row_is_uncorrelated(value_rho):
+    """Rows 0, 1 keyless, row 2 sees one key: the zero rows share no covariance with it, so the correlation is 0."""
+    from tensor_engine.primitives.attend import attend_out
+    assert attend_out(3, 2, 1.0, 1.0, value_rho, Visibility("blocks", block=2, sink=0.0))[1] == 0.0
 
 
 def test_attend_output_with_no_live_row_raises():
