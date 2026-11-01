@@ -2413,8 +2413,13 @@ def _attribute_summary():
 def _calls_of(chunks):
     sources: dict = {}
     for chunk in chunks:
-        with _gc_paused():
+        collecting = gc.isenabled()
+        gc.disable()                # a chunk's objects are long-lived: a full pass over the rest of the heap per chunk
+        try:                        # costs more than the load
             calls = _SourceUnpickler(io.BytesIO(chunk), sources).load()
+        finally:
+            if collecting:
+                gc.enable()
         yield from calls
 
 

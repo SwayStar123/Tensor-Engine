@@ -33,9 +33,10 @@ def build_key(files, root: Path = REPO) -> str:
 
 def default_sources() -> list[Path]:
     """What the rulecheck corpus reads: the engine package, and every tests helper (the topic modules, which are
-    `test_*.py` files, only through `test_rulecheck.py`)."""
+    `test_*.py` files, only through `test_rulecheck.py`; the builder's interpreter never loads `conftest.py`)."""
     package = [p for p in (REPO / "tensor_engine").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    tests = [p for p in (REPO / "tests").glob("*.py") if not p.name.startswith("test_") or p.name == "test_rulecheck.py"]
+    tests = [p for p in (REPO / "tests").glob("*.py")
+             if p.name == "test_rulecheck.py" or not p.name.startswith("test_") and p.name != "conftest.py"]
     return [*package, *tests]
 
 

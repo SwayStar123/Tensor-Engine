@@ -179,13 +179,14 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
     "test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
     "test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
+    "test_rulecheck_differential_attributes_core.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_core.py::test_lean_below_merged_kinds_are_exercised",
     "test_rulecheck_differential_attributes_helpers_a.py::test_init_only_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_a.py::test_other_owner_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_b.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_c.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding",
-    "test_rulecheck_differential_attributes_helpers_d.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage",
+    "test_rulecheck_differential_attributes_helpers_d.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_mutation.py::test_attribute_mutation_corpora_leave_shared_cache_untouched",
     "test_rulecheck_differential_attributes_mutation.py::test_attribute_witness_search_restores_owner_attributes",
     "test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches",
@@ -239,7 +240,6 @@ HEAVY = frozenset(f"tests/{name}" for name in (
     "test_claims_blocks.py",
     "test_copy_sum.py",
     "test_release_train.py",
-    "test_rulecheck_differential_attributes_core.py",
     "test_tp_limit.py",
 ))
 HEAVY_SCOPE = "heavy files"
