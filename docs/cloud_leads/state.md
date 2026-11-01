@@ -45,7 +45,7 @@ every line as predicted).
 | #69 | 43 | engine soundness: x* is the lexicographic max of the executed stable set (k = 1, 2 unconditional; k ≥ 3 given named facts); silent alignment gap at a non-odd activation | lead self-check (engine fix asked); based on #51; train 6 |
 | #70 | 42 | ViT per-group diagnostic: per-role base constants, not exponents; Llama norm-gain lr is a theory lead (todo 10.7); undocumented lr·wd coupling under torch AdamW | self-check done (head 1e4a985); stacked on #53; lands after train 5b |
 | #71 | 37 | route √k: experts' own changes add as √k (frozen-router test −0.50 ± 0.015); routed output stays 0 along granularity (#49's −0.47 is finite-size); DeepSeek / Kimi exponents unchanged | lead self-check; builds on #49 |
-| #72 | 49 | speed bundle (#46 + #60 on train 4): byte-identical output, frontier 2.6× faster, full suite 1:28 at -n 3 (master doesn't finish) | lead self-check; then merge before trains 5a / 5b finish |
+| #72 | 49 | speed bundle (#46 + #60 on train 4): byte-identical output, frontier 2.6× faster, full suite 1:20 at -n 4 with Lean (peak 11.9 GB) | self-check done (head a45fa02f); waits for #73, then the lead merges master, re-audits memo keys (3 known seams from its trial merge) and reruns memo / Lean differential / golden checks |
 | #73 | 50 | train 5a (#37 #44 #50 #55 #48 #56): Lean clean; suite 24 failed = 4 seam (fixed) + 19 env pins + golden | lead self-check (SHAMPOO2 init-step assumption asked); then Windows golden (78 rms last-digit lines) and merge; lands before #72 |
 
 Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
