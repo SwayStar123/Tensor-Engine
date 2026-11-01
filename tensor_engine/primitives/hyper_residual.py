@@ -371,13 +371,11 @@ class HyperResidual(Primitive):
         expected = tuple(((q, name), read) for q in ("grad", "param")
                          for name in ("A", "W_pre", "S_pre", "W_head_pre", "S_head_pre"))
         expected += tuple((("grad", name), eps_width) for name in ("xf", "head_pre"))
-        expected += ((("width", "param", "S_res"), "inside [attained n^-3/2, bound] up to seed noise: a bias summed over "
-                      "8 positions, -1.75 +- 0.17 at 3 seeds (at 32 positions and 4 seeds it conforms: "
-                      "tests/test_streammix.py, res path)"),)
         expected += tuple((("delta", name), eps) for name in ("B", "W_res", "S_res"))
+        # 32 positions x 3 seeds: S_res's gradient (a bias's, summed over the positions) resolves inside its interval
         return ConformanceCase(graph=conformance_graph, axes=("width", "depth"), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
-                                       ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4), ("seeds", 3),
+                                       ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 16), ("seeds", 3),
                                        ("init_independent_of", ())),
                                expected=expected)
 
