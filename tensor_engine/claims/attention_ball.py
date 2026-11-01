@@ -47,6 +47,10 @@ ATTENTION_VALUE_BACKWARD_ENERGY = Claim(
 # the weights both averaging claims read are probabilities (`primitives.base.Averaging` requires this fact)
 _PROBABILITY_ROW = """∀ (T : ℕ) (q : Fin T) (z : Fin T → ℝ),
   (∀ j, 0 ≤ Ops.causalSoftmaxRow q z j) ∧ ∑ j, Ops.causalSoftmaxRow q z j = 1"""
+# the executed rows the `q` of `_PROBABILITY_ROW` stands for
+_ROWS = (" Covers every row the averaging hook answers: executed causal row t is q = min(t, T - 1) (rows past the last "
+         "key are full rows); an unmasked or cross-attention row is q = Fin.last with T the key count "
+         "(`causalSoftmaxRow_last`: e^{z_j} / sum_k e^{z_k}); the query count does not enter.")
 
 ATTENTION_VALUE_WEIGHT_GRADIENT = Claim(
     name="attention_value_weight_gradient",
@@ -55,7 +59,7 @@ ATTENTION_VALUE_WEIGHT_GRADIENT = Claim(
         "One causal-softmax query row p (K=q+1 visible keys), output cotangent u, inputs a_j, x_bar=sum_j p_j a_j: "
         "the executed weight gradient of the value projection is k u x_bar^T; linear k D x_bar is the attend of the "
         "per-key outputs linear k D a_j (the attend output's change at fixed p); <G, D>_F = <u, linear k D x_bar>; "
-        "the bias gradient is u. Exact, any K>=1, one head (H heads: H such terms)."
+        "the bias gradient is u. Exact, any K>=1, one head (H heads: H such terms)." + _ROWS
     ),
     terms=(),
     facts={PROBABILITY_WEIGHTS: _PROBABILITY_ROW},
@@ -80,7 +84,7 @@ ATTENTION_AVERAGE_ENERGY = Claim(
         "||y_j||^2>=m>=0 and <y_j,y_l> >= -c, c>=0 (j!=l visible), then ||x_bar||^2 >= (m+c)/K - c; if visible "
         "||y_j||^2<=M then ||x_bar||^2<=M (Jensen). Deterministic, any probabilities. With y_j the value "
         "projection's inputs (m = n ms(x), c = o(n)): ms(x_bar) >= ms(x)/K; with y_j = k D a_j: the change at fixed "
-        "p is at most the largest per-key change. Sharp: `attention_average_energy_sharp`."
+        "p is at most the largest per-key change. Sharp: `attention_average_energy_sharp`." + _ROWS
     ),
     terms=(),
     facts={PROBABILITY_WEIGHTS: _PROBABILITY_ROW},
