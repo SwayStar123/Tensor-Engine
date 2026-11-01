@@ -20,7 +20,7 @@ from ..assumptions import Stated
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from .base import Primitive
+from .base import Dependence, Primitive
 from .softmax import mean_sum_p2, softmax_draws
 
 SPREAD_MEMBERS = Stated(
@@ -78,6 +78,10 @@ class FeatureSoftmax(Primitive):
 
     def carried(self, op):
         return ()                           # weights over the entries, not the logits' coordinates
+
+    def dependence(self, op):
+        # `predict`'s quadrature draws the N logits along ``over`` i.i.d. (`mean_sum_p2`, `member_overlap`)
+        return Dependence(along=((0, op.attrs["over"]),))
 
     # ----- structural zeros: weights summing to 1 -------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

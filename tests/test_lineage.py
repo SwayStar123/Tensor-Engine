@@ -1012,3 +1012,64 @@ def test_a_sum_over_pretrained_operands_is_coherent_naming_them(kind):
     (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == kind]
     assert contraction.coherent
     assert contraction.reason == f"{subject} share embed; {subject} read pretrained A, pretrained B"
+
+
+def _routed_softmax(duplicated: bool):
+    """Router probabilities over 4 experts, from a linear map of the stream or from two copies of one 2-wide map."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    feats, d, classes = g.dim("feats"), g.dim("d", width=1), g.dim("classes")
+    experts, half = g.dim("experts", base_size=4), g.dim("half", base_size=2)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    if duplicated:
+        a = g.linear(h, half, "W_a")
+        logits = g.concat([a, a], (experts,), "logits")
+    else:
+        logits = g.linear(h, experts, "W_r")
+    g.loss(g.linear(g.feature_softmax(logits, experts, "probs"), classes, "W_out"))
+    return g
+
+
+def test_a_feature_softmax_over_repeated_logits_rejects_its_init_moment():
+    """`predict` draws the logits along ``over`` i.i.d.: a router's distinct rows pass, two copies of one map do not
+    (found along the experts, its init moment rejects)."""
+    assert correlated_operands(_routed_softmax(False))[0] == []
+    g = _routed_softmax(True)
+    (found,) = correlated_operands(g)[0]
+    assert str(found) == ("probs: feature_softmax reads the entries of logits along experts as independent at init, "
+                          "but they read 'W_a' at more than one coordinate along it")
+    derivation = derive_for(g, ADAM)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"feats": 8, "d": 16, "classes": 4, "experts": 4, "half": 2}, {"width": 4.0}, {}))
+    with pytest.raises(NotImplementedError, match=r"^probs: feature_softmax .* init moment has no rule"):
+        model.predicted_rms(4)
+
+
+def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_read_one():
+    """T5's bucket table read at min(q - k, 3): no operand pair (nothing found); the scores add the table's variance on
+    the visible pairs (executed, mean over 3 seeds), and two queries share an entry at a key only where both read one
+    row (1 of the 20 visible pairs: q = 3, 4 at k = 0)."""
+    from tensor_engine.primitives.score_bias import conformance_graph, shared_row
+    from tensor_engine.validate import _draw_inputs
+    g = conformance_graph()
+    index = g.tensors["biased"].producer.attrs["index_table"]
+    assert correlated_operands(g)[0] == []
+    assert shared_row(index) == pytest.approx(1 / 20)
+    derivation = derive_for(g, ADAM)
+    visible = torch.tensor(index) >= 0
+    measured = []
+    for seed in range(3):
+        torch.manual_seed(seed)
+        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                           Shape({"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8},
+                                 {"width": 16.0}, {})).double()
+        predicted = model.predicted_rms(5, batch=256)
+        table = model.weight_std(g.tensors["biased"].producer)
+        assert predicted["biased"][0] == pytest.approx(math.hypot(predicted["scores"][0], table), rel=1e-12)
+        model.tape = []
+        with torch.no_grad():
+            model(None, inputs=_draw_inputs(model, 256, 5))
+        measured.append({op.output.name: value[:, visible].pow(2).mean().item() for op, _, _, value in model.tape
+                         if op.output.name in ("scores", "biased")})
+    assert table == 1.0
+    assert sum(m["biased"] for m in measured) / 3 == pytest.approx(predicted["biased"][0] ** 2, rel=0.05)

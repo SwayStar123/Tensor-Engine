@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
+from .base import ALL, KEYS, POSITION, SHIFTS, Dependence, Primitive, mix, passes, weight_std
 from .bias import Bias
 
 
@@ -62,6 +62,15 @@ class ScoreBias(Bias):
             raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
                              "rows")
 
+    def dependence(self, op):
+        return Dependence()     # its input plus a table entry per pair: no operand pair (the table is no lineage source)
+
+    def predict(self, op, xs, ctx):
+        """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one
+        row (`shared_row`)."""
+        std = weight_std(op, ctx)
+        return xs[0] if std == 0.0 else mix(xs[0], (std, shared_row(op.attrs["index_table"])))
+
     def invariance(self, op, out, copies):
         # a change of b is a shift constant along the keys where each query reads one row, the same everywhere where
         # the whole table reads one
@@ -90,6 +99,13 @@ class ScoreBias(Bias):
         base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
         return ConformanceCase(conformance_graph, tol=0.2, kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4),
                                                                    ("seeds", 3), ("base", base)))
+
+
+def shared_row(index) -> float:
+    """The fraction of (query, other query, key) triples, both pairs read, that read one row."""
+    pairs = [(a == b) for k in range(len(index[0])) for q, keys in enumerate(index) for other in index[q + 1:]
+             if (a := keys[k]) >= 0 and (b := other[k]) >= 0]
+    return sum(pairs) / len(pairs) if pairs else 0.0
 
 
 def conformance_graph() -> Graph:
