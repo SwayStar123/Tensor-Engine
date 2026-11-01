@@ -272,8 +272,9 @@ class Linear(Primitive):
             if op.param.group_dims:
                 return no_rule(op, "no bound derived: a grouped convolution's output holds its (group, out) dims in "
                                    "one channel axis, which no layout places")
-            if feature_axes(op.inputs[0]) != (-3,) or feature_axes(op.output) != (-3,):
-                return no_rule(op, "no bound derived: no layout places its channels on the axis conv2d reads")
+            channels = (-1 - len(op.attrs["spatial"]["kernel_size"]),)
+            if feature_axes(op.inputs[0]) != channels or feature_axes(op.output) != channels:
+                return no_rule(op, "no bound derived: no layout places its channels on the axis the convolution reads")
         elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
             return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
         k, read = factor(ctx, op), "l1" if _selects(op) else "rms"

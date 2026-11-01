@@ -232,7 +232,6 @@ class Pool(Primitive):
 
     def trace(self, builder, node, args):
         from ..frontend import Axis, FrontendError, Value
-        from .keymask import _argument
         values, logits = args[0], args[1]
         if values.axes[1].role != "pos" or values.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: pool needs (batch, positions, ..., channels)")
@@ -244,7 +243,7 @@ class Pool(Primitive):
             axes[1] = Axis("pos", runtime_position=("floordiv", source, block))
         if overlap:
             axes[-1] = Axis("feat", builder.dim(*builder.sizes(node, -1)))
-        bias = _argument(builder, node, args, 3, "bias")
+        bias = builder.argument(node, "bias", 3)
         name = False
         if bias is not None:
             if bias.kind != "param":

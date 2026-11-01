@@ -5,10 +5,10 @@ import math
 
 from .. import provenance, rulelang
 from ..capture import shifted
-from ..graph import Graph, Tensor
+from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import Primitive
+from .base import MASKED, Primitive, every_entry, loaded_table_stated
 from .dependence import pointwise
 
 
@@ -40,11 +40,18 @@ class Offset(Primitive):
         backward=(claim("ADD_BACKWARD", g=G),))
     claims = rule_set.claims()
 
+    stated = loaded_table_stated
+
     def equivariant_at(self, op):
         return "table" not in op.attrs      # a table may differ between slices
 
     def keeps_entries(self, op):
         return True
+
+    def keeps_hidden(self, op, hidden):
+        # -inf + c = -inf for a recorded finite c (an infinite one makes NaN); 0 + c is not 0
+        return hidden == MASKED and every_entry(op.attrs.get("value", op.attrs.get("table_value", math.nan)),
+                                                math.isfinite)
 
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value
@@ -88,7 +95,7 @@ class Offset(Primitive):
             return no_rule(op, "no bound derived: its fixed table is not recorded")
         x = xs[0]
         norm = x.norm if x.norm in ("rms", "max") else "rms"
-        c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx)).abs().max().item()
+        c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx, whole=True)).abs().max().item()
         c = const(c) if "value" in op.attrs else const(c, f"{op.output.name}: a fixed table's entries")
         return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
                        also={"max": x.size_in("max") + c})
@@ -124,7 +131,7 @@ class Offset(Primitive):
         from ..tp.series import Series
         from ..tp.tape import Node
         if "table_value" in op.attrs:
-            value = torch.as_tensor(op.attrs["table_value"], dtype=model.dtype)
+            value = _constant(op, torch.zeros((), dtype=model.dtype), model.ctx)
             if value.ndim > len(xs[0].axes):
                 raise ValueError(f"offset {op.output.name}: table rank {value.ndim} exceeds input rank {len(xs[0].axes)}")
             axes = xs[0].axes[-value.ndim:] if value.ndim else ()
@@ -135,17 +142,50 @@ class Offset(Primitive):
         return model.tape.add(xs[0], constant, name)
 
 
-def _constant(op, like=None, ctx=None):
-    """Return the scalar or recorded table offset."""
+def selected_table(table, steps, leaf):
+    """``table`` after the recorded views and selections (method, integer arguments) of `_Builder.select_table`,
+    their count expressions evaluated by `count_value` with ``leaf``."""
+    def evaluate(arg):
+        if isinstance(arg, slice):
+            return slice(evaluate(arg.start), evaluate(arg.stop), evaluate(arg.step))
+        return arg if arg is None or arg is Ellipsis else count_value(arg, leaf)
+
+    for method, args in steps:
+        values = [evaluate(arg) for arg in args]
+        table = table[tuple(values)] if method == "getitem" else getattr(table, method)(*values)
+    return table
+
+
+def _constant(op, like=None, ctx=None, whole=False):
+    """Return the scalar or recorded table offset; a runtime-selected table selected at ``ctx``'s runtime extents, or
+    with ``whole`` its whole source table (which holds every entry a selection reads)."""
     if "value" in op.attrs:
         return float(op.attrs["value"])
     if "table_value" in op.attrs and like is not None:
         import torch
-        return torch.as_tensor(op.attrs["table_value"], dtype=like.dtype, device=like.device)
+        table = torch.as_tensor(op.attrs["table_value"], dtype=like.dtype, device=like.device)
+        if whole or "table_selection" not in op.attrs:
+            return table
+        if ctx is None or ctx.runtime_size is None:
+            raise ValueError(f"offset {op.output.name}: a runtime-selected table needs the runtime extents")
+        return selected_table(table, op.attrs["table_selection"], _extent(ctx))
     if "buffer" in op.attrs and like is not None and ctx is not None and ctx.buffer is not None:
-        value = ctx.buffer(op.attrs["buffer"])
-        shape = [1] * op.attrs["physical_rank"]
-        shape[op.attrs["buffer_axis"]] = value.numel()
-        value = value.reshape(shape).to(dtype=like.dtype, device=like.device)
+        value = ctx.buffer(op.attrs["buffer"]).to(dtype=like.dtype, device=like.device)
+        if whole:
+            return value
+        if "table_selection" in op.attrs:   # selected at the runtime extents and the current feature sizes
+            return selected_table(value, op.attrs["table_selection"], _extent(ctx))
+        if "buffer_order" in op.attrs:      # a table broadcast from the trailing axes, in executor order
+            value = value.reshape((1,) * (op.attrs["physical_rank"] - value.ndim) + tuple(value.shape))
+            value = value.permute(op.attrs["buffer_order"])
+        else:                               # a vector along one axis
+            shape = [1] * op.attrs["physical_rank"]
+            shape[op.attrs["buffer_axis"]] = value.numel()
+            value = value.reshape(shape)
         return -value if op.attrs.get("buffer_negate") else value
     raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
+
+
+def _extent(ctx):
+    """The value of a selection's leaf at ``ctx``: a feature `Dim`'s size or a graph input's runtime extent."""
+    return lambda extent: ctx.size(extent) if isinstance(extent, Dim) else ctx.runtime_size(*extent[1:])

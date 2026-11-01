@@ -92,6 +92,7 @@ BRIDGE_TEXT = {
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
     "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor, coordinate independence stated",
+    "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
@@ -130,6 +131,8 @@ ASSUMPTION_DISPOSITIONS = {
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
+    "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer can grow "
+                            "or shrink with the scale; two builds do not determine its entry law",
     "loss reads every output entry": "diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
@@ -207,6 +210,8 @@ ASSUMPTION_DISPOSITIONS = {
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth",
+    "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
+                              "the largest weights; sharp logits violate the 1/N weights",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",

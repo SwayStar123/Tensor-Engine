@@ -71,6 +71,11 @@ def _unused(model) -> list[Finding]:
 
 def _dead(graph, sizes, seq: int | None) -> list[Finding]:
     from .liveness import Unexecuted, executed, liveness, ranges
+    buffers = sorted({op.attrs["buffer"] for op in graph.ops if "buffer" in op.attrs})
+    if buffers:
+        return [Finding("unchecked", (), f"liveness: the graph loads module buffers {buffers}, which a trace does not "
+                        "keep", "dead parameters not checked", "none yet: liveness of a graph that loads module "
+                        "buffers is open (docs/todo.md)")]
     model, inputs = executed(graph, sizes, seq=seq)
     try:
         live = liveness(model, inputs=inputs)

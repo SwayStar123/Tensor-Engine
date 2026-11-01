@@ -462,10 +462,11 @@ MOE_EXPECTED: tuple = (
 
 
 def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True):
-    """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation -> top-k route over SwiGLU
-    experts (`grouped`: gate and up broadcast, down batched), plus a shared expert (``shared_act``), into a residual add
-    and an unembedding. Axes: width (d_model, expert hidden), experts (N grows, k fixed), granularity (N and k grow,
-    the expert hidden width shrinks: fine-grained experts at a fixed active parameter count)."""
+    """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
+    `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
+    shared expert (``shared_act``), into a residual add and an unembedding. Axes: width (d_model, expert hidden),
+    experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts at a
+    fixed active parameter count)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -475,7 +476,8 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     shared_ff = g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
-    scores = g.act(g.linear(x, experts, "W_router"), router, "scores")
+    logits = g.linear(x, experts, "W_router")
+    scores = g.feature_softmax(logits, experts, "scores") if router == "softmax" else g.act(logits, router, "scores")
     gate = g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate")
     up = g.grouped(x, experts, ff, "W_up")
     y = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")

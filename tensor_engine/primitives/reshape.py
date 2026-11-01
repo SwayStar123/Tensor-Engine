@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from fractions import Fraction
 
 import numpy as np
 
@@ -77,6 +78,8 @@ class Reshape(Gather, Primitive):
         x = op.inputs[0]
         if op.attrs.get("physical_identity") or "order" in op.attrs:
             return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
+        if op.attrs.get("slice") and op.attrs.get("select") and "position_index" not in op.attrs:
+            return self.slice_local_along(op, dim)
         if op.attrs.get("slice") or "physical_index" in op.attrs:
             return None
         before, after = ((x.physical_layout, op.attrs["physical_shape"]) if "physical_shape" in op.attrs
@@ -93,6 +96,25 @@ class Reshape(Gather, Primitive):
         if any(isinstance(e, Dim) and e.base_size is None for t in tails for e in t):
             return None
         return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
+
+    @staticmethod
+    def slice_local_along(op, dim) -> bool | None:
+        """A feature slice (``select``: kept fractions of feature dims, by index) keeps an unselected dim's coordinate
+        iff the extents following it, after the selection and after the regroup, have the same product."""
+        x, select = op.inputs[0], op.attrs["select"]
+        if dim not in x.dims or dim not in op.output.dims:
+            return False
+        k = x.dims.index(dim)
+        if k in select:
+            return None
+        before = [(d, Fraction(select[j][1] - select[j][0]) if j in select else 1)
+                  for j, d in enumerate(x.dims) if j > k]
+        after = [(d, 1) for d in op.output.dims[op.output.dims.index(dim) + 1:]]
+        if any(d.base_size is None for d, _ in before + after):
+            return None
+        growth = {sum((d.size for d, _ in tail), ONE) for tail in (before, after)}
+        return len(growth) == 1 and math.prod(d.base_size * kept for d, kept in before) == \
+            math.prod(d.base_size for d, _ in after)
 
     def keeps_entries(self, op):
         return not op.attrs.get("slice")

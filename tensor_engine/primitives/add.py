@@ -7,7 +7,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import SHIFTS, Primitive, mix, passes
+from .base import MASKED, SHIFTS, ZERO, Primitive, mix, passes, union_restrictions, visible_keys
 from .dependence import pointwise
 
 
@@ -37,6 +37,16 @@ class Add(Primitive):
         "add", forward=claim("ADD_FORWARD", a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
         backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
     claims = rule_set.claims()
+
+    def keeps_hidden(self, op, hidden):
+        return hidden == MASKED             # -inf + y = -inf for a finite y
+
+    def visible_keys(self, op):
+        # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part
+        parts = [visible_keys(t) for t in op.inputs]
+        if not all(r is not None and r.hidden == ZERO for r in parts):
+            return super().visible_keys(op)
+        return union_restrictions(parts, ZERO)
 
     def carried(self, op):
         return op.inputs

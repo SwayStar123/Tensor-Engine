@@ -33,6 +33,8 @@ sets name claims and read them from the claims package at call time, so tests ca
 """
 from __future__ import annotations
 
+import contextvars
+
 
 def forward_homogeneous(theorem: str):
     def decorate(rule):
@@ -63,14 +65,27 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..rulelang import semantics
-from ..assumptions import Stated
+from ..assumptions import LOADED_TABLE_ENTRIES, Stated
 from ..capture import Law
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
+
+
+MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
+
+
+@dataclass(frozen=True)
+class KeyRestriction:
+    """The keys each query sees, out of a pairwise tensor's key positions: how their count grows (None: not derived,
+    ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO` weights an
+    attend skips)."""
+    keys: Mono | None
+    hidden: str
+    why: str = ""
 
 
 @dataclass(frozen=True)
@@ -154,7 +169,8 @@ class Primitive:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
         and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient
         supported on some (position, coordinate) pairs keeps that support (`route.carried_selections`); None: not
-        determined."""
+        determined. An op mixing ``dim`` may answer True when its leak onto the other coordinates is at most the
+        supported part's order under an assumption it states (`assumes`), e.g. a softmax over ``dim``."""
         return True if self.elementwise else None
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
@@ -394,12 +410,24 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
-    def visible_keys(self, op: Op):
-        """How the number of keys each query sees grows (a `Mono`), for an op whose output is a pairwise (query, key)
-        tensor restricted to fewer keys than its key positions (a key mask, a softmax over them, their concatenation
-        along keys); None: the op says nothing about it. A softmax built on such a tensor and an attend reading its
-        probabilities take it as their ``keys`` when not given (`Graph.softmax`, `Graph.attend`)."""
-        return None
+    def keeps_hidden(self, op: Op, hidden: str) -> bool:
+        """Whether a restricted input's entries held at ``hidden`` stay so held and the others stay off it, so its
+        `KeyRestriction` passes through (a multiplier of exactly 0 also zeroes visible weights: the count is then an
+        upper bound); the rules assume finite activations and parameters."""
+        return False
+
+    def visible_keys(self, op: Op) -> KeyRestriction | None:
+        """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
+        the one restricted input's through an op that keeps its hidden entries (`keeps_hidden`); several: underived."""
+        found = [r for r in (visible_keys(t) for t in op.inputs) if r is not None]
+        if any(r.hidden == MASKED and not self.keeps_hidden(op, MASKED) for r in found):
+            # the masked logits become finite, NaN or +inf (or stay -inf through an unknown sign): never all visible
+            return KeyRestriction(None, MASKED, f"{op.kind} {op.output.name} does not keep masked logits at -inf")
+        kept = [r for r in found if self.keeps_hidden(op, r.hidden)]       # zero weights an op moves off 0 are visible
+        if len(kept) > 1:
+            return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
+                                                        "restrictions: the keys it leaves visible are not derived")
+        return kept[0] if kept else None
 
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
         """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
@@ -636,10 +664,62 @@ def weight_std(op: Op, ctx) -> float:
     return base_std(op, ctx) * scale * ctx.multiplier(op)
 
 
-def visible_keys(t) -> "Mono | None":
-    """The visible-key count of a pairwise tensor from its producer (`Primitive.visible_keys`), or None."""
+def every_entry(table, test) -> bool:
+    """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
+    return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
+
+
+def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+    """`Primitive.stated` of an op that may read a module buffer loaded at each scale."""
+    return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
+
+
+_VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
+
+
+def visible_keys(t) -> KeyRestriction | None:
+    """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None. The outermost call
+    evaluates every upstream producer once, inputs first, so the restrictions' walk is linear and not recursive."""
     from . import of
-    return None if t.producer is None else of(t.producer).visible_keys(t.producer)
+    if t.producer is None:
+        return None
+    memo = _VISIBLE.get()
+    if memo is not None:
+        return memo[id(t.producer)]
+    memo, order, seen, stack = {}, [], set(), [(t.producer, False)]
+    while stack:
+        op, expanded = stack.pop()
+        if expanded:
+            order.append(op)
+        elif id(op) not in seen:
+            seen.add(id(op))
+            stack.append((op, True))
+            stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
+    token = _VISIBLE.set(memo)
+    try:
+        for op in order:
+            memo[id(op)] = of(op).visible_keys(op)
+    finally:
+        _VISIBLE.reset(token)
+    return memo[id(t.producer)]
+
+
+def visible_count(t, hidden: str) -> Mono | None:
+    """How the visible keys of ``t`` grow when its hidden entries are held at ``hidden``, None when they are not; a
+    restriction whose count is not derived refuses to be read."""
+    restriction = visible_keys(t)
+    if restriction is None or restriction.hidden != hidden:
+        return None
+    if restriction.keys is None:
+        raise ValueError(f"the keys of {t.name} are needed: {restriction.why}")
+    return restriction.keys
+
+
+def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
+    """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
+    as the largest part, to leading order (an underived part's restriction stands)."""
+    unknown = next((r for r in parts if r.keys is None), None)
+    return unknown if unknown is not None else KeyRestriction(mono_max([r.keys for r in parts]), hidden)
 
 
 def count_attrs(key_count) -> dict:

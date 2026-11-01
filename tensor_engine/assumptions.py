@@ -305,6 +305,15 @@ PER_TOKEN_POSITIONS = Stated(
     "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
 
 
+# stated by the offset and scale primitives
+LOADED_TABLE_ENTRIES = Stated(
+    "loaded table entries",
+    "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
+    "entries (checked at the traced scales); the offset's max(x, 1) is then exact, an upper bound if the table is "
+    "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
+    "from zero. Two builds do not determine these laws")
+
+
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",

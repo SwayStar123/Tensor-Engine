@@ -48,10 +48,10 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "bias", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset", "position_reduce",
-           "reshape", "residual", "rope", "scale", "softmax", "spatial_pool", "spatial_transform",
-           "stop_gradient", "stream"}
-_PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual"}
+_PORTED = {"act", "add", "bias", "expand", "feature_softmax", "gain", "grouped", "keymask", "lerp", "linear", "mul",
+           "norm", "offset", "position_reduce", "reshape", "residual", "rope", "scale", "score_bias", "softmax",
+           "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
+_PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual", "score_bias"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
 
@@ -74,7 +74,7 @@ def test_docs_state_the_single_source_count():
     root = TARGET.parents[3]
     ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
     count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
-    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/done.md", root / "docs/todo.md"):
+    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/todo.md"):     # done.md: history
         assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
 
 # ----- the evaluator --------------------------------------------------------------------------------------------------

@@ -66,6 +66,36 @@ CPU slopes per doubling (d 32-128, vocab 512, 3 seeds):
 - Deep transformer at alpha = 1: Theta(1) in depth, but about exp(K), K = L (J - 1) = 69 worst case, 17 under the
   spread premise at the base shape (2.6 for the MLP stack): depth slopes stay pre-asymptotic at L = 32.
 
+## 2026-10-30 — Selection switching dominates the routed change at small logit scale
+
+A renormalised softmax router (MoE block, N = 4..16, k = 2, Adam, 32 positions, 3 seeds) at logit RMS 0.25 conforms on
+every score-side quantity, but its routed change measures +0.51 for 0 along width (+0.66 along experts; Muon +1.37), and
+the residual stream, final norm and readout downstream follow (+0.4 to +1.2); at RMS 0.5, +0.68 and +0.53. Positions
+whose k-th and (k+1)-th scores cross jump by w (v_e' - v_e), a fraction proportional to the step over the score spacing,
+so their share of the change's RMS scales like sqrt(lr) against the smooth part's lr (derived; lr not varied here):
+`route.FIXED_SELECTION` fails as the step or the logit scale shrinks rather than holding better. This refines the
+route's theory and also concerns the sigmoid router (`route.MOE_EXPECTED`, delta routed).
+The same softmax router: its parameter gradient measures 0.13 above its Gaussian-law slope (the logit gradient conforms;
+the position sum adds it), Muon's change of its logits along experts about +0.27 for 0 (`feature_softmax.MUON_RANK`),
+its weights' change along experts Muon -0.16; none is derived.
+
+## 2026-10-30 — A raw top-k of softmax router weights carries an order-statistic factor
+
+`feature_softmax` reads each of N weights as ~1/N. Renormalised over the k selected (Mixtral) the 1/N cancels and the
+derived coefficients equal the sigmoid router's. Read raw (Qwen3-MoE with transformers' default norm_topk_prob=False, as
+the corpus traces it), the selected weights carry e^{sigma E max_N} at logit RMS sigma, below any power of N: at sigma =
+1.0, N = 4..16, the routed output measures -0.52 (256 positions, 3 seeds) for the engine's -1, matching fixed-seed draws
+of the top-2 weights (-0.49), and the experts' gradients shift alike (W_down -0.97 for -1.5). Open items are in
+`docs/todo.md` (frontend reach).
+
+The conformance case's other deviations (`feature_softmax.SWITCHING` and neighbours; not derived): the router's logit
+gradient summed over positions measures 0.13 above its law; the routed change along experts -0.16 (Adam) and -0.28
+(Muon) for the engine's -1, the order-statistic factor (about +0.5, as on the routed output) and selection switching
+making up the rest, not separated; Muon's router change
+grows with N although the orthogonalised step's RMS is flat, the gradient's rank being N - 1 (+0.29 at 32 positions,
++0.26 at 256, so not the positions); the weights' change measures Adam -0.52 for -1, matching -1 + sigma / sqrt(2 ln
+N) = -0.51, Muon -0.16.
+
 ## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
 
 Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphModel` / `EngineOptimizer`), float64,
