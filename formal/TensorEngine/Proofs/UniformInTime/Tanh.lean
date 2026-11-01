@@ -16,7 +16,7 @@ noncomputable section
 /-- The tanh derivative, written without a reciprocal hyperbolic function. -/
 def D (x : ℝ) : ℝ := 1 - Real.tanh x ^ 2
 
-private lemma D_bounds (x : ℝ) : 0 ≤ D x ∧ D x ≤ 1 := by
+private lemma D_interval (x : ℝ) : 0 ≤ D x ∧ D x ≤ 1 := by
   have h := (Real.tanh_sq_lt_one x).le
   constructor <;> dsimp [D] <;> nlinarith [sq_nonneg (Real.tanh x)]
 
@@ -31,17 +31,17 @@ private lemma tanh_deriv (x : ℝ) : HasDerivAt Real.tanh (D x) x := by
   field_simp [ne_of_gt (Real.cosh_pos x)]
 
 
-private lemma tanh_lip (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
+private lemma tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
   have h := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
     (s := Set.univ) (f := Real.tanh) (f' := D) (C := 1)
     (fun t _ => (tanh_deriv t).hasDerivWithinAt)
     (fun t _ => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (D_bounds t).1]
-      exact (D_bounds t).2)
+      rw [Real.norm_eq_abs, abs_of_nonneg (D_interval t).1]
+      exact (D_interval t).2)
     convex_univ (Set.mem_univ y) (Set.mem_univ x)
   simpa only [Real.norm_eq_abs, one_mul] using h
 
-private lemma D_lip (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
+private lemma D_sub_le (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
   have he : D x - D y = -(Real.tanh x - Real.tanh y) * (Real.tanh x + Real.tanh y) := by
     dsimp [D]
     ring
@@ -49,16 +49,33 @@ private lemma D_lip (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
   have hb : |Real.tanh x + Real.tanh y| ≤ 2 :=
     (abs_add_le _ _).trans (by linarith [Real.abs_tanh_lt_one x, Real.abs_tanh_lt_one y])
   calc
-    _ ≤ |x - y| * 2 := mul_le_mul (tanh_lip x y) hb (abs_nonneg _) (abs_nonneg _)
+    _ ≤ |x - y| * 2 := mul_le_mul (tanh_sub_le x y) hb (abs_nonneg _) (abs_nonneg _)
     _ = _ := by ring
+
+/-- The activation satisfies the fixed-time program's Lipschitz hypothesis. -/
+theorem tanh_lip : Lip Real.tanh := ⟨1, by norm_num, by simpa using tanh_sub_le⟩
+
+/-- The derivative satisfies the fixed-time program's Lipschitz hypothesis. -/
+theorem D_lip : Lip D := ⟨2, by norm_num, D_sub_le⟩
+
+/-- The derivative is bounded by the fixed-time program's unit envelope. -/
+theorem D_bounds (x : ℝ) : |D x| ≤ 1 := by
+  rw [abs_of_nonneg (D_interval x).1]
+  exact (D_interval x).2
+
+/-- Squared-loss differentiation satisfies the fixed-time program's Lipschitz hypothesis. -/
+theorem loss_lip (y : ℝ) : Lip (fun f => f - y) := by
+  refine ⟨1, by norm_num, ?_⟩
+  intro x z
+  simp
 
 private lemma D_fourth (x y : ℝ) : (D x - D y) ^ 4 ≤ 4 * (x - y) ^ 2 := by
   have hsmall : |D x - D y| ≤ 1 := by
     rw [abs_le]
-    have := D_bounds x
-    have := D_bounds y
+    have := D_interval x
+    have := D_interval y
     constructor <;> linarith
-  have hlarge := D_lip x y
+  have hlarge := D_sub_le x y
   have hs : (D x - D y) ^ 2 ≤ 1 := (sq_le_one_iff_abs_le_one _).mpr hsmall
   have hl : (D x - D y) ^ 2 ≤ (2 * |x - y|) ^ 2 :=
     by simpa only [sq_abs] using (sq_le_sq₀ (abs_nonneg _) (by positivity)).mpr hlarge
@@ -133,7 +150,7 @@ private lemma norm₂_mul_D (v w : Fin n → ℝ) :
     norm₂ (fun i => v i * D (w i)) ≤ norm₂ v := by
   apply norm₂_le_of_sq
   intro i
-  have hb := D_bounds (w i)
+  have hb := D_interval (w i)
   have hs : D (w i) ^ 2 ≤ 1 := by nlinarith
   nlinarith [mul_nonneg (sq_nonneg (v i)) (sub_nonneg.mpr hs)]
 
@@ -148,7 +165,7 @@ private lemma norm₂_tanh_sub (w w' : Fin n → ℝ) :
   apply norm₂_le_of_sq
   intro i
   simpa only [sq_abs, Pi.sub_apply] using
-    (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr (tanh_lip (w i) (w' i))
+    (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr (tanh_sub_le (w i) (w' i))
 
 /-- The fourth-norm modulus avoids any maximum-coordinate bound. -/
 theorem derivative_holder (w w' : Fin n → ℝ) :
@@ -754,11 +771,6 @@ end
 
 end TensorEngine.UniformInTime.Tanh
 
-#print axioms TensorEngine.UniformInTime.Tanh.derivative_holder
-#print axioms TensorEngine.UniformInTime.Tanh.norm_pack_sq
 #print axioms TensorEngine.UniformInTime.Tanh.executed_step
-#print axioms TensorEngine.UniformInTime.Tanh.hasGradientAt_out
-#print axioms TensorEngine.UniformInTime.Tanh.gradient_estimates
-#print axioms TensorEngine.UniformInTime.Tanh.event_alignment
 #print axioms TensorEngine.UniformInTime.Tanh.deterministic_residual
 #print axioms TensorEngine.UniformInTime.Tanh.event_nonempty

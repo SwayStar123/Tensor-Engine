@@ -1,7 +1,5 @@
-import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Series
 import TensorEngine.Proofs.UniformInTime.Law
-import TensorEngine.Proofs.Programs.Stability.OpNorm
+import TensorEngine.Proofs.UniformInTime.Gaussian
 
 /-! Gaussian initialization estimates for the deterministic tanh event used by the executed engine. -/
 
@@ -130,7 +128,6 @@ private lemma measurable_sample_output (n : ℕ) :
     Measurable (fun p : Samples n => out (coordinates (ofSeed (samplesSeed p)))) := by
   simp [out, coordinates, ofSeed, pack, u, A, a, x, z, h, samplesSeed,
     netH1, TensorEngine.Ops.linear_apply]
-  simp_rw [Real.tanh_eq_sinh_div_cosh]
   fun_prop
 
 /-- Output concentration is asymptotic: the Chebyshev scale is 2^158 / n. -/
@@ -177,7 +174,6 @@ theorem output_bad_le (hn : 0 < n) :
   · have hmo : Measurable (fun w : Weights n => out (coordinates w)) := by
       simp [out, coordinates, pack, a, z, h, x, u, A, netH1,
         TensorEngine.Ops.linear_apply]
-      simp_rw [Real.tanh_eq_sinh_div_cosh]
       fun_prop
     exact (measurableSet_le (continuous_abs.measurable.comp hmo) measurable_const).compl
 
@@ -194,82 +190,20 @@ theorem output_bad_tendsto :
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => output_bad_le (by omega)⟩
 
-private lemma gaussian_integrable_pow (k : ℕ) :
-    Integrable (fun x : ℝ => x ^ k) (gaussianReal 0 1) := by
-  have hh := (memLp_id_gaussianReal (μ := 0) (v := 1) k).integrable_norm_pow' (p := k)
-  exact hh.mono' (by fun_prop) (Eventually.of_forall fun x => by simp)
-
 private lemma gaussian_fourth_memLp : MemLp (fun x : ℝ => x ^ 4) 2 (gaussianReal 0 1) := by
   apply (memLp_two_iff_integrable_sq (by fun_prop)).mpr
-  simpa only [← pow_mul] using gaussian_integrable_pow 8
-
-private lemma gaussian_cosh_integral :
-    Integrable Real.cosh (gaussianReal 0 1) ∧
-      (∫ x, Real.cosh x ∂gaussianReal 0 1) = Real.exp (1 / 2) := by
-  have hp := integrable_exp_mul_gaussianReal (μ := 0) (v := 1) 1
-  have hm := integrable_exp_mul_gaussianReal (μ := 0) (v := 1) (-1)
-  simp only [one_mul, neg_one_mul] at hp hm
-  have hpi := congrFun (mgf_id_gaussianReal (μ := 0) (v := 1)) 1
-  have hmi := congrFun (mgf_id_gaussianReal (μ := 0) (v := 1)) (-1)
-  simp [mgf] at hpi hmi
-  have he : Real.cosh = fun x => (Real.exp x + Real.exp (-x)) / 2 := funext Real.cosh_eq
-  rw [he]
-  refine ⟨(hp.add hm).div_const 2, ?_⟩
-  rw [integral_div, integral_add hp hm, hpi, hmi]
-  ring_nf
-
-private lemma exp_half_lt_two : Real.exp (1 / 2) < 2 := by
-  have hh : Real.exp (1 / 2) ^ 2 = Real.exp 1 := by
-    rw [← Real.exp_nat_mul]
-    norm_num
-  nlinarith [Real.exp_one_lt_three, Real.exp_pos (1 / 2)]
+  simpa only [← pow_mul] using gaussian_pow_integrable 1 8
 
 private lemma gaussian_fourth_mean_le :
     (∫ x : ℝ, x ^ 4 ∂gaussianReal 0 1) ≤ 12 := by
-  have hpoint (x : ℝ) : 1 + x ^ 2 / 2 + x ^ 4 / 24 ≤ Real.cosh x := by
-    have hh := sum_le_hasSum (Finset.range 3)
-      (fun k _ => div_nonneg (by
-        rw [pow_mul]
-        positivity) (Nat.cast_nonneg _)) (Real.hasSum_cosh x)
-    norm_num [Finset.sum_range_succ] at hh
-    exact hh
-  have hint := integral_mono
-    ((integrable_const 1).add ((gaussian_integrable_pow 2).div_const 2) |>.add
-      ((gaussian_integrable_pow 4).div_const 24)) gaussian_cosh_integral.1 hpoint
-  have h2 : (∫ x : ℝ, x ^ 2 ∂gaussianReal 0 1) = 1 := by
-    have hh := variance_eq_integral (μ := gaussianReal 0 1) (X := id) measurable_id.aemeasurable
-    simpa using hh.symm
-  have hs1 : (∫ x : ℝ, 1 + x ^ 2 / 2 + x ^ 4 / 24 ∂gaussianReal 0 1) =
-      (∫ x : ℝ, 1 + x ^ 2 / 2 ∂gaussianReal 0 1) +
-        ∫ x : ℝ, x ^ 4 / 24 ∂gaussianReal 0 1 :=
-    integral_add ((integrable_const 1).add ((gaussian_integrable_pow 2).div_const 2))
-      ((gaussian_integrable_pow 4).div_const 24)
-  have hs2 : (∫ x : ℝ, 1 + x ^ 2 / 2 ∂gaussianReal 0 1) =
-      (∫ _ : ℝ, (1 : ℝ) ∂gaussianReal 0 1) + ∫ x : ℝ, x ^ 2 / 2 ∂gaussianReal 0 1 :=
-    integral_add (integrable_const 1) ((gaussian_integrable_pow 2).div_const 2)
-  dsimp only [Pi.add_apply] at hint
-  rw [hs1, hs2] at hint
-  simp only [integral_const, probReal_univ, smul_eq_mul, one_mul, integral_div,
-    h2, gaussian_cosh_integral.2] at hint
-  have he := exp_half_lt_two
-  linarith
+  rw [(gaussian_moments 1).1]
+  norm_num
 
-private lemma gaussian_fourth_variance_le :
-    Var[fun x : ℝ => x ^ 4; gaussianReal 0 1] ≤ 80640 := by
-  have hp (x : ℝ) : x ^ 8 / 40320 ≤ Real.cosh x := by
-    have hh := sum_le_hasSum ({4} : Finset ℕ)
-      (fun k _ => div_nonneg (by
-        rw [pow_mul]
-        positivity) (Nat.cast_nonneg _)) (Real.hasSum_cosh x)
-    norm_num at hh
-    exact hh
-  have hi := integral_mono ((gaussian_integrable_pow 8).div_const 40320)
-    gaussian_cosh_integral.1 hp
-  rw [integral_div, gaussian_cosh_integral.2] at hi
-  have hv := variance_le_expectation_sq
-    (μ := gaussianReal 0 1) (X := fun x : ℝ => x ^ 4) (by fun_prop)
-  simp only [Pi.pow_apply, ← pow_mul] at hv
-  nlinarith [exp_half_lt_two]
+private lemma gaussian_fourth_variance :
+    Var[fun x : ℝ => x ^ 4; gaussianReal 0 1] = 96 := by
+  rw [variance_eq_sub gaussian_fourth_memLp]
+  simp only [Pi.pow_apply, ← pow_mul, (gaussian_moments 1).1, (gaussian_moments 1).2]
+  norm_num
 
 /-- A normalized fourth norm is the fourth root of the empirical fourth moment. -/
 lemma norm₄_fourth (v : Fin n → ℝ) : norm₄ v ^ 4 = (∑ i, v i ^ 4) / n := by
@@ -285,7 +219,7 @@ private lemma readout_law (n : ℕ) : (weightsLaw n).map Weights.v = stdPi n := 
 /-- Chebyshev controls the readout fourth norm, using the finite Gaussian eighth moment. -/
 theorem readout_bad_le (hn : 0 < n) :
     weightsLaw n {w | ¬ norm₄ (a (coordinates w)) ≤ 2} ≤
-      ENNReal.ofReal (5040 / n) := by
+      ENNReal.ofReal (96 / (169 * n)) := by
   have hnorm : {w : Weights n | ¬ norm₄ (a (coordinates w)) ≤ 2} =
       Weights.v ⁻¹' {v : Fin n → ℝ | 16 < (∑ i, v i ^ 4) / n} := by
     ext w
@@ -308,25 +242,25 @@ theorem readout_bad_le (hn : 0 < n) :
   have hset : MeasurableSet {v : Fin n → ℝ | 16 < (∑ i, v i ^ 4) / n} :=
     measurableSet_lt measurable_const (by fun_prop)
   rw [hnorm, ← Measure.map_apply measurable_v hset, readout_law]
-  have hb := lln_pi_gen (gaussianReal 0 1) gaussian_fourth_memLp hn (by norm_num : (0 : ℝ) < 4)
+  have hb := lln_pi_gen (gaussianReal 0 1) gaussian_fourth_memLp hn (by norm_num : (0 : ℝ) < 13)
   apply (measure_mono ?_).trans (hb.trans ?_)
   · intro v hv
     change 16 < (∑ i, v i ^ 4) / n at hv
-    have hm := gaussian_fourth_mean_le
-    change (4 : ℝ) ≤ |(∑ i, v i ^ 4) / n - ∫ x : ℝ, x ^ 4 ∂gaussianReal 0 1|
+    have hm := (gaussian_moments 1).1
+    norm_num at hm
+    change (13 : ℝ) ≤ |(∑ i, v i ^ 4) / n - ∫ x : ℝ, x ^ 4 ∂gaussianReal 0 1|
     exact le_abs_self _ |>.trans' (by linarith)
   · apply ENNReal.ofReal_le_ofReal
-    calc
-      _ ≤ 80640 / (n * (4 : ℝ) ^ 2) :=
-        div_le_div_of_nonneg_right gaussian_fourth_variance_le (by positivity)
-      _ = 5040 / n := by ring
+    rw [gaussian_fourth_variance]
+    have he : (96 : ℝ) / (n * 13 ^ 2) = 96 / (169 * n) := by ring
+    rw [he]
 
 /-- The readout component holds with probability tending to one. -/
 theorem readout_bad_tendsto :
     Tendsto (fun n => weightsLaw n {w | ¬ norm₄ (a (coordinates w)) ≤ 2}) atTop (𝓝 0) := by
-  have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (5040 / (n : ℝ))) atTop (𝓝 0) := by
-    simpa using ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := (5040 : ℝ))).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
+  have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (96 / (169 * (n : ℝ)))) atTop (𝓝 0) := by
+    simpa only [div_div, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
+      ((tendsto_const_nhds (x := (96 / 169 : ℝ))).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
   apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hp
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => readout_bad_le (by omega)⟩
@@ -360,7 +294,6 @@ private def feature (q : ℝ) (v : ℝ) : ℝ := Real.tanh (Real.sqrt q * v) ^ 2
 
 private lemma measurable_feature (q : ℝ) : Measurable (feature q) := by
   unfold feature
-  simp_rw [Real.tanh_eq_sinh_div_cosh]
   fun_prop
 
 private lemma feature_memLp (q : ℝ) : MemLp (feature q) 2 (gaussianReal 0 1) := by
@@ -376,16 +309,16 @@ private lemma feature_mean_lower {q : ℝ} (hq : 0 ≤ q) (hq1 : q ≤ 1) :
     have hs4 : Real.sqrt q ^ 4 = q ^ 2 := by nlinarith [Real.sq_sqrt hq]
     simpa only [feature, mul_pow, Real.sq_sqrt hq, hs4] using hh
   have hm := integral_mono
-    (((gaussian_integrable_pow 2).const_mul q).div_const 24 |>.sub
-      (((gaussian_integrable_pow 4).const_mul (q ^ 2)).div_const 576))
+    (((gaussian_pow_integrable 1 2).const_mul q).div_const 24 |>.sub
+      (((gaussian_pow_integrable 1 4).const_mul (q ^ 2)).div_const 576))
     ((feature_memLp q).integrable (by norm_num)) hpoint
   have h2 : (∫ x : ℝ, x ^ 2 ∂gaussianReal 0 1) = 1 := by
     have hh := variance_eq_integral (μ := gaussianReal 0 1) (X := id) measurable_id.aemeasurable
     simpa using hh.symm
   have hs : (∫ v : ℝ, q * v ^ 2 / 24 - q ^ 2 * v ^ 4 / 576 ∂gaussianReal 0 1) =
       q / 24 - q ^ 2 * (∫ v : ℝ, v ^ 4 ∂gaussianReal 0 1) / 576 := by
-    rw [integral_sub (((gaussian_integrable_pow 2).const_mul q).div_const 24)
-      (((gaussian_integrable_pow 4).const_mul (q ^ 2)).div_const 576)]
+    rw [integral_sub (((gaussian_pow_integrable 1 2).const_mul q).div_const 24)
+      (((gaussian_pow_integrable 1 4).const_mul (q ^ 2)).div_const 576)]
     simp only [integral_div, integral_const_mul, h2, mul_one]
   dsimp only [Pi.sub_apply] at hm
   rw [hs] at hm
@@ -431,32 +364,6 @@ private lemma first_feature_samples_bad_le (hn : 0 < n) :
     (by norm_num) (by norm_num) (by norm_num) (by norm_num) hn
   have he : (1 : ℝ) / (n * (1 / 256 : ℝ) ^ 2) = 65536 / n := by ring
   simpa only [sampleQ, feature, Real.sqrt_one, one_mul, he] using hh
-
-private lemma input_law (n : ℕ) :
-    (weightsLaw n).map (fun w i => w.U i 0) = stdPi n := by
-  have hm : Measurable (fun w : Weights n => fun i => w.U i 0) := by fun_prop
-  rw [weightsLaw_eq_samples, Measure.map_map hm
-    ((measurable_ofSeed n).comp (measurable_samplesSeed n))]
-  exact measurePreserving_fst.map_eq
-
-/-- The first feature lower bound is an auxiliary event for the second-layer estimate. -/
-theorem first_feature_bad_le (hn : 0 < n) :
-    weightsLaw n {w | ¬ (2 ^ 7 : ℝ)⁻¹ ≤ norm₂ (x (coordinates w)) ^ 2} ≤
-      ENNReal.ofReal (65536 / n) := by
-  have he : {w : Weights n | ¬ (2 ^ 7 : ℝ)⁻¹ ≤ norm₂ (x (coordinates w)) ^ 2} =
-      (fun w i => w.U i 0) ⁻¹' {u₀ | sampleQ u₀ < (2 ^ 7 : ℝ)⁻¹} := by
-    ext w
-    change (¬ (2 ^ 7 : ℝ)⁻¹ ≤ norm₂ (x (coordinates w)) ^ 2) ↔ _
-    rw [norm₂_sq]
-    simp only [not_le, sampleQ, x, (forward_coordinates hn w).1]
-    rfl
-  have hm : Measurable (fun w : Weights n => fun i => w.U i 0) := by fun_prop
-  have hs : MeasurableSet {u₀ : Fin n → ℝ | sampleQ u₀ < (2 ^ 7 : ℝ)⁻¹} := by
-    unfold sampleQ
-    simp_rw [Real.tanh_eq_sinh_div_cosh]
-    exact measurableSet_lt (by fun_prop) measurable_const
-  rw [he, ← Measure.map_apply hm hs, input_law]
-  exact first_feature_samples_bad_le hn
 
 private def gaussianRows (v : Fin n → ℝ) :
     (Fin n × Fin n → ℝ) →ₗ[ℝ] (Fin n → ℝ) where
@@ -526,7 +433,6 @@ private lemma hidden_feature_samples_bad_le (hn : 0 < n) (u₀ : Fin n → ℝ)
       (∑ i, feature q (v₀ i)) / n < (2 ^ 14 : ℝ)⁻¹} :=
     measurableSet_lt (by
       unfold feature
-      simp_rw [Real.tanh_eq_sinh_div_cosh]
       fun_prop) measurable_const
   rw [← hmap, Measure.map_apply hm hset] at hb
   have hr : (1 : ℝ) / (n * ((2 ^ 14 : ℝ)⁻¹) ^ 2) = 268435456 / n := by
@@ -540,7 +446,6 @@ private def hiddenQ (u₀ : Fin n → ℝ) (W₀ : Fin n × Fin n → ℝ) : ℝ
 private lemma measurable_hiddenQ (n : ℕ) :
     Measurable (fun p : (Fin n → ℝ) × (Fin n × Fin n → ℝ) => hiddenQ p.1 p.2) := by
   unfold hiddenQ sampleFeature
-  simp_rw [Real.tanh_eq_sinh_div_cosh]
   fun_prop
 
 private lemma second_feature_samples_bad_le (hn : 0 < n) :
@@ -553,7 +458,6 @@ private lemma second_feature_samples_bad_le (hn : 0 < n) :
     {p | (2 ^ 7 : ℝ)⁻¹ ≤ sampleQ p.1 ∧ hiddenQ p.1 p.2 < (2 ^ 14 : ℝ)⁻¹}
   have hqm : Measurable (sampleQ (n := n)) := by
     unfold sampleQ
-    simp_rw [Real.tanh_eq_sinh_div_cosh]
     fun_prop
   have hFm : MeasurableSet F :=
     (measurableSet_le measurable_const (hqm.comp measurable_fst)).inter
@@ -622,7 +526,6 @@ theorem second_feature_bad_le (hn : 0 < n) :
     have hmo : Measurable (fun w : Weights n => norm₂ (z (coordinates w)) ^ 2) := by
       simp [norm₂_sq, z, h, A, x, u, coordinates, pack, netH1,
         TensorEngine.Ops.linear_apply]
-      simp_rw [Real.tanh_eq_sinh_div_cosh]
       fun_prop
     exact (measurableSet_le measurable_const hmo).compl
   rw [weightsLaw_eq_samples, Measure.map_apply
@@ -630,29 +533,25 @@ theorem second_feature_bad_le (hn : 0 < n) :
     ← Measure.map_apply hφ.measurable hset, hφ.map_eq]
   exact second_feature_samples_bad_le hn
 
-/-- Both auxiliary and second-layer feature failures vanish with width. -/
+/-- The second-layer feature failure vanishes with width. -/
 theorem feature_bad_tendsto :
     Tendsto (fun n => weightsLaw n
-      {w | ¬ (2 ^ 7 : ℝ)⁻¹ ≤ norm₂ (x (coordinates w)) ^ 2}) atTop (𝓝 0) ∧
-    Tendsto (fun n => weightsLaw n
       {w | ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z (coordinates w)) ^ 2}) atTop (𝓝 0) := by
-  have hp (C : ℝ) : Tendsto (fun n : ℕ => ENNReal.ofReal (C / n)) atTop (𝓝 0) := by
+  have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (268500992 / (n : ℝ))) atTop (𝓝 0) := by
     simpa using ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := C)).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
-  constructor
-  · apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hp 65536)
-      (Eventually.of_forall fun _ => zero_le)
-    exact eventually_atTop.mpr ⟨1, fun n hn => first_feature_bad_le (by omega)⟩
-  · apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hp 268500992)
-      (Eventually.of_forall fun _ => zero_le)
-    exact eventually_atTop.mpr ⟨1, fun n hn => second_feature_bad_le (by omega)⟩
+      ((tendsto_const_nhds (x := (268500992 : ℝ))).div_atTop
+        (tendsto_natCast_atTop_atTop (R := ℝ)))
+  apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hp
+    (Eventually.of_forall fun _ => zero_le)
+  exact eventually_atTop.mpr ⟨1, fun n hn => second_feature_bad_le (by omega)⟩
 
 /-- Coefficients of the readout-to-backward Gaussian linear map at fixed hidden weights. -/
 def backwardCoeff (u₀ : Fin n → ℝ) (W₀ : Fin n × Fin n → ℝ) (j i : Fin n) : ℝ :=
   W₀ (i, j) / Real.sqrt n *
     D (∑ k, W₀ (i, k) / Real.sqrt n * Real.tanh (u₀ k))
 
-private def backwardMap (u₀ : Fin n → ℝ) (W₀ : Fin n × Fin n → ℝ) :
+/-- The backward vector is linear in the independent initial readout. -/
+def backwardMap (u₀ : Fin n → ℝ) (W₀ : Fin n × Fin n → ℝ) :
     (Fin n → ℝ) →ₗ[ℝ] (Fin n → ℝ) where
   toFun a₀ j := ∑ i, backwardCoeff u₀ W₀ j i * a₀ i
   map_add' a₀ a₁ := by
@@ -662,38 +561,19 @@ private def backwardMap (u₀ : Fin n → ℝ) (W₀ : Fin n × Fin n → ℝ) :
     ext j
     simp [Finset.mul_sum, mul_assoc, mul_comm]
 
-private lemma sample_backward (hn : 0 < n) (u₀ a₀ : Fin n → ℝ)
-    (W₀ : Fin n × Fin n → ℝ) :
-    b (coordinates (ofSeed (samplesSeed (u₀, W₀, a₀)))) = backwardMap u₀ W₀ a₀ := by
+/-- The actual initialized backward vector is the public linear image of its readout. -/
+theorem backward_eq_map (hn : 0 < n) (u₀ : Fin n → ℝ)
+    (W₀ : Fin n × Fin n → ℝ) (a₀ : Fin n → ℝ) :
+    b (coordinates (⟨fun i => ![u₀ i, 0], fun i j => W₀ (i, j), a₀⟩ : Weights n)) =
+      backwardMap u₀ W₀ a₀ := by
   have hs : Real.sqrt n ≠ 0 := ne_of_gt (Real.sqrt_pos.mpr (Nat.cast_pos.mpr hn))
   have hcancel (r : ℝ) : Real.sqrt n * (r / Real.sqrt n) = r := by field_simp
   funext j
-  simp [b, p, a, h, A, x, u, coordinates, pack, ofSeed, samplesSeed, backwardMap,
+  simp [b, p, a, h, A, x, u, coordinates, pack, backwardMap,
     backwardCoeff, netH1, input, TensorEngine.Ops.linear_apply, Fin.sum_univ_two, hcancel]
   apply Finset.sum_congr rfl
   intro i _
   ring
-
-/-- Conditional on the hidden weights, the actual backward vector is a Gaussian linear image of the readout. -/
-theorem backward_conditional_gaussian (hn : 0 < n) (u₀ : Fin n → ℝ)
-    (W₀ : Fin n × Fin n → ℝ) :
-    let B := fun a₀ : Fin n → ℝ => b (coordinates
-      (⟨fun i => ![u₀ i, 0], fun i j => W₀ (i, j), a₀⟩ : Weights n))
-    HasGaussianLaw B (stdPi n) ∧
-    ∀ j k, cov[fun a₀ => B a₀ j, fun a₀ => B a₀ k; stdPi n] =
-      ∑ i, backwardCoeff u₀ W₀ j i * backwardCoeff u₀ W₀ k i := by
-  dsimp only
-  have he (a₀ : Fin n → ℝ) : b (coordinates
-      (⟨fun i => ![u₀ i, 0], fun i j => W₀ (i, j), a₀⟩ : Weights n)) =
-      backwardMap u₀ W₀ a₀ := sample_backward hn u₀ a₀ W₀
-  rw [← stdG_fin n]
-  simp_rw [he]
-  constructor
-  · exact (IsGaussian.hasGaussianLaw_id (μ := stdG (Fin n))).map_fun
-      (LinearMap.toContinuousLinearMap (backwardMap u₀ W₀))
-  · intro j k
-    have hh := cov_linear (backwardMap u₀ W₀) (backwardMap u₀ W₀) j k
-    simpa [coefOf, backwardMap, Pi.single_apply, mul_ite] using hh
 
 /-- The conditional covariance operator is bounded by 64 on the operator event. -/
 theorem backward_covariance_bound (u₀ : Fin n → ℝ) (W₀ : Fin n × Fin n → ℝ)
@@ -725,26 +605,93 @@ theorem backward_covariance_bound (u₀ : Fin n → ℝ) (W₀ : Fin n × Fin n 
       norm_num at hM ⊢
       exact hM
 
+private lemma measurable_backward_fourth (n : ℕ) :
+    Measurable (fun w : Weights n => norm₄ (b (coordinates w)) ^ 4) := by
+  simp only [norm₄_fourth]
+  simp [b, p, a, h, A, x, u, coordinates, pack, netH1, TensorEngine.Ops.linear_apply, D]
+  fun_prop
+
+/-- The backward fourth norm concentrates after conditioning on the two hidden weight blocks. -/
+theorem backward_bad_le (hn : 0 < n) :
+    weightsLaw n {w | ¬ norm₄ (b (coordinates w)) ≤ 16} ≤
+      ENNReal.ofReal (96 / (169 * n)) + ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
+  let F : Set (Weights n) :=
+    {w | ‖A (coordinates w)‖ ≤ 8 ∧ (16 : ℝ) ^ 4 < norm₄ (b (coordinates w)) ^ 4}
+  have hFm : MeasurableSet F :=
+    (measurableSet_le (measurable_operator n) measurable_const).inter
+      (measurableSet_lt measurable_const (measurable_backward_fourth n))
+  have hF : weightsLaw n F ≤ ENNReal.ofReal (96 / (169 * n)) := by
+    rw [weightsLaw_eq_samples, Measure.map_apply
+      ((measurable_ofSeed n).comp (measurable_samplesSeed n)) hFm]
+    have hm := hFm.preimage ((measurable_ofSeed n).comp (measurable_samplesSeed n))
+    rw [samplesLaw, Measure.prod_apply hm]
+    apply le_trans (lintegral_mono (g := fun _ => ENNReal.ofReal (96 / (169 * n))) fun u₀ => ?_)
+      (by simp)
+    rw [Measure.prod_apply (measurable_prodMk_left hm)]
+    apply le_trans (lintegral_mono (g := fun _ => ENNReal.ofReal (96 / (169 * n))) fun W₀ => ?_)
+      (by simp)
+    change stdPi n {a₀ | ‖A (coordinates (ofSeed (samplesSeed (u₀, W₀, a₀))))‖ ≤ 8 ∧
+      (16 : ℝ) ^ 4 < norm₄ (b (coordinates (ofSeed (samplesSeed (u₀, W₀, a₀))))) ^ 4} ≤ _
+    by_cases hA : ‖Matrix.of (fun i j => W₀ (i, j) / Real.sqrt n)‖ ≤ 8
+    · apply (measure_mono ?_).trans
+        (gaussian_fourth_average_bad_le hn (backwardCoeff u₀ W₀)
+          (backward_covariance_bound u₀ W₀ hA))
+      intro a₀ ha₀
+      have he (j : Fin n) : backwardMap u₀ W₀ a₀ j = gaussianDot (backwardCoeff u₀ W₀ j) a₀ := by
+        simp [backwardMap, gaussianDot, mul_comm]
+      have hh := ha₀.2
+      change (16 : ℝ) ^ 4 < norm₄ (b (coordinates
+        (⟨fun i => ![u₀ i, 0], fun i j => W₀ (i, j), a₀⟩ : Weights n))) ^ 4 at hh
+      rw [backward_eq_map hn, norm₄_fourth] at hh
+      change (16 : ℝ) ^ 4 < (∑ j, gaussianDot (backwardCoeff u₀ W₀ j) a₀ ^ 4) / n
+      simpa only [he] using hh
+    · have he : {a₀ : Fin n → ℝ |
+          ‖A (coordinates (ofSeed (samplesSeed (u₀, W₀, a₀))))‖ ≤ 8 ∧
+          (16 : ℝ) ^ 4 < norm₄ (b (coordinates (ofSeed (samplesSeed (u₀, W₀, a₀))))) ^ 4} = ∅ := by
+        ext a₀
+        have hh : A (coordinates (ofSeed (samplesSeed (u₀, W₀, a₀)))) =
+            Matrix.of (fun i j => W₀ (i, j) / Real.sqrt n) := rfl
+        simp only [hh, hA, false_and, Set.mem_ofPred_eq, Set.mem_empty_iff_false]
+      rw [he, measure_empty]
+      exact zero_le
+  calc
+    _ ≤ weightsLaw n ({w | ¬ ‖A (coordinates w)‖ ≤ 8} ∪ F) := by
+      apply measure_mono
+      intro w hw
+      by_cases hA : ‖A (coordinates w)‖ ≤ 8
+      · right
+        refine ⟨hA, ?_⟩
+        have hh : 16 < norm₄ (b (coordinates w)) := not_le.mp hw
+        nlinarith [sq_nonneg (norm₄ (b (coordinates w)) ^ 2 - 256)]
+      · exact Or.inl hA
+    _ ≤ weightsLaw n {w | ¬ ‖A (coordinates w)‖ ≤ 8} + weightsLaw n F := measure_union_le _ _
+    _ ≤ _ := by simpa only [add_comm] using add_le_add (operator_bad_le n) hF
+
+/-- The backward component holds with probability tending to one. -/
+theorem backward_bad_tendsto :
+    Tendsto (fun n => weightsLaw n {w | ¬ norm₄ (b (coordinates w)) ≤ 16}) atTop (𝓝 0) := by
+  have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (96 / (169 * (n : ℝ)))) atTop (𝓝 0) := by
+    simpa only [div_div, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
+      ((tendsto_const_nhds (x := (96 / 169 : ℝ))).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
+  have hq : Tendsto (fun n : ℕ => ENNReal.ofReal ((81 * Real.exp (-8)) ^ n)) atTop (𝓝 0) := by
+    simpa only [Function.comp_def, ENNReal.ofReal_zero] using (ENNReal.continuous_ofReal.tendsto 0).comp
+      (tendsto_pow_atTop_nhds_zero_of_lt_one (by positivity) Stab.eighty_one_exp_lt_one)
+  apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
+    (by simpa using hp.add hq) (Eventually.of_forall fun _ => zero_le)
+  exact eventually_atTop.mpr ⟨1, fun n hn => backward_bad_le (by omega)⟩
+
 end
 
 end TensorEngine.UniformInTime.Tanh
 
-#print axioms TensorEngine.UniformInTime.Tanh.opNormLe_iff_norm_le
 #print axioms TensorEngine.UniformInTime.Tanh.operator_bad_le
-#print axioms TensorEngine.UniformInTime.Tanh.operator_bad_tendsto
 
 #print axioms TensorEngine.UniformInTime.Tanh.output_bad_le
-#print axioms TensorEngine.UniformInTime.Tanh.output_bad_tendsto
 
 #print axioms TensorEngine.UniformInTime.Tanh.readout_bad_le
-#print axioms TensorEngine.UniformInTime.Tanh.readout_bad_tendsto
-
-#print axioms TensorEngine.UniformInTime.Tanh.first_feature_bad_le
 
 #print axioms TensorEngine.UniformInTime.Tanh.second_feature_bad_le
-#print axioms TensorEngine.UniformInTime.Tanh.feature_bad_tendsto
 
-#print axioms TensorEngine.UniformInTime.Tanh.backward_conditional_gaussian
-#print axioms TensorEngine.UniformInTime.Tanh.backward_covariance_bound
 
-#print axioms TensorEngine.UniformInTime.Tanh.norm₄_fourth
+#print axioms TensorEngine.UniformInTime.Tanh.backward_bad_le
+#print axioms TensorEngine.UniformInTime.Tanh.backward_bad_tendsto

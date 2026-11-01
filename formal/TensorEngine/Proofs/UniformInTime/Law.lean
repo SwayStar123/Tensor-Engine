@@ -49,7 +49,7 @@ lemma measurable_ofSeed (n : ℕ) : Measurable (ofSeed (n := n)) := by
   · exact Measurable.of_eval fun i => Measurable.of_eval fun j => measurable_pi_apply _
   · exact Measurable.of_eval fun i => measurable_pi_apply _
 
-/-- The Gaussian law of the executed weights, with U's second column zero. -/
+/-- U's second column is zero at initialization and is never read by the output. -/
 def weightsLaw (n : ℕ) : Measure (Weights n) := (stdG (Seed n)).map ofSeed
 
 instance (n : ℕ) : IsProbabilityMeasure (weightsLaw n) :=
@@ -244,7 +244,7 @@ theorem cvp_of_measurePreserving {Ω Ξ : ℕ → Type*}
     rfl
   simpa only [he] using h ε hε
 
-@[fun_prop] private lemma measurable_tanh : Measurable Real.tanh := by
+@[fun_prop] lemma measurable_tanh : Measurable Real.tanh := by
   have he : Real.tanh = fun x => Real.sinh x / Real.cosh x :=
     funext Real.tanh_eq_sinh_div_cosh
   rw [he]
@@ -327,8 +327,5 @@ end TensorEngine.UniformInTime.Tanh
 
 #print axioms TensorEngine.UniformInTime.Tanh.measurePreserving_init
 
-#print axioms TensorEngine.UniformInTime.Tanh.initial_rows
-#print axioms TensorEngine.UniformInTime.Tanh.init_eq_tState_zero
 #print axioms TensorEngine.UniformInTime.Tanh.tState_eq_run
-#print axioms TensorEngine.UniformInTime.Tanh.cvp_of_measurePreserving
 #print axioms TensorEngine.UniformInTime.Tanh.fixed_time_transport
