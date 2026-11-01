@@ -53,10 +53,8 @@ lemma dirMom_of_rankStableOpp (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) {K
     have hx : ∀ n (Ws : Idx M n → ℝ), GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) u
         = GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n u Ws) u := fun n Ws =>
       GenX.xin_gvarsT_stage mat tr _ le_rfl (huc.trans hc.le) Ws
-    refine ⟨Tight.mono (Eventually.of_forall fun n Ws => le_of_eq (by rw [hx])) (tight_mom_xin (σ := σ) hφ hψ (hB u huc) (2 * r)),
-      Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (tight_ms_xin (σ := σ) hφ hψ (hB u huc))⟩
-    rw [hx]
-    simp [ip, Stab.ms, sq]
+    exact ⟨Tight.mono (Eventually.of_forall fun n Ws => le_of_eq (by rw [hx])) (tight_mom_xin (σ := σ) hφ hψ (hB u huc) (2 * r)),
+      tight_ip_xin mat tr _ (huc.trans_lt hc) (tight_ms_xin (σ := σ) hφ hψ (hB u huc))⟩
   · have huc : u < c := lt_of_le_of_lt hu ht
     have hnrm : ∀ n (Ws : Idx M n → ℝ), gsNrm (cls mat tr) (GenX.xin (GenX.xM σ φ ψ)
         (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws)) u = GenX.empPivot mat tr σ φ ψ n u Ws := fun n Ws => by
@@ -79,9 +77,7 @@ theorem momBdd_of_rankStableOpp (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) 
   have hB : ∀ J ≤ c, MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n J Ws) := fun J hJ =>
     momBdd_of_cols mat tr (hJ.trans hc.le) _ fun k hk r => ih k (hk.trans_le hJ) r k.isLt
   refine StableDeg.gvar_mom_bdd mat tr hX hc r ?_ fun t ht hct => ?_
-  · refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (tight_ms_xin (σ := σ) hφ hψ (hB c le_rfl))
-    rw [GenX.xin_gvarsT_stage mat tr _ le_rfl hc.le Ws]
-    simp [ip, Stab.ms, sq]
+  · exact tight_ip_xin mat tr _ hc (tight_ms_xin (σ := σ) hφ hψ (hB c le_rfl))
   · exact dirMom_of_rankStableOpp mat tr σ φ ψ hφ hψ hRS hc hB ht hct r
 
 /-- **`ZdotMom` under `RankStableOpp`**, through the direction bounds. -/

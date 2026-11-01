@@ -246,7 +246,8 @@ theorem mlp_step_all_degrees (act dact dl : ℝ → ℝ) (ρ s η : ℝ) (ha : L
       (rPhi act dact dl ρ s η) (rPsi act dact dl ρ s η) 7 := by
     rw [update_one]
     exact rankStableOpp_rewritten hφ'
-  exact NoRank.master_of_rewrite mlpMat mlpTr _ _ _ _ 5 (mlpCoef dl) factor_five hc hφ hψ (pl_mlpOmega hd) 7 hRS
+  exact NoRank.master_of_rewrite mlpMat mlpTr _ _ _ _ 5 (mlpCoef dl) factor_five hc hφ hψ 7
+    (NoRank.momBdd_of_rankStableOpp mlpMat mlpTr _ _ _ hφ' (NoRank.jointPL_rewritePsi hc hψ) 7 hRS)
 
 end Rewritten
 

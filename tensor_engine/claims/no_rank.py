@@ -2,17 +2,19 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
-`Master`, `Vectors`, `PLMoments`, `Forward`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`,
-`MlpStep`, `ZdotSplit`, `Zdot`, `ZdotMaster`). Task 40.
+`Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
+`ZdotSplit`, `Zdot`, `ZdotMaster`). Task 40.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`,
 almost sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every
-moment converges, with no rank hypothesis. Its in-probability form for G-var averages and moments is reduced here
-exactly to one condition, bounded empirical moments of every order of the executed G-vars (`MomBdd`, necessary and
-sufficient), which is proved for every program whose rank-unstable uses are not read by a later use of the opposite
-orientation (`RankStableOpp`): all programs using each matrix in one orientation, all rank-stable programs, and the
-mixed cases. Open: `MomBdd` for a zero-limit-pivot use with a nonzero empirical pivot whose Gram-Schmidt direction a
-later opposite use reads (`docs/todo.md` item 4). No rule computes from these claims.
+moment converges, with no rank hypothesis. Its in-probability form for G-var averages, moments and every program
+vector (G-vars and inputs) is reduced here exactly to bounded empirical moments of every order of the executed G-vars
+(`MomBdd`, necessary and sufficient), which is proved for every program whose rank-unstable uses are not read by a
+later use of the opposite orientation (`RankStableOpp`): all programs using each matrix in one orientation, all
+rank-stable programs, and the mixed cases. The open gap is stated exactly as `ZdotMom` (the Ż terms of the exact
+Gram-Schmidt split have bounded moments) implying `MomBdd`: open for a zero-limit-pivot use with a nonzero empirical
+pivot, or a later use of its class, that a later opposite use reads (`docs/todo.md` item 4). No rule computes from
+these claims.
 """
 from __future__ import annotations
 
@@ -45,7 +47,8 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
                "probability to m*_b. (3) Under MomBdd the stacked row (g_i, x̃_i) of the G-vars and the K program inputs "
                "x̃^k_i (`Programs.GenX.xin`) obeys the master theorem at every degree, with limit row map "
                "(Z, x̃*(Z)), x̃*_k = σ_k φ_k(m*_(<k); Z^(<k)) (`Programs.NoRank.inRow`): TP3's every-program-vector "
-               "form. So for jointly pseudo-Lipschitz programs (products of unbounded G-vars "
+               "form for every G-var and every input x̃^k (a vector that only feeds a moment needs a use to be "
+               "covered). So for jointly pseudo-Lipschitz programs (products of unbounded G-vars "
                "included) the master theorem at every degree is exactly MomBdd, with no `RankStableG` (for mean-square "
                "stable programs that are not jointly pseudo-Lipschitz see `netsor_moment_stable_all_degrees`). "
                "Proof: the frozen program (moments replaced by m*, `Programs.GenX.phiFrozen`) is moment "
@@ -58,8 +61,8 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
                "stay close. Degree 1 transfers (`Programs.Stab.avg_limit_transfer`) and degree p follows from tight "
                "tails (`Programs.StableDeg.convDeg_of_weakTailUI`). For (3), f(u, x̃(m; u)) is jointly pseudo-Lipschitz "
                "in (m, u), so `cvp_avg_jointPL` moves m to m* and (1) gives the limit of the pseudo-Lipschitz "
-               "f(u, x̃(m*; u)). The converse: the degree-q test |u|^(q+1) has a "
-               "converging, hence bounded, average. Gaussian weights, square matrices, in probability, no rate."),
+               "f(u, x̃(m*; u)). The converse (the ⇒ half of (1), the elementary one): the "
+               "degree-q test |u|^(q+1) has a converging, hence bounded, average. Gaussian weights, square matrices, in probability, no rate."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
@@ -110,7 +113,7 @@ NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
                "followed by W forward again); there a normalised vanishing residual can be spiky (numerics: its fourth "
                "moment grows with n while the G-vars' moments do not), so the termwise bound fails. "
                "`netsor_moment_factor_rewrite` moves a single moment factor past its matrix use, which helps only when "
-               "the rewritten program satisfies `RankStableOpp`."),
+               "the rewritten program has bounded moments (e.g. satisfies `RankStableOpp`)."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
@@ -206,18 +209,17 @@ NETSOR_MOMENT_FACTOR_REWRITE = Claim(
     used_by=("programs outside `RankStableOpp` whose rank-unstable input is a moment coefficient times a jointly "
              "pseudo-Lipschitz vector, e.g. a backward input ℓ'(f) v act'(h) through Wᵀ with ℓ'(f*) = 0 followed by "
              "W forward again: factoring ℓ'(f) out gives the input v act'(h), whose limit pivot need not vanish; "
-             "applies whenever the rewritten program satisfies `RankStableOpp` (a sum of several moment-weighted "
-             "terms, as in later SGD steps, is not covered)"),
+             "applies whenever the rewritten program has bounded moments, e.g. satisfies `RankStableOpp` (a sum of "
+             "several moment-weighted terms, as in later SGD steps, is not covered)"),
     statement=(_PROGRAM + " Factor a moment coefficient out of one use u: if σ_u φ_u(m; v) = c(m_(<u)) ω_u(m; v) for "
                "all m, v, let P' have σ'_u = 1, φ'_u = ω_u, and every later φ'_j, ψ'_b read the row with coordinate "
                "u multiplied by c(m_(<u)) (`Programs.NoRank.rewritePhi`, `rewritePsi`, `scaleAt`). (1) Exact, every "
                "n and every draw: the moments of P and P' agree, every G-var except column u agrees, and column u of "
                "P is c(m_(<u)) times column u of P' (W(c ω) = c W ω for `Ops.linear` and `Ops.linearT`). (2) If φ, "
-               "ψ are jointly pseudo-Lipschitz, c is pseudo-Lipschitz and ω_u jointly pseudo-Lipschitz, and P' "
-               "satisfies `RankStableOpp` (at horizon K), then P converges at every degree and every moment converges "
-               "(P' is jointly pseudo-Lipschitz and has bounded moments by `netsor_moment_master_rank_opp`; MomBdd "
-               "passes from P' to P since |row of P| <= (1 + |c(m)|) |row of P'| with the moments bounded in "
-               "probability; then `netsor_moment_master_moments`). One factor per rewrite; a sum of several "
+               "ψ are jointly pseudo-Lipschitz, c is pseudo-Lipschitz, and P' has bounded moments (MomBdd at "
+               "horizon K; e.g. P' satisfies `RankStableOpp`, `netsor_moment_master_rank_opp`), then P converges at "
+               "every degree and every moment converges (MomBdd passes from P' to P since |row of P| <= (1 + "
+               "|c(m)|) |row of P'| with the moments bounded in probability; then `netsor_moment_master_moments`). One factor per rewrite; a sum of several "
                "moment-weighted terms (Taylor forms of several steps) is not covered."),
     terms=(),
     lean_identity="""
@@ -236,10 +238,9 @@ NETSOR_MOMENT_FACTOR_REWRITE = Claim(
         Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
           (Programs.NoRank.rewritePsi u c ψ)) n K Ws i s) ∧
   (∀ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz c L p → Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ →
-    (∃ (L' : ℝ) (p' : ℕ), Limits.PseudoLipschitz (fun v : Fin (u + u) → ℝ =>
-      ω u (fun b => v (Fin.castAdd u b)) (fun d => v (Fin.natAdd u d))) L' p') →
-    ∀ K : ℕ, Programs.NoRank.RankStableOpp mat tr (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
-      (Programs.NoRank.rewritePsi u c ψ) K →
+    ∀ K : ℕ, Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr
+      (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
+        (Programs.NoRank.rewritePsi u c ψ)) n K Ws) →
     (∀ q : ℕ, Programs.StableDeg.ConvDeg q
       (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
@@ -287,9 +288,9 @@ NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
 
 NETSOR_MOMENT_MASTER_ZDOT = Claim(
     name="netsor_moment_master_zdot",
-    used_by=("the sharpest hypothesis proved sufficient for the master theorem at every degree with transposes: "
-             "`ZdotMom` is implied by `RankStableOpp` and is the remaining open condition for programs with a "
-             "zero-limit-pivot use that a later opposite use reads"),
+    used_by=("the remaining open hypothesis for programs with transposes, in exact form: ZdotMom ⇒ MomBdd; it holds "
+             "under `RankStableOpp`; open when a zero-limit-pivot use with a nonzero empirical pivot, or a later use "
+             "of its class, is read by a later opposite use"),
     statement=(_PROGRAM + " Exact split at every width, zero pivots included: g^k = Σ_{s <= k} L_ks a_s + "
                "Σ_{t < k, cls t = opp k} ⟨a_t, x̃^k⟩_n q_t, with a_s the executed answers (resampled, so of the law "
                "of the fresh Gaussian columns) and q_t the ⟨·,·⟩_n-unit Gram-Schmidt directions; the first sum has "
@@ -305,7 +306,8 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "inductively. (e) `RankStableOpp` gives ZdotMom (through the direction bounds of (b)). Where those "
                "bounds fail (a spiky normalised vanishing residual q_t), ZdotMom is observed numerically "
                "(`tests/test_claims_no_rank.py`), not proved. Open: ZdotMom for a zero-limit-pivot "
-               "use with a nonzero empirical pivot that a later opposite use reads."),
+               "use with a nonzero empirical pivot that a later opposite use reads. In Lean it reaches no program "
+               "beyond `RankStableOpp`; it states the gap exactly."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (K : ℕ),

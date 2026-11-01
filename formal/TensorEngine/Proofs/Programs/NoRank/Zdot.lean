@@ -4,12 +4,15 @@
    the pivot-free part has bounded moments once ⟨x̃^k, x̃^k⟩_n does (L_ks² ≤ ⟨x̃^k, x̃^k⟩_n; the executed answers have
    the resampled answers' law, `StableDeg.tight_ansR_iff`). So bounded input mean squares and `ZdotMom` (every moment
    of every Ż term ⟨a_t, x̃^k⟩_n q_t of the executed program bounded in probability) give `MomBdd`
-   (`momBdd_of_zdotMom`). `ZdotMom` follows from `StableDeg.gvar_mom_bdd`'s direction hypothesis (`zdotMom_of_dir`)
-   and holds when no matrix is used in both orientations (`zdotMom_of_oneOrientation`); unlike the direction bound
-   it does not fail on normalised vanishing residuals (spiky q_t with a vanishing coefficient). -/
+   (`momBdd_of_zdotMom`). `ZdotMom` is implied by `StableDeg.gvar_mom_bdd`'s direction hypothesis (`zdotMom_of_dir`) and holds when no
+   matrix is used in both orientations (`zdotMom_of_oneOrientation`, hence `momBdd_oneOrientation`). It is observed
+   numerically to hold where the direction bounds fail (spiky q_t with a vanishing coefficient,
+   `tests/test_claims_no_rank.py`); strictness is not proved. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.NoRank.Forward
+import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.NoRank.ZdotSplit
+import TensorEngine.Proofs.Programs.Stability.Transfer
+import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -19,7 +22,44 @@ namespace TensorEngine.Programs.NoRank
 
 open StableDeg (mom)
 
+/-- Row by row, ‖v‖^q ≤ 1 + Σ_k |v_k|^(2(q+1)), so moments of a row norm are bounded by those of its coordinates. -/
+lemma avg_norm_pow_le {n K : ℕ} (G : Fin n → Fin K → ℝ) (q : ℕ) :
+    (∑ i, ‖G i‖ ^ q) / n ≤ 1 + ∑ k, StableDeg.mom (2 * (q + 1)) fun i => G i k := by
+  have row : ∀ i, ‖G i‖ ^ q ≤ 1 + ∑ k, |G i k| ^ (2 * (q + 1)) := by
+    intro i
+    have hs : 0 ≤ ∑ k, |G i k| ^ (2 * (q + 1)) := sum_nonneg fun k _ => by positivity
+    by_cases h : ‖G i‖ ≤ 1
+    · linarith [pow_le_one₀ (norm_nonneg (G i)) h (n := q)]
+    · push Not at h
+      have h1 : ‖G i‖ ^ q ≤ ‖G i‖ ^ (2 * (q + 1)) := pow_le_pow_right₀ h.le (by omega)
+      linarith [Stab.norm_pow_le_sum (G i) (m := 2 * (q + 1)) (by omega)]
+  calc (∑ i, ‖G i‖ ^ q) / n ≤ (∑ i, (1 + ∑ k, |G i k| ^ (2 * (q + 1)))) / n :=
+        div_le_div_of_nonneg_right (sum_le_sum fun i _ => row i) (Nat.cast_nonneg n)
+    _ = (n : ℝ) / n + ∑ k, StableDeg.mom (2 * (q + 1)) fun i => G i k := by
+        rw [sum_add_distrib, sum_comm, add_div]
+        simp [StableDeg.mom, sum_div]
+    _ ≤ 1 + ∑ k, StableDeg.mom (2 * (q + 1)) fun i => G i k := by
+        gcongr
+        exact div_self_le_one _
+
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap)
+
+/-- Bounded moments of every order of the first columns of the stage-K array give bounded moments of the stage-J
+    array, J ≤ K, every order. -/
+lemma momBdd_of_cols {K J : ℕ} (hJ : J ≤ K) (X : GenX.InMap)
+    (h : ∀ c : Fin K, (c : ℕ) < J → ∀ r, Stab.BddInProb fun n Ws =>
+      StableDeg.mom (2 * r) fun i => GenX.gvarsT mat tr X n K Ws i c) :
+    MomBdd (fun n Ws => GenX.gvarsT mat tr X n J Ws) := by
+  intro q
+  have hcol : ∀ k : Fin J, Stab.BddInProb fun n Ws =>
+      StableDeg.mom (2 * (q + 1)) fun i => GenX.gvarsT mat tr X n J Ws i k := by
+    intro k
+    refine (h (Fin.castLE hJ k) k.isLt (q + 1)).mono (Eventually.of_forall fun n Ws => le_of_eq ?_)
+    congr 1
+    funext i
+    exact (congrFun (congrFun (GenX.gvarsT_restrictD mat tr X hJ Ws) i) k).symm
+  exact ((tight_const (1 : ℝ)).add (Tight.sum _ fun k _ => hcol k)).mono
+    (Eventually.of_forall fun n Ws => avg_norm_pow_le (GenX.gvarsT mat tr X n J Ws) q)
 
 /-- The Ż term ⟨a_t, x̃^k⟩_n q_t of the stage-K executed program (answers `ansR`, inputs, directions). -/
 def zdot (n K : ℕ) (Ws : Idx M n → ℝ) (k t : ℕ) : Fin n → ℝ :=
@@ -168,5 +208,13 @@ lemma zdotMom_of_oneOrientation {K : ℕ} (hone : ∀ u j, u < j → j < K → m
     ZdotMom mat tr X K := fun k hk t ht hc => by
   obtain ⟨hm, hne⟩ := (GenX.cls_eq_opp_iff mat tr).1 hc
   exact absurd (hone t k ht hk hm) hne
+
+/-- **One orientation per matrix: bounded input mean squares give bounded moments of every order**, for any
+    measurable input map (moments, outer events, anything), with no pivot or rank hypothesis. -/
+theorem momBdd_oneOrientation (hX : GenX.Meas X) (K : ℕ)
+    (hone : ∀ u j, u < j → j < K → mat u = mat j → tr u = tr j)
+    (hin : ∀ k < K, Stab.BddInProb fun n Ws => Stab.ms (GenX.xin X (GenX.gvarsT mat tr X n k Ws) k)) :
+    MomBdd fun n Ws => GenX.gvarsT mat tr X n K Ws :=
+  momBdd_of_zdotMom mat tr hX K hin (zdotMom_of_oneOrientation mat tr X hone)
 
 end TensorEngine.Programs.NoRank

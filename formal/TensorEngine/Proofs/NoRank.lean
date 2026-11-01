@@ -40,8 +40,8 @@ theorem netsor_moment_stable_all_degrees_identity_holds : netsor_moment_stable_a
 theorem netsor_moment_factor_rewrite_identity_holds : netsor_moment_factor_rewrite_identity :=
   fun mat tr σ φ ψ ω u c hu =>
     ⟨fun _n K Ws => Programs.NoRank.gvarsT_rewrite u c mat tr hu Ws K,
-     fun L p hc hφ hψ hω K hRS =>
-      Programs.NoRank.master_of_rewrite mat tr σ φ ψ ω u c hu hc hφ hψ hω K hRS⟩
+     fun L p hc hφ hψ K hB =>
+      Programs.NoRank.master_of_rewrite mat tr σ φ ψ ω u c hu hc hφ hψ K hB⟩
 
 theorem netsor_mlp_sgd_step_all_degrees_identity_holds : netsor_mlp_sgd_step_all_degrees_identity :=
   fun act dact dl ρ s η ha hd hl => Programs.GenX.NoRankMlp.mlp_step_all_degrees act dact dl ρ s η ha hd hl

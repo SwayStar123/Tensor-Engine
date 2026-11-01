@@ -9,7 +9,7 @@
    (`bddInProb_ms_xin_stable`): `stable_master_oneOrientation`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Close
-import TensorEngine.Proofs.Programs.NoRank.Forward
+import TensorEngine.Proofs.Programs.NoRank.Zdot
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
