@@ -17,7 +17,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
     python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
-Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another.
+Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
+work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import json
@@ -230,7 +231,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
 ))
 
 # files whose own-process peak RSS exceeds 2 GB (measured in PRs #46 and #60; every other file is below 2 GB): under
-# `--dist loadfile` they share one scope, so two never run at once (four workers at 4.6 + 4.5 GB were OOM-killed)
+# `--dist loadfile` they share one scope, so two never run at once (two workers, 4.6 and 4.5 GB, the corpus file and
+# test_copy_sum, were OOM-killed when their files overlapped). A file's peak is measured in its own process:
+# `python -m pytest -p no:xdist <file>`, peak RSS from `/usr/bin/time -v` (or `resource.getrusage` of the child).
 HEAVY = frozenset(f"tests/{name}" for name in (
     "test_claims_blocks.py",
     "test_copy_sum.py",
@@ -257,30 +260,52 @@ PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword
 
 class FileTimes:
     """Sums the durations of every test report per file and merges them into the table at session end, provided
-    the run completed and the failed (or errored) node ids are exactly ``expected``."""
+    the run completed, every collected test reported, and the tests that failed (in their call phase) are exactly
+    ``expected``."""
 
     def __init__(self, expected):
         self.expected = set(expected)
-        self.failed = set()
+        self.failed = set()     # (node id, phase)
+        self.collected = set()
+        self.reported = set()
         self.seconds = {}
+
+    def pytest_collection_finish(self, session):
+        self.collected.update(item.nodeid for item in session.items)
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_xdist_node_collection_finished(self, node, ids):
+        self.collected.update(ids)      # the xdist controller collects nothing itself
 
     def pytest_runtest_logreport(self, report):
         file = report.nodeid.split("::", 1)[0]
         self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
+        self.reported.add(report.nodeid)
         if report.failed:
-            self.failed.add(report.nodeid)
+            self.failed.add((report.nodeid, report.when))
 
     def pytest_collectreport(self, report):
         if report.failed:
-            self.failed.add(report.nodeid)
+            self.failed.add((report.nodeid, "collect"))
 
     def refusal(self, exitstatus):
-        """Why the table must not be written, or None."""
+        """Why the table must not be written; empty when it may be."""
         if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
             return f"exit status {exitstatus!s}"
-        unexpected, passed = sorted(self.failed - self.expected), sorted(self.expected - self.failed)
-        return "; ".join(part for part in (f"unexpected failures {unexpected}" if unexpected else "",
-                                           f"expected failures that did not fail {passed}" if passed else "") if part)
+        unexpected = sorted(nodeid if when == "call" else f"{nodeid} ({when})" for nodeid, when in self.failed
+                            if not (when == "call" and nodeid in self.expected))
+        passed = sorted(self.expected - {nodeid for nodeid, when in self.failed if when == "call"})
+        unreported, uncollected = sorted(self.collected - self.reported), sorted(self.reported - self.collected)
+        parts = []
+        if unexpected:
+            parts.append(f"unexpected failures {unexpected}")
+        if passed:
+            parts.append(f"expected failures that did not fail {passed}")
+        if unreported:
+            parts.append(f"no report for collected tests {unreported}")
+        if uncollected:
+            parts.append(f"reports for tests that were not collected {uncollected}")
+        return "; ".join(parts)
 
     def pytest_sessionfinish(self, session, exitstatus):
         writer = session.config.get_terminal_writer()
@@ -349,12 +374,15 @@ def assign_shards(weights, count):
     return shard_of
 
 
+def suite_files():
+    return [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").glob("test_*.py")]
+
+
 def select_shard(config, items):
     """Keep the items of this shard's files. The assignment covers every test file on disk, never only the collected
     ones, so the shards stay disjoint and complete whatever `-m`, `-k` or a collection difference selects."""
     index, count = parse_shard(config.getoption("shard"))
-    files = [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").glob("test_*.py")]
-    shard_of = assign_shards(file_weights(json.loads(FILE_TIMES.read_text()), files), count)
+    shard_of = assign_shards(file_weights(json.loads(FILE_TIMES.read_text()), suite_files()), count)
     kept, dropped = [], []
     for item in items:
         file = item.nodeid.split("::", 1)[0]
@@ -377,10 +405,32 @@ def pytest_xdist_make_scheduler(config, log):
         return None
     from xdist.scheduler import LoadFileScheduling
 
-    class HeavyFilesShareAScope(LoadFileScheduling):
+    class LongestScopeFirst(LoadFileScheduling):
+        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), whatever
+        `--loadscope-reorder` says; a crashed test is not re-run, so the rest of its scope continues."""
+
         def _split_scope(self, nodeid):
             return scope_of(nodeid)
-    return HeavyFilesShareAScope(config, log)
+
+        def _assign_work_unit(self, node):
+            files = sorted({*suite_files(), *(nodeid.split("::", 1)[0] for nodeid in self.collection)})
+            weights = file_weights(json.loads(FILE_TIMES.read_text()), files)
+
+            def seconds(scope):
+                return sum(weights[file] for file in {nodeid.split("::", 1)[0]
+                                                      for nodeid, done in self.workqueue[scope].items() if not done})
+            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (-seconds(scope), scope)), last=False)
+            super()._assign_work_unit(node)
+
+        def remove_node(self, node):
+            workload = self.assigned_work[node]
+            crashed = next(((self._split_scope(nodeid), nodeid) for unit in workload.values()
+                            for nodeid, done in unit.items() if not done), None)
+            if crashed:
+                workload[crashed[0]][crashed[1]] = True     # xdist would re-queue it for the next worker to crash on
+            super().remove_node(node)
+            return crashed and crashed[1]
+    return LongestScopeFirst(config, log)
 
 
 def is_slow(nodeid):
@@ -395,10 +445,9 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.lean)
         if is_slow(item.nodeid):
             item.add_marker(pytest.mark.slow)
-    # xdist's `--dist loadfile` hands out whole scopes in collection order: the heavy scope (the longest unit) first,
-    # then the files with slow tests
+    # the files with slow tests first (`--dist loadfile` orders its scopes by file_times.json itself)
     slow_files = {item.nodeid.split("::", 1)[0] for item in items if item.get_closest_marker("slow")}
-    items.sort(key=lambda item: (scope_of(item.nodeid) != HEAVY_SCOPE, item.nodeid.split("::", 1)[0] not in slow_files))
+    items.sort(key=lambda item: item.nodeid.split("::", 1)[0] not in slow_files)
 
 
 @contextmanager
