@@ -123,33 +123,28 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
     def depth_share(self, op, derivation):
-        """The L branches summed as the rules sum them (`Primitive.depth_rules`). Per step coherently, a bound given the
-        per-block changes (claims.RESIDUAL_DEPTH_SUMS (2)): the branch's change times the factor, and for a normalised
-        residual (nGPT) the step's own update on (branch - stream). At init the forward rule's requirement: the branches'
-        term of claims.RESIDUAL_FORWARD (a CLT sum of independent mean-zero writes; coherent for writes read as one vector);
-        none for a normalised one."""
+        """The L branches summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.RESIDUAL_DEPTH_SUMS
+        (2)), at init the forward rule's requirement (CLT, or coherent if depth-tied); none for a normalised one."""
         stream, branch = op.inputs
-        forward, delta = derivation.forward, derivation.delta
-        fixed = op.factor if op.factor is not None else derivation.factors[op.output.name]
-        required, changes = self.depth_rules(op, derivation, [None, delta[branch.name]])
+        forward = derivation.forward
+        dxs = [None, derivation.delta[branch.name]]
+        required, changes = self.depth_rules(op, derivation, dxs)
+        one_required, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
         change = mono_max(changes) if changes else None
-        each_change = None if change is None else change - rules.blocks_gain(op, derivation.assumptions)
-        factor = fixed + derivation.params[op.param.name].sigma if _normalized(op) else fixed
-        each = factor + forward[branch.name]
+        each_change = mono_max(one_changes) if one_changes else None
         bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
-        if _normalized(op):
+        if _normalized(op):       # its forward rule gives no sum to read
+            fixed = op.factor if op.factor is not None else derivation.factors[op.output.name]
+            each = fixed + derivation.params[op.param.name].sigma + forward[branch.name]
             return DepthShare(stream, (branch,), each, each_change, None, change,
                               "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
                               "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
                               "earlier writes by a factor no rule bounds)", bound)
-        (init,) = required
-        init += forward[stream.name]
-        if rules.stream_depth_tied(op, derivation.assumptions):
-            return DepthShare(stream, (branch,), each, each_change, init, change,
-                              "coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: "
-                              "identical writes, or depth-tied blocks' near-identical ones, stated)", bound)
-        return DepthShare(stream, (branch,), each, each_change, init, change,
-                          "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD", bound)
+        (init,), (each,) = ([t + forward[stream.name] for t in terms] for terms in (required, one_required))
+        reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, "
+                   "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
+                   else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+        return DepthShare(stream, (branch,), each, each_change, init, change, reading, bound)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()

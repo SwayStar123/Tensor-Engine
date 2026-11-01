@@ -13,7 +13,7 @@ from torch import nn
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import Coherence
 from tensor_engine.claims import DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, RESIDUAL_DEPTH_BOUND
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.linting import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
 from tensor_engine.primitives import of
@@ -21,7 +21,7 @@ from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
-from tensor_engine.rules import aligned_gain
+from tensor_engine.rules import _product_delta, aligned_gain
 from tensor_engine.solve import evaluate
 from tests.patching import patch_depth_coherence
 from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
@@ -300,22 +300,41 @@ def test_depth_push_share_is_one_entrys_at_every_depth(branch_scale):
     assert share.each == derivation.forward["sum_mlp1"] and share.change == share.each_change == derivation.delta["sum_mlp1"]
 
 
+def _expected_share(op, derivation, how):
+    """(each, each_change, init, change) of a stream update's blocks from its claims, with the shared channel's depth sum
+    read as ``how``, independently of the rules' evaluation: one block's write and its change, then summed over depth."""
+    forward, delta, assumptions = derivation.forward, derivation.delta, derivation.assumptions
+    stream, depth = forward[op.inputs[0].name], Mono.of(depth=1)
+    gain = aligned_gain(depth, how)
+    factor = None if not op.has_factor else derivation.factors[op.output.name] if op.factor is None else op.factor
+    if op.kind == "residual":
+        branch = op.inputs[1].name
+        each_change = factor + delta[branch]
+        (gap,) = RESIDUAL_DEPTH_BOUND.exponent(factor=factor, depth=depth, branch=forward[branch], stream=stream)
+        return factor + forward[branch], each_change, gap + stream, each_change + gain
+    if op.kind == "hyper_residual":
+        write, branch = op.inputs[2].name, op.inputs[3].name
+        each_change = mono_max(_product_delta(forward[write], delta[write], forward[branch], delta[branch], factor))
+        (gap,) = HYPER_DEPTH_BOUND.exponent(factor=factor, depth=depth, write=forward[write], branch=forward[branch],
+                                            stream=stream)
+        return factor + forward[write] + forward[branch], each_change, gap + stream, each_change + gain
+    entry = op.inputs[1].name
+    (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)
+    return forward[entry], delta[entry], forward[entry], delta[entry] + weight + gain
+
+
 @pytest.mark.parametrize("how", ["aligned", "independent"])
-@pytest.mark.parametrize("graph, output, uniform", [
-    (deep_transformer(), "res_attn", False), (conformance_graph(), "res", False), (attnres_graph(), "push", True)],
-    ids=["residual", "hyper_residual", "depth_push"])
-def test_depth_share_follows_the_rules_depth_sums(monkeypatch, graph, output, uniform, how):
-    """`depth_share` reads the primitive's own forward and delta rules: reading the blocks' own channel with another
-    depth coherence moves the per-step sum with the delta rule's (a stream update's change is the per-block change
-    times the sum's gain; a push's also times the uniform weight 1/n), and the sum never exceeds the stream's change
-    the derivation reports."""
+@pytest.mark.parametrize("graph, output", [(deep_transformer(), "res_attn"), (conformance_graph(), "res"),
+                                           (attnres_graph(), "push")], ids=["residual", "hyper_residual", "depth_push"])
+def test_depth_share_follows_the_rules_depth_sums(monkeypatch, graph, output, how):
+    """`depth_share` reads the primitive's own rules: reading the blocks' own channel with another depth coherence moves
+    its per-step sum with the delta rule's (a hard-coded coherent sum fails the independent reading), and every field
+    equals the sums computed from the claims; the per-step sum never exceeds the stream's change the derivation reports."""
     patch_depth_coherence(monkeypatch, shared=how)
     derivation = derive_for(graph, ADAM)
     op = graph.tensors[output].producer
     share = of(op).depth_share(op, derivation)
-    depth = Mono.of(depth=1)
-    weight = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)[0] if uniform else Mono()
-    assert share.change - share.each_change == weight + aligned_gain(depth, how)
+    assert (share.each, share.each_change, share.init, share.change) == _expected_share(op, derivation, how)
     assert share.change.le(derivation.delta[output])
 
 

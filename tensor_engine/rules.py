@@ -188,12 +188,6 @@ def stream_depth_tied(op, assumptions) -> bool:
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
 
 
-def blocks_gain(op, assumptions) -> Mono:
-    """The gain of the sum over the L blocks of a stream update in their own channel (`Channel.SHARED`) as its delta rule
-    applies it (`depth_coherence`); the depth gain `Primitive.depth_rules` terms carry."""
-    return aligned_gain(op.attrs["depth"], depth_coherence(Channel.SHARED, stream_depth_tied(op, assumptions)))
-
-
 def _prune(terms: list) -> list:
     """Drop terms another term dominates on every ray (of two equal ones, the first is kept).
 

@@ -211,13 +211,14 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
 
 def _two_streams(b_first: bool) -> Graph:
     """Stream ``sb`` adds the normalised ``sb`` itself (its own evolving write ``res_b``); stream ``sa`` adds a projection
-    of ``res_b`` shared across depth, so ``res_b`` is an op of ``sa``'s block."""
+    of ``res_b`` shared across depth, so ``res_b`` is an op of ``sa``'s block. Both streams start from parameter-free
+    inputs, so nothing but the other stream's evolution makes ``res_a`` differ across blocks."""
     g = Graph()
     d = g.dim("d", width=1)
-    inp, starts = g.dim("in"), {}
+    starts = {}
     for name in (("b", "a") if b_first else ("a", "b")):
-        starts[name] = g.stream(g.linear(g.input(f"x_{name}", inp, encoding="dense"), d, f"W_{name}"), f"s{name}",
-                                depth=Mono.of(depth=1))
+        x = g.norm(g.input(f"x_{name}", d, encoding="dense"), f"norm_x_{name}", gain=False)
+        starts[name] = g.stream(x, f"s{name}", depth=Mono.of(depth=1))
     res_b = g.residual(starts["b"], g.norm(starts["b"], "ln_b"), "res_b", scale=Mono.of(depth=-1))
     res_a = g.residual(starts["a"], g.linear(res_b, d, "W_x"), "res_a", scale=Mono.of(depth=-1))
     g.loss(g.linear(g.norm(res_a, "ln_f"), g.dim("out"), "W_out"))
@@ -229,13 +230,30 @@ def _two_streams(b_first: bool) -> Graph:
 def test_another_streams_updates_evolve_with_depth_inside_a_block(b_first):
     """``res_b`` is read by ``sa``'s block, but it is another stream's update, whose value changes with depth: it is
     neither listed as ``sa``'s write nor a constant input to it (``res_a`` reads it through the tied ``W_x``: not
-    the same vector in every block). Neither write is derived as one vector."""
+    the same vector in every block). Neither write is derived as one vector. With ``sb`` started first ``res_b`` is
+    an update of the other stream; with ``sa`` first ``sb``'s start is also inside ``sa``'s block."""
     g = _two_streams(b_first)
     assert "res_b" in {op.output.name for op in roles.blocks(g)["sa"].ops}
     assert [op.output.name for op in roles.blocks(g)["sa"].updates] == ["res_a"]
     assert roles.identical_writes(g) == []
     assert roles.depth_tied_residuals(g) == []
     assert derive_for(g, ADAM).assumptions.depth_tied == ()
+
+
+def test_a_stream_finished_before_this_one_starts_is_read_once_by_every_block():
+    """``res_b`` is computed before ``sa`` starts, so every block of ``sa`` reads the same ``res_b`` (through a gain's
+    ones): ``res_a`` is one vector in every block and adds coherently, while ``sb``'s own write still evolves."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    inp = g.dim("in")
+    sb = g.stream(g.linear(g.input("x_b", inp, encoding="dense"), d, "W_b"), "sb", depth=Mono.of(depth=1))
+    res_b = g.residual(sb, g.norm(sb, "ln_b"), "res_b", scale=Mono.of(depth=-1))
+    sa = g.stream(g.linear(g.input("x_a", inp, encoding="dense"), d, "W_a"), "sa", depth=Mono.of(depth=1))
+    res_a = g.residual(sa, g.norm(res_b, "ln_c"), "res_a", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(res_a, "ln_f"), g.dim("out"), "W_out"))
+    assert "res_b" not in {op.output.name for op in roles.blocks(g)["sa"].ops}
+    assert roles.identical_writes(g) == ["res_a"]
+    assert derive_for(g, ADAM).assumptions.depth_tied == ("res_a",)
 
 
 def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():

@@ -60,7 +60,7 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         return float(representative.detach()), float(derivative.detach())
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping
 
@@ -192,8 +192,7 @@ class DepthShare:
 
 
 class _DepthReading:
-    """The context a stream update's rules are read in by `Primitive.depth_rules`: the blocks' own channel
-    (`Channel.SHARED`), the derivation's factor; the forward rule's requirements are collected, not checked."""
+    """A partial rule context for `Primitive.depth_rules`: the shared channel, assumptions and factor (the rest raises)."""
 
     def __init__(self, op, derivation):
         from ..rules import Channel
@@ -432,11 +431,11 @@ class Primitive:
         from ``derivation``'s scales."""
         raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
 
-    def depth_rules(self, op: Op, derivation, dxs: list) -> tuple[list, list]:
-        """What a stream update's own rules say of its blocks' writes, for `depth_share` (so its sums cannot drift from
-        them): the terms its forward rule requires within the stream's scale (the writes summed over depth, relative to
-        the stream) and the terms of its delta rule in the blocks' own channel (coherent over depth) for the changes
-        ``dxs`` of its inputs (None: none; leave the stream's and mixings' out to read the writes alone)."""
+    def depth_rules(self, op: Op, derivation, dxs: list, one_block: bool = False) -> tuple[list, list]:
+        """The terms the forward rule requires within the stream's scale and the delta rule's terms in the shared channel
+        for input changes ``dxs`` (None: none), for the L blocks or (``one_block``) one: what `depth_share` reads."""
+        if one_block:
+            op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
         xs = [derivation.forward[t.name] for t in op.inputs]

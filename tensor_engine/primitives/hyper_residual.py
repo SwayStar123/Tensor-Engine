@@ -182,18 +182,17 @@ class HyperResidual(Primitive):
         return rules._keep(*writes, *acted)
 
     def depth_share(self, op, derivation):
-        """The L writes ``scale * c b`` summed as the rules sum them (`Primitive.depth_rules`). Per step the delta rule's
-        writes term (claims.MUL_DELTA) coherently, a bound given the per-block changes (claims.RESIDUAL_DEPTH_SUMS (2));
-        the mixing's change transports the stream and writes nothing. At init the forward rule's depth bound
-        (claims.HYPER_DEPTH_BOUND: orthogonal across blocks, stated `FIXED_MIXING`), which derives none for writes read
-        as one vector (`Assumptions.depth_tied`)."""
+        """The L writes summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.MUL_DELTA,
+        claims.RESIDUAL_DEPTH_SUMS (2)), at init the forward rule's depth bound (claims.HYPER_DEPTH_BOUND: orthogonal
+        across blocks), none for writes read as one vector (`Assumptions.depth_tied`)."""
         stream, _, write, branch = op.inputs
         forward, delta = derivation.forward, derivation.delta
-        factor = op.factor if op.factor is not None else derivation.factors[op.output.name]
-        required, changes = self.depth_rules(op, derivation, [None, None, delta[write.name], delta[branch.name]])
+        dxs = [None, None, delta[write.name], delta[branch.name]]
+        required, changes = self.depth_rules(op, derivation, dxs)
+        one_required, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
         change = mono_max(changes) if changes else None
-        each_change = None if change is None else change - rules.blocks_gain(op, derivation.assumptions)
-        each = factor + forward[write.name] + forward[branch.name]
+        each_change = mono_max(one_changes) if one_changes else None
+        (each,) = (t + forward[stream.name] for t in one_required)
         bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
         if rules.stream_depth_tied(op, derivation.assumptions):
             return DepthShare(stream, (write, branch), each, each_change, None, change,

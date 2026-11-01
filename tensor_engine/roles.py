@@ -103,7 +103,7 @@ def depth_tied_residuals(graph: Graph) -> list[str]:
             if name in tied or op.output.name in identical]
 
 
-def _per_block(op: Op, graph: Graph, buffers_differ: bool = True) -> bool:
+def _per_block(op: Op, graph: Graph, buffers_differ: bool) -> bool:
     """Whether ``op`` reads something that differs across blocks at init: a parameter not shared across depth
     (`Graph.tie_depth`) that differs across its copies (`primitives.differs_at_init`; a gain's ones or a zero bias are
     the same in every block), a per-layer fixed buffer (``buffers_differ``: `GraphModel.fixed_buffer`; the graph does
@@ -112,17 +112,10 @@ def _per_block(op: Op, graph: Graph, buffers_differ: bool = True) -> bool:
     return per_block or ("buffer" in op.attrs and buffers_differ) or of(op).noise_channel(op) is not None
 
 
-def identical_writes(graph: Graph, buffers_differ: bool = True) -> list[str]:
-    """The output names of the stream updates whose write is the same vector in every block at init: the update and
-    what it reads besides its stream (input 0) are computed from nothing that differs across blocks (not a stream:
-    this one or another, whose start and updates evolve with depth; nothing `_per_block`; a tensor computed before the
-    stream is read once by every block). The L writes then add coherently, L and not sqrt(L)
-    (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are read coherently too, the bound.
-    A per-layer buffer counts as differing (``buffers_differ``), see `buffered_writes`."""
-    streams = {id(op.output) for op in graph.ops if of(op).stream_role is not None}
+def _identical(graph: Graph, block_map: dict[str, Block], buffers_differ: bool) -> list[str]:
     out = []
-    for block in blocks(graph).values():
-        varies = set(streams)
+    for block in block_map.values():
+        varies = {id(block.stream)} | {id(op.output) for op in block.ops if of(op).stream_role is not None}
         for op in block.ops:
             if _per_block(op, graph, buffers_differ) or any(id(t) in varies for t in op.inputs):
                 varies.add(id(op.output))
@@ -131,11 +124,22 @@ def identical_writes(graph: Graph, buffers_differ: bool = True) -> list[str]:
     return out
 
 
+def identical_writes(graph: Graph) -> list[str]:
+    """The output names of the stream updates whose write is the same vector in every block at init: the update and
+    what it reads besides its stream (input 0) are computed from nothing that differs across blocks (not this stream, nor
+    a stream start or update inside the block, which evolve with depth; nothing `_per_block`; a tensor computed before the
+    stream starts is read once by every block). The L writes then add coherently, L and not sqrt(L)
+    (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are read coherently too, the bound.
+    A per-layer buffer counts as differing, see `buffered_writes`."""
+    return _identical(graph, blocks(graph), True)
+
+
 def buffered_writes(graph: Graph) -> list[str]:
     """The stream updates read as differing across blocks only because a per-layer buffer feeds them: were the buffers'
     values the same in every block they would be `identical_writes` (the optimistic reading: a CLT sum, not coherent)."""
-    read = set(identical_writes(graph))
-    return [name for name in identical_writes(graph, buffers_differ=False) if name not in read]
+    block_map = blocks(graph)
+    read = set(_identical(graph, block_map, True))
+    return [name for name in _identical(graph, block_map, False) if name not in read]
 
 
 def tied_params(graph: Graph) -> dict[str, str]:

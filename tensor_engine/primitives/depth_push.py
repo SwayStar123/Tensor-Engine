@@ -74,11 +74,8 @@ class DepthPush(Gather, Primitive):
         return rules._keep(dxs[0], *(rules._sum(dxs[1], gain, weight) for gain in gains))
 
     def depth_share(self, op, derivation):
-        """The n blocks' entries as the rules hold them (`Primitive.depth_rules`). At init side by side, no sum: each entry
-        is its own slot of the stack, whose scale is its entries' (what the forward rule requires within the stack's); per
-        step the delta rule's uniform mixture, each entry's change 1/n of it (claims.DEPTHMIX_UNIFORM_WEIGHTS) summed
-        coherently (claims.RESIDUAL_DEPTH_SUMS (2)). Both are one entry's share whatever the depth: a push cannot fade
-        with depth, only with its entry."""
+        """The n entries as the rules hold them (`Primitive.depth_rules`): no sum at init (each its own slot), per step the
+        uniform mixture's change summed coherently. One entry's share whatever the depth: a push fades only with its entry."""
         stack, entry = op.inputs
         forward = derivation.forward
         each_change = derivation.delta[entry.name]
