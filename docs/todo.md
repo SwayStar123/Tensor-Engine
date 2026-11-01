@@ -19,20 +19,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to
    2026-10-30). Open:
    - Init transport: an expectation bound on G^c at stream ε > 0; ε of order one; tie the Lean moving-frame model to
-     the shipped block (equivariance, antipodes, random h_0, stream ε > 0); the Lean instance has scalar frame maps and a
-     state-independent J: an instance with non-scalar frame maps is open.
+     the shipped block (equivariance, antipodes, random h_0, stream ε > 0); an instance with non-scalar frame maps (the
+     Lean one has scalar maps and a state-independent J; its `lam < 1` is proved, the maps' a.s. non-constancy is not).
    - Trained transport at fixed n, uniformly in L: a signed bound on the flips the rotation coupling changes, or robust
-     transport over Adam's step box; also a second-order bound for a Θ(1) response at Θ(1) lr.
-   - Attention transport: n = 32 at large L, longer T, batches, more steps. Rule vs measurement: the attention
-     average of W_v's own change, relative to the change, is seq^-1/4 by the rule and −0.13 measured (Δattn/attn: 0
-     derived, −0.15 measured), because P_eff is declared fixed along seq while the data's grows; a P_eff that grows
-     with the data is open.
+     transport over Adam's step box; a second-order bound for a Θ(1) response at Θ(1) lr.
+   - Attention transport: n = 32 at large L, longer T, batches, more steps; a P_eff that grows with the data (declared
+     fixed along seq, so the attention average of W_v's own change is seq^-1/4 by the rule, −0.13 measured; Δattn/attn 0
+     derived, −0.15 measured).
    - The external skew-orthogonal Adam theorem: unverified, missing the parameter-to-block estimate (16).
    - α = ½ drift: j_x in closed form; the n = 128 r0 offset; the 1/n offset beyond its RMS terms; a non-heuristic
      width limit for a sign step.
-   - Jointly infeasible desiderata (decided 2026-10-29): `lint()` reports every maximal
-     attainable subset as one conflict finding; opt-in user priority order recorded in `Derivation.stated`; stability
-     at init never droppable.
+   - Jointly infeasible desiderata (decided 2026-10-29): `lint()` reports every maximal attainable subset as one
+     conflict finding; the opt-in priority order is recorded in `Derivation.stated`; stability at init never droppable.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -67,8 +65,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - a finite-width cross-moment bound; norm eps dominance per op from the solved scales (stated today);
      - structural conditions for a nonzero attention common component and equal second moments of each concat-gradient
        slice (no surveyed init row needs them); concat backward slices in nondegeneracy reports;
-     - the frontier survey (112 min) fails only on MoE router reads (deepseek_v4, deepseek_v41, kimi_k3,
-       kimi_k3_residual under muon / dual / hyperp / moonlight: ray experts = 1, before task 25);
+     - the frontier survey (112 min; run before task 25 landed, rerun) failed only on MoE router reads (deepseek_v4,
+       deepseek_v41, kimi_k3, kimi_k3_residual under muon / dual / hyperp / moonlight: ray experts = 1);
      - retain the proved upper-bound-only lerp decomposition term;
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
@@ -244,10 +242,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         conservatively not seen as invariant);
       - the share's constants (coherent coefficient b ~ 1e-3 .. 1e-2 in GQA's K / V and tied heads) are not predicted: only
         the exponent is derived (item 6);
-      - the rectangular Z-dot (done 2026-10-30, task 33, `docs/done.md`): `propagation_zdot` is the fixed-ratio case of
-        `propagation_split`'s coherent term, read by no rule (at a fixed ratio it never exceeds the CLT term). Open: the
-        exponent for fans growing at different rates rests on `propagation_split` (operator norm); beyond exact ratios:
-        P0.7.2 item 4;
+      - rectangular Z-dot: `propagation_zdot` (fixed-ratio case of `propagation_split`'s coherent term, never above the
+        CLT term) is read by no rule; fans growing at different rates rest on `propagation_split` (operator norm), which
+        `rules.propagation_gain` reads; beyond exact ratios: P0.7.2 item 4;
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, area `Blocks`, `docs/done.md`).
       Open:
@@ -263,11 +260,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          (exchangeability), the shared router with d -> infinity, exp-softmax normalisers over a growing number of experts;
       3. GQA / MQA: unbounded MQA statistics (truncation), MQA / GQA with the random stream, GQA with a rectangular key matrix as
          its own block program;
-      4. the rectangular Ż (task 33) beyond exact block ratios. The Ż theorems (coefficient, class recursion, Bessel, gain,
-         GIA) hold for block programs, i.e. exact ratios d_a / d_b; class programs (`CSpec`) at sizes d_c m + o(m) transfer
-         their averages to the block limit (`class_ray_transfer`: Lipschitz φ, no moments), at real ratios only for
-         bounded Lipschitz φ and f (`class_ray_transfer_real`), and the class-level coefficient at irrational ratios
-         is witnessed (`rect_ray_witness`, `class_ray_witness`), not proved in general. Missing, in order: the class
+      4. the rectangular Ż (task 33) beyond exact block ratios: its theorems hold for block programs (exact ratios
+         d_a / d_b); class programs (`CSpec`) at sizes d_c m + o(m) transfer their averages to the block limit
+         (`class_ray_transfer`: Lipschitz φ, no moments), at real ratios only for bounded Lipschitz φ and f
+         (`class_ray_transfer_real`), and the class-level coefficient at irrational ratios is witnessed
+         (`rect_ray_witness`, `class_ray_witness`), not proved in general. Missing, in order: the class
          recursion with real weights ρ and its identification with the limit of the rational block recursions
          (continuity of `cGram` / `cChol` / `cZdotC` in d / q); for unbounded φ, a bound uniform over the block sizes
          d / q on the energy a block program puts on a vanishing fraction of a class's coordinates (or within-class
@@ -374,23 +371,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
       5. first-step rules: single-part fixed masks read the visible-key matrix (top-left aligned), zero key / value / query
-         positions the two-class, key-centred row law (`softmax.ScoreClasses`; findings 2026-10-29, 2026-10-31).
-         Still rejecting, each needing its own law: joint masks; nonzero constant tokens shared across sequences (a random
-         bias_k: position concat); heterogeneous nonzero key variances (softmax rows only); rows seeing zero keys and
-         correlated keys (their common score part is a random offset against the zero keys; drawing that offset in the
-         moment tables would be exact for equicorrelated keys); a causal mask with an always-visible appended
-         slot (the frontend refuses rectangular mask semantics with appended positions); rows with no visible key
-         ("blocks"); top-k (its selector-covariance law); sinks (their rows are the constant-slot law; `sink_softmax`
-         excludes first steps for the joint per-key attention-mass moments of every shared-value and values-gradient
-         term and the sink logit's own gradient law); queries off the loss length (`Attend.predict` takes the query
-         count from it); soft-capped scores at unequal extents (no record of which queries see each key). A score tensor
-         read by several softmaxes merges their gradients without row moments: dense operands take the stated
-         independent rows (not the sum of the readers' `ScoreRows`), zero / unequal positions reject. Open inside
-         the law: T = 4's key slot gradient is 0.776 of the executed (pinned); the values'
-         shared part on the query side is not centred (centring both reads two_layer's W_q at 0.40: the realised
-         position-correlation law, P0.10.3); unequal powers from an upstream attention are read at their mean; the plain
-         forward `predict` still reads zero positions as Gaussian keys and does not centre the score RMS (it carries
-         no per-position energies; position concat weights its parts alike). Feature concat needs size-weighted forward
+         positions the two-class, key-centred row law (`softmax.ScoreClasses`; findings 2026-10-29, 2026-10-31). Still
+         rejecting, each needing its own law: joint masks; nonzero constant tokens shared across sequences (a random
+         bias_k: position concat); heterogeneous nonzero key variances (softmax rows only); rows seeing zero and
+         correlated keys (their common score part is a random offset against the zero keys; drawing it in the moment
+         tables would be exact for equicorrelated keys); a causal mask with an always-visible appended slot (the
+         frontend refuses rectangular mask semantics with appended positions); rows with no visible key ("blocks");
+         top-k (selector-covariance law); sinks (rows are the constant-slot law; `sink_softmax` excludes first steps for
+         the joint per-key attention-mass moments of every shared-value and values-gradient term and the sink logit's
+         own gradient law); queries off the loss length (`Attend.predict` takes the query count from it); soft-capped
+         scores at unequal extents (no record of which queries see each key). A score tensor read by several softmaxes
+         merges their gradients without row moments: dense operands take the stated independent rows (not the sum of
+         the readers' `ScoreRows`), zero / unequal positions reject. Gaps inside the law: P0.10.3. Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
          position count. Pool likewise still
          needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).
@@ -472,8 +464,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         network's own channels are unproved (needs a gain-norm op in `Rules/`);
       - `DEPTH_COHERENCE` is stated at alpha = 1, where the tied reading agrees (`evaluate_aligned_eq`);
         `GROWN_MAP_ATTAINMENT` is unproved;
-      - #48's coefficient-certificate box allows optimizer eps in [0, 1e-8], not the conformance runs' base_eps / T =
-        1e-4 / T.
+      - the coefficient-certificate box (task 25) allows optimizer eps in [0, 1e-8], not the conformance runs' base_eps / T
+        = 1e-4 / T.
    5. **P0.8.5 completed; see `done.md`.**
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
@@ -752,20 +744,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        limit" item 5; a static key axis of unknown size against a position-varying query. Single-part fixed masks share the
        square attention law and its gaps (findings 2026-10-24, 2026-10-31): the query side on correlated operands needs the
        law of the realised position correlations the keys and the values' shared part have with the score gradient
-       (E[R o (Pi R Pi)]; lookups and sharp attention repeat positions); W_q's between-sequence part at a skewed law is a
-       1/width term not modelled; W_v's covariance is 11-12% off (Frobenius distance) on correlated operands (second
-       layer, lookup) and 8% at T = 4
-       (hypothesis, from an independent review, not re-measured here: ~1.5 points from the executed dO covariance through the
-       transport, ~0.6 from score-scale mixing, executed score kurtosis 7.0 against the engine's Gaussian 3, which a
-       fan-in-derived scale mixture would give but which also changes every forward attention moment; ~5 points unexplained);
-       W_q's RMS is low (0.75-0.85 in the dense, second-layer, key-bias and slot cases; dense 0.85 / 0.80 / 0.764 at T = 4 /
-       8 / 16, trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8 values are pinned, as are T
-       = 16's, with W_v's between-sequence kernel there 22% off at a skewed law; pinned outside the RMS budget too: W_q at
-       0.749 on a second layer, 0.796 under a random key bias, 0.785 / 0.775 in the slot cases, 0.79 / 0.77 / 0.79 for 4 x 6
-       causal, unmasked and windowed, T = 4's key slot 0.776); `use_kernels.coherence`'s formula is
-       checked only on executed covariances, not against measured first-step gains of these projections; Muon's single-draw
-       step constants are noise-dominated at small K (mlp, T = 3, skewed law: W_h1's gain 2.42 or 3.55 with another
-       fixed-seed stream of `use_kernels.draw`), so they need several draws or a larger K;
+       (E[R o (Pi R Pi)]; lookups and sharp attention repeat positions; centring both reads two_layer's W_q at 0.40);
+       W_q's between-sequence part at a skewed law is a 1/width term not modelled; W_v's covariance is 11-12% off
+       (Frobenius distance) on correlated operands (second layer, lookup) and 8% at T = 4 (hypothesis, from an independent
+       review, not re-measured here: ~1.5 points from the executed dO covariance through the transport, ~0.6 from
+       score-scale mixing, executed score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale
+       mixture would give but which also changes every forward attention moment; ~5 points unexplained); W_q's RMS is
+       low (0.75-0.85 in the dense, second-layer, key-bias and slot cases; dense 0.85 / 0.80 / 0.764 at T = 4 / 8 / 16,
+       trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8 values are pinned, as are T =
+       16's, with W_v's between-sequence kernel there 22% off at a skewed law; pinned outside the RMS budget too: W_q at
+       0.749 on a second layer, 0.796 under a random key bias, 0.785 / 0.775 in the slot cases, 0.79 / 0.77 / 0.79 for
+       4 x 6 causal, unmasked and windowed; T = 4's key slot gradient 0.776 of the executed); unequal powers from an
+       upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
+       not centre the score RMS (no per-position energies; position concat weights its parts alike);
+       `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
+       of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp, T = 3, skewed law:
+       W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need several draws or a
+       larger K;
        position and feature maxima (a growing-count maximum depends on the input tail law, none is stated;
        fixed-count winner-dependent backward and TP rules are missing), growing-count scaling rules
        outside feature and position sum/mean reductions, growing-position parameter-gradient lineage (until tracked,

@@ -37,17 +37,18 @@ Direct operand reads are classified from attained forward and change alternative
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of a
 single-part fixed mask and zero key / value / query positions (add_zero_attn, zero bias_k / bias_v) as constant keys and
-zero rows, on the stated score-row law (`softmax.SCORE_ROWS`): row expectations are exact under it given its fixed-seed
-20000-draw moment tables; the key-centred reading is exact for equicorrelated keys only, and rows seeing both constant
-and correlated keys reject (findings 2026-10-29, 2026-10-31). Other masks reject (todo P0.7.6 item 5). Executed, the
-query and key gradients' position covariances are the rows' second moments, not the query-axis loss kernel. The slot
-null (no score classes) fails only the value slots' gradients, 4 x 6's key slot and W_q's RMS (T = 4's key slot: no
-power); it reads every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4), so it combines the slot read as
-Gaussian with under-scaled real keys. Open (todo P0.10.3; numbers and pins in the log): the query side on correlated
-operands (realised position correlations; the values' shared part is not centred); W_q's RMS is low and W_v's falls with
-T; W_q's between-sequence part at a skewed law (a 1/width term); the key slot's gradient; plain forward `predict` reads
-zero positions as Gaussian keys. Every auxiliary first-step statistic inherits its tensor's position extent; the
-loss/query length is not a default for source-axis offset, interpolation, normalization, or exact-zero paths.
+zero rows, on the stated score-row law (`softmax.SCORE_ROWS`): row expectations are exact given its fixed-seed 20000-draw
+moment tables; key-centring is exact for equicorrelated keys only, and rows seeing both constant and correlated keys
+reject (findings 2026-10-29, 2026-10-31). Other masks reject (todo P0.7.6 item 5). Executed, the query and key
+gradients' position covariances are the rows' second moments, not the query-axis loss kernel. The slot null (no score
+classes) fails only the value slots' gradients, 4 x 6's key slot and W_q's RMS (T = 4's key slot: no power): it reads
+every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4): the slot read as Gaussian with under-scaled real
+keys. Open (todo P0.10.3; numbers and pins in the log):
+the query side on correlated operands (realised position correlations; the values' shared part is not centred); W_q's
+RMS is low and W_v's falls with T; W_q's between-sequence part at a skewed law (a 1/width term); the key slot's
+gradient; plain forward `predict` reads zero positions as Gaussian keys. Every auxiliary first-step statistic inherits
+its tensor's position extent; the loss/query length is not a default for source-axis offset, interpolation,
+normalization, or exact-zero paths.
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -124,14 +125,12 @@ Axis-dependent op multipliers marked as imposed constrain the maximum over the m
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
-the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init the
-bound is proved at fixed n with numerical (float64) constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16
-at n ≥ 32, and at n = 16 with window truncation); width-uniformity up to n^o(1) for n ≥ n_0(ε_b), at stream ε = 0 and
-small ε > 0, is an asymptotic argument (numerically useless: w = n − 1 at every width evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically));
-the trained case is open, its decoupling lemma refuted
-([log](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)).
-The first-step movement's fall in L is a finite-depth correction, on a heuristic width-first calculation
-([log](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)).
+the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init it
+is proved at fixed n with numerical (float64) constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16 at n ≥ 32,
+and at n = 16 with window truncation), width-uniformity up to n^o(1) (ε = 0 and small ε > 0) being asymptotic and
+numerically useless (w = n − 1 at every width evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically)); the trained case is open, its decoupling lemma
+refuted ([log](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)). The first-step movement's fall in L is a finite-depth correction, on a heuristic width-first
+calculation ([log](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
