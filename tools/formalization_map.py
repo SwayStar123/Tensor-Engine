@@ -139,6 +139,7 @@ ASSUMPTION_DISPOSITIONS = {
     "feature-reduction coordinate independence": "conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
+    "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound bounds the rule only by the declared alignment's gain (monotonicity), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
@@ -177,8 +178,15 @@ ASSUMPTION_DISPOSITIONS = {
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
     "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
-    "normalised-stream transport": ("conditional pathwise hypothesis — Gaussian trained MLP and attention operator-norm "
-                                    "bounds remain unproved"),
+    "normalised-stream transport": ("conditional pathwise hypothesis — the engine's clause is stated, not proved; "
+                                    "the init ReLU MLP bound is proved on paper at fixed width (stream eps 0; small "
+                                    "eps > 0 with high probability) and is width-uniform up to n^o(1) for "
+                                    "n >= n_0(eps_b), at stream eps 0 and, in the same small-eps range (eps <= eps_0, "
+                                    "conditional on r_0 >= 1 - sqrt(eps)), at eps > 0; numerically useless (w = n - 1 "
+                                    "at every width evaluated); order-one eps is open; the Lean StreamTransport "
+                                    "theorems are research steps (Doob over intervals, moving frame on an abstract "
+                                    "equivariant block model, a nontrivial Householder instance), not tied to the "
+                                    "shipped block; trained and attention bounds unproved"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
@@ -261,6 +269,8 @@ RESEARCH_AREA_REASONS = {
     "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
+    "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
+                        "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
 }
 
 

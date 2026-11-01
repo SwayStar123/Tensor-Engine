@@ -119,9 +119,15 @@ Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
-depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis: measured exact
-suffix norms do not grow from L = 16 to 64 at init or after two Adam steps on the finite grid (n <= 64 at L = 64;
-n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
+depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
+the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init the
+bound is proved at fixed n with numerical (float64) constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16
+at n ≥ 32, and at n = 16 with window truncation); width-uniformity up to n^o(1) for n ≥ n_0(ε_b), at stream ε = 0 and
+small ε > 0, is an asymptotic argument (numerically useless: w = n − 1 at every width evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically));
+the trained case is open, its decoupling lemma refuted
+([log](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)).
+The first-step movement's fall in L is a finite-depth correction, on a heuristic width-first calculation
+([log](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
@@ -425,13 +431,19 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)
+- [Averaged value changes keep the values' common part (typical reading)](findings_log.md#2026-10-30--averaged-value-changes-keep-the-values-common-part-typical-reading)
 - [Open rule findings settled: four narrowed conditions, one double count, one table misreading](findings_log.md#2026-10-29--open-rule-findings-settled-four-narrowed-conditions-one-double-count-one-table-misreading)
 - [Optimizer calculus additions: what the derivations say about the papers' rules](findings_log.md#2026-10-29--optimizer-calculus-additions-what-the-derivations-say-about-the-papers-rules)
 - [Gain-only lr transfer across width (CPU, short horizon)](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)
 - [Per-step Adam feature movement is not guaranteed for clamped activations](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)
 - [Muon limits need no pivot condition when ε0 > 0; with a vanishing gradient Gram, ε0 concentrates the output only slowly](findings_log.md#2026-10-29--muon-limits-need-no-pivot-condition-when-ε0--0-with-a-vanishing-gradient-gram-ε0-concentrates-the-output-only-slowly)
 - [Adam limits need no rank stability: compare with the frozen ideal program](findings_log.md#2026-10-29--adam-limits-need-no-rank-stability-compare-with-the-frozen-ideal-program)
+- [Init transport is proved at fixed width with numerical constants; width-uniform up to n^o(1) only asymptotically](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically)
+- [Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)
+- [Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord (heuristic)](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)
+- [Normalised-stream attention: the score read is a forced corner; transport is flat in depth](findings_log.md#2026-10-29--normalised-stream-attention-the-score-read-is-a-forced-corner-transport-is-flat-in-depth)
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
+- [Desiderata split change bounds at their terms; infeasible solves name a canonical minimal conflict](findings_log.md#2026-10-28--desiderata-split-change-bounds-at-their-terms-infeasible-solves-name-a-canonical-minimal-conflict)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
@@ -462,9 +474,9 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Growing head dimension collapses the attend score distinction](findings_log.md#2026-10-22--growing-head-dimension-collapses-the-attend-score-distinction)
 - [Structural Gaussian independence removes exact Z-dot terms](findings_log.md#2026-10-22--structural-gaussian-independence-removes-exact-z-dot-terms)
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
-- [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
-- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive)
-- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional)
+- [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness) (refined by findings_log 2026-10-29 normalised-stream attention and 2026-10-28 desiderata term splits)
+- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive) (superseded by findings_log 2026-10-29 alpha-half drift)
+- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional) (refined by findings_log 2026-10-29 init transport and trained transport)
 - [Non-uniform RMS gains invalidate the proposed unweighted attention spread bound](findings_log.md#2026-10-22--non-uniform-rms-gains-invalidate-the-proposed-unweighted-attention-spread-bound)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
@@ -561,7 +573,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Four-step TP residuals scale with depth](findings_log.md#2026-10-12--four-step-tp-residuals-scale-with-depth)
 - [TP adapter steps and unsupported dynamics](findings_log.md#2026-10-11--tp-adapter-steps-and-unsupported-dynamics)
 - [Adam's linear response has a scale absent from the sign regime](findings_log.md#2026-10-11--adams-linear-response-has-a-scale-absent-from-the-sign-regime)
-- [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness)
+- [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness) (the unit-gain point is attainable on the α = ½ transformers after findings_log 2026-10-28 desiderata)
 - [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
 - [Batch Adam cancellation is a width-limit prediction, not a finite-width property](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)
 - [Fixed-count reductions require verified physical axis roles](findings_log.md#2026-10-11--fixed-count-reductions-require-verified-physical-axis-roles)

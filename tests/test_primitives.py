@@ -1,9 +1,9 @@
 """The primitive registry (`tensor_engine.primitives`): one class per op kind holds all of that kind's knowledge."""
 import pytest
 
-from tensor_engine import Assumptions, activations, primitives
+from tensor_engine import Assumptions, Mono, activations, primitives
 from tensor_engine.assumptions import (SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
-                                       VANISHING_Z_DOT)
+                                       VANISHING_Z_DOT, declared_positions)
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
 
@@ -116,7 +116,7 @@ def test_coherent_tied_linear_use_does_not_report_the_clt_forward_assumption():
     assert VANISHING_Z_DOT in derivation.stated       # the graph's other dense layers use CLT forward
     readout = next(op for op in g.ops if op.output.name == "unembed")
     assert primitives.of(readout).stated(readout, derivation.assumptions) == (
-        SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION)
+        SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
 
 
 def _stream_graph(normalized):

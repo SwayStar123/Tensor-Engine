@@ -33,7 +33,8 @@ import functools
 import math
 
 from .. import provenance, rules
-from ..assumptions import NORM_EPS_DOMINANCE, TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
+from ..assumptions import (NORM_EPS_DOMINANCE, TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure,
+                           declared_positions)
 from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
@@ -82,7 +83,7 @@ class DepthRead(Primitive):
 
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
-        update = ((TESTED_USE_NONCANCELLATION,)
+        update = ((TESTED_USE_NONCANCELLATION, declared_positions(op.attrs.get("positions", ONE)))
                   if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN else ())
         return self.assumes + update
 

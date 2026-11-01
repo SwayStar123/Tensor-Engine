@@ -7,7 +7,8 @@ the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is 
 `rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each call's op, inputs, parameter
 scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
 `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The helpers `sum_gains`,
-`init_gain`, `update_gains`, `propagation_gain`, `_effective_count` and `_prune` are also queried directly on a grid.
+`init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and `_prune` are also queried
+directly on a grid.
 
 Equality is exact: the same list of monomials in the same order (rational exponents), the same checks, the same
 emitted terms; in Lean's one `prop` channel, the engine's merged PROP / PROP_GROWN change, the same sets (their
@@ -1087,6 +1088,11 @@ def _helper_queries(queries: dict) -> None:
             add("sum_gains", rules.sum_gains, size=size, how=how)
             add("init_gain", rules.init_gain, size=size)
             add("effective_count", rules._effective_count, size=size, how=how)
+        for alignment in ("aligned", "independent"):
+            for beta in ("1", "1/2", "0"):
+                a = Assumptions(activation_alignment=alignment, value_independence=beta)
+                queries[_query("value_change_gains", {"size": _o(size), **_assumption_fields(a)})] = _expect(
+                    rules.value_change_gains, size, a)
     for fi in sizes:
         for fo in sizes:
             for how in ["aligned", "independent", "sign", "flat", "1/2"]:

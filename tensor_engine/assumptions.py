@@ -172,6 +172,23 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+def declared_positions(positions: Mono) -> Stated:
+    """The P_eff a sign-like update's gain reads (`rules.update_gains`), as declared rather than derived."""
+    return Stated("declared P_eff",
+                  f"A sign-like update reads P_eff = {positions} effective positions in its weight gradient per step, "
+                  "as declared or derived from the declared positions (the graph's or the use's `positions`), not "
+                  "from the data: it is fixed along every axis it does not name. Content partly independent across "
+                  "the positions of a growing axis (value_independence > 0 along seq) makes the true P_eff grow there.")
+
+
+VALUE_CHANGE_COHERENCE = Stated(
+    "value-change coherence",
+    "A change of the values an average reads (attention over keys, pooling over a block) is read as carrying the "
+    "values' common part over the positions and no more (`rules.value_change_gains`). A typical reading, not a "
+    "bound: a position-shared value change (a value bias, an input shift common to every position) averages "
+    "without shrinking, so the change is under-estimated; activation_alignment=\"aligned\" covers that case.")
+
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
@@ -303,11 +320,13 @@ NORM_EPS_DOMINANCE = Stated(
 
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
-    "for a fixed number of optimizer steps and every interpolation point on those steps, every branch output and "
-    "pre-normalisation sum has RMS bounded below by a depth-independent constant, and the operator norm of every "
-    "stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent space at h_m, is bounded "
-    "by a depth-independent constant for all l < m. For random initialization this is a width-first, high-probability "
-    "claim, uniform in depth and in the stated bounded range of the base learning rate")
+    "at every interpolation point of a fixed number of optimizer steps, initialization included: the operator norm of "
+    "every stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent space at h_m, is at "
+    "most K for all l < m; the block average (not the minimum) of the inverse branch RMS is at most K, where the branch "
+    "RMS is what the normaliser ending the branch divides by (the branch output's own RMS if none ends it); and every "
+    "pre-normalisation sum has RMS at least 1/K. K is free of depth at each fixed width, with high probability over a "
+    "random initialization and uniformly over a bounded range of the base learning rate, and grows at most "
+    "subpolynomially in width")
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",
@@ -450,7 +469,8 @@ class Assumptions:
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
-        then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
+        then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
+        docs/findings.md for measured values.
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`

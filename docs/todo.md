@@ -16,20 +16,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules. Open:
-   - the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise suffix transport
-     O(1), branch outputs bounded away from zero). Parked 2026-10-23 after three gpt-6-astra rounds: exact suffix norms
-     are ≈ 3, not growing from L = 16 to 64 on the finite grid (n ≤ 64 at L = 64; n = 128 only at L = 16;
-     `experiments/normalized_stream_transport.py`). Missing: the init suffix operator-norm bound for Gaussian blocks
-     (with its finite-width n(L) condition) and the trained weighted-insertion lemma
-     (`docs/research/hdepth_one_step.md`); the L = 256 grid is unrun;
-   - the external skew-orthogonal Adam theorem (parked 2026-10-23 after three rounds; numerically consistent; missing: the
-     parameter-to-block estimate (16) of `docs/research/hdepth_one_step.md`);
-   - the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05), not a width effect and unexplained. Deciders:
-     TP at L = 1024 with more calculator seeds (L = 512 gave 0.108±0.011, 2.5 SE below the measured 0.12-0.13) and more
-     measured seeds at the held-out depths;
-   - at α = ½ the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised
-     softmax read): decide whether that read is real or a gauge artifact of the gain.
+1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to
+   2026-10-30). Open:
+   - Init transport: an expectation bound on G^c at stream ε > 0; ε of order one; tie the Lean moving-frame model to
+     the shipped block (equivariance, antipodes, random h_0, stream ε > 0); the Lean instance has scalar frame maps and a
+     state-independent J: an instance with non-scalar frame maps is open.
+   - Trained transport at fixed n, uniformly in L: a signed bound on the flips the rotation coupling changes, or robust
+     transport over Adam's step box; also a second-order bound for a Θ(1) response at Θ(1) lr.
+   - Attention transport: n = 32 at large L, longer T, batches, more steps. Rule vs measurement: the attention
+     average of W_v's own change, relative to the change, is seq^-1/4 by the rule and −0.13 measured (Δattn/attn: 0
+     derived, −0.15 measured), because P_eff is declared fixed along seq while the data's grows; a P_eff that grows
+     with the data is open.
+   - The external skew-orthogonal Adam theorem: unverified, missing the parameter-to-block estimate (16).
+   - α = ½ drift: j_x in closed form; the n = 128 r0 offset; the 1/n offset beyond its RMS terms; a non-heuristic
+     width limit for a sign step.
+   - Jointly infeasible desiderata (decided 2026-10-29; follow-up after PR #37): `lint()` reports every maximal
+     attainable subset as one conflict finding; opt-in user priority order recorded in `Derivation.stated`; stability
+     at init never droppable.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level

@@ -57,6 +57,9 @@ class Pool(Primitive):
 
     builders = ("pool",)
 
+    def stated(self, op, assumptions=None):
+        return self.assumes + (() if assumptions is None else rules.value_change_stated(_size(op), assumptions))
+
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
              bias: bool | str = True, out: Dim | tuple[Dim, ...] | None = None, zero_init: bool = True) -> Tensor:
@@ -112,13 +115,12 @@ class Pool(Primitive):
             if change is not None:
                 rules._bounded(ctx, op, change, what)
         size = _size(op)
-        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # weights' change and the values' change act over the block like attention's, coherently once aligned
-        gain = rules.aligned_gain(size, ctx.assumptions.activation_alignment)
+        # change of the average as attention's (`rules.averaged_product_delta`)
+        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
         moved = [t for change in (dz, db) if change is not None
                  for t in BLOCK_SOFTMAX_DERIVATIVE.exponent(v=change, size=size)]
-        return [t for dw in (moved or [None]) for t in rules._product_delta(weight, dw, x, dx, gain)]
+        return rules.averaged_product_delta(weight, moved, x, dx, size, ctx.assumptions)
 
     def backward(self, op, xs, g, p, factor, a):
         size = _size(op)

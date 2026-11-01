@@ -5,7 +5,8 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure
+from ..assumptions import (SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure,
+                           declared_positions)
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
@@ -131,7 +132,8 @@ class Linear(Primitive):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
         if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN:
-            update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
+            update = ((TESTED_USE_NONCANCELLATION, declared_positions(semantics.quantity(POSITIONS, op)))
+                      + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ()))
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
@@ -243,7 +245,7 @@ class Linear(Primitive):
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             key = (p.name, transpose)
-            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else dict(x)
+            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else x
             sweep.hist = sweep.hist | {key}
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x

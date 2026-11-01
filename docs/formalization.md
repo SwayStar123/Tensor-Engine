@@ -384,7 +384,9 @@ Not done:
   the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
   iteration over `known` scales is not covered.
 - Still open: the per-shipped-derivation all-orders claim; forward homogeneity for the other rule-model primitives and delta and
-  backward homogeneity for every primitive; a real branched enforcement. Todo P0.7.5 follow-ups.
+  backward homogeneity for every primitive; a real branched enforcement; that S still contains the exact set once an enforced
+  solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
+  scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
@@ -708,6 +710,24 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   iff ρ is bounded below, independent iff ρ m/p = O(1); the readings differ only when fi > fo) (`transpose_reuse_mixed`,
   v fixed). Open: the exact-step identities are for a linear net, one step, one input, and dy independent of W; many
   steps of real networks are the L4 training theorems (MLP SGD, Adam, Muon, relu)
+- [x] Normalised-stream transport steps (`claims/stream_transport.py`, area StreamTransport, research;
+  `NORMALIZED_STREAM_TRANSPORT`, `docs/research/normalized_stream.md`; proofs in `Proofs/StreamTransport/`).
+  `Doob`: Doob's Lᵖ maximal inequality, every real p > 1 (from Mathlib's
+  weak `maximal_ineq` by the layer cake and Hölder), and its two-parameter form
+  E sup_(l≤m≤L) g^p ≤ (p/(p−1))^(2p) E |Z|^p under forward/backward conditional-expectation domination.
+  `IndepProduct`: that domination for g(l,m) = |λ|^-(m-l)‖A_(m-1)…A_l‖ with independent integrable A_j, E A_j = λ1,
+  λ ≠ 0, in a second-countable Banach algebra with its Borel σ-algebra (e.g. finite-dimensional operators, or matrices
+  with an operator norm and `borel`). `MovingFrame`: for isometric frames Q_j and A_j taking range Q_j into range
+  Q_(j+1), ‖Ã_(m-1)…Ã_l‖ = ‖A_(m-1)…A_l Q_l‖ (= ‖A_(m-1)…A_l‖ when A_j vanishes off range Q_j); a random operator whose
+  law is invariant under conjugation by line reflections has mean c1 (Schur without Haar measure); Doob for the
+  transports given independent, identically distributed, reflection-invariant Ã_j. `FrameLaw`: a reframing
+  Φ(s_j, W_j) driven by states s_(j+1) = τ(s_j, W_j) keeps i.i.d. inputs i.i.d. when each Φ(s, ·) keeps their law.
+  `BlockFrame`: on an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-transport item 1),
+  the Ã_j satisfy those hypotheses, so Doob holds for the block transports (`stream_transport_moving_frame`).
+  `HouseholderBlock`: the hypotheses are jointly satisfiable, with λ > 0, by a nontrivial block (reflection in a Gaussian weight, random scalar frame maps;
+  `householder_block_transport`, `householder_block_nondegenerate`), equivariance proved there. Not
+  covered: that the shipped block meets the model (equivariance is tested; R is extended to antipodal pairs and
+  zero vectors, F to a zero pre-normalisation state; h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
@@ -1211,6 +1231,11 @@ Statement review (what each says; tied to the shipped code by; what it does not 
 - `node_split_has_instances(_built)`: the hypotheses of `nodeHyp_linear_split` are met by a concrete layer; both have a trivial history of the layer's own update, and the built part is the canonical one (N^-1/2 of the row of W0), with the instance's constant qs = 2 N^-1 rather than the model's share exactly (the theorem needs only qs <= C N^-1).
 - `forward_residual_tied_sound`: the identity E[out^2] <= K(...) is a hypothesis (Cauchy-Schwarz gives it); that the layers' inputs are near-identical is not claimed (that is why the aligned reading is chosen and stated).
 - `trained_propagation_gain`: about the model's `propagationGain` (differentially tested against `rules.propagation_gain`); it does not say which share s is right for a use.
+
+## Averaged value changes (2026-10-30, `Proofs/RuleCheck/Delta3.lean`)
+- [x] `averagedProductDelta_sound` / `delta_attend_sound`: the rule is sound under the declared alignment's bound (a
+  monotonicity argument: every value-change gain it reads is at least that gain). The β reading is not proved; it is
+  stated (`VALUE_CHANGE_COHERENCE`).
 
 ## L4 — wave 2, T10 (2026-10-04/05): the master theorem with dimension classes and per-head blocks (`claims/blocks.py`; `Proofs/Blocks.lean`, `Proofs/Blocks/*.lean`)
 New area `Blocks` (40 claims, 50 Lean files, ~17,600 lines; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed natural block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block. Thus its class rays have exact fixed rational ratios. The area does not cover arbitrary sequences `n_a(n) / n -> rho_a`, in particular inexact ratios.

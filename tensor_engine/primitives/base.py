@@ -68,7 +68,10 @@ from ..capture import Law
 from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from ..graph import Dim, Op, Tensor
+    from ..provenance import Parity
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
@@ -502,7 +505,7 @@ class Primitive:
         return False
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
-    def init_parity(self, op: Op, xs: list[dict], sweep) -> dict:
+    def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")

@@ -37,6 +37,19 @@ space (`Transform.keeps_row_space`): NorMuon's rows block (D Q) does; Newton-Sch
 columns post-moment (Q D) and a graft onto a direction without it state `uncertified input capture`, which does not
 entail attainment.
 
+## 2026-10-30 — Averaged value changes keep the values' common part (typical reading)
+
+Σ_k P_k ΔW a_k = ΔW Σ_k P_k a_k: one position-shared weight change keeps its inputs' key-common part, so attend's and
+pool's weights-on-value-change term reads the more coherent of activation_alignment and β (`rules.value_change_gains`).
+attn_plain (independent activations, β = ½): W_v init seq^-¼ → 1, W_o seq^½ → seq^¼, attn seq^-½ → seq^-¼. Shipped path
+(`experiments/attn_seq_nonlazy`, Adam, d_model 64, seq 16-1024, 5 seeds): slopes W_v 0.000, W_o +0.250, attn
+-0.218±0.009; the attention average of W_v's own change falls -0.129±0.014 (CLT null -0.358±0.017). The β term is a
+typical reading, not a bound: a position-shared value change (a value bias) averages without shrinking;
+`VALUE_CHANGE_COHERENCE` states it. Lean: `delta_attend_sound` is sound under the declared alignment's bound only; the β
+reading is stated, not proved. Open: Δattn/attn -0.150±0.013 against a derived 0, because `attention_block` declares
+P_eff fixed along seq while token data with β = ½ make it grow (measured: W_v seq^0.42, W_o seq^0.21);
+`Derivation.stated` lists each sign-like update's declared P_eff.
+
 ## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
 
 Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphModel` / `EngineOptimizer`), float64,
@@ -165,6 +178,67 @@ only at small ε). For batches, proportional inputs do not zero a pivot (`adam_b
 x_a = ±x_b with an odd activation, and cancelling signed labels do (`adam_batch_cancel_pivot_zero`). Scope: degree-1 tests and moments; ε → 0 excluded; Adam with
 ReLU still needs `NonDegenerateG` and no-atom (the piecewise master theorem takes them).
 
+## 2026-10-29 — Init transport is proved at fixed width with numerical constants; width-uniform up to n^o(1) only asymptotically
+
+Refines 2026-10-23 "Normalised-stream transport remains conditional" at init. Shipped α = ½ MLP stack, one sample:
+E sup_{l<m} ‖T_{m←l}‖² is bounded uniformly in L at each fixed n ≥ 4, n ≥ 5 window-truncated (proof: moving frame, Doob
+over intervals, per-block moments made O(c'⁴) by the W_b flip and left-Haar averaging); its constants are numerical
+upper bounds (float64 Riemann sums over scipy χ² cell masses, no interval arithmetic). Width-uniformity up to n^o(1) for
+n ≥ n_0(ε_b), at stream ε = 0 and small ε > 0, is an asymptotic argument (H₂ ≤ 9 + O(1/n) and κ bounded uniformly in
+n ≥ n_0(ε_b), neither computed; product bounds of Huang, Niles-Weed, Tropp and Ward) and numerically useless (w = n − 1
+at every width evaluated). Values (ε_b = 1e-12): untruncated n = 16 is vacuous (one-active-unit window); the n = 32 sup
+over all L is 2.2e4; at L = 256 the per-block bounds are within 1.2–1.3× of measured moments (n ≥ 32), (P_op) 1.7–3.7×
+loose. Stream ε > 0: P(G^c) ≤ C_1 ε² and ε_0 ≈ 1.6–2.1e-6 over L ≥ 16, so the shipped 1e-12 meets the hypotheses for
+every L ≥ 16 at n ≥ 32 and at n = 16 truncated. Lean (`TensorEngine.StreamTransport`): Doob over intervals (every real
+p > 1); the moving frame on an abstract equivariant block model, its hypotheses only tested for the shipped block
+(jointly satisfiable, with λ > 0, by a nontrivial Householder block with random scalar frame maps, not the shipped
+block). Measured: the init sup is flat in L = 16–256; over n ≥ 128 a 20% drift in n is not excluded.
+Open: an expectation bound on G^c; ε of order one. `normalized_stream.md`, "Init transport".
+
+## 2026-10-29 — Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling
+
+Refines 2026-10-23 "Normalised-stream transport remains conditional". `NORMALIZED_STREAM_TRANSPORT` is one stated clause
+along the interpolation (init included) with a block-average branch RMS; factors subpolynomial in width change no
+exponent. Init transport justifies only the λ → 0 slope; the Θ(1)-lr rule needs the trained clause plus a second-order
+or non-cancellation ingredient. Obstructions (measured, shipped Adam path): one flipped ReLU unit changes D F_j by about
+1, so Σ‖E_j‖ grows like √L (L^0.45, n = 32) and the coherent perturbation route fails at fixed λ. Flipping W_b at the
+middle block moves the init suffix, cotangent and earlier updates by more than O(c) (L-slopes −.15 to −.40 against a
+GELU control's −.47 to −.63, 3.2–4.8 SE): decoupling fails, and norm-based second-order bounds do not close it
+(analysis). A rotation coupling makes every later init quantity exactly conjugate (proof), but the rest of the coupled
+change falls like L^−.34 ± .04 with ReLU against L^−.61 with GELU under either Adam: the ReLU flip sets bind, norm
+bounds lose about L^(1/4) (heuristic), and a signed bound (or robust transport over Adam's step box) is needed. No
+counterexample: products over the L ≤ 256 grid and the first insertion total B_1 (to L = 4096) are flat in L;
+B_2/B_1 < 1 below lr ≈ .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16). `normalized_stream.md`, "Trained transport".
+
+## 2026-10-29 — Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord (heuristic)
+
+Supersedes 2026-10-22 "Alpha-half drift is not a width effect; the bootstrap is inconclusive". At base lr 0.05, 128
+seeds, the preregistered verdict is a finite-depth correction at n = 128 and 256 (bootstrap 1.000, 0.998); n = 64 is
+inconclusive. Wrong verdicts are 0-5% conditional on the two registered laws; a 1/L truth is called finite in 23% of
+trials. First order (heuristic width-first Z-dot; sign and ReLU masks are not pseudo-Lipschitz; batch 1, single token):
+`m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1` (limit .121), within 2.5 SE of the shipped path at small lr; the TP
+calculator matches the measurements at L = 16–1024 (|z| ≤ 0.6). m = |λ|·slope·(1 + k|λ| + jλ² + …): the kink k comes
+from ReLU mask flips (−0.62 at L = 16 to −0.35 at L = 1024; k = 0 rejected, a depth-constant k only weakly disfavoured,
+p = .045); in j the chord of the final normalisation dominates and j_flip, j_x nearly cancel. With j, the measured
+r0 = m(.05)/(100 m(.0005)) agrees within 1.6 SE at every depth: this confirms k and the chord, not the j_flip / j_x
+split. Finite width: q − 1 at λ = 0.0005 fits a + b/n with a = +0.2 ± 0.24% pooled. Open: an r0 offset of
+−.0017 ± .0006 at n = 128 against the exact-in-λ evaluator; an O(1/n) gradient term (+0.24 ± 0.035 n-units) of unknown
+cause; b and j_x (no closed form) are not derived. `normalized_stream.md`, "α = ½ drift".
+
+## 2026-10-29 — Normalised-stream attention: the score read is a forced corner; transport is flat in depth
+
+Refines 2026-10-22 "Half-depth normalised attention trades linearised scores for laziness". Scores see the Q/K gains
+only through their product, and Adam's scaling identity leaves the split free (logits after 3 steps match the derived
+split to 1.8e-15), so the L^-1/2 product is not a gauge (proof). RMSNorm and Adam's bounded step keep every score below
+`m d_h L^-1/2 (1 + C η₀ t)²`, so scores reach Θ(1) only after t ~ L^1/4 steps (proof). Own Δscores and Δprobs are
+≲ L^-1/2 (sketch): nondegenerate scores force lazy ones and vice versa; the corner is a priority convention
+(`desiderata=("nondegenerate",)` alone attains unit gains). Measured (d_model 64, 3 seeds, L = 4-256): own Δscores halve
+per 4× depth at both corners (.62 → .081 derived, .68 → .098 unit gains); drift Δprobs falls at the derived corner and
+is flat (.11-.12) at unit gains. Transport (2L blocks, d_model 32 / 64, both corners, init and 1–2 Adam steps, 3 seeds,
+T = 4): suffix-max log-log slopes for L = 16 to 256 lie in [−.025, +.064], so growth beyond about L^.1 is ruled out; the
+fixed-step control fires at n = 64 (5.9 SE) but only weakly at n = 32 (2.3 SE). Observation, not proof; the n = 32 rise
+from L = 64 to 256 (+1.6 SE) is unresolved. `normalized_stream.md`, "Attention blocks", "The score read".
+
 ## 2026-10-28 — Gain lr rests on attained step magnitude, not cotangent alignment
 
 Refines 2026-10-15 "Cross-entropy gain-lr correction leaves trained weights open". No coefficient reads cotangent
@@ -180,6 +254,19 @@ whenever that gap is Θ(1). Open: the trained width limit's nonvanishing
 (`docs/research/gain_cotangent_nondegeneracy.md`). Batch: alignment holds with
 $\psi_V=\min_{x\in\operatorname{span}h_b}\|x\|_1/(\sqrt n\|x\|_2)$ in place of κ; per-input κ is not enough
 (near-identical inputs with opposite labels drive the ratio to 0).
+
+## 2026-10-28 — Desiderata split change bounds at their terms; infeasible solves name a canonical minimal conflict
+
+Desideratum alternatives read upper-bound change variables (`Dprop`, `Dshared`) that the relaxed LP could leave above
+every term, so the exact check failed and the solver fell back to the order point. Holding each such variable at one of
+its terms (`solve._term_splits`) makes `desiderata=("nondegenerate",)` attain the unit-gain point on the α = ½
+normalised and pre-norm transformers and makes `attn_plain` (independent activations, β = ½) non-lazy for all five
+optimizers (its exponents: 2026-10-30); no other derivation changed. An infeasible solve, case splits included, names
+the canonical minimal conflict (reverse deletion over the stability rows, then the requested desiderata, then the pins
+they read; each decision exactly certified), no longer HiGHS's vertex; a conflict resting on a frozen split is reported
+as qualified. `completep_transformer` now reports a width conflict instead of a failed enforcement: its literal 1/N
+score factor caps Δscores at N^-1 while ALiBi keeps `scores_alibi` Θ(1), so non-lazy `scores_alibi` / `probs` is
+unattainable.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
@@ -200,7 +287,6 @@ never stated) and the `None` (no claim) depth entries. New records agree with th
   the second moment (equal to the entrywise one only for rank-one V), steps relative to RMS(X) with an ε₂ floor and
   clips the update by its RMS. The derived exponents are Adam's, which holds only under those simplifications.
   Superseded by 2026-10-29 'Optimizer calculus additions': the factored moment, clipping and relative step are executed.
-
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 

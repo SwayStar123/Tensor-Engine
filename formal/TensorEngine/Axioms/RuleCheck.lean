@@ -35,6 +35,7 @@ namespace TensorEngine
 #print axioms Rules.present_sound
 #print axioms Rules.present_sound_opt
 #print axioms Rules.prune_dominates
+#print axioms Rules.upperSum_of_dominated
 #print axioms Rules.upperSum_prune
 #print axioms Rules.upperSum_map_add
 #print axioms Rules.upperSum_congr
@@ -80,6 +81,7 @@ namespace TensorEngine
 #print axioms Rules.delta_gain_sound
 #print axioms Rules.delta_lerp_sound
 #print axioms Rules.productDelta_sound
+#print axioms Rules.averagedProductDelta_sound
 #print axioms Rules.delta_contract_sound
 #print axioms Rules.delta_attend_sound
 #print axioms Rules.delta_reshape_sound
