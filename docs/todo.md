@@ -218,6 +218,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      a rate at a zero pivot of a reused use (missing: a moment bound on 1/L̂ there); a training-coefficient width
      (missing: exact limit moments of the engine's training program; `tp/` is Monte Carlo); the general theorem stays
      exponent-only (its Lipschitz constants compound through products per instruction);
+   - Long training (task 57, partial): Gaussian tanh/logistic now has a proved diverging inverse-certificate horizon;
+     structured all-layer contraction and Gaussian fixed-feature all-time rates have nonconstant witnesses.
+     Open `T≤c log n` and polynomial/all-time Gaussian feature learning: first prove a coupling with uniform
+     one-step stability and `n^-1/2` defect on an invariant high-probability set (or bypass the degrading reused
+     pivots). Duration transfer for moving-parameter Adam/noisy feature learning first needs this joint coupling
+     with filter states and conditional noise; the frozen weak-force theorem does not supply it.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

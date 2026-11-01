@@ -1001,6 +1001,40 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   with a rate; relu training rate (`KinksOK` alone gives n^-1/4: findings 2026-11-01; a margin condition restores
   n^-1/2); a training-coefficient width (exact limit moments of the engine's training program)
 
+- Task 57, **partial, proved in Lean** (`Proofs/LongTraining/`): `tanh_logistic_growing_horizon_path` derives
+  uniform-in-time convergence of the executed Gaussian `GenX.tState` from `netsor_mlp_t_steps_rate`, with all
+  finite-horizon pivots discharged and limit-prefix consistency proved. Its diverging horizon inverts the full,
+  noncomputable certificate; no elementary growth rate or practical width is established.
+  `tPhiC_unit_double_exponential` proves the inherited regularity
+  constant is already at least `2^(2^(T+1))` at unit coefficients, not an actual-error lower bound.
+  `tanh_logistic_executed_output_tail` gives the inherited tail above `1+|η|t+ε`; the limit output is bounded by
+  `1+|η|t` and its logistic force below by `1/(1+exp(1+|η|t))`, without assuming pivot conditioning.
+  `executed_log_horizon_counterexample` separately proves failure at every logarithmic coefficient
+  `1/(d log 2)` (`d≥1`) for a correlated all-layer initialization and linear loss `ℓ(f)=-f`, despite convergence at
+  each fixed time and an initial output gap at most `7/sqrt(n)`. This does not refute a Gaussian-init theorem.
+- **Proved in Lean, restricted witnesses:** `balanced_uniform_width_limit` trains all three linear-MLP layers on a
+  contracting invariant interval, with error at most `3/(100 sqrt(n))` for every time and a two-atom random witness.
+  Its rank-one initialization is correlated, not Gaussian. `constantOut_squared_uniform_limit` instead uses iid
+  Gaussian initialization and gives the all-time tail `1/(n ε²)`, but activation 1 freezes hidden features. At lr 2
+  its errors reflect without shrinking: strict contraction is not necessary. `squared_loss_no_global_contraction`
+  shows that strongly convex output loss alone permits an expanding executed step at every positive lr.
+- **Duration, proved in Lean in these subfamilies:** lr `η/sqrt(T)` converges to output 1 on the balanced squared-loss
+  family (optimization time diverges; not a preserved finite-time trajectory). In the Gaussian constant-feature
+  family, the additional weak force `ℓ'_T=-1/sqrt(T)` gives endpoint `η` with tail `1/(n ε²)`; fixed force instead
+  diverges, including an all-layer balanced example. These verify restricted consequences and missing premises of
+  `sde.schedule`; no engine exponent changes. **Open:** logarithmic Gaussian feature-learning horizons and Gaussian
+  all-time contraction first need a trained-state coupling with horizon-independent stability/defect bounds on an
+  invariant high-probability set; finite pivot positivity supplies no quantitative horizon bound. Moving-parameter
+  Adam and noisy feature learning first need the analogous coupling including filter states and conditional noise.
+  On paper, a uniform one-step coupling factor `C>1` gives the usual `C^T/sqrt(n)` barrier and permits
+  `T≤log(n)/(4 log C)`; the missing network coupling, not this scalar implication, is the open part.
+- **Finite-batch noise, proved in Lean:** `noisyTerminal_law`, `noiseLimit_law` and `noisyPath_uniform_limit` execute
+  the `GenX.netStep*` operations with constant features and independent Gaussian sample losses. At `T` steps,
+  batch `B`, mean force `φ/sqrt(BT)` and lr `η sqrt(B/T)`, the endpoint is exactly `N(ηφ,η²+1/n)`; its same-noise
+  limit is `N(ηφ,η²)` (nondegenerate for `η≠0`), with coupling tail `1/(n ε²)` uniformly through the horizon.
+  The force is parameter-independent, so this does not address noisy feature learning. Engine token duration is
+  `D=BT`: this is weak-force SGD's `ηB/sqrt(D)` (`sde.schedule`), with the same duration exponent at fixed batch.
+
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
 network form is restated for every MLP instance, batch programs included (`*_network_law`, `netLawD`).
