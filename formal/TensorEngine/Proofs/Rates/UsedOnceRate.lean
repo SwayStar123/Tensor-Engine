@@ -328,8 +328,8 @@ theorem used_once_init_rate
       with hd
     set xs : XSpace n k → Fin n → ℝ := fun ξ i => ∑ j, a j * (r j * xiRow n k ξ i j) with hxs
     set A : XSpace n k → ℝ := fun ξ => 1 * Real.sqrt (Ops.meanSquare n (d ξ)) with hA
-    set b : XSpace n k → ℝ := fun ξ => Real.sqrt (Ops.meanSquare n (xs ξ))
-      - Real.sqrt (∑ j, a j ^ 2 * (progVar σ φ k j : ℝ)) with hb
+    set b : XSpace n k → ℝ := fun ξ => |Real.sqrt (Ops.meanSquare n (xs ξ))
+      - Real.sqrt (∑ j, a j ^ 2 * (progVar σ φ k j : ℝ))| with hb
     have hcol : ∀ i j, Measurable fun ξ : XSpace n k => XSpace.col j ξ i :=
       fun i j => XSpace.measurable_col_apply j i
     have hdm : Measurable fun ξ => Ops.meanSquare n (d ξ) := by
@@ -342,7 +342,7 @@ theorem used_once_init_rate
       simp only [xiRow_apply]
       exact hcol i j
     have hAm : Measurable A := measurable_const.mul hdm.sqrt
-    have hbm : Measurable b := hxm.sqrt.sub_const _
+    have hbm : Measurable b := (hxm.sqrt.sub_const _).abs
     have hpath : ∀ ξ : XSpace n k,
         (Real.sqrt (Ops.meanSquare n fun i => ∑ j, a j * gHat σ φ n k ξ i j)
           - Real.sqrt (∑ j, a j ^ 2 * (progVar σ φ k j : ℝ))) ^ 2 ≤ (A ξ + b ξ) ^ 2 := by
@@ -359,15 +359,24 @@ theorem used_once_init_rate
         exact Finset.sum_congr rfl fun j _ => by ring
       have hp : |Real.sqrt (Ops.meanSquare n u)
           - Real.sqrt (∑ j, a j ^ 2 * (progVar σ φ k j : ℝ))| ≤ A ξ + b ξ := by
-        calc _ = |(Real.sqrt (Ops.meanSquare n u) - Real.sqrt (Ops.meanSquare n (xs ξ))) + b ξ| := by
-              simp only [hb]
+        calc _ = |(Real.sqrt (Ops.meanSquare n u) - Real.sqrt (Ops.meanSquare n (xs ξ)))
+              + (Real.sqrt (Ops.meanSquare n (xs ξ)) - Real.sqrt (∑ j, a j ^ 2 * (progVar σ φ k j : ℝ)))| := by
               congr 1
               ring
-          _ ≤ |Real.sqrt (Ops.meanSquare n u) - Real.sqrt (Ops.meanSquare n (xs ξ))| + |b ξ| :=
-              abs_add_le _ _
-          _ ≤ _ := by
-              sorry
-      sorry
-    sorry
+          _ ≤ _ := abs_add_le _ _
+          _ ≤ A ξ + b ξ := add_le_add (by simpa [hA] using h1) le_rfl
+      calc _ = |_| ^ 2 := (sq_abs _).symm
+        _ ≤ (A ξ + b ξ) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) hp 2
+    have hAi : ∫⁻ ξ, ENNReal.ofReal (A ξ ^ 2) ∂(xiLaw n k)
+        ≤ ENNReal.ofReal (1 ^ 2 * ((∑ j, a j ^ 2 * uoE σ φ Lφ w k j ^ 2) / n)) :=
+      lintegral_sq_mul_sqrt_le _ 1 _ (fun ξ => meanSquare_nonneg _) (ms_mix_le hφ hn k ih a)
+    have hBi : ∫⁻ ξ, ENNReal.ofReal (b ξ ^ 2) ∂(xiLaw n k)
+        ≤ ENNReal.ofReal (2 * (∑ j, a j ^ 2 * (progVar σ φ k j : ℝ)) / n) := by
+      have h := xi_linear_rms_dev a (progVar σ φ k) hn
+      simp only [hb, hxs, hr, sq_abs]
+      exact h
+    have hM := lintegral_sq_add_le (xiLaw n k) hAm.aemeasurable hbm.aemeasurable hAi hBi
+    rw [minkowski_arith zero_le_one hm, one_mul] at hM
+    exact (lintegral_mono fun ξ => ENNReal.ofReal_le_ofReal (hpath ξ)).trans hM
 
 end TensorEngine.Rates
