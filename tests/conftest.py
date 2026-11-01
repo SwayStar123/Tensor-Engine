@@ -16,6 +16,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -m "not lean"                           # no Lean toolchain needed
     python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
     python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
+    ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
+Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import json
@@ -227,11 +229,24 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-vit]",
 ))
 
+# files whose own-process peak RSS exceeds 2 GB (measured in PRs #46 and #60; every other file is below 2 GB): under
+# `--dist loadfile` they share one scope, so two never run at once (four workers at 4.6 + 4.5 GB were OOM-killed)
+HEAVY = frozenset(f"tests/{name}" for name in (
+    "test_claims_blocks.py",
+    "test_copy_sum.py",
+    "test_release_train.py",
+    "test_rulecheck_differential_attributes_core.py",
+    "test_tp_limit.py",
+))
+HEAVY_SCOPE = "heavy files"
+
 
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
     parser.addoption("--write-file-times", action="store_true",
                      help="merge this run's durations per file into tests/file_times.json (a complete run)")
+    parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
+                     help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
 
 
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
@@ -241,22 +256,42 @@ PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword
 
 
 class FileTimes:
-    """Sums the durations of every test report per file and merges them into the table at session end."""
+    """Sums the durations of every test report per file and merges them into the table at session end, provided
+    the run completed and the failed (or errored) node ids are exactly ``expected``."""
 
-    def __init__(self):
+    def __init__(self, expected):
+        self.expected = set(expected)
+        self.failed = set()
         self.seconds = {}
 
     def pytest_runtest_logreport(self, report):
         file = report.nodeid.split("::", 1)[0]
         self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
+        if report.failed:
+            self.failed.add(report.nodeid)
+
+    def pytest_collectreport(self, report):
+        if report.failed:
+            self.failed.add(report.nodeid)
+
+    def refusal(self, exitstatus):
+        """Why the table must not be written, or None."""
+        if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
+            return f"exit status {exitstatus!s}"
+        unexpected, passed = sorted(self.failed - self.expected), sorted(self.expected - self.failed)
+        return "; ".join(part for part in (f"unexpected failures {unexpected}" if unexpected else "",
+                                           f"expected failures that did not fail {passed}" if passed else "") if part)
 
     def pytest_sessionfinish(self, session, exitstatus):
-        if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
-            session.config.get_terminal_writer().line(
-                f"--write-file-times: exit status {exitstatus!s}, tests/file_times.json not written", yellow=True)
+        writer = session.config.get_terminal_writer()
+        refusal = self.refusal(exitstatus)
+        if refusal:
+            writer.line(f"--write-file-times: {refusal}, tests/file_times.json not written", yellow=True)
             return
         FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds),
                                          indent=1) + "\n")
+        if self.expected:
+            writer.line(f"--write-file-times: written, expected failures: {sorted(self.expected)}", yellow=True)
 
 
 def merged_times(table, seconds):
@@ -273,13 +308,15 @@ def pytest_configure(config):
     shard = config.getoption("shard")
     if shard is not None:
         parse_shard(shard)
+    if config.getoption("expect_failure") and not config.getoption("write_file_times"):
+        raise pytest.UsageError("--expect-failure needs --write-file-times")
     if config.getoption("write_file_times"):
         partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)]
         partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
         if partial:
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
-            config.pluginmanager.register(FileTimes())
+            config.pluginmanager.register(FileTimes(config.getoption("expect_failure")))
 
 
 def parse_shard(text):
@@ -328,6 +365,24 @@ def select_shard(config, items):
     items[:] = kept
 
 
+def scope_of(nodeid):
+    """The xdist work scope of a node id: the file, but one shared scope for the heavy files."""
+    file = nodeid.split("::", 1)[0]
+    return HEAVY_SCOPE if file in HEAVY else file
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config, log):
+    if config.getvalue("dist") != "loadfile":
+        return None
+    from xdist.scheduler import LoadFileScheduling
+
+    class HeavyFilesShareAScope(LoadFileScheduling):
+        def _split_scope(self, nodeid):
+            return scope_of(nodeid)
+    return HeavyFilesShareAScope(config, log)
+
+
 def is_slow(nodeid):
     return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
 
@@ -340,9 +395,10 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.lean)
         if is_slow(item.nodeid):
             item.add_marker(pytest.mark.slow)
-    # xdist's `--dist loadfile` hands out whole files in collection order, so files with slow tests go first
+    # xdist's `--dist loadfile` hands out whole scopes in collection order: the heavy scope (the longest unit) first,
+    # then the files with slow tests
     slow_files = {item.nodeid.split("::", 1)[0] for item in items if item.get_closest_marker("slow")}
-    items.sort(key=lambda item: item.nodeid.split("::", 1)[0] not in slow_files)
+    items.sort(key=lambda item: (scope_of(item.nodeid) != HEAVY_SCOPE, item.nodeid.split("::", 1)[0] not in slow_files))
 
 
 @contextmanager
