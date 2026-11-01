@@ -44,9 +44,10 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
     "A Sinkhorn-balanced update of a rank-R gradient (R: the hard outer-product terms per step, times the momentum's "
     "horizon) has its Frobenius norm spread evenly over its r = min(R, fan_in, fan_out) singular values. The rank "
-    "bound is exact (claims.BALANCED_DIAGONAL: a diagonal rescaling keeps the rank) and R = 1 is exact "
-    "(claims.BALANCED_RANK_ONE_SIGN: a sign outer product); comparable singular values for R > 1 require comparable, "
-    "nearly orthogonal terms, as for Muon's flat spectrum.",
+    "bound is exact (claims.BALANCED_DIAGONAL: a diagonal rescaling keeps the rank) and R = 1 is exact (one singular "
+    "value; a sign outer product only after three normalisations or more, claims.BALANCED_RANK_ONE_SIGN, so with fewer "
+    "the first step is read on the gradient's draw, `step_constants.drawn_step`); comparable singular values for R > 1 "
+    "require comparable, nearly orthogonal terms, as for Muon's flat spectrum.",
     special_cases=("balanced_rank_one_sign",))
 
 DENSE_RANK_ONE_FACTOR = Stated(
