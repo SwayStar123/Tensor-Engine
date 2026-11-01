@@ -236,13 +236,20 @@ Statement review (what each says; what it does not):
 ## Learning-rate transfer (`Proofs/LearningRateTransfer*`)
 - [x] **Proved in Lean:** `tanh_uniform_squared_loss` gives compact-uniform convergence in probability
   for the executed Gaussian-initialized tanh MLP after every fixed number of squared-loss SGD steps.
-  `tanh_argmin_transfer` transfers every compact argmin under a unique limiting minimizer; an explicit
-  all-Gaussian nonlinear witness for that uniqueness premise remains open.
+  `tanh_argmin_transfer` transfers every compact argmin under a unique limiting minimizer; it is
+  instantiated by `tanh_one_step_lr_transfer` (below).
   `executed_uniform_output` also covers bounded Lipschitz activations and bounded Lipschitz derivative
   functions, with a Lipschitz output-loss derivative. `TrainEquicont.tState_regular` proves a global
   stochastic modulus from the actual recursion: fixed-rate backward square-tail integrability upgrades
   to compact-uniform integrability after each step's mean-square equicontinuity proof. No pivot,
   random modulus, or uniform-error hypothesis remains in these network-level theorems.
+- [x] **Proved in Lean (claim `tanh_one_step_lr_transfer`, `LearningRateTransfer/Instance/`):** unconditional
+  one-step lr transfer for the executed Gaussian tanh MLP at target 1/512 on [1/2, 2]. The repo's T = 1 limit equals
+  the closed law F(ηy) (transpose correction included), which has a unique root η* ∈ (1/2, 2) with |F − y| ≥ (y/2)|η − η*|,
+  hence quadratic loss growth; a measurable argmin selector exists and every selector → η* in probability.
+  `test_learning_rate_transfer_instance.py` checks the engine's μP rules execute this network (not a Lean theorem
+  about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): order-one targets (§2 interval certificate),
+  T ≥ 2 argmin-set transfer (§3; uniqueness fails), the rate.
 - [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound
   on an initialization event whose probability tends to one (operator norm ≤ 8, readout mean square ≤ 2).
   `tExec_lipschitzOn_compact` covers every finite T, but its constant may depend on width and initialization.
@@ -271,8 +278,7 @@ Statement review (what each says; what it does not):
   continuity/tail bounds to the optimizer state, or control these bounds uniformly in T, respectively.
 - [ ] **Open, original Gaussian exponent necessity:** first prove the limiting response after slowing a single
   group. Zero-readout invariance rules out graph-only necessity; it does not settle the fixed nonzero-Gaussian
-  initialization. For an all-Gaussian tanh uniqueness witness, first prove local strict monotonicity of the
-  limiting output across a positive zero-residual rate.
+  initialization.
 
 ## L2 — input capture (`claims/capture.py`, `capture.py`; `Proofs/Capture.lean`)
 - [x] Rule A (`capture_frame`): for every g, eps ≥ 0 and step count, the executed `Ops.orthogonalise` has

@@ -24,9 +24,9 @@ theorem executedSquaredLoss_eq (n : ℕ) (Ws : Idx (tK 1 + 1) n → ℝ) (η : �
     executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 (1 / 512) n Ws η =
       executedLoss (1 / 512) n Ws η := rfl
 
-/-- One-step learning-rate transfer at target 1/512: the limit loss has a unique optimum η* ∈ (1/2, 2), a
-    measurable argmin selector of the executed loss on [1/2, 2] exists, and every such selector converges to η*
-    in probability as the width grows. -/
+/-- One-step learning-rate transfer at target 1/512: the limit output hits the target at some η* ∈ (1/2, 2)
+    (the unique minimiser of the limit loss on [1/2, 2], which the proof uses), a measurable argmin selector of the
+    executed loss on [1/2, 2] exists, and every such selector converges to η* in probability as the width grows. -/
 theorem tanh_one_step_lr_transfer :
     ∃ ηStar ∈ Ioo (1 / 2 : ℝ) 2,
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 ηStar = 1 / 512 ∧
@@ -45,7 +45,7 @@ theorem tanh_one_step_lr_transfer :
     rw [limitingOutput_eq_F]
   refine ⟨ηStar, hStar, by rw [limitingOutput_eq_F, hroot], ?_, ?_⟩
   · obtain ⟨eta, hmeas, harg⟩ := exists_measurable_argmin_selector
-    exact ⟨eta, hmeas, fun n Ws => by simpa only [executedSquaredLoss_eq] using harg n Ws⟩
+    exact ⟨eta, hmeas, fun n Ws => by rw [funext (executedSquaredLoss_eq n Ws)]; exact harg n Ws⟩
   · intro eta harg
     refine tanh_argmin_transfer (T := 1) (t := 1) (1 / 512) (1 / 2) 2 ηStar le_rfl eta
       ⟨Ioo_subset_Icc_self hStar, ?_⟩ ?_ harg

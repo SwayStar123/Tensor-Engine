@@ -1290,8 +1290,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   zero-readout Gaussian tanh rates, and arbitrary-T stability at a sample-dependent η_n → deterministic η₀
   are proved in Lean. Gaussian SP: smallest compact argmin → 0, largest does not. First missing lemmas:
   root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
-  fourth-root rate; limiting response after slowing one group; local strict monotonicity across a
-  positive zero-residual rate for an all-Gaussian tanh uniqueness witness. Zero-readout invariance refutes
+  fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
+  unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one
+  targets (§2 interval certificate); T ≥ 2 argmin-set transfer (§3; uniqueness fails); the rate.
+  Zero-readout invariance refutes
   graph-only exponent necessity; its engine bridge is tested. Adam needs optimizer-state continuity/tail
   bounds; growing T needs uniform-in-T control of the recursion bounds.
 

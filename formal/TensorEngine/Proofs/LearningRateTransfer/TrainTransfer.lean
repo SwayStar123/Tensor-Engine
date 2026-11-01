@@ -157,7 +157,8 @@ theorem tanh_uniform_squared_loss (y a b : ℝ) {T t : ℕ} (ht : t ≤ T) :
   exact executed_uniform_squared_loss hκ ha hd hl hab hdb hl0 ht y a b
 
 /-- Fixed-T learning-rate transfer for the executed Gaussian tanh SGD network,
-    conditional only on uniqueness and the chosen compact argmins. -/
+    conditional only on uniqueness and the chosen compact argmins. Instantiated by
+    `tanh_one_step_lr_transfer` (`Instance/Transfer.lean`). -/
 theorem tanh_argmin_transfer (y a b ηStar : ℝ) {T t : ℕ} (ht : t ≤ T)
     (eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ)
     (hmin : IsArgminOn (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
