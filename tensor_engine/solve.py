@@ -2467,7 +2467,8 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
 
 
-def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None) -> Derivation:
+def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
+                         structural: bool = False) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
     built (the operator-norm bound).
@@ -2483,7 +2484,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
     depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
-    the fixed point of the cheaper ``step``, whose shares it re-checks."""
+    the fixed point of the cheaper ``step``, whose shares it re-checks. ``structural``: the shares of the built parts
+    whose constants the structure fixes (`provenance.built_parts`), the low end of the reading; shares that do not
+    settle are then read as nothing built."""
     final = final or step
     if assumptions.propagation is not None:
         return final(assumptions)
@@ -2500,7 +2503,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         def evaluate(current):
             if current not in evaluations:
                 result = step(replace(assumptions, propagation=current))
-                evaluations[current] = (result, derive_propagation(result, per_axis) if result.settled else None)
+                derived = derive_propagation(result, per_axis, structural) if result.settled else None
+                evaluations[current] = (result, derived)
             return evaluations[current]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -2551,10 +2555,12 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         derivation, why = solved(start, frozenset(moving))
     if why is None:
         return derivation
-    if derivation is None or derivation.assumptions.propagation != Propagation():
-        derivation = final(replace(assumptions, propagation=Propagation()))
-    derivation.issues.append(f"the built shares of the changes {why}: read as the whole change built (the "
-                             "operator-norm bound)")
+    bound = Propagation(default=None) if structural else Propagation()
+    if derivation is None or derivation.assumptions.propagation != bound:
+        derivation = final(replace(assumptions, propagation=bound))
+    derivation.issues.append(f"the built shares of the changes {why}: read as "
+                             + ("nothing built (the CLT bound)" if structural
+                                else "the whole change built (the operator-norm bound)"))
     return derivation
 
 
