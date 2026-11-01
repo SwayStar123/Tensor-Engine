@@ -276,7 +276,8 @@ def test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata():
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
 from tensor_engine.primitives.dropout import drop_path
 
 

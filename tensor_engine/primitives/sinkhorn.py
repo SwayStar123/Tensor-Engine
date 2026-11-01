@@ -251,7 +251,8 @@ class Sinkhorn(Primitive):
         return (torch_ops.sinkhorn,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         x = args[0]
         if len(x.axes) < 2 or x.axes[-1].role != "feat" or x.axes[-2].role != "feat":
             raise FrontendError(f"{node.name}: sinkhorn over the last two axes, which must be feature axes")

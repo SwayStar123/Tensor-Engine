@@ -14,9 +14,10 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from experiments.models.vit import ViT
-from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
-                                    _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
-                                    _validate_gqa_heads, runtime_mask_reason, trace)
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _is_interpolate_target, _is_pad_target,
+                                    _parameter_operation, _symbolic_trace, _validate_gqa_heads, runtime_mask_reason,
+                                    trace)
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT

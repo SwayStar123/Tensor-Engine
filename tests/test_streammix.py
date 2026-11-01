@@ -19,9 +19,9 @@ import torch.nn.functional as F
 from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.codegen import generate
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import FrontendError, _build_check_graph, trace
+from tensor_engine.frontend import _build_check_graph, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph

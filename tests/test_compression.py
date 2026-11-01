@@ -7,6 +7,7 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 from tensor_engine.primitives.attend import attend_moments
 
 import math
+import re
 from types import SimpleNamespace
 from fractions import Fraction as F
 
@@ -17,7 +18,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import MASKED, ZERO
+from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -352,6 +353,9 @@ def _attended(weights):
     (lambda s: s.g.gain(s.window, "g", (s.heads,)), Mono()),                         # 0 g = 0
     (lambda s: s.g.mul(s.window, s.g.offset(s.full, "o", value=1.0), "prod"), Mono()),
     (lambda s: s.g.dropout(s.window, 0.1, "drop"), Mono()),                          # a kept or dropped 0 stays 0
+    (lambda s: s.g.act(s.window, "relu"), Mono()),                                   # phi(0) = 0
+    (lambda s: s.g.stop_gradient(s.window), Mono()),                                 # the identity forward
+    (lambda s: s.g.reshape(s.window, (s.heads,), "regrouped"), Mono()),              # moves feature entries only
     (lambda s: s.g.mul(s.window, s.masked, "prod"), T),                              # -inf weights carry no zeros
     (lambda s: s.g.add(s.window, s.other, "sum"), T),                                # 0 + y is not 0
     (lambda s: s.g.offset(s.window, "o", value=1.0), T),                             # a shifted zero is not zero
@@ -359,6 +363,118 @@ def _attended(weights):
 ])
 def test_zero_weights_pass_only_through_maps_keeping_zeros(weights, keys):
     assert _attended(weights) == keys
+
+
+@pytest.mark.parametrize("weights,op", [
+    (lambda s: s.g.act(s.window, "hardsigmoid"), "act hardsigmoid(window)"),         # phi(0) = 1/2: the zeros move
+    (lambda s: s.g.norm(s.window, "normed"), "norm normed"),                         # no rule says it keeps zeros
+])
+def test_zero_weights_through_an_op_not_known_to_keep_or_move_them_are_underived(weights, op):
+    with pytest.raises(ValueError, match=f"the keys of .* are needed: {re.escape(op)} does not keep zero weights at 0"):
+        _attended(weights)
+
+
+def test_a_restriction_is_consumed_by_the_attend_that_sums_over_its_keys():
+    """Window attention, its residual stream and norm, then a second layer gating its own window weights with a value
+    derived from the stream: the first layer's restriction ends at its attend, the second's count is its window."""
+    g = Graph(seq=T, positions=T)
+    d, hd, heads = g.dim("d", width=1), g.dim("hd"), g.dim("heads")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+
+    def layer(x, tag):
+        scores = g.contract(g.linear(x, (heads, hd), f"Wq{tag}"), g.linear(x, (heads, hd), f"Wk{tag}"), over=hd,
+                            name=f"s{tag}")
+        window = g.softmax(g.keymask(scores, f"m{tag}", "window", count=4), f"p{tag}", mask="none")
+        return window, g.linear(x, (heads, hd), f"Wv{tag}")
+
+    window1, v1 = layer(h, 1)
+    first = g.attend(window1, v1, "att1")
+    assert first.producer.attrs["keys"] == Mono()
+    normed = g.norm(g.add(g.linear(first, d, "Wo1"), h, "stream"), "n1")
+    window2, v2 = layer(normed, 2)
+    gated = g.mul(window2, g.linear(normed, (heads,), "Wgate"), "gated")
+    assert of(first.producer).visible_keys(first.producer) is None
+    assert g.attend(gated, v2, "att2").producer.attrs["keys"] == Mono()
+
+
+def test_position_reduce_over_the_keys_releases_zero_weights_but_over_the_queries_does_not():
+    """Layer 1 returns the weights' mass over the keys; layer 2 gates its window weights by it. Summed over the
+    queries instead, the key axis stays and the restriction is underived."""
+    def gated(axis):
+        g, masked, other, v, heads = _window_graph(Mono())
+        w1 = g.softmax(masked, "w1", mask="none")
+        w1.layout = ("batch", Mono(), Mono(), heads)
+        mass = g.position_reduce(w1, "mass", axes=(axis,), operation="sum")
+        w2 = g.softmax(g.keymask(other, "m2", "window", count=4), "w2", mask="none")
+        return g, g.mul(w2, mass, "gated"), v
+    g, product, v = gated(2)
+    assert g.attend(product, v, "att").producer.attrs["keys"] == Mono()
+    g, product, v = gated(1)
+    with pytest.raises(ValueError, match="the keys of gated are needed: mul gated combines 2 key restrictions"):
+        g.attend(product, v, "att")
+
+
+def test_feature_slices_and_copies_keep_zero_weights_but_position_slices_do_not():
+    g, masked, _, _, heads = _window_graph()
+    window = g.softmax(masked, "window", mask="none")
+    restriction = of(window.producer).visible_keys(window.producer)
+    half = g.slice(window, (g.dim("half"),), "half", select={0: (F(0), F(1, 2))})
+    copies = g.expand(window, (g.dim("copies", width=1), heads), "copies")
+    first = g.slice(window, (heads,), "first_position", position_index=(1, slice(0, 1)))
+    assert [of(x.producer).visible_keys(x.producer) for x in (half, copies)] == [restriction, restriction]
+    assert of(first.producer).visible_keys(first.producer) == KeyRestriction(
+        None, ZERO, "reshape first_position does not keep zero weights at 0")
+
+
+def test_an_offset_by_zero_keeps_zero_weights_and_a_nonzero_one_shifts_them():
+    g, masked, _, _, _ = _window_graph()
+    window = g.softmax(masked, "window", mask="none")
+    keys = lambda value: of(g.offset(window, f"o{value}", value=value).producer).visible_keys(  # noqa: E731
+        g.offset(window, f"p{value}", value=value).producer)
+    assert keys(0.0) == of(window.producer).visible_keys(window.producer)
+    assert keys(1.0) is None
+
+
+def test_zero_weights_shifted_by_a_bias_or_a_summand_state_the_assumption():
+    from tensor_engine import derive
+    from tensor_engine.assumptions import SHIFTED_ZEROS
+    stated = {}
+    for shift in ("bias", "plain"):
+        g, masked, other, v, heads = _window_graph()
+        window = g.softmax(masked, "window", mask="none")
+        weights = g.bias(window, "b") if shift == "bias" else window
+        g.loss(g.linear(g.attend(weights, v, "att"), g.dim("c"), "out"))
+        stated[shift] = SHIFTED_ZEROS in derive(g).stated
+    assert stated == {"bias": True, "plain": False}
+
+
+def test_zero_weights_joined_with_an_unrestricted_part_along_positions_show_every_key():
+    g, masked, other, _, heads = _window_graph()
+    window = g.softmax(masked, "window", mask="none")
+    mixed = g.concat([window, other], (heads,), "mixed", along="positions")     # ``other``: no restriction at all
+    assert of(mixed.producer).visible_keys(mixed.producer) is None
+
+
+def test_masked_logits_through_an_activation_are_underived():
+    g, masked, _, _, _ = _window_graph()
+    activated = g.act(masked, "relu")                   # relu(-inf) = 0: the masked keys would become visible
+    assert of(activated.producer).visible_keys(activated.producer) == KeyRestriction(
+        None, MASKED, "act relu(masked) does not keep masked logits at -inf")
+
+
+def test_zero_weights_concatenated_along_features_are_not_derived():
+    g = Graph(seq=T, positions=T)
+    d, hd = g.dim("d", width=1), g.dim("hd")
+    a, b, both = g.dim("a", base_size=2), g.dim("b", base_size=3), g.dim("both", base_size=5)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+
+    def window_weights(heads, name):
+        scores = g.contract(g.linear(h, (heads, hd), f"q{name}"), g.linear(h, (heads, hd), f"k{name}"), over=hd,
+                            name=f"s{name}")
+        return g.softmax(g.keymask(scores, f"m{name}", "window", count=4), f"p{name}", mask="none")
+    joined = g.concat([window_weights(a, "a"), window_weights(b, "b")], (both,), "joined", along="features")
+    restriction = of(joined.producer).visible_keys(joined.producer)
+    assert restriction.keys is None and restriction.hidden == ZERO and "along features" in restriction.why
 
 
 def test_zero_weights_summed_with_an_underived_restriction_stay_underived():
@@ -377,7 +493,7 @@ def test_masked_logits_concatenated_with_other_parts_are_not_derived():
 def test_only_a_positive_recorded_scaling_keeps_a_restriction():
     g, ops = _keymask_graph("window")
     scale = g.scale(ops["masked"].output, Mono(), "scaled").producer
-    keeps = lambda: of(scale).keeps_hidden(scale, MASKED)    # noqa: E731
+    keeps = lambda: of(scale).hidden_after(scale, MASKED) == KEPT    # noqa: E731
     assert keeps()
     scale.attrs["base_factor"] = -1.0                       # -inf becomes +inf: no restriction is claimed
     assert not keeps()
@@ -394,7 +510,7 @@ def test_only_a_positive_recorded_scaling_keeps_a_restriction():
 def test_a_finite_recorded_scaling_keeps_zero_weights():
     g, masked, _, _, _ = _window_graph()
     scale = g.scale(g.softmax(masked, "window", mask="none"), Mono(), "scaled").producer
-    keeps = lambda: of(scale).keeps_hidden(scale, ZERO)      # noqa: E731
+    keeps = lambda: of(scale).hidden_after(scale, ZERO) == KEPT      # noqa: E731
     scale.attrs["base_factor"] = -1.0                       # 0 times a finite factor of either sign stays 0
     assert keeps()
     scale.attrs["table_value"] = [[0.5, 0.0]]

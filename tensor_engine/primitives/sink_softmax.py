@@ -191,7 +191,8 @@ class SinkSoftmax(Primitive):
         return (sink_softmax,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         scores = args[0]
         if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
             raise FrontendError(f"{node.name}: sink_softmax needs (..., queries, keys) position axes last")

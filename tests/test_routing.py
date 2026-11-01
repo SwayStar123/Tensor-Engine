@@ -865,7 +865,8 @@ def test_routing_module_updates_balance_only_in_training_mode():
     (QuantileBalancing(4), None),
 ], ids=["hash", "aux-free", "quantile"])
 def test_frontend_rejects_routing_configurations_it_cannot_lower(configuration, token_ids):
-    from tensor_engine.frontend import FrontendError, trace
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
 
     def build(width):
         module = RoutingModule(copy.deepcopy(configuration), 1, token_ids)

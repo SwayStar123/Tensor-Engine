@@ -16,7 +16,7 @@ from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, X
-from .base import Primitive
+from .base import KEPT, Primitive
 
 
 class StopGradient(Primitive):
@@ -34,6 +34,9 @@ class StopGradient(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
+
+    def hidden_after(self, op, hidden):
+        return KEPT                         # the identity forward
 
     # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
     rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=(),

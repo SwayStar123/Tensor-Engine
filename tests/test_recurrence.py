@@ -20,7 +20,8 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv

@@ -10,7 +10,8 @@ from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape

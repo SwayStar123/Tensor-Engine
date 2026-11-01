@@ -225,7 +225,8 @@ class Keymask(Primitive):
         return (keymask, objective)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         if node.target is objective:
             x = args[0]
             builder.g.loss(x.tensor)

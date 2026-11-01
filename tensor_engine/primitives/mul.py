@@ -8,7 +8,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import ZERO, Primitive
+from .base import KEPT, ZERO, Primitive
 from .dependence import pointwise
 
 
@@ -67,8 +67,8 @@ class Mul(Primitive):
     def homogeneous(self, op):
         return (0, 1)
 
-    def keeps_hidden(self, op, hidden):
-        return hidden == ZERO               # 0 y = 0 for a finite y; -inf y has y's sign
+    def hidden_after(self, op, hidden):
+        return KEPT if hidden == ZERO else None     # 0 y = 0 for a finite y; -inf y has y's sign
 
     def carried(self, op):
         return op.inputs

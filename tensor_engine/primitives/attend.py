@@ -13,7 +13,7 @@ from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from .base import (ZERO, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
+from .base import (RELEASED, ZERO, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
                    require_square_first_step, visible_count)
 from .softmax import visibility
 
@@ -98,6 +98,9 @@ class Attend(Primitive):
         g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
         d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
+
+    def hidden_after(self, op, hidden):
+        return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
 
     def homogeneous(self, op):
         return (1,)  # sum_k p_k v_k: linear in the values

@@ -10,7 +10,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import Primitive
+from .base import KEPT, Primitive
 from .dependence import Gather
 
 
@@ -54,6 +54,9 @@ class Expand(Gather, Primitive):
         backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")),
                                   mean=G, noise=G), Flag("copy_common")),))
     claims = rule_set.claims()
+
+    def hidden_after(self, op, hidden):
+        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
 
     def carried(self, op):
         return op.inputs

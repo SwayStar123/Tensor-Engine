@@ -390,7 +390,8 @@ class DeltaRule(Primitive):
         return (delta_rule,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         q, k, v = args[:3]
         decay, beta = builder.argument(node, "decay", 3), builder.argument(node, "beta", 4)
         (erase,) = set(builder.literal(node, 5, "erase", True))

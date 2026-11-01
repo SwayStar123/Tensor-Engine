@@ -13,7 +13,8 @@ from tensor_engine import ADAM, SGD, Sphere, derive, derive_for, torch_ops
 from tensor_engine import frontend
 from tensor_engine.codegen import generate
 from tensor_engine.exponents import Mono
-from tensor_engine.frontend import FrontendError, _build_check_graph, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import _build_check_graph, trace
 from tensor_engine.graph import Graph, Param
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.rules import ParamScales

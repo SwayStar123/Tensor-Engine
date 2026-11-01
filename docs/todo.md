@@ -714,40 +714,51 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
-       `tests/requirements-corpus.txt`) pins each model's outcome and, for the newest traces, its `lint` kinds (Llama
-       RoPE variants `unchecked` + `vanishing`; Mixtral /
-       Qwen3-MoE `batched_mm` clean; T5 `dead` unread buckets and tied aliases, `vanishing`; Whisper `unchecked`
-       position table, `dead` tied proj_out, `vanishing`). Open: SD3's head split of tokens whose positions come from a
-       conv and flatten (a redistribution rule); train-mode Whisper's LayerDrop (a branch on a random draw rejects, even
-       at layerdrop 0); runtime padding masks (reject up front, naming the input: the attention moments and
-       unit-scaling / first-step / limit constants need the per-sequence visible-key distribution, a data statistic);
-       Whisper's frozen position table is a fresh draw that `init_` redraws, so keeping its values needs `pretrained`.
-       Also open: a runtime gate folded into a projected key (`k = self.k(x) * gate`) traces as a dense data input,
-       one folded into a raw key rejects (the mask pre-pass treats parameter-dependent ancestors as the attention's);
-       random draws under `use_export=True` reject with Dynamo's message, not the precise one; an exported
-       `F.pad(mode=reflect / replicate / circular)` before a convolution rejects (FX folds it into the module);
-       a fixed table computed from batch rows (`arange(b) * f`) bakes the traced batch (other batch sizes fail at
-       execution); a runtime-selected multiplier's zero / finiteness checks read the whole source table.
-       Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
-       length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
-       law is stated). Open: its first-step constants and TP limit; eager attention's additive
-       lowest-value masks (T5 eager's decoder rejects at its softmax); masked logits are not carried through a gain,
-       mul, dropout or negative scale to the softmax's keys (`Primitive.keeps_hidden`). Masked logits through exact
-       identities on the pairwise tensor (reshape, expand, stop_gradient) and a positions concat of masked logits with
-       an unrestricted part now refuse (before: silently all keys); giving those ops `keeps_hidden` is a follow-up.
-       `gelu_tanh` has no Lean claim of its own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do
-       not name it.
-       GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
-       unit-scaling constants or Lipschitz bound (its statistic couples positions).
-       The FX-to-Dynamo random-draw guard (`_symbolic_trace`) watches the global torch CPU, Python `random` and numpy
-       generators: draws from a user `torch.Generator` or CUDA still bake into an FX trace.
-       After `h.view(-1, F)` the flattened batch x position axis has no runtime extent, so `flat * flat.shape[0]`
-       fails only at the graph check.
-       `lint`'s liveness cannot execute the GPT-2, Whisper, both ViT and UNet traces (an explicit `[unchecked]`
-       finding): their batch x position flatten, timestep inputs without positions and fixed-length position tables
-       carry concrete traced extents `liveness.executed` does not know (record them in `position_extents`, or execute
-       at the example shapes).
+    3. **Frontend reach.** The corpus (`tests/test_community_model_corpus.py`) pins each model's outcome and, for the
+       newest traces, its `lint` kinds (Llama RoPE `unchecked` + `vanishing`; Mixtral / Qwen3-MoE `batched_mm` clean;
+       T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position table, `dead` tied proj_out,
+       `vanishing`). Open (done items are in `docs/done.md`):
+       - model gaps: SD3's head split of tokens whose positions come from a conv and flatten (a redistribution rule);
+         train-mode Whisper's LayerDrop (a random branch rejects even at layerdrop 0); Whisper's frozen position table
+         is a fresh draw `init_` redraws (keeping it needs `pretrained`); transformers' grouped_mm top-k dispatch
+         (library grouped matmul, histogram segments: no semantics on slot rows, no float64 kernel);
+       - top-k dispatch (`topk_dispatch`) rejects per-member biases, experts stored (members, in, out), weights gathered
+         from unbiased scores under a biased selection, capacity masks, eps-guarded normalisation and the eager
+         per-expert loop (a data-dependent size does not export);
+       - masks: runtime padding masks reject up front, naming the input (the visible-key law is a data statistic);
+         masks computed from activations need a visible-count law or a score-bias rule; a mask applied after the softmax
+         or to a projected q / k / v traces as a generic product; rectangular causal with queries > keys needs
+         min(t+1, K) rows; irregular fixed masks and finite additive biases lack a visible-count / score rule; masks
+         with MultiheadAttention appended key / value positions need rectangular semantics; eager attention's additive
+         lowest-value masks reject (T5 eager's decoder);
+       - key restrictions: an op without a `hidden_after` rule refuses a restriction where it is read; masked
+         logits are not carried through gain, mul, dropout or a negative scale;
+       - `score_bias` (T5): per-row pair counts hold at the traced length only (far buckets collect Θ(T) to Θ(T²)
+         pairs: a growing position axis rejects until the row-exposure law is stated); its first-step constants and TP
+         limit are open;
+       - gates: a runtime gate folded into a projected key traces as a dense data input, into a raw key rejects (the
+         mask pre-pass reads parameter-dependent ancestors as the attention's);
+       - tracing: random draws under `use_export=True` reject with Dynamo's message; an exported
+         `F.pad(mode=reflect / replicate / circular)` before a convolution rejects (FX folds it in); the FX-to-Dynamo
+         draw guard watches the global torch CPU, `random` and numpy generators only; a fixed table computed from
+         batch rows bakes the traced batch; a runtime-selected multiplier's zero / finiteness checks read the whole
+         source table; after `h.view(-1, F)` the flattened axis has no runtime extent (`flat * flat.shape[0]` fails
+         at the graph check);
+       - Θ(1) guards of width-dependent tables: an input feature map is compared on one draw of its data and accepted
+         where `exponents` reads exponent 0 (|e| < 1/32; a random per-build table such as `sin(t * B)`, or a sin-only
+         map whose RMS only converges, can reject); a loaded buffer's RMS ratio is accepted within
+         `LOADED_SAMPLING_SDS` sampling sds of Gaussian entries (a factor-2 step passes width^-1 below 14 base
+         entries and width^-1/2 below 56; a one-hot table is refused only above ~60), so two builds cannot refuse a
+         smaller drift; a table the engine cannot tell is deterministic gets the same Gaussian band; neither law is
+         derivable from two builds;
+       - rope: the frequency-vector form has no Lean executable op or differential case (`Ops.rope` takes a base);
+         frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
+       - `lint` liveness cannot execute the GPT-2, Whisper, ViT and UNet traces, nor a graph loading module buffers
+         (growing rope frequencies, added tables, eval BatchNorm): an explicit `[unchecked]` finding (record
+         `position_extents`, or execute at the example shapes);
+       - `gelu_tanh` has no Lean claim of its own (reads ACT_LIPSCHITZ / ACT_BACKWARD like sin); GroupNorm (a grouped
+         `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants
+         or Lipschitz bound;
        DUAL on the traced GPT-2 / Gemma / Gemma3 (tied embeddings, now the max-norm step) is not re-run.
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
@@ -785,15 +796,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
        they merge;
        cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
-       An input feature map's Θ(1) RMS is checked by comparing the builds on one draw of its data inputs (exponent
-       tolerance 1/16): a map of a random per-build table (`sin(t * B)`, B ~ N(0, 1)) varies by more than that between
-       small builds and rejects; its RMS law is not derivable from two builds. A sin-only map whose RMS only converges
-       (`cat(sin(a), sin(1.7 a))`) can likewise reject at that tolerance.
-       The rope op's frequency-vector form (a module buffer, or frequencies recorded at a fixed head size) has no
-       Lean executable op or differential case (`Ops.rope` takes a base). Rope frequencies computed in forward from a
-       literal pow base are checked as base^(-2i/d) at the traced head sizes only. `lint`'s liveness cannot execute a
-       graph that loads module buffers (growing rope frequencies, added tables, BatchNorm eval): `Traced` keeps no
-       module or buffers to load (`[unchecked]`).
        Other rejected frontend items: width-dependent tables other than rope's cos/sin and an added buffer (a
        multiplied one has no entry-scale rule; one not read from a module buffer has no values at other scales),
        noncanonical position selection,
@@ -805,10 +807,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-selected buffer,
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
-       a softmax over a feature axis not executed last (`feature_softmax` reads the last axis; needs a layout step),
-       a softmax over a dim growing with the dims its logits are computed from (`feature_softmax.joint_growth`; N =
-       32..256 with the width: its weights' change measures -0.83 Adam / -0.54 Muon for -1 while the logits' change
-       conforms, and its TP limit left finite widths between r = 8 and 32),
+       a softmax over a feature axis not executed last (needs a layout step) or over a dim growing with its logits'
+       dims (`feature_softmax.joint_growth`: weights' change -0.83 Adam / -0.54 Muon for -1, findings),
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor
@@ -817,20 +817,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        graph (`F.embedding` rejects layout views). `_load_check_parameters` reads `traced.transposed` by torch name,
        which holds only block 0's, so loading a module with two or more blocks per stack into a `GraphModel` fails for
        transposed parameters (e.g. `blocks.1.embed.weight`); trace's check is unaffected (one block per stack).
-       Masks built from shapes (position comparisons) are classified like fixed masks; masks computed from activations
-       still need a visible-count law or a score-bias rule, and exact broadcast-gradient execution. A runtime mask
-       applied after the softmax (to the weights) is outside the runtime-mask check and traces as a generic product;
-       so does one applied to a projected q / k / v (`k * mask`, a float (B, T, F) mask: a generic mul).
-       Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
-       irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
-       score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
-       key/value positions needs rectangular / padded mask semantics.
-       Top-k dispatch written with index ops (`topk_dispatch`): transformers' default grouped_mm dispatch (Mixtral,
-       Qwen3-MoE) rejects (its histogram segments and library grouped matmul have no known semantics on slot rows, and
-       the graph check could not run it: no float64 grouped_mm, no double backward; `batched_mm` traces); per-member
-       biases, experts stored (members, in, out), weights gathered from unbiased scores under a biased selection,
-       capacity masks and eps-guarded normalisation reject; transformers' eager per-expert loop does not export (a
-       data-dependent size).
     4. **Rules as data, per-parameter exposure and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute

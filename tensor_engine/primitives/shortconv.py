@@ -197,7 +197,8 @@ class ShortConv(Primitive):
         return (short_conv,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         x, w = args[0], args[1]
         if not isinstance(w, Value) or w.kind != "param":
             raise FrontendError(f"{node.name}: short_conv's weight must be a parameter used directly")

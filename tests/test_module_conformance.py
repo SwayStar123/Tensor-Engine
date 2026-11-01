@@ -9,7 +9,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.frontend import FrontendError, Traced, _Builder, _MULTIPLIERS, multiplier, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, multiplier, trace
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,

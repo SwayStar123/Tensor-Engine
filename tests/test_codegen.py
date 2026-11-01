@@ -438,7 +438,7 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
                                          (float("nan"), "non-finite initial values"),
                                          (float("inf"), "non-finite initial values")])
 def test_invalid_mapped_initialization_is_rejected(init, message):
-    from tensor_engine.frontend import FrontendError
+    from tensor_engine.errors import FrontendError
 
     def build(width):
         model = MappedGain(width, 1.0 if init == "random" else init)

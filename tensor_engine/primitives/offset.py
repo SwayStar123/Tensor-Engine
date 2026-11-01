@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import MASKED, Primitive, every_entry, loaded_table_stated
+from .base import KEPT, MASKED, RELEASED, Primitive, every_entry, loaded_table_stated
 from .dependence import pointwise
 
 
@@ -48,10 +48,18 @@ class Offset(Primitive):
     def keeps_entries(self, op):
         return True
 
-    def keeps_hidden(self, op, hidden):
-        # -inf + c = -inf for a recorded finite c (an infinite one makes NaN); 0 + c is not 0
-        return hidden == MASKED and every_entry(op.attrs.get("value", op.attrs.get("table_value", math.nan)),
-                                                math.isfinite)
+    def hidden_after(self, op, hidden):
+        value = self.recorded(op)
+        if every_entry(value, lambda c: c == 0):
+            return KEPT                     # the identity
+        if hidden == MASKED:
+            return KEPT if every_entry(value, math.isfinite) else None      # -inf + c = -inf (an infinite c: NaN)
+        return RELEASED if every_entry(value, lambda c: math.isfinite(c) and c != 0) else None   # 0 + c = c
+
+    @staticmethod
+    def recorded(op):
+        """The offset's recorded constant (NaN when it is a buffer's: its entries are not recorded)."""
+        return op.attrs.get("value", op.attrs.get("table_value", math.nan))
 
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value

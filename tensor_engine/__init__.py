@@ -54,7 +54,7 @@ __all__ = [
 
 # public name -> (module, attribute); attribute None means the module itself
 _LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
-         "FrontendError": ("frontend", "FrontendError"),
+         "FrontendError": ("errors", "FrontendError"),
          "EngineOptimizer": ("torch_optim", "EngineOptimizer"),
          "linear_effective_positions": ("probes", "linear_effective_positions"),
          "optimizer_response_fraction": ("probes", "optimizer_response_fraction"),

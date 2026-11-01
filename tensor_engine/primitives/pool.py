@@ -231,7 +231,8 @@ class Pool(Primitive):
         return (pool,)
 
     def trace(self, builder, node, args):
-        from ..frontend import Axis, FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Axis, Value
         values, logits = args[0], args[1]
         if values.axes[1].role != "pos" or values.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: pool needs (batch, positions, ..., channels)")

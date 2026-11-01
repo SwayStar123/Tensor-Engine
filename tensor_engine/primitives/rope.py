@@ -69,7 +69,9 @@ class Rope(Primitive):
             raise ValueError(f"rope {op.output.name!r}: rotary feature dimension must be even, got {size}")
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value, _argument
+        from ..errors import FrontendError
+        from ..frontend import Value
+        from ..fx_ops import node_argument
         x = args[0]
         sizes = builder.sizes(node, -1)
         odd = next((size for size in sizes if size % 2), None)
@@ -79,7 +81,7 @@ class Rope(Primitive):
             raise FrontendError(f"rope {node.name}: rotary rotates (batch, position, ..., features), got roles "
                                 f"{[axis.role for axis in x.axes]}")
         options = {}
-        frequencies = _argument(node, "frequencies", 4)
+        frequencies = node_argument(node, "frequencies", 4)
         keys = ((1, "inverse", False), (2, "position_scale", 1), (3, "base", ROPE_BASE))
         for index, key, default in keys[:2] if frequencies is not None else keys:      # frequencies replace the base
             values = builder.literal(node, index, key, default)

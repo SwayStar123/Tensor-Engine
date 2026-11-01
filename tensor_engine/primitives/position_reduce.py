@@ -5,7 +5,7 @@ from ..capture import averaged
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, Primitive, passes
+from .base import POSITION, RELEASED, ZERO, Primitive, passes
 from ..rulelang import DX, G, K, NOTHING, X, Attr, If, Need, Absent, Sum, SumGains
 
 
@@ -34,6 +34,14 @@ class PositionReduce(Primitive):
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
+
+    def hidden_after(self, op, hidden):
+        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left
+        x = op.inputs[0]
+        layout = x.physical_layout
+        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and \
+            2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
+        return RELEASED if hidden == ZERO and over_keys else None
 
     def output_layout(self, op):
         layout = list(op.inputs[0].physical_layout)

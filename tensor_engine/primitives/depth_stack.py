@@ -118,7 +118,8 @@ class DepthStack(Gather, Primitive):
         return (depth_stack,)
 
     def trace(self, builder, node, args):
-        from ..frontend import Axis, FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Axis, Value
         x = args[0]
         if [a.role for a in x.axes[:2]] != ["batch", "pos"] or any(a.role != "feat" for a in x.axes[2:]):
             raise FrontendError(f"{node.name}: depth_stack of a tensor not laid out (batch, positions, *features)")

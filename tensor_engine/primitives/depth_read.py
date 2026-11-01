@@ -274,7 +274,8 @@ class DepthRead(Primitive):
         return (depth_read,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         stack, query, partial = (list(args) + [None])[:3]
         if not (isinstance(query, Value) and query.kind == "param"):
             raise FrontendError(f"{node.name}: depth_read's query must be a parameter used directly")

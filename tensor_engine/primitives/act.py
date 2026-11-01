@@ -11,7 +11,7 @@ from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import Primitive
+from .base import KEPT, ZERO, Primitive
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -127,6 +127,10 @@ class Act(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def hidden_after(self, op, hidden):
+        # phi(0) = 0; phi(-inf) is not -inf
+        return KEPT if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]                       # taken at its slope at 0, an approximation
