@@ -376,6 +376,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           tail (Hanson–Wright);
         - α = ½ for gradient histories beyond the linear one-step case (`prefix_linear_one_step_alpha_half`):
           nonlinear blocks, several inputs, T ≥ 2, finite rates; the trained weighted-insertion lemma; α = ½ nGPT.
+      - Task 54, two-matrix identity blocks: first hidden-SGD output gap to blockwise linearization → 0 at α = ½
+        and α = 1 on Gaussian joint rays (n = L included); a first-block Taylor ratio → 0 refutes the universal SGD claim
+        (not CompleteP's AdamW/later-time claims). Initialization energy stability for α ≥ ½ is proved in expectation.
+        Open: trained Θ stability / output movement (first missing lemma: positive response energy through trained
+        prefixes and suffixes); T ≥ 2 (a bound on the learned forward/backward pairing); homogeneous nonlinear blocks
+        (activation remainder); heatmap transfer (uniform loss-surface limit and a nondegenerate optimum).
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
