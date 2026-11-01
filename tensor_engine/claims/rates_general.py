@@ -19,11 +19,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.General.X.MlpTDef
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _HYP = ("Hypotheses: (i) every input and moment nonlinearity is regular in (moments, row) with explicit constants "
-        "(`RatesGen.PhiReg`, moments as a parameter); (ii) every limit pivot of a use whose matrix is used again before K "
-        "is >= lam > 0 and every other pivot is 0 or >= lam (`RatesGen.PivotOK`; implies `NonDegenerateG`); (iii) every "
-        "entry of the limit parameters θ*_K is bounded by Θ (`netsor_limit_param_bound` proves a cruder Θ). (ii) and "
-        "(iii) are properties of the deterministic limit, not checked by any code. Gaussian weights, square n x n "
-        "matrices, every n >= 1. ")
+        "(`RatesGen.PhiReg`, moments as a parameter); (ii) every limit pivot of a use whose matrix is used again "
+        "before K is >= lam > 0 and every other pivot is 0 or >= lam (`RatesGen.PivotOK`; implies "
+        "`NonDegenerateG`); (iii) every entry of the limit parameters θ*_K is bounded by Θ "
+        "(`netsor_limit_param_bound` proves a cruder Θ). (ii) and (iii) are properties of the deterministic limit, "
+        "not checked by any code. Gaussian weights, square n x n matrices, every n >= 1. ")
 
 _FORM = ("Every bound has the form P(|X − x*| >= t) <= A/(n t²) + B/n (`RatesGen.CvR`), so n >= (A/ε² + B)/δ gives "
          "probability <= δ (`rate_to_width`). No mean-square bound is claimed: the empirical parameters contain "
@@ -224,7 +224,7 @@ RATE_TO_WIDTH = Claim(
 
 MSE_WINDOW = Claim(
     name="mse_window",
-    used_by=("min_width (`_Chain.bound`, `_Chain._width`; only part (2): a nonnegative combination Σ_a w_a X_a of "
+    used_by=("min_width (`_Chain._width`: only part (2): a nonnegative combination Σ_a w_a X_a of "
              "mean-square-controlled statistics, the executed mean squares at the stated positions, has "
              "root-mean-square error <= Σ_a w_a √(M_a/n) (Minkowski; no independence across a). Part (1), the "
              "Chebyshev window around the limit, is `mse_window_interval` with the limit as the reported value)"),

@@ -2,11 +2,9 @@
 
 `min_widths` certifies, per parameter, that the RMS of its op output at init is within a factor F of
 `GraphModel.predicted_rms` with probability >= 1 - delta for every width n >= `MinWidth.width`, or says why it cannot
-(`sde.Undetermined`). The program upstream is read off the graph by each primitive's `netsor` (`netsor.program`): a
-plain chain (`mlp_init_rate`, `mlp_init_rate_homogeneous`, `first_layer_rate`) or the residual MLP
-(`residual_init_window`), each read through its claim's evaluator and the windows. The bounds are sufficient, not tight;
-they and the comparisons are exact rational arithmetic, the float inputs widened by a stated margin. Training
-coefficients have no rate theorem.
+(`sde.Undetermined`). The program upstream (`netsor.program`) is a plain chain (`mlp_init_rate`, `first_layer_rate`,
+`mlp_init_rate_homogeneous`) or the residual MLP (`residual_init_window`), read through the claim's evaluator. The
+bounds are sufficient, not tight, in exact rational arithmetic; training coefficients have no rate theorem.
 """
 from __future__ import annotations
 
@@ -66,9 +64,10 @@ def min_widths(model, factor: float, delta: float, inputs: Mapping[str, Sequence
 
     ``factor`` > 1 is the accepted ratio on the RMS, ``delta`` in (0, 1) the failure probability. ``inputs``: for a
     dense graph input, its mean square at every position of the batch the certificate is about, one entry per position
-    (equal weights, so only the proportions of the values matter; a one-hot input needs none). The certified statistic is the RMS over all those positions and the width
-    dims. ``fixed_init``: parameter name -> reason its init is not the engine's draw (its ops are outside). The
-    certificate covers the init forward of Gaussian-init programs (`_analyse`, `_used_once`), for any optimizer.
+    (equal weights, so only the proportions of the values matter; a one-hot input needs none). The certified
+    statistic is the RMS over all those positions and the width dims. ``fixed_init``: parameter name -> reason its
+    init is not the engine's draw (its ops are outside). The certificate covers the init forward of Gaussian-init
+    programs (`_analyse`, `_used_once`), for any optimizer.
     """
     if not factor > 1:
         raise ValueError(f"factor must exceed 1, got {factor}")
@@ -100,7 +99,7 @@ def min_widths_module(traced, scale: Mapping[str, float], factor: float, delta: 
     from . import roles
     from .torch_model import GraphModel, Shape
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    blocks = {stream: 1 for stream in roles.blocks(traced.graph)}           # one base block: the scale's depth sets the layers
+    blocks = {stream: 1 for stream in roles.blocks(traced.graph)}    # one base block: the scale's depth sets the layers
     base_std = {name: value for name, (kind, value) in traced.base_init.items() if kind == "normal"}
     constants = {name: f"initialised to the constant {value} by the module"
                  for name, (kind, value) in traced.base_init.items() if kind == "const" and value != 0}
@@ -222,8 +221,8 @@ def _positions(x, stated) -> list[float | None] | Undetermined:
 
 
 def _width_dims(matrices) -> tuple | str:
-    """The width dims every matrix of ``matrices`` ((step, matrix, graph input read or None) triples) shares, or why they
-    do not: the theorems have n x n matrices after the first, whose output has a dim growing with width."""
+    """The width dims every matrix of ``matrices`` ((step, matrix, graph input read or None) triples) shares, or why
+    they do not: the theorems have n x n matrices after the first, whose output has a dim growing with width."""
     for step, m, _ in matrices:
         if not any(d.size.axes for d in m.out_dims):
             return (f"{step.op.output.name!r}: its output has no dim growing with width ({_names(m.out_dims)}): a "
@@ -236,7 +235,8 @@ def _width_dims(matrices) -> tuple | str:
 
 
 def _grows(model, steps, matrices, dims) -> str | None:
-    """Why a matrix's output scale or sigma, or a stream multiplier, scales with a width axis (the theorems fix them)."""
+    """Why a matrix's output scale or sigma, or a stream multiplier, scales with a width axis (the theorems fix
+    them)."""
     for axis in sorted({a for d in dims for a in d.size.axes}):
         for step, m, x in matrices:
             rule = model.rules.get(m.matrix)
@@ -249,7 +249,7 @@ def _grows(model, steps, matrices, dims) -> str | None:
                 what = "output scale" if x is not None else "sigma"
                 return f"{m.matrix!r}: its {what} scales like {axis}^{e}, but the claim holds it fixed as n grows"
         for step in steps:
-            factor = step.op.attrs.get("factor")           # an add has none; a derived one is outside (`Primitive.netsor`)
+            factor = step.op.attrs.get("factor")        # an add has none; a derived one is outside (`Primitive.netsor`)
             if isinstance(step.instruction, Combine) and factor is not None and factor.get(axis) != 0:
                 return (f"{step.op.output.name!r}: its multiplier scales like {axis}^{factor.get(axis)}, but the claim "
                         "holds it fixed as n grows")
@@ -368,8 +368,8 @@ def _alternation(steps: list[Step]) -> tuple[list[tuple[Step, MatMul]], list[tup
             case Combine():
                 return Undetermined(f"{step.op.output.name!r}: a sum of tensors (a residual stream), not a plain chain")
             case MatMul() if step.scale != 1:
-                return Undetermined(f"{step.op.output.name!r}: a matrix scaled by {step.scale}, a unit-scaling constant "
-                                    "with no derived width law")
+                return Undetermined(f"{step.op.output.name!r}: a matrix scaled by {step.scale}, a unit-scaling "
+                                    "constant with no derived width law")
             case MatMul() as m if len(mats) == len(acts):
                 mats.append((step, m))
             case MatMul():
@@ -521,7 +521,7 @@ def _approximations(acts, x, stated, homogeneous: bool) -> tuple[str, ...]:
     return tuple(out)
 
 
-# ---- the residual MLP: residual_init_window, whose constants are used_once_init_rate's -------------------------------------------------------
+# ---- the residual MLP: residual_init_window, whose constants are used_once_init_rate's ------------------------------
 class _Read(NamedTuple):
     """One matrix of the program and what it reads: ("input", tensor), ("form", coefficients) of the earlier matrices'
     outputs, or ("act", coefficients, nonlinearity, scale) of such a form."""
@@ -532,8 +532,8 @@ class _Read(NamedTuple):
 
 def _program(steps: list[Step]) -> tuple[list[_Read], dict[int, Fraction]] | Undetermined:
     """The matrices of ``steps`` with what each reads, as linear forms over the earlier matrices' outputs (G-vars) and
-    one nonlinearity: add / scale / residual are `Combine`s (exact coefficients), zero-init biases and stream starts pass
-    through. Also the form of the last step's output. Undetermined where a step is not of that shape."""
+    one nonlinearity: add / scale / residual are `Combine`s (exact coefficients), zero-init biases and stream starts
+    pass through. Also the form of the last step's output. Undetermined where a step is not of that shape."""
     reads: list[_Read] = []
     values: list[tuple] = []
     for step in steps:
@@ -570,8 +570,8 @@ def _program(steps: list[Step]) -> tuple[list[_Read], dict[int, Fraction]] | Und
 
 def _residual_shape(reads: list[_Read], target: dict[int, Fraction]) -> tuple | str:
     """(a, c, phi, sigma) if the program is the residual MLP of `RESIDUAL_INIT_WINDOW` (up to the embedding's scale a,
-    absorbed into s0: instruction 0 reads a graph input, instruction k >= 1 reads phi(a g^0 + c sum_(0<j<k) g^j) with the
-    same phi, c and sigma, at least one block) ending at the last matrix's output; else why not."""
+    absorbed into s0: instruction 0 reads a graph input, instruction k >= 1 reads phi(a g^0 + c sum_(0<j<k) g^j) with
+    the same phi, c and sigma, at least one block) ending at the last matrix's output; else why not."""
     if target != {len(reads) - 1: 1}:
         return "the output is not a matrix output"
     if len(reads) < 2:
@@ -635,8 +635,9 @@ class _UsedOnce:
         rt = Fraction(predicted)
         if r_lo <= 0 or rt <= 0:
             return Undetermined("the limit's enclosure or the engine's prediction reaches 0 where the other does not")
-        # `RESIDUAL_INIT_WINDOW`: the limit r = √Σ_a w_a v_a in [r_lo, r_hi], the reported value rt (the hull holds both);
-        # F' = F min(r_lo / rt, rt / r_hi) > 1 gives the failure probability M / (n (r_lo (1 - 1/F'))²), M = Σ_a w_a read_a²
+        # `RESIDUAL_INIT_WINDOW`: the limit r = √Σ_a w_a v_a in [r_lo, r_hi], the reported value rt (the hull holds
+        # both); F' = F min(r_lo / rt, rt / r_hi) > 1 gives the failure probability
+        # M / (n (r_lo (1 - 1/F'))²), M = Σ_a w_a read_a²
         r_lo, r_hi = min(r_lo, rt), max(r_hi, rt)
         window = Fraction(factor) * min(r_lo / rt, rt / r_hi)
         if window <= 1:
@@ -667,13 +668,14 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
     if isinstance(shape, str):
         return Undetermined(f"{tensor.name!r}: a used-once program with no executed-forward bridge ("
                             f"{RESIDUAL_INIT_WINDOW.name} covers the blocks W_k act(g^0 + c sum g^j) of the executed "
-                            f"residual MLP; {USED_ONCE_INIT_RATE.name} is stated for the abstract `Limits.gvars`): {shape}")
+                            f"residual MLP; {USED_ONCE_INIT_RATE.name} is stated for the abstract `Limits.gvars`): "
+                            f"{shape}")
     a, c, phi, sigma = shape
     x = reads[0].reads[1]
     values = _positions(x, stated)
     if isinstance(values, Undetermined):
         return values
-    base = _embed_scale(reads[0].matrix, x)                                          # RESIDUAL_INIT_WINDOW: s0 = base √ms(x)
+    base = _embed_scale(reads[0].matrix, x)                                  # RESIDUAL_INIT_WINDOW: s0 = base √ms(x)
     count = len(reads)
     lip = phi.lipschitz
     weights = [{}] + [{0: Fraction(1), **{j: c for j in range(1, k)}} for k in range(1, count)]

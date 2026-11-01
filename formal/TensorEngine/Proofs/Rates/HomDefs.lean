@@ -20,8 +20,8 @@ def homG : ℝ := gaussAvg (fun z => φ z ^ 2) 1
 
 def homKappa : ℝ := gaussAvg (fun z => φ z ^ 4) 1 - homG φ ^ 2
 
-/-- S_l = E ms(a^l)² (a^l the l-th layer input): S_0 = q0², S_(l+1) = σ⁴ (G(1)² + κ/n) S_l, from
-    E (ms(a^(l+1))² | past) = V² (G(1)² + κ/n), V = σ² ms(a^l). -/
+/-- S_l bounds E ms(a^l)² (a^l the l-th layer input): E ms(a^l)² ≤ S_l with S_0 = q0², S_(l+1) = σ⁴ (G(1)² + κ/n) S_l,
+    from E (ms(a^(l+1))² | past) = V² (G(1)² + κ/n), V = σ² ms(a^l). -/
 def homSq : ℕ → ℝ
   | 0 => q0 ^ 2
   | l + 1 => σ ^ 4 * (homG φ ^ 2 + homKappa φ / n) * homSq l

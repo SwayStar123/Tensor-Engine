@@ -102,8 +102,9 @@ theorem map_execE (hact : Measurable act) (s : ℝ) {d0 : ℕ} (x : Fin d0 → �
 
 /-- **The executed residual MLP with the real first layer: RMS window of a block's `Ops.linear` output.** Inputs
     x_a (weights w_a ≥ 0) through one n × d0 first-layer matrix and the blocks'. For block l + 1 (l < L), with the true
-    limit r = √(Σ w_a σw² F(q_l(a))) ∈ [r_lo, r_hi] and the reported r_t ∈ [r_lo, r_hi] with F min(r_lo/r_t, r_t/r_hi) > 1:
-    P(√(Σ w_a ms_a) ∉ [r_t/F, F r_t]) ≤ (Σ w_a uoRead_a²) / (n (r_lo (1 − 1/(F min(…))))²), q_0(a) = s² ms(x_a). -/
+    limit r = √(Σ w_a σw² F(q_l(a))) ∈ [r_lo, r_hi] and the reported r_t ∈ [r_lo, r_hi] with
+    F min(r_lo/r_t, r_t/r_hi) > 1: P(√(Σ w_a ms_a) ∉ [r_t/F, F r_t]) ≤
+    (Σ w_a uoRead_a²) / (n (r_lo (1 − 1/(F min(…))))²), q_0(a) = s² ms(x_a). -/
 theorem residual_init_window (La s σw c : ℝ) (L : ℕ) (hlip : ∀ x y, |act x - act y| ≤ La * |x - y|)
     (d0 : ℕ) {ι : Type*} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ) (hw : ∀ a ∈ P, 0 ≤ w a)
     (n l : ℕ) (hn : 0 < n) (hl : l < L) (rlo rhi rt F : ℝ) (hlo : 0 < rlo) (h1 : rlo ≤ rt) (h2 : rt ≤ rhi)

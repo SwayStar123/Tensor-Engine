@@ -308,15 +308,17 @@ def test_homogeneous_evaluator_agrees_with_the_hand_recursion(sigma):
             hand = _hom_recursion(sigma, 0.5, 1.25, q0, n, 5)
             for (lo, hi), value in zip(ms, hand):
                 assert float(lo) <= value * (1 + 1e-12) and value <= float(hi) * (1 + 1e-12) and lo <= hi, (n, q0)
-    one = MLP_INIT_RATE_HOMOGENEOUS.evaluate(sigma=1.0, gain=Fraction(1, 2), fourth=Fraction(3, 2), q0=1, width=1, depth=3)
-    assert one.ms[0] == (2, 2) and one.ms[1] == (Fraction(17, 4),) * 2          # S_1 = 1/4 + 5/4, C_1 = 5/4: 2 S_1 + C_1
+    one = MLP_INIT_RATE_HOMOGENEOUS.evaluate(sigma=1.0, gain=Fraction(1, 2), fourth=Fraction(3, 2), q0=1, width=1,
+                                             depth=3)
+    assert one.ms[0] == (2, 2) and one.ms[1] == (Fraction(17, 4),) * 2        # S_1 = 1/4 + 5/4, C_1 = 5/4: 2 S_1 + C_1
     assert "Rates.homMs" in MLP_INIT_RATE_HOMOGENEOUS.lean_identity and MLP_INIT_RATE_HOMOGENEOUS.terms == ()
 
 
 def test_homogeneous_rate_numeric_and_sharper_than_the_generic_constant():
-    """relu (sigma² = 2, the critical gain σ² G(1) = 1): E (ms(h^l) - q_l)² <= homMs_l / n at widths 64..1024 (the sample mean
-    minus three standard errors below the bound) with a slack of at most 30x at every layer (the generic constant is
-    1e2-1e4 looser at depth 3), and the generic constant is above the homogeneous one at every layer past the first."""
+    """relu (sigma² = 2, the critical gain σ² G(1) = 1): E (ms(h^l) - q_l)² <= homMs_l / n at widths 64..1024 (the
+    sample mean minus three standard errors below the bound) with a slack of at most 30x at every layer (the generic
+    constant is 1e2-1e4 looser at depth 3), and the generic constant is above the homogeneous one at every layer past
+    the first."""
     depth, widths = 3, ((64, 1000), (256, 300), (1024, 80))
     x = torch.randn(10, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
     sigma, q0 = math.sqrt(2.0), x.pow(2).mean().item()
@@ -356,13 +358,13 @@ def _uo_inputs(sigma, act, lip, forms, nodes=301):
 @pytest.mark.parametrize("act, lip, sigma", [("tanh", 1.0, 1.0), ("relu", 1.0, math.sqrt(2.0))])
 @pytest.mark.parametrize("shape", ["chain", "residual"])
 def test_used_once_rate_numeric(act, lip, sigma, shape):
-    """used_once_init_rate (2) on executed ops, a plain chain (w = e_(k-1)) and the residual stream (w = (1, c, ..., c)):
-    every G-var's RMS has E (rms g^k - sqrt v_k)² <= uoRead_k² / n at widths 64..1024 (the sample mean minus three
-    standard errors below the bound, and above it for a bound 8x too small) and the error decays like n^-1/2; the
-    claim's own evaluator, the limits v_k are those of the Gaussian recursion."""
+    """used_once_init_rate (2) on executed ops, a plain chain (w = e_(k-1)) and the residual stream
+    (w = (1, c, ..., c)): every G-var's RMS has E (rms g^k - sqrt v_k)² <= uoRead_k² / n at widths 64..1024 (the
+    sample mean minus three standard errors below the bound, and above it for a bound 8x too small) and the error
+    decays like n^-1/2; the claim's own evaluator, the limits v_k are those of the Gaussian recursion."""
     depth, seeds, widths, c = 4, 200, (64, 256, 1024), 0.5
-    forms = [{}] + [{k - 1: Fraction(1)} if shape == "chain" else {0: Fraction(1), **{j: Fraction(c) for j in range(1, k)}}
-                    for k in range(1, depth)]
+    forms = [{}] + [{k - 1: Fraction(1)} if shape == "chain"
+                    else {0: Fraction(1), **{j: Fraction(c) for j in range(1, k)}} for k in range(1, depth)]
     sig = [sigma] * depth
     out = USED_ONCE_INIT_RATE.evaluate(**_uo_inputs([Fraction(s) for s in sig], act, lip, forms),
                                        readouts=[{k: Fraction(1)} for k in range(depth)])
@@ -383,7 +385,8 @@ def test_used_once_rate_numeric(act, lip, sigma, shape):
 
 
 def test_used_once_evaluator_hand_values_and_degenerate_input():
-    """A constant input has no error (e_0 = 0); relu at v = 1: G = 1/2, E phi⁴ = 3/2, var = 5/4; x / 0 = 0 where G = 0."""
+    """A constant input has no error (e_0 = 0); relu at v = 1: G = 1/2, E phi⁴ = 3/2, var = 5/4; x / 0 = 0 where
+    G = 0."""
     moments = lambda k, q: (((Fraction(1),) * 2, (Fraction(1),) * 2) if k == 0 else
                             ((q[0] / 2, q[1] / 2), (3 * q[0] ** 2 / 2, 3 * q[1] ** 2 / 2)))
     out = USED_ONCE_INIT_RATE.evaluate(sigma=[1, 1], lipschitz=[0, 1], weights=[{}, {0: 1}], moments=moments,
@@ -398,27 +401,33 @@ def test_used_once_evaluator_hand_values_and_degenerate_input():
 
 
 def test_min_width_names_the_functions_that_read_its_claims():
-    """Every rate claim but the pair rate and the three that `residual_init_window` is built from is read by a
-    `min_width` function (the claim readers registry), and the function its `used_by` names first exists there; the
-    three are read by none and say they are the window's."""
+    """For every rate claim, the `min_width` functions its `used_by` names (the backticked list after `min_width (`)
+    are exactly those the claim readers registry records as reading it, and each exists. The pair rate and the three
+    claims `residual_init_window` is built from are read by no `min_width` function and say they are the window's."""
     import re
 
     from tensor_engine import min_width
     from tensor_engine.claim_readers import readers
-    for claim in rates.CLAIMS:
-        found = readers()[claim.name] if claim.name in readers() else ()
+    from tensor_engine.claims import rates_general
+    window_parts = (RESIDUAL_INIT_RATE, EMBED_LAW, RMS_WINDOW)
+    read = set()
+    for claim in rates.CLAIMS + rates_general.CLAIMS:
+        recorded = {label.removeprefix("min_width.") for label in readers().get(claim.name, ())
+                    if label.startswith("min_width.")}
+        listed = re.match(r"min_width \(((?:`[\w.]+`(?:, )?)+):", claim.used_by)
+        named = set(re.findall(r"[\w.]+", listed.group(1))) if listed else set()
+        assert named == recorded, (claim.name, named, recorded)
+        for name in named:
+            target = min_width
+            for part in name.split("."):
+                target = getattr(target, part)
+        if claim in window_parts:
+            assert not recorded and claim.used_by.startswith(f"{rates.RESIDUAL_INIT_WINDOW.name} ("), claim.name
         if claim is MLP_PAIR_RATE:
-            assert not found
-            continue
-        if claim in (RESIDUAL_INIT_RATE, EMBED_LAW, RMS_WINDOW):
-            assert not found and claim.used_by.startswith(f"{rates.RESIDUAL_INIT_WINDOW.name} ("), claim.name
-            continue
-        assert found and all(label.startswith("min_width.") for label in found), claim.name
-        owner = re.match(r"min_width \(`(\w+(?:\.\w+)?)`", claim.used_by)
-        assert owner, claim.name
-        target = min_width
-        for part in owner.group(1).split("."):
-            target = getattr(target, part)
+            assert not recorded and not claim.used_by.startswith("min_width"), claim.name
+        if recorded:
+            read.add(claim.name)
+    assert {MLP_INIT_RATE.name, FIRST_LAYER_RATE.name, rates.RESIDUAL_INIT_WINDOW.name} <= read
 
 
 def test_first_layer_claim_hand_values_and_numeric():

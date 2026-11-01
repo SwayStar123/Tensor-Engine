@@ -53,11 +53,12 @@ def dense_mlp(depth, act="tanh"):
 
 
 def residual_mlp(depth, act, alpha=Fraction(1, 2), dense=False, biases=False):
-    """The residual MLP of `residual_init_window`, unrolled: an embedding (lookup or dense), then per block act, one matrix,
-    the multiplier depth^-alpha and the add to the stream, and a head."""
+    """The residual MLP of `residual_init_window`, unrolled: an embedding (lookup or dense), then per block act, one
+    matrix, the multiplier depth^-alpha and the add to the stream, and a head."""
     g = Graph()
     d = g.dim("hidden", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense") if dense else g.input("tokens", g.dim("vocab")), d, "embed")
+    source = g.input("x", g.dim("in"), encoding="dense") if dense else g.input("tokens", g.dim("vocab"))
+    h = g.linear(source, d, "embed")
     for l in range(depth):
         branch = g.linear(g.act(h, act, name=f"a{l}"), d, f"W{l}")
         if biases:
@@ -76,7 +77,8 @@ def residual_model(depth, act, alpha=Fraction(1, 2), width=64, dense=False, base
 
 
 def chain_sigma(model, name):
-    """The sigma of every linear op of the zoo chain up to the one of `name` (std times sqrt fan-in, factor included)."""
+    """The sigma of every linear op of the zoo chain up to the one of `name` (std times sqrt fan-in, factor
+    included)."""
     chain = [op for op in model.graph.ops if op.param is not None and op.kind == "linear"]
     last = chain.index(next(op for op in chain if op.param.name == name))
     return [model.weight_std(op) * model.ctx.factor(op) * math.sqrt(model.ctx.numel(op.param.in_dims))
@@ -98,8 +100,8 @@ def lean_constants(model, name, act, q):
 
 
 def homogeneous_constants(model, name, q):
-    """The homogeneous claim's M(n) at that layer with relu's closed-form moments (E relu(Z)² = 1/2, E relu(Z)⁴ = 3/2): q_0 =
-    the input's mean square, sigma² times it the first pre-activation."""
+    """The homogeneous claim's M(n) at that layer with relu's closed-form moments (E relu(Z)² = 1/2, E relu(Z)⁴ = 3/2):
+    q_0 = the input's mean square, sigma² times it the first pre-activation."""
     sigma = chain_sigma(model, name)
     last = len(sigma) - 1
     s = sigma[min(last, 1)]
@@ -135,11 +137,12 @@ def least_width(bound, q, factor, delta):
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 @pytest.mark.parametrize("factor, delta", SETTINGS)
 def test_width_is_the_least_the_claim_certifies(act, factor, delta):
-    """Depth 3 (sigmoid has phi(0) != 0): each chain claim's least width from its own evaluator at the exact q (the margin
-    on q is safe). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim for
-    relu; at the first layer the phi-free first-layer claim alone), it satisfies the inequality of the claim that gave
-    it, every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A layer
-    the residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own test."""
+    """Depth 3 (sigmoid has phi(0) != 0): each chain claim's least width from its own evaluator at the exact q (the
+    margin on q is safe). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim
+    for relu; at the first layer the phi-free first-layer claim alone), it satisfies the inequality of the claim that
+    gave it, every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A
+    layer the residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own
+    test."""
     model = model_of(mlp(depth=3, act=act))
     rms = model.predicted_rms(1)
     result = min_width.min_widths(model, factor, delta)
@@ -384,11 +387,11 @@ def kernel_reference(act, rms):
 
 @pytest.mark.parametrize("act", sorted(fn for fn, _ in ACT_LIPSCHITZ.constants if fn in _MP_ACT))
 def test_kernel_is_as_accurate_as_the_certificate_assumes(act):
-    """`min_width.MARGIN` (1e-9) is the relative widening of every q_l, and its justification is that `predicted_rms`'s q_l is
-    accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is within
-    1e-14 of an independent 30-digit quadrature."""
+    """`min_width.MARGIN` (1e-9) is the relative widening of every q_l, and its justification is that `predicted_rms`'s
+    q_l is accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is
+    within 1e-14 of an independent 30-digit quadrature."""
     model = model_of(dense_mlp(1, act))
-    unit = model.predicted_rms(1, inputs={"x": 1.0})["W0"][0]              # linear: the pre-activation RMS is unit * sqrt(ms)
+    unit = model.predicted_rms(1, inputs={"x": 1.0})["W0"][0]       # linear: the pre-activation RMS is unit * sqrt(ms)
     for rms in (1e-4, 1e-2, 0.3, 1.0, 3.0, 10.0, 50.0):
         pre = model.predicted_rms(1, inputs={"x": (rms / unit) ** 2})
         assert math.isclose(pre["W0"][0], rms, rel_tol=1e-14)
@@ -401,7 +404,8 @@ def test_kernel_is_as_accurate_as_the_certificate_assumes(act):
 def test_scale_is_the_engine_prediction(act, rel):
     """The certified limit is `predicted_rms`, which is the claim's `Limits.kernel` recursion: for a one-hot input, and
     for stated dense inputs (one mean square, and two positions of different mean squares). `rel` is the resolution of
-    the Gauss-Hermite reference here; the engine's own accuracy is `test_kernel_is_as_accurate_as_the_certificate_assumes`."""
+    the Gauss-Hermite reference here; the engine's own accuracy is
+    `test_kernel_is_as_accurate_as_the_certificate_assumes`."""
     one_hot = model_of(mlp(depth=3, act=act, biases=False))
     result = min_width.min_widths(one_hot, 2.0, 0.25)
     rms = one_hot.predicted_rms(1)
@@ -499,7 +503,8 @@ def test_pretrained_parameter_is_not_a_gaussian_draw():
     assert isinstance(result["W_in"]["init"], min_width.MinWidth)
     for name in ("W_h1", "W_out"):
         init = result[name]["init"]
-        assert isinstance(init, Undetermined) and "pretrained checkpoint state, not a Gaussian draw" in init.reason, name
+        assert isinstance(init, Undetermined), name
+        assert "pretrained checkpoint state, not a Gaussian draw" in init.reason, name
 
 
 def test_hidden_scale_growing_with_width_is_undetermined():
@@ -514,8 +519,9 @@ def test_hidden_scale_growing_with_width_is_undetermined():
 
 
 def test_zero_bias_passes_its_input_through():
-    """A zero-init bias is the Identity: its output is its input, so its certificate is the upstream chain's, reported on
-    the bias's output (not a spurious exact zero); one with no randomness upstream, or on a fixed-dim output, says so."""
+    """A zero-init bias is the Identity: its output is its input, so its certificate is the upstream chain's, reported
+    on the bias's output (not a spurious exact zero); one with no randomness upstream, or on a fixed-dim output, says
+    so."""
     result = min_width.min_widths(model_of(mlp(depth=2)), 2.0, 0.25)
     for bias, matrix in (("b_in", "W_in"), ("b_h1", "W_h1")):
         cert, upstream = result[bias]["init"], result[matrix]["init"]
@@ -557,7 +563,7 @@ def residual_oracle(model, depth, act, factor, delta):
     if act == "relu":
         moments = lambda q: (q / 2, 1.5 * q ** 2)
     else:
-        moments = lambda q: (gauss_avg(lambda z: _NUMPY[act](z) ** 2, q, 301), gauss_avg(lambda z: _NUMPY[act](z) ** 4, q, 301))
+        moments = lambda q: tuple(gauss_avg(lambda z: _NUMPY[act](z) ** p, q, 301) for p in (2, 4))
     v, e, out = [s0 ** 2], [0.0], []
     for k in range(1, depth + 1):
         q = v[0] + c ** 2 * sum(v[1:])
@@ -577,8 +583,8 @@ def residual_oracle(model, depth, act, factor, delta):
 def test_residual_width_is_the_least_the_claim_certifies(act, alpha, factor, delta):
     """Every block's matrix of the unrolled residual MLP: the reported width is the least n with uoRead² / n <= delta (r
     (1 - 1/F))², r the limit RMS, from an independent float evaluation of the claim's recursion (to 1e-5: the quadrature
-    differs), the scale is the engine's `predicted_rms`, and the claim is the residual one. A layer the homogeneous chain claim
-    does not reach is certified by it alone: the chain classes reject the sum."""
+    differs), the scale is the engine's `predicted_rms`, and the claim is the residual one. A layer the homogeneous
+    chain claim does not reach is certified by it alone: the chain classes reject the sum."""
     depth = 4
     model = residual_model(depth, act, alpha)
     result = min_width.min_widths(model, factor, delta)
@@ -598,7 +604,8 @@ def test_residual_width_is_the_least_the_claim_certifies(act, alpha, factor, del
 
 
 def test_residual_stream_is_the_engines_prediction():
-    """`predicted_rms` of the stream x_l = g^0 + c sum g^j equals the claim's sqrt(resQ_l) = sqrt(Σ cf² v) at every block."""
+    """`predicted_rms` of the stream x_l = g^0 + c sum g^j equals the claim's sqrt(resQ_l) = sqrt(Σ cf² v) at every
+    block."""
     depth, act = 4, "relu"
     model = residual_model(depth, act)
     rms = model.predicted_rms(1)
@@ -638,18 +645,18 @@ def test_other_used_once_shapes_have_no_bridge():
         reason = result[name]["init"].reason
         assert "no executed-forward bridge" in reason and RESIDUAL_INIT_WINDOW.name in reason, name
     for name in ("W_a0", "W_b0"):
-        assert isinstance(result[name]["init"], min_width.MinWidth)                # chains: embed -> act -> W (-> act -> W)
+        assert isinstance(result[name]["init"], min_width.MinWidth)           # chains: embed -> act -> W (-> act -> W)
 
     differs = min_width.min_widths(residual_model(3, "tanh", alpha=[0.5, 1, 0.5]), 2.0, 0.25)
-    assert isinstance(differs["W0"]["init"], min_width.MinWidth) and isinstance(differs["W1"]["init"], min_width.MinWidth)
-    assert "weighs matrix" in differs["W2"]["init"].reason                         # the stream's weights differ by block
+    assert all(isinstance(differs[name]["init"], min_width.MinWidth) for name in ("W0", "W1"))
+    assert "weighs matrix" in differs["W2"]["init"].reason                  # the stream's weights differ by block
     other_sigma = min_width.min_widths(residual_model(3, "tanh", base_std={"W2": 0.5}), 2.0, 0.25)
     assert "different nonlinearity, embedding weight or sigma" in other_sigma["W2"]["init"].reason
 
 
 def test_random_bias_in_a_block_is_outside():
     result = min_width.min_widths(residual_model(2, "relu", biases=True), 2.0, 0.25)
-    assert isinstance(result["W0"]["init"], min_width.MinWidth)               # a zero-init bias passes the branch through
+    assert isinstance(result["W0"]["init"], min_width.MinWidth)            # a zero-init bias passes the branch through
     assert isinstance(result["b1"]["init"], min_width.MinWidth) and result["b1"]["init"].scale > 0
     g = residual_mlp(2, "relu")
     d = derive_for(g, SGD)
@@ -660,9 +667,9 @@ def test_random_bias_in_a_block_is_outside():
 
 
 def test_dense_embedding_and_positions_of_the_residual_mlp():
-    """A dense input (`residual_init_window`: s0 = std sqrt(fan_in ms(x))) needs its mean square stated; positions of different mean
-    squares are combined by the weighted RMS (Minkowski for the rates), the scale is the RMS over positions, and a stated
-    input of mean square 1 is the lookup's fixed-vector law scaled by sqrt(fan_in) std."""
+    """A dense input (`residual_init_window`: s0 = std sqrt(fan_in ms(x))) needs its mean square stated; positions of
+    different mean squares are combined by the weighted RMS (Minkowski for the rates), the scale is the RMS over
+    positions, and a stated input of mean square 1 is the lookup's fixed-vector law scaled by sqrt(fan_in) std."""
     model = residual_model(3, "tanh", dense=True)
     assert "state the mean square" in min_width.min_widths(model, 2.0, 0.25)["W1"]["init"].reason
     single = min_width.min_widths(model, 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
@@ -671,7 +678,8 @@ def test_dense_embedding_and_positions_of_the_residual_mlp():
     mixed = min_width.min_widths(model, 2.0, 0.25, {"x": [0.25, 4.0]})["W1"]["init"]
     assert mixed.scale == pytest.approx(math.sqrt((model.predicted_rms(1, inputs={"x": 0.25})["W1"][0] ** 2
                                                    + model.predicted_rms(1, inputs={"x": 4.0})["W1"][0] ** 2) / 2))
-    assert any("stated" in a for a in mixed.approximations) and any(RESIDUAL_INIT_WINDOW.name in a for a in mixed.approximations)
+    assert any("stated" in a for a in mixed.approximations)
+    assert any(RESIDUAL_INIT_WINDOW.name in a for a in mixed.approximations)
     zero = min_width.min_widths(model, 2.0, 0.25, {"x": [0.0]})
     assert zero["embed"]["init"].width == 1 and zero["embed"]["init"].scale == 0.0
     assert zero["W0"]["init"].width == 1                                           # tanh(0) = 0: the stream stays 0
@@ -700,8 +708,8 @@ def stream_model(depth, tie=False):
 
 def test_repeated_block_is_unrolled_layer_by_layer():
     """A stream's block with a fresh matrix per layer is the unrolled residual MLP: its parameter's width is the worst
-    layer's, and equals the explicit graph's largest block width; tied across depth it is one matrix used at every layer,
-    which no theorem here covers."""
+    layer's, and equals the explicit graph's largest block width; tied across depth it is one matrix used at every
+    layer, which no theorem here covers."""
     depth = 4
     unrolled = min_width.min_widths(residual_model(depth, "tanh"), 2.0, 0.25)
     expected = max(unrolled[f"W{l}"]["init"].width for l in range(depth))
@@ -719,8 +727,8 @@ def test_repeated_block_is_unrolled_layer_by_layer():
 
 
 def test_every_parameter_and_coefficient_has_an_entry_or_a_reason():
-    """The residual MLP under Adam: each parameter has `init` and the fields its rule has; the matrices of the stream are
-    certified, the head (a fixed output dim) and every training coefficient say why not."""
+    """The residual MLP under Adam: each parameter has `init` and the fields its rule has; the matrices of the stream
+    are certified, the head (a fixed output dim) and every training coefficient say why not."""
     graph = residual_mlp(3, "relu", biases=True)
     d = derive_for(graph, ADAM)
     model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"in": 8, "hidden": 32, "out": 4, "vocab": 50},
@@ -731,7 +739,8 @@ def test_every_parameter_and_coefficient_has_an_entry_or_a_reason():
         rule = model.rules[name]
         assert set(certificates) == {"init"} | {f for f in min_width.OPTIMIZER_FIELDS if getattr(rule, f) is not None}
         for field in set(certificates) - {"init"}:
-            assert isinstance(certificates[field], Undetermined) and field in certificates[field].reason or field == "lr"
+            assert isinstance(certificates[field], Undetermined)
+            assert field in certificates[field].reason or field == "lr"
         assert isinstance(certificates["init"], (min_width.MinWidth, Undetermined)), name
     assert all(isinstance(result[n]["init"], min_width.MinWidth) for n in ("embed", "W0", "W1", "W2", "b0", "b2"))
     assert "no dim growing with width" in result["W_out"]["init"].reason
@@ -786,7 +795,7 @@ def test_widths_beyond_float_range_are_exact_integers():
     chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
     (position,) = chain.positions
     q, (limit_low, limit_high) = chain.predicted(), chain.limit()
-    q_low, q_high = min(limit_low, q), max(limit_high, q)                       # the window's hull (MSE_WINDOW_INTERVAL)
+    q_low, q_high = min(limit_low, q), max(limit_high, q)                    # the window's hull (MSE_WINDOW_INTERVAL)
     window = Fraction(2.0) ** 2 * min(q_low / q, q / q_high)
     threshold = q_low * (1 - 1 / window)
 
@@ -800,7 +809,7 @@ def test_widths_beyond_float_range_are_exact_integers():
     rms = model.predicted_rms(1)
     points = [rms[p][0] ** 2 for p in ("W_in", "W_h1", "W_h2", "W_h3")]
     bound = lean_constants(model, "W_h3", "tanh", points)
-    assert reachable(bound, points[-1], cert.width, 2.0, 0.25)                  # the enclosure only widens the point bound
+    assert reachable(bound, points[-1], cert.width, 2.0, 0.25)               # the enclosure only widens the point bound
     # the enclosure of the kernel recursion at sigma = 16 is ~1e-4 wide (its Lipschitz radius grows by about L sqrt(q)
     # per layer), which moves the width by about twice that, 2e-4, of the point values' least: under 0.1%
     assert not reachable(bound, points[-1], cert.width - cert.width // 1000, 2.0, 0.25)
@@ -821,8 +830,8 @@ def test_widths_beyond_float_range_are_exact_integers():
 
 
 def test_module_constant_init_is_outside():
-    """A parameter the traced module initialises to a non-zero constant is not a Gaussian draw: its op is outside, and so
-    is everything downstream of it."""
+    """A parameter the traced module initialises to a non-zero constant is not a Gaussian draw: its op is outside, and
+    so is everything downstream of it."""
     import torch
     from torch import nn
 
@@ -849,7 +858,7 @@ def test_approximations_name_the_numerical_steps():
     relu = min_width.min_widths(model_of(mlp(depth=3, act="relu")), 2.0, 0.25)["W_h2"]["init"]
     assert not any("stated" in a or "E phi(sqrt(q) Z)^2" in a for a in relu.approximations)
     assert len(relu.approximations) == 2 and "widened by the relative margin 1e-09" in relu.approximations[1]
-    assert "E phi(Z)^4 of relu" in relu.approximations[0]               # relu's second moment is the claim's, not its fourth
+    assert "E phi(Z)^4 of relu" in relu.approximations[0]         # relu's second moment is the claim's, not its fourth
     tanh = min_width.min_widths(model_of(dense_mlp(2, "tanh")), 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
     assert any("Gauss-Legendre" in a and "tanh" in a for a in tanh.approximations)
     assert any("stated" in a and "'x'" in a for a in tanh.approximations)
@@ -926,7 +935,8 @@ def outside(x, scale, factor):
 
 
 def not_rejected(fails, seeds, delta):
-    """One-sided binomial test of H0: failure probability <= delta, not rejected at ALPHA (the detector the tests use)."""
+    """One-sided binomial test of H0: failure probability <= delta, not rejected at ALPHA (the detector the tests
+    use)."""
     return stats.binomtest(fails, seeds, delta, alternative="greater").pvalue >= ALPHA
 
 
@@ -1023,9 +1033,10 @@ def rms_failures(name, depth, act, width, seeds, scale, factor, alpha=Fraction(1
 @pytest.mark.parametrize("act", ["relu", "tanh"])
 @pytest.mark.parametrize("name, factor, delta", [("W1", 2.0, 0.25), ("W2", 2.0, 0.25), ("W2", 1.5, 0.1)])
 def test_reported_width_holds_on_the_executed_residual_mlp(act, name, factor, delta):
-    """The residual MLP (three blocks, alpha = 1/2) at the reported width and at twice it (100 seeds): the failure rate of
-    the output's RMS leaving [scale / F, scale F] is consistent with <= delta (one-sided binomial; the bound is
-    sufficient, so this rejects a width too small, not one too large). The embedding is a lookup, so its RMS is the draw's."""
+    """The residual MLP (three blocks, alpha = 1/2) at the reported width and at twice it (100 seeds): the failure rate
+    of the output's RMS leaving [scale / F, scale F] is consistent with <= delta (one-sided binomial; the bound is
+    sufficient, so this rejects a width too small, not one too large). The embedding is a lookup, so its RMS is the
+    draw's."""
     cert = min_width.min_widths(residual_model(3, act), factor, delta)[name]["init"]
     assert cert.claim == RESIDUAL_INIT_WINDOW.name
     for width in (cert.width, 2 * cert.width):

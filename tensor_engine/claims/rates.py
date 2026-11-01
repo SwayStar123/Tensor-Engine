@@ -96,10 +96,11 @@ def _rate_constants(_constants, *, sigma, lipschitz, phi0, kernel: Sequence, wid
 
 MLP_INIT_RATE = Claim(
     name="mlp_init_rate",
-    used_by=("min_width (`min_widths`: the width from which a layer's predicted RMS holds, from msConst) and "
-             "validation (tests/test_claims_rates.py): the finite-width fluctuation of a hidden layer's mean square "
-             "around the Gaussian-process kernel q_l at init is O(n^-1/2), with an explicit constant; quantifies "
-             "mlp_gaussian_process_limit, behind reading init activation scales as width-independent constants"),
+    used_by=("min_width (`_generic_ms`, `_certificates`: the width from which a layer's predicted RMS holds, from "
+             "msConst) and validation (tests/test_claims_rates.py): the finite-width fluctuation of a hidden layer's "
+             "mean square around the Gaussian-process kernel q_l at init is O(n^-1/2), with an explicit constant; "
+             "quantifies mlp_gaussian_process_limit, behind reading init activation scales as width-independent "
+             "constants"),
     statement=("Rate of the Gaussian-process limit of an MLP at init, single FIXED input. Setting exactly as "
                "mlp_gaussian_process_limit (`Limits.law`, `Limits.pre`): input x in R^d0 fixed (d0 arbitrary, fixed "
                "as n grows), every hidden layer of width n >= 1, layer l+1 computes h^(l+1) = `Ops.linear "
@@ -197,8 +198,8 @@ MLP_PAIR_RATE = Claim(
                "by polarization through the one-input layer. Loose constants (geometric in depth, crude "
                "perturbation bounds; the measured slack is input-dependent: for (1) ~13-16x at layer 1, 15-40x at "
                "layer 2 and 1e5-1e9 at layer 3, for the test-function bound (2) ~1e4 at layer 2 and 1e8 or more "
-               "at layer 3, tanh / sigmoid / sin, 300 seeds). NOT covered: more than two inputs, unbounded φ, non-Gaussian "
-               "weights, biases, degenerate limit kernels. No exponent reading."),
+               "at layer 3, tanh / sigmoid / sin, 300 seeds). NOT covered: more than two inputs, unbounded φ, "
+               "non-Gaussian weights, biases, degenerate limit kernels. No exponent reading."),
     terms=(),
     lean_identity="""
 (∀ (σ : ℝ) (φ : ℝ → ℝ) (d0 : ℕ) (x x' : Fin d0 → ℝ),
@@ -261,7 +262,8 @@ V_STEP = _mul(_pow(SIGMA, 2), G)                                 # v_k = σ_k² 
 _UO_LEAN = {"lip": "Lφ k", "esum": "∑ j, w k j ^ 2 * e j ^ 2", "var": "Rates.uoVar σ φ k", "g": "Rates.uoG σ φ k",
             "abs_sigma": "|σ k|", "x": "Rates.uoX σ φ Lφ w k (Rates.uoE σ φ Lφ w k)",
             "rsum": "∑ j, a j ^ 2 * Rates.uoE σ φ Lφ w k j ^ 2",
-            "vsum": "∑ j, a j ^ 2 * (Limits.progVar σ φ k j : ℝ)", "fourth": "Limits.gaussIter k (Limits.progVar σ φ k) (fun u => φ k u ^ 4)"}
+            "vsum": "∑ j, a j ^ 2 * (Limits.progVar σ φ k j : ℝ)",
+            "fourth": "Limits.gaussIter k (Limits.progVar σ φ k) (fun u => φ k u ^ 4)"}
 
 
 class UsedOnceConstants(NamedTuple):
@@ -276,7 +278,8 @@ def _iadd(a: Interval, b: Interval) -> Interval:
 
 
 def _weighted_sum(coefficients, values, squared: bool) -> Interval:
-    """Σ_j c_j² x_j² (squared) or Σ_j c_j² x_j over the entries of ``coefficients`` (j -> interval), x_j >= 0 intervals."""
+    """Σ_j c_j² x_j² (squared) or Σ_j c_j² x_j over the entries of ``coefficients`` (j -> interval), x_j >= 0
+    intervals."""
     term = _mul(_pow(theta("c"), 2), _pow(theta("x"), 2) if squared else theta("x"))
     total = (Fraction(0), Fraction(0))
     for j, c in coefficients.items():
@@ -289,7 +292,8 @@ def _used_once_constants(_constants, *, sigma, lipschitz, weights, moments, read
     reading ψ_k(Σ_j weights[k][j] g^j) (σ_k = sigma[k], Lφ_k = lipschitz[k]; a constant input: no weights, Lφ = 0), by
     evaluating the expressions the generated Lean states in exact rational interval arithmetic. ``moments(k, Q)``: the
     enclosures of (E ψ_k(√Q Z)², E ψ_k(√Q Z)⁴) at the variance interval Q of the functional (`Rates.uoG` and its
-    fourth moment: `gauss_iter_wsum`); the claim has no named constants. A negative variance enclosure is clipped at 0."""
+    fourth moment: `gauss_iter_wsum`); the claim has no named constants. A negative variance enclosure is clipped at
+    0."""
     v: list[Interval] = []
     e: list[Interval] = []
     for k, (s, lip, w) in enumerate(zip(sigma, lipschitz, weights)):
@@ -314,10 +318,10 @@ _PROGRAM = """∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ
 
 USED_ONCE_INIT_RATE = Claim(
     name="used_once_init_rate",
-    used_by=("min_width (`_UsedOnce.width`, through `residual_init_window`: the constants of the init RMS of a "
-             "`linear` op output of a residual-MLP-shaped program, whose `add` / `scale` / `residual` ops are `Combine` "
-             "instructions of the stream and whose `act` is the nonlinearity); quantifies netsor_master (`Limits.netsor_master`) for "
-             "programs with every matrix used once"),
+    used_by=("min_width (`_used_once`: the constants of the init RMS of a `linear` op output of a residual-MLP-shaped "
+             "program, whose `add` / `scale` / `residual` ops are `Combine` instructions of the stream and whose `act` "
+             "is the nonlinearity; `residual_init_window` turns them into a width); quantifies netsor_master "
+             "(`Limits.netsor_master`) for programs with every matrix used once"),
     statement=(
         "Rate of the master theorem for NETSOR programs in which every matrix is used once (`Limits.gvars`, "
         "`Limits.progLaw`: instruction k computes g^k = `Ops.linear` (σ_k/√n) W^k x^k with a fresh n × n matrix of iid "
@@ -392,13 +396,14 @@ RESIDUAL_INIT_RATE = Claim(
 
 GAUSS_ITER_WSUM = Claim(
     name="gauss_iter_wsum",
-    used_by=("min_width (`_gaussian_moments`: the limits G_k = E ψ_k(√Q Z)² and E ψ_k(√Q Z)⁴ of an instruction reading "
+    used_by=("min_width (`_used_once`: the limits G_k = E ψ_k(√Q Z)² and E ψ_k(√Q Z)⁴ of an instruction reading "
              "ψ_k(Σ_j a_j g^j), as Gaussian averages of ψ_k² and ψ_k⁴ at variance Q = Σ_j a_j² v_j, by quadrature of "
-             "the activation `act` applies)"),
-    statement=("The iterated Gaussian integral of f(Σ_j a_j u_j), u_j ~ N(0, v_j) independent (`Limits.gaussIter`), for "
-               "f pseudo-Lipschitz (|f x − f y| <= La (1 + |x| + |y|)^p |x − y|, La >= 0), is the one-dimensional "
-               "Gaussian average of f at variance Σ_j a_j² v_j. So uoG and the fourth moment of used_once_init_rate "
-               "are `Limits.gaussAvg` of ψ² and ψ⁴ (Lipschitz ψ: ψ² and ψ⁴ are pseudo-Lipschitz of degrees 1 and 3)."),
+             "the activation `act` applies, in `_gaussian_moments`)"),
+    statement=("The iterated Gaussian integral of f(Σ_j a_j u_j), u_j ~ N(0, v_j) independent (`Limits.gaussIter`), "
+               "for f pseudo-Lipschitz (|f x − f y| <= La (1 + |x| + |y|)^p |x − y|, La >= 0), is the "
+               "one-dimensional Gaussian average of f at variance Σ_j a_j² v_j. So uoG and the fourth moment of "
+               "used_once_init_rate are `Limits.gaussAvg` of ψ² and ψ⁴ (Lipschitz ψ: ψ² and ψ⁴ are pseudo-Lipschitz of "
+               "degrees 1 and 3)."),
     terms=(),
     lean_identity="""
 ∀ (m : ℕ) (a : Fin m → ℝ) (f : ℝ → ℝ) (La : ℝ) (p : ℕ), 0 ≤ La → Programs.ResNet.PL1 f La p →
@@ -409,12 +414,13 @@ GAUSS_ITER_WSUM = Claim(
 
 EMBED_LAW = Claim(
     name="embed_law",
-    used_by=("residual_init_window (its first layer: a `linear` op reading a graph input — a dense input of stated mean "
-             "square or a one-hot lookup — is the constant-input G-var g^0 = (s0/√n) W 1 of residual_init_rate, "
-             "s0 = std √(fan_in ms(x)), lookup s0 = std)"),
+    used_by=("residual_init_window (its first layer: a `linear` op reading a graph input — a dense input of "
+             "stated mean square or a one-hot lookup — is the constant-input G-var g^0 = (s0/√n) W 1 of "
+             "residual_init_rate, s0 = std √(fan_in ms(x)), lookup s0 = std)"),
     statement=("A fan-in-d0 layer on a fixed x, (s/√d0) W x with W an n × d0 matrix of iid N(0, 1) entries, has the "
                "law of the n × n layer (s √ms(x) / √n) W' 1 on the all-ones vector (both are iid N(0, s² ms(x)) per "
-               "coordinate); a lookup column is d0 = 1, x = 1."),
+               "coordinate); a lookup is the instance d0 = vocabulary, x a one-hot (as `residual_init_window` uses "
+               "it), a single column d0 = 1, x = 1."),
     terms=(),
     lean_identity="""
 ∀ (n d0 : ℕ) (s : ℝ) (x : Fin d0 → ℝ),
@@ -460,19 +466,20 @@ _WIN_X = ("Real.sqrt (∑ a ∈ P, w a * Ops.meanSquare n (Ops.linear (σw / Rea
 
 RESIDUAL_INIT_WINDOW = Claim(
     name="residual_init_window",
-    used_by=("min_width (`_UsedOnce.width`: the init RMS over the positions of a `linear` op output of a program whose "
-             "`act` reads the stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine instructions with one "
-             "nonlinearity, one σ and one c, its first matrix on a graph input; the constants are those of "
-             "used_once_init_rate, whose evaluator the width reads)"),
+    used_by=("min_width (`_used_once`, `_UsedOnce.width`: the init RMS over the positions of a `linear` op output of "
+             "a program whose `act` reads the stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine "
+             "instructions with one nonlinearity, one σ and one c, its first matrix on a graph input; the constants "
+             "are those of used_once_init_rate, whose evaluator the width reads)"),
     statement=(
-        "The executed residual MLP (`Rates.execE`: layer 0 is `Ops.linear (s/√d0) W⁰ x` with W⁰ an n × d0 matrix of iid "
-        "N(0, 1) entries, independent of the block matrices; a lookup is d0 = vocabulary, x a one-hot, s = std √d0) at "
-        "inputs x_a with weights w_a >= 0 through the same matrices. For block l + 1, l < L, act La-Lipschitz, the "
-        "weighted RMS R of the branch outputs `Ops.linear (σw/√n) W^(l+1) (act x_l)` over a satisfies, for the limit "
-        "r = (Σ_a w_a σw² F(q_l(a)))^½ and a reported r_t both in [r_lo, r_hi] (r_lo > 0, q_0(a) = s² ms(x_a)) and F' = "
-        "F min(r_lo/r_t, r_t/r_hi) > 1: P(R < r_t/F or R > F r_t) <= (Σ_a w_a uoRead_a²) / (n (r_lo (1 − 1/F'))²), uoRead_a "
-        "the constant of used_once_init_rate at s0 = s √ms(x_a) (`residual_init_rate` (1) carried to the executed "
-        "model by `embed_law`, combined over a by `rms_window` (1), windowed by `rms_window` (2))."),
+        "The executed residual MLP (`Rates.execE`: layer 0 is `Ops.linear (s/√d0) W⁰ x` with W⁰ an n × d0 matrix of "
+        "iid N(0, 1) entries, independent of the block matrices; a lookup is d0 = vocabulary, x a one-hot, "
+        "s = std √d0) at inputs x_a with weights w_a >= 0 through the same matrices. For block l + 1, l < L, act "
+        "La-Lipschitz, the weighted RMS R of the branch outputs `Ops.linear (σw/√n) W^(l+1) (act x_l)` over a "
+        "satisfies, for the limit r = (Σ_a w_a σw² F(q_l(a)))^½ and a reported r_t both in [r_lo, r_hi] (r_lo > 0, "
+        "q_0(a) = s² ms(x_a)) and F' = F min(r_lo/r_t, r_t/r_hi) > 1: P(R < r_t/F or R > F r_t) <= "
+        "(Σ_a w_a uoRead_a²) / (n (r_lo (1 − 1/F'))²), uoRead_a the constant of used_once_init_rate at "
+        "s0 = s √ms(x_a) (`residual_init_rate` (1) carried to the executed model by `embed_law`, combined over a by "
+        "`rms_window` (1), windowed by `rms_window` (2))."),
     terms=(),
     lean_identity=f"""
 ∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
@@ -490,7 +497,7 @@ RESIDUAL_INIT_WINDOW = Claim(
 
 MSE_WINDOW_INTERVAL = Claim(
     name="mse_window_interval",
-    used_by=("min_width (`_Chain.width`: the mean-square window of a chain certificate (`mlp_init_rate`, "
+    used_by=("min_width (`_Chain._width`: the mean-square window of a chain certificate (`mlp_init_rate`, "
              "`mlp_init_rate_homogeneous`, `first_layer_rate`) around the engine's prediction q_t, the limit lying "
              "anywhere in the enclosure [q_lo, q_hi] of its kernel recursion)"),
     statement=("Mean-square scale of rms_window (2): X a.e. measurable, the true limit x and the reported value r_t in "
@@ -543,8 +550,8 @@ def _hom_constants(_constants, *, sigma, gain, fourth, q0, width, depth: int) ->
 
 MLP_INIT_RATE_HOMOGENEOUS = Claim(
     name="mlp_init_rate_homogeneous",
-    used_by=("min_width (`_Chain.width`: the width of a plain chain `linear`, `act`, ... whose `act` declares "
-             "`Activation.homogeneity_claim`; linear, not geometric, growth in depth)"),
+    used_by=("min_width (`_homogeneous_ms`, `_certificates`, `_approximations`: the width of a plain chain `linear`, "
+             "`act`, ... whose `act` declares `Activation.homogeneity_claim`; linear, not geometric, growth in depth)"),
     statement=(
         "Setting of mlp_init_rate (`Limits.pre`, `Limits.law`; any d0, x, σ, l, n >= 1) for φ positively homogeneous, "
         "φ(c y) = c φ(y) for c >= 0 (relu, leaky relu, id; Lipschitz follows and is not assumed). With G(1) = E φ(Z)² "
@@ -590,8 +597,8 @@ def _first_layer_constants(_constants, *, kernel) -> FirstLayerConstants:
 
 FIRST_LAYER_RATE = Claim(
     name="first_layer_rate",
-    used_by=("min_width (`_analyse`: the width of a matrix on a graph input, with no nonlinearity upstream; its "
-             "constant does not involve φ and is sharper than mlp_init_rate's 4 q_0²)"),
+    used_by=("min_width (`_first_layer_ms`, `_certificates`: the width of a matrix on a graph input, with no "
+             "nonlinearity upstream; its constant does not involve φ and is sharper than mlp_init_rate's 4 q_0²)"),
     statement=("First layer of the MLP of mlp_init_rate, any φ (`Limits.pre … 0` does not depend on φ; any d0, x, σ, "
                "n >= 1): with q_0 = `Limits.kernel` at layer 0 = σ² ms(x), E (ms(h^1) − q_0)² <= 2 q_0² / n (the "
                "exact χ² variance: h^1 is iid N(0, q_0) per coordinate)."),

@@ -1,5 +1,6 @@
 /- First layer: a fan-in-d0 input layer on a fixed input x has the law of an n × n layer applied to the all-ones
-   vector (a lookup column is d0 = 1, x = 1), because both are iid N(0, s² ms(x)) per coordinate. -/
+   vector, because both are iid N(0, s² ms(x)) per coordinate. A lookup is the instance d0 = vocabulary, x a one-hot
+   (as `residual_init_window` uses it), a single column d0 = 1, x = 1. -/
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
