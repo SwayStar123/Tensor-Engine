@@ -183,18 +183,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      real-analytic on each open half-line and → 0 at 0). T ≥ 2 additionally needs no atom of h2*_(t,b), where ξ_d enters
      through v_(t-1) = ξ_d − η Σ adS(…); no lemma identified;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
-   - NETSOR⊤+ without rank stability (task 40, `claims/no_rank.py`): every degree ⇔ `MomBdd` (bounded empirical moments)
-     for jointly PL programs; proved under `RankStableOpp` (no rank condition on uses that no later opposite use reads:
-     all programs using each matrix in one orientation); one μP SGD step at every degree
-     (`netsor_mlp_sgd_step_all_degrees`). Open: `MomBdd` when a zero-limit-pivot use with a nonzero empirical pivot is
-     read by a later opposite use (e.g. a tent of width |m − m*| feeding Wᵀ, then W again; a single moment factor is
-     moved past its matrix use by `netsor_moment_factor_rewrite`, which helps when the rewritten program satisfies
-     `RankStableOpp`; a sum of moment-weighted terms is not covered). Term-wise bounds fail there (normalised vanishing
-     residuals can be spiky; numerics of the tent program in `tests/test_claims_no_rank.py`: the G-vars' moments stay
-     bounded). Missing, both proposed: (M1) |⟨a_t, x̃^k⟩_n| ≤ B_n (π_t + n^(−1/2)) with B_n tight (a_t the answer column
-     of the degenerate use t, π_t its empirical pivot), and (M2) bounded moments of the unnormalised residual π_t q_t;
-     together they bound the Ż term ⟨a_t, x̃^k⟩_n q_t of `gvar_mom_bdd`. TP3's own NoRS proof has the same gap (findings
-     2026-10-31);
+   - NETSOR⊤+ without rank stability (task 40, `claims/no_rank.py`): for jointly PL programs every degree ⇔ `MomBdd`
+     (every program vector included), and `ZdotMom` ⇒ `MomBdd` (`netsor_moment_master_zdot`); both proved under
+     `RankStableOpp` (all programs using each matrix in one orientation, all rank-stable ones) and for one μP SGD step
+     (`netsor_mlp_sgd_step_all_degrees`). Open, the first missing lemma: `NoRank.ZdotMom` (`NoRank/Zdot.lean`) when a
+     zero-limit-pivot use t with a nonzero empirical pivot is read by a later opposite use k, i.e. bounded moments of
+     the Ż term ⟨a_t, x̃^k⟩_n q_t (a_t the executed answer of t, q_t its unit direction). Term-wise q_t can be spiky
+     (tent of width |m − m*|; T ≥ 2 SGD steps with ℓ'(f*) = 0 are the training instance); the Ż term stays bounded in
+     numerics (`tests/test_claims_no_rank.py`). Sufficient, both proposed: (M1) |⟨a_t, x̃^k⟩_n| ≤ B_n (π_t + n^(−1/2))
+     with B_n tight (π_t the empirical pivot) and (M2) bounded moments of π_t q_t. TP3's NoRS proof has the same gap
+     (findings 2026-10-31);
    - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t. Done: δh2_t and every non-h2 quantity at every
      degree under `Reg`; h2_t (t ≥ 1) under nonzero transposed pivots, and for the whole class of
      `adam_transposed_pivots` (`adam_net_avg_all_degrees` (3), tanh witness (4), network law

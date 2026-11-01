@@ -789,17 +789,18 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
 - [x] Task 40, NETSOR⊤+ without rank stability (`claims/no_rank.py`, `Proofs/Programs/NoRank/`): for jointly
-  pseudo-Lipschitz φ, ψ (products g·g′ included) every degree converges iff the executed G-vars have bounded moments of
-  every order (`MomBdd`), and then every moment converges (`netsor_moment_master_moments`; frozen comparison with
-  tails). `MomBdd` holds under `RankStableOpp`: rank stability only at uses that a later use of the opposite orientation
-  reads; so for every program using each matrix in one orientation and every rank-stable one
-  (`netsor_moment_master_rank_opp`). Witness: a program with a transposed first use (nonzero Ż) whose empirical pivot is
-  nonzero a.s. while its limit pivot is 0 (`¬ RankStableG`, `netsor_moment_rank_unstable_witness`). MsStab route at
-  every degree under `MomBdd`, and with one orientation per matrix (`netsor_moment_stable_all_degrees`). A moment factor
-  c(m)·ω of one input can be moved past its matrix use exactly (`netsor_moment_factor_rewrite`); with it one μP SGD step
-  of the MLP holds at every degree with act, act', ℓ' Lipschitz only, ℓ'(f*) = 0 included
-  (`netsor_mlp_sgd_step_all_degrees`; T ≥ 2 steps: open, see below)
-- [ ] Open: `MomBdd` for a zero-limit-pivot use with a nonzero empirical pivot that a later opposite use reads (todo
+  pseudo-Lipschitz φ, ψ (products g·g′ included) every degree converges, for G-vars and inputs, iff the executed G-vars
+  have bounded moments of every order (`MomBdd`), and then every moment converges (`netsor_moment_master_moments`;
+  frozen comparison with tails). Exact split g^k = Σ L_ks a_s + Σ_t ⟨a_t, x̃^k⟩_n q_t at every width, so `ZdotMom`
+  (bounded moments of the Ż terms) gives `MomBdd` (`netsor_moment_master_zdot`). Both hold under `RankStableOpp`: rank
+  stability only at uses that a later use of the opposite orientation reads; so for every program using each matrix in
+  one orientation and every rank-stable one (`netsor_moment_master_rank_opp`). Witness: a program with a transposed
+  first use (nonzero Ż) whose empirical pivot is nonzero a.s. while its limit pivot is 0 (`¬ RankStableG`,
+  `netsor_moment_rank_unstable_witness`). MsStab route at every degree under `MomBdd`
+  (`netsor_moment_stable_all_degrees`). A moment factor c(m)·ω of one input moves past its matrix use exactly
+  (`netsor_moment_factor_rewrite`); with it one μP SGD step holds at every degree with act, act', ℓ' Lipschitz only,
+  ℓ'(f*) = 0 included (`netsor_mlp_sgd_step_all_degrees`)
+- [ ] Open: `ZdotMom` for a zero-limit-pivot use with a nonzero empirical pivot that a later opposite use reads (todo
   item 4); TailUI (parked; L4 — stability below) for degree ≥ 2 tests of Adam's h2_t without pivots (round 4,
   `stable_degree`); the initial-weight law in network form is done for every MLP program (`*_network_law`); only B = 1
   ReLU SGD transfers the output alone (`netsor_relu_mlp_t_steps_network_law`; batch ReLU SGD, Muon and the rest state
