@@ -25,7 +25,8 @@ theorem netsor_moment_master_zdot_identity_holds : netsor_moment_master_zdot_ide
   fun mat tr K => ⟨fun _X hX hin hZ => Programs.NoRank.momBdd_of_zdotMom mat tr hX K hin hZ,
     fun _X hX hin hdir => Programs.NoRank.zdotMom_of_dir mat tr hX K hin hdir,
     fun X hone => Programs.NoRank.zdotMom_of_oneOrientation mat tr X hone,
-    fun _σ _φ _ψ hφ hψ hZ => Programs.NoRank.master_of_zdotMom mat tr hφ hψ K hZ⟩
+    fun _σ _φ _ψ hφ hψ hZ => Programs.NoRank.master_of_zdotMom mat tr hφ hψ K hZ,
+    fun σ φ ψ hφ hψ hRS => Programs.NoRank.zdotMom_of_rankStableOpp mat tr σ φ ψ hφ hψ K hRS⟩
 
 theorem netsor_moment_rank_unstable_witness_identity_holds : netsor_moment_rank_unstable_witness_identity :=
   Programs.GenX.NoRankWitness.rank_unstable_witness

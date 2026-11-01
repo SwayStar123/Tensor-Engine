@@ -370,16 +370,22 @@ def _tent_residual(z):
     return delta, (res / pivot if pivot > 0 else np.zeros_like(res))
 
 
+def _mul(mat, v):
+    return (mat @ v.astype(mat.dtype)).astype(np.float64)
+
+
+def _tent_x3(h1, h2):
+    """The input x^3 of the forward use 2 (the program's third G-var): reads h^1, h^2 and the amplified difference."""
+    return np.tanh(h1) * h1 + h2 + 20.0 * (h2 - h1)
+
+
 def _tent_program(a, z, frozen):
     """The G-vars h^1 = A^T y1, h^2 = A^T y2 (transposed uses), g^3 = A x^3 (forward use reading h^1, h^2 and the
     amplified difference), h^4 = A^T (relu(g^3) h^2) (transposed use reading a nice vector); frozen: m = m*, tent 0."""
     y2 = _tent_input(z, 0.0 if frozen else abs(np.mean(z * z) - 1))
-
-    def mul(mat, v):
-        return (mat @ v.astype(a.dtype)).astype(np.float64)
-    h1, h2 = mul(a.T, z), mul(a.T, y2)
-    g3 = mul(a, np.tanh(h1) * h1 + h2 + 20.0 * (h2 - h1))
-    return [h1, h2, g3, mul(a.T, np.maximum(g3, 0.0) * h2)]
+    h1, h2 = _mul(a.T, z), _mul(a.T, y2)
+    g3 = _mul(a, _tent_x3(h1, h2))
+    return [h1, h2, g3, _mul(a.T, np.maximum(g3, 0.0) * h2)]
 
 
 def test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_stay_bounded():
@@ -416,3 +422,53 @@ def test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_sta
         assert np.all(err <= 5 * math.sqrt(168 / (n * seeds))), (n, stats[n][:, :2].mean(axis=0))
         se = np.sqrt((stats[n].var(axis=0, ddof=1) + frozen_stats[n].var(axis=0, ddof=1)) / seeds)
         assert np.all(np.abs(stats[n].mean(axis=0) - frozen_stats[n].mean(axis=0)) <= 5 * se)
+
+
+def _tent_zdot(a, z):
+    """The Z-dot term `zdot` (Lean: tensor_engine/claims/no_rank.py `ZdotMom`, Proofs/Programs/NoRank/Zdot.lean) of the
+    spiky direction t = 1 (transposed use of y2) read by the later opposite use k = 2 (forward, input x3), exactly as
+    defined: <a_1, x3>_n q_1 with q_1 the <.,.>_n-unit Gram-Schmidt direction of y2 and a_1 the executed answer
+    `ansStep` = projOut_opp(A^T q_1). Returns (q_1, <a_1, x3>_n, the term's fourth moment, max |h2 - sum L_1s a_s|)."""
+    tr = (True, True, False, True)                                  # the program's uses: h1, h2 transposed, g3 forward
+    assert [s for s in range(1) if tr[s] != tr[1]] == []             # no earlier forward direction to project out of a_1
+    delta, q = _tent_residual(z)
+    y2 = _tent_input(z, delta)
+    a1 = _mul(a.T, q)                                                # A^T q_1 = W^T q_1 / sqrt(n)
+    q0 = z / math.sqrt(np.mean(z * z))
+    l10 = np.mean(y2 * q0)
+    l11 = math.sqrt(np.mean((y2 - l10 * q0) ** 2))
+    h1, h2 = _mul(a.T, z), _mul(a.T, y2)
+    # the revealed column h^2 = A^T y2 = L_10 a_0 + L_11 a_1 (a_0 = A^T q_0, no opposite earlier direction): a_1 is the answer
+    drift = np.max(np.abs(h2 - l10 * _mul(a.T, q0) - l11 * a1))
+    coef = np.mean(a1 * _tent_x3(h1, h2))
+    return q, coef, np.mean((coef * q) ** 4), drift
+
+
+def test_spiky_direction_zdot_term_has_bounded_fourth_moment():
+    """ZdotMom is weaker than the direction bounds. In the spike program the Z-dot term of the spiky direction t = 1 (q_1
+    above), read by the later opposite use k = 2, is <a_1, x3>_n q_1 (`_tent_zdot`). Observed (seed means over 60 / 40 /
+    30 draws at n = 500 / 2000 / 4000, deterministic seeds): its fourth moment (1/n) sum_i (<a_1, x3>_n q_1,i)^4 is
+    0.28 / 0.014 / 0.00086 (standard errors 0.21 / 0.008 / 0.0002: a heavy-tailed mean), i.e. it falls by orders of
+    magnitude, while the direction's own fourth moment (median of mean q^4) rises 59 / 91 / 105. The coefficient
+    <a_1, x3>_n is O(n^(-1/2)) (a_1 = A^T q_1 is iid N(0, 1) independent of the coordinates x3 reads, up to the term
+    21 L_11 <a_1, a_1> of the amplified difference, L_11 ~ n^(-3/4) the pivot), which beats the n^(1/2) growth of
+    mean q^4: coef^4 q^4 ~ n^(-3/2) to n^(-5/2). The Cauchy-Schwarz bound |<a_1, x3>_n| <= sqrt(ms(a_1) ms(x3)) = O(1)
+    behind the direction bounds would allow growth. Asserted: no growth (each width's mean is below the previous
+    width's plus 5 combined standard errors; the limit is 0, so no 5 sigma statement about a nonzero limit is made),
+    the direction's median fourth moment grows, and the answer identity h^2 = L_10 a_0 + L_11 a_1 holds to float32
+    matvec error (< 1e-4, measured about 5e-6), so a_1 is the executed answer."""
+    means, errs, q4_medians = {}, {}, {}
+    for n, seeds in ((500, 60), (2000, 40), (4000, 30)):
+        zdot4, q4 = [], []
+        for seed in range(seeds):
+            rng = np.random.default_rng((n, seed))
+            a = rng.standard_normal((n, n), dtype=np.float32) / np.float32(math.sqrt(n))
+            q, _, term4, drift = _tent_zdot(a, rng.standard_normal(n))
+            assert drift < 1e-4, (n, seed, drift)
+            zdot4.append(term4)
+            q4.append(np.mean(q ** 4))
+        means[n], errs[n], q4_medians[n] = np.mean(zdot4), np.std(zdot4, ddof=1) / math.sqrt(seeds), np.median(q4)
+    widths = sorted(means)
+    assert q4_medians[widths[-1]] > q4_medians[widths[0]], q4_medians              # the regime: the direction is spiky
+    for small, big in zip(widths, widths[1:]):
+        assert means[big] <= means[small] + 5 * math.hypot(errs[small], errs[big]), (means, errs)

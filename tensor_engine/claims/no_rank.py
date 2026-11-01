@@ -303,9 +303,9 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "(no Ż terms). (d) For jointly pseudo-Lipschitz φ, ψ, ZdotMom at horizon K gives every degree and "
                "every moment: it passes to every earlier stage (answer columns and inputs are stage-invariant), so "
                "the stage-k input mean squares are bounded by `netsor_moment_master_moments` and (a) applies "
-               "inductively. The direction bounds of (b) hold under `RankStableOpp` (they are what "
-               "`netsor_moment_master_rank_opp` proves along the way), so ZdotMom does too; it is weaker than the direction bounds, which fail on normalised "
-               "vanishing residuals (spiky q_t with a vanishing coefficient). Open: ZdotMom for a zero-limit-pivot "
+               "inductively. (e) `RankStableOpp` gives ZdotMom (through the direction bounds of (b)). Where those "
+               "bounds fail (a spiky normalised vanishing residual q_t), ZdotMom is observed numerically "
+               "(`tests/test_claims_no_rank.py`), not proved. Open: ZdotMom for a zero-limit-pivot "
                "use with a nonzero empirical pivot that a later opposite use reads."),
     terms=(),
     lean_identity="""
@@ -332,7 +332,10 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
     ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
-      (Programs.GenX.momStar mat tr σ φ ψ K b))
+      (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
+  (∀ (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+    Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → Programs.NoRank.RankStableOpp mat tr σ φ ψ K →
+    Programs.NoRank.ZdotMom mat tr (Programs.GenX.xM σ φ ψ) K)
 """,
 )
 
