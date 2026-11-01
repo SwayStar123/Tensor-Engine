@@ -1742,22 +1742,30 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                                            fixed, grown, frozenset(), pinned_factors=pinned_factors,
                                                            hold_inits=hold_inits)):
                 streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
-            certificates, requests = _solve_certificates.get(), _branch_requests.get()
-            start, asked = (0, 0) if certificates is None else (len(certificates), len(requests))
-            derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits)
-            made = ()           # the solves it made (a reused solve's once) and its searches over case splits
-            if couplings and certificates is not None:
-                made = (tuple({id(c): c for c in certificates[start:]}.values())
-                        + tuple(_certify_branches(*r) for r in {id(r): r for r in requests[asked:]}.values()))
-            try:
-                _verify_sampled_rules(derivation, made)
-                derivation = _at_returned_rules(graph, derivation)
-                _verify_gradients(derivation, made)
-            except CertificateValidationError as error:
-                if hold_inits or not _crossed_fans(graph):
-                    raise
-                raise _UnverifiedInits(str(error)) from error
+            # the coupled rules may move a stream's start: its trained reads are re-read from them until they settle
+            for _ in range(MAX_FIXED_POINT_ITERATIONS):
+                certificates, requests = _solve_certificates.get(), _branch_requests.get()
+                start, asked = (0, 0) if certificates is None else (len(certificates), len(requests))
+                derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                                    couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits)
+                made = ()           # the solves it made (a reused solve's once) and its searches over case splits
+                if couplings and certificates is not None:
+                    made = (tuple({id(c): c for c in certificates[start:]}.values())
+                            + tuple(_certify_branches(*r) for r in {id(r): r for r in requests[asked:]}.values()))
+                try:
+                    _verify_sampled_rules(derivation, made)
+                    derivation = _at_returned_rules(graph, derivation)
+                    _verify_gradients(derivation, made)
+                except CertificateValidationError as error:
+                    if hold_inits or not _crossed_fans(graph):
+                        raise
+                    raise _UnverifiedInits(str(error)) from error
+                reads = _trained_stream_reads(graph, derivation)
+                if all(known.get(owner) == value for owner, value in reads.items()):
+                    break
+                known = {**known, **reads}
+            else:
+                raise DerivationError(f"trained stream reads did not settle under the coupled rules: {reads}")
             if couplings and certificates is not None:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
@@ -2114,8 +2122,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     if not couplings:
         return derivation
     evaluators = _gradient_evaluators.get()
-    for certificate in _solve_certificates.get() or ():
-        if id(certificate) in evaluators or not certificate.point:
+    names = [str(v) for v in variables]
+    for certificate in _solve_certificates.get() or ():   # this LP's: another solve's may have other variables
+        if id(certificate) in evaluators or not certificate.point or list(certificate.names) != names:
             continue
         solution = {variable: certificate.point[i] for i, variable in enumerate(variables)}
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()},
@@ -2123,7 +2132,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         _record_gradient_samples(certificate, *_gradient_sampler(
             graph, variables, evaluate_at, certificate.weights, solution, evaluated))
     for request in _branch_requests.get() or ():
-        if len(request) != 7 or request[6] is None:
+        if len(request) != 7 or request[6] is None or list(request[1]) != list(variables):
             continue
         weights = ({request[3]: Fraction(1)} if isinstance(request[3], str) else request[3])
         solution = request[6]
