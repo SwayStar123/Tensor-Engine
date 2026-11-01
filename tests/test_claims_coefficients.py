@@ -108,6 +108,15 @@ def _random_expr(rng: random.Random, names, depth: int):
     return (kind, a)
 
 
+def test_cdf_series_cache_equals_a_fresh_computation_and_is_keyed_on_q_and_n():
+    q, n = Q(3, 7), 12
+    fresh = sum((Q(-1, 2) ** k / math.factorial(k) * q ** (2 * k + 1) / (2 * k + 1) for k in range(n)), Q(0))
+    assert act_lower.cdf_series(q, n) == act_lower.cdf_series(q, n) == fresh
+    assert act_lower.cdf_series(Q(3, 7), n + 1) != fresh
+    assert act_lower.cdf_series(Q(4, 7), n) != fresh
+    assert act_lower.cdf_series(Q(3, 7), n) == act_lower.cdf_series(Q(6, 14), n)
+
+
 def test_interval_arithmetic_encloses_the_value_on_random_expressions():
     """Soundness of the mirror (Lean proves it for `evalI`): at random points of the box, the float value lies in the
     interval (up to float rounding)."""
