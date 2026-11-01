@@ -1056,8 +1056,7 @@ def test_module_conformance_holds_each_route_selection_fixed_through_the_measure
 def test_granularity_conformance():
     """Fine-grained experts (N and k grow, each expert's hidden width shrinks): forward scales, gradients, parameter
     gradients and the changes conform with Adam, except the routed output's change (pre-asymptotic,
-    `route.MOE_EXPECTED`). Derived under the default (training) gradient reading, where the weights' term is aligned
-    whole; the init reading's split gives the same 0 along granularity alone.
+    `route.MOE_EXPECTED`; the init reading's split gives the same 0 along granularity alone).
 
     Under the whole-change-built reading the changes did not: it started the
     experts' hidden activations at granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term
@@ -1145,7 +1144,7 @@ def test_member_private_input_is_structural():
                          ids=["private", "shared-half", "shared-eighth"])
 def test_granularity_conformance_member_input(private, experts):
     """The members' sign fluctuations add as sqrt(k) on a member-private input, so the routed change is g^-1/2
-    (measured -0.51 ± 0.013, 24 offsets x 6 seeds, spread of the offsets' slopes). On a shared input they correlate
+    (measured -0.51 ± 0.016, 24 offsets x 6 seeds, spread of the offsets' slopes). On a shared input they correlate
     through the positions the members share: (2/pi) arcsin((k-1)/(N-1)) per pair, fixed along granularity, so the
     engine's aligned g^0 is the exponent and `_shared_input_moment` the finite-k approach. Since the lr makes
     lr^2 n constant, the slope is the engine's 0 plus half the moment's log slope: -0.091 at k / N = 1/2 (measured

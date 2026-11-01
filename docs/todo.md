@@ -715,28 +715,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
          only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
          invariance so onset predicts the first block's zeros;
-       - `Route.delta` reads the members' own (local) changes as √k only for sign updates: a flat (Muon) update has no
-         coherent / fluctuation split, so Muon's routed change stays aligned (scores frozen: -0.54 for 0). Its total
-         action on a training input is exact (FLAT_UPDATE_ACTION: ‖U Vᵀ x_p‖ = ‖x_p‖); the part along g_p measures
-         ‖x_p‖² Θ(min(1, min(m, n) / P)) (Gaussian Monte Carlo). First missing piece: E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩,
-         by Stein on g_p the polar factor's derivative (Daleckii–Krein: 1/(s_i + s_j) between singular pairs), a
-         spectral integral under the singular-value law of a product of two Gaussian matrices, not yet derived.
-         Inherited (prop) changes stay aligned at the route (their part built through a member's transpose needs a
-         prop split, a depth change). SGD's and Muon's weights' change along width × granularity (-0.28 / -0.05 for
-         -1/2) rises toward the rules from below through stated finite-size factors (`selected-mean centering`,
-         Muon's `row-space share`) and conforms past them; open: Muon's factor 0.1-0.16 above at 8-16 positions
-         (`MOE_EXPECTED`, findings 2026-10-31);
-       - a shared input's fluctuations are read aligned. Derived (findings 2026-10-31): pair correlation
-         (2/π) arcsin((k-1)/(N-1)), exponent max(top/2, top + (top - over)/2). That is exact while k / N or k is fixed,
-         and an over-estimate on joint experts × granularity rays. Reading it needs the route to see the own
-         fluctuation apart from the coherent parts in "shared" (a channel-model change). Only test graphs route a
-         shared-input matrix use;
-       - `member_private` is conservative: a shared parameter or an input without the group (a bias, a gain) makes the
-         input shared; the fluctuations' mean beyond the Stein term on a nonzero-mean input (silu) is not counted, as
-         for a dense use;
+       - routed changes (findings 2026-10-31): a flat (Muon) update has no coherent / fluctuation split, so `Route.delta`
+         reads its members' changes aligned (scores frozen: -0.54 for 0). The part along g_p of its action on a training
+         input needs E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩, a spectral integral (Stein on g_p, Daleckii–Krein) not yet derived.
+         Inherited (prop) changes stay aligned at the route (a prop split is a depth change). Muon's weights' factor
+         sits 0.1-0.16 above at 8-16 positions (`MOE_EXPECTED`);
+       - a shared input's fluctuations are read aligned: exact while k / N or k is fixed, an over-estimate on joint
+         experts × granularity rays. Reading them needs the route to see the own fluctuation apart from the coherent
+         parts in "shared" (a channel-model change); only test graphs route a shared-input matrix use;
+       - `member_private` is conservative (a shared parameter, or an input without the group, makes it shared); the
+         fluctuations' mean beyond the Stein term on a nonzero-mean input (silu) is not counted, as for a dense use;
        - the joint (multi-axis) rules of `moe_block(normalize=False)` are sampled-on-budget: W_down's lr changed on
-         width × granularity rays (findings 2026-10-31) with no CPU-sized check of the joint rule (conformance measures
-         one named axis; a single-ray derivation holds its own inits and is a different problem);
+         width × granularity rays with no CPU-sized check (conformance measures one named axis);
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
          (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
        - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);

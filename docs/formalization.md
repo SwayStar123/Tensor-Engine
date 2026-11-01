@@ -429,16 +429,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   and a branch on the grown-map channel is generated as its alternative (`rulelang.lean.LEAN_CHANNELS`): the rule
   theorems are about the model's channels only. The 4-channel model is todo P0.8.4 (A).
 - [ ] **Routed linear uses' change channels.** A matrix use under a route (`support_over` set) splits its change into
-  shared (coherent) and local (own) parts (`primitives.linear.SPLIT_DELTA`), and `Route`'s member sum adds the members'
-  own changes to the local one. Open because the real channel model has no coherent / own split: `linearChange`'s
-  shared channel holds the whole step action ΔW x and its local channel W0 on the shared change, while the routed rule
-  moves the own action (member-private input) and the CLT propagation to local, and emits the local call's coherent
-  terms to shared, so the per-channel `hid` of `delta_linear_sound` / `deltaChannels_linear_sound` has no real
-  quantity to discharge it (a Plain-free copy would only transcribe the rule). It needs a layer with ΔW = ΔWc + ΔWo,
-  a coherent / own action claim per part and the built / CLT split of the propagation of the shared change. Covered:
-  a routed pretrained weight's grown part, whose all-channel terms equal the plain use's up to `prune`, whether the
-  own parts are emitted or kept in shared (`grownDelta_linear`). Excluded by `Plain`
-  (`op.supportOver = none`): `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound`,
+  coherent ("shared") and own ("local") parts (`primitives.linear.SPLIT_DELTA`), and `Route` sums the members' own
+  changes in "local". Open: the real channel model has no coherent / own split (`linearChange`'s shared channel holds
+  the whole ΔW x, its local channel W0 on the shared change), so the per-channel `hid` of `delta_linear_sound` /
+  `deltaChannels_linear_sound` has no real quantity to discharge it. It needs a layer with ΔW = ΔWc + ΔWo, a
+  coherent / own action claim per part and the built / CLT split of the shared change's propagation. Covered: a routed
+  pretrained weight's grown part (`grownDelta_linear`: all-channel terms equal the plain use's up to `prune`). Excluded
+  by `Plain` (`op.supportOver = none`): `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound`,
   `delta_linear_shared_aligned_sound`, `deltaChannels_linear_sound(_none)`, `deltaHyp_linear_sound`, `DeltaHyp.linear`,
   `deltaHyp_linear_of_actions`, `nodeHyp_linearInit`, `nodeHyp_linear_real`, `nodeHyp_linear_trained`,
   `nodeHyp_linear_split`. Grouped ops have no grown theorem (`withEmits_delta_ke`).
