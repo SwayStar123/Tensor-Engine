@@ -4,7 +4,6 @@
    three channels' delta terms; `change_graph_sound_of_claims` instantiates the change graph theorem for whole
    graphs. The norm's delta reads its input's EXACT forward scale (a lower bound), which upper-bound propagation does
    not supply: it has no constructor here. -/
-import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.ChannelGraph
 import TensorEngine.Proofs.RuleCheck.Delta
 import TensorEngine.Proofs.RuleCheck.Delta2

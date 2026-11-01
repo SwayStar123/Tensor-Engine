@@ -3,7 +3,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.PL
 import TensorEngine.Proofs.Blocks.RectZdot.Defs
-import TensorEngine.Proofs.RuleCheck.Concrete
 import TensorEngine.Proofs.RuleCheck.SweepConv
 import TensorEngine.Proofs.TrainedRules.SplitBasic
 import TensorEngine.Proofs.TrainedRules.WitnessHist4

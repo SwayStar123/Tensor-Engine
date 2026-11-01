@@ -7,7 +7,6 @@
    attained from the linear init identity and the sum's non-cancellation. -/
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
-import TensorEngine.Proofs.RuleCheck.ConcreteAttnRule
 import TensorEngine.Proofs.RuleCheck.ConcreteModel
 import TensorEngine.Proofs.RuleCheck.Lower
 
