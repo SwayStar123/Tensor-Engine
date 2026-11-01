@@ -34,11 +34,15 @@ open Lean Meta
 
 namespace DeclDeps
 
-/-- The module of a project declaration (TensorEngine.*, PrimCheck*, RuleCheckExe), or none. -/
+/-- Whether a module is the project's (TensorEngine.*, PrimCheck*, RuleCheckExe). -/
+def isProjectModule (mod : Name) : Bool :=
+  (`TensorEngine).isPrefixOf mod || (`PrimCheck).isPrefixOf mod || mod == `RuleCheckExe
+
+/-- The module of a project declaration, or none. -/
 def projectModule (env : Environment) (n : Name) : Option Name := do
   let idx ← env.getModuleIdxFor? n
   let mod := env.header.moduleNames[idx.toNat]!
-  if (`TensorEngine).isPrefixOf mod || (`PrimCheck).isPrefixOf mod || mod == `RuleCheckExe then some mod else none
+  if isProjectModule mod then some mod else none
 
 /-- The project declarations the roots use, transitively (the roots included). -/
 def depClosure (env : Environment) (roots : Array Name) : NameSet := Id.run do
@@ -111,7 +115,14 @@ def dumpDeps : MetaM Unit := do
   let rootsFile := (← IO.getEnv "TE_ROOTS").getD "roots.txt"
   let outFile := (← IO.getEnv "TE_OUT").getD "deps.txt"
   let lines := ((← IO.FS.readFile rootsFile).splitOn "\n").map String.trim |>.filter (· ≠ "") |>.toArray
-  let project := env.constants.map₁.toList.filterMap fun (n, _) => (projectModule env n).map (n, ·)
+  let project := Id.run do
+    let mut acc : Array (Name × Name) := #[]
+    for h : i in [0:env.header.moduleNames.size] do
+      let mod := env.header.moduleNames[i]
+      if isProjectModule mod then
+        for n in env.header.moduleData[i]!.constNames do
+          acc := acc.push (n, mod)
+    return acc
   let mut byModule : Std.HashMap Name (Array Name) := {}
   for (n, mod) in project do
     byModule := byModule.insert mod ((byModule.getD mod #[]).push n)
