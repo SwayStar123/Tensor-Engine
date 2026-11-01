@@ -4,6 +4,14 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **Pathwise precision effects (2026-10-30, cloud task 17).** Exact arithmetic is stated where results rest on it:
+  `EXACT_CANCELLATION` (invariance zeros under updates not linear in the gradient) and `EXACT_COPIES` (computed copies);
+  the zero-init deadlock is exact in floats unless eps vanishes. `seeded`: bilinear pairs read from the graph, escape
+  after ln(c/s)/λ steps (measured within about one step) with a scale-free coupling and path reduction seeds, a `lint`
+  finding; validated on the shipped path. The `seeded` lint has no real-model trigger yet: it fires on no zoo model.
+  `compounding`: stored-add rounding (bit-exact against torch CPU kernels): Adam-v freeze / ratchet / flush, structured
+  update bias, accumulation stall, per-group onsets. Preregistered width test with a saturation addendum; a derived
+  seed-power analysis in `experiments/release/PROTOCOL.md`.
 - **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
   (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals
   and the moving frame on an abstract block model. Trained decoupling refuted; the α = ½ drift is a finite-depth

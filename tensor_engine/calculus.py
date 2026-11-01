@@ -101,6 +101,14 @@ class Optimizer:
     def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
         return self.transform_for(param, geometry).output_homogeneity
 
+    def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
+        """Whether a gradient residue ~u moves the weight by O(u lr) (`Transform.linear`): through a raw sphere or
+        Stiefel retraction linearly to first order, through a spectral ball's projection 1-Lipschitz (not linear: the
+        ball's boundary is active from init; `seeded.coupling` rejects manifolds itself). A normalised step rescales it
+        to lr * radius, whatever the gradient's size."""
+        manifold = self.manifold_for(param, geometry)
+        return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
+
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self.transform_for(param, geometry).damping_homogeneity
 
@@ -299,6 +307,7 @@ class Transform:
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
+    linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
     # Exponents (first moment, root second moment) of the transform output scale.
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
@@ -585,6 +594,7 @@ class Identity(Transform):
     """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
     executable = True
     entrywise = True
+    linear = True               # heavy ball: a fixed linear filter of the gradients
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
     plain_step = True
     step_form = StepForm.SGD
@@ -1620,6 +1630,11 @@ class Grafted(Transform):
     @property
     def output_homogeneity(self):
         return self.norm.output_homogeneity
+
+    @property
+    def linear(self):
+        # ||Q1(G)|| Q2(G) / ||Q2(G)|| is Q1(G) only when the two are one linear transform
+        return self.norm.linear and self.direction == self.norm
 
     @property
     def name(self):

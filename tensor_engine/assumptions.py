@@ -226,6 +226,87 @@ ADAM_EPS_ABOVE_NOISE = Stated(
     "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
 )
 
+# Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
+# deadlock, claim `zero_gradient_fixed_point`) needs none of the kind below, only the finiteness condition stated here.
+ZERO_PRODUCTS = Stated(
+    "exact zero products",
+    "A gradient that is identically zero because a zero-initialised parameter multiplies it (`onset`: the exact "
+    "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
+    "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
+    "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
+    "the saddle.")
+
+EXACT_CANCELLATION = Stated(
+    "exact cancellation",
+    "A gradient the loss's invariance makes identically zero (`onset.cancelled`: a softmax's key shift, a normaliser's "
+    "scale, a weighted read or fixed-sum mixing of identical copies) cancels only in exact arithmetic: executed in "
+    "floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, Muon; Adam "
+    "with eps below the residue) makes it a full-size step. The parameter then moves although onset reports it never "
+    "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps). Stated "
+    "only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold step is "
+    "not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr.")
+
+EXACT_COPIES = Stated(
+    "bitwise copies",
+    "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "
+    "they stay bitwise identical only if every copy is computed by the same operations in the same order: "
+    "nondeterministic reduction order (GPU atomics), stochastic rounding, or a kernel whose summation order depends "
+    "on the copy's position makes them differ by ~u, a seed that an unstable symmetric state amplifies. Determinism "
+    "is not permutation-equivariance, and is kernel-dependent: measured on MKL AVX512 CPU kernels, identical rows "
+    "and columns stayed identical at every probed shape while a weight gradient over identical neurons broke at "
+    "tile remainders; under MKL AVX2 / SSE4_2 some forward products broke too.")
+
+# Seeded escape (`seeded`): the rounding seed and the saddle it grows from.
+ROUNDING_POSITION = Stated(
+    "uniform rounding position",
+    "Each rounded result sits uniformly within its rounding interval, its significand is log-uniform (Benford), and "
+    "the errors of different operations are independent (for two summation orders an upper estimate).")
+
+PAIR_SADDLE = Stated(
+    "pair saddle",
+    "Both factors are linear in their parameter, the right one also in its path input, and the path between them is "
+    "frozen (`seeded.pair_path` checks this from the graph); the state is a fixed point of the symmetric dynamics whose unstable mode is the "
+    "copies' zero-sum difference, contracted by the right factor, so the mode Hessian is [[H_LL, C^T], [C, 0]] "
+    "(`seeded.blocks`) with one scalar diagonal in the step: both factors share beta1 and the decoupled decay lr wd "
+    "(heavy ball, `seeded.momentum_log_growth`); the base point escapes (x0 > (1 - beta0) lr0 wd0, a base-constant "
+    "condition the theory leaves open, and which the curvature's sign moves); the top singular pair of the cross "
+    "block is aligned (LLN) and spread evenly over both factors' entries; the second derivatives are task "
+    "statistics, fixed in batch and duration.")
+
+PATH_CURVATURE = Stated(
+    "path curvature",
+    "An op between the pair's factors that is not linear in its path input moves its Jacobian, per step, by at most "
+    "that input's relative change (a second derivative O(1) at the input's trained scale; at an activation kink, a "
+    "bounded input density there, whose population term is of that order, while a finite batch off its kinks has "
+    "none); its sign and size are task statistics, so lambda's exponent is determined only where this block is at "
+    "most the cross block.")
+
+# Compounding rounding bias of stored low-precision states (`compounding`).
+GAUSSIAN_GRADIENT_ENTRIES = Stated(
+    "Gaussian gradient entries",
+    "Each gradient entry is a centred Gaussian of the stated variance, independent across steps (`ratchet_drift`, "
+    "`flushed_fraction`).")
+
+MEAN_FIELD_RATCHET = Stated(
+    "mean-field ratchet",
+    "One entry's v follows its expected one-step rise from a grid point (`ratchet_path`); the spread of v across "
+    "entries of one variance and its off-grid mean are not modelled.")
+
+GAUSSIAN_WEIGHTS = Stated(
+    "Gaussian weight entries at init scale",
+    "Weight entries are centred Gaussians at the rule's init RMS: the updates have not moved them off it "
+    "(`update_bias`, the update condition of `exponents`).")
+
+STRUCTURED_STEP = Stated(
+    "structured step",
+    "An entry's step keeps its value (and sign) across steps, as a sign-like or normalised step of a steady gradient "
+    "does; noise in it dithers the rounding (`rounded_mean`).")
+
+MEAN_FIELD_SUM = Stated(
+    "mean-field sum",
+    "A stored sum follows its expected realised increment at the spacing of its mean (`accumulation_path`); its "
+    "spread across entries of one increment law is not modelled.")
+
 BUILT_DERIVATIVE_ORDER = Stated(
     "built gradients are first order",
     "Built gradient terms are first order in the perturbation: the expansion point has a nonvanishing first "

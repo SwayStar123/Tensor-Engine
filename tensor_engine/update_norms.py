@@ -102,6 +102,10 @@ class UnitRMS(Wrapper):
         return None if self.by == "actual" else self.inner.stationary_response_degree
 
     @property
+    def linear(self):
+        return self.by == "shape" and self.inner.linear      # a constant rescaling of a linear step
+
+    @property
     def normalises_after_filter(self):
         return self.by == "actual" or self.inner.normalises_after_filter
 

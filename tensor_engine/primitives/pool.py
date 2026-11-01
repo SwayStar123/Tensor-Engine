@@ -138,6 +138,9 @@ class Pool(Primitive):
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
 
+    def linear_inputs(self, op):
+        return (0,)  # softmax(logits)-weighted sums of the values
+
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 

@@ -91,6 +91,9 @@ class Mix(Primitive):
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
+    def linear_inputs(self, op):
+        return (0, 1)  # sum_i w_i x_i: bilinear in the weights and values
+
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
             scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, keys: Mono | None = None) -> Tensor:

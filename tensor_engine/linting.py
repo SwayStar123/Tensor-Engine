@@ -3,19 +3,20 @@
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.desiderata_conflicts`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
-coefficients the theory leaves undetermined (`parameterize`).
+degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), symmetric
+factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`), and coefficients the theory
+leaves undetermined (`parameterize`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from .assumptions import Assumptions
+from .assumptions import EXACT_CANCELLATION, Assumptions
 from .calculus import ADAM
 from .exponents import ray_label
 from .sde import Undetermined
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "seeded", "undetermined")      # by severity
 
 
 @dataclass(frozen=True)
@@ -48,8 +49,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     elif derivation.graph is not graph:
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
-    found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_undetermined(rules)]
+    found = [*_unused(model), *_dead(graph, sizes, seq, derivation, rules), *_conflicts(derivation),
+             *_vanishing(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules),
+             *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -67,7 +69,7 @@ def _unused(model) -> list[Finding]:
                     "remove it, or use it in forward") for name in getattr(model, "unused", ())]
 
 
-def _dead(graph, sizes, seq: int | None) -> list[Finding]:
+def _dead(graph, sizes, seq: int | None, derivation, rules) -> list[Finding]:
     from .liveness import Unexecuted, executed, liveness, ranges
     model, inputs = executed(graph, sizes, seq=seq)
     try:
@@ -94,8 +96,17 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
         cuts = sorted(reasons[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
+        residue = ("a ~u lr step under this optimizer" if EXACT_CANCELLATION not in derivation.param_stated.get(name, ())
+                   else "a full-size step (`exact cancellation`, stated here: the update is not linear in the gradient)"
+                   if rules[name].eps is None else
+                   "a step ~lr residue / eps (`exact cancellation`, stated here: the update is not linear in the "
+                   "gradient), a full-size one only where eps is below the residue (~u times the terms)")
+        scaling = "; ".join(dict.fromkeys(
+            f"zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, "
+            f"which the update turns into {residue}" if cut.cancels else
+            "an exact zero gradient by structure at the executed sizes" for cut in cuts))
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
-                             "an exact zero gradient by structure at the executed sizes", fix))
+                             scaling, fix))
     return found
 
 
@@ -139,6 +150,36 @@ def _lazy(graph, derivation) -> list[Finding]:
                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
                     "so the desiderata can raise their change, or accept the lazy regime")
             for change, tensors in by_change.items()]
+
+
+def _seeded(derivation, optimizer, rules) -> list[Finding]:
+    from .seeded import escape_scaling, symmetric_pairs
+    found = []
+    for left, right, axis in symmetric_pairs(derivation):
+        # the base weight decay is the user's constant: where only the decay leaves lambda undetermined, say both
+        try:
+            when = _escape(escape_scaling(derivation, optimizer, left, right, rules, decayed=False))
+            try:
+                when = _escape(escape_scaling(derivation, optimizer, left, right, rules))
+            except ValueError as error:
+                when = f"at base weight decay 0 {when}; under a nonzero one undetermined ({error})"
+        except ValueError as error:
+            when = f"escape time undetermined ({error})"
+        found.append(Finding("seeded", (left, right), f"a symmetric pair saddle along the copies {axis!r}: "
+                             "exact arithmetic, or one permutation-equivariant summation order, never leaves it; "
+                             "reordered reductions (atomics) and stochastic rounding seed its escape where it is "
+                             "unstable (`seeded`, `assumptions.EXACT_COPIES`)", when,
+                             f"break the copies' symmetry at init (distinct slices of {right} along {axis!r}), or "
+                             "accept a rounding-timed escape"))
+    return found
+
+
+def _escape(scaling) -> str:
+    decay = "" if scaling.decay is None else f", decay lr wd ~ {scaling.decay}"
+    curvature = "" if scaling.curvature is None else f", path curvature ~ {scaling.curvature}"
+    return (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling x ~ "
+            f"{scaling.coupling}{curvature}, 1 - beta1 ~ {scaling.momentum}{decay}), seed s ~ u {scaling.seed} (u the "
+            f"unit roundoff); assumes {', '.join(item.name for item in scaling.stated)}")
 
 
 def _undetermined(rules) -> list[Finding]:

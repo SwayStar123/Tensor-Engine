@@ -9,6 +9,11 @@ moves: an exact saddle (zero_gradient_fixed_point), reported as `DegenerateInit`
 a rate. "Generically" means: a sum of structurally nonzero terms is taken to be nonzero (no exact cancellation at the
 actual constants; analyticity makes cancellation non-generic).
 
+Floats: a zero that is a product with an exact zero (a zero init's, the deadlock) is exact in IEEE arithmetic too, under
+any rounding or summation order while every value is finite and no eps vanishes in the state dtype (0/0 = NaN,
+`compounding.vanishes`); a zero by cancellation (`cancelled`) and identical copies (`copies.computed`) hold only in exact
+arithmetic (`copies.exact_copies`, `assumptions.EXACT_CANCELLATION`).
+
 Activations: phi(0) == 0 and phi'(0) == 0 are declared per activation (`activations.Activation`), checked against
 the executed functions. A function the frontend traces as a composition is analysed as that composition (cos as an
 offset by pi/2 then sin, `activations.SHIFTED`).
@@ -21,7 +26,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
-from .assumptions import GradientScale, Propagation, Stated
+from .assumptions import ZERO_PRODUCTS, GradientScale, Propagation, Stated
 from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
@@ -135,7 +140,8 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
 
 
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
-    """Parameters the loss is invariant to, whatever their values, so their gradient is identically zero. A reverse
+    """Parameters the loss is invariant to, whatever their values, so their gradient is identically zero (in exact
+    arithmetic: a cancellation, `assumptions.EXACT_CANCELLATION`). A reverse
     sweep of the ops' invariances (`Primitive.invariance`): a tensor is invariant to the transformations every consumer
     is invariant to for its slot (the intersection; none for the loss's inputs), and a parameter is invariant (`ANY`) if
     every use of it is. ``copies``: the dims along which each tensor's slices are identical (`_copies`), which some
@@ -182,8 +188,14 @@ def first_block_null(graph: Graph) -> frozenset[str]:
     gates through an exact-column-sum mixing of identical streams), are not seen by the loss (`invariant_params` at the
     first block's copies). Exact up to the norm's eps while the copies persist, which the first block's do (its input is the
     embedding's copies, whatever the parameters); later blocks read streams the first write made distinct, so they are
-    not in this set."""
-    return invariant_params(graph, _copies(graph)) - invariant_params(graph)
+    not in this set. A cancellation (`cancelled`): in floats a rounding residue."""
+    return cancelled(graph) - invariant_params(graph)
+
+
+def cancelled(graph: Graph) -> frozenset[str]:
+    """Parameters whose gradient is zero by a cancellation, not a product with an exact zero: the loss's invariance,
+    at the first block's copies included (`invariant_params`, `first_block_null`)."""
+    return invariant_params(graph, _copies(graph))
 
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
@@ -239,7 +251,8 @@ class Onset:
         if self.never:
             raise DegenerateInit(
                 f"zero-initialised parameters {sorted(self.zero)} make the gradient of {self.never} identically "
-                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases). "
+                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases), exactly "
+                f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
                 "No rate is derived for them; change the init.")
         return self
 

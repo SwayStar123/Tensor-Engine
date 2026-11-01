@@ -1,0 +1,262 @@
+"""What floating point does to the engine's exact-arithmetic results (`onset.cancelled`, `copies.exact_copies`), on the
+executed path.
+
+(a) A zero that is a product with an exact zero (the zero-init deadlock) is exact in IEEE arithmetic under every
+rounding, summation order and stochastic rounding, while no eps vanishes in the state dtype (0/0 = NaN): no
+assumption. (b) A zero by cancellation (`onset.cancelled`) is a rounding residue ~u, which a non-gradient-linear update
+makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies stay bitwise identical under copy-alike
+arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kernels) a tile remainder breaks them at ~u
+(`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
+"""
+import pytest
+import torch
+
+from experiments.compounding_bias import grid
+from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios, kernel_case, key_bias_step,
+                                          shuffled_matmul, stochastic_round)
+from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
+from tensor_engine.compounding import vanishes
+from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
+from tensor_engine.calculus import ManifoldStep, Sphere
+from tensor_engine.model_zoo.models import gpt, mlp
+from tensor_engine.onset import DegenerateInit, cancelled, onset
+from tensor_engine.parameterize import parameterize
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_precond import KINDS
+
+EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
+DIVIDES = ("adam", "muon", "muon_rms", "balanced")     # a direction that divides by (a quantity that is 0) + eps
+SEEDS = (0, 1, 2)
+
+
+# ----- (a) products with an exact zero ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_products_with_an_exact_zero_are_exact_under_every_rounding(seed):
+    g = torch.Generator().manual_seed(seed)
+    x = torch.randn(17, 129, generator=g) * 1e30
+    zero = torch.zeros(129, 33)
+    for dtype in (torch.float32, torch.bfloat16):
+        assert ((x.to(dtype) @ zero.to(dtype)) == 0).all()
+        assert (shuffled_matmul(x.to(dtype), zero.to(dtype), g) == 0).all()
+    assert (stochastic_round(x, 8, g) @ stochastic_round(zero, 8, g) == 0).all()
+    assert (stochastic_round(-zero, 8, g) == 0).all()
+    assert torch.isnan(torch.tensor(float("inf")) * 0)        # the one way out: a non-finite value
+
+
+@pytest.mark.parametrize("kind, mode", [(kind, mode) for kind in KINDS for mode in ("fp32", "bf16", "sr")
+                                        if not (mode == "bf16" and kind in EIGH)])
+def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
+    """`zero_gradient_fixed_point` executed in low precision: y = W2 relu(W1 x), W1 = W2 = 0, weight decay on, the
+    shipped `EngineOptimizer`; native fp32 / bf16, or fp32 with gradients and weights stochastically rounded to bf16
+    (the eigendecomposing kinds run only the emulated bf16)."""
+    dtype = torch.bfloat16 if mode == "bf16" else torch.float32
+    g = torch.Generator().manual_seed(7)
+    W1 = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
+    W2 = torch.zeros(3, 6, dtype=dtype, requires_grad=True)
+    optimizer = EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01}
+                                 for W in (W1, W2)], eps=1e-30)
+    for _ in range(4):
+        x = torch.randn(8, 5, generator=g).to(dtype)
+        y = torch_ops.linear(torch.relu(torch_ops.linear(x, W1, 1, 1, factor=0.5)), W2, 1, 1, factor=2.0)
+        ((y - 1) ** 2).sum().backward()
+        if mode == "sr":
+            for W in (W1, W2):
+                W.grad = stochastic_round(W.grad, 8, g)
+        optimizer.step()
+        optimizer.zero_grad()
+        if mode == "sr":
+            with torch.no_grad():
+                for W in (W1, W2):
+                    W.copy_(stochastic_round(W, 8, g))
+        assert (W1 == 0).all() and (W2 == 0).all()
+
+
+@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH])
+def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
+    """The deadlock's exact zero needs eps > 0 in the state's dtype (`compounding.vanishes`): fp16 states with
+    eps = 1e-8 <= tiny / 2 give 0/0 = NaN for every direction that divides by the running scale, not a silent escape;
+    in fp32 the same eps survives and the zero stays."""
+    assert vanishes(1e-8, grid(torch.float16).tiny) and not vanishes(1e-8, grid(torch.float32).tiny)
+    for dtype in (torch.float16, torch.float32):
+        W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
+        W.grad = torch.zeros_like(W)
+        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01}],
+                        eps=1e-8).step()
+        assert torch.isnan(W).any().item() == (dtype == torch.float16 and kind in DIVIDES), (kind, dtype)
+        assert dtype == torch.float16 and kind in DIVIDES or (W == 0).all()
+
+
+def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made():
+    """Parameters whose first gradient is an exact zero product (the steps before a zero-init's dependents move) state
+    `ZERO_PRODUCTS`, and the exact saddle's `DegenerateInit` carries the condition: no mlp, attention or live-readout
+    parameter does. The zero-init parameter itself moves at step 1 and claims nothing."""
+    readout = Graph()
+    hidden = readout.act(readout.linear(readout.input("x", readout.dim("in")), readout.dim("hidden", width=1), "first"),
+                         "relu")
+    readout.loss(readout.linear(hidden, readout.dim("out"), "last", zero_init=True))
+    assert onset(readout).update == {"first": 2, "last": 1}
+    d = derive_for(readout, ADAM)
+    assert ZERO_PRODUCTS in d.stated
+    assert ZERO_PRODUCTS in d.param_stated["first"] and ZERO_PRODUCTS not in d.param_stated["last"]
+    for graph in (mlp(), _attention(rotated=False), _attention(rotated=True)):
+        d = derive_for(graph, ADAM)
+        assert ZERO_PRODUCTS not in d.stated and not any(ZERO_PRODUCTS in s for s in d.param_stated.values())
+    saddle = Graph()
+    hidden = saddle.act(saddle.linear(saddle.input("x", saddle.dim("in")), saddle.dim("hidden", width=1), "W1",
+                                      zero_init=True), "relu")
+    saddle.loss(saddle.linear(hidden, saddle.dim("out"), "W2", zero_init=True))
+    with pytest.raises(DegenerateInit, match=r"only while values are finite and eps does not vanish in the state dtype "
+                                             r"\(exact zero products\)"):
+        derive_for(saddle, ADAM)
+
+
+# ----- (b) cancellations --------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_cancelled_gradient_is_a_rounding_residue_that_adam_makes_a_full_step(seed):
+    """The key bias of gpt (softmax shift invariance): onset says it never moves, but its executed gradient is a rounding
+    residue (relative to a live bias's, ~u in fp32 and in fp64: it scales with the format), and Adam with eps below the
+    residue, or Lion, moves it by a step the size of the live bias's; eps above the residue keeps it still."""
+    assert {"b_k0", "b_k1"} <= cancelled(gpt(2)) and onset(gpt(2)).update["b_k0"] is None
+    grad32, step32 = key_bias_step(torch.float32, seed, 1e-30, ADAM)
+    grad64, _ = key_bias_step(torch.float64, seed, 1e-30, ADAM)
+    assert 0 < grad32 < 2 ** 8 * U[torch.float32] and 0 < grad64 < 2 ** 8 * U[torch.float64]
+    assert step32 > 0.5
+    assert key_bias_step(torch.float32, seed, 1e-30, LION)[1] == pytest.approx(1, rel=1e-3)
+    assert key_bias_step(torch.float32, seed, 1e-3, ADAM)[1] < 1e-3
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_first_block_nulls_are_rounding_residues_too(seed):
+    """mHC's first-block gates (`first_block_null`, a cancellation at identical copies): executed in fp32 their
+    gradients are nonzero residues, at most ~u of a live gate's; in fp64 they shrink by orders of magnitude, down to the
+    part the norm's eps leaves (the invariance is exact only up to it)."""
+    fp32, fp64 = (first_block_ratios(dtype, seed) for dtype in (torch.float32, torch.float64))
+    assert all(0 < r < 2 ** 8 * U[torch.float32] for r in fp32.values())
+    assert all(fp64[name] < 2 ** -10 * fp32[name] for name in fp32)
+
+
+# ----- (c) copies ---------------------------------------------------------------------------------------------------
+
+def test_computed_copies_stay_bitwise_identical_at_the_tested_shapes():
+    """mHC's stream copies and their norm (`copies.computed`), executed on CPU in fp32 and bf16 and after Adam steps at
+    these shapes: every copy along the stream axis is bitwise the first (not a guarantee at every shape, see the next
+    test)."""
+    graph, d = derived("mhc", ADAM)
+    for dtype in (torch.float32, torch.bfloat16):
+        torch.manual_seed(0)
+        model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
+                                                                  {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
+        optimizer = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM))
+        for _ in range(3):
+            (logits,), recorded = model(None, record=True, inputs={"tokens": torch.eye(8, dtype=dtype)})
+            for name in ("stream", "xh"):
+                (value,) = recorded[name]
+                axis = value.dim() - len(graph.tensors[name].dims) + [x.name for x in graph.tensors[name].dims].index("n")
+                assert torch.equal(value, value.narrow(axis, 0, 1).expand_as(value)), (dtype, name)
+            torch.nn.functional.cross_entropy(logits.float(), torch.arange(8)).backward()
+            optimizer.step()
+            optimizer.zero_grad()
+
+
+def test_kernels_that_break_copies_differ_within_the_summation_bound():
+    """Determinism is not permutation-equivariance (`EXACT_COPIES`), and whether a CPU kernel keeps identical rows,
+    columns or neurons bitwise identical depends on its instruction set (MKL AVX512: only the weight gradient breaks, at
+    tile remainders; AVX2 / SSE4_2: some forward products too), so no break is asserted. Wherever the probe's shapes
+    do break on this platform, the copies differ by at most 2 (reduction length) u sum|terms|: each is within the
+    summation bound of the exact value; skipped where none does."""
+    broken = 0
+    for mode in ("rows", "cols", "grad"):
+        for m, k, n in SIZES:
+            differs, rel, length = kernel_case(torch.float32, m, k, n, mode)
+            assert not differs or 0 < rel <= 2 * length, (mode, m, k, n, rel)
+            broken += differs
+    if not broken:
+        pytest.skip("no probed kernel breaks the copies on this platform, so there is no spread to bound")
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_shuffled_reduction_and_stochastic_rounding_break_copies_at_unit_roundoff(seed):
+    """Copies x_i = x through one linear map: the engine's executed linear keeps them bitwise identical (the null);
+    a per-copy random summation order breaks them within the summation bound 2 k u sum |x w|, and stochastic rounding
+    to bf16 within one bf16 spacing (2 u |y|), most entries."""
+    g = torch.Generator().manual_seed(seed)
+    m, k, n = 64, 256, 48
+    x = torch.randn(1, k, generator=g).expand(m, k)
+    w = torch.randn(n, k, generator=g)
+    y = torch_ops.linear(x, w, 1, 1)
+    assert torch.equal(y, y[:1].expand_as(y))
+    shuffled = shuffled_matmul(x, w.T, g)
+    spread = (shuffled - shuffled[:1]).abs()
+    bound = 2 * k * U[torch.float32] * (x[:1].abs() @ w.T.abs())
+    assert (spread > 0).float().mean() > 0.5 and (spread <= bound).all()
+    rounded = stochastic_round(y, 8, g)
+    spread = (rounded - rounded[:1]).abs()
+    assert (spread > 0).float().mean() > 0.3 and (spread <= 2 * U[torch.bfloat16] * y.abs()).all()
+
+
+# ----- the stated assumptions ---------------------------------------------------------------------------------------
+
+def _attention(rotated: bool) -> Graph:
+    """One attention layer with a key bias, optionally rotated (rope) after it, which removes the shift invariance."""
+    g = Graph()
+    vocab, d, heads, hd = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q = g.linear(h, (heads, hd), "W_q")
+    k = g.bias(g.linear(h, (heads, hd), "W_k"), "b_k")
+    k = g.rope(k, "rope", over=k.dims[-1]) if rotated else k
+    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",)), "probs"),
+                 g.linear(h, (heads, hd), "W_v"), "att")
+    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "unembed"))
+    return g
+
+
+def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():
+    """Cancellation: the graph and the cancelled parameters' rules state it; copies computed from copies: the graph.
+    A rotated key bias, an MLP and a zero-init deadlock-free readout (class (a): no assumption) state neither."""
+    d = derive_for(_attention(rotated=False), ADAM)
+    assert EXACT_CANCELLATION in d.stated and EXACT_COPIES not in d.stated
+    assert EXACT_CANCELLATION in d.param_stated["b_k"] and EXACT_CANCELLATION not in d.param_stated["W_k"]
+    d = derive_for(conformance_graph(eps=0.0), ADAM)
+    assert EXACT_CANCELLATION in d.stated and EXACT_COPIES in d.stated
+    assert all(EXACT_CANCELLATION in d.param_stated[p] for p in ("W_pre", "S_pre", "W_res", "S_res"))
+    assert all(EXACT_CANCELLATION not in d.param_stated[p] for p in ("W_post", "W_up", "head"))
+    zero_readout = Graph()
+    hidden = zero_readout.act(zero_readout.linear(zero_readout.input("x", zero_readout.dim("in")),
+                                                  zero_readout.dim("hidden", width=1), "first"), "relu")
+    zero_readout.loss(zero_readout.linear(hidden, zero_readout.dim("out"), "last", zero_init=True))
+    assert onset(zero_readout).update["first"] == 2
+    for graph in (_attention(rotated=True), mlp(), zero_readout):
+        d = derive_for(graph, ADAM)
+        assert EXACT_CANCELLATION not in d.stated and EXACT_COPIES not in d.stated
+        assert not any(EXACT_CANCELLATION in stated for stated in d.param_stated.values())
+
+
+def test_a_gradient_linear_update_does_not_state_the_cancellation():
+    """A residue ~u moves a parameter by ~u lr under SGD (`Transform.linear`), a full step under Adam."""
+    d = derive_for(_attention(rotated=False), SGD)
+    assert EXACT_CANCELLATION not in d.stated
+    assert not any(EXACT_CANCELLATION in stated for stated in d.param_stated.values())
+    # on a normalised sphere the step is lr * radius whatever the residue's size: stated again
+    for step, stated in ((ManifoldStep.NORMALIZED, True), (ManifoldStep.RAW, False)):
+        d = derive_for(conformance_graph(eps=0.0), Sphere(SGD, step=step))
+        assert all((EXACT_CANCELLATION in d.param_stated[p]) == stated for p in ("W_pre", "W_res"))
+
+
+def _dead_scaling(optimizer):
+    (dead,) = [f for f in lint(_attention(rotated=False), optimizer, sizes={"d_model": 16}) if f.kind == "dead"]
+    assert dead.params == ("b_k",) and dead.scaling.startswith("zero in exact arithmetic only (a cancellation)")
+    return dead.scaling
+
+
+def test_lint_states_the_residues_step_by_the_update_it_goes_through():
+    """Gradient-linear: ~u lr. Undamped scale-invariant (Lion): a full-size step. Adam, whose eps tracks the gradient:
+    ~lr residue / eps, full-size only where eps is below the residue (~u times the terms), so not claimed outright."""
+    assert "~u lr" in _dead_scaling(SGD) and "full-size" not in _dead_scaling(SGD)
+    assert "a full-size step (`exact cancellation`" in _dead_scaling(LION)
+    adam = _dead_scaling(ADAM)
+    assert "~lr residue / eps" in adam and "a full-size one only where eps is below the residue (~u times the terms)" in adam
+    assert "a full-size step" not in adam and "~u lr" not in adam
