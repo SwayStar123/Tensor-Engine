@@ -1,6 +1,6 @@
 # Done
 - **Task 54 round 4: symmetric block-depth-two separation (2026-11-01).** The α=½ true first-order term
-  `halfSecondLinear` is ≥2⁻¹⁴c₀²η₀ with probability →1 on the matched n=L⁴ family, so the α=½ relative gap →0;
+  `|halfSecondLinear|` is ≥2⁻¹⁴c₀²η₀ with probability →1 on the matched n=L⁴ family, so the α=½ relative gap →0;
   `secondSGD_depth_scale_separation` now compares relative gaps on both sides.
 - **Task 45: the joint width–depth ray (2026-10-31; findings too).** New area `DepthRay`: the engine's SGD depth
   exponents; α = 1 T-step SGD (ρ form, decay) and AdamW upper bounds on executed stacks, uniform in n and L (exponents

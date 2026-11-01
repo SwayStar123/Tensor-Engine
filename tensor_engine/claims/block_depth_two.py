@@ -192,9 +192,10 @@ BLOCK_DEPTH_TWO_SEPARATION = Claim(
     statement=("On one matched Gaussian family (width L^4, linear loss, unit input and readout, c0 = 2^-36, "
                "c0 eta0 = 1), two executed SGD steps with recomputed gradients, both gaps relative to the true "
                "first-order term (the derivative of the two-step output along the executed second step): with "
-               "probability tending to one the alpha=1/2 term is at least 2^-14 c0^2 eta0 and its relative gap "
-               "tends to zero in probability; the alpha=1 term is at least 3/2^43 and its relative gap lies in "
-               "[1/13107200, 2^24/3]. Both sides hold at this one explicit point."),
+               "probability tending to one the alpha=1/2 term has absolute value at least 2^-14 c0^2 eta0 and its "
+               "relative gap tends to zero in probability; the alpha=1 term has absolute value at least "
+               "(3/2^7) c0^2 eta0 and its relative gap lies in [1/13107200, 2^24/3]. Both sides hold at this one "
+               "explicit point; no finite-depth rate is claimed."),
     terms=(),
     lean_identity="""
 (∀ ε : ℝ, 0 < ε →

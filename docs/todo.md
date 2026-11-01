@@ -379,7 +379,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Task 54, two-matrix identity blocks: T=1 first-block laziness is Gaussian decorrelation for every
         α∈[½,1] under the bounded-χ/ray hypotheses, not an α-choice theorem; χ≠0 is required with probability →1.
         T=2 separation is proved for matched Gaussian n=L⁴ data and fixed conservative base constants:
-        gap/true-linear-term →0 at α=½ (|lin_½| ≥ 2⁻¹⁴c₀²η₀ w.h.p.) and =Θ(1) at α=1, both at one explicit point;
+        gap/true-linear-term →0 at α=½ (|lin_½| ≥ 2⁻¹⁴c₀²η₀ w.h.p.) and =Θ(1) at α=1, both at one explicit point, no finite-depth rate;
         the α=½ absolute gap →0 for all constants; the learned mean is negative Θ(1) at the tuned constants.
         Open: α=1 at base constants c₀, η₀ = Θ(1) (needs probabilistic signal propagation), tanh blocks.
         A first-block relative witness replaces the misleading absolute-threshold claim. First remaining gaps:

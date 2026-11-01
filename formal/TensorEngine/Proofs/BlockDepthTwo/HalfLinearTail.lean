@@ -2,6 +2,7 @@
 import TensorEngine.Proofs.BlockDepthTwo.BackCorr
 import TensorEngine.Proofs.BlockDepthTwo.HalfMoment
 import TensorEngine.Proofs.BlockDepthTwo.Moment
+import TensorEngine.Proofs.DepthRay.OneStepJoint
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -24,12 +25,14 @@ def backCorrTrunc (R c : ℝ) (u : Vec n) (W : Idx (2 * L) n → ℝ) (l : ℕ) 
   ∑ k ∈ Finset.Ico (l + 1) L, |corr (gaussA W k) (gaussB W k) (gramVec R u W l)
     (downstream c L (gaussA W) (gaussB W) u k)|
 
+/-- Coordinates of the Gram direction are measurable in the weights. -/
 lemma measurable_gramVec (R : ℝ) (u : Vec n) (l : ℕ) (i : Fin n) :
     Measurable fun W : Idx (2 * L) n → ℝ => gramVec R u W l i := by
   unfold gramVec mv trans
   exact Finset.measurable_sum _ fun a _ => (measurable_truncB R l i a).mul
     (Finset.measurable_sum _ fun b _ => (measurable_truncB R l b a).mul measurable_const)
 
+/-- The Gram direction of block l does not read the weights of any other block k. -/
 lemma gramVec_det (R : ℝ) (u : Vec n) {l k : ℕ} (hlk : l ≠ k) (i : Fin n) :
     DepthRay.Det {p : Idx (2 * L) n | (p.1 : ℕ) ≠ 2 * k ∧ (p.1 : ℕ) ≠ 2 * k + 1}
       (fun W => gramVec R u W l i) := by
@@ -37,6 +40,7 @@ lemma gramVec_det (R : ℝ) (u : Vec n) {l k : ℕ} (hlk : l ≠ k) (i : Fin n) 
   have := (trunc_pair_congr R k l hlk (fun p h1 h2 => h p ⟨h1, h2⟩)).2
   simp only [gramVec, this]
 
+/-- The Gram direction has energy at most R⁴ ms u. -/
 lemma ms_gramVec_le (R : ℝ) (hR : 0 ≤ R) (u : Vec n) (W : Idx (2 * L) n → ℝ) (l : ℕ) :
     ms (gramVec R u W l) ≤ R ^ 4 * ms u := by
   have h := nrm_branch_le hR (Stab.opNormLe_transpose (truncB_bound R W l)) (truncB_bound R W l) u
@@ -60,7 +64,10 @@ lemma corr_term_abs_le (hn : 0 < n) {c c0 X : ℝ} (hc : c ^ 2 * L ≤ c0 ^ 2)
   let a : Fin (2 * L) := ⟨2 * k, by omega⟩
   let b : Fin (2 * L) := ⟨2 * k + 1, by omega⟩
   let d := fun W : Idx (2 * L) n → ℝ => downstream c L (gaussA W) (gaussB W) u k
-  have hab : a ≠ b := by intro he; have := congrArg Fin.val he; simp [a, b] at this
+  have hab : a ≠ b := by
+    intro he
+    have := congrArg Fin.val he
+    simp [a, b] at this
   have hconv : ∀ {W W' : Idx (2 * L) n → ℝ},
       (∀ p ∈ {p : Idx (2 * L) n | p.1 ≠ a ∧ p.1 ≠ b}, W p = W' p) →
       ∀ p : Idx (2 * L) n, (p.1 : ℕ) ≠ 2 * k ∧ (p.1 : ℕ) ≠ 2 * k + 1 → W p = W' p :=
@@ -91,19 +98,23 @@ lemma corr_term_abs_le (hn : 0 < n) {c c0 X : ℝ} (hc : c ^ 2 * L ≤ c0 ^ 2)
     mom_integrable (mom_ms _ hmd)
   have hE : ∫ W, ms (d W) ∂matsLaw (2 * L) n = (1 + c ^ 2) ^ (L - (k + 1)) * ms u :=
     gauss_backward_ms hn c u _ (Nat.sub_le _ _)
-  have hu : 0 ≤ ms u := by unfold ms; positivity
+  have hms : ∀ x : Vec n, 0 ≤ ms x := fun x => by
+    unfold ms
+    positivity
+  have hu : 0 ≤ ms u := hms u
   calc (∫ W, ms (x W) * ms (d W) ∂matsLaw (2 * L) n)
       ≤ ∫ W, X * ms (d W) ∂matsLaw (2 * L) n := by
         refine integral_mono_of_nonneg (ae_of_all _ fun W => ?_) (hdI.const_mul _)
           (ae_of_all _ fun W => ?_)
-        · exact mul_nonneg (by unfold ms; positivity) (by unfold ms; positivity)
-        · exact mul_le_mul_of_nonneg_right (hx W) (by unfold ms; positivity)
+        · exact mul_nonneg (hms _) (hms _)
+        · exact mul_le_mul_of_nonneg_right (hx W) (hms _)
     _ = X * ((1 + c ^ 2) ^ (L - (k + 1)) * ms u) := by rw [integral_const_mul, hE]
     _ ≤ X * (Real.exp (c0 ^ 2) * ms u) :=
         mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right
           (energy_growth_bounds hc (Nat.sub_le _ _)).2 hu)
-          ((show 0 ≤ ms (x 0) by unfold ms; positivity).trans (hx 0))
+          ((hms (x 0)).trans (hx 0))
 
+/-- One backward contraction against a truncated Gram direction: L¹ bound R² √(ms u² e^{c₀²}/n). -/
 lemma backCorr_term_abs_le (hn : 0 < n) {c c0 R : ℝ} (hc : c ^ 2 * L ≤ c0 ^ 2) (hR : 0 ≤ R)
     (u : Vec n) {l k : ℕ} (hlk : l < k) (hk : k < L) :
     MemLp (fun W : Idx (2 * L) n → ℝ => corr (gaussA W k) (gaussB W k) (gramVec R u W l)
@@ -119,6 +130,7 @@ lemma backCorr_term_abs_le (hn : 0 < n) {c c0 R : ℝ} (hc : c ^ 2 * L ≤ c0 ^ 
       = (R ^ 2) ^ 2 * (ms u * ms u * Real.exp (c0 ^ 2) / n) by ring,
     Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq (sq_nonneg R)]
 
+/-- On the operator-norm event the backward contraction sum equals its truncated version. -/
 lemma backCorrSum_eq_trunc {R : ℝ} {W : Idx (2 * L) n → ℝ}
     (hW : ∀ k, Stab.OpNormLe (fun i j => DepthRay.wOf W k i j / Real.sqrt n) R) (c : ℝ)
     (u : Vec n) (l : ℕ) : backCorrSum c u W l = backCorrTrunc R c u W l := by
@@ -127,6 +139,7 @@ lemma backCorrSum_eq_trunc {R : ℝ} {W : Idx (2 * L) n → ℝ}
     simp [truncB, gaussB, DepthRay.tW, DepthRay.tblk_apply, hW (2 * l + 1)]
   simp only [backCorrSum, backCorrTrunc, gramVec, hB]
 
+/-- The truncated backward contraction sum is integrable with mean at most L R² √(ms u² e^{c₀²}/n). -/
 lemma backCorrTrunc_integral_le (hn : 0 < n) {c c0 R : ℝ} (hc : c ^ 2 * L ≤ c0 ^ 2) (hR : 0 ≤ R)
     (u : Vec n) {l : ℕ} :
     Integrable (backCorrTrunc R c u (L := L) · l) (matsLaw (2 * L) n) ∧
@@ -148,18 +161,8 @@ lemma backCorrTrunc_integral_le (hn : 0 < n) {c c0 R : ℝ} (hc : c ^ 2 * L ≤ 
         exact mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.sub_le L (l + 1))
           (by positivity)
 
-/-- Markov's inequality for a nonnegative integrable field under the Gaussian law. -/
-lemma markov_of_integral_le {M : ℕ} {F : (Idx M n → ℝ) → ℝ} (hF0 : ∀ W, 0 ≤ F W)
-    (hFI : Integrable F (matsLaw M n)) {B ε : ℝ} (hB : ∫ W, F W ∂matsLaw M n ≤ B)
-    (hε : 0 < ε) : matsLaw M n {W | ε ≤ F W} ≤ ENNReal.ofReal (B / ε) := by
-  have hmk := mul_meas_ge_le_integral_of_nonneg (μ := matsLaw M n) (f := F)
-    (Filter.Eventually.of_forall hF0) hFI ε
-  rw [← ofReal_measureReal]
-  refine ENNReal.ofReal_le_ofReal ?_
-  rw [le_div_iff₀ hε, mul_comm]
-  exact hmk.trans hB
-
-/-- Markov and a union bound over blocks: the backward contraction sum is O(L²|c|/√n) in probability. -/
+/-- Markov and a union bound over blocks: the backward contraction sum is small in probability, with an explicit
+    bound in L, |c|, R², the energy factor and 1/√n. -/
 theorem backCorrSum_probability_le (hn : 0 < n) {c c0 R ε : ℝ}
     (hc : c ^ 2 * L ≤ c0 ^ 2) (hR : 0 ≤ R) (hε : 0 < ε) (u : Vec n) :
     matsLaw (2 * L) n {W | (∀ k, Stab.OpNormLe (fun i j => DepthRay.wOf W k i j / Real.sqrt n) R) ∧
@@ -172,8 +175,8 @@ theorem backCorrSum_probability_le (hn : 0 < n) {c c0 R ε : ℝ}
       ≤ ENNReal.ofReal (L * (R ^ 2 * s) * |c| / ε) := by
     intro l _
     have hI := backCorrTrunc_integral_le hn hc hR u (l := l)
-    refine markov_of_integral_le (fun W => mul_nonneg (abs_nonneg c)
-      (sum_nonneg fun _ _ => abs_nonneg _)) (hI.1.const_mul _) ?_ hε
+    refine DepthRay.markov_le (fun W => mul_nonneg (abs_nonneg c)
+      (sum_nonneg fun _ _ => abs_nonneg _)) (hI.1.const_mul _) hε ?_
     rw [integral_const_mul, mul_comm]
     exact mul_le_mul_of_nonneg_right hI.2 (abs_nonneg c)
   calc _ ≤ matsLaw (2 * L) n (⋃ l ∈ range L, {W | ε ≤ |c| * backCorrTrunc R c u W l}) := by
@@ -191,6 +194,7 @@ theorem backCorrSum_probability_le (hn : 0 < n) {c c0 R ε : ℝ}
         congr 1
         ring
 
+/-- The input-direction backward contraction sum is integrable with mean at most L √(ms u² e^{c₀²}/n). -/
 lemma uBackCorrSum_integral_le (hn : 0 < n) {c c0 : ℝ} (hc : c ^ 2 * L ≤ c0 ^ 2) (u : Vec n) :
     Integrable (uBackCorrSum c u (L := L)) (matsLaw (2 * L) n) ∧
     ∫ W, uBackCorrSum c u W ∂matsLaw (2 * L) n
@@ -219,21 +223,26 @@ theorem uBackCorrSum_probability_le (hn : 0 < n) {c c0 ε : ℝ} (hc : c ^ 2 * L
     matsLaw (2 * L) n {W | ε ≤ |c| * uBackCorrSum c u W}
       ≤ ENNReal.ofReal (L * |c| * Real.sqrt (ms u * ms u * Real.exp (c0 ^ 2) / n) / ε) := by
   have hI := uBackCorrSum_integral_le hn hc u
-  refine markov_of_integral_le (B := L * |c| * Real.sqrt (ms u * ms u * Real.exp (c0 ^ 2) / n))
+  refine DepthRay.markov_le (a := L * |c| * Real.sqrt (ms u * ms u * Real.exp (c0 ^ 2) / n))
     (fun W => mul_nonneg (abs_nonneg c) (sum_nonneg fun _ _ => abs_nonneg _))
-    (hI.1.const_mul _) ?_ hε
+    (hI.1.const_mul _) hε ?_
   rw [integral_const_mul, mul_comm]
   exact (mul_le_mul_of_nonneg_right hI.2 (abs_nonneg c)).trans_eq (by ring)
 
+/-- √(L⁴) = L². -/
 lemma sqrt_quartic (L : ℕ) : Real.sqrt ((L ^ 4 : ℕ) : ℝ) = (L : ℝ) ^ 2 := by
-  rw [show (((L ^ 4 : ℕ)) : ℝ) = ((L : ℝ) ^ 2) ^ 2 by push_cast; ring]
+  rw [show (((L ^ 4 : ℕ)) : ℝ) = ((L : ℝ) ^ 2) ^ 2 by
+      push_cast
+      ring]
   exact Real.sqrt_sq (sq_nonneg _)
 
+/-- The ray c = c₀/√L meets the energy budget c² L ≤ c₀². -/
 lemma ray_budget (hL : 0 < L) (c0 : ℝ) : (c0 / Real.sqrt L) ^ 2 * L ≤ c0 ^ 2 := by
   have hLr : (0 : ℝ) < L := Nat.cast_pos.2 hL
   rw [div_pow, Real.sq_sqrt hLr.le]
   exact le_of_eq (by field_simp)
 
+/-- A probability bounded eventually by K/√L tends to zero. -/
 lemma tendsto_zero_of_sqrt_bound {f : ℕ → ENNReal} (K : ℝ)
     (h : ∀ᶠ L : ℕ in atTop, f L ≤ ENNReal.ofReal (K / Real.sqrt L)) :
     Tendsto f atTop (𝓝 0) := by
@@ -242,6 +251,15 @@ lemma tendsto_zero_of_sqrt_bound {f : ℕ → ENNReal} (K : ℝ)
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds ?_
     (Eventually.of_forall fun _ => zero_le) h
   simpa only [ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal hK
+
+/-- The 1/L slack of a rate tail is absorbed: K/√L · (1/L) ≤ K/√L. -/
+lemma rate_slack (hL : 0 < L) {K : ℝ} (hK : 0 ≤ K) : K / Real.sqrt L * (1 / L) ≤ K / Real.sqrt L := by
+  have hLr : (0 : ℝ) < L := Nat.cast_pos.2 hL
+  calc K / Real.sqrt L * (1 / L) ≤ K / Real.sqrt L * 1 :=
+        mul_le_mul_of_nonneg_left (by
+          rw [div_le_one hLr]
+          exact_mod_cast hL) (by positivity)
+    _ = _ := mul_one _
 
 /-- On n = L⁴ with c = c₀/√L the truncated backward contraction sum vanishes in probability. -/
 theorem backCorrSum_quartic_ray_tendsto {c0 R : ℝ} (hc0 : 0 < c0) (hR : 0 ≤ R) (ε : ℝ)
@@ -276,15 +294,10 @@ theorem rawCorrSum_quartic_ray_tendsto {c0 : ℝ} (hc0 : 0 < c0) (ε : ℝ) (hε
   rw [← e] at hm
   refine hm.trans (ENNReal.ofReal_le_ofReal ?_)
   rw [hu L hL, one_mul, one_mul, Real.sqrt_mul (Nat.cast_nonneg _), sqrt_quartic]
-  have hK : 0 ≤ c0 * Real.sqrt (Real.exp (c0 ^ 2)) / ε := by positivity
   calc c0 * L * Real.sqrt (Real.exp (c0 ^ 2)) / ε / ((L : ℝ) ^ 2 * Real.sqrt L)
       = c0 * Real.sqrt (Real.exp (c0 ^ 2)) / ε / Real.sqrt L * (1 / L) := by
         field_simp
-    _ ≤ c0 * Real.sqrt (Real.exp (c0 ^ 2)) / ε / Real.sqrt L * 1 :=
-        mul_le_mul_of_nonneg_left (by
-          rw [div_le_one hLr]
-          exact_mod_cast hL) (by positivity)
-    _ = _ := mul_one _
+    _ ≤ _ := rate_slack hL (by positivity)
 
 /-- On n = L⁴ with c = c₀/√L the backward contraction sum against the input vanishes in probability. -/
 theorem uBackCorrSum_quartic_ray_tendsto {c0 : ℝ} (hc0 : 0 < c0) (ε : ℝ) (hε : 0 < ε)
@@ -300,9 +313,7 @@ theorem uBackCorrSum_quartic_ray_tendsto {c0 : ℝ} (hc0 : 0 < c0) (ε : ℝ) (h
   refine h.trans (ENNReal.ofReal_le_ofReal ?_)
   rw [hu L hL, one_mul, one_mul, Real.sqrt_div' _ (Nat.cast_nonneg _), sqrt_quartic]
   calc _ = c0 * Real.sqrt (Real.exp (c0 ^ 2)) / ε / Real.sqrt L * (1 / L) := by field_simp
-    _ ≤ c0 * Real.sqrt (Real.exp (c0 ^ 2)) / ε / Real.sqrt L * 1 :=
-        mul_le_mul_of_nonneg_left (by rw [div_le_one hLr]; exact_mod_cast hL) (by positivity)
-    _ = _ := mul_one _
+    _ ≤ _ := rate_slack hL (by positivity)
 
 end TensorEngine.BlockDepthTwo
 

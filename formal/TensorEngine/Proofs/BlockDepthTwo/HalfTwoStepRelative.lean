@@ -13,7 +13,7 @@ namespace TensorEngine.BlockDepthTwo
 
 open Programs Programs.ResNet
 
-/-- On n = L⁴ the true first-order term of the alpha-half model stays above a fixed constant with probability tending to one. -/
+/-- On n = L⁴ the absolute true first-order term of the alpha-half model stays above a fixed constant with probability tending to one. -/
 theorem half_secondSGD_linear_quartic_ray :
     Tendsto (fun N => matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
       {W | |halfSecondLinear (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W|

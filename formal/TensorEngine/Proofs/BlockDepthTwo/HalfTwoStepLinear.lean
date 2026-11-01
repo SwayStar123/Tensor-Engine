@@ -13,7 +13,7 @@ noncomputable section
 namespace TensorEngine.BlockDepthTwo
 
 open Programs Programs.ResNet
-open DepthRay (E norm_adjoint_eq)
+open DepthRay (E norm_adjoint_eq nrm_le_add_sub)
 
 variable {n L : ℕ}
 
@@ -25,7 +25,8 @@ def halfSecondLinear (c0 η : ℝ) (ℓ : ℝ → ℝ) (u v : Vec n) (W : Idx (2
 def halfSecondRelativeGap (c0 η : ℝ) (ℓ : ℝ → ℝ) (u v : Vec n) (W : Idx (2 * L) n → ℝ) : ℝ :=
   halfSecondGap c0 η ℓ u v W / |halfSecondLinear c0 η ℓ u v W|
 
-/-- The denominator differentiates the executed two-step output along the actual second gradient. -/
+/-- The derivative of the executed two-step output along the actual second gradient: this is what makes
+    halfSecondLinear the true first-order term. -/
 theorem halfSecondLinear_hasDerivAt (c0 η : ℝ) (ℓ : ℝ → ℝ) (u v : Vec n)
     (W : Idx (2 * L) n → ℝ) (hℓ : Differentiable ℝ ℓ) :
     let c := c0 / Real.sqrt L
@@ -42,6 +43,7 @@ def halfDrift (c0 η R M : ℝ) : ℝ :=
   let J := halfUpdateSize c0 η 1 R M 1
   halfNextGain c0 η 1 R M 1 * M * (2 * c0 * R * J + c0 * J ^ 2)
 
+/-- The zero-step stack is the input at every block. -/
 lemma stack_zero (c : ℝ) (u : Vec n) : ∀ l, stack c (fun _ _ => 0) u l = u
   | 0 => rfl
   | l + 1 => by
@@ -86,13 +88,11 @@ lemma dot_downstream (c : ℝ) (A B : ℕ → Mat n) (v z : Vec n) :
       dot_downstream c A B v z m (l + 1) (by omega), sum_eq_sum_Ico_succ_bot (by omega : l + 1 < L)]
     ring
 
+/-- A constant factor passes through the absolute value of a sum. -/
 lemma abs_sum_mul_le {c : ℝ} (hc : 0 ≤ c) (s : Finset ℕ) (f : ℕ → ℝ) :
     |∑ k ∈ s, c * f k| ≤ c * ∑ k ∈ s, |f k| := by
   rw [← mul_sum, abs_mul, abs_of_nonneg hc]
   exact mul_le_mul_of_nonneg_left (abs_sum_le_sum_abs _ _) hc
-
-lemma nrm_le_add_sub (x y : Vec n) : nrm x ≤ nrm y + nrm (fun i => y i - x i) := by
-  simpa only [sub_sub_cancel] using nrm_sub_le y (fun i => y i - x i)
 
 /-- Small contraction sums keep every initial input and backward Gram signal away from zero. -/
 lemma half_initial_lower {c R M : ℝ} (hc : 0 ≤ c) (hR : 0 ≤ R)
@@ -108,7 +108,9 @@ lemma half_initial_lower {c R M : ℝ} (hc : 0 ≤ c) (hR : 0 ≤ R)
     ∀ l < L, 3 / 4 ≤ M * nrm (netX c A B u l) ∧
       3 / 8 ≤ R * nrm (mv (trans (B l)) (downstream c L A B u l)) := by
   intro l hl
-  have hms : Stab.ms u = 1 := by rw [← nrm_sq, hu]; norm_num
+  have hms : Stab.ms u = 1 := by
+    rw [← nrm_sq, hu]
+    norm_num
   have huu : dot u u = 1 := by rw [dot_self, hms]
   have hf := netOut_sub_dot (L := L) c A B u u
   have hfs := abs_sum_mul_le hc (range L) fun k => corr (A k) (B k) u (downstream c L A B u k)
@@ -154,8 +156,12 @@ lemma phi_interval_compare (F G : ℕ → E n →L[ℝ] E n) {P Q r : ℝ}
     ‖HDepth.phi F m j - HDepth.phi G m j‖ ≤ P * Q * (L * r) := by
   have h := norm_phi_compare (fun k => F (j + k)) (fun k => G (j + k)) (fun _ => r) (m - j)
     hP hQ (fun _ => hr)
-    (fun i hi => by rw [phi_shift F j _ _ hi]; exact hF _ (by omega) _ (by omega))
-    (fun k hk => by rw [phi_shift G j _ _ (Nat.zero_le k)]; exact hG _ (by omega) _ (by omega))
+    (fun i hi => by
+      rw [phi_shift F j _ _ hi]
+      exact hF _ (by omega) _ (by omega))
+    (fun k hk => by
+      rw [phi_shift G j _ _ (Nat.zero_le k)]
+      exact hG _ (by omega) _ (by omega))
     (fun k hk => hFG _ (by omega))
   rw [phi_shift F j _ _ (Nat.zero_le _), phi_shift G j _ _ (Nat.zero_le _), Nat.add_zero,
     Nat.add_sub_of_le hj] at h
@@ -164,7 +170,8 @@ lemma phi_interval_compare (F G : ℕ → E n →L[ℝ] E n) {P Q r : ℝ}
   gcongr
   exact_mod_cast (show m - j ≤ L by omega)
 
-/-- Initial interval control and small contraction sums give a depth-independent second-step slope. -/
+/-- With ℓ = id and v = u, initial interval control and small contraction sums give a depth-independent
+    second-step slope. -/
 theorem half_secondSGDLinear_lower {c0 η R M a b : ℝ}
     (hn : 0 < n) (hL : 0 < L) (hc0 : 0 < c0) (hη : 0 ≤ η) (hR : 0 < R) (hM : 0 < M)
     (ha : 0 ≤ a) (hb : 0 ≤ b) (A B : ℕ → Mat n) (u : Vec n) (hu : nrm u = 1)
@@ -197,9 +204,13 @@ theorem half_secondSGDLinear_lower {c0 η R M a b : ℝ}
   let F₁ := fun l => (1 : E n →L[ℝ] E n) + c • (matOp (B₁ l) * matOp (A₁ l))
   have hs : 0 < Real.sqrt (L : ℝ) := Real.sqrt_pos.mpr (Nat.cast_pos.mpr hL)
   have hc : 0 ≤ c := div_nonneg hc0.le hs.le
-  have hJ : 0 ≤ J := by unfold J halfUpdateSize; positivity
+  have hJ : 0 ≤ J := by
+    unfold J halfUpdateSize
+    positivity
   have hU : 0 ≤ U := div_nonneg hJ hs.le
-  have hM' : 0 ≤ M' := by unfold M' halfNextGain; positivity
+  have hM' : 0 ≤ M' := by
+    unfold M' halfNextGain
+    positivity
   have hu1 : nrm u ≤ 1 := hu.le
   have hderiv : ∀ f, |deriv (id : ℝ → ℝ) f| ≤ 1 := fun _ => by simp
   have hfirst := first_half_sgd_bounds (η := η) hn hL hc0.le hR.le hM.le zero_le_one zero_le_one
@@ -231,7 +242,9 @@ theorem half_secondSGDLinear_lower {c0 η R M a b : ℝ}
   have hxe : ∀ l ≤ L, nrm (fun i => x₁ l i - x l i) ≤ e := by
     intro l hl
     have h := nrm_op_apply_le hn (HDepth.phi F₁ l 0 - HDepth.phi F l 0) u (fun i => x₁ l i - x l i)
-      (by rw [sub_apply, ← netX_eq_phi, ← netX_eq_phi]; rfl)
+      (by
+        rw [sub_apply, ← netX_eq_phi, ← netX_eq_phi]
+        rfl)
     rw [hu, mul_one] at h
     exact h.trans (hcmp l hl 0 (Nat.zero_le _))
   have hde : ∀ l < L, nrm (fun i => d₁ l i - d l i) ≤ e := by
@@ -239,7 +252,9 @@ theorem half_secondSGDLinear_lower {c0 η R M a b : ℝ}
     have hk : L - (l + 1) ≤ L := Nat.sub_le _ _
     have h := nrm_op_apply_le hn (ContinuousLinearMap.adjoint (HDepth.phi F₁ L (L - (L - (l + 1)))) -
       ContinuousLinearMap.adjoint (HDepth.phi F L (L - (L - (l + 1))))) u (fun i => d₁ l i - d l i)
-      (by rw [sub_apply, ← netD_eq_phi c A₁ B₁ u _ hk, ← netD_eq_phi c A B u _ hk]; rfl)
+      (by
+        rw [sub_apply, ← netD_eq_phi c A₁ B₁ u _ hk, ← netD_eq_phi c A B u _ hk]
+        rfl)
     rw [hu, mul_one, ← map_sub, norm_adjoint_eq] at h
     exact h.trans (hcmp L le_rfl _ (Nat.sub_le _ _))
   have hsig := interval_signal_bounds hn hM.le A B u u hu1 hu1 hphi
@@ -308,6 +323,7 @@ theorem half_secondSGDLinear_lower {c0 η R M a b : ℝ}
       mul_le_mul_of_nonneg_left hsum (by positivity)
     _ = _ := by ring
 
+/-- The interval gain at the matched constants is at most 2.01. -/
 lemma matched_gain_le : intervalGain (1 / 68719476736) 8 (8 * (1 / 68719476736) * 8) ≤ 201 / 100 := by
   unfold intervalGain
   have h := Real.exp_bound_div_one_sub_of_interval
@@ -339,7 +355,9 @@ lemma half_matched_budget {M s : ℝ} (hM0 : 0 ≤ M) (hM : M ≤ 201 / 100) (hs
   have hy : M * δ ≤ 1 / 1000 := by nlinarith
   have hexp : Real.exp (M * δ) ≤ 1000 / 999 :=
     (Real.exp_bound_div_one_sub_of_interval (by positivity) (by linarith)).trans
-      (by rw [div_le_div_iff₀ (by linarith) (by norm_num)]; linarith)
+      (by
+        rw [div_le_div_iff₀ (by linarith) (by norm_num)]
+        linarith)
   have hE0 := (Real.exp_pos (M * δ)).le
   have hME : M * Real.exp (M * δ) ≤ 2013 / 1000 :=
     (mul_le_mul hM hexp hE0 (by norm_num)).trans (by norm_num)
@@ -357,7 +375,7 @@ lemma half_matched_budget {M s : ℝ} (hM0 : 0 ≤ M) (hM : M ≤ 201 / 100) (hs
   · nlinarith
   · nlinarith
 
-/-- At the matched constants and depth at least 2^24 the second-step slope is at least 2^-14 · η c0². -/
+/-- At the matched constants and depth at least 2^24 the second-step slope has absolute value at least 2^-14 · η c0². -/
 theorem half_secondSGDLinear_matched (hn : 0 < n) (hL : 16777216 ≤ L) (A B : ℕ → Mat n)
     (hA : ∀ l < L, Stab.OpNormLe (A l) 8) (hB : ∀ l < L, Stab.OpNormLe (B l) 8)
     (hphi : ∀ m ≤ L, ∀ j ≤ m, ‖HDepth.phi (fun l => 1 + (1 / 68719476736 / Real.sqrt L) •
@@ -388,7 +406,8 @@ theorem half_secondSGDLinear_matched (hn : 0 < n) (hL : 16777216 ≤ L) (A B : �
   refine le_of_eq_of_le ?_ h
   norm_num
 
-/-- The matched lower bound on the Gaussian weights, outside the operator and interval tails. -/
+/-- The matched lower bound on the Gaussian weights: outside the operator and interval tails, and given the Gram
+    and the three contraction-sum events. -/
 theorem halfSecondLinear_matched (hn : 0 < n) (hL : 16777216 ≤ L) {W : Idx (2 * L) n → ℝ}
     (hW : ∀ k, Stab.OpNormLe (fun i j => DepthRay.wOf W k i j / Real.sqrt n) 8)
     (hgood : W ∉ intervalBad (initBlockOp (1 / 68719476736 / Real.sqrt L))
