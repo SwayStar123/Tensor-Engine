@@ -47,6 +47,7 @@ every line as predicted).
 | #63 | 39 | TP almost-sure convergence | lead self-check; train 6 |
 | #64 | 44 | multi-layer trained transformer | lead self-check; train 6 |
 | #65 | 40 | TP moments without rank stability (six theorems; transposed case open) | lead self-check; train 6 |
+| #66 | 45 | joint width–depth limit (α = 1 exponents for every history; trained limit open: `netDk_loo_L2`) | lead self-check; stacked on #51; train 6 |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
@@ -54,7 +55,7 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
-  Train 6 (Lean TP: #51 #62 #63 #64 #65, later tasks 43 45 46 47) when their self-checks are back.
+  Train 6 (Lean TP: #51 #62 #63 #64 #65 #66, later tasks 43 46 47) when their self-checks are back.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
 - **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)
