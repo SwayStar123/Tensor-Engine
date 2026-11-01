@@ -18,8 +18,8 @@ from tensor_engine import ADAM, SGD, constants, derive_for, min_width, parameter
 from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_LIPSCHITZ
-from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS, RESIDUAL_INIT_RATE,
-                                        RMS_WINDOW, FirstLayerConstants)
+from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
+                                        RESIDUAL_INIT_WINDOW, FirstLayerConstants)
 from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.graph import Graph
@@ -53,7 +53,7 @@ def dense_mlp(depth, act="tanh"):
 
 
 def residual_mlp(depth, act, alpha=Fraction(1, 2), dense=False, biases=False):
-    """The residual MLP of `residual_init_rate`, unrolled: an embedding (lookup or dense), then per block act, one matrix,
+    """The residual MLP of `residual_init_window`, unrolled: an embedding (lookup or dense), then per block act, one matrix,
     the multiplier depth^-alpha and the add to the stream, and a head."""
     g = Graph()
     d = g.dim("hidden", width=1)
@@ -154,7 +154,7 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
         least = {claim: least_width(bound, q[k], factor, delta) for claim, bound in bounds.items()}
         claim = cert.claim.split(" + ")[0]
         assert (cert.tensor, cert.dim) == (name, "hidden")
-        if claim == RESIDUAL_INIT_RATE.name:
+        if claim == RESIDUAL_INIT_WINDOW.name:
             assert cert.width < min(least.values()) and k == 1 and act != "relu", (name, cert.claim)
             continue
         assert cert.claim == f"{claim} + mse_window + mse_window_interval" and claim in least, (name, cert.claim)
@@ -334,7 +334,7 @@ def test_width_reads_its_claim(monkeypatch):
     before = min_width.min_widths(deep, factor, delta)
     patch_claim(monkeypatch, rates, "USED_ONCE_INIT_RATE", scaled_evaluator(claims.USED_ONCE_INIT_RATE, k))
     after = min_width.min_widths(deep, factor, delta)
-    assert after["W2"]["init"].claim == before["W2"]["init"].claim == "residual_init_rate + rms_window"
+    assert after["W2"]["init"].claim == before["W2"]["init"].claim == RESIDUAL_INIT_WINDOW.name
     assert after["W2"]["init"].width == pytest.approx(100 ** 2 * before["W2"]["init"].width, rel=0.01)   # M = read²
 
 
@@ -344,13 +344,14 @@ def test_window_reads_its_claim(monkeypatch):
     from tensor_engine.claim_readers import readers
     assert "min_width._Chain._width" in readers()[claims.MSE_WINDOW.name]
     assert "min_width._Chain._width" in readers()[claims.MSE_WINDOW_INTERVAL.name]
-    assert "min_width._UsedOnce.width" in readers()[claims.RMS_WINDOW.name]
+    assert "min_width._UsedOnce.width" in readers()[claims.RESIDUAL_INIT_WINDOW.name]
     model = model_of(mlp(depth=2, act="tanh"))
     patch_claim(monkeypatch, claims, "MSE_WINDOW", dataclasses.replace(claims.MSE_WINDOW, name="renamed_window"))
     cert = min_width.min_widths(model, 2.0, 0.25)["W_h1"]["init"]
-    assert cert.claim == "residual_init_rate + rms_window"                  # this layer is the residual claim's
-    patch_claim(monkeypatch, claims, "RMS_WINDOW", dataclasses.replace(claims.RMS_WINDOW, name="renamed_rms"))
-    assert min_width.min_widths(model, 2.0, 0.25)["W_h1"]["init"].claim == "residual_init_rate + renamed_rms"
+    assert cert.claim == RESIDUAL_INIT_WINDOW.name                          # this layer is the residual claim's
+    patch_claim(monkeypatch, claims, "RESIDUAL_INIT_WINDOW",
+                dataclasses.replace(claims.RESIDUAL_INIT_WINDOW, name="renamed_residual"))
+    assert min_width.min_widths(model, 2.0, 0.25)["W_h1"]["init"].claim == "renamed_residual"
     assert min_width.min_widths(model, 2.0, 0.25)["W_in"]["init"].claim.endswith("renamed_window + mse_window_interval")
 
 
@@ -588,7 +589,7 @@ def test_residual_width_is_the_least_the_claim_certifies(act, alpha, factor, del
         if cert.claim.startswith(MLP_INIT_RATE_HOMOGENEOUS.name):     # the first block of a relu net is also a chain
             assert act == "relu" and l == 0 and cert.width <= expected, (l, cert.claim)
         else:
-            assert cert.claim == "residual_init_rate + rms_window"
+            assert cert.claim == RESIDUAL_INIT_WINDOW.name
             assert abs(cert.width - expected) <= max(2, 1e-5 * expected), (l, cert.width, expected)
         assert math.isclose(cert.scale, rms[f"W{l}"][0], rel_tol=1e-12)
         assert math.isclose(cert.scale, r, rel_tol=1e-8), (l, cert.scale, r)                # predicted_rms = sqrt(v_k)
@@ -624,7 +625,7 @@ def two_matrix_blocks():
 
 
 def test_other_used_once_shapes_have_no_bridge():
-    """A program of used-once matrices that is not the residual MLP of `residual_init_rate` (two matrices per block, a
+    """A program of used-once matrices that is not the residual MLP of `residual_init_window` (two matrices per block, a
     block with its own branch multiplier or sigma, two nonlinearities, a random bias) is undetermined, and says which
     theorem it lacks; the embedding is still certified (a chain)."""
     graph = two_matrix_blocks()
@@ -635,7 +636,7 @@ def test_other_used_once_shapes_have_no_bridge():
     assert isinstance(result["embed"]["init"], min_width.MinWidth)
     for name in ("W_a1", "W_b1"):
         reason = result[name]["init"].reason
-        assert "no executed-forward bridge" in reason and RESIDUAL_INIT_RATE.name in reason, name
+        assert "no executed-forward bridge" in reason and RESIDUAL_INIT_WINDOW.name in reason, name
     for name in ("W_a0", "W_b0"):
         assert isinstance(result[name]["init"], min_width.MinWidth)                # chains: embed -> act -> W (-> act -> W)
 
@@ -659,7 +660,7 @@ def test_random_bias_in_a_block_is_outside():
 
 
 def test_dense_embedding_and_positions_of_the_residual_mlp():
-    """A dense input (EMBED_LAW: s0 = std sqrt(fan_in ms(x))) needs its mean square stated; positions of different mean
+    """A dense input (`residual_init_window`: s0 = std sqrt(fan_in ms(x))) needs its mean square stated; positions of different mean
     squares are combined by the weighted RMS (Minkowski for the rates), the scale is the RMS over positions, and a stated
     input of mean square 1 is the lookup's fixed-vector law scaled by sqrt(fan_in) std."""
     model = residual_model(3, "tanh", dense=True)
@@ -670,7 +671,7 @@ def test_dense_embedding_and_positions_of_the_residual_mlp():
     mixed = min_width.min_widths(model, 2.0, 0.25, {"x": [0.25, 4.0]})["W1"]["init"]
     assert mixed.scale == pytest.approx(math.sqrt((model.predicted_rms(1, inputs={"x": 0.25})["W1"][0] ** 2
                                                    + model.predicted_rms(1, inputs={"x": 4.0})["W1"][0] ** 2) / 2))
-    assert any("stated" in a for a in mixed.approximations) and any("embed_law" in a for a in mixed.approximations)
+    assert any("stated" in a for a in mixed.approximations) and any(RESIDUAL_INIT_WINDOW.name in a for a in mixed.approximations)
     zero = min_width.min_widths(model, 2.0, 0.25, {"x": [0.0]})
     assert zero["embed"]["init"].width == 1 and zero["embed"]["init"].scale == 0.0
     assert zero["W0"]["init"].width == 1                                           # tanh(0) = 0: the stream stays 0
@@ -706,7 +707,7 @@ def test_repeated_block_is_unrolled_layer_by_layer():
     expected = max(unrolled[f"W{l}"]["init"].width for l in range(depth))
     streamed = min_width.min_widths(stream_model(depth), 2.0, 0.25)
     cert = streamed["W"]["init"]
-    assert cert.width == expected and cert.layer == depth - 1 and cert.claim == "residual_init_rate + rms_window"
+    assert cert.width == expected and cert.layer == depth - 1 and cert.claim == RESIDUAL_INIT_WINDOW.name
     assert streamed["embed"]["init"] == unrolled["embed"]["init"]
     model = stream_model(depth)
     assert math.isclose(cert.scale, model.predicted_rms(1)["W"][depth - 1], rel_tol=1e-12)
@@ -773,19 +774,36 @@ def test_inputs_are_a_distribution_over_positions():
 
 
 def test_widths_beyond_float_range_are_exact_integers():
-    """A bound whose width exceeds int64 is evaluated exactly: the width is an int the exact claim satisfies, within 1%
-    of the least for the point values of q_l (the enclosure of the kernel recursion at sigma = 128 is ~1e-4 wide: its
-    Lipschitz radius grows by about L sqrt(q) per layer), and an input too small for a float or a scale the engine
-    cannot predict is Undetermined, as is a chain whose enclosure grows past its value."""
+    """A bound whose width exceeds int64 is evaluated exactly: the width is an int the exact claim satisfies at the
+    enclosures the engine certifies on (sigma, the kernel recursion's q_l: upper ends for M, the lower end in the
+    threshold), the least of them to 1e-6, and an input too small for a float or a scale the engine cannot predict is
+    Undetermined, as is a chain whose enclosure grows past its value."""
     depth = 4
     model = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 16.0 for i in range(1, depth)})
     cert = min_width.min_widths(model, 2.0, 0.25)["W_h3"]["init"]
     assert isinstance(cert.width, int) and cert.width > 2 ** 64
+    tensor = model.graph.tensors["W_h3"]
+    chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
+    (position,) = chain.positions
+    q, (limit_low, limit_high) = chain.predicted(), chain.limit()
+    q_low, q_high = min(limit_low, q), max(limit_high, q)                       # the window's hull (MSE_WINDOW_INTERVAL)
+    window = Fraction(2.0) ** 2 * min(q_low / q, q / q_high)
+    threshold = q_low * (1 - 1 / window)
+
+    def holds(n):
+        ms = MLP_INIT_RATE.evaluate(sigma=chain.sigma, lipschitz=chain.lipschitz, phi0=chain.phi0,
+                                    kernel=position.kernel, width=n).ms[-1][1]
+        return ms <= Fraction(0.25) * n * threshold ** 2
+    assert holds(cert.width) and not holds(cert.width - 1 - cert.width // 10 ** 6)
+    assert holds(cert.width + 1) and holds(2 * cert.width)
+
     rms = model.predicted_rms(1)
-    q = [rms[p][0] ** 2 for p in ("W_in", "W_h1", "W_h2", "W_h3")]
-    bound = lean_constants(model, "W_h3", "tanh", q)
-    assert reachable(bound, q[-1], cert.width, 2.0, 0.25)
-    assert not reachable(bound, q[-1], cert.width - cert.width // 100, 2.0, 0.25)
+    points = [rms[p][0] ** 2 for p in ("W_in", "W_h1", "W_h2", "W_h3")]
+    bound = lean_constants(model, "W_h3", "tanh", points)
+    assert reachable(bound, points[-1], cert.width, 2.0, 0.25)                  # the enclosure only widens the point bound
+    # the enclosure of the kernel recursion at sigma = 16 is ~1e-4 wide (its Lipschitz radius grows by about L sqrt(q)
+    # per layer), which moves the width by about twice that, 2e-4, of the point values' least: under 0.1%
+    assert not reachable(bound, points[-1], cert.width - cert.width // 1000, 2.0, 0.25)
     assert bound(1) > 10 ** 30
     wide = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 1e4 for i in range(1, depth)})
     assert "enclosure of the limit q_l" in min_width.min_widths(wide, 2.0, 0.25)["W_h3"]["init"].reason
@@ -1009,7 +1027,7 @@ def test_reported_width_holds_on_the_executed_residual_mlp(act, name, factor, de
     the output's RMS leaving [scale / F, scale F] is consistent with <= delta (one-sided binomial; the bound is
     sufficient, so this rejects a width too small, not one too large). The embedding is a lookup, so its RMS is the draw's."""
     cert = min_width.min_widths(residual_model(3, act), factor, delta)[name]["init"]
-    assert cert.claim == f"{RESIDUAL_INIT_RATE.name} + {RMS_WINDOW.name}"
+    assert cert.claim == RESIDUAL_INIT_WINDOW.name
     for width in (cert.width, 2 * cert.width):
         fails = rms_failures(name, 3, act, width, 100, cert.scale, factor)
         assert not_rejected(fails, 100, delta), (act, name, width, fails)

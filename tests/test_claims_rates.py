@@ -1,6 +1,6 @@
 """Area Rates: O(1/n) mean-square rates of the MLP at init, tensor_engine/claims/rates.py (`mlp_init_rate`,
-`mlp_pair_rate`), and the usable-width claims (`used_once_init_rate`, `residual_init_rate`, `mlp_init_rate_homogeneous`,
-`first_layer_rate`, the windows).
+`mlp_pair_rate`), and the usable-width claims (`used_once_init_rate`, `residual_init_rate`, `residual_init_window`,
+`mlp_init_rate_homogeneous`, `first_layer_rate`, the windows).
 
 Numerics, float64 on CPU with the executed torch ops (`torch_ops.linear` with the fused factor sigma/sqrt(fan_in),
 `torch_ops.act`), the MLP of `Limits.pre`: for relu, tanh and sigmoid (phi(0) != 0) at widths 64..1024,
@@ -24,8 +24,8 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.claims import rates
-from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS, MLP_PAIR_RATE,
-                                        USED_ONCE_INIT_RATE)
+from tensor_engine.claims.rates import (EMBED_LAW, FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
+                                        MLP_PAIR_RATE, RESIDUAL_INIT_RATE, RMS_WINDOW, USED_ONCE_INIT_RATE)
 from tests.quadrature import gauss_avg, gauss_pair_avg
 
 # (activation, Lipschitz constant L, sigma)
@@ -398,8 +398,9 @@ def test_used_once_evaluator_hand_values_and_degenerate_input():
 
 
 def test_min_width_names_the_functions_that_read_its_claims():
-    """Every rate claim but the pair rate is read by a `min_width` function (the claim readers registry), and the
-    function its `used_by` names first exists there."""
+    """Every rate claim but the pair rate and the three that `residual_init_window` is built from is read by a
+    `min_width` function (the claim readers registry), and the function its `used_by` names first exists there; the
+    three are read by none and say they are the window's."""
     import re
 
     from tensor_engine import min_width
@@ -408,6 +409,9 @@ def test_min_width_names_the_functions_that_read_its_claims():
         found = readers()[claim.name] if claim.name in readers() else ()
         if claim is MLP_PAIR_RATE:
             assert not found
+            continue
+        if claim in (RESIDUAL_INIT_RATE, EMBED_LAW, RMS_WINDOW):
+            assert not found and claim.used_by.startswith(f"{rates.RESIDUAL_INIT_WINDOW.name} ("), claim.name
             continue
         assert found and all(label.startswith("min_width.") for label in found), claim.name
         owner = re.match(r"min_width \(`(\w+(?:\.\w+)?)`", claim.used_by)

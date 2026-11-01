@@ -4,7 +4,7 @@
 `GraphModel.predicted_rms` with probability >= 1 - delta for every width n >= `MinWidth.width`, or says why it cannot
 (`sde.Undetermined`). The program upstream is read off the graph by each primitive's `netsor` (`netsor.program`): a
 plain chain (`mlp_init_rate`, `mlp_init_rate_homogeneous`, `first_layer_rate`) or the residual MLP
-(`residual_init_rate`), each read through its claim's evaluator and the windows. The bounds are sufficient, not tight;
+(`residual_init_window`), each read through its claim's evaluator and the windows. The bounds are sufficient, not tight;
 they and the comparisons are exact rational arithmetic, the float inputs widened by a stated margin. Training
 coefficients have no rate theorem.
 """
@@ -17,8 +17,8 @@ from fractions import Fraction
 from typing import Mapping, NamedTuple, Sequence
 
 from .activations import ACTIVATIONS
-from .claims import (EMBED_LAW, FIRST_LAYER_RATE, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
-                     MLP_TRAINING_STEP_RATE, MSE_WINDOW, MSE_WINDOW_INTERVAL, RESIDUAL_INIT_RATE, RMS_WINDOW,
+from .claims import (FIRST_LAYER_RATE, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
+                     MLP_TRAINING_STEP_RATE, MSE_WINDOW, MSE_WINDOW_INTERVAL, RESIDUAL_INIT_WINDOW,
                      USED_ONCE_INIT_RATE)
 from .claims.coefficient_certificates import claim_enclosure, theta, upper_sqrt
 from .constants import act_moment, act_rms
@@ -189,8 +189,8 @@ def _homogeneous_moments(phi: Nonlin) -> tuple[Interval, Interval]:
 
 
 def _embed_scale(matrix: MatMul, x) -> float:
-    """sqrt(q_0 / ms(x)) of a matrix on the graph input ``x``: std sqrt(fan_in) (`EMBED_LAW`: s0 = this times √ms(x)),
-    a lookup column's std."""
+    """sqrt(q_0 / ms(x)) of a matrix on the graph input ``x``: std sqrt(fan_in) (`RESIDUAL_INIT_WINDOW`: s0 = this times
+    √ms(x)), a lookup column's std."""
     return matrix.std * (1.0 if is_lookup_input(x) else math.sqrt(matrix.fan_in))
 
 
@@ -521,7 +521,7 @@ def _approximations(acts, x, stated, homogeneous: bool) -> tuple[str, ...]:
     return tuple(out)
 
 
-# ---- the residual MLP: residual_init_rate, used_once_init_rate -------------------------------------------------------
+# ---- the residual MLP: residual_init_window, whose constants are used_once_init_rate's -------------------------------------------------------
 class _Read(NamedTuple):
     """One matrix of the program and what it reads: ("input", tensor), ("form", coefficients) of the earlier matrices'
     outputs, or ("act", coefficients, nonlinearity, scale) of such a form."""
@@ -569,11 +569,13 @@ def _program(steps: list[Step]) -> tuple[list[_Read], dict[int, Fraction]] | Und
 
 
 def _residual_shape(reads: list[_Read], target: dict[int, Fraction]) -> tuple | str:
-    """(a, c, phi, sigma) if the program is the residual MLP of `RESIDUAL_INIT_RATE` (up to the embedding's scale a,
+    """(a, c, phi, sigma) if the program is the residual MLP of `RESIDUAL_INIT_WINDOW` (up to the embedding's scale a,
     absorbed into s0: instruction 0 reads a graph input, instruction k >= 1 reads phi(a g^0 + c sum_(0<j<k) g^j) with the
-    same phi, c and sigma; no blocks: phi None) ending at the last matrix's output; else why not."""
+    same phi, c and sigma, at least one block) ending at the last matrix's output; else why not."""
     if target != {len(reads) - 1: 1}:
         return "the output is not a matrix output"
+    if len(reads) < 2:
+        return "the output is the embedding, not a block's (a chain: its own certificate)"
     first, blocks = reads[0], reads[1:]
     if first.reads[0] != "input":
         return f"{first.step.op.output.name!r} reads no graph input"
@@ -595,7 +597,7 @@ def _residual_shape(reads: list[_Read], target: dict[int, Fraction]) -> tuple | 
                 c = form[j]
             elif form[j] != c:
                 return f"{name!r} weighs matrix {j}'s output differently from the other blocks"
-    return a, Fraction(0) if c is None else c, phi, 0.0 if sigma is None else sigma
+    return a, Fraction(0) if c is None else c, phi, sigma                  # c is unread with one block
 
 
 def _gaussian_moments(phi: Nonlin | None, q: Interval) -> tuple[Interval, Interval]:
@@ -615,14 +617,14 @@ class _Class(NamedTuple):
 
 @dataclass(frozen=True)
 class _UsedOnce:
-    """The residual MLP at the position classes of its input: what `RMS_WINDOW` turns into a width."""
+    """The residual MLP at the position classes of its input: what `RESIDUAL_INIT_WINDOW` turns into a width."""
     tensor: str
     dim: str
     classes: list[_Class]
     approximations: tuple[str, ...]
 
     def width(self, factor: float, delta: float) -> MinWidth | Undetermined:
-        claim = f"{RESIDUAL_INIT_RATE.name} + {RMS_WINDOW.name}"
+        claim = RESIDUAL_INIT_WINDOW.name
         low = sum(c.weight * c.mean_square[0] for c in self.classes)
         high = sum(c.weight * c.mean_square[1] for c in self.classes)
         predicted = math.sqrt(sum(float(c.weight) * c.predicted for c in self.classes))
@@ -633,8 +635,8 @@ class _UsedOnce:
         rt = Fraction(predicted)
         if r_lo <= 0 or rt <= 0:
             return Undetermined("the limit's enclosure or the engine's prediction reaches 0 where the other does not")
-        # `RMS_WINDOW`: the limit in [r_lo, r_hi], the reported value rt (the hull holds both); F' = F min(r_lo / rt, rt /
-        # r_hi) > 1 gives the failure probability M / (n (r_lo (1 - 1/F'))²), M = Σ_a w_a read_a² (positions: Minkowski)
+        # `RESIDUAL_INIT_WINDOW`: the limit r = √Σ_a w_a v_a in [r_lo, r_hi], the reported value rt (the hull holds both);
+        # F' = F min(r_lo / rt, rt / r_hi) > 1 gives the failure probability M / (n (r_lo (1 - 1/F'))²), M = Σ_a w_a read_a²
         r_lo, r_hi = min(r_lo, rt), max(r_hi, rt)
         window = Fraction(factor) * min(r_lo / rt, rt / r_hi)
         if window <= 1:
@@ -646,8 +648,8 @@ class _UsedOnce:
 
 
 def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0) -> _UsedOnce | Undetermined:
-    """The residual MLP of `RESIDUAL_INIT_RATE` upstream of ``tensor``: an embedding (a matrix on a graph input: a
-    one-hot lookup or a dense input of stated mean square, `EMBED_LAW`), blocks of one matrix each reading act of the
+    """The residual MLP of `RESIDUAL_INIT_WINDOW` upstream of ``tensor``, a block's matrix: an embedding (a matrix on a
+    graph input: a one-hot lookup or a dense input of stated mean square), blocks of one matrix each reading act of the
     stream of the earlier matrices' outputs, one act, sigma and branch multiplier, matrices n x n with none of the
     scales growing with n. Its constants are `USED_ONCE_INIT_RATE`'s at that program."""
     found = _program(steps)
@@ -664,16 +666,16 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
     shape = _residual_shape(reads, target)
     if isinstance(shape, str):
         return Undetermined(f"{tensor.name!r}: a used-once program with no executed-forward bridge ("
-                            f"{RESIDUAL_INIT_RATE.name} covers the embedding and the blocks W_k act(g^0 + c sum g^j) of "
-                            f"the residual MLP; {USED_ONCE_INIT_RATE.name} is stated for the abstract `Limits.gvars`): {shape}")
+                            f"{RESIDUAL_INIT_WINDOW.name} covers the blocks W_k act(g^0 + c sum g^j) of the executed "
+                            f"residual MLP; {USED_ONCE_INIT_RATE.name} is stated for the abstract `Limits.gvars`): {shape}")
     a, c, phi, sigma = shape
     x = reads[0].reads[1]
     values = _positions(x, stated)
     if isinstance(values, Undetermined):
         return values
-    base = _embed_scale(reads[0].matrix, x)                                          # EMBED_LAW: s0 = base √ms(x)
+    base = _embed_scale(reads[0].matrix, x)                                          # RESIDUAL_INIT_WINDOW: s0 = base √ms(x)
     count = len(reads)
-    lip = Fraction(0) if phi is None else phi.lipschitz
+    lip = phi.lipschitz
     weights = [{}] + [{0: Fraction(1), **{j: c for j in range(1, k)}} for k in range(1, count)]
     classes = []
     for v in sorted(set(values), key=lambda v: -1 if v is None else v):
@@ -688,13 +690,12 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
                                 f"{error}")
         classes.append(_Class(Fraction(values.count(v), len(values)), out.read[0][1], out.mean_square[0],
                               rms[tensor.name][layer] ** 2))
-    notes = []
-    if phi is not None:
-        notes.append(f"G_k and the fourth moment of {phi.fn}(√Q Z) over the limit variances Q: composite "
-                     "Gauss-Legendre quadrature at the middle of the interval plus a Lipschitz radius "
-                     f"({GAUSS_ITER_WSUM.name} makes them the iterated Gaussian integrals)")
+    notes = [f"G_k and the fourth moment of {phi.fn}(√Q Z) over the limit variances Q: composite Gauss-Legendre "
+             "quadrature at the middle of the interval plus a Lipschitz radius "
+             f"({GAUSS_ITER_WSUM.name} makes them the iterated Gaussian integrals)"]
     if not is_lookup_input(x):
-        notes.append(f"the first layer is the constant-input G-var of s0 = std sqrt(fan_in ms(x)) ({EMBED_LAW.name})")
+        notes.append(f"the first layer is the executed n x fan_in layer of s = std sqrt(fan_in) on the inputs of the "
+                     f"stated mean squares ({RESIDUAL_INIT_WINDOW.name})")
     if x.name in stated:
         notes.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
     notes.append(f"sigma and the quadrature values (floats, error assumed at most 1e-15 relative) widened by the "

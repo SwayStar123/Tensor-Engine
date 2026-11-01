@@ -13,12 +13,10 @@
    `Rates/Embed.lean`, `Rates/GaussWsum.lean`, `Rates/MeasMs.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Rates
-import TensorEngine.Proofs.Rates.Embed
 import TensorEngine.Proofs.Rates.GaussWsum
 import TensorEngine.Proofs.Rates.Hom
 import TensorEngine.Proofs.Rates.MeasMs
 import TensorEngine.Proofs.Rates.Pair
-import TensorEngine.Proofs.Rates.ResidualRate
 
 open MeasureTheory ProbabilityTheory
 
@@ -68,6 +66,10 @@ theorem rms_window_identity_holds : rms_window_identity :=
   ⟨fun μ s X hX r M w n hw hM h => RatesGen.rms_wsum μ s X hX r M w n hw hM h,
     fun μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h =>
       RatesGen.rms_window_interval μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h⟩
+
+theorem residual_init_window_identity_holds : residual_init_window_identity :=
+  fun act La s σw c L hlip d0 _ P x w hw n l hn hl rlo rhi rt F hlo h1 h2 hx1 hx2 hF =>
+    Rates.residual_init_window act La s σw c L hlip d0 P x w hw n l hn hl rlo rhi rt F hlo h1 h2 hx1 hx2 hF
 
 theorem mse_window_interval_identity_holds : mse_window_interval_identity :=
   fun μ X hX rlo rhi rt x F M n hlo h1 h2 hx1 hx2 hF h =>

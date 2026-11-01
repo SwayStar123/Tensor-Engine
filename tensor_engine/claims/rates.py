@@ -4,11 +4,13 @@
   constants grow geometrically in depth. Sharper ones: `mlp_init_rate_homogeneous` (positively homogeneous φ, linear
   growth) and `first_layer_rate` (first layer, any φ).
 * `used_once_init_rate` (programs whose matrices are each used once; `gauss_iter_wsum` for its limits) and
-  `residual_init_rate` (the executed forward of the residual MLP; `embed_law` for its embedding): RMS-scale rates.
+  `residual_init_rate` (the abstract residual MLP; `embed_law` for its embedding): RMS-scale rates.
 * `rms_window`, `mse_window_interval`: from a mean-square or RMS rate to the probability that a statistic leaves a
-  window around its reported value.
+  window around its reported value. `residual_init_window` composes `residual_init_rate`, `embed_law` and `rms_window`
+  for the executed residual MLP.
 
-`min_width` reads every claim but `mlp_pair_rate`; `mlp_pair_rate` quantifies `mlp_gaussian_process_limit`
+`min_width` reads every claim but `mlp_pair_rate` and the three that only `residual_init_window` builds on
+(`residual_init_rate`, `embed_law`, `rms_window`); `mlp_pair_rate` quantifies `mlp_gaussian_process_limit`
 (tensor_engine/claims/limits.py, same objects) and validates reading a hidden layer's scale as a width-independent
 constant. The constants are single-sourced: the Lean statements render the expressions below, which each claim's
 evaluator encloses in exact arithmetic. Lean statements are generated into `formal/TensorEngine/Generated/Rates.lean`;
@@ -24,9 +26,8 @@ from .coefficient_certificates import Expr, claim_enclosure, lit, render_lean, t
 from .core import Claim, claim_exports
 
 AREA = "Rates"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs",
-                                 "TensorEngine.Proofs.Rates.HomDefs", "TensorEngine.Proofs.Rates.UsedOnceDefs",
-                                 "TensorEngine.Proofs.ResidualLimit.Init")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.PairDefs", "TensorEngine.Proofs.Rates.HomDefs",
+                                 "TensorEngine.Proofs.Rates.ResidualWindow")
 LEAN_OPENS = ("MeasureTheory",)
 
 
@@ -313,9 +314,9 @@ _PROGRAM = """∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ
 
 USED_ONCE_INIT_RATE = Claim(
     name="used_once_init_rate",
-    used_by=("min_width (`_UsedOnce.width`, through `residual_init_rate`: the init RMS of a `linear` op output of a "
-             "residual-MLP-shaped program, whose `add` / `scale` / `residual` ops are `Combine` instructions of the "
-             "stream and whose `act` is the nonlinearity); quantifies netsor_master (`Limits.netsor_master`) for "
+    used_by=("min_width (`_UsedOnce.width`, through `residual_init_window`: the constants of the init RMS of a "
+             "`linear` op output of a residual-MLP-shaped program, whose `add` / `scale` / `residual` ops are `Combine` "
+             "instructions of the stream and whose `act` is the nonlinearity); quantifies netsor_master (`Limits.netsor_master`) for "
              "programs with every matrix used once"),
     statement=(
         "Rate of the master theorem for NETSOR programs in which every matrix is used once (`Limits.gvars`, "
@@ -358,9 +359,8 @@ USED_ONCE_INIT_RATE = Claim(
 
 RESIDUAL_INIT_RATE = Claim(
     name="residual_init_rate",
-    used_by=("min_width (`_UsedOnce.width`: the init RMS of a `linear` op output of a program whose `act` reads the "
-             "stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine instructions with one nonlinearity, one σ "
-             "and one c); the executed-forward bridge of used_once_init_rate for residual_init_limit"),
+    used_by=("residual_init_window (its rate for the abstract residual MLP); the executed-forward bridge of "
+             "used_once_init_rate for residual_init_limit"),
     statement=(
         "The instance of used_once_init_rate for the residual MLP of residual_init_limit (`Programs.ResNet.execX`: the "
         "stream x_l = g^0 + c Σ_(1 <= j <= l) g^j, g^0 = (s0/√n) W^0 1, block k reads act x_(k-1); `initσ`, `initφ`, "
@@ -409,8 +409,8 @@ GAUSS_ITER_WSUM = Claim(
 
 EMBED_LAW = Claim(
     name="embed_law",
-    used_by=("min_width (`_program` first instruction: a `linear` op reading a graph input — a dense input of stated "
-             "mean square or a one-hot lookup — is the constant-input G-var g^0 = (s0/√n) W 1 of residual_init_rate, "
+    used_by=("residual_init_window (its first layer: a `linear` op reading a graph input — a dense input of stated mean "
+             "square or a one-hot lookup — is the constant-input G-var g^0 = (s0/√n) W 1 of residual_init_rate, "
              "s0 = std √(fan_in ms(x)), lookup s0 = std)"),
     statement=("A fan-in-d0 layer on a fixed x, (s/√d0) W x with W an n × d0 matrix of iid N(0, 1) entries, has the "
                "law of the n × n layer (s √ms(x) / √n) W' 1 on the all-ones vector (both are iid N(0, s² ms(x)) per "
@@ -428,10 +428,9 @@ _UNIT_WINDOW = """∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.o
 
 RMS_WINDOW = Claim(
     name="rms_window",
-    used_by=("min_width (`_UsedOnce.width`: (1) the weighted ℓ² combination of the stated positions, (2) from "
-             "E (X − r)² <= M/n for X the executed RMS of a `linear` op output to the probability that it leaves "
-             "[p/F, F p] around the engine's prediction p, the limit r lying in the enclosure [r_lo, r_hi] of the "
-             "used-once constants)"),
+    used_by=("residual_init_window ((1) the weighted ℓ² combination of the positions, (2) from E (X − r)² <= M/n for X "
+             "the executed RMS of a `linear` op output to the probability that it leaves [p/F, F p] around the "
+             "engine's prediction p, the limit r lying in the enclosure [r_lo, r_hi] of the used-once constants)"),
     statement=(
         "RMS-scale windows. (1) Positions: for X_a a.e. measurable, w_a, M_a >= 0, E (X_a − r_a)² <= M_a/n: "
         "E (√Σ w_a X_a² − √Σ w_a r_a²)² <= Σ w_a M_a / n (reverse triangle inequality in weighted ℓ²; no independence "
@@ -452,6 +451,40 @@ RMS_WINDOW = Claim(
     1 < F * min (rlo / rt) (rt / rhi) → {_UNIT_WINDOW} →
     μ {{ω | X ω < rt / F ∨ F * rt < X ω}}
       ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F * min (rlo / rt) (rt / rhi)))) ^ 2)))
+""",
+)
+
+_WIN_V = "σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act (s * Real.sqrt (Ops.meanSquare d0 (x a))) σw c l)"
+_WIN_X = ("Real.sqrt (∑ a ∈ P, w a * Ops.meanSquare n (Ops.linear (σw / Real.sqrt n) ω.2 "
+          "(fun j => act (Rates.execE act σw c s (x a) l ω.1 j))))")
+
+RESIDUAL_INIT_WINDOW = Claim(
+    name="residual_init_window",
+    used_by=("min_width (`_UsedOnce.width`: the init RMS over the positions of a `linear` op output of a program whose "
+             "`act` reads the stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine instructions with one "
+             "nonlinearity, one σ and one c, its first matrix on a graph input; the constants are those of "
+             "used_once_init_rate, whose evaluator the width reads)"),
+    statement=(
+        "The executed residual MLP (`Rates.execE`: layer 0 is `Ops.linear (s/√d0) W⁰ x` with W⁰ an n × d0 matrix of iid "
+        "N(0, 1) entries, independent of the block matrices; a lookup is d0 = vocabulary, x a one-hot, s = std √d0) at "
+        "inputs x_a with weights w_a >= 0 through the same matrices. For block l + 1, l < L, act La-Lipschitz, the "
+        "weighted RMS R of the branch outputs `Ops.linear (σw/√n) W^(l+1) (act x_l)` over a satisfies, for the limit "
+        "r = (Σ_a w_a σw² F(q_l(a)))^½ and a reported r_t both in [r_lo, r_hi] (r_lo > 0, q_0(a) = s² ms(x_a)) and F' = "
+        "F min(r_lo/r_t, r_t/r_hi) > 1: P(R < r_t/F or R > F r_t) <= (Σ_a w_a uoRead_a²) / (n (r_lo (1 − 1/F'))²), uoRead_a "
+        "the constant of used_once_init_rate at s0 = s √ms(x_a) (`residual_init_rate` (1) carried to the executed "
+        "model by `embed_law`, combined over a by `rms_window` (1), windowed by `rms_window` (2))."),
+    terms=(),
+    lean_identity=f"""
+∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
+  ∀ (d0 : ℕ) {{ι : Type*}} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ), (∀ a ∈ P, 0 ≤ w a) →
+  ∀ n l : ℕ, 0 < n → l < L → ∀ rlo rhi rt F : ℝ, 0 < rlo → rlo ≤ rt → rt ≤ rhi →
+    rlo ≤ Real.sqrt (∑ a ∈ P, w a * ({_WIN_V})) → Real.sqrt (∑ a ∈ P, w a * ({_WIN_V})) ≤ rhi →
+    1 < F * min (rlo / rt) (rt / rhi) →
+      Limits.law d0 n (l + 2) {{ω | {_WIN_X} < rt / F ∨ F * rt < {_WIN_X}}}
+        ≤ ENNReal.ofReal ((∑ a ∈ P, w a * Rates.uoRead (Programs.ResNet.initσ (s * Real.sqrt (Ops.meanSquare d0 (x a))) σw 0 L)
+              (Programs.ResNet.initφ act c L) (fun k => if 1 ≤ k ∧ k ≤ L then La else 0)
+              (fun _ j => Programs.ResNet.cf c j) (l + 2) (fun j => if (j : ℕ) = l + 1 then 1 else 0) ^ 2)
+            / (n * (rlo * (1 - 1 / (F * min (rlo / rt) (rt / rhi)))) ^ 2))
 """,
 )
 
@@ -574,7 +607,7 @@ FIRST_LAYER_RATE = Claim(
 
 CLAIMS: tuple[Claim, ...] = (MLP_INIT_RATE, MLP_PAIR_RATE, USED_ONCE_INIT_RATE, RESIDUAL_INIT_RATE,
                              MLP_INIT_RATE_HOMOGENEOUS, FIRST_LAYER_RATE, GAUSS_ITER_WSUM, EMBED_LAW, RMS_WINDOW,
-                             MSE_WINDOW_INTERVAL)
+                             RESIDUAL_INIT_WINDOW, MSE_WINDOW_INTERVAL)
 
 # further Lean theorems (the lemmas the claim is built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (

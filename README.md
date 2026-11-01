@@ -292,9 +292,9 @@ within `factor` with probability at least `1 - delta`, or `Undetermined` with th
 its op as an instruction; the least width over the proved certificates whose hypotheses the program meets is reported
 (`MinWidth.claim`): a plain chain by `mlp_init_rate` (any Lipschitz nonlinearity), `mlp_init_rate_homogeneous` (relu:
 linear, not geometric, growth in depth) and `first_layer_rate` (first layer, any activation); the residual MLP by
-`residual_init_rate`. Any other shape, a tied matrix, and every training coefficient are `Undetermined`. `inputs` lists
-a dense input's mean square per position; `min_widths_module` certifies the engine's Gaussian re-draw at the module's
-sample std. The widths are sufficient, not tight, and the numerical steps are in `MinWidth.approximations`. Factor 2,
+`residual_init_window` (the executed embedding and the window included). Any other shape, a tied matrix, and every
+training coefficient are `Undetermined`. `inputs` lists a dense input's mean square per position;
+`min_widths_module` certifies the engine's Gaussian re-draw at the module's sample std. The widths are sufficient, not tight, and the numerical steps are in `MinWidth.approximations`. Factor 2,
 delta 0.25:
 
 | network (4 layers / blocks) | widths |

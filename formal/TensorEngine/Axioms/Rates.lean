@@ -15,6 +15,7 @@ namespace TensorEngine
 #print axioms gauss_iter_wsum_identity_holds
 #print axioms embed_law_identity_holds
 #print axioms rms_window_identity_holds
+#print axioms residual_init_window_identity_holds
 #print axioms mse_window_interval_identity_holds
 #print axioms Rates.pi_avg_sq_dev
 #print axioms Rates.fourth_le
