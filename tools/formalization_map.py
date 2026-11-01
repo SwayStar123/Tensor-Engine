@@ -132,6 +132,12 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
     "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
+    "decay equilibrium": "conditional modelling assumption — `weight_decay_equilibrium` is proved for updates "
+    "orthogonal to the weight; training gradients depend on W",
+    "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
+    "the matrix Daleckii-Krein step of the first-step diagnostics",
+    "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
+    "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
