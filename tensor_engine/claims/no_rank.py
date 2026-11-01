@@ -5,16 +5,16 @@ Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; pro
 `Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
 `ZdotSplit`, `Zdot`, `ZdotMaster`). Task 40.
 
-The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`,
-almost sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every
-moment converges, with no rank hypothesis. Its in-probability form for G-var averages, moments and every program
-vector (G-vars and inputs) is reduced here exactly to bounded empirical moments of every order of the executed G-vars
-(`MomBdd`, necessary and sufficient), which is proved for every program whose rank-unstable uses are not read by a
-later use of the opposite orientation (`RankStableOpp`): all programs using each matrix in one orientation, all
-rank-stable programs, and the mixed cases. The open gap is stated exactly as `ZdotMom` (the Ż terms of the exact
+The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`, almost
+sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every moment
+converges, with no rank hypothesis. Its in-probability form for G-var averages, moments and every program vector (G-vars
+and inputs) is reduced here exactly to bounded empirical moments of every order of the executed G-vars (`MomBdd`,
+necessary and sufficient), which is proved for every program whose rank-unstable uses are not read by a later use of the
+opposite orientation (`RankStableOpp`): all programs using each matrix in one orientation, all rank-stable programs, and
+the mixed cases. The open gap is reduced to `ZdotMom` (sufficient, not shown necessary: the Ż terms of the exact
 Gram-Schmidt split have bounded moments) implying `MomBdd`: open for a zero-limit-pivot use with a nonzero empirical
-pivot, or a later use of its class, that a later opposite use reads (`docs/todo.md` item 4). No rule computes from
-these claims.
+pivot, or a later use of its class, that a later opposite use reads (`docs/todo.md` item 4). No rule computes from these
+claims.
 """
 from __future__ import annotations
 
@@ -176,7 +176,7 @@ NETSOR_MOMENT_STABLE_ALL_DEGREES = Claim(
                "(moments, outer events): if every input's mean square ms(x̃^k), k < K, is bounded in probability then "
                "MomBdd holds for the executed G-vars, with no pivot or rank hypothesis (exact resampling: with no "
                "earlier use of the opposite class the new G-var is Σ_s L_ks a_s with a_s = e_s or 0 and Σ_s L_ks² <= "
-               "ms(x̃^k), `Programs.StableDeg.gvar_mom_bdd`). (2) Under the "
+               "ms(x̃^k); `netsor_moment_master_zdot` (a), (c)). (2) Under the "
                "hypotheses of `netsor_moment_master_stable` (φ_k mean-square stable at m*, `Programs.GenX.MsStab`; ψ_b "
                "with stable averages, `Programs.GenX.AvgStab`) MomBdd gives every degree. (3) Under the same "
                "hypotheses, one orientation per matrix and xM measurable, every degree holds (the inputs' mean squares "
@@ -288,7 +288,7 @@ NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
 
 NETSOR_MOMENT_MASTER_ZDOT = Claim(
     name="netsor_moment_master_zdot",
-    used_by=("the remaining open hypothesis for programs with transposes, in exact form: ZdotMom ⇒ MomBdd; it holds "
+    used_by=("the remaining open hypothesis for programs with transposes (sufficient, not shown necessary): ZdotMom ⇒ MomBdd; it holds "
              "under `RankStableOpp`; open when a zero-limit-pivot use with a nonzero empirical pivot, or a later use "
              "of its class, is read by a later opposite use"),
     statement=(_PROGRAM + " Exact split at every width, zero pivots included: g^k = Σ_{s <= k} L_ks a_s + "
@@ -305,9 +305,9 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "the stage-k input mean squares are bounded by `netsor_moment_master_moments` and (a) applies "
                "inductively. (e) `RankStableOpp` gives ZdotMom (through the direction bounds of (b)). Where those "
                "bounds fail (a spiky normalised vanishing residual q_t), ZdotMom is observed numerically "
-               "(`tests/test_claims_no_rank.py`), not proved. Open: ZdotMom for a zero-limit-pivot "
-               "use with a nonzero empirical pivot that a later opposite use reads. In Lean it reaches no program "
-               "beyond `RankStableOpp`; it states the gap exactly."),
+               "(`tests/test_claims_no_rank.py`), not proved. Open: ZdotMom when a zero-limit-pivot use with a "
+               "nonzero empirical pivot, or a later use of its class, is read by a later opposite use. In Lean it reaches no program "
+               "beyond `RankStableOpp`; it reduces the gap to one checked sufficient condition."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (K : ℕ),

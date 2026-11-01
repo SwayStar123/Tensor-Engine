@@ -183,7 +183,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      real-analytic on each open half-line and → 0 at 0). T ≥ 2 additionally needs no atom of h2*_(t,b), where ξ_d enters
      through v_(t-1) = ξ_d − η Σ adS(…); no lemma identified;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
-   - NETSOR⊤+ without rank stability (task 40, `claims/no_rank.py`): for jointly PL programs every degree ⇔ `MomBdd`
+- NETSOR⊤+ without rank stability (task 40, `claims/no_rank.py`): for jointly PL programs every degree ⇔ `MomBdd`
      (G-vars and inputs), and `ZdotMom` ⇒ `MomBdd`; both proved under `RankStableOpp` (every program using each matrix
      in one orientation, every rank-stable one) and for one μP SGD step (`netsor_mlp_sgd_step_all_degrees`). Open: (a)
      the first missing lemma, conjectured, not shown necessary (Ż terms could cancel): JointPL φ ψ → `NoRank.ZdotMom mat
@@ -194,8 +194,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      stays O(1) in numerics (`tests/test_claims_no_rank.py`). Sufficient, both proposed: (M1) |⟨a_t, x̃^k⟩_n| ≤ B_n (π_t
      + n^(−1/2)) with B_n tight (π_t the empirical pivot) and (M2) bounded moments of π_t q_t. TP3's NoRS proof has the
      same gap (findings 2026-10-31). (b) The mean-square stable route (`MsStab`, not jointly PL) gets every degree only
-     from `MomBdd`, proved there only with one orientation per matrix; with transposes it is open even for rank-stable
-     programs (no input-moment bound from `MsStab`);
+     from `MomBdd`, proved there only with one orientation per matrix; with transposes it reduces to `ZdotMom` as well
+     (input mean squares are bounded with no orientation hypothesis, `bddInProb_ms_xin_stable`, so `momBdd_of_zdotMom`
+     and `stable_master_all_degrees` compose); open even for rank-stable programs, since `RankStableOpp` ⇒ `ZdotMom`
+     uses joint PL;
    - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t. Done: δh2_t and every non-h2 quantity at every
      degree under `Reg`; h2_t (t ≥ 1) under nonzero transposed pivots, and for the whole class of
      `adam_transposed_pivots` (`adam_net_avg_all_degrees` (3), tanh witness (4), network law

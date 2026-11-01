@@ -800,8 +800,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`netsor_moment_stable_all_degrees`). A moment factor c(m)·ω of one input moves past its matrix use exactly
   (`netsor_moment_factor_rewrite`); with it one μP SGD step holds at every degree with act, act', ℓ' Lipschitz only,
   ℓ'(f*) = 0 included (`netsor_mlp_sgd_step_all_degrees`)
-- [ ] Open: `ZdotMom` for a zero-limit-pivot use with a nonzero empirical pivot that a later opposite use reads (todo
-  item 4); TailUI (parked; L4 — stability below) for degree ≥ 2 tests of Adam's h2_t without pivots (round 4,
+- [ ] Open: `ZdotMom` when a zero-limit-pivot use with a nonzero empirical pivot, or a later use of its class, is read
+  by a later opposite use (todo item 4); TailUI (parked; L4 — stability below) for degree ≥ 2 tests of Adam's h2_t without pivots (round 4,
   `stable_degree`); the initial-weight law in network form is done for every MLP program (`*_network_law`); only B = 1
   ReLU SGD transfers the output alone (`netsor_relu_mlp_t_steps_network_law`; batch ReLU SGD, Muon and the rest state
   trained averages too); almost-sure convergence; non-Gaussian weights.
