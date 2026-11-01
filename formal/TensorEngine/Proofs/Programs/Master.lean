@@ -89,6 +89,18 @@ lemma PseudoLipschitz.mul' {k : ℕ} {f g : (Fin k → ℝ) → ℝ} {Lf Lg : �
 lemma norm_comp_castLE_le {k a : ℕ} (h : a ≤ k) (u : Fin k → ℝ) : ‖(fun i : Fin a => u (Fin.castLE h i))‖ ≤ ‖u‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => norm_le_pi_norm u _
 
+lemma norm_append_le {a b : ℕ} (u : Fin a → ℝ) (v : Fin b → ℝ) : ‖Fin.append u v‖ ≤ ‖u‖ + ‖v‖ := by
+  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) i
+  · simp only [Fin.append_left, Real.norm_eq_abs]
+    have := norm_le_pi_norm u j
+    simp only [Real.norm_eq_abs] at this
+    linarith [norm_nonneg v]
+  · simp only [Fin.append_right, Real.norm_eq_abs]
+    have := norm_le_pi_norm v j
+    simp only [Real.norm_eq_abs] at this
+    linarith [norm_nonneg u]
+
 lemma pseudoLipschitz_inp {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
     (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ m) L p) (k a : ℕ) :
     ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (inp σ φ k a) L p := by

@@ -26,14 +26,6 @@ variable {M a : ℕ}
 abbrev stacked (h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ) (v : Fin (a + a) → ℝ) : ℝ :=
   h (fun b => v (Fin.castAdd a b)) (fun c => v (Fin.natAdd a c))
 
-lemma norm_append_le (m u : Fin a → ℝ) : ‖(Fin.append m u : Fin (a + a) → ℝ)‖ ≤ ‖m‖ + ‖u‖ := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
-  refine Fin.addCases (fun b => ?_) (fun c => ?_) i
-  · simp only [Fin.append_left]
-    linarith [norm_le_pi_norm m b, norm_nonneg u]
-  · simp only [Fin.append_right]
-    linarith [norm_le_pi_norm u c, norm_nonneg m]
-
 lemma append_sub (m m' u u' : Fin a → ℝ) :
     (Fin.append m u : Fin (a + a) → ℝ) - Fin.append m' u' = Fin.append (m - m') (u - u') := by
   funext i
