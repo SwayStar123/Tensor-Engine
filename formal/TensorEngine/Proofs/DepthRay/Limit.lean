@@ -7,7 +7,7 @@
    and the conditional variance of the transposed branch gradient (`hadamard_transpose`). With W⁰ = 0 one SGD step gives
    the stream (1 − ω)u + β_l v with β an Euler scheme (`zero_branch_one_step`). -/
 import TensorEngine.Proofs.DepthRay.Basic
-import TensorEngine.Proofs.DepthRay.StreamScale
+import TensorEngine.Proofs.DepthRay.StreamNet
 import TensorEngine.Proofs.DepthRay.TStep
 
 open MeasureTheory ProbabilityTheory Finset
@@ -57,23 +57,17 @@ lemma bvec_orth {k : ℕ} (hk : k < L) (i : Fin n) {G : (Idx (2 * L) n → ℝ) 
 lemma disp_orth {l : ℕ} (hl : l ≤ L) (i : Fin n) {G : (Idx (2 * L) n → ℝ) → ℝ} (hGd : Det (past L n l) G)
     (hGm : Measurable G) (hG : MemLp G 2 (Programs.stdG (Idx (2 * L) n))) :
     ∫ Ws, (disp c u y L i Ws - disp c u y l i Ws) * G Ws ∂Programs.stdG (Idx (2 * L) n) = 0 := by
-  have e : ∀ Ws, disp c u y L i Ws - disp c u y l i Ws = ∑ k ∈ Finset.Ico l L, c * bvec c u y Ws k i := by
-    intro Ws
-    have h : ∀ m, gstream c u y Ws m i = u i + ∑ k ∈ Finset.range m, c * bvec c u y Ws k i := fun m => by
-      induction m with
-      | zero => simp [gstream]
-      | succ m ih => rw [gstream_succ, ih, Finset.sum_range_succ]; ring
-    simp only [disp, h]
-    rw [Finset.sum_Ico_eq_sub _ hl]
-    ring
-  simp_rw [e, Finset.sum_mul]
-  rw [integral_finsetSum]
-  · refine Finset.sum_eq_zero fun k hk => ?_
-    have hk' := Finset.mem_Ico.1 hk
-    simp_rw [mul_assoc]
-    rw [integral_const_mul, bvec_orth hy hn hk'.2 i (hGd.mono (past_mono hk'.1)) hGm hG, mul_zero]
-  · intro k hk
-    exact (((bvec_memLp hy hn (Finset.mem_Ico.1 hk).2 i).const_mul c).integrable_mul hG)
+  have h : ∀ Ws m, disp c u y m i Ws = ∑ k ∈ Finset.range m, c * bvec c u y Ws k i := fun Ws m => by
+    induction m with
+    | zero => simp [disp, gstream]
+    | succ m ih =>
+      rw [Finset.sum_range_succ, ← ih]
+      simp only [disp, gstream_succ]
+      ring
+  simp only [h]
+  refine integral_range_diff_orth hl hG (fun k hk => (bvec_memLp hy hn hk i).const_mul c) fun k hlk hkL => ?_
+  simp_rw [mul_assoc]
+  rw [integral_const_mul, bvec_orth hy hn hkL i (hGd.mono (past_mono hlk)) hGm hG, mul_zero]
 
 /-- E Σ_i (x_l − u)_i² ≤ l c² n Y. -/
 lemma integral_disp_sq_le : ∀ l ≤ L,

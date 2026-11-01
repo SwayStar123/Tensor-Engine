@@ -5,16 +5,16 @@
    ms(x_l) ≥ ms(u) + N_l with N_l a sum of increments 2c⟨x_k, B_k y_k/√n⟩_n orthogonal to the past. Kolmogorov's
    inequality (`kolmogorov_orth`, first passage, no conditional expectations) and E N_L² ≤ 4c²LY(ms u + c²LY)/n give
    `stream_min_ms`, uniform in L on the engine's ray c = c₀ L^-α, α ≥ ½. It verifies the forward α ≥ ½ stream reading
-   and the stated `norm eps dominance` for the single-matrix pre-norm network (`netX_min_ms`, `netX_min_ms_ray`). -/
+   and the stated `norm eps dominance` (for the single-matrix pre-norm network: `StreamNet`). -/
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Variance
-import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.Stability.Defs
+import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 set_option linter.unusedSectionVars false
 
-open MeasureTheory ProbabilityTheory
+open MeasureTheory ProbabilityTheory TensorEngine.Rules.Trained
 
 noncomputable section
 
@@ -22,7 +22,7 @@ namespace TensorEngine.DepthRay
 
 section Orth
 
-variable {I : Type*} [Fintype I] [DecidableEq I]
+variable {I : Type} [Fintype I] [DecidableEq I]
 
 /-- H depends only on the coordinates in S. -/
 def Det (S : Set I) (H : (I → ℝ) → ℝ) : Prop :=
@@ -31,38 +31,17 @@ def Det (S : Set I) (H : (I → ℝ) → ℝ) : Prop :=
 lemma Det.mono {S S' : Set I} (h : S ⊆ S') {H : (I → ℝ) → ℝ} (hH : Det S H) : Det S' H :=
   fun w w' hw => hH w w' fun p hp => hw p (h hp)
 
-/-- Measurable functions of disjoint coordinate sets are independent. -/
-lemma indep_of_det {β γ : Type*} [MeasurableSpace β] [MeasurableSpace γ] {S T : Set I} (hST : Disjoint S T)
+/-- Measurable functions of disjoint coordinate sets are independent (`Witness.indep_of_depends_on` on sets). -/
+lemma indep_of_det {β γ : Type} [MeasurableSpace β] [MeasurableSpace γ] {S T : Set I} (hST : Disjoint S T)
     {F : (I → ℝ) → β} {G : (I → ℝ) → γ} (hF : Measurable F) (hG : Measurable G)
     (hFd : ∀ w w' : I → ℝ, (∀ p ∈ S, w p = w' p) → F w = F w')
     (hGd : ∀ w w' : I → ℝ, (∀ p ∈ T, w p = w' p) → G w = G w') :
     IndepFun F G (Programs.stdG I) := by
   classical
-  have hind : iIndepFun (fun i (x : I → ℝ) => x i) (Programs.stdG I) :=
-    iIndepFun_pi (X := fun _ (y : ℝ) => y) (fun _ => aemeasurable_id)
-  set S' : Finset I := Finset.univ.filter (· ∈ S) with hS'
-  set T' : Finset I := Finset.univ.filter (· ∈ T) with hT'
-  have hdisj : Disjoint S' T' := by
-    rw [Finset.disjoint_left]
-    intro p hp hp'
-    simp only [hS', hT', Finset.mem_filter, Finset.mem_univ, true_and] at hp hp'
-    exact Set.disjoint_left.1 hST hp hp'
-  have h := hind.indepFun_finset S' T' hdisj fun i => measurable_pi_apply i
-  have hext : ∀ R : Finset I, Measurable fun v : R → ℝ => (fun q => if hq : q ∈ R then v ⟨q, hq⟩ else 0 : I → ℝ) :=
-    fun R => measurable_pi_iff.2 fun q => by
-      by_cases hq : q ∈ R <;> simp only [hq, dite_true, dite_false] <;> fun_prop
-  have eF : F = (fun v : S' → ℝ => F fun q => if hq : q ∈ S' then v ⟨q, hq⟩ else 0) ∘ fun a (i : S') => a i := by
-    funext w
-    refine hFd _ _ fun q hq => ?_
-    have : q ∈ S' := by simp [hS', hq]
-    simp [this]
-  have eG : G = (fun v : T' → ℝ => G fun q => if hq : q ∈ T' then v ⟨q, hq⟩ else 0) ∘ fun a (i : T') => a i := by
-    funext w
-    refine hGd _ _ fun q hq => ?_
-    have : q ∈ T' := by simp [hT', hq]
-    simp [this]
-  rw [eF, eG]
-  exact h.comp (hF.comp (hext S')) (hG.comp (hext T'))
+  exact Witness.indep_of_depends_on (Finset.univ.filter (· ∈ S)) (Finset.univ.filter (· ∈ T))
+    (Finset.disjoint_filter.2 fun p _ hS hT => Set.disjoint_left.1 hST hS hT) F G hF hG
+    (fun w w' h => hFd w w' fun p hp => h p (by simpa using hp))
+    (fun w w' h => hGd w w' fun p hp => h p (by simpa using hp))
 
 /-- A coordinate outside S is independent of every measurable function of the coordinates in S. -/
 lemma indep_coord {S : Set I} {p : I} (hp : p ∉ S) {H : (I → ℝ) → ℝ} (hd : Det S H) (hm : Measurable H) :
@@ -70,19 +49,9 @@ lemma indep_coord {S : Set I} {p : I} (hp : p ∉ S) {H : (I → ℝ) → ℝ} (
   indep_of_det (S := {p}) (Set.disjoint_singleton_left.2 hp) (measurable_pi_apply p) hm
     (fun _ _ h => h p rfl) hd
 
-lemma integral_coord (p : I) : ∫ w : I → ℝ, w p ∂Programs.stdG I = 0 := by
-  have h := integral_map (μ := Programs.stdG I) (φ := fun w : I → ℝ => w p) (f := fun x : ℝ => x)
-    (measurable_pi_apply p).aemeasurable aestronglyMeasurable_id
-  rw [Programs.map_coord p, integral_id_gaussianReal] at h
-  exact h.symm
+lemma integral_coord (p : I) : ∫ w : I → ℝ, w p ∂Programs.stdG I = 0 := Witness.integral_coord p
 
-lemma integral_coord_sq (p : I) : ∫ w : I → ℝ, w p ^ 2 ∂Programs.stdG I = 1 := by
-  have h := integral_map (μ := Programs.stdG I) (φ := fun w : I → ℝ => w p) (f := fun x : ℝ => x ^ 2)
-    (measurable_pi_apply p).aemeasurable (by fun_prop)
-  have hv := variance_of_integral_eq_zero (μ := gaussianReal 0 1) (X := id) aemeasurable_id
-    integral_id_gaussianReal
-  rw [variance_id_gaussianReal, Programs.map_coord p] at *
-  simpa using h.symm.trans hv.symm
+lemma integral_coord_sq (p : I) : ∫ w : I → ℝ, w p ^ 2 ∂Programs.stdG I = 1 := Witness.integral_coord_sq p
 
 /-- E[w_p H] = 0 for a coordinate p outside S and an S-determined H. -/
 lemma integral_coord_mul {S : Set I} {p : I} (hp : p ∉ S) {H : (I → ℝ) → ℝ} (hd : Det S H)
@@ -165,6 +134,19 @@ lemma block_sq (hq : Function.Injective q) (hS : ∀ a, q a ∉ S) (hd : ∀ a, 
   · simp
 
 end Block
+
+/-- Terms f_k (l ≤ k < L) in L² and orthogonal to an L² function G sum to a limit orthogonal to G: the later
+    increments of a process N_l = Σ_{k<l} f_k are orthogonal to the past. -/
+lemma integral_range_diff_orth {μ : Measure (I → ℝ)} {f : ℕ → (I → ℝ) → ℝ} {G : (I → ℝ) → ℝ} {l L : ℕ}
+    (hl : l ≤ L) (hG : MemLp G 2 μ) (hf : ∀ k < L, MemLp (f k) 2 μ)
+    (h0 : ∀ k, l ≤ k → k < L → ∫ w, f k w * G w ∂μ = 0) :
+    ∫ w, ((∑ k ∈ Finset.range L, f k w) - ∑ k ∈ Finset.range l, f k w) * G w ∂μ = 0 := by
+  have e : ∀ w, (∑ k ∈ Finset.range L, f k w) - ∑ k ∈ Finset.range l, f k w = ∑ k ∈ Finset.Ico l L, f k w :=
+    fun w => (Finset.sum_Ico_eq_sub (fun k => f k w) hl).symm
+  simp_rw [e, Finset.sum_mul]
+  rw [integral_finsetSum]
+  · exact Finset.sum_eq_zero fun k hk => h0 k (Finset.mem_Ico.1 hk).1 (Finset.mem_Ico.1 hk).2
+  · exact fun k hk => ((hf k (Finset.mem_Ico.1 hk).2).integrable_mul hG)
 
 section Kolmogorov
 
@@ -356,11 +338,20 @@ open Programs (Idx matsLaw)
 /-- The coordinates a block k may depend on: earlier blocks and the side blocks L, ..., 2L − 1. -/
 def past (L n k : ℕ) : Set (Idx (2 * L) n) := {p | (p.1 : ℕ) < k ∨ L ≤ (p.1 : ℕ)}
 
+lemma past_mono {L n j l : ℕ} (h : j ≤ l) : past L n j ⊆ past L n l := fun p hp => by
+  simp only [past, Set.mem_ofPred_eq] at hp ⊢
+  omega
+
+/-- y is measurable and y_k reads only the coordinates in S k. -/
+structure Reg {L n : ℕ} (S : ℕ → Set (Idx (2 * L) n))
+    (y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ) : Prop where
+  meas : ∀ k, Measurable (fun p : (Idx (2 * L) n → ℝ) × (Fin n → ℝ) => y k p.1 p.2)
+  causal : ∀ k Ws Ws' x, (∀ p ∈ S k, Ws p = Ws' p) → y k Ws x = y k Ws' x
+
 /-- y is measurable, causal (y_k sees only `past k`) and bounded in mean square by Y. -/
 structure Causal {L n : ℕ} (Y : ℝ) (y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ) : Prop where
   meas : ∀ k, Measurable (fun p : (Idx (2 * L) n → ℝ) × (Fin n → ℝ) => y k p.1 p.2)
-  causal : ∀ k Ws Ws' x, (∀ p : Idx (2 * L) n, ((p.1 : ℕ) < k ∨ L ≤ (p.1 : ℕ)) → Ws p = Ws' p) →
-    y k Ws x = y k Ws' x
+  causal : ∀ k Ws Ws' x, (∀ p ∈ past L n k, Ws p = Ws' p) → y k Ws x = y k Ws' x
   bdd : ∀ k Ws x, Programs.Stab.ms (y k Ws x) ≤ Y
 
 variable {L n : ℕ} {c Y : ℝ} {u : Fin n → ℝ} {y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ}
@@ -375,47 +366,84 @@ lemma wOf_apply {k : ℕ} (hk : k < L) (Ws : Idx (2 * L) n → ℝ) (i j : Fin n
     wOf Ws k i j = Ws (⟨k, by omega⟩, i, j) := by
   simp [wOf, show k < 2 * L by omega, Programs.blk]
 
-lemma yk_meas (hy : Causal Y y) {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k)
-    (j : Fin n) : Measurable fun Ws => y k Ws (gstream c u y Ws k) j :=
+section Reg
+
+variable {S : ℕ → Set (Idx (2 * L) n)} (hy : Reg S y)
+include hy
+
+lemma Reg.yk_meas {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k) (j : Fin n) :
+    Measurable fun Ws => y k Ws (gstream c u y Ws k) j :=
   (measurable_pi_apply j).comp ((hy.meas k).comp (measurable_id.prodMk hg))
 
-lemma bvec_meas (hy : Causal Y y) {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k)
-    (i : Fin n) : Measurable fun Ws => bvec c u y Ws k i := by
+lemma Reg.bvec_meas {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k) (i : Fin n) :
+    Measurable fun Ws => bvec c u y Ws k i := by
   simp only [bvec_apply]
-  exact (Finset.measurable_sum _ fun j _ => (wOf_meas i j).mul (yk_meas hy hg j)).mul measurable_const
+  exact (Finset.measurable_sum _ fun j _ => (wOf_meas i j).mul (hy.yk_meas hg j)).mul measurable_const
 
-lemma gs_meas (hy : Causal Y y) (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k := by
+lemma Reg.gs_meas (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k := by
   induction k with
   | zero => exact measurable_const
   | succ k ih =>
     refine measurable_pi_iff.2 fun i => ?_
     simp only [gstream_succ]
-    exact ((measurable_pi_apply i).comp ih).add (measurable_const.mul (bvec_meas hy ih i))
+    exact ((measurable_pi_apply i).comp ih).add (measurable_const.mul (hy.bvec_meas ih i))
 
-lemma bvec_det (hy : Causal Y y) {k : ℕ} (hk : k < L) {Ws Ws' : Idx (2 * L) n → ℝ}
-    (hW : ∀ p ∈ past L n (k + 1), Ws p = Ws' p) (hg : gstream c u y Ws k = gstream c u y Ws' k) :
-    bvec c u y Ws k = bvec c u y Ws' k := by
+lemma Reg.xcross_meas {k : ℕ} : Measurable fun Ws : Idx (2 * L) n → ℝ => xcross c u y Ws k := by
+  unfold xcross
+  exact (Finset.measurable_sum _ fun j _ => ((measurable_pi_apply j).comp (hy.gs_meas k)).mul
+    (hy.bvec_meas (hy.gs_meas k) j)).div_const _
+
+variable (A : ℕ → Set (Idx (2 * L) n)) (hS : ∀ k < L, S k ⊆ A (k + 1)) (hA : ∀ k < L, A k ⊆ A (k + 1))
+  (hb : ∀ k < L, ∀ p : Idx (2 * L) n, (p.1 : ℕ) = k → p ∈ A (k + 1))
+include hS hA hb
+
+/-- If the coordinates in A (k + 1) cover block k, y_k's reads and A k, then the branch of block k reads only A (k + 1). -/
+lemma Reg.bvec_det {k : ℕ} (hk : k < L) {Ws Ws' : Idx (2 * L) n → ℝ} (hW : ∀ p ∈ A (k + 1), Ws p = Ws' p)
+    (hg : gstream c u y Ws k = gstream c u y Ws' k) : bvec c u y Ws k = bvec c u y Ws' k := by
   funext i
   have hyy : y k Ws (gstream c u y Ws k) = y k Ws' (gstream c u y Ws' k) := by
     rw [hg]
-    exact hy.causal k Ws Ws' _ fun p hp => hW p (by rcases hp with hp | hp <;> simp only [past, Set.mem_ofPred_eq] <;> omega)
+    exact hy.causal k Ws Ws' _ fun p hp => hW p (hS k hk hp)
   simp only [bvec_apply, hyy, wOf_apply hk]
   congr 2
   funext j
-  rw [hW (⟨k, by omega⟩, i, j) (by simp [past])]
+  rw [hW (⟨k, by omega⟩, i, j) (hb k hk _ rfl)]
 
-/-- x_k depends only on the coordinates in `past k` (k ≤ L). -/
-lemma gs_det (hy : Causal Y y) : ∀ k ≤ L, ∀ Ws Ws' : Idx (2 * L) n → ℝ,
-    (∀ p ∈ past L n k, Ws p = Ws' p) → gstream c u y Ws k = gstream c u y Ws' k := by
+/-- x_k reads only A k (k ≤ L). -/
+lemma Reg.gs_det : ∀ k ≤ L, ∀ Ws Ws' : Idx (2 * L) n → ℝ, (∀ p ∈ A k, Ws p = Ws' p) →
+    gstream c u y Ws k = gstream c u y Ws' k := by
   intro k
   induction k with
   | zero => intro _ _ _ _; rfl
   | succ k ih =>
     intro hk Ws Ws' hW
     have hg : gstream c u y Ws k = gstream c u y Ws' k :=
-      ih (by omega) Ws Ws' fun p hp => hW p (by rcases hp with hp | hp <;> simp only [past, Set.mem_ofPred_eq] <;> omega)
+      ih (by omega) Ws Ws' fun p hp => hW p (hA k (by omega) hp)
     funext i
-    rw [gstream_succ, gstream_succ, congrFun hg i, congrFun (bvec_det hy (by omega) hW hg) i]
+    rw [gstream_succ, gstream_succ, congrFun hg i, congrFun (hy.bvec_det A hS hA hb (by omega) hW hg) i]
+
+end Reg
+
+lemma Causal.reg (hy : Causal Y y) : Reg (past L n) y := ⟨hy.meas, hy.causal⟩
+
+lemma gs_meas (hy : Causal Y y) (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k :=
+  hy.reg.gs_meas k
+
+lemma mem_past_succ {k : ℕ} (p : Idx (2 * L) n) (hp : (p.1 : ℕ) = k) : p ∈ past L n (k + 1) := by
+  simp only [past, Set.mem_ofPred_eq]
+  omega
+
+lemma bvec_det (hy : Causal Y y) {k : ℕ} (hk : k < L) {Ws Ws' : Idx (2 * L) n → ℝ}
+    (hW : ∀ p ∈ past L n (k + 1), Ws p = Ws' p) (hg : gstream c u y Ws k = gstream c u y Ws' k) :
+    bvec c u y Ws k = bvec c u y Ws' k :=
+  hy.reg.bvec_det (past L n) (fun _ _ => past_mono (Nat.le_succ _)) (fun _ _ => past_mono (Nat.le_succ _))
+    (fun _ _ p hp => mem_past_succ p hp) hk hW hg
+
+/-- x_k depends only on the coordinates in `past k` (k ≤ L). -/
+lemma gs_det (hy : Causal Y y) : ∀ k ≤ L, ∀ Ws Ws' : Idx (2 * L) n → ℝ,
+    (∀ p ∈ past L n k, Ws p = Ws' p) → gstream c u y Ws k = gstream c u y Ws' k :=
+  hy.reg.gs_det (past L n) (fun _ _ => past_mono (Nat.le_succ _)) (fun _ _ => past_mono (Nat.le_succ _))
+    (fun _ _ p hp => mem_past_succ p hp)
 
 lemma yk_det (hy : Causal Y y) {k : ℕ} (hk : k ≤ L) (j : Fin n) :
     Det (past L n k) (fun Ws => y k Ws (gstream c u y Ws k) j) := fun Ws Ws' hW => by
@@ -435,7 +463,7 @@ lemma abs_le_of_ms (hn : 0 < n) {v : Fin n → ℝ} (hv : Programs.Stab.ms v ≤
 
 lemma yk_memLp (hy : Causal Y y) (hn : 0 < n) (k : ℕ) (j : Fin n) :
     MemLp (fun Ws => y k Ws (gstream c u y Ws k) j) 2 (Programs.stdG (Idx (2 * L) n)) :=
-  MemLp.of_bound (yk_meas hy (gs_meas hy k) j).aestronglyMeasurable (Real.sqrt (n * Y))
+  MemLp.of_bound (hy.reg.yk_meas (gs_meas hy k) j).aestronglyMeasurable (Real.sqrt (n * Y))
     (ae_of_all _ fun Ws => by simpa [Real.norm_eq_abs] using abs_le_of_ms hn (hy.bdd k Ws _) j)
 
 /-- Coordinate (i, j) of block k < L. -/
@@ -443,10 +471,6 @@ abbrev bq (L n k : ℕ) (hk : k < L) (i j : Fin n) : Idx (2 * L) n := (⟨k, by 
 
 lemma bq_notMem {k : ℕ} (hk : k < L) (i j : Fin n) : bq L n k hk i j ∉ past L n k := by
   simp only [past, bq, Set.mem_ofPred_eq]
-  omega
-
-lemma past_mono {j l : ℕ} (h : j ≤ l) : past L n j ⊆ past L n l := fun p hp => by
-  simp only [past, Set.mem_ofPred_eq] at hp ⊢
   omega
 
 /-- The branch of block k < L as a Gaussian combination of the entries of its block. -/
@@ -471,7 +495,7 @@ lemma row_det {k : ℕ} (hk : k ≤ L) (j : Fin n) :
 
 lemma row_meas (k : ℕ) (j : Fin n) :
     Measurable (fun Ws : Idx (2 * L) n → ℝ => y k Ws (gstream c u y Ws k) j * (1 / Real.sqrt n)) :=
-  (yk_meas hy (gs_meas hy k) j).mul measurable_const
+  (hy.reg.yk_meas (gs_meas hy k) j).mul measurable_const
 
 lemma row_memLp (k : ℕ) (j : Fin n) :
     MemLp (fun Ws : Idx (2 * L) n → ℝ => y k Ws (gstream c u y Ws k) j * (1 / Real.sqrt n)) 2
@@ -558,10 +582,6 @@ lemma xh_memLp (k : ℕ) (hk : k ≤ L) (p : Fin n × Fin n) :
   have := h2.mul_const (1 / (n : ℝ))
   refine MemLp.ae_eq (ae_of_all _ fun Ws => ?_) this
   simp [xh, mul_comm, div_eq_mul_inv]
-
-lemma xcross_meas {k : ℕ} (hk : k < L) : Measurable fun Ws : Idx (2 * L) n → ℝ => xcross c u y Ws k := by
-  simp only [xcross_eq_block hk]
-  exact Finset.measurable_sum _ fun p _ => (measurable_pi_apply _).mul (xh_meas hy hn k p)
 
 lemma xcross_memLp {k : ℕ} (hk : k < L) :
     MemLp (fun Ws : Idx (2 * L) n → ℝ => xcross c u y Ws k) 2 (Programs.stdG (Idx (2 * L) n)) := by
@@ -650,9 +670,9 @@ lemma ms_gs_integral_le : ∀ k ≤ L,
     push_cast
     nlinarith [sq_nonneg c]
 
-lemma nsum_meas {l : ℕ} (hl : l ≤ L) : Measurable fun Ws : Idx (2 * L) n → ℝ => nsum c u y Ws l :=
-  Finset.measurable_sum _ fun _ hk =>
-    measurable_const.mul (xcross_meas hy hn (lt_of_lt_of_le (Finset.mem_range.1 hk) hl))
+omit hn in
+lemma nsum_meas {l : ℕ} : Measurable fun Ws : Idx (2 * L) n → ℝ => nsum c u y Ws l :=
+  Finset.measurable_sum _ fun _ _ => measurable_const.mul hy.reg.xcross_meas
 
 lemma nsum_memLp {l : ℕ} (hl : l ≤ L) :
     MemLp (fun Ws : Idx (2 * L) n → ℝ => nsum c u y Ws l) 2 (Programs.stdG (Idx (2 * L) n)) :=
@@ -670,22 +690,13 @@ lemma nsum_det {l : ℕ} (hl : l ≤ L) : Det (past L n l) (fun Ws => nsum c u y
 lemma nsum_orth {l : ℕ} (hl : l ≤ L) {G : (Idx (2 * L) n → ℝ) → ℝ} (hGd : Det (past L n l) G)
     (hGm : Measurable G) (hG : MemLp G 2 (Programs.stdG (Idx (2 * L) n))) :
     ∫ Ws, (nsum c u y Ws L - nsum c u y Ws l) * G Ws ∂Programs.stdG (Idx (2 * L) n) = 0 := by
-  have e : ∀ Ws : Idx (2 * L) n → ℝ, nsum c u y Ws L - nsum c u y Ws l
-      = ∑ k ∈ Finset.Ico l L, 2 * c * xcross c u y Ws k := fun Ws =>
-    (Finset.sum_Ico_eq_sub (fun k => 2 * c * xcross c u y Ws k) hl).symm
-  simp_rw [e, Finset.sum_mul]
-  rw [integral_finsetSum]
-  · refine Finset.sum_eq_zero fun k hk => ?_
-    have hk' := Finset.mem_Ico.1 hk
-    have := xcross_orth hy hn (c := c) (u := u) hk'.2 (hGd.mono (past_mono hk'.1)) hGm hG
-    calc ∫ Ws, 2 * c * xcross c u y Ws k * G Ws ∂Programs.stdG (Idx (2 * L) n)
-        = ∫ Ws, (2 * c) * (xcross c u y Ws k * G Ws) ∂Programs.stdG (Idx (2 * L) n) :=
-          integral_congr_ae (ae_of_all _ fun Ws => by ring)
-      _ = 0 := by rw [integral_const_mul, this, mul_zero]
-  · intro k hk
-    have hk' := Finset.mem_Ico.1 hk
-    have := ((xcross_memLp hy hn hk'.2 (c := c) (u := u)).const_mul (2 * c)).integrable_mul hG
-    exact this
+  refine integral_range_diff_orth hl hG (fun k hk => (xcross_memLp hy hn hk (c := c) (u := u)).const_mul (2 * c))
+    fun k hlk hkL => ?_
+  have := xcross_orth hy hn (c := c) (u := u) hkL (hGd.mono (past_mono hlk)) hGm hG
+  calc ∫ Ws, 2 * c * xcross c u y Ws k * G Ws ∂Programs.stdG (Idx (2 * L) n)
+      = ∫ Ws, (2 * c) * (xcross c u y Ws k * G Ws) ∂Programs.stdG (Idx (2 * L) n) :=
+        integral_congr_ae (ae_of_all _ fun Ws => by ring)
+    _ = 0 := by rw [integral_const_mul, this, mul_zero]
 
 /-- E N_l² ≤ l · 4c² (Y/n)(ms u + L c² Y) for l ≤ L. -/
 lemma integral_nsum_sq_le (hY : 0 ≤ Y) : ∀ l ≤ L, ∫ Ws, nsum c u y Ws l ^ 2 ∂Programs.stdG (Idx (2 * L) n)
@@ -714,7 +725,7 @@ lemma integral_nsum_sq_le (hY : 0 ≤ Y) : ∀ l ≤ L, ∫ Ws, nsum c u y Ws l 
       i1.add (i2.const_mul _)
     rw [integral_add i4 (i3.const_mul _), integral_add i1 (i2.const_mul _),
       integral_const_mul, integral_const_mul,
-      xcross_orth hy hn hl' (nsum_det hy hn hl'.le) (nsum_meas hy hn hl'.le) hN]
+      xcross_orth hy hn hl' (nsum_det hy hn hl'.le) (nsum_meas hy) hN]
     have h1 := integral_xcross_sq_le hy hn hl' (c := c) (u := u)
     have h2 := ms_gs_integral_le hy hn l hl'.le (c := c) (u := u)
     have hl'' : (l : ℝ) ≤ L := by exact_mod_cast hl'.le
@@ -743,7 +754,7 @@ theorem stream_min_ms {L n : ℕ} (hn : 0 < n) {c Y t : ℝ} (ht : 0 < t) (hY : 
       ≤ ENNReal.ofReal (4 * c ^ 2 * L * Y * (Programs.Stab.ms u + c ^ 2 * L * Y) / (n * t ^ 2)) := by
   have hy : Causal Y y := ⟨hym, hyc, hyb⟩
   have hK := kolmogorov_orth (past L n) (fun l Ws => nsum c u y Ws l) L (fun j l hjl _ => past_mono hjl)
-    (fun l hl => nsum_meas hy hn hl) (fun l hl => nsum_det hy hn hl) (fun l hl => nsum_memLp hy hn hl)
+    (fun l _ => nsum_meas hy) (fun l hl => nsum_det hy hn hl) (fun l hl => nsum_memLp hy hn hl)
     (fun l hl G hGd hGm hG => nsum_orth hy hn hl hGd hGm hG) ht
   refine (measure_mono ?_).trans (hK.trans (ENNReal.ofReal_le_ofReal ?_))
   · rintro Ws ⟨l, hl, hlt⟩
@@ -757,73 +768,6 @@ theorem stream_min_ms {L n : ℕ} (hn : 0 < n) {c Y t : ℝ} (ht : 0 < t) (hY : 
           div_le_div_of_nonneg_right hI (sq_nonneg t)
       _ = _ := by
           field_simp
-
-/-- The single-matrix network is a gstream (the side family unused). -/
-theorem netX_eq_gstream (act : ℝ → ℝ) (ε γ c : ℝ) {L n : ℕ} (u : Fin n → ℝ) (Ws : Programs.Idx (2 * L) n → ℝ)
-    (l : ℕ) : Programs.PreNorm.netX act ε γ c (wOf Ws) u l
-      = gstream c u (fun _ _ x j => act (Programs.PreNorm.nz ε γ x j)) Ws l := by
-  induction l with
-  | zero => rfl
-  | succ l ih =>
-    funext i
-    simp only [Programs.PreNorm.netX, Programs.PreNorm.blockMap, gstream, ih]
-
-lemma nz_meas {n : ℕ} (ε γ : ℝ) (j : Fin n) : Measurable fun x : Fin n → ℝ => Programs.PreNorm.nz ε γ x j := by
-  simp only [Programs.PreNorm.nz_apply, Programs.PreNorm.rr, Programs.Stab.ms]
-  fun_prop
-
-/-- The single-matrix pre-norm network: the stream keeps its embedding scale at init, with Y = A²γ². -/
-theorem netX_min_ms {L n : ℕ} (hn : 0 < n) {act : ℝ → ℝ} {A ε γ c t : ℝ} (hε : 0 ≤ ε) (ht : 0 < t)
-    (hA : 0 ≤ A) (h0 : act 0 = 0) (hlip : ∀ x y, |act x - act y| ≤ A * |x - y|) (hm : Measurable act)
-    (u : Fin n → ℝ) :
-    Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L, Programs.Stab.ms (Programs.PreNorm.netX act ε γ c (wOf Ws) u l)
-        < Programs.Stab.ms u - t}
-      ≤ ENNReal.ofReal (4 * c ^ 2 * L * (A ^ 2 * γ ^ 2) * (Programs.Stab.ms u + c ^ 2 * L * (A ^ 2 * γ ^ 2))
-          / (n * t ^ 2)) := by
-  have hb : Programs.ResNet.Bounds act (fun _ => 0) (fun _ => 0) A 0 0 :=
-    ⟨hA, le_rfl, le_rfl, h0, hlip, fun _ => by simp, fun _ => by simp⟩
-  simp only [netX_eq_gstream]
-  refine stream_min_ms hn ht (by positivity) u _ (fun k => ?_) (fun _ _ _ _ _ => rfl) (fun k Ws x => ?_)
-  · refine measurable_pi_iff.2 fun j => hm.comp ?_
-    exact (nz_meas ε γ j).comp measurable_snd
-  · have h1 := Programs.PreNorm.nrm_branch_le0 (γ := γ) (dact := fun _ => 0) (dl := fun _ => 0)
-      (Bd := 0) (Bl := 0) hε hb x
-    rw [← Programs.ResNet.nrm_sq]
-    calc _ ≤ (A * |γ|) ^ 2 := by gcongr; exact Programs.ResNet.nrm_nonneg _
-      _ = A ^ 2 * γ ^ 2 := by rw [mul_pow, sq_abs]
-
-/-- On the engine's ray c = c₀ L^-α, α ≥ ½: the bound is uniform in L and tends to 0 as n → ∞. -/
-theorem netX_min_ms_ray {L n : ℕ} (hn : 0 < n) {act : ℝ → ℝ} {A ε γ c₀ α t : ℝ} (hε : 0 ≤ ε) (ht : 0 < t)
-    (hA : 0 ≤ A) (h0 : act 0 = 0) (hlip : ∀ x y, |act x - act y| ≤ A * |x - y|) (hm : Measurable act)
-    (hα : 1 / 2 ≤ α) (hL : 1 ≤ L) (u : Fin n → ℝ) :
-    Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L, Programs.Stab.ms
-        (Programs.PreNorm.netX act ε γ (c₀ * (L : ℝ) ^ (-α)) (wOf Ws) u l) < Programs.Stab.ms u - t}
-      ≤ ENNReal.ofReal (4 * c₀ ^ 2 * (A ^ 2 * γ ^ 2) * (Programs.Stab.ms u + c₀ ^ 2 * (A ^ 2 * γ ^ 2))
-          / (n * t ^ 2)) := by
-  refine (netX_min_ms hn hε ht hA h0 hlip hm u).trans (ENNReal.ofReal_le_ofReal ?_)
-  have hL' : (1 : ℝ) ≤ L := by exact_mod_cast hL
-  have hc : (c₀ * (L : ℝ) ^ (-α)) ^ 2 * L ≤ c₀ ^ 2 := by
-    have h1 : ((L : ℝ) ^ (-α)) ^ 2 * L = (L : ℝ) ^ (1 - 2 * α) := by
-      rw [← Real.rpow_natCast, ← Real.rpow_mul (by linarith), ← Real.rpow_add_one (by linarith)]
-      ring_nf
-    have h2 : (L : ℝ) ^ (1 - 2 * α) ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hL' (by linarith)
-    calc (c₀ * (L : ℝ) ^ (-α)) ^ 2 * L = c₀ ^ 2 * (((L : ℝ) ^ (-α)) ^ 2 * L) := by ring
-      _ ≤ c₀ ^ 2 * 1 := by rw [h1]; gcongr
-      _ = c₀ ^ 2 := mul_one _
-  have hY : 0 ≤ A ^ 2 * γ ^ 2 := by positivity
-  have hms : 0 ≤ Programs.Stab.ms u := by
-    unfold Programs.Stab.ms
-    positivity
-  rw [div_le_div_iff_of_pos_right (by positivity)]
-  have hq : 0 ≤ (c₀ * (L : ℝ) ^ (-α)) ^ 2 * L := by positivity
-  have e : ∀ Y' : ℝ, 4 * (c₀ * (L : ℝ) ^ (-α)) ^ 2 * L * Y' * (Programs.Stab.ms u + (c₀ * (L : ℝ) ^ (-α)) ^ 2 * L * Y')
-      = 4 * ((c₀ * (L : ℝ) ^ (-α)) ^ 2 * L) * Y' * (Programs.Stab.ms u + ((c₀ * (L : ℝ) ^ (-α)) ^ 2 * L) * Y') :=
-    fun Y' => by ring
-  rw [e]
-  generalize (c₀ * (L : ℝ) ^ (-α)) ^ 2 * L = P at hc hq
-  generalize A ^ 2 * γ ^ 2 = Y' at hY
-  have hd : 0 ≤ c₀ ^ 2 - P := by linarith
-  nlinarith [mul_nonneg (mul_nonneg hY hms) hd, mul_nonneg (mul_nonneg (sq_nonneg Y') hd) (by positivity : 0 ≤ c₀ ^ 2 + P)]
 
 section TwoMatrix
 

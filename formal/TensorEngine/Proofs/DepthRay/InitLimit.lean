@@ -15,8 +15,8 @@
    every depth) as an order-independent width-depth limit at init. -/
 import TensorEngine.Proofs.DepthRay.Basic
 import TensorEngine.Proofs.DepthRay.StreamScale
-import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Stability.Tail
 
 set_option linter.unusedSectionVars false
@@ -713,57 +713,26 @@ lemma kn_mono {a b a' b' : ℕ} (ha : a ≤ a') (hb : b ≤ b') : kn L n a b ⊆
   simp only [kn, Set.mem_ofPred_eq] at hp ⊢
   omega
 
-/-- y is measurable and causal: y_k sees the blocks < k and the side blocks L, ..., L + k. -/
-structure Reg {L n : ℕ} (y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ) : Prop where
-  meas : ∀ k, Measurable (fun p : (Idx (2 * L) n → ℝ) × (Fin n → ℝ) => y k p.1 p.2)
-  causal : ∀ k Ws Ws' x, (∀ p : Idx (2 * L) n, (p.1 : ℕ) < k ∨ (L ≤ (p.1 : ℕ) ∧ (p.1 : ℕ) ≤ L + k) → Ws p = Ws' p) →
-    y k Ws x = y k Ws' x
-
 variable {c : ℝ} {u : Fin n → ℝ} {y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ}
 
-lemma yk_meas' (hy : Reg y) {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k)
-    (j : Fin n) : Measurable fun Ws => y k Ws (gstream c u y Ws k) j :=
-  (measurable_pi_apply j).comp ((hy.meas k).comp (measurable_id.prodMk hg))
+/-- y_k sees the blocks < k and the side blocks L, ..., L + k. -/
+abbrev KReg (y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ) : Prop := Reg (fun k => kn L n k (k + 1)) y
 
-lemma bvec_meas' (hy : Reg y) {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k)
-    (i : Fin n) : Measurable fun Ws => bvec c u y Ws k i := by
-  simp only [bvec_apply]
-  exact (Finset.measurable_sum _ fun j _ => (wOf_meas i j).mul (yk_meas' hy hg j)).mul measurable_const
-
-lemma gs_meas' (hy : Reg y) (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k := by
-  induction k with
-  | zero => exact measurable_const
-  | succ k ih =>
-    refine measurable_pi_iff.2 fun i => ?_
-    simp only [gstream_succ]
-    exact ((measurable_pi_apply i).comp ih).add (measurable_const.mul (bvec_meas' hy ih i))
-
-lemma bvec_det' (hy : Reg y) {k : ℕ} (hk : k < L) {Ws Ws' : Idx (2 * L) n → ℝ}
+lemma bvec_det_kn (hy : KReg y) {k : ℕ} (hk : k < L) {Ws Ws' : Idx (2 * L) n → ℝ}
     (hW : ∀ p ∈ kn L n (k + 1) (k + 1), Ws p = Ws' p) (hg : gstream c u y Ws k = gstream c u y Ws' k) :
-    bvec c u y Ws k = bvec c u y Ws' k := by
-  funext i
-  have hyy : y k Ws (gstream c u y Ws k) = y k Ws' (gstream c u y Ws' k) := by
-    rw [hg]
-    exact hy.causal k Ws Ws' _ fun p hp => hW p (by
+    bvec c u y Ws k = bvec c u y Ws' k :=
+  hy.bvec_det (fun k => kn L n k k) (fun _ _ => kn_mono (Nat.le_succ _) le_rfl)
+    (fun _ _ => kn_mono (Nat.le_succ _) (Nat.le_succ _)) (fun _ _ p hp => by
       simp only [kn, Set.mem_ofPred_eq]
-      omega)
-  simp only [bvec_apply, hyy, wOf_apply hk]
-  congr 2
-  funext j
-  rw [hW (⟨k, by omega⟩, i, j) (by simp [kn])]
+      omega) hk hW hg
 
 /-- x_k depends only on the blocks < k and the side blocks L, ..., L + k − 1. -/
-lemma gs_det' (hy : Reg y) : ∀ k ≤ L, ∀ Ws Ws' : Idx (2 * L) n → ℝ,
-    (∀ p ∈ kn L n k k, Ws p = Ws' p) → gstream c u y Ws k = gstream c u y Ws' k := by
-  intro k
-  induction k with
-  | zero => intro _ _ _ _; rfl
-  | succ k ih =>
-    intro hk Ws Ws' hW
-    have hg : gstream c u y Ws k = gstream c u y Ws' k :=
-      ih (by omega) Ws Ws' fun p hp => hW p (kn_mono (Nat.le_succ k) (Nat.le_succ k) hp)
-    funext i
-    rw [gstream_succ, gstream_succ, congrFun hg i, congrFun (bvec_det' hy (by omega) hW hg) i]
+lemma gs_det_kn (hy : KReg y) : ∀ k ≤ L, ∀ Ws Ws' : Idx (2 * L) n → ℝ,
+    (∀ p ∈ kn L n k k, Ws p = Ws' p) → gstream c u y Ws k = gstream c u y Ws' k :=
+  hy.gs_det (fun k => kn L n k k) (fun _ _ => kn_mono (Nat.le_succ _) le_rfl)
+    (fun _ _ => kn_mono (Nat.le_succ _) (Nat.le_succ _)) fun _ _ p hp => by
+      simp only [kn, Set.mem_ofPred_eq]
+      omega
 
 lemma setBlk_agree {Ws : Idx (2 * L) n → ℝ} {w : Fin (2 * L)} (Z : Fin n × Fin n → ℝ) {S : Set (Idx (2 * L) n)}
     (hS : ∀ p ∈ S, p.1 ≠ w) : ∀ p ∈ S, setBlk Ws w Z p = Ws p := fun p hp => setBlk_apply_of_ne Ws Z (hS p hp)
@@ -798,13 +767,13 @@ lemma Mk_succ (F : ℝ → ℝ) (Ws : Idx (2 * L) n → ℝ) (k : ℕ) :
 
 section Resample
 
-variable (hy : Reg y) {k : ℕ} (hk : k < L)
+variable (hy : KReg y) {k : ℕ} (hk : k < L)
 include hy hk
 
 /-- Resampling block k leaves x_k and y_k unchanged. -/
 lemma gs_setBlk_blk (Ws : Idx (2 * L) n → ℝ) (Z : Fin n × Fin n → ℝ) :
     gstream c u y (setBlk Ws ⟨k, by omega⟩ Z) k = gstream c u y Ws k :=
-  gs_det' hy k hk.le _ _ (setBlk_agree Z fun p hp => by
+  gs_det_kn hy k hk.le _ _ (setBlk_agree Z fun p hp => by
     simp only [kn, Set.mem_ofPred_eq] at hp
     intro h
     have : (p.1 : ℕ) = k := by rw [h]
@@ -813,6 +782,7 @@ lemma gs_setBlk_blk (Ws : Idx (2 * L) n → ℝ) (Z : Fin n × Fin n → ℝ) :
 lemma y_setBlk_blk (Ws : Idx (2 * L) n → ℝ) (Z : Fin n × Fin n → ℝ) (x : Fin n → ℝ) :
     y k (setBlk Ws ⟨k, by omega⟩ Z) x = y k Ws x :=
   hy.causal k _ _ x fun p hp => setBlk_apply_of_ne _ Z fun h => by
+    simp only [kn, Set.mem_ofPred_eq] at hp
     have : (p.1 : ℕ) = k := by rw [h]
     omega
 
@@ -852,7 +822,7 @@ lemma xcross_setBlk_blk (Ws : Idx (2 * L) n → ℝ) (Z : Fin n × Fin n → ℝ
 /-- Resampling side block L + k leaves x_k unchanged. -/
 lemma gs_setBlk_side (Ws : Idx (2 * L) n → ℝ) (Z : Fin n × Fin n → ℝ) :
     gstream c u y (setBlk Ws ⟨L + k, by omega⟩ Z) k = gstream c u y Ws k :=
-  gs_det' hy k hk.le _ _ (setBlk_agree Z fun p hp => by
+  gs_det_kn hy k hk.le _ _ (setBlk_agree Z fun p hp => by
     simp only [kn, Set.mem_ofPred_eq] at hp
     intro h
     have : (p.1 : ℕ) = L + k := by rw [h]
@@ -873,7 +843,7 @@ end Resample
 /-- Hypotheses on the side branch (generic init-limit theorem). -/
 structure Side {L n : ℕ} (Y Cv : ℝ) (F : ℝ → ℝ)
     (y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ) : Prop where
-  reg : Reg y
+  reg : KReg y
   fm : Measurable F
   f0 : ∀ M, 0 ≤ F M
   fY : ∀ M, F M ≤ Y
@@ -896,28 +866,22 @@ local notation "γn" => stdG (Fin n × Fin n)
 include hs in
 lemma Phi_meas (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => Phi c u y Ws k := by
   unfold Phi Programs.Stab.ms
-  exact (Finset.measurable_sum _ fun j _ => (yk_meas' hs.reg (gs_meas' hs.reg k) j).pow_const 2).div_const _
+  exact (Finset.measurable_sum _ fun j _ => (hs.reg.yk_meas (hs.reg.gs_meas k) j).pow_const 2).div_const _
 
 include hs in
 lemma Mk_meas (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => Mk c u y Ws k := by
   unfold Mk Programs.Stab.ms
-  exact (Finset.measurable_sum _ fun j _ => ((measurable_pi_apply j).comp (gs_meas' hs.reg k)).pow_const 2).div_const _
+  exact (Finset.measurable_sum _ fun j _ => ((measurable_pi_apply j).comp (hs.reg.gs_meas k)).pow_const 2).div_const _
 
 include hs in
 lemma Msb_meas {k : ℕ} : Measurable fun Ws : Idx (2 * L) n → ℝ => Msb c u y Ws k := by
   unfold Msb Programs.Stab.ms
-  exact (Finset.measurable_sum _ fun j _ => (bvec_meas' hs.reg (gs_meas' hs.reg k) j).pow_const 2).div_const _
-
-include hs in
-lemma xcross_meas'' {k : ℕ} : Measurable fun Ws : Idx (2 * L) n → ℝ => xcross c u y Ws k := by
-  unfold xcross
-  exact (Finset.measurable_sum _ fun j _ => ((measurable_pi_apply j).comp (gs_meas' hs.reg k)).mul
-    (bvec_meas' hs.reg (gs_meas' hs.reg k) j)).div_const _
+  exact (Finset.measurable_sum _ fun j _ => (hs.reg.bvec_meas (hs.reg.gs_meas k) j).pow_const 2).div_const _
 
 include hs in
 lemma Aterm_meas {k : ℕ} : Measurable fun Ws : Idx (2 * L) n → ℝ => Aterm c u y Ws k := by
   unfold Aterm
-  exact (measurable_const.mul (xcross_meas'' hs)).add (measurable_const.mul ((Msb_meas hs).sub (Phi_meas hs k)))
+  exact (measurable_const.mul hs.reg.xcross_meas).add (measurable_const.mul ((Msb_meas hs).sub (Phi_meas hs k)))
 
 include hs in
 lemma Bterm_meas (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => Bterm F c u y Ws k :=
@@ -1005,7 +969,7 @@ lemma Mk_moment (hn : 0 < n) : ∀ k ≤ L, Integrable (fun Ws => Mk c u y Ws k)
         rw [integral_rowM hn]
         rfl)
     have hXI : Integrable (fun Ws => xcross c u y Ws k) νI :=
-      ((hI.fun_add hB.1).div_const 2).mono' (xcross_meas'' hs).aestronglyMeasurable
+      ((hI.fun_add hB.1).div_const 2).mono' hs.reg.xcross_meas.aestronglyMeasurable
         (Filter.Eventually.of_forall fun Ws => by
           rw [Real.norm_eq_abs]
           exact abs_xcross_le Ws k)
@@ -1118,24 +1082,19 @@ lemma Bterm_moment (hn : 0 < n) {k : ℕ} (hk : k < L) :
 include hs in
 lemma Aterm_det {k : ℕ} (hk : k < L) : Det (kn L n (k + 1) (k + 1)) fun Ws => Aterm c u y Ws k := by
   intro Ws Ws' hW
-  have hg := gs_det' (c := c) (u := u) hs.reg k hk.le Ws Ws' fun p hp =>
+  have hg := gs_det_kn (c := c) (u := u) hs.reg k hk.le Ws Ws' fun p hp =>
     hW p (kn_mono (Nat.le_succ k) (Nat.le_succ k) hp)
-  have hb := bvec_det' hs.reg hk hW hg
+  have hb := bvec_det_kn hs.reg hk hW hg
   have hy' : y k Ws (gstream c u y Ws' k) = y k Ws' (gstream c u y Ws' k) :=
-    hs.reg.causal k Ws Ws' _ fun p hp => hW p (by
-      simp only [kn, Set.mem_ofPred_eq]
-      omega)
+    hs.reg.causal k Ws Ws' _ fun p hp => hW p (kn_mono (Nat.le_succ k) le_rfl hp)
   simp only [Aterm, xcross, Msb, Phi, hg, hb, hy']
 
 include hs in
 lemma Bterm_det {k : ℕ} (hk : k < L) : Det (kn L n k (k + 1)) fun Ws => Bterm F c u y Ws k := by
   intro Ws Ws' hW
-  have hg := gs_det' (c := c) (u := u) hs.reg k hk.le Ws Ws' fun p hp =>
+  have hg := gs_det_kn (c := c) (u := u) hs.reg k hk.le Ws Ws' fun p hp =>
     hW p (kn_mono le_rfl (Nat.le_succ k) hp)
-  have hy' : y k Ws (gstream c u y Ws' k) = y k Ws' (gstream c u y Ws' k) :=
-    hs.reg.causal k Ws Ws' _ fun p hp => hW p (by
-      simp only [kn, Set.mem_ofPred_eq]
-      omega)
+  have hy' : y k Ws (gstream c u y Ws' k) = y k Ws' (gstream c u y Ws' k) := hs.reg.causal k Ws Ws' _ hW
   simp only [Bterm, Phi, Mk, hg, hy']
 
 include hs hY in
@@ -1262,18 +1221,9 @@ include hs hY hCv in
 /-- The increments of N are orthogonal to every L² function of the coordinates revealed before step l. -/
 lemma Nsum_orth (hn : 0 < n) {l : ℕ} (hl : l ≤ L) {G : (Idx (2 * L) n → ℝ) → ℝ}
     (hGd : Det (kn L n l l) G) (hG : MemLp G 2 νI) :
-    ∫ Ws, (Nsum F c u y Ws L - Nsum F c u y Ws l) * G Ws ∂νI = 0 := by
-  have e : ∀ Ws : Idx (2 * L) n → ℝ, Nsum F c u y Ws L - Nsum F c u y Ws l
-      = ∑ k ∈ Finset.Ico l L, Dterm F c u y Ws k := fun Ws =>
-    (Finset.sum_Ico_eq_sub (fun k => Dterm F c u y Ws k) hl).symm
-  simp_rw [e, Finset.sum_mul]
-  rw [integral_finsetSum]
-  · refine Finset.sum_eq_zero fun k hk => ?_
-    have hk' := Finset.mem_Ico.1 hk
-    exact Dterm_orth hs hY hCv hn hk'.2 (hGd.mono (kn_mono hk'.1 hk'.1)) hG
-  · intro k hk
-    have hk' := Finset.mem_Ico.1 hk
-    exact (Dterm_memLp hs hY hCv hn hk'.2 (c := c) (u := u)).integrable_mul hG
+    ∫ Ws, (Nsum F c u y Ws L - Nsum F c u y Ws l) * G Ws ∂νI = 0 :=
+  integral_range_diff_orth hl hG (fun _ hk => Dterm_memLp hs hY hCv hn hk (c := c) (u := u)) fun _ hlk hkL =>
+    Dterm_orth hs hY hCv hn hkL (hGd.mono (kn_mono hlk hlk)) hG
 
 include hs hY hCv in
 /-- E N_l² ≤ l (4c²Y(ms u + L c²Y) + 2c⁴Y² + c⁴Cv)/n. -/
@@ -1360,7 +1310,10 @@ theorem stream_ms_init_limit_gap (hn : 0 < n) {c Y Cv Λ m t : ℝ} (ht : 0 < t)
         Real.exp (c ^ 2 * L * Λ) * t < |ms (gstream c u y Ws l) - qseq c F (ms u) l|}
       ≤ ENNReal.ofReal ((4 * c ^ 2 * L * Y * (ms u + c ^ 2 * L * Y) + 2 * c ^ 4 * L * Y ^ 2
             + c ^ 4 * L * Cv) / (n * t ^ 2)) := by
-  have hs : Side Y Cv F y := ⟨⟨hym, hyc⟩, hFm, hF0, hFY, hint, hmean, hvar, hsq⟩
+  have hreg : KReg y := ⟨hym, fun k Ws Ws' x h => hyc k Ws Ws' x fun p hp => h p (by
+    simp only [kn, Set.mem_ofPred_eq]
+    omega)⟩
+  have hs : Side Y Cv F y := ⟨hreg, hFm, hF0, hFY, hint, hmean, hvar, hsq⟩
   refine (measure_mono ?_).trans (Nsum_tail hs hY hCv hn (c := c) (u := u) ht)
   rintro Ws ⟨l, hl, hlt⟩
   by_contra hcon

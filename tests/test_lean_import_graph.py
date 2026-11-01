@@ -14,8 +14,9 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # the attention-ball claims (statements about the executed RMS-norm VJP) joined Ops.Norm's importers, and 163 with the
 # NormAdam program (Adam training through the executed RMS norm), 177 with its relu limits; 170 once the program's
 # configuration (`NormAdam.Cfg`) and ideal program (`NormAdam.Construction`) no longer import the executed network;
-# 184 (Ops.Norm) and 124 (Generated.Norm) with the DepthRay area (task 45: the executed pre-norm and nGPT stacks read the
-# RMS norm through `PreNormLimit`, `TrainedStack` and the stack programs).
+# 183 (Ops.Norm) and 122 (Generated.Norm) with the DepthRay area (task 45): `OpBounds`, `StreamNet`, `TStep` and `Lower`
+# read the executed pre-norm network through `PreNormLimit`, `AdamMlp` and `Sphere` the trained stacks through
+# `TrainedStack`; `StreamScale`, `AvgEvent`, `InitLimit` and `Prefix` do not read the norm.
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 190}
 GENERATED_BUDGET = 130

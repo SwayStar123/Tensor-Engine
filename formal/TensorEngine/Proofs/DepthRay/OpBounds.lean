@@ -8,6 +8,7 @@
    init-weight secant plus the weight difference, and a Gronwall lemma with per-step coefficients. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.DiscreteGronwall
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 
 open Finset
@@ -232,26 +233,8 @@ end Vjp
 
 lemma gronwall_var {a r κ : ℕ → ℝ} (ha : ∀ k, 0 ≤ a k) (hr : ∀ k, 0 ≤ r k) (hκ : ∀ k, 0 ≤ κ k) (N : ℕ)
     (h : ∀ k < N, a (k + 1) ≤ (1 + r k) * a k + κ k) :
-    a N ≤ Real.exp (∑ k ∈ range N, r k) * (a 0 + ∑ k ∈ range N, κ k) := by
-  induction N with
-  | zero => simp
-  | succ N ih =>
-      have h1 := ih fun k hk => h k (Nat.lt_succ_of_lt hk)
-      have h2 := h N (Nat.lt_succ_self N)
-      have hP : 1 ≤ Real.exp (∑ k ∈ range N, r k) := Real.one_le_exp (sum_nonneg fun k _ => hr k)
-      have he : 1 + r N ≤ Real.exp (r N) := by linarith [Real.add_one_le_exp (r N)]
-      have hQ : 1 ≤ Real.exp (r N) := Real.one_le_exp (hr N)
-      have hK : 0 ≤ ∑ k ∈ range N, κ k := sum_nonneg fun k _ => hκ k
-      rw [sum_range_succ, sum_range_succ, Real.exp_add]
-      set P := Real.exp (∑ k ∈ range N, r k)
-      set Q := Real.exp (r N)
-      set K := ∑ k ∈ range N, κ k
-      have hk := hκ N
-      have h3 : κ N ≤ P * Q * κ N := by nlinarith [mul_le_mul hP hQ zero_le_one (by linarith)]
-      calc a (N + 1) ≤ (1 + r N) * a N + κ N := h2
-        _ ≤ Q * a N + κ N := by gcongr; exact ha N
-        _ ≤ Q * (P * (a 0 + K)) + κ N := by gcongr
-        _ ≤ P * Q * (a 0 + (K + κ N)) := by nlinarith [ha 0]
+    a N ≤ Real.exp (∑ k ∈ range N, r k) * (a 0 + ∑ k ∈ range N, κ k) :=
+  Rules.gronwall_discrete a r κ N hr hκ (ha 0) h N le_rfl
 
 /-! ### The network with per-block bounds -/
 
