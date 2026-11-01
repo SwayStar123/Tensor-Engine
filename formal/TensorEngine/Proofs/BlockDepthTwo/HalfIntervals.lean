@@ -1,6 +1,7 @@
 /- All initial interval operators of the two-matrix Gaussian stack at the square-root depth scale. -/
 import TensorEngine.Proofs.BlockDepthTwo.HalfLaw
-import TensorEngine.Proofs.DepthRay.OneStepJoint
+import TensorEngine.Proofs.DepthRay.AvgEvent
+import TensorEngine.Proofs.DepthRay.SuffixBound
 
 open MeasureTheory ProbabilityTheory Finset
 

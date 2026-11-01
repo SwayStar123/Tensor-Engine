@@ -1,5 +1,6 @@
-/- The depth-averaged operator-norm event for L independent Gaussian blocks, at any level of the net argument. -/
-import TensorEngine.Proofs.DepthRay.OpBounds
+/- The operator-norm events for L independent Gaussian blocks: depth-averaged at any level of the net argument, and
+   for all blocks at once (`event_compl_le`, a union bound). -/
+import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.DepthRay.StreamScale
 import TensorEngine.Proofs.Programs.Stability.Net
 import TensorEngine.Proofs.Programs.Stability.Reduce
@@ -271,5 +272,40 @@ theorem avg_opnorm_event (L n : ℕ) (hn : 0 < n) {a t δ : ℝ} (ha : 0 < a) (h
         measure_mono (hsub.trans fun Ws h => show δ * L ≤ S Ws from le_of_lt h)
     _ = ENNReal.ofReal ((matsLaw L n).real {Ws | δ * L ≤ S Ws}) := (ofReal_measureReal).symm
     _ ≤ _ := ENNReal.ofReal_le_ofReal hreal
+
+lemma markov_le {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ] {f : α → ℝ}
+    (hf0 : ∀ x, 0 ≤ f x) (hi : Integrable f μ) {s a : ℝ} (hs : 0 < s) (ha : ∫ x, f x ∂μ ≤ a) :
+    μ {x | s ≤ f x} ≤ ENNReal.ofReal (a / s) := by
+  have h := mul_meas_ge_le_integral_of_nonneg (ae_of_all _ hf0) hi s
+  rw [← ENNReal.ofReal_toReal (measure_ne_top μ {x | s ≤ f x})]
+  refine ENNReal.ofReal_le_ofReal ?_
+  rw [le_div_iff₀ hs, mul_comm]
+  exact h.trans ha
+
+/-- All L blocks have ‖W_k/√n‖ ≤ t/(1 − 2a) except with probability ≤ L ((1 + 2/a)² e^(−t²/2))^n
+    (`opNorm_bad_le_net` and a union bound over the blocks). -/
+lemma event_compl_le (L n : ℕ) {a t : ℝ} (ha : 0 < a) (ha2 : 2 * a < 1) (ht : 0 ≤ t) :
+    matsLaw L n {Ws | ¬ ∀ k, Programs.Stab.OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) (t / (1 - 2 * a))}
+      ≤ ENNReal.ofReal (L * ((1 + 2 / a) ^ 2 * Real.exp (-(t ^ 2 / 2))) ^ n) := by
+  have hsub : {Ws : Idx L n → ℝ | ¬ ∀ k, Programs.Stab.OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n)
+      (t / (1 - 2 * a))} ⊆ ⋃ k : Fin L, {Ws | ¬ Programs.Stab.OpNormLe (fun i j => Programs.blk Ws k i j
+        / Real.sqrt n) (t / (1 - 2 * a))} := by
+    intro Ws hWs
+    simp only [Set.mem_iUnion, Set.mem_ofPred_eq]
+    by_contra hcon
+    push Not at hcon
+    refine hWs fun k => ?_
+    by_cases hk : k < L
+    · have := hcon ⟨k, hk⟩
+      simpa [wOf, hk] using this
+    · have e : (fun i j => wOf Ws k i j / Real.sqrt n) = fun _ _ : Fin n => (0 : ℝ) := by
+        funext i j
+        simp [wOf, hk]
+      rw [e]
+      exact opNormLe_zero
+  refine (measure_mono hsub).trans ((measure_iUnion_fintype_le _ _).trans ?_)
+  refine (Finset.sum_le_sum fun k _ => opNorm_bad_le_net L k n ha ha2 ht).trans (le_of_eq ?_)
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← ENNReal.ofReal_natCast,
+    ← ENNReal.ofReal_mul (Nat.cast_nonneg L)]
 
 end TensorEngine.DepthRay

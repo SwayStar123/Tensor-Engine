@@ -1,7 +1,7 @@
 /- Joint-width/depth probability control of the finite SGD block-product remainder. -/
-import TensorEngine.Proofs.BlockDepthTwo.Moment
 import TensorEngine.Proofs.BlockDepthTwo.Gradient
-import TensorEngine.Proofs.DepthRay.OneStepJoint
+import TensorEngine.Proofs.BlockDepthTwo.Moment
+import TensorEngine.Proofs.DepthRay.AvgEvent
 
 open MeasureTheory ProbabilityTheory Finset
 

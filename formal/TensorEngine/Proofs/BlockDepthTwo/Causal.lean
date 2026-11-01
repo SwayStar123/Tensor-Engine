@@ -1,6 +1,6 @@
 /- The two matrices of a block are absent from its initial input and output adjoint. -/
 import TensorEngine.Proofs.BlockDepthTwo.Basic
-import TensorEngine.Proofs.DepthRay.LooA
+import TensorEngine.Proofs.DepthRay.Trunc
 
 open MeasureTheory Finset
 

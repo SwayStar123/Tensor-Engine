@@ -1,7 +1,8 @@
 /- A quantitative Gaussian boundary event for a nonzero two-step witness. -/
 import TensorEngine.Proofs.BlockDepthTwo.Init
-import TensorEngine.Proofs.DepthRay.OneStepJoint
-import TensorEngine.Proofs.DepthRay.SphereInit
+import TensorEngine.Proofs.DepthRay.AvgEvent
+import TensorEngine.Proofs.DepthRay.ReluTail
+import TensorEngine.Proofs.DepthRay.SuffixBound
 
 open MeasureTheory ProbabilityTheory Finset
 

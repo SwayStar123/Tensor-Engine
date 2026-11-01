@@ -1,6 +1,6 @@
 /- Deterministic comparison of the executed SGD stack and its blockwise linearization. -/
 import TensorEngine.Proofs.BlockDepthTwo.Basic
-import TensorEngine.Proofs.DepthRay.OpBounds
+import TensorEngine.Proofs.DepthRay.OpNorm
 
 noncomputable section
 

@@ -1,8 +1,9 @@
 /- The genuine first-block output linearization ratio at Gaussian initialization. -/
 import TensorEngine.Proofs.BlockDepthTwo.Init
 import TensorEngine.Proofs.BlockDepthTwo.Nonaffine
-import TensorEngine.Proofs.DepthRay.OneStepJoint
-import TensorEngine.Proofs.DepthRay.SphereInit
+import TensorEngine.Proofs.DepthRay.AvgEvent
+import TensorEngine.Proofs.DepthRay.ReluTail
+import TensorEngine.Proofs.DepthRay.SuffixBound
 
 open MeasureTheory ProbabilityTheory Finset
 
