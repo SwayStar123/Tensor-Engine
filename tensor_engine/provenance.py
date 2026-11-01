@@ -394,8 +394,9 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
     """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
     whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
     gradient's flow (stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream). A
-    parameter's own gradient reading (`rules.param_activation`) reads no regime its op's `Primitive.stated` lacks."""
-    from . import rules
+    parameter's own gradient reading (`rules.param_activation`) must read only regimes its op's `Primitive.stated`
+    gives the parameter (raises otherwise)."""
+    from . import primitives, rules
     from .claims.core import ALL_INPUTS, claim_terms_used, claims_used, regimes_read
     from .roles import blocks
     flows = {}       # op -> (input, the regimes its gradient rests on) for each input the gradient reaches
@@ -405,6 +406,13 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
             grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
         flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index in (i, ALL_INPUTS))))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
+        if op.param is not None and op.param.trainable:
+            with claims_used(), claim_terms_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
+                rules.param_activation(op, [ONE] * len(op.inputs), assumptions)
+            unstated = [r.name for _, r in regimes if r not in primitives.of(op).stated(op, assumptions)]
+            if unstated:
+                raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
+                                   f"which its {op.kind}'s stated lacks")
     repeated = blocks(graph).values()
     live, todo = set(), [t.name for t in graph.loss_inputs]
     while todo:                         # back from the loss along the flow; a block's output feeds its stream
