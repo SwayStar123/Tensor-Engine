@@ -60,7 +60,9 @@ UNCORRELATED_MEMBERS = Stated(
     "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis. A member's own change "
     "(its init's CLT action; on a member-private input its update's and grown map's fluctuations, mean zero given "
     "what the members share) adds as sqrt(k); on a shared input the fluctuations correlate through the shared "
-    "positions (~ k / N) and add aligned, as do the coherent parts, inherited changes and the second-order term")
+    "positions ((2/pi) arcsin((k-1)/(N-1)) per pair) and are read aligned (exact in exponent while k / N or k is "
+    "fixed, an over-estimate where k grows as k / N shrinks), as are the coherent parts, inherited changes and the "
+    "second-order term")
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",

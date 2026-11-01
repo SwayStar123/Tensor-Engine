@@ -16,10 +16,24 @@ applying it to every matrix use changes no line of the derivation golden outside
 
 **Measured** (shipped path, Adam, scores frozen, 256 positions, k = 8-32; ± is the spread of the seed offsets' means).
 Member-private input: −0.50 ± 0.015 (24 offsets × 6 seeds; engine −1/2; the unconditional √k also gave −1/2).
-Shared silu(W_u x) input: −0.20 ± 0.06 (24 offsets × 6 seeds, per-offset range −0.30 to −0.10; −0.21 ± 0.03 over
-8 offsets × 24 seeds), engine 0: the aligned reading is an upper bound, the √k reading's −1/2 excluded, the
-correlation's partial size not derived (todo). An earlier "−0.10 ± 0.04" was the best of 8 offsets. Toy layer
-(D = P = 32): members' coherent and own parts both fall as k^-1/2, Var(Σ)/Σ Var = 1.00.
+Toy layer (D = P = 32): members' coherent and own parts both fall as k^-1/2, Var(Σ)/Σ Var = 1.00.
+
+**Shared input (derived, 2026-11-01).** Members e, f on one input x see the claim's G_e,j = c_e x_j + R_e,j with
+R_e, R_f jointly Gaussian, correlated by the positions both sum over: r = (k−1)/(N−1) (exactly k selected per
+position, exchangeable). With x Gaussian, E[x² sign(Z_e) sign(Z_f)] is closed form (Stein on x: Sheppard's
+(2/π) arcsin of corr(Z_e, Z_f) plus the own position's c_e c_f terms), so to first order in q = E[1/M]
+(M = 1 + Binomial(P−1, k/N)), equal weights: E[(Σ_e w_e x·sign(G_e))²]/n = (2/π)(n−1)q + 1/k +
+(1 − 1/k)(2/π)[arcsin r + 3q √((1−r)/(1+r))] (within 4% of an exact Monte Carlo, 9 configurations). The pair
+correlation is Θ(k/N): the k fluctuations add as k + k(k−1)ρ, exponent max(top/2, top + (top − over)/2), so the
+engine's aligned reading is exponent-exact where k/N is fixed (granularity) or k is (experts, width) and an
+over-estimate only where k grows as k/N shrinks (joint experts × granularity rays, where a shared-input routed
+value's lr comes out low). Not implemented: the route would need the own fluctuation apart from the coherent parts
+in its "shared" channel (a channel-model change, todo); only test graphs route a shared-input matrix use.
+Shipped path with an input on the claim's law (`test_granularity_conformance_member_input`): −0.097 ± 0.007 at
+k/N = 1/2 (closed form −0.091; router weights, k Σw² = 1.03, ≈ −0.006) and −0.329 ± 0.004 at 1/8 (−0.323). The
+earlier silu(W_u x) block measured −0.20 ± 0.06 (−0.22 ± 0.01, 96 seeds) because its input is off the law, not because
+of the correlation: 64 tokens over 256 positions repeat (P_eff shrinks ~5×) and the frozen W_u correlates u's
+coordinates (an n²/d term), both ∝ g^-1; with the recorded u swapped for i.i.d. Gaussian it gives −0.09.
 
 **Weights' change.** Σ_e Δw_e (v_e − u) = (1/S) Σ_e Δs_e d_e. With member-private Gaussian values, integration by parts
 gives E[Δs_e d_e] = σ² E[∇_{d_e} Δs_e]; Δs_e depends on d_e through ⟨g, d_e⟩, Lipschitz at |Δs|/|⟨g, d_e⟩| (sign and
