@@ -1213,10 +1213,9 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
   probability →1. Thus `def:lazy` at initialization fails for every engine α, not just α=1.
 - Proved in Lean: `secondSGD_depth_scale_separation` compares the SAME Gaussian n=L⁴ model, unit data, linear loss,
   c₀=2⁻³⁶ and base learning rate 2³⁶. After two actual coordinate-gradient steps, gap/|true global first-order
-  term| →0 in probability at α=½ (|denominator| ≥2⁻¹⁴c₀²η₀ w.h.p., `half_secondSGD_linear_quartic_ray`), and
-  lies in [1/13107200, 2²⁴/3] with probability →1 at α=1 (|denominator| ≥(3/2⁷)c₀²η₀); no finite-depth rate.
-  The α=½ bound anchors output and signals by three contraction sums at initialization (`rawCorrSum`,
-  `backCorrSum`, `uBackCorrSum`), then carries them through step one by interval-product perturbation. The α=½ theorem also covers general bounded-slope differentiable losses and joint rays
+  term| →0 in probability at α=½ (|denominator| ≥2⁻¹⁴c₀²η₀ w.h.p., `half_secondSGD_linear_quartic_ray`),
+  and lies in [1/13107200, 2²⁴/3] w.h.p. at α=1 (|denominator| ≥(3/2⁷)c₀²η₀); no finite-depth rate.
+  The α=½ absolute-gap theorem also covers general bounded-slope differentiable losses and joint rays
   (`half_secondSGD_probability_joint`); trained bounds follow from initialization, without fresh independence.
 - At α=1, `one_secondSGD_local_gaussian_nonvanishing` proves every block pair's actual local derivative nonzero and
   Taylor ratio≥1/204800 with probability →1 on n=L² at the same constants. These are asymptotic existence results
