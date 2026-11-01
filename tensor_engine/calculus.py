@@ -79,11 +79,14 @@ class Optimizer:
         to a quantity ~ g^p (None: no damping)."""
         raise NotImplementedError
 
+    def sized_by_peak(self, param, geometry: ParamGeometry) -> bool:
+        """Whether the step grows with the gradient (``noise_powers`` degree above 0, SGD), so the largest gradient of
+        the run sizes it (`ParamResult.grad_peak`); a normalised one is sized at the training scale."""
+        return self.noise_powers(param, geometry)[0] > 0
+
     def step_gradient(self, r) -> Mono:
-        """The gradient entry scale ``r``'s step is sized by: an update that grows with the gradient (``noise_powers``
-        degree above 0, SGD) by the largest of the run (`ParamResult.grad_peak`), a normalised one by the training
-        scale."""
-        return r.grad_peak if self.noise_powers(r.param, r.geometry)[0] > 0 else r.grad
+        """The gradient entry scale ``r``'s step is sized by (`sized_by_peak`)."""
+        return r.grad_peak if self.sized_by_peak(r.param, r.geometry) else r.grad
 
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""

@@ -1670,7 +1670,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
-            optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable):
+            optimizer.sized_by_peak(p, geometry[name]) for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
@@ -1679,7 +1679,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
-                if r.param.trainable and optimizer.step_gradient(r) != r.grad:   # sized by the init gradient
+                if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
                     d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import cancelled, onset
