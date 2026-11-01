@@ -38,8 +38,9 @@ Muon updates are degree 0 in the gradient, SGD degree 1), so while ⟨g, d_e⟩ 
 √k: max(whole + gain − D/2, whole + k/2). Training keeps the aligned reading (both give 0 along granularity alone). Toy
 (linear members, router-only Adam step, k = 4, N = 8, P = 64, conditional mean over 200 member redraws × 2): the part
 along g at D = 8, 16, …, 256 is 2.5e-5, 1.4e-5, 8.7e-6, 5.8e-6, 3.9e-6, 2.7e-6, local slopes −0.85 → −0.55: D^-1/2 with
-a D^-1 correction (c₂/c₁ ≈ 3; steeper than −1/2, the opposite sign to the rise below). Shipped path, router-only, normalised, along width × granularity (t), init reading, 12
-seeds × 8 offsets, routed / scores slopes (engine −1/2 / 0; routed was 0 before):
+a D^-1 correction (c₂/c₁ ≈ 3; steeper than −1/2, the opposite sign to the rise below). Shipped path, router-only,
+normalised, along width × granularity (t), init reading, 12 seeds × 8 offsets, routed / scores slopes (engine −1/2 / 0;
+routed was 0 before):
 
 | | routed | scores | routed − scores (engine −1/2) |
 |---|---|---|---|
@@ -47,29 +48,37 @@ seeds × 8 offsets, routed / scores slopes (engine −1/2 / 0; routed was 0 befo
 | SGD | −0.28 ± 0.06 | +0.11 ± 0.04 | −0.38 ± 0.04 |
 | Muon | −0.05 ± 0.04 | +0.32 ± 0.02 | −0.37 ± 0.03 |
 
-**The rise from below: the rules bound the change, but a small base under-predicts it** (local slopes over
-t = 1-2-4-8-16: k = 2-32, N = 4-64; the logits stay O(1) along t, S / k 1.04 → 1.08, so it is not the score
-normaliser). Two finite-size factors point the right way and bound the rise, but do not size it. (1) Normalised weights
-read the members' deviations v_e − u from their selected mean, (k − 1) / k of a member's square (0.52, 0.76, 0.88, 0.94,
-0.97), which the rules read as 1. Over t = 1, 2, 4 it predicts the SGD scores +0.20 (measured +0.11 ± 0.04), the factor
-−0.30 (measured −0.37 / −0.38) and the SGD routed change −0.10 (measured −0.28 ± 0.06); Adam's factor over its root
-overcorrects (−0.68, −0.57, −0.47, −0.48 at t = 1-2, 2-4, 4-8, 8-16). (2) Muon's router update has rank N below the ~26
-distinct inputs per step: a training input's row-space share is 0.27, 0.42, 0.68, 1, 1, and the scores' change over its
-root measures −0.08, −0.03, −0.01, −0.03 (4 positions: +0.09 for +0.32). The slopes converge (routed −0.54 SGD, −0.53
-Muon at t = 16-32); a base at k_base, N_base < s under-predicts the transferred change by up to √(k_base / (k_base − 1))
-(squared for SGD) × √(s / N_base) (Muon): stated (`selected-mean centering`, `row-space share`), as upper bounds on the
-rise. At k_base = 8 (N_base = 16) with 4 positions all three conform (96 seeds × 8 offsets: Adam −0.506 ± 0.014, SGD
-−0.463 ± 0.030, Muon −0.457 ± 0.009; scores within 0.03 of 0 for Adam and Muon; at 24 seeds SGD's spread is 0.07).
-**Open, outside both stated factors: Muon's weights' factor.** At the same k_base = 8, N_base = 16 with 8 / 16 / 32
-positions per step (96 seeds; 16 / 16 / 8 offsets) its routed change measures −0.401 ± 0.012 / −0.367 ± 0.009 /
-−0.316 ± 0.009 for −1/2 (+0.10 / +0.13 / +0.18 above); the scores conform at 8 and 16 (+0.031 ± 0.006, +0.027 ± 0.005;
-the row-space share enters at 32 with +0.078), so the weights' factor is −0.43 / −0.39 / −0.39 (centering predicts at
-most +0.04 of its rise over k = 8-32), not derived; SGD and Adam conform there (24 seeds × 8 offsets, 8 / 16 positions: SGD
-−0.502 ± 0.035 / −0.501 ± 0.047, Adam −0.531 ± 0.017 / −0.540 ± 0.023). The Stated transfer bounds do not cover Muon's
-routed weights' change (`MOE_EXPECTED`). Adam's scores lie below. Unnormalised Adam conforms at 0 (−0.01, −0.02,
-−0.07 over 3 seeds; the aligned reading's coefficients measured −0.50). Along granularity alone (D fixed) the engine stays 0: in the toy layer (D = 32) the weights' part along g (k^0)
-is 8.5e-6 against the members' term 3.3e-4 at k = 128 (k^-1/2), so the full block's −0.47 at k = 2-8 is the members'
-term and 0 takes over near k ~ 2e5.
+**The rise from below: the rules bound each factor's contribution, but a small base under-predicts the change** (local
+slopes over t = 1-2-4-8-16: k = 2-32, N = 4-64; the logits stay O(1) along t, S / k 1.04 → 1.08, so it is not the score
+normaliser). Two finite-size factors point the right way and are bounded by the rules, but do not size the rise. (1)
+Normalised weights read the members' deviations v_e − u from their selected mean, (k − 1) / k of a member's square
+(0.52, 0.76, 0.88, 0.94, 0.97), which the rules read as 1. Over t = 1, 2, 4 it predicts the SGD scores +0.20 (measured
++0.11 ± 0.04), the factor −0.30 (measured −0.37 / −0.38) and the SGD routed change −0.10 (measured −0.28 ± 0.06). (2)
+Muon's router update has rank N below the ~26 distinct inputs per step: a training input's row-space share is 0.27,
+0.42, 0.68, 1, 1, and the scores' change over its root measures −0.08, −0.03, −0.01, −0.03 (4 positions: +0.09 for
++0.32). The slopes converge (routed −0.54 SGD, −0.53 Muon at t = 16-32); a base at k_base, N_base < s under-predicts the
+transferred change by up to √(k_base / (k_base − 1)) (squared for SGD) × √(s / N_base) (Muon): stated (`selected-mean
+centering`, `row-space share`). At k_base = 8 (N_base = 16) with 4 positions all three conform (96 seeds × 8 offsets:
+Adam −0.506 ± 0.014, SGD −0.463 ± 0.030, Muon −0.457 ± 0.009; scores within 0.03 of 0 for Adam and Muon; at 24 seeds
+SGD's spread is 0.07).
+**Open, beyond both stated factors: Muon's routed change.** At the same k_base = 8, N_base = 16 with 8 / 16 / 32
+positions per step (96 seeds; 16 / 16 / 8 offsets) it measures −0.401 ± 0.012 / −0.367 ± 0.009 / −0.316 ± 0.009 for −1/2
+(+0.10 / +0.13 / +0.18 above); the scores conform at 8 and 16 (+0.031 ± 0.006, +0.027 ± 0.005; the row-space share
+enters at 32 with +0.078), so the weights' factor is −0.43 / −0.39 / −0.39 (the centering predicts at most +0.04 of its
+rise over k = 8-32; the total rise exceeds both factors, so the rules' bounds do not hold for it). Unnormalised weights
+(no centering; engine 0) show the same rise at 16 positions (64 seeds × 24 offsets: +0.134 ± 0.009 against +0.130 ±
+0.010 normalised), so it is not the centering: the derivation states it for every flat update of a routed use (`routed
+flat-update rise`). It is not derived. SGD and Adam conform at 8 / 16 positions (24 seeds × 8 offsets: SGD −0.502 ±
+0.035 / −0.501 ± 0.047, Adam −0.531 ± 0.017 / −0.540 ± 0.023). Adam's scores lie below. Unnormalised Adam conforms at 0
+(−0.01, −0.02, −0.07 over 3 seeds; the aligned reading's coefficients measured −0.50).
+**Muon's router at 32 positions.** Along granularity (N = 4-16, 12 seeds × 4 offsets) the router's change sits above the
+engine by +0.06 ± 0.03 at 4 positions, +0.24 ± 0.01 at 32 and +0.25 ± 0.02 at 512 (the scores +0.09 / +0.26 / +0.26):
+the row-space share, rank N = fan_out below s = min(positions, d_model) = 32 (at 4 positions s ≤ N). It does not conform
+at 512 positions (an earlier note said it did).
+
+Along granularity alone (D fixed) the engine stays 0: in the toy layer (D = 32) the weights' part along g (k^0) is
+8.5e-6 against the members' term 3.3e-4 at k = 128 (k^-1/2), so the full block's −0.47 at k = 2-8 is the members' term
+and 0 takes over near k ~ 2e5.
 
 **Coefficients.** `derive_for(moe_block)` (sigmoid / sqrt_softplus × normalised or not × Adam / Muon × training / init
 reading, multi-axis and width × granularity): the init-reading rule changes no coefficient; the init-reading routed

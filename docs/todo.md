@@ -718,9 +718,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        - routed changes (findings 2026-10-31): a flat (Muon) update has no coherent / fluctuation split, so `Route.delta`
          reads its members' changes aligned (scores frozen: -0.54 for 0). The part along g_p of its action on a training
          input needs E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩, a spectral integral (Stein on g_p, Daleckii–Krein) not yet derived.
-         Inherited (prop) changes stay aligned at the route (a prop split is a depth change). Muon's weights' factor
+         Inherited (prop) changes stay aligned at the route (a prop split is a depth change). Muon's routed change
          stays 0.10-0.13 above the rule at 8-16 positions per step (k_base = 8, N_base = 16) with its scores
-         conforming, outside both stated finite-size factors (`MOE_EXPECTED`, axis "t");
+         conforming, normalised or not, beyond both stated finite-size factors (`routed flat-update rise`, stated);
        - a shared input's fluctuations are read aligned: exact while k / N or k is fixed, an over-estimate on joint
          experts × granularity rays. Reading them needs the route to see the own fluctuation apart from the coherent
          parts in "shared" (a channel-model change); only test graphs route a shared-input matrix use;

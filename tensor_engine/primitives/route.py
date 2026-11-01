@@ -57,11 +57,10 @@ SELECTED_MEAN_CENTERING = Stated(
     "selected-mean centering",
     "normalised weights: the scores' gradient and the weights' change read the members' deviations from their weighted "
     "mean u (claims.ROUTE_WEIGHT_CHANGE), which for uncorrelated members hold 1 - 2 w_e + sum_j w_j^2 ~ (k - 1) / k of "
-    "a member's square; the rules read 1, an upper bound reached as k grows. Growing k from k_base, the change rises "
-    "toward the rules by up to sqrt(k_base / (k_base - 1)) (squared for SGD, linear in the gradient), which a base "
-    "tuned there does not see; the bound overshoots (SGD scores over k = 2-8: predicted +0.20, measured +0.11). Not "
-    "covered, open: Muon's weights' factor, with this and the row-space share its routed change stays 0.10-0.13 above "
-    "the rule at k_base = 8, 8-16 positions per step (`MOE_EXPECTED`, findings 2026-10-31)")
+    "a member's square; the rules read 1, a bound on this factor's contribution reached as k grows. Growing k from "
+    "k_base, the change rises toward the rules by up to sqrt(k_base / (k_base - 1)) (squared for SGD, linear in the "
+    "gradient), which a base tuned there does not see; the bound overshoots (SGD scores over k = 2-8: predicted +0.20, "
+    "measured +0.11), and the total rise is not bounded by it (`routed flat-update rise`, findings 2026-10-31)")
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
@@ -532,22 +531,21 @@ MOE_EXPECTED: tuple = (
      "(Muon -0.31, Adam -0.15); stated: balanced exposure"),
     (("delta", "glu"), "as delta W_down: the members' hidden change, averaged over the positions not routed to them"),
     (("delta", "W_router"),
-     "Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the flat-spectrum "
-     "assumption (min(fan_in, fan_out) <= positions); conforms at 512 positions"),
+     "Muon, along granularity: the router's update has rank N = fan_out (4-16), below the s = min(positions per step, "
+     "d_model) directions its inputs span at 32 and 512 positions (not at 4, where s <= N): the stated row-space "
+     "share (findings 2026-10-31)"),
     (("delta", "scores"), "as delta W_router (the sigmoid-like score of the router's change)"),
     # the router-only block along width x granularity (axis "t", tests/test_routing.py), 12 seeds x 8 offsets: the rules
-    # are an upper bound reached from below
+    # are reached from below
     (("t", "delta", "scores"),
-     "pre-asymptotic: SGD +0.11 ± 0.04 for 0 (the selected-mean centering predicts +0.20 over t = 1-4: an upper "
-     "bound on the rise, not its size); Muon +0.32 ± 0.02 (the row-space share: rank N = 4-16 below the ~26 distinct "
+     "pre-asymptotic: SGD +0.11 ± 0.04 for 0 (the selected-mean centering predicts +0.20 over t = 1-4: a bound on "
+     "its contribution, not its size); Muon +0.32 ± 0.02 (the row-space share: rank N = 4-16 below the ~26 distinct "
      "inputs per step; +0.09 at 4 positions); Adam -0.15 lies below (findings 2026-10-31)"),
     (("t", "delta", "routed"),
      "pre-asymptotic: SGD -0.28 ± 0.06 (centering predicts -0.10), Muon -0.05 ± 0.04 and Adam -0.53 for -1/2, the "
-     "scores' deviation times the weights' factor (-0.37 to -0.38; centering predicts -0.30 for SGD, and over-corrects "
-     "Adam's: -0.68 at t = 1-2); local slopes reach -0.54 / -0.53 at t = 16-32, and at k_base = 8 with 4 positions all "
-     "three conform. Muon's weights' factor is not covered by the two stated factors (open, not derived): at "
-     "k_base = 8 (N_base = 16) the routed change stays above the rule by 0.10 ± 0.01 at 8 positions and 0.13 ± 0.01 at "
-     "16 (96 seeds x 16 offsets), the scores' +0.03 conforming, the factor -0.43 / -0.39 for -1/2 (findings "
+     "scores' deviation times the weights' factor (-0.37 to -0.38; centering predicts -0.30 for SGD); local slopes "
+     "reach -0.54 / -0.53 at t = 16-32, and at k_base = 8 with 4 positions all three conform. Muon's routed change "
+     "stays above the rule beyond both stated factors (`routed flat-update rise`: open, not derived; findings "
      "2026-10-31)"),
 )
 
