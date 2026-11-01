@@ -503,7 +503,7 @@ def test_a_fork_reads_every_continuation_whatever_the_build_order():
 
 
 def test_streams_without_a_linear_update_or_continued_mid_stream_are_not_radial():
-    """Only updates declaring a linear transport plus a write (`Primitive.radial_update`) and continuations from the
+    """Only updates declaring a linear transport plus a write (`Primitive.radial_terms`) and continuations from the
     stream's final state keep the radial reading: a continuation into an nGPT-normalised stream, or one started from
     the stream's first state, leaves the stream out."""
     from tensor_engine import copies
@@ -541,6 +541,20 @@ def _plain_stream(end: str) -> Graph:
     if end == "returned":
         g.return_inputs.append(X)
     return g
+
+
+def test_a_stream_update_forgets_distant_deviations_by_its_transports_contraction():
+    """A multi-stream update's `mixing_bound` over its stream axis is its Sinkhorn mixing's (contracting), from which
+    `copies.distant_reads` derives the readers outside its block; a plain residual transports by none."""
+    from tensor_engine import copies
+    g = conformance_graph()
+    op = g.tensors["res"].producer
+    bound = of(op).mixing_bound(op, "n")
+    assert bound.contracting and bound.stated == op.attrs["mixing_bound"] and of(op).mixing_bound(op, "d") is None
+    assert copies.distant_reads(g) == {("xf", 0), ("collapse", 1)}
+    plain = _plain_stream("norm")
+    assert of(plain.tensors["res"].producer).mixing_bound(plain.tensors["res"].producer, "d") is None
+    assert not copies.distant_reads(plain)
 
 
 def test_radial_streams_are_those_read_only_through_scale_invariant_readers():

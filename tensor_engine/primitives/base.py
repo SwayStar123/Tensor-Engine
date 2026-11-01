@@ -60,7 +60,7 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..rulelang import semantics
 from ..assumptions import Stated
@@ -129,7 +129,8 @@ class MixingBound:
     """An executed stream mixing's transport, column defect, and whether copy contraction is quantified.
     ``contracting``: the matrix has an entry floor (it contracts copy deviations per block, claims.HYPER_STREAM_DEVIATION)
     and its row and column sums are fixed up to defects contracting in its iteration count (stated in ``stated``), so
-    the attained reading of copy backprop (`copies.Symmetry.attained`) leaves those defects out."""
+    the attained reading of copy backprop (`copies.Symmetry.attained`) leaves those defects out, and a stream update
+    transporting by it forgets a copy deviation entering its stream away from its block (`copies.distant_reads`)."""
     stated: Stated
     defect: Mono | None
     contracting: bool = False
@@ -444,27 +445,16 @@ class Primitive:
         return frozenset()
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
-        """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
-        not a stream mixing."""
+        """When ``source`` is the summed axis of a stream mixing (the op producing the matrix, or a stream update
+        transporting its stream by one): how the executed matrix acts (`MixingBound`); None: not a stream mixing."""
         return None
 
-    def forgets_copy_deviations(self, op: Op) -> bool:
-        """For a stream update: whether it contracts the copies' deviations geometrically per block, so a deviation
-        entering its stream away from a block (its final readers' gradient deviation) is forgotten at a typical block
-        (`copies.Symmetry.distant`)."""
-        return False
-
-    def radial_update(self, op: Op) -> bool:
-        """For a stream update: whether its output is a linear transport of its stream slot (input 0) plus a write, the
-        step of claims.RADIAL_STREAM_GRADIENT, with `radial_terms` its write's terms. A stream with an update that does
-        not declare it has no radial reading (`copies.radial_streams`)."""
-        return False
-
-    def radial_terms(self, op: Op, xs: list, g, grads: list, factor, a) -> list:
-        """For a `radial_update`: its write's term <G, write> summed over its stream's depth (terms whose max is the
-        exponent; claims.RADIAL_STREAM_GRADIENT), given the input scales, the output gradient and its backward
-        ``grads``."""
-        raise NotImplementedError(f"{self.kind} declares no radial write terms")
+    def radial_terms(self, op: Op) -> Callable | None:
+        """For a stream update whose output is a linear transport of its stream slot (input 0) plus a write, the step of
+        claims.RADIAL_STREAM_GRADIENT: ``(xs, g, grads, factor, a) -> terms`` of its write's term <G, write> summed over
+        its stream's depth (their max is the exponent), given the input scales, the output gradient and its backward
+        ``grads``. None: not such a step; its stream has no radial reading (`copies.radial_streams`)."""
+        return None
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale."""

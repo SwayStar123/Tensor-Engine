@@ -3143,7 +3143,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                                            symmetry.at(op, fwd[op.output], out, later))
             if chain is not None:
                 radial.setdefault(stream, []).extend(
-                    primitives.of(op).radial_terms(op, xs, g, gxs, factor, ctx.assumptions))
+                    primitives.of(op).radial_terms(op)(xs, g, gxs, factor, ctx.assumptions))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             if gx is None:                       # no gradient reaches this input (e.g. a stopped one)
                 continue

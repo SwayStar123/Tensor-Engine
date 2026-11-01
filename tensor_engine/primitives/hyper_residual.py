@@ -12,7 +12,7 @@ from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import ALL, Primitive, mix, passes
+from .base import ALL, MixingBound, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -28,7 +28,7 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 RADIAL_STREAM = Stated(
     "radial stream gradient",
-    "on a stream of linear updates (`Primitive.radial_update`) read only through scale-invariant readers, or continuing "
+    "on a stream of linear updates (`Primitive.radial_terms`) read only through scale-invariant readers, or continuing "
     "from its final state into such streams (`copies.radial_streams`), the transported part <G_(l+1), M^T X_l> is minus "
     "every later write's term, over every update of the stream and of every continuation "
     "(claims.RADIAL_STREAM_GRADIENT: exact for exactly scale-invariant readers; a norm with eps > 0 is so only up to its "
@@ -199,15 +199,17 @@ class HyperResidual(Primitive):
                                                                                        mean=mean)]
         return [t + sources for t in on_deviation + on_mean]
 
-    def radial_update(self, op):
-        return True                         # M^T X + s c (x) b
+    def radial_terms(self, op):
+        # M^T X + s c (x) b: sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) summed over the depth (`RADIAL_STREAM`,
+        # stated)
+        return lambda xs, g, grads, factor, a: rules.radial_depth_sum(
+            op, RADIAL_STREAM_GRADIENT.exponent(write=xs[2], write_grad=grads[2]), a)
 
-    def radial_terms(self, op, xs, g, grads, factor, a):
-        # sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) summed over the depth (`RADIAL_STREAM`, stated)
-        return rules.radial_depth_sum(op, RADIAL_STREAM_GRADIENT.exponent(write=xs[2], write_grad=grads[2]), a)
-
-    def forgets_copy_deviations(self, op):
-        return op.attrs["contracting"]
+    def mixing_bound(self, op, source, composition_depth=None):
+        """Its transport's: the mixing's over the stream axis."""
+        if source != op.inputs[0].dims[0].name:
+            return None
+        return MixingBound(op.attrs["mixing_bound"], op.attrs["defect"], op.attrs["contracting"])
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
@@ -237,7 +239,7 @@ class HyperResidual(Primitive):
             cen[1][axis] = against(c) if net else first
             if sym.radial is not None:
                 # minus the later writes' terms: every update's of this stream and of the streams it continues into
-                terms = self.radial_terms(op, xs, g, grads, factor, a) + list(sym.radial)
+                terms = self.radial_terms(op)(xs, g, grads, factor, a) + list(sym.radial)
                 grads[1] = mono_max(terms + ([] if first is None else [first]))
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
