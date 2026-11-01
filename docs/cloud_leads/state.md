@@ -51,9 +51,9 @@ every line as predicted).
 | `cl-astra-53` | 53 | astra (ultra) lr transfer, round 2: `tanh_uniform_squared_loss` real and new (fixed-T uniform loss convergence, executed tanh MLP); `tanh_argmin_transfer` conditional with no instance (numerics: unique η* ≈ 3.76 at T = t = 1); rates only for a one-step zero-readout model; ~40 modules unwired | review done; round 3 asked (`results/astra_prompts/53_round3.md`): prove the T = t = 1 instance, wire modules, fix docs |
 | #75 | 57 | long training: proofs real, value low | to be folded into #80 and closed by the moonshots lead |
 | #76 | 55 | astra (ultra) TP CLT: `network_joint_readout_clt_free` proves the V → ∞ target of the engine's sampled fluctuation (fresh readout at init); homogeneous energy CLT; engine needs no change (the "refuted claim" was a docstring; V = 64 fourth moment 3.093 vs 3.094) | review done; round 3 asked (`results/astra_prompts/55_round3.md`): framing, nonlinear engine tie, own weight law, then the layer-2 hidden CLT |
-| #77 | 54 | block depth 2, round 3: sound; α = 1 has a Θ(1) relative gap at an explicit point; α = ½ is absolute O(L^-½) | moonshots lead: 4 framing fixes + symmetric α = ½ round (stacked); after train 6 |
+| #77 | 54 | block depth 2, round 3: sound; α = 1 has a Θ(1) relative gap at an explicit point; α = ½ is absolute O(L^-½) | moonshots lead: 4 framing fixes + symmetric α = ½ round (stacked); after train 6; symmetric α = ½ round on `cl-bd2-sym` running in the cloud (`task54-round4-sym`) |
 | #78 | 56 | VarDim, commensurate Master Theorem (ρ on transposes, moment feedback, Ż = d·X, SiLU universality witnesses) | re-review passed (6c1d2e26); two nits to the moonshots lead; lands after train 6 (base `cl-tp-universal`) |
-| #79 | 56/P3 | VarDim real ratios on #78 (moonshots lead) | in progress |
+| #79 | 56/P3 | VarDim real ratios: Cauchy-route convergence for Lipschitz moment-free programs (reviewed) | cloud bridge to #78's commensurate theorem running (`task56-p3-bridge`) |
 | #80 | 57/P1 | uniform-in-time tanh theorem from the pro proofs (moonshots lead; base master) | in progress; `Final.lean` needs a cloud closure build once complete |
 
 Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
