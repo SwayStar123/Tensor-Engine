@@ -399,7 +399,7 @@ def model_section(frozen) -> list[str]:
                 torch.manual_seed(0)
                 try:
                     model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
-                    groups = param_groups(model, 0.01, 1e-8, optimizer=opt)
+                    groups = param_groups(model, 0.01, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
                 except Exception as e:
                     out.append(f"  model ERROR {type(e).__name__}: {e}")
                     continue

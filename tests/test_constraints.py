@@ -292,7 +292,7 @@ def test_dual_composes_with_the_constraints(manifold):
     torch.manual_seed(0)
     graph = mlp(2)
     model = GraphModel(graph, derivation, rules, Shape({n: 8 for n in graph.dims}, {"width": 1.0}, {})).double()
-    groups = param_groups(model, 0.05, 1e-8, optimizer=assignment)
+    groups = param_groups(model, 0.05, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
     assert {g["name"]: (g["direction"], g.get("constraint")) for g in groups if g["name"][:-3] in matrices} == {
         f"{name}__0": ("dual", manifold.constraint) for name in matrices}
     init = {name: torch.linalg.svdvals(model.params[f"{name}__0"].detach()) for name in matrices}

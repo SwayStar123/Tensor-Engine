@@ -33,7 +33,7 @@ from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
-from .torch_optim import DEFAULT_EPS, EngineOptimizer
+from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 
 
@@ -263,7 +263,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer, base_betas=DEFAULT_BETAS))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -524,7 +524,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                    groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer)
+                    groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer,
+                                                 base_betas=DEFAULT_BETAS)
                     opt = EngineOptimizer(groups)
                     for step in range(steps):
                         opt.zero_grad()
@@ -825,7 +826,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
 
     def step(active):
         saved = {key: p.detach().clone() for key, p in keys.items()}
-        pgroups = param_groups(model, eta, base_eps, optimizer=optimizer)
+        pgroups = param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=DEFAULT_BETAS)
         for g in pgroups:
             if g["name"] not in active:
                 g["lr"] = 0.0

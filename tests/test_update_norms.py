@@ -182,7 +182,7 @@ def test_block_unit_rms_graph_groups_execute_each_member_separately():
     weight = model.params["W__0"]
     gradient = torch.randn(weight.shape, generator=torch.Generator().manual_seed(23))
     weight.grad = gradient.clone()
-    groups = param_groups(model, 1.0, 1e-7, optimizer=optimizer)
+    groups = param_groups(model, 1.0, 1e-7, optimizer=optimizer, base_betas=(0.9, 0.99))
     group = next(group for group in groups if group["name"] == "W__0")
     before = weight.detach().clone()
     EngineOptimizer(groups).step()
@@ -298,7 +298,7 @@ def test_frontier_assignments_derive_and_run():
     from tensor_engine.torch_optim import EngineOptimizer
     for assignment in (MOONLIGHT, DEEPSEEK_V41):
         graph, model = _tiny_model(assignment)
-        groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment)
+        groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
         names = {g["name"].rsplit("__", 1)[0]: g["transform"] for g in groups}
         assert names["W_q__0".rsplit("__", 1)[0]].name == "muon_rms"
         if assignment is DEEPSEEK_V41:
@@ -567,7 +567,7 @@ def test_engine_optimizer_applies_the_clip_after_each_step():
     tokens = torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(5))
     tau = 0.8 * _scores(model, tokens).max().item()
     clip = ScoreClip(model, tau=tau)
-    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON), score_clip=clip)
+    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON, base_betas=(0.9, 0.99)), score_clip=clip)
     for _ in range(3):
         opt.zero_grad()
         loss_fn(model(tokens)[0], tokens).backward()

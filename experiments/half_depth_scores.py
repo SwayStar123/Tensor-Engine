@@ -22,7 +22,7 @@ def score_rms(graph, derivation, rules, depth: int, seed: int, steps: int = 2,
     inputs = _inputs(graph, shape, 1, 4)
     inputs = {name: value.double() if value.is_floating_point() else value for name, value in inputs.items()}
     targets = torch.randint(0, BASE["vocab"], (1, 4))
-    optimizer = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=ADAM))
+    optimizer = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)))
     readings = []
     for step in range(steps + 1):
         optimizer.zero_grad()

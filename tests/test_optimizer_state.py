@@ -29,7 +29,8 @@ class Transformer:
         base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
         self.model = GraphModel(graph, d, parameterize(d, HYPERP), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
         lr = 1.0 if kwargs.get("lr_free") else 1e-2                  # lr_free: the groups' lrs are engine ratios
-        self.optimizer = EngineOptimizer(param_groups(self.model, lr, 1e-8, optimizer=HYPERP), **kwargs)
+        self.optimizer = EngineOptimizer(param_groups(self.model, lr, 1e-8, optimizer=HYPERP,
+                                                      base_betas=(0.9, 0.99)), **kwargs)
         self.params = self.model.params
         generator = torch.Generator().manual_seed(1)
         self.data = [torch.randint(0, 32, (4, 16), generator=generator) for _ in range(self.steps)]

@@ -428,7 +428,7 @@ def _run(name, base, ratios, base_depth, tokens, loss_at_last):
     _, d, tgts, cert = CERTS[name]
     optimizer = optimizers()[name]
     model = GraphModel(d.graph, d, parameterize(d, optimizer), Shape(base, ratios, base_depth))
-    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer))
+    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99)))
     (logits,), rec = model(tokens, record=True)
     vocab = logits.shape[-1]
     target = torch.randint(0, vocab, (1,))

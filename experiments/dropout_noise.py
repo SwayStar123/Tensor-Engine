@@ -57,7 +57,7 @@ def build(graph, base: dict, ratios: dict, base_depth: dict | None = None, init=
 def train(model, batches, steps: int, base_lr: float = BASE_LR):
     """``steps`` Adam steps (EngineOptimizer on param_groups) of cross-entropy summed over positions, mean over the
     batch (the engine's convention), on ``batches(step) -> (inputs, targets)``; dropout on (the model's training mode)."""
-    opt = EngineOptimizer(param_groups(model, base_lr, BASE_EPS, optimizer=ADAM))
+    opt = EngineOptimizer(param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)))
     model.train()
     for step in range(steps):
         inputs, targets = batches(step)

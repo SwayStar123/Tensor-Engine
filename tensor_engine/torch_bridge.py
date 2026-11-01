@@ -18,10 +18,9 @@ from .roles import stream_sides
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, base_eps: float | None = None, *, optimizer=None, graph: Graph | None = None,
-                 engine_name: Callable[[str], str] | None = None, transposed: Collection[str] = (),
-                 base_weight_decay: float | None = None,
-                 base_betas: tuple[float, float] = (0.9, 0.99),
+                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
+                 graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
+                 transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
@@ -38,7 +37,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``weight_decay`` is the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
-    ``base_betas`` are rendered by scaling each complement, ``1 - beta``, by its rule.
+    ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
+    ``1 - beta``, by its rule.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")

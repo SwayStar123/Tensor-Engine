@@ -71,7 +71,7 @@ def build_case(n: int, depth: int, seed: int, arm: str, base_lr: float = BASE_LR
                   {"width": float(n), "depth": float(depth)}, {"stream": 1})
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, shape).to(D)
-    groups = param_groups(model, base_lr, BASE_EPS, optimizer=ADAM)
+    groups = param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
     for group in groups:
         base = group["name"].rsplit("__", 1)[0]
         if base in {"W_e", "W_out"}:

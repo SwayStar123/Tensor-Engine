@@ -50,6 +50,7 @@ import contextlib
 import copy
 import functools
 import inspect
+import itertools
 import math
 import numbers
 import operator
@@ -57,7 +58,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 import torch
 import torch.fx as fx
@@ -257,7 +258,7 @@ FIXED_INDEX_EMBEDDING = ("an embedding read at a fixed index table (e.g. relativ
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
-LAYOUT_ROLES = {"B": "batch", "F": "feat", "C": "feat", **dict.fromkeys("THWSD", "pos")}   # input layout letters
+LAYOUT_ROLES = {"B": "batch", "F": "feat", "C": "feat", **dict.fromkeys("THWS", "pos")}   # input layout letters
 _LAYOUT_LETTERS = ", ".join(f"{'/'.join(letter for letter, r in LAYOUT_ROLES.items() if r == role)} ({role})"
                             for role in dict.fromkeys(LAYOUT_ROLES.values()))
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
@@ -324,6 +325,32 @@ class _Recorder(fx.Interpreter):
         return out
 
 
+def _storage_blocks(extents: Sequence[int], stored: Sequence[int]) -> list[tuple[list[int], list[int]]] | None:
+    """Consecutive blocks ``(extent indices, stored dim indices)`` of equal entry counts, size-1 dims left out (None:
+    the two do not factor into common blocks): ``(8, 3, 9)`` against ``(8, 3, 3, 3)`` gives ``([0], [0]), ([1], [1]),
+    ([2], [2, 3])``."""
+    left = [(i, size) for i, size in enumerate(extents) if size != 1]
+    right = [(j, size) for j, size in enumerate(stored) if size != 1]
+    blocks, a, b = [], 0, 0
+    while a < len(left) and b < len(right):
+        owners, dims = [left[a][0]], [right[b][0]]
+        count, entries = left[a][1], right[b][1]
+        a, b = a + 1, b + 1
+        while count != entries:
+            if count < entries and a < len(left):
+                owners.append(left[a][0])
+                count *= left[a][1]
+                a += 1
+            elif count > entries and b < len(right):
+                dims.append(right[b][0])
+                entries *= right[b][1]
+                b += 1
+            else:
+                return None
+        blocks.append((owners, dims))
+    return blocks if a == len(left) and b == len(right) else None
+
+
 @dataclass
 class Traced:
     graph: Graph
@@ -348,10 +375,9 @@ class Traced:
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
-    unused: tuple[str, ...] = ()                 # module parameters the traced forward never reads
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
 
-    def engine_name(self, torch_name: str) -> str:
+    def _unstacked_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
         for prefix in self.stacks:
             m = re.match(rf"^{re.escape(prefix)}\.([^.]+)\.(.*)$", torch_name)
@@ -359,7 +385,19 @@ class Traced:
                 indexed = _indexed_part(m.group(1))
                 if indexed is not None:
                     torch_name = f"{prefix}.{self.stack_members[prefix][0]}.{m.group(2)}"
+        return torch_name
+
+    def engine_name(self, torch_name: str) -> str:
+        torch_name = self._unstacked_name(torch_name)
         return self.aliases.get(torch_name, torch_name)
+
+    def _alias_tied_names(self, model: nn.Module) -> None:
+        """Alias every name of a parameter the graph reads under another name to it (tied weights are one tensor)."""
+        named = list(model.named_parameters(remove_duplicate=False))
+        read = {id(p): self.engine_name(name) for name, p in named if self.engine_name(name) in self.graph.params}
+        for name, p in named:
+            if self.engine_name(name) not in self.graph.params and id(p) in read:
+                self.aliases[self._unstacked_name(name)] = read[id(p)]
 
     def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, float]:
         """Ratios for absolute target ``scale`` values against the trace's recorded axis bases."""
@@ -398,24 +436,42 @@ class Traced:
 
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
-        ``shape`` is not that. A builder may floor or ceil ``base * ratio`` (``int(8 * width / 3)``). Storage keeping
-        the base build's dims is compared dim by dim, in order; merged or split storage (grouped convolutions) in total
-        entries, and then every dim takes ``max(1, round(base * ratio))``."""
+        ``shape`` is not that. A builder may floor or ceil ``base * ratio`` (``int(8 * width / 3)``). The stored dims
+        are matched to the extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's
+        kernel dims are one extent, a grouped convolution's merged channels several), each block compared dim by dim."""
         exact = [self._extent_size(extent, ratios) for extent in extents]
         options = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
         sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
-        base = tuple(self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents)
-        if len(shape) == len(options) and base == self.stored_shapes[param.name]:
-            built: dict[str, int] = {}
-            for extent, size, allowed in zip(extents, shape, options):
-                if size not in allowed or (isinstance(extent, Dim) and built.setdefault(extent.name, size) != size):
+        base_stored = self.stored_shapes[param.name]
+        base = [self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents]
+        blocks = _storage_blocks(base, base_stored)
+        if blocks is None:
+            raise ValueError(f"{param.name}: its stored shape {base_stored} in the traced build does not factor into "
+                             f"its dims {tuple(base)}, so the size at another scale cannot be checked per dim")
+        if len(shape) != len(base_stored) or any(shape[j] != 1 for j in range(len(shape)) if base_stored[j] == 1):
+            return None
+        built: dict[str, int] = {}
+        for owners, stored in blocks:
+            scaling = [isinstance(extents[i], Dim) and extents[i].size.axes for i in owners]
+            if len(stored) > 1:
+                if any(scaling):
+                    raise ValueError(f"{param.name}: stored dims {tuple(base_stored[j] for j in stored)} hold a dim "
+                                     "that scales; their sizes cannot be told apart at another scale")
+                if tuple(shape[j] for j in stored) != tuple(base_stored[j] for j in stored):
                     return None
-            return sizes | built
-        totals = {1}
-        for allowed in options:
-            totals = {total * size for total in totals for size in allowed}
-        return sizes if math.prod(shape) in totals else None
+                continue
+            fits = [choice for choice in itertools.product(*(sorted(options[i]) for i in owners))
+                    if math.prod(choice) == shape[stored[0]]]
+            if not fits:
+                return None
+            if len(fits) > 1:
+                raise ValueError(f"{param.name}: stored dim of size {shape[stored[0]]} could be several merged dims "
+                                 f"{[tuple(choice) for choice in fits]}, which cannot be told apart")
+            for i, size in zip(owners, fits[0]):
+                if isinstance(extents[i], Dim) and built.setdefault(extents[i].name, size) != size:
+                    return None
+        return sizes | built
 
     def _check_built_at(self, model: nn.Module, scale: Mapping[str, float],
                         required: frozenset[str]) -> tuple[dict[str, dict[str, int]], dict[str, float]]:
@@ -451,13 +507,12 @@ class Traced:
         return built, ratios
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
-                     base_eps: float | None = None,
-                     optimizer=None, base_weight_decay: float | None = None,
-                     base_betas: tuple[float, float] = (0.9, 0.99)) -> list[dict]:
+                     base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
+                     *, base_betas: tuple[float, float]) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
-        engine-scaled lr, betas, eps (``base_eps``, required where the rule scales it) and weight decay (0 unless
-        ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also how it is updated, for
-        `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
+        engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
+        weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
+        how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
         built, ratios = self._check_built_at(
             model, scale, frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
                                                        "one_minus_beta2"))))
@@ -606,8 +661,8 @@ class Traced:
 
 @contextlib.contextmanager
 def _fixed_rng():
-    """Torch's RNGs seeded with 0 inside, the caller's state restored after."""
-    with torch.random.fork_rng():
+    """Torch's CPU and CUDA RNGs seeded with 0 inside, the caller's state restored after (no other library's RNG)."""
+    with torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
         torch.manual_seed(0)
         yield
 
@@ -630,7 +685,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
-    string, one letter per axis: B = batch, F/C = feature, T/H/W/S/D = position, e.g. {"idx": "BT"} for token ids or
+    string, one letter per axis: B = batch, F/C = feature, T/H/W/S = position, e.g. {"idx": "BT"} for token ids or
     {"x": "BCHW"} for images (integer inputs are ids, embedded later). ``free`` names modules
     whose use gets a multiplier for the engine to derive, with the axes it may depend on, e.g.
     {"lm_head": ("width",)} for a tied output head.
@@ -727,8 +782,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         if not stack_members[prefix]:
             raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
     builder.result.stack_members = stack_members
-    builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
-                                  if builder.result.engine_name(name) not in builder.g.params)
+    builder.result._alias_tied_names(models[0])
     builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
                                     for name, p in models[0].named_parameters(remove_duplicate=False)}
     stack_bases = {axis: 1 for axis in stacks.values()}

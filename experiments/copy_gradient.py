@@ -61,7 +61,7 @@ def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int,
             model = GraphModel(graph, d, rules, shape)
             inputs = _inputs(graph, shape, 2, 8)
             targets = torch.randint(0, classes, (2, 8))
-            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer, base_betas=(0.9, 0.99)))
             for step in range(steps + 1):
                 for p in model.parameters():
                     p.grad = None
@@ -93,7 +93,7 @@ def shared_gradients(optimizer, steps: int, lr: float, base_width: int, ratios, 
             model = GraphModel(graph, d, rules, shape)
             inputs = _inputs(graph, shape, 2, 8)
             targets = torch.randint(0, 512, (2, 8))
-            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer, base_betas=(0.9, 0.99)))
             for step in range(steps + 1):
                 for p in model.parameters():
                     p.grad = None

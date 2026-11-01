@@ -10,7 +10,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, codegen, derive, parameterize
 from tensor_engine.frontend import FrontendError, trace
 
 
@@ -290,3 +290,23 @@ def test_community_model_corpus(case, record_property):
     assert case.expected is None
     rules = parameterize(derive(traced.graph), ADAM)
     assert set(rules) == set(traced.graph.params)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["hf_gpt2", "hf_gemma", "hf_gemma3"])
+def test_tied_head_resolves_through_every_setup_entry(name):
+    """A weight tied to the input embedding (the output head) is the traced parameter under its other name: setup of a
+    fresh model at another width neither refuses it as unread nor misses its rule."""
+    case = next(case for case in CASES if case.name == name)
+    traced = trace(case.build, case.example, (8, 16), case.layouts)
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    scale, model = {"width": 32}, case.build(32)
+    tied = [n for n, p in model.named_parameters(remove_duplicate=False) if traced.engine_name(n) not in rules]
+    assert tied == []
+    traced.init_(model, rules, scale)
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    assert len(groups) == len(list(model.parameters()))
+    assert codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                            numeric_scales=derivation.numeric_scales).groups
+    traced.apply_multipliers(model, rules, scale)

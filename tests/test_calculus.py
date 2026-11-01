@@ -222,8 +222,8 @@ def test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups(chain
 
     graph, a = _tiny_model(chain)
     _, b = _tiny_model(chain)
-    ga = param_groups(a, 1e-3, 1e-8, optimizer=chain)
-    gb = param_groups(b, 1e-3, 1e-8)
+    ga = param_groups(a, 1e-3, 1e-8, optimizer=chain, base_betas=(0.9, 0.99))
+    gb = param_groups(b, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     transform = transform_named(chain.transform.name)
     for g in gb:
         name = g["name"].rsplit("__", 1)[0]
@@ -300,7 +300,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
 
     opt = Sphere(SOAP, edge=ADAM)
     _, model = _tiny_model(opt)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=opt)
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
     radius = {g["name"]: g["params"][0].norm().item() for g in groups if g["sphere"]}
     _train(model, EngineOptimizer(groups))
     assert {g["transform"] for g in groups if g["sphere"]} >= {SOAP.transform}
@@ -450,7 +450,7 @@ def test_optimizer_state_dicts_load_with_weights_only():
     from tensor_engine.torch_optim import EngineOptimizer
 
     _, a = _tiny_model(HYPERP)
-    opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP))
+    opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP, base_betas=(0.9, 0.99)))
     _train(a, opt_a, 2)
     saved = torch.load(io.BytesIO(_saved({"model": {k: p.detach().clone() for k, p in a.params.items()},
                                           "opt": opt_a.state_dict()})), weights_only=True)
@@ -458,7 +458,7 @@ def test_optimizer_state_dicts_load_with_weights_only():
     with torch.no_grad():
         for k, p in b.params.items():
             p.copy_(saved["model"][k])
-    opt_b = EngineOptimizer(param_groups(b, 1e-2, 1e-8, optimizer=HYPERP))
+    opt_b = EngineOptimizer(param_groups(b, 1e-2, 1e-8, optimizer=HYPERP, base_betas=(0.9, 0.99)))
     opt_b.load_state_dict(saved["opt"])
     assert all("transform" in g for g in opt_b.param_groups)
     _train(a, opt_a, 2)

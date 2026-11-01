@@ -70,7 +70,7 @@ def gains(case: str, optimizer, base_width: int, ratios, seeds: int, widen: dict
             before = rec[spec["tensor"]][0].detach().clone()
             w0 = {name: next(v for k, v in model.params.items() if k.startswith(name + "__")).detach().clone()
                   for name in spec["weights"]}
-            EngineOptimizer(param_groups(model, 1e-3, BASE_EPS, optimizer=optimizer)).step()
+            EngineOptimizer(param_groups(model, 1e-3, BASE_EPS, optimizer=optimizer, base_betas=(0.9, 0.99))).step()
             with torch.no_grad():
                 _, rec2 = model(None, record=True, inputs=inputs)
             dx = rec2[spec["tensor"]][0] - before

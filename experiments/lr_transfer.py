@@ -127,7 +127,8 @@ def train(task, traced, rules, width, lr, seed, param):
     model = task.build(width).cuda()
     if param == "engine":
         traced.init_(model, rules, {"width": width})
-        opt = torch.optim.Adam(traced.param_groups(model, rules, {"width": width}, lr, base_eps=1e-12), betas=(0.9, 0.99))
+        opt = torch.optim.Adam(traced.param_groups(model, rules, {"width": width}, lr, base_eps=1e-12,
+                                                   base_betas=(0.9, 0.99)), betas=(0.9, 0.99))
     else:
         opt = torch.optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.99), eps=1e-12)
     rng = np.random.default_rng(seed)

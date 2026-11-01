@@ -762,7 +762,7 @@ def test_projected_norms_hold_through_training(constraint):
     d = derive(graph)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({n: 6 for n in graph.dims}, {"width": 1.0}, {}))
     model = model.double()
-    opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer))
+    opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
     certificate = L.certify(model, SEQ)
     inputs = _draw_inputs(model, 4, SEQ)
     projected_any = False
@@ -817,7 +817,7 @@ def test_mup_stiefel_certificates_do_not_grow_with_width(act):
     for ratio in (4, 8, 16, 32):
         torch.manual_seed(0)
         model = GraphModel(graph, d, rules, Shape({n: 8 for n in graph.dims}, {"width": float(ratio)}, {})).double()
-        opt = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=optimizer))
+        opt = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
         for p in model.parameters():
             p.grad = torch.zeros_like(p)
         opt.step()                                     # records each matrix's radius

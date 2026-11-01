@@ -423,8 +423,7 @@ class GraphModel(torch.nn.Module):
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
-                 base_weight_decay: float | None = None,
-                 base_betas: tuple[float, float] = (0.9, 0.99)) -> list[dict]:
+                 base_weight_decay: float | None = None, *, base_betas: tuple[float, float]) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an
     engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`."""

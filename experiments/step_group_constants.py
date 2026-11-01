@@ -133,7 +133,7 @@ class Gpt:
         keys = {k: p for k, p in model.params.items() if p.grad is not None}
         saved = {k: p.detach().clone() for k, p in keys.items()}
         grads = {k: p.grad.clone() for k, p in keys.items()}
-        pgroups = param_groups(model, lr, DEFAULT_EPS, optimizer=self.optimizer)
+        pgroups = param_groups(model, lr, DEFAULT_EPS, optimizer=self.optimizer, base_betas=(0.9, 0.99))
         for g in pgroups:
             if g["name"].rsplit("__", 1)[0] not in set(names):
                 g["lr"] = 0.0
@@ -510,7 +510,7 @@ class Horizon:
         torch.manual_seed(seed)
         shape = Shape(self.base, _ratios_of({"width": ratio}), {})
         model = GraphModel(self.graph, self.derivation, self.rules, shape).double()
-        groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer)
+        groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer, base_betas=(0.9, 0.99))
         cls_of = {n: c for c, names in self.groups.items() for n in names}
         peak = [g["lr"] * lr * multipliers.get(cls_of.get(g["name"].rsplit("__", 1)[0]), 1.0) for g in groups]
         opt = EngineOptimizer(groups, betas=(0.9, 0.99))

@@ -118,7 +118,7 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
     model = Table(64, max_norm=0.5)
     with pytest.raises(ValueError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
         if generated:
-            generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales={})
+            generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales={}, base_betas=(0.9, 0.99))
         else:
             traced.apply_multipliers(model, rules, {"width": 64})
     assert not parametrize.is_parametrized(model.embed) and not parametrize.is_parametrized(model.head)

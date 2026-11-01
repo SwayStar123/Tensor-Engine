@@ -207,7 +207,7 @@ def test_an_input_layout_letter_must_name_a_role(layout):
         trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout}, check=False)
 
 
-@pytest.mark.parametrize("layout", ["BTF", "BSF", "BDF", "BHF", "BWC"])
+@pytest.mark.parametrize("layout", ["BTF", "BSF", "BHF", "BWC"])
 def test_every_documented_position_letter_traces_a_position_axis(layout):
     traced = trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout})
     assert traced.graph.tensors["x"].dims[0].base_size == 8

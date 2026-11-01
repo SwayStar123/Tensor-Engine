@@ -35,7 +35,7 @@ def probe(width: float, depth: float, batch: int, seq: int, distinct: int, steps
     gen = torch.Generator(device="cuda").manual_seed(1234)
     tokens = torch.randint(0, distinct, (batch, seq), device="cuda", generator=gen)
     targets = (tokens * 7 + 3) % BASE["vocab"]
-    opt = torch.optim.Adam(param_groups(model, lr, 1e-12))
+    opt = torch.optim.Adam(param_groups(model, lr, 1e-12, base_betas=(0.9, 0.99)))
     with torch.no_grad():
         _, before = model(tokens, record=True)
     for _ in range(steps):

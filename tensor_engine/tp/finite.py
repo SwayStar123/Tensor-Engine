@@ -30,7 +30,8 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     """
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
-    groups = param_groups(model, base_lr, DEFAULT_EPS if base_eps is None else base_eps, optimizer=optimizer)
+    groups = param_groups(model, base_lr, DEFAULT_EPS if base_eps is None else base_eps, optimizer=optimizer,
+                          base_betas=betas)
     opt = EngineOptimizer(groups, betas=betas, momentum=momentum)
     values, grads, params = [], [], []
     for t in range(steps + 1):
