@@ -39,7 +39,7 @@ every line as predicted).
 | #63 | 39 | TP almost-sure convergence (rank-free for `StableLipAt` nonlinearities; in-probability chain now a special case, −660 lines) | self-check done (head 89b955f); train 6 |
 | #64 | 44 | trained L-layer pre-norm transformer under Adam (every group but W_Q/W_K at step 1; QK later steps open: `AdamNet.lr_deriv`) | self-check done (head 9195104); train 6 |
 | #65 | 40 | TP moments without rank stability (transposed case reduced to one stated Prop, `ZdotMom`) | self-check done (head f0a26916); train 6; already merged train 4 + master into #51 (17 real conflicts: merge train 4's branch first so #35's head is the base): reuse it |
-| #66 | 45 | joint width–depth limit (α = 1 exponents for every history; trained limit open: `netDk_loo_L2`) | lead self-check; stacked on #51; train 6 |
+| #66 | 45 | joint width–depth limit: α = 1 one-step trained limit proved along joint rays (log L = O(n)) via `netDk_loo_L2`; α = ½ prefix bound for linear ResNet; T ≥ 2 open | self-check done (head 6342f965); stacked on #51; train 6 |
 | #67 | 46 | finite-width TP rates: general n^-1/2 (exponent only); usable proved init widths for relu chains / residual MLPs (15, 52, 89, 127; residual 624–874); relu training rate refuted via KinksOK (n^-1/4 counterexample) | self-check done (head a9312de9); stacked on #51; train 6 |
 | #68 | 47 | Adam SDE theorem (agrees with `sde.schedule`; Muon susceptibility counterexample; innovations become a stated default) | lead self-check; train 6 |
 | #69 | 43 | engine soundness: x* is the lexicographic max of the executed stable set (k = 1, 2 unconditional; k ≥ 3 given named facts); silent alignment gap at a non-odd activation | lead self-check (engine fix asked); based on #51; train 6 |
