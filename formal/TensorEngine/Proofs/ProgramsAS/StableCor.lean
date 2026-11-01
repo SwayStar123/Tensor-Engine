@@ -1,11 +1,11 @@
 /- The a.s. corollaries of the free MLP claims, with no nondegeneracy hypothesis: one SGD step
-   (`netsor_mlp_sgd_step_free_as`), T steps (`netsor_mlp_t_steps_free_as`) and the executed network from iid weights
-   (`netsor_mlp_t_steps_executed_free_as`). The inputs and moments of the MLP programs are `StableLipAt` at every moment
+   (`netsor_mlp_sgd_step_free_as`), T steps (`netsor_mlp_t_steps_free_as`), the executed network from iid weights
+   (`netsor_mlp_t_steps_executed_free_as`) and the executed one-step network (`netsor_mlp_step_executed_free_as`). The
+   inputs and moments of the MLP programs are `StableLipAt` at every moment
    vector (`StableMlp`), so `netsorGenM_master_stable_I` gives bad events O(n⁻²) at the limit moments `momStar`, which
    are the limits written in the claims; rank stability, which fails in the degenerate cases, is never used. -/
 import TensorEngine.Proofs.ProgramsAS.Exec
 import TensorEngine.Proofs.ProgramsAS.Stable
-import TensorEngine.Proofs.ProgramsAS.StableMlp
 
 open MeasureTheory
 
@@ -42,5 +42,12 @@ theorem netsor_mlp_t_steps_executed_free_as : TensorEngine.netsor_mlp_t_steps_ex
   have hrate := (netsor_mlp_t_steps_free_as.{0} act dact dl η T ha hd hl ⟨B, hB⟩).2.1
   exact executed_as ha hd hl (T := T) (η := η)
     fun t ht => hrate (outIdx T t) (idx_lt_tK T (by unfold bsz; omega) ht).le
+
+/-- **The executed one-step network from iid weights, for any act, act', ℓ' with the free hypotheses: rate n⁻², and
+    almost surely under every coupling of the networks.** -/
+theorem netsor_mlp_step_executed_free_as : TensorEngine.netsor_mlp_step_executed_free_as_identity := by
+  intro act dact dl ρ s η ha hd hl ⟨B, hB⟩
+  exact step_as ha hd hl ρ s η
+    ((netsor_mlp_sgd_step_free_as.{0} act dact dl ρ s η ha hd hl ⟨B, hB⟩).2.1 7 le_rfl)
 
 end TensorEngine.ProgramsAS

@@ -9,7 +9,6 @@
 import TensorEngine.Proofs.ProgramsAS.Cor
 import TensorEngine.Proofs.ProgramsAS.FrozenI
 import TensorEngine.Proofs.ProgramsAS.StabI
-import TensorEngine.Proofs.ProgramsAS.StableLip
 
 open MeasureTheory
 open scoped ENNReal

@@ -120,7 +120,9 @@ theorem netsor_mlp_t_steps_executed_as : TensorEngine.netsor_mlp_t_steps_execute
 
 end TSteps
 
-section Tanh
+section Step
+
+variable {act dact dl : ℝ → ℝ} {η : ℝ}
 
 open Programs.GenX (mlpG mlpNetU mlpNetV mlpMat mlpTr mlpPhi mlpPsi dlogistic lip_tanh lip_dtanh lip_dlogistic
   tanh_ne_zero_somewhere dtanh_ne_zero_somewhere dlogistic_zero net_out_after gvarsT_col xin_xM_gvarsT xM)
@@ -153,41 +155,52 @@ lemma blockNetworkD_eq_mlpG (act dact dl : ℝ → ℝ) (ρ s η : ℝ) {n : ℕ
     · exact (mlpG_col_lt_three act dact dl ρ s η Ws 1 i).symm
   · exact (mlpG_col_lt_three act dact dl ρ s η Ws 2 i).symm
 
-/-- The O(n⁻²) bad events of the program moment m_7 transfer to the executed output after one step under `netLawD 2`. -/
-lemma tanh_invSq (ρ s η : ℝ) {c : ℝ}
-    (h : ∀ ε > 0, InvSqRate fun n => matsLaw 5 n {Ws | ε ≤ |momF
-      (mlpPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic ρ s η)
-      (mlpG Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic ρ s η Ws) 7 - c|}) :
-    ∀ ε > 0, InvSqRate fun n => netLawD 2 n {θ | ε ≤ |netOut Real.tanh
-      (sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic η θ 1).2.1
-      (sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic η θ 1).1
-      (sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic η θ 1).2.2 ![ρ, s] - c|} := by
+/-- The O(n⁻²) bad events of the program moment m_7 transfer to the executed output after one step under `netLawD 2`,
+    at any test input x̄ = (ρ, s). -/
+lemma step_invSq (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (ρ s η : ℝ) {c : ℝ}
+    (h : ∀ ε > 0, InvSqRate fun n => matsLaw 5 n {Ws | ε ≤ |momF (mlpPsi act dact dl ρ s η)
+      (mlpG act dact dl ρ s η Ws) 7 - c|}) :
+    ∀ ε > 0, InvSqRate fun n => netLawD 2 n {θ | ε ≤ |netOut act (sgdRun act dact dl η θ 1).2.1
+      (sgdRun act dact dl η θ 1).1 (sgdRun act dact dl η θ 1).2.2 ![ρ, s] - c|} := by
   intro ε hε
   obtain ⟨C, hC, hb⟩ := h ε hε
   refine ⟨C, hC, fun n hn => ?_⟩
   beta_reduce
-  have hG := measurable_run_out (η := η) lip_tanh.continuous.measurable lip_dtanh.continuous.measurable
-    lip_dlogistic.continuous.measurable (n := n) 1 ![ρ, s]
-  rw [netLawD_apply_blocks (w₀ := (3 : Fin 5)) (wv := (2 : Fin 5)) (wU := ![(0 : Fin 5), 1]) (by decide) (by decide) (by decide) (by decide)
-    (measurableSet_le measurable_const (hG.sub_const c).abs)]
+  have hG := measurable_run_out (η := η) ha.continuous.measurable hd.continuous.measurable
+    hl.continuous.measurable (n := n) 1 ![ρ, s]
+  rw [netLawD_apply_blocks (w₀ := (3 : Fin 5)) (wv := (2 : Fin 5)) (wU := ![(0 : Fin 5), 1]) (by decide) (by decide)
+    (by decide) (by decide) (measurableSet_le measurable_const (hG.sub_const c).abs)]
   convert hb n hn using 3
   ext Ws
   simp only [Set.mem_ofPred_eq]
-  rw [blockNetworkD_eq_mlpG Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic ρ s η Ws, ← net_out_after]
+  rw [blockNetworkD_eq_mlpG act dact dl ρ s η Ws, ← net_out_after]
   rfl
+
+/-- The O(n⁻²) bad events of the program moment m_7 give the executed output after one step under `netLawD 2` at rate
+    n⁻² and almost surely under every coupling of the networks. -/
+lemma step_as (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (ρ s η : ℝ) {c : ℝ}
+    (h : ∀ ε > 0, InvSqRate fun n => matsLaw 5 n {Ws | ε ≤ |momF (mlpPsi act dact dl ρ s η)
+      (mlpG act dact dl ρ s η Ws) 7 - c|}) :
+    (∀ ε > 0, InvSqRate fun n => netLawD 2 n {θ | ε ≤ |netOut act (sgdRun act dact dl η θ 1).2.1
+      (sgdRun act dact dl η θ 1).1 (sgdRun act dact dl η θ 1).2.2 ![ρ, s] - c|}) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
+      (Θ : ∀ n, Ω → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
+      (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = netLawD 2 n) →
+      ∀ᵐ ω ∂P, Tendsto (fun n => netOut act (sgdRun act dact dl η (Θ n ω) 1).2.1
+        (sgdRun act dact dl η (Θ n ω) 1).1 (sgdRun act dact dl η (Θ n ω) 1).2.2 ![ρ, s]) atTop (𝓝 c) := by
+  have h1 := step_invSq ha hd hl ρ s η h
+  exact ⟨h1, fun P Θ hΘ hlaw => ae_tendsto_of_invSq (μ := fun n => netLawD 2 n)
+    (X := fun n θ => netOut act (sgdRun act dact dl η θ 1).2.1 (sgdRun act dact dl η θ 1).1
+      (sgdRun act dact dl η θ 1).2.2 ![ρ, s]) h1 P Θ hΘ hlaw⟩
 
 /-- **The executed tanh / logistic-loss network from iid weights after one μP SGD step: rate n⁻², and almost surely
     under every coupling of the widths.** -/
 theorem netsor_mlp_tanh_logistic_as : TensorEngine.netsor_mlp_tanh_logistic_as_identity := by
   intro ρ s η
-  have hrate := (netsor_mlp_sgd_step_rate.{0} Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic ρ s η lip_tanh
-    lip_dtanh lip_dlogistic tanh_ne_zero_somewhere dtanh_ne_zero_somewhere dlogistic_zero).2.1 7 le_rfl
-  have h1 := tanh_invSq ρ s η hrate
-  exact ⟨h1, fun P Θ hΘ hlaw => ae_tendsto_of_invSq (μ := fun n => netLawD 2 n)
-    (X := fun n θ => netOut Real.tanh (sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic η θ 1).2.1
-      (sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic η θ 1).1
-      (sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic η θ 1).2.2 ![ρ, s]) h1 P Θ hΘ hlaw⟩
+  exact step_as lip_tanh lip_dtanh lip_dlogistic ρ s η
+    ((netsor_mlp_sgd_step_rate.{0} Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic ρ s η lip_tanh
+      lip_dtanh lip_dlogistic tanh_ne_zero_somewhere dtanh_ne_zero_somewhere dlogistic_zero).2.1 7 le_rfl)
 
-end Tanh
+end Step
 
 end TensorEngine.ProgramsAS

@@ -62,6 +62,12 @@ theorem netsor_mlp_t_steps_executed_free_as_identity_holds : netsor_mlp_t_steps_
 theorem netsor_mlp_tanh_logistic_as_identity_holds : netsor_mlp_tanh_logistic_as_identity :=
   ProgramsAS.netsor_mlp_tanh_logistic_as
 
+theorem netsor_mlp_step_executed_free_as_identity_holds : netsor_mlp_step_executed_free_as_identity :=
+  ProgramsAS.netsor_mlp_step_executed_free_as
+
+theorem rank_stability_witness_identity_holds : rank_stability_witness_identity :=
+  ⟨ProgramsAS.Witness.witness_strict, ProgramsAS.Witness.witness_rank_fails⟩
+
 theorem block_master_rate_identity_holds : block_master_rate_identity := ProgramsAS.block_master_rate
 
 end TensorEngine
