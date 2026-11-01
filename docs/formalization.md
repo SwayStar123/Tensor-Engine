@@ -676,6 +676,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 6 (T4), quadrature (`constants.py`): composite Gauss–Legendre with a stated error bound, validated against mpmath and
   QUADPACK (python tests only; no Lean claim: the Lean side uses rational brackets, `act_gaussian_brackets`, which these constants
   now satisfy at every variance up to 10⁶).
+- [x] Task 25 (2026-10-30), coefficient certificates 105/121. Proved: `adam_first_step_pairing` (‖G‖₁² form),
+  `fresh_weight_conditioning(_sum)`, `attention_value_weight_gradient`, `attention_average_energy`, `gain_sgd_step`,
+  `normalized_residual_forward_lower`. Groundwork no certificate reads: `attention_query_backward_energy`, `_upper`,
+  `attention_query_backward_abs` (W_q; e^{-2B} softmax floor).
 
 ## L3 — composition (research; hypotheses stated)
 - [x] Two-layer MLP at init (`mlp_init_forward`, `mlp_init_backward`). Assumed: x fixed; entries within each row of

@@ -61,51 +61,41 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      pretrained derivation on the adapter stack and a case where an override changes a rule;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
-   - remaining positivity lemmas that compose at init (survey: `python tools/positivity_init_survey.py --no-frontier
-     --models deep_normalized_alpha_half,deep_normalized_logit`; normalized residual is blocked in 45 concrete init
-     rows for `deep_normalized_alpha_half` and 65 for `deep_normalized_logit`; a row is identified by model/optimizer,
-     parameter report, witness target, and row index; the full corpus remains unverified):
-     derive structural conditions for a nonzero attention common component, equal second moments of each
-     concat-gradient slice, and normalized-residual stream/branch orthogonality with norm-epsilon dominance. Concrete
-     concat backward slices are not represented in nondegeneracy reports, so their graph regression also remains open;
-     retain the proved upper-bound-only lerp decomposition term;
+   - init positivity: the survey (`python tools/positivity_init_survey.py --no-frontier --models
+     deep_normalized_alpha_half,deep_normalized_logit`) has 0 blocked rows (`normalized_residual_forward_lower`, stated
+     `init stream/branch orthogonality`). Open:
+     - a finite-width cross-moment bound; norm eps dominance per op from the solved scales (stated today);
+     - structural conditions for a nonzero attention common component and equal second moments of each concat-gradient
+       slice (no surveyed init row needs them); concat backward slices in nondegeneracy reports;
+     - the frontier survey (112 min) fails only on MoE router reads (deepseek_v4, deepseek_v41, kimi_k3,
+       kimi_k3_residual under muon / dual / hyperp / moonlight: ray experts = 1, before task 25);
+     - retain the proved upper-bound-only lerp decomposition term;
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
-   - coefficient certificates: 79 of 92 limiting coefficients have kernel-checked interval certificates under stated
-     readings (2026-10-03, T4; `docs/done.md`): the kernel checks interval arithmetic of Python-built expression trees,
-     not that the number is the network's coefficient, and some lower enclosures are tiny.
-     The 13 open, each with a stated reason: `mu[embed]`, `mu[ln_attn]`, `mu[W_q]`, `mu[W_k]`, `mu[W_v]`, `mu[q_norm]`,
-     `mu[k_norm]`, `mu[W_o]` (attention or Adam-bracket gaps), `mu[W_in]` in MlpAdam, MlpTanhAdam and MlpGeluAdam
-     (Adam brackets not uniformly positive), and
-     `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which carries the stated
-     depth coherence, P0.7.4, not a per-op constant). Next:
-     - prove the product-space conditioning lemma that a sole-occurrence sign-symmetric Gaussian weight independent of
-       the other contribution and multiplier implies the two hypotheses of `centred_sum_noncancel`; the shipped rule
-       cites that theorem and states this bridge as `conditional_weight_independence`;
-     - attention backward at init: all 7 remain open. External, unverified (`external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`, qB §1): mean-square tested-use
-       coefficients via σ_K = E Σp², τ_K = E tr C², exact sign constants. Fit to `deep_transformer` (2026-10-16 map): its
-       regime is H ∝ width at fixed head_dim, i.e. qI §6 (non-Gaussian scores, d ≥ 3), not the fixed-H Gaussian headline;
-       needs a stated attention joint-law assumption (A ⊥ Z), K ≥ 2 (box allows keys = 1), the ε > 0 term (qB m(r)) and a
-       stated tested position. Candidates: W_v, W_q, W_k; q/k_norm lack a shared-gain Adam constant; ln_attn is a
-       three-branch sum (cancellation witness); embed uncovered. Aggregate damped-Adam pairing is now proved insufficient by an
-       exact cancellation witness. `AttnBall` is not wired to the certificates. Proved over the executed ops: W_v row
-       energy >= ||u||^2/K; K=1 and d=1 zero witnesses; scalar-gain RMS VJP projection; non-uniform-gain
-       counterexample; Gaussian moments, Paley-Zygmund, fixed and conditional matrix small ball; score bound;
-       softmax-backward trace inequality; spread decomposition; reverse-Markov/radius-Markov event; conditional small
-       ball on a fixed event. Missing: W_q: the explicit product-law instantiation of the spread and radius moments
-       into the event theorem, and the rms-norm VJP + covariance link from the trace inequality to the executed
-       delta^q; W_k: angle spread and the executed W_k inequality; q/k-norm gains: fixed-dimensional norm
-       backward; ln_attn/embed: quantitative branch cancellation. One-key
-       centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
-       softmax-dependent joint law before certifying a row. See `adam_feature_learning.md` (unverified). Parked 2026-10-10 after four gpt-6-astra rounds
-       (groundwork merged). Prove a conditional second-moment claim for the optimizer-response probe under an
-       explicit nondegenerate residual hypothesis; then cover changing inputs, multiple queries and coupled training.
-       Calibrate checkpoint `f_hat` against its null on three seeds;
-
-     - attention backward at init: the gradient of the values (p_k·do), of the scores and through the softmax with Θ(1)
-       scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
-       G = Σ_k δ_k x_kᵀ). Unlocks the 7. Needs the P_eff coherence assumption stated and ideally derived (P0.7.3);
-       external, unverified Gaussian-regime coefficients via σ_K, τ_K in `adam_feature_learning.md` (2026-10-16 section);
+   - coefficient certificates: 105 of 121 certified (`docs/done.md`); the kernel checks interval arithmetic of
+     Python-built trees, not that the number is the network's coefficient. Lower ends below 1e-20 are reported, not
+     hidden (a test pins the list): `mu[W_v]`, `mu[W_o]` of both transformers (ms(x̄) >= ms(x)/K at K = 2^16, squared
+     under SGD) and `mu[W_up]`, `mu[W_down]`, `mu[ln_mlp]` of the SGD one (η and the widths at opposite ends), each
+     within 13x of the sampled minimum. `mu[W_v]` is Θ(1) at some visible key, not at a given one. Open, in both
+     transformers:
+     - `mu[W_q]`: groundwork only (`attention_query_backward_*`: no certificate reads it); its softmax floor e^{-2B} is
+       ~1e14 loose at d = 64; next is an exp atom and score-tail control (softmax mass uniform in d and K), then box
+       keys >= 2, head_dim >= 3;
+     - `mu[W_k]`: angle spread E‖P⊥_{k_j} q̂‖², a Σ_j dS_j² lower bound, a rank-K first-step bound, E|G|;
+     - `mu[q_norm]`, `mu[k_norm]`: fixed-dimensional norm backward (behind the probabilities' gradient);
+     - `mu[ln_attn]`, `mu[embed]`: quantitative branch cancellation of a p_j u gradient and a three-branch sum
+       (one-key centred-softmax rows are exactly zero, excluded);
+     - `alpha[res_attn]`, `alpha[res_mlp]`: bind through the stream-change row (stated grown-map attainment, P0.7.4);
+     - averaged-input reading (`Primitive.averaging`, answered by attend over a softmax row on a prefix of keys): move
+       the pre-existing forward `softmax` / `attend` readings out of the certificate builder into their primitives;
+       `_averaged_input` takes one shared `theta("keys")` box variable for every averaging op (a second answerer with
+       its own key count needs its own variable); `pool` stays unanswered (its weights are one softmax per channel over
+       a block, and no Lean claim covers its blocks or backward; a pool answerer needs a convex-weight energy claim over
+       an arbitrary probability vector and a per-channel gradient claim);
+     - the optimizer-response probe (parked 2026-10-10; `adam_feature_learning.md`, unverified): a conditional
+       second-moment claim under an explicit nondegenerate residual hypothesis, then changing inputs, multiple queries;
+     - the Adam readout brackets (`sigma[...]`) use g ψ(g) >= |g| - eps (`adam_step_lower`); Jensen's
+       E[g²/(|g|+eps)] >= (E|g|)²/(E|g|+eps) would remove their side conditions;
      - certify the exact-GELU Adam readout for all base lr: `A(a,ρ) = -E[z (F(s - a F'(s)z/(|F'(s)z|+ρ)) - F(s))] > 0`
        for `a > 0`, `ρ ≥ 0` (ρ in z-units), `s ∼ N(0,σ²)`, `z ∼ N(0,1)` independent, `σ² > 0` from the certificate.
        The SGD reflection proof and the external 1/16 bracket do not give it (findings 2026-10-15 "A symmetric Adam
@@ -123,12 +113,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
      - discharge the assumptions introduced specifically by readout composition: `init_independence`,
        `readout_mean_lower_bound`, and `readout_term_noncancellation`; the shift claims themselves are now cited;
-     - prove a damping-aware Adam update lower bound sufficient for `mu[W_o]`, or leave it unavailable. Its pairing
-       bracket is -7.638912156e-9 at the allowed corner `eps=1e-8`, `blocks=1024`, vocab=2,
-       width=keys=65536, `eps_norm=1e-12`, gains `(ln_attn,ln_f,ln_mlp)=(1/2,1/2,2)`, stds
-       `(embed,unembed,W_v,W_o,W_up,W_down)=(2,1/2,1/2,2,2,2)`. Its signal is 2.361087844e-9. The MLP path does not
-       repair it. The attention backward joint law remains the separate obstruction for the other
-       affected updates and `ln_attn`.
 4. **Tensor Programs Master Theorem, staged** (workstream D):
    1. **Single-matrix Gaussian conditioning completed; see `done.md`.** The original Monte Carlo failure
       remains unreproduced; its root cause is unverified.

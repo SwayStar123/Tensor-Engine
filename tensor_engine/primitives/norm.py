@@ -181,6 +181,10 @@ class Norm(Primitive):
     def eps_dominated(self, op, z):
         return z[0]
 
+    def renormalises_output(self, op):
+        fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
+        return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
+
     def eps_moment(self, op, ins):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
         if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:

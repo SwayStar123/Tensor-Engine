@@ -453,6 +453,12 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "random initialization and uniformly over a bounded range of the base learning rate, and grows at most "
     "subpolynomially in width")
 
+INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
+    "init stream/branch orthogonality",
+    "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
+    "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
+    "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
+
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "

@@ -66,6 +66,9 @@ def read_under(*regimes: Stated) -> None:
         log.extend(regimes)
 
 
+PROBABILITY_WEIGHTS = "probability_weights"   # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
+
+
 @dataclass(frozen=True)
 class Claim:
     """One exact finite-size identity the engine uses, with its exponent reading.

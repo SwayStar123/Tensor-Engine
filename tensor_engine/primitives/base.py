@@ -65,6 +65,7 @@ from typing import TYPE_CHECKING, Any
 from ..rulelang import semantics
 from ..assumptions import Stated
 from ..capture import Law
+from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
@@ -128,6 +129,33 @@ def passes(out: frozenset, kinds=()) -> frozenset:
 
 
 @dataclass(frozen=True)
+class Averaging:
+    """One input x of an op read as x_bar = sum_j p_j x_j over ``keys`` positions, p_j >= 0 probabilities summing to 1
+    over the averaged axis, one shared vector of them per entry of ``rows`` (dims; empty: one row), not one per
+    coordinate of x. The Jensen bound ms(x_bar) <= ms_hi(x) and the lower bound (m + c) / keys - c need sum p = 1
+    (`energy_claim`, under ``correlation``: ms(x_bar) >= ms(x) / keys for nonnegatively correlated inputs); the gradient
+    at x_j is p_j times the output's (`gradient_claim`); the centred Gaussian law of x_bar, so E|x_bar|, needs ``law``.
+    Both claims must be statements about the op's weights and carry the fact `PROBABILITY_WEIGHTS`, which an op whose
+    weights need not sum to 1 (a sink, a sigmoid, a per-coordinate weight) cannot claim. ``weights`` and ``positions``
+    name p and j in reports."""
+    producer: str
+    keys: Mono
+    rows: tuple
+    gradient_claim: Claim
+    energy_claim: Claim
+    correlation: str
+    law: str
+    weights: str
+    positions: str
+
+    def __post_init__(self):
+        for claim in (self.gradient_claim, self.energy_claim):
+            if PROBABILITY_WEIGHTS not in claim.facts:
+                raise ValueError(f"averaging of {self.producer}: claim {claim.name} is not stated for weights that sum "
+                                 f"to 1 (fact {PROBABILITY_WEIGHTS!r})")
+
+
+@dataclass(frozen=True)
 class MixingBound:
     """An executed stream mixing's transport, column defect, and whether copy contraction is quantified."""
     stated: Stated
@@ -187,6 +215,18 @@ class Primitive:
 
     def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
         """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
+        return None
+
+    def renormalises_output(self, op: Op) -> bool:
+        """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
+        by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
+        primitive with this property answers (the RMS norm, a residual that renormalises its sum);
+        `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
+        `norm eps dominance`."""
+        return False
+
+    def averaging(self, op: Op, i: int) -> Averaging | None:
+        """How input i enters the output when the op weights and sums it over positions (None: it does not)."""
         return None
 
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
