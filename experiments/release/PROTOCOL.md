@@ -333,9 +333,9 @@ array element when any trainer exits with the checkpoint code.
   gate's geometric 3 sizes the slope error is log(M₃ / M₁) / (4 ln 2) with M ~ χ²_k / k, an F(k, k) law, so a χ²₁
   check misses with probability 0.39 at k = 3 (#49's 30–50%; `Check.se` from 3 seeds understates it: median 0.32 vs
   0.49, a 6-degree-of-freedom variance of χ²₁ values) and ≤ 1.8e-4 from k = 49. Boole over the 273 parameter checks
-  (DeepSeek 83 per axis, Llama 12 per axis) gives 0.045 (the gate recomputes it from the parameter checks it measured
-  and fails above 0.05: `coord.conformance_failures`); the other checks (RMS of many entries) add < 1e-20 at their 95%-upper
-  16-seed se. The bound needs no estimated variance. Checked on the shipped path (DeepSeek 16 seeds, Llama 12): the
+  (DeepSeek 83 per axis, Llama 12 per axis) gives 0.045 (each arch's gate run recomputes it from the parameter
+  checks it measured and fails above 0.05: `coord.conformance_failures`); the other checks (RMS of many entries) add
+  < 1e-20 at their 95%-upper 16-seed se. The bound needs no estimated variance. Checked on the shipped path (DeepSeek 16 seeds, Llama 12): the
   scalar-like checks' pooled per-seed values are lighter than χ²₁ (relative variance 1.3–1.5 against 1.8 for χ²₁ at 16
   seeds, tail quantiles below), and at k = 49 the 25 largest null tails sum to 0.0026 both by the F law at each
   check's measured ν and by seed bootstrap. Plugging the measured ν in gives k = 29 (point) or 48 (95% lower bounds).
