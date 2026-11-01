@@ -252,13 +252,14 @@ theorem gA_not_ae_zero (hH : 0 < c.H) (l : Fin c.L) :
   set w : Fin c.S → ℝ := fun p => if (tfNet c).N.idx a ≤ (tfNet c).N.idx (.bv l h₀ p) then chol0 T a (.bv l h₀ p) else 0
   have hrk := rk_bwd ha
   have hl := l.isLt
-  have hR : ∀ p : Fin c.S, (nrm (Vc := Vec c.L c.d c.O) c.εN (Tag.msx l.castSucc p) (.row (.x l.castSucc p))).Reads
-      fun b => Tag.rk b < a.rk := fun p => by
-    generalize a.rk = R at hrk ⊢
-    simp [nrm, RE.Reads, Tag.rk]
-    omega
+  have hR : ∀ p, ∀ R, 12 * c.L + 7 ≤ R →
+      (nrm (Vc := Vec c.L c.d c.O) c.εN (Tag.msx l.castSucc p) (.row (.x l.castSucc p))).Reads
+        fun b : Tag c.L c.H c.S c.O => b.rk < R :=
+    fun p R hR => by
+      simp [nrm, RE.Reads, Tag.rk]
+      omega
   refine sum_not_ae_zero T hc (fun _ => trivial) (fun _ => ⟨pl_sN hc.εN, trivial⟩) (slotIdx T a) (w := w)
-    (fun p ζ x => ?_) (fun p ζ x => row0_update T (hR p) ζ x) ?_
+    (fun p ζ x => ?_) (fun p ζ x => row0_update T (hR p _ hrk) ζ x) ?_
   · have hh : ∀ h, us0 T (.bq l h p) (Function.update ζ (slotIdx T a) x) +
         us0 T (.bk l h p) (Function.update ζ (slotIdx T a) x) + us0 T (.bv l h p) (Function.update ζ (slotIdx T a) x) =
         us0 T (.bq l h p) ζ + us0 T (.bk l h p) ζ + us0 T (.bv l h p) ζ +
@@ -289,13 +290,13 @@ theorem gM_not_ae_zero (hdact : c.dact 0 ≠ 0) (l : Fin c.L) :
   set w : Fin c.S → ℝ := fun p => if (tfNet c).N.idx a ≤ (tfNet c).N.idx (.db l p) then chol0 T a (.db l p) else 0
   have hrk := rk_bwd ha
   have hl := l.isLt
-  have hR : ∀ p : Fin c.S, (nrm (Vc := Vec c.L c.d c.O) c.εN (Tag.msy l p) (.row (.y l p))).Reads fun b => Tag.rk b < a.rk :=
-      fun p => by
-    generalize a.rk = R at hrk ⊢
-    simp [nrm, RE.Reads, Tag.rk]
-    omega
+  have hR : ∀ p, ∀ R, 12 * c.L + 7 ≤ R → (nrm (Vc := Vec c.L c.d c.O) c.εN (Tag.msy l p) (.row (.y l p))).Reads
+      fun b : Tag c.L c.H c.S c.O => b.rk < R :=
+    fun p R hR => by
+      simp [nrm, RE.Reads, Tag.rk]
+      omega
   refine sum_not_ae_zero T hc (fun _ => trivial) (fun _ => ⟨pl_sN hc.εN, trivial⟩) (slotIdx T a) (w := w)
-    (fun p ζ x => ?_) (fun p ζ x => row0_update T (hR p) ζ x) ?_
+    (fun p ζ x => ?_) (fun p ζ x => row0_update T (hR p _ hrk) ζ x) ?_
   · rw [row0_use T hz (Or.inr rfl), row0_use T hz (Or.inr rfl), us0_update_bwd T hc ha (b := .db l p) rfl]
     simp [w, ite_mul]
   · refine (pos_of_gram T (fun w => gram_y T hc hz htok l w) (fun p => sN_pos hc.εN (ms0 c T (.msy l p))) r

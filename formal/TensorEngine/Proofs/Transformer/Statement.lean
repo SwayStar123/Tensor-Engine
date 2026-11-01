@@ -1,8 +1,8 @@
 /- The end-goal statements about the executed transformer of `Transformer/Net.lean` trained by the shipped Adam, under
    the network's own initialization (embedding, matrices and readout iid N(0, 1), gains 1, zero Adam moments):
    (G1) the width limit exists (`LimitStatement`, proved by `transformer_adam_limit`), (G2) the maximal update is
-   attained below a base lr η₀ for every group but W_Q / W_K at the witness (`FeatureLearningStatement`,
-   `transformer_adam_feature_learning`), (G3) W_Q / W_K and the attention pattern do not move at step 1
+   attained below a base lr η₀ at the witness for every group but W_Q / W_K (γ_A only when H ≥ 1)
+   (`FeatureLearningStatement`, `transformer_adam_feature_learning`), (G3) W_Q / W_K and the attention pattern do not move at step 1
    (`QKStep1Statement`, `transformer_adam_qk_step1_law`). The witness: `Witness.lean`. -/
 import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.Transformer.Net
@@ -50,7 +50,7 @@ def LimitStatement : Prop :=
 /-- (G2) At the witness, for every T there is a non-constructive η₀ > 0 (depending on T and the whole config) such that
     for every base lr η ∈ (0, η₀) and step t < T, Σ_p ms of the own update of W_O, W_V, W_down, W_up, E, γ_A (when
     H ≥ 1), γ_M, γ_F and R has a positive limit; for the matrices it is of order η² as η → 0 (`ownStar_div_tendsto`).
-    Verifies that the lr exponents of every group but W_Q / W_K are not too small. -/
+    Verifies that the lr exponents of these groups only are not too small. -/
 def FeatureLearningStatement : Prop :=
   ∀ c : Cfg, Witness c → ∀ T : ℕ, ∃ η₀ > 0, ∀ η, 0 < η → η < η₀ → ∀ t < T,
     (∀ l h, ConvergesPos (c.scaleLr η) (ownMs (c.scaleLr η) (.mat (.o l h)) t)) ∧

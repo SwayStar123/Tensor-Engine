@@ -284,8 +284,8 @@ TRANSFORMER_ADAM_FEATURE_LEARNING = Claim(
     used_by=("the engine's maximal-update desideratum (recipe step 3: each update moves its layer's output by Θ(1)) at "
              "its derived exponents for `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM: the lower "
              "side of Θ(1) at the witness, only below a non-constructive base lr η₀ that depends on T and the whole "
-             "config, for every group but W_Q / W_K (`transformer_adam_qk_step1_law`; the attention gains when "
-             "H ≥ 1), not the depth exponents"),
+             "config, for W_O, W_V, W_down, W_up, E, γ_A (when H ≥ 1), γ_M, γ_F and R; not W_Q / W_K "
+             "(`transformer_adam_qk_step1_law`), not the depth exponents"),
     statement=("Probabilistic (`FeatureLearningStatement`, G2). At the witness (`Witness`: orthonormal inputs, act "
                "gelu or tanh, a squared or logistic loss with a nonzero label, c₀ ≠ 0, ε_norm > 0, 0 ≤ β₁ < 1, "
                "0 < β₂ < 1, every epsilon and base lr positive; L, H arbitrary), for every T there is η₀ > 0 such "
@@ -293,8 +293,9 @@ TRANSFORMER_ADAM_FEATURE_LEARNING = Claim(
                "own update at step t + 1 of W_O, W_V, W_down, W_up, the embedding, the attention gains (when H ≥ 1), "
                "the MLP gains, the final gain and the readout converges in probability (n → ∞, the network's own iid "
                "initialization) to a positive constant. These are own updates, not stream movement (the trained "
-               "embedding alone moves the stream by Θ(1)). Verifies the lower side for every group but W_Q / W_K, at "
-               "the witness, below η₀, which is non-constructive and depends on T and the whole config. Route: "
+               "embedding alone moves the stream by Θ(1)). Verifies the lower side for W_O, W_V, W_down, W_up, E, "
+               "γ_A (when H ≥ 1), γ_M, γ_F and R, at the witness, below η₀, which is non-constructive and depends "
+               "on T and the whole config. Route: "
                "`transformer_adam_witness_gram_pos` and, for W_V, W_up and the block gains, step-0 transposed uses "
                "(a transposed use whose input has positive second moment moves linearly with the coordinate of a "
                "transposed use of its matrix, zero pivots allowed: `Net.exists_pg_ne_bwd`, `Net.uStar_update_bwd`), "
