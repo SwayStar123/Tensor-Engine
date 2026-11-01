@@ -338,10 +338,8 @@ def _present(claim, **inputs) -> list:
 def _present_terms(claim, indices, **inputs) -> list:
     """Selected claim terms whose inputs are all present."""
     present = {name: value for name, value in inputs.items() if value is not None}
-    kept = tuple((index, claim.terms[index]) for index in indices
-                 if all(name in present for name, _ in claim.terms[index]))
-    return replace(claim, terms=tuple(term for _, term in kept),
-                   term_indices=tuple(index for index, _ in kept)).exponent(**present)
+    kept = tuple(index for index in indices if all(name in present for name, _ in claim.terms[index]))
+    return claim.restricted(kept).exponent(**present)
 
 
 def broadcast_mean(a: "Assumptions", op: Op):

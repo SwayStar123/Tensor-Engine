@@ -4,6 +4,12 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **Faster derivations, sharded suite (2026-10-31, task 36).** `derive_for` 2.5-3x faster with byte-identical output
+  (every frontier replica x optimizer, both behaviour dumps): a per-derivation memo of the evaluation's change rules
+  (`rule_memo`, replaying issues, claim logs and branches), numeric records once per evaluation, memoized `Mono`
+  arithmetic and claim readings, a per-derive `_build` memo, one sweep per distinct scaled parameterization in `built_parts`, a cheaper `_implies`,
+  shared feasibility checks.
+  `pytest --shard I/N` splits whole files over N machines by `tests/file_times.json` (`--write-file-times`).
 - **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` completes in ~76 min without Lean
   where master OOM-hung: threads per worker, sharded frontier tests, shared deep-copied builds (`tests/cached`), blocked
   Gaussian draws, one rulecheck corpus copy, a `lake` file lock, per-case `SLOW` (fast tier ~12 min). Coverage unchanged.

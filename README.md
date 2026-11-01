@@ -408,9 +408,10 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir>                          
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -m "not reference"                                                 # no prodigyopt / references/
+python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
 ```
 
-On 4 cores and 15 GB the fast tier takes ~12 min and the full suite ~75 min without the Lean tests (they add ~20 min
+On 4 cores and 15 GB the fast tier takes ~12 min and the full suite ~65 min without the Lean tests (they add ~20 min
 of 4 workers). No file needs more than ~4.1 GB, but a worker keeps freed memory (high-water 5.6 GB), so `-n 4` fits in
 15 GB (measured once). `--dist loadfile` runs each file on one worker, so module fixtures are computed once per file;
 it needs pytest-xdist (in the `dev` extra). Each worker's intra-op threads default to its share of the cores
