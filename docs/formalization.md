@@ -1212,9 +1212,11 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
   at engine rates under their bounded-χ and joint-ray hypotheses. Nonvanishing χ is required only with
   probability →1. Thus `def:lazy` at initialization fails for every engine α, not just α=1.
 - Proved in Lean: `secondSGD_depth_scale_separation` compares the SAME Gaussian n=L⁴ model, unit data, linear loss,
-  c₀=2⁻³⁶ and base learning rate 2³⁶. After two actual coordinate-gradient steps, α=½ has full blockwise gap→0;
-  at α=1, gap/|true global first-order term| lies between 1/13107200 and 2²⁴/3 with probability →1, and the
-  denominator is ≥3/2⁴³. The α=½ theorem also covers general bounded-slope differentiable losses and joint rays
+  c₀=2⁻³⁶ and base learning rate 2³⁶. After two actual coordinate-gradient steps, gap/|true global first-order
+  term| →0 in probability at α=½ (denominator ≥2⁻¹⁴c₀²η₀ w.h.p., `half_secondSGD_linear_quartic_ray`), and lies
+  between 1/13107200 and 2²⁴/3 with probability →1 at α=1 (denominator ≥3/2⁴³). The α=½ denominator bound
+  anchors the output and the per-block signals with three backward/forward contraction sums (`HalfLinearTail`),
+  then carries them through the first step by interval-product perturbation. The α=½ theorem also covers general bounded-slope differentiable losses and joint rays
   (`half_secondSGD_probability_joint`); trained bounds follow from initialization, without fresh independence.
 - At α=1, `one_secondSGD_local_gaussian_nonvanishing` proves every block pair's actual local derivative nonzero and
   Taylor ratio≥1/204800 with probability →1 on n=L² at the same constants. These are asymptotic existence results

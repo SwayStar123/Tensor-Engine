@@ -33,6 +33,8 @@ namespace TensorEngine
 #print axioms BlockDepthTwo.gaussian_firstBlock_relative_witness
 #print axioms BlockDepthTwo.firstBlock_lazy_joint_ray
 #print axioms BlockDepthTwo.secondSGDLinear_hasDerivAt
+#print axioms BlockDepthTwo.halfSecondLinear_hasDerivAt
+#print axioms BlockDepthTwo.half_secondSGD_linear_quartic_ray
 #print axioms BlockDepthTwo.half_actualSGD_probability_le
 #print axioms BlockDepthTwo.half_actualSGD_probability_equal_ray
 #print axioms BlockDepthTwo.half_actualSGD_probability_joint

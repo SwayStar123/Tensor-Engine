@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/BlockDepthTwo.lean. -/
 import TensorEngine.Proofs.BlockDepthTwo.HalfProbability
 import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStep
+import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepLinear
 import TensorEngine.Proofs.BlockDepthTwo.OneTwoStepRelative
 open MeasureTheory
 open Filter
@@ -9,12 +10,14 @@ open Topology
 
 namespace TensorEngine
 
-/-- On one matched Gaussian family (width L^4, linear loss, unit input and readout, c0 = 2^-36, c0 eta0 = 1), two executed SGD steps with recomputed gradients: at alpha=1/2 the absolute full-output gap from the blockwise linearization tends to zero in probability; at alpha=1 the gap relative to the true first-order term lies in [1/13107200, 2^24/3] with probability tending to one. The alpha=1/2 side is absolute, not relative; the alpha=1 side holds at this one explicit point.
+/-- On one matched Gaussian family (width L^4, linear loss, unit input and readout, c0 = 2^-36, c0 eta0 = 1), two executed SGD steps with recomputed gradients, both gaps relative to the true first-order term (the derivative of the two-step output along the executed second step): with probability tending to one the alpha=1/2 term is at least 2^-14 c0^2 eta0 and its relative gap tends to zero in probability; the alpha=1 term is at least 3/2^43 and its relative gap lies in [1/13107200, 2^24/3]. Both sides hold at this one explicit point.
     Used by: Derivation.lazy() of the two-matrix identity residual graph (SGD): lazy W1, W2 exactly when alpha < 1, on matched data. -/
 def block_depth_two_separation_identity : Prop :=
   (∀ ε : ℝ, 0 < ε →
     Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
-      {W | ε ≤ BlockDepthTwo.halfSecondGap (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W})
+      {W | |BlockDepthTwo.halfSecondLinear (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W|
+          < 1 / 16384 * (1 / 68719476736) ∨
+        ε ≤ BlockDepthTwo.halfSecondRelativeGap (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W})
       atTop (𝓝 0)) ∧
   Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
     {W | |BlockDepthTwo.oneSecondLinear (1 / 68719476736) 1 (fun _ => 1) W| < 3 / 8796093022208 ∨

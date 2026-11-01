@@ -1,5 +1,5 @@
-/- A matched Gaussian model separates the two depth scalings after two executed SGD steps. -/
-import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepLimit
+/- A matched Gaussian model separates the two depth scalings after two executed SGD steps, relative to the first-order term. -/
+import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepRelative
 import TensorEngine.Proofs.BlockDepthTwo.OneTwoStepRelative
 import TensorEngine.Proofs.BlockDepthTwo.BoundaryRates
 
@@ -42,18 +42,20 @@ theorem one_secondSGD_relative_quartic_theta :
     exact hbad.elim (not_lt_of_ge hg.1) (fun h => h.elim (not_lt_of_ge hg.2.1) (not_lt_of_ge hg.2.2))
   exact hlim.comp (tendsto_add_atTop_nat 1)
 
-/-- Same Gaussian model, loss, data, residual base factor, and rate base: alpha-half vanishes while alpha-one is relatively non-lazy. -/
+/-- Same Gaussian model, loss, data, residual base factor, and rate base: relative to the true first-order term, alpha-half vanishes while alpha-one stays Θ(1). -/
 theorem secondSGD_depth_scale_separation :
     (∀ ε : ℝ, 0 < ε →
       Tendsto (fun N => matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
-        {W | ε ≤ halfSecondGap (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W})
+        {W | |halfSecondLinear (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W|
+            < 1 / 16384 * (1 / 68719476736) ∨
+          ε ≤ halfSecondRelativeGap (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W})
         atTop (𝓝 0)) ∧
     Tendsto (fun N => matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
       {W | |oneSecondLinear (1 / 68719476736) 1 (fun _ => 1) W| < 3 / 8796093022208 ∨
         oneSecondRelativeGap (1 / 68719476736) 1 (fun _ => 1) W < 1 / 13107200 ∨
         (16777216 / 3 : ℝ) < oneSecondRelativeGap (1 / 68719476736) 1 (fun _ => 1) W})
       atTop (𝓝 0) :=
-  ⟨half_secondSGD_matched_quartic_ray, one_secondSGD_relative_quartic_theta⟩
+  ⟨half_secondSGD_relative_quartic_ray, one_secondSGD_relative_quartic_theta⟩
 
 #print axioms one_secondSGD_relative_quartic_theta
 #print axioms secondSGD_depth_scale_separation
