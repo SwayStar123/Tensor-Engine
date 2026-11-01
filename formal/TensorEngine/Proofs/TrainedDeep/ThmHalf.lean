@@ -75,19 +75,20 @@ structure PNHalf0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (�
 structure PNHalf (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop extends PNHalf0 M Lb E where
   hEm : ∀ N, MeasurableSet (E N)
 
-/-- **alpha = 1/2, the stream controls**, under the depth-sum hypothesis. -/
-theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {mu kexp : Exp}
-    {uS : ℝ} {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (H : PNBase M Lb E A r mu kexp)
+/-- **alpha = 1/2, the stream controls**, under the depth-sum hypothesis, for any optimizer supplying the gains `Gs`
+    (of the base hypotheses only the bounded input, eps > 0 and L > 0 are read). -/
+theorem stream_half {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    {uS : ℝ} {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (hX : ∃ Cx, ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx)
+    (heps : 0 < M.eps) (hL : ∀ N, 0 < Lb N)
     (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) (huS0 : uS ≤ 0) (Hh : PNHalf M Lb E)
     (hk : UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0)
     (hLU : UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0) :
     ∃ S Xs : ℝ → ℝ, UB S 0 ∧ UB Xs 0 ∧ StreamCtrl M E Lb S ∧
       ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N, EQT E (fun N ω => M.xs N ω l) N ≤ Xs N := by
-  obtain ⟨Cx0, hCx0⟩ := H.hX
+  obtain ⟨Cx0, hCx0⟩ := hX
   set Cx := max Cx0 0
   have hCx : ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx := fun N ω => (hCx0 N ω).trans (le_max_left _ _)
   have hCxn : 0 ≤ Cx := le_max_right _ _
-  have heps := H.heps
   obtain ⟨κ, hκ, hdep⟩ := Hh.hdepth
   set U0 := fun N => blkU0 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
   set U1 := fun N => blkU1 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
@@ -109,7 +110,7 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
   have key : ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N, Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω j)) ∧
       ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω ≤ S N := by
     intro N hN
-    have hLpos : (0 : ℝ) < Lb N := by exact_mod_cast (H.pos N).2.2.2.2
+    have hLpos : (0 : ℝ) < Lb N := by exact_mod_cast hL N
     set L := Lb N
     have hg := fun ω (hω : ω ∈ E N) l (hl : l < L) => G.gb N ω hω l hl
     -- pointwise bounds on E
@@ -405,7 +406,7 @@ theorem prenorm_trained_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {L
     have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
       obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
     exact this.mono (by rw [hvd]; linarith)
-  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H G huS0 Hh hk hLU
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half H.hX H.heps (fun N => (H.pos N).2.2.2.2) G huS0 Hh hk hLU
   rw [valsHalf_eq]
   exact core_bounds hr H G rfl huS0 hS hX hSc hXc
 

@@ -144,9 +144,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - batch pivots, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
      zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
      the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
-     ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route); conditional on `KinksOK`, which has no Lean
-     witness for any `BatchLimit.Cfg` (so the conclusion may be vacuous); open: that proof (missing: a no-atom proof for
-     the second and later forward uses of a step; round 3's `relu_t_kinksOK` is for its own one-input program);
+     ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route); conditional on `KinksOK`, proved only for one
+     input, B = 1 (`batch_relu_mlp_t_steps_nonvacuous`); open: B ≥ 2 (missing: a no-atom proof for the second and later
+     forward uses of a step);
    - Adam + ReLU (`adam_relu_*`, one input): `NonDegenerateG` and the no-atom conditions are proved
      (`adam_relu_t_steps_limit_momentum`); its ℓ' ≠ 0, η ≠ 0 are what the `KinksOK` proof needs, so the piecewise
      frozen route would remove no hypothesis. Open: a batch Adam + ReLU program (`KinksOK` as for batch SGD);

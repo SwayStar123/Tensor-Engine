@@ -5,8 +5,8 @@
    the final gain c). The histories are deterministic, so the gain vectors are invariant under the sign symmetry of
    every block's second init matrix, and `prenorm_trained_one_gain_natural` / `prenorm_trained_half_sym_gain_natural` apply:
    the hypotheses (Gaussian init, base scales, `PNGainAdam`, the symmetry) are jointly satisfiable on a growing ray with
-   nonzero gain steps. The mixed Muon-matrix statement is instantiated with the zero Muon history (learning rate 0) and the
-   same nonzero gains. -/
+   nonzero gain steps. The mixed Muon-matrix statement is instantiated with the nonzero Muon history of `Witness`
+   (`Hist.muon`) and the same nonzero gains. -/
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedStack.GainThm
@@ -118,37 +118,37 @@ theorem witness_half_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (
       obtain ⟨τ, hτ⟩ := wnet_bsym (fun N => N ^ (-(1 / 2 : ℝ))) (Hist.adamHalf b1 b2 ε t c) N l hl
       exact ⟨τ, hτ, fun j => gainHist_fix b1 b2 ε t c _ N τ⟩)
 
-/-- **The mixed statement (Muon matrices, Adam gains) has instances**, alpha = 1: the zero Muon history with nonzero gains. -/
+/-- **The mixed statement (Muon matrices, Adam gains) has instances**, alpha = 1: nonzero Muon and gain histories. -/
 theorem witness_one_muon_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
-    (ht : 1 ≤ t) (c : ℝ) :
+    (ht : 1 ≤ t) (c : ℝ) (ks : ℕ) {εm : ℝ} (hεm : 0 ≤ εm) :
     (∀ i (hi : i < PreNorm.vals.length),
-      ChangeR A r ((net1.absorb (fun _ => gainHist b1 b2 ε t c 0) (gainHist b1 b2 ε t c 0)).q
+      ChangeR A r (((muonNet ks εm t c).absorb (fun _ => gainHist b1 b2 ε t c 0) (gainHist b1 b2 ε t c 0)).q
         (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.vals[i]) ∧
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
-  prenorm_trained_one_muon_gain_natural r_nonneg net1_core0 (muon_zero _ 0)
+  prenorm_trained_one_muon_gain_natural r_nonneg (muonNet_core0 ks εm t c) (muonNet_muon ks hεm ht c)
     (pngain_gainHist hb1 hb hb2 hε ht c 0 (uS := 0) (by ring)) (wnet_isGauss _ _) indep_Ze hasLaw_Ze
     (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl)
     (fun N l hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo
 
 /-- The same, alpha = 1/2 (sign-symmetric). -/
 theorem witness_half_muon_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
-    (ht : 1 ≤ t) (c : ℝ) :
+    (ht : 1 ≤ t) (c : ℝ) (ks : ℕ) {εm : ℝ} (hεm : 0 ≤ εm) :
     (∀ i (hi : i < PreNorm.valsHalf.length),
-      ChangeR A r ((netH.absorb (fun _ => gainHist b1 b2 ε t c (-(1 / 2))) (gainHist b1 b2 ε t c 0)).q
+      ChangeR A r (((muonNetH ks εm t c).absorb (fun _ => gainHist b1 b2 ε t c (-(1 / 2))) (gainHist b1 b2 ε t c 0)).q
         (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
-  prenorm_trained_half_muon_sym_gain_natural r_nonneg netH_core0 (muon_zero _ _)
+  prenorm_trained_half_muon_sym_gain_natural r_nonneg (muonNetH_core0 ks εm t c) (muonNetH_muon ks hεm ht c)
     (pngain_gainHist hb1 hb hb2 hε ht c (-(1 / 2)) (by rw [val_depth]; push_cast; ring)) (wnet_isGauss _ _)
     measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
     (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)
     indep_Zo hasLaw_Zo (wnet_measM _ _).toAE (fun _ => gainHist_measurable b1 b2 ε t c _)
     (gainHist_measurable b1 b2 ε t c 0)
     (fun N l hl => by
-      obtain ⟨τ, hτ⟩ := wnet_bsym (fun N => N ^ (-(1 / 2 : ℝ))) Hist.zero N l hl
+      obtain ⟨τ, hτ⟩ := wnet_bsym (fun N => N ^ (-(1 / 2 : ℝ))) (Hist.muon ks εm t c (-(1 / 2))) N l hl
       exact ⟨τ, hτ, fun j => gainHist_fix b1 b2 ε t c _ N τ⟩)
 
 end TensorEngine.Rules.TrainedDeep.Witness

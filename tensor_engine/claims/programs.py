@@ -179,7 +179,7 @@ NETSOR_TRANSPOSE_MASTER_THEOREM = Claim(
     name="netsor_transpose_master_theorem",
     used_by=("validation (tests/test_claims_programs.py): one backward pass at init through matrices used in the "
              "forward pass (Tensor Programs II/III), and the gradient-independence assumption (GIA) the engine's "
-             "backward rules rely on: GIA is the limit exactly when every Ż coefficient b*_t vanishes"),
+             "backward rules rely on: GIA is the limit when every Ż coefficient b*_t vanishes (sufficient direction only; the converse is not formalised)"),
     statement=("Master theorem for NETSOR⊤ programs of class FwdThenBwd, in probability. " + _PROGRAM_T +
                " Hypothesis: every φ_k pseudo-Lipschitz; no nondegeneracy (round 2 assumed "
                "`Programs.NonDegenerateT`, E x̃^s(Z)² > 0 for the forward input of a matrix used transposed later; a "
@@ -440,12 +440,13 @@ NETSOR_HYPOTHESES_SATISFIABLE = Claim(
     name="netsor_hypotheses_satisfiable",
     used_by=("historical: non-vacuity of round 2's nondegeneracy hypotheses (`NonDegenerateG`, `NonDegenerateT`), "
              "which the master theorems no longer assume (`netsor_general_master_theorem`, "
-             "`netsor_transpose_master_theorem`); (2) remains a witness that GIA fails on a program of class "
-             "FwdThenBwd"),
+             "`netsor_transpose_master_theorem`); (2) is the witness cited by `netsor_transpose_master_theorem` that GIA fails on a program of "
+             "class FwdThenBwd; no engine reader"),
     statement=("(1) `NonDegenerateG` holds for a program OUTSIDE the class FwdThenBwd: one matrix W used forward, then "
                "transposed, then forward again (g0 = W 1, g1 = Wᵀ 1, g2 = W x² with x² = φ_2(g0, g1) any input, e.g. "
                "g2 = W Wᵀ 1), whenever σ_0, σ_1 ≠ 0 (the reused uses have constant inputs, so their limit pivots are "
-               "|σ_0|, |σ_1|). (2) GIA fails for a program of class FwdThenBwd: the linear "
+               "|σ_0|, |σ_1|). (2) GIA predicts 0 for a Ż coefficient that is nonzero (so σ_2 ≠ 0 witnesses its failure) on a program "
+               "of class FwdThenBwd: the linear "
                "backprop program g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1 (loss ½‖g1‖² through W1) is of class FwdThenBwd, "
                "satisfies `NonDegenerateT` (σ_0, σ_1 ≠ 0; historical: round 2's hypothesis, no longer assumed by "
                "`netsor_transpose_master_theorem`), and its Ż coefficient is b*_2 = σ_2 (nonzero for "

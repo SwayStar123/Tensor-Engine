@@ -19,7 +19,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Mono
+from tensor_engine import MUON, Assumptions, Mono
+from tensor_engine.assumptions import DEPTH_COHERENCE
 from tensor_engine.solve import derive_for
 from tensor_engine.model_zoo import models as M
 from tests.prenorm_scaffolding import ADAM, ALPHAS
@@ -30,12 +31,30 @@ D = torch.float64
 def test_claims_registered():
     from tensor_engine.claims import trained_stack
     names = {c.name for c in trained_stack.CLAIMS}
-    assert {"prenorm_gain_adam_trained_alpha_one", "prenorm_gain_adam_trained_alpha_half_sym",
-            "prenorm_gain_muon_trained", "prenorm_gain_trained_nonvacuous"} <= names
+    assert {"prenorm_gain_adam_trained_alpha_one", "prenorm_gain_adam_trained_alpha_half",
+            "prenorm_gain_adam_trained_alpha_half_sym", "prenorm_gain_muon_trained", "prenorm_gain_trained_nonvacuous",
+            "prenorm_muon_trained_alpha_half", "prenorm_hdepth_trained_nonvacuous"} <= names
     for c in trained_stack.CLAIMS:
         assert c.lean_identity.strip() and c.statement.strip(), c.name
         if c.name.startswith("prenorm_gain"):
             assert "absorb" in c.lean_identity and "PNGainAdam" in c.lean_identity or c.name.endswith("nonvacuous"), c.name
+
+
+@pytest.mark.parametrize("gain,opt", [(False, MUON), (True, ADAM), (True, MUON)])
+def test_alpha_half_premise_is_the_stated_depth_coherence(gain, opt):
+    """The alpha = 1/2 Muon / gain theorems take HDEPTH, the premise the engine states (`DEPTH_COHERENCE`), not the symmetry."""
+    from tensor_engine.claims import trained_stack as ts
+    scale, iio = ALPHAS["1/2"]
+    d = derive_for(M.prenorm_mlp_stack(scale, gain=gain, final_gain=gain), opt, Assumptions(), init_independent_of=iio)
+    assert d.issues == [] and DEPTH_COHERENCE in d.stated
+    hdepth = {ts.PRENORM_MUON_TRAINED_ALPHA_HALF: "PNHalf0", ts.PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF: "PNHalfG0"}
+    for claim, hyp in hdepth.items():
+        assert "assumptions.DEPTH_COHERENCE" in claim.used_by and hyp in claim.lean_identity
+        assert "BSym" not in claim.lean_identity and "GainFix" not in claim.lean_identity
+    one, half, half_sym = ts.PRENORM_GAIN_MUON_TRAINED.lean_identity.split(") ∧ (")
+    assert "PNHalfG0" in half and "BSymAt" not in half and "BSymAt" in half_sym
+    for claim in (ts.PRENORM_MUON_TRAINED_ALPHA_HALF_SYM, ts.PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM):
+        assert claim.used_by.startswith("a sufficient condition (deterministic histories)")
 
 
 @functools.lru_cache(maxsize=None)

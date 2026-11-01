@@ -12,10 +12,10 @@ from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/NormResidual.lean`; exact GELU:
-# `OpsReal/Gelu.lean`)
+# `OpsReal/Gelu.lean`; tanh GELU: `OpsReal/GeluTanh.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.NormResidual",
-                                 "TensorEngine.OpsReal.Gelu")
+                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.OpsReal.GeluTanh")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------
@@ -228,26 +228,44 @@ ACT_GAUSSIAN_MOMENTS = Claim(
 """,
 )
 
+# sup |act'| of each activation `activations.py` routes to ACT_LIPSCHITZ (a Lipschitz constant, not necessarily the
+# smallest); one constant per activation, "lipschitz_<registry name>"
+ACT_LIPSCHITZ_CONSTANTS = (
+    ("lipschitz_identity", F(1)), ("lipschitz_relu", F(1)), ("lipschitz_relu6", F(1)), ("lipschitz_hardsigmoid", F(1, 6)),
+    ("lipschitz_hardswish", F(3, 2)), ("lipschitz_tanh", F(1)), ("lipschitz_gelu", F(5, 4)),
+    ("lipschitz_gelu_tanh", F(7, 4)), ("lipschitz_silu", F(3, 2)), ("lipschitz_sigmoid", F(1, 4)), ("lipschitz_sin", F(1)),
+    ("lipschitz_bounded_decay", F(5, 4)))
+
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
     used_by="rules.delta (act: the change of the output is bounded by the change of the input)",
-    statement=("The activations as executed (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`, `Ops.gelu`) are "
-               "Lipschitz: |act(a) - act(b)| <= c |a - b| with c = 1, 1, 1/4, 3/2, 5/4 (the same constants as the "
-               "derivative bounds of `act_backward`; the true Lipschitz constants of silu and gelu are about 1.1 and "
-               "1.13). Hence the change of "
-               "an activation's output caused by a change d of its input obeys, for every x and d: "
-               "ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large "
-               "change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper "
-               "bound, attained when act' is O(1) on a non-vanishing fraction of the entries (for sigmoid the "
-               "constant 1/4 is the maximum of act', at x = 0)."),
+    statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
+               "`lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, hardswish = x "
+               "`Ops.hardSigmoid` x, `Ops.tanhAct`, `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, and the decay "
+               "gate exp(g_min `Ops.sigmoid`) at the shipped g_min = -5, the float32 cap only clamps from above); "
+               "silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the "
+               "derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). "
+               "Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the "
+               "size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is "
+               "therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries."),
     terms=((("dx", F(1)),),),
+    constants=ACT_LIPSCHITZ_CONSTANTS + (("decay_log_floor", F(-5)),),
     lean_identity="""
 ∀ (n : ℕ) (x d : Fin n → ℝ),
-  Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ≤ Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ≤ (1 / 4) ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ (5 / 4) ^ 2 * Ops.meanSquare n d
+  Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ {k_lipschitz_relu} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ≤ {k_lipschitz_tanh} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ≤ {k_lipschitz_sigmoid} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ {k_lipschitz_silu} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ {k_lipschitz_gelu} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) ≤ {k_lipschitz_identity} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.relu6 (x i + d i) - Ops.relu6 (x i)) ≤ {k_lipschitz_relu6} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.hardSigmoid (x i + d i) - Ops.hardSigmoid (x i)) ≤ {k_lipschitz_hardsigmoid} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => (x i + d i) * Ops.hardSigmoid (x i + d i) - x i * Ops.hardSigmoid (x i))
+    ≤ {k_lipschitz_hardswish} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.geluTanh (x i + d i) - Ops.geluTanh (x i)) ≤ {k_lipschitz_gelu_tanh} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.Scalar.sin (x i + d i) - Ops.Scalar.sin (x i)) ≤ {k_lipschitz_sin} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Real.exp ({k_decay_log_floor} * Ops.sigmoid (x i + d i))
+      - Real.exp ({k_decay_log_floor} * Ops.sigmoid (x i))) ≤ {k_lipschitz_bounded_decay} ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling="""
 ∀ (N δ : ℝ), 0 < N →

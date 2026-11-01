@@ -14,7 +14,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "BatchLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluDefs",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluWitness",
                                  "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -204,18 +204,18 @@ BATCH_RELU_MLP_T_STEPS = Claim(
              "B = 1), under the no-atom hypothesis of the piecewise master theorem, repeated or dependent inputs "
              "included; tests/test_claims_batch_limit.py checks it numerically, for generic inputs and for a repeated "
              "input whose pivot vanishes"),
-    statement=("CONDITIONAL theorem (no atom at the kinks; no Lean witness that KinksOK holds for any `BatchLimit.Cfg`, at any B, so "
-               "the conclusion may be vacuous). The program of `batch_mlp_t_steps_executed` with act = relu "
+    statement=("CONDITIONAL theorem (no atom at the kinks; witnessed only at B = 1, d = 1: "
+               "`batch_relu_mlp_t_steps_nonvacuous`). The program of `batch_mlp_t_steps_executed` with act = relu "
                "(`Ops.relu`) and act' = 1[· > 0] (`NonSmooth.heav`, torch's relu'(0) = 0), written as piecewise "
                "expressions (`Cfg.tPhiE`, `Cfg.tPsiE`; `NonSmooth.pwFun` of them IS `c.tPhi`, `c.tPsi`: first two "
-               "conjuncts). Hypotheses: every ℓ'_b Lipschitz, and (KO) `NonSmooth.KinksOK`, ASSUMED, not proved: no "
+               "conjuncts). Hypotheses: every ℓ'_b Lipschitz, and (KO) `NonSmooth.KinksOK`, ASSUMED: no "
                "atom at 0 of any kink argument h1_s, h2_r in the limit. Then, with NO pivot hypothesis (repeated inputs "
                "and positive multiples, whose pivots vanish, included), every degree-1 pseudo-Lipschitz average of the "
                "G-vars, every moment and the executed output on every batch and evaluation input after t ≤ T steps "
                "converge in probability (`Cfg.relu_limit`, via `netsor_piecewise_master_frozen` and "
                "`netsor_piecewise_rank_stable`). Under (ND) `Programs.GenX.NonDegenerateG` too, averages of every "
-               "degree converge (`Cfg.relu_limit_of_pivots`). NOT proved here: KO for any Cfg (round 3's `relu_t_kinksOK` is "
-               "for its own one-input program, not a `Cfg`); tests/test_claims_batch_limit.py checks it numerically at its two runs "
+               "degree converge (`Cfg.relu_limit_of_pivots`). KO is proved for one input, B = 1 "
+               "(`batch_relu_mlp_t_steps_nonvacuous`), not for B ≥ 2; tests/test_claims_batch_limit.py checks it numerically at its two runs "
                "(generic and repeated input: the limit mass of h1_s, h2_s within δ of 0 shrinks like δ). " + _INIT),
     terms=(),
     lean_identity=f"""
@@ -243,8 +243,8 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
              "RELU network converges at infinite width under no atom at the kinks, with no pivot hypothesis "
              "(`batch_mlp_trained_averages` for relu)"),
     statement=("The executed relu network of `batch_relu_mlp_t_steps` (act = relu, act' = relu' = 1[· > 0], every ℓ'_b "
-               "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED, not proved, as there (conditional: no Lean "
-               "witness that KinksOK holds for this program at any B, so the conclusion may be vacuous); no pivot "
+               "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED, as there (witnessed only at B = 1, "
+               "d = 1: `batch_relu_mlp_t_steps_nonvacuous`); no pivot "
                "hypothesis. Then for every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the averages of "
                "φ(h1_i), φ(h2_i), φ(v_i) (the executed first layer `BatchLimit.netH1`, second layer `netH2` and readout "
                "weights after t steps) converge in probability to E φ(h1F(Z; m*)), E φ(h2F(Z; m*)), E φ(vF(Z; m*)) "
@@ -268,6 +268,28 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
       - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
     (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
       - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
+""",
+)
+
+BATCH_RELU_MLP_T_STEPS_NONVACUOUS = Claim(
+    name="batch_relu_mlp_t_steps_nonvacuous",
+    used_by=("non-vacuity of `batch_relu_mlp_t_steps`, `batch_relu_trained_averages` and "
+             "`batch_relu_mlp_t_steps_network_law`: their no-atom hypothesis `KinksOK` holds for a trained batch program"),
+    statement=("A batch program (`BatchLimit.reluCfg ℓ' η T`: input dimension d = 1, one input x = 1, batch size B = 1, "
+               "no evaluation input, act = relu, act' = 1[· > 0]) with ANY number of steps T, learning rate η ≠ 0 and "
+               "loss derivative ℓ' Lipschitz and never 0, e.g. the logistic loss (`GenX.dlogistic`, first conjunct), "
+               "satisfies every hypothesis of those claims, `NonSmooth.KinksOK` included. Proof: KinksOK of any `Cfg` "
+               "follows from null zero sets of h1_r, h2_r at every stage reading them (`Cfg.kinksOK_of_null`); this Cfg "
+               "is round 3's one-input program index by index with the same limit point (`rc_lpt`), whose zero sets are "
+               "null by its nonzero pivots (`relu_t_nonDegenerate`, `relu_t_last_pivot`). Not covered: B ≥ 2, d ≥ 2, "
+               "evaluation inputs, repeated inputs."),
+    terms=(),
+    lean_identity=f"""
+(Programs.GenX.Lip Programs.GenX.dlogistic ∧ ∀ f, Programs.GenX.dlogistic f ≠ 0) ∧
+∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
+  let c := BatchLimit.reluCfg dl η T
+  c.T = T ∧ c.B = 1 ∧ c.act = Ops.relu ∧ c.dact = {_NS}.heav ∧ (∀ b, Programs.GenX.Lip (c.dl b)) ∧
+    {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K
 """,
 )
 
@@ -344,5 +366,6 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
 
 CLAIMS: tuple[Claim, ...] = (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                              BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES,
-                             BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES, BATCH_MLP_TANH_LOGISTIC,
+                             BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES,
+                             BATCH_RELU_MLP_T_STEPS_NONVACUOUS, BATCH_MLP_TANH_LOGISTIC,
                              BATCH_MLP_TANH_WEIGHTED)

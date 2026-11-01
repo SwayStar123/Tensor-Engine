@@ -34,7 +34,8 @@ SDE_STEPS = Claim(
     name="sde_steps",
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
-               "K = D / B (definition of the batch axis). Exponent reading: K = D^1 B^-1."),
+               "K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), which has "
+               "the same exponent when D >= B). Exponent reading: K = D^1 B^-1."),
     terms=((("tokens", F(1)), ("batch", F(-1))),),
     lean_identity="""
 ∀ (B D : ℝ), 0 < B → D / B * B = D
@@ -56,7 +57,7 @@ SDE_GRADIENT_NOISE = Claim(
                "only the exponent."),
     terms=((("batch", F(-1, 2)),),),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ),
+  (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ), 0 < n →
   (∀ j, MemLp (ξ j) 2) →
   iIndepFun ξ →
   (∀ j, ∫ ω, ξ j ω = 0) →
@@ -272,7 +273,8 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
     used_by=("calculus.Optimizer.weight_decay and walk.decay_correlation_factor (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
-             "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it)"),
+             "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it; "
+             "parameterize states it as assumptions.DECAY_EQUILIBRIUM for every derived decay)"),
     statement=("Principle: weight decay holds a weight at its own scale (equilibrium radius = init radius), rather "
                "than imposing a fixed per-step decay lr * wd. ASSUMPTIONS: coupled decay gives "
                "W_{t+1} = (1 - eta lambda) W_t - eta u_t, with per-step norm |u_t| = U. "

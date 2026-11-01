@@ -246,8 +246,8 @@ NORM_MLP_EXECUTED_LIMITS = Claim(
 
 NORM_L2_GAUGE = Claim(
     name="norm_l2_gauge",
-    used_by=("the unit-L2 norm (`l2_norm_output`, `l2_norm_backward`: entries ~ n^(-1/2), backward gain 1/sqrt(S + eps)) in "
-             "the program's gauge: the same limit statements as the RMS network"),
+    used_by=("validation: the L2 gauge's training equals the RMS network's (exponents from `l2_norm_output` / "
+             "`l2_norm_backward`)"),
     statement=("For n > 0 and any ε̄: (1) the executed unit-L2 norm `Ops.l2normGain (n ε̄) g x` (x_i/sqrt(Σ x² + n ε̄) g_i; its "
                "entries are n^(-1/2) times those of the RMSNorm) is `Ops.rmsnormGain ε̄ g x` / √n, entrywise, and "
                "(2) its backward map is `Ops.l2normVjp (n ε̄) u x` = `Ops.rmsnormVjp ε̄ u x` / √n. (3) Hence the "
@@ -255,15 +255,14 @@ NORM_L2_GAUGE = Claim(
                "L2 norm supplies the √n: h2 = `Ops.linear 1 W (l2normGain (n ε̄) g a)`, `NormNet.netH2L`) has, pointwise "
                "at any weights and gain, exactly the RMS network's second layer h2 (`netH2N`), and its executed backward through "
                "`Ops.l2normGainVjp` of the gradient `Ops.linearT 1 W δh2` at the L2 output (= √n δx1, `NormNet.netDAL`) "
-               "is exactly dA (`netDAN`). These pointwise equalities are all that is proved here: that the whole SGD "
-               "training of the L2 network (with the same learning rates) therefore coincides with the RMS network's, "
-               "and so inherits `norm_mlp_t_steps_executed` / `norm_mlp_executed_limits` with eps = n ε̄, follows from them "
-               "step by step (the gradient formulas depend on the network only through h2 and dA) but is NOT a Lean "
-               "theorem (no equality of the training states is formalized). In the engine's reading the L2 output has "
+               "is exactly dA (`netDAN`). (4) So the SGD training of the L2 network (`NormNet.stateL`: the executed L2 "
+               "gradients, same init and learning rates) equals the RMS network's `stateN` at every step, and inherits "
+               "`norm_mlp_t_steps_executed` / `norm_mlp_executed_limits` with eps = n ε̄. "
+               "In the engine's reading the L2 output has "
                "exponent gain − size/2 and backward g + gain − size/2 − x; here size/2 is exactly the 1/√n between the "
                "two gauges. Not "
-               "covered: a FIXED eps (ε̄ = eps/n → 0 with the width: the ε = 0 limit of the RMS network, which needs "
-               "a positive limit ms and is not proved)."),
+               "covered: the engine's executed L2 norm has a FIXED eps (ε̄ = eps/n → 0 with the width: the ε = 0 limit of "
+               "the RMS network, proved only at init, `norm_mlp_init_eps0`)."),
     terms=(),
     lean_identity="""
 (∀ {n : ℕ}, 0 < n → ∀ (eps : ℝ) (g x : Fin n → ℝ) (i : Fin n),
@@ -273,7 +272,9 @@ NORM_L2_GAUGE = Claim(
   (∀ (act dact dl : ℝ → ℝ) (ε : ℝ) {n : ℕ}, 0 < n → ∀ (g : Fin n → ℝ) (W : Fin n → Fin n → ℝ)
     (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) (x : Fin 2 → ℝ) (i : Fin n),
     Programs.NormNet.netH2L act ε g W U x i = Programs.NormNet.netH2N act ε g W U x i ∧
-    Programs.NormNet.netDAL act dact dl ε g W U v x i = Programs.NormNet.netDAN act dact dl ε g W U v x i)
+    Programs.NormNet.netDAL act dact dl ε g W U v x i = Programs.NormNet.netDAN act dact dl ε g W U v x i) ∧
+  (∀ (act dact dl s : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ}, 0 < n → ∀ (Ws : Programs.Idx (Programs.NormNet.kN T + 1) n → ℝ)
+    (t : ℕ), Programs.NormNet.stateL act dact dl s ε η γ T Ws t = Programs.NormNet.stateN act dact dl s ε η γ T Ws t)
 """,
 )
 

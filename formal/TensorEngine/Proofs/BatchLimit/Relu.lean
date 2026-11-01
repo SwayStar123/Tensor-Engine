@@ -1,5 +1,5 @@
 /- The relu batch program at infinite width under the no-atom hypothesis of the piecewise master theorem
-   (`KinksOK`; assumed: no Lean witness that it holds for any `Cfg`; round 3's `relu_t_kinksOK` is for its own one-input program). With no pivot
+   (`KinksOK`; assumed; witnessed for one input, B = 1, by `reluCfg_kinksOK`). With no pivot
    hypothesis (`relu_limit`, round 6: the frozen route, `netsorPW_master_frozen`, with the stability of `ReluStab.lean`)
    degree-1 pseudo-Lipschitz averages, every moment and the executed outputs on every batch and evaluation input
    converge, repeated or dependent inputs included. Under nondegenerate pivots (`NonDegenerateG`) averages of EVERY

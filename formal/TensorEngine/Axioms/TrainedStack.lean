@@ -8,12 +8,15 @@ namespace TensorEngine
 
 #print axioms muon_step_opbound_identity_holds
 #print axioms prenorm_muon_trained_alpha_one_identity_holds
+#print axioms prenorm_muon_trained_alpha_half_identity_holds
 #print axioms prenorm_muon_trained_alpha_half_sym_identity_holds
 #print axioms prenorm_muon_trained_nonvacuous_identity_holds
 #print axioms prenorm_gain_adam_trained_alpha_one_identity_holds
+#print axioms prenorm_gain_adam_trained_alpha_half_identity_holds
 #print axioms prenorm_gain_adam_trained_alpha_half_sym_identity_holds
 #print axioms prenorm_gain_muon_trained_identity_holds
 #print axioms prenorm_gain_trained_nonvacuous_identity_holds
+#print axioms prenorm_hdepth_trained_nonvacuous_identity_holds
 #print axioms substack_stream_bound_identity_holds
 #print axioms attention_ops_global_identity_holds
 #print axioms attention_score_features_identity_holds
@@ -39,7 +42,10 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.prenorm_trained_half_muon_sym
 #print axioms Rules.TrainedDeep.prenorm_trained_one_muon_natural
 #print axioms Rules.TrainedDeep.prenorm_trained_half_muon_sym_natural
-#print axioms Rules.TrainedDeep.Witness.muon_zero
+#print axioms Rules.TrainedDeep.Witness.wnet_core0
+#print axioms Rules.TrainedDeep.Witness.orth_ones
+#print axioms Rules.TrainedDeep.Witness.hist_muon
+#print axioms Rules.TrainedDeep.Witness.hist_muon_nonzero
 #print axioms Rules.TrainedDeep.Witness.witness_one_muon
 #print axioms Rules.TrainedDeep.Witness.witness_half_muon
 #print axioms Rules.TrainedDeep.ms_dmul_le
@@ -161,5 +167,22 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.tf_trained_half_cross
 #print axioms Rules.TrainedDeep.TfWitness.netHalf_adam
 #print axioms Rules.TrainedDeep.TfWitness.tf_half_conditional_bound
+#print axioms Rules.TrainedDeep.prenorm_half_of_ctrl
+#print axioms Rules.TrainedDeep.prenorm_half_of_gs_hdepth
+#print axioms Rules.TrainedDeep.prenorm_trained_half_muon
+#print axioms Rules.TrainedDeep.prenorm_trained_half_muon_natural
+#print axioms Rules.TrainedDeep.PNMeas.absorb
+#print axioms Rules.TrainedDeep.PNNet.b_absorb
+#print axioms Rules.TrainedDeep.PNHalfG0.toHalf
+#print axioms Rules.TrainedDeep.prenorm_trained_half_gain
+#print axioms Rules.TrainedDeep.prenorm_trained_half_muon_gain
+#print axioms Rules.TrainedDeep.prenorm_trained_half_gain_natural
+#print axioms Rules.TrainedDeep.prenorm_trained_half_muon_gain_natural
+#print axioms Rules.TrainedDeep.Witness.netH_muon
+#print axioms Rules.TrainedDeep.Witness.absorb_gainHist_zero
+#print axioms Rules.TrainedDeep.Witness.netH_halfG0
+#print axioms Rules.TrainedDeep.Witness.witness_half_muon_hdepth
+#print axioms Rules.TrainedDeep.Witness.witness_half_gain_hdepth
+#print axioms Rules.TrainedDeep.Witness.witness_half_muon_gain_hdepth
 
 end TensorEngine

@@ -22,7 +22,8 @@ import torch
 from tensor_engine import SGD, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_EXECUTED_FREE,
                                   BATCH_MLP_T_STEPS_FREE, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TRAINED_AVERAGES,
-                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES)
+                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_MLP_T_STEPS, BATCH_RELU_MLP_T_STEPS_NONVACUOUS,
+                                  BATCH_RELU_TRAINED_AVERAGES)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
@@ -233,7 +234,8 @@ def _inputs_case(T=2):
 def test_claims_statements():
     for claim in (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                   BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES, BATCH_RELU_MLP_T_STEPS,
-                  BATCH_RELU_TRAINED_AVERAGES, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED):
+                  BATCH_RELU_TRAINED_AVERAGES, BATCH_RELU_MLP_T_STEPS_NONVACUOUS, BATCH_MLP_TANH_LOGISTIC,
+                  BATCH_MLP_TANH_WEIGHTED):
         assert claim.terms == () and claim.lean_scaling is None
     # no pivot / nondegeneracy hypothesis, the stated hypotheses and caveats
     for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
@@ -251,7 +253,13 @@ def test_claims_statements():
     assert "Limits.PseudoLipschitz f L p" in ident.split("NonDegenerateG")[1]
     ident = BATCH_RELU_TRAINED_AVERAGES.lean_identity
     assert "KinksOK" in ident and "NonDegenerate" not in ident and "Programs.GenX.Lip φ" in ident
-    assert "ASSUMED, not proved" in BATCH_RELU_MLP_T_STEPS.statement and "NOT proved here" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "ASSUMED" in BATCH_RELU_MLP_T_STEPS.statement and "not for B ≥ 2" in BATCH_RELU_MLP_T_STEPS.statement
+    for claim in (BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES):
+        assert "`batch_relu_mlp_t_steps_nonvacuous`" in claim.statement
+    # the witness: KinksOK is a conclusion for every T (not a hypothesis), with a concrete loss satisfying the hypotheses
+    ident = BATCH_RELU_MLP_T_STEPS_NONVACUOUS.lean_identity
+    assert ident.index("let c := BatchLimit.reluCfg dl η T") < ident.index("KinksOK c.tMat")
+    assert "∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ)" in ident and "c.T = T" in ident and "Programs.GenX.dlogistic f ≠ 0" in ident
     assert "checks it numerically at its two runs" in BATCH_RELU_MLP_T_STEPS.statement and "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
     assert "relu'(0) = 0" in BATCH_MLP_GRADIENT.statement and "does NOT apply" in BATCH_MLP_GRADIENT.statement
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity

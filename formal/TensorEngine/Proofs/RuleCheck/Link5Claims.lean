@@ -28,7 +28,7 @@ theorem act_change_le (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "sigm
     (n : ℕ) (x d : Fin n → ℝ) :
     Ops.meanSquare n (fun i => actFn f (x i + d i) - actFn f (x i)) ≤ 9 / 4 * Ops.meanSquare n d := by
   have h0 := Ops.meanSquare_nonneg n d
-  obtain ⟨h1, h2, h3, h4, h5⟩ := act_lipschitz_identity_holds n x d
+  obtain ⟨h1, h2, h3, h4, h5, -⟩ := act_lipschitz_identity_holds n x d
   rcases hf with rfl | rfl | rfl | rfl | rfl
   · have e : actFn "relu" = Ops.relu := by unfold actFn; simp
     rw [e]; linarith

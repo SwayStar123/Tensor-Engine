@@ -983,7 +983,7 @@ network form is restated for every MLP instance, batch programs included (`*_net
   `batch_mlp_t_steps_executed_free`, `batch_mlp_trained_averages`), tanh + logistic with no hypothesis, any batch incl.
   repeated inputs and B > d (`batch_mlp_tanh_logistic`). Unequal multiplicities converge to the weighted distinct batch's limit (`batch_mlp_tanh_weighted`). relu (`batch_relu_mlp_t_steps`, task 12)
   assumes only `KinksOK` (no pivot condition: repeated inputs included; degree-1 tests; every degree under
-  `NonDegenerateG`) and gives trained averages (`batch_relu_trained_averages`). KinksOK has no Lean witness for any `BatchLimit.Cfg` (any B), so both theorems are conditional and may be vacuous;
+  `NonDegenerateG`) and gives trained averages (`batch_relu_trained_averages`). KinksOK is proved only for one input, B = 1, every T (`batch_relu_mlp_t_steps_nonvacuous`), so for B ≥ 2 both theorems stay conditional;
   tests check the limit kink mass shrinks like δ at a generic and a repeated batch. The step is torch's relu'(0) = 0
 - [x] RMSNorm / L2 norm (`claims/norm_limit.py`): pre-norm MLP x ↦ ⟨v, act(W x1/√n)⟩/n, x1 = γ a/sqrt(ms(a) + ε)
   (executed `Ops.rmsnormGain`, fixed scalar γ), T μP SGD steps: exact executed program and gradients through the norm

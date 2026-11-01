@@ -69,12 +69,13 @@ MLP_GAUSSIAN_PROCESS_LIMIT = Claim(
                "Gaussian given a), and no biases. Exponent reading: each layer is `linear_init_forward` "
                "(output exponent sigma + fan_in/2 + x + factor, the same coefficients); with the GP init "
                "(sigma + factor = -fan_in/2) the composed map leaves the exponent unchanged at every depth, i.e. "
-               "hidden activations are Θ(1) (width-independent), provided the limit q_l is > 0."),
+               "hidden activations are Θ(1) (width-independent), provided the limit q_l is > 0; the last conjunct proves "
+               "q_l > 0 at every depth when σ ≠ 0, ms(x) > 0 and φ is not identically zero."),
     terms=_linear.LINEAR_INIT_FORWARD.terms,
     lean_identity="""
 ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (Cφ : ℝ) (pφ : ℕ),
   Continuous φ → (∀ y, |φ y| ≤ Cφ * (1 + |y| ^ pφ)) →
-  ∀ (l : ℕ) (ε : ℝ), 0 < ε →
+  (∀ (l : ℕ) (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Limits.law d0 n (l + 1)
         {z | ε ≤ |Ops.meanSquare n (Limits.pre d0 n σ φ x l z) - Limits.kernel σ φ (Ops.meanSquare d0 x) l|})
       Filter.atTop (nhds 0) ∧
@@ -82,7 +83,8 @@ MLP_GAUSSIAN_PROCESS_LIMIT = Claim(
       Filter.Tendsto (fun n => Limits.law d0 n (l + 1)
           {z | ε ≤ |(∑ i, ψ (Limits.pre d0 n σ φ x l z i)) / n
                     - Limits.gaussAvg ψ (Limits.kernel σ φ (Ops.meanSquare d0 x) l).toNNReal|})
-        Filter.atTop (nhds 0)
+        Filter.atTop (nhds 0)) ∧
+  (σ ≠ 0 → 0 < Ops.meanSquare d0 x → (∃ y, φ y ≠ 0) → ∀ l, 0 < Limits.kernel σ φ (Ops.meanSquare d0 x) l)
 """,
     lean_scaling="""
 ∀ (L : ℕ) (N f σe κ ξ : ℝ), 0 < N → σe + κ = -(f / 2) →

@@ -7,7 +7,8 @@
    limit theorems), `Trained` (averages of the trained quantities), `Grad` / `GradMean` (the executed backward map is
    the gradient of the mean loss), `ReluDefs` / `ReluEval` / `Relu` (the relu program as piecewise expressions and the
    relu theorems under no atom at the kinks), `ReluStab` / `ReluKinks` (stability along the frozen program, kinks at
-   the horizon), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
+   the horizon), `ReluWitness` (KinksOK for one input, B = 1), `TanhLogistic` (a concrete network with no remaining
+   hypothesis). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
@@ -47,6 +48,10 @@ theorem batch_relu_mlp_t_steps_identity_holds : batch_relu_mlp_t_steps_identity 
 theorem batch_relu_trained_averages_identity_holds : batch_relu_trained_averages_identity := by
   intro c hact hdact hl hKO t ht b hb φ hφ
   exact BatchLimit.Cfg.relu_trained_avg hact hdact hl hKO ht hb hφ
+
+theorem batch_relu_mlp_t_steps_nonvacuous_identity_holds : batch_relu_mlp_t_steps_nonvacuous_identity :=
+  ⟨⟨Programs.GenX.lip_dlogistic, Programs.GenX.dlogistic_ne_zero⟩, fun _ _ _ hl hdl hη =>
+    ⟨rfl, rfl, rfl, rfl, fun _ => hl, BatchLimit.reluCfg_kinksOK hl hη hdl⟩⟩
 
 theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identity := by
   refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩

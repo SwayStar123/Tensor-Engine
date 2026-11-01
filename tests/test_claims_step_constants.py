@@ -407,23 +407,44 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-5
 
 
+@pytest.mark.parametrize("steps", [1, 3, 5])
 @pytest.mark.parametrize("a,b,c,s,t", [
     (3.4445, -4.7750, 2.0315, 0.2, 0.7),
     (1.25, 0.3, -0.08, 0.4, 1.1),
     (3.4445, -4.7750, 2.0315, 0.5, 0.5),
     (-0.7, 0.2, 0.04, 1.3, 1.3),
+    (3.4445, -4.7750, 2.0315, 0.0, 0.0),
 ])
-def test_quintic_divided_difference_matches_both_lean_identity_branches(a, b, c, s, t):
-    """The executable scalar operation is exactly each branch of the generated Lean identity."""
+def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, s, t, steps):
+    """The executable recurrence is each branch of the generated Lean identity for the composed quintic."""
     from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
 
-    p = lambda x: a * x + b * x ** 3 + c * x ** 5
-    dp = lambda x: a + 3 * b * x ** 2 + 5 * c * x ** 4
-    expected = ((p(s) + s * dp(s)) / (2 * s) if s == t
-                else (t * p(t) - s * p(s)) / (t ** 2 - s ** 2))
-    assert QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, s, t) == pytest.approx(
-        expected, rel=1e-14, abs=1e-14
-    )
+    def power(x):
+        for _ in range(steps):
+            x = a * x + b * x ** 3 + c * x ** 5
+        return x
+
+    def derivative(x):
+        d = 1.0
+        for _ in range(steps):
+            d *= a + 3 * b * x ** 2 + 5 * c * x ** 4
+            x = a * x + b * x ** 3 + c * x ** 5
+        return d
+
+    if s == t == 0:
+        expected = a ** steps
+    elif s == t:
+        expected = (power(s) + s * derivative(s)) / (2 * s)
+    else:
+        expected = (t * power(t) - s * power(s)) / (t ** 2 - s ** 2)
+    assert QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, steps, s, t) == pytest.approx(expected, rel=1e-9, abs=1e-12)
+
+
+def test_quintic_divided_difference_rejects_opposite_inputs():
+    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
+
+    with pytest.raises(ValueError, match="opposite inputs"):
+        QUINTIC_DIVIDED_DIFFERENCE.formula(1.0, 0.5, 0.1, 2, 0.4, -0.4)
 
 
 def test_divergence_has_the_repeated_singular_value_limit():
@@ -461,9 +482,9 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
     assert error() < 1e-10
     original = QUINTIC_DIVIDED_DIFFERENCE.formula
     changed = ConstClaim(**{**QUINTIC_DIVIDED_DIFFERENCE.__dict__,
-                            "formula": lambda a, b, c, s, t: (
-                                original(a, b, c, s, t) + 0.25
-                                if s == t else original(a, b, c, s, t)
+                            "formula": lambda a, b, c, steps, s, t: (
+                                original(a, b, c, steps, s, t) + 0.25
+                                if s == t else original(a, b, c, steps, s, t)
                             )})
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
@@ -479,3 +500,17 @@ def test_a_markov_data_law_samples_its_chain():
     assert stay == pytest.approx(0.9, abs=0.03)
     assert law.entropy() == pytest.approx(-(0.9 * np.log(0.9) + 0.1 * np.log(0.1)))
     assert "Markov chain" in law.statements()[0].statement
+
+
+def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():
+    """A readout-only model has trivial coherence factors and does not state the ratio closure; an MLP's hidden parameters
+    (Wishart anisotropy, shared Jacobian) do, under Adam and under Muon."""
+    from tensor_engine import MUON
+    from tensor_engine.model_zoo.models import mlp
+    def stated(graph, optimizer):
+        d = derive_for(graph, optimizer)
+        model = GraphModel(graph, d, parameterize(d, optimizer), Shape(MLP_BASE, _ratios_of({"width": 1.0}), {}))
+        return {s.name for s in sc.step_constants(model, optimizer, batch=4).stated}
+    for optimizer in (ADAM, MUON):
+        assert sc.FIRST_STEP_COHERENCE_RATIOS.name in stated(mlp(depth=2), optimizer)
+    assert sc.FIRST_STEP_COHERENCE_RATIOS.name not in stated(mlp(depth=0, biases=False), ADAM)

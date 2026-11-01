@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, rules
+from tensor_engine.activations import ACTIVATIONS, DECAY_LOG_FLOOR
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
@@ -314,6 +315,19 @@ def test_act_relu_forward_claim_drives_the_rule(monkeypatch):
 def test_act_bounded_forward_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "ACT_BOUNDED_FORWARD", _scaled(ACT_BOUNDED_FORWARD, 0, "x", 2))
     assert rules.forward(_act("tanh"), [Mono.of(width=F(-1, 3))], None, _Ctx()) == [Mono.of(width=F(-2, 3))]
+
+
+def test_act_lipschitz_covers_every_activation_the_delta_routes_to_it():
+    """Each registry activation whose delta reads ACT_LIPSCHITZ has a constant in the claim (so a Lean conjunct), at
+    least its declared sup |phi'|."""
+    constants = dict(ACT_LIPSCHITZ.constants)
+    routed = [name for name, act in ACTIVATIONS.items() if act.lipschitz_claim is None]
+    for name in routed:
+        assert f"lipschitz_{name}" in constants, name
+        assert f"{{k_lipschitz_{name}}}" in ACT_LIPSCHITZ.lean_identity, name
+        assert float(constants[f"lipschitz_{name}"]) >= ACTIVATIONS[name].lipschitz, name
+    assert set(constants) - {"decay_log_floor"} == {f"lipschitz_{name}" for name in routed}
+    assert constants["decay_log_floor"] == F(DECAY_LOG_FLOOR)
 
 
 # needs rule integration

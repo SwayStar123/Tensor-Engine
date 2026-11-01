@@ -46,7 +46,7 @@ def atom_arctan_enclosure_identity : Prop :=
     ∀ x : ℝ, arg.Mem x → out.Mem (Real.arctan x)
 
 /-- Every coefficient expression is a real-analytic function of the constants wherever it is regular: for k constants (θ : Fin k → ℝ, extended by 0 to ℕ → ℝ), an expression whose constant indices are all < k and which is regular at θ0 (`Coefficients.Expr.Regular`: every inverse's argument is nonzero and every sqrt's argument positive at θ0) has AnalyticAt ℝ (θ ↦ eval θ) θ0. Polynomial, rational and sqrt-of-positive closure (Mathlib's AnalyticAt.add / mul / inv, and sqrt = exp(log / 2) near a positive point). Exact. The Gaussian-moment, Phi and arctan atoms (`Atom.gauss`, `Atom.cdf`, `Atom.arctan`) are never regular: their analyticity would need parametric-integral analyticity (Phi, the moments) or is not covered (arctan).
-    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): explanatory (plan D7): a coefficient that is not structurally zero vanishes only on a measure-zero set of constants; the certificates do not depend on it. -/
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): no engine reader or certificate depends on it; it is the analyticity step toward a coefficient vanishing only on a measure-zero set of constants (the zero-set step is not formalised). -/
 def coef_algebraic_analytic_identity : Prop :=
   ∀ (k : ℕ) (e : Coefficients.Expr) (θ0 : Fin k → ℝ), e.Regular k (Coefficients.extend θ0) →
     AnalyticAt ℝ (fun θ : Fin k → ℝ => e.eval (Coefficients.extend θ)) θ0
