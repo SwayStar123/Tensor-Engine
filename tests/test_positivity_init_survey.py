@@ -57,7 +57,14 @@ def test_targeted_normalized_residual_results_count_concrete_rows():
         for identity in identities
     }
 
-    assert sum(identity[0].startswith("deep_normalized_alpha_half/") for identity in normalized) == 45
+    optimizers = ("adam", "hyperp", "muon", "ngpt", "sgd")
+    rows = [("W_down", "mu[W_down] @ width"), ("W_down", "sigma[W_down] @ width"),
+            ("W_up", "mu[W_up] @ depth"), ("W_up", "mu[W_up] @ width"), ("W_up", "sigma[W_up] @ width"),
+            ("step_mlp", "mu[step_mlp] @ depth"), ("step_mlp", "mu[step_mlp] @ width"),
+            ("unembed", "mu[unembed] @ depth"), ("unembed", "mu[unembed] @ width")]
+    assert {identity[:3] for identity in normalized if identity[0].startswith("deep_normalized_alpha_half/")} == {
+        (f"deep_normalized_alpha_half/{optimizer}", parameter, row) for optimizer in optimizers
+        for parameter, row in rows}
     assert sum(identity[0].startswith("deep_normalized_logit/") for identity in normalized) == 65
     assert all(len(identity) == 4 for identity in normalized)
 

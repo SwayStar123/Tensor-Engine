@@ -1,0 +1,242 @@
+/- The limit outer functions of the attention Adam program: consistency and existence.
+
+   For a family Of of outer functions, the ideal program (`idealPhi`, `idealPsi`) has the NETSOR⊤+ limit
+   parameters `thStar`, limit G-var row `uStar ξ` (ξ ~ N(0, I_K)), stored limit moments `mStar`, limit events
+   `zStar ξ` and limit outer rows `PhiRow o t ξ`. The family is CONSISTENT when every Of o t is the limit of its
+   outer average under this limit law: Of o t a = E Q_t(a, PhiRow o t) (`Form`). A consistent family of
+   Lipschitz outer functions exists (`exists_consistent`): Of o t is defined by recursion over the event index of
+   its slot (`EventRec.star`), each from the limit of the program whose earlier outer functions are already defined
+   (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Mirrors `AdamMlp.Consistent`. -/
+import TensorEngine.Proofs.AttentionAdam.OuterForms
+import TensorEngine.Proofs.Programs.Adam.OuterRec
+import TensorEngine.Proofs.Programs.Adam.ThetaCongr
+import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
+import TensorEngine.Proofs.Programs.Outer.Basic
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.AttentionAdam.Prog
+
+open GenX Limits
+
+variable {S d : ℕ}
+
+/-! ### The limit of the ideal program of a family -/
+
+section Family
+
+variable (c : Cfg S d) (T : ℕ) (Of : OuterFns S)
+
+/-- The limit parameters of the ideal program. -/
+def thStar : GenX.ParG (K S d T) :=
+  GenX.thetaStarG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c Of) (idealPsi c Of) (K S d T) (K S d T)
+
+/-- The limit G-var row (by index) at the Gaussian row ξ. -/
+def uStar (ξ : Fin (K S d T) → ℝ) : ℕ → ℝ :=
+  eg (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c Of) (K S d T) (thStar c T Of) ξ)
+
+/-- The stored limit moments (by index). -/
+def mStar : ℕ → ℝ := fun b => GenX.pg (thStar c T Of) 4 b b
+
+/-- The limit events at ξ. -/
+def zStar (ξ : Fin (K S d T) → ℝ) : ℕ → ℝ := idealZ c Of (uStar c T Of ξ) (mStar c T Of)
+
+/-- The limit row of outer event (o, t, p). -/
+def PhiRow (o : Outer S) (t : ℕ) (ξ : Fin (K S d T) → ℝ) : Fin (t * S + t * S + 1) → ℝ :=
+  oRow c o t (uStar c T Of ξ) (zStar c T Of ξ)
+
+/-- A history in the outer-row coordinates read by Q. -/
+def embA {t : ℕ} (a : Fin (t * S) → ℝ) : Fin (t * S + t * S + 1) → ℝ := fun k =>
+  if h : (k : ℕ) < t * S then a ⟨k, h⟩ else 0
+
+/-- The limit of the outer average of event (o, t, p): E Q_t(a, PhiRow o t). -/
+def Form (o : Outer S) (t : ℕ) (a : Fin (t * S) → ℝ) : ℝ :=
+  Outer.outerLim (stdPi (K S d T)) (PhiRow c T Of o t) (Q c t) (embA a)
+
+/-- The family is consistent: each outer function is the limit of its outer average under the limit law of the
+    ideal program it defines. -/
+def Consistent : Prop := ∀ o t a, Of o t a = Form c T Of o t a
+
+end Family
+
+lemma embA_iA {t : ℕ} (a : Fin (t * S) → ℝ) (k : Fin (t * S)) : embA a (iA k) = a k := by
+  simp [embA, iA, k.isLt]
+
+/-! ### Two families that agree on the events below E -/
+
+/-- Of and Of' agree on the outer events below E. -/
+def FamAgree (E : ℕ) (Of Of' : OuterFns S) : Prop :=
+  ∀ o t, idx (oSlot o t : Slot S d) < E → Of o t = Of' o t
+
+section Agree
+
+variable {c : Cfg S d} {E : ℕ} {Of Of' : OuterFns S} (h : FamAgree (d := d) E Of Of')
+include h
+
+lemma idealZ_fam (u m : ℕ → ℝ) : ∀ e < E, idealZ c Of u m e = idealZ c Of' u m e := by
+  intro e
+  induction e using Nat.strong_induction_on with
+  | _ e ih =>
+  intro he
+  rw [idealZ_eq, idealZ_eq]
+  unfold evIdeal
+  rcases hd : dec (S := S) (d := d) e with _ | s
+  · rfl
+  · have hse := idx_of_dec hd
+    have hb : base S d s.major ≤ e := hse ▸ base_le_idx s
+    have hz : Agree (base S d s.major) (idealZ c Of u m) (idealZ c Of' u m) :=
+      fun e' he' => ih e' (by omega) (by omega)
+    cases s with
+    | zf μ t p =>
+        simp only [evIdealSlot]
+        rw [h (.fwd μ p) t (by simp only [oSlot]; omega),
+          oHist_congr _ t (fun _ _ => rfl) (hz.below (by major_tac))]
+    | za t =>
+        simp only [evIdealSlot]
+        rw [h .bwd t (by simp only [oSlot]; omega), oHist_congr _ t (fun _ _ => rfl) (hz.below (by major_tac))]
+    | _ => rfl
+
+lemma idealPhi_fam : ∀ j ≤ E, idealPhi c Of j = idealPhi c Of' j := by
+  intro j hj
+  funext m u
+  unfold idealPhi
+  exact phiRow_congr c j (fun _ _ => rfl) fun e he => idealZ_fam h _ _ e (by omega)
+
+lemma idealPsi_fam : ∀ j ≤ E, idealPsi c Of j = idealPsi c Of' j := by
+  intro j hj
+  funext m u
+  unfold idealPsi
+  exact psiRow_congr j (fun _ _ => rfl) fun e he => idealZ_fam h _ _ e (by omega)
+
+variable (T : ℕ)
+
+lemma thStar_fam (s t : Fin (K S d T)) (hs : (s : ℕ) < min (E + 1) (K S d T))
+    (ht : (t : ℕ) < min (E + 1) (K S d T)) : thStar c T Of s t = thStar c T Of' s t := by
+  set k := min (E + 1) (K S d T)
+  have hk : k ≤ K S d T := min_le_right _ _
+  funext q
+  have hpg : ∀ θ : GenX.ParG (K S d T), GenX.pg θ q s t = θ s t q := fun θ => by
+    unfold GenX.pg
+    simp only [s.isLt, t.isLt, ↓reduceDIte]
+  rw [← hpg (thStar c T Of), ← hpg (thStar c T Of')]
+  unfold thStar
+  rw [pg_thetaStarGM_stage (aMat S d T) (aTr S d) _ _ _ hk q hs ht,
+    pg_thetaStarGM_stage (aMat S d T) (aTr S d) _ _ _ hk q hs ht,
+    thetaStarG_congr (aMat S d T) (aTr S d) (fun _ => 1) (K S d T) k
+      (fun j hj => idealPhi_fam h j (by omega)) (fun j hj => idealPsi_fam h j (by omega))]
+
+lemma star_fam (ξ : Fin (K S d T) → ℝ) :
+    Agree (E + 1) (uStar c T Of ξ) (uStar c T Of' ξ) ∧ Agree (E + 1) (mStar c T Of) (mStar c T Of') ∧
+      Agree E (zStar c T Of ξ) (zStar c T Of' ξ) := by
+  have hu : Agree (E + 1) (uStar c T Of ξ) (uStar c T Of' ξ) := by
+    intro b hb
+    unfold uStar eg
+    by_cases hK : b < K S d T
+    · simp only [hK, ↓reduceDIte]
+      exact zG_lt_congr (aMat S d T) (aTr S d) _ (min_le_right _ _) (fun j hj => idealPhi_fam h j (by omega)) _ _
+        (fun s t hs ht => thStar_fam h T s t hs ht) ξ ⟨b, hK⟩ (lt_min hb hK)
+    · simp only [hK, ↓reduceDIte]
+  have hm : Agree (E + 1) (mStar c T Of) (mStar c T Of') := by
+    intro b hb
+    unfold mStar GenX.pg
+    by_cases hK : b < K S d T
+    · simp only [hK, ↓reduceDIte]
+      rw [thStar_fam h T ⟨b, hK⟩ ⟨b, hK⟩ (lt_min hb hK) (lt_min hb hK)]
+    · simp only [hK, ↓reduceDIte]
+  refine ⟨hu, hm, fun e he => ?_⟩
+  unfold zStar
+  rw [idealZ_congr Of e (u' := uStar c T Of' ξ) (m' := mStar c T Of') (hu.mono (by omega)) (hm.mono (by omega))]
+  exact idealZ_fam h _ _ e he
+
+end Agree
+
+lemma PhiRow_fam {c : Cfg S d} (T : ℕ) (o : Outer S) (t : ℕ) {Of Of' : OuterFns S}
+    (h : FamAgree (d := d) (idx (oSlot o t : Slot S d)) Of Of') : PhiRow c T Of o t = PhiRow c T Of' o t := by
+  funext ξ
+  obtain ⟨hu, -, hz⟩ := star_fam h T ξ
+  have hb := base_le_idx (oSlot o t : Slot S d)
+  exact oRow_congr o t (hu.mono (by omega)) (hz.mono hb)
+
+/-! ### Regularity of the limit rows and of the limit outer functions -/
+
+lemma embA_pl {t : ℕ} (k : Fin (t * S + t * S + 1)) :
+    PseudoLipschitz (fun a : Fin (t * S) → ℝ => embA a k) 1 0 := by
+  unfold embA
+  by_cases hk : (k : ℕ) < t * S
+  · simp only [hk, ↓reduceDIte]
+    exact Programs.pseudoLipschitz_coord _
+  · simp only [hk, ↓reduceDIte]
+    intro u u'
+    simp
+
+section Reg
+
+variable {c : Cfg S d} (hc : Reg c) (T : ℕ) {Of : OuterFns S} (hO : OuterPL Of)
+include hc hO
+
+lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Of ξ b :=
+  plx_eg_zG (aMat S d T) (aTr S d) (fun _ => 1) (jointPL_idealPhi hc hO) _ b
+
+lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Of ξ e :=
+  plx_idealZ hc hO (U := uStar c T Of) (M := fun _ => mStar c T Of) (plx_uStar hc T hO) (fun _ => plx_const _) e
+
+lemma PhiRow_pl (o : Outer S) (t : ℕ) (k : Fin (t * S + t * S + 1)) :
+    ∃ (L : ℝ) (q : ℕ), PseudoLipschitz (fun ξ => PhiRow c T Of o t ξ k) L q :=
+  (plx_oRow hc (plx_uStar hc T hO) (E := idx (oSlot o t : Slot S d) + 1) (fun e _ => plx_zStar hc T hO e)
+    o t ((base_le_idx _).trans (Nat.le_succ _)) k).pl
+
+lemma Form_pl (o : Outer S) (t : ℕ) : ∃ L, PseudoLipschitz (Form c T Of o t) L 0 := by
+  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiRow_pl hc T hO o t)
+  obtain ⟨B, L, -, hQ⟩ := regular_Q hc t
+  have h1 := Outer.outerLim_pl (stdPi (K S d T)) (PhiRow c T Of o t) hcont.measurable.aemeasurable hmom hQ
+  exact ⟨_, Outer.pl_comp_lip h1 embA_pl⟩
+
+end Reg
+
+/-! ### Construction by recursion over the event index -/
+
+section Construct
+
+variable (c : Cfg S d) (T : ℕ)
+
+/-- The outer event of an event index. -/
+def evDec (e : ℕ) : Option (Outer S × ℕ) :=
+  match dec (S := S) (d := d) e with
+  | some (.zf μ t p) => some (.fwd μ p, t)
+  | some (.za t) => some (.bwd, t)
+  | _ => none
+
+lemma evDec_idx (o : Outer S) (t : ℕ) : evDec (d := d) (idx (oSlot o t : Slot S d)) = some (o, t) := by
+  cases o <;> simp only [evDec, oSlot, dec_idx]
+
+/-- The constructed family: the outer function of each event from the limit of the program whose earlier ones are
+    already defined (`EventRec.star` over the event index of its slot). -/
+def Ostar : OuterFns S :=
+  EventRec.star (fun t => t * S) (fun o t => idx (oSlot o t : Slot S d)) (evDec (d := d)) (Form c T)
+
+lemma Ostar_eq (o : Outer S) (t : ℕ) : Ostar c T o t = Form c T (EventRec.famOf (fun t => t * S)
+    (fun o t => idx (oSlot o t : Slot S d)) (EventRec.trunc (fun t => t * S) (fun o t => idx (oSlot o t : Slot S d))
+      (evDec (d := d)) (Form c T) (idx (oSlot o t : Slot S d)))) o t :=
+  EventRec.star_eq _ _ _ _ evDec_idx o t
+
+/-- **The constructed family is consistent.** -/
+theorem consistent_star : Consistent c T (Ostar c T) := fun o t a =>
+  congrFun (EventRec.star_fix _ _ _ (Form c T) evDec_idx (fun _ _ o t h => by
+    unfold Form
+    rw [PhiRow_fam T o t h]) o t) a
+
+variable {c}
+
+/-- **The constructed outer functions are Lipschitz.** -/
+theorem outerPL_star (hc : Reg c) : OuterPL (Ostar c T) :=
+  EventRec.star_pl _ _ _ (Form c T) evDec_idx fun _ hF => Form_pl hc T hF
+
+/-- **A consistent family of Lipschitz limit outer functions exists.** -/
+theorem exists_consistent (hc : Reg c) : ∃ Of : OuterFns S, OuterPL Of ∧ Consistent c T Of :=
+  ⟨Ostar c T, outerPL_star T hc, consistent_star c T⟩
+
+end Construct
+
+end TensorEngine.Programs.AttentionAdam.Prog

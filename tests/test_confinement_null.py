@@ -8,6 +8,7 @@ import torch
 
 from tensor_engine import sampled_map, walk
 from tensor_engine.calculus import transform_named
+from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import EngineOptimizer
 
 
@@ -23,15 +24,15 @@ def test_filter_gram_is_the_truncated_filters_correlation(filt):
     coef = np.array([[h[k - i] if i <= k else 0.0 for i in range(n)] for k in range(n)])
     cov = coef @ coef.T
     expected = cov / np.sqrt(np.outer(np.diag(cov), np.diag(cov)))
-    np.testing.assert_allclose(walk.filter_gram(filt, 0, n), expected, atol=1e-12)
-    np.testing.assert_allclose(walk.filter_gram(filt, 25, n), expected[25:, 25:], atol=1e-12)
-    kappa, rr = walk.lag_correlation(a, c, r)
-    late = walk.filter_gram(filt, 10_000, 10_005)
-    assert late[0, 3] == pytest.approx(kappa * rr ** 3, abs=1e-12)
+    np.testing.assert_allclose(walk.filter_gram(Filter.geometric(*filt), 0, n), expected, atol=1e-12)
+    np.testing.assert_allclose(walk.filter_gram(Filter.geometric(*filt), 25, n), expected[25:, 25:], atol=1e-12)
+    rho = Filter.geometric(*filt).autocorrelation()
+    late = walk.filter_gram(Filter.geometric(*filt), 10_000, 10_005)
+    assert late[0, 3] == pytest.approx(rho(3), abs=1e-12)
 
 
 def test_small_angles_recover_the_flat_walk():
-    filt = (0.1, 0.1, 0.9)
+    filt = Filter.ema(0.9)
     angles = np.full(400, 1e-5)
     mean, _, _ = walk.window_null(filt, lambda x: x, angles, 100, 10 ** 6, 10 ** 6)
     group = dict(transform=transform_named("adam"), sphere=True, step="normalized")
@@ -65,12 +66,12 @@ def test_exact_null_matches_simulation(filt, eta):
     gives the mean, and the first-order Wishart spread the fluctuations, of normalised Gaussian steps."""
     steps, window, dim, reps = 250, 80, 1024, 250
     angles = eta * (1 + 0.5 * np.linspace(0, 1, steps))          # a rising, DoG-like angle
-    mean, rel_var, _ = walk.window_null(filt, lambda x: x, angles, window, dim, dim)
+    mean, rel_var, _ = walk.window_null(Filter.geometric(*filt), lambda x: x, angles, window, dim, dim)
     theta2 = _simulate(filt, steps, angles, window, dim, reps)
     assert theta2.mean().item() == pytest.approx(mean, abs=4 * theta2.std().item() / math.sqrt(reps))
     assert (theta2.std() / theta2.mean()).item() == pytest.approx(math.sqrt(rel_var), rel=0.2)
-    kappa, r = walk.lag_correlation(*filt)
-    flat = (math.sqrt(np.mean(angles[-window:] ** 2)) * walk.filter_walk(window, kappa, r)) ** 2
+    rho = Filter.geometric(*filt).autocorrelation()
+    flat = (math.sqrt(np.mean(angles[-window:] ** 2)) * walk.filter_walk(window, rho)) ** 2
     old = math.acos(math.exp(-flat / 2)) ** 2
     if filt[1]:                                                   # momentum: the second-order reference is off
         assert abs(old / mean - 1) > 0.01
@@ -78,7 +79,7 @@ def test_exact_null_matches_simulation(filt, eta):
 
 def test_map_sensitivity_bounds_the_effect_of_a_map_error():
     """A map error e(rho) with |e| <= eps moves E theta^2 by at most sensitivity x eps (relative)."""
-    filt, eps = (1.95, 0.95, 0.95), 1e-4
+    filt, eps = Filter.geometric(1.95, 0.95, 0.95), 1e-4
     angles = np.full(400, 0.015)
     mean, _, sensitivity = walk.window_null(filt, lambda x: x, angles, 100, 4096, 4096)
     for error in (lambda x: eps + 0 * x, lambda x: -eps + 0 * x, lambda x: eps * np.sin(12 * x),
@@ -90,7 +91,7 @@ def test_map_sensitivity_bounds_the_effect_of_a_map_error():
 
 def test_coherent_normalised_steps_fluctuate_less_than_iid():
     angles = np.full(300, 0.01)
-    _, rel_var, _ = walk.window_null((1.95, 0.95, 0.95), lambda x: x, angles, 100, 4096, 4096)
+    _, rel_var, _ = walk.window_null(Filter.geometric(1.95, 0.95, 0.95), lambda x: x, angles, 100, 4096, 4096)
     assert math.sqrt(rel_var) < 0.9 * math.sqrt(2 / 4096)
 
 

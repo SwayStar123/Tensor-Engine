@@ -13,7 +13,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
-open Programs.AttnNet (PlT plT_const plT_proj softmaxRow_pl Regular)
+open Programs.AttnNet (bs PlT plT_const plT_proj softmaxRow_pl Regular)
 
 variable {H S d T : ℕ}
 

@@ -427,13 +427,14 @@ def _sequence_checks(memory, erase, decay=True):
 
 def test_fixed_memory_is_length_independent():
     """A bounded decay (Kimi K3) keeps the memory fixed: forward scales and gradients do not depend on the sequence
-    length (the parameter gradients sum over positions, +1/2, the engine's per-position convention)."""
+    length (the parameter gradients are the use mean of incoherent init gradients, -1/2 against the engine's one-use
+    gradient, `rules.param_activation`)."""
     checks = _sequence_checks(None, True)
     for key, c in checks.items():
         if key[0] in ("forward", "grad"):
             assert abs(c.error) < 0.15, str(c)
         if key[0] == "param":
-            assert abs(c.measured - c.engine - 0.5) < 0.15, str(c)
+            assert abs(c.measured - c.engine + 0.5) < 0.15, str(c)
 
 
 def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():

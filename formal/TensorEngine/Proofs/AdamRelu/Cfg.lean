@@ -28,10 +28,6 @@ structure RegR (c : Cfg) : Prop where
   β₂lt : c.β₂ < 1
   εpos : 0 < c.ε
 
-lemma lip_relu : Lip Ops.relu :=
-  ⟨1, zero_le_one, fun x y => by
-    simpa [Ops.relu_real] using abs_max_sub_max_le_abs x y 0⟩
-
 lemma regR_rcfg {dl : ℝ → ℝ} (hdl : Lip dl) {η β₁ β₂ ε : ℝ} (h1 : 0 < β₂) (h2 : β₂ < 1) (h3 : 0 < ε) :
     RegR (rcfg dl η β₁ β₂ ε) :=
   ⟨rfl, rfl, hdl, h1, h2, h3⟩

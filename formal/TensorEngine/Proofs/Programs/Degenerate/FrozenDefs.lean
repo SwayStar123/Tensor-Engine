@@ -7,14 +7,15 @@
    * `Good G Z`: averages of every pseudo-Lipschitz test function of the rows of the width-indexed array G converge in
      probability to the Gaussian expectation under the row map Z (pseudo-Lipschitz coordinates): what the master
      theorem says about a program;
-   * `MsStab h m0`: h(m; u) (moments m, row u) is mean-square stable at m0: h(m0; ·) is pseudo-Lipschitz, and for any
-     good array G, any array G' with columns close to G's in mean square (in probability) and any moments m → m0 in
-     probability, h(m; G'_i) − h(m0; G_i) → 0 in mean square in probability. Closed under sums, Lipschitz
+   * `StabAlong G h m0`: h(m; u) (moments m, row u) is mean-square stable along the array G at m0: for any array G'
+     with columns close to G's in mean square (in probability) and any moments m → m0 in probability,
+     h(m; G'_i) − h(m0; G_i) → 0 in mean square in probability; `AvgStabAlong`: the same for averages;
+   * `MsStab h m0`: h(m0; ·) is pseudo-Lipschitz and h is stable along every good array. Closed under sums, Lipschitz
      compositions, scalar coefficients continuous in m, and products with a BOUNDED stable factor; contains every
      Lipschitz function of the row (`Degenerate/FrozenStab.lean`). E.g. dl(m) · g2 · act'(g3) with act' bounded
      Lipschitz and dl continuous; act(ρ g0 + s g1 − η ρ g5 act'(g0)) with act Lipschitz.
-   * `AvgStab h m0`: the same for averages: (1/n) Σ_i h(m; G'_i) − (1/n) Σ_i h(m0; G_i) → 0 in probability. Contains
-     products of two mean-square stable functions (second moments, inner products ⟨x, x̄⟩_n).
+   * `AvgStab h m0`: the same for averages. Contains products of two mean-square stable functions (second moments,
+     inner products ⟨x, x̄⟩_n).
    * `momStar … K b`: the limit moment m*_b = E ψ_b(m*_(<b); Z^(b)). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MDefs
@@ -35,23 +36,37 @@ def Good {M k j : ℕ} (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k 
   ∀ (f : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (G n Ws i)) / n - ∫ ξ, f (Z ξ) ∂(stdPi j)|}) atTop (𝓝 0)
 
-/-- Mean-square stability of a nonlinearity h(m; u) at the moment vector m0. -/
-def MsStab {a k : ℕ} (h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ) (m0 : Fin a → ℝ) : Prop :=
-  (∃ (L : ℝ) (p : ℕ), PseudoLipschitz (h m0) L p) ∧
-  ∀ {M j : ℕ} (G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (Z : (Fin j → ℝ) → Fin k → ℝ)
-    (m : (n : ℕ) → (Idx M n → ℝ) → Fin a → ℝ),
-    Good G Z → (∀ s, Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) →
+/-- h(m; u) is mean-square stable along the width-indexed array G at m0: for every array G' whose columns are close
+    to G's in mean square and moments m → m0 in probability, h(m; G'_i) − h(m0; G_i) → 0 in mean square in
+    probability. -/
+def StabAlong {M a k : ℕ} (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ)
+    (m0 : Fin a → ℝ) : Prop :=
+  ∀ (G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (m : (n : ℕ) → (Idx M n → ℝ) → Fin a → ℝ),
+    (∀ s, Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) →
     (∀ b, CvP (fun n => matsLaw M n) (fun n Ws => m n Ws b) (m0 b)) →
     Stab.MsToZero (fun n Ws i => h (m n Ws) (G' n Ws i) - h m0 (G n Ws i))
+
+/-- The averages of h(m; u) are stable along G at m0: (1/n) Σ_i h(m; G'_i) − (1/n) Σ_i h(m0; G_i) → 0 in probability
+    for every G' close to G and m → m0. -/
+def AvgStabAlong {M a k : ℕ} (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ)
+    (m0 : Fin a → ℝ) : Prop :=
+  ∀ (G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (m : (n : ℕ) → (Idx M n → ℝ) → Fin a → ℝ),
+    (∀ s, Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) →
+    (∀ b, CvP (fun n => matsLaw M n) (fun n Ws => m n Ws b) (m0 b)) →
+    CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, h (m n Ws) (G' n Ws i)) / n - (∑ i, h m0 (G n Ws i)) / n) 0
+
+/-- Mean-square stability of a nonlinearity h(m; u) at the moment vector m0: h(m0; ·) is pseudo-Lipschitz and h is
+    stable along every good array. -/
+def MsStab {a k : ℕ} (h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ) (m0 : Fin a → ℝ) : Prop :=
+  (∃ (L : ℝ) (p : ℕ), PseudoLipschitz (h m0) L p) ∧
+  ∀ {M j : ℕ} (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (Z : (Fin j → ℝ) → Fin k → ℝ),
+    Good G Z → StabAlong G h m0
 
 /-- Stability of averages of a moment nonlinearity h(m; u) at the moment vector m0. -/
 def AvgStab {a k : ℕ} (h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ) (m0 : Fin a → ℝ) : Prop :=
   (∃ (L : ℝ) (p : ℕ), PseudoLipschitz (h m0) L p) ∧
-  ∀ {M j : ℕ} (G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (Z : (Fin j → ℝ) → Fin k → ℝ)
-    (m : (n : ℕ) → (Idx M n → ℝ) → Fin a → ℝ),
-    Good G Z → (∀ s, Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) →
-    (∀ b, CvP (fun n => matsLaw M n) (fun n Ws => m n Ws b) (m0 b)) →
-    CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, h (m n Ws) (G' n Ws i)) / n - (∑ i, h m0 (G n Ws i)) / n) 0
+  ∀ {M j : ℕ} (G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ) (Z : (Fin j → ℝ) → Fin k → ℝ),
+    Good G Z → AvgStabAlong G h m0
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
