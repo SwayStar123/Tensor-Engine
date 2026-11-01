@@ -8,12 +8,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `Stage1` is proved at every depth for the normalised step (one step of normalised SGD or Adam). With the engine's
 deterministic lr and ε (`shipped_xstar`) the facts at x* transfer: every probe is O_P(1) and every local action Θ_P(1).
 The lexicographic claim does not: k = 1, tanh, σ_in = 0, input lr exponent λ_in = 2 > 1, σ_out = -2 has every probe
-O(1) and is not lazy (executed), so x* is not the maximum there. The shipped lr differs from the normalised step by
-random factors tending to constants, which is no longer uniform in the constants.
-Activations: the statement holds numerically at k = 1, 2 for relu, softplus, sigmoid (φ ≥ 0), gelu and silu; the proof
-covers strictly increasing C¹ φ, odd or one-signed (softplus, sigmoid; relu needs a kink / no-atom route, gelu / silu
-new integral sign proofs). Monotone non-odd sign-indefinite φ (1 + logsigmoid) makes it false at one constant
-(2026-10-31).
+O(1) and is not lazy (executed numerically, not in Lean), so x* is not the maximum there. The shipped lr differs from
+the normalised step by random factors of order one (Θ_P(1)), so the normalised step's argument is not uniform in the
+constants.
+Activations: what was measured is the readout coherence coefficient at the derived exponents (the K of 2026-10-31,
+the sign `Coherence k` needs), on the Lean model's step, n = 2048, seed 0, over the 48-setting grid of 2026-10-31. It
+is positive in every setting for relu, softplus, sigmoid, gelu and silu at k = 1, 2 with SGD and Adam (k = 3 with SGD
+for relu, softplus, sigmoid). The proof covers strictly increasing C¹ φ, odd or one-signed (softplus, sigmoid; relu
+needs a kink / no-atom route, gelu / silu new integral sign proofs). Monotone non-odd sign-indefinite φ
+(1 + logsigmoid) makes it false at one constant (2026-10-31).
 
 ## 2026-10-31 — The readout's coherent term can vanish for a monotone non-odd activation
 
@@ -23,11 +26,12 @@ increasing, not odd), k = 2, one step of normalised SGD, K is affine in the hidd
 value (c(h,μ) ≈ 3.11 with c(in,σ) = 0.3, c(in,μ) = 5): W_h's own update, read on its moved input, has the sign of
 E[φ(h⁰)φ(h¹)] < 0 there and cancels the propagated term. At that constant σ_out = -1/2 is stable (Monte Carlo to
 n = 16384), so x* is not the lexicographic maximum of the executed feasible set. For odd strictly increasing φ, sign
-K = -sign ℓ'(0) at every constant and depth, for SGD and Adam, is proved (`stage1_all`: the induction
+K = -sign ℓ'(0) at every constant, for SGD and Adam and every k ≥ 2, is proved (`sigma_cohL_neg`: the induction
 ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing); the generic-constants-only case for non-odd monotone φ
 stands. A one-signed monotone φ makes ρ_m ≥ 0 trivially (proved for strictly increasing C¹ φ, `Hyp.oddOrOneSigned`);
-softplus, sigmoid and relu show no sign change over a grid of 48 constant settings (n = 2048) at k = 2 and 3 with SGD
-and k = 2 with Adam. Generic constants still give K ≠ 0.
+softplus, sigmoid and relu show no sign change over a grid of 48 constant settings (W_in init 0.3, 1, 3 × W_in step
+0.3, 1, 5, 20 × hidden step 0.1, 1, 3, 10; n = 2048, seed 0) at k = 2 and 3 with SGD and k = 2 with Adam. Generic
+constants still give K ≠ 0.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

@@ -143,8 +143,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - **Engine soundness (task 43, `Soundness/`; `docs/formalization.md`).** Proved at every depth (`stage1_all`) for
      strictly increasing C¹ φ, odd or one-signed, one step, plus the shipped-lr facts at x* (`shipped_xstar`). Open:
      (i) more than one step, batches, the shipped lr in the lexicographic part (it does not transfer, findings
-     2026-11-01); (ii) activations: relu (kink: needs a no-atom route), gelu / silu (non-monotone: new integral sign
-     proofs); monotone φ taking both signs without being odd is false at one constant; (iii) residual depth α, other
+     2026-11-01), the shipped step's desiderata at x* (needs the gradient-RMS ratio to converge in probability);
+     (ii) activations: relu (kink: needs a no-atom route), gelu / silu (non-monotone: new integral sign proofs);
+     monotone φ taking both signs without being odd is false at one constant; (iii) residual depth α, other
      optimizers, other graph classes (`EndGoal` is a schema); (iv) generalise `lln_paramT` (`LocPoly.lean`) to
      arbitrary μ / sample maps so Soundness's `lln_param_of_cvP` and the `LocPolyF` shim can go.
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,

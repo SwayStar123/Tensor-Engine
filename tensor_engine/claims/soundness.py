@@ -16,8 +16,9 @@ LEAN_OPENS: tuple[str, ...] = ()
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _USED_BY = ("verification of `solve.derive`'s output (its exponents, `solve._objective_order`) for bias-free depth-k "
-            "MLPs, one step of normalised SGD or Adam's first step, proved at every depth: the point it returns is the "
-            "executed network's maximal-update point; no engine rule computes from it")
+            "MLPs, one step of normalised SGD or Adam's first step, proved at every depth: the point it returns is "
+            "executed-maximal and the lexicographic maximum (engine order) of the executed stable / feasible set; no "
+            "engine rule computes from it")
 
 SOUNDNESS_STAGE1 = Claim(
     name="soundness_stage1",
@@ -26,11 +27,12 @@ SOUNDNESS_STAGE1 = Claim(
                "(batch 1), scalar readout, Gaussian init, one step of normalised SGD or Adam's first step with eps = "
                "eps0 rms(g), eps0 > 0; phi strictly increasing and odd or one-signed, C^1 with phi, phi' Lipschitz "
                "and phi' vanishing on a null set; l C^1 with l'(0) != 0 and a null zero set of l'; positive "
-               "constants (`Soundness.Hyp`). The engine's point x* (`derive_for(mlp(k, act, biases=False), SGD / "
-               "ADAM)`) is executed-maximal (every weight's local action is Theta_P(1)); it is the lexicographic "
-               "maximum, in the engine's order (`solve._objective_order`), of the executed feasible set (every probe "
-               "O_P(1), plus the stated desiderata) and of the stability set alone; and the gradient RMS of each "
-               "layer at x* is Theta_P(n^gradExp). Proof: iterated rank-two Gaussian conditioning of each hidden "
+               "constants (`Soundness.Hyp`). The point x* is the engine's (`derive_for(mlp(k, act, biases=False), "
+               "SGD / ADAM)`) by a test at k <= 4 (`tests/test_claims_soundness.py`), not by a certificate. It is "
+               "executed-maximal (every weight's local action is Theta_P(1)); it is the lexicographic maximum, in the "
+               "engine's order (`solve._objective_order`), of the executed feasible set (every probe O_P(1), plus the "
+               "stated desiderata) and of the stability set alone; and the gradient RMS of each layer at x* is "
+               "Theta_P(n^gradExp). Proof: iterated rank-two Gaussian conditioning of each hidden "
                "matrix over its uses in the step, laws of large numbers over iid row families with random parameters "
                "and a random step function, and the sign of each layer's limit by pairing (strictly increasing phi, "
                "odd or one-signed). Not stated: more than one step; batches; the shipped lr for the lexicographic "
@@ -83,9 +85,10 @@ SOUNDNESS_SHIPPED_XSTAR = Claim(
                "probe is O_P(1) and every weight's local action is Theta_P(1). Per draw the shipped step is a "
                "normalised step with a random step constant (SGD) or relative eps (Adam), set by the gradient's RMS "
                "over n^gradExp, which is Theta_P(1) at x*: stability holds for any step with layer RMS O_P(n^mu), "
-               "and each action is at least a normalised run's. Only x* is claimed: the lexicographic maximality of `soundness_stage1` is false in shipped "
-               "coordinates (executed counterexample: k = 1, tanh, sigma_in = 0, input lr exponent mu - gradExp = 2 > "
-               "1, sigma_out = -2: every probe O(1) and the step not lazy)."),
+               "and each action is at least a normalised run's. Only x* is claimed: the lexicographic maximality of "
+               "`soundness_stage1` is false in shipped coordinates (executed counterexample: k = 1, tanh, sigma_in = "
+               "0, input lr exponent mu - gradExp = 2 > 1, sigma_out = -2: every probe O(1) and the step not lazy; "
+               "numerical, not in Lean)."),
     terms=(),
     lean_identity=("∀ k (d : ℕ) (S : Soundness.Setup k d), Soundness.Hyp S → "
                    "(∀ q, Soundness.BigOP (Soundness.law k d) "

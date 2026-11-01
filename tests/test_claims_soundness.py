@@ -50,7 +50,7 @@ def printed(tmp_path_factory) -> dict[tuple[str, int], list[str]]:
 
 
 @pytest.mark.parametrize("opt", [te.SGD, te.ADAM], ids=["sgd", "adam"])
-@pytest.mark.parametrize("act", ["tanh", "identity"])
+@pytest.mark.parametrize("act", ["tanh", "identity", "softplus", "sigmoid"])
 @pytest.mark.parametrize("k", DEPTHS)
 def test_closed_forms_are_the_engines(printed, k, act, opt):
     d = te.derive_for(mlp(k, act, biases=False), opt)

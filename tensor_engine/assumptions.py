@@ -188,12 +188,12 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
         out.append(Stated(READOUT_COHERENCE, condition(covered) + " For the first step on one sample at one position "
                           "(which the exponents do not record), one use per matrix, every op and update on dx's path "
                           "keeps each term's sign (`Primitive.coherence_sign`, `Transform.keeps_sign`), so it is "
-                          "assumed at every base constant: proved at every depth for the bias-free MLP with an odd "
-                          "or one-signed strictly increasing C^1 activation, one step, one sample, one use per "
-                          "matrix, normalised SGD or Adam's first step (claims.SOUNDNESS_STAGE1); elsewhere (other "
-                          "activations, e.g. relu; other ops) a sign argument checked numerically "
-                          "(docs/findings_log.md 2026-10-31). A batch, a reused matrix or later steps are not "
-                          "covered."))
+                          "assumed at every base constant. Proved at every depth for the bias-free MLP with a scalar "
+                          "readout under `Soundness.Hyp` (claims.SOUNDNESS_STAGE1). Checked numerically at the derived "
+                          "exponents over a small grid of init and step constants, k = 2 and 3, SGD and Adam, two "
+                          "seeds, for relu, bounded_decay, hardsigmoid, relu6, sqrt_softplus, softplus, sigmoid and "
+                          "tanh with biases (tests/test_readout_coherence.py); every other case rests on the sign "
+                          "argument alone, unchecked. A batch, a reused matrix or later steps are not covered."))
     if generic:
         out.append(Stated(READOUT_COHERENCE_GENERIC, condition(generic) + " No sign argument covers every base "
                           "constant, so it is assumed for generic base constants only; where it vanishes a larger init "

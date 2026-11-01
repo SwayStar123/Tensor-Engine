@@ -1,5 +1,7 @@
 """The readouts' coherence condition (`provenance.coherent_readouts`, `assumptions.readout_coherence`; Lean
 `Soundness.Coherence k`): which contractions state it, and at which base constants the derivation assumes it."""
+import functools
+import itertools
 from dataclasses import replace
 
 import numpy as np
@@ -105,36 +107,49 @@ def test_a_zero_initialised_readout_states_nothing():
     assert _coherence(mlp_zero_readout(), SGD) == {}
 
 
+@functools.cache
+def _exponents(fn: str, depth: int, adam: bool, biases: bool) -> dict[str, tuple[float | None, float]]:
+    """{parameter: (sigma, mu)} width exponents of ``mlp(depth, fn, biases)`` (sigma None: zero init)."""
+    d = derive_for(mlp(depth, fn, biases=biases), ADAM if adam else SGD)
+    return {k: (None if r.sigma is None else float(r.sigma.get("width")), float(r.mu.get("width")))
+            for k, r in d.scales.items()}
+
+
 def _readout_coefficient(fn: str, step: dict[str, float], depth: int = 2, adam: bool = False, n: int = 1024,
-                         seed: int = 0) -> float:
+                         seed: int = 0, init_in: float = 0.3, biases: bool = False) -> float:
     """(1/n) sum_j Z_out,j (phi(h') - phi(h))_j of the last hidden layer after one step of the Lean model's update
     (`Soundness.step`: normalised SGD c n^mu g / rms(g), or Adam's first step c n^mu g / (|g| + rms(g))), not the
-    shipped optimizer: a check of the theory the stated condition rests on, for the bias-free MLP at the engine's
-    exponents, x = 1, l(y) = (y - 1)^2 / 2, every init constant 1 except W_in's 0.3."""
+    shipped optimizer: a check of the theory the stated condition rests on, for the MLP at the engine's exponents,
+    x = 1, l(y) = (y - 1)^2 / 2, every init constant 1 except W_in's ``init_in``; ``biases``: zero-initialised, trained
+    (a name missing from ``step`` has constant 1)."""
     import torch
     phi = resolve(ACTIVATIONS[fn].torch)
-    d = derive_for(mlp(depth, fn, biases=False), ADAM if adam else SGD)
-    names = ("W_in", *(f"W_h{i}" for i in range(1, depth)), "W_out")
+    exponents = _exponents(fn, depth, adam, biases)
+    layers = ["W_in", *(f"W_h{i}" for i in range(1, depth))]
+    names = [*layers, "W_out"]
     g = torch.Generator().manual_seed(seed)
     sizes = [(n, 1), *[(n, n)] * (depth - 1), (1, n)]
     z = {k: torch.randn(*size, generator=g, dtype=torch.float64) for k, size in zip(names, sizes)}
-    init = {k: 0.3 if k == "W_in" else 1.0 for k in names}
-    w = {k: (init[k] * n ** float(d.scales[k].sigma.get("width")) * z[k]).requires_grad_() for k in names}
+    init = {k: init_in if k == "W_in" else 1.0 for k in names}
+    w = {k: (init[k] * n ** exponents[k][0] * z[k]).requires_grad_() for k in names}
+    if biases:
+        w |= {"b" + k[1:]: torch.zeros(1 if k == "W_out" else n, dtype=torch.float64, requires_grad=True)
+              for k in names}
 
     def last_hidden(p):
         a = torch.ones(1, dtype=torch.float64)
-        for k in names[:-1]:
-            a = phi(p[k] @ a)
+        for k in layers:
+            a = phi(p[k] @ a + (p["b" + k[1:]] if biases else 0))
         return a
     before = last_hidden(w)
-    loss = ((w["W_out"] @ before).squeeze() - 1) ** 2 / 2
-    grads = dict(zip(names, torch.autograd.grad(loss, [w[k] for k in names])))
+    loss = ((w["W_out"] @ before + (w["b_out"] if biases else 0)).squeeze() - 1) ** 2 / 2
+    grads = dict(zip(w, torch.autograd.grad(loss, list(w.values()))))
     with torch.no_grad():
         moved = {}
-        for k in names:
+        for k in w:
             rms = grads[k].pow(2).mean().sqrt()
             direction = grads[k] / (grads[k].abs() + rms) if adam else grads[k] / rms
-            moved[k] = w[k] - step[k] * n ** float(d.scales[k].mu.get("width")) * direction
+            moved[k] = w[k] - step.get(k, 1.0) * n ** exponents[k][1] * direction
         return (z["W_out"].squeeze() * (last_hidden(moved) - before)).mean().item()
 
 
@@ -164,3 +179,19 @@ def test_the_witness_keeps_its_sign_at_depth_one(witness):
         for first in (1.0, 3.0, 10.0, 30.0, 100.0):
             value = _readout_coefficient(witness, {"W_in": first, "W_out": 1.0}, depth=1, adam=adam)
             assert value > 0.1, (adam, first, value)
+
+
+@pytest.mark.parametrize("fn, biases", [
+    ("relu", False), ("bounded_decay", False), ("hardsigmoid", False), ("relu6", False), ("sqrt_softplus", False),
+    ("softplus", False), ("sigmoid", False), ("tanh", True)])
+def test_the_coefficient_keeps_its_sign_at_the_derived_exponents_for_the_cases_without_a_proof(fn, biases):
+    """The stated condition for the cases the Lean proof does not cover (relu and the other one-signed kinks, a
+    decreasing phi, biases): the readout coefficient stays positive (sign -l'(0), x = 1) over W_in init 0.3 and 3,
+    W_in step 0.5 and 5, hidden step 0.3, 3 and 30, SGD and Adam, k = 2 and 3, two seeds, n = 512. The floor is small
+    because bounded_decay's slope is. No proof backs these cases: this is the evidence the stated text cites."""
+    for adam in (False, True):
+        for depth in (2, 3):
+            for seed, init_in, first, hidden in itertools.product((0, 1), (0.3, 3.0), (0.5, 5.0), (0.3, 3.0, 30.0)):
+                step = {"W_in": first, **{f"W_h{i}": hidden for i in range(1, depth)}}
+                value = _readout_coefficient(fn, step, depth, adam, 512, seed, init_in, biases)
+                assert value > 1e-3, (fn, biases, adam, depth, seed, init_in, first, hidden, value)

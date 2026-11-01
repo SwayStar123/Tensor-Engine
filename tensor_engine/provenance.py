@@ -377,14 +377,10 @@ def contractions(graph: Graph) -> list:
 
 
 def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
-    """The parameters of the contractions whose init weight acts on a built input change with a coherent gain above the
-    CLT one (claims.PROPAGATION_SPLIT's coherent term minus its CLT term, (fan_in - fan_out)/2 + share, positive on some
-    axis), for a `solve.Derivation` ``d`` under ``optimizer``, each with why its coherence coefficient may cancel at
-    particular base constants: the `coherence_sign` of every changing op upstream of its input (told whether a trained
-    matrix other than the readout reads its output, so that matrix's own update reads x . x'), and the trained
-    parameters there whose first step does not keep the gradient's signs: used more than once per step (tied, shared or
-    over positions: their gradient is not rank one) or run by a transform or manifold that does not
-    (`Transform.keeps_sign`)."""
+    """Contractions whose init weight acts on a built input change with a coherent gain above the CLT one
+    (`claims.PROPAGATION_SPLIT`), each with the reasons its coherence coefficient may cancel at some base constants: the
+    `coherence_sign` of the ops upstream, and trained parameters upstream that are reused or whose first step does not
+    keep the gradient's signs (`Transform.keeps_sign`)."""
     from .param_geometry import param_geometry
     from .primitives import of
     from .primitives.linear import read_fans
@@ -397,8 +393,7 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
             users.setdefault(op.param.name, []).append(op)
 
     def once(name: str) -> bool:
-        """One use, applied once per sample: no growing use count, and no output dim the parameter lacks. (A fixed
-        number of samples or positions is not recorded by the exponents: the stated condition assumes one.)"""
+        """One use, applied once per sample (a fixed number of samples or positions is not in the exponents)."""
         (op, *rest) = users[name]
         p = op.param
         return (not rest and op.attrs.get("uses", ONE) == ONE and graph.positions == ONE

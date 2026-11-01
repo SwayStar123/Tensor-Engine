@@ -1264,9 +1264,10 @@ Primitive values remain numerical checks (`tests/test_tp_primitives.py`, `test_t
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
 exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors
 (μP's readout output f₀ ~ n^-1/2, attention scores), and stable maximal points off the gauge orbit exist (σ_in < 0 under
-Adam; any readout init ≤ n^-1 gives the same limit after step 1). What holds is lexicographic (`Statement.lean`,
-`EndGoal`): x* is executed-maximal and the lexicographic maximum, in the engine's order (`solve._objective_order`), of the
-executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian init, plus the stated desiderata).
+Adam; numerically, any readout init ≤ n^-1 gives the same limit after step 1). What holds is lexicographic
+(`Statement.lean`, `EndGoal`): x* is executed-maximal and the lexicographic maximum, in the engine's order
+(`solve._objective_order`), of the executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian init,
+plus the stated desiderata).
 - Proved, every depth (`stage1_all : Stage1`, `soundness_stage1`): bias-free MLP, one input, one step of normalised
   SGD (μ is the update size) or Adam's first step with ε = ε₀ rms(g); `Hyp`: strictly increasing C¹ φ, odd or
   one-signed, φ and φ' Lipschitz, φ' zero set null; ℓ C¹, ℓ'(0) ≠ 0, ℓ' zero set null; satisfiable (`hyp_arctan`,
@@ -1276,7 +1277,8 @@ executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian 
   `soundness_init_facts`); `Stage1At k` follows from `Coherence k`, `OutChange k`, `ChangeLower k` (`stage1At_of_step`).
 - Shipped lr (`shipped_xstar`, `soundness_shipped_xstar`): under the engine's lr and ε, at x* every probe is O_P(1)
   and every local action Θ_P(1), every depth. The lexicographic claim does not transfer: at k = 1, tanh,
-  σ_in = 0, input lr exponent λ_in = 2 > 1, σ_out = -2 all probes are O(1) and the net is not lazy (executed).
+  σ_in = 0, input lr exponent λ_in = 2 > 1, σ_out = -2 all probes are O(1) and the net is not lazy (numerical,
+  not in Lean).
 - Route: Gaussian conditioning (rank one for the transposed use, iterated rank two for a hidden matrix's three uses:
   `GaussLayer*`, `LawK`), row LLNs with random parameters and a random step function (`RowsLln`, `Rates*`, `LlnK*`), and
   the layer sign induction ρ_m = E[a a']/E[a²] > 0 by pairing (`SignsK*`, `PairSign`).

@@ -93,6 +93,20 @@ def test_rank_one_orthogonal_keeps_muons_lr():
         assert full[w].lr == rank_one[w].lr, (w, full[w].lr, rank_one[w].lr)
 
 
+def test_keeps_sign_follows_each_transforms_declared_first_step():
+    """Entrywise transforms divide the gradient by a positive quantity (Adam, Adafactor) or take its sign (Lion); a
+    graft takes its direction's sign, a unit-RMS rescale its inner transform's; orthogonalising keeps the sign only at
+    rank one (G = s u v^T -> u v^T)."""
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    from tensor_engine.update_norms import UnitRMS
+    assert all(o.transform.keeps_sign for o in (SGD, ADAM, LION, ADAFACTOR))
+    assert Orthogonal(rank="one").keeps_sign and not Orthogonal().keeps_sign and not Kronecker().keeps_sign
+    assert Grafted(Identity(), Elementwise()).keeps_sign and not Grafted(Elementwise(), Orthogonal()).keeps_sign
+    assert Grafted(Elementwise(), Orthogonal(rank="one")).keeps_sign
+    assert UnitRMS(Elementwise()).keeps_sign and not UnitRMS(Orthogonal()).keeps_sign
+    assert UnitRMS(Orthogonal(rank="one"), by="actual").keeps_sign
+
+
 # Qiu et al. 2025, Table 1 (width, unblocked): eta and eps per layer as functions of (d_in, d_out).
 def table(eta, eps):
     fans = {"W_in": (ONE_, n(1)), "W_h1": (n(1), n(1)), "W_out": (n(1), ONE_)}   # (d_in, d_out)
