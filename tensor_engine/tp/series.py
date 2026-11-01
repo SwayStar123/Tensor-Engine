@@ -23,6 +23,7 @@ flip; absent means even. A moment E[a b] whose integrand is odd under some sourc
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import itertools
 import math
@@ -358,6 +359,40 @@ def _directional_coefficients(fn, arrays, corrections, powers, roles, max_degree
     return result
 
 
+def _broadcast_shape(a: torch.Tensor, b: torch.Tensor) -> tuple | None:
+    """The broadcast shape of ``a`` and ``b`` (None if they do not broadcast)."""
+    n = max(a.dim(), b.dim())
+    x, y = (1,) * (n - a.dim()) + tuple(a.shape), (1,) * (n - b.dim()) + tuple(b.shape)
+    if any(p != q and 1 not in (p, q) for p, q in zip(x, y)):
+        return None
+    return tuple(q if p == 1 else p for p, q in zip(x, y))
+
+
+def _shape_kernel(reference):
+    """A Meta kernel of a binary op: the broadcast shape for operands of one dtype, ``reference`` otherwise."""
+    def kernel(a, b, **kwargs):
+        shape = None
+        if a.dtype == b.dtype:
+            shape = a.shape if a.shape == b.shape else _broadcast_shape(a, b)
+        return reference(a, b, **kwargs) if shape is None else torch.empty(shape, dtype=a.dtype, device=a.device)
+    return kernel
+
+
+@contextlib.contextmanager
+def _fast_zero_tangents():
+    """Forward-mode AD pads a missing tangent with an efficient zero tensor, whose add / mul take the result's shape from
+    the Meta kernel: torch's Python reference kernel there costs most of a nested JVP. Meanwhile a shape-only kernel
+    serves equal dtypes (a zero tensor reads only the shape and dtype, so values are unchanged)."""
+    library = torch.library.Library("aten", "IMPL", "Meta")
+    try:
+        for op in (torch.ops.aten.add.Tensor, torch.ops.aten.mul.Tensor):
+            library.impl(op, _shape_kernel(op.py_kernels[torch._C.DispatchKey.Meta]))
+        yield
+    finally:
+        library._destroy()
+
+
+@_fast_zero_tangents()
 def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
            window: Fraction = WINDOW, roles: list[str | None] | None = None, all_orders: bool = False,
            name: str | None = None, active: list[bool] | None = None) -> Series:
@@ -420,11 +455,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         steps = [numerator * scale // denominator for numerator, denominator in zip(numerators, denominators)]
         divisor = math.gcd(*steps)
         gap = min_gap * Fraction(divisor, scale)
-        max_degree = int(window / gap)
+        powers = [int(-delta / gap) for delta, *_ in corrections]     # exact: gap divides every correction's order
+        budget = max_degree = int(window / gap)
         varying = {i for _, i, *_ in corrections}
         if all(degrees[i] is not None and degrees[i] > 0 for i in varying):
-            input_powers = {i: max(int(-delta / gap) for delta, j, *_ in corrections if j == i)
-                            for i in varying}
+            input_powers = {i: max(p for p, (_, j, *_) in zip(powers, corrections) if j == i) for i in varying}
             max_degree = min(max_degree, sum(max(0, int(degrees[i])) * input_powers[i] for i in varying))
 
     operation = name or getattr(fn, "__name__", "smooth map")
@@ -432,7 +467,6 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
     if all_orders and corrections and max_degree > ENUMERATED_DEGREE:
-        powers = [int(-delta / gap) for delta, *_ in corrections]
         if max_degree > DIRECTIONAL_JVP_DEGREE:
             raise NotImplementedError(
                 f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
@@ -481,10 +515,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
 
         for degree in range(3, max_degree + 1):
             for chosen in itertools.combinations_with_replacement(range(len(corrections)), degree):
-                selected = [corrections[k] for k in chosen]
-                delta = sum((d for d, *_ in selected), Fraction(0))
-                if delta < -window:
+                power = sum(powers[k] for k in chosen)
+                if power > budget:
                     continue
+                selected = [corrections[k] for k in chosen]
+                delta = -power * gap
                 inputs = [i for _, i, *_ in selected]
                 if any(role == "linear" and inputs.count(i) > 1 for i, role in enumerate(roles)):
                     continue
