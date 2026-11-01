@@ -1047,8 +1047,8 @@ def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], fr
 
 def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
-    """`_build`, once per equal inputs within a `derive` call (`_solve_memo`). The key is every input `_build` reads;
-    nothing mutates a `Build`."""
+    """`_build`, once per equal inputs within a `derive` call (`_solve_memo`), a hit replaying the logs the build
+    wrote. The key is every input `_build` reads; nothing mutates a `Build`."""
     memo = _solve_memo.get()
     if memo is None:
         return _build(graph, a, known, zero, grown, with_desiderata, structure)
@@ -1058,7 +1058,10 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     key = ("build", graph, id(a), tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
            tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
     if key not in memo:
-        memo[key] = (a, _build(graph, a, known, zero, grown, with_desiderata, structure))
+        build, logs = rule_memo.recorded(lambda: _build(graph, a, known, zero, grown, with_desiderata, structure))
+        memo[key] = (a, build, logs)
+        return build
+    memo[key][2].replay()       # the claim reads and branches the skipped build logged
     return memo[key][1]
 
 

@@ -34,6 +34,7 @@ def observed(run):
 def memo_off(monkeypatch):
     monkeypatch.setattr(rule_memo, "delta_terms",
                         lambda compute, op, xs, change, live, frozen, ctx: compute(op, xs, change, live, frozen, ctx))
+    monkeypatch.setattr(solve, "_built", solve._build)
 
 
 def free_multiplier_case():
