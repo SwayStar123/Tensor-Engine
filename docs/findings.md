@@ -6,11 +6,11 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-10-31)
 
-Adam's batch / duration exponents follow from iid Gaussian innovations and a frozen parameter in all three memory
-classes and equal `sde.schedule`'s; the offset is exactly zero for any sign-symmetric law. Denominator concentration
-needs (1−β2)·log N → 0 on a window of N steps; Var M_K = K + (π²/6 + o(1))/(1−β1) with bias correction. The executed
-Muon map's susceptibility is indefinite for noise near a bad-spectrum matrix ray (2x2 sign change at condition number
-≈ 1e4), so fixed-memory Muon's rule stays underived ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-follow-from-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
+Under iid Gaussian innovations and a frozen parameter, Adam's batch / duration exponents in all three memory classes
+equal `sde.schedule`'s (paper proof; Lean: the fixed-class pieces; the engine reads the claims only in the fixed
+branch); the offset is exactly zero for any sign-symmetric law. Denominator concentration needs (1−β2)·log N → 0 on a
+window of N steps; Var M_K = K + (π²/6 + o(1))/(1−β1) with bias correction. The executed Muon
+map's susceptibility is indefinite for noise near a bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
@@ -428,7 +428,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Adam's batch / duration exponents follow from Gaussian innovations; fixed-memory Muon's susceptibility changes sign](findings_log.md#2026-10-31--adams-batch--duration-exponents-follow-from-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)
+- [Adam's batch / duration exponents under Gaussian innovations; fixed-memory Muon's susceptibility changes sign](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)

@@ -307,8 +307,9 @@ Statement review (what each says; what it does not):
 
 ## L2 — Adam's batch / duration rule from Gaussian innovations (`claims/adam_sde.py`, `claims/post_filter.py`; task 47)
 One coordinate of the shipped Adam step, frozen parameter, iid Gaussian innovations; the theorem and its paper proofs are in
-`docs/research/adam_sde_theorem.md`. `Elementwise.response_claims` names eight of the claims (rule bridge, read by
-`sde.schedule`); the denominator, EMA and Var M_K claims are research. No rule changes.
+`docs/research/adam_sde_theorem.md`. `Elementwise.response_claims` names ten of the 14 claims (rule bridge, read by
+`sde.schedule`: the tie, centring, scale invariance, susceptibility and its bounds, linear response, EMA Λ, integrated
+covariance, cross covariance, Var M_K ≥ K); the denominator moments / window and EMA ρ stay research. No rule changes.
 - [x] AdamSde, 14 claims: scale invariance of the law in (f/s, ε/s) (`adam_sde_scale_invariance`); zero offset at every batch
   size under any sign-symmetric law (`_centring`); the steps' cross covariance (`_cross_covariance`); R'(0) = J
   (`_susceptibility`); |R(r) − Jr| ≤ (1 + 2Λ)r²/e² (`_linear_response`); J's Jensen / 1/e / concentration / e-free bounds
@@ -328,8 +329,8 @@ One coordinate of the shipped Adam step, frozen parameter, iid Gaussian innovati
   - D4: Var S_K(r) = Θ(K), r ≠ 0; the upper bound needs the Gaussian Poincaré inequality, the lower bound multivariate Stein;
   - E (scaling): rests on D3 and D4;
   - Muon: Mehler / Hermite chaos for Γ (positive integrated covariance), Schur for O(m)×O(n) for the isotropic J = jI
-    (Theorem I), the Gaussian heat equation in Σ for near-isotropic J (Theorem P); the 2×2 counterexample stays an
-    interval certificate (`experiments/muon_susceptibility.py cert`).
+    (Theorem I), the Gaussian heat equation in Σ for near-isotropic J (Theorem P); the 2×2 counterexample stays a rigorous
+    mpmath interval enclosure (`experiments/muon_susceptibility.py cert`), not Lean.
 
 ## L2 — frontier primitives (2026-10-03, branch `frontier-arch`; areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms)
 

@@ -3,14 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-31 — Adam's batch / duration exponents follow from Gaussian innovations; fixed-memory Muon's susceptibility changes sign
+## 2026-10-31 — Adam's batch / duration exponents under Gaussian innovations; fixed-memory Muon's susceptibility changes sign
 
 Task 47; paper proofs in `docs/research/adam_sde_theorem.md`, Lean status in `docs/formalization.md`, numerics (shipped step,
 float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not inputs.
 - **Exponents.** Under iid Gaussian innovations and a frozen parameter, the shipped Adam step's batch / duration exponents
   in all three memory classes (fixed, hybrid, slow) equal `sde.schedule`'s: lr and coupled decay √(B/D), decoupled decay
-  B/D, ε ∝ B^-½. No rule changes. The stationary offset is exactly zero under any sign-symmetric law (`adam_sde_centring`);
-  the engine's ρ3 = E|z|³ certificate is only sufficient and stays unchecked although the offset vanishes.
+  B/D, ε ∝ B^-½. No rule changes. Paper proof (part E rests on D3 / D4); Lean: the fixed-class pieces, and the engine
+  reads the claims only in the fixed branch. The stationary offset is exactly zero under any sign-symmetric law
+  (`adam_sde_centring`); the engine's ρ3 = E|z|³ certificate is only sufficient and, unless innovations are stated,
+  stays unchecked although the offset vanishes.
 - **β regime.** Denominator concentration uniformly on a window of N steps holds iff (1−β2)·log N → 0 (paper; Lean has the
   sufficient fourth-moment union bound, `adam_sde_denominator_window`). β1² < β2 is not needed for the response (a
   proof artefact of the pathwise bound |m| ≤ Λ√V); it is exactly what keeps Λ_t bounded (`adam_sde_ema_lambda`).
@@ -20,8 +22,8 @@ float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not input
   not the shipped step (zero-initialised, bias-corrected), and the note now says so. Its exponents are unaffected.
 - **Muon.** The executed map's susceptibility is positive for isotropic and near-isotropic noise (paper proofs) and
   numerically for independent-entry / Kronecker noise, but indefinite for noise concentrated near a matrix ray with a
-  bad normalised spectrum: in a 2x2 family the sign changes at condition number ≈ 1e4, and the certified enclosure is
-  negative for ε₀ ≤ 1e-4 (`experiments/muon_susceptibility.py cert`). Fixed-memory Muon's √(B/D) rule cannot be derived
+  bad normalised spectrum: in a 2x2 family the sign changes at condition number ≈ 1e4, and a rigorous interval enclosure
+  (mpmath, `experiments/muon_susceptibility.py cert`) of the noise-ray limit is negative for ε₀ ≤ 1e-4. Fixed-memory Muon's √(B/D) rule cannot be derived
   without a spectral premise; the engine's refusal stands.
 
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps

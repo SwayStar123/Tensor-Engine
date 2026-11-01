@@ -789,8 +789,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        memory clocks (response/covariance laws for sub- or longer-than-horizon clocks are declared, not derived from
        the clocks). Open: derive the response law from a clock (Adam's centred fixed-filter response under Gaussian
        innovations and a frozen parameter is proved, P0.11), and prospectively validate vector/matrix convergence
-       with held-out null/power and a preregistered GPU run. See `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
-       product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
+       with held-out null/power and a preregistered GPU run. See `docs/research/adam_clock_rule.md` (external response
+       laws remain unverified). Prove the ordinary-exposure product limit under a vanishing-maximum hypothesis (the
+       exact-log identity alone is trivial and not claimed).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
