@@ -888,7 +888,8 @@ structure Appr (P : CSpec) (ρ : Fin P.C → ℝ) (ρ0 : ℝ) (K0 : ℕ) where
 
 /-- **Transfer to real class ratios** (bounded Lipschitz nonlinearities, bounded Lipschitz test functions). For class
     sizes with n_c(N) / N → ρ_c > 0 (any reals) the class-c average converges in probability to a deterministic L, and
-    L is the limit of the block limits of every rational approximation d_c(j) / q(j) → ρ_c. -/
+    L is the limit of the block limits of every rational approximation d_c(j) / q(j) → ρ_c. No witness with nonzero L
+    inside these hypotheses yet (todo P0.7.2 item 4). -/
 theorem class_ray_transfer_real (P : CSpec) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
     (hφb : ∀ k, ∃ B : ℝ, ∀ u, |P.φ k u| ≤ B) (n : ℕ → Fin P.C → ℕ) (ρ : Fin P.C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (hn : ∀ c, Tendsto (fun N => (n N c : ℝ) / N) atTop (𝓝 (ρ c))) (K : ℕ) (c : Fin P.C)

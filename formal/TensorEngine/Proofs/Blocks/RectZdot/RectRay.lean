@@ -1,5 +1,6 @@
-/- The class-level Ż coefficient on any ray (`rect_ray_witness`): the exact adjoint identity and the limit ρ E[ξ act(ξ)]
-   for matrix sizes n_O(n) / n_I(n) → ρ > 0. The hidden layer g1 = U 1/√n_I has iid N(0, 1) coordinates at every size
+/- The class-level Ż coefficient under proportional growth (`rect_ray_witness`): the exact adjoint identity and the limit
+   ρ E[ξ act(ξ)] for matrix sizes n_O(n) / n_I(n) → ρ ∈ (0, ∞) (irrational ρ included; fans growing at different rates
+   are not covered). The hidden layer g1 = U 1/√n_I has iid N(0, 1) coordinates at every size
    (`Limits.map_linear_gaussian`), so its row average is an iid LLN (`Programs.lln_rows`) along n_O(n) → ∞. -/
 import TensorEngine.Proofs.Blocks.ClassExp
 
@@ -63,9 +64,10 @@ lemma ray_adjoint (m d : ℕ) (act : ℝ → ℝ) (U : Fin m → Fin d → ℝ) 
     · simp [hd]
     · field_simp
 
-/-- **The class-level Ż coefficient on any ray.** U an n_O × n_I matrix of iid N(0, 1), used forward on 1 and
-    transposed on its output after `act`. Exactly, the mean of g2 over its n_I coordinates is (n_O / n_I) times the mean
-    of act(g1) g1; for any sizes with n_I → ∞ and n_O / n_I → ρ > 0 it converges in probability to ρ E[ξ act(ξ)]. -/
+/-- **The class-level Ż coefficient under proportional growth.** U an n_O × n_I matrix of iid N(0, 1), used forward
+    on 1 and transposed on its output after `act`. Exactly, the mean of g2 over its n_I coordinates is (n_O / n_I) times
+    the mean of act(g1) g1; for any sizes with n_I → ∞ and n_O / n_I → ρ ∈ (0, ∞) (irrational ρ included) it converges
+    in probability to ρ E[ξ act(ξ)]. Rays where the fans grow at different rates are not covered. -/
 theorem rect_ray_witness (nO nI : ℕ → ℕ) (ρ : ℝ) (hρ : 0 < ρ) (hI : Tendsto nI atTop atTop)
     (hr : Tendsto (fun n => (nO n : ℝ) / nI n) atTop (𝓝 ρ)) (act : ℝ → ℝ) (Ca : ℝ) (hCa : 0 ≤ Ca)
     (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) :
