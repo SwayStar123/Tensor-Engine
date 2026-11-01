@@ -226,7 +226,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 on both models at 49 seeds (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 / 16, every other stack at 2 blocks; a measurement error fails; the first block has no in-stack update upstream, an O(1/L) share that the engine's block-averaged reference includes; change log 2026-10-30, 2026-10-31). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 on both models at 49 seeds in float64 (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 / 16, every other stack at 2 blocks). References: each quantity at the step it is measured at (step-0 gradients at the init reading), a stack quantity at the engine's average over its blocks, the first step's change in [eps-damped, sign-like] and a copy-cancelled gradient in [attained, bound]. A measurement error fails, and so does Boole's bound on a null miss among the parameter checks the run measured (χ²₁ per seed) above 0.05. Change log 2026-10-30 to 2026-11-01. | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -319,69 +319,41 @@ array element when any trainer exits with the checkpoint code.
   measurement error fails. Each check reports its slope's standard error: 3 seeds do not resolve DeepSeek's scalar mHC
   gates. CPU result of `coord.py`'s conformance call: Llama passes; DeepSeek fails (findings 2026-10-30,
   "Release-model conformance").
-- 2026-10-31, before any stage ran: gate 1a.1's `module_conformance` compares a stack quantity, measured as the RMS
-  over the stack's blocks, with the engine's RMS over the same blocks instead of its typical block. Derivation: the
-  measured mean square over L blocks is (f² + (L − 1) t²) / L, with f the first block's prediction (no earlier block's
-  write upstream, `solve.first_block_change`; zero for a gradient onset nulls there by copy symmetry,
-  `onset.first_block_null`) and t the typical block's, their O(1) constants taken equal. A first-block zero gives
-  √((L − 1) / L) t: +0.20 in slope over 2 / 4 / 8 blocks (DeepSeek's first read gate). Tolerance and pass rule unchanged
-  (findings 2026-10-31).
-- 2026-10-31, before any stage ran: gate 1a.1's `module_conformance` runs 49 seeds (was the coord check's 3), so a
-  check whose expected slope equals the engine's misses 0.4 through seed noise with family-wise probability ≤ 0.05.
-  Derivation: a parameter check's per-seed value is its step-0 gradient's mean square, which for a Gaussian gradient
-  is a weighted χ² with relative variance ≤ 2, the bound attained by a scalar (χ²₁: DeepSeek's mHC gates); at the
-  gate's geometric 3 sizes the slope error is log(M₃ / M₁) / (4 ln 2) with M ~ χ²_k / k, an F(k, k) law, so a χ²₁
-  check misses with probability 0.39 at k = 3 (#49's 30–50%; `Check.se` from 3 seeds understates it: median 0.32 vs
-  0.49, a 6-degree-of-freedom variance of χ²₁ values) and ≤ 1.8e-4 from k = 49. Boole over the 273 parameter checks
-  (DeepSeek 83 per axis, Llama 12 per axis) gives 0.045 (each arch's gate run recomputes it from the parameter
-  checks it measured and fails above 0.05: `coord.conformance_failures`); the other checks (RMS of many entries) add
-  < 1e-20 at their 95%-upper 16-seed se. The bound needs no estimated variance. Checked on the shipped path (DeepSeek 16 seeds, Llama 12): the
-  scalar-like checks' pooled per-seed values are lighter than χ²₁ (relative variance 1.3–1.5 against 1.8 for χ²₁ at 16
-  seeds, tail quantiles below), and at k = 49 the 25 largest null tails sum to 0.0026 both by the F law at each
-  check's measured ν and by seed bootstrap. Plugging the measured ν in gives k = 29 (point) or 48 (95% lower bounds).
-  A planted deviation of 1 is caught with probability > 0.9999 (`tests/test_release_coord_seeds.py`, which also checks
-  the χ²₁ bound numerically for weighted χ²). A parameter's stacked blocks now count as one sample per seed
-  (`_module_measure`). Cost: ~16× the 3-seed run (DeepSeek ≈ 1.6 h on the 4-core reference CPU).
-- 2026-10-31, before any stage ran (task 38's mHC item): a gradient the
-  engine reports as an upper bound over a smaller attained reading (`solve.attained_grads`: a copy-symmetric part
-  cancelled up to stated, contracting Sinkhorn marginal defects) is compared as the interval [attained, bound]
-  (`validate.Check.bound`), tolerance unchanged; derivation in findings 2026-10-31. A cancelled part is measured at its
-  float32 rounding floor (DeepSeek's MoE res rows), so from 2026-11-01 the conformance call runs in float64
-  (`coord.py`: `module_conformance(dtype=torch.float64)`; the engine's claims are about exact arithmetic).
-- 2026-11-01, before any stage ran (task 38 item 7): gate 1a.1 compares the change made by the first optimizer step
-  with the interval [eps-damped, sign-like] of the engine's step-1 readings (`validate._step_changes`, `Check.bound`),
-  tolerance unchanged. Derivation: Adam's first step on an entry is −lr g / (|g| + ε). The engine's ε tracks the
-  training-scale gradient, so where an entry's init-scale gradient has a smaller exponent (G₀ < E) the step is
-  lr · min(1, c n^(G₀ − E)) up to O(1), with c = |g| / ε at the base size: a base constant (ε's) the engine leaves to
-  tuning, not an architecture fact. Each entry's log-slope along the axis then lies in [G₀ − E, 0], and an RMS (or a
-  sum of such terms with the propagated ones) has a log-slope that is a weighted average of its terms', so the measured
-  slope lies between the reading where every such update is damped (`damping`, the exact asymptotic claim) and the
-  one where none is (the sign-like mu). Which end a measured size sits at is set by c, which no exponent carries:
-  DeepSeek's mHC gates (α = 0.01) sit at the damped end (median |g| / ε ≈ 10⁻³), `mix`'s weights and the
-  hyper_residual primitive case's read gates at BASE_EPS at the sign-like one. Step 1's change is built from
-  init-scale gradients, so its built shares are derived at that reading (`provenance.derive_propagation`; a router's
-  and a gate projection's are n^-1/2 there, measured CLT). Offline on #49's data (3 seeds): DeepSeek's width-delta
-  misses go from 35 to 1, every primitive conformance case and Llama still conform. The remaining miss,
-  `dec.0.attn.body.wkv.weight` (measured −0.44, engine 0 at both ends), is pre-asymptotic in another constant: its
-  input change's part built through wkvᵀ has share 1 (every write into the stream and the norm gain before wkv carry
-  wkv's part of the stream gradient, n⁻¹ like the whole), with a small constant c: the excess E of W₀'s row space
-  (32 of n dims) over a random direction's share of Δx is c² n / 32, measured 0.07 ± 0.05, 0.01 ± 0.04, 0.11 ± 0.04,
-  0.28 ± 0.09 at widths 128, 256, 512, 1024 (c ≈ 0.085; χ² 2.4 on 3 dof against 9 for a flat E). The coherent
-  part of W₀Δx then overtakes the CLT one (slope −0.55 measured) only at n ≈ 32 / c² ≈ 4400; under the gate's
-  equal-constant envelope convention the reference is 0, and nothing in the exponents places that crossover.
-- 2026-11-01, before any stage ran (task 38, interval): the low end of a compared change also reads only the built
-  parts whose constants the structure fixes (`validate._step_changes`, `provenance.built_parts(structural=True)`),
-  tolerance unchanged. Derivation: a built share is an alignment. W₀Δx = W₀Δx_built + W₀Δx_rest; the exponents fix the
-  built part's share, not its constant c, and at finite n the sum's log-slope is the average of the coherent and the
-  CLT terms' slopes weighted by their shares of the sum, from the CLT one (c n^(coherent − CLT) ≪ 1) to the coherent
-  one. Where a source's gradient reaches the loss only through W, its whole update is built and W₀ meets it in a Gram
-  form W₀JJᵀW₀ᵀg, coherent at a constant the network fixes: kept (a sole readout; a frozen head beside a second one
-  measures −0.19 ± 0.02, alone −0.10 ± 0.01 at widths 64–1024, both conforming; `tests/test_conformance.py`
-  checks the two references). A source with other gradient paths (c a ratio of gradient parts) and an
-  opposite-orientation forward part (W₀JW₀ᵀz, a Gram form only for a positive J) are dropped. Damping's open low end
-  is gone: it fired only on an "upper_bound" status nothing set (0 open-below checks on either model); a deficit of
-  undetermined order is read at its smallest so far. Offline on #49's data no check changes (DeepSeek 2703 checks, 14
-  misses at 3 seeds; Llama 204, 0): wkv's low end stays n⁰ because its own update ΔW x₁ is n⁰ in both readings (its
-  measured RMS 0.0148, 0.0128, 0.0107 at widths 128–512, slope −0.23, against W₀Δx's 0.040, 0.026, 0.019), a Θ(1) term
-  with a 3× smaller constant than W₀Δx's there. That ratio is one of base constants across groups, which the gate's
-  equal-constant reference does not carry: the miss stays open.
+- 2026-10-31, before any stage ran (task 38): gate 1a.1's `module_conformance` reads each quantity at the step it is
+  measured at (`validate._reading`): a gradient taken before the first update against the engine's init reading (its
+  sums' terms are still independent: CLT), later ones against the training reading, whose coherence needs an update to
+  have happened. Tolerance and pass rule unchanged. #49's 153 step-0 misses pass under it (findings 2026-10-30).
+- 2026-10-31, before any stage ran: a stack quantity, measured as the RMS over the stack's blocks, is compared with the
+  engine's RMS over the same blocks, (f² + (L − 1) t²) / L, instead of its typical block t: f is the first block's
+  prediction (no earlier block's write upstream, `solve.first_block_change`; zero where onset nulls it by copy
+  symmetry, `onset.first_block_null`), constants taken equal. The reference is then the measurement's own average.
+  Tolerance and pass rule unchanged (findings 2026-10-31, "A stack's first block").
+- 2026-10-31, before any stage ran: 49 seeds (was the coord check's 3). Derivation: a parameter check's per-seed value
+  is a gradient mean square, a weighted χ² whose relative variance is at most a scalar's (χ²₁: DeepSeek's mHC gates); at
+  the 3 geometric sizes the slope error is then an F(k, k) law (`coord.miss`), so a null χ²₁ check misses 0.4 with
+  probability ≤ 1.8e-4 from k = 49 (0.39 at k = 3). Each arch's run bounds a null miss among the parameter checks it
+  measured by Boole and fails above 0.05 (`coord.conformance_failures`); no estimated variance enters. A parameter's
+  stacked blocks count as one sample per seed. Tolerance unchanged; measurements in findings 2026-11-01 (task 38).
+- 2026-10-31, before any stage ran (task 38's mHC item): a gradient the engine reports as an upper bound over a smaller
+  attained reading (`solve.attained_grads`: a copy-symmetric part cancelled up to stated, contracting Sinkhorn
+  marginal defects) is compared as the interval [attained, bound] (`validate.Check.bound`). From 2026-11-01 the call
+  runs in float64 (`coord.py`): the engine's claims are exact-arithmetic ones, and a cancelled part sits at float32's
+  rounding floor (DeepSeek's MoE res rows). Tolerance unchanged (findings 2026-10-31, "mHC res path").
+- 2026-11-01, before any stage ran (task 38 item 7): the first optimizer step's change is compared with the interval
+  [eps-damped, sign-like] of the engine's step-1 readings (`validate._step_changes`, `Check.bound`). Derivation: Adam's
+  first step is −lr g / (|g| + ε) and ε tracks the training-scale gradient, so an entry whose init gradient has a
+  smaller exponent (G₀ < E) moves lr · min(1, c n^(G₀ − E)), c = |g| / ε at the base size: a base constant, not an
+  exponent. An RMS of such terms has a slope between the all-damped reading (`damping`) and the sign-like one. Step 1's
+  built shares are read at its init gradients. Tolerance and pass rule unchanged; findings 2026-11-01 (task 38).
+- 2026-11-01, before any stage ran (task 38): the init reading averages a parameter use over its own positions: at init
+  a use's K terms are independent, so under the mean loss its step is one term's over √K, with K relative to the graph's
+  positions (`solve.position_counts`, `Primitive.positions`; a pool shrinks it), where it was always the graph's.
+  Tolerance unchanged (findings 2026-11-01, "The init reading averages a use over its own positions").
+- 2026-11-01, before any stage ran (task 38, interval): a compared change's low end reads only the built parts whose
+  constant the structure fixes (`provenance.built_parts(structural=True)`): a built share is an alignment, and at finite
+  n W₀Δx_built + W₀Δx_rest has a slope between the CLT and the coherent terms', so the exponents fix only the limit.
+  Kept: a source whose gradient reaches the loss only through W (a Gram form W₀JJᵀW₀ᵀg, constant fixed by the network).
+  Dropped: a source with other gradient paths (its constant a ratio of gradient parts) and the opposite-orientation
+  forward part (W₀JW₀ᵀz, a Gram form only for a positive J). Nothing is compared open below any more (damping's
+  never-set "upper_bound" status; a gradient with no attained term is a point at the bound); an undetermined deficit
+  reads at its smallest so far. Tolerance and pass rule unchanged; findings 2026-11-01 (task 38).

@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — Gate 1a.1's references: what each correction measured (task 38)
+
+The measurements behind PROTOCOL 1a.1's change-log entries of 2026-10-31 and 2026-11-01 (derivations there).
+- **49 seeds.** A χ²₁ null check misses 0.4 with probability 0.39 at 3 seeds (#49: 30-50 %; `Check.se` from 3 seeds
+  understates it, median 0.32 against 0.49) and ≤ 1.8e-4 at 49. Boole over #49's 273 parameter checks (DeepSeek 83,
+  Llama 12 per axis): 0.045; the RMS checks add < 1e-20 at their 95 %-upper 16-seed se. Shipped path (DeepSeek 16
+  seeds, Llama 12): the scalar-like checks are lighter than χ²₁ (relative variance 1.3-1.5 against 1.8); at 49 seeds
+  the 25 largest null tails sum to 0.0026 by the F law at each check's measured ν and by seed bootstrap; the measured ν
+  would need 29 seeds (point) or 48 (95 % lower bounds). A planted deviation of 1 is caught with probability > 0.9999
+  (`tests/test_release_coord_seeds.py`). Cost ≈ 16× the 3-seed run (DeepSeek ≈ 1.6 h on the 4-core reference CPU).
+- **Eps-damped interval.** DeepSeek's mHC gates (α = 0.01) sit at the damped end (median |g| / ε ≈ 1e-3); `mix`'s
+  weights and the hyper_residual case's read gates at BASE_EPS at the sign-like end. Step 1's router and gate-projection
+  built shares are n^-1/2, measured CLT. Offline on #49's data (3 seeds) DeepSeek's width-delta misses go from 35 to 1;
+  every primitive case and Llama still conform.
+- **Structural low end.** A frozen head beside a second readout measures -0.19 ± 0.02, alone -0.10 ± 0.01 (widths
+  64-1024), both conforming (`tests/test_conformance.py`). Neither model had an open-below check. Offline on #49's data
+  no check changes (DeepSeek 2703 checks, 14 misses at 3 seeds; Llama 204, 0).
+- **wkv (`dec.0.attn.body.wkv.weight`, width delta), open.** Measured -0.44, engine 0 at both ends. Its output change
+  is its own term ΔW x₁ plus W₀Δx: own RMS 0.0148, 0.0128, 0.0107 at widths 128-512 (slope -0.23), W₀Δx 0.040,
+  0.026, 0.019 (-0.55). Both are n⁰ in the limit. Δx's part built through wkvᵀ has share 1 (every write into the stream
+  and the norm gain before wkv carry wkv's part of the stream gradient, n⁻¹ like the whole) but a small constant c: the
+  excess of W₀'s row space (32 of n dims) over a random direction's share of Δx is c² n / 32, measured 0.07 ± 0.05,
+  0.01 ± 0.04, 0.11 ± 0.04, 0.28 ± 0.09 at widths 128-1024 (c ≈ 0.085; χ² 2.4 on 3 dof, 9 for a flat excess). So W₀Δx's
+  coherent part overtakes its CLT part (-1/2) only near n ≈ 32 / c² ≈ 4400, and the own term's constant is 3× below
+  W₀Δx's at these widths. The reference takes every term's constant equal: c is a ratio of gradient parts (dropped at
+  the structural low end) and the 3× a ratio of constants across parameter groups, neither an exponent, so nothing in
+  it places the crossover.
+
+**49-seed float64 result:** TBD (lead fills in)
+
 ## 2026-11-01 — The init reading averages a use over its own positions
 
 Under the mean loss a parameter's step is the mean of its uses' terms; at init they are independent, so the step is

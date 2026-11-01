@@ -406,12 +406,11 @@ def built_parts(d, structural: bool = False) -> list[BuiltPart]:
     its dependence on W^T y through it vanishes in that limit too (another weight's product is a leaf of that weight's
     Gaussian family).
 
-    ``structural``: only the built parts whose O(1) constant the structure fixes. A source whose whole gradient comes
-    through the weight (`_only_through`) builds its whole update through W^T, and W0 meets it in a Gram form
-    W0 J J^T W0^T g (J: the Jacobian from V's output to x), coherent with a constant set by the network alone. A source
-    whose gradient also comes by other paths builds only its W-part's share of the update, whose constant is the ratio
-    of the gradient parts' (an alignment, which exponents do not carry), and the forward part W0 J W0^T z is a Gram form
-    only for a positive J, which exponents do not carry either: both are dropped."""
+    ``structural``: only the built parts whose O(1) constant the structure fixes. Kept: a source whose whole gradient
+    comes through the weight (`_only_through`), which W0 meets in a Gram form W0 J J^T W0^T g (J: V's output to x),
+    coherent at a constant the network fixes. Dropped: a source whose gradient also comes by other paths (its built
+    share's constant is a ratio of gradient parts) and the forward part W0 J W0^T z (a Gram form only for a positive J):
+    exponents carry neither."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors

@@ -612,6 +612,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;
+      - nor is `HyperResidual.copy_backward`'s radial stream-gradient reading (`RADIAL_STREAM_GRADIENT`, listed in
+        `tests/test_rulecheck.py`'s `NOT_MODELLED_BRANCHES`);
       - report where the width-constant eps term that moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD
         lr shift) sets an exponent: the crossover is symbolic until both competing coefficients are derived, and a
         report must arise only from an envelope actually selected during copy backpropagation;
@@ -705,18 +707,26 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect
-       eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
-       `docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
-       the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
+       eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23); that bound is proved (S5b, "Open, mHC"), with
+       a rho too close to 1 to give a rate.
     2. **Conformance on the user's module.** Done parts in `docs/done.md`; SDPA dropout's and `nn.MultiheadAttention`'s
-       internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
-       - the gate compares step-0 gradients with the training reading (153 misses pass under the init reading):
-         whether 1a.1 should check gradients at the init reading is the user's decision;
-       - mHC: the res logits' gradient is an interval [attained, bound] (`solve.attained_grads`, findings
-         2026-10-31); the gate must read it (`validate.Check.bound`) and measure in float64 (`module_conformance(dtype)`)
-         or DeepSeek's MoE res rows sit at the float32 floor; the row-sum half of `MARGINAL_CONTRACTION` is not
-         formalised; the read gates' finite-depth residue at 2 blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after;
-         findings 2026-10-31) stays in the depth fit;
+       internals stay unobservable. Gate 1a.1 (PROTOCOL change log to 2026-11-01) reads each quantity at its step
+       (`validate._reading`), a stack at its block average, deltas and the res logits' gradients as intervals
+       (`Check.bound`), in float64 at 49 seeds with a per-run family-wise bound (`coord.conformance_failures`); its
+       DeepSeek result: TBD. Open:
+       - wkv's width delta (`dec.0.attn.body.wkv.weight`, -0.44 against 0; findings 2026-11-01 "Gate 1a.1's
+         references"): its own term and W₀Δx are both n⁰, at a 3× constant ratio, and W₀Δx's built part has a small
+         constant (crossover near n ≈ 4400): ratios of constants across parameter groups, which the exponent-only
+         reference cannot carry;
+       - mHC: the row-sum half of `MARGINAL_CONTRACTION` is not formalised; the read gates' finite-depth residue at 2
+         blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after; findings 2026-10-31) stays in the depth fit;
+       - **engine:** in float32 / bf16 DeepSeek's res-logit gradients sit at the rounding floor (u·|cotangent|, constant
+         in n and L), above the engine's predicted scale, so the eps and lr it gives `W_res` / `S_res` assume a
+         cancellation real training lacks (findings 2026-10-31 "mHC res path"); the float64 gate does not test this;
+       - provenance reads a share per axis (`PER_AXIS_SHARES`) where the joint share map jumps (on V4: an LP tie on
+         the n = g ray), and pays for it: V4-Adam `derive_for` 1398 s against master's 479 s;
+       - the structural low end drops the opposite-orientation forward part (W₀JW₀ᵀz, a Gram form only for a positive
+         J), which no exponent decides;
        - routed changes (findings 2026-10-31): a flat (Muon) update has no coherent / fluctuation split, so `Route.delta`
          reads its members' changes aligned (scores frozen: -0.54 for 0). The part along g_p of its action on a training
          input needs E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩, a spectral integral (Stein on g_p, Daleckii–Krein) not yet derived.
@@ -730,9 +740,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          fluctuations' mean beyond the Stein term on a nonzero-mean input (silu) is not counted, as for a dense use;
        - the joint (multi-axis) rules of `moe_block(normalize=False)` are sampled-on-budget: W_down's lr changed on
          width × granularity rays with no CPU-sized check (conformance measures one named axis);
-       - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
-         (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
-       - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);
        - a quantity zero in exact arithmetic in every measured block is fitted at float roundoff: no dtype-aware floor.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,

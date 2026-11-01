@@ -427,11 +427,10 @@ def _graph_blocks(graph, axis: str, base: dict, base_depth: dict) -> dict:
 
 
 def _reading(graph, d: Derivation, step: int) -> Derivation:
-    """The engine's reading of optimizer step ``step``: its gradients (taken at theta_{step-1}) and the change it makes.
-    Before any update a gradient's sums over independent terms add like independent ones (`GradientScale.INIT`, CLT);
-    that training correlates them (`GradientScale.TRAINING`) needs an update to have happened, so it is read from step
-    2 on. The update's size is each rule's mu in either reading: the step is sign-like (its eps-damped end is
-    `_step_readings`'). The derivation's `assumptions.propagation` fixed point is kept."""
+    """The engine's reading of optimizer step ``step``: its gradients (at theta_{step-1}) and the change it makes.
+    Before any update a gradient's terms are independent (`GradientScale.INIT`, CLT); training correlates them
+    (`GradientScale.TRAINING`) from step 2 on. The change is each rule's sign-like mu in both (the eps-damped end is
+    `_step_readings`'); the derivation's propagation fixed point is kept."""
     scale = GradientScale.INIT if step == 1 else GradientScale.TRAINING
     if scale == d.assumptions.gradient_scale:
         return d
@@ -439,19 +438,12 @@ def _reading(graph, d: Derivation, step: int) -> Derivation:
 
 
 def _step_readings(graph, d: Derivation, optimizer, before: int, through: int) -> tuple[list[Derivation], Damping]:
-    """The engine's readings of optimizer steps ``before`` + 1 .. ``through`` at the two ends of the readings whose
-    O(1) constants the exponents do not carry (a measured change lies between them): the upper end's per step, and the
-    damping whose readings are the lower end's.
-
-    Upper: every update its sign-like mu (`_reading`), every built share derived (`provenance.derive_propagation`; step
-    1's at the init-scale gradients it is built from, later steps the derivation's). Lower: an update whose init-scale
-    gradient's exponent sits below its eps's eps-damped by their difference (`damping`; which end a size sits at is set
-    by the gradient's constant against eps's), and only the built parts whose constants the structure fixes
-    (`provenance.built_parts`' structural reading). A built share is an alignment: W0 dx = W0 dx_built + W0 dx_rest,
-    and with a built part whose constant c is a ratio of gradient parts, the sum's local log-slope is the average of the
-    coherent and the CLT terms' slopes weighted by their shares of the sum, from the CLT one (c n^(coherent - CLT) << 1)
-    to the coherent one; the exponents fix only the limit (wkv in PROTOCOL 1a.1, 2026-11-01). A source whose whole
-    gradient comes through W builds a Gram form W0 J J^T W0^T g, coherent at a constant the network fixes: kept."""
+    """The engine's readings of optimizer steps ``before`` + 1 .. ``through`` at the two ends a measured change lies
+    between (their O(1) constants are not in the exponents): the upper end's per step, and the lower end's `damping`.
+    Upper: every update sign-like (`_reading`), every built share derived (`provenance.derive_propagation`; step 1's at
+    its init-scale gradients). Lower: an update whose init-scale gradient sits below its eps eps-damped (`damping`),
+    with only the built parts whose constants the structure fixes (`provenance.built_parts`, ``structural``; PROTOCOL
+    1a.1, 2026-11-01)."""
     upper = []
     for step in range(before + 1, through + 1):
         reading = _reading(graph, d, step)
@@ -478,15 +470,13 @@ def _step_changes(readings: list[Derivation], damped: Damping, before: int, read
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, through: int, positions, seq,
             blocks) -> list[Check]:
-    """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
-    both torch executors). Forward, grad and param are measured at theta_``before`` and read at step ``before`` + 1;
-    delta is the change made by steps ``before`` + 1 .. ``through``, the largest of their readings' (`_reading`).
-    ``blocks``: ("tensor" | "param", name) -> its number of blocks at a ratio, for the quantities of a stream's
-    repeated block, measured as an RMS over its blocks and compared with the engine's RMS over them
-    (`_block_average`): the first block has no earlier block's write upstream and may read identical copies, the
-    others are typical. The stream tensor itself is compared with the typical prediction: the executors record it
-    differently (`GraphModel` once at the first block's input, a module at each block's end) and a history stack's
-    tensor is not what either records."""
+    """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (both torch
+    executors). Forward, grad and param are measured at theta_``before`` and read at step ``before`` + 1; delta is the
+    change of steps ``before`` + 1 .. ``through`` (`_step_changes`). ``blocks``: ("tensor" | "param", name) -> its
+    block count at a ratio, for a stack's repeated-block quantities, measured as an RMS over the blocks and compared
+    with the engine's RMS over them (`_block_average`: the first block predicted, the others typical). A stream tensor
+    is compared with the typical prediction: the executors record it differently (`GraphModel` at the first block's
+    input, a module at each block's end; a history stack's tensor in neither)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:

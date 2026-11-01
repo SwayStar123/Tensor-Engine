@@ -1,4 +1,9 @@
 # Done
+- **Task 38: gate 1a.1's references corrected at their roots (2026-11-01).** Each quantity read at its step (init
+  reading before the first update, averaged over a use's own positions), a stack at its block average, the first step's
+  change in [eps-damped, sign-like] with a structural low end, the res logits' gradients in [attained, bound] over mHC's
+  radial mixing gradient, a W^T-built change CLT for other weights; 49 seeds with a per-run family-wise bound, float64;
+  S5b proved in Lean (PROTOCOL change log). Result: TBD.
 - **Task 37: routed members' own changes add as √k (2026-10-31).** A routed matrix use's change splits by channel
   (coherent parts "shared"; the CLT action and, on a member-private input, the fluctuations "local"); `Route.delta` sums
   member-private values' local change as uncorrelated and, at the init reading, the weights' change as D^-1/2 coherent
