@@ -43,9 +43,19 @@ def _div(u, v):
     return u / v if v != 0 else 0.0                                           # Lean's x / 0 = 0
 
 
+def _recursion(sigma, a, lip, q, n):
+    """Rates.postConst / msConst at width n written out by hand from `Rates/Defs.lean` (an independent transcription of
+    the recursion, not the claim's evaluator): (post, ms) over the layers of q, with phi(0) = a."""
+    post = [0.0]
+    for ql in q[:-1]:
+        gain = (lip ** 2 + _div(2 * a * lip, math.sqrt(ql))) ** 2
+        post.append(8 * a ** 4 + 48 * lip ** 4 * ql ** 2 + (48 * lip ** 4 / n + gain) * sigma ** 4 * post[-1])
+    return post, [4 * ql ** 2 + (4 / n + 1) * sigma ** 4 * c for ql, c in zip(q, post)]
+
+
 def _constants(sigma, act, lip, q, n):
-    """Rates.postConst / msConst at width n: the claim's evaluator (the expressions its Lean states) at the layers of
-    q; testConst (Rates/Defs.lean) from them."""
+    """Rates.postConst / msConst at width n from the claim's evaluator (the expressions its Lean states), the
+    constants the proved bound states; testConst (Rates/Defs.lean) from them."""
     a = abs(float(_NUMPY_ACT[act](np.array(0.0))))
     rate = MLP_INIT_RATE.evaluate(sigma=sigma, lipschitz=lip, phi0=a, kernel=q, width=n)
     post, ms = [float(hi) for _, hi in rate.post], [float(hi) for _, hi in rate.ms]
@@ -82,6 +92,24 @@ def test_evaluator_hand_values():
     c = Fraction(97, 2)
     assert zero.post == [(0, 0), (c, c), (Fraction(1, 2) + 25 * c,) * 2]
     assert zero.ms == [(4, 4), (3 * c, 3 * c), (3 * (Fraction(1, 2) + 25 * c),) * 2]
+
+
+@pytest.mark.parametrize("sigma", (0.5, 1.5, 2.0))
+@pytest.mark.parametrize("lip, phi0", ((1.0, 0.0), (1.0, 0.5), (0.25, 1.0)))
+def test_evaluator_agrees_with_the_hand_recursion(sigma, lip, phi0):
+    """The claim's evaluator (the tree whose Lean rendering is proved) and the hand-written `_recursion` agree, both
+    constants at every layer, over widths and kernels, including q_l = 0 (x / 0 = 0) before and at the last layer. The
+    evaluator's interval encloses the hand value up to float rounding, and is itself tight."""
+    kernels = ([1.0], [0.3, 2.0, 0.7, 5.0], [1e-3, 1e3, 1e-3], [1.0, 0.0, 0.0], [0.0, 0.0], [2.0, 0.0, 1.5, 0.0],
+               [0.0, 0.9, 4.0])
+    for q in kernels:
+        for n in (1, 7, 64, 1000):
+            rate = MLP_INIT_RATE.evaluate(sigma=sigma, lipschitz=lip, phi0=phi0, kernel=q, width=n)
+            post, ms = _recursion(sigma, phi0, lip, q, n)
+            for (lo, hi), value in list(zip(rate.post, post)) + list(zip(rate.ms, ms)):
+                assert lo <= hi
+                assert float(lo) <= value * (1 + 1e-12) and value <= float(hi) * (1 + 1e-12), (q, n, lo, hi, value)
+                assert float(hi) - float(lo) <= 1e-12 * float(hi), (q, n, lo, hi)
 
 
 def test_evaluator_is_exact_beyond_float_range():

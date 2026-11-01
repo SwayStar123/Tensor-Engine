@@ -46,7 +46,9 @@ MAX_WIDTH_BITS = 1024                    # no width search beyond 2^MAX_WIDTH_BI
 @dataclass(frozen=True)
 class MinWidth:
     """P(RMS of ``tensor`` outside [scale / factor, scale * factor]) <= delta for every ``width`` >= `width` (the
-    number of coordinates of ``dim``, the tensor's width dims)."""
+    number of coordinates of ``dim``, the tensor's width dims). `width` is certified, not necessarily the least: the
+    search can miss the least by rounding, and every larger width is covered because the proved constant M(n) is
+    antitone."""
     tensor: str
     dim: str
     scale: float                        # the RMS the parameter's init predicts (`predicted_rms`); 0 if exactly zero
@@ -271,9 +273,9 @@ def _analyse(model, steps: list[Step], tensor, stated, predict) -> _Chain | Unde
 
 
 def _least(ok) -> int | None:
-    """The least n >= 1 with ok(n), for an ok that holds from some n on (squaring up, then bisection); None beyond
-    2^MAX_WIDTH_BITS. Assumes ok is monotone (once true, true for all larger n): the bound's constants decrease in n,
-    but outward rounding is not proved to preserve that."""
+    """The least n >= 1 with ok(n) as far as a search can tell (squaring up, then bisection); None beyond
+    2^MAX_WIDTH_BITS. Outward rounding may break monotonicity, so the search can miss the least width; the n it returns
+    satisfies ok, which certifies every n' >= n (M is antitone: M(n') <= M(n) <= M_hi(n) <= delta n t² <= delta n' t²)."""
     lo, hi = 0, 1
     while not ok(hi):
         lo, hi = hi, (hi * hi if hi > 1 else 2)

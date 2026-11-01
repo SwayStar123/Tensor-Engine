@@ -8,6 +8,7 @@ import functools
 import math
 from fractions import Fraction
 
+import mpmath
 import numpy as np
 import pytest
 import torch
@@ -152,10 +153,45 @@ def kernel(sigma, act, q0, depth):
     return q
 
 
+_MP_ACT = {"relu": lambda u: max(u, 0), "tanh": mpmath.tanh, "sigmoid": lambda u: 1 / (1 + mpmath.exp(-u)),
+           "silu": lambda u: u / (1 + mpmath.exp(-u)), "gelu": lambda u: u * mpmath.erfc(-u / mpmath.sqrt(2)) / 2}
+
+
+def kernel_reference(act, rms):
+    """E act(rms Z)^2, Z ~ N(0, 1), to ~30 digits: mpmath quadrature in u = rms Z on panels of width <= 4 over
+    [-12 rms, 12 rms] (the tail beyond is below 1e-30 of the value), split at 0 (relu's kink)."""
+    with mpmath.workdps(30):
+        r, f = mpmath.mpf(rms), _MP_ACT[act]
+        top = 12 * r
+        panels = max(1, int(mpmath.ceil(top / 4)))
+        edges = [top * i / panels for i in range(panels + 1)]
+
+        def density(u):
+            return f(u) ** 2 * mpmath.exp(-u * u / (2 * r * r))
+        return float((mpmath.quad(density, edges) + mpmath.quad(lambda u: density(-u), edges))
+                     / (r * mpmath.sqrt(2 * mpmath.pi)))
+
+
+@pytest.mark.parametrize("act", sorted(fn for fn, _ in ACT_LIPSCHITZ.constants if fn in _MP_ACT))
+def test_kernel_is_as_accurate_as_the_certificate_assumes(act):
+    """`min_width.MARGIN` (1e-9) is the relative widening of every q_l, and its justification is that `predicted_rms`'s q_l is
+    accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is within
+    1e-14 of an independent 30-digit quadrature."""
+    model = model_of(dense_mlp(1, act))
+    unit = model.predicted_rms(1, inputs={"x": 1.0})["W0"][0]              # linear: the pre-activation RMS is unit * sqrt(ms)
+    for rms in (1e-4, 1e-2, 0.3, 1.0, 3.0, 10.0, 50.0):
+        pre = model.predicted_rms(1, inputs={"x": (rms / unit) ** 2})
+        assert math.isclose(pre["W0"][0], rms, rel_tol=1e-14)
+        predicted = pre["h0"][0] ** 2
+        reference = kernel_reference(act, rms)
+        assert math.isclose(predicted, reference, rel_tol=1e-14), (act, rms, predicted / reference - 1)
+
+
 @pytest.mark.parametrize("act, rel", [("relu", 1e-12), ("tanh", 1e-6), ("sigmoid", 1e-6)])
 def test_scale_is_the_engine_prediction(act, rel):
     """The certified limit is `predicted_rms`, which is the claim's `Limits.kernel` recursion: for a one-hot input, and
-    for stated dense inputs (one mean square, and two positions of different mean squares)."""
+    for stated dense inputs (one mean square, and two positions of different mean squares). `rel` is the resolution of
+    the Gauss-Hermite reference here; the engine's own accuracy is `test_kernel_is_as_accurate_as_the_certificate_assumes`."""
     one_hot = model_of(mlp(depth=3, act=act, biases=False))
     result = min_width.min_widths(one_hot, 2.0, 0.25)
     rms = one_hot.predicted_rms(1)
