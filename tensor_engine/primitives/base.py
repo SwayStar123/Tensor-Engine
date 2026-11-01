@@ -659,8 +659,8 @@ def first_step_keys(op, sc, source) -> int:
     `step_constants.Stat`)."""
     keys = finite_keys(op, sc.ctx)
     if sc.extent(source) != keys:
-        raise ValueError(f"{op.output.name}: its key-side operand has {sc.extent(source)} positions but the op counts "
-                         f"{keys} keys")
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"its key-side operand has {sc.extent(source)} positions but the op counts {keys} keys")
     return keys
 
 

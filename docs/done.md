@@ -4,8 +4,9 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
-- **Attention first steps beyond masks (2026-10-31).** One exact two-class (Gaussian and constant keys), key-centred
-  score-row law for any values' covariance; zero key / value / query positions (add_zero_attn, zero bias_k / bias_v)
+- **Attention first steps beyond masks (2026-10-31).** One two-class (Gaussian and constant keys), key-centred score-row
+  law for any values' covariance, exact under its Monte Carlo tables (key-centring: for equicorrelated keys, without
+  constant keys); zero key / value / query positions (add_zero_attn, zero bias_k / bias_v)
   derive as constant keys, checked executed with a slot-as-Gaussian null; a random bias's init energy enters `Bias`.
 - **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
   (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals

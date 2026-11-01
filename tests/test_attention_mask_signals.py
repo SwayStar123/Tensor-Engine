@@ -1,16 +1,16 @@
 """First-step attention statistics for single-part fixed masks, against the executed backward signals.
 
-Rectangular causal (torch's top-left tril), unequal-length cross-attention, sliding windows, an appended zero key / value
-slot (add_zero_attn: a constant key of the score rows, `softmax.ScoreClasses`) and a longer sequence, on the
-square cases' scale and budgets (`step_constants_cases`: `SIGNAL_MODEL_ERROR` plus three jackknife standard errors on the
-covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean square; cells outside it pinned two-sided,
-`OPEN_RMS`). Every comparison runs on three
-disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every mask case, on the first block,
-is the prediction of the same graph with the mask's structure ignored (and, for covariances, the identity): it fails every
-comparison except where it has no power (measured: `IDENTITY_IS_NOT_A_NULL`, `RMS_NULL_POWERLESS`,
-`COHERENCE_NULL_POWERLESS`). A slot case's null reads the slot as an ordinary Gaussian key (no score classes) and runs on
-the RMS (`SLOT_NULL_POWERLESS`): one slot among 5 or 7 keys leaves every kernel (at most 0.55 of the budget), every step
-coherence and W_k's and W_v's RMS within budget, so those checks cannot tell it apart.
+Rectangular causal (torch's top-left tril), unequal-length cross-attention, sliding windows, an appended zero key /
+value slot (add_zero_attn: a constant key of the score rows, `softmax.ScoreClasses`) and a longer sequence, on the
+square cases' scale and budgets (`step_constants_cases`: `SIGNAL_MODEL_ERROR` plus three jackknife standard errors on
+the covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean square; cells outside it pinned
+two-sided, `OPEN_RMS`: regression pins pooled over the same blocks they are checked on, not accuracy claims). Every
+comparison runs on three disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every
+mask case, on the first block, is the prediction of the same graph with the mask's structure ignored (and, for
+covariances, the identity): it fails every comparison except where it has no power (measured: `IDENTITY_IS_NOT_A_NULL`,
+`RMS_NULL_POWERLESS`, `COHERENCE_NULL_POWERLESS`). A slot case's null reads the slot as an ordinary Gaussian key (no
+score classes) and runs on the RMS (`SLOT_NULL_POWERLESS`): one slot among 5 or 7 keys leaves every kernel (at most 0.55
+of the budget), every step coherence and W_k's and W_v's RMS within budget, so those checks cannot tell it apart.
 """
 from types import SimpleNamespace
 
@@ -80,10 +80,11 @@ def test_signal_kernels_match_the_executed_backward_signals(case, name, field, d
                              _executed_signal_kernels(name, data, case=case, seeds=seeds), _parts(name, data, case))
 
 
-def _check_rms(case, target, seeds):
+def _check_rms(case, target, seeds, keywords=None):
     """The cell's check on one block: a pinned ratio (`OPEN_RMS`) within three standard errors both ways, else
-    `RMS_MODEL_ERROR` plus three standard errors around one."""
-    ratio, error = (_slot_rms_ratio if target in ("k", "v") else _rms_ratio)(case, target, seeds)
+    `RMS_MODEL_ERROR` plus three standard errors around one (``keywords``: graph keywords overriding the case's)."""
+    ratio, error = (_slot_rms_ratio(case, target, seeds) if target in ("k", "v")
+                    else _rms_ratio(case, target, seeds, keywords=keywords))
     pin, budget = (OPEN_RMS[case, target], 0.0) if (case, target) in OPEN_RMS else (1.0, RMS_MODEL_ERROR)
     assert abs(ratio - pin) <= budget + 3 * error, (ratio, error)
 
@@ -217,8 +218,8 @@ RMS_NULL_POWERLESS = {("causal_6q_4k", "W_q"), ("window3_T8", "W_q")}
 @pytest.mark.slow
 @pytest.mark.parametrize("case,name", [(c, n) for c in MASK_CASES for n in NAMES if (c, n) not in RMS_NULL_POWERLESS])
 def test_an_rms_ignoring_the_masks_structure_fails_the_executed_comparison(case, name):
-    ratio, error = _rms_ratio(case, name, BLOCKS[0], keywords=MASK_CASES[case])
-    assert abs(ratio - 1) > RMS_MODEL_ERROR + 3 * error, (ratio, error)
+    with pytest.raises(AssertionError, match=r"^\((np\.float64\()?-?[0-9]"):     # the check's (ratio, error)
+        _check_rms(case, name, BLOCKS[0], keywords=MASK_CASES[case])
 
 
 # The slot read as a Gaussian key, engine over executed on the first block (|ratio - 1| over the budget in brackets):
@@ -233,8 +234,8 @@ SLOT_NULL_POWERLESS = {("zero_slot_T4", "k"), *((c, n) for c in SLOT_CASES for n
 def test_a_slot_read_as_a_gaussian_key_fails_the_executed_rms(case, target, monkeypatch):
     """The slot's gradient (``target`` "k" / "v") or a projection's, against the executed, with no score classes."""
     monkeypatch.setattr(contract, "_score_classes", lambda *args: None)
-    ratio, error = (_slot_rms_ratio if target in "kv" else _rms_ratio)(case, target, BLOCKS[0])
-    assert abs(ratio - 1) > RMS_MODEL_ERROR + 3 * error, (ratio, error)
+    with pytest.raises(AssertionError, match=r"^\((np\.float64\()?-?[0-9]"):     # the check's (ratio, error)
+        _check_rms(case, target, BLOCKS[0])
 
 
 # The step coherence is one number; ignoring the mask leaves it within the budget (each cell measured on the first block)

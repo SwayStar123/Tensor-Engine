@@ -159,7 +159,7 @@ class Attend(Primitive):
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
         # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
         # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
-        score_rms, constant = classified(xs[0].score_classes, score_rms, visible)
+        score_rms, constant = classified(op, xs[0].score_classes, score_rms, visible)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2

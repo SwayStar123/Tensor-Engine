@@ -3,23 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-31 — The score-row law is exact, key-centred, and covers zero positions
+## 2026-10-31 — The score-row law is exact under its tables, key-centred, and covers zero positions
 
 `softmax.RowLaw` evaluates every softmax-row expectation exactly under the stated row law (Gaussian keys and constant
-keys of score 0, a score RMS per row), given its fixed-seed 20000-draw moment tables, for any values' covariance V,
-replacing the beta Pi V Pi same-row term (Monte Carlo, one row at score RMS 3, skewed V, 5 keys: off-diagonal 0.7% off,
-the old form 28%). A part shared by every key position cancels in the softmax and in dS's zero row sums, so rows read at
-score RMS x sqrt(centred share), exact for equicorrelated keys (a random key bias). Other key covariances read at their
-centred mean (independent review's Monte Carlo of Gaussian scores with covariance K against `classified` +
-`build_score_rows`; E Sum p^2 / D_tt): equicorrelated 0.5 / 0.8 plus one constant key +0.6..+2.2% / 7-15% (reproduced:
-+0.0..+2.1% / 7-14% at 4 + 1 keys, score RMS 1-3), AR(0.7) +3% / 12%, two blocks at 0.9 +29% / 44%; two_layer's actual K
-within 0.3% (energy 0.8%), the old uncentred reading 15-30% off. The query side centres the keys but not the values'
-shared part: centring both reads two_layer's W_q at 0.40 of the executed, 2.5x low (the realised-correlation gap of
-2026-10-24). RMS ratios (W_q / W_k / W_v, 1800 passes) after centring: two_layer 1.11 / 0.92 / 1.07 -> 0.749 / 1.15 /
-1.00 (the old over-estimated score scale had hidden the 0.75-0.85 W_q deficit of the other cases), lookup 1.09 / 1.03 ->
-0.91 / 1.16 (W_q / W_k), the random-key-bias case 0.796 / 0.95 / 0.95; the two W_q values are outside the RMS budget and
-pinned. Covariance distances, two_layer W_q / W_k / W_v: 0.19 / 0.13 / 0.18 -> 0.155 / 0.11 / 0.12. Positions' unequal
-powers from an upstream attention are read at their mean.
+keys of score 0, a score RMS per row), given its fixed-seed 20000-draw moment tables (Monte Carlo, seed-dependent: E c^4
+24% off 2M draws at score RMS 3, 8 + 1 keys; `ScoreRows.source` 0.5-0.8%; score RMS rounded to 3 decimals), for any
+values' covariance V, replacing the beta Pi V Pi same-row term (Monte Carlo, one row at score RMS 3, skewed V, 5 keys:
+off-diagonal 0.7% off, the old form 28%). A part shared by every key position cancels in the softmax and in dS's zero
+row sums, so rows read at score RMS x sqrt(centred share), exact for equicorrelated keys (a random key bias) when the
+row sees no constant key. Against a constant key's score 0 the common part does not cancel (a random offset the
+two-class law has no class for): read at the centred share it was off by +0.6..+2.2% / 7-15% (E Sum p^2 / D_tt,
+equicorrelated 0.5 / 0.8 plus one constant key; reproduced +0.0..+2.1% / 7-14% at 4 + 1 keys, score RMS 1-3), so such
+rows now reject (`classified`). Other key covariances read at their centred mean (independent review's Monte Carlo of
+Gaussian scores with covariance K against `classified` + `build_score_rows`): AR(0.7) +3% / 12%, two blocks at 0.9 +29%
+/ 44%; two_layer's actual K within 0.3% (energy 0.8%), the old uncentred reading 15-30% off. The query side centres the
+keys but not the values' shared part: centring both reads two_layer's W_q at 0.40 of the executed, 2.5x low (the
+realised-correlation gap of 2026-10-24). RMS ratios (W_q / W_k / W_v, 1800 passes) after centring: two_layer 1.11 / 0.92
+/ 1.07 -> 0.749 / 1.15 / 1.00 (the old over-estimated score scale had hidden the 0.75-0.85 W_q deficit of the other
+cases), lookup 1.09 / 1.03 -> 0.91 / 1.16 (W_q / W_k), the random-key-bias case 0.796 / 0.95 / 0.95; the two W_q values
+are outside the RMS budget and pinned. Covariance distances, two_layer W_q / W_k / W_v: 0.19 / 0.13 / 0.18 -> 0.155 /
+0.11 / 0.12. Positions' unequal powers from an upstream attention are read at their mean.
 
 Zero key / value / query positions (add_zero_attn, zero-initialised bias_k / bias_v, zero tokens) are constant keys and
 zero rows (`softmax.ScoreClasses`): the first-step constants derive. Executed (`zero_slot_T4` 4 + 1 keys,

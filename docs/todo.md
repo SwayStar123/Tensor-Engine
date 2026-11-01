@@ -388,9 +388,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
       5. first-step rules: single-part fixed masks read the visible-key matrix (top-left aligned), zero key / value / query
-         positions the exact two-class, key-centred row law (`softmax.ScoreClasses`; findings 2026-10-29, 2026-10-31).
+         positions the two-class, key-centred row law (`softmax.ScoreClasses`; findings 2026-10-29, 2026-10-31).
          Still rejecting, each needing its own law: joint masks; nonzero constant tokens shared across sequences (a random
-         bias_k: position concat); heterogeneous nonzero key variances; a causal mask with an always-visible appended
+         bias_k: position concat); heterogeneous nonzero key variances (softmax rows only); rows seeing zero keys and
+         correlated keys (their common score part is a random offset against the zero keys; drawing that offset in the
+         moment tables would be exact for equicorrelated keys); a causal mask with an always-visible appended
          slot (the frontend refuses rectangular mask semantics with appended positions); rows with no visible key
          ("blocks"); top-k (its selector-covariance law); sinks (their rows are the constant-slot law; `sink_softmax`
          excludes first steps for the joint per-key attention-mass moments of every shared-value and values-gradient

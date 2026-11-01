@@ -1148,7 +1148,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     _, value_grad = of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), source], None, sc).backward(
         Stat(1.0, positions=3, loss_kernel=kernel))
     assert value_grad.positions == keys and value_grad.uses.within.shape == (keys, keys)
-    with pytest.raises(ValueError, match=rf"key-side operand has 3 positions but the op counts {keys} keys"):
+    with pytest.raises(NotImplementedError, match=rf"key-side operand has 3 positions but the op counts {keys} keys"):
         of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), Stat(1.0, positions=3)], None, sc)
     if option in ("bias", "both"):
         token_biases = [op for op in traced.graph.ops
