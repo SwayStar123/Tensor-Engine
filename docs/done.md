@@ -1,4 +1,13 @@
 # Done
+- **Task 43: engine soundness (2026-11-01; findings too).** "derive() returns the maximal-update parametrization" is
+  false pointwise; stated lexicographically over the executed network (`Soundness/Statement`), adversarially reviewed
+  (three false drafts fixed: odd φ, `derivNull`, no raw probes). Proved at every depth (`stage1_all : Stage1`): the
+  bias-free MLP, strictly increasing C¹ φ, odd or one-signed, one step of normalised SGD or Adam: x* is
+  executed-maximal and the lexicographic maximum. Also: exact init facts, `hyp_arctan`, `hyp_softplus`, and
+  `shipped_xstar` (the shipped lr and ε at x*: every probe O_P(1), every action Θ_P(1); the lexicographic claim does
+  not transfer to shipped coordinates). Tied to
+  `derive_for` (`test_claims_soundness.py`), which states `Coherence k` per readout (`readout coherence`): at every
+  constant when the path keeps each term's sign, else generic constants with the reason (`test_readout_coherence.py`).
 - **Task 45: the joint width–depth ray (2026-10-31; findings too).** New area `DepthRay`: the engine's SGD depth
   exponents; α = 1 T-step SGD (ρ form, decay) and AdamW upper bounds on executed stacks, uniform in n and L (exponents
   only), with the depth-averaged operator-norm event; step-1 lower bounds given alignment; α = 1 init limit; α = ½

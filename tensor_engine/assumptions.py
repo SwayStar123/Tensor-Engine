@@ -172,6 +172,39 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+READOUT_COHERENCE = "readout coherence"
+READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
+
+
+def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...]:
+    """The coherence condition of the readouts read with the coherent gain (`provenance.coherent_readouts`: parameter ->
+    why a term's sign can flip): at every base constant for those with no reason, generically for the others."""
+    def condition(names):
+        return (f"The derivation reads the init weight W of {', '.join(names)} acting on its input's change dx with "
+                "the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, "
+                "only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean "
+                "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1).")
+    covered = [name for name, reasons in readouts.items() if not reasons]
+    generic = {name: reasons for name, reasons in readouts.items() if reasons}
+    out = []
+    if covered:
+        out.append(Stated(READOUT_COHERENCE, condition(covered) + " For the first step on one sample at one position "
+                          "(which the exponents do not record), one use per matrix, every op and update on dx's path "
+                          "keeps each term's sign (`Primitive.coherence_sign`, `Transform.keeps_sign`), so it is "
+                          "assumed at every base constant. Proved at every depth for the bias-free MLP with a scalar "
+                          "readout under `Soundness.Hyp` (claims.SOUNDNESS_STAGE1). Checked numerically at the derived "
+                          "exponents over a small grid of init and step constants, k = 2 and 3, SGD and Adam, two "
+                          "seeds, for relu, bounded_decay, hardsigmoid, relu6, sqrt_softplus, softplus, sigmoid and "
+                          "tanh with biases (tests/test_readout_coherence.py); every other case rests on the sign "
+                          "argument alone, unchecked. A batch, a reused matrix or later steps are not covered."))
+    if generic:
+        out.append(Stated(READOUT_COHERENCE_GENERIC, condition(generic) + " No sign argument covers every base "
+                          "constant, so it is assumed for generic base constants only; where it vanishes a larger init "
+                          "of W is stable (docs/findings_log.md 2026-10-31). Per readout:\n"
+                          + "\n".join(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
+    return tuple(out)
+
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "

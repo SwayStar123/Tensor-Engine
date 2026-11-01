@@ -20,6 +20,8 @@ from tests.step_constants_cases import (
     test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement,
     test_one_use_direction_is_what_the_executed_step_does,
     test_one_use_mis_declarations_fail_the_check,
+    test_keeps_sign_is_what_the_executed_step_does,
+    test_keeps_sign_mis_declarations_fail_the_check,
     test_a_post_moment_first_step_on_one_use_is_its_closed_form,
     test_a_population_mean_reads_the_draw,
     test_drawn_steps_refuse_what_they_cannot_read,

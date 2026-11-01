@@ -5,8 +5,8 @@ import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE,
-                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, SIMPLE_GIA_CHECK, STATED_DESIDERATA,
-                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT)
+                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, READOUT_COHERENCE, SIMPLE_GIA_CHECK,
+                                       STATED_DESIDERATA, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Momentum, Orthogonal, Rotated)
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
@@ -95,6 +95,17 @@ def test_rank_one_orthogonal_keeps_muons_lr():
     full, rank_one = (parameterize(derive_for(graph, o), o) for o in (MUON, one))
     for w in MATRICES:
         assert full[w].lr == rank_one[w].lr, (w, full[w].lr, rank_one[w].lr)
+
+
+def test_keeps_sign_settings_that_would_flip_a_sign_are_refused():
+    """`Transform.keeps_sign` rests on positive factors: UnitRMS's gamma and AdEMAMix's alpha (its first numerator is
+    (1 + alpha (1 - beta3)) g) cannot be negative (the executed declarations: `tests/step_constants_cases.py`)."""
+    from tensor_engine.filter_transforms import AdEMAMix
+    from tensor_engine.update_norms import UnitRMS
+    for bad in (lambda: UnitRMS(gamma=0.0), lambda: UnitRMS(gamma=-0.2), lambda: AdEMAMix(alpha=-1.0)):
+        with pytest.raises(ValueError):
+            bad()
+    assert AdEMAMix(alpha=0.0).keeps_sign and UnitRMS(gamma=0.2).keeps_sign
 
 
 # Qiu et al. 2025, Table 1 (width, unblocked): eta and eps per layer as functions of (d_in, d_out).
@@ -402,8 +413,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
-        return tuple(s for s in d.stated
-                     if s not in primitive | capture and not s.name.startswith(BROADCAST_MEAN_PREFIX))
+        return tuple(s for s in d.stated if s not in primitive | capture
+                     and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
     assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                 ATTAINED_STEP_MAGNITUDE)

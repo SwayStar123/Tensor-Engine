@@ -71,6 +71,8 @@ class UnitRMS(Wrapper):
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
             raise ValueError(f"UnitRMS by={self.by!r}: 'shape' or 'actual'")
+        if self.gamma <= 0:
+            raise ValueError(f"UnitRMS gamma={self.gamma}: a positive target RMS")
         super().__post_init__()
 
     @property
@@ -526,6 +528,10 @@ class PostSecondMoment(Wrapper):
     @property
     def keeps_row_space(self):
         return self.inner.keeps_row_space and self.block is SecondMoment.ROWS    # D Q: a left diagonal map
+
+    @property
+    def keeps_sign(self):
+        return self.inner.keeps_sign        # Q over a positive sqrt(V) + eps
 
     @property
     def one_use_direction(self):

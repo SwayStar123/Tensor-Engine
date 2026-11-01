@@ -1441,6 +1441,36 @@ Primitive values remain numerical checks (`tests/test_tp_primitives.py`, `test_t
 - the attention-probability dropout rule composes `DROPOUT_NOISE`, the attend's sum over keys and `SPREAD_ATTENTION`; its exact finite-size identity (variance rho^2 sum_k p_k^2 |v_k|^2) is a one-line claim for `claims/elementwise.py`;
 - `Gain.run` aligned by dim (`primitives/gain.aligned`): `Ops.gainMul` states x_i * w_i elementwise, which the aligned layout realises; `primcheck` could include a leading-dim gain case.
 
+## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
+The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
+exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors
+(μP's readout output f₀ ~ n^-1/2, attention scores), and stable maximal points off the gauge orbit exist (σ_in < 0 under
+Adam; numerically, any readout init ≤ n^-1 gives the same limit after step 1). What holds is lexicographic
+(`Statement.lean`, `EndGoal`): x* is executed-maximal and the lexicographic maximum, in the engine's order
+(`solve._objective_order`), of the executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian init,
+plus the stated desiderata).
+- Proved, every depth (`stage1_all : Stage1`, `soundness_stage1`): bias-free MLP, one input, one step of normalised
+  SGD (μ is the update size) or Adam's first step with ε = ε₀ rms(g); `Hyp`: strictly increasing C¹ φ, odd or
+  one-signed, φ and φ' Lipschitz, φ' zero set null; ℓ C¹, ℓ'(0) ≠ 0, ℓ' zero set null; satisfiable (`hyp_arctan`,
+  `hyp_softplus`, `soundness_hyp_witness`).
+  `order`, `xstar`, `gradExp` are tied to `derive_for` and `_objective_order` by `tests/test_claims_soundness.py`.
+- Init facts, exact for every k (`deepInit_all`, `backpropInit_all`, `backpropDeloc_all`, `nonDeg_all`;
+  `soundness_init_facts`); `Stage1At k` follows from `Coherence k`, `OutChange k`, `ChangeLower k` (`stage1At_of_step`).
+- Shipped lr (`shipped_xstar`, `soundness_shipped_xstar`): under the engine's lr and ε, at x* every probe is O_P(1)
+  and every local action Θ_P(1), every depth. The lexicographic claim does not transfer: at k = 1, tanh,
+  σ_in = 0, input lr exponent λ_in = 2 > 1, σ_out = -2 all probes are O(1) and the net is not lazy (numerical,
+  not in Lean).
+- Route: Gaussian conditioning (rank one for the transposed use, iterated rank two for a hidden matrix's three uses:
+  `GaussLayer*`, `LawK`), row LLNs with random parameters and a random step function (`RowsLln`, `Rates*`, `LlnK*`), and
+  the layer sign induction ρ_m = E[a a']/E[a²] > 0 by pairing (`SignsK*`, `PairSign`).
+- Statement review: three drafts were false and fixed before proving: non-odd monotone φ (the readout's coherent term
+  vanishes at one constant, findings 2026-10-31; non-odd monotone φ holds for generic constants only), a fat Cantor zero
+  set of φ' (`derivNull`), probes on raw weight entries (removed).
+- Open (todo P0.4): more than one step, batches, the shipped lr in the lexicographic part; relu, gelu / silu
+  (numerically true at k ≤ 2, findings 2026-11-01); residual depth α, other
+  optimizers, other graph classes (`EndGoal` is a schema); the `LocPolyF` adapter (`RatesJoint.lean`; needs `LocPoly`
+  for `Fin r` parameters).
+
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
 19. (T9, updates finding 7) The default 'spectral' reading was the share-0 case of a derived quantity: a readout is the loss's only consumer of its input, so the whole change of its input is built through its own transpose; tied heads, shared QK and GQA's K / V derive the same share 0 (they are the largest consumers of what they read). `delta_propagation` is gone

@@ -144,6 +144,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Õ(n^-1/2); (iv) the remaining copies of the in-probability induction (`General/RowCvp`, `General/X/MRowCvp`,
      `Transpose`, `NonSmooth`, `cvp_norm_parG(M)`, `Stab.gvars_msApprox`) are not yet `ProbRate` instances, and
      `Exec.netLawD_run_bad` repeats `NetLaw/Transport.netLaw_tendsto_unused`'s read-off;
+   - **Engine soundness (task 43, `Soundness/`; `docs/formalization.md`).** Proved at every depth (`stage1_all`) for
+     strictly increasing C¹ φ, odd or one-signed, one step, plus the shipped-lr facts at x* (`shipped_xstar`). Open:
+     (i) more than one step, batches, the shipped lr in the lexicographic part (it does not transfer, findings
+     2026-11-01), the shipped step's desiderata at x* (needs the gradient-RMS ratio to converge in probability);
+     (ii) activations: relu (kink: needs a no-atom route), gelu / silu (non-monotone: new integral sign proofs);
+     monotone φ taking both signs without being odd is false at one constant; (iii) residual depth α, other
+     optimizers, other graph classes (`EndGoal` is a schema); (iv) the `LocPolyF` adapter (`RatesJoint.lean`):
+     restate `LocPoly` for `Fin r` parameters so it can go.
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0; ε_norm = 0 needs |act| ≥ m > 0 on a
      half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, loss with Lipschitz ℓ', row averages;

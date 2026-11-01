@@ -242,6 +242,7 @@ RESEARCH_AREA_REASONS = {
     "NetLaw": "initial-weight-law transport research, not a shipped rule",
     "NormAdam": "optimizer limit research, not a shipped rule",
     "LoraOnset": "fixed-rank onset research, not a shipped rule",
+    "Soundness": "engine-soundness theorem for depth-k MLPs, not a shipped rule",
     "AttentionAdam": "optimizer limit research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",

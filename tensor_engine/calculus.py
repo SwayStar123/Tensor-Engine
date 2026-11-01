@@ -5,7 +5,9 @@ O(1) examples produces; Qiu et al. 2025, "Hyperparameter transfer enables consis
 matrix-preconditioned optimizers"), each primitive says
   * ``entry``: the entry scale of Q(G) (one unit of lr), from which lr = (stored update size) - entry;
   * ``eps``: the scale of the quantity its damping is added to (damping must track it);
-  * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses.
+  * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses;
+  * ``keeps_sign``: whether the first step on one sample's rank-one gradient has the sign of -G entry by entry (the
+    readout-coherence sign argument, `provenance.coherent_readouts`).
 Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenvalue lambda = ||G||_F^2.
 Momentum and EMAs change no exponents.
 
@@ -317,6 +319,12 @@ class Transform:
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
 
+    @property
+    def keeps_sign(self) -> bool:
+        """Its first step on one sample's (rank-one) gradient has, entry by entry, the sign of -G (zero where G is):
+        a positive multiple of G or Sign(G) has; a positive diagonal or block rescaling of one also has (overrides)."""
+        return self.one_use_direction is not None
+
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) and none of its
         own assumptions entails it; not ``capture_kept``, its capture is the uncertified one (`uncertified_capture`)."""
@@ -476,8 +484,8 @@ class Wrapper(Transform):
     # its executed step is the inner's map on the inner's own input (the gradient, or Corrected's linear filter of it)
     # times a positive scalar that is fixed wherever the inner's rows are (a shape constant, the inner step's own RMS,
     # RMS(W) under `RELATIVE_WEIGHT_SCALE`): the inner's rows in the row space of that input, which is this step's
-    # filtered gradient, its unit rows and its one-use direction carry over (`keeps_row_space`, `unit_rows`,
-    # `one_use_direction`)
+    # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
+    # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
 
     executable = _inner("executable")
@@ -526,6 +534,10 @@ class Wrapper(Transform):
     @property
     def one_use_direction(self):
         return self.inner.one_use_direction if self.scalar_multiple else None
+
+    @property
+    def keeps_sign(self):
+        return self.scalar_multiple and self.inner.keeps_sign
 
     def needs_attained_step(self, capture_kept=True):
         """The inner's need, discharged only by its own assumptions (an inner's entailing assumption is about the
@@ -772,6 +784,7 @@ class Elementwise(Transform):
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
+    keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     def __post_init__(self):
         memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
@@ -1265,6 +1278,7 @@ class Kronecker(Transform):
     spectral = True
     second_moment_normalised = True
     damping_homogeneity = (0, 2)
+    keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
     def __post_init__(self):
         try:
@@ -1636,6 +1650,10 @@ class Grafted(Transform):
     @property
     def structure(self):
         return self.direction.structure
+
+    @property
+    def keeps_sign(self):
+        return self.direction.keeps_sign      # times the norm's positive scale
 
     @property
     def cap(self):

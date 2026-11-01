@@ -53,8 +53,9 @@ class AdEMAMix(Wrapper):
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):
             raise ValueError(f"AdEMAMix over {self.inner.name}: the slow EMA is added to an Adam-family numerator")
-        if self.memory < 1 or self.warmup < 0:
-            raise ValueError(f"AdEMAMix memory {self.memory} (>= 1: the slow EMA) and warmup {self.warmup} (>= 0)")
+        if self.memory < 1 or self.warmup < 0 or self.alpha < 0:
+            raise ValueError(f"AdEMAMix memory {self.memory} (>= 1: the slow EMA), warmup {self.warmup} (>= 0) and "
+                             f"alpha {self.alpha} (>= 0: the slow EMA adds to the numerator)")
         super().__post_init__()
 
     @property
@@ -95,6 +96,10 @@ class AdEMAMix(Wrapper):
     @property
     def one_use_direction(self):
         return self.inner.one_use_direction      # its first step is the inner's times 1 + alpha_1 (1 - beta3_1)
+
+    @property
+    def keeps_sign(self):
+        return self.inner.keeps_sign             # (1 + alpha_1 (1 - beta3_1)) g over the inner's positive divisor
 
     def first_step(self, law, betas):
         """The bias-corrected fast numerator is g at t = 1 and the uncorrected slow one (1 - beta3_1) g: the inner's
