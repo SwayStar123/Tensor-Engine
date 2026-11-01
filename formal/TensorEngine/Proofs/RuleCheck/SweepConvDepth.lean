@@ -163,7 +163,9 @@ theorem streamClaims_of_blocks (hr : ∀ a, 0 ≤ r a) {qx qy : ChangeQ} {d ce b
     the embedding norm's change outside prop; the head output's change, read in prop_grown, is the stream's at some
     block; the embedding norm's change
     is bounded below by a constant (`hhead_low`). The two depth-sum checks (depth · depth^-1 ≤ 1 for both) are decided
-    by computation. Every other hypothesis is `ngpt_sphere_bounds`'s. -/
+    by computation. Every other hypothesis is `ngpt_sphere_bounds`'s. It assumes the head's prop change zero
+    (`hhead_zero`, with its shared and local ones) and leaves the input's prop change out of the stream's start
+    (`ha0`): it does not cover the engine's nGPT prop value (depth^-1/2). -/
 theorem ngpt_sphere_bounds_blocks (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
