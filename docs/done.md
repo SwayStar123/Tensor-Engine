@@ -4,6 +4,10 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **Attention first steps beyond masks (2026-10-31).** One two-class (Gaussian and constant keys), key-centred score-row
+  law for any values' covariance, exact under its Monte Carlo tables (key-centring: for equicorrelated keys, without
+  constant keys); zero key / value / query positions (add_zero_attn, zero bias_k / bias_v)
+  derive as constant keys, checked executed with a slot-as-Gaussian null; a random bias's init energy enters `Bias`.
 - **Pathwise precision effects (2026-10-30, cloud task 17).** Exact arithmetic is stated where results rest on it:
   `EXACT_CANCELLATION` (invariance zeros under updates not linear in the gradient) and `EXACT_COPIES` (computed copies);
   the zero-init deadlock is exact in floats unless eps vanishes. `seeded`: bilinear pairs read from the graph, escape
@@ -39,6 +43,9 @@
   correction (heuristic closed form, TP agrees); the L^-1/2 score read is a forced corner; attention transport measured
   flat in L. Desiderata solves hold bound variables at their terms and name a canonical minimal conflict. Notes:
   `docs/research/normalized_stream.md`; leftovers: todo item 1.
+- **Mask-aware attention first-step statistics (2026-10-29).** Softmax / attend / contract first-step rules read the
+  visible-key matrix of a single-part fixed mask (rectangular causal, unequal-length, sliding window) on each operand's
+  own position extent, checked on the executed path (3 seed blocks, nulls); `require_square_first_step` is gone.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.

@@ -373,9 +373,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules: restricted visibility and sink attention need the joint per-key attention-mass moments
-         `E[(sum_q p_qk)(sum_q' p_q'l)]` for every shared-value and values-gradient term (top-k additionally needs its
-         selector-covariance law; sink needs its parameter-gradient law). Feature concat needs size-weighted forward
+      5. first-step rules: single-part fixed masks read the visible-key matrix (top-left aligned), zero key / value / query
+         positions the two-class, key-centred row law (`softmax.ScoreClasses`; findings 2026-10-29, 2026-10-31).
+         Still rejecting, each needing its own law: joint masks; nonzero constant tokens shared across sequences (a random
+         bias_k: position concat); heterogeneous nonzero key variances (softmax rows only); rows seeing zero keys and
+         correlated keys (their common score part is a random offset against the zero keys; drawing that offset in the
+         moment tables would be exact for equicorrelated keys); a causal mask with an always-visible appended
+         slot (the frontend refuses rectangular mask semantics with appended positions); rows with no visible key
+         ("blocks"); top-k (its selector-covariance law); sinks (their rows are the constant-slot law; `sink_softmax`
+         excludes first steps for the joint per-key attention-mass moments of every shared-value and values-gradient
+         term and the sink logit's own gradient law); queries off the loss length (`Attend.predict` takes the query
+         count from it); soft-capped scores at unequal extents (no record of which queries see each key). A score tensor
+         read by several softmaxes merges their gradients without row moments: dense operands take the stated
+         independent rows (not the sum of the readers' `ScoreRows`), zero / unequal positions reject. Open inside
+         the law: T = 4's key slot gradient is 0.776 of the executed (pinned); the values'
+         shared part on the query side is not centred (centring both reads two_layer's W_q at 0.40: the realised
+         position-correlation law, P0.10.3); unequal powers from an upstream attention are read at their mean; the plain
+         forward `predict` still reads zero positions as Gaussian keys and does not centre the score RMS (it carries
+         no per-position energies; position concat weights its parts alike). Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
          position count. Pool likewise still
          needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).
@@ -393,7 +408,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          Open: derive the matrix Daleckii-Krein derivative, its partial trace and normalisation chain rule (including
          fivefold composition and zero singular values); Stein's identity for those weights; the population gradient;
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
-      8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
+      8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18);
+      9. parameter init values the init statistics ignore (`bias` has its rule, 2026-10-31): a random (zero_init=False)
+         pool positional bias, depth_read query or sink logit (`predict` reads them at zero), the normalised residual's
+         step in `Residual.predict`'s rho, and `provenance`'s parity of a random bias (read as deterministic).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
    from the engine's rule sets for 22 of the 40 kinds (P0.8.2); for the others it is a second implementation of
@@ -741,24 +759,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants for unequal-length, rectangular-causal, sliding-window and
-       appended key/value attention reject (`require_square_first_step`): they need the cross-position between-sequence
-       covariance of the k/v projections' gradients and the source-axis Jacobian transport, followed by executed
-       calibration and wrong-count detectors; top-k selector covariance, and a static key axis of unknown size against a
-       position-varying query. Square attention (findings 2026-10-24): the query side on correlated operands needs the
-       law of the realised position correlations the keys share with the score gradient (E[R o (Pi R Pi)]; lookups and
-       sharp attention repeat positions); W_q's between-sequence part at a skewed law is a 1/width term not modelled;
-       W_v is 11-18% off on correlated operands and 8% at T = 4 (hypothesis, from an independent review, not re-measured
-       here: ~1.5 points from the executed dO covariance through the transport, ~0.6 from score-scale mixing, executed
-       score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale mixture would give but which also
-       changes every forward attention moment; ~5 points unexplained); W_q's RMS is low at every T (0.85 / 0.80 /
-       0.77 at T = 4 / 8 / 16; trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79; the T = 8
-       values are pinned); T = 16 at a skewed law is not in the test suite (degrades); the key
-       side's same-row term beta Pi V Pi is exact only at uniform weights or exchangeable values (16% at score RMS 3);
-       `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
-       of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp,
-       T = 3, skewed law: W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need
-       several draws or a larger K;
+       (P0.10.3; `docs/done.md`). Open: masked first-step constants reject as listed under "O(1) constants from the
+       limit" item 5; a static key axis of unknown size against a position-varying query. Single-part fixed masks share the
+       square attention law and its gaps (findings 2026-10-24, 2026-10-31): the query side on correlated operands needs the
+       law of the realised position correlations the keys and the values' shared part have with the score gradient
+       (E[R o (Pi R Pi)]; lookups and sharp attention repeat positions); W_q's between-sequence part at a skewed law is a
+       1/width term not modelled; W_v's covariance is 11-12% off (Frobenius distance) on correlated operands (second
+       layer, lookup) and 8% at T = 4
+       (hypothesis, from an independent review, not re-measured here: ~1.5 points from the executed dO covariance through the
+       transport, ~0.6 from score-scale mixing, executed score kurtosis 7.0 against the engine's Gaussian 3, which a
+       fan-in-derived scale mixture would give but which also changes every forward attention moment; ~5 points unexplained);
+       W_q's RMS is low (0.75-0.85 in the dense, second-layer, key-bias and slot cases; dense 0.85 / 0.80 / 0.764 at T = 4 /
+       8 / 16, trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8 values are pinned, as are T
+       = 16's, with W_v's between-sequence kernel there 22% off at a skewed law; pinned outside the RMS budget too: W_q at
+       0.749 on a second layer, 0.796 under a random key bias, 0.785 / 0.775 in the slot cases, 0.79 / 0.77 / 0.79 for 4 x 6
+       causal, unmasked and windowed, T = 4's key slot 0.776); `use_kernels.coherence`'s formula is
+       checked only on executed covariances, not against measured first-step gains of these projections; Muon's single-draw
+       step constants are noise-dominated at small K (mlp, T = 3, skewed law: W_h1's gain 2.42 or 3.55 with another
+       fixed-seed stream of `use_kernels.draw`), so they need several draws or a larger K;
        position and feature maxima (a growing-count maximum depends on the input tail law, none is stated;
        fixed-count winner-dependent backward and TP rules are missing), growing-count scaling rules
        outside feature and position sum/mean reductions, growing-position parameter-gradient lineage (until tracked,
