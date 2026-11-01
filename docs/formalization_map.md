@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (11522 of 155447 lines); **claim-count share: 23%** (145 of 636 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 22%** (34850 of 155447 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 30%; 30% including TP. Generated Lean is not counted in those hand-written shares: 30576 lines, of which 19653 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (11522 of 155415 lines); **claim-count share: 23%** (145 of 636 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 22%** (34787 of 155415 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 30%; 30% including TP. Generated Lean is not counted in those hand-written shares: 30618 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -65,14 +65,14 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 11207 | 7.2% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.2% | claims -> executor (the training code reads the claim) |
-| rule model | 34850 | 22.4% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 34787 | 22.4% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 58 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 5982 | 3.8% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 50679 | 32.6% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 50491 | 32.5% | none (research) |
-| unreached | 1406 | 0.9% | none (no root uses it) |
+| unreached | 1437 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -81,7 +81,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
 | Programs | 32795 | 1% | extra | 0 / 35 | - | 766 (0) |
-| RuleCheck | 14983 | 97% | rule model | 0 / 8 | - | 73 (0) |
+| RuleCheck | 14991 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | Blocks | 14239 | 0% | extra | 0 / 40 | - | 506 (0) |
 | TrainedAttention | 5980 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | TrainedStack | 4455 | 89% | rule model | 0 / 23 | - | 467 (0) |
@@ -107,7 +107,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | StreamMix | 1640 | 96% | rule | 10 / 10 | primitives | 205 (0) |
 | UpdateActions | 1575 | 96% | rule model | 0 / 10 | - | 66 (0) |
 | Schedules | 1465 | 46% | cited | 10 / 18 | calculus, sde, walk | 263 (0) |
-| RuleModel | 1412 | 100% | rule model | - | - | 806 (0) |
+| RuleModel | 1372 | 100% | rule model | - | - | 848 (0) |
 | Coefficients | 1366 | 0% | cited | 0 / 17 | - | 880 (764) |
 | Limits | 1344 | 2% | extra | 0 / 3 | tp | 43 (0) |
 | TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
@@ -116,7 +116,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Attention, AttnBall, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules, TrainedStack | 1065 | 46% | extra | - | - | 0 (0) |
 | StableDegree | 915 | 0% | research | 0 / 8 | - | 123 (0) |
 | AdamPositions | 877 | 32% | extra | 0 / 6 | - | 94 (0) |
-| Elementwise | 784 | 74% | rule | 28 / 33 | primitives, rules | 468 (0) |
+| Elementwise | 784 | 74% | rule | 28 / 33 | primitives | 468 (0) |
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 (0) |
 | Positivity | 741 | 2% | extra | 0 / 16 | - | 230 (0) |
 | Pairing | 694 | 0% | research | 0 / 13 | - | 160 (0) |
