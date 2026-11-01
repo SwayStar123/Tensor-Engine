@@ -1,4 +1,4 @@
-/- The tail calculus of `CvR`: closure under the operations the row-average induction uses (sum, product, inverse,
+/- The tail calculus of `CvR`: closure under the operations the row-average induction uses (add, sub, product, inverse,
    square root, transport), each with the constants `rAdd`, `rSum`, `rMul`, `rInv`, `rSqrt`, `rScale` of
    `Defs.lean`, and nonnegativity of those constants. -/
 import TensorEngine.Proofs.RatesGeneral.Defs
