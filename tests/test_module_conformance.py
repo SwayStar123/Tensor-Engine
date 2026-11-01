@@ -142,6 +142,10 @@ def _visible(queries, keys):            # every row sees a key
     return (torch.arange(queries)[:, None] - torch.arange(keys)[None, :]) % 3 != 1
 
 
+def _with_hidden_row(visible):          # row 1 sees no key
+    return visible & (torch.arange(visible.size(0)) != 1)[:, None]
+
+
 def _additive(visible):
     return torch.zeros(visible.shape).masked_fill(~visible, -torch.inf)
 
@@ -159,8 +163,11 @@ def _additive(visible):
     ({"attn_mask": _visible(3, 5)}, (4, 4), (3, 5)),
     ({"attn_mask": _additive(_visible(5, 3))}, (4, 4), (5, 3)),
     ({"attn_mask": _visible(3, 5), "enable_gqa": True}, (4, 2), (3, 5)),
+    ({"attn_mask": _with_hidden_row(_visible(5, 5))}, (4, 4), (5, 5)),
+    ({"attn_mask": _additive(_with_hidden_row(_visible(5, 5))), "enable_gqa": True}, (4, 2), (5, 5)),
 ], ids=["causal", "no mask", "custom scale", "boolean mask", "float mask", "gqa", "mqa with mask and scale",
-        "causal L<S", "causal L>S", "boolean mask L<S", "float mask L>S", "gqa mask L<S"])
+        "causal L<S", "causal L>S", "boolean mask L<S", "float mask L>S", "gqa mask L<S", "boolean mask, hidden row",
+        "float mask, hidden row, gqa"])
 def test_the_sdpa_reference_equals_the_fused_op(kwargs, heads, lengths):
     q, k, v = _sdpa_inputs(*heads, *lengths)
     out, roles = sdpa(q, k, v, **kwargs)
@@ -173,6 +180,25 @@ def test_the_sdpa_reference_equals_the_fused_op(kwargs, heads, lengths):
         assert torch.equal(roles[PROBS] == 0, torch.isneginf(roles[MASKED]))
     assert roles[SCORES].shape == roles[PROBS].shape == (2, 4, *lengths)
     assert not torch.isneginf(roles[SCORES]).any()
+
+
+@pytest.mark.parametrize("additive", [False, True], ids=["boolean mask", "float mask"])
+def test_the_sdpa_reference_of_a_fully_masked_row_equals_the_fused_op_in_value_and_vjp(additive):
+    """Torch's fused op returns 0 (and no NaN gradient) for a row that sees no key; softmax over all -inf is NaN."""
+    mask = _with_hidden_row(_visible(5, 5))
+    leaves = [x.double().requires_grad_() for x in _sdpa_inputs()]
+    kwargs = {"attn_mask": _additive(mask) if additive else mask}
+    out, roles = sdpa(*leaves, **kwargs)
+    fused = F.scaled_dot_product_attention(*leaves, **kwargs)
+    assert torch.equal(fused[:, :, 1], torch.zeros_like(fused[:, :, 1]))        # the contract being matched
+    assert torch.equal(roles[PROBS][:, :, 1], torch.zeros_like(roles[PROBS][:, :, 1]))
+    torch.testing.assert_close(out, fused)
+    cotangent = torch.randn(fused.shape, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    got = torch.autograd.grad(out, leaves, cotangent)
+    want = torch.autograd.grad(fused, leaves, cotangent)
+    assert not any(torch.isnan(g).any() for g in got)
+    for g, w in zip(got, want):
+        torch.testing.assert_close(g, w)
 
 
 def test_the_reference_registry_declares_when_a_reference_cannot_reproduce_its_op():
@@ -1003,4 +1029,6 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     assert len(masked) == 2
     deltas = [check for check in checks["width"] if check.quantity == "delta" and check.name in masked]
     assert len(deltas) == 2
-    assert all(math.isfinite(check.measured) for check in deltas)
+    # the slope of the RMS change over the visible entries is the engine's exponent (0), within the gate's tolerance;
+    # a change that is zero (or NaN) has no finite slope
+    assert all(math.isfinite(check.measured) and not check.exceeds(0.4) for check in deltas), [str(c) for c in deltas]
