@@ -38,16 +38,14 @@ POSITIVE_EPS_TRANSFER = Stated(
 MARGINAL_CONTRACTION = Stated(
     "Sinkhorn marginal contraction",
     "column half (proved: Lean SinkhornColumnSum.sinkhorn_column_sum_sensitivity): for a fixed matrix size and a "
-    "bound H there are C >= 0 and 0 <= rho < 1, depending only on the size and H, such that for every 0 < eps with "
-    "4 exp(8 H) eps <= 1, all logits Z, Z' with |Z|, |Z'| <= H entrywise and every v >= |Z' - Z| entrywise, every "
-    "column sum of K executed iterations (Lean's sinkhorn (K' + 1) with rho^K', K' = K - 1) moves by at most "
-    "eps C rho^(K-1) v; C grows and rho -> 1 with the size, and the proved rho is close to 1, so it gives no usable "
-    "rate. Row half (stated, not formalised; its own constants C', rho' < 1, eps-independent: "
-    "Sinkhorn's marginal convergence): every row sum moves by at most C' rho'^(K-1) v. A cotangent constant along the "
-    "sources (targets) reaches the logits only through the column (row) sums, so copy backprop keeps those parts as "
-    "upper-bound terms at the exponent of a fixed K; leaving them out of the attained reading "
-    "(`solve.attained_grads`) rests on the executed contraction (rho ~ 0.06 at the replicas' logit scale, "
-    "rho^(K-1) ~ 1e-17 at K = 20: findings 2026-10-23), not on the proved rate")
+    "logit bound H there are C >= 0 and 0 <= rho < 1, depending only on both, such that for 0 < eps <= exp(-8 H) / 4, "
+    "logits |Z|, |Z'| <= H and v >= |Z' - Z| entrywise, every column sum after K executed iterations moves by at most "
+    "eps C rho^(K-1) v; the proved rho is too close to 1 to give a rate. Row half (stated, not formalised: Sinkhorn's "
+    "marginal convergence): every row sum moves by at most C' rho'^(K-1) v, rho' < 1, eps-independent. A cotangent "
+    "constant along the sources (targets) reaches the logits only through the column (row) sums, so copy backprop "
+    "keeps those parts as upper-bound terms at a fixed K's exponent; the attained reading (`solve.attained_grads`) "
+    "leaves them out on the executed contraction (rho ~ 0.06 at the replicas' logit scale, rho^(K-1) ~ 1e-17 at "
+    "K = 20: findings 2026-10-23), not the proved rate")
 
 
 def _copy_defect(op, decay) -> Stated:
