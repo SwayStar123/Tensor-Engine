@@ -1006,18 +1006,15 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   actual homogeneous MLP energy CLT at every fixed depth (`CLT.homogeneous_energy_clt`).
   Its covariance recursion is `V_(l+1) = (σ² m)² V_l + σ⁴ κ P_l²`, with `m = E φ(G)²`, `κ = Var(φ(G)²)`.
   The nonlinear He–ReLU witness has unit limiting energy and fluctuation variance `5l` at every fixed depth `l`.
-- Proved in Lean: actual hidden empirical statistics beyond layer 1, including finite families of pseudo-Lipschitz
-  tests at every fixed depth (`CLT.layered_finite_pseudoLipschitz_clt`). This covers one deterministic input to a
-  bias-free MLP with independent Gaussian layers, common width, scale and continuous polynomial-growth activation;
-  the preceding deterministic energy kernels, including the input energy, must be positive. No homogeneity or
-  differentiability of the activation/test is needed. The stronger continuous polynomial-growth test theorem is
-  `CLT.layered_finite_statistic_clt`. For `Y_l = σ sqrt(P_l) G`, the same-layer covariance is
-  `K_ab = Cov(ψ_a(Y_l), ψ_b(Y_l)) + V_l d_a d_b`, where `d_a = d/dq E ψ_a(σ sqrt(q) G)|_(P_l)` is proved by
-  Gaussian-density differentiation, and `V_0=0`, `V_(l+1)=Var(φ(Y_l)²)+d_(φ²)² V_l` (`CLT.layered_energy_clt`).
-  The random-kernel replacement and delta remainder are proved. At two layers, `CLT.two_layer_joint_statistic_clt`
-  also gives the joint first-energy/second-statistic covariance `[[κ,dκ],[dκ,V+d²κ]]` under the actual network law.
-  The nonhomogeneous shifted-tanh/cosine witness has positive variance at every depth, strictly positive propagated
-  variance beyond layer 1, and a nonsingular two-layer joint covariance; all its hypotheses are discharged.
+- Proved in Lean: hidden empirical statistics at every fixed depth. Statement: for `Y_l = σ√P_l G`,
+  `√n(ms(post_l) − P_l) ⇒ N(0, V_l)`, `V_0 = 0`, `V_(l+1) = Var φ(Y_l)² + d_(φ²)² V_l` (`CLT.layered_energy_clt`);
+  finite pseudo-Lipschitz test families at layer l+1 have covariance `Cov(ψ_a(Y_l), ψ_b(Y_l)) + V_l d_a d_b`
+  (`CLT.layered_finite_pseudoLipschitz_clt`); energy at l and statistic at l+1 are jointly Gaussian with covariance
+  `[[V_l, dV_l], [dV_l, Var ψ(Y_l) + d²V_l]]` (`CLT.layered_joint_energy_statistic_clt`; l = 1 is
+  `CLT.two_layer_joint_statistic_clt`). `d = ∂_q E ψ(σ√q G)` is proved, not assumed; shifted-tanh/cos witness
+  with all hypotheses discharged. Scope: one deterministic input, bias-free MLP, independent Gaussian layers, common
+  width and scale, continuous polynomial-growth φ, ψ, positive kernels `P_0..P_l`. Validated against the executed
+  `GraphModel` (2+tanh, depths 2–3, seed variances; a recursion without `d²V` fails).
 - Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
   `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
   moment-dependent inputs require `RankStableG`. Covariance is `1[o=p] E[F_a(Z) F_b(Z)]` from `thetaStarG`/`zG`.
@@ -1031,14 +1028,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - Engine bridge (numerical evidence): contraction/covariance tests and claim-quadrature comparison with the seed-averaged
   shifted-tanh Gram. The engine's sampled fluctuation is conditionally Gaussian with empirical Gram; Monte Carlo error
   vanishes as particle count V grows (linear witness excess kurtosis `6/V`). This is a docstring correction; runtime unchanged.
-- **Goal 1 (general layered programs): not met. Goal 4 (Ż fluctuations): not met.** First missing lemmas:
-  general layered programs, `layered_gram_statistic_joint_clt` (joint CLT of the full matrix-valued empirical Gram
-  and the next layer's statistics, with a matrix-covariance Gaussian-mean expansion, including singular kernels).
-  The scalar-kernel two-layer joint CLT and the single-input MLP recursion are now proved; multi-input/history
-  statistics and general program structure are not. One μP SGD step, `sgd_fluctuation_expansion`
-  (the executed update/readout expansion retaining shared-weight correlations); centered reused/transposed statistics,
-  `resampling_fluctuation_expansion` (projection and Ż fluctuations); Berry–Esseen, `conditional_be_step` (conditional
-  third-moment/smoothing bound for the propagated innovations). None is claimed by the fresh-readout results.
+- **Goal 1 (general layered programs) and Goal 4 (Ż fluctuations): not met.** Missing lemmas:
+  `layered_gram_statistic_joint_clt` (multi-input / history statistics: joint CLT of the matrix-valued empirical Gram
+  and the next layer's statistics, singular kernels included); `sgd_fluctuation_expansion` (one μP SGD step, keeping
+  shared-weight correlations); `resampling_fluctuation_expansion` (reused / transposed weights, Ż); `conditional_be_step`
+  (Berry–Esseen for the propagated innovations).
 
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in

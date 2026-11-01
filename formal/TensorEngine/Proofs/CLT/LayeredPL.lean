@@ -52,7 +52,7 @@ theorem layered_finite_pseudoLipschitz_clt {ι : Type*} [Fintype ι] [DecidableE
     (d0 : ℕ) (σ : ℝ) (x : Fin d0 → ℝ) (l : ℕ)
     (hpos : ∀ k ≤ l, 0 < postKernel σ φ (Ops.meanSquare d0 x) k) :
     TendstoInDistribution (layeredStatistics σ φ ψ x l) atTop id (fun n => law d0 n (l + 1))
-      (multivariateGaussian 0 (twoLayerTestCovariance (gaussianReal 0 1)
+      (multivariateGaussian 0 (layerTestCovariance (gaussianReal 0 1)
         (fun i z => ψ i (σ * Real.sqrt (postKernel σ φ (Ops.meanSquare d0 x) l) * z))
         (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
         (fun i => scaledGaussianSlope (ψ i) σ (postKernel σ φ (Ops.meanSquare d0 x) l)))) := by

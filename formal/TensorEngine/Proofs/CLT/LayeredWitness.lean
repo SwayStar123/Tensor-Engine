@@ -1,5 +1,4 @@
 /- A nonhomogeneous activation and a non-energy test at every fixed depth. -/
-import TensorEngine.Proofs.CLT.Layered
 import TensorEngine.Proofs.CLT.TwoLayerWitness
 
 open MeasureTheory ProbabilityTheory Filter Topology

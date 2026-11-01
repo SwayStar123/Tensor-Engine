@@ -24,7 +24,6 @@ LEAN_IMPORTS = (
     'TensorEngine.Proofs.NetLaw.Transport',
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.CLT.TwoLayerVector",)
 
 _USED_BY = ("validation (tests/test_claims_clt.py): the Gaussian target and covariance of a fresh fixed-dimensional "
             "readout retained by LimitModel(fluctuations=True); its finite-particle contraction has a random "
@@ -63,6 +62,34 @@ def _init_mlp_covariance(_constants, *, activation, feature=1.0):
         return float(activation(0)) ** 2
     rms = math.sqrt(q1)
     return gaussian_mean(lambda z: activation(rms * z) ** 2, feature=feature / rms)
+
+
+def _layer_statistic(test, sigma, q, v, feature):
+    """psi(sigma sqrt(q) Z): "mean", "fresh" Var and "variance" layerStatisticVariance, whose propagated term uses
+    scaledGaussianSlope E[psi (Z^2-1)]/(2q)."""
+    import math
+
+    from ..constants import gaussian_mean
+
+    scale = sigma * math.sqrt(q)
+    mean = gaussian_mean(lambda z: test(scale * z), feature=feature)
+    fresh = gaussian_mean(lambda z: (test(scale * z) - mean) ** 2, feature=feature)
+    slope = gaussian_mean(lambda z: test(scale * z) * (z * z - 1), feature=feature) / (2 * q)
+    return {"mean": mean, "fresh": fresh, "variance": fresh + slope ** 2 * v}
+
+
+def _layered_energy(_constants, *, activation, layer, q0=1.0, sigma=1.0, feature=1.0):
+    """The energy as a `_layer_statistic` reading: "mean" postKernel P_l, "variance" layerEnergyVariance V_l."""
+    reading = {"mean": q0, "fresh": 0.0, "variance": 0.0}
+    for _ in range(layer):
+        reading = _layer_statistic(lambda z: activation(z) ** 2, sigma, reading["mean"], reading["variance"], feature)
+    return reading
+
+
+def _layered_statistic(constants, *, activation, test, layer, q0=1.0, sigma=1.0, feature=1.0):
+    """The test's `_layer_statistic` reading at hidden layer l+1."""
+    energy = _layered_energy(constants, activation=activation, layer=layer, q0=q0, sigma=sigma, feature=feature)
+    return _layer_statistic(test, sigma, energy["mean"], energy["variance"], feature)
 
 
 NETSOR_FIRST_LAYER_JOINT_CLT = Claim(
@@ -337,27 +364,45 @@ CLT.readoutCovariance CLT.initMat (fun _ => false) (fun _ => 1) (CLT.initPhi (fu
 """,
 )
 
+LAYERED_JOINT_ENERGY_STATISTIC_CLT = Claim(
+    name="layered_joint_energy_statistic_clt",
+    used_by="formal validation of the cross covariance between a layer's random kernel and its hidden statistics",
+    statement=("At every fixed depth l of the actual single-input Gaussian MLP, the energy entering hidden layer l+1 "
+               "and the empirical average of a continuous polynomial-growth test psi of that layer converge jointly. "
+               "With P_0..P_l positive, the covariance is [[V_l,d*V_l],[d*V_l,V+d^2*V_l]]: V_l the recursive energy "
+               "variance of layered_energy_clt, V=Var psi(sigma*sqrt(P_l)*G), d=scaledGaussianSlope at P_l."),
+    terms=(),
+    lean_identity="""
+∀ (φ ψ : ℝ → ℝ) (Cφ Cψ : ℝ) (pφ pψ : ℕ),
+  Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+  Continuous ψ → (∀ z, |ψ z| ≤ Cψ * (1 + |z| ^ pψ)) →
+  ∀ (d0 : ℕ) (σ : ℝ) (x : Fin d0 → ℝ) (l : ℕ),
+  (∀ k ≤ l, 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) k) →
+  let q := Limits.postKernel σ φ (Ops.meanSquare d0 x) l
+  TendstoInDistribution (CLT.layeredJointStatistic σ φ ψ x l) Filter.atTop id
+    (fun n => Limits.law d0 n (l + 1))
+    (multivariateGaussian 0 (CLT.twoStageCovariance (CLT.layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
+      Var[fun z => ψ (σ * Real.sqrt q * z); gaussianReal 0 1] (CLT.scaledGaussianSlope ψ σ q)))
+""",
+)
+
 TWO_LAYER_JOINT_STATISTIC_CLT = Claim(
     name="two_layer_joint_statistic_clt",
     used_by="formal validation of hidden empirical-statistic fluctuations and propagated kernel noise at initialization",
-    statement=("For the actual two-layer Gaussian MLP under Limits.law, fixed input x and scale sigma, continuous "
-               "polynomial-growth activation phi and test psi have a joint CLT for the first feature energy and "
-               "the second preactivation's empirical test average. The computed first feature energy q must be "
-               "positive. The covariance is [[kappa,d*kappa],[d*kappa,V+d^2*kappa]], where kappa is the first "
-               "feature-square variance, V=Var psi(sigma*sqrt(q)*G), and d is the explicit Gaussian score "
-               "derivative scaledGaussianSlope. The previous kernel's fluctuation is retained; no LLN, CLT, "
-               "derivative, or covariance-convergence hypothesis is assumed. Pseudo-Lipschitz activations/tests "
-               "are included; homogeneity is not required."),
+    statement=("The l=1 instance of layered_joint_energy_statistic_clt, with the first-layer energy variance "
+               "written out: for the actual two-layer Gaussian MLP, the first feature energy and a second-layer "
+               "test average have joint covariance [[kappa,d*kappa],[d*kappa,V+d^2*kappa]], kappa=Var "
+               "phi(sigma*sqrt(P_0)*G)^2, V=Var psi(sigma*sqrt(P_1)*G), d=scaledGaussianSlope at P_1. The input "
+               "energy P_0 and first feature energy P_1 must be positive."),
     terms=(),
     lean_identity="""
 ∀ (φ ψ : ℝ → ℝ) (Cφ Cψ : ℝ) (pφ pψ : ℕ),
   Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
   Continuous ψ → (∀ z, |ψ z| ≤ Cψ * (1 + |z| ^ pψ)) →
   ∀ (d0 : ℕ) (σ : ℝ) (x : Fin d0 → ℝ),
-  let q := CLT.twoLayerEnergy φ σ x
-  0 < q → TendstoInDistribution
-    (CLT.twoLayerJointStatistic σ φ ψ x q (∫ z, ψ (σ * Real.sqrt q * z) ∂gaussianReal 0 1))
-    Filter.atTop id (fun n => Limits.law d0 n 2)
+  let q := Limits.postKernel σ φ (Ops.meanSquare d0 x) 1
+  0 < Ops.meanSquare d0 x → 0 < q →
+  TendstoInDistribution (CLT.layeredJointStatistic σ φ ψ x 1) Filter.atTop id (fun n => Limits.law d0 n 2)
     (multivariateGaussian 0 (CLT.twoStageCovariance
       Var[fun z => φ (σ * Real.sqrt (Ops.meanSquare d0 x) * z) ^ 2; gaussianReal 0 1]
       Var[fun z => ψ (σ * Real.sqrt q * z); gaussianReal 0 1]
@@ -369,8 +414,8 @@ SHIFTED_TANH_COS_JOINT_CLT = Claim(
     name="shifted_tanh_cos_joint_clt",
     used_by="nondegenerate executed witness for the hidden-statistic CLT beyond energy and homogeneous activations",
     statement=("With unit scalar input and Gaussian scale, phi=2+tanh and psi=cos, the executed two-layer MLP's "
-               "joint centered first-energy and second-statistic fluctuations are Gaussian with positive covariance "
-               "determinant. q=E(2+tanh G)^2>=1, the statistic mean is exp(-q/2), and its mean-response derivative "
+               "joint centered first-energy and second-statistic fluctuations (two_layer_joint_statistic_clt) are "
+               "Gaussian with positive covariance determinant. q=E(2+tanh G)^2>=1 and the mean-response derivative "
                "is d=-exp(-q/2)/2. The propagated variance d^2*Var[(2+tanh G)^2] is strictly positive. "
                "The activation is nonhomogeneous and the test is not energy. No hypotheses are required."),
     terms=(),
@@ -378,10 +423,8 @@ SHIFTED_TANH_COS_JOINT_CLT = Claim(
 0 < (-Real.exp (-CLT.shiftedTanhEnergy / 2) / 2) ^ 2 *
     Var[fun x => CLT.shiftedTanh x ^ 2; gaussianReal 0 1] ∧
   0 < CLT.shiftedTanhCosCovariance.det ∧
-  TendstoInDistribution
-    (CLT.twoLayerJointStatistic 1 CLT.shiftedTanh Real.cos (fun _ : Fin 1 => 1)
-      CLT.shiftedTanhEnergy (Real.exp (-CLT.shiftedTanhEnergy / 2))) Filter.atTop id
-    (fun n => Limits.law 1 n 2) (multivariateGaussian 0 CLT.shiftedTanhCosCovariance)
+  TendstoInDistribution (CLT.layeredJointStatistic 1 CLT.shiftedTanh Real.cos (fun _ : Fin 1 => 1) 1)
+    Filter.atTop id (fun n => Limits.law 1 n 2) (multivariateGaussian 0 CLT.shiftedTanhCosCovariance)
 """,
 )
 
@@ -395,6 +438,7 @@ LAYERED_ENERGY_CLT = Claim(
                "P_k is the existing postKernel recursion and d is scaledGaussianSlope. Homogeneity is not "
                "required; the previous layer's CLT and all conditional-noise replacements are proved."),
     terms=(),
+    evaluator=_layered_energy,
     lean_identity="""
 ∀ (φ : ℝ → ℝ) (Cφ : ℝ) (pφ : ℕ),
   Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
@@ -419,6 +463,7 @@ LAYERED_PSEUDOLIPSCHITZ_CLT = Claim(
                "recursive energy-fluctuation variance. No smoothness of psi, assumed CLT, or assumed derivative "
                "is required. Depth, input, activation and scale are fixed as width grows."),
     terms=(),
+    evaluator=_layered_statistic,
     lean_identity="""
 ∀ (φ ψ : ℝ → ℝ) (Cφ L : ℝ) (pφ p : ℕ),
   Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
@@ -456,7 +501,7 @@ LAYERED_FINITE_PSEUDOLIPSCHITZ_CLT = Claim(
   (∀ k ≤ l, 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) k) →
   TendstoInDistribution (CLT.layeredStatistics σ φ ψ x l) Filter.atTop id
     (fun n => Limits.law d0 n (l + 1))
-    (multivariateGaussian 0 (CLT.twoLayerTestCovariance (gaussianReal 0 1)
+    (multivariateGaussian 0 (CLT.layerTestCovariance (gaussianReal 0 1)
       (fun i z => ψ i (σ * Real.sqrt (Limits.postKernel σ φ (Ops.meanSquare d0 x) l) * z))
       (CLT.layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
       (fun i => CLT.scaledGaussianSlope (ψ i) σ (Limits.postKernel σ φ (Ops.meanSquare d0 x) l))))
@@ -491,7 +536,7 @@ CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
           NETWORK_JOINT_READOUT_CLT, NETWORK_JOINT_READOUT_CLT_FREE, NETWORK_LAYER_CLT, NETWORK_LAYER_CLT_FREE,
           INIT_MLP_READOUT_CLT, SHIFTED_TANH_MLP_READOUT_CLT, CORRELATED_NETWORK_READOUT_CLT,
           MLP_READOUT_TEST_BOUND, LINEAR_MLP_READOUT_TEST_BOUND, ONE_PARTICLE_OUTPUT_NOT_GAUSSIAN,
-          TWO_LAYER_JOINT_STATISTIC_CLT, SHIFTED_TANH_COS_JOINT_CLT,
+          LAYERED_JOINT_ENERGY_STATISTIC_CLT, TWO_LAYER_JOINT_STATISTIC_CLT, SHIFTED_TANH_COS_JOINT_CLT,
           LAYERED_ENERGY_CLT, LAYERED_PSEUDOLIPSCHITZ_CLT, LAYERED_FINITE_PSEUDOLIPSCHITZ_CLT,
           SHIFTED_TANH_LAYERED_COS_CLT)
 
@@ -499,9 +544,8 @@ EXTRA_THEOREMS = ("CLT.first_layer_joint_clt", "CLT.network_gram_cvp", "CLT.netw
                   "CLT.networkReadout_eq_mulVec", "CLT.networkLayer_eq_mulVec", "CLT.init_readout_eq",
                   "CLT.initVariance_gaussian_recursion", "CLT.homogeneous_energy_law", "CLT.homEnergyVariance_succ",
                   "CLT.homEnergyVariance_linear", "CLT.gaussian_relu_fourth", "CLT.gaussian_readout_test_bound",
-                  "CLT.init_input_hidden_law", "CLT.native_init_law", "CLT.two_layer_joint_law",
-                  "CLT.two_layer_statistic_clt", "CLT.gaussAvg_hasDerivAt", "CLT.centered_noise_replacement",
-                  "CLT.shiftedTanh_not_homogeneous", "CLT.two_layer_finite_statistic_clt",
+                  "CLT.init_input_hidden_law", "CLT.native_init_law", "CLT.layer_joint_law",
+                  "CLT.gaussAvg_hasDerivAt", "CLT.centered_noise_replacement", "CLT.shiftedTanh_not_homogeneous",
                   "CLT.layered_statistic_clt", "CLT.layered_finite_statistic_clt",
                   "CLT.shiftedTanh_layered_energy_clt", "CLT.shiftedTanh_layered_cos_propagation_pos")
 

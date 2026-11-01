@@ -8,17 +8,17 @@ noncomputable section
 namespace TensorEngine.CLT
 
 /-- Fresh row covariance plus the shared fluctuation of the preceding feature energy. -/
-def twoLayerTestCovariance {ι : Type*} (ν : Measure ℝ) (g : ι → ℝ → ℝ)
+def layerTestCovariance {ι : Type*} (ν : Measure ℝ) (g : ι → ℝ → ℝ)
     (κ : ℝ) (d : ι → ℝ) : Matrix ι ι ℝ :=
   fun i j => testCov ν g i j + κ * d i * d j
 
-lemma twoLayerTestCovariance_quadratic {ι : Type*} [Fintype ι]
+lemma layerTestCovariance_quadratic {ι : Type*} [Fintype ι]
     (ν : Measure ℝ) [IsProbabilityMeasure ν] {g : ι → ℝ → ℝ}
     (h2g : ∀ i, MemLp (g i) 2 ν) (κ : ℝ) (d t : ι → ℝ) :
-    t ⬝ᵥ (twoLayerTestCovariance ν g κ d *ᵥ t) =
+    t ⬝ᵥ (layerTestCovariance ν g κ d *ᵥ t) =
       Var[fun z => ∑ i, t i * g i z; ν] + κ * (∑ i, t i * d i) ^ 2 := by
   rw [variance_test_sum ν h2g]
-  simp only [twoLayerTestCovariance, Matrix.mulVec, dotProduct, add_mul,
+  simp only [layerTestCovariance, Matrix.mulVec, dotProduct, add_mul,
     Finset.sum_add_distrib, mul_add]
   congr 1
   simp only [sq, Finset.mul_sum, Finset.sum_mul]
@@ -28,17 +28,17 @@ lemma twoLayerTestCovariance_quadratic {ι : Type*} [Fintype ι]
   intro j _
   ring
 
-lemma twoLayerTestCovariance_posSemidef {ι : Type*} [Fintype ι]
+lemma layerTestCovariance_posSemidef {ι : Type*} [Fintype ι]
     (ν : Measure ℝ) [IsProbabilityMeasure ν] {g : ι → ℝ → ℝ}
     (h2g : ∀ i, MemLp (g i) 2 ν) {κ : ℝ} (hκ : 0 ≤ κ) (d : ι → ℝ) :
-    (twoLayerTestCovariance ν g κ d).PosSemidef := by
+    (layerTestCovariance ν g κ d).PosSemidef := by
   apply Matrix.posSemidef_iff_dotProduct_mulVec.mpr
   refine ⟨?_, fun t => ?_⟩
   · ext i j
-    simp only [Matrix.conjTranspose_apply, twoLayerTestCovariance, testCov, star_trivial]
+    simp only [Matrix.conjTranspose_apply, layerTestCovariance, testCov, star_trivial]
     rw [covariance_comm (g j) (g i)]
     ring
-  · simp only [star_trivial, twoLayerTestCovariance_quadratic ν h2g]
+  · simp only [star_trivial, layerTestCovariance_quadratic ν h2g]
     exact add_nonneg (variance_nonneg _ _) (mul_nonneg hκ (sq_nonneg _))
 
 /-- Gaussian score integration commutes with finite linear combinations of tests. -/
@@ -70,7 +70,7 @@ lemma scaledGaussianSlope_sum {ι : Type*} [Fintype ι] {ψ : ι → ℝ → ℝ
   rw [he, integral_finsetSum _ (fun i _ => (hi i).const_mul (t i))]
   simp_rw [integral_const_mul]
 
-#print axioms twoLayerTestCovariance_posSemidef
+#print axioms layerTestCovariance_posSemidef
 #print axioms scaledGaussianSlope_sum
 
 end TensorEngine.CLT

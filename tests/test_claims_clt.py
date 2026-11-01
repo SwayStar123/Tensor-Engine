@@ -15,7 +15,8 @@ import pytest
 import torch
 
 from tensor_engine import SGD, Graph, derive_for, parameterize
-from tensor_engine.claims import INIT_MLP_READOUT_CLT
+from tensor_engine.claims import INIT_MLP_READOUT_CLT, LAYERED_ENERGY_CLT, LAYERED_PSEUDOLIPSCHITZ_CLT
+from tensor_engine.init_law import InitLaw
 from tensor_engine.primitives.base import weight_std
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
@@ -279,3 +280,116 @@ def test_shifted_tanh_particle_gram_matches_claim_covariance():
     scaled_mean = math.fsum(scaled_grams) / seeds
     assert abs(mean_gram - target) <= tolerance, (mean_gram, target, tolerance)
     assert abs(scaled_mean - target) > tolerance, (scaled_mean, target, tolerance)
+
+
+@pytest.mark.parametrize("sigma, q0", [(1.0, 1.0), (1.5, 0.5)])
+def test_layered_evaluators_match_the_linear_chain(sigma, q0):
+    # Linear phi: P_l = q0 sigma^(2l), V_l = 2l P_l^2 (homEnergyVariance with g=1, kappa=2).
+    for layer in range(4):
+        kernel = q0 * sigma ** (2 * layer)
+        energy = LAYERED_ENERGY_CLT.evaluate(activation=lambda z: z, layer=layer, q0=q0, sigma=sigma)
+        assert energy["mean"] == pytest.approx(kernel, rel=1e-12)
+        assert energy["variance"] == pytest.approx(2 * layer * kernel ** 2, rel=1e-12, abs=1e-12)
+        # The square test reads ms(pre_(l+1)) = ms(post_(l+1)), the next layer's energy.
+        square = LAYERED_PSEUDOLIPSCHITZ_CLT.evaluate(activation=lambda z: z, test=lambda z: z * z,
+                                                      layer=layer, q0=q0, sigma=sigma)
+        assert square["mean"] == pytest.approx(kernel * sigma ** 2, rel=1e-12)
+        assert square["variance"] == pytest.approx(2 * (layer + 1) * (kernel * sigma ** 2) ** 2, rel=1e-12)
+
+
+def test_layered_energy_evaluator_matches_he_relu():
+    for layer in range(4):  # relu_he_energy_clt: 5l at scale sqrt(2).
+        energy = LAYERED_ENERGY_CLT.evaluate(activation=lambda z: np.maximum(z, 0), layer=layer, sigma=math.sqrt(2))
+        assert energy["mean"] == pytest.approx(1, rel=1e-12)
+        assert energy["variance"] == pytest.approx(5 * layer, rel=1e-12, abs=1e-12)
+
+
+def _executed_statistics(width, seeds, shifted_tanh, statistics):
+    """``statistics(pre, post)`` per seed of the engine's 3-hidden-layer MLP (SGD muP, unit scalar input), each seed
+    its own shipped init; post_k = 2+tanh(pre_k) or pre_k, post_0 = x. Seed 0 checks the Lean law: Gaussian init,
+    effective weight std 1/sqrt(fan_in) (sigma = 1) and the executed pre_(k+1) = W post_k."""
+    graph = Graph()
+    hidden = graph.input("x", graph.dim("input"), encoding="dense")
+    hidden_width = graph.dim("width", width=1)
+    for k in (1, 2, 3):
+        hidden = graph.linear(hidden, hidden_width, f"pre{k}")
+        if shifted_tanh:
+            hidden = graph.offset(graph.act(hidden, "tanh", f"tanh{k}"), f"post{k}", value=2)
+    graph.loss(graph.linear(hidden, graph.dim("output"), "readout"))
+    derivation = derive_for(graph, SGD)
+    rules = parameterize(derivation, SGD)
+    shape = Shape({"input": 1, "width": 1, "output": 1}, {"width": width}, {})
+    x = torch.ones(1, 1, 1, dtype=DTYPE)
+    samples = []
+    with torch.random.fork_rng(), torch.no_grad():
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, derivation, rules, shape).to(DTYPE)
+            _, recorded = model(None, record=True, inputs={"x": x})
+            pre = [None] + [recorded[f"pre{k}"][0].flatten() for k in (1, 2, 3)]
+            post = [x.flatten()] + [recorded[f"post{k}"][0].flatten() if shifted_tanh else pre[k] for k in (1, 2, 3)]
+            if seed == 0:
+                assert model.init_law is InitLaw.GAUSSIAN
+                for k in (1, 2, 3):
+                    op = graph.tensors[f"pre{k}"].producer
+                    assert model.weight_std(op) == pytest.approx(1 / math.sqrt(post[k - 1].numel()), rel=1e-15)
+                    torch.testing.assert_close(pre[k], model.used_parameter(op, 0) @ post[k - 1],
+                                               rtol=1e-14, atol=1e-14)
+                    torch.testing.assert_close(post[k], 2 + pre[k].tanh() if shifted_tanh else pre[k],
+                                               rtol=1e-14, atol=1e-14)
+            samples.append(statistics(pre, post))
+    return samples
+
+
+def _check_recursion(targets, controls, width, seeds, statistics, shifted_tanh, alpha=1e-3, finite=16):
+    """Seed second moments of Y = sqrt(n)(statistic - limit mean) against the evaluators' readings (``targets``).
+
+    Y is asymptotically N(0, V), so S mean(Y^2)/V ~ chi^2_S: two-sided quantiles, Bonferroni over the checks at
+    total level alpha. Finite width: a stated heuristic allowance finite/n on the true checks, not derived for
+    nonlinear phi or psi: 8x the linear chain's 1/n coefficient (n Var ms(post_l) = n((1+2/n)^l - 1),
+    relative excess (l-1)/n + O(n^-2) <= 2/n at depth <= 3). The ``controls`` drop the propagated slope^2 V term
+    (variance = fresh) and must leave the allowance-free band; before sampling, their predicted ratio
+    V/fresh times the true band's lower edge must already exceed its upper edge.
+    """
+    from scipy.stats import chi2
+    tail = alpha / (2 * len(targets))
+    low, high = chi2.ppf(tail, seeds) / seeds, chi2.isf(tail, seeds) / seeds
+    allowance = finite / width
+    for key in controls:
+        assert targets[key]["variance"] / targets[key]["fresh"] * (low - allowance) > high, (key, targets[key])
+    samples = _executed_statistics(width, seeds, shifted_tanh, statistics)
+    second = {key: math.fsum(sample[key] ** 2 for sample in samples) / seeds for key in targets}
+    report = {key: (second[key], reading["variance"], reading["fresh"]) for key, reading in targets.items()}
+    report["band"] = (low - allowance, high + allowance, low, high)
+    for key, reading in targets.items():
+        assert low - allowance <= second[key] / reading["variance"] <= high + allowance, report
+    for key in controls:
+        assert not low <= second[key] / targets[key]["fresh"] <= high, report
+
+
+def test_layered_clt_variances_match_the_executed_engine_mlp():
+    """Executed 2+tanh MLP against layered_energy_clt (l=2,3) and layered_pseudolipschitz_clt (cos(t pre), hidden
+    layers 2,3). The control is on cos(t pre) only: the energy's propagated share d_(phi^2)^2 V is ~0.1% of V."""
+    width, seeds, t = 512, 10000, 0.25
+    activation, test = (lambda z: 2 + np.tanh(z)), (lambda z: np.cos(t * z))
+    targets = {("energy", l): LAYERED_ENERGY_CLT.evaluate(activation=activation, layer=l) for l in (2, 3)}
+    targets |= {("cos", l): LAYERED_PSEUDOLIPSCHITZ_CLT.evaluate(activation=activation, test=test, layer=l)
+                for l in (1, 2)}
+
+    def statistics(pre, post):
+        energy = {("energy", l): float(post[l].square().mean()) - targets["energy", l]["mean"] for l in (2, 3)}
+        cos = {("cos", l): float(torch.cos(t * pre[l + 1]).mean()) - targets["cos", l]["mean"] for l in (1, 2)}
+        return {key: math.sqrt(width) * value for key, value in (energy | cos).items()}
+
+    _check_recursion(targets, [("cos", 1), ("cos", 2)], width, seeds, statistics, shifted_tanh=True)
+
+
+def test_layered_energy_variance_propagates_through_the_executed_linear_chain():
+    """Identity activation: V_l = 2l (sigma = q0 = 1), propagation-dominated; the control V'_l = fresh = 2 must fail."""
+    width, seeds = 512, 1000
+    targets = {l: LAYERED_ENERGY_CLT.evaluate(activation=lambda z: z, layer=l) for l in (2, 3)}
+
+    def statistics(pre, post):
+        return {l: math.sqrt(width) * (float(post[l].square().mean()) - targets[l]["mean"]) for l in targets}
+
+    _check_recursion(targets, list(targets), width, seeds, statistics, shifted_tanh=False)

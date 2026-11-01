@@ -1,5 +1,6 @@
 /- A fresh Gaussian layer retains its random input energy in the exact joint law. -/
-import TensorEngine.Proofs.CLT.TwoLayerLaw
+import TensorEngine.Proofs.Limits.MLP
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory
 
@@ -8,6 +9,43 @@ noncomputable section
 namespace TensorEngine.CLT
 
 open Limits Programs
+
+/-- A Gaussian layer can be represented using one fresh standard Gaussian vector. -/
+theorem linear_std_law {n d : ℕ} (σ : ℝ) (a : Fin d → ℝ) :
+    (weightLaw n d).map (fun W => Ops.linear (σ / Real.sqrt d) W a) =
+      (stdPi n).map (fun z i => σ * Real.sqrt (Ops.meanSquare d a) * z i) := by
+  have hc : (σ * Real.sqrt (Ops.meanSquare d a)) ^ 2 = σ ^ 2 * Ops.meanSquare d a := by
+    rw [mul_pow, Real.sq_sqrt (Ops.meanSquare_nonneg _ _)]
+  have hp := Measure.pi_map_pi (μ := fun _ : Fin n => gaussianReal 0 1)
+    (f := fun _ z => σ * Real.sqrt (Ops.meanSquare d a) * z)
+    (fun _ => (measurable_const_mul _).aemeasurable)
+  simp_rw [gaussianReal_map_const_mul] at hp
+  simp only [mul_zero, mul_one] at hp
+  rw [map_linear_gaussian, factor_sq_sum]
+  change _ = (Measure.pi fun _ : Fin n => gaussianReal 0 1).map _
+  rw [hp]
+  congr 2
+  funext i
+  congr 1
+  ext
+  simp only [Real.coe_toNNReal _ (mul_nonneg (sq_nonneg _) (Ops.meanSquare_nonneg _ _)), hc]
+  rfl
+
+lemma measurable_linear_weights {n d : ℕ} (σ : ℝ) (a : Fin d → ℝ) :
+    Measurable (fun W : Fin n → Fin d → ℝ => Ops.linear (σ / Real.sqrt d) W a) := by
+  refine measurable_pi_iff.2 fun i => ?_
+  simp only [Ops.linear_apply]
+  exact (Finset.measurable_sum _ fun j _ =>
+    ((measurable_pi_apply j).comp (measurable_pi_apply i)).mul_const _).mul_const _
+
+lemma measurable_meanSquare_comp {Ω : Type*} [MeasurableSpace Ω] {n : ℕ}
+    {h : Ω → Fin n → ℝ} (hh : Measurable h) :
+    Measurable (fun ω => Ops.meanSquare n (h ω)) := by
+  have he : (fun ω => Ops.meanSquare n (h ω)) = fun ω => (∑ i, h ω i ^ 2) / n :=
+    funext fun ω => Ops.meanSquare_eq _ _
+  rw [he]
+  exact (Finset.measurable_sum _ fun i _ =>
+    ((measurable_pi_apply i).comp hh).pow_const 2).div_const _
 
 lemma measurable_linear_step {Ω : Type*} [MeasurableSpace Ω] {n d : ℕ}
     {a : Ω → Fin d → ℝ} (ha : Measurable a) (σ : ℝ) :
@@ -60,6 +98,7 @@ lemma scaledGaussian_mean_eq_kernel {ψ : ℝ → ℝ} (hψ : Measurable ψ)
   rw [hlaw] at hi
   exact hi.symm
 
+#print axioms linear_std_law
 #print axioms layer_joint_law
 
 end TensorEngine.CLT

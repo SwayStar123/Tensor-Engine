@@ -240,7 +240,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Lipschitz readout rate. `LimitModel(fluctuations=True)` samples a conditionally Gaussian fresh readout with empirical
      Gram; its Monte Carlo error vanishes with particle count (linear witness excess kurtosis `6/V`). Runtime unchanged.
      The hidden-statistic covariance includes propagated kernel variance. Nonhomogeneous shifted-tanh/cosine has a
-     nonzero propagated contribution beyond layer 1; the two-layer joint kernel/statistic CLT is proved.
+     nonzero propagated contribution beyond layer 1; the joint energy/next-statistic CLT is proved at every depth.
      The independence assumption in `moment_fluctuation`'s RMS for deeper-layer, growing-output zero-limit moments
      has neither a proof nor a counterexample.
      Open: general layered programs (`layered_gram_statistic_joint_clt`, joint full empirical-Gram/next-statistic

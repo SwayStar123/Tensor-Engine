@@ -55,9 +55,13 @@ theorem correlated_network_readout_clt_identity_holds : correlated_network_reado
   ⟨CLT.correlated_network_covariance, CLT.correlated_network_covariance_det,
     CLT.correlated_network_readout_clt⟩
 
+theorem layered_joint_energy_statistic_clt_identity_holds : layered_joint_energy_statistic_clt_identity :=
+  fun φ ψ Cφ Cψ pφ pψ hφc hφ hψc hψ d0 σ x l hpos =>
+    CLT.layered_joint_energy_statistic_clt hφc hφ hψc hψ d0 σ x l hpos
+
 theorem two_layer_joint_statistic_clt_identity_holds : two_layer_joint_statistic_clt_identity :=
-  fun φ ψ Cφ Cψ pφ pψ hφc hφ hψc hψ d0 σ x hq =>
-    CLT.two_layer_joint_statistic_clt_computed hφc hφ hψc hψ d0 σ x hq
+  fun φ ψ Cφ Cψ pφ pψ hφc hφ hψc hψ d0 σ x hx hq =>
+    CLT.two_layer_joint_statistic_clt hφc hφ hψc hψ d0 σ x hx hq
 
 theorem shifted_tanh_cos_joint_clt_identity_holds : shifted_tanh_cos_joint_clt_identity :=
   ⟨CLT.shiftedTanh_cos_propagation_pos, CLT.shiftedTanh_cos_joint_clt⟩

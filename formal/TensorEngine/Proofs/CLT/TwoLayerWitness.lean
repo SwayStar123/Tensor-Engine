@@ -1,6 +1,6 @@
 /- A nonhomogeneous activation and a non-energy test exercise propagated kernel fluctuations. -/
 import TensorEngine.Proofs.CLT.GaussianVariancePositive
-import TensorEngine.Proofs.CLT.TwoLayer
+import TensorEngine.Proofs.CLT.Layered
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -120,24 +120,17 @@ lemma shiftedTanh_not_homogeneous :
     The jointly centered executed first-layer energy and second-layer statistic have nonsingular covariance. -/
 theorem shiftedTanh_cos_joint_clt :
     0 < shiftedTanhCosCovariance.det ∧
-      TendstoInDistribution
-        (twoLayerJointStatistic 1 shiftedTanh Real.cos (fun _ : Fin 1 => 1)
-          shiftedTanhEnergy (Real.exp (-shiftedTanhEnergy / 2))) atTop id
-        (fun n => law 1 n 2) (multivariateGaussian 0 shiftedTanhCosCovariance) := by
+      TendstoInDistribution (layeredJointStatistic 1 shiftedTanh Real.cos (fun _ : Fin 1 => 1) 1)
+        atTop id (fun n => law 1 n 2) (multivariateGaussian 0 shiftedTanhCosCovariance) := by
   refine ⟨shiftedTanhCosCovariance_det_pos, ?_⟩
-  have hq : twoLayerEnergy shiftedTanh 1 (fun _ : Fin 1 => 1) = shiftedTanhEnergy := by
-    simp [twoLayerEnergy, Ops.meanSquare_eq, shiftedTanhEnergy, gaussAvg]
-  have hm : (∫ z, Real.cos (1 * Real.sqrt shiftedTanhEnergy * z) ∂gaussianReal 0 1) =
-      Real.exp (-shiftedTanhEnergy / 2) := by
-    rw [scaledGaussianMean_eq Real.continuous_cos.measurable]
-    simp only [one_mul]
-    rw [gaussAvg_cos, Real.coe_toNNReal _ shiftedTanhEnergy_pos.le]
+  have hx : Ops.meanSquare 1 (fun _ : Fin 1 => (1 : ℝ)) = 1 := by simp [Ops.meanSquare_eq]
+  have hq : postKernel 1 shiftedTanh 1 1 = shiftedTanhEnergy := by
+    simp [postKernel, kernel, shiftedTanhEnergy]
   have h := two_layer_joint_statistic_clt shiftedTanh_lip.continuous shiftedTanh_growth
-    Real.continuous_cos cos_growth 1 1 (fun _ => 1) shiftedTanhEnergy hq shiftedTanhEnergy_pos
-  simp only [one_mul] at hm
-  simpa only [hm, Ops.meanSquare_eq, Fin.sum_univ_one, Finset.univ_unique, Finset.sum_singleton,
-    Nat.cast_one, one_pow, div_one, Real.sqrt_one, one_mul,
-    scaledGaussianSlope_cos shiftedTanhEnergy_pos, shiftedTanhCosCovariance] using h
+    Real.continuous_cos cos_growth 1 1 (fun _ => 1) (by simpa only [hx] using zero_lt_one)
+    (by simpa only [hx, hq] using shiftedTanhEnergy_pos)
+  simpa only [hx, hq, Real.sqrt_one, one_mul, scaledGaussianSlope_cos shiftedTanhEnergy_pos,
+    shiftedTanhCosCovariance] using h
 
 #print axioms shiftedTanh_cos_propagation_pos
 #print axioms shiftedTanh_cos_joint_clt

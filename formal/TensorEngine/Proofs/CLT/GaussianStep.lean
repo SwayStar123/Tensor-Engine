@@ -110,28 +110,9 @@ theorem gaussian_step_joint_clt (hκ : 0 ≤ κ) :
   have ht := h.tendsto
   simpa only [Function.comp_def, hlimit, Measure.map_id] using ht
 
-/-- The next statistic's variance is its fresh sampling variance plus propagated kernel variance. -/
-theorem gaussian_step_statistic_clt (hκ : 0 ≤ κ) :
-    TendstoInDistribution
-      (fun n (ω : Ω n × (Fin n → ℝ)) =>
-        Real.sqrt n * ((∑ i, ψ (σ * Real.sqrt (Q n ω.1) * ω.2 i)) / n -
-          ∫ z, ψ (σ * Real.sqrt q * z) ∂gaussianReal 0 1))
-      atTop id (fun n => (μ n).prod (stdPi n))
-      (gaussianReal 0 (Var[fun z => ψ (σ * Real.sqrt q * z); gaussianReal 0 1] +
-        scaledGaussianSlope ψ σ q ^ 2 * κ).toNNReal) := by
-  have h := (gaussian_step_joint_product_clt μ Q hQm q hq κ hQclt ψ hψc hψ σ).continuous_comp
-    (g := Prod.snd) continuous_snd
-  have hlimit := gaussian_pair_scalar_map hκ
-    (variance_nonneg (fun z => ψ (σ * Real.sqrt q * z)) (gaussianReal 0 1))
-    (scaledGaussianSlope ψ σ q)
-  refine ⟨h.forall_aemeasurable, aemeasurable_id, ?_⟩
-  have ht := h.tendsto
-  simpa only [Function.comp_def, hlimit, Measure.map_id] using ht
-
 end Step
 
 #print axioms gaussian_step_joint_product_clt
 #print axioms gaussian_step_joint_clt
-#print axioms gaussian_step_statistic_clt
 
 end TensorEngine.CLT

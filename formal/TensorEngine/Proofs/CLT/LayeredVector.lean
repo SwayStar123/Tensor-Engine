@@ -1,6 +1,6 @@
 /- Joint finite families of hidden statistics at arbitrary fixed Gaussian MLP depth. -/
 import TensorEngine.Proofs.CLT.Layered
-import TensorEngine.Proofs.CLT.TwoLayerVectorCovariance
+import TensorEngine.Proofs.CLT.LayerTestCovariance
 import TensorEngine.Proofs.CLT.FiniteGaussian
 
 open MeasureTheory ProbabilityTheory Filter Matrix
@@ -63,7 +63,7 @@ theorem layered_finite_statistic_clt {ι : Type*} [Fintype ι] [DecidableEq ι]
     (d0 : ℕ) (σ : ℝ) (x : Fin d0 → ℝ) (l : ℕ)
     (hpos : ∀ k ≤ l, 0 < postKernel σ φ (Ops.meanSquare d0 x) k) :
     TendstoInDistribution (layeredStatistics σ φ ψ x l) atTop id (fun n => law d0 n (l + 1))
-      (multivariateGaussian 0 (twoLayerTestCovariance (gaussianReal 0 1)
+      (multivariateGaussian 0 (layerTestCovariance (gaussianReal 0 1)
         (fun i z => ψ i (σ * Real.sqrt (postKernel σ φ (Ops.meanSquare d0 x) l) * z))
         (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
         (fun i => scaledGaussianSlope (ψ i) σ (postKernel σ φ (Ops.meanSquare d0 x) l)))) := by
@@ -79,15 +79,15 @@ theorem layered_finite_statistic_clt {ι : Type*} [Fintype ι] [DecidableEq ι]
   apply gaussian_vector_clt_of_projections (fun n => law d0 n (l + 1))
     (fun n => (measurable_layeredStatistics σ hφc.measurable
       (fun i => (hψc i).measurable) x l n).aemeasurable)
-    (twoLayerTestCovariance_posSemidef (gaussianReal 0 1) h2g
+    (layerTestCovariance_posSemidef (gaussianReal 0 1) h2g
       (layerEnergyVariance_nonneg σ φ (Ops.meanSquare d0 x) l) d)
   intro t
   have htc : Continuous (fun z => ∑ i, t i * ψ i z) :=
     continuous_finsetSum _ (fun i _ => (hψc i).const_mul (t i))
   have hs := layered_statistic_clt hφc hφ htc (finite_test_growth hψ t.ofLp) d0 σ x l hpos
   have he : layerStatisticVariance σ (fun z => ∑ i, t i * ψ i z) q κ =
-      t.ofLp ⬝ᵥ (twoLayerTestCovariance (gaussianReal 0 1) g κ d *ᵥ t.ofLp) := by
-    rw [layerStatisticVariance, twoLayerTestCovariance_quadratic (gaussianReal 0 1) h2g,
+      t.ofLp ⬝ᵥ (layerTestCovariance (gaussianReal 0 1) g κ d *ᵥ t.ofLp) := by
+    rw [layerStatisticVariance, layerTestCovariance_quadratic (gaussianReal 0 1) h2g,
       scaledGaussianSlope_sum (fun i => (hψc i).measurable) hψ t.ofLp σ q]
     dsimp only [g, d]
     ring

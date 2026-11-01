@@ -29,6 +29,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_adam_batch.py::test_adam_batch_limit",
     "test_claims_adam_limit.py::test_adam_t_steps_limit",
     "test_claims_adam_relu.py::test_limit_has_no_atom_at_the_kinks",
+    "test_claims_clt.py::test_layered_clt_variances_match_the_executed_engine_mlp",
     "test_claims_limits.py::test_gp_kernel_recursion_numeric",
     "test_claims_limits.py::test_netsor_master_theorem_numeric",
     "test_claims_muon_limit.py::test_muon_limit_numeric",
