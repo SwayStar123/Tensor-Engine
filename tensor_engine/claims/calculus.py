@@ -175,12 +175,30 @@ DUAL_STEP = Claim(
 """,
 )
 
+def _damped_lines(line: str, inner: str) -> str:
+    """`max_norm_step` (h) for the lines indexed by ``line`` (rows: "i", columns: "j"), as Lean."""
+    norm = f"Real.sqrt (∑ {inner}, X i j ^ 2)"
+    sum_norms = f"(∑ {line}, {norm})"
+    ball = lambda b: f"∀ {line}, ∑ {inner}, {b} i j ^ 2 ≤ r ^ 2"
+    nonzero = f"∑ {inner}, X i j ^ 2 ≠ 0"
+    primed = "X i j'" if line == "i" else "X i' j"
+    return f"""(∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r eps γ : ℝ), 0 ≤ r → 0 ≤ eps →
+  (∀ i j, L i j = r * (X i j / (Real.sqrt (∑ {inner}', {primed} ^ 2) + eps))) →
+  γ = eps * (∑ {line}, {norm} / ({norm} + eps)) / {sum_norms} →
+  ({ball('L')}) ∧ {_pair('X', 'L')} = (1 - γ) * (r * {sum_norms}) ∧
+  (∀ B : Matrix (Fin m) (Fin n) ℝ, ({ball('B')}) → (1 - γ) * ({_pair('X', 'B')}) ≤ {_pair('X', 'L')}) ∧
+  γ ≤ eps * ((Finset.univ.filter (fun {line} => {nonzero})).card : ℝ) / {sum_norms} ∧
+  ∀ μ : ℝ, 0 < μ → (∀ {line}, ∑ {inner}, X i j ^ 2 = 0 ∨ μ ≤ {norm}) → γ ≤ eps / (μ + eps) ∧
+    ∀ B : Matrix (Fin m) (Fin n) ℝ, ({ball('B')}) → (1 - eps / (μ + eps)) * ({_pair('X', 'B')}) ≤ {_pair('X', 'L')})"""
+
+
 MAX_NORM_STEP = Claim(
     name="max_norm_step",
     used_by=("max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their "
              "max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes), "
              "max_norm.rescaled (the own step rescaled into every use's ball, which `max_norm.step` takes per group), "
-             "max_norm.certified (the duality gap of the ADMM solve)"),
+             "max_norm.certified (the duality gap of the ADMM solve), unit_ball.UnitBall.lmo with eps (a line use's "
+             "damped own step, which `dual.Dual.direction` and `max_norm.step` take: (h))"),
     statement=("On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are at "
                "most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= sqrt(n) "
                "b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if every row has "
@@ -201,12 +219,20 @@ MAX_NORM_STEP = Claim(
                "residual parts add up to g with each zero off its part (its arithmetic), and that the code's scaled "
                "operator, line and entry values are the n_k of these statements (the definitions). (g) Over any "
                "nonnegative positively homogeneous n_j and any set P of matrices closed under nonnegative scaling (the "
-               "plain step: all matrices; the tangent step: a tangent space), with D in P, n_k(D) <= 1, D maximising <G, "
-               ".> over P with n_k <= 1, n_j <= C n_k on P, s = max(1, max_j n_j(D)) (`rescaled`, and the tangent step "
-               "through `max_norm.within_uses`): D / s is in P and every n_j(D / s) <= 1, and every X in P and "
-               "all balls has <G, X> / max(1, C) <= <G, D / s>; if C <= 1, s = 1 and D maximises <G, .> over P with all "
-               "balls (the executed own step is Newton-Schulz's, damped: the idealisation, see `max_norm`). Exponent "
-               "reading: sqrt(N^size) = N^(size / 2)."),
+               "plain step: all matrices; the tangent step: a tangent space), with D in P, n_k(D) <= 1, D a (1 - "
+               "gamma)-maximiser ((1 - gamma) <G, X> <= <G, D> for every X in P with n_k(X) <= 1), n_j <= C n_k on P, "
+               "s = max(1, max_j n_j(D)) (`rescaled`, and the tangent step through `max_norm.within_uses`): D / s is in "
+               "P and every n_j(D / s) <= 1, and every X in P and all balls has (1 - gamma) <G, X> / max(1, C) <= "
+               "<G, D / s>; if C <= 1, s = 1 and (1 - gamma) <G, X> <= <G, D> there. gamma is the tangent step's "
+               "certified gap (`tangent.steepest`: <G, D> >= (1 - gap) ||G + N||_* >= (1 - gap) <G, A> for tangent A in "
+               "its ball, `tangent_duality` (i); its zero step below the rounding floor is gamma = 1, the gap it "
+               "records). (h) The own step of a line use damped by eps (`UnitBall.lmo`), by rows and by columns, L_i = "
+               "r x_i / (N_i + eps) with N_i = |x_i|, is in the ball, has <X, L> = (1 - gamma) r Sum_i N_i exactly "
+               "with gamma = eps Sum_i N_i / (N_i + eps) / Sum_i N_i, and is a (1 - gamma)-maximiser over the ball; "
+               "gamma <= k eps / Sum_i N_i (k nonzero lines: small where the mass is) and gamma <= eps / (mu + eps), "
+               "mu > 0 at most every nonzero line's norm, with the maximiser at that gamma too. The sign's step is "
+               "exact (gamma = 0, `tangent_duality` (h)); an operator use's Newton-Schulz step is not covered (its "
+               "band, `spectral_entry_scale`). Exponent reading: sqrt(N^size) = N^(size / 2)."),
     terms=((("size", F(1, 2)),),),
     lean_identity=f"""
 (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
@@ -259,16 +285,19 @@ MAX_NORM_STEP = Claim(
   {_pair('H', 'D')} ≤ (∑ i, Real.sqrt (∑ j, H i j ^ 2)) / a) ∧
 (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ i j, |D i j| ≤ 1) →
   {_pair('H', 'D')} ≤ ∑ i, ∑ j, |H i j|) ∧
-∀ (K m n : ℕ) (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C : ℝ) (G D : Matrix (Fin m) (Fin n) ℝ)
-    (P : Matrix (Fin m) (Fin n) ℝ → Prop),
+(∀ (K m n : ℕ) (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C γ : ℝ)
+    (G D : Matrix (Fin m) (Fin n) ℝ) (P : Matrix (Fin m) (Fin n) ℝ → Prop),
   (∀ (t : ℝ) X, P X → 0 ≤ t → P (t • X)) → (∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) →
   (∀ j X, 0 ≤ nrm j X) → P D → nrm k D ≤ 1 →
-  (∀ X, P X → nrm k X ≤ 1 → {_pair('G', 'X')} ≤ {_pair('G', 'D')}) → (∀ j X, P X → nrm j X ≤ C * nrm k X) →
+  (∀ X, P X → nrm k X ≤ 1 → (1 - γ) * ({_pair('G', 'X')}) ≤ {_pair('G', 'D')}) →
+  (∀ j X, P X → nrm j X ≤ C * nrm k X) →
   ∀ s, s = max 1 (Finset.univ.sup' ⟨k, Finset.mem_univ k⟩ fun j => nrm j D) →
     P (s⁻¹ • D) ∧ (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
-    (∀ X, P X → (∀ j, nrm j X ≤ 1) → ({_pair('G', 'X')}) / max 1 C ≤ {_pair('G', 's⁻¹ • D')}) ∧
+    (∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * ({_pair('G', 'X')}) / max 1 C ≤ {_pair('G', 's⁻¹ • D')}) ∧
     (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
-      ∀ X, P X → (∀ j, nrm j X ≤ 1) → {_pair('G', 'X')} ≤ {_pair('G', 'D')})
+      ∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * ({_pair('G', 'X')}) ≤ {_pair('G', 'D')})) ∧
+{_damped_lines('i', 'j')} ∧
+{_damped_lines('j', 'i')}
 """,
     lean_scaling="""
 ∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ ({c0_size} * s)
@@ -288,11 +317,7 @@ _LMO_ENTRIES = "∀ i j, L i j = r * ((SignType.sign (X i j) : SignType) : ℝ)"
 
 
 def _lmo_certificate(ball: str, lmo: str) -> str:
-    """<G, A> <= <X, L> for A in the ball, L the LMO of X, X = G + a normal vector at W (Stiefel: W S, S symmetric, A
-    tangent W^T A + A^T W = 0; per-row sphere: diag(c) W, A tangent <w_i, a_i> = 0), as Lean."""
-    stiefel = ("∀ S : Matrix (Fin n) (Fin n) ℝ, Matrix.transpose S = S → X = G + W * S → "
-               "Matrix.transpose W * A + Matrix.transpose A * W = 0")
-    sphere = "∀ c : Fin m → ℝ, X = G + Matrix.diagonal c * W → (∀ i, ∑ j, W i j * A i j = 0)"
+    """<G, A> <= <X, L> for A in the ball with <N, A> = 0, X = G + N and L the LMO of X, as Lean."""
     if lmo == "spectral":
         tail = (f"∀ (q : ℕ) (U : Matrix (Fin m) (Fin q) ℝ) (V : Matrix (Fin n) (Fin q) ℝ) (s : Fin q → ℝ), "
                 f"Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ k, 0 ≤ s k) → "
@@ -300,8 +325,8 @@ def _lmo_certificate(ball: str, lmo: str) -> str:
                 f"{_pair('G', 'A')} ≤ {_pair('X', 'r • (U * Matrix.transpose V)')}")
     else:
         tail = (f"∀ L : Matrix (Fin m) (Fin n) ℝ, ({lmo}) → {_pair('G', 'A')} ≤ {_pair('X', 'L')}")
-    head = "∀ (m n : ℕ) (W A G X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r →"
-    return (f"({head}\n  ({stiefel} → ({ball}) → {tail}) ∧\n  ({sphere} → ({ball}) → {tail}))")
+    return (f"(∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → {_pair('N', 'A')} = 0 →\n"
+            f"  ({ball}) → {tail})")
 
 
 TANGENT_DUALITY = Claim(
@@ -309,12 +334,13 @@ TANGENT_DUALITY = Claim(
     used_by=("tangent.steepest (the step made tangent, to float64 rounding, by `tangent.normal`'s projection, and its "
              "certified gap), executed by `torch_optim.EngineOptimizer` for step='tangent'"),
     statement=("Steepest descent over a constraint's tangent space: max <G, A>_F over tangent A with ||A|| <= 1. "
-               "Exact: (a) Stiefel (tall W, tangent W^T A + A^T W = 0): <G - W S, A> = <G, A> for every symmetric S, "
-               "so <G, A> = <X, A> <= ||X||_* for every X in G + {W S}; (b) if S is symmetric and W^T W S + S W^T W "
-               "= W^T A + A^T W, then A - W S is tangent; (c), (d): the same for a per-row sphere (tangent <w_i, "
-               "a_i> = 0 for each row; multiplier diag(c) W; projection a_i - (<w_i, a_i> / |w_i|^2) w_i); (e) the "
-               "pairing is transpose-invariant, so a wide Stiefel matrix and a per-column sphere are (a)-(d) for the "
-               "transpose, and the Frobenius sphere is (c)-(d) for the flattened matrix (one row). (f) The solve "
+               "Exact: (a) Stiefel (tall W, tangent W^T A + A^T W = 0): <W S, A> = 0 for every symmetric S; (b) if S "
+               "is symmetric and W^T W S + S W^T W = W^T A + A^T W, then A - W S is tangent; (c), (d): the same for a "
+               "per-row sphere (tangent <w_i, a_i> = 0 for each row; normal diag(c) W; projection a_i - (<w_i, a_i> / "
+               "|w_i|^2) w_i); (e) the normals `tangent.normal` reaches through a transpose or a flattening: wide "
+               "Stiefel (tangent W A^T + A W^T = 0) S W, a per-column sphere W diag(c), the Frobenius sphere (tangent "
+               "<W, A> = 0) c W, all orthogonal to tangent A, and the Frobenius projection A - (<W, A> / |W|^2) W is "
+               "tangent (wide Stiefel's and the per-column projections are (b), (d) for W^T, A^T). (f) The solve "
                "`tangent.normal` executes: for V orthonormal, W^T W = V diag(d) V^T and every d_i + d_j != 0 (full "
                "column rank, which the execution checks), S = V ((V^T M V)_ij / (d_i + d_j)) V^T, M = W^T A + A^T W, "
                "is symmetric, the unique solution of W^T W S + S W^T W = M, and A - W S is tangent (exact "
@@ -326,28 +352,31 @@ TANGENT_DUALITY = Claim(
                "as the code's division by 1), by column, r sign(X), and for X = U diag(s) V^T (orthonormal U, V, "
                "s >= 0) L = r U V^T, with <X, L> = r Sum |x_i| (resp. Sum |X_ij|, Sum s) and <X, D> <= r Sum s for "
                "every D of operator norm <= r (`dual_step` (c) is r = sqrt(m / n)). So ||X||_* = <X, L> "
-               "is the dual norm, which `tangent.steepest` computes exactly (`UnitBall.dual`; the executed spectral LMO "
-               "drops singular values below `unit_ball.RANK_TOLERANCE` of the top, so <X, L> can fall short of it), "
-               "and (i), the certificate: for A tangent in the "
-               "ball, X = G + a normal vector (W S with S symmetric, or diag(c) W) and L the LMO of X, <G, A> <= "
-               "<X, L>; so ||X||_* - <G, A> bounds the step's suboptimality for every such X and every tangent A in "
-               "the ball. About the mathematical step; the execution is in float64."),
+               "is the dual norm, whose formula `tangent.steepest` computes (`UnitBall.dual`; the executed spectral "
+               "LMO drops singular values below `unit_ball.RANK_TOLERANCE` of the top, so <X, L> can fall short of "
+               "it), and (i), the certificate: for A in the ball, N with <N, A> = 0 (every normal of (a), (c), (e) "
+               "at a tangent A), X = G + N and L the LMO of X, <G, A> <= <X, L>; so ||X||_* - <G, A> bounds the "
+               "step's suboptimality for every such X and every tangent A in the ball. About the mathematical step; "
+               "the execution is in float64."),
     terms=(),
     lean_identity=f"""
-(∀ (m n : ℕ) (W A G : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
-  Matrix.transpose S = S → Matrix.transpose W * A + Matrix.transpose A * W = 0 →
-  {_pair('G - W * S', 'A')} = {_pair('G', 'A')}) ∧
+(∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
+  Matrix.transpose S = S → Matrix.transpose W * A + Matrix.transpose A * W = 0 → {_pair('W * S', 'A')} = 0) ∧
 (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
   Matrix.transpose S = S →
   Matrix.transpose W * W * S + S * (Matrix.transpose W * W) = Matrix.transpose W * A + Matrix.transpose A * W →
   Matrix.transpose W * (A - W * S) + Matrix.transpose (A - W * S) * W = 0) ∧
-(∀ (m n : ℕ) (W A G : Matrix (Fin m) (Fin n) ℝ) (c : Fin m → ℝ),
-  (∀ i, ∑ j, W i j * A i j = 0) →
-  {_pair('G - Matrix.diagonal c * W', 'A')} = {_pair('G', 'A')}) ∧
+(∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : Fin m → ℝ),
+  (∀ i, ∑ j, W i j * A i j = 0) → {_pair('Matrix.diagonal c * W', 'A')} = 0) ∧
 (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ), (∀ i, ∑ j, W i j ^ 2 ≠ 0) →
   ∀ i, ∑ j, W i j * (A i j - (∑ j', W i j' * A i j') / (∑ j', W i j' ^ 2) * W i j) = 0) ∧
-(∀ (m n : ℕ) (X A : Matrix (Fin m) (Fin n) ℝ),
-  ∑ j, ∑ i, Matrix.transpose X j i * Matrix.transpose A j i = ∑ i, ∑ j, X i j * A i j) ∧
+(∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin m) (Fin m) ℝ),
+  Matrix.transpose S = S → W * Matrix.transpose A + A * Matrix.transpose W = 0 → {_pair('S * W', 'A')} = 0) ∧
+(∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : Fin n → ℝ),
+  (∀ j, ∑ i, W i j * A i j = 0) → {_pair('W * Matrix.diagonal c', 'A')} = 0) ∧
+(∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : ℝ), {_pair('W', 'A')} = 0 → {_pair('c • W', 'A')} = 0) ∧
+(∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ), ∑ i, ∑ j, W i j ^ 2 ≠ 0 →
+  ∑ i, ∑ j, W i j * (A i j - (∑ i', ∑ j', W i' j' * A i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) = 0) ∧
 (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ)
     (S : Matrix (Fin n) (Fin n) ℝ),
   Matrix.transpose V * V = 1 → Matrix.transpose W * W = V * Matrix.diagonal d * Matrix.transpose V →

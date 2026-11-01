@@ -2,8 +2,10 @@
 bias's slices), each a `UnitBall` on its use's part of the (rows, cols) view.
 
 The use governing a group of overlapping uses along the scaling axes (`ParamNorm.governs`) has its own step rescaled
-into every ball (`rescaled`): for an exact own step within max(1, C) of steepest descent, steepest when C <= 1, with
-C = max_j sup n_j / n_k (`bound`; claim `max_norm_step` (g)). The executed own step is damped and Newton-Schulz's.
+into every ball (`rescaled`): for an own step that is a (1 - γ)-maximiser in its ball, within max(1, C) / (1 - γ) of
+steepest descent, with C = max_j sup n_j / n_k (`bound`; claim `max_norm_step` (g)). γ: eps Sum_i N_i / (N_i +
+eps) / Sum_i N_i over the line norms N_i for a damped line step ((h)), 0 for the sign, the certified gap for a
+tangent step; an operator use's Newton-Schulz step is not covered.
 ``solve``: where C > 1, an ADMM solve to a certified gap (`certified`).
 """
 from __future__ import annotations
@@ -113,7 +115,8 @@ def step(uses, u, own, eps: float, solve: bool, gap: float):
 
 def within_uses(uses, a):
     """The tangent step ``a`` of the governing use's ball divided by max(1, max_j n_j(a)): still tangent, in every
-    use's ball, with claim `max_norm_step` (g)'s guarantee (`rescaled`, P the tangent space). ``a`` without ``uses``."""
+    use's ball, with claim `max_norm_step` (g)'s guarantee (`rescaled`, P the tangent space, γ ``a``'s certified gap).
+    ``a`` without ``uses``."""
     if not uses:
         return a
     groups = plan(uses, *a.shape)

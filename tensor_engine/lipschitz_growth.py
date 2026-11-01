@@ -37,6 +37,9 @@ ASSUMED = (
     "along a ray growing the block count the recurrence reads its per-block exponents as exact (two-sided, the "
     "weights' step part attained): a per-block c ~ log L / L has upper exponent -1 yet the blocks multiply to "
     "Theta(L), not Theta(1)",
+    "a growth faster than every power reads every leaf's exponent as exact: a product takes it from one factor only "
+    "through the others' lower exponents (`GROWTH_ALGEBRA`), so a factor's stated exponent, an upper one, is read as "
+    "also a lower one",
     "constants whose growth is not derived (unit scaling's op constants, fixed tables) are reported open",
 )
 
@@ -68,8 +71,8 @@ _FIRST = {"product": ("infinite", "open", "faster"), "sum": ("infinite", "faster
 
 def _combine(kind: str, gs: list[Growth]) -> Growth:
     """The growth of a sum / product / min / max of bounds with these growths (`claims.GROWTH_ALGEBRA`: powers by the
-    exponent algebra; "faster" is taken by a sum or max from one such term whatever the others are, by a product only
-    where the others have lower exponents (read as exact, `ASSUMED`), by a min only if all are)."""
+    exponent algebra; "faster" is taken by a sum or max from one such term whatever the others are, by a product
+    from one such factor, the others' upper exponents read as also lower ones (`ASSUMED`), by a min only if all are)."""
     zero = [g for g in gs if g.kind == "zero"]
     if zero and (kind in ("product", "min") or len(zero) == len(gs)):
         return zero[0]
@@ -174,7 +177,8 @@ def _part(bound: Bound, ray: Mapping[str, Fraction], leaf) -> tuple[float | None
 def blocks_product(factor: Bound, stack: Stack, ray: Mapping[str, Fraction], leaf) -> Growth:
     """The growth of the product of the blocks' factors (each ``factor``, one block's): along a ray that does not grow
     the stack, the fold of `claims.GROWTH_ALGEBRA`'s product. Else, with factor = c + R (c its exact part constant, R
-    the rest, >= 0, of exponent e on the ray, exact and uniform over blocks) and d > 0 the block count's exponent on it
+    the rest, >= 0, of exponent e on the ray, exact and uniform over blocks, read as `RESIDUAL_PRODUCT`'s one-sided
+    bounds by `GROWTH_ALGEBRA`'s bridge) and d > 0 the block count's exponent on it
     (`claims.RESIDUAL_PRODUCT`): c > 1: faster (every block multiplies by more than c); c = 1: no R gives 1, R faster
     than every power or d + e > 0 gives faster, d + e < 0 gives bounded (power 0), d + e = 0 bounded only if sum R is
     (assumed); c < 1, 0 or undetermined: open."""

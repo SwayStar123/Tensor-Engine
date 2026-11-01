@@ -294,26 +294,34 @@ def test_dual_entries_and_eps(g, fans):
 
 @pytest.mark.parametrize("shape", [(7, 3), (3, 7), (4, 4)])
 def test_tangent_duality_holds_for_the_executed_projection_and_balls(shape):
-    """`tangent_duality` on the executed code (`tangent.normal`, `UnitBall`), at a W off the Stiefel manifold: the
-    projection's normal part is W S with S symmetric (the wide case transposed) and what it leaves is tangent ((b));
-    the multiplier drops out of the pairing with a tangent A ((a)); per-row spheres likewise ((c), (d)); every point
-    of each executed ball pairs with X at most the dual value <X, lmo(X)> ((f), (g); the matrix ball is
-    `dual_step`'s)."""
+    """`tangent_duality` on the executed code (`tangent.normal`, `UnitBall`), at a W off the manifold: each executed
+    normal part N has the claim's form, W S (tall Stiefel) or S W (wide) with S symmetric ((a), (e)), diag(c) W (per-row
+    sphere, (c)), W diag(c) (per-column) or c W (Frobenius) ((e)); what it leaves of A is tangent ((b), (d), (e)), so N
+    drops out of the pairing with it (<N, A> = 0, (i)'s premise); every point of each executed ball pairs with X at
+    most the dual value <X, lmo(X)> ((g), (h); the matrix ball is `dual_step`'s)."""
     from tensor_engine.tangent import normal
     generator = torch.Generator().manual_seed(5)
     w, a, g = (torch.randn(*shape, generator=generator, dtype=torch.float64) for _ in range(3))
-    tall = shape[0] >= shape[1]
-    wt, at = (w, a) if tall else (w.T, a.T)
+
+    def check(n, form, tangency):
+        torch.testing.assert_close(n, form, rtol=0, atol=1e-12)
+        assert tangency(a - n).abs().max() < 1e-12
+        assert math.isclose(((g - n) * (a - n)).sum().item(), (g * (a - n)).sum().item(), rel_tol=1e-12)
+
     n = normal(w, "stiefel", "matrix", "in")(a)
-    s = torch.linalg.lstsq(wt, n if tall else n.T).solution
-    torch.testing.assert_close(wt @ s, n if tall else n.T, rtol=0, atol=1e-12)
+    if shape[0] >= shape[1]:
+        s = torch.linalg.lstsq(w, n).solution
+        check(n, w @ s, lambda t: w.T @ t + t.T @ w)
+    else:
+        s = torch.linalg.lstsq(w.T, n.T).solution.T
+        check(n, s @ w, lambda t: w @ t.T + t @ w.T)
     torch.testing.assert_close(s, s.T, rtol=0, atol=1e-12)
-    t = at - (n if tall else n.T)
-    assert (wt.T @ t + t.T @ wt).abs().max() < 1e-12
-    tangent = t if tall else t.T
-    assert math.isclose(((g - n) * tangent).sum().item(), (g * tangent).sum().item(), rel_tol=1e-12)
-    rows = a - normal(w, None, "row", "in")(a)
-    assert (w * rows).sum(1).abs().max() < 1e-12
+    n = normal(w, None, "row", "in")(a)
+    check(n, w * ((n * w).sum(1, keepdim=True) / (w * w).sum(1, keepdim=True)), lambda t: (w * t).sum(1))
+    n = normal(w, None, "row", "out")(a)
+    check(n, w * ((n * w).sum(0, keepdim=True) / (w * w).sum(0, keepdim=True)), lambda t: (w * t).sum(0))
+    n = normal(w, None, "matrix", "in")(a)
+    check(n, w * ((n * w).sum() / (w * w).sum()), lambda t: (w * t).sum())
     for ball in (UnitBall("matrix", (0.5, -0.5)), UnitBall("columns", (0.5, 0.0)), UnitBall("rows", (0.0, -0.5)),
                  UnitBall("entries")):
         dual = (g * ball.lmo(g)).sum().item()
@@ -334,6 +342,26 @@ def test_executed_dual_singular_values_are_the_claims():
     row = Dual(kind="rows").execute(g[:1], {}, 1, (0.9, 0.99), 1e-12)
     assert math.isclose(torch.linalg.svdvals(column).item(), math.sqrt(12), rel_tol=1e-9)
     assert math.isclose(torch.linalg.svdvals(row).item(), math.sqrt(1 / 20), rel_tol=1e-9)
+
+
+@pytest.mark.parametrize("ball", [UnitBall("rows", (0.0, -0.5)), UnitBall("columns", (0.5, 0.0))],
+                         ids=["rows", "columns"])
+def test_the_damped_line_step_is_the_claimed_approximate_maximiser(ball):
+    """`max_norm_step` (h) on the executed `UnitBall.lmo` with eps: in the ball and <X, L> >= (1 - gamma) ||X||_*,
+    gamma = eps / (mu + eps), mu the smallest nonzero line norm (a zero line in X); equal when every nonzero line has
+    norm mu, so gamma is not loose."""
+    generator = torch.Generator().manual_seed(2)
+    x = torch.randn(6, 5, generator=generator, dtype=torch.float64)
+    x.select(ball.axis ^ 1, 0).zero_()          # one zero line
+    eps = 0.3
+    for x in (x, x / x.norm(dim=ball.axis, keepdim=True).clamp_min(1e-300) * 0.7):
+        lines = x.norm(dim=ball.axis)
+        mu = lines[lines > 0].min().item()
+        step = ball.lmo(x, eps)
+        assert ball.norm(step) <= 1 + 1e-12
+        value, bound = (x * step).sum().item(), (1 - eps / (mu + eps)) * ball.dual(x).item()
+        assert value >= bound * (1 - 1e-12)
+        assert math.isclose(value, bound, rel_tol=1e-12) == bool(torch.allclose(lines[lines > 0], lines.max()))
 
 
 # the four forms of a use norm on a (rows, cols) view, unit scales; lines: 0 columns, 1 rows

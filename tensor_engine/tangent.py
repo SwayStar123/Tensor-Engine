@@ -76,8 +76,8 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
     certified relative gap (||X||_* - <g, A>) / ||X||_* <= ``gap``. ADMM starts from the cold iterate lmo(P_T g) and
     the previous step's multiplier (``state``'s ``tangent_u``); ``state`` records the gap reached, the iterations
     taken, the share ||P_T g||_F / ||g||_F of g's tangent part and the projection's ``tangent_rounding`` (`Normal`).
-    Zero when the share is at most that: g's tangent part is then not determined by float64 (exactly zero, every
-    feasible A gives 0)."""
+    Zero when the share is at most that: g's tangent part is then not determined by float64; the gap recorded is 1
+    (gamma = 1 in claim `max_norm_step` (g)), 0 where the tangent part is exactly zero (every feasible A gives 0)."""
     import torch
 
     if iterations < 1:
@@ -88,7 +88,7 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
     state["tangent_share"] = (tangent_g.norm() / g64.norm()).item() if g.any() else 0.0
     state["tangent_rounding"] = exact.rounding
     if state["tangent_share"] <= exact.rounding:
-        state.update(tangent_gap=0.0, tangent_iterations=0)
+        state.update(tangent_gap=1.0 if tangent_g.any() else 0.0, tangent_iterations=0)
         return torch.zeros_like(tangent_g)
     dtype = torch.float64 if w.dtype == torch.float64 else torch.float32
     work = exact if dtype == torch.float64 else normal(w.to(dtype), constraint, per, side)

@@ -191,10 +191,26 @@ private lemma ratio_mul_lower {f g : ℕ → ℝ} {b : ℝ} (hf : ∀ᶠ n in at
   rw [Real.log_mul hfn.ne' (hpow.trans_le hgn).ne', add_div]
   linarith
 
+/-- An exponent `a` (the limit of `log f / log n`) gives `n^(a - ε) ≤ f ≤ n^(a + ε)` eventually. -/
+private lemma ratio_bounds {f : ℕ → ℝ} {a : ℝ} (hf : ∀ᶠ n in atTop, 0 < f n)
+    (ha : Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) atTop (𝓝 a)) (ε : ℝ) (hε : 0 < ε) :
+    ∀ᶠ n : ℕ in atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε) := by
+  filter_upwards [ha.eventually (Ioo_mem_nhds (by linarith : a - ε < a) (by linarith : a < a + ε)), hf, log_nat_pos,
+    one_le_nat] with n hn hfn hlog h1
+  have hnpos : (0 : ℝ) < n := by linarith
+  obtain ⟨hlo, hhi⟩ := hn
+  rw [lt_div_iff₀ hlog] at hlo
+  rw [div_lt_iff₀ hlog] at hhi
+  constructor
+  · rw [← Real.log_le_log_iff (Real.rpow_pos_of_pos hnpos _) hfn, Real.log_rpow hnpos]
+    exact hlo.le
+  · rw [← Real.log_le_log_iff hfn (Real.rpow_pos_of_pos hnpos _), Real.log_rpow hnpos]
+    exact hhi.le
+
 theorem lipschitz_growth_algebra_identity_holds : lipschitz_growth_algebra_identity := by
   refine ⟨fun f g a b hf0 hg0 hf hg => ⟨upper_mul hf0 hg0 hf hg, upper_add hf hg, upper_min hf hg, upper_max hf hg⟩,
     ?_, ?_, ?_, fun f g hf hg ha => ratio_absorb hf hg ha, fun f g b hf ha hg => ratio_mul_lower hf ha hg,
-    fun f hf => pow_le_iff_ratio hf⟩
+    fun f hf => pow_le_iff_ratio hf, fun f a hf ha ε hε => ratio_bounds hf ha ε hε⟩
   · intro f g a b hf hg ha hb
     obtain ⟨hmul, hmax, hmin⟩ := ratio_splits hf hg
     obtain ⟨hlow, hup⟩ := ratio_sum_bounds hf hg

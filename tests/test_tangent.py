@@ -162,6 +162,7 @@ def test_a_rectangular_stiefel_step_is_solved(ball):
 
 
 def test_a_gradient_without_tangent_part_takes_no_step():
+    """A zero gradient: its tangent part is exactly zero, so the zero step is optimal and its recorded gap is 0."""
     w, _ = _point("stiefel", (5, 3), 0)
     state = {}
     assert not steepest(torch.zeros(5, 3, **DOUBLE), w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, state).any()
@@ -211,11 +212,13 @@ def test_a_gradient_in_the_normal_space_takes_a_zero_step_with_its_share_recorde
     rounding-noise tangent part ADMM used to chase until it raised, and multiples of W on the spheres): its tangent
     part is not determined by float64 (its share is at most the projection's rounding bound), so the step is exactly
     zero with no raise, no iteration, and the share and the bound recorded; the bound is above the share, as derived,
-    with at most a tenth of it used here."""
+    with at most a tenth of it used here. The gap recorded is 1 (the zero step is gamma = 1 in `max_norm_step` (g))
+    unless the executed tangent part is exactly zero, where the zero step is optimal (gap 0)."""
     constraint, per, side, w, g = _normal_gradients()[case]
     state = {}
     step = steepest(g, w, ball, constraint, per, side, 1e-3, 5000, state)
-    assert not step.any() and state["tangent_iterations"] == 0 and state["tangent_gap"] == 0.0
+    rounded = (g - normal(w, constraint, per, side)(g)).any()
+    assert not step.any() and state["tangent_iterations"] == 0 and state["tangent_gap"] == (1.0 if rounded else 0.0)
     assert 0 <= state["tangent_share"] <= state["tangent_rounding"]
     assert state["tangent_share"] <= 0.1 * state["tangent_rounding"] or state["tangent_share"] == 0.0
 
