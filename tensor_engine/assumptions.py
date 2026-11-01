@@ -185,9 +185,9 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "
     "init-map prefix bound: each block's init map (an `Acting` with `decorrelates`: drawn independently per block with "
-    "mean zero; a lerp's interpolation weight is taken as such) acts on a vector, under a history, that its sign "
-    "flip leaves unchanged. Gradient training breaks that (the gradients read the map); where it holds the reading is "
-    "a theorem for the pre-norm stack (`prenorm_stream_init_part_one`, `prenorm_hdepth_from_symmetry`).",
+    "mean zero) acts on a vector, under a history, that its sign flip leaves unchanged. Gradient training breaks that "
+    "(the gradients read the map); where it holds the reading is a theorem for the pre-norm stack "
+    "(`prenorm_stream_init_part_one`, `prenorm_hdepth_from_symmetry`).",
 )
 
 GROWN_MAP_ATTAINMENT = Stated(

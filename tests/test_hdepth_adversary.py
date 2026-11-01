@@ -76,9 +76,9 @@ def test_propagated_recurrence_advances_by_channel_sum():
 
 def test_propagated_recurrence_crosses_relu_gates_in_both_directions():
     cfg = SearchConfig(depths=(2,), width=2, steps=1, epochs=0, restarts=1, search_seeds=1, norm_eps=0.2)
-    initial = ((torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=DTYPE),
+    initial = ((torch.tensor([[1.0, 0.0], [1.0, 1.0]], dtype=DTYPE),
                 torch.tensor([[0.7, -0.3], [0.2, 0.9]], dtype=DTYPE)),) * 2
-    previous = tuple((a + torch.tensor([[-1.1, 0.4], [0.3, -0.8]], dtype=DTYPE),
+    previous = tuple((a + torch.tensor([[-3.0, -0.8], [0.3, -0.8]], dtype=DTYPE),
                       b + torch.tensor([[0.2, -0.1], [-0.4, 0.3]], dtype=DTYPE)) for a, b in initial)
     final = tuple((a + torch.tensor([[-2.0, 0.0], [0.0, -2.0]], dtype=DTYPE),
                    b + torch.tensor([[-0.5, 0.8], [0.6, -0.2]], dtype=DTYPE)) for a, b in previous)
@@ -98,12 +98,13 @@ def test_propagated_recurrence_crosses_relu_gates_in_both_directions():
                  wb0 @ dh[1] + gb @ dh[1] + wb0 @ dh[0],
                  wb0 @ (dh[2] + dh[3]), gb @ (dh[2] + dh[3]))
         expected.append(block)
-        masks.extend((pre > 0, pre + da[0] > 0, pre + da[2] + da[3] > 0))
+        masks.append((pre > 0, pre + da[0] > 0, pre + da[2] > 0, pre + da[3] > 0))
         stream = stream + len(initial) ** -0.5 * (wb0 @ torch.relu(pre))
         change = change + len(initial) ** -0.5 * sum(block)
-    assert any(torch.any(before & ~after) for before, after in zip(masks[::3], masks[1::3]))
-    assert any(torch.any(~before & after) for before, first, second in zip(masks[::3], masks[1::3], masks[2::3])
-               for after in (first, second))
+    # each channel's gate (masks[1:]: shared, prop, prop_grown) against the init gate (masks[0]): which flips occur
+    for channel, (turns_off, turns_on) in {1: (True, True), 2: (False, True), 3: (True, False)}.items():
+        assert turns_off == any(torch.any(mask[0] & ~mask[channel]) for mask in masks)
+        assert turns_on == any(torch.any(~mask[0] & mask[channel]) for mask in masks)
     for got_block, want_block in zip(actual, expected):
         for got, want in zip(got_block, want_block):
             torch.testing.assert_close(got, want, rtol=2e-15, atol=2e-15)

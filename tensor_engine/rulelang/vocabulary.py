@@ -170,7 +170,7 @@ FLAGS: dict[str, Callable] = {
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
     "erase": lambda env: bool(env.op.attrs.get("erase")),
     # route: the selected scores are renormalised over the selection
-    "normalize": lambda env: bool(env.op.attrs.get("normalize")),
+    "normalize": lambda env: bool(env.op.attrs["normalize"]),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,

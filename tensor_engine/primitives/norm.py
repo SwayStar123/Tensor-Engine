@@ -11,8 +11,8 @@ from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, feature_axes, no_rule, normaliser, trailing
-from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
-                        Sum, Term, Var, broadcast_pick, claim, str_eq)
+from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str,
+                        Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from .base import SCALE, Primitive, mapped_parameter, passes
 
 
@@ -75,7 +75,7 @@ class Norm(Primitive):
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
         delta=Let("gain", OUTPUT, Cat(
             If(Absent(DX), NOTHING, Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain"))),
-            If(HAS_GAIN, Var("mu"), NOTHING))),
+            UPDATE)),
         # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
         # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
         backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),

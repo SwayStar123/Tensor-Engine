@@ -439,7 +439,7 @@ def _assumption_fields(a: Assumptions) -> dict:
 
 
 def _dims(d) -> tuple:
-    return d if isinstance(d, tuple) else (d,)       # rope's `over` is one Dim
+    return d if isinstance(d, tuple) else (d,)       # a norm's `over` is a Reduction, rope's a Dim: each has a `.size`
 
 
 def _op_fields(op) -> dict:
@@ -464,11 +464,11 @@ def _op_fields(op) -> dict:
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
-    f["targets"] = _m(total_size(at["targets"])) if op.kind == "mix" and at.get("targets") else "_"
+    f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
-    f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
-    over = at.get("support_over") if op.kind in {"linear", "grouped"} else None
+    f["support"] = _o(at.get("support"))
+    over = at.get("support_over")
     f["support_over"] = "_" if over is None else _m(over.size)
     f["batched"] = "1" if at.get("batched") else "0"
     f["slots"] = "|".join(at["slots"]) if "slots" in at else "-"

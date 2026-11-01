@@ -52,7 +52,7 @@
      attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
      its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream), norm_kind (`-` none), per
      (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
-     batched, erase, inserts_constant (bool: the attribute; inserts_constant: a spatial transform whose padding inserts
+     batched, erase (bool: the attribute), inserts_constant (bool, computed: a spatial transform whose padding inserts
      a nonzero constant); summed, targets (opt, mix: its values' remaining coordinates; total_size(attrs["targets"]));
      group (opt, grouped: the parameter's matrix count); support, support_over (opt, linear / grouped: the active
      routed blocks; attrs["support_over"].size); routed_group (`0` absent, `1` routed over the group, `2` invalid) and
