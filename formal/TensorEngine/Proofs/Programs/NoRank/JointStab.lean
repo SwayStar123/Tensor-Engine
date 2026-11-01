@@ -9,7 +9,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.InProb.Vec
-import TensorEngine.Proofs.StableDegree.Clip
 import TensorEngine.Proofs.StableDegree.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

@@ -3,7 +3,7 @@
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
 `Master`, `Vectors`, `PLMoments`, `Forward`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`,
-`MlpStep`). Task 40.
+`MlpStep`, `ZdotSplit`, `Zdot`, `ZdotMaster`). Task 40.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`,
 almost sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every
@@ -21,6 +21,7 @@ from .core import Claim, claim_exports
 AREA = "NoRank"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.Programs.NoRank.Vectors",
+                                 "TensorEngine.Proofs.Programs.NoRank.Zdot",
                                  "TensorEngine.Proofs.Programs.NoRank.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -285,7 +286,58 @@ NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
 """,
 )
 
+NETSOR_MOMENT_MASTER_ZDOT = Claim(
+    name="netsor_moment_master_zdot",
+    used_by=("the sharpest hypothesis proved sufficient for the master theorem at every degree with transposes: "
+             "`ZdotMom` is implied by `RankStableOpp` and is the remaining open condition for programs with a "
+             "zero-limit-pivot use that a later opposite use reads"),
+    statement=(_PROGRAM + " Exact split at every width, zero pivots included: g^k = Σ_{s <= k} L_ks a_s + "
+               "Σ_{t < k, cls t = opp k} ⟨a_t, x̃^k⟩_n q_t, with a_s the executed answers (resampled, so of the law "
+               "of the fresh Gaussian columns) and q_t the ⟨·,·⟩_n-unit Gram-Schmidt directions; the first sum has "
+               "bounded moments once ⟨x̃^k, x̃^k⟩_n does (L_ks² <= ⟨x̃^k, x̃^k⟩_n), so only the Ż terms ⟨a_t, x̃^k⟩_n q_t "
+               "matter. `Programs.NoRank.ZdotMom mat tr X K`: every moment of every Ż term of the stage-K executed "
+               "program is bounded in probability. (a) Any measurable input map X: bounded input mean squares "
+               "ms(x̃^k), k < K, and ZdotMom give MomBdd. (b) Bounded input mean squares and bounded moments of the "
+               "opposite-class directions (the hypotheses of `Programs.StableDeg.gvar_mom_bdd`) give ZdotMom "
+               "(|⟨a_t, x̃^k⟩_n|² <= ⟨a_t, a_t⟩_n ⟨x̃^k, x̃^k⟩_n). (c) One orientation per matrix gives ZdotMom "
+               "(no Ż terms). (d) For jointly pseudo-Lipschitz φ, ψ, ZdotMom at horizon K gives every degree and "
+               "every moment: it passes to every earlier stage (answer columns and inputs are stage-invariant), so "
+               "the stage-k input mean squares are bounded by `netsor_moment_master_moments` and (a) applies "
+               "inductively. The direction bounds of (b) hold under `RankStableOpp` (they are what "
+               "`netsor_moment_master_rank_opp` proves along the way), so ZdotMom does too; it is weaker than the direction bounds, which fail on normalised "
+               "vanishing residuals (spiky q_t with a vanishing coefficient). Open: ZdotMom for a zero-limit-pivot "
+               "use with a nonzero empirical pivot that a later opposite use reads."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (K : ℕ),
+  (∀ X : Programs.GenX.InMap, Programs.GenX.Meas X →
+    (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
+      Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
+    Programs.NoRank.ZdotMom mat tr X K →
+    Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr X n K Ws)) ∧
+  (∀ X : Programs.GenX.InMap, Programs.GenX.Meas X →
+    (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
+      Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
+    (∀ k < K, ∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k → ∀ r : ℕ,
+      Programs.Stab.BddInProb (fun n Ws => Programs.StableDeg.mom (2 * r)
+        (Programs.gsDir (Programs.cls mat tr) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n K Ws)) t))) →
+    Programs.NoRank.ZdotMom mat tr X K) ∧
+  (∀ X : Programs.GenX.InMap, (∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) →
+    Programs.NoRank.ZdotMom mat tr X K) ∧
+  (∀ (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+    Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ →
+    Programs.NoRank.ZdotMom mat tr (Programs.GenX.xM σ φ ψ) K →
+    (∀ p : ℕ, Programs.StableDeg.ConvDeg p
+      (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
+      (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
+    ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+      (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
+      (Programs.GenX.momStar mat tr σ φ ψ K b))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_RANK_OPP,
+                             NETSOR_MOMENT_MASTER_ZDOT,
                              NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_STABLE_ALL_DEGREES,
                              NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MLP_SGD_STEP_ALL_DEGREES)
 
