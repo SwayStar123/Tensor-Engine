@@ -5,7 +5,7 @@
    (`exists_net`); on the event uᵀ W v < 4 √n for all u, v ∈ N, ‖W / √n‖ ≤ 4 / (1 − 2/4) = 8
    (`opNormLe_of_net`); each uᵀ W v is N(0, ‖u‖² ‖v‖²) with variance ≤ 1, so P(uᵀ W v ≥ 4 √n) ≤ e^(−8n)
    (`bilinear_tail`); union bound over the |N|² ≤ 81^n pairs. (The sharp constant is 2 + o(1); 8 is what this
-   argument gives.) `opNormBound_holds M : OpNormBound M`. -/
+   argument gives.) -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -107,8 +107,5 @@ theorem opNormBoundC_eight (M : ℕ) : OpNormBoundC M 8 := by
     simpa using this
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hpow (fun _ => zero_le)
     (opNorm_bad_le M w)
-
-/-- `OpNormBound M` holds (with C = 8). -/
-theorem opNormBound_holds (M : ℕ) : OpNormBound M := ⟨8, opNormBoundC_eight M⟩
 
 end TensorEngine.Programs.Stab
