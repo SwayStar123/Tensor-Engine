@@ -816,7 +816,13 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
                 queries.setdefault(q, expected)
         return calls
 
+    seen: set = set()       # the rules are deterministic: a call repeating one already added adds the same queries
+
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared"):
+        call = fn, id(op), tuple(xs), tuple(dxs), g, p, factor, exact, a, channel
+        if call in seen:
+            return
+        seen.add(call)
         (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked=True)
         rng = random.Random(q)
         axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
@@ -866,7 +872,14 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
         propagation_calls.append((scales, ctx, dict(streams), out))
         return out
 
+    replayed: set = set()
+
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
+        call = (id(op), tuple(xs), tuple(tuple(change[t].items()) for t in op.inputs), live, frozen, a,
+                tuple(factors.items()))
+        if call in replayed:
+            return
+        replayed.add(call)
         # replay on a fresh evaluation context (the same multipliers and assumptions)
         replay = solve._EvalContext(graph, a, factors)
         merged = {t: {**change[t], **dict.fromkeys(PROPAGATED, merged_change(change[t]))} for t in op.inputs}
@@ -1034,6 +1047,23 @@ def test_sweep_query_reuses_recorded_propagation(monkeypatch):
     calls = _record(args, {})
     monkeypatch.setattr(solve, "_evaluated", lambda *unused: pytest.fail("recomputed the recorded sweep"))
     assert _sweep_query(args, calls=calls) == expected
+
+
+def test_record_skips_only_repeated_calls_of_the_recording_rules(monkeypatch):
+    """A recording is reproducible (repeated calls add nothing new), and one under a changed rule is not served from it."""
+    args = _final_evaluation(M.mlp(1, "relu"), ADAM, Assumptions())
+    first: dict = {}
+    _record(args, first)
+    again: dict = {}
+    _record(args, again)
+    assert first == again
+    real = rules.delta
+    monkeypatch.setattr(rules, "delta", lambda op, *a: [t + Mono.of(width=1) for t in real(op, *a)]
+                        if op.kind == "linear" else real(op, *a))
+    changed: dict = {}
+    _record(args, changed)
+    assert {q: v for q, v in changed.items() if q.startswith("delta ")} != {
+        q: v for q, v in first.items() if q.startswith("delta ")}
 
 
 @requires_lean

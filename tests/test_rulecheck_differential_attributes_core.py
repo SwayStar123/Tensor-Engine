@@ -3,6 +3,7 @@ from tests.rulecheck_differential_shared import (
     test_attribute_corpus_preserves_mutated_query_owners,
     test_slots_attribute_witness_encoding,
     test_sweep_carries_the_copy_deviations,
+    test_record_skips_only_repeated_calls_of_the_recording_rules,
     test_sweep_query_reuses_recorded_propagation,
     test_attribute_witness_diagnostic_gap_is_scoped,
     test_attribute_discovery_tracks_graph_and_other_owner_snapshots,
