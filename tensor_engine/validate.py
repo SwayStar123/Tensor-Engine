@@ -30,6 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import GradientScale
+from .damping import Damping, damping
 from .exponents import ONE, Mono, mono_max
 from .init_law import InitLaw
 from .onset import first_block_null, first_block_null_tensors, forward_sweep, onset
@@ -422,16 +423,17 @@ def _reading(graph, d: Derivation, step: int) -> Derivation:
     Before any update a gradient's sums over independent terms add like independent ones (`GradientScale.INIT`, CLT);
     that training correlates them (`GradientScale.TRAINING`) needs an update to have happened, so it is read from step
     2 on. The update's size is each rule's mu in either reading: the step is sign-like (its eps-damped end is
-    `_step_changes`'). The derivation's `assumptions.propagation` fixed point is kept."""
+    `_step_readings`'). The derivation's `assumptions.propagation` fixed point is kept."""
     scale = GradientScale.INIT if step == 1 else GradientScale.TRAINING
     if scale == d.assumptions.gradient_scale:
         return d
     return _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
 
 
-def _step_changes(graph, d: Derivation, optimizer, before: int, through: int) -> tuple[dict, dict]:
-    """By tensor name, the engine's change over optimizer steps ``before`` + 1 .. ``through`` at the two ends of the
-    readings whose O(1) constants the exponents do not carry; the measured slope lies between them.
+def _step_readings(graph, d: Derivation, optimizer, before: int, through: int) -> tuple[list[Derivation], Damping]:
+    """The engine's readings of optimizer steps ``before`` + 1 .. ``through`` at the two ends of the readings whose
+    O(1) constants the exponents do not carry (a measured change lies between them): the upper end's per step, and the
+    damping whose readings are the lower end's.
 
     Upper: every update its sign-like mu (`_reading`), every built share derived (`provenance.derive_propagation`; step
     1's at the init-scale gradients it is built from, later steps the derivation's). Lower: an update whose init-scale
@@ -442,22 +444,27 @@ def _step_changes(graph, d: Derivation, optimizer, before: int, through: int) ->
     coherent and the CLT terms' slopes weighted by their shares of the sum, from the CLT one (c n^(coherent - CLT) << 1)
     to the coherent one; the exponents fix only the limit (wkv in PROTOCOL 1a.1, 2026-11-01). A source whose whole
     gradient comes through W builds a Gram form W0 J J^T W0^T g, coherent at a constant the network fixes: kept."""
-    from .damping import damping
-    steps = range(before + 1, through + 1)
-    undamped = []
-    for step in steps:
+    upper = []
+    for step in range(before + 1, through + 1):
         reading = _reading(graph, d, step)
         if step == 1:
             reading = _derived_propagation(
                 replace(reading.assumptions, propagation=None),
                 lambda a: _evaluate(graph, d.scales, a, d.evaluated_factors))
-        undamped.append(reading.delta)
-    damped = damping(d, optimizer, through, structural=True).change[before:]
-    names = {t for reading in undamped for t, v in reading.items() if v is not None}
-    upper = {t: mono_max(v for reading in undamped if (v := reading.get(t)) is not None) for t in names}
-    # no damped change: onset starts it after ``through`` (measured zero, which `_checks` leaves out), or its only
+        upper.append(reading)
+    return upper, damping(d, optimizer, through, structural=True)
+
+
+def _step_changes(readings: list[Derivation], damped: Damping, before: int, read) -> tuple[dict, dict]:
+    """By tensor name, the change over the steps of `_step_readings` at its upper and lower ends, as ``read`` takes it
+    from a reading (its delta, or `solve.first_block_change`), the largest of the steps'."""
+    undamped = [read(reading) for reading in readings]
+    names = {t for change in undamped for t, v in change.items() if v is not None}
+    upper = {t: mono_max(v for change in undamped if (v := change.get(t)) is not None) for t in names}
+    # no damped change: onset starts it after the last step (measured zero, which `_checks` leaves out), or its only
     # updates have an undetermined damping and no earlier deficit (`damping`): compared with the upper end alone
-    lower = {t: mono_max(v for step in damped if (v := step.get(t)) is not None) for t in names}
+    damped_steps = damped.changes(read)[before:]
+    lower = {t: mono_max(v for change in damped_steps if (v := change.get(t)) is not None) for t in names}
     return upper, {t: upper[t] if v is None else v for t, v in lower.items()}
 
 
@@ -479,7 +486,8 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = _reading(graph, d, before + 1)
     attained = attained_grads(grads)
-    changes, low = _step_changes(graph, d, optimizer, before, through)
+    readings, damped = _step_readings(graph, d, optimizer, before, through)
+    changes, low = _step_changes(readings, damped, before, lambda reading: reading.delta)
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
@@ -516,24 +524,27 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         count = blocks.get(("param" if quantity == "param" else "tensor", name))
-        if count is not None and first is None:
-            first = _first_block(graph, d, grads, rules)
+        if count is not None and first is None:     # (upper end's, lower end's): their first blocks' changes
+            first = [_first_block(graph, d, grads, rules, change)
+                     for change in _step_changes(readings, damped, before, first_block_change)]
 
-        def engine_slope(m, attained=False):
-            # the attained end reads the first block as a typical one unless the first block is predicted zero
-            first_block = None if count is None else first(quantity, name)
-            reference = ([m.value(_ratios(axis, r)) for r in ratios] if count is None else _block_average(
-                m, m if attained and first_block is not None else first_block, count, axis, ratios))
+        def engine_slope(m, first_block):
+            reference = ([m.value(_ratios(axis, r)) for r in ratios] if count is None else
+                         _block_average(m, first_block, count, axis, ratios))
             if not all(v > 0 for v in reference):
                 raise ValueError(f"{quantity} {name}: the engine predicts zero {reference} along {axis}, measured {ys}")
             # the engine's slope over the same range (an envelope's slope can vary along the axis)
             return float(np.polyfit(np.log(np.array(ratios, dtype=float)), np.log(reference), 1)[0])
-        engine, bound = engine_slope(m), None
-        if quantity == "delta" and low[name] != m:      # the readings whose constants exponents lack (`_step_changes`)
-            engine, bound = engine_slope(low[name], attained=True), engine
+        typical_first = None if count is None else first[0](quantity, name)
+        engine, bound = engine_slope(m, typical_first), None
+        if quantity == "delta":     # the readings whose constants exponents lack (`_step_changes`)
+            low_first = None if count is None else first[1](quantity, name)
+            if (low[name], low_first) != (m, typical_first):
+                engine, bound = engine_slope(low[name], low_first), engine
         if key in attained:
-            engine, bound = engine_slope(attained[key] + (rules[name].multiplier if quantity == "param" else ONE),
-                                         attained=True), engine
+            # the attained end reads the first block as a typical one unless the first block is predicted zero
+            m = attained[key] + (rules[name].multiplier if quantity == "param" else ONE)
+            engine, bound = engine_slope(m, None if typical_first is None else m), engine
         checks.append(Check(quantity, name, engine, slope, _slope_se(key, [data[r][key] for r in ratios], x), bound))
     return checks
 
@@ -551,11 +562,11 @@ def _block_members(graph) -> tuple[dict[str, str], dict[str, str]]:
     return tensors, params
 
 
-def _first_block(graph, d: Derivation, grads: Derivation, rules) -> Callable:
+def _first_block(graph, d: Derivation, grads: Derivation, rules, change: dict) -> Callable:
     """(quantity, name) -> the engine's exponent of that quantity in its stream's first block (None: zero): its change
-    with no earlier block's write upstream (`solve.first_block_change`); its gradients flow back from every later block
-    as a typical block's do, except those onset predicts zero there by copy symmetry (`onset.first_block_null`)."""
-    change = first_block_change(d)
+    ``change`` (`solve.first_block_change` at the compared end's reading: no earlier block's write upstream); its
+    gradients flow back from every later block as a typical block's do, except those onset predicts zero there by copy
+    symmetry (`onset.first_block_null`)."""
     null_tensors, null_params = first_block_null_tensors(graph), first_block_null(graph)
 
     def exponent(quantity, name):

@@ -529,6 +529,29 @@ def test_a_first_step_change_is_compared_with_the_interval_of_its_eps_regime(slo
     assert check.exceeds(0.4) is not conforms
 
 
+def test_a_block_changes_first_block_is_read_at_each_compared_ends_reading(monkeypatch):
+    """A block tensor's change is compared with the RMS over its blocks at each end of its interval; the first block's
+    part is read at that end's reading (`validate._step_readings`): step 1's init-scale one above, the damped one (W_pre's
+    update eps-damped) below, never the derivation's training reading."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.solve import first_block_change
+    graph = conformance_graph()
+    d = derive_for(graph, ADAM, init_independent_of=())
+    seen = []
+
+    def recording(reading):
+        seen.append(reading)
+        return first_block_change(reading)
+    monkeypatch.setattr(validate, "first_block_change", recording)
+    ratios, key = (1, 2, 4, 8), ("delta", "W_pre")
+    data = {r: {key: [float(r) ** -0.25]} for r in ratios}
+    validate._checks(graph, d, parameterize(d, ADAM), ADAM, "width", ratios, data, before=0, through=1,
+                     positions=Mono(), seq=4, blocks={("tensor", "W_pre"): lambda ratio: 2})
+    assert d.assumptions.gradient_scale == GradientScale.TRAINING
+    assert len(seen) == 2 and all(r.assumptions.gradient_scale == GradientScale.INIT for r in seen)
+    assert seen[0].scales["W_pre"].mu == d.scales["W_pre"].mu != seen[1].scales["W_pre"].mu
+
+
 @pytest.mark.parametrize("heads,slope,conforms", [(2, 0.0, True), (2, -0.5, True), (2, -1.0, False),
                                                    (1, 0.0, True), (1, -0.5, False)])
 def test_a_built_share_is_compared_down_to_the_clt_reading_unless_the_structure_fixes_its_constant(heads, slope,

@@ -25,7 +25,17 @@ class Damping:
     retained: dict[str, Mono]
     training: dict[str, Mono]
     steps: dict[str, list[Step]]
-    change: list[dict[str, Mono | None]]       # per step, each tensor's change at the damped updates
+    readings: list[Derivation]                  # per step, the derivation at the damped updates
+    onset: dict[str, int | None]                # each tensor's first changing step (`onset.Onset.change`)
+
+    @property
+    def change(self) -> list[dict[str, Mono | None]]:
+        """Per step, each tensor's change at the damped updates."""
+        return self.changes(lambda reading: reading.delta)
+
+    def changes(self, of) -> list[dict[str, Mono | None]]:
+        """Per step, the changes ``of`` reads from the damped reading (e.g. `solve.first_block_change`)."""
+        return [_from_onset(of(reading), self.onset, k) for k, reading in enumerate(self.readings, 1)]
 
     def update(self, param: str, k: int) -> Mono | None:
         step = self.steps[param][k - 1]
@@ -146,7 +156,7 @@ def damping(derivation: Derivation, optimizer, steps: int = 3, structural: bool 
     peak: dict[str, Mono] = {}
     least: dict[str, Mono] = {}               # smallest deficit so far per parameter (its accumulated updates')
     accumulated: dict[str, Mono] = {}         # accumulated change deficit per tensor
-    changes = []
+    readings = []
     for k in range(1, steps + 1):
         for p in trained:
             start = on.update[p]
@@ -177,13 +187,17 @@ def damping(derivation: Derivation, optimizer, steps: int = 3, structural: bool 
         evaluated = _derived_propagation(replace(d.assumptions, gradient_scale=reading, propagation=None),
                                          lambda a, scales=scales: _evaluate(graph, scales, a, d.evaluated_factors),
                                          structural=structural)
-        change = {t: v if v is not None and (c := on.change.get(t)) is not None and c <= k else None
-                  for t, v in evaluated.delta.items()}
-        changes.append(change)
+        readings.append(evaluated)
+        change = _from_onset(evaluated.delta, on.change, k)
         for t, v in change.items():
             if v is not None and t in full:
                 gap = (full[t] - v).max(ONE)
                 accumulated[t] = accumulated[t].min(gap) if t in accumulated else gap
     if any(step.built for steps_for_param in history.values() for step in steps_for_param):
         d = replace(d, stated=tuple(dict.fromkeys(d.stated + (BUILT_DERIVATIVE_ORDER,))))
-    return Damping(d, G0, E, history, changes)
+    return Damping(d, G0, E, history, readings, on.change)
+
+
+def _from_onset(change: dict[str, Mono | None], onset: dict[str, int | None], k: int) -> dict[str, Mono | None]:
+    """Step ``k``'s changes, None for a tensor whose onset is later."""
+    return {t: v if v is not None and (c := onset.get(t)) is not None and c <= k else None for t, v in change.items()}
