@@ -476,7 +476,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
                 continue
             a, b = op.inputs[i], op.inputs[j]
-            la, lb = lineages[a.name], lineages[b.name]
+            la, lb = (lineage.unnormed(lineages[t.name]) if dependence.given_input else lineages[t.name]
+                      for t in (a, b))
             if pretrained & (la.keys() | lb.keys()):
                 stated.append(PRETRAINED_SOURCES)
             met = met_sources(a, b, la, lb)

@@ -106,8 +106,9 @@ class Attend(Primitive):
         return op.inputs[1:]                # mixes the values' coordinates over positions
 
     def dependence(self, op):
-        # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values, averaged over the keys
-        return Dependence(((0, 1),), averaged=op.attrs["keys"])
+        # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and the input they share), averaged over the
+        # keys
+        return Dependence(((0, 1),), averaged=op.attrs["keys"], given_input=True)
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):

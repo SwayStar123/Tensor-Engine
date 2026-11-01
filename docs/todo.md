@@ -693,6 +693,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        given the block input), so it needs coordinate covariances; random biases are no lineage or parity source
        (making them one changes the coherence verdicts of random-bias graphs, CompleteP's, so it needs its own review);
        Wᵀ feeds are not carried across a stream's layers (only parities and lineages are, `provenance._layers`).
+       A contraction or an attention reads its operands given their shared input (claims.CONTRACT_INIT_FORWARD,
+       ATTEND_MEAN_PLUS_NOISE): through a fixed-size input's norm its CLT constant is off by E|x|⁴ / E[|x|²]² (1 + 2/k
+       for Gaussian x of k features), unchecked.
        Correlated operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention,
        coherent contractions), a kink after a non-affine map, first-step constants of correlated ops, the update part's
        lineage (first-step operands built from updates), exact cancellation (`proj(h) - proj(h)` makes the

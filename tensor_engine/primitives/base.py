@@ -108,13 +108,16 @@ class Dependence:
     (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
     are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
     fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
-    its init moment adds its pairs' second moments, which needs only their cross moments to vanish."""
+    its init moment adds its pairs' second moments, which needs only their cross moments to vanish; ``given_input``: its
+    rules read the pairs given the input they share, so a dependence only through that input's norm (`lineage.normed`)
+    is theirs."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
     averaged: Mono | None = None
     weights: str | None = None
     sum: bool = False
+    given_input: bool = False
 
 
 class UnsupportedFirstStepError(NotImplementedError):

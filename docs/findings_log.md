@@ -9,12 +9,14 @@ Review of the lineage sweep (task 28). `feature_reduce` read every sum as a CLT 
 derived n^-½ where it tends to E[relu(z)] (Θ(1), executed ratio 1.00 from n = 64 to 1024); it now records a coherence
 verdict (a possible shared mean, or one source entry at several coordinates) and derives the LLN sum, and over a fixed
 dim its CLT constant rejects for copies (4 r executed, 2 r read), a layer-normed group (0 executed, 2 read) or a shared
-mean. A mix of copies over a growing count with positive weights is likewise LLN (×16 from n = 64 to 1024), not CLT.
-Two maps of one fixed-size input are uncorrelated but share its norm: E[u²v²] / E[u²] E[v²] = 1 + 2/k (1.40 at k = 5,
-executed), so their product's constant rejects; a one-hot input is exempt. A scalar map's Gaussian law holds only for a
-random matrix's product over a growing side: a group RMS norm (n·n executed √2, read √3), an attention output (1.11 vs
-0.78) and a fixed fan-in projection now reject. Open: a contraction over a fixed head_dim reads its operands'
-coordinates as uncorrelated, which lineage cannot check (a rotation and a copy read alike; todo 10.1).
+mean. A mix of copies over a growing count with positive weights is likewise LLN (×16 from n = 64 to 1024), not CLT. Two
+maps of one fixed-size input are uncorrelated but share its norm: E[u²v²] / E[u²] E[v²] = 1 + 2/k (1.40 at k = 5,
+executed), so their product's constant rejects; a one-hot input is exempt. On DeepSeek V4.1 the indexer's top-k selector
+and the scores it masks now share the compressor's norm: the keymask constants reject (rules unchanged). A scalar map's
+Gaussian law holds only for a random matrix's product over a growing side: a group RMS norm (n·n executed √2, read √3),
+an attention output (1.11 vs 0.78) and a fixed fan-in projection now reject. Open: a contraction over a fixed head_dim
+reads its operands' coordinates as uncorrelated, which lineage cannot check (a rotation and a copy read alike; todo
+10.1).
 
 ## 2026-10-30 — CompleteP's squared ReLU and Kimi's SiTU-GLU are correlated products: exponents right, constants were wrong
 

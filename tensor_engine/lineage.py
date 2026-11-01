@@ -65,6 +65,12 @@ def normed(lineage: dict, dims) -> dict:
     return coupled(spread(lineage, dims), "scaled")
 
 
+def unnormed(lineage: dict) -> dict:
+    """``lineage`` without its reads through a fixed-size input's norm (`normed`)."""
+    out = {name: frozenset(p for p in pieces if p.own or p.coupled != "scaled") for name, pieces in lineage.items()}
+    return {name: pieces for name, pieces in out.items() if pieces}
+
+
 def coupled(lineage: dict, how: str) -> dict:
     """Every entry having passed a statistic over a fixed-size group of entries (``how``: `Piece.coupled`)."""
     def couple(p):
