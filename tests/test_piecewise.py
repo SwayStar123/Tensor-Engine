@@ -700,3 +700,34 @@ def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
     monkeypatch.setattr("tensor_engine.exponents._violation", unexpected)
     assert left == right
     assert hash(left) == hash(right)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+@pytest.mark.parametrize("final_norm", [False, True], ids=["readout", "final_norm"])
+def test_a_stack_after_a_readout_is_the_derivation_along_each_ray(optimizer, final_norm):
+    """The two-width (and depth) rules restricted to each ray are the derivation along it: inits and steps on the width
+    rays, and on depth rays the writer's step times its derived multiplier (the gauge between them is free)."""
+    g = readout_into_stack(final_norm)
+    d = derive_for(g, optimizer)
+    for ray in ({"outer": 1, "inner": 1}, {"outer": 2, "inner": 1}, {"outer": 1, "inner": 2}):
+        rates = {axis: Fraction(rate) for axis, rate in ray.items()}
+        along = derive_for(g.along(rates), optimizer)
+        for name, r in d.params.items():
+            for kind in ("sigma", "mu"):
+                rule = getattr(r, kind)
+                assert (None if rule is None else rule.at(rates)) == (
+                    None if getattr(along.params[name], kind) is None else getattr(along.params[name], kind).get("t")), \
+                    (ray, name, kind)
+    for ray in ({"outer": 1, "depth": 1}, {"inner": 1, "depth": 1}, {"outer": 1, "inner": 1, "depth": 1}):
+        rates = {axis: Fraction(rate) for axis, rate in ray.items()}
+        along = derive_for(g.along(rates), optimizer)
+        writer = d.params["mid.down"].mu.at(rates) + d.factors["mid.res"].at(rates)
+        assert writer == along.params["mid.down"].mu.get("t") + along.factors["mid.res"].get("t"), ray
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_a_stack_without_a_norm_after_a_readout_derives(optimizer):
+    """Grown starts add their trained-read variables mid-derivation: certificates of the earlier solves, with fewer
+    variables, are not sampled against the later ones."""
+    d = derive_for(readout_into_stack(norm=False), optimizer)
+    assert d.issues == [] and d.assumptions.grown_starts == ("mid",)

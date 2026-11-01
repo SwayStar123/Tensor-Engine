@@ -521,20 +521,21 @@ def hourglass() -> Graph:
     return g
 
 
-def readout_into_stack(final_norm: bool = False, zero_writes: bool = True, frozen: bool = False) -> Graph:
+def readout_into_stack(final_norm: bool = False, zero_writes: bool = True, frozen: bool = False,
+                       norm: bool = True) -> Graph:
     """A residual stack (axis ``depth``, width ``inner``) whose stream starts at a readout of the ``outer`` level: the
     start's init is outer^-1/2 along ``outer``, its first-step change Theta(1) unless ``frozen``. ``final_norm``: the
-    stack is read through a norm (else by a readout back to the outer width); ``zero_writes``: its writer starts at 0."""
+    stack is read through a norm (else by a readout back to the outer width); ``zero_writes``: its writer starts at 0;
+    ``norm``: the block reads the stream through a norm (else directly)."""
     g = Graph()
     outer, inner, ff = g.dim("a", outer=1), g.dim("b", inner=1), g.dim("f", inner=1)
     d_in, d_out = g.dim("in"), g.dim("out")
     h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
     m = g.stream(g.linear(h, inner, "merge"), "mid", depth=Mono.of(depth=1))
-    u = g.act(g.linear(g.norm(m, "mid.norm", gain=False), ff, "mid.up"), "gelu")
+    u = g.act(g.linear(g.norm(m, "mid.norm", gain=False) if norm else m, ff, "mid.up"), "gelu")
     m = g.residual(m, g.linear(u, inner, "mid.down", zero_init=zero_writes), "mid.res", scale=None, free_axes=("depth",))
     read = g.norm(m, "final", gain=False) if final_norm else g.act(g.linear(m, outer, "split"), "tanh")
     g.loss(g.linear(read, d_out, "W_out"))
     if frozen:
         g.freeze("W_in", "W_a", "merge")
     return g
-
