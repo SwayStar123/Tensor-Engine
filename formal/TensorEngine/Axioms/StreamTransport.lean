@@ -16,5 +16,6 @@ namespace TensorEngine
 #print axioms StreamTransport.iIndepFun_reframe
 #print axioms StreamTransport.householder_block_transport
 #print axioms StreamTransport.householder_block_nondegenerate
+#print axioms StreamTransport.not_ae_const_tangentScale
 
 end TensorEngine

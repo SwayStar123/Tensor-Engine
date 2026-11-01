@@ -150,18 +150,39 @@ lemma measurable_tangentScale : Measurable (tangentScale : E → ℝ) := by
   fun_prop
 
 omit [CompleteSpace E] in
+/-- The coordinate `⟨a, w⟩` of a standard Gaussian vector along `a ≠ 0` is a nondegenerate real Gaussian. -/
+lemma map_inner_stdGaussian {a : E} (ha : a ≠ 0) :
+    ∃ m : ℝ, ∃ v : NNReal, v ≠ 0 ∧ (stdGaussian E).map (innerSL ℝ a) = gaussianReal m v := by
+  refine ⟨_, _, ?_, IsGaussian.map_eq_gaussianReal (μ := stdGaussian E) (innerSL ℝ a)⟩
+  rw [variance_dual_stdGaussian]
+  simpa using ha
+
+omit [CompleteSpace E] in
 /-- A standard Gaussian vector is almost surely not orthogonal to a fixed nonzero vector. -/
 lemma ae_inner_ne_zero_stdGaussian {a : E} (ha : a ≠ 0) : ∀ᵐ w ∂(stdGaussian E), inner ℝ a w ≠ 0 := by
-  have hL : innerSL ℝ a ≠ 0 := fun h0 => ha (by simpa using congrArg (fun L => L a) h0)
-  have hv : (variance (innerSL ℝ a) (stdGaussian E)).toNNReal ≠ 0 := by
-    rw [variance_dual_stdGaussian]
-    simpa using ha
-  have hmap := IsGaussian.map_eq_gaussianReal (μ := stdGaussian E) (innerSL ℝ a)
-  have hnull := nullSingletonClass_gaussianReal (μ := (stdGaussian E)[innerSL ℝ a]) hv
+  obtain ⟨m, v, hv, hmap⟩ := map_inner_stdGaussian ha
+  have hnull := nullSingletonClass_gaussianReal (μ := m) hv
   rw [ae_iff]
   have : {w : E | ¬inner ℝ a w ≠ 0} = innerSL ℝ a ⁻¹' {0} := by ext w; simp
   rw [this, ← Measure.map_apply (innerSL ℝ a).continuous.measurable (measurableSet_singleton 0), hmap]
   exact measure_singleton 0
+
+omit [CompleteSpace E] in
+/-- The tangent scale of a standard Gaussian vector in `E ≠ 0` is not almost surely constant. -/
+lemma not_ae_const_tangentScale {a : E} (ha : a ≠ 0) : ¬∃ c : ℝ, ∀ᵐ w ∂(stdGaussian E), tangentScale w = c := by
+  rintro ⟨c, hc⟩
+  obtain ⟨m, v, hv, hmap⟩ := map_inner_stdGaussian ha
+  -- where `c(w) = c`: `⟨a, w⟩ ≤ ‖a‖ ‖w‖ ≤ ‖a‖ (1 + ‖w‖²) = ‖a‖ / c`, but `⟨a, w⟩` is unbounded above
+  have hle : ∀ᵐ w ∂(stdGaussian E), inner ℝ a w ≤ ‖a‖ / c := by
+    filter_upwards [hc] with w hw
+    rw [← hw, tangentScale, div_div_eq_mul_div, div_one]
+    calc inner ℝ a w ≤ ‖a‖ * ‖w‖ := real_inner_le_norm a w
+      _ ≤ ‖a‖ * (1 + ‖w‖ ^ 2) :=
+        mul_le_mul_of_nonneg_left (by nlinarith [sq_nonneg (‖w‖ - 1), norm_nonneg w]) (norm_nonneg a)
+  have h0 : gaussianReal m v (Set.Ioi (‖a‖ / c)) = 0 := by
+    rw [← hmap, Measure.map_apply (innerSL ℝ a).continuous.measurable measurableSet_Ioi]
+    exact measure_mono_null (fun w hw => not_le.2 hw) (ae_iff.1 hle)
+  simpa [Real.volume_Ioi] using gaussianReal_absolutelyContinuous' m hv h0
 
 /-- The i.i.d. standard Gaussian weight sequence `w_j ∈ E`. -/
 noncomputable abbrev gaussianWeights (E : Type*) [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
@@ -177,9 +198,10 @@ noncomputable abbrev householderState (e : E) (r : ℝ) : ℕ → (ℕ → E) �
 `c(w) = 1 / (1 + ‖w‖²)`), the state started at `r e` with the identity frame, `e ≠ 0` and `e^⊥ ≠ 0`. Every hypothesis of
 `lintegral_sup_interval_block_transport_le` holds, and the mean `lam` of the frame maps is in `(0, 1)`, so the interval
 Doob bound applies with a normalisation `|lam|^-(m-l)` that grows. The frame map at `j = 0` is almost surely
-`c(w_0) 1` (`R H_w = 1` off a null set) with `c(w_0) < 1` almost surely (both in the conclusion); the frame maps
-are i.i.d., so each has that law. `F` is linear in `h`, so `J` does not depend on the state, and `J` is not `F`'s
-derivative. Not the shipped block. -/
+`c(w_0) 1` (`R H_w = 1` off a null set) with `c(w_0) < 1` almost surely, and `c(w_0)` is not almost surely constant
+(`not_ae_const_tangentScale`), so the frame map is random, not a fixed multiple of `1` (all three in the conclusion);
+the frame maps are i.i.d., so each has that law. `F` is linear in `h`, so `J` does not depend on the state, and `J` is
+not `F`'s derivative. Not the shipped block. -/
 theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠ 0) (hV : ∃ x, x ≠ 0 ∧ inner ℝ e x = 0) :
     ∃ lam : ℝ, 0 < lam ∧ lam < 1 ∧
       iIndepFun (fun j ω => frameMap (fun i => tangentScale (ω i) • householder (ω i))
@@ -195,6 +217,7 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
         (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) 0 =
           tangentScale (ω 0) • (1 : (ℝ ∙ e)ᗮ →L[ℝ] (ℝ ∙ e)ᗮ)) ∧
       (∀ᵐ ω ∂(gaussianWeights E), tangentScale (ω 0) < 1) ∧
+      (¬∃ c : ℝ, ∀ᵐ ω ∂(gaussianWeights E), tangentScale (ω 0) = c) ∧
       ∀ p : ℝ, 1 < p → ∀ L : ℕ,
         ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (((|lam| ^ (m - l))⁻¹ *
           ‖seg (fun i => tangentScale (ω i) • householder (ω i)) l (m - l) ∘L
@@ -299,21 +322,25 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
     rw [hlam]
     simp at hf
     linarith
-  exact ⟨lam, hpos, hlt, hind, hid, hmean, hfm, hae1, fun p hp L => hdoob hpos.ne' p hp L⟩
+  have hnc : ¬∃ c : ℝ, ∀ᵐ ω ∂(gaussianWeights E), tangentScale (ω 0) = c := fun ⟨c, hc⟩ =>
+    not_ae_const_tangentScale he ⟨c, by
+      rw [← hlaw 0]
+      exact (ae_map_iff (hW 0).aemeasurable (measurableSet_eq_fun measurable_tangentScale measurable_const)).2 hc⟩
+  exact ⟨lam, hpos, hlt, hind, hid, hmean, hfm, hae1, hnc, fun p hp L => hdoob hpos.ne' p hp L⟩
 
 omit [CompleteSpace E] in
 /-- The instance is not degenerate: for `w ≠ 0` the block moves `w` (`F w w = -w ≠ w`), the reflection in `J`
-and the frame rotation `R w (F w w) = H_(2 w)` are not the identity, the tangent scale takes different values at `0`
-and `w` (it is not a constant function), and the weight law has positive variance along `w`. -/
+and the frame rotation `R w (F w w) = H_(2 w)` are not the identity, and the weight law has positive variance along
+`w` (the tangent scale is not a.s. constant: `householder_block_transport`). -/
 theorem householder_block_nondegenerate {w : E} (hw : w ≠ 0) :
     householder w w ≠ w ∧ householder w ≠ 1 ∧ householder (w - householder w w) ≠ 1 ∧
-      tangentScale w ≠ tangentScale (0 : E) ∧ 0 < variance (innerSL ℝ w) (stdGaussian E) := by
+      0 < variance (innerSL ℝ w) (stdGaussian E) := by
   have h : householder w w = -w := by
     simp only [householder_apply, real_inner_self_eq_norm_sq]
     have : ‖w‖ ^ 2 ≠ 0 := by positivity
     rw [show 2 * ‖w‖ ^ 2 / ‖w‖ ^ 2 = 2 by field_simp]
     module
-  refine ⟨?_, householder_ne_one hw, ?_, ?_, ?_⟩
+  refine ⟨?_, householder_ne_one hw, ?_, ?_⟩
   · rw [h]
     intro h2
     have h3 : (2 : ℝ) • w = 0 := by
@@ -324,13 +351,6 @@ theorem householder_block_nondegenerate {w : E} (hw : w ≠ 0) :
   · refine householder_ne_one ?_
     rw [h, sub_neg_eq_add, ← two_smul ℝ]
     exact smul_ne_zero two_ne_zero hw
-  · have : 0 < ‖w‖ := norm_pos_iff.2 hw
-    simp only [tangentScale, norm_zero]
-    intro h2
-    have : (1 + ‖w‖ ^ 2) = 1 := by
-      have := congrArg (fun t => t⁻¹) h2
-      simpa using this
-    nlinarith [sq_nonneg ‖w‖]
   · rw [variance_dual_stdGaussian]
     have : innerSL ℝ w ≠ 0 := fun h0 => hw (by simpa using congrArg (fun L => L w) h0)
     positivity
