@@ -1260,12 +1260,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 ## Open questions (not tasks yet)
 
 - HDiT merge / split (findings 2026-10-31). Derived: crossed fans' inits couple on joint rays; zero-init writes into
-  a stream after a readout are bounded at the start's trained scale, for Adam / sign / Muon steps (SGD keeps the init
-  reading). Open:
-  - init couplings other than crossed fans are held at the per-axis product, unreported (a sigma-free check is not
-    reliable with the solve's stale shares); crossed fans are held, reported, without a certified atlas;
-  - along width_outer the four-axis coordinate check fails over 32-256 (merge -0.36, split -0.46): a transient flat by
-    512-1024 on synthetic data, not measured on CIFAR; merge's coherent init action is not seen in 30 steps;
-  - cost: coupled components exceed the atlas budget more often (moe_block SGD derives twice, ~75 s, was ~2 s).
+  a stream after a readout are bounded at the start's trained scale (Adam, sign, Muon). Open:
+  - SGD keeps the init reading, not derived: its init-scale gradient (`derive_for`) counts the writes' grown size
+    against the stream's vanishing init; with the trained reading its rates are incoherent. The switch is global (any
+    trained step growing with the gradient).
+  - non-crossed inits are held at the per-axis product on joint rays (stated); crossed fans are held, reported, on rays
+    along an `init_independent_of` axis (validate.conformance defaults to depth) and without a certified atlas;
+  - envelope-valued propagation shares need not commute with the projection to a ray: moe_block under SGD fails its
+    gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s);
+  - the trained reading holds above a crossover width (base-lr dependent): Muon conformance on the hand-built stack and
+    the HDiT four-axis check along width_outer (merge -0.36, split -0.46 over 32-256) fail below it; not measured above.
 - CNN lr grid not bracketed.
 - Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/research/cross_arch_constants.md`).

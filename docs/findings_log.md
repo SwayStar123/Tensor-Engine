@@ -5,49 +5,39 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-31 — HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init
 
-**Crossed fans.** merge maps fan-in fi = 4 w_outer to fan-out fo = w_mid (split the reverse). Adam's dW x = lr fi |x|
-gives lr ~ 1/fi on every ray. The init has two bounds: sigma sqrt(fi) <= 1 (CLT at init) and W0 acting on the part of
-dx built through W0^T (`Assumptions.propagation`), sigma fi fo^-1/2 share <= 1. W0^T g (sigma fo^1/2 |g|) competes
-with merge's own dW^T g and the skip (both ~ fo / fi |g|), so share = min(1, sigma fi fo^-1/2) and
-sigma <= min(fi^-1/2, fo^1/2 / fi): 1/w_outer along w_outer (a readout), w_mid-free along w_mid (an input layer),
-w^-1/2 on the diagonal (the one-width trace's rule). The engine held inits at the per-axis product (1/w_outer) on
-joint rays, unreported. Now joint rays solve the init of every use whose fan-out grows faster than its fan-in along
-one axis and slower along another (`solve._crossed_fans`), returned from a certified atlas only; held (and reported)
-where the atlas is not certified, on rays along an `init_independent_of` axis, or where the coupled derivation's
-certificates fail (MoE's router under SGD: envelope-valued shares need not project to an axis). Joint rays now also
-require imposed scales.
+**Crossed fans.** merge maps fan-in fi = 4 w_outer to fan-out fo = w_mid. Adam's dW x = lr fi |x| gives lr ~ 1/fi on
+every ray. The init must satisfy sigma sqrt(fi) <= 1 (CLT) and sigma fi fo^-1/2 share <= 1 (W0 on the part of dx built
+through W0^T, `Assumptions.propagation`); W0^T g (sigma fo^1/2 |g|) competes with dW^T g and the skip (both
+~ fo / fi |g|), so share = min(1, sigma fi fo^-1/2) and sigma <= min(fi^-1/2, fo^1/2 / fi): 1/w_outer along w_outer,
+w_mid-free along w_mid, w^-1/2 on the diagonal. The engine held it at the per-axis product (1/w_outer), unreported.
+Joint rays now solve every crossed fan's init (`solve._crossed_fans`), returned from a certified atlas only, else held
+and reported; every other init stays held, stated (`HELD_INITS`).
 
-**A stack after a readout.** With HDiT's stacks declared, the mid writers got lr ~ min(1, L_mid^1/2 w_outer^-1/2)
-L_mid^-1 w_mid^-1: their writes summed over depth, read at the size they grow to (`claims.LINEAR_ZERO_INIT_GROWN`),
-were bounded by the stream's init scale (`claims.RESIDUAL_DEPTH_BOUND`), which merge's readout init makes w_outer^-1/2.
-Writes that are zero at init are only ever present after the start's first update, which moves the stream by
-Theta(1); so that bound compares trained sizes: the stream's is max(init, the start's change)
-(`Assumptions.grown_starts`, derived; `solve._start_change`). Only the start's change counts (the writes cannot
-license themselves); a start that does not change, random writes, every other read of the stream (its init scale,
-the gradients through its norms) and steps that grow with the gradient keep the init reading. Under SGD the first
-step is sized by the init gradient, which the norms reading the vanishing stream amplify by w_outer^1/2: a reviewer's
-counterexample to the first version of this fix, which raised the stream's init scale everywhere (its SGD merge step
-then failed conformance; `tests/test_piecewise.py`). Derived for Adam, sign and Muon steps; SGD's rules are unchanged.
+**A stack after a readout.** With HDiT's stacks declared the mid writers got lr ~ min(1, L_mid^1/2 w_outer^-1/2)
+L_mid^-1 w_mid^-1: their writes, read at the size they grow to, were bounded over depth by the stream's init scale
+(`claims.RESIDUAL_DEPTH_BOUND`), which merge's readout init makes w_outer^-1/2. Writes zero at init exist only after
+the start's first update, which moves the stream by Theta(1), so that bound compares trained sizes: the stream's is
+max(init, the start's change) (`Assumptions.grown_starts`, derived). The writes cannot license themselves; random
+writes, a start that does not change, and every other read of the stream keep the init. It is an exponent ordering:
+the start's change overtakes its init above a crossover width set by the base lr (stated). Derived for Adam, sign and
+Muon steps, checked against the derivation along each ray. Not for SGD: its init-scale gradient reading counts the
+writes' grown size against the stream's vanishing init, a combination no step has, and gives incoherent rates; SGD
+keeps the init reading (non-maximal after the first step, open).
 
-**Measured** (`experiments/merge_split_diagnostic.py` at a313b74, before both fixes; synthetic diffusion, 3 seeds,
-Adam, 30 steps; slope of the last width pair):
-- w_outer 32-1024 (w_mid 64): merge and split totals +0.06 / +0.02. The old -0.4 (10 steps, 32-256) is a transient:
-  w_outer^-0.30 over 32-256 at step 10, then flat; the width dependence sits in init-scale terms (W0 x0, merge's CLT
-  part of W0 dx, split's dW x0). merge's kappa (W0 dx over its CLT size) stays ~1 in 30 steps; split's rises as
-  w_mid^0.47 along w_mid, the coherent action its readout init exists for.
-- diagonal 32-512 under the product inits: merge's init output w^-0.47, split's w^-0.97, the merge path's share of the
-  outer gradient w^-0.31, merge / split totals +0.21 / +0.12. The one-width trace's rules (equal on this ray to the
-  shipped two-width envelope, which was not itself run) give every term within +-0.1.
+**Measured** (`experiments/merge_split_diagnostic.py`, before both fixes; synthetic diffusion, 3 seeds, Adam, 30 steps):
+along w_outer 32-1024 merge / split change +0.06 / +0.02 at the last pair; the old -0.4 is a transient (w_outer^-0.30
+over 32-256 at step 10, flat after) in init-scale terms. Split's W0 dx acts coherently along w_mid (w_mid^0.47), the
+reason for its readout init; merge's is not seen within 30 steps. On the diagonal the product inits give merge's init
+output w^-0.47, split's w^-0.97 and totals +0.21 / +0.12; the one-width trace's rules (the shipped envelope on that ray,
+not itself run) give every term within +-0.1.
 
-**Four-axis coordinate check** (`experiments/coord_check_axes.py` at ab7f8b4b2: CIFAR-10, Adam, 10 steps, ratios
-1-8 of 32 / 64 / 1 / 1, 3 seeds, each module within 0.2 of `Derivation.delta` on the joint ray): PASS for w_mid, L_mid
-and w_mid + L_mid; conformance PASS (0 of 184 checks per axis exceed 0.4). w_outer + w_mid: merge / split -0.05 /
--0.03 (were -0.24 / -0.49), FAIL on the AdaNorm conditioning linears (+0.23..+0.34) and two writers at -0.20 / +0.21.
-w_outer alone: the mid ff writer -0.39, last doubling -0.18 (was -0.68 / -0.51), the attention writer within 0.2 (was
--0.52); merge -0.36, split -0.46, the mid blocks -0.37: FAIL, which the synthetic diagnostic reads as the transient
-above (not measured on CIFAR beyond 256). The depth conditions fail on the down level's norms as before.
+**Four-axis coordinate check** (`experiments/coord_check_axes.py` at ab7f8b4b2, CIFAR-10, Adam, 10 steps, widths
+32-256): PASS w_mid, L_mid, w_mid + L_mid; conformance PASS. FAIL w_outer (merge -0.36, split -0.46, mid blocks -0.37;
+mid ff writer -0.39, was -0.68) and w_outer + w_mid (AdaNorm linears, two writers at +-0.2; merge / split -0.05 /
+-0.03, were -0.24 / -0.49). The w_outer failures sit below the crossover above (merge's per-step change has not yet
+overtaken its init); a reviewer's Muon conformance run on the hand-built stack (not committed) fails along outer the same way.
 
-Open: init couplings other than crossed fans are held at the per-axis product, unreported.
+Open (docs/todo.md): SGD's reading; held non-crossed inits; envelope-valued shares need not project to a ray (MoE).
 
 ## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
 
