@@ -312,11 +312,12 @@ def _zero_derivative_stats(g, m):
 def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
     """`netsor_mlp_sgd_step_all_degrees` where it is new: squared loss, target 0, so l'(f) = f and l'(m*_4) = 0 (m_4 =
     <v, tanh h2>_n ~ N(0, ms(tanh h2) / n) given h2). Use 5, x^5 = l'(m_4) v act'(h2), then has limit pivot 0 (Z^5 = 0)
-    and empirical pivot ||x^5||_n = |m_4| ||v act'(h2)||_n > 0 in every draw (the rank instability); the pooled mean
-    of sqrt(n) times it matches E |N(0, 1)| sqrt(a b), a = E tanh(Z^3)^2, b = E (Z^2 act'(Z^3))^2 (a consistency check
-    of its law, not a test of the rate). Factoring l'(m_4) out (the program with l' = 1)
-    gives g^5 = m_4 g^5' exactly, with nonzero limit pivot; the degree-3 averages of g^6, g^6 g^3, of g^5 / m_4 (limit
-    from the program with l' = 1) and of the feature change (limit 0, since Z^5 = 0) approach the limit row map's."""
+    and empirical pivot ||x^5||_n = |m_4| ||v act'(h2)||_n > 0 in every draw (the rank instability); at every
+    width the seed mean of sqrt(n) times it matches E |N(0, 1)| sqrt(a b), a = E tanh(Z^3)^2, b = E (Z^2 act'(Z^3))^2
+    (the n^(-1/2) rate: sqrt(n) m_4 -> sqrt(a) N(0, 1), ||v act'(h2)||_n -> sqrt(b)). Factoring l'(m_4) out (the
+    program with l' = 1) gives g^5 = m_4 g^5' exactly, with nonzero limit pivot; the degree-3 averages of g^6, g^6 g^3,
+    of g^5 / m_4 (limit from the program with l' = 1) and of the feature change (limit 0, since Z^5 = 0) approach the
+    limit row map's."""
     prog, prog_c = _prog_mlp(dl_override=lambda f: f), _prog_mlp(dl_override=lambda f: 1.0)
     samples = 400_000
     L, z, _ = _limit_deg(prog, exact_m={4: 0.0}, samples=samples, with_m=True)
@@ -331,8 +332,8 @@ def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
     limit = np.array([row.mean() for row in rows] + [0.0])
     limit_var = np.array([row.var() / samples for row in rows] + [0.0])
     a, b = np.mean(np.tanh(z[3]) ** 2), np.mean((z[2] * (1 - np.tanh(z[3]) ** 2)) ** 2)
-    stats, scaled = {}, []
-    for n, seeds in ((256, 24), (1024, 12), (1536, 6)):
+    stats, scaled = {}, {}
+    for n, seeds in ((256, 60), (1024, 40), (1536, 30)):
         gen = torch.Generator().manual_seed(700 + n)
         rows, pivots = [], []
         for _ in range(seeds):
@@ -341,9 +342,11 @@ def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
             pivots.append(math.sqrt(m[5]))                                    # ||x^5||_n: the empirical pivot of use 5
         assert min(pivots) > 0.0
         stats[n] = np.array(rows)
-        scaled += [p * math.sqrt(n) for p in pivots]
-    sd = math.sqrt(a * b * (1 - 2 / math.pi)) / math.sqrt(len(scaled))
-    assert abs(np.mean(scaled) - math.sqrt(2 * a * b / math.pi)) < 5 * sd, np.mean(scaled)
+        scaled[n] = np.mean(pivots) * math.sqrt(n)
+        # sqrt(n) pivot -> sqrt(a b) |N(0, 1)|: mean sqrt(2 a b / pi), variance a b (1 - 2 / pi) (seed mean: / seeds)
+        sd = math.sqrt(a * b * (1 - 2 / math.pi)) / math.sqrt(seeds)
+        # power: no shrinkage after n = 256 puts the scaled mean at n = 1536 10.5 sd off the limit
+        assert abs(scaled[n] - math.sqrt(2 * a * b / math.pi)) < 5 * sd, (n, scaled)
     _assert_converges(stats, limit, limit_var=limit_var)
 
 
