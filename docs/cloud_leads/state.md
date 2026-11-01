@@ -49,6 +49,7 @@ every line as predicted).
 | #73 | 50 | train 5a (#37 #44 #50 #55 #48 #56): Lean clean; suite 24 failed = 4 seam (fixed) + 19 env pins + golden | lead self-check (SHAMPOO2 init-step assumption asked); then Windows golden (78 rms last-digit lines) and merge; lands before #72 |
 | #74 | 29 | rule language 2: 4-channel Lean model, 36/40 kinds from one source (mix being ported), 0 differences on 360k cases, derivation golden identical | lead self-check; lands after #73 and train 5b (port #55's `Rules/` arm and #57's new kinds), own full suite |
 | #75 | 57 | astra (ultra) long training, round 2: sound but weak (horizon divergence definitional; balanced / constant-feature results width-independent or tautological; counterexample only in absolute error) | review done: not mergeable as is; round 3 sent (`results/astra_prompts/57_round3.md`): explicit H(n) bound + horizon-independent stability on the Gaussian net |
+| #77 | 54 | astra (ultra) block depth 2: first-step blockwise output gap → 0 at α = ½ and α = 1 (linear, Gaussian, engine lrs); claimed counterexample to α = 1 every-layer non-laziness (draft, base `cl-depth-limit`) | statement review running |
 
 Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
