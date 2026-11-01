@@ -6,8 +6,8 @@ import TensorEngine.Soundness.StageK
 
 namespace TensorEngine.Soundness
 
-/-- `Stage1` at k = 1. -/
-theorem stage1One : Stage1One :=
+/-- Stage 1 at depth one. -/
+theorem stage1One : Stage1At 1 :=
   stage1At_of_step 1 coherence_one (changeLower_of_le_two (by norm_num)) outChange_one
 
 end TensorEngine.Soundness

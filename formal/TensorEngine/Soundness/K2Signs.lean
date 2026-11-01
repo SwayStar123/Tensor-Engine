@@ -137,11 +137,6 @@ lemma r1S_pos (hS : Hyp S) : 0 < r1S S := by
   have := hS.mono.injective (h.trans hS.odd.map_zero.symm)
   exact this
 
-/-- jU' does not read α. -/
-lemma jU'_thJS (σ : ℝ) : jU' S σ (thJS S σ) = jU' S σ (thJS1 S) := by
-  funext r
-  simp [jU', jB, thJS, thJS1]
-
 private lemma thJS_one (σ : ℝ) : thJS S σ 1 = 0 := by simp [thJS]
 
 private lemma thJS_two (hS : Hyp S) (σ : ℝ) : 0 < thJS S σ 2 := by

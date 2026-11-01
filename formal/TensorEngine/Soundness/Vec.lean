@@ -393,14 +393,6 @@ lemma Opt.dir_smul (o : Opt) {κ : ℝ} (hκ : 0 < κ) (ε₀ r g : ℝ) : o.dir
 
 end Adam
 
-/-- The oddness step: a symmetric perturbation keeps the sign of h. -/
-lemma odd_mono_pair_pos {φ : ℝ → ℝ} (hφ : StrictMono φ) (ho : Function.Odd φ) {h : ℝ} (hh : 0 < h)
-    (u : ℝ) : 0 < φ (h + u) + φ (h - u) := by
-  have : φ (h - u) = -φ (u - h) := by
-    rw [← ho (u - h), neg_sub]
-  rw [this, ← sub_eq_add_neg, sub_pos]
-  exact hφ (by linarith)
-
 section Order
 
 lemma lexMax_of_reject {ι : Type*} {A B : Set (ι → ℝ)} {o : List ι} {y : ι → ℝ} (hAB : A ⊆ B) (hy : y ∈ A)

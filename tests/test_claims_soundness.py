@@ -61,10 +61,13 @@ def test_closed_forms_are_the_engines(printed, k, act, opt):
     assert not zero
     engine_order = _objective_order(d.graph, zero, d.streams)
     assert lean_order == [(v.owner, v.kind) for v in engine_order]
-    for (name, kind), x in zip(lean_order, printed["xstar", k]):
+    for (name, kind), x in zip(lean_order, printed["xstar", k], strict=True):
         scale = getattr(d.scales[name], kind)
         assert scale == exponent(x), (name, kind, x, scale)
-    for name, g in zip(names, printed["grad", k]):
+    for name, g in zip(names, printed["grad", k], strict=True):
         r = d.params[name]
         assert r.grad == r.grad_peak == exponent(g), (name, g, r.grad, r.grad_peak)
-        assert r.grad_init is None or r.grad_init == exponent(g), (name, g, r.grad_init)
+        if opt is te.ADAM:
+            assert r.grad_init is None, (name, r.grad_init)
+        else:
+            assert r.grad_init == exponent(g), (name, g, r.grad_init)

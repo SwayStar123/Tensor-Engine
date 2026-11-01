@@ -1,6 +1,7 @@
 /- The k = 2 draw as a tuple `(r, G, ξ, w)` (the past, the three uses of the hidden weight) with its exact one-step
    quantities, and its law as a function of two iid row families (`law_k2`). -/
 import Mathlib.Basic.Real.Sign
+import TensorEngine.Proofs.UpdatesBasic
 import TensorEngine.Soundness.GaussLayer2
 import TensorEngine.Soundness.Resp
 
@@ -216,17 +217,6 @@ lemma mp_k2Rows (n : ℕ) : MeasurePreserving (k2Rows (d := d) (n := n))
   · rfl
   · rfl
 
-private lemma measurable_sign : Measurable Real.sign := by
-  have : Real.sign = fun x => if x < 0 then -1 else if 0 < x then 1 else 0 := by
-    funext x
-    rcases lt_trichotomy x 0 with h | h | h
-    · simp [h, Real.sign_of_neg h]
-    · simp [h]
-    · simp [h, not_lt.2 h.le, Real.sign_of_pos h]
-  rw [this]
-  exact Measurable.ite measurableSet_Iio measurable_const
-    (Measurable.ite measurableSet_Ioi measurable_const measurable_const)
-
 private lemma measurable_f0 {k : ℕ} (S : Setup k d) (hφ : Continuous S.φ) (p : Coord k → ℝ) :
     Measurable fun z : Par k d n → ℝ => S.f0 p z := by
   have hθ : Measurable (S.init p : (Par k d n → ℝ) → Par k d n → ℝ) :=
@@ -257,7 +247,7 @@ private lemma measurable_k2h1 (hS : Hyp S) (hr : Measurable r) (hG : Measurable 
 
 private lemma measurable_k2sgn (hS : Hyp S) (hr : Measurable r) (hG : Measurable G) :
     Measurable fun ω => k2sgn S (r ω) (G ω) :=
-  measurable_sign.comp ((hS.loss.continuous_deriv le_rfl).measurable.comp
+  Updates.measurable_real_sign.comp ((hS.loss.continuous_deriv le_rfl).measurable.comp
     ((measurable_f0 S hS.smooth.continuous (xstar 2)).comp (measurable_k2z S hS hr hG)))
 
 private lemma measurable_k2Y (hS : Hyp S) (hr : Measurable r) (hG : Measurable G) (i : Fin n) :

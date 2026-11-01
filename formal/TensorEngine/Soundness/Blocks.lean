@@ -56,7 +56,8 @@ lemma rows_mp (n : ℕ) : MeasurePreserving (rowsOf (d := d) (n := n)) (law 1 d 
   have h1 := measurePreserving_piCongrLeft (α := fun _ : Fin n × Fin (d + 1) => ℝ)
     (fun _ => gaussianReal 0 1) (rowIndex d n)
   have e : (rowsOf (d := d) (n := n)) =
-      ⇑(MeasurableEquiv.curry (Fin n) (Fin (d + 1)) ℝ) ∘ ⇑(MeasurableEquiv.piCongrLeft (fun _ => ℝ) (rowIndex d n)) := by
+      ⇑(MeasurableEquiv.curry (Fin n) (Fin (d + 1)) ℝ) ∘
+        ⇑(MeasurableEquiv.piCongrLeft (fun _ => ℝ) (rowIndex d n)) := by
     funext z i a
     rw [rowsOf_eq]
     simp [MeasurableEquiv.piCongrLeft, Equiv.piCongrLeft, Equiv.piCongrLeft', Function.curry]
@@ -84,8 +85,9 @@ lemma mp_in (n : ℕ) : MeasurePreserving (fun (z : Par k d n → ℝ) (i : Fin 
     (law k d n) (Limits.weightLaw n d) :=
   (mp_curry n d).comp mp_inl
 
-private lemma mp_hid (n : ℕ) : MeasurePreserving (fun (z : Par k d n → ℝ) (p : Programs.Idx (k - 1) n) => z (.inr (.inl p)))
-    (law k d n) (Programs.matsLaw (k - 1) n) :=
+private lemma mp_hid (n : ℕ) :
+    MeasurePreserving (fun (z : Par k d n → ℝ) (p : Programs.Idx (k - 1) n) => z (.inr (.inl p)))
+      (law k d n) (Programs.matsLaw (k - 1) n) :=
   mp_inl.comp mp_inr
 
 private lemma mp_out (n : ℕ) : MeasurePreserving (fun (z : Par k d n → ℝ) (j : Fin n) => z (.inr (.inr j)))

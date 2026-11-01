@@ -1,4 +1,4 @@
-/- Laws of large numbers over iid rows with random parameters and random functions: `lln_paramProdN` (the past
+/- Laws of large numbers over iid rows with random parameters and random functions: `lln_paramProdN_joint` (the past
    times q-dimensional Gaussian rows), `cvP_sup_randFun` (equicontinuous random functions converge in the weighted
    sup norm) and the substitution of a random function by its limit inside a row average. -/
 import TensorEngine.Soundness.Rates
@@ -19,12 +19,6 @@ section Prod
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
   {q : ℕ}
 
-omit [∀ n, IsProbabilityMeasure (μ n)] in
-private lemma cvP_past {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => X n p.1) c :=
-  h.transport (fun _ => measurable_fst) fun n => by
-    rw [Measure.map_fst_prod, measure_univ, one_smul]
-
 /-- The row average of an L² function converges on the past times fresh rows. -/
 lemma cvP_rowAvg {g : (Fin q → ℝ) → ℝ} (hg : MemLp g 2 (stdPi q)) :
     CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => (∑ i, g (p.2 i)) / n) (∫ x, g x ∂(stdPi q)) :=
@@ -43,15 +37,6 @@ theorem lln_paramProdN_joint {r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ)
     (a := ∫ x, Ψ θs x ∂(stdPi q)) (b := ∫ x, K x ∂(stdPi q))
     (cvP_rowAvg μ hΨ)
     (cvP_rowAvg μ hK) hθ
-
-/-- `lln_paramProd` with q-dimensional iid Gaussian rows: parameters `θ n ω` of the past `ω ~ μ n`. -/
-theorem lln_paramProdN {r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ) (θs : Fin r → ℝ) (K : (Fin q → ℝ) → ℝ)
-    (hΨ : MemLp (Ψ θs) 2 (stdPi q)) (hK : MemLp K 2 (stdPi q))
-    (hlip : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ ‖θ - θs‖ * K x)
-    {θ : ∀ n, Ω n → Fin r → ℝ} (hθ : ∀ c, CvP μ (fun n ω => θ n ω c) (θs c)) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => (∑ i, Ψ (θ n p.1) (p.2 i)) / n)
-      (∫ x, Ψ θs x ∂(stdPi q)) :=
-  lln_paramProdN_joint μ Ψ θs K hΨ hK hlip (θ := fun n p => θ n p.1) fun c => cvP_past μ (hθ c)
 
 end Prod
 

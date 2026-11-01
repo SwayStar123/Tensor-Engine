@@ -1,6 +1,7 @@
 /- The in-probability algebra of `BigOP` / `AboveP` / `ThetaP` (`Soundness/Defs.lean`): tightness and lower bounds
    from convergence in probability, products, ratios, domination off a vanishing set, and the growth rejection
    (`not_tight_of_growth`). -/
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Soundness.Defs
 import TensorEngine.Proofs.Programs.Plumbing
 
@@ -155,5 +156,35 @@ lemma tight_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) : Tight 
   linarith [le_abs_self (X n ω - c)]
 
 end RatesBasic
+
+section Model
+
+/-- `|Y| ≳ 1` from the same for a model with the same law of the tuple (Φ measurable), off a vanishing set. -/
+lemma aboveP_of_model {Ω Ω' X : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] [∀ n, MeasurableSpace (Ω' n)]
+    [∀ n, MeasurableSpace (X n)] {μ : ∀ n, Measure (Ω n)} {ν : ∀ n, Measure (Ω' n)}
+    {f : ∀ n, Ω n → X n} {g : ∀ n, Ω' n → X n} (hf : ∀ n, Measurable (f n)) (hg : ∀ n, Measurable (g n))
+    (hmap : ∀ᶠ n in atTop, (μ n).map (f n) = (ν n).map (g n)) {Φ : ∀ n, X n → ℝ} (hΦ : ∀ n, Measurable (Φ n))
+    {Y : ∀ n, Ω n → ℝ} {B : ∀ n, Set (Ω n)} (hB : Tendsto (fun n => μ n (B n)) atTop (𝓝 0))
+    (hY : ∀ᶠ n in atTop, ∀ ω, ω ∉ B n → Y n ω = Φ n (f n ω))
+    (h : AboveP ν (fun n ω => |Φ n (g n ω)|) fun _ _ => 1) : AboveP μ (fun n ω => |Y n ω|) fun _ _ => 1 := by
+  intro δ hδ
+  obtain ⟨b, hb, hev⟩ := h (δ / 2) (ENNReal.half_pos hδ.ne')
+  have hB' := (tendsto_order.1 hB).2 (δ / 2) (ENNReal.half_pos hδ.ne')
+  refine ⟨b, hb, ?_⟩
+  filter_upwards [hev, hB', hmap, hY] with n hn hBn hm hYn
+  have hT : MeasurableSet {x | |Φ n x| < b * 1} := measurableSet_lt (hΦ n).abs measurable_const
+  have hsub : {ω | |Y n ω| < b * 1} ⊆ B n ∪ f n ⁻¹' {x | |Φ n x| < b * 1} := fun ω hω => by
+    by_cases hωB : ω ∈ B n
+    · exact Or.inl hωB
+    · refine Or.inr ?_
+      simpa [hYn ω hωB] using hω
+  have hpre : μ n (f n ⁻¹' {x | |Φ n x| < b * 1}) = ν n (g n ⁻¹' {x | |Φ n x| < b * 1}) := by
+    rw [← Measure.map_apply (hf n) hT, hm, Measure.map_apply (hg n) hT]
+  calc μ n {ω | |Y n ω| < b * 1} ≤ μ n (B n) + μ n (f n ⁻¹' {x | |Φ n x| < b * 1}) :=
+        (measure_mono hsub).trans (measure_union_le _ _)
+    _ ≤ δ / 2 + δ / 2 := add_le_add hBn.le (hpre ▸ hn)
+    _ = δ := ENNReal.add_halves δ
+
+end Model
 
 end TensorEngine.Soundness

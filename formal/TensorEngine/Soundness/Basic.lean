@@ -169,15 +169,6 @@ def ChangeLower (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀
 def OutChange (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S →
   AboveP (law k d) (fun _ z => |S.f1 (xstar k) z - S.f0 (xstar k) z|) (fun _ _ => 1)
 
-/-- Stage 1 at one depth. -/
-def Stage1At (k : ℕ) : Prop :=
-  ∀ (d : ℕ) (S : Setup k d), Hyp S →
-    EndGoal (mlp S) ∧ LexMax {p | S.Stable p} (order k) (xstar k) ∧
-      ∀ l, ThetaP (law k d) (S.gradRms (xstar k) l) (gradExp k l)
-
-/-- Stage 1 at depth one. -/
-def Stage1One : Prop := Stage1At 1
-
 /-- A statement that holds with probability one at every width from some point on has probability → 0. -/
 lemma tendsto_of_null {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {E : ∀ n, Set (Ω n)}
     (h : ∀ᶠ n in atTop, μ n (E n) = 0) : Tendsto (fun n => μ n (E n)) atTop (𝓝 0) :=

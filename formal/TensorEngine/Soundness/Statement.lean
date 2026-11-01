@@ -23,9 +23,9 @@ structure Problem (ι : Type*) where
   /-- The engine's point (certified the lexicographic maximum of its own LP: `Solver.Uniqueness.Sound`). -/
   xstar : ι → ℝ
 
-/-- The end goal's shape: x* is executed-maximal and the lexicographic maximum of the executed feasible set in the engine's
-    order (so it is feasible, and every feasible point raising the first coordinate where it differs is rejected). No
-    order-independence is claimed: the order is part of the statement (the gauge-orbit clauses of
+/-- The end goal's shape: x* is executed-maximal and the lexicographic maximum of the executed feasible set in the
+    engine's order (so it is feasible, and every feasible point raising the first coordinate where it differs is
+    rejected). No order-independence is claimed: the order is part of the statement (the gauge-orbit clauses of
     `Solver.Uniqueness.Sound` have no executed counterpart here). -/
 def EndGoal {ι : Type*} (G : Problem ι) : Prop := G.maximal G.xstar ∧ LexMax G.sem G.order G.xstar
 
@@ -51,8 +51,8 @@ def gradExp (k : ℕ) (l : Fin (k + 1)) : ℝ := gradExpQ k l
 /-- The MLP instance at one setup. -/
 def mlp {k d : ℕ} (S : Setup k d) : Problem (Coord k) := ⟨order k, S.SemS, S.Maximal, xstar k⟩
 
-/-- Hypotheses of Stage 1. Non-vacuous: φ = tanh, arctan or id, ℓ = squared loss with a target ≠ 0 or logistic loss,
-    any input ≠ 0, any positive constants (`hyp_arctan` is the proved instance). -/
+/-- Hypotheses of Stage 1. Non-vacuous, e.g. φ = tanh or arctan, ℓ = squared loss with a target ≠ 0 or logistic loss,
+    any input ≠ 0, any positive constants; `hyp_arctan` is the proved witness. -/
 structure Hyp {k d : ℕ} (S : Setup k d) : Prop where
   depth : 1 ≤ k
   input : S.x ≠ 0
@@ -76,19 +76,18 @@ structure Hyp {k d : ℕ} (S : Setup k d) : Prop where
   consts : ∀ i, 0 < S.c i
   eps : 0 < S.ε₀
 
-/-- Stage 1: for every depth k ≥ 1, input, activation, loss, optimizer (normalised SGD, Adam's first step) and constants meeting
-    `Hyp`: the end goal; x* is already the lexicographic maximum of the stability set alone (the desiderata are not
-    active in this class, so this does not test their encoding); and the gradient's RMS at x* is Θ_P(n^gradExp), the
-    exponent the shipped lr and ε read. Open: the shipped deterministic lr and ε give x*'s step with a random
-    constant (lr) and a random ε₀ tending to deterministic ones, so transferring the lexicographic claim to them needs
-    these bounds uniformly over compact sets of constants. -/
-def Stage1 : Prop :=
-  ∀ (k d : ℕ) (S : Setup k d), Hyp S →
+/-- Stage 1 at depth `k`: for every input, activation, loss, optimizer (normalised SGD, Adam's first step) and
+    constants meeting `Hyp`: the end goal; x* is already the lexicographic maximum of the stability set alone (the
+    desiderata are not active in this class, so this does not test their encoding); and the gradient's RMS at x* is
+    Θ_P(n^gradExp), the exponent the shipped lr and ε read. Open: the shipped deterministic lr and ε give x*'s step
+    with a random constant (lr) and a random ε₀ tending to deterministic ones, so transferring the lexicographic claim
+    to them needs these bounds uniformly over compact sets of constants. -/
+def Stage1At (k : ℕ) : Prop :=
+  ∀ (d : ℕ) (S : Setup k d), Hyp S →
     EndGoal (mlp S) ∧ LexMax {p | S.Stable p} (order k) (xstar k) ∧
       ∀ l, ThetaP (law k d) (S.gradRms (xstar k) l) (gradExp k l)
 
--- Stage 2 (T steps, T fixed): probes at every step t ≤ T, Adam's moments with fixed β's; the same x*.
--- Stage 3 (residual depth α): a second ray L → ∞ (joint in n, L), residual branches scaled L^-α; x* gains the
--- engine's L-exponents (block multipliers, lr, ε) and the order puts the stream's change before each block.
+/-- Stage 1: `Stage1At k` at every depth. -/
+def Stage1 : Prop := ∀ k, Stage1At k
 
 end TensorEngine.Soundness

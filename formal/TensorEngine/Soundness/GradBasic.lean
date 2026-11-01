@@ -47,7 +47,8 @@ private lemma hasDerivAt_pre (hφ : Differentiable ℝ S.φ) (θ : Par k d n →
   | succ m ih =>
     intro hm i
     have hm' : m < k - 1 := by omega
-    have h : ∀ j, HasDerivAt (fun t => path θ e t (.inr (.inl (⟨m, hm'⟩, i, j))) * S.φ (S.pre (path θ e t) (path θ e t) m j))
+    have h : ∀ j, HasDerivAt
+        (fun t => path θ e t (.inr (.inl (⟨m, hm'⟩, i, j))) * S.φ (S.pre (path θ e t) (path θ e t) m j))
         ((if e = .inr (.inl (⟨m, hm'⟩, i, j)) then 1 else 0) * S.φ (S.pre θ θ m j) +
           θ (.inr (.inl (⟨m, hm'⟩, i, j))) * (deriv S.φ (S.pre θ θ m j) * S.dpre θ e m j)) 0 := by
       intro j

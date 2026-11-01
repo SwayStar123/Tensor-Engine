@@ -49,7 +49,8 @@ private lemma tight_hInit (hS : Hyp S) (m : ℕ) : Tight (law k d) fun _ z => rm
   | succ m ih =>
     by_cases hm : m < k - 1
     · have hc := (hS.consts (hidL ⟨m, hm⟩, .sigma)).le
-      exact tight_of_le_on (ih.const_mul (a := 8 * S.c (hidL ⟨m, hm⟩, .sigma) * L) (mul_nonneg (mul_nonneg (by norm_num) hc) L.2))
+      exact tight_of_le_on (ih.const_mul (a := 8 * S.c (hidL ⟨m, hm⟩, .sigma) * L)
+          (mul_nonneg (mul_nonneg (by norm_num) hc) L.2))
         (P := fun n z => Programs.Stab.OpNormLe (fun i j => z (.inr (.inl (⟨m, hm⟩, i, j))) / Real.sqrt n) 8)
         (opNorm_hidden ⟨m, hm⟩) fun n z hop => S.rms_hInit_succ_le hp hS hL z hm hop
     · exact (tight_const 0).mono (Eventually.of_forall fun n z => ((rms_zero_of_ge S z hm).1).le)

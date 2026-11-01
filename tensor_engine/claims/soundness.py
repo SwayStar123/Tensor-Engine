@@ -10,28 +10,30 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Soundness"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Soundness.Basic", "Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan")
+LEAN_IMPORTS: tuple[str, ...] = (
+    "TensorEngine.Soundness.Basic", "Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan")
 LEAN_OPENS: tuple[str, ...] = ()
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-_USED_BY = ("verification of the engine's derivation for MLPs (`solve.derive`'s exponents, `solve._objective_order`): "
-            "the point it returns is the executed network's maximal-update point; no engine rule computes from it")
+_USED_BY = ("verification of `solve.derive`'s output (its exponents, `solve._objective_order`) for bias-free depth-k "
+            "MLPs, one step of normalised SGD or Adam's first step, proved at k <= 2: the point it returns is the "
+            "executed network's maximal-update point; no engine rule computes from it")
 
 SOUNDNESS_STAGE1_ONE = Claim(
     name="soundness_stage1_one",
     used_by=_USED_BY,
-    statement=("Stage 1 at depth one. One hidden layer, d-dimensional input x != 0, scalar readout, Gaussian init, one "
-               "step of normalised SGD or Adam's first step with eps = eps0 rms(g), eps0 > 0; phi odd, strictly "
-               "increasing, C^1 with phi, phi' Lipschitz and phi' vanishing on a null set; l C^1 with l'(0) != 0 and a "
-               "null zero set of l'; positive constants (`Soundness.Hyp`). The engine's point x* "
+    statement=("Stage 1 at depth one. One hidden layer, one d-dimensional input x != 0 (batch 1), scalar readout, "
+               "Gaussian init, one step of normalised SGD or Adam's first step with eps = eps0 rms(g), eps0 > 0; phi "
+               "odd, strictly increasing, C^1 with phi, phi' Lipschitz and phi' vanishing on a null set; l C^1 with "
+               "l'(0) != 0 and a null zero set of l'; positive constants (`Soundness.Hyp`). The engine's point x* "
                "(`derive_for(mlp(1, act, biases=False), SGD / ADAM)`) is executed-maximal (every weight's local action "
                "is Theta_P(1)); it is the lexicographic maximum, in the engine's order (`solve._objective_order`), of "
                "the executed feasible set (every probe O_P(1), plus the stated desiderata) and of the stability set "
                "alone; and the gradient RMS of each layer at x* is Theta_P(n^gradExp). Not stated: more than one "
-               "step; the shipped deterministic lr (normalised SGD is used; transfer is open); depth k >= 2 "
-               "(unconditionally); the general-graph EndGoal is a schema."),
+               "step; the shipped deterministic lr (normalised SGD is used; transfer is open); depth k >= 3 "
+               "(`soundness_stage1_two` is depth two); the general-graph EndGoal is a schema."),
     terms=(),
-    lean_identity="Soundness.Stage1One",
+    lean_identity="Soundness.Stage1At 1",
 )
 
 SOUNDNESS_STAGE1_TWO = Claim(
@@ -40,9 +42,10 @@ SOUNDNESS_STAGE1_TWO = Claim(
     statement=("Stage 1 at depth two, unconditionally: the statement of `soundness_stage1_one` for the MLP with two "
                "hidden layers (W_in, an n x n hidden matrix, the readout). The readout coherence and the output "
                "change at x* are bounded away from 0 (`coherence_two`, `outChange_two`): rank-two Gaussian "
-               "conditioning of the hidden matrix (its forward use, its transposed use in backprop and its forward "
-               "use on the moved input), laws of large numbers over two iid row families with random parameters and "
-               "a random step function, and the sign of the limit by pairing arguments (odd strictly increasing phi)."),
+               "conditioning of the hidden matrix (its forward use W_h u, its transposed use in backprop, then its use "
+               "W_h u' on the moved input, conditioned after the first two), laws of large numbers over two iid row "
+               "families with random parameters and a random step function, and the sign of the limit by pairing "
+               "arguments (odd strictly increasing phi)."),
     terms=(),
     lean_identity="Soundness.Stage1At 2",
 )
@@ -66,13 +69,13 @@ SOUNDNESS_STAGE1_OF_STEP = Claim(
     name="soundness_stage1_of_step",
     used_by=_USED_BY,
     statement=("Every depth from the one-step limit facts at x*. For every k, Coherence k (the readout's coherent "
-               "coefficient (1/n) sum_j Z_out,j Delta phi(h_(k-1))_j is bounded away from 0 in probability) alone gives "
-               "x* executed-maximal, the lexicographic maximum of the stability set in the engine's order, and the "
-               "gradient RMS of each layer Theta_P(n^gradExp). With ChangeLower k (each hidden activation strictly "
+               "coefficient (1/n) sum_j Z_out,j Delta phi(h_(k-1))_j is bounded away from 0 in probability) alone "
+               "gives x* executed-maximal, the lexicographic maximum of the stability set in the engine's order, and "
+               "the gradient RMS of each layer Theta_P(n^gradExp). With ChangeLower k (each hidden activation strictly "
                "between the first and the last changes by Theta(1); the last follows from Coherence k, the first is "
                "proved) and OutChange k (the output changes by Theta(1)) it gives `Stage1At k` (the statement of "
                "`soundness_stage1_one` at depth k); ChangeLower k is vacuous for k <= 2. Open: Coherence k and "
-               "OutChange k for k >= 2 (a depth-k one-step program and the sign induction of findings 2026-10-31, "
+               "OutChange k for k >= 3 (a depth-k one-step program and the sign induction of findings 2026-10-31, "
                "a conjecture checked numerically; docs/todo.md)."),
     terms=(),
     lean_identity=("(∀ k, Soundness.Coherence k → ∀ (d : ℕ) (S : Soundness.Setup k d), Soundness.Hyp S → "

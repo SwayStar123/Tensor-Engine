@@ -183,6 +183,13 @@ def hRowK (r : Fin (d + 1) → ℝ) : ℝ := S.c (0, .sigma) * ∑ a, r a.castSu
 
 lemma dnK_odd : Function.Odd S.dnK := fun t => dir_one_neg S.opt S.ε₀ t
 
+/-- A sign `s = ±1` passes through the step direction on a unit-RMS entry. -/
+lemma dir_sign_mul {s : ℝ} (hs : s = 1 ∨ s = -1) (u : ℝ) : S.opt.dir S.ε₀ 1 (s * u) = s * S.dnK u := by
+  rcases hs with h | h
+  · simp [h, Setup.dnK]
+  · rw [h, neg_one_mul, neg_one_mul]
+    exact dnK_odd S u
+
 lemma dnK_strictMono (hS : Hyp S) : StrictMono S.dnK := dir_one_strictMono S.opt hS.eps
 
 lemma dnK_lip (hS : Hyp S) : ∃ L, LipschitzWith L S.dnK := dir_one_lip S.opt hS.eps

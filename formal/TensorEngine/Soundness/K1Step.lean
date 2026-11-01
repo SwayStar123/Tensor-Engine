@@ -518,7 +518,7 @@ lemma f1_sub_f0_eq (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
         (rowsOf z i)) / n) -
       S.c (Fin.last 1, .mu) * Real.sign (deriv S.ℓ (S.f0 (xstar 1) z)) *
         ((∑ i, psiT S (Real.sign (deriv S.ℓ (S.f0 (xstar 1) z))) (parOf S (rowsOf z)) (rowsOf z i)) / n) := by
-  rw [f1_sub_f0 S hS hn z (deriv_ne_of_layerRms S hS _ hr) hφ, coh_eq S hS hn z hr]
+  rw [f1_sub_f0_gen S hS (m := 0) le_rfl rfl hn z (deriv_ne_of_layerRms S hS _ hr) hφ, coh_eq S hS hn z hr]
   congr 3
   refine Finset.sum_congr rfl fun j _ => ?_
   have e : S.hStep (xstar 1) z 0 j = hShift S (Real.sign (deriv S.ℓ (S.f0 (xstar 1) z))) (parOf S (rowsOf z) 0)

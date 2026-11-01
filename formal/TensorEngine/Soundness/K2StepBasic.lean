@@ -12,55 +12,6 @@ namespace TensorEngine.Soundness
 
 open Programs (CvP Tight stdPi stdG)
 
-section Gen
-
-variable {k d : ℕ} (S : Setup k d)
-
-/-- The input layer's step at any depth: `h₀ - s Λ(bp₀ / rms bp₀)`. -/
-private lemma hStep_zero_gen (hS : Hyp S) {n : ℕ} (p : Coord k → ℝ) (hp : p (0, .mu) = 0) (z : Par k d n → ℝ)
-    (hr : layerRms (S.grad (S.init p z)) 0 ≠ 0) (i : Fin n) :
-    S.hStep p z 0 i = S.hInit p z 0 i - Real.sign (deriv S.ℓ (S.f0 p z)) *
-      S.lamK (S.bp (S.init p z) 0 i / rms (S.bp (S.init p z) 0)) := by
-  set θ0 := S.init p z with hθ0
-  set ℓ0 := deriv S.ℓ (S.f0 p z) with hℓ0
-  have hℓ : ℓ0 = deriv S.ℓ (S.out θ0 θ0 0) := rfl
-  have hr' := hr
-  rw [S.layerRms_grad_in hS, ← hℓ] at hr'
-  obtain ⟨h1, hrx⟩ := mul_ne_zero_iff.1 hr'
-  obtain ⟨hl0, hρ⟩ := mul_ne_zero_iff.1 h1
-  have hℓne : ℓ0 ≠ 0 := fun h => hl0 (by simp [h])
-  obtain ⟨hsgn, hs1⟩ := sign_mul_abs_eq hℓne
-  set s := Real.sign ℓ0 with hs
-  set ρ := rms (S.bp θ0 0) with hρdef
-  have hdn : ∀ u, S.opt.dir S.ε₀ 1 (s * u) = s * S.dnK u := by
-    intro u
-    rcases hs1 with h | h
-    · simp [h, Setup.dnK]
-    · rw [h, neg_one_mul, neg_one_mul]
-      exact dnK_odd S u
-  have hpos : 0 < |ℓ0| * ρ * rms S.x :=
-    lt_of_le_of_ne (mul_nonneg (mul_nonneg (abs_nonneg _) (rms_nonneg _)) (rms_nonneg _)) hr'.symm
-  have hstep : ∀ a, S.step p θ0 (.inl (i, a)) =
-      -S.c (0, .mu) * (s * S.dnK (S.bp θ0 0 i / ρ * (S.x a / rms S.x))) := by
-    intro a
-    have harg : ℓ0 * (S.bp θ0 0 i * S.x a) / (|ℓ0| * ρ * rms S.x) = s * (S.bp θ0 0 i / ρ * (S.x a / rms S.x)) := by
-      nth_rewrite 1 [hsgn]
-      field_simp
-    rw [S.step_in hS, ← hℓ, hp, Real.rpow_zero, mul_one, dir_div _ hpos, harg, hdn]
-  have hsum : ∑ a, S.step p θ0 (.inl (i, a)) * S.x a = -s * S.lamK (S.bp θ0 0 i / ρ) := by
-    rw [lamK_eq S hS, mul_assoc, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun a _ => ?_
-    rw [hstep a]
-    field_simp
-  have hpre : S.hStep p z 0 i = S.hInit p z 0 i + ∑ a, S.step p θ0 (.inl (i, a)) * S.x a := by
-    simp only [Setup.hStep, Setup.θ1, Setup.pre, Ops.linear_apply, mul_one, Setup.hInit, Pi.add_apply, add_mul,
-      Finset.sum_add_distrib]
-    rfl
-  rw [hpre, hsum]
-  ring
-
-end Gen
-
 section Tuple
 
 variable {d n : ℕ} (S : Setup 2 d)
@@ -264,50 +215,10 @@ lemma f1_sub_f0_k2 (hS : Hyp S) (hn : 0 < n) (z : Par 2 d n → ℝ) (hz : z ∉
   have hc := coh_k2 S hS hn _ hz
   have h1 := hStep_one_k2 S hS hn _ hz
   obtain ⟨hl, -, -, -, hh⟩ := nonzero hS hn r W hz
-  rw [k2Map_asm] at hc h1 ⊢
-  obtain ⟨hsgn, hs1⟩ := sign_mul_abs_eq hl
-  have hdn : ∀ u, S.opt.dir S.ε₀ 1 (k2sgn S r (gW S r W) * u) = k2sgn S r (gW S r W) * S.dnK u := by
-    intro u
-    rcases hs1 with h | h
-    · simp [k2sgn, h, Setup.dnK]
-    · simp only [k2sgn, h, neg_one_mul]
-      exact dnK_odd S u
-  have hρ : 0 < |deriv S.ℓ (S.f0 (xstar 2) (k2z S r (gW S r W)))| * rms (S.φ ∘ k2h1 S r (gW S r W)) :=
-    mul_pos (abs_pos.2 hl) (lt_of_le_of_ne (rms_nonneg _) hh.symm)
-  have hstep : ∀ j, S.step (xstar 2) (S.init (xstar 2) (hidAsm 0 r W)) (.inr (.inr j)) =
-      -(S.c (Fin.last 2, .mu) * (n : ℝ)⁻¹) * (k2sgn S r (gW S r W) *
-        S.dnK (S.φ (k2h1 S r (gW S r W) j) / rms (S.φ ∘ k2h1 S r (gW S r W)))) := by
-    intro j
-    have h := S.step_out hS (xstar 2) (S.init (xstar 2) (hidAsm 0 r W)) j
-    change S.step (xstar 2) (S.init (xstar 2) (hidAsm 0 r W)) (.inr (.inr j)) =
-      -(S.c (Fin.last 2, .mu) * (n : ℝ) ^ xstar 2 (Fin.last 2, .mu)) * S.opt.dir S.ε₀
-        (|deriv S.ℓ (S.f0 (xstar 2) (hidAsm 0 r W))| * rms (S.φ ∘ S.hInit (xstar 2) (hidAsm 0 r W) 1))
-        (deriv S.ℓ (S.f0 (xstar 2) (hidAsm 0 r W)) * (S.φ ∘ S.hInit (xstar 2) (hidAsm 0 r W) 1) j) at h
-    rw [hInit_one_eq hn r W, f0_eq hn r W] at h
-    rw [h, xstar_last_mu (k := 2) (by norm_num), Real.rpow_neg_one, dir_div _ hρ]
-    have harg : deriv S.ℓ (S.f0 (xstar 2) (k2z S r (gW S r W))) * (S.φ ∘ k2h1 S r (gW S r W)) j /
-        (|deriv S.ℓ (S.f0 (xstar 2) (k2z S r (gW S r W)))| * rms (S.φ ∘ k2h1 S r (gW S r W))) =
-        k2sgn S r (gW S r W) * (S.φ (k2h1 S r (gW S r W) j) / rms (S.φ ∘ k2h1 S r (gW S r W))) := by
-      nth_rewrite 1 [hsgn]
-      field_simp
-      unfold k2sgn
-      rfl
-    rw [harg, hdn]
-  have hsum : ∑ j, S.step (xstar 2) (S.init (xstar 2) (hidAsm 0 r W)) (.inr (.inr j)) *
-      S.φ (S.hStep (xstar 2) (hidAsm 0 r W) (2 - 1) j) = -(S.c (Fin.last 2, .mu) * k2sgn S r (gW S r W)) *
-        ((∑ j, S.dnK (S.φ (k2h1 S r (gW S r W) j) / rms (S.φ ∘ k2h1 S r (gW S r W))) *
-          S.φ (k2h1' S (((r, gW S r W), xiW S r W),
-            fun i => ∑ j, W (i, j) * k2U S ((r, gW S r W), xiW S r W) j) j)) / n) := by
-    rw [show S.hStep (xstar 2) (hidAsm 0 r W) (2 - 1) = _ from h1]
-    simp only [hstep, Finset.sum_div, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun j _ => ?_
-    ring
-  rw [S.f1_sub_f0_coh (xstar 2) hn, hc, hsum, xstar_last_sigma (k := 2) (by norm_num),
-    Real.rpow_neg_one]
-  unfold k2out
-  have hn' : (n : ℝ) ≠ 0 := (Nat.cast_pos.2 hn).ne'
-  field_simp
-  ring
+  rw [← f0_eq hn r W] at hl
+  rw [← hInit_one_eq hn r W] at hh
+  rw [f1_sub_f0_gen S hS (m := 1) (by norm_num) rfl hn _ hl hh, hc, h1, hInit_one_eq hn r W, f0_eq hn r W, k2Map_asm]
+  rfl
 
 /-- A vanishing normaliser of the tuple is a vanishing layer gradient. -/
 lemma k2Map_bad (hS : Hyp S) (hn : 0 < n) (z : Par 2 d n → ℝ) (hz : k2Map S z ∈ k2Bad S) : z ∈ k2BadZ S n := by

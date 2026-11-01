@@ -1,6 +1,7 @@
 /- The deterministic core of one backprop step `bp_m = φ'(h_m) ⊙ Wᵀ bp_{m+1}`: with `Wᵀ y` conditioned to
    `u (G·y) + |y| (ζ − u (u·ζ))` (`lawVec`), the RMS is bounded below and the normalised fourth moment above in terms
-   of the sample mean `Λ` of `D² ζ²` (`tendsto_lam_bad`: `Λ ≥ P/2` with probability → 1), plus transport and Gaussian tools. -/
+   of the sample mean `Λ` of `D² ζ²` (`tendsto_lam_bad`: `Λ ≥ P/2` with probability → 1), plus transport and Gaussian
+   tools. -/
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.RatesBasic
 import TensorEngine.Soundness.RatesProd
@@ -142,7 +143,8 @@ lemma sum_pow4_lawVec_le {D u : Fin n → ℝ} {L : ℝ} (hD : ∀ j, |D j| ≤ 
           refine mul_le_mul hDj (by simpa [mul_pow] using hA) (by positivity) (by positivity)
       _ ≤ _ := by nlinarith [pow_nonneg (le_trans (abs_nonneg _) (hD j)) 4]
   calc ∑ j, (D j * lawVec u G y ζ j) ^ 4
-      ≤ ∑ j, 8 * L ^ 4 * (s ^ 4 * ζ j ^ 4 + s ^ 4 * (Real.sqrt (∑ i, G i ^ 2) + Real.sqrt (∑ j, ζ j ^ 2)) ^ 4 * u j ^ 4) :=
+      ≤ ∑ j, 8 * L ^ 4 *
+          (s ^ 4 * ζ j ^ 4 + s ^ 4 * (Real.sqrt (∑ i, G i ^ 2) + Real.sqrt (∑ j, ζ j ^ 2)) ^ 4 * u j ^ 4) :=
         sum_le_sum fun j _ => hpt j
     _ = _ := by
         rw [← mul_sum, sum_add_distrib, ← mul_sum, ← mul_sum, hs4]
@@ -220,7 +222,8 @@ lemma kurt_lawVec_le (hn : 0 < n) {D u : Fin n → ℝ} {L : ℝ} (hD : ∀ j, |
   have hR2 : rms w ^ 4 = R ^ 2 := by
     rw [hR, show rms w ^ 4 = (rms w ^ 2) ^ 2 by ring, rms_sq]
   have hRge : Y2 * Λ ≤ R := by
-    have h1 : (rms y * Real.sqrt n * Real.sqrt Λ) ^ 2 ≤ rms w ^ 2 := pow_le_pow_left₀ (mul_nonneg (mul_nonneg (rms_nonneg y) (Real.sqrt_nonneg _)) (Real.sqrt_nonneg _)) hrms 2
+    have h1 : (rms y * Real.sqrt n * Real.sqrt Λ) ^ 2 ≤ rms w ^ 2 :=
+      pow_le_pow_left₀ (mul_nonneg (mul_nonneg (rms_nonneg y) (Real.sqrt_nonneg _)) (Real.sqrt_nonneg _)) hrms 2
     rw [rms_sq] at h1
     have hY : Y2 = n * rms y ^ 2 := by
       rw [hY2, rms_sq, mul_div_cancel₀ _ hn'.ne']

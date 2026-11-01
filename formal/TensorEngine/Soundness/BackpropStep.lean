@@ -51,7 +51,8 @@ lemma sum_pow4_unitDir (hn : 0 < n) (a : Fin n → ℝ) : ∑ j, unitDir a j ^ 4
   split_ifs with h
   · simp only [div_pow, one_pow, show (4 : ℕ) = 2 * 2 from rfl, pow_mul, Real.sq_sqrt hn'.le, Finset.sum_const,
       Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    refine le_trans (le_of_eq ?_) (div_le_div_of_nonneg_right (show (1 : ℝ) ≤ kurt a + 1 by linarith [kurt_nonneg a]) hn'.le)
+    refine le_trans (le_of_eq ?_)
+      (div_le_div_of_nonneg_right (show (1 : ℝ) ≤ kurt a + 1 by linarith [kurt_nonneg a]) hn'.le)
     field_simp
   · have hr : rms a ≠ 0 := by
       have hpos : 0 < ∑ i, a i ^ 2 := lt_of_le_of_ne (Finset.sum_nonneg fun i _ => sq_nonneg (a i)) (Ne.symm h)
