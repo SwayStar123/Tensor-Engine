@@ -55,6 +55,8 @@ every line as predicted).
 | #78 | 56 | VarDim, commensurate Master Theorem (ρ on transposes, moment feedback, Ż = d·X, SiLU universality witnesses) | re-review passed (6c1d2e26); two nits to the moonshots lead; lands after train 6 (base `cl-tp-universal`) |
 | #79 | 56/P3 | VarDim real ratios: Cauchy-route convergence for Lipschitz moment-free programs (reviewed) | cloud bridge to #78's commensurate theorem running (`task56-p3-bridge`) |
 | #80 | 57/P1 | uniform-in-time: small-target and order-one all-time theorems + certified first-step feature learning (reviewed) | cloud round running (`task57-cloud-round`): Final.lean, fresh build, claims wiring |
+| #81 | 54 | symmetric block-depth-2 separation, stacked on #77 (cloud round-4 lead) | running; moonshots lead reviews it |
+| #82 | 58 | Lean audit adjudication: 14 of 27 must-fix real and fixed (9 stated assumptions, 5 Lean), HDEPTH init-map fix, 2 spot-check misses fixed; no exponent changed | lead self-check sent; train placement depends on overlap with #73 / #74 |
 | `cl-vardim-ident` | 56/P3b | identification lemmas proved (Gaussian covariance, normal equations, PSD square root, with witnesses) | §5.6 continuity induction: a cloud round after the #79 bridge |
 
 Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
