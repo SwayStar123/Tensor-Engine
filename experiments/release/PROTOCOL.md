@@ -362,7 +362,9 @@ array element when any trainer exits with the checkpoint code.
   and a gate projection's are n^-1/2 there, measured CLT). Offline on #49's data (3 seeds): DeepSeek's width-delta
   misses go from 35 to 1, every primitive conformance case and Llama still conform. The remaining miss,
   `dec.0.attn.body.wkv.weight` (measured −0.44, engine 0 at both ends), is pre-asymptotic in another constant: its
-  input change's part built through wkvᵀ has the engine's share 1, but measured at the gate's widths it is a small
-  constant (W₀'s row space holds 1.07, 1.02, 1.13 × a random direction's share of Δx at widths 128–512), so its
-  CLT part (slope −0.55) dominates the coherent one until widths of thousands; under the gate's equal-constant
-  envelope convention the reference is 0, and nothing in the exponents places that crossover.
+  input change's part built through wkvᵀ has share 1 (every write into the stream and the norm gain before wkv carry
+  wkv's part of the stream gradient, n⁻¹ like the whole), with a small constant c: the excess E of W₀'s row space
+  (32 of n dims) over a random direction's share of Δx is c² n / 32, measured 0.07 ± 0.05, 0.01 ± 0.04, 0.11 ± 0.04,
+  0.28 ± 0.09 at widths 128, 256, 512, 1024 (c ≈ 0.085; χ² 2.4 on 3 dof against 9 for a flat E). The coherent
+  part of W₀Δx then overtakes the CLT one (slope −0.55 measured) only at n ≈ 32 / c² ≈ 4400; under the gate's
+  equal-constant envelope convention the reference is 0, and nothing in the exponents places that crossover.
