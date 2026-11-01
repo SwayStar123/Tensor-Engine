@@ -50,6 +50,19 @@ reading is stated, not proved. Open: Δattn/attn -0.150±0.013 against a derived
 P_eff fixed along seq while token data with β = ½ make it grow (measured: W_v seq^0.42, W_o seq^0.21);
 `Derivation.stated` lists each sign-like update's declared P_eff.
 
+## 2026-10-30 — The SGD W_v update needs no softmax joint law for its mean square
+
+W_v's first-step gradient is k u x̄ᵀ per probability row (x̄ = Σ_j p_j x_j), rank one like a dense layer's, and
+K ms(x̄) >= ms(x) for any probabilities when inputs at different keys have nonnegative normalised inner products.
+That settles the SGD mean square (`mu[W_v]`, `mu[W_o]` certify, lower ends ~1e-27 at K = 2^16). Adam's E|x̄| needs the
+stated `attention_conditional_law`; ms(x̄)'s lower bound needs the stated `attended_input_correlation`.
+
+## 2026-10-30 — The W_q backward bound is only as good as the softmax floor
+
+E|δ^q|² at init is bounded below over the executed chain, but only through the floor p_j >= e^{-2B}/K,
+B = |f| d |γq γk|: ~1e14 below the true value at d = 64. `mu[W_q]` needs score-tail control (softmax mass uniform in d
+and K) and an exp atom.
+
 ## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
 
 Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphModel` / `EngineOptimizer`), float64,

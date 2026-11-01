@@ -244,14 +244,26 @@ class Onset:
         return self
 
 
-def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
-    """Structural onset analysis. Zero-initialised parameters: the graph's ``zero_init`` ones plus ``zero``
-    (as ``derive(init={name: "zero"})``); a pretrained one (`Param.pretrained`) is not zero, it carries what training
-    added. ``strict``: raise `DegenerateInit` on an exact saddle (else it is listed in ``Onset.never``)."""
-    zero = frozenset(zero) | {p for p, prm in graph.params.items() if prm.zero_init and not prm.pretrained}
+def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
+    """The parameters zero at init: the graph's ``zero_init`` ones plus ``zero`` (as ``derive(init={name: "zero"})``),
+    but no pretrained one (`Param.pretrained`: it carries what training added)."""
+    zero = set(zero)
     unknown = zero - set(graph.params)
     if unknown:
         raise ValueError(f"unknown parameters {sorted(unknown)}")
+    return frozenset(p for p, prm in graph.params.items() if (prm.zero_init or p in zero) and not prm.pretrained)
+
+
+def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
+    """The parameters zero at init (`zero_params`) and, by tensor name, whether each tensor is identically zero."""
+    params = zero_params(graph, zero)
+    return params, _zeros(graph, {p: p in params for p in graph.params})
+
+
+def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
+    """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
+    an exact saddle (else it is listed in ``Onset.never``)."""
+    zero = zero_params(graph, zero)
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}

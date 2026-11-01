@@ -292,6 +292,23 @@ def test_every_witness_row_is_in_the_positivity_table(results):
     assert upper_at_init == set()
 
 
+def test_grown_refs_take_out_the_pinned_grown_scale():
+    """A forward term carrying a pinned grown scale (coefficient c) cites the update gain it equals once c * grown is
+    taken out; a term carrying none, or one no gain then matches, keeps its own citation (None)."""
+    from tensor_engine.exponents import Affine, Var
+    x = Affine.var(Var("F", "x"))
+    grown, gain = Affine(Mono.of(width=-1)), Mono.of(width=1)
+    records = [("update_action", None, [(0, gain), (1, Mono.of(width=Fraction(1, 2)))], True),
+               ("init_forward", None, [(0, x + Affine.var(Var("sigma", "W")))], False)]
+    term = x + grown * 2 + gain
+    refs, coefficient = nd._grown_refs(term, records, [(term, Fraction(2), grown)])
+    assert coefficient == 2 and [(r.claim, r.term, r.how) for r in refs if r.how in nd.MATCHES] == [
+        ("update_action", 0, "constant")]
+    assert nd._grown_refs(term, records, [(x, Fraction(2), grown)]) is None            # the term carries no grown
+    assert nd._grown_refs(x + grown * 2 + Mono.of(width=3), records, [(x + grown * 2 + Mono.of(width=3),
+                                                                     Fraction(2), grown)]) is None   # no gain matches
+
+
 def test_role_matching():
     row = nd.RowInfo(0, "term of Dshared[W]", "update", "Dshared", "W", "W", "linear", False,
                      symbols=(("mu", 1), ("x0", 1)))

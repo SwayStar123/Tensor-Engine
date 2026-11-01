@@ -4,6 +4,13 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **P0.3 coefficient certificates, task 25 (2026-10-30).** 79 of 92 → 105 of 121 certified (DeepTransformerSgd: 21/29).
+  Adam step 1 pairs as ⟨G, U⟩ >= ‖G‖₁²/(‖G‖₁ + nnz ε) (`mu[W_in]` ×3, `mu[W_o]`); attend's value backward is read
+  (`mu[W_v]` as the attend output's change at fixed probabilities, Θ(1) at some visible key; the SGD case needs no
+  softmax joint law for its mean square, Adam's E|x̄| needs `attention_conditional_law`, ms(x̄)'s lower bound
+  `attended_input_correlation`); `gain_sgd_step` (norm gain, SGD); `fresh_weight_conditioning(_sum)` retires
+  `conditional_weight_independence`; `normalized_residual_forward_lower` attains the 110 blocked nGPT init rows.
+  W_q lower / upper bounds are groundwork no certificate reads.
 - **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
   (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals
   and the moving frame on an abstract block model. Trained decoupling refuted; the α = ½ drift is a finite-depth

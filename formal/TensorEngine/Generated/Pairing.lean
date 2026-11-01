@@ -4,7 +4,7 @@ import Mathlib.Analysis.Matrix.HermitianFunctionalCalculus
 import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops.Updates
-import TensorEngine.OpsReal
+import TensorEngine.OpsReal.Elementwise
 open MeasureTheory
 open ProbabilityTheory
 
@@ -32,6 +32,19 @@ def sgd_pairing_identity : Prop :=
     (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * M 1 i j) ∧
     (b = 0 → ∀ t, ∑ i, ∑ j, G t i j * M (t + 1) i j = ∑ i, ∑ j, G t i j ^ 2)
 
+/-- An unconstrained gain w = k g as executed (`Ops.gainMul`, gradient k `Ops.gainVjpW` delta x): an SGD step changes output i by exactly -eta k^2 delta_i x_i^2. With delta_i independent of x_i, x_i^2 in L^2 and lower bounds d <= E delta_i^2, 0 <= v <= E x_i^2 shared by every coordinate: sum_i E change_i^2 >= n eta^2 k^4 d v^2 (Jensen: E x^4 >= (E x^2)^2). `gain_sgd_step_witness`: independent nonconstant two-point delta, x with E x^4 = 8 > 4 = (E x^2)^2.
+    Used by: nondegeneracy (training does something; not routed: a lower bound, no exponent reading): SGD on a norm gain (coefficient_certificates._update_coefficient). -/
+def gain_sgd_step_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (k η d v : ℝ) (g : Fin n → ℝ) (δ x : Fin n → Ω → ℝ),
+    let change := fun ω i =>
+      Ops.gainMul (x i ω) (k * (g i - η * (k * Ops.gainVjpW (K := 1) (fun _ j => δ j ω) (fun _ j => x j ω) i)))
+        - Ops.gainMul (x i ω) (k * g i)
+    (∀ ω i, change ω i = -(η * k ^ 2 * δ i ω * x i ω ^ 2)) ∧
+    ((∀ i, IndepFun (δ i) (x i)) → (∀ i, MemLp (δ i) 2) → (∀ i, MemLp (fun ω => x i ω ^ 2) 2) →
+      (∀ i, d ≤ ∫ ω, (δ i ω) ^ 2) → 0 ≤ v → (∀ i, v ≤ ∫ ω, (x i ω) ^ 2) →
+      η ^ 2 * k ^ 4 * d * v ^ 2 * n ≤ ∑ i, ∫ ω, (change ω i) ^ 2)
+
 /-- The executed Lion / sign step u = sign(m b1 + g (1 - b1)) (torch.sign, sign(0) = 0; `calculus.Elementwise.execute`) with b1 < 1, at the first step (zero-initialised m) or without momentum (b1 = 0): u = sign(G), so <G, u>_F = sum_ij |G_ij| = ||G||_1 (exact), which is >= ||G||_F ((sum |G|)^2 >= sum G^2) and > 0 whenever G != 0. Later steps with b1 > 0 need not pair (`momentum_late_step_no_pairing`). UNCONSTRAINED parameters only (the step applied as is): on a sphere (calculus.Sphere, `torch_optim.EngineOptimizer` with sphere=True: HyperP / nGPT / synthesis) the retraction removes the radial part, the pairing is with the tangent gradient, and sign / Adam / Lion / Muon steps can ascend (`sphere_step_pairing`, `sphere_step_no_pairing`).
     Used by: nondegeneracy (training does something; not routed: a lower bound, no exponent reading): calculus.Elementwise(damped=False) (sign descent / Lion, executed `calculus.Elementwise.execute`). -/
 def sign_pairing_identity : Prop :=
@@ -40,8 +53,8 @@ def sign_pairing_identity : Prop :=
     (∑ i, ∑ j, G i j ^ 2 ≤ (∑ i, ∑ j, |G i j|) ^ 2) ∧
     (G ≠ 0 → 0 < ∑ i, ∑ j, |G i j|)
 
-/-- The executed Adam direction U_t = (M_t / (1 - b1^t)) / (sqrt(V_t / (1 - b2^t)) + eps) with zero-initialised EMAs M_{t+1} = b1 M_t + (1 - b1) G_t, V_{t+1} = b2 V_t + (1 - b2) G_t^2 (`calculus.Elementwise.execute`, entrywise), 0 <= b1 < 1, 0 < b2 < 1, eps >= 0. Step 1: U_1 = G_0 / (|G_0| + eps) entrywise (exact), so <G_0, U_1>_F = sum G^2 / (|G| + eps) >= 0, > 0 whenever G_0 != 0, at least ||G_0||_1 - nnz(G_0) eps (G^2/(|G|+eps) >= |G| - eps on nonzero entries, zero entries contribute 0; the weaker ||G_0||_1 - m n eps is kept as a corollary), and every nonzero entry with eps <= |G_ij| has |U_ij| >= 1/2 and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0, as the schedule-free z step runs it) EVERY step pairs entrywise: G_t U_{t+1} >= 0, > 0 where G_t != 0 (the denominator sqrt(V) + eps >= 0 whatever the past gradients); no lower bound relative to |G_t| holds then (a large past V shrinks the step). With b1 > 0, steps t >= 2 need not pair (`momentum_late_step_no_pairing`). In Lean 0/0 = 0; the executed torch code gives NaN for an entry with G = 0 when eps = 0 (eps > 0 in every executed config). UNCONSTRAINED parameters only (the step applied as is): on a sphere (calculus.Sphere, `torch_optim.EngineOptimizer` with sphere=True: HyperP / nGPT / synthesis) the retraction removes the radial part, the pairing is with the tangent gradient, and sign / Adam / Lion / Muon steps can ascend (`sphere_step_pairing`, `sphere_step_no_pairing`).
-    Used by: nondegeneracy (training does something; not routed: a lower bound, no exponent reading): calculus.Elementwise (Adam, executed `calculus.Elementwise.execute`). -/
+/-- The executed Adam direction U_t = (M_t / (1 - b1^t)) / (sqrt(V_t / (1 - b2^t)) + eps) with zero-initialised EMAs M_{t+1} = b1 M_t + (1 - b1) G_t, V_{t+1} = b2 V_t + (1 - b2) G_t^2 (`calculus.Elementwise.execute`, entrywise), 0 <= b1 < 1, 0 < b2 < 1, eps >= 0. Step 1: U_1 = G_0 / (|G_0| + eps) entrywise (exact), so <G_0, U_1>_F = sum G^2 / (|G| + eps) >= 0, > 0 whenever G_0 != 0, at least ||G_0||_1^2 / (||G_0||_1 + nnz(G_0) eps) (Cauchy-Schwarz over the nonzero entries), and every nonzero entry with eps <= |G_ij| has |U_ij| >= 1/2 and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0, as the schedule-free z step runs it) EVERY step pairs entrywise: G_t U_{t+1} >= 0, > 0 where G_t != 0 (the denominator sqrt(V) + eps >= 0 whatever the past gradients); no lower bound relative to |G_t| holds then (a large past V shrinks the step). With b1 > 0, steps t >= 2 need not pair (`momentum_late_step_no_pairing`). In Lean 0/0 = 0; the executed torch code gives NaN for an entry with G = 0 when eps = 0 (eps > 0 in every executed config). UNCONSTRAINED parameters only (the step applied as is): on a sphere (calculus.Sphere, `torch_optim.EngineOptimizer` with sphere=True: HyperP / nGPT / synthesis) the retraction removes the radial part, the pairing is with the tangent gradient, and sign / Adam / Lion / Muon steps can ascend (`sphere_step_pairing`, `sphere_step_no_pairing`).
+    Used by: coefficient_certificates (Adam step 1 update coefficients); calculus.Elementwise (Adam, executed `calculus.Elementwise.execute`). -/
 def adam_first_step_pairing_identity : Prop :=
   ∀ (m n : ℕ) (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
     ∀ (G M V U : ℕ → Fin m → Fin n → ℝ),
@@ -52,8 +65,8 @@ def adam_first_step_pairing_identity : Prop :=
       (∀ i j, U 1 i j = G 0 i j / (|G 0 i j| + ε)) ∧
       0 ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
       (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * U 1 i j) ∧
-      ∑ i, ∑ j, |G 0 i j| - (∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1) * ε ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
-      ∑ i, ∑ j, |G 0 i j| - m * n * ε ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
+      (∑ i, ∑ j, |G 0 i j|) ^ 2 / (∑ i, ∑ j, |G 0 i j| + (∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1) * ε) ≤
+        ∑ i, ∑ j, G 0 i j * U 1 i j ∧
       (∀ i j, G 0 i j ≠ 0 → ε ≤ |G 0 i j| → 1 / 2 ≤ |U 1 i j| ∧ |G 0 i j| / 2 ≤ G 0 i j * U 1 i j) ∧
       (b1 = 0 → ∀ t i j, 0 ≤ G t i j * U (t + 1) i j ∧ (G t i j ≠ 0 → 0 < G t i j * U (t + 1) i j))
 

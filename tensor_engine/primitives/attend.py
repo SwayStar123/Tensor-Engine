@@ -9,11 +9,12 @@ import numpy as np
 from .. import provenance, rules
 from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
 from ..capture import averaged
-from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
+from ..claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
+                      ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT)
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import (Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
+from .base import (Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
                    require_square_first_step, visible_keys)
 from .softmax import visibility
 
@@ -23,7 +24,8 @@ class Attend(Primitive):
     assumes = (SPREAD_ATTENTION,)           # the average over keys at init
     unit_constant = True
 
-    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
+    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES",   # change: claims.MUL_DELTA
+              "ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
     builders = ("attend",)
 
@@ -47,6 +49,16 @@ class Attend(Primitive):
             return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
         return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
                            ratio_of=scores, diagnostic=True),)
+
+    def averaging(self, op, i):
+        # the claims are about softmax rows over a prefix of keys: weights that sum to 1 (a sink or sigmoid does not),
+        # not restricted upstream by a key mask
+        softmax = op.inputs[0].producer
+        if i != 1 or softmax is None or softmax.kind != "softmax" or visible_keys(softmax.inputs[0]) is not None:
+            return None
+        return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
+                         ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
+                         "probabilities", "keys")
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered

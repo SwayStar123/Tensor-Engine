@@ -46,6 +46,9 @@ def claim_terms_used():
         _TERMS_USED.reset(token)
 
 
+PROBABILITY_WEIGHTS = "probability_weights"   # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
+
+
 @dataclass(frozen=True)
 class Claim:
     """One exact finite-size identity the engine uses, with its exponent reading.
