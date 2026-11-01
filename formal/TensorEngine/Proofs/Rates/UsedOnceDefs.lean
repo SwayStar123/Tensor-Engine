@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Limits.MLP
 import TensorEngine.Proofs.ResidualLimit.Init
@@ -90,6 +91,12 @@ instance (n k : ℕ) : MeasurableSpace (XSpace n k) := XSpace.measurableSpace n 
 def xiLaw (n : ℕ) : (k : ℕ) → Measure (XSpace n k)
   | 0 => Measure.dirac ()
   | k + 1 => (xiLaw n k).prod (Programs.stdPi n)
+
+instance xiLaw_isProbabilityMeasure (n : ℕ) : ∀ k, IsProbabilityMeasure (xiLaw n k)
+  | 0 => (inferInstance : IsProbabilityMeasure (Measure.dirac ()))
+  | k + 1 => by
+      have := xiLaw_isProbabilityMeasure n k
+      exact (inferInstance : IsProbabilityMeasure ((xiLaw n k).prod (Programs.stdPi n)))
 
 /-! ### Unfolding and sign lemmas -/
 

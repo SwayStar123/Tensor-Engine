@@ -15,16 +15,6 @@ namespace TensorEngine.Rates
 
 variable {n : ℕ}
 
-theorem xiLaw_isProbabilityMeasure (n : ℕ) : ∀ k, IsProbabilityMeasure (xiLaw n k)
-  | 0 => @Measure.dirac.isProbabilityMeasure (XSpace n 0) _ ()
-  | k + 1 => by
-      have := xiLaw_isProbabilityMeasure n k
-      constructor
-      show (xiLaw n k).prod (Programs.stdPi n) Set.univ = 1
-      rw [← Set.univ_prod_univ, Measure.prod_prod, measure_univ, measure_univ, mul_one]
-
-instance (n k : ℕ) : IsProbabilityMeasure (xiLaw n k) := xiLaw_isProbabilityMeasure n k
-
 /-- Column j of Ξ (the j-th standard vector of the nested product). -/
 def XSpace.col : {k : ℕ} → Fin k → XSpace n k → (Fin n → ℝ)
   | k + 1, j => if h : j.val = k then fun ξ => ξ.2 else fun ξ => XSpace.col ⟨j, by omega⟩ ξ.1

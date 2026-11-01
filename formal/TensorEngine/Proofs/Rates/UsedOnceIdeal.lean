@@ -17,11 +17,6 @@ open Limits Programs
 
 /-! ### Rows of ξ-space -/
 
-instance xiLaw_isProbabilityMeasure (n k : ℕ) : IsProbabilityMeasure (xiLaw n k) := by
-  induction k with
-  | zero => exact (inferInstance : IsProbabilityMeasure (Measure.dirac ()))
-  | succ k ih => exact (inferInstance : IsProbabilityMeasure ((xiLaw n k).prod (stdPi n)))
-
 /-- Row i of the n × k array of columns: `xiRow n k Ξ i j = Ξ_j i`. -/
 def xiRow (n : ℕ) : (k : ℕ) → XSpace n k → Fin n → Fin k → ℝ
   | 0 => fun _ _ j => j.elim0

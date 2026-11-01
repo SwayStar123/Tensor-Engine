@@ -100,16 +100,6 @@ theorem lintegral_step {k : ℕ} (s : ℝ) (G : Fin n → Fin k → ℝ) (x : Fi
         exact lintegral_map (f := fun y => F (T y)) (hF.comp hTm) hz
     _ = _ := by simp only [hsq, hT]
 
-private theorem xiLaw_prob (n : ℕ) : ∀ k, IsProbabilityMeasure (xiLaw n k)
-  | 0 => by
-    show IsProbabilityMeasure (Measure.dirac ())
-    infer_instance
-  | k + 1 => by
-    have := xiLaw_prob n k
-    have : IsProbabilityMeasure (Programs.stdPi n) := by unfold Programs.stdPi; infer_instance
-    show IsProbabilityMeasure ((xiLaw n k).prod (Programs.stdPi n))
-    infer_instance
-
 /-- The G-vars of a used-once program under `progLaw` and the ξ-process under `xiLaw` have the same lower
     integral of every measurable F. -/
 theorem lintegral_gvars_eq (hφ : ∀ k, Continuous (φ k)) (k : ℕ) {F : (Fin n → Fin k → ℝ) → ℝ≥0∞}
@@ -121,8 +111,6 @@ theorem lintegral_gvars_eq (hφ : ∀ k, Continuous (φ k)) (k : ℕ) {F : (Fin 
     rw [lintegral_dirac, lintegral_dirac]
     rfl
   | succ k ih =>
-    have := xiLaw_prob n k
-    have : IsProbabilityMeasure (Programs.stdPi n) := by unfold Programs.stdPi; infer_instance
     set H : (Fin n → Fin k → ℝ) → ℝ≥0∞ := fun G => ∫⁻ z, F (fun i => Fin.snoc (α := fun _ => ℝ) (G i)
       (|σ k| * Real.sqrt (Ops.meanSquare n (fun j => φ k (G j))) * z i)) ∂Programs.stdPi n with hH
     have hstep : Measurable fun p : (Fin n → Fin k → ℝ) × (Fin n → ℝ) => F (fun i => Fin.snoc (α := fun _ => ℝ)
