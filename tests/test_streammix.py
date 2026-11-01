@@ -529,13 +529,30 @@ def test_streams_without_a_linear_update_or_continued_mid_stream_are_not_radial(
         assert copies.radial_streams(g, invariances(g)[0]) == radial
 
 
+def _plain_stream(end: str) -> Graph:
+    """A residual stream read through norms whose final state is a loss input (``end`` "loss"), a returned output read
+    by a norm ("returned") or read only by a norm ("norm")."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    X = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=L)
+    X = g.residual(X, g.linear(g.norm(X, "ln"), d, "W"), "res")
+    g.loss(X if end == "loss" else g.linear(g.norm(X, "ln_f"), vocab, "head"))
+    if end == "returned":
+        g.return_inputs.append(X)
+    return g
+
+
 def test_radial_streams_are_those_read_only_through_scale_invariant_readers():
+    """A loss input or a returned output reads the stream's scale, like a reader that is not scale-invariant."""
     from tensor_engine import copies
     from tensor_engine.onset import invariances
     for final_norm, chained, expected in ((True, False, {"stream": ()}), (False, False, {}),
                                           (True, True, {"stream": ("stream2",), "stream2": ()}), (False, True, {})):
         g = _norm_read_stream(final_norm, chained)
         assert copies.radial_streams(g, invariances(g)[0]) == expected
+    for end, expected in (("norm", {"stream": ()}), ("loss", {}), ("returned", {})):
+        g = _plain_stream(end)
+        assert copies.radial_streams(g, invariances(g)[0]) == expected, end
 
 
 def test_a_stream_continuing_into_another_reads_the_later_streams_writes_too():

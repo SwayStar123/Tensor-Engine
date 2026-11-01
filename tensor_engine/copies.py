@@ -223,18 +223,19 @@ def radial_streams(graph: Graph, kinds: dict[str, frozenset]) -> dict[str, tuple
     write; a fork is the map x -> (x, x) onto the product state), so scaling the chain from a block on with every later
     write leaves the loss unchanged, and the gradient's radial part is minus all later writes' terms
     (claims.RADIAL_STREAM_GRADIENT). Exact for exactly scale-invariant readers; a norm with eps > 0 is so only up to its
-    relative eps (eps / mean square)."""
+    relative eps (eps / mean square). A loss input or a returned output reads its scale."""
     from .primitives.base import ANY, SCALE
     updates = stream_updates(graph)
     readers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i, t in enumerate(op.inputs):
             readers.setdefault(t.name, []).append((op, i))
+    outputs = {t.name for t in (*graph.loss_inputs, *graph.return_inputs)}
     radial: dict[str, tuple[str, ...]] = {}
     for start in reversed(list(updates)):
         own = {u.name for u in updates[start]}
         final = updates[start][-1].name
-        ok = all(of(u.producer).radial_update(u.producer) for u in updates[start])
+        ok = all(of(u.producer).radial_update(u.producer) for u in updates[start]) and not outputs & {start, *own}
         after: dict[str, None] = {}
         for tensor in [start, *own]:
             for op, i in readers.get(tensor, ()):
