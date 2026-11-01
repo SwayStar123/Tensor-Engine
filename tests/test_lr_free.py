@@ -36,7 +36,7 @@ def test_lr_free_trains_and_sets_its_own_angle():
     model, opt = setup()
     # each sphere matrix walks with its own group's filter: HyperP's hidden matrices with Muon's Nesterov
     # momentum (0.95), its head with Adam's EMA (0.9)
-    rates = {r for _, _, r in opt.walk_filters}
+    rates = {rho.slowest for _, rho in opt.walk_filters}
     assert rates == {0.95, 0.9}
     # the walk at the calibration window is the RMS of the matrices' derived walks;
     # Muon's is below the EMA formula (orthogonalisation)

@@ -26,6 +26,7 @@ from tensor_engine.claims import (ANYTIME_RULE, AREAS,
                                   SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from tensor_engine.linear_filter import Filter
 from tensor_engine.sde import TrainingScale, anytime, schedule
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 from tests.patching import patch_claim
@@ -274,7 +275,7 @@ def test_detector_spread_reads_the_per_matrix_claim(monkeypatch):
             return original.evaluate(a=a, derivative=derivative, numel=numel, mean=mean)
 
     monkeypatch.setattr(walk, "CONFINEMENT_NULL_SPREAD", RecordingClaim())
-    gram = walk.step_gram((0.1, 0.1, 0.9), lambda rho: rho, 0, 12)
+    gram = walk.step_gram(Filter.ema(0.9), lambda rho: rho, 0, 12)
     mean, rel_var, _ = walk.sphere_walk_null(gram, np.full(12, 0.01), 8, 6, 24)
     a, derivative, numel, claimed_mean = calls.pop()
     assert claimed_mean == mean
@@ -293,7 +294,7 @@ def test_confinement_spread_non_diagonal_analytic_fixture():
 
 
 def test_confinement_spread_rejects_invalid_size_through_walk():
-    gram = walk.step_gram((0.1, 0.1, 0.9), lambda rho: rho, 0, 12)
+    gram = walk.step_gram(Filter.ema(0.9), lambda rho: rho, 0, 12)
     with pytest.raises(ValueError, match="positive matrix size, got 0"):
         walk.sphere_walk_null(gram, np.full(12, 0.01), 8, 6, 0)
 

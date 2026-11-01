@@ -89,7 +89,7 @@ lemma blockMap_hasDerivAt_path {act dact : ℝ → ℝ} (hact : ∀ x, HasDerivA
   have hj : ∀ j, HasDerivAt (fun t => act (nz ε γ (p t) j)) (dact (nz ε γ (p 0) j) * nzD ε γ (p 0) w j) 0 := by
     intro j
     have h1 : HasDerivAt (fun t => nz ε γ (p t) j) (nzD ε γ (p 0) w j) 0 :=
-      NormNet.hasDerivAt_rmsGain_path hn ε γ p w hp hpos j
+      NormNet.hasDerivAt_rmsGain_path hn ε (fun _ => γ) p w hp hpos j
     exact (hact (nz ε γ (p 0) j)).comp_of_eq 0 h1 rfl
   have hs : HasDerivAt (fun t => ∑ j, W i j * act (nz ε γ (p t) j))
       (∑ j, W i j * (dact (nz ε γ (p 0) j) * nzD ε γ (p 0) w j)) 0 :=

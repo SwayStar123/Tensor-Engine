@@ -13,7 +13,7 @@ open TensorEngine.Programs
 variable (c : Cfg) {n : ℕ} (S₀ : Net n)
 
 def zeroMoments : Prop :=
-  S₀.mU = 0 ∧ S₀.wU = 0 ∧ S₀.mW = 0 ∧ S₀.wW = 0 ∧ S₀.mv = 0 ∧ S₀.wv = 0
+  S₀.mU = 0 ∧ S₀.wU = 0 ∧ S₀.mW = 0 ∧ S₀.wW = 0 ∧ S₀.mv = 0 ∧ S₀.wv = 0 ∧ S₀.mg = 0 ∧ S₀.wg = 0
 
 theorem run_moments (h₀ : zeroMoments S₀) (t : ℕ) :
     (∀ i j, (run c S₀ t).mU i j = AdamMlp.ema c.β₁ (fun r : Fin t => gradU c (run c S₀ r) i j)) ∧
@@ -24,13 +24,16 @@ theorem run_moments (h₀ : zeroMoments S₀) (t : ℕ) :
       gradW c (run c S₀ r) i j * gradW c (run c S₀ r) i j)) ∧
     (∀ i, (run c S₀ t).mv i = AdamMlp.ema c.β₁ (fun r : Fin t => gradV c (run c S₀ r) i)) ∧
     (∀ i, (run c S₀ t).wv i = AdamMlp.ema c.β₂ (fun r : Fin t =>
-      gradV c (run c S₀ r) i * gradV c (run c S₀ r) i)) := by
+      gradV c (run c S₀ r) i * gradV c (run c S₀ r) i)) ∧
+    (∀ i, (run c S₀ t).mg i = AdamMlp.ema c.β₁ (fun r : Fin t => gradG c (run c S₀ r) i)) ∧
+    (∀ i, (run c S₀ t).wg i = AdamMlp.ema c.β₂ (fun r : Fin t =>
+      gradG c (run c S₀ r) i * gradG c (run c S₀ r) i)) := by
   induction t with
   | zero =>
-      rcases h₀ with ⟨hmU, hwU, hmW, hwW, hmv, hwv⟩
-      simp [run, AdamMlp.ema, hmU, hwU, hmW, hwW, hmv, hwv]
+      rcases h₀ with ⟨hmU, hwU, hmW, hwW, hmv, hwv, hmg, hwg⟩
+      simp [run, AdamMlp.ema, hmU, hwU, hmW, hwW, hmv, hwv, hmg, hwg]
   | succ t ih =>
-      rcases ih with ⟨hmU, hwU, hmW, hwW, hmv, hwv⟩
+      rcases ih with ⟨hmU, hwU, hmW, hwW, hmv, hwv, hmg, hwg⟩
       simp only [run, step]
       constructor
       · intro i j
@@ -52,8 +55,16 @@ theorem run_moments (h₀ : zeroMoments S₀) (t : ℕ) :
       · intro i
         rw [AdamMlp.ema_succ, hmv]
         rfl
+      constructor
       · intro i
         rw [AdamMlp.ema_succ, hwv]
+        rfl
+      constructor
+      · intro i
+        rw [AdamMlp.ema_succ, hmg]
+        rfl
+      · intro i
+        rw [AdamMlp.ema_succ, hwg]
         rfl
 
 end TensorEngine.Programs.NormAdam

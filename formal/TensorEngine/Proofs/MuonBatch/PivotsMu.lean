@@ -19,7 +19,7 @@ namespace TensorEngine.Programs.GenX.MuonBatch
 
 section Stage
 
-variable (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact dl : ℝ → ℝ) (η lam : ℝ)
+variable (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam : ℝ)
 
 /-- The limit parameters at stage u. -/
 abbrev muTh (u : ℕ) : ParG u :=
@@ -111,7 +111,7 @@ end Stage
 
 section Piv
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 lemma mu_piv_stage (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) {s u : ℕ} (hsu : s < u) :
     cholRec (cls C.lay.tMat C.lay.tTr) (gramG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks nz act dact dl η lam) u

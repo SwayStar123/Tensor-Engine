@@ -86,6 +86,9 @@ class PositionReduce(Primitive):
         "position_reduce", forward=Sum(X, SumGains(_SIZE, "independent"), K),
         delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(_SIZE, "aligned"), K)), backward=(Sum(G, K),))
 
+    def positions(self, op, xs):
+        return xs[0] - op.attrs["size"]     # one output per reduced group
+
     def homogeneous(self, op):
         return (0,)
 

@@ -12,6 +12,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
+open Programs.AttnNet (Gx)
+
 open GenX
 open Programs.AttnNet (nMat evG act_of_outer actT_of_outer)
 

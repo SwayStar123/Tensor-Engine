@@ -133,6 +133,9 @@ class Pool(Primitive):
         (d_bias,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=xs[0], size=_size(op))
         return d_bias
 
+    def positions(self, op, xs):
+        return xs[0] - _size(op)        # one output per block of r positions
+
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
 
@@ -215,14 +218,13 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        per_position = ("the engine's parameter gradients are per position (`rules.param_activation`); measured, they "
-                        "sum over positions: over the T / r pooled positions (W_out) or blocks (the biases: one term "
-                        "per block), which the compression axis shrinks, or over T positions whose logit gradients "
-                        "sum to zero within each block (W_z)")
+        before = ("the step is the mean loss's over the T / r pooled positions (`validate`): r times the mean over "
+                  "the T uses of a parameter before the pool, which its per-use gradient (`rules.param_activation`) "
+                  "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
         return ConformanceCase(conformance_graph, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8)),
-                               expected=tuple(((("param", name), per_position)) for name in (
-                                   "W_out", "pooled_bias", "pooled_overlap_bias", "W_z", "W_z2")))
+                               expected=tuple((("compression", "param", name), before)
+                                              for name in ("W_in", "W_v", "W_v2", "W_z", "W_z2")))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

@@ -2,6 +2,7 @@
    expansions dir_k = (1/L_kk) (x̃^k − Σ L_ku dir_u), and the coordinates of the new G-var `newCoord`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.OddGauss
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -82,6 +83,25 @@ lemma eg_last (e : Fin (k + 1) → ℝ) : eg e k = e (Fin.last k) := by
 lemma eg_of_lt (e : Fin k → ℝ) (s : Fin k) : eg e s = e s := by
   unfold eg
   rw [dif_pos s.isLt]
+
+lemma eg_lip (j : ℕ) (u v : Fin k → ℝ) : |eg u j - eg v j| ≤ 1 * ‖u - v‖ := by
+  unfold eg
+  split_ifs with h
+  · rw [one_mul, ← Pi.sub_apply, ← Real.norm_eq_abs]
+    exact norm_le_pi_norm (u - v) ⟨j, h⟩
+  · simp
+
+lemma continuous_eg (j : ℕ) : Continuous fun u : Fin k → ℝ => eg u j :=
+  (LipschitzWith.of_dist_le_mul (K := 1) fun u v => by
+    rw [Real.dist_eq, dist_eq_norm, NNReal.coe_one]
+    exact eg_lip j u v).continuous
+
+/-- Flipping one coordinate r of the row leaves every other coordinate. -/
+lemma eg_flipA_ne (r : Fin k) (ξ : Fin k → ℝ) {s : ℕ} (hs : s ≠ r) : eg (flipA {r} ξ) s = eg ξ s := by
+  unfold eg
+  split_ifs with h
+  · simp only [flipA, Finset.mem_singleton, Fin.ext_iff, hs, ↓reduceIte]
+  · rfl
 
 end Lookup
 

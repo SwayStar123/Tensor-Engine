@@ -3,10 +3,11 @@
    With the zero measure every unit step is allowed (`PW` with μ = 0 asks only for well-formedness), so for ANY
    Lipschitz pair (Fs, Gs) the nonlinearities of the ideal program are evaluations of well-formed piecewise
    expressions `eφ0`, `eψ0` with `pwFun eφ0 = idealPhi`, `pwFun eψ0 = idealPsi` (for every instruction, not only the
-   first K T). Consequences used later: the limit row map is measurable with polynomial growth (`pb_uStar0`), so
-   the rows of the outer events have a finite second moment (`pb_rowF0`, `pb_rowG0`), which gives the Lipschitz
-   limit outer functions of the relu program (`Exist.lean`), and the pivot machinery of the piecewise master
-   theorem (`NonSmooth.pivot_ne_pw`) applies (`Pivots.lean`). -/
+   first K T). Consequences used later: the moment integrands are measurable (`measurable_psi_zG0`), the limit row
+   map is measurable with polynomial growth (`pb_uStar0`), so the rows of the outer events have a finite second
+   moment (`pb_rowF0`, `pb_rowG0`), which gives the Lipschitz limit outer functions of the relu program
+   (`Exist.lean`), and the pivot machinery of the piecewise master theorem (`NonSmooth.pivot_ne_pw`) applies
+   (`Pivots.lean`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.IdealSetup
 
@@ -89,6 +90,8 @@ def eψ0 (k : ℕ) : PExpr (k + k) := Classical.choose (exists_psi0 H0 k)
 
 lemma pwF_eφ0 : PWF (eφ0 H0) := fun k => (Classical.choose_spec (exists_phi0 H0 k)).1
 
+lemma pwF_eψ0 : PWF (eψ0 H0) := fun k => (Classical.choose_spec (exists_psi0 H0 k)).1
+
 lemma pwFun_eφ0 : pwFun (eφ0 H0) = idealPhi c Fs Gs := by
   funext k m u
   unfold pwFun eφ0
@@ -102,6 +105,13 @@ lemma pwFun_eψ0 : pwFun (eψ0 H0) = idealPsi c Fs Gs := by
   rw [(Classical.choose_spec (exists_psi0 H0 k)).2]
   simp only [zv, rv_append, mv_append]
   rfl
+
+/-- The moment integrands of the ideal program are measurable along every row map. -/
+lemma measurable_psi_zG0 {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (k : ℕ) (m : Fin k → ℝ) (θ : GenX.ParG k) :
+    Measurable fun u : Fin k → ℝ => idealPsi c Fs Gs k m (GenX.zG mat tr (fun _ => 1) (idealPhi c Fs Gs) k θ u) := by
+  rw [← pwFun_eφ0 H0, ← pwFun_eψ0 H0]
+  exact (measurable_pwFun (pwF_eψ0 H0) k m).comp (measurable_pi_iff.2 fun j =>
+    measurable_stG mat tr _ _ (fun a m => measurable_pwFun (pwF_eφ0 H0) a m) k θ j 0)
 
 end Free
 

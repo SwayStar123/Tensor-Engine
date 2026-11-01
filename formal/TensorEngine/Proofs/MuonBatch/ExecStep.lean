@@ -16,7 +16,7 @@ open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core gramN)
 
 section Step
 
-variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
+variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
   (Ws : Idx (C.lay.tK + 1) n → ℝ)
 
 local notation "RW" => muRw C μ ks (nzExec ε0) act dact dl η lam Ws

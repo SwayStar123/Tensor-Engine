@@ -17,6 +17,37 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 variable (hφ : PWF eφ) (hψ : PWF eψ)
 include hφ hψ
 
+/-- **Master theorem at stage k, piecewise test functions**, under the pivots before k (`PivotsOK … K k`): for a
+    well-formed piecewise expression f in the first k G-vars whose kinks have no atom under the stage-k limit law,
+    (1/n) Σ_i f(g_i) → E f(Z) in probability. -/
+theorem netsorPW_master_stage {K k : ℕ} (hk : k ≤ K) (hOK : PivotsOK mat tr σ (pwFun eφ) (pwFun eψ) K k)
+    (hKO : KinksOK mat tr σ eφ eψ K) (f : PExpr k) (hf : f.WF)
+    (hfk : f.NoKinkAtom (stdPi k) (zG mat tr σ (pwFun eφ) k (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k))) :
+    ∀ ε > 0, Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f.eval (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n k Ws i)) / n
+        - ∫ ξ, f.eval (zG mat tr σ (pwFun eφ) k (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k) ξ) ∂(stdPi k)|})
+        atTop (𝓝 0) := by
+  intro ε hε
+  have hX := meas_xM_pw σ hφ hψ
+  have hθ := thetaHatPW_cvp mat tr σ hφ hψ hOK hKO k hk le_rfl
+  have hnorm := cvp_norm_parGM hθ
+  have hK := kinkAt_star mat tr σ hφ hKO hk
+  have hreg : LocReg (fun θ e => f.eval (zG mat tr σ (pwFun eφ) k θ e))
+      (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k) :=
+    LocReg.eval (u := fun j θ e => stG mat tr σ (pwFun eφ) k θ e j 0)
+      (fun j => locReg_stGM mat tr σ hφ k _ hK j 0) f hf hfk
+  have hlln := lln_param_reg hreg (fun n E => thetaHatG mat tr σ (pwFun eφ) (pwFun eψ) K k E) hnorm ε hε
+  refine hlln.congr' (Eventually.of_forall fun n => ?_)
+  set c := ∫ ξ, f.eval (zG mat tr σ (pwFun eφ) k (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k) ξ) ∂(stdPi k)
+  have hS : MeasurableSet {G : Fin n → Fin k → ℝ | ε ≤ |(∑ i, f.eval (G i)) / n - c|} :=
+    measurableSet_le measurable_const ((((Finset.measurable_sum (f := fun i (G : Fin n → Fin k → ℝ) => f.eval (G i))
+      _ fun i _ => (PExpr.measurable_eval f hf).comp (measurable_pi_apply i))).div_const _).sub_const _).abs
+  have h1 : matsLaw M n {Ws | ε ≤ |(∑ i, f.eval (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n k Ws i)) / n - c|}
+      = (matsLaw M n).map (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n k) {G | ε ≤ |(∑ i, f.eval (G i)) / n - c|} :=
+    (Measure.map_apply (measurable_gvarsTM mat tr σ hX k) hS).symm
+  beta_reduce
+  rw [h1, resampleGen_law mat tr _ hX k, Measure.map_apply (measurable_resGen mat tr _ hX k) hS]
+  simp only [Set.preimage_ofPred_eq, (rowInv_all mat tr σ (pwFun eφ) (pwFun eψ) (K := K) k hk _).1]
+
 /-- **Master theorem, piecewise test functions.** For a well-formed piecewise expression f in the K G-vars whose
     kinks have no atom under the limit law, (1/n) Σ_i f(g_i) → E f(Z) in probability. -/
 theorem netsorPW_master_pw (K : ℕ) (hRS : RankStableG mat tr σ (pwFun eφ) (pwFun eψ) K)
@@ -24,28 +55,8 @@ theorem netsorPW_master_pw (K : ℕ) (hRS : RankStableG mat tr σ (pwFun eφ) (p
     (hfk : f.NoKinkAtom (stdPi K) (zG mat tr σ (pwFun eφ) K (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K))) :
     ∀ ε > 0, Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f.eval (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws i)) / n
         - ∫ ξ, f.eval (zG mat tr σ (pwFun eφ) K (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K) ξ) ∂(stdPi K)|})
-        atTop (𝓝 0) := by
-  intro ε hε
-  have hX := meas_xM_pw σ hφ hψ
-  have hθ := thetaHatPW_cvp mat tr σ hφ hψ (pivotsOK_of_rankStable mat tr σ hRS K) hKO K le_rfl
-  have hnorm := cvp_norm_parGM hθ
-  have hK := kinkAt_star mat tr σ hφ hKO (le_refl K)
-  have hreg : LocReg (fun θ e => f.eval (zG mat tr σ (pwFun eφ) K θ e))
-      (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K) :=
-    LocReg.eval (u := fun j θ e => stG mat tr σ (pwFun eφ) K θ e j 0)
-      (fun j => locReg_stGM mat tr σ hφ K _ hK j 0) f hf hfk
-  have hlln := lln_param_reg hreg (fun n E => thetaHatG mat tr σ (pwFun eφ) (pwFun eψ) K K E) hnorm ε hε
-  refine hlln.congr' (Eventually.of_forall fun n => ?_)
-  set c := ∫ ξ, f.eval (zG mat tr σ (pwFun eφ) K (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K) ξ) ∂(stdPi K)
-  have hS : MeasurableSet {G : Fin n → Fin K → ℝ | ε ≤ |(∑ i, f.eval (G i)) / n - c|} :=
-    measurableSet_le measurable_const ((((Finset.measurable_sum (f := fun i (G : Fin n → Fin K → ℝ) => f.eval (G i))
-      _ fun i _ => (PExpr.measurable_eval f hf).comp (measurable_pi_apply i))).div_const _).sub_const _).abs
-  have h1 : matsLaw M n {Ws | ε ≤ |(∑ i, f.eval (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws i)) / n - c|}
-      = (matsLaw M n).map (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K) {G | ε ≤ |(∑ i, f.eval (G i)) / n - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
-  beta_reduce
-  rw [h1, resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
-  simp only [Set.preimage_setOf_eq, resGenM_eq_rowmap]
+        atTop (𝓝 0) :=
+  netsorPW_master_stage mat tr σ hφ hψ le_rfl (pivotsOK_of_rankStable mat tr σ hRS K) hKO f hf hfk
 
 /-- **Master theorem for NETSOR⊤+ programs with piecewise nonlinearities** (pseudo-Lipschitz test functions). -/
 theorem netsorPW_master (K : ℕ) (hRS : RankStableG mat tr σ (pwFun eφ) (pwFun eψ) K)
@@ -66,7 +77,7 @@ theorem netsorPW_moments_lt (K : ℕ) (hRS : RankStableG mat tr σ (pwFun eφ) (
         - pg (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K) 4 b b|}) atTop (𝓝 0) := by
   intro ε hε
   have hX := meas_xM_pw σ hφ hψ
-  have hθ := thetaHatPW_cvp mat tr σ hφ hψ (pivotsOK_of_rankStable mat tr σ hRS K) hKO K le_rfl ⟨b, hb⟩ ⟨b, hb⟩ 4 ε hε
+  have hθ := thetaHatPW_cvp mat tr σ hφ hψ (pivotsOK_of_rankStable mat tr σ hRS K) hKO K le_rfl le_rfl ⟨b, hb⟩ ⟨b, hb⟩ 4 ε hε
   have hpg : ∀ θ : ParG K, pg θ 4 b b = θ ⟨b, hb⟩ ⟨b, hb⟩ 4 := fun θ => by
     unfold pg
     rw [dif_pos hb, dif_pos hb]
@@ -91,7 +102,7 @@ theorem netsorPW_moment_top (K : ℕ) (hRS : RankStableG mat tr σ (pwFun eφ) (
         atTop (𝓝 0) := by
   intro ε hε
   have hX := meas_xM_pw σ hφ hψ
-  have hθ := thetaHatPW_cvp mat tr σ hφ hψ (pivotsOK_of_rankStable mat tr σ hRS K) hKO K le_rfl
+  have hθ := thetaHatPW_cvp mat tr σ hφ hψ (pivotsOK_of_rankStable mat tr σ hRS K) hKO K le_rfl le_rfl
   have hnorm := cvp_norm_parGM hθ
   have hK := kinkAt_star mat tr σ hφ hKO (le_refl K)
   have hlln := lln_param_reg (locReg_mom_zGM mat tr σ hφ hψ (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K) hK

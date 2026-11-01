@@ -1,10 +1,9 @@
 /- The pre-norm residual network's T-step training program converges (master theorem for mean-square stable NETSOR⊤+
    programs): every degree-1 pseudo-Lipschitz average of the G-vars and every moment converges in probability to its
    limit row-map value, with no nondegeneracy hypothesis. The norm's scale function sc is abstract and Lipschitz (the
-   executed norm has sc(m) = 1/sqrt(m + ε)); its moment-dependent coefficients are handled by the `MsStab`/`Plx`
-   calculus (`RowsStab.lean`, `RowsPL.lean`). -/
+   executed norm has sc(m) = 1/sqrt(m + ε)); its moment-dependent coefficients are handled by the `MsStab`
+   calculus (`RowsStab.lean`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.PreNormLimit.RowsPL
 import TensorEngine.Proofs.PreNormLimit.RowsStab
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
 
@@ -50,7 +49,7 @@ theorem preT_limit (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (
         - GenX.momStar (rMat L T) (rTr L T) (rSig s0 σv) (rPhi act dact dl sc c ηu ηW ηv γ L T)
             (rPsi act dact dl sc c ηu ηW ηv γ L T) (tK L T) b|}) atTop (𝓝 0)) := by
   have h := netsorGenM_master_frozen (rMat L T) (rTr L T) (rSig s0 σv)
-    (jointPL_rPsi c ηu ηW ηv γ L T ha hd hl hsc) (K := tK L T)
+    (K := tK L T)
     (fun k _ => msStab_rPhi c ηu ηW ηv γ L T ha hd hB (lip_continuous hl) (lip_continuous hsc) _)
     (fun b _ => avgStab_rPsi c ηu ηW ηv γ L T ha hd hB (lip_continuous hl) (lip_continuous hsc) _)
   exact ⟨h.1, fun b hb ε hε => h.2 b hb ε hε⟩

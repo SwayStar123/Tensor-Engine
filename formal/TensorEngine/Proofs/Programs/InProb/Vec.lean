@@ -85,6 +85,14 @@ lemma close_of_eq {X X' Y Y' : RVec M} (hX : X = Y) (hX' : X' = Y') (h : Close Y
 
 lemma Close.symm {X X' : RVec M} (h : Close X X') : Close X' X := msToZero_comm.1 h
 
+lemma Close.trans {X Y Z : RVec M} (h1 : Close X Y) (h2 : Close Y Z) : Close X Z := by
+  refine msToZero_of_le (c := 1) (fun n Ws => le_of_eq ?_) (msToZero_add h1 h2)
+  rw [one_mul]
+  congr 1
+  funext i
+  simp only [Pi.add_apply]
+  ring
+
 lemma close_add {X X' Y Y' : RVec M} (hX : Close X X') (hY : Close Y Y') :
     Close (fun n Ws i => X n Ws i + Y n Ws i) (fun n Ws i => X' n Ws i + Y' n Ws i) := by
   have := msToZero_add hX hY

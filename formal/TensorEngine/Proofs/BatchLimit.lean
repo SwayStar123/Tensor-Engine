@@ -6,7 +6,8 @@
    moments are the executed ops), `Inv` / `InvStep` (the program IS T executed batch SGD steps), `Limit` (the
    limit theorems), `Trained` (averages of the trained quantities), `Grad` / `GradMean` (the executed backward map is
    the gradient of the mean loss), `ReluDefs` / `ReluEval` / `Relu` (the relu program as piecewise expressions and the
-   conditional relu theorem), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
+   relu theorems under no atom at the kinks), `ReluStab` / `ReluKinks` (stability along the frozen program, kinks at
+   the horizon), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
@@ -39,12 +40,25 @@ theorem batch_mlp_trained_averages_identity_holds : batch_mlp_trained_averages_i
 
 theorem batch_relu_mlp_t_steps_identity_holds : batch_relu_mlp_t_steps_identity := by
   intro c hact hdact hl
-  exact ⟨BatchLimit.Cfg.pwFun_tPhiE hact hdact, BatchLimit.Cfg.pwFun_tPsiE hact hdact,
-    fun hND hKO => BatchLimit.Cfg.relu_limit_of_pivots hact hdact hl hND hKO⟩
+  refine ⟨BatchLimit.Cfg.pwFun_tPhiE hact hdact, BatchLimit.Cfg.pwFun_tPsiE hact hdact, fun hKO => ?_⟩
+  obtain ⟨h1, h2, h3⟩ := BatchLimit.Cfg.relu_limit hact hdact hl hKO
+  exact ⟨h1, h2, h3, fun hND => (BatchLimit.Cfg.relu_limit_of_pivots hact hdact hl hND hKO).1⟩
+
+theorem batch_relu_trained_averages_identity_holds : batch_relu_trained_averages_identity := by
+  intro c hact hdact hl hKO t ht b hb φ hφ
+  exact BatchLimit.Cfg.relu_trained_avg hact hdact hl hKO ht hb hφ
 
 theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identity := by
   refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩
   intro d B E T hB X y η c t ht b hb ε hε
   exact BatchLimit.tanhLogistic_exec_out d B E T hB X y η ht hb ε hε
+
+theorem batch_mlp_tanh_weighted_identity_holds : batch_mlp_tanh_weighted_identity := by
+  refine ⟨fun c B hB σ s dl hE hle hagg hs hds =>
+    ⟨fun Ws t => BatchLimit.Cfg.tState_exp hE hle hagg hs hds Ws t, ?_⟩, ?_⟩
+  · intro ha hd ⟨L, hL⟩ hl t ht b hb ε hε
+    exact BatchLimit.Cfg.exp_out_limit hE hle hagg hs hds ha hd hL hl ht hb ε hε
+  · intro d B B' T hB hB' σ mult s ys κ X η hmap hsgn hκ hfiber hmult t ht b hb ε hε
+    exact BatchLimit.tanh_weighted_out_limit hB hB' hmap hsgn hκ hfiber hmult ht hb ε hε
 
 end TensorEngine
