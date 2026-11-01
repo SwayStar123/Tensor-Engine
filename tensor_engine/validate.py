@@ -115,6 +115,11 @@ class Check:
     # `_step_changes`): anything in [engine, bound] conforms
     bound: float | None = None
 
+    def __post_init__(self):
+        if self.bound is not None and self.engine > self.bound:
+            raise ValueError(f"{self.quantity} {self.name}: the engine's low end {self.engine:+.3f} is above its upper "
+                             f"end {self.bound:+.3f}")
+
     @property
     def error(self) -> float:
         if self.bound is not None and self.measured > self.bound:

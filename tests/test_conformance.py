@@ -400,6 +400,13 @@ def test_a_nan_error_fails_the_tolerance_filter():
     assert not Check("forward", "x", 0.0, 0.1, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2, 0.1).exceeds(0.15)
 
 
+def test_an_inverted_interval_raises():
+    """A low end above the upper one is no interval: it raises rather than letting every slope above it conform."""
+    assert Check("grad", "x", -0.5, 0.3, 0.1, bound=0.0).error == 0.3
+    with pytest.raises(ValueError, match="above its upper end"):
+        Check("grad", "x", 0.5, 0.3, 0.1, bound=0.0)
+
+
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
 def test_measure_rejects_invalid_selected_steps(step):
     with pytest.raises(ValueError, match="positive integer selected step"):
