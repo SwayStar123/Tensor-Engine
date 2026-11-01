@@ -527,7 +527,7 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
         assert gap in scope.gaps, gap
     window = "uniform over the window when beta2 > 0 (betas not given, so not checked)"
     assert window in response.statement.lower()
-    assert scope.window_why in response.statement and "adam_sde_ema_linear_response" in scope.window_why
+    assert scope.window_why in response.statement and "adam_sde_ema_linear_response_efree" in scope.window_why
     assert not assumption(gaussian, "Gaussian response not derived")
 
 

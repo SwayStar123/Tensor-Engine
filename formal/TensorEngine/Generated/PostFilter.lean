@@ -78,8 +78,8 @@ def post_filter_muon_zero_mean_identity : Prop :=
     MeasureTheory.Integrable (fun g => Ops.orthogonalise steps eps g) μ ∧
     MeasureTheory.integral μ (fun g => Ops.orthogonalise steps eps g) = 0
 
-/-- For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), <G, orthogonalise(G)> and ‖G‖_F²/(‖G‖_F + eps) are integrable and E<G, orthogonalise(G)> ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] > 0.
-    Used by: not yet consumed by the engine; the integral inequality behind `post_filter_muon_susceptibility_trace` (tr J > 0 for Muon's isotropic susceptibility). -/
+/-- For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), <G, orthogonalise(G)> and ‖G‖_F²/(‖G‖_F + eps) are integrable and E<G, orthogonalise(G)> ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] > 0. The pointwise inequality holds for every G (Capture.orthogonalise_descent); the Gaussian law supplies integrability and E[‖G‖_F²/(‖G‖_F + eps)] > 0.
+    Used by: not yet consumed by the engine; the integral inequality behind `post_filter_muon_susceptibility_trace` (tr J > 0 for the trace of Muon's susceptibility under isotropic noise). -/
 def post_filter_muon_descent_mean_identity : Prop :=
   ∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
     let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
@@ -91,7 +91,7 @@ def post_filter_muon_descent_mean_identity : Prop :=
     17 / 25 * MeasureTheory.integral μ D ≤ MeasureTheory.integral μ P ∧ 0 < MeasureTheory.integral μ D
 
 /-- For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0 with derivative E[G_ij orthogonalise(G)_ij]/v (Gaussian shift), these derivatives sum to E<G, orthogonalise(G)>/v, and this trace is at least (17/25) E[‖G‖_F²/(‖G‖_F + eps)]/v > 0.
-    Used by: not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for Muon's isotropic susceptibility J (docs/research/adam_sde_theorem.md, Muon section 3), whence tr J > 0. -/
+    Used by: not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for the trace of Muon's susceptibility (tr J) under isotropic noise (docs/research/adam_sde_theorem.md, Muon section 3; the isotropy of J itself, J = jI, is paper-only), whence tr J > 0. -/
 def post_filter_muon_susceptibility_trace_identity : Prop :=
   ∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
     let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=

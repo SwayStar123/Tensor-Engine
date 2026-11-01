@@ -112,6 +112,29 @@ lemma coord_le_of_sq (ha : ∀ t k, 0 ≤ a t k) (he : 0 < e) (k : Fin n) {β : 
         nlinarith [hb t]
     _ = P ^ 2 := by ring
 
+/-- Σ_t u_t at r = 0 as Σ_k ξ_k B_k. -/
+lemma steps_eq_coefB {Ω : Type*} (ξ : Fin n → Ω → ℝ) :
+    (fun ω => ∑ t, (∑ k, a t k * ξ k ω) * (1 / (Real.sqrt (∑ k, c t k * ξ k ω ^ 2) + e))) =
+      fun ω => ∑ k, ξ k ω * coefB a c e k (sqv fun j => ξ j ω) := by
+  funext ω
+  simp only [coefB, psi, sqv, Finset.mul_sum, Finset.sum_mul]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun t _ => by ring
+
+/-- Σ_t u_t at r = 0 is in L²: each ξ_k is, and B_k ≤ Σ W/e. -/
+lemma memLp_steps {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) (gaussianReal 0 1))
+    (ha : ∀ t k, 0 ≤ a t k) (he : 0 < e) :
+    MemLp (fun ω => ∑ t, (∑ k, a t k * ξ k ω) * (1 / (Real.sqrt (∑ k, c t k * ξ k ω ^ 2) + e))) 2 := by
+  have hX := hasLaw_vec hind hlaw
+  rw [steps_eq_coefB ξ]
+  refine memLp_finsetSum _ fun k _ => MemLp.of_le_mul (c := (∑ j, colW a j) / e)
+    ((hlaw k).memLp (memLp_id_gaussianReal' 2 (by norm_num)))
+    ((hlaw k).aemeasurable.mul (((measurable_coefB k).comp measurable_sqv).comp_aemeasurable
+      hX.aemeasurable)).aestronglyMeasurable (ae_of_all _ fun ω => ?_)
+  rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_mul, mul_comm]
+  exact mul_le_mul_of_nonneg_right (abs_coefB_le ha he k _) (abs_nonneg _)
+
 /-- Var Σ_t u_t at r = 0 is Σ_k E[x_k² B_k²]; Var Σ_t Σ_k a_tk ξ_k is Σ_k W_k² (sign flips kill the cross terms). -/
 lemma variance_steps {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) (gaussianReal 0 1))
@@ -134,12 +157,7 @@ lemma variance_steps {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
       integral_vec hind hlaw (F := fun x => (∑ k, x k * β k (sqv x)) ^ 2) (hF.pow_const 2)]
     simp_rw [sq (∑ k, _ * _)]
     exact integral_odd_mul gauss_symm (integrable_pow_gauss 2) β β hβ hβ hMb hMb
-  have hS : (fun ω => ∑ t, (∑ k, a t k * ξ k ω) * (1 / (Real.sqrt (∑ k, c t k * ξ k ω ^ 2) + e))) =
-      fun ω => ∑ k, ξ k ω * coefB a c e k (sqv fun j => ξ j ω) := by
-    funext ω
-    simp only [coefB, psi, sqv, Finset.mul_sum, Finset.sum_mul]
-    rw [Finset.sum_comm]
-    exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun t _ => by ring
+  have hS := steps_eq_coefB (a := a) (c := c) (e := e) ξ
   have hM : (fun ω => ∑ t, ∑ k, a t k * ξ k ω) =
       fun ω => ∑ k, ξ k ω * (fun _ : Fin n → ℝ => colW a k) (sqv fun j => ξ j ω) := by
     funext ω

@@ -16,9 +16,9 @@ from .assumptions import Stated
 from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
                        Wrapper)
 from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
-                     ADAM_SDE_MIXTURE_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE,
-                     ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS,
-                     ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY)
+                     ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_MIXTURE_EFREE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE,
+                     ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SCALED_LINEAR_RESPONSE,
+                     ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY)
 from .linear_filter import Filter
 
 ADEMAMIX_CLOCK = Stated(
@@ -110,8 +110,9 @@ class AdEMAMix(Wrapper):
             return ()
         return self.centring_claims + (
             ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS,
-            ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE, ADAM_SDE_INTEGRATED_COVARIANCE,
-            ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_SCALED_VAR_M_LOWER)
+            ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_EFREE,
+            ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_CROSS_COVARIANCE,
+            ADAM_SDE_SCALED_VAR_M_LOWER)
 
     @property
     def response_scope(self):
@@ -119,8 +120,14 @@ class AdEMAMix(Wrapper):
             return None
         return ResponseScope(
             proved="at a frozen parameter with constant f, s over the window and eps = e s co-scaled with the noise: "
-                   "centring, R'(0) = J with two-sided bounds (scaled by the row sum 1 + alpha (1 - beta3^t)), the r^2 "
-                   "remainder, Var M_K >= K and the integrated covariance at r = 0 within two-sided bounds",
+                   "centring; R'(0) = J with the scaled susceptibility's lower bound, its upper bound A/e (A = 1 + "
+                   "alpha (1 - beta3^t), vacuous at the shipped e) and the e-free J <= (1 + alpha) sqrt(3 K1) from "
+                   "step 3; the r^2 remainder, e-free for |r| <= 1 from step 7 ((1 + alpha)(K1 + 2 sqrt(2 K3)), "
+                   "adam_sde_mixture_efree) and with 1/e^2 constants, linear in 1 + alpha, at steps 1-6 and for "
+                   "|r| > 1; Var M_K >= K; the integrated covariance at r = 0, e-free as sqrt(Var S_K) <= (1 + alpha) "
+                   "((3 K2)^(1/4) sqrt(6K) + 8/bmin^(3/2)) (adam_sde_mixture_covariance_efree), its two-sided bounds "
+                   "keeping 1/e^2 and (sqrt 3 + e)^-2 constants (K1, K2, K3: the beta2 row's negative moments, "
+                   "adam_sde_ema_neg_moment)",
             gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, the "
                  "Var M_K asymptotics beyond Var M_K >= K (D3 for the fast rows; the slow rows add at most alpha to "
                  "each W_k), the sharp (1 - beta2) log N regime (C5, C6). Not derived: the horizon increment's "
@@ -128,8 +135,9 @@ class AdEMAMix(Wrapper):
                  "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the "
                  "memory class), the moving-parameter SDE limit, non-Gaussian innovations.",
             window=ADAM_RESPONSE_SCOPE.window,
-            window_why="the remainder constant is uniform in t for beta2 > 0 (adam_sde_mixture_linear_response; "
-                       "the beta2 row alone sets the denominator), with no condition on beta1, beta3 or alpha",
+            window_why="the remainder constants are uniform in t for beta2 > 0 (adam_sde_mixture_linear_response, "
+                       "adam_sde_mixture_efree; the beta2 row alone sets the denominator), linear in 1 + alpha, with "
+                       "no condition on beta1 or beta3",
             window_holds=ADAM_RESPONSE_SCOPE.window_holds)
 
     @property

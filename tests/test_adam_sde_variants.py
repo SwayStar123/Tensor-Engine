@@ -63,7 +63,10 @@ def test_the_claims_are_keyed_on_the_step_form_and_settings_not_names():
     assert [c.name for c in ademamix.centring_claims] == ["adam_sde_mixture_tie", "adam_sde_centring"]
     assert {"adam_sde_scaled_susceptibility_bounds", "adam_sde_scaled_linear_response", "adam_sde_mixture_linear_response",
             "adam_sde_scaled_var_m_lower", "adam_sde_integrated_covariance", "adam_sde_cross_covariance",
-            "adam_sde_susceptibility"} <= {c.name for c in ademamix.response_claims}
+            "adam_sde_susceptibility", "adam_sde_mixture_efree",
+            "adam_sde_mixture_covariance_efree"} <= {c.name for c in ademamix.response_claims}
+    for name in ("adam_sde_mixture_efree", "adam_sde_mixture_covariance_efree"):
+        assert name in ademamix.response_scope.proved
     for untied in (AdEMAMix(adam, warmup=10), AdEMAMix(adam, alpha=-1.0), AdEMAMix(Elementwise(moment="rows"))):
         assert (untied.centring_claims, untied.response_claims, untied.response_scope) == ((), (), None), untied
     for block in (Elementwise(moment="rows"), Elementwise(moment="columns")):

@@ -294,21 +294,21 @@ ADAM_SDE_LINEAR_RESPONSE = Claim(
 
 ADAM_SDE_NEG_MOMENT = Claim(
     name="adam_sde_neg_moment",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the denominator input (p = 1) of "
-             "adam_sde_linear_response_uniform"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; the denominator input of "
+             "adam_sde_linear_response_uniform (p = 1) and of adam_sde_ema_neg_moment, which adam_sde_limit_classes "
+             "consumes at p = 1, 2, 3"),
     statement=("For iid N(0, 1) innovations, a row c ≥ 0 with at least m > 2p weights c_k ≥ c_* > 0 (p ≥ 1) and any r: "
-               "V = Σ c (r + ξ)² has 1/V^p integrable and E[1/V^p] ≤ (p/((m − 2p) c_*))^p/(p − 1)! "
-               "(1/V^p = ∫_0^∞ λ^{p−1} e^{−λV} dλ/(p − 1)!, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing "
-               "the square, Bernoulli 2λc_*(α − 1) ≤ (1 + 2λc_*)^α at α = m/(2p), and ∫_0^∞ (1 + 2λc_*)^{−α} dλ). "
-               "At p = 1: 1/((m − 2) c_*). The bound uses only the m largest weights (for the shipped EMA rows the "
-               "min(t + 1, ⌊1/(1 − β2)⌋ + 2p) newest, adam_sde_ema_neg_moment), so it is loose by a constant factor."),
+               "V = Σ c (r + ξ)² has 1/V^p integrable and E[1/V^p] ≤ 1/Π_{j < p} ((m − 2p + 2j) c_*), the "
+               "χ²_m moment E[(c_* χ²_m)^{−p}] (exact for m equal weights and r = 0). 1/V^p = ∫_0^∞ λ^{p−1} e^{−λV} "
+               "dλ/(p − 1)!, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and "
+               "∫_0^∞ λ^{p−1} (1 + 2λc_*)^{−m/2} dλ as a double Γ integral. Only the m largest weights enter."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m p : ℕ),""" + IID_GAUSSIAN + """
   (∀ k, 0 ≤ c k) → 0 < cs → 1 ≤ p → 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
   let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
   Integrable (fun ω => 1 / V ω ^ p) ∧
-    ∫ ω, 1 / V ω ^ p ≤ ((p : ℝ) / (((m : ℝ) - 2 * p) * cs)) ^ p / (p - 1).factorial
+    ∫ ω, 1 / V ω ^ p ≤ 1 / ∏ j ∈ Finset.range p, (((m : ℝ) - 2 * p + 2 * j) * cs)
 """,
 )
 
@@ -319,11 +319,13 @@ ADAM_SDE_EMA_NEG_MOMENT = Claim(
              "covariance of the shipped rows)"),
     statement=("For the shipped bias-corrected β2 rows (as in adam_sde_executed_tie, β2 = β2(K) ∈ [β_min, 1) for each "
                "window of K steps, β_min > 0), iid N(0, 1) innovations ξ_1, ξ_2, …, p ≥ 1 and every step t + 1 ≥ 2p + 1 "
-               "and shift s: E[1/V_t(s)^p] ≤ K_p = (p (2p + 1) exp(1/β_min)/β_min^{2p})^p/(p − 1)!, uniform in t, "
-               "K and β2 (adam_sde_neg_moment on the j + 2p newest weights, j = min(t + 1 − 2p, ⌊1/(1 − β2)⌋), all "
-               "≥ (1 − β2) β2^{j+2p−1}/(1 − β2^{t+1}); (1 − β2^{t+1})/(j (1 − β2)) ≤ (2p + 1)/β2 and "
-               "β2^j ≥ exp(−1/β2)). K_1 = 3 exp(1/β_min)/β_min² (adam_sde_ema_linear_response's K_V); as "
-               "β_min → 1, K_p → (p (2p + 1) exp(1))^p/(p − 1)!. Loose by a constant factor; it blows up as β_min → 0, "
+               "and shift s: E[1/V_t(s)^p] ≤ K_p = ((2p + 1) exp(1/β_min)/β_min^{2p})^p/Π_{i < p} (2i + 1), uniform "
+               "in t, K and β2 (adam_sde_neg_moment on the j + 2p newest weights, j = min(t + 1 − 2p, ⌊1/(1 − β2)⌋), "
+               "all ≥ c_* = (1 − β2) β2^{j+2p−1}/(1 − β2^{t+1}): (j + 2p) c_* ≥ β2^{2p} exp(−1/β2) and "
+               "(j + 2i)/(j + 2p) ≥ (2i + 1)/(2p + 1)). K₁ = 3 exp(1/β_min)/β_min² (adam_sde_ema_linear_response's "
+               "K_V), K₂ = (5 exp(1/β_min)/β_min⁴)²/3, K₃ = (7 exp(1/β_min)/β_min⁶)³/15; as β_min → 1, K₁, K₂, K₃ → "
+               "8.2, 62, 469 against the uniform optimum of the χ² bound, 3, 8.4, 23 (the two worst cases, step "
+               "2p + 1 at β2 → 1 and t ≫ 1/(1 − β2), are combined, which costs about e^p). It blows up as β_min → 0, "
                "like the paper's Lemma N."),
     terms=(),
     lean_identity=PROBABILITY + """
@@ -332,7 +334,7 @@ ADAM_SDE_EMA_NEG_MOMENT = Claim(
   0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → 1 ≤ p →
   let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
     if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
-  let Kp := ((p : ℝ) * (2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / (p - 1).factorial
+  let Kp := ((2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1)
   ∀ (K : ℕ) (t : Fin K), 2 * p ≤ (t : ℕ) → ∀ s : ℝ,
     Integrable (fun ω => 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p) ∧
       ∫ ω, 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p ≤ Kp
@@ -424,9 +426,9 @@ ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE = Claim(
     statement=("For the shipped bias-corrected rows (as in adam_sde_executed_tie; β1 = β1(K) ∈ [0, 1), "
                "β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations and e > 0: "
                "J_t ≤ √(3K₁) at every step t + 1 ≥ 3 and |E u_t(r) − J_t r| ≤ (K₁ + 2√(2K₃)) r² for |r| ≤ 1 at every "
-               "step t + 1 ≥ 7, with K₁ = 3 exp(1/β_min)/β_min² and K₃ = (21 exp(1/β_min)/β_min⁶)³/2 "
+               "step t + 1 ≥ 7, with K₁ = 3 exp(1/β_min)/β_min² and K₃ = (7 exp(1/β_min)/β_min⁶)³/15 "
                "(adam_sde_ema_neg_moment at p = 1, 3 in adam_sde_linear_response_efree): uniform in t, K, the betas "
-               "and e. The constants are large (K₃ ≈ 9.3·10⁴ as β_min → 1, from the loose block bound) but O(1), "
+               "and e. The constants are O(1) (K₃ ≈ 469 as β_min → 1), "
                "against the 1/e² of adam_sde_ema_linear_response; steps 1–6 keep the e-dependent remainder."),
     terms=(),
     lean_identity=PROBABILITY + """
@@ -438,7 +440,7 @@ ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE = Claim(
   let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
     if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let K₁ := 3 * Real.exp (1 / bmin) / bmin ^ 2
-  let K₃ := (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2
+  let K₃ := (7 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 15
   let J : (K : ℕ) → Fin K → ℝ := fun K t =>
     ∑ k, a K t k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c K t l * ξ ((l : ℕ) + 1) ω ^ 2) + e)
   (∀ (K : ℕ) (t : Fin K), 2 ≤ (t : ℕ) → J K t ≤ Real.sqrt (3 * K₁)) ∧
@@ -479,7 +481,7 @@ ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE = Claim(
              "(the e-free form of adam_sde_integrated_covariance's Var S ≤ Var M/e², at r = 0)"),
     statement=("For the shipped bias-corrected rows (β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1), β_min > 0), "
                "iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: "
-               "√Var S_K ≤ (3K₂)^{1/4} √(6K) + 8/β_min^{3/2}, K₂ = (10 exp(1/β_min)/β_min⁴)² "
+               "√Var S_K ≤ (3K₂)^{1/4} √(6K) + 8/β_min^{3/2}, K₂ = (5 exp(1/β_min)/β_min⁴)²/3 "
                "(adam_sde_integrated_covariance_efree with t₀ = 4, adam_sde_ema_neg_moment at p = 2, "
                "Σ_k W_k² ≤ 6K from adam_sde_limit_column_sums; steps 1–4 have weights ≥ β2³/4, so their "
                "term is ≤ 4 · 2/β_min^{3/2}). Uniform in K, the betas and e: Var S_K = O(K) at the shipped e."),
@@ -492,7 +494,7 @@ ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE = Claim(
     if k ≤ t then Ops.emaWeight (b1 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
     if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
-  let K₂ := (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2
+  let K₂ := (5 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2 / 3
   let S : ℕ → Ω → ℝ := fun K ω => ∑ t : Fin K,
     (∑ k, a K t k * ξ ((k : ℕ) + 1) ω) / (Real.sqrt (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) + e)
   ∀ K : ℕ, Real.sqrt (variance (S K) volume) ≤

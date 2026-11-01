@@ -95,8 +95,9 @@ ADAM_SDE_SCALED_VAR_M_LOWER = Claim(
 
 ADAM_SDE_MIXTURE_LINEAR_RESPONSE = Claim(
     name="adam_sde_mixture_linear_response",
-    used_by=("AdEMAMix.response_claims, read by sde.schedule; the remainder of AdEMAMix's response, uniform in t, "
-             "K, β1, β3 and α (β2 ≥ β_min > 0): the β2 row alone sets the denominator"),
+    used_by=("AdEMAMix.response_claims, read by sde.schedule; the e-dependent remainder of AdEMAMix's response, "
+             "uniform in t, K, β1 and β3 and linear in 1 + α (β2 ≥ β_min > 0): the β2 row alone sets the denominator; "
+             "adam_sde_mixture_efree is the e-free form"),
     statement=("For AdEMAMix's rows at any step t + 1 (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, "
                "iid N(0, 1) innovations): |E u(r) − J r| ≤ (1 + α) L r² for every r, with "
                "L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/β_min))/e²), K_V = 3 exp(1/β_min)/β_min². For t + 1 ≥ 3 "
@@ -121,7 +122,65 @@ ADAM_SDE_MIXTURE_LINEAR_RESPONSE = Claim(
 """,
 )
 
+MIXTURE_COMMON = """
+  (ξ : ℕ → Ω → ℝ) (b1 b2 b3 α bmin e : ℝ),
+  iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
+  0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →"""
+
+ADAM_SDE_MIXTURE_EFREE = Claim(
+    name="adam_sde_mixture_efree",
+    used_by=("AdEMAMix.response_claims, read by sde.schedule; the e-free J and r² remainder of AdEMAMix's response "
+             "(adam_sde_mixture_linear_response keeps the 1/e² factor), linear in 1 + α"),
+    statement=("For AdEMAMix's rows (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, iid N(0, 1) "
+               "innovations) and K₁ = 3 exp(1/β_min)/β_min², K₃ = (21 exp(1/β_min)/β_min⁶)³/2 as in "
+               "adam_sde_ema_linear_response_efree: J ≤ (1 + α) √(3K₁) at every step t + 1 ≥ 3 and "
+               "|E u(r) − J r| ≤ (1 + α) (K₁ + 2√(2K₃)) r² for |r| ≤ 1 at every step t + 1 ≥ 7, with no power of e. "
+               "The row a/A, A = 1 + α (1 − β3^(t+1)) ≤ 1 + α, has unit sum and the denominator is Adam's own β2 row, "
+               "so adam_sde_linear_response_efree applies with adam_sde_ema_neg_moment at p = 1, 3; J and the "
+               "remainder scale with A. Steps 1–6 and |r| > 1 keep the 1/e² remainder of "
+               "adam_sde_mixture_linear_response."),
+    terms=(),
+    lean_identity=PROBABILITY + MIXTURE_COMMON + """
+  ∀ (K : ℕ) (t : Fin K),
+  let a : Fin K → ℝ := fun k => """ + MIXTURE_ROW + """
+  let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+  let K₁ := 3 * Real.exp (1 / bmin) / bmin ^ 2
+  let K₃ := (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2
+  let J := ∑ k, a k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c l * ξ ((l : ℕ) + 1) ω ^ 2) + e)
+  (2 ≤ (t : ℕ) → J ≤ (1 + α) * Real.sqrt (3 * K₁)) ∧
+  (6 ≤ (t : ℕ) → ∀ r, |r| ≤ 1 →
+    |(∫ ω, (∑ k, a k * (r + ξ ((k : ℕ) + 1) ω)) /
+        (Real.sqrt (∑ k, c k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) - J * r|
+      ≤ (1 + α) * (K₁ + 2 * Real.sqrt (2 * K₃)) * r ^ 2)
+""",
+)
+
+ADAM_SDE_MIXTURE_COVARIANCE_EFREE = Claim(
+    name="adam_sde_mixture_covariance_efree",
+    used_by=("AdEMAMix.response_claims, read by sde.schedule; the e-free diffusion upper bound of AdEMAMix's "
+             "integrated covariance at r = 0 (adam_sde_integrated_covariance keeps the 1/e² factor), linear in 1 + α"),
+    statement=("For AdEMAMix's rows (constants as in adam_sde_mixture_efree) and every window of K steps at r = 0: "
+               "√Var S_K ≤ (1 + α) ((3K₂)^{1/4} √(6K) + 8/β_min^{3/2}), K₂ = (10 exp(1/β_min)/β_min⁴)², "
+               "(1 + α) times adam_sde_ema_integrated_covariance_efree's bound, so Var S_K = O(K) at every e. "
+               "adam_sde_integrated_covariance_efree (no unit-sum hypothesis on a) with t₀ = 4 and "
+               "adam_sde_ema_neg_moment at p = 2 for the β2 rows; its Σ_k W_k² term is ≤ (1 + α)² 6K and its "
+               "early-step term ≤ (1 + α) 8/β_min^{3/2}, both by Minkowski over the fast and slow rows (the row "
+               "weight β_t = α (1 − β3^(t+1)) ≤ α) from the fast rows' column sums and early sums."),
+    terms=(),
+    lean_identity=PROBABILITY + MIXTURE_COMMON + """
+  let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k => """ + MIXTURE_ROW + """
+  let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+    if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+  let K₂ := (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2
+  let S : ℕ → Ω → ℝ := fun K ω => ∑ t : Fin K,
+    (∑ k, a K t k * ξ ((k : ℕ) + 1) ω) / (Real.sqrt (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) + e)
+  ∀ K : ℕ, Real.sqrt (variance (S K) volume) ≤
+    (1 + α) * (Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (6 * K) + 8 / (bmin * Real.sqrt bmin))
+""",
+)
+
 CLAIMS = (ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_SCALED_LINEAR_RESPONSE,
-          ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_MIXTURE_LINEAR_RESPONSE)
+          ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_MIXTURE_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_EFREE,
+          ADAM_SDE_MIXTURE_COVARIANCE_EFREE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

@@ -798,17 +798,19 @@ def _second_moment_memory_positive(betas) -> bool:
 ADAM_RESPONSE_SCOPE = ResponseScope(
     proved="centring, R'(0) = J with two-sided bounds, the r^2 remainder and the integrated covariance at r = 0 "
            "within two-sided bounds, and, for every memory class (any beta clocks with beta2 >= bmin > 0), the "
-           "horizon increment's drift and diffusion of order sqrt(K) and K, so lr ~ (B/D)^(1/2) and decay ~ B/D, "
-           "eventually in K (Theta only, no limit constants, large constants), all at a frozen parameter with the "
-           "weak force f/s = phi/sqrt(K) of K executed steps and eps = e s co-scaled with the noise s",
+           "horizon increment's drift and diffusion of order sqrt(K) and K, so lr ~ (B/D)^(1/2), and decay ~ B/D for a "
+           "fixed retention over the horizon (the trajectory-matching convention), eventually in K (thresholds in "
+           "docs/formalization.md; Theta only, no limit constants, large constants), all at a frozen parameter with "
+           "the weak force f/s = phi/sqrt(K) of K executed steps and eps = e s co-scaled with the noise s",
     gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the sharp (1 - beta2) log N regime (C5, and its "
          "block converse C6), the Var M_K asymptotics beyond Theta(K) (D3). Not derived: the beta-clock exponents (no "
          "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the memory "
          "class), the moving-parameter SDE limit (Lean proves the frozen-parameter horizon increment, so the joint "
          "limit stays assumed), non-Gaussian innovations.",
     window="beta2 > 0",
-    window_why="the remainder constant is uniform in t for beta2 > 0 (adam_sde_ema_linear_response; steps 1-2 use "
-               "the pathwise bound, Lambda^2 <= 2/beta2), with no condition on beta1",
+    window_why="the horizon result uses adam_sde_ema_linear_response_efree from step 7 (steps 1-6 bounded "
+               "pathwise, |u_t| <= sqrt(Lambda_t), Lambda^2 <= 6/bmin^5), uniform in t and K when beta2(K) >= bmin "
+               "across scales (constant betas: automatic), with no condition on beta1",
     window_holds=_second_moment_memory_positive)
 
 
