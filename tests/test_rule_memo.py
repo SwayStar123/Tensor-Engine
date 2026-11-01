@@ -8,7 +8,8 @@ import pytest
 import tensor_engine
 from tensor_engine import ADAM, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
-from tensor_engine.claims.core import claim_terms_used, claims_used
+from tensor_engine.claims.core import claim_terms_used, claims_used, log_claim_reads
+from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -33,6 +34,7 @@ def observed(run):
 def memo_off(monkeypatch):
     monkeypatch.setattr(rule_memo, "delta_terms",
                         lambda compute, op, xs, change, live, frozen, ctx: compute(op, xs, change, live, frozen, ctx))
+    monkeypatch.setattr(rule_memo, "once", lambda key, kept, compute: compute())
 
 
 def free_multiplier_case():
@@ -105,6 +107,31 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     monkeypatch.undo()
     memo_off(monkeypatch)
     assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
+
+
+def test_once_runs_once_per_key_in_a_scope_and_replays_its_logs():
+    """`once` computes a key's value once in a scope (every time outside one), and a hit records the claim reads and
+    rule branches the computation did."""
+    claim = LINEAR_INIT_FORWARD
+    calls = []
+
+    def compute(value):
+        calls.append(value)
+        log_claim_reads([claim], [(claim, ((0, ONE),))])
+        semantics.record_taken({("rules", "forward", value, "true")})
+        return [value]
+
+    def run(key, value):
+        with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+            result = rule_memo.once(key, None, lambda: compute(value))
+        return result, claims, terms, branches
+
+    fresh = [run(("k",), 1), run(("k",), 1)]
+    assert len(calls) == 2 and fresh[0] == fresh[1]
+    with rule_memo.scope():
+        assert [run(("k",), 1), run(("k",), 1)] == fresh and len(calls) == 3
+        assert run(("other",), 2)[0] == [2] and len(calls) == 4
+    assert run(("k",), 1) == fresh[0] and len(calls) == 5           # the scope's entries are gone
 
 
 def built_parts_observed(monkeypatch, d, swept_memo: bool):

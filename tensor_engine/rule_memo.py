@@ -1,6 +1,6 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
 `solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also serves
-`provenance.built_parts`."""
+`provenance.built_parts`; `once` other rule evaluations that read only their key."""
 from __future__ import annotations
 
 import contextlib
@@ -14,6 +14,7 @@ from .rules import CHANGE_CHANNELS
 
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
+_ONCE: ContextVar[dict | None] = ContextVar("rule_memo_once", default=None)
 
 
 @contextlib.contextmanager
@@ -22,10 +23,11 @@ def scope():
     if _MEMO.get() is not None:
         yield
         return
-    token, pool_token = _MEMO.set({}), _POOL.set({})
+    token, pool_token, once_token = _MEMO.set({}), _POOL.set({}), _ONCE.set({})
     try:
         yield
     finally:
+        _ONCE.reset(once_token)
         _POOL.reset(pool_token)
         _MEMO.reset(token)
 
@@ -126,6 +128,21 @@ def recorded(compute):
     finally:
         log_claim_reads(claims, claim_terms)
     return result, Logs(tuple(claims), tuple(claim_terms), frozenset(branches))
+
+
+def once(key: tuple, kept, compute):
+    """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
+    skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry."""
+    memo = _ONCE.get()
+    if memo is None:
+        return compute()
+    if key in memo:
+        value, logs, _ = memo[key]
+        logs.replay()
+        return value
+    value, logs = recorded(compute)
+    memo[key] = value, logs, kept
+    return value
 
 
 @dataclass(frozen=True)

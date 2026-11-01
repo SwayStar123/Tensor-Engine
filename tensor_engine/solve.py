@@ -682,7 +682,14 @@ def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple
     claim where it fails (`Primitive.unattained_inputs`); a parameter when one of its uses has an attained output gradient
     and `param_activation` reads none. One attained path suffices (the paths add). Which claims a rule reads does not
     depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed to its
-    results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`."""
+    results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`. Once per
+    graph, assumptions object and zero set within a `rule_memo` scope."""
+    weak, unattained = rule_memo.once(("unattained gradients", graph, id(a), frozenset(zero)), a,
+                                      lambda: _unattained_gradients_of(graph, a, zero))
+    return set(weak), set(unattained)
+
+
+def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
     for op in reversed(graph.ops):
