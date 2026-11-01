@@ -459,8 +459,12 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
         enter = next((j for j in range(m + n) if table[n][j] < 0), None)      # Bland's rule: no cycling
         if enter is None:
             break
-        leave = min((i for i in range(n) if table[i][enter] > 0),
-                    key=lambda i: (Fraction(table[i][-1], table[i][enter]), basis[i]))
+        leave, num, den = None, 0, 1                                          # the least ratio, then the least basis
+        for i in range(n):
+            if table[i][enter] > 0:
+                gap = table[i][-1] * den - num * table[i][enter]
+                if leave is None or gap < 0 or (gap == 0 and basis[i] < basis[leave]):
+                    leave, num, den = i, table[i][-1], table[i][enter]
         pivot_row, pivot = table[leave], table[leave][enter]
         for i, row in enumerate(table):
             if i != leave:
