@@ -1096,21 +1096,36 @@ def test_granularity_conformance_scores_frozen():
 
 
 def _down_projection_block(private: bool) -> Graph:
-    """A routed down projection of a member-private hidden (each member's own silu(W_u x)) or of one hidden all members
-    share (silu of one W_u x), the scores frozen: the routed change is the members' term."""
+    """A routed down projection of a member-private hidden (each member's own silu(W_u x)) or of a shared input drawn
+    from SIGN_UPDATE_COHERENCE's law (dense i.i.d. Gaussian, positions independent). The scores are a fixed i.i.d.
+    input (exchangeable selections, independent across positions: BALANCED_EXPOSURE), so the routed change is the
+    members' term."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     experts = g.dim("experts", base_size=1, experts=1, granularity=1)
     topk = g.dim("topk", base_size=1, granularity=1)
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    x = g.norm(h, "ln")
-    scores = g.act(g.linear(x, experts, "W_router"), "sqrt_softplus", "scores")
-    u = g.act(g.grouped(x, experts, ff, "W_u") if private else g.linear(x, ff, "W_u"), "silu", "u")
-    h = g.add(h, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.input("logits", experts, encoding="dense"), "sqrt_softplus", "scores")
+    if private:
+        u = g.act(g.grouped(g.norm(x, "ln"), experts, ff, "W_u"), "silu", "u")
+        g.freeze("ln", "W_u")
+    else:
+        u = g.input("u", ff, encoding="dense")
+    h = g.add(x, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
-    g.freeze("embed", "ln", "W_router", "W_u")
     return g
+
+
+def _shared_input_moment(k: int, members: int, n: int, positions: int) -> float:
+    """E[(sum_e w_e x . sign(G_e))^2] / n over k equal-weight members on one shared input of fan-in n
+    (findings 2026-10-31): SIGN_UPDATE_COHERENCE's model per member, the members' R jointly Gaussian with correlation
+    r = (k-1) / (N-1) (the positions they share), first order in q = E[1/M], M = 1 + Binomial(P - 1, k / N)."""
+    extra = np.arange(positions)
+    q = float(np.sum(binom.pmf(extra, positions - 1, k / members) / (extra + 1)))
+    r = (k - 1) / (members - 1)
+    rho = 2 / math.pi * (math.asin(r) + 3 * q * math.sqrt((1 - r) / (1 + r)))     # Sheppard, plus the own position
+    return 2 / math.pi * (n - 1) * q + 1 / k + (1 - 1 / k) * rho
 
 
 def test_member_private_input_is_structural():
@@ -1126,25 +1141,29 @@ def test_member_private_input_is_structural():
     assert flags(_down_projection_block(True))["W_down"] and not flags(_down_projection_block(False))["W_down"]
 
 
-@pytest.mark.parametrize("private", [True, False])
-def test_granularity_conformance_member_input(private):
+@pytest.mark.parametrize("private, experts", [(True, 4), (False, 4), (False, 16)],
+                         ids=["private", "shared-half", "shared-eighth"])
+def test_granularity_conformance_member_input(private, experts):
     """The members' sign fluctuations add as sqrt(k) on a member-private input, so the routed change is g^-1/2
-    (measured -0.50 ± 0.015 over 24 seed offsets of 6 seeds, spread of the offsets' means). On a shared input they
-    are correlated through the positions the members share (correlation ~ k / N, fixed along granularity) and the
-    engine's g^0 (aligned) is an upper bound: measured -0.20 ± 0.06 (24 offsets x 6 seeds; -0.21 ± 0.03 for 8 offsets
-    x 24 seeds, -0.30 to -0.10 per 6-seed offset), the sqrt(k) reading's -1/2 excluded. The correlation is partial
-    (not derived: open, todo). Many positions per step (256) keep the coherent parts (g^-1/2) below the fluctuations."""
+    (measured -0.51 ± 0.013, 24 offsets x 6 seeds, spread of the offsets' slopes). On a shared input they correlate
+    through the positions the members share: (2/pi) arcsin((k-1)/(N-1)) per pair, fixed along granularity, so the
+    engine's aligned g^0 is the exponent and `_shared_input_moment` the finite-k approach. Since the lr makes
+    lr^2 n constant, the slope is the engine's 0 plus half the moment's log slope: -0.091 at k / N = 1/2 (measured
+    -0.097 ± 0.007, 16 offsets x 24 seeds) and -0.323 at 1/8 (-0.329 ± 0.004, 8 offsets x 24 seeds); the router's
+    unequal weights (k sum w^2 = 1.03) account for about -0.006. The tolerance is three 24-seed spreads plus that."""
     from tensor_engine.validate import conformance
-    base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": 4, "topk": 2}
-    checks = conformance(_down_projection_block(private), ADAM, "granularity", ratios=(4, 8, 16), base=base, batch=16,
+    base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": experts, "topk": 2}
+    ratios = (4, 8, 16)
+    checks = conformance(_down_projection_block(private), ADAM, "granularity", ratios=ratios, base=base, batch=16,
                          seq=16, seeds=6 if private else 24, gradient_scale="init")
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
     if private:
         assert routed.engine == pytest.approx(-0.5) and not routed.exceeds(0.25), routed
         assert routed.measured < -0.25, routed                                 # the aligned reading is excluded
-    else:
-        # the bounds are 6 offset spreads (0.03 at 24 seeds) from the mean on both sides
-        assert routed.engine == 0 and -0.40 < routed.measured < 0, routed
+        return
+    moments = [_shared_input_moment(2 * r, experts * r, base["ff"] // r, 16 * 16) for r in ratios]
+    predicted = routed.engine + 0.5 * float(np.polyfit(np.log(ratios), np.log(moments), 1)[0])
+    assert routed.engine == 0 and abs(routed.measured - predicted) < 0.03, (routed, predicted)
 
 
 @pytest.mark.parametrize("normalize", [True, False])

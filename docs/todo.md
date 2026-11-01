@@ -716,15 +716,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
          invariance so onset predicts the first block's zeros;
        - `Route.delta` reads the members' own (local) changes as √k only for sign updates: a flat (Muon) update has no
-         coherent / fluctuation split (FLAT_UPDATE_ACTION is a row-space identity; heuristically term 0 fi - P_eff/2,
-         term 1 fi/2 with P_eff the gradient's rank), so Muon's routed change stays aligned (scores frozen: -0.54 for
-         0); inherited (prop) changes stay aligned at the route (their part built through a member's transpose needs a
-         prop split, a depth change); SGD's and Muon's weights' change along width × granularity (-0.28 / -0.05 for
+         coherent / fluctuation split, so Muon's routed change stays aligned (scores frozen: -0.54 for 0). Its total
+         action on a training input is exact (FLAT_UPDATE_ACTION: ‖U Vᵀ x_p‖ = ‖x_p‖); the part along g_p measures
+         ‖x_p‖² Θ(min(1, min(m, n) / P)) (Gaussian Monte Carlo). First missing piece: E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩,
+         by Stein on g_p the polar factor's derivative (Daleckii–Krein: 1/(s_i + s_j) between singular pairs), a
+         spectral integral under the singular-value law of a product of two Gaussian matrices, not yet derived.
+         Inherited (prop) changes stay aligned at the route (their part built through a member's transpose needs a
+         prop split, a depth change). SGD's and Muon's weights' change along width × granularity (-0.28 / -0.05 for
          -1/2) rises toward the rules from below through stated finite-size factors (`selected-mean centering`,
          Muon's `row-space share`) and conforms past them; open: Muon's factor 0.1-0.16 above at 8-16 positions
          (`MOE_EXPECTED`, findings 2026-10-31);
-       - a shared input's fluctuations (correlation ~ k / N) are read aligned: the routed change measures -0.20 ± 0.06
-         for the engine's 0 (the √k reading's -1/2 excluded), the partial correlation not derived;
+       - a shared input's fluctuations are read aligned. Derived (findings 2026-10-31): pair correlation
+         (2/π) arcsin((k-1)/(N-1)), exponent max(top/2, top + (top - over)/2). That is exact while k / N or k is fixed,
+         and an over-estimate on joint experts × granularity rays. Reading it needs the route to see the own
+         fluctuation apart from the coherent parts in "shared" (a channel-model change). Only test graphs route a
+         shared-input matrix use;
        - `member_private` is conservative: a shared parameter or an input without the group (a bias, a gain) makes the
          input shared; the fluctuations' mean beyond the Stein term on a nonzero-mean input (silu) is not counted, as
          for a dense use;
