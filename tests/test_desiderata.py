@@ -216,6 +216,30 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
     assert [step.kind for step in pruning.steps] == ["alternative", "always", "desideratum"]
 
 
+def test_pruning_skips_only_pairs_whose_unbounded_parts_differ():
+    """`_pruned` calls `_implies` only between Affines whose `_unbounded_part`s agree (or one is None): every implication
+    holds between such a pair."""
+    import random
+    from tensor_engine.exponents import mono_max
+    from tensor_engine.solve import _implies, _unbounded_part
+    rng = random.Random(0)
+    variables = [Var(kind, owner) for kind in ("mu", "sigma", "alpha", "F", "Dshared") for owner in "pq"]
+    consts = [Mono.of(width=F(k, 2)) for k in range(-2, 3)] + [mono_max([Mono.of(width=1), Mono.of(depth=-1)])]
+
+    def affine():
+        coeffs = {v: F(rng.randint(-2, 2)) for v in rng.sample(variables, rng.randint(0, 4))}
+        return Affine._make(rng.choice(consts), coeffs)
+
+    implied = 0
+    for _ in range(20000):
+        a, b = affine(), affine()
+        if _implies(a, b):
+            implied += 1
+            pa, pb = _unbounded_part(a), _unbounded_part(b)
+            assert pa is None or pb is None or pa == pb
+    assert implied > 100
+
+
 def test_duplicate_pruning_is_an_ordered_replay_of_single_removals():
     """Adjacent and interleaved duplicates are each removed by one indexed rewrite."""
     from tensor_engine.solve import _pruned

@@ -540,11 +540,32 @@ def _implies(a: Affine, b: Affine) -> bool:
     return _upper_bounded(((v, c) for v, c in gap.items() if c), const)
 
 
+UNBOUNDED_KINDS = frozenset({"sigma", "mu", "alpha", "M"})
+
+
+def _unbounded_part(expr: Affine) -> frozenset | None:
+    """The coefficients of ``expr``'s variables without an upper bound, which `_implies` holds only between Affines
+    agreeing on; None where that does not decide it: an `Envelope` constant (`_implies` may raise on it), a repeated
+    or unknown variable."""
+    coeffs = dict(expr.coeffs)
+    if (not isinstance(expr.const, Mono) or len(coeffs) != len(expr.coeffs)
+            or any(v.kind not in BOUND_KINDS and v.kind not in UNBOUNDED_KINDS for v in coeffs)):
+        return None
+    return frozenset((v, c) for v, c in coeffs.items() if c and v.kind in UNBOUNDED_KINDS)
+
+
 def _pruned(desiderata: list[Desideratum]) -> Pruning:
     """The desiderata without what changes no feasible point (so neither the union of polyhedra nor its lexicographic
     maximum): an alternative another alternative of the same desideratum implies (b <= a everywhere, so a <= 0 gives
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
-    one implies (each of the other's alternatives implies one of its own)."""
+    one implies (each of the other's alternatives implies one of its own). `_unbounded_part` skips pairs `_implies`
+    rejects."""
+    parts = {id(x): _unbounded_part(x) for d in desiderata for x in d.alternatives}
+
+    def implies(a: Affine, b: Affine) -> bool:
+        pa, pb = parts[id(a)], parts[id(b)]
+        return (pa is None or pb is None or pa == pb) and _implies(a, b)
+
     current = list(desiderata)
     steps = []
     position = 0
@@ -565,7 +586,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
                 seen.append(alternative)
                 index += 1
         for a in list(alternatives):
-            target = next((b for b in alternatives if b != a and _implies(a, b)), None)
+            target = next((b for b in alternatives if b != a and implies(a, b)), None)
             if target is not None:
                 replacement = replace(d, alternatives=tuple(x for x in alternatives if x != a))
                 steps.append(PruningStep("alternative", position, d, replacement, ((a, target),)))
@@ -578,13 +599,19 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
             del current[position]
         else:
             position += 1
+    signatures = {}         # a desideratum's alternatives' parts: a witness's must all be among its own
+    for d in current:
+        found = [parts[id(x)] for x in d.alternatives]
+        signatures[id(d)] = None if None in found else frozenset(found)
     position = 0
     while position < len(current):
         d = current[position]
-        witness = next((e for e in current if e is not d and
-                        all(any(_implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
+        own = signatures[id(d)]
+        witness = next((e for e in current if e is not d
+                        and (own is None or signatures[id(e)] is None or signatures[id(e)] <= own)
+                        and all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
         if witness is not None:
-            pairs = tuple((x, next(y for y in d.alternatives if _implies(x, y))) for x in witness.alternatives)
+            pairs = tuple((x, next(y for y in d.alternatives if implies(x, y))) for x in witness.alternatives)
             steps.append(PruningStep("desideratum", position, d, witness, pairs))
             del current[position]
         else:

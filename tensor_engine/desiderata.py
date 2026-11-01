@@ -257,7 +257,7 @@ def _vanishing_ray(scale) -> dict[str, Fraction] | None:
 
 def complete(rows, variables, order, axis, pinned, choices, solution, point):
     """Complete the relaxed maximum in selected pieces without changing its objectives."""
-    from .lp import Polyhedron, dot, rational_point
+    from .lp import Polyhedron, rational_point, satisfies
     index = {v: i for i, v in enumerate(variables)}
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     active = [min(d.alternatives, key=lambda alt: _value(alt, index, point, weights)) for d in choices]
@@ -267,7 +267,7 @@ def complete(rows, variables, order, axis, pinned, choices, solution, point):
     pins = {index[v]: value for v, value in pinned.items() if v in index}
     candidate = rational_point(exact[:len(rows)], pins, point)
     if (all(candidate[i] == value for i, value in fixed.items())
-            and all(dot(form, candidate) <= bound for form, bound in exact)):
+            and satisfies(exact, candidate)):
         return candidate
     feasibility = Polyhedron(exact, len(variables)).maximize({}, fixed)
     return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None

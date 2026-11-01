@@ -10,7 +10,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import combination, dot, exact_dual, farkas_support, rational
+from tensor_engine.lp import combination, dot, exact_dual, farkas_support, rational, satisfies, violated
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -21,6 +21,23 @@ def _rows(rows):
     """'sum coef * var <= bound' over the width axis, as the rows of `solve._build` (expr <= 0)."""
     return [(Affine(Mono.of(width=-bound), tuple((v, F(c)) for v, c in coefs.items())), f"row {k}")
             for k, (coefs, bound) in enumerate(rows)]
+
+
+def test_violated_rows_are_the_rows_dot_finds_violated():
+    """`violated` (integers over the point's common denominator) agrees with `dot` and Fraction comparison, rows with
+    fractional coefficients, integer entries and bounds within 1/1000 of the value included."""
+    rng = random.Random(0)
+    for _ in range(3000):
+        n = rng.randint(1, 8)
+        point = [rng.choice([F(rng.randint(-50, 50), rng.randint(1, 1000)), rng.randint(-3, 3)]) for _ in range(n)]
+        rows = []
+        for _ in range(rng.randint(0, 6)):
+            form = {i: rng.choice([F(rng.randint(-3, 3)), F(rng.randint(-9, 9), rng.randint(1, 7))])
+                    for i in rng.sample(range(n), rng.randint(0, n))}
+            rows.append((form, dot(form, point) + rng.choice([0, F(1, 1000), -F(1, 1000), F(rng.randint(-3, 3), 7)])))
+        expected = [r for r, (form, bound) in enumerate(rows) if dot(form, point) > bound]
+        assert list(violated(rows, point)) == expected
+        assert satisfies(rows, point) == (not expected)
 
 
 def test_lexicographic_maximum_of_a_small_lp():

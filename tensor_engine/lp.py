@@ -5,6 +5,7 @@ import functools
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
+from math import lcm
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -134,6 +135,29 @@ def dot(form: dict[int, Fraction], point: Sequence[Fraction]) -> Fraction:
     return Fraction(num, den)
 
 
+def violated(rows: Sequence[Row], point: Sequence[Fraction]):
+    """The indices of the rows ``point`` violates (``dot(form, point) > bound``), in order: exactly, in integers over
+    the point's common denominator (a Fraction per row built and compared was most of the time)."""
+    common = lcm(*(p.denominator for p in point))
+    scaled = [p.numerator * (common // p.denominator) for p in point]
+    for r, (form, bound) in enumerate(rows):
+        num, den = 0, 1                  # the form's value times ``common``, as num / den
+        for i, c in form.items():
+            d = c.denominator
+            if d == 1:
+                num += c.numerator * scaled[i] * den
+            else:
+                num = num * d + c.numerator * scaled[i] * den
+                den *= d
+        if num * bound.denominator > bound.numerator * den * common:
+            yield r
+
+
+def satisfies(rows: Sequence[Row], point: Sequence[Fraction]) -> bool:
+    """Whether ``point`` satisfies every row exactly."""
+    return next(violated(rows, point), None) is None
+
+
 def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
     """The row's bound less its terms in the fixed coordinates."""
     form, bound = row
@@ -157,7 +181,8 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
     the rows), from a HiGHS dual: the
     rationalised dual, else the exact solution on its support, else on the support of a basic solution over the rows
     the dual uses (a degenerate dual's support is dependent, and its exact solve can go negative)."""
-    dual = {r: rational(value) for r, value in enumerate(multipliers) if value > TOL}
+    values = np.asarray(multipliers, dtype=float)
+    dual = {int(r): rational(values[r]) for r in np.flatnonzero(values > TOL)}
 
     def residual(candidate):
         combined = combination(rows, candidate)
@@ -203,7 +228,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     """Rationalise a solver point and repair its free coordinates exactly when rounding breaks feasibility."""
     n = len(values)
     point = [fixed[i] if i in fixed else rational(values[i]) for i in range(n)]
-    if all(dot(form, point) <= bound for form, bound in rows):
+    if satisfies(rows, point):
         return point
     slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
     free = [i for i in range(n) if i not in fixed]
@@ -214,7 +239,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     if repaired is None:
         raise ValueError("could not reconstruct exact primal point")
     point = [fixed[i] if i in fixed else repaired[i] for i in range(n)]
-    if any(dot(form, point) > bound for form, bound in rows):
+    if not satisfies(rows, point):
         raise ValueError("reconstructed primal point is infeasible")
     return point
 
@@ -319,9 +344,8 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
     for i, value in expected_pins.items():
         if i >= len(point) or point[i] != value:
             problems.append(f"pin {i}: certificate value differs from requested {value}")
-    for r, (form, bound) in enumerate(certificate.rows):
-        if dot(form, point) > bound:
-            problems.append(f"row {r} ({certificate.whys[r]}) violated")
+    for r in violated(certificate.rows, point):
+        problems.append(f"row {r} ({certificate.whys[r]}) violated")
     fixed = set(certificate.pins)
     for target, dual in certificate.steps:
         name = certificate.names[target]
@@ -453,8 +477,7 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
             problems.append("search result has the wrong dimension")
         elif any(certificate.result[i] != value for i, value in expected_pins.items()):
             problems.append("search result differs from a requested pin")
-        elif any(dot(form, certificate.result) > bound
-                 for form, bound in expected_rows):
+        elif not satisfies(expected_rows, certificate.result):
             problems.append("search result violates a requested row")
         elif any(not any(dot(form, certificate.result) <= bound
                          for form, bound in alternatives)
