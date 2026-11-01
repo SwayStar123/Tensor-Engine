@@ -32,3 +32,13 @@ def test_variadic_signatures_are_refused(variadic):
     exec(f"def build(a, {variadic}): pass", namespace)
     with pytest.raises(TypeError, match="named parameters"):
         cached.cache(namespace["build"])
+
+
+def test_lazy_table_computes_on_first_access_only():
+    calls = []
+    table = cached.Lazy(("a", "b"), lambda name: calls.append(name) or name.upper())
+    assert calls == [] and list(table) == ["a", "b"] and len(table) == 2
+    assert [table["b"], table["b"], table["a"]] == ["B", "B", "A"]
+    assert calls == ["b", "a"] and dict(table.items()) == {"a": "A", "b": "B"}
+    with pytest.raises(KeyError):
+        table["c"]

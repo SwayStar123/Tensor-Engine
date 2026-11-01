@@ -21,11 +21,12 @@ from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.lp import combination
+from tests.cached import Lazy
 from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
 from tools.solver_certificates import CERTIFIED, certificates, derivations, lean_file, uniqueness
 
 F = Fraction
-CERTS = {name: certificates(name) for name in CERTIFIED}
+CERTS = Lazy(CERTIFIED, certificates)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)

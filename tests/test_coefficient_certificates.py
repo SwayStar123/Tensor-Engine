@@ -18,11 +18,12 @@ import torch.nn.functional as F
 from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
+from tests.cached import Lazy
 from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
 
 Q = Fraction
 READOUT = {"sigma[W_out]", "sigma[unembed]"}
-CERTS = {name: certify(SHIPPED[name]) for name in CERTIFIED}
+CERTS = Lazy(CERTIFIED, lambda name: certify(SHIPPED[name]))
 
 
 def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_registration():

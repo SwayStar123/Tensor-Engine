@@ -2,6 +2,7 @@
 import copy
 import functools
 import inspect
+from collections.abc import Mapping
 
 _caches = []
 
@@ -38,3 +39,23 @@ def clear():
     """Empty every cache `cache` made (a module's entries must not stay alive in the worker for later files)."""
     for by_key in _caches:
         by_key.cache_clear()
+
+
+class Lazy(Mapping):
+    """``{name: compute(name)}`` computed on first access, so importing (collecting) a test module does no work."""
+
+    def __init__(self, names, compute):
+        self._names, self._compute, self._values = tuple(names), compute, {}
+
+    def __getitem__(self, name):
+        if name not in self._names:
+            raise KeyError(name)
+        if name not in self._values:
+            self._values[name] = self._compute(name)
+        return self._values[name]
+
+    def __iter__(self):
+        return iter(self._names)
+
+    def __len__(self):
+        return len(self._names)
