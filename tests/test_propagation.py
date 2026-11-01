@@ -258,6 +258,31 @@ def test_a_jumping_share_map_is_left_as_soon_as_a_damped_iterate_maps_back(monke
     assert len(joint) == 3
 
 
+def test_the_retries_evaluate_each_state_once(monkeypatch):
+    """A final step whose joint map jumps (DeepSeek-V4's derive) is iterated from the cheaper step's fixed point, again
+    from the start, and then per axis: every state these revisit is evaluated once."""
+    from tensor_engine import provenance
+    calls = []
+
+    def solver(kind):
+        def run(a):
+            calls.append((kind, a.propagation))
+            return SimpleNamespace(assumptions=a, issues=[], settled=True, kind=kind)
+        return run
+
+    def implied(d, per_axis=frozenset()):
+        if d.kind == "step":
+            return Propagation((("u", W * F(-1, 2)),))
+        if "u" in per_axis:
+            return Propagation((("u", W * F(-1, 4)),))
+        s = d.assumptions.propagation.share("u")
+        return Propagation((("u", W * F(-1, 2)),)) if s.get("width") > F(-1, 2) else Propagation()
+    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    result = solve._derived_propagation(Assumptions(), solver("step"), final=solver("final"))
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
+    assert len(calls) == len(set(calls)) == 5
+
+
 def test_derive_propagation_lists_only_non_default_shares():
     d = derive_for(M.two_heads(detach=True), ADAM)
     assert derive_propagation(d) == Propagation((("W_side", None),))

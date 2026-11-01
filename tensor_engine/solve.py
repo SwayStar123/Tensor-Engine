@@ -2492,17 +2492,19 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     from .provenance import damp_propagation, derive_propagation, extrapolate_propagation
 
     moving: set[str] = set()                         # the uses whose shares the last unsettled iteration still moved
+    results, implied = {}, {}                        # every iteration below revisits states: each is evaluated once
 
     def iterate(step, shares, per_axis=frozenset()):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
         seen, trail, weight, derivation = [], [], Fraction(1), None
-        evaluations = {}
 
         def evaluate(current):
-            if current not in evaluations:
-                result = step(replace(assumptions, propagation=current))
-                evaluations[current] = (result, derive_propagation(result, per_axis) if result.settled else None)
-            return evaluations[current]
+            if (step, current) not in results:
+                results[step, current] = step(replace(assumptions, propagation=current))
+            result = results[step, current]
+            if (step, current, per_axis) not in implied:
+                implied[step, current, per_axis] = derive_propagation(result, per_axis) if result.settled else None
+            return result, implied[step, current, per_axis]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:
