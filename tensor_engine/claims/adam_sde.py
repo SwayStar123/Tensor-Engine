@@ -109,8 +109,8 @@ ADAM_SDE_SUSCEPTIBILITY_BOUNDS = Claim(
 
 ADAM_SDE_SUSCEPTIBILITY = Claim(
     name="adam_sde_susceptibility",
-    used_by=("not yet consumed by the engine; the response sde.schedule states for Adam "
-             "(CENTRED_RESPONSE_SUSCEPTIBILITY): R(r) = E u(r) is differentiable with R'(0) = J"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; Adam's linear susceptibility under Gaussian "
+             "innovations: R(r) = E u(r) is differentiable with R'(0) = J"),
     statement=("For iid N(0, 1) innovations, ANY weight rows a, c and e > 0, R(r) = E u(r), "
                "u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e), is differentiable at every r with "
                "R'(r) = E[u(r) Σ_k ξ_k] (Gaussian shift along 𝟙: the derivative falls on the density), and "
@@ -204,7 +204,7 @@ ADAM_SDE_DENOMINATOR_WINDOW = Claim(
 
 ADAM_SDE_EXECUTED_TIE = Claim(
     name="adam_sde_executed_tie",
-    used_by="not yet consumed by the engine; ties every AdamSde claim to the executed op Ops.adamUpdate",
+    used_by="Elementwise.response_claims, read by sde.schedule; ties the AdamSde claims to the executed op Ops.adamUpdate",
     statement=("At gradients g_j = f + s ξ_j (constant mean f and scale s over the window: a frozen parameter) and "
                "eps = e s (s > 0, constant β1, β2 ∈ [0, 1)), the executed one-coordinate Adam update at every step "
                "t + 1 ≤ K equals Σ_k a_tk (f/s + ξ_{k+1}) / (√(Σ_k c_tk (f/s + ξ_{k+1})²) + e), with a, c the "
@@ -238,7 +238,7 @@ ADAM_SDE_EMA_RHO = Claim(
 
 ADAM_SDE_EMA_LAMBDA = Claim(
     name="adam_sde_ema_lambda",
-    used_by=("not yet consumed by the engine; the β-dependent constants of the shipped rows in linear_response "
+    used_by=("Elementwise.response_claims, read by sde.schedule; the β-dependent constants of the shipped rows in linear_response "
              "(Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t"),
     statement=("For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 "
                "(0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)² and 1/(1 − β2), so "
@@ -273,7 +273,7 @@ ADAM_SDE_VAR_M_LOWER = Claim(
 
 ADAM_SDE_LINEAR_RESPONSE = Claim(
     name="adam_sde_linear_response",
-    used_by="not yet consumed by the engine; the drift remainder E_1 of the response law",
+    used_by="Elementwise.response_claims, read by sde.schedule; the drift remainder of Adam's linear response",
     statement=("For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: "
                "|E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √V and "
                "|u''| ≤ (2 + 4Λ)/e²). Λ_t of the shipped EMA rows is bounded in t exactly when β1² < β2 "

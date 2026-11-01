@@ -45,7 +45,7 @@ def adam_sde_cross_covariance_identity : Prop :=
     ((∀ k, 0 ≤ a₁ k * a₂ k) → 0 ≤ covariance (u a₁ c₁) (u a₂ c₂) volume)
 
 /-- For iid N(0, 1) innovations, ANY weight rows a, c and e > 0, R(r) = E u(r), u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e), is differentiable at every r with R'(r) = E[u(r) Σ_k ξ_k] (Gaussian shift along 𝟙: the derivative falls on the density), and R'(0) = J = Σ_k a_k E[ξ_k² / (√(Σ c ξ²) + e)] (sign flips remove the cross terms).
-    Used by: not yet consumed by the engine; the response sde.schedule states for Adam (CENTRED_RESPONSE_SUSCEPTIBILITY): R(r) = E u(r) is differentiable with R'(0) = J.
+    Used by: Elementwise.response_claims, read by sde.schedule; Adam's linear susceptibility under Gaussian innovations: R(r) = E u(r) is differentiable with R'(0) = J.
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_susceptibility_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -57,7 +57,7 @@ def adam_sde_susceptibility_identity : Prop :=
       HasDerivAt (fun r => ∫ ω, u r ω) (∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)) 0
 
 /-- For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: |E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √V and |u''| ≤ (2 + 4Λ)/e²). Λ_t of the shipped EMA rows is bounded in t exactly when β1² < β2 (`adam_sde_ema_lambda`); the β-free constant needs E V^{-1} < ∞ (Lemma N), not formalized.
-    Used by: not yet consumed by the engine; the drift remainder E_1 of the response law.
+    Used by: Elementwise.response_claims, read by sde.schedule; the drift remainder of Adam's linear response.
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_linear_response_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -135,7 +135,7 @@ def adam_sde_integrated_covariance_identity : Prop :=
     ((∀ t k, c t k = 0 → a t k = 0) → variance S volume ≤ ∑ k, (∑ t, a t k / Real.sqrt (c t k)) ^ 2)
 
 /-- At gradients g_j = f + s ξ_j (constant mean f and scale s over the window: a frozen parameter) and eps = e s (s > 0, constant β1, β2 ∈ [0, 1)), the executed one-coordinate Adam update at every step t + 1 ≤ K equals Σ_k a_tk (f/s + ξ_{k+1}) / (√(Σ_k c_tk (f/s + ξ_{k+1})²) + e), with a, c the shipped bias-corrected EMA rows on the window Fin K (zero for k > t); these are nonnegative with unit sums, and for β2 > 0 c_tk = 0 ⇒ a_tk = 0, so every AdamSde claim applies to the executed op at r = f/s. Constant betas only: the shipped running-product bias correction for changing betas is not tied.
-    Used by: not yet consumed by the engine; ties every AdamSde claim to the executed op Ops.adamUpdate.
+    Used by: Elementwise.response_claims, read by sde.schedule; ties the AdamSde claims to the executed op Ops.adamUpdate.
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_executed_tie_identity : Prop :=
   ∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 < s →
@@ -154,7 +154,8 @@ def adam_sde_ema_rho_identity : Prop :=
     ∑ k ∈ Finset.Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t))
 
 /-- For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 (0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)² and 1/(1 − β2), so Λ_t² ≤ β2/((1 − β2)(β2 − β1²)) for every t when β1² < β2, and Λ_t² ≥ (1 − β1)² (t + 1) when β2 ≤ β1²; likewise Σ_k a_k/√c_k = Q Σ_j (β1/√β2)^j with Q between 1 − β1 and 1/√(1 − β2), so it is ≤ √β2/(√(1 − β2)(√β2 − β1)) when β1 < √β2 and ≥ (1 − β1)(t + 1) when √β2 ≤ β1. Hence Λ_t is bounded in t iff β1² < β2, and Σ_k a_k/√c_k iff β1 < √β2.
-    Used by: not yet consumed by the engine; the β-dependent constants of the shipped rows in linear_response (Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t. -/
+    Used by: Elementwise.response_claims, read by sde.schedule; the β-dependent constants of the shipped rows in linear_response (Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t.
+    Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_lambda_identity : Prop :=
   ∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 →
     let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
