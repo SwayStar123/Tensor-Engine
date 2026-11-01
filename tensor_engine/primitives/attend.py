@@ -246,12 +246,8 @@ def weight_moments(visible: np.ndarray, score_rms, sink: float | None = None,
     return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
 
 
-def _overlap(law: RowLaw) -> np.ndarray:
-    return law.pairs("a", "a", [], "tu")
-
-
 def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    overlap = _overlap(law)
+    overlap = law.pairs("a", "a", [], "tu")
     # without a sink a row's mass is exactly 1: softmax rows sum to 1 and `visible_rows` raises on a keyless row
     mass = np.ones_like(overlap) if law.sink is None else law.pairs("a", "b", [], "tu")
     return np.diag(overlap).copy(), overlap, mass
@@ -292,9 +288,9 @@ def _transport_uses(uses, law: RowLaw, scale):
 
 
 def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
-    """The rows' mean off-diagonal covariance over their mean power, as consumers read it: the mean cosine over distinct
-    rows of nonzero power (a zero row has no direction and no covariance) times (L - 1) / (T - 1) for L such rows of T;
-    ``single`` for one row."""
+    """The rows' mean off-diagonal covariance over their mean power, as consumers read it (exact for equal live powers):
+    the mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
+    (L - 1) / (T - 1) for L such rows of T; ``single`` for one row."""
     live = np.flatnonzero(power > 0)
     if not live.size:
         raise DerivationError("every query row's output is exactly zero: its correlation is undefined")
@@ -305,7 +301,7 @@ def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
 
 
 def attend_overlap(law: RowLaw) -> float:
-    overlap = _overlap(law)
+    overlap = law.pairs("a", "a", [], "tu")
     return _mean_cosine(overlap, np.diag(overlap), 0.0)
 
 

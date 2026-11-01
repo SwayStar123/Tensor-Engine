@@ -273,12 +273,13 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
 
 def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False) -> tuple[Stated, ...]:
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
-    on: a sign-like update's non-cancellation and its declared P_eff, and its coherence over a routed member's M where
-    ``positions`` is one (``routed``), statements about its sum over ``fan_in`` (`claims.core.growing`), forward and
-    backward alike."""
+    on: a sign-like update's non-cancellation and its declared P_eff, and its coherence over a routed member's M
+    (``routed``) where M grows, statements about its sum over ``fan_in`` (`claims.core.growing`), forward and backward
+    alike. The declared P_eff is a declaration, stated even at P_eff = 1."""
     if how != Structure.SIGN or not claims.core.growing(fan_in):
         return ()
-    return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if routed else ())
+    coherent = routed and claims.core.growing(positions)
+    return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
 
 
 def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:

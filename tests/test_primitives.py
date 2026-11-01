@@ -259,13 +259,15 @@ def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan
         {"V", "R"} if grows else set())
 
 
-@pytest.mark.parametrize("grows", [True, False], ids=["growing_member_fan_out", "fixed_member_fan_out"])
-def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows):
+@pytest.mark.parametrize("grows,positions", [(True, True), (False, True), (True, False)],
+                         ids=["growing_member_fan_out", "fixed_member_fan_out", "fixed_M"])
+def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows, positions):
     """x -> B -> routed W -> R: W's backward reads a routed member's M (`BACKWARD_READS_M`), so B, unrouted, rests on
     ROUTED_SIGN_COHERENCE through it where W's member fan-out (the swapped fan-in) grows, and not where it is fixed; W
-    carries its own forward's (growing fan-in)."""
+    carries its own forward's (growing fan-in). The coherence is over M positions, so where M is fixed (a graph with no
+    positions axis) nothing carries it."""
     from tensor_engine import ADAM, Graph, derive_for
-    g = Graph()
+    g = Graph(positions=Mono.of(positions=1) if positions else ONE)
     d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
     h = g.dim("h", **({"width": 1} if grows else {}))
     experts, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
@@ -274,11 +276,14 @@ def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows)
     values = g.linear(g.linear(x, d, "B"), (experts, h), "W")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
     d = derive_for(g, ADAM)
+    carrying = {name for name, found in d.param_stated.items() if ROUTED_SIGN_COHERENCE in found}
     forward = {op.param.name for op in g.ops
                if op.param is not None and ROUTED_SIGN_COHERENCE in primitives.of(op).stated(op, d.assumptions)}
+    if not positions:
+        assert forward == carrying == set()
+        return
     assert forward == {"W"}
-    assert {name for name, found in d.param_stated.items() if ROUTED_SIGN_COHERENCE in found} == (
-        {"B", "W"} if grows else {"W"})
+    assert carrying == ({"B", "W"} if grows else {"W"})
 
 
 def test_a_gated_claim_reads_its_regime_only_at_a_growing_count():

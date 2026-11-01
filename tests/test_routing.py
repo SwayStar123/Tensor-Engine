@@ -351,14 +351,17 @@ def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotica
     assert slope(1) == pytest.approx(slope(0), abs=0.1)
 
 
-def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths():
+@pytest.mark.parametrize("positions", [Mono.of(positions=1), Mono()], ids=["growing_positions", "fixed_positions"])
+def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(positions):
     """The shipped block's router-dependent weights, score activation and gated experts keep the selection on every
-    routed parameter's gradient path: each is routed and its rule states the routed conditions it rests on."""
-    block = moe_block("sqrt_softplus", shared_act="softplus")
+    routed parameter's gradient path: each is routed and its rule states the routed conditions it rests on; the
+    coherence over a member's M positions only where they grow."""
+    block = moe_block("sqrt_softplus", shared_act="softplus", positions=positions)
     rules_by_param = parameterize(derive_for(block, ADAM), ADAM)
     for name in ("W_router", "W_gate", "W_up", "W_down"):
         assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
-        assert {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
+        assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
+        assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
     assert not {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE} & set(rules_by_param["W_shared_up"].assumes)
 
 

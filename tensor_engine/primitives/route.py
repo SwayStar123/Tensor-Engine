@@ -475,12 +475,13 @@ MOE_EXPECTED: tuple = (
 )
 
 
-def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True):
+def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation -> top-k route over SwiGLU
     experts (`grouped`: gate and up broadcast, down batched), plus a shared expert (``shared_act``), into a residual add
     and an unembedding. Axes: width (d_model, expert hidden), experts (N grows, k fixed), granularity (N and k grow,
-    the expert hidden width shrinks: fine-grained experts at a fixed active parameter count)."""
-    g = Graph()
+    the expert hidden width shrinks: fine-grained experts at a fixed active parameter count); ``positions``: the graph's
+    P_eff."""
+    g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     # base sizes 1: the exact exposure constant k/N is for the unit reference point
