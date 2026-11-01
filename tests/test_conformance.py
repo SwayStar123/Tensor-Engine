@@ -21,6 +21,9 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
+from tensor_engine.rules import Assumptions
+from tensor_engine.solve import derive_for
+from tests.cached import cache, copied
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
@@ -378,12 +381,60 @@ def _case_ids():
             for axis in case.axes for opt in case.optimizers]
 
 
-@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
-def test_primitive_case(kind, axis, opt):
+@cache
+def _cases():
+    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`)."""
     from tensor_engine.primitives import conformance_cases
-    case = conformance_cases()[kind]
+    return conformance_cases()
+
+
+@copied
+def _case_derivation(build, opt, arguments, options):
+    """`derive_for` of a case's graph, rebuilt so that one entry serves every axis and every primitive sharing the
+    builder."""
+    return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+
+
+@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
+def test_primitive_case(kind, axis, opt, monkeypatch):
+    def shared(graph, optimizer, *arguments, **options):
+        assert optimizer is _optimizer(opt)
+        return _case_derivation(case.graph, opt, arguments, tuple(sorted(options.items())))
+
+    case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    monkeypatch.setattr(validate, "derive_for", shared)
     assert case.run(axis, _optimizer(opt)) == []
+
+
+def _structure(graph):
+    return repr([(op.kind, op.output.name, op.attrs, [t.name for t in op.inputs]) for op in graph.ops]
+                + [graph.params, graph.dims, graph.stated])
+
+
+def test_every_case_graph_is_rebuilt_identically():
+    for kind, case in _cases().items():
+        assert _structure(case.graph()) == _structure(case.graph()), kind
+
+
+@pytest.mark.parametrize("arguments, options", [
+    ((), ()),
+    ((replace(Assumptions(), gradient_scale="init"),), ()),
+    ((), (("init_independent_of", ()),)),
+])
+def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(arguments, options):
+    def observed(d):
+        return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.assumptions))
+
+    build = _cases()["pool"].graph
+
+    def fresh(opt):
+        return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+
+    first = _case_derivation(build, "adam", arguments, options)
+    assert first is not _case_derivation(build, "adam", arguments, options)
+    assert observed(first) == observed(fresh("adam"))
+    assert observed(_case_derivation(build, "muon", arguments, options)) == observed(fresh("muon")) != observed(first)
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward
