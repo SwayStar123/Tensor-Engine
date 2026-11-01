@@ -47,6 +47,7 @@ every line as predicted).
 | #71 | 37 | route √k: experts' own changes add as √k (frozen-router test −0.50 ± 0.015); routed output stays 0 along granularity (#49's −0.47 is finite-size); DeepSeek / Kimi exponents unchanged | lead self-check; builds on #49 |
 | #72 | 49 | speed bundle (#46 + #60 on train 4): byte-identical output, frontier 2.6× faster, full suite 1:20 at -n 4 with Lean (peak 11.9 GB) | self-check done (head a45fa02f); waits for #73, then the lead merges master, re-audits memo keys (3 known seams from its trial merge) and reruns memo / Lean differential / golden checks |
 | #73 | 50 | train 5a (#37 #44 #50 #55 #48 #56): Lean clean; suite 24 failed = 4 seam (fixed) + 19 env pins + golden | lead self-check (SHAMPOO2 init-step assumption asked); then Windows golden (78 rms last-digit lines) and merge; lands before #72 |
+| #74 | 29 | rule language 2: 4-channel Lean model, 36/40 kinds from one source (mix being ported), 0 differences on 360k cases, derivation golden identical | lead self-check; lands after #73 and train 5b (port #55's `Rules/` arm and #57's new kinds), own full suite |
 
 Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
