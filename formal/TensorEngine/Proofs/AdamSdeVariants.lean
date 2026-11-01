@@ -3,7 +3,6 @@
    Adam's at (β3, β2), whose remainder is β-free from the β2 row's negative moment (Λ by Minkowski at steps 1, 2). -/
 import TensorEngine.Generated.AdamSdeVariants
 import TensorEngine.Proofs.AdamSde
-import TensorEngine.Proofs.AdamSde.Early
 
 open MeasureTheory ProbabilityTheory
 

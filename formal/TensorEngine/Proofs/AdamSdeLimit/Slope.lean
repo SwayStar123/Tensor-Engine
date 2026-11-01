@@ -231,7 +231,9 @@ lemma abs_kslope_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, 
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_congr rfl fun l _ => by ring
   rw [hsum]
-  refine add_le_add_left (mul_le_mul_of_nonneg_left ?_ hck) _
+  have := mul_le_mul_of_nonneg_left (show y' k ^ 2 + (∑ l, a l * y l + a k * θ) ^ 2 +
+    (∑ l, a l * y l + a k * θ) ^ 6 + y' k ^ 6 + 3 / q ^ 6 ≤
+      y' k ^ 2 + y' k ^ 6 + (∑ l, a l * y' l ^ 2 + ∑ l, a l * y' l ^ 6) + 3 / q ^ 6 by linarith) hck
   linarith
 
 /-- Polynomial growth of slopeB along y + t e_k when Σ_{l ≠ k} c_l y_l² = A > 0. -/
@@ -251,11 +253,12 @@ lemma slopeB_growth {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, 
   set y' : Fin n → ℝ := fun l => y l + t * ek k l
   have hy' : ∀ l, |y' l| ≤ X := fun l => by
     have h1 : |y' l| ≤ |y l| + |t| := by
-      refine (abs_add_le _ _).trans (add_le_add_left ?_ _)
-      by_cases hl : l = k
-      · subst hl
-        simp [ek]
-      · simp [ek, hl]
+      have he : |t * ek k l| ≤ |t| := by
+        by_cases hl : l = k
+        · subst hl
+          simp [ek]
+        · simp [ek, hl]
+      linarith [abs_add_le (y l) (t * ek k l)]
     have h2 : |y l| ≤ R := Finset.single_le_sum (f := fun l => |y l|) (fun l _ => abs_nonneg _) (Finset.mem_univ l)
     nlinarith [abs_nonneg t]
   have hp2 : ∀ l, y' l ^ 2 ≤ X ^ 6 := fun l => by

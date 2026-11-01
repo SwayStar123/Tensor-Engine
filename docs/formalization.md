@@ -317,10 +317,14 @@ covariance, cross covariance, Var M_K ≥ K); the denominator moments / window a
   `_fourth_moment`) and the union bound over a window (`_denominator_window`, sufficient only); Var S_K two-sided bounds and
   the e-dependent identification with Var M_K (`_integrated_covariance`); Var M_K ≥ K (`_var_m_lower`); ρ_t² of the EMA
   rows (`_ema_rho`); Λ_t bounded iff β1² < β2 (`_ema_lambda`); the tie of the frozen-parameter model to `Ops.adamUpdate`
-  for constant betas (`_executed_tie`); E[1/V] ≤ 1/((m − 2)c_*) from m ≥ 3 weights ≥ c_*, any shift (`_neg_moment`); the
+  for constant betas (`_executed_tie`); E[1/V^p] ≤ (p/((m − 2p)c_*))^p/(p − 1)! from m > 2p weights ≥ c_*, any shift
+  (`_neg_moment`), uniform for the shipped rows at t ≥ 2p + 1 (`_ema_neg_moment`); the
   Λ-free |R(r) − Jr| ≤ max((1 + 2√(2K))/e², 3/e)r² given E[1/V(s)] ≤ K on |s| ≤ 1 (`_linear_response_uniform`); for the
   shipped rows at t ≥ 3, K = 3e^{1/β_min}/β_min², uniform in t, K and β1 (`_ema_linear_response`); the engine reads these,
   so its derivation gate is β2 > 0. AdEMAMix's remainder is β-free the same way (`adam_sde_mixture_linear_response`, all steps).
+  e-free (not yet read): J ≤ √(3K₁), |R(r) − Jr| ≤ (K₁ + 2√(2K₃))r² on |r| ≤ 1 (`_linear_response_efree`; shipped rows,
+  t ≥ 7: `_ema_linear_response_efree`) and √Var S(0) ≤ (3K₂)^{1/4}√(Σ W²) + early term
+  (`_integrated_covariance_efree`; shipped rows: ≤ (3K₂)^{1/4}√(6K) + 8/β_min^{3/2}, `_ema_integrated_covariance_efree`).
 - [x] AdamSdeLimit (`claims/adam_sde_limit.py`), part E on the executed step (K `Ops.adamUpdate` steps, r = φ/√K, eps = e s):
   K ≤ Var M_K ≤ 6K for every β1 (`adam_sde_limit_column_sums`); for any β1(K) ∈ [0, 1), β2(K) ≥ β_min > 0 (fixed, hybrid
   and slow clocks alike), φ√K/(√3+e) − Lφ² ≤ E S_K ≤ φ√K/e + Lφ² and √K(1/(√3+e) − (1+e)φ/e²) ≤ √Var S_K ≤
@@ -330,8 +334,8 @@ covariance, cross covariance, Var M_K ≥ K); the denominator moments / window a
 - [x] PostFilter Muon, M1 on `Ops.orthogonalise` (`post_filter_muon_odd`, `_scale`, `_zero_mean`): oddness, scale
   covariance with ε co-scaled, zero mean under a negation-invariant law.
 - Open (paper proofs only; the missing lemmas):
-  - Lemma N for p = 2 and its sharper p = 1 constant (p = 1 is in Lean in block form, `adam_sde_neg_moment`); the e-free
-    O(ρ) / O(ρ²) forms and C^∞ of R;
+  - Lemma N's sharper constants (Lean has the block form for every p, `adam_sde_neg_moment`); the e-free O(ρ) / O(ρ²)
+    forms and C^∞ of R;
   - Bernstein tails for weighted χ² (sub-exponential tails, C5) and the block converse (C6), for the sharp
     (1−β2)·log N regime;
   - D3: the Var M_K asymptotics (K + (π²/6 + o(1))/(1−β1); v(κ) for the slow class);

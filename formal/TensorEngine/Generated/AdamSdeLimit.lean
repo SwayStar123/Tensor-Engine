@@ -16,7 +16,7 @@ def adam_sde_limit_column_sums_identity : Prop :=
     (∀ k, ∑ t, a t k ≤ 1 + ∑ t : Fin K, if k ≤ t then 1 / ((t : ℝ) + 1) else 0) ∧
       (K : ℝ) ≤ ∑ k, (∑ t, a t k) ^ 2 ∧ ∑ k, (∑ t, a t k) ^ 2 ≤ 6 * K
 
-/-- For K executed Adam steps with betas β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1) for every K, bmin > 0, any dependence on K (so the fixed, hybrid and slow clocks are instances), gradients f + s ξ_j with iid N(0, 1) ξ, f/s = φ/√K, φ ≥ 0 and eps = e s (e > 0): every step t has |E u_t(r) − J_t r| ≤ L r² with L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/bmin))/e²), K_V = 3 e^{1/bmin}/bmin², uniform in t, K and the betas (adam_sde_ema_linear_response for steps t ≥ 3, adam_sde_linear_response with Λ² ≤ 2/β2 for steps 1, 2), and S_K = Σ_t u_t satisfies φ√K/(√3 + e) − Lφ² ≤ E S_K ≤ φ√K/e + Lφ² and √K (1/(√3 + e) − (1 + e)φ/e²) ≤ √Var S_K ≤ √K (√6/e + (1 + e)φ/e²) for every K (the Var bounds need no remainder: Σ W² ∈ [K, 6K] and the pathwise |u(r) − u(0)| ≤ |r|(1/e + |m|/e²)). The constants are e-dependent (vacuous as e → 0, like the 1/e bounds of adam_sde) and the variance lower bound is positive only for φ < e²/((√3 + e)(1 + e)). Exponent reading: for η_K = η0 K^(−γ), η0 > 0, the drift η_K E S_K is eventually in some [m, M] ⊂ (0, ∞) iff γ = 1/2 (when φ > 0), and so is the diffusion η_K² Var S_K (when φ < e²/((√3 + e)(1 + e))): lr ∝ h^½, h = B/D = 1/K.
+/-- For K executed Adam steps with betas β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1) for every K, bmin > 0, any dependence on K (so the fixed, hybrid and slow clocks are instances), gradients f + s ξ_j with iid N(0, 1) ξ, f/s = φ/√K for a fixed φ ≥ 0 of any size and eps = e s (e > 0, any size), the horizon increment S_K = Σ_t u_t satisfies, eventually in K: φ√K/(2(√3 + e)) ≤ E S_K ≤ (√(3K₁) + 1) φ√K (when φ > 0) and K/(4(√3 + e)²) ≤ Var S_K ≤ (24√(3K₂) + 4φ²(2K₁ + 10 + 4K₃/3) + 1) K, with K_p the negative moments of adam_sde_ema_neg_moment (K₁ = 3e^{1/bmin}/bmin², K₂ = (10e^{1/bmin}/bmin⁴)², K₃ = (21e^{1/bmin}/bmin⁶)³/2): no constant grows as e → 0 (the shipped e = ε/s ≲ 1e-3), and none depends on φ except the variance ceiling. Diffusion lower bound (D4): Var S ≥ Cov(S, M)²/Var M for M = Σ_k W_k ξ_k, Var M = Σ W² ∈ [K, 6K]; Cov(S(0), M) ≥ Σ W²/(√3 + e) (sign flips, Jensen); each step t + 1 ≥ 7 moves E[ξ_k u_t] by at most |r| (a_tk K₁ + c_tk (156 + 3K₃)) (one-coordinate Gaussian integration by parts on the line derivative, whose ξ_k-slope is ≤ a_k/V + c_k (polynomial + 3/V³) for every e), so Cov moves by O(|r| K) = O(φ√K), and steps 1–6 (Σ a²/c ≤ 6/bmin⁵, |u_t| ≤ √Λ_t) by O(√K). Upper: Var S(0) from adam_sde_ema_integrated_covariance_efree, E(u_t(r) − u_t(0))² ≤ r² (2K₁ + 10 + 4K₃/3). Drift: adam_sde_ema_linear_response_efree for steps t + 1 ≥ 7, J_t ≥ 1/(√3 + e). Exponent reading: for η_K = η0 K^(−γ), η0 > 0, the drift η_K E S_K (φ > 0) and the diffusion η_K² Var S_K (every φ ≥ 0) are eventually in some [m, M] ⊂ (0, ∞) iff γ = 1/2: lr ∝ h^½, h = B/D = 1/K.
     Used by: Elementwise.response_claims, read by sde.schedule (its lr = horizon − response comes from sde_horizon_response for every transform); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for fixed, hybrid and slow memory under TrainingScale.weak_force().
     Read by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_classes_identity : Prop :=
@@ -25,23 +25,15 @@ def adam_sde_limit_classes_identity : Prop :=
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 < e → 0 ≤ φ → 0 < bmin →
     (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →
-    let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
-      if k ≤ t then Ops.emaWeight (b1 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
-    let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
-      if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let S : ℕ → Ω → ℝ := fun K ω => ∑ t : Fin K,
       Ops.adamUpdate (b1 K) (b2 K) (e * s K) (fun j => φ * s K / Real.sqrt K + s K * ξ j ω) ((t : ℕ) + 1)
-    let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
-    let L := max (max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e)) ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2)
-    (∀ (K : ℕ) (t : Fin K) (r : ℝ), |(∫ ω, (∑ k, a K t k * (r + ξ ((k : ℕ) + 1) ω)) /
-            (Real.sqrt (∑ k, c K t k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) -
-          (∑ k, a K t k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c K t l * ξ ((l : ℕ) + 1) ω ^ 2) + e)) * r|
-          ≤ L * r ^ 2) ∧
-    ∀ K : ℕ,
-      φ * Real.sqrt K / (Real.sqrt 3 + e) - L * φ ^ 2 ≤ ∫ ω, S K ω ∧
-        ∫ ω, S K ω ≤ φ * Real.sqrt K / e + L * φ ^ 2 ∧
-        Real.sqrt K * (1 / (Real.sqrt 3 + e) - (1 + e) / e ^ 2 * φ) ≤ Real.sqrt (variance (S K) volume) ∧
-        Real.sqrt (variance (S K) volume) ≤ Real.sqrt K * (Real.sqrt 6 / e + (1 + e) / e ^ 2 * φ)
+    let K₁ := 3 * Real.exp (1 / bmin) / bmin ^ 2
+    let K₂ := (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2
+    let K₃ := (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2
+    (0 < φ → ∀ᶠ K : ℕ in Filter.atTop, φ * Real.sqrt K / (2 * (Real.sqrt 3 + e)) ≤ ∫ ω, S K ω ∧
+      ∫ ω, S K ω ≤ (Real.sqrt (3 * K₁) + 1) * φ * Real.sqrt K) ∧
+    ∀ᶠ K : ℕ in Filter.atTop, K / (4 * (Real.sqrt 3 + e) ^ 2) ≤ variance (S K) volume ∧
+      variance (S K) volume ≤ (24 * Real.sqrt (3 * K₂) + 4 * φ ^ 2 * (2 * K₁ + 10 + 4 / 3 * K₃) + 1) * K
 
 /-- Exponent reading of `adam_sde_limit_classes_identity` (coefficients generated from the engine). -/
 def adam_sde_limit_classes_scaling : Prop :=
@@ -50,20 +42,14 @@ def adam_sde_limit_classes_scaling : Prop :=
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 < e → 0 ≤ φ → 0 < bmin →
     (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →
-    let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
-      if k ≤ t then Ops.emaWeight (b1 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
-    let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
-      if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let S : ℕ → Ω → ℝ := fun K ω => ∑ t : Fin K,
       Ops.adamUpdate (b1 K) (b2 K) (e * s K) (fun j => φ * s K / Real.sqrt K + s K * ξ j ω) ((t : ℕ) + 1)
-    let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
-    let L := max (max ((1 + 2 * Real.sqrt (2 * KV)) / e ^ 2) (3 / e)) ((1 + 2 * Real.sqrt (2 / bmin)) / e ^ 2)
     ∀ η0 γ : ℝ, 0 < η0 →
     let η : ℕ → ℝ := fun K => η0 * (K : ℝ) ^ (-γ)
     (0 < φ → ((∃ m M : ℝ, 0 < m ∧ ∀ᶠ K : ℕ in Filter.atTop, m ≤ η K * ∫ ω, S K ω ∧ η K * ∫ ω, S K ω ≤ M) ↔
         γ = ((1 : ℝ) / 2))) ∧
-      (φ < e ^ 2 / ((Real.sqrt 3 + e) * (1 + e)) → ((∃ m M : ℝ, 0 < m ∧ ∀ᶠ K : ℕ in Filter.atTop,
-          m ≤ η K ^ 2 * variance (S K) volume ∧ η K ^ 2 * variance (S K) volume ≤ M) ↔ γ = ((1 : ℝ) / 2)))
+      ((∃ m M : ℝ, 0 < m ∧ ∀ᶠ K : ℕ in Filter.atTop,
+          m ≤ η K ^ 2 * variance (S K) volume ∧ η K ^ 2 * variance (S K) volume ≤ M) ↔ γ = ((1 : ℝ) / 2))
 
 /-- A decoupled per-step decay ℓ/K over the horizon of K steps retains e^(−2ℓ) ≤ (1 − ℓ/K)^K ≤ e^(−ℓ) when 2ℓ ≤ K. Exponent reading: for λ_K = c K^(−γ), c > 0, the retention (1 − λ_K)^K is eventually in some [m, M] ⊂ (0, 1) iff γ = 1, i.e. per-step decay ∝ h = B/D (the lr-coupled λ ∝ h/η = (B/D)^½ follows with adam_sde_limit_classes).
     Used by: Elementwise.response_claims, read by sde.schedule; tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's decoupled weight decay for fixed, hybrid and slow memory under TrainingScale.weak_force().

@@ -1,7 +1,6 @@
 /- Proofs for `tensor_engine/claims/adam_sde_limit.py`: the batch / duration exponents of the executed Adam step from
    the AdamSde claims (helpers in `AdamSdeLimit/`). -/
 import TensorEngine.Generated.AdamSdeLimit
-import TensorEngine.Proofs.AdamSde.Early
 import TensorEngine.Proofs.AdamSdeLimit.Executed
 import TensorEngine.Proofs.AdamSdeLimit.Rates
 

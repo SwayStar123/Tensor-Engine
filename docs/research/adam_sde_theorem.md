@@ -21,7 +21,9 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
   remainder: `_neg_moment` (E[1/V] ≤ 1/((m − 2)c_*) when m ≥ 3 weights are ≥ c_*, any shift), `_linear_response_uniform`
   (L = max((1 + 2√(2K))/e², 3/e) given E[1/V(s)] ≤ K for |s| ≤ 1), `_ema_linear_response` (shipped rows, t ≥ 3:
   K = 3e^{1/β2}/β2², uniform in t and β1, → 3e as β2 → 1).
-  *Paper-only:* C^∞, the unused e-free O(ρ) / O(ρ²) forms, and Lemma N's sharper constants and p = 2.
+  e-free (Lean, unread): `_neg_moment` for every p, `_ema_neg_moment` (K_p = (p(2p+1)e^{1/β_min}/β_min^{2p})^p/(p−1)!
+  at t ≥ 2p + 1), `_linear_response_efree` / `_ema_linear_response_efree` (J ≤ √(3K₁), L = K₁ + 2√(2K₃) on |r| ≤ 1).
+  *Paper-only:* C^∞, the unused e-free O(ρ) / O(ρ²) forms, and Lemma N's sharper constants.
 - **C (denominator concentration).** With Ṽ_t = v̂_t/(s²(1+r²)): E(Ṽ_t − 1)² = 2ρ_t²(1+2r²)/(1+r²)²,
   E(Ṽ_t − 1)⁴ ≤ 48Σc⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴, sub-exponential tails, and for the EMA
   ρ_t² = ((1−β2)/(1+β2))((1+β2^t)/(1−β2^t)). **β regime (C6, sharp up to constants):** concentration uniform on a window
@@ -170,8 +172,9 @@ off S are decreasing in λ, so ≤ 2^{−Λ(1−Σ_S c)} ≤ 2^{−Λ+(2p+1)/2};
 For p = 1: ∫_Λ^∞ (2λc_(3))^{−3/2}dλ = (c_(1)/c_(3))^{3/2}·2Λ, so the tail is ≤ 2^{3/2}(c_(1)/c_(3))^{3/2}·2Λ2^{−Λ}
 ≤ 2^{3/2}·(2/(e_E ln2))·(c_(1)/c_(3))^{3/2} (max of 2Λ2^{−Λ} at Λ = 1/ln2; e_E Euler's number). For p = 2 the same
 steps give 2^{7/2}Λ²2^{−Λ}(c_(1)/c_(5))^{5/2} ≤ 2^{7/2}(2/(e_E ln2))²(c_(1)/c_(5))^{5/2}. EMA: c_(j)/c_(1) = β2^{j−1}. □
-*Block variant (Lean, `adam_sde_neg_moment`).* Keeping only m ≥ 3 weights ≥ c_* and E e^{−λc(τ+ξ)²} ≤ (1 + 2λc)^{−1/2}:
-E V(τ)^{−1} ≤ ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ = 1/((m − 2)c_*), every τ.
+*Block variant (Lean, `adam_sde_neg_moment`).* Keeping only m > 2p weights ≥ c_* and E e^{−λc(τ+ξ)²} ≤ (1 + 2λc)^{−1/2}:
+E V(τ)^{−p} ≤ ∫_0^∞ λ^{p−1}(1 + 2λc_*)^{−m/2} dλ/(p − 1)! ≤ (p/((m − 2p)c_*))^p/(p − 1)!, every τ (Bernoulli
+2λc_*(α − 1) ≤ (1 + 2λc_*)^α at α = m/(2p)); p = 1 gives 1/((m − 2)c_*).
 
 ## 4. Part C (denominator concentration)
 

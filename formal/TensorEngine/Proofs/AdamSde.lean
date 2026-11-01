@@ -2,12 +2,13 @@
    innovations, for general weight rows (helpers in `AdamSde/`), and its identification with the executed
    `Ops.adamUpdate`. -/
 import TensorEngine.Generated.AdamSde
-import TensorEngine.Proofs.AdamSde.Bounds
+import TensorEngine.Proofs.AdamSde.Early
+import TensorEngine.Proofs.AdamSde.Efree
 import TensorEngine.Proofs.AdamSde.Fourth
 import TensorEngine.Proofs.AdamSde.Lambda
 import TensorEngine.Proofs.AdamSde.NegMoment
-import TensorEngine.Proofs.AdamSde.ResponseUniform
 import TensorEngine.Proofs.AdamSde.Shift
+import TensorEngine.Proofs.AdamSdeLimit.Columns
 
 open MeasureTheory ProbabilityTheory
 
@@ -285,45 +286,9 @@ theorem adam_sde_var_m_lower_identity_holds : adam_sde_var_m_lower_identity := b
 
 theorem adam_sde_integrated_covariance_identity_holds : adam_sde_integrated_covariance_identity := by
   intro Ω _ _ n K ξ a c e hind hlaw he ha hc0 hc ψ S M W
-  have hX := hasLaw_vec hind hlaw
-  -- Var of a centred form Σ_k ξ_k β_k(ξ²) is Σ_k E[x_k² β_k²]
-  have hvar : ∀ (β : Fin n → (Fin n → ℝ) → ℝ), (∀ k, Measurable (β k)) → ∀ Mb : ℝ, (∀ k y, |β k y| ≤ Mb) →
-      variance (fun ω => ∑ k, ξ k ω * β k (sqv fun j => ξ j ω)) volume =
-        ∑ k, ∫ x, x k ^ 2 * (β k (sqv x) * β k (sqv x)) ∂γ n := by
-    intro β hβ Mb hMb
-    have hF : Measurable fun x : Fin n → ℝ => ∑ k, x k * β k (sqv x) :=
-      Finset.measurable_sum _ fun k _ => (measurable_pi_apply k).mul ((hβ k).comp measurable_sqv)
-    have h0 : ∫ ω, ∑ k, ξ k ω * β k (sqv fun j => ξ j ω) = 0 := by
-      rw [integral_vec hind hlaw hF]
-      exact integral_odd_sum gauss_symm (by simpa using integrable_pow_gauss 1) β hβ hMb
-    rw [variance_of_integral_eq_zero (X := fun ω => ∑ k, ξ k ω * β k (sqv fun j => ξ j ω))
-      (hF.comp_aemeasurable hX.aemeasurable) h0,
-      integral_vec hind hlaw (F := fun x => (∑ k, x k * β k (sqv x)) ^ 2) (hF.pow_const 2)]
-    simp_rw [sq (∑ k, _ * _)]
-    exact integral_odd_mul gauss_symm (integrable_pow_gauss 2) β β hβ hβ hMb hMb
-  have hS : S = fun ω => ∑ k, ξ k ω * coefB a c e k (sqv fun j => ξ j ω) := by
-    funext ω
-    simp only [S, ψ, coefB, psi, sqv, Finset.mul_sum, Finset.sum_mul]
-    rw [Finset.sum_comm]
-    exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun t _ => by ring
-  have hM : M = fun ω => ∑ k, ξ k ω * (fun _ : Fin n → ℝ => colW a k) (sqv fun j => ξ j ω) := by
-    funext ω
-    simp only [M, colW, Finset.mul_sum]
-    rw [Finset.sum_comm]
-    exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun t _ => by ring
-  have hbW : ∀ k (y : Fin n → ℝ), |(fun _ : Fin n → ℝ => colW a k) y| ≤ ∑ j, colW a j := fun k y => by
-    rw [abs_of_nonneg (colW_nonneg ha k)]
-    exact Finset.single_le_sum (fun j _ => colW_nonneg ha j) (Finset.mem_univ k)
-  have hVS : variance S volume =
-      ∑ k, ∫ x, x k ^ 2 * (coefB a c e k (sqv x) * coefB a c e k (sqv x)) ∂γ n := by
-    rw [hS]
-    exact hvar _ (fun k => measurable_coefB k) _ (fun k y => abs_coefB_le ha he k y)
-  have hVM : variance M volume = ∑ k, W k ^ 2 := by
-    rw [hM, hvar (fun k _ => colW a k) (fun k => measurable_const) _ hbW]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    rw [integral_mul_const, integral_coord_sq]
-    simp only [W, colW]
-    ring
+  obtain ⟨hVS', hVM'⟩ := variance_steps (c := c) hind hlaw ha he
+  have hVS : variance S volume = _ := hVS'
+  have hVM : variance M volume = ∑ k, W k ^ 2 := hVM'
   have hcb := fun k => coord_bounds ha hc0 hc he k
   have hW0 : ∀ k, 0 ≤ W k := fun k => colW_nonneg ha k
   refine ⟨hVM, ?_, ?_, ?_, ?_, fun hac => ?_⟩
@@ -360,10 +325,11 @@ theorem adam_sde_linear_response_uniform_identity_holds : adam_sde_linear_respon
   have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e
     (by simpa using integrable_pow_gauss 1) gauss_symm hind hlaw he).2.2
   have hJ : J = ∫ x, stepD a c e (fun k => x k + 0) ∂γ n := susceptibility_eq_stepD hind hlaw he hc0 hac ha hc
-  have hVc : NegMomentLine c K := fun s hs => by
+  have hVc : NegMomentLine c 1 K := fun s hs => by
     have hF : Measurable fun x : Fin n → ℝ => 1 / ∑ k, c k * (s + x k) ^ 2 := by fun_prop
     obtain ⟨hi, hle⟩ := hV s hs
-    exact ⟨integrable_of_vec hind hlaw hF hi, (integral_vec hind hlaw hF).symm.trans_le hle⟩
+    simpa only [pow_one] using
+      (⟨integrable_of_vec hind hlaw hF hi, (integral_vec hind hlaw hF).symm.trans_le hle⟩ : _ ∧ _)
   have hJe : |J| ≤ 1 / e := by
     rw [abs_of_nonneg (Finset.sum_nonneg fun k _ => mul_nonneg (ha0 k) (integral_nonneg fun ω => by positivity))]
     exact (adam_sde_susceptibility_bounds_identity_holds n ξ a c e hind hlaw he ha0 hc0 ha hc).2.1
@@ -421,5 +387,248 @@ theorem adam_sde_ema_neg_moment_identity_holds : adam_sde_ema_neg_moment_identit
     show _ ≤ ((p : ℝ) * (2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / (p - 1).factorial
     gcongr
   exact ⟨integrable_vec hindζ hlawζ hi, ((integral_vec hindζ hlawζ hF).trans_le hle).trans hK⟩
+
+/-- J = Σ_k a_k E[ξ_k² ψ] ≤ √(3K₁) when E[1/V] ≤ K₁ at r = 0 (`sq_mul_psi_pow_le` at j = 1). -/
+lemma suscept_le_efree {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n : ℕ}
+    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) (gaussianReal 0 1)) {a c : Fin n → ℝ}
+    {e : ℝ} (he : 0 < e) (ha0 : ∀ k, 0 ≤ a k) (hc0 : ∀ k, 0 ≤ c k) (hac : ∀ k, c k = 0 → a k = 0)
+    (ha : ∑ k, a k = 1) {K₁ : ℝ} (hK₁ : 0 < K₁) (hi : Integrable (fun ω => 1 / ∑ k, c k * ξ k ω ^ 2))
+    (hle : ∫ ω, 1 / ∑ k, c k * ξ k ω ^ 2 ≤ K₁) :
+    ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e) ≤ Real.sqrt (3 * K₁) := by
+  have hF : Measurable fun x : Fin n → ℝ => 1 / (∑ l, c l * x l ^ 2) ^ 1 := by fun_prop
+  have hVi : Integrable (fun x : Fin n → ℝ => 1 / (∑ l, c l * x l ^ 2) ^ 1) (γ n) :=
+    integrable_of_vec hind hlaw hF (by simpa only [pow_one] using hi)
+  have hVK : ∫ x, 1 / (∑ l, c l * x l ^ 2) ^ 1 ∂γ n ≤ K₁ :=
+    (integral_vec hind hlaw hF).symm.trans_le (by simpa only [pow_one] using hle)
+  calc ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
+      ≤ ∑ k, a k * Real.sqrt (3 * K₁) := Finset.sum_le_sum fun k _ => by
+        by_cases hk : c k = 0
+        · simp [hac k hk]
+        refine mul_le_mul_of_nonneg_left ?_ (ha0 k)
+        have hI : ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e) =
+            ∫ x, x k ^ 2 * psi c e (sqv x) ^ 1 ∂γ n := by
+          refine Eq.trans ?_ (integral_vec hind hlaw (F := fun x => x k ^ 2 * psi c e (sqv x) ^ 1) (by
+            unfold psi sqv
+            fun_prop))
+          congr 1
+          funext ω
+          simp only [psi, sqv, pow_one, mul_one_div]
+        rw [hI]
+        exact sq_mul_psi_pow_le hc0 he (lt_of_le_of_ne (hc0 k) (Ne.symm hk)) 1 hK₁ hVi hVK
+    _ = Real.sqrt (3 * K₁) := by rw [← Finset.sum_mul, ha, one_mul]
+
+theorem adam_sde_linear_response_efree_identity_holds : adam_sde_linear_response_efree_identity := by
+  intro Ω _ _ n ξ a c e K₁ K₃ hind hlaw he ha0 hc0 hac ha hc hK₁ hK₃ hV₁ hV₃ u J
+  have line : ∀ (p : ℕ) (Kp : ℝ), (∀ s, |s| ≤ 1 → Integrable (fun ω => 1 / (∑ k, c k * (s + ξ k ω) ^ 2) ^ p) ∧
+      ∫ ω, 1 / (∑ k, c k * (s + ξ k ω) ^ 2) ^ p ≤ Kp) → NegMomentLine c p Kp := fun p Kp h s hs => by
+    have hF : Measurable fun x : Fin n → ℝ => 1 / (∑ k, c k * (s + x k) ^ 2) ^ p := by fun_prop
+    obtain ⟨hi, hle⟩ := h s hs
+    exact ⟨integrable_of_vec hind hlaw hF hi, (integral_vec hind hlaw hF).symm.trans_le hle⟩
+  have h₁ : NegMomentLine c 1 K₁ := line 1 K₁ fun s hs => by simpa only [pow_one] using hV₁ s hs
+  have h₃ : NegMomentLine c 3 K₃ := line 3 K₃ hV₃
+  refine ⟨?_, fun r hr => ?_⟩
+  · obtain ⟨hi, hle⟩ := hV₁ 0 (by simp)
+    simp only [zero_add] at hi hle
+    exact suscept_le_efree hind hlaw he ha0 hc0 hac ha hK₁ hi hle
+  · have hR : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => x k + r) ∂γ n := integral_step_vec hind hlaw a c e
+    have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e
+      (by simpa using integrable_pow_gauss 1) gauss_symm hind hlaw he).2.2
+    have hJ : J = ∫ x, stepD a c e (fun k => x k + 0) ∂γ n := susceptibility_eq_stepD hind hlaw he hc0 hac ha hc
+    have h := response_efree he hc0 hac ha0 ha hc hK₁.le hK₃ h₁ h₃ hr
+    rwa [← hR 0, hu0, ← hJ, ← hR r, sub_zero, mul_comm r] at h
+
+theorem adam_sde_ema_linear_response_efree_identity_holds : adam_sde_ema_linear_response_efree_identity := by
+  intro Ω _ _ ξ b1 b2 bmin e hind hlaw he hm0 hb a c K₁ K₃ J
+  have hb2 : ∀ K, bmin ≤ b2 K ∧ b2 K < 1 := fun K => ⟨(hb K).2.2.1, (hb K).2.2.2⟩
+  have hK₁ : 0 < K₁ := by positivity
+  have hK₃ : 0 < K₃ := by positivity
+  -- the shipped β2 window's negative moments at p = 1, 3
+  have hneg₁ : ∀ (K : ℕ) (t : Fin K), 2 ≤ (t : ℕ) → ∀ s : ℝ,
+      Integrable (fun ω => 1 / ∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ∧
+        ∫ ω, 1 / ∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2 ≤ K₁ := fun K t ht s => by
+    obtain ⟨hi, hle⟩ := adam_sde_ema_neg_moment_identity_holds ξ b2 bmin 1 hind hlaw hm0 hb2 le_rfl K t ht s
+    simp only [pow_one] at hi hle
+    exact ⟨hi, hle.trans_eq (by show _ = 3 * Real.exp (1 / bmin) / bmin ^ 2; norm_num)⟩
+  have hneg₃ : ∀ (K : ℕ) (t : Fin K), 6 ≤ (t : ℕ) → ∀ s : ℝ,
+      Integrable (fun ω => 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ 3) ∧
+        ∫ ω, 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ 3 ≤ K₃ := fun K t ht s => by
+    obtain ⟨hi, hle⟩ := adam_sde_ema_neg_moment_identity_holds ξ b2 bmin 3 hind hlaw hm0 hb2 (by norm_num) K t ht s
+    exact ⟨hi, hle.trans_eq (by show _ = (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2; norm_num)⟩
+  have hrows : ∀ K (t : Fin K), (∀ k, 0 ≤ a K t k) ∧ (∀ k, 0 ≤ c K t k) ∧ (∀ k, c K t k = 0 → a K t k = 0) ∧
+      ∑ k, a K t k = 1 ∧ ∑ k, c K t k = 1 := fun K t => by
+    obtain ⟨hb10, hb11, hmb, hb21⟩ := hb K
+    have hb20 : 0 < b2 K := hm0.trans_le hmb
+    exact ⟨emaRow_nonneg hb10 hb11 t, emaRow_nonneg hb20.le hb21 t, emaRow_eq_zero hb20 hb21 t,
+      sum_emaRow hb10 hb11 t, sum_emaRow hb20.le hb21 t⟩
+  refine ⟨fun K t ht => ?_, fun K t ht r hr => ?_⟩
+  · obtain ⟨hindζ, hlawζ⟩ := iid_window hind hlaw K
+    obtain ⟨ha0, hc0, hac, ha, -⟩ := hrows K t
+    obtain ⟨hi, hle⟩ := hneg₁ K t ht 0
+    simp only [zero_add] at hi hle
+    exact suscept_le_efree hindζ hlawζ he ha0 hc0 hac ha hK₁ hi hle
+  · obtain ⟨hindζ, hlawζ⟩ := iid_window hind hlaw K
+    obtain ⟨ha0, hc0, hac, ha, hc⟩ := hrows K t
+    exact (adam_sde_linear_response_efree_identity_holds K (fun k ω => ξ ((k : ℕ) + 1) ω) (a K t) (c K t) e K₁ K₃
+      hindζ hlawζ he ha0 hc0 hac ha hc hK₁ hK₃ (fun s _ => hneg₁ K t (by omega) s) (fun s _ => hneg₃ K t ht s)).2 r hr
+
+theorem adam_sde_integrated_covariance_efree_identity_holds : adam_sde_integrated_covariance_efree_identity := by
+  intro Ω _ _ n K ξ a c e K₂ t₀ hind hlaw he hK₂ ha hc0 hac hV ψ S W
+  obtain ⟨hVS, -⟩ := variance_steps (c := c) hind hlaw ha he
+  have hVS' : variance S volume = _ := hVS
+  set q := Real.sqrt (Real.sqrt (3 * K₂))
+  have hq : 0 < q := Real.sqrt_pos.2 (Real.sqrt_pos.2 (by positivity))
+  set E : Fin n → ℝ := fun k => ∑ t : Fin K, if (t : ℕ) < t₀ then a t k / Real.sqrt (c t k) else 0
+  -- the L² bound of |ξ_k| ψ_t: 1/√c_tk early, (3K₂)^{1/4} late
+  set β : Fin n → Fin K → ℝ := fun k t =>
+    if (t : ℕ) < t₀ then (if 0 < c t k then 1 / Real.sqrt (c t k) else 1) else q
+  have hβ : ∀ k t, 0 < β k t := fun k t => by
+    simp only [β]
+    split_ifs with h1 h2
+    · exact one_div_pos.2 (Real.sqrt_pos.2 h2)
+    · exact one_pos
+    · exact hq
+  have hT : ∀ k, ∫ x, x k ^ 2 * (coefB a c e k (sqv x) * coefB a c e k (sqv x)) ∂γ n ≤ (q * W k + E k) ^ 2 :=
+    fun k => by
+    refine (coord_le_of_sq ha he k (hβ k) fun t => ?_).trans (pow_le_pow_left₀
+      (Finset.sum_nonneg fun t _ => mul_nonneg (ha t k) (hβ k t).le) ?_ 2)
+    · by_cases hat : a t k = 0
+      · simp [hat]
+      have hct : 0 < c t k := lt_of_le_of_ne (hc0 t k) fun h => hat (hac t k h.symm)
+      refine mul_le_mul_of_nonneg_left ?_ (ha t k)
+      by_cases ht : (t : ℕ) < t₀
+      · simp only [β, ht, hct, ↓reduceIte]
+        rw [div_pow, one_pow, Real.sq_sqrt (hc0 t k)]
+        calc ∫ x, x k ^ 2 * psi (c t) e (sqv x) ^ 2 ∂γ n ≤ ∫ _, 1 / c t k ∂γ n :=
+              integral_mono (integrable_sq_mul_bdd k (((measurable_psi _ _).comp measurable_sqv).pow_const 2)
+                (B := (1 / e) ^ 2) fun x => by
+                  rw [abs_pow]
+                  exact pow_le_pow_left₀ (abs_nonneg _) (abs_psi_le _ he _) 2) (integrable_const _) fun x => by
+                calc x k ^ 2 * psi (c t) e (sqv x) ^ 2 = (|x k| * psi (c t) e (sqv x)) ^ 2 := by
+                      rw [mul_pow, sq_abs]
+                  _ ≤ (1 / Real.sqrt (c t k)) ^ 2 := pow_le_pow_left₀
+                      (mul_nonneg (abs_nonneg _) (psi_pos _ he _).le) (abs_mul_psi_le (c t) (hc0 t) he hct x) 2
+                  _ = 1 / c t k := by rw [div_pow, one_pow, Real.sq_sqrt (hc0 t k)]
+          _ = 1 / c t k := by simp
+      · simp only [β, ht, ↓reduceIte]
+        rw [Real.sq_sqrt (Real.sqrt_nonneg _)]
+        obtain ⟨hi, hle⟩ := hV t (not_lt.1 ht)
+        have hF : Measurable fun x : Fin n → ℝ => 1 / (∑ l, c t l * x l ^ 2) ^ 2 := by fun_prop
+        exact sq_mul_psi_pow_le (hc0 t) he hct 2 hK₂ (integrable_of_vec hind hlaw hF hi)
+          ((integral_vec hind hlaw hF).symm.trans_le hle)
+    · simp only [W, E, Finset.mul_sum, ← Finset.sum_add_distrib]
+      refine Finset.sum_le_sum fun t _ => ?_
+      have hqa : 0 ≤ q * a t k := mul_nonneg hq.le (ha t k)
+      by_cases ht : (t : ℕ) < t₀
+      · simp only [β, ht, ↓reduceIte]
+        split_ifs with hct
+        · rw [mul_one_div]
+          linarith
+        · simp [hac t k (le_antisymm (not_lt.1 hct) (hc0 t k))]
+      · simp only [β, ht, ↓reduceIte]
+        linarith [mul_comm (a t k) q]
+  rw [hVS']
+  calc Real.sqrt (∑ k, ∫ x, x k ^ 2 * (coefB a c e k (sqv x) * coefB a c e k (sqv x)) ∂γ n)
+      ≤ Real.sqrt (∑ k, (q * W k + E k) ^ 2) := Real.sqrt_le_sqrt (Finset.sum_le_sum fun k _ => hT k)
+    _ ≤ Real.sqrt (∑ k, (q * W k) ^ 2) + Real.sqrt (∑ k, E k ^ 2) := sqrt_sum_add_sq_le _ _ _
+    _ = q * Real.sqrt (∑ k, W k ^ 2) + Real.sqrt (∑ k, E k ^ 2) := by
+        simp_rw [mul_pow]
+        rw [← Finset.mul_sum, Real.sqrt_mul (sq_nonneg q), Real.sqrt_sq hq.le]
+
+/-- Σ_k (Σ_{t < 4} a_tk/√c_tk)² ≤ (8/(β_min √β_min))² for the shipped rows: the weights of steps ≤ 4 are
+    ≥ β2³/4 (`emaWeight_ge`). -/
+lemma ema_early_sum_le {b1 b2 bmin : ℝ} (hb10 : 0 ≤ b1) (hb11 : b1 < 1) (hm0 : 0 < bmin) (hmb : bmin ≤ b2)
+    (hb21 : b2 < 1) (K : ℕ) :
+    Real.sqrt (∑ k : Fin K, (∑ t : Fin K, if (t : ℕ) < 4 then emaRow b1 t k / Real.sqrt (emaRow b2 t k) else 0) ^ 2)
+      ≤ 8 / (bmin * Real.sqrt bmin) := by
+  set B := 2 / (bmin * Real.sqrt bmin)
+  have hB : 0 ≤ B := by positivity
+  have hsb : 0 < bmin * Real.sqrt bmin := by positivity
+  -- one early row: Σ_k a_tk/√c_tk ≤ B
+  have hrow : ∀ t : Fin K, (t : ℕ) < 4 → ∑ k, emaRow b1 t k / Real.sqrt (emaRow b2 t k) ≤ B := fun t ht => by
+    calc ∑ k, emaRow b1 t k / Real.sqrt (emaRow b2 t k) ≤ ∑ k, emaRow b1 t k * B := Finset.sum_le_sum fun k _ => by
+          by_cases hk : k ≤ t
+          · have hc : bmin ^ 3 / 4 ≤ emaRow b2 t k := by
+              simp only [emaRow, hk, ↓reduceIte]
+              refine le_trans ?_ (emaWeight_ge (hm0.le.trans hmb) hb21 (Fin.le_def.1 hk))
+              have h3 : bmin ^ 3 ≤ b2 ^ (t : ℕ) := (pow_le_pow_left₀ hm0.le hmb 3).trans
+                (pow_le_pow_of_le_one (hm0.le.trans hmb) hb21.le (by omega))
+              have h4 : ((t : ℕ) : ℝ) + 1 ≤ 4 := by
+                have : ((t : ℕ) : ℝ) ≤ 3 := by exact_mod_cast (by omega : (t : ℕ) ≤ 3)
+                linarith
+              calc bmin ^ 3 / 4 ≤ b2 ^ (t : ℕ) / 4 := by gcongr
+                _ ≤ b2 ^ (t : ℕ) / ((t : ℕ) + 1) :=
+                  div_le_div_of_nonneg_left (pow_nonneg (hm0.le.trans hmb) _) (by positivity) h4
+            have hsq : bmin * Real.sqrt bmin / 2 ≤ Real.sqrt (emaRow b2 t k) := by
+              rw [show bmin * Real.sqrt bmin / 2 = Real.sqrt (bmin ^ 3 / 4) by
+                rw [Real.sqrt_div' _ (by norm_num : (0 : ℝ) ≤ 4), show (4 : ℝ) = 2 ^ 2 by norm_num,
+                  Real.sqrt_sq (by norm_num), pow_succ, Real.sqrt_mul (by positivity), Real.sqrt_sq hm0.le]]
+              exact Real.sqrt_le_sqrt hc
+            rw [div_eq_mul_one_div]
+            refine mul_le_mul_of_nonneg_left ?_ (emaRow_nonneg hb10 hb11 t k)
+            simp only [B]
+            rw [one_div_le (by linarith [hsq]) (by positivity)]
+            linarith
+          · simp [emaRow, hk]
+      _ = B := by rw [← Finset.sum_mul, sum_emaRow hb10 hb11 t, one_mul]
+  set E : Fin K → ℝ := fun k => ∑ t : Fin K, if (t : ℕ) < 4 then emaRow b1 t k / Real.sqrt (emaRow b2 t k) else 0
+  have hE0 : ∀ k, 0 ≤ E k := fun k => Finset.sum_nonneg fun t _ => by
+    split_ifs
+    · exact div_nonneg (emaRow_nonneg hb10 hb11 t k) (Real.sqrt_nonneg _)
+    · exact le_rfl
+  -- Σ_k E_k ≤ 4B: at most four early rows
+  have hsum : ∑ k, E k ≤ 4 * B := by
+    simp only [E]
+    rw [Finset.sum_comm]
+    calc ∑ t : Fin K, ∑ k, (if (t : ℕ) < 4 then emaRow b1 t k / Real.sqrt (emaRow b2 t k) else 0)
+        ≤ ∑ t : Fin K, if (t : ℕ) < 4 then B else 0 := Finset.sum_le_sum fun t _ => by
+          split_ifs with ht
+          · exact hrow t ht
+          · simp
+      _ = (Finset.univ.filter fun t : Fin K => (t : ℕ) < 4).card * B := by
+          rw [Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const, nsmul_eq_mul]
+      _ ≤ 4 * B := by
+          refine mul_le_mul_of_nonneg_right ?_ hB
+          have hc : (Finset.univ.filter fun t : Fin K => (t : ℕ) < 4).card ≤ (Finset.range 4).card :=
+            Finset.card_le_card_of_injOn (fun t => (t : ℕ)) (fun t ht => by
+              simpa using (Finset.mem_filter.1 ht).2) (Fin.val_injective.injOn)
+          rw [Finset.card_range] at hc
+          exact_mod_cast hc
+  have hsq : ∑ k, E k ^ 2 ≤ (∑ k, E k) ^ 2 := by
+    rw [sq (∑ k, E k), Finset.sum_mul]
+    exact Finset.sum_le_sum fun k _ => by
+      rw [sq]
+      exact mul_le_mul_of_nonneg_left (Finset.single_le_sum (fun j _ => hE0 j) (Finset.mem_univ k)) (hE0 k)
+  calc Real.sqrt (∑ k, E k ^ 2) ≤ Real.sqrt ((4 * B) ^ 2) :=
+        Real.sqrt_le_sqrt (hsq.trans (pow_le_pow_left₀ (Finset.sum_nonneg fun k _ => hE0 k) hsum 2))
+    _ = 8 / (bmin * Real.sqrt bmin) := by
+        rw [Real.sqrt_sq (by positivity)]
+        simp only [B]
+        ring
+
+theorem adam_sde_ema_integrated_covariance_efree_identity_holds :
+    adam_sde_ema_integrated_covariance_efree_identity := by
+  intro Ω _ _ ξ b1 b2 bmin e hind hlaw he hm0 hb a c K₂ S K
+  obtain ⟨hb10, hb11, hmb, hb21⟩ := hb K
+  have hb20 : 0 < b2 K := hm0.trans_le hmb
+  obtain ⟨hindζ, hlawζ⟩ := iid_window hind hlaw K
+  have hK₂ : 0 < K₂ := by positivity
+  have hV : ∀ t : Fin K, 4 ≤ (t : ℕ) →
+      Integrable (fun ω => 1 / (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) ^ 2) ∧
+        ∫ ω, 1 / (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) ^ 2 ≤ K₂ := fun t ht => by
+    obtain ⟨hi, hle⟩ := adam_sde_ema_neg_moment_identity_holds ξ b2 bmin 2 hind hlaw hm0
+      (fun K => ⟨(hb K).2.2.1, (hb K).2.2.2⟩) (by norm_num) K t ht 0
+    simp only [zero_add] at hi hle
+    exact ⟨hi, hle.trans_eq (by show _ = (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2; norm_num)⟩
+  have h := adam_sde_integrated_covariance_efree_identity_holds K K (fun k ω => ξ ((k : ℕ) + 1) ω) (a K) (c K) e K₂ 4
+    hindζ hlawζ he hK₂ (fun t => emaRow_nonneg hb10 hb11 t) (fun t => emaRow_nonneg hb20.le hb21 t)
+    (fun t => emaRow_eq_zero hb20 hb21 t) hV
+  have hS : S K = fun ω => ∑ t : Fin K, (∑ k, a K t k * ξ ((k : ℕ) + 1) ω) *
+      (1 / (Real.sqrt (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) + e)) := by
+    funext ω
+    exact Finset.sum_congr rfl fun t _ => div_eq_mul_one_div _ _
+  rw [hS]
+  refine h.trans (add_le_add (mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt ?_) (Real.sqrt_nonneg _))
+    (ema_early_sum_le hb10 hb11 hm0 hmb hb21 K))
+  exact AdamSdeLimit.sum_colW_sq hb10 hb11 K
 
 end TensorEngine

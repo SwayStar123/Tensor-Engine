@@ -232,4 +232,73 @@ def adam_sde_ema_neg_moment_identity : Prop :=
       Integrable (fun ω => 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p) ∧
         ∫ ω, 1 / (∑ k, c K t k * (s + ξ ((k : ℕ) + 1) ω) ^ 2) ^ p ≤ Kp
 
+/-- For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and E[1/V(s)] ≤ K₁, E[1/V(s)³] ≤ K₃ (integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1: J ≤ √(3K₁) and |E u(r) − J r| ≤ (K₁ + 2√(2K₃)) r² for |r| ≤ 1, with no power of e. J: x_k² ψ ≤ x_k²/√V and AM–GM with E ξ⁴ = 3. Remainder: along the line the pathwise |u''| ≤ 2/(√V + e)² + 4|m|/(√V (√V + e)²) (the fundamental theorem of calculus off the one point where V may vanish), ≤ 2/V + 4|m|/V^{3/2} where V > 0, which holds a.s.; Tonelli and AM–GM E|m|/V^{3/2} ≤ √(E m² · E[1/V³]) with E m² ≤ 1 + s² ≤ 2.
+    Used by: not yet consumed by the engine; the e-free drift constants (J and the remainder) behind adam_sde_ema_linear_response_efree. -/
+def adam_sde_linear_response_efree_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K₁ K₃ : ℝ),
+    iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
+    (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → 0 < K₁ → 0 < K₃ →
+    (∀ s, |s| ≤ 1 → Integrable (fun ω => 1 / ∑ k, c k * (s + ξ k ω) ^ 2) ∧
+      ∫ ω, 1 / ∑ k, c k * (s + ξ k ω) ^ 2 ≤ K₁) →
+    (∀ s, |s| ≤ 1 → Integrable (fun ω => 1 / (∑ k, c k * (s + ξ k ω) ^ 2) ^ 3) ∧
+      ∫ ω, 1 / (∑ k, c k * (s + ξ k ω) ^ 2) ^ 3 ≤ K₃) →
+    let u : ℝ → Ω → ℝ := fun r ω =>
+      (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
+    let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
+    J ≤ Real.sqrt (3 * K₁) ∧ ∀ r, |r| ≤ 1 → |(∫ ω, u r ω) - J * r| ≤ (K₁ + 2 * Real.sqrt (2 * K₃)) * r ^ 2
+
+/-- For the shipped bias-corrected rows (as in adam_sde_executed_tie; β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations and e > 0: J_t ≤ √(3K₁) at every step t + 1 ≥ 3 and |E u_t(r) − J_t r| ≤ (K₁ + 2√(2K₃)) r² for |r| ≤ 1 at every step t + 1 ≥ 7, with K₁ = 3e^{1/β_min}/β_min² and K₃ = (21 e^{1/β_min}/β_min⁶)³/2 (adam_sde_ema_neg_moment at p = 1, 3 in adam_sde_linear_response_efree): uniform in t, K, the betas and e. The constants are large (K₃ ≈ 9.4·10⁴ as β_min → 1, from the loose block bound) but O(1), against the 1/e² of adam_sde_ema_linear_response; steps 1–6 keep the e-dependent remainder.
+    Used by: not yet consumed by the engine; the e-free drift constants of the shipped rows (the e-free form of adam_sde_ema_linear_response, for adam_sde_limit_classes' drift at the shipped e = ε/s). -/
+def adam_sde_ema_linear_response_efree_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (ξ : ℕ → Ω → ℝ) (b1 b2 : ℕ → ℝ) (bmin e : ℝ),
+    iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) → 0 < e → 0 < bmin →
+    (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1) →
+    let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+      if k ≤ t then Ops.emaWeight (b1 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+    let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+      if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+    let K₁ := 3 * Real.exp (1 / bmin) / bmin ^ 2
+    let K₃ := (21 * Real.exp (1 / bmin) / bmin ^ 6) ^ 3 / 2
+    let J : (K : ℕ) → Fin K → ℝ := fun K t =>
+      ∑ k, a K t k * ∫ ω, ξ ((k : ℕ) + 1) ω ^ 2 / (Real.sqrt (∑ l, c K t l * ξ ((l : ℕ) + 1) ω ^ 2) + e)
+    (∀ (K : ℕ) (t : Fin K), 2 ≤ (t : ℕ) → J K t ≤ Real.sqrt (3 * K₁)) ∧
+    ∀ (K : ℕ) (t : Fin K), 6 ≤ (t : ℕ) → ∀ r, |r| ≤ 1 →
+      |(∫ ω, (∑ k, a K t k * (r + ξ ((k : ℕ) + 1) ω)) /
+          (Real.sqrt (∑ k, c K t k * (r + ξ ((k : ℕ) + 1) ω) ^ 2) + e)) - J K t * r|
+        ≤ (K₁ + 2 * Real.sqrt (2 * K₃)) * r ^ 2
+
+/-- For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 over a common window with c_tk = 0 ⇒ a_tk = 0, e > 0, and E[1/V_t²] ≤ K₂ (integrable, V_t = Σ_k c_tk ξ_k²) for the rows t ≥ t₀: at r = 0, √Var S ≤ (3K₂)^{1/4} √(Σ_k W_k²) + √(Σ_k (Σ_{t < t₀} a_tk/√c_tk)²), with no power of e. Var S = Σ_k E[ξ_k² B_k²], B_k = Σ_t a_tk ψ_t (adam_sde_cross_covariance); E[ξ_k² ψ_t²] ≤ √(3K₂) for t ≥ t₀ (ψ² ≤ 1/V, AM–GM, E ξ⁴ = 3) and ≤ 1/c_tk for t < t₀ (|ξ_k| ψ_t ≤ 1/√c_tk), then E(Σ_t a_tk |ξ_k| ψ_t)² ≤ (Σ_t a_tk β_t)² (weighted Cauchy–Schwarz) and Minkowski over k.
+    Used by: not yet consumed by the engine; the e-free diffusion upper bound behind adam_sde_ema_integrated_covariance_efree. -/
+def adam_sde_integrated_covariance_efree_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n K : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin K → Fin n → ℝ) (e K₂ : ℝ) (t₀ : ℕ),
+    iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →
+    0 < e → 0 < K₂ → (∀ t k, 0 ≤ a t k) → (∀ t k, 0 ≤ c t k) → (∀ t k, c t k = 0 → a t k = 0) →
+    (∀ t : Fin K, t₀ ≤ (t : ℕ) → Integrable (fun ω => 1 / (∑ k, c t k * ξ k ω ^ 2) ^ 2) ∧
+      ∫ ω, 1 / (∑ k, c t k * ξ k ω ^ 2) ^ 2 ≤ K₂) →
+    let ψ : Fin K → Ω → ℝ := fun t ω => 1 / (Real.sqrt (∑ k, c t k * ξ k ω ^ 2) + e)
+    let S : Ω → ℝ := fun ω => ∑ t, (∑ k, a t k * ξ k ω) * ψ t ω
+    let W : Fin n → ℝ := fun k => ∑ t, a t k
+    Real.sqrt (variance S volume) ≤ Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (∑ k, W k ^ 2) +
+      Real.sqrt (∑ k, (∑ t : Fin K, if (t : ℕ) < t₀ then a t k / Real.sqrt (c t k) else 0) ^ 2)
+
+/-- For the shipped bias-corrected rows (β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1), β_min > 0), iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: √Var S_K ≤ (3K₂)^{1/4} √(6K) + 8/β_min^{3/2}, K₂ = (10 e^{1/β_min}/β_min⁴)² (adam_sde_integrated_covariance_efree with t₀ = 4, adam_sde_ema_neg_moment at p = 2, Σ_k W_k² ≤ 6K from adam_sde_limit_column_sums; steps 1–4 have weights ≥ β2³/4, so their term is ≤ 4 · 2/β_min^{3/2}). Uniform in K, the betas and e: Var S_K = O(K) at the shipped e.
+    Used by: not yet consumed by the engine; the e-free diffusion upper bound of the shipped rows at r = 0 (the e-free form of adam_sde_integrated_covariance's Var S ≤ Var M/e², for adam_sde_limit_classes). -/
+def adam_sde_ema_integrated_covariance_efree_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (ξ : ℕ → Ω → ℝ) (b1 b2 : ℕ → ℝ) (bmin e : ℝ),
+    iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) → 0 < e → 0 < bmin →
+    (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1) →
+    let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+      if k ≤ t then Ops.emaWeight (b1 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+    let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+      if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+    let K₂ := (10 * Real.exp (1 / bmin) / bmin ^ 4) ^ 2
+    let S : ℕ → Ω → ℝ := fun K ω => ∑ t : Fin K,
+      (∑ k, a K t k * ξ ((k : ℕ) + 1) ω) / (Real.sqrt (∑ k, c K t k * ξ ((k : ℕ) + 1) ω ^ 2) + e)
+    ∀ K : ℕ, Real.sqrt (variance (S K) volume) ≤
+      Real.sqrt (Real.sqrt (3 * K₂)) * Real.sqrt (6 * K) + 8 / (bmin * Real.sqrt bmin)
+
 end TensorEngine
