@@ -93,7 +93,7 @@ first order minus a Taylor remainder, positive for a small base lr (the certific
 `ShiftExp` claims prove these expectation bounds; the certificate checks their instantiated arithmetic.
 
 Configuration: one sample and one loss position (assumption `one_sample_one_position`: the gradient of a weight is
-rank one; the mean loss the engine steps on is then the summed one, and its eps base_eps / T is base_eps), the
+rank one; with T = 1 the engine's mean loss is the summed one, so eps = base_eps), the
 executed defaults for multipliers (1), norm gains (ones) and init (base gains), and boxes for the
 constants the theory leaves free (`BOXES`: every base lr in [1e-4, 10], optimizer eps in [0, 1e-8] (the executed
 default is 1e-12, torch's Adam default 1e-8), base sizes up to 2^16, relative init stds and gains in [1/2, 2], ...); a certificate holds for
