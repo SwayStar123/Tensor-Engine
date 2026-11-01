@@ -1139,8 +1139,8 @@ Lean itself, which is noncomputable over ℝ).
   `transformer_adam_feature_learning` (lower side for every group but W_Q / W_K, γ_A when H ≥ 1, at the witness:
   orthonormal tokens, gelu / tanh, squared / logistic loss with a nonzero label; below a non-constructive η₀ depending
   on T and the config);
-  G3 `transformer_adam_qk_step1_law` (at the engine's ε exponents: ε tracks the typical gradient, a smaller ε exponent
-  makes Adam sign-like and the update Θ(1)). All at fixed L: no depth exponent is verified.
+  G3 `transformer_adam_qk_step1_law` (a width limit at fixed ε₀: binds only for n ≳ (L/ε₀)², astronomical at the
+  default ε₀). All at fixed L: no depth exponent is verified.
   - [ ] W_Q / W_K at t ≥ 2; a fixed lr; heads ∝ n; d_ff ≠ n; depth exponents
     (task 45).
 

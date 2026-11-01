@@ -322,9 +322,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          training program, or a hypercontractive L^p bound, or equicontinuity of the frozen-program averages; first missing
          lemma: the finite-T block unrolling with its finite-pivot rank bound), SGD, GQA / MQA training, S -> infinity, a
          trained witness on the random stream. Task 44 leftovers: the lower bound at a fixed lr (proved only below η₀);
-         W_Q / W_K at t >= 2 (O(η²): needs the lr derivative of the
-         limit, `AdamNet.lr_deriv`, and a dP_1 not constant across keys at a witness); d_ff ≠ n; degree > 1 tests; a
-         per-position (not summed) lower bound;
+         W_Q / W_K at t >= 2 (expected O(η²): needs the lr derivative of the limit, `AdamNet.lr_deriv` (to be
+         written), and a dP_1 not constant across keys at a witness); G3 at practical widths (it binds only for
+         n ≳ (L/ε₀)²: a finite-width rate); d_ff ≠ n; degree > 1 tests; a per-position (not summed) lower bound;
       2. MoE: T >= 2 steps, a trained stream / readout, Adam, sigmoid / unnormalised gates in training, a Lean witness for the
          trained statistics, top-k over a GROWING number of experts with a capacity fraction (the threshold is an empirical
          quantile: needs its convergence, then `block_master_stat_piecewise` applies), the exact selection frequency k/N
