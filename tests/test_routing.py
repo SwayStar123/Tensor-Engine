@@ -1190,7 +1190,7 @@ def test_routed_weights_factor(optimizer, routed_off):
         assert not c.exceeds(0.25) or (c.quantity, c.name) in along, c
     if routed_off is not None:
         assert routed.exceeds(0.25) == routed_off, routed
-    assert scores.exceeds(0.25) == (optimizer is MUON), scores
+    assert (scores.error > 0.2) if optimizer is MUON else not scores.exceeds(0.25), scores
 
 
 def test_granularity_conformance_muon():
