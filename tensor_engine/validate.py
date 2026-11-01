@@ -31,6 +31,7 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
+from . import solve
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
@@ -334,6 +335,14 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
                    positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
 
 
+def _init_forward(d: Derivation) -> dict:
+    """Every tensor's scale at init, what a measurement at init sees: the derivation's forward, re-evaluated with no
+    stream read at its start's change (`Assumptions.grown_starts`)."""
+    if not d.assumptions.grown_starts:
+        return d.forward
+    return solve._evaluated(d.graph, d.scales, replace(d.assumptions, grown_starts=()), d.evaluated_factors).forward
+
+
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             init_independent_of, positions, seq) -> list[Check]:
     """Fit measurements and compare them with a derivation (shared by both torch executors)."""
@@ -351,6 +360,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
                             dtype=float)) / float(positions.get(axis))
     structural_zero = _structural_zeros(graph)
+    init_forward = _init_forward(d)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -370,7 +380,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
                 continue        # by convention the engine reports a zero-init parameter's grown size
-            m = d.forward.get(name)
+            m = init_forward.get(name)
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":

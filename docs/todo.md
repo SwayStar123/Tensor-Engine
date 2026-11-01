@@ -1244,6 +1244,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## Open questions (not tasks yet)
 
-- Merge/split under-updating in HDiT with independent level widths.
+- Joint-ray inits (findings 2026-10-31): couplings other than crossed fans are still held at the per-axis product,
+  unreported; a crossed fan whose atlas is not certified is held (reported). HDiT along width_outer: the four-axis
+  coordinate check still fails over 32-256 (merge -0.36, split -0.46); the synthetic diagnostic reads it as a
+  transient flat by 512-1024, not yet measured on CIFAR. Merge's coherent init action is not seen in 30 steps.
 - CNN lr grid not bracketed.
 - Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/research/cross_arch_constants.md`).

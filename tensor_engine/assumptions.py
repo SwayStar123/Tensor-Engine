@@ -13,7 +13,7 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .exponents import Mono
+from .exponents import Envelope, Mono
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -52,18 +52,18 @@ class Propagation:
     and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
     (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``shares`` maps a use (its output tensor's name) to the built
     part's exponent relative to |dx|: 0 (the whole change is built: the operator-norm bound), a negative exponent (a
-    vanishing share, e.g. a use that is one of many consumers of the gradient), or None (nothing is built: the change is
-    independent of W, as a dropout mask's noise is). ``default`` is read for the uses not listed (0: fully built, the
+    vanishing share, e.g. a use that is one of many consumers of the gradient; an `Envelope` where it depends on how the
+    axes grow together), or None (nothing is built: the change is independent of W, as a dropout mask's noise is). ``default`` is read for the uses not listed (0: fully built, the
     worst case). Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not
     exceed the CLT one)."""
-    shares: tuple[tuple[str, Mono | None], ...] = ()
+    shares: tuple[tuple[str, Mono | Envelope | None], ...] = ()
     default: Mono | None = Mono()
 
     def __post_init__(self):
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
         object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
 
-    def share(self, use: str) -> Mono | None:
+    def share(self, use: str) -> Mono | Envelope | None:
         return dict(self.shares).get(use, self.default)
 
     def __str__(self) -> str:
@@ -444,6 +444,10 @@ class Assumptions:
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
         coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
+    grown_starts: output names of the residual streams read at their start's trained scale, max(init, the start's
+        change per step) (`solve._start_change`): those whose start changes by more than its init scale (a readout's
+        output). None (default): derived by `derive` from its own solution; `evaluate` reads every stream at its start's
+        init scale. A tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
         eps C rho^(K-1) is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0 (`Sinkhorn.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
@@ -482,6 +486,7 @@ class Assumptions:
     init_coherent: tuple[Tensor, ...] | None = None
     depth_tied: tuple[str, ...] | None = None
     copy_common: tuple[str, ...] | None = None
+    grown_starts: tuple[str, ...] | None = None
     sinkhorn_defect_decay: Mono = Mono()
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
@@ -503,7 +508,7 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in ("depth_tied", "copy_common"):
+        for name in ("depth_tied", "copy_common", "grown_starts"):
             if getattr(self, name) is not None:
                 put(name, tuple(getattr(self, name)))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):

@@ -186,8 +186,8 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
         return {variable: Fraction(0)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    solve._couplings(graph, [], (), [variable], [variable], ["width", "depth"],
-                     {variable: {}}, lambda w: {}, lambda values, w: object(),
+    solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
+                     {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: True, unmet=unmet,
                      conflicts=conflicts)
     ray = "depth=1, width=1"
@@ -214,8 +214,8 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     envelopes, _, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), [variable], [variable], axes,
-        {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
+        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], axes,
+        {variable: {axis: F(0) for axis in axes}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
@@ -254,9 +254,10 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
 
     monkeypatch.setattr(solve, "explore", explore)
     envelopes, labels, unchecked = solve._couplings(
-        SimpleNamespace(params={}), rows, (), [variable, left, right], [variable, left, right], axes,
+        SimpleNamespace(params={}), rows, (), lambda weights: (), [variable, left, right], [variable, left, right],
+        axes,
         {item: {axis: solve._solve_axis(rows, [variable, left, right], [variable, left, right], axis, {})[item]
-                for axis in axes} for item in (variable, left, right)}, lambda weights: {},
+                for axis in axes} for item in (variable, left, right)}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
@@ -329,8 +330,8 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     envelopes, _, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), [variable], [variable], ["a", "b"],
-        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
@@ -350,8 +351,9 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
             for index, bound in enumerate(bounds)]
     values = {variable: {"u": F(-1), "v": F(-1499, 1000)}}
     envelopes, labels, unchecked = solve._couplings(
-        SimpleNamespace(params={}), rows, (), [variable], [variable], ["u", "v"], values,
-        lambda weights: {}, lambda values, weights: SimpleNamespace(params={}),
+        SimpleNamespace(params={}), rows, (), lambda weights: (), [variable], [variable], ["u", "v"],
+        values,
+        lambda weights, hold=False: {}, lambda values, weights: SimpleNamespace(params={}),
     )
 
     envelope = envelopes[("mu", "weight")]
@@ -376,14 +378,14 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     envelopes, sampled, unchecked = solve._couplings(
-        SimpleNamespace(params={}), [], (), [variable], [variable], ["a", "b"],
-        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
     assert envelopes == {}
     assert sampled == {}
-    assert unchecked == [f"every mu / alpha over (a, b): no stable point with the inits held along "
+    assert unchecked == [f"every sigma / mu / alpha over (a, b): no stable point along "
                          f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure); {solve.PRODUCT_KEPT}"]
 
 

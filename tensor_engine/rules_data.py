@@ -141,6 +141,7 @@ def _ablations(derivation: Derivation):
         "init_coherent": tuple(graph.tensors.values()),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
+        "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
     }
     for item in fields(assumptions):
         name = item.name
@@ -189,7 +190,7 @@ def _ablations(derivation: Derivation):
                     yield f"assumption:propagation:default:{default}", replace(
                         assumptions, propagation=Propagation(value.shares, default))
             continue
-        elif name in ("init_coherent", "depth_tied", "copy_common"):
+        elif name in structural_items:
             # These have already been structurally resolved by derive. Toggle one selected
             # item at a time, including applicable items absent from an empty override.
             selected = value or ()
