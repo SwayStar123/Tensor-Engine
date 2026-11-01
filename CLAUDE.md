@@ -88,10 +88,12 @@ or stated, never filled in empirically. Results resting on an approximation say 
   build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
   it; a Codex-backed lead is a local Opus pool task (`mode: local`, own worktree) driving cloud Codex tasks.
   - Models: `gpt-6.1-sol` by default; `gpt-6-astra` for stretch goals; `gpt-6-astra` at `ultra` effort for the hardest.
-    Set the effort per task (`-c model_reasoning_effort='"high"'`; the config default is `low`).
   - Cloud first, so execution and verification stay off this PC: `codex cloud exec --env "SwayStar123/Tensor-Engine"
-    --branch <pushed branch> -c model='"gpt-6.1-sol"' "<prompt>"`, then `codex cloud status|diff|apply <id>` (apply
-    leaves an `error.log`; delete it).
+    --branch <pushed branch> "<prompt>"`, then `codex cloud status|diff|apply <id>` (apply leaves an `error.log`;
+    delete it). Cloud tasks run the account's Codex default model and effort; the CLI can't choose them per task (no
+    model field in the request; `-c model` is ignored). Batch cloud work by the model it needs and ask the user to set
+    the default.
+  - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
   - Local: `codex exec -m gpt-6.1-sol -s workspace-write|read-only -C <worktree> -o <file> "<prompt>" < /dev/null`
     (without `< /dev/null` a background run waits on stdin forever).
   - Same prompt rules as pool agents, and the same review before merge.
