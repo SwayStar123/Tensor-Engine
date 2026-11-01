@@ -51,13 +51,18 @@ def _ms(x: torch.Tensor) -> float:
     return float(x.square().mean())
 
 
-def build_case(alpha: float, n: int, depth: int, seed: int) -> tuple[GraphModel, torch.Tensor]:
+def _gained_derivation(alpha: float):
     imposed = None if alpha == 1 else Mono.of(depth=str(-alpha))
     graph = prenorm_mlp_stack(imposed, gain=True)
     independent = () if imposed is None else ("depth",)
     derivation = derive_for(graph, ADAM, Assumptions(), init_independent_of=independent)
     if derivation.issues:
         raise RuntimeError("gained pre-norm derivation failed: " + "; ".join(derivation.issues))
+    return graph, derivation
+
+
+def build_case(alpha: float, n: int, depth: int, seed: int) -> tuple[GraphModel, torch.Tensor]:
+    graph, derivation = _gained_derivation(alpha)
     shape = Shape(
         {"in": 1, "d_model": 1, "d_ff": 1, "out": 1},
         {"width": float(n), "depth": float(depth)},
@@ -159,16 +164,7 @@ def run_case(n: int, depth: int, alpha: float, arm: str, seed: int, steps: int =
     return result
 
 
-def build_external_case(
-    n: int,
-    depth: int,
-    seed: int,
-    *,
-    final_norm: bool = False,
-    rms_eps: float = 0.1,
-    init_independent_of_depth: bool = True,
-) -> tuple[GraphModel, torch.Tensor]:
-    """Build the unverified external source's one-step instance on the shipped path."""
+def _external_derivation(final_norm: bool, rms_eps: float, init_independent_of_depth: bool):
     graph = Graph()
     d_in = graph.dim("in")
     d_model = graph.dim("d_model", width=1)
@@ -188,6 +184,20 @@ def build_external_case(
     derivation = derive_for(graph, ADAM, Assumptions(), init_independent_of=independent)
     if derivation.issues:
         raise RuntimeError("external gained pre-norm derivation failed: " + "; ".join(derivation.issues))
+    return graph, derivation
+
+
+def build_external_case(
+    n: int,
+    depth: int,
+    seed: int,
+    *,
+    final_norm: bool = False,
+    rms_eps: float = 0.1,
+    init_independent_of_depth: bool = True,
+) -> tuple[GraphModel, torch.Tensor]:
+    """Build the unverified external source's one-step instance on the shipped path."""
+    graph, derivation = _external_derivation(final_norm, rms_eps, init_independent_of_depth)
     shape = Shape(
         {"in": 1, "d_model": 1, "d_ff": 1, "out": 1},
         {"width": float(n), "depth": float(depth)},
