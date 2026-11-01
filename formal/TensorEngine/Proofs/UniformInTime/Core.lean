@@ -1,7 +1,10 @@
-import Mathlib
+import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Analysis.Calculus.Gradient.Basic
+import Mathlib.Analysis.InnerProductSpace.PiL2
+import Mathlib.Analysis.SpecificLimits.Basic
 import TensorEngine.Proofs.Programs.Plumbing
 
-/-! Conditional tools for the engine's squared-loss SGD assumptions; no network estimates are claimed. -/
+/-! Gradient alignment gives residual decay; fixed-time limits and geometric tails give all-time convergence. -/
 
 open Filter MeasureTheory Set TensorEngine.Programs
 open scoped Topology BigOperators
@@ -237,7 +240,13 @@ private def witnessF (x : Plane) : ℝ := x 0 + (x 1) ^ 2 / 16
 
 private def witnessG (x : Plane) : Plane := WithLp.toLp 2 ![1, x 1 / 8]
 
-private def witnessPath (t : ℕ) : Plane := WithLp.toLp 2 ![(1 / 16) * (7 / 8) ^ t, 0]
+private def witnessPath : ℕ → Plane
+  | 0 => WithLp.toLp 2 ![1 / 16, 1 / 4]
+  | t + 1 => witnessPath t - ((1 / 8) * witnessF (witnessPath t)) • witnessG (witnessPath t)
+
+private lemma witness_step (t : ℕ) : witnessPath (t + 1) = witnessPath t -
+    ((1 / 8) * (witnessF (witnessPath t) - 0)) • witnessG (witnessPath t) := by
+  simp only [witnessPath, sub_zero]
 
 private lemma witness_deriv (x : Plane) :
     HasFDerivAt witnessF (innerSL ℝ (witnessG x)) x := by
@@ -251,20 +260,21 @@ private lemma witness_deriv (x : Plane) :
     ring
 
 private lemma witness_coord {x : Plane} (hx : x ∈ Metric.closedBall (witnessPath 0) 1) :
-    |x 1| ≤ 1 := by
+    |x 1| ≤ 2 := by
   have h := (PiLp.norm_apply_le (x - witnessPath 0) (1 : Fin 2)).trans
-    (Metric.mem_closedBall.mp hx)
-  simpa [dist_eq_norm, witnessPath] using h
+    (show ‖x - witnessPath 0‖ ≤ 1 from by simpa [dist_eq_norm] using hx)
+  have hh : |x 1 - 1 / 4| ≤ 1 := by simpa [witnessPath] using h
+  exact abs_le.mpr ⟨by linarith [(abs_le.mp hh).1], by linarith [(abs_le.mp hh).2]⟩
 
 private lemma witness_bound (x : Plane) (hx : x ∈ Metric.closedBall (witnessPath 0) 1) :
     ‖witnessG x‖ ≤ 2 := by
   have h := witness_coord hx
   have he := EuclideanSpace.real_norm_sq_eq (witnessG x)
   simp [witnessG, Fin.sum_univ_two] at he
-  have hh := (abs_le.mp h)
-  have hs : (x 1) ^ 2 ≤ 1 := (sq_le_one_iff_abs_le_one _).mpr h
-  dsimp [witnessG] at *
-  nlinarith [norm_nonneg (WithLp.toLp 2 ![1, x 1 / 8])]
+  have hs : (x 1) ^ 2 ≤ 4 := by
+    nlinarith [(abs_le.mp h).1, (abs_le.mp h).2, sq_abs (x 1)]
+  change ‖witnessG x‖ ^ 2 = _ at he
+  nlinarith [norm_nonneg (witnessG x)]
 
 private lemma witness_align (x : Plane) (hx : x ∈ Metric.closedBall (witnessPath 0) 1)
     (z : Plane) (hz : z ∈ Metric.closedBall (witnessPath 0) 1) :
@@ -272,52 +282,58 @@ private lemma witness_align (x : Plane) (hx : x ∈ Metric.closedBall (witnessPa
   have h := abs_le.mp (witness_coord hx)
   have h' := abs_le.mp (witness_coord hz)
   simp [witnessG, PiLp.inner_apply, Fin.sum_univ_two]
-  nlinarith [mul_nonneg (by linarith : 0 ≤ 1 + x 1) (by linarith : 0 ≤ 1 + z 1),
-    mul_nonneg (by linarith : 0 ≤ 1 - x 1) (by linarith : 0 ≤ 1 - z 1)]
+  nlinarith [mul_nonneg (by linarith : 0 ≤ 2 + x 1) (by linarith : 0 ≤ 2 + z 1),
+    mul_nonneg (by linarith : 0 ≤ 2 - x 1) (by linarith : 0 ≤ 2 - z 1)]
 
-/-- A nonlinear planar objective exercises alignment with nonparallel gradients and never reaches zero. -/
+/-- A recursive off-axis SGD path exercises nonlinearity and never reaches zero residual. -/
 theorem nonlinear_witness :
-    ∃ (F : EuclideanSpace ℝ (Fin 2) → ℝ) (G : EuclideanSpace ℝ (Fin 2) → EuclideanSpace ℝ (Fin 2))
+    ∃ (F : EuclideanSpace ℝ (Fin 2) → ℝ)
+      (G : EuclideanSpace ℝ (Fin 2) → EuclideanSpace ℝ (Fin 2))
       (θ : ℕ → EuclideanSpace ℝ (Fin 2)),
-    (∀ x, HasGradientAt F (G x) x) ∧
+    (∀ x ∈ Metric.closedBall (θ 0) 1, HasFDerivAt F (innerSL ℝ (G x)) x) ∧
     (∀ x ∈ Metric.closedBall (θ 0) 1, ‖G x‖ ≤ 2) ∧
     (∀ x ∈ Metric.closedBall (θ 0) 1, ∀ z ∈ Metric.closedBall (θ 0) 1,
       (1 / 2 : ℝ) ≤ inner ℝ (G x) (G z)) ∧
-    (∃ x ∈ Metric.closedBall (θ 0) 1, ∃ z ∈ Metric.closedBall (θ 0) 1,
-      ∀ a : ℝ, G z ≠ a • G x) ∧
     |F (θ 0)| ≤ (1 : ℝ) * (1 / 2) / (2 * 2) ∧
     (∀ t, θ (t + 1) = θ t - ((1 / 8) * (F (θ t) - 0)) • G (θ t)) ∧
-    (∀ t, 0 < |F (θ t)|) ∧
-    (∀ t, θ t ∈ Metric.closedBall (θ 0) 1) ∧
-    (∀ t s, s ∈ Icc (0 : ℝ) 1 →
-      θ t - (s * ((1 / 8) * (F (θ t) - 0))) • G (θ t) ∈ Metric.closedBall (θ 0) 1) ∧
-    (∀ t, |F (θ t)| ≤ |F (θ 0)| * (1 - (1 / 8) * (1 / 2)) ^ t) ∧
-    (∀ t, ∑ j ∈ Finset.range t, ‖θ (j + 1) - θ j‖ ≤ 2 * |F (θ 0)| / (1 / 2)) := by
-  have hθ (t : ℕ) : witnessPath (t + 1) = witnessPath t -
-      ((1 / 8) * (witnessF (witnessPath t) - 0)) • witnessG (witnessPath t) := by
-    ext i
-    fin_cases i
-    · simp [witnessPath, witnessF, witnessG, pow_succ]
-      ring
-    · simp [witnessPath, witnessF, witnessG]
+    F (θ 0 + θ 0) + F 0 ≠ 2 * F (θ 0) ∧
+    (∀ a : ℝ, G (θ 1) ≠ a • G (θ 0)) ∧
+    (∀ t, 0 < |F (θ t)|) := by
   have hc := residual_contraction witnessF witnessG witnessPath 0 1 2 (1 / 2) (1 / 8)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num)
     (fun x _ => witness_deriv x) witness_bound witness_align
-    (by norm_num [witnessF, witnessPath]) hθ
-  refine ⟨witnessF, witnessG, witnessPath, fun x => witness_deriv x,
-    witness_bound, witness_align, ?_, by norm_num [witnessF, witnessPath], hθ,
-    ?_, hc.1, hc.2.1, ?_, ?_⟩
-  · let z : Plane := WithLp.toLp 2 ![1 / 16, 1 / 2]
-    refine ⟨witnessPath 0, Metric.mem_closedBall_self (by norm_num), z, ?_, ?_⟩
-    · rw [Metric.mem_closedBall, dist_eq_norm, EuclideanSpace.norm_eq]
-      norm_num [z, witnessPath, Fin.sum_univ_two]
-    · intro a ha
-      have he := congrArg (fun v : Plane => v 1) ha
-      norm_num [witnessG, z, witnessPath] at he
-  · intro t
-    simp [witnessF, witnessPath]
-  · simpa only [sub_zero] using hc.2.2.1
-  · simpa only [sub_zero] using hc.2.2.2.1
+    (by norm_num [witnessF, witnessPath]) witness_step
+  have hpos : ∀ t, 0 < witnessF (witnessPath t) := by
+    intro t
+    induction t with
+    | zero => norm_num [witnessF, witnessPath]
+    | succ t ih =>
+      let r := witnessF (witnessPath t)
+      let v := witnessPath t 1
+      have hv := abs_le.mp (witness_coord (hc.1 t))
+      have hv2 : v ^ 2 ≤ 4 := by
+        dsimp [v]
+        nlinarith [sq_abs (witnessPath t 1)]
+      have he : witnessF (witnessPath (t + 1)) =
+          r * (7 / 8 - v ^ 2 / 512 + r * v ^ 2 / 65536) := by
+        rw [witness_step]
+        simp [witnessF, witnessG, r, v]
+        ring
+      rw [he]
+      apply mul_pos ih
+      have : 0 ≤ r * v ^ 2 := mul_nonneg ih.le (sq_nonneg v)
+      nlinarith
+  refine ⟨witnessF, witnessG, witnessPath, fun x _ => witness_deriv x,
+    witness_bound, witness_align, by norm_num [witnessF, witnessPath], witness_step,
+    ?_, ?_, fun t => by
+      rw [abs_of_pos (hpos t)]
+      exact hpos t⟩
+  · norm_num [witnessF, witnessPath]
+  · intro a ha
+    have h0 := congrArg (fun v : Plane => v 0) ha
+    have h1 := congrArg (fun v : Plane => v 1) ha
+    norm_num [witnessPath, witnessF, witnessG] at h0 h1
+    linarith
 
 end
 

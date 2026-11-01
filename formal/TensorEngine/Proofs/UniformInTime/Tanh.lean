@@ -1,3 +1,6 @@
+import Mathlib.Analysis.CStarAlgebra.Matrix
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
+import Mathlib.Analysis.SpecialFunctions.Artanh
 import TensorEngine.Proofs.UniformInTime.Core
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 
@@ -9,8 +12,6 @@ open TensorEngine.Programs.GenX
 namespace TensorEngine.UniformInTime.Tanh
 
 noncomputable section
-
-set_option backward.isDefEq.respectTransparency false
 
 /-- The tanh derivative, written without a reciprocal hyperbolic function. -/
 def D (x : ℝ) : ℝ := 1 - Real.tanh x ^ 2
@@ -34,7 +35,9 @@ private lemma tanh_lip (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := 
   have h := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
     (s := Set.univ) (f := Real.tanh) (f' := D) (C := 1)
     (fun t _ => (tanh_deriv t).hasDerivWithinAt)
-    (fun t _ => by rw [Real.norm_eq_abs, abs_of_nonneg (D_bounds t).1]; exact (D_bounds t).2)
+    (fun t _ => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (D_bounds t).1]
+      exact (D_bounds t).2)
     convex_univ (Set.mem_univ y) (Set.mem_univ x)
   simpa only [Real.norm_eq_abs, one_mul] using h
 
@@ -73,7 +76,7 @@ def norm₂ (w : Fin n → ℝ) : ℝ := ‖normalized w‖
 /-- The normalized fourth norm. -/
 def norm₄ (w : Fin n → ℝ) : ℝ := Real.sqrt (norm₂ (fun i => w i ^ 2))
 
-private lemma norm₂_sq (w : Fin n → ℝ) : norm₂ w ^ 2 = (∑ i, w i ^ 2) / n := by
+lemma norm₂_sq (w : Fin n → ℝ) : norm₂ w ^ 2 = (∑ i, w i ^ 2) / n := by
   rw [norm₂, normalized, norm_smul, mul_pow, Real.norm_eq_abs, sq_abs,
     inv_pow, Real.sq_sqrt (Nat.cast_nonneg n), EuclideanSpace.real_norm_sq_eq]
   simp [div_eq_mul_inv, mul_comm]
@@ -518,7 +521,7 @@ def run (η y : ℝ) (w : Weights n) (t : ℕ) : Weights n := (step η y)^[t] w
 def coordinates (w : Weights n) : State n :=
   pack (netH1 w.U input) (fun i j => w.W i j / Real.sqrt n) w.v
 
-private lemma forward_coordinates (hn : 0 < n) (w : Weights n) :
+lemma forward_coordinates (hn : 0 < n) (w : Weights n) :
     (∀ i, u (coordinates w) i = w.U i 0) ∧
     (∀ i j, A (coordinates w) i j = w.W i j / Real.sqrt n) ∧
     (∀ i, a (coordinates w) i = w.v i) ∧
@@ -587,7 +590,6 @@ structure Event (θ₀ : State n) : Prop where
   operator : ‖A θ₀‖ ≤ 8
   readout : norm₄ (a θ₀) ≤ 2
   backward : norm₄ (b θ₀) ≤ 16
-  firstFeature : (2 ^ 7 : ℝ)⁻¹ ≤ norm₂ (x θ₀) ^ 2
   secondFeature : (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z θ₀) ^ 2
   output : |out θ₀| ≤ (2 ^ 79 : ℝ)⁻¹
 
@@ -614,7 +616,9 @@ theorem event_alignment (hn : 0 < n) (θ₀ : State n) (hE : Event θ₀)
       · positivity
       · norm_num [radius] at hv ⊢
         exact hv
-    exact hh.trans (by norm_num at hs ⊢; linarith)
+    exact hh.trans (by
+      norm_num at hs ⊢
+      linarith)
   have hlo : (2 ^ 14 : ℝ)⁻¹ ≤ ‖G θ₀‖ ^ 2 := by
     have he := gradient_sq θ₀
     nlinarith [hE.secondFeature, sq_nonneg (norm₂ (c θ₀)),
@@ -655,7 +659,9 @@ theorem deterministic_residual (hn : 0 < n) (w : Weights n) (hE : Event (coordin
     exact (congrArg coordinates (Function.iterate_succ_apply' (step η y) t w)).trans
       (executed_step hn η y (run η y w t))
   have hc := residual_contraction out G θ y radius 28 kernel η hR hk hη
-    (by norm_num at hstep ⊢; exact hstep) (fun v _ => (hasGradientAt_out hn v).hasFDerivAt)
+    (by
+      norm_num at hstep ⊢
+      exact hstep) (fun v _ => (hasGradientAt_out hn v).hasFDerivAt)
     hB (fun v hv v' hv' => event_alignment hn (coordinates w) hE v v' hv hv') hinit hθ
   refine ⟨hc.1, ?_⟩
   intro t
@@ -667,55 +673,82 @@ theorem deterministic_residual (hn : 0 < n) (w : Weights n) (hE : Event (coordin
   have ht := (hc.2.2.1 t).trans (mul_le_mul_of_nonneg_right hh (pow_nonneg hq t))
   simpa only [θ, (forward_coordinates hn (run η y w t)).2.2.2.2] using ht
 
-/-- Explicit width-one weights make both feature norms positive while the initial output is zero. -/
-theorem event_nonempty : ∃ (n : ℕ) (_ : 0 < n) (w : Weights n), Event (coordinates w) := by
+/-- A width-two event witness has nonzero gradients in all three parameter blocks. -/
+theorem event_nonempty : ∃ (w : Weights 2), Event (coordinates w) ∧
+    (∃ i, c (coordinates w) i ≠ 0) ∧
+    (∃ i j, p (coordinates w) i * x (coordinates w) j / 2 ≠ 0) ∧
+    (∃ i, z (coordinates w) i ≠ 0) := by
   let v₀ := Real.artanh (1 / 2)
   have ht : Real.tanh v₀ = 1 / 2 := Real.tanh_artanh (by norm_num)
-  have hv₀ : 0 ≤ v₀ ∧ v₀ ≤ 1 := by
+  have hv : 0 < v₀ := Real.artanh_pos (by norm_num)
+  have hv1 : v₀ ≤ 1 := by
     have he : v₀ = (1 / 2 : ℝ) * Real.log 3 := by
       dsimp [v₀]
       rw [Real.artanh_eq_half_log (by norm_num)]
       norm_num
     rw [he]
-    constructor
-    · positivity
-    · have hh := Real.log_le_sub_one_of_pos (by norm_num : (0 : ℝ) < 3)
-      linarith
-  let w : Weights 1 := ⟨fun _ => ![v₀, 0], fun _ _ => 2 * v₀, fun _ => 0⟩
-  have hc : coordinates w = pack (fun _ : Fin 1 => v₀) (fun _ _ => 2 * v₀) (fun _ => 0) := by
-    simp [coordinates, w, netH1, input]
+    have hh := Real.log_le_sub_one_of_pos (by norm_num : (0 : ℝ) < 3)
+    linarith
+  let a₀ : Fin 2 → ℝ := ![1, -1]
+  let M : Matrix (Fin 2) (Fin 2) ℝ := fun i j => if i = j then 2 * v₀ else 0
+  let w : Weights 2 := ⟨fun _ => ![v₀, 0], fun i j => Real.sqrt 2 * M i j, a₀⟩
+  have hc : coordinates w = pack (fun _ => v₀) M a₀ := by
+    have hs : Real.sqrt 2 ≠ 0 := by positivity
+    simp only [coordinates, w]
     congr 1
-    funext i
-    simp [TensorEngine.Ops.linear_apply, Fin.sum_univ_two]
-  have hh := coords_pack (by norm_num : 0 < 1) (fun _ : Fin 1 => v₀)
-    (fun _ _ => 2 * v₀) (fun _ => 0)
+    · funext i
+      simp [netH1, TensorEngine.Ops.linear_apply, input, Fin.sum_univ_two]
+    · funext i j
+      field_simp
+      norm_num
+      ring
+  have hh := coords_pack (by norm_num : 0 < 2) (fun _ : Fin 2 => v₀) M a₀
   rw [← hc] at hh
   have hx : x (coordinates w) = fun _ => (1 / 2 : ℝ) := by
     funext i
     simp [x, hh.1, ht]
   have hhidden : h (coordinates w) = fun _ => v₀ := by
     funext i
-    simp [h, hh.2.1, hx]
+    simp [h, hh.2.1, hx, M]
     ring
   have hz : z (coordinates w) = fun _ => (1 / 2 : ℝ) := by
     funext i
     simp [z, hhidden, ht]
-  have hb : b (coordinates w) = fun _ => 0 := by
+  have hp : p (coordinates w) = fun i => (3 / 4 : ℝ) * a₀ i := by
     funext i
-    simp [b, p, hh.2.2]
-  refine ⟨1, by norm_num, w, ?_⟩
-  constructor
+    simp [p, hh.2.2, D, hhidden, ht]
+    ring
+  have hb : b (coordinates w) = fun i => (3 / 2 * v₀) * a₀ i := by
+    funext i
+    simp [b, hh.2.1, hp, M]
+    ring
+  have ha2 (i : Fin 2) : a₀ i ^ 2 = 1 := by fin_cases i <;> norm_num [a₀]
+  have hb2 : (fun i => b (coordinates w) i ^ 2) = fun _ => (3 / 2 * v₀) ^ 2 := by
+    funext i
+    simp [hb, mul_pow, ha2]
+  refine ⟨w, ⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
   · apply (op_le_frob _).trans
     rw [hh.2.1]
-    have he : frob (fun _ _ : Fin 1 => 2 * v₀) = |2 * v₀| := by
-      simp [frob, EuclideanSpace.norm_eq]
-    rw [he, abs_of_nonneg (by linarith)]
+    have he := frob_sq M
+    norm_num [M, Fin.sum_univ_two] at he
+    have hsq : v₀ ^ 2 ≤ 1 := by nlinarith
+    nlinarith [show 0 ≤ frob M from norm_nonneg _]
+  · have he : (fun i => a (coordinates w) i ^ 2) = fun _ => (1 : ℝ) := by
+      funext i
+      rw [hh.2.2, ha2]
+    norm_num [norm₄, he, norm₂_const (by norm_num : 0 < 2)]
+  · rw [norm₄, hb2, norm₂_const (by norm_num : 0 < 2), abs_of_nonneg (sq_nonneg _),
+      Real.sqrt_sq_eq_abs, abs_of_pos (by positivity : 0 < 3 / 2 * v₀)]
     linarith
-  · simp [hh.2.2, norm₄, norm₂_const (by norm_num : 0 < 1)]
-  · simp [hb, norm₄, norm₂_const (by norm_num : 0 < 1)]
-  · norm_num [hx, norm₂_const (by norm_num : 0 < 1)]
-  · norm_num [hz, norm₂_const (by norm_num : 0 < 1)]
-  · simp [out, hh.2.2]
+  · norm_num [hz, norm₂_const (by norm_num : 0 < 2)]
+  · norm_num [out, hh.2.2, hz, a₀, Fin.sum_univ_two]
+  · refine ⟨0, ?_⟩
+    simp [c, hh.1, D, ht, hb, a₀, ne_of_gt hv]
+    norm_num
+  · refine ⟨0, 0, ?_⟩
+    norm_num [hp, hx, a₀]
+  · refine ⟨0, ?_⟩
+    norm_num [hz]
 
 end
 
