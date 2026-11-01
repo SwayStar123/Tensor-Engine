@@ -477,6 +477,7 @@ def _positive_ray(rows: list[Mono]) -> dict[str, Fraction] | None:
     return None
 
 
+@_cached_hash
 @dataclass(frozen=True)
 class Var:
     """An unknown exponent, e.g. ``Var("sigma", "W_in")``."""
