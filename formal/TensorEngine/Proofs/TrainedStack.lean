@@ -1,7 +1,6 @@
 /- Proofs of the generated claim statements of area TrainedStack (`TensorEngine/Generated/TrainedStack.lean`, generated
    from `tensor_engine/claims/trained_stack.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedStack/`. -/
 import TensorEngine.Generated.TrainedStack
-import TensorEngine.Proofs.TrainedStack.WitnessHDepth
 
 open MeasureTheory ProbabilityTheory
 
