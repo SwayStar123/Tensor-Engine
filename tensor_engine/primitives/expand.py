@@ -55,6 +55,9 @@ class Expand(Gather, Primitive):
                                   mean=G, noise=G), Flag("copy_common")),))
     claims = rule_set.claims()
 
+    def keeps_hidden(self, op, hidden):
+        return True                         # copies feature entries only: each (query, key) keeps its entries
+
     def carried(self, op):
         return op.inputs
 

@@ -41,6 +41,9 @@ class Add(Primitive):
     def keeps_hidden(self, op, hidden):
         return hidden == MASKED             # -inf + y = -inf for a finite y
 
+    def reveals_hidden(self, op, hidden):
+        return hidden == ZERO               # 0 + y is not 0 for a summand y off zero
+
     def visible_keys(self, op):
         # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part
         parts = [visible_keys(t) for t in op.inputs]

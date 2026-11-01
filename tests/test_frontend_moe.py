@@ -277,6 +277,41 @@ def test_routing_weights_divided_by_a_constant_trace_as_a_scale(normalize):
     assert routed.attrs["base_scale"] == 0.25 and routed.attrs["normalize"] is normalize
 
 
+def _keywords(moe, x, members, weights):
+    """The scattered dispatch with every argument passed by keyword that torch allows."""
+    k = members.shape[-1]
+    ids = torch.reshape(input=members, shape=(-1,))
+    order = torch.argsort(input=ids)
+    tokens = torch.div(input=order, other=k, rounding_mode="floor")
+    sorted_ids = torch.index_select(input=ids, dim=0, index=order)
+    up = torch.index_select(input=moe.up, dim=0, index=sorted_ids)
+    down = torch.index_select(input=moe.down, dim=0, index=sorted_ids)
+    rows = torch.index_select(input=x, dim=0, index=tokens).unsqueeze(dim=-1)
+    h = moe.expert(torch.bmm(input=up, mat2=rows).squeeze(dim=-1))
+    h = F.rms_norm(input=h, normalized_shape=(x.shape[-1],))
+    y = torch.bmm(input=down, mat2=h.unsqueeze(dim=-1)).squeeze(dim=-1)
+    scaled = torch.mul(input=weights, other=0.5)
+    ordered = torch.index_select(input=torch.reshape(input=scaled, shape=(-1,)), dim=0, index=order)
+    y = torch.mul(input=y, other=ordered.unsqueeze(dim=-1))
+    return torch.zeros_like(x).index_add_(dim=0, index=tokens, source=y)
+
+
+def test_dispatch_written_with_keyword_arguments_traces():
+    """Every op of the region read by keyword (input=, index=, source=, other=) is the same dispatch as by position."""
+    traced = _trace(dispatch=_keywords, normalize=False)
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["base_scale"] == 0.5 and routed.attrs["top_dim"].base_size == 2
+    assert [op.param.name for op in traced.graph.ops if op.kind == "grouped"] == ["up", "down"]
+    assert any(op.kind == "norm" for op in traced.graph.ops)
+
+
+def test_routing_weights_divided_by_zero_reject():
+    dispatch = lambda self, x, members, weights: _batched(self, x, members, weights / 0)  # noqa: E731
+    with pytest.raises(FrontendError) as error:
+        _trace(dispatch=dispatch)
+    assert str(error.value) == "truediv_1: top-k dispatch from topk: a division of the routing weights by zero"
+
+
 def test_every_member_selected_traces():
     traced = _trace(k=4)
     (routed,) = [op for op in traced.graph.ops if op.kind == "route"]

@@ -274,11 +274,16 @@ ALIGNED_HEAD_CHANGE = Stated(
     "horizon can depend on the O(1) step-size constant")
 
 
+LOADED_SAMPLING_SDS = 3     # the sampling standard deviations of an RMS ratio between builds taken as no drift
+
 # stated by the offset and scale primitives
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
     "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
-    "entries (checked at the traced scales); the offset's max(x, 1) is then exact, an upper bound if the table is "
+    "entries: at the traced scales its RMS differs from the base build's by at most "
+    f"{LOADED_SAMPLING_SDS} sampling standard deviations of the two builds' own draws (relative sd sqrt(kappa - 1) / "
+    "(2 sqrt(n)) over n entries of kurtosis kappa), so a drift inside that noise is accepted (about width^0.4 "
+    "across a factor-2 step at 100 Gaussian entries per build); the offset's max(x, 1) is then exact, an upper bound if the table is "
     "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
     "from zero. Two builds do not determine these laws")
 

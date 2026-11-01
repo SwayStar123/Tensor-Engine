@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import Mono
+from tensor_engine.assumptions import LOADED_SAMPLING_SDS
 from tensor_engine.frontend import FrontendError, _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.grouped import grouped_linear
@@ -321,6 +322,20 @@ def test_input_feature_map_whose_rms_changes_with_the_width_rejects(feature):
     cannot hide a ramp; a map shrinking with the width, or sparse like a one-hot, rejects as well."""
     for seed in range(10):
         torch.manual_seed(seed)
+        with pytest.raises(FrontendError, match="the input feature map's RMS changes with width"):
+            _scalar_trace(feature)
+
+
+@pytest.mark.parametrize("ratio, accepted", [(1.015, True), (1.03, False), (1 / 1.015, True), (1 / 1.03, False)])
+def test_input_feature_map_rms_drift_is_accepted_only_where_exponents_read_zero(ratio, accepted):
+    """`exponents` reads the nearest rational of denominator <= 16: a doubling of the width that changes the RMS by
+    2^(1/32) = 1.022 or less reads as exponent 0, a larger step as 1/16."""
+    def feature(self, sig):
+        return (1 + sig)[:, None] * torch.full((self.width,), ratio if self.width == 16 else 1.0)[None]
+
+    if accepted:
+        assert any(s.name == "input feature map" for s in _scalar_trace(feature).graph.stated)
+    else:
         with pytest.raises(FrontendError, match="the input feature map's RMS changes with width"):
             _scalar_trace(feature)
 
@@ -1106,6 +1121,36 @@ def test_added_buffer_whose_rms_changes_with_the_width_rejects(entries, use_expo
     with pytest.raises(FrontendError, match="the growing buffer 'table' has RMS .* that changes with width; its "
                                             "entries are stated Θ\\(1\\)"):
         trace(Entries, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+
+
+def _two_value_table(width, rms_ratio):
+    """Alternating 1 and 2 (kurtosis 1.36) scaled so the 16-wide build's RMS is ``rms_ratio`` times the 8-wide's."""
+    return torch.tensor([1.0, 2.0] * (width // 2)) * (rms_ratio if width == 16 else 1.0)
+
+
+def _sampling_band():
+    """Three sampling standard deviations of the log RMS ratio of the two builds' two-value tables
+    (`LOADED_SAMPLING_SDS`; relative sd sqrt(kappa - 1) / (2 sqrt(n)) per build)."""
+    kappa = 8.5 / 2.5 ** 2
+    return LOADED_SAMPLING_SDS * math.sqrt((kappa - 1) / 4 * (1 / 8 + 1 / 16))
+
+
+@pytest.mark.parametrize("side, within", [(1, True), (1, False), (-1, True), (-1, False)])
+def test_added_buffer_rms_drift_is_accepted_inside_its_sampling_noise_only(side, within):
+    """A table of 8 and 16 entries cannot resolve an RMS ratio inside 3 sampling sds of its entries, in either
+    direction; beyond that band the drift is refused."""
+    class Entries(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y + self.table)
+            self.register_buffer("table", _two_value_table(width, math.exp(side * _sampling_band() * (
+                0.9 if within else 1.1))))
+
+    if within:
+        assert next(op for op in trace(Entries, TOKENS, (8, 16), {"x": "BTF"}).graph.ops
+                    if op.kind == "offset").attrs["buffer"] == "table"
+    else:
+        with pytest.raises(FrontendError, match="the growing buffer 'table' has RMS .* that changes with width"):
+            trace(Entries, TOKENS, (8, 16), {"x": "BTF"})
 
 
 @pytest.mark.parametrize("use_export", [False, True])

@@ -131,6 +131,9 @@ class Reshape(Gather, Primitive):
     def coordinate_scale_input(self, op, dims):
         return 0 if not op.attrs else None
 
+    def keeps_hidden(self, op, hidden):
+        return True                         # moves feature entries only: each (query, key) keeps its entries
+
     def carried(self, op):
         return op.inputs
 

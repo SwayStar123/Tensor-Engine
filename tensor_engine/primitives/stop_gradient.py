@@ -35,6 +35,9 @@ class StopGradient(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
+    def keeps_hidden(self, op, hidden):
+        return True                         # the identity forward
+
     # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
     rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=(),
                                 forward_homogeneity="forwardPrim_stopGradient_homogeneous")

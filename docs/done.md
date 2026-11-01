@@ -1,24 +1,14 @@
 # Done
-- **Top-k MoE written in torch (2026-10-30).** `topk_dispatch` reads a top-k dispatch's index ops (sort
-  permutations, gathers by token and slot, gathered member matrices, slot sums) as the `route` mixture over dense
-  `grouped` members, certified from their semantics and checked by the graph check; Mixtral and Qwen3-MoE trace with
-  transformers' `batched_mm` dispatch (two layers), its default `grouped_mm` one rejects precisely.
-- **Whisper traces; Conv1d-3d; exact LayerDrop rejection (2026-10-30).** One convolution rule for any spatial rank.
-  Position ids replicated by `repeat` / `expand` index a learned table; a grown id axis takes the role its extent's
-  lineage reads, and an unreadable extent or a batch-1 example (Dynamo erases it) rejects. Whisper's frozen sin-cos
-  table traces as a fresh draw (`init_` redraws it); `pretrained` keeps it. A branch on a random draw rejects with
-  torch's lineage; an FX trace that drew random numbers falls back to Dynamo.
-- **Softmax over a feature dim (2026-10-30).** `feature_softmax` (router probabilities over experts, before a top-k
-  `route`) reads the n-slot softmax claims at the dim's size; the frontend builds it for a softmax over a feature axis
-  executed last.
-- **T5's learned score bias (2026-10-30).** A parameter table read at a fixed (query, key) index table and added to
-  attention scores traces as `score_bias` (a bias's rules, rows read per pair), so the corpus's T5 derives.
-- **Width-dependent and runtime-selected fixed tables, part of P0.10.3 (2026-10-30).** ``x * cos + rotate_half(x) *
-  sin`` along a position axis is rope when the tables are c·cos / c·sin of arange positions times a frequency buffer
-  (loaded per scale) or a literal pow base; Llama (also Llama-3 / YaRN / linear RoPE) with head_dim ∝ width traces.
-  Views and selections of a fixed table by integer expressions of runtime position extents replay at execution
-  (`offset.selected_table`), a growing module buffer's (SD3's crop) on the buffer loaded per scale; a per-sample float
-  scalar input (SD3's timestep) joins the integer one in the input feature-map rule. Export no longer duck-shapes.
+- **Top-k MoE written in torch (2026-10-30).** `topk_dispatch` reads index-op dispatch as `route` over dense `grouped`
+  members (Mixtral, Qwen3-MoE with `batched_mm`); the `grouped_mm` dispatch rejects precisely.
+- **Whisper; Conv1d-3d; LayerDrop rejection (2026-10-30).** One convolution rule for any spatial rank; replicated
+  position ids index a learned table; a branch on a random draw rejects with torch's lineage.
+- **Softmax over a feature dim (2026-10-30).** `feature_softmax` (router probabilities before a top-k `route`).
+- **T5's learned score bias (2026-10-30).** A parameter table read at a fixed (query, key) index and added to scores
+  traces as `score_bias`.
+- **Width-dependent and runtime-selected fixed tables, part of P0.10.3 (2026-10-30).** Written-out RoPE tables are the
+  rope primitive (frequency buffers loaded per scale); runtime-selected views of a fixed table replay at execution
+  (`offset.selected_table`); a per-sample scalar input joins the input feature-map rule.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

@@ -76,6 +76,7 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
+HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 
 
 @dataclass(frozen=True)
@@ -413,17 +414,25 @@ class Primitive:
     def keeps_hidden(self, op: Op, hidden: str) -> bool:
         """Whether a restricted input's entries held at ``hidden`` stay so held and the others stay off it, so its
         `KeyRestriction` passes through (a multiplier of exactly 0 also zeroes visible weights: the count is then an
-        upper bound); the rules assume finite activations and parameters."""
+        upper bound); the rules assume finite activations and parameters. An op that does not declare this loses the
+        restriction: it is underived where read."""
+        return False
+
+    def reveals_hidden(self, op: Op, hidden: str) -> bool:
+        """Whether the op moves every entry held at ``hidden`` to a visible value (a shifted zero weight), so every key
+        is visible: the restriction is then dropped, derived."""
         return False
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
-        the one restricted input's through an op that keeps its hidden entries (`keeps_hidden`); several: underived."""
+        the one restricted input's through an op that keeps its hidden entries (`keeps_hidden`), dropped when the op
+        reveals them (`reveals_hidden`); an op declaring neither, or several kept restrictions: underived."""
         found = [r for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        if any(r.hidden == MASKED and not self.keeps_hidden(op, MASKED) for r in found):
-            # the masked logits become finite, NaN or +inf (or stay -inf through an unknown sign): never all visible
-            return KeyRestriction(None, MASKED, f"{op.kind} {op.output.name} does not keep masked logits at -inf")
-        kept = [r for r in found if self.keeps_hidden(op, r.hidden)]       # zero weights an op moves off 0 are visible
+        lost = [r for r in found if not self.keeps_hidden(op, r.hidden) and not self.reveals_hidden(op, r.hidden)]
+        if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
+            r = min(lost, key=lambda r: r.hidden != MASKED)
+            return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
+        kept = [r for r in found if self.keeps_hidden(op, r.hidden)]
         if len(kept) > 1:
             return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
                                                         "restrictions: the keys it leaves visible are not derived")

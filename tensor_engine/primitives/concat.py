@@ -12,8 +12,8 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import (MASKED, SHIFTS, KeyRestriction, Primitive, UnsupportedFirstStepError, passes, union_restrictions,
-                   visible_keys)
+from .base import (HELD, MASKED, SHIFTS, ZERO, KeyRestriction, Primitive, UnsupportedFirstStepError, passes,
+                   union_restrictions, visible_keys)
 from .dependence import Gather
 
 
@@ -88,15 +88,22 @@ class Concat(Gather, Primitive):
 
     def visible_keys(self, op):
         """Along positions, parts restricted to fewer keys alike (`Primitive.visible_keys`) show a query the sum of
-        their visible keys: the largest part's count to leading order. Masked logits joined otherwise: not derived."""
+        their visible keys: the largest part's count to leading order; zero weights joined with an unrestricted part
+        show every key. Anything else joined with a restricted part: not derived."""
         parts = [visible_keys(x) for x in op.inputs]
-        alike = all(r is not None and r.hidden == parts[0].hidden for r in parts)
-        if op.attrs.get("along") != "positions" or not alike:
-            if any(r is not None and r.hidden == MASKED for r in parts):
-                return KeyRestriction(None, MASKED, f"concat {op.output.name} joins masked logits with other parts "
-                                                    f"along {op.attrs.get('along')}")
+        restricted = [r for r in parts if r is not None]
+        along = op.attrs.get("along")
+        if not restricted:
             return None
-        return union_restrictions(parts, parts[0].hidden)
+        hidden = restricted[0].hidden
+        if along == "positions" and all(r.hidden == hidden for r in restricted):
+            if len(restricted) == len(parts):
+                return union_restrictions(restricted, hidden)
+            if hidden == ZERO:
+                return None
+        hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
+        return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
+                                            f"{along}")
 
     def carried(self, op):
         return op.inputs
