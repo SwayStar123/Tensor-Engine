@@ -427,12 +427,12 @@ def test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_sta
 
 
 def _tent_zdot(a, z):
-    """The Z-dot term `zdot` (Lean: tensor_engine/claims/no_rank.py `ZdotMom`, Proofs/Programs/NoRank/Zdot.lean) of the
-    spiky direction t = 1 (transposed use of y2) read by the later opposite use k = 2 (forward, input x3), exactly as
-    defined: <a_1, x3>_n q_1 with q_1 the <.,.>_n-unit Gram-Schmidt direction of y2 and a_1 the executed answer
-    `ansStep` = projOut_opp(A^T q_1). Returns (q_1, <a_1, x3>_n, the term's fourth moment, max |h2 - sum L_1s a_s|)."""
-    tr = (True, True, False, True)                                  # the program's uses: h1, h2 transposed, g3 forward
-    assert [s for s in range(1) if tr[s] != tr[1]] == []             # no earlier forward direction to project out of a_1
+    """The coefficient of the Z-dot term `zdot` (Lean: tensor_engine/claims/no_rank.py `ZdotMom`,
+    Proofs/Programs/NoRank/Zdot.lean) of the spiky direction t = 1 (transposed use of y2) read by the later opposite use
+    k = 2 (forward, input x3), exactly as defined: <a_1, x3>_n q_1 with q_1 the <.,.>_n-unit Gram-Schmidt direction of y2
+    and a_1 the executed answer `ansStep` = projOut_opp(A^T q_1); no earlier direction is forward, so nothing is
+    projected out of a_1. Returns (q_1, <a_1, x3>_n, its Cauchy-Schwarz bound sqrt(ms(a_1) ms(x3)), max |h2 - sum L_1s
+    a_s|)."""
     delta, q = _tent_residual(z)
     y2 = _tent_input(z, delta)
     a1 = _mul(a.T, q)                                                # A^T q_1 = W^T q_1 / sqrt(n)
@@ -442,35 +442,52 @@ def _tent_zdot(a, z):
     h1, h2 = _mul(a.T, z), _mul(a.T, y2)
     # the revealed column h^2 = A^T y2 = L_10 a_0 + L_11 a_1 (a_0 = A^T q_0, no opposite earlier direction): a_1 is the answer
     drift = np.max(np.abs(h2 - l10 * _mul(a.T, q0) - l11 * a1))
-    coef = np.mean(a1 * _tent_x3(h1, h2))
-    return q, coef, np.mean((coef * q) ** 4), drift
+    x3 = _tent_x3(h1, h2)
+    return q, np.mean(a1 * x3), math.sqrt(np.mean(a1 * a1) * np.mean(x3 * x3)), drift
+
+
+ZDOT_COEF_BOUND = 10.0                                              # on the 90% quantile of sqrt(n) |<a_1, x3>_n|
+
+
+def _zdot_bounded(stats):
+    """The claim's observable form: the scaled coefficient stays O(1) (90% quantile below ZDOT_COEF_BOUND at every width,
+    median and 90% quantile at the widest within 1.5x of the narrowest) and the term's fourth-moment median and 90%
+    quantile at the widest are no larger than at the narrowest. stats[n] = (scaled coefficients, term fourth moments)."""
+    widths = sorted(stats)
+    coef = [np.quantile(stats[n][0], [0.5, 0.9]) for n in widths]
+    term = [np.quantile(stats[n][1], [0.5, 0.9]) for n in widths]
+    return (all(c[1] < ZDOT_COEF_BOUND for c in coef) and bool(np.all(coef[-1] <= 1.5 * coef[0]))
+            and bool(np.all(term[-1] <= term[0])))
 
 
 def test_spiky_direction_zdot_term_has_bounded_fourth_moment():
     """ZdotMom is weaker than the direction bounds. In the spike program the Z-dot term of the spiky direction t = 1 (q_1
-    above), read by the later opposite use k = 2, is <a_1, x3>_n q_1 (`_tent_zdot`). Observed (seed means over 60 / 40 /
-    30 draws at n = 500 / 2000 / 4000, deterministic seeds): its fourth moment (1/n) sum_i (<a_1, x3>_n q_1,i)^4 is
-    0.28 / 0.014 / 0.00086 (standard errors 0.21 / 0.008 / 0.0002: a heavy-tailed mean), i.e. it falls by orders of
-    magnitude, while the direction's own fourth moment (median of mean q^4) rises 59 / 91 / 105. The coefficient
-    <a_1, x3>_n is O(n^(-1/2)) (a_1 = A^T q_1 is iid N(0, 1) independent of the coordinates x3 reads, up to the term
-    21 L_11 <a_1, a_1> of the amplified difference, L_11 ~ n^(-3/4) the pivot), which beats the n^(1/2) growth of
-    mean q^4: coef^4 q^4 ~ n^(-3/2) to n^(-5/2). The Cauchy-Schwarz bound |<a_1, x3>_n| <= sqrt(ms(a_1) ms(x3)) = O(1)
-    behind the direction bounds would allow growth. Asserted: no growth (each width's mean is below the previous
-    width's plus 5 combined standard errors; the limit is 0, so no 5 sigma statement about a nonzero limit is made),
-    the direction's median fourth moment grows, and the answer identity h^2 = L_10 a_0 + L_11 a_1 holds to float32
-    matvec error (< 1e-4, measured about 5e-6), so a_1 is the executed answer."""
-    means, errs, q4_medians = {}, {}, {}
+    above), read by the later opposite use k = 2, is <a_1, x3>_n q_1 (`_tent_zdot`). Observed over 60 / 40 / 30 draws at
+    n = 500 / 2000 / 4000 (deterministic seeds; median, 90% quantile): the scaled coefficient sqrt(n) |<a_1, x3>_n| is
+    2.3, 7.1 / 1.8, 6.7 / 2.3, 5.3 (O(1): the coefficient is O(n^(-1/2)); a_1 = A^T q_1 is iid N(0, 1) independent of
+    the coordinates x3 reads, up to the term 21 L_11 <a_1, a_1> of the amplified difference), and the term's fourth
+    moment (1/n) sum_i (<a_1, x3>_n q_1,i)^4 is 5.3e-3, 0.28 / 3.5e-4, 0.026 / 3.3e-4, 2.7e-3 (no growth), while the
+    direction's own fourth moment (median of mean q^4) rises 59 / 91 / 105. Quantiles, not means: ZdotMom is a
+    statement in probability and the term is heavy-tailed. The Cauchy-Schwarz bound |<a_1, x3>_n| <= sqrt(ms(a_1)
+    ms(x3)) behind the direction bounds, in the coefficient's place, gives scaled coefficients 29 / 59 / 84 (growing
+    like sqrt(n)) and term fourth-moment medians 176 / 270 / 357 (90%: 609 / 1832 / 1081); the negative control asserts
+    that `_zdot_bounded` rejects it. The answer identity h^2 = L_10 a_0 + L_11 a_1 holds to float32 matvec error
+    (< 1e-4, measured about 5e-6), so a_1 is the executed answer."""
+    true, cs, q4_medians = {}, {}, {}
     for n, seeds in ((500, 60), (2000, 40), (4000, 30)):
-        zdot4, q4 = [], []
+        rows, q4 = [], []
         for seed in range(seeds):
             rng = np.random.default_rng((n, seed))
             a = rng.standard_normal((n, n), dtype=np.float32) / np.float32(math.sqrt(n))
-            q, _, term4, drift = _tent_zdot(a, rng.standard_normal(n))
+            q, coef, bound, drift = _tent_zdot(a, rng.standard_normal(n))
             assert drift < 1e-4, (n, seed, drift)
-            zdot4.append(term4)
+            rows.append([math.sqrt(n) * abs(coef), np.mean((coef * q) ** 4), math.sqrt(n) * bound, np.mean((bound * q) ** 4)])
             q4.append(np.mean(q ** 4))
-        means[n], errs[n], q4_medians[n] = np.mean(zdot4), np.std(zdot4, ddof=1) / math.sqrt(seeds), np.median(q4)
-    widths = sorted(means)
+        rows = np.array(rows)
+        true[n], cs[n], q4_medians[n] = (rows[:, 0], rows[:, 1]), (rows[:, 2], rows[:, 3]), np.median(q4)
+    widths = sorted(true)
     assert q4_medians[widths[-1]] > q4_medians[widths[0]], q4_medians              # the regime: the direction is spiky
-    for small, big in zip(widths, widths[1:]):
-        assert means[big] <= means[small] + 5 * math.hypot(errs[small], errs[big]), (means, errs)
+    assert _zdot_bounded(true), {n: [np.quantile(v, [0.5, 0.9]) for v in true[n]] for n in widths}
+    assert not _zdot_bounded(cs), {n: [np.quantile(v, [0.5, 0.9]) for v in cs[n]] for n in widths}   # negative control
+    assert min(np.quantile(cs[n][0], 0.5) for n in widths) > 2 * ZDOT_COEF_BOUND       # every width violates the bound, widely
+    assert np.median(cs[widths[-1]][1]) > np.median(cs[widths[0]][1])                  # and the fourth-moment median grows
