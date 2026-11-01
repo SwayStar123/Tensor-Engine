@@ -223,5 +223,5 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
         return compute(op, xs, p, ctx)
     key = ("forward", op, id(ctx.assumptions), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
     replayed, terms = _call(key, ctx, lambda view: compute(op, xs, p, view),
-                            lambda found: _pooled(exact_key(found), tuple(found)), False)
+                            lambda found: _pooled(("forward", exact_key(found)), tuple(found)), False)
     return terms if replayed is None else list(replayed)

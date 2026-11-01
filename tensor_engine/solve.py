@@ -1381,14 +1381,15 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
                        constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
     """`_lexicographic_solve`, once per equal LP within a `derive` call (`_solve_memo`: the case split of
     `desiderata.enforce` meets the same pieces again, and `_certify_branches` re-solves its tree). The key is every
-    input the solve reads but ``constraint_set``, which only names an infeasibility: a failed solve is not remembered.
+    input the solve reads but ``constraint_set``, which only names an infeasibility (a failed solve is not remembered),
+    and the module constants (TOL, DENOMINATOR, the HiGHS options), assumed fixed.
     A hit gives the remembered values of ``point`` and fresh copies of the solution and its certificate."""
     memo = _solve_memo.get()
     if memo is None:
         return _lexicographic_solve(rows, variables, order, axis, pinned, point, constraint_set)
     certificates = _solve_certificates.get()
     key = ("lexmax", tuple(expr for expr, _ in rows), tuple(str(why) for _, why in rows), tuple(variables),
-           tuple(order), axis if isinstance(axis, str) else (str(axis), tuple(axis.items())),
+           tuple(order), axis if isinstance(axis, str) else tuple(axis.items()),
            tuple((v, type(x), x) for v, x in pinned.items()), certificates is not None)
     if key not in memo:
         values: list = []
@@ -1436,11 +1437,12 @@ def _row_forms(exprs: list[Affine], variables: list[Var], weights: dict[str, Fra
 
 def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
     """A copy of a certificate as `_lexicographic_solve` makes it, sharing no container with it."""
-    copy = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
-                                   if isinstance(value := getattr(certificate, f.name), (list, dict))})
-    copy.rows = [(dict(form), bound) for form, bound in certificate.rows]
-    copy.steps = [(target, dict(dual)) for target, dual in certificate.steps]
-    return copy
+    assert not (certificate.samples or certificate.sample_inputs or certificate.disjunctions or certificate.levels)
+    copied = {f.name: type(value)(value) for f in fields(certificate)
+              if isinstance(value := getattr(certificate, f.name), (list, dict))}
+    copied["rows"] = [(dict(form), bound) for form, bound in certificate.rows]
+    copied["steps"] = [(target, dict(dual)) for target, dual in certificate.steps]
+    return replace(certificate, **copied)
 
 
 def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],

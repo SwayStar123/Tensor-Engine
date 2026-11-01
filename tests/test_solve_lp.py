@@ -91,6 +91,47 @@ def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
         solve._solve_memo.reset(memo_token)
 
 
+def test_failed_solve_is_not_remembered_and_leaves_point_as_uncached():
+    """An Infeasible or Unbounded solve raises again on every call, with ``point`` as a fresh solve leaves it; a
+    ``constraint_set`` that differs reaches the message (it is not in the key, and nothing is cached to carry it)."""
+    cases = [(_rows([({A: 1}, -1), ({A: -1}, -1)]), [A], [A], solve.Infeasible),
+             (_rows([({B: 1}, 1)]), [A, B], [B, A], solve.Unbounded)]
+    memo = {}
+    token = solve._solve_memo.set(memo)
+    try:
+        for rows, variables, order, error in cases:
+            expected = []
+            fresh_token = solve._solve_memo.set(None)
+            try:
+                with pytest.raises(error):
+                    solve._lexicographic_max(rows, variables, order, "width", {}, expected)
+            finally:
+                solve._solve_memo.reset(fresh_token)
+            for _ in range(2):
+                point = []
+                with pytest.raises(error):
+                    solve._lexicographic_max(rows, variables, order, "width", {}, point)
+                assert point == expected
+                assert not [key for key in memo if key[0] == "lexmax"]
+        with pytest.raises(solve.Infeasible, match="named set are infeasible"):
+            solve._lexicographic_max(*cases[0][:3], "width", {}, None, "named set")
+    finally:
+        solve._solve_memo.reset(token)
+
+
+def test_constraint_set_is_not_in_the_memo_key():
+    rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
+    memo = {}
+    token = solve._solve_memo.set(memo)
+    try:
+        args = (rows, [A], [A], "width", {})
+        first = solve._lexicographic_max(*args)
+        assert solve._lexicographic_max(*args, None, "another set") == first
+        assert len([key for key in memo if key[0] == "lexmax"]) == 1
+    finally:
+        solve._solve_memo.reset(token)
+
+
 def test_row_forms_are_shared_only_between_equal_variables_and_weights():
     """`_row_forms` in `derive`'s memo equals its computation outside, per (variables, weights) and for equal
     expressions that are other objects."""

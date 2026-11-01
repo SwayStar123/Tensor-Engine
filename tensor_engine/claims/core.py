@@ -187,6 +187,7 @@ def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
 # terms, so they are shared.
 @lru_cache(maxsize=1 << 16)
 def _reading(by_id: _ById, inputs: tuple[tuple[str, Any], ...]) -> tuple[Mono, ...]:
+    # `Envelope` has only ``groups``, so ``key[1]`` (an `exact_key`) rebuilds it exactly
     return tuple(_evaluate(by_id.claim, {name: Envelope(key[1]) if type(key) is tuple else key
                                          for name, key in inputs}))
 

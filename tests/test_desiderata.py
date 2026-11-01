@@ -223,7 +223,7 @@ def test_pruning_skips_only_pairs_whose_unbounded_parts_differ():
     from tensor_engine.exponents import mono_max
     from tensor_engine.solve import _implies, _unbounded_part
     rng = random.Random(0)
-    variables = [Var(kind, owner) for kind in ("mu", "sigma", "alpha", "F", "Dshared") for owner in "pq"]
+    variables = [Var(kind, owner) for kind in ("mu", "sigma", "alpha", "M", "F", "Dshared") for owner in "pq"]
     consts = [Mono.of(width=F(k, 2)) for k in range(-2, 3)] + [mono_max([Mono.of(width=1), Mono.of(depth=-1)])]
 
     def affine():
@@ -238,6 +238,28 @@ def test_pruning_skips_only_pairs_whose_unbounded_parts_differ():
             pa, pb = _unbounded_part(a), _unbounded_part(b)
             assert pa is None or pb is None or pa == pb
     assert implied > 100
+    twice = Affine(Mono.of(width=1), ((variables[0], F(1)), (variables[0], F(1))))
+    assert _unbounded_part(twice) is None                                       # a repeated variable
+    assert _unbounded_part(Affine.var(Var("unknown", "p"))) is None             # an unknown kind
+    assert _unbounded_part(Affine.var(Var("M", "p"))) == frozenset({(Var("M", "p"), 1)})
+    for a, b in [(twice, twice), (twice, affine()), (Affine.var(Var("unknown", "p")), affine())]:
+        assert None in (_unbounded_part(a), _unbounded_part(b))                 # so `_pruned` asks `_implies`
+        assert isinstance(_implies(a, b), bool)
+
+
+def test_pruning_without_the_unbounded_part_skip_is_the_same(monkeypatch):
+    """The skip only saves `_implies` calls: on a realistic derivation's pruning input `_pruned` equals the result
+    with every pair asked."""
+    seen = []
+    real = solve._pruned
+    monkeypatch.setattr(solve, "_pruned", lambda desiderata: seen.append(desiderata) or real(desiderata))
+    derive_for(transformer(), ADAM)
+    monkeypatch.undo()
+    desiderata = max(seen, key=len)
+    skipping = solve._pruned(desiderata)
+    assert skipping.steps
+    monkeypatch.setattr(solve, "_unbounded_part", lambda expr: None)
+    assert solve._pruned(desiderata) == skipping
 
 
 def test_pruning_memo_changes_no_decision(monkeypatch):
