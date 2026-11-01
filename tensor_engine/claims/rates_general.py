@@ -119,8 +119,8 @@ NETSOR_MLP_T_STEPS_RATE = Claim(
                "regular (`RatesGen.PhiReg`) with constants `RatesGen.tPhiC`, `tPsiC` at every Θ. (2) For every t <= T, "
                "n >= 1, ε > 0: P(|f_t − f*_t| >= ε) <= R.A/(n ε²) + R.B/n, f_t the executed output after t steps, "
                "f*_t the limit of `netsor_mlp_t_steps_executed_free`, R = `rMom` of the program at Θ = `thBd`. "
-               "CONDITIONAL until `netsor_mlp_t_steps_rate_witness` is proved: (ii) is shown satisfiable only there "
-               "(T = 1, linear act), and can fail in real training (a vanishing limit loss derivative at a reused "
+               "(ii) is shown satisfiable by `netsor_mlp_t_steps_rate_witness` (T = 1, linear act; not for T >= 2 or "
+               "nonlinear act), and can fail in real training (a vanishing limit loss derivative at a reused "
                "backward use, η = 0, linearly dependent limit features); there only "
                "`netsor_mlp_t_steps_executed_free` (no rate) applies. The constant is 10^(6.4e7) at T = 1 with Θ = 3 "
                "(the witness at y = η = 1) and 10^(5.9e56) with Θ = `thBd`."),
