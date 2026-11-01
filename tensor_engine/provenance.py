@@ -409,7 +409,8 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
         if op.param is not None and op.param.trainable:
             with claims_used(), claim_terms_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
                 rules.param_activation(op, [ONE] * len(op.inputs), assumptions)
-            unstated = [r.name for _, r in regimes if r not in primitives.of(op).stated(op, assumptions)]
+            stated = primitives.of(op).stated(op, assumptions)
+            unstated = [r.name for _, r in regimes if r not in stated]
             if unstated:
                 raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
                                    f"which its {op.kind}'s stated lacks")

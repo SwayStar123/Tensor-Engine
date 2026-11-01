@@ -2,8 +2,8 @@
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
-from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
-                                       VANISHING_Z_DOT, declared_positions)
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, STATED_DESIDERATA,
+                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -243,10 +243,8 @@ def test_tested_use_conditions_are_stated_only_over_a_growing_fan_in(grows):
 
 @pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_out", "fixed_fan_out"])
 def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan_in(grows):
-    """x -> V -> W -> relu -> R with V's and W's forward fan-ins fixed: neither use's forward (`Linear.stated`) states the
-    tested-use conditions; W's grown part acts on g with the fans swapped (`OnTestedInput` over W's fan-out), so V rests
-    on them through that backward gate alone, and only where W's fan-out grows (R's fixed fan-out gives W none; R
-    carries its own forward's)."""
+    """x -> V -> W -> relu -> R, V's and W's forward fan-ins fixed: V rests on the tested-use conditions only through W's
+    backward (`OnTestedInput`, the fans swapped), where W's fan-out grows."""
     from tensor_engine import ADAM, Graph, derive_for
     g = Graph()
     d_in, mid, out = g.dim("in"), g.dim("mid"), g.dim("out")
@@ -259,6 +257,28 @@ def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan
     assert forward == ({"R"} if grows else set())
     assert {name for name, found in d.param_stated.items() if TESTED_USE_NONCANCELLATION in found} == (
         {"V", "R"} if grows else set())
+
+
+@pytest.mark.parametrize("grows", [True, False], ids=["growing_member_fan_out", "fixed_member_fan_out"])
+def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows):
+    """x -> B -> routed W -> R: W's backward reads a routed member's M (`BACKWARD_READS_M`), so B, unrouted, rests on
+    ROUTED_SIGN_COHERENCE through it where W's member fan-out (the swapped fan-in) grows, and not where it is fixed; W
+    carries its own forward's (growing fan-in)."""
+    from tensor_engine import ADAM, Graph, derive_for
+    g = Graph()
+    d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
+    h = g.dim("h", **({"width": 1} if grows else {}))
+    experts, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    x = g.input("x", d_in, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.linear(g.linear(x, d, "B"), (experts, h), "W")
+    g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
+    d = derive_for(g, ADAM)
+    forward = {op.param.name for op in g.ops
+               if op.param is not None and ROUTED_SIGN_COHERENCE in primitives.of(op).stated(op, d.assumptions)}
+    assert forward == {"W"}
+    assert {name for name, found in d.param_stated.items() if ROUTED_SIGN_COHERENCE in found} == (
+        {"B", "W"} if grows else {"W"})
 
 
 def test_a_gated_claim_reads_its_regime_only_at_a_growing_count():
@@ -435,7 +455,9 @@ def test_attention_gradient_regimes_over_the_queries_per_key_are_never_dropped(k
     keys = Mono.of(seq=1) if keys_grow else ONE
     d_in, heads, head_dim, out = g.dim("in"), g.dim("heads"), g.dim("head_dim", width=1), g.dim("out")
     x = g.input("x", d_in, encoding="dense")
-    q, k, v = (g.linear(x, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    source = x if keys_grow else g.input("source", d_in, encoding="dense")     # cross-attention: its own source
+    q = g.linear(x, (heads, head_dim), "W_q")
+    k, v = (g.linear(source, (heads, head_dim), name) for name in ("W_k", "W_v"))
     probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", keys=keys), "probs", mask="none", keys=keys)
     g.loss(g.linear(g.attend(probs, v, "attn", keys=keys), out, "R"))
     assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == ({"W_q", "W_k"} if keys_grow else {"W_k"})
@@ -812,25 +834,28 @@ def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut
     assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=Assumptions(gradient_scale="init")) == set()
 
 
-@pytest.mark.parametrize("experts_grow,top_grows", [(True, True), (True, False), (False, False)],
-                         ids=["growing_top", "fixed_top", "fixed_experts_and_top"])
-def test_per_block_action_is_stated_over_growing_experts_per_active_block_and_member_coherence_over_growing_active_blocks(
-        experts_grow, top_grows):
+@pytest.mark.parametrize("experts_axes,top_axes,per_block,aligned", [
+    ({"experts": 1, "top": 1}, {"top": 1}, {"A", "B"}, {"A", "B"}),
+    ({"experts": 1, "top": 1}, {}, {"A", "B"}, set()),
+    ({}, {}, set(), set()),
+    ({"top": 1}, {"top": 1}, set(), {"A", "B"}),
+], ids=["growing_top", "fixed_top", "fixed_experts_and_top", "fixed_experts_per_top"])
+def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligned):
     """W's grown part acts on a gradient on top of the experts' blocks (`linear.routed_grown`): read block by block
-    (`PER_BLOCK_ACTION`, (N / k)^1/2 below Muon's whole-matrix spectral bound) where N / k grows, whatever the top
-    count; the blocks' coherent sum (`ALIGNED_MEMBERS`) is about the active blocks, so a fixed top states nothing."""
+    (`PER_BLOCK_ACTION`, (N / k)^1/2 below Muon's whole-matrix spectral bound) where N / k grows, not where N and k grow
+    together; the blocks' coherent sum (`ALIGNED_MEMBERS`) is about the active blocks, so a fixed top states nothing."""
     from tensor_engine import MUON, Graph
     from tensor_engine.assumptions import ALIGNED_MEMBERS, PER_BLOCK_ACTION
     g = Graph(positions=Mono.of(positions=1))
     d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
-    experts = g.dim("experts", base_size=8, **({"experts": 1, "top": 1} if experts_grow else {}))
-    top = g.dim("top", base_size=2, **({"top": 1} if top_grows else {}))
+    experts = g.dim("experts", base_size=8, **experts_axes)
+    top = g.dim("top", base_size=2, **top_axes)
     x = g.input("x", d_in, encoding="dense")
     scores = g.act(g.linear(g.linear(x, d, "A"), experts, "router"), "sigmoid", "scores")
     values = g.linear(g.linear(x, d, "B"), (experts, d), "W")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
-    assert _carriers(g, PER_BLOCK_ACTION, MUON) == ({"A", "B"} if experts_grow else set())
-    assert _carriers(g, ALIGNED_MEMBERS, MUON) == ({"A", "B"} if top_grows else set())
+    assert _carriers(g, PER_BLOCK_ACTION, MUON) == per_block
+    assert _carriers(g, ALIGNED_MEMBERS, MUON) == aligned
 
 
 def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):

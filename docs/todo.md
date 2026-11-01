@@ -756,7 +756,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        0.749 on a second layer, 0.796 under a random key bias, 0.785 / 0.775 in the slot cases, 0.79 / 0.77 / 0.79 for
        4 x 6 causal, unmasked and windowed; T = 4's key slot gradient 0.776 of the executed); unequal powers from an
        upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
-       not centre the score RMS (no per-position energies; position concat weights its parts alike);
+       not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
+       reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,
+       independent values 0.300 / 0.232; the sink case at value rho 1 is an xfail in `test_score_row_law.py`);
        `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
        of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp, T = 3, skewed law:
        W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need several draws or a
@@ -796,7 +798,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        key/value positions needs rectangular / padded mask semantics.
        The keys' and values' gradients (`Contract` / `Attend.backward`) sum over the queries attending each key but read
        the key count: exact for unmasked self-attention, wrong for cross-attention and window / top-k masks (their
-       regimes are stated ungated meanwhile). Needs the query count from the frontend (it builds `Graph()` at a fixed seq
+       regimes are stated ungated meanwhile, which over-states them for a fixed query set: attention pooling with a
+       learned query, Perceiver latents). Needs the query count from the frontend (it builds `Graph()` at a fixed seq
        and passes growing keys) and a transposed visible count per key mask (2026-11-01; reverted attempt 86ccb843).
     4. **Rules as data, per-parameter exposure and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
