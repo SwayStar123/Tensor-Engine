@@ -26,7 +26,7 @@ private theorem norm_mono {d : ℕ} (f g : Vec d) (h : ∀ i, |f i| ≤ |g i|) :
   simp only [EuclideanSpace.real_norm_sq_eq]
   exact Finset.sum_le_sum fun i _ => (sq_le_sq).2 (h i)
 
-private theorem norm_le_sum {d k : ℕ} (f : Vec d) (g : Fin k → Vec d) {L : ℝ} (hL : 0 ≤ L)
+theorem norm_le_sum {d k : ℕ} (f : Vec d) (g : Fin k → Vec d) {L : ℝ} (hL : 0 ≤ L)
     (hf : ∀ i, |f i| ≤ L * ∑ j, |g j i|) : ‖f‖ ≤ L * ∑ j, ‖g j‖ := by
   let a : Fin k → Vec d := fun j => WithLp.toLp 2 fun i => |g j i|
   have ha : ∀ j, ‖a j‖ = ‖g j‖ := by
@@ -142,7 +142,7 @@ theorem step_error_bound (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : �
   have hI : X ≤ L * b * u + tx := input_error_bound S h hN G H hL hMF hLip
   have hs := scale_bounds (hn (S.source (S.mat k))) (h (S.source (S.mat k)))
     (hδ (S.source (S.mat k))) hhalf
-  have hM := next_norm_bound S h hn hN W G H K hK0 hK
+  have hM := next_norm_bound S h hN W G H K hK0 hK
   have hfirst : scale (n (S.source (S.mat k))) (N (S.source (S.mat k))) * K * X ≤
       Real.sqrt 2 * K * (R * d) * (L * u + tx / b) := by
     calc
@@ -171,32 +171,47 @@ theorem step_error_bound (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : �
 /-- The finite-horizon assumptions use one operator bound for each original matrix. -/
 structure PropagationAssumptions (n N : C → ℕ) (W : WIdx S N → ℝ) (T : ℕ) (K L R δ : ℝ) : Prop where
   le : ∀ c, n c ≤ N c
-  small_pos : ∀ c, 0 < n c
   large_pos : ∀ c, 0 < N c
-  K_nonneg : 0 ≤ K
   L_nonneg : 0 ≤ L
-  R_nonneg : 0 ≤ R
   loss : ∀ c, 1 - (n c : ℝ) / N c ≤ δ
   half : δ ≤ 1 / 2
   momentFree : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u
   lipschitz : ∀ k < T, ∀ u v,
-    |S.φ k 0 u - S.φ k 0 v| ≤ L * ∑ j, |u j - v j|
+    |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|
   /-- R converts normalized input errors to normalized output errors. -/
   aspect : ∀ k < T,
     Real.sqrt (N (S.inputClass k)) ≤ R * Real.sqrt (N (S.outputClass k))
   operator : ∀ w v, ‖linearE (factor S N w) (matrix S W w) v‖ ≤ K * ‖v‖
 
-/-- A finite, explicit upper bound for every executed instruction amplitude. -/
-def amplitude (T : ℕ) : ℝ := ∑ k : Fin T, |S.σ k|
+namespace PropagationAssumptions
+
+variable {S} {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
 
 omit [DecidableEq C] in
-private theorem amplitude_nonneg (T : ℕ) : 0 ≤ amplitude S T :=
-  Finset.sum_nonneg fun k _ => abs_nonneg (S.σ k)
+theorem small_pos (P : PropagationAssumptions S n N W T K L R δ) (c : C) : 0 < n c := by
+  by_contra hn
+  have hz : n c = 0 := Nat.eq_zero_of_not_pos hn
+  have hh := P.loss c
+  simp only [hz, Nat.cast_zero, zero_div, sub_zero] at hh
+  linarith [P.half]
 
 omit [DecidableEq C] in
-private theorem amplitude_bound {T k : ℕ} (hk : k < T) : |S.σ k| ≤ amplitude S T := by
-  exact Finset.single_le_sum (f := fun j : Fin T => |S.σ j|)
-    (fun j _ => abs_nonneg (S.σ j)) (Finset.mem_univ (⟨k, hk⟩ : Fin T))
+theorem K_nonneg (P : PropagationAssumptions S n N W T K L R δ) : 0 ≤ K := by
+  let w := S.mat 0
+  let v : Vec (N (S.source w)) := WithLp.toLp 2 fun _ => 1
+  have hv : v ≠ 0 := by
+    intro he
+    have hi := congrArg (fun x : Vec (N (S.source w)) => x ⟨0, P.large_pos _⟩) he
+    simp [v] at hi
+  have hh := (norm_nonneg _).trans (P.operator w v)
+  exact nonneg_of_mul_nonneg_left hh (norm_pos_iff.2 hv)
+
+omit [DecidableEq C] in
+theorem R_nonneg (P : PropagationAssumptions S n N W T K L R δ) {k : ℕ} (hk : k < T) : 0 ≤ R := by
+  have hh := (Real.sqrt_nonneg _).trans (P.aspect k hk)
+  exact nonneg_of_mul_nonneg_left hh (Real.sqrt_pos.2 (by exact_mod_cast P.large_pos _))
+
+end PropagationAssumptions
 
 /-- Error of the actual coupled executions at an instruction. -/
 def pathError (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ) (k : ℕ) : ℝ :=
@@ -216,7 +231,7 @@ private theorem execute_cast (n : C → ℕ) (W : WIdx S n → ℝ) {k t : ℕ} 
     rw [he, execute, Fin.snoc_castSucc]
     exact ih
 
-private theorem execute_at (n : C → ℕ) (W : WIdx S n → ℝ) {k : ℕ} (j : Fin k) :
+theorem execute_at (n : C → ℕ) (W : WIdx S n → ℝ) {k : ℕ} (j : Fin k) :
     execute S n W k j = next S n W (execute S n W j.val) := by
   have ht : j.val + 1 ≤ k := j.isLt
   have he := execute_cast S n W ht (Fin.last j.val)
@@ -232,26 +247,16 @@ private theorem execution_error_eq (h : ∀ c, n c ≤ N c) (W : WIdx S N → �
 /-- The pathwise recursion for every instruction of the actual evaluator. -/
 theorem execution_recursion {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
     (P : PropagationAssumptions S n N W T K L R δ) {k : ℕ} (hk : k < T) :
-    pathError S P.le W k ≤ (Real.sqrt 2 * K * R * (amplitude S T * L)) *
+    pathError S P.le W k ≤ (Real.sqrt 2 * K * R * L) *
       ∑ j : Fin k, pathError S P.le W j + forcing S P.le W K R δ k := by
-  have hLip : ∀ u v,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤
-        (amplitude S T * L) * ∑ j, |u j - v j| := by
-    intro u v
-    calc
-      _ = |S.σ k| * |S.φ k 0 u - S.φ k 0 v| := by rw [← mul_sub, abs_mul]
-      _ ≤ amplitude S T * (L * ∑ j, |u j - v j|) :=
-        mul_le_mul (amplitude_bound S hk) (P.lipschitz k hk u v)
-          (abs_nonneg _) (amplitude_nonneg S T)
-      _ = _ := by ring
   have he := step_error_bound S P.le P.small_pos P.large_pos W
     (execute S n (crop S P.le W) k) (execute S N W k)
-    P.K_nonneg (mul_nonneg (amplitude_nonneg S T) P.L_nonneg) P.loss P.half
+    P.K_nonneg P.L_nonneg P.loss P.half
     (P.aspect k hk) (P.momentFree k hk)
-    hLip (P.operator (S.mat k))
+    (P.lipschitz k hk) (P.operator (S.mat k))
   simpa only [execution_error_eq, pathError, forcing] using he
 
-private theorem sum_recursion_bound {e f : ℕ → ℝ} {A : ℝ} (hA : 0 ≤ A) {T : ℕ}
+theorem sum_recursion_bound {e f : ℕ → ℝ} {A : ℝ} (hA : 0 ≤ A) {T : ℕ}
     (hf : ∀ k < T, 0 ≤ f k)
     (hr : ∀ k < T, e k ≤ A * ∑ j ∈ Finset.range k, e j + f k) :
     ∀ k ≤ T, ∑ j ∈ Finset.range k, e j ≤ (1 + A) ^ k * ∑ j ∈ Finset.range k, f j := by
@@ -272,7 +277,7 @@ private theorem sum_recursion_bound {e f : ℕ → ℝ} {A : ℝ} (hA : 0 ≤ A)
 theorem execution_error_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
     (P : PropagationAssumptions S n N W T K L R δ) {k : ℕ} (hk : k < T) :
     error S n N (execute S n (crop S P.le W) T) (execute S N W T) ⟨k, hk⟩ ≤
-      (1 + Real.sqrt 2 * K * R * (amplitude S T * L)) ^ (k + 1) *
+      (1 + Real.sqrt 2 * K * R * L) ^ (k + 1) *
       ∑ j ∈ Finset.range (k + 1), forcing S P.le W K R δ j := by
   rw [execution_error_eq]
   have hδ0 : 0 ≤ δ := by
@@ -283,12 +288,11 @@ theorem execution_error_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
   have hf : ∀ j < T, 0 ≤ forcing S P.le W K R δ j := by
     intro j _
     have hK0 := P.K_nonneg
-    have hR0 := P.R_nonneg
+    have hR0 := P.R_nonneg hk
     dsimp [forcing, localForcing, discarded]
     positivity
-  have hA : 0 ≤ Real.sqrt 2 * K * R * (amplitude S T * L) := by
-    exact mul_nonneg (mul_nonneg (mul_nonneg (Real.sqrt_nonneg _) P.K_nonneg) P.R_nonneg)
-      (mul_nonneg (amplitude_nonneg S T) P.L_nonneg)
+  have hA : 0 ≤ Real.sqrt 2 * K * R * L := by
+    exact mul_nonneg (mul_nonneg (mul_nonneg (Real.sqrt_nonneg _) P.K_nonneg) (P.R_nonneg hk)) P.L_nonneg
   have hb := sum_recursion_bound hA hf (fun j hj => by
     simpa only [← Fin.sum_univ_eq_sum_range] using execution_recursion S P hj)
     (k + 1) (Nat.succ_le_iff.2 hk)
@@ -319,30 +323,53 @@ private theorem tanh_lipschitz (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x 
       (fun t (_ : t ∈ Set.univ) => hb t) (convex_univ : Convex ℝ (Set.univ : Set ℝ))
       (Set.mem_univ y) (Set.mem_univ x)
 
-/-- A forward instruction followed by transposed reuse, with tanh of the history sum. -/
-def tanhSpec : Spec Unit where
+/-- Two dimension classes with forward use followed by transposed reuse. -/
+def tanhSpec : Spec Bool where
   M := 1
-  source := fun _ => ()
-  target := fun _ => ()
+  source := fun _ => false
+  target := fun _ => true
   mat := fun _ => 0
   tr := fun k => decide (k ≠ 0)
   σ := fun _ => 1
   φ := fun _ _ u => Real.tanh (1 + ∑ j, u j)
   ψ := fun _ _ _ => 0
-  momentClass := fun _ => ()
+  momentClass := fun _ => false
 
-/-- The fused large matrix is the identity and has operator norm one. -/
-def tanhWeights : WIdx tanhSpec (fun _ => 2) → ℝ := fun x =>
-  if x.2.1 = x.2.2 then Real.sqrt 2 else 0
+def tanhSmall (c : Bool) : ℕ := if c then 3 else 2
+def tanhLarge (c : Bool) : ℕ := if c then 4 else 3
+
+/-- The fused matrix embeds three coordinates into four, with a zero last row. -/
+def tanhWeights : WIdx tanhSpec tanhLarge → ℝ := fun x =>
+  if x.2.1.val = x.2.2.val then Real.sqrt 3 else 0
+
+private theorem selection_norm (v : Vec 3) :
+    ‖linearE (1 / Real.sqrt 3)
+      (fun i : Fin 4 => fun j : Fin 3 => if i.val = j.val then Real.sqrt 3 else 0) v‖ ≤ ‖v‖ := by
+  apply (sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)).1
+  rw [EuclideanSpace.real_norm_sq_eq, EuclideanSpace.real_norm_sq_eq]
+  have he : ∀ i : Fin 4,
+      linearE (1 / Real.sqrt 3)
+        (fun i : Fin 4 => fun j : Fin 3 => if i.val = j.val then Real.sqrt 3 else 0) v i =
+          if hi : i.val < 3 then v ⟨i, hi⟩ else 0 := by
+    intro i
+    rw [linearE_apply]
+    fin_cases i <;> simp [Fin.sum_univ_succ, mul_comm,
+      Real.sqrt_ne_zero'.2 (by norm_num : (0 : ℝ) < 3)]
+  simp_rw [he]
+  norm_num [Fin.sum_univ_succ]
 
 private theorem tanh_assumptions :
-    PropagationAssumptions tanhSpec (fun _ => 1) (fun _ => 2) tanhWeights 2 1 1 1 (1 / 2) := by
-  refine ⟨(fun _ => by norm_num), (fun _ => by norm_num), (fun _ => by norm_num),
-    (by norm_num), (by norm_num), (by norm_num), (fun _ => by norm_num), (by norm_num),
-    ?_, ?_, ?_, ?_⟩
-  · intro k hk μ μ' u
+    PropagationAssumptions tanhSpec tanhSmall tanhLarge tanhWeights 2 1 1 2 (1 / 3) := by
+  refine ⟨?_, ?_, (by norm_num), ?_, (by norm_num), ?_, ?_, ?_, ?_⟩
+  · intro c
+    cases c <;> norm_num [tanhSmall, tanhLarge]
+  · intro c
+    cases c <;> norm_num [tanhLarge]
+  · intro c
+    cases c <;> norm_num [tanhSmall, tanhLarge]
+  · intro k _ μ μ' u
     rfl
-  · intro k hk u v
+  · intro k _ u v
     simp only [tanhSpec, one_mul]
     calc
       |Real.tanh (1 + ∑ j, u j) - Real.tanh (1 + ∑ j, v j)| ≤
@@ -352,38 +379,77 @@ private theorem tanh_assumptions :
         congr 1
         ring
       _ ≤ ∑ j, |u j - v j| := Finset.abs_sum_le_sum_abs _ _
-  · intro k hk
-    simp only [one_mul, le_refl]
+  · intro k _
+    have h3 : 0 ≤ Real.sqrt 3 := Real.sqrt_nonneg _
+    have hs : Real.sqrt 3 ^ 2 = 3 := Real.sq_sqrt (by norm_num)
+    have h4 : Real.sqrt 4 = 2 := by
+      have hh := Real.sqrt_sq_eq_abs (2 : ℝ)
+      norm_num at hh
+      exact hh
+    by_cases hk : k = 0
+    · simp [Spec.inputClass, Spec.outputClass, tanhSpec, tanhLarge, hk]
+      rw [h4]
+      nlinarith
+    · simp [Spec.inputClass, Spec.outputClass, tanhSpec, tanhLarge, hk]
+      rw [h4]
+      nlinarith
   · intro w v
-    have he : linearE (factor tanhSpec (fun _ => 2) w) (matrix tanhSpec tanhWeights w) v = v := by
-      ext i
-      fin_cases i
-      all_goals simp [linearE_apply, factor, matrix, tanhWeights, tanhSpec,
-        mul_comm, Real.sqrt_ne_zero'.2 (by norm_num : (0 : ℝ) < 2)]
-    rw [he, one_mul]
+    rw [one_mul]
+    exact selection_norm v
 
-/-- Every hypothesis and the closed bound hold for two nonzero, strictly cropped tanh instructions. -/
+/-- The rectangular strict crop has positive forcing and distinct source/target scale factors. -/
 theorem tanh_propagation_witness :
     tanhSpec.tr 0 = false ∧ tanhSpec.tr 1 = true ∧ tanhSpec.mat 0 = tanhSpec.mat 1 ∧
-    (∀ _c : Unit, (0 : ℕ) < 1 ∧ (1 : ℕ) < 2) ∧
-    tanhSpec.φ 0 0 0 ≠ 0 ∧ tanhWeights ⟨tanhSpec.mat 0, 0, 0⟩ ≠ 0 ∧
-    ∃ P : PropagationAssumptions tanhSpec (fun _ => 1) (fun _ => 2) tanhWeights 2 1 1 1 (1 / 2),
+    (∀ c, 0 < tanhSmall c ∧ tanhSmall c < tanhLarge c) ∧
+    (1 / 3 : ℝ) < 1 / 2 ∧ scale 2 3 ≠ scale 3 4 ∧
+    ∃ P : PropagationAssumptions tanhSpec tanhSmall tanhLarge tanhWeights 2 1 1 2 (1 / 3),
+      0 < forcing tanhSpec P.le tanhWeights 1 2 (1 / 3) 0 ∧
       ∀ k (hk : k < 2),
-        error tanhSpec (fun _ => 1) (fun _ => 2) (execute tanhSpec (fun _ => 1) (crop tanhSpec P.le tanhWeights) 2)
-          (execute tanhSpec (fun _ => 2) tanhWeights 2) ⟨k, hk⟩ ≤
-        (1 + Real.sqrt 2 * 1 * 1 * (amplitude tanhSpec 2 * 1)) ^ (k + 1) *
-          ∑ j ∈ Finset.range (k + 1), forcing tanhSpec P.le tanhWeights 1 1 (1 / 2) j := by
-  refine ⟨rfl, rfl, rfl, (fun _ => by norm_num), ?_, ?_, tanh_assumptions, ?_⟩
-  · simp [tanhSpec, Real.tanh_eq_sinh_div_cosh,
-      (Real.cosh_pos (1 : ℝ)).ne']
-  · simp [tanhWeights]
+        error tanhSpec tanhSmall tanhLarge
+          (execute tanhSpec tanhSmall (crop tanhSpec P.le tanhWeights) 2)
+          (execute tanhSpec tanhLarge tanhWeights 2) ⟨k, hk⟩ ≤
+        (1 + Real.sqrt 2 * 1 * 2 * 1) ^ (k + 1) *
+          ∑ j ∈ Finset.range (k + 1), forcing tanhSpec P.le tanhWeights 1 2 (1 / 3) j := by
+  refine ⟨rfl, rfl, rfl, ?_, by norm_num, ?_, tanh_assumptions, ?_, ?_⟩
+  · intro c
+    cases c <;> norm_num [tanhSmall, tanhLarge]
+  · intro he
+    have hsq := congrArg (fun x : ℝ => x ^ 2) he
+    have h2 : scale 2 3 ^ 2 = (3 : ℝ) / 2 := Real.sq_sqrt (by norm_num)
+    have h3 : scale 3 4 ^ 2 = (4 : ℝ) / 3 := Real.sq_sqrt (by norm_num)
+    rw [h2, h3] at hsq
+    norm_num at hsq
+  · let x := inputE tanhSpec tanhLarge (execute tanhSpec tanhLarge tanhWeights 0)
+    have hx : 0 < discarded (tanh_assumptions.le (tanhSpec.inputClass 0)) x := by
+      have hn : x - project (tanh_assumptions.le (tanhSpec.inputClass 0)) x ≠ 0 := by
+        intro he
+        have hi := congrArg (fun v : Vec 3 => v 2) he
+        have hp : project (tanh_assumptions.le (tanhSpec.inputClass 0)) x (2 : Fin 3) = 0 := by
+          simp [project, pad, restrict, tanhSmall, Spec.inputClass, tanhSpec]
+        have hv : x (2 : Fin 3) = Real.tanh 1 := by
+          change (1 : ℝ) * Real.tanh (1 + ∑ j : Fin 0, _) = Real.tanh 1
+          simp
+        change x (2 : Fin 3) - project (tanh_assumptions.le (tanhSpec.inputClass 0)) x (2 : Fin 3) = 0 at hi
+        rw [hp, hv, sub_zero] at hi
+        have ht : Real.tanh 1 ≠ 0 := by
+          simp [Real.tanh_eq_sinh_div_cosh, (Real.cosh_pos (1 : ℝ)).ne']
+        exact ht hi
+      exact div_pos (norm_pos_iff.2 hn) (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 3))
+    have hd : 0 ≤ discarded (tanh_assumptions.le (tanhSpec.outputClass 0))
+        (nextE tanhSpec tanhLarge tanhWeights (execute tanhSpec tanhLarge tanhWeights 0)) := by
+      unfold discarded
+      positivity
+    dsimp [forcing, localForcing]
+    have hy : 0 ≤ (1 / 3 : ℝ) *
+        (‖nextE tanhSpec tanhLarge tanhWeights (execute tanhSpec tanhLarge tanhWeights 0)‖ /
+          Real.sqrt (tanhLarge (tanhSpec.outputClass 0))) := by positivity
+    have hxx : 0 < Real.sqrt 2 * 1 * 2 * discarded
+        (tanh_assumptions.le (tanhSpec.inputClass 0)) x := by positivity
+    linarith
   · intro k hk
     exact execution_error_bound tanhSpec tanh_assumptions hk
 
-#print axioms input_error_bound
-#print axioms step_error_bound
-#print axioms execution_recursion
-#print axioms execution_error_bound
 #print axioms tanh_propagation_witness
+#print axioms execution_error_bound
 
 end TensorEngine.VardimReal

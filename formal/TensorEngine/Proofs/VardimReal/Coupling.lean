@@ -5,6 +5,7 @@ import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 import TensorEngine.Proofs.VardimReal.Profile
+import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory
 
@@ -155,24 +156,13 @@ private theorem sum_pad {a A : ℕ} (h : a ≤ A) (f : Fin A → ℝ) :
   rw [he, Finset.sum_map]
   rfl
 
-private theorem fold_sum (d : ℕ) (f : Fin d → ℝ) : Ops.sumFin d f = ∑ i, f i := by
-  have hf : ∀ (l : List (Fin d)) (z : ℝ),
-      l.foldl (fun z i => z + f i) z = z + (l.map f).sum := by
-    intro l
-    induction l with
-    | nil => simp
-    | cons i l ih =>
-      intro z
-      simp [ih, add_assoc]
-  rw [Ops.sumFin, hf, Fin.sum_univ_def, zero_add]
-
 /-- The executed forward primitive, viewed in Euclidean norm. -/
 def linearE {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) : Vec a :=
   WithLp.toLp 2 (Ops.linear α W x)
 
 theorem linearE_apply {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) (i : Fin a) :
     linearE α W x i = (∑ j, W i j * x j) * α := by
-  simp [linearE, Ops.linear, Ops.dot, fold_sum]
+  simp [linearE, Ops.linear_apply]
 
 private theorem linearE_subtract {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x z : Vec b) :
     linearE α W (x - z) = linearE α W x - linearE α W z := by
@@ -207,7 +197,7 @@ private theorem pad_linearE {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
 
 /-- Equation (3.8) for a forward dense primitive, with arbitrary dependent inputs. -/
 private theorem primitive_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    {s L : ℕ} (_ : 0 < s) (hL : 0 < L)
+    {s L : ℕ} (hL : 0 < L)
     (W : Fin A → Fin B → ℝ) (x : Vec b) (z : Vec B) :
     pad (linearE (1 / Real.sqrt (s : ℝ))
       (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (L : ℝ)) W z =
@@ -220,24 +210,24 @@ private theorem primitive_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
   split_ifs <;> ring
 
 /-- Equation (3.8), normalized by the actual source dimensions. -/
-theorem forward_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    (hb0 : 0 < b) (hB0 : 0 < B)
+private theorem forward_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+    (hB0 : 0 < B)
     (W : Fin A → Fin B → ℝ) (x : Vec b) (z : Vec B) :
     pad (linearE (1 / Real.sqrt (b : ℝ))
       (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (B : ℝ)) W z =
       scale b B • project ha (linearE (1 / Real.sqrt (B : ℝ)) W (pad x - z)) +
       (scale b B - 1) • project ha (linearE (1 / Real.sqrt (B : ℝ)) W z) -
       (linearE (1 / Real.sqrt (B : ℝ)) W z - project ha (linearE (1 / Real.sqrt (B : ℝ)) W z)) :=
-  primitive_identity ha hb hb0 hB0 W x z
+  primitive_identity ha hb hB0 W x z
 
 private theorem transpose_linearE {u v : ℕ} (α : ℝ) (V : Fin u → Fin v → ℝ) (q : Fin u → ℝ) :
     WithLp.toLp 2 (Ops.linearT α V q) = linearE α (fun j i => V i j) (WithLp.toLp 2 q) := by
   ext i
-  simp [Ops.linearT, Ops.dot, fold_sum, linearE_apply, mul_comm]
+  simp [Ops.linearT_apply, linearE_apply, mul_comm]
 
 /-- Equation (3.8) for the executed transpose, using the original source dimensions b and B. -/
-theorem transpose_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    (hb0 : 0 < b) (hB0 : 0 < B) (W : Fin A → Fin B → ℝ) (x : Vec a) (z : Vec A) :
+private theorem transpose_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+    (hB0 : 0 < B) (W : Fin A → Fin B → ℝ) (x : Vec a) (z : Vec A) :
     pad (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (b : ℝ))
       (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x)) -
       WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z) =
@@ -246,18 +236,18 @@ theorem transpose_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
     (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z) -
       project hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z))) := by
   simp_rw [transpose_linearE, WithLp.toLp_sub, WithLp.toLp_ofLp]
-  exact primitive_identity hb ha hb0 hB0 (fun j i => W i j) x z
+  exact primitive_identity hb ha hB0 (fun j i => W i j) x z
 
 /-- The pathwise Euclidean perturbation bound under a large-matrix operator bound. -/
 private theorem primitive_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    {s L : ℕ} (hs : 0 < s) (hL : 0 < L) (W : Fin A → Fin B → ℝ)
+    {s L : ℕ} (hL : 0 < L) (W : Fin A → Fin B → ℝ)
     (x : Vec b) (z : Vec B) (K : ℝ)
     (hK : ∀ v : Vec B, ‖linearE (1 / Real.sqrt (L : ℝ)) W v‖ ≤ K * ‖v‖) :
     ‖pad (linearE (1 / Real.sqrt (s : ℝ))
       (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (L : ℝ)) W z‖ ≤
     scale s L * K * ‖pad x - z‖ + |scale s L - 1| * ‖linearE (1 / Real.sqrt (L : ℝ)) W z‖ +
       ‖linearE (1 / Real.sqrt (L : ℝ)) W z - project ha (linearE (1 / Real.sqrt (L : ℝ)) W z)‖ := by
-  rw [primitive_identity ha hb hs hL]
+  rw [primitive_identity ha hb hL]
   have hp : 0 ≤ scale s L := Real.sqrt_nonneg _
   have hfirst : ‖scale s L • project ha (linearE (1 / Real.sqrt (L : ℝ)) W (pad x - z))‖ ≤
       scale s L * K * ‖pad x - z‖ := by
@@ -271,15 +261,15 @@ private theorem primitive_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ 
     ((add_le_add (norm_add_le _ _) le_rfl).trans (add_le_add (add_le_add hfirst hsecond) le_rfl))
 
 /-- The forward error bound uses the actual source dimensions. -/
-theorem forward_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    (hb0 : 0 < b) (hB0 : 0 < B) (W : Fin A → Fin B → ℝ)
+private theorem forward_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+    (hB0 : 0 < B) (W : Fin A → Fin B → ℝ)
     (x : Vec b) (z : Vec B) (K : ℝ)
     (hK : ∀ v : Vec B, ‖linearE (1 / Real.sqrt (B : ℝ)) W v‖ ≤ K * ‖v‖) :
     ‖pad (linearE (1 / Real.sqrt (b : ℝ))
       (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (B : ℝ)) W z‖ ≤
     scale b B * K * ‖pad x - z‖ + |scale b B - 1| * ‖linearE (1 / Real.sqrt (B : ℝ)) W z‖ +
       ‖linearE (1 / Real.sqrt (B : ℝ)) W z - project ha (linearE (1 / Real.sqrt (B : ℝ)) W z)‖ :=
-  primitive_norm_bound ha hb hb0 hB0 W x z K hK
+  primitive_norm_bound ha hb hB0 W x z K hK
 
 private theorem linearE_matrix {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) :
     (Matrix.toEuclideanLin (Matrix.of (fun i j => W i j * α))) x = linearE α W x := by
@@ -312,8 +302,8 @@ theorem transpose_operator_bound {A B : ℕ} (α : ℝ) (W : Fin A → Fin B →
     (mul_le_mul_of_nonneg_right ((ContinuousLinearMap.adjoint.norm_map T).le.trans hT) (norm_nonneg _))
 
 /-- The same pathwise bound for transpose uses, with their original source normalization. -/
-theorem transpose_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    (hb0 : 0 < b) (hB0 : 0 < B) (W : Fin A → Fin B → ℝ)
+private theorem transpose_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+    (hB0 : 0 < B) (W : Fin A → Fin B → ℝ)
     (x : Vec a) (z : Vec A) (K : ℝ) (hK0 : 0 ≤ K)
     (hK : ∀ v : Vec B, ‖linearE (1 / Real.sqrt (B : ℝ)) W v‖ ≤ K * ‖v‖) :
     ‖pad (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (b : ℝ))
@@ -325,7 +315,7 @@ theorem transpose_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
         project hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z))‖ := by
   have hT := transpose_operator_bound (1 / Real.sqrt (B : ℝ)) W hK0 hK
   simp_rw [transpose_linearE, WithLp.toLp_ofLp] at hT ⊢
-  exact primitive_norm_bound hb ha hb0 hB0 (fun j i => W i j) x z K hT
+  exact primitive_norm_bound hb ha hB0 (fun j i => W i j) x z K hT
 
 section Instructions
 
@@ -348,43 +338,60 @@ omit [DecidableEq C] in
       fun i j => matrix S W w (Fin.castLE (h _) i) (Fin.castLE (h _) j) := rfl
 
 /-- Equation (3.8) checked against the forward branch of the executed instruction. -/
-theorem next_forward_identity (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀ c, 0 < N c)
+theorem next_forward_identity (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     (W : WIdx S N → ℝ) {k : ℕ} (G H : Fin k → ℕ → ℝ) (htr : S.tr k = false) :
     let w := S.mat k
-    let x : Vec (n (S.source w)) := WithLp.toLp 2 fun i => input S n G i
-    let z : Vec (N (S.source w)) := WithLp.toLp 2 fun i => input S N H i
-    let y : Vec (n (S.target w)) := WithLp.toLp 2 fun i => next S n (crop S h W) G i
-    let v : Vec (N (S.target w)) := WithLp.toLp 2 fun i => next S N W H i
+    let x : Vec (n (S.source w)) := WithLp.toLp 2 fun i =>
+      inputE S n G ⟨i, by simpa only [Spec.inputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
+    let z : Vec (N (S.source w)) := WithLp.toLp 2 fun i =>
+      inputE S N H ⟨i, by simpa only [Spec.inputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
+    let y : Vec (n (S.target w)) := WithLp.toLp 2 fun i =>
+      nextE S n (crop S h W) G ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
+    let v : Vec (N (S.target w)) := WithLp.toLp 2 fun i =>
+      nextE S N W H ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
     let lam := scale (n (S.source w)) (N (S.source w))
     pad y - v = lam • project (h (S.target w))
       (linearE (factor S N w) (matrix S W w) (pad x - z)) +
       (lam - 1) • project (h (S.target w)) v - (v - project (h (S.target w)) v) := by
   have he := forward_identity (h (S.target (S.mat k))) (h (S.source (S.mat k)))
-    (hn _) (hN _) (matrix S W (S.mat k))
+    (hN _) (matrix S W (S.mat k))
     (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i)
-  simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
-    factor, matrix_crop, linearE] using he
+  simp only [linearE] at he
+  unfold Ops.linear Ops.dot at he
+  simp only [Ops.sumFin_eq_sum] at he
+  simp only [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, Bool.false_eq_true, ite_false, extend_fin,
+    factor, matrix_crop, linearE, PiLp.toLp_apply]
+  unfold Ops.linear Ops.dot
+  simpa only [Ops.sumFin_eq_sum, one_div, WithLp.ofLp_sub, Pi.sub_apply, PiLp.toLp_apply] using he
 
 /-- Equation (3.8) checked against the transpose branch with the original fan-in. -/
-theorem next_transpose_identity (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀ c, 0 < N c)
+theorem next_transpose_identity (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     (W : WIdx S N → ℝ) {k : ℕ} (G H : Fin k → ℕ → ℝ) (htr : S.tr k = true) :
     let w := S.mat k
-    let x : Vec (n (S.target w)) := WithLp.toLp 2 fun i => input S n G i
-    let z : Vec (N (S.target w)) := WithLp.toLp 2 fun i => input S N H i
-    let y : Vec (n (S.source w)) := WithLp.toLp 2 fun i => next S n (crop S h W) G i
-    let v : Vec (N (S.source w)) := WithLp.toLp 2 fun i => next S N W H i
+    let x : Vec (n (S.target w)) := WithLp.toLp 2 fun i =>
+      inputE S n G ⟨i, by simpa only [Spec.inputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
+    let z : Vec (N (S.target w)) := WithLp.toLp 2 fun i =>
+      inputE S N H ⟨i, by simpa only [Spec.inputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
+    let y : Vec (n (S.source w)) := WithLp.toLp 2 fun i =>
+      nextE S n (crop S h W) G ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
+    let v : Vec (N (S.source w)) := WithLp.toLp 2 fun i =>
+      nextE S N W H ⟨i, by simpa only [Spec.outputClass, htr, Bool.false_eq_true, ite_false, ite_true] using i.isLt⟩
     let lam := scale (n (S.source w)) (N (S.source w))
     pad y - v = lam • project (h (S.source w))
       (WithLp.toLp 2 (Ops.linearT (factor S N w) (matrix S W w) (pad (A := N (S.target w)) x - z))) +
       (lam - 1) • project (h (S.source w)) v - (v - project (h (S.source w)) v) := by
   have he := transpose_identity (h (S.target (S.mat k))) (h (S.source (S.mat k)))
-    (hn _) (hN _) (matrix S W (S.mat k))
+    (hN _) (matrix S W (S.mat k))
     (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i)
-  simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
-    factor, matrix_crop] using he
+  unfold Ops.linearT Ops.dot at he
+  simp only [Ops.sumFin_eq_sum] at he
+  simp only [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, ite_true, extend_fin,
+    factor, matrix_crop, PiLp.toLp_apply]
+  unfold Ops.linearT Ops.dot
+  simpa only [Ops.sumFin_eq_sum, one_div, WithLp.ofLp_sub, Pi.sub_apply, PiLp.toLp_apply] using he
 
 /-- One operator event per original matrix controls either executed orientation. -/
-theorem next_norm_bound (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀ c, 0 < N c)
+theorem next_norm_bound (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     (W : WIdx S N → ℝ) {k : ℕ} (G H : Fin k → ℕ → ℝ) (K : ℝ) (hK0 : 0 ≤ K)
     (hK : ∀ v, ‖linearE (factor S N (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖) :
     ‖pad (nextE S n (crop S h W) G) - nextE S N W H‖ ≤
@@ -395,15 +402,20 @@ theorem next_norm_bound (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀
   unfold nextE inputE Spec.outputClass Spec.inputClass
   cases htr : S.tr k
   · have he := forward_norm_bound (h (S.target (S.mat k))) (h (S.source (S.mat k)))
-      (hn _) (hN _) (matrix S W (S.mat k))
+      (hN _) (matrix S W (S.mat k))
       (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i) K hK
+    simp only [linearE] at he
+    unfold Ops.linear Ops.dot at he
+    simp only [Ops.sumFin_eq_sum] at he
     simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
-      factor, matrix_crop, linearE] using he
+      factor, matrix_crop, linearE, Ops.linear, Ops.dot, Ops.sumFin_eq_sum] using he
   · have he := transpose_norm_bound (h (S.target (S.mat k))) (h (S.source (S.mat k)))
-      (hn _) (hN _) (matrix S W (S.mat k))
+      (hN _) (matrix S W (S.mat k))
       (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i) K hK0 hK
+    unfold Ops.linearT Ops.dot at he
+    simp only [Ops.sumFin_eq_sum] at he
     simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
-      factor, matrix_crop] using he
+      factor, matrix_crop, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum] using he
 
 end Instructions
 
@@ -440,11 +452,7 @@ theorem strict_crop_witness :
 
 #print axioms crop_measurePreserving
 #print axioms scale_bounds
-#print axioms forward_identity
-#print axioms transpose_identity
-#print axioms forward_norm_bound
 #print axioms transpose_operator_bound
-#print axioms transpose_norm_bound
 #print axioms next_forward_identity
 #print axioms next_transpose_identity
 #print axioms next_norm_bound
