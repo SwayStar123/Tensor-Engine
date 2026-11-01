@@ -12,6 +12,7 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
 from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
                                     TransformRuleData, transform_rule_data)
 from tensor_engine.exponents import ONE
+from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON, Innovations, Undetermined, momentum_filter_tau, schedule)
@@ -462,11 +463,11 @@ DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedu
 
 
 NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform,
-             *(Elementwise(moment=moment) for moment in ("block", "rows", "columns", "factored"))]
+             *(Elementwise(moment=moment) for moment in ("block", "factored"))]
 NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
                    Elementwise(power=2, memory_class="fixed"),
                    *(Elementwise(moment=moment, memory_class="fixed")
-                     for moment in ("block", "rows", "columns", "factored"))]
+                     for moment in ("block", "factored"))]
 
 
 def with_innovations(scale, innovations):
@@ -585,6 +586,40 @@ def test_sign_symmetric_innovations_certify_the_offset_but_keep_the_response_sta
     assert not assumption(symmetric, "iid Gaussian innovations, frozen parameter")
     (stays,) = assumption(symmetric, "Gaussian response not derived")
     assert "need Gaussian innovations" in stays.statement and "sign-symmetric" in stays.statement
+
+
+@pytest.mark.parametrize("moment", ["rows", "columns"])
+@pytest.mark.parametrize("law", [Innovations.GAUSSIAN, Innovations.SIGN_SYMMETRIC])
+def test_block_second_moments_get_the_exact_offset_but_a_stated_response(moment, law):
+    block = Elementwise(moment=moment, memory_class="fixed")
+    assert block.centring_claims and not block.response_claims
+    scale = with_innovations(GAUSSIAN_SCALE, law)
+    stated = schedule(block, with_innovations(GAUSSIAN_SCALE, None), betas=(0.9, 0.99))
+    result = schedule(block, scale, betas=(0.9, 0.99))
+    assert result.offset_certificate_status.value == "passed"
+    assert stated.offset_certificate_status.value == "unchecked"
+    assert result.response_source == stated.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in result.assumes and CENTRED_RESPONSE_SUSCEPTIBILITY in result.assumes
+    assert exponents(result) == exponents(stated)
+    offset = assumption(result, "iid sign-symmetric innovations")[0].statement
+    assert "across steps and across the entries the step's second moment pools" in offset
+    assert not assumption(result, "iid Gaussian innovations, frozen parameter")
+    assert not assumption(result, "Gaussian response not derived")     # it has no response claims to leave unused
+
+
+@pytest.mark.parametrize("betas,derived", [((0.9, 0.99), True), ((0.9, 0.98), False)])
+def test_ademamix_reads_its_own_window(betas, derived):
+    mixture = AdEMAMix(FIXED_ADAM, alpha=3.0, memory=10.0)       # beta3 = 0.99 at beta1 = 0.9
+    stated = schedule(mixture, with_innovations(GAUSSIAN_SCALE, None), betas=betas)
+    result = schedule(mixture, GAUSSIAN_SCALE, betas=betas)
+    assert exponents(result) == exponents(stated)
+    assert result.offset_certificate_status.value == "passed"
+    assert result.response_source == ("derived" if derived else "transform_declared")
+    assert bool(assumption(result, "iid Gaussian innovations, frozen parameter")) == derived
+    stays = assumption(result, "Gaussian response not derived")
+    assert len(stays) == (not derived)
+    if stays:
+        assert "beta3^2 < beta2" in stays[0].statement and str(betas) in stays[0].statement
 
 
 def test_a_user_stated_centred_response_stays_stated_under_the_default_law():

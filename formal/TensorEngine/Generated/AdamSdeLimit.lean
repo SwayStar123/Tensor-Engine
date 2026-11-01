@@ -45,7 +45,8 @@ def adam_sde_limit_lr_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin L : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 < e → 0 ≤ φ → 0 < bmin → (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →
+    0 < e → 0 ≤ φ → 0 < bmin →
+    (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →
     let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
       if k ≤ t then Ops.emaWeight (b1 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
@@ -69,7 +70,8 @@ def adam_sde_limit_lr_scaling : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin L : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 < e → 0 ≤ φ → 0 < bmin → (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →
+    0 < e → 0 ≤ φ → 0 < bmin →
+    (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →
     let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
       if k ≤ t then Ops.emaWeight (b1 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>

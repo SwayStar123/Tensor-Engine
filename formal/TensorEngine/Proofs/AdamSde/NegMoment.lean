@@ -1,7 +1,8 @@
 /- The negative moment of the Adam denominator (`claims/adam_sde.py`): for V = Σ_k c_k (τ + x_k)² under iid N(0, 1)
    and m ≥ 3 weights c_k ≥ c_* > 0, E[1/V] ≤ 1/((m − 2) c_*), at every shift τ. Route: 1/V = ∫_0^∞ e^{−λV} dλ
-   (Tonelli), E e^{−λ c (ξ + τ)²} ≤ (1 + 2λc)^{−1/2} (completing the square), the product over the m large weights,
-   and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ = 1/((m − 2) c_*). -/
+   (Tonelli), E e^{−λ c (τ + ξ)²} ≤ (1 + 2λc)^{−1/2} (completing the square), the product over the m large weights,
+   and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ = 1/((m − 2) c_*). For the shipped β2 rows at step ≥ 3 a block of
+   min(t + 1, ⌊1/(1 − β2)⌋ + 2) newest weights gives 3 e^{1/β2} / β2², uniform in t. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Integral.Pi

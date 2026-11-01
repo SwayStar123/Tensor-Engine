@@ -173,7 +173,7 @@ def adam_sde_var_m_lower_identity : Prop :=
   ∀ (n K : ℕ) (a : Fin K → Fin n → ℝ), (∀ t, ∑ k, a t k = 1) →
     ∑ k, ∑ t, a t k = K ∧ (K : ℝ) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2
 
-/-- For iid N(0, 1) innovations, a row c ≥ 0 with at least m ≥ 3 weights c_k ≥ c_* > 0, and any r: V = Σ c (r + ξ)² has 1/V integrable and E[1/V] ≤ 1/((m − 2) c_*) (1/V = ∫_0^∞ e^{−λV} dλ, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ). The bound uses only the m largest weights: for the EMA it needs a block of ≍ 1/(1 − β2) weights within a factor e of each other (adam_sde_ema_linear_response).
+/-- For iid N(0, 1) innovations, a row c ≥ 0 with at least m ≥ 3 weights c_k ≥ c_* > 0, and any r: V = Σ c (r + ξ)² has 1/V integrable and E[1/V] ≤ 1/((m − 2) c_*) (1/V = ∫_0^∞ e^{−λV} dλ, Tonelli, E e^{−λ c (r + ξ)²} ≤ (1 + 2λc)^{−1/2} by completing the square, and ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ). The bound uses only the m largest weights (for the shipped EMA rows the min(t + 1, ⌊1/(1 − β2)⌋ + 2) newest, adam_sde_ema_linear_response), so it is loose by a constant factor.
     Used by: not yet consumed by the engine; the denominator input of adam_sde_linear_response_uniform. -/
 def adam_sde_neg_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

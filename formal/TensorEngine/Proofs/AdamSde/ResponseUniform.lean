@@ -1,7 +1,8 @@
 /- The linear response of the Adam step with a remainder constant free of Λ = √(Σ a²/c) (`claims/adam_sde.py`):
    along the line x + s𝟙 the step's second derivative is at most curv = (2 + 4 |m| / √V) / e² (pathwise, `Line.lean`),
    so E|D(ξ + τ𝟙) − D(ξ)| ≤ ∫_0^τ E curv(ξ + s𝟙) ds (Tonelli), and E curv ≤ (2 + 4 √(2K)) / e² by AM–GM when
-   E m² ≤ 2 and E[1/V] ≤ K on |s| ≤ 1. Taylor then gives |R(r) − R(0) − r R'(0)| ≤ (1 + 2 √(2K)) r² / e² for |r| ≤ 1. -/
+   E m² ≤ 2 and E[1/V] ≤ K on |s| ≤ 1. Taylor then gives |R(r) − R(0) − r R'(0)| ≤ (1 + 2 √(2K)) r² / e² for |r| ≤ 1;
+   |r| > 1 uses |R(r)| ≤ (1 + |r|)/e. -/
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import TensorEngine.Proofs.AdamSde.Response
 

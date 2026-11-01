@@ -310,24 +310,32 @@ One coordinate of the shipped Adam step, frozen parameter, iid Gaussian innovati
 `docs/research/adam_sde_theorem.md`. `Elementwise.response_claims` names ten of the 14 claims (rule bridge, read by
 `sde.schedule`: the tie, centring, scale invariance, susceptibility and its bounds, linear response, EMA Λ, integrated
 covariance, cross covariance, Var M_K ≥ K); the denominator moments / window and EMA ρ stay research. No rule changes.
-- [x] AdamSde, 14 claims: scale invariance of the law in (f/s, ε/s) (`adam_sde_scale_invariance`); zero offset at every batch
+- [x] AdamSde, 17 claims: scale invariance of the law in (f/s, ε/s) (`adam_sde_scale_invariance`); zero offset at every batch
   size under any sign-symmetric law (`_centring`); the steps' cross covariance (`_cross_covariance`); R'(0) = J
   (`_susceptibility`); |R(r) − Jr| ≤ (1 + 2Λ)r²/e² (`_linear_response`); J's Jensen / 1/e / concentration / e-free bounds
   (`_susceptibility_bounds`); the denominator's exact second and fourth moments (`_denominator_second_moment`,
   `_fourth_moment`) and the union bound over a window (`_denominator_window`, sufficient only); Var S_K two-sided bounds and
   the e-dependent identification with Var M_K (`_integrated_covariance`); Var M_K ≥ K (`_var_m_lower`); ρ_t² of the EMA
   rows (`_ema_rho`); Λ_t bounded iff β1² < β2 (`_ema_lambda`); the tie of the frozen-parameter model to `Ops.adamUpdate`
-  for constant betas (`_executed_tie`).
+  for constant betas (`_executed_tie`); E[1/V] ≤ 1/((m − 2)c_*) from m ≥ 3 weights ≥ c_*, any shift (`_neg_moment`); the
+  Λ-free |R(r) − Jr| ≤ max((1 + 2√(2K))/e², 3/e)r² given E[1/V(s)] ≤ K on |s| ≤ 1 (`_linear_response_uniform`); for the
+  shipped rows at t ≥ 3, K = 3e^{1/β_min}/β_min², uniform in t, K and β1 (`_ema_linear_response`).
+- [x] AdamSdeLimit (`claims/adam_sde_limit.py`), part E on the executed step (K `Ops.adamUpdate` steps, r = φ/√K, eps = e s):
+  K ≤ Var M_K ≤ 6K for every β1 (`adam_sde_limit_column_sums`); for constant β1² < β2, φ√K/(√3+e) − Lφ² ≤ E S_K ≤
+  φ√K/e + Lφ² and √K(1/(√3+e) − (1+e)φ/e²) ≤ √Var S_K ≤ √K(√6/e + (1+e)φ/e²) (`_fixed`); the same for any β schedule
+  given a remainder bound uniform in K at steps t ≥ 3, and drift / diffusion of η_K S_K Θ(1) iff η_K ∝ K^(-1/2)
+  (`_lr`); retention (1 − λ_K)^K in (0, 1) iff λ_K ∝ 1/K (`_decay`). r ≠ 0 diffusion from the pathwise
+  |u(r) − u(0)| ≤ |r|(1/e + |m|/e²), no Poincaré / Stein needed.
 - [x] PostFilter Muon, M1 on `Ops.orthogonalise` (`post_filter_muon_odd`, `_scale`, `_zero_mean`): oddness, scale
   covariance with ε co-scaled, zero mean under a negation-invariant law.
 - Open (paper proofs only; the missing lemmas):
-  - Lemma N, E V^{-p} ≤ K for p = 1, 2, by the χ² Laplace transform (gives the β-free L_t, the e-free O(ρ) / O(ρ²) forms
-    and C^∞ of R);
+  - Lemma N for p = 2 and its sharper p = 1 constant (p = 1 is in Lean in block form, `adam_sde_neg_moment`); the e-free
+    O(ρ) / O(ρ²) forms and C^∞ of R;
   - Bernstein tails for weighted χ² (sub-exponential tails, C5) and the block converse (C6), for the sharp
     (1−β2)·log N regime;
-  - D3: Var M_K upper bound and asymptotics (K + (π²/6 + o(1))/(1−β1); v(κ) for the slow class);
-  - D4: Var S_K(r) = Θ(K), r ≠ 0; the upper bound needs the Gaussian Poincaré inequality, the lower bound multivariate Stein;
-  - E (scaling): rests on D3 and D4;
+  - D3: the Var M_K asymptotics (K + (π²/6 + o(1))/(1−β1); v(κ) for the slow class);
+  - E for hybrid / slow memory: plugging `adam_sde_ema_linear_response` (the remainder uniform in K at steps t ≥ 3) into
+    the hypothesis of `adam_sde_limit_lr`;
   - Muon: Mehler / Hermite chaos for Γ (positive integrated covariance), Schur for O(m)×O(n) for the isotropic J = jI
     (Theorem I), the Gaussian heat equation in Σ for near-isotropic J (Theorem P); the 2×2 counterexample stays a rigorous
     mpmath interval enclosure (`experiments/muon_susceptibility.py cert`), not Lean.

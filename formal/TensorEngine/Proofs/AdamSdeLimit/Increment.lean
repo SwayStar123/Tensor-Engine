@@ -33,7 +33,8 @@ def quad (a : Fin K → Fin K → ℝ) (A B : ℝ) (x : Fin K → ℝ) : ℝ := 
 
 lemma integrable_quad_row (a : Fin K → Fin K → ℝ) (A B : ℝ) (t : Fin K) :
     Integrable (fun x : Fin K → ℝ => A + B * ∑ k, a t k * x k ^ 2) (γ K) :=
-  (integrable_const A).add ((integrable_finsetSum _ fun k _ => (integrable_coord_pow k 2).const_mul (a t k)).const_mul B)
+  (integrable_const A).add
+    ((integrable_finsetSum _ fun k _ => (integrable_coord_pow k 2).const_mul (a t k)).const_mul B)
 
 lemma integrable_quad (a : Fin K → Fin K → ℝ) (A B : ℝ) : Integrable (quad a A B) (γ K) :=
   integrable_finsetSum _ fun t _ => integrable_quad_row a A B t

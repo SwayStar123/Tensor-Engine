@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from fractions import Fraction as F
 
-from .adam_sde import IID_GAUSSIAN
 from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "AdamSdeLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Updates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
+
+# one iid N(0, 1) stream; window K reads ξ_1..ξ_K, as Ops.adamUpdate does
+IID_GAUSSIAN_STREAM = """
+  iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →"""
 
 
 def _rows(b1: str, b2: str) -> str:
@@ -50,8 +53,9 @@ def _bounds(rem: str) -> str:
 
 
 _GENERAL = PROBABILITY + """
-  (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin L : ℝ),""" + IID_GAUSSIAN.replace("∀ k", "∀ j").replace("ξ k", "ξ j") + """
-  0 < e → 0 ≤ φ → 0 < bmin → (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →""" + _rows("(b1 K)", "(b2 K)") + """
+  (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin L : ℝ),""" + IID_GAUSSIAN_STREAM + """
+  0 < e → 0 ≤ φ → 0 < bmin →
+  (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1 ∧ 0 < s K) →""" + _rows("(b1 K)", "(b2 K)") + """
   (∀ (K : ℕ) (t : Fin K), 2 ≤ (t : ℕ) → ∀ r : ℝ,
     """ + REMAINDER.replace("\n", "\n  ") + """) →""" + _increment("(b1 K)", "(b2 K)")
 
@@ -85,7 +89,7 @@ ADAM_SDE_LIMIT_FIXED = Claim(
                "positive only for φ < e²/((√3 + e)(1 + e))."),
     terms=(),
     lean_identity=PROBABILITY + """
-  (ξ : ℕ → Ω → ℝ) (s : ℕ → ℝ) (b1 b2 e φ : ℝ),""" + IID_GAUSSIAN.replace("∀ k", "∀ j").replace("ξ k", "ξ j") + """
+  (ξ : ℕ → Ω → ℝ) (s : ℕ → ℝ) (b1 b2 e φ : ℝ),""" + IID_GAUSSIAN_STREAM + """
   0 < e → 0 ≤ φ → 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → (∀ K, 0 < s K) →""" + _rows("b1", "b2") + """
   let L := (1 + 2 * Real.sqrt (b2 / ((1 - b2) * (b2 - b1 ^ 2)))) / e ^ 2""" + _increment("b1", "b2") + """
   (∀ (K : ℕ) (t : Fin K) (r : ℝ), """ + REMAINDER.replace("\n", "\n  ") + """) ∧

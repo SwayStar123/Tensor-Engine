@@ -17,8 +17,11 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
   O(ρ_t²) forms: unused statements); |R_t(r) − J_t r| ≤ L r² with L uniform in t ≥ 3 for all β1, β2 ∈ (0,1) (β1² < β2 is not needed).
   *Lean:* `adam_sde_susceptibility` (differentiable, R'(0) = J), `_susceptibility_bounds` (the Jensen lower bound, the
   1/e upper bound, the e-dependent |J − φ1| bound, and the e-free upper bound √(2/π)Σ_k a_k/√c_k), `_linear_response`
-  (|R − Jr| ≤ (1 + 2Λ)r²/e², Λ = (Σa²/c)^{1/2}), `_ema_lambda` (Λ_t bounded in t iff β1² < β2).
-  *Paper-only:* C^∞, the unused e-free O(ρ) / O(ρ²) forms, and Lemma N with the β-free L_t.
+  (|R − Jr| ≤ (1 + 2Λ)r²/e², Λ = (Σa²/c)^{1/2}), `_ema_lambda` (Λ_t bounded in t iff β1² < β2), and the β-free
+  remainder: `_neg_moment` (E[1/V] ≤ 1/((m − 2)c_*) when m ≥ 3 weights are ≥ c_*, any shift), `_linear_response_uniform`
+  (L = max((1 + 2√(2K))/e², 3/e) given E[1/V(s)] ≤ K for |s| ≤ 1), `_ema_linear_response` (shipped rows, t ≥ 3:
+  K = 3e^{1/β2}/β2², uniform in t and β1, → 3e as β2 → 1).
+  *Paper-only:* C^∞, the unused e-free O(ρ) / O(ρ²) forms, and Lemma N's sharper constants and p = 2.
 - **C (denominator concentration).** With Ṽ_t = v̂_t/(s²(1+r²)): E(Ṽ_t − 1)² = 2ρ_t²(1+2r²)/(1+r²)²,
   E(Ṽ_t − 1)⁴ ≤ 48Σc⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴, sub-exponential tails, and for the EMA
   ρ_t² = ((1−β2)/(1+β2))((1+β2^t)/(1−β2^t)). **β regime (C6, sharp up to constants):** concentration uniform on a window
@@ -31,13 +34,17 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
   class (bias-corrected EMA: K + (π²/6 + o(1))/(1−β1) for fixed β1 → 1; v(κ)K for 1−β1 = κ/K); Var S_K(r) = Θ(K) for
   |r| ≤ r*, explicit r*.
   *Lean:* `adam_sde_integrated_covariance` (the two-sided bounds, the e-dependent identification, the e-free upper
-  bound), `_var_m_lower` (Var M_K ≥ K). *Paper-only:* the Var M_K upper bound and asymptotics (D3), Var S_K(r) = Θ(K)
-  for r ≠ 0 (D4).
+  bound), `_var_m_lower` (Var M_K ≥ K), `adam_sde_limit_column_sums` (Var M_K ≤ 6K, every β1: W_k ≤ 1 + H_k,
+  Σ_k H_k² ≤ 2K), `adam_sde_limit_fixed` / `_lr` (Var S_K(r) = Θ(K) for |φ| < e²/((√3+e)(1+e)), r = φ/√K, by the
+  pathwise |u(r) − u(0)| ≤ |r|(1/e + |m|/e²) in place of D4's Poincaré / Stein). *Paper-only:* the Var M_K
+  asymptotics (D3), D4's r* as stated.
 - **E (scaling).** With s ∝ B^-½, f ∝ D^-½ (weak force), K = D/B: drift and diffusion of the frozen-parameter
   increment are both Θ(1) iff η ∝ √(B/D), in all three memory classes; ε ∝ B^-½ D^0 (the law depends strictly on e);
   decoupled per-step decay ∝ B/D, lr-coupled ∝ √(B/D). These are `sde.schedule`'s exponents for FIXED, HYBRID and SLOW
-  memory: no rule changes. *Paper-only* (rests on D3, D4); `adam_sde_executed_tie` ties the frozen-parameter model to
-  `Ops.adamUpdate`.
+  memory: no rule changes. *Lean:* `adam_sde_limit_lr` (two-sided drift / diffusion bounds on K `Ops.adamUpdate` steps
+  and the iff γ = 1/2 for η = η0 K^(−γ)), unconditional for fixed memory (`adam_sde_limit_fixed` discharges its remainder
+  hypothesis), for hybrid / slow given |E u_t(r) − J_t r| ≤ L r² uniform in K at t ≥ 3 (Lemma N); `adam_sde_limit_decay`
+  (retention Θ(1) iff decoupled decay ∝ 1/K). ε ∝ s is `adam_sde_scale_invariance`.
 
 **Stays stated.** (H1) frozen parameter: f, s constant over the horizon (the moving second-moment target is what fixes
 1−β2 ∝ B/D among all 1−β2 → 0, and the slow class's joint convergence); (H2) Gaussian innovations for B's constants (A(2),
@@ -146,6 +153,8 @@ Since R is C^∞ and R'(τ) − R'(0) = ∫_0^τ E u''(σ)dσ (Fubini, with the 
 - |r| > 1: |R_t(r) − J_t r| ≤ E|m|/e + |r|/e ≤ (2|r| + 1)/e ≤ 3r²/e.
 So |R_t(r) − J_t r| ≤ L r² for all r with L = max(L_t, 3/e), uniform in t ≥ 3 and in β1 ∈ (0,1), with β2 entering only
 through β2^{−3} (bounded as β2 → 1; it blows up as β2 → 0, where the t ≤ 2 constants do too). □
+*Lean form.* `adam_sde_ema_linear_response` proves this with K_V = 3e^{1/β2}/β2² in place of Lemma N's constant (block
+bound below on the j + 2 newest weights, j = min(t − 1, ⌊1/(1 − β2)⌋)), and with τ shifted directly (no Anderson).
 
 **Where β1² < β2 comes from (a proof artefact).** The pointwise bound |m_t|/√V_t ≤ Λ_t = (Σ_k a²/c)^{1/2} is bounded in
 t iff β1² < β2 (the bounded-Adam-step condition); the expectation needs only E V^{−1} < ∞ (Lemma N), true for t ≥ 3 at every β.
@@ -161,6 +170,8 @@ off S are decreasing in λ, so ≤ 2^{−Λ(1−Σ_S c)} ≤ 2^{−Λ+(2p+1)/2};
 For p = 1: ∫_Λ^∞ (2λc_(3))^{−3/2}dλ = (c_(1)/c_(3))^{3/2}·2Λ, so the tail is ≤ 2^{3/2}(c_(1)/c_(3))^{3/2}·2Λ2^{−Λ}
 ≤ 2^{3/2}·(2/(e_E ln2))·(c_(1)/c_(3))^{3/2} (max of 2Λ2^{−Λ} at Λ = 1/ln2; e_E Euler's number). For p = 2 the same
 steps give 2^{7/2}Λ²2^{−Λ}(c_(1)/c_(5))^{5/2} ≤ 2^{7/2}(2/(e_E ln2))²(c_(1)/c_(5))^{5/2}. EMA: c_(j)/c_(1) = β2^{j−1}. □
+*Block variant (Lean, `adam_sde_neg_moment`).* Keeping only m ≥ 3 weights ≥ c_* and E e^{−λc(τ+ξ)²} ≤ (1 + 2λc)^{−1/2}:
+E V(τ)^{−1} ≤ ∫_0^∞ (1 + 2λc_*)^{−m/2} dλ = 1/((m − 2)c_*), every τ.
 
 ## 4. Part C (denominator concentration)
 
@@ -307,9 +318,9 @@ only in the clocks (1−β1: 1, 1, B D⁻¹; 1−β2: 1, B D⁻¹, B D⁻¹): th
 The fixed branch of `sde.schedule` reads the discharged assumptions (centred response law and susceptibility: A, B, D1 /
 D4; the stationary limits above) from `Elementwise.response_claims`, and the offset certificate from
 `TrainingScale.innovations`. `StepForm.ADAM` keys the claims; `response_scope` carries what is proved in Lean and what
-is paper-only (D3, D4, Lemma N, the frozen parameter). The Lean remainder constant Λ (`adam_sde_ema_lambda`) is uniform
+is paper-only (D3, D4, the frozen parameter). The Lean remainder constant Λ (`adam_sde_ema_lambda`) is uniform
 in t only when β1² < β2, so the engine derives the response only for betas passing that gate (or not given); the
-paper's response does not need Λ (Lemma N, paper-only). The proofs use only the entrywise form, output homogeneity
+β-free remainder (`adam_sde_ema_linear_response`) is proved but not yet read by the engine. The proofs use only the entrywise form, output homogeneity
 (1, −1), a convex nonincreasing bounded scale-covariant ψ and E u odd.
 
 ## Muon (executed polynomial): susceptibility under a spectral condition, and a counterexample

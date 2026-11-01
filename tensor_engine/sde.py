@@ -287,9 +287,10 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
                              exposure: Exposure) -> tuple[Stated, CertificateStatus]:
     if scale.innovations is not None and data.centring_claims:
         return (Stated("iid sign-symmetric innovations",
-                       f"The innovations of each gradient entry are iid with a sign-symmetric law and E|xi| < infinity, so, for "
-                       f"constant betas and a frozen parameter, the offset of the fixed-memory step is exactly zero at "
-                       f"every batch size, with no B versus sqrt(D) condition ({_claim_names(data.centring_claims)})."),
+                       "The gradient innovations are iid across steps and across the entries the step's second moment "
+                       "pools, with a sign-symmetric law and E|xi| < infinity, so, for constant betas and a frozen "
+                       "parameter, the offset of the fixed-memory step is exactly zero at every batch size, with no B "
+                       f"versus sqrt(D) condition ({_claim_names(data.centring_claims)})."),
                 CertificateStatus.PASSED)
     base = "Centred limit requires b_B=o(sqrt(h));"
     if not data.entrywise:

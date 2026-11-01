@@ -947,7 +947,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       denominator concentration with its β regime, susceptibility and covariance-kernel bounds, the executed tie, and
       Muon's M1 with the counterexample. Open: (a) the moving-parameter SDE limit (the proofs freeze the parameter): diffusion for
       κ<1, integrated-OU endpoint at κ=1, homogenisation corrector;
-      (b) in Lean, D3 / D4, Lemma N and C5-C6 (`docs/formalization.md`); (c) fixed-memory Muon stays underived: its
+      (b) in Lean, D3 / D4, Lemma N's p = 2 and C5-C6 (`docs/formalization.md`); (c) fixed-memory Muon stays underived: its
       susceptibility is positive only under a spectral condition (near-isotropic, paper-only) and fails at condition
       number ≈ 1e4 in a 2x2 family; (d) the engine's innovations input (`TrainingScale.innovations`) is opt-in, and
       validated response declarations are not yet consumed by the joint lr / beta rule with an executed-path
