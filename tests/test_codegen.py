@@ -18,7 +18,6 @@ from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
-torch.fx.wrap("multiplier")
 
 
 class MarkerGPT(GPT):
@@ -52,7 +51,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
         assert torch.equal(engine[k], ours[k]), k
 
     # param groups: the same groups, same order, same parameters, same scalars
-    expected = traced.param_groups(model, rules, {"width": width, **depths}, base_lr, base_eps)
+    expected = traced.param_groups(model, rules, {"width": width, **depths}, base_lr, base_eps,
+                                   base_weight_decay=base_weight_decay)
     got = generated["param_groups"](model)
     assert [g["name"] for g in got] == [g["name"] for g in expected]
     for e, g in zip(expected, got):
@@ -248,7 +248,21 @@ def test_plain_optimizers_are_accepted():
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     for optimizer in (ADAM, SGD, LION):
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
-        assert generate(traced, MLP(128), rules, {"width": 128}, 3e-3, numeric_scales={}).groups
+        assert generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8, numeric_scales={}).groups
+
+
+def test_generated_groups_state_no_decay_and_require_eps():
+    """Without ``base_weight_decay`` the generated groups say weight_decay 0 (AdamW's own default would be 0.01); an
+    Adam rule's eps has no optimizer default to fall back on."""
+    traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    code = generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8, numeric_scales={})
+    assert code.groups and all(group["weight_decay"] == 0.0 for group in code.groups)
+    model = MLP(128)
+    adamw = torch.optim.AdamW(code.load()["param_groups"](model))
+    assert all(group["weight_decay"] == 0.0 for group in adamw.param_groups)
+    with pytest.raises(ValueError, match="rule scales eps.*pass base_eps"):
+        generate(traced, MLP(128), rules, {"width": 128}, 3e-3, numeric_scales={})
 
 
 @pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP,
@@ -301,9 +315,33 @@ def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
     model = FrozenHidden(64)
     with pytest.raises(ValueError, match="pretrained checkpoint parameters require a unit multiplier"):
         if generated:
-            generate(traced, model, rules, {"width": 64}, 1e-3, numeric_scales={})
+            generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales={})
         else:
             traced.apply_multipliers(model, rules, {"width": 64})
+
+
+class FrozenZeroBias(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a = torch.nn.Linear(8, width)
+        self.b = torch.nn.Linear(width, 8)
+        torch.nn.init.zeros_(self.a.bias)
+        self.a.bias.requires_grad_(False)
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)))
+
+
+def test_frozen_zero_bias_left_out_of_the_graph_gets_no_generated_multiplier():
+    traced = trace(FrozenZeroBias, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    assert "a.bias" not in traced.graph.params
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM, gauge=UnitInit())
+    code = generate(traced, FrozenZeroBias(64), rules, {"width": 64}, 1e-3, 1e-8,
+                    numeric_scales=derivation.numeric_scales)
+    ratios = traced.ratios({"width": 64})
+    expected = {name: value for name, rule in rules.items() if (value := rule.multiplier.value(ratios)) != 1}
+    assert expected and code.parameter_multipliers == expected
 
 
 class TiedHidden(torch.nn.Module):
@@ -389,7 +427,7 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
     assert list(dict(model.named_parameters()))[-1] == "gain.g"
     assert rules["fc.weight"].multiplier.value(traced.ratios({"width": 64})) != 1
     if generated:
-        runtime = generate(traced, model, rules, {"width": 64}, 1e-3, numeric_scales={}).load()
+        runtime = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales={}).load()
         runtime["PARAMETER_MULTIPLIERS"]["gain.g"] = 2.0
         torch.nn.utils.parametrize.register_parametrization(model.gain, "g", torch.nn.Identity())
         before = dict(model.named_parameters())
@@ -411,7 +449,7 @@ def test_unknown_factor_leaves_setup_atomic(generated):
     traced, _, rules = mapped_setup()
     model = MappedGain(64)
     if generated:
-        runtime = generate(traced, model, rules, {"width": 64}, 1e-3, numeric_scales={}).load()
+        runtime = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales={}).load()
         runtime["FACTORS"]["missing"] = 2.0
         apply = lambda: runtime["apply_multipliers"](model)
     else:
@@ -428,7 +466,7 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     with torch.no_grad():
         model.g.normal_()
     assert ("g", "const", 1.0) in traced.init_plan(model, rules, {"width": 64})
-    code = generate(traced, model, rules, {"width": 64}, 1e-3, numeric_scales={})
+    code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales={})
     assert ("g", "const", 1.0) in code.init
     code.load()["init_"](model)
     assert torch.equal(model.g, torch.ones_like(model.g))

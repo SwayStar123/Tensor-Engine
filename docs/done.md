@@ -4,6 +4,18 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **No silent failures on the library path (task 28, 2026-10-30).** Correlated operands: each primitive declares what
+  its init rules read as independent (`Primitive.dependence`); `provenance.correlated_operands` finds the pairs that share
+  a source entry (graph inputs and random-matrix uses, per coordinate, across depth-tied layers and Wᵀ terms); constants
+  on them reject (a scalar function of one tensor, e.g. ReLU², gets its Gaussian init moment), exponents rest on a
+  stated non-cancellation, growing averages of dependent entries are refused. Random biases enter init predictions.
+  Frontend: refuses op options it cannot represent (div `rounding_mode`, computed norm gains, tensor repeats, a fixed
+  projection of a learned value, non-float casts, parametrized modules, unknown layout letters, stacks with other than
+  one block, nested stacks); a block's uses of raw inputs are per layer; the `multiplier` marker needs no `fx.wrap`.
+  Setup refuses a model not built at its scale (per dim, floor or ceil), `param_groups` requires `base_eps` where a rule
+  scales eps and states `weight_decay` 0 when none is given, `export_rules` carries the diagnostics (schema 13). The
+  `F.linear(x, W.t())` and multi-block transposed-load entries were not bugs (pinned by tests). `trace` reads the base
+  build's init std (the user's base constant) under a fixed RNG state, so `init_` is bit-identical across processes.
 - **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices takes
   the governing use's own step rescaled into every use's ball (`max_norm`); for a (1 - γ)-optimal own
   step (γ = eps Σ N_i / (N_i + eps) / Σ N_i for damped lines, 0 for the sign; Newton-Schulz's is not covered)

@@ -245,7 +245,7 @@ def _load_frozen():
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
-                                    numeric_scales=scales), rules)
+                                    numeric_scales=scales, derived_with=(("depth",), {})), rules)   # as frozen
     return out
 
 
@@ -416,7 +416,12 @@ def model_section(frozen) -> list[str]:
                 if oname == "adam":
                     for name, xs in rec.items():
                         out.append(f"  rec {name} " + " | ".join(_summary(x) for x in xs))
-                    for name, vals in model.predicted_rms(8, with_rho=True).items():
+                    try:
+                        predicted = model.predicted_rms(8, with_rho=True)
+                    except NotImplementedError as e:        # a constant with no rule (correlated operands)
+                        predicted = {}
+                        out.append(f"  rms ERROR {e}")
+                    for name, vals in predicted.items():
                         out.append(f"  rms {name} " + " ".join(f"({_fl(r)},{_fl(p)})" for r, p in vals))
                 try:
                     eopt = EngineOptimizer(groups)

@@ -429,6 +429,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Certificate growth: which constants stay Theta(1), derived](findings_log.md#2026-10-30--certificate-growth-which-constants-stay-theta1-derived)
 - [Selection switching dominates the routed change at small logit scale](findings_log.md#2026-10-30--selection-switching-dominates-the-routed-change-at-small-logit-scale)
 - [A raw top-k of softmax router weights carries an order-statistic factor](findings_log.md#2026-10-30--a-raw-top-k-of-softmax-router-weights-carries-an-order-statistic-factor)
+- [CompleteP's squared ReLU and Kimi's SiTU-GLU are correlated products: exponents right, constants were wrong](findings_log.md#2026-10-30--completeps-squared-relu-and-kimis-situ-glu-are-correlated-products-exponents-right-constants-were-wrong)
 - [Open rule findings settled: four narrowed conditions, one double count, one table misreading](findings_log.md#2026-10-29--open-rule-findings-settled-four-narrowed-conditions-one-double-count-one-table-misreading)
 - [Optimizer calculus additions: what the derivations say about the papers' rules](findings_log.md#2026-10-29--optimizer-calculus-additions-what-the-derivations-say-about-the-papers-rules)
 - [Gain-only lr transfer across width (CPU, short horizon)](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)

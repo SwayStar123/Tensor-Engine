@@ -7,7 +7,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Primitive, mix, passes, released_zeros_stated,
+from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, mix, passes, released_zeros_stated,
                    union_restrictions, visible_keys)
 from .dependence import pointwise
 
@@ -54,6 +54,10 @@ class Add(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def dependence(self, op):
+        # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])
 
@@ -84,6 +88,9 @@ class Add(Primitive):
 
     def demand(self, op, step, out):
         return pointwise(step, out), None
+
+    def scalar_function(self, op):
+        return ()
 
     def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]

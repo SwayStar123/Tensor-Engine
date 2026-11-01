@@ -15,7 +15,7 @@ from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import POSITION, Primitive, mix, passes
+from .base import POSITION, Dependence, Primitive, mix, passes
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
@@ -165,6 +165,10 @@ class Residual(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
 
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier

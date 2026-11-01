@@ -116,6 +116,9 @@ class Act(Primitive):
     def variant(self, op):
         return op.attrs["fn"]
 
+    def scalar_function(self, op):
+        return ACTIVATIONS[op.attrs["fn"]].breakpoints
+
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
 

@@ -1451,6 +1451,13 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         Besides ``assumptions``, the result records assumptions declared by each
         transform selected from parameter geometry; no role or name selects a rule.
     """
+    from .provenance import memoized     # cycle: provenance imports solve
+    with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
+        return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+
+
+def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                init: dict[str, Mono | str] | None) -> Derivation:
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
@@ -1464,9 +1471,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
     from .onset import onset
-    zero = {name for name, p in graph.params.items()
-            if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
-    updates = onset(graph, zero).update
+    from .provenance import zero_params     # cycle: provenance imports solve
+    updates = onset(graph, zero_params(graph, init or {})).update
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
                 for name, p in graph.params.items() if p.trainable}
     for name, assumptions in _primitive_param_stated(graph).items():
@@ -1537,12 +1543,14 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
+    from .provenance import memoized     # cycle: provenance imports solve
     token = _solve_memo.set({})
     certificate_token = _solve_certificates.set([])
     branch_token = _branch_requests.set([])
     evaluator_token = _gradient_evaluators.set({})
     try:
-        derivation = _derive(graph, assumptions, init_independent_of, init)
+        with memoized(dict(init or {})):
+            derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
         certificates = derivation.certificates
         derivation.certification = (
@@ -1671,10 +1679,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     unknown = set(init) - set(graph.params)
     if unknown:
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
+    # the solver's zero init scales (a pretrained one's grown part is its init: `_build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     _check_frozen(graph, zero)
+    _check_averages(graph)
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
-    onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
+    from .provenance import zero_params
+    onset(graph, zero_params(graph, init))    # raises DegenerateInit, a DerivationError
     if not pretrained:
         pretrained["factors"], pretrained["trained_with"] = {}, {}
         pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
@@ -2788,11 +2799,23 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
+def _check_averages(graph: Graph) -> None:
+    """An average whose weights depend on its values (`provenance.correlated_operands`) over a count that grows has no
+    exponent rule: the rules read it as an average of independent terms."""
+    from .provenance import correlated_operands     # cycle: provenance imports solve
+    refused = [f"{c}, averaged over a count growing along {', '.join(c.growing)}"
+               for c in correlated_operands(graph)[0] if c.growing]
+    if refused:
+        raise DerivationError("; ".join(refused) + ": no exponent rule for an average of correlated operands")
+
+
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
-    order."""
+    order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
+    from .provenance import correlated_operands     # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
+              *correlated_operands(graph)[1],
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]

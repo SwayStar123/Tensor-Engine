@@ -67,6 +67,9 @@ class Offset(Primitive):
     def added_table(self, op):
         return op.attrs.get("table")
 
+    def scalar_function(self, op):
+        return () if "value" in op.attrs else None        # a scalar c, not a table
+
     def carried(self, op):
         return op.inputs
 

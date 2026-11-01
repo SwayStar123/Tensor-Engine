@@ -27,7 +27,7 @@ from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent, factor, least
-from .base import ALL, SCALE, Primitive, passes
+from .base import ALL, SCALE, Dependence, Primitive, passes
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -194,6 +194,9 @@ class Mix(Primitive):
     def carried(self, op):
         return op.inputs[1:]                # the values' other coordinates
 
+    def dependence(self, op):
+        return Dependence(along=tuple((1, dim) for dim in op.attrs["over"]))     # `predict`'s orthogonal terms
+
     def own_through(self, op, ins, fwd, scales, ctx):
         # an own component present in every term (copies) adds coherently: the weights' sum times it
         x = ins[1]
@@ -213,17 +216,17 @@ class Mix(Primitive):
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
         if provenance.grows(op.attrs["over"]):
-            coherent = not provenance.odd_product(xs[0], xs[1])
+            pw, pv = (provenance.without_sources(x, sweep.out.pretrained) for x in xs)
+            coherent = not provenance.odd_product(pw, pv)
             if coherent:
-                shared = [k for k in provenance.shared_sources(xs[0], xs[1]) if not k.endswith(provenance.OWN)]
-                reason = "weights and values share " + (", ".join(shared) if shared else "no random source")
+                reason = provenance.coherent_reason("weights and values", *xs, sweep.out.pretrained)
             else:
-                reason = "odd under " + ", ".join(provenance.odd_sources(xs[0], xs[1]))
+                reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
                                                                  reason))
         return out
 
-    def change_coherence(self, op, trained, assumptions):
+    def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None
         w, x = op.inputs

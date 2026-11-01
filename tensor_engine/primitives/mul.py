@@ -8,7 +8,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import KEPT, ZERO, Primitive
+from .base import KEPT, ZERO, Dependence, Primitive
 from .dependence import pointwise
 
 
@@ -73,6 +73,9 @@ class Mul(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def dependence(self, op):
+        return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v + fwd[other] for v, other in zip(ins, reversed(op.inputs)) if v is not None])
 
@@ -104,6 +107,9 @@ class Mul(Primitive):
 
     def demand(self, op, step, out):
         return pointwise(step, out, product=(0, 1)), None
+
+    def scalar_function(self, op):
+        return ()
 
     def run(self, op, xs, w, ctx):
         return xs[0] * xs[1]

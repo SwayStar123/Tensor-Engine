@@ -124,6 +124,38 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
                 assert p.std().item() == pytest.approx(rule.init_std.value({"width": 1.0}), rel=0.3)
 
 
+def _biased_features(zero_init: bool):
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    h = g.linear(g.input("f", feats, encoding="dense"), d, "W")
+    g.loss(g.linear(g.bias(h, "b", zero_init=zero_init), out, "head"))
+    shape = Shape({"feats": 64, "d": 4096, "out": 8}, {"width": 1.0}, {})
+    torch.manual_seed(0)
+    model = _model(g, shape)
+    tokens, features = torch.zeros(64, 8, dtype=torch.long), torch.randn(64, 8, 64)
+    with torch.no_grad():
+        _, rec = model(tokens, record=True, inputs={"f": features})
+    return model, rec["b"][0]
+
+
+def test_a_random_bias_adds_its_power_and_a_shared_part_to_the_prediction():
+    """x + b, b random at its rule's init std and the same at every position: the power adds and the correlation
+    across positions becomes (rho x^2 + s^2) / (x^2 + s^2)."""
+    model, y = _biased_features(zero_init=False)
+    rms, rho = model.predicted_rms(8, with_rho=True)["b"][0]
+    assert rms == pytest.approx(2 ** 0.5)
+    assert rho == pytest.approx(0.5)
+    assert y.pow(2).mean().sqrt().item() == pytest.approx(rms, rel=0.03)
+    assert (y[:, 0] * y[:, 1]).mean().item() / y.pow(2).mean().item() == pytest.approx(rho, abs=0.03)
+
+
+def test_a_zero_initialised_bias_leaves_the_prediction_of_its_input():
+    model, y = _biased_features(zero_init=True)
+    predicted = model.predicted_rms(8, with_rho=True)
+    assert predicted["b"] == predicted["W"]
+    assert y.pow(2).mean().sqrt().item() == pytest.approx(predicted["b"][0][0], rel=0.03)
+
+
 def test_sliced_bias_rejects_incomplete_or_symbolically_inconsistent_storage():
     g = Graph()
     feature = g.dim("feature", width=1)
@@ -206,11 +238,10 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
         GraphModel(g, None, {}, shape)
 
 
-def test_tied_uses_get_their_own_unit_scale_base_gain():
-    """Unit scaling's base multiplier is per use: a tied embedding (one-hot ids select a column: gain 1) and head
-    (a CLT sum over the stream: 1/sqrt(fan-in of the transposed use)) sharing one weight both start at unit-scale
-    RMS, as predicted. (The head's own-row diagonal, which the prediction leaves out, adds d / vocab to its mean
-    square: small at vocab >> d.)"""
+def test_a_tied_head_s_unit_scale_rejects_its_coherent_sum():
+    """A tied embedding and head: the head sums over a stream holding its own columns, coherently at init (its
+    own-row diagonal adds d / vocab to its mean square, which grows with width at a fixed vocab), while its init moment
+    is a CLT sum: unit scaling's op constants reject naming the head."""
     from tensor_engine import UnitInit
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
@@ -218,16 +249,10 @@ def test_tied_uses_get_their_own_unit_scale_base_gain():
     g.loss(g.linear(g.norm(h, "ln", gain=False), vocab, "head", shared="embed"))
     deriv = derive_for(g, ADAM)
     rules = parameterize(deriv, ADAM, UnitInit())
-    torch.manual_seed(0)
-    model = GraphModel(g, deriv, rules, Shape({"vocab": 4096, "d": 64}, {"width": 1.0}, {}), unit=True)
-    with torch.no_grad():
-        _, rec = model(torch.randint(0, 4096, (8, 16)), record=True)
-    predicted = model.predicted_rms(16)
-    for name in ("embed", "head"):
-        measured = rec[name][0].pow(2).mean().sqrt().item()
-        assert abs(measured - 1) < 0.1 and abs(predicted[name][0] - 1) < 1e-6, (name, measured, predicted[name])
-    ops = {op.output.name: op for op in g.ops}
-    assert model.use_multiplier(ops["head"]) == pytest.approx(model.use_multiplier(ops["embed"]) / 8)   # 1/sqrt(d)
+    with pytest.raises(NotImplementedError) as error:
+        GraphModel(g, deriv, rules, Shape({"vocab": 4096, "d": 64}, {"width": 1.0}, {}), unit=True, seq_len=16)
+    assert str(error.value) == ("head: linear reads its sum as a CLT sum, but it is coherent at init (input shares "
+                                "source embed): its init moment has no rule for correlated operands")
 
 
 def test_a_size_changing_slice_is_not_executed():

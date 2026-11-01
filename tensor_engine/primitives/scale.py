@@ -110,6 +110,9 @@ class Scale(Primitive):
         # an entry is read where its fixed multiplier (a recorded table: e.g. a 0/1 mask) is not zero
         return pointwise(step, out & (_multiplier(self, op, step) != 0)), None
 
+    def scalar_function(self, op):
+        return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
+
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs or "table_value" in op.attrs:
             table = _table(op, xs[0], ctx)

@@ -45,6 +45,7 @@ from .walk import (confinement_floor, confinement_schedule, filter_walk, first_w
 from .walk import noise_walk as derived_walk
 
 
+DEFAULT_EPS = 1e-12      # `EngineOptimizer`'s damping where a group has none, and the base eps of measured steps
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
@@ -148,7 +149,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     confinement_assumptions = (INDEPENDENT_CONFINEMENT_RATIOS,)
 
-    def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, lr_free: bool = False,
+    def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=DEFAULT_EPS, lr_free: bool = False,
                  r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0,
                  window: int | None = None, check_every: int | None = None, score_clip=None):
         self.score_clip = score_clip

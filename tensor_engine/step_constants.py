@@ -1109,6 +1109,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
     from .torch_model import param_groups
+    from .torch_optim import DEFAULT_EPS
     from .torch_ops import ENCODINGS
 
     graph = model.graph
@@ -1143,6 +1144,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
+        for c in model.correlated.get(op.output.name, ()):   # the rules' kurtosis and use mixing read independence
+            c.reject("first-step constant")
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
         y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
         rule = of(op).first_step(op, xs, y, sc)
@@ -1201,7 +1204,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
-    groups = {g["name"]: g for g in param_groups(model, base_lr, None, optimizer=optimizer)}
+    # eps unused: only transform / lr / sphere / step are read
+    groups = {g["name"]: g for g in param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
         g = totals[iid]

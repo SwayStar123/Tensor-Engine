@@ -13,11 +13,12 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
+from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _is_interpolate_target, _is_pad_target,
-                                    _parameter_operation, _symbolic_trace, _validate_gqa_heads, runtime_mask_reason,
-                                    trace)
+                                    _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
+                                    runtime_mask_reason, trace)
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -2212,7 +2213,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")
     rules = parameterize(derive(traced.graph), optimizer)
     model = Shared(8, 18)
-    group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, optimizer=optimizer)[0]
+    group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, 1e-8, optimizer=optimizer)[0]
     if view_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
@@ -2271,6 +2272,212 @@ def test_rectangular_keyword_permutation_parameter_view_preserves_fans_and_execu
     with torch.no_grad():
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"a": 8, "b": 18}))
+
+
+LAYOUT_VIEWS = {"t": lambda w: w.t(), "T": lambda w: w.T, "transpose": lambda w: w.transpose(0, 1),
+                "torch_t": lambda w: torch.t(w), "permute": lambda w: w.permute(1, 0)}
+
+
+class LayoutViewNet(nn.Module):
+    """Hidden map w -> 3w, stored (in, out) and read through a layout view, or stored (out, in) and read directly."""
+
+    def __init__(self, width, view=None):
+        super().__init__()
+        self.view = view
+        self.weight = nn.Parameter(torch.randn(width, 3 * width) if view else torch.randn(3 * width, width))
+        self.head = nn.Linear(3 * width, 5)
+
+    def forward(self, x):
+        weight = LAYOUT_VIEWS[self.view](self.weight) if self.view else self.weight
+        return self.head(torch.relu(F.linear(x, weight)))
+
+
+@pytest.mark.parametrize("check", [False, True])
+@pytest.mark.parametrize("view", LAYOUT_VIEWS)
+def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(view, check):
+    def example(model):
+        return (torch.randn(2, model.weight.shape[0] if model.view else model.weight.shape[1]),)
+
+    traced = trace(lambda w: LayoutViewNet(w, view), example, (8, 16), {"x": "BF"}, check=check)
+    direct = trace(LayoutViewNet, example, (8, 16), {"x": "BF"}, check=check)
+    assert traced.transposed == {"weight"}
+    assert direct.transposed == set()
+    uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
+    direct_uses = [op for op in direct.graph.ops if op.param is direct.graph.params["weight"]]
+    assert [read_fans(op) for op in uses] == [read_fans(op) for op in direct_uses] == [(Mono.of(width=1),) * 2]
+    assert [(dim.size, dim.base_size) for dim in traced.graph.params["weight"].shape] == \
+        [(dim.size, dim.base_size) for dim in direct.graph.params["weight"].shape]
+
+    rules = parameterize(derive(traced.graph), ADAM)
+    direct_rules = parameterize(derive(direct.graph), ADAM)
+    assert rules["weight"] == direct_rules["weight"]
+    scale = {"width": 16}
+    group = traced.param_groups(LayoutViewNet(16, view), rules, scale, 0.1, 1e-8, optimizer=ADAM)[0]
+    direct_group = direct.param_groups(LayoutViewNet(16), direct_rules, scale, 0.1, 1e-8, optimizer=ADAM)[0]
+    assert group["lr"] == direct_group["lr"]
+    assert (group["side"], direct_group["side"]) == ("out", "in")
+    plan = {name: value for name, _, value in traced.init_plan(LayoutViewNet(16, view), rules, scale)}
+    direct_plan = {name: value for name, _, value in direct.init_plan(LayoutViewNet(16), direct_rules, scale)}
+    assert plan["weight"] / traced.base_init["weight"][1] == pytest.approx(
+        direct_plan["weight"] / direct.base_init["weight"][1], rel=1e-12)
+
+
+class MatrixStackNet(nn.Module):
+    """A residual stack of two matrices per block, stored (in, out) and read through layout views or stored
+    (out, in) and read directly."""
+
+    class Block(nn.Module):
+        def __init__(self, width, stored_in_out):
+            super().__init__()
+            self.stored_in_out = stored_in_out
+            shapes = ((width, 3 * width), (3 * width, width)) if stored_in_out else \
+                ((3 * width, width), (width, 3 * width))
+            self.up = nn.Parameter(torch.randn(shapes[0]))
+            self.down = nn.Parameter(torch.randn(shapes[1]))
+
+        def forward(self, h):
+            up, down = (self.up.t(), self.down.t()) if self.stored_in_out else (self.up, self.down)
+            return h + F.linear(torch.relu(F.linear(h, up)), down)
+
+    def __init__(self, width, depth, stored_in_out=True):
+        super().__init__()
+        self.inp = nn.Linear(4, width)
+        self.blocks = nn.ModuleList(self.Block(width, stored_in_out) for _ in range(depth))
+
+    def forward(self, x):
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return h
+
+
+def test_a_transposed_stack_loads_and_groups_every_block_through_its_engine_name():
+    build = lambda width, depth: MatrixStackNet(width, depth)  # noqa: E731
+    traced = trace(build, lambda m: (torch.randn(2, 4),), None, {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)})
+    direct = trace(lambda width, depth: MatrixStackNet(width, depth, False), lambda m: (torch.randn(2, 4),), None,
+                   {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)})
+    assert traced.transposed == {"blocks.0.up", "blocks.0.down"}
+    assert direct.transposed == set()
+    model = MatrixStackNet(8, 3)
+    ratios = traced.ratios({"width": 8, "depth": 3})
+    inputs = (torch.randn(2, 4),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, ratios)
+    engine, _ = _build_check_graph(traced, copy.deepcopy(model), ratios, gm)
+    for layer, block in enumerate(model.blocks):
+        assert torch.equal(engine.params[engine.key("blocks.0.up", layer)], block.up)
+        assert torch.equal(engine.params[engine.key("blocks.0.down", layer)], block.down)
+
+    scale = {"width": 8, "depth": 3}
+
+    def sides(traced, model):
+        rules = parameterize(derive(traced.graph), ADAM)
+        groups = traced.param_groups(model, rules, scale, 0.1, 1e-8, optimizer=ADAM)
+        return {group["name"]: group["side"] for group in groups if group["name"].endswith((".up", ".down"))}
+
+    swapped = {"in": "out", "out": "in"}
+    assert sides(traced, model) == {name: swapped[side] for name, side in
+                                    sides(direct, MatrixStackNet(8, 3, False)).items()}
+
+
+class InputReadingStackNet(nn.Module):
+    """A residual stack whose block first adds its own parameterized use of a raw graph input to the stream."""
+
+    class Block(nn.Module):
+        def __init__(self, width, use):
+            super().__init__()
+            self.use = use
+            self.embed = nn.Embedding(64, width) if use == "embedding" else None
+            self.proj = nn.Linear(8, width) if use != "embedding" else None
+            self.gain = nn.Parameter(torch.randn(8)) if use == "gain" else None
+            self.fc = nn.Linear(width, width)
+
+        def forward(self, h, idx, x):
+            if self.use == "embedding":
+                h = h + self.embed(idx)
+            elif self.use == "linear":
+                h = h + F.linear(x, self.proj.weight, self.proj.bias)
+            else:
+                h = h + self.proj(x * self.gain)
+            return h + self.fc(torch.relu(h))
+
+    def __init__(self, width, use, depth=1):
+        super().__init__()
+        self.inp = nn.Embedding(64, width)
+        self.blocks = nn.ModuleList(self.Block(width, use) for _ in range(depth))
+        self.out = nn.Linear(width, 4)
+
+    def forward(self, idx, x):
+        h = self.inp(idx)
+        for block in self.blocks:
+            h = block(h, idx, x)
+        return self.out(h)
+
+
+@pytest.mark.parametrize("use", ["embedding", "linear", "gain"])
+def test_a_block_use_of_a_raw_input_is_repeated_with_its_own_parameters(use):
+    """A parameter a block applies to a graph input, not to the stream, is the block's own at every layer: one shared
+    copy would make a deeper module differ from the graph."""
+    def example(model):
+        return torch.randint(0, 64, (2, 16)), torch.randn(2, 16, 8)
+
+    traced = trace(lambda w: InputReadingStackNet(w, use), example, (32, 64), {"idx": "BT", "x": "BTF"},
+                   stacks={"blocks": "depth"}, check=False)
+    model = InputReadingStackNet(64, use, depth=3)
+    ratios = traced.ratios({"width": 64, "depth": 3})
+    inputs = example(model)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, ratios)
+    engine, _ = _build_check_graph(traced, copy.deepcopy(model), ratios, gm)
+    for layer, block in enumerate(model.blocks):
+        for name, parameter in block.named_parameters():
+            assert torch.equal(engine.params[engine.key(f"blocks.0.{name}", layer)], parameter), (name, layer)
+
+
+def test_a_stack_node_before_its_stream_input_is_refused():
+    """A block's own use run before the stream it updates exists cannot be placed in the repeated block."""
+    class Net(InputReadingStackNet):
+        def forward(self, idx, x):
+            early = self.blocks[0].embed(idx)
+            h = self.inp(idx) + early
+            for block in self.blocks:
+                h = block(h, idx, x)
+            return self.out(h)
+
+    with pytest.raises(FrontendError, match="stack 'blocks': .* runs before the stack's stream input"):
+        trace(lambda w: Net(w, "embedding"), lambda m: (torch.randint(0, 64, (2, 16)), torch.randn(2, 16, 8)),
+              (32, 64), {"idx": "BT", "x": "BTF"}, stacks={"blocks": "depth"}, check=False)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("call", ["positional", "keyword", "module attribute", "module attribute keyword"])
+def test_a_multiplier_marker_is_one_derived_factor_however_it_is_called(call, use_export):
+    """Whether or not the caller registered it with ``torch.fx.wrap``, by keyword, and under Dynamo export."""
+    import tensor_engine.frontend as frontend
+
+    calls = {"positional": lambda h: multiplier(h, "branch"),
+             "keyword": lambda h: multiplier(h, name="branch"),
+             "module attribute": lambda h: frontend.multiplier(h, "branch"),
+             "module attribute keyword": lambda h: frontend.multiplier(h, name="branch")}
+
+    class Marked(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(calls[call](self.fc(x)))
+
+    traced = trace(Marked, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, use_export=use_export)
+    assert traced.multiplier_names == ["branch"]
+    assert [op.output.name for op in traced.graph.free_scales] == ["branch"]
+    assert set(derive(traced.graph).factors) == {"branch"}
 
 
 @pytest.mark.parametrize("view_first", [False, True])
@@ -2352,7 +2559,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
 
     optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")
     rules = parameterize(derive(traced.graph), optimizer)
-    group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, optimizer=optimizer)[0]
+    group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, 1e-8, optimizer=optimizer)[0]
     assert group["out_ndim"] == 1
     if embedding_first:
         assert traced.transposed == {"weight"}
@@ -2880,7 +3087,7 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
     assert tuple(dim.size for dim in param.group_dims) == (group_scale,)
     assert tuple(traced.base_sizes[dim.name] for dim in param.shape) == dimensions
     assert (rules["conv.weight"].init_std, rules["conv.weight"].lr) == exponents
-    group = traced.param_groups(build(8), rules, {"width": 8}, 0.01, optimizer=ADAM)[0]
+    group = traced.param_groups(build(8), rules, {"width": 8}, 0.01, 1e-8, optimizer=ADAM)[0]
     assert group["member_shape"] == member_shape
 
 
@@ -2899,14 +3106,14 @@ def test_grouped_convolution_optimizer_matches_independent_member_updates(groups
     traced = trace(build, images, (8, 16), {"x": "BCHW"})
     rules = parameterize(derive(traced.graph), descriptor)
     model = build(8)
-    group = traced.param_groups(model, rules, {"width": 8}, 0.1, optimizer=descriptor)[0]
+    group = traced.param_groups(model, rules, {"width": 8}, 0.1, 1e-7, optimizer=descriptor)[0]
     assert group["member_shape"] == member_shape[:2]
     expected = torch.linspace(-0.4, 0.7, model.conv.weight.numel()).reshape(member_shape)
     with torch.no_grad():
         model.conv.weight.copy_(expected.view_as(model.conv.weight))
     radius = expected.norm(dim=(1, 2), keepdim=True)
     momentum = torch.zeros_like(expected)
-    optimizer = EngineOptimizer([group], momentum=0.8, eps=1e-7)
+    optimizer = EngineOptimizer([group], momentum=0.8)
     coordinates = torch.arange(expected.numel()).reshape(member_shape)
     for step in range(3):
         gradient = torch.sin(coordinates * (0.13 + 0.07 * step) + step) + 0.2 * step
@@ -3181,11 +3388,33 @@ def test_param_groups_and_init_apply_to_a_real_model():
     t, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
     model = GPT(128)
     t.init_(model, r, {"width": 128})
-    groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2)}
+    groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2, base_eps=1e-8)}
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
     assert abs(model.h[0].c_fc.weight.std().item() - base_std / 2) < 0.1 * base_std
+
+
+def test_init_is_reproducible_across_independent_traces():
+    """Two traces from different caller RNG states (as in two processes) give bit-identical inits and rendered init
+    values, and leave the caller's RNG where it was."""
+    inits, plans, rng_kept = [], [], []
+    for state in (1, 2):
+        torch.manual_seed(state)
+        t = trace(MLP, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+        rng_kept.append(torch.equal(torch.rand(8), torch.rand(8, generator=torch.Generator().manual_seed(state))))
+        d = derive(t.graph)
+        r = parameterize(d, ADAM)
+        model = MLP(256)
+        torch.manual_seed(0)
+        t.init_(model, r, {"width": 256})
+        inits.append(model.state_dict())
+        plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8, numeric_scales=d.numeric_scales).init)
+    assert inits[0].keys() == inits[1].keys()
+    for name in inits[0]:
+        assert torch.equal(inits[0][name], inits[1][name]), name
+    assert plans[0] == plans[1]
+    assert rng_kept == [True, True]
 
 
 LLAMA_TOKENS = lambda m: (torch.randint(0, 64, (2, 32)),)  # noqa: E731
@@ -3361,9 +3590,180 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     r = parameterize(derive(t.graph), ADAM)
     model = GPT(32, n_layer=4)
-    groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2)}
+    groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8)}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
+
+
+class MaybeUnused(nn.Module):
+    def __init__(self, width, extra=False, head_bias=True):
+        super().__init__()
+        self.fc = nn.Linear(16, width)
+        self.head = nn.Linear(width, 4, bias=head_bias)
+        if extra:
+            self.extra = nn.Parameter(torch.randn(width))
+
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)))
+
+
+SETUPS = {
+    "init_": lambda t, model, rules, scale: t.init_(model, rules, scale),
+    "param_groups": lambda t, model, rules, scale: t.param_groups(model, rules, scale, 1e-2, 1e-8),
+    "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale),
+}
+
+
+class FrozenUnread(MaybeUnused):
+    def __init__(self, width, value):
+        super().__init__(width)
+        self.extra = nn.Parameter(torch.full((width,), value), requires_grad=False)
+
+
+class TwoDims(nn.Module):
+    def __init__(self, width, fan=32):
+        super().__init__()
+        self.fc = nn.Linear(fan, width, bias=False)
+
+    def forward(self, x):
+        return self.fc(x)
+
+
+class SwappedLinear(nn.Module):
+    """TwoDims' weight stored the other way round: (32, width) where the trace has (width, 32)."""
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, 32, bias=False)
+
+
+class FloorHidden(nn.Module):
+    """A hidden width the builder floors, as llama's int(8 * width / 3) does."""
+    def __init__(self, width):
+        super().__init__()
+        hidden = int(8 * width / 3)
+        self.up, self.down = nn.Linear(16, hidden), nn.Linear(hidden, 4)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x)))
+
+
+SCENARIOS = {
+    "wrong_size": (lambda: MaybeUnused(1024), re.escape("fc.weight: (1024, 16) is not its shape at scale {'width': 128}")),
+    "missing_parameter": (lambda: MaybeUnused(128, head_bias=False),
+                          re.escape("the model has no parameter for engine parameters ['head.bias']")),
+    "unread_trainable": (lambda: MaybeUnused(128, extra=True), "extra: the traced forward never reads it"),
+    "unread_frozen_nonzero": (lambda: FrozenUnread(128, 0.5), "extra: the traced forward never reads it"),
+}
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
+    t = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    build, message = SCENARIOS[scenario]
+    with pytest.raises(ValueError, match=message):
+        SETUPS[setup](t, build(), rules, {"width": 128})
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_checks_a_mapped_parameter_at_its_stored_shape(setup):
+    traced = trace(lambda width: ParameterOperation(width, "neg"), lambda m: (torch.randn(2, m.weight.shape[1]),),
+                   (16, 32), {"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    assert len(traced.graph.params["weight"].shape) == 1        # the graph reads one row of the (n, n) storage
+    SETUPS[setup](traced, ParameterOperation(64, "neg"), rules, {"width": 64})
+    with pytest.raises(ValueError, match=re.escape("weight: (32, 32) is not its shape at scale {'width': 64}")):
+        SETUPS[setup](traced, ParameterOperation(32, "neg"), rules, {"width": 64})
+
+
+class FrozenZeroBias(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(16, width)
+        nn.init.zeros_(self.fc.bias)
+        self.fc.bias.requires_grad_(False)
+
+    def forward(self, x):
+        return self.fc(x)
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
+    t = trace(FrozenZeroBias, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    assert "fc.bias" not in t.graph.params
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    SETUPS[setup](t, FrozenZeroBias(128), rules, {"width": 128})
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_compares_each_dim_not_the_entries(setup):
+    """Linear(64, 64) holds as many entries as the traced (128, 32) weight needs at width 128, in other dims."""
+    t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    SETUPS[setup](t, TwoDims(128), rules, {"width": 128})
+    with pytest.raises(ValueError, match=re.escape("fc.weight: (64, 64) is not its shape at scale {'width': 128}")):
+        SETUPS[setup](t, TwoDims(64, fan=64), rules, {"width": 128})
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_refuses_a_weight_stored_the_other_way_round(setup):
+    """Orientation drives the optimizer's side and rows and the init's matrix view: the same dims swapped are another
+    model."""
+    t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    with pytest.raises(ValueError, match=re.escape("fc.weight: (32, 128) is not its shape at scale {'width': 128}")):
+        SETUPS[setup](t, SwappedLinear(128), rules, {"width": 128})
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_accepts_a_hidden_width_the_builder_floors(setup):
+    """int(8 * width / 3) is 266 at width 100 where round(800 / 3) is 267: either rounding of the exact size is the
+    model, a size further away is not."""
+    t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    for width in (64, 100, 130):
+        SETUPS[setup](t, FloorHidden(width), rules, {"width": width})
+    with pytest.raises(ValueError, match="is not its shape at scale"):
+        SETUPS[setup](t, FloorHidden(104), rules, {"width": 100})
+
+
+def test_codegen_accepts_a_hidden_width_the_builder_floors():
+    from tensor_engine.codegen import generate
+
+    t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
+    d = derive(t.graph)
+    rules = parameterize(d, ADAM, UnitInit())
+    assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8, numeric_scales=d.numeric_scales).groups
+    with pytest.raises(ValueError, match="is not its shape at scale"):
+        generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8, numeric_scales=d.numeric_scales)
+
+
+@pytest.mark.parametrize("width", [64, 100, 130])
+def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
+    """The matrix view of an orthogonal draw is the stored tensor's, not a rounded ``base * ratio``: at width 100 the
+    floored hidden width is 266 where rounding gives 267."""
+    from tensor_engine.codegen import generate
+
+    t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
+    d = derive(t.graph)
+    rules = parameterize(d, ADAM)
+    generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+                         init_law="orthogonal").load()
+    for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
+        model = FloorHidden(width)
+        init(model)
+        for weight in (model.up.weight, model.down.weight):
+            singular = torch.linalg.svdvals(weight)
+            assert torch.allclose(singular, singular[0].expand_as(singular), rtol=1e-4)
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_refuses_a_stack_depth_other_than_its_scale(setup):
+    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    with pytest.raises(ValueError, match="stack 'h' has 4 blocks, not depth = 2"):
+        SETUPS[setup](t, GPT(32, n_layer=4), rules, {"width": 32, "depth": 2})
 
 
 def test_inputs_carry_their_encoding():
@@ -3897,12 +4297,13 @@ class WindowRoute(nn.Module):
     def __init__(self, width, query, key, window=2):
         super().__init__()
         self.width = width
-        self.proj = nn.Linear(width, width)
+        self.proj, self.value = nn.Linear(width, width), nn.Linear(width, width)
         rows, cols = torch.arange(query)[:, None], torch.arange(key)[None, :]
         self.register_buffer("mask", (cols <= rows) & (rows - cols < window))
 
     def forward(self, query, memory):
-        return F.scaled_dot_product_attention(self.proj(query), memory, memory, attn_mask=self.mask)
+        # values projected apart from the keys: the predictions read attention weights independent of the values
+        return F.scaled_dot_product_attention(self.proj(query), memory, self.value(memory), attn_mask=self.mask)
 
 
 def _window_example(m):
@@ -7927,7 +8328,8 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, predicted["attn_scores"][0][0], value_rms, value_rho, "none", 6)[0])
-    with _rejects_unequal_extents(3, 6):
+    # the appended random bias_k / bias_v rows carry their own first-step statistics: the position concat refuses first
+    with pytest.raises(NotImplementedError, match=r"op kind 'concat' .* position axis needs the joint cross-part-use law"):
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):

@@ -96,6 +96,20 @@ grows with N although the orthogonalised step's RMS is flat, the gradient's rank
 +0.26 at 256, so not the positions); the weights' change measures Adam -0.52 for -1, matching -1 + sigma / sqrt(2 ln
 N) = -0.51, Muon -0.16.
 
+## 2026-10-30 — CompleteP's squared ReLU and Kimi's SiTU-GLU are correlated products: exponents right, constants were wrong
+
+The lineage sweep (task 28) finds ops whose rules read operands as independent although they share a source entry.
+Found in shipped graphs: the CompleteP zoo graph's ReLU² (`mul(u, u)`), Kimi K3's SiTU-GLU (`tanh(a/b) * sigmoid(a)`),
+DeepSeek V4's K = V attention and indexer, mHC's copied streams, depth-tied stacks, and tied heads (corpus GPT-2,
+Gemma, Gemma3: coherent readouts). A product's or non-cancelling sum's exponent does not depend on the correlation, so
+their exponents stand (stated); their constants did not: `Mul.predict` gave RMS(u)² = 0.5 for ReLU of a unit Gaussian
+where √E[relu⁴] = √1.5 (×2.45); a depth-tied residual stack at L = 16 measures 10.3 against a predicted 3.0; a tied q/k
+score over head_dim 4 measures 3.0 against 1.0. A scalar function of one tensor (ReLU², SiTU) now gets its init moment
+under the activations' Gaussian law; the other constants reject. Two exponents were wrong too, and now derive or
+refuse: packed q/k (one matrix's distinct rows) is a CLT score (n^-½, measured slope -0.42), not coherent; an average
+over a growing count of entries from one source (keys = values over a growing length, tied AttnRes reads over depth)
+keeps Θ(1) where the rule gave count^-½ (refused).
+
 ## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
 
 Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphModel` / `EngineOptimizer`), float64,

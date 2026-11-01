@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from .. import rulelang
+from .. import lineage, rulelang
 from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -124,6 +124,9 @@ class Rope(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def lineage(self, op, ins, sweep):
+        return lineage.spread(ins[0], op.output.dims)      # a rotated entry also reads its pair's
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

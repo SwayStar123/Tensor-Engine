@@ -24,6 +24,7 @@ the exact vector-Jacobian products of the read and of one step (claims.DELTA_RUL
 from __future__ import annotations
 
 import math
+from itertools import combinations
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
@@ -34,7 +35,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
-from .base import Primitive, RegimeRead
+from .base import Dependence, Primitive, RegimeRead
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -225,6 +226,12 @@ class DeltaRule(Primitive):
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
 
+    def dependence(self, op):
+        # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores, read over its memory; q . k is
+        # a contraction whose coherence provenance derives (UNCORRELATED_SCORES)
+        return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
+                          averaged=op.attrs["memory"])
+
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):
         s = dict(zip(op.attrs["slots"], z))
@@ -249,19 +256,19 @@ class DeltaRule(Primitive):
         q, k = op.inputs[0], op.inputs[1]
         if not provenance.grows(q.dims[-1:]):
             return provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
-        coherent = q is k or not provenance.odd_product(s["q"], s["k"])
+        pq, pk = (provenance.without_sources(s[slot], sweep.out.pretrained) for slot in ("q", "k"))
+        coherent = q is k or not provenance.odd_product(pq, pk)
         if q is k:
             reason = "an operand with itself"
         elif coherent:
-            shared = [key for key in provenance.shared_sources(s["q"], s["k"]) if not key.endswith(provenance.OWN)]
-            reason = "q and k share " + (", ".join(shared) if shared else "no random source (deterministic)")
+            reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
         else:
-            reason = "odd under " + ", ".join(provenance.odd_sources(s["q"], s["k"]))
+            reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason,
                                                              q is k))
         return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic
 
-    def change_coherence(self, op, trained, assumptions):
+    def change_coherence(self, op, trained, assumptions, zero):
         q, k = op.inputs[0], op.inputs[1]
         if not provenance.grows(q.dims[-1:]):
             return None

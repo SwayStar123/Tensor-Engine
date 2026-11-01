@@ -80,6 +80,9 @@ class StopGradient(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0])                          # the identity forward
 
+    def scalar_function(self, op):
+        return ()
+
     def run(self, op, xs, w, ctx):
         return xs[0].detach()
 

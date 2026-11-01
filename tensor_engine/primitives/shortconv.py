@@ -114,7 +114,7 @@ class ShortConv(Primitive):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def init_parity(self, op, xs, sweep):
-        if op.param.zero_init:
+        if op.param.name in sweep.out.zero:
             return xs[0]
         return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
 

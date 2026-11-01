@@ -35,7 +35,7 @@ from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEA
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
-from .base import Primitive, RegimeRead
+from .base import Dependence, Primitive, RegimeRead, weight_std
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -139,6 +139,10 @@ class Pool(Primitive):
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
+    def dependence(self, op):
+        # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values, averaged over the block
+        return Dependence(((0, 1),), averaged=_size(op))
+
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -197,8 +201,10 @@ class Pool(Primitive):
         from .softmax import mean_sum_p2
         (x, rho), (z_rms, _) = xs
         n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        # E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho); different blocks share no (position, channel) entry
-        share = (1 - rho) * mean_sum_p2(n, round(z_rms, 3)) + rho
+        bias = 0.0 if op.param is None else weight_std(op, ctx)
+        # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
+        # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
+        share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def limit(self, op, model, xs, layer, name):

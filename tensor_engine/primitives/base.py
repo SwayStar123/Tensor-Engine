@@ -64,6 +64,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .. import lineage
 from ..rulelang import semantics
 from ..assumptions import LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, Stated
 from ..capture import Law
@@ -116,6 +117,21 @@ def _stored_transposed(op: Op) -> bool:
         raise NotImplementedError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
                                   f"{parameter_map.storage_shape}")
     return tuple(parameter_map.axes) == (1, 0)
+
+
+@dataclass(frozen=True)
+class Dependence:
+    """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature dim
+    (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
+    are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
+    fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
+    its init moment adds its pairs' second moments, which needs only their cross moments to vanish."""
+    pairs: tuple[tuple[int, int], ...] = ()
+    along: tuple[tuple[int, "Dim"], ...] = ()
+    layers: tuple[int, ...] = ()
+    averaged: Mono | None = None
+    weights: str | None = None
+    sum: bool = False
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -397,6 +413,12 @@ class Primitive:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
         return None
 
+    def scalar_function(self, op: Op) -> tuple[float, ...] | None:
+        """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
+        (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
+        of its one input where it is not smooth, else (); None otherwise."""
+        return None
+
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
         ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
@@ -406,6 +428,19 @@ class Primitive:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
         raise NotImplementedError(f"{self.kind}: carried")
+
+    def dependence(self, op: Op) -> Dependence:
+        """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
+        approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
+        those constants reject. Default: nothing."""
+        return Dependence()
+
+    def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
+        """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):
+        a carried input of the output's dims hands its pieces on, any other input is spread over the output."""
+        carried = self.carried(op)
+        return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
+                              else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))
 
     def param_is_multiplier(self, op: Op) -> bool:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
@@ -541,7 +576,7 @@ class Primitive:
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
 
-    def change_coherence(self, op: Op, trained: dict[str, bool], assumptions):
+    def change_coherence(self, op: Op, trained: dict[str, bool], assumptions, zero: frozenset):
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
         for an op that sums over no growing dim."""
         return None

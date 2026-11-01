@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick, claim,
                         present)
-from .base import Primitive
+from .base import Dependence, Primitive
 from .dependence import param_copies, pointwise
 
 
@@ -80,6 +80,10 @@ class Lerp(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])

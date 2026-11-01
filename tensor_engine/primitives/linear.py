@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import reduce
 
-from .. import provenance, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -132,7 +133,7 @@ class Linear(Primitive):
         update = ()
         if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN:
             update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
-        if op.param.zero_init:
+        if provenance.zero_at_init(op.param):
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
@@ -211,6 +212,20 @@ class Linear(Primitive):
     def carried(self, op):
         return ()                           # a new coordinate space
 
+    def lineage(self, op, ins, sweep):
+        # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its
+        # updates build), two uses one unless `provenance.distinct_uses`; after the other orientation it also reads,
+        # coordinate by coordinate, the vectors fed to that (W W^T y carries y: the Z-dot term of a matrix whose sides
+        # grow, an O(fixed side / n)^1/2 correlation at a fixed side)
+        p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
+        x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
+        via = frozenset(x.items()) if provenance.grows(summed_side(op)) else None
+        own = lineage.source(p.name, op.output.dims, via)
+        if other not in sweep.out.transposes[op.inputs[0].name]:
+            return own
+        fed = sweep.fed[other]
+        return lineage.merged([own, *(lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in fed)])
+
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
         # W (x + c) = W x + W c: a position-wide shift stays one
@@ -229,32 +244,39 @@ class Linear(Primitive):
     def init_parity(self, op, xs, sweep):
         p, x = op.param, xs[0]
         src = provenance.source(p.name)
-        if p.zero_init:
+        if p.name in sweep.out.zero:
             return {}
+        transpose = bool(op.attrs.get("transpose"))
+        after = (p.name, not transpose) in sweep.hist          # x passed through the other side
+        key = (p.name, transpose)
+        sweep.fed.setdefault(key, []).append(op.inputs[0])     # every use: `lineage` reads what fed the other side
+        sweep.hist = sweep.hist | {key}
         if provenance.kind_of(p) == "nn":
-            transpose = bool(op.attrs.get("transpose"))
             # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
             # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
             # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
             y = provenance.par_mul(provenance.without_own(x), src)
-            if (p.name, not transpose) in sweep.hist:          # x passed through the other side: Z-dot term,
-                sweep.out.zdot.append(op.output.name)          # a combination of the vectors fed to it
-                fed = sweep.fed[(p.name, not transpose)]
+            if after:                                          # the Z-dot term, a combination of the vectors fed
+                sweep.out.zdot.append(op.output.name)          # to the other side
+                fed = reduce(provenance.par_merge,
+                             (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
-            key = (p.name, transpose)
-            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else dict(x)
-            sweep.hist = sweep.hist | {key}
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
             coherent = not provenance.odd_product(src, x)
             reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
             return {}                                          # an LLN limit is deterministic
-        return provenance.par_mul(x, src)                      # columns times fixed-size inputs
+        y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
+        if not after:
+            return y
+        # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
+        # through a fixed-size sum whose sign the parities do not follow: mixed
+        return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
-    def change_coherence(self, op, trained, assumptions):
-        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.zero_init:
+    def change_coherence(self, op, trained, assumptions, zero):
+        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
             return None
         x = op.inputs[0].name
         derived = "built" if trained[x] else "independent"

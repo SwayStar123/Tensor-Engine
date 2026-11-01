@@ -111,11 +111,19 @@ def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coheren
 
 
 def test_depth_push_structural_tie_selects_the_stated_prop_policy():
-    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
-    graphs = [attnres_graph(), attnres_graph()]
-    block = roles.blocks(graphs[1])["stack"]
-    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. Tied
+    blocks' uniform reads average stack entries every layer writes through the tied weights: no exponent rule, refused;
+    with random queries the reads are convex bounds and the tied graph derives."""
+    from tensor_engine.errors import DerivationError
+
+    def tied_graph(random_queries):
+        g = attnres_graph(zero_init=not random_queries)
+        g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
+        return g
+    with pytest.raises(DerivationError, match=r"^read_attn0: depth_read reads the entries of stack over its stream's "
+                                              r"layers as independent at init, but every layer writes 'W_down0', "):
+        derive_for(tied_graph(False), ADAM)
+    untied, tied = derive_for(attnres_graph(), ADAM), derive_for(tied_graph(True), ADAM)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("push",)
 
@@ -369,7 +377,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         hidden = r["blocks.0.layers.0.qkv.weight"].lr
         assert r["blocks.0.layers.1.down.weight"].lr == hidden == (n(-1) if opt is ADAM else Mono())
         assert r["blocks.0.layers.0.q_attn"].init_std is None
-    groups = t.param_groups(AttnResGPT(64, 3), parameterize(derive_for(t.graph, ADAM), ADAM), {"width": 64, "depth": 3}, 1e-3)
+    groups = t.param_groups(AttnResGPT(64, 3), parameterize(derive_for(t.graph, ADAM), ADAM), {"width": 64, "depth": 3}, 1e-3, 1e-8)
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(64, 3).parameters()))
 
 

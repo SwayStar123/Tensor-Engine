@@ -19,8 +19,6 @@ from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, 
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
-torch.fx.wrap("multiplier")
-
 
 class BiaslessMLP(nn.Module):
     def __init__(self, width):

@@ -13,8 +13,8 @@ from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from .base import (RELEASED, ZERO, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
-                   require_square_first_step, visible_count)
+from .base import (RELEASED, ZERO, Dependence, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs,
+                   finite_keys, require_square_first_step, visible_count)
 from .softmax import visibility
 
 
@@ -107,6 +107,10 @@ class Attend(Primitive):
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
+
+    def dependence(self, op):
+        # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values, averaged over the keys
+        return Dependence(((0, 1),), averaged=op.attrs["keys"])
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):
@@ -248,7 +252,11 @@ def attend_output_correlation(seq_len, score_rms, value_corr, mask="causal"):
         c = value_corr[np.ix_(allowed[t] > 0, allowed[t] > 0)]
         cov[t, t] = e2[t] * np.trace(c) + e11[t] * (c.sum() - np.trace(c))
     d = np.sqrt(np.diag(cov))
-    return cov / d[:, None] / d[None, :]
+    corr = cov / d[:, None] / d[None, :]
+    if np.abs(corr).max() > 1 + 1e-9:
+        raise ValueError("attend_output_correlation: value_corr is not a correlation "
+                         f"(output correlation {np.abs(corr).max()})")
+    return np.clip(corr, -1.0, 1.0)      # a correlation (Cauchy-Schwarz): rounding may give 1 + 1 ulp
 
 
 def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal"):

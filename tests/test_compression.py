@@ -693,10 +693,47 @@ def test_visibility_moments_reduce_to_the_plain_masks():
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
 
 
-def test_predicted_rms_runs_through_the_new_primitives():
+def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
+    """Values = keys (V4's shared K = V head): the attention weights are not independent of the values, which the
+    attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE)."""
     from tensor_engine.primitives.keymask import conformance_graph
     from tensor_engine.torch_model import GraphModel, Shape
     g = conformance_graph()
+    d = derive_for(g, ADAM)
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(8)
+    assert str(error.value) == ("attended: attend reads probs and values as independent at init, but both read 'W_kv', "
+                                "'W_z' at the same coordinates: its init moment has no rule for correlated operands")
+
+
+def _separate_values_graph() -> Graph:
+    """`keymask.conformance_graph` with the values projected apart from the keys (their own block pooling)."""
+    g = Graph()
+    feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    di, block = g.dim("index_dim"), g.dim("block")
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    q, kv, v = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv"), g.linear(h, (heads, hd), "W_v")
+    kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
+    v_pooled = g.pool(v, g.linear(h, (heads, hd), "W_zv", zero_init=True), block, "v_pooled")
+    near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=4)
+    detached = g.stop_gradient(h, "h_detached")
+    qi = g.norm(g.linear(detached, di, "W_qi"), "qi", gain=False)
+    ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
+                       "ki_pooled", bias=False), "ki", gain=False)
+    selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
+    g.loss(selector)
+    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
+    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
+    values = g.concat([v, v_pooled], (heads, hd), "values", along="positions")
+    g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
+    return g
+
+
+def test_predicted_rms_runs_through_the_new_primitives():
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = _separate_values_graph()
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
@@ -708,6 +745,41 @@ def test_predicted_rms_runs_through_the_new_primitives():
     _, rec = model(None, record=True, inputs=inputs)
     measured = rec["kv_pooled"][0].pow(2).mean().sqrt().item()
     assert abs(rms["kv_pooled"][0] / measured - 1) < 0.15
+
+
+def _random_bias_pool(overlap: bool):
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")
+    values = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d2 if overlap else d, "W")
+    pooled = g.pool(values, g.linear(g.input("y", g.dim("feats2"), encoding="dense"), values.dims, "W_z", zero_init=True),
+                    block, "pooled", overlap=overlap, out=(d,) if overlap else None, zero_init=False)
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    derivation = derive_for(g, ADAM)
+    torch.manual_seed(0)
+    base = {"feats": 16, "feats2": 16, "d": 256, "d2": 512, "block": 4, "classes": 8}
+    return GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, {"width": 1.0}, {}))
+
+
+def test_a_random_pooling_bias_widens_the_logits_of_the_prediction():
+    """The bias differs between a block's slots and is independent of the zero-init logits: i.i.d. logits of its std, so the
+    weights spread and the pooled power rises above the uniform average's (x^2 / n)."""
+    model = _random_bias_pool(overlap=False)
+    with torch.no_grad():
+        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 16, 16), "y": torch.randn(256, 16, 16)})
+    predicted = model.predicted_rms(16)["pooled"][0]
+    assert predicted > 0.5 * 1.01
+    assert rec["pooled"][0].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
+
+
+def test_a_random_bias_on_overlapped_pooling_widens_its_2r_logits():
+    """With overlap an output pools 2r slots whose bias entries are distinct (the two blocks read its two channel halves):
+    i.i.d. logits again, so interior outputs match; the first output (no previous block) pools r and is left out."""
+    model = _random_bias_pool(overlap=True)
+    with torch.no_grad():
+        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 32, 16), "y": torch.randn(256, 32, 16)})
+    predicted = model.predicted_rms(32)["pooled"][0]
+    assert rec["pooled"][0][:, 1:].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
 
 
 # ----- the frontend: a DeepSeek-V4-style compressed-attention block ----------------------------------------------------

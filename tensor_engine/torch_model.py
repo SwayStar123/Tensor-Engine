@@ -21,6 +21,7 @@ execution half of its primitive (`tensor_engine.primitives`); the repeated block
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Mapping
 
 import torch
@@ -35,6 +36,8 @@ from . import roles
 from . import torch_ops as ops
 from .primitives import of
 from .primitives.base import Moments, weight_std
+from .provenance import correlated_operands, init_provenance
+from .scalar_maps import ScalarMap, scalar_map_of
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -138,6 +141,7 @@ class GraphModel(torch.nn.Module):
         }
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
+        self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -213,6 +217,29 @@ class GraphModel(torch.nn.Module):
         return self.blocks[stream].residuals * self.shape.base_depth[stream]
 
     # ----- init-time scale theory ---------------------------------------------------------------
+    @cached_property
+    def correlated(self) -> dict:
+        """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name, with
+        their records: every constant read from their independence rejects."""
+        out = {}
+        for c in correlated_operands(self.graph, self.derivation_init)[0]:
+            out.setdefault(c.op, []).append(c)
+        return out
+
+    @cached_property
+    def scalar_maps(self) -> dict[str, ScalarMap]:
+        """The ops of `correlated` whose output is a scalar function of one zero-mean tensor in their own block
+        (`scalar_map_of`), by output name: their init moments are computed under the activations' Gaussian law."""
+        prov = init_provenance(self.graph, self.derivation_init)
+        out = {}
+        for name in self.correlated:
+            op = self.graph.tensors[name].producer
+            found = scalar_map_of(self.graph, op, prov,
+                                  lambda t: self.in_block.get(t.producer) not in (None, self.in_block.get(op)))
+            if found is not None:
+                out[name] = found
+        return out
+
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
         return weight_std(op, self.ctx)
@@ -221,11 +248,12 @@ class GraphModel(torch.nn.Module):
                       with_rho: bool = False, make_unit: bool = False, batch: int | None = None):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
-        inputs, i.i.d. scores). Each tensor also carries its cross-position correlation rho, which
-        attention and non-zero-mean nonlinearities create and later layers inherit. One-hot token
-        inputs select one embedding row, so an embedding's output RMS is its weight std;
+        inputs or a scalar function of one tensor (`scalar_maps`), i.i.d. scores). Each tensor also carries its
+        cross-position correlation rho, which attention and non-zero-mean nonlinearities create and later layers
+        inherit. One-hot token inputs select one embedding row, so an embedding's output RMS is its weight std;
         ``input_rho``: the chance two positions hold the same token (default 1/vocab, random tokens).
-        ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants).
+        ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants); an op that is a
+        scalar function of one tensor (`scalar_maps`) sees that tensor so.
         ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant so its
         predicted output is exactly unit (unit scaling's op constants). ``batch``: the sequences (needed by a
         reduction over the batch axis).
@@ -236,7 +264,17 @@ class GraphModel(torch.nn.Module):
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            y = of(op).predict(op, xs, ctx)
+            dependent = [c for c in self.correlated.get(op.output.name, ())     # a sum needs only E[a b] = 0
+                         if not (c.uncorrelated and of(op).dependence(op).sum)]
+            scalar = self.scalar_maps.get(op.output.name) if dependent else None
+            if dependent and scalar is None:
+                dependent[0].reject("init moment")
+            if scalar is None:
+                y = of(op).predict(op, xs, ctx)
+            else:
+                z = (1.0, 0.0) if unit_inputs else state[scalar.source]
+                y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
+                                   self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             if make_unit and of(op).unit_constant and y[0] > 0:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             y = (y[0] * self.op_scale.get((op, layer), 1.0), y[1])

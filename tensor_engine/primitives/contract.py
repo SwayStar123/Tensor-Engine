@@ -12,7 +12,7 @@ from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from .base import KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
+from .base import KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
 
 
 INDEPENDENT_ROWS = Stated(
@@ -103,6 +103,11 @@ class Contract(Primitive):
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
 
+    def dependence(self, op):
+        # `predict`'s CLT sum of products of independent operands over a fixed dim (over a growing one provenance
+        # derives the sum's coherence, `init_parity`)
+        return Dependence(() if provenance.grows(op.attrs["over"]) else ((0, 1),))
+
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
@@ -123,20 +128,22 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        coherent = not provenance.odd_product(xs[0], xs[1])
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
+        apart = provenance.apart(a, b, xs[1], sweep.out)
+        pa, pb = (provenance.without_sources(p, sweep.out.pretrained) for p in (xs[0], apart))
+        coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
         elif coherent:
-            shared = [k for k in provenance.shared_sources(xs[0], xs[1]) if not k.endswith(provenance.OWN)]
-            reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
+            reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
-                                              for k in provenance.odd_sources(xs[0], xs[1]))
+                                              for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
-                                                             reason, a is b))
+                                                             reason, a is b, lineage=True))
         return {}                           # an LLN limit is deterministic
 
-    def change_coherence(self, op, trained, assumptions):
+    def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None
         q, k = op.inputs
