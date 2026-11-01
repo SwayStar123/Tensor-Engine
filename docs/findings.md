@@ -8,7 +8,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 A matrix whose fan-out grows faster than its fan-in along one axis and slower along another has the coupled init
 min(fan_in^-1/2, fan_out^1/2 / fan_in), derived as an envelope. Zero-init writes into a stream whose start vanishes at
-init are bounded at the start's trained scale for steps that do not grow with the gradient (findings 2026-10-31).
+init are bounded at the start's trained scale under Adam, sign and Muon steps (not SGD), above a crossover width set
+by the base lr (findings 2026-10-31).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
