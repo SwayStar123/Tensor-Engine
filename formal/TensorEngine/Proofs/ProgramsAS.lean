@@ -6,12 +6,12 @@
    events in a rate ideal), `Rows` / `Param` (LLNs over the rows, with a parameter; Cholesky continuity), `Master`
    (`RankStableI`, parameters, master theorem, moments), `Rank` (rank stability in a rate ideal), `Cor` / `Exec`
    (general NETSOR⊤, MLP training, executed networks), `Block` (block programs), `StableDefs` / `StableLip` / `Stable`
-   (the Lipschitz-stable class, its estimates, the rank-free master theorem). The in-probability theorems of area
+   (the Lipschitz-stable class, its estimates, the rank-free master theorem), `StableMlp` / `StableCor` (the MLP programs
+   are in that class; the rank-free a.s. corollaries). The in-probability theorems of area
    Programs are the instances I = `ProbRate` (the `CvP` calculus, `lln_rows`, `lln_param`, `cholRec_cvp_deg`,
    `netsorGenM_master_deg`, ...). -/
 import TensorEngine.Proofs.ProgramsAS.Block
-import TensorEngine.Proofs.ProgramsAS.Exec
-import TensorEngine.Proofs.ProgramsAS.Stable
+import TensorEngine.Proofs.ProgramsAS.StableCor
 
 namespace TensorEngine
 
@@ -49,6 +49,15 @@ theorem netsor_mlp_t_steps_rate_identity_holds : netsor_mlp_t_steps_rate_identit
 
 theorem netsor_mlp_t_steps_executed_as_identity_holds : netsor_mlp_t_steps_executed_as_identity :=
   ProgramsAS.netsor_mlp_t_steps_executed_as
+
+theorem netsor_mlp_sgd_step_free_as_identity_holds : netsor_mlp_sgd_step_free_as_identity :=
+  ProgramsAS.netsor_mlp_sgd_step_free_as
+
+theorem netsor_mlp_t_steps_free_as_identity_holds : netsor_mlp_t_steps_free_as_identity :=
+  ProgramsAS.netsor_mlp_t_steps_free_as
+
+theorem netsor_mlp_t_steps_executed_free_as_identity_holds : netsor_mlp_t_steps_executed_free_as_identity :=
+  ProgramsAS.netsor_mlp_t_steps_executed_free_as
 
 theorem netsor_mlp_tanh_logistic_as_identity_holds : netsor_mlp_tanh_logistic_as_identity :=
   ProgramsAS.netsor_mlp_tanh_logistic_as

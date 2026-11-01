@@ -14,7 +14,10 @@ namespace TensorEngine
 #print axioms netsor_rank_stability_rate_identity_holds
 #print axioms netsor_mlp_sgd_step_rate_identity_holds
 #print axioms netsor_mlp_t_steps_rate_identity_holds
+#print axioms netsor_mlp_sgd_step_free_as_identity_holds
+#print axioms netsor_mlp_t_steps_free_as_identity_holds
 #print axioms netsor_mlp_t_steps_executed_as_identity_holds
+#print axioms netsor_mlp_t_steps_executed_free_as_identity_holds
 #print axioms netsor_mlp_tanh_logistic_as_identity_holds
 #print axioms block_master_rate_identity_holds
 

@@ -70,19 +70,25 @@ def _inv_sq(M: str, event: str) -> str:
     return _inv_sq_of(f"Programs.matsLaw {M} n", "Ws", event)
 
 
-def _rate_concl(p: dict, M: str, K: str, bound=_in_ideal) -> str:
+def _test_binder(deg1: bool) -> str:
+    """Quantifier over the test function: any pseudo-Lipschitz degree p, or degree 1."""
+    return ("∀ (f : (Fin {K} → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1" if deg1 else
+            "∀ (f : (Fin {K} → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p")
+
+
+def _rate_concl(p: dict, M: str, K: str, bound=_in_ideal, deg1: bool = False) -> str:
     """Test averages and moments with bad events bounded by ``bound`` (in the rate ideal I, or C/n²)."""
     avg = bound(M, f"ε ≤ |{p['avg']('Ws')}\n      - {p['lim']}|")
     mom = bound(M, f"ε ≤ |{p['mom']('Ws')}\n      - {p['mlim']('b')}|")
-    return f"""(∀ (f : (Fin {K} → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    return f"""({_test_binder(deg1).format(K=K)} → ∀ (ε : ℝ), 0 < ε →
     {avg}) ∧
   (∀ b ≤ {K}, ∀ (ε : ℝ), 0 < ε →
     {mom})"""
 
 
-def _as_concl(p: dict, K: str) -> str:
+def _as_concl(p: dict, K: str, deg1: bool = False) -> str:
     """A.s. convergence of the test averages (each f) and of all moments, under the coupling W."""
-    return f"""(∀ (f : (Fin {K} → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+    return f"""({_test_binder(deg1).format(K=K)} →
       ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {p["avg"]("(W n ω)")}) Filter.atTop
         (nhds ({p["lim"]}))) ∧
     ∀ᵐ ω ∂P, ∀ b ≤ {K}, Filter.Tendsto (fun n => {p["mom"]("(W n ω)")}) Filter.atTop
@@ -332,9 +338,8 @@ NETSOR_MLP_SGD_STEP_RATE = Claim(
                "(b <= 7; the output after the step is m_7) has bad-event probabilities <= C/n² for n >= 1 (C "
                "depending on the test function and ε). (2) They converge a.s. " + _COUPLING_NOTE + "The rank "
                "hypothesis is discharged exactly: `NonDegenerateG` holds (`netsor_mlp_sgd_step_limit`), so "
-               "`RankStableI I` holds in every I. Not covered: the degenerate case of "
-               "`netsor_mlp_sgd_step_limit_free` (e.g. ℓ'(0) = 0, the squared loss with target 0), which rests on "
-               "the in-probability stability route and has no a.s. form here."),
+               "`RankStableI I` holds in every I. The degenerate case (e.g. ℓ'(0) = 0, the squared loss with "
+               "target 0) is `netsor_mlp_sgd_step_free_as`, for degree-1 tests."),
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
@@ -355,8 +360,8 @@ NETSOR_MLP_T_STEPS_RATE = Claim(
                "gelu, silu (not injective, or act' has a zero). (1) Every pseudo-Lipschitz average of the G-vars "
                "and every moment (the outputs f_t, the update inner products) has bad-event probabilities <= C/n² "
                "for n >= 1. (2) They converge a.s. " + _COUPLING_NOTE + "The rank hypothesis is discharged exactly "
-               "(`NonDegenerateG`, `netsor_mlp_t_steps`). Not covered: the hypotheses of `netsor_mlp_t_steps_free` "
-               "(which include the squared loss); that route is in probability only and has no a.s. form here."),
+               "(`NonDegenerateG`, `netsor_mlp_t_steps`). The hypotheses of `netsor_mlp_t_steps_free` (which include the "
+               "squared loss) are `netsor_mlp_t_steps_free_as`, for degree-1 tests."),
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
@@ -380,7 +385,7 @@ NETSOR_MLP_T_STEPS_EXECUTED_AS = Claim(
                "`netLawD 2` and the program's arrays (`tState`, the network read from blocks 0, 1, 2, U's unused "
                "second column from block 3) give the same bad-event probabilities (`matsLaw_map_blockNetworkD`, `tState_eq_sgdRun`); at every width the output "
                "is the program moment f_t (`netsor_mlp_t_steps_executed` (1)), so the bad events are those of "
-               "`netsor_mlp_t_steps_rate`. Not covered: the hypotheses of `netsor_mlp_t_steps_executed_free`."),
+               "`netsor_mlp_t_steps_rate`. The hypotheses of `netsor_mlp_t_steps_executed_free` are `netsor_mlp_t_steps_executed_free_as`."),
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
@@ -413,6 +418,82 @@ NETSOR_MLP_TANH_LOGISTIC_AS = Claim(
     {_inv_sq_of("Programs.GenX.netLawD 2 n", "θ", f"ε ≤ |{_tanh_out('θ')}{chr(10)}      - {_TANH_LIM}|")}) ∧
   ({_net_coupling()}
     ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_tanh_out('(Θ n ω)')}) Filter.atTop (nhds ({_TANH_LIM})))
+""",
+)
+
+_FREE_HYPS = "Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →"
+_FREE_NEW = ("NO nondegeneracy hypothesis: act ≢ 0, act' ≢ 0, ℓ'(0) ≠ 0 are not assumed, so the degenerate cases "
+             "where rank stability FAILS are covered, e.g. the squared loss with target 0 (ℓ'(f) = f: the limit "
+             "pivot of Wᵀ is 0 and its empirical pivot is not). ")
+
+
+def _free_proof(phi: str, psi: str, how: str = "") -> str:
+    return (f"Proof: the inputs and moments of the program are `ProgramsAS.StableLipAt` (degree 0 and 1) at every "
+            f"moment vector (`{phi}`, `{psi}`{how}), so `netsor_moment_master_stable_as` applies; its limits are "
+            f"those written here (`momStar` unfolds to the moment limit).")
+
+
+NETSOR_MLP_SGD_STEP_FREE_AS = Claim(
+    name="netsor_mlp_sgd_step_free_as",
+    used_by=("the engine's SGD μP exponents (lr ∝ n on the input layer, Θ(1) on the hidden matrix, ∝ 1/n on the "
+             "readout) give an a.s. Θ(1) limit of one SGD step of an MLP (output after the step, feature changes) "
+             "with no nondegeneracy assumption: strengthens `netsor_mlp_sgd_step_limit_free` to O(n⁻²) and a.s., "
+             "and extends `netsor_mlp_sgd_step_rate` to the degenerate cases"),
+    statement=("The program and hypotheses of `netsor_mlp_sgd_step_limit_free` (one μP SGD step; act, act' and ℓ' "
+               "Lipschitz, act' bounded; the logistic or the squared loss). " + _FREE_NEW + "(1) Every degree-1 "
+               "pseudo-Lipschitz average of the seven G-vars and every moment (b <= 7; the output after the step is "
+               "m_7) has bad-event probabilities <= C/n² for n >= 1 (C depending on the test function and ε). "
+               "(2) They converge a.s. " + _COUPLING_NOTE +
+               _free_proof("stableLipAt_mlpPhi", "stableLipAt_mlpPsi") + " Degree-1 tests as in "
+               "`netsor_mlp_sgd_step_limit_free`; `netsor_mlp_sgd_step_rate` has every degree under its hypotheses."),
+    terms=(),
+    lean_identity=f"""
+∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), {_FREE_HYPS}
+  {_rate_concl(_MLP, "5", "7", _inv_sq, True)} ∧
+  ({_coupling("5")}
+    {_as_concl(_MLP, "7", True)})
+""",
+)
+
+NETSOR_MLP_T_STEPS_FREE_AS = Claim(
+    name="netsor_mlp_t_steps_free_as",
+    used_by=("the engine's SGD μP exponents give an a.s. Θ(1) limit of T SGD steps of an MLP (the outputs f_0, "
+             "..., f_T along training) with no nondegeneracy assumption: strengthens `netsor_mlp_t_steps_free` to "
+             "O(n⁻²) and a.s., and extends `netsor_mlp_t_steps_rate` to the squared loss and every degenerate case"),
+    statement=("The T-step program and hypotheses of `netsor_mlp_t_steps_free` (act, act' and ℓ' Lipschitz, act' "
+               "bounded). " + _FREE_NEW + "Also not assumed: act injective and bounded, act' never 0 and not "
+               "constant, ℓ' never 0, η ≠ 0. (1) Every degree-1 pseudo-Lipschitz average of the G-vars and every "
+               "moment (the outputs f_t, the update inner products) has bad-event probabilities <= C/n² for n >= 1. "
+               "(2) They converge a.s. " + _COUPLING_NOTE +
+               _free_proof("stableLipAt_tPhi", "stableLipAt_tPsi", ", by induction over the steps")),
+    terms=(),
+    lean_identity=f"""
+∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), {_FREE_HYPS}
+  {_rate_concl(_TS, "(Programs.GenX.tK T + 1)", "(Programs.GenX.tK T)", _inv_sq, True)} ∧
+  ({_coupling("(Programs.GenX.tK T + 1)")}
+    {_as_concl(_TS, "(Programs.GenX.tK T)", True)})
+""",
+)
+
+NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS = Claim(
+    name="netsor_mlp_t_steps_executed_free_as",
+    used_by=("the EXECUTED network's outputs from iid N(0, 1) weights along T μP SGD steps converge a.s. and with "
+             "O(n⁻²) bad events with no nondegeneracy assumption (the engine's SGD μP exponents, squared loss "
+             "included): strengthens `netsor_mlp_t_steps_executed_free` and extends `netsor_mlp_t_steps_executed_as`"),
+    statement=("The executed network of `netsor_mlp_t_steps_executed_as` (`Programs.GenX.sgdRun` on x0 = (1, 0)) "
+               "under the hypotheses of `netsor_mlp_t_steps_executed_free` (act, act' and ℓ' Lipschitz, act' "
+               "bounded). " + _NET_LAW + _FREE_NEW + "(1) For t <= T and ε > 0 the output after t steps is at "
+               "distance >= ε from the limit moment f*_t with probability <= C/n² for n >= 1. (2) A.s. the outputs "
+               "after every t <= T steps converge to f*_t simultaneously. Proof: `netsor_mlp_t_steps_free_as` for "
+               "the moments f_t, transferred to `netLawD 2` exactly as in `netsor_mlp_t_steps_executed_as`."),
+    terms=(),
+    lean_identity=f"""
+∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), {_FREE_HYPS}
+  (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+    {_inv_sq_of("Programs.GenX.netLawD 2 n", "θ", f"ε ≤ |{_t_out('θ', 't')}{chr(10)}      - {_T_LIM}|")}) ∧
+  ({_net_coupling()}
+    ∀ᵐ ω ∂P, ∀ t ≤ T, Filter.Tendsto (fun n => {_t_out('(Θ n ω)', 't')}) Filter.atTop
+      (nhds ({_T_LIM})))
 """,
 )
 
@@ -459,7 +540,8 @@ BLOCK_MASTER_RATE = Claim(
 
 CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_MOMENT_MASTER_RATE,
                              NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_MLP_SGD_STEP_RATE,
-                             NETSOR_MLP_T_STEPS_RATE, NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_TANH_LOGISTIC_AS,
-                             BLOCK_MASTER_RATE)
+                             NETSOR_MLP_T_STEPS_RATE, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
+                             NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,
+                             NETSOR_MLP_TANH_LOGISTIC_AS, BLOCK_MASTER_RATE)
 
 __all__ = claim_exports(globals())

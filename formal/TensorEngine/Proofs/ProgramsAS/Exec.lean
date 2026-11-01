@@ -93,16 +93,30 @@ lemma executed_invSq (ha : Lip act) (hd : Lip dact) (hl : Lip dl) {c : ℕ → �
   ext Ws
   rw [(tState_out (act := act) (dact := dact) (dl := dl) (η := η) (Ws := Ws) ht).1]
 
+/-- The O(n⁻²) bad events of the program moments f_t give the executed outputs under `netLawD 2` at rate n⁻² and almost
+    surely under every coupling of the networks. -/
+lemma executed_as (ha : Lip act) (hd : Lip dact) (hl : Lip dl) {c : ℕ → ℝ}
+    (h : ∀ t ≤ T, ∀ ε > 0, InvSqRate fun n => matsLaw (tK T + 1) n
+      {Ws | ε ≤ |momF (tPsi act dact dl η T) (tG act dact dl η T Ws) (outIdx T t) - c t|}) :
+    (∀ t ≤ T, ∀ ε > 0, InvSqRate fun n => netLawD 2 n {θ | ε ≤ |netOut act (sgdRun act dact dl η θ t).2.1
+      (sgdRun act dact dl η θ t).1 (sgdRun act dact dl η θ t).2.2 ![1, 0] - c t|}) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
+      (Θ : ∀ n, Ω → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
+      (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = netLawD 2 n) →
+      ∀ᵐ ω ∂P, ∀ t ≤ T, Tendsto (fun n => netOut act (sgdRun act dact dl η (Θ n ω) t).2.1
+        (sgdRun act dact dl η (Θ n ω) t).1 (sgdRun act dact dl η (Θ n ω) t).2.2 ![1, 0]) atTop (𝓝 (c t)) := by
+  have h1 := executed_invSq ha hd hl (T := T) (η := η) h
+  exact ⟨h1, fun P Θ hΘ hlaw => ae_all_tendsto_of_invSq (K := T) (μ := fun n => netLawD 2 n)
+    (X := fun t n θ => netOut act (sgdRun act dact dl η θ t).2.1 (sgdRun act dact dl η θ t).1
+      (sgdRun act dact dl η θ t).2.2 ![1, 0]) h1 P Θ hΘ hlaw⟩
+
 /-- **The executed network from iid weights along T μP SGD steps: rate n⁻², and almost surely under every coupling of
     the widths.** -/
 theorem netsor_mlp_t_steps_executed_as : TensorEngine.netsor_mlp_t_steps_executed_as_identity := by
   intro act dact dl η T ha hd hl hη hinj hdact hdact2 hdl hbd
   have hrate := (netsor_mlp_t_steps_rate.{0} act dact dl η T ha hd hl hη hinj hdact hdact2 hdl hbd).2.1
-  have h1 := executed_invSq ha hd hl (T := T) (η := η)
+  exact executed_as ha hd hl (T := T) (η := η)
     fun t ht => hrate (outIdx T t) (idx_lt_tK T (by unfold bsz; omega) ht).le
-  exact ⟨h1, fun P Θ hΘ hlaw => ae_all_tendsto_of_invSq (K := T) (μ := fun n => netLawD 2 n)
-    (X := fun t n θ => netOut act (sgdRun act dact dl η θ t).2.1 (sgdRun act dact dl η θ t).1
-      (sgdRun act dact dl η θ t).2.2 ![1, 0]) h1 P Θ hΘ hlaw⟩
 
 end TSteps
 
