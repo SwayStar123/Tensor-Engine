@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT, Stated, Structure
+from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT, Stated
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
@@ -137,10 +137,10 @@ class Linear(Primitive):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
         if assumptions is not None:
-            structure = rules.param_structure(op, assumptions)
-            routed = structure == Structure.SIGN and "support_over" in op.attrs
-            update = (rules.tested_use_stated(structure, semantics.quantity(POSITIONS, op), read_fans(op)[0])
-                      + ((ROUTED_SIGN_COHERENCE,) if routed else ()))
+            tested = rules.tested_use_stated(rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op),
+                                             read_fans(op)[0])
+            # a routed member's coherence over its positions: the P_eff the same sum over the fan-in reads
+            update = tested + ((ROUTED_SIGN_COHERENCE,) if tested and "support_over" in op.attrs else ())
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)

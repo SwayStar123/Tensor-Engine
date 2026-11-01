@@ -241,6 +241,26 @@ def test_tested_use_conditions_are_stated_only_over_a_growing_fan_in(grows):
     assert (TESTED_USE_NONCANCELLATION in d.param_stated["V"]) == grows
 
 
+@pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_out", "fixed_fan_out"])
+def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan_in(grows):
+    """x -> V -> W -> relu -> R with V's and W's forward fan-ins fixed: neither use's forward (`Linear.stated`) states the
+    tested-use conditions; W's grown part acts on g with the fans swapped (`OnTestedInput` over W's fan-out), so V rests
+    on them through that backward gate alone, and only where W's fan-out grows (R's fixed fan-out gives W none; R
+    carries its own forward's)."""
+    from tensor_engine import ADAM, Graph, derive_for
+    g = Graph()
+    d_in, mid, out = g.dim("in"), g.dim("mid"), g.dim("out")
+    n = g.dim("hidden", **({"width": 1} if grows else {}))
+    h = g.linear(g.input("x", d_in, encoding="dense"), mid, "V")
+    g.loss(g.linear(g.act(g.linear(h, n, "W"), "relu", "h"), out, "R"))
+    d = derive_for(g, ADAM)
+    forward = {op.param.name for op in g.ops
+               if op.param is not None and TESTED_USE_NONCANCELLATION in primitives.of(op).stated(op, d.assumptions)}
+    assert forward == ({"R"} if grows else set())
+    assert {name for name, found in d.param_stated.items() if TESTED_USE_NONCANCELLATION in found} == (
+        {"V", "R"} if grows else set())
+
+
 def test_a_gated_claim_reads_its_regime_only_at_a_growing_count():
     """`Claim.over`: claims.CONTRACT_BACKWARD_KEYS's regime is about its sum over the keys: logged at a growing count,
     not at a fixed one; a coefficient read, with no count, fails closed; ``over`` names an exponent argument."""
