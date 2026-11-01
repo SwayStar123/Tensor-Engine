@@ -1,0 +1,111 @@
+"""`tests/disk_cache.py`: a hit is the built value, any change to a keyed input misses, a damaged entry is rebuilt, and
+concurrent callers build once."""
+import threading
+
+import pytest
+
+from tests import disk_cache
+from tests import rulecheck_differential_shared as shared
+
+
+@pytest.fixture
+def root(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    return tmp_path
+
+
+RANDOM = "os:urandom"          # a build that differs every time: a hit is the first build, a rebuild is visible
+
+
+def test_a_hit_returns_the_built_bytes_without_building(root):
+    first = bytes(disk_cache.payload("n", "k", RANDOM, (16,)))
+    assert bytes(disk_cache.payload("n", "k", RANDOM, (16,))) == first
+
+
+def test_another_name_key_or_argument_misses(root):
+    built = {bytes(disk_cache.payload(name, key, RANDOM, (16,))) for name, key in (("n", "k"), ("m", "k"), ("n", "j"))}
+    assert len(built) == 3
+
+
+def test_without_a_root_every_call_builds(monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", None)
+    assert disk_cache.payload("n", "k", RANDOM, (16,)) != disk_cache.payload("n", "k", RANDOM, (16,))
+
+
+@pytest.mark.parametrize("damage", ["flip", "truncate", "empty"])
+def test_a_damaged_entry_is_rebuilt(root, damage):
+    first = bytes(disk_cache.payload("n", "k", RANDOM, (100,)))
+    entry = next((root / "disk_cache").glob("n-k.bin"))
+    data = entry.read_bytes()
+    entry.write_bytes({"flip": data[:-1] + b"y", "truncate": data[:-10], "empty": b""}[damage])
+    rebuilt = bytes(disk_cache.payload("n", "k", RANDOM, (100,)))
+    assert len(rebuilt) == 100 and rebuilt != first
+    assert bytes(disk_cache.payload("n", "k", RANDOM, (100,))) == rebuilt
+
+
+def test_concurrent_callers_build_once(root):
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(bytes(disk_cache.payload("n", "k", RANDOM, (16,)))))
+               for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(results) == 4 and len(set(results)) == 1
+
+
+def test_a_failing_builder_leaves_no_entry(root):
+    with pytest.raises(Exception):
+        disk_cache.payload("n", "k", "os:urandom", (-1,))
+    assert not list((root / "disk_cache").glob("n-k.bin"))
+
+
+def test_the_key_changes_with_any_file_its_path_or_the_file_set(tmp_path):
+    a, b = tmp_path / "a.py", tmp_path / "b.py"
+    a.write_text("1")
+    b.write_text("2")
+    base = disk_cache.build_key([a, b], tmp_path)
+    assert disk_cache.build_key([b, a], tmp_path) == base
+    for change in ("content", "other file", "dropped", "added"):
+        if change == "content":
+            a.write_text("3")
+        elif change == "other file":
+            a.write_text("1")
+            b.write_text("3")
+        files = {"dropped": [a], "added": [a, b, tmp_path / "c.py"]}.get(change, [a, b])
+        (tmp_path / "c.py").write_text("")
+        assert disk_cache.build_key(files, tmp_path) != base, change
+        a.write_text("1")
+        b.write_text("2")
+    renamed = tmp_path / "renamed.py"
+    renamed.write_text("1")
+    assert disk_cache.build_key([renamed, b], tmp_path) != base
+
+
+def test_the_default_sources_cover_every_engine_file_the_helpers_and_the_rulecheck_module():
+    names = {p.relative_to(disk_cache.REPO).as_posix() for p in disk_cache.default_sources()}
+    assert {"tensor_engine/rules.py", "tensor_engine/claims/core.py", "tests/rulecheck_differential_shared.py",
+            "tests/test_rulecheck.py", "tests/branch_coverage.py", "tests/cached.py"} <= names
+    assert not {n for n in names if n.startswith("tests/test_") and n != "tests/test_rulecheck.py"}
+    engine = {p.relative_to(disk_cache.REPO).as_posix() for p in (disk_cache.REPO / "tensor_engine").rglob("*")
+              if p.is_file() and "__pycache__" not in p.parts}
+    assert engine <= names
+
+
+def canonical(payloads):
+    """Everything the corpus' consumers read, in comparable form."""
+    summary, calls = payloads
+    queries, failed, arms, rule_arms = shared._loaded(summary)
+    return (sorted((q, repr(a)) for q, a in queries.items()), failed, sorted(map(repr, arms)), sorted(rule_arms),
+            [(shared._call(*args)[0],
+              sorted((repr(sorted(o.attrs.items())), sorted(attrs)) for o, attrs in reads.items()))
+             for args, reads in shared._loaded(calls)])
+
+
+def test_a_corpus_hit_equals_a_fresh_build(root):
+    fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["mlp2_relu"]))
+    builder = f"{shared.__name__}:_build_corpus_payloads"
+    built = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", builder, (["mlp2_relu"],)))
+    hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", "os:getcwd"))
+    assert canonical(hit) == canonical(built) == canonical(fresh)
+    assert len(canonical(fresh)[0]) > 1000

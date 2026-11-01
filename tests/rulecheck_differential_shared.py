@@ -62,6 +62,7 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Reduction, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
+from tests import disk_cache
 from tests.cached import cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
@@ -1302,13 +1303,15 @@ def test_every_rule_set_branch_is_exercised():
     from tensor_engine.rulelang.lean import arms, rule_sets
     from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
     owners: dict = {}
+    numbers = _node_numbers()
     for rs in rule_sets():
         for (_, direction, node, arm), (name, _, text, _) in arms(rs).items():
-            names, _ = owners.get((direction, node, arm), ((), text))
-            owners[direction, node, arm] = (names + (name,), text)
+            names, _ = owners.get((direction, numbers[node], arm), ((), text))
+            owners[direction, numbers[node], arm] = (names + (name,), text)
     labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
     # Python also runs the branches on a channel the model does not have (`lean_view`), which Lean does not read
-    python_only = {key[1:] for rs in rule_sets() for key in set(arms(rs, view=lambda n: n)) - set(arms(rs))}
+    python_only = {(key[1], numbers[key[2]], key[3]) for rs in rule_sets()
+                   for key in set(arms(rs, view=lambda n: n)) - set(arms(rs))}
     taken = {key[1:] for key in _attribute_summary()[3]} - python_only
     assert taken <= set(labels)
     missing = {labels[key] for key in set(labels) - taken}
@@ -2251,7 +2254,8 @@ def _replay_attribute_reads(args, reads, active_reads):
     return _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
 
 
-def _build_attribute_corpus():
+def _build_attribute_corpus(graphs=None):
+    gather = collect if graphs is None else (lambda: collect(graphs, builtin=False))
     calls = {}
     snapshots = {}
     real = _call
@@ -2291,10 +2295,10 @@ def _build_attribute_corpus():
             if HAVE_MONITORING:
                 modules, functions = recorder_scope()
                 with BranchRecorder(modules, functions) as recorder:
-                    queries, failed = collect()
+                    queries, failed = gather()
                 arms = recorder.arms()
             else:
-                queries, failed = collect()
+                queries, failed = gather()
                 arms = None
     finally:
         module._call = real
@@ -2316,10 +2320,40 @@ def _gc_paused():
             gc.enable()
 
 
+def _node_numbers() -> dict:
+    """The number of each rule-set node in a fixed walk order: the node's id differs between processes, its number not."""
+    from tensor_engine.rulelang import walk
+    from tensor_engine.rulelang.lean import rule_sets
+    numbers: dict = {}
+    for rs in rule_sets():
+        for _, roots in rs.roots():
+            for root in roots:
+                for node in walk(root):
+                    numbers.setdefault(id(node), len(numbers))
+    return numbers
+
+
+def _build_corpus_payloads(graphs=None) -> bytes:
+    """The summary and calls pickles of the corpus (of these ``graphs`` of `GRAPHS`: default all), length-prefixed."""
+    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(graphs)
+    numbers = _node_numbers()
+    rule_arms = frozenset((name, direction, numbers[node], arm) for name, direction, node, arm in rule_arms)
+    summary = pickle.dumps((queries, failed, arms, rule_arms))
+    del queries, failed, arms, rule_arms
+    calls = pickle.dumps(calls)
+    return len(summary).to_bytes(8, "big") + summary + calls
+
+
+def _split_corpus_payloads(body):
+    size = int.from_bytes(body[:8], "big")
+    return body[8:8 + size], body[8 + size:]
+
+
 @cache
 def _attribute_corpus_payloads():
-    queries, failed, arms, calls, rule_arms = _build_attribute_corpus()
-    return pickle.dumps((queries, failed, arms, rule_arms)), pickle.dumps(calls)
+    """The corpus' summary and calls pickles, built once per run (`tests.disk_cache`)."""
+    return _split_corpus_payloads(disk_cache.payload("corpus", disk_cache.source_key(),
+                                                     f"{__name__}:_build_corpus_payloads"))
 
 
 def _loaded(payload):
@@ -2473,9 +2507,13 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     return witnesses
 
 
+def _build_witness_payload() -> bytes:
+    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+
+
 @cache
 def _attribute_witness_payload():
-    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+    return disk_cache.payload("witnesses", disk_cache.source_key(), f"{__name__}:_build_witness_payload")
 
 
 def _attribute_encoding_witnesses():
@@ -2507,10 +2545,8 @@ def _assert_attribute_encoding(witnesses):
 
 
 def _isolated_attribute_corpus():
-    queries, failed, arms, calls, rule_arms = _attribute_corpus()
-    isolated_calls = tuple((args, {owner: set(attrs) for owner, attrs in reads.items()})
-                           for args, reads in calls)
-    return queries, list(failed), arms, isolated_calls, rule_arms
+    """A private load of the corpus' calls in `_attribute_corpus()`'s shape: the tests that use it read no more."""
+    return {}, [], None, _loaded(_attribute_corpus_payloads()[1]), frozenset()
 
 
 def test_slots_attribute_witness_encoding(monkeypatch):
@@ -2793,33 +2829,38 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         _assert_attribute_encoding({key: witnesses[key]})
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("access", ("get", "subscript", "contains"))
-def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
-    real = vocabulary.VARS["param_fan_in"]
+def helper_only_attribute_read_test(*accesses):
+    """`test_helper_only_attribute_read_fails_encoding_coverage` for these ``accesses``: one topic file each, so
+    `--dist loadfile` runs them apart."""
+    @pytest.mark.slow
+    @pytest.mark.parametrize("access", accesses)
+    def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
+        real = vocabulary.VARS["param_fan_in"]
 
-    def fan_in(env):
-        op = env.op
-        if access == "get":
-            extra = op.attrs.get("helper_only", Mono())
-        elif access == "subscript":
-            try:
-                extra = op.attrs["helper_only"]
-            except KeyError:
-                extra = Mono()
+        def fan_in(env):
+            op = env.op
+            if access == "get":
+                extra = op.attrs.get("helper_only", Mono())
+            elif access == "subscript":
+                try:
+                    extra = op.attrs["helper_only"]
+                except KeyError:
+                    extra = Mono()
+            else:
+                extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
+            return real(env) + extra
+
+        monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
+        if access == "contains":
+            with pytest.raises(AssertionError, match="helper_only"):
+                _build_attribute_encoding_witnesses()
         else:
-            extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
-        return real(env) + extra
+            witnesses = _build_attribute_encoding_witnesses()
+            assert ("linear", "helper_only") in witnesses
+            with pytest.raises(AssertionError, match="helper_only"):
+                _assert_attribute_encoding(witnesses)
 
-    monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
-    if access == "contains":
-        with pytest.raises(AssertionError, match="helper_only"):
-            _build_attribute_encoding_witnesses()
-    else:
-        witnesses = _build_attribute_encoding_witnesses()
-        assert ("linear", "helper_only") in witnesses
-        with pytest.raises(AssertionError, match="helper_only"):
-            _assert_attribute_encoding(witnesses)
+    return test_helper_only_attribute_read_fails_encoding_coverage
 
 
 @pytest.mark.slow
