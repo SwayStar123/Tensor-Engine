@@ -368,7 +368,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         Open:
         - the α = 1 trained limit: missing `netDk_loo_L2` (backward leave-one-out in L², uniform in n), then the
           step-1 forward leave-one-out, Euler-vs-ODE and the width LLN of the zero-branch system;
-        - backward alignment at c₀ = O(1) (the lower bounds' θ): a probabilistic backward analogue of `stream_min_ms`;
+        - backward alignment at c₀ = O(1) (the lower bounds' θ): neither filtration makes the backward increments
+          martingale differences for a fixed readout; with a Gaussian readout the alignment is vᵀMv/n with E tr M/n = 1
+          exactly, so missing: the quadratic-form variance, a second-moment bound on tr(M_l)/n − 1, and a uniform-in-l
+          tail (Hanson–Wright);
         - α = ½ for gradient histories: `PrefixSlack` of the prop channel for T ≥ 1 (the drift budget of its
           backward-probe part, O(c) per block) and the trained weighted-insertion lemma; α = ½ nGPT.
       - Open from T1:

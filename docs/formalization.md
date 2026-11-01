@@ -1212,8 +1212,9 @@ constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not
 - [x] Engine tie: `depth_ray_sgd_exponents` (residual L^-α, hidden SGD lr L^(2α-1), tested against `derive_for`).
 - [x] α = 1, SGD, T steps, executed single-matrix stack with coupled decay: stream displacement and output O(1), each
   block's own update O(1/L) at its output and at x_L, depth sum O(1) (`prenorm_sgd_t_steps_alpha_one_rho`: the
-  norm's divisor ≥ ρ along training under an explicit lr + decay threshold, itself not numerically useful). The
-  hypothesis Σ_l‖W_l/√n‖ ≤ 9L holds with probability independent of L (`avg_opnorm_event`): no n–L relation.
+  norm's divisor ≥ ρ along training under an explicit lr + decay threshold, ≈ 5·10⁻¹⁰/T at R̄ = 5). The
+  hypothesis Σ_l‖W_l/√n‖ ≤ R̄L (R̄ = 5 or more) holds with probability independent of L (`avg_opnorm_event`): no n–L
+  relation.
 - [x] α = 1, Adam: the executed two-matrix `prenorm_mlp_stack` under AdamW: displacement O(1), each block's own update
   O(1/L) (measured at the init stream; its increment of the displacement is the trained-stream quantity), depth
   sum O(1) (`prenorm_mlp_trained_alpha_one`, scales read from `Rules.PreNorm.ops`); constants per family of
