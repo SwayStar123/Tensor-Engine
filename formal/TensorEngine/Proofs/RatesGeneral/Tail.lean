@@ -77,9 +77,6 @@ lemma rMax_left (x y : RC) : x.Le (rMax x y) := ⟨le_max_left _ _, le_max_left 
 
 lemma rMax_right (x y : RC) : y.Le (rMax x y) := ⟨le_max_right _ _, le_max_right _ _⟩
 
-lemma rScale_mono (m : ℕ) {x x' : RC} (h : x.Le x') : (rScale m x).Le (rScale m x') :=
-  ⟨mul_le_mul_of_nonneg_left h.1 (Nat.cast_nonneg m), mul_le_mul_of_nonneg_left h.2 (Nat.cast_nonneg m)⟩
-
 /-! ### Measure bookkeeping -/
 
 lemma measure_union_ofReal {α : Type*} [MeasurableSpace α] (ν : Measure α) {s E₁ E₂ : Set α} (hs : s ⊆ E₁ ∪ E₂)
@@ -130,11 +127,6 @@ lemma CvR.ite_const {p : Prop} [Decidable p] (h : p → CvR μ X c x) (hx : x.Nn
   by_cases hp : p
   · simpa [hp] using h hp
   · simpa [hp] using (CvR.const (μ := μ) 0).mono hx.1 hx.2
-
-lemma CvR.of_abs_le (h : CvR μ X c x) (hle : ∀ n ω, |Y n ω - d| ≤ |X n ω - c|) : CvR μ Y d x := by
-  intro n hn t ht
-  refine le_trans (measure_mono fun ω hω => ?_) (h n hn t ht)
-  exact (hω : t ≤ _).trans (hle n ω)
 
 /-- Transport along measure-preserving maps. -/
 lemma CvR.transport {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' : ∀ n, Measure (Ω' n)}
@@ -360,29 +352,6 @@ lemma CvR.sqrt {lam : ℝ} (hX : CvR μ X c x) (hlam : 0 < lam) (hc : lam ≤ Re
   · congr 1
     unfold rSqrt
     field_simp
-
-lemma CvR.norm_le {k : ℕ} {θ : ∀ n, Ω n → (Fin k → Fin k → Fin 5 → ℝ)} {θ₀ : Fin k → Fin k → Fin 5 → ℝ}
-    (h : ∀ s t q, CvR μ (fun n ω => θ n ω s t q) (θ₀ s t q) x) :
-    CvR μ (fun n ω => ‖θ n ω - θ₀‖) 0 (rScale (k * k * 5) x) := by
-  intro n hn t ht
-  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  have hsub : {ω | t ≤ |‖θ n ω - θ₀‖ - 0|} ⊆
-      ⋃ i : Fin k × Fin k × Fin 5, {ω | t ≤ |θ n ω i.1 i.2.1 i.2.2 - θ₀ i.1 i.2.1 i.2.2|} := by
-    intro ω hω
-    by_contra hcon
-    simp only [Set.mem_iUnion, not_exists, Set.mem_ofPred_eq, not_le, Prod.forall] at hcon
-    have : ‖θ n ω - θ₀‖ < t := by
-      refine (pi_norm_lt_iff ht).2 fun s => (pi_norm_lt_iff ht).2 fun s' => (pi_norm_lt_iff ht).2 fun q => ?_
-      simpa [Real.norm_eq_abs] using hcon s s' q
-    simp only [sub_zero, abs_norm, Set.mem_ofPred_eq] at hω
-    exact absurd hω (not_le.mpr this)
-  refine (measure_mono hsub).trans ((measure_iUnion_ofReal (μ n) _ fun i => h _ _ _ n hn t ht).trans
-    (le_of_eq ?_))
-  congr 1
-  simp only [Fintype.card_prod, Fintype.card_fin]
-  unfold rScale
-  push_cast
-  field_simp
 
 end Closure
 

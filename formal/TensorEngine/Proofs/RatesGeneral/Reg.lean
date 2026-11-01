@@ -25,26 +25,6 @@ lemma le_qMax_left (x y : QC) : x ≤ qMax x y := ⟨le_max_left _ _, le_max_lef
 
 lemma le_qMax_right (x y : QC) : y ≤ qMax x y := ⟨le_max_right _ _, le_max_right _ _, le_max_right _ _⟩
 
-lemma qMax_mono {x x' y y' : QC} (hx : x ≤ x') (hy : y ≤ y') : qMax x y ≤ qMax x' y' :=
-  ⟨max_le_max hx.1 hy.1, max_le_max hx.2.1 hy.2.1, max_le_max hx.2.2 hy.2.2⟩
-
-lemma qAdd_mono {x x' y y' : QC} (hx : x ≤ x') (hy : y ≤ y') : qAdd x y ≤ qAdd x' y' :=
-  ⟨add_le_add hx.1 hy.1, max_le_max hx.2.1 hy.2.1, max_le_max hx.2.2 hy.2.2⟩
-
-lemma qMul_mono {x x' y y' : QC} (hx0 : 0 ≤ x.L) (hy0 : 0 ≤ y.L) (hx : x ≤ x') (hy : y ≤ y') :
-    qMul x y ≤ qMul x' y' := by
-  refine ⟨?_, max_le_max (add_le_add hx.2.2 hy.2.1) (add_le_add hy.2.2 hx.2.1), add_le_add hx.2.2 hy.2.2⟩
-  have := mul_le_mul hx.1 hy.1 hy0 (hx0.trans hx.1)
-  unfold qMul
-  dsimp only
-  linarith
-
-lemma qSum_mono (m : ℕ) {x x' : QC} (hx : x ≤ x') : qSum m x ≤ qSum m x' :=
-  ⟨mul_le_mul_of_nonneg_left hx.1 (Nat.cast_nonneg m), hx.2.1, hx.2.2⟩
-
-lemma qSmul_mono (c : ℝ) {x x' : QC} (hx : x ≤ x') : qSmul c x ≤ qSmul c x' :=
-  ⟨mul_le_mul_of_nonneg_left hx.1 (abs_nonneg c), hx.2.1, hx.2.2⟩
-
 lemma qComp_mono {Lψ Lψ' : ℝ} {pψ pψ' : ℕ} {x x' : QC} (h0 : 0 ≤ Lψ) (hx0 : 0 ≤ x.L) (hL : Lψ ≤ Lψ')
     (hp : pψ ≤ pψ') (hx : x ≤ x') : qComp Lψ pψ x ≤ qComp Lψ' pψ' x' := by
   refine ⟨?_, Nat.add_le_add (Nat.mul_le_mul hx.2.2 hp) hx.2.1, Nat.mul_le_mul hx.2.2 (by omega)⟩
@@ -52,10 +32,6 @@ lemma qComp_mono {Lψ Lψ' : ℝ} {pψ pψ' : ℕ} {x x' : QC} (h0 : 0 ≤ Lψ) 
   have h2 : (1 + 2 * x.L) ^ (pψ + 1) ≤ (1 + 2 * x'.L) ^ (pψ' + 1) :=
     (pow_le_pow_left₀ (by linarith) (by linarith [hx.1]) _).trans (pow_le_pow_right₀ h1 (by omega))
   exact mul_le_mul hL h2 (by positivity) (h0.trans hL)
-
-lemma qLip_mono {κ κ' : ℝ} {x x' : QC} (h0 : 0 ≤ κ) (hx0 : 0 ≤ x.L) (hκ : κ ≤ κ') (hx : x ≤ x') :
-    qLip κ x ≤ qLip κ' x' :=
-  qComp_mono h0 hx0 hκ le_rfl hx
 
 /-! ### The calculus -/
 

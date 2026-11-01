@@ -529,7 +529,7 @@ def test_engine_path_mean_square_bound_smoke(act):
         runs = [executed(4, act, n, seed, positions=3) for seed in range(32)]
         for name in ("W_h2", "W_h3"):
             tensor = model.graph.tensors[name]
-            chain = min_width._analyse(model, program(model, tensor), tensor, {}, {})
+            chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
             q = float(chain.limit())
             mse = np.mean([(float(run[name][0].pow(2).mean()) - q) ** 2 for run in runs])
             assert mse <= float(chain.bound(n)) / n, (act, name, n, mse, float(chain.bound(n)) / n)

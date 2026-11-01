@@ -39,6 +39,7 @@ class Identity:
 
 @dataclass(frozen=True)
 class Outside:
+    """An op that is no NETSOR instruction: ``reason`` says why."""
     reason: str
 
 

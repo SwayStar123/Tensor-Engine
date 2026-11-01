@@ -16,10 +16,6 @@ lemma qCompQ_mono {c c' x x' : QC} (hc0 : 0 ≤ c.L) (hx0 : 0 ≤ x.L) (hc : c �
     (pow_le_pow_left₀ (by linarith) (by linarith [hx.1]) _).trans (pow_le_pow_right₀ h1 hE)
   exact mul_le_mul hc.1 h2 (by positivity) (hc0.trans hc.1)
 
-lemma qBdd_mono {κ κ' : ℝ} {x x' : QC} (h0 : 0 ≤ κ) (hx0 : 0 ≤ x.L) (hκ : κ ≤ κ') (hx : x ≤ x') :
-    qBdd κ x ≤ qBdd κ' x' :=
-  ⟨mul_le_mul hκ (by linarith [hx.1]) (by linarith) (h0.trans hκ), hx.2.1, le_rfl⟩
-
 section Calculus
 
 variable {Θ : Type*} [SeminormedAddCommGroup Θ] {m : ℕ} {θ₀ : Θ}

@@ -43,13 +43,4 @@ lemma rChol_mono_j (g : RC) (lam Θ : ℝ) {j j' : ℕ} (h : j ≤ j') :
   | refl => exact RC.Le.refl _
   | step _ ih => exact ih.trans (rChol_mono_succ g lam Θ _)
 
-lemma rChol_mono_g {g g' : RC} (hg : g.Le g') (lam Θ : ℝ) (j : ℕ) : (rChol g lam Θ j).Le (rChol g' lam Θ j) := by
-  induction j with
-  | zero => exact RC.Le.refl _
-  | succ j ih =>
-    have hr : (rRes g lam Θ j).Le (rRes g' lam Θ j) :=
-      rAdd_mono hg (rSum_mono j (rMul_mono Θ Θ ih ih))
-    have hs := rSqrt_mono lam hr
-    exact rMax_mono ih (rMax_mono hs (rMul_mono _ _ hr (rInv_mono lam hs)))
-
 end TensorEngine.RatesGen
