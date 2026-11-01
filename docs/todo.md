@@ -1244,9 +1244,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## Open questions (not tasks yet)
 
-- A residual stream whose start vanishes at init (HDiT's mid stack after merge's readout init) caps its blocks' lr at
-  that scale (~ width_outer^-1/2), though the start's own update makes it Theta(1): read it at the trained scale?
-  (findings 2026-10-31). Also open there: merge's coherent init action along width_outer is not seen in 30 steps,
-  and init couplings other than crossed fans are still held at the per-axis product on joint rays.
+- Joint-ray inits (findings 2026-10-31): couplings other than crossed fans are still held at the per-axis product,
+  unreported; a crossed fan whose atlas is not certified is held (reported). HDiT merge's coherent init action along
+  width_outer is not seen in 30 steps.
 - CNN lr grid not bracketed.
 - Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/research/cross_arch_constants.md`).

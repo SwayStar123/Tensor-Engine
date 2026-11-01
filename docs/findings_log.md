@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-31 — HDiT merge / split: right along each width, but their inits couple the two widths (fixed)
+## 2026-10-31 — HDiT merge / split: their inits couple the two widths, and the middle stack was sized by merge's vanishing init (both fixed)
 
 **Derivation.** merge maps fan-in fi = 4 w_outer to fan-out fo = w_mid (split the reverse). Its output change is
 dW x + W0 dx + dW dx. Adam's dW x = lr fi |x| (aligned) gives lr ~ 1/fi on every ray: no coupling. The init has two
@@ -44,20 +44,27 @@ Adam 2^-8, 30 steps; slopes of the last width pair at step 30, seed range where 
   stay flat under the product inits, that merge's kappa rises along w_outer within the run, and that the merge-path
   share is flat along w_outer at early steps.
 
-**A second mechanism (open).** With the stacks declared (the four-axis trace of `experiments/hdit_diffusion.py`), the
-mid stack's zero-init writers get lr min(L_mid^-1 w_mid^-1, L_mid^-1/2 w_mid^-1 w_outer^-1/2), ~ w_outer^-1/2 along
-w_outer; the four-axis coordinate check on cl-hdit measures their changes at -0.52 / -0.68 there, as this rule
-predicts. A hand-built stack reproduces it: a stream starting at merge's output (init w_outer^-1/2) caps its blocks'
-updates at that scale; started from a norm of it, the cap and the w_outer factor go. The stream's change is read
-against its init scale, though merge's own update makes the stream Theta(1) at the first step (and saturates the
-blocks' norms anyway). Reading it against the trained scale (max(init, change), as the nondegeneracy desideratum does)
-would remove the cap; that changes how norms / streams read forward scales and is left to a decision. On that trace
-depth_mid joins the widths' component through this lr, the atlas exceeds its budget, and merge / split's inits are
-held and reported.
+**The middle stack (fixed).** With the stacks declared (the four-axis trace of `experiments/hdit_diffusion.py`), the
+mid stack's zero-init writers got lr min(L_mid^-1 w_mid^-1, L_mid^-1/2 w_mid^-1 w_outer^-1/2), ~ w_outer^-1/2 along
+w_outer; the four-axis coordinate check measured their changes at -0.52 / -0.68 there, as that rule predicts. The
+stream starts at merge's output, w_outer^-1/2 at init (a readout's), and the blocks were sized against that init
+scale. Every block reads the stream through its norm (dividing by its RMS) and moves it by Theta(1/L) of its size.
+From the first step on that size is max(init, the start's change): merge's own update moves the start by Theta(1) in
+the same step the blocks first move, so a block change of Theta(1/L) moves its normalised input by Theta(1/L), not
+w_outer^1/2 / L. Step 1 is not destabilised: the start's update already turns the normalised input by O(1) then (the
+norm saturates, as the engine allows for merge), and the blocks' total change cannot exceed what the bounded norm
+output passes on. Only the start's change counts (what flows in from upstream), never the blocks' own, which would
+license themselves; a start that does not change (nothing upstream trains) is read at its init scale, keeps the cap,
+and its vanishing read is reported degenerate. This is the engine's reading of a zero-init layer's output
+(`claims.LINEAR_ZERO_INIT_GROWN`) and of nondegenerate reads (`Derivation.trained`). `solve._start_change` adds it to
+the stream op's forward, in the linear program from the previous solve's scales where the start outgrows its init
+(else the exact init scale stays the divisor). The four-axis rules are now L_mid^-1 w_mid^-1 on every ray, merge /
+split's inits the certified envelopes, nothing held; the four-axis derive takes 72 s, was 184 s.
 
 Open: only crossed-fan inits are solved on joint rays, and only on rays with no `init_independent_of` axis; any other
 init coupling is still held at the product, unreported (solving every init there broke certification on depth rays:
-gauge and order differences). Merge's built part along w_outer is not yet observed.
+gauge and order differences). A crossed fan whose component's atlas is not certified is held (reported). Merge's
+built part along w_outer is not yet observed.
 
 ## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
 
