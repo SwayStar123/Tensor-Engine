@@ -1133,7 +1133,7 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
                     for item in desiderata if len(item.alternatives) > 1
                 ]
                 certificate.disjunction_whys = [item.why for item in desiderata if len(item.alternatives) > 1]
-                certificate.levels = [_desideratum_level(item, variables, certificate.point, weights)
+                certificate.levels = [_desideratum_level(item, variable_index, certificate.point, weights)
                                       for item in desiderata if len(item.alternatives) > 1]
             expected = {index: result[var] for index, var in enumerate(variables) if var in order or var in pinned}
             if expected and not desiderata and not any(all(certificate.point[i] == value for i, value in expected.items())
@@ -1169,9 +1169,8 @@ def _require_result_coordinates(result, order, pinned, axis):
             raise CertificateValidationError(f"[{axis}] solver result missing requested coordinate {variable}")
 
 
-def _desideratum_level(item, variables, point, weights):
+def _desideratum_level(item, index, point, weights):
     """Largest alternative residual at a certified point (nonnegative means the desideratum holds)."""
-    index = {variable: i for i, variable in enumerate(variables)}
     return max(-alt.const.at(weights)
                - sum(coefficient * point[index[variable]] for variable, coefficient in alt.coeffs)
                for alt in item.alternatives)
@@ -1226,7 +1225,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                 if completion is not None:
                     certificate.point = completion
                 chosen = next((item for item in choices
-                               if _desideratum_level(item, variables, certificate.point, weights) < 0), None)
+                               if _desideratum_level(item, index, certificate.point, weights) < 0), None)
         except Infeasible:
             return SearchNode(leaf=empty_certificate(solve_rows)), None
         finally:
@@ -1263,7 +1262,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     search = SearchCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
                                [str(why) for _, why in rows + plain], exact_base, objectives, requested_pins,
                                alternatives, [item.why for item in disjunctions], tree, result_point,
-                               ([_desideratum_level(item, variables, result_point, weights) for item in disjunctions]
+                               ([_desideratum_level(item, index, result_point, weights) for item in disjunctions]
                                 if result_point is not None else []), dict(weights))
     problems = verify_certificate(search, rows=exact_base, objectives=objectives, pins=requested_pins)
     if problems:

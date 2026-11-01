@@ -1,6 +1,7 @@
 """HiGHS linear programs with exact rational certificate reconstruction and verification."""
 from __future__ import annotations
 
+import functools
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -80,9 +81,14 @@ class SearchCertificate:
         return self.result or []
 
 
+@functools.lru_cache(maxsize=1 << 16)
+def _rationalised(value: float) -> Fraction:
+    return Fraction(value).limit_denominator(DENOMINATOR)
+
+
 def rational(value: float) -> Fraction:
-    """A solver float as a fraction of denominator at most DENOMINATOR."""
-    return Fraction(float(value)).limit_denominator(DENOMINATOR)
+    """A solver float as a fraction of denominator at most DENOMINATOR (the solves repeat a few values)."""
+    return _rationalised(float(value))
 
 
 def solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]],
@@ -117,6 +123,17 @@ def solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]],
     return solution
 
 
+def dot(form: dict[int, Fraction], point: Sequence[Fraction]) -> Fraction:
+    """The exact sum of ``form``'s terms at ``point``, reduced once at the end (a Fraction sum reduces at every term)."""
+    num, den = 0, 1
+    for i, c in form.items():
+        p = point[i]
+        term = c.denominator * p.denominator
+        num = num * term + c.numerator * p.numerator * den
+        den *= term
+    return Fraction(num, den)
+
+
 def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
     """The row's bound less its terms in the fixed coordinates."""
     form, bound = row
@@ -124,11 +141,14 @@ def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
 
 
 def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
-    result: dict[int, Fraction] = {}
+    """The multiplier-weighted sum of the rows' forms, reduced once per coordinate (as `dot`)."""
+    sums: dict[int, tuple[int, int]] = {}
     for r, multiplier in dual.items():
         for i, coefficient in rows[r][0].items():
-            result[i] = result.get(i, Fraction(0)) + multiplier * coefficient
-    return result
+            term = multiplier.denominator * coefficient.denominator
+            num, den = sums.get(i, (0, 1))
+            sums[i] = (num * term + multiplier.numerator * coefficient.numerator * den, den * term)
+    return {i: Fraction(num, den) for i, (num, den) in sums.items()}
 
 
 def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Fraction],
@@ -183,7 +203,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     """Rationalise a solver point and repair its free coordinates exactly when rounding breaks feasibility."""
     n = len(values)
     point = [fixed[i] if i in fixed else rational(values[i]) for i in range(n)]
-    if all(sum(c * point[i] for i, c in form.items()) <= bound for form, bound in rows):
+    if all(dot(form, point) <= bound for form, bound in rows):
         return point
     slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
     free = [i for i in range(n) if i not in fixed]
@@ -194,7 +214,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     if repaired is None:
         raise ValueError("could not reconstruct exact primal point")
     point = [fixed[i] if i in fixed else repaired[i] for i in range(n)]
-    if any(sum(c * point[i] for i, c in form.items()) > bound for form, bound in rows):
+    if any(dot(form, point) > bound for form, bound in rows):
         raise ValueError("reconstructed primal point is infeasible")
     return point
 
@@ -273,7 +293,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
         problems.append("certificate rows differ from the solve request")
     for k, alternatives in enumerate(certificate.disjunctions):
         why = certificate.disjunction_whys[k] if k < len(certificate.disjunction_whys) else str(k)
-        residuals = [bound - sum(coefficient * point[i] for i, coefficient in form.items())
+        residuals = [bound - dot(form, point)
                      for form, bound in alternatives]
         if not any(residual >= 0 for residual in residuals):
             problems.append(f"disjunction {why} has no satisfied alternative")
@@ -300,7 +320,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
         if i >= len(point) or point[i] != value:
             problems.append(f"pin {i}: certificate value differs from requested {value}")
     for r, (form, bound) in enumerate(certificate.rows):
-        if sum(c * point[i] for i, c in form.items()) > bound:
+        if dot(form, point) > bound:
             problems.append(f"row {r} ({certificate.whys[r]}) violated")
     fixed = set(certificate.pins)
     for target, dual in certificate.steps:
@@ -313,7 +333,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
         if residual:
             problems.append(f"stage {name}: dual leaves free coefficients {residual}")
         dual_value = sum(value * certificate.rows[r][1] for r, value in dual.items())
-        dual_value -= sum(value * point[i] for i, value in combined.items())
+        dual_value -= dot(combined, point)
         if dual_value != point[target]:
             problems.append(f"stage {name}: primal {point[target]} != dual {dual_value}")
         fixed.add(target)
@@ -400,7 +420,7 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
             leaf_problems = verify(node.leaf, rows=path_rows, objectives=expected_objectives, pins=expected_pins)
             for disjunction in remaining if certificate.result is not None and not node.leaf.infeasible else ():
                 alternatives = certificate.disjunctions[disjunction]
-                if not any(sum(c * node.leaf.point[i] for i, c in form.items()) <= bound
+                if not any(dot(form, node.leaf.point) <= bound
                            for form, bound in alternatives):
                     leaf_problems.append(
                         f"remaining disjunction {certificate.disjunction_whys[disjunction]} has no satisfied alternative")
@@ -433,16 +453,16 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
             problems.append("search result has the wrong dimension")
         elif any(certificate.result[i] != value for i, value in expected_pins.items()):
             problems.append("search result differs from a requested pin")
-        elif any(sum(c * certificate.result[i] for i, c in form.items()) > bound
+        elif any(dot(form, certificate.result) > bound
                  for form, bound in expected_rows):
             problems.append("search result violates a requested row")
-        elif any(not any(sum(c * certificate.result[i] for i, c in form.items()) <= bound
+        elif any(not any(dot(form, certificate.result) <= bound
                          for form, bound in alternatives)
                  for alternatives in certificate.disjunctions):
             problems.append("search result violates a disjunction")
         elif any(certificate.result[i] != winner[i] for i in expected_objectives):
             problems.append("search result differs from the certified maximum over feasible leaves")
-        residuals = [max(bound - sum(c * certificate.result[i] for i, c in form.items())
+        residuals = [max(bound - dot(form, certificate.result)
                          for form, bound in alternatives)
                      for alternatives in certificate.disjunctions]
         if certificate.levels != residuals:

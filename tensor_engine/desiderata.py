@@ -174,15 +174,9 @@ class DesiderataReport:
 MAX_CASES = 10000     # LP solves a desideratum case split may spend (`enforce`) before giving up
 
 
-def _holds(desideratum: Desideratum, variables: list[Var], point: list, axis) -> bool:
-    """Whether some alternative of the desideratum holds at ``point`` (values of ``variables``), along ``axis``."""
-    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    index = {v: i for i, v in enumerate(variables)}
-    for alt in desideratum.alternatives:
-        const = float(alt.const.at(weights))
-        if const + sum(float(c) * point[index[v]] for v, c in alt.coeffs) <= 1e-9:
-            return True
-    return False
+def _holds(desideratum: Desideratum, index: dict[Var, int], point: list, weights: dict[str, Fraction]) -> bool:
+    """Whether some alternative of the desideratum holds at ``point`` (values of the variables ``index`` numbers)."""
+    return any(_value(alt, index, point, weights) <= 1e-9 for alt in desideratum.alternatives)
 
 
 def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -210,6 +204,8 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     if budget[0] < 0:
         raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
     point: list = []
+    index = {v: i for i, v in enumerate(variables)}
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     try:
         solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point,
                                             "stability and desiderata constraints")
@@ -223,7 +219,7 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
                 if problems:
                     raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
             return solution
-        chosen = next((d for d in choices if not _holds(d, variables, point, axis)), None)
+        chosen = next((d for d in choices if not _holds(d, index, point, weights)), None)
     except solve.Unbounded as unbounded:
         if not choices:
             raise
@@ -261,28 +257,27 @@ def _vanishing_ray(scale) -> dict[str, Fraction] | None:
 
 def complete(rows, variables, order, axis, pinned, choices, solution, point):
     """Complete the relaxed maximum in selected pieces without changing its objectives."""
-    from .lp import Polyhedron, rational_point
+    from .lp import Polyhedron, dot, rational_point
     index = {v: i for i, v in enumerate(variables)}
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    active = [min(d.alternatives, key=lambda alt: _value(alt, variables, point, axis)) for d in choices]
+    active = [min(d.alternatives, key=lambda alt: _value(alt, index, point, weights)) for d in choices]
     selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
     exact = [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
     fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
     pins = {index[v]: value for v, value in pinned.items() if v in index}
     candidate = rational_point(exact[:len(rows)], pins, point)
     if (all(candidate[i] == value for i, value in fixed.items())
-            and all(sum(c * candidate[i] for i, c in form.items()) <= bound for form, bound in exact)):
+            and all(dot(form, candidate) <= bound for form, bound in exact)):
         return candidate
     feasibility = Polyhedron(exact, len(variables)).maximize({}, fixed)
     return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None
 
 
-def _value(alternative: Affine, variables: list[Var], point: list, axis) -> float:
+def _value(alternative: Affine, index: dict[Var, int], point: list, weights: dict[str, Fraction]) -> float:
     """The left side of an alternative at a numeric LP point."""
-    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    index = {variable: i for i, variable in enumerate(variables)}
     return float(alternative.const.at(weights)) + sum(
-        float(coefficient) * point[index[variable]] for variable, coefficient in alternative.coeffs)
+        coefficient.numerator / coefficient.denominator * point[index[variable]]
+        for variable, coefficient in alternative.coeffs)
 
 
 def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> bool:

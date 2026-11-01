@@ -10,7 +10,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import exact_dual, farkas_support
+from tensor_engine.lp import combination, dot, exact_dual, farkas_support, rational
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -697,3 +697,29 @@ def test_exact_dual_of_a_dependent_support_is_basic():
     sets y_1 = 0 and y_0 = -1, so the dual is solved on a basic support: y = (0, 1/1001)."""
     rows = [({0: F(-1)}, F(0)), ({0: F(1001)}, F(1001))]
     assert exact_dual(rows, (), {0: F(1)}, [0.5, 1.5 / 1001]) == {1: F(1, 1001)}
+
+
+def _random_forms(rng, count=40):
+    value = lambda: F(rng.randint(-40, 40), rng.choice([1, 2, 3, 7, 1000]))
+    return [{i: value() for i in rng.sample(range(8), rng.randint(0, 6))} for _ in range(count)], [value() for _ in range(8)]
+
+
+def test_dot_and_combination_equal_the_fraction_sums():
+    rng = random.Random(0)
+    forms, point = _random_forms(rng)
+    for form in forms:
+        assert dot(form, point) == sum(c * point[i] for i, c in form.items())
+    dual = {r: F(rng.randint(0, 9), rng.choice([1, 4, 1000])) for r in range(len(forms))}
+    rows = [(form, F(0)) for form in forms]
+    expected: dict[int, F] = {}
+    for r, y in dual.items():
+        for i, c in forms[r].items():
+            expected[i] = expected.get(i, F(0)) + y * c
+    assert combination(rows, dual) == expected and list(combination(rows, dual)) == list(expected)
+
+
+def test_rational_cache_equals_a_fresh_rationalisation_for_every_float():
+    for value in [0.0, -0.0, 1 / 3, 0.1, 2.5, -7.123456, 1e-12, 1e12, np.float64(0.3), np.float64(1 / 7)]:
+        assert rational(value) == F(float(value)).limit_denominator(1000)
+        assert rational(value) == F(float(value)).limit_denominator(1000)       # the cached answer
+    assert rational(1 / 3) != rational(0.1) and rational(0.1) != rational(0.1 + 1e-4)

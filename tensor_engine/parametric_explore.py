@@ -1,6 +1,7 @@
 """Exact exploration and factorisation of parametric linear programs."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from fractions import Fraction
@@ -102,8 +103,8 @@ def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
     tight = [index for index, (form, bound) in enumerate(rows)
              if sum(value * point[i] for i, value in form.items()) == bound]
     candidate_forms = [form for form, _ in equations] + [rows[index][0] for index in tight]
-    column_weight = {column: sum(column in form for form in candidate_forms)
-                     for column in range(len(family.names))}
+    uses = Counter(column for form in candidate_forms for column in form)
+    column_weight = {column: uses[column] for column in range(len(family.names))}
     factorization = _SparseFactorization(len(family.names), len(parameter), column_weight)
     for form, bound in equations:
         factorization.add(form, bound, required=True)
