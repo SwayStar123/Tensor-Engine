@@ -413,6 +413,22 @@ def test_measure_rejects_invalid_selected_steps(step):
         validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=step)
 
 
+def test_a_layered_parameters_gradient_is_one_value_per_seed():
+    """`measure_seeds` records a parameter of a repeated block once per seed (the mean over its layers), as the module
+    executor does, so `_slope_se` counts seeds, not seeds x layers."""
+    from tensor_engine.model_zoo.models import prenorm_mlp_stack
+    kwargs = dict(base={"in": 16, "d_model": 16, "d_ff": 32, "out": 16}, base_depth={"stream": 3}, batch=1, seq=2)
+
+    def gradients(**options):
+        data = validate.measure_seeds(prenorm_mlp_stack(), ADAM, "width", (1,), **kwargs, **options)[2][1]
+        return {key: values for key, values in data.items() if key[0] == "param"}
+    both = gradients(seeds=2)
+    first, second = gradients(seeds=1), gradients(seeds=1, seed_offset=1)
+    assert {"W_a", "W_b"} <= {name for _, name in both}
+    assert all(len(values) == 2 and values == first[key] + second[key] and values[0] != values[1]
+               for key, values in both.items())
+
+
 def test_measure_runs_updates_through_the_selected_step(monkeypatch):
     events = []
     real_optimizer = validate.EngineOptimizer

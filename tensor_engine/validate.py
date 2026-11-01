@@ -294,6 +294,17 @@ def _slope_se(key: tuple[str, str], per_ratio: Sequence[Sequence[float]], x) -> 
     return math.sqrt(sum(wi ** 2 * scale * relative / len(v) for wi, v in zip(w, per_ratio)))
 
 
+def _record_param_squares(acc: dict, grads) -> None:
+    """Each parameter's gradient mean square (``grads``: (engine name, gradient or None) per stored tensor) into
+    ``acc``: one value per seed, the mean over a parameter's layers, so `_slope_se` counts seeds."""
+    squares: dict[str, list[float]] = {}
+    for name, grad in grads:
+        if grad is not None:
+            squares.setdefault(name, []).append(grad.pow(2).mean().item())
+    for name, layers in squares.items():
+        acc.setdefault(("param", name), []).append(float(np.mean(layers)))
+
+
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, **options):
     """`measure_seeds` (``options`` are its keywords) with each quantity aggregated over seeds (`_aggregate`):
     (derivation, rules, {ratio: {(quantity, name): value}})."""
@@ -361,10 +372,7 @@ def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: d
                     acc.setdefault(("forward", name), []).append(_rms(xs))
                     if all(x.grad is not None for x in xs):
                         acc.setdefault(("grad", name), []).append(count * _rms([x.grad for x in xs], xs))
-                for key, p in model.params.items():
-                    name = key.rsplit("__", 1)[0]
-                    if p.grad is not None:
-                        acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
+                _record_param_squares(acc, ((key.rsplit("__", 1)[0], p.grad) for key, p in model.params.items()))
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 held.rewind()
@@ -818,14 +826,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if step == 0:
-                            squares: dict[str, list[float]] = {}
-                            for torch_name, p in model.named_parameters():
-                                if p.grad is not None:
-                                    squares.setdefault(traced.engine_name(torch_name), []).append(
-                                        p.grad.pow(2).mean().item())
-                            # one value per seed (the mean over a stacked name's blocks), so `_slope_se` counts seeds
-                            for name, blocks in squares.items():
-                                acc.setdefault(("param", name), []).append(float(np.mean(blocks)))
+                            _record_param_squares(acc, ((traced.engine_name(name), p.grad)
+                                                        for name, p in model.named_parameters()))
                         opt.step()
                     held.rewind()
                     model.eval()
