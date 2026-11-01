@@ -13,7 +13,6 @@ Muon map's susceptibility is indefinite for noise near a bad-spectrum matrix ray
 ≈ 1e4), so fixed-memory Muon's rule stays underived ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-follow-from-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
-The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
 
 Broadcast parameter gradients use a per-use exact-zero mean when an axis-compatible loss invariance makes that use
