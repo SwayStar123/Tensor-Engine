@@ -1,10 +1,11 @@
 """Coordinate check for HDiT along four independent axes (CPU), through the public API only.
 
 Axes: width_outer, width_mid, depth_outer, depth_mid. Each is varied alone and each pair of axes is grown together by
-the same ratio (ratios 1, 2, 4, 8 of the bases 32 / 64 / 1 / 1). Two arms train a few Adam steps on CIFAR-10
-diffusion: ``engine`` (the traced rules: `Traced.init_`, `apply_multipliers`, `param_groups`) and ``standard`` (the
-model's own PyTorch init, one lr). Every module's RMS output change on a fixed probe batch, and its RMS output at init,
-are recorded per run; ``analyze`` fits their exponents over the ratios. The trace is built with ``check=False``
+the same ratio (default ratios 1, 2, 4, 8 of the bases 32 / 64 / 1 / 1; ``--conditions`` and ``--ratios`` select
+others, e.g. to extend one axis further). Two arms train a few Adam steps on CIFAR-10 diffusion: ``engine`` (the
+traced rules: `Traced.init_`, `apply_multipliers`, `param_groups`) and ``standard`` (the model's own PyTorch init, one
+lr). Every module's RMS output change on a fixed probe batch, and its RMS output at init, are recorded per run;
+``analyze`` fits their exponents over the ratios. The trace is built with ``check=False``
 (``hdit_diffusion.TRACE_CHECK``): the graph-equals-model check cannot run on HDiT, so a mistrace is not excluded.
 
 Pass criterion (``EXPONENT_TOLERANCE``), engine arm, every module judged on the seed-mean: |measured slope - predicted
@@ -22,22 +23,27 @@ some runs, or non-finite, fails. A condition with no judged module fails. A modu
 tolerance band around the prediction (some seed within it, some beyond) is reported noise-limited. Block changes in a
 depth stack are pooled by RMS over the blocks (`down.0.x`, `down.1.x` -> `down.*.x`). Init RMS is reported against
 ``Derivation.forward`` without a verdict, except that its zero modules obey the same zero check. The standard arm gets
-the same statistics and no verdict. The last-doubling slope (ratio 4 to 8) separates a finite-width transient from a
-wrong exponent.
+the same statistics and no verdict. The last-doubling slope (the last two ratios) separates a finite-width
+transient from a wrong exponent. A condition run at more than 4 ratios also lists the slope over each doubling for
+the focus modules and the mid-stack writers: shrinking toward the prediction is a transient, constant a wrong
+exponent.
 
 This criterion replaced the pre-baseline one after the baseline run: that one judged |slope| <= 0.2 for every module
 and set aside modules whose lr depended on a depth axis, evaluated on the condition's depth axes only. The baseline
 verdict stays reproducible from the git history (commit e1ccd29e7). `conformance` checks the engine's own per-quantity
 predictions along each single axis at ratios (1, 2, 4).
 
-Records carry the settings and the code version they were run with (commit, whether tracked files differed from it, and
-`hf_transfer.tree_hash`, a hash of the imported ``tensor_engine/`` files). A sweep refuses an existing record of other
-settings or another tree, and ``analyze`` refuses records of mixed settings or trees, or of a tree other than the
+Records carry the settings (including the ratio set, which all records of a directory share) and the code version they
+were run with (commit, whether tracked files differed from it, and `hf_transfer.tree_hash`, a hash of the imported
+``tensor_engine/`` files). A sweep refuses an existing record of other settings or another tree, and ``analyze``
+refuses records of mixed settings or trees, or of a tree other than the
 current one (it reads the current engine's predictions).
 
     python -m experiments.coord_check_axes run --data /workspace/data/cifar-10-batches-py --out results/coord_check_axes
     python -m experiments.coord_check_axes analyze --out results/coord_check_axes
     python -m experiments.coord_check_axes conformance --out results/coord_check_axes
+    python -m experiments.coord_check_axes run --conditions width_outer --ratios 1,2,4,8,16,32 \\
+        --out results/coord_check_wide
 """
 from __future__ import annotations
 
@@ -72,8 +78,10 @@ STEPS, LR, BATCH, SEEDS = 10, 2 ** -8, 32, 3
 PROBE_BATCH, PROBE_SEED = 8, 7
 BETAS, EPS = (0.9, 0.99), 1e-12
 FOCUS = ("merge.proj", "split.proj", "split")
+DOUBLING_FOCUS = ("merge.proj", "split.proj", "mid.*.attn.out_proj", "mid.*.ff.down_proj")
+LONG_AXIS = 4                                   # more ratios than this: report the slope of each doubling
 QUANTITIES = (("delta", "change"), ("init_rms", "init rms"))
-SCHEMA = 2
+SCHEMA = 3
 FIELDS = {"schema", "arm", "condition", "ratio", "seed", "axes", "seconds", "losses", "stacks", "groups", "multipliers",
           "param_rms", "init_rms", "delta", "settings", "code"}
 
@@ -89,10 +97,12 @@ def axes_at(condition, ratio):
 
 # ------------------------------------------------------------------------------------------------ provenance
 
-def settings_of(steps=STEPS, lr=LR, batch=BATCH, probe_batch=PROBE_BATCH) -> dict:
-    """The constants a run depends on (JSON-normalised, so a loaded record compares equal)."""
+def settings_of(steps=STEPS, lr=LR, batch=BATCH, probe_batch=PROBE_BATCH, ratios=RATIOS) -> dict:
+    """The constants a run depends on, with the sweep's ratio set (JSON-normalised, so a loaded record compares
+    equal)."""
     return json.loads(json.dumps({"steps": steps, "lr": lr, "batch": batch, "betas": BETAS, "eps": EPS,
-                                  "probe_batch": probe_batch, "probe_seed": PROBE_SEED, "bases": BASES}))
+                                  "probe_batch": probe_batch, "probe_seed": PROBE_SEED, "bases": BASES,
+                                  "ratios": ratios}))
 
 
 def code_state() -> dict:
@@ -155,8 +165,10 @@ def optimizer_settings(model, optimizer):
             for g in optimizer.param_groups for p in g["params"]}
 
 
-def run_one(images, engine, arm, condition, ratio, seed, steps=STEPS, lr=LR, batch=BATCH, probe_batch=PROBE_BATCH):
-    """Train one model for ``steps`` Adam steps; the record of every module's init RMS and RMS output change."""
+def run_one(images, engine, arm, condition, ratio, seed, steps=STEPS, lr=LR, batch=BATCH, probe_batch=PROBE_BATCH,
+            ratios=RATIOS):
+    """Train one model for ``steps`` Adam steps; the record of every module's init RMS and RMS output change.
+    ``ratios`` is the sweep's ratio set, which the record's settings carry."""
     started = time.time()
     traced, derivation, rules = engine
     scale = axes_at(condition, ratio)
@@ -190,7 +202,8 @@ def run_one(images, engine, arm, condition, ratio, seed, steps=STEPS, lr=LR, bat
     return {"schema": SCHEMA, "arm": arm, "condition": list(condition), "ratio": ratio, "seed": seed, "axes": scale,
             "seconds": time.time() - started, "losses": losses, "stacks": sorted(traced.stacks),
             "groups": optimizer_settings(model, optimizer), "multipliers": multipliers, "param_rms": param_rms,
-            "init_rms": rms(before), "delta": delta, "settings": settings_of(steps, lr, batch, probe_batch),
+            "init_rms": rms(before), "delta": delta,
+            "settings": settings_of(steps, lr, batch, probe_batch, ratios),
             "code": code_state()}
 
 
@@ -219,13 +232,13 @@ def load_records(out):
 def run_sweep(images, out, engine, conditions=CONDITIONS, ratios=RATIOS, seeds=SEEDS, arms=ARMS, log=print, **options):
     """Run every missing (arm, condition, ratio, seed); returns how many runs were executed. An existing record of
     other settings or another engine tree is refused, not skipped."""
-    settings, done = settings_of(**options), 0
+    settings, done = settings_of(ratios=ratios, **options), 0
     for condition, ratio, seed, arm in itertools.product(conditions, ratios, range(seeds), arms):
         path = record_path(out, arm, condition, ratio, seed)
         if path.exists():
             check_same(read_record(path), settings, path)
             continue
-        record = run_one(images, engine, arm, condition, ratio, seed, **options)
+        record = run_one(images, engine, arm, condition, ratio, seed, ratios=ratios, **options)
         write_record(path, record)
         done += 1
         log(f"{arm:8s} {name_of(condition):26s} r{ratio} s{seed}: {record['seconds']:6.1f}s "
@@ -304,7 +317,11 @@ class Fit:
     status: str                       # fit | structural_zero | zero_in_some_runs | non_finite
     slope: float | None = None        # on the seed-mean
     seed_slopes: tuple = ()
-    last: float | None = None         # ratio 4 -> 8 on the seed-mean
+    steps: tuple = ()                 # slope over each consecutive pair of ratios, on the seed-mean
+
+    @property
+    def last(self):
+        return self.steps[-1]
 
     def passes(self, predicted):
         """Whether the slope is within the tolerance of ``predicted`` (None: the engine predicts no change)."""
@@ -329,7 +346,7 @@ def fit_module(by_ratio):
         return Fit("zero_in_some_runs")
     mean = values.mean(axis=1)
     return Fit("fit", slope(ratios, mean), tuple(slope(ratios, values[:, s]) for s in range(values.shape[1])),
-               slope(ratios[-2:], mean[-2:]))
+               tuple(slope(ratios[i:i + 2], mean[i:i + 2]) for i in range(len(ratios) - 1)))
 
 
 def pooled(records, quantity):
@@ -350,16 +367,16 @@ def pooled(records, quantity):
     return table
 
 
-def group(records):
-    """{(arm, condition): records}, each complete: every ratio of ``RATIOS`` with the same seeds."""
+def group(records, ratios):
+    """{(arm, condition): records}, each complete: every ratio of ``ratios`` with the same seeds."""
     groups = {}
     for record in records:
         groups.setdefault((record["arm"], tuple(record["condition"])), []).append(record)
     for key, rs in groups.items():
         seeds = {r["seed"] for r in rs}
-        missing = [(ratio, seed) for ratio in RATIOS for seed in sorted(seeds)
+        missing = [(ratio, seed) for ratio in ratios for seed in sorted(seeds)
                    if not any(r["ratio"] == ratio and r["seed"] == seed for r in rs)]
-        if missing or len(rs) != len(RATIOS) * len(seeds):
+        if missing or len(rs) != len(ratios) * len(seeds):
             raise ValueError(f"{key}: incomplete or duplicated runs (ratio, seed) {missing}")
     return groups
 
@@ -392,8 +409,12 @@ def slope_failures(fits, exponents):
     return failures
 
 
+def predicted_text(predicted):
+    return "none" if predicted is None else f"{predicted:+.2f}"
+
+
 def describe(name, fit, predicted):
-    pred = "none" if predicted is None else f"{predicted:+.2f}"
+    pred = predicted_text(predicted)
     if fit.status != "fit":
         return f"{name} {fit.status} (predicted {pred})"
     seeds = f"[{min(fit.seed_slopes):+.2f},{max(fit.seed_slopes):+.2f}]"
@@ -404,6 +425,21 @@ def describe(name, fit, predicted):
 def distance(fit, predicted):
     """|slope - predicted| for ranking; modules without a prediction rank first."""
     return abs(fit.slope - predicted) if fit.status == "fit" and predicted is not None else math.inf
+
+
+def doubling_line(ratios, fits, exponents):
+    """The slope of each consecutive doubling of the seed-mean change, per module of ``DOUBLING_FOCUS``."""
+    parts = []
+    for name in DOUBLING_FOCUS:
+        if name not in fits:
+            parts.append(f"{name} absent")
+        elif fits[name].status != "fit":
+            parts.append(f"{name} {fits[name].status}")
+        else:
+            parts.append(f"{name} {' '.join(f'{s:+.2f}' for s in fits[name].steps)} "
+                         f"(predicted {predicted_text(exponents[name])})")
+    pairs = " ".join(f"{a}>{b}" for a, b in zip(ratios, ratios[1:]))
+    return f"    slope per doubling ({pairs}): " + "; ".join(parts)
 
 
 def quantity_lines(arm, label, fits, exponents, zeros, standard_zero):
@@ -426,6 +462,7 @@ def quantity_lines(arm, label, fits, exponents, zeros, standard_zero):
 def condition_lines(arm, condition, records, prediction, standard=None):
     """The report block of one (arm, condition); ``standard``: the standard arm's records of the same condition."""
     seconds = sum(r["seconds"] for r in records)
+    ratios = sorted({r["ratio"] for r in records})
     lines = [f"{arm:8s} {name_of(condition)}  ({len(records)} runs, {seconds:.0f}s)"]
     diverged = [f"r{r['ratio']} s{r['seed']}" for r in sorted(records, key=lambda r: (r["ratio"], r["seed"]))
                 if not all(math.isfinite(x) for x in r["losses"])]
@@ -456,6 +493,8 @@ def condition_lines(arm, condition, records, prediction, standard=None):
                              + ("; ".join(describe(n, fits[n], exponents[n]) for n in slope_fail) or "none"))
             lines.append("    focus: " + "; ".join(describe(n, fits[n], exponents[n]) if n in fits else f"{n} absent"
                                                    for n in FOCUS))
+            if len(ratios) > LONG_AXIS:
+                lines.append(doubling_line(ratios, fits, exponents))
     if arm == "engine":
         reasons = "; ".join(f"{n} ({why})" for n, why in failing.items())
         lines.append(f"  criterion: {'FAIL' if failing or not judged else 'PASS'}, {judged} modules judged"
@@ -465,11 +504,12 @@ def condition_lines(arm, condition, records, prediction, standard=None):
 
 def analysis_text(records, engine):
     check_uniform(records)
+    ratios = tuple(records[0]["settings"]["ratios"])
     traced, derivation, _ = engine
     tensors = module_tensors(traced, build_hdit(**BASES))
     expected = validate.expected_quantities(derivation.graph)
     commits = sorted({(r["code"]["commit"][:9], r["code"]["dirty"]) for r in records})
-    lines = [f"exponent tolerance {EXPONENT_TOLERANCE}; slopes are exponents of change ~ ratio^p over ratios {RATIOS}, "
+    lines = [f"exponent tolerance {EXPONENT_TOLERANCE}; slopes are exponents of change ~ ratio^p over ratios {ratios}, "
              f"judged against the engine's exponent along each condition's joint ray",
              "this criterion replaced the pre-baseline one after the baseline run (|slope| <= 0.2 for every module, "
              "modules with a depth-scaled lr set aside); that verdict is reproducible from commit e1ccd29e7",
@@ -478,7 +518,7 @@ def analysis_text(records, engine):
              f"tensor_engine tree {records[0]['code']['tree'][:12]}",
              f"trace check={TRACE_CHECK}" + ("" if TRACE_CHECK else ": the graph-equals-model check did not run, "
                                               "a mistrace is not excluded")]
-    groups = group(records)
+    groups = group(records, ratios)
     order = sorted(groups, key=lambda key: (ARMS.index(key[0]), CONDITIONS.index(key[1])))
     for arm, condition in order:
         prediction = predict(derivation, tensors, expected, condition)
@@ -509,17 +549,46 @@ def conformance_text():
     return "\n".join(lines)
 
 
-def main():
-    torch.set_num_threads(2)
+def parse_conditions(text):
+    """``width_outer,width_outer+width_mid`` -> [("width_outer",), ("width_outer", "width_mid")]; each a member of
+    ``CONDITIONS``, none repeated."""
+    named = {name_of(condition): condition for condition in CONDITIONS}
+    names = text.split(",")
+    if not set(names) <= named.keys() or len(set(names)) != len(names):
+        raise argparse.ArgumentTypeError(f"{text!r}: expected distinct names from {sorted(named)}")
+    return [named[name] for name in names]
+
+
+def parse_ratios(text):
+    """``1,2,4,8,16`` -> (1, 2, 4, 8, 16): at least two positive integers, strictly increasing."""
+    try:
+        ratios = tuple(int(part) for part in text.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: expected comma-separated integers") from None
+    if len(ratios) < 2 or ratios[0] < 1 or any(a >= b for a, b in zip(ratios, ratios[1:])):
+        raise argparse.ArgumentTypeError(f"{text!r}: expected at least two positive, strictly increasing ratios")
+    return ratios
+
+
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("command", choices=("run", "analyze", "conformance"))
     parser.add_argument("--data", default=DEFAULT_ROOT)
     parser.add_argument("--out", default="results/coord_check_axes")
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--seeds", type=int, default=SEEDS)
-    args = parser.parse_args()
+    parser.add_argument("--conditions", type=parse_conditions, default=CONDITIONS,
+                        help="run: comma-separated conditions, axes joined by + (default all)")
+    parser.add_argument("--ratios", type=parse_ratios, default=RATIOS, help="run: comma-separated ratios")
+    return parser
+
+
+def main():
+    torch.set_num_threads(2)
+    args = build_parser().parse_args()
     if args.command == "run":
-        run_sweep(load_cifar(args.data), args.out, hdit_engine(), seeds=args.seeds, steps=args.steps)
+        run_sweep(load_cifar(args.data), args.out, hdit_engine(), conditions=args.conditions, ratios=args.ratios,
+                  seeds=args.seeds, steps=args.steps)
         return
     text = analysis_text(load_records(args.out), hdit_engine()) if args.command == "analyze" else conformance_text()
     print(text)

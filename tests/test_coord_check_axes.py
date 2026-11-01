@@ -26,20 +26,25 @@ TOLERANCE = c.EXPONENT_TOLERANCE
 NO_CODE = {"commit": "0" * 40, "dirty": False}
 
 
-def by_ratio(function, seeds=3):
-    return {r: [function(r, s) for s in range(seeds)] for r in c.RATIOS}
+def by_ratio(function, seeds=3, ratios=c.RATIOS):
+    return {r: [function(r, s) for s in range(seeds)] for r in ratios}
+
+
+def curve(log2_values):
+    """A value function of the ratio (a power of two) with these log2 values at ratios 1, 2, 4, ..."""
+    return lambda r, s: 2.0 ** log2_values[int(math.log2(r))]
 
 
 def records_of(arm, condition, delta, init_rms=None, stacks=("down",), seeds=3, losses=(1.0,), settings=None,
-               tree=None):
-    """Records (all ratios, ``seeds`` seeds) whose module values are ``delta[name](ratio, seed)``."""
+               tree=None, ratios=c.RATIOS):
+    """Records (all ``ratios``, ``seeds`` seeds) whose module values are ``delta[name](ratio, seed)``."""
     return [{"schema": c.SCHEMA, "arm": arm, "condition": list(condition), "ratio": r, "seed": s, "axes": {},
              "seconds": 2.0, "losses": list(losses), "stacks": list(stacks), "groups": {}, "param_rms": {},
              "multipliers": {"parametrized": [], "free_factors": 0},
              "init_rms": {n: f(r, s) for n, f in (init_rms or {"m": lambda r, s: 1.0}).items()},
              "delta": {n: f(r, s) for n, f in delta.items()},
-             "settings": settings or c.settings_of(), "code": {**NO_CODE, "tree": tree or c.tree_hash()}}
-            for r in c.RATIOS for s in range(seeds)]
+             "settings": settings or c.settings_of(ratios=ratios), "code": {**NO_CODE, "tree": tree or c.tree_hash()}}
+            for r in ratios for s in range(seeds)]
 
 
 def prediction_of(delta, init_rms=None, zero_delta=(), zero_init=()):
@@ -66,11 +71,21 @@ def test_a_fit_passes_against_the_prediction_not_against_zero():
     assert not fit.passes(None) and not fit.noise_limited(None)
 
 
+def test_slope_of_each_doubling_on_a_transient_and_on_a_constant_exponent():
+    ratios = (1, 2, 4, 8, 16, 32)
+    transient = c.fit_module(by_ratio(curve([0.0, 0.8, 1.4, 1.8, 2.0, 2.1]), ratios=ratios))
+    assert transient.steps == pytest.approx((0.8, 0.6, 0.4, 0.2, 0.1)) and transient.last == pytest.approx(0.1)
+    constant = c.fit_module(by_ratio(lambda r, s: r ** 0.5, ratios=ratios))
+    assert constant.steps == pytest.approx((0.5,) * 5) and constant.slope == pytest.approx(0.5)
+    assert c.fit_module(by_ratio(lambda r, s: r ** 0.3, ratios=(1, 2, 4))).last == pytest.approx(0.3)
+
+
 def test_flattening_transient_fails_on_the_mean_but_its_last_doubling_is_flat():
     # log2 values 0, -0.6, -0.8, -0.8 at ratios 1, 2, 4, 8: least-squares slope -1.3 / 5, last doubling 0
     fit = c.fit_module({r: [2.0 ** y] * 3 for r, y in zip(c.RATIOS, (0.0, -0.6, -0.8, -0.8))})
     assert fit.slope == pytest.approx(-0.26) and fit.last == pytest.approx(0.0, abs=1e-12)
     assert not fit.passes(0.0) and not fit.noise_limited(0.0)
+    assert fit.steps == pytest.approx((-0.6, -0.2, 0.0), abs=1e-12)
 
 
 def test_seeds_straddling_the_tolerance_band_of_the_prediction_are_noise_limited():
@@ -193,13 +208,77 @@ def test_report_lists_noise_limited_modules_diverged_runs_and_absent_focus_modul
     assert "diverged runs (non-finite loss): none" in healthy
 
 
+def long_lines(delta, ratios=(1, 2, 4, 8, 16, 32)):
+    records = records_of("engine", ("width_outer",), delta, stacks=("mid",), ratios=ratios)
+    return "\n".join(c.condition_lines("engine", ("width_outer",), records, prediction_of(
+        {"merge.proj": 0.0, "split.proj": 0.0, "mid.*.attn.out_proj": 0.0, "mid.*.ff.down_proj": 0.0}), None))
+
+
+def test_a_condition_at_more_than_four_ratios_lists_the_slope_of_each_doubling_of_the_focus_modules():
+    delta = {"merge.proj": curve([0.0, 0.8, 1.4, 1.8, 2.0, 2.1]), "split.proj": lambda r, s: r ** 0.5,
+             "mid.0.attn.out_proj": lambda r, s: 1.0, "mid.1.attn.out_proj": lambda r, s: 1.0}
+    text = long_lines(delta)
+    assert ("    slope per doubling (1>2 2>4 4>8 8>16 16>32): "
+            "merge.proj +0.80 +0.60 +0.40 +0.20 +0.10 (predicted +0.00); "
+            "split.proj +0.50 +0.50 +0.50 +0.50 +0.50 (predicted +0.00); "
+            "mid.*.attn.out_proj +0.00 +0.00 +0.00 +0.00 +0.00 (predicted +0.00); "
+            "mid.*.ff.down_proj absent") in text
+    assert "last +0.10" in text.split("focus:")[1].split("\n")[0]
+    zero = long_lines({"merge.proj": lambda r, s: 0.0, "split.proj": lambda r, s: 1.0 if r < 32 else 0.0})
+    assert "merge.proj structural_zero; split.proj zero_in_some_runs; mid.*.attn.out_proj absent" in zero
+
+
+def test_a_condition_at_four_ratios_or_fewer_has_no_per_doubling_line():
+    flat = {n: lambda r, s: 1.0 for n in ("merge.proj", "split.proj", "mid.0.attn.out_proj")}
+    assert "slope per doubling" not in long_lines(flat, ratios=c.RATIOS)
+    assert "slope per doubling" not in long_lines(flat, ratios=(1, 2, 4))
+
+
+def stub_analysis(monkeypatch):
+    """`analysis_text` without the engine: the predictions are fixed to flat exponents."""
+    monkeypatch.setattr(c, "build_hdit", lambda **axes: None)
+    monkeypatch.setattr(c, "module_tensors", lambda traced, model: {})
+    monkeypatch.setattr(validate, "expected_quantities", lambda graph: set())
+    monkeypatch.setattr(c, "predict", lambda *args: prediction_of({"m": 0.0}))
+    return (None, types.SimpleNamespace(graph=None), None)
+
+
+@pytest.mark.parametrize("ratios", [c.RATIOS, (1, 2, 4, 8, 16, 32), (1, 4, 16)])
+def test_analysis_reads_the_ratio_set_from_the_records(monkeypatch, ratios):
+    engine = stub_analysis(monkeypatch)
+    delta = {"m": lambda r, s: 1.0}
+    records = (records_of("engine", ("depth_mid",), delta, ratios=ratios) +
+               records_of("standard", ("depth_mid",), delta, ratios=ratios))
+    text = c.analysis_text(records, engine)
+    assert f"over ratios {ratios}, judged against" in text and f'"ratios": {list(ratios)}' in text
+    assert "criterion: PASS, 1 modules judged" in text
+    assert ("slope per doubling" in text) == (len(ratios) > 4)
+    with pytest.raises(ValueError, match="incomplete"):
+        c.analysis_text([r for r in records if (r["arm"], r["ratio"], r["seed"]) != ("engine", ratios[-1], 1)], engine)
+
+
+def test_analysis_refuses_records_of_two_ratio_sets(monkeypatch):
+    engine = stub_analysis(monkeypatch)
+    delta = {"m": lambda r, s: 1.0}
+    narrow = records_of("engine", ("depth_mid",), delta)
+    wide = records_of("standard", ("depth_mid",), delta, ratios=(1, 2, 4, 8, 16))
+    with pytest.raises(ValueError, match="mixed provenance: 2 settings"):
+        c.check_uniform(narrow + wide)
+    with pytest.raises(ValueError, match="mixed provenance: 2 settings"):
+        c.analysis_text(narrow + wide, engine)
+
+
 def test_group_refuses_incomplete_runs():
     records = records_of("engine", ("depth_mid",), {"m": lambda r, s: 1.0})
-    assert set(c.group(records)) == {("engine", ("depth_mid",))}
+    assert set(c.group(records, c.RATIOS)) == {("engine", ("depth_mid",))}
     with pytest.raises(ValueError, match="incomplete"):
-        c.group(records[1:])
+        c.group(records[1:], c.RATIOS)
     with pytest.raises(ValueError, match="incomplete"):
-        c.group(records + records[:1])
+        c.group(records + records[:1], c.RATIOS)
+    with pytest.raises(ValueError, match="incomplete"):
+        c.group(records, c.RATIOS + (16,))
+    with pytest.raises(ValueError, match="incomplete"):
+        c.group(records, c.RATIOS[:-1])
 
 
 def test_probe_records_every_called_module_and_refuses_a_module_called_twice():
@@ -237,9 +316,11 @@ def test_settings_are_json_normalised_and_cover_every_constant_of_a_run():
     settings = c.settings_of()
     assert json.loads(json.dumps(settings)) == settings
     assert settings == {"steps": c.STEPS, "lr": c.LR, "batch": c.BATCH, "betas": list(c.BETAS), "eps": c.EPS,
-                        "probe_batch": c.PROBE_BATCH, "probe_seed": c.PROBE_SEED, "bases": hd.BASES}
+                        "probe_batch": c.PROBE_BATCH, "probe_seed": c.PROBE_SEED, "bases": hd.BASES,
+                        "ratios": list(c.RATIOS)}
     assert c.settings_of(steps=3)["steps"] == 3 and c.settings_of(batch=2)["batch"] == 2
     assert c.settings_of(probe_batch=2)["probe_batch"] == 2 and c.settings_of(lr=1.0)["lr"] == 1.0
+    assert c.settings_of(ratios=(1, 2, 4))["ratios"] == [1, 2, 4]
 
 
 def test_code_state_records_commit_dirty_flag_and_the_tree():
@@ -253,6 +334,8 @@ def test_records_of_other_settings_or_another_tree_are_refused(monkeypatch):
     c.check_same(record, c.settings_of(), "here")
     with pytest.raises(ValueError, match="here: settings"):
         c.check_same(record, c.settings_of(steps=2), "here")
+    with pytest.raises(ValueError, match="here: settings"):
+        c.check_same(record, c.settings_of(ratios=(1, 2, 4, 8, 16)), "here")
     other = {**record, "code": {**record["code"], "tree": "0" * 64}}
     with pytest.raises(ValueError, match="here: tensor_engine tree 000000000000 differs"):
         c.check_same(other, c.settings_of(), "here")
@@ -272,9 +355,39 @@ def test_analysis_refuses_mixed_settings_mixed_trees_and_a_tree_other_than_the_c
         c.analysis_text(records_of("engine", ("depth_mid",), {"m": lambda r, s: 1.0}, tree="1" * 64), None)
 
 
+def test_sweep_runs_the_given_conditions_and_ratios_and_records_the_ratio_set(monkeypatch, tmp_path):
+    monkeypatch.setattr(c, "run_one", lambda images, engine, arm, condition, ratio, seed, **options: records_of(
+        arm, condition, {"m": lambda r, s: 1.0}, seeds=seed + 1, ratios=(ratio,), settings=c.settings_of(**options))[-1])
+    sweep = dict(conditions=[("width_outer",), ("width_outer", "width_mid")], seeds=1, log=lambda line: None)
+    ratios = (1, 2, 4, 8, 16)
+    assert c.run_sweep(None, tmp_path, None, ratios=ratios, **sweep) == 2 * 2 * len(ratios)
+    records = c.load_records(tmp_path)
+    assert {(tuple(r["condition"]), r["ratio"]) for r in records} == \
+        {(cond, r) for cond in sweep["conditions"] for r in ratios}
+    assert all(r["settings"] == c.settings_of(ratios=ratios) for r in records)
+    assert c.run_sweep(None, tmp_path, None, ratios=ratios, **sweep) == 0
+    with pytest.raises(ValueError, match="settings"):
+        c.run_sweep(None, tmp_path, None, ratios=ratios[:-1], **sweep)
+
+
+def test_command_line_conditions_and_ratios():
+    parser = c.build_parser()
+    default = parser.parse_args(["run"])
+    assert default.conditions == c.CONDITIONS and default.ratios == c.RATIOS
+    args = parser.parse_args(["run", "--conditions", "width_outer", "--ratios", "1,2,4,8,16,32"])
+    assert args.conditions == [("width_outer",)] and args.ratios == (1, 2, 4, 8, 16, 32)
+    args = parser.parse_args(["run", "--conditions", "width_outer+width_mid,depth_mid", "--ratios", "2,3"])
+    assert args.conditions == [("width_outer", "width_mid"), ("depth_mid",)] and args.ratios == (2, 3)
+    for bad in (["--conditions", "width_mid+width_outer"], ["--conditions", "width"],
+                ["--conditions", "width_outer,width_outer"], ["--ratios", "1"], ["--ratios", "1,2,x"],
+                ["--ratios", "2,1"], ["--ratios", "1,1,2"], ["--ratios", "0,1"]):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["run", *bad])
+
+
 def test_old_schema_records_do_not_load(tmp_path):
-    (tmp_path / "old.json").write_text(json.dumps({"schema": 1, "arm": "engine"}))
-    with pytest.raises(ValueError, match="not a schema-2 record"):
+    (tmp_path / "old.json").write_text(json.dumps({"schema": 2, "arm": "engine"}))
+    with pytest.raises(ValueError, match="not a schema-3 record"):
         c.load_records(tmp_path)
 
 
@@ -500,7 +613,9 @@ def test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance(tin
     assert record["axes"] == {"width_outer": 64, "width_mid": 64, "depth_outer": 1, "depth_mid": 1}
     assert len(record["losses"]) == 1 and record["delta"].keys() == record["init_rms"].keys()
     assert all(math.isfinite(v) for v in record["delta"].values()) and any(v > 0 for v in record["delta"].values())
-    assert all(r["settings"] == c.settings_of(steps=1, batch=2, probe_batch=2) for r in records)
+    assert all(r["settings"] == c.settings_of(steps=1, batch=2, probe_batch=2,
+                                              ratios=(1, 2) if r["condition"] == ["width_outer"] else c.RATIOS)
+               for r in records)
     assert all(r["code"] == c.code_state() for r in records)
     assert c.record_path(out, "engine", ("width_outer",), 2, 0).exists()
     (out / "bad.json").write_text("{}")
@@ -517,6 +632,8 @@ def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, im
     assert {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")} == before
     with pytest.raises(ValueError, match="settings"):
         c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **{**options, "steps": 2})
+    with pytest.raises(ValueError, match="settings"):
+        c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2, 4), **options)
     monkeypatch.setattr(c, "tree_hash", lambda: "f" * 64)
     with pytest.raises(ValueError, match="tensor_engine tree"):
         c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options)
