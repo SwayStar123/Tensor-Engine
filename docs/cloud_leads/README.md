@@ -122,6 +122,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   full (slow tests included), at the final head; paste the real summary lines into the PR. The full suite
   (`python -m pytest -n auto --dist loadfile`) runs once per integration train, at its final head; a task whose file
   says to run it does too.
+  Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
+  `tests/test_community_model_corpus.py` by design.
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.
