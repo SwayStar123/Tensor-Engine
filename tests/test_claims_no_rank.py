@@ -15,6 +15,8 @@ No engine rule computes from these claims (no exponent reading). Programs use th
     column u of P as c(m) times column u of P' (executed exactly, same matrices);
   * the spike of `netsor_moment_master_rank_opp` ("not covered"): a normalised vanishing Gram-Schmidt residual whose
     fourth moment grows like n^(1/2) while the G-vars' moments stay at their limits;
+  * `netsor_moment_master_zdot`: in the same spike program the Z-dot term of the spiky direction has a bounded (indeed
+    falling) fourth moment while the direction's grows (ZdotMom is weaker than the direction bounds);
   * `netsor_mlp_sgd_step_all_degrees`: the SGD-step program of tests/test_claims_programs.py with l'(f*) = 0 (squared
     loss, target 0), where use 5 has a zero limit pivot and a nonzero empirical one: degree-3 averages still converge.
 """
