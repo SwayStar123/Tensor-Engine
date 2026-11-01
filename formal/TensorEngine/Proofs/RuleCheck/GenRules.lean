@@ -156,7 +156,8 @@ theorem updateGainsPart_split {fi fo : Exp} {how : String} {positions : Exp} {ra
     · simp [updateGainsPart, hs]
 
 /-- Whenever a propagation gain is defined, its parts are tied to it: with no share it is the CLT part; with a share the
-    built and CLT parts are single terms and the whole is their max (claims.PROPAGATION_SPLIT's two terms). -/
+    built and CLT parts are single terms and the whole is their max (claims.PROPAGATION_SPLIT's two terms). Its
+    consumer (`delta_linear_split_shared_run`) uses only that the parts are defined. -/
 theorem propagationGainPart_split {fi fo : Exp} {share : Option Exp} {pg : Exp}
     (h : propagationGain fi fo share = pure pg) :
     (share = none ∧ propagationGainPart fi fo share "clt" = pure [pg]) ∨
