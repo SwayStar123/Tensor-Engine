@@ -1,14 +1,13 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
 import math
-import subprocess
 from dataclasses import replace
 from fractions import Fraction
-import sys
 
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
 from tensor_engine.assumptions import BroadcastMean, GradientScale
+from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _evaluate
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
@@ -544,47 +543,31 @@ def test_orders_follow_structural_onset_past_sixteen_steps():
     assert len(o.update) > 18
 
 
-def test_orders_reject_an_increasing_order_recurrence():
-    code = r'''
-from dataclasses import replace
-import importlib
+def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
+    d = derive_for(mlp(depth=2, biases=False), SGD)
+    real_state = onset_module.state
+    training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
+    at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
+    calls = 0
 
-from tensor_engine import Mono, SGD, derive_for
-from tensor_engine.assumptions import GradientScale
-from tensor_engine.model_zoo.models import mlp
-
-module = importlib.import_module("tensor_engine.onset")
-d = derive_for(mlp(depth=2, biases=False), SGD)
-real_state = module.state
-training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
-at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
-calls = 0
-
-def increasing_state(derivation, scales, assumptions):
-    global calls
-    calls += 1
-    change, tensor_grad, grads = real_state(derivation, scales, assumptions)
-    if calls <= 2:
+    def increasing_state(derivation, scales, assumptions):
+        nonlocal calls
+        calls += 1
+        assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
+        change, tensor_grad, grads = real_state(derivation, scales, assumptions)
+        if calls <= 2:
+            return change, tensor_grad, grads
+        for p in training:
+            grown = scales[p].grown
+            steady = d.scales[p].mu
+            target = steady - Mono.of(width=1) if grown is None else (grown + steady) / 2
+            grads[p] = target - d.scales[p].mu + training[p].max(at_init[p])
         return change, tensor_grad, grads
-    for p in training:
-        grown = scales[p].grown
-        steady = d.scales[p].mu
-        target = steady - Mono.of(width=1) if grown is None else (grown + steady) / 2
-        grads[p] = target - d.scales[p].mu + training[p].max(at_init[p])
-    return change, tensor_grad, grads
 
-module.state = increasing_state
-try:
-    module.orders(d, SGD, damping=False)
-except RuntimeError as error:
-    print(error)
-else:
-    raise AssertionError("strictly increasing recurrence was accepted")
-'''
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=5)
-    assert result.returncode == 0, result.stderr
-    assert "max-plus recurrence did not reach a fixed point within" in result.stdout
-    assert "changing quantities: update W_" in result.stdout
+    monkeypatch.setattr(onset_module, "state", increasing_state)
+    with pytest.raises(RuntimeError, match="max-plus recurrence did not reach a fixed point within") as error:
+        onset_module.orders(d, SGD, damping=False)
+    assert "changing quantities: update W_" in str(error.value)
 
 
 def test_orders_skip_parameters_the_loss_ignores():
@@ -604,7 +587,6 @@ def test_a_sphere_step_breaks_the_saddle():
 def test_zero_init_attention_output_delays_qkv():
     f = first_steps(attention_graph(zero_out=True))
     assert {n: f["update"][n] for n in ("W_q", "W_k", "W_v", "W_o")} == {"W_q": 2, "W_k": 2, "W_v": 2, "W_o": 1}
-
 
 
 def test_gaussian_product_resets_own_parities():
