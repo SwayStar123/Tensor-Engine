@@ -230,9 +230,10 @@ ADAFACTOR = Chain(Clipped(Elementwise(power=2, moment="factored"), 1.0), "adafac
 
 
 def _rank_one_is_sign(iterations: int) -> bool:
-    """Balanced on a rank-one gradient is a sign outer product (claims.BALANCED_RANK_ONE_SIGN, proved for at least
-    three normalisations; one keeps the fan-in factor's magnitudes)."""
-    return iterations >= 3 and "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts
+    """Balanced on a rank-one gradient is a sign outer product (claims.BALANCED_RANK_ONE_SIGN, proved from its
+    ``sign_iterations`` normalisations on; one keeps the fan-in factor's magnitudes)."""
+    return (iterations >= BALANCED_RANK_ONE_SIGN.value("sign_iterations")
+            and "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts)
 
 
 @dataclass(frozen=True)
@@ -304,9 +305,8 @@ class Balanced(Transform):
 
     @property
     def cap(self):
-        """R (claims.BALANCED_DIAGONAL: the step's rank is at most its gradient's): ONE for "one", `USES_RANK`
-        (resolved per use by the linear rule) or the Mono; None (no cap) for "full", or without the fact
-        `step_rank_at_most_gradient_rank` (rank "one" stays capped by `rank_one_step_is_sign_outer_product`)."""
+        """R, the step's rank bound (claims.BALANCED_DIAGONAL; rank "one" also by the sign outer product); None: no
+        cap ("full", or without the claims' facts)."""
         if self._sign_outer_product:
             return ONE
         if self.rank == "full" or "step_rank_at_most_gradient_rank" not in BALANCED_DIAGONAL.facts:

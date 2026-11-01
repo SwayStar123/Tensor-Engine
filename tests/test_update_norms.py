@@ -26,7 +26,7 @@ from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_M
                                         POST_MOMENT_SHARED_DAMPING, SIGN_FULL_RANK, SIGN_RANK_ONE_STEP,
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
                                         clip_factor, score_clip_factors)
-from tests.patching import patch_claim, without_facts
+from tests.patching import patch_claim, with_constants, without_facts
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -283,6 +283,26 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
                 without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
     assert Balanced(rank=n).cap is None and one.cap is None and Balanced().cap is None
     assert lrs(graph, BALANCED) != capped
+
+
+def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
+    """The sign outer product holds from claim `balanced_rank_one_sign`'s ``sign_iterations`` normalisations on."""
+    one = Balanced(rank="one", iterations=3)
+    assert BALANCED_RANK_ONE_SIGN.value("sign_iterations") == 3 and one.structure == Structure.ALIGNED
+    patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
+                with_constants(BALANCED_RANK_ONE_SIGN, sign_iterations=5))
+    assert (one.structure, one.assumes) == (Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
+
+
+def test_balanced_rank_one_coefficients_do_not_depend_on_reaching_the_sign_outer_product():
+    """One normalisation leaves sign(a) (b / RMS b)^T, rank one, read flat with cap 1, whose gain fan_in is the aligned
+    one (`rules.update_gains`, claims.FLAT_UPDATE_ACTION): the coefficients equal the sign outer product's."""
+    graph = mlp()
+    rules = {k: parameterize(derive_for(graph, opt), opt)
+             for k, opt in ((k, Chain(Balanced(rank="one", iterations=k))) for k in (1, 3))}
+    assert Balanced(rank="one", iterations=1).structure == Structure.FLAT
+    assert {name: (r.lr, r.init_std, r.multiplier) for name, r in rules[1].items()} == {
+        name: (r.lr, r.init_std, r.multiplier) for name, r in rules[3].items()}
 
 
 def test_balanced_settings_validation_and_sides():

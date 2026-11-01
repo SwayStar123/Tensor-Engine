@@ -189,6 +189,8 @@ NEWTON_SCHULZ_SPECTRAL = Claim(
 """,
 )
 
+_BAND_STEPS = 5                     # Newton-Schulz steps from which the band holds
+
 NEWTON_SCHULZ_BAND = Claim(
     name="newton_schulz_band",
     used_by=("torch_optim.orthogonalise: Muon's update has singular values in a band, not exactly 1 "
@@ -204,9 +206,10 @@ NEWTON_SCHULZ_BAND = Claim(
                "stated rational constants are slightly looser.) Applied to the executed op by `orthogonal_pairing` "
                "(iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram eigenvalues)."),
     terms=(),
-    constants=(("delta", F(1, 500)), ("lo", F(17, 25)), ("hi", F(121, 100)), ("growth", F(321, 100))),
+    constants=(("delta", F(1, 500)), ("lo", F(17, 25)), ("hi", F(121, 100)), ("growth", F(321, 100)),
+               ("steps", F(_BAND_STEPS))),
     lean_identity="""
-(∀ (k : ℕ) (t : ℝ), 5 ≤ k → {k_delta} ≤ t → t ≤ 1 →
+(∀ (k : ℕ) (t : ℝ), """ + str(_BAND_STEPS) + """ ≤ k → {k_delta} ≤ t → t ≤ 1 →
   {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}) ∧
 (∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ {k_hi} →

@@ -1297,6 +1297,18 @@ def test_transforms_without_a_first_step_say_why():
     assert Balanced().first_step(law, BETAS) == drawn_step(law, Balanced(), BETAS)
 
 
+def test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw():
+    """`DRAWN_STEP` is stated by the steps read on the gradient's draw (Balanced's Sinkhorn over several uses), not by
+    those with a closed form over the law (Adam's sign step, Muon's spectrum)."""
+    from tensor_engine.calculus import Chain
+    from tensor_engine.step_constants import DRAWN_STEP
+    from tensor_engine.update_norms import Balanced
+    base = {"in": 8, "hidden": 8, "out": 4}
+    assert DRAWN_STEP in predict(mlp(), Chain(Balanced()), base, {"width": 1.0}, 2, 1).stated
+    for optimizer in (ADAM, MUON):
+        assert DRAWN_STEP not in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
+
+
 def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
     """`drawn_step` / `drawn_action` run the executed step on `gradient_matrix`'s draw: on Muon (`gradient_spectrum`'s
     draw) they give `muon_spectrum_response` exactly, on the sign step and SGD the closed-form expectations up to the
@@ -2035,8 +2047,9 @@ def test_the_rank_cap_range_counts_the_executed_normalisation_and_steps(monkeypa
 
 
 def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
-    """`muon_rank_cap_range` takes delta, lo and hi from claim `muon_rank_cap`: patched constants give the bracket's
-    closed form with the patched values (a delta between two normalised singular values drops the smaller ones)."""
+    """`muon_rank_cap_range` takes delta, lo, hi and the lower bound's steps from claim `muon_rank_cap`: patched
+    constants give the bracket's closed form with the patched values (a delta between two normalised singular values
+    drops the smaller ones; more steps than executed keep only the upper bound)."""
     from fractions import Fraction
 
     from tensor_engine import step_constants as sc
@@ -2054,6 +2067,8 @@ def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
     patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(MUON_RANK_CAP, delta=delta, lo=Fraction(1, 2),
                                                                      hi=Fraction(2)))
     assert sc.muon_rank_cap_range(law) == pytest.approx((math.sqrt(keep) / 2, 2 * math.sqrt(rank)), rel=1e-12)
+    patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(sc.MUON_RANK_CAP, steps=6))
+    assert sc.muon_rank_cap_range(law) == pytest.approx((0.0, 2 * math.sqrt(rank)), rel=1e-12)
 
 
 @pytest.mark.slow

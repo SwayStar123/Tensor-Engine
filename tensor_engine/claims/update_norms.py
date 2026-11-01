@@ -33,6 +33,8 @@ _NORMALISATIONS = """
     fun U => Matrix.of fun i j => U i j / Real.sqrt (∑ i', U i' j ^ 2)"""
 
 _SIGN = "((SignType.sign ({x}) : SignType) : ℝ)"
+_SIGN_ITERATIONS = 3        # normalisations from which a rank-one gradient's balanced step is a sign outer product
+_PAIRS = f"k + {(_SIGN_ITERATIONS - 1) // 2}"     # row-column pairs after the first row normalisation
 
 UNIT_RMS_RESCALE = Claim(
     name="unit_rms_rescale",
@@ -152,7 +154,8 @@ BALANCED_RANK_ONE_SIGN = Claim(
     used_by=("update_norms.Balanced.structure / cap / assumes / first_step (a rank-one gradient: the balanced step is "
              "a sign outer product, an aligned rank-one update acting coherently on the example's input)"),
     statement=("On a rank-one gradient G = a b^T (a in R^m, b in R^n, any signs or zeros): the row normalisation is "
-               "exactly sign(a) (b / |b|)^T; after K = 2k + 3 >= 3 alternating normalisations (row first and last) the "
+               f"exactly sign(a) (b / |b|)^T; after K = 2k + {_SIGN_ITERATIONS} >= {_SIGN_ITERATIONS} alternating "
+               "normalisations (row first and last) the "
                "result is exactly sign(a) sign(b)^T / sqrt(n_b), n_b = #{j : b_j != 0} = sum_j sign(b_j)^2, and every "
                "further row-column pair leaves it unchanged (a fixed point). The zero-row mask keeps it rank one "
                "(D_keep a b^T = (keep a) b^T). So the balanced step sqrt(n) U^(K) = sqrt(n / n_b) sign(a) sign(b)^T is "
@@ -163,21 +166,22 @@ BALANCED_RANK_ONE_SIGN = Claim(
                "gain). Only K = 1 (one row normalisation) differs: sign(a) (b / RMS(b))^T, the input's magnitudes "
                "kept. About the mathematical normalisations (Mathlib `Matrix.vecMulVec`)."),
     terms=(),
+    constants=(("sign_iterations", F(_SIGN_ITERATIONS)),),
     facts={"rank_one_step_is_sign_outer_product": "∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ)," + _NORMALISATIONS
            + f"""
   ∀ (keep : Fin m → ℝ) (k : ℕ),
-    (fun U => rowN (colN U))^[k + 1] (rowN (Matrix.diagonal keep * Matrix.vecMulVec a b))
+    (fun U => rowN (colN U))^[{_PAIRS}] (rowN (Matrix.diagonal keep * Matrix.vecMulVec a b))
       = Matrix.vecMulVec (fun i => {_SIGN.format(x='keep i * a i')})
           (fun j => {_SIGN.format(x='b j')} / Real.sqrt (∑ j', {_SIGN.format(x="b j'")} ^ 2))"""},
     lean_identity="∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ)," + _NORMALISATIONS + f"""
   rowN (Matrix.vecMulVec a b)
       = Matrix.vecMulVec (fun i => {_SIGN.format(x='a i')}) (fun j => b j / Real.sqrt (∑ j', b j' ^ 2)) ∧
-  (∀ k : ℕ, (fun U => rowN (colN U))^[k + 1] (rowN (Matrix.vecMulVec a b))
+  (∀ k : ℕ, (fun U => rowN (colN U))^[{_PAIRS}] (rowN (Matrix.vecMulVec a b))
       = Matrix.vecMulVec (fun i => {_SIGN.format(x='a i')})
           (fun j => {_SIGN.format(x='b j')} / Real.sqrt (∑ j', {_SIGN.format(x="b j'")} ^ 2))) ∧
   (∀ keep : Fin m → ℝ, Matrix.diagonal keep * Matrix.vecMulVec a b = Matrix.vecMulVec (fun i => keep i * a i) b) ∧
   (∑ j, {_SIGN.format(x='b j')} ^ 2 = ∑ j, if b j ≠ 0 then (1 : ℝ) else 0) ∧
-  (∀ k : ℕ, ∀ i, Matrix.mulVec (Real.sqrt n • (fun U => rowN (colN U))^[k + 1] (rowN (Matrix.vecMulVec a b))) b i
+  (∀ k : ℕ, ∀ i, Matrix.mulVec (Real.sqrt n • (fun U => rowN (colN U))^[{_PAIRS}] (rowN (Matrix.vecMulVec a b))) b i
       = {_SIGN.format(x='a i')} * (Real.sqrt n / Real.sqrt (∑ j', {_SIGN.format(x="b j'")} ^ 2)) * ∑ j, |b j|)
 """,
 )

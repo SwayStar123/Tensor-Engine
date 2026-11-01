@@ -49,6 +49,8 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
@@ -778,20 +780,17 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
 
 def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
                         eps: float = NEWTON_SCHULZ_EPS) -> tuple[float, float]:
-    """The proved bracket of the size of a Muon step (claim `muon_rank_cap`, which holds for any gradient):
-    lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G), d_j = (s_j / (||G||_F + eps))^2 the eigenvalues of the
-    oriented Gram matrix of the executed normalisation (``steps`` and ``eps`` default to those of
-    `newton_schulz.orthogonalise`), the constants the claim's. The lower bound needs steps >= 5 (else the trivial 0).
-    Evaluated on the draw of `gradient_spectrum`: its s_j, rank (at most min(uses, rows, cols)) and ||G||_F (the law's
-    predicted norm, to which eps is added in the law's units) model the gradient, so the bracket is the claim's on that
-    modelled spectrum, as the point estimate of `muon_spectrum_response` is."""
+    """The bracket lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G) of claim `muon_rank_cap` (any gradient;
+    the lower bound needs its ``steps``, else 0), d_j = (s_j / (||G||_F + eps))^2, ``steps`` and ``eps`` by default
+    `newton_schulz.orthogonalise`'s. On `gradient_spectrum`'s draw, whose ||G||_F is the law's prediction of the executed
+    gradient's norm, in the executed units eps is added in (`GradientLaw`: the mean loss's gradient)."""
     hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     s, frob = gradient_spectrum(law)
     if frob <= 0:
         return 0.0, 0.0
     d = (s / (frob + eps)) ** 2
     rank = int(np.sum(s > 1e-12 * s.max()))
-    band = float(np.sum(d >= delta ** 2)) if steps >= 5 else 0.0
+    band = float(np.sum(d >= delta ** 2)) if steps >= MUON_RANK_CAP.value("steps") else 0.0
     return lo * math.sqrt(band), hi * math.sqrt(rank)
 
 
@@ -812,11 +811,33 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
 DRAWN_ENTRIES = 1 << 24
 
 
+DRAWN_STEP = Stated(
+    "drawn first step",
+    "a first step without a closed form over its gradient's law (a row, column or factored normalisation, "
+    "Newton-Schulz of Sign(G), a post-step second moment, a Sinkhorn balance not reduced to a sign step) is the "
+    "executed step on one fixed-seed draw of the law's Gaussian ensemble (`drawn_step`): within O(1 / sqrt(rows cols)) "
+    "of the ensemble's expectation by random matrix theory (not proved); its Gaussian entries miss non-Gaussian signals")
+
+_DRAWING: ContextVar[StepContext | None] = ContextVar("drawing", default=None)
+
+
+@contextmanager
+def _drawing_for(sc: StepContext):
+    """The first steps computed inside state `DRAWN_STEP` in ``sc`` when they read the gradient's draw."""
+    token = _DRAWING.set(sc)
+    try:
+        yield
+    finally:
+        _DRAWING.reset(token)
+
+
 def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
     """One fixed-seed draw of the summed gradient as its (rows, cols) matrix: the noise of `gradient_spectrum`'s draw
     rescaled to E ||noise||_F^2, zero columns for a lookup's inactive ones, plus the population mean and its spread
     (`GradientLaw.mean`); and the uses' inputs (cols x K) where the draw has them (None: a lookup, or many i.i.d. uses).
     Refused above `DRAWN_ENTRIES` entries."""
+    if (sc := _DRAWING.get()) is not None:
+        sc.state(DRAWN_STEP)
     cols = int(round(law.cols))
     if law.rows * cols > DRAWN_ENTRIES:
         raise NotImplementedError(f"a drawn first step of a {law.rows} x {cols} gradient: {law.rows * cols} entries "
@@ -1225,9 +1246,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             betas = group["betas"]
-            out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law, betas), group["lr"] / base_lr,
+            with _drawing_for(sc):
+                response, ratio = transform.first_step(law, betas), transform.action_ratio(law, betas)
+            out[key] = ParamStep(op.param.name, layer, law, response, group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
-                                 transform.action_ratio(law, betas), g.mixed, g.share, law.coherence, transform.spectral,
+                                 ratio, g.mixed, g.share, law.coherence, transform.spectral,
                                  logit_moment(g, classes) if g.mixed else 1.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}

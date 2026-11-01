@@ -331,7 +331,7 @@ MUON_BATCH_WITNESS = Claim(
 
 _RC = "Rules.Actions.RankCap."
 
-_DELTA, _LO, _HI = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi"))
+_DELTA, _LO, _HI, _STEPS = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "steps"))
 
 MUON_RANK_CAP = Claim(
     name="muon_rank_cap",
@@ -349,8 +349,9 @@ MUON_RANK_CAP = Claim(
                "rank-many d_j are nonzero). In the TP regime (R = batch x positions x momentum horizon, fixed) this is the "
                "rank-one-like scale O(1/n) of `muon_batch_limit` (the momentum has (w + 1) B columns): entries sqrt(R)/n for "
                "a square matrix, against the full-rank 1/sqrt(n); for R ≥ min(m, n) the bound is the vacuous-in-R "
-               "hi² min(m, n). (2) BAND LOWER BOUND. With steps ≥ 5, every eigenvalue d_j ≥ delta² of the oriented "
-               "Gram matrix (wide or square g: XᵀX; tall g: X Xᵀ, the executed op orthogonalises the transpose) contributes "
+               f"hi² min(m, n). (2) BAND LOWER BOUND. With steps ≥ {_STEPS}, every eigenvalue d_j ≥ delta² of the "
+               "oriented Gram matrix (wide or square g: XᵀX; tall g: X Xᵀ, the executed op orthogonalises the transpose) "
+               "contributes "
                "at least lo² to ‖orthogonalise g‖_F² (`newton_schulz_band` on sqrt(d_j)): ‖orthogonalise g‖_F² ≥ lo² "
                "#{j : d_j ≥ delta²}. For a g of flat spectrum over r directions the normalised singular values are "
                f"1/sqrt(r) ≥ delta iff r ≤ {int(_DELTA ** -2)}, so ‖O‖_F² ∈ [lo² r, hi² r] = [{float(_LO ** 2):.2f} r, "
@@ -365,7 +366,7 @@ MUON_RANK_CAP = Claim(
                "the momentum horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about "
                "training dynamics."),
     terms=(),
-    constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI)),
+    constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("steps", _STEPS)),
     lean_identity=lean_ns("""
 ∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
   (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ {k_hi} ^ 2 * R) ∧
@@ -374,11 +375,11 @@ MUON_RANK_CAP = Claim(
   (n < m → ∃ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 ∧
     """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g)
       = V * Matrix.diagonal d * Matrix.transpose V) ∧
-  (m ≤ n → 5 ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
+  (m ≤ n → """ + str(_STEPS.numerator) + """ ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
     Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V →
     {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
       ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2) ∧
-  (n < m → 5 ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
+  (n < m → """ + str(_STEPS.numerator) + """ ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
     """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g) = V * Matrix.diagonal d * Matrix.transpose V →
     {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
       ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)
