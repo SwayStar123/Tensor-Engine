@@ -16,11 +16,11 @@ noncomputable section
 /-- The tanh derivative, written without a reciprocal hyperbolic function. -/
 def D (x : ℝ) : ℝ := 1 - Real.tanh x ^ 2
 
-private lemma D_interval (x : ℝ) : 0 ≤ D x ∧ D x ≤ 1 := by
+lemma D_interval (x : ℝ) : 0 ≤ D x ∧ D x ≤ 1 := by
   have h := (Real.tanh_sq_lt_one x).le
   constructor <;> dsimp [D] <;> nlinarith [sq_nonneg (Real.tanh x)]
 
-private lemma tanh_deriv (x : ℝ) : HasDerivAt Real.tanh (D x) x := by
+lemma tanh_deriv (x : ℝ) : HasDerivAt Real.tanh (D x) x := by
   have h := (Real.hasDerivAt_sinh x).div (Real.hasDerivAt_cosh x)
     (ne_of_gt (Real.cosh_pos x))
   convert h using 1
@@ -31,7 +31,7 @@ private lemma tanh_deriv (x : ℝ) : HasDerivAt Real.tanh (D x) x := by
   field_simp [ne_of_gt (Real.cosh_pos x)]
 
 
-private lemma tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
+lemma tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
   have h := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
     (s := Set.univ) (f := Real.tanh) (f' := D) (C := 1)
     (fun t _ => (tanh_deriv t).hasDerivWithinAt)
@@ -41,7 +41,7 @@ private lemma tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| 
     convex_univ (Set.mem_univ y) (Set.mem_univ x)
   simpa only [Real.norm_eq_abs, one_mul] using h
 
-private lemma D_sub_le (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
+lemma D_sub_le (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
   have he : D x - D y = -(Real.tanh x - Real.tanh y) * (Real.tanh x + Real.tanh y) := by
     dsimp [D]
     ring
@@ -98,15 +98,15 @@ lemma norm₂_sq (w : Fin n → ℝ) : norm₂ w ^ 2 = (∑ i, w i ^ 2) / n := b
     inv_pow, Real.sq_sqrt (Nat.cast_nonneg n), EuclideanSpace.real_norm_sq_eq]
   simp [div_eq_mul_inv, mul_comm]
 
-private lemma norm₂_nonneg (w : Fin n → ℝ) : 0 ≤ norm₂ w := norm_nonneg _
+lemma norm₂_nonneg (w : Fin n → ℝ) : 0 ≤ norm₂ w := norm_nonneg _
 
-private lemma norm₂_add (v w : Fin n → ℝ) : norm₂ (v + w) ≤ norm₂ v + norm₂ w := by
+lemma norm₂_add (v w : Fin n → ℝ) : norm₂ (v + w) ≤ norm₂ v + norm₂ w := by
   have he : normalized (v + w) = normalized v + normalized w := by
     ext i
     simp [normalized]
   simpa only [norm₂, he] using norm_add_le (normalized v) (normalized w)
 
-private lemma norm₂_le_of_sq (v w : Fin n → ℝ) (h : ∀ i, v i ^ 2 ≤ w i ^ 2) :
+lemma norm₂_le_of_sq (v w : Fin n → ℝ) (h : ∀ i, v i ^ 2 ≤ w i ^ 2) :
     norm₂ v ≤ norm₂ w := by
   have hh : norm₂ v ^ 2 ≤ norm₂ w ^ 2 := by
     rw [norm₂_sq, norm₂_sq]
@@ -146,7 +146,7 @@ private lemma norm₂_le_norm₄ (hn : 0 < n) (v : Fin n → ℝ) : norm₂ v �
     simp [norm₄, norm₂_const hn]
   simpa [he] using norm₂_mul v (fun _ => 1)
 
-private lemma norm₂_mul_D (v w : Fin n → ℝ) :
+lemma norm₂_mul_D (v w : Fin n → ℝ) :
     norm₂ (fun i => v i * D (w i)) ≤ norm₂ v := by
   apply norm₂_le_of_sq
   intro i
@@ -154,13 +154,13 @@ private lemma norm₂_mul_D (v w : Fin n → ℝ) :
   have hs : D (w i) ^ 2 ≤ 1 := by nlinarith
   nlinarith [mul_nonneg (sq_nonneg (v i)) (sub_nonneg.mpr hs)]
 
-private lemma norm₂_tanh (hn : 0 < n) (w : Fin n → ℝ) :
+lemma norm₂_tanh (hn : 0 < n) (w : Fin n → ℝ) :
     norm₂ (fun i => Real.tanh (w i)) ≤ 1 := by
   have h := norm₂_le_of_sq (fun i => Real.tanh (w i)) (fun _ => 1)
     (fun i => by simpa using (Real.tanh_sq_lt_one (w i)).le)
   simpa [norm₂_const hn] using h
 
-private lemma norm₂_tanh_sub (w w' : Fin n → ℝ) :
+lemma norm₂_tanh_sub (w w' : Fin n → ℝ) :
     norm₂ (fun i => Real.tanh (w i) - Real.tanh (w' i)) ≤ norm₂ (w - w') := by
   apply norm₂_le_of_sq
   intro i
@@ -316,10 +316,10 @@ private lemma op_le_frob (M : Matrix (Fin n) (Fin n) ℝ) : ‖M‖ ≤ frob M :
   apply (sq_le_sq₀ (norm_nonneg _) (mul_nonneg (show 0 ≤ frob M from norm_nonneg _) (norm_nonneg v))).mp
   simpa only [mul_pow] using hs
 
-private lemma transpose_norm (M : Matrix (Fin n) (Fin n) ℝ) : ‖M.transpose‖ = ‖M‖ := by
+lemma transpose_norm (M : Matrix (Fin n) (Fin n) ℝ) : ‖M.transpose‖ = ‖M‖ := by
   simpa only [Matrix.conjTranspose_eq_transpose_of_trivial] using Matrix.l2_opNorm_conjTranspose M
 
-private lemma norm₂_mat (M : Matrix (Fin n) (Fin n) ℝ) (v : Fin n → ℝ) :
+lemma norm₂_mat (M : Matrix (Fin n) (Fin n) ℝ) (v : Fin n → ℝ) :
     norm₂ (fun i => ∑ j, M i j * v j) ≤ ‖M‖ * norm₂ v := by
   have he : normalized (fun i => ∑ j, M i j * v j) =
       Matrix.toEuclideanCLM (n := Fin n) (𝕜 := ℝ) M (normalized v) := by

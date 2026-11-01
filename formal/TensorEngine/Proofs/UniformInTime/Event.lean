@@ -211,7 +211,7 @@ lemma norm₄_fourth (v : Fin n → ℝ) : norm₄ v ^ 4 = (∑ i, v i ^ 4) / n 
     Real.sq_sqrt (show 0 ≤ norm₂ (fun i => v i ^ 2) from norm_nonneg _), norm₂_sq]
   simp only [← pow_mul]
 
-private lemma readout_law (n : ℕ) : (weightsLaw n).map Weights.v = stdPi n := by
+lemma readout_law (n : ℕ) : (weightsLaw n).map Weights.v = stdPi n := by
   rw [weightsLaw_eq_samples, Measure.map_map measurable_v
     ((measurable_ofSeed n).comp (measurable_samplesSeed n))]
   exact (measurePreserving_snd.comp measurePreserving_snd).map_eq
