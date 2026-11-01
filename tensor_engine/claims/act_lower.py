@@ -19,6 +19,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/ActLower.lean`; p
 Compose}.lean`; GELU: `Proofs/Gelu/{Cdf,Pointwise,Gaussian}.lean`)."""
 from __future__ import annotations
 
+import functools
 import math
 from fractions import Fraction
 
@@ -430,17 +431,19 @@ def gaussian_bracket(kind: str, a, b=None, digits: int = 6) -> tuple[Fraction, F
 SQRT_TWO_PI = (Fraction(2506628274631, 10 ** 12), Fraction(2506628274632, 10 ** 12))
 
 
+@functools.cache
 def _cdf_coef(k: int) -> Fraction:
-    c = Fraction(1)
-    for j in range(k):
-        c = -c / (2 * (j + 1))
-    return c
+    return Fraction(1) if k == 0 else -_cdf_coef(k - 1) / (2 * k)
+
+
+@functools.lru_cache(maxsize=4096)
+def _cdf_series(q: Fraction, n: int) -> Fraction:
+    return sum((_cdf_coef(k) * q ** (2 * k + 1) / (2 * k + 1) for k in range(n)), Fraction(0))
 
 
 def cdf_series(q, n: int) -> Fraction:
     """Lean's `cdfSeries q n`: sum_{k<n} c_k q^(2k+1) / (2k+1), c_k = (-1)^k / (2^k k!)."""
-    q = Fraction(q)
-    return sum((_cdf_coef(k) * q ** (2 * k + 1) / (2 * k + 1) for k in range(n)), Fraction(0))
+    return _cdf_series(Fraction(q), n)
 
 
 def cdf_lower(m: int, q) -> Fraction:
