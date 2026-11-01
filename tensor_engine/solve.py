@@ -52,7 +52,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from contextvars import ContextVar
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import itertools
@@ -1373,6 +1373,67 @@ def _infeasible(constraint_set: str, rows, exact_rows, variables: list[Var], pin
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                        pinned: dict[Var, Fraction], point: list | None = None,
                        constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
+    """`_lexicographic_solve`, once per equal LP within a `derive` call (`_solve_memo`: the case split of
+    `desiderata.enforce` meets the same pieces again, and `_certify_branches` re-solves its tree). The key is every
+    input the solve reads but ``constraint_set``, which only names an infeasibility: a failed solve is not remembered.
+    A hit gives the remembered values of ``point`` and fresh copies of the solution and its certificate."""
+    memo = _solve_memo.get()
+    if memo is None:
+        return _lexicographic_solve(rows, variables, order, axis, pinned, point, constraint_set)
+    certificates = _solve_certificates.get()
+    key = ("lexmax", tuple(expr for expr, _ in rows), tuple(str(why) for _, why in rows), tuple(variables),
+           tuple(order), axis if isinstance(axis, str) else (str(axis), tuple(axis.items())),
+           tuple((v, type(x), x) for v, x in pinned.items()), certificates is not None)
+    if key not in memo:
+        values: list = []
+        emitted = None if certificates is None else []
+        token = _solve_certificates.set(emitted)
+        try:
+            solution = _lexicographic_solve(rows, variables, order, axis, pinned, values, constraint_set)
+        finally:
+            _solve_certificates.reset(token)
+            if point is not None and values:
+                point[:] = values
+        memo[key] = (solution, values, emitted)
+        if certificates is not None:
+            certificates.extend(map(_fresh_certificate, emitted))
+        return dict(solution)
+    solution, values, emitted = memo[key]
+    if point is not None and values:
+        point[:] = values
+    if certificates is not None:
+        certificates.extend(map(_fresh_certificate, emitted))
+    return dict(solution)
+
+
+def _row_forms(exprs: list[Affine], variables: list[Var], weights: dict[str, Fraction]) -> list[tuple]:
+    """Each ``expr <= 0`` as an LP row over ``variables`` along ``weights``: (exact form, bound, float form). Within a
+    `derive` call (`_solve_memo`) the rows of every solve over the same variables and weights are shared: read only."""
+    index = {v: i for i, v in enumerate(variables)}
+
+    def form(expr: Affine) -> tuple:
+        return ({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights),
+                {index[v]: float(c) for v, c in expr.coeffs})
+
+    memo = _solve_memo.get()
+    if memo is None:
+        return [form(expr) for expr in exprs]
+    known = memo.setdefault(("rows", tuple(variables), tuple(weights.items())), {})
+    return [known[expr] if expr in known else known.setdefault(expr, form(expr)) for expr in exprs]
+
+
+def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
+    """A copy of a certificate as `_lexicographic_solve` makes it that shares no container with it."""
+    copy = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
+                                   if isinstance(value := getattr(certificate, f.name), (list, dict))})
+    copy.rows = [(dict(form), bound) for form, bound in certificate.rows]
+    copy.steps = [(target, dict(dual)) for target, dual in certificate.steps]
+    return copy
+
+
+def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
+                         pinned: dict[Var, Fraction], point: list | None = None,
+                         constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
     """The LPs of `_solve_axis`.
 
     One LP per ordered variable over the same constraints (about two nonzeros per row): one persistent HiGHS model
@@ -1384,9 +1445,9 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
-    exact_rows = [({index[v]: Fraction(c) for v, c in expr.coeffs},
-                   -expr.const.at(weights)) for expr, _ in rows]
-    columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
+    forms = _row_forms([expr for expr, _ in rows], variables, weights)
+    exact_rows = [(form, bound) for form, bound, _ in forms]
+    columns = [floats for _, _, floats in forms]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
                                              np.cumsum([0] + [len(row) for row in columns])),

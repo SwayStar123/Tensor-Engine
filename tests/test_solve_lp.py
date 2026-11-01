@@ -40,6 +40,74 @@ def test_violated_rows_are_the_rows_dot_finds_violated():
         assert satisfies(rows, point) == (not expected)
 
 
+def _lexmax_fresh(*args):
+    """`_lexicographic_max` outside any memo: (solution, last solve's values, certificates)."""
+    point, certificates = [], []
+    memo_token, token = solve._solve_memo.set(None), solve._solve_certificates.set(certificates)
+    try:
+        return solve._lexicographic_max(*args, point), point, certificates
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+
+
+def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
+    """Inside `derive`'s memo an equal LP returns what a fresh solve does (solution, ``point``, certificate) in
+    containers of its own; a change of any input the solve reads is a new entry, again equal to a fresh solve."""
+    rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0), ({C: 1, A: -1}, 2), ({C: -1}, 0)])
+    base = (rows, [A, B, C], [A, B, C], "width", {})
+    variants = [
+        (rows[:-1] + [(rows[-1][0], "renamed")], [A, B, C], [A, B, C], "width", {}),       # a why
+        (rows[:-1] + _rows([({C: -1}, 1)]), [A, B, C], [A, B, C], "width", {}),             # a row
+        (rows, [B, A, C], [A, B, C], "width", {}),                                          # variable numbering
+        (rows, [A, B, C], [B, A, C], "width", {}),                                          # objective order
+        (rows, [A, B, C], [A, B, C], {"width": F(1)}, {}),                                  # axis as rates
+        (rows, [A, B, C], [A, B, C], {"width": F(2)}, {}),                                  # rates
+        (rows, [A, B, C], [A, B, C], "width", {A: F(0)}),                                   # a pin
+        (rows, [A, B, C], [A, B, C], "width", {A: 0}),                                      # its type (it is returned)
+        (rows, [A, B, C], [A, B, C], "width", {A: F(0), B: F(1)}),                          # pin values
+        (rows, [A, B, C], [A, B, C], "width", {B: F(1), A: F(0)}),                          # and their order
+    ]
+    memo, certificates = {}, []
+    memo_token, token = solve._solve_memo.set(memo), solve._solve_certificates.set(certificates)
+    try:
+        for args in [base, base, *variants, *variants]:
+            fresh = _lexmax_fresh(*args)
+            point = []
+            solution = solve._lexicographic_max(*args, point)
+            assert (solution, point, certificates[-1:]) == fresh
+            assert type(solution[A]) is type(fresh[0][A])
+            solution[A] += 1                     # a caller's changes reach neither the memo nor a later hit
+            certificates[-1].point[0] += 1
+            certificates[-1].rows[0][0][0] += 1
+            certificates[-1].steps[0][1].clear()
+        assert len([key for key in memo if key[0] == "lexmax"]) == 1 + len(variants)
+        uncertified = _lexmax_fresh(*base)[0]
+        solve._solve_certificates.set(None)         # (reset with ``token``)
+        assert solve._lexicographic_max(*base) == uncertified          # not certifying: an entry of its own
+        assert len([key for key in memo if key[0] == "lexmax"]) == 2 + len(variants)
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+
+
+def test_row_forms_are_shared_only_between_equal_variables_and_weights():
+    """`_row_forms` in `derive`'s memo equals its computation outside, per (variables, weights)."""
+    exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])] + [Affine(Mono.of(depth=1), ((A, F(1)),))]
+    cases = [([A, B, C], {"width": F(1)}), ([C, B, A], {"width": F(1)}), ([A, B, C], {"width": F(2)}),
+             ([A, B, C], {"width": F(1), "depth": F(1)})]
+    fresh = [solve._row_forms(exprs, variables, weights) for variables, weights in cases]
+    assert len({repr(forms) for forms in fresh}) == len(cases)
+    memo = {}
+    token = solve._solve_memo.set(memo)
+    try:
+        for _ in range(2):
+            assert [solve._row_forms(exprs, variables, weights) for variables, weights in cases] == fresh
+    finally:
+        solve._solve_memo.reset(token)
+    assert len(memo) == len(cases)
+
+
 def test_lexicographic_maximum_of_a_small_lp():
     """a + b <= 1, a, b >= 0: maximising a first leaves b = 0; the other order leaves a = 0."""
     rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0)])
