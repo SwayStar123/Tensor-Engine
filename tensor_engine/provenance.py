@@ -539,10 +539,10 @@ def derive_propagation(d, per_axis: frozenset[str] = frozenset(), structural: bo
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
         along = {axis: {p.use: p for p in built_parts(_along(d, axis), structural)} for axis in axes}
         for use in unsettled:
-            per_axis = {axis: along[axis].get(use) for axis in axes}
-            exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
+            on_axis = {axis: along[axis].get(use) for axis in axes}
+            exact = all(q is None or q.settled and q.share is not None for q in on_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
-                                          for axis, q in per_axis.items()}) if exact else None if structural else ONE
+                                          for axis, q in on_axis.items()}) if exact else None if structural else ONE
             why = ("its share iteration has no joint fixed point" if use in per_axis
                    else "its evaluation does not settle inside the cone")
             note = f"built share of {use}: {why}; the per-axis share {shares[use]} is kept, joint optimality is not checked"
