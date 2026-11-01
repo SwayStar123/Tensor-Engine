@@ -90,8 +90,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        its own key count needs its own variable); `pool` stays unanswered (its weights are one softmax per channel over
        a block, and no Lean claim covers its blocks or backward; a pool answerer needs a convex-weight energy claim over
        an arbitrary probability vector and a per-channel gradient claim); the energy reading
-       (`attention_average_energy`, m ≤ ‖y_j‖² at every visible key) fails for `add_zero_attn`'s zero value (m = 0): not live while concat's backward
-       stops the certificate, but the hook must narrow it before concat passes `averaged` through;
+       (`attention_average_energy`, m ≤ ‖y_j‖² at every visible key) fails for `add_zero_attn`'s zero value (m = 0): not
+       live while concat's backward stops the certificate, but the hook must narrow it before concat passes `averaged`
+       through;
      - the optimizer-response probe (parked 2026-10-10; `adam_feature_learning.md`, unverified): a conditional
        second-moment claim under an explicit nondegenerate residual hypothesis, then changing inputs, multiple queries;
      - the Adam readout brackets (`sigma[...]`) use g ψ(g) >= |g| - eps (`adam_step_lower`); Jensen's
