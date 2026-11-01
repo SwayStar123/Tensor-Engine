@@ -223,7 +223,8 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
     width = g.dim("width", width=1)
     head_dim = g.dim("head_dim")
     classes = g.dim("classes")
-    h = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
+    # a lookup: a dense fixed-size input's norm would make score and selector correlated (`Linear.lineage`), refused first
+    h = g.linear(g.input("x", positions, encoding="one_hot"), width, "W_in")
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
