@@ -60,13 +60,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (the `_TIES` rows of add / bias / lerp / mul) still count as attained. General fix: `_attained_change` /
        `_unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
      - unproved, stated: Muon's matrix Daleckii–Krein step and `readout_coherence`'s concentration (`first-step
-       coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is proved);
-     - spot-check misses not yet fixed: `mul_delta` reads ms(da·b) as ms(da)·ms(b) (check `joint capture
-       independence` covers it); `adam_damping` claims Adafactor's factored estimator without a Lean conjunct;
-       `adam_direction_bound`'s constant is Θ(1) only at fixed betas, while duration moves 1 - beta;
-       `forced_response_near_identity` bounds the operator norm, the residual's Require checks the action on the
-       stream change (covered by `GROWN_MAP_NEAR_IDENTITY`, not checked); `act_lipschitz`'s quantitative constants
-       used by `OpBound` are the declared, grid-checked ones;
+       coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is proved); Adam's O(1) step
+       for moving b1 != b2 (`moving-beta step bound`); elementwise products' change moments (`product change moments`);
+     - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves
+       finite constants ≥ them);
      - `step_constants.group_constants(by="rms" | "greedy")` reads per-group constants from first-step statistics:
        check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a

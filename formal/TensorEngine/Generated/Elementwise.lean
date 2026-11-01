@@ -196,7 +196,7 @@ def mul_backward_scaling : Prop :=
   ∀ (N γ β : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * β)) ^ 2
 
-/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rule's `_product_delta`). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel.
+/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rule's `_product_delta`). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each term's exponent as da + b etc. is `product change moments` for an elementwise product (summed bilinear ops: Cauchy-Schwarz).
     Used by: rules._product_delta (mul, and the bilinear ops contract / attend with their sum gain).
     Read by (generated): primitives.mul.Mul.rule_set.delta, rules._product_delta. -/
 def mul_delta_identity : Prop :=

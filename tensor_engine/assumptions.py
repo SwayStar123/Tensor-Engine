@@ -221,6 +221,19 @@ MOMENTUM_NONCANCELLATION = Stated(
     "coefficients of different steps do not cancel.",
 )
 
+PRODUCT_CHANGE_MOMENTS = Stated(
+    "product change moments",
+    "Each term of an elementwise product's change (da b, a db, da db) has mean square at most a constant times the "
+    "product of its factors' mean squares (no magnitude conspiracy between a change and the quantity it multiplies; "
+    "training correlates them). Summed bilinear ops need nothing: Cauchy-Schwarz.",
+)
+
+MOVING_BETA_STEP_BOUND = Stated(
+    "moving-beta step bound",
+    "With both betas moved by the duration rules and b1 != b2, Adam's step stays O(1); proved for b1 = b2 only "
+    "(`adam_direction_bound` (c)), a hand calculation otherwise.",
+)
+
 ATTAINED_STEP_MAGNITUDE = Stated(
     "attained step magnitude",
     "A damped or gradient-free (sign, normalised) update's derived change reads its step bound as attained: writing "

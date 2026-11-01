@@ -813,3 +813,19 @@ def test_gelu_claims_numerically():
     assert lip.max().item() <= 1.25
     for v in (0.01, 1.0, 9.0):
         assert constants.act_rms("gelu", math.sqrt(v)) ** 2 <= v
+
+
+def test_product_change_moments_is_stated_by_elementwise_product_only():
+    from tensor_engine import derive
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+
+    def stated(product):
+        g = Graph()
+        d = g.dim("d", width=1)
+        a, b = (g.linear(g.input(n, d, encoding="dense"), d, f"W_{n}") for n in "xy")
+        out = g.mul(a, b, "prod") if product else g.contract(a, b, over=d, name="dot")
+        g.loss(g.linear(out, g.dim("out"), "head") if product else out)
+        return PRODUCT_CHANGE_MOMENTS in derive(g).stated
+
+    assert stated(True)
+    assert not stated(False)                  # a summed bilinear op: Cauchy-Schwarz

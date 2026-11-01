@@ -366,7 +366,9 @@ MUL_DELTA = Claim(
                "(a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rule's "
                "`_product_delta`). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) "
                "(deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales "
-               "is the change's scale up to a constant, with equality of the exponent unless the terms cancel."),
+               "is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each "
+               "term's exponent as da + b etc. is `product change moments` for an elementwise product (summed "
+               "bilinear ops: Cauchy-Schwarz)."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     lean_identity="""
 (∀ a b da db : ℝ,

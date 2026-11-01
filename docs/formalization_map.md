@@ -55,15 +55,15 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (11754 of 155485 lines); **claim-count share: 23%** (145 of 639 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 22%** (34427 of 155485 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 30%; 30% including TP. Generated Lean is not counted in those hand-written shares: 30438 lines, of which 19653 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 8%** (11790 of 155521 lines); **claim-count share: 23%** (145 of 639 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 22%** (34427 of 155521 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 30%; 30% including TP. Generated Lean is not counted in those hand-written shares: 30454 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 11439 | 7.4% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 11475 | 7.4% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.2% | claims -> executor (the training code reads the claim) |
 | rule model | 34427 | 22.1% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 56 | 0.0% | executable ops + differential test against `torch_ops.py` |
@@ -120,9 +120,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 (0) |
 | Positivity | 741 | 2% | extra | 0 / 16 | - | 230 (0) |
 | Pairing | 694 | 0% | research | 0 / 13 | - | 160 (0) |
+| Calculus | 665 | 100% | rule | 15 / 16 | calculus, dual | 325 (0) |
 | AttnBall | 650 | 0% | research | 0 / 19 | - | 169 (0) |
 | Ops | 633 | 97% | rule | - | - | 0 (0) |
-| Calculus | 629 | 100% | rule | 15 / 16 | calculus, dual | 309 (0) |
 | ShiftExp | 609 | 0% | research | 0 / 7 | - | 81 (0) |
 | Gaussian | 523 | 0% | extra | 0 / 4 | - | 58 (0) |
 | Capture | 446 | 92% | rule | 5 / 7 | capture | 67 (0) |
@@ -259,6 +259,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - mixing independent of the writes — conditional modelling assumption — learned mixing can correlate with the values it combines: `primitives.hyper_residual.FIXED_MIXING`, `primitives.hyper_residual.HyperResidual.assumes`
 - momentum frame ledger — conditional modelling assumption — the input drift per step against the gradient is a constant-level condition: `capture.MOMENTUM_LEDGER`
 - momentum numerator noncancellation — conditional modelling assumption — filtered gradients can cancel across steps: `assumptions.MOMENTUM_NONCANCELLATION`, `damping.MOMENTUM_NONCANCELLATION`
+- moving-beta step bound — conditional modelling assumption, not proved for b1 != b2: Adam's step stays O(1) as both betas move (hand calculation); proved for b1 = b2: `assumptions.MOVING_BETA_STEP_BOUND`, `sde.MOVING_BETA_STEP_BOUND`
 - non-lazy tensors — solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy: `assumptions.NON_LAZY`
 - nondegenerate reads — solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes: `assumptions.NONDEGENERATE`
 - norm eps dominance — conditional modelling assumption — the input mean square need not dominate the executor epsilon: `assumptions.NORM_EPS_DOMINANCE`, `primitives.depth_read.NORM_EPS_DOMINANCE`, `primitives.depth_read.DepthRead.assumes`, `primitives.norm.NORM_EPS_DOMINANCE`, `primitives.norm.Norm.assumes`, `primitives.residual.NORM_EPS_DOMINANCE`
@@ -273,6 +274,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - positive sinkhorn epsilon transfer — conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading: `primitives.sinkhorn.POSITIVE_EPS_TRANSFER`
 - post-filter normalisation memory class — conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived: `calculus.POST_FILTER_NORMALISATION_MEMORY`
 - post_moment_shared_damping — conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked: `update_norms.POST_MOMENT_SHARED_DAMPING`
+- product change moments — conditional modelling assumption, not proved: an elementwise product's change terms have ms at most a constant times the factors' (no magnitude conspiracy): `assumptions.PRODUCT_CHANGE_MOMENTS`, `primitives.mul.PRODUCT_CHANGE_MOMENTS`, `primitives.mul.Mul.assumes`
 - query update as a readout — conditional modelling assumption — query updates behave as readouts only under the stated dependence structure: `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
 - relative step weight scale — conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined: `relative.RELATIVE_WEIGHT_SCALE`
 - routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law: `primitives.linear.ROUTED_SIGN_COHERENCE`

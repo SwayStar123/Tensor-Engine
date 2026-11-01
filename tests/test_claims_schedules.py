@@ -18,7 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono, sde, walk
-from tensor_engine.calculus import Elementwise, MemoryClass, TransformRuleData
+from tensor_engine.calculus import Elementwise, Identity, MemoryClass, TransformRuleData
 from tensor_engine.claims import (ANYTIME_RULE, AREAS,
                                   CONFINEMENT_NULL_SPREAD,
                                   MOMENTUM_WALK_EMA_COVARIANCE, MOMENTUM_WALK_VARIANCE, POLYNOMIAL_AVERAGE_POWER_LAW,
@@ -503,3 +503,18 @@ def test_shipped_detector_decisions_for_sign_and_orthogonal_steps(direction):
     step, statistic, spread = confined.checks[0]
     assert step == confined.window + confined.first_start
     assert statistic < 1 - 3 * math.hypot(spread, confined.confinement_floor())
+
+
+def test_moving_beta_step_bound_is_stated_when_both_betas_move_unequal():
+    from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
+    scale = TrainingScale(Mono.of(tokens=-1))
+
+    def stated(transform, **kwargs):
+        return MOVING_BETA_STEP_BOUND in schedule(transform, scale, **kwargs).assumes
+
+    assert stated(Elementwise())                                     # slow: both clocks scale, betas not declared equal
+    assert stated(Elementwise(), betas=(0.9, 0.95))
+    assert not stated(Elementwise(), betas=(0.9, 0.9))               # proved: adam_direction_bound (c)
+    assert not stated(Elementwise(memory_class="hybrid"))            # beta1 fixed
+    assert not stated(Elementwise(damped=False))                     # no second moment
+    assert not stated(Identity())                                    # no normalising second moment
