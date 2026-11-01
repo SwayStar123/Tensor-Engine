@@ -5,8 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
+import tensor_engine
 from tensor_engine import ADAM, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
+from tensor_engine.calculus import Optimizer
 from tensor_engine.claims.core import claim_terms_used, claims_used
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import semantics
@@ -14,7 +17,7 @@ from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
 
 L = Mono.of(depth=1)
 # One optimizer per distinct set of rule branches on the two graphs below (measured over every exported optimizer: the
-# others repeat one of these; `test_the_optimizers_reach_different_rule_branches`)
+# others repeat one of these; `test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches`)
 OPTIMIZERS = (SGD, ADAM, LARS)
 
 
@@ -62,16 +65,29 @@ def tied_depth_stack_case():
     return graph, evaluations
 
 
-def test_the_optimizers_reach_different_rule_branches():
-    reached = []
-    for optimizer in OPTIMIZERS:
-        branch_sets = []
-        for case in (free_multiplier_case, tied_depth_stack_case):
-            with semantics.record_branches() as branches:
-                derive_for(case()[0], optimizer)
-            branch_sets.append(frozenset(map(repr, branches)))
-        reached.append(tuple(branch_sets))
-    assert len(set(reached)) == len(OPTIMIZERS)
+def branch_sets(optimizer):
+    """The rule branches ``optimizer``'s derivation reaches on each of the two graphs."""
+    sets = []
+    for case in (free_multiplier_case, tied_depth_stack_case):
+        with semantics.record_branches() as branches:
+            derive_for(case()[0], optimizer)
+        sets.append(frozenset(map(repr, branches)))
+    return tuple(sets)
+
+
+def test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches():
+    exported = {name: getattr(tensor_engine, name) for name in tensor_engine.__all__
+                if isinstance(getattr(tensor_engine, name), Optimizer)}
+    reached, raised = {}, []
+    for name, optimizer in exported.items():
+        try:
+            reached[name] = branch_sets(optimizer)
+        except DerivationError:
+            raised.append(name)
+    assert raised == ["DUAL"]                  # `DerivationError` on these graphs: no rule branches to represent
+    representatives = [branch_sets(optimizer) for optimizer in OPTIMIZERS]
+    assert len(set(representatives)) == len(OPTIMIZERS)
+    assert [name for name, branches in reached.items() if branches not in representatives] == []
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)

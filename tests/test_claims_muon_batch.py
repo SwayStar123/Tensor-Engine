@@ -35,7 +35,7 @@ from tensor_engine.claims import (MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON
                                   MUON_BATCH_WITNESS)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .conftest import torch_threads
+from tests.conftest import torch_threads
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
 from .tp_helpers import _cls_g, _limit_m, _moment
 

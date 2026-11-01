@@ -16,7 +16,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 BETAS = (0.9, 0.99)
 
 
-pytestmark = pytest.mark.torch_threads(1)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def _adam_steps(count, samples, seed=0):

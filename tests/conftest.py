@@ -1,6 +1,6 @@
 """Test-suite configuration: markers and shared fixtures.
 
-Markers only select tests; an unmarked run executes everything.
+Markers only select tests, except ``torch_threads(n)`` (run with n torch threads); an unmarked run executes everything.
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
@@ -367,6 +367,9 @@ def one_thread():
 def _marked_torch_threads(request):
     """`@pytest.mark.torch_threads(n)` on a test, or `pytestmark` on a module: that test runs with n threads."""
     marker = request.node.get_closest_marker("torch_threads")
+    if marker:
+        assert len(marker.args) == 1 and isinstance(marker.args[0], int) and not marker.kwargs, (
+            f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
     with torch_threads(marker.args[0]) if marker else nullcontext():
         yield
 
