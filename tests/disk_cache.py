@@ -14,7 +14,8 @@ from pathlib import Path
 
 import filelock
 
-ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]) if "DISK_CACHE_ROOT" in os.environ else None  # conftest sets it per worker; None: every call builds
+# conftest sets it per worker; None: every call builds. Entries are pickles, so the root must be private to the user.
+ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE_ROOT" in os.environ else None
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -24,7 +25,8 @@ def build_key(files, root: Path = REPO) -> str:
     for file in sorted(files):
         digest.update(file.relative_to(root).as_posix().encode() + b"\0" + file.read_bytes() + b"\0")
     digest.update(sys.version.encode())
-    for name, version in sorted((d.metadata["Name"], d.version) for d in importlib.metadata.distributions()):
+    named = ((d.metadata["Name"], d.version) for d in importlib.metadata.distributions() if d.metadata is not None)
+    for name, version in sorted((n, v) for n, v in named if n):
         digest.update(f"{name}=={version}\0".encode())
     return digest.hexdigest()
 
@@ -66,7 +68,7 @@ def payload(name: str, key: str, builder: str, args: tuple = ()) -> memoryview |
     if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)
     folder = ROOT / "disk_cache"
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}-{key}.bin"
     body = _read(path)
     if body is not None:
@@ -76,8 +78,16 @@ def payload(name: str, key: str, builder: str, args: tuple = ()) -> memoryview |
         if body is None:
             fd, temp = tempfile.mkstemp(dir=folder)
             os.close(fd)
-            subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], check=True, cwd=REPO,
-                           env={**os.environ, "PYTHONPATH": str(REPO), "DISK_CACHE_ROOT": str(ROOT)})
-            os.replace(temp, path)
+            python_path = os.pathsep.join([str(REPO), *filter(None, [os.environ.get("PYTHONPATH")])])
+            try:
+                done = subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], cwd=REPO,
+                                      stderr=subprocess.PIPE, text=True,
+                                      env={**os.environ, "PYTHONPATH": python_path, "DISK_CACHE_ROOT": str(ROOT)})
+                if done.returncode:
+                    raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+                # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
+                os.replace(temp, path)
+            finally:
+                Path(temp).unlink(missing_ok=True)
             body = _read(path)
     return body

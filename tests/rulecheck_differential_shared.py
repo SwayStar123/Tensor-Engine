@@ -685,13 +685,17 @@ def _rule_window():
                 sink |= taken
 
 
+def _factor_and_merge(op, fn: str, channel):
+    """Whether the op reads a `factor`, and whether the query is in Lean's one `prop` channel (`merged_prop`)."""
+    return "factor" in op.attrs, fn == "delta" and channel in PROPAGATED
+
+
 def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
           deviation_axis="", deviation=None):
     """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
-    has_factor = "factor" in op.attrs
+    has_factor, merged = _factor_and_merge(op, fn, channel)
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
-        merged = fn == "delta" and channel in PROPAGATED         # Lean's one `prop` channel (`merged_prop`)
         fields.update(_param_fields(p), channel="prop" if merged else channel,
                       factor=_o(factor if has_factor else None), exact=_o(exact),
                       deviation_axis=deviation_axis or "-", deviation=_dev(deviation))
@@ -701,15 +705,16 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
         fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
     else:
         fields.update(factor=_m(factor))
-    expected = _expected_answer(impl, fn, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis, deviation)
+    expected = _expected_answer(impl, fn, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis, deviation,
+                                has_factor=has_factor, merged=merged)
     return _query(fn, fields), expected
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
-                     deviation_axis="", deviation=None):
+                     deviation_axis="", deviation=None, *, has_factor=None, merged=None):
     """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `_Piecewise` where a term is piecewise."""
-    has_factor = "factor" in op.attrs
-    merged = fn == "delta" and channel in PROPAGATED
+    if has_factor is None:
+        has_factor, merged = _factor_and_merge(op, fn, channel)
     lean = None
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
@@ -1305,9 +1310,9 @@ def test_every_rule_set_branch_is_exercised():
     owners: dict = {}
     numbers = _node_numbers()
     for rs in rule_sets():
-        for (_, direction, node, arm), (name, _, text, _) in arms(rs).items():
-            names, _ = owners.get((direction, numbers[node], arm), ((), text))
-            owners[direction, numbers[node], arm] = (names + (name,), text)
+        for (_, direction, node_id, arm), (name, _, text, _) in arms(rs).items():
+            names, _ = owners.get((direction, numbers[node_id], arm), ((), text))
+            owners[direction, numbers[node_id], arm] = (names + (name,), text)
     labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
     # Python also runs the branches on a channel the model does not have (`lean_view`), which Lean does not read
     python_only = {(key[1], numbers[key[2]], key[3]) for rs in rule_sets()
@@ -2217,7 +2222,8 @@ class _RecordedAttrs:
 
 @contextlib.contextmanager
 def _attribute_accesses(active_reads):
-    """Record every ``attrs`` read of a graph object (an `Op`, or a `Graph` a rule reads) while ``active_reads`` is set,
+    """Record every ``attrs`` read of a graph object (`Op` declares ``attrs``, and `Tensor` reads its producer's; the descriptor is
+    installed on every graph class so a test's own ``attrs`` owner is tracked too) while ``active_reads`` is set,
     through a descriptor only on that name: every other attribute access keeps the interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     with pytest.MonkeyPatch.context() as patch:
@@ -2337,7 +2343,7 @@ def _build_corpus_payloads(graphs=None) -> bytes:
     """The summary and calls pickles of the corpus (of these ``graphs`` of `GRAPHS`: default all), length-prefixed."""
     queries, failed, arms, calls, rule_arms = _build_attribute_corpus(graphs)
     numbers = _node_numbers()
-    rule_arms = frozenset((name, direction, numbers[node], arm) for name, direction, node, arm in rule_arms)
+    rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
     summary = pickle.dumps((queries, failed, arms, rule_arms))
     del queries, failed, arms, rule_arms
     calls = pickle.dumps(calls)
@@ -2366,6 +2372,11 @@ def _attribute_summary():
     return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
 
 
+def _attribute_calls():
+    """A fresh copy of the corpus' calls: ``(args, reads)`` pairs."""
+    return _loaded(_attribute_corpus_payloads()[1])
+
+
 def _attribute_corpus():
     summary, calls = _attribute_corpus_payloads()
     queries, failed, arms, rule_arms = _loaded(summary)
@@ -2389,7 +2400,7 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
 
 @pytest.mark.slow
 def test_attribute_corpus_preserves_mutated_query_owners():
-    calls = _attribute_corpus()[3]
+    calls = _attribute_calls()
     states = {}
     for args, _ in calls:
         op = args[2]
@@ -2424,7 +2435,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     contexts = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
-        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_corpus()[3])
+        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
         extra = ((args, {}, True) for args in supplemental)
         for args, recorded_reads, replay in (*corpus, *extra):
             op = args[2]
@@ -2544,18 +2555,13 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
-def _isolated_attribute_corpus():
-    """A private load of the corpus' calls in `_attribute_corpus()`'s shape: the tests that use it read no more."""
-    return {}, [], None, _loaded(_attribute_corpus_payloads()[1]), frozenset()
-
-
 def test_slots_attribute_witness_encoding(monkeypatch):
     module = importlib.import_module(__name__)
     graph = delta_rule_variant()
     op = next(op for op in graph.ops if op.kind == "delta_rule")
     impl = {"backward": rules.backward}
     args = next(_attribute_rule_args(impl, op))
-    monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: ((args, {}),))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
@@ -2603,7 +2609,7 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
     reads = {}
     _instrument_attribute_call(args, reads)
     assert "fn" in reads[gate]
-    monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, reads),)))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: ((args, reads),))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
         with pytest.raises(AssertionError, match="unencoded_diagnostic"):
@@ -2620,7 +2626,7 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
 @pytest.fixture
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
-    for name, corpus in (("_attribute_corpus", _isolated_attribute_corpus()),
+    for name, corpus in (("_attribute_calls", _attribute_calls()),
                          ("_attribute_supplemental_calls", _attribute_supplemental_calls())):
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
@@ -2637,14 +2643,14 @@ def test_attribute_mutation_corpora_leave_shared_cache_untouched():
     del second
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        isolated = _attribute_corpus()
-        args, reads = isolated[3][0]
+        isolated = _attribute_calls()
+        args, reads = isolated[0]
         reads.setdefault(args[2], set()).add("cache_probe")
     del isolated, args, reads
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        fresh = _attribute_corpus()
-        assert all("cache_probe" not in attrs for _, owner_reads in fresh[3]
+        fresh = _attribute_calls()
+        assert all("cache_probe" not in attrs for _, owner_reads in fresh
                    for attrs in owner_reads.values())
 
 
@@ -2752,6 +2758,10 @@ def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_at
         active_reads[0] = reads
         assert op.attrs.get("absent") is None and "other" not in op.attrs
         assert op.kind == "depth_read" and op.inputs and reads == {op: {"absent", "other"}}
+        assert getattr(op, "attrs").get("third") is None and reads == {op: {"absent", "other", "third"}}
+        copy = replace(op)
+        assert copy.kind == op.kind and copy.attrs.get("fourth") is None and reads[copy] == {"fourth"}
+        assert reads[op] == {"absent", "other", "third"}
         op.attrs = {"replaced": 1}
         active_reads[0] = None
         assert op.attrs == {"replaced": 1}
