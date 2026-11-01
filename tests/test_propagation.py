@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation, derive_for, rules, solve
+from tensor_engine.assumptions import INDEPENDENT_WEIGHTS, GradientScale
 from tensor_engine.exponents import ONE
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
@@ -22,6 +23,7 @@ from tests.propagation_cases import derived_from
 
 F = Fraction
 W = Mono.of(width=1)
+L = Mono.of(depth=1)
 
 
 def full_built() -> Assumptions:
@@ -129,6 +131,24 @@ def test_a_stop_gradient_input_has_nothing_built_through_the_weight():
     assert d.issues == []
 
 
+def test_a_change_built_through_another_weight_is_not_built_through_this_one():
+    """`gated_router_stream`: the router R's gradient is a CLT sum over the width at init, so at the first step only an
+    n^-1/2 share of the stream's change is built through R^T (measured CLT: `test_propagation_measured.py`). The
+    fixed-size K's own update, renormalised, and the coherent gain of K's own share moved the stream by O(1) whatever
+    R built; read as built through R (the old reading: share 1) it made R's whole input change built. K's input change
+    is built through K^T by its block only (L^-1 of the stream's gradient), not by the readers after the stream."""
+    d = derive_for(M.gated_router_stream(), ADAM)
+    first = solve._derived_propagation(replace(d.assumptions, gradient_scale=GradientScale.INIT, propagation=None),
+                                       lambda a: solve._evaluate(d.graph, d.scales, a, d.evaluated_factors))
+    assert first.assumptions.propagation == Propagation((("K", L * -1), ("R", W * F(-1, 2))))
+    assert d.assumptions.propagation == Propagation((("K", L * -1),))
+    assert INDEPENDENT_WEIGHTS in d.stated and d.issues == []
+
+
+def test_a_fixed_size_tensor_carries_no_built_part():
+    assert provenance.fixed_size(M.gated_router_stream()) == {"K", "kv", "R", "w", "W_out"}
+
+
 def test_a_given_propagation_is_used_as_is():
     g = M.mlp(2)
     d = derive_for(g, ADAM, Assumptions(propagation=Propagation(default=None)))     # nothing built anywhere
@@ -174,7 +194,7 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     [-1/2, 0], whose fixed point is -1/4. A plain iteration alternates between 0 and -1/2."""
     from tensor_engine import provenance
 
-    def implied(d):
+    def implied(d, per_axis=frozenset()):
         s = d.assumptions.propagation.share("u")
         return Propagation((("u", W * F(-1, 2) - s),)) if W * F(-1, 2) - s != ONE else Propagation()
     monkeypatch.setattr(provenance, "derive_propagation", implied)
@@ -189,7 +209,7 @@ def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch
     from tensor_engine import provenance
     n = [0]
 
-    def implied(d):
+    def implied(d, per_axis=frozenset()):
         n[0] += 1
         return Propagation((("u", W * F(-n[0], 7)),))           # never repeats
     monkeypatch.setattr(provenance, "derive_propagation", implied)
@@ -197,6 +217,25 @@ def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation()
     assert any("did not settle" in i for i in result.issues)
+
+
+def test_shares_without_a_joint_fixed_point_are_read_on_each_axis(monkeypatch):
+    """A use whose joint share iteration never settles is iterated again with its share read on each axis alone
+    (`derive_propagation`'s per-axis reading), and that fixed point is kept; the other uses stay joint."""
+    from tensor_engine import provenance
+    n, asked = [0], []
+
+    def implied(d, per_axis=frozenset()):
+        asked.append(per_axis)
+        if "u" in per_axis:
+            return Propagation((("u", W * F(-1, 2)),))
+        n[0] += 1
+        return Propagation((("u", W * F(-n[0], 7)),))           # jointly: never repeats
+    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    step, _ = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    assert result.issues == [] and asked[-1] == frozenset({"u"})
 
 
 def test_derive_propagation_lists_only_non_default_shares():

@@ -347,3 +347,24 @@ array element when any trainer exits with the checkpoint code.
   (`validate.Check.bound`), tolerance unchanged; derivation in findings 2026-10-31. A cancelled part is measured at its
   float32 rounding floor (DeepSeek's MoE res rows), so the conformance call should run in float64
   (`module_conformance(dtype=torch.float64)`).
+- 2026-11-01, before any stage ran (task 38 item 7): gate 1a.1 compares the change made by the first optimizer step
+  with the interval [eps-damped, sign-like] of the engine's step-1 readings (`validate._step_changes`, `Check.bound`),
+  tolerance unchanged. Derivation: Adam's first step on an entry is −lr g / (|g| + ε). The engine's ε tracks the
+  training-scale gradient, so where an entry's init-scale gradient has a smaller exponent (G₀ < E) the step is
+  lr · min(1, c n^(G₀ − E)) up to O(1), with c = |g| / ε at the base size: a base constant (ε's) the engine leaves to
+  tuning, not an architecture fact. Each entry's log-slope along the axis then lies in [G₀ − E, 0], and an RMS (or a
+  sum of such terms with the propagated ones) has a log-slope that is a weighted average of its terms', so the measured
+  slope lies between the reading where every such update is damped (`damping`, the exact asymptotic claim) and the
+  one where none is (the sign-like mu). Which end a measured size sits at is set by c, which no exponent carries:
+  DeepSeek's mHC gates (α = 0.01) sit at the damped end (median |g| / ε ≈ 10⁻³), `mix`'s weights and the
+  hyper_residual primitive case's read gates at BASE_EPS at the sign-like one. Step 1's change is built from
+  init-scale gradients, so its built shares are derived at that reading (`provenance.derive_propagation`; a router's
+  and a gate projection's are n^-1/2 there, measured CLT). Offline on #49's data (3 seeds): DeepSeek's width-delta
+  misses go from 35 to 1, every primitive conformance case and Llama still conform. The remaining miss,
+  `dec.0.attn.body.wkv.weight` (measured −0.44, engine 0 at both ends), is pre-asymptotic in another constant: its
+  input change's part built through wkvᵀ has share 1 (every write into the stream and the norm gain before wkv carry
+  wkv's part of the stream gradient, n⁻¹ like the whole), with a small constant c: the excess E of W₀'s row space
+  (32 of n dims) over a random direction's share of Δx is c² n / 32, measured 0.07 ± 0.05, 0.01 ± 0.04, 0.11 ± 0.04,
+  0.28 ± 0.09 at widths 128, 256, 512, 1024 (c ≈ 0.085; χ² 2.4 on 3 dof against 9 for a flat E). The coherent
+  part of W₀Δx then overtakes the CLT one (slope −0.55 measured) only at n ≈ 32 / c² ≈ 4400; under the gate's
+  equal-constant envelope convention the reference is 0, and nothing in the exponents places that crossover.

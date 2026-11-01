@@ -39,7 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from .assumptions import BroadcastMean, Propagation, Structure
+from .assumptions import INDEPENDENT_WEIGHTS, PER_AXIS_SHARES, BroadcastMean, Propagation, Structure
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param, Tensor, along_scale
 
@@ -396,16 +396,22 @@ def built_parts(d) -> list[BuiltPart]:
 
     Uses of the same weight in the same orientation all send W^T-built gradients (every one of them builds a change
     W acts on coherently), and a use in the opposite orientation builds one by its forward pass
-    (`_built_through_opposite_uses`). Two approximations, both in the direction of the old operator-norm reading: a built
-    part that passes a pooling or an inner product (an attention score, a norm's RMS) keeps its size here (its dependence
-    on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
-    built part of a change built through another weight's transpose is counted for this one too."""
+    (`_built_through_opposite_uses`). On its way to x the built part meets every other weight's init part as a change
+    independent of that weight (`_built_reading`, `INDEPENDENT_WEIGHTS`): with the CLT gain, not the coherent gain of
+    that weight's own built share. A tensor with no growing (width) dim carries none of it (`fixed_size`: its entries
+    are sums over the growing dims, deterministic in the Tensor Programs limit, where Z-dot sums coordinatewise
+    functions of W^T y): its change, and the changes it causes downstream (a mixing of streams, a gate times a
+    vector), carry other vectors' coordinates. One approximation, in the direction of the operator-norm reading: a built
+    part that passes an inner product into a growing tensor or another weight's init part keeps its size here, though
+    its dependence on W^T y through it vanishes in that limit too (another weight's product is a leaf of that weight's
+    Gaussian family)."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
     uses = contractions(graph)
     if not uses:
         return []
+    fixed = d.fixed if isinstance(d, _Along) else fixed_size(graph)
     ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
@@ -434,16 +440,17 @@ def built_parts(d) -> list[BuiltPart]:
                              if o.param is graph.params[name] and through[o.output] is not None
                              and grad[o.output] is not None)
             scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
-        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, a, factors)
+        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, _built_reading(graph, a, use), factors,
+                                                     cut=fixed)
         built = _size(built_change[x])
-        forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
+        forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change, fixed)
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
                                settled and ctx.settled and built_ctx.settled and forward_settled))
     return parts
 
 
-def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool]:
+def _built_through_opposite_uses(d, use, ctx, fwd, change, fixed) -> tuple[Mono | None, bool]:
     """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation, and
     whether that evaluation settled.
 
@@ -470,19 +477,40 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     if not injected:
         return None, True
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected)
+    swept, _, via_forward, _ = solve._sweep(graph, off, _built_reading(graph, a, use), factors, injected, cut=fixed)
     return _size(via_forward[use.inputs[0]]), swept.settled
 
 
-def derive_propagation(d) -> Propagation:
+def fixed_size(graph: Graph) -> frozenset[str]:
+    """The computed tensors with no growing dim (`grows`), which carry no built part of a change (`built_parts`)."""
+    return frozenset(t.name for t in graph.tensors.values() if t.producer is not None and not grows(t.dims))
+
+
+def _built_reading(graph: Graph, a, use):
+    """The assumptions a change built through ``use``'s weight transpose is propagated under (`built_parts`): every use
+    of another weight meets it as independent of that weight (no share, `INDEPENDENT_WEIGHTS`); the weight's own uses
+    keep the derivation's shares. (What passes such a use is in the use's output space, which reaches x again, if at
+    all, through other weights or fixed-size tensors: no read of it is needed for x's built part, and the derivation's
+    keeps the built change at most the whole one.)"""
+    from . import rules
+    own = tuple((v.output.name, rules.built_share(a, v)) for v in graph.ops if v.param is use.param)
+    return replace(a, propagation=Propagation(own, default=None))
+
+
+def derive_propagation(d, per_axis: frozenset[str] = frozenset()) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
     whole change built (0) for every use not listed. A share whose evaluation does not settle inside the cone (a fixed
-    point that jumps, `solve._sweep`) is read on each axis alone (`Graph.along`), where it is exact: their product is
-    kept and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not settle either)."""
+    point that jumps, `solve._sweep`), or a use in ``per_axis`` (its share iteration has no joint fixed point,
+    `solve._derived_propagation`), is read on each axis alone (`Graph.along`), where it is exact: their product is kept,
+    stated (`PER_AXIS_SHARES`) and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not
+    settle either)."""
     parts = built_parts(d)
+    if parts:
+        d.stated = tuple(dict.fromkeys(d.stated + (INDEPENDENT_WEIGHTS,)))
     shares = {p.use: p.share for p in parts if p.change is not None}
-    unsettled = [p.use for p in parts if p.change is not None and not p.settled]
+    unsettled = [p.use for p in parts if p.change is not None and (not p.settled or p.use in per_axis)]
     if unsettled:
+        d.stated = tuple(dict.fromkeys(d.stated + (PER_AXIS_SHARES,)))
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
         along = {axis: {p.use: p for p in built_parts(_along(d, axis))} for axis in axes}
         for use in unsettled:
@@ -490,8 +518,9 @@ def derive_propagation(d) -> Propagation:
             exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
-            note = (f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
-                    f"{shares[use]} is kept, joint optimality is not checked")
+            why = ("its share iteration has no joint fixed point" if use in per_axis
+                   else "its evaluation does not settle inside the cone")
+            note = f"built share of {use}: {why}; the per-axis share {shares[use]} is kept, joint optimality is not checked"
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))
@@ -504,6 +533,7 @@ class _Along:
     assumptions: object
     scales: dict
     evaluated_factors: dict
+    fixed: frozenset          # the original graph's `fixed_size` tensors (along one axis, a width dim may not grow)
 
 
 def _along(d, axis: str) -> _Along:
@@ -514,7 +544,7 @@ def _along(d, axis: str) -> _Along:
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}
     return _Along(graph, solve._along_assumptions(d.assumptions, rates, d.graph, graph), scales,
-                  {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
+                  {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()}, fixed_size(d.graph))
 
 
 def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:

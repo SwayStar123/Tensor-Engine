@@ -277,8 +277,11 @@ POSTHOC_CHANGED = {
     "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
     "moe_granularity/sgd": {"W_gate", "W_up"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
-    # The share of W's detached use is 0 (built through the opposite orientation): nothing changes.
-    **{f"tied_roundtrip/{optimizer}": set() for optimizer in ("adam", "sgd", "muon")},
+    # The share of W's detached use is 0 (built through the opposite orientation). R's input W^T c changes mostly by
+    # W0^T dc: dc is fixed-size (code), so nothing of it is built through R^T, only the n^-1/2 share W's own update
+    # adds (`provenance.fixed_size`); R takes the larger init 1 (measured stable: R's change has width slope -0.03 Adam,
+    # -0.11 SGD with `experiments.propagation_pair.slopes`, widths 32..512).
+    **{f"tied_roundtrip/{optimizer}": {"R"} for optimizer in ("adam", "sgd", "muon")},
 }
 
 

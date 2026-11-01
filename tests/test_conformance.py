@@ -479,7 +479,7 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
 def _block_reference(graph, d, axis, ratios, keys, base, base_depth):
     """The engine slopes `_checks` compares ``keys`` with, from stand-in measurements."""
     data = {r: {key: [float(r)] for key in keys} for r in ratios}
-    checks = validate._checks(graph, d, parameterize(d, ADAM), axis, ratios, data, before=1, through=2,  # training
+    checks = validate._checks(graph, d, parameterize(d, ADAM), ADAM, axis, ratios, data, before=1, through=2,  # training
                               positions=Mono(), seq=4, blocks=validate._graph_blocks(graph, axis, base, base_depth))
     return {(c.quantity, c.name): c.engine for c in checks}
 
@@ -503,6 +503,23 @@ def test_the_reference_of_a_gradient_zero_in_the_first_block_is_the_rms_over_the
     assert d.grad["A"] == Mono.of(depth=-2) and engine["grad", "A"] == pytest.approx(_rms_slope(ratios, rms / blocks ** 2))
     assert engine["param", "W_pre"] == pytest.approx(_rms_slope(ratios, rms / blocks ** 2))
     assert engine["param", "W_post"] == pytest.approx(-1.0)
+
+
+@pytest.mark.parametrize("slope,conforms", [(0.0, True), (-0.25, True), (-0.5, True), (-1.0, False), (0.5, False)])
+def test_a_first_step_change_is_compared_with_the_interval_of_its_eps_regime(slope, conforms):
+    """mHC's read gate W_pre sees an init-scale gradient n^-1 below its eps's (the training one): Adam's first step is
+    sign-like where |g| >> eps and eps-damped (n^-1/2 smaller here) where |g| << eps, and which one a measured size sees
+    is set by |g| / eps's constant, which the exponents do not carry. Its output's change is compared with the interval
+    [damped, undamped] (`validate._step_changes`): any slope in it conforms, one beyond it by more than 0.4 does not."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    graph = conformance_graph()
+    d = derive_for(graph, ADAM, init_independent_of=())
+    ratios, key = (1, 2, 4, 8), ("delta", "W_pre")
+    data = {r: {key: [float(r) ** slope]} for r in ratios}
+    (check,) = validate._checks(graph, d, parameterize(d, ADAM), ADAM, "width", ratios, data, before=0, through=1,
+                                positions=Mono(), seq=4, blocks={})
+    assert (check.engine, check.bound) == (pytest.approx(-0.5), pytest.approx(0.0))
+    assert check.exceeds(0.4) is not conforms
 
 
 @pytest.mark.slow

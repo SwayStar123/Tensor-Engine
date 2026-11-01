@@ -37,6 +37,8 @@ CASES = {
                         depth={"stream": 2}, classes=16),
     "roundtrip": dict(graph=M.tied_roundtrip, tensor="a_detached", weights=("W",),
                       base=lambda n: {"in": 8, "hidden": n, "code": 4}, depth={}, classes=4),
+    "gated_router": dict(graph=M.gated_router_stream, tensor="zf", weights=("R",),
+                         base=lambda n: {"in": 8, "hidden": n, "f": 8, "k": 4}, depth={"stream": 2}, classes=4),
     "roundtrip_untied": dict(graph=lambda: M.tied_roundtrip(tied=False), tensor="a_detached", weights=("W",),
                              base=lambda n: {"in": 8, "hidden": n, "code": 4}, depth={}, classes=4),
 }
