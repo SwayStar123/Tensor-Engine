@@ -531,9 +531,8 @@ MOE_EXPECTED: tuple = (
      "(Muon -0.31, Adam -0.15); stated: balanced exposure"),
     (("delta", "glu"), "as delta W_down: the members' hidden change, averaged over the positions not routed to them"),
     (("delta", "W_router"),
-     "Muon, along granularity: the router's update has rank N = fan_out (4-16), below the s = min(positions per step, "
-     "d_model) directions its inputs span at 32 and 512 positions (not at 4, where s <= N): the stated row-space "
-     "share (findings 2026-10-31)"),
+     "Muon: the router's update has rank N = fan_out, below the s = min(positions per step, d_model) directions its "
+     "inputs span (not at 4 positions, where s <= N): the stated row-space share (findings 2026-10-31)"),
     (("delta", "scores"), "as delta W_router (the sigmoid-like score of the router's change)"),
     # the router-only block along width x granularity (axis "t", tests/test_routing.py), 12 seeds x 8 offsets: the rules
     # are reached from below

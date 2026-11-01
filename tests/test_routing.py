@@ -1289,8 +1289,8 @@ def test_muon_routed_change_exceeds_the_rule_past_both_stated_factors(normalize)
 def test_granularity_conformance_muon():
     """Muon along granularity, except the listed quantities.
     The listed router entries (parameter, gradients) are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`;
-    the router's change (not listed) carries the row-space share, which that entry explains and which sits close to
-    the tolerance (findings 2026-10-31). The experts' changes
+    the router's change and the scores' carry the row-space share (`route.MOE_EXPECTED` ("delta", "W_router"), findings
+    2026-10-31): +0.215 to +0.26 at these 3 seeds over 4 seed offsets (spread ~0.015), pinned below. The experts' changes
     (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
     exponent 0, identically on master and at 8x the positions per step (so not the rank regime): an open Muon
     deviation along granularity, not covered by the theory; routed also carries the members' term read aligned under
@@ -1302,11 +1302,13 @@ def test_granularity_conformance_muon():
                          gradient_scale="init")
     known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"),
              ("delta", "gate"), ("delta", "glu"), ("delta", "W_down"), ("delta", "routed"), ("delta", "moe"),
-             ("delta", "res")}
+             ("delta", "res"), ("delta", "W_router"), ("delta", "scores")}
     off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
     assert measured(checks) == expected_quantities(graph)
     assert off == []
     assert sum(c.quantity == "delta" and not c.exceeds(0.25) for c in checks) > 5
+    rise = [c for c in checks if c.quantity == "delta" and c.name in ("W_router", "scores")]
+    assert len(rise) == 2 and all(0.15 < c.error < 0.32 for c in rise), rise
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------
