@@ -11,6 +11,8 @@ from tests.rulecheck_differential_shared import (
     test_rule_attribute_values_cannot_be_discarded,
     test_every_branch_of_a_modelled_rule_is_exercised,
     test_every_rule_set_branch_is_exercised,
+    test_finite_rank_helper_attribute_read_fails_encoding_coverage,
+    isolated_attribute_corpora,
     test_lean_below_merged_kinds_are_exercised,
     test_lean_rule_model_equals_rules_py,
     test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs,

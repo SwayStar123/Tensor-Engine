@@ -111,13 +111,28 @@ def canonical(payloads):
     return (sorted((q, repr(a)) for q, a in queries.items()), failed, sorted(map(repr, arms)), sorted(rule_arms),
             [(shared._call(*args)[0],
               sorted((repr(sorted(o.attrs.items())), sorted(attrs)) for o, attrs in reads.items()))
-             for args, reads in shared._loaded(calls)])
+             for args, reads in shared._calls_of(calls)])
 
 
 def test_a_corpus_hit_equals_a_fresh_build(root):
-    fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["mlp2_relu"]))
+    fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"]))
     builder = f"{shared.__name__}:_build_corpus_payloads"
-    built = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", builder, (["mlp2_relu"],)))
+    built = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", builder, (["frontier_stop_gradient"],)))
     hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", "os:getcwd"))
     assert canonical(hit) == canonical(built) == canonical(fresh)
     assert len(canonical(fresh)[0]) > 1000
+
+
+def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
+    monkeypatch.setattr(shared, "CALLS_PER_CHUNK", 10 ** 9)
+    whole = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"]))
+    monkeypatch.setattr(shared, "CALLS_PER_CHUNK", 50)
+    chunked = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"]))
+    assert len(whole[1]) == 1 and len(chunked[1]) > 5
+    assert canonical(chunked) == canonical(whole)
+
+    def sources(payloads):
+        return {id(args[2].output.source) for args, _ in shared._calls_of(payloads[1])}
+
+    ids = sources(chunked)
+    assert len(ids) == len(sources(whole)) < sum(1 for _ in shared._calls_of(chunked[1]))
