@@ -330,10 +330,11 @@ MUL_BACKWARD = Claim(
 
 MUL_DELTA = Claim(
     name="mul_delta",
-    used_by="rules._product_delta (mul, and the bilinear ops contract / attend with their sum gain)",
+    used_by=("the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their "
+             "sum gain)"),
     statement=("The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: "
-               "(a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rule's "
-               "`_product_delta`). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) "
+               "(a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' "
+               "product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) "
                "(deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales "
                "is the change's scale up to a constant, with equality of the exponent unless the terms cancel."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
@@ -483,7 +484,7 @@ GAIN_DELTA = Claim(
     statement=("The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and "
                "the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors "
                "ms(change) <= 3 (ms(dx w) + ms(x dw) + ms(dx dw)) (deterministic), the same product identity as "
-               "`mul_delta` (`_product_delta`). The rule's terms: the gain is w = w0 + G (random init part of scale "
+               "`mul_delta`. The rule's terms: the gain is w = w0 + G (random init part of scale "
                "sigma, accumulated updates of scale grown), so dx w gives sigma + dx and grown + dx; x dw gives "
                "mu + x (mu: one step's scale); dx dw gives mu + dx, which grown + dx covers (the engine's "
                "accumulated scale equals its step's, grown = mu). In a channel without a live update (mu absent) "

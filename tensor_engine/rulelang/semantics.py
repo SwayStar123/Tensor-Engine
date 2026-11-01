@@ -12,10 +12,10 @@ from .. import rules
 from ..errors import DerivationError
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
-               EffectiveCount, Else, Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or,
-               PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum,
-               SumGains, Term, Unit, UpdateGains, Var)
-from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, slot_index
+               EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
+               OnCopies, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub,
+               Sum, SumGains, Term, Unit, UpdateGains, Var)
+from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
 
@@ -120,9 +120,19 @@ def _axis(env, attr: str) -> str:
     return env.op.attrs[attr].name
 
 
+def _copy_deviation(env, input: int, attr: str) -> list | None:
+    """`Context.deviation` of input ``input`` along the axis recorded in ``attr`` (None: off that copy flow)."""
+    axis = _axis(env, attr)
+    return env.ctx.deviation(env.op.inputs[input], axis)
+
+
 def holds(cond: Cond, env) -> bool:
     if isinstance(cond, DeviatingAlong):
         return env.ctx.deviation_axis == _axis(env, cond.axis)
+    if isinstance(cond, OnCopies):
+        return _copy_deviation(env, cond.input, cond.axis) is not None
+    if isinstance(cond, FixedSums):
+        return fixes_sums(env.op, cond.input, cond.axis)
     if isinstance(cond, Absent):
         return not evaluate(cond.e, env)
     if isinstance(cond, Flag):
@@ -310,8 +320,7 @@ def _eval_Fail(node, env) -> list:
 
 
 def _eval_Deviation(node, env) -> list:
-    axis = _axis(env, node.axis)
-    seen = env.ctx.deviation(env.op.inputs[node.input], axis)       # None: absent, []: exact copies
+    seen = _copy_deviation(env, node.input, node.axis)       # []: exact copies
     return evaluate(node.otherwise, env) if seen is None else seen
 
 

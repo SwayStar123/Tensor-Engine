@@ -3,21 +3,12 @@ import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
 
-open Claims
-
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
     change in this channel). -/
 def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
     RuleM (List Exp) := do
   if let some rs := Gen.deltaRules op.kind then return ← rs.runDelta op xs dxs p ctx
-  let a := ctx.assumptions
-  let x ← nth xs 0 "xs[0]"
-  let dx ← nth dxs 0 "dxs[0]"
-  let kind := op.kind
-  if kind == "mix" then
-    let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
-    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
-  throw s!"NotImplementedError {kind}"
+  throw s!"NotImplementedError {op.kind}"
 
 /-- `solve._delta_terms`: the delta terms of op's output in every change channel, in the order solve runs them
     (shared, local, prop, prop_grown); the parameter is live only in "shared" (`frozen`: no step), and each channel's

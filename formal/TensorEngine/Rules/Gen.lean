@@ -91,6 +91,7 @@ import TensorEngine.Rules.Claims.SparseAlignedSum
 import TensorEngine.Rules.Claims.SparseRms
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
+import TensorEngine.Rules.Claims.WeightedSumVjp
 
 namespace TensorEngine.Rules.Gen
 
@@ -284,6 +285,26 @@ def linearDelta : Expr :=
 def linearParamActivation : Expr :=
   (.sum (.input 0) (.var .factor))
 
+/-- `primitives.mix.REST` -/
+def mixRest : Expr :=
+  (.sub (.item .size (some "values")) (.var .overSize))
+
+/-- `primitives.mix.SUMMED` -/
+def mixSummed : Expr :=
+  (.ite (.absent (.attr .keys)) mixRest (.sum mixRest (.attr .keys)))
+
+/-- `primitives.mix.GAIN` -/
+def mixGain : Expr :=
+  (.sum (.term (.sumGains (.var .overSize) (.var .activationAlignment)) 0 (some 1)) (.var .factor))
+
+/-- `primitives.mix.CHANGE` -/
+def mixChange : Expr :=
+  (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.ref "gain"))
+
+/-- `primitives.mix.VALUES_CHANGE` -/
+def mixValuesChange : Expr :=
+  (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil))) true) (.ref "gain"))
+
 /-- `primitives.norm.GAIN` -/
 def normGain : Expr :=
   (.ite (.flag .hasParam) (.need (.var .sigma) "the norm gain's sigma") .unit)
@@ -456,6 +477,13 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs [(.ite (.and (.flag .copyCommon) (.strIn (.var .gradientScale) ["training"])) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .inputSize)) (.cons "mean" (.var .grad) (.cons "noise" (.var .grad) .nil))) false) 0 none) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .inputSize)) (.cons "mean" (.var .grad) (.cons "noise" (.var .grad) .nil))) false) 1 none))]
   paramActivation := none
 
+/-- `feature_reduce` -/
+@[simp] def feature_reduce : RuleSet where
+  forward := (.sum (.sum (.input 0) (.sumGains (.var .overSize) (.lit "independent"))) (.var .factor))
+  delta := (.ite (.absent (.change 0)) .none (.sum (.sum (.change 0) (.sumGains (.var .overSize) (.lit "aligned"))) (.var .factor)))
+  backward := .inputs [(.sum (.var .grad) (.var .factor))]
+  paramActivation := none
+
 /-- `gain` -/
 @[simp] def gain : RuleSet where
   forward := (.claim Claims.GAIN_FORWARD (.cons "sigma" (.need (.var .sigma) "sigma") (.cons "x" (.input 0) .nil)) false)
@@ -497,6 +525,13 @@ def sinkSoftmaxWeight : Expr :=
   delta := linearDelta
   backward := .inputs [linearBackward]
   paramActivation := some linearParamActivation
+
+/-- `mix` -/
+@[simp] def mix : RuleSet where
+  forward := (.ite (.flag .initCoherent) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .overSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .overSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false))
+  delta := (.letE "gain" mixGain (.ite (.fixedSums 0 "copy_axis") (.ite (.strIn (.var .channel) ["deviation"]) (.ite (.deviatingAlong "copy_axis") (.cat mixValuesChange (.sum (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 0) (.cons "deviation" (.change 1) .nil)) true) (.ref "gain"))) mixChange) (.ite (.onCopies 1 "copy_axis") (.cat mixValuesChange (.sum (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 0) (.cons "deviation" (.deviation 1 "copy_axis" .none) .nil)) true) (.ref "gain"))) mixChange)) mixChange))
+  backward := .inputs [(.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" mixSummed (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount mixSummed (.var .gradientCoherence)))) (.cons "noise" (.input 1) (.cons "factor" (.var .factor) .nil))))) false), (.sum (.claim Claims.WEIGHTED_SUM_VJP (.cons "grad" (.var .grad) (.cons "weight" (.input 0) (.cons "factor" (.var .factor) .nil))) false) (.term (.sumGains (.var .targetsSize) (.var .gradientCoherence)) 0 (some 1)))]
+  paramActivation := none
 
 /-- `mul` -/
 @[simp] def mul : RuleSet where
@@ -624,16 +659,31 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs [(.var .grad)]
   paramActivation := none
 
+/-- `unfold` -/
+@[simp] def unfold : RuleSet where
+  forward := (.input 0)
+  delta := (.change 0)
+  backward := .inputs [(.var .grad)]
+  paramActivation := none
+
+/-- `zero` -/
+@[simp] def zero : RuleSet where
+  forward := (.input 0)
+  delta := .none
+  backward := .inputs []
+  paramActivation := none
+
 /-- The rule set the primitive of each kind runs for `forward` (a kind not listed: a hand-written rule). -/
 @[simp] def forwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
    ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
-   depth_stack), ("dropout", dropout), ("expand", expand), ("gain", gain), ("grouped", grouped), ("hyper_residual",
-   hyper_residual), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm),
-   ("offset", offset), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual",
-   residual), ("rope", rope), ("route", route), ("scale", scale), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
+   depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("gain", gain),
+   ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask", keymask), ("lerp", lerp), ("linear",
+   linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route", route), ("scale",
+   scale), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
@@ -641,12 +691,13 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def deltaTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
    ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
-   depth_stack), ("dropout", dropout), ("expand", expand), ("gain", gain), ("grouped", grouped), ("hyper_residual",
-   hyper_residual), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm),
-   ("offset", offset), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual",
-   residual), ("rope", rope), ("route", route), ("scale", scale), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
+   depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("gain", gain),
+   ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask", keymask), ("lerp", lerp), ("linear",
+   linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route", route), ("scale",
+   scale), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
@@ -654,12 +705,13 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def backwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
    ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
-   depth_stack), ("dropout", dropout), ("expand", expand), ("gain", gain), ("grouped", grouped), ("hyper_residual",
-   hyper_residual), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm),
-   ("offset", offset), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual",
-   residual), ("rope", rope), ("route", route), ("scale", scale), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
+   depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("gain", gain),
+   ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask", keymask), ("lerp", lerp), ("linear",
+   linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route", route), ("scale",
+   scale), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 

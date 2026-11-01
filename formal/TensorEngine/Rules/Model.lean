@@ -7,8 +7,6 @@ import TensorEngine.Rules.Forward
 
 namespace TensorEngine.Rules
 
-open Claims
-
 /-- `rules.forward`: the primitive's forward terms, plus, for a pretrained weight with a random part
     (`pretrainedShape`), the primitive's change rule for a live update of the grown part's size (`mu = grown`, the
     random part's `sigma` kept) with no input changing: the grown part acts on the input as an update of that size

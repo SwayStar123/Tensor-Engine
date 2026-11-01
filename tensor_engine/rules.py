@@ -33,7 +33,7 @@ from .assumptions import (USES_RANK, Assumptions, Choice, Coherence, GradientSca
                           coherence)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
-                     LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
+                     LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
 from .errors import DerivationError
@@ -288,10 +288,6 @@ def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturat
         _bounded(ctx, op, x + gain, what)
 
 
-def _keep(*terms) -> list:
-    return [t for t in terms if t is not None]
-
-
 def acting_routes(channel: Channel, decorrelates: bool) -> tuple[Channel | None, Channel | None]:
     """Where a map (a parameter, or an input an op reads as one) acting on an input change sends its init and grown
     parts (None: kept in ``channel``).
@@ -338,11 +334,6 @@ def broadcast_mean(a: "Assumptions", op: Op):
     if mean.exponent is None or (mean.training_only and a.gradient_scale == GradientScale.INIT):
         return None
     return mean.exponent
-
-
-def _product_delta(a, da, b, db, gain: Mono) -> list:
-    """Change of a bilinear product a*b (summed over `gain`): da*b + a*db + da*db (claims.MUL_DELTA)."""
-    return [term + gain for term in _present(MUL_DELTA, a=a, da=da, b=b, db=db)]
 
 
 # ----- rules: dispatched to the op's primitive ------------------------------------------------------------------
@@ -432,8 +423,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
-                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT",
-                 "MUL_DELTA")
+                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT")
 
 
 def bind_claims(names) -> None:

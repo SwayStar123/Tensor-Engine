@@ -16,6 +16,13 @@ INDEPENDENT_POSITIONS = Stated(
     "coherently aligned across every growing reduced position axis and therefore add with the full reduced count")
 
 
+def linear_reduction(name: str, size) -> rulelang.RuleSet:
+    """The rules of a fixed sum over ``size`` coordinates times the multiplier (claims.EQUICORRELATED_SUM): independent at
+    init, aligned in a change."""
+    return rulelang.RuleSet(name, forward=Sum(X, SumGains(size, "independent"), K),
+                            delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
+
+
 def _reduction_size(reduced):
     size = ONE
     for dim in reduced:
@@ -80,11 +87,7 @@ class PositionReduce(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
 
-    # a sum over the reduced positions (claims.EQUICORRELATED_SUM): independent at init, aligned in a change
-    _SIZE = Need(Attr("size"), "attrs[size]")
-    rule_set = rulelang.RuleSet(
-        "position_reduce", forward=Sum(X, SumGains(_SIZE, "independent"), K),
-        delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(_SIZE, "aligned"), K)), backward=(Sum(G, K),))
+    rule_set = linear_reduction("position_reduce", Need(Attr("size"), "attrs[size]"))      # over the reduced positions
 
     def homogeneous(self, op):
         return (0,)

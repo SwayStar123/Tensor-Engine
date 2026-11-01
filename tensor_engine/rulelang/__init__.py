@@ -192,7 +192,8 @@ class Fail(Expr):
 @dataclass(frozen=True, eq=False)
 class Deviation(Expr):
     """The terms of the context's deviation of input ``input`` from its copies along the axis the op records as the dim in
-    its attribute ``axis`` (`Context.deviation`): none for exact copies; ``otherwise`` when the context has no deviation."""
+    its attribute ``axis`` (`Context.deviation`): none for exact copies; ``otherwise`` when the context has no deviation
+    (the input is off that copy flow)."""
     input: int
     axis: str
     otherwise: Expr
@@ -318,6 +319,22 @@ def str_eq(s, value: str) -> StrIn:
 @dataclass(frozen=True, eq=False)
 class DeviatingAlong(Cond):
     """The context's deviation axis (`Context.deviation_axis`) is the axis recorded in attribute ``axis``."""
+    axis: str
+
+
+@dataclass(frozen=True, eq=False)
+class OnCopies(Cond):
+    """The context has input ``input``'s deviation along the axis recorded in attribute ``axis`` (`Deviation` reads it,
+    not its ``otherwise``)."""
+    input: int
+    axis: str
+
+
+@dataclass(frozen=True, eq=False)
+class FixedSums(Cond):
+    """Input ``input``'s producer fixes its sums over the axis recorded in attribute ``axis`` exactly
+    (`Primitive.fixed_sums`); false if the op records no such axis."""
+    input: int
     axis: str
 
 

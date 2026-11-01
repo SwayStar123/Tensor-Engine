@@ -554,9 +554,9 @@ def test_sigmoid_output_is_order_one_numerically():
 
 def test_gain_and_lerp_delta_keep_second_order_terms():
     """Engine finding (fixed in round 2): the gain / lerp delta rules dropped the second-order change terms (dx dw;
-    dw db, dw da), which `_product_delta` (mul, contract, attend) keeps. A gain of scale N^0 on an input of scale
-    N^-1/2 that changes by N^0, updated by a step of scale N^1/2 (mu > sigma), changes its output by dx dw ~ N^1/2,
-    above both first-order terms (sigma + dx = 0, mu + x = 0): the old rule allowed that step (it set the nGPT logit
+    dw db, dw da), which the product change (claims.MUL_DELTA: mul, contract, attend) keeps. A gain of scale N^0 on an
+    input of scale N^-1/2 that changes by N^0, updated by a step of scale N^1/2 (mu > sigma), changes its output by dx
+    dw ~ N^1/2, above both first-order terms (sigma + dx = 0, mu + x = 0): the old rule allowed that step (it set the nGPT logit
     scale's lr to n^1/2 in `deep_transformer(logit_scale=True)`, pre-norm or normalized stream; now 1)."""
     sigma, mu, dx, x = Mono(), Mono.of(width=F(1, 2)), Mono(), Mono.of(width=F(-1, 2))
     p = rules.ParamScales(sigma, mu, mu)          # the engine's convention: grown = mu

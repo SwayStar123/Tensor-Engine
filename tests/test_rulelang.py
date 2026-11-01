@@ -11,9 +11,11 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
+from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, DeviatingAlong, Deviation, Do,
-                                    Each, EffectiveCount, Emit, Fail, If, Input, Item, Le, Let, MaxOf, Prune, Ref, Regime,
-                                    Require, RuleSet, Scale, Str, Sub, Sum, Term, Var, claim, present)
+                                    Each, EffectiveCount, Emit, Fail, FixedSums, If, Input, Item, Le, Let, MaxOf,
+                                    OnCopies, Prune, Ref, Regime, Require, RuleSet, Scale, Str, Sub, Sum, Term, Var,
+                                    claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -51,22 +53,17 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
               "param_activation": "paramActivation"}
 
 
-# the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack",
-           "dropout", "expand", "gain", "grouped", "hyper_residual", "keymask", "lerp", "linear", "mul", "norm", "offset",
-           "pool",
-           "position_reduce", "reshape", "residual", "rope", "route", "scale", "shortconv", "sink_softmax", "sinkhorn",
-           "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
+# every kind's primitive runs a generated rule, per direction (param_activation: the kinds with a parameter)
 _PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "shortconv",
            "sink_softmax"}
-PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
+PORTED = {d: _PARAMS if d == "param_activation" else set(PRIMITIVES) for d in LEAN_RULES}
 
 
 @pytest.mark.parametrize("direction", sorted(LEAN_RULES))
 def test_a_ported_kind_has_no_hand_written_rule_left(direction):
     """A kind whose primitive runs its rule set for a direction has neither a Python method nor a Lean branch of its own
     for it: the generated rule is the only one."""
-    from tensor_engine.primitives import PRIMITIVES, Primitive
+    from tensor_engine.primitives import Primitive
     # the kinds the hand-written rule names (an `nth` / `need` message and a claim input's name are not kinds)
     body = re.sub(r'\b(?:nth|need)\b[^"\n]*"[^"]*"|\("[^"]*",', "", _model_function(LEAN_RULES[direction]))
     assert set(dispatch()[direction]) == PORTED[direction]
@@ -77,7 +74,6 @@ def test_a_ported_kind_has_no_hand_written_rule_left(direction):
 
 
 def test_docs_state_the_single_source_count():
-    from tensor_engine.primitives import PRIMITIVES
     root = TARGET.parents[3]
     ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
     count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
@@ -422,27 +418,29 @@ class _DeviationCtx(_Ctx):
 
     def __init__(self, seen):
         super().__init__()
-        self.seen = seen
+        self.seen = seen            # per input name
 
     def deviation(self, tensor, axis):
-        return self.seen if axis == "n" else None
+        return self.seen.get(tensor.name) if axis == "n" else None
 
 
 def _deviation_op():
     op = _Op()
     op.attrs = {"copy_axis": types.SimpleNamespace(name="n")}
-    op.inputs = (types.SimpleNamespace(name="x"),)
+    op.inputs = (types.SimpleNamespace(name="x"), types.SimpleNamespace(name="y"))
     return op
 
 
 @pytest.mark.parametrize("seen,terms", [(None, [L * 2]), ([], []), ([W], [W])])
 def test_a_copy_deviation_is_a_value_exact_copies_or_the_otherwise(seen, terms):
-    """`Deviation` has the terms of the context's deviation of an input along the op's recorded axis, none for exact
-    copies, its ``otherwise`` when the context has none; `DeviatingAlong` compares the context's axis with the
-    recorded one."""
-    ctx, op = _DeviationCtx(seen), _deviation_op()
-    assert run_forward(RuleSet("t", Deviation(0, "copy_axis", Sum(Input(0), Input(0))), NOTHING, ()), op, [L], None,
+    """`Deviation` has the terms of the context's deviation of its input along the op's recorded axis, none for exact
+    copies, its ``otherwise`` when the context has none (`OnCopies` false); `DeviatingAlong` compares the context's
+    axis with the recorded one."""
+    ctx, op = _DeviationCtx({"y": seen, "x": [L]}), _deviation_op()
+    assert run_forward(RuleSet("t", Deviation(1, "copy_axis", Sum(Input(0), Input(0))), NOTHING, ()), op, [L], None,
                        ctx) == terms
+    on = RuleSet("t", If(OnCopies(1, "copy_axis"), ONE_, NOTHING), NOTHING, ())
+    assert run_forward(on, op, [L], None, ctx) == ([] if seen is None else [Mono()])
     along = RuleSet("t", If(DeviatingAlong("copy_axis"), ONE_, NOTHING), NOTHING, ())
     assert run_forward(along, op, [L], None, ctx) == [Mono()]
     op.attrs = {"copy_axis": types.SimpleNamespace(name="m")}
@@ -450,18 +448,38 @@ def test_a_copy_deviation_is_a_value_exact_copies_or_the_otherwise(seen, terms):
 
 
 def test_a_deviation_read_needs_the_recorded_axis():
-    with pytest.raises(KeyError, match="copy_axis"):
-        run_forward(RuleSet("t", Deviation(0, "copy_axis", NOTHING), NOTHING, ()), _Op(), [L], None, _DeviationCtx([]))
+    for node in (Deviation(0, "copy_axis", NOTHING), If(OnCopies(0, "copy_axis"), ONE_, NOTHING)):
+        with pytest.raises(KeyError, match="copy_axis"):
+            run_forward(RuleSet("t", node, NOTHING, ()), _Op(), [L], None, _DeviationCtx({}))
 
 
-def test_only_the_deviation_the_protocol_carries_is_generated_for_lean():
-    """Lean reads the context's deviation of input 0 along attrs[copy_axis] (`Rules/Protocol.lean`): another input or
+@pytest.mark.parametrize("eps,fixed", [(0.0, True), (1e-3, False)])
+def test_fixed_sums_read_the_producer_of_each_input(eps, fixed):
+    """`FixedSums` holds for an input whose producer fixes its sums over the recorded axis exactly (`Primitive.fixed_sums`:
+    a Sinkhorn projection's columns at eps = 0), for no other input, and for no input of an op without that axis."""
+    from tensor_engine import Graph
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    x = g.input("x", d)
+    weights = g.sinkhorn(g.linear(x, (n, n), "W_logits"), n, n, "B", eps=eps)
+    values = g.linear(x, (n, d), "W_v")
+    one = g.mix(weights, values, n, "one").producer
+    two = g.mix(weights, g.linear(x, (n, n, d), "W_w"), (n, n), "two").producer
+    held = [run_forward(RuleSet("t", If(FixedSums(i, "copy_axis"), ONE_, NOTHING), NOTHING, ()), op, [L, L], None,
+                        _Ctx()) for op, i in ((one, 0), (one, 1), (two, 0))]
+    assert held == [[Mono()] if fixed else [], [], []]
+
+
+def test_only_the_copies_the_protocol_carries_are_generated_for_lean():
+    """Lean reads each input's copy deviation and fixed sums along attrs[copy_axis] (`Rules/Protocol.lean`): another
     attribute fails at generation, not in a rule the model silently misreads."""
-    assert expr(Deviation(0, "copy_axis", NOTHING)) == "(.deviation 0 \"copy_axis\" .none)"
+    assert expr(Deviation(1, "copy_axis", NOTHING)) == "(.deviation 1 \"copy_axis\" .none)"
     assert cond(DeviatingAlong("copy_axis")) == '(.deviatingAlong "copy_axis")'
-    for node, render_ in ((Deviation(1, "copy_axis", NOTHING), expr), (Deviation(0, "over", NOTHING), expr),
-                          (DeviatingAlong("over"), cond)):
-        with pytest.raises(ValueError, match="the Lean model reads the deviation of input 0 along attrs.copy_axis"):
+    assert cond(OnCopies(1, "copy_axis")) == '(.onCopies 1 "copy_axis")'
+    assert cond(FixedSums(0, "copy_axis")) == '(.fixedSums 0 "copy_axis")'
+    for node, render_ in ((Deviation(0, "over", NOTHING), expr), (DeviatingAlong("over"), cond),
+                          (OnCopies(0, "over"), cond), (FixedSums(0, "over"), cond)):
+        with pytest.raises(ValueError, match="the Lean model reads copies along attrs.copy_axis"):
             render_(node)
 
 

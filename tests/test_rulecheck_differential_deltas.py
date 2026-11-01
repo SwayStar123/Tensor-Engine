@@ -7,6 +7,7 @@ from tests.rulecheck_differential_shared import (
     test_pool_delta_sees_independent_activation_gain,
     test_pool_delta_sees_logits_or_bias_change_without_values_change,
     test_hyper_residual_delta_reads_the_deviation_and_the_defect,
+    test_fixed_sum_mix_delta_reads_the_values_deviation,
     test_delta_rule_same_qk_uses_coherent_growing_key_contraction,
     test_mix_growing_sum_gains_are_distinct,
     test_mix_delta_isolates_each_input,

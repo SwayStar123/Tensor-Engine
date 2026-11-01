@@ -55,15 +55,14 @@ structure OpInfo where
   depth : Option Exp := none         -- attrs["depth"]
   stackDepth : Option Exp := none    -- vocabulary._stack_depth: the depth of the stream or depth stack input 0 is a view of
   block : Option Exp := none         -- attrs["block"].size
-  summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
   targets : Option Exp := none       -- total_size(attrs["targets"]) (none: no target dims)
   kernel : Option Exp := none        -- attrs["kernel"].size
-  group : Option Exp := none         -- grouped: number of independent matrices
+  group : Option Exp := none         -- op.param.group: its number of independent matrices
   support : Option Exp := none       -- attrs.get("support")
   supportOver : Option Exp := none   -- attrs["support_over"].size
   batched : Bool := false            -- attrs.get("batched")
-  routedGroup : Nat := 0             -- grouped routing: 0 absent, 1 over group, 2 invalid
-  routedOutput : Option Exp := none  -- grouped routing over a contracted output dimension
+  routedGroup : Nat := 0             -- a parameter's route: 0 absent, 1 over its group, 2 over another dim
+  routedOutput : Option Exp := none  -- the routed dim's size where the route is over the map's output
   normalized : Bool := false         -- attrs.get("normalized")
   normalize : Bool := false          -- attrs.get("normalize")
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
@@ -72,12 +71,13 @@ structure OpInfo where
   outputSize : Exp := Exp.one        -- op.output.size
   outputName : String := ""          -- op.output.name
   per : String := "coordinate"       -- attrs["per"]
-  selects : Bool := false            -- linear: op.inputs[0] is a one-hot graph input (a column lookup)
+  selects : Bool := false            -- op.inputs[0] is a one-hot graph input (a linear map of it: a column lookup)
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")
   copyAxis : String := ""            -- attrs["copy_axis"].name: the dim an op records as its copy axis ("": none)
   copyAxisSize : Option Exp := none  -- attrs["copy_axis"].size
+  fixedSums : List Bool := []        -- per input: its producer fixes its sums over the copy axis (`Primitive.fixed_sums`)
   defect : Option Exp := none        -- attrs.get("defect") (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
 
@@ -91,8 +91,8 @@ structure Ctx where
   exact : Option Exp := none
   /-- `ctx.deviation_axis`: the copy axis a `Channel.DEVIATION` call propagates along ("": none), read by `DeviatingAlong`. -/
   deviationAxis : String := ""
-  /-- `ctx.deviation(inputs[0], attrs["copy_axis"])`: `none` absent, `some none` exact copies, `some (some e)` deviation
-      `e`; read by `Deviation` whatever `deviationAxis` is. -/
-  deviation : Option (Option Exp) := none
+  /-- Per input i, `ctx.deviation(inputs[i], attrs["copy_axis"])`: `none` absent, `some none` exact copies,
+      `some (some e)` deviation `e`; read by `Deviation` / `OnCopies` whatever `deviationAxis` is. -/
+  deviations : List (Option (Option Exp)) := []
 
 end TensorEngine.Rules

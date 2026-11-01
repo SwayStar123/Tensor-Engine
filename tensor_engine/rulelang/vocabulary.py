@@ -95,6 +95,14 @@ def _gradient_coherence(env):
     return Coherence.ALIGNED if env.a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
 
 
+def fixes_sums(op, index: int, attr: str) -> bool:
+    """Whether input ``index``'s producer fixes its sums over the dim the op records in ``attr`` exactly
+    (`Primitive.fixed_sums`); false if the op records none."""
+    from ..primitives import of
+    axis, producer = op.attrs.get(attr), op.inputs[index].producer
+    return axis is not None and producer is not None and axis.name in of(producer).fixed_sums(producer)
+
+
 def _feature_size(env, index):
     """The size of input ``index``'s last dim (absent for an input without dims)."""
     dims = env.op.inputs[index].dims
@@ -122,6 +130,7 @@ VARS: dict[str, Callable] = {
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
     "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
+    "targets_size": lambda env: total_size(env.op.attrs.get("targets", ())),
     "rows_size": lambda env: env.op.attrs["rows"].size,
     "block_size": lambda env: env.op.attrs["block"].size,
     "kernel_size": lambda env: env.op.attrs["kernel"].size,

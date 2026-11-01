@@ -19,7 +19,7 @@ namespace TensorEngine.Rules
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
-  | stackDepth | blockSize | rowsSize | copyAxisSize
+  | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -106,6 +106,8 @@ inductive Cond
   | flag (f : Flag)
   | strIn (s : Str) (values : List String)
   | deviatingAlong (axis : String)                 -- the context's deviation axis is the recorded one
+  | onCopies (input : Nat) (axis : String)         -- the context has the input's copy deviation
+  | fixedSums (input : Nat) (axis : String)        -- the input's producer fixes its sums over the copy axis
   | le (a b : Expr)
   | not (c : Cond)
   | and (a b : Cond)
@@ -174,15 +176,24 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .stackDepth => pure env.op.stackDepth.toList
   | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
   | .copyAxisSize => do return [← need env.op.copyAxisSize "attrs[copy_axis].size"]
+  | .targetsSize => pure [env.op.targets.getD Exp.one]
 
 /-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Protocol.lean`): the context's
-    copy deviation of input 0 along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none` absent,
-    `some []` exact copies. Any other input or attribute is not carried, and an op without a copy axis has none: errors. -/
+    copy deviation of each input along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none`
+    absent, `some []` exact copies. Another attribute is not carried, and an op without a copy axis has none: errors. -/
 def Env.copyDeviation (env : Env) (input : Nat) (axis : String) : RuleM (Option (List Exp)) := do
-  if input != 0 || axis != "copy_axis" then
-    throw s!"deviation of input {input} along attrs[{axis}]: the protocol carries input 0 along attrs[copy_axis] only"
+  if axis != "copy_axis" then
+    throw s!"deviation along attrs[{axis}]: the protocol carries attrs[copy_axis] only"
   if env.op.copyAxis.isEmpty then throw "attrs[copy_axis]"
-  return env.ctx.deviation.map Option.toList
+  return (← nth env.ctx.deviations input "the input's copy deviation").map Option.toList
+
+/-- `FixedSums`: input `input`'s producer fixes its sums over the recorded `copy_axis` (`OpInfo.fixedSums`); false for
+    an op without a copy axis. -/
+def Env.fixedSums (env : Env) (input : Nat) (axis : String) : RuleM Bool := do
+  if axis != "copy_axis" then
+    throw s!"fixed sums along attrs[{axis}]: the protocol carries attrs[copy_axis] only"
+  if env.op.copyAxis.isEmpty then return false
+  nth env.op.fixedSums input "the input's fixed sums"
 
 /-- `DeviatingAlong`: the context's deviation axis (`Ctx.deviationAxis`, the channel `deviation`'s) is the op's recorded
     `copy_axis` (`attrs[axis]`, as `copyDeviation`). -/
@@ -399,6 +410,8 @@ def holds (env : Env) : Cond → RuleM Bool
   | .flag f => pure (env.flag f)
   | .strIn s values => do return values.contains (← env.str s)
   | .deviatingAlong axis => env.deviatingAlong axis
+  | .onCopies input axis => do return (← env.copyDeviation input axis).isSome
+  | .fixedSums input axis => env.fixedSums input axis
   | .le a b => do
     let x ← oneTerm (← eval env a)
     let y ← oneTerm (← eval env b)

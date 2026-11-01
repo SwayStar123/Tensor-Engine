@@ -6,9 +6,9 @@ import textwrap
 from pathlib import Path
 
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
-               EffectiveCount, Else, Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or,
-               PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum,
-               SumGains, Term, Unit, UpdateGains, Var, walk)
+               EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
+               OnCopies, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub,
+               Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
@@ -24,12 +24,11 @@ def _string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _modelled_axis(input: int, axis: str) -> None:
-    """The protocol carries the context's deviation of input 0 along the op's `copy_axis` (`Rules/Protocol.lean`): no
-    other read can be run by the Lean model."""
-    if (input, axis) != (0, "copy_axis"):
-        raise ValueError(f"the Lean model reads the deviation of input 0 along attrs[copy_axis], not of input {input} "
-                         f"along attrs[{axis}]")
+def _modelled_axis(axis: str) -> None:
+    """The protocol carries each input's copy deviation and fixed sums along the op's `copy_axis` only
+    (`Rules/Protocol.lean`): a read along another attribute cannot be run by the Lean model."""
+    if axis != "copy_axis":
+        raise ValueError(f"the Lean model reads copies along attrs[copy_axis], not along attrs[{axis}]")
 
 
 def str_(s) -> str:
@@ -109,7 +108,7 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Fail):
         return f"(.fail {_string(n.what)})"
     if isinstance(n, Deviation):
-        _modelled_axis(n.input, n.axis)
+        _modelled_axis(n.axis)
         return f"(.deviation {n.input} {_string(n.axis)} {expr(n.otherwise, names)})"
     if isinstance(n, Regime):
         operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
@@ -155,8 +154,11 @@ def cond(c, names: dict | None = None) -> str:
     if isinstance(c, Flag):
         return f"(.flag .{camel(c.name)})"
     if isinstance(c, DeviatingAlong):
-        _modelled_axis(0, c.axis)
+        _modelled_axis(c.axis)
         return f"(.deviatingAlong {_string(c.axis)})"
+    if isinstance(c, (OnCopies, FixedSums)):
+        _modelled_axis(c.axis)
+        return f"(.{'onCopies' if isinstance(c, OnCopies) else 'fixedSums'} {c.input} {_string(c.axis)})"
     if isinstance(c, StrIn):
         return f"(.strIn {str_(c.s)} [{', '.join(map(_string, c.values))}])"
     if isinstance(c, Le):

@@ -4,29 +4,19 @@ from __future__ import annotations
 from collections import Counter
 import math
 
-from .. import rules
 from ..assumptions import Stated
-from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, const
+from ..rulelang import Var
 from .base import Primitive, passes
+from .position_reduce import linear_reduction
 
 
 INDEPENDENT_COORDINATES = Stated(
     "feature-reduction coordinate independence",
     "the coordinates entering a fixed feature reduction are pairwise uncorrelated at initialization; trained "
     "changes may align and therefore add coherently")
-
-
-def linear_reduction_forward(x, size, factor):
-    return rules._prune([x + gain + factor for gain in rules.sum_gains(size, "independent")])
-
-
-def linear_reduction_delta(dx, size, factor):
-    if dx is None:
-        return []
-    return rules._prune([dx + gain + factor for gain in rules.sum_gains(size, "aligned")])
 
 
 class FeatureReduce(Primitive):
@@ -36,6 +26,7 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
+    rule_set = linear_reduction("feature_reduce", Var("over_size"))
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]
@@ -96,17 +87,6 @@ class FeatureReduce(Primitive):
         factor = -total_size(over) if operation == "mean" else ONE
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
-
-    def forward(self, op, xs, p, ctx):
-        size = total_size(op.attrs["over"])
-        return linear_reduction_forward(xs[0], size, ctx.factor(op))
-
-    def delta(self, op, xs, dxs, p, ctx):
-        size = total_size(op.attrs["over"])
-        return linear_reduction_delta(dxs[0], size, ctx.factor(op))
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g + factor]
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from .. import copies, rules
