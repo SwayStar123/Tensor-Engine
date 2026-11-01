@@ -13,11 +13,12 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.UniformInTime.Law", "Tenso
 LEAN_OPENS = ("MeasureTheory", "Filter", "TensorEngine.Programs", "TensorEngine.Programs.GenX",
               "TensorEngine.UniformInTime.Tanh")
 
-_HORIZON = ("solve.derive's width exponents, applied at every step count: the horizon reading of the width limit at a "
-            "fixed lr (not sde's duration factors: with lr η/√T the trajectory collapses, docs/research/"
-            "uniform_in_time.md §6)")
-_NON_LAZY = ("solve.Derivation.lazy, the non_lazy desideratum under SGD: the first hidden features' own change is "
-             "order one in width")
+_HORIZON = ("solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP "
+            "two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the "
+            "reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration "
+            "factors (§6)")
+_NON_LAZY = ("solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one "
+             "SGD step of that instance (order one in width)")
 
 
 def _uniform(hyps: str) -> str:
@@ -38,14 +39,15 @@ def _feature(hyps: str) -> str:
 """
 
 
+_NET = "μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. "
 _SMALL = "η ≤ 1 / 784 → |y| ≤ (2 ^ 79 : ℝ)⁻¹"
 _ORDER_ONE = "η ≤ (2 ^ 960 : ℝ)⁻¹ → |y| ≤ 1"
 
 UNIFORM_IN_TIME = Claim(
     name="uniform_in_time",
     used_by=_HORIZON,
-    statement=("Small-target basin (0 < η ≤ 1/784, |y| ≤ 2⁻⁷⁹): the executed output converges to the repo's fixed-time "
-               "limit uniformly over all steps t, in probability over the Gaussian init."),
+    statement=(_NET + "Small-target basin (0 < η ≤ 1/784, |y| ≤ 2⁻⁷⁹): the executed output converges to "
+               "the repo's fixed-time limit uniformly over all steps t, in probability over the Gaussian init."),
     terms=(),
     lean_identity=_uniform(_SMALL),
 )
@@ -53,8 +55,8 @@ UNIFORM_IN_TIME = Claim(
 UNIFORM_IN_TIME_ORDER_ONE = Claim(
     name="uniform_in_time_order_one",
     used_by=_HORIZON,
-    statement=("Order-one targets (|y| ≤ 1, 0 < η ≤ 2⁻⁹⁶⁰): the executed output converges to the repo's fixed-time limit "
-               "uniformly over all steps t, in probability over the Gaussian init."),
+    statement=(_NET + "Order-one targets (|y| ≤ 1, 0 < η ≤ 2⁻⁹⁶⁰): the executed output converges to the "
+               "repo's fixed-time limit uniformly over all steps t, in probability over the Gaussian init."),
     terms=(),
     lean_identity=_uniform(_ORDER_ONE),
 )
@@ -62,8 +64,8 @@ UNIFORM_IN_TIME_ORDER_ONE = Claim(
 FEATURE_LEARNING_SMALL_TARGET = Claim(
     name="feature_learning_small_target",
     used_by=_NON_LAZY,
-    statement=("At the small-target parameters with y ≠ 0, one executed SGD step moves the first hidden activations by "
-               "‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸."),
+    statement=(_NET + "At the small-target parameters with y ≠ 0, one executed SGD step moves the first hidden "
+               "activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸."),
     terms=(),
     lean_identity=_feature(_SMALL),
 )
@@ -71,8 +73,8 @@ FEATURE_LEARNING_SMALL_TARGET = Claim(
 FEATURE_LEARNING_ORDER_ONE = Claim(
     name="feature_learning_order_one",
     used_by=_NON_LAZY,
-    statement=("At the order-one parameters with y ≠ 0, one executed SGD step moves the first hidden activations by "
-               "‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸."),
+    statement=(_NET + "At the order-one parameters with y ≠ 0, one executed SGD step moves the first hidden "
+               "activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸."),
     terms=(),
     lean_identity=_feature(_ORDER_ONE),
 )

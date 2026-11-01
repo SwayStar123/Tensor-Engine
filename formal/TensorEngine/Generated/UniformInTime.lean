@@ -10,32 +10,32 @@ open TensorEngine.UniformInTime.Tanh
 
 namespace TensorEngine
 
-/-- Small-target basin (0 < η ≤ 1/784, |y| ≤ 2⁻⁷⁹): the executed output converges to the repo's fixed-time limit uniformly over all steps t, in probability over the Gaussian init.
-    Used by: solve.derive's width exponents, applied at every step count: the horizon reading of the width limit at a fixed lr (not sde's duration factors: with lr η/√T the trajectory collapses, docs/research/uniform_in_time.md §6). -/
+/-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. Small-target basin (0 < η ≤ 1/784, |y| ≤ 2⁻⁷⁹): the executed output converges to the repo's fixed-time limit uniformly over all steps t, in probability over the Gaussian init.
+    Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration factors (§6). -/
 def uniform_in_time_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ 1 / 784 → |y| ≤ (2 ^ 79 : ℝ)⁻¹ →
     ∀ ε > 0, Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (nhds 0)
 
-/-- Order-one targets (|y| ≤ 1, 0 < η ≤ 2⁻⁹⁶⁰): the executed output converges to the repo's fixed-time limit uniformly over all steps t, in probability over the Gaussian init.
-    Used by: solve.derive's width exponents, applied at every step count: the horizon reading of the width limit at a fixed lr (not sde's duration factors: with lr η/√T the trajectory collapses, docs/research/uniform_in_time.md §6). -/
+/-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. Order-one targets (|y| ≤ 1, 0 < η ≤ 2⁻⁹⁶⁰): the executed output converges to the repo's fixed-time limit uniformly over all steps t, in probability over the Gaussian init.
+    Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration factors (§6). -/
 def uniform_in_time_order_one_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ (2 ^ 960 : ℝ)⁻¹ → |y| ≤ 1 →
     ∀ ε > 0, Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (nhds 0)
 
-/-- At the small-target parameters with y ≠ 0, one executed SGD step moves the first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸.
-    Used by: solve.Derivation.lazy, the non_lazy desideratum under SGD: the first hidden features' own change is order one in width. -/
+/-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. At the small-target parameters with y ≠ 0, one executed SGD step moves the first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸.
+    Used by: solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one SGD step of that instance (order one in width). -/
 def feature_learning_small_target_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ 1 / 784 → |y| ≤ (2 ^ 79 : ℝ)⁻¹ → y ≠ 0 →
     0 < featureMovementConstant ∧ (2 ^ 38 : ℝ)⁻¹ ≤ featureMovementConstant ∧
     Tendsto (fun n => weightsLaw n {w | featureMovementConstant * η ^ 2 * y ^ 2 ≤
       norm₂ (x (coordinates (step η y w)) - x (coordinates w)) ^ 2}) atTop (nhds 1)
 
-/-- At the order-one parameters with y ≠ 0, one executed SGD step moves the first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸.
-    Used by: solve.Derivation.lazy, the non_lazy desideratum under SGD: the first hidden features' own change is order one in width. -/
+/-- μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. At the order-one parameters with y ≠ 0, one executed SGD step moves the first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η² y² with probability → 1, for a width-independent c ≥ 2⁻³⁸.
+    Used by: solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one SGD step of that instance (order one in width). -/
 def feature_learning_order_one_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ (2 ^ 960 : ℝ)⁻¹ → |y| ≤ 1 → y ≠ 0 →
     0 < featureMovementConstant ∧ (2 ^ 38 : ℝ)⁻¹ ≤ featureMovementConstant ∧

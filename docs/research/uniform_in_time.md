@@ -1,7 +1,8 @@
 # Uniform-in-time width limit: gpt-6-pro proof (2026-11-01, unverified)
 
 This is the external answer to `results/pro_prompts/P1_uniform_in_time.md` (task 57's question), kept as the
-formalisation target. Nothing here is checked yet; labels are the source's. The setting is the μP two-hidden-layer
+formalisation target. §3 and the order-one part of §8 are formalised (#80, claims area `UniformInTime`); the
+rest is unverified. Labels are the source's. The setting is the μP two-hidden-layer
 MLP of the prompt: tanh, a single input, squared loss, SGD at lr η. In the coordinates u = h¹, A = W², a = nW³, the
 initial law is u, a ~ N(0, I) and A ~ N(0, 1/n).
 
@@ -42,7 +43,8 @@ through ‖D(w) − D(w′)‖₄,ₙ ≤ √(2‖w − w′‖ₙ) for D = sech
 **Feature learning (proved).** The first-layer activation change converges to
 J(η, y) ≥ 2⁻²⁵η²y² > 0, through the row-conditioning identity
 b₀ =d (⟨v₀, p₀⟩ₙ/q₁ₙ)x₀ + √mₙ P_x G. With probability → 1, the second-layer change is ≥ 2⁻¹⁷η|y|. Both are Θ(1) in
-width, though tiny in constant.
+width, though tiny in constant. Formalised as a weaker lower bound: ‖x₁ − x₀‖ₙ² ≥ 2⁻³⁸η²y² with probability → 1
+(`feature_learning`, for η|y| ≤ 1/98304).
 
 **Caveat.** The constants are only sufficient. The event needs n ≫ 2¹⁵⁸ before its probability bound bites, so this
 is an asymptotic statement only.
@@ -92,7 +94,7 @@ The answer to `results/pro_prompts/P1b_followup.md` (full text `results/pro_answ
   - **Formalised (#80, `UniformInTime/OrderOne*`, `Uniform`):** with constants re-derived for the net-provable
     ‖A₀‖_op ≤ 8 (the source's 5/2 needs Gordon's inequality): |y| ≤ 1, η ≤ 2⁻⁹⁶⁰, b* = 2⁻³², rate 1 − η(15/16)2⁻¹⁰³,
     all-time ‖a_t‖ₙ ≤ 2⁵², ‖A_t‖_op ≤ 2¹⁵⁸; P(E_nᶜ) ≤ … + 2⁶⁴/n, so the bound is vacuous below n ≈ 2⁶⁴. Single
-    example. First-step feature motion is certified (`feature_learning_*`, c ≥ 2⁻³⁸).
+    example.
 - **Rates (proved).** An exponential prefix C e^{am} and a tail e^{−ρt} give exactly sup_t = O_P(n^{−ρ/(2(a+ρ))}), sharp as
   an implication; a polynomial prefix would give n^{−1/2}(log n)^p (conditional).
 - **Adam (proved).** A fixed raw ε changes the width limit to momentum SGD. A local all-time theorem for bias-corrected
