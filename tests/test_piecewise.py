@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, validate
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, mono_max,
                                         mono_min, witness)
 from tensor_engine.errors import DerivationError, ScaleTooComplex
@@ -343,9 +343,11 @@ def test_a_stream_is_read_at_its_starts_first_step_change():
     the blocks read and are sized by that trained scale, so their writer's lr has no outer factor (read at the init
     scale it was capped at min(inner^-1, L^1/2 inner^-1 outer^-1/2))."""
     d = derive_for(_readout_into_stack(), ADAM)
-    assert d.issues == [] and d.joint_optimality_unchecked == []
+    assert d.issues == [] and d.joint_optimality_unchecked == [] and d.assumptions.grown_starts == ("mid",)
     assert d.forward["mid"] == ONE and d.forward["merge"].get("outer") == Fraction(-1, 2)
     assert d.params["mid.down"].mu == Mono.of(inner=-1)
+    # what a measurement at init sees (conformance compares with it): the start's init scale
+    assert validate._init_forward(d)["mid"].get("outer") == Fraction(-1, 2)
 
 
 def test_a_stream_whose_start_does_not_change_is_read_at_its_init_scale():
