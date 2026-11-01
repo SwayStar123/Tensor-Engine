@@ -61,6 +61,15 @@ def test_normalised_steps_do_not_read_the_init_gradient(optimizer):
     assert all(r.grad_init is None for r in d.params.values())
 
 
+def test_a_falling_step_is_sized_by_the_training_gradient():
+    """`Optimizer.step_gradient` reads the peak only for a step growing with the gradient (degree > 0): Shampoo's
+    inverse-root step (degree -1) is sized at the training scale even where the init gradient is the larger."""
+    from tensor_engine.calculus import SHAMPOO2
+    r = derive_for(normalised_projection(), SGD).params["W_r"]
+    assert SHAMPOO2.noise_powers(r.param, r.geometry)[0] < 0 and r.grad_peak != r.grad
+    assert SHAMPOO2.step_gradient(r) == r.grad and SGD.step_gradient(r) == r.grad_peak
+
+
 def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_the_init_gradient_sizes(monkeypatch):
     """A regime the readout's backward reads at the init gradient scale only reaches the parameters upstream whose init
     gradient exceeds the training one (embed, ln, W_r), not ln_r (sized by its training gradient), nor any parameter

@@ -1,7 +1,6 @@
 """`attained step magnitude` follows each executed step's damping (`calculus.Transform.needs_attained_step`), checked
 against the executed step; `Transform.keeps_row_space` and `Transform.unit_rows` are checked against it too."""
 import dataclasses
-import inspect
 
 import numpy as np
 import pytest
@@ -14,6 +13,7 @@ from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_
                                     Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Wrapper,
                                     executed_transforms, uncertified_capture)
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
+from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.dual import Dual
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -232,7 +232,7 @@ def test_a_unit_row_moment_is_its_own_guard():
         assert wrapper.unit_rows(geometry["W_out"]) and not wrapper.unit_rows(geometry["W_h1"]), wrapper.name
 
 
-POLAR_BAND = inspect.signature(spectrum_status).parameters["polar_band"].default    # the saturated branch's band
+POLAR_BAND = tuple(float(NEWTON_SCHULZ_BAND.value(k)) for k in ("lo", "hi"))    # the saturated branch's band
 
 
 def _newton_schulz_rows(fan_out, fan_in, rank):
