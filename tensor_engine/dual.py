@@ -1,9 +1,9 @@
 """Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`; exact at eps 0 for lines and the
-sign, within Newton-Schulz's band for an operator norm, within max(1, C) / (1 - γ) in a max of uses' norms,
-`max_norm`), read off the graph: the steepest-descent form of Modula's normalised updates
-(`docs/papers/modular_norm.md`). Each kind's unit-norm
-step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T ("spectral", executed by Muon's
-Newton-Schulz, scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the sign ("sign"). The
+sign, within Newton-Schulz's band for an operator norm, within max(1, C) / (1 - γ) in a max of uses' norms
+whose governing step is a line's or the sign's, `max_norm`; a Newton-Schulz governing step is not covered), read off
+the graph: the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's
+unit-norm step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T ("spectral",
+executed by Muon's Newton-Schulz, scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the sign ("sign"). The
 step moves its block's output by O(1) per unit lr, so the lr keeps only the engine's derived coefficients (depth,
 batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.
 

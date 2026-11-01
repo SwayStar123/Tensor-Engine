@@ -175,12 +175,30 @@ DUAL_STEP = Claim(
 """,
 )
 
+def _damped_lines(line: str, inner: str) -> str:
+    """`max_norm_step` (h) for the lines indexed by ``line`` (rows: "i", columns: "j"), as Lean."""
+    norm = f"Real.sqrt (∑ {inner}, X i j ^ 2)"
+    sum_norms = f"(∑ {line}, {norm})"
+    ball = lambda b: f"∀ {line}, ∑ {inner}, {b} i j ^ 2 ≤ r ^ 2"
+    nonzero = f"∑ {inner}, X i j ^ 2 ≠ 0"
+    primed = "X i j'" if line == "i" else "X i' j"
+    return f"""(∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r eps γ : ℝ), 0 ≤ r → 0 ≤ eps →
+  (∀ i j, L i j = r * (X i j / (Real.sqrt (∑ {inner}', {primed} ^ 2) + eps))) →
+  γ = eps * (∑ {line}, {norm} / ({norm} + eps)) / {sum_norms} →
+  ({ball('L')}) ∧ {_pair('X', 'L')} = (1 - γ) * (r * {sum_norms}) ∧
+  (∀ B : Matrix (Fin m) (Fin n) ℝ, ({ball('B')}) → (1 - γ) * ({_pair('X', 'B')}) ≤ {_pair('X', 'L')}) ∧
+  γ ≤ eps * ((Finset.univ.filter (fun {line} => {nonzero})).card : ℝ) / {sum_norms} ∧
+  ∀ μ : ℝ, 0 < μ → (∀ {line}, ∑ {inner}, X i j ^ 2 = 0 ∨ μ ≤ {norm}) → γ ≤ eps / (μ + eps) ∧
+    ∀ B : Matrix (Fin m) (Fin n) ℝ, ({ball('B')}) → (1 - eps / (μ + eps)) * ({_pair('X', 'B')}) ≤ {_pair('X', 'L')})"""
+
+
 MAX_NORM_STEP = Claim(
     name="max_norm_step",
     used_by=("max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their "
              "max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes), "
              "max_norm.rescaled (the own step rescaled into every use's ball, which `max_norm.step` takes per group), "
-             "max_norm.certified (the duality gap of the ADMM solve)"),
+             "max_norm.certified (the duality gap of the ADMM solve), unit_ball.UnitBall.lmo with eps (a line use's "
+             "damped own step, which `dual.Dual.direction` and `max_norm.step` take: (h))"),
     statement=("On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are at "
                "most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= sqrt(n) "
                "b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if every row has "
@@ -207,11 +225,14 @@ MAX_NORM_STEP = Claim(
                "P and every n_j(D / s) <= 1, and every X in P and all balls has (1 - gamma) <G, X> / max(1, C) <= "
                "<G, D / s>; if C <= 1, s = 1 and (1 - gamma) <G, X> <= <G, D> there. gamma is the tangent step's "
                "certified gap (`tangent.steepest`: <G, D> >= (1 - gap) ||G + N||_* >= (1 - gap) <G, A> for tangent A in "
-               "its ball, `tangent_duality` (i); its zero step below the rounding floor is not covered). (h) The own step of a line use, damped by "
-               "eps (`UnitBall.lmo`; rows here, columns on the transpose), L_i = r x_i / (|x_i| + eps), is in the ball "
-               "and a (1 - gamma)-maximiser over it with gamma = eps / (mu + eps), mu > 0 at most every nonzero line's "
-               "norm; the sign's is exact (gamma = 0, `tangent_duality` (h)); an operator use's Newton-Schulz step is "
-               "not covered (its band, `spectral_entry_scale`). Exponent reading: sqrt(N^size) = N^(size / 2)."),
+               "its ball, `tangent_duality` (i); its zero step below the rounding floor is gamma = 1, the gap it "
+               "records). (h) The own step of a line use damped by eps (`UnitBall.lmo`), by rows and by columns, L_i = "
+               "r x_i / (N_i + eps) with N_i = |x_i|, is in the ball, has <X, L> = (1 - gamma) r Sum_i N_i exactly "
+               "with gamma = eps Sum_i N_i / (N_i + eps) / Sum_i N_i, and is a (1 - gamma)-maximiser over the ball; "
+               "gamma <= k eps / Sum_i N_i (k nonzero lines: small where the mass is) and gamma <= eps / (mu + eps), "
+               "mu > 0 at most every nonzero line's norm, with the maximiser at that gamma too. The sign's step is "
+               "exact (gamma = 0, `tangent_duality` (h)); an operator use's Newton-Schulz step is not covered (its "
+               "band, `spectral_entry_scale`). Exponent reading: sqrt(N^size) = N^(size / 2)."),
     terms=((("size", F(1, 2)),),),
     lean_identity=f"""
 (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
@@ -275,12 +296,8 @@ MAX_NORM_STEP = Claim(
     (∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * ({_pair('G', 'X')}) / max 1 C ≤ {_pair('G', 's⁻¹ • D')}) ∧
     (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
       ∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * ({_pair('G', 'X')}) ≤ {_pair('G', 'D')})) ∧
-∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r eps μ : ℝ), 0 ≤ r → 0 ≤ eps → 0 < μ →
-  (∀ i, ∑ j, X i j ^ 2 = 0 ∨ μ ≤ Real.sqrt (∑ j, X i j ^ 2)) →
-  (∀ i j, L i j = r * (X i j / (Real.sqrt (∑ j', X i j' ^ 2) + eps))) →
-  (∀ i, ∑ j, L i j ^ 2 ≤ r ^ 2) ∧
-  ∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) →
-    (1 - eps / (μ + eps)) * ({_pair('X', 'B')}) ≤ {_pair('X', 'L')}
+{_damped_lines('i', 'j')} ∧
+{_damped_lines('j', 'i')}
 """,
     lean_scaling="""
 ∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ ({c0_size} * s)

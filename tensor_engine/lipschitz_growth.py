@@ -177,7 +177,8 @@ def _part(bound: Bound, ray: Mapping[str, Fraction], leaf) -> tuple[float | None
 def blocks_product(factor: Bound, stack: Stack, ray: Mapping[str, Fraction], leaf) -> Growth:
     """The growth of the product of the blocks' factors (each ``factor``, one block's): along a ray that does not grow
     the stack, the fold of `claims.GROWTH_ALGEBRA`'s product. Else, with factor = c + R (c its exact part constant, R
-    the rest, >= 0, of exponent e on the ray, exact and uniform over blocks) and d > 0 the block count's exponent on it
+    the rest, >= 0, of exponent e on the ray, exact and uniform over blocks, read as `RESIDUAL_PRODUCT`'s one-sided
+    bounds by `GROWTH_ALGEBRA`'s bridge) and d > 0 the block count's exponent on it
     (`claims.RESIDUAL_PRODUCT`): c > 1: faster (every block multiplies by more than c); c = 1: no R gives 1, R faster
     than every power or d + e > 0 gives faster, d + e < 0 gives bounded (power 0), d + e = 0 bounded only if sum R is
     (assumed); c < 1, 0 or undetermined: open."""

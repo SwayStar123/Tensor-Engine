@@ -3,9 +3,9 @@ bias's slices), each a `UnitBall` on its use's part of the (rows, cols) view.
 
 The use governing a group of overlapping uses along the scaling axes (`ParamNorm.governs`) has its own step rescaled
 into every ball (`rescaled`): for an own step that is a (1 - γ)-maximiser in its ball, within max(1, C) / (1 - γ) of
-steepest descent, with C = max_j sup n_j / n_k (`bound`; claim `max_norm_step` (g)). γ: eps / (eps + the smallest
-nonzero line norm) for a damped line step ((h)), 0 for the sign, the certified gap for a tangent step; an operator
-use's Newton-Schulz step is not covered.
+steepest descent, with C = max_j sup n_j / n_k (`bound`; claim `max_norm_step` (g)). γ: eps Sum_i N_i / (N_i +
+eps) / Sum_i N_i over the line norms N_i for a damped line step ((h)), 0 for the sign, the certified gap for a
+tangent step; an operator use's Newton-Schulz step is not covered.
 ``solve``: where C > 1, an ADMM solve to a certified gap (`certified`).
 """
 from __future__ import annotations
