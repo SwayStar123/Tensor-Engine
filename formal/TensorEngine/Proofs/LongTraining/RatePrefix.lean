@@ -90,8 +90,8 @@ theorem tanh_logistic_limitOutput_prefix {η : ℝ} (hη : η ≠ 0) {T t : ℕ}
   obtain ⟨hinj, hdact, hdact2, hdl, hbd⟩ := tanh_logistic_T_hyps
   exact limitOutput_prefix lip_tanh lip_dtanh lip_dlogistic hη hinj hdact hdact2 hdl hbd le_rfl ht
 
-/-- Growing-horizon convergence to the canonical time-t limit at the current learning rate.
-    For a constant schedule this is one infinite limit path. -/
+/-- Diagonal convergence to the canonical time-t limit through the inverse-budget horizon.
+    A constant learning rate gives one infinite limit path; no horizon growth rate follows here. -/
 theorem tanh_logistic_growing_horizon_path (η : ℕ → ℝ) (hη : ∀ T, η T ≠ 0) :
     let H := trainingHorizon Real.tanh (fun x => 1 - Real.tanh x ^ 2) dlogistic 2 η
     Tendsto H atTop atTop ∧ ∀ ε > 0,

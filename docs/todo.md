@@ -218,12 +218,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      a rate at a zero pivot of a reused use (missing: a moment bound on 1/L̂ there); a training-coefficient width
      (missing: exact limit moments of the engine's training program; `tp/` is Monte Carlo); the general theorem stays
      exponent-only (its Lipschitz constants compound through products per instruction);
-   - Long training (task 57, partial): Gaussian tanh/logistic now has a proved diverging inverse-certificate horizon;
-     structured all-layer contraction and Gaussian fixed-feature all-time rates have nonconstant witnesses.
-     Open `T≤c log n` and polynomial/all-time Gaussian feature learning: first prove a coupling with uniform
-     one-step stability and `n^-1/2` defect on an invariant high-probability set (or bypass the degrading reused
-     pivots). Duration transfer for moving-parameter Adam/noisy feature learning first needs this joint coupling
-     with filter states and conditional noise; the frozen weak-force theorem does not supply it.
+   - Long training (task 57, revised): the actual Gaussian tanh/logistic `tState` network now has a quantitative
+     certificate at constant η = 1, κ = 2. Its actual pivot floor, parameter recursion and rate coefficients give
+     `trainingWidthBudget(T) ≤ 2^(2^(504096*(T+1)^4*(Nat.log 2 (T+2)+1)))`. With
+     `L = Nat.log 2 (Nat.log 2 n)` and `h(n) = Nat.nthRoot 4 (L/(504096*(Nat.log 2 (L+2)+1))) - 1`, the selected
+     horizon satisfies `h(n) ≤ H(n)` at every width and eventually `H(n) ≤ 8*504096*h(n)`, with `h(n) → ∞`.
+     This bounds the certificate, not the network's maximal stable training duration (formalization.md, task 57).
+     A separate full Gaussian deep-linear network, with squared loss, fixed target `1/20000` and
+     `0 < η ≤ 1/1000`, has executed-to-limit output convergence uniformly over all times and a nonvanishing first
+     change of its second hidden preactivation in root-mean-square norm. Its optimization residual contracts on one
+     event of probability tending to one. Its discrepancy cannot satisfy `e(1) ≤ q*e(0)+C/√n` on such events for any fixed
+     `q ∈ [0,1]`, `C ≥ 0` (`gaussian_tState_no_fixed_C_probability_one`). Open: a fixed-confidence discrepancy
+     bound with `C(δ)`, all-time nonlinear tanh feature evolution, and sharper usable certificates. Duration
+     transfer, noisy training, Adam, and verification of `sde.schedule` remain open; the noisy and adaptive cases
+     additionally require control of conditional noise and filter states.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

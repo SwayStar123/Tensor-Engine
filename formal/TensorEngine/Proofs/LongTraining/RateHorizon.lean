@@ -1,5 +1,5 @@
-/- A growing Gaussian training horizon obtained from the existing finite-horizon
-   certificate. The inverse budget below is explicit; no logarithmic growth is claimed. -/
+/- Diagonal Gaussian training convergence from finite-horizon certificates.
+   The noncomputable inverse budget has no growth estimate in this module. -/
 import TensorEngine.Proofs.LongTraining.RatePivot
 import TensorEngine.Proofs.RatesGeneral.Train
 import Mathlib.Data.Nat.Find
@@ -45,10 +45,11 @@ def trainingVarianceBudget (act dact dl : ℝ → ℝ) (κ η : ℝ) (T : ℕ) :
 def trainingWidthBudget (act dact dl : ℝ → ℝ) (κ η : ℝ) (T : ℕ) : ℕ :=
   ⌈((T : ℝ) + 1) ^ 2 * trainingVarianceBudget act dact dl κ η T⌉₊ + 1
 
-/-- Largest horizon certified by the explicit recursion at this width. -/
+/-- Largest certified horizon at most n, or zero if no such horizon exists. -/
 def trainingHorizon (act dact dl : ℝ → ℝ) (κ : ℝ) (η : ℕ → ℝ) (n : ℕ) : ℕ :=
   Nat.findGreatest (fun T => trainingWidthBudget act dact dl κ (η T) T ≤ n) n
 
+/-- The inverse-budget construction diverges for any finite-valued budget. -/
 lemma trainingHorizon_tendsto (act dact dl : ℝ → ℝ) (κ : ℝ) (η : ℕ → ℝ) :
     Tendsto (trainingHorizon act dact dl κ η) atTop atTop := by
   apply tendsto_atTop.2
@@ -76,7 +77,7 @@ lemma executedOutput_rate {t n : ℕ} (ht : t ≤ T) (hn : 1 ≤ n) {ε : ℝ} (
   (netsor_mlp_t_steps_rate ha hd hl ha0 hdb hl0).2
     (trainingPivotFloor_pos _ _ _ _ _) (trainingPivotFloor_ok hND) t ht n hn ε hε
 
-/-- A uniform finite-horizon statement for the executed Gaussian network, with no rate assumption. -/
+/-- The fixed-horizon rate and a union bound give the stated width certificate. -/
 theorem executedOutput_uniform_budget {n : ℕ}
     (hn : trainingWidthBudget act dact dl κ η T ≤ n) :
     matsLaw (tK T + 1) n {Ws | ∃ t ≤ T, 1 / ((T : ℝ) + 1) ≤
@@ -140,9 +141,8 @@ theorem tanh_logistic_uniform_budget {η : ℝ} (hη : η ≠ 0) (T : ℕ) {n : 
   exact executedOutput_uniform_budget ha hd hl ha0 hdb hl0
     (mlpT_nonDegenerate lip_tanh lip_dtanh lip_dlogistic hη hinj hdact hdact2 hdl hbd) hn
 
-/-- A diverging training horizon for the Gaussian tanh/logistic MLP, uniformly over
-    all earlier times. Its growth is the inverse of the displayed certificate,
-    not a claim of logarithmic growth. The learning rate may depend on the horizon. -/
+/-- Diagonal convergence through the inverse-budget horizon, with no growth estimate.
+    The learning rate may depend on the horizon. -/
 theorem tanh_logistic_growing_horizon (η : ℕ → ℝ) (hη : ∀ T, η T ≠ 0) :
     let H := trainingHorizon Real.tanh (fun x => 1 - Real.tanh x ^ 2) dlogistic 2 η
     Tendsto H atTop atTop ∧ ∀ ε > 0,

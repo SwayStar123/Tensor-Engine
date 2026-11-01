@@ -1,5 +1,5 @@
-/- A quantitative pivot floor for each finite training horizon, derived from the
-   nondegeneracy theorem for the actual tanh/logistic SGD program. -/
+/- A positive finite minimum of training pivots. No lower bound in the horizon is
+   supplied by this construction. -/
 import TensorEngine.Proofs.Programs.General.X.MlpT
 import TensorEngine.Proofs.RatesGeneral.Defs
 
@@ -42,7 +42,7 @@ def trainingPivot (act dact dl : ℝ → ℝ) (η : ℝ) (T u : ℕ) : ℝ :=
       (thetaStarG (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T)
         (tPsi act dact dl η T) (tK T) u)) u u
 
-/-- Explicit finite minimum; its horizon dependence is not claimed to be uniform. -/
+/-- Noncomputable finite minimum of the limit pivots, with no horizon estimate. -/
 def trainingPivotFloor (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) : ℝ :=
   finitePivotFloor (trainingPivot act dact dl η T) (tK T)
 

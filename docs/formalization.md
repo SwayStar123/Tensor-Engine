@@ -1001,39 +1001,45 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   with a rate; relu training rate (`KinksOK` alone gives n^-1/4: findings 2026-11-01; a margin condition restores
   n^-1/2); a training-coefficient width (exact limit moments of the engine's training program)
 
-- Task 57, **partial, proved in Lean** (`Proofs/LongTraining/`): `tanh_logistic_growing_horizon_path` derives
-  uniform-in-time convergence of the executed Gaussian `GenX.tState` from `netsor_mlp_t_steps_rate`, with all
-  finite-horizon pivots discharged and limit-prefix consistency proved. Its diverging horizon inverts the full,
-  noncomputable certificate; no elementary growth rate or practical width is established.
-  `tPhiC_unit_double_exponential` proves the inherited regularity
-  constant is already at least `2^(2^(T+1))` at unit coefficients, not an actual-error lower bound.
-  `tanh_logistic_executed_output_tail` gives the inherited tail above `1+|η|t+ε`; the limit output is bounded by
-  `1+|η|t` and its logistic force below by `1/(1+exp(1+|η|t))`, without assuming pivot conditioning.
-  `executed_log_horizon_counterexample` separately proves failure at every logarithmic coefficient
-  `1/(d log 2)` (`d≥1`) for a correlated all-layer initialization and linear loss `ℓ(f)=-f`, despite convergence at
-  each fixed time and an initial output gap at most `7/sqrt(n)`. This does not refute a Gaussian-init theorem.
-- **Proved in Lean, restricted witnesses:** `balanced_uniform_width_limit` trains all three linear-MLP layers on a
-  contracting invariant interval, with error at most `3/(100 sqrt(n))` for every time and a two-atom random witness.
-  Its rank-one initialization is correlated, not Gaussian. `constantOut_squared_uniform_limit` instead uses iid
-  Gaussian initialization and gives the all-time tail `1/(n ε²)`, but activation 1 freezes hidden features. At lr 2
-  its errors reflect without shrinking: strict contraction is not necessary. `squared_loss_no_global_contraction`
-  shows that strongly convex output loss alone permits an expanding executed step at every positive lr.
-- **Duration, proved in Lean in these subfamilies:** lr `η/sqrt(T)` converges to output 1 on the balanced squared-loss
-  family (optimization time diverges; not a preserved finite-time trajectory). In the Gaussian constant-feature
-  family, the additional weak force `ℓ'_T=-1/sqrt(T)` gives endpoint `η` with tail `1/(n ε²)`; fixed force instead
-  diverges, including an all-layer balanced example. These verify restricted consequences and missing premises of
-  `sde.schedule`; no engine exponent changes. **Open:** logarithmic Gaussian feature-learning horizons and Gaussian
-  all-time contraction first need a trained-state coupling with horizon-independent stability/defect bounds on an
-  invariant high-probability set; finite pivot positivity supplies no quantitative horizon bound. Moving-parameter
-  Adam and noisy feature learning first need the analogous coupling including filter states and conditional noise.
-  On paper, a uniform one-step coupling factor `C>1` gives the usual `C^T/sqrt(n)` barrier and permits
-  `T≤log(n)/(4 log C)`; the missing network coupling, not this scalar implication, is the open part.
-- **Finite-batch noise, proved in Lean:** `noisyTerminal_law`, `noiseLimit_law` and `noisyPath_uniform_limit` execute
-  the `GenX.netStep*` operations with constant features and independent Gaussian sample losses. At `T` steps,
-  batch `B`, mean force `φ/sqrt(BT)` and lr `η sqrt(B/T)`, the endpoint is exactly `N(ηφ,η²+1/n)`; its same-noise
-  limit is `N(ηφ,η²)` (nondegenerate for `η≠0`), with coupling tail `1/(n ε²)` uniformly through the horizon.
-  The force is parameter-independent, so this does not address noisy feature learning. Engine token duration is
-  `D=BT`: this is weak-force SGD's `ηB/sqrt(D)` (`sde.schedule`), with the same duration exponent at fixed batch.
+- Task 57, revised scope (`Proofs/LongTraining/`): **an elementary horizon for the actual Gaussian tanh/logistic
+  network**, with constant learning rate η = 1 and regularity parameter κ = 2. The actual inverse pivot floor is at
+  most `2^(2^(500000*(T+1)^2))` (`tanh_unit_inverse_pivot_double_exp`). Its proof bounds Gaussian physical-state
+  moments independently of inverse pivots, then lower-bounds fresh-coordinate tanh and tanh-derivative residual
+  variances. The resulting bound on `trainingWidthBudget(T)` is
+  `2^(2^(C*(T+1)^4*(Nat.log 2 (T+2)+1)))`, with `C = 504096`; it includes the actual pivot floor and the parameter
+  and rate recursions (`tanh_logistic_unit_width_budget_upper`). Monotonicity in κ, |η| and the parameter bound, and
+  the link from input regularity to `rMom.A`, are proved in `BudgetMonotone` and `BudgetBounds`.
+  Write `L = Nat.log 2 (Nat.log 2 n)` and
+  `h_C(n) = Nat.nthRoot 4 (L / (C*(Nat.log 2 (L+2)+1))) - 1`, using natural-number division and subtraction.
+  The exact selected horizon `H(n) = trainingHorizon tanh dtanh dlogistic 2 (fun _ => 1) n` satisfies
+  `h_C(n) ≤ H(n)` at every width, `h_C(n) → ∞`, and eventually `H(n) ≤ 8*C*h_C(n)`
+  (`tanh_logistic_unit_horizon_sandwich`). Thus this
+  certificate selects a horizon of order `(log log n / log log log n)^(1/4)`. The fixed-time rate and prefix
+  consistency give convergence of the executed output path uniformly through the explicit horizon
+  (`tanh_logistic_unit_explicit_horizon_path`). These bounds describe
+  the certificate's growth; its upper bound is not an instability theorem for the network.
+
+  **All-time Gaussian training in a separate strongly convex loss example:** identity activation, squared output
+  loss with fixed target `y = 1/20000`, and constant `0 < η ≤ 1/1000`. All three parameter groups use the executed
+  SGD updates; the active input column, full hidden matrix and readout have iid Gaussian initialization.
+  On one initial event whose probability tends to
+  one, the optimization residual contracts by `1-η/32` at every time (`gaussianLinearOutput_residual_contraction`).
+  That common optimization tail and fixed-time tensor-program limits prove executed-to-limit output convergence
+  uniformly over **all** times (`gaussian_tState_uniform_all_times`), hence over every polynomial horizon.
+  After the first simultaneous U/W update, the second hidden preactivation changes by more than `η*y/8` in
+  root-mean-square norm with probability tending to one (`gaussianHiddenIncrement_nonvanishing`). Thus the
+  all-time result allows nonvanishing actual hidden-feature movement in this deep-linear network.
+
+  **Exact obstruction to the requested discrepancy recursion:** in that same nonzero-target Gaussian network,
+  for every fixed `q ∈ [0,1]` and finite `C ≥ 0`, the probability of violating
+  `e(1) ≤ q*e(0) + C/√n` does not tend to zero (`gaussian_tState_no_fixed_C_probability_one`). Here `e(t)` is the
+  absolute executed-to-limit output discrepancy. Gaussian radial contiguity proves the obstruction already at the
+  first step. It rules out this bound on events whose probability tends to one with fixed C; a fixed-confidence
+  bound with `C = C(δ)` remains open. The all-time theorem above uses optimization-residual contraction, not this
+  false discrepancy bound. It does not establish all-time tanh/logistic training, duration transfer, noisy training,
+  Adam, or `sde.schedule` verification. The constant-feature, recentered-noise and balanced scalar constructions
+  from the earlier version have been removed. Headline axiom checks use only `propext`, `Classical.choice` and
+  `Quot.sound`; validation builds only the touched modules' import closure.
 
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
