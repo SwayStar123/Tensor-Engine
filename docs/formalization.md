@@ -233,6 +233,16 @@ Statement review (what each says; what it does not):
 - `muon_rank_cap`: a bracket of +-40% on the op, not a point estimate.
 - `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
 
+## Learning-rate transfer (`Proofs/LearningRateTransfer.lean`)
+- [x] **Proved in Lean:** uniform loss error plus quadratic growth transfers compact-interval argmins;
+  a `C / sqrt(n)` loss error gives the explicit `sqrt(2C/c) n^-1/4` rate. A quadratic, interior,
+  nonconstant witness checks non-vacuity.
+- [ ] **Open:** uniform-in-learning-rate control for the executed nonlinear T-step SGD MLP. First missing
+  lemma: upgrade `netsor_mlp_t_steps_rate` from one fixed `η` to a tail bound uniform on `[a,b]`, with constants
+  locally uniform in `η` (for example by a learning-rate net and a finite-width Lipschitz bound).
+- [ ] **Open:** SP and engine-exponent necessity for this executed graph. First missing lemma: a lower bound on
+  the nonlinear finite-width loss response when one learning-rate exponent differs from the derived exponent.
+
 ## L2 — input capture (`claims/capture.py`, `capture.py`; `Proofs/Capture.lean`)
 - [x] Rule A (`capture_frame`): for every g, eps ≥ 0 and step count, the executed `Ops.orthogonalise` has
   (17/25)² ‖g u‖²/(‖g‖_F + eps)² ≤ ‖U u‖² ≤ (121/100)² ‖u‖², hence Σ_j ‖U x_j‖² ≥ (17/25)² γ ‖g‖_F²/(‖g‖_F + eps)²

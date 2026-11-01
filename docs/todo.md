@@ -1286,6 +1286,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## Open questions (not tasks yet)
 
+- **Nonlinear learning-rate transfer.** The abstract compact-argmin and `n^-1/4` implications are proved in Lean.
+  First missing lemma: a version of `netsor_mlp_t_steps_rate` uniform over a compact learning-rate interval;
+  thereafter prove the SP lower bound and single-exponent perturbation alternatives on the executed graph.
+
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.
 - Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/research/cross_arch_constants.md`).
