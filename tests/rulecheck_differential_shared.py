@@ -58,7 +58,7 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import Reduction, along_scale, total_size
+from tensor_engine.graph import Dim, Reduction, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
@@ -804,7 +804,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
         expected = real_terms(op, xs, change, live, frozen, replay)
         fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(a),
                   "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
-                  "xs": _l(xs)}
+                  "deviations": _devs(op, _copies(op, replay)[1]), "xs": _l(xs)}
         for c, key in DELTA_TERMS_CHANNELS:
             fields[key] = _l([change[t][c] for t in op.inputs])
         # the channels' terms, `None`-separated
@@ -2324,6 +2324,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
+        "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
@@ -2351,8 +2352,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr == "copy_axis":           # read by name too (`FixedSums`, `Deviation`): the op's own, another
-                    pair = (owner.attrs["copy_axis"], graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
+                elif attr == "copy_axis" or owner is not op and isinstance(owner.attrs.get(attr), Dim):
+                    # a dim read by name too (`FixedSums`, `Deviation`; an input's producer's): the owner's own, another
+                    pair = (owner.attrs[attr], graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 elif attr == "slots":               # the op's own names, the last two swapped
                     slots = tuple(owner.attrs["slots"])
                     pair = (slots, slots[:-2] + slots[:-3:-1])
@@ -2373,11 +2375,14 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                 if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
                     continue
                 field = fields.get(attr, attr)
-                if attr == "depth" and owner is not op:         # the stream an op's input is a view of
-                    field = "stack_depth"
+                if owner is not op:     # the stream an op's input is a view of, or the sums its producer fixes
+                    field = "stack_depth" if attr == "depth" else "fixed_sums"
                 encoded = []
                 for value in pair:
-                    if attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
+                    if field == "fixed_sums":
+                        owner.attrs[attr] = value
+                        encoded.append(_op_fields(op)["fixed_sums"])
+                    elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                         if isinstance(value, tuple):
                             size = total_size(value)
                         else:
