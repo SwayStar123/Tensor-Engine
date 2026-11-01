@@ -25,6 +25,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import KINDS
+from tools.desiderata_scan import MODEL_ZOO
 
 EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
 DIVIDES = tuple(k for k in KINDS if k not in ("sgd", "lion", "mars_lion"))   # divide by (a quantity that is 0) + eps
@@ -101,8 +102,8 @@ def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
 
 def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made():
     """Parameters whose first gradient is an exact zero product (the steps before a zero-init's dependents move) state
-    `ZERO_PRODUCTS`, and the exact saddle's `DegenerateInit` carries the condition: no mlp, attention or live-readout
-    parameter does. The zero-init parameter itself moves at step 1 and claims nothing."""
+    `ZERO_PRODUCTS`, and the exact saddle's `DegenerateInit` carries the condition: no attention or live-readout
+    parameter does (zoo-wide below). The zero-init parameter itself moves at step 1 and claims nothing."""
     readout = Graph()
     hidden = readout.act(readout.linear(readout.input("x", readout.dim("in")), readout.dim("hidden", width=1), "first"),
                          "relu")
@@ -111,7 +112,7 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
     d = derive_for(readout, ADAM)
     assert ZERO_PRODUCTS in d.stated
     assert ZERO_PRODUCTS in d.param_stated["first"] and ZERO_PRODUCTS not in d.param_stated["last"]
-    for graph in (mlp(), _attention(rotated=False), _attention(rotated=True)):
+    for graph in (_attention(rotated=False), _attention(rotated=True)):
         d = derive_for(graph, ADAM)
         assert ZERO_PRODUCTS not in d.stated and not any(ZERO_PRODUCTS in s for s in d.param_stated.values())
     saddle = Graph()
@@ -121,6 +122,19 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
     with pytest.raises(DegenerateInit, match=r"only while values are finite and eps does not vanish in the state dtype "
                                              r"\(exact zero products\)"):
         derive_for(saddle, ADAM)
+
+
+@pytest.mark.parametrize("model", MODEL_ZOO)
+def test_zero_products_are_stated_on_no_zoo_parameter_without_a_delayed_first_update(model):
+    """`ZERO_PRODUCTS` is stated exactly on the parameters whose first update waits for a zero-init's dependents
+    (`onset`'s update > 1), and globally only if on one of them."""
+    graph = MODEL_ZOO[model]()
+    d = derive_for(graph, SGD)
+    zero = {name for name, p in graph.params.items() if p.zero_init and not p.pretrained}
+    delayed = {name for name, u in onset(graph, zero).update.items() if u is not None and u > 1}
+    stated = {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s}
+    assert stated == delayed & set(d.param_stated)
+    assert (ZERO_PRODUCTS in d.stated) == bool(stated)
 
 
 # ----- (b) cancellations --------------------------------------------------------------------------------------------

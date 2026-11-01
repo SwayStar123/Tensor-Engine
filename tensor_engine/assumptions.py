@@ -227,7 +227,8 @@ ADAM_EPS_ABOVE_NOISE = Stated(
 )
 
 # Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
-# deadlock, claim `zero_gradient_fixed_point`) needs none of the kind below, only the finiteness condition stated here.
+# deadlock, claim `zero_gradient_fixed_point`) needs no exact-cancellation or exact-copies assumption, only the finiteness
+# and eps condition stated here.
 ZERO_PRODUCTS = Stated(
     "exact zero products",
     "A gradient that is identically zero because a zero-initialised parameter multiplies it (`onset`: the exact "
