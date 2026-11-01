@@ -489,7 +489,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   ≤ (9e^−8)^(n+m) (`trained_gaussian_event`); conditioning and in-probability transfer (`trained_conditioning`,
   `trained_in_probability`). `rule_model_mlp2_trained(_gaussian)`, `rule_model_mlp2_adam_trained(_gaussian)`,
   `rule_model_mlp2_muon_trained(_gaussian)`: the Lean model's evaluation of the 2-layer relu MLP
-  (`EvaluatesTo 1 Mlp2.ops`, checked equal to the engine's by the differential test) bounds E[1_E ms] of every tensor
+  (`EvaluatesTo 1 Mlp2.ops Mlp2.vals`, the exponents stated; checked equal to the engine's by the differential test,
+  and to the strict run by `Mlp2.evaluate_eq`) bounds E[1_E ms] of every tensor
   and channel change (not the unconditional E[ms]; in probability for the network,
   `trained_output_in_probability`), for ANY training history whose steps are Adam's executed directions (or Muon's
   orthogonalise) of ARBITRARY gradients (worst case; deterministic η, ε > 0), with no GIA and no assumed actions. Scope:
@@ -516,8 +517,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Composed (task 31): `attend_claims_spread` (spread causal softmax discharges p2; linear values of fixed tokens;
   witness `asWitness_claims`: dV on the most peaked draw `asStar`, dP = 0 in one channel, `asWitness_p2_gt` refutes
   the independent K = 1) and `residual_claims_last_matrix` (a last random matrix gives `Deep.ods`' orthogonality;
-  witness `rlWitness_claims`: blocks read the residual stream, `rl_stream` / `rl_dstream`). Still assumed: p1 / p3,
-  fixed tokens, pointwise bounded scores, the prop independence (fails under backpropagation)
+  witness `rlWitness_claims`: blocks read the residual stream, `rl_stream` / `rl_dstream`; its hypotheses hold at a
+  Gaussian init for changes not built through W_l). Still assumed: p1 / p3, fixed tokens, pointwise bounded scores, the
+  prop independence (fails under backpropagation)
 - [x] Round 4, dropout in the rule model (`Rules/Model.lean`: forward, delta incl. the noise channel, backward; the
   differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
   (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine
@@ -565,7 +567,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     κ Σ_(l<j) E[1_E ms dB_(l,P)] for the blocks' propagated changes (κ = 1 orthogonal; 1 + ρL equicorrelated with ρ = O(1/L));
     not implied by the rest (without it the Gronwall factor is exp(O(L)));
   - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: `ChangeR` at the evaluation's `stream` / `res` entries of the
-    max over blocks l ≤ L of E[1_E ms x_l] and E[1_E ms s_l] (`qStream`, dominating both tensors' quantities);
+    max over blocks l ≤ L of E[1_E ms x_l] and E[1_E ms s_l] (`qStream`, dominating both tensors' quantities): O(1),
+    an upper bound only;
   - witnesses on a ray where width AND depth grow (n = m = L = ⌈N⌉ + 1, ε = 1): both α (HORTH by a measure-preserving sign
     flip of each block's second matrix; HDEPTH with κ = 1 for zero changes) with zero history, and α = 1 with a nonzero
     (frozen-gradient, init-independent) Adam history (`prenorm_trained_nonvacuous`, `_history`).

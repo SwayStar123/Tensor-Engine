@@ -32,6 +32,7 @@ AREA = "TrainedAttention"
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.TrainedAttention.Finding",
                                  "TensorEngine.Proofs.TrainedAttention.GaussProb",
+                                 "TensorEngine.Proofs.TrainedAttention.ModelHdBasic",
                                  "TensorEngine.Proofs.RuleCheck.SweepConv",
                                  "TensorEngine.Rules.AttnHeadDim")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
@@ -86,7 +87,8 @@ _QUANTITIES = (
     "statement `ChangeR` about them is about the real quantities), and the forward values of the scores, the attention "
     "output and the logits are bounded by the base point's forward hypotheses (`BaseFwd`). Conclusion `ChangeR`: the "
     "forward quantity and each channel's change of every tensor is at most a constant times N^(2 e) for the exponent e "
-    "of the model's evaluation of the graph (`EvaluatesTo 1 AttnHd.ops` / `Attn.ops`), which the differential test "
+    "of the model's evaluation of the graph (`EvaluatesTo 1 AttnHd.ops AttnHd.vals` / `Attn.ops Attn.vals`, the lax run; the strict run "
+    "agrees, `AttnHd.evaluate_eq` / `Attn.evaluate_eq`), which the differential test "
     "(`sweep_builtin attn_head_dim_adam` / `attn_plain_adam`) checks equal to the engine's.")
 
 _HYPS = (
@@ -211,8 +213,8 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED = Claim(
   Rules.TrainedAttn.RandBase A r p V H D T net E β KS KZ KU → (∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ β) →
     ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∃ vs, Rules.EvaluatesTo 1 Rules.AttnHd.ops vs ∧ ∀ i (hi : i < vs.length),
-        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) vs[i]""",
+      Rules.EvaluatesTo 1 Rules.AttnHd.ops Rules.AttnHd.vals ∧ ∀ i (hi : i < Rules.AttnHd.vals.length),
+        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.AttnHd.vals[i]""",
 )
 
 RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL = Claim(
@@ -248,8 +250,8 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL = Claim(
   Rules.TrainedAttn.BaseOnly A r p V H D T net E β KS KZ KU → (∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ β) →
     ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∃ vs, Rules.EvaluatesTo 1 Rules.AttnHd.ops vs ∧ ∀ i (hi : i < vs.length),
-        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) vs[i]""",
+      Rules.EvaluatesTo 1 Rules.AttnHd.ops Rules.AttnHd.vals ∧ ∀ i (hi : i < Rules.AttnHd.vals.length),
+        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.AttnHd.vals[i]""",
 )
 
 TRAINED_ATTENTION_GAUSSIAN_EVENT = Claim(
@@ -313,8 +315,8 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
   (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) →
     Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∃ vs, Rules.EvaluatesTo 1 Rules.Attn.ops vs ∧ ∀ i (hi : i < vs.length),
-        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) vs[i]""",
+      Rules.EvaluatesTo 1 Rules.Attn.ops Rules.Attn.vals ∧ ∀ i (hi : i < Rules.Attn.vals.length),
+        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.Attn.vals[i]""",
 )
 
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
@@ -348,8 +350,8 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
   (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) →
     Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∃ vs, Rules.EvaluatesTo 1 Rules.Attn.ops vs ∧ ∀ i (hi : i < vs.length),
-        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) vs[i]""",
+      Rules.EvaluatesTo 1 Rules.Attn.ops Rules.Attn.vals ∧ ∀ i (hi : i < Rules.Attn.vals.length),
+        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.Attn.vals[i]""",
 )
 
 TRAINED_ATTENTION_NONVACUOUS = Claim(
@@ -404,11 +406,11 @@ TRAINED_ATTENTION_NONVACUOUS = Claim(
     Rules.TrainedAttn.BaseFwd Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.p
       Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D Rules.TrainedAttn.Witness.T
       Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 1 M0 M1 ∧
-    ∃ vs, Rules.EvaluatesTo 1 Rules.AttnHd.ops vs ∧ ∀ i (hi : i < vs.length),
+    Rules.EvaluatesTo 1 Rules.AttnHd.ops Rules.AttnHd.vals ∧ ∀ i (hi : i < Rules.AttnHd.vals.length),
       Rules.ChangeR Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r
         (Rules.TrainedAttn.qAll Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.p
           Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D Rules.TrainedAttn.Witness.T
-          Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 1 M0 M1 i) vs[i]""",
+          Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 1 M0 M1 i) Rules.AttnHd.vals[i]""",
 )
 
 TRAINED_ATTENTION_CHI_LOWER = Claim(
@@ -486,12 +488,12 @@ Rules.TrainedAttn.Scales Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.Tra
     Rules.TrainedAttn.BaseFwd Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
       Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T
       Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 1 M0 M1 ∧
-    ∃ vs, Rules.EvaluatesTo 1 Rules.AttnHd.ops vs ∧ ∀ i (hi : i < vs.length),
+    Rules.EvaluatesTo 1 Rules.AttnHd.ops Rules.AttnHd.vals ∧ ∀ i (hi : i < Rules.AttnHd.vals.length),
       Rules.ChangeR Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r
         (Rules.TrainedAttn.qAll Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
           Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T
           Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 1 M0 M1 i)
-        vs[i]
+        Rules.AttnHd.vals[i]
 """,
 )
 

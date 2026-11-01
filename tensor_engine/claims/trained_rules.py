@@ -21,7 +21,7 @@ from .core import F, PROBABILITY, Claim  # noqa: F401
 AREA = "TrainedRules"
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.Programs.General.X.MMom",
-                                 "TensorEngine.Proofs.RuleCheck.SweepConv",
+                                 "TensorEngine.Proofs.RuleCheck.Concrete", "TensorEngine.Proofs.RuleCheck.SweepConv",
                                  "TensorEngine.Proofs.TrainedRules.SplitBasic",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist4",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist5")
@@ -327,8 +327,8 @@ RULE_MODEL_MLP2_TRAINED = Claim(
                "" + _HYPS + _SCOPE + "NOTHING is assumed about how the changes (or the grown parts, steps, "
                "biases) depend on the init weights. Conclusion: every tensor's expected mean square at the base point "
                "and each channel's expected mean-square change (the change on E, zero off E) is at most a constant "
-               "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops`), "
-               "which the differential test checks equal to the engine's. The init matrix's action on each channel's "
+               "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops Mlp2.vals`, "
+               "the lax run; the strict run agrees, `Mlp2.evaluate_eq`), which the differential test checks equal to the engine's. The init matrix's action on each channel's "
                "change is bounded by its operator norm (`trained_opnorm_gain`) with the spectral gain the model's "
                "`propagationGain` dominates (`trained_propagation_gain`): W_in: 0, W_h1: 1/2, W_out: 1 (the "
                "'independent' reading would give 1/2 for W_out, which backprop-built changes violate). Not covered: "
@@ -339,7 +339,8 @@ RULE_MODEL_MLP2_TRAINED = Claim(
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TClaims M A r E →
-    ∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧ ∀ i (hi : i < vs.length), Rules.ChangeR A r (M.q i) vs[i]""",
+    Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+      Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
 RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
@@ -376,8 +377,8 @@ RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
   Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →
   Rules.Trained.Mlp2TClaims (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r
     (Rules.Trained.Mlp2Event Z1 Z2 Z3) →
-  (∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧ ∀ i (hi : i < vs.length),
-    Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) vs[i]) ∧
+  (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.Mlp2.vals[i]) ∧
   (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
     Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
   (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
@@ -412,7 +413,8 @@ RULE_MODEL_MLP2_ADAM_TRAINED = Claim(
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TBase M A r → (∀ N, ∀ ω, ω ∉ E N → Rules.Trained.Mlp2Vanish M N ω) →
   Rules.Trained.Mlp2Adam M A r →
-    ∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧ ∀ i (hi : i < vs.length), Rules.ChangeR A r (M.q i) vs[i]""",
+    Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+      Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
 RULE_MODEL_MLP2_MUON_TRAINED = Claim(
@@ -433,7 +435,8 @@ RULE_MODEL_MLP2_MUON_TRAINED = Claim(
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TBase M A r → (∀ N, ∀ ω, ω ∉ E N → Rules.Trained.Mlp2Vanish M N ω) →
   Rules.Trained.Mlp2Muon M A r →
-    ∃ vs, Rules.EvaluatesTo 1 Rules.MlpMuon.ops vs ∧ ∀ i (hi : i < vs.length), Rules.ChangeR A r (M.q i) vs[i]""",
+    Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+      Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
 _GAUSS_BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
@@ -451,11 +454,16 @@ _GAUSS_BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ 
   Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →"""
 
 
+# the model's evaluation of each graph (`X.evaluates`; the strict run agrees, `X.evaluate_eq`)
+_VALS = {"Mlp2.ops": "Mlp2.vals", "MlpMuon.ops": "Mlp2.vals"}
+
+
 def _gauss_concl(ops: str) -> str:
+    vals = _VALS[ops]
     return f"""
   Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r →
-  (∃ vs, Rules.EvaluatesTo 1 Rules.{ops} vs ∧ ∀ i (hi : i < vs.length),
-    Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) vs[i]) ∧
+  (Rules.EvaluatesTo 1 Rules.{ops} Rules.{vals} ∧ ∀ i (hi : i < Rules.{vals}.length),
+    Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.{vals}[i]) ∧
   (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
     Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
   (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
@@ -535,10 +543,10 @@ TRAINED_NONVACUOUS = Claim(
   Rules.Trained.ThetaSize Rules.Trained.Witness.A Rules.Trained.Witness.r Rules.Trained.Witness.n1
     (Rules.Mlp2.width 1) ∧
   0 < Rules.Exp.val Rules.Trained.Witness.A Rules.Trained.Witness.r (Rules.Mlp2.width 1) ∧
-  (∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧ ∀ i (hi : i < vs.length),
+  (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
     Rules.ChangeR Rules.Trained.Witness.A Rules.Trained.Witness.r
       ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2
-        Rules.Trained.Witness.Z3) Rules.Trained.Witness.net).q i) vs[i])""",
+        Rules.Trained.Witness.Z3) Rules.Trained.Witness.net).q i) Rules.Mlp2.vals[i])""",
 )
 
 TRAINED_OUTPUT_IN_PROBABILITY = Claim(
@@ -611,12 +619,13 @@ _EVENT = f"(Rules.Trained.Mlp2Event {_W}.Z1 {_W}.Z2 {_W}.Z3)"
 
 
 def _hist_identity(binders: str, net: str, opt: str, ops: str) -> str:
+    vals = _VALS[ops]
     return (binders +
             f"  Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc {_EVENT} ({net})) {_W}.A {_W}.r ∧\n"
             f"  Rules.Trained.Mlp2{opt} ({net}) {_W}.A {_W}.r ∧\n"
             f"  Rules.Trained.Mlp2IsGauss ({net}) {_W}.Z1 {_W}.Z2 {_W}.Z3 ∧\n"
-            f"  (∃ vs, Rules.EvaluatesTo 1 Rules.{ops} vs ∧ ∀ i (hi : i < vs.length), Rules.ChangeR {_W}.A {_W}.r\n"
-            f"    ((Rules.Trained.mlp2Trunc {_EVENT} ({net})).q i) vs[i]) ∧\n"
+            f"  (Rules.EvaluatesTo 1 Rules.{ops} Rules.{vals} ∧ ∀ i (hi : i < Rules.{vals}.length),\n"
+            f"    Rules.ChangeR {_W}.A {_W}.r ((Rules.Trained.mlp2Trunc {_EVENT} ({net})).q i) Rules.{vals}[i]) ∧\n"
             f"  (c ≠ 0 → ∀ N : ℝ, 1 ≤ N → {_W}.StepsNonzero ({net}) N)")
 
 

@@ -360,8 +360,9 @@ RULE_MODEL_MLP2_REAL = Claim(
         "mean squares with scale 1; the integrability of every tensor's and change's mean square (so no bound "
         "holds only through Lean's integral of a non-integrable function being 0). Conclusion: every tensor's "
         "expected mean square at the base point and its change per channel are at most a width-independent constant "
-        "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops`), "
-        "which the differential test checks equal to the engine's. Proof: each op's node hypotheses from the links "
+        "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops Mlp2.vals`, "
+        "the lax run; the strict run agrees, `Mlp2.evaluate_eq`), which the differential test checks equal to the "
+        "engine's. Proof: each op's node hypotheses from the links "
         "(forward: LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, "
         "ACT_LIPSCHITZ, the linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the "
         "evaluator's soundness (rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are "
@@ -370,8 +371,8 @@ RULE_MODEL_MLP2_REAL = Claim(
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
-  M.Claims A r → ∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧
-    ∀ i (hi : i < vs.length), Rules.ChangeR A r (M.q i) vs[i]""",
+  M.Claims A r → Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧
+    ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
 RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
@@ -402,8 +403,9 @@ RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
   Rules.SizeTheta Rules.wA Rules.wr Rules.wn1 (Rules.Mlp2.width 1) ∧
   Rules.SizeTheta Rules.wA Rules.wr Rules.wn2 (Rules.Mlp2.width 1) ∧
   (∀ a, 0 ≤ Rules.wr a) ∧
-  (∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧
-    ∀ i (hi : i < vs.length), Rules.ChangeR Rules.wA Rules.wr (Rules.witnessNet.q i) vs[i]) ∧
+  (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧
+    ∀ i (hi : i < Rules.Mlp2.vals.length),
+      Rules.ChangeR Rules.wA Rules.wr (Rules.witnessNet.q i) Rules.Mlp2.vals[i]) ∧
   (∀ (c v : ℝ), 0 < c → 0 < v → ¬ ∃ n : ℝ → ℕ, ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ v)""",
 )
 
