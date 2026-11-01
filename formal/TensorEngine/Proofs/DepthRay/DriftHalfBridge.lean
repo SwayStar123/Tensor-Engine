@@ -4,9 +4,8 @@
    `dxs_hasDerivAt`: `dxs` is the derivative at t = 0 of the executed stream after one executed SGD step
    (`ResNet.netStep`) at rates (tη, tηE/n); `prefix_tangent_executed` restates `prefix_tangent` on that derivative. -/
 import Mathlib.Analysis.Calculus.Deriv.Prod
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.ResidualLimit.Net
 import TensorEngine.Proofs.DepthRay.DriftHalf
+import TensorEngine.Proofs.ResidualLimit.Net
 
 open Finset Matrix MeasureTheory ProbabilityTheory TensorEngine.DepthRay.DriftHalf
 

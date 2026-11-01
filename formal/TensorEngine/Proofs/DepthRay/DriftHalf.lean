@@ -1,4 +1,5 @@
-/- The prefix bound of the α = ½ prop channel on an executed Gaussian network: the linear residual stack
+/- The prefix bound of the α = ½ prop channel on a linear Gaussian stack (`DriftHalfBridge` ties it to the executed network):
+   the linear residual stack
    x_{l+1} = (I + c B_l) x_l, B_l iid N(0, 1/n), Gaussian readout (loss gradient -v/n at the output), one SGD step
    to first order in its rates (blocks η, embedding ηE). At c = c0/√L the prop increments Q_l = c B_l δx_l satisfy
    E‖Σ_{l<j} Q_l‖² ≤ e^{3c0²} c0² (5 + 3c0²)/L · Σ_{l<j} E‖δx_l‖² for every width and depth (`prefix_tangent`): the
@@ -1074,8 +1075,8 @@ theorem prefix_iso (j : ℕ) (hj : j ≤ L) :
         congr 1
         exact Finset.sum_congr rfl fun l hl => (hD l (by have := Finset.mem_range.1 hl; omega)).symm
 
-/-- **The prefix bound of the prop channel** (`assumptions.DEPTH_COHERENCE` in L², the conclusion of `prefix_l2`, on
-    the executed network). Linear residual stack at its Gaussian initialisation, first-order change of one SGD step
+/-- **The prefix bound of the prop channel** (`assumptions.DEPTH_COHERENCE` in L², the conclusion of `prefix_l2`;
+    `DriftHalfBridge.prefix_tangent_executed` is the executed-network form). Linear residual stack at its Gaussian initialisation, first-order change of one SGD step
     (any rates η, ηE), c = c0 / √L, every j ≤ L and every width n:
     E|Σ_{l<j} Q_l|² ≤ e^{3c0²} c0² (5 + 3c0²) / L · Σ_{l<j} E|δx_l|². -/
 theorem prefix_tangent (hL : 0 < L) (c0 : ℝ) (j : ℕ) (hj : j ≤ L) :

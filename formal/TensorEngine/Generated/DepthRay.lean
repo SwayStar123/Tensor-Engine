@@ -2,10 +2,10 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/DepthRay.lean. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Proofs.DepthRay.AdamMlp
-import TensorEngine.Proofs.DepthRay.DriftHalf
+import TensorEngine.Proofs.DepthRay.DriftHalfBridge
 import TensorEngine.Proofs.DepthRay.InitLimit
 import TensorEngine.Proofs.DepthRay.Lower
-import TensorEngine.Proofs.DepthRay.OneStepODE
+import TensorEngine.Proofs.DepthRay.OneStepJoint
 import TensorEngine.Proofs.DepthRay.Prefix
 import TensorEngine.Proofs.DepthRay.SphereInit
 open MeasureTheory
@@ -288,7 +288,7 @@ def init_stream_limit_alpha_one_identity : Prop :=
       DepthRay.xRun act dact dl ε γ c L ηu ηW ηv ω (u, fun _ _ _ => 0, v) 1 l
         = fun i => (1 - ω) * u i + DepthRay.zbeta act dl ε γ c ηu ηW ω u v l * v i)
 
-/-- At c = c0/L with Gaussian blocks truncated to ‖W_k/√n‖ <= R (`DepthRay.tW`) and any set S of blocks removed, removing one more block m moves every backward signal δ_(L-k) by at most C/L in root mean square, E ms(δ_k(S) - δ_k(S ∪ {m})) <= (C/L)², uniformly in n and L, for ε > 0, C depending on c0, R, ‖v‖ and the bounds, exponential in |γ|/√ε (exponents only: vacuous at realistic ε). This is the first lemma of the one-step trained limit (`trained_limit_one_step_alpha_one`): the backward pass has O(1/L) sensitivity to one block. One input; the truncation event's probability is not bounded here.
+/-- At c = c0/L with Gaussian blocks truncated to ‖W_k/√n‖ <= R (`DepthRay.tW`) and any set S of blocks removed, removing one more block m moves every backward signal δ_(L-k) by at most C/L in root mean square, E ms(δ_k(S) - δ_k(S ∪ {m})) <= (C/L)², uniformly in n and L, for ε > 0, C depending on c0, R, ‖v‖ and the bounds, exponential in |γ|/√ε (exponents only: vacuous at realistic ε). This is the first lemma of the one-step trained limit (`trained_limit_one_step_alpha_one`): the backward pass has O(1/L) sensitivity to one block. One input; the truncation event's probability is bounded in `trained_limit_joint_ray_alpha_one` (`event_compl_le`).
     Used by: the engine's alpha = 1 `prop` entry L^-1/2 (`rules.depth_coherence`): the init-weight channel vanishes along the backward pass of the single-matrix pre-norm stack. -/
 def backward_leave_one_out_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
@@ -300,7 +300,7 @@ def backward_leave_one_out_identity : Prop :=
             - Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L (DepthRay.tW R (insert m S) Ws) u v k i)
           ∂Programs.matsLaw L n ≤ (C / L) ^ 2
 
-/-- On the event that every block has ‖W_k/√n‖ <= R, one SGD step (c = c0/L, η_W = η0 L, decay ω, embedding and readout lr ηu, ηv) of the executed single-matrix pre-norm network is within C/L in mean square (O(L^-1/2) in root mean square) of the same step from zero init branches, for the stream at every l <= L and for the output, uniformly in the width n. That counterpart is the exact Euler scheme (1 - ω) u + β_l v of `zbeta` (output ⟨ṽ¹, (1 - ω) u + β_L v⟩_n). Exponents only: C is double-exponential in |γ|/√ε and R. One step and one input, one decay ω for all groups, ε > 0, dact Lipschitz; the event's probability is not bounded here and T >= 2 steps are NOT covered.
+/-- On the event that every block has ‖W_k/√n‖ <= R, one SGD step (c = c0/L, η_W = η0 L, decay ω, embedding and readout lr ηu, ηv) of the executed single-matrix pre-norm network is within C/L in mean square (O(L^-1/2) in root mean square) of the same step from zero init branches, for the stream at every l <= L and for the output, uniformly in the width n. That counterpart is the exact Euler scheme (1 - ω) u + β_l v of `zbeta` (output ⟨ṽ¹, (1 - ω) u + β_L v⟩_n). Exponents only: C is double-exponential in |γ|/√ε and R. One step and one input, one decay ω for all groups, ε > 0, dact Lipschitz; the event's probability is bounded in `trained_limit_joint_ray_alpha_one` (`event_compl_le`) and T >= 2 steps are NOT covered.
     Used by: `derive_for(single-matrix pre-norm, SGD)` at alpha = 1 (`depth_ray_sgd_exponents`: residual L^-1, hidden lr L): the executed one-step trained network has a depth limit, the zero-init-branch Euler scheme. -/
 def trained_limit_one_step_alpha_one_identity : Prop :=
   (∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R U V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
@@ -335,7 +335,7 @@ def trained_limit_one_step_alpha_one_identity : Prop :=
           (dl (Rules.TrainedDeep.crossN v u) * u i)) (fun i => (1 - ω) * u i + DepthRay.zbeta act dl ε γ (c0 /
           L) ηu (η0 * L) ω u v L * v i)) ^ 2) Ws ∂Programs.matsLaw L n ≤ C / L)
 
-/-- At c = c0/L, η_W = η0 L, `zbeta` tracks a solution β of β' = -c0² η0 ℓ'(⟨v, u⟩_n) κ_n(β), β(0) = -ηu ℓ'(⟨v, u⟩_n), within C/L for every l <= L and every width. For rows (u_i, v_i) iid N(0, I₂) and a fixed β, E|κ_n(β) - κ(β)|, E|⟨v, u⟩_n|, E|ms u - 1| and E|ms v - 1| are at most C/√n, κ_n(β) = ⟨act(nz u), act(nz((1 - ω) u + β v))⟩_n and κ its Gaussian expectation. Not covered: the LLN uniform in β (needed to put κ in the ODE) and the joint corollary in n and L, pending.
+/-- At c = c0/L, η_W = η0 L, `zbeta` tracks a solution β of β' = -c0² η0 ℓ'(⟨v, u⟩_n) κ_n(β), β(0) = -ηu ℓ'(⟨v, u⟩_n), within C/L for every l <= L and every width. For rows (u_i, v_i) iid N(0, I₂) and a fixed β, E|κ_n(β) - κ(β)|, E|⟨v, u⟩_n|, E|ms u - 1| and E|ms v - 1| are at most C/√n, κ_n(β) = ⟨act(nz u), act(nz((1 - ω) u + β v))⟩_n and κ its Gaussian expectation. Not covered: the LLN uniform in β (the joint limit in n and L avoids it: `trained_limit_joint_ray_alpha_one`).
     Used by: `derive_for(single-matrix pre-norm, SGD)` at alpha = 1: the Euler scheme `zbeta` of the one-step trained network as an ODE in depth, and its coefficient κ_n at a fixed β as a width limit. -/
 def zero_branch_ode_alpha_one_identity : Prop :=
   (∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ ω : ℝ), 0 < ε → Programs.ResNet.Bounds act dact dl A Bd Bl →
@@ -354,15 +354,33 @@ def zero_branch_ode_alpha_one_identity : Prop :=
     (∀ a : Fin 2, ∃ C : ℝ, 0 ≤ C ∧ ∀ n : ℕ, 0 < n →
       ∫ X : Fin n → Fin 2 → ℝ, |Programs.Stab.ms (fun i => X i a) - 1| ∂DepthRay.rowLaw n ≤ C / Real.sqrt n)
 
-/-- For the stack x_(l+1) = (I + c B_l) x_l, B_l iid N(0, 1/n), a Gaussian readout, the linear loss (ℓ' ≡ -1) and one SGD step to first order in its rates (any η, ηE), c = c0/√L, the prop increments Q_l = c B_l δx_l satisfy E‖Σ_(l<j) Q_l‖² <= e^(3 c0²) c0² (5 + 3 c0²)/L · Σ_(l<j) E‖δx_l‖² for every j <= L, width n and depth L: the expectation form of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, finite rates and the pathwise max-over-j form.
+/-- At Gaussian init (embedding and readout rows iid N(0, I₂), blocks iid N(0, 1)), the output after one SGD step at c = c0/L, η_W = η0 L converges in probability to (1 - ω)(β*(1) - ηv ℓ'(0)), β* the solution of β' = -c0² η0 ℓ'(0) κ(β), β*(0) = -ηu ℓ'(0), as n, L → ∞ along every ray with L q^n → 0 (q < 1 needs operator-norm level >= 4.27; log L = o(n) suffices). One input, ε > 0, one decay ω for all groups, dact and ℓ' Lipschitz. Not covered: T >= 2 steps; nondegeneracy (f* ≠ f⁰) is not proved.
+    Used by: `derive_for(single-matrix pre-norm, SGD)` at alpha = 1 (`depth_ray_sgd_exponents`): the one-step trained output has a joint width-depth limit. -/
+def trained_limit_joint_ray_alpha_one_identity : Prop :=
+  ∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
+    (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 →
+    ∀ (ηu η0 ηv ω : ℝ), ∃ βs : ℝ → ℝ, βs 0 = -(ηu * dl 0) ∧
+      (∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt βs (-(c0 ^ 2 * η0 * dl 0) * DepthRay.kapLim act ε γ ω (βs t))
+        (Set.Icc 0 1) t) ∧
+      ∀ (a t : ℝ), 0 < a → 2 * a < 1 → 0 ≤ t → ∀ nN LN : ℕ → ℕ, Filter.Tendsto nN Filter.atTop Filter.atTop →
+        Filter.Tendsto LN Filter.atTop Filter.atTop →
+        Filter.Tendsto (fun N => (LN N : ℝ) * ((1 + 2 / a) ^ 2 * Real.exp (-(t ^ 2 / 2))) ^ nN N) Filter.atTop (nhds 0) →
+        ∀ r > 0, Filter.Tendsto (fun N => ((DepthRay.rowLaw (nN N)).prod (Programs.matsLaw (LN N) (nN N)))
+          {p | r ≤ |DepthRay.fOne act dact dl ε γ c0 ηu η0 ηv ω (LN N) (nN N) p - (1 - ω) * (βs 1 - ηv * dl 0)|})
+          Filter.atTop (nhds 0)
+
+/-- For the executed linear residual network (`ResNet.netX` / `netStep` with act = id, blocks W_l/√n with W_l iid N(0, 1)), the linear loss ℓ' ≡ -1 and a Gaussian readout, let δx_l be the derivative at t = 0 of the stream after one executed SGD step at rates (tη, tηE/n). At c = c0/√L the prop increments Q_l = c B_l δx_l satisfy E‖Σ_(l<j) Q_l‖² <= e^(3 c0²) c0² (5 + 3 c0²)/L · Σ_(l<j) E‖δx_l‖² for every j <= L, width n and depth L: the expectation form of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, finite rates and the pathwise max-over-j form.
     Used by: `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): the prefix bound on the executed linear Gaussian residual stack. -/
 def prefix_linear_one_step_alpha_half_identity : Prop :=
-  ∀ (n L : ℕ) [NeZero n] (η ηE : ℝ) (e : Fin n → ℝ), 0 < L → ∀ (c0 : ℝ), ∀ j ≤ L,
-    ∫ ω : DepthRay.DriftHalf.Idx n L → ℝ, dotProduct (∑ l ∈ Finset.range j, DepthRay.DriftHalf.Qv L (c0 / Real.sqrt L) η ηE e ω l)
-        (∑ l ∈ Finset.range j, DepthRay.DriftHalf.Qv L (c0 / Real.sqrt L) η ηE e ω l) ∂Rules.Trained.Witness.gaussPi (DepthRay.DriftHalf.Idx n L)
+  ∀ (n L : ℕ) [NeZero n] (η ηE : ℝ) (e : Fin n → ℝ), 0 < L → ∀ (c0 ηv : ℝ), ∀ j ≤ L,
+    ∫ ω : DepthRay.DriftHalf.Idx n L → ℝ, dotProduct
+        (∑ l ∈ Finset.range j, (c0 / Real.sqrt L) • (DepthRay.DriftHalf.Bof (DepthRay.DriftHalf.Zof L ω) l).mulVec
+          (DepthRay.DriftHalf.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l))
+        (∑ l ∈ Finset.range j, (c0 / Real.sqrt L) • (DepthRay.DriftHalf.Bof (DepthRay.DriftHalf.Zof L ω) l).mulVec
+          (DepthRay.DriftHalf.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l)) ∂Rules.Trained.Witness.gaussPi (DepthRay.DriftHalf.Idx n L)
       ≤ Real.exp (3 * c0 ^ 2) * c0 ^ 2 * (5 + 3 * c0 ^ 2) / L *
         ∑ l ∈ Finset.range j, ∫ ω : DepthRay.DriftHalf.Idx n L → ℝ,
-          dotProduct (DepthRay.DriftHalf.DX L (c0 / Real.sqrt L) η ηE e ω l) (DepthRay.DriftHalf.DX L (c0 / Real.sqrt L) η ηE e ω l)
+          dotProduct (DepthRay.DriftHalf.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l) (DepthRay.DriftHalf.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l)
           ∂Rules.Trained.Witness.gaussPi (DepthRay.DriftHalf.Idx n L)
 
 end TensorEngine

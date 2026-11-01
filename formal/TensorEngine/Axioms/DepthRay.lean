@@ -25,6 +25,7 @@ namespace TensorEngine
 #print axioms backward_leave_one_out_identity_holds
 #print axioms trained_limit_one_step_alpha_one_identity_holds
 #print axioms zero_branch_ode_alpha_one_identity_holds
+#print axioms trained_limit_joint_ray_alpha_one_identity_holds
 #print axioms prefix_linear_one_step_alpha_half_identity_holds
 #print axioms DepthRay.sgd_core
 #print axioms DepthRay.inv_run
@@ -59,5 +60,11 @@ namespace TensorEngine
 #print axioms DepthRay.ode_exists
 #print axioms DepthRay.lln_L2
 #print axioms DepthRay.DriftHalf.prefix_iso
+#print axioms DepthRay.DriftHalf.prefix_tangent
+#print axioms DepthRay.euler_path
+#print axioms DepthRay.zbeta_limit_pw
+#print axioms DepthRay.event_compl_le
+#print axioms DepthRay.prob_joint_le
+#print axioms DepthRay.prob_zero_le
 
 end TensorEngine

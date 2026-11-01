@@ -88,8 +88,13 @@ theorem zero_branch_ode_alpha_one_identity_holds : zero_branch_ode_alpha_one_ide
       simpa using h0.trans h,
     DepthRay.cross_L1, DepthRay.ms_L1⟩
 
+theorem trained_limit_joint_ray_alpha_one_identity_holds : trained_limit_joint_ray_alpha_one_identity := by
+  intro act dact dl A Bd Bl Bd2 Bl2 ε γ c0 hb hd2 hl2 hε hc0 ηu η0 ηv ω
+  obtain ⟨βs, h0, hβ, h⟩ := DepthRay.f1_limit hb hd2 hl2 hε hc0 ηu η0 ηv ω
+  exact ⟨βs, h0, hβ, fun _ _ ha ha2 ht => h ha ha2 ht⟩
+
 theorem prefix_linear_one_step_alpha_half_identity_holds : prefix_linear_one_step_alpha_half_identity := by
-  intro n L _ η ηE e hL c0 j hj
-  exact DepthRay.DriftHalf.prefix_tangent L η ηE e hL c0 j hj
+  intro n L _ η ηE e hL c0 ηv j hj
+  exact DepthRay.DriftHalf.prefix_tangent_executed L η ηE e hL c0 ηv j hj
 
 end TensorEngine

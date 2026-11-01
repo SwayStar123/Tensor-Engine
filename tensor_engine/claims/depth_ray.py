@@ -14,8 +14,8 @@ from .core import Claim, claim_exports
 AREA = "DepthRay"
 LEAN_IMPORTS: tuple[str, ...] = (
     "Mathlib.Analysis.SpecialFunctions.Pow.Real", "TensorEngine.Proofs.DepthRay.AdamMlp",
-    "TensorEngine.Proofs.DepthRay.DriftHalf", "TensorEngine.Proofs.DepthRay.InitLimit",
-    "TensorEngine.Proofs.DepthRay.Lower", "TensorEngine.Proofs.DepthRay.OneStepODE",
+    "TensorEngine.Proofs.DepthRay.DriftHalfBridge", "TensorEngine.Proofs.DepthRay.InitLimit",
+    "TensorEngine.Proofs.DepthRay.Lower", "TensorEngine.Proofs.DepthRay.OneStepJoint",
     "TensorEngine.Proofs.DepthRay.Prefix", "TensorEngine.Proofs.DepthRay.SphereInit")
 LEAN_OPENS = ("MeasureTheory",)
 
@@ -531,7 +531,7 @@ BACKWARD_LEAVE_ONE_OUT = Claim(
                "bounds, exponential in |γ|/√ε (exponents only: vacuous at realistic ε). This is the first lemma of the "
                "one-step trained limit "
                "(`trained_limit_one_step_alpha_one`): the backward pass has O(1/L) sensitivity to one block. One input; the "
-               "truncation event's probability is not bounded here."),
+               "truncation event's probability is bounded in `trained_limit_joint_ray_alpha_one` (`event_compl_le`)."),
     terms=(),
     lean_identity=f"""∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
   (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 → 0 ≤ R →
@@ -590,7 +590,8 @@ TRAINED_LIMIT_ONE_STEP_ALPHA_ONE = Claim(
                "l <= L and for the output, uniformly in the width n. That counterpart is the exact Euler scheme "
                "(1 - ω) u + β_l v of `zbeta` (output ⟨ṽ¹, (1 - ω) u + β_L v⟩_n). Exponents only: C is double-exponential "
                "in |γ|/√ε and R. One step and one input, one decay ω for all groups, ε > 0, dact Lipschitz; the "
-               "event's probability is not bounded here and T >= 2 steps are NOT covered."),
+               "event's probability is bounded in `trained_limit_joint_ray_alpha_one` (`event_compl_le`) and T >= 2 steps are NOT "
+               "covered."),
     terms=(),
     lean_identity=f"""({_one_step(f"{_ZERO_GAP_X} + {_ZERO_GAP_OUT} ≤ C / L")}) ∧
   ({_one_step(f"{_EULER_GAP_X} ≤ C / L ∧ {_EULER_GAP_OUT} ≤ C / L")})""",
@@ -603,8 +604,8 @@ ZERO_BRANCH_ODE_ALPHA_ONE = Claim(
     statement=("At c = c0/L, η_W = η0 L, `zbeta` tracks a solution β of β' = -c0² η0 ℓ'(⟨v, u⟩_n) κ_n(β), β(0) = "
                "-ηu ℓ'(⟨v, u⟩_n), within C/L for every l <= L and every width. For rows (u_i, v_i) iid N(0, I₂) and a fixed β, "
                "E|κ_n(β) - κ(β)|, E|⟨v, u⟩_n|, E|ms u - 1| and E|ms v - 1| are at most C/√n, κ_n(β) = ⟨act(nz u), act(nz((1 - ω) u "
-               "+ β v))⟩_n and κ its Gaussian expectation. Not covered: the LLN uniform in β (needed to put κ in the ODE) "
-               "and the joint corollary in n and L, pending."),
+               "+ β v))⟩_n and κ its Gaussian expectation. Not covered: the LLN uniform in β (the joint limit in n and L "
+               "avoids it: `trained_limit_joint_ray_alpha_one`)."),
     terms=(),
     lean_identity="""(∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ ω : ℝ), 0 < ε → Programs.ResNet.Bounds act dact dl A Bd Bl →
     ∀ (c0 ηu η0 V : ℝ), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → ∀ (u v : Fin n → ℝ), Programs.ResNet.nrm v ≤ V →
@@ -623,6 +624,29 @@ ZERO_BRANCH_ODE_ALPHA_ONE = Claim(
     ∫ X : Fin n → Fin 2 → ℝ, |Programs.Stab.ms (fun i => X i a) - 1| ∂DepthRay.rowLaw n ≤ C / Real.sqrt n)""",
 )
 
+TRAINED_LIMIT_JOINT_RAY_ALPHA_ONE = Claim(
+    name="trained_limit_joint_ray_alpha_one",
+    used_by=("`derive_for(single-matrix pre-norm, SGD)` at alpha = 1 (`depth_ray_sgd_exponents`): the one-step trained "
+             "output has a joint width-depth limit"),
+    statement=("At Gaussian init (embedding and readout rows iid N(0, I₂), blocks iid N(0, 1)), the output after one SGD step "
+               "at c = c0/L, η_W = η0 L converges in probability to (1 - ω)(β*(1) - ηv ℓ'(0)), β* the solution of "
+               "β' = -c0² η0 ℓ'(0) κ(β), β*(0) = -ηu ℓ'(0), as n, L → ∞ along every ray with L q^n → 0 (q < 1 needs "
+               "operator-norm level >= 4.27; log L = o(n) suffices). One input, ε > 0, one decay ω for all groups, dact and "
+               "ℓ' Lipschitz. Not covered: T >= 2 steps; nondegeneracy (f* ≠ f⁰) is not proved."),
+    terms=(),
+    lean_identity="""∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
+  (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 →
+  ∀ (ηu η0 ηv ω : ℝ), ∃ βs : ℝ → ℝ, βs 0 = -(ηu * dl 0) ∧
+    (∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt βs (-(c0 ^ 2 * η0 * dl 0) * DepthRay.kapLim act ε γ ω (βs t))
+      (Set.Icc 0 1) t) ∧
+    ∀ (a t : ℝ), 0 < a → 2 * a < 1 → 0 ≤ t → ∀ nN LN : ℕ → ℕ, Filter.Tendsto nN Filter.atTop Filter.atTop →
+      Filter.Tendsto LN Filter.atTop Filter.atTop →
+      Filter.Tendsto (fun N => (LN N : ℝ) * ((1 + 2 / a) ^ 2 * Real.exp (-(t ^ 2 / 2))) ^ nN N) Filter.atTop (nhds 0) →
+      ∀ r > 0, Filter.Tendsto (fun N => ((DepthRay.rowLaw (nN N)).prod (Programs.matsLaw (LN N) (nN N)))
+        {p | r ≤ |DepthRay.fOne act dact dl ε γ c0 ηu η0 ηv ω (LN N) (nN N) p - (1 - ω) * (βs 1 - ηv * dl 0)|})
+        Filter.atTop (nhds 0)""",
+)
+
 # ---------------------------------------------------------------------------------------------------------------------
 # the prop channel's prefix bound on the executed linear Gaussian stack, alpha = 1/2
 # ---------------------------------------------------------------------------------------------------------------------
@@ -633,19 +657,22 @@ PREFIX_LINEAR_ONE_STEP_ALPHA_HALF = Claim(
     name="prefix_linear_one_step_alpha_half",
     used_by=("`assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): "
              "the prefix bound on the executed linear Gaussian residual stack"),
-    statement=("For the stack x_(l+1) = (I + c B_l) x_l, B_l iid N(0, 1/n), a Gaussian readout, the linear loss "
-               "(ℓ' ≡ -1) and one SGD step to first order "
-               "in its rates (any η, ηE), c = c0/√L, the prop increments Q_l = c B_l δx_l satisfy E‖Σ_(l<j) Q_l‖² <= "
-               "e^(3 c0²) c0² (5 + 3 c0²)/L · Σ_(l<j) E‖δx_l‖² for every j <= L, width n and depth L: the expectation form "
-               "of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, finite rates "
-               "and the pathwise max-over-j form."),
+    statement=("For the executed linear residual network (`ResNet.netX` / `netStep` with act = id, blocks W_l/√n with W_l "
+               "iid N(0, 1)), the linear loss ℓ' ≡ -1 and a Gaussian readout, let δx_l be the derivative at t = 0 of the stream "
+               "after one executed SGD step at rates (tη, tηE/n). At c = c0/√L the prop increments Q_l = c B_l δx_l satisfy "
+               "E‖Σ_(l<j) Q_l‖² <= e^(3 c0²) c0² (5 + 3 c0²)/L · Σ_(l<j) E‖δx_l‖² for every j <= L, width n and depth L: the "
+               "expectation form of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, "
+               "finite rates and the pathwise max-over-j form."),
     terms=(),
-    lean_identity=f"""∀ (n L : ℕ) [NeZero n] (η ηE : ℝ) (e : Fin n → ℝ), 0 < L → ∀ (c0 : ℝ), ∀ j ≤ L,
-  ∫ ω : {_DH}.Idx n L → ℝ, dotProduct (∑ l ∈ Finset.range j, {_DH}.Qv L (c0 / Real.sqrt L) η ηE e ω l)
-      (∑ l ∈ Finset.range j, {_DH}.Qv L (c0 / Real.sqrt L) η ηE e ω l) ∂Rules.Trained.Witness.gaussPi ({_DH}.Idx n L)
+    lean_identity=f"""∀ (n L : ℕ) [NeZero n] (η ηE : ℝ) (e : Fin n → ℝ), 0 < L → ∀ (c0 ηv : ℝ), ∀ j ≤ L,
+  ∫ ω : {_DH}.Idx n L → ℝ, dotProduct
+      (∑ l ∈ Finset.range j, (c0 / Real.sqrt L) • ({_DH}.Bof ({_DH}.Zof L ω) l).mulVec
+        ({_DH}.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l))
+      (∑ l ∈ Finset.range j, (c0 / Real.sqrt L) • ({_DH}.Bof ({_DH}.Zof L ω) l).mulVec
+        ({_DH}.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l)) ∂Rules.Trained.Witness.gaussPi ({_DH}.Idx n L)
     ≤ Real.exp (3 * c0 ^ 2) * c0 ^ 2 * (5 + 3 * c0 ^ 2) / L *
       ∑ l ∈ Finset.range j, ∫ ω : {_DH}.Idx n L → ℝ,
-        dotProduct ({_DH}.DX L (c0 / Real.sqrt L) η ηE e ω l) ({_DH}.DX L (c0 / Real.sqrt L) η ηE e ω l)
+        dotProduct ({_DH}.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l) ({_DH}.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l)
         ∂Rules.Trained.Witness.gaussPi ({_DH}.Idx n L)""",
 )
 
@@ -653,7 +680,7 @@ CLAIMS = (DEPTH_RAY_SGD_EXPONENTS, AVG_OPNORM_EVENT, PRENORM_SGD_T_STEPS_ALPHA_O
           PRENORM_ONE_STEP_LOWER_ALPHA_ONE, PRENORM_ONE_STEP_LOWER_ALPHA_ONE_SMALL, DEPTH_COHERENCE_SLACK, PREFIX_L2,
           PREFIX_MAX_SLACK, STREAM_MIN_MS, INIT_BACKWARD_ALPHA_HALF, INIT_STREAM_MS_JOINT_RAY, PRENORM_MLP_TRAINED_ALPHA_ONE,
           NGPT_MLP_TRANSPORT, NGPT_MLP_TRANSPORT_INIT, INIT_STREAM_LIMIT_ALPHA_ONE, BACKWARD_LEAVE_ONE_OUT,
-          TRAINED_LIMIT_ONE_STEP_ALPHA_ONE, ZERO_BRANCH_ODE_ALPHA_ONE, PREFIX_LINEAR_ONE_STEP_ALPHA_HALF)
+          TRAINED_LIMIT_ONE_STEP_ALPHA_ONE, ZERO_BRANCH_ODE_ALPHA_ONE, TRAINED_LIMIT_JOINT_RAY_ALPHA_ONE, PREFIX_LINEAR_ONE_STEP_ALPHA_HALF)
 EXTRA_THEOREMS: tuple[str, ...] = (
     "DepthRay.sgd_core", "DepthRay.inv_run", "DepthRay.rr_run", "DepthRay.nrm_netX_le_avg", "DepthRay.nrm_netDk_le_avg",
     "DepthRay.align_of_small", "DepthRay.nrm_vjp_le_sharp", "Rules.TrainedDeep.prefix_slack_le",
@@ -663,7 +690,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DepthRay.flip_sum_ms", "DepthRay.hadamard_transpose", "Rules.TrainedDeep.PMStack.of_ptAdamW",
     "DepthRay.loo_core", "DepthRay.hadamard_loo", "DepthRay.init_fwd_L2", "DepthRay.init_bwd_L2", "DepthRay.x1_loo_L2",
     "DepthRay.noise_L2", "DepthRay.stream1_L2", "DepthRay.euler_ode", "DepthRay.ode_exists", "DepthRay.lln_L2",
-    "DepthRay.DriftHalf.prefix_iso",
+    "DepthRay.DriftHalf.prefix_iso", "DepthRay.DriftHalf.prefix_tangent", "DepthRay.euler_path",
+    "DepthRay.zbeta_limit_pw", "DepthRay.event_compl_le", "DepthRay.prob_joint_le", "DepthRay.prob_zero_le",
 )
 
 __all__ = claim_exports(globals())
