@@ -22,52 +22,55 @@ noncomputable def dform (m C q e : ℝ) : ℝ := 1 / (q + e) - m * C / (q * (q +
 noncomputable def d2form (m w q e : ℝ) : ℝ :=
   -(2 * w + m) / (q * (q + e) ^ 2) + m * w ^ 2 * (3 * q + e) / (q ^ 3 * (q + e) ^ 3)
 
-lemma abs_d2form_le {m w q Λ e : ℝ} (hq : 0 < q) (he : 0 < e) (hΛ : 0 ≤ Λ) (hw : |w| ≤ q) (hm : |m| ≤ Λ * q) :
-    |d2form m w q e| ≤ (2 + 4 * Λ) / e ^ 2 := by
-  have hqe : 0 < q + e := by positivity
-  have hqe2 : e ^ 2 ≤ (q + e) ^ 2 := pow_le_pow_left₀ he.le (by linarith) 2
+/-- |g''| ≤ 2/(q + e)² + 4|m|/(q (q + e)²) from |w| ≤ q (the pathwise curvature of the step). -/
+lemma abs_d2form_le_sharp {m w q e : ℝ} (hq : 0 < q) (he : 0 ≤ e) (hw : |w| ≤ q) :
+    |d2form m w q e| ≤ 2 / (q + e) ^ 2 + 4 * |m| / (q * (q + e) ^ 2) := by
+  have hqe : 0 < q + e := by linarith
   have hq0 : 0 < q * (q + e) ^ 2 := by positivity
-  -- 1 / (q + e)² ≤ 1 / e²
-  have hinv : 1 / (q + e) ^ 2 ≤ 1 / e ^ 2 := one_div_le_one_div_of_le (by positivity) hqe2
-  have t1 : |-(2 * w + m) / (q * (q + e) ^ 2)| ≤ (2 + Λ) / e ^ 2 := by
-    rw [abs_div, abs_neg, abs_of_pos hq0, div_le_iff₀ hq0]
-    have : |2 * w + m| ≤ (2 + Λ) * q := by
+  have t1 : |-(2 * w + m) / (q * (q + e) ^ 2)| ≤ 2 / (q + e) ^ 2 + |m| / (q * (q + e) ^ 2) := by
+    have h : |2 * w + m| ≤ 2 * q + |m| := by
       calc |2 * w + m| ≤ |2 * w| + |m| := abs_add_le _ _
-        _ ≤ 2 * q + Λ * q := by rw [abs_mul, abs_two]; linarith
-        _ = (2 + Λ) * q := by ring
-    calc |2 * w + m| ≤ (2 + Λ) * q := this
-      _ = (2 + Λ) * (1 / (q + e) ^ 2) * (q * (q + e) ^ 2) := by field_simp
-      _ ≤ (2 + Λ) * (1 / e ^ 2) * (q * (q + e) ^ 2) := by gcongr
-      _ = (2 + Λ) / e ^ 2 * (q * (q + e) ^ 2) := by ring
+        _ ≤ 2 * q + |m| := by rw [abs_mul, abs_two]; linarith
+    rw [abs_div, abs_neg, abs_of_pos hq0]
+    calc |2 * w + m| / (q * (q + e) ^ 2) ≤ (2 * q + |m|) / (q * (q + e) ^ 2) := by gcongr
+      _ = 2 / (q + e) ^ 2 + |m| / (q * (q + e) ^ 2) := by field_simp
   have hq3 : 0 < q ^ 3 * (q + e) ^ 3 := by positivity
-  have t2 : |m * w ^ 2 * (3 * q + e) / (q ^ 3 * (q + e) ^ 3)| ≤ 3 * Λ / e ^ 2 := by
+  have t2 : |m * w ^ 2 * (3 * q + e) / (q ^ 3 * (q + e) ^ 3)| ≤ 3 * |m| / (q * (q + e) ^ 2) := by
     have hw2 : w ^ 2 ≤ q ^ 2 := by nlinarith [abs_nonneg w, sq_abs w]
-    have hnum : |m * w ^ 2 * (3 * q + e)| ≤ 3 * Λ * (q ^ 3 * (q + e)) := by
+    have hnum : |m * w ^ 2 * (3 * q + e)| ≤ 3 * |m| * (q ^ 2 * (q + e)) := by
       rw [abs_mul, abs_mul, abs_of_nonneg (sq_nonneg w), abs_of_nonneg (by positivity : 0 ≤ 3 * q + e)]
-      calc |m| * w ^ 2 * (3 * q + e) ≤ (Λ * q) * q ^ 2 * (3 * (q + e)) := by
+      calc |m| * w ^ 2 * (3 * q + e) ≤ |m| * q ^ 2 * (3 * (q + e)) := by
             gcongr
             linarith
-        _ = 3 * Λ * (q ^ 3 * (q + e)) := by ring
-    rw [abs_div, abs_of_pos hq3, div_le_iff₀ hq3]
-    calc |m * w ^ 2 * (3 * q + e)| ≤ 3 * Λ * (q ^ 3 * (q + e)) := hnum
-      _ = 3 * Λ * (1 / (q + e) ^ 2) * (q ^ 3 * (q + e) ^ 3) := by field_simp
-      _ ≤ 3 * Λ * (1 / e ^ 2) * (q ^ 3 * (q + e) ^ 3) := by gcongr
-      _ = 3 * Λ / e ^ 2 * (q ^ 3 * (q + e) ^ 3) := by ring
-  have := abs_add_le (-(2 * w + m) / (q * (q + e) ^ 2)) (m * w ^ 2 * (3 * q + e) / (q ^ 3 * (q + e) ^ 3))
+        _ = 3 * |m| * (q ^ 2 * (q + e)) := by ring
+    rw [abs_div, abs_of_pos hq3]
+    calc |m * w ^ 2 * (3 * q + e)| / (q ^ 3 * (q + e) ^ 3) ≤ 3 * |m| * (q ^ 2 * (q + e)) / (q ^ 3 * (q + e) ^ 3) := by
+          gcongr
+      _ = 3 * |m| / (q * (q + e) ^ 2) := by field_simp
   unfold d2form
-  calc _ ≤ _ := this
-    _ ≤ (2 + Λ) / e ^ 2 + 3 * Λ / e ^ 2 := add_le_add t1 t2
+  calc _ ≤ _ := abs_add_le _ _
+    _ ≤ 2 / (q + e) ^ 2 + |m| / (q * (q + e) ^ 2) + 3 * |m| / (q * (q + e) ^ 2) := add_le_add t1 t2
+    _ = 2 / (q + e) ^ 2 + 4 * |m| / (q * (q + e) ^ 2) := by ring
+
+lemma abs_d2form_le {m w q Λ e : ℝ} (hq : 0 < q) (he : 0 < e) (hΛ : 0 ≤ Λ) (hw : |w| ≤ q) (hm : |m| ≤ Λ * q) :
+    |d2form m w q e| ≤ (2 + 4 * Λ) / e ^ 2 := by
+  have hqe2 : e ^ 2 ≤ (q + e) ^ 2 := pow_le_pow_left₀ he.le (by linarith) 2
+  have h1 : 2 / (q + e) ^ 2 ≤ 2 / e ^ 2 := div_le_div_of_nonneg_left (by norm_num) (by positivity) hqe2
+  have h2 : 4 * |m| / (q * (q + e) ^ 2) ≤ 4 * Λ / e ^ 2 := by
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    nlinarith [mul_le_mul_of_nonneg_right hm (sq_nonneg e), mul_le_mul_of_nonneg_left hqe2 (mul_nonneg hΛ hq.le)]
+  calc _ ≤ _ := abs_d2form_le_sharp hq he.le hw
+    _ ≤ 2 / e ^ 2 + 4 * Λ / e ^ 2 := add_le_add h1 h2
     _ = (2 + 4 * Λ) / e ^ 2 := by ring
 
-/-- q(τ) = √((τ + C₀)² + σ) has derivative (τ + C₀) / q for σ > 0. -/
-lemma hasDerivAt_q {C₀ σ : ℝ} (hσ : 0 < σ) (τ : ℝ) :
+/-- q(τ) = √((τ + C₀)² + σ) has derivative (τ + C₀) / q where q > 0. -/
+lemma hasDerivAt_q {C₀ σ τ : ℝ} (hpos : 0 < (τ + C₀) ^ 2 + σ) :
     HasDerivAt (fun τ => Real.sqrt ((τ + C₀) ^ 2 + σ)) ((τ + C₀) / Real.sqrt ((τ + C₀) ^ 2 + σ)) τ := by
   have hp : HasDerivAt (fun τ : ℝ => (τ + C₀) ^ 2 + σ) (2 * (τ + C₀)) τ := by
     have := ((hasDerivAt_id' τ).add_const C₀).pow 2
     simpa using this.add_const σ
-  have hpos : (τ + C₀) ^ 2 + σ ≠ 0 := by positivity
-  have h := hp.sqrt hpos
-  have hq : Real.sqrt ((τ + C₀) ^ 2 + σ) ≠ 0 := (Real.sqrt_pos.2 (by positivity)).ne'
+  have h := hp.sqrt hpos.ne'
+  have hq : Real.sqrt ((τ + C₀) ^ 2 + σ) ≠ 0 := (Real.sqrt_pos.2 hpos).ne'
   convert h using 1
   field_simp
 
@@ -76,17 +79,19 @@ lemma hasDerivAt_gline {m₀ C₀ σ : ℝ} (e : ℝ) (he : 0 < e) (hσ : 0 < σ
       (dform (m₀ + τ) (τ + C₀) (Real.sqrt ((τ + C₀) ^ 2 + σ)) e) τ := by
   have hq : 0 < Real.sqrt ((τ + C₀) ^ 2 + σ) := Real.sqrt_pos.2 (by positivity)
   have hm : HasDerivAt (fun τ : ℝ => m₀ + τ) 1 τ := by simpa using (hasDerivAt_id' τ).const_add m₀
-  have hqe : HasDerivAt (fun τ => Real.sqrt ((τ + C₀) ^ 2 + σ) + e) _ τ := (hasDerivAt_q (C₀ := C₀) hσ τ).add_const e
+  have hqe : HasDerivAt (fun τ => Real.sqrt ((τ + C₀) ^ 2 + σ) + e) _ τ :=
+    (hasDerivAt_q (C₀ := C₀) (by positivity : 0 < (τ + C₀) ^ 2 + σ)).add_const e
   have hd := HasDerivAt.div hm hqe (by positivity)
   unfold gline dform
   convert hd using 1
   field_simp
 
-lemma hasDerivAt_dform {m₀ C₀ σ : ℝ} (e : ℝ) (he : 0 < e) (hσ : 0 < σ) (τ : ℝ) :
+/-- The derivative of g' along the line, wherever q > 0. -/
+lemma hasDerivAt_dform {m₀ C₀ σ τ : ℝ} (e : ℝ) (he : 0 ≤ e) (hpos : 0 < (τ + C₀) ^ 2 + σ) :
     HasDerivAt (fun τ => dform (m₀ + τ) (τ + C₀) (Real.sqrt ((τ + C₀) ^ 2 + σ)) e)
       (d2form (m₀ + τ) (τ + C₀) (Real.sqrt ((τ + C₀) ^ 2 + σ)) e) τ := by
-  have hq : 0 < Real.sqrt ((τ + C₀) ^ 2 + σ) := Real.sqrt_pos.2 (by positivity)
-  have hq' := hasDerivAt_q (C₀ := C₀) hσ τ
+  have hq : 0 < Real.sqrt ((τ + C₀) ^ 2 + σ) := Real.sqrt_pos.2 hpos
+  have hq' := hasDerivAt_q (C₀ := C₀) hpos
   have hm : HasDerivAt (fun τ : ℝ => m₀ + τ) 1 τ := by simpa using (hasDerivAt_id' τ).const_add m₀
   have hw : HasDerivAt (fun τ : ℝ => τ + C₀) 1 τ := (hasDerivAt_id' τ).add_const C₀
   have hqe : HasDerivAt (fun τ => Real.sqrt ((τ + C₀) ^ 2 + σ) + e) _ τ := hq'.add_const e
@@ -195,7 +200,7 @@ lemma gline_taylor_pos {m₀ C₀ σ Λ e : ℝ} (he : 0 < e) (hΛ : 0 ≤ Λ) (
   have hLip : ∀ τ, |D τ - D 0| ≤ (2 + 4 * Λ) / e ^ 2 * |τ| := fun τ => by
     have := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le (𝕜 := ℝ) (f := D) (s := Set.univ)
       (f' := fun τ => d2form (m₀ + τ) (τ + C₀) (Real.sqrt ((τ + C₀) ^ 2 + σ)) e) (C := (2 + 4 * Λ) / e ^ 2)
-      (fun x _ => (hasDerivAt_dform e he hσ x).hasDerivWithinAt)
+      (fun x _ => (hasDerivAt_dform e he.le (by positivity : 0 < (x + C₀) ^ 2 + σ)).hasDerivWithinAt)
       (fun x _ => by
         rw [Real.norm_eq_abs]
         exact abs_d2form_le (Real.sqrt_pos.2 (by positivity)) he hΛ

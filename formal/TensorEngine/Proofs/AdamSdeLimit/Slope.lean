@@ -144,7 +144,7 @@ lemma sum_sq_ek (c y : Fin n → ℝ) (k : Fin n) (θ : ℝ) :
       simp [ek]
       ring
     · simp [ek, hl]
-  simp only [h, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_true]
+  simp only [h, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
   ring
 
 lemma ek_self (y : Fin n → ℝ) (k : Fin n) (θ : ℝ) : y k + θ * ek k k = y k + θ := by simp [ek]
@@ -183,77 +183,108 @@ lemma slopeB_nonneg {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (hc0 : ∀ l,
   have := hc0 k
   positivity
 
-/-- Pathwise: |D(y + θ e_k) − D(y)| ≤ ∫_{Ι 0 θ} slopeB(y + τ e_k) dτ when Σ_{l ≠ k} c_l y_l² > 0 (the
-    denominator never vanishes on the line). -/
-lemma stepD_ek_sub_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, a l = 1) (hc0 : ∀ l, 0 ≤ c l)
+/-- The coordinate slope of D at y + θ e_k (`kform` at the point). -/
+def kslope (a c : Fin n → ℝ) (e : ℝ) (y : Fin n → ℝ) (k : Fin n) (θ : ℝ) : ℝ :=
+  kform (∑ l, a l * y l + a k * θ) (∑ l, c l * y l + c k * θ) (y k + θ)
+    (Real.sqrt (∑ l, c l * y l ^ 2 - c k * y k ^ 2 + c k * (y k + θ) ^ 2)) (a k) (c k) e
+
+lemma hasDerivAt_stepD_ek {a c : Fin n → ℝ} (hc0 : ∀ l, 0 ≤ c l) {e : ℝ} (he : 0 < e) (y : Fin n → ℝ)
+    (k : Fin n) (hA : 0 < ∑ l, c l * y l ^ 2 - c k * y k ^ 2) (θ : ℝ) :
+    HasDerivAt (fun θ => stepD a c e (fun l => y l + θ * ek k l)) (kslope a c e y k θ) θ := by
+  simp_rw [stepD_ek]
+  exact hasDerivAt_kline hA (hc0 k) he θ
+
+/-- |∂_k D(y + θ e_k)| ≤ slopeB(y + θ e_k), every e > 0. -/
+lemma abs_kslope_le {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, a l = 1) (hc0 : ∀ l, 0 ≤ c l)
     (hc : ∑ l, c l = 1) {e : ℝ} (he : 0 < e) (y : Fin n → ℝ) (k : Fin n)
     (hA : 0 < ∑ l, c l * y l ^ 2 - c k * y k ^ 2) (θ : ℝ) :
-    ENNReal.ofReal |stepD a c e (fun l => y l + θ * ek k l) - stepD a c e y| ≤
-      ∫⁻ τ in Ι 0 θ, ENNReal.ofReal (slopeB a c k (fun l => y l + τ * ek k l)) := by
-  have hy : stepD a c e y = stepD a c e (fun l => y l + 0 * ek k l) := by simp
-  rw [hy, stepD_ek, stepD_ek]
-  set m₀ := ∑ l, a l * y l
-  set C₀ := ∑ l, c l * y l
-  set A := ∑ l, c l * y l ^ 2 - c k * y k ^ 2
+    |kslope a c e y k θ| ≤ slopeB a c k (fun l => y l + θ * ek k l) := by
   have hck := hc0 k
-  set q : ℝ → ℝ := fun τ => Real.sqrt (A + c k * (y k + τ) ^ 2)
-  have hq : ∀ τ, 0 < q τ := fun τ => Real.sqrt_pos.2 (by positivity)
-  set d : ℝ → ℝ := fun τ => kform (m₀ + a k * τ) (C₀ + c k * τ) (y k + τ) (q τ) (a k) (c k) e
-  have hcont : Continuous d := by
-    have hqc : Continuous q := by fun_prop
-    simp only [d, kform]
-    refine Continuous.add (Continuous.div (by fun_prop) (by fun_prop) fun s => ?_)
-      (Continuous.div (by fun_prop) (by fun_prop) fun s => ?_)
-    · have := hq s
-      positivity
-    · have := hq s
-      positivity
-  have hftc : ∫ τ in (0 : ℝ)..θ, d τ = kline m₀ C₀ A (y k) (a k) (c k) e θ - kline m₀ C₀ A (y k) (a k) (c k) e 0 :=
-    intervalIntegral.integral_eq_sub_of_hasDerivAt (fun τ _ => hasDerivAt_kline hA hck he τ)
-      (hcont.intervalIntegrable 0 θ)
-  have hint : IntegrableOn (fun τ => |d τ|) (Ι 0 θ) := intervalIntegrable_iff.1 (hcont.abs.intervalIntegrable 0 θ)
-  have hpt : ∀ τ, |d τ| ≤ slopeB a c k (fun l => y l + τ * ek k l) := fun τ => by
-    set y' : Fin n → ℝ := fun l => y l + τ * ek k l
-    have hV : ∑ l, c l * y' l ^ 2 = q τ ^ 2 := by
-      rw [Real.sq_sqrt (by positivity)]
-      exact sum_sq_ek c y k τ
-    have hm : m₀ + a k * τ = ∑ l, a l * y' l := (sum_ek a y k τ).symm
-    have hC : C₀ + c k * τ = ∑ l, c l * y' l := (sum_ek c y k τ).symm
-    have hw : y k + τ = y' k := (ek_self y k τ).symm
-    have hCq : |C₀ + c k * τ| ≤ q τ := by
-      rw [hC]
-      refine Real.abs_le_sqrt ?_
-      have := sigma_nonneg hc0 hc y'
-      rw [← sum_sq_ek c y k τ]
-      linarith
-    have hb := abs_kform_le (m := m₀ + a k * τ) (w := y k + τ) (hq τ) he (ha0 k) hck hCq
-    have hm2 : (m₀ + a k * τ) ^ 2 ≤ ∑ l, a l * y' l ^ 2 := by
-      have := pow_mix_le ha0 ha y' 2
-      simp only [sq_abs] at this
-      rwa [hm, ← sq_abs]
-    have hm6 : (m₀ + a k * τ) ^ 6 ≤ ∑ l, a l * y' l ^ 6 := by
-      have h6 : ∀ x : ℝ, |x| ^ 6 = x ^ 6 := fun x => by
-        rw [show (6 : ℕ) = 2 * 3 by norm_num, pow_mul, sq_abs, ← pow_mul]
-      have := pow_mix_le ha0 ha y' 6
-      simp only [h6] at this
-      rwa [hm]
-    refine hb.trans ?_
-    unfold slopeB
-    rw [hV, hw, show (q τ ^ 2) ^ 3 = q τ ^ 6 by ring]
-    have hsum : ∑ l, a l * (y' l ^ 2 + y' l ^ 6) = ∑ l, a l * y' l ^ 2 + ∑ l, a l * y' l ^ 6 := by
-      rw [← Finset.sum_add_distrib]
-      exact Finset.sum_congr rfl fun l _ => by ring
-    rw [hsum]
-    gcongr ?_ + c k * ?_
+  set y' : Fin n → ℝ := fun l => y l + θ * ek k l
+  set q := Real.sqrt (∑ l, c l * y l ^ 2 - c k * y k ^ 2 + c k * (y k + θ) ^ 2)
+  have hq : 0 < q := Real.sqrt_pos.2 (by positivity)
+  have hV : ∑ l, c l * y' l ^ 2 = q ^ 2 := by
+    rw [Real.sq_sqrt (by positivity)]
+    exact sum_sq_ek c y k θ
+  have hm : ∑ l, a l * y l + a k * θ = ∑ l, a l * y' l := (sum_ek a y k θ).symm
+  have hC : ∑ l, c l * y l + c k * θ = ∑ l, c l * y' l := (sum_ek c y k θ).symm
+  have hw : y k + θ = y' k := (ek_self y k θ).symm
+  have hCq : |∑ l, c l * y l + c k * θ| ≤ q := by
+    rw [hC]
+    refine Real.abs_le_sqrt ?_
+    have := sigma_nonneg hc0 hc y'
+    rw [← sum_sq_ek c y k θ]
     linarith
-  calc ENNReal.ofReal |kline m₀ C₀ A (y k) (a k) (c k) e θ - kline m₀ C₀ A (y k) (a k) (c k) e 0|
-      ≤ ENNReal.ofReal (∫ τ in Ι 0 θ, |d τ|) := by
-        rw [← hftc]
-        exact ENNReal.ofReal_le_ofReal (by
-          simpa only [Real.norm_eq_abs] using intervalIntegral.norm_integral_le_integral_norm_uIoc (f := d)
-            (a := 0) (b := θ) (μ := volume))
-    _ = ∫⁻ τ in Ι 0 θ, ENNReal.ofReal |d τ| :=
-        ofReal_integral_eq_lintegral_ofReal hint (Filter.Eventually.of_forall fun τ => abs_nonneg _)
-    _ ≤ _ := setLIntegral_mono' measurableSet_uIoc fun τ _ => ENNReal.ofReal_le_ofReal (hpt τ)
+  have hb := abs_kform_le (m := ∑ l, a l * y l + a k * θ) (w := y k + θ) hq he (ha0 k) hck hCq
+  have hm2 : (∑ l, a l * y l + a k * θ) ^ 2 ≤ ∑ l, a l * y' l ^ 2 := by
+    rw [hm]
+    simpa only [sq_abs] using pow_mix_le ha0 ha y' 2
+  have hm6 : (∑ l, a l * y l + a k * θ) ^ 6 ≤ ∑ l, a l * y' l ^ 6 := by
+    have h6 : ∀ x : ℝ, |x| ^ 6 = x ^ 6 := fun x => by
+      rw [show (6 : ℕ) = 2 * 3 by norm_num, pow_mul, sq_abs, ← pow_mul]
+    rw [hm]
+    simpa only [h6] using pow_mix_le ha0 ha y' 6
+  refine hb.trans ?_
+  unfold slopeB
+  rw [hV, hw, show (q ^ 2) ^ 3 = q ^ 6 by ring]
+  have hsum : ∑ l, a l * (y' l ^ 2 + y' l ^ 6) = ∑ l, a l * y' l ^ 2 + ∑ l, a l * y' l ^ 6 := by
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun l _ => by ring
+  rw [hsum]
+  refine add_le_add_left (mul_le_mul_of_nonneg_left ?_ hck) _
+  linarith
+
+/-- Polynomial growth of slopeB along y + t e_k when Σ_{l ≠ k} c_l y_l² = A > 0. -/
+lemma slopeB_growth {a c : Fin n → ℝ} (ha0 : ∀ l, 0 ≤ a l) (ha : ∑ l, a l = 1) (hc0 : ∀ l, 0 ≤ c l)
+    (y : Fin n → ℝ) (k : Fin n) (hA : 0 < ∑ l, c l * y l ^ 2 - c k * y k ^ 2) (t : ℝ) :
+    slopeB a c k (fun l => y l + t * ek k l) ≤
+      (a k / (∑ l, c l * y l ^ 2 - c k * y k ^ 2) +
+        c k * (4 * (1 + ∑ l, |y l|) ^ 6 + 3 / (∑ l, c l * y l ^ 2 - c k * y k ^ 2) ^ 3)) * (1 + |t|) ^ 6 := by
+  set A := ∑ l, c l * y l ^ 2 - c k * y k ^ 2
+  set R := ∑ l, |y l|
+  have hck := hc0 k
+  have hak := ha0 k
+  have hR : 0 ≤ R := Finset.sum_nonneg fun l _ => abs_nonneg _
+  set X := (1 + R) * (1 + |t|)
+  have hX1 : 1 ≤ X := by nlinarith [abs_nonneg t]
+  have hT1 : 1 ≤ (1 + |t|) ^ 6 := one_le_pow₀ (by linarith [abs_nonneg t])
+  set y' : Fin n → ℝ := fun l => y l + t * ek k l
+  have hy' : ∀ l, |y' l| ≤ X := fun l => by
+    have h1 : |y' l| ≤ |y l| + |t| := by
+      refine (abs_add_le _ _).trans (add_le_add_left ?_ _)
+      by_cases hl : l = k
+      · subst hl
+        simp [ek]
+      · simp [ek, hl]
+    have h2 : |y l| ≤ R := Finset.single_le_sum (f := fun l => |y l|) (fun l _ => abs_nonneg _) (Finset.mem_univ l)
+    nlinarith [abs_nonneg t]
+  have hp2 : ∀ l, y' l ^ 2 ≤ X ^ 6 := fun l => by
+    have := pow_le_pow_left₀ (abs_nonneg _) (hy' l) 2
+    rw [sq_abs] at this
+    exact this.trans (pow_le_pow_right₀ hX1 (by norm_num))
+  have hp6 : ∀ l, y' l ^ 6 ≤ X ^ 6 := fun l => by
+    have := pow_le_pow_left₀ (abs_nonneg _) (hy' l) 6
+    rwa [show (6 : ℕ) = 2 * 3 by norm_num, pow_mul, sq_abs, ← pow_mul] at this
+  have hV : ∑ l, c l * y' l ^ 2 = A + c k * (y k + t) ^ 2 := sum_sq_ek c y k t
+  have hVA : A ≤ ∑ l, c l * y' l ^ 2 := by rw [hV]; nlinarith [mul_nonneg hck (sq_nonneg (y k + t))]
+  have hVpos : 0 < ∑ l, c l * y' l ^ 2 := lt_of_lt_of_le hA hVA
+  have h1 : a k / ∑ l, c l * y' l ^ 2 ≤ a k / A := div_le_div_of_nonneg_left hak hA hVA
+  have h3 : 3 / (∑ l, c l * y' l ^ 2) ^ 3 ≤ 3 / A ^ 3 :=
+    div_le_div_of_nonneg_left (by norm_num) (by positivity) (pow_le_pow_left₀ hA.le hVA 3)
+  have hsum : ∑ l, a l * (y' l ^ 2 + y' l ^ 6) ≤ 2 * X ^ 6 := by
+    calc ∑ l, a l * (y' l ^ 2 + y' l ^ 6) ≤ ∑ l, a l * (2 * X ^ 6) :=
+          Finset.sum_le_sum fun l _ => mul_le_mul_of_nonneg_left (by linarith [hp2 l, hp6 l]) (ha0 l)
+      _ = 2 * X ^ 6 := by rw [← Finset.sum_mul, ha, one_mul]
+  have hpoly : y' k ^ 2 + y' k ^ 6 + ∑ l, a l * (y' l ^ 2 + y' l ^ 6) ≤ 4 * (1 + R) ^ 6 * (1 + |t|) ^ 6 := by
+    have : X ^ 6 = (1 + R) ^ 6 * (1 + |t|) ^ 6 := by simp only [X]; ring
+    linarith [hp2 k, hp6 k]
+  unfold slopeB
+  have hA3 : 0 ≤ 3 / A ^ 3 := by positivity
+  have hAk : 0 ≤ a k / A := by positivity
+  calc a k / ∑ l, c l * y' l ^ 2 + c k * (y' k ^ 2 + y' k ^ 6 + ∑ l, a l * (y' l ^ 2 + y' l ^ 6) +
+        3 / (∑ l, c l * y' l ^ 2) ^ 3)
+      ≤ a k / A + c k * (4 * (1 + R) ^ 6 * (1 + |t|) ^ 6 + 3 / A ^ 3) := by gcongr
+    _ ≤ (a k / A + c k * (4 * (1 + R) ^ 6 + 3 / A ^ 3)) * (1 + |t|) ^ 6 := by
+        nlinarith [mul_le_mul_of_nonneg_left hT1 hAk, mul_le_mul_of_nonneg_left hT1 (mul_nonneg hck hA3)]
 
 end TensorEngine.AdamSdeLimit
