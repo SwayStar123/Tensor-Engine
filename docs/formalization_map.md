@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (11399 of 168814 lines); **claim-count share: 21%** (144 of 700 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 20%** (34602 of 168814 lines).
+- **single-source (claims the engine reads): 7%** (11399 of 169052 lines); **claim-count share: 21%** (144 of 700 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 20%** (34602 of 169052 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 27%; 28% including TP. Generated Lean is not counted in those hand-written shares: 31135 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,9 +70,9 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6028 | 3.6% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 46091 | 27.3% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 68798 | 40.8% | none (research) |
-| unreached | 1389 | 0.8% | none (no root uses it) |
+| extra | 46127 | 27.3% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 69019 | 40.8% | none (research) |
+| unreached | 1370 | 0.8% | none (no root uses it) |
 
 ### Per area
 
@@ -80,28 +80,28 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
-| Programs | 33679 | 1% | extra | 0 / 35 | - | 766 (0) |
+| Programs | 33699 | 1% | extra | 0 / 35 | - | 766 (0) |
 | RuleCheck | 14219 | 97% | rule model | 0 / 8 | - | 73 (0) |
-| Blocks | 14199 | 0% | extra | 0 / 40 | - | 506 (0) |
+| Blocks | 14194 | 0% | extra | 0 / 40 | - | 506 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AdamBatch | 5460 | 0% | research | 0 / 20 | - | 370 (0) |
+| AdamNet | 4799 | 0% | research | 0 / 11 | - | 107 (0) |
 | BatchLimit | 4750 | 0% | research | 0 / 16 | - | 207 (0) |
-| AdamNet | 4712 | 0% | research | 0 / 11 | - | 107 (0) |
 | TrainedStack | 4588 | 89% | rule model | 0 / 22 | - | 407 (0) |
 | AttentionLimit | 4232 | 0% | extra | 0 / 11 | - | 205 (0) |
-| PreNormLimit | 4043 | 0% | research | 0 / 12 | - | 231 (0) |
+| PreNormLimit | 4039 | 0% | research | 0 / 12 | - | 231 (0) |
 | NormAdam | 3918 | 0% | research | 0 / 17 | - | 221 (0) |
 | TrainedDeep | 3672 | 99% | rule model | 0 / 10 | - | 205 (0) |
 | MuonBatch | 3630 | 6% | research | 1 / 9 | step_constants | 183 (0) |
 | TrainedRules | 3627 | 93% | rule model | 1 / 18 | rules | 250 (0) |
 | AttentionHeads | 3596 | 0% | extra | 0 / 10 | - | 181 (0) |
-| AttentionAdam | 3565 | 0% | research | 0 / 11 | - | 145 (0) |
-| TransformerAdam | 2974 | 0% | research | 0 / 10 | - | 101 (0) |
+| AttentionAdam | 3504 | 0% | research | 0 / 11 | - | 145 (0) |
+| TransformerAdam | 3171 | 0% | research | 0 / 10 | - | 101 (0) |
 | RuleBundles | 2370 | 81% | rule model | 1 / 11 | primitives | 136 (0) |
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 (0) |
 | Composition | 2271 | 3% | cited | 1 / 7 | primitives | 272 (0) |
-| ResidualLimit | 2226 | 0% | research | 0 / 7 | - | 138 (0) |
-| NetLaw | 2154 | 0% | research | 0 / 30 | - | 452 (0) |
+| ResidualLimit | 2222 | 0% | research | 0 / 7 | - | 138 (0) |
+| NetLaw | 2158 | 0% | research | 0 / 30 | - | 452 (0) |
 | NormLimit | 2124 | 0% | research | 0 / 9 | - | 173 (0) |
 | Rates | 2076 | 0% | extra | 0 / 2 | - | 81 (0) |
 | StableDegree | 2044 | 0% | research | 0 / 9 | - | 154 (0) |
@@ -124,12 +124,12 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Pairing | 694 | 0% | research | 0 / 13 | - | 160 (0) |
 | AttnBall | 650 | 0% | research | 0 / 19 | - | 169 (0) |
 | Calculus | 629 | 100% | rule | 15 / 16 | calculus, dual | 309 (0) |
+| Ops | 612 | 97% | rule | - | - | 0 (0) |
 | ShiftExp | 609 | 0% | research | 0 / 7 | - | 81 (0) |
-| Ops | 608 | 98% | rule | - | - | 0 (0) |
 | Gaussian | 523 | 0% | extra | 0 / 4 | - | 58 (0) |
 | Recurrence | 417 | 100% | rule | 11 / 11 | primitives | 181 (0) |
 | Dropout | 379 | 36% | research | 2 / 4 | primitives | 79 (0) |
-| shared: AdamBatch, AdamLimit, AdamRelu, Attention, AttentionAdam, AttnBall, BatchLimit, Blocks, Coefficients, Elementwise, MuonLimit, NetLaw, NonSmooth, NormAdam, NormLimit, Positivity, PreNormLimit, Programs, ResidualLimit, RuleBundles, RuleCheck, ShiftExp, StableDegree, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom, TransformerAdam | 375 | 82% | rule | - | - | 0 (0) |
+| shared: AdamBatch, AdamLimit, AdamRelu, Attention, AttnBall, BatchLimit, Blocks, Coefficients, Elementwise, MuonLimit, NetLaw, NonSmooth, NormAdam, NormLimit, Positivity, PreNormLimit, Programs, ResidualLimit, RuleBundles, RuleCheck, ShiftExp, StableDegree, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom, TransformerAdam | 375 | 82% | rule | - | - | 0 (0) |
 | Capture | 369 | 78% | rule | 4 / 7 | capture | 64 (0) |
 | shared: AdamNet, Attention, AttentionAdam, AttentionHeads, AttentionLimit, AttnBall, Blocks, NetLaw, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules, TrainedStack, TransformerAdam | 368 | 58% | rule | - | - | 0 (0) |
 | Norm | 344 | 93% | rule | 4 / 7 | primitives | 112 (0) |
@@ -192,7 +192,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 7 / 13 | 28 / 66 |
 | TrainedStack | 10 / 22 | 34 / 133 |
 
-509 of 2314 theorem roots.
+509 of 2315 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 

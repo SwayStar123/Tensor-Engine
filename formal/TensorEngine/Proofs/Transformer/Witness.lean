@@ -1,5 +1,5 @@
-/- The feature-learning witness of G2 (`Witness`): its loss condition and the squared, logistic and softmax cross-entropy
-   instances, and that it satisfies the hypotheses of the width limit (`Witness.reg`); concrete instances (`witnessCfg`,
+/- The feature-learning witness of G2 (`Witness`): its loss condition and the squared, logistic and softmax
+   cross-entropy instances, and that it satisfies the hypotheses of the width limit (`Witness.reg`); concrete instances (`witnessCfg`,
    `ceWitnessCfg`) show the class is nonempty. -/
 import TensorEngine.Proofs.AttentionLimit.Softmax
 import TensorEngine.Proofs.Coefficients.ActSups
