@@ -1,5 +1,5 @@
 /- Instruction indices of the scalar CDC embedding. -/
-import TensorEngine.Proofs.Blocks.CDCRecursion
+import TensorEngine.Proofs.Blocks.CDC
 import TensorEngine.Proofs.Blocks.CDCZdotReindex
 
 open MeasureTheory ProbabilityTheory Finset

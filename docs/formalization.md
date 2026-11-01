@@ -1343,10 +1343,13 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   checking emitted fan-in exponents, `GrownMatrix.gauss.rho`, dense/stacked forward energy 1/2 and actual tape/autograd
   cotangent energy 1/d. It also checks shipped SiLU on the Rademacher witness.
   These Python comparisons are not a Lean proof of the TP calculator. Initialization only; no trained-limit claim.
-- **Open:** arbitrary `n_c(m)/m → ρ_c > 0`. The first missing estimate is uniform all-order empirical-moment
-  tightness for arbitrary-dimension executions with ratios bounded above and below. Crop/pad coupling then needs
-  `o_P(1)` stability for every PL average, including reuse/transposes; mean-square closeness alone is insufficient.
-  Rounded hidden widths need this extension unless the resulting dimensions lie on an exact commensurate ray.
+- **Proved in Lean:** `VardimReal.netsor_master_vardim_real_lipschitz` (claim `cdc_master_real_ratios`): for an engine
+  program (`VardimReal.execute`, no external inputs) whose first T inputs ignore the moments, with σφ(0,·) and ψ
+  ℓ¹-Lipschitz, every width sequence with `n_c(m)/m → ρ_c > 0` has its class average of ψ converge in probability to
+  one F, the limit of the commensurate limits at chosen rational profiles `s_j/D_j ∈ (ρ, ρ + 1/(j+2))`. `VardimReal.Bridge`
+  proves `execute` at widths `m·s(c)` is `Blocks.bvars` (`execute_eq_natView`, `classRows_eq_history`; channel bound
+  `max_c s(c)`), so `netsor_master_vardim_commensurate` discharges `rational_profiles_cvp_cauchy`'s `hcv`.
+- **Open:** F = E ψ(Z_ρ) (source §3.6); pseudo-Lipschitz φ and tests at real ratios; moment-dependent inputs.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.

@@ -1,4 +1,7 @@
 # Done
+- **Task 56 P3 bridge (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: the class average of a
+  Lipschitz test converges to one limit, shared by every width sequence with those ratios, for Lipschitz moment-free programs (`netsor_master_vardim_real_lipschitz`,
+  claim `cdc_master_real_ratios`), via the exact `VardimReal.execute` ↔ `Blocks.bvars` bridge.
 - **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
   standardised law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general NETSOR⊤
   with transposes for smooth φ (Lean: tanh; every moment finite) and Lipschitz φ incl. relu (sub-Gaussian), at every test

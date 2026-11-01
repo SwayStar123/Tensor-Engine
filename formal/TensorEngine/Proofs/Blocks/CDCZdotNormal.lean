@@ -1,7 +1,6 @@
 /- The actual CDC correction satisfies the source-scaled scalar regression normal equations. -/
-import TensorEngine.Proofs.Blocks.CDCZdotCov
-import TensorEngine.Proofs.Blocks.CDCZdotFunctional
 import TensorEngine.Proofs.Blocks.CDCScalarHat
+import TensorEngine.Proofs.Blocks.CDCZdotFunctional
 
 open MeasureTheory ProbabilityTheory Finset
 

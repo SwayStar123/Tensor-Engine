@@ -219,9 +219,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Task 56: proved fixed natural CDC sizes, rank-stable class averages, literal iid channel law, every-degree
      smooth iid universality, scalar Gaussian/adjoint-regression representation (rank-stable Gaussian NETSOR+ too), executed rectangular
      ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
-     universality (`claims/vardim.py`). Arbitrary dimension sequences first need uniform all-order empirical-moment
-     tightness for arbitrary shapes with bounded positive ratios, then every-PL-average stability under crop/pad.
-     Hidden widths rounded up to a multiple are not covered unless the resulting dimensions lie on an exact commensurate ray.
+     universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: unique limit for Lipschitz moment-free
+     programs and Lipschitz tests (`cdc_master_real_ratios`). Open there: F = E ψ(Z_ρ) (source §3.6), pseudo-Lipschitz
+     φ and tests (needs uniform all-order moment tightness), moment-dependent inputs.
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

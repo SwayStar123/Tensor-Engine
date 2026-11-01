@@ -1,6 +1,6 @@
 /- Gaussian covariance transport under a symmetry of the actual limit input. -/
-import TensorEngine.Proofs.Blocks.CDCZdotHatSwap
 import TensorEngine.Proofs.Blocks.CDCClassFunction
+import TensorEngine.Proofs.Blocks.CDCZdotHatSwap
 
 open MeasureTheory ProbabilityTheory Finset
 

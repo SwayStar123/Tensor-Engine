@@ -1,7 +1,6 @@
 /- Regression normal equations of the actual common-dimension-class correction. -/
-import TensorEngine.Proofs.Blocks.CDCZdotNormal
-import TensorEngine.Proofs.Blocks.CDCFactorMoments
 import TensorEngine.Proofs.Blocks.CDCScalarMoments
+import TensorEngine.Proofs.Blocks.CDCZdotNormal
 
 open MeasureTheory ProbabilityTheory Finset
 

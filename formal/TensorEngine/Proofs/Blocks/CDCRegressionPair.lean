@@ -1,5 +1,6 @@
 /- Adjoint regression from inputs and a proportional-Gram family on another probability space. -/
 import TensorEngine.Proofs.Blocks.CDCRegression
+import TensorEngine.Proofs.Blocks.CDCRegressionDefs
 
 open Finset
 

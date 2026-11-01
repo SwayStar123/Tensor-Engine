@@ -1,6 +1,7 @@
 /- Input/direction cross moments for the scalar CDC Gram-Schmidt recursion, including zero pivots. -/
-import TensorEngine.Proofs.Blocks.CDCZdotFunctional
+import TensorEngine.Proofs.Blocks.CDCClassFunction
 import TensorEngine.Proofs.Blocks.CDCFactorMoments
+import TensorEngine.Proofs.Blocks.CDCScalarDirection
 
 open MeasureTheory ProbabilityTheory Finset
 

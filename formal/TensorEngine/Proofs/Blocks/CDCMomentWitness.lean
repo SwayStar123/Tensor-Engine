@@ -1,5 +1,5 @@
 /- A rectangular CDC program with random empirical mean-square feedback into its final input. -/
-import TensorEngine.Proofs.Blocks.CDCMasterFrozen
+import TensorEngine.Proofs.Blocks.CDCRegularity
 import TensorEngine.Proofs.Blocks.SingleUse
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

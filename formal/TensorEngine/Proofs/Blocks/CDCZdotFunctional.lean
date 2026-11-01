@@ -1,6 +1,6 @@
 /- The actual correction and Gaussian hat as common scalar functions of a CDC history. -/
-import TensorEngine.Proofs.Blocks.CDCZdotCov
 import TensorEngine.Proofs.Blocks.CDCScalarDirection
+import TensorEngine.Proofs.Blocks.CDCZdotCov
 
 open MeasureTheory ProbabilityTheory Finset
 

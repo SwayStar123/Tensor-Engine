@@ -1,6 +1,6 @@
 /- Swapping the latent coordinates of input-channel copies preserves every assembled Gaussian hat. -/
+import TensorEngine.Proofs.Blocks.CDCRecursionCov
 import TensorEngine.Proofs.Blocks.CDCZdotChol
-import TensorEngine.Proofs.Blocks.CDCRecursionLaw
 
 open MeasureTheory ProbabilityTheory Finset
 

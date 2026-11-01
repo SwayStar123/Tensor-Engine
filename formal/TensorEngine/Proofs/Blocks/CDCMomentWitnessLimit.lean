@@ -1,4 +1,5 @@
 /- A genuine empirical-moment feedback program with an explicitly computed NETSOR+ limit. -/
+import TensorEngine.Proofs.Blocks.CDCMasterFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

@@ -1,7 +1,7 @@
 /- The canonical CDC adjoint regression and its normal equations, including singular input Grams. -/
-import TensorEngine.Proofs.Blocks.CDCScalarHat
-import TensorEngine.Proofs.Blocks.CDCZdotCompress
 import TensorEngine.Proofs.Blocks.CDCRegressionClass
+import TensorEngine.Proofs.Blocks.CDCScalarDirection
+import TensorEngine.Proofs.Blocks.CDCZdotCompress
 
 open MeasureTheory ProbabilityTheory Finset
 

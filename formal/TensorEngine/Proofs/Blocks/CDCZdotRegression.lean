@@ -1,7 +1,7 @@
 /- The actual scalar correction lies in the earlier opposite-use input span; Gaussian-row
    normal equations determine its pointwise representative even for singular input Grams. -/
-import TensorEngine.Proofs.Blocks.CDCZdotFunctional
 import TensorEngine.Proofs.Blocks.CDCRegressionClass
+import TensorEngine.Proofs.Blocks.CDCZdotFunctional
 
 open MeasureTheory ProbabilityTheory Finset
 

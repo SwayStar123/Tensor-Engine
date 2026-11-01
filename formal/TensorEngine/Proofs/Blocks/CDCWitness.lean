@@ -2,7 +2,6 @@
 import TensorEngine.Proofs.Blocks.CDCFactorMoments
 import TensorEngine.Proofs.Blocks.CDCRegularity
 import TensorEngine.Proofs.Blocks.SingleUse
-import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
