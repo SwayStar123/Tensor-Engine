@@ -341,45 +341,38 @@ def _executed_statistics(width, seeds, shifted_tanh, statistics):
     return samples
 
 
-def _check_recursion(targets, controls, width, seeds, statistics, shifted_tanh, covariances=(), alpha=1e-3,
-                     finite=16):
+def _check_recursion(targets, controls, width, seeds, statistics, shifted_tanh, covariances=(), alpha=1e-3):
     """Seed second moments of Y = sqrt(n)(statistic - limit mean) against the evaluators' readings (``targets``).
 
     Y is asymptotically N(0, V), so S mean(Y^2)/V ~ chi^2_S: two-sided quantiles, Bonferroni over all checks at
     total level alpha. ``covariances`` (a, b, d): the joint CLT's Cov(Y_a, Y_b) = d V_a; mean(Y_a Y_b) is
-    asymptotically normal with variance (V_a V_b + (d V_a)^2)/S (Isserlis), two-sided normal quantile. Finite
-    width: a stated heuristic allowance finite/n on the true checks, not derived for
-    nonlinear phi or psi: 8x the linear chain's 1/n coefficient (n Var ms(post_l) = n((1+2/n)^l - 1),
-    relative excess (l-1)/n + O(n^-2) <= 2/n at depth <= 3), relative to sqrt(V_a V_b) for a covariance. The
-    ``controls`` drop the propagated slope^2 V term (variance = fresh), the covariance control is zero (independent
-    layers); each must leave the allowance-free band. Before sampling, a control's predicted value at the true
-    band's nearest edge must already lie outside the allowance-free band around the control.
+    asymptotically normal with variance (V_a V_b + (d V_a)^2)/S (Isserlis). ``controls`` (variance = fresh, i.e.
+    no propagated term; zero covariance) must fall outside the band the truth passes, as the pre-sampling asserts
+    already guarantee.
     """
     from scipy.stats import chi2, norm
     tail = alpha / (2 * (len(targets) + len(covariances)))
     low, high = chi2.ppf(tail, seeds) / seeds, chi2.isf(tail, seeds) / seeds
-    allowance = finite / width
     for key in controls:
-        assert targets[key]["variance"] / targets[key]["fresh"] * (low - allowance) > high, (key, targets[key])
+        assert targets[key]["variance"] / targets[key]["fresh"] * low > high, (key, targets[key])
     cross = {}
     for a, b, slope in covariances:
         va, vb = targets[a]["variance"], targets[b]["variance"]
         target = slope * va
         spread = norm.isf(tail) * math.sqrt((va * vb + target ** 2) / seeds)
-        half = spread + allowance * math.sqrt(va * vb)
-        assert abs(target) - half > spread, (a, b, target, half, spread)
-        cross[a, b] = target, half, spread
+        assert abs(target) > 2 * spread, (a, b, target, spread)
+        cross[a, b] = target, spread
     samples = _executed_statistics(width, seeds, shifted_tanh, statistics)
     second = {key: math.fsum(sample[key] ** 2 for sample in samples) / seeds for key in targets}
     report = {key: (second[key], reading["variance"], reading["fresh"]) for key, reading in targets.items()}
-    report["band"] = (low - allowance, high + allowance, low, high)
-    for (a, b), (target, half, spread) in cross.items():
+    report["band"] = (low, high)
+    for (a, b), (target, spread) in cross.items():
         measured = math.fsum(sample[a] * sample[b] for sample in samples) / seeds
-        report[a, b] = measured, target, half, spread
-        assert abs(measured - target) <= half, report
+        report[a, b] = measured, target, spread
+        assert abs(measured - target) <= spread, report
         assert abs(measured) > spread, report
     for key, reading in targets.items():
-        assert low - allowance <= second[key] / reading["variance"] <= high + allowance, report
+        assert low <= second[key] / reading["variance"] <= high, report
     for key in controls:
         assert not low <= second[key] / targets[key]["fresh"] <= high, report
 
