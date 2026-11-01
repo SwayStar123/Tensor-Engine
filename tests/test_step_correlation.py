@@ -71,8 +71,9 @@ def executed_decay_factor(transform, shape, betas, steps=1000, burn=200, lags=20
     """1 + 2 sum_d a^d rho_d (a = `DECAY`) with rho_d the lag-d correlation of the shipped optimizer's unit steps on
     i.i.d. Gaussian gradients, after ``burn`` steps."""
     gen = torch.Generator().manual_seed(0)
-    w = torch.nn.Parameter(torch.zeros(*shape, dtype=torch.float64))
-    opt = EngineOptimizer([{"params": [w], "lr": 1.0, "transform": transform, "sphere": False, "step": "raw"}],
+    # a nonzero weight (the weight-relative wrappers' step is a multiple of its RMS); a small lr keeps it near the init
+    w = torch.nn.Parameter(torch.randn(*shape, generator=gen, dtype=torch.float64))
+    opt = EngineOptimizer([{"params": [w], "lr": 1e-3, "transform": transform, "sphere": False, "step": "raw"}],
                           betas=betas, momentum=None)
     steps_taken = []
     for t in range(steps):
@@ -91,7 +92,10 @@ def executed_decay_factor(transform, shape, betas, steps=1000, burn=200, lags=20
 CASES = [("muon", (64, 64), (0.9, 0.99)), ("muon", (32, 96), (0.9, 0.99)),
          ("adam", (64, 64), (0.9, 0.99)), ("adam", (32, 96), (0.0, 0.99)),
          ("lion", (64, 64), (0.9, 0.99)), ("lion", (32, 96), (0.0, 0.99)),
-         ("sgd", (64, 64), (0.9, 0.99)), ("sgd", (32, 96), (0.0, 0.99))]
+         ("sgd", (64, 64), (0.9, 0.99)), ("sgd", (32, 96), (0.0, 0.99)),
+         ("muon_rms", (64, 64), (0.9, 0.99)), ("muon_rms", (32, 96), (0.9, 0.99)),
+         ("adam_trust", (64, 64), (0.9, 0.99)), ("adam_trust", (32, 96), (0.0, 0.99)),
+         ("sgd_trust", (64, 64), (0.9, 0.99)), ("sgd_trust", (32, 96), (0.0, 0.99))]
 
 
 @pytest.mark.parametrize("direction,shape,betas", CASES)
@@ -133,6 +137,15 @@ def test_orthogonal_map_is_measured_at_the_matrix_shape():
     assert abs(measured(0.9) - muon.correlation_map(32, 96)(0.9)) > 0.01
     assert step_correlation.measured_map(transform_named("adam"), 32, 96) is None
     assert step_correlation.shape_map(transform_named("adam"), 32, 96)(0.5) == 0.5
+
+
+def test_measured_map_reports_its_interpolation_error():
+    """The piecewise-linear map's curvature estimate (noise-subtracted, not a bound): below 5e-4 for Muon at the
+    standard error 1e-3, and it fires on a map the linear base misses (sign steps, whose correlation is 2/pi arcsin)."""
+    measured = step_correlation.shape_map(transform_named("muon"), 32, 96, error=1e-3)
+    assert 0 <= measured.interpolation_error < 5e-4
+    sign = step_correlation.MeasuredMap(torch.sign, 16, 16, lambda rho: np.asarray(rho, dtype=float)).refine(5e-3)
+    assert sign.interpolation_error > 1e-3
 
 
 def test_measured_map_prefix_is_partition_independent_and_views_are_immutable():
