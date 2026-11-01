@@ -10,7 +10,7 @@ from .. import rulelang
 from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
-from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
+from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
 from .dependence import Gather
@@ -138,7 +138,7 @@ class Reshape(Gather, Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         x = xs[0]
-        n_in, n_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
+        n_in, n_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
         touched = _touched(op, n_in, n_out)
         order = op.attrs.get("order")
         if x.norm == "keys_l1" and order is not None and any(
@@ -148,11 +148,12 @@ class Reshape(Gather, Primitive):
             # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
             # largest is kept
             return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
-        if touched == 1 and n_in == n_out:
+        same = (n_in.value, n_in.scale) == (n_out.value, n_out.scale)
+        if same and (touched.value, touched.scale) == (UNIT_BOUND.value, UNIT_BOUND.scale):
             return scaled(x)                          # a slot's entries regrouped
         # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
-        k = math.sqrt(touched * n_in / n_out)
-        return OpBound(("rms",), (const(k),), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
+        k = (touched * n_in / n_out) ** 0.5
+        return OpBound(("rms",), (k,), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
                        also={"max": x.size_in("max")})
 
     def run(self, op, xs, w, ctx):
@@ -255,25 +256,33 @@ class Reshape(Gather, Primitive):
         return exponent, coef
 
 
-def _touched(op, n_in: int, n_out: int) -> int | None:
+def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
     """The most input slots one output slot takes entries from (in `Reshape.run`'s order of variants), or None where
-    entries may cross slots untracked."""
+    entries may cross slots untracked; ``n_in`` / ``n_out``: the slots' entries (`lipschitz.extent`)."""
     x, y, attrs = op.inputs[0], op.output, op.attrs
     fx, fy = feature_axes(x), feature_axes(y)
     if attrs.get("physical_identity"):
-        return 1 if fx == fy else None                # the same executed tensor
+        return UNIT_BOUND if fx == fy else None           # the same executed tensor
     if "order" in attrs:                              # a permutation of the axes
         rank = len(attrs["order"])
-        return 1 if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
+        return UNIT_BOUND if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
     if fx != trailing(x) or fy != trailing(y) or {"position_index", "physical_index"} & set(attrs):
         return None
     if "physical_shape" in attrs:
         if attrs.get("source_batch_axis") != 0 or attrs["physical_shape"][0] != "batch":
             return None
         # per example the slots are consecutive blocks of n_in (n_out) entries: a block of n_out starting at a
-        # multiple of gcd(n_in, n_out) meets at most ceil((n_in - gcd + n_out) / n_in) blocks of n_in
-        g = math.gcd(n_in, n_out)
-        return -(-(n_in - g + n_out) // n_in)
+        # multiple of gcd(n_in, n_out) meets at most ceil((n_in - gcd + n_out) / n_in) blocks of n_in, Theta(1) where
+        # n_out grows no faster than n_in, Theta(n_out / n_in) where n_in grows no faster than n_out
+        a, b = int(n_in.value), int(n_out.value)
+        count = -(-(a - math.gcd(a, b) + b) // a)
+        if a == b and n_in.scale == n_out.scale:
+            return UNIT_BOUND                             # equal slots at every shape: one each
+        if n_out.scale.le(n_in.scale):
+            return const(count)
+        if n_in.scale.le(n_out.scale):
+            return const(count, n_out.scale - n_in.scale)
+        return const(count, f"{op.output.name}: slots of incomparable growth regrouped")
     if "select" in attrs and len(y.dims) > len(x.dims):
         return None                                   # the regroup may fold positions in
-    return 1                                          # a regroup (or a feature selection) within the slot
+    return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot

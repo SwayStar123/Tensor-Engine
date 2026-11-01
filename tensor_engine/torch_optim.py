@@ -4,12 +4,14 @@ Every param group carries, besides ``lr`` (and ``eps``), how its parameter is up
 ``transform`` (the `calculus.Transform` it runs, which executes itself; a group may instead name it by
 ``direction``, its `Transform.name`, with ``transform_args``: `calculus.group_transform`), ``sphere``
 (kept at its init radius), ``per`` ("matrix" or "row") and ``step`` ("normalized", the default as in
-`calculus.Manifold`: the step is rescaled to lr * radius; "raw": the transform's own step), and
-``out_ndim``: how many leading dims are output dims (the rest
-are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
-matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
-vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
-the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
+`calculus.Manifold`: the step is rescaled to lr * radius, which on a tied matrix discards `Dual.direction`'s in-ball
+guarantee; "raw": the transform's own step; "tangent": `tangent.steepest` to ``tangent_gap`` within
+``tangent_iterations`` (defaults `TANGENT_DEFAULTS`), else it raises after the momentum update, so a retried step()
+counts that gradient twice; its state holds the gap, iterations, ``tangent_share``, ``tangent_rounding`` and the warm
+start ``tangent_u``), and ``out_ndim``: how many leading dims are output dims (the rest are the fan-in), so a (heads, head_dim, d_model)
+weight is treated as a (heads * head_dim, d_model) matrix; ``side``: for per="row", which vectors are unit: "in"
+(fan-in vectors, rows) or "out" (fan-out vectors, columns). nGPT normalises the vectors along the model (residual
+stream) dimension, which is the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
 ``constraint`` (default None): "stiefel" (a per-matrix sphere whose matrix keeps all singular values equal, retracted by
 the polar factor; the group's parameters are projected onto it when the group is added, so the model starts on it) or
 "spectral_ball" (raw steps, singular values clipped at the init's spectral norm; weight decay allowed).
@@ -30,18 +32,21 @@ from collections import deque
 import torch
 
 from .assumptions import INDEPENDENT_CONFINEMENT_RATIOS
-from .calculus import (Elementwise, MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform,
+from .calculus import (Elementwise, MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball,
                        transform_rule_data, with_settings)
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
 from .sampled_map import SampledMap, map_error, null_correlation_map
 from .sde import TrainingScale, anytime, schedule
+from .max_norm import within_uses
+from .tangent import steepest
 from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, momentum_filter,
                    sphere_dim, window_null)
 from .walk import noise_walk as derived_walk
 
 
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
+TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
 
 def momentum_walk(t: int, beta: float) -> float:
@@ -155,10 +160,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         self.beta_duration_rules = []
         for group in self.param_groups:
             transform = group["transform"]
-            normalised_sphere = group["sphere"] and group["step"] == ManifoldStep.NORMALIZED.value
             data = transform_rule_data(
                 transform, memory_class=group["memory_class"],
-                normalised_after_filter=normalised_sphere,
+                normalised_after_filter=self._sphere_normalises(group),
                 memory_clocks=group["memory_clocks"],
             )
             self.beta_duration_rules.append(schedule(data, execution_scale, betas=group["betas"]))
@@ -176,11 +180,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             if any(g["sphere"] and g.get("group_ndim", 0) for g in self.param_groups):
                 raise NotImplementedError("lr_free with a stack of sphere matrices (`Param.group_dims`): the angle "
                                           "bookkeeping is per stored parameter, not per member")
-            raw = [g.get("name", i) for i, g in enumerate(self.param_groups) if g["sphere"] and g["step"] == "raw"]
-            if raw:
+            unnormalized = [g.get("name", i) for i, g in enumerate(self.param_groups)
+                            if g["sphere"] and g["step"] != ManifoldStep.NORMALIZED.value]
+            if unnormalized:
                 raise ValueError(
-                    f"lr_free sets one global step angle, but sphere groups {raw} take raw steps, whose angle "
-                    "(lr |u_row| / radius) depends on the direction's size, which changes with the gradient's "
+                    f"lr_free sets one global step angle, but sphere groups {unnormalized} take raw or tangent steps, "
+                    "whose angle (lr |u| / radius) depends on the direction's size, which changes with the gradient's "
                     "signal-to-noise ratio; no lr is an angle there. Use Sphere(..., step='normalized').")
             self.t, self.r_max, self.r_eps, self.measure_every = 0, r_eps, r_eps, measure_every
             # the pure-noise walk of each sphere matrix's own step, derived per distinct (shape, update
@@ -266,13 +271,33 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
-        resolved = (MemoryClass.FIXED if (group["sphere"] and group["step"] == ManifoldStep.NORMALIZED.value
-                                         or group["transform"].normalises_after_filter)
+        resolved = (MemoryClass.FIXED if self._sphere_normalises(group) or group["transform"].normalises_after_filter
                     else group["transform"].memory_class)
         group["memory_class"] = resolved.value
         self._validate_decay(group)
+        self._validate_tangent(group)
         if group["constraint"] == "stiefel":
             self._project_stiefel(group)
+
+    @staticmethod
+    def _sphere_normalises(group) -> bool:
+        """Whether the sphere normalises the filtered direction: a normalised or tangent step."""
+        return group["sphere"] and group["step"] != ManifoldStep.RAW.value
+
+    @staticmethod
+    def _validate_tangent(group):
+        name = group.get("name", "")
+        if group["step"] != ManifoldStep.TANGENT.value:
+            given = sorted(TANGENT_DEFAULTS.keys() & group.keys())
+            if given:
+                raise ValueError(f"param group {name!r}: {given} apply to step='tangent' only")
+            return
+        for key, value in TANGENT_DEFAULTS.items():
+            group.setdefault(key, value)
+        if not group["sphere"]:
+            raise ValueError(f"param group {name!r}: a tangent step needs a manifold (sphere=True)")
+        if group["transform"].unit_ball() is None:
+            raise ValueError(f"param group {name!r}: {no_unit_ball(group['transform'])}")
 
     @staticmethod
     def _validate_constraint(group):
@@ -645,9 +670,23 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 # the init's norm: `_step` has already applied the decay factor
                 state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / (1 - group["lr"] * group["weight_decay"])
         state["t"] += 1
-        u = self._direction(group, state, grad.reshape(matrix.shape), matrix)
+        g = grad.reshape(matrix.shape)
+        if group["step"] == ManifoldStep.TANGENT.value:
+            u = self._tangent_step(group, state, g, matrix)
+        else:
+            u = self._direction(group, state, g, matrix)
         matrix.sub_(u, alpha=group["lr"])
         self._retract(matrix, group, state)
+
+    @staticmethod
+    def _tangent_step(group, state, g: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor:
+        """The tangent step at ``matrix`` (per unit lr) of the transform's filtered gradient (`tangent.steepest`)."""
+        transform = group["transform"]
+        u = transform.filtered(g, state, group["betas"])
+        ball = transform.unit_ball()
+        step = steepest(u, matrix, ball, group["constraint"], group["per"], group["side"],
+                        group["tangent_gap"], group["tangent_iterations"], state)
+        return within_uses(ball.uses, step).to(matrix.dtype)
 
     def _direction(self, group, state, g: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
         """The update direction (per unit lr; sphere-normalised if the group's step is) of one (rows, cols) matrix

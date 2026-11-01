@@ -110,6 +110,11 @@ class Relative(Wrapper):
             factor *= math.sqrt(law.numel) / inner.fro if inner.fro > 0 else 0.0
         return StepResponse(factor * inner.gain, factor * inner.fro)
 
+    def unit_ball(self):
+        """None: s Q / RMS(Q) is the LMO of a ball whose radius is the weight's own scale s (LARS: a Frobenius ball),
+        which no `UnitBall` (a radius fixed by the shape) holds; over Adam, a preconditioner's step."""
+        return None
+
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 

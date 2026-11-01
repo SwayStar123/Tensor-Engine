@@ -78,6 +78,10 @@ class AdEMAMix(Wrapper):
         start, end = math.log(beta1), math.log(beta3)
         return self.alpha * mu, min(math.exp(start * end / ((1 - mu) * end + mu * start)), beta3)
 
+    def unit_ball(self):
+        """None: Adam's divisor, a preconditioner, not a norm."""
+        return None
+
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
@@ -137,11 +141,22 @@ class Corrected(Wrapper):
     def first_step(self, law, betas):
         return self.inner.first_step(law, betas)       # c_1 = g_1: the first step is uncorrected
 
-    def execute(self, g, state, t, betas, eps, *, weight=None):
+    def _corrected(self, g, state):
+        """c_t, updating ``state``'s previous gradient."""
         previous = state.get("previous")
         corrected = g if previous is None else (1 + self.gain) * g - self.gain * previous
         state["previous"] = g.clone()
-        return self._inner_step(corrected, state, t, betas, eps, weight)
+        return corrected
+
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        return self._inner_step(self._corrected(g, state), state, t, betas, eps, weight)
+
+    def unit_ball(self):
+        """The inner's: the step is the inner's map on c_t."""
+        return self.inner.unit_ball()
+
+    def filtered(self, g, state, betas):
+        return super().filtered(self._corrected(g, state), state, betas)
 
     def momentum_filter(self, betas):
         return self.inner.momentum_filter(betas).convolved((1 + self.gain, -self.gain))

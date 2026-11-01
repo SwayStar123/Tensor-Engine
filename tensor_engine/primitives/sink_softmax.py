@@ -26,8 +26,8 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
-from .base import Primitive, RegimeRead, finite_keys
+from ..lipschitz import OpBound, const, key_count
+from .base import Primitive, RegimeRead
 from .softmax import MASKS, readable, softmax_keys
 
 
@@ -133,7 +133,7 @@ class SinkSoftmax(Primitive):
         # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
         # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
         return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
-                       keys=finite_keys(op, ctx), also={"max": const(1.0)})
+                       keys=key_count(op, ctx), also={"max": const(1.0)})
 
     def constants(self, op, step):
         from .dependence import softmax_constants

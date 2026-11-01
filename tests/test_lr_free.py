@@ -82,7 +82,7 @@ def test_lr_free_rejects_raw_sphere_steps():
                                               {"width": 1.0, "depth": 1.0}, {"stream": 2}))
     groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
     assert any(g["sphere"] and g["step"] == "raw" for g in groups)
-    with pytest.raises(ValueError, match="raw steps"):
+    with pytest.raises(ValueError, match="raw or tangent steps"):
         EngineOptimizer(groups, lr_free=True)
     EngineOptimizer(groups)                                   # with a learning rate they are fine
     w = torch.nn.Parameter(torch.randn(8, 8))

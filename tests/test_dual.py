@@ -16,6 +16,7 @@ from tensor_engine.sampled_map import SampledMap, null_correlation_map
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.unit_ball import UnitBall
 from tensor_engine.validate import conformance
 from tests import references as ref
 
@@ -40,6 +41,7 @@ EXPECTED = {
     "grouped": (conformance_cases()["grouped"].graph, {"W_block": "spectral", "embed": "columns", "ln": "sign",
                                                          "ln_f": "sign"}),
     "depth_read": (conformance_cases()["depth_read"].graph, _READS),
+    "tied": (lambda: M.deep_transformer(tied=True), {**_TRANSFORMER, "embed": "spectral"}),     # the max of two uses
 }
 
 
@@ -65,15 +67,6 @@ def test_block_fans_follow_the_roles():
     assert fans["W_up"] == (n, n) and fans["unembed"] == (n, ONE)
     reads = param_geometry(conformance_cases()["depth_read"].graph())
     assert (reads["read_out"].norm.fan_in, reads["read_out"].norm.fan_out) == (n, ONE)
-
-
-def test_a_tied_parameter_has_no_closed_form_dual():
-    """A tied embedding / head is a lookup and an RMS→RMS operator: its norm is their max, whose dual has no closed form,
-    so DUAL refuses the model instead of picking one of them."""
-    norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
-    assert norm.kind is None and "embed" in norm.reason and "unembed" in norm.reason
-    with pytest.raises(DerivationError, match="no steepest-descent step"):
-        derive_for(M.deep_transformer(tied=True), DUAL)
 
 
 def test_derived_lrs_carry_no_width_or_depth_exponent():
@@ -147,6 +140,55 @@ def test_each_kind_takes_a_unit_step_in_its_norm():
     for kind in ("columns", "rows", "spectral"):    # a flipped view is the same block stored transposed
         torch.testing.assert_close(_step(kind, g.T, flipped=True), _step(kind, g).T)
     assert all((g * _step(kind, g)).sum() > 0 for kind in ("columns", "rows", "sign", "spectral"))
+
+
+def _closed_form(kind, flipped, g):
+    """Claim `dual_step`'s unit step in its closed form, on the block in (out, in) layout (``g`` transposed if
+    flipped)."""
+    b = g.T if flipped else g
+    out, inn = b.shape
+    if kind == "sign":
+        step = b.sign()
+    elif kind == "columns":
+        step = b / b.norm(dim=0) * out ** 0.5
+    elif kind == "rows":
+        step = b / b.norm(dim=1, keepdim=True) / inn ** 0.5
+    else:
+        u, _, vh = torch.linalg.svd(b, full_matrices=False)
+        step = u @ vh * (out / inn) ** 0.5
+    return step.T if flipped else step
+
+
+@pytest.mark.parametrize("flipped", [False, True])
+@pytest.mark.parametrize("kind", ["sign", "columns", "rows", "spectral"])
+def test_the_unit_ball_and_the_executed_step_match_the_closed_form(kind, flipped):
+    """`Dual.unit_ball()`'s LMO is claim `dual_step`'s closed-form unit step, of unit norm in the ball and pairing with g
+    as its dual norm; `Dual.direction` (eps 0) is the closed form for lines and the sign, and for an operator norm
+    Newton-Schulz's step: singular values in its band (0.68 to 1.21 of the polar factor's), inside the ball up to the
+    band, pairing with g within it of the LMO's."""
+    torch.manual_seed(0)
+    g = torch.randn(5, 12, dtype=torch.double)
+    dual = Dual(kind=kind, flipped=flipped, momentum=0.0)
+    ball = dual.unit_ball()
+    lmo, step = ball.lmo(g), dual.direction(g, eps=0.0)
+    closed = _closed_form(kind, flipped, g)
+    torch.testing.assert_close(lmo, closed, rtol=1e-10, atol=1e-10)
+    assert ball.norm(lmo).item() == pytest.approx(1, rel=1e-12)
+    assert (g * lmo).sum().item() == pytest.approx(ball.dual(g).item(), rel=1e-12)
+    if kind != "spectral":
+        torch.testing.assert_close(step, closed, rtol=1e-10, atol=1e-10)
+        return
+    singular = torch.linalg.svdvals(step) / ball.r(*g.shape)
+    assert 0.68 < singular.min() and singular.max() < 1.21
+    assert ball.norm(step).item() < 1.21
+    assert (g * step).sum().item() > 0.68 * (g * lmo).sum().item()
+
+
+@pytest.mark.parametrize("kind", ["auto", None, "frobenius"])
+def test_a_unit_ball_of_an_unknown_norm_kind_raises(kind):
+    """`UnitBall.of` has the four kinds (sign, columns, rows, spectral), not a fall-through to a line ball."""
+    with pytest.raises(ValueError, match="unit ball of norm kind"):
+        UnitBall.of(kind, False)
 
 
 def test_the_shipped_path_lays_every_kind_out_and_steps_it():

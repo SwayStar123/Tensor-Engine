@@ -4,6 +4,28 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices takes
+  the governing use's own step rescaled into every use's ball (`max_norm`); for an exact own
+  step (not Newton-Schulz's) within the norms' ratio C of steepest descent and steepest when C <= 1 (claim
+  `max_norm_step`). `Dual(solve=True)` adds a certified ADMM solve where C > 1; where C <= 1 it runs the own step.
+  `derive_for` reports a use the step moves by more than Θ(1) (lr + its multiplier + norm ratio > 0, `overdrive`).
+  Tied embeddings and packed MHA biases derive and execute.
+- **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** Size factors are `Bound` constants
+  carrying their monomial (`extent`, `factor`); `lipschitz_growth.exponents` derives each constant's upper exponent
+  (`claims.GROWTH_ALGEBRA`) per axis or joint ray (`rays`; the claims state functions of one n, so they apply
+  unchanged), weight norms by `weight_scales`, and along depth from one block's recurrence (`Stack`,
+  `claims.STACK_RECURRENCE`, `claims.RESIDUAL_PRODUCT`), with its assumptions. Attention's rules take a
+  stated head-spread premise (`spread`, `measured_spreads`), which makes gpt's constants Theta(1) in width (findings
+  2026-10-30).
+- **Steepest descent on the manifold (2026-10-30, task 30).** `Manifold` / `Stiefel` take `step="tangent"`: the step
+  maximises <G, A> over tangent A in the unit ball of the transform's norm (`Transform.unit_ball`: Muon, Lion, DUAL,
+  MARS over them), then retracts. Executed by ADMM (`tangent.steepest`; plain dual descent stalls on non-extreme optima), tangent to
+  float64 rounding and of unit norm, to a certified relative duality gap (claim `tangent_duality`, proved in Lean); an
+  unmet gap raises, the gap reached is in the state. Rules: the raw step's lr, undamped by choice (stated
+  `TANGENT_STEP`); Adam's family, SGD, Shampoo, SOAP, the post-moment and weight-relative steps, update-RMS
+  matching and AdEMAMix are refused, each with its reason. A tied DUAL parameter's tangent step is the
+  governing use's divided by max(1, its uses' norms), with `max_norm_step` (g)'s guarantee; disjoint slices are
+  refused.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.
@@ -87,6 +109,8 @@
   `claims.LIPSCHITZ_COMPOSITION` (Lean-proved), for graph models and traced modules; every rule is checked numerically
   (random points and gradient ascent on the ratio). `Stiefel` and `SpectralBall` run in `EngineOptimizer`, with a
   derived check that they do not bind at scale; `projected_norms` evaluates a certificate at their radii.
+  It also bounds a `max_norm` table's lookup use by the column RMS its radius implies (read columns only); a tied
+  head stays measured.
 
 - **Modula follow-ups (2026-10-23).** `InitLaw.ORTHOGONAL` in `Traced.init_`, codegen and `GraphModel`: no exponent
   changes; the operator-norm constant and the first-step readout anisotropy (`haar_inv_width`) do (tested, not proved);

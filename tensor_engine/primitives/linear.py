@@ -9,7 +9,7 @@ from ..assumptions import SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHIN
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from ..lipschitz import OpBound, feature_axes, no_rule, trailing
+from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
                         MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
@@ -276,7 +276,7 @@ class Linear(Primitive):
                 return no_rule(op, "no bound derived: no layout places its channels on the axis conv2d reads")
         elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
             return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
-        k, read = abs(ctx.factor(op)), "l1" if _selects(op) else "rms"
+        k, read = factor(ctx, op), "l1" if _selects(op) else "rms"
         x = xs[0].size_in(read)
         return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
 

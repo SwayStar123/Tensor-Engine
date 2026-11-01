@@ -37,7 +37,7 @@ from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, no_rule
+from ..lipschitz import OpBound, extent, factor, no_rule
 from ..sde import Exposure
 from .base import Primitive
 
@@ -199,14 +199,14 @@ class Route(Primitive):
         return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
 
     def lipschitz(self, op, xs, weight, ctx):
-        members = ctx.size(op.inputs[1].dims[0])
-        if executed_k(op, ctx) < members:
+        members = extent(ctx, op.inputs[1].dims[:1])
+        if executed_k(op, ctx) < members.value:
             return no_rule(op, "no finite bound: the top-k selection jumps where the biased scores tie")
         if op.attrs["normalize"]:
             return no_rule(op, "no finite bound: s / sum(s) is unbounded where the scores sum to 0")
         # every member selected: out = c sum_e s_e v_e, and ||sum_e s_e v_e|| <= ||s|| ||v||_F (Cauchy-Schwarz over the
         # N members): RMS at most |c| N RMS(s) RMS(v); bilinear, so each factor's change times the other's bound
-        c = abs(executed_scale(op, ctx)) * members
+        c = abs(op.attrs["base_scale"]) * factor(ctx, op) * members          # |`executed_scale`| N
         s, v = (x.size_in("rms") for x in xs)
         return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
 

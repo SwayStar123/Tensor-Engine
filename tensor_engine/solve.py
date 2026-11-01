@@ -79,6 +79,7 @@ from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, adjusted, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
+from .overdrive import overdrive_issues
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
@@ -1453,6 +1454,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
+    d.issues.extend(overdrive_issues(d, optimizer))
     if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
             optimizer.noise_powers(p, geometry[name])[0] > 0 for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale

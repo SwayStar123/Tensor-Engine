@@ -1,8 +1,6 @@
 """Multi-stream residual update ``X'_k = sum_j M_jk X_j + scale * c_k b``."""
 from __future__ import annotations
 
-import math
-
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
@@ -10,7 +8,7 @@ from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXE
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
-from ..lipschitz import OpBound, least
+from ..lipschitz import OpBound, factor, least
 from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
@@ -282,12 +280,12 @@ class HyperResidual(Primitive):
         # per slot X' = M^T X + c w b^T: ||M^T X||_F <= ||M||_F ||X||_F and ||w b^T||_F = ||w|| ||b||, each product
         # bilinear; an entry is at most max_k sum_j |M_jk| max |X| + |c| max |w| max |b|
         stream, mixing, write, branch = xs
-        c = abs(ctx.factor(op))
-        r = 1 / math.sqrt(stream.numel)
+        c = factor(ctx, op)
+        r = stream.numel ** -0.5
         column = least(mixing.size_in("l1"), write.numel * mixing.size_in("max"))
         return OpBound(("rms",) * 4,
-                       (mixing.l2(), r * math.sqrt(mixing.numel) * stream.l2(),
-                        c * r * math.sqrt(write.numel) * branch.l2(), c * r * math.sqrt(branch.numel) * write.l2()),
+                       (mixing.l2(), r * mixing.numel ** 0.5 * stream.l2(),
+                        c * r * write.numel ** 0.5 * branch.l2(), c * r * branch.numel ** 0.5 * write.l2()),
                        r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
                        also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
 

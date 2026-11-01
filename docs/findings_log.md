@@ -37,6 +37,35 @@ space (`Transform.keeps_row_space`): NorMuon's rows block (D Q) does; Newton-Sch
 columns post-moment (Q D) and a graft onto a direction without it state `uncertified input capture`, which does not
 entail attainment.
 
+## 2026-10-30 — A tied matrix under DUAL steps in its head's norm, with lr n
+
+The head's norm bounds the lookup's by sqrt(vocab) / d (claim `max_norm_step`), so with vocab fixed the head governs
+(`max_norm`). On `deep_transformer(tied=True)` the tied lr is n (eps n^-1/2), every other lr n^0: the head use gets a
+derived n^-1 multiplier, which use norms do not carry. Neither use is lazy.
+
+CPU slopes per doubling (d 32-128, vocab 512, 3 seeds):
+- Head, -1/2 for its init forward and its change. The engine reads the head coherent at init (`provenance`: its input
+  shares source `embed`): the input token's own logit is Θ(1), the other vocab - 1 are CLT, n^-1/2; in a step the
+  batch's tokens' columns move Θ(1), the rest n^-1/2. The RMS over vocab scales like sqrt(a k / vocab + b / n) for k
+  aligned classes (O(1) a, b): -1/2 while the CLT classes dominate (they do at these sizes, so the whole-vocab slope
+  does not test the engine), 0 once n >> vocab / k. Measured apart: own logit -0.03, others -0.51; batch columns'
+  change about 0, the rest -0.54; the same under MUON and ADAM. A finite-size crossover, not an engine error.
+- Lookup at 128 positions per step, +0.47 under DUAL and MUON alike (+0.04 at 4 positions), inside DUAL's hard bound.
+  Hypothesis, not measured: the gradient has rank r ~ min(d, P), P about twice the positions, so a batch column of the
+  rescaled head step moves like lr sqrt(r) / d = n^(1/2) while d < P and is flat once d > P; `rank="full"` reads only
+  the flat regime.
+
+## 2026-10-30 — Certificate growth: which constants stay Theta(1), derived
+
+`lipschitz_growth.exponents` (upper exponents; bound log-slopes at growing shapes agree within 0.2):
+- MLP under the Adam rules: every constant Theta(1) in width. Pre-norm MLP stack at the derived alpha = 1: stream
+  constants Theta(1) in depth, block parameters Theta(1/L); at alpha = 1/2 faster than every power (exp(L^(1/2))).
+- gpt, heads growing at fixed head size: worst case Theta(width^(3/2)) per attention layer (first-layer sources
+  width^3); all Theta(1) under the head-spread premise (stated, measured at one shape, not derived; it must also cover
+  the points' difference, and training can concentrate a head).
+- Deep transformer at alpha = 1: Theta(1) in depth, but about exp(K), K = L (J - 1) = 69 worst case, 17 under the
+  spread premise at the base shape (2.6 for the MLP stack): depth slopes stay pre-asymptotic at L = 32.
+
 ## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
 
 Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphModel` / `EngineOptimizer`), float64,

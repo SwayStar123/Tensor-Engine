@@ -12,7 +12,7 @@ from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, State
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from ..lipschitz import OpBound, const, normaliser
+from ..lipschitz import OpBound, const, factor, normaliser
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import POSITION, Primitive, mix, passes
@@ -223,9 +223,9 @@ class Residual(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         x, b = (t.size_in("rms") for t in xs)
-        k = abs(ctx.factor(op))
+        k = factor(ctx, op)
         if not _normalized(op):
-            return OpBound(("rms", "rms"), (const(1.0), const(k)), x + k * b)
+            return OpBound(("rms", "rms"), (const(1.0), k), x + k * b)
         # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
         # whose output has RMS at most 1
         from ..torch_ops import NORMALIZED_EPS

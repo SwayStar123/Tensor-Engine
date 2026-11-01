@@ -721,7 +721,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `lint`'s liveness cannot execute the GPT-2, both ViT and UNet traces (an explicit `[unchecked]` finding): their
        batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
        extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
-       DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
+       DUAL on the traced GPT-2 / Gemma / Gemma3 (tied embeddings, now the max-norm step) is not re-run.
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
@@ -865,8 +865,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       buys maximality, not safety"); open as a per-transform step (normalised SGD, declared non-worst-case update
       structures) with the duality-based optimizer below;
     - per-slice orthogonal init of a fused matrix (one stored QKV is drawn as one orthogonal matrix, `init_law`);
-    - `Stiefel` / `SpectralBall` (done) project after the transform's step; steepest descent on the manifold
-      (Modula's manifold Muon, a tangent-space dual ascent) is open;
+    - the cost of the tangent step, orders of magnitude over a raw step, most for rectangular matrices and the ℓ∞ ball
+      (see `tangent`); the multiplier's warm start saves little;
+    - tangent steps for directions that are LMOs of balls `UnitBall` cannot hold: a shape-function radius
+      (update-RMS matching by shape: Muon's sqrt(max(rows, cols))) or a weight-relative one (LARS's Frobenius ball at
+      the weight's scale); both are refused now (`Transform.unit_ball`);
     - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
       against each tensor's scaling exponents give, per group:
       - update stagnation under low-precision weights (per width / depth / schedule tail);
@@ -881,22 +884,27 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - hypothesis: under μP, function-space divergence between precisions is O(n^-1/2);
       - the run-to-run noise floor for the JUPITER protocol.
     - **superset of Modula (2026-10-23).** Missing today:
-      - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
-        max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias
-        with sliced uses is refused (each slice is its own block). Width transfer of one base lr under DUAL is
-        validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
+      - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied or packed parameter's step
+        is within a factor C of steepest descent in the max of its uses' norms for an exact own step (`max_norm`); the
+        executed Newton-Schulz one is not exact. `Dual(solve=True)` solves it by ADMM where C > 1, at one SVD per
+        operator use per iteration, too slow as a default: a base proxy with d < sqrt(vocab) (d = 128, vocab 32000:
+        C = 1.4) runs the within-C step, so its tuned base constants carry an O(1) proxy-vs-target factor of at most C.
+        A max no use's norm bounds along the scaling axes is refused; the uses' derived multipliers are not in their
+        norms (findings 2026-10-30). A tied lookup's change grows like n^(1/2) at 128 positions, d <= 128 (hypothesis:
+        d below its gradient's rank): `Dual(rank="auto")` is not validated on it. Width transfer of one base lr under
+        DUAL is validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
         unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
         dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.
       - *Lipschitz certificates* (`lipschitz`, done). Open:
-        - transformers' certificates grow with the number of heads (worst-case inputs concentrate in one head,
-          `findings_log.md` 2026-10-24); a typical-input certificate would need a stated alignment premise;
+        - the heads' spread premise (`lipschitz.spread`) covers attention's scores and average, not the delta rule's
+          heads; it is measured at one shape, not derived from the rules, and training can concentrate a head;
         - Sinkhorn's 4^iters (a contraction argument needs more than the bound algebra's sums, products, min and max);
         - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
           norms, position sums (the constant is the reduced count, which the certificate's context does not carry);
           no finite bound: top-k routing and key masks;
-        - the certificate's width / depth exponents (which constants stay Theta(1)) are not derived.
-        - `projected_norms` does not read a `max_norm` table's radius (its columns' norm is at most the radius at every
-          step), so such a table stays measured.
+        - growth (`lipschitz_growth.exponents`) along depth only for blocks affine in their stream input's magnitude with
+          a Lipschitz constant free of it (pre-norm streams); unit scaling's op constants, fixed tables and dim-read
+          key counts have none. Theta(1) along depth at alpha = 1 hides exp(sum c) (findings 2026-10-30).
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 
@@ -978,7 +986,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       would need to reach capture.
     - Lean: no claims yet. Candidates: the trust-ratio norm identity, the rank-one exactness of the factored second
       moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
-    - Capture on a manifold is uncertified (`Manifold.keeps_row_space`): the retraction's radial term
+    - Capture on a manifold is uncertified (`Constraint.keeps_row_space`): the retraction's radial term
       -(<W, U>/r^2) W (Stiefel's -W sym(W^T U)/s^2, a binding ball clip) leaves U's row space, and no bound on its
       share of the executed change exists. With one, a per-row sphere's normalised step on its out side (U D, column
       norms) still leaves it: the stream side (`roles.stream_sides`) would then have to reach the derivation.

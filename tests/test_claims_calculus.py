@@ -17,10 +17,12 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                                  ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM,
-                                  SIGN_STEP, SPECTRAL_ENTRY_SCALE)
-from tensor_engine import dual
+                                  MAX_NORM_STEP, ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING,
+                                  ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual
+from tensor_engine.max_norm import bound
+from tensor_engine.unit_ball import UnitBall
 from tests.patching import patch_claim
 
 F = Fraction
@@ -49,7 +51,8 @@ def _scalar(claim, **inputs):
 
 def test_every_claim_of_the_area_is_covered_here():
     names = {c.name for c in CALCULUS.CLAIMS}
-    assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "flat_singular_value", "gram_eigenvalue",
+    assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
+                     "flat_singular_value", "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
                      "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
                      "rotated_damping"}
@@ -289,6 +292,37 @@ def test_dual_entries_and_eps(g, fans):
     assert sign.entry(g, ONE, ONE) == ONE and sign.eps(g, ONE, ONE) is None
 
 
+@pytest.mark.parametrize("shape", [(7, 3), (3, 7), (4, 4)])
+def test_tangent_duality_holds_for_the_executed_projection_and_balls(shape):
+    """`tangent_duality` on the executed code (`tangent.normal`, `UnitBall`), at a W off the Stiefel manifold: the
+    projection's normal part is W S with S symmetric (the wide case transposed) and what it leaves is tangent ((b));
+    the multiplier drops out of the pairing with a tangent A ((a)); per-row spheres likewise ((c), (d)); every point
+    of each executed ball pairs with X at most the dual value <X, lmo(X)> ((f), (g); the matrix ball is
+    `dual_step`'s)."""
+    from tensor_engine.tangent import normal
+    generator = torch.Generator().manual_seed(5)
+    w, a, g = (torch.randn(*shape, generator=generator, dtype=torch.float64) for _ in range(3))
+    tall = shape[0] >= shape[1]
+    wt, at = (w, a) if tall else (w.T, a.T)
+    n = normal(w, "stiefel", "matrix", "in")(a)
+    s = torch.linalg.lstsq(wt, n if tall else n.T).solution
+    torch.testing.assert_close(wt @ s, n if tall else n.T, rtol=0, atol=1e-12)
+    torch.testing.assert_close(s, s.T, rtol=0, atol=1e-12)
+    t = at - (n if tall else n.T)
+    assert (wt.T @ t + t.T @ wt).abs().max() < 1e-12
+    tangent = t if tall else t.T
+    assert math.isclose(((g - n) * tangent).sum().item(), (g * tangent).sum().item(), rel_tol=1e-12)
+    rows = a - normal(w, None, "row", "in")(a)
+    assert (w * rows).sum(1).abs().max() < 1e-12
+    for ball in (UnitBall("matrix", (0.5, -0.5)), UnitBall("columns", (0.5, 0.0)), UnitBall("rows", (0.0, -0.5)),
+                 UnitBall("entries")):
+        dual = (g * ball.lmo(g)).sum().item()
+        assert math.isclose(ball.norm(ball.lmo(g)), 1.0, rel_tol=1e-12)
+        for _ in range(20):
+            b = ball.project(3 * torch.randn(*shape, generator=generator, dtype=torch.float64))
+            assert ball.norm(b) <= 1 + 1e-12 and (g * b).sum().item() <= dual * (1 + 1e-12)
+
+
 def test_executed_dual_singular_values_are_the_claims():
     """`dual_step`'s singular values sqrt(m / n): the executed spectral step's within Newton-Schulz's band (a 12 x 20
     Gaussian's spectrum is far from 0), a column's and a row's exactly."""
@@ -300,6 +334,24 @@ def test_executed_dual_singular_values_are_the_claims():
     row = Dual(kind="rows").execute(g[:1], {}, 1, (0.9, 0.99), 1e-12)
     assert math.isclose(torch.linalg.svdvals(column).item(), math.sqrt(12), rel_tol=1e-9)
     assert math.isclose(torch.linalg.svdvals(row).item(), math.sqrt(1 / 20), rel_tol=1e-9)
+
+
+# the four forms of a use norm on a (rows, cols) view, unit scales; lines: 0 columns, 1 rows
+_OP, _COLUMN, _ROW, _ENTRY = UnitBall("matrix"), UnitBall("columns"), UnitBall("rows"), UnitBall("entries")
+
+
+@pytest.mark.parametrize("rows,cols", FANS)
+def test_use_norm_bounds_are_the_claims_square_roots_of_counts(rows, cols):
+    """`max_norm.bound` on exponents: the bounds that need no count are the scales' ratio (1); the rest are
+    `max_norm_step`'s reading of one count: a line's length, the number of lines, or rows x cols."""
+    def root(size):
+        return _scalar(MAX_NORM_STEP, size=size)
+    view = (rows, cols)
+    assert bound(_ENTRY, _OP, view, view) == bound(_COLUMN, _OP, view, view) == bound(_ROW, _ROW, view, view) == ONE
+    assert bound(_COLUMN, _ENTRY, view, view) == bound(_COLUMN, _ROW, view, view) == root(rows) == rows / 2
+    assert bound(_ROW, _COLUMN, view, view) == root(cols)
+    assert bound(_OP, _COLUMN, view, view) == root(cols) and bound(_OP, _ROW, view, view) == root(rows)
+    assert bound(_OP, _ENTRY, view, view) == root(rows + cols)
 
 
 # ---------------------------------------------------------------- (b) the transforms compute from the claims
@@ -328,6 +380,13 @@ def test_dual_comes_from_its_claim(monkeypatch):
     fi, fo = N, Mono.of(width=F(1, 2))
     patch_claim(monkeypatch, dual, "DUAL_STEP", _with_terms(DUAL_STEP, _coefs(DUAL_STEP, fan_out=1, fan_in=0)))
     assert Dual(kind="spectral", fan_in=fi, fan_out=fo).entry(ONE, ONE, ONE) == fo + (fi.min(fo) - fi - fo) / 2
+
+
+def test_use_norm_bounds_come_from_their_claim(monkeypatch):
+    rows, cols = N, Mono.of(width=F(1, 2))
+    patch_claim(monkeypatch, max_norm, "MAX_NORM_STEP", _with_terms(MAX_NORM_STEP, _coefs(MAX_NORM_STEP, size=1)))
+    view = (rows, cols)
+    assert bound(_COLUMN, _ENTRY, view, view) == rows and bound(_OP, _ENTRY, view, view) == rows + cols
 
 
 # needs rule integration

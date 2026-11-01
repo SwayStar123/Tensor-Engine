@@ -139,7 +139,7 @@ def _response_degree(optimizer, param, geometry) -> int:
         probe = Mono.of(gradient=1)
         degree = transform.entry(probe, ONE, ONE).get("gradient")
     manifold = optimizer.manifold_for(param, geometry)
-    return 0 if manifold is not None and manifold.step == "normalized" else degree
+    return 0 if manifold is not None and manifold.step in ("normalized", "tangent") else degree
 
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:

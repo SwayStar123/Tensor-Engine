@@ -10,7 +10,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Stated
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from .base import (KEYS, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes,
                    require_square_first_step, visible_keys)
@@ -105,7 +105,7 @@ class Softmax(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute
         # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
-        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=finite_keys(op, ctx),
+        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=key_count(op, ctx),
                        also={"max": const(1.0)})
 
     def constants(self, op, step):

@@ -4,13 +4,15 @@ Sources, most severe first: a graph liveness could not execute, parameters (or s
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
 degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
-coefficients the theory leaves undetermined (`parameterize`).
+coefficients the theory leaves undetermined (`parameterize`; the structures it does not derive, which
+`Derivation.issues` carries as `NotDerived`: a norm ball against a weight manifold or a binding radius, a tied use
+the step overdrives).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from .assumptions import Assumptions
+from .assumptions import Assumptions, NotDerived
 from .calculus import ADAM
 from .exponents import ray_label
 from .sde import Undetermined
@@ -49,7 +51,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_undetermined(rules)]
+             *_lazy(graph, derivation), *_undetermined(rules), *_not_derived(derivation)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -151,6 +153,12 @@ def _undetermined(rules) -> list[Finding]:
     return [Finding("undetermined", tuple(sorted(names)), f"{coefficient}: {reason}", "not determined by the theory",
                     "state the assumption the reason names (`Assumptions`, `TrainingScale`)")
             for (coefficient, reason), names in by_reason.items()]
+
+
+def _not_derived(derivation) -> list[Finding]:
+    return [Finding("undetermined", issue.params, str(issue), "not determined by the theory",
+                    "change the structure the reason names, or treat these parameters' coefficients as not derived")
+            for issue in derivation.issues if isinstance(issue, NotDerived)]
 
 
 def _upstream_params(graph, tensor: str) -> tuple[str, ...]:
