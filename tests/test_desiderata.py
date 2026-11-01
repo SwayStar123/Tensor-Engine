@@ -657,6 +657,8 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     attained = replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")
     with mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", attained):
         forced = derive_for(conformance_graph(), ADAM)
+    (forced_read,) = [read for read in forced.reads if read.kind == "sinkhorn"]
+    assert forced_read.attained and forced_read.enforced
     assert forced.factors["res"] == Mono.of(depth=-1) and forced.lazy() == {}
 
 

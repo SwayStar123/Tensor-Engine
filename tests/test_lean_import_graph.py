@@ -13,8 +13,8 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # 432 (Ops.Norm). Master's trained-stack modules genuinely use Norm; the merged sizes are 114 and 143, and 151 once
 # the attention-ball claims (statements about the executed RMS-norm VJP) joined Ops.Norm's importers, 170 with the
 # NormAdam program (Adam training through the executed RMS norm) and 171 with the trained stack's four-channel stream
-# (`TrainedStack.StreamProp`). Rules.Forward: 87 once the per-op proofs of the generated rule sets (concat, the sweep,
-# the trained rules' split node) read the generated forward rule.
+# (`TrainedStack.StreamProp`). Rules.Forward grew from 75 to 87 through this branch's own proofs over the generated
+# forward rule (concat, the sweep, the trained rules' split node), not through the merge.
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 90, "TensorEngine.Rules.Delta": 90,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 180}
 GENERATED_BUDGET = 120

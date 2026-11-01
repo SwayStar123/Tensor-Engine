@@ -620,7 +620,7 @@ def test_concat_rule_is_size_weighted():
     assert math.log(rms[1] / rms[0]) / math.log(64) == pytest.approx(0.5, abs=0.05)   # measured slope: N^(1/2)
 
 
-def test_concat_total_is_a_parts_size_and_is_read_only_for_a_part_that_is_present():
+def test_concat_without_a_dominant_part_is_refused_by_the_builder_and_read_only_for_a_present_part():
     """Parts growing along different axes have no single leading part (their sum is an envelope): the builder refuses,
     and so does the rule on an op made without it, but only when a part contributes."""
     g = Graph()

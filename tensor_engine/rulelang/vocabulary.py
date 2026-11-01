@@ -7,7 +7,7 @@ from typing import Callable
 
 from .. import rules
 from ..assumptions import Coherence, GradientScale
-from ..exponents import Mono, mono_max
+from ..exponents import Mono, leading
 from ..graph import as_dims, total_size
 from ..param_geometry import is_lookup_input
 
@@ -58,15 +58,6 @@ def _required(value, what):
 def _inserts_constant(env):
     from ..primitives.spatial_transform import inserts_constant
     return inserts_constant(env.op.attrs["transform"])
-
-
-def leading(sizes: list[Mono], name: str) -> Mono:
-    """Leading order of sum_i N^size_i: the largest size on every ray, which must be one of them (sizes growing along
-    different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
-    largest = mono_max(sizes)
-    if largest not in sizes:
-        raise ValueError(f"{name}: no part dominates the size ({', '.join(map(str, sizes))})")
-    return largest
 
 
 def _dominant_input_size(env):

@@ -27,7 +27,7 @@
   for histories that do not depend on the blocks' last init matrices: not a theorem about gradient training.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
-  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.
+  `rulelang.lean.LEAN_CHANNELS`; superseded: the four-channel model, task 29). `lint` moved to `tensor_engine.linting`.
 - **Open rule findings, P2.13-15 (2026-10-29, task 21).** Gain / lerp grown terms confirmed; sharp attention, dependent
   contract values, the norm's radial share and concat's training backward narrowed to stated conditions
   (`SPREAD_ATTENTION`, `INPUT_PROPORTIONAL_UPDATE`); the concat builder refuses an off-order joined dim; positions grown

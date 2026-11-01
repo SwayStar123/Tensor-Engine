@@ -8,11 +8,10 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
-from ..exponents import mono_max
+from ..exponents import leading, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from ..rulelang.vocabulary import leading
 from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
 from .dependence import Gather
 
