@@ -1,22 +1,26 @@
 /- Proofs of the generated claim statements of area ProgramsAS (`TensorEngine/Generated/ProgramsAS.lean`, generated
    from `tensor_engine/claims/programs_as.py`). One `<claim>_identity_holds` per claim.
 
-   The lemmas (`ProgramsAS/`): `Defs` (rate ideals), `Ideal` (the three instances), `Coupling` (Borel–Cantelli under
-   any coupling and under the product coupling), `Fourth` (fourth-moment LLN, rate n⁻²), `CvI` (convergence with bad
-   events in a rate ideal), `Rows` / `Param` (LLNs over the rows, with a parameter; Cholesky continuity), `Master`
-   (`RankStableI`, parameters, master theorem, moments), `Rank` (rank stability in a rate ideal), `Cor` / `Exec`
-   (general NETSOR⊤, MLP training, executed networks), `Block` (block programs), `StableDefs` / `StableLip` / `Stable`
-   (the Lipschitz-stable class, its estimates, the rank-free master theorem), `StableMlp` / `StableCor` (the MLP programs
-   are in that class; the rank-free a.s. corollaries). The in-probability theorems of area
-   Programs are the instances I = `ProbRate` (the `CvP` calculus, `lln_rows`, `lln_param`, `cholRec_cvp_deg`,
-   `netsorGenM_master_deg`, ...). -/
+   The rate-ideal infrastructure is under `Programs/Rate/` (namespace `Rate`; the in-probability theorems of
+   area Programs are its instances I = `ProbRate`: the `CvP` calculus, `lln_rows`, `lln_param`, `cholRec_cvp_deg`,
+   `netsorGenM_master_deg`, ...): `Defs` (rate ideals), `Ideal` (the three instances), `CvI` (convergence with bad
+   events in a rate ideal), `Fourth` (fourth-moment LLN, rate n⁻²), `Rows` / `Param` (LLNs over the rows, with a
+   parameter; Cholesky continuity), `Master` (`RankStableI`, parameters, master theorem, moments), `Rank` (rank
+   stability in a rate ideal), `Frozen` (the frozen program), `Stab` (operator-norm events, stability induction).
+
+   The claim-level lemmas (`ProgramsAS/`): `Coupling` (Borel–Cantelli under any coupling and under the product
+   coupling), `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs),
+   `StableDefs` / `StableLip` / `StableCalc` / `Stable` (the Lipschitz-stable class, its calculus and estimates, the
+   rank-free master theorem), `StableMlp` / `StableCor` (the MLP programs are in that class; the rank-free a.s.
+   corollaries), `WitnessDefs` / `Witness` (the strictness witnesses). -/
 import TensorEngine.Proofs.ProgramsAS.Block
 import TensorEngine.Proofs.ProgramsAS.StableCor
+import TensorEngine.Proofs.ProgramsAS.Witness
 
 namespace TensorEngine
 
 theorem as_rate_ideals_identity_holds : as_rate_ideals_identity :=
-  ⟨ProgramsAS.rateIdeal_probRate, ProgramsAS.rateIdeal_summableRate, ProgramsAS.rateIdeal_invSqRate,
+  ⟨Rate.rateIdeal_probRate, Rate.rateIdeal_summableRate, Rate.rateIdeal_invSqRate,
     fun _ hI _ h1 => ⟨fun ⟨_, hC, h⟩ => hI.of_inv_sq h1 hC h, hI.null⟩⟩
 
 theorem as_coupling_identity_holds : as_coupling_identity :=
@@ -35,11 +39,11 @@ theorem netsor_moment_master_stable_as_identity_holds : netsor_moment_master_sta
 theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_identity :=
   fun mat tr σ φ ψ hφ hψ K =>
     ⟨Iff.rfl, fun _ hI =>
-      ⟨ProgramsAS.rankStableI_of_nonDegenerate mat tr σ,
-        ProgramsAS.rankStableI_of_degMomentFree mat tr σ hI hφ hψ,
-        fun hMF => ProgramsAS.rankStableI_of_degMomentFree mat tr σ hI hφ hψ
+      ⟨Rate.rankStableI_of_nonDegenerate mat tr σ,
+        Rate.rankStableI_of_degMomentFree mat tr σ hI hφ hψ,
+        fun hMF => Rate.rankStableI_of_degMomentFree mat tr σ hI hφ hψ
           (Programs.GenX.degMomentFree_of_momentFree mat tr σ φ ψ hMF K),
-        ProgramsAS.rankStableG_of_rankStableI mat tr σ hI⟩⟩
+        Rate.rankStableG_of_rankStableI mat tr σ hI⟩⟩
 
 theorem netsor_mlp_sgd_step_rate_identity_holds : netsor_mlp_sgd_step_rate_identity :=
   ProgramsAS.netsor_mlp_sgd_step_rate

@@ -7,12 +7,16 @@
    Z1 the independent N(0, 1) standardised sums of the entries of W0 and W1, an event of probability between
    c/√n and (a quantity → 0): not summable, yet → 0.
 
-   A second witness (`Fail`, below) has a nonzero limit and `RankStableG` fails outright. -/
+   A second witness (`Fail`, below) has a nonzero limit of the degenerate use itself (Z_3 = ξ_2) and `RankStableG`
+   fails outright. -/
 import TensorEngine.Proofs.Programs.Degenerate.Exact
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
+import TensorEngine.Proofs.Programs.General.X.MCalc
+import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
+import TensorEngine.Proofs.Programs.Rate.Master
 import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.ProgramsAS.Master
-import TensorEngine.Proofs.ProgramsAS.StableMlp
+import TensorEngine.Proofs.ProgramsAS.StableCalc
+import TensorEngine.Proofs.ProgramsAS.WitnessDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 open scoped ENNReal
@@ -21,28 +25,14 @@ noncomputable section
 
 namespace TensorEngine.ProgramsAS.Witness
 
-open Programs (cls matsLaw stdPi cholRec Idx eg blk cholRec_lt_same cholRec_diag)
+open Programs (cls matsLaw stdPi cholRec Idx eg blk cholRec_lt_same cholRec_diag usedLater oppClass)
 open Programs.Stab (map_sum_gaussian)
+open Rate (RankStableI SummableRate)
+open Ops (relu)
+open Programs.GenX.NonSmooth (lip_relu)
 open Programs.GenX (Lip RankStableG pg thetaStarG zG momStar momF gvarsT xM xin empPivot gramG inpM cls_eq_iff zG_first_use
-  cholRec_first pivotStar_first integral_coord_mul_eq_zero plx_const Plx.pl momStar_eq gvarsT_colD)
-
-/-- The rectifier. -/
-def relu (x : ℝ) : ℝ := max x 0
-
-/-- Matrices: 0, 1, 2 used once, 3 used at instructions 3 and 4. -/
-def wMat (k : ℕ) : Fin 4 := ⟨min k 3, by omega⟩
-
-def wTr (_ : ℕ) : Bool := false
-
-def wSig (_ : ℕ) : ℝ := 1
-
-/-- The inputs: x^3 = relu(relu(m1)² − |m2|)·1, constant 1 otherwise. -/
-def wPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m _ =>
-  if k = 3 then relu (relu (eg m 1) ^ 2 - |eg m 2|) else 1
-
-/-- The moments: m1 = ⟨g0⟩_n, m2 = ⟨g1⟩_n (0 otherwise). -/
-def wPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k _ u =>
-  if k = 1 then eg u 0 else if k = 2 then eg u 1 else 0
+  cholRec_first pivotStar_first integral_coord_mul_eq_zero plx_const Plx.pl momStar_eq gvarsT_colD newRowStar
+  pg_thetaStarGM_stage pg_growP_new growP zG_rec aRow gamRow stG)
 
 lemma cls_ne_of_mat {mat : ℕ → Fin 4} {s k : ℕ} (h : mat s ≠ mat k) : cls mat wTr s ≠ cls mat wTr k :=
   fun hc => h ((cls_eq_iff mat wTr).1 hc).1
@@ -86,6 +76,28 @@ lemma momStar_zero {K u : ℕ} (hu : u < 2) (hmat : ∀ s < u, mat s ≠ mat u) 
   simp_rw [hz]
   obtain ⟨L, p, hpl⟩ := (plx_const (m := u + 1) 1).pl
   exact integral_coord_mul_eq_zero (⟨u, Nat.lt_succ_self u⟩ : Fin (u + 1)) hpl fun _ _ => rfl
+
+/-- A limit parameter of instruction k read from any later stage m: the row `newRowStar` created at stage k. -/
+lemma pg_star_new {K k m t : ℕ} (hkm : k < m) (ht : t < k + 1) (q : Fin 5) :
+    pg (thetaStarG mat wTr wSig φ wPsi K m) q k t
+      = newRowStar mat wTr wSig φ wPsi K k (thetaStarG mat wTr wSig φ wPsi K k) ⟨t, ht⟩ q := by
+  rw [pg_thetaStarGM_stage mat wTr wSig φ wPsi (Nat.succ_le_of_lt hkm) q (Nat.lt_succ_self k) ht]
+  show pg (growP (thetaStarG mat wTr wSig φ wPsi K k) _) q k t = _
+  rw [pg_growP_new _ _ q ht]
+
+/-- The Cholesky coefficients of the limit Gram matrix of stage k are the limit parameters `pg θ 0`. -/
+lemma pg_chol {K k m t : ℕ} (hkm : k < m) (ht : t ≤ k) :
+    pg (thetaStarG mat wTr wSig φ wPsi K m) 0 k t
+      = cholRec (cls mat wTr) (gramG mat wTr wSig φ k (thetaStarG mat wTr wSig φ wPsi K k)) k t := by
+  rw [pg_star_new hkm (Nat.lt_succ_of_le ht)]
+  rfl
+
+/-- A pivot of a use whose matrix is used again is inverted in the limit parameters `pg θ 3`. -/
+lemma pg_inv {K k m : ℕ} (hkm : k < m) (hl : usedLater mat K k) :
+    pg (thetaStarG mat wTr wSig φ wPsi K m) 3 k k
+      = (cholRec (cls mat wTr) (gramG mat wTr wSig φ k (thetaStarG mat wTr wSig φ wPsi K k)) k k)⁻¹ := by
+  rw [pg_star_new hkm (Nat.lt_succ_self k)]
+  simp [newRowStar, hl]
 
 end Limit
 
@@ -392,11 +404,6 @@ def pivEvent (n : ℕ) : Set (Idx 4 n → ℝ) :=
 lemma wMat_ne : wMat 0 ≠ wMat 1 := by
   simp [wMat]
 
-lemma measurableSet_pivEvent : MeasurableSet (pivEvent n) := by
-  unfold pivEvent relu
-  exact measurableSet_lt (by have := measurable_Zv (n := n) (wMat 1); fun_prop)
-    (by have := measurable_Zv (n := n) (wMat 0); fun_prop)
-
 /-- P(Z ∈ s) = N(0, 1)(s). -/
 lemma prob_Zv (hn : 1 ≤ n) (a : Fin 4) {s : Set ℝ} (hs : MeasurableSet s) :
     matsLaw 4 n (Zv n a ⁻¹' s) = gaussianReal 0 1 s := by
@@ -551,16 +558,10 @@ end Main
 
 g0 = W0 1/√n, g1 = W1 1/√n, m1 = ⟨g0⟩_n, then three uses of matrix 2: x2 = 1, x3 = 1 + relu(m1) g0, x4 = 1. The limit
 m*_1 = 0, so the limit input of instruction 3 is x2's and its limit pivot is 0 (the Cholesky residual of x3 against x2),
-while the empirical pivot is r·sd(g0) with r = relu(m̂1), nonzero with probability bounded below. -/
+while the empirical pivot is r·sd(g0) with r = relu(m̂1), nonzero with probability bounded below. The limit G-var of
+instruction 3 is Z_3 = ξ_2 (pivot 0, coefficient 1 on instruction 2), a standard Gaussian. -/
 
 section Fail
-
-/-- Matrices: 0, 1 used once, 2 used at instructions 2, 3, 4. -/
-def vMat (k : ℕ) : Fin 4 := ⟨min k 2, by omega⟩
-
-/-- The inputs: x^3 = 1 + relu(m1)·g0, constant 1 otherwise. -/
-def vPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
-  if k = 3 then 1 + relu (eg m 1) * eg u 0 else 1
 
 lemma vPhi_one {a : ℕ} (ha : a ≠ 3) (m v : Fin a → ℝ) : vPhi a m v = 1 := by
   simp [vPhi, ha]
@@ -583,47 +584,85 @@ lemma cls_v_ne_three {s : ℕ} (hs : s < 2) : cls vMat wTr s ≠ cls vMat wTr 3 
 lemma cls_v_eq : cls vMat wTr 2 = cls vMat wTr 3 :=
   (cls_eq_iff vMat wTr).2 ⟨Fin.ext (by simp [vMat]), rfl⟩
 
-/-- The Cholesky pivot of instruction 3: its residual against instruction 2 (the only earlier use of its class). -/
-lemma cholRec_v (Γ : ℕ → ℕ → ℝ) :
-    cholRec (cls vMat wTr) Γ 3 3 = Real.sqrt (Γ 3 3 - (Γ 3 2 / Real.sqrt (Γ 2 2)) ^ 2) := by
+/-- The Cholesky coefficient of instruction 3 on instruction 2 (the only earlier use of its class). -/
+lemma cholRec_v_32 (Γ : ℕ → ℕ → ℝ) : cholRec (cls vMat wTr) Γ 3 2 = Γ 3 2 / Real.sqrt (Γ 2 2) := by
   have h22 : cholRec (cls vMat wTr) Γ 2 2 = Real.sqrt (Γ 2 2) :=
     cholRec_first _ _ fun t ht => cls_v_ne ht le_rfl
-  have h32 : cholRec (cls vMat wTr) Γ 3 2 = Γ 3 2 / Real.sqrt (Γ 2 2) := by
-    rw [cholRec_lt_same _ _ (by norm_num) cls_v_eq, h22, Fin.sum_univ_two]
-    simp [cls_v_ne_three (show 0 < 2 by norm_num), cls_v_ne_three (show 1 < 2 by norm_num)]
+  rw [cholRec_lt_same _ _ (by norm_num) cls_v_eq, h22, Fin.sum_univ_two]
+  simp [cls_v_ne_three (show 0 < 2 by norm_num), cls_v_ne_three (show 1 < 2 by norm_num)]
+
+/-- The Cholesky pivot of instruction 3: its residual against instruction 2. -/
+lemma cholRec_v (Γ : ℕ → ℕ → ℝ) :
+    cholRec (cls vMat wTr) Γ 3 3 = Real.sqrt (Γ 3 3 - (Γ 3 2 / Real.sqrt (Γ 2 2)) ^ 2) := by
   rw [cholRec_diag, Fin.sum_univ_three]
-  simp [cls_v_ne_three (show 0 < 2 by norm_num), cls_v_ne_three (show 1 < 2 by norm_num), cls_v_eq, h32]
+  simp [cls_v_ne_three (show 0 < 2 by norm_num), cls_v_ne_three (show 1 < 2 by norm_num), cls_v_eq, cholRec_v_32]
 
 lemma momStar_v_one {K : ℕ} : momStar vMat wTr wSig vPhi wPsi K 1 = 0 :=
   momStar_zero (u := 0) (by norm_num) (fun s hs => absurd hs (Nat.not_lt_zero s)) (vPhi_one (by norm_num))
 
-/-- The limit pivot of instruction 3 is zero: its limit input 1 + relu(0) g0 is the input of instruction 2. -/
-lemma pivot_v_zero {K : ℕ} :
-    cholRec (cls vMat wTr) (gramG vMat wTr wSig vPhi 3 (thetaStarG vMat wTr wSig vPhi wPsi K 3)) 3 3 = 0 := by
+/-- The limit inputs of instructions 2 and 3 (1 and 1 + relu(0) g0) have all second moments 1. -/
+lemma gram_v_one {K : ℕ} (a b : ℕ) (ha : a ≤ 3) (hb : b ≤ 3) (ha2 : 2 ≤ a) (hb2 : 2 ≤ b) :
+    gramG vMat wTr wSig vPhi 3 (thetaStarG vMat wTr wSig vPhi wPsi K 3) a b = 1 := by
   have h1 : pg (thetaStarG vMat wTr wSig vPhi wPsi K 3) 4 1 1 = 0 := by
     rw [momStar_eq _ _ _ _ _ (show 1 < 3 by norm_num)]
     exact momStar_v_one
-  have hg : ∀ a b : ℕ, a ≤ 3 → b ≤ 3 → 2 ≤ a → 2 ≤ b →
-      gramG vMat wTr wSig vPhi 3 (thetaStarG vMat wTr wSig vPhi wPsi K 3) a b = 1 := by
-    intro a b ha hb ha2 hb2
-    unfold gramG inpM
-    have : ∀ c : ℕ, c ≤ 3 → 2 ≤ c → ∀ (u : Fin 3 → ℝ), (if h : c ≤ 3 then wSig c *
-        vPhi c (fun b : Fin c => pg (thetaStarG vMat wTr wSig vPhi wPsi K 3) 4 b b) (fun d => u (Fin.castLE h d))
-        else 0) = 1 := by
-      intro c hc hc2 u
-      simp only [hc, ↓reduceDIte]
-      by_cases h3 : c = 3
-      · subst h3
-        simp [wSig, vPhi, eg, h1, relu]
-      · simp [wSig, vPhi_one h3]
-    simp only [this a ha ha2, this b hb hb2]
-    simp
-  rw [cholRec_v, hg 3 3 le_rfl le_rfl (by norm_num) (by norm_num), hg 3 2 le_rfl (by norm_num) (by norm_num) le_rfl,
-    hg 2 2 (by norm_num) (by norm_num) le_rfl le_rfl]
+  unfold gramG inpM
+  have : ∀ c : ℕ, c ≤ 3 → 2 ≤ c → ∀ (u : Fin 3 → ℝ), (if h : c ≤ 3 then wSig c *
+      vPhi c (fun b : Fin c => pg (thetaStarG vMat wTr wSig vPhi wPsi K 3) 4 b b) (fun d => u (Fin.castLE h d))
+      else 0) = 1 := by
+    intro c hc hc2 u
+    simp only [hc, ↓reduceDIte]
+    by_cases h3 : c = 3
+    · subst h3
+      simp [wSig, vPhi, eg, h1, relu]
+    · simp [wSig, vPhi_one h3]
+  simp only [this a ha ha2, this b hb hb2]
   simp
 
-lemma lip_relu : Lip relu :=
-  ⟨1, zero_le_one, fun x y => by simpa [relu] using abs_max_sub_max_le_abs x y 0⟩
+/-- The limit pivot of instruction 3 is zero: its limit input 1 + relu(0) g0 is the input of instruction 2. -/
+lemma pivot_v_zero {K : ℕ} :
+    cholRec (cls vMat wTr) (gramG vMat wTr wSig vPhi 3 (thetaStarG vMat wTr wSig vPhi wPsi K 3)) 3 3 = 0 := by
+  rw [cholRec_v, gram_v_one 3 3 le_rfl le_rfl (by norm_num) (by norm_num),
+    gram_v_one 3 2 le_rfl (by norm_num) (by norm_num) le_rfl, gram_v_one 2 2 (by norm_num) (by norm_num) le_rfl le_rfl]
+  simp
+
+lemma cls_v_ne_opp (t s : ℕ) : ¬ cls vMat wTr t = oppClass vMat wTr s :=
+  fun h => ((Programs.cls_eq_opp_iff vMat wTr).1 h).2 rfl
+
+/-- The limit G-var of the degenerate use, instruction 3, is the coordinate ξ_2: its limit pivot is 0 and its
+    coefficient on instruction 2 is 1, so it carries no new randomness in the limit. -/
+lemma zG_v_three (ξ : Fin 5 → ℝ) :
+    zG vMat wTr wSig vPhi 5 (thetaStarG vMat wTr wSig vPhi wPsi 5 5) ξ ⟨3, by norm_num⟩ = ξ ⟨2, by norm_num⟩ := by
+  set θ := thetaStarG vMat wTr wSig vPhi wPsi 5 5 with hθ
+  have hsum : ∀ f : Fin 3 → ℝ,
+      (∑ s : Fin 3, if cls vMat wTr s = cls vMat wTr 3 then f s else 0) = f ⟨2, by norm_num⟩ := fun f => by
+    rw [Finset.sum_eq_single ⟨2, by norm_num⟩]
+    · simp [cls_v_eq]
+    · intro s _ hs
+      have h2 : (s : ℕ) ≠ 2 := fun h => hs (Fin.ext h)
+      exact if_neg (cls_v_ne_three (by have := s.isLt; omega))
+    · exact fun h => absurd (Finset.mem_univ _) h
+  have hl : usedLater vMat 5 2 :=
+    ⟨3, Finset.mem_Ioo.2 ⟨by norm_num, by norm_num⟩, ((cls_eq_iff vMat wTr).1 cls_v_eq).1.symm⟩
+  have g2 : gramG vMat wTr wSig vPhi 2 (thetaStarG vMat wTr wSig vPhi wPsi 5 2) 2 2 = 1 :=
+    gramG_one (vPhi_one (by norm_num))
+  have p22 : pg θ 0 2 2 = 1 := by
+    rw [hθ, pg_chol (by norm_num) le_rfl, cholRec_first _ _ fun t ht => cls_v_ne ht le_rfl, g2, Real.sqrt_one]
+  have p32 : pg θ 0 3 2 = 1 := by
+    rw [hθ, pg_chol (by norm_num) (by norm_num), cholRec_v_32, gram_v_one 3 2 le_rfl (by norm_num) (by norm_num) le_rfl,
+      gram_v_one 2 2 (by norm_num) (by norm_num) le_rfl le_rfl]
+    simp
+  have p33 : pg θ 0 3 3 = 0 := by
+    rw [hθ, pg_chol (by norm_num) le_rfl]
+    exact pivot_v_zero
+  have l22 : pg θ 3 2 2 = 1 := by
+    rw [hθ, pg_inv (by norm_num) hl, cholRec_first _ _ fun t ht => cls_v_ne ht le_rfl, g2]
+    simp
+  rw [zG_rec vMat wTr wSig vPhi (show 3 < 5 by norm_num)]
+  simp only [cls_v_ne_opp, if_false, Finset.sum_const_zero, add_zero]
+  rw [hsum fun s => pg θ 0 3 s * gamRow vMat wTr θ (stG vMat wTr wSig vPhi 5 θ ξ) (eg ξ) s]
+  simp only [gamRow, aRow, p22, p32, p33, l22, cls_v_ne_opp, if_false, Finset.sum_const_zero, add_zero, sub_zero]
+  simp [eg]
 
 lemma stableLip_vPhi {K : ℕ} (k : ℕ) :
     StableLipAt 0 (vPhi k) (fun c : Fin k => momStar vMat wTr wSig vPhi wPsi K c) := by
@@ -647,14 +686,12 @@ theorem witness_v_stableLip :
     (∀ b ≤ 5, StableLipAt 1 (wPsi b) (fun c : Fin b => momStar vMat wTr wSig vPhi wPsi 5 c)) :=
   ⟨fun k _ => stableLip_vPhi k, fun b _ => stableLip_psi b⟩
 
-/-- The limit G-var of instruction 2 (the earlier use of the degenerate pair) is a standard Gaussian: the limit
-    second moment E Z_2² = 1, the limit of ⟨g2²⟩_n by the rank-free theorem. -/
+/-- The limit G-var of the degenerate use itself, instruction 3, is a standard Gaussian: E Z_3² = 1, the limit of
+    ⟨g3²⟩_n by the rank-free theorem (`zG_v_three`: Z_3 = ξ_2, the pivot being 0 and the coefficient on instruction 2
+    being 1). -/
 theorem witness_v_limit :
-    ∫ ξ, (zG vMat wTr wSig vPhi 5 (thetaStarG vMat wTr wSig vPhi wPsi 5 5) ξ ⟨2, by norm_num⟩) ^ 2 ∂(stdPi 5) = 1 := by
-  have h : ∀ ξ : Fin 5 → ℝ, zG vMat wTr wSig vPhi 5 (thetaStarG vMat wTr wSig vPhi wPsi 5 5) ξ ⟨2, by norm_num⟩
-      = ξ ⟨2, by norm_num⟩ :=
-    zG_first (K := 5) (m := 5) (u := 2) (by norm_num) (fun s hs => vMat_ne_of_lt hs le_rfl) (vPhi_one (by norm_num))
-  simp_rw [h, sq]
+    ∫ ξ, (zG vMat wTr wSig vPhi 5 (thetaStarG vMat wTr wSig vPhi wPsi 5 5) ξ ⟨3, by norm_num⟩) ^ 2 ∂(stdPi 5) = 1 := by
+  simp_rw [zG_v_three, sq]
   simp [Programs.integral_coord_mul]
 
 /-- The empirical variance of a vector with two distinct entries is positive. -/
@@ -790,7 +827,7 @@ theorem witness_rank_fails :
     ¬ RankStableG vMat wTr wSig vPhi wPsi 5 ∧
     ((∀ k < 5, StableLipAt 0 (vPhi k) (fun c : Fin k => momStar vMat wTr wSig vPhi wPsi 5 c)) ∧
       (∀ b ≤ 5, StableLipAt 1 (wPsi b) (fun c : Fin b => momStar vMat wTr wSig vPhi wPsi 5 c))) ∧
-    ∫ ξ, (zG vMat wTr wSig vPhi 5 (thetaStarG vMat wTr wSig vPhi wPsi 5 5) ξ ⟨2, by norm_num⟩) ^ 2 ∂(stdPi 5) = 1 :=
+    ∫ ξ, (zG vMat wTr wSig vPhi 5 (thetaStarG vMat wTr wSig vPhi wPsi 5 5) ξ ⟨3, by norm_num⟩) ^ 2 ∂(stdPi 5) = 1 :=
   ⟨witness_v_not_rankStableG, witness_v_stableLip, witness_v_limit⟩
 
 end Fail

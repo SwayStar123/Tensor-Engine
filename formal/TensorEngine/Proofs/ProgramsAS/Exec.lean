@@ -1,9 +1,10 @@
 /- The executed networks of the MLP claims, from iid N(0, 1) initial weights (`netLawD 2`), converge almost surely at rate
-   n⁻² (`netsor_mlp_t_steps_executed_as`, `netsor_mlp_tanh_logistic_as`). The network read from distinct Gaussian blocks
-   of the program's array has exactly the law `netLawD 2` (`matsLaw_map_blockNetworkD`), so every bad event of the
-   executed output has under `netLawD 2` the probability it has for the program's arrays, which is that of the program
-   moment (`tState_out`, `net_out_after`): the rates of `netsor_mlp_t_steps_rate` / `netsor_mlp_sgd_step_rate` transfer,
-   and complete convergence gives a.s. under any coupling of iid networks (`ae_all_tendsto_of_invSq`). -/
+   n⁻²: the T-step network (`netsor_mlp_t_steps_executed_as`) and, for any rate of the program moment m_7, the one-step
+   network (`step_as`, used by `StableCor`). The network read from distinct Gaussian blocks of the program's array has
+   exactly the law `netLawD 2` (`matsLaw_map_blockNetworkD`), so every bad event of the executed output has under
+   `netLawD 2` the probability it has for the program's arrays, which is that of the program moment (`tState_out`,
+   `net_out_after`): the rates of the program (`netsor_mlp_t_steps_rate`) transfer, and complete convergence gives a.s.
+   under any coupling of iid networks (`ae_all_tendsto_of_invSq`). -/
 import TensorEngine.Proofs.ProgramsAS.Cor
 
 open MeasureTheory Filter Topology
@@ -12,6 +13,8 @@ open scoped ENNReal
 noncomputable section
 
 namespace TensorEngine.ProgramsAS
+
+open Rate
 
 open Programs (matsLaw stdPi blk Idx)
 open Programs.GenX (netOut Lip sgdRun netLawD blockNetworkD blkI replaceSecond gaussianColumn tState tK tG tRw tMat tTr
@@ -124,8 +127,7 @@ section Step
 
 variable {act dact dl : ℝ → ℝ} {η : ℝ}
 
-open Programs.GenX (mlpG mlpNetU mlpNetV mlpMat mlpTr mlpPhi mlpPsi dlogistic lip_tanh lip_dtanh lip_dlogistic
-  tanh_ne_zero_somewhere dtanh_ne_zero_somewhere dlogistic_zero net_out_after gvarsT_col xin_xM_gvarsT xM)
+open Programs.GenX (mlpG mlpNetU mlpNetV mlpMat mlpTr mlpPhi mlpPsi net_out_after gvarsT_col xin_xM_gvarsT xM)
 
 /-- The first three G-vars of the one-step program are the Gaussian columns of blocks 0, 1, 2. -/
 lemma mlpG_col_lt_three (act dact dl : ℝ → ℝ) (ρ s η : ℝ) {n : ℕ} (Ws : Idx 5 n → ℝ) (k : Fin 3) (i : Fin n) :
@@ -192,14 +194,6 @@ lemma step_as (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (ρ s η : ℝ) {c : 
   exact ⟨h1, fun P Θ hΘ hlaw => ae_tendsto_of_invSq (μ := fun n => netLawD 2 n)
     (X := fun n θ => netOut act (sgdRun act dact dl η θ 1).2.1 (sgdRun act dact dl η θ 1).1
       (sgdRun act dact dl η θ 1).2.2 ![ρ, s]) h1 P Θ hΘ hlaw⟩
-
-/-- **The executed tanh / logistic-loss network from iid weights after one μP SGD step: rate n⁻², and almost surely
-    under every coupling of the widths.** -/
-theorem netsor_mlp_tanh_logistic_as : TensorEngine.netsor_mlp_tanh_logistic_as_identity := by
-  intro ρ s η
-  exact step_as lip_tanh lip_dtanh lip_dlogistic ρ s η
-    ((netsor_mlp_sgd_step_rate.{0} Real.tanh (fun y => 1 - Real.tanh y ^ 2) dlogistic ρ s η lip_tanh
-      lip_dtanh lip_dlogistic tanh_ne_zero_somewhere dtanh_ne_zero_somewhere dlogistic_zero).2.1 7 le_rfl)
 
 end Step
 

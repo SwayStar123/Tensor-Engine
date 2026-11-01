@@ -1,7 +1,8 @@
 """Tensor Programs master theorem with almost-sure convergence (Yang's mode), via complete convergence.
 
 Lean: statements generated into `formal/TensorEngine/Generated/ProgramsAS.lean`; proofs in
-`formal/TensorEngine/Proofs/ProgramsAS.lean` (lemmas under `formal/TensorEngine/Proofs/ProgramsAS/`).
+`formal/TensorEngine/Proofs/ProgramsAS.lean` (lemmas under `formal/TensorEngine/Proofs/ProgramsAS/`, the rate-ideal
+infrastructure under `formal/TensorEngine/Proofs/Programs/Rate/`).
 
 Every limit of area Programs is in probability; Yang states the master theorem almost surely over the product of the
 per-width probability spaces (docs/papers/tp2.md §2.15 [N:373-384]). These claims strengthen the in-probability
@@ -9,10 +10,10 @@ theorems (the bridge to the engine: `netsor_general_master_theorem`, `netsor_mom
 `netsor_rank_stability`, the training corollaries of area Programs and `block_master_theorem`) to bad-event
 probabilities in a rate ideal: O(n⁻²), hence summable, hence a.s. under EVERY coupling of the widths and, under the
 product coupling, equivalent to a.s. Yang's nonlinearities and test functions are polynomially bounded; ours are
-jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). n⁻² is the rate of this proof (fourth-moment LLN), not the sharp one: O(n^-q) for every
-q is expected (Marcinkiewicz–Zygmund), not proved, and TP IVb's a.s. rate (c − c̊ = Õ(n^-1/2), i.e.
-n^(1/2−δ)(c − c̊) → 0 a.s., docs/papers/tp4b.md Thm 2.6.10 [tex: TP4b.tex:1219-1239]) is not covered. No rule computes
-from them and they have no exponent reading.
+jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). n⁻² is the rate of
+this proof (fourth-moment LLN), not the sharp one: O(n^-q) for every q is expected (Marcinkiewicz–Zygmund), not
+proved, and TP IVb's a.s. rate (c − c̊ = Õ(n^-1/2), i.e. n^(1/2−δ)(c − c̊) → 0 a.s., docs/papers/tp4b.md Thm 2.6.10
+[tex: TP4b.tex:1219-1239]) is not covered. No rule computes from them and they have no exponent reading.
 """
 from __future__ import annotations
 
@@ -23,13 +24,14 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEn
                                  "TensorEngine.Proofs.NetLaw.Transport",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.ProgramsAS.StableDefs",
-                                 "TensorEngine.Proofs.ProgramsAS.Witness")
+                                 "TensorEngine.Proofs.ProgramsAS.WitnessDefs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-_IDEAL = ("A rate ideal (`ProgramsAS.RateIdeal`) is a class of null sequences of bad-event probabilities closed under "
-          "eventual domination of a sequence bounded by 1 and under sums, containing C/(n+1)² for every finite C; "
-          "instances `ProbRate` (→ 0), `SummableRate` (∑ < ∞) and `InvSqRate` (∃ C < ∞, ∀ n >= 1, a_n <= C/n²). ")
+_IDEAL = ("A rate ideal (`Rate.RateIdeal`) is a class of null sequences of bad-event probabilities closed "
+          "under eventual domination of a sequence bounded by 1 and under sums, containing C/(n+1)² for every "
+          "finite C; instances `ProbRate` (→ 0), `SummableRate` (∑ < ∞) and `InvSqRate` (∃ C < ∞, ∀ n >= 1, "
+          "a_n <= C/n²). ")
 _COUPLING_NOTE = ("A.s. is over ANY coupling of the widths (any probability space with measurable maps W_n of law "
                   "`matsLaw M n`; no independence across n), including Yang's product coupling (`as_coupling`), and "
                   "for each fixed test function (the null set depends on it, as in Yang's statement). ")
@@ -37,7 +39,7 @@ _RATE_PROOF = ("Proof: `thetaHatGM_cvI_deg`, `netsorGenM_master_I`, `netsorGenM_
                "in-probability theorems (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) are "
                "the instances I = `ProbRate`: they only use exact law identities (every n) and unions of finitely "
                "many bad events, and the LLN for pseudo-Lipschitz functions of iid Gaussian rows is the "
-               "fourth-moment LLN, rate O(n⁻²) (`ProgramsAS/Fourth.lean`). ")
+               "fourth-moment LLN, rate O(n⁻²) (`Programs/Rate/Fourth.lean`). ")
 
 
 def _prog(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> dict[str, object]:
@@ -47,6 +49,7 @@ def _prog(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> dict[str, 
 
     def theta(b):
         return f"Programs.GenX.thetaStarG {mat} {tr} {sig} {phi} {psi} {K} {b}"
+
     return {
         "avg": lambda ws: f"(∑ i, f ({gv(ws)} i)) / n",
         "lim": (f"∫ ξ, f (Programs.GenX.zG {mat} {tr} {sig} {phi} {K}\n        ({theta(K)}) ξ)"
@@ -71,17 +74,17 @@ def _inv_sq(M: str, event: str) -> str:
     return _inv_sq_of(f"Programs.matsLaw {M} n", "Ws", event)
 
 
-def _test_binder(deg1: bool) -> str:
+def _test_binder(K: str, deg1: bool) -> str:
     """Quantifier over the test function: any pseudo-Lipschitz degree p, or degree 1."""
-    return ("∀ (f : (Fin {K} → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1" if deg1 else
-            "∀ (f : (Fin {K} → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p")
+    return (f"∀ (f : (Fin {K} → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1" if deg1 else
+            f"∀ (f : (Fin {K} → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p")
 
 
 def _rate_concl(p: dict, M: str, K: str, bound=_in_ideal, deg1: bool = False) -> str:
     """Test averages and moments with bad events bounded by ``bound`` (in the rate ideal I, or C/n²)."""
     avg = bound(M, f"ε ≤ |{p['avg']('Ws')}\n      - {p['lim']}|")
     mom = bound(M, f"ε ≤ |{p['mom']('Ws')}\n      - {p['mlim']('b')}|")
-    return f"""({_test_binder(deg1).format(K=K)} → ∀ (ε : ℝ), 0 < ε →
+    return f"""({_test_binder(K, deg1)} → ∀ (ε : ℝ), 0 < ε →
     {avg}) ∧
   (∀ b ≤ {K}, ∀ (ε : ℝ), 0 < ε →
     {mom})"""
@@ -89,7 +92,7 @@ def _rate_concl(p: dict, M: str, K: str, bound=_in_ideal, deg1: bool = False) ->
 
 def _as_concl(p: dict, K: str, deg1: bool = False) -> str:
     """A.s. convergence of the test averages (each f) and of all moments, under the coupling W."""
-    return f"""({_test_binder(deg1).format(K=K)} →
+    return f"""({_test_binder(K, deg1)} →
       ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {p["avg"]("(W n ω)")}) Filter.atTop
         (nhds ({p["lim"]}))) ∧
     ∀ᵐ ω ∂P, ∀ b ≤ {K}, Filter.Tendsto (fun n => {p["mom"]("(W n ω)")}) Filter.atTop
@@ -147,7 +150,7 @@ _NET_LAW = ("The networks start from iid N(0, 1) weights (`Programs.GenX.netLawD
 
 AS_RATE_IDEALS = Claim(
     name="as_rate_ideals",
-    used_by=("the rate ideals every other claim of the area is stated in (non-vacuity of `ProgramsAS.RateIdeal`); "
+    used_by=("the rate ideals every other claim of the area is stated in (non-vacuity of `Rate.RateIdeal`); "
              "`ProbRate` recovers the in-probability theorems of area Programs"),
     statement=(_IDEAL + "Each of the three instances is a rate ideal, and every rate ideal sits between them: for a "
                "sequence bounded by 1, O(n⁻²) implies membership in I, and membership in I implies → 0 (so "
@@ -155,17 +158,18 @@ AS_RATE_IDEALS = Claim(
                "probabilities are summable)."),
     terms=(),
     lean_identity="""
-ProgramsAS.RateIdeal ProgramsAS.ProbRate ∧ ProgramsAS.RateIdeal ProgramsAS.SummableRate ∧
-  ProgramsAS.RateIdeal ProgramsAS.InvSqRate ∧
-  ∀ (I : (ℕ → ENNReal) → Prop), ProgramsAS.RateIdeal I → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
-    (ProgramsAS.InvSqRate a → I a) ∧ (I a → ProgramsAS.ProbRate a)
+Rate.RateIdeal Rate.ProbRate ∧ Rate.RateIdeal Rate.SummableRate ∧
+  Rate.RateIdeal Rate.InvSqRate ∧
+  ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
+    (Rate.InvSqRate a → I a) ∧ (I a → Rate.ProbRate a)
 """,
 )
 
 AS_COUPLING = Claim(
     name="as_coupling",
     used_by=("turns the summable bad-event bounds of this area into a.s. convergence (part 1), and shows that this "
-             "is exactly Yang's a.s. statement over the product of the per-width spaces (docs/papers/tp2.md §2.15 [N:373-384]) (part 2)"),
+             "is exactly Yang's a.s. statement over the product of the per-width spaces (docs/papers/tp2.md "
+             "§2.15 [N:373-384]) (part 2)"),
     statement=("(1) First Borel–Cantelli under any coupling: if X_n on (Ω_n, μ_n) has ∑_n μ_n(|X_n − c| >= ε) < ∞ "
                "for every ε > 0, then for every space (Ω', P) with measurable W_n : Ω' → Ω_n of law μ_n (no "
                "independence across n, X_n need not be measurable), X_n(W_n ω) → c for P-a.e. ω. (2) Under the "
@@ -227,8 +231,8 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
              "O(n⁻²) and I = `SummableRate` a.s. convergence"),
     statement=("NETSOR⊤+ (the program, test functions and limits of `netsor_moment_master_theorem`; φ, ψ jointly "
                "pseudo-Lipschitz). (1) For every rate ideal I (`as_rate_ideals`): if the zero-limit-pivot events "
-               "lie in I (`ProgramsAS.RankStableI I`: every use of a matrix used again before K whose limit pivot is "
-               "0 has a nonzero empirical pivot only with probabilities in I) then for every pseudo-Lipschitz f and "
+               "lie in I (`Rate.RankStableI I`: every use of a matrix used again before K whose limit pivot "
+               "is 0 has a nonzero empirical pivot only with probabilities in I) then for every pseudo-Lipschitz f and "
                "ε > 0 the bad-event probabilities P(|(1/n) Σ_i f(g_i) − E f(Z)| >= ε) and, for every b <= K, "
                "P(|m_b − m*_b| >= ε) lie in I. (2) With I = `SummableRate` the averages and all moments converge "
                "a.s. " + _COUPLING_NOTE + "The rank hypothesis holds in every I under `NonDegenerateG` or "
@@ -242,14 +246,14 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
                "Without any rank hypothesis `netsor_moment_master_stable_as` gives O(n⁻²) and a.s. for the "
                "`StableLipAt` class (degree-1 tests). Open: a.s. under `RankStableG` alone for jointly "
                "pseudo-Lipschitz programs outside that class, and tests of degree > 1; the first missing lemma is "
-               "rated higher-moment closeness of the executed and frozen G-vars: for every r, (1/n) Σ_i |P_i − F_i|^(2r) "
-               "→ 0 with bad events in I. " + _RATE_PROOF),
+               "rated higher-moment closeness of the executed and frozen G-vars: for every r, "
+               "(1/n) Σ_i |P_i − F_i|^(2r) → 0 with bad events in I. " + _RATE_PROOF),
     terms=(),
     lean_identity=f"""
 {_HEAD}
-  (∀ (I : (ℕ → ENNReal) → Prop), ProgramsAS.RateIdeal I → ProgramsAS.RankStableI I mat tr σ φ ψ K →
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → Rate.RankStableI I mat tr σ φ ψ K →
     {_rate_concl(_GEN, "M", "K")}) ∧
-  (ProgramsAS.RankStableI ProgramsAS.SummableRate mat tr σ φ ψ K →
+  (Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K →
     {_coupling("M")}
     {_as_concl(_GEN, "K")})
 """,
@@ -265,8 +269,8 @@ NETSOR_MOMENT_MASTER_STABLE_AS = Claim(
              "`netsor_moment_master_rate` excludes (zero-limit-pivot uses that read moments with non-summable or "
              "probability-one pivot events), e.g. ℓ'(f*_t) = 0 at a later limit output (t >= 1; the squared loss with "
              "target 0 is only the frozen case f*_0 = 0), and formally `rank_stability_witness` (`witness_strict`: "
-             "`RankStableG` holds, `RankStableI SummableRate` fails; `witness_rank_fails`: `RankStableG` fails; both inside "
-             "the `StableLipAt` class)"),
+             "`RankStableG` holds, `RankStableI SummableRate` fails; `witness_rank_fails`: `RankStableG` fails; "
+             "both inside the `StableLipAt` class)"),
     statement=("The program, degree-1 test functions and limits of `netsor_moment_master_stable` (no joint regularity "
                "of φ, ψ in the moments). Hypotheses: every input φ_k (k < K) is `ProgramsAS.StableLipAt 0` and every "
                "moment map ψ_b (b <= K) is `StableLipAt 1` at the limit moments m* (`momStar`): for some r > 0, L, p "
@@ -278,14 +282,14 @@ NETSOR_MOMENT_MASTER_STABLE_AS = Claim(
                "steps (`stableLipAt_mlpPhi`/`mlpPsi`, `stableLipAt_tPhi`/`tPsi`), the witness "
                "relu(relu(m1)² − |m2|)·1 of `rank_stability_witness`. The hypothesis is at m* = `momStar`; for the "
                "MLP programs it holds at every m0, so no m* is needed; in general a moment coefficient is checked at "
-               "m* (e.g. 1/m is in the class iff m* ≠ 0). It excludes inputs x = g g' (two unbounded G-vars), "
+               "m*. It excludes inputs x = g g' (two unbounded G-vars), "
                "coefficients only continuous at m*, and divisions by a moment with limit 0. NO rank or "
                "nondegeneracy hypothesis. "
                "(1) For every f pseudo-Lipschitz of degree 1 and ε > 0, P(|(1/n) Σ_i f(g_i) − E f(Z)| >= ε) <= C/n² "
                "(n >= 1, C < ∞ depending on the program, f and ε), and the same for every moment m_b (b <= K) "
                "against m*_b; (2) the averages and all moments converge a.s. " + _COUPLING_NOTE + "Proof: the frozen "
                "program (moments replaced by m*) is moment-free, so its master theorem holds at every stage with "
-               "bad events O(n⁻²) (`ProgramsAS.good_frozen_I`, rank stability exact) and has the same limit "
+               "bad events O(n⁻²) (`Rate.good_frozen_I`, rank stability exact) and has the same limit "
                "(`thetaStar_frozen`). On the same matrices, off an operator-norm event of probability <= (81e⁻⁸)ⁿ, "
                "ms(g^k − g^k_frozen) <= 64 ms(x^k − x^k_frozen), and the hypothesis gives ms(x^k − x^k_frozen) <= "
                "2σ_k²L²(D + Δ W₂ + √W₄ √D), D the earlier G-var distance, Δ the moment error, W_j frozen averages "
@@ -330,26 +334,26 @@ NETSOR_RANK_STABILITY_RATE = Claim(
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
   Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
-  (ProgramsAS.RankStableI ProgramsAS.ProbRate mat tr σ φ ψ K ↔ Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
-  ∀ (I : (ℕ → ENNReal) → Prop), ProgramsAS.RateIdeal I →
-    (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → ProgramsAS.RankStableI I mat tr σ φ ψ K) ∧
-    (Programs.GenX.DegMomentFree mat tr σ φ ψ K → ProgramsAS.RankStableI I mat tr σ φ ψ K) ∧
-    (Programs.GenX.MomentFree φ → ProgramsAS.RankStableI I mat tr σ φ ψ K) ∧
-    (ProgramsAS.RankStableI I mat tr σ φ ψ K → Programs.GenX.RankStableG mat tr σ φ ψ K)
+  (Rate.RankStableI Rate.ProbRate mat tr σ φ ψ K ↔ Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
+  ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+    (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
+    (Programs.GenX.DegMomentFree mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
+    (Programs.GenX.MomentFree φ → Rate.RankStableI I mat tr σ φ ψ K) ∧
+    (Rate.RankStableI I mat tr σ φ ψ K → Programs.GenX.RankStableG mat tr σ φ ψ K)
 """,
 )
 
 NETSOR_MLP_SGD_STEP_RATE = Claim(
     name="netsor_mlp_sgd_step_rate",
     used_by=("the engine's SGD μP exponents (lr ∝ n on the input layer, Θ(1) on the hidden matrix, ∝ 1/n on the "
-             "readout) give a deterministic O(1) limit, a.s., of one SGD step of an MLP (output after the step, feature "
-             "changes): strengthens `netsor_mlp_sgd_step_limit` (its program is the executed step, "
+             "readout) give a deterministic O(1) limit, a.s., of one SGD step of an MLP (output after the step, "
+             "feature changes): strengthens `netsor_mlp_sgd_step_limit` (its program is the executed step, "
              "`netsor_mlp_sgd_step_executed`)"),
     statement=("The program and hypotheses of `netsor_mlp_sgd_step_limit` (act, act', ℓ' Lipschitz, act ≢ 0, "
                "act' ≢ 0, ℓ'(0) ≠ 0). (1) Every pseudo-Lipschitz average of the seven G-vars and every moment "
                "(b <= 7; the output after the step is m_7) has bad-event probabilities <= C/n² for n >= 1 (C "
-               "depending on the test function and ε, not explicit). (2) They converge a.s. " + _COUPLING_NOTE + "The rank "
-               "hypothesis is discharged exactly: `NonDegenerateG` holds (`netsor_mlp_sgd_step_limit`), so "
+               "depending on the test function and ε, not explicit). (2) They converge a.s. " + _COUPLING_NOTE +
+               "The rank hypothesis is discharged exactly: `NonDegenerateG` holds (`netsor_mlp_sgd_step_limit`), so "
                "`RankStableI I` holds in every I. The degenerate case (e.g. ℓ'(0) = 0, the squared loss with "
                "target 0) is `netsor_mlp_sgd_step_free_as`, for degree-1 tests."),
     terms=(),
@@ -364,16 +368,17 @@ NETSOR_MLP_SGD_STEP_RATE = Claim(
 
 NETSOR_MLP_T_STEPS_RATE = Claim(
     name="netsor_mlp_t_steps_rate",
-    used_by=("the engine's SGD μP exponents give a deterministic O(1) limit, a.s., of T SGD steps of an MLP (the outputs f_0, "
-             "..., f_T along training): strengthens `netsor_mlp_t_steps`"),
+    used_by=("the engine's SGD μP exponents give a deterministic O(1) limit, a.s., of T SGD steps of an MLP (the "
+             "outputs f_0, ..., f_T along training): strengthens `netsor_mlp_t_steps`"),
     statement=("The T-step program and hypotheses of `netsor_mlp_t_steps` (act, act', ℓ' Lipschitz; act injective "
                "and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0). tanh with the logistic loss "
                "qualifies; excluded: the squared loss for every target (ℓ'(f) = f − y vanishes at f = y), and relu, "
                "gelu, silu (not injective, or act' has a zero). (1) Every pseudo-Lipschitz average of the G-vars "
                "and every moment (the outputs f_t, the update inner products) has bad-event probabilities <= C/n² "
-               "for n >= 1 (C not explicit). (2) They converge a.s. " + _COUPLING_NOTE + "The rank hypothesis is discharged exactly "
-               "(`NonDegenerateG`, `netsor_mlp_t_steps`). The hypotheses of `netsor_mlp_t_steps_free` (which include the "
-               "squared loss) are `netsor_mlp_t_steps_free_as`, for degree-1 tests."),
+               "for n >= 1 (C not explicit). (2) They converge a.s. " + _COUPLING_NOTE +
+               "The rank hypothesis is discharged exactly (`NonDegenerateG`, `netsor_mlp_t_steps`). The hypotheses of "
+               "`netsor_mlp_t_steps_free` (which include the squared loss) are `netsor_mlp_t_steps_free_as`, for "
+               "degree-1 tests."),
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
@@ -386,18 +391,20 @@ NETSOR_MLP_T_STEPS_RATE = Claim(
 
 NETSOR_MLP_T_STEPS_EXECUTED_AS = Claim(
     name="netsor_mlp_t_steps_executed_as",
-    used_by=("the EXECUTED network's outputs from iid N(0, 1) initial weights along T μP SGD steps (the engine's SGD μP "
-             "exponents) converge a.s. and with O(n⁻²) bad events: strengthens `netsor_mlp_t_steps_executed` (2)"),
+    used_by=("the EXECUTED network's outputs from iid N(0, 1) initial weights along T μP SGD steps (the engine's "
+             "SGD μP exponents) converge a.s. and with O(n⁻²) bad events: strengthens "
+             "`netsor_mlp_t_steps_executed` (2)"),
     statement=("The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T "
                "μP SGD steps on x0 = (1, 0), `Programs.GenX.sgdRun`), hypotheses of `netsor_mlp_t_steps`. " + _NET_LAW +
                "(1) For t <= T and ε > 0, the output after t steps is at distance >= ε from the limit moment f*_t "
-               "with probability <= C/n² for n >= 1 (C not explicit). (2) A.s. the outputs after every t <= T steps converge to f*_t "
-               "simultaneously. Proof: U's second column is never read at x0 (`network_unused_input_column_run`), so "
-               "`netLawD 2` and the program's arrays (`tState`, the network read from blocks 0, 1, 2, U's unused "
-               "second column from block 3) give the same bad-event probabilities (`matsLaw_map_blockNetworkD`, `tState_eq_sgdRun`); at every width the output "
-               "is the program moment f_t (`netsor_mlp_t_steps_executed` (1)), so the bad events are those of "
-               "`netsor_mlp_t_steps_rate`. Incomparable with `netsor_mlp_t_steps_executed_free_as`: that one needs act' "
-               "bounded, this one act bounded injective, act' ≠ 0, ℓ' ≠ 0."),
+               "with probability <= C/n² for n >= 1 (C not explicit). (2) A.s. the outputs after every t <= T steps "
+               "converge to f*_t simultaneously. Proof: U's second column is never read at x0 "
+               "(`network_unused_input_column_run`), so `netLawD 2` and the program's arrays (`tState`, the network "
+               "read from blocks 0, 1, 2, U's unused second column from block 3) give the same bad-event "
+               "probabilities (`matsLaw_map_blockNetworkD`, `tState_eq_sgdRun`); at every width the output is the "
+               "program moment f_t (`netsor_mlp_t_steps_executed` (1)), so the bad events are those of "
+               "`netsor_mlp_t_steps_rate`. Incomparable with `netsor_mlp_t_steps_executed_free_as`: that one needs "
+               "act' bounded, this one act bounded injective, act' ≠ 0, ℓ' ≠ 0."),
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
@@ -417,12 +424,11 @@ NETSOR_MLP_TANH_LOGISTIC_AS = Claim(
              "part of `netsor_mlp_tanh_logistic`"),
     statement=("act = tanh, the logistic loss; the executed output after one μP SGD step on x0 = (1, 0) "
                "(`Programs.GenX.sgdRun`), evaluated on x̄ = (ρ, s). " + _NET_LAW + "(1) The output is at distance >= ε "
-               "from the limit m*_7 with probability <= C/n² for n >= 1 (C not explicit). (2) A.s. it converges to m*_7. No "
-               "hypothesis is left: tanh and the logistic loss satisfy those of `netsor_mlp_sgd_step_rate` "
-               "(`netsor_mlp_tanh_logistic`). Proof: the program's first three G-vars are the Gaussian columns of "
-               "blocks 0, 1, 2 and W is block 3, so the network read as U = [g0, g1], W, v = g2 has exactly the law "
-               "`netLawD 2` (`matsLaw_map_blockNetworkD`); the output is the moment m_7 at every width "
-               "(`netsor_mlp_sgd_step_executed`), so the bad events are those of `netsor_mlp_sgd_step_rate`."),
+               "from the limit m*_7 with probability <= C/n² for n >= 1 (C not explicit). (2) A.s. it converges to "
+               "m*_7. No hypothesis is left: tanh and the logistic loss satisfy those of "
+               "`netsor_mlp_step_executed_free_as` "
+               "(tanh' = 1 − tanh² is bounded by 1 and Lipschitz, ℓ' = the logistic derivative is Lipschitz; "
+               "`netsor_mlp_tanh_logistic`). Proof: an instance of `netsor_mlp_step_executed_free_as`."),
     terms=(),
     lean_identity=f"""
 ∀ (ρ s η : ℝ),
@@ -451,12 +457,13 @@ NETSOR_MLP_SGD_STEP_FREE_AS = Claim(
     name="netsor_mlp_sgd_step_free_as",
     used_by=("the engine's SGD μP exponents (lr ∝ n on the input layer, Θ(1) on the hidden matrix, ∝ 1/n on the "
              "readout) give a deterministic O(1) limit, a.s., of one SGD step of an MLP (output after the step, "
-             "feature changes) with no nondegeneracy assumption: strengthens `netsor_mlp_sgd_step_limit_free` to O(n⁻²) and a.s., "
-             "and extends `netsor_mlp_sgd_step_rate` to the degenerate cases"),
+             "feature changes) with no nondegeneracy assumption: strengthens `netsor_mlp_sgd_step_limit_free` to "
+             "O(n⁻²) and a.s., and extends `netsor_mlp_sgd_step_rate` to the degenerate cases"),
     statement=("The program and hypotheses of `netsor_mlp_sgd_step_limit_free` (one μP SGD step; act, act' and ℓ' "
-               "Lipschitz, act' bounded; the logistic or the squared loss). " + _FREE_NEW + "(1) Every degree-1 "
-               "pseudo-Lipschitz average of the seven G-vars and every moment (b <= 7; the output after the step is "
-               "m_7) has bad-event probabilities <= C/n² for n >= 1 (C depending on the test function and ε). "
+               "Lipschitz, act' bounded; any Lipschitz ℓ', the logistic and the squared loss included). " + _FREE_NEW +
+               "(1) Every degree-1 pseudo-Lipschitz average of the seven G-vars and every moment (b <= 7; the output "
+               "after the step is m_7) has bad-event probabilities <= C/n² for n >= 1 (C depending on the test "
+               "function and ε). "
                "(2) They converge a.s. " + _COUPLING_NOTE +
                _free_proof("stableLipAt_mlpPhi", "stableLipAt_mlpPsi") + " Degree-1 tests as in "
                "`netsor_mlp_sgd_step_limit_free`; `netsor_mlp_sgd_step_rate` has every degree under its hypotheses."),
@@ -471,10 +478,10 @@ NETSOR_MLP_SGD_STEP_FREE_AS = Claim(
 
 NETSOR_MLP_T_STEPS_FREE_AS = Claim(
     name="netsor_mlp_t_steps_free_as",
-    used_by=("the engine's SGD μP exponents give a deterministic O(1) limit, a.s., of T SGD steps of an MLP (the outputs f_0, "
-             "..., f_T along training) with no nondegeneracy assumption: strengthens `netsor_mlp_t_steps_free` to "
-             "O(n⁻²) and a.s., and extends `netsor_mlp_t_steps_rate` to the squared loss and the degenerate cases with act' bounded "
-             "(degree-1 tests)"),
+    used_by=("the engine's SGD μP exponents give a deterministic O(1) limit, a.s., of T SGD steps of an MLP (the "
+             "outputs f_0, ..., f_T along training) with no nondegeneracy assumption: strengthens "
+             "`netsor_mlp_t_steps_free` to O(n⁻²) and a.s., and extends `netsor_mlp_t_steps_rate` to the squared "
+             "loss and the degenerate cases with act' bounded (degree-1 tests)"),
     statement=("The T-step program and hypotheses of `netsor_mlp_t_steps_free` (act, act' and ℓ' Lipschitz, act' "
                "bounded). " + _FREE_NEW + "Also not assumed: act injective and bounded, act' never 0 and not "
                "constant, ℓ' never 0, η ≠ 0. (1) Every degree-1 pseudo-Lipschitz average of the G-vars and every "
@@ -499,8 +506,8 @@ NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS = Claim(
     statement=("The executed network of `netsor_mlp_t_steps_executed_as` (`Programs.GenX.sgdRun` on x0 = (1, 0)) "
                "under the hypotheses of `netsor_mlp_t_steps_executed_free` (act, act' and ℓ' Lipschitz, act' "
                "bounded). " + _NET_LAW + _FREE_NEW + "(1) For t <= T and ε > 0 the output after t steps is at "
-               "distance >= ε from the limit moment f*_t with probability <= C/n² for n >= 1 (C not explicit). (2) A.s. the outputs "
-               "after every t <= T steps converge to f*_t simultaneously. Incomparable with "
+               "distance >= ε from the limit moment f*_t with probability <= C/n² for n >= 1 (C not explicit). "
+               "(2) A.s. the outputs after every t <= T steps converge to f*_t simultaneously. Incomparable with "
                "`netsor_mlp_t_steps_executed_as` (that one needs act bounded injective, act' ≠ 0, ℓ' ≠ 0; this one "
                "act' bounded). Proof: `netsor_mlp_t_steps_free_as` for the moments f_t, transferred to `netLawD 2` "
                "exactly as in `netsor_mlp_t_steps_executed_as`."),
@@ -532,10 +539,11 @@ NETSOR_MLP_STEP_EXECUTED_FREE_AS = Claim(
                "SGD step on x0 = (1, 0), `Programs.GenX.sgdRun`) for ANY act, act', ℓ' with the hypotheses of "
                "`netsor_mlp_sgd_step_free_as` (act, act', ℓ' Lipschitz, act' bounded), evaluated on x̄ = (ρ, s). " +
                _NET_LAW + _FREE_NEW + "(1) The output is at distance >= ε from the limit m*_7 with probability <= C/n² "
-               "for n >= 1 (C not explicit). (2) A.s. it converges to m*_7. Proof: the executed-network bridge of "
-               "`netsor_mlp_tanh_logistic_as` for any act (the network read from blocks 0, 1, 2, 3 of the program's "
-               "array has the law `netLawD 2`, `netLawD_apply_blocks`, and its output is the moment m_7, "
-               "`net_out_after`), with the bad events of `netsor_mlp_sgd_step_free_as`."),
+               "for n >= 1 (C not explicit). (2) A.s. it converges to m*_7. Proof: the program's first three G-vars "
+               "are the Gaussian columns of blocks 0, 1, 2 and W is block 3, so the network read as U = [g0, g1], W, "
+               "v = g2 has exactly the law `netLawD 2` (`netLawD_apply_blocks`, `matsLaw_map_blockNetworkD`) and its "
+               "output is the moment m_7 at every width (`net_out_after`), so the bad events are those of "
+               "`netsor_mlp_sgd_step_free_as`."),
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), {_FREE_HYPS}
@@ -573,19 +581,19 @@ RANK_STABILITY_WITNESS = Claim(
                "probability between c/√n and a quantity → 0, not summable. (2) `vPhi` (x3 = 1 + relu(m1)·g0): "
                "`RankStableG` FAILS and the `StableLipAt` hypotheses hold; the limit pivot is 0 (m*_1 = 0) while "
                "P(empirical pivot ≠ 0) >= N(0, 1)((1, 2)) for n >= 2, so not even in-probability rank stability "
-               "holds, yet the rank-free a.s. theorem applies. The nonzero limit shown, E Z_2² = 1, is that of "
-               "the G-var of the EARLIER use of the degenerate pair (instruction 2), not of the failing pivot. So "
-               "summability of the zero-pivot events is not needed for the a.s. limit in general, and "
-               "`RankStableG` is not necessary for it either."),
+               "holds, yet the rank-free a.s. theorem applies. The nonzero limit shown, E Z_3² = 1, is that of "
+               "the G-var of the degenerate use itself (instruction 3): its limit pivot is 0 and its coefficient on "
+               "the earlier use is 1, so Z_3 = ξ_2. So summability of the zero-pivot events is not needed for the "
+               "a.s. limit in general, and `RankStableG` is not necessary for it either."),
     terms=(),
     lean_identity=f"""
 (Programs.GenX.RankStableG {_w_prog("wMat", "wPhi")} ∧
-  ¬ ProgramsAS.RankStableI ProgramsAS.SummableRate {_w_prog("wMat", "wPhi")} ∧
+  ¬ Rate.RankStableI Rate.SummableRate {_w_prog("wMat", "wPhi")} ∧
   {_w_stable("wMat", "wPhi")}) ∧
 (¬ Programs.GenX.RankStableG {_w_prog("vMat", "vPhi")} ∧
   ({_w_stable("vMat", "vPhi")}) ∧
   ∫ ξ, (Programs.GenX.zG {_W}vMat {_W}wTr {_W}wSig {_W}vPhi 5
-      (Programs.GenX.thetaStarG {_w_prog("vMat", "vPhi")} 5) ξ ⟨2, by norm_num⟩) ^ 2 ∂(Programs.stdPi 5) = 1)
+      (Programs.GenX.thetaStarG {_w_prog("vMat", "vPhi")} 5) ξ ⟨3, by norm_num⟩) ^ 2 ∂(Programs.stdPi 5) = 1)
 """,
 )
 
@@ -604,7 +612,7 @@ BLOCK_MASTER_RATE = Claim(
     statement=("Block programs (the setting, test functions and limits of `block_master_theorem` and "
                "`block_moments`; `Blocks.BlockPL`). (1) For every rate ideal I: if the block nonlinearities do not "
                "read the moments (`Blocks.BlockMomentFree`), or the embedded program is rank stable at K D² with "
-               "rate I (`ProgramsAS.RankStableI I`), then every block test average and every block moment b <= K "
+               "rate I (`Rate.RankStableI I`), then every block test average and every block moment b <= K "
                "has bad events in I. (2) Under `BlockMomentFree` or `RankStableI SummableRate`, they converge a.s. "
                "under any coupling of the dense weights (measurable W_m of law `Blocks.denseLaw S m`), for each "
                "fixed test function. Proof: each block event has, at every width, the probability of an event of "
@@ -614,13 +622,13 @@ BLOCK_MASTER_RATE = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{D : ℕ}} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ),
-  (∀ (I : (ℕ → ENNReal) → Prop), ProgramsAS.RateIdeal I →
-    (Blocks.BlockMomentFree S ∨ ProgramsAS.RankStableI I {_BLOCK_EMB}) →
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+    (Blocks.BlockMomentFree S ∨ Rate.RankStableI I {_BLOCK_EMB}) →
     ({_BLOCK_TEST} ∀ (ε : ℝ), 0 < ε →
       I (fun m => Blocks.denseLaw S m {{Wd | ε ≤ |{_BLOCK_AVG.format("Wd")} - Blocks.blockLimit S K f|}})) ∧
     (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
       I (fun m => Blocks.denseLaw S m {{Wd | ε ≤ |{_BLOCK_MOM.format("Wd")} - Blocks.blockMomLimit S K b|}}))) ∧
-  ((Blocks.BlockMomentFree S ∨ ProgramsAS.RankStableI ProgramsAS.SummableRate {_BLOCK_EMB}) →
+  ((Blocks.BlockMomentFree S ∨ Rate.RankStableI Rate.SummableRate {_BLOCK_EMB}) →
     ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ m, Ω → Blocks.DIdx S m → ℝ),
     (∀ m, Measurable (W m)) → (∀ m, P.map (W m) = Blocks.denseLaw S m) →
     ({_BLOCK_TEST}

@@ -1,13 +1,13 @@
 /- Convergence in probability with bad events in a rate ideal I (`CvI`): the calculus of `CvP` with `Tendsto … (𝓝 0)`
    replaced by membership in I. `CvI ProbRate` is `CvP`. -/
-import TensorEngine.Proofs.ProgramsAS.Ideal
+import TensorEngine.Proofs.Programs.Rate.Ideal
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 /-- X n → c with every ε-bad-event sequence in I. -/
 def CvI (I : (ℕ → ℝ≥0∞) → Prop) {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n))
@@ -40,6 +40,11 @@ lemma CvI.transport (hI : RateIdeal I) {Ω' : ℕ → Type*} [∀ n, MeasurableS
   have := Measure.le_map_apply (μ := μ' n) (hf n).aemeasurable {ω | ε ≤ |X n ω - c|}
   rw [hmap n] at this
   exact this
+
+lemma CvI.congr_lim {X : ∀ n, Ω n → ℝ} {c c' : ℝ} (h : CvI I μ X c) (e : c = c') : CvI I μ X c' := e ▸ h
+
+lemma CvI.abs_sub {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) : CvI I μ (fun n ω => |X n ω - c|) 0 :=
+  fun ε hε => by simpa only [sub_zero, abs_abs] using h ε hε
 
 variable [∀ n, IsProbabilityMeasure (μ n)]
 
@@ -113,6 +118,34 @@ lemma CvI.inv_of_zero (hI : RateIdeal I) {Y : ∀ n, Ω n → ℝ} (hY : I fun n
   simp only [one_div] at h
   exact h
 
+/-- A sequence dominated by one that tends to 0 with rate I, off an event in I, tends to 0 with rate I. -/
+lemma CvI.of_dom (hI : RateIdeal I) {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n → ℝ} (hB : I fun n => μ n (B n))
+    (hY : CvI I μ Y 0) (h : ∀ n ω, ω ∉ B n → |X n ω| ≤ Y n ω) : CvI I μ X 0 := by
+  intro ε hε
+  refine hI.of_le (fun n => prob_le_one) (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
+    (hI.add hB (hY ε hε))
+  by_cases hωB : ω ∈ B n
+  · exact Or.inl hωB
+  · refine Or.inr ?_
+    have h1 := h n ω hωB
+    simp only [Set.mem_ofPred_eq, sub_zero] at hω ⊢
+    exact hω.trans (h1.trans (le_abs_self _))
+
+/-- A sequence dominated pointwise in absolute value by one tending to 0 with rate I does too. -/
+lemma CvI.zero_of_abs_le (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} (hY : CvI I μ Y 0) (h : ∀ n ω, |X n ω| ≤ Y n ω) :
+    CvI I μ X 0 :=
+  CvI.of_dom hI (B := fun _ => ∅) (hI.measure_zero fun _ => measure_empty) hY fun n ω _ => h n ω
+
+/-- The sup norm of a vector of sequences tends to 0 with rate I when every coordinate does. -/
+lemma CvI.norm_pi (hI : RateIdeal I) {a : ℕ} {Z : Fin a → ∀ n, Ω n → ℝ} {z : Fin a → ℝ}
+    (h : ∀ c, CvI I μ (Z c) (z c)) : CvI I μ (fun n ω => ‖(fun c => Z c n ω) - z‖) 0 := by
+  have hs := (CvI.finset_sum hI Finset.univ fun c _ => (h c).abs_sub).congr_lim (c' := 0) (by simp)
+  refine CvI.zero_of_abs_le hI hs fun n ω => ?_
+  rw [abs_of_nonneg (norm_nonneg _)]
+  exact (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun c _ => abs_nonneg _)).2 fun c => by
+    simpa only [Pi.sub_apply, Real.norm_eq_abs] using
+      Finset.single_le_sum (f := fun c => |Z c n ω - z c|) (fun c _ => abs_nonneg _) (Finset.mem_univ c)
+
 end CvI
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate

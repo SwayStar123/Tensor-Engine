@@ -791,7 +791,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   is done for every MLP program (`*_network_law`); B = 1 Muon transfers the output only (batch Muon trained
   averages: `muon_batch_trained_averages`); non-Gaussian weights; a.s. convergence of the frozen-route limits and of
   NETSOR⊤+ under in-probability rank stability only (todo P0.4).
-- [x] Almost-sure convergence (`claims/programs_as.py`, `Proofs/ProgramsAS/`): bad-event probabilities in a rate
+- [x] Almost-sure convergence (`claims/programs_as.py`, `Proofs/ProgramsAS/`; rate ideals in `Proofs/Programs/Rate/`): bad-event probabilities in a rate
   ideal (→ 0, summable, O(n⁻²); fourth-moment LLN), a.s. under every coupling of the widths, equivalent to a.s. under
   Yang's product coupling (`as_coupling`). General NETSOR⊤ at O(n⁻²) with no new hypothesis
   (`netsor_general_master_as`); NETSOR⊤+ under rank stability in the same rate ideal (`netsor_moment_master_rate`,

@@ -6,7 +6,7 @@
 import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.ProgramsAS.Rank
+import TensorEngine.Proofs.Programs.Rate.Rank
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -14,6 +14,8 @@ open scoped ENNReal
 noncomputable section
 
 namespace TensorEngine.ProgramsAS
+
+open Rate
 
 section Helpers
 

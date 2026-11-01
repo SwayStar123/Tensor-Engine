@@ -3,13 +3,15 @@
    `netsorGenM_master_I` / `netsorGenM_moments_I` transfer, and `ae_tendsto_of_summable` gives the a.s. parts. -/
 import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.ProgramsAS.Rank
+import TensorEngine.Proofs.Programs.Rate.Rank
 
 open MeasureTheory Filter Topology
 
 noncomputable section
 
 namespace TensorEngine.ProgramsAS
+
+open Rate
 
 variable {D : ℕ} (S : Blocks.Spec D) {I : (ℕ → ENNReal) → Prop}
 

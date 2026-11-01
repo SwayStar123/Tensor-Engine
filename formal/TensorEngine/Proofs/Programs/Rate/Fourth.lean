@@ -9,7 +9,7 @@ open MeasureTheory ProbabilityTheory
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 lemma integrable_pow_of_memLp_four {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
     {f : Ω → ℝ} (hf : MemLp f 4 P) {j : ℕ} (hj : j ≤ 4) : Integrable (fun ω => f ω ^ j) P := by
@@ -166,4 +166,4 @@ theorem lln_pi_fourth_le {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsPro
   · refine (lln_pi_fourth ν hψ hm hε).trans_eq ?_
     rw [div_div]
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate

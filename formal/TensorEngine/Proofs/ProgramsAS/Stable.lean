@@ -7,8 +7,9 @@
    with bad events in I and has the same limit (`good_frozen_I`), and degree-1 tests transfer deterministically
    (`avg_diff_sq_le`). The claim is `netsor_moment_master_stable_as`. -/
 import TensorEngine.Proofs.ProgramsAS.Cor
-import TensorEngine.Proofs.ProgramsAS.FrozenI
-import TensorEngine.Proofs.ProgramsAS.StabI
+import TensorEngine.Proofs.Programs.Rate.Frozen
+import TensorEngine.Proofs.Programs.Rate.Stab
+import TensorEngine.Proofs.ProgramsAS.StableCalc
 
 open MeasureTheory
 open scoped ENNReal
@@ -18,6 +19,8 @@ noncomputable section
 
 namespace TensorEngine.ProgramsAS
 
+open Rate
+
 open Limits (PseudoLipschitz)
 open Programs (Idx matsLaw stdPi)
 open Programs.GenX (InMap gvarsT xM xin momF momStar zG thetaStarG phiFrozen xin_xM momF_eq)
@@ -25,44 +28,9 @@ open Programs.Stab (ms ms_nonneg ms_sub_comm gvars_restrict avg_diff_sq_le)
 
 variable {I : (ℕ → ℝ≥0∞) → Prop}
 
-/-- Raising the weight exponent keeps the bound (with L replaced by |L|). -/
-lemma StableLipBnd.succ_p {q : ℕ} {a k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {m0 : Fin a → ℝ} {r L : ℝ} {p : ℕ}
-    (hb : StableLipBnd q h m0 r L p) : StableLipBnd q h m0 r |L| (p + 1) := by
-  intro m u u' hm
-  have hX : 0 ≤ (1 + ‖u‖ + ‖u'‖) ^ q := by positivity
-  have hw : (1 + ‖u'‖) ^ p ≤ (1 + ‖u'‖) ^ (p + 1) :=
-    pow_le_pow_right₀ (by linarith [norm_nonneg u']) (Nat.le_succ p)
-  have hmin : 0 ≤ min 1 (‖m - m0‖ + ‖u - u'‖) := le_min zero_le_one (by positivity)
-  calc |h m u - h m0 u'| ≤ L * (1 + ‖u‖ + ‖u'‖) ^ q * (‖u - u'‖ + (1 + ‖u'‖) ^ p * min 1 (‖m - m0‖ + ‖u - u'‖)) :=
-        hb m u u' hm
-    _ ≤ |L| * (1 + ‖u‖ + ‖u'‖) ^ q * (‖u - u'‖ + (1 + ‖u'‖) ^ p * min 1 (‖m - m0‖ + ‖u - u'‖)) :=
-        mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (le_abs_self L) hX) (by positivity)
-    _ ≤ _ := mul_le_mul_of_nonneg_left (add_le_add_right (mul_le_mul_of_nonneg_right hw hmin) _) (by positivity)
-
 section Calculus
 
-variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {X Y : ∀ n, Ω n → ℝ} {c : ℝ}
-
-lemma CvI.congr_lim {c' : ℝ} (h : CvI I μ X c) (e : c = c') : CvI I μ X c' := e ▸ h
-
-lemma CvI.abs_sub (h : CvI I μ X c) : CvI I μ (fun n ω => |X n ω - c|) 0 := fun ε hε => by
-  simpa only [sub_zero, abs_abs] using h ε hε
-
-variable [∀ n, IsProbabilityMeasure (μ n)]
-
-/-- A sequence dominated pointwise in absolute value by one tending to 0 with rate I does too. -/
-lemma CvI.zero_of_abs_le (hI : RateIdeal I) (hY : CvI I μ Y 0) (h : ∀ n ω, |X n ω| ≤ Y n ω) : CvI I μ X 0 :=
-  CvI.of_dom hI (B := fun _ => ∅) (hI.measure_zero fun _ => measure_empty) hY fun n ω _ => h n ω
-
-/-- The sup norm of a vector of sequences tends to 0 with rate I when every coordinate does. -/
-lemma CvI.norm_pi (hI : RateIdeal I) {a : ℕ} {Z : Fin a → ∀ n, Ω n → ℝ} {z : Fin a → ℝ}
-    (h : ∀ c, CvI I μ (Z c) (z c)) : CvI I μ (fun n ω => ‖(fun c => Z c n ω) - z‖) 0 := by
-  have hs := (CvI.finset_sum hI Finset.univ fun c _ => (h c).abs_sub).congr_lim (c' := 0) (by simp)
-  refine CvI.zero_of_abs_le hI hs fun n ω => ?_
-  rw [abs_of_nonneg (norm_nonneg _)]
-  exact (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun c _ => abs_nonneg _)).2 fun c => by
-    simpa only [Pi.sub_apply, Real.norm_eq_abs] using
-      single_le_sum (f := fun c => |Z c n ω - z c|) (fun c _ => abs_nonneg _) (mem_univ c)
+variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
 
 /-- The error profile of the mean-square estimates tends to 0 with rate I when its pieces converge. -/
 lemma cvI_err (hI : RateIdeal I) {D Δ W2 W4 : ∀ n, Ω n → ℝ} {w2 w4 : ℝ} (hD : CvI I μ D 0) (hΔ : CvI I μ Δ 0)
@@ -141,6 +109,22 @@ lemma cvI_rowDist {X X' : InMap} {k : ℕ} (hI : RateIdeal I)
   refine (avgNormSq_le_sum_ms _ _).trans (le_of_eq (sum_congr rfl fun c _ => ?_))
   exact ms_sub_comm (fun i => gvarsT mat tr X' n k Ws i c) (fun i => gvarsT mat tr X n k Ws i c)
 
+/-- The weight averages (1/n) Σ_i (1 + ‖F_i‖)^(2(p+1)) and (…)^(4(p+1)) of the frozen rows converge with rate I. -/
+lemma frozen_weights_pow_I (hI : RateIdeal I) {K : ℕ}
+    (hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p)
+    (hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p)
+    {k : ℕ} (hk : k ≤ K) (p : ℕ) :
+    (∃ w, CvI I (fun n => matsLaw M n) (fun n Ws =>
+        (∑ i, (1 + ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i‖) ^ (2 * (p + 1))) / n) w) ∧
+    ∃ w, CvI I (fun n => matsLaw M n) (fun n Ws =>
+        (∑ i, (1 + ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i‖) ^ (4 * (p + 1))) / n) w := by
+  have hw := frozen_weights_I mat tr σ hI hφP hψP hk
+  have h2 := hw.1 (2 * p + 1)
+  have h4 := hw.1 (4 * p + 3)
+  rw [show 2 * p + 1 + 1 = 2 * (p + 1) by ring] at h2
+  rw [show 4 * p + 3 + 1 = 4 * (p + 1) by ring] at h4
+  exact ⟨⟨_, h2⟩, ⟨_, h4⟩⟩
+
 /-- **The executed program stays close to its frozen program, with bad events in I**: every G-var column is close to
     the frozen one in mean square and every moment converges to its limit, for Lipschitz-stable nonlinearities. -/
 theorem frozen_close_I (hI : RateIdeal I) {K : ℕ}
@@ -165,38 +149,21 @@ theorem frozen_close_I (hI : RateIdeal I) {K : ℕ}
     | _ b ih =>
     intro hb
     obtain ⟨r, L, p, hr, hbnd⟩ := hψS b (hb.trans hk)
-    have hbnd' := hbnd.succ_p
+    have hbnd' := hbnd.mono (L' := |L|) le_rfl le_rfl le_rfl (Nat.le_succ p)
     have hrP : ∀ n (Ws : Idx M n → ℝ), (fun i (c : Fin b) => gvarsT mat tr (xM σ φ ψ) n k Ws i (Fin.castLE hb c))
         = gvarsT mat tr (xM σ φ ψ) n b Ws := fun n Ws => gvars_restrict mat tr (xM σ φ ψ) Ws hb
-    have hrF : ∀ n (Ws : Idx M n → ℝ), (fun i (c : Fin b) =>
-        gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i (Fin.castLE hb c))
-        = gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws :=
-      fun n Ws => gvars_restrict mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) Ws hb
-    have colsb : ∀ c : Fin b, CvI I (fun n => matsLaw M n) (fun n Ws =>
-        ms fun i => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i c
-          - gvarsT mat tr (xM σ φ ψ) n b Ws i c) 0 := fun c => by
-      refine CvI.congr (fun n Ws => ?_) (hcols (Fin.castLE hb c))
-      congr 1
-      funext i
-      rw [← congrFun (congrFun (hrF n Ws) i) c, ← congrFun (congrFun (hrP n Ws) i) c]
+    have colsb := cols_restrict_I mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (xM σ φ ψ) hb fun s _ => hcols s
     have hm : ∀ c : Fin b, CvI I (fun n => matsLaw M n)
         (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) (momStar mat tr σ φ ψ K c) := fun c =>
       ih c c.isLt (c.isLt.le.trans hb)
     have hw := frozen_weights_I mat tr σ hI hφP hψP (hb.trans hk)
-    have hW2 : ∃ w, CvI I (fun n => matsLaw M n) (fun n Ws =>
-        (∑ i, (1 + ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i‖) ^ (2 * (p + 1))) / n) w := by
-      rw [show 2 * (p + 1) = 2 * p + 1 + 1 by ring]
-      exact ⟨_, hw.1 _⟩
-    have hW4 : ∃ w, CvI I (fun n => matsLaw M n) (fun n Ws =>
-        (∑ i, (1 + ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i‖) ^ (4 * (p + 1))) / n) w := by
-      rw [show 4 * (p + 1) = 4 * p + 3 + 1 by ring]
-      exact ⟨_, hw.1 _⟩
+    have hW := frozen_weights_pow_I mat tr σ hI hφP hψP (hb.trans hk) p
     have hdiff := cvI_avg_stableLip hI hr hbnd'
       (A := fun n Ws => gvarsT mat tr (xM σ φ ψ) n b Ws)
       (B := fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws)
       (Mo := fun n Ws (c : Fin b) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
       (cvI_rowDist mat tr hI colsb) (CvI.norm_pi hI (Z := fun c n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) hm)
-      hW2 hW4 ⟨_, hw.2⟩
+      hW.1 hW.2 ⟨_, hw.2⟩
     have hY := frozen_mom_I mat tr σ (good_frozen_I mat tr σ hI hφP hψP (hb.trans hk)) (hψP b (hb.trans hk))
     refine CvI.congr (fun n Ws => ?_) ((hdiff.add hI hY).congr_lim (zero_add _))
     rw [sub_add_cancel, momF_eq, dif_pos hb]
@@ -208,22 +175,14 @@ theorem frozen_close_I (hI : RateIdeal I) {K : ℕ}
     have cols := cols_restrict_I mat tr _ _ hk.le hs
     have hm := hmom k hk.le cols
     obtain ⟨r, L, p, hr, hbnd⟩ := hφS k hk
-    have hbnd' := hbnd.succ_p
-    have hw := frozen_weights_I mat tr σ hI hφP hψP hk.le
-    have hW2 : ∃ w, CvI I (fun n => matsLaw M n) (fun n Ws =>
-        (∑ i, (1 + ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i‖) ^ (2 * (p + 1))) / n) w := by
-      rw [show 2 * (p + 1) = 2 * p + 1 + 1 by ring]
-      exact ⟨_, hw.1 _⟩
-    have hW4 : ∃ w, CvI I (fun n => matsLaw M n) (fun n Ws =>
-        (∑ i, (1 + ‖gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i‖) ^ (4 * (p + 1))) / n) w := by
-      rw [show 4 * (p + 1) = 4 * p + 3 + 1 by ring]
-      exact ⟨_, hw.1 _⟩
+    have hbnd' := hbnd.mono (L' := |L|) le_rfl le_rfl le_rfl (Nat.le_succ p)
+    have hW := frozen_weights_pow_I mat tr σ hI hφP hψP hk.le p
     have hdiff := cvI_ms_stableLip hI hr hbnd'
       (A := fun n Ws => gvarsT mat tr (xM σ φ ψ) n k Ws)
       (B := fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
       (Mo := fun n Ws (c : Fin k) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
       (cvI_rowDist mat tr hI cols) (CvI.norm_pi hI (Z := fun c n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
-        fun c => hm c c.isLt.le) hW2 hW4
+        fun c => hm c c.isLt.le) hW.1 hW.2
     refine CvI.congr (fun n Ws => ?_) (((CvI.const hI (σ k ^ 2)).mul hI hdiff).congr_lim (mul_zero _))
     have e1 : ∀ j, xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k j
         = σ k * φ k (fun c : Fin k => momStar mat tr σ φ ψ K c)

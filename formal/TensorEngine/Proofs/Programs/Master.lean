@@ -10,7 +10,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Plumbing
-import TensorEngine.Proofs.ProgramsAS.Rows
+import TensorEngine.Proofs.Programs.Rate.Rows
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -124,7 +124,7 @@ lemma memLp_two_of_pl {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ
 /-- LLN for the rows: (1/n) Σ_i f(E i) → E f(ξ) in probability, f pseudo-Lipschitz. -/
 lemma lln_rows {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) :
     CvP (fun n => Limits.weightLaw n k) (fun n E => (∑ i, f (E i)) / n) (∫ ξ, f ξ ∂(stdPi k)) :=
-  ProgramsAS.lln_rows_I ProgramsAS.rateIdeal_probRate hf
+  Rate.lln_rows_I Rate.rateIdeal_probRate hf
 
 /-- **LLN with a random coefficient matrix.** If C n E → Cs entrywise in probability, then
     (1/n) Σ_i ψ(C (E i)) → E ψ(Cs ξ), ξ ~ N(0, I_k), for pseudo-Lipschitz ψ. -/

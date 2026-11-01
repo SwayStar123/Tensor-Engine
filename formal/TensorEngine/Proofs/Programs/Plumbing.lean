@@ -5,11 +5,11 @@
    * `lln_pi_gen`: the weak law of large numbers with Chebyshev's rate for iid samples in any space;
    * `CvP`: convergence in probability to a constant (over a sequence of probability spaces), with the
      continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps: the
-     instances I = `ProbRate` of the calculus of `CvI` (`ProgramsAS/CvI.lean`). -/
+     instances I = `ProbRate` of the calculus of `CvI` (`Rate/CvI.lean`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.ProgramsAS.CvI
+import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -177,7 +177,7 @@ lemma CvP.of_le {X : ∀ n, Ω n → ℝ} {c : ℝ} (b : ℝ → ℕ → ENNReal
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hb ε hε)
     (Eventually.of_forall fun n => zero_le) (h ε hε)
 
-lemma CvP.const (c : ℝ) : CvP μ (fun _ _ => c) c := ProgramsAS.CvI.const ProgramsAS.rateIdeal_probRate c
+lemma CvP.const (c : ℝ) : CvP μ (fun _ _ => c) c := Rate.CvI.const Rate.rateIdeal_probRate c
 
 /-- LLN for iid samples: (1/n) Σ_i ψ(y i) → E ψ in probability under the product law (Chebyshev, ψ ∈ L²). -/
 lemma CvP.pi_mean {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilityMeasure ν] {ψ : X → ℝ}
@@ -194,7 +194,7 @@ lemma CvP.pi_mean {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilit
     exact lln_pi_gen ν hψ hn hε
 
 lemma CvP.congr {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hXY : ∀ n ω, X n ω = Y n ω) (h : CvP μ X c) :
-    CvP μ Y c := ProgramsAS.CvI.congr (I := ProgramsAS.ProbRate) hXY h
+    CvP μ Y c := Rate.CvI.congr (I := Rate.ProbRate) hXY h
 
 /-- Observables that agree almost surely (eventually in n) have the same limit in probability. -/
 lemma CvP.congr_ae {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop, ∀ᵐ ω ∂(μ n), X n ω = Y n ω)
@@ -211,7 +211,7 @@ lemma CvP.transport {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' 
     [∀ n, IsProbabilityMeasure (μ' n)] {f : ∀ n, Ω' n → Ω n} (hf : ∀ n, Measurable (f n))
     (hmap : ∀ n, (μ' n).map (f n) = μ n) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
     CvP μ' (fun n ω => X n (f n ω)) c :=
-  ProgramsAS.CvI.transport ProgramsAS.rateIdeal_probRate hf hmap h
+  Rate.CvI.transport Rate.rateIdeal_probRate hf hmap h
 
 variable [∀ n, IsProbabilityMeasure (μ n)]
 
@@ -219,37 +219,37 @@ variable [∀ n, IsProbabilityMeasure (μ n)]
 lemma CvP.comp₂ {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (F : ℝ → ℝ → ℝ)
     (hF : ContinuousAt (fun p : ℝ × ℝ => F p.1 p.2) (a, b)) :
     CvP μ (fun n ω => F (X n ω) (Y n ω)) (F a b) :=
-  ProgramsAS.CvI.comp₂ ProgramsAS.rateIdeal_probRate hX hY F hF
+  Rate.CvI.comp₂ Rate.rateIdeal_probRate hX hY F hF
 
 /-- Continuous mapping in one variable. -/
 lemma CvP.comp {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvP μ X a) (F : ℝ → ℝ) (hF : ContinuousAt F a) :
     CvP μ (fun n ω => F (X n ω)) (F a) :=
-  ProgramsAS.CvI.comp ProgramsAS.rateIdeal_probRate hX F hF
+  Rate.CvI.comp Rate.rateIdeal_probRate hX F hF
 
 lemma CvP.add {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
     CvP μ (fun n ω => X n ω + Y n ω) (a + b) :=
-  ProgramsAS.CvI.add ProgramsAS.rateIdeal_probRate hX hY
+  Rate.CvI.add Rate.rateIdeal_probRate hX hY
 
 lemma CvP.sub {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
     CvP μ (fun n ω => X n ω - Y n ω) (a - b) :=
-  ProgramsAS.CvI.sub ProgramsAS.rateIdeal_probRate hX hY
+  Rate.CvI.sub Rate.rateIdeal_probRate hX hY
 
 lemma CvP.mul {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
     CvP μ (fun n ω => X n ω * Y n ω) (a * b) :=
-  ProgramsAS.CvI.mul ProgramsAS.rateIdeal_probRate hX hY
+  Rate.CvI.mul Rate.rateIdeal_probRate hX hY
 
 lemma CvP.div {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (hb : b ≠ 0) :
     CvP μ (fun n ω => X n ω / Y n ω) (a / b) :=
-  ProgramsAS.CvI.div ProgramsAS.rateIdeal_probRate hX hY hb
+  Rate.CvI.div Rate.rateIdeal_probRate hX hY hb
 
 lemma CvP.sqrt {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvP μ X a) :
     CvP μ (fun n ω => Real.sqrt (X n ω)) (Real.sqrt a) :=
-  ProgramsAS.CvI.sqrt ProgramsAS.rateIdeal_probRate hX
+  Rate.CvI.sqrt Rate.rateIdeal_probRate hX
 
 lemma CvP.finset_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ} {a : ι → ℝ}
     (h : ∀ i ∈ s, CvP μ (X i) (a i)) :
     CvP μ (fun n ω => ∑ i ∈ s, X i n ω) (∑ i ∈ s, a i) :=
-  ProgramsAS.CvI.finset_sum ProgramsAS.rateIdeal_probRate s h
+  Rate.CvI.finset_sum Rate.rateIdeal_probRate s h
 
 /-- Two families of events that cover everything and whose probabilities tend to 0 are impossible. -/
 lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)}

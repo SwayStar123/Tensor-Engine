@@ -2,14 +2,14 @@
    rate-ideal version of the in-probability proof uses (zero, domination, finite sums, C/n² bounds). -/
 import Mathlib.Analysis.PSeries
 import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
-import TensorEngine.Proofs.ProgramsAS.Defs
+import TensorEngine.Proofs.Programs.Rate.Defs
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 lemma ofReal_div_sq (C : ℝ) {m : ℕ} (hm : m ≠ 0) :
     ENNReal.ofReal (C / (m : ℝ) ^ 2) = ENNReal.ofReal C / (m : ℝ≥0∞) ^ 2 := by
@@ -146,4 +146,4 @@ theorem invSq_summable {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) : InvSqR
   rintro ⟨C, hC, h⟩
   exact rateIdeal_summableRate.of_inv_sq h1 hC h
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate

@@ -12,7 +12,7 @@ open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 /-- A class of null sequences closed under eventual domination of a sequence bounded by 1 and under sums, containing
     C/(n+1)² for every finite C. -/
@@ -31,4 +31,4 @@ def SummableRate (a : ℕ → ℝ≥0∞) : Prop := ∑' n, a n ≠ ∞
 /-- Rate n⁻². -/
 def InvSqRate (a : ℕ → ℝ≥0∞) : Prop := ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n : ℕ, 1 ≤ n → a n ≤ C / (n : ℝ≥0∞) ^ 2
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate

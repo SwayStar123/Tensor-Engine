@@ -5,14 +5,14 @@
    I = `ProbRate` (`lln_param`, `cholRec_cvp_deg`, `cholRec_cvp`, `inv_pivot_cvp_deg`, at the end). -/
 import TensorEngine.Proofs.Programs.General.X.MDefs
 import TensorEngine.Proofs.Programs.Transpose.LocPL
-import TensorEngine.Proofs.ProgramsAS.Rows
+import TensorEngine.Proofs.Programs.Rate.Rows
 
 open MeasureTheory Filter Topology Finset
 open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 open Limits (PseudoLipschitz)
 open Programs (LocPL stdPi cholRec cholRec_lt_same cholRec_lt_ne cholRec_diag cholRec_gt)
@@ -182,7 +182,7 @@ theorem inv_pivot_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
       exact CvI.inv_of_zero hI hz
   · exact hP.comp hI (fun x => x⁻¹) (continuousAt_inv₀ h0)
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate
 
 namespace TensorEngine.Programs
 
@@ -192,7 +192,7 @@ theorem lln_param {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ} {F : Θ →
     (hF : LocPL F θ₀) (θ : ∀ n, (Fin n → Fin K → ℝ) → Θ)
     (hθ : ∀ δ > 0, Tendsto (fun n => Limits.weightLaw n K {E | δ ≤ ‖θ n E - θ₀‖}) atTop (𝓝 0)) :
     CvP (fun n => Limits.weightLaw n K) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) :=
-  ProgramsAS.lln_param_I ProgramsAS.rateIdeal_probRate hF θ hθ
+  Rate.lln_param_I Rate.rateIdeal_probRate hF θ hθ
 
 variable {M : ℕ} (mat : ℕ → Fin M)
 
@@ -205,7 +205,7 @@ theorem cholRec_cvp_deg {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ
     (k : ℕ) (hpiv : ∀ u < k, mat u = mat k → cholRec mat Γs u u ≠ 0 ∨
       Tendsto (fun n => μ n {ω | cholRec mat (Γ n ω) u u ≠ 0}) atTop (𝓝 0)) :
     ∀ s, CvP μ (fun n ω => cholRec mat (Γ n ω) k s) (cholRec mat Γs k s) :=
-  ProgramsAS.cholRec_cvI_deg mat ProgramsAS.rateIdeal_probRate Γ Γs hΓ k hpiv
+  Rate.cholRec_cvI_deg mat Rate.rateIdeal_probRate Γ Γs hΓ k hpiv
 
 /-- Continuity of `cholRec` in probability: if every Gram entry converges in probability, and every pivot
     of the same matrix before instruction k is nonzero in the limit, then row k of the Cholesky coefficients
@@ -223,6 +223,6 @@ theorem inv_pivot_cvp_deg {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {
     [∀ n, IsProbabilityMeasure (μ n)] {P : ∀ n, Ω n → ℝ} {p : ℝ} (hP : CvP μ P p)
     (h : p ≠ 0 ∨ Tendsto (fun n => μ n {ω | P n ω ≠ 0}) atTop (𝓝 0)) :
     CvP μ (fun n ω => (P n ω)⁻¹) p⁻¹ :=
-  ProgramsAS.inv_pivot_cvI_deg ProgramsAS.rateIdeal_probRate hP h
+  Rate.inv_pivot_cvI_deg Rate.rateIdeal_probRate hP h
 
 end TensorEngine.Programs

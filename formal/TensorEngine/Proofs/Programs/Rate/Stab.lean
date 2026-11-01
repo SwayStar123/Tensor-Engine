@@ -1,6 +1,6 @@
 /- Stability of programs under mean-square input perturbations with bad events in a rate ideal I: the operator norm of
-   every matrix is ≤ 8 off an event in I (`opNorm_I`, from the exponential tail `opNorm_bad_le`), domination off such
-   an event (`CvI.of_dom`), and the induction over instructions (`gvars_msClose_I`), the I-version of
+   every matrix is ≤ 8 off an event in I (`opNorm_I`, from the exponential tail `opNorm_bad_le`) and the induction over
+   instructions (`gvars_msClose_I`, domination off such an event is `CvI.of_dom`), the I-version of
    `Stab.gvars_msApprox` at θ = 0. The in-probability `Stab.gvars_msClose'` is the instance I = `ProbRate`
    (`msToZero_iff_cvI`). -/
 import Mathlib.Analysis.SpecificLimits.Normed
@@ -12,7 +12,7 @@ open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 open Programs (Idx matsLaw blk)
 open Programs.GenX (InMap gvarsT xin)
@@ -32,20 +32,6 @@ lemma opNorm_I (hI : RateIdeal I) {M : ℕ} (w : Fin M) :
   rw [le_div_iff₀ (by positivity)]
   have := hC ⟨n, rfl⟩
   linarith
-
-/-- A sequence dominated by one that tends to 0 with rate I, off an event in I, tends to 0 with rate I. -/
-lemma CvI.of_dom (hI : RateIdeal I) {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (μ n)] {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n → ℝ}
-    (hB : I fun n => μ n (B n)) (hY : CvI I μ Y 0) (h : ∀ n ω, ω ∉ B n → |X n ω| ≤ Y n ω) : CvI I μ X 0 := by
-  intro ε hε
-  refine hI.of_le (fun n => prob_le_one) (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
-    (hI.add hB (hY ε hε))
-  by_cases hωB : ω ∈ B n
-  · exact Or.inl hωB
-  · refine Or.inr ?_
-    have h1 := h n ω hωB
-    simp only [Set.mem_ofPred_eq, sub_zero] at hω ⊢
-    exact hω.trans (h1.trans (le_abs_self _))
 
 /-- `MsToZero` is `CvI ProbRate` of the mean squares. -/
 lemma msToZero_iff_cvI {M : ℕ} {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} :
@@ -108,4 +94,4 @@ theorem gvars_msClose_I (hI : RateIdeal I) (K : ℕ)
 
 end Program
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate

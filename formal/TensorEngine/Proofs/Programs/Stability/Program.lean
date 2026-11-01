@@ -1,10 +1,10 @@
 /- Stability of programs (round 3): the program stability theorems with the operator-norm bound discharged
    (`opNormBoundC_eight`, C = 8, so C² = 64).
 
-   * `gvars_msClose'`: the instance I = `ProbRate` of `ProgramsAS.gvars_msClose_I`.
+   * `gvars_msClose'`: the instance I = `ProbRate` of `Rate.gvars_msClose_I`.
    * `gvars_msApprox64`: `gvars_msApprox` with C = 8 (inputs within θ k ⇒ G-var within 64 θ k). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.ProgramsAS.StabI
+import TensorEngine.Proofs.Programs.Rate.Stab
 
 open MeasureTheory ProbabilityTheory Filter Finset
 
@@ -20,8 +20,8 @@ theorem gvars_msClose' (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.In
         MsToZero (fun n Ws => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
           - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k)) :
     ∀ s : Fin K, MsToZero (fun n Ws i => GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) :=
-  fun s => ProgramsAS.msToZero_iff_cvI.2 (ProgramsAS.gvars_msClose_I mat tr X X' ProgramsAS.rateIdeal_probRate K
-    (fun k hk hs => ProgramsAS.msToZero_iff_cvI.1 (hin k hk fun s hsk => ProgramsAS.msToZero_iff_cvI.2 (hs s hsk))) s)
+  fun s => Rate.msToZero_iff_cvI.2 (Rate.gvars_msClose_I mat tr X X' Rate.rateIdeal_probRate K
+    (fun k hk hs => Rate.msToZero_iff_cvI.1 (hin k hk fun s hsk => Rate.msToZero_iff_cvI.2 (hs s hsk))) s)
 
 theorem gvars_msApprox64 (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.InMap) (K : ℕ) (θ : ℕ → ℝ)
     (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → MsApprox (64 * θ s) (fun n Ws i =>

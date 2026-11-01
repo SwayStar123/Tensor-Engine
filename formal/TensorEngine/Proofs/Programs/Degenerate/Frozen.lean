@@ -13,11 +13,11 @@
    regularity: F's G-vars read ψ only through inputs that ignore it, so F is also the frozen program of ψ frozen at m*
    (`psiFrozen`), which is jointly pseudo-Lipschitz when each ψ_b(m*; ·) is (`good_frozen`). The frozen program, its
    limit and the freezing lemmas are in `FrozenLimit.lean`; `good_frozen*` and `frozen_mom_lln` are the instances
-   I = `ProbRate` of `ProgramsAS/FrozenI.lean`. -/
+   I = `ProbRate` of `Rate/Frozen.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Stability.Program
-import TensorEngine.Proofs.ProgramsAS.FrozenI
+import TensorEngine.Proofs.Programs.Rate.Frozen
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -36,7 +36,7 @@ theorem good_frozen_of_jointPL (hψ : JointPL ψ) {K : ℕ} (hφF : JointPL (phi
     (hk : k ≤ K) :
     Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
       (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) :=
-  ProgramsAS.good_frozen_I_of_jointPL mat tr σ ProgramsAS.rateIdeal_probRate hψ hφF hk
+  Rate.good_frozen_I_of_jointPL mat tr σ Rate.rateIdeal_probRate hψ hφF hk
 
 /-- The frozen program obeys the master theorem at every stage, for stable inputs and moment maps
     pseudo-Lipschitz in the row at the limit moments (no joint regularity in the moments). -/
@@ -44,7 +44,7 @@ theorem good_frozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k =>
     (hψS : ∀ b ≤ K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) {k : ℕ} (hk : k ≤ K) :
     Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
       (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) :=
-  ProgramsAS.good_frozen_I mat tr σ ProgramsAS.rateIdeal_probRate (fun a ha => (hφS a ha).1)
+  Rate.good_frozen_I mat tr σ Rate.rateIdeal_probRate (fun a ha => (hφS a ha).1)
     (fun b hb => (hψS b hb).1) hk
 
 /-! ### Closeness to the frozen program -/
@@ -127,7 +127,7 @@ lemma frozen_mom_lln {K b : ℕ}
     (hψ : Plx (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c))) :
     CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
       (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) (momStar mat tr σ φ ψ K b) :=
-  ProgramsAS.frozen_mom_I (I := ProgramsAS.ProbRate) mat tr σ hG hψ.pl
+  Rate.frozen_mom_I (I := Rate.ProbRate) mat tr σ hG hψ.pl
 
 /-- `frozen_close` for stable nonlinearities: the frozen arrays are good, so the stability along them holds. -/
 lemma frozen_close_stab {K : ℕ}

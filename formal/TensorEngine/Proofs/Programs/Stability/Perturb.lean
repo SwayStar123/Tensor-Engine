@@ -25,7 +25,7 @@
         ∀ s : Fin K, MsApprox (C ^ 2 * θ s) (fun n Ws i => gvarsT mat tr X n K Ws i s - gvarsT mat tr X' n K Ws i s)`
      (θ k is the user's bound on the input difference of instruction k; θ may be defined recursively from a
      modulus, since C is fixed first).
-   * `gvars_msClose'` (Stability/Program.lean, the instance I = `ProbRate` of `ProgramsAS.gvars_msClose_I`): if the
+   * `gvars_msClose'` (Stability/Program.lean, the instance I = `ProbRate` of `Rate.gvars_msClose_I`): if the
      input of every instruction k is close in mean square (`MsToZero`) whenever the earlier G-vars are, every G-var
      difference is. Inputs at stage k read the stage-k arrays; `gvars_restrict` (h : k ≤ K) rewrites them to the first
      k columns of the stage-K array, `gvars_col` is column k (the executed op on the input of k).

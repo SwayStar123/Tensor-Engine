@@ -4,15 +4,15 @@
 import Mathlib.MeasureTheory.Function.L2Space
 import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.ProgramsAS.CvI
-import TensorEngine.Proofs.ProgramsAS.Fourth
+import TensorEngine.Proofs.Programs.Rate.CvI
+import TensorEngine.Proofs.Programs.Rate.Fourth
 
 open MeasureTheory
 open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 open Limits (PseudoLipschitz)
 open Programs (stdPi)
@@ -44,4 +44,4 @@ theorem lln_rows_I {I : (ℕ → ENNReal) → Prop} (hI : RateIdeal I) {k : ℕ}
   obtain ⟨C, h⟩ := lln_rows_rate hf hε
   exact hI.ofReal_inv_sq (fun n => prob_le_one) h
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate

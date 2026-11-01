@@ -6,13 +6,13 @@
    instances I = `ProbRate`. -/
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.Stability.Transfer
-import TensorEngine.Proofs.ProgramsAS.Rank
+import TensorEngine.Proofs.Programs.Rate.Rank
 
 open MeasureTheory
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 open Limits (PseudoLipschitz pseudoLipschitz_one_add_norm_pow)
 open Programs (Idx matsLaw stdPi)
@@ -108,4 +108,4 @@ theorem frozen_weights_I (hI : RateIdeal I) {K : ℕ}
   exact ⟨fun q => hG.2 (fun u => (1 + ‖u‖) ^ (q + 1)) _ _ (pseudoLipschitz_one_add_norm_pow q),
     hG.2 (fun u => ‖u‖ ^ 2) _ _ Programs.Stab.pseudoLipschitz_normSq⟩
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate

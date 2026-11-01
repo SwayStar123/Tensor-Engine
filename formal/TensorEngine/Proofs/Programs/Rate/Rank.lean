@@ -7,7 +7,7 @@ open MeasureTheory
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Rate
 
 open Programs Programs.GenX
 
@@ -32,4 +32,4 @@ lemma rankStableG_of_rankStableI (hI : RateIdeal I) {K : ℕ} (h : RankStableI I
     RankStableG mat tr σ φ ψ K :=
   fun u j huj hjK hm h0 => hI.null (h u j huj hjK hm h0)
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Rate

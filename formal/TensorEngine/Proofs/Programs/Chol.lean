@@ -1,5 +1,5 @@
 /- The Cholesky / Gram-Schmidt coefficient map `cholRec`: unfolding equations and measurability in the Gram
-   matrix. Its continuity in probability (`cholRec_cvp`, `cholRec_cvp_deg`) is in `ProgramsAS/Param.lean`. -/
+   matrix. Its continuity in probability (`cholRec_cvp`, `cholRec_cvp_deg`) is in `Rate/Param.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Defs
 

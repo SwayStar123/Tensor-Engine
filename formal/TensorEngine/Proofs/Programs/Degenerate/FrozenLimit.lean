@@ -2,7 +2,7 @@
    program is moment-free (`momentFree_phiFrozen`) and has the SAME limit as the original (`thetaStar_frozen`,
    `zG_frozen`: the limit parameters coincide, since the limit row map reads the moments from the limit parameters,
    which are m*); a program pseudo-Lipschitz in the row at the limit moments freezes to a jointly pseudo-Lipschitz one
-   (`jointPL_phiFrozen_of_pl`). Its master theorem is `Frozen.lean` (in probability) and `ProgramsAS/FrozenI.lean`
+   (`jointPL_phiFrozen_of_pl`). Its master theorem is `Frozen.lean` (in probability) and `Rate/Frozen.lean`
    (bad events in a rate ideal). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Defs
@@ -48,19 +48,6 @@ lemma momStar_full {φ ψ} {K b : ℕ} (hb : b < K)
   refine Eq.trans ?_ key.symm
   show ∫ ξ, ψ b (fun c : Fin b => pg (thetaStarG mat tr σ φ ψ K b) 4 c c) _ ∂(stdPi b) = _
   rw [hm]
-
-/-- The moment integrand of a jointly pseudo-Lipschitz program is measurable along a row map. -/
-lemma measurable_psi_zG {φ ψ} (hφ : JointPL φ) (hψ : JointPL ψ) {b : ℕ} (m : Fin b → ℝ) (θ : ParG b) :
-    Measurable fun u : Fin b → ℝ => ψ b m (zG mat tr σ φ b θ u) := by
-  obtain ⟨L, p, hpl⟩ := hψ b
-  have happ : Continuous fun u : Fin b → ℝ => (Fin.append m (zG mat tr σ φ b θ u) : Fin (b + b) → ℝ) := by
-    refine continuous_pi fun i => ?_
-    refine Fin.addCases (fun a => ?_) (fun a => ?_) i
-    · simp only [Fin.append_left]
-      exact continuous_const
-    · simp only [Fin.append_right]
-      exact (continuous_apply a).comp (continuous_zGM mat tr σ hφ θ)
-  exact ((hpl.continuous.comp happ).congr fun u => (jointPL_apply (f := ψ) b _ _).symm).measurable
 
 /-! ### The frozen program has the same limit -/
 

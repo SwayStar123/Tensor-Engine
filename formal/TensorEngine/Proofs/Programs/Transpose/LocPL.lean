@@ -1,7 +1,7 @@
 /- Functions pseudo-Lipschitz in (parameter, row), uniformly for parameters in the unit ball around θ₀
    (`LocPL`) and their calculus: the analytic engine of part (II) for programs with transposes, where a coordinate of
    the resampled program is a NONLINEAR function of the row and of random scalar parameters. The law of large
-   numbers with a parameter (`lln_param`) is in `ProgramsAS/Param.lean`. -/
+   numbers with a parameter (`lln_param`) is in `Rate/Param.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Limits.Netsor
 

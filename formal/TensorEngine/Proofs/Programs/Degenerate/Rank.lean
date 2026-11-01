@@ -4,7 +4,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Exact
-import TensorEngine.Proofs.ProgramsAS.Master
+import TensorEngine.Proofs.Programs.Rate.Master
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

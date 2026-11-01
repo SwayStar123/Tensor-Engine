@@ -2,7 +2,7 @@
    of the executed program's (`rowPivot_measure`, from the exact resampling), and the pivot hypothesis of the
    stage-wise convergence theorem (`PivotsOK`: every pivot a later use divides by is nonzero in the limit or zero at
    finite width with probability → 1). The convergence theorems (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`,
-   `netsorGenM_moments_deg`) are the instances I = `ProbRate` of `ProgramsAS/Master.lean`. -/
+   `netsorGenM_moments_deg`) are the instances I = `ProbRate` of `Rate/Master.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Defs
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
