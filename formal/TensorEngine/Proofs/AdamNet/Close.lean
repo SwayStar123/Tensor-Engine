@@ -7,7 +7,6 @@
    An executed moment event is the average of its summand (`mE`, `aZ_mom`), the ideal one the limit moment m*
    (`idealZ_mom`); the limit moment is the summand's expectation over the limit rows (`mStar_int`). -/
 import TensorEngine.Proofs.AdamNet.Consistent
-import TensorEngine.Proofs.Programs.Adam.IdealProg
 
 open MeasureTheory Finset
 
@@ -108,37 +107,11 @@ include hreg hwf hO
 /-- **The stored limit moment of a slot is its summand's expectation over the limit rows.** -/
 lemma mStar_int {j : ℕ} (hj : j < net.K T) :
     net.mStar T Of j = ∫ ξ, net.psiR (net.uStar T Of ξ) (net.zStar T Of ξ) j ∂(stdPi (net.K T)) := by
-  have hφ := jointPL_idealPhi hreg hO
-  set θ := GenX.thetaStarG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T) j
-  set R : (Fin j → ℝ) → ℕ → ℝ := fun ζ => eg (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) j θ ζ)
-  have hR : ∀ b, Plx fun ζ => R ζ b := fun b => by
-    dsimp only [R, eg]
-    by_cases hb : b < j
-    · simp only [hb, ↓reduceDIte]
-      obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) hφ θ
-        (Programs.pseudoLipschitz_coord ⟨b, hb⟩))
-      exact LocPL.of_pl hpl
-    · simp only [hb, ↓reduceDIte]
-      exact plx_const 0
-  have hm : ∀ b < j, eg (fun b' : Fin j => GenX.pg θ 4 b' b') b = net.mStar T Of b := fun b hb => by
-    rw [AdamMlp.eg_fin (fun x => GenX.pg θ 4 x x) hb]
-    exact (GenX.pg_thetaStarGM_stage (net.pMat T) net.pTr _ _ _ hj.le 4 hb hb).symm
-  have h1 : net.mStar T Of j = ∫ ζ, net.psiR (R ζ) (net.idealZ Of (R ζ) (net.mStar T Of)) j ∂(stdPi j) := by
-    rw [show net.mStar T Of j = GenX.momStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of)
-      (net.K T) j from GenX.pg_star4_eq _ _ _ _ _ hj, GenX.momStar]
-    refine integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_)
-    show net.psiR (R ζ) (net.idealZ Of (R ζ) (eg fun b : Fin j => GenX.pg θ 4 b b)) j = _
-    exact psiR_congr hwf (fun _ _ => rfl) fun e he => idealZ_congr e (fun _ _ => rfl) fun i hi => hm i (by omega)
-  have hF : Continuous fun ζ => net.psiR (R ζ) (net.idealZ Of (R ζ) (net.mStar T Of)) j := by
-    obtain ⟨_, _, hpl⟩ := (net.genPL_psiR hreg j j R _ hR
-      (plx_idealZ hreg hO (U := R) (M := fun _ => net.mStar T Of) hR fun _ => plx_const _)).pl
-    exact hpl.continuous
-  rw [h1, ← integral_restr hj.le hF]
-  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
-  have hrow : ∀ i < j, R (restrRow hj.le ξ) i = net.uStar T Of ξ i := fun i hi => by
-    simp only [R, uStar, eg, hi, (hi.trans hj), ↓reduceDIte]
-    exact (zG_stage (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) hj.le ξ ⟨i, hi⟩).symm
-  exact psiR_congr hwf hrow fun e he => idealZ_congr e (fun i hi => hrow i (hi.trans he)) fun _ _ => rfl
+  rw [show net.mStar T Of j = GenX.momStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of)
+    (net.K T) j from GenX.pg_star4_eq _ _ _ _ _ hj]
+  exact GenX.momStar_rowPhi (net.pMat T) net.pTr (fun _ => 1) (jointPL_idealPhi hreg hO) (fun k u z => net.psiR u z k)
+    (net.idealZ Of) hj (fun u u' z z' hu hz => psiR_congr hwf hu hz) (fun e u u' m m' hu hm => idealZ_congr e hu hm)
+    fun mS U hU => net.genPL_psiR hreg j j U _ hU (plx_idealZ hreg hO hU fun _ => plx_const _)
 
 omit hwf in
 /-- **LLN for vectors of ideal row quantities**: for row functionals q_x that are pseudo-Lipschitz through the events

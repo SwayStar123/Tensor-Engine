@@ -268,18 +268,26 @@ lemma sN_pos (hε : 0 < c.εN) (m : ℝ) : 0 < NormNet.sN c.εN m :=
   one_div_pos.2 (Real.sqrt_pos.2 (add_pos_of_nonneg_of_pos (le_max_right _ _) hε))
 
 omit hc hz in
+/-- Scaling the positions of a family with Gram ⪰ I by σ gives Gram ⪰ diag(σ²). -/
+lemma gram_scaled {X Y : Fin c.S → (Fin ((tfNet c).K T) → ℝ) → ℝ}
+    (hgram : ∀ w : Fin c.S → ℝ, ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * X p ζ) ^ 2 ∂(stdPi ((tfNet c).K T)))
+    {σ : Fin c.S → ℝ} (hY : ∀ p ζ, Y p ζ = σ p * X p ζ) (w : Fin c.S → ℝ) :
+    ∑ p, σ p ^ 2 * w p ^ 2 ≤ ∫ ζ, (∑ p, w p * Y p ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) := by
+  refine ((hgram fun p => w p * σ p).trans_eq' (sum_congr rfl fun p _ => by ring)).trans_eq
+    (integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_))
+  simp only [hY]
+  exact congrArg (· ^ 2) (sum_congr rfl fun p _ => by ring)
+
+omit hc hz in
 /-- Scaling the positions of a family with Gram ⪰ I by positive factors keeps every nonzero combination of
     positive second moment. -/
 lemma pos_of_gram {X : Fin c.S → (Fin ((tfNet c).K T) → ℝ) → ℝ}
     (hgram : ∀ w : Fin c.S → ℝ, ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * X p ζ) ^ 2 ∂(stdPi ((tfNet c).K T)))
     {σ : Fin c.S → ℝ} (hσ : ∀ p, 0 < σ p) {w : Fin c.S → ℝ} (i : Fin c.S) (hw : w i ≠ 0) :
     0 < ∫ ζ, (∑ p, w p * (σ p * X p ζ)) ^ 2 ∂(stdPi ((tfNet c).K T)) := by
-  have e : ∀ ζ, ∑ p, w p * (σ p * X p ζ) = ∑ p, (w p * σ p) * X p ζ := fun ζ =>
-    sum_congr rfl fun _ _ => by ring
-  simp_rw [e]
-  refine lt_of_lt_of_le ?_ (hgram _)
-  refine lt_of_lt_of_le ?_ (single_le_sum (fun p _ => sq_nonneg (w p * σ p)) (mem_univ i))
-  have := mul_ne_zero hw (hσ i).ne'
+  refine lt_of_lt_of_le ?_ (gram_scaled T hgram (fun _ _ => rfl) w)
+  refine lt_of_lt_of_le ?_ (single_le_sum (fun p _ => by positivity) (mem_univ i))
+  have := hσ i
   positivity
 
 /-- **The pivots of the W_V uses are nonzero** (their inputs a_l are L²-independent). -/

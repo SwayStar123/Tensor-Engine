@@ -208,12 +208,6 @@ lemma aBV_eq (p : Fin S) : aBV S dh m τ ys W p
   simp only [aBV, aHV, mg]
   rw [aBA_hv, headDV_decomp]
 
-lemma linearT_smul_vec {r c : ℕ} (k a : ℝ) (A : Fin r → Fin c → ℝ) (y : Fin r → ℝ) (i : Fin c) :
-    Ops.linearT k A (fun l => a * y l) i = a * Ops.linearT k A y i := by
-  simp only [Ops.linearT_apply, Finset.mul_sum]
-  rw [Finset.sum_mul, Finset.sum_mul, Finset.mul_sum]
-  exact Finset.sum_congr rfl fun l _ => by ring
-
 lemma linearT_sum_vec {r c : ℕ} {ι : Type*} (s : Finset ι) (k : ℝ) (A : Fin r → Fin c → ℝ) (y : ι → Fin r → ℝ)
     (i : Fin c) : Ops.linearT k A (fun l => ∑ a ∈ s, y a l) i = ∑ a ∈ s, Ops.linearT k A (y a) i := by
   simp only [Ops.linearT_apply, Finset.sum_mul]
@@ -254,8 +248,8 @@ lemma aBX_eq (hn : 0 < m * dh) (p : Fin S) (i : Fin (m * dh)) :
         + ∑ p'' : Fin S, aL S dh m τ ys W p'' * (aSrcB (τ := τ) W p'' p i + aSrcC (τ := τ) W p'' p i) := by
   have hn' : ((m * dh : ℕ) : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
   unfold aBX aSrcA aSrcB aSrcC
-  rw [aBQ_eq, aBK_eq, aBV_eq, linearT_smul_vec, linearT_sum_vec, linearT_sum_vec]
-  simp only [linearT_smul_vec]
+  rw [aBQ_eq, aBK_eq, aBV_eq, Ops.linearT_smul, linearT_sum_vec, linearT_sum_vec]
+  simp only [Ops.linearT_smul]
   have h1 : ∀ x y : ℝ, ((m * dh : ℕ) : ℝ) * (x / ((m * dh : ℕ) : ℝ) * y) = x * y := fun x y => by field_simp
   rw [mul_add, mul_add, Finset.mul_sum, Finset.mul_sum]
   simp only [h1]
@@ -513,8 +507,8 @@ lemma aU_step (hm : 0 < m) (hdh : 0 < dh) (i' : Fin (m * dh)) :
         * ∑ p, aL S dh m τ ys W p * aOut S dh m τ W p i' := by
     rw [Finset.mul_sum]
     exact Finset.sum_congr rfl fun p _ => by ring
-  rw [e, hrr, hr1, linearT_sub_vec, linearT_smul_vec, linearT_sum_vec]
-  simp only [linearT_smul_vec]
+  rw [e, hrr, hr1, linearT_sub_vec, Ops.linearT_smul, linearT_sum_vec]
+  simp only [Ops.linearT_smul]
   ring
 
 end Alg

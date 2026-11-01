@@ -1,70 +1,12 @@
 /- The forward half of the executed identity (`ExecEq.lean`): at any matrices W and vector parameters w that agree
    with the network's weights V (`Agree`), every forward row, moment and field of the AdamNet `tfNet c` read at width
-   n is the `Net.lean` quantity (`fwdBlock` by rank order inside a block, `fwd` by induction on the stream). The
-   generic `Net.reW_*` lemmas unfold a row expression read at width n. -/
+   n is the `Net.lean` quantity (`fwdBlock` by rank order inside a block, `fwd` by induction on the stream). -/
 import TensorEngine.Proofs.Transformer.Spec
 import TensorEngine.Proofs.Transformer.Net
 
 open Finset
 
 noncomputable section
-
-namespace TensorEngine.Programs.AdamNet.Net
-
-variable {Tag Mat Vec : Type} [Fintype Tag] {net : Net Tag Mat Vec} {n : ℕ} (W : Mat → Fin n → Fin n → ℝ)
-  (w : Vec → Fin n → ℝ)
-
-lemma reW_sum {k : ℕ} (es : Fin k → RE Tag Vec) (i : Fin n) :
-    net.reW W w (.sum es) i = ∑ j, net.reW W w (es j) i := rfl
-
-lemma reW_sum2 (e₁ e₂ : RE Tag Vec) (i : Fin n) :
-    net.reW W w (.sum ![e₁, e₂]) i = net.reW W w e₁ i + net.reW W w e₂ i := by
-  rw [reW_sum, Fin.sum_univ_two]
-  rfl
-
-lemma reW_sum3 (e₁ e₂ e₃ : RE Tag Vec) (i : Fin n) :
-    net.reW W w (.sum ![e₁, e₂, e₃]) i = net.reW W w e₁ i + net.reW W w e₂ i + net.reW W w e₃ i := by
-  rw [reW_sum, Fin.sum_univ_three]
-  rfl
-
-lemma reW_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : RE Tag Vec) (i : Fin n) :
-    net.reW W w (.scl σ ms e) i = σ (fun j => net.momW W w (ms j)) * net.reW W w e i := rfl
-
-lemma reW_bmul (g : ℝ → ℝ) (e e' : RE Tag Vec) (i : Fin n) :
-    net.reW W w (.bmul g e e') i = g (net.reW W w e i) * net.reW W w e' i := rfl
-
-lemma reW_vmul (v : Vec) (e : RE Tag Vec) (i : Fin n) : net.reW W w (.vmul v e) i = w v i * net.reW W w e i := rfl
-
-lemma reW_cst (r : ℝ) (i : Fin n) : net.reW W w (.cst r) i = r := rfl
-
-variable (hwf : net.WF) {a : Tag}
-include hwf
-
-lemma reW_row_row {e : RE Tag Vec} (h : net.ins a = .row e) (i : Fin n) :
-    net.reW W w (.row a) i = net.reW W w e i :=
-  rowVal_row hwf h _ _ _
-
-lemma reW_row_fwd {k : Mat} {e : RE Tag Vec} (h : net.ins a = .fwd k e) :
-    net.reW W w (.row a) = Ops.linear (1 / Real.sqrt n) (W k) (net.reW W w e) := by
-  funext i
-  show net.rowVal _ _ _ a = _
-  rw [rowVal, h]
-  show net.fbW W w a i = _
-  rw [fbW, pass_fwd hwf W w h]
-
-lemma reW_row_bwd {k : Mat} {e : RE Tag Vec} (h : net.ins a = .bwd k e) :
-    net.reW W w (.row a) = Ops.linearT (1 / Real.sqrt n) (W k) (net.reW W w e) := by
-  funext i
-  show net.rowVal _ _ _ a = _
-  rw [rowVal, h]
-  show net.fbW W w a i = _
-  rw [fbW, pass_bwd hwf W w h]
-
-lemma momW_mom {e e' : RE Tag Vec} (h : net.ins a = .mom e e') :
-    net.momW W w a = (∑ i, net.reW W w e i * net.reW W w e' i) / n := by
-  rw [momW, pass_mom hwf W w h]
-
-end TensorEngine.Programs.AdamNet.Net
 
 namespace TensorEngine.Programs.Transformer
 

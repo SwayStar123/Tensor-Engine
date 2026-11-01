@@ -62,15 +62,6 @@ lemma bwd_dx (l : Fin c.L) (p : Fin c.S) (i : Fin n) : (V.bwd l).dx p i = (V.bwd
 end Weights
 
 
-lemma linearT_scale {m : ℕ} (k : ℝ) (A : Fin m → Fin n → ℝ) {x y : Fin m → ℝ} (hxy : ∀ i, x i = n * y i)
-    (j : Fin n) : linearT k A x j = n * linearT k A y j := by
-  have : (∑ i, x i * A i j) = n * ∑ i, y i * A i j := by
-    rw [Finset.mul_sum]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [hxy]
-    ring
-  simp only [linearT_apply, this, mul_assoc]
-
 lemma ins_dx_castSucc (l : Fin c.L) (p : Fin c.S) : (tfNet c).ins (.dx l.castSucc p) =
     .row (.sum ![.row (.dy l p), normBack c.εN (.msx l.castSucc p) (.rA l p) (.gA l) (.row (.da l p))
       (.row (.x l.castSucc p))]) := by
@@ -128,25 +119,31 @@ structure Bwd : Prop where
 variable {W w V} (hV : Agree V W w)
 include hV
 
+/-- A backward use of matrix k on a row that is n times y is n times the network's `linearT` of y. -/
+lemma reW_bwd_scale {a : Tag c.L c.H c.S c.O} {k : Mat c.L c.H} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
+    (h : (tfNet c).ins a = .bwd k e) {y : Fin n → ℝ} (hy : ∀ j, ℛ e j = n * y j) (i : Fin n) :
+    ℛ (.row a) i = n * linearT (1 / Real.sqrt n) (V.W k) y i := by
+  rw [reW_bwd_eq W w h (x := fun j => n * y j) hy i, hV.W]
+  exact Ops.linearT_smul _ _ _ _ _
+
 lemma bwdBlock (hF : Fwd W w V) (l : Fin c.L)
     (hdx : ∀ p i, ℛ (.row (.dx l.succ p)) i = n * V.gstream l.succ p i) (hn : 0 < n) : BwdBlock W w V l := by
   have hwf := tfNet_wf (c := c)
   have hB := hF.block l
   have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
   have hdd : ∀ p i, ℛ (.row (.dd l p)) i =
-      n * linearT (1 / Real.sqrt n) (V.W (.down l)) (fun j => c.res * V.gstream l.succ p j) i := fun p i => by
-    rw [reW_bwd_eq W w rfl (x := fun j => c.res * (n * V.gstream l.succ p j))
-      (fun j => by
-        show c.res * ℛ (.row (.dx l.succ p)) j = _
-        rw [hdx]) i, hV.W]
-    exact linearT_scale _ _ (fun j => by ring) i
+      n * linearT (1 / Real.sqrt n) (V.W (.down l)) (fun j => c.res * V.gstream l.succ p j) i := fun p i =>
+    reW_bwd_scale hV rfl (fun j => by
+      show c.res * ℛ (.row (.dx l.succ p)) j = _
+      rw [hdx]
+      ring) i
   have hdh : ∀ p i, ℛ (.row (.dh l p)) i = n * (V.bwd l).dh p i := fun p i => by
     rw [Net.reW_row_row W w hwf rfl, Net.reW_bmul, hB.hid, hdd]
     simp only [Weights.bwd_dh]
     ring
   have hdb : ∀ p i, ℛ (.row (.db l p)) i = n * (V.bwd l).db p i := fun p i => by
-    rw [reW_bwd_eq W w rfl (hdh p) i, Weights.bwd_db, hV.W]
-    exact linearT_scale _ _ (fun j => rfl) i
+    rw [Weights.bwd_db]
+    exact reW_bwd_scale hV rfl (hdh p) i
   have hdy : ∀ p i, ℛ (.row (.dy l p)) i = n * (V.bwd l).dy p i := fun p i => by
     rw [Net.reW_row_row W w hwf rfl, Net.reW_sum2, hdx p i,
       normBack_eq W w (ms := .msy l p) (τ := .rM l p) (γ := .gM l) (hdb p) (hB.y p) (hB.msy p)
@@ -155,11 +152,11 @@ lemma bwdBlock (hF : Fwd W w V) (l : Fin c.L)
       Weights.bwd_dy, hV.gM]
     ring
   have hdA : ∀ h p i, ℛ (.row (.dA l h p)) i = n * (V.bwd l).dA h p i := fun h p i => by
-    rw [reW_bwd_eq W w rfl (x := fun j => c.res * (n * (V.bwd l).dy p j))
-      (fun j => by
-        show c.res * ℛ (.row (.dy l p)) j = _
-        rw [hdy]) i, Weights.bwd_dA, hV.W]
-    exact linearT_scale _ _ (fun j => by ring) i
+    rw [Weights.bwd_dA]
+    exact reW_bwd_scale hV rfl (fun j => by
+      show c.res * ℛ (.row (.dy l p)) j = _
+      rw [hdy]
+      ring) i
   have hdv : ∀ h p i, ℛ (.row (.dv l h p)) i = n * (V.bwd l).dv h p i := fun h r i => by
     rw [Net.reW_row_row W w hwf rfl, Net.reW_sum, Weights.bwd_dv, attendBackV_apply, Finset.mul_sum]
     refine Finset.sum_congr rfl fun p _ => ?_
@@ -187,22 +184,11 @@ lemma bwdBlock (hF : Fwd W w V) (l : Fin c.L)
     refine Finset.sum_congr rfl fun p _ => ?_
     rw [Net.reW_scl, hsb h p r, hB.q h p i]
     field_simp
-  have hbq : ∀ h p i, ℛ (.row (.bq l h p)) i = n * linearT (1 / Real.sqrt n) (V.W (.q l h)) ((V.bwd l).dq h p) i :=
-    fun h p i => by
-    rw [reW_bwd_eq W w rfl (hdq h p) i, hV.W]
-    exact linearT_scale _ _ (fun j => rfl) i
-  have hbk : ∀ h p i, ℛ (.row (.bk l h p)) i = n * linearT (1 / Real.sqrt n) (V.W (.k l h)) ((V.bwd l).dk h p) i :=
-    fun h p i => by
-    rw [reW_bwd_eq W w rfl (hdk h p) i, hV.W]
-    exact linearT_scale _ _ (fun j => rfl) i
-  have hbv : ∀ h p i, ℛ (.row (.bv l h p)) i = n * linearT (1 / Real.sqrt n) (V.W (.v l h)) ((V.bwd l).dv h p) i :=
-    fun h p i => by
-    rw [reW_bwd_eq W w rfl (hdv h p) i, hV.W]
-    exact linearT_scale _ _ (fun j => rfl) i
   have hda : ∀ p i, ℛ (.row (.da l p)) i = n * (V.bwd l).da p i := fun p i => by
     rw [Net.reW_row_row W w hwf rfl, Net.reW_sum, Weights.bwd_da, Finset.mul_sum]
     refine Finset.sum_congr rfl fun h _ => ?_
-    rw [Net.reW_sum3, hbq, hbk, hbv]
+    rw [Net.reW_sum3, reW_bwd_scale hV rfl (hdq h p), reW_bwd_scale hV rfl (hdk h p),
+      reW_bwd_scale hV rfl (hdv h p)]
     ring
   refine ⟨hdh, hdb, hdy, hdA, hdv, hdq, hdk, hda, fun p i => ?_⟩
   rw [Net.reW_row_row W w hwf (ins_dx_castSucc l p), Net.reW_sum2, hdy p i,

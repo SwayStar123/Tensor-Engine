@@ -25,6 +25,7 @@ noncomputable section
 namespace TensorEngine.Programs.AdamNet
 
 open GenX InProb
+open AttnNet (flipArr flipArrE flipArrE_mp)
 
 /-! ### Sign classes -/
 
@@ -245,46 +246,6 @@ lemma PRel.flip (b : Bool) (x : ℝ) : PRel (AdamNet.flipSign b) x (AdamNet.flip
 section Flip
 
 variable {M n : ℕ} (F : Fin M → Bool)
-
-/-- The arrays with the blocks w where F w negated. -/
-def flipArr (Ws : Idx M n → ℝ) : Idx M n → ℝ := fun c => if F c.1 then -Ws c else Ws c
-
-lemma flipArr_flipArr (Ws : Idx M n → ℝ) : flipArr F (flipArr F Ws) = Ws := by
-  funext c
-  unfold flipArr
-  split_ifs <;> simp
-
-lemma measurable_flipArr : Measurable (flipArr (n := n) F) := by
-  refine measurable_pi_iff.2 fun c => ?_
-  unfold flipArr
-  split_ifs
-  · exact (measurable_pi_apply c).neg
-  · exact measurable_pi_apply c
-
-/-- The flip as a measurable equivalence. -/
-def flipArrE (M n : ℕ) (F : Fin M → Bool) : (Idx M n → ℝ) ≃ᵐ (Idx M n → ℝ) where
-  toFun := flipArr F
-  invFun := flipArr F
-  left_inv := flipArr_flipArr F
-  right_inv := flipArr_flipArr F
-  measurable_toFun := measurable_flipArr F
-  measurable_invFun := measurable_flipArr F
-
-/-- The iid Gaussian law of the arrays is invariant under the flip. -/
-lemma flipArrE_mp : MeasurePreserving (flipArrE M n F) (matsLaw M n) (matsLaw M n) := by
-  have hneg : MeasurePreserving (fun x : ℝ => -x) (ProbabilityTheory.gaussianReal 0 1)
-      (ProbabilityTheory.gaussianReal 0 1) := by
-    refine ⟨measurable_neg, ?_⟩
-    rw [ProbabilityTheory.gaussianReal_map_neg]
-    simp
-  have h := measurePreserving_pi (fun _ : Idx M n => ProbabilityTheory.gaussianReal 0 1)
-    (fun _ : Idx M n => ProbabilityTheory.gaussianReal 0 1) (f := fun c (x : ℝ) => if F c.1 then -x else x)
-    fun c => by
-      by_cases hc : F c.1
-      · simpa [hc] using hneg
-      · simp only [hc, Bool.false_eq_true, ite_false]
-        exact MeasurePreserving.id _
-  exact h
 
 lemma blk_flipArr (Ws : Idx M n → ℝ) (w : Fin M) (i j : Fin n) :
     blk (flipArr F Ws) w i j = flipSign (F w) * blk Ws w i j := by

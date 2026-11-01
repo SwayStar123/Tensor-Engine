@@ -149,16 +149,6 @@ lemma sq_pos_res (hres : c.res ≠ 0) {o : Fin c.O} {p : Fin c.S} (hp : bTop T o
 
 end Move
 
-/-- Scaling the positions of a family with Gram ⪰ I by σ gives Gram ⪰ diag(σ²). -/
-lemma gram_scaled {X Y : Fin c.S → (Fin ((tfNet c).K T) → ℝ) → ℝ}
-    (hgram : ∀ w : Fin c.S → ℝ, ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * X p ζ) ^ 2 ∂(stdPi ((tfNet c).K T)))
-    {σ : Fin c.S → ℝ} (hY : ∀ p ζ, Y p ζ = σ p * X p ζ) (w : Fin c.S → ℝ) :
-    ∑ p, σ p ^ 2 * w p ^ 2 ≤ ∫ ζ, (∑ p, w p * Y p ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) := by
-  refine ((hgram fun p => w p * σ p).trans_eq' (sum_congr rfl fun p _ => by ring)).trans_eq
-    (integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_))
-  simp only [hY]
-  exact congrArg (· ^ 2) (sum_congr rfl fun p _ => by ring)
-
 /-! ### W_V and W_up -/
 
 section Init

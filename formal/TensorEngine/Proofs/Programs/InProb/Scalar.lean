@@ -66,20 +66,6 @@ lemma sum {ι : Type*} (S : Finset ι) {α α' : ι → RV M} (h : ∀ i ∈ S, 
       simp_rw [Finset.sum_insert hj]
       exact (h j (mem_insert_self j S)).add (ih fun i hi => h i (mem_insert_of_mem hi))
 
-/-- A Lipschitz map of a vector of close scalars, bounded on the second version's values. -/
-lemma vec_lip {k : ℕ} {α α' : Fin k → RV M} (h : ∀ r, SCl (α r) (α' r)) {g : (Fin k → ℝ) → ℝ} {L B : ℝ}
-    (hg : ∀ x y, |g x - g y| ≤ L * ‖x - y‖) (hB : ∀ x, |g x| ≤ B) :
-    SCl (fun n Ws => g fun r => α r n Ws) (fun n Ws => g fun r => α' r n Ws) := by
-  refine ⟨?_, Tight.mono (.of_forall fun n Ws => hB _) (tight_const B)⟩
-  have hs : ToZero (M := M) fun n Ws => ∑ r, |α r n Ws - α' r n Ws| :=
-    toZero_sum _ fun r _ => toZero_of_le (fun n Ws => le_of_eq (abs_abs _)) (h r).1
-  refine toZero_of_le (fun n Ws => (hg _ _).trans ?_) (toZero_const_mul hs |L|)
-  rw [abs_of_nonneg (mul_nonneg (abs_nonneg L) (sum_nonneg fun r _ => abs_nonneg _))]
-  refine mul_le_mul (le_abs_self L) ((pi_norm_le_iff_of_nonneg (sum_nonneg fun r _ => abs_nonneg _)).2 fun r => ?_)
-    (norm_nonneg _) (abs_nonneg _)
-  rw [Pi.sub_apply, Real.norm_eq_abs]
-  exact single_le_sum (f := fun r => |α r n Ws - α' r n Ws|) (fun _ _ => abs_nonneg _) (mem_univ r)
-
 /-- A pseudo-Lipschitz map of a vector of close scalars. -/
 lemma vec_pl {k : ℕ} {α α' : Fin k → RV M} (h : ∀ r, SCl (α r) (α' r)) {g : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hg : PseudoLipschitz g L p) :
@@ -134,15 +120,12 @@ lemma vec_pl {k : ℕ} {α α' : Fin k → RV M} (h : ∀ r, SCl (α r) (α' r))
 
 /-- A Lipschitz map of a close scalar. -/
 lemma lip (hα : SCl α α') {g : ℝ → ℝ} {L : ℝ} (hL : 0 ≤ L) (hg : ∀ x y, |g x - g y| ≤ L * |x - y|) :
-    SCl (fun n Ws => g (α n Ws)) (fun n Ws => g (α' n Ws)) := by
-  refine ⟨toZero_of_le (fun n Ws => (hg _ _).trans (le_of_eq ?_)) (toZero_const_mul hα.1 L), ?_⟩
-  · rw [abs_mul, abs_of_nonneg hL]
-  · refine Tight.mono (.of_forall fun n Ws => ?_) (Tight.add (tight_const |g 0|)
-      (Tight.const_mul hα.2 hL))
-    have := hg (α' n Ws) 0
-    rw [sub_zero] at this
-    have := abs_sub_abs_le_abs_sub (g (α' n Ws)) (g 0)
-    linarith
+    SCl (fun n Ws => g (α n Ws)) (fun n Ws => g (α' n Ws)) :=
+  vec_pl (k := 1) (fun _ => hα) (g := fun x => g (x 0)) (L := L) (p := 0) fun u u' => by
+    have h : |u 0 - u' 0| ≤ ‖u - u'‖ := by
+      rw [← Real.norm_eq_abs, ← Pi.sub_apply]
+      exact norm_le_pi_norm (u - u') 0
+    simpa using (hg (u 0) (u' 0)).trans (mul_le_mul_of_nonneg_left h hL)
 
 end SCl
 

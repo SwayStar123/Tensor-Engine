@@ -23,11 +23,6 @@ variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : N
 namespace Net
 
 omit [Fintype Vec] [Fintype Mat] in
-lemma scaleLr_one : net.scaleLr 1 = net := by
-  cases net
-  simp only [scaleLr, one_mul]
-
-omit [Fintype Vec] [Fintype Mat] in
 /-- A statement about `net.scaleLr 1` holds for `net`. -/
 lemma of_scaleLr_one {P : Net Tag Mat Vec → Prop} (h : P (net.scaleLr 1)) : P net :=
   (scaleLr_one (net := net)) ▸ h

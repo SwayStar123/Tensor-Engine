@@ -89,10 +89,6 @@ end Ideal
 
 /-! ### Scalars of the moments -/
 
-lemma abs_softmax_le (p : Fin S) (s : Fin S → ℝ) (q : Fin S) : |causalSoftmaxRow p s q| ≤ 1 := by
-  rw [abs_of_nonneg (causalSoftmaxRow_nonneg p s q), ← causalSoftmaxRow_sum p s]
-  exact single_le_sum (f := fun j => causalSoftmaxRow p s j) (fun j _ => causalSoftmaxRow_nonneg p s j) (mem_univ q)
-
 variable (c T Of)
 
 /-- The attention weights of the two programs. -/
@@ -138,9 +134,8 @@ lemma dSR_idZ {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) (t : ℕ)
 /-- Close moments make close attention weights and score signals. -/
 lemma SCl_P {t : ℕ} {p : Fin S} (h : ∀ k, SCl (mE c T (.sc t p k)) (mI c T Of (.sc t p k))) (q : Fin S) :
     SCl (PE c T t p q) (PI c T Of t p q) :=
-  SCl.vec_lip h (g := fun s => causalSoftmaxRow p s q) (L := 2) (B := 1)
-    (fun x y => by rw [abs_sub_comm, norm_sub_rev]; exact AttnNet.softmaxRow_lip p q x y)
-    (fun x => abs_softmax_le p x q)
+  SCl.vec_pl h (g := fun s => causalSoftmaxRow p s q) (L := 2) (p := 0)
+    fun x y => by simpa [abs_sub_comm, norm_sub_rev] using AttnNet.softmaxRow_lip p q x y
 
 lemma SCl_dS {t : ℕ} {p : Fin S} (hs : ∀ k, SCl (mE c T (.sc t p k)) (mI c T Of (.sc t p k)))
     (hd : ∀ k, SCl (mE c T (.dp t p k)) (mI c T Of (.dp t p k))) (q : Fin S) :

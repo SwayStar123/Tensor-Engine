@@ -8,9 +8,8 @@
    Gradients (`Outer`): a matrix W with forward use W in/√n has Σ_p (n δ_p) ⊗ in_p / (n√n), a vector parameter
    Σ_p (n δ_p) ⊙ in_p / n. Gauge: the IR's rates are `Cfg.lrN` / `Cfg.epsN` (`mlr_gauge` ... `veps_gauge`). -/
 import TensorEngine.Proofs.AdamNet.Defs
-import TensorEngine.Proofs.AttentionLimit.Softmax
+import TensorEngine.Proofs.AttentionLimit.SoftmaxPlx
 import TensorEngine.Proofs.NormLimit.ScaleFn
-import TensorEngine.Proofs.Programs.Adam.IdealPL
 import TensorEngine.Proofs.Transformer.Cfg
 import TensorEngine.Proofs.Transformer.Tags
 
@@ -197,14 +196,9 @@ end PL
 lemma pl_softmax {S : ℕ} (p r : Fin S) : ∃ L q, PseudoLipschitz (fun u => causalSoftmaxRow p u r) L q :=
   ⟨2, 0, AttnNet.softmaxRow_pl p r⟩
 
-lemma pl_sBack {S : ℕ} (p r : Fin S) : ∃ L q, PseudoLipschitz (sBack p r) L q := by
-  have hP : ∀ k, Plx fun u : Fin (S + S) → ℝ => causalSoftmaxRow p (fun j => u (Fin.castAdd S j)) k := fun k =>
-    AdamMlp.Plx.comp_vec (AttnNet.softmaxRow_pl p k) fun j => plx_coord _
-  have he : sBack p r = fun u => causalSoftmaxRow p (fun j => u (Fin.castAdd S j)) r *
-      (u (Fin.natAdd S r) - ∑ j, u (Fin.natAdd S j) * causalSoftmaxRow p (fun j => u (Fin.castAdd S j)) j) :=
-    funext fun u => causalSoftmaxBackRow_apply _ _ _ _
-  rw [he]
-  exact ((hP r).mul ((plx_coord _).sub (AdamMlp.Plx.sum _ fun j _ => (plx_coord _).mul (hP j)))).pl
+lemma pl_sBack {S : ℕ} (p r : Fin S) : ∃ L q, PseudoLipschitz (sBack p r) L q :=
+  (AttnNet.plx_softmaxBack (sc := fun j (u : Fin (S + S) → ℝ) => u (Fin.castAdd S j))
+    (dp := fun j (u : Fin (S + S) → ℝ) => u (Fin.natAdd S j)) (fun _ => plx_coord _) (fun _ => plx_coord _) p r).pl
 
 lemma pl_dl (hc : Reg c) (p : Fin c.S) (o : Fin c.O) : ∃ L q, PseudoLipschitz (fun u => c.dl p u o) L q := by
   obtain ⟨K, hK⟩ := hc.dl p

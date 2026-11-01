@@ -5,7 +5,6 @@
    valid program (`jointPL_idealPhi`, `jointPL_idealPsi`). -/
 import TensorEngine.Proofs.AdamNet.Prog
 import TensorEngine.Proofs.AdamNet.RowCalc
-import TensorEngine.Proofs.Programs.Adam.IdealPL
 
 open Finset
 

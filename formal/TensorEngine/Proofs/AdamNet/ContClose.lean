@@ -285,13 +285,13 @@ lemma SC_soRow {a : Tag} {t B : ℕ} (h : net.SGood T η η₀ B) (hB : net.slot
   | left c =>
       induction c using Fin.addCases with
       | left c =>
-          simp only [oRow_scaleLr_own]
+          simp only [oRow_own]
           exact hfac _ c
       | right c =>
-          simp only [oRow_scaleLr_other]
+          simp only [oRow_other]
           exact hfac _ c
   | right c =>
-      simp only [oRow_scaleLr_in]
+      simp only [oRow_in]
       exact SC_sreR_rank hreg hwf hη hΛ hΛ₀ h hB hBK he hr
 
 
@@ -540,7 +540,6 @@ theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec
   · simpa only [hr₀] using h
   · funext n Ws i
     simp only [hr _ (hΛ n)]
-    rfl
   · funext n Ws i
     simp only [hr _ hΛ₀, hr₀]
     rfl

@@ -38,27 +38,6 @@ theorem RE.measurable_eval {bdd : Vec → Prop} {u m : α → Tag → ℝ} {w : 
 
 namespace Net
 
-lemma rowVal_fwd {a : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins a = .fwd k e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
-    net.rowVal fb m w a = fb a := by
-  rw [rowVal]
-  simp only [h]
-
-lemma rowVal_bwd {a : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins a = .bwd k e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
-    net.rowVal fb m w a = fb a := by
-  rw [rowVal]
-  simp only [h]
-
-lemma rowVal_mom {a : Tag} {e e' : RE Tag Vec} (h : net.ins a = .mom e e') (fb m : Tag → ℝ) (w : Vec → ℝ) :
-    net.rowVal fb m w a = 0 := by
-  rw [rowVal]
-  simp only [h]
-
-lemma rowVal_rowE {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
-    net.rowVal fb m w a =
-      e.eval (fun b => if _h : net.N.rk b < net.N.rk a then net.rowVal fb m w b else 0) m w := by
-  rw [rowVal]
-  simp only [h]
-
 variable (hins : ∀ a, (net.ins a).Reg net.Bdd)
 include hins
 
@@ -69,13 +48,13 @@ theorem measurable_rowVal {fb m : α → Tag → ℝ} {w : α → Vec → ℝ} (
   induction hk : net.N.rk a using Nat.strong_induction_on generalizing a with
   | _ k ih =>
   rcases hi : net.ins a with ⟨k', e⟩ | ⟨k', e⟩ | e | ⟨e, e'⟩
-  · simp only [rowVal_fwd hi]
+  · simp only [rowVal_of_fwd hi]
     exact hfb a
-  · simp only [rowVal_bwd hi]
+  · simp only [rowVal_of_bwd hi]
     exact hfb a
   · have hR := hins a
     rw [hi] at hR
-    simp only [rowVal_rowE hi]
+    simp only [rowVal_of_row hi]
     refine RE.measurable_eval (u := fun x b => if _h : net.N.rk b < net.N.rk a then net.rowVal (fb x) (m x) (w x) b
       else 0) (fun b => ?_) hm hw e hR
     by_cases hb : net.N.rk b < net.N.rk a
@@ -83,7 +62,7 @@ theorem measurable_rowVal {fb m : α → Tag → ℝ} {w : α → Vec → ℝ} (
       exact ih _ (hk ▸ hb) b rfl
     · simp only [hb, ↓reduceDIte]
       exact measurable_const
-  · simp only [rowVal_mom hi]
+  · simp only [rowVal_of_mom hi]
     exact measurable_const
 
 
@@ -92,6 +71,13 @@ theorem measurable_ev {fb m : α → Tag → ℝ} {w : α → Vec → ℝ} (hfb 
     (hm : ∀ a, Measurable fun x => m x a) (hw : ∀ v, Measurable fun x => w x v) {e : RE Tag Vec}
     (he : e.Reg net.Bdd) : Measurable fun x => net.ev (fb x) (m x) (w x) e :=
   RE.measurable_eval (measurable_rowVal hins hfb hm hw) hm hw e he
+
+/-- The matrix-use outputs and moments of ranks below a, read inside the pass of a. -/
+private abbrev passFb (net : Net Tag Mat Vec) (W : α → Mat → Fin n → Fin n → ℝ) (w : α → Vec → Fin n → ℝ) (a : Tag)
+    (x : α) (b : Tag) : Fin n → ℝ := if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).1 else 0
+
+private abbrev passM (net : Net Tag Mat Vec) (W : α → Mat → Fin n → Fin n → ℝ) (w : α → Vec → Fin n → ℝ) (a : Tag)
+    (x : α) (b : Tag) : ℝ := if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).2 else 0
 
 variable {W : α → Mat → Fin n → Fin n → ℝ} {w : α → Vec → Fin n → ℝ}
   (hW : ∀ k i j, Measurable fun x => W x k i j) (hw : ∀ v i, Measurable fun x => w x v i)
@@ -102,30 +88,26 @@ theorem measurable_pass (a : Tag) :
     (∀ i, Measurable fun x => (net.pass (W x) (w x) a).1 i) ∧ Measurable fun x => (net.pass (W x) (w x) a).2 := by
   induction hk : net.N.rk a using Nat.strong_induction_on generalizing a with
   | _ k ih =>
-  have hfb : ∀ b i, Measurable fun x =>
-      (if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).1 else 0) i := fun b i => by
+  have hfb : ∀ b i, Measurable fun x => passFb net W w a x b i := fun b i => by
     by_cases hb : net.N.rk b < net.N.rk a
-    · simp only [hb, ↓reduceDIte]
+    · simp only [passFb, hb, ↓reduceDIte]
       exact (ih _ (hk ▸ hb) b rfl).1 i
-    · simp only [hb, ↓reduceDIte]
+    · simp only [passFb, hb, ↓reduceDIte]
       exact measurable_const
-  have hm : ∀ b, Measurable fun x =>
-      (if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).2 else 0) := fun b => by
+  have hm : ∀ b, Measurable fun x => passM net W w a x b := fun b => by
     by_cases hb : net.N.rk b < net.N.rk a
-    · simp only [hb, ↓reduceDIte]
+    · simp only [passM, hb, ↓reduceDIte]
       exact (ih _ (hk ▸ hb) b rfl).2
-    · simp only [hb, ↓reduceDIte]
+    · simp only [passM, hb, ↓reduceDIte]
       exact measurable_const
-  have hx : ∀ e : RE Tag Vec, e.Reg net.Bdd → ∀ i, Measurable fun x => net.ev
-      (fun b => (if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).1 else 0) i)
-      (fun b => if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).2 else 0) (fun v => w x v i) e :=
+  have hx : ∀ e : RE Tag Vec, e.Reg net.Bdd → ∀ i, Measurable fun x =>
+      net.ev (fun b => passFb net W w a x b i) (passM net W w a x) (fun v => w x v i) e :=
     fun e he i => measurable_ev hins (fun b => hfb b i) hm (fun v => hw v i) he
   have hR := hins a
   rcases hi : net.ins a with ⟨k', e⟩ | ⟨k', e⟩ | e | ⟨e, e'⟩
   · rw [hi] at hR
-    have h : ∀ x, net.pass (W x) (w x) a = (Ops.linear (1 / Real.sqrt n) (W x k') fun i => net.ev
-        (fun b => (if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).1 else 0) i)
-        (fun b => if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).2 else 0) (fun v => w x v i) e, 0) :=
+    have h : ∀ x, net.pass (W x) (w x) a = (Ops.linear (1 / Real.sqrt n) (W x k') fun i =>
+        net.ev (fun b => passFb net W w a x b i) (passM net W w a x) (fun v => w x v i) e, 0) :=
       fun x => by
       rw [pass]
       simp only [hi]
@@ -134,9 +116,8 @@ theorem measurable_pass (a : Tag) :
     simp only [Ops.linear_apply]
     exact (Finset.measurable_sum _ fun j _ => (hW k' i j).mul (hx e hR j)).mul_const _
   · rw [hi] at hR
-    have h : ∀ x, net.pass (W x) (w x) a = (Ops.linearT (1 / Real.sqrt n) (W x k') fun i => net.ev
-        (fun b => (if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).1 else 0) i)
-        (fun b => if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).2 else 0) (fun v => w x v i) e, 0) :=
+    have h : ∀ x, net.pass (W x) (w x) a = (Ops.linearT (1 / Real.sqrt n) (W x k') fun i =>
+        net.ev (fun b => passFb net W w a x b i) (passM net W w a x) (fun v => w x v i) e, 0) :=
       fun x => by
       rw [pass]
       simp only [hi]
@@ -150,11 +131,9 @@ theorem measurable_pass (a : Tag) :
     simp only [h]
     exact ⟨fun _ => measurable_const, measurable_const⟩
   · rw [hi] at hR
-    have h : ∀ x, net.pass (W x) (w x) a = (0, (∑ i, net.ev
-        (fun b => (if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).1 else 0) i)
-        (fun b => if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).2 else 0) (fun v => w x v i) e *
-        net.ev (fun b => (if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).1 else 0) i)
-        (fun b => if _h : net.N.rk b < net.N.rk a then (net.pass (W x) (w x) b).2 else 0) (fun v => w x v i) e') / n) :=
+    have h : ∀ x, net.pass (W x) (w x) a = (0, (∑ i,
+        net.ev (fun b => passFb net W w a x b i) (passM net W w a x) (fun v => w x v i) e *
+        net.ev (fun b => passFb net W w a x b i) (passM net W w a x) (fun v => w x v i) e') / n) :=
       fun x => by
       rw [pass]
       simp only [hi]

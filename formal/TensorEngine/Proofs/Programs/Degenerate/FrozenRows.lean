@@ -92,6 +92,40 @@ lemma plx_eg_zG (hφ : JointPL φ) {K : ℕ} (θ : ParG K) (b : ℕ) : Plx fun �
   · simp only [eg, dif_neg hK]
     exact plx_const 0
 
+/-- **The limit moment of a program whose moments are `rowPhi Ψ Ev` is the expectation of its summand over the limit
+    rows** (stage invariance: the stage-j row map is the restriction of the horizon-K one). The summand Ψ_j and the
+    events Ev read the rows below j (events below j) only, and are pseudo-Lipschitz along rows at constant moments. -/
+theorem momStar_rowPhi (hφ : JointPL φ) (Ψ : ℕ → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (Ev : (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ) {K j : ℕ}
+    (hj : j < K)
+    (hΨ : ∀ u u' z z' : ℕ → ℝ, (∀ b < j, u b = u' b) → (∀ b < j, z b = z' b) → Ψ j u z = Ψ j u' z')
+    (hEv : ∀ e (u u' m m' : ℕ → ℝ), (∀ b < e, u b = u' b) → (∀ b ≤ e, m b = m' b) → Ev u m e = Ev u' m' e)
+    (hP : ∀ (mS : ℕ → ℝ) (U : (Fin j → ℝ) → ℕ → ℝ), (∀ b, Plx fun ζ => U ζ b) →
+      Plx fun ζ => Ψ j (U ζ) (Ev (U ζ) mS)) :
+    momStar mat tr σ φ (rowPhi Ψ Ev) K j = ∫ ξ, Ψ j (eg (zG mat tr σ φ K (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) ξ))
+      (Ev (eg (zG mat tr σ φ K (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) ξ))
+        fun b => pg (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) 4 b b) ∂(stdPi K) := by
+  set θ := thetaStarG mat tr σ φ (rowPhi Ψ Ev) K j
+  set R : (Fin j → ℝ) → ℕ → ℝ := fun ζ => eg (zG mat tr σ φ j θ ζ)
+  set mS : ℕ → ℝ := fun b => pg (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) 4 b b
+  have hR : ∀ b, Plx fun ζ => R ζ b := plx_eg_zG mat tr σ hφ θ
+  have hm : ∀ b < j, eg (fun b' : Fin j => pg θ 4 b' b') b = mS b := fun b hb => by
+    simp only [eg, dif_pos hb, mS]
+    exact (pg_thetaStarGM_stage mat tr σ φ _ hj.le 4 hb hb).symm
+  have h1 : momStar mat tr σ φ (rowPhi Ψ Ev) K j = ∫ ζ, Ψ j (R ζ) (Ev (R ζ) mS) ∂(stdPi j) := by
+    unfold momStar
+    refine integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_)
+    exact hΨ _ _ _ _ (fun _ _ => rfl) fun e he => hEv e _ _ _ _ (fun _ _ => rfl) fun i hi => hm i (by omega)
+  have hF : Continuous fun ζ => Ψ j (R ζ) (Ev (R ζ) mS) := by
+    obtain ⟨_, _, hpl⟩ := (hP mS R hR).pl
+    exact hpl.continuous
+  rw [h1, ← integral_restr hj.le hF]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  have hrow : ∀ i < j, R (restrRow hj.le ξ) i = eg (zG mat tr σ φ K (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) ξ) i :=
+    fun i hi => by
+      simp only [R, eg, hi, (hi.trans hj), ↓reduceDIte]
+      exact (zG_stage mat tr σ φ _ hj.le ξ ⟨i, hi⟩).symm
+  exact hΨ _ _ _ _ hrow fun e he => hEv e _ _ _ _ (fun i hi => hrow i (hi.trans he)) fun _ _ => rfl
+
 /-- **LLN for row functionals of a frozen program's rows**: if the events Z are pseudo-Lipschitz in the row, then for
     `GenPL` functionals q_e and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i, Z(row i))) → E f(q(limit row, Z(limit row))),
     with no rank hypothesis (the frozen program is moment-free). -/

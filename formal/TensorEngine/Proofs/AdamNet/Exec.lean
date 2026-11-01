@@ -251,19 +251,33 @@ section OuterRow
 
 variable {net} (k : Mat) (e : RE Tag Vec) (t : ℕ) (u z : ℕ → ℝ)
 
+lemma oRow_own (tr : Bool) (c : Fin (t * net.oP k)) :
+    net.oRow k tr e t u z (Fin.castAdd 1 (Fin.castAdd (t * net.oP k) c)) =
+      net.reR u z (finProdFinEquiv.symm c).1
+        (if !tr then (net.mgrad k).l (finProdFinEquiv.symm c).2 else (net.mgrad k).r (finProdFinEquiv.symm c).2) :=
+  (Fin.append_left _ _ _).trans (Fin.append_left _ _ _)
+
+lemma oRow_other (tr : Bool) (c : Fin (t * net.oP k)) :
+    net.oRow k tr e t u z (Fin.castAdd 1 (Fin.natAdd (t * net.oP k) c)) =
+      net.reR u z (finProdFinEquiv.symm c).1
+        (if tr then (net.mgrad k).l (finProdFinEquiv.symm c).2 else (net.mgrad k).r (finProdFinEquiv.symm c).2) :=
+  (Fin.append_left _ _ _).trans (Fin.append_right _ _ _)
+
+lemma oRow_in (tr : Bool) (c : Fin 1) :
+    net.oRow k tr e t u z (Fin.natAdd (t * net.oP k + t * net.oP k) c) = net.reR u z t e :=
+  Fin.append_right _ _ _
+
 lemma oRow_iA (tr : Bool) (r : Fin t) (p : Fin (net.oP k)) :
     net.oRow k tr e t u z (iA r p) = net.reR u z r (if tr then (net.mgrad k).r p else (net.mgrad k).l p) := by
-  simp only [oRow, iA, Fin.append_left, Equiv.symm_apply_apply]
+  rw [iA, oRow_own, Equiv.symm_apply_apply]
   cases tr <;> rfl
 
 lemma oRow_iB (tr : Bool) (r : Fin t) (p : Fin (net.oP k)) :
     net.oRow k tr e t u z (iB r p) = net.reR u z r (if tr then (net.mgrad k).l p else (net.mgrad k).r p) := by
-  simp only [oRow, iB, Fin.append_left, Fin.append_right, Equiv.symm_apply_apply]
+  rw [iB, oRow_other, Equiv.symm_apply_apply]
 
-lemma oRow_iC (tr : Bool) : net.oRow k tr e t u z (iC t (net.oP k)) = net.reR u z t e := by
-  have : iC t (net.oP k) = Fin.natAdd (t * net.oP k + t * net.oP k) (0 : Fin 1) := rfl
-  rw [this]
-  simp only [oRow, Fin.append_right]
+lemma oRow_iC (tr : Bool) : net.oRow k tr e t u z (iC t (net.oP k)) = net.reR u z t e :=
+  oRow_in k e t u z tr 0
 
 variable (u' z' : ℕ → ℝ)
 

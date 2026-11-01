@@ -37,24 +37,6 @@ lemma measurable_readOff (n : ℕ) : Measurable (readOff c T n) := by
   · exact measurable_pi_apply _
   · exact (measurable_pi_apply i).comp (measurable_gaussianColumn _)
 
-/-- Row i of block b of the array. -/
-def rowSel {M n : ℕ} (b : Fin M) (i : Fin n) : Finset (Idx M n) :=
-  univ.map ⟨fun l => (b, i, l), fun _ _ h => (Prod.mk.inj (Prod.mk.inj h).2).2⟩
-
-lemma mem_rowSel {M n : ℕ} {b : Fin M} {i : Fin n} {x : Idx M n} : x ∈ rowSel b i ↔ x.1 = b ∧ x.2.1 = i := by
-  obtain ⟨x1, x2, x3⟩ := x
-  simp only [rowSel, Finset.mem_map, Finset.mem_univ, true_and]
-  constructor
-  · rintro ⟨_, h⟩
-    cases h
-    exact ⟨rfl, rfl⟩
-  · rintro ⟨h1, h2⟩
-    subst h1 h2
-    exact ⟨x3, rfl⟩
-
-lemma card_rowSel {M n : ℕ} (b : Fin M) (i : Fin n) : (rowSel b i).card = n := by
-  simp [rowSel]
-
 /-- The coordinates of the array that each network entry sums. -/
 def entSel (n : ℕ) : Ent c n → Finset (Idx ((tfNet c).nMat T) n)
   | .inl (i, a) => rowSel ((tfNet c).freshIdx T ((tfNet c).vslot (.emb a))) i
@@ -93,16 +75,13 @@ lemma readOff_eq (n : ℕ) (Ws : Idx ((tfNet c).nMat T) n → ℝ) (k : Ent c n)
 
 /-- **The read-off of the program's array has the network's iid law.** -/
 theorem map_readOff (n : ℕ) : (matsLaw ((tfNet c).nMat T) n).map (readOff c T n) = law c n := by
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · have : IsProbabilityMeasure (law c 0) := by
-      unfold law
-      infer_instance
-    exact probMeasure_eq_of_subsingleton _ _
-  have e : readOff c T n = fun (x : Idx ((tfNet c).nMat T) n → ℝ) k =>
-      (∑ a ∈ entSel c T n k, x a) / Real.sqrt (entSel c T n k).card :=
-    funext fun Ws => funext fun k => readOff_eq c T n Ws k
-  rw [e]
-  exact Blocks.map_sel_sum_var (entSel c T n) (entSel_card_pos c T hn) (entSel_disjoint c T)
+  have : IsProbabilityMeasure (law c n) := by
+    unfold law
+    infer_instance
+  refine map_matsLaw_sel (entSel c T n) (fun hn => entSel_card_pos c T hn) (entSel_disjoint c T) (shape := id)
+    measurable_id (by simp [law]) (fun h => by subst h; infer_instance) fun Ws => ?_
+  funext k
+  exact readOff_eq c T n Ws k
 
 /-! ### A linear section of the read-off -/
 
