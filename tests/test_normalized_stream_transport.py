@@ -14,6 +14,9 @@ from experiments.normalized_stream_transport import (
     run_case,
 )
 from tensor_engine import torch_ops
+from tests.normalized_stream_shared import shared_derivation  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("shared_derivation")
 
 
 def test_transport_measurement_reports_path_and_positive_denominators():
