@@ -1,7 +1,8 @@
 """Shared affine and feasibility operations for parametric linear programs."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar
 from fractions import Fraction
 from math import gcd, lcm
@@ -114,8 +115,24 @@ def _has_symbolic_bounds(family: "ParametricFamily") -> bool:
     values += [row.bound for group in family.disjunctions for branch in group for row in branch.rows]
     values += [pin.value for group in family.disjunctions for branch in group for pin in branch.pins]
     return any(not isinstance(value, tuple) for value in values)
+
+
+@contextmanager
+def _memoised_feasibility() -> Iterator[None]:
+    """Within the block each exact-content feasibility query (`_strict_feasible`) is decided once; a nested block shares
+    the outer one's answers."""
+    if _feasibility_cache.get() is not None:
+        yield
+        return
+    token = _feasibility_cache.set({})
+    try:
+        yield
+    finally:
+        _feasibility_cache.reset(token)
+
+
 def _strict_feasible(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
-    """Decide affine feasibility, reusing exact-content queries within one exploration."""
+    """Decide affine feasibility, reusing exact-content queries within `_memoised_feasibility`."""
     key = tuple(inequalities)
     cache = _feasibility_cache.get()
     if cache is not None and key in cache:

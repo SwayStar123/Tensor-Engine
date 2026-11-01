@@ -27,6 +27,7 @@ from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
+from tests.cached import copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -2806,8 +2807,14 @@ def test_mlp_is_mup():
     assert (r["head.weight"].init_std, r["head.weight"].lr) == (n(-1), n(-1))
 
 
+@copied
+def gpt_rules():
+    """The traced GPT's graph rules, built once."""
+    return rules_for(GPT, TOKENS, {"idx": "BT"})
+
+
 def test_gpt_heads_scaling_is_mup():
-    _, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
+    _, d, r = gpt_rules()
     assert d.issues == [] and d.lazy() == {}
     for name in ("h.0.c_attn.weight", "h.0.c_proj.weight", "h.1.c_fc.weight", "h.1.c_out.weight"):
         assert (r[name].init_std, r[name].lr, r[name].eps) == (n("-1/2"), n(-1), n(-1)), name
@@ -3035,7 +3042,9 @@ def test_spatial_pooling_rejects_growing_windows_and_position_reduce_records_inf
 IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
 
 
+@copied
 def vit_rules(build):
+    """The traced ViT variant and its rules, built once per class."""
     t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
     d = derive(t.graph)
     assert d.issues == []
@@ -3177,7 +3186,7 @@ def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
 
 
 def test_param_groups_and_init_apply_to_a_real_model():
-    t, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
+    t, d, r = gpt_rules()
     model = GPT(128)
     t.init_(model, r, {"width": 128})
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2)}
@@ -3325,12 +3334,18 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
         assert (rule.init_std, rule.lr) == (n(-1), n(-1)), name
 
 
+@copied
+def gpt_stacks():
+    """The traced GPT with its stacks declared, its derivation and rules, built once."""
+    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    d = derive(t.graph)
+    return t, d, parameterize(d, ADAM)
+
+
 def test_gpt_depth_from_plain_residual_code():
     """Plain x + f(x) residuals, stacks declared: the engine puts CompleteP's depth scaling on the
     branch output projections (init and lr x 1/L) instead of a branch multiplier the code lacks."""
-    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    d = derive(t.graph)
-    r = parameterize(d, ADAM)
+    t, d, r = gpt_stacks()
     assert d.issues == []
     L = lambda p: Mono.of(depth=p)  # noqa: E731
     for name in ("h.0.c_proj.weight", "h.0.c_out.weight"):
@@ -3343,12 +3358,12 @@ def test_gpt_depth_from_plain_residual_code():
 def test_depth_stacks_found_by_building_two_depths():
     """A depth axis traced at depths 1 and 2: the parameters the deeper build adds (h.1.*) are copies of the
     block h.0, so h is the stack; the same graph and rules as declaring stacks={"h": "depth"}."""
-    declared = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    declared, _, declared_rules = gpt_stacks()
     found = trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
                   axes={"width": (32, 64), "depth": (1, 2)})
     assert found.stacks == {"h": "depth"} and found.bases == {"width": 32, "depth": 1}
     assert found.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
-    rules = [parameterize(derive(t.graph), ADAM) for t in (declared, found)]
+    rules = [declared_rules, parameterize(derive(found.graph), ADAM)]
     assert rules[0].keys() == rules[1].keys()
     same_rules(rules[1], rules[0])
     with pytest.raises(FrontendError, match="one block per stack"):
@@ -3357,8 +3372,7 @@ def test_depth_stacks_found_by_building_two_depths():
 
 
 def test_param_groups_cover_every_block_of_a_deeper_model():
-    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    r = parameterize(derive(t.graph), ADAM)
+    t, _, r = gpt_stacks()
     model = GPT(32, n_layer=4)
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2)}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12

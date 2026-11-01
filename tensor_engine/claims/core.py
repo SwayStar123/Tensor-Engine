@@ -4,12 +4,13 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
+from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
-from ..exponents import Mono
+from ..exponents import ZERO, Mono
 
 F = Fraction
 
@@ -44,6 +45,14 @@ def claim_terms_used():
         yield log
     finally:
         _TERMS_USED.reset(token)
+
+
+def log_claim_reads(used, terms) -> None:
+    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
+    `claim_terms_used` blocks."""
+    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms)):
+        if log is not None:
+            log.extend(reads)
 
 
 @dataclass(frozen=True)
@@ -83,25 +92,27 @@ class Claim:
         log = _USED.get()
         if log is not None:
             log.append(self)
-        out = []
-        for term in self.terms:
-            m = Mono()
-            for name, coef in term:
-                if coef:
-                    m = m + inputs[name] * coef
-            out.append(m)
+        if all(type(m) is Mono for m in inputs.values()):        # an `Envelope` compares by value, not by form
+            out = list(_reading(self, tuple(inputs.items())))
+        else:
+            out = _evaluate(self, inputs)
         term_log = _TERMS_USED.get()
         if term_log is not None:
             indices = self.term_indices or tuple(range(len(out)))
             term_log.append((self.name, tuple(zip(indices, out))))
         return out
 
+    @lru_cache(maxsize=1 << 12)
+    def restricted(self, indices: tuple[int, ...]) -> "Claim":
+        """The claim with only the terms at ``indices`` (kept in ``term_indices``)."""
+        return replace(self, terms=tuple(self.terms[i] for i in indices), term_indices=indices)
+
     def coef(self, term: int, name: str) -> Fraction:
         term_log = _TERMS_USED.get()
         if term_log is not None:
             index = self.term_indices[term] if self.term_indices else term
             term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
-        return dict(self.terms[term]).get(name, Fraction(0))
+        return dict(self.terms[term]).get(name, ZERO)
 
     def value(self, name: str) -> Fraction:
         return dict(self.constants)[name]
@@ -139,6 +150,23 @@ class Claim:
                     f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
         return out
+
+
+def _evaluate(claim: Claim, inputs: Mapping[str, Mono]) -> list[Mono]:
+    out = []
+    for term in claim.terms:
+        m = Mono()
+        for name, coef in term:
+            if coef:
+                m = m + inputs[name] * coef
+        out.append(m)
+    return out
+
+
+# A frozen claim and equal input monomials (compared structurally) determine the terms, so they are shared.
+@lru_cache(maxsize=1 << 16)
+def _reading(claim: Claim, inputs: tuple[tuple[str, Mono], ...]) -> tuple[Mono, ...]:
+    return tuple(_evaluate(claim, dict(inputs)))
 
 
 def claim_exports(namespace: dict[str, object]) -> list[str]:

@@ -42,6 +42,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
 from tests import references as ref
+from tests.cached import copied
 
 F_ = Fraction
 
@@ -107,6 +108,12 @@ def _along(m, axis: str) -> float:
 def _derive(graph, optimizer=ADAM, **assumptions):
     d = derive_for(graph, optimizer, Assumptions(**assumptions))
     return d, parameterize(d, optimizer)
+
+
+@copied
+def _moe_derived(router, optimizer=ADAM):
+    """`_derive` of the MoE block with one router activation, once per case."""
+    return _derive(moe_block(router), optimizer)
 
 
 def _router_rule_graph(growing_experts: bool, names=None, growing_topk: bool = False):
@@ -249,7 +256,7 @@ def test_per_head_muon_lr_uses_the_member_shape():
 def test_expert_exposure_enters_the_gradients_and_adams_eps():
     """Along the experts axis (N grows, k fixed) each expert sees k / N of the positions: its gradient RMS carries
     (k / N)^(1/2), so Adam's eps does, while its lr and init are a dense FFN's (Adam's update is scale-free)."""
-    d, r = _derive(moe_block())
+    d, r = _moe_derived("sigmoid")
     for name in ("W_gate", "W_up", "W_down"):
         assert _along(d.params[name].grad, "experts") == -0.5, name
         assert _along(r[name].eps, "experts") == -0.5, name
@@ -607,7 +614,7 @@ def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
     """Normalised weights are ~1/k each: the routed output at init is k^(-1/2) of a member's (claims.ROUTE_FORWARD)."""
-    d, _ = _derive(moe_block())
+    d, _ = _moe_derived("sigmoid")
     k_axis = moe_block().dims["topk"].size
     assert k_axis == Mono.of(granularity=1)
     # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: the derived share of
@@ -643,7 +650,7 @@ def test_derived_route_scale(normalize, alignment, scale):
 
 @pytest.mark.parametrize("opt", [ADAM, MUON, HYPERP], ids=lambda o: o.name)
 def test_moe_block_derives_and_states_its_assumptions(opt):
-    d, _ = _derive(moe_block("sqrt_softplus"), opt)
+    d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
     assert {"spread routing weights", "uncorrelated selected members", "selection fixed over a step",
             "balanced exposure", "aligned members"} <= names
@@ -655,7 +662,7 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
     experts grow together. Its unattained change bound makes the sampled rule unknown rather than nondegenerate."""
-    d = derive_for(moe_block("sqrt_softplus"), opt)
+    d, _ = _moe_derived("sqrt_softplus", opt)
     sampled = d.params["W_router"].mu
     assert "mu[W_router]" in d.coupled
     router_read = next(read for read in d.reads if read.tensor == "W_router")

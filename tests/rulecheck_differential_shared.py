@@ -42,6 +42,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import functools
+import gc
 import importlib
 import pickle
 import re
@@ -61,6 +62,7 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Reduction, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
+from tests.cached import cache, copied
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
@@ -2256,26 +2258,44 @@ def _build_attribute_corpus():
     return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms)
 
 
-@functools.cache
+@contextlib.contextmanager
+def _gc_paused():
+    """Around a load only: millions of long-lived objects are created, and collection passes over them cost more than
+    they free (during a build, pausing saves no time and costs memory)."""
+    enabled = gc.isenabled()
+    gc.collect()                                          # the graphs are cyclic: drop earlier copies before a new one
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
+@cache
 def _attribute_corpus_payload():
     return pickle.dumps(_build_attribute_corpus())
 
 
 def _attribute_corpus():
-    return pickle.loads(_attribute_corpus_payload())
+    payload = _attribute_corpus_payload()                   # a first build's garbage is collected before the load
+    with _gc_paused():
+        return pickle.loads(payload)
 
 
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls, _ = _attribute_corpus()
+    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
+    channels = {args[10] for args, _ in calls if args[1] == "delta"}
+    del calls                                               # one corpus copy alive at a time
     assert _attribute_corpus_payload() is _attribute_corpus_payload()
     again = _attribute_corpus()[0]
     assert again == queries and again is not queries
-    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert {args[10] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
+    assert channels == set(rules.Channel)
 
 
 @pytest.mark.slow
@@ -2289,7 +2309,7 @@ def test_attribute_corpus_preserves_mutated_query_owners():
     assert {False, True} in states.values()
 
 
-@functools.cache
+@copied
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -2399,13 +2419,15 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     return witnesses
 
 
-@functools.cache
+@cache
 def _attribute_witness_payload():
     return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
 def _attribute_encoding_witnesses():
-    return pickle.loads(_attribute_witness_payload())
+    payload = _attribute_witness_payload()
+    with _gc_paused():
+        return pickle.loads(payload)
 
 
 def _attribute_witness_calls(witnesses):
@@ -2437,11 +2459,6 @@ def _isolated_attribute_corpus():
     isolated_calls = tuple((args, {owner: set(attrs) for owner, attrs in reads.items()})
                            for args, reads in calls)
     return queries, list(failed), arms, isolated_calls, rule_arms
-
-
-def _isolated_attribute_supplemental_calls():
-    candidates, calls = _attribute_supplemental_calls()
-    return list(candidates), tuple(calls)
 
 
 def test_slots_attribute_witness_encoding(monkeypatch):
@@ -2516,7 +2533,7 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
     for name, corpus in (("_attribute_corpus", _isolated_attribute_corpus()),
-                         ("_attribute_supplemental_calls", _isolated_attribute_supplemental_calls())):
+                         ("_attribute_supplemental_calls", _attribute_supplemental_calls())):
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
 
@@ -2525,14 +2542,17 @@ def test_attribute_mutation_corpora_leave_shared_cache_untouched():
     first = _attribute_corpus()
     args, reads = first[3][0]
     reads.setdefault(args[2], set()).add("cache_probe")
+    del first, args, reads                                  # one corpus copy alive at a time
     second = _attribute_corpus()
     assert all("cache_probe" not in attrs for _, owner_reads in second[3]
                for attrs in owner_reads.values())
+    del second
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
         isolated = _attribute_corpus()
         args, reads = isolated[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
+    del isolated, args, reads
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
         fresh = _attribute_corpus()
@@ -2634,8 +2654,10 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
 
 
 @pytest.mark.slow
-def test_attribute_witness_search_restores_owner_attributes():
-    candidates, _ = _attribute_supplemental_calls()
+def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
+    supplemental = _attribute_supplemental_calls()                  # a copy per call: pin the one the search uses
+    monkeypatch.setattr(importlib.import_module(__name__), "_attribute_supplemental_calls", lambda: supplemental)
+    candidates, _ = supplemental
     owners = {op: op.attrs.copy() for _, op in candidates}
     _build_attribute_encoding_witnesses(trust_recorded_reads=True)
     for owner, attrs in owners.items():

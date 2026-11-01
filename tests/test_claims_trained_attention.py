@@ -59,6 +59,7 @@ from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_AT
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import attention_block
+from .gaussian_blocks import randn_blocks
 from .prenorm_scaffolding import loglog_slope, mean_square
 
 D64 = torch.float64
@@ -395,7 +396,8 @@ def test_chi_lower_tail():
 class GaussWitness:
     """Python transcription of `Rules.TrainedAttn.Gw.net` (GaussNet.lean) for any shape (T tokens, H heads), batched over
     draws, float64: T >= 2 positions holding the T distinct tokens (token s at position s), H heads, D = ceil(N) + 1,
-    d_model = H D, the query row the last position, six independent Gaussian arrays at the engine's init scales."""
+    d_model = H D, the query row the last position, six independent Gaussian arrays at the engine's init scales (`Ze`,
+    `Zu` hold all B draws, the four projections only the first 100, as `Zq_head`, `Zk_head`, `Zv_head`, `Zo_head`)."""
 
     def __init__(self, N: float, B: int, seed: int, T: int = 2, H: int = 2, value_seed: int | None = None):
         self.N, self.B, self.T, self.H = N, B, T, H
@@ -404,22 +406,29 @@ class GaussWitness:
         self.n = H * self.D
         g = torch.Generator().manual_seed(seed)
         n = self.n
-
-        def z(*shape):
-            return torch.randn(*shape, generator=g, dtype=D64)
-
-        self.Ze, self.Zq, self.Zk, self.Zv, self.Zo, self.Zu = (z(B, n, self.V), z(B, n, n), z(B, n, n), z(B, n, n),
-                                                                  z(B, n, n), z(B, self.V, n))
-        if value_seed is not None:
-            value_gen = torch.Generator().manual_seed(value_seed)
-            self.Zv = torch.randn(B, n, n, generator=value_gen, dtype=D64)
         sh = 1.0 / math.sqrt(N)
+
+        def project(gen_, spec, x):
+            """einsum(spec, W / sqrt(N), x) over the B draws W of torch.randn(B, n, n, generator=gen_), drawn `block` at
+            a time (the same draws as at once); also the first 100 of the W."""
+            block, out, head = 64, [], []
+            for i, w in enumerate(randn_blocks(B, (n, n), block, gen_, D64)):
+                out.append(torch.einsum(spec, w * sh, x[block * i:block * i + len(w)]))
+                head.append(w[:max(0, 100 - block * i)])
+            return torch.cat(out), torch.cat(head)
+
+        self.Ze = torch.randn(B, n, self.V, generator=g, dtype=D64)
         self.h = self.Ze.transpose(1, 2).contiguous()                        # (B, T, n): token s at position s, ke = sE = 1
         ms = (self.h ** 2).mean(-1, keepdim=True)
         self.xh = self.h / torch.sqrt(ms + 1.0)                              # RMS norm, gain 1, eps 1
-        q = torch.einsum("bij,bj->bi", self.Zq * sh, self.xh[:, T - 1])      # the query row is the last position
-        k = torch.einsum("bij,bsj->bsi", self.Zk * sh, self.xh)
-        v = torch.einsum("bij,bsj->bsi", self.Zv * sh, self.xh)
+        q, self.Zq_head = project(g, "bij,bj->bi", self.xh[:, T - 1])        # the query row is the last position
+        k, self.Zk_head = project(g, "bij,bsj->bsi", self.xh)
+        if value_seed is None:
+            v, self.Zv_head = project(g, "bij,bsj->bsi", self.xh)
+        else:                                                                # fresh values, rest of the stream as is
+            for _ in randn_blocks(B, (n, n), 64, g, D64):                    # skip the draws g spends on the values
+                pass
+            v, self.Zv_head = project(torch.Generator().manual_seed(value_seed), "bij,bsj->bsi", self.xh)
         self.q, self.k, self.v = q, k, v
         kappa = 1.0 / self.D
         qh = q.view(B, H, self.D)
@@ -428,7 +437,8 @@ class GaussWitness:
         self.P = torch.softmax(self.S, dim=-1)                               # the query row (last) attends all T keys
         vh = v.view(B, T, H, self.D)
         self.Z = torch.einsum("bhs,bshd->bhd", self.P, vh).reshape(B, n)
-        self.o = torch.einsum("bij,bj->bi", self.Zo * sh, self.Z)
+        self.o, self.Zo_head = project(g, "bij,bj->bi", self.Z)
+        self.Zu = torch.randn(B, self.V, n, generator=g, dtype=D64)
         self.res = self.h[:, T - 1] + self.o
         self.y = self.res / torch.sqrt((self.res ** 2).mean(-1, keepdim=True) + 1.0)
         self.lg = torch.einsum("bvj,bj->bv", self.Zu / N, self.y)
@@ -485,7 +495,7 @@ def test_gaussian_witness_network(T, H):
         msv = (w.v ** 2).mean(-1)                                              # (B, T)
         msZ = (w.Z ** 2).mean(-1)
         assert float((msZ - msv.sum(-1)).max()) <= 1e-9                        # Jensen: ms(Z) <= sum_s ms(v_s)
-        for arr in (w.Zq[:20], w.Zv[:20], w.Zo[:20], w.Ze[:20]):             # the operator-norm event
+        for arr in (w.Zq_head[:20], w.Zv_head[:20], w.Zo_head[:20], w.Ze[:20]):             # the operator-norm event
             m, nn_ = arr.shape[1], arr.shape[2]
             assert float((torch.linalg.matrix_norm(arr, ord=2) ** 2).max()) <= 64 * (m + nn_)
     for N, (a, b, c) in ratios.items():
@@ -508,7 +518,7 @@ def test_value_independence_is_one_over_T():
             _, sc = w.event_failures()
             assert float((msZ * sc).mean()) <= 8 * q5 / T                     # the theorem is an expectation bound
             # the deterministic chain with measured operator norms (any draw, scores bounded by m)
-            opZv = torch.linalg.matrix_norm(w.Zv[:100], ord=2) ** 2
+            opZv = torch.linalg.matrix_norm(w.Zv_head[:100], ord=2) ** 2
             opZe = torch.linalg.matrix_norm(w.Ze[:100], ord=2) ** 2
             m = w.S[:100].abs().flatten(1).max(-1).values
             bound = H * (1.0 / N) * opZv * opZe * torch.exp(2 * m) / T
@@ -542,8 +552,8 @@ def test_gaussian_value_row_identity_is_headwise(monkeypatch):
         for value_seed in range(903, 1159):
             draw = GaussWitness(float(N), w.B, seed=902, T=T, H=H, value_seed=value_seed)
             assert torch.equal(draw.Ze, w.Ze)
-            assert torch.equal(draw.Zq, w.Zq)
-            assert torch.equal(draw.Zk, w.Zk)
+            assert torch.equal(draw.Zq_head, w.Zq_head)
+            assert torch.equal(draw.Zk_head, w.Zk_head)
             assert torch.equal(draw.P, w.P)
             samples.append(draw.Z.reshape(w.B, H, w.D))
         return torch.stack(samples)
@@ -645,7 +655,7 @@ def test_probability_bound_exceeds_monte_carlo(T, H, widths):
                 bad += int((~(low & sc)).sum())
                 total += B
                 if chunk == 0 and seed == 0:
-                    for arr in (w.Zq[:10], w.Zk[:10], w.Zv[:10], w.Zo[:10]):
+                    for arr in (w.Zq_head[:10], w.Zk_head[:10], w.Zv_head[:10], w.Zo_head[:10]):
                         assert float((torch.linalg.matrix_norm(arr, ord=2) ** 2).max()) <= 64 * (arr.shape[1] + arr.shape[2])
         freq = bad / total
         bound = _prob_bound(float(N), T, H)

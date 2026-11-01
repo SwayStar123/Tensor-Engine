@@ -12,7 +12,7 @@ dependencies = ["numpy", "scipy", "highspy"]
 
 [project.optional-dependencies]
 torch = ["torch"]
-dev = ["build", "pytest", "pytest-xdist", "mpmath", "prodigyopt"]     # prodigyopt: the reference Prodigy (tests/test_prodigy.py)
+dev = ["build", "filelock", "pytest", "pytest-xdist", "mpmath", "prodigyopt"]     # prodigyopt: the reference Prodigy (tests/test_prodigy.py)
 experiments = ["matplotlib"]                                  # plots of experiments/coord_check*.py, plot_lr_transfer.py
 
 [tool.setuptools.packages.find]
