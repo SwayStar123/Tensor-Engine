@@ -17,6 +17,7 @@ from tensor_engine.provenance import (change_coherence, coherence_disagreements,
                                       odd_product, par_merge, par_mul, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from tests.cached import copied
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
@@ -501,14 +502,30 @@ def test_censored_recurrence_detector_has_calibrated_size_and_power():
     assert power_interval[0] > 0.9
 
 
-@pytest.mark.parametrize("build", [lambda: mlp(depth=3), transformer, deep_transformer],
-                         ids=["mlp", "transformer", "deep"])
+MODELS = {"mlp": lambda: mlp(depth=3), "transformer": transformer, "deep": deep_transformer}
+
+
+@copied
+def derived(model, opt):
+    """`derive_for` of the named `MODELS` graph, a fresh copy per call."""
+    return derive_for(MODELS[model](), opt)
+
+
+def test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument():
+    hit, fresh = derived("mlp", SGD), derive_for(MODELS["mlp"](), SGD)
+    observed = lambda d: repr((d.params, d.scales, d.delta, d.grad))  # noqa: E731
+    assert observed(hit) == observed(fresh)
+    assert repr(derived("mlp", ADAM).params) != repr(hit.params)
+    assert repr(derived("transformer", SGD).params) != repr(hit.params)
+
+
+@pytest.mark.parametrize("build", MODELS, ids=list)
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
 @pytest.mark.parametrize("damping", [False, True])
 def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     """At the derivation's own scales a state is the derivation (`solve.state`), and without a zero-init bottleneck
     every order reaches it at a fixed step."""
-    d = derive_for(build(), opt)
+    d = derived(build, opt)
     o = orders(d, opt, damping=damping)
     assert o.steady["delta"] == d.delta and o.steady["tensor_grad"] == d.grad
     assert o.steady["grad"] == {p: r.grad for p, r in d.params.items() if r.param.trainable}
