@@ -1,4 +1,4 @@
-import Mathlib
+import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Ops
 
 open MeasureTheory ProbabilityTheory
@@ -67,19 +67,4 @@ def execute (n : C → ℕ) (W : WIdx S n → ℝ) : (k : ℕ) → Fin k → ℕ
   | 0 => Fin.elim0
   | k + 1 => Fin.snoc (execute n W k) (next S n W (execute n W k))
 
-omit [DecidableEq C] in
-/-- On a commensurate profile this is literally the dense block weight index shape. -/
-theorem commensurate_index (size : C → ℕ) (m : ℕ) :
-    WIdx S (fun c => m * size c) =
-      (Σ w : Fin S.M, Fin (m * size (S.target w)) × Fin (m * size (S.source w))) := rfl
-
-/-- Appending an instruction executes the dense primitive on the previous prefix. -/
-theorem execute_last (n : C → ℕ) (W : WIdx S n → ℝ) (k : ℕ) :
-    execute S n W (k + 1) (Fin.last k) = next S n W (execute S n W k) :=
-  Fin.snoc_last _ _
-
-#print axioms commensurate_index
-#print axioms execute_last
-
 end TensorEngine.VardimReal
-

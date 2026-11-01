@@ -1,0 +1,389 @@
+import TensorEngine.Proofs.VardimReal.Coupling
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
+import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Tactic.FinCases
+
+noncomputable section
+
+namespace TensorEngine.VardimReal
+
+variable {C : Type} [DecidableEq C] (S : Spec C) {n N : C → ℕ}
+
+private def classError (n N : C → ℕ) (x y : ℕ → ℝ) (c : C) : ℝ :=
+  ‖pad (WithLp.toLp 2 fun i : Fin (n c) => x i) -
+    (WithLp.toLp 2 fun i : Fin (N c) => y i)‖ / Real.sqrt (N c)
+
+/-- Euclidean error divided by the square root of the large dimension. -/
+def error (n N : C → ℕ) {k : ℕ} (G H : Fin k → ℕ → ℝ) (j : Fin k) : ℝ :=
+  classError n N (G j) (H j) (S.outputClass j)
+
+/-- The large execution's discarded mass, in its own normalized norm. -/
+def discarded {a A : ℕ} (h : a ≤ A) (x : Vec A) : ℝ :=
+  ‖x - project h x‖ / Real.sqrt A
+
+private theorem norm_mono {d : ℕ} (f g : Vec d) (h : ∀ i, |f i| ≤ |g i|) : ‖f‖ ≤ ‖g‖ := by
+  apply (sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)).1
+  simp only [EuclideanSpace.real_norm_sq_eq]
+  exact Finset.sum_le_sum fun i _ => (sq_le_sq).2 (h i)
+
+private theorem norm_le_sum {d k : ℕ} (f : Vec d) (g : Fin k → Vec d) {L : ℝ} (hL : 0 ≤ L)
+    (hf : ∀ i, |f i| ≤ L * ∑ j, |g j i|) : ‖f‖ ≤ L * ∑ j, ‖g j‖ := by
+  let a : Fin k → Vec d := fun j => WithLp.toLp 2 fun i => |g j i|
+  have ha : ∀ j, ‖a j‖ = ‖g j‖ := by
+    intro j
+    apply (sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _)).1
+    simp [EuclideanSpace.real_norm_sq_eq, a, sq_abs]
+  calc
+    ‖f‖ ≤ ‖L • ∑ j, a j‖ := norm_mono f _ (by
+      intro i
+      simpa [a, WithLp.ofLp_sum, abs_mul, abs_of_nonneg hL,
+        abs_of_nonneg (Finset.sum_nonneg (fun j _ => abs_nonneg (g j i)))] using hf i)
+    _ = L * ‖∑ j, a j‖ := by rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg hL]
+    _ ≤ L * ∑ j, ‖g j‖ := mul_le_mul_of_nonneg_left
+      (by simpa only [ha] using norm_sum_le Finset.univ a) hL
+
+/-- Moment-free Lipschitz inputs propagate retained history errors and the large input's tail. -/
+theorem input_error_bound (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
+    {k : ℕ} (G H : Fin k → ℕ → ℝ) {L : ℝ} (hL : 0 ≤ L)
+    (hMF : ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hLip : ∀ u v, |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|) :
+    ‖pad (inputE S n G) - inputE S N H‖ ≤
+      L * Real.sqrt (N (S.inputClass k)) * ∑ j, error S n N G H j +
+      ‖inputE S N H - project (h (S.inputClass k)) (inputE S N H)‖ := by
+  let c := S.inputClass k
+  let e := pad (inputE S n G) - inputE S N H
+  let g : Fin k → Vec (N c) := fun j => WithLp.toLp 2 fun i =>
+    if S.outputClass j = c then
+      (if hi : i.val < n c then G j i else 0) - H j i else 0
+  have hg : ∀ j, ‖g j‖ ≤ Real.sqrt (N c) * error S n N G H j := by
+    intro j
+    by_cases hc : S.outputClass j = c
+    · have he : g j = pad (WithLp.toLp 2 fun i : Fin (n c) => G j i) -
+          (WithLp.toLp 2 fun i : Fin (N c) => H j i) := by
+        ext i
+        simp [g, hc, pad]
+      rw [he, error, hc]
+      unfold classError
+      have hsqrt : Real.sqrt (N c) ≠ 0 := (Real.sqrt_pos.2 (by exact_mod_cast hN c)).ne'
+      exact (mul_div_cancel₀ _ hsqrt).symm.le
+    · have he : g j = 0 := by
+        ext i
+        simp [g, hc]
+      rw [he, norm_zero]
+      exact mul_nonneg (Real.sqrt_nonneg _) (show 0 ≤ error S n N G H j from div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
+  have hp : ‖project (h c) e‖ ≤ L * ∑ j, ‖g j‖ := by
+    apply norm_le_sum _ g hL
+    intro i
+    by_cases hi : i.val < n c
+    · have he : project (h c) e i = input S n G i - input S N H i := by
+        have hi' : i.val < n (S.inputClass k) := hi
+        simp [project, restrict, pad, e, inputE, hi, hi']
+      rw [he]
+      unfold input
+      have hzero : ∀ μ u, S.φ k μ u = S.φ k 0 u := fun μ u => hMF μ 0 u
+      simp only [hzero]
+      convert hLip (history S c G i) (history S c H i) using 1
+      congr 1
+      apply Finset.sum_congr rfl
+      intro j _
+      simp [history, g, hi, c]
+      split_ifs <;> simp_all
+    · have he : project (h c) e i = 0 := by simp [project, restrict, pad, hi]
+      rw [he, abs_zero]
+      exact mul_nonneg hL (Finset.sum_nonneg fun j _ => abs_nonneg _)
+  have he : e = project (h c) e -
+      (inputE S N H - project (h c) (inputE S N H)) := by
+    ext i
+    simp [e, project, restrict, pad]
+    split_ifs <;> simp_all
+  calc
+    ‖e‖ ≤ ‖project (h c) e‖ + ‖inputE S N H - project (h c) (inputE S N H)‖ := by
+      conv_lhs => rw [he]
+      exact norm_sub_le _ _
+    _ ≤ L * ∑ j, ‖g j‖ + ‖inputE S N H - project (h c) (inputE S N H)‖ := by linarith
+    _ ≤ L * Real.sqrt (N c) * ∑ j, error S n N G H j +
+        ‖inputE S N H - project (h c) (inputE S N H)‖ := by
+      have hh : ∑ j, ‖g j‖ ≤ Real.sqrt (N c) * ∑ j, error S n N G H j := by
+        simpa only [Finset.mul_sum] using Finset.sum_le_sum (fun j _ => hg j)
+      have hh' := mul_le_mul_of_nonneg_left hh hL
+      simpa only [mul_assoc] using add_le_add hh' (le_refl ‖inputE S N H - project (h c) (inputE S N H)‖)
+
+/-- The forcing term uses only a large instruction, its input, and their discarded masses. -/
+def localForcing (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ) {k : ℕ}
+    (H : Fin k → ℕ → ℝ) (K R δ : ℝ) : ℝ :=
+  δ * (‖nextE S N W H‖ / Real.sqrt (N (S.outputClass k))) +
+    discarded (h (S.outputClass k)) (nextE S N W H) +
+    Real.sqrt 2 * K * R * discarded (h (S.inputClass k)) (inputE S N H)
+
+/-- The normalized deterministic instruction recursion, valid for adaptive matrix reuse. -/
+theorem step_error_bound (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀ c, 0 < N c)
+    (W : WIdx S N → ℝ) {k : ℕ} (G H : Fin k → ℕ → ℝ)
+    {K L R δ : ℝ} (hK0 : 0 ≤ K) (hL : 0 ≤ L)
+    (hδ : ∀ c, 1 - (n c : ℝ) / N c ≤ δ) (hhalf : δ ≤ 1 / 2)
+    (hR : Real.sqrt (N (S.inputClass k)) ≤ R * Real.sqrt (N (S.outputClass k)))
+    (hMF : ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hLip : ∀ u v, |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|)
+    (hK : ∀ v, ‖linearE (factor S N (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖) :
+    ‖pad (nextE S n (crop S h W) G) - nextE S N W H‖ /
+        Real.sqrt (N (S.outputClass k)) ≤
+      (Real.sqrt 2 * K * R * L) * ∑ j, error S n N G H j + localForcing S h W H K R δ := by
+  let d := Real.sqrt (N (S.outputClass k))
+  let b := Real.sqrt (N (S.inputClass k))
+  let X := ‖pad (inputE S n G) - inputE S N H‖
+  let Y := ‖nextE S N W H‖
+  let tx := ‖inputE S N H - project (h (S.inputClass k)) (inputE S N H)‖
+  let ty := ‖nextE S N W H - project (h (S.outputClass k)) (nextE S N W H)‖
+  let u := ∑ j, error S n N G H j
+  have hd : 0 < d := Real.sqrt_pos.2 (by exact_mod_cast hN (S.outputClass k))
+  have hb : 0 < b := Real.sqrt_pos.2 (by exact_mod_cast hN (S.inputClass k))
+  have hu : 0 ≤ u := Finset.sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+  have htx : 0 ≤ tx := norm_nonneg _
+  have ht : tx = b * (tx / b) := (mul_div_cancel₀ _ hb.ne').symm
+  have hI : X ≤ L * b * u + tx := input_error_bound S h hN G H hL hMF hLip
+  have hs := scale_bounds (hn (S.source (S.mat k))) (h (S.source (S.mat k)))
+    (hδ (S.source (S.mat k))) hhalf
+  have hM := next_norm_bound S h hn hN W G H K hK0 hK
+  have hfirst : scale (n (S.source (S.mat k))) (N (S.source (S.mat k))) * K * X ≤
+      Real.sqrt 2 * K * (R * d) * (L * u + tx / b) := by
+    calc
+      _ ≤ Real.sqrt 2 * K * X := mul_le_mul_of_nonneg_right
+        (mul_le_mul_of_nonneg_right hs.1 hK0) (norm_nonneg _)
+      _ ≤ Real.sqrt 2 * K * (L * b * u + tx) :=
+        mul_le_mul_of_nonneg_left hI (mul_nonneg (Real.sqrt_nonneg _) hK0)
+      _ = Real.sqrt 2 * K * b * (L * u + tx / b) := by
+        conv_lhs => rw [ht]
+        ring
+      _ ≤ Real.sqrt 2 * K * (R * d) * (L * u + tx / b) :=
+        mul_le_mul_of_nonneg_right
+          (mul_le_mul_of_nonneg_left hR (mul_nonneg (Real.sqrt_nonneg _) hK0))
+          (add_nonneg (mul_nonneg hL hu) (div_nonneg htx hb.le))
+  have hsecond : |scale (n (S.source (S.mat k))) (N (S.source (S.mat k))) - 1| * Y ≤ δ * Y :=
+    mul_le_mul_of_nonneg_right hs.2 (norm_nonneg _)
+  apply (div_le_iff₀ hd).2
+  have hraw := hM.trans (add_le_add (add_le_add hfirst hsecond) (le_refl ty))
+  convert hraw using 1
+  change ((Real.sqrt 2 * K * R * L) * u +
+    (δ * (Y / d) + ty / d + Real.sqrt 2 * K * R * (tx / b))) * d =
+    Real.sqrt 2 * K * (R * d) * (L * u + tx / b) + δ * Y + ty
+  field_simp [hd.ne', hb.ne']
+  ring
+
+/-- The finite-horizon assumptions use one operator bound for each original matrix. -/
+structure PropagationAssumptions (n N : C → ℕ) (W : WIdx S N → ℝ) (T : ℕ) (K L R δ : ℝ) : Prop where
+  le : ∀ c, n c ≤ N c
+  small_pos : ∀ c, 0 < n c
+  large_pos : ∀ c, 0 < N c
+  K_nonneg : 0 ≤ K
+  L_nonneg : 0 ≤ L
+  R_nonneg : 0 ≤ R
+  loss : ∀ c, 1 - (n c : ℝ) / N c ≤ δ
+  half : δ ≤ 1 / 2
+  momentFree : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u
+  lipschitz : ∀ k < T, ∀ u v,
+    |S.φ k 0 u - S.φ k 0 v| ≤ L * ∑ j, |u j - v j|
+  /-- R converts normalized input errors to normalized output errors. -/
+  aspect : ∀ k < T,
+    Real.sqrt (N (S.inputClass k)) ≤ R * Real.sqrt (N (S.outputClass k))
+  operator : ∀ w v, ‖linearE (factor S N w) (matrix S W w) v‖ ≤ K * ‖v‖
+
+/-- A finite, explicit upper bound for every executed instruction amplitude. -/
+def amplitude (T : ℕ) : ℝ := ∑ k : Fin T, |S.σ k|
+
+omit [DecidableEq C] in
+private theorem amplitude_nonneg (T : ℕ) : 0 ≤ amplitude S T :=
+  Finset.sum_nonneg fun k _ => abs_nonneg (S.σ k)
+
+omit [DecidableEq C] in
+private theorem amplitude_bound {T k : ℕ} (hk : k < T) : |S.σ k| ≤ amplitude S T := by
+  exact Finset.single_le_sum (f := fun j : Fin T => |S.σ j|)
+    (fun j _ => abs_nonneg (S.σ j)) (Finset.mem_univ (⟨k, hk⟩ : Fin T))
+
+/-- Error of the actual coupled executions at an instruction. -/
+def pathError (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ) (k : ℕ) : ℝ :=
+  ‖pad (nextE S n (crop S h W) (execute S n (crop S h W) k)) -
+    nextE S N W (execute S N W k)‖ / Real.sqrt (N (S.outputClass k))
+
+/-- The forcing sequence is computed entirely from the large execution. -/
+def forcing (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ) (K R δ : ℝ) (k : ℕ) : ℝ :=
+  localForcing S h W (execute S N W k) K R δ
+
+private theorem execute_cast (n : C → ℕ) (W : WIdx S n → ℝ) {k t : ℕ} (ht : k ≤ t) (j : Fin k) :
+    execute S n W t (Fin.castLE ht j) = execute S n W k j := by
+  induction t, ht using Nat.le_induction with
+  | base => rfl
+  | succ t ht ih =>
+    have he : Fin.castLE (ht.trans (Nat.le_succ t)) j = (Fin.castLE ht j).castSucc := Fin.ext rfl
+    rw [he, execute, Fin.snoc_castSucc]
+    exact ih
+
+private theorem execute_at (n : C → ℕ) (W : WIdx S n → ℝ) {k : ℕ} (j : Fin k) :
+    execute S n W k j = next S n W (execute S n W j.val) := by
+  have ht : j.val + 1 ≤ k := j.isLt
+  have he := execute_cast S n W ht (Fin.last j.val)
+  have hj : Fin.castLE ht (Fin.last j.val) = j := Fin.ext rfl
+  simpa only [hj, execute, Fin.snoc_last] using he
+
+private theorem execution_error_eq (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ)
+    {t : ℕ} (j : Fin t) :
+    error S n N (execute S n (crop S h W) t) (execute S N W t) j = pathError S h W j := by
+  unfold error classError pathError nextE
+  rw [execute_at, execute_at]
+
+/-- The pathwise recursion for every instruction of the actual evaluator. -/
+theorem execution_recursion {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
+    (P : PropagationAssumptions S n N W T K L R δ) {k : ℕ} (hk : k < T) :
+    pathError S P.le W k ≤ (Real.sqrt 2 * K * R * (amplitude S T * L)) *
+      ∑ j : Fin k, pathError S P.le W j + forcing S P.le W K R δ k := by
+  have hLip : ∀ u v,
+      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤
+        (amplitude S T * L) * ∑ j, |u j - v j| := by
+    intro u v
+    calc
+      _ = |S.σ k| * |S.φ k 0 u - S.φ k 0 v| := by rw [← mul_sub, abs_mul]
+      _ ≤ amplitude S T * (L * ∑ j, |u j - v j|) :=
+        mul_le_mul (amplitude_bound S hk) (P.lipschitz k hk u v)
+          (abs_nonneg _) (amplitude_nonneg S T)
+      _ = _ := by ring
+  have he := step_error_bound S P.le P.small_pos P.large_pos W
+    (execute S n (crop S P.le W) k) (execute S N W k)
+    P.K_nonneg (mul_nonneg (amplitude_nonneg S T) P.L_nonneg) P.loss P.half
+    (P.aspect k hk) (P.momentFree k hk)
+    hLip (P.operator (S.mat k))
+  simpa only [execution_error_eq, pathError, forcing] using he
+
+private theorem sum_recursion_bound {e f : ℕ → ℝ} {A : ℝ} (hA : 0 ≤ A) {T : ℕ}
+    (hf : ∀ k < T, 0 ≤ f k)
+    (hr : ∀ k < T, e k ≤ A * ∑ j ∈ Finset.range k, e j + f k) :
+    ∀ k ≤ T, ∑ j ∈ Finset.range k, e j ≤ (1 + A) ^ k * ∑ j ∈ Finset.range k, f j := by
+  intro k
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    intro hk
+    have hkT : k < T := Nat.lt_of_succ_le hk
+    have hi := ih (Nat.le_of_lt hkT)
+    have hp : 1 ≤ (1 + A) ^ (k + 1) := one_le_pow₀ (by linarith)
+    have hm := mul_le_mul_of_nonneg_left hi (show 0 ≤ 1 + A by linarith)
+    rw [Finset.sum_range_succ, Finset.sum_range_succ, pow_succ] at *
+    have hh := mul_nonneg (sub_nonneg.2 hp) (hf k hkT)
+    nlinarith [hr k hkT]
+
+/-- A closed finite-horizon bound involving only large-execution norms and discarded mass. -/
+theorem execution_error_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
+    (P : PropagationAssumptions S n N W T K L R δ) {k : ℕ} (hk : k < T) :
+    error S n N (execute S n (crop S P.le W) T) (execute S N W T) ⟨k, hk⟩ ≤
+      (1 + Real.sqrt 2 * K * R * (amplitude S T * L)) ^ (k + 1) *
+      ∑ j ∈ Finset.range (k + 1), forcing S P.le W K R δ j := by
+  rw [execution_error_eq]
+  have hδ0 : 0 ≤ δ := by
+    let c := S.source (S.mat 0)
+    have hNc : (0 : ℝ) < N c := by exact_mod_cast P.large_pos c
+    have hnc : (n c : ℝ) ≤ N c := by exact_mod_cast P.le c
+    exact (sub_nonneg.2 ((div_le_one hNc).2 hnc)).trans (P.loss c)
+  have hf : ∀ j < T, 0 ≤ forcing S P.le W K R δ j := by
+    intro j _
+    have hK0 := P.K_nonneg
+    have hR0 := P.R_nonneg
+    dsimp [forcing, localForcing, discarded]
+    positivity
+  have hA : 0 ≤ Real.sqrt 2 * K * R * (amplitude S T * L) := by
+    exact mul_nonneg (mul_nonneg (mul_nonneg (Real.sqrt_nonneg _) P.K_nonneg) P.R_nonneg)
+      (mul_nonneg (amplitude_nonneg S T) P.L_nonneg)
+  have hb := sum_recursion_bound hA hf (fun j hj => by
+    simpa only [← Fin.sum_univ_eq_sum_range] using execution_recursion S P hj)
+    (k + 1) (Nat.succ_le_iff.2 hk)
+  have he : pathError S P.le W k ≤ ∑ j ∈ Finset.range (k + 1), pathError S P.le W j := by
+    apply Finset.single_le_sum (f := pathError S P.le W)
+    · intro j _
+      unfold pathError
+      exact div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+    · exact Finset.mem_range.2 (Nat.lt_succ_self k)
+  exact he.trans hb
+
+private theorem tanh_lipschitz (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
+  have hd : ∀ t : ℝ, HasDerivAt Real.tanh (1 / Real.cosh t ^ 2) t := by
+    intro t
+    convert (Real.hasDerivAt_sinh t).div (Real.hasDerivAt_cosh t) (Real.cosh_pos t).ne' using 1
+    · funext t
+      exact Real.tanh_eq_sinh_div_cosh t
+    · congr 1
+      nlinarith [Real.cosh_sq_sub_sinh_sq t]
+  have hb : ∀ t : ℝ, ‖1 / Real.cosh t ^ 2‖ ≤ 1 := by
+    intro t
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+    apply (div_le_one (by positivity)).2
+    nlinarith [Real.one_le_cosh t]
+  simpa only [Real.norm_eq_abs, one_mul] using
+    Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
+      (fun t (_ : t ∈ Set.univ) => (hd t).hasDerivWithinAt)
+      (fun t (_ : t ∈ Set.univ) => hb t) (convex_univ : Convex ℝ (Set.univ : Set ℝ))
+      (Set.mem_univ y) (Set.mem_univ x)
+
+/-- A forward instruction followed by transposed reuse, with tanh of the history sum. -/
+def tanhSpec : Spec Unit where
+  M := 1
+  source := fun _ => ()
+  target := fun _ => ()
+  mat := fun _ => 0
+  tr := fun k => decide (k ≠ 0)
+  σ := fun _ => 1
+  φ := fun _ _ u => Real.tanh (1 + ∑ j, u j)
+  ψ := fun _ _ _ => 0
+  momentClass := fun _ => ()
+
+/-- The fused large matrix is the identity and has operator norm one. -/
+def tanhWeights : WIdx tanhSpec (fun _ => 2) → ℝ := fun x =>
+  if x.2.1 = x.2.2 then Real.sqrt 2 else 0
+
+private theorem tanh_assumptions :
+    PropagationAssumptions tanhSpec (fun _ => 1) (fun _ => 2) tanhWeights 2 1 1 1 (1 / 2) := by
+  refine ⟨(fun _ => by norm_num), (fun _ => by norm_num), (fun _ => by norm_num),
+    (by norm_num), (by norm_num), (by norm_num), (fun _ => by norm_num), (by norm_num),
+    ?_, ?_, ?_, ?_⟩
+  · intro k hk μ μ' u
+    rfl
+  · intro k hk u v
+    simp only [tanhSpec, one_mul]
+    calc
+      |Real.tanh (1 + ∑ j, u j) - Real.tanh (1 + ∑ j, v j)| ≤
+          |(1 + ∑ j, u j) - (1 + ∑ j, v j)| := tanh_lipschitz _ _
+      _ = |∑ j, (u j - v j)| := by
+        rw [Finset.sum_sub_distrib]
+        congr 1
+        ring
+      _ ≤ ∑ j, |u j - v j| := Finset.abs_sum_le_sum_abs _ _
+  · intro k hk
+    simp only [one_mul, le_refl]
+  · intro w v
+    have he : linearE (factor tanhSpec (fun _ => 2) w) (matrix tanhSpec tanhWeights w) v = v := by
+      ext i
+      fin_cases i
+      all_goals simp [linearE_apply, factor, matrix, tanhWeights, tanhSpec,
+        mul_comm, Real.sqrt_ne_zero'.2 (by norm_num : (0 : ℝ) < 2)]
+    rw [he, one_mul]
+
+/-- Every hypothesis and the closed bound hold for two nonzero, strictly cropped tanh instructions. -/
+theorem tanh_propagation_witness :
+    tanhSpec.tr 0 = false ∧ tanhSpec.tr 1 = true ∧ tanhSpec.mat 0 = tanhSpec.mat 1 ∧
+    (∀ _c : Unit, (0 : ℕ) < 1 ∧ (1 : ℕ) < 2) ∧
+    tanhSpec.φ 0 0 0 ≠ 0 ∧ tanhWeights ⟨tanhSpec.mat 0, 0, 0⟩ ≠ 0 ∧
+    ∃ P : PropagationAssumptions tanhSpec (fun _ => 1) (fun _ => 2) tanhWeights 2 1 1 1 (1 / 2),
+      ∀ k (hk : k < 2),
+        error tanhSpec (fun _ => 1) (fun _ => 2) (execute tanhSpec (fun _ => 1) (crop tanhSpec P.le tanhWeights) 2)
+          (execute tanhSpec (fun _ => 2) tanhWeights 2) ⟨k, hk⟩ ≤
+        (1 + Real.sqrt 2 * 1 * 1 * (amplitude tanhSpec 2 * 1)) ^ (k + 1) *
+          ∑ j ∈ Finset.range (k + 1), forcing tanhSpec P.le tanhWeights 1 1 (1 / 2) j := by
+  refine ⟨rfl, rfl, rfl, (fun _ => by norm_num), ?_, ?_, tanh_assumptions, ?_⟩
+  · simp [tanhSpec, Real.tanh_eq_sinh_div_cosh,
+      (Real.cosh_pos (1 : ℝ)).ne']
+  · simp [tanhWeights]
+  · intro k hk
+    exact execution_error_bound tanhSpec tanh_assumptions hk
+
+#print axioms input_error_bound
+#print axioms step_error_bound
+#print axioms execution_recursion
+#print axioms execution_error_bound
+#print axioms tanh_propagation_witness
+
+end TensorEngine.VardimReal

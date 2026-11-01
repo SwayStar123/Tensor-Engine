@@ -1,3 +1,9 @@
+import Mathlib.Analysis.InnerProductSpace.Adjoint
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
 import TensorEngine.Proofs.VardimReal.Profile
 
 open MeasureTheory ProbabilityTheory
@@ -51,7 +57,8 @@ theorem crop_measurePreserving (h : ∀ c, n c ≤ N c) :
       · obtain ⟨i, rfl⟩ := he
         rw [hret]
         exact hW i
-      · simp only [s', dite_eq_right he]; simp
+      · simp only [s', dite_eq_right he]
+        simp
     · intro hW i
       have := hW (κ i)
       rwa [hret] at this
@@ -62,34 +69,22 @@ theorem crop_measurePreserving (h : ∀ c, n c ≤ N c) :
   · intro j _ hj
     have he : ¬ ∃ i, κ i = j := fun ⟨i, hi⟩ =>
       hj (Finset.mem_image.2 ⟨i, Finset.mem_univ _, hi⟩)
-    simp only [s', dite_eq_right he]; simp
-
-variable [DecidableEq C]
-
-/-- The coupled small path is the actual small evaluator on the cropped seeds. -/
-def croppedExecution (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ) (k : ℕ) :=
-  execute S n (crop S h W) k
-
-theorem croppedExecution_eq (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ) (k : ℕ) :
-    croppedExecution S h W k = execute S n (crop S h W) k := rfl
-
-end TensorEngine.VardimReal
-
-namespace TensorEngine.VardimReal
+    simp only [s', dite_eq_right he]
+    simp
 
 /-- The ratio of fused factors depends on the original matrix's source class. -/
 def scale (small large : ℕ) : ℝ := Real.sqrt ((large : ℝ) / small)
 
-theorem factor_ratio {small large : ℕ} (hs : 0 < small) (hl : 0 < large) :
+theorem factor_ratio {small large : ℕ} (hl : 0 < large) :
     1 / Real.sqrt (small : ℝ) = scale small large * (1 / Real.sqrt (large : ℝ)) := by
   rw [scale, Real.sqrt_div (Nat.cast_nonneg _)]
   have hL : Real.sqrt (large : ℝ) ≠ 0 := (Real.sqrt_pos.2 (by exact_mod_cast hl)).ne'
   field_simp
 
-/-- The normalization changes by at most twice the relative dimension loss. -/
+/-- The normalization changes by at most the relative dimension loss. -/
 theorem scale_bounds {small large : ℕ} (hs : 0 < small) (h : small ≤ large)
     {δ : ℝ} (hδ : 1 - (small : ℝ) / large ≤ δ) (hhalf : δ ≤ 1 / 2) :
-    scale small large ≤ Real.sqrt 2 ∧ |scale small large - 1| ≤ 2 * δ := by
+    scale small large ≤ Real.sqrt 2 ∧ |scale small large - 1| ≤ δ := by
   have hs' : (0 : ℝ) < small := by exact_mod_cast hs
   have hl' : (0 : ℝ) < large := lt_of_lt_of_le hs' (by exact_mod_cast h)
   have hn : (small : ℝ) ≤ large := by exact_mod_cast h
@@ -106,21 +101,27 @@ theorem scale_bounds {small large : ℕ} (hs : 0 < small) (h : small ≤ large)
   constructor
   · exact Real.sqrt_le_sqrt hratio
   · rw [abs_of_nonneg (by linarith)]
-    have hfrac : (large : ℝ) / small - 1 ≤ 2 * δ := by
-      have h1 := (le_div_iff₀ hl').1 (by linarith : 1 - δ ≤ (small : ℝ) / large)
-      have h2 := (div_le_iff₀ hs').2 (by nlinarith [mul_nonneg hd0 (show 0 ≤ 2 * (small : ℝ) - large by nlinarith [(div_le_iff₀ hs').1 hratio])] : (large : ℝ) ≤ (1 + 2 * δ) * small)
-      linarith
-    nlinarith
+    have h1 := (le_div_iff₀ hl').1 (by linarith : 1 - δ ≤ (small : ℝ) / large)
+    have he : scale small large ^ 2 * small = (large : ℝ) := by
+      rw [hsq, div_mul_cancel₀ _ hs'.ne']
+    have hd : 0 ≤ δ * (1 - δ - δ ^ 2) := mul_nonneg hd0 (by nlinarith)
+    have hh : (large : ℝ) ≤ (1 + δ) ^ 2 * small := by
+      have hm := mul_le_mul_of_nonneg_left h1 (sq_nonneg (1 + δ))
+      have ht := mul_nonneg hl'.le hd
+      nlinarith
+    have hu : scale small large ≤ 1 + δ :=
+      (sq_le_sq₀ (show 0 ≤ scale small large from Real.sqrt_nonneg _) (by linarith)).1 (by nlinarith)
+    linarith
 
 abbrev Vec (d : ℕ) := EuclideanSpace ℝ (Fin d)
 
-def pad {a A : ℕ} (_h : a ≤ A) (x : Vec a) : Vec A :=
+def pad {a A : ℕ} (x : Vec a) : Vec A :=
   WithLp.toLp 2 fun i => if hi : i.val < a then x ⟨i, hi⟩ else 0
 
 def restrict {a A : ℕ} (h : a ≤ A) (x : Vec A) : Vec a :=
   WithLp.toLp 2 fun i => x (Fin.castLE h i)
 
-def project {a A : ℕ} (h : a ≤ A) (x : Vec A) : Vec A := pad h (restrict h x)
+def project {a A : ℕ} (h : a ≤ A) (x : Vec A) : Vec A := pad (restrict h x)
 
 private theorem project_apply {a A : ℕ} (h : a ≤ A) (x : Vec A) (i : Fin A) :
     project h x i = if i.val < a then x i else 0 := by
@@ -160,32 +161,34 @@ private theorem fold_sum (d : ℕ) (f : Fin d → ℝ) : Ops.sumFin d f = ∑ i,
     intro l
     induction l with
     | nil => simp
-    | cons i l ih => intro z; simp [ih, add_assoc]
+    | cons i l ih =>
+      intro z
+      simp [ih, add_assoc]
   rw [Ops.sumFin, hf, Fin.sum_univ_def, zero_add]
 
 /-- The executed forward primitive, viewed in Euclidean norm. -/
-def mul {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) : Vec a :=
+def linearE {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) : Vec a :=
   WithLp.toLp 2 (Ops.linear α W x)
 
-private theorem mul_apply {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) (i : Fin a) :
-    mul α W x i = (∑ j, W i j * x j) * α := by
-  simp [mul, Ops.linear, Ops.dot, fold_sum]
+theorem linearE_apply {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) (i : Fin a) :
+    linearE α W x i = (∑ j, W i j * x j) * α := by
+  simp [linearE, Ops.linear, Ops.dot, fold_sum]
 
-private theorem mul_subtract {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x z : Vec b) :
-    mul α W (x - z) = mul α W x - mul α W z := by
+private theorem linearE_subtract {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x z : Vec b) :
+    linearE α W (x - z) = linearE α W x - linearE α W z := by
   ext i
-  simp [mul_apply, mul_sub, Finset.sum_sub_distrib, sub_mul]
+  simp [linearE_apply, mul_sub, Finset.sum_sub_distrib, sub_mul]
 
-private theorem pad_mul {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+private theorem pad_linearE {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
     (α lam : ℝ) (W : Fin A → Fin B → ℝ) (x : Vec b) :
-    pad ha (mul (lam * α) (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) =
-      lam • project ha (mul α W (pad hb x)) := by
+    pad (linearE (lam * α) (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) =
+      lam • project ha (linearE α W (pad x)) := by
   ext i
   simp only [PiLp.smul_apply, smul_eq_mul]
   rw [project_apply]
   simp only [pad, PiLp.toLp_apply]
   split_ifs with hi
-  · simp only [mul_apply]
+  · simp only [linearE_apply]
     have he : (∑ j : Fin B, W i j * (if hj : j.val < b then x ⟨j, hj⟩ else 0)) =
         ∑ j : Fin b, W i (Fin.castLE hb j) * x j := by
       simp_rw [mul_dite, mul_zero]
@@ -203,73 +206,206 @@ private theorem pad_mul {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
   · simp
 
 /-- Equation (3.8) for a forward dense primitive, with arbitrary dependent inputs. -/
-theorem forward_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
-    {s L : ℕ} (hs : 0 < s) (hL : 0 < L)
+private theorem primitive_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+    {s L : ℕ} (_ : 0 < s) (hL : 0 < L)
     (W : Fin A → Fin B → ℝ) (x : Vec b) (z : Vec B) :
-    pad ha (mul (1 / Real.sqrt (s : ℝ))
-      (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - mul (1 / Real.sqrt (L : ℝ)) W z =
-      scale s L • project ha (mul (1 / Real.sqrt (L : ℝ)) W (pad hb x - z)) +
-      (scale s L - 1) • project ha (mul (1 / Real.sqrt (L : ℝ)) W z) -
-      (mul (1 / Real.sqrt (L : ℝ)) W z - project ha (mul (1 / Real.sqrt (L : ℝ)) W z)) := by
-  rw [factor_ratio hs hL, pad_mul, mul_subtract]
+    pad (linearE (1 / Real.sqrt (s : ℝ))
+      (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (L : ℝ)) W z =
+      scale s L • project ha (linearE (1 / Real.sqrt (L : ℝ)) W (pad x - z)) +
+      (scale s L - 1) • project ha (linearE (1 / Real.sqrt (L : ℝ)) W z) -
+      (linearE (1 / Real.sqrt (L : ℝ)) W z - project ha (linearE (1 / Real.sqrt (L : ℝ)) W z)) := by
+  rw [factor_ratio hL, pad_linearE, linearE_subtract]
   ext i
   simp only [PiLp.sub_apply, PiLp.add_apply, PiLp.smul_apply, smul_eq_mul, project_apply]
   split_ifs <;> ring
 
-private theorem transpose_mul {u v : ℕ} (α : ℝ) (V : Fin u → Fin v → ℝ) (q : Fin u → ℝ) :
-    WithLp.toLp 2 (Ops.linearT α V q) = mul α (fun j i => V i j) (WithLp.toLp 2 q) := by
+/-- Equation (3.8), normalized by the actual source dimensions. -/
+theorem forward_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+    (hb0 : 0 < b) (hB0 : 0 < B)
+    (W : Fin A → Fin B → ℝ) (x : Vec b) (z : Vec B) :
+    pad (linearE (1 / Real.sqrt (b : ℝ))
+      (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (B : ℝ)) W z =
+      scale b B • project ha (linearE (1 / Real.sqrt (B : ℝ)) W (pad x - z)) +
+      (scale b B - 1) • project ha (linearE (1 / Real.sqrt (B : ℝ)) W z) -
+      (linearE (1 / Real.sqrt (B : ℝ)) W z - project ha (linearE (1 / Real.sqrt (B : ℝ)) W z)) :=
+  primitive_identity ha hb hb0 hB0 W x z
+
+private theorem transpose_linearE {u v : ℕ} (α : ℝ) (V : Fin u → Fin v → ℝ) (q : Fin u → ℝ) :
+    WithLp.toLp 2 (Ops.linearT α V q) = linearE α (fun j i => V i j) (WithLp.toLp 2 q) := by
   ext i
-  simp [Ops.linearT, Ops.dot, fold_sum, mul_apply, mul_comm]
+  simp [Ops.linearT, Ops.dot, fold_sum, linearE_apply, mul_comm]
 
 /-- Equation (3.8) for the executed transpose, using the original source dimensions b and B. -/
 theorem transpose_identity {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
     (hb0 : 0 < b) (hB0 : 0 < B) (W : Fin A → Fin B → ℝ) (x : Vec a) (z : Vec A) :
-    pad hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (b : ℝ))
+    pad (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (b : ℝ))
       (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x)) -
       WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z) =
-    scale b B • project hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W (pad ha x - z))) +
+    scale b B • project hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W (pad (A := A) x - z))) +
     (scale b B - 1) • project hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z)) -
     (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z) -
       project hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z))) := by
-  simp_rw [transpose_mul, WithLp.toLp_sub, WithLp.toLp_ofLp]
-  exact forward_identity hb ha hb0 hB0 (fun j i => W i j) x z
+  simp_rw [transpose_linearE, WithLp.toLp_sub, WithLp.toLp_ofLp]
+  exact primitive_identity hb ha hb0 hB0 (fun j i => W i j) x z
 
 /-- The pathwise Euclidean perturbation bound under a large-matrix operator bound. -/
-theorem forward_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+private theorem primitive_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
     {s L : ℕ} (hs : 0 < s) (hL : 0 < L) (W : Fin A → Fin B → ℝ)
     (x : Vec b) (z : Vec B) (K : ℝ)
-    (hK : ∀ v : Vec B, ‖mul (1 / Real.sqrt (L : ℝ)) W v‖ ≤ K * ‖v‖) :
-    ‖pad ha (mul (1 / Real.sqrt (s : ℝ))
-      (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - mul (1 / Real.sqrt (L : ℝ)) W z‖ ≤
-    scale s L * K * ‖pad hb x - z‖ + |scale s L - 1| * ‖mul (1 / Real.sqrt (L : ℝ)) W z‖ +
-      ‖mul (1 / Real.sqrt (L : ℝ)) W z - project ha (mul (1 / Real.sqrt (L : ℝ)) W z)‖ := by
-  rw [forward_identity ha hb hs hL]
+    (hK : ∀ v : Vec B, ‖linearE (1 / Real.sqrt (L : ℝ)) W v‖ ≤ K * ‖v‖) :
+    ‖pad (linearE (1 / Real.sqrt (s : ℝ))
+      (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (L : ℝ)) W z‖ ≤
+    scale s L * K * ‖pad x - z‖ + |scale s L - 1| * ‖linearE (1 / Real.sqrt (L : ℝ)) W z‖ +
+      ‖linearE (1 / Real.sqrt (L : ℝ)) W z - project ha (linearE (1 / Real.sqrt (L : ℝ)) W z)‖ := by
+  rw [primitive_identity ha hb hs hL]
   have hp : 0 ≤ scale s L := Real.sqrt_nonneg _
-  have hfirst : ‖scale s L • project ha (mul (1 / Real.sqrt (L : ℝ)) W (pad hb x - z))‖ ≤
-      scale s L * K * ‖pad hb x - z‖ := by
+  have hfirst : ‖scale s L • project ha (linearE (1 / Real.sqrt (L : ℝ)) W (pad x - z))‖ ≤
+      scale s L * K * ‖pad x - z‖ := by
     rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg hp, mul_assoc]
     exact mul_le_mul_of_nonneg_left ((project_norm ha _).trans (hK _)) hp
-  have hsecond : ‖(scale s L - 1) • project ha (mul (1 / Real.sqrt (L : ℝ)) W z)‖ ≤
-      |scale s L - 1| * ‖mul (1 / Real.sqrt (L : ℝ)) W z‖ := by
+  have hsecond : ‖(scale s L - 1) • project ha (linearE (1 / Real.sqrt (L : ℝ)) W z)‖ ≤
+      |scale s L - 1| * ‖linearE (1 / Real.sqrt (L : ℝ)) W z‖ := by
     rw [norm_smul, Real.norm_eq_abs]
     exact mul_le_mul_of_nonneg_left (project_norm ha _) (abs_nonneg _)
   exact (norm_sub_le _ _).trans
     ((add_le_add (norm_add_le _ _) le_rfl).trans (add_le_add (add_le_add hfirst hsecond) le_rfl))
 
+/-- The forward error bound uses the actual source dimensions. -/
+theorem forward_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
+    (hb0 : 0 < b) (hB0 : 0 < B) (W : Fin A → Fin B → ℝ)
+    (x : Vec b) (z : Vec B) (K : ℝ)
+    (hK : ∀ v : Vec B, ‖linearE (1 / Real.sqrt (B : ℝ)) W v‖ ≤ K * ‖v‖) :
+    ‖pad (linearE (1 / Real.sqrt (b : ℝ))
+      (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x) - linearE (1 / Real.sqrt (B : ℝ)) W z‖ ≤
+    scale b B * K * ‖pad x - z‖ + |scale b B - 1| * ‖linearE (1 / Real.sqrt (B : ℝ)) W z‖ +
+      ‖linearE (1 / Real.sqrt (B : ℝ)) W z - project ha (linearE (1 / Real.sqrt (B : ℝ)) W z)‖ :=
+  primitive_norm_bound ha hb hb0 hB0 W x z K hK
+
+private theorem linearE_matrix {a b : ℕ} (α : ℝ) (W : Fin a → Fin b → ℝ) (x : Vec b) :
+    (Matrix.toEuclideanLin (Matrix.of (fun i j => W i j * α))) x = linearE α W x := by
+  ext i
+  simp only [Matrix.toEuclideanLin, Matrix.toLpLin_apply, PiLp.toLp_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, linearE_apply]
+  rw [Finset.sum_mul]
+  apply Finset.sum_congr rfl
+  intro j _
+  ring
+
+/-- A single forward operator bound controls the transpose through the isometric adjoint. -/
+theorem transpose_operator_bound {A B : ℕ} (α : ℝ) (W : Fin A → Fin B → ℝ)
+    {K : ℝ} (hK0 : 0 ≤ K)
+    (hK : ∀ v : Vec B, ‖linearE α W v‖ ≤ K * ‖v‖) (v : Vec A) :
+    ‖WithLp.toLp 2 (Ops.linearT α W v)‖ ≤ K * ‖v‖ := by
+  let T := (Matrix.toEuclideanLin (Matrix.of (fun i j => W i j * α))).toContinuousLinearMap
+  have hT : ‖T‖ ≤ K := T.opNorm_le_bound hK0 (by simpa [T, linearE_matrix] using hK)
+  have he : WithLp.toLp 2 (Ops.linearT α W v) = T.adjoint v := by
+    rw [transpose_linearE]
+    change _ = (Matrix.toEuclideanLin (Matrix.of (fun i j => W i j * α))).toContinuousLinearMap.adjoint v
+    rw [← LinearMap.adjoint_toContinuousLinearMap, ← Matrix.toEuclideanLin_conjTranspose_eq_adjoint]
+    have hm : (Matrix.of (fun i j => W i j * α)).conjTranspose =
+        Matrix.of (fun j i => W i j * α) := by
+      ext i j
+      simp
+    rw [hm]
+    exact (linearE_matrix α (fun j i => W i j) v).symm
+  rw [he]
+  exact (T.adjoint.le_opNorm v).trans
+    (mul_le_mul_of_nonneg_right ((ContinuousLinearMap.adjoint.norm_map T).le.trans hT) (norm_nonneg _))
+
 /-- The same pathwise bound for transpose uses, with their original source normalization. -/
 theorem transpose_norm_bound {a b A B : ℕ} (ha : a ≤ A) (hb : b ≤ B)
     (hb0 : 0 < b) (hB0 : 0 < B) (W : Fin A → Fin B → ℝ)
-    (x : Vec a) (z : Vec A) (K : ℝ)
-    (hK : ∀ v : Vec A, ‖WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W v)‖ ≤ K * ‖v‖) :
-    ‖pad hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (b : ℝ))
+    (x : Vec a) (z : Vec A) (K : ℝ) (hK0 : 0 ≤ K)
+    (hK : ∀ v : Vec B, ‖linearE (1 / Real.sqrt (B : ℝ)) W v‖ ≤ K * ‖v‖) :
+    ‖pad (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (b : ℝ))
       (fun i j => W (Fin.castLE ha i) (Fin.castLE hb j)) x)) -
       WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z)‖ ≤
-    scale b B * K * ‖pad ha x - z‖ +
+    scale b B * K * ‖pad x - z‖ +
       |scale b B - 1| * ‖WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z)‖ +
       ‖WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z) -
         project hb (WithLp.toLp 2 (Ops.linearT (1 / Real.sqrt (B : ℝ)) W z))‖ := by
-  simp_rw [transpose_mul, WithLp.toLp_ofLp] at hK ⊢
-  exact forward_norm_bound hb ha hb0 hB0 (fun j i => W i j) x z K hK
+  have hT := transpose_operator_bound (1 / Real.sqrt (B : ℝ)) W hK0 hK
+  simp_rw [transpose_linearE, WithLp.toLp_ofLp] at hT ⊢
+  exact primitive_norm_bound hb ha hb0 hB0 (fun j i => W i j) x z K hT
+
+section Instructions
+
+variable [DecidableEq C]
+
+/-- The actual scalar input in its Euclidean coordinate space. -/
+def inputE (n : C → ℕ) {k : ℕ} (G : Fin k → ℕ → ℝ) : Vec (n (S.inputClass k)) :=
+  WithLp.toLp 2 fun i => input S n G i
+
+/-- The actual executed instruction in its Euclidean coordinate space. -/
+def nextE (n : C → ℕ) (W : WIdx S n → ℝ) {k : ℕ} (G : Fin k → ℕ → ℝ) :
+    Vec (n (S.outputClass k)) := WithLp.toLp 2 fun i => next S n W G i
+
+private theorem extend_fin {d : ℕ} (x : Fin d → ℝ) (i : Fin d) : extend x i = x i :=
+  dite_eq_left i.isLt
+
+omit [DecidableEq C] in
+@[simp] theorem matrix_crop (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ) (w : Fin S.M) :
+    matrix S (crop S h W) w =
+      fun i j => matrix S W w (Fin.castLE (h _) i) (Fin.castLE (h _) j) := rfl
+
+/-- Equation (3.8) checked against the forward branch of the executed instruction. -/
+theorem next_forward_identity (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀ c, 0 < N c)
+    (W : WIdx S N → ℝ) {k : ℕ} (G H : Fin k → ℕ → ℝ) (htr : S.tr k = false) :
+    let w := S.mat k
+    let x : Vec (n (S.source w)) := WithLp.toLp 2 fun i => input S n G i
+    let z : Vec (N (S.source w)) := WithLp.toLp 2 fun i => input S N H i
+    let y : Vec (n (S.target w)) := WithLp.toLp 2 fun i => next S n (crop S h W) G i
+    let v : Vec (N (S.target w)) := WithLp.toLp 2 fun i => next S N W H i
+    let lam := scale (n (S.source w)) (N (S.source w))
+    pad y - v = lam • project (h (S.target w))
+      (linearE (factor S N w) (matrix S W w) (pad x - z)) +
+      (lam - 1) • project (h (S.target w)) v - (v - project (h (S.target w)) v) := by
+  have he := forward_identity (h (S.target (S.mat k))) (h (S.source (S.mat k)))
+    (hn _) (hN _) (matrix S W (S.mat k))
+    (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i)
+  simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
+    factor, matrix_crop, linearE] using he
+
+/-- Equation (3.8) checked against the transpose branch with the original fan-in. -/
+theorem next_transpose_identity (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀ c, 0 < N c)
+    (W : WIdx S N → ℝ) {k : ℕ} (G H : Fin k → ℕ → ℝ) (htr : S.tr k = true) :
+    let w := S.mat k
+    let x : Vec (n (S.target w)) := WithLp.toLp 2 fun i => input S n G i
+    let z : Vec (N (S.target w)) := WithLp.toLp 2 fun i => input S N H i
+    let y : Vec (n (S.source w)) := WithLp.toLp 2 fun i => next S n (crop S h W) G i
+    let v : Vec (N (S.source w)) := WithLp.toLp 2 fun i => next S N W H i
+    let lam := scale (n (S.source w)) (N (S.source w))
+    pad y - v = lam • project (h (S.source w))
+      (WithLp.toLp 2 (Ops.linearT (factor S N w) (matrix S W w) (pad (A := N (S.target w)) x - z))) +
+      (lam - 1) • project (h (S.source w)) v - (v - project (h (S.source w)) v) := by
+  have he := transpose_identity (h (S.target (S.mat k))) (h (S.source (S.mat k)))
+    (hn _) (hN _) (matrix S W (S.mat k))
+    (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i)
+  simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
+    factor, matrix_crop] using he
+
+/-- One operator event per original matrix controls either executed orientation. -/
+theorem next_norm_bound (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀ c, 0 < N c)
+    (W : WIdx S N → ℝ) {k : ℕ} (G H : Fin k → ℕ → ℝ) (K : ℝ) (hK0 : 0 ≤ K)
+    (hK : ∀ v, ‖linearE (factor S N (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖) :
+    ‖pad (nextE S n (crop S h W) G) - nextE S N W H‖ ≤
+      scale (n (S.source (S.mat k))) (N (S.source (S.mat k))) * K *
+        ‖pad (inputE S n G) - inputE S N H‖ +
+      |scale (n (S.source (S.mat k))) (N (S.source (S.mat k))) - 1| * ‖nextE S N W H‖ +
+      ‖nextE S N W H - project (h (S.outputClass k)) (nextE S N W H)‖ := by
+  unfold nextE inputE Spec.outputClass Spec.inputClass
+  cases htr : S.tr k
+  · have he := forward_norm_bound (h (S.target (S.mat k))) (h (S.source (S.mat k)))
+      (hn _) (hN _) (matrix S W (S.mat k))
+      (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i) K hK
+    simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
+      factor, matrix_crop, linearE] using he
+  · have he := transpose_norm_bound (h (S.target (S.mat k))) (h (S.source (S.mat k)))
+      (hn _) (hN _) (matrix S W (S.mat k))
+      (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i) K hK0 hK
+    simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
+      factor, matrix_crop] using he
+
+end Instructions
 
 /-- A rectangular matrix joining two distinct dimension classes. -/
 def witnessSpec : Spec Bool where
@@ -303,17 +439,15 @@ theorem strict_crop_witness :
     norm_num [witnessSmall, witnessLarge] at this
 
 #print axioms crop_measurePreserving
-#print axioms croppedExecution_eq
-#print axioms factor_ratio
 #print axioms scale_bounds
 #print axioms forward_identity
 #print axioms transpose_identity
 #print axioms forward_norm_bound
+#print axioms transpose_operator_bound
 #print axioms transpose_norm_bound
+#print axioms next_forward_identity
+#print axioms next_transpose_identity
+#print axioms next_norm_bound
 #print axioms strict_crop_witness
 
 end TensorEngine.VardimReal
-
-
-
-
