@@ -8,7 +8,7 @@ import TensorEngine.Rules.Forward
 namespace TensorEngine.Rules
 
 /-- `rules.forward`: the primitive's forward terms, plus, for a pretrained weight with a random part
-    (`pretrainedShape`), the primitive's change rule for a live update of the grown part's size (`mu = grown`, the
+    (`ParamScales(sigma, None, grown)`), the primitive's change rule for a live update of the grown part's size (`mu = grown`, the
     random part's `sigma` kept) with no input changing: the grown part acts on the input as an update of that size
     would. The call is made in the shared channel (a parameter update's), whatever channel `ctx` was left in. -/
 def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do

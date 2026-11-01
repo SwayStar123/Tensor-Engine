@@ -42,12 +42,6 @@ def sumGains (size : Exp) (how : String) (dilutedBy : Exp := Exp.one) : RuleM (L
   let eff ← effectiveCount size how dilutedBy
   return prune (← EQUICORRELATED_SUM.exponent [("size", size), ("effective", eff)])
 
-/-- `rules.aligned_gain`: the single term of `sum_gains`. -/
-def alignedGain (size : Exp) (how : String) : RuleM Exp := do
-  match ← sumGains size how with
-  | [g] => pure g
-  | ts => throw s!"aligned_gain: {ts.length} terms"
-
 /-- `rules.update_gains`: RMS-to-RMS gain of an update with unit entries (terms of a max). -/
 def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank : Option Exp := none) :
     RuleM (List Exp) := do

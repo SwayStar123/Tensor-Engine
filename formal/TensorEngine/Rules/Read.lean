@@ -1,12 +1,9 @@
-/- The rule model's readers of an op and its context (structure, positions, rank, concatenation, multipliers) and
+/- The rule model's readers of an op and its context (structure, rank, shares, broadcast means, the acting routes) and
    the stated depth-coherence policy. Lean core only. -/
-import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Gains
 import TensorEngine.Rules.Op
 
 namespace TensorEngine.Rules
-
-open Claims
 
 /-- `rules.depth_coherence`: the executable stated coherence policy. Graph structure supplies only the tied/untied
     selector. -/
@@ -56,16 +53,6 @@ def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
     | some (_, s) => s
     | none => a.updateAlignment
 
-def positionsOf (op : OpInfo) : Exp :=
-  match op.actionPositions, op.support, op.supportOver with
-  | some p, _, _ => p
-  | none, some k, some n =>     -- claims.ROUTED_EFFECTIVE_POSITIONS' terms (term 0 constant), written out: `GenRules.eval_linearPositions`
-    -- proves the generated rule equal to this
-    Exp.one.max (((Exp.one.add (op.positions.getD Exp.one)).add k).add (n.smul (-1)))
-  | none, _, _ => op.positions.getD Exp.one
-
-def backwardPositionsOf (op : OpInfo) : Exp := op.backwardActionPositions.getD (positionsOf op)
-
 /-- `primitives.linear._rank`: the cap on the rank of the parameter's "flat" updates (`dict(update_ranks).get`; none: no
     cap; the sentinel `USES_RANK`: this use's hard outer-product count). A parameter is in one of the two lists
     (a Python dict has one entry per name; the test serialises it so). -/
@@ -96,38 +83,12 @@ def dominantInputSize (op : OpInfo) : RuleM Exp := do
   if op.inputSizes.contains total then return total
   throw s!"{op.kind} {op.outputName}: no part dominates the size"
 
-/-- `rules._sum`: sum of exponents, `none` if any is absent. -/
-def sumOpt (parts : List (Option Exp)) : Option Exp :=
-  match parts with
-  | [] => none
-  | p :: ps => ps.foldl (fun acc x => match acc, x with
-      | some a, some b => some (a.add b)
-      | _, _ => none) p
-
-/-- `rules._keep`. -/
-def keep (terms : List (Option Exp)) : List Exp := terms.filterMap id
-
 /-- Whether the sum over copies named `name` has a common part (`Assumptions.copy_common`; underived: every sum does). -/
 def copyCommonAt (a : Assumptions) (name : String) : Bool :=
   match a.copyCommon with
   | none => true
   | some l => l.contains name
 
-/-- `rules._product_delta` (claims.MUL_DELTA). -/
-def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
-  let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
-  return ts.map (·.add gain)
-
 def nth (xs : List α) (i : Nat) (what : String) : RuleM α := need xs[i]? what
-
-def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
-
-def bounded (x : Exp) : RuleM Unit := requireLe x Exp.one
-
-/-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
-    a grown part and no update. -/
-def pretrainedShape : Option ParamScales → Bool
-  | some ⟨some _, none, some _⟩ => true
-  | _ => false
 
 end TensorEngine.Rules

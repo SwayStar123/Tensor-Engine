@@ -65,6 +65,7 @@ import TensorEngine.Rules.Claims.LinearInitCoherent
 import TensorEngine.Rules.Claims.LinearLookup
 import TensorEngine.Rules.Claims.LinearZeroInitGrown
 import TensorEngine.Rules.Claims.MulBackward
+import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Claims.MulForward
 import TensorEngine.Rules.Claims.NormalizedResidualBackward
 import TensorEngine.Rules.Claims.NormalizedResidualForward
