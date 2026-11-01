@@ -468,8 +468,7 @@ def _op_fields(op) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
          "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "uses", "action_positions", "backward_action_positions", "keys", "queries", "depth",
-                "size"):
+    for key in ("positions", "uses", "action_positions", "backward_action_positions", "keys", "depth", "size"):
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"

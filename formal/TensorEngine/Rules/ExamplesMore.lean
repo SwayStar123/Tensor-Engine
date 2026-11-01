@@ -43,10 +43,10 @@ def normNoGain (a : Assumptions) (name : String) (i : Nat) (n : Exp) (exact : Ex
     inputs := [i], p := none, ctx := { assumptions := a, exact := some exact } }
 
 /-- An op without a parameter whose tensors are all of size width (`kind`, inputs `ins`). -/
-def plain (a : Assumptions) (kind name : String) (ins : List Nat) (fn : String := "-")
-    (over keys queries : Option Exp := none) (factor : Option Exp := none) : GOp :=
-  { op := { kind, fn, normKind := "-", over, keys, queries, inputSizes := ins.map fun _ => width 1,
-            outputSize := width 1, outputName := name },
+def plain (a : Assumptions) (kind name : String) (ins : List Nat) (fn : String := "-") (over keys : Option Exp := none)
+    (factor : Option Exp := none) : GOp :=
+  { op := { kind, fn, normKind := "-", over, keys, inputSizes := ins.map fun _ => width 1, outputSize := width 1,
+            outputName := name },
     inputs := ins, p := none, ctx := { assumptions := a, factor, exact := some Exp.one } }
 
 /-- A residual stream's start (over L = depth blocks) on tensor `i`. -/
@@ -136,10 +136,9 @@ def ops : List GOp :=
    linear a "W_v" 3 (width 1) (width 1) (width (-1/2)) (width (-1)),
    headNorm "q_norm" 4,
    headNorm "k_norm" 5,
-   plain a "contract" "scores" [7, 8] (over := some Exp.one) (keys := some Exp.one) (queries := some Exp.one)
-     (factor := some Exp.one),
+   plain a "contract" "scores" [7, 8] (over := some Exp.one) (keys := some Exp.one) (factor := some Exp.one),
    plain a "softmax" "probs" [9] (keys := some Exp.one),
-   plain a "attend" "attn" [10, 6] (keys := some Exp.one) (queries := some Exp.one),
+   plain a "attend" "attn" [10, 6] (keys := some Exp.one),
    plain a "reshape" "merge" [11],
    linear a "W_o" 12 (width 1) (width 1) (width (-1/2)) (width (-1)),
    normNoGain a "res_attn_norm" 13 (width 1),

@@ -42,13 +42,12 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let cat ← maxOf (← concat op (xs.map some))
     return somes ((slices.zip xs).map fun (s, x) => s.max ((s.add x).sub cat))
   if kind == "contract" then
+    let keys := op.keys.getD Exp.one
+    let common := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
     let k ← need factor "factor"
     let mut out := []
-    -- da sums over the keys, db over the queries
-    for (claim, other, count) in [(CONTRACT_BACKWARD_KEYS, ← nth xs 1 "xs[1]", ← need op.keys "attrs[keys]"),
-        (CONTRACT_BACKWARD_QUERIES, ← nth xs 0 "xs[0]", ← need op.queries "attrs[queries]")] do
-      let common := (← effectiveCount count (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
-      out := out ++ [some (← maxOf (← claim.exponent [("grad", g), ("factor", k), ("count", count),
+    for (claim, other) in [(CONTRACT_BACKWARD_KEYS, ← nth xs 1 "xs[1]"), (CONTRACT_BACKWARD_QUERIES, ← nth xs 0 "xs[0]")] do
+      out := out ++ [some (← maxOf (← claim.exponent [("grad", g), ("factor", k), ("count", keys),
                                                       ("mean", other.add common), ("noise", other)]))]
     return out
   if kind == "attend" then
@@ -57,9 +56,9 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let v ← nth xs 1 "xs[1]"
     let dProbs ← ATTEND_BACKWARD_PROBS.exponent [("grad", g), ("count", summed), ("mean", v.add vCommon),
                                                   ("noise", v)]
-    let queries ← need op.queries "attrs[queries]"
-    let gCommon := (← effectiveCount queries (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
-    let dValues ← ATTEND_BACKWARD_VALUES.exponent [("weight", ← nth xs 0 "xs[0]"), ("count", queries),
+    let keys ← need op.keys "attrs[keys]"
+    let gCommon := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
+    let dValues ← ATTEND_BACKWARD_VALUES.exponent [("weight", ← nth xs 0 "xs[0]"), ("count", keys),
                                                     ("mean", g.add gCommon), ("noise", g)]
     return [some (← maxOf dProbs), some (← maxOf dValues)]
   if kind == "dropout" then    -- m g / q: the same identity as the forward
