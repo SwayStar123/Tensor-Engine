@@ -90,8 +90,8 @@ STREAM_TRANSPORT_MOVING_FRAME = Claim(
                "<= (p/(p-1))^(2p) E (|lam|^-L ||A_(L-1)...A_0 Q_0||)^p. The hypotheses are jointly satisfiable by a "
                "nontrivial block with Gaussian weights and 0 < lam < 1 (householder_block_transport: F, R not the "
                "identity; J = c(w) F's reflection, not its derivative, F linear in h; its conclusion keeps the frame maps "
-               "i.i.d.; its proof shows the frame map at j = 0 is a.s. c(w_0) 1 with c(w_0) < 1, so each has that "
-               "law, not stated); "
+               "i.i.d. and states that the frame map at j = 0 is a.s. c(w_0) 1 with c(w_0) < 1, so each has that "
+               "law); "
                "that block is not the shipped one. Remaining to "
                "NORMALIZED_STREAM_TRANSPORT: the shipped block's O(E)-equivariance and sphere identity (tested, not "
                "proved), fixed h_0, stream eps > 0, the endpoint moment bound uniform in L, every trained point."),

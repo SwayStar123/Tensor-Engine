@@ -45,7 +45,7 @@ identity for isometric frames (`stream_transport_frame_change`); the scalar mean
 mean λI (both in the conclusion) and Doob over intervals holds. Its hypotheses (O(E)-equivariance of block, J and R; the
 sphere identity R h (F h w) h = F h w; a fixed h_0) are only tested for the shipped block. They are jointly satisfiable,
 with 0 < λ < 1, by a nontrivial block (`householder_block_transport`: reflection in a Gaussian weight, i.i.d. frame maps
-with the law of c(w_0)I, c(w_0) < 1 almost surely (shown in its proof, not stated), F linear in h, J not F's
+with the law of c(w_0)I, c(w_0) < 1 almost surely (both in its conclusion), F linear in h, J not F's
 derivative), which is not the shipped one. R must also be extended to antipodal pairs and zero vectors, F to a zero
 pre-normalisation state (NaN in the code at ε = 0); a random embedding needs conditioning; stream ε = 0.
 

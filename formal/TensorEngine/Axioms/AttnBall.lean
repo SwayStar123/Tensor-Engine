@@ -33,5 +33,6 @@ namespace TensorEngine
 #print axioms attention_query_backward_abs_identity_holds
 #print axioms attention_query_backward_energy_upper_identity_holds
 #print axioms attention_average_energy_sharp
+#print axioms causalSoftmaxRow_last
 
 end TensorEngine

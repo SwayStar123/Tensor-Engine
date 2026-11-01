@@ -64,6 +64,12 @@ theorem attention_value_weight_gradient_identity_holds : attention_value_weight_
     simp only [δ, p, attendBackV, sumFin_eq_sum, Fin.sum_univ_one]
     rw [← Finset.mul_sum, causalSoftmaxRow_sum, mul_one]
 
+/-- The full (unmasked) row: with the last key as the query index every key is visible. -/
+theorem causalSoftmaxRow_last {n : ℕ} (z : Fin (n + 1) → ℝ) (j : Fin (n + 1)) :
+    causalSoftmaxRow (Fin.last n) z j = Real.exp (z j) / ∑ k, Real.exp (z k) := by
+  rw [causalSoftmaxRow_eq]
+  simp [Fin.le_last]
+
 theorem attention_value_weight_gradient_probability_weights_holds :
     attention_value_weight_gradient_probability_weights :=
   fun _ q z => ⟨causalSoftmaxRow_nonneg q z, causalSoftmaxRow_sum q z⟩

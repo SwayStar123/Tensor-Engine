@@ -177,9 +177,9 @@ noncomputable abbrev householderState (e : E) (r : ℝ) : ℕ → (ℕ → E) �
 `c(w) = 1 / (1 + ‖w‖²)`), the state started at `r e` with the identity frame, `e ≠ 0` and `e^⊥ ≠ 0`. Every hypothesis of
 `lintegral_sup_interval_block_transport_le` holds, and the mean `lam` of the frame maps is in `(0, 1)`, so the interval
 Doob bound applies with a normalisation `|lam|^-(m-l)` that grows. The frame map at `j = 0` is almost surely
-`c(w_0) 1` (`R H_w = 1` off a null set) with `c(w_0) < 1` almost surely (in the proof, not stated); the frame maps
-are i.i.d. (`lintegral_sup_interval_block_transport_le`), so each has that law. `F` is linear in `h`, so `J` does not depend on
-the state, and `J` is not `F`'s derivative. Not the shipped block. -/
+`c(w_0) 1` (`R H_w = 1` off a null set) with `c(w_0) < 1` almost surely (both in the conclusion); the frame maps
+are i.i.d., so each has that law. `F` is linear in `h`, so `J` does not depend on the state, and `J` is not `F`'s
+derivative. Not the shipped block. -/
 theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠ 0) (hV : ∃ x, x ≠ 0 ∧ inner ℝ e x = 0) :
     ∃ lam : ℝ, 0 < lam ∧ lam < 1 ∧
       iIndepFun (fun j ω => frameMap (fun i => tangentScale (ω i) • householder (ω i))
@@ -191,6 +191,10 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
       (∀ j, ∫ ω, frameMap (fun i => tangentScale (ω i) • householder (ω i))
         (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) j ∂(gaussianWeights E) =
           lam • 1) ∧
+      (∀ᵐ ω ∂(gaussianWeights E), frameMap (fun i => tangentScale (ω i) • householder (ω i))
+        (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) 0 =
+          tangentScale (ω 0) • (1 : (ℝ ∙ e)ᗮ →L[ℝ] (ℝ ∙ e)ᗮ)) ∧
+      (∀ᵐ ω ∂(gaussianWeights E), tangentScale (ω 0) < 1) ∧
       ∀ p : ℝ, 1 < p → ∀ L : ℕ,
         ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (((|lam| ^ (m - l))⁻¹ *
           ‖seg (fun i => tangentScale (ω i) • householder (ω i)) l (m - l) ∘L
@@ -274,10 +278,10 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
       Set.eq_univ_of_forall fun ω => (tangentScale_pos _).ne', measure_univ]
     exact one_pos
   -- `c(w_0) < 1` wherever `w_0 ≠ 0`, which holds almost surely, so `E (1 - c(w_0)) > 0`
+  have hae1 : ∀ᵐ ω ∂(gaussianWeights E), tangentScale (ω 0) < 1 := by
+    filter_upwards [hae] with ω hω
+    exact tangentScale_lt_one fun h => hω (by simp [h])
   have hlt : lam < 1 := by
-    have hae1 : ∀ᵐ ω ∂(gaussianWeights E), tangentScale (ω 0) < 1 := by
-      filter_upwards [hae] with ω hω
-      exact tangentScale_lt_one fun h => hω (by simp [h])
     have hf : 0 < ∫ ω, (1 - tangentScale (ω 0)) ∂(gaussianWeights E) := by
       refine (integral_pos_iff_support_of_nonneg (fun ω => sub_nonneg.2 (tangentScale_le_one _))
         ((integrable_const 1).sub hint)).2 ?_
@@ -295,7 +299,7 @@ theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠
     rw [hlam]
     simp at hf
     linarith
-  exact ⟨lam, hpos, hlt, hind, hid, hmean, fun p hp L => hdoob hpos.ne' p hp L⟩
+  exact ⟨lam, hpos, hlt, hind, hid, hmean, hfm, hae1, fun p hp L => hdoob hpos.ne' p hp L⟩
 
 omit [CompleteSpace E] in
 /-- The instance is not degenerate: for `w ≠ 0` the block moves `w` (`F w w = -w ≠ w`), the reflection in `J`

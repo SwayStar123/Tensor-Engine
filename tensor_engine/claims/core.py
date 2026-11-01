@@ -102,6 +102,14 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
 PROBABILITY_WEIGHTS = "probability_weights"
 
+# prose appended to a fact's generated doc comment
+FACT_NOTES = {
+    PROBABILITY_WEIGHTS: (
+        "Covers every row the averaging hook answers: any nonempty key prefix (q + 1 of the T keys visible, any "
+        "scores), the full / unmasked / cross-attention row being q = Fin.last with T the key count "
+        "(`causalSoftmaxRow_last`: e^{z_j} / sum_k e^{z_k}); the query count does not enter."),
+}
+
 
 @dataclass(frozen=True)
 class Claim:
@@ -206,7 +214,8 @@ class Claim:
                     f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
         for fact, template in self.facts.items():
-            out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
+            note = f" {FACT_NOTES[fact]}" if fact in FACT_NOTES else ""
+            out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules.{note} -/\n"
                     f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
         return out
 

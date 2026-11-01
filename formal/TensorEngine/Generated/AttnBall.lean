@@ -31,7 +31,7 @@ def attention_value_weight_gradient_identity : Prop :=
     (∑ r, ∑ i, Ops.linearWeightVjp k δ a r i * D r i = ∑ r, u r * Ops.linear k D xbar r) ∧
     (∀ r, ∑ j, δ j r = u r)
 
-/-- Consequence `probability_weights` of `attention_value_weight_gradient_identity`, read by the rules. -/
+/-- Consequence `probability_weights` of `attention_value_weight_gradient_identity`, read by the rules. Covers every row the averaging hook answers: any nonempty key prefix (q + 1 of the T keys visible, any scores), the full / unmasked / cross-attention row being q = Fin.last with T the key count (`causalSoftmaxRow_last`: e^{z_j} / sum_k e^{z_k}); the query count does not enter. -/
 def attention_value_weight_gradient_probability_weights : Prop :=
   ∀ (T : ℕ) (q : Fin T) (z : Fin T → ℝ),
     (∀ j, 0 ≤ Ops.causalSoftmaxRow q z j) ∧ ∑ j, Ops.causalSoftmaxRow q z j = 1
@@ -47,7 +47,7 @@ def attention_average_energy_identity : Prop :=
         (m + c) / (((q : ℕ) : ℝ) + 1) - c ≤ ∑ i, xbar i ^ 2) ∧
      ((∀ j, j ≤ q → ∑ i, y j i ^ 2 ≤ M) → ∑ i, xbar i ^ 2 ≤ M))
 
-/-- Consequence `probability_weights` of `attention_average_energy_identity`, read by the rules. -/
+/-- Consequence `probability_weights` of `attention_average_energy_identity`, read by the rules. Covers every row the averaging hook answers: any nonempty key prefix (q + 1 of the T keys visible, any scores), the full / unmasked / cross-attention row being q = Fin.last with T the key count (`causalSoftmaxRow_last`: e^{z_j} / sum_k e^{z_k}); the query count does not enter. -/
 def attention_average_energy_probability_weights : Prop :=
   ∀ (T : ℕ) (q : Fin T) (z : Fin T → ℝ),
     (∀ j, 0 ≤ Ops.causalSoftmaxRow q z j) ∧ ∑ j, Ops.causalSoftmaxRow q z j = 1
