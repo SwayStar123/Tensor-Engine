@@ -12,7 +12,6 @@
 import TensorEngine.Proofs.Programs.Degenerate.Exact
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.General.X.MCalc
-import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
 import TensorEngine.Proofs.Programs.Rate.Master
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.ProgramsAS.StableCalc
@@ -29,10 +28,9 @@ open Programs (cls matsLaw stdPi cholRec Idx eg blk cholRec_lt_same cholRec_diag
 open Programs.Stab (map_sum_gaussian)
 open Rate (RankStableI SummableRate)
 open Ops (relu)
-open Programs.GenX.NonSmooth (lip_relu)
-open Programs.GenX (Lip RankStableG pg thetaStarG zG momStar momF gvarsT xM xin empPivot gramG inpM cls_eq_iff zG_first_use
-  cholRec_first pivotStar_first integral_coord_mul_eq_zero plx_const Plx.pl momStar_eq gvarsT_colD newRowStar
-  pg_thetaStarGM_stage pg_growP_new growP zG_rec aRow gamRow stG)
+open Programs.GenX (Lip lip_relu RankStableG pg thetaStarG zG momStar momF gvarsT xM xin empPivot gramG inpM cls_eq_iff zG_first_use
+  cholRec_first pivotStar_first integral_coord_mul_eq_zero plx_const Plx.pl momStar_eq gvarsT_colD
+  pg_star_own_chol pg_star_own_inv zG_rec aRow gamRow stG)
 
 lemma cls_ne_of_mat {mat : ℕ → Fin 4} {s k : ℕ} (h : mat s ≠ mat k) : cls mat wTr s ≠ cls mat wTr k :=
   fun hc => h ((cls_eq_iff mat wTr).1 hc).1
@@ -76,28 +74,6 @@ lemma momStar_zero {K u : ℕ} (hu : u < 2) (hmat : ∀ s < u, mat s ≠ mat u) 
   simp_rw [hz]
   obtain ⟨L, p, hpl⟩ := (plx_const (m := u + 1) 1).pl
   exact integral_coord_mul_eq_zero (⟨u, Nat.lt_succ_self u⟩ : Fin (u + 1)) hpl fun _ _ => rfl
-
-/-- A limit parameter of instruction k read from any later stage m: the row `newRowStar` created at stage k. -/
-lemma pg_star_new {K k m t : ℕ} (hkm : k < m) (ht : t < k + 1) (q : Fin 5) :
-    pg (thetaStarG mat wTr wSig φ wPsi K m) q k t
-      = newRowStar mat wTr wSig φ wPsi K k (thetaStarG mat wTr wSig φ wPsi K k) ⟨t, ht⟩ q := by
-  rw [pg_thetaStarGM_stage mat wTr wSig φ wPsi (Nat.succ_le_of_lt hkm) q (Nat.lt_succ_self k) ht]
-  show pg (growP (thetaStarG mat wTr wSig φ wPsi K k) _) q k t = _
-  rw [pg_growP_new _ _ q ht]
-
-/-- The Cholesky coefficients of the limit Gram matrix of stage k are the limit parameters `pg θ 0`. -/
-lemma pg_chol {K k m t : ℕ} (hkm : k < m) (ht : t ≤ k) :
-    pg (thetaStarG mat wTr wSig φ wPsi K m) 0 k t
-      = cholRec (cls mat wTr) (gramG mat wTr wSig φ k (thetaStarG mat wTr wSig φ wPsi K k)) k t := by
-  rw [pg_star_new hkm (Nat.lt_succ_of_le ht)]
-  rfl
-
-/-- A pivot of a use whose matrix is used again is inverted in the limit parameters `pg θ 3`. -/
-lemma pg_inv {K k m : ℕ} (hkm : k < m) (hl : usedLater mat K k) :
-    pg (thetaStarG mat wTr wSig φ wPsi K m) 3 k k
-      = (cholRec (cls mat wTr) (gramG mat wTr wSig φ k (thetaStarG mat wTr wSig φ wPsi K k)) k k)⁻¹ := by
-  rw [pg_star_new hkm (Nat.lt_succ_self k)]
-  simp [newRowStar, hl]
 
 end Limit
 
@@ -647,16 +623,16 @@ lemma zG_v_three (ξ : Fin 5 → ℝ) :
   have g2 : gramG vMat wTr wSig vPhi 2 (thetaStarG vMat wTr wSig vPhi wPsi 5 2) 2 2 = 1 :=
     gramG_one (vPhi_one (by norm_num))
   have p22 : pg θ 0 2 2 = 1 := by
-    rw [hθ, pg_chol (by norm_num) le_rfl, cholRec_first _ _ fun t ht => cls_v_ne ht le_rfl, g2, Real.sqrt_one]
+    rw [hθ, pg_star_own_chol _ _ _ _ (by norm_num) le_rfl, cholRec_first _ _ fun t ht => cls_v_ne ht le_rfl, g2, Real.sqrt_one]
   have p32 : pg θ 0 3 2 = 1 := by
-    rw [hθ, pg_chol (by norm_num) (by norm_num), cholRec_v_32, gram_v_one 3 2 le_rfl (by norm_num) (by norm_num) le_rfl,
+    rw [hθ, pg_star_own_chol _ _ _ _ (by norm_num) (by norm_num), cholRec_v_32, gram_v_one 3 2 le_rfl (by norm_num) (by norm_num) le_rfl,
       gram_v_one 2 2 (by norm_num) (by norm_num) le_rfl le_rfl]
     simp
   have p33 : pg θ 0 3 3 = 0 := by
-    rw [hθ, pg_chol (by norm_num) le_rfl]
+    rw [hθ, pg_star_own_chol _ _ _ _ (by norm_num) le_rfl]
     exact pivot_v_zero
   have l22 : pg θ 3 2 2 = 1 := by
-    rw [hθ, pg_inv (by norm_num) hl, cholRec_first _ _ fun t ht => cls_v_ne ht le_rfl, g2]
+    rw [hθ, pg_star_own_inv _ _ _ _ (by norm_num) hl, cholRec_first _ _ fun t ht => cls_v_ne ht le_rfl, g2]
     simp
   rw [zG_rec vMat wTr wSig vPhi (show 3 < 5 by norm_num)]
   simp only [cls_v_ne_opp, if_false, Finset.sum_const_zero, add_zero]

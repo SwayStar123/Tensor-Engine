@@ -1,6 +1,7 @@
 /- NETSOR⊤+ instance: definitions of the program of one μP SGD step of an MLP with an n x n hidden matrix (the
    statements are in `MlpStep.lean`, which documents the program). -/
 import Mathlib.Analysis.Real.Sqrt
+import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 noncomputable section
@@ -9,6 +10,10 @@ namespace TensorEngine.Programs.GenX
 
 /-- A Lipschitz function ℝ → ℝ. -/
 def Lip (g : ℝ → ℝ) : Prop := ∃ L, 0 ≤ L ∧ ∀ x y, |g x - g y| ≤ L * |x - y|
+
+lemma lip_relu : Lip Ops.relu :=
+  ⟨1, zero_le_one, fun x y => by
+    simpa [Ops.relu_real] using abs_max_sub_max_le_abs x y 0⟩
 
 lemma Lip.continuous {g : ℝ → ℝ} (hg : Lip g) : Continuous g := by
   obtain ⟨L, hL0, hL⟩ := hg

@@ -45,7 +45,7 @@ theorem relu_adam_limit_squared {y : ℝ} (hy : y ≠ 0) {η β₁ β₂ ε : �
     (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) : ReluConcl (fun f => f - y) η β₁ β₂ ε 1 :=
   relu_adam_limit_momentum ⟨1, zero_le_one, fun a b => by rw [sub_sub_sub_cancel_right, one_mul]⟩ 1
     (fun t ht => by
-      rw [Nat.lt_one_iff.1 ht, outStar_zero (GenX.Lip.continuous GenX.NonSmooth.lip_relu)]
+      rw [Nat.lt_one_iff.1 ht, outStar_zero (GenX.Lip.continuous GenX.lip_relu)]
       simpa using hy) hη hβ0 hβ1 hβ₂ hβ₂' hε
 
 end TensorEngine.Programs.AdamRelu

@@ -427,8 +427,8 @@ NETSOR_MLP_TANH_LOGISTIC_AS = Claim(
                "from the limit m*_7 with probability <= C/n² for n >= 1 (C not explicit). (2) A.s. it converges to "
                "m*_7. No hypothesis is left: tanh and the logistic loss satisfy those of "
                "`netsor_mlp_step_executed_free_as` "
-               "(tanh' = 1 − tanh² is bounded by 1 and Lipschitz, ℓ' = the logistic derivative is Lipschitz; "
-               "`netsor_mlp_tanh_logistic`). Proof: an instance of `netsor_mlp_step_executed_free_as`."),
+               "(tanh' = 1 − tanh² is bounded by 1 and Lipschitz, `tanh_sq_le_one`, `lip_tanh`, `lip_dtanh`; "
+               "ℓ' = the logistic derivative is Lipschitz, `lip_dlogistic`). Proof: an instance of `netsor_mlp_step_executed_free_as`."),
     terms=(),
     lean_identity=f"""
 ∀ (ρ s η : ℝ),

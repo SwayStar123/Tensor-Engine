@@ -1,4 +1,9 @@
-/- Almost-sure master theorem: the rate ideals the statements of area ProgramsAS are about.
+/- Rate ideals: the classes of bad-event probabilities that the NETSOR⊤+ master theorems are stated in. The
+   in-probability theorems of area Programs (`CvP`, = `CvI ProbRate`) and the almost-sure ones of area ProgramsAS use
+   the same ideals.
+
+   The namespace is `TensorEngine.Rate`, not `Programs.Rate`: inside `Programs`, unqualified `xin` / `gvarsT` resolve
+   to `Programs.*` instead of the opened `Programs.GenX.*`.
 
    A `RateIdeal` is a class of null sequences of bad-event probabilities closed under what the in-probability proof
    uses (eventual domination of a probability sequence, sums) and containing the iid fourth-moment LLN rate C/(n+1)².
