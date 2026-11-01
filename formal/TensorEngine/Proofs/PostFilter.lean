@@ -2,6 +2,8 @@
 import TensorEngine.Generated.PostFilter
 import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.MuonBatch.RankCap
+import TensorEngine.Proofs.Capture
+import Mathlib.MeasureTheory.Integral.Pi
 
 namespace TensorEngine
 
@@ -208,5 +210,87 @@ theorem post_filter_muon_zero_mean_identity_holds : post_filter_muon_zero_mean_i
     exact integral_neg _
   rw [hodd] at hmap
   exact self_eq_neg.1 hmap
+
+/-! ### Descent in expectation under iid Gaussian entries (`Capture.orthogonalise_descent` integrated) -/
+
+private lemma integrable_entry_sq {m n : ℕ} (v : NNReal) (i : Fin m) (j : Fin n) :
+    Integrable (fun g : Fin m → Fin n → ℝ => g i j ^ 2)
+      (Measure.pi fun _ : Fin m => Measure.pi fun _ : Fin n => ProbabilityTheory.gaussianReal 0 v) := by
+  have h : Integrable (fun x : ℝ => x ^ 2) (ProbabilityTheory.gaussianReal 0 v) :=
+    (ProbabilityTheory.memLp_id_gaussianReal' 2 (by norm_num)).integrable_sq
+  have hj : Integrable (fun x : Fin n → ℝ => x j ^ 2)
+      (Measure.pi fun _ : Fin n => ProbabilityTheory.gaussianReal 0 v) :=
+    integrable_comp_eval (μ := fun _ : Fin n => ProbabilityTheory.gaussianReal 0 v) (i := j)
+      (f := fun x : ℝ => x ^ 2) h
+  exact integrable_comp_eval (μ := fun _ : Fin m => Measure.pi fun _ : Fin n => ProbabilityTheory.gaussianReal 0 v)
+    (i := i) (f := fun x : Fin n → ℝ => x j ^ 2) hj
+
+private lemma sum_sq_pos {m n : ℕ} {g : Fin m → Fin n → ℝ} (hg : g ≠ 0) : 0 < ∑ i, ∑ j, g i j ^ 2 := by
+  obtain ⟨i, hi⟩ := Function.ne_iff.1 hg
+  obtain ⟨j, hj⟩ := Function.ne_iff.1 hi
+  have hj' : g i j ≠ 0 := hj
+  calc 0 < g i j ^ 2 := lt_of_le_of_ne (sq_nonneg _) (pow_ne_zero 2 hj').symm
+    _ ≤ ∑ j', g i j' ^ 2 :=
+        Finset.single_le_sum (f := fun j' => g i j' ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ j)
+    _ ≤ ∑ i', ∑ j', g i' j' ^ 2 :=
+        Finset.single_le_sum (f := fun i' => ∑ j', g i' j' ^ 2)
+          (fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _) (Finset.mem_univ i)
+
+theorem post_filter_muon_descent_mean_identity_holds : post_filter_muon_descent_mean_identity := by
+  intro m n steps eps v heps hv hm hn μ D P
+  have : NullSingletonClass (ProbabilityTheory.gaussianReal 0 v) :=
+    ProbabilityTheory.nullSingletonClass_gaussianReal hv
+  have : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
+  have : Nonempty (Fin n) := ⟨⟨0, hn⟩⟩
+  have : NullSingletonClass μ := Measure.pi_nullSingletonClass'
+  have hden : ∀ g : Fin m → Fin n → ℝ, 0 < Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps := fun g =>
+    add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) heps
+  have hS : ∀ g : Fin m → Fin n → ℝ, 0 ≤ ∑ i, ∑ j, g i j ^ 2 := fun g =>
+    Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _
+  have hD0 : 0 ≤ D := fun g => div_nonneg (hS g) (hden g).le
+  have hsq : Integrable (fun g : Fin m → Fin n → ℝ => ∑ i, ∑ j, g i j ^ 2) μ :=
+    integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => integrable_entry_sq v i j
+  -- D ≤ ‖g‖_F² / eps
+  have hDi : Integrable D μ := by
+    have hs : Continuous fun g : Fin m → Fin n → ℝ => ∑ i, ∑ j, g i j ^ 2 := by fun_prop
+    refine Integrable.mono' (hsq.div_const eps)
+      (hs.div (hs.sqrt.add continuous_const) fun g => (hden g).ne').aestronglyMeasurable
+      (Filter.Eventually.of_forall fun g => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (hD0 g)]
+    exact div_le_div_of_nonneg_left (hS g) heps (by linarith [Real.sqrt_nonneg (∑ i, ∑ j, g i j ^ 2)])
+  -- |<g, Φ g>| ≤ Σ B (1 + g_ij²), B the entrywise bound of Φ
+  have hPi : Integrable P μ := by
+    have hc := continuous_orthogonalise (m := m) (n := n) steps heps
+    have hPc : Continuous P :=
+      continuous_finsetSum _ fun i _ => continuous_finsetSum _ fun j _ =>
+        ((continuous_apply j).comp (continuous_apply i)).mul
+          ((continuous_apply j).comp ((continuous_apply i).comp hc))
+    set B := Real.sqrt ((121 / 100) ^ 2 * m)
+    have hB : ∀ (g : Fin m → Fin n → ℝ) i j, |orthogonalise steps eps g i j| ≤ B := fun g i j => by
+      rw [← Real.norm_eq_abs]
+      exact ((norm_le_pi_norm _ j).trans (norm_le_pi_norm _ i)).trans (norm_orthogonalise_le steps heps g)
+    refine Integrable.mono' (g := fun g : Fin m → Fin n → ℝ => ∑ i, ∑ j, B * (1 + g i j ^ 2))
+      (integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ =>
+        ((integrable_const 1).add (integrable_entry_sq v i j)).const_mul B)
+      hPc.aestronglyMeasurable (Filter.Eventually.of_forall fun g => ?_)
+    rw [Real.norm_eq_abs]
+    refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun i _ =>
+      (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_))
+    have h1 : |g i j| ≤ 1 + g i j ^ 2 := by nlinarith [sq_nonneg (|g i j| - 1), sq_abs (g i j)]
+    rw [abs_mul, mul_comm B]
+    exact mul_le_mul h1 (hB g i j) (abs_nonneg _) (by positivity)
+  refine ⟨hPi, hDi, ?_, ?_⟩
+  · rw [← integral_const_mul]
+    refine integral_mono (hDi.const_mul _) hPi fun g => ?_
+    have h := Capture.orthogonalise_descent steps eps heps.le g
+    rw [mul_div_assoc] at h
+    exact h
+  · -- D > 0 off g = 0, a null set
+    rw [integral_pos_iff_support_of_nonneg hD0 hDi]
+    have hsub : ({0}ᶜ : Set (Fin m → Fin n → ℝ)) ⊆ Function.support D := fun g hg =>
+      (div_pos (sum_sq_pos hg) (hden g)).ne'
+    have h1 := measure_univ_le_add_compl (μ := μ) {0}
+    rw [measure_univ, measure_singleton, zero_add] at h1
+    exact lt_of_lt_of_le one_pos (h1.trans (measure_mono hsub))
 
 end TensorEngine

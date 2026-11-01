@@ -13,7 +13,11 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Chain, Elementwise, Momentum, Orthogonal, Transform, Wrapper
+from .calculus import Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform, Wrapper
+from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
+                     ADAM_SDE_MIXTURE_LAMBDA, ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE,
+                     ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS,
+                     ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY)
 from .linear_filter import Filter
 
 ADEMAMIX_CLOCK = Stated(
@@ -91,6 +95,41 @@ class AdEMAMix(Wrapper):
 
     def early_steps(self, betas):
         return None
+
+    @property
+    def centring_claims(self):
+        # Adam's step at (beta1, beta2) plus alpha (1 - beta3^t) times Adam's at (beta3, beta2) (`adam_sde_mixture_tie`):
+        # nonnegative rows of sum 1 + alpha (1 - beta3^t); a warmup's changing beta3 is not tied
+        tied = self.inner.step_form is StepForm.ADAM and self.warmup == 0 and self.alpha >= 0
+        return (ADAM_SDE_MIXTURE_TIE, ADAM_SDE_CENTRING) if tied else ()
+
+    @property
+    def response_claims(self):
+        if not self.centring_claims:
+            return ()
+        return self.centring_claims + (
+            ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS,
+            ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_LAMBDA, ADAM_SDE_INTEGRATED_COVARIANCE,
+            ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_SCALED_VAR_M_LOWER)
+
+    @property
+    def response_scope(self):
+        if not self.centring_claims:
+            return None
+        return ResponseScope(
+            proved="centring, R'(0) = J with two-sided bounds (scaled by the row sum 1 + alpha (1 - beta3^t)), the r^2 "
+                   "remainder and the integrated covariance at r = 0 within two-sided bounds, for constant f, s over "
+                   "the window",
+            gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, Var M_K = "
+                 "O(K) (D3 for the fast rows; the slow rows add at most alpha to each W_k; Var M_K >= K is proved), "
+                 "Lemma N. Still assumed: the frozen parameter and the SDE limit itself.",
+            window="beta3^2 < beta2, beta3 = 1 - (1 - beta1) / memory (it implies beta1^2 < beta2)",
+            window_why="the Lean remainder constant (adam_sde_mixture_lambda's Lambda) is uniform in t only then; the "
+                       "paper's response does not need it (Lemma N, paper-only)",
+            window_holds=self._rows_uniform)
+
+    def _rows_uniform(self, betas) -> bool:
+        return self.mixture(self.warmup, betas[0])[1] ** 2 < betas[1]
 
     @property
     def one_use_direction(self):

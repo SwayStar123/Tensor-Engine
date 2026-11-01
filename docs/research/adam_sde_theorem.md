@@ -315,8 +315,9 @@ paper's response does not need Λ (Lemma N, paper-only). The proofs use only the
 ## Muon (executed polynomial): susceptibility under a spectral condition, and a counterexample
 
 Validation numerics are evidence, not inputs; `experiments/muon_susceptibility.py` (float64, the shipped `orthogonalise` and quintic).
-*Lean:* M1 only (`post_filter_muon_odd`, `_scale`, `_zero_mean`). Theorems I, P and Γ are paper proofs; the
-counterexample (§5) is a rigorous interval enclosure (`muon_susceptibility.py cert`, mpmath), not Lean.
+*Lean:* M1 (`post_filter_muon_odd`, `_scale`, `_zero_mean`) and Theorem I's descent step in expectation
+(`post_filter_muon_descent_mean`, §3). Theorems I, P and Γ are otherwise paper proofs; the counterexample (§5) is a
+rigorous interval enclosure (`muon_susceptibility.py cert`, mpmath), not Lean.
 
 ### Setting
 
@@ -326,7 +327,8 @@ iterating on Xᵀ when m > n. Per singular value this is q = p∘p∘p∘p∘p, 
 x_i of X = N(G) (Lean: `nsIter_mul`, `phi_iterate_eq`): Φ(G) = U diag(q(x_i)) Vᵀ. q is odd, q(x) > 0 for x > 0
 (`stepFactor_pos`), 0 ≤ q ≤ 121/100 on [0, 1] (`nsPoly_iterate`), so ‖Φ(G)‖_F² ≤ (121/100)² min(m, n)
 (`RankCap.orthogonalise_frobenius_le`). Φ is a polynomial in N(G); N is real-analytic off G = 0 and globally Lipschitz
-when ε > 0 (‖DN(G)‖ ≤ 1/(‖G‖+ε)). Hence Φ_ε is Lipschitz (constant ≤ K_{m,n}/ε), C^∞ off 0, real-analytic off 0.
+when ε > 0 (‖DN(G)‖ ≤ 1/(‖G‖+ε)). Hence Φ_ε is Lipschitz (constant ≤ K_{m,n}/ε), real-analytic off 0, and C¹ at 0
+too: N(G) = G/ε − G‖G‖/(ε(‖G‖+ε)), so DN(0) = I/ε.
 
 Y = F + G, G ~ N(0, Σ) on R^{m×n}, Σ a PSD operator. J_Σ[M] = d/dτ E Φ(τM + G)|_{τ=0}. "Positive" below means the
 Frobenius quadratic form: λ_min(J) := min_{‖M‖=1} ⟨M, J M⟩ (the symmetric part; J itself is not symmetric in general, see
@@ -370,15 +372,26 @@ negative, and q is far from monotone: q' < 0 on twelve intervals of [0, 1], incl
 
 ### 3. Isotropic Σ = σ² I: positive, with an explicit constant (theorem)
 
-**Theorem I.** For Σ = σ² I on R^{m×n} and ε ≥ 0 (ε > 0, or mn ≥ 2): J = j I with
+**Theorem I.** For Σ = σ² I on R^{m×n}, any m, n ≥ 1 and ε ≥ 0: J = j I (a real eigenvalue, and λ_min(J) = j) with
 
   σ j = E⟨Φ(Z), Z⟩/(mn) ≥ (17/25) c_k² / (mn (c_k + ε₀)),  Z standard, k = mn, ε₀ = ε/σ, c_k = E‖Z‖_F = √2 Γ((k+1)/2)/Γ(k/2),
 
-and with ε₀ = 0 the bound is ≥ (17/25)/√(mn + 1).
+and with ε₀ = 0 the bound is (17/25) c_k/(mn) ≥ (17/25)/√(mn + 1).
 
 *Proof.* R^m ⊗ R^n is an absolutely irreducible O(m)×O(n) module, so by (R3) and Schur J = jI. Trace via (R2):
 mn·j = tr(C)/σ² = E⟨Φ(G), G⟩/σ². Descent (`Capture.orthogonalise_descent`): ⟨G, Φ(G)⟩ ≥ (17/25)‖G‖²/(‖G‖ + ε) pointwise;
-x ↦ x²/(x+ε) is convex, so Jensen gives E ≥ (17/25)(E‖G‖)²/(E‖G‖ + ε), and E‖G‖ = σ c_k with c_k ≥ k/√(k+1). ∎
+x ↦ x²/(x+ε) is convex, so Jensen gives E ≥ (17/25)(E‖G‖)²/(E‖G‖ + ε), and E‖G‖ = σ c_k with c_k ≥ k/√(k+1) (Wendel's
+inequality Γ(x+½)/Γ(x) ≥ x/√(x+½)). ∎
+
+*Lean.* `post_filter_muon_descent_mean`: for iid N(0, v) entries (v ≠ 0), ε > 0 and any step count, ⟨G, Φ(G)⟩ and
+‖G‖²/(‖G‖+ε) are integrable and E⟨G, Φ(G)⟩ ≥ (17/25) E[‖G‖²/(‖G‖+ε)] > 0. What tr J > 0 still needs in Lean is the
+identification tr J = E⟨Φ(G), G⟩/σ² for J_Σ[M] = d/dτ E Φ(τM + G). Route (R2), the shorter: per entry, Fubini out
+coordinate ij (as `integral_stdPi_insertNth`) and differentiate the translated 1-d density under the integral; Φ bounded
+measurable suffices, no derivative of Φ. Route (R1 + Stein): J = E DΦ(G) by dominated differentiation, then `stein_stdPi`
+per entry; its everywhere-HasFDerivAt hypothesis holds (Φ_ε is C¹ at 0 too, see Setting), so no a.e. variant is needed,
+but Φ's Fréchet derivative, a polynomial bound on it (‖DN(G)‖ ≤ 1/ε + c‖G‖/ε², DP bounded on the unit ball) and the
+transport from `stdPi (mn)` to the matrix law are missing. Jensen and Wendel only give the explicit constant; J = jI
+(Schur) is not attempted.
 
 ### 4. Near-isotropic Σ: positive, explicit constant (theorem)
 
@@ -386,18 +399,24 @@ x ↦ x²/(x+ε) is convex, so Jensen gives E ≥ (17/25)(E‖G‖)²/(E‖G‖ 
 
   |⟨A, (J_Σ − J_{σ²I}) M⟩| ≤ (√6/2) (121/100) √r ‖Δ‖_F σ⁻³ ‖A‖‖M‖,
 
-so λ_min(J_Σ) ≥ j(σ) − (√6/2)(121/100)√r ‖Δ‖_F/σ³, and every eigenvalue of J_Σ lies in the disc of that radius around
-j(σ). With ε₀ = 0 this is positive whenever
+so λ_min(J_Σ) ≥ j(σ) − (√6/2)(121/100)√r ‖Δ‖_F/σ³, and every (complex) eigenvalue of J_Σ lies in the disc of that
+radius around j(σ). With σ j(σ) ≥ b(ε₀) := (17/25) c_k²/(mn(c_k + ε₀)) (Theorem I, k = mn, ε₀ = ε/σ) both the symmetric
+part and every real part are positive whenever
+
+  ‖Σ/λ_min(Σ) − I‖_F < 2 b(ε₀) / (√6 · (121/100) · √r) =: τ_{m,n}(ε₀),
+
+and at ε₀ = 0, using b(0) ≥ (17/25)/√(mn+1), whenever
 
   ‖Σ/λ_min(Σ) − I‖_F < (2·17/25) / (√6 · (121/100) · √r · √(mn+1)) =: τ_{m,n}
 
-(τ = 0.145 for 2×2, 0.056 for 4×4, ~0.46 n^{−3/2} for n×n), with c = (17/25)/(σ√(mn+1)) − (√6/2)(1.21)√r‖Δ‖_F/σ³.
+(τ = 0.1451 for 2×2 (0.1525 with the exact c₄), 0.0556 for 4×4, 0.4589/(√n √(n²+1)) ≈ 0.4589 n^{−3/2} for n×n;
+ε₀ > 0 lowers it, e.g. τ_{2,2}(1) = 0.0995), with c = (17/25)/(σ√(mn+1)) − (√6/2)(1.21)√r‖Δ‖_F/σ³.
 
 *Proof.* Σ_t = σ²I + tΔ. By (R2) ⟨A, J_t M⟩ = −∫ f_A ∂_M p_t with f_A = ⟨A, Φ⟩, p_t the N(0, Σ_t) density, and ∂_t p_t =
 ½ Δ : ∇²p_t (heat equation). Thus d/dt⟨A, J_t M⟩ = ½ E_t[f_A(G) · H₃(G)[M, Δ]], where H₃ is the third Hermite tensor of
 N(0, Σ_t). Whitening (W = Σ_t^{−1/2}G), H₃[M, Δ] = He₃[m̃ ⊗ D̃](W) with m̃ = Σ_t^{−1/2}M, D̃ = Σ_t^{−1/2}ΔΣ_t^{−1/2}, and
 E He₃[T]² = 3!‖Sym T‖² ≤ 6‖m̃‖²‖D̃‖_F². Cauchy–Schwarz with ‖f_A‖_{L²} ≤ ‖A‖ sup‖Φ‖_F ≤ ‖A‖ (121/100)√r and λ_min(Σ_t) ≥ σ²,
-then integrate over t ∈ [0, 1]. ∎
+then integrate over t ∈ [0, 1]. Δ ⪰ 0 since σ² = λ_min(Σ), so λ_min(Σ_t) ≥ σ² for all t. ∎
 
 This is a perturbative region only; it shrinks with the shape, and §5 shows that no condition-number-free statement exists.
 
@@ -460,8 +479,8 @@ differs from the ε₀ → 0 column by ≤ 0.04 (≤ 1.4 combined SE).
 
 So in this family the sign change happens at κ_c ≈ 10⁴ (linear interpolation in ln δ: δ_c ≈ 1.03·10⁻⁴, ≈ 2% statistical
 error): λ_ts is positive at κ = 6.7·10³ (23 SE) and negative at κ = 1.4·10⁴ (24 SE); at κ = 10⁴ it is not resolved from
-zero (1.7 SE). For 2×2 Theorem P covers κ − 1 ≲ 0.07: the true threshold is four orders of magnitude further out, but
-finite.
+zero (1.7 SE). Here ‖Σ_δ/λ_min − I‖_F = 1/δ = κ − 1, so for 2×2 Theorem P covers κ − 1 < τ_{2,2} = 0.145 (0.152 with
+the exact c₄): the true threshold is four orders of magnitude further out, but finite.
 
 **Generalisation (same proof).** For any shape and a rank-one Σ = vec(A)vec(A)ᵀ, J on A^⊥ is
 E[DP(x(g)Â)|_{A^⊥}/(|g|‖A‖ + ε)], which as ε₀ → 0 behaves like 2φ(0) ln(1/ε₀) · DP(Â)|_{A^⊥}. Hence a negative eigenvalue
@@ -516,5 +535,6 @@ rank-deficient (there Φ(Y) ∈ span(I) a.s.).
 
 The fixed-memory linear-response derivation needs E Φ(Y) = 0 (M1: always), a finite nondegenerate Γ (§7: always for
 Σ ≻ 0) and a positive susceptibility J. Only the last can fail: it fails for noise concentrated near a matrix ray with a
-bad normalised spectrum (§5); it is proved positive for isotropic (Theorem I) and near-isotropic (Theorem P) noise and
+bad normalised spectrum (§5); it is proved positive for isotropic (Theorem I: any shape, ε ≥ 0) and near-isotropic
+(Theorem P: ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n}(ε₀)) noise and
 numerically positive for every independent-entry / Kronecker Σ tried (§6).

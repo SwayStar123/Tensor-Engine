@@ -202,7 +202,7 @@ lemma gline_taylor_pos {m₀ C₀ σ Λ e : ℝ} (he : 0 < e) (hΛ : 0 ≤ Λ) (
           (Real.abs_le_sqrt (by linarith)) (H x))
       convex_univ (Set.mem_univ 0) (Set.mem_univ τ)
     simpa using this
-  have h := taylor_sq (hasDerivAt_gline (m₀ := m₀) (C₀ := C₀) e he hσ) hLip r
+  have h := taylor_sq (hasDerivAt_gline (m₀ := m₀) (C₀ := C₀) e he hσ) r fun τ _ => hLip τ
   simpa [D, show (2 + 4 * Λ) / e ^ 2 / 2 = (1 + 2 * Λ) / e ^ 2 by ring] using h
 
 lemma dform_self {C e : ℝ} (he : 0 < e) : dform C C |C| e = e / (|C| + e) ^ 2 := by
@@ -229,8 +229,8 @@ lemma gline_taylor_zero {m₀ C₀ Λ e : ℝ} (he : 0 < e) (hΛ : 0 ≤ Λ)
     simp only [gline, phi, add_zero, Real.sqrt_sq_eq_abs, add_comm m₀ τ]
   simp only [hg, add_zero, Real.sqrt_sq_eq_abs, dform_self he]
   have h := taylor_sq (g := fun τ => phi e (τ + m₀)) (D := fun τ => e / (|τ + m₀| + e) ^ 2) (M := 2 / e ^ 2)
-    (fun τ => (hasDerivAt_phi he (τ + m₀)).comp_add_const τ m₀)
-    (fun τ => by simpa using abs_dphi_sub_le he (τ + m₀) (0 + m₀)) r
+    (fun τ => (hasDerivAt_phi he (τ + m₀)).comp_add_const τ m₀) r
+    (fun τ _ => by simpa using abs_dphi_sub_le he (τ + m₀) (0 + m₀))
   refine (by simpa using h : _ ≤ 2 / e ^ 2 / 2 * r ^ 2).trans ?_
   have : 2 / e ^ 2 / 2 = 1 / e ^ 2 := by ring
   rw [this, div_mul_eq_mul_div, div_mul_eq_mul_div]

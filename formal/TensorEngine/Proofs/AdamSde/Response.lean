@@ -1,7 +1,7 @@
 /- The second-order response bound for the Adam step under iid N(0, 1) innovations (`claims/adam_sde.py`): pointwise
    in x, the step along x + τ𝟙 obeys the Taylor bound of `AdamSde/Line.lean` with
    |Σ a y| ≤ Λ √(Σ c y²), Λ = √(Σ a²/c) (weighted Cauchy–Schwarz); integrating gives
-   |E upd(ξ + r𝟙) − E upd(ξ) − r E D| ≤ (1 + 2Λ) r² / e² for the pathwise derivative D at r = 0. -/
+   |E upd(ξ + (τ + r)𝟙) − E upd(ξ + τ𝟙) − r E D(ξ + τ𝟙)| ≤ (1 + 2Λ) r² / e² for the pathwise derivative D. -/
 import TensorEngine.Proofs.AdamSde.Line
 import TensorEngine.Proofs.AdamSde.Basic
 
@@ -101,32 +101,39 @@ lemma abs_stepD_le {a c : Fin n → ℝ} {e : ℝ} (he : 0 < e) (hc0 : ∀ k, 0 
   refine abs_dform_le he (Real.sqrt_nonneg _) (Real.sqrt_nonneg _) (Real.abs_le_sqrt (by linarith)) ?_
   simpa using line_hyp hc0 hac ha hc x 0
 
-/-- The integrated bound: |E upd(ξ + r𝟙) − E upd(ξ) − r E D| ≤ (1 + 2Λ) r² / e². -/
+lemma integrable_stepD {a c : Fin n → ℝ} {e : ℝ} (he : 0 < e) (hc0 : ∀ k, 0 ≤ c k) (hac : ∀ k, c k = 0 → a k = 0)
+    (ha : ∑ k, a k = 1) (hc : ∑ k, c k = 1) (τ : ℝ) :
+    Integrable (fun x : Fin n → ℝ => stepD a c e (fun k => x k + τ)) (γ n) :=
+  Integrable.mono' (integrable_const ((1 + Real.sqrt (∑ k, a k ^ 2 / c k)) / e))
+    ((measurable_stepD a c e).comp (by fun_prop)).aestronglyMeasurable
+    (Filter.Eventually.of_forall fun x => by
+      rw [Real.norm_eq_abs]
+      exact abs_stepD_le he hc0 hac ha hc _)
+
+/-- The integrated bound at base shift τ: |E upd(ξ + (τ + r)𝟙) − E upd(ξ + τ𝟙) − r E D(ξ + τ𝟙)| ≤ (1 + 2Λ) r² / e². -/
 lemma response_bound {a c : Fin n → ℝ} {e : ℝ} (he : 0 < e) (hc0 : ∀ k, 0 ≤ c k) (hac : ∀ k, c k = 0 → a k = 0)
-    (ha : ∑ k, a k = 1) (hc : ∑ k, c k = 1) (r : ℝ) :
-    |∫ x, upd a c e (fun k => x k + r) ∂γ n - ∫ x, upd a c e x ∂γ n - r * ∫ x, stepD a c e x ∂γ n| ≤
+    (ha : ∑ k, a k = 1) (hc : ∑ k, c k = 1) (τ r : ℝ) :
+    |∫ x, upd a c e (fun k => x k + τ + r) ∂γ n - ∫ x, upd a c e (fun k => x k + τ) ∂γ n -
+        r * ∫ x, stepD a c e (fun k => x k + τ) ∂γ n| ≤
       (1 + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * r ^ 2 := by
   have h1 : Integrable (fun y : ℝ => y) N1 := by simpa using integrable_pow_gauss 1
-  have iR : ∀ s : ℝ, Integrable (fun x : Fin n → ℝ => upd a c e (fun k => x k + s)) (γ n) := fun s => by
-    simpa [add_comm] using integrable_upd_shift h1 a c he s
-  have i0 : Integrable (fun x : Fin n → ℝ => upd a c e x) (γ n) := by simpa using iR 0
-  have iD : Integrable (stepD a c e) (γ n) :=
-    Integrable.mono' (integrable_const ((1 + Real.sqrt (∑ k, a k ^ 2 / c k)) / e))
-      (measurable_stepD a c e).aestronglyMeasurable
-      (Filter.Eventually.of_forall fun x => by
-        rw [Real.norm_eq_abs]
-        exact abs_stepD_le he hc0 hac ha hc x)
-  have hint : ∫ x, upd a c e (fun k => x k + r) ∂γ n - ∫ x, upd a c e x ∂γ n - r * ∫ x, stepD a c e x ∂γ n =
-      ∫ x, (upd a c e (fun k => x k + r) - upd a c e x - r * stepD a c e x) ∂γ n := by
-    rw [integral_sub (f := fun x => upd a c e (fun k => x k + r) - upd a c e x) (iR r |>.sub i0)
-      (iD.const_mul r), integral_sub (iR r) i0, integral_const_mul]
+  have iR : ∀ s : ℝ, Integrable (fun x : Fin n → ℝ => upd a c e (fun k => x k + τ + s)) (γ n) := fun s => by
+    simpa only [add_comm, add_left_comm, add_assoc] using integrable_upd_shift h1 a c he (τ + s)
+  have i0 : Integrable (fun x : Fin n → ℝ => upd a c e (fun k => x k + τ)) (γ n) := by simpa using iR 0
+  have iD := integrable_stepD he hc0 hac ha hc τ
+  set F : (Fin n → ℝ) → ℝ := fun x => upd a c e (fun k => x k + τ + r)
+  set F0 : (Fin n → ℝ) → ℝ := fun x => upd a c e (fun k => x k + τ)
+  set D0 : (Fin n → ℝ) → ℝ := fun x => stepD a c e (fun k => x k + τ)
+  have hint : ∫ x, F x ∂γ n - ∫ x, F0 x ∂γ n - r * ∫ x, D0 x ∂γ n = ∫ x, (F x - F0 x - r * D0 x) ∂γ n := by
+    have iF : Integrable F (γ n) := iR r
+    rw [integral_sub (f := fun x => F x - F0 x) (g := fun x => r * D0 x) (iF.sub i0) (iD.const_mul r),
+      integral_sub iF i0, integral_const_mul]
   rw [hint]
-  have := norm_integral_le_of_norm_le_const (μ := γ n)
-    (f := fun x => upd a c e (fun k => x k + r) - upd a c e x - r * stepD a c e x)
+  have := norm_integral_le_of_norm_le_const (μ := γ n) (f := fun x => F x - F0 x - r * D0 x)
     (C := (1 + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * r ^ 2)
     (Filter.Eventually.of_forall fun x => by
       rw [Real.norm_eq_abs]
-      exact step_taylor he hc0 hac ha hc x r)
+      exact step_taylor he hc0 hac ha hc (fun k => x k + τ) r)
   simpa using this
 
 end TensorEngine.AdamSde

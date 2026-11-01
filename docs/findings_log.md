@@ -20,11 +20,16 @@ float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not input
   filter). The slow class's diffusion constant is the bias-corrected v(κ) ≥ 1 (v(2) = 1.607), not the integrated-OU
   value 0.381 at κ = 2. `adam_clock_rule.md`'s ninth follow-up note gives the latter for a stationary momentum; that is
   not the shipped step (zero-initialised, bias-corrected), and the note now says so. Its exponents are unaffected.
-- **Muon.** The executed map's susceptibility is positive for isotropic and near-isotropic noise (paper proofs) and
-  numerically for independent-entry / Kronecker noise, but indefinite for noise concentrated near a matrix ray with a
-  bad normalised spectrum: in a 2x2 family the sign changes at condition number ≈ 1e4, and a rigorous interval
-  enclosure (mpmath, `experiments/muon_susceptibility.py cert`) of the noise-ray limit is negative at ε₀ = 1e-4, 1e-5
-  and 1e-7. Fixed-memory Muon's √(B/D) rule cannot be derived without a spectral premise; the engine's refusal stands.
+- **Muon.** The executed map's susceptibility J (λ_min of its symmetric part; also the real eigenvalue where one is
+  forced) is proved positive (paper) for isotropic noise, any shape and ε ≥ 0 (J = jI, σj ≥ (17/25)/√(mn+1) at ε = 0;
+  Lean has the descent step in expectation, `post_filter_muon_descent_mean`), and for ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n} =
+  1.36/(√6·1.21·√min(m,n)·√(mn+1)) (0.145 at 2x2, 0.056 at 4x4, ≈ 0.46 n^-3/2; a smaller threshold for ε₀ > 0);
+  numerically positive for independent-entry / Kronecker noise. Counterexample: 2x2, Σ = ½vec(I)vec(I)ᵀ + δI. At δ = 0
+  the traceless-symmetric eigenvalue L(ε₀) has rigorous enclosures (`python -m experiments.muon_susceptibility cert`,
+  mpmath interval arithmetic, ~5 min) [0.7998, 0.8143] at ε₀ = 1e-3, [−2.6273, −2.6153] at 1e-4, [−6.0865, −6.0606] at
+  1e-5, [−13.854, −12.343] at 1e-7, so it is negative for small δ > 0 (continuity); Monte Carlo puts the sign change at
+  condition number ≈ 1e4. Fixed-memory Muon's √(B/D) rule cannot be derived without a spectral premise; the engine's
+  refusal stands.
 
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 

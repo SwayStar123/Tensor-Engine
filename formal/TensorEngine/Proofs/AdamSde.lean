@@ -126,7 +126,7 @@ theorem adam_sde_linear_response_identity_holds : adam_sde_linear_response_ident
   have hbound : ∀ s, |(∫ ω, u s ω) - (∫ ω, u 0 ω) - s * ∫ x, stepD a c e x ∂γ n| ≤
       (1 + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * s ^ 2 := fun s => by
     rw [hR s, hR 0]
-    simpa using response_bound he hc0 hac ha hc s
+    simpa using response_bound he hc0 hac ha hc 0 s
   have hder : HasDerivAt (fun r => ∫ ω, u r ω) (∫ x, stepD a c e x ∂γ n) 0 :=
     hasDerivAt_of_sq_bound hbound
   have hJ : J = ∫ x, stepD a c e x ∂γ n :=

@@ -711,6 +711,12 @@ class SecondMoment(Choice):
         return self is not SecondMoment.BLOCK
 
     @property
+    def squares_mean(self) -> bool:
+        """Whether V is the EMA of a mean of squared gradients (one entry's, a row's or a column's), so one entry's step
+        is Σ a g / (√(Σ c g²) + eps) over its block's window (the AdamSde claims' form; not the factored ratio)."""
+        return self in (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
+
+    @property
     def published_power(self) -> int:
         """Where its paper puts eps: on g^2 (2, Adafactor's eps1) or on sqrt(V) (1)."""
         return 2 if self is SecondMoment.FACTORED else 1
@@ -860,13 +866,17 @@ class Elementwise(Transform):
 
     @property
     def centring_claims(self):
-        # about one coordinate's own step Σ a g / (√(Σ c g²) + ε) (per-entry Adam, whatever eps > 0), reaching the
-        # executed op through the tie; not a row, column, block or factored estimator
-        return (ADAM_SDE_EXECUTED_TIE, ADAM_SDE_CENTRING) if self.step_form is StepForm.ADAM else ()
+        # one coordinate's step Σ a g / (√(Σ c g²) + ε) over its window (whatever eps > 0): per entry, reaching the
+        # executed op through the tie; a row or column block is the same form at zero mean, its other entries'
+        # innovations in V with a = 0 (tests/test_adam_sde_variants.py ties the executed step); not factored, not eps on g²
+        if self.step_form is StepForm.ADAM:
+            return ADAM_SDE_EXECUTED_TIE, ADAM_SDE_CENTRING
+        return (ADAM_SDE_CENTRING,) if self.damped and self.power == 1 and self.moment.squares_mean else ()
 
     @property
     def response_claims(self):
-        if not self.centring_claims:
+        # per entry only: a block's response to its entry's own mean shifts part of V (no directional claim yet)
+        if self.step_form is not StepForm.ADAM:
             return ()
         return self.centring_claims + (
             ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
@@ -875,7 +885,7 @@ class Elementwise(Transform):
 
     @property
     def response_scope(self):
-        return ADAM_RESPONSE_SCOPE if self.centring_claims else None
+        return ADAM_RESPONSE_SCOPE if self.response_claims else None
 
     @property
     def normalises_after_filter(self):

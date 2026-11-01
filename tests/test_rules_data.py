@@ -97,17 +97,26 @@ def test_derivation_assumed_rejects_malformed_json(malformed):
     (ADAM, TrainingScale(corrector_status="computed"), "corrector_status", "computed"),
     (ADAM, TrainingScale(), "offset_certificate_status", "unchecked"),
     (ADAM, TrainingScale(), "augmented_state", "integrated Ornstein-Uhlenbeck first moment"),
-    (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration"),
+    (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", innovations=None),
      "biased_drift", "finite skew-induced stationary drift"),
     (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
      "response_source", "transform_declared"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
+     "response_source", "derived"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
+     "offset_certificate_status", "passed"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
+     "offset_certificate_status", "unchecked"),
     (LION, TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
      "response_source", "underived"),
     (Chain(Elementwise(memory_class="fixed")),
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
-                   innovations="gaussian"),
-     "response_source", "derived"),
+                   innovations="sign_symmetric"),
+     "response_source", "transform_declared"),
     (Chain(Elementwise(memory_class="fixed")),
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
                    innovations="sign_symmetric"),
@@ -126,12 +135,12 @@ def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, 
     assert getattr(loaded.rules["W_h1"], field) == value
 
 
-def test_gaussian_innovations_reach_the_exported_assumptions():
+def test_innovation_laws_reach_the_exported_assumptions():
     optimizer = Chain(Elementwise(memory_class="fixed"))
     ranges = (("batch", 8, 8), ("tokens", 1024, 1024))
     derivation = derive_for(mlp(biases=False), optimizer)
     exported = {}
-    for law in (None, "gaussian"):
+    for law in (None, "sign_symmetric", "gaussian"):
         training = TrainingScale(axis_ranges=ranges, mean_noise_ratio=1, innovations=law)
         rules = parameterize(derivation, optimizer, training=training)
         data = export_rules(derivation, rules, optimizer=optimizer, training=training,
@@ -139,29 +148,34 @@ def test_gaussian_innovations_reach_the_exported_assumptions():
         loaded = load_rules(json.loads(json.dumps(data)))
         assert loaded.rules["W_h1"].assumes == rules["W_h1"].assumes
         exported[law] = data["parameters"]["W_h1"]
-    stated = {item["name"] for item in exported[None]["rests_on"]}
-    derived = {item["name"] for item in exported["gaussian"]["rests_on"]}
-    assert {"centred fixed-memory response law", "fixed-memory offset condition"} <= stated
-    assert "Gaussian innovations, frozen parameter" in derived and "iid gaussian innovations" in derived
-    assert not derived & {"centred fixed-memory response law", "centred response with nonzero susceptibility",
-                          "fixed-memory offset condition"}
-    assert exported["gaussian"]["entries"] == exported[None]["entries"]
+    names = {law: {item["name"] for item in entry["rests_on"]} for law, entry in exported.items()}
+    stated_law = {"centred fixed-memory response law", "centred response with nonzero susceptibility"}
+    assert stated_law | {"fixed-memory offset condition"} <= names[None]
+    assert not names[None] & {"iid sign-symmetric innovations", "Gaussian response not derived"}
+    assert stated_law | {"iid sign-symmetric innovations", "Gaussian response not derived"} <= names["sign_symmetric"]
+    assert not names["sign_symmetric"] & {"fixed-memory offset condition", "iid Gaussian innovations, frozen parameter"}
+    assert {"iid Gaussian innovations, frozen parameter", "iid sign-symmetric innovations"} <= names["gaussian"]
+    assert not names["gaussian"] & (stated_law | {"fixed-memory offset condition", "Gaussian response not derived"})
+    assert exported["gaussian"]["entries"] == exported["sign_symmetric"]["entries"] == exported[None]["entries"]
 
 
-def test_unread_innovations_reach_the_exported_assumptions():
-    training = TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
-                             innovations="gaussian")
+def test_innovations_leave_unclaimed_rules_unstated_in_the_export():
     derivation = derive_for(mlp(biases=False), ADAM)
-    rules = parameterize(derivation, ADAM, training=training)
-    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
-                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
-    (unread,) = [item for item in data["parameters"]["W_h1"]["rests_on"] if item["name"] == "innovations not read"]
-    assert "slow memory" in unread["statement"]
-    assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].assumes == rules["W_h1"].assumes
+    ranges = (("batch", 8, 8), ("tokens", 1024, 1024))
+    exported = []
+    for law in (None, "gaussian"):
+        training = TrainingScale(axis_ranges=ranges, mean_noise_ratio=1, innovations=law)
+        rules = parameterize(derivation, ADAM, training=training)
+        data = export_rules(derivation, rules, optimizer=ADAM, training=training,
+                            base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+        assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].assumes == rules["W_h1"].assumes
+        exported.append(data["parameters"]["W_h1"]["rests_on"])
+    assert exported[0] == exported[1]
 
 
 def test_undetermined_skew_coefficients_survive_public_export():
-    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
+    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
+                             innovations=None)
     optimizer = Chain(Elementwise(memory_class="fixed"))
     derivation = derive_for(mlp(biases=False), optimizer)
     rules = parameterize(derivation, optimizer, training=training)

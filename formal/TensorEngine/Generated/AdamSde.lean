@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- For any weight rows a, c, innovations ξ, f, e and s > 0: Σ a (f + s ξ) / (√(Σ c (f + s ξ)²) + e s) = Σ a (f/s + ξ) / (√(Σ c (f/s + ξ)²) + e). So the law of the steps depends on (f, s, ε) only through r = f / s and e = ε / s.
     Used by: Elementwise.response_claims, read by sde.schedule; the change of variables behind its co-scaled eps (EpsilonResponse.CO_SCALED): the step at gradients f + s ξ and ε = e s is the step at f / s + ξ and e.
-    Read by (generated): calculus.Elementwise.response_claims. -/
+    Read by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scale_invariance_identity : Prop :=
   ∀ (n : ℕ) (a c ξ : Fin n → ℝ) (f s e : ℝ), 0 < s →
     (∑ k, a k * (f + s * ξ k)) / (Real.sqrt (∑ k, c k * (f + s * ξ k) ^ 2) + e * s) =
@@ -17,7 +17,7 @@ def adam_sde_scale_invariance_identity : Prop :=
 
 /-- For iid innovations ξ with a sign-symmetric integrable law μ (μ∘neg = μ, E|ξ| < ∞), any weight rows a, c and e > 0, the step u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e) is integrable, odd in mean, E u(−r) = −E u(r), and E u(0) = 0.
     Used by: Elementwise.centring_claims and response_claims, read by sde.schedule; for stated sign-symmetric innovations (Gaussian among them), the zero offset of the fixed-memory step at every batch size, with no B vs √D condition, and the centring of the Gaussian response.
-    Read by (generated): calculus.Elementwise.centring_claims. -/
+    Read by (generated): calculus.Elementwise.centring_claims, filter_transforms.AdEMAMix.centring_claims. -/
 def adam_sde_centring_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
@@ -29,7 +29,7 @@ def adam_sde_centring_identity : Prop :=
 
 /-- For iid innovations with a sign-symmetric law μ and E ξ² < ∞: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and bounded measurable φ (the integrand is integrable, so the zero is not the Bochner convention for non-integrable integrands); hence at r = 0 two steps u_s, u_t over a common window (rows a₁, c₁ and a₂, c₂, e > 0) have Cov(u_s, u_t) = Σ_k a₁_k a₂_k E[ξ_k² ψ₁ ψ₂] with ψ = 1 / (√(Σ c ξ²) + e), which is ≥ 0 when a₁_k a₂_k ≥ 0.
     Used by: Elementwise.response_claims, read by sde.schedule; the covariance kernel of two steps sharing innovations, behind its integrated covariance for Adam.
-    Read by (generated): calculus.Elementwise.response_claims. -/
+    Read by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_cross_covariance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
@@ -46,7 +46,7 @@ def adam_sde_cross_covariance_identity : Prop :=
 
 /-- For iid N(0, 1) innovations, ANY weight rows a, c and e > 0, R(r) = E u(r), u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e), is differentiable at every r with R'(r) = E[u(r) Σ_k ξ_k] (Gaussian shift along 𝟙: the derivative falls on the density), and R'(0) = J = Σ_k a_k E[ξ_k² / (√(Σ c ξ²) + e)] (sign flips remove the cross terms).
     Used by: Elementwise.response_claims, read by sde.schedule; Adam's linear susceptibility under Gaussian innovations: R(r) = E u(r) is differentiable with R'(0) = J.
-    Read by (generated): calculus.Elementwise.response_claims. -/
+    Read by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_susceptibility_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
@@ -116,7 +116,7 @@ def adam_sde_denominator_window_identity : Prop :=
 
 /-- For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 with Σ_k c_tk = 1 over a common window and e > 0, S = Σ_t u_t and M = Σ_t Σ_k a_tk ξ_k (W_k = Σ_t a_tk) satisfy Var M = Σ W², Σ_k (Σ_t a_tk / (√(1 + 2c_tk) + e))² ≤ Var S, Σ W² / (√3 + e)² ≤ Var S ≤ Σ W² / e², and |Var S − Σ W² / (1 + e)²| ≤ 2√6 / (e² (1 + e)) Σ_k W_k Σ_t a_tk ρ_t. The 1/e² bound is vacuous at the shipped e; the e-free bound Var S ≤ Σ_k (Σ_t a_tk / √c_tk)² holds when c_tk = 0 ⇒ a_tk = 0 (|ξ_k| Σ_t a_tk ψ_t ≤ Σ_t a_tk / √c_tk pathwise).
     Used by: Elementwise.response_claims, read by sde.schedule; at r = 0, Adam's integrated covariance (Gamma = 2qb with q = 0) is within e-dependent factors of Var M_K at every batch size.
-    Read by (generated): calculus.Elementwise.response_claims. -/
+    Read by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_integrated_covariance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n K : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin K → Fin n → ℝ) (e : ℝ),

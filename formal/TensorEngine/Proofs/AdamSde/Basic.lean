@@ -44,6 +44,15 @@ lemma integrable_vec {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
     Integrable (fun ω => F (fun k => ξ k ω)) :=
   (hasLaw_vec hind hlaw).integrable_comp hF
 
+omit [IsProbabilityMeasure μ] in
+lemma integrable_of_vec {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) μ)
+    {F : (Fin n → ℝ) → ℝ} (hF : Measurable F) (h : Integrable (fun ω => F (fun k => ξ k ω))) :
+    Integrable F (Measure.pi fun _ : Fin n => μ) := by
+  have hX := hasLaw_vec hind hlaw
+  rw [← hX.map_eq]
+  exact (integrable_map_measure hF.aestronglyMeasurable hX.aemeasurable).2 h
+
 /-! ### Coordinates of μ^n -/
 
 lemma indep_coords : iIndepFun (fun k (x : Fin n → ℝ) => x k) (Measure.pi fun _ : Fin n => μ) :=
