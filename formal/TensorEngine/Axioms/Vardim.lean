@@ -93,5 +93,6 @@ namespace TensorEngine
 #print axioms VardimReal.classRows_eq_history
 #print axioms VardimReal.rationalProfile_cvp
 #print axioms VardimReal.rational_profiles_cvp_cauchy
+#print axioms VardimReal.tanh_real_ratio_instance
 
 end TensorEngine

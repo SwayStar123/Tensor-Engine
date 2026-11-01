@@ -145,4 +145,23 @@ theorem netsor_master_vardim_real_lipschitz [Fintype C] (ρ : C → ℝ) (hρ : 
     (rationalProfile_cvp S ρ hρ P hLψ c ψ hψ)
   exact ⟨F, hF, hall⟩
 
+/-- tanhSpec (forward use, then transposed reuse) is a Lipschitz moment-free program of horizon 2. -/
+theorem tanh_lipschitzProgram : LipschitzProgram tanhSpec 2 1 :=
+  tanh_propagation_witness.2.2.2.2.2.2.choose.toLipschitzProgram
+
+/-- The irrational class ratios ρ_false = √2, ρ_true = 1. -/
+def tanhRatio (c : Bool) : ℝ := if c then 1 else Real.sqrt 2
+
+/-- A nondegenerate instance: the transposed output averaged by ψ = Σu at ratios (√2, 1). -/
+theorem tanh_real_ratio_instance :
+    ∃ F, Tendsto (tanhSpec.profileLimit tanh_lipschitzProgram tanhRatio false fun u => ∑ j, u j) atTop (𝓝 F) ∧
+      ∀ n : ℕ → Bool → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (tanhRatio c))) →
+        CvP (fun m => law tanhSpec (n m))
+          (fun m W => empiricalAverage tanhSpec (n m) (execute tanhSpec (n m) W 2) false fun u => ∑ j, u j) F := by
+  refine netsor_master_vardim_real_lipschitz tanhSpec tanhRatio (fun c => ?_) tanh_lipschitzProgram zero_le_one
+    false _ fun u v => ?_
+  · cases c <;> simp [tanhRatio]
+  · rw [one_mul, ← Finset.sum_sub_distrib]
+    exact Finset.abs_sum_le_sum_abs _ _
+
 end TensorEngine.VardimReal

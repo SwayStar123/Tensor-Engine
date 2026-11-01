@@ -1350,6 +1350,7 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   proves `execute` at widths `m·s(c)` is `Blocks.bvars` (`execute_eq_natView`, `classRows_eq_history`; channel bound
   `max_c s(c)`), so `netsor_master_vardim_commensurate` discharges `rational_profiles_cvp_cauchy`'s `hcv`.
 - **Open:** F = E ψ(Z_ρ) (source §3.6); pseudo-Lipschitz φ and tests at real ratios; moment-dependent inputs.
+  Energy test x² not covered (ψ must be ℓ¹-Lipschitz).
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.
