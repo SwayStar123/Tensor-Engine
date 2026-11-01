@@ -369,8 +369,9 @@ BOUNDED_DECAY_FORWARD = Claim(
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
     statement=("For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] "
-               "and has derivative magnitude at most |g_min| / 4. The shipped g_min = -5 cap preserves these "
-               "bounds and enforces the float32 contraction gap."),
+               "and has derivative magnitude at most |g_min| / 4. Lean covers the uncapped core only; the executed "
+               "float32 cap min(h, 1 - 2^-24) is in `act_lipschitz`'s Lean, and its contraction gap is a Python "
+               "certificate (`activations.Float32Contraction`)."),
     terms=((),),
     lean_identity="""
 ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,

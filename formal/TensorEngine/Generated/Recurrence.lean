@@ -193,7 +193,7 @@ def shortconv_window_scaling : Prop :=
     (N ^ σ) ^ 2 * (N ^ t * (N ^ t * (N ^ ξ) ^ 2)) = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * t + (1 : ℝ) * ξ)) ^ 2 ∧
     (N ^ σ) ^ 2 * (N ^ t * (N ^ ξ) ^ 2) = (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * t + (1 : ℝ) * ξ)) ^ 2
 
-/-- For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4. The shipped g_min = -5 cap preserves these bounds and enforces the float32 contraction gap.
+/-- For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4. Lean covers the uncapped core only; the executed float32 cap min(h, 1 - 2^-24) is in `act_lipschitz`'s Lean, and its contraction gap is a Python certificate (`activations.Float32Contraction`).
     Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings).
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def bounded_decay_forward_identity : Prop :=
