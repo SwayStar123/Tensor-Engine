@@ -6,17 +6,14 @@ import TensorEngine.Proofs.Vardim
 import TensorEngine.Proofs.Blocks.CDCMasterSquare
 import TensorEngine.Proofs.Blocks.CDCRecursionAdjoint
 import TensorEngine.Proofs.Blocks.CDCZdotOriginal
-import TensorEngine.Proofs.Programs.FiniteTypes.LLN
-import TensorEngine.Proofs.Programs.FiniteTypes.Inputs
-import TensorEngine.Proofs.Programs.FiniteTypes.RectExec
 
 namespace TensorEngine
 
 #print axioms rectangular_master_univ_identity_holds
-#print axioms rectangular_relu_mlp_identity_holds
+#print axioms rectangular_relu_backprop_identity_holds
 #print axioms rectangular_transpose_limit_identity_holds
 #print axioms rectangular_univ_witness_identity_holds
-#print axioms stacked_relu_mlp_identity_holds
+#print axioms stacked_relu_backprop_identity_holds
 #print axioms cdc_class_master_identity_holds
 #print axioms cdc_channel_factorization_identity_holds
 #print axioms cdc_expansion_witness_identity_holds
@@ -27,6 +24,8 @@ namespace TensorEngine
 #print axioms cdc_master_commensurate_identity_holds
 #print axioms cdc_zdot_identification_identity_holds
 #print axioms cdc_plus_master_commensurate_identity_holds
+#print axioms cdc_moment_feedback_witness_identity_holds
+#print axioms cdc_silu_universality_witness_identity_holds
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy
 #print axioms Blocks.block_univ_expansion
@@ -65,11 +64,26 @@ namespace TensorEngine
 #print axioms Blocks.CDC.limitMoment_eq_classLimit
 #print axioms Blocks.CDC.limitMoment_eq_frozen_canonical
 #print axioms Blocks.CDC.blockDot_normal_original
-#print axioms Programs.FiniteTypes.lln_param_types
-#print axioms Programs.FiniteTypes.resample_law
-#print axioms Programs.FiniteTypes.linear_crop
-#print axioms Programs.FiniteTypes.linearT_crop
-#print axioms Programs.FiniteTypes.crop_weights_law
-#print axioms Programs.FiniteTypes.rectRun_eq_crop
+#print axioms Blocks.CDC.inputCov_eq_canonical
+#print axioms Blocks.CDC.blockHat_kernel_canonical
+#print axioms Blocks.CDC.expansion_canonicalDot_eq_input
+#print axioms Blocks.CDC.expansion_canonical_mean
+#print axioms Blocks.CDC.four_expansion_canonicalDot
+#print axioms Blocks.CDC.MomentWitness.final_input_reads_moment
+#print axioms Blocks.CDC.MomentWitness.limit_feedback
+#print axioms Blocks.CDC.MomentWitness.limit_mean
+#print axioms Blocks.CDC.polySmooth_silu_coord
+#print axioms Blocks.CDC.siluExpansion_polySmooth
+#print axioms Blocks.CDC.siluExpansion_output
+#print axioms Blocks.CDC.integral_silu_mul_gaussian
+#print axioms Blocks.CDC.Backprop.executed_forward
+#print axioms Blocks.CDC.Backprop.executed_backward
+#print axioms Blocks.CDC.Backprop.backward_loss_derivative
+#print axioms Blocks.CDC.Backprop.stored_aspect_ratios
+#print axioms Blocks.CDC.Backprop.master_scaled
+#print axioms Blocks.CDC.Backprop.master_four
+#print axioms Blocks.CDC.Backprop.Stacked.forward_eq_dense
+#print axioms Blocks.CDC.Backprop.Stacked.backward_eq_dense
+#print axioms Blocks.CDC.Backprop.Stacked.up_law
 
 end TensorEngine

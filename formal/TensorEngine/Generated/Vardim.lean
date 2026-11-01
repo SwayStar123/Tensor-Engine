@@ -14,6 +14,12 @@ import TensorEngine.Proofs.Blocks.CDCWitness
 import TensorEngine.Proofs.Blocks.CDCRecursionWitness
 import TensorEngine.Proofs.Blocks.CDCMaster
 import TensorEngine.Proofs.Blocks.CDCMasterFrozen
+import TensorEngine.Proofs.Blocks.CDCCanonicalKernel
+import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
+import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
+import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
+import TensorEngine.Proofs.Blocks.CDCNonlinearWitness
+import TensorEngine.Proofs.Blocks.CDCBackpropStacked
 open MeasureTheory
 open Filter
 open Topology
@@ -31,12 +37,14 @@ def rectangular_master_univ_identity : Prop :=
       ∀ ε > 0, Tendsto (fun m => Blocks.denseIidLaw S μ m
         {W | ε ≤ |(∑ j, f (Blocks.bvars S m W K j)) / m - Blocks.blockLimit S K f|}) atTop (𝓝 0)
 
-/-- For every fixed positive integer d, the executed m -> d*m -> m ReLU MLP on the all-ones input, two independent iid Gaussian matrices normalized by their own fan-in, has empirical output mean square converging in probability to 1/2. The network is Blocks.RectMLP.run, nested Ops.linear calls; its equality to Blocks.bvars and the evaluation of blockLimit as 1/2 are proved. Includes d=4 with all regularity and rank conditions discharged. Initialization only; no claim about trained outputs or arbitrary inputs.
-    Used by: tests/test_claims_vardim.py: engine-derived rectangular ReLU graph and TP output energy.. -/
-def rectangular_relu_mlp_identity : Prop :=
-  ∀ (d : ℕ) (hd : 0 < d) (ε : ℝ), 0 < ε →
-    Tendsto (fun m => Blocks.denseLaw (Blocks.RectMLP.spec d hd) m
-      {W | ε ≤ |Ops.meanSquare (m * 1) (Blocks.RectMLP.run d hd m W) - 1 / 2|}) atTop (𝓝 0)
+/-- The typed CDC m -> d*m -> m ReLU MLP with independent Gaussian matrices A and B computes A*1, then B*ReLU(A*1), then reuses B transposed on the output cotangent 1. Its executed forward energy tends to 1/2 and its hidden cotangent energy tends to 1/d, both by netsor_master_vardim_commensurate. All matrices retain their original fan-in normalization. At d=4 this energy is 1/4: the stored up/down out/in ratios are 4 and 1/4, matching GrownMatrix.gauss.rho. Exact forward/backward execution and the directional derivative of loss=sum(output) with respect to the ReLU output are proved. This is the down-projection backward pass at initialization.
+    Used by: tests/test_claims_vardim.py: rectangular ReLU graph cotangent and GrownMatrix.gauss.rho.. -/
+def rectangular_relu_backprop_identity : Prop :=
+  ∀ (d : ℕ) (hd : 0 < d),
+    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hd).blocks m)
+      (fun m W => Ops.meanSquare (m * 1) (Blocks.CDC.Backprop.forward d hd m W)) (1 / 2 : ℝ) ∧
+    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hd).blocks m)
+      (fun m W => Ops.meanSquare (m * d) (Blocks.CDC.Backprop.backward d hd m W)) (1 / (d : ℝ))
 
 /-- The actual reused-weight network z=W^T(W*1/sqrt(m))/sqrt(m), W an n by m iid standard Gaussian matrix, satisfies E[(mean(z)-n/m)^2]=2*n/m^2 for n,m>0. Consequently, for any positive integer dimension sequences with m tending to infinity and n/m tending to a finite real rho, mean(z) converges in probability to rho. The dimensions need not be exact rational multiples; rho=0 is allowed and n need not diverge. This is one two-use network statistic, NOT the variable-dimension master theorem.
     Used by: Validation of the nonzero transpose correction for changing rectangular dimensions.. -/
@@ -56,12 +64,16 @@ def rectangular_univ_witness_identity : Prop :=
     {W | ε ≤ |(∑ j, Blocks.expTest 4 (by decide)
       (Blocks.bvars (Blocks.expSpec 4 (by decide)) m W 2 j)) / m - 4|}) atTop (𝓝 0)
 
-/-- With m heads of fixed dimension dh>0, each head applies its independent dh by m Gaussian matrix to the same all-ones input with factor 1/sqrt(m), followed by ReLU. Merge the heads and apply an independent m by (m*dh) Gaussian down projection with factor 1/sqrt(m*dh). The executed output mean square converges in probability to 1/2. Exact forward flattening and the sum of headwise transpose actions are proved for arbitrary weights; this is a broadcast stack, not a general attention or trained stack.
+/-- With m heads of fixed dimension dh>0, each head applies its independent dh by m Gaussian matrix to the same all-ones input with factor 1/sqrt(m), followed by ReLU. Merge the heads and apply an independent m by (m*dh) Gaussian down projection with factor 1/sqrt(m*dh). Reuse this down projection transposed on the output cotangent 1. Forward energy converges to 1/2 and merged head cotangent energy to 1/dh by the new CDC master theorem, transferred through exact headwise/dense execution identities. This is the down-projection backward pass of a broadcast stack, not attention backprop.
     Used by: tests/test_claims_vardim.py: growing broadcast head stacks in GraphModel and LimitModel.. -/
-def stacked_relu_mlp_identity : Prop :=
-  ∀ (dh : ℕ) (hdh : 0 < dh) (ε : ℝ), 0 < ε →
-    Tendsto (fun m => Blocks.denseLaw (Blocks.RectMLP.spec dh hdh) m
-      {W | ε ≤ |Ops.meanSquare (m * 1) (Blocks.StackedMLP.run dh hdh m W) - 1 / 2|}) atTop (𝓝 0)
+def stacked_relu_backprop_identity : Prop :=
+  ∀ (dh : ℕ) (hdh : 0 < dh),
+    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hdh).blocks m)
+      (fun m W => Ops.meanSquare (m * 1)
+        (Blocks.CDC.Backprop.Stacked.forward dh hdh m W)) (1 / 2 : ℝ) ∧
+    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hdh).blocks m)
+      (fun m W => Ops.meanSquare (m * dh)
+        (Blocks.flatIn m dh (Blocks.CDC.Backprop.Stacked.backward dh hdh m W))) (1 / (dh : ℝ))
 
 /-- A coordinatewise CDC.Spec has class dimensions m*size(c), positive fixed integer sizes, scalar nonlinearities reading only histories of their own class, and scalar moments normalized by the class's actual coordinate count. If both scalar maps are jointly pseudo-Lipschitz and the embedded program is rank stable, every pseudo-Lipschitz class-coordinate empirical average converges in probability to classLimit. The latter is the existing embedded Gaussian blockLimit; scalar covariance and regression characterizations are provided by cdc_master_commensurate and cdc_plus_master_commensurate. The finite law is that of the executed dense Gaussian program, with reuse and transposes. Without moment-dependent inputs the rank hypothesis is discharged by the existing theorem.
     Used by: Typed common-dimension-class bridge for the rectangular TP limit; no rule consumes this claim.. -/
@@ -87,11 +99,15 @@ def cdc_channel_factorization_identity : Prop :=
       Blocks.blockLimit S.blocks K (Blocks.CDC.classProductTest S c f) =
         ∏ a, Blocks.CDC.classLimit S K c (f a)
 
-/-- For every fixed positive integer d, the Boolean-class CDC expansion program (class widths m and d*m) is exactly expSpec d. Its actual transposed output's class-coordinate average converges in probability to d. Thus the CDC hypotheses hold on a growing random network with a nonzero transpose correction.
+/-- For every fixed positive integer d, the Boolean-class Gaussian CDC expansion program (class widths m and d*m) has canonicalDot=d pointwise, computed directly from its one-term canonical adjoint regression, with original input X=1. Centering the Gaussian hat gives canonical mean d, and netsor_master_vardim_commensurate gives the actual transposed class-average limit d. No old expansion block-limit theorem is used.
     Used by: Nonzero typed CDC example with all moment-free regularity conditions discharged.. -/
 def cdc_expansion_witness_identity : Prop :=
   ∀ (d : ℕ) (hd : 0 < d),
-    Blocks.CDC.classLimit (Blocks.CDC.expansion d hd) 2 false (fun u => u 1) = d ∧
+    (∀ ξ : Fin (2 * (d * d)) → ℝ,
+      (Blocks.CDC.canonicalDot (Blocks.CDC.expansion d hd)
+        (Blocks.CDC.blockPL_of_jointPL (Blocks.CDC.expansion_jointPL d hd).1
+          (Blocks.CDC.expansion_jointPL d hd).2) (1 : Fin 2) :
+        (Fin (2 * (d * d)) → ℝ) → ℝ) ξ = (d : ℝ)) ∧
     Programs.CvP (fun m => (Blocks.denseLaw (Blocks.CDC.expansion d hd).blocks m).map
       (Blocks.CDC.classRows (Blocks.CDC.expansion d hd) m 2 false))
       (fun m x => (∑ q : Fin (m * (Blocks.CDC.expansion d hd).size false), x q 1) /
@@ -122,18 +138,28 @@ def cdc_iid_law_identity : Prop :=
         Measure.pi (fun _ : Fin (S.size c) => (Programs.stdPi (K * (D * D))).map
           (fun ξ => Blocks.CDC.classZ S K c ξ b))
 
-/-- For a moment-free CDC program with jointly pseudo-Lipschitz scalar maps, the Gaussian part of the actual embedded limit has input Gram kernel E[XY] multiplied by size(inputClass)/size(matrixSource). Thus forward use has factor one and transpose use has the target/source aspect ratio. Distinct matrix-orientation classes or output channels have zero covariance. Arbitrary reuse and singular input Grams are allowed. inputCov includes the instruction scales sigma in its scalar input tests.
+/-- For a moment-free CDC program with jointly pseudo-Lipschitz scalar maps, the Gaussian parts of the actual embedded limit are jointly Gaussian and centered, with input Gram kernel E[XY] under the same canonicalClassRow law as the master theorem, multiplied by size(inputClass)/size(matrixSource). Thus forward use has factor one and transpose use has the target/source aspect ratio. Distinct matrix-orientation classes or output channels have zero covariance. Arbitrary reuse and singular input Grams are allowed. The scalar input tests include the instruction scales sigma.
     Used by: The rectangular Gaussian covariance recursion, including reused matrix orientations.. -/
 def cdc_gaussian_kernel_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D),
-    Programs.GenX.JointPL S.φ → Programs.GenX.JointPL S.ψ → Programs.GenX.MomentFree S.φ →
-    ∀ {K : ℕ} (k l : Fin K) (a c : Fin D),
+  ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D)
+    (hφ : Programs.GenX.JointPL S.φ) (hψ : Programs.GenX.JointPL S.ψ),
+    Programs.GenX.MomentFree S.φ → ∀ K,
+    ProbabilityTheory.HasGaussianLaw
+      (fun ξ (q : Fin K × Fin D) => Blocks.CDC.blockHat S q.1 q.2 ξ)
+      (Programs.stdPi (K * (D * D))) ∧
+    (∀ (k : Fin K) (a : Fin D),
+      (∫ ξ, Blocks.CDC.blockHat S k a ξ ∂Programs.stdPi (K * (D * D))) = 0) ∧
+    (∀ (k l : Fin K) (a c : Fin D),
       a.val < S.blocks.outD k → c.val < S.blocks.outD l →
       (∫ ξ, Blocks.CDC.blockHat S k a ξ * Blocks.CDC.blockHat S l c ξ
         ∂Programs.stdPi (K * (D * D))) =
         if Programs.cls S.mat S.tr k = Programs.cls S.mat S.tr l ∧ a = c then
           ((S.size (S.inputClass k) : ℝ) / S.size (S.source (S.mat k))) *
-            Blocks.CDC.inputCov S k l k.isLt.le l.isLt.le else 0
+            (∫ ξ, Blocks.CDC.inputTest S k k.isLt.le
+                (Blocks.CDC.canonicalClassRow S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K (S.inputClass k) ξ) *
+              Blocks.CDC.inputTest S l l.isLt.le
+                (Blocks.CDC.canonicalClassRow S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K (S.inputClass k) ξ)
+              ∂Programs.stdPi (K * (D * D))) else 0)
 
 /-- In the four-channel class of the m -> 4*m Gaussian expansion, the four squared forward coordinates each have mean one and second moment three, hence are not almost-everywhere constant. Their product expectation in the limit is one. A four-to-one transpose on ones has Gaussian variance four; the forward use has variance one. All regularity and rank requirements are discharged.
     Used by: Nondegenerate four-channel factorization and forward/transpose covariance witnesses.. -/
@@ -187,5 +213,30 @@ def cdc_plus_master_commensurate_identity : Prop :=
       (fun m x => (∑ q : Fin (m * S.size c), f (x q)) / (m * S.size c : ℕ))
       (∫ ξ, f (Blocks.CDC.canonicalClassRow (Blocks.CDC.frozen S K)
         (Blocks.CDC.frozen_blockPL S hφ hψ K) K c ξ) ∂Programs.stdPi (K * (D * D)))
+
+/-- A rectangular program with three independent Gaussian matrices feeds the first hidden empirical mean-square mu into a later input (1+mu)*u using the independent second hidden vector u. The original scalar map is not MomentFree; its original embedded RankStableG is discharged from distinct single-use matrices. Already at width one, the empirical moment is not almost surely constant and no deterministic multiplier can replace the feedback. netsor_plus_master_vardim_commensurate proves final output energy tends to 4, with limiting mean zero. No limiting moment or convergence is a hypothesis.
+    Used by: Non-moment-free witness for the rank-stable CDC NETSOR-plus theorem.. -/
+def cdc_moment_feedback_witness_identity : Prop :=
+  let S := Blocks.CDC.MomentWitness.spec
+  ¬ Programs.GenX.MomentFree S.φ ∧
+  Programs.GenX.RankStableG (Blocks.eMat S.blocks) (Blocks.eTr S.blocks) (Blocks.eσ S.blocks)
+    (Blocks.eφ S.blocks) (Blocks.eψ S.blocks) (3 * (2 * 2)) ∧
+  (∀ c : ℝ, ¬ (fun W => Blocks.bmom S.blocks 1 (Blocks.bvars S.blocks 1 W 2) 1)
+    =ᵐ[Blocks.denseLaw S.blocks 1] (fun _ => c)) ∧
+  (∀ c : ℝ, ¬ (fun W => Blocks.binp S.blocks 1 (Blocks.bvars S.blocks 1 W 2) 0 0)
+    =ᵐ[Blocks.denseLaw S.blocks 1] (fun W => c * Blocks.bvars S.blocks 1 W 2 0 1 0)) ∧
+  Programs.CvP (fun m => (Blocks.denseLaw S.blocks m).map (Blocks.CDC.classRows S m 3 false))
+    (fun m x => (∑ q : Fin (m * S.size false), x q 2 ^ 2) / (m * S.size false : ℕ)) 4
+
+/-- The executed rectangular network U^T SiLU(U*1/sqrt(m))/sqrt(m), U of shape d*m by m with independent Rademacher entries, has input-class empirical mean tending to d/2. The proof invokes netsor_master_vardim_commensurate_univ with every regularity and entry-moment hypothesis discharged. The activation is the shipped Ops.silu, proved PolySmooth and not affine; the entry law is proved different from Gaussian. The limit is positive for d>0 (2 at d=4).
+    Used by: Nonlinear PolySmooth witness for the commensurate iid universality theorem.. -/
+def cdc_silu_universality_witness_identity : Prop :=
+  (¬ ∃ a b : ℝ, ∀ x : ℝ, Ops.silu x = a * x + b) ∧
+  Programs.Univ.rademacher ≠ ProbabilityTheory.gaussianReal 0 1 ∧
+  (∀ (d : ℕ) (hd : 0 < d),
+    Programs.CvP (fun m => (Blocks.denseIidLaw (Blocks.CDC.siluExpansion d hd).blocks
+      Programs.Univ.rademacher m).map (Blocks.CDC.classRows (Blocks.CDC.siluExpansion d hd) m 2 false))
+      (fun m x => (∑ q : Fin (m * (Blocks.CDC.siluExpansion d hd).size false), x q 1) /
+        (m * (Blocks.CDC.siluExpansion d hd).size false : ℕ)) ((d : ℝ) / 2))
 
 end TensorEngine

@@ -1,4 +1,4 @@
-/- The CDC model at one unit-size class executes square networks, with unit covariance
+/- The unit-size CDC model has unit covariance
    and adjoint dimension factors. -/
 import TensorEngine.Proofs.Blocks.CDCRegularity
 import TensorEngine.Proofs.Blocks.CDCRecursionLaw
@@ -93,7 +93,7 @@ private lemma square_average_width (K : ℕ) (f : (Fin K → ℝ) → ℝ) :
   exact congrArg (fun n : ℕ => (∑ q, f (x q)) / (n : ℝ))
     (show m * S.size () = m by rw [square_size, Nat.mul_one])
 
-/-- The variable-dimension master specializes to actual square networks, with their full
+/-- The variable-dimension master specializes to the unit-size CDC model, with its full
     scalar history, normalization by width, and the unit-ratio Gaussian/regression row. -/
 theorem netsor_master_square_of_vardim
     (hφ : JointPL S.φ) (hψ : JointPL S.ψ) (hMF : MomentFree S.φ)
@@ -106,7 +106,7 @@ theorem netsor_master_square_of_vardim
   rw [square_canonicalClassRow, square_average_width] at h
   exact h
 
-/-- The square NETSOR+ corollary allows actual moment feedback. Rank stability is assumed
+/-- The unit-size CDC NETSOR+ corollary allows moment feedback. Rank stability is assumed
     for the original program; its limit moments determine the frozen canonical row. -/
 theorem netsor_plus_master_square_of_vardim
     (hφ : JointPL S.φ) (hψ : JointPL S.ψ) (K : ℕ)

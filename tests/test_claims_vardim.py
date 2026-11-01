@@ -13,10 +13,12 @@ import pytest
 import torch
 
 from tensor_engine import Graph, SGD, derive_for, parameterize
+from tensor_engine import torch_ops
 from tensor_engine.claims import AXIOMS_DIR, GENERATED_DIR, AREAS, axioms_lean, generated_lean
 from tensor_engine.claims import vardim
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import GrownMatrix, LimitModel
+from tensor_engine.tp.series import Series
 
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -27,12 +29,13 @@ def test_registered_claims_and_generated_statements_are_current():
     assert (GENERATED_DIR / "Vardim.lean").read_text() == generated_lean("Vardim")
     assert (AXIOMS_DIR / "Vardim.lean").read_text() == axioms_lean("Vardim")
     assert {c.name for c in vardim.CLAIMS} == {
-        "rectangular_master_univ", "rectangular_relu_mlp", "rectangular_transpose_limit",
-        "rectangular_univ_witness", "stacked_relu_mlp",
+        "rectangular_master_univ", "rectangular_relu_backprop", "rectangular_transpose_limit",
+        "rectangular_univ_witness", "stacked_relu_backprop",
         "cdc_class_master", "cdc_channel_factorization", "cdc_expansion_witness",
         "cdc_class_universality", "cdc_iid_law", "cdc_gaussian_kernel", "cdc_channel_witness",
         "cdc_master_commensurate", "cdc_zdot_identification",
         "cdc_plus_master_commensurate",
+        "cdc_moment_feedback_witness", "cdc_silu_universality_witness",
     }
 
 
@@ -88,7 +91,7 @@ def _graph(expansion=None, *, heads=None, head_dim=None):
 
 CASES = [pytest.param({"expansion": d}, id=f"mlp-{d}") for d in (1, 2, 4, 7)] + [
     pytest.param({"heads": h, "head_dim": d}, id=f"heads-{h}-dim-{d}")
-    # heads=8 is exactly StackedMLP.master (H=input width); the others are supplementary numeric coverage.
+    # heads=8 is exactly CDC.Backprop.Stacked (H=input width); the others are supplementary numeric coverage.
     for h, d in ((2, 3), (4, 4), (4, 8), (8, 4))
 ]
 
@@ -152,3 +155,64 @@ def test_rectangular_relu_energy_matches_tp_and_executed_graph(case):
     tolerance = 4 * math.sqrt(variance / len(seeds))
     assert sum(finite_energies) / len(seeds) == pytest.approx(0.5, abs=tolerance)
     assert sum(limit_energies) / len(seeds) == pytest.approx(0.5, abs=tolerance)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_rectangular_relu_down_transpose_cotangent_matches_vardim(case):
+    """CDC.Backprop: the ReLU-output cotangent of sum(y) is Bᵀ1, with energy 1/expansion."""
+    graph, base, derivation, rules = _graph(**case)
+    virtual, seeds = 128, (0, 11, 29, 47, 71, 101)
+    n_out = base["width"] * virtual
+    n_hidden = (base["hidden"] if "hidden" in base else base["heads"] * base["head_dim"]) * virtual
+    expansion = n_hidden / n_out
+    tokens = torch.zeros(1, 1, dtype=torch.long)
+    inputs = {"x": torch.ones(1, 1, 1, dtype=torch.float64)}
+    finite_energies, limit_energies = [], []
+    for seed in seeds:
+        limit = LimitModel(graph, derivation, rules, SGD, base, virtual=virtual, sample=16, seed=seed)
+        values = limit.forward(tokens, inputs=inputs)
+        up, down = limit.params["up__0"], limit.params["down__0"]
+        assert isinstance(up, GrownMatrix) and isinstance(down, GrownMatrix)
+        assert up.gauss.rho == pytest.approx(expansion)
+        assert down.gauss.rho == pytest.approx(1 / expansion)
+        output = values[("down", 0)]
+        # Seed the actual tape at the MLP output: the objective is sum(y), before the readout.
+        limit.tape.backward([(output, Series.of(torch.ones(output.shape, dtype=torch.float64)))])
+        cotangent = values[("relu", 0)].grad
+        assert cotangent is not None
+        assert set(cotangent.terms) == {0}
+        limit_energies.append(cotangent.coef(0).square().mean().item())
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(seed)
+            finite = GraphModel(graph, derivation, rules, Shape(base, {"width": virtual}, {})).double()
+        _, recorded = finite(tokens, inputs=inputs, record=True, retain_grad=True)
+        recorded["down"][0].sum().backward()
+        down_weight = finite.params["down__0"].reshape(n_out, n_hidden)
+        expected = down_weight.T @ torch.ones(n_out, dtype=torch.float64)
+        actual = recorded["relu"][0].grad
+        assert actual is not None
+        torch.testing.assert_close(actual.reshape(-1), expected, rtol=1e-12, atol=1e-12)
+        finite_energies.append(actual.square().mean().item())
+
+    # B has entry variance 1/n_hidden; Bᵀ1 has independent N(0, 1/expansion) entries.
+    variance = 2 / (expansion ** 2 * n_hidden)
+    tolerance = 4 * math.sqrt(variance / len(seeds))
+    assert sum(finite_energies) / len(seeds) == pytest.approx(1 / expansion, abs=tolerance)
+    assert sum(limit_energies) / len(seeds) == pytest.approx(1 / expansion, abs=tolerance)
+
+
+@pytest.mark.parametrize("d", [2, 4])
+def test_nonlinear_silu_rademacher_transpose_witness(d):
+    """The shipped SiLU in Uᵀ SiLU(U1/√m)/√m has mean d/2."""
+    m, trials = 64, 128
+    means = []
+    for seed in (0, 11, 29):
+        weights = (2 * torch.randint(0, 2, (trials, d * m, m),
+                                   generator=torch.Generator().manual_seed(seed)) - 1).to(torch.float64)
+        hidden = weights @ torch.ones(m, dtype=torch.float64) / math.sqrt(m)
+        activated = torch_ops.act(hidden, "silu")
+        output = (weights.transpose(1, 2) @ activated.unsqueeze(-1)).squeeze(-1) / math.sqrt(m)
+        means.extend(output.mean(-1).tolist())
+    # Symmetry gives E[Z SiLU(Z)]=1/2 even at finite m. E[Z⁴]≤3 bounds Var(mean)≤3d/m.
+    tolerance = 4 * math.sqrt(3 * d / (m * len(means)))
+    assert sum(means) / len(means) == pytest.approx(d / 2, abs=tolerance)

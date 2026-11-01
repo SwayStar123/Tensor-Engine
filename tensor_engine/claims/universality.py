@@ -37,8 +37,9 @@ _STD = ("standardised entry law (`Programs.Univ.Std`: probability, mean 0, varia
         "truncation are excluded")
 
 _POLY = ("every φ_k smooth with polynomially bounded derivatives (`Programs.Univ.PolySmooth`; formalised for "
-         "constants, coordinates, tanh, 1 - tanh² and their compositions, sums and constant multiples; sigmoid, GELU, "
-         "SiLU, softplus satisfy it on paper, not in Lean; NOT relu, which is not C^∞)")
+         "constants, coordinates, tanh, 1 - tanh² and their compositions, sums and constant multiples; "
+         "Ops.silu is also formalised by Blocks.CDC.polySmooth_silu_coord. GELU and softplus remain "
+         "paper-only examples here; NOT relu, which is not C^∞)")
 
 _VECTORS = ("Only the n x n matrices are drawn from the law: input maps, readouts and other vector-like parameters "
             "(fan not growing) are not covered and keep the Gaussian law, as the program's constant first input does.")

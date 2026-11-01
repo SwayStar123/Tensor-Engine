@@ -810,7 +810,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 Entries i.i.d. from a standardised law μ (mean 0, variance 1; the init rule fixes the variance); only the n×n hidden
 matrices are drawn from μ, input maps, readouts and biases keep the Gaussian law. Limit = the Gaussian init's, in
 probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
-- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (Lean: tanh; GELU, SiLU on paper; not relu), entries with
+- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (Lean: tanh, SiLU; GELU on paper; not relu), entries with
   every moment (`netsor_general_master_univ`) or sub-Gaussian (`_subg`; bounded laws: uniform, Rademacher): every
   pseudo-Lipschitz test function of every degree. Route: Golikov–Yang J.3 moment bounds + entry Lindeberg swap, the
   Gaussian theorem as a black box for the limit, then mollification
@@ -1320,25 +1320,33 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   moment-free inputs. `classZ_iid_stable` is a literal product-law identity; `classLimit_factorization_all_stable`
   covers product tests of every degree. The four squared forward channels have mean 1, second moment 3 and product
   expectation 1 (`fourFactor_nonconstant`, `fourExpansion_factorization`).
-- **Proved in Lean:** `blockHat_kernel` for moment-free programs with arbitrary reuse: centered jointly Gaussian hats, input Gram `E[XY]`,
-  forward factor 1 and transpose factor `size(target)/size(source)`, including singular Grams. `inputCov` includes
-  the instruction scales. TP3 §2.7 keeps entry variance `σ²/m` for the original matrix and its transpose;
+- **Proved in Lean:** `hasGaussianLaw_blockHat` and `integral_blockHat` give centered jointly Gaussian hats.
+  For moment-free `JointPL` programs, `blockHat_kernel_canonical` gives their input Gram `E[XY]` under the same `canonicalClassRow` law as the master,
+  with forward factor 1 and transpose factor `size(target)/size(source)`, including singular Grams and arbitrary reuse.
+  Scalar input tests include instruction scales. TP3 §2.7 keeps entry variance `σ²/m` for the original matrix and its transpose;
   with transposed fan-in `n`, this is `σ_transpose²/n` where `σ_transpose² = (n/m)σ²`.
-- **Proved in Lean:** `RectMLP.master_meanSquare` for `m → d*m → m` ReLU with independent fan-in-normalized Gaussian
-  matrices on ones: output energy tends to 1/2. `StackedMLP.master` gives the same limit for `m` broadcast heads of
-  fixed positive head dimension, with exact flattening/transpose identities. `RectangularTranspose.mean_tendsto`
-  covers arbitrary positive dimension sequences with `m → ∞`, `n/m → ρ`, even `ρ = 0`, for the actual reused
-  network `WᵀW1/m`; its mean tends to `ρ`, with exact centered MSE `2n/m²`.
+- **Proved in Lean:** `Backprop.master_forward_executed` and `Backprop.master_executed` specialize the new CDC master
+  to the `m → d*m → m` ReLU MLP, then reuse the down matrix transposed on the output cotangent 1. Forward energy
+  tends to 1/2 and the cotangent at the ReLU output has energy 1/d. At d=4 the stored up/down ratios are 4 and 1/4;
+  original fan-in normalization gives backward energy 1/4. `Backprop.Stacked` transfers both limits to m broadcast
+  heads of fixed positive head dimension by exact execution identities. The derivative of loss=sum(output) with
+  respect to the ReLU output is proved; this is the down-projection backward pass at initialization.
+- **Proved in Lean:** `expansion_canonicalDot` computes the nonzero correction `Ż=d·X=d`; centered hats and the new
+  master give output mean d (`expansion_canonical_master`). `MomentWitness` uses actual empirical mean-square μ in
+  `(1+μ)*u`, proves non-`MomentFree` input and original rank stability from distinct single-use matrices, and proves
+  feedback already at width one cannot be replaced by a fixed scalar. Its NETSOR+ output energy tends to 4 (`plus_master_energy`).
+  `siluExpansion_rademacher_master` uses shipped `Ops.silu`, proved nonlinear and `PolySmooth`, in a forward–SiLU–transpose
+  program; the new universality master gives mean d/2 under Rademacher entries. All witness hypotheses are discharged.
+- **Proved in Lean:** `RectangularTranspose.mean_tendsto` covers arbitrary positive dimension sequences with
+  `m → ∞`, `n/m → ρ`, even `ρ = 0`, for the two-use network `WᵀW1/m`; its mean tends to ρ with centered MSE `2n/m²`.
 - **Numerical evidence:** `tests/test_claims_vardim.py` uses `Graph → derive_for → parameterize → GraphModel/LimitModel`,
-  checking the emitted fan-in exponents, member dimensions/aspect ratios, dense/stacked execution and energy 1/2.
+  checking emitted fan-in exponents, `GrownMatrix.gauss.rho`, dense/stacked forward energy 1/2 and actual tape/autograd
+  cotangent energy 1/d. It also checks shipped SiLU on the Rademacher witness.
   These Python comparisons are not a Lean proof of the TP calculator. Initialization only; no trained-limit claim.
-- **Proved in Lean:** `Programs.FiniteTypes.rectRun_eq_crop` embeds arbitrary finite rectangular execution,
-  including reused transposes and history-dependent inputs; `crop_weights_law` proves the iid law of a
-  class-indexed cropped matrix family.
-  `lln_param_types` and `resample_law` handle typed square input maps. **Open:** for `n_c(n)/n → ρ_c > 0`, identify
-  the scalar CDC history/moment adapter with the typed source-gated input map, then prove `rowInv_succ_types`
-  (proposed) and the parameter/rank induction. The existing square row map uses one nonlinearity for every row.
-  These finite identities and the typed LLN do not establish an arbitrary-ratio master theorem.
+- **Open:** arbitrary `n_c(m)/m → ρ_c > 0`. The first missing estimate is uniform all-order empirical-moment
+  tightness for arbitrary-dimension executions with ratios bounded above and below. Crop/pad coupling then needs
+  `o_P(1)` stability for every PL average, including reuse/transposes; mean-square closeness alone is insufficient.
+  Rounded hidden widths need this extension unless the resulting dimensions lie on an exact commensurate ray.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.

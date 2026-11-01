@@ -218,9 +218,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
    - Task 56: proved fixed natural CDC sizes, rank-stable class averages, literal iid channel law, every-degree
      smooth iid universality, scalar Gaussian/adjoint-regression representation (rank-stable Gaussian NETSOR+ too), executed rectangular
-     ReLU MLP and broadcast-stack limits (`claims/vardim.py`). Arbitrary finite crop execution is proved; arbitrary
-     dimension-sequence limits need the scalar CDC/typed-input adapter identity, `rowInv_succ_types` (proposed),
-     then typed parameter convergence/rank stability. Layered Stiefel: rectangular Gaussian–Stiefel coupling;
+     ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
+     universality (`claims/vardim.py`). Arbitrary dimension sequences first need uniform all-order empirical-moment
+     tightness for arbitrary shapes with bounded positive ratios, then every-PL-average stability under crop/pad.
+     Hidden widths rounded up to a multiple are not covered unless the resulting dimensions lie on an exact commensurate ray.
+     Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
    - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
