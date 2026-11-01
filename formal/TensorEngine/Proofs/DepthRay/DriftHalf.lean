@@ -1,14 +1,11 @@
-/- The drift budget of the α = ½ prop channel on an executed Gaussian network: the linear residual stack
+/- The prefix bound of the α = ½ prop channel on an executed Gaussian network: the linear residual stack
    x_{l+1} = (I + c B_l) x_l, B_l iid N(0, 1/n), Gaussian readout (loss gradient -v/n at the output), one SGD step
-   to first order in its rates (blocks η, embedding ηE). Each prop increment Q_l = c B_l δx_l splits into the part
-   orthogonal to the backward signal g_{l+1} (pairwise orthogonal across blocks) and the backward-probe drift
-   along g_{l+1}; the drift budget Σ E‖b_l‖² ≤ (B/L²) Σ E‖δx_l‖² holds with B = 2c0²(L/n + (1 + 2/n)c0²), and
-   `prefix_l2` gives the prefix bound of `assumptions.DEPTH_COHERENCE` (`Rules.TrainedDeep.PrefixSlack`) in L², uniform
-   in the depth on L ≤ ρ n. Proof device: the Householder change of variables Z_l ↦ H(g_{l+1}) Z_l (`Rl_preserving`)
-   puts the backward probe on row 0 of Z_l, so the fresh part reads the other rows only. -/
+   to first order in its rates (blocks η, embedding ηE). At c = c0/√L the prop increments Q_l = c B_l δx_l satisfy
+   E‖Σ_{l<j} Q_l‖² ≤ e^{3c0²} c0² (5 + 3c0²)/L · Σ_{l<j} E‖δx_l‖² for every width and depth (`prefix_tangent`): the
+   prefix bound of `assumptions.DEPTH_COHERENCE` (`Rules.TrainedDeep.PrefixSlack`) in L². Proof device:
+   Σ_{l<j} Q_l = P_j g_j and δx_l = M_l g_l with P_j, M_l reading only the blocks before the isotropic backward signal
+   (`integral_Ag`), and the sign flip of block m makes the B_m-odd part of P_{m+1} orthogonal to its even part. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.MeasureTheory.Integral.Marginal
-import TensorEngine.Proofs.DepthRay.Prefix
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
 import TensorEngine.Proofs.Limits.Gaussian
@@ -75,20 +72,6 @@ lemma gb_congr {B B' : ℕ → Matrix (Fin n) (Fin n) ℝ} (v : Fin n → ℝ) :
     rw [gb_lt L c B v (by omega), gb_lt L c B' v (by omega), hB j le_rfl (by omega),
       gb_congr v k (j + 1) (by omega) fun m hm hmL => hB m (by omega) hmL]
 
-/-- Below block l, g_j reads block l only through its backward probe B_lᵀ g_{l+1}. -/
-lemma gb_probe {B B' : ℕ → Matrix (Fin n) (Fin n) ℝ} (v : Fin n → ℝ) {l : ℕ} (hl : l < L)
-    (hB : ∀ m, m ≠ l → B m = B' m)
-    (hp : (B l)ᵀ *ᵥ gb L c B v (l + 1) = (B' l)ᵀ *ᵥ gb L c B' v (l + 1)) :
-    ∀ k j, l - j = k → j ≤ l → gb L c B v j = gb L c B' v j
-  | 0, j, hk, hj => by
-    obtain rfl : j = l := by omega
-    have h1 := gb_congr L c v _ (j + 1) rfl fun m hm _ => hB m (by omega)
-    rw [gb.eq_1 L c B v j, gb.eq_1 L c B' v j]
-    simp only [hl, ↓reduceIte, hp, ← h1]
-  | k + 1, j, hk, hj => by
-    rw [gb_lt L c B v (by omega), gb_lt L c B' v (by omega), hB j (by omega),
-      gb_probe v hl hB hp k (j + 1) (by omega) (by omega)]
-
 lemma xs_congr {B B' : ℕ → Matrix (Fin n) (Fin n) ℝ} : ∀ l, (∀ m < l, B m = B' m) → xs c e B l = xs c e B' l
   | 0, _ => rfl
   | l + 1, hB => by
@@ -112,138 +95,27 @@ lemma gb_conj (S : Matrix (Fin n) (Fin n) ℝ) (hS : Sᵀ * S = 1) (B : ℕ → 
     simp only [transpose_add, transpose_one, transpose_smul, transpose_mul, transpose_transpose, add_mul,
       mul_add, one_mul, mul_one, smul_mul_assoc, mul_smul_comm, Matrix.mul_assoc, hS]
 
+/-- The prefix matrix with Σ_{l<j} Q_l = P_j g_j (`sum_Q_eq`): P_0 = 0, P_{m+1} = (P_m + c B_m M_m)(I + c B_m)ᵀ. -/
+noncomputable def Ps (B : ℕ → Matrix (Fin n) (Fin n) ℝ) : ℕ → Matrix (Fin n) (Fin n) ℝ
+  | 0 => 0
+  | m + 1 => (Ps B m + c • (B m * Ms c η ηE e B m)) * (1 + c • B m)ᵀ
+
+lemma sum_Q_eq (B : ℕ → Matrix (Fin n) (Fin n) ℝ) (v : Fin n → ℝ) :
+    ∀ j ≤ L, ∑ l ∈ range j, c • (B l *ᵥ dxs L c η ηE e B v l) = Ps c η ηE e B j *ᵥ gb L c B v j
+  | 0, _ => by simp [Ps]
+  | j + 1, hj => by
+    rw [sum_range_succ, sum_Q_eq B v j (by omega), dxs_eq L c η ηE e B v j (by omega),
+      gb_lt L c B v (show j < L by omega), Ps, ← mulVec_mulVec, add_mulVec, smul_mulVec]
+    simp only [mulVec_mulVec, Matrix.mul_assoc]
+
+lemma Ps_congr {B B' : ℕ → Matrix (Fin n) (Fin n) ℝ} :
+    ∀ l, (∀ m < l, B m = B' m) → Ps c η ηE e B l = Ps c η ηE e B' l
+  | 0, _ => rfl
+  | l + 1, hB => by
+    rw [Ps, Ps, hB l (by omega), Ps_congr l fun m hm => hB m (by omega),
+      Ms_congr c η ηE e l fun m hm => hB m (by omega)]
+
 end Net
-
-/-! ### The Householder reflection onto the first coordinate axis -/
-
-section Householder
-
-variable [NeZero n]
-
-/-- The first coordinate vector. -/
-noncomputable def e0 : Fin n → ℝ := Pi.single 0 1
-
-/-- The Euclidean norm √(g·g). -/
-noncomputable def nrm (g : Fin n → ℝ) : ℝ := Real.sqrt (g ⬝ᵥ g)
-
-/-- The direction of g (e0 at g = 0): the backward-probe direction of the drift. -/
-noncomputable def dir (g : Fin n → ℝ) : Fin n → ℝ := if g = 0 then e0 else (nrm g)⁻¹ • g
-
-/-- The Householder reflection with H g = |g| e0 (the identity when g is already on the ray of e0). -/
-noncomputable def hh (g : Fin n → ℝ) : Matrix (Fin n) (Fin n) ℝ :=
-  if g - nrm g • e0 = 0 then 1 else 1 - (2 / ((g - nrm g • e0) ⬝ᵥ (g - nrm g • e0))) •
-    vecMulVec (g - nrm g • e0) (g - nrm g • e0)
-
-lemma e0_dot_self : (e0 : Fin n → ℝ) ⬝ᵥ e0 = 1 := by simp [e0]
-
-lemma e0_dot (g : Fin n → ℝ) : e0 ⬝ᵥ g = g 0 := by simp [e0]
-
-lemma dot_e0 (g : Fin n → ℝ) : g ⬝ᵥ e0 = g 0 := by rw [dotProduct_comm, e0_dot]
-
-lemma e0_zero : (e0 : Fin n → ℝ) 0 = 1 := by simp [e0]
-
-omit [NeZero n] in
-lemma nrm_sq (g : Fin n → ℝ) : nrm g ^ 2 = g ⬝ᵥ g :=
-  Real.sq_sqrt (Finset.sum_nonneg fun i _ => mul_self_nonneg (g i))
-
-lemma hh_transpose (g : Fin n → ℝ) : (hh g)ᵀ = hh g := by
-  unfold hh
-  split_ifs
-  · exact transpose_one
-  · rw [transpose_sub, transpose_one, transpose_smul, transpose_vecMulVec]
-
-lemma hh_mul_self (g : Fin n → ℝ) : hh g * hh g = 1 := by
-  unfold hh
-  split_ifs with hu
-  · exact Matrix.one_mul 1
-  · set u := g - nrm g • e0
-    have hs : u ⬝ᵥ u ≠ 0 := by
-      intro h
-      exact hu (dotProduct_self_eq_zero.1 h)
-    have hk : 2 / (u ⬝ᵥ u) * (2 / (u ⬝ᵥ u)) * (u ⬝ᵥ u) = 2 / (u ⬝ᵥ u) + 2 / (u ⬝ᵥ u) := by
-      field_simp
-      ring
-    rw [sub_mul, mul_sub, mul_sub, Matrix.one_mul, Matrix.mul_one, Matrix.one_mul, smul_mul_smul,
-      vecMulVec_mul_vecMulVec, vecMulVec_smul, smul_smul, hk, add_smul]
-    abel
-
-lemma hh_mulVec_self (g : Fin n → ℝ) : hh g *ᵥ g = nrm g • e0 := by
-  unfold hh
-  split_ifs with hu
-  · rw [one_mulVec]
-    exact sub_eq_zero.1 hu
-  · set u := g - nrm g • e0 with hu_def
-    have hs : u ⬝ᵥ u ≠ 0 := fun h => hu (dotProduct_self_eq_zero.1 h)
-    have hug : u ⬝ᵥ u = 2 * (u ⬝ᵥ g) := by
-      have h2 := nrm_sq g
-      simp only [hu_def, sub_dotProduct, dotProduct_sub, smul_dotProduct, dotProduct_smul, smul_eq_mul, e0_dot,
-        dot_e0, e0_zero] at h2 ⊢
-      nlinarith [h2]
-    have hg : u ⬝ᵥ g ≠ 0 := fun h => hs (by rw [hug, h, mul_zero])
-    rw [sub_mulVec, one_mulVec, smul_mulVec, vecMulVec_mulVec, op_smul_eq_smul, smul_smul,
-      show 2 / (u ⬝ᵥ u) * (u ⬝ᵥ g) = 1 by rw [hug]; field_simp, one_smul, hu_def, sub_sub_cancel]
-
-/-- H e0 is the backward-probe direction. -/
-lemma hh_e0 (g : Fin n → ℝ) : hh g *ᵥ e0 = dir g := by
-  by_cases hg : g = 0
-  · subst hg
-    simp [hh, dir, nrm]
-  · have hn : nrm g ≠ 0 := by
-      intro h
-      have := nrm_sq g
-      rw [h] at this
-      exact hg (dotProduct_self_eq_zero.1 (by linarith))
-    have h1 : hh g *ᵥ (hh g *ᵥ g) = g := by rw [mulVec_mulVec, hh_mul_self, one_mulVec]
-    rw [hh_mulVec_self, mulVec_smul] at h1
-    calc hh g *ᵥ e0 = (nrm g)⁻¹ • (nrm g • hh g *ᵥ e0) := by rw [smul_smul, inv_mul_cancel₀ hn, one_smul]
-      _ = dir g := by rw [h1, dir]; simp [hg]
-
-omit [NeZero n] in
-lemma dot_orth {H : Matrix (Fin n) (Fin n) ℝ} (hH : Hᵀ * H = 1) (x y : Fin n → ℝ) :
-    (H *ᵥ x) ⬝ᵥ (H *ᵥ y) = x ⬝ᵥ y := by
-  rw [dotProduct_comm, dotProduct_mulVec, ← mulVec_transpose, mulVec_mulVec, hH, one_mulVec, dotProduct_comm]
-
-lemma hh_orth (g : Fin n → ℝ) : (hh g)ᵀ * hh g = 1 := by rw [hh_transpose, hh_mul_self]
-
-lemma dir_dot_self (g : Fin n → ℝ) : dir g ⬝ᵥ dir g = 1 := by
-  rw [← hh_e0, dot_orth (hh_orth g), e0_dot_self]
-
-omit [NeZero n] in
-lemma continuous_nrm : Continuous (nrm : (Fin n → ℝ) → ℝ) :=
-  (continuous_id.dotProduct continuous_id).sqrt
-
-lemma measurable_hh (a b : Fin n) : Measurable fun g : Fin n → ℝ => hh g a b := by
-  have hu : Continuous fun g : Fin n → ℝ => g - nrm g • e0 := continuous_id.sub (continuous_nrm.smul continuous_const)
-  have hset : MeasurableSet {g : Fin n → ℝ | g - nrm g • e0 = 0} :=
-    measurableSet_eq_fun hu.measurable measurable_const
-  simp only [hh, apply_ite (fun M : Matrix (Fin n) (Fin n) ℝ => M a b)]
-  refine Measurable.ite hset measurable_const ?_
-  simp only [Matrix.sub_apply, Matrix.smul_apply, vecMulVec_apply, smul_eq_mul]
-  refine measurable_const.sub ((measurable_const.div ?_).mul ?_)
-  · exact (hu.dotProduct hu).measurable
-  · exact ((continuous_apply a).comp hu |>.mul ((continuous_apply b).comp hu)).measurable
-
-lemma hh_entry_le (g : Fin n → ℝ) (a b : Fin n) : |hh g a b| ≤ 1 := by
-  have hs : ∀ k, hh g k a = hh g a k := fun k => by rw [← transpose_apply (hh g) a k, hh_transpose]
-  have h : ∑ k, hh g a k * hh g a k = 1 := by
-    simpa [mul_apply, one_apply, hs] using congrArg (fun M : Matrix (Fin n) (Fin n) ℝ => M a a) (hh_mul_self g)
-  have hle : hh g a b * hh g a b ≤ ∑ k, hh g a k * hh g a k :=
-    Finset.single_le_sum (f := fun k => hh g a k * hh g a k) (fun k _ => mul_self_nonneg _) (Finset.mem_univ b)
-  rw [h] at hle
-  exact abs_le_one_iff_mul_self_le_one.2 hle
-
-lemma measurable_dir : Measurable (dir : (Fin n → ℝ) → Fin n → ℝ) := by
-  unfold dir
-  exact Measurable.ite (measurableSet_singleton 0) measurable_const
-    ((continuous_nrm.measurable.inv).smul measurable_id)
-
-lemma dir_entry_le (g : Fin n → ℝ) (a : Fin n) : |dir g a| ≤ 1 := by
-  have hle : dir g a * dir g a ≤ dir g ⬝ᵥ dir g :=
-    Finset.single_le_sum (f := fun k => dir g k * dir g k) (fun k _ => mul_self_nonneg _) (Finset.mem_univ a)
-  rw [dir_dot_self] at hle
-  exact abs_le_one_iff_mul_self_le_one.2 hle
-
-end Householder
 
 /-! ### Gaussian toolkit on the iid N(0, 1) family indexed by a finite type -/
 
@@ -265,12 +137,6 @@ lemma Mom.coord (k : ι) : Mom (fun ω : ι → ℝ => ω k) := fun p =>
 lemma Mom.congr {f g : (ι → ℝ) → ℝ} (hg : Mom g) (h : ∀ ω, f ω = g ω) : Mom f := by
   rwa [show f = g from funext h]
 
-lemma Mom.of_abs_le {f g : (ι → ℝ) → ℝ} (hg : Mom g) (hf : AEStronglyMeasurable f (gaussPi ι))
-    (h : ∀ ω, |f ω| ≤ g ω) : Mom f := fun p =>
-  (hg p).of_le hf (Filter.Eventually.of_forall fun ω => by
-    rw [Real.norm_eq_abs, Real.norm_eq_abs]
-    exact (h ω).trans (le_abs_self _))
-
 lemma Mom.add {f g : (ι → ℝ) → ℝ} (hf : Mom f) (hg : Mom g) : Mom (fun ω => f ω + g ω) := fun p =>
   (hf p).add (hg p)
 
@@ -291,23 +157,12 @@ lemma Mom.mul {f g : (ι → ℝ) → ℝ} (hf : Mom f) (hg : Mom g) : Mom (fun 
         ENNReal.mul_inv_cancel (by simp) (by simp), one_mul]⟩
   exact (hf (2 * p)).fun_mul (hg (2 * p))
 
-lemma Mom.mul_bdd {f g : (ι → ℝ) → ℝ} (hf : Measurable f) {C : ℝ} (hC : ∀ ω, |f ω| ≤ C) (hg : Mom g) :
-    Mom (fun ω => f ω * g ω) := fun p =>
-  ((hg p).const_mul C).of_le (hf.aestronglyMeasurable.mul (hg p).aestronglyMeasurable)
-    (Filter.Eventually.of_forall fun ω => by
-      rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_mul, abs_mul]
-      exact mul_le_mul_of_nonneg_right ((hC ω).trans (le_abs_self C)) (abs_nonneg _))
-
 lemma Mom.memLp_two {f : (ι → ℝ) → ℝ} (hf : Mom f) : MemLp f 2 (gaussPi ι) := by
   have := hf 2
   rwa [Nat.cast_ofNat] at this
 
 lemma Mom.integrable {f : (ι → ℝ) → ℝ} (hf : Mom f) : Integrable f (gaussPi ι) :=
   hf.memLp_two.integrable one_le_two
-
-lemma Mom.comp {f : (ι → ℝ) → ℝ} (hf : Mom f) {R : (ι → ℝ) → ι → ℝ}
-    (hR : MeasurePreserving R (gaussPi ι) (gaussPi ι)) : Mom (fun ω => f (R ω)) := fun p =>
-  (hf p).comp_measurePreserving hR
 
 /-- Every coordinate of a random vector has every moment. -/
 def MomV {m : Type*} (u : (ι → ℝ) → m → ℝ) : Prop := ∀ a, Mom fun ω => u ω a
@@ -353,14 +208,6 @@ lemma MomV.fun_smul {f : (ι → ℝ) → ℝ} {u : (ι → ℝ) → m → ℝ} 
 
 lemma MomV.dot {u w : (ι → ℝ) → m → ℝ} (hu : MomV u) (hw : MomV w) : Mom fun ω => u ω ⬝ᵥ w ω :=
   Mom.sum _ fun a _ => (hu a).mul (hw a)
-
-lemma MomV.comp {u : (ι → ℝ) → m → ℝ} (hu : MomV u) {R : (ι → ℝ) → ι → ℝ}
-    (hR : MeasurePreserving R (gaussPi ι) (gaussPi ι)) : MomV fun ω => u (R ω) := fun a => (hu a).comp hR
-
-/-- A bounded measurable matrix (entries in [-1, 1]) times a moment vector. -/
-lemma MomV.bdd_mulVec {A : (ι → ℝ) → Matrix m m ℝ} (hAm : ∀ a b, Measurable fun ω => A ω a b)
-    (hA1 : ∀ ω a b, |A ω a b| ≤ 1) {u : (ι → ℝ) → m → ℝ} (hu : MomV u) : MomV fun ω => A ω *ᵥ u ω :=
-  fun a => Mom.sum _ fun b _ => Mom.mul_bdd (hAm a b) (hA1 · a b) (hu b)
 
 end Toolkit
 
@@ -437,69 +284,11 @@ theorem signed_perm_preserving (π : ι ≃ ι) (σ : ι → ℝ) (hσ : ∀ i, 
     · simp [h1, hij]
     · simp [h1]
 
-/-- A rotation of the coordinates in s that depends only on the coordinates outside s preserves the Gaussian
-    product law (Fubini over s: for fixed outer coordinates it is an orthogonal map of an iid Gaussian family). -/
-theorem skew_preserving (s : Finset ι) (K : (ι → ℝ) → Matrix s s ℝ) (hKm : ∀ i k, Measurable fun ω => K ω i k)
-    (hKdep : ∀ ω ω' : ι → ℝ, (∀ i, i ∉ s → ω i = ω' i) → K ω = K ω') (hKorth : ∀ ω, K ω * (K ω)ᵀ = 1) :
-    MeasurePreserving (fun ω i => if h : i ∈ s then (K ω *ᵥ fun k : s => ω k) ⟨i, h⟩ else ω i)
-      (gaussPi ι) (gaussPi ι) := by
-  set R := fun (ω : ι → ℝ) i => if h : i ∈ s then (K ω *ᵥ fun k : s => ω k) ⟨i, h⟩ else ω i with hRdef
-  have hmeas : Measurable R := by
-    refine measurable_pi_iff.2 fun i => ?_
-    by_cases h : i ∈ s
-    · simp only [hRdef, h, dite_true, mulVec, dotProduct]
-      exact Finset.measurable_sum _ fun k _ => (hKm _ _).mul (measurable_pi_apply _)
-    · simpa [hRdef, h] using measurable_pi_apply i
-  refine ⟨hmeas, ?_⟩
-  ext A hA
-  rw [Measure.map_apply hmeas hA, ← lintegral_indicator_one (hmeas hA), ← lintegral_indicator_one hA]
-  refine lintegral_eq_of_lmarginal_eq s (measurable_one.indicator (hmeas hA)) (measurable_one.indicator hA) ?_
-  · funext x
-    simp only [lmarginal]
-    have hupd : ∀ y : s → ℝ, R (Function.updateFinset x s y) = Function.updateFinset x s (K x *ᵥ y) := by
-      intro y
-      have hK : K (Function.updateFinset x s y) = K x := hKdep _ _ fun i hi => by
-        simp [Function.updateFinset_def, hi]
-      funext i
-      by_cases h : i ∈ s
-      · simp only [hRdef, h, dite_true]
-        rw [hK]
-        simp [Function.updateFinset_def, h]
-      · simp [hRdef, h, Function.updateFinset_def]
-    have hL : (Measure.pi fun _ : s => gaussianReal 0 1).map (mulVecLin (K x)) =
-        Measure.pi fun _ : s => gaussianReal 0 1 := by
-      refine Programs.map_linear_orthonormal (mulVecLin (K x)) fun i j => ?_
-      simp only [Programs.coefOf, mulVecLin_apply, mulVec_single_one, col_apply]
-      have := congrFun (congrFun (hKorth x) i) j
-      simpa [mul_apply, one_apply] using this
-    have hmU : Measurable (Function.updateFinset x s) := by
-      refine measurable_pi_iff.2 fun i => ?_
-      by_cases h : i ∈ s
-      · simpa [Function.updateFinset_def, h] using measurable_pi_apply (⟨i, h⟩ : s)
-      · simp [Function.updateFinset_def, h]
-    have hmL : Measurable (mulVecLin (K x)) := (LinearMap.continuous_of_finiteDimensional _).measurable
-    calc ∫⁻ y, (R ⁻¹' A).indicator 1 (Function.updateFinset x s y) ∂(Measure.pi fun _ : s => gaussianReal 0 1)
-        = ∫⁻ y, A.indicator 1 (Function.updateFinset x s (mulVecLin (K x) y))
-            ∂(Measure.pi fun _ : s => gaussianReal 0 1) := by
-          refine lintegral_congr fun y => ?_
-          rw [mulVecLin_apply, ← hupd]
-          rfl
-      _ = ∫⁻ y, A.indicator 1 (Function.updateFinset x s y)
-            ∂((Measure.pi fun _ : s => gaussianReal 0 1).map (mulVecLin (K x))) :=
-          (lintegral_map ((measurable_one.indicator hA).comp hmU) hmL).symm
-      _ = _ := by rw [hL]
-
 /-- Integrals are invariant under a measure-preserving map of the Gaussian family. -/
 lemma integral_comp_preserving {R : (ι → ℝ) → ι → ℝ} (hR : MeasurePreserving R (gaussPi ι) (gaussPi ι))
     {f : (ι → ℝ) → ℝ} (hf : AEStronglyMeasurable f (gaussPi ι)) :
     ∫ ω, f (R ω) ∂(gaussPi ι) = ∫ ω, f ω ∂(gaussPi ι) := by
   rw [← integral_map hR.measurable.aemeasurable (by rw [hR.map_eq]; exact hf), hR.map_eq]
-
-/-- A coordinate outside T is orthogonal to every moment function of the coordinates in T. -/
-lemma integral_coord_mul_dep (T : Finset ι) {k : ι} (hk : k ∉ T) {ψ : (ι → ℝ) → ℝ} (hψm : Measurable ψ)
-    (hψ : ∀ a a' : ι → ℝ, (∀ s ∈ T, a s = a' s) → ψ a = ψ a') : ∫ ω, ω k * ψ ω ∂(gaussPi ι) = 0 := by
-  rw [integral_mul_disjoint {k} T (by simpa using hk) (measurable_pi_apply k) hψm
-    (fun a a' h => h k (by simp)) hψ, integral_coord, zero_mul]
 
 variable {n : ℕ}
 
@@ -650,13 +439,13 @@ lemma G_congr {ω ω' : Idx n L → ℝ} {j : ℕ} (hj : j ≤ L) (h : ∀ i, j 
   rw [rd_congr L fun i hi => h i (by omega)]
   exact gb_congr L c _ (L - j) j rfl fun m hm _ => Wt_congr L fun i hi => h i (by omega)
 
-/-- M_l reads the coordinates of the blocks before l. -/
 lemma G_succ (ω : Idx n L → ℝ) {j : ℕ} (hj : j < L) :
     G L c ω j = G L c ω (j + 1) + c • ((Wt L ω j)ᵀ *ᵥ G L c ω (j + 1)) := by
   unfold G
   rw [gb.eq_1 L c (Wt L ω) (rd L ω) j]
   simp only [hj, ↓reduceIte]
 
+/-- M_l reads the coordinates of the blocks before l. -/
 lemma Mm_congr {ω ω' : Idx n L → ℝ} {l : ℕ} (h : ∀ i, bidx L i < l → ω i = ω' i) :
     Mm L c η ηE e ω l = Mm L c η ηE e ω' l :=
   Ms_congr c η ηE e l fun m hm => Wt_congr L fun i hi => h i (by omega)
@@ -702,9 +491,6 @@ lemma continuous_DX : ∀ l, Continuous fun ω : Idx n L → ℝ => DX L c η η
       ((((continuous_xs L c e l).dotProduct (continuous_xs L c e l)).const_mul _).smul
         (continuous_G L c _ (l + 1) rfl))
 
-lemma continuous_Qv (l : ℕ) : Continuous fun ω : Idx n L → ℝ => Qv L c η ηE e ω l :=
-  ((continuous_Wt (n := n) L l).matrix_mulVec (continuous_DX L c η ηE e l)).const_smul c
-
 lemma momM_Wt (m : ℕ) : MomM fun ω : Idx n L → ℝ => Wt L ω m := fun a b => by
   unfold Wt
   split_ifs
@@ -736,59 +522,6 @@ lemma momV_DX : ∀ l, MomV fun ω : Idx n L → ℝ => DX L c η ηE e ω l
     simp only [DX, dxs]
     exact ((momV_DX l).add (((momM_Wt L l).mulVec (momV_DX l)).smul c)).sub
       (MomV.fun_smul (((momV_xs L c e l).dot (momV_xs L c e l)).const_mul _) (momV_G L c _ (l + 1) rfl))
-
-lemma momV_Qv (l : ℕ) : MomV fun ω : Idx n L → ℝ => Qv L c η ηE e ω l :=
-  ((momM_Wt L l).mulVec (momV_DX L c η ηE e l)).smul c
-
-/-! ### The Householder change of variables of one block -/
-
-/-- The column of a block coordinate. -/
-def colI : Idx n L → Fin n
-  | .inl p => p.2.2
-  | .inr i => i
-
-/-- The coordinates of block l. -/
-def blk (l : Fin L) : Finset (Idx n L) :=
-  univ.map ⟨fun p : Fin n × Fin n => .inl (l, p), fun p q h => by simpa using h⟩
-
-lemma mem_blk {l : Fin L} {i : Idx n L} : i ∈ blk L l ↔ ∃ p : Fin n × Fin n, i = .inl (l, p) := by
-  simp only [blk, Finset.mem_map, Finset.mem_univ, true_and]
-  exact ⟨fun ⟨p, hp⟩ => ⟨p, hp.symm⟩, fun ⟨p, hp⟩ => ⟨p, hp.symm⟩⟩
-
-lemma sum_blk {l : Fin L} (f : Idx n L → ℝ) : ∑ k : blk L l, f k.1 = ∑ p : Fin n × Fin n, f (.inl (l, p)) := by
-  rw [Finset.sum_coe_sort (blk L l) f, blk, Finset.sum_map]
-  rfl
-
-/-- Left multiplication of block l by H, written on its coordinates. -/
-def kern (H : Matrix (Fin n) (Fin n) ℝ) (i k : Idx n L) : ℝ := if colI L i = colI L k then H (row L i) (row L k) else 0
-
-lemma kern_orth {H : Matrix (Fin n) (Fin n) ℝ} (hH : H * Hᵀ = 1) (l : Fin L) (i j : blk L l) :
-    ∑ k : blk L l, kern L H i.1 k.1 * kern L H j.1 k.1 = if i = j then 1 else 0 := by
-  obtain ⟨⟨a, b⟩, ha⟩ := (mem_blk L).1 i.2
-  obtain ⟨⟨a', b'⟩, ha'⟩ := (mem_blk L).1 j.2
-  rw [sum_blk L (fun k => kern L H i k * kern L H j k)]
-  simp only [kern, ha, ha', colI, row, Fintype.sum_prod_type]
-  rw [Finset.sum_comm]
-  simp only [mul_ite, ite_mul, zero_mul, mul_zero]
-  have hij : (i = j) ↔ (a = a' ∧ b = b') := by
-    rw [← Subtype.coe_inj, ha, ha']
-    simp
-  by_cases hb : b = b'
-  · subst hb
-    rw [Finset.sum_eq_single b (fun x _ hx => by simp [Ne.symm hx]) (by simp)]
-    simp only [ite_true]
-    have : ∑ x, H a x * H a' x = if a = a' then 1 else 0 := by
-      simpa [mul_apply, one_apply] using congrArg (fun M : Matrix (Fin n) (Fin n) ℝ => M a a') hH
-    rw [this]
-    by_cases haa : a = a'
-    · simp [haa, hij]
-    · simp [haa, hij]
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false fun h => hb ((hij.1 h).2))]
-    refine Finset.sum_eq_zero fun x _ => ?_
-    by_cases h1 : b = x
-    · subst h1
-      exact Finset.sum_eq_zero fun y _ => by simp [Ne.symm hb]
-    · simp [h1]
 
 /-! ### Isotropy of the backward signal (signed permutations of every block and the readout) -/
 
@@ -867,231 +600,136 @@ lemma iso_diag (j : ℕ) (a b : Fin n) :
   have h := integral_G_sym L c (Equiv.swap a b) (d := fun _ => 1) (fun _ => by norm_num) j a a
   simpa using h
 
-variable [NeZero n]
 
-/-- Isotropy: E|M_l g_{l+1}|² = E[|g_{l+1}|² ‖M_l‖_F²] / n (M_l and g_{l+1} read disjoint blocks; E g gᵀ ∝ I). -/
-lemma integral_Mg (l : ℕ) (hl : l < L) :
-    ∫ ω, (Mm L c η ηE e ω l *ᵥ G L c ω (l + 1)) ⬝ᵥ (Mm L c η ηE e ω l *ᵥ G L c ω (l + 1)) ∂(gaussPi (Idx n L))
-      = (n : ℝ)⁻¹ * ∫ ω, (G L c ω (l + 1) ⬝ᵥ G L c ω (l + 1)) * ∑ i, ∑ a, Mm L c η ηE e ω l i a ^ 2
-          ∂(gaussPi (Idx n L)) := by
-  set S : Finset (Idx n L) := univ.filter fun i => bidx L i < l
-  set T : Finset (Idx n L) := univ.filter fun i => l + 1 ≤ bidx L i
-  have hST : Disjoint S T := by
-    simp only [S, T, Finset.disjoint_filter]
-    intro i _ h1 h2
-    omega
-  have hMd : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ S, ω t = ω' t) → Mm L c η ηE e ω l = Mm L c η ηE e ω' l :=
-    fun ω ω' h => Mm_congr L c η ηE e fun i hi => h i (by simp [S, hi])
-  have hgd : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ T, ω t = ω' t) → G L c ω (l + 1) = G L c ω' (l + 1) :=
-    fun ω ω' h => G_congr L c hl fun i hi => h i (by simp only [T, Finset.mem_filter, Finset.mem_univ, true_and]; omega)
-  have hMc := continuous_Mm (n := n) L c η ηE e l
-  have hgc := continuous_G (n := n) L c _ (l + 1) rfl
-  have hMm : ∀ i a, Measurable fun ω : Idx n L → ℝ => Mm L c η ηE e ω l i a := fun i a =>
-    (continuous_apply_apply i a |>.comp hMc).measurable
-  have hgm : ∀ a, Measurable fun ω : Idx n L → ℝ => G L c ω (l + 1) a := fun a =>
-    ((continuous_apply a).comp hgc).measurable
-  have hM := momM_Mm (n := n) L c η ηE e l
-  have hg := momV_G (n := n) L c _ (l + 1) rfl
-  have hfac : ∀ i a a' b b', ∫ ω, (Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i a') *
-      (G L c ω (l + 1) b * G L c ω (l + 1) b') ∂(gaussPi (Idx n L))
-        = (∫ ω, Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i a' ∂(gaussPi (Idx n L))) *
-          ∫ ω, G L c ω (l + 1) b * G L c ω (l + 1) b' ∂(gaussPi (Idx n L)) := fun i a a' b b' =>
-    integral_mul_disjoint S T hST ((hMm i a).mul (hMm i a')) ((hgm b).mul (hgm b'))
-      (fun ω ω' h => by simp only [hMd ω ω' h]) (fun ω ω' h => by simp only [hgd ω ω' h])
-  set s0 := ∫ ω, G L c ω (l + 1) 0 * G L c ω (l + 1) 0 ∂(gaussPi (Idx n L))
-  have hiso : ∀ a b, ∫ ω, G L c ω (l + 1) a * G L c ω (l + 1) b ∂(gaussPi (Idx n L)) = if a = b then s0 else 0 :=
-    fun a b => by
-      split_ifs with hab
-      · subst hab
-        exact iso_diag L c _ a 0
-      · exact iso_off L c _ hab
-  have eL : ∀ ω : Idx n L → ℝ, (Mm L c η ηE e ω l *ᵥ G L c ω (l + 1)) ⬝ᵥ (Mm L c η ηE e ω l *ᵥ G L c ω (l + 1))
-      = ∑ i, ∑ a, ∑ b, (Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i b) *
-          (G L c ω (l + 1) a * G L c ω (l + 1) b) := fun ω => by
-    simp only [dotProduct, mulVec]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [Finset.sum_mul_sum]
-    exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring
-  have eR : ∀ ω : Idx n L → ℝ, (G L c ω (l + 1) ⬝ᵥ G L c ω (l + 1)) * ∑ i, ∑ a, Mm L c η ηE e ω l i a ^ 2
-      = ∑ b, ∑ i, ∑ a, (Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i a) *
-          (G L c ω (l + 1) b * G L c ω (l + 1) b) := fun ω => by
-    simp only [dotProduct, Finset.sum_mul]
-    refine Finset.sum_congr rfl fun b _ => ?_
-    rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun i _ => by rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun a _ => by ring
-  have hterm : ∀ i a b b', Mom fun ω : Idx n L → ℝ => (Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i b) *
-      (G L c ω (l + 1) b' * G L c ω (l + 1) b') := fun i a b b' => ((hM i a).mul (hM i b)).mul ((hg b').mul (hg b'))
-  have hterm2 : ∀ i a b, Mom fun ω : Idx n L → ℝ => (Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i b) *
-      (G L c ω (l + 1) a * G L c ω (l + 1) b) := fun i a b => ((hM i a).mul (hM i b)).mul ((hg a).mul (hg b))
-  simp_rw [eL, eR]
-  rw [integral_finsetSum _ fun i _ => (Mom.sum _ fun a _ => Mom.sum _ fun b _ => hterm2 i a b).integrable,
-    integral_finsetSum _ fun b _ => (Mom.sum _ fun i _ => Mom.sum _ fun a _ => hterm i a a b).integrable]
-  have hL : ∀ i, ∫ ω, ∑ a, ∑ b, (Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i b) *
-      (G L c ω (l + 1) a * G L c ω (l + 1) b) ∂(gaussPi (Idx n L))
-        = ∑ a, s0 * ∫ ω, Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i a ∂(gaussPi (Idx n L)) := fun i => by
-    rw [integral_finsetSum _ fun a _ => (Mom.sum _ fun b _ => hterm2 i a b).integrable]
-    refine Finset.sum_congr rfl fun a _ => ?_
-    rw [integral_finsetSum _ fun b _ => (hterm2 i a b).integrable,
-      Finset.sum_eq_single a (fun b _ hb => by rw [hfac, hiso, ite_eq_right_of_eq_false _ _ (eq_false (Ne.symm hb)),
-        mul_zero]) (by simp), hfac, hiso, ite_eq_left_of_eq_true _ _ (eq_self a), mul_comm]
-  have hR : ∀ b, ∫ ω, ∑ i, ∑ a, (Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i a) *
-      (G L c ω (l + 1) b * G L c ω (l + 1) b) ∂(gaussPi (Idx n L))
-        = ∑ i, ∑ a, s0 * ∫ ω, Mm L c η ηE e ω l i a * Mm L c η ηE e ω l i a ∂(gaussPi (Idx n L)) := fun b => by
-    rw [integral_finsetSum _ fun i _ => (Mom.sum _ fun a _ => hterm i a a b).integrable]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [integral_finsetSum _ fun a _ => (hterm i a a b).integrable]
-    refine Finset.sum_congr rfl fun a _ => ?_
-    rw [hfac, hiso, ite_eq_left_of_eq_true _ _ (eq_self b), mul_comm]
-  simp only [hL, hR, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-  have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (NeZero.ne n)
-  field_simp
+/-! ### The prefix matrix and the sign flip of one block -/
 
+/-- P_j of the network at ω. -/
+noncomputable def Pm (ω : Idx n L → ℝ) (j : ℕ) : Matrix (Fin n) (Fin n) ℝ := Ps c η ηE e (Wt L ω) j
 
-/-- The Householder kernel of block l: H(g_{l+1}) on the rows, g_{l+1} read from the later blocks. -/
-noncomputable def Kl (l : Fin L) (ω : Idx n L → ℝ) : Matrix (blk (n := n) L l) (blk (n := n) L l) ℝ :=
-  fun i k => kern L (hh (G L c ω (l + 1))) i.1 k.1
+/-- The prop prefix sum is the prefix matrix applied to the backward signal at its own stream. -/
+lemma sum_Qv_eq (ω : Idx n L → ℝ) {j : ℕ} (hj : j ≤ L) :
+    ∑ l ∈ range j, Qv L c η ηE e ω l = Pm L c η ηE e ω j *ᵥ G L c ω j :=
+  sum_Q_eq L c η ηE e (Wt L ω) (rd L ω) j hj
 
-/-- The change of variables Z_l ↦ H(g_{l+1}) Z_l of block l. -/
-noncomputable def Rl (l : Fin L) (ω : Idx n L → ℝ) : Idx n L → ℝ :=
-  fun i => if h : i ∈ blk (n := n) L l then (Kl L c l ω *ᵥ fun k : blk (n := n) L l => ω k) ⟨i, h⟩ else ω i
+lemma Pm_congr {ω ω' : Idx n L → ℝ} {l : ℕ} (h : ∀ i, bidx L i < l → ω i = ω' i) :
+    Pm L c η ηE e ω l = Pm L c η ηE e ω' l :=
+  Ps_congr c η ηE e l fun m hm => Wt_congr L fun i hi => h i (by omega)
 
-lemma bidx_of_mem {l : Fin L} {i : Idx n L} (h : i ∈ blk L l) : bidx L i = l := by
-  obtain ⟨p, rfl⟩ := (mem_blk L).1 h
-  rfl
+lemma continuous_Pm : ∀ l, Continuous fun ω : Idx n L → ℝ => Pm L c η ηE e ω l
+  | 0 => continuous_const
+  | l + 1 => by
+    have hA : Continuous fun ω : Idx n L → ℝ => 1 + c • Wt L ω l :=
+      ((continuous_Wt (n := n) L l).const_smul c).const_add 1
+    exact ((continuous_Pm l).add (((continuous_Wt (n := n) L l).matrix_mul
+      (continuous_Mm L c η ηE e l)).const_smul c)).matrix_mul hA.matrix_transpose
 
-lemma Rl_of_not_mem (l : Fin L) (ω : Idx n L → ℝ) {i : Idx n L} (h : i ∉ blk L l) : Rl L c l ω i = ω i := by
-  simp [Rl, h]
+lemma momM_Pm : ∀ l, MomM fun ω : Idx n L → ℝ => Pm L c η ηE e ω l
+  | 0 => MomM.const _
+  | l + 1 => by
+    have hA : MomM fun ω : Idx n L → ℝ => 1 + c • Wt L ω l := (MomM.const 1).add ((momM_Wt L l).smul c)
+    exact ((momM_Pm l).add (((momM_Wt L l).mul (momM_Mm L c η ηE e l)).smul c)).mul hA.transpose
 
-lemma Kl_dep (l : Fin L) (ω ω' : Idx n L → ℝ) (h : ∀ i, i ∉ blk L l → ω i = ω' i) : Kl L c l ω = Kl L c l ω' := by
-  have : G L c ω (l + 1) = G L c ω' (l + 1) := G_congr L c l.2 fun i hi => h i fun hm => by
-    rw [bidx_of_mem L hm] at hi
-    omega
-  unfold Kl
-  rw [this]
+/-- The sign flip B_m ↦ -B_m of block m. -/
+def flip (m : ℕ) (ω : Idx n L → ℝ) : Idx n L → ℝ := fun i => (if bidx L i = m then -1 else 1) * ω i
 
-theorem Rl_preserving (l : Fin L) :
-    MeasurePreserving (Rl L c l) (gaussPi (Idx n L)) (gaussPi (Idx n L)) := by
-  refine skew_preserving (blk L l) (Kl L c l) (fun i k => ?_) (Kl_dep L c l) fun ω => ?_
-  · simp only [Kl, kern]
-    split_ifs
-    · exact (measurable_hh _ _).comp (continuous_G L c _ _ rfl).measurable
-    · exact measurable_const
-  · ext i j
-    simp only [mul_apply, transpose_apply, one_apply, Kl]
-    exact kern_orth L (by rw [hh_transpose, hh_mul_self]) l i j
+lemma flip_preserving (m : ℕ) : MeasurePreserving (flip L m) (gaussPi (Idx n L)) (gaussPi (Idx n L)) :=
+  signed_perm_preserving (Equiv.refl _) _ fun i => by split_ifs <;> norm_num
 
-lemma Wt_Rl (l : Fin L) (ω : Idx n L → ℝ) (m : ℕ) :
-    Wt L (Rl L c l ω) m = if m = l then hh (G L c ω (l + 1)) * Wt L ω m else Wt L ω m := by
+lemma flip_of_ne {m : ℕ} (ω : Idx n L → ℝ) {i : Idx n L} (h : bidx L i ≠ m) : flip L m ω i = ω i := by
+  simp [flip, h]
+
+lemma Wt_flip (m : ℕ) (ω : Idx n L → ℝ) : Wt L (flip L m ω) m = -Wt L ω m := by
   funext a b
-  by_cases hml : m = l
-  · subst hml
-    have hmem : (Sum.inl (l, a, b) : Idx n L) ∈ blk L l := (mem_blk L).2 ⟨(a, b), rfl⟩
-    simp only [Wt, l.2, dite_true, ite_true, Rl, hmem, mulVec, dotProduct, Kl, mul_apply]
-    rw [sum_blk L (fun k => kern L (hh (G L c ω (l + 1))) (.inl (l, a, b)) k * ω k), Fintype.sum_prod_type,
-      Finset.sum_div]
-    refine Finset.sum_congr rfl fun a' _ => ?_
-    rw [Finset.sum_eq_single b (fun b' _ hb' => by simp [kern, colI, Ne.symm hb']) (by simp)]
-    simp [kern, colI, row, mul_div_assoc]
-  · simp only [hml, ite_false]
-    unfold Wt
-    split_ifs with hm
-    · rw [Rl_of_not_mem L c l ω fun h => hml (by simpa [bidx] using bidx_of_mem L h)]
-    · rfl
+  rw [Matrix.neg_apply]
+  unfold Wt
+  split_ifs
+  · simp [flip, bidx, neg_div]
+  · simp
 
-lemma Wt_Rl_self (l : Fin L) (ω : Idx n L → ℝ) :
-    Wt L (Rl L c l ω) l = hh (G L c ω (l + 1)) * Wt L ω l := by
-  simp [Wt_Rl]
+lemma G_flip {m j : ℕ} (ω : Idx n L → ℝ) (hmj : m < j) (hj : j ≤ L) : G L c (flip L m ω) j = G L c ω j :=
+  G_congr L c hj fun i hi => flip_of_ne L ω (by omega)
 
-lemma Wt_Rl_ne (l : Fin L) (ω : Idx n L → ℝ) {m : ℕ} (hm : m ≠ l) : Wt L (Rl L c l ω) m = Wt L ω m := by
-  simp [Wt_Rl, hm]
+lemma Mm_flip {m j : ℕ} (ω : Idx n L → ℝ) (hjm : j ≤ m) : Mm L c η ηE e (flip L m ω) j = Mm L c η ηE e ω j :=
+  Mm_congr L c η ηE e fun i hi => flip_of_ne L ω (by omega)
 
-lemma rd_Rl (l : Fin L) (ω : Idx n L → ℝ) : rd L (Rl L c l ω) = rd L ω :=
-  funext fun i => Rl_of_not_mem L c l ω fun h => by
-    have := bidx_of_mem L h
-    simp only [bidx] at this
-    omega
+lemma Pm_flip {m j : ℕ} (ω : Idx n L → ℝ) (hjm : j ≤ m) : Pm L c η ηE e (flip L m ω) j = Pm L c η ηE e ω j :=
+  Pm_congr L c η ηE e fun i hi => flip_of_ne L ω (by omega)
 
-lemma G_Rl_ge (l : Fin L) (ω : Idx n L → ℝ) {j : ℕ} (hj : l + 1 ≤ j) (hjL : j ≤ L) :
-    G L c (Rl L c l ω) j = G L c ω j :=
-  G_congr L c hjL fun i hi => Rl_of_not_mem L c l ω fun h => by
-    rw [bidx_of_mem L h] at hi
-    omega
+/-- Under the sign flip of block m: if f = p + o and f ∘ flip = p - o, then E f² = E p² + E o². -/
+lemma integral_sq_flip (m : ℕ) {f p o : (Idx n L → ℝ) → ℝ} (hp : Mom p) (ho : Mom o)
+    (hf : ∀ ω, f ω = p ω + o ω) (hff : ∀ ω, f (flip L m ω) = p ω - o ω) :
+    ∫ ω, f ω ^ 2 ∂(gaussPi (Idx n L)) = ∫ ω, p ω ^ 2 ∂(gaussPi (Idx n L)) + ∫ ω, o ω ^ 2 ∂(gaussPi (Idx n L)) := by
+  have hsq : ∀ {q : (Idx n L → ℝ) → ℝ}, Mom q → Mom fun ω => q ω ^ 2 := fun hq => (hq.mul hq).congr fun ω => sq _
+  have hfm : Mom f := (hp.add ho).congr hf
+  have h1 := integral_comp_preserving (flip_preserving L m) (hsq hfm).integrable.1
+  simp only [hff, hf] at h1
+  simp only [hf]
+  have h2 : ∫ ω, (p ω + o ω) ^ 2 ∂(gaussPi (Idx n L)) + ∫ ω, (p ω - o ω) ^ 2 ∂(gaussPi (Idx n L))
+      = 2 * ∫ ω, p ω ^ 2 ∂(gaussPi (Idx n L)) + 2 * ∫ ω, o ω ^ 2 ∂(gaussPi (Idx n L)) := by
+    rw [← integral_add (hsq (hp.add ho)).integrable (hsq (hp.sub ho)).integrable, ← integral_const_mul,
+      ← integral_const_mul, ← integral_add ((hsq hp).const_mul 2).integrable ((hsq ho).const_mul 2).integrable]
+    exact integral_congr_ae (Filter.Eventually.of_forall fun ω => by ring)
+  linarith
 
-lemma Mm_Rl_le (l : Fin L) (ω : Idx n L → ℝ) {j : ℕ} (hj : j ≤ l) :
-    Mm L c η ηE e (Rl L c l ω) j = Mm L c η ηE e ω j :=
-  Mm_congr L c η ηE e fun i hi => Rl_of_not_mem L c l ω fun h => by
-    rw [bidx_of_mem L h] at hi
-    omega
+/-- The squared Frobenius norm. -/
+def frob (A : Matrix (Fin n) (Fin n) ℝ) : ℝ := ∑ i, ∑ k, A i k ^ 2
 
-/-- Row 0 of block l. -/
-def z0 (l : Fin L) (ω : Idx n L → ℝ) : Fin n → ℝ := fun j => ω (.inl (l, 0, j))
+lemma frob_nonneg (A : Matrix (Fin n) (Fin n) ℝ) : 0 ≤ frob A :=
+  Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _
 
-/-- After the change of variables the backward probe of block l is |g_{l+1}| times row 0 of Z_l, over √n. -/
-lemma probe_Rl (l : Fin L) (ω : Idx n L → ℝ) :
-    (Wt L (Rl L c l ω) l)ᵀ *ᵥ G L c (Rl L c l ω) (l + 1)
-      = (nrm (G L c ω (l + 1)) / Real.sqrt n) • z0 L l ω := by
-  rw [Wt_Rl_self, G_Rl_ge L c l ω le_rfl l.2, transpose_mul, ← mulVec_mulVec, hh_transpose,
-    hh_mulVec_self, mulVec_smul]
-  funext j
-  simp [e0, Wt, z0, div_eq_mul_inv]
-  ring
+lemma frob_transpose (A : Matrix (Fin n) (Fin n) ℝ) : frob Aᵀ = frob A := by
+  simp only [frob, transpose_apply]
+  exact Finset.sum_comm
 
-/-- The stream change at block l after the change of variables: M_l (g + (c |g| / √n) z0). -/
-lemma DX_Rl (l : Fin L) (ω : Idx n L → ℝ) :
-    DX L c η ηE e (Rl L c l ω) l = Mm L c η ηE e ω l *ᵥ
-      (G L c ω (l + 1) + (c * nrm (G L c ω (l + 1)) / Real.sqrt n) • z0 L l ω) := by
-  rw [DX, dxs_eq L c η ηE e _ _ l l.2.le, ← Mm, Mm_Rl_le L c η ηE e l ω le_rfl, ← G, G_succ L c _ l.2,
-    probe_Rl, G_Rl_ge L c l ω le_rfl l.2, smul_smul, mul_div_assoc]
+lemma frob_smul (r : ℝ) (A : Matrix (Fin n) (Fin n) ℝ) : frob (r • A) = r ^ 2 * frob A := by
+  simp only [frob, Matrix.smul_apply, smul_eq_mul, mul_pow, Finset.mul_sum]
 
-/-- The backward-probe drift: the component of Q_l along g_{l+1}. -/
-noncomputable def Bv (ω : Idx n L → ℝ) (l : ℕ) : Fin n → ℝ :=
-  (dir (G L c ω (l + 1)) ⬝ᵥ Qv L c η ηE e ω l) • dir (G L c ω (l + 1))
+lemma frob_add_le (A B : Matrix (Fin n) (Fin n) ℝ) : frob (A + B) ≤ 2 * frob A + 2 * frob B := by
+  simp only [frob, Matrix.add_apply, Finset.mul_sum, ← Finset.sum_add_distrib]
+  exact Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun k _ => by nlinarith [sq_nonneg (A i k - B i k)]
 
-/-- The fresh part of Q_l, orthogonal to g_{l+1}. -/
-noncomputable def Xv (ω : Idx n L → ℝ) (l : ℕ) : Fin n → ℝ := Qv L c η ηE e ω l - Bv L c η ηE e ω l
+lemma frob_add_smul_le (r : ℝ) (A B : Matrix (Fin n) (Fin n) ℝ) :
+    frob (A + r ^ 2 • B) ≤ (1 + r ^ 2) * frob A + (r ^ 2 + r ^ 4) * frob B := by
+  simp only [frob, Matrix.add_apply, Matrix.smul_apply, smul_eq_mul, Finset.mul_sum, ← Finset.sum_add_distrib]
+  exact Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun k _ => by
+    nlinarith [mul_nonneg (sq_nonneg r) (sq_nonneg (A i k - B i k))]
 
-/-! ### The fresh part and the drift after the change of variables of block l -/
+lemma momF {A : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ} (hA : MomM A) : Mom fun ω => frob (A ω) :=
+  Mom.sum _ fun i _ => Mom.sum _ fun k _ => ((hA i k).mul (hA i k)).congr fun _ => sq _
 
-lemma Qv_Rl (l : Fin L) (ω : Idx n L → ℝ) :
-    Qv L c η ηE e (Rl L c l ω) l
-      = c • (hh (G L c ω (l + 1)) *ᵥ (Wt L ω l *ᵥ DX L c η ηE e (Rl L c l ω) l)) := by
-  rw [Qv, Wt_Rl_self, mulVec_mulVec]
+/-- E‖F‖² = E‖P‖² + E‖O‖² when F = P + O and F ∘ flip = P - O (the odd part is orthogonal to the even part). -/
+lemma integral_frob_flip (m : ℕ) {F P O : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ} (hP : MomM P) (hO : MomM O)
+    (hF : ∀ ω, F ω = P ω + O ω) (hFf : ∀ ω, F (flip L m ω) = P ω - O ω) :
+    ∫ ω, frob (F ω) ∂(gaussPi (Idx n L))
+      = ∫ ω, frob (P ω) ∂(gaussPi (Idx n L)) + ∫ ω, frob (O ω) ∂(gaussPi (Idx n L)) := by
+  have hsq : ∀ {A : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ}, MomM A → ∀ i k, Mom fun ω => A ω i k ^ 2 :=
+    fun hA i k => ((hA i k).mul (hA i k)).congr fun ω => sq _
+  have hFm : MomM F := fun i k => ((hP i k).add (hO i k)).congr fun ω => by rw [hF]; rfl
+  have hint : ∀ {A : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ}, MomM A →
+      ∫ ω, frob (A ω) ∂(gaussPi (Idx n L)) = ∑ i, ∑ k, ∫ ω, A ω i k ^ 2 ∂(gaussPi (Idx n L)) := fun hA => by
+    simp only [frob]
+    rw [integral_finsetSum _ fun i _ => (Mom.sum _ fun k _ => hsq hA i k).integrable]
+    exact Finset.sum_congr rfl fun i _ => integral_finsetSum _ fun k _ => (hsq hA i k).integrable
+  rw [hint hFm, hint hP, hint hO, ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun k _ => integral_sq_flip L m (hP i k) (hO i k) (fun ω => ?_) fun ω => ?_
+  · rw [hF]
+    rfl
+  · rw [hFf]
+    rfl
 
-lemma dir_Rl (l : Fin L) (ω : Idx n L → ℝ) :
-    dir (G L c (Rl L c l ω) (l + 1)) = hh (G L c ω (l + 1)) *ᵥ e0 := by
-  rw [G_Rl_ge L c l ω le_rfl l.2, hh_e0]
+lemma Pm_succ (ω : Idx n L → ℝ) (m : ℕ) : Pm L c η ηE e ω (m + 1)
+    = (Pm L c η ηE e ω m + c • (Wt L ω m * Mm L c η ηE e ω m)) * (1 + c • Wt L ω m)ᵀ := rfl
 
-/-- |b_l|² after the change of variables: c² ((Z_l δ)_0)² / n, the drift reads row 0 of Z_l only. -/
-lemma Bv_Rl_sq (l : Fin L) (ω : Idx n L → ℝ) :
-    Bv L c η ηE e (Rl L c l ω) l ⬝ᵥ Bv L c η ηE e (Rl L c l ω) l
-      = c ^ 2 * ((Wt L ω l *ᵥ DX L c η ηE e (Rl L c l ω) l) 0) ^ 2 := by
-  have hd : dir (G L c (Rl L c l ω) (l + 1)) ⬝ᵥ Qv L c η ηE e (Rl L c l ω) l
-      = c * (Wt L ω l *ᵥ DX L c η ηE e (Rl L c l ω) l) 0 := by
-    rw [dir_Rl, Qv_Rl, dotProduct_smul, dot_orth (hh_orth _), e0_dot, smul_eq_mul]
-  rw [Bv, smul_dotProduct, dotProduct_smul, dir_dot_self, hd]
-  simp only [smul_eq_mul]
-  ring
+lemma step_expand (c : ℝ) (A B M : Matrix (Fin n) (Fin n) ℝ) :
+    (A + c • (B * M)) * (1 + c • B)ᵀ = (A + c ^ 2 • (B * M * Bᵀ)) + c • (A * Bᵀ + B * M) := by
+  simp only [transpose_add, transpose_one, transpose_smul, Matrix.mul_add, Matrix.add_mul, Matrix.mul_one,
+    Matrix.mul_smul, Matrix.smul_mul, smul_smul, smul_add, Matrix.mul_assoc]
+  rw [sq]
+  abel
 
-/-- ξ_l after the change of variables: c H (y - y_0 e0) with y = Z_l δ / √n. -/
-lemma Xv_Rl (l : Fin L) (ω : Idx n L → ℝ) :
-    Xv L c η ηE e (Rl L c l ω) l = c • (hh (G L c ω (l + 1)) *ᵥ
-      (Wt L ω l *ᵥ DX L c η ηE e (Rl L c l ω) l - (Wt L ω l *ᵥ DX L c η ηE e (Rl L c l ω) l) 0 • e0)) := by
-  have hd : dir (G L c (Rl L c l ω) (l + 1)) ⬝ᵥ Qv L c η ηE e (Rl L c l ω) l
-      = c * (Wt L ω l *ᵥ DX L c η ηE e (Rl L c l ω) l) 0 := by
-    rw [dir_Rl, Qv_Rl, dotProduct_smul, dot_orth (hh_orth _), e0_dot, smul_eq_mul]
-  rw [Xv, Bv, hd, Qv_Rl, dir_Rl, mulVec_sub, mulVec_smul, smul_sub, smul_smul]
-
-/-- |ξ_l|² after the change of variables: c² Σ_{r ≠ 0} ((Z_l δ)_r)² / n, the fresh part reads rows r ≠ 0. -/
-lemma Xv_Rl_sq (l : Fin L) (ω : Idx n L → ℝ) :
-    Xv L c η ηE e (Rl L c l ω) l ⬝ᵥ Xv L c η ηE e (Rl L c l ω) l
-      = c ^ 2 * ∑ r, if r = 0 then 0 else ((Wt L ω l *ᵥ DX L c η ηE e (Rl L c l ω) l) r) ^ 2 := by
-  rw [Xv_Rl, smul_dotProduct, dotProduct_smul, dot_orth (hh_orth _)]
-  simp only [smul_eq_mul, dotProduct, Pi.sub_apply, Pi.smul_apply, e0, Pi.single_apply, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun r _ => ?_
-  split_ifs with hr
-  · subst hr
-    ring
-  · ring
+variable [NeZero n]
 
 lemma Wt_mulVec (l : Fin L) (ω : Idx n L → ℝ) (u : Fin n → ℝ) (r : Fin n) :
     (Wt L ω l *ᵥ u) r = (Real.sqrt n)⁻¹ * ∑ j, ω (.inl (l, r, j)) * u j := by
@@ -1101,13 +739,8 @@ lemma Wt_mulVec (l : Fin L) (ω : Idx n L → ℝ) (u : Fin n → ℝ) (r : Fin 
 lemma inv_sqrt_sq : ((Real.sqrt n)⁻¹) ^ 2 = (n : ℝ)⁻¹ := by
   rw [inv_pow, Real.sq_sqrt (Nat.cast_nonneg n)]
 
-/-- The coordinates outside the rows r ≠ 0 of block l. -/
-def T0 (l : Fin L) : Finset (Idx n L) := univ.filter fun i => bidx L i ≠ l ∨ row L i = 0
-
 /-- The coordinates outside block l. -/
 def Tout (l : Fin L) : Finset (Idx n L) := univ.filter fun i => bidx L i ≠ l
-
-lemma mem_T0 {l : Fin L} {i : Idx n L} : i ∈ T0 L l ↔ bidx L i ≠ l ∨ row L i = 0 := by simp [T0]
 
 lemma mem_Tout {l : Fin L} {i : Idx n L} : i ∈ Tout L l ↔ bidx L i ≠ l := by simp [Tout]
 
@@ -1115,409 +748,367 @@ lemma Mm_dep (l : Fin L) (ω ω' : Idx n L → ℝ) (h : ∀ t ∈ Tout L l, ω 
     Mm L c η ηE e ω l = Mm L c η ηE e ω' l :=
   Mm_congr L c η ηE e fun i hi => h i ((mem_Tout L).2 (by omega))
 
-lemma G_dep (l : Fin L) (ω ω' : Idx n L → ℝ) (h : ∀ t ∈ Tout L l, ω t = ω' t) :
-    G L c ω (l + 1) = G L c ω' (l + 1) :=
-  G_congr L c l.2 fun i hi => h i ((mem_Tout L).2 (by omega))
+/-! ### The Gaussian moments of one block -/
 
-/-- The stream change at block l after the change of variables reads only the coordinates outside the rows
-    r ≠ 0 of block l. -/
-lemma DX_Rl_dep (l : Fin L) (ω ω' : Idx n L → ℝ) (h : ∀ t ∈ T0 L l, ω t = ω' t) :
-    DX L c η ηE e (Rl L c l ω) l = DX L c η ηE e (Rl L c l ω') l := by
-  have hout : ∀ t ∈ Tout L l, ω t = ω' t := fun t ht => h t ((mem_T0 L).2 (Or.inl ((mem_Tout L).1 ht)))
-  have hz : z0 L l ω = z0 L l ω' := funext fun j => h _ ((mem_T0 L).2 (Or.inr rfl))
-  rw [DX_Rl, DX_Rl, Mm_dep L c η ηE e l ω ω' hout, G_dep L c l ω ω' hout, hz]
+/-- The coordinates outside the rows r' ≠ r of block l. -/
+def Trow (l : Fin L) (r : Fin n) : Finset (Idx n L) := univ.filter fun i => bidx L i ≠ l ∨ row L i = r
 
-lemma measurable_DX_Rl (l : Fin L) : Measurable fun ω : Idx n L → ℝ => DX L c η ηE e (Rl L c l ω) l :=
-  (continuous_DX L c η ηE e l).measurable.comp (Rl_preserving L c l).measurable
+lemma mem_Trow {l : Fin L} {r : Fin n} {i : Idx n L} : i ∈ Trow L l r ↔ bidx L i ≠ l ∨ row L i = r := by
+  simp [Trow]
 
-lemma momV_DX_Rl (l : Fin L) : MomV fun ω : Idx n L → ℝ => DX L c η ηE e (Rl L c l ω) l :=
-  (momV_DX L c η ηE e l).comp (Rl_preserving L c l)
+/-- Row r of B_m u: E((B_m u)_r)² = E|u|²/n when u does not read row r of block m. -/
+lemma integral_row_sq (m : Fin L) (r : Fin n) (T : Finset (Idx n L)) (hT : ∀ j, (Sum.inl (m, r, j) : Idx n L) ∉ T)
+    {u : (Idx n L → ℝ) → Fin n → ℝ} (hu : MomV u) (hum : Measurable u)
+    (hud : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ T, ω t = ω' t) → u ω = u ω') :
+    ∫ ω, ((Wt L ω m *ᵥ u ω) r) ^ 2 ∂(gaussPi (Idx n L)) = (n : ℝ)⁻¹ * ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L)) := by
+  simp_rw [Wt_mulVec, mul_pow, inv_sqrt_sq]
+  rw [integral_const_mul, integral_dot_sq (fun j => .inl (m, r, j)) (fun j j' h => by simpa using h) T hT hu hum hud]
 
-lemma momV_Xv (l : ℕ) : MomV fun ω : Idx n L → ℝ => Xv L c η ηE e ω l := by
-  have hd : ∀ a, Measurable fun ω : Idx n L → ℝ => dir (G L c ω (l + 1)) a := fun a =>
-    (measurable_pi_apply a).comp (measurable_dir.comp (continuous_G L c _ _ rfl).measurable)
-  have hB : MomV fun ω : Idx n L → ℝ => Bv L c η ηE e ω l := by
-    intro a
-    simp only [Bv, Pi.smul_apply, smul_eq_mul, dotProduct, Finset.sum_mul]
-    exact Mom.sum _ fun k _ => (Mom.mul_bdd (f := fun ω => dir (G L c ω (l + 1)) k * dir (G L c ω (l + 1)) a)
-      (C := 1)
-      ((hd k).mul (hd a))
-      (fun ω => by
-        rw [abs_mul]
-        nlinarith [dir_entry_le (G L c ω (l + 1)) k, dir_entry_le (G L c ω (l + 1)) a,
-          abs_nonneg (dir (G L c ω (l + 1)) k), abs_nonneg (dir (G L c ω (l + 1)) a)])
-      (momV_Qv L c η ηE e l k)).congr fun ω => by ring
-  exact (momV_Qv L c η ηE e l).sub hB
+lemma momV_row {A : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ} (hA : MomM A) (i : Fin n) : MomV fun ω => A ω i :=
+  fun j => hA i j
 
-lemma momV_Bv (l : ℕ) : MomV fun ω : Idx n L → ℝ => Bv L c η ηE e ω l := by
-  have h := (momV_Qv L c η ηE e l).sub (momV_Xv L c η ηE e l)
-  exact fun a => (h a).congr fun ω => by simp [Xv]
+/-- E‖A B_mᵀ‖² = E‖A‖² when A does not read block m. -/
+lemma integral_frob_mul_Wt (m : Fin L) {A : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ} (hAc : Continuous A)
+    (hA : MomM A) (hAd : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ Tout L m, ω t = ω' t) → A ω = A ω') :
+    ∫ ω, frob (A ω * (Wt L ω m)ᵀ) ∂(gaussPi (Idx n L)) = ∫ ω, frob (A ω) ∂(gaussPi (Idx n L)) := by
+  have e : ∀ ω, frob (A ω * (Wt L ω m)ᵀ) = ∑ i, ∑ k, ((Wt L ω m *ᵥ A ω i) k) ^ 2 := fun ω => by
+    simp only [frob, mul_apply, transpose_apply, mulVec, dotProduct, mul_comm]
+  have hrow : ∀ i k, ∫ ω, ((Wt L ω m *ᵥ A ω i) k) ^ 2 ∂(gaussPi (Idx n L))
+      = (n : ℝ)⁻¹ * ∫ ω, A ω i ⬝ᵥ A ω i ∂(gaussPi (Idx n L)) := fun i k =>
+    integral_row_sq L m k (Tout L m) (fun j => by rw [mem_Tout]; simp [bidx]) (momV_row L hA i)
+      (continuous_pi fun j => hAc.matrix_elem i j).measurable fun ω ω' h => by rw [hAd ω ω' h]
+  have hmom : ∀ i k, Mom fun ω => ((Wt L ω m *ᵥ A ω i) k) ^ 2 := fun i k =>
+    ((((momM_Wt L m).mulVec (momV_row L hA i)) k).mul (((momM_Wt L m).mulVec (momV_row L hA i)) k)).congr
+      fun _ => sq _
+  simp_rw [e]
+  simp only [frob]
+  rw [integral_finsetSum _ fun i _ => (Mom.sum _ fun k _ => hmom i k).integrable,
+    integral_finsetSum _ fun i _ => (Mom.sum _ fun k _ => ((hA i k).mul (hA i k)).congr fun _ => sq _).integrable]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (NeZero.ne n)
+  rw [integral_finsetSum _ fun k _ => (hmom i k).integrable, Finset.sum_congr rfl fun k _ => hrow i k,
+    Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← mul_assoc, mul_inv_cancel₀ hn, one_mul]
+  simp only [dotProduct, sq]
 
-/-- **The fresh part's energy**: E|ξ_l|² ≤ c² E|δx_l|² (it is (n-1)/n · c² E|δx_l|²). -/
-theorem integral_Xv_sq (l : Fin L) :
-    ∫ ω, Xv L c η ηE e ω l ⬝ᵥ Xv L c η ηE e ω l ∂(gaussPi (Idx n L))
-      ≤ c ^ 2 * ∫ ω, DX L c η ηE e ω l ⬝ᵥ DX L c η ηE e ω l ∂(gaussPi (Idx n L)) := by
-  have hR := Rl_preserving (n := n) L c l
-  set δ := fun ω : Idx n L → ℝ => DX L c η ηE e (Rl L c l ω) l with hδ
-  have hrow : ∀ r : Fin n, r ≠ 0 → ∫ ω, ((Wt L ω l *ᵥ δ ω) r) ^ 2 ∂(gaussPi (Idx n L))
-      = (n : ℝ)⁻¹ * ∫ ω, δ ω ⬝ᵥ δ ω ∂(gaussPi (Idx n L)) := fun r hr => by
-    simp_rw [Wt_mulVec, mul_pow, inv_sqrt_sq]
-    rw [integral_const_mul, integral_dot_sq (fun j => .inl (l, r, j)) (fun j j' h => by simpa using h) (T0 L l)
-      (fun j => by rw [mem_T0]; simp [bidx, row, hr]) (momV_DX_Rl L c η ηE e l) (measurable_DX_Rl L c η ηE e l)
-      (DX_Rl_dep L c η ηE e l)]
-  have hmom : ∀ r, Mom fun ω : Idx n L → ℝ => ((Wt L ω l *ᵥ δ ω) r) ^ 2 := fun r =>
-    ((((momM_Wt L l).mulVec (momV_DX_Rl L c η ηE e l)) r).mul
-      (((momM_Wt L l).mulVec (momV_DX_Rl L c η ηE e l)) r)).congr fun ω => sq _
-  rw [← integral_comp_preserving hR ((momV_Xv L c η ηE e l).dot (momV_Xv L c η ηE e l)).integrable.1]
-  simp_rw [Xv_Rl_sq]
-  rw [integral_const_mul, integral_finsetSum _ fun r _ => by
-    split_ifs
-    · exact integrable_const 0
-    · exact (hmom r).integrable]
-  have hδint : ∫ ω, δ ω ⬝ᵥ δ ω ∂(gaussPi (Idx n L)) = ∫ ω, DX L c η ηE e ω l ⬝ᵥ DX L c η ηE e ω l
-      ∂(gaussPi (Idx n L)) :=
-    integral_comp_preserving hR ((momV_DX L c η ηE e l).dot (momV_DX L c η ηE e l)).integrable.1
-  have hsum : ∑ r : Fin n, ∫ ω, (if r = 0 then 0 else ((Wt L ω l *ᵥ δ ω) r) ^ 2) ∂(gaussPi (Idx n L))
-      ≤ ∫ ω, δ ω ⬝ᵥ δ ω ∂(gaussPi (Idx n L)) := by
-    have hnn : 0 ≤ ∫ ω, δ ω ⬝ᵥ δ ω ∂(gaussPi (Idx n L)) :=
-      integral_nonneg fun ω => Finset.sum_nonneg fun i _ => mul_self_nonneg _
-    calc _ ≤ ∑ _r : Fin n, (n : ℝ)⁻¹ * ∫ ω, δ ω ⬝ᵥ δ ω ∂(gaussPi (Idx n L)) := by
-          refine Finset.sum_le_sum fun r _ => ?_
-          by_cases hr : r = 0
-          · simp only [hr, ite_true, integral_zero]
-            positivity
-          · simp only [hr, ite_false]
-            exact (hrow r hr).le
-      _ = _ := by
-          rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← mul_assoc,
-            mul_inv_cancel₀ (Nat.cast_ne_zero.2 (NeZero.ne n)), one_mul]
-  rw [← hδint]
-  exact mul_le_mul_of_nonneg_left hsum (sq_nonneg c)
+/-- E‖B_m M‖² = E‖M‖² when M does not read block m. -/
+lemma integral_frob_Wt_mul (m : Fin L) {M : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ} (hMc : Continuous M)
+    (hM : MomM M) (hMd : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ Tout L m, ω t = ω' t) → M ω = M ω') :
+    ∫ ω, frob (Wt L ω m * M ω) ∂(gaussPi (Idx n L)) = ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)) := by
+  have h := integral_frob_mul_Wt L m hMc.matrix_transpose hM.transpose fun ω ω' h => by rw [hMd ω ω' h]
+  simp only [← transpose_mul, frob_transpose] at h
+  exact h
 
-omit [NeZero n] in
-lemma sq_dot_le (z u : Fin n → ℝ) (A : Fin n → Fin n → ℝ) :
-    (∑ j, z j * (u j + ∑ k, A j k * z k)) ^ 2
-      ≤ 2 * (∑ j, z j * u j) ^ 2 + 2 * ((∑ p, z p ^ 2) * ∑ i, (∑ k, A i k * z k) ^ 2) := by
-  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ z fun i => ∑ k, A i k * z k
-  have e : ∑ j, z j * (u j + ∑ k, A j k * z k) = (∑ j, z j * u j) + ∑ j, z j * ∑ k, A j k * z k := by
-    rw [← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun j _ => by ring
-  rw [e]
-  nlinarith [sq_nonneg ((∑ j, z j * u j) - ∑ j, z j * ∑ k, A j k * z k)]
-
-/-- **The drift budget of one block**: E|b_l|² ≤ 2 c² (1/n + (1 + 2/n) c²) E|δx_l|². The drift is c (Z_l δ)_0 / √n
-    along g_{l+1}; δ = M_l (g + (c|g|/√n) z0) is linear in row 0 plus an O(c) quadratic part, and E g gᵀ ∝ I
-    (`integral_Mg`) compares the quadratic part's fourth moment with E|M_l g|² ≤ E|δx_l|². -/
-theorem integral_Bv_sq (l : Fin L) :
-    ∫ ω, Bv L c η ηE e ω l ⬝ᵥ Bv L c η ηE e ω l ∂(gaussPi (Idx n L))
-      ≤ 2 * c ^ 2 * ((n : ℝ)⁻¹ + (1 + 2 / n) * c ^ 2) *
-          ∫ ω, DX L c η ηE e ω l ⬝ᵥ DX L c η ηE e ω l ∂(gaussPi (Idx n L)) := by
-  have hR := Rl_preserving (n := n) L c l
+/-- E‖B_m M B_mᵀ‖² ≤ 3 E‖M‖² when M does not read block m: distinct rows of B_m are independent, the diagonal is
+    the fourth Gaussian moment (`integral_sq_norm_mul`). -/
+lemma integral_frob_Wt_mul_mul (m : Fin L) {M : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ} (hMc : Continuous M)
+    (hM : MomM M) (hMd : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ Tout L m, ω t = ω' t) → M ω = M ω') :
+    ∫ ω, frob (Wt L ω m * M ω * (Wt L ω m)ᵀ) ∂(gaussPi (Idx n L)) ≤ 3 * ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)) := by
   have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (NeZero.ne n)
   have hn0 : (0 : ℝ) < n := lt_of_le_of_ne (Nat.cast_nonneg n) (Ne.symm hn)
-  set M := fun ω : Idx n L → ℝ => Mm L c η ηE e ω l
-  set g := fun ω : Idx n L → ℝ => G L c ω (l + 1)
-  set a := fun ω : Idx n L → ℝ => c * nrm (g ω) / Real.sqrt n
-  set A := fun (ω : Idx n L → ℝ) (i k : Fin n) => a ω * M ω i k
-  set u := fun ω : Idx n L → ℝ => M ω *ᵥ g ω
-  set z := fun ω : Idx n L → ℝ => z0 L l ω
-  have hδ : ∀ ω, DX L c η ηE e (Rl L c l ω) l = fun j => u ω j + ∑ k, A ω j k * z ω k := fun ω => by
-    rw [DX_Rl, mulVec_add, mulVec_smul]
-    funext j
-    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, mulVec, dotProduct, Finset.mul_sum, u, A, z, M, g, a]
-    congr 1
-    exact Finset.sum_congr rfl fun k _ => by ring
-  -- measurability, moments and dependence of the pieces
-  have hMc := continuous_Mm (n := n) L c η ηE e l
-  have hgc := continuous_G (n := n) L c _ (l + 1) rfl
-  have hac : Continuous a := (continuous_const.mul (continuous_nrm.comp hgc)).div_const _
-  have hAm : ∀ i k, Measurable fun ω => A ω i k := fun i k =>
-    (hac.mul ((continuous_apply_apply i k).comp hMc)).measurable
-  have hum : Measurable u := (hMc.matrix_mulVec hgc).measurable
-  have hM := momM_Mm (n := n) L c η ηE e l
-  have hg := momV_G (n := n) L c _ (l + 1) rfl
-  have hu : MomV u := hM.mulVec hg
-  have ha2 : ∀ ω, a ω ^ 2 = c ^ 2 / n * (g ω ⬝ᵥ g ω) := fun ω => by
-    simp only [a, div_pow, mul_pow, nrm_sq, Real.sq_sqrt (Nat.cast_nonneg n)]
-    ring
-  have ha : Mom a := Mom.of_abs_le (g := fun ω => 1 + c ^ 2 / n * (g ω ⬝ᵥ g ω))
-    ((Mom.const 1).add ((hg.dot hg).const_mul _)) hac.measurable.aestronglyMeasurable fun ω => by
-      rw [← ha2]
-      nlinarith [abs_nonneg (a ω), sq_abs (a ω), sq_nonneg (|a ω| - 1)]
-  have hA : ∀ i k, Mom fun ω => A ω i k := fun i k => ha.mul (hM i k)
-  have hAd : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ Tout L l, ω t = ω' t) → A ω = A ω' := fun ω ω' h => by
-    simp only [A, a, M, g, Mm_dep L c η ηE e l ω ω' h, G_dep L c l ω ω' h]
-  have hud : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ Tout L l, ω t = ω' t) → u ω = u ω' := fun ω ω' h => by
-    simp only [u, M, g, Mm_dep L c η ηE e l ω ω' h, G_dep L c l ω ω' h]
-  have hs : Function.Injective fun j : Fin n => (Sum.inl (l, 0, j) : Idx n L) := fun j j' h => by simpa using h
-  have hsT : ∀ j, (Sum.inl (l, 0, j) : Idx n L) ∉ Tout L l := fun j => by rw [mem_Tout]; simp [bidx]
-  have hz : ∀ j, Mom fun ω : Idx n L → ℝ => z ω j := fun j => Mom.coord _
-  have hAz : MomV fun ω : Idx n L → ℝ => fun i => ∑ k, A ω i k * z ω k := fun i =>
-    Mom.sum _ fun k _ => (hA i k).mul (hz k)
-  have hX : Mom fun ω => (∑ j, z ω j * u ω j) ^ 2 :=
-    ((Mom.sum _ fun j _ => (hz j).mul (hu j)).mul (Mom.sum _ fun j _ => (hz j).mul (hu j))).congr fun ω => sq _
-  have hY : Mom fun ω => (∑ p, z ω p ^ 2) * ∑ i, (∑ k, A ω i k * z ω k) ^ 2 :=
-    (Mom.sum _ fun p _ => ((hz p).mul (hz p)).congr fun ω => sq _).mul
-      (Mom.sum _ fun i _ => ((hAz i).mul (hAz i)).congr fun ω => sq _)
-  have hS : Mom fun ω => (∑ j, z ω j * (u ω j + ∑ k, A ω j k * z ω k)) ^ 2 := by
-    have h := Mom.sum (Finset.univ : Finset (Fin n)) fun j _ => (hz j).mul ((hu j).add (hAz j))
-    exact (h.mul h).congr fun ω => sq _
-  -- E|b_l|² = (c²/n) E(z0 · δ)²
-  have h1 : ∫ ω, Bv L c η ηE e ω l ⬝ᵥ Bv L c η ηE e ω l ∂(gaussPi (Idx n L))
-      = c ^ 2 * (n : ℝ)⁻¹ * ∫ ω, (∑ j, z ω j * (u ω j + ∑ k, A ω j k * z ω k)) ^ 2 ∂(gaussPi (Idx n L)) := by
-    rw [← integral_comp_preserving hR ((momV_Bv L c η ηE e l).dot (momV_Bv L c η ηE e l)).integrable.1,
-      mul_assoc, ← integral_const_mul, ← integral_const_mul]
-    refine integral_congr_ae (Filter.Eventually.of_forall fun ω => ?_)
-    simp only [Bv_Rl_sq, Wt_mulVec, hδ, mul_pow, inv_sqrt_sq]
-    rfl
-  -- pointwise split
-  have h2 : ∫ ω, (∑ j, z ω j * (u ω j + ∑ k, A ω j k * z ω k)) ^ 2 ∂(gaussPi (Idx n L))
-      ≤ 2 * ∫ ω, (∑ j, z ω j * u ω j) ^ 2 ∂(gaussPi (Idx n L))
-        + 2 * ∫ ω, (∑ p, z ω p ^ 2) * ∑ i, (∑ k, A ω i k * z ω k) ^ 2 ∂(gaussPi (Idx n L)) := by
-    rw [← integral_const_mul, ← integral_const_mul, ← integral_add (hX.const_mul 2).integrable
-      (hY.const_mul 2).integrable]
-    exact integral_mono hS.integrable ((hX.const_mul 2).add (hY.const_mul 2)).integrable fun ω =>
-      sq_dot_le (z ω) (u ω) (A ω)
-  have h3 : ∫ ω, (∑ j, z ω j * u ω j) ^ 2 ∂(gaussPi (Idx n L)) = ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L)) :=
-    integral_dot_sq _ hs (Tout L l) hsT hu hum hud
-  have h4 : ∫ ω, (∑ p, z ω p ^ 2) * ∑ i, (∑ k, A ω i k * z ω k) ^ 2 ∂(gaussPi (Idx n L))
-      = (n + 2) * ∫ ω, ∑ i, ∑ k, A ω i k ^ 2 ∂(gaussPi (Idx n L)) :=
-    integral_sq_norm_mul _ hs (Tout L l) hsT hA hAm hAd
-  have h5 : ∫ ω, ∑ i, ∑ k, A ω i k ^ 2 ∂(gaussPi (Idx n L)) = c ^ 2 * ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L)) := by
-    have eA : ∀ ω, ∑ i, ∑ k, A ω i k ^ 2 = c ^ 2 / n * ((g ω ⬝ᵥ g ω) * ∑ i, ∑ k, M ω i k ^ 2) := fun ω => by
-      simp only [A, mul_pow, ← Finset.mul_sum, ha2]
-      ring
-    have hMg : ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L))
-        = (n : ℝ)⁻¹ * ∫ ω, (g ω ⬝ᵥ g ω) * ∑ i, ∑ k, M ω i k ^ 2 ∂(gaussPi (Idx n L)) :=
-      integral_Mg L c η ηE e l l.2
-    simp_rw [eA]
-    rw [integral_const_mul, hMg]
+  set u := fun (k : Fin n) (ω : Idx n L → ℝ) => M ω *ᵥ fun b => Wt L ω m k b with hu
+  set z := fun (k : Fin n) (ω : Idx n L → ℝ) (p : Fin n) => ω (.inl (m, k, p)) with hz
+  have hWk : ∀ k ω, (fun b => Wt L ω m k b) = (Real.sqrt n)⁻¹ • z k ω := fun k ω => by
+    funext b
+    simp [Wt, z, div_eq_inv_mul]
+  have e : ∀ ω, frob (Wt L ω m * M ω * (Wt L ω m)ᵀ) = ∑ k, ∑ i, ((Wt L ω m *ᵥ u k ω) i) ^ 2 := fun ω => by
+    rw [frob, Finset.sum_comm]
+    refine Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun i _ => ?_
+    simp only [u, mulVec_mulVec]
+    simp [mul_apply, mulVec, dotProduct]
+  have huc : ∀ k, Continuous (u k) := fun k =>
+    hMc.matrix_mulVec (continuous_pi fun b => (continuous_Wt (n := n) L m).matrix_elem k b)
+  have hum : ∀ k, MomV (u k) := fun k => hM.mulVec fun b => momM_Wt L m k b
+  have hud : ∀ k ω ω', (∀ t ∈ Trow L m k, ω t = ω' t) → u k ω = u k ω' := fun k ω ω' h => by
+    have hout : ∀ t ∈ Tout L m, ω t = ω' t := fun t ht => h t ((mem_Trow L).2 (Or.inl ((mem_Tout L).1 ht)))
+    have hzk : z k ω = z k ω' := funext fun p => h _ ((mem_Trow L).2 (Or.inr rfl))
+    simp only [u, hMd ω ω' hout, hWk, hzk]
+  have hsq : ∀ k i, Mom fun ω => ((Wt L ω m *ᵥ u k ω) i) ^ 2 := fun k i =>
+    ((((momM_Wt L m).mulVec (hum k)) i).mul (((momM_Wt L m).mulVec (hum k)) i)).congr fun _ => sq _
+  have hoff : ∀ k i, i ≠ k → ∫ ω, ((Wt L ω m *ᵥ u k ω) i) ^ 2 ∂(gaussPi (Idx n L))
+      = (n : ℝ)⁻¹ * ∫ ω, u k ω ⬝ᵥ u k ω ∂(gaussPi (Idx n L)) := fun k i hik =>
+    integral_row_sq L m i (Trow L m k) (fun j => by rw [mem_Trow]; simp [bidx, row, hik]) (hum k)
+      (huc k).measurable (hud k)
+  have hdiag : ∀ k, ∫ ω, ((Wt L ω m *ᵥ u k ω) k) ^ 2 ∂(gaussPi (Idx n L))
+      ≤ (n + 2) / n ^ 2 * ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)) := fun k => by
+    have hs : Function.Injective fun p : Fin n => (Sum.inl (m, k, p) : Idx n L) := fun p p' h => by simpa using h
+    have hsT : ∀ p, (Sum.inl (m, k, p) : Idx n L) ∉ Tout L m := fun p => by rw [mem_Tout]; simp [bidx]
+    have hzm : ∀ p, Mom fun ω : Idx n L → ℝ => z k ω p := fun p => Mom.coord _
+    have hMz : MomV fun ω : Idx n L → ℝ => fun i => ∑ j, M ω i j * z k ω j := fun i =>
+      Mom.sum _ fun j _ => (hM i j).mul (hzm j)
+    have hpt : ∀ ω, ((Wt L ω m *ᵥ u k ω) k) ^ 2
+        ≤ (n : ℝ)⁻¹ ^ 2 * ((∑ p, z k ω p ^ 2) * ∑ i, (∑ j, M ω i j * z k ω j) ^ 2) := fun ω => by
+      have h1 : (Wt L ω m *ᵥ u k ω) k = (n : ℝ)⁻¹ * ∑ i, z k ω i * ∑ j, M ω i j * z k ω j := by
+        rw [Wt_mulVec]
+        simp only [u, hWk, Pi.smul_apply, smul_eq_mul, mulVec, dotProduct, Finset.mul_sum]
+        rw [← inv_sqrt_sq (n := n)]
+        exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by simp only [z]; ring
+      rw [h1, mul_pow]
+      exact mul_le_mul_of_nonneg_left (Finset.sum_mul_sq_le_sq_mul_sq _ _ _) (sq_nonneg _)
+    have hY : Mom fun ω => (∑ p, z k ω p ^ 2) * ∑ i, (∑ j, M ω i j * z k ω j) ^ 2 :=
+      (Mom.sum _ fun p _ => ((hzm p).mul (hzm p)).congr fun _ => sq _).mul
+        (Mom.sum _ fun i _ => ((hMz i).mul (hMz i)).congr fun _ => sq _)
+    refine (integral_mono (hsq k k).integrable (hY.const_mul _).integrable hpt).trans (le_of_eq ?_)
+    rw [integral_const_mul, integral_sq_norm_mul (fun p => .inl (m, k, p)) hs (Tout L m) hsT hM
+      (fun i j => (hMc.matrix_elem i j).measurable) hMd]
+    simp only [frob]
     field_simp
-  -- E|u|² ≤ E|δx_l|²
-  have h6 : ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L))
-      ≤ ∫ ω, DX L c η ηE e ω l ⬝ᵥ DX L c η ηE e ω l ∂(gaussPi (Idx n L)) := by
-    rw [← integral_comp_preserving hR ((momV_DX L c η ηE e l).dot (momV_DX L c η ηE e l)).integrable.1]
-    simp_rw [hδ]
-    have hcross : ∫ ω, ∑ i, u ω i * ∑ k, A ω i k * z ω k ∂(gaussPi (Idx n L)) = 0 := by
-      have eC : ∀ ω, ∑ i, u ω i * ∑ k, A ω i k * z ω k = ∑ k, z ω k * ∑ i, u ω i * A ω i k := fun ω => by
-        simp only [Finset.mul_sum]
-        rw [Finset.sum_comm]
-        exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun i _ => by ring
-      simp_rw [eC]
-      rw [integral_finsetSum _ fun k _ => ((hz k).mul (Mom.sum _ fun i _ => (hu i).mul (hA i k))).integrable]
-      refine Finset.sum_eq_zero fun k _ => integral_coord_mul_dep (Tout L l) (hsT k)
-        (Finset.measurable_sum _ fun i _ => ((measurable_pi_apply i).comp hum).mul (hAm i k)) fun ω ω' h => ?_
-      simp only [hud ω ω' h, hAd ω ω' h]
-    have hcm : Mom fun ω => ∑ i, u ω i * ∑ k, A ω i k * z ω k := Mom.sum _ fun i _ => (hu i).mul (hAz i)
-    have hle : ∀ ω, u ω ⬝ᵥ u ω + 2 * ∑ i, u ω i * ∑ k, A ω i k * z ω k
-        ≤ (fun j => u ω j + ∑ k, A ω j k * z ω k) ⬝ᵥ (fun j => u ω j + ∑ k, A ω j k * z ω k) := fun ω => by
-      rw [dotProduct, dotProduct, Finset.mul_sum (a := (2 : ℝ)), ← Finset.sum_add_distrib]
-      exact Finset.sum_le_sum fun i _ => by nlinarith [sq_nonneg (∑ k, A ω i k * z ω k)]
-    calc ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L))
-        = ∫ ω, u ω ⬝ᵥ u ω + 2 * ∑ i, u ω i * ∑ k, A ω i k * z ω k ∂(gaussPi (Idx n L)) := by
-          rw [integral_add (hu.dot hu).integrable (hcm.const_mul 2).integrable, integral_const_mul, hcross,
-            mul_zero, add_zero]
-      _ ≤ _ := integral_mono ((hu.dot hu).add (hcm.const_mul 2)).integrable
-          ((hu.add hAz).dot (hu.add hAz)).integrable hle
-  have hX0 : 0 ≤ ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L)) :=
-    integral_nonneg fun ω => Finset.sum_nonneg fun i _ => mul_self_nonneg _
-  rw [h1]
-  calc c ^ 2 * (n : ℝ)⁻¹ * ∫ ω, (∑ j, z ω j * (u ω j + ∑ k, A ω j k * z ω k)) ^ 2 ∂(gaussPi (Idx n L))
-      ≤ c ^ 2 * (n : ℝ)⁻¹ * (2 * ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L))
-          + 2 * ((n + 2) * (c ^ 2 * ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L))))) := by
-        rw [← h5, ← h4, ← h3]
-        exact mul_le_mul_of_nonneg_left h2 (by positivity)
-    _ = 2 * c ^ 2 * ((n : ℝ)⁻¹ + (1 + 2 / n) * c ^ 2) * ∫ ω, u ω ⬝ᵥ u ω ∂(gaussPi (Idx n L)) := by
-        field_simp
-    _ ≤ _ := mul_le_mul_of_nonneg_left h6 (by positivity)
+  have hcol : ∑ k, ∫ ω, u k ω ⬝ᵥ u k ω ∂(gaussPi (Idx n L)) = ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)) := by
+    rw [← integral_finsetSum _ fun k _ => ((hum k).dot (hum k)).integrable,
+      ← integral_frob_mul_Wt L m hMc hM hMd]
+    refine integral_congr_ae (Filter.Eventually.of_forall fun ω => ?_)
+    simp only [frob, u, dotProduct, mulVec, mul_apply, transpose_apply, sq]
+    exact Finset.sum_comm
+  have hF0 : 0 ≤ ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)) := integral_nonneg fun ω => frob_nonneg _
+  have hk : ∀ k, ∑ i, ∫ ω, ((Wt L ω m *ᵥ u k ω) i) ^ 2 ∂(gaussPi (Idx n L))
+      ≤ (n + 2) / n ^ 2 * ∫ ω, frob (M ω) ∂(gaussPi (Idx n L))
+        + (n - 1) / n * ∫ ω, u k ω ⬝ᵥ u k ω ∂(gaussPi (Idx n L)) := fun k => by
+    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ k),
+      Finset.sum_congr rfl fun i hi => hoff k i (Finset.ne_of_mem_erase hi), Finset.sum_const,
+      Finset.card_erase_of_mem (Finset.mem_univ k), Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+      Nat.cast_pred (Nat.pos_of_ne_zero (NeZero.ne n))]
+    have := hdiag k
+    have e2 : ((n : ℝ) - 1) * ((n : ℝ)⁻¹ * ∫ ω, u k ω ⬝ᵥ u k ω ∂(gaussPi (Idx n L)))
+        = (n - 1) / n * ∫ ω, u k ω ⬝ᵥ u k ω ∂(gaussPi (Idx n L)) := by ring
+    linarith
+  simp_rw [e]
+  rw [integral_finsetSum _ fun k _ => (Mom.sum _ fun i _ => hsq k i).integrable]
+  simp_rw [fun k => integral_finsetSum (μ := gaussPi (Idx n L)) _ fun i (_ : i ∈ univ) => (hsq k i).integrable]
+  refine (Finset.sum_le_sum fun k _ => hk k).trans ?_
+  rw [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← Finset.mul_sum,
+    hcol]
+  have e3 : (n : ℝ) * ((n + 2) / n ^ 2 * ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)))
+      + (n - 1) / n * ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)) = (2 + 1 / n) * ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)) := by
+    field_simp
+    ring
+  rw [e3]
+  have h1n : 1 / (n : ℝ) ≤ 1 := by
+    rw [div_le_one hn0]
+    exact_mod_cast Nat.one_le_iff_ne_zero.2 (NeZero.ne n)
+  nlinarith
 
-lemma measurable_Xv (l : ℕ) : Measurable fun ω : Idx n L → ℝ => Xv L c η ηE e ω l := by
-  have hd : ∀ a, Measurable fun ω : Idx n L → ℝ => dir (G L c ω (l + 1)) a := fun a =>
-    (measurable_pi_apply a).comp (measurable_dir.comp (continuous_G L c _ _ rfl).measurable)
-  have hQ : ∀ a, Measurable fun ω : Idx n L → ℝ => Qv L c η ηE e ω l a := fun a =>
-    ((continuous_apply a).comp (continuous_Qv L c η ηE e l)).measurable
-  refine measurable_pi_iff.2 fun a => ?_
-  simp only [Xv, Bv, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, dotProduct]
-  exact (hQ a).sub ((Finset.measurable_sum _ fun k _ => (hd k).mul (hQ k)).mul (hd a))
+/-! ### The prefix recursion and the prefix bound -/
 
-lemma Xv_of_ge (ω : Idx n L → ℝ) {l : ℕ} (hl : L ≤ l) : Xv L c η ηE e ω l = 0 := by
-  have hW : Wt L ω l = 0 := funext fun i => funext fun j => by simp [Wt, not_lt.2 hl]
-  simp [Xv, Bv, Qv, hW]
+/-- **One step of the prefix matrix**: E‖P_{m+1}‖² ≤ (1 + 3c²) E‖P_m‖² + c² (5 + 3c²) E‖M_m‖². The part odd in B_m,
+    c (P_m B_mᵀ + B_m M_m), is orthogonal to the even part P_m + c² B_m M_m B_mᵀ (`integral_frob_flip`). -/
+theorem integral_frob_Pm_succ (m : Fin L) :
+    ∫ ω, frob (Pm L c η ηE e ω (m + 1)) ∂(gaussPi (Idx n L))
+      ≤ (1 + 3 * c ^ 2) * ∫ ω, frob (Pm L c η ηE e ω m) ∂(gaussPi (Idx n L))
+        + c ^ 2 * (5 + 3 * c ^ 2) * ∫ ω, frob (Mm L c η ηE e ω m) ∂(gaussPi (Idx n L)) := by
+  set A := fun ω => Pm L c η ηE e ω m
+  set M := fun ω => Mm L c η ηE e ω m
+  set B := fun ω : Idx n L → ℝ => Wt L ω m
+  have hAc : Continuous A := continuous_Pm L c η ηE e m
+  have hMc : Continuous M := continuous_Mm L c η ηE e m
+  have hA : MomM A := momM_Pm L c η ηE e m
+  have hM : MomM M := momM_Mm L c η ηE e m
+  have hB : MomM B := momM_Wt L m
+  have hAd : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ Tout L m, ω t = ω' t) → A ω = A ω' := fun ω ω' h =>
+    Pm_congr L c η ηE e fun i hi => h i ((mem_Tout L).2 (by omega))
+  have hMd : ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ Tout L m, ω t = ω' t) → M ω = M ω' := Mm_dep L c η ηE e m
+  have hP : MomM fun ω => A ω + c ^ 2 • (B ω * M ω * (B ω)ᵀ) := hA.add (((hB.mul hM).mul hB.transpose).smul _)
+  have hO : MomM fun ω => c • (A ω * (B ω)ᵀ + B ω * M ω) := ((hA.mul hB.transpose).add (hB.mul hM)).smul _
+  have hsplit := integral_frob_flip L m (F := fun ω => Pm L c η ηE e ω (m + 1)) hP hO
+    (fun ω => by rw [Pm_succ, step_expand]) fun ω => by
+      rw [Pm_succ, Pm_flip L c η ηE e ω le_rfl, Mm_flip L c η ηE e ω le_rfl, Wt_flip, step_expand]
+      simp only [transpose_neg, Matrix.mul_neg, Matrix.neg_mul, neg_neg, smul_add, smul_neg, A, B, M]
+      abel
+  have hBMB := integral_frob_Wt_mul_mul L m hMc hM hMd
+  have hAB := integral_frob_mul_Wt L m hAc hA hAd
+  have hBM := integral_frob_Wt_mul L m hMc hM hMd
+  have hPle : ∫ ω, frob (A ω + c ^ 2 • (B ω * M ω * (B ω)ᵀ)) ∂(gaussPi (Idx n L))
+      ≤ (1 + c ^ 2) * ∫ ω, frob (A ω) ∂(gaussPi (Idx n L))
+        + (c ^ 2 + c ^ 4) * ∫ ω, frob (B ω * M ω * (B ω)ᵀ) ∂(gaussPi (Idx n L)) := by
+    rw [← integral_const_mul, ← integral_const_mul,
+      ← integral_add ((momF L hA).const_mul _).integrable ((momF L ((hB.mul hM).mul hB.transpose)).const_mul _).integrable]
+    exact integral_mono (momF L hP).integrable (((momF L hA).const_mul _).add
+      ((momF L ((hB.mul hM).mul hB.transpose)).const_mul _)).integrable fun ω => frob_add_smul_le c _ _
+  have hOle : ∫ ω, frob (c • (A ω * (B ω)ᵀ + B ω * M ω)) ∂(gaussPi (Idx n L))
+      ≤ 2 * c ^ 2 * ∫ ω, frob (A ω * (B ω)ᵀ) ∂(gaussPi (Idx n L))
+        + 2 * c ^ 2 * ∫ ω, frob (B ω * M ω) ∂(gaussPi (Idx n L)) := by
+    rw [← integral_const_mul, ← integral_const_mul,
+      ← integral_add ((momF L (hA.mul hB.transpose)).const_mul _).integrable ((momF L (hB.mul hM)).const_mul _).integrable]
+    refine integral_mono (momF L hO).integrable (((momF L (hA.mul hB.transpose)).const_mul _).add
+      ((momF L (hB.mul hM)).const_mul _)).integrable fun ω => ?_
+    have := frob_add_le (A ω * (B ω)ᵀ) (B ω * M ω)
+    simp only [frob_smul]
+    nlinarith [sq_nonneg c]
+  have hc2 := sq_nonneg c
+  have hc4 : 0 ≤ c ^ 2 + c ^ 4 := by positivity
+  have hM0 : 0 ≤ ∫ ω, frob (M ω) ∂(gaussPi (Idx n L)) := integral_nonneg fun ω => frob_nonneg _
+  rw [hsplit]
+  rw [hAB, hBM] at hOle
+  nlinarith [mul_le_mul_of_nonneg_left hBMB hc4]
 
-/-- After the change of variables of block m, every g_j with j ≤ m reads only the coordinates outside the rows
-    r ≠ 0 of block m. -/
-lemma G_Rl_dep (m : Fin L) (ω ω' : Idx n L → ℝ) (h : ∀ t ∈ T0 L m, ω t = ω' t) {j : ℕ} (hj : j ≤ m) :
-    G L c (Rl L c m ω) j = G L c (Rl L c m ω') j := by
-  have hout : ∀ t ∈ Tout L m, ω t = ω' t := fun t ht => h t ((mem_T0 L).2 (Or.inl ((mem_Tout L).1 ht)))
-  have hrd : rd L (Rl L c m ω) = rd L (Rl L c m ω') := by
-    rw [rd_Rl, rd_Rl]
-    exact rd_congr L fun i hi => hout i ((mem_Tout L).2 (by rw [hi]; omega))
-  have hB : ∀ k, k ≠ (m : ℕ) → Wt L (Rl L c m ω) k = Wt L (Rl L c m ω') k := fun k hk => by
-    rw [Wt_Rl_ne L c m ω hk, Wt_Rl_ne L c m ω' hk]
-    exact Wt_congr L fun i hi => hout i ((mem_Tout L).2 (by rw [hi]; exact hk))
-  have hz : z0 L m ω = z0 L m ω' := funext fun j => h _ ((mem_T0 L).2 (Or.inr rfl))
-  unfold G
-  rw [hrd]
-  refine gb_probe L c _ m.2 hB ?_ (m - j) j rfl hj
-  have h1 := probe_Rl L c m ω
-  have h2 := probe_Rl L c m ω'
-  unfold G at h1 h2
-  rw [hrd] at h1
-  rw [h1, h2, hz, ← G, ← G, G_dep L c m ω ω' hout]
-
-lemma Xv_Rl_dep (m : Fin L) {l : ℕ} (hlm : l < m) (ω ω' : Idx n L → ℝ) (h : ∀ t ∈ T0 L m, ω t = ω' t) :
-    Xv L c η ηE e (Rl L c m ω) l = Xv L c η ηE e (Rl L c m ω') l := by
-  have hout : ∀ t ∈ Tout L m, ω t = ω' t := fun t ht => h t ((mem_T0 L).2 (Or.inl ((mem_Tout L).1 ht)))
-  have hlm' : l ≠ (m : ℕ) := by omega
-  have hW : Wt L (Rl L c m ω) l = Wt L (Rl L c m ω') l := by
-    rw [Wt_Rl_ne L c m ω hlm', Wt_Rl_ne L c m ω' hlm']
-    exact Wt_congr L fun i hi => hout i ((mem_Tout L).2 (by rw [hi]; exact hlm'))
-  have hM : Mm L c η ηE e (Rl L c m ω) l = Mm L c η ηE e (Rl L c m ω') l := by
-    rw [Mm_Rl_le L c η ηE e m ω hlm.le, Mm_Rl_le L c η ηE e m ω' hlm.le]
-    exact Mm_congr L c η ηE e fun i hi => hout i ((mem_Tout L).2 (by omega))
-  have hDX : DX L c η ηE e (Rl L c m ω) l = DX L c η ηE e (Rl L c m ω') l := by
-    have hlL : l ≤ L := by omega
-    rw [DX, DX, dxs_eq L c η ηE e _ _ l hlL, dxs_eq L c η ηE e _ _ l hlL, ← Mm, ← Mm, ← G, ← G, hM,
-      G_Rl_dep L c m ω ω' h hlm.le]
-  have hG : G L c (Rl L c m ω) (l + 1) = G L c (Rl L c m ω') (l + 1) := G_Rl_dep L c m ω ω' h hlm
-  simp only [Xv, Bv, Qv, hW, hDX, hG]
-
-/-- **Pairwise orthogonality of the fresh parts**: E⟨ξ_l, ξ_m⟩ = 0 for l < m. After the change of variables of
-    block m, ξ_m is linear in the rows r ≠ 0 of Z_m, which nothing else (ξ_l included) reads. -/
-theorem integral_Xv_orth {l m : ℕ} (hlm : l < m) :
-    ∫ ω, Xv L c η ηE e ω l ⬝ᵥ Xv L c η ηE e ω m ∂(gaussPi (Idx n L)) = 0 := by
-  by_cases hmL : L ≤ m
-  · simp [Xv_of_ge L c η ηE e _ hmL]
-  obtain ⟨mf, rfl⟩ : ∃ mf : Fin L, (mf : ℕ) = m := ⟨⟨m, by omega⟩, rfl⟩
-  have hR := Rl_preserving (n := n) L c mf
-  set F := fun ω : Idx n L → ℝ => Xv L c η ηE e (Rl L c mf ω) l
-  set δ := fun ω : Idx n L → ℝ => DX L c η ηE e (Rl L c mf ω) mf
-  set H := fun ω : Idx n L → ℝ => hh (G L c ω (mf + 1))
-  have hHm : ∀ a b, Measurable fun ω : Idx n L → ℝ => H ω a b := fun a b =>
-    (measurable_hh a b).comp (continuous_G L c _ _ rfl).measurable
-  have hFm : Measurable F := (measurable_Xv L c η ηE e l).comp hR.measurable
-  have hδm : Measurable δ := measurable_DX_Rl L c η ηE e mf
-  have hF : MomV F := (momV_Xv L c η ηE e l).comp hR
-  have hδ : MomV δ := momV_DX_Rl L c η ηE e mf
-  have hHF : MomV fun ω => H ω *ᵥ F ω := MomV.bdd_mulVec hHm (fun ω a b => hh_entry_le _ a b) hF
-  have hdepψ : ∀ r j, ∀ ω ω' : Idx n L → ℝ, (∀ t ∈ T0 L mf, ω t = ω' t) →
-      (H ω *ᵥ F ω) r * δ ω j = (H ω' *ᵥ F ω') r * δ ω' j := fun r j ω ω' h => by
-    have hH : H ω = H ω' := by
-      simp only [H]
-      rw [G_dep L c mf ω ω' fun t ht => h t ((mem_T0 L).2 (Or.inl ((mem_Tout L).1 ht)))]
-    simp only [hH, F, δ, Xv_Rl_dep L c η ηE e mf hlm ω ω' h, DX_Rl_dep L c η ηE e mf ω ω' h]
-  have e1 : ∀ ω, Xv L c η ηE e (Rl L c mf ω) l ⬝ᵥ Xv L c η ηE e (Rl L c mf ω) mf
-      = c * (Real.sqrt n)⁻¹ * ∑ r, ∑ j, (if r = 0 then 0 else 1) *
-          (ω (.inl (mf, r, j)) * ((H ω *ᵥ F ω) r * δ ω j)) := fun ω => by
-    rw [Xv_Rl, dotProduct_smul, smul_eq_mul, dotProduct_mulVec, ← mulVec_transpose, hh_transpose, mul_assoc,
-      Finset.mul_sum]
-    congr 1
+/-- **Isotropy**: E|A g_j|² = (E|g_j|² / n) E‖A‖² when A reads only the blocks before j (A and g_j read disjoint
+    blocks, and E g_j g_jᵀ ∝ I by the signed-permutation symmetry `integral_G_sym`). -/
+lemma integral_Ag {j : ℕ} (hj : j ≤ L) {A : (Idx n L → ℝ) → Matrix (Fin n) (Fin n) ℝ} (hAc : Continuous A)
+    (hA : MomM A) (hAd : ∀ ω ω' : Idx n L → ℝ, (∀ i, bidx L i < j → ω i = ω' i) → A ω = A ω') :
+    ∫ ω, (A ω *ᵥ G L c ω j) ⬝ᵥ (A ω *ᵥ G L c ω j) ∂(gaussPi (Idx n L))
+      = (n : ℝ)⁻¹ * (∫ ω, G L c ω j ⬝ᵥ G L c ω j ∂(gaussPi (Idx n L))) * ∫ ω, frob (A ω) ∂(gaussPi (Idx n L)) := by
+  set S : Finset (Idx n L) := univ.filter fun i => bidx L i < j
+  set T : Finset (Idx n L) := univ.filter fun i => j ≤ bidx L i
+  have hST : Disjoint S T := by
+    simp only [S, T, Finset.disjoint_filter]
+    intro i _ h1 h2
+    omega
+  have hgc := continuous_G (n := n) L c (L - j) j rfl
+  have hAm : ∀ i a, Measurable fun ω => A ω i a := fun i a => (hAc.matrix_elem i a).measurable
+  have hgm : ∀ a, Measurable fun ω : Idx n L → ℝ => G L c ω j a := fun a => ((continuous_apply a).comp hgc).measurable
+  have hg := momV_G (n := n) L c _ j rfl
+  set s0 := ∫ ω, G L c ω j 0 * G L c ω j 0 ∂(gaussPi (Idx n L))
+  have hiso : ∀ a b, ∫ ω, G L c ω j a * G L c ω j b ∂(gaussPi (Idx n L)) = if a = b then s0 else 0 := fun a b => by
+    split_ifs with hab
+    · subst hab
+      exact iso_diag L c _ a 0
+    · exact iso_off L c _ hab
+  have hfac : ∀ i a b, ∫ ω, (A ω i a * A ω i b) * (G L c ω j a * G L c ω j b) ∂(gaussPi (Idx n L))
+      = (∫ ω, A ω i a * A ω i b ∂(gaussPi (Idx n L))) * if a = b then s0 else 0 := fun i a b => by
+    rw [← hiso]
+    exact integral_mul_disjoint S T hST ((hAm i a).mul (hAm i b)) ((hgm a).mul (hgm b))
+      (fun ω ω' h => by rw [hAd ω ω' fun t ht => h t (by simp [S, ht])])
+      (fun ω ω' h => by rw [G_congr L c hj fun t ht => h t (by simp [T, ht])])
+  have hterm : ∀ i a b, Mom fun ω : Idx n L → ℝ => (A ω i a * A ω i b) * (G L c ω j a * G L c ω j b) :=
+    fun i a b => ((hA i a).mul (hA i b)).mul ((hg a).mul (hg b))
+  have eL : ∀ ω, (A ω *ᵥ G L c ω j) ⬝ᵥ (A ω *ᵥ G L c ω j)
+      = ∑ i, ∑ a, ∑ b, (A ω i a * A ω i b) * (G L c ω j a * G L c ω j b) := fun ω => by
+    simp only [dotProduct, mulVec]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [Finset.sum_mul_sum]
+    exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring
+  have hgg : ∫ ω, G L c ω j ⬝ᵥ G L c ω j ∂(gaussPi (Idx n L)) = n * s0 := by
     simp only [dotProduct]
-    refine Finset.sum_congr rfl fun r _ => ?_
-    rw [Pi.sub_apply, Pi.smul_apply, Wt_mulVec, smul_eq_mul, Finset.mul_sum]
-    by_cases hr : r = 0
-    · subst hr
-      simp only [e0, Pi.single_apply, ite_true, mul_one, zero_mul, Finset.sum_const_zero]
-      rw [Wt_mulVec, Finset.mul_sum, sub_self, mul_zero, mul_zero]
-    · simp only [e0, Pi.single_apply, hr, ite_false, mul_zero, sub_zero, one_mul, Finset.mul_sum]
-      refine Finset.sum_congr rfl fun j _ => ?_
-      simp only [H, F, δ]
-      ring
-  rw [← integral_comp_preserving hR ((momV_Xv L c η ηE e l).dot (momV_Xv L c η ηE e mf)).integrable.1]
-  simp_rw [e1]
-  rw [integral_const_mul]
-  have hterm : ∀ r j, Mom fun ω : Idx n L → ℝ => (if r = 0 then 0 else 1) *
-      (ω (.inl (mf, r, j)) * ((H ω *ᵥ F ω) r * δ ω j)) := fun r j =>
-    ((Mom.coord _).mul ((hHF r).mul (hδ j))).const_mul _
-  rw [integral_finsetSum _ fun r _ => (Mom.sum _ fun j _ => hterm r j).integrable]
-  refine mul_eq_zero_of_right _ (Finset.sum_eq_zero fun r _ => ?_)
-  rw [integral_finsetSum _ fun j _ => (hterm r j).integrable]
-  refine Finset.sum_eq_zero fun j _ => ?_
-  rw [integral_const_mul]
-  by_cases hr : r = 0
-  · simp [hr]
-  · have hψm : Measurable fun ω => (H ω *ᵥ F ω) r * δ ω j := by
-      have h1 : Measurable fun ω => (H ω *ᵥ F ω) r := by
-        simp only [mulVec, dotProduct]
-        exact Finset.measurable_sum _ fun k _ => (hHm r k).mul ((measurable_pi_apply k).comp hFm)
-      exact h1.mul ((measurable_pi_apply j).comp hδm)
-    rw [integral_coord_mul_dep (T0 L mf) (by rw [mem_T0]; simp [bidx, row, hr]) hψm (hdepψ r j), mul_zero]
+    rw [integral_finsetSum _ fun a _ => ((hg a).mul (hg a)).integrable]
+    simp [hiso]
+  have hsq : ∀ i a, Mom fun ω => A ω i a ^ 2 := fun i a => ((hA i a).mul (hA i a)).congr fun _ => sq _
+  simp_rw [eL]
+  rw [hgg, inv_mul_cancel_left₀ (Nat.cast_ne_zero.2 (NeZero.ne n)),
+    integral_finsetSum _ fun i _ => (Mom.sum _ fun a _ => Mom.sum _ fun b _ => hterm i a b).integrable]
+  simp only [frob]
+  rw [integral_finsetSum _ fun i _ => (Mom.sum _ fun a _ => hsq i a).integrable, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [integral_finsetSum _ fun a _ => (Mom.sum _ fun b _ => hterm i a b).integrable,
+    integral_finsetSum _ fun a _ => (hsq i a).integrable, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [integral_finsetSum _ fun b _ => (hterm i a b).integrable, Finset.sum_congr rfl fun b _ => hfac i a b]
+  simp [sq, mul_comm]
 
-/-- **The drift budget** at α = ½ (c = c0 / √L): Σ_{l<j} E|b_l|² ≤ (B / L²) Σ_{l<j} E|δx_l|² with
-    B = 2 c0² (L/n + (1 + 2/n) c0²), for every j ≤ L: uniform in the depth on L ≤ ρ n (and in the width-first limit). -/
-theorem drift_budget (hL : 0 < L) (c0 : ℝ) (j : ℕ) (hj : j ≤ L) :
-    ∑ l ∈ range j, ∫ ω, Bv L (c0 / Real.sqrt L) η ηE e ω l ⬝ᵥ Bv L (c0 / Real.sqrt L) η ηE e ω l
-        ∂(gaussPi (Idx n L))
-      ≤ 2 * c0 ^ 2 * (L / n + (1 + 2 / n) * c0 ^ 2) / L ^ 2 *
-          ∑ l ∈ range j, ∫ ω, DX L (c0 / Real.sqrt L) η ηE e ω l ⬝ᵥ DX L (c0 / Real.sqrt L) η ηE e ω l
-            ∂(gaussPi (Idx n L)) := by
-  have hLR : (0 : ℝ) < L := by exact_mod_cast hL
-  have hc2 : (c0 / Real.sqrt L) ^ 2 = c0 ^ 2 / L := by rw [div_pow, Real.sq_sqrt hLR.le]
-  rw [Finset.mul_sum]
-  refine Finset.sum_le_sum fun l hl => ?_
-  have h := integral_Bv_sq L (c0 / Real.sqrt L) η ηE e ⟨l, by simp at hl; omega⟩
-  refine h.trans (le_of_eq ?_)
-  rw [hc2]
-  field_simp
+/-- E|g_j|² does not grow with j: the part of g_m odd in B_m, c B_mᵀ g_{m+1}, is orthogonal to g_{m+1}. -/
+lemma integral_G_sq_succ (m : Fin L) :
+    ∫ ω, G L c ω (m + 1) ⬝ᵥ G L c ω (m + 1) ∂(gaussPi (Idx n L))
+      ≤ ∫ ω, G L c ω m ⬝ᵥ G L c ω m ∂(gaussPi (Idx n L)) := by
+  have hg := momV_G (n := n) L c _ (m + 1) rfl
+  have hw : MomV fun ω => c • ((Wt L ω m)ᵀ *ᵥ G L c ω (m + 1)) := ((momM_Wt L m).transpose.mulVec hg).smul c
+  have hgm := momV_G (n := n) L c _ m rfl
+  have h : ∀ a, ∫ ω, G L c ω m a ^ 2 ∂(gaussPi (Idx n L)) = ∫ ω, G L c ω (m + 1) a ^ 2 ∂(gaussPi (Idx n L))
+      + ∫ ω, (c • ((Wt L ω m)ᵀ *ᵥ G L c ω (m + 1))) a ^ 2 ∂(gaussPi (Idx n L)) := fun a =>
+    integral_sq_flip L m (hg a) (hw a) (fun ω => by rw [G_succ L c ω m.2]; rfl) fun ω => by
+      rw [G_succ L c _ m.2, Wt_flip, G_flip L c ω (by omega) m.2]
+      simp [transpose_neg, Matrix.neg_mulVec, sub_eq_add_neg]
+  simp only [dotProduct]
+  rw [integral_finsetSum _ fun a _ => ((hg a).mul (hg a)).integrable,
+    integral_finsetSum _ fun a _ => ((hgm a).mul (hgm a)).integrable]
+  refine Finset.sum_le_sum fun a _ => ?_
+  have h0 : 0 ≤ ∫ ω, (c • ((Wt L ω m)ᵀ *ᵥ G L c ω (m + 1))) a ^ 2 ∂(gaussPi (Idx n L)) :=
+    integral_nonneg fun ω => sq_nonneg _
+  simp only [← sq, h a]
+  linarith
 
-/-- **The prefix bound of the prop channel** (`assumptions.DEPTH_COHERENCE` in L²: the hypotheses of `prefix_l2` on
+lemma integral_G_sq_anti {m j : ℕ} (hmj : m ≤ j) (hj : j ≤ L) :
+    ∫ ω, G L c ω j ⬝ᵥ G L c ω j ∂(gaussPi (Idx n L)) ≤ ∫ ω, G L c ω m ⬝ᵥ G L c ω m ∂(gaussPi (Idx n L)) := by
+  induction j, hmj using Nat.le_induction with
+  | base => exact le_rfl
+  | succ k _ ih => exact (integral_G_sq_succ L c ⟨k, by omega⟩).trans (ih (by omega))
+
+/-- **The prefix bound at any coupling c**: E|Σ_{l<j} Q_l|² ≤ (1 + 3c²)^j c² (5 + 3c²) Σ_{l<j} E|δx_l|², for every
+    width n. Σ_{l<j} Q_l = P_j g_j and δx_l = M_l g_l with P_j, M_l reading the blocks before the backward signal, so
+    isotropy turns both sides into E|g|²/n times E‖·‖² (`integral_Ag`); `integral_frob_Pm_succ` is the Gronwall step
+    and E|g_j|² ≤ E|g_l|² (`integral_G_sq_anti`) compares the weights. -/
+theorem prefix_iso (j : ℕ) (hj : j ≤ L) :
+    ∫ ω, (∑ l ∈ range j, Qv L c η ηE e ω l) ⬝ᵥ (∑ l ∈ range j, Qv L c η ηE e ω l) ∂(gaussPi (Idx n L))
+      ≤ (1 + 3 * c ^ 2) ^ j * (c ^ 2 * (5 + 3 * c ^ 2)) *
+          ∑ l ∈ range j, ∫ ω, DX L c η ηE e ω l ⬝ᵥ DX L c η ηE e ω l ∂(gaussPi (Idx n L)) := by
+  set s := fun k => (n : ℝ)⁻¹ * ∫ ω, G L c ω k ⬝ᵥ G L c ω k ∂(gaussPi (Idx n L)) with hs
+  set a := fun k => ∫ ω, frob (Pm L c η ηE e ω k) ∂(gaussPi (Idx n L)) with ha
+  set μ := fun k => ∫ ω, frob (Mm L c η ηE e ω k) ∂(gaussPi (Idx n L)) with hμ
+  set κ := c ^ 2 * (5 + 3 * c ^ 2)
+  set r := 1 + 3 * c ^ 2
+  have hs0 : ∀ k, 0 ≤ s k := fun k => mul_nonneg (inv_nonneg.2 (Nat.cast_nonneg n))
+    (integral_nonneg fun ω => Finset.sum_nonneg fun i _ => mul_self_nonneg _)
+  have hμ0 : ∀ k, 0 ≤ μ k := fun k => integral_nonneg fun ω => frob_nonneg _
+  have hκ : 0 ≤ κ := by positivity
+  have hr : 1 ≤ r := by nlinarith [sq_nonneg c]
+  have hQ : ∫ ω, (∑ l ∈ range j, Qv L c η ηE e ω l) ⬝ᵥ (∑ l ∈ range j, Qv L c η ηE e ω l) ∂(gaussPi (Idx n L))
+      = s j * a j := by
+    simp_rw [sum_Qv_eq L c η ηE e _ hj]
+    exact integral_Ag L c hj (continuous_Pm L c η ηE e j) (momM_Pm L c η ηE e j) fun ω ω' h =>
+      Pm_congr L c η ηE e h
+  have hD : ∀ l ≤ L, ∫ ω, DX L c η ηE e ω l ⬝ᵥ DX L c η ηE e ω l ∂(gaussPi (Idx n L)) = s l * μ l := fun l hl => by
+    simp_rw [DX, dxs_eq L c η ηE e _ _ l hl]
+    exact integral_Ag L c hl (continuous_Mm L c η ηE e l) (momM_Mm L c η ηE e l) fun ω ω' h =>
+      Mm_congr L c η ηE e h
+  have hgr : ∀ k ≤ L, a k ≤ r ^ k * κ * ∑ l ∈ range k, μ l := by
+    intro k
+    induction k with
+    | zero => intro _; simp [a, Pm, Ps, frob]
+    | succ k ih =>
+      intro hk
+      have step := integral_frob_Pm_succ L c η ηE e ⟨k, by omega⟩
+      have ih' := mul_le_mul_of_nonneg_left (ih (by omega)) (by linarith : (0 : ℝ) ≤ r)
+      have hS : 0 ≤ ∑ l ∈ range k, μ l := Finset.sum_nonneg fun l _ => hμ0 l
+      have hrk : 1 ≤ r ^ (k + 1) := one_le_pow₀ hr
+      rw [sum_range_succ, pow_succ]
+      have : κ * μ k ≤ r ^ k * r * κ * μ k := by
+        rw [← pow_succ]
+        nlinarith [mul_nonneg hκ (hμ0 k)]
+      simp only [a, μ] at step ih' this ⊢
+      nlinarith
+  rw [hQ]
+  calc s j * a j ≤ s j * (r ^ j * κ * ∑ l ∈ range j, μ l) := mul_le_mul_of_nonneg_left (hgr j hj) (hs0 j)
+    _ = r ^ j * κ * ∑ l ∈ range j, s j * μ l := by rw [← Finset.mul_sum]; ring
+    _ ≤ r ^ j * κ * ∑ l ∈ range j, s l * μ l := by
+        refine mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l hl => ?_) (by positivity)
+        have hlj : l ≤ j := (Finset.mem_range.1 hl).le
+        exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (integral_G_sq_anti L c hlj hj)
+          (inv_nonneg.2 (Nat.cast_nonneg n))) (hμ0 l)
+    _ = _ := by
+        congr 1
+        exact Finset.sum_congr rfl fun l hl => (hD l (by have := Finset.mem_range.1 hl; omega)).symm
+
+/-- **The prefix bound of the prop channel** (`assumptions.DEPTH_COHERENCE` in L², the conclusion of `prefix_l2`, on
     the executed network). Linear residual stack at its Gaussian initialisation, first-order change of one SGD step
-    (any rates η, ηE), c = c0 / √L, every j ≤ L:
-    E|Σ_{l<j} Q_l|² ≤ (|c0| + √B)² / L · Σ_{l<j} E|δx_l|², B = 2 c0² (L/n + (1 + 2/n) c0²). -/
+    (any rates η, ηE), c = c0 / √L, every j ≤ L and every width n:
+    E|Σ_{l<j} Q_l|² ≤ e^{3c0²} c0² (5 + 3c0²) / L · Σ_{l<j} E|δx_l|². -/
 theorem prefix_tangent (hL : 0 < L) (c0 : ℝ) (j : ℕ) (hj : j ≤ L) :
     ∫ ω, (∑ l ∈ range j, Qv L (c0 / Real.sqrt L) η ηE e ω l) ⬝ᵥ (∑ l ∈ range j, Qv L (c0 / Real.sqrt L) η ηE e ω l)
         ∂(gaussPi (Idx n L))
-      ≤ (|c0| + Real.sqrt (2 * c0 ^ 2 * (L / n + (1 + 2 / n) * c0 ^ 2))) ^ 2 / L *
+      ≤ Real.exp (3 * c0 ^ 2) * c0 ^ 2 * (5 + 3 * c0 ^ 2) / L *
           ∑ l ∈ range j, ∫ ω, DX L (c0 / Real.sqrt L) η ηE e ω l ⬝ᵥ DX L (c0 / Real.sqrt L) η ηE e ω l
             ∂(gaussPi (Idx n L)) := by
-  set c := c0 / Real.sqrt L
   have hLR : (0 : ℝ) < L := by exact_mod_cast hL
-  have hc2 : c ^ 2 = c0 ^ 2 / L := by rw [div_pow, Real.sq_sqrt hLR.le]
-  let _ : MeasureSpace (Idx n L → ℝ) := ⟨gaussPi (Idx n L)⟩
-  have : IsProbabilityMeasure (volume : Measure (Idx n L → ℝ)) :=
-    inferInstanceAs (IsProbabilityMeasure (gaussPi (Idx n L)))
-  have hnorm : ∀ u : Fin n → ℝ, ‖(WithLp.toLp 2 u : EuclideanSpace ℝ (Fin n))‖ ^ 2 = u ⬝ᵥ u := fun u => by
-    rw [EuclideanSpace.real_norm_sq_eq]
-    simp [dotProduct, sq]
-  have hinner : ∀ u v : Fin n → ℝ,
-      inner ℝ (WithLp.toLp 2 u : EuclideanSpace ℝ (Fin n)) (WithLp.toLp 2 v) = u ⬝ᵥ v := fun u v => by
-    simp [PiLp.inner_apply, dotProduct, mul_comm]
-  have hmem : ∀ {u : (Idx n L → ℝ) → Fin n → ℝ}, Measurable u → MomV u →
-      MemLp (fun ω => (WithLp.toLp 2 (u ω) : EuclideanSpace ℝ (Fin n))) 2 volume := fun hum hu => by
-    refine (memLp_two_iff_integrable_sq_norm
-      ((PiLp.continuous_toLp 2 _).measurable.comp hum).aestronglyMeasurable).2 ?_
-    simp only [hnorm]
-    exact (hu.dot hu).integrable
-  set ξ := fun l ω => (WithLp.toLp 2 (Xv L c η ηE e ω l) : EuclideanSpace ℝ (Fin n))
-  set b := fun l ω => (WithLp.toLp 2 (Bv L c η ηE e ω l) : EuclideanSpace ℝ (Fin n))
-  set d := fun l ω => ‖(WithLp.toLp 2 (DX L c η ηE e ω l) : EuclideanSpace ℝ (Fin n))‖
-  have hBm : ∀ l, Measurable fun ω : Idx n L → ℝ => Bv L c η ηE e ω l := fun l => by
-    have h := ((continuous_Qv L c η ηE e l).measurable).sub (measurable_Xv L c η ηE e l)
-    rwa [show (fun ω => Qv L c η ηE e ω l) - (fun ω => Xv L c η ηE e ω l) = fun ω => Bv L c η ηE e ω l from
-      funext fun ω => by simp [Xv]] at h
-  have key := prefix_l2 (Ω := Idx n L → ℝ) hL ξ b d (V := c0 ^ 2)
-    (B := 2 * c0 ^ 2 * (L / n + (1 + 2 / n) * c0 ^ 2)) (sq_nonneg c0) (by positivity)
-    (fun l => hmem (measurable_Xv L c η ηE e l) (momV_Xv L c η ηE e l))
-    (fun l => hmem (hBm l) (momV_Bv L c η ηE e l))
-    (fun l m hlm => by
-      simp only [ξ, hinner]
-      rcases lt_or_gt_of_ne hlm with h | h
-      · exact integral_Xv_orth L c η ηE e h
-      · simp_rw [dotProduct_comm (Xv L c η ηE e _ l)]
-        exact integral_Xv_orth L c η ηE e h)
-    (fun l hl => by
-      simp only [ξ, d, hnorm]
-      have h := integral_Xv_sq L c η ηE e ⟨l, hl⟩
-      rwa [hc2] at h)
-    (fun j hj => by
-      simp only [b, d, hnorm]
-      exact drift_budget L η ηE e hL c0 j hj)
-    j hj
-  have hQ : ∀ ω, ∑ l ∈ range j, (ξ l ω + b l ω) = WithLp.toLp 2 (∑ l ∈ range j, Qv L c η ηE e ω l) := fun ω => by
-    simp only [ξ, b, ← WithLp.toLp_add, Xv, sub_add_cancel]
-    rw [← WithLp.toLp_sum]
-  simp only [hQ, hnorm, d, Real.sqrt_sq_eq_abs] at key
-  exact key
+  have hL1 : (1 : ℝ) ≤ L := by exact_mod_cast hL
+  have hc2 : (c0 / Real.sqrt L) ^ 2 = c0 ^ 2 / L := by rw [div_pow, Real.sq_sqrt hLR.le]
+  have hD : 0 ≤ ∑ l ∈ range j, ∫ ω, DX L (c0 / Real.sqrt L) η ηE e ω l ⬝ᵥ DX L (c0 / Real.sqrt L) η ηE e ω l
+      ∂(gaussPi (Idx n L)) := Finset.sum_nonneg fun l _ => integral_nonneg fun ω => Finset.sum_nonneg fun i _ =>
+    mul_self_nonneg _
+  refine (prefix_iso L _ η ηE e j hj).trans (mul_le_mul_of_nonneg_right ?_ hD)
+  rw [hc2]
+  have hx : 0 ≤ c0 ^ 2 / L := by positivity
+  have hpow : (1 + 3 * (c0 ^ 2 / L)) ^ j ≤ Real.exp (3 * c0 ^ 2) :=
+    calc (1 + 3 * (c0 ^ 2 / L)) ^ j ≤ Real.exp (3 * (c0 ^ 2 / L)) ^ j :=
+          pow_le_pow_left₀ (by positivity) (by linarith [Real.add_one_le_exp (3 * (c0 ^ 2 / L))]) j
+      _ = Real.exp (j * (3 * (c0 ^ 2 / L))) := by rw [← Real.exp_nat_mul]
+      _ ≤ Real.exp (3 * c0 ^ 2) := Real.exp_le_exp.2 (by
+          rw [show (j : ℝ) * (3 * (c0 ^ 2 / L)) = 3 * c0 ^ 2 * (j / L) by ring]
+          exact mul_le_of_le_one_right (by positivity) ((div_le_one hLR).2 (by exact_mod_cast hj)))
+  have hk : c0 ^ 2 / L * (5 + 3 * (c0 ^ 2 / L)) ≤ c0 ^ 2 * (5 + 3 * c0 ^ 2) / L := by
+    rw [mul_div_right_comm]
+    refine mul_le_mul_of_nonneg_left ?_ hx
+    have : c0 ^ 2 / L ≤ c0 ^ 2 := div_le_self (sq_nonneg c0) hL1
+    linarith
+  calc (1 + 3 * (c0 ^ 2 / L)) ^ j * (c0 ^ 2 / L * (5 + 3 * (c0 ^ 2 / L)))
+      ≤ Real.exp (3 * c0 ^ 2) * (c0 ^ 2 * (5 + 3 * c0 ^ 2) / L) :=
+        mul_le_mul hpow hk (by positivity) (Real.exp_pos _).le
+    _ = _ := by ring
 
 end Gauss
 
