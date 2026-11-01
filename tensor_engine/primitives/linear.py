@@ -42,10 +42,10 @@ GROWN_ACTS = And(present_(GROWN), Or(str_eq(Str("gradient_scale"), "training"), 
 def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) -> Expr:
     """The grown part's backward on a gradient g (RMS over all its coordinates) supported on ``active`` of ``blocks``
     blocks of ``block_fan_out`` coordinates: each block's grown rows act on its own gradient like an update with the
-    fans swapped (`PER_BLOCK_ACTION`, stated at every count: for a flat update it is (N / k)^1/2 below the whole
+    fans swapped (`PER_BLOCK_ACTION`, stated where N / k grows: for a flat update it is (N / k)^1/2 below the whole
     matrix's spectral bound), and the blocks add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM)."""
     return Under((PER_BLOCK_ACTION,), Sum(claim("SPARSE_ALIGNED_SUM", active=active, total=blocks, x=G), GROWN, K,
-                                          transposed_gains(block_fan_out, fan_in)))
+                                          transposed_gains(block_fan_out, fan_in)), Sub(blocks, active))
 
 
 def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
