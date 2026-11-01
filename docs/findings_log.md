@@ -62,6 +62,18 @@ own solution), so the linear program and the exact evaluation agree (`solve._sta
 scale stays the divisor. The four-axis rules are now L_mid^-1 w_mid^-1 on every ray, merge /
 split's inits the certified envelopes, nothing held; the four-axis derive takes 72 s, was 184 s.
 
+**Four-axis coordinate check after both fixes** (`experiments/coord_check_axes.py` at 4015f3114: CIFAR-10, 10 Adam
+steps, ratios 1-8 of 32 / 64 / 1 / 1, 3 seeds, each module judged against `Derivation.delta` on the joint ray within
+0.2): PASS for width_mid, depth_mid and width_mid + depth_mid; conformance PASS (0 of 184 checks per axis exceed 0.4;
+it now compares the measured init RMS with the init scale, `validate._init_forward`, since a stream read at its start's
+change reports that trained scale, as zero-init outputs do).
+- width_outer + width_mid: merge / split -0.05 / -0.03 (were -0.24 / -0.49), mid ff writer within tolerance (was
+  -0.60); FAIL on the AdaNorm conditioning linears (+0.23..+0.34, the transient of 2026-09-30) and two writers at
+  -0.20 / +0.21.
+- width_outer alone: mid attention writer within tolerance (was -0.52), mid ff writer -0.39, last doubling -0.17 (was
+  -0.68 / -0.51); merge -0.36, split -0.46, the mid blocks -0.37, FAIL. Over 32-256 at 10 steps these are the init-scale
+  terms the synthetic diagnostic shows flattening by 512-1024; that CIFAR runs flatten too beyond 256 is not measured.
+
 Open: only crossed-fan inits are solved on joint rays, and only on rays with no `init_independent_of` axis; any other
 init coupling is still held at the product, unreported (solving every init there broke certification on depth rays:
 gauge and order differences). A crossed fan whose component's atlas is not certified is held (reported). Merge's
