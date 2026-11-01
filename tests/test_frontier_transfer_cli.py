@@ -4,7 +4,8 @@ import sys
 
 import pytest
 
-from experiments.frontier_transfer import write_report
+from experiments.frontier_transfer import main, write_report
+from tests.cli_support import rejected_stderr
 
 
 @pytest.mark.parametrize(
@@ -26,15 +27,23 @@ from experiments.frontier_transfer import write_report
         (["--model", "unknown"], "invalid choice: 'unknown'"),
     ],
 )
-def test_cli_rejects_invalid_sweep_before_writing(tmp_path, arguments, message):
+def test_cli_rejects_invalid_sweep_before_writing(tmp_path, monkeypatch, capsys, arguments, message):
+    out = tmp_path / "frontier.jsonl"
+    argv = ["--arm", "engine", "--out", str(out), *arguments]
+
+    assert message in rejected_stderr(main, argv, monkeypatch, capsys)
+    assert not out.exists()
+
+
+def test_cli_process_exits_2_on_invalid_sweep(tmp_path):
     out = tmp_path / "frontier.jsonl"
     command = [sys.executable, "-m", "experiments.frontier_transfer", "--arm", "engine",
-               "--out", str(out), *arguments]
+               "--out", str(out), "--steps", "0"]
 
     completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
 
     assert completed.returncode == 2
-    assert message in completed.stderr
+    assert "--steps must be positive" in completed.stderr
     assert not out.exists()
 
 

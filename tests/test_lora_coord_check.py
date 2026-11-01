@@ -4,7 +4,8 @@ import sys
 
 import pytest
 
-from experiments.lora_coord_check import analyse_concentration, run, validate_configuration, validate_results
+from experiments.lora_coord_check import analyse_concentration, main, run, validate_configuration, validate_results
+from tests.cli_support import rejected_stderr
 
 
 def test_concentration_reports_only_observed_max_rms_trend():
@@ -70,15 +71,13 @@ def test_base_dependent_arm_rejects_missing_checkpoint_before_setup(arm):
 
 
 @pytest.mark.parametrize(("arms", "message"), [("typo", "unknown"), ("full,full", "distinct")])
-def test_cli_rejects_invalid_arms_before_writing(tmp_path, arms, message):
+def test_cli_rejects_invalid_arms_before_writing(tmp_path, monkeypatch, capsys, arms, message):
     out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", "--arms", arms,
-               "--out", str(out)]
+    argv = ["--arms", arms, "--out", str(out)]
 
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    stderr = rejected_stderr(main, argv, monkeypatch, capsys)
 
-    assert completed.returncode == 2
-    assert message in completed.stderr
+    assert message in stderr
     assert not out.exists()
 
 
@@ -95,38 +94,35 @@ def test_cli_rejects_invalid_arms_before_writing(tmp_path, arms, message):
         (["--batch", "0"], "--batch must be positive"),
     ],
 )
-def test_cli_rejects_invalid_production_grid_before_writing(tmp_path, arguments, message):
+def test_cli_rejects_invalid_production_grid_before_writing(tmp_path, monkeypatch, capsys, arguments, message):
     out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", "--out", str(out), *arguments]
+    argv = ["--out", str(out), *arguments]
 
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    stderr = rejected_stderr(main, argv, monkeypatch, capsys)
 
-    assert completed.returncode == 2
-    assert message in completed.stderr
+    assert message in stderr
     assert not out.exists()
 
 
 @pytest.mark.parametrize("arguments", [["--widths", "16"], ["--seeds", "0,1"], ["--batch", "0"]])
-def test_smoke_rejects_invalid_requested_grid_before_writing(tmp_path, arguments):
+def test_smoke_rejects_invalid_requested_grid_before_writing(tmp_path, monkeypatch, capsys, arguments):
     out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", "--smoke", "--out", str(out), *arguments]
+    argv = ["--smoke", "--out", str(out), *arguments]
 
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    rejected_stderr(main, argv, monkeypatch, capsys)
 
-    assert completed.returncode == 2
     assert not out.exists()
 
 
 @pytest.mark.parametrize(("option", "value"), [("--widths", ""), ("--seeds", "one")])
-def test_cli_rejects_malformed_integer_lists_before_writing(tmp_path, option, value):
+def test_cli_rejects_malformed_integer_lists_before_writing(tmp_path, monkeypatch, capsys, option, value):
     out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", option, value, "--out", str(out)]
+    argv = [option, value, "--out", str(out)]
 
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    stderr = rejected_stderr(main, argv, monkeypatch, capsys)
 
-    assert completed.returncode == 2
-    assert "comma-separated list" in completed.stderr or "at least one integer" in completed.stderr
-    assert "Traceback" not in completed.stderr
+    assert "comma-separated list" in stderr or "at least one integer" in stderr
+    assert "Traceback" not in stderr
     assert not out.exists()
 
 
@@ -135,15 +131,13 @@ def test_cli_rejects_malformed_integer_lists_before_writing(tmp_path, option, va
     [("1", "", "at least one"), ("1", "1,1", "distinct"), ("1", "0,1", "within 1..1"),
      ("2", "1,3", "within 1..2"), ("0", "1", "must be positive")],
 )
-def test_cli_rejects_invalid_report_schedule_before_writing(tmp_path, steps, report, message):
+def test_cli_rejects_invalid_report_schedule_before_writing(tmp_path, monkeypatch, capsys, steps, report, message):
     out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", "--steps", steps,
-               "--report", report, "--out", str(out)]
+    argv = ["--steps", steps, "--report", report, "--out", str(out)]
 
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    stderr = rejected_stderr(main, argv, monkeypatch, capsys)
 
-    assert completed.returncode == 2
-    assert message in completed.stderr
+    assert message in stderr
     assert not out.exists()
 
 
