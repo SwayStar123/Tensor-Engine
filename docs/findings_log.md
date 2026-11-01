@@ -3,14 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-01 — At α = 1 one trained step forgets the init branch weights in the depth limit, uniformly in width
+## 2026-11-01 — At α = 1 one trained step forgets the init branch weights in the depth limit
 
 Task 45. After one SGD step at the engine's α = 1 rates (residual L^-1, hidden lr L), the executed single-matrix
 pre-norm stack is within O(L^-1/2) in RMS of the same step taken from zero-initialised branches, uniformly in width
-(`trained_limit_one_step_alpha_one`); that network is an exact Euler scheme (1−ω)u + β_l v whose scalar β follows an
+on the event that every block has bounded operator norm (ε > 0, one input; exponents only, the constant is
+double-exponential) (`trained_limit_one_step_alpha_one`); that network is an exact Euler scheme (1−ω)u + β_l v whose scalar β follows an
 ODE (`zero_branch_ode_alpha_one`). So at α = 1 the init weights enter the trained stream only through the embedding and
-readout, and the engine's `prop` entry L^-1/2 is the rate at which they drop out. The key lemma is a backward
-leave-one-out bound in L² (`backward_leave_one_out`); the pathwise version fails uniformly in n (sketch), and the
+readout, and they drop out at most like the engine's `prop` entry L^-1/2. The key lemma is a backward leave-one-out
+bound in L² (`backward_leave_one_out`); the pathwise version appears to fail uniformly in n (a sketch, unproved), and the
 Tensor-Program moment route gives no rate uniform in program length. At α = ½ the analogous coherence statement is
 proved only for linear blocks at one step, first order in the rates (`prefix_linear_one_step_alpha_half`, constant
 uniform in n and L).

@@ -1212,7 +1212,7 @@ constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not
 - [x] Engine tie: `depth_ray_sgd_exponents` (residual L^-α, hidden SGD lr L^(2α-1), tested against `derive_for`).
 - [x] α = 1, SGD, T steps, executed single-matrix stack with coupled decay: stream displacement and output O(1), each
   block's own update O(1/L) at its output and at x_L, depth sum O(1) (`prenorm_sgd_t_steps_alpha_one_rho`: the
-  norm's divisor ≥ ρ along training under an explicit lr + decay threshold, ≈ 5·10⁻¹⁰/T at R̄ = 5). The
+  norm's divisor ≥ ρ along training under an explicit lr + decay threshold, ≈ 5·10⁻¹¹/T at R̄ = 5). The
   hypothesis Σ_l‖W_l/√n‖ ≤ R̄L (R̄ = 5 or more) holds with probability independent of L (`avg_opnorm_event`): no n–L
   relation.
 - [x] α = 1, Adam: the executed two-matrix `prenorm_mlp_stack` under AdamW: displacement O(1), each block's own update
@@ -1228,7 +1228,8 @@ constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not
   (`backward_leave_one_out`); one SGD step of the executed stack is within O(L^-1/2) in RMS of its zero-init-branch
   network, an exact Euler scheme (1−ω)u + β_l v, uniformly in n (`trained_limit_one_step_alpha_one`); the scheme tracks
   its ODE at C/L and its coefficient obeys a width LLN at 1/√n (`zero_branch_ode_alpha_one`). On the event that every
-  block has ‖W_k/√n‖ ≤ R; single input; ε > 0. T ≥ 2: open.
+  block has ‖W_k/√n‖ ≤ R; single input; ε > 0; exponents only (constants double-exponential in |γ|/√ε and R). T ≥ 2:
+  open.
 - [x] α = ½, init: ms(x_l) → q(l/L), q' = c₀²q/(2(q+ε)), for the engine's two-matrix relu block with a bound
   independent of L, so n, L → ∞ in any order (`two_matrix_joint_ray`; mean square, square blocks; resolving the
   ODE's excursion c₀²/2 to δ = 0.1 needs n ≈ 10⁵); the stream keeps its embedding scale on every ray

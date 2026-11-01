@@ -117,8 +117,9 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO = Claim(
                "the stream's scale: if every init stream has r(x_l) = √(ms x_l + ε) >= 2ρ, η0 <= η̄ and η0 + ω <= "
                "thetaStar (depending only on T, c0, η̄, A, Bd, Bl, γ, ρ, R̄, U, V), the norm's divisor stays >= ρ along all "
                "T steps and the five bounds hold with C independent of n, L, ω and the activation. Exponents only: with the "
-               "gain |γ|/ρ the threshold is about 8e-5/T at unit constants, ρ = ½, R̄ = 2 and η̄ = η0 (about 5e-10/T at "
-               "R̄ = 5, the proved average; exp(2 c0 R̄ |γ|/ρ) from the forward Gronwall and backward factors), so "
+               "gain |γ|/ρ the threshold is about 3e-5/T at c0 = A = Bd = Bl = |γ| = V = 1, U = 1.1, ρ = 0.45, R̄ = 2 and "
+               "η̄ = η0 (about 5e-11/T at R̄ = 5, the proved average; exp(2 c0 R̄ |γ|/ρ) from the forward Gronwall and "
+               "backward factors), so "
                "it does not cover engine learning rates; it is sufficient, not shown necessary; r >= 2ρ at init is a "
                "hypothesis (`stream_min_ms`); single-matrix block, one input, one decay for all groups."),
     terms=(),
@@ -503,8 +504,8 @@ INIT_STREAM_LIMIT_ALPHA_ONE = Claim(
     statement=("(1) At c = c0/L on the single-matrix pre-norm network, P(∃ l <= L, ms(x_l - u) >= t) <= c0² A² γ²/(L t) for every "
                "n: the init-weight channel vanishes as L -> infinity, uniformly in n and l. (2) With every W_l = 0, one SGD "
                "step with decay ω gives the stream (1 - ω) u + β_l v exactly, β_l the Euler recursion `zbeta` (step "
-               "c0² η0 ℓ'(f)/L at c = c0/L, η_W = η0 L). One SGD step of the trained limit is covered by "
-               "`backward_leave_one_out`, `trained_limit_one_step_alpha_one` and `zero_branch_ode_alpha_one`; T >= 2 steps are NOT."),
+               "c0² η0 ℓ'(f)/L at c = c0/L, η_W = η0 L). One SGD step of the trained network is compared with it in "
+               "`trained_limit_one_step_alpha_one` (on the operator-norm event, ε > 0, one input); T >= 2 steps are NOT."),
     terms=(),
     lean_identity="""(∀ (n L : ℕ), 0 < n → ∀ (act : ℝ → ℝ) (A ε γ c₀ t : ℝ), 0 ≤ ε → 0 < t → 0 ≤ A → act 0 = 0 →
     (∀ x y, |act x - act y| ≤ A * |x - y|) → Measurable act → 0 < L → ∀ (u : Fin n → ℝ),
@@ -527,7 +528,8 @@ BACKWARD_LEAVE_ONE_OUT = Claim(
     statement=("At c = c0/L with Gaussian blocks truncated to ‖W_k/√n‖ <= R (`DepthRay.tW`) and any set S of blocks removed, "
                "removing one more block m moves every backward signal δ_(L-k) by at most C/L in root mean square, "
                "E ms(δ_k(S) - δ_k(S ∪ {m})) <= (C/L)², uniformly in n and L, for ε > 0, C depending on c0, R, ‖v‖ and the "
-               "bounds, through 2|γ|/√ε. This is the first lemma of the one-step trained limit "
+               "bounds, exponential in |γ|/√ε (exponents only: vacuous at realistic ε). This is the first lemma of the "
+               "one-step trained limit "
                "(`trained_limit_one_step_alpha_one`): the backward pass has O(1/L) sensitivity to one block. One input; the "
                "truncation event's probability is not bounded here."),
     terms=(),
@@ -586,7 +588,8 @@ TRAINED_LIMIT_ONE_STEP_ALPHA_ONE = Claim(
                "embedding and readout lr ηu, ηv) of the executed single-matrix pre-norm network is within C/L in mean "
                "square (O(L^-1/2) in root mean square) of the same step from zero init branches, for the stream at every "
                "l <= L and for the output, uniformly in the width n. That counterpart is the exact Euler scheme "
-               "(1 - ω) u + β_l v of `zbeta` (output ⟨ṽ¹, (1 - ω) u + β_L v⟩_n). One step and one input, ε > 0; the "
+               "(1 - ω) u + β_l v of `zbeta` (output ⟨ṽ¹, (1 - ω) u + β_L v⟩_n). Exponents only: C is double-exponential "
+               "in |γ|/√ε and R. One step and one input, one decay ω for all groups, ε > 0, dact Lipschitz; the "
                "event's probability is not bounded here and T >= 2 steps are NOT covered."),
     terms=(),
     lean_identity=f"""({_one_step(f"{_ZERO_GAP_X} + {_ZERO_GAP_OUT} ≤ C / L")}) ∧
@@ -630,7 +633,8 @@ PREFIX_LINEAR_ONE_STEP_ALPHA_HALF = Claim(
     name="prefix_linear_one_step_alpha_half",
     used_by=("`assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): "
              "the prefix bound on the executed linear Gaussian residual stack"),
-    statement=("For the stack x_(l+1) = (I + c B_l) x_l, B_l iid N(0, 1/n), a Gaussian readout and one SGD step to first order "
+    statement=("For the stack x_(l+1) = (I + c B_l) x_l, B_l iid N(0, 1/n), a Gaussian readout, the linear loss "
+               "(ℓ' ≡ -1) and one SGD step to first order "
                "in its rates (any η, ηE), c = c0/√L, the prop increments Q_l = c B_l δx_l satisfy E‖Σ_(l<j) Q_l‖² <= "
                "e^(3 c0²) c0² (5 + 3 c0²)/L · Σ_(l<j) E‖δx_l‖² for every j <= L, width n and depth L: the expectation form "
                "of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, finite rates "
