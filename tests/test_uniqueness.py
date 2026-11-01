@@ -9,7 +9,6 @@ directions are what the analysis says they are, and the engine's solver agrees w
 priority orders. Then the analysis on small synthetic LPs (a gauge, a choice, a rigid pivot, a case split, a forced
 violation), the hook that lets `report` re-run a derivation's solves, and the derivation's own report."""
 import dataclasses
-import functools
 import random
 import re
 from fractions import Fraction
@@ -23,6 +22,7 @@ from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tests.cached import cache
 from tools.solver_certificates import CERTIFIED, analyses, certificates, derivations, uniqueness
 
 F = Fraction
@@ -427,7 +427,7 @@ def test_every_certified_point_is_the_lexicographic_maximum_over_S(name):
 
 # ----- exactness: S relaxes the exact requirements ---------------------------------------------------------------
 
-@functools.cache
+@cache
 def _pure_order_transformer(stream="prenorm"):
     """The deep transformer derived without desiderata (the pure upstream-first order), once per stream."""
     return derive_for(deep_transformer(stream=stream), ADAM, Assumptions(desiderata=()), init_independent_of=("depth",))
@@ -560,7 +560,7 @@ def test_a_single_layer_is_determined():
 def test_the_residual_multipliers_are_determined_on_depth():
     """alpha[res_attn] and alpha[res_mlp] are determined at L^-1 on depth, with no pivot: the non-laziness desideratum
     decides what the order used to (`test_uniqueness_anomalies.py` has the same model without it)."""
-    d = certificates("DeepTransformerAdam")[1]           # derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
+    d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     depth = [s for s in d.uniqueness().solves if s.call.axis == "depth"][0]
     assert depth.pivots == [] and {Var("alpha", "res_attn"), Var("alpha", "res_mlp")} <= set(depth.determined)
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=-1)
@@ -707,7 +707,7 @@ def test_report_reruns_the_derivations_solves(name):
 
 
 def test_the_derivation_reports_its_uniqueness():
-    d = certificates("MlpAdam")[1]                       # derive_for(mlp(), ADAM)
+    d = derive_for(mlp(), ADAM)
     assert d.undetermined() == [] and [str(g.pivot) for _, g in d.gauge()] == ["sigma[W_in]", "sigma[W_h1]"]
     assert d.uniqueness() is d.uniqueness()                     # computed once
     assert "2 gauge directions" in d.uniqueness().summary()[0]

@@ -82,13 +82,13 @@ class SearchCertificate:
 
 
 @functools.lru_cache(maxsize=1 << 16)
-def _rationalised(value: float) -> Fraction:
-    return Fraction(value).limit_denominator(DENOMINATOR)
+def _rationalised(value: float, denominator: int) -> Fraction:
+    return Fraction(value).limit_denominator(denominator)
 
 
 def rational(value: float) -> Fraction:
     """A solver float as a fraction of denominator at most DENOMINATOR (the solves repeat a few values)."""
-    return _rationalised(float(value))
+    return _rationalised(float(value), DENOMINATOR)
 
 
 def solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]],

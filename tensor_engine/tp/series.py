@@ -382,11 +382,15 @@ def _shape_kernel(reference):
 def _fast_zero_tangents():
     """Forward-mode AD pads a missing tangent with an efficient zero tensor, whose add / mul take the result's shape from
     the Meta kernel: torch's Python reference kernel there costs most of a nested JVP. Meanwhile a shape-only kernel
-    serves equal dtypes (a zero tensor reads only the shape and dtype, so values are unchanged)."""
+    serves equal dtypes (a zero tensor reads only the shape and dtype, so values are unchanged). The override is
+    process-global while active, so no other thread may run torch ops meanwhile."""
     library = torch.library.Library("aten", "IMPL", "Meta")
     try:
         for op in (torch.ops.aten.add.Tensor, torch.ops.aten.mul.Tensor):
-            library.impl(op, _shape_kernel(op.py_kernels[torch._C.DispatchKey.Meta]))
+            reference = op.py_kernels.get(torch._C.DispatchKey.Meta)
+            if reference is None:
+                raise RuntimeError(f"torch {torch.__version__} has no Python Meta kernel for {op}")
+            library.impl(op, _shape_kernel(reference))
         yield
     finally:
         library._destroy()

@@ -39,7 +39,6 @@ on a program that reuses matrices in both ways the theorem allows:
     Monte Carlo limit row map with moments, errors shrinking like n^-1/2; the Ż coefficients equal
     E[∂res_k/∂ξ_t] (Stein form, `netsor_moment_zdot_stein`), also after two correlated uses, and match Yang's form.
 """
-import functools
 import math
 
 import numpy as np
@@ -56,6 +55,7 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
                                   NETSOR_MLP_T_STEPS_EXECUTED_FREE,
                                   NETSOR_TRANSPOSE_RESAMPLE_LAW)
 
+from .cached import cache
 from .quadrature import normal_nodes
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment, _opp_g, _tsteps_layout
 
@@ -739,7 +739,7 @@ def _run_m(prog, n, gen, keep=False, w=None):
     return (g, m, w) if keep else (g, m)
 
 
-@functools.cache
+@cache
 def _limit_of(builder, samples=1_000_000, seed=0):
     """`_limit_m` of the program ``builder()``, once per equal arguments (the limit is a function of them alone)."""
     return _limit_m(builder(), samples=samples, seed=seed)
@@ -1229,7 +1229,7 @@ def _draw_order(mat):
     return tuple(dict.fromkeys(mat))
 
 
-@functools.cache
+@cache
 def _deg_runs(group, width, seeds, seed0):
     """Per program of ``group``, ``seeds`` executed runs at ``width``: the programs of a group draw the same matrices in the
     same order, so one draw serves them all (each program's runs are those of its own generator seeded ``seed0 + width``)."""
