@@ -1286,9 +1286,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## Open questions (not tasks yet)
 
-- **Nonlinear learning-rate transfer.** The abstract compact-argmin and `n^-1/4` implications are proved in Lean.
-  First missing lemma: a version of `netsor_mlp_t_steps_rate` uniform over a compact learning-rate interval;
-  thereafter prove the SP lower bound and single-exponent perturbation alternatives on the executed graph.
+- **Nonlinear learning-rate transfer.** Every fixed-T Gaussian tanh uniform loss/conditional argmin transfer,
+  zero-readout Gaussian tanh rates, and arbitrary-T stability at a sample-dependent η_n → deterministic η₀
+  are proved in Lean. Gaussian SP: smallest compact argmin → 0, largest does not. First missing lemmas:
+  root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
+  fourth-root rate; limiting response after slowing one group; local strict monotonicity across a
+  positive zero-residual rate for an all-Gaussian tanh uniqueness witness. Zero-readout invariance refutes
+  graph-only exponent necessity; its engine bridge is tested. Adam needs optimizer-state continuity/tail
+  bounds; growing T needs uniform-in-T control of the recursion bounds.
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.

@@ -233,15 +233,46 @@ Statement review (what each says; what it does not):
 - `muon_rank_cap`: a bracket of +-40% on the op, not a point estimate.
 - `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
 
-## Learning-rate transfer (`Proofs/LearningRateTransfer.lean`)
-- [x] **Proved in Lean:** uniform loss error plus quadratic growth transfers compact-interval argmins;
-  a `C / sqrt(n)` loss error gives the explicit `sqrt(2C/c) n^-1/4` rate. A quadratic, interior,
-  nonconstant witness checks non-vacuity.
-- [ ] **Open:** uniform-in-learning-rate control for the executed nonlinear T-step SGD MLP. First missing
-  lemma: upgrade `netsor_mlp_t_steps_rate` from one fixed `η` to a tail bound uniform on `[a,b]`, with constants
-  locally uniform in `η` (for example by a learning-rate net and a finite-width Lipschitz bound).
-- [ ] **Open:** SP and engine-exponent necessity for this executed graph. First missing lemma: a lower bound on
-  the nonlinear finite-width loss response when one learning-rate exponent differs from the derived exponent.
+## Learning-rate transfer (`Proofs/LearningRateTransfer*`)
+- [x] **Proved in Lean:** `tanh_uniform_squared_loss` gives compact-uniform convergence in probability
+  for the executed Gaussian-initialized tanh MLP after every fixed number of squared-loss SGD steps.
+  `tanh_argmin_transfer` transfers every compact argmin under a unique limiting minimizer; an explicit
+  all-Gaussian nonlinear witness for that uniqueness premise remains open.
+  `executed_uniform_output` also covers bounded Lipschitz activations and bounded Lipschitz derivative
+  functions, with a Lipschitz output-loss derivative. `TrainEquicont.tState_regular` proves a global
+  stochastic modulus from the actual recursion: fixed-rate backward square-tail integrability upgrades
+  to compact-uniform integrability after each step's mean-square equicontinuity proof. No pivot,
+  random modulus, or uniform-error hypothesis remains in these network-level theorems.
+- [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound
+  on an initialization event whose probability tends to one (operator norm ≤ 8, readout mean square ≤ 2).
+  `tExec_lipschitzOn_compact` covers every finite T, but its constant may depend on width and initialization.
+  `tanh_executed_adaptive_limit` covers arbitrary T and sample-dependent η_n converging in probability to a
+  deterministic η₀, without independence or pivot assumptions; this does not imply compact-uniform convergence.
+- [x] **Proved in Lean:** Gaussian hidden weights with zero readout give a nondegenerate tanh witness:
+  `ZeroReadout.gaussianLoss_uniform_limit`, `gaussian_any_argmin_limit`, and `limitMoment_pos` prove uniform
+  loss convergence and every global argmin → 1/q > 0. Arbitrary hidden learning-rate factors leave this first
+  step unchanged. `gaussianLoss_uniform_rate` proves root-n uniform loss tails; `gaussian_any_argmin_rate`
+  and `gaussian_compact_argmin_rate` prove root-n argmin tails (compact intervals must contain 1/q).
+  `gaussian_compact_argmin_fourth_root` instantiates the
+  bound without a `UniformError` hypothesis. Constants are derived but not practical width certificates.
+  The shipped engine supports this initialization and emits exponents (+1, 0, −1);
+  `test_learning_rate_transfer_zero_readout.py` checks that bridge, not a Lean theorem about `derive_for`.
+- [x] **Proved in Lean:** on the Gaussian linear SP witness after one step training all three groups (target −1, interval [0,2]),
+  `SP.gaussian_sp_argmin_selection_contrast` proves the measurable smallest minimizer → 0 while the measurable
+  largest minimizer does not. `gaussianMinArgmin_reciprocal_bound` gives P(minimizer > 1/n) → 0.
+  Collapse to zero therefore depends on the selection; Hayou's `thm:std-noHP` freezes the endpoints.
+- [x] **Proved in Lean:** uniform loss error plus quadratic growth gives the explicit fourth-root argmin bound
+  (`argmin_fourth_root_rate`); finite-net tails cover the executed T-step output under `TrainingPivots`.
+- [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the
+  **centered** learning-rate sensitivity or increments of executed output minus its limit, with uniform
+  pivot control or rates through degenerate pivots. A common raw Lipschitz bound plus pointwise Chebyshev
+  tails and an ε-net yields ε⁻³/n, not a root-n uniform error. The qualitative stochastic modulus supplies
+  no shrinking-ε rate. Adam and growing T also remain open; first extend the executed recursion's
+  continuity/tail bounds to the optimizer state, or control these bounds uniformly in T, respectively.
+- [ ] **Open, original Gaussian exponent necessity:** first prove the limiting response after slowing a single
+  group. Zero-readout invariance rules out graph-only necessity; it does not settle the fixed nonzero-Gaussian
+  initialization. For an all-Gaussian tanh uniqueness witness, first prove local strict monotonicity of the
+  limiting output across a positive zero-residual rate.
 
 ## L2 — input capture (`claims/capture.py`, `capture.py`; `Proofs/Capture.lean`)
 - [x] Rule A (`capture_frame`): for every g, eps ≥ 0 and step count, the executed `Ops.orthogonalise` has
