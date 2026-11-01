@@ -214,7 +214,7 @@ abbrev rowLaw (n : ℕ) : Measure (Fin n → Fin 2 → ℝ) := Measure.pi fun _ 
 
 variable {n : ℕ}
 
-lemma integral_row {h : (Fin 2 → ℝ) → ℝ} (hh : AEStronglyMeasurable h (stdG (Fin 2))) (i : Fin n) :
+lemma integral_row_apply {h : (Fin 2 → ℝ) → ℝ} (hh : AEStronglyMeasurable h (stdG (Fin 2))) (i : Fin n) :
     ∫ X, h (X i) ∂rowLaw n = ∫ g, h g ∂stdG (Fin 2) := by
   have hm := measurePreserving_eval (fun _ : Fin n => stdG (Fin 2)) i
   rw [← hm.map_eq, integral_map hm.measurable.aemeasurable (by rw [hm.map_eq]; exact hh)]
@@ -231,7 +231,7 @@ theorem lln_L2 (hn : 0 < n) {h : (Fin 2 → ℝ) → ℝ} (hh : MemLp h 2 (stdG 
   have hSapp : ∀ X, S X = ∑ i, h (X i) := fun X => by simp [hS, Finset.sum_apply]
   have hi : ∀ i : Fin n, Integrable (fun X : Fin n → Fin 2 → ℝ => h (X i)) (rowLaw n) := fun i =>
     (memLp_row hh i).integrable one_le_two
-  have hint := integral_row (n := n) hh.aestronglyMeasurable
+  have hint := integral_row_apply (n := n) hh.aestronglyMeasurable
   have hE : ∫ X, S X ∂rowLaw n = n * ∫ g, h g ∂stdG (Fin 2) := by
     simp_rw [hSapp]
     rw [integral_finsetSum _ fun i _ => hi i]
@@ -387,10 +387,57 @@ lemma abs_act_le (hb : Bounds act dact dl A Bd Bl) (t : ℝ) : |act t| ≤ A * |
   have := hb.lipA t 0
   rwa [hb.act0, sub_zero, sub_zero] at this
 
+/-- E g⁴ for g ~ N(0, 1). -/
+def gm4 : ℝ := ∫ x, x ^ 4 ∂gaussianReal 0 1
+
+lemma integrable_coord_four (a : Fin 2) : Integrable (fun g : Fin 2 → ℝ => g a ^ 4) (stdG (Fin 2)) := by
+  have h := (memLp_coord_sq a).integrable_sq
+  refine h.congr (ae_of_all _ fun g => ?_)
+  simp only
+  ring
+
+lemma integral_coord_four (a : Fin 2) : ∫ g : Fin 2 → ℝ, g a ^ 4 ∂stdG (Fin 2) = gm4 := by
+  have hm := measurePreserving_eval (fun _ : Fin 2 => gaussianReal 0 1) a
+  rw [gm4, ← hm.map_eq, integral_map hm.measurable.aemeasurable (by fun_prop)]
+  rfl
+
+lemma gm4_nonneg : 0 ≤ gm4 := integral_nonneg fun x => by positivity
+
+/-- The limit integrand is dominated by (A|γ|)²/√(1 + ε) · |g₁|(|g₁| + |g₂|), uniformly in β. -/
+lemma abs_kint_le (hb : Bounds act dact dl A Bd Bl) (hε : 0 < ε) (ω β : ℝ) (g : Fin 2 → ℝ) :
+    |act (γ / Real.sqrt (1 + ε) * g 0) * act (γ / Real.sqrt ((1 - ω) ^ 2 + β ^ 2 + ε) * ((1 - ω) * g 0 + β * g 1))|
+      ≤ (A * |γ|) ^ 2 / Real.sqrt (1 + ε) * (|g 0| * (|g 0| + |g 1|)) := by
+  have hA := hb.hA
+  have hsu : 0 < Real.sqrt (1 + ε) := Real.sqrt_pos.2 (by linarith)
+  set sw := Real.sqrt ((1 - ω) ^ 2 + β ^ 2 + ε)
+  have hsw : 0 < sw := Real.sqrt_pos.2 (by positivity)
+  have h1 : |1 - ω| ≤ sw := Real.abs_le_sqrt (by nlinarith [sq_nonneg β])
+  have h2 : |β| ≤ sw := Real.abs_le_sqrt (by nlinarith [sq_nonneg (1 - ω)])
+  have hw : |γ / sw * ((1 - ω) * g 0 + β * g 1)| ≤ |γ| * (|g 0| + |g 1|) := by
+    rw [abs_mul, abs_div, abs_of_pos hsw, div_mul_eq_mul_div, div_le_iff₀ hsw]
+    have := abs_add_le ((1 - ω) * g 0) (β * g 1)
+    rw [abs_mul, abs_mul] at this
+    have h3 : |1 - ω| * |g 0| + |β| * |g 1| ≤ sw * (|g 0| + |g 1|) := by
+      nlinarith [abs_nonneg (g 0), abs_nonneg (g 1)]
+    calc |γ| * |(1 - ω) * g 0 + β * g 1| ≤ |γ| * (sw * (|g 0| + |g 1|)) := by gcongr; linarith
+      _ = _ := by ring
+  rw [abs_mul]
+  have t1 := abs_act_le hb (γ / Real.sqrt (1 + ε) * g 0)
+  have t2 := (abs_act_le hb (γ / sw * ((1 - ω) * g 0 + β * g 1))).trans (mul_le_mul_of_nonneg_left hw hA)
+  rw [abs_mul, abs_div, abs_of_pos hsu] at t1
+  calc _ ≤ A * (|γ| / Real.sqrt (1 + ε) * |g 0|) * (A * (|γ| * (|g 0| + |g 1|))) :=
+        mul_le_mul t1 t2 (abs_nonneg _) (by positivity)
+    _ = _ := by ring
+
+/-- The explicit constant of `kap_L1`, monotone in |β|. -/
+def kapC (A ε γ ω β : ℝ) : ℝ :=
+  (A * |γ|) ^ 2 * Real.sqrt gm4 * (1 / (1 + ε) + Real.sqrt (8 * ((1 - ω) ^ 4 + β ^ 4)) / (Real.sqrt (1 + ε) * ε)
+    + 2 / Real.sqrt (1 + ε))
+
 /-- **κ_n(β) → κ(β) in L¹ at rate n^-1/2** (rows (u_i, v_i) iid N(0, I₂), fixed β, every n). -/
-theorem kap_L1 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (ω β : ℝ) :
-    ∃ C, 0 ≤ C ∧ ∀ n : ℕ, 0 < n →
-      ∫ X, |kap act ε γ ω (fun i => X i 0) (fun i => X i 1) β - kapLim act ε γ ω β| ∂rowLaw n ≤ C / Real.sqrt n := by
+theorem kap_L1 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (ω β : ℝ) (hn : 0 < n) :
+    ∫ X, |kap act ε γ ω (fun i => X i 0) (fun i => X i 1) β - kapLim act ε γ ω β| ∂rowLaw n
+      ≤ kapC A ε γ ω β / Real.sqrt n := by
   have hA := hb.hA
   set m := (1 - ω) ^ 2 + β ^ 2
   have hm : 0 ≤ m := by positivity
@@ -450,8 +497,6 @@ theorem kap_L1 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (ω β : ℝ) :
       integral_coord_sq, integral_coord_sq, integral_coord_mul (S := {1}) (by decide)
         (fun w w' h => h 1 rfl) (measurable_pi_apply 1)]
     ring
-  refine ⟨c1 * Real.sqrt (∫ g, h1 g ^ 2 ∂stdG (Fin 2)) + c2 * Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2))
-    + Real.sqrt (∫ g, φ g ^ 2 ∂stdG (Fin 2)), by positivity, fun n hn => ?_⟩
   have hnr : (0 : ℝ) < n := by exact_mod_cast hn
   -- the three row averages
   have hav : ∀ {h : (Fin 2 → ℝ) → ℝ}, MemLp h 2 (stdG (Fin 2)) → ∀ c : ℝ,
@@ -471,7 +516,7 @@ theorem kap_L1 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (ω β : ℝ) :
     simp_rw [nrm_sq]
     show ∫ X, (∑ i, h1 (X i)) / n ∂rowLaw n = 1
     rw [integral_div, integral_finsetSum _ fun i _ => (memLp_row hm1 i).integrable one_le_two]
-    simp_rw [integral_row (n := n) hm1.aestronglyMeasurable, hE1]
+    simp_rw [integral_row_apply (n := n) hm1.aestronglyMeasurable, hE1]
     rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
     field_simp
   have hpw : ∀ X : Fin n → Fin 2 → ℝ, |kap act ε γ ω (fun i => X i 0) (fun i => X i 1) β - kapLim act ε γ ω β|
@@ -509,8 +554,67 @@ theorem kap_L1 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (ω β : ℝ) :
     exact Real.sqrt_le_sqrt (lln_L2 hn hm2)
   have hc1 : 0 ≤ c1 := by positivity
   have hc2 : 0 ≤ c2 := by positivity
-  rw [add_div, add_div, mul_div_assoc, mul_div_assoc]
-  gcongr
+  have hsn : 0 < Real.sqrt n := Real.sqrt_pos.2 hnr
+  have hint4 := integrable_coord_four
+  have k1 : ∫ g, h1 g ^ 2 ∂stdG (Fin 2) = gm4 := by
+    simp only [h1, ← pow_mul]
+    exact integral_coord_four 0
+  have k2 : ∫ g, h2 g ^ 2 ∂stdG (Fin 2) ≤ 8 * ((1 - ω) ^ 4 + β ^ 4) * gm4 := by
+    have hi : Integrable (fun g : Fin 2 → ℝ => 8 * ((1 - ω) ^ 4 * g 0 ^ 4) + 8 * (β ^ 4 * g 1 ^ 4)) (stdG (Fin 2)) :=
+      (((hint4 0).const_mul _).const_mul _).add (((hint4 1).const_mul _).const_mul _)
+    refine (integral_mono_of_nonneg (ae_of_all _ fun _ => sq_nonneg _) hi (ae_of_all _ fun g => ?_)).trans
+      (le_of_eq ?_)
+    · simp only [h2]
+      nlinarith [sq_nonneg ((1 - ω) * g 0 - β * g 1), sq_nonneg ((1 - ω) * g 0 + β * g 1),
+        sq_nonneg (((1 - ω) * g 0) ^ 2 - (β * g 1) ^ 2), mul_pow (1 - ω) (g 0) 4, mul_pow β (g 1) 4]
+    · rw [integral_add (((hint4 0).const_mul _).const_mul _) (((hint4 1).const_mul _).const_mul _),
+        integral_const_mul, integral_const_mul, integral_const_mul, integral_const_mul, integral_coord_four,
+        integral_coord_four]
+      ring
+  have k3 : ∫ g, φ g ^ 2 ∂stdG (Fin 2) ≤ ((A * |γ|) ^ 2 / su) ^ 2 * (4 * gm4) := by
+    have hi : Integrable (fun g : Fin 2 → ℝ => ((A * |γ|) ^ 2 / su) ^ 2 * (3 * g 0 ^ 4 + g 1 ^ 4)) (stdG (Fin 2)) :=
+      (((hint4 0).const_mul 3).add (hint4 1)).const_mul _
+    refine (integral_mono_of_nonneg (ae_of_all _ fun _ => sq_nonneg _) hi (ae_of_all _ fun g => ?_)).trans
+      (le_of_eq ?_)
+    · have h := abs_kint_le (γ := γ) hb hε ω β g
+      have hc : 0 ≤ (A * |γ|) ^ 2 / su := by positivity
+      have hq : (|g 0| * (|g 0| + |g 1|)) ^ 2 ≤ 3 * g 0 ^ 4 + g 1 ^ 4 := by
+        nlinarith [sq_abs (g 0), sq_abs (g 1), abs_nonneg (g 0), abs_nonneg (g 1),
+          sq_nonneg (|g 0| - |g 1|), sq_nonneg (g 0 ^ 2 - g 1 ^ 2), sq_nonneg (|g 0| * |g 1| - g 0 ^ 2)]
+      calc φ g ^ 2 = |φ g| ^ 2 := (sq_abs _).symm
+        _ ≤ ((A * |γ|) ^ 2 / su * (|g 0| * (|g 0| + |g 1|))) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) h 2
+        _ = ((A * |γ|) ^ 2 / su) ^ 2 * (|g 0| * (|g 0| + |g 1|)) ^ 2 := by ring
+        _ ≤ _ := mul_le_mul_of_nonneg_left hq (by positivity)
+    · rw [integral_const_mul, integral_add ((hint4 0).const_mul 3) (hint4 1), integral_const_mul,
+        integral_coord_four, integral_coord_four]
+      ring
+  have hc2' : c2 ≤ (A * |γ|) ^ 2 / (su * ε) := by
+    simp only [c2]
+    gcongr
+    linarith
+  have s2 : Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2)) ≤ Real.sqrt (8 * ((1 - ω) ^ 4 + β ^ 4)) * Real.sqrt gm4 := by
+    rw [← Real.sqrt_mul (by positivity)]
+    exact Real.sqrt_le_sqrt k2
+  have s3 : Real.sqrt (∫ g, φ g ^ 2 ∂stdG (Fin 2)) ≤ 2 * (A * |γ|) ^ 2 / su * Real.sqrt gm4 := by
+    refine (Real.sqrt_le_sqrt k3).trans (le_of_eq ?_)
+    rw [Real.sqrt_mul (by positivity), Real.sqrt_mul (by norm_num), Real.sqrt_sq (by positivity),
+      show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+    ring
+  have hfin : c1 * Real.sqrt (∫ g, h1 g ^ 2 ∂stdG (Fin 2)) + c2 * Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2))
+      + Real.sqrt (∫ g, φ g ^ 2 ∂stdG (Fin 2)) ≤ kapC A ε γ ω β := by
+    rw [k1]
+    have hs2 := mul_le_mul hc2' s2 (Real.sqrt_nonneg _) (by positivity)
+    have e : kapC A ε γ ω β = c1 * Real.sqrt gm4 + (A * |γ|) ^ 2 / (su * ε)
+        * (Real.sqrt (8 * ((1 - ω) ^ 4 + β ^ 4)) * Real.sqrt gm4) + 2 * (A * |γ|) ^ 2 / su * Real.sqrt gm4 := by
+      simp only [kapC, c1, su]
+      field_simp
+    linarith
+  calc _ ≤ c1 * (Real.sqrt (∫ g, h1 g ^ 2 ∂stdG (Fin 2)) / Real.sqrt n)
+        + c2 * (Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2)) / Real.sqrt n)
+        + Real.sqrt (∫ g, φ g ^ 2 ∂stdG (Fin 2)) / Real.sqrt n := by gcongr
+    _ = (c1 * Real.sqrt (∫ g, h1 g ^ 2 ∂stdG (Fin 2)) + c2 * Real.sqrt (∫ g, h2 g ^ 2 ∂stdG (Fin 2))
+        + Real.sqrt (∫ g, φ g ^ 2 ∂stdG (Fin 2))) / Real.sqrt n := by ring
+    _ ≤ _ := by gcongr
 
 /-- ⟨v, u⟩_n → 0 in L¹ at rate n^-1/2 (rows iid N(0, I₂)). -/
 theorem cross_L1 : ∃ C, 0 ≤ C ∧ ∀ n : ℕ, 0 < n →

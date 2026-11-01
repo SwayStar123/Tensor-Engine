@@ -512,16 +512,17 @@ lemma vjp_branch_meas (hdact : Measurable dact) {M : α → Fin n → Fin n → 
       ((measurable_rr hx).pow_const 3)).neg.mul (hx i))
 
 lemma netDk_meas_of (hact : Measurable act) (hdact : Measurable dact) (hdl : Measurable dl)
-    (hW : ∀ k i j, Measurable fun a => W a k i j) (u v : Fin n → ℝ) :
-    ∀ k i, Measurable fun a => netDk act dact dl ε γ c L (W a) u v k i := by
-  have hx := netX_meas_of (ε := ε) (γ := γ) (c := c) hact hW (u := fun _ => u) fun _ => measurable_const
+    (hW : ∀ k i j, Measurable fun a => W a k i j) {u v : α → Fin n → ℝ} (hu : ∀ i, Measurable fun a => u a i)
+    (hv : ∀ i, Measurable fun a => v a i) :
+    ∀ k i, Measurable fun a => netDk act dact dl ε γ c L (W a) (u a) (v a) k i := by
+  have hx := netX_meas_of (ε := ε) (γ := γ) (c := c) hact hW hu
   intro k
   induction k with
   | zero =>
     intro i
-    show Measurable fun a => dl (netOut act ε γ c L (W a) u v) * v i
+    show Measurable fun a => dl (netOut act ε γ c L (W a) (u a) (v a)) * v a i
     simp only [netOut_eq]
-    exact (hdl.comp ((Finset.measurable_sum _ fun j _ => measurable_const.mul (hx L j)).div_const _)).mul_const _
+    exact (hdl.comp ((Finset.measurable_sum _ fun j _ => (hv j).mul (hx L j)).div_const _)).mul (hv i)
   | succ k ih =>
     intro i
     exact (ih i).add (vjp_branch_meas hdact (hW (L - (k + 1))) (hx (L - (k + 1))) ih i)
@@ -654,7 +655,7 @@ theorem hadamard_loo (hε : 0 < ε) (hd2 : ∀ x y, |dact x - dact y| ≤ Bd2 * 
       (fun _ => measurable_const) b) j)).sub (hdm.comp (measurable_nz (netX_meas_of hm
         (fun k i j => tW_meas (insert m S) k i j) (u := fun _ => u) (fun _ => measurable_const) b) j))
   have hwm : ∀ j, Measurable fun Ws => w Ws j :=
-    netDk_meas_of hm hdm hlm (fun k i j => tW_meas (insert b (insert m S)) k i j) u v k
+    netDk_meas_of hm hdm hlm (fun k i j => tW_meas (insert b (insert m S)) k i j) (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const) k
   have hΔd : ∀ j, Det {p : Idx L n | (p.1 : ℕ) ≠ b} fun Ws => Δ Ws j := fun j Ws Ws' h => by
     have h' : ∀ p : Idx L n, (p.1 : ℕ) ≠ b → Ws p = Ws' p := h
     simp only [Δ, netX_congr u b fun k hk => tW_congr (S := S) h' (Nat.ne_of_lt hk),
@@ -784,7 +785,7 @@ theorem loo_core (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ x y
   have hd0 : 0 ≤ c * C4 := mul_nonneg hc hC4
   have hDm : ∀ (S : Finset ℕ) k i, Measurable fun Ws : Idx L n → ℝ =>
       netDk act dact dl ε γ c L (tW R S Ws) u v k i :=
-    fun S => netDk_meas_of hm hdm hlm (fun k i j => tW_meas S k i j) u v
+    fun S => netDk_meas_of hm hdm hlm (fun k i j => tW_meas S k i j) (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const)
   have hem : ∀ (S : Finset ℕ) m k, k ≤ L →
       MemLp (fun Ws => nrm (looD act dact dl ε γ c L R u v S m k Ws)) 2 (matsLaw L n) := fun S m k hk =>
     memLp_nrm (fun i => (hDm S k i).sub (hDm (insert m S) k i)) (B := Db + Db) fun Ws =>

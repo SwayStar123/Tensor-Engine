@@ -226,7 +226,7 @@ lemma bInc_meas (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ x y, |dact x - dact
   vjp_branch_meas (measurable_of_lip hd2) (tW_meas ∅ b)
     (netX_meas_of (measurable_act hb) (fun k i j => tW_meas S k i j) (u := fun _ => u) (fun _ => measurable_const) b)
     (netDk_meas_of (measurable_act hb) (measurable_of_lip hd2) (measurable_of_lip hl2) (fun k i j => tW_meas S k i j)
-      u v k) i
+      (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const) k) i
 
 lemma nrm_bInc_le (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hc : 0 ≤ c) (hR : 0 ≤ R) {Db : ℝ}
     (S : Finset ℕ) (b k : ℕ) (Ws : Idx L n → ℝ) (hDb : nrm (netDk act dact dl ε γ c L (tW R S Ws) u v k) ≤ Db) :
@@ -294,7 +294,7 @@ theorem bwd_pair_L2 (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ 
     fun S => netX_meas_of (measurable_act hb) (hWm S) (u := fun _ => u) fun _ => measurable_const
   have hDm : ∀ (S : Finset ℕ) k i, Measurable fun Ws : Idx L n → ℝ =>
       netDk act dact dl ε γ c L (tW R S Ws) u v k i :=
-    fun S => netDk_meas_of (measurable_act hb) (measurable_of_lip hd2) (measurable_of_lip hl2) (hWm S) u v
+    fun S => netDk_meas_of (measurable_act hb) (measurable_of_lip hd2) (measurable_of_lip hl2) (hWm S) (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const)
   have hH := hadamard_loo (γ := γ) (c := c) (R := R) hε hd2 hBd2 (measurable_act hb)
     (measurable_of_lip hd2) (measurable_of_lip hl2) hn u v (S := ∅) (m := b') (k := k) hbL
     (Finset.notMem_empty b) (fun Ws => hDb _ Ws k hk) (fun Ws => hX ∅ b' Ws b hbL.le)
@@ -505,7 +505,7 @@ theorem init_bwd_L2 (hb : Bounds act dact dl A Bd Bl) (hd2 : ∀ x y, |dact x - 
         (fun l _ => tW_opNormLe hR ∅ Ws l) hR (by rwa [abs_of_nonneg hc]) (by simp [mul_comm]) L le_rfl) le_rfl))
   have hDm : ∀ k i, Measurable fun Ws : Idx L n → ℝ => netDk act dact dl ε γ c L (tW R ∅ Ws) u v k i :=
     netDk_meas_of (measurable_act hb) (measurable_of_lip hd2) (measurable_of_lip hl2)
-      (fun k i j => tW_meas ∅ k i j) u v
+      (fun k i j => tW_meas ∅ k i j) (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const)
   have hmA : MemLp (fun Ws => nrm (fun i => netDk act dact dl ε γ c L (tW R ∅ Ws) u v k i
       - netDk act dact dl ε γ c L (tW R ∅ Ws) u v 0 i)) 2 (matsLaw L n) :=
     memLp_nrm (fun i => (hDm k i).sub (hDm 0 i)) (B := Db + Db) fun Ws =>
@@ -706,7 +706,7 @@ lemma x1_meas (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ x y, 
   have hX := netX_meas_of (ε := ε) (γ := γ) (c := c) (measurable_act hb) hWm (u := fun _ => u)
     fun _ => measurable_const
   have hD := netDk_meas_of (ε := ε) (γ := γ) (c := c) (L := L) (measurable_act hb) (measurable_of_lip hd2)
-    (measurable_of_lip hl2) hWm u v
+    (measurable_of_lip hl2) hWm (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const)
   refine netX_meas_of (measurable_act hb) (fun k i j => ?_) (fun i => ?_) l i
   · show Measurable fun Ws => (tW R S Ws k i j - ηW * n * gradW act dact dl ε γ c L (tW R S Ws) u v k i j)
       - ω * tW R S Ws k i j
@@ -770,7 +770,7 @@ theorem x1_loo_L2 (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ x
     ring
   have hDm : ∀ (S : Finset ℕ) k i, Measurable fun Ws : Idx L n → ℝ =>
       netDk act dact dl ε γ c L (tW R S Ws) u v k i := fun S =>
-    netDk_meas_of (measurable_act hb) (measurable_of_lip hd2) (measurable_of_lip hl2) (fun k i j => tW_meas S k i j) u v
+    netDk_meas_of (measurable_act hb) (measurable_of_lip hd2) (measurable_of_lip hl2) (fun k i j => tW_meas S k i j) (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const)
   have hlm : ∀ k, k ≤ L → MemLp (fun Ws => nrm (looD act dact dl ε γ c L R u v S m k Ws)) 2 (matsLaw L n) :=
     fun k hk => memLp_nrm (fun j => (hDm S k j).sub (hDm (insert m S) k j)) (B := Db + Db) fun Ws =>
       (nrm_sub_le _ _).trans (add_le_add (hDb S Ws k hk) (hDb _ Ws k hk))
@@ -1213,7 +1213,7 @@ theorem stream1_L2 (hb : Bounds act dact dl A Bd Bl) {Bd2 Bl2 : ℝ} (hd2 : ∀ 
   have hXm := netX_meas_of (ε := ε) (γ := γ) (c := c) (measurable_act hb) hWm (u := fun _ => u)
     fun _ => measurable_const
   have hDm := netDk_meas_of (ε := ε) (γ := γ) (c := c) (L := L) (measurable_act hb) (measurable_of_lip hd2)
-    (measurable_of_lip hl2) hWm u v
+    (measurable_of_lip hl2) hWm (u := fun _ => u) (v := fun _ => v) (fun _ => measurable_const) (fun _ => measurable_const)
   have hnSm : ∀ l i, Measurable fun Ws : Idx L n → ℝ =>
       nS act dact dl ε γ c L ηu (η0 * L) ηv ω u (tW R ∅ Ws) v l i := fun l i => by
     simp only [nS, Ops.linear_apply]

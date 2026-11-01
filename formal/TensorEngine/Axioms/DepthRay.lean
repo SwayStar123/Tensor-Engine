@@ -22,6 +22,10 @@ namespace TensorEngine
 #print axioms ngpt_mlp_transport_identity_holds
 #print axioms ngpt_mlp_transport_init_identity_holds
 #print axioms init_stream_limit_alpha_one_identity_holds
+#print axioms backward_leave_one_out_identity_holds
+#print axioms trained_limit_one_step_alpha_one_identity_holds
+#print axioms zero_branch_ode_alpha_one_identity_holds
+#print axioms prefix_linear_one_step_alpha_half_identity_holds
 #print axioms DepthRay.sgd_core
 #print axioms DepthRay.inv_run
 #print axioms DepthRay.rr_run
@@ -44,5 +48,16 @@ namespace TensorEngine
 #print axioms DepthRay.flip_sum_ms
 #print axioms DepthRay.hadamard_transpose
 #print axioms Rules.TrainedDeep.PMStack.of_ptAdamW
+#print axioms DepthRay.loo_core
+#print axioms DepthRay.hadamard_loo
+#print axioms DepthRay.init_fwd_L2
+#print axioms DepthRay.init_bwd_L2
+#print axioms DepthRay.x1_loo_L2
+#print axioms DepthRay.noise_L2
+#print axioms DepthRay.stream1_L2
+#print axioms DepthRay.euler_ode
+#print axioms DepthRay.ode_exists
+#print axioms DepthRay.lln_L2
+#print axioms DepthRay.DriftHalf.prefix_iso
 
 end TensorEngine

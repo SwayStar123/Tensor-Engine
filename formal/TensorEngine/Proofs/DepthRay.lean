@@ -68,4 +68,28 @@ theorem init_stream_limit_alpha_one_identity_holds : init_stream_limit_alpha_one
   ⟨fun _ _ hn _ _ _ _ _ _ hε ht hA h0 hlip hm hL u => DepthRay.netX_init_limit_ray hn hε ht hA h0 hlip hm hL u,
     fun act dact dl ε γ c L ηu ηW ηv ω _ hn u v l => DepthRay.zero_branch_one_step act dact dl ε γ c L ηu ηW ηv ω hn u v l⟩
 
+theorem backward_leave_one_out_identity_holds : backward_leave_one_out_identity := by
+  intro act dact dl A Bd Bl Bd2 Bl2 ε γ c0 R V hb hd2 hl2 hε hc0 hR
+  exact DepthRay.netDk_loo_L2 hb hd2 hl2 γ hε hc0 hR
+
+theorem trained_limit_one_step_alpha_one_identity_holds : trained_limit_one_step_alpha_one_identity :=
+  ⟨fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ hb hd2 hl2 hε hc0 hR ηu η0 ηv ω =>
+      DepthRay.d1_one_step hb hd2 hl2 hε hc0 hR ηu η0 ηv ω,
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ hb hd2 hl2 hε hc0 hR ηu η0 ηv ω =>
+      DepthRay.d1_euler hb hd2 hl2 hε hc0 hR ηu η0 ηv ω⟩
+
+theorem zero_branch_ode_alpha_one_identity_holds : zero_branch_ode_alpha_one_identity :=
+  ⟨fun _ _ _ _ _ _ _ _ _ hε hb c0 ηu η0 V => DepthRay.zbeta_ode hε hb c0 ηu η0 V,
+    fun act _ _ _ _ _ ε γ hε hb ω β => by
+      refine ⟨_, ?_, fun n hn => DepthRay.kap_L1 hε hb ω β hn⟩
+      have h := DepthRay.kap_L1 (γ := γ) hε hb ω β Nat.one_pos
+      have h0 : 0 ≤ ∫ X : Fin 1 → Fin 2 → ℝ, |DepthRay.kap act ε γ ω (fun i => X i 0) (fun i => X i 1) β
+          - DepthRay.kapLim act ε γ ω β| ∂DepthRay.rowLaw 1 := MeasureTheory.integral_nonneg fun _ => abs_nonneg _
+      simpa using h0.trans h,
+    DepthRay.cross_L1, DepthRay.ms_L1⟩
+
+theorem prefix_linear_one_step_alpha_half_identity_holds : prefix_linear_one_step_alpha_half_identity := by
+  intro n L _ η ηE e hL c0 j hj
+  exact DepthRay.DriftHalf.prefix_tangent L η ηE e hL c0 j hj
+
 end TensorEngine
