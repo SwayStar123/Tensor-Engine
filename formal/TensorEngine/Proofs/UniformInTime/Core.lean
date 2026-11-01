@@ -338,7 +338,3 @@ theorem nonlinear_witness :
 end
 
 end TensorEngine.UniformInTime
-
-#print axioms TensorEngine.UniformInTime.residual_contraction
-#print axioms TensorEngine.UniformInTime.all_time_from_fixed_time
-#print axioms TensorEngine.UniformInTime.nonlinear_witness

@@ -49,7 +49,7 @@ lemma measurable_ofSeed (n : ℕ) : Measurable (ofSeed (n := n)) := by
   · exact Measurable.of_eval fun i => Measurable.of_eval fun j => measurable_pi_apply _
   · exact Measurable.of_eval fun i => measurable_pi_apply _
 
-/-- U's second column is zero at initialization and is never read by the output. -/
+/-- Gaussian law of the executed weights; U's second column is zero and never read. -/
 def weightsLaw (n : ℕ) : Measure (Weights n) := (stdG (Seed n)).map ofSeed
 
 instance (n : ℕ) : IsProbabilityMeasure (weightsLaw n) :=
@@ -324,8 +324,3 @@ theorem fixed_time_transport (η y : ℝ) (t : ℕ)
 end
 
 end TensorEngine.UniformInTime.Tanh
-
-#print axioms TensorEngine.UniformInTime.Tanh.measurePreserving_init
-
-#print axioms TensorEngine.UniformInTime.Tanh.tState_eq_run
-#print axioms TensorEngine.UniformInTime.Tanh.fixed_time_transport

@@ -130,27 +130,27 @@ private lemma measurable_sample_output (n : ℕ) :
     netH1, TensorEngine.Ops.linear_apply]
   fun_prop
 
-/-- Output concentration is asymptotic: the Chebyshev scale is 2^158 / n. -/
-theorem output_bad_le (hn : 0 < n) :
-    weightsLaw n {w | ¬ |out (coordinates w)| ≤ (2 ^ 79 : ℝ)⁻¹} ≤
-      ENNReal.ofReal ((2 ^ 158 : ℝ) / n) := by
+/-- Conditional readout Gaussian concentration at any positive output threshold. -/
+theorem output_bad_le (hn : 0 < n) {β : ℝ} (hβ : 0 < β) :
+    weightsLaw n {w | ¬ |out (coordinates w)| ≤ β} ≤
+      ENNReal.ofReal (1 / (n * β ^ 2)) := by
   have hm : MeasurableSet {p : Samples n |
-      ¬ |out (coordinates (ofSeed (samplesSeed p)))| ≤ (2 ^ 79 : ℝ)⁻¹} := by
+      ¬ |out (coordinates (ofSeed (samplesSeed p)))| ≤ β} := by
     exact (measurableSet_le
       (continuous_abs.measurable.comp (measurable_sample_output n)) measurable_const).compl
   rw [weightsLaw_eq_samples, Measure.map_apply
     ((measurable_ofSeed n).comp (measurable_samplesSeed n))]
-  · change samplesLaw n {p | ¬ |out (coordinates (ofSeed (samplesSeed p)))| ≤ (2 ^ 79 : ℝ)⁻¹} ≤ _
+  · change samplesLaw n {p | ¬ |out (coordinates (ofSeed (samplesSeed p)))| ≤ β} ≤ _
     rw [samplesLaw, Measure.prod_apply hm]
-    apply le_trans (lintegral_mono (g := fun _ => ENNReal.ofReal ((2 ^ 158 : ℝ) / n)) fun u₀ => ?_) (by simp)
+    apply le_trans (lintegral_mono (g := fun _ => ENNReal.ofReal (1 / (n * β ^ 2))) fun u₀ => ?_) (by simp)
     rw [Measure.prod_apply (measurable_prodMk_left hm)]
-    apply le_trans (lintegral_mono (g := fun _ => ENNReal.ofReal ((2 ^ 158 : ℝ) / n)) fun W₀ => ?_) (by simp)
+    apply le_trans (lintegral_mono (g := fun _ => ENNReal.ofReal (1 / (n * β ^ 2))) fun W₀ => ?_) (by simp)
     have hb := gaussian_dot_bad_le
       (fun i => sampleFeature (u₀, W₀, fun _ => 0) i / n)
-      (by positivity : 0 < (2 ^ 79 : ℝ)⁻¹)
+      hβ
     apply le_trans (measure_mono ?_) (hb.trans ?_)
     · intro a₀ ha₀
-      change ¬ |out (coordinates (ofSeed (samplesSeed (u₀, W₀, a₀))))| ≤ (2 ^ 79 : ℝ)⁻¹ at ha₀
+      change ¬ |out (coordinates (ofSeed (samplesSeed (u₀, W₀, a₀))))| ≤ β at ha₀
       rw [sample_output hn] at ha₀
       exact (not_le.mp ha₀).le
     · apply ENNReal.ofReal_le_ofReal
@@ -165,12 +165,7 @@ theorem output_bad_le (hn : 0 < n) :
           _ = _ := by
             simp
             field_simp
-      have hε : ((2 ^ 79 : ℝ)⁻¹) ^ 2 = (2 ^ 158 : ℝ)⁻¹ := by norm_num
-      rw [hε, div_inv_eq_mul]
-      calc
-        (∑ i, (sampleFeature (u₀, W₀, fun _ => 0) i / n) ^ 2) * 2 ^ 158 ≤
-            ((1 : ℝ) / n) * 2 ^ 158 := mul_le_mul_of_nonneg_right hsum (by positivity)
-        _ = _ := by ring
+      exact (div_le_div_of_nonneg_right hsum (sq_nonneg β)).trans_eq (by ring)
   · have hmo : Measurable (fun w : Weights n => out (coordinates w)) := by
       simp [out, coordinates, pack, a, z, h, x, u, A, netH1,
         TensorEngine.Ops.linear_apply]
@@ -178,30 +173,19 @@ theorem output_bad_le (hn : 0 < n) :
     exact (measurableSet_le (continuous_abs.measurable.comp hmo) measurable_const).compl
 
 /-- The initial output component has vanishing failure probability. -/
-theorem output_bad_tendsto :
-    Tendsto (fun n => weightsLaw n {w | ¬ |out (coordinates w)| ≤ (2 ^ 79 : ℝ)⁻¹})
+theorem output_bad_tendsto {β : ℝ} (hβ : 0 < β) :
+    Tendsto (fun n => weightsLaw n {w | ¬ |out (coordinates w)| ≤ β})
       atTop (𝓝 0) := by
-  have hp : Tendsto (fun n : ℕ => ENNReal.ofReal ((2 ^ 158 : ℝ) / n)) atTop (𝓝 0) := by
-    have hh := ENNReal.tendsto_ofReal
-      ((tendsto_const_nhds (x := (2 ^ 158 : ℝ))).div_atTop
-        (tendsto_natCast_atTop_atTop (R := ℝ)))
-    simpa using hh
+  have hp : Tendsto (fun n : ℕ => ENNReal.ofReal (1 / (n * β ^ 2))) atTop (𝓝 0) := by
+    simpa only [one_div, div_eq_mul_inv, mul_inv, mul_comm, mul_one, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal
+      ((tendsto_const_nhds (x := (β ^ 2)⁻¹)).div_atTop (tendsto_natCast_atTop_atTop (R := ℝ)))
   apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hp
     (Eventually.of_forall fun _ => zero_le)
-  exact eventually_atTop.mpr ⟨1, fun n hn => output_bad_le (by omega)⟩
-
-private lemma gaussian_fourth_memLp : MemLp (fun x : ℝ => x ^ 4) 2 (gaussianReal 0 1) := by
-  apply (memLp_two_iff_integrable_sq (by fun_prop)).mpr
-  simpa only [← pow_mul] using gaussian_pow_integrable 1 8
-
-private lemma gaussian_fourth_mean_le :
-    (∫ x : ℝ, x ^ 4 ∂gaussianReal 0 1) ≤ 12 := by
-  rw [(gaussian_moments 1).1]
-  norm_num
+  exact eventually_atTop.mpr ⟨1, fun n hn => output_bad_le (by omega) hβ⟩
 
 private lemma gaussian_fourth_variance :
     Var[fun x : ℝ => x ^ 4; gaussianReal 0 1] = 96 := by
-  rw [variance_eq_sub gaussian_fourth_memLp]
+  rw [variance_eq_sub (gaussian_pow_memLp 1 4)]
   simp only [Pi.pow_apply, ← pow_mul, (gaussian_moments 1).1, (gaussian_moments 1).2]
   norm_num
 
@@ -242,7 +226,7 @@ theorem readout_bad_le (hn : 0 < n) :
   have hset : MeasurableSet {v : Fin n → ℝ | 16 < (∑ i, v i ^ 4) / n} :=
     measurableSet_lt measurable_const (by fun_prop)
   rw [hnorm, ← Measure.map_apply measurable_v hset, readout_law]
-  have hb := lln_pi_gen (gaussianReal 0 1) gaussian_fourth_memLp hn (by norm_num : (0 : ℝ) < 13)
+  have hb := lln_pi_gen (gaussianReal 0 1) (gaussian_pow_memLp 1 4) hn (by norm_num : (0 : ℝ) < 13)
   apply (measure_mono ?_).trans (hb.trans ?_)
   · intro v hv
     change 16 < (∑ i, v i ^ 4) / n at hv
@@ -322,7 +306,8 @@ private lemma feature_mean_lower {q : ℝ} (hq : 0 ≤ q) (hq1 : q ≤ 1) :
     simp only [integral_div, integral_const_mul, h2, mul_one]
   dsimp only [Pi.sub_apply] at hm
   rw [hs] at hm
-  have hh := mul_le_mul_of_nonneg_left gaussian_fourth_mean_le (sq_nonneg q)
+  rw [(gaussian_moments 1).1] at hm
+  norm_num at hm
   nlinarith [mul_nonneg hq (sub_nonneg.mpr hq1)]
 
 private lemma feature_variance_le (q : ℝ) : Var[feature q; gaussianReal 0 1] ≤ 1 := by
@@ -586,12 +571,7 @@ theorem backward_covariance_bound (u₀ : Fin n → ℝ) (W₀ : Fin n × Fin n 
       apply Finset.sum_le_sum
       intro i _
       let d := D (∑ k, W₀ (i, k) / Real.sqrt n * Real.tanh (u₀ k))
-      have hd : 0 ≤ d ∧ d ≤ 1 := by
-        have hh := (Real.tanh_sq_lt_one
-          (∑ k, W₀ (i, k) / Real.sqrt n * Real.tanh (u₀ k))).le
-        dsimp [d, D]
-        constructor <;> nlinarith [sq_nonneg
-          (Real.tanh (∑ k, W₀ (i, k) / Real.sqrt n * Real.tanh (u₀ k)))]
+      have hd : 0 ≤ d ∧ d ≤ 1 := D_interval _
       have he : (∑ j, backwardCoeff u₀ W₀ j i * v j) =
           d * ∑ j, W₀ (i, j) / Real.sqrt n * v j := by
         simp only [backwardCoeff, d, Finset.mul_sum]
@@ -683,15 +663,3 @@ theorem backward_bad_tendsto :
 end
 
 end TensorEngine.UniformInTime.Tanh
-
-#print axioms TensorEngine.UniformInTime.Tanh.operator_bad_le
-
-#print axioms TensorEngine.UniformInTime.Tanh.output_bad_le
-
-#print axioms TensorEngine.UniformInTime.Tanh.readout_bad_le
-
-#print axioms TensorEngine.UniformInTime.Tanh.second_feature_bad_le
-
-
-#print axioms TensorEngine.UniformInTime.Tanh.backward_bad_le
-#print axioms TensorEngine.UniformInTime.Tanh.backward_bad_tendsto

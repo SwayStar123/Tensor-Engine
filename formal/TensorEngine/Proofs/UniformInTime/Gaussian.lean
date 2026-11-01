@@ -97,6 +97,12 @@ lemma gaussian_pow_integrable (v : NNReal) (k : ℕ) :
   have hi := (memLp_id_gaussianReal (μ := 0) (v := v) k).integrable_norm_pow' (p := k)
   exact hi.mono' (by fun_prop) (Eventually.of_forall fun x => by simp)
 
+/-- Every scalar Gaussian power is square integrable. -/
+lemma gaussian_pow_memLp (v : NNReal) (k : ℕ) :
+    MemLp (fun x : ℝ => x ^ k) 2 (gaussianReal 0 v) := by
+  apply (memLp_two_iff_integrable_sq (by fun_prop)).mpr
+  simpa only [← pow_mul] using gaussian_pow_integrable v (k * 2)
+
 /-- A scalar Gaussian linear form in the independent initialization coordinates. -/
 def gaussianDot (c : Fin n → ℝ) (a : Fin n → ℝ) : ℝ := ∑ i, a i * c i
 
@@ -287,6 +293,3 @@ theorem gaussian_fourth_average_bad_le (hn : 0 < n) (C : Fin n → Fin n → ℝ
 end
 
 end TensorEngine.UniformInTime.Tanh
-
-#print axioms TensorEngine.UniformInTime.Tanh.gaussianDot_fourth_covariance
-#print axioms TensorEngine.UniformInTime.Tanh.gaussian_fourth_average_bad_le

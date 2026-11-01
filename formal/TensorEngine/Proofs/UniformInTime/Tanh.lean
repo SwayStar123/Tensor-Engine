@@ -30,7 +30,6 @@ lemma tanh_deriv (x : ℝ) : HasDerivAt Real.tanh (D x) x := by
   rw [Real.tanh_eq_sinh_div_cosh]
   field_simp [ne_of_gt (Real.cosh_pos x)]
 
-
 lemma tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
   have h := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
     (s := Set.univ) (f := Real.tanh) (f' := D) (C := 1)
@@ -301,7 +300,7 @@ private lemma frob_sq (M : Matrix (Fin n) (Fin n) ℝ) :
     frob M ^ 2 = ∑ i, ∑ j, M i j ^ 2 := by
   simp [frob, EuclideanSpace.real_norm_sq_eq, Fintype.sum_prod_type]
 
-private lemma op_le_frob (M : Matrix (Fin n) (Fin n) ℝ) : ‖M‖ ≤ frob M := by
+lemma op_le_frob (M : Matrix (Fin n) (Fin n) ℝ) : ‖M‖ ≤ frob M := by
   change ‖Matrix.toEuclideanCLM (n := Fin n) (𝕜 := ℝ) M‖ ≤ frob M
   refine (Matrix.toEuclideanCLM (n := Fin n) (𝕜 := ℝ) M).opNorm_le_bound
     (show 0 ≤ frob M from norm_nonneg _) ?_
@@ -330,7 +329,7 @@ lemma norm₂_mat (M : Matrix (Fin n) (Fin n) ℝ) (v : Fin n → ℝ) :
   rw [he]
   exact (Matrix.toEuclideanCLM (n := Fin n) (𝕜 := ℝ) M).le_opNorm (normalized v)
 
-private lemma rank_one_norm (v w : Fin n → ℝ) :
+lemma rank_one_norm (v w : Fin n → ℝ) :
     frob (fun i j => v i * w j / n) = norm₂ v * norm₂ w := by
   have he : frob (fun i j => v i * w j / n) ^ 2 = (norm₂ v * norm₂ w) ^ 2 := by
     rw [frob_sq (fun i j => v i * w j / (n : ℝ)), mul_pow, norm₂_sq, norm₂_sq]
@@ -771,6 +770,4 @@ end
 
 end TensorEngine.UniformInTime.Tanh
 
-#print axioms TensorEngine.UniformInTime.Tanh.executed_step
-#print axioms TensorEngine.UniformInTime.Tanh.deterministic_residual
 #print axioms TensorEngine.UniformInTime.Tanh.event_nonempty

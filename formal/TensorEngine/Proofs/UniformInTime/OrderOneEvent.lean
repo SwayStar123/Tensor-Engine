@@ -1,9 +1,10 @@
 import TensorEngine.Proofs.UniformInTime.Event
+import TensorEngine.Proofs.UniformInTime.OrderOne
 
-/-! Readout components of the order-one initialization event for the existing executed weight law. -/
+/-! Concentration and union bounds for the order-one initialization event for the existing executed weight law. -/
 
 open MeasureTheory ProbabilityTheory Filter TensorEngine.Programs
-open scoped Topology BigOperators
+open scoped Topology BigOperators Matrix.Norms.L2Operator
 
 namespace TensorEngine.UniformInTime.Tanh
 
@@ -118,17 +119,13 @@ theorem readout_exp_bad_tendsto :
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => readout_exp_bad_le (by omega)⟩
 
-private lemma gaussian_square_memLp : MemLp (fun v : ℝ => v ^ 2) 2 (gaussianReal 0 1) := by
-  apply (memLp_two_iff_integrable_sq (by fun_prop)).mpr
-  simpa only [← pow_mul] using gaussian_pow_integrable 1 4
-
 private lemma gaussian_square_mean : (∫ v : ℝ, v ^ 2 ∂gaussianReal 0 1) = 1 := by
   have hh := variance_eq_sub (memLp_id_gaussianReal (μ := 0) (v := 1) 2)
   simpa only [variance_id_gaussianReal, NNReal.coe_one, Pi.pow_apply, id_eq,
     integral_id_gaussianReal, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, sub_zero] using hh.symm
 
 private lemma gaussian_square_variance : Var[fun v : ℝ => v ^ 2; gaussianReal 0 1] = 2 := by
-  rw [variance_eq_sub gaussian_square_memLp]
+  rw [variance_eq_sub (gaussian_pow_memLp 1 2)]
   simp only [Pi.pow_apply, ← pow_mul, (gaussian_moments 1).1, gaussian_square_mean]
   norm_num
 
@@ -148,7 +145,7 @@ theorem readout_norm_bad_le {n : ℕ} (hn : 0 < n) :
   have hm : MeasurableSet {v : Fin n → ℝ | 25 / 16 < (∑ i, v i ^ 2) / n} :=
     measurableSet_lt measurable_const (by fun_prop)
   rw [he, ← Measure.map_apply measurable_v hm, readout_law]
-  have hb := lln_pi_gen (gaussianReal 0 1) gaussian_square_memLp hn (by norm_num : (0 : ℝ) < 9 / 16)
+  have hb := lln_pi_gen (gaussianReal 0 1) (gaussian_pow_memLp 1 2) hn (by norm_num : (0 : ℝ) < 9 / 16)
   apply (measure_mono ?_).trans (hb.trans ?_)
   · intro v hv
     change 25 / 16 < (∑ i, v i ^ 2) / n at hv
@@ -169,11 +166,54 @@ theorem readout_norm_bad_tendsto :
     (Eventually.of_forall fun _ => zero_le)
   exact eventually_atTop.mpr ⟨1, fun n hn => readout_norm_bad_le (by omega)⟩
 
+/-- Union bound for the five order-one initialization failures. -/
+theorem order_one_event_bad_union_le (n : ℕ) : weightsLaw n {w | ¬ OrderOneEvent (coordinates w)} ≤
+    weightsLaw n {w | ¬ ‖A (coordinates w)‖ ≤ 8} +
+    weightsLaw n {w | ¬ norm₂ (a (coordinates w)) ≤ 5 / 4} +
+    weightsLaw n {w | ¬ (∑ i, Real.exp (a (coordinates w) i ^ 2 / 8)) / n ≤ 2} +
+    weightsLaw n {w | ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z (coordinates w)) ^ 2} +
+    weightsLaw n {w | ¬ |out (coordinates w)| ≤ (2 ^ 32 : ℝ)⁻¹} := by
+  let E₁ : Set (Weights n) := {w | ¬ ‖A (coordinates w)‖ ≤ 8}
+  let E₂ : Set (Weights n) := {w | ¬ norm₂ (a (coordinates w)) ≤ 5 / 4}
+  let E₃ : Set (Weights n) := {w | ¬ (∑ i, Real.exp (a (coordinates w) i ^ 2 / 8)) / n ≤ 2}
+  let E₄ : Set (Weights n) := {w | ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z (coordinates w)) ^ 2}
+  let E₅ : Set (Weights n) := {w | ¬ |out (coordinates w)| ≤ (2 ^ 32 : ℝ)⁻¹}
+  have hsub : {w | ¬ OrderOneEvent (coordinates w)} ⊆ (((E₁ ∪ E₂) ∪ E₃) ∪ E₄) ∪ E₅ := by
+    intro w hw
+    by_contra hh
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_not, E₁, E₂, E₃, E₄, E₅] at hh
+    exact hw ⟨hh.1.1.1.1, hh.1.1.1.2, hh.1.2, hh.1.1.2, hh.2⟩
+  calc
+    _ ≤ weightsLaw n ((((E₁ ∪ E₂) ∪ E₃) ∪ E₄) ∪ E₅) := measure_mono hsub
+    _ ≤ weightsLaw n (((E₁ ∪ E₂) ∪ E₃) ∪ E₄) + weightsLaw n E₅ := measure_union_le _ _
+    _ ≤ (weightsLaw n ((E₁ ∪ E₂) ∪ E₃) + weightsLaw n E₄) + weightsLaw n E₅ :=
+      add_le_add (measure_union_le _ _) le_rfl
+    _ ≤ ((weightsLaw n (E₁ ∪ E₂) + weightsLaw n E₃) + weightsLaw n E₄) + weightsLaw n E₅ :=
+      add_le_add (add_le_add (measure_union_le _ _) le_rfl) le_rfl
+    _ ≤ _ := add_le_add (add_le_add (add_le_add (measure_union_le _ _) le_rfl) le_rfl) le_rfl
+
+/-- Explicit failure bound for the order-one initialization event, using only proved concentration estimates. -/
+theorem order_one_event_bad_le {n : ℕ} (hn : 0 < n) :
+    weightsLaw n {w | ¬ OrderOneEvent (coordinates w)} ≤
+      ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) + ENNReal.ofReal (512 / (81 * n)) +
+      ENNReal.ofReal (25 / (96 * n)) + ENNReal.ofReal (268500992 / n) +
+      ENNReal.ofReal ((2 ^ 64 : ℝ) / n) := by
+  apply (order_one_event_bad_union_le n).trans
+  apply add_le_add
+  · exact add_le_add (add_le_add (add_le_add (operator_bad_le n) (readout_norm_bad_le hn))
+      (readout_exp_bad_le hn)) (second_feature_bad_le hn)
+  · have ho := output_bad_le hn (by positivity : 0 < (2 ^ 32 : ℝ)⁻¹)
+    norm_num [div_eq_mul_inv] at ho ⊢
+    exact ho
+
+/-- The five order-one initialization components hold simultaneously with probability tending to one. -/
+theorem order_one_event_bad_tendsto :
+    Tendsto (fun n => weightsLaw n {w | ¬ OrderOneEvent (coordinates w)}) atTop (𝓝 0) := by
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
+    (by simpa using (((operator_bad_tendsto.add readout_norm_bad_tendsto).add readout_exp_bad_tendsto).add
+      feature_bad_tendsto).add (output_bad_tendsto (β := (2 ^ 32 : ℝ)⁻¹) (by positivity)))
+    (fun _ => zero_le) order_one_event_bad_union_le
+
 end
 
 end TensorEngine.UniformInTime.Tanh
-
-#print axioms TensorEngine.UniformInTime.Tanh.readout_exp_bad_le
-#print axioms TensorEngine.UniformInTime.Tanh.readout_exp_bad_tendsto
-#print axioms TensorEngine.UniformInTime.Tanh.readout_norm_bad_le
-#print axioms TensorEngine.UniformInTime.Tanh.readout_norm_bad_tendsto
