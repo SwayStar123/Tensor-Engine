@@ -7,8 +7,8 @@
 - **Faster derivations, sharded suite (2026-10-31, task 36).** `derive_for` 2.5-3x faster with byte-identical output
   (every frontier replica x optimizer, both behaviour dumps): a per-derivation memo of the evaluation's change rules
   (`rule_memo`, replaying issues, claim logs and branches), numeric records once per evaluation, memoized `Mono`
-  arithmetic and claim readings, a per-derive `_build` memo, one sweep per distinct scaled parameterization in `built_parts`, a cheaper `_implies`,
-  shared feasibility checks.
+  arithmetic and claim readings, a per-derive `_build` memo, one sweep per distinct scaled parameterization in
+  `built_parts`, a cheaper `_implies`, shared feasibility checks.
   `pytest --shard I/N` splits whole files over N machines by `tests/file_times.json` (`--write-file-times`).
 - **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` completes in ~76 min without Lean
   where master OOM-hung: threads per worker, sharded frontier tests, shared deep-copied builds (`tests/cached`), blocked

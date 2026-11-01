@@ -21,6 +21,7 @@ Lean tests need `lake` on PATH, otherwise they skip.
 import json
 import os
 import statistics
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
@@ -143,6 +144,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
     "test_lr_free.py::test_anytime_first_check_is_at_the_first_window_and_calibrated_on_noise",
     "test_normalized_stream_depth.py::test_output_identifies_base_learning_rate",
+    "test_optimizer_references.py::test_normuon_lr_given_depth_mup_branches",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
     "test_optimizer_state.py::test_pure_noise_muon_resumes_with_a_cold_cache",
     "test_optimizer_state.py::test_resumed_run_is_the_uninterrupted_run[lr_free]",
@@ -186,6 +188,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rules_data.py::test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",
     "test_sampled_walk_square.py::test_sampled_walk_is_bitwise_stable_when_its_cache_grows_square",
     "test_sde_post_filter.py::test_fixed_beta_transfer_prediction_and_measurements",
+    "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor-deep_modern]",
+    "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-deep_modern]",
+    "test_second_moment.py::test_derive_and_execute_on_zoo_models[adam_mini-deep_modern]",
     "test_shard.py::test_shards_partition_the_collection_into_whole_files",
     "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_adam",
     "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_sgd",
@@ -262,7 +267,8 @@ def merged_times(table, seconds):
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
-                 "reference: compares with a reference implementation that may not be installed"):
+                 "reference: compares with a reference implementation that may not be installed",
+                 "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
         config.addinivalue_line("markers", line)
     shard = config.getoption("shard")
     if shard is not None:
@@ -339,14 +345,30 @@ def pytest_collection_modifyitems(config, items):
     items.sort(key=lambda item: item.nodeid.split("::", 1)[0] not in slow_files)
 
 
+@contextmanager
+def torch_threads(count):
+    """Small matrices: few intra-op threads are faster, in particular on a loaded machine (restored afterwards)."""
+    threads = torch.get_num_threads()
+    torch.set_num_threads(count)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(threads)
+
+
 @pytest.fixture(scope="module")
 def one_thread():
-    """Small matrices: one intra-op thread is faster, in particular on a loaded machine (restored afterwards).
-    A module opts in with `pytestmark = pytest.mark.usefixtures("one_thread")`."""
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(threads)
+    """One torch thread for a module that opts in with `pytestmark = pytest.mark.usefixtures("one_thread")`."""
+    with torch_threads(1):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _marked_torch_threads(request):
+    """`@pytest.mark.torch_threads(n)` on a test, or `pytestmark` on a module: that test runs with n threads."""
+    marker = request.node.get_closest_marker("torch_threads")
+    with torch_threads(marker.args[0]) if marker else nullcontext():
+        yield
 
 
 @pytest.fixture(autouse=True, scope="module")

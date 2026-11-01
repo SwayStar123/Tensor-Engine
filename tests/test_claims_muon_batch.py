@@ -35,6 +35,7 @@ from tensor_engine.claims import (MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON
                                   MUON_BATCH_WITNESS)
 from tensor_engine.torch_optim import EngineOptimizer
 
+from .conftest import torch_threads
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
 from .tp_helpers import _cls_g, _limit_m, _moment
 
@@ -169,17 +170,7 @@ def _run_batch(prog, n, gen, keep=False):
 
 def _train_shipped(g, w, T=T_B, X=XS):
     """T steps of the shipped EngineOptimizer on the batch-mean loss: Muon on W (lr λ√n, eps ε0/√n, Nesterov μ), SGD on
-    U = [g_0 .. g_(d−1)] and v = g_d (lr η n). Returns f_b after t steps, t = 0..T. (One torch thread inside the call,
-    restored after: many threads on small matrices are orders of magnitude slower on a loaded machine.)"""
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    try:
-        return _train_shipped_run(g, w, T, X)
-    finally:
-        torch.set_num_threads(threads)
-
-
-def _train_shipped_run(g, w, T, X):
+    U = [g_0 .. g_(d−1)] and v = g_d (lr η n). Returns f_b after t steps, t = 0..T."""
     n, d = g[0].shape[0], X.shape[1]
     U = torch.stack([g[k] for k in range(d)], dim=1).clone().requires_grad_(True)
     v, W = g[d].clone().requires_grad_(True), w.clone().requires_grad_(True)
@@ -275,7 +266,8 @@ def test_program_is_shipped_muon_training():
     prog, fns = _prog_batch()
     lay = fns["lay"]
     g, m, w = _run_batch(prog, n, torch.Generator().manual_seed(11), keep=True)
-    outs = _train_shipped(g, w)
+    with torch_threads(1):                           # small matrices: many threads are far slower on a loaded machine
+        outs = _train_shipped(g, w)
     for t in range(T + 1):
         for b in range(B_B):
             assert abs(outs[t][b] - m[lay["out"](t * B_B + b)]) < 1e-9, (t, b)

@@ -27,7 +27,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import (BETAS, EPS0, ETA, adam_hist, check_limit, groups, mc_limit, outer_avg, outer_avg_T,
                             run_program)
-from .cached import cache, copied
+from .cached import copied
 
 D = torch.float64
 GAMMA, ETA_G, EPS_N, T = 1.3, 0.5, 0.2, 2

@@ -5,8 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MARS_LION, MARS_SHAMPOO,
-                           NORMUON, Graph, derive_for, provenance, rule_memo, solve)
+from tensor_engine import ADAM, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.claims.core import claim_terms_used, claims_used
 from tensor_engine.exponents import Envelope, Mono, ONE
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -14,9 +13,9 @@ from tensor_engine.rulelang import semantics
 from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
 
 L = Mono.of(depth=1)
-# Adam (sign-like updates) and the optimizers added after it, whose aligned (LARS, NorMuon) and flat (AdaMuon, MARS over
-# Shampoo) update structures reach other rule branches
-OPTIMIZERS = (ADAM, ADAFACTOR, ADAM_MINI, LAMB, LARS, NORMUON, ADAMUON, ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO)
+# One optimizer per distinct set of rule branches on the two graphs below (measured over every exported optimizer: the
+# others repeat one of these; `test_the_optimizers_reach_different_rule_branches`)
+OPTIMIZERS = (SGD, ADAM, LARS)
 
 
 def observed(run):
@@ -24,7 +23,8 @@ def observed(run):
     count), with the claim reads and rule branches it recorded."""
     with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
         d = run()
-    return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, claims, terms, sorted(map(repr, branches))))
+    return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
+                    d.assumptions.propagation, claims, terms, sorted(map(repr, branches))))
 
 
 def memo_off(monkeypatch):
@@ -60,6 +60,18 @@ def tied_depth_stack_case():
             return lambda: solve.evaluate(graph, scales, derived.assumptions, derived.factors)
         return [shifted("W_down", L), shifted("embed", ONE), shifted("embed", L * -1)]
     return graph, evaluations
+
+
+def test_the_optimizers_reach_different_rule_branches():
+    reached = []
+    for optimizer in OPTIMIZERS:
+        branch_sets = []
+        for case in (free_multiplier_case, tied_depth_stack_case):
+            with semantics.record_branches() as branches:
+                derive_for(case()[0], optimizer)
+            branch_sets.append(frozenset(map(repr, branches)))
+        reached.append(tuple(branch_sets))
+    assert len(set(reached)) == len(OPTIMIZERS)
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
