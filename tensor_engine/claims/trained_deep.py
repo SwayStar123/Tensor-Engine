@@ -258,7 +258,8 @@ _UNIFORM_TEXT = (
     "evaluation, `ChangeR qStream v`, i.e. both maxima are at most C N^(2 e) with e the entry's forward and "
     "prop_grown exponents (both depth^0 width^0 in the evaluation; its prop entry bounds the model's zero), so the "
     "stream's forward scale and accumulated change are O(1) (upper bound only) through the whole depth, not only on "
-    "average. Same hypotheses and scope as `{main}`{extra}. The RMS norms' quantities (forward <= 1, prop_grown "
+    "average. The stream's prop exponent (depth^-1/2 at alpha = 1: its change through the blocks' init maps) is not "
+    "certified here. Same hypotheses and scope as `{main}`{extra}. The RMS norms' quantities (forward <= 1, prop_grown "
     "change <= (4/eps) times the stream's change) are the corresponding entries of `{main}`'s conclusion. Not "
     "covered: the lower bound (the stream's scale attaining Theta(1)), a bound on the expected maximum over blocks "
     "per draw, the same exclusions as `{main}`.")
@@ -348,7 +349,8 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
                "readout); the step at count t is -eta adamDir and the grown part the sum of the t - 1 earlier steps "
                "(`Hist.adam`). For c != 0 every step is nonzero at every width N > 0, and for t >= 2 every grown part "
                "too. The base hypotheses `PNBase0` hold (`PNAdam` with the engine's scales, the readout's forward "
-               "claim, sizes, scales) and so do the conclusions of `prenorm_adam_trained_alpha_one` (the engine's "
+               "claim, sizes, scales), so does `PNIsGauss` (the Gaussian init), and so do the conclusions of "
+               "`prenorm_adam_trained_alpha_one` (the engine's "
                "exponents bound every tensor and change; probability of the event). The history is DETERMINISTIC "
                "(it does not depend on the init weights or on a loss), which is all the alpha = 1 hypotheses need: "
                "they involve no integrability, and the readout's row stays independent of the stream. It does not "
@@ -359,6 +361,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
     lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
   Rules.TrainedDeep.PNBase0 ({_W}.histNet b1 b2 ε t c) {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.width (-1))
       (Rules.PreNorm.depth (-1)) ∧
+  Rules.TrainedDeep.PNIsGauss ({_W}.histNet b1 b2 ε t c) {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
   (c ≠ 0 → ∀ N : ℝ, 0 < N →
     ({_W}.Hist.adam b1 b2 ε t c).stE N ≠ 0 ∧ ({_W}.Hist.adam b1 b2 ε t c).stA N ≠ 0 ∧
     ({_W}.Hist.adam b1 b2 ε t c).stB N ≠ 0 ∧ ({_W}.Hist.adam b1 b2 ε t c).stO N ≠ 0 ∧
@@ -462,7 +465,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
                "epsilon >= 0, any scale c) on a FROZEN gradient (constant 1; Adam's executed direction is 1/(1 + epsilon)) "
                "with the engine's alpha = 1/2 learning-rate scales eta = c (embedding), c N^(-3/2) = c depth^-1/2 width^-1 "
                "(blocks), c N^-1 (readout) (`Hist.adamHalf`). For c ≠ 0 every step is nonzero at every width and, for t >= 2, "
-               "every grown part. The base hypotheses `PNBase0` hold, every block's second matrix has the sign symmetry "
+               "every grown part. The base hypotheses `PNBase0` and `PNIsGauss` hold, every block's second matrix has the sign symmetry "
                "(`wnet_bsym`: the flip of the witness's product Gaussian space, valid for ANY draw-independent history), "
                "so `prenorm_adam_trained_alpha_half`'s hypotheses HORTH and HDEPTH hold (`PNHalf0`, kappa = 1, "
                "`histNetH_half0`: a nonzero-history witness for that theorem), and the conclusions of "
@@ -474,6 +477,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
     lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
   Rules.TrainedDeep.PNBase0 ({_W}.histNetH b1 b2 ε t c) {_W}.Lb {_W}.A {_W}.r Rules.TrainedDeep.muHalf
       (Rules.PreNorm.depth (-1/2)) ∧
+  Rules.TrainedDeep.PNIsGauss ({_W}.histNetH b1 b2 ε t c) {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
   (c ≠ 0 → ∀ N : ℝ, 0 < N →
     ({_W}.Hist.adamHalf b1 b2 ε t c).stE N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).stA N ≠ 0 ∧
     ({_W}.Hist.adamHalf b1 b2 ε t c).stB N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).stO N ≠ 0 ∧

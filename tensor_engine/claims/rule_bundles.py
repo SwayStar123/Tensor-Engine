@@ -481,9 +481,9 @@ RESIDUAL_CLAIMS_LAST_MATRIX = Claim(
     used_by=("`deep_adam_bounds`: the per-op bundle `ResidualClaims` with the engine's depth readings (`Deep.ods`, "
              "the residual rule's `sum_gains`) from blocks ending in a random matrix"),
     statement=(_SEMANTICS + " As `residual_claims_real` (`Rules.Bundles.ResData`, L blocks of order N^depth), for ANY "
-               "multiplier scale k and the depth readings `Deep.ods` (shared / local coherent L^2, prop orthogonal "
-               "L), when every block ends in a random matrix (built by `Rules.Bundles.ResidualBase.ofLastMatrix`, "
-               "`ResidualBase.toDeep`): B_l,i = sum_c W_l,ic w_l,c and the prop change dB_l,i = sum_c W_l,ic dw_l,c, "
+               "multiplier scale k and the depth readings `Deep.ods` (shared / local / prop_grown coherent L^2, "
+               "prop orthogonal L), when every block ends in a random matrix (built by "
+               "`Rules.Bundles.ResidualBase.ofLastMatrix`, `ResidualBase.toDeep`): B_l,i = sum_c W_l,ic w_l,c and the prop change dB_l,i = sum_c W_l,ic dw_l,c, "
                "W_l's entries in L^2 of mean zero, W_l independent of (X, w_l), (B_l', w_l) and (dB_l', dw_l) for "
                "l' < l, every entry in L^2. Replaced fields: horthX, horthB and the prop channel's depth sum "
                "(`residual_branch_orthogonal`); the coherent channels need none (`hDsum_coherent`). At a Gaussian "

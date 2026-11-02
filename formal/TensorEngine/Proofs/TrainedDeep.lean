@@ -48,6 +48,7 @@ theorem prenorm_trained_nonvacuous_identity_holds : prenorm_trained_nonvacuous_i
 theorem prenorm_trained_nonvacuous_history_identity_holds : prenorm_trained_nonvacuous_history_identity :=
   fun _ _ _ hb1 hb1' hb2 hb2' hε t ht c =>
     ⟨Rules.TrainedDeep.Witness.histNet_base0 hb1 hb1' hb2 hb2' hε ht c,
+      Rules.TrainedDeep.Witness.wnet_isGauss _ _,
       fun hc _ hN => Rules.TrainedDeep.Witness.hist_adam_nonzero hb1 hb1' hb2 hb2' hε ht hc hN,
       ⟨Rules.PreNorm.evaluates, (Rules.TrainedDeep.Witness.witness_one_hist hb1 hb1' hb2 hb2' hε ht c).1⟩⟩
 
@@ -68,6 +69,7 @@ theorem prenorm_adam_trained_alpha_half_sym_identity_holds : prenorm_adam_traine
 theorem prenorm_trained_nonvacuous_history_half_identity_holds : prenorm_trained_nonvacuous_history_half_identity :=
   fun _ _ _ hb1 hb1' hb2 hb2' hε t ht c =>
     ⟨Rules.TrainedDeep.Witness.histNetH_base0 hb1 hb1' hb2 hb2' hε ht c,
+      Rules.TrainedDeep.Witness.wnet_isGauss _ _,
       fun hc _ hN => Rules.TrainedDeep.Witness.histHalf_nonzero hb1 hb1' hb2 hb2' hε ht hc hN,
       fun N l hl => Rules.TrainedDeep.Witness.wnet_bsym _ _ N l hl,
       Rules.TrainedDeep.Witness.histNetH_half0 hb1 hb1' hb2 hb2' hε ht c,

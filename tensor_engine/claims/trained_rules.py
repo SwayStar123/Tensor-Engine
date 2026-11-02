@@ -578,7 +578,7 @@ TRAINED_OUTPUT_IN_PROBABILITY = Claim(
     name="trained_output_in_probability",
     used_by=("reading the trained theorems' bounds on the output (logit) change as an in-probability bound for the "
              "untruncated network M, per channel of its output-change decomposition (M.dz3 c: shared / local / "
-             "prop)"),
+             "prop / prop_grown)"),
     statement=("Let T agree with M on the events E_N in every change tensor (`Mlp2Agree`, as the truncation "
                "`mlp2Trunc E M` does), let the mean square of T's output change per channel (dz3) be integrable, and "
                "let the model's evaluation of `Mlp2.ops` (`Mlp2.vals`) bound T (the conclusion of "
