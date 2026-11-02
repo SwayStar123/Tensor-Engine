@@ -358,8 +358,23 @@ def _eval_Do(node, env) -> list:
     return evaluate(node.then, env)
 
 
+@contextlib.contextmanager
+def _unrecorded():
+    """Evaluation of what Lean does not read (`walk(lean=True)`): its branches are not the model's."""
+    saved = _recording[:]
+    _recording.clear()
+    try:
+        yield
+    finally:
+        _recording[:] = saved
+
+
 def _eval_Under(node, env) -> list:
-    read_under(*node.stated, over=None if node.over is None else _one(evaluate(node.over, env), "summed count"))
+    count = None
+    if node.over is not None:
+        with _unrecorded():
+            count = _one(evaluate(node.over, env), "summed count")
+    read_under(*node.stated, over=count)
     return evaluate(node.e, env)
 
 

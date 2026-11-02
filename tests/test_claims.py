@@ -222,15 +222,14 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
 def _inputs_reading(claim, op, derivation) -> list[int]:
     """The inputs whose gradient ``op``'s backward rule computes with ``claim``'s regime read (`regimes_read`), at the
     derivation's parameter scales, when the rule reads ``claim``."""
-    from tensor_engine.claims.core import ALL_INPUTS, claims_used, regimes_read
+    from tensor_engine.claims.core import claims_used, regimes_read
     from tensor_engine.exponents import ONE
     p = derivation.scales[op.param.name] if op.param is not None else None
     with claims_used() as used, regimes_read(len(op.inputs)) as log:
         rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, derivation.assumptions)
     if claim not in used:
         return []
-    indices = {index for index, regime in log if regime == claim.regime}
-    return list(range(len(op.inputs))) if ALL_INPUTS in indices else sorted(indices)
+    return sorted({index for index, regime in log if regime == claim.regime})
 
 
 def _trained_upstream(tensor, op) -> set[str]:

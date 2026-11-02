@@ -579,7 +579,7 @@ def ungated(monkeypatch):
 
 
 def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
-    """{input index or ALL_INPUTS: the regimes ``op``'s backward reads for it} (`claims.core.regimes_read`), and its
+    """{input index: the regimes ``op``'s backward reads for it} (`claims.core.regimes_read`), and its
     gradients (unit scales by default)."""
     from tensor_engine import rules
     from tensor_engine.claims.core import regimes_read
@@ -607,16 +607,16 @@ def test_hyper_residual_backward_regimes_belong_to_their_own_gradient(ungated):
 
 def test_a_regime_read_in_a_multi_input_backward_must_name_its_gradient():
     """`read_under` fails closed: in the backward of an op with several inputs, a regime read outside `gradient_of`
-    raises; `gradient_of(ALL_INPUTS)` declares a read every input's gradient shares; a single input needs neither."""
-    from tensor_engine.claims.core import ALL_INPUTS, gradient_of, read_under, regimes_read
+    raises; a single input needs no name."""
+    from tensor_engine.claims.core import gradient_of, read_under, regimes_read
     with regimes_read(2) as log:
         with pytest.raises(RuntimeError, match="outside `gradient_of`"):
             read_under(RANDOM_BACKWARD_INDEPENDENCE)
-        with gradient_of(ALL_INPUTS):
+        with gradient_of(1):
             read_under(RANDOM_BACKWARD_INDEPENDENCE)
         with pytest.raises(IndexError, match="gradient_of"), gradient_of(2):
             read_under(RANDOM_BACKWARD_INDEPENDENCE)
-    assert log == [(ALL_INPUTS, RANDOM_BACKWARD_INDEPENDENCE)]
+    assert log == [(1, RANDOM_BACKWARD_INDEPENDENCE)]
     with regimes_read(1) as log:
         read_under(RANDOM_BACKWARD_INDEPENDENCE)
     assert log == [(0, RANDOM_BACKWARD_INDEPENDENCE)]
@@ -648,13 +648,12 @@ def _backward_switches():
     """(op, input index, init gradient, training gradient, whether a regime is declared for it at both gradient scales)
     for every backward reading in `_backward_corpus` that differs between the init and the training gradient scale,
     and the kinds seen."""
-    from tensor_engine.claims.core import ALL_INPUTS
     seen, switches = set(), []
     for graph in _backward_corpus():
         for op in graph.ops:
             seen.add(op.kind)
             (init_read, init), (training_read, training) = (_symbolic_backward(op, s) for s in ("init", "training"))
-            switches += [(op, i, a, b, all(read.get(i) or read.get(ALL_INPUTS) for read in (init_read, training_read)))
+            switches += [(op, i, a, b, all(read.get(i) for read in (init_read, training_read)))
                          for i, (a, b) in enumerate(zip(init, training)) if a != b]
     return switches, seen
 
@@ -695,12 +694,10 @@ def test_an_undeclared_backward_switch_only_adds_terms(monkeypatch):
 def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
     """Soundness of the per-input tags. The readings (a claim's `Claim.exponent`, a sum's gain) made under
     `gradient_of(i)` of an input with a regime reach that input's gradient and no other, and one of them reaches it (a
-    reading may only size a statement, e.g. a declared P_eff). The readings made under `ALL_INPUTS` of an op with a
-    shared regime reach every gradient it computes, each through at least one of them. Each reading adds a fresh axis to
+    reading may only size a statement, e.g. a declared P_eff). Each reading adds a fresh axis to
     all its terms (no term's dominance changes); the gradients that carry it are the ones it computes."""
     from tensor_engine import rules
     from tensor_engine.claims import core
-    from tensor_engine.claims.core import ALL_INPUTS
     from tensor_engine.primitives import delta_rule
     made = []
 
@@ -723,16 +720,11 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
                 made.clear()
                 read, grads = _symbolic_backward(op, scale)
                 carriers = [j for j, grad in enumerate(grads) if grad is not None]
-                reached, shared = {}, set()         # tagged input -> the gradients its readings reach; the shared ones
+                reached = {}                        # tagged input -> the gradients its readings reach
                 for index, axis in made:
-                    hit = {j for j in carriers if axis in grads[j].axes}
-                    if index == ALL_INPUTS and read.get(ALL_INPUTS):
-                        shared |= hit
-                    elif isinstance(index, int) and read.get(index):
+                    if isinstance(index, int) and read.get(index):
+                        hit = {j for j in carriers if axis in grads[j].axes}
                         reached.setdefault(index, set()).update(hit)
-                if read.get(ALL_INPUTS):
-                    checked.add(op.kind)
-                    wrong += [] if shared == set(carriers) else [(op.kind, op.output.name, scale, "all", sorted(shared))]
                 if reached:
                     checked.add(op.kind)
                 wrong += [(op.kind, op.output.name, scale, i, sorted(r)) for i, r in reached.items() if r != {i}]

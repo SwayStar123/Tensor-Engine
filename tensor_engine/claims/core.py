@@ -25,13 +25,7 @@ _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=No
 _REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
 
 
-class _AllInputs:
-    def __repr__(self) -> str:
-        return "ALL_INPUTS"
-
-
-ALL_INPUTS = _AllInputs()       # `gradient_of`: a reading every input's gradient shares
-_GRADIENT_OF: ContextVar[int | _AllInputs | None] = ContextVar("gradient_of", default=None)
+_GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
 
 
 @contextmanager
@@ -59,7 +53,7 @@ def claim_terms_used():
 
 @contextmanager
 def regimes_read(inputs: int):
-    """The (input index or `ALL_INPUTS`, regime) pairs the backward readings of an op with ``inputs`` inputs evaluated
+    """The (input index, regime) pairs the backward readings of an op with ``inputs`` inputs evaluated
     inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in."""
     log: list = []
     regimes_token, gradient_token = _REGIMES.set((log, inputs)), _GRADIENT_OF.set(None)
@@ -71,8 +65,8 @@ def regimes_read(inputs: int):
 
 
 @contextmanager
-def gradient_of(index: int | _AllInputs):
-    """The readings inside compute the gradient of the op's input ``index``, or every input's (`ALL_INPUTS`)."""
+def gradient_of(index: int):
+    """The readings inside compute the gradient of the op's input ``index``."""
     token = _GRADIENT_OF.set(index)
     try:
         yield
@@ -92,9 +86,9 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     if index is None:
         if inputs > 1:
             raise RuntimeError(f"{', '.join(r.name for r in regimes)} read outside `gradient_of` in the backward of an "
-                               f"op with {inputs} inputs: name the gradient it rests on, or ALL_INPUTS")
+                               f"op with {inputs} inputs: name the gradient it rests on")
         index = 0
-    elif index != ALL_INPUTS and index not in range(inputs):
+    elif index not in range(inputs):
         raise IndexError(f"`gradient_of({index})` in the backward of an op with {inputs} inputs")
     log.extend((index, regime) for regime in regimes)
 

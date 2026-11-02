@@ -15,7 +15,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, DeviatingAlong, Deviation, Do,
                                     Each, EffectiveCount, Emit, Fail, FixedSums, If, Input, Item, Le, Let, MaxOf,
                                     OnCopies, OnTestedInput, Prune, Ref, Regime, Require, RuleSet, Scale, Str, Sub, Sum,
-                                    Term, Under, UpdateGains, Var, claim, present)
+                                    Term, Under, UpdateGains, Var, claim, present, walk)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -124,6 +124,21 @@ def test_under_declares_its_assumptions_and_lean_reads_its_expression():
     assert expr(Under((BACKWARD_ALIGNMENT,), Input(0))) == expr(Input(0))
 
 
+def test_the_count_an_under_sums_over_is_python_only():
+    """Lean never reads ``over``: the Lean-facing walk (arms, claims, named parts) skips it, the Python one sees it, and
+    its branches are not recorded as the model's."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.rulelang import Flag
+    count, e = If(Flag("has_param"), ONE_, ONE_), Input(0)
+    rs = RuleSet("t", Under((BACKWARD_ALIGNMENT,), e, count), NOTHING, ())
+    assert [n for n in walk(rs.forward)] == [rs.forward, e, count, count.cond, count.then, count.orelse]
+    assert list(walk(rs.forward, lean=True)) == [rs.forward, e]
+    assert not arms(rs)
+    with record_branches() as taken:
+        assert _forward(rs.forward, [W]) == [W]
+    assert not taken
+
+
 class _TwoInputs(_Op):
     inputs = ("a", "b")
 
@@ -169,7 +184,7 @@ def test_sum_adds_every_combination_first_operand_outermost():
 
 
 def test_an_absent_quantity_is_the_empty_list():
-    """A sum with an absent part is absent, a concatenation drops it (`rules._keep`)."""
+    """A sum with an absent part is absent, a concatenation drops it (`semantics._eval_Sum`, `_eval_Cat`)."""
     def delta(e, dxs):
         return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
     assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [None]) == [W]

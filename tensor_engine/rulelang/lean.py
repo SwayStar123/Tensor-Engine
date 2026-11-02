@@ -198,7 +198,7 @@ def arms(rs: RuleSet) -> dict[tuple, tuple]:
     for direction, roots in rs.roots():
         seen: dict = {}
         for root in roots:
-            for node in walk(root):
+            for node in walk(root, lean=True):
                 if isinstance(node, (If, Case)) and (rs.name, direction, id(node)) not in seen:
                     text = cond(node.cond) if isinstance(node, If) else f"case {str_(node.s)}"
                     count = sum(t == text for t in seen.values()) + 1
@@ -215,7 +215,7 @@ def named_parts(rs: RuleSet) -> list[tuple[str, str, Expr]]:
     from ..primitives import PRIMITIVES
     module = next(sys.modules[type(p).__module__] for p in PRIMITIVES.values()
                   if p.rule_set is rs and "rule_set" in vars(type(p)))       # the primitive defining it
-    used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r)}
+    used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r, lean=True)}
     language = {id(v) for v in vars(sys.modules[__package__]).values()}       # e.g. NOTHING: the language's own
     label = module.__name__.removeprefix("tensor_engine.")
     return [(camel(rs.name) + "".join(w.capitalize() for w in name.strip("_").lower().split("_")), f"{label}.{name}", v)
@@ -235,7 +235,7 @@ def parts() -> list[tuple[str, str, Expr]]:
 
     def visit(key):
         if key not in ordered:
-            for node in list(walk(found[key][2]))[1:]:
+            for node in list(walk(found[key][2], lean=True))[1:]:
                 if id(node) in found:
                     visit(id(node))
             ordered[key] = found[key]
@@ -258,7 +258,7 @@ def _imported(module: str, seen: set | None = None) -> set[str]:
 def imports() -> list[str]:
     """`Rules/Lang.lean` and the coefficient modules (`Rules/Claims/`) of the claims the rule sets read that it does
     not already import."""
-    names = {name for rs in rule_sets() for name in rs.claims()}
+    names = {name for rs in rule_sets() for name in rs.claims(lean=True)}
     claims = {"TensorEngine.Rules.Claims." + "".join(w.capitalize() for w in name.split("_")) for name in names}
     return ["TensorEngine.Rules.Lang", *sorted(claims - _imported("TensorEngine.Rules.Lang"))]
 

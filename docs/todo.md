@@ -434,6 +434,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `OpInfo` to carry an attribute map (a protocol change);
       - graph-only diagnostics (`Primitive.issues`, e.g. delta_rule's memory next to a decay gate) are outside the
         rule language and Lean;
+      - `Under` regime logging (`Derivation.stated` / `param_stated`) is outside the Lean model;
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
       - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine

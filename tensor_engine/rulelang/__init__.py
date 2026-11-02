@@ -3,7 +3,7 @@ lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -267,6 +267,7 @@ class Under(Expr):
     stated: tuple
     e: Expr
     over: Expr | None = None
+    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips
 
 
 @dataclass(frozen=True, eq=False)
@@ -469,9 +470,9 @@ class RuleSet:
         return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", backward),
                 ("param_activation", () if self.param_activation is None else (self.param_activation,))]
 
-    def claims(self, direction: str | None = None) -> tuple[str, ...]:
-        """The names of the claims its rules (or the one rule ``direction``) read."""
-        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r)]
+    def claims(self, direction: str | None = None, lean: bool = False) -> tuple[str, ...]:
+        """The names of the claims its rules (or the one rule ``direction``) read; ``lean``: those Lean reads."""
+        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, lean)]
         return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
                             | {n.claim for n in nodes if isinstance(n, Scale)}))
 
@@ -488,12 +489,14 @@ def linear_reduction(name: str, size) -> RuleSet:
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
 
 
-def walk(node):
-    """The node and everything under it (expressions, conditions, strings), in pre-order."""
+def walk(node, lean: bool = False):
+    """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what Lean
+    reads (not a node's `python_only` fields)."""
     yield node
-    for value in vars(node).values():
+    skipped = getattr(node, "python_only", ()) if lean else ()
+    for name, value in vars(node).items():
         for child in (value if isinstance(value, tuple) else (value,)):
             if isinstance(child, tuple):        # a claim's (name, argument) or a case's (values, expression)
                 child = child[1]
-            if isinstance(child, (Expr, Cond, Str)):
-                yield from walk(child)
+            if name not in skipped and isinstance(child, (Expr, Cond, Str)):
+                yield from walk(child, lean)
