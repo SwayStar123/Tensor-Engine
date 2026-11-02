@@ -519,7 +519,8 @@ def release_freed_memory():
 
 
 @pytest.fixture(autouse=True, scope="module")
-def _clear_caches_after_module():
+def _clear_caches_after_module(request):
     yield
     cached.clear()
     release_freed_memory()
+    pristine.report_broken(request.node.nodeid)

@@ -1,10 +1,10 @@
 """The draws of `sampled_map.SampledMap`, shared by the xdist workers of a run through files under `disk_cache.ROOT`.
-`install` routes `SampledMap._draw_chunks` here, beneath the map, its prefix logic and the engine's `_NULL_MAPS`, so a
-test that clears those still runs them cold. The key is the canonical form (`tests.canonical`) of the map's state
-(the vmapped direction with its code and closure, shape, seed, grid, chunk and sub-batch sizes, device), the chunks
-drawn, the torch thread count, and the engine source with the interpreter and installed packages. A draw is served or
-stored only while the engine and torch are as imported (`tests.pristine`); a test of the draws themselves opts out
-(`bypassed`)."""
+`install` routes `SampledMap._draw_chunks` here, beneath the map, its prefix logic and the engine's `_NULL_MAPS`. The
+key is the canonical form (`tests.canonical`) of the map's state (the vmapped direction with its code and closure,
+shape, seed, grid, chunk and sub-batch sizes, device), the chunks drawn, torch's thread count and default dtype, and
+`pristine.source_key`. A draw is served or stored only while the engine and its libraries are as imported
+(`tests.pristine`); a test of the draws themselves, or of a cold cache, opts out (`bypassed`, the `fresh_samples`
+fixture)."""
 import contextlib
 import io
 import os
@@ -26,7 +26,8 @@ _bypassed = False
 
 def key(source: SampledMap, chunk_indices) -> str:
     state = {name: value for name, value in vars(source).items() if name != "_chunks"}      # drawn chunks: not read
-    return canonical(pristine.source_key(), torch.get_num_threads(), state, list(chunk_indices))[0]
+    return canonical(pristine.source_key(), torch.get_num_threads(), torch.get_default_dtype(), state,
+                     list(chunk_indices))[0]
 
 
 def _read(path) -> list[numpy.ndarray] | None:

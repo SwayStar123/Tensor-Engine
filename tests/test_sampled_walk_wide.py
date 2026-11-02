@@ -6,6 +6,7 @@ from tests.test_walk import sampled_walk_is_bitwise_stable_when_its_cache_grows
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
+@pytest.mark.usefixtures("fresh_samples")             # a cold null-map cache: its draws executed
 def test_sampled_walk_is_bitwise_stable_when_its_cache_grows_wide():
     sampled_walk_is_bitwise_stable_when_its_cache_grows((16, 24))
 

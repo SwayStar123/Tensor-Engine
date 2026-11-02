@@ -1,14 +1,18 @@
 """The test stores are sound: `tests.canonical` keys on everything an input holds, `tests.pristine` sees every kind of
 patch, a `tests.derived` hit is the fresh derivation (by its whole canonical form) and every keyed change misses, and a
 `tests.null_samples` hit is the executed draw bit for bit."""
-import contextvars
+import ast
 import copy
+import dataclasses
+import enum
 import functools
 import os
+import platform
 import subprocess
 import sys
 import threading
 import types
+import warnings
 from dataclasses import replace
 
 import numpy as np
@@ -109,11 +113,44 @@ def test_tensors_and_arrays_are_keyed_by_their_bytes_and_layout():
     assert _key(np.arange(4)) != _key(np.arange(4).reshape(2, 2))
 
 
+@dataclasses.dataclass(frozen=True)
+class _Frozen:
+    x: int = 1
+
+
+class _Colour(enum.Enum):
+    RED = 1
+
+
+def _local_class(scale):
+    @dataclasses.dataclass(frozen=True)
+    class Local:
+        x: int = 1
+
+        def scaled(self):
+            return scale * self.x
+    return Local
+
+
+@pytest.mark.parametrize("cls", [_Frozen, _Colour], ids=["frozen dataclass", "enum"])
+def test_a_class_outside_the_engine_is_keyed_with_its_namespace(monkeypatch, cls):
+    value = next(iter(cls)) if issubclass(cls, enum.Enum) else cls()
+    before = _key(value)
+    monkeypatch.setattr(cls, "own_assumptions", ("an assumption",), raising=False)
+    assert _key(value) != before
+    assert _key(_local_class(1)()) != _key(_local_class(2)())        # same qualname, other closure
+
+
 def test_what_cannot_be_read_completely_is_refused():
     with pytest.raises(Unkeyable):
         canonical(threading.Lock())
     with pytest.raises(Unkeyable):
         canonical({_Equal(), _Equal()})
+    nested = ()
+    for _ in range(100_000):
+        nested = (nested,)
+    with pytest.raises(Unkeyable):
+        canonical(nested)
 
 
 class _Equal:
@@ -144,12 +181,16 @@ def test_every_kind_of_patch_breaks_the_fingerprint_until_it_is_undone(monkeypat
 
 def test_what_ordinary_use_changes_keeps_the_fingerprint(monkeypatch):
     """An interner's new key, a lazily cached hash, a library wrapping its own function (as torch wraps
-    `manual_seed` when it imports dynamo), a submodule bound to its package; any other new engine attribute, or an
+    `manual_seed` when it imports dynamo), a warnings registry, an optimizer's hooked step, a submodule bound to its
+    package; any other new engine attribute, or an
     engine function wrapped the same way, is a patch."""
     from tensor_engine import provenance
     provenance._SOURCES.bit("a key no test uses")
     hash(Mono.of(width=7, depth=3))
     monkeypatch.setattr(torch, "manual_seed", functools.wraps(torch.manual_seed)(lambda seed: None))
+    monkeypatch.setitem(vars(torch.overrides), "__warningregistry__", {})        # a warning issued there
+    for optimizer in (torch.optim.SGD, torch.optim.Adagrad):                    # torch hooks its step: first use
+        optimizer([torch.nn.Parameter(torch.zeros(1))], lr=1.0)
     monkeypatch.setattr(provenance, "submodule", types.ModuleType("submodule"), raising=False)
     assert pristine.holds()
     monkeypatch.setattr(provenance, "constant", 1, raising=False)
@@ -160,14 +201,90 @@ def test_what_ordinary_use_changes_keeps_the_fingerprint(monkeypatch):
 
 def test_a_set_engine_context_variable_breaks_the_fingerprint():
     variables = [v for v, _ in pristine._contexts]
-    assert len(variables) >= 10
-    token = variables[0].set(object())
+    assert {v.name for v in variables} == {
+        "_solve_memo", "_solve_certificates", "_branch_requests", "_gradient_evaluators", "rule_memo",
+        "rule_memo_pool", "rule_memo_once", "_feasibility_cache", "_work_budget", "choose_topk", "claims_used",
+        "claim_terms_used", "regimes_read", "gradient_of"}
+    for variable in variables:
+        token = variable.set(object())
+        try:
+            assert not pristine.holds(), variable.name
+        finally:
+            variable.reset(token)
+    assert pristine.holds()
+
+
+def test_an_instance_override_of_an_engine_method_breaks_the_fingerprint(monkeypatch):
+    from tensor_engine.primitives import PRIMITIVES
+    monkeypatch.setattr(PRIMITIVES["linear"], "forward", lambda *a: None)       # as test_uniqueness spies
+    assert not pristine.holds()
+
+
+def test_only_torchs_own_manual_seed_wrapper_is_not_a_patch(monkeypatch):
+    monkeypatch.setattr(torch.linalg, "svd", functools.wraps(torch.linalg.svd)(lambda *a, **k: None))
+    assert not pristine.holds()
+
+
+@pytest.mark.parametrize("patch", ["module", "method", "math", "lazy"])
+def test_a_patched_library_the_engine_reads_breaks_the_fingerprint(monkeypatch, patch):
+    import math
+
+    import highspy
+    import scipy.sparse
+    if patch == "module":
+        monkeypatch.setattr(highspy, "Highs", type("Broken", (highspy.Highs,), {}))
+    elif patch == "method":
+        monkeypatch.setattr(highspy.Highs, "run", lambda self: None)
+    elif patch == "math":
+        monkeypatch.setattr(math, "sqrt", lambda x: 0.0)
+    else:                                   # imported by the engine only inside a function
+        monkeypatch.setattr(scipy.sparse, "csr_matrix", lambda *a, **k: None)
+    assert not pristine.holds()
+
+
+@pytest.mark.parametrize("observer", ["profile", "trace", "monitoring"])
+def test_an_observer_of_the_running_code_breaks_the_fingerprint(observer):
+    if observer == "profile":
+        sys.setprofile(lambda *a: None)
+    elif observer == "trace":
+        sys.settrace(lambda *a: None)
+    else:
+        sys.monitoring.use_tool_id(4, "a coverage tool")
     try:
         assert not pristine.holds()
     finally:
-        variables[0].reset(token)
+        if observer == "monitoring":
+            sys.monitoring.free_tool_id(4)
+        sys.setprofile(None)
+        sys.settrace(None)
     assert pristine.holds()
-    assert all(isinstance(v, contextvars.ContextVar) for v in variables)
+
+
+def test_a_broken_fingerprint_is_reported_once(monkeypatch):
+    monkeypatch.setattr(pristine, "_reported", False)
+    monkeypatch.setattr(sampled_map, "RANDN_SLICE", 64)
+    with pytest.warns(UserWarning, match="stores are off"):
+        pristine.report_broken("tests/a_file.py")
+    with warnings.catch_warnings(record=True) as later:
+        warnings.simplefilter("always")
+        pristine.report_broken("tests/another_file.py")
+    assert later == []
+
+
+def test_the_disk_key_reads_the_machine():
+    assert pristine.source_key().endswith(f":{platform.machine()}:{torch.backends.cpu.get_cpu_capability()}")
+
+
+def test_every_test_that_clears_the_null_maps_executes_its_draws():
+    """A cold-cache test opts out of the sample store (`fresh_samples`), or its cold run would be served."""
+    unmarked = []
+    for path in sorted(disk_cache.REPO.glob("tests/test_*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.FunctionDef) and node.name.startswith("test_") and any(
+                    isinstance(call, ast.Call) and ast.unparse(call.func).endswith("_NULL_MAPS.clear")
+                    for call in ast.walk(node)) and "fresh_samples" not in ast.unparse(node.decorator_list)):
+                unmarked.append(f"{path.name}::{node.name}")
+    assert unmarked == []
 
 
 # ----- derived -------------------------------------------------------------------------------------------------------
@@ -236,7 +353,7 @@ def test_without_a_disk_the_process_keeps_the_entries(monkeypatch):
 def test_the_key_reads_every_engine_file(calls, monkeypatch):
     files = sorted(p for p in (disk_cache.REPO / "tensor_engine").rglob("*") if p.is_file()
                    and "__pycache__" not in p.parts)
-    assert pristine.source_key() == disk_cache.build_key(files)
+    assert pristine.source_key().startswith(disk_cache.build_key(files) + ":")
     derived.derive_for(mlp(), ADAM)
     monkeypatch.setattr(pristine, "source_key", lambda: "an edited engine")
     derived.derive_for(mlp(), ADAM)
@@ -342,6 +459,12 @@ def test_every_keyed_input_of_a_draw_misses(draws):
         changed = _source()
         setattr(changed, name, value)
         keys[name] = null_samples.key(changed, [0])
+    dtype = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64 if dtype != torch.float64 else torch.float32)
+    try:
+        keys["default dtype"] = null_samples.key(source, [0])
+    finally:
+        torch.set_default_dtype(dtype)
     threads = torch.get_num_threads()
     torch.set_num_threads(1 if threads > 1 else 2)
     try:

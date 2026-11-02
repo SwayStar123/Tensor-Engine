@@ -14,7 +14,7 @@ from fractions import Fraction
 import numpy
 import torch
 
-_ATOMIC = (int, float, complex, bool, str, bytes, type(None), Fraction)
+_ATOMIC = (int, float, complex, bool, str, bytes, type(None), type(NotImplemented), type(...), Fraction)
 _INSTALLED = tuple({sysconfig.get_paths()[k] for k in ("stdlib", "platstdlib", "purelib", "platlib")})
 _NAMED_C = (types.BuiltinFunctionType, types.MethodDescriptorType, types.WrapperDescriptorType,
             types.ClassMethodDescriptorType, numpy.ufunc)
@@ -39,6 +39,9 @@ def _named_module(name: str) -> bool:
 
 def _named(x) -> str | None:
     """``x``'s module and name when they look it up and its module is named, else None."""
+    if isinstance(x, types.BuiltinMethodType) and isinstance(x.__self__, type):        # e.g. `object.__new__`
+        owner_name = _named(x.__self__)
+        return f"{owner_name}.{x.__name__}" if owner_name and getattr(x.__self__, x.__name__, None) is x else None
     owner = getattr(x, "__objclass__", None)            # a C method: looked up on its class
     if owner is not None:
         owner_name = _named(owner)
@@ -108,7 +111,7 @@ def _parts(x, cls, names: dict[int, str]) -> list:
         if len(order) < len(x):
             raise Unkeyable("a set holds equal objects: no order to write them in")
         return [order[digest] for digest in sorted(order)]
-    if cls is dict:
+    if cls in (dict, types.MappingProxyType):
         return [item for pair in x.items() for item in pair]
     if isinstance(x, enum.Enum):
         return [cls, x.name]
@@ -169,6 +172,8 @@ def _value(x, digests: dict[int, str | None], names: dict[int, str]) -> str | No
     if id(x) in digests:
         return digests[id(x)]
     digests[id(x)] = None           # (not a value while it is being read)
+    if cls not in (tuple, frozenset) and _named(cls) is None:      # its class is keyed with its namespace (`_parts`)
+        return None
     if isinstance(x, enum.Enum):
         parts = [cls.__module__, cls.__qualname__, x.name]
     elif cls in (tuple, frozenset):
@@ -186,6 +191,13 @@ def _value(x, digests: dict[int, str | None], names: dict[int, str]) -> str | No
         return None
     digests[id(x)] = f"={cls.__name__}:" + hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
     return digests[id(x)]
+
+
+def _valued(x, digests: dict[int, str | None], names: dict[int, str]) -> str | None:
+    try:
+        return _value(x, digests, names)
+    except RecursionError:
+        raise Unkeyable("a value nested too deeply to read") from None
 
 
 def written(*roots, names: dict[int, str] | None = None) -> tuple[list[str], list]:
@@ -208,7 +220,7 @@ def written(*roots, names: dict[int, str] | None = None) -> tuple[list[str], lis
             tokens.append(f"@{index[id(x)]}")
         elif id(x) in names:
             tokens.append(f"={names[id(x)]}")
-        elif (value := _value(x, digests, names)) is not None:
+        elif (value := _valued(x, digests, names)) is not None:
             tokens.append(value)
         else:
             index[id(x)] = len(objects)
