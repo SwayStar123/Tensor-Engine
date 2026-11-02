@@ -190,6 +190,11 @@ def grows(dims) -> bool:
     return any(d.size.get("width") > 0 for d in dims)
 
 
+def count_grows(count: Mono) -> bool:
+    """Whether a count (of positions, keys, entries) grows along some axis."""
+    return any(count.get(axis) > 0 for axis in count.axes)
+
+
 def kind_of(p: Param) -> str:
     """"nn": both sides grow (a Gaussian matrix); "nf" / "fn": one side grows (initial vectors); "ff";
     "vector": a gain / bias."""
@@ -232,6 +237,8 @@ class InitProvenance:
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
+    zeros: frozenset = frozenset()                                   # tensors identically zero at init
+    deterministic: frozenset = frozenset()  # tensors reading no source at init: zero, or of such by an op adding none
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
     moving: list = field(default_factory=list)                       # sources whose parity still changes then
@@ -295,7 +302,8 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
 def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
     """Parities and lineages of every tensor at init (`Primitive.init_parity`, `Primitive.lineage`; ``init``: `derive`'s,
     default the enclosing `memoized`'s) and the coherence of every growing contraction. A graph input is a source of its
-    lineage only. A stream's start also carries what its other layers wrote, swept to a fixed point (`_layers`)."""
+    lineage only; a zero-init matrix is the source its updates build. A stream's start also carries what its other layers
+    wrote, swept to a fixed point (`_layers`)."""
     out = _cached("init", graph, init, lambda given: _init_provenance(graph, zero_params(graph, given)))
     _refuse_undetermined(out)
     return out
@@ -306,13 +314,15 @@ SWEEP_BUDGET = 16           # sweeps a stream's lineage gets to settle in (the z
 
 
 def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
+    from .onset import zero_at_init         # cycle: onset reads provenance
     from .primitives import of              # cycle: the primitives import provenance
     from .roles import blocks
+    zeros = frozenset(name for name, flag in zero_at_init(graph, zero)[1].items() if flag)
     streams = blocks(graph)
     local = {name: _local(graph, block) for name, block in streams.items()}
     written: dict[str, tuple[dict, dict]] = {}
     for sweeps in range(SWEEP_BUDGET + 1):  # monotone over pieces the graph's own fractions form: finite, but a roll
-        out = _sweep(graph, written, zero)  # of the stream moves one feature per sweep
+        out = _sweep(graph, written, zero, zeros)   # of the stream moves one feature per sweep
         settled = {name: _layers(block, out, local[name]) for name, block in streams.items()}
         if settled == written or sweeps == SWEEP_BUDGET:
             changed = {} if settled == written else {
@@ -366,11 +376,12 @@ def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict]:
     return _local_free(out.parity[name], local), _local_free(out.lineage[name], local)
 
 
-def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset) -> InitProvenance:
+def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset, zeros: frozenset) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
     from .primitives import of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
-                         inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None))
+                         inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None), zeros=zeros)
+    deterministic = set(zeros)
     par, trans, lin = out.parity, out.transposes, out.lineage
     sweep = Sweep(out)
     for t in graph.tensors.values():
@@ -390,6 +401,10 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset)
             out.law[op.output.name] = law
         lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
                                               layers_lineage])
+        if (not layers_lineage and all(t.name in deterministic for t in op.inputs)
+                and not of(op).lineage(op, [{} for _ in op.inputs], sweep)):
+            deterministic.add(op.output.name)
+    out.deterministic = frozenset(deterministic)
     return out
 
 
@@ -481,7 +496,8 @@ GIVEN_INPUT = Stated(
     "ops whose rules read two operands given an input both read only through its norm, a fixed-size input of random "
     "maps (`Dependence.given_input`, `lineage.normed`): their marginal moments carry that norm's spread, which is not "
     "derived (a self-score's E|x|^4 / E[|x|^2]^2, 1 + 2/k for Gaussian x of k features; an attention's covariance of "
-    "its weights with its values' norms)")
+    "its weights with its values' norms); over a fixed count of positions, also their meeting across positions "
+    "through x_s . x_s', an O(1) constant that depends on the count")
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -531,16 +547,17 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
     `init_coherence` derives coherent), and the assumptions their exponents and the other operands rest on (``init``:
     as for `init_provenance`). A contraction reads every entry of its operands' sources (`lineage.spread`): an
     attention whose scores read its values is correlated even over a growing contracted dim (a deliberate
-    over-approximation)."""
+    over-approximation). A deterministic operand (`InitProvenance.deterministic`: zero-init queries' uniform softmax
+    weights, zero logits) meets nothing where the output is nonzero at init; this covers the init read only (in training
+    the operands meet through the ops' change rules, `Assumptions.activation_alignment`, aligned by default). Where the
+    output is zero at init, its operands' built parts are read (a zero-init matrix is the source its updates build)."""
     return _cached("correlated", graph, init, lambda given: _correlated_operands(graph, given))
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
-    from .onset import zero_at_init         # cycle: onset reads provenance
     from .primitives import of
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
-    zeros = zero_at_init(graph, prov.zero)[1]
 
     found, stated, given, rotated = [], [], [], []
     for op in graph.ops:
@@ -555,9 +572,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
                 continue
             a, b = op.inputs[i], op.inputs[j]
-            given_input = dependence.given_input and not (dependence.over_positions and growing
-                                                          and not (zeros[a.name] or zeros[b.name]))
-            la, lb = (lineage.unnormed(lineages[t.name]) if given_input else lineages[t.name] for t in (a, b))
+            if {a.name, b.name} & prov.deterministic and op.output.name not in prov.zeros:
+                continue                    # a deterministic operand of a nonzero init read
+            la, lb = (lineage.unnormed(lineages[t.name]) if dependence.given_input else lineages[t.name]
+                      for t in (a, b))
             if pretrained & (la.keys() | lb.keys()):
                 stated.append(PRETRAINED_SOURCES)
             met = met_sources(a, b, la, lb)

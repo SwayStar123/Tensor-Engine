@@ -131,11 +131,10 @@ class Dependence:
     fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
     its init moment adds its pairs' second moments, which needs only their cross moments to vanish; ``given_input``: its
     rules read the pairs given the input they share, so a dependence only through that input's norm (`lineage.normed`)
-    is theirs (stated, `provenance.GIVEN_INPUT`); ``over_positions``: it averages one map at different positions, whose
-    entries given the input meet through x_s . x_s' (a part that does not average down), so ``given_input`` holds over
-    a growing count only while an operand is identically zero at init (uniform weights); ``uncorrelated``: the entries
-    of an input along a fixed dim it reads as uncorrelated where lineage cannot tell (a rotation and a copy read
-    alike): stated where they repeat a source."""
+    is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed count: given the
+    input, one map's entries at s and s' meet through x_s . x_s', a part that does not average down); ``uncorrelated``:
+    the entries of an input along a fixed dim it reads as uncorrelated where lineage cannot tell (a rotation and a copy
+    read alike): stated where they repeat a source."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
@@ -143,7 +142,6 @@ class Dependence:
     weights: str | None = None
     sum: bool = False
     given_input: bool = False
-    over_positions: bool = False
     uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
 
 

@@ -1473,12 +1473,44 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_refuses_a_growing_cou
                                 f"growing along {axis}: no exponent rule for an average of correlated operands")
 
 
-def test_a_pool_with_zero_init_logits_reads_its_block_given_the_input():
-    """Logits identically zero at init pool uniformly: no weight meets the values at init, so the block is read given
-    the input (stated) though it grows."""
-    found, stated = correlated_operands(_weighted_read("pool", zero_logits=True))
-    assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
-    assert stated[0].statement.startswith("read ('W_in', 'x'): ")
+def test_a_pool_with_zero_init_logits_meets_nothing_at_init():
+    """Logits identically zero at init read no source (`init_provenance`): uniform weights meet no value, so the block
+    is neither refused nor read given the input though it grows."""
+    assert correlated_operands(_weighted_read("pool", zero_logits=True)) == ([], ())
+
+
+def _mla(zero_queries: bool = False):
+    """Multi-head latent attention: keys and values maps of one latent c = norm(W_a h) of fixed size (DeepSeek-V2 / V3,
+    Kimi K2), queries of h, causal over a sequence growing along seq (``zero_queries``: W_q starts at zero)."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph(seq=Mono.of(seq=1))
+    width, latent, heads, hd = g.dim("width", width=1), g.dim("latent"), g.dim("heads", width=1), g.dim("hd")
+    x = g.linear(g.input("idx", g.dim("vocab")), width, "E")
+    h = g.norm(x, "h")
+    c = g.norm(g.linear(h, latent, "W_a"), "c")
+    k, v = (g.linear(c, (heads, hd), name) for name in ("W_kb", "W_vb"))
+    q = g.linear(h, (heads, hd), "W_q", zero_init=zero_queries)
+    probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs", mask="causal")
+    g.loss(g.linear(g.add(x, g.linear(g.attend(probs, v, "o"), width, "W_o"), "res"), g.dim("out"), "R"))
+    return g
+
+
+def test_mla_with_a_fixed_size_latent_refuses_a_growing_sequence():
+    """Weights and values both map the latent: given it they meet across positions through c_s . c_s', a coherent part
+    ~ T / r over a fixed latent r that wins at real context lengths, so the average over the keys refuses."""
+    from tensor_engine.errors import DerivationError
+    with pytest.raises(DerivationError) as error:
+        derive_for(_mla(), ADAM)
+    assert str(error.value) == (f"{_correlated('o', 'attend', 'probs', 'W_vb', 'W_a')}, averaged over a count growing "
+                                "along seq: no exponent rule for an average of correlated operands")
+
+
+def test_attention_with_zero_init_queries_meets_nothing_at_init():
+    """The muP recipe's zero queries: zero scores, uniform weights reading no source, so the latent's maps meet nothing
+    at init and the attention derives."""
+    assert correlated_operands(_mla(zero_queries=True)) == ([], ())
+    assert derive_for(_mla(zero_queries=True), ADAM).issues == []
 
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():

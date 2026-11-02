@@ -471,9 +471,10 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
-    """Linear attention without decay (memory = T): at init the read grows at least like the CLT reading T^1/2 and at
-    most like the aligned T^1. Measured ~T^0.45 with values and gates of their own inputs (of the scores' input: ~T^0.76,
-    a coherent part across positions that dominates once T exceeds ~ d, which refuses)."""
+    """Linear attention without decay (memory = T), values and gates of their own inputs: at init the read's measured
+    exponent along T lies within 0.1 of [1/2, 1] (the CLT and aligned readings; ~0.45 measured) and the engine reads
+    T^1/2. (Of the scores' input: ~T^0.76, a coherent part across positions that dominates once T exceeds ~ d, which
+    refuses.)"""
     # own inputs: values and gates of the scores' input meet them across positions, a refusal pinned below
     checks = _sequence_checks(Mono.of(seq=1), False, decay=False, own_inputs=True)
     c, v = checks[("forward", "o")], checks[("forward", "W_v")]
@@ -491,6 +492,14 @@ def test_a_growing_memory_over_maps_of_the_scores_input_refuses(decay):
                                               r"'W_x', 'x' at the same coordinates, averaged over a count growing along "
                                               r"seq; .*: no exponent rule for an average of correlated operands$"):
         derive_for(_sequence_graph(Mono.of(seq=1), False, decay), ADAM)
+
+
+def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
+    """Over a fixed memory the meeting across positions is an O(1) constant (`GIVEN_INPUT`, stated), as an attention's
+    over a fixed count: no refusal, nothing found."""
+    from tensor_engine.provenance import GIVEN_INPUT, correlated_operands
+    found, stated = correlated_operands(_sequence_graph(None, True))
+    assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
 
 
 # ===== the short convolution ========================================================================================

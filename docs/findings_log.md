@@ -15,10 +15,14 @@ in float64 (`predicted_rms` against the executed RMS, one fixed-size input of 4 
   executed 0.36 / 0.47 / 0.39 / 0.42 (T^0);
 - pool over a growing block, r = 4 / 16 / 64 / 256: predicted 0.63 / 0.36 / 0.20 / 0.10, executed 0.62 / 0.57 / 0.37 /
   0.43; logits of an independent input 0.56 / 0.37 / 0.17 / 0.09.
-`Dependence.given_input` had stated these (lineage reads such maps as meeting only through the input's norm). The delta
-rule now reads no shared input; attend and pool (`Dependence.over_positions`) read it over a growing count only while an
-operand is identically zero at init (zero-init logits: uniform weights), else only over a fixed count (a T-dependent
-constant there). A route keeps it: its members map one position's input through independent weights.
+`Dependence.given_input` had stated these (lineage reads such maps as meeting only through the input's norm). Delta
+rule, attend and pool now read the shared input only over a fixed count (a T-dependent constant there); a deterministic
+operand (zero-init logits, or the uniform weights of zero-init queries) meets nothing in a nonzero init read, its
+training change going through `activation_alignment` (aligned by default). A route keeps it: its members map one
+position's input through independent weights.
+Consequence: MLA with a fixed-size kv latent (k, v maps of c = norm(W_a h), DeepSeek-V2 / V3, Kimi K2) refuses a
+growing seq (probs and W_vb both read W_a): given c the coherent part is ~ T / r over the fixed latent r, dominant at
+real context lengths, so the refusal is the theory's verdict; zero-init queries derive.
 Not caught, pre-existing: q, k, v projections over a growing d (Linear's lineage over a growing side drops its input)
 find nothing and state only UNCORRELATED_SCORES, yet the delta rule executes 53.7 / 207.2 / 790.5 on i.i.d. inputs over
 a growing dim (63.7 / 203.9 / 812.8 on a fixed-size one) against 23.3 / 45.6 / 90.7: E[h hᵀ] ∝ I / d makes the coherent
