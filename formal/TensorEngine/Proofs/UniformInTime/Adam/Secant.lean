@@ -53,13 +53,7 @@ private lemma sl_fourth (v w : ℝ) : (sl v w - D w) ^ 4 ≤ 4 * (v - w) ^ 2 := 
   have := sq_le_sq' (abs_le.mp hξ).1 ((le_abs_self _).trans hξ)
   nlinarith [D_fourth ξ w, sq_abs (v - w)]
 
-
 /-! ### Normalized norms -/
-
-private lemma norm₂_smul (c : ℝ) (v : Fin n → ℝ) : norm₂ (fun i => c * v i) = |c| * norm₂ v := by
-  apply (sq_eq_sq₀ (norm₂_nonneg _) (mul_nonneg (abs_nonneg c) (norm₂_nonneg v))).mp
-  rw [norm₂_sq, mul_pow, sq_abs, norm₂_sq, mul_div_assoc', mul_sum]
-  simp only [mul_pow]
 
 private lemma norm₂_sum {ι : Type*} (S : Finset ι) (f : ι → Fin n → ℝ) :
     norm₂ (fun i => ∑ s ∈ S, f s i) ≤ ∑ s ∈ S, norm₂ (f s) := by
@@ -73,15 +67,6 @@ private lemma norm₂_sub_self (v : Fin n → ℝ) : norm₂ (v - v) = 0 := by
 
 private lemma norm₂_sub_comm (v w : Fin n → ℝ) : norm₂ (v - w) = norm₂ (w - v) := by
   rw [← neg_sub w v, norm₂_neg]
-
-/-- Normalized Cauchy–Schwarz in ℓ¹ form. -/
-private lemma l1_le (v w : Fin n → ℝ) : (∑ i, |v i * w i|) / n ≤ norm₂ v * norm₂ w := by
-  have hcs := sum_mul_sq_le_sq_mul_sq univ (fun i => |v i|) (fun i => |w i|)
-  simp only [sq_abs, ← abs_mul] at hcs
-  apply (pow_le_pow_iff_left₀ (by positivity) (mul_nonneg (norm₂_nonneg _) (norm₂_nonneg _))
-    two_ne_zero).mp
-  rw [mul_pow, norm₂_sq, norm₂_sq, div_pow, div_mul_div_comm, ← sq]
-  exact div_le_div_of_nonneg_right hcs (by positivity)
 
 private lemma l1_le_one (hn : 0 < n) (v : Fin n → ℝ) : (∑ i, |v i|) / n ≤ norm₂ v := by
   simpa [norm₂_const hn] using l1_le v (fun _ => 1)
@@ -145,38 +130,6 @@ private lemma bilin_lower (hn : 0 < n) {Q : Fin n → Fin n → ℝ} {K : ℝ}
         field_simp
     _ ≤ _ := by linarith
 
-/-- Fourth-power control of e by δ gives the normalized Hölder estimate (5.10). -/
-private lemma holder (v e δ : Fin n → ℝ) (he : ∀ i, e i ^ 4 ≤ 4 * δ i ^ 2) :
-    norm₂ (fun i => v i * e i) ≤ norm₄ v * Real.sqrt (2 * norm₂ δ) := by
-  have hcs := sum_mul_sq_le_sq_mul_sq univ (fun i => v i ^ 2) (fun i => e i ^ 2)
-  have he4 : ∑ i, (e i ^ 2) ^ 2 ≤ 4 * ∑ i, δ i ^ 2 := by
-    rw [mul_sum]
-    exact sum_le_sum fun i _ => by
-      rw [← pow_mul]
-      exact he i
-  have hN := norm₂_nonneg (fun i => v i ^ 2)
-  have hδ := norm₂_nonneg δ
-  rw [norm₄, ← Real.sqrt_mul hN, Real.le_sqrt (norm₂_nonneg _) (by positivity)]
-  apply (pow_le_pow_iff_left₀ (sq_nonneg _) (by positivity) two_ne_zero).mp
-  rw [mul_pow, mul_pow, norm₂_sq, norm₂_sq, norm₂_sq, div_pow]
-  calc (∑ i, (v i * e i) ^ 2) ^ 2 / (n : ℝ) ^ 2
-      ≤ (∑ i, (v i ^ 2) ^ 2) * (4 * ∑ i, δ i ^ 2) / (n : ℝ) ^ 2 := by
-        refine div_le_div_of_nonneg_right ?_ (by positivity)
-        simp only [mul_pow] at hcs ⊢
-        exact hcs.trans (mul_le_mul_of_nonneg_left he4 (by positivity))
-    _ = _ := by ring
-
-private lemma mat_sub (M N : Matrix (Fin n) (Fin n) ℝ) (v w : Fin n → ℝ) :
-    norm₂ (fun i => (∑ j, M i j * v j) - ∑ j, N i j * w j) ≤
-      ‖M - N‖ * norm₂ v + ‖N‖ * norm₂ (v - w) := by
-  have he : (fun i => (∑ j, M i j * v j) - ∑ j, N i j * w j) =
-      (fun i => ∑ j, (M - N) i j * v j) + (fun i => ∑ j, N i j * (v - w) j) := by
-    funext i
-    simp only [Pi.add_apply, Pi.sub_apply, Matrix.sub_apply, ← sum_add_distrib, ← sum_sub_distrib]
-    exact sum_congr rfl fun j _ => by ring
-  rw [he]
-  exact (norm₂_add _ _).trans (add_le_add (norm₂_mat _ _) (norm₂_mat _ _))
-
 /-! ### Frobenius norm -/
 
 private lemma frob_nonneg (M : Matrix (Fin n) (Fin n) ℝ) : 0 ≤ frob M := norm_nonneg _
@@ -208,7 +161,6 @@ private lemma frob_sub_add (M N K : Matrix (Fin n) (Fin n) ℝ) :
 
 private lemma frob_sub_comm (M N : Matrix (Fin n) (Fin n) ℝ) : frob (M - N) = frob (N - M) := by
   rw [← neg_sub N M, frob_neg]
-
 
 /-! ### Network quantities between two states -/
 
@@ -345,7 +297,6 @@ private lemma secant_eq (θ θ' : State n) :
     exact congrArg _ (sum_congr rfl fun _ _ => by ring)
   linear_combination a θ i * hz
 
-
 /-! ### Weighted sums and preconditioned entries -/
 
 private lemma wsum_le {ι : Type*} {S : Finset ι} {c X : ι → ℝ} {K : ℝ} (hc : ∀ s ∈ S, 0 ≤ c s)
@@ -362,7 +313,7 @@ private lemma norm₂_wsum {ι : Type*} {S : Finset ι} {c : ι → ℝ} (hc : �
     (f : ι → Fin n → ℝ) :
     norm₂ (fun i => ∑ s ∈ S, c s * f s i) ≤ ∑ s ∈ S, c s * norm₂ (f s) :=
   (norm₂_sum S fun s i => c s * f s i).trans_eq
-    (sum_congr rfl fun s hs => by rw [norm₂_smul, abs_of_nonneg (hc s hs)])
+    (sum_congr rfl fun s hs => (norm₂_smul (c s) (f s)).trans (by rw [abs_of_nonneg (hc s hs)]))
 
 private lemma frob_wsum {ι : Type*} {S : Finset ι} {c : ι → ℝ} (hc : ∀ s ∈ S, 0 ≤ c s)
     (M : ι → Matrix (Fin n) (Fin n) ℝ) :
@@ -375,7 +326,7 @@ private lemma norm₂_prec {Q S : Fin n → ℝ} {K : ℝ} (hK : 0 ≤ K) (hQ : 
   (norm₂_le_of_sq _ (fun i => K * S i) fun i => by
     rw [mul_pow, mul_pow]
     exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (hQ i).1 (hQ i).2 2) (sq_nonneg _)).trans_eq
-    (by rw [norm₂_smul, abs_of_nonneg hK])
+    ((norm₂_smul K S).trans (by rw [abs_of_nonneg hK]))
 
 private lemma frob_prec {Q S : Matrix (Fin n) (Fin n) ℝ} {K : ℝ} (hK : 0 ≤ K)
     (hQ : ∀ i j, 0 ≤ Q i j ∧ Q i j ≤ K) : frob (fun i j => Q i j * S i j) ≤ K * frob S :=
@@ -512,7 +463,6 @@ theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 <
         rw [sum_wt]
         ring
 
-
 /-! ### History distances (p8 (5.9)) -/
 
 private lemma dd_self (θ : State n) : dd θ θ = 0 := by
@@ -626,7 +576,6 @@ private lemma wsum_sqrt_le {ι : Type*} {S : Finset ι} {c δ : ι → ℝ} (hc 
     sum_congr rfl fun s hs => by rw [mul_pow, Real.sq_sqrt (hc s hs), Real.sq_sqrt (hδ s hs)]
   rw [e1, e2, e3] at h
   exact Real.le_sqrt_of_sq_le h
-
 
 /-! ### The three secant terms, one history at a time (p8 (5.14)–(5.18)) -/
 
@@ -772,7 +721,6 @@ private lemma X3_lower (hn : 0 < n) (hε : 0 < ε) {M L P : ℝ} {Q : Fin n → 
   rw [he]
   nlinarith [mul_le_mul_of_nonneg_left (add_le_add e1 e2) hK]
 
-
 /-! ### Assembly -/
 
 /-- The per-history error of (5.14) + (5.16) + (5.18), for δ = δ_s and d the current step. -/
@@ -851,10 +799,6 @@ private lemma secant_lower (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h�
         unfold err
         linarith
 
-private lemma inner_le (v w : Fin n → ℝ) : (∑ i, v i * w i) / n ≤ norm₂ v * norm₂ w :=
-  (div_le_div_of_nonneg_right (sum_le_sum fun _ _ => le_abs_self _) (Nat.cast_nonneg n)).trans
-    (l1_le v w)
-
 /-- The upper half of (5.3), p8 (5.19). -/
 private lemma secant_upper (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
     (hβ₁ : 0 ≤ β₁) {M P : ℝ} (hpos : ∀ s ≤ t, 0 < y - out (θ s))
@@ -894,7 +838,6 @@ private lemma secant_upper (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h�
         nlinarith [mul_nonneg hP hM, mul_nonneg (mul_nonneg hP hM) hM, mul_nonneg hP hP]) hℓ
     _ = _ := by ring
 
-
 /-- p8 (5.4) before inserting the distance bound: ‖δa‖ₙ ≤ ε⁻¹ (ℓ Z_t + Σ ηw_s ‖z_s − z_t‖ₙ). -/
 private lemma readout_step (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) :
@@ -918,7 +861,7 @@ private lemma readout_step (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (
   have hH : 0 ≤ η * Hm β₁ (fun s => y - out (θ s)) t := by
     rw [← sum_wt]
     exact sum_nonneg hc
-  rw [norm₂_smul, abs_of_nonneg hH]
+  exact (norm₂_smul _ (z (θ t))).trans (by rw [abs_of_nonneg hH])
 
 /-- p8 Lemma 5, (5.3)–(5.4): with D_* = ε + R̄ and d_* = 4 η R̄ B / (ε (1 − β₁)) ≤ 1. -/
 theorem secant (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)

@@ -1,6 +1,7 @@
 /- p8 Lemmas 6–9: on the initialization event the executed Adam trajectory contracts geometrically for all time,
-   with the envelopes (1.8). Two phases: before the oriented output reaches α the accumulated step stays below
-   ε 2⁻²⁰ (Lemma 7); after, ‖a‖ₙ / f^{m*} does not increase (Lemma 8). -/
+   with the envelopes (1.8), for the constants of `Adam.Defs` (p8's with tighter fractions). Two phases: before the
+   oriented output reaches α the accumulated step stays below ε 2⁻¹⁶ (Lemma 7); after, ‖a‖ₙ / f^{m*} does not
+   increase (Lemma 8). -/
 import TensorEngine.Proofs.UniformInTime.Adam.Secant
 import TensorEngine.Proofs.UniformInTime.Adam.Constants
 import TensorEngine.Proofs.UniformInTime.Adam.Update
@@ -15,13 +16,6 @@ namespace TensorEngine.UniformInTime.Adam
 open TensorEngine.UniformInTime.Tanh
 
 variable {n : ℕ} {η β₁ β₂ ε Y y : ℝ} {θ : ℕ → State n}
-
-private lemma norm₂_mul_abs {k : ℝ} (hk : 0 ≤ k) (w : Fin n → ℝ) :
-    norm₂ (fun i => k * |w i|) ≤ k * norm₂ w := by
-  have hs : norm₂ (fun i => k * |w i|) ^ 2 ≤ (k * norm₂ w) ^ 2 := by
-    rw [mul_pow, norm₂_sq, norm₂_sq, mul_div_assoc', mul_sum]
-    simp [mul_pow]
-  nlinarith [norm₂_nonneg (fun i => k * |w i|), mul_nonneg hk (norm₂_nonneg w)]
 
 /-- The fourth norm of a vector entrywise within c of one with ‖·‖ₙ ≤ 5/4 and ‖·‖₄,ₙ ≤ 2. -/
 private lemma norm₄_near (hn : 0 < n) {v w : Fin n → ℝ} {c : ℝ} (hc : 0 ≤ c) (hv : norm₂ v ≤ 5 / 4)
@@ -42,7 +36,9 @@ private lemma norm₄_near (hn : 0 < n) {v w : Fin n → ℝ} {c : ℝ} (hc : 0 
   have h4 : norm₂ (fun i => v i ^ 2) ≤ 4 := by
     have h2 : norm₄ v ^ 2 = norm₂ (fun i => v i ^ 2) := Real.sq_sqrt (norm₂_nonneg _)
     nlinarith [mul_le_mul hv4 hv4 (Real.sqrt_nonneg _ : (0 : ℝ) ≤ norm₄ v) (by norm_num : (0 : ℝ) ≤ 2)]
-  have hm := norm₂_mul_abs (by positivity : 0 ≤ 2 * c) v
+  have hm : norm₂ (fun i => 2 * c * |v i|) ≤ 2 * c * norm₂ v :=
+    ((norm₂_smul (2 * c) fun i => |v i|).trans (by rw [abs_of_nonneg (by positivity)])).trans_le
+      (mul_le_mul_of_nonneg_left (norm₂_le_of_sq _ _ fun i => (sq_abs _).le) (by positivity))
   have hk := norm₂_le_const hn (v := fun _ => c ^ 2) fun _ => (abs_of_nonneg (sq_nonneg c)).le
   have ht := norm₂_add ((fun i => v i ^ 2) + fun i => 2 * c * |v i|) fun _ => c ^ 2
   have ht' := norm₂_add (fun i => v i ^ 2) fun i => 2 * c * |v i|
@@ -51,12 +47,7 @@ private lemma norm₄_near (hn : 0 < n) {v w : Fin n → ℝ} {c : ℝ} (hc : 0 
     _ = 2 + c := Real.sqrt_sq (by positivity)
 
 /-- Cauchy–Schwarz: f ≤ ‖a‖ₙ ‖z‖ₙ. -/
-private lemma out_le (θ : State n) : out θ ≤ norm₂ (a θ) * norm₂ (z θ) := by
-  have hcs := sum_mul_sq_le_sq_mul_sq univ (a θ) (z θ)
-  have h2 : out θ ^ 2 ≤ (norm₂ (a θ) * norm₂ (z θ)) ^ 2 := by
-    rw [mul_pow, norm₂_sq, norm₂_sq, out, div_pow, div_mul_div_comm, ← sq]
-    exact div_le_div_of_nonneg_right hcs (sq_nonneg _)
-  nlinarith [mul_nonneg (norm₂_nonneg (a θ)) (norm₂_nonneg (z θ))]
+private lemma out_le (θ : State n) : out θ ≤ norm₂ (a θ) * norm₂ (z θ) := inner_le _ _
 
 /-! ### Accumulated step -/
 
@@ -118,13 +109,13 @@ private lemma feature_init {θ₀ : State n} (hE : InitEvent ε Y θ₀) : (2 ^ 
   have h0 := norm₂_nonneg (z θ₀)
   nlinarith
 
-/-- p8 Lemma 7: if S_t ≤ ε 2⁻²⁰ then ‖a_t‖ₙ ≤ 2, ‖a_t‖₄,ₙ ≤ 2 + 2⁻²⁰, ‖A_t‖ ≤ 9 and ‖z_t‖ₙ ≥ 2⁻⁸. -/
+/-- p8 Lemma 7: if S_t ≤ ε 2⁻¹⁶ then ‖a_t‖ₙ ≤ 2, ‖a_t‖₄,ₙ ≤ 2 + 2⁻¹⁶, ‖A_t‖ ≤ 9 and ‖z_t‖ₙ ≥ 2⁻⁸. -/
 private lemma small_path (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
     (hE : InitEvent ε Y (θ 0)) {t : ℕ} (hpos : ∀ s ≤ t, 0 < y - out (θ s))
-    (hS : Ssum η β₁ (fun s => y - out (θ s)) t ≤ ε * (2 ^ 20 : ℝ)⁻¹) :
-    norm₂ (a (θ t)) ≤ 2 ∧ norm₄ (a (θ t)) ≤ 2 + (2 ^ 20 : ℝ)⁻¹ ∧ ‖A (θ t)‖ ≤ 9 ∧
+    (hS : Ssum η β₁ (fun s => y - out (θ s)) t ≤ ε * (2 ^ 16 : ℝ)⁻¹) :
+    norm₂ (a (θ t)) ≤ 2 ∧ norm₄ (a (θ t)) ≤ 2 + (2 ^ 16 : ℝ)⁻¹ ∧ ‖A (θ t)‖ ≤ 9 ∧
       (2 ^ 8 : ℝ)⁻¹ ≤ norm₂ (z (θ t)) := by
-  have hc : ∀ s ≤ t, Ssum η β₁ (fun s => y - out (θ s)) s / ε ≤ (2 ^ 20 : ℝ)⁻¹ := fun s hs => by
+  have hc : ∀ s ≤ t, Ssum η β₁ (fun s => y - out (θ s)) s / ε ≤ (2 ^ 16 : ℝ)⁻¹ := fun s hs => by
     rw [div_le_iff₀ hε]
     linarith [Ssum_mono hη hβ₁ hs hpos]
   have hc0 : ∀ s ≤ t, 0 ≤ Ssum η β₁ (fun s => y - out (θ s)) s / ε := fun s hs =>
@@ -189,13 +180,13 @@ private lemma forall_le_succ {P : ℕ → Prop} {t : ℕ} (h : ∀ s ≤ t, P s)
     ∀ s ≤ t + 1, P s := fun s hs =>
   (Nat.of_le_succ hs).elim (h s) fun e => e ▸ h'
 
-/-- p8 Lemma 6: with ℓ = η H_t, 0 ≤ ℓ ≤ ε 2⁻²⁵, the progress (6.1), the readout step (6.2), the ratio (6.4) and
-    the contraction (6.5). -/
+/-- p8 Lemma 6 with θ = 1/8: with ℓ = η H_t, 0 ≤ ℓ ≤ ε 2⁻²⁵, the progress (6.1), the readout step (6.2), the
+    ratio (6.4) and the contraction (6.5). -/
 private lemma progress (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η) (hβ₁ : 0 ≤ β₁)
     (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hη0 : η ≤ eta0 ε β₁ Y) {t : ℕ} (hG : Good β₁ ε Y y θ t) :
     0 ≤ η * Hm β₁ (fun s => y - out (θ s)) t ∧ η * Hm β₁ (fun s => y - out (θ s)) t ≤ ε * (2 ^ 25 : ℝ)⁻¹ ∧
-    η * Hm β₁ (fun s => y - out (θ s)) t * norm₂ (z (θ t)) ^ 2 / (2 * Ds ε Y) ≤ out (θ (t + 1)) - out (θ t) ∧
-    norm₂ (a (θ (t + 1)) - a (θ t)) ≤ 2 * (η * Hm β₁ (fun s => y - out (θ s)) t) * norm₂ (z (θ t)) / ε ∧
+    7 * (η * Hm β₁ (fun s => y - out (θ s)) t) * norm₂ (z (θ t)) ^ 2 / (8 * Ds ε Y) ≤ out (θ (t + 1)) - out (θ t) ∧
+    norm₂ (a (θ (t + 1)) - a (θ t)) ≤ 9 * (η * Hm β₁ (fun s => y - out (θ s)) t) * norm₂ (z (θ t)) / (8 * ε) ∧
     ((1 - (1 - β₁) / 4) * (y - out (θ t)) ≤ y - out (θ (t + 1)) ∧ y - out (θ (t + 1)) ≤ y - out (θ t)) ∧
     y - out (θ (t + 1)) ≤ lam ε Y η * (y - out (θ t)) := by
   obtain ⟨hD, -, -, hM, hν, -⟩ := consts_pos hε hY
@@ -213,14 +204,14 @@ private lemma progress (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 
   have hR := hG.pos t le_rfl
   have hZ := hG.feat t le_rfl
   have hℓ : 0 ≤ η * H := mul_nonneg hη.le (hR.le.trans mR)
-  have hνZ : nu ε Y ^ 2 / (2 * Ds ε Y) ≤ Z ^ 2 / (2 * Ds ε Y) := by gcongr
-  have hsplit : Z ^ 2 / (2 * Ds ε Y) = Z ^ 2 / Ds ε Y / 2 := by rw [div_div, mul_comm]
-  have hlo : η * H * Z ^ 2 / (2 * Ds ε Y) ≤ out (θ (t + 1)) - out (θ t) :=
-    calc η * H * Z ^ 2 / (2 * Ds ε Y) = η * H * (Z ^ 2 / (2 * Ds ε Y)) := by ring
+  have hνZ : nu ε Y ^ 2 / (8 * Ds ε Y) ≤ Z ^ 2 / (8 * Ds ε Y) := by gcongr
+  have hsplit : Z ^ 2 / Ds ε Y = 8 * (Z ^ 2 / (8 * Ds ε Y)) := by ring
+  have hlo : 7 * (η * H) * Z ^ 2 / (8 * Ds ε Y) ≤ out (θ (t + 1)) - out (θ t) :=
+    calc 7 * (η * H) * Z ^ 2 / (8 * Ds ε Y) = η * H * (7 * (Z ^ 2 / (8 * Ds ε Y))) := by ring
       _ ≤ η * H * (Z ^ 2 / Ds ε Y - Cc ε Y / ε * Real.sqrt (4 * η * Rc Y * Bc ε Y / (ε * (1 - β₁)))) :=
         mul_le_mul_of_nonneg_left (by linarith) hℓ
       _ ≤ _ := lo
-  have hlo0 : 0 ≤ η * H * Z ^ 2 / (2 * Ds ε Y) := by positivity
+  have hlo0 : 0 ≤ 7 * (η * H) * Z ^ 2 / (8 * Ds ε Y) := by positivity
   have hup : out (θ (t + 1)) - out (θ t) ≤ (1 - β₁) / 4 * (y - out (θ t)) := by
     have k : 0 ≤ η * Bc ε Y ^ 2 / ε := by positivity
     have h1 := mul_le_mul_of_nonneg_right m43 k
@@ -229,16 +220,17 @@ private lemma progress (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 
     have h4 : 4 * η * Bc ε Y ^ 2 / (3 * ε) = 4 / 3 * (η * Bc ε Y ^ 2 / ε) := by ring
     rw [h4] at h2
     nlinarith
-  have hcon : η * (y - out (θ t)) * nu ε Y ^ 2 / (2 * Ds ε Y) ≤ η * H * Z ^ 2 / (2 * Ds ε Y) :=
-    div_le_div_of_nonneg_right (mul_le_mul (mul_le_mul_of_nonneg_left mR hη.le)
-      (pow_le_pow_left₀ hν.le hZ 2) (sq_nonneg _) hℓ) (by positivity)
-  have hst : norm₂ (a (θ (t + 1)) - a (θ t)) ≤ 2 * (η * H) * Z / ε :=
+  have hcon : 7 * η * (y - out (θ t)) * nu ε Y ^ 2 / (8 * Ds ε Y) ≤ 7 * (η * H) * Z ^ 2 / (8 * Ds ε Y) := by
+    have := mul_le_mul (mul_le_mul_of_nonneg_left mR hη.le) (pow_le_pow_left₀ hν.le hZ 2) (sq_nonneg _) hℓ
+    exact div_le_div_of_nonneg_right (by linarith) (by positivity)
+  have hst : norm₂ (a (θ (t + 1)) - a (θ t)) ≤ 9 * (η * H) * Z / (8 * ε) :=
     calc _ ≤ η * H / ε * (Z + (Pc ε Y + 1) * (4 * η * Rc Y * Bc ε Y / (ε * (1 - β₁)))) := st
-      _ ≤ η * H / ε * (Z + Z) := mul_le_mul_of_nonneg_left (by linarith) (by positivity)
+      _ ≤ η * H / ε * (Z + Z / 8) := mul_le_mul_of_nonneg_left (by linarith) (by positivity)
       _ = _ := by ring
   refine ⟨hℓ, (mul_le_mul_of_nonneg_left mRb hη.le).trans e5, hlo, hst, ⟨by linarith, by linarith⟩, ?_⟩
   unfold lam
-  have : η * nu ε Y ^ 2 / (2 * Ds ε Y) * (y - out (θ t)) = η * (y - out (θ t)) * nu ε Y ^ 2 / (2 * Ds ε Y) := by
+  have : 7 * η * nu ε Y ^ 2 / (8 * Ds ε Y) * (y - out (θ t)) =
+      7 * η * (y - out (θ t)) * nu ε Y ^ 2 / (8 * Ds ε Y) := by
     ring
   linarith
 
@@ -246,22 +238,22 @@ private lemma progress (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 
 
 /-- p8 Lemma 8 (8.2) and Bernoulli: N' ≤ N (f'/f)^m from f ≤ N Z, progress and the readout step. -/
 private lemma bernoulli_step {N N' f f' ℓ Z D : ℝ} {m : ℕ} (hε : 0 < ε) (hD : 0 < D) (hf : 0 < f) (hN : 0 ≤ N)
-    (hℓ : 0 ≤ ℓ) (hZ : 0 ≤ Z) (hcs : f ≤ N * Z) (hprog : ℓ * Z ^ 2 / (2 * D) ≤ f' - f)
-    (hstep : N' ≤ N + 2 * ℓ * Z / ε) (hm : 4 * D / ε ≤ m) : N' ≤ N * (f' / f) ^ m := by
+    (hℓ : 0 ≤ ℓ) (hZ : 0 ≤ Z) (hcs : f ≤ N * Z) (hprog : 7 * ℓ * Z ^ 2 / (8 * D) ≤ f' - f)
+    (hstep : N' ≤ N + 9 * ℓ * Z / (8 * ε)) (hm : 9 * D / (7 * ε) ≤ m) : N' ≤ N * (f' / f) ^ m := by
   have hΔ : 0 ≤ f' - f := le_trans (by positivity) hprog
-  have h1 : ℓ * Z ^ 2 ≤ 2 * D * (f' - f) := by
+  have h1 : 7 * (ℓ * Z ^ 2) ≤ 8 * D * (f' - f) := by
     rw [div_le_iff₀ (by positivity)] at hprog
     linarith
-  have h2 : 2 * ℓ * Z / ε * f ≤ m * (f' - f) * N := by
-    have k : 0 ≤ 2 * ℓ * Z / ε := by positivity
-    have hm' : 4 * D ≤ m * ε := by rwa [div_le_iff₀ hε] at hm
-    calc 2 * ℓ * Z / ε * f ≤ 2 * ℓ * Z / ε * (N * Z) := mul_le_mul_of_nonneg_left hcs k
-      _ = 2 * (ℓ * Z ^ 2) * N / ε := by ring
-      _ ≤ 2 * (2 * D * (f' - f)) * N / ε := by gcongr
-      _ = 4 * D * ((f' - f) * N) / ε := by ring
-      _ ≤ m * ε * ((f' - f) * N) / ε := by gcongr
+  have h2 : 9 * ℓ * Z / (8 * ε) * f ≤ m * (f' - f) * N := by
+    have k : 0 ≤ 9 * ℓ * Z / (8 * ε) := by positivity
+    have hm' : 9 * D ≤ m * (7 * ε) := by rwa [div_le_iff₀ (by positivity)] at hm
+    calc 9 * ℓ * Z / (8 * ε) * f ≤ 9 * ℓ * Z / (8 * ε) * (N * Z) := mul_le_mul_of_nonneg_left hcs k
+      _ = 9 * (7 * (ℓ * Z ^ 2)) * N / (56 * ε) := by ring
+      _ ≤ 9 * (8 * D * (f' - f)) * N / (56 * ε) := by gcongr
+      _ = 9 * D * ((f' - f) * N) / (7 * ε) := by ring
+      _ ≤ m * (7 * ε) * ((f' - f) * N) / (7 * ε) := by gcongr
       _ = m * (f' - f) * N := by field_simp
-  have h3 : 2 * ℓ * Z / ε ≤ N * (m * ((f' - f) / f)) := by
+  have h3 : 9 * ℓ * Z / (8 * ε) ≤ N * (m * ((f' - f) / f)) := by
     rw [← le_div_iff₀ hf] at h2
     calc _ ≤ m * (f' - f) * N / f := h2
       _ = _ := by ring
@@ -278,10 +270,10 @@ private lemma bernoulli_step {N N' f f' ℓ Z D : ℝ} {m : ℕ} (hε : 0 < ε) 
 /-- The phase data (8.3) before the anchor and (8.7), (8.9) after it, as per-time bounds. -/
 private def Phase (η β₁ ε Y y : ℝ) (θ : ℕ → State n) (t : ℕ) : Prop :=
   (out (θ t) < alpha ε Y ∧
-      Ssum η β₁ (fun s => y - out (θ s)) t ≤ 2 ^ 17 * Ds ε Y * (out (θ t) + alpha ε Y / 4)) ∨
+      Ssum η β₁ (fun s => y - out (θ s)) t ≤ 2 ^ 19 / 7 * Ds ε Y * (out (θ t) + alpha ε Y / 4)) ∨
     (alpha ε Y ≤ out (θ t) ∧
       Ssum η β₁ (fun s => y - out (θ s)) t ≤
-        12 * ε * (2 ^ 26 : ℝ)⁻¹ + 2 * Ds ε Y / nu ε Y ^ 2 * (out (θ t) - alpha ε Y) ∧
+        ε * (2 ^ 16 : ℝ)⁻¹ + 2 * Ds ε Y / nu ε Y ^ 2 * (out (θ t) - alpha ε Y) ∧
       norm₂ (a (θ t)) ≤ 2 * (out (θ t) / alpha ε Y) ^ mstar ε Y)
 
 /-- One step of the induction: the phase data and the envelopes at t + 1. -/
@@ -302,29 +294,31 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
   have hΔ : 0 ≤ out (θ (t + 1)) - out (θ t) := le_trans (by positivity) hlo
   set S := Ssum η β₁ (fun s => y - out (θ s))
   set ℓ := η * Hm β₁ (fun s => y - out (θ s)) t
-  have small : S (t + 1) ≤ ε * (2 ^ 20 : ℝ)⁻¹ → norm₂ (a (θ (t + 1))) ≤ 2 ∧ norm₄ (a (θ (t + 1))) ≤ Lc ε Y ∧
+  have small : S (t + 1) ≤ ε * (2 ^ 16 : ℝ)⁻¹ → norm₂ (a (θ (t + 1))) ≤ 2 ∧ norm₄ (a (θ (t + 1))) ≤ Lc ε Y ∧
       ‖A (θ (t + 1))‖ ≤ Pc ε Y ∧ nu ε Y ≤ norm₂ (z (θ (t + 1))) := fun h => by
     obtain ⟨a2, a4, aA, az⟩ := small_path hn hT hε hη.le hβ₁ hE hpos h
     exact ⟨a2, by linarith, by linarith, by linarith⟩
   rcases hP with ⟨hfα, hSt⟩ | ⟨hfα, hSt, hN⟩
   · -- Phase I (8.4)–(8.6)
-    have hS10 : S t ≤ 10 * ε * (2 ^ 26 : ℝ)⁻¹ := by
+    have hS10 : S t ≤ 5 / 7 * ε * (2 ^ 16 : ℝ)⁻¹ := by
       have := mul_le_mul_of_nonneg_left (by linarith : out (θ t) + alpha ε Y / 4 ≤ 5 / 4 * alpha ε Y)
-        (by positivity : (0 : ℝ) ≤ 2 ^ 17 * Ds ε Y)
+        (by positivity : (0 : ℝ) ≤ 2 ^ 19 / 7 * Ds ε Y)
       linarith
     have hz := (small_path hn hT hε hη.le hβ₁ hE hG.pos (by linarith)).2.2.2
-    have hℓD : ℓ ≤ 2 ^ 17 * Ds ε Y * (out (θ (t + 1)) - out (θ t)) := by
+    have hℓD : ℓ ≤ 2 ^ 19 / 7 * Ds ε Y * (out (θ (t + 1)) - out (θ t)) := by
       rw [div_le_iff₀ (by positivity)] at hlo
-      have : (2 ^ 16 : ℝ)⁻¹ ≤ norm₂ (z (θ t)) ^ 2 := by nlinarith
-      nlinarith [mul_le_mul_of_nonneg_left this hℓ]
+      have : (2 ^ 16 : ℝ)⁻¹ ≤ norm₂ (z (θ t)) ^ 2 :=
+        calc (2 ^ 16 : ℝ)⁻¹ = ((2 ^ 8 : ℝ)⁻¹) ^ 2 := by norm_num
+          _ ≤ _ := pow_le_pow_left₀ (by norm_num) hz 2
+      linarith only [hlo, mul_le_mul_of_nonneg_left this hℓ]
     rcases lt_or_ge (out (θ (t + 1))) (alpha ε Y) with hfα' | hfα'
-    · have hS' : S (t + 1) ≤ 2 ^ 17 * Ds ε Y * (out (θ (t + 1)) + alpha ε Y / 4) := by linarith
+    · have hS' : S (t + 1) ≤ 2 ^ 19 / 7 * Ds ε Y * (out (θ (t + 1)) + alpha ε Y / 4) := by linarith
       obtain ⟨a2, rest⟩ := small (by
         have := mul_le_mul_of_nonneg_left (by linarith : out (θ (t + 1)) + alpha ε Y / 4 ≤ 5 / 4 * alpha ε Y)
-          (by positivity : (0 : ℝ) ≤ 2 ^ 17 * Ds ε Y)
+          (by positivity : (0 : ℝ) ≤ 2 ^ 19 / 7 * Ds ε Y)
         linarith)
       exact ⟨Or.inl ⟨hfα', hS'⟩, by linarith, rest⟩
-    · have hS' : S (t + 1) ≤ 12 * ε * (2 ^ 26 : ℝ)⁻¹ := by linarith
+    · have hS' : S (t + 1) ≤ ε * (2 ^ 16 : ℝ)⁻¹ := by linarith
       obtain ⟨a2, rest⟩ := small (by linarith)
       have hk : 0 ≤ 2 * Ds ε Y / nu ε Y ^ 2 * (out (θ (t + 1)) - alpha ε Y) :=
         mul_nonneg (by positivity) (by linarith)
@@ -336,8 +330,8 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
     have hℓD : ℓ ≤ 2 * Ds ε Y / nu ε Y ^ 2 * (out (θ (t + 1)) - out (θ t)) := by
       rw [div_le_iff₀ (by positivity)] at hlo
       rw [div_mul_eq_mul_div, le_div_iff₀ (by positivity)]
-      linarith [mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hν.le hz 2) hℓ]
-    have hS' : S (t + 1) ≤ 12 * ε * (2 ^ 26 : ℝ)⁻¹ + 2 * Ds ε Y / nu ε Y ^ 2 * (out (θ (t + 1)) - alpha ε Y) := by
+      linarith [mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hν.le hz 2) hℓ, mul_nonneg hD.le hΔ]
+    have hS' : S (t + 1) ≤ ε * (2 ^ 16 : ℝ)⁻¹ + 2 * Ds ε Y / nu ε Y ^ 2 * (out (θ (t + 1)) - alpha ε Y) := by
       linarith
     have hN' : norm₂ (a (θ (t + 1))) ≤ 2 * (out (θ (t + 1)) / alpha ε Y) ^ mstar ε Y := by
       have hstep := norm₂_add (a (θ t)) (a (θ (t + 1)) - a (θ t))

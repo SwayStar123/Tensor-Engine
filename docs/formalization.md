@@ -1020,7 +1020,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η²y² with probability → 1, c ≥ 2⁻³⁸ width-independent (non-lazy SGD).
 - [x] `adam_uniform_in_time` (gpt-6-pro p8, `Proofs/UniformInTime/Adam/`): the same net under the executed Adam, iid
   init, |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y): uniform-in-time limit; `deterministic` gives |f_t − y| ≤ |f₀ − y| λ^t on an
-  event needing |f₀| ≤ 2⁻⁴²ε/(ε+Y+1) (likely only for n ≳ 2⁸⁷); η₀ ≈ 2⁻¹⁷⁰⁰⁰ at ε = Y = 1. Qualitative.
+  event needing |f₀| ≤ 2⁻³⁵ε/(ε+Y+1) (`event_bad_le` < 1 only for n ≳ 2⁷³); η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1. Qualitative
+  (factors and the gap to a practical version: `docs/research/uniform_in_time.md` §9).
 - [ ] Several inputs, all-time rates (`docs/research/uniform_in_time.md` §7–8); lr scaled with duration collapses
   (§6), so this backs the horizon reading at fixed lr only, not `sde`'s duration factors.
 

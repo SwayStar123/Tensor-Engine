@@ -3,7 +3,7 @@
    `IsTraj η β₁ β₂ ε y θ`: θ t are the coordinates (u, A = W/√n, a) after t steps of Adam with bias-corrected
    moments, ε outside the square root, and the squared-loss residual r_s = f_s − y; every update is the normalized
    Adam ratio `upd` of its entry's gradient history (c for u, p xᵀ for A with the extra 1/n, z for a).
-   The constants are p8 (1.1)–(1.4).
+   The constants are p8's with tighter fractions (θ = 1/8 instead of 1/2, α and the small-path budget recomputed).
    p8: the gpt-6-pro answer `pro_answers/p8.txt` on branch `pro-answers` (unverified source, formalised here); equation
    and lemma numbers refer to it. -/
 import TensorEngine.Proofs.UniformInTime.Tanh
@@ -48,7 +48,7 @@ def Bf (M P : ℝ) : ℝ := (P + 2) * (M + 1)
 /-- p8's C for envelopes M, L, P. -/
 def Cf (M L P : ℝ) : ℝ := 2 * (P + 1) + M + 2 * M ^ 2 + P * M * (M + P) + 4 * P ^ 2 * M * L * (P + 1)
 
-/-! ### The constants of p8 (1.1)–(1.4), for ε > 0, 0 ≤ β₁ < 1, Y ≥ 1 -/
+/-! ### The constants (p8 (1.1)–(1.4) with θ = 1/8), for ε > 0, 0 ≤ β₁ < 1, Y ≥ 1 -/
 
 section Constants
 
@@ -57,8 +57,8 @@ variable (ε β₁ Y : ℝ)
 def b1 : ℝ := 1 - β₁
 def Rc : ℝ := Y + 1
 def Ds : ℝ := ε + Rc Y
-def alpha : ℝ := (2 ^ 40 : ℝ)⁻¹ * ε / Ds ε Y
-def mstar : ℕ := ⌈4 * Ds ε Y / ε⌉₊
+def alpha : ℝ := (2 ^ 33 : ℝ)⁻¹ * ε / Ds ε Y
+def mstar : ℕ := ⌈9 * Ds ε Y / (7 * ε)⌉₊
 def Mc : ℝ := 4 * (Y / alpha ε Y) ^ mstar ε Y
 def nu : ℝ := alpha ε Y / Mc ε Y
 def Sbar : ℝ := ε + 4 * Ds ε Y * Y / nu ε Y ^ 2
@@ -66,15 +66,15 @@ def Lc : ℝ := 4 + 2 * Sbar ε Y / ε
 def Pc : ℝ := 16 + 2 * Mc ε Y * Sbar ε Y / ε
 def Bc : ℝ := Bf (Mc ε Y) (Pc ε Y)
 def Cc : ℝ := Cf (Mc ε Y) (Lc ε Y) (Pc ε Y)
-def Deltas : ℝ := min 1 (min ((ε * nu ε Y ^ 2 / (2 * Ds ε Y * Cc ε Y)) ^ 2) (nu ε Y / (Pc ε Y + 1)))
+def Deltas : ℝ := min 1 (min ((ε * nu ε Y ^ 2 / (8 * Ds ε Y * Cc ε Y)) ^ 2) (nu ε Y / (8 * (Pc ε Y + 1))))
 
 /-- The learning-rate bound η₀(ε, β₁, Y) of p8 (1.3). -/
 def eta0 : ℝ :=
   min (ε * (2 ^ 25 : ℝ)⁻¹ / Rc Y)
     (min (ε * b1 β₁ / (8 * Bc ε Y ^ 2)) (ε * b1 β₁ * Deltas ε Y / (4 * Rc Y * Bc ε Y)))
 
-/-- The contraction factor λ = 1 − η ν² / (2 D_*) of p8 (1.4). -/
-def lam (η : ℝ) : ℝ := 1 - η * nu ε Y ^ 2 / (2 * Ds ε Y)
+/-- The contraction factor λ = 1 − 7 η ν² / (8 D_*) (p8 (1.4) with θ = 1/8). -/
+def lam (η : ℝ) : ℝ := 1 - 7 * η * nu ε Y ^ 2 / (8 * Ds ε Y)
 
 end Constants
 

@@ -1,8 +1,8 @@
 # Done
 - **Adam uniform in time (2026-11-02, p8).** The executed μP tanh net under the engine's Adam (bias correction, μP ε)
   converges to its fixed-time width limit uniformly over all steps for |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y)
-  (`adam_uniform_in_time`, `Proofs/UniformInTime/Adam/`). Qualitative: η₀ ≈ 2⁻¹⁷⁰⁰⁰ at ε = Y = 1, init event likely
-  only for n ≳ 2⁸⁷.
+  (`adam_uniform_in_time`, `Proofs/UniformInTime/Adam/`). Qualitative: η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1, init event bound
+  below 1 only for n ≳ 2⁷³.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
   claims area `UniformInTime`.

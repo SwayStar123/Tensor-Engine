@@ -20,13 +20,6 @@ private lemma normalized_add (v w : Fin n → ℝ) : normalized (v + w) = normal
   ext i
   simp [normalized]
 
-private lemma normalized_smul (s : ℝ) (v : Fin n → ℝ) : normalized (s • v) = s • normalized v := by
-  ext i
-  simp [normalized, mul_left_comm]
-
-private lemma norm₂_smul (s : ℝ) (v : Fin n → ℝ) : norm₂ (s • v) = |s| * norm₂ v := by
-  simp only [norm₂, normalized_smul, norm_smul, Real.norm_eq_abs]
-
 private lemma tanh_monotone : Monotone Real.tanh :=
   monotone_of_hasDerivAt_nonneg tanh_deriv (fun t => (D_interval t).1)
 
@@ -86,15 +79,6 @@ theorem tanh_remainder (v d : ℝ) :
           exact mul_le_of_le_one_left (abs_nonneg d) (D_bounds v)
       _ = _ := by ring
 
-private lemma empirical_abs_mul_le (v w : Fin n → ℝ) :
-    (∑ i, |v i| * |w i|) / n ≤ norm₂ v * norm₂ w := by
-  have hab (v : Fin n → ℝ) : norm₂ (fun i => |v i|) = norm₂ v := by
-    apply le_antisymm <;> apply norm₂_le_of_sq <;> intro i <;> simp
-  have hh := real_inner_le_norm (normalized (fun i => |v i|)) (normalized (fun i => |w i|))
-  rw [inner_normalized] at hh
-  change (∑ i, |v i| * |w i|) / n ≤ norm₂ (fun i => |v i|) * norm₂ (fun i => |w i|) at hh
-  simpa only [hab] using hh
-
 private lemma empirical_remainder (a₀ d R : Fin n → ℝ) {L τ : ℝ} (hL : 0 ≤ L)
     (hτ : norm₂ (fun i => if L < |a₀ i| then a₀ i else 0) ≤ τ)
     (hR₂ : ∀ i, |R i| ≤ d i ^ 2) (hR₁ : ∀ i, |R i| ≤ 2 * |d i|) :
@@ -121,7 +105,7 @@ private lemma empirical_remainder (a₀ d R : Fin n → ℝ) {L τ : ℝ} (hL : 
       ring
     _ ≤ L * norm₂ d ^ 2 + 2 * (norm₂ T * norm₂ d) := by
       gcongr
-      exact empirical_abs_mul_le T d
+      simpa only [abs_mul] using l1_le T d
     _ ≤ _ := by
       have := mul_le_mul_of_nonneg_right hτ (norm₂_nonneg d)
       dsimp [T] at *

@@ -1,6 +1,7 @@
-/- The probabilistic side for the iid network law `netLawD 2`: the initialization event of p8 (1.5) holds with
-   probability → 1 (p8 Lemma 1, from UniformInTime's event pieces via the law of the coordinates), the initial
-   output → 0, and the fixed-time Adam limit (`adam_out_limit_netLaw` at horizon T = t) for the squared loss. -/
+/- The probabilistic side for the iid network law `netLawD 2`: the initialization event of p8 (1.5) fails with
+   probability at most an explicit O(1/n) bound, hence → 0 (p8 Lemma 1, from UniformInTime's event pieces via the
+   law of the coordinates), the initial output → 0, and the fixed-time Adam limit (`adam_out_limit_netLaw` at
+   horizon T = t) for the squared loss. -/
 import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.UniformInTime.Adam.Update
 import TensorEngine.Proofs.UniformInTime.OrderOneEvent
@@ -105,17 +106,20 @@ private lemma netLaw_le (P : State n → Prop) :
 private lemma traj_zero (η β₁ β₂ ε y : ℝ) (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     traj η β₁ β₂ ε y θ₀ 0 = coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩ := rfl
 
-/-- p8 Lemma 1: the initialization event fails with probability → 0. -/
-theorem event_bad_tendsto {ε Y : ℝ} (hε : 0 < ε) (hY : 1 ≤ Y) (η β₁ β₂ y : ℝ) :
-    Tendsto (fun n => netLawD 2 n {θ₀ | ¬ InitEvent ε Y (traj η β₁ β₂ ε y θ₀ 0)}) atTop (𝓝 0) := by
+/-- p8 Lemma 1 at width n: the initialization event fails with probability at most the sum of its five
+    component bounds. -/
+theorem event_bad_le {ε Y : ℝ} (hε : 0 < ε) (hY : 1 ≤ Y) (η β₁ β₂ y : ℝ) {n : ℕ} (hn : 0 < n) :
+    netLawD 2 n {θ₀ | ¬ InitEvent ε Y (traj η β₁ β₂ ε y θ₀ 0)} ≤
+      ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) + ENNReal.ofReal (512 / (81 * n)) +
+        ENNReal.ofReal (96 / (169 * n)) + ENNReal.ofReal (268500992 / n) +
+        ENNReal.ofReal (16 / (n * alpha ε Y ^ 2)) := by
   have hα : 0 < alpha ε Y / 4 := by
     unfold alpha Ds Rc
     have : 0 < ε + (Y + 1) := by linarith
     positivity
-  have hsum := ((((operator_bad_tendsto.add readout_norm_bad_tendsto).add readout_bad_tendsto).add
-    feature_bad_tendsto).add (output_bad_tendsto hα))
-  simp only [add_zero] at hsum
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le) fun n => ?_
+  have ho : ENNReal.ofReal (1 / (n * (alpha ε Y / 4) ^ 2)) = ENNReal.ofReal (16 / (n * alpha ε Y ^ 2)) := by
+    congr 1
+    ring
   simp only [traj_zero]
   refine (measure_five_failures_le (netLawD 2 n)
     (fun θ₀ => ‖A (coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩)‖ ≤ 8)
@@ -124,9 +128,31 @@ theorem event_bad_tendsto {ε Y : ℝ} (hε : 0 < ε) (hY : 1 ≤ Y) (η β₁ �
     (fun θ₀ => (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z (coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩)) ^ 2)
     (fun θ₀ => |out (coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩)| ≤ alpha ε Y / 4) _
     fun θ₀ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩).trans ?_
-  exact add_le_add (add_le_add (add_le_add (add_le_add (netLaw_le fun θ => ¬ ‖A θ‖ ≤ 8)
-    (netLaw_le fun θ => ¬ norm₂ (a θ) ≤ 5 / 4)) (netLaw_le fun θ => ¬ norm₄ (a θ) ≤ 2))
-    (netLaw_le fun θ => ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z θ) ^ 2)) (netLaw_le fun θ => ¬ |out θ| ≤ alpha ε Y / 4)
+  rw [← ho]
+  exact add_le_add (add_le_add (add_le_add (add_le_add
+    ((netLaw_le fun θ => ¬ ‖A θ‖ ≤ 8).trans (operator_bad_le n))
+    ((netLaw_le fun θ => ¬ norm₂ (a θ) ≤ 5 / 4).trans (readout_norm_bad_le hn)))
+    ((netLaw_le fun θ => ¬ norm₄ (a θ) ≤ 2).trans (readout_bad_le hn)))
+    ((netLaw_le fun θ => ¬ (2 ^ 14 : ℝ)⁻¹ ≤ norm₂ (z θ) ^ 2).trans (second_feature_bad_le hn)))
+    ((netLaw_le fun θ => ¬ |out θ| ≤ alpha ε Y / 4).trans (output_bad_le hn hα))
+
+/-- p8 Lemma 1: the initialization event fails with probability → 0. -/
+theorem event_bad_tendsto {ε Y : ℝ} (hε : 0 < ε) (hY : 1 ≤ Y) (η β₁ β₂ y : ℝ) :
+    Tendsto (fun n => netLawD 2 n {θ₀ | ¬ InitEvent ε Y (traj η β₁ β₂ ε y θ₀ 0)}) atTop (𝓝 0) := by
+  have hgeo : Tendsto (fun n : ℕ => ENNReal.ofReal ((81 * Real.exp (-8)) ^ n)) atTop (𝓝 0) := by
+    simpa only [ENNReal.ofReal_zero] using
+      ENNReal.tendsto_ofReal (tendsto_pow_atTop_nhds_zero_of_lt_one (by positivity) Stab.eighty_one_exp_lt_one)
+  have ho : (fun n : ℕ => ENNReal.ofReal (16 / (n * alpha ε Y ^ 2))) =
+      fun n : ℕ => ENNReal.ofReal (16 / alpha ε Y ^ 2 / n) := by
+    funext n
+    congr 1
+    ring
+  have hsum := (((hgeo.add (by simpa only [div_div] using tendsto_ofReal_div_width (512 / 81))).add
+    (by simpa only [div_div] using tendsto_ofReal_div_width (96 / 169))).add
+    (tendsto_ofReal_div_width 268500992)).add (ho ▸ tendsto_ofReal_div_width (16 / alpha ε Y ^ 2))
+  simp only [add_zero] at hsum
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hsum (Eventually.of_forall fun _ => zero_le)
+    (eventually_atTop.mpr ⟨1, fun n hn => event_bad_le hε hY η β₁ β₂ y (by omega)⟩)
 
 /-- The initial output converges to 0 in probability. -/
 theorem out0_tendsto (η β₁ β₂ ε y : ℝ) {β : ℝ} (hβ : 0 < β) :

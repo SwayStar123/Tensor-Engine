@@ -12,6 +12,6 @@ namespace TensorEngine
 #print axioms adam_uniform_in_time_identity_holds
 #print axioms UniformInTime.Adam.deterministic
 #print axioms UniformInTime.Adam.adam_limit_tail
-#print axioms UniformInTime.Adam.event_bad_tendsto
+#print axioms UniformInTime.Adam.event_bad_le
 
 end TensorEngine
