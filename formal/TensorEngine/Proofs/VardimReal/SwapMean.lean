@@ -77,7 +77,7 @@ theorem setIntegral_permute (π : CoordinatePerm N) (K : ℝ) {f : (WIdx S N →
   · simp [Set.indicator_of_notMem, hW, mt (operatorEvent_permute_iff S π W K).1 hW]
 
 /-- Equation (3.12), `μ_i(P_ij ξ) = μ_j(ξ)`: Gaussian permutation invariance, invariance of the event
-and equivariance of the program. It feeds the swap mean bound in round C of the VarDim moment theorem. -/
+and equivariance of the program. -/
 theorem eventMean_swap {a : ℕ} (cls : Fin a → C) (c : C)
     (h : (WIdx S N → ℝ) → (Fin a → ℕ → ℝ) → ℕ → ℝ) (K : ℝ)
     (hE : Equivariant S cls c h) (hM : ∀ ξ i, Measurable fun W => h W ξ i)
@@ -128,14 +128,13 @@ theorem rowNorm_swap (d c : C) (i j : Fin (N c)) (x : ℕ → ℝ) :
     rw [rowNorm, hz, norm_zero]
 
 omit [DecidableEq C] in
-private theorem integrableOn_of_bounded {f : (WIdx S N → ℝ) → ℝ} (hf : Measurable f) (K : ℝ)
+theorem integrableOn_of_bounded {f : (WIdx S N → ℝ) → ℝ} (hf : Measurable f) (K : ℝ)
     {B : ℝ} (hB : ∀ W ∈ operatorEvent S N K, |f W| ≤ B) :
     IntegrableOn f (operatorEvent S N K) (law S N) :=
   Measure.integrableOn_of_bounded (measure_ne_top _ _) hf.aestronglyMeasurable
     ((ae_restrict_iff' (measurableSet_operatorEvent S N K)).2 (Filter.Eventually.of_forall hB))
 
-/-- Equation (3.13), the swap mean bound `|μ_i(ξ) - μ_j(ξ)| ≤ √2 H Σ |ξ_i - ξ_j|`, for the next
-round's averaging step (3.14) of the VarDim moment theorem. -/
+/-- Equation (3.13), the swap mean bound `|μ_i(ξ) - μ_j(ξ)| ≤ √2 H Σ |ξ_i - ξ_j|`. -/
 theorem eventMean_swap_bound {a : ℕ} (cls : Fin a → C) (c : C)
     (h : (WIdx S N → ℝ) → (Fin a → ℕ → ℝ) → ℕ → ℝ) {K H : ℝ}
     (hE : Equivariant S cls c h) (hL : XiLipschitz S cls c K H h)

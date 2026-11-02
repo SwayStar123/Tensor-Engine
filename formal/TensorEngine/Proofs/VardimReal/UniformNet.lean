@@ -16,9 +16,6 @@ def matrixNorm (W : WIdx S N → ℝ) (w : Fin S.M) : ℝ :=
 def opNormMax (W : WIdx S N → ℝ) : ℝ :=
   ((univ.sup fun w : Fin S.M => (matrixNorm S N W w).toNNReal : NNReal) : ℝ)
 
-theorem matrixNorm_nonneg (W : WIdx S N → ℝ) (w : Fin S.M) : 0 ≤ matrixNorm S N W w :=
-  mul_nonneg (one_div_nonneg.2 (Real.sqrt_nonneg _)) (norm_nonneg _)
-
 theorem opNormMax_nonneg (W : WIdx S N → ℝ) : 0 ≤ opNormMax S N W :=
   NNReal.coe_nonneg _
 
@@ -71,12 +68,6 @@ theorem compl_operatorEvent_eq {K : ℝ} (hK : 0 ≤ K) :
 /-- p7c (2.1): the uniform cut-off K_*. -/
 def Kstar (R J : ℝ) : ℝ := Real.sqrt (48 * R + 8 * Real.log (4 * J) + 16)
 
-/-- p7c (2.2): the L^r moment bound o_r. -/
-def momentBound (R J : ℝ) (r : ℕ) : ℝ := Kstar R J + 2 * Real.sqrt r
-
-/-- p7c (2.2): the L^r moment bound o_r^+ for 1 + V. -/
-def momentBoundPlus (R J : ℝ) (r : ℕ) : ℝ := 1 + Kstar R J + 2 * Real.sqrt r
-
 /-- p7c (2.5): net tail of one normalised matrix; the one-sided argument gives constant 1, not 2. -/
 theorem matrixNorm_tail (w : Fin S.M) (hb : 0 < N (S.source w)) {t : ℝ} (ht : 0 < t) :
     law S N {W | t < matrixNorm S N W w} ≤ ENNReal.ofReal (Real.exp
@@ -95,7 +86,9 @@ theorem matrixNorm_tail (w : Fin S.M) (hb : 0 < N (S.source w)) {t : ℝ} (ht : 
   obtain ⟨Np, hNp1, hcovp, hcardp⟩ := Programs.Stab.exists_net (n := N (S.target w)) (by norm_num : (0 : ℝ) < 1 / 4)
   obtain ⟨Nm, hNm1, hcovm, hcardm⟩ := Programs.Stab.exists_net (n := N (S.source w)) (by norm_num : (0 : ℝ) < 1 / 4)
   set b : ℝ := ((N (S.source w) : ℕ) : ℝ) with hbdef
-  have hb' : 0 < Real.sqrt b := Real.sqrt_pos.2 (by rw [hbdef]; exact_mod_cast hb)
+  have hb' : 0 < Real.sqrt b := Real.sqrt_pos.2 (by
+    rw [hbdef]
+    exact_mod_cast hb)
   set s : ℝ := t * Real.sqrt b / 2 with hs
   have hs0 : 0 ≤ s := by positivity
   have hsub : {W | t < matrixNorm S N W w} ⊆
@@ -110,7 +103,10 @@ theorem matrixNorm_tail (w : Fin S.M) (hb : 0 < N (S.source w)) {t : ℝ} (ht : 
       intro v
       apply (sq_le_sq₀ (norm_nonneg _) (by positivity)).1
       have hv := h v
-      rw [show (s / (1 - 2 * (1 / 4))) = t * Real.sqrt b by rw [hs]; ring] at hv
+      have hst : s / (1 - 2 * (1 / 4)) = t * Real.sqrt b := by
+        rw [hs]
+        ring
+      rw [hst] at hv
       have hTv : ‖Comp3.rectCLM (matrix S W w) v‖ ^ 2 =
           ∑ i, (∑ j, matrix S W w i j * v j) ^ 2 := by
         rw [EuclideanSpace.real_norm_sq_eq]
@@ -182,7 +178,7 @@ theorem log_nine_lt_three : Real.log 9 < 3 := by
 theorem Kstar_nonneg (R J : ℝ) : 0 ≤ Kstar R J := Real.sqrt_nonneg _
 
 /-- p7c (2.6): tail of V = `opNormMax` beyond sqrt(48R), for J at least the number of matrices.
-Needs t ≥ 0, which p7c leaves implicit. Used in round C for the uniform moment bound. -/
+Needs t ≥ 0, which p7c leaves implicit. -/
 theorem opNormMax_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) {t : ℝ}
     (ht0 : 0 ≤ t) (ht : 48 * R ≤ t ^ 2) :
     law S N {W | t < opNormMax S N W} ≤
@@ -233,7 +229,7 @@ theorem opNormMax_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) �
 theorem opNormMax_tail_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J)
     {s : ℝ} (hs : 0 ≤ s) :
     law S N {W | Kstar R J + s < opNormMax S N W} ≤
-      ENNReal.ofReal (1 / 2 * Real.exp (-2 * ν) * Real.exp (-(ν * s ^ 2 / 8))) := by
+      ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν)) * Real.exp (-(ν * s ^ 2 / 8))) := by
   have hR := hB.R_one_le
   have hν := hB.one_le
   set L := Real.log (4 * J) with hL
@@ -245,34 +241,33 @@ theorem opNormMax_tail_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : 
   have ht2 : Kstar R J ^ 2 + s ^ 2 ≤ (Kstar R J + s) ^ 2 := by nlinarith
   refine (opNormMax_tail S N hB hJ (by positivity) (by nlinarith)).trans
     (ENNReal.ofReal_le_ofReal ?_)
-  have h1 : -(ν * ((Kstar R J + s) ^ 2 / 8 - 6 * R)) ≤ -(ν * L) + -2 * ν + -(ν * s ^ 2 / 8) := by
+  have h1 : -(ν * ((Kstar R J + s) ^ 2 / 8 - 6 * R)) ≤ -(ν * L) + -(2 * ν) + -(ν * s ^ 2 / 8) := by
     nlinarith
   have h2 : Real.exp (-(ν * L)) ≤ (4 * J)⁻¹ := by
     rw [← Real.exp_log (show 0 < 4 * J by linarith), ← Real.exp_neg, ← hL]
     exact Real.exp_le_exp.2 (by nlinarith)
-  have h3 : Real.exp (-(ν * L) + -2 * ν + -(ν * s ^ 2 / 8)) =
-      Real.exp (-(ν * L)) * Real.exp (-2 * ν) * Real.exp (-(ν * s ^ 2 / 8)) := by
+  have h3 : Real.exp (-(ν * L) + -(2 * ν) + -(ν * s ^ 2 / 8)) =
+      Real.exp (-(ν * L)) * Real.exp (-(2 * ν)) * Real.exp (-(ν * s ^ 2 / 8)) := by
     rw [Real.exp_add, Real.exp_add]
   have hJ0 : 0 < 4 * J := by linarith
   calc 2 * J * Real.exp (-(ν * ((Kstar R J + s) ^ 2 / 8 - 6 * R)))
-      ≤ 2 * J * Real.exp (-(ν * L) + -2 * ν + -(ν * s ^ 2 / 8)) :=
+      ≤ 2 * J * Real.exp (-(ν * L) + -(2 * ν) + -(ν * s ^ 2 / 8)) :=
         mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 h1) (by linarith)
-    _ ≤ 2 * J * ((4 * J)⁻¹ * Real.exp (-2 * ν) * Real.exp (-(ν * s ^ 2 / 8))) := by
+    _ ≤ 2 * J * ((4 * J)⁻¹ * Real.exp (-(2 * ν)) * Real.exp (-(ν * s ^ 2 / 8))) := by
         rw [h3]
         gcongr
     _ = _ := by
         field_simp
         ring
 
-/-- p7c (2.3): P(V > K_*) <= (1/2) e^{-2 nu}, the failure bound of the shared operator event. Used in round C
-to split every moment on the event and its complement. -/
+/-- p7c (2.3): P(V > K_*) <= (1/2) e^{-2 nu}, the failure bound of the shared operator event. -/
 theorem opNormMax_tail_Kstar_zero {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) :
-    law S N {W | Kstar R J < opNormMax S N W} ≤ ENNReal.ofReal (1 / 2 * Real.exp (-2 * ν)) := by
+    law S N {W | Kstar R J < opNormMax S N W} ≤ ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) := by
   simpa using opNormMax_tail_Kstar S N hB hJ hJ1 le_rfl
 
 /-- p7c (2.3) as the complement of the shipped operator event at K_*. -/
 theorem operatorEvent_compl_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) :
-    law S N (operatorEvent S N (Kstar R J))ᶜ ≤ ENNReal.ofReal (1 / 2 * Real.exp (-2 * ν)) := by
+    law S N (operatorEvent S N (Kstar R J))ᶜ ≤ ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) := by
   rw [compl_operatorEvent_eq S N (Kstar_nonneg R J)]
   exact opNormMax_tail_Kstar_zero S N hB hJ hJ1
 
@@ -282,11 +277,11 @@ theorem opNormMax_excess_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M :
     law S N {W | Kstar R J + s < opNormMax S N W} ≤ ENNReal.ofReal (Real.exp (-(s ^ 2 / 8))) := by
   refine (opNormMax_tail_Kstar S N hB hJ hJ1 hs).trans (ENNReal.ofReal_le_ofReal ?_)
   have hν := hB.one_le
-  have h1 : Real.exp (-2 * ν) ≤ 1 := Real.exp_le_one_iff.2 (by linarith)
+  have h1 : Real.exp (-(2 * ν)) ≤ 1 := Real.exp_le_one_iff.2 (by linarith)
   have h2 : Real.exp (-(ν * s ^ 2 / 8)) ≤ Real.exp (-(s ^ 2 / 8)) :=
     Real.exp_le_exp.2 (by nlinarith [sq_nonneg s])
   have := Real.exp_pos (-(ν * s ^ 2 / 8))
-  have := Real.exp_pos (-2 * ν)
+  have := Real.exp_pos (-(2 * ν))
   nlinarith
 
 #print axioms measurable_opNormMax

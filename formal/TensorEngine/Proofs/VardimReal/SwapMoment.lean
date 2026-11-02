@@ -28,16 +28,8 @@ theorem mean_abs_le_rowSize (c : C) (hn : 0 < N c) (x : ℕ → ℝ) :
     _ = ‖rowVec N c x‖ * N c := by
         rw [mul_comm (Real.sqrt _), mul_assoc, Real.mul_self_sqrt hn'.le]
 
-omit [DecidableEq C] in
-private theorem integrableOn_abs_of_bounded {f : (WIdx S N → ℝ) → ℝ} (hf : Measurable f) (K : ℝ)
-    {B : ℝ} (hB : ∀ W ∈ operatorEvent S N K, |f W| ≤ B) :
-    IntegrableOn (fun W => |f W|) (operatorEvent S N K) (law S N) :=
-  Measure.integrableOn_of_bounded (measure_ne_top _ _) (continuous_abs.measurable.comp hf).aestronglyMeasurable
-    ((ae_restrict_iff' (measurableSet_operatorEvent S N K)).2
-      (Filter.Eventually.of_forall fun W hW => by simpa using hB W hW))
-
 /-- The deterministic part of (3.14): the event mean at `i` is bounded by the average mean (3.7) plus
-the averaged swap bound (3.13). It is the pointwise step of round C of the VarDim moment theorem. -/
+the averaged swap bound (3.13). -/
 theorem eventMean_abs_le {a : ℕ} (cls : Fin a → C) (c : C)
     (h : (WIdx S N → ℝ) → (Fin a → ℕ → ℝ) → ℕ → ℝ) {K H E : ℝ} (hH : 0 ≤ H) (hn : 0 < N c)
     (hE : Equivariant S cls c h) (hL : XiLipschitz S cls c K H h)
@@ -54,6 +46,7 @@ theorem eventMean_abs_le {a : ℕ} (cls : Fin a → C) (c : C)
   have hn' : (0 : ℝ) < N c := by exact_mod_cast hn
   have hpos : 0 < (law S N (operatorEvent S N K)).toReal :=
     ENNReal.toReal_pos hP.ne' (measure_ne_top _ _)
+  have hc : 0 ≤ Real.sqrt 2 * H := mul_nonneg (Real.sqrt_nonneg _) hH
   let μ : Fin (N c) → ℝ := fun j => eventMean S N K (fun W => h W ξ j)
   let R := univ.filter (fun r => cls r = c)
   -- the average of the absolute event means is controlled by (3.7)
@@ -61,7 +54,7 @@ theorem eventMean_abs_le {a : ℕ} (cls : Fin a → C) (c : C)
     have hint : ∀ j : Fin (N c), IntegrableOn (fun W => |h W ξ j|) (operatorEvent S N K) (law S N) := by
       intro j
       obtain ⟨B, hB⟩ := hB ξ j
-      exact integrableOn_abs_of_bounded S (hM ξ j) K hB
+      exact (integrableOn_of_bounded S (hM ξ j) K hB).abs
     have habs : ∀ j, |μ j| ≤ (∫ W in operatorEvent S N K, |h W ξ (j : ℕ)| ∂law S N) /
         (law S N (operatorEvent S N K)).toReal := by
       intro j
@@ -94,7 +87,6 @@ theorem eventMean_abs_le {a : ℕ} (cls : Fin a → C) (c : C)
     have h13 := eventMean_swap_bound S cls c h hE hL hM hB hP ξ i j
     have hr : ∑ r ∈ R, |ξ r i - ξ r j| ≤ ∑ r ∈ R, (|ξ r i| + |ξ r j|) :=
       sum_le_sum fun r _ => abs_sub _ _
-    have hc : 0 ≤ Real.sqrt 2 * H := mul_nonneg (Real.sqrt_nonneg _) hH
     have := (abs_sub_abs_le_abs_sub (μ i) (μ j)).trans (h13.trans (mul_le_mul_of_nonneg_left hr hc))
     linarith
   have hrow : ∀ r ∈ R, (∑ j : Fin (N c), |ξ r j|) / N c ≤ rowSize N (cls r) (ξ r) := by
@@ -105,7 +97,6 @@ theorem eventMean_abs_le {a : ℕ} (cls : Fin a → C) (c : C)
   have havg := sum_le_sum fun j (_ : j ∈ univ) => hswap j
   rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, sum_add_distrib, ← mul_sum,
     sum_comm] at havg
-  have hc : 0 ≤ Real.sqrt 2 * H := mul_nonneg (Real.sqrt_nonneg _) hH
   have hR : (∑ r ∈ R, ∑ j : Fin (N c), (|ξ r i| + |ξ r j|)) / N c ≤
       ∑ r ∈ R, (|ξ r i| + rowSize N (cls r) (ξ r)) := by
     rw [sum_div]

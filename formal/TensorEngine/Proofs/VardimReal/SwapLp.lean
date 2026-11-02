@@ -79,8 +79,7 @@ theorem eLpNorm_rowSize_le {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (
     (by simpa only [ENNReal.rpow_two] using hmain)
 
 /-- Equation (3.14), the `L^p(ξ)` bound `‖μ_i(ξ)‖ ≤ (E + 2√2 H)(1 + Σ I_r)` for the mean on the operator
-event, from per-coordinate moment bounds on the initial arrays (any joint law). It is the mean part of
-round C of the VarDim uniform-moment theorem. -/
+event, from per-coordinate moment bounds on the initial arrays (any joint law). -/
 theorem eventMean_lp {a : ℕ} (cls : Fin a → C) (c : C)
     (h : (WIdx S N → ℝ) → (Fin a → ℕ → ℝ) → ℕ → ℝ) {K H E : ℝ} (hH : 0 ≤ H) (hE0 : 0 ≤ E)
     (hN : ∀ d, 0 < N d)

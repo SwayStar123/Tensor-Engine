@@ -1,4 +1,7 @@
-import Mathlib
+import TensorEngine.Proofs.VardimReal.TailMoments
+import Mathlib.Algebra.Polynomial.Degree.Operations
+import Mathlib.MeasureTheory.Integral.MeanInequalities
+import Mathlib.Probability.Independence.Integration
 
 open MeasureTheory ProbabilityTheory Polynomial
 open scoped ENNReal
@@ -98,8 +101,7 @@ theorem energy_spec (hb : ∀ k, 0 ≤ b k) (hℓ : ∀ k, 0 ≤ ℓ k) (k : ℕ
       exact ⟨ih.1.add h1, (natDegree_add_le _ _).trans (max_le (ih.2.trans (Nat.le_succ k)) h2)⟩
   exact energyOf_spec (hb k) (hℓ k) (hcum k).1 (hcum k).2
 
-/-- p7c (3.16): `E_k(t) ≤ E_k(1) (1+t)^(k+1)` for `t ≥ 0`, used to dominate the energy off `S`
-in round C of the pseudo-Lipschitz VarDim uniform-moment theorem. -/
+/-- p7c (3.16): `E_k(t) ≤ E_k(1) (1+t)^(k+1)` for `t ≥ 0`. -/
 theorem energy_le (hb : ∀ k, 0 ≤ b k) (hℓ : ∀ k, 0 ≤ ℓ k) (k : ℕ) {t : ℝ}
     (ht : 0 ≤ t) : (energy b ℓ isVec R k).eval t ≤
       (energy b ℓ isVec R k).eval 1 * (1 + t) ^ (k + 1) :=
@@ -142,15 +144,6 @@ theorem eLpNorm_le_of_lintegral_le {f : Ω → ℝ} (hf : Measurable f) {n : ℕ
         ENNReal.rpow_le_rpow h (by positivity)
     _ = ENNReal.ofReal x := by
         rw [← ENNReal.rpow_natCast, ← ENNReal.rpow_mul, mul_one_div_cancel hn', ENNReal.rpow_one]
-
-/-- `ν^a e^{-ν} ≤ a^a`, from `e^ν ≥ ν^a / a!`. -/
-theorem pow_mul_exp_neg_le {ν : ℝ} (hν : 0 ≤ ν) (a : ℕ) : ν ^ a * Real.exp (-ν) ≤ (a : ℝ) ^ a := by
-  have h1 : ν ^ a ≤ a.factorial * Real.exp ν := by
-    have := Real.pow_div_factorial_le_exp ν hν a
-    rwa [div_le_iff₀ (by positivity), mul_comm] at this
-  calc ν ^ a * Real.exp (-ν) ≤ a.factorial * Real.exp ν * Real.exp (-ν) := by gcongr
-    _ = a.factorial := by rw [mul_assoc, ← Real.exp_add]; simp
-    _ ≤ (a : ℝ) ^ a := by exact_mod_cast Nat.factorial_le_pow a
 
 /-- Cauchy-Schwarz on the complement: `E[1_{V>K} (1+V)^m] ≤ P(V>K)^{1/2} ‖1+V‖_{2m}^m`, with the
 tail hypothesis (2.3) inserted. -/
@@ -202,8 +195,7 @@ theorem lintegral_tail_le {V : Ω → ℝ} (hV : Measurable V) (hV0 : ∀ ω, 0 
         rw [ENNReal.ofReal_rpow_of_nonneg (by positivity) (by norm_num), e1, e2,
           ← ENNReal.ofReal_pow hOp0, ← ENNReal.ofReal_mul (by positivity)]
 
-/-- p7c (3.18): the `r`-th moment of the output on `S^c = {V > K}`, `r = 2a`. Round C uses it to
-control the complement of the event `S` in the pseudo-Lipschitz VarDim uniform-moment theorem. -/
+/-- p7c (3.18): the `r`-th moment of the output on `S^c = {V > K}`, `r = 2a`. -/
 theorem lintegral_complement_le {V e h : Ω → ℝ} (hV : Measurable V) (he : Measurable e)
     (hV0 : ∀ ω, 0 ≤ V ω) (he0 : ∀ ω, 0 ≤ e ω) (hind : IndepFun V e P)
     {R ν K Ecoef Ip Op : ℝ} {a d : ℕ} (hR : 0 ≤ R) (hν : 0 ≤ ν) (ha : 1 ≤ a) (hd : 1 ≤ d)
@@ -270,8 +262,7 @@ theorem lintegral_complement_le {V e h : Ω → ℝ} (hV : Measurable V) (he : M
         ring
 
 /-- p7c (3.19): the `L^r` norm of the output on `S^c = {V > K}`, `r = 2a`, bounded by
-`√(Rr/2)·E_k(1)·I·(o⁺)^d`. This is the complement-part estimate of round C of the pseudo-Lipschitz
-VarDim uniform-moment theorem; the factor `√(r/2)` comes from `ν^a e^{-ν} ≤ a^a`. -/
+`√(Rr/2)·E_k(1)·I·(o⁺)^d`; the factor `√(r/2)` comes from `ν^a e^{-ν} ≤ a^a`. -/
 theorem eLpNorm_complement_le {V e h : Ω → ℝ} (hV : Measurable V) (he : Measurable e)
     (hh : Measurable h) (hV0 : ∀ ω, 0 ≤ V ω) (he0 : ∀ ω, 0 ≤ e ω) (hind : IndepFun V e P)
     {R ν K Ecoef Ip Op : ℝ} {a d : ℕ} (hR : 0 ≤ R) (hν : 0 ≤ ν) (ha : 1 ≤ a) (hd : 1 ≤ d)
@@ -292,7 +283,7 @@ theorem eLpNorm_complement_le {V e h : Ω → ℝ} (hV : Measurable V) (he : Mea
     rw [pow_mul, Real.sq_sqrt (by positivity)]
     push_cast
     ring_nf
-  have hexp := pow_mul_exp_neg_le hν a
+  have hexp := pow_mul_exp_neg_le_pow a hν
   have hhalf : Real.sqrt (1 / 2) ≤ 1 := Real.sqrt_le_one.2 (by norm_num)
   calc (R * ν) ^ a * Ecoef ^ (2 * a) * Ip ^ (2 * a) * Op ^ (d * (2 * a)) *
         (Real.sqrt (1 / 2) * Real.exp (-ν))
@@ -308,6 +299,7 @@ end Complement
 
 end TensorEngine.VardimReal
 
+#print axioms TensorEngine.VardimReal.energy_spec
 #print axioms TensorEngine.VardimReal.energy_le
 #print axioms TensorEngine.VardimReal.lintegral_complement_le
 #print axioms TensorEngine.VardimReal.eLpNorm_complement_le

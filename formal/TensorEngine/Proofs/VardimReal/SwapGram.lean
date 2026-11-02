@@ -28,7 +28,9 @@ private theorem linearT_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (
   congr 1
   exact Equiv.sum_comp (π (S.target w)) (fun j => y j * W ⟨w, j, π (S.source w) i⟩)
 
-/-- `AᵀAx` for the matrix `A` of instruction matrix `w`, with the engine's fused factor on both passes. -/
+/-- `AᵀAx` for the matrix `A` of instruction matrix `w`, hand-built from the evaluator's primitives
+(`linearE`, `Ops.linearT`) with the fused factor on both passes; the shipped `execute` has no initial arrays,
+so this is not an executed quantity. -/
 def gramE (N : C → ℕ) (w : Fin S.M) (W : WIdx S N → ℝ) (x : Vec (N (S.source w))) :
     Vec (N (S.source w)) :=
   WithLp.toLp 2 (Ops.linearT (factor S N w) (matrix S W w)
@@ -144,7 +146,7 @@ theorem gram_average_bound (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hn : 0 < N (S
   have h3 : 0 ≤ rowSize N (S.source w) (ξ 0) := div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
   nlinarith [sq_nonneg K]
 
-/-- Equation (3.13) for `AᵀAξ` with constant `√2·K²`: the concrete instance round C uses of the swap bound. -/
+/-- Equation (3.13) for `AᵀAξ` with constant `√2·K²`. -/
 theorem gram_swap_bound (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K)
     (hP : 0 < law S N (operatorEvent S N K)) (ξ : Fin 1 → ℕ → ℝ) (i j : Fin (N (S.source w))) :
     |eventMean S N K (fun W => gramStat S N w W ξ i) - eventMean S N K (fun W => gramStat S N w W ξ j)| ≤
@@ -154,7 +156,7 @@ theorem gram_swap_bound (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K)
     (fun ξ i => ⟨_, gram_bounded S w hK ξ i⟩) hP ξ i j
   simpa using h
 
-/-- Equation (3.14), pointwise part, for `AᵀAξ` (`E = H = K²`), for round C of the VarDim moment theorem. -/
+/-- Equation (3.14), pointwise part, for `AᵀAξ` (`E = H = K²`). -/
 theorem gram_mean_bound (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hn : 0 < N (S.source w))
     (hP : 0 < law S N (operatorEvent S N K)) (ξ : Fin 1 → ℕ → ℝ) (i : Fin (N (S.source w))) :
     |eventMean S N K (fun W => gramStat S N w W ξ i)| ≤
@@ -165,8 +167,7 @@ theorem gram_mean_bound (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hn : 0 < N (S.so
     (fun ξ i => ⟨_, gram_bounded S w hK ξ i⟩) hP (gram_average_bound S w hK hn) ξ i
   simpa using h
 
-/-- Equation (3.14) in `L^p(ξ)` for `AᵀAξ`, `(K² + 2√2K²)(1 + I)`, from moments of one initial array;
-the mean bound of round C of the VarDim moment theorem. -/
+/-- Equation (3.14) in `L^p(ξ)` for `AᵀAξ`, `(K² + 2√2K²)(1 + I)`, from moments of one initial array. -/
 theorem gram_mean_lp (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hN : ∀ d, 0 < N d)
     (hP : 0 < law S N (operatorEvent S N K))
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
@@ -203,15 +204,14 @@ theorem execute_equivariant (T : ℕ) (k : Fin T) :
     congrFun (congrFun (execute_permute S π W T) k) i
   simp only [executeStat, h, relabel, dite_eq_left i.isLt]
 
-/-- Case `μ_i = μ_j` of (3.12) for the shipped evaluator: all coordinates of an executed vector have
-the same mean on the operator event. -/
+/-- Case `μ_i = μ_j` of (3.12) for the shipped evaluator (no initial arrays): all coordinates of an executed
+vector have the same mean on the operator event. -/
 theorem eventMean_execute {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (K : ℝ) (k : Fin T)
     (i j : Fin (N (S.outputClass k))) :
     eventMean S N K (fun W => execute S N W T k i) = eventMean S N K (fun W => execute S N W T k j) := by
-  have h := eventMean_swap S (Fin.elim0 : Fin 0 → C) (S.outputClass k) (executeStat S N T k) K
+  exact eventMean_swap S (Fin.elim0 : Fin 0 → C) (S.outputClass k) (executeStat S N T k) K
     (execute_equivariant S T k) (fun _ i => (continuous_execute S N P T le_rfl k i).measurable)
     (fun r => r.elim0) i j
-  exact h
 
 #print axioms gram_equivariant
 #print axioms gram_xiLipschitz

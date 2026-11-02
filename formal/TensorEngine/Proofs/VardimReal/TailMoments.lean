@@ -1,12 +1,14 @@
-import Mathlib
+import Mathlib.Analysis.Complex.Exponential
+import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
+import Mathlib.Analysis.SpecialFunctions.Pow.Integral
+import Mathlib.MeasureTheory.Function.LpSeminorm.TriangleInequality
+import Mathlib.MeasureTheory.Integral.Gamma
 
 open MeasureTheory Set Real
 
 noncomputable section
 
 namespace TensorEngine.VardimReal
-
-section Gamma
 
 /-- Gaussian-tail moment integral: `2a ∫₀^∞ s^(2a-1) e^{-s²/8} ds = 8^a a!`. -/
 theorem gaussian_tail_moment_integral (a : ℕ) (ha : 1 ≤ a) :
@@ -44,8 +46,6 @@ theorem gaussian_tail_moment_integral (a : ℕ) (ha : 1 ≤ a) :
   rw [h1, h2, Real.Gamma_nat_eq_factorial, Nat.factorial_succ]
   push_cast
   ring
-
-end Gamma
 
 variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
 
@@ -117,8 +117,7 @@ theorem eLpNorm_pos_part_le {V : Ω → ℝ} (hV : Measurable V) {K : ℝ}
 
 variable [IsProbabilityMeasure P]
 
-/-- p7c (2.4): `‖c+V‖_{L^{2a}} ≤ c+K+2√(2a)` for `c ≥ 0` (`c = 0` gives `‖V‖`, `c = 1` gives `‖1+V‖`).
-Round C uses it for the operator-norm moments in the uniform-moment theorem. -/
+/-- p7c (2.4): `‖c+V‖_{L^{2a}} ≤ c+K+2√(2a)` for `c ≥ 0` (`c = 0` gives `‖V‖`, `c = 1` gives `‖1+V‖`). -/
 theorem eLpNorm_add_const_le {V : Ω → ℝ} (hV : Measurable V) (hV0 : ∀ ω, 0 ≤ V ω) {K : ℝ}
     (hK : 0 ≤ K)
     (htail : ∀ s : ℝ, 0 ≤ s → P {ω | K + s < V ω} ≤ ENNReal.ofReal (rexp (-(s ^ 2 / 8))))
@@ -138,18 +137,18 @@ theorem eLpNorm_add_const_le {V : Ω → ℝ} (hV : Measurable V) (hV0 : ∀ ω,
     simp [Real.enorm_of_nonneg (by positivity : 0 ≤ c + K)]
   · exact eLpNorm_pos_part_le hV htail a ha
 
-/-- p7c's second fact, for the complement part: `ν^a e^{-ν} ≤ a!` (`≤ a^a`). -/
-theorem pow_mul_exp_neg_le (a : ℕ) {ν : ℝ} (hν : 0 ≤ ν) :
-    ν ^ a * rexp (-ν) ≤ a.factorial := by
-  have h := Real.pow_div_factorial_le_exp ν hν a
-  have hf : (0 : ℝ) < a.factorial := by positivity
-  rw [div_le_iff₀ hf] at h
-  calc ν ^ a * rexp (-ν) ≤ (rexp ν * a.factorial) * rexp (-ν) := by gcongr
-    _ = a.factorial := by rw [mul_right_comm, ← Real.exp_add]; simp
+/-- `ν^a e^{-ν} ≤ a^a`, from `e^ν ≥ ν^a / a!`. -/
+theorem pow_mul_exp_neg_le_pow (a : ℕ) {ν : ℝ} (hν : 0 ≤ ν) : ν ^ a * rexp (-ν) ≤ (a : ℝ) ^ a := by
+  have h1 : ν ^ a ≤ a.factorial * rexp ν := by
+    have := Real.pow_div_factorial_le_exp ν hν a
+    rwa [div_le_iff₀ (by positivity), mul_comm] at this
+  calc ν ^ a * rexp (-ν) ≤ a.factorial * rexp ν * rexp (-ν) := by gcongr
+    _ = a.factorial := by
+        rw [mul_assoc, ← Real.exp_add]
+        simp
+    _ ≤ (a : ℝ) ^ a := by exact_mod_cast Nat.factorial_le_pow a
 
-theorem pow_mul_exp_neg_le_pow (a : ℕ) {ν : ℝ} (hν : 0 ≤ ν) : ν ^ a * rexp (-ν) ≤ (a : ℝ) ^ a :=
-  (pow_mul_exp_neg_le a hν).trans (by exact_mod_cast Nat.factorial_le_pow a)
-
+#print axioms eLpNorm_pos_part_le
 #print axioms eLpNorm_add_const_le
 #print axioms pow_mul_exp_neg_le_pow
 
