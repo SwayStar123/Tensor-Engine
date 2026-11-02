@@ -10,13 +10,15 @@ true (rows), at the irrational class ratio rho_false / rho_true = sqrt 2 (the Le
 The test psi is sum_j tanh(u_j), l1-Lipschitz and sensitive to the variance of every hat, on both classes: class false
 holds Z_1, class true holds Z_0 and Z_2.
 
-`Recursion` transcribes `VardimReal.Spec.stage` / `Stage.step` / `Spec.realLimit` (RealRecursion.lean) for any small
-program, with Gaussian expectations by Gauss-Hermite quadrature (correlated hats through an eigen-factor of their
-covariance). The engine value is the particle mean of `GaussianMatrix`. `LimitModel` cannot express this program: a
-graph reuses a weight transposed only in the backward pass, on cotangents, never on a forward tanh of its own output. So
-only GaussianMatrix's ratio convention is tested: the engine builds it as `rho = base_out / base_in`
-(`tp/program.py`, `GrownMatrix`) and only ever receives that ratio as a float, here the float of rho_true / rho_false =
-1/sqrt 2; the claim's recursion is evaluated at exactly rho = (sqrt 2, 1).
+The claim's evaluator (`claims/vardim_recursion.py`, `CDC_MASTER_REAL_RATIOS.evaluate`) transcribes
+`VardimReal.Spec.stage` / `Stage.step` / `Spec.realLimit` (RealRecursion.lean) for any small program, by
+Gauss-Hermite quadrature. The engine value is the particle mean of `GaussianMatrix`. `LimitModel` cannot express
+this program: a graph reuses a weight transposed only in the backward pass, on cotangents, never on a forward tanh of
+its own output. So only GaussianMatrix's ratio convention is tested: the engine builds it as `rho = base_out /
+base_in` (`tp/program.py`, `GrownMatrix`; checked on rectangular graphs by
+`test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios`) and only ever receives that ratio as a
+float, here the float of rho_true / rho_false = 1/sqrt 2; the claim's recursion is evaluated at exactly
+rho = (sqrt 2, 1).
 
 Tolerances, fixed from theory before the comparison:
   * quadrature: the integrands are smooth and analytic in a strip (tanh has poles at +-i pi / 2), so the Gauss-Hermite
@@ -34,14 +36,14 @@ Tolerances, fixed from theory before the comparison:
     FALSE_FAILURE_RATE / 2 (Bonferroni). The O(1/N) bias of the ratio estimators is below it by orders.
 """
 import math
-from dataclasses import dataclass
 from statistics import NormalDist
-from typing import Callable
 
 import numpy as np
 import pytest
 import torch
 
+from tensor_engine.claims import CDC_MASTER_REAL_RATIOS
+from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
 from tensor_engine.provenance import par_generic
 from tensor_engine.tp.gaussian import GaussianMatrix
@@ -50,101 +52,6 @@ D = torch.float64
 FALSE_FAILURE_RATE = 1e-6
 NODES = 80
 DISCRIMINATION = 5
-
-
-@dataclass(frozen=True)
-class Instruction:
-    """sigma_k phi_k(0, .) of the history (columns of earlier rows of the input class) of a MatMul of `mat` (transposed iff `tr`)."""
-    mat: int
-    tr: bool
-    sigma: float
-    phi: Callable[[np.ndarray], np.ndarray]
-
-
-@dataclass(frozen=True)
-class Program:
-    source: dict      # matrix -> class of its columns (inputs of the forward use)
-    target: dict      # matrix -> class of its rows
-    instructions: tuple
-
-    def input_class(self, k):
-        i = self.instructions[k]
-        return (self.target if i.tr else self.source)[i.mat]
-
-    def output_class(self, k):
-        i = self.instructions[k]
-        return (self.source if i.tr else self.target)[i.mat]
-
-
-class Recursion:
-    """The Z_VarDim recursion at class sizes rho (`VardimReal.Spec.stage`), expectations by quadrature."""
-
-    def __init__(self, program: Program, rho: dict, nodes: int = NODES):
-        self.p, self.rho = program, rho
-        self.T = len(program.instructions)
-        self.cov, self.coef = np.zeros((self.T, self.T)), np.zeros((self.T, self.T))
-        self.z, self.w = normal_nodes(nodes)
-        for k in range(self.T):
-            self._step(k)
-
-    def _aspect(self, k):
-        return self.rho[self.p.output_class(k)] / self.rho[self.p.input_class(k)]
-
-    def _hat_scale(self, k):
-        i = self.p.instructions[k]
-        return self.rho[self.p.input_class(k)] / self.rho[self.p.source[i.mat]]
-
-    def _same_class(self, k, l):
-        a, b = self.p.instructions[k], self.p.instructions[l]
-        return a.mat == b.mat and a.tr == b.tr
-
-    def _reverse(self, k, i):
-        a, b = self.p.instructions[k], self.p.instructions[i]
-        return i < k and a.mat == b.mat and a.tr != b.tr
-
-    def _hats(self, k):
-        """Quadrature points of the first k hats and their weights."""
-        if k == 0:
-            return np.zeros((1, 0)), np.ones(1)
-        grid = np.stack(np.meshgrid(*([self.z] * k), indexing="ij"), -1).reshape(-1, k)
-        weight = np.prod(np.stack(np.meshgrid(*([self.w] * k), indexing="ij"), -1).reshape(-1, k), axis=1)
-        values, vectors = np.linalg.eigh(self.cov[:k, :k])
-        return grid @ (vectors * np.sqrt(np.clip(values, 0, None))).T, weight
-
-    def _input(self, z: np.ndarray, i: int) -> np.ndarray:
-        """X_i from the rows Z_0.. (columns of z): the history of i's input class, zero elsewhere."""
-        ins = self.p.instructions[i]
-        history = np.stack([z[:, t] if self.p.output_class(t) == self.p.input_class(i) else np.zeros(len(z))
-                            for t in range(i)], -1) if i else np.zeros((len(z), 0))
-        return ins.sigma * ins.phi(history)
-
-    def _row(self, h: np.ndarray, length: int) -> np.ndarray:
-        z = np.zeros((len(h), length))
-        for j in range(length):
-            z[:, j] = h[:, j] + sum(self.coef[j, i] * self._input(z, i) for i in range(j))
-        return z
-
-    def _step(self, k):
-        h, w = self._hats(k)
-        z = self._row(h, k)
-        x = [self._input(z, i) for i in range(k)]
-        x_k = self._input(z, k)
-        rev = [i for i in range(k) if self._reverse(k, i)]
-        gram = np.array([[w @ (x[i] * x[j]) for j in rev] for i in rev]).reshape(len(rev), len(rev))
-        b = np.array([w @ (h[:, i] * x_k) for i in rev])
-        a = np.linalg.pinv(gram, rcond=1e-12) @ b / self._aspect(k) if rev else b
-        self.coef[k, rev] = a
-        for j in range(k + 1):
-            if self._same_class(k, j):
-                xj = x_k if j == k else x[j]
-                self.cov[k, j] = self.cov[j, k] = self._hat_scale(k) * (w @ (x_k * xj))
-
-    def limit(self, c, psi) -> float:
-        """E psi(class-c row of the T instructions) over the hats."""
-        h, w = self._hats(self.T)
-        row = self._row(h, self.T)
-        row[:, [k for k in range(self.T) if self.p.output_class(k) != c]] = 0
-        return float(w @ psi(row))
 
 
 RHO = {False: math.sqrt(2), True: 1.0}           # class ratios rho_c of the claim, exactly
@@ -157,8 +64,8 @@ PROGRAM = Program(
 
 
 def _certified(nodes=NODES, rho=RHO):
-    recursion = Recursion(PROGRAM, rho, nodes)
-    return tuple(recursion.limit(c, lambda u: np.tanh(u).sum(-1)) for c in (False, True))
+    return tuple(CDC_MASTER_REAL_RATIOS.evaluate(program=PROGRAM, rho=rho, c=c, psi=lambda u: np.tanh(u).sum(-1),
+                                                 nodes=nodes) for c in (False, True))
 
 
 def _hand_derived():

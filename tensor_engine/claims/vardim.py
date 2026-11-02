@@ -4,6 +4,7 @@ No rule computes from these claims. The graph regressions compare the executed e
 its TP calculator with the proved dense-network limits; particle conditioning is numerical.
 """
 from .core import Claim, claim_exports
+from .vardim_recursion import real_ratio_limit
 
 AREA = "Vardim"
 LEAN_IMPORTS = (
@@ -457,10 +458,9 @@ Blocks.blockLimit Blocks.CDC.fourExpansion.blocks 1
 
 CDC_MASTER_REAL_RATIOS = Claim(
     name="cdc_master_real_ratios",
-    used_by=("The value tp/gaussian.py GaussianMatrix (rho = n_out / n_in, so t_B and gamma_B) computes for the VarDim "
-             "limit; tests/test_claims_vardim_real.py compares GaussianMatrix at ratio rho = (sqrt 2, 1) (float "
-             "1/sqrt 2), against a Python transcription of the claim's recursion at the same ratio; "
-             "three-instruction program, both classes. No rule consumes this claim."),
+    used_by=("tp/gaussian.py GaussianMatrix's VarDim limit (rho = n_out / n_in, so t_B and gamma_B), checked at one "
+             "three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) against the claim's evaluator, both "
+             "classes (tests/test_claims_vardim_real.py). No rule consumes this claim."),
     statement=(
         "For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with "
         "sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its "
@@ -481,6 +481,7 @@ CDC_MASTER_REAL_RATIOS = Claim(
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
 """,
+    evaluator=real_ratio_limit,
 )
 
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
