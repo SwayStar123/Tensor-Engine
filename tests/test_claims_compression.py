@@ -176,8 +176,9 @@ def test_attending_counts_by_brute_force():
     generator = torch.Generator().manual_seed(0)
     for Q, K, k in ((5, 7, 3), (8, 4, 4), (6, 9, 1)):
         chosen = torch.rand(Q, K, generator=generator).topk(k, dim=1).indices
-        shown = torch.zeros(Q, K, dtype=torch.bool).scatter(1, chosen, True)
-        assert int(shown.sum(dim=0).sum()) == Q * k
+        assert int(torch.zeros(Q, K, dtype=torch.bool).scatter(1, chosen, True).sum(dim=0).max()) <= Q
+        shared = torch.rand(1, K, generator=generator).topk(k, dim=1).indices.expand(Q, k)
+        assert int(torch.zeros(Q, K, dtype=torch.bool).scatter(1, shared, True).sum(dim=0).max()) == Q
 
 
 # ---------------------------------------------------------------- (c) the rules compute from the claims

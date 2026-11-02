@@ -49,7 +49,7 @@ structure OpInfo where
   normKind : String := ""            -- attrs.get("norm_kind")
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]
-  queries : Option Exp := none       -- attrs["queries"] (contract, attend)
+  queries : Option Exp := none       -- attrs["queries"]: the queries that see each key
   size : Option Exp := none          -- attrs["size"]: the positions a reduction sums
   top : Option Exp := none           -- route: selected members
   rows : Option Exp := none          -- sinkhorn: matrix side

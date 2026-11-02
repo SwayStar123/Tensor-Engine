@@ -172,7 +172,7 @@ def _mask(op) -> str:
 
 def plain_rows(scores: Tensor) -> bool:
     """Whether a softmax-like op over ``scores`` has its own mask's rows (causal or none: each row a softmax over a
-    prefix of the keys), not rows restricted upstream (a key mask or a join of them, `Primitive.visible`)."""
+    prefix of the keys), not rows restricted upstream (a key mask or a join of them, `Primitive.pair_counts`)."""
     return pair_counts(scores) is None
 
 

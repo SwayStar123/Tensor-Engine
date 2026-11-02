@@ -385,7 +385,7 @@ theorem keymask_visible_counts_scaling_holds : keymask_visible_counts_scaling :=
 /-! ### keymask_attending_counts -/
 
 theorem keymask_attending_counts_identity_holds : keymask_attending_counts_identity := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro T s w hs
     have h : (Finset.range T).filter (fun t => s ≤ t ∧ t < s + w) = Finset.Ico s (min (s + w) T) := by
       ext t
@@ -402,11 +402,14 @@ theorem keymask_attending_counts_identity_holds : keymask_attending_counts_ident
       rw [this]
       omega
     rw [h, Nat.card_Ico]
-  · intro Q K V j
-    refine ⟨?_, fun hall => ?_⟩
-    · calc _ ≤ (Finset.range Q).card := Finset.card_filter_le _ _
-        _ = Q := Finset.card_range Q
-    · rw [Finset.filter_true_of_mem fun q hq => hall q (Finset.mem_range.1 hq), Finset.card_range]
+  · intro Q K k V j _
+    calc _ ≤ (Finset.range Q).card := Finset.card_filter_le _ _
+      _ = Q := Finset.card_range Q
+  · intro Q K k j hk hkK
+    obtain ⟨t, hjt, ht⟩ := Finset.exists_superset_card_eq (s := {j}) (n := k)
+      (by simpa using Nat.one_le_iff_ne_zero.2 hk.ne') (by simpa using hkK)
+    refine ⟨fun _ => t, fun _ => ht, ?_⟩
+    rw [Finset.filter_true_of_mem fun _ _ => hjt (Finset.mem_singleton_self j), Finset.card_range]
 
 theorem keymask_attending_counts_scaling_holds : keymask_attending_counts_scaling := by
   intro N a hN

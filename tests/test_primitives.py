@@ -469,6 +469,8 @@ ATTENTION_COUNT_CASES = {
                                                        "probs", mask="none"), {"W_q", "W_k"}, {"W_v"}),
     "fixed_window": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "window", count=4), "probs", mask="none"),
                      set(), set()),
+    "window_over_fixed_queries": (False, {"keys": Mono.of(seq=1)}, lambda g, s: g.softmax(
+        g.keymask(s, "m", "window", count=g.dim("w", seq=1)), "probs", mask="none"), {"W_q"}, set()),
     "blocks": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "blocks", block=g.dim("block")), "probs",
                                                 mask="none"), {"W_q", "W_k"}, {"W_v"}),
     "growing_topk": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "topk", selector=_selector(g),

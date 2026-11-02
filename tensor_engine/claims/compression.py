@@ -225,20 +225,21 @@ KEYMASK_ATTENDING_COUNTS = Claim(
     used_by=("the keymask primitive's builder: the largest number of queries that see a key, which the keys' and "
              "values' gradient rules read (contract / attend ``queries``; top-k: the queries' count Q)"),
     statement=("Over T positions, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key "
-               "s < T to exactly min(w, T - s) queries. Block causality (entry i visible to query t iff floor(t / r) "
-               "> i) shows entry i to exactly T - r (i + 1) queries t < T when r (i + 1) <= T: Theta(T) for i <= T / "
-               "(2 r). The queries selecting key j in a top-k selection over Q queries number at most Q, with "
-               "equality when every query selects j (a learned selector may pick the same keys for all queries). "
-               "Exponent reading: the largest column count, a window's w, block causality's and top-k's Q = "
-               "N^queries."),
+               "s < T to exactly min(w, T - s) queries, at most min(w, T). Block causality (entry i visible to query t "
+               "iff floor(t / r) > i) shows entry i to exactly T - r (i + 1) queries t < T when r (i + 1) <= T: at "
+               "least T / 2 for r (i + 1) <= T / 2. A top-k selection (each of Q queries selects k of K keys) shows a "
+               "key to at most Q queries, and for 0 < k <= K some selection (every query selecting the same keys, "
+               "as a learned selector may) shows it to exactly Q. Exponent reading: the largest column count, "
+               "N^queries (a window's min(w, Q), block causality's and top-k's Q)."),
     terms=((("queries", F(1)),),),
     lean_identity="""
 (∀ (T s w : ℕ), s < T → ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s)) ∧
   (∀ (T r i : ℕ), 0 < r → r * (i + 1) ≤ T →
     ((Finset.range T).filter (fun t => i < t / r)).card = T - r * (i + 1)) ∧
-  ∀ (Q K : ℕ) (V : ℕ → Finset (Fin K)) (j : Fin K),
-    ((Finset.range Q).filter (fun q => j ∈ V q)).card ≤ Q ∧
-      ((∀ q, q < Q → j ∈ V q) → ((Finset.range Q).filter (fun q => j ∈ V q)).card = Q)
+  (∀ (Q K k : ℕ) (V : ℕ → Finset (Fin K)) (j : Fin K), (∀ q, (V q).card = k) →
+    ((Finset.range Q).filter (fun q => j ∈ V q)).card ≤ Q) ∧
+  ∀ (Q K k : ℕ) (j : Fin K), 0 < k → k ≤ K →
+    ∃ V : ℕ → Finset (Fin K), (∀ q, (V q).card = k) ∧ ((Finset.range Q).filter (fun q => j ∈ V q)).card = Q
 """,
     lean_scaling="""
 ∀ (N a : ℝ), 0 < N →

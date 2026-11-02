@@ -313,9 +313,10 @@ def test_attending_counts_are_the_executed_masks_largest_column_count(case):
                                              / math.log(sizes[1] / sizes[0])), 4)
                                for axis, sizes in axes.items()})
     _, ops = _keymask_graph(mode, count=count)
-    for name in ("scores", "masked", "probs", "att"):
-        if name in ops:
-            assert ops[name].attrs["queries"] == expected, name
+    names = ("scores", "probs", "att") + (("masked",) if mode in ("window", "blocks", "topk") else ())
+    assert set(names) <= set(ops), sorted(ops)
+    for name in names:
+        assert ops[name].attrs["queries"] == expected, name
 
 
 def test_a_restricted_softmax_takes_no_mask_of_its_own():

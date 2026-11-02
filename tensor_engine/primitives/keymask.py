@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_min
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
@@ -79,8 +79,7 @@ class Keymask(Primitive):
         every head). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
         count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
         claims.KEYMASK_VISIBLE_COUNTS). ``queries``: how the number of queries seeing a key grows (default, from the
-        input's query count Q, claims.KEYMASK_ATTENDING_COUNTS: the largest column count, a window's count, Q for "blocks"
-        and "topk"). The producing contraction's ``keys`` / ``queries`` become them."""
+        input's query count Q, claims.KEYMASK_ATTENDING_COUNTS: the largest column count). The producing contraction's ``keys`` / ``queries`` become them."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
@@ -100,7 +99,10 @@ class Keymask(Primitive):
         counts = {} if producer is None else producer.attrs
         before = pair_counts(scores) or PairCounts(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
         if queries is None:
-            queries = default if mode == "window" else KEYMASK_ATTENDING_COUNTS.exponent(queries=before.queries)[0]
+            largest = mono_min([default, before.queries]) if mode == "window" else before.queries
+            if not isinstance(largest, Mono):
+                raise ValueError(f"keymask {name}: window {default} and query count {before.queries} are incomparable")
+            queries = KEYMASK_ATTENDING_COUNTS.exponent(queries=largest)[0]
         if producer is not None and "keys" in producer.attrs:
             # the masked scores' gradient is zero: the contraction's backward sums over the visible pairs only
             producer.attrs.update(keys=keys, queries=queries)

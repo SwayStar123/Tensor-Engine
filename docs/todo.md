@@ -745,8 +745,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
        rejects (Dynamo keeps the computation).
        Traced pair counts (`keys` / `queries`) fall back to the full extents when a pointwise op or reshape sits between a
-       keymask and its softmax (`plain_rows` has the same structural limit); a traced window that outgrows the queries
-       reads w, not min(w, Q).
+       keymask and its softmax (`plain_rows` has the same structural limit).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
@@ -806,11 +805,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
        key/value positions needs rectangular / padded mask semantics.
-       The keys' and values' gradients (`Contract` / `Attend.backward`) sum over the queries attending each key but read
-       the key count: exact for unmasked self-attention, wrong for cross-attention and window / top-k masks (their
-       regimes are stated ungated meanwhile, which over-states them for a fixed query set: attention pooling with a
-       learned query, Perceiver latents). Needs the query count from the frontend (it builds `Graph()` at a fixed seq
-       and passes growing keys) and a transposed visible count per key mask (2026-11-01; reverted attempt 86ccb843).
     4. **Rules as data, per-parameter exposure and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
