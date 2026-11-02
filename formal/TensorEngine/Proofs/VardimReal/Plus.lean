@@ -128,7 +128,7 @@ private theorem centred_lipschitz (j a : Fin k) (μ μ' u v : Fin k → ℝ) :
 /-- RMSNorm-type input u_j g(μ_b), e.g. g = `invSqrt` bounds below. -/
 theorem inputFeedback_scale {g : ℝ → ℝ} {B Lg : ℝ} (j b : Fin k) (hB : ∀ x, |g x| ≤ B)
     (hg : ∀ x y, |g x - g y| ≤ Lg * |x - y|) : InputFeedback (fun μ u => u j * g (μ b)) (B + Lg) :=
-  inputFeedback_mul_bounded b (fun μ μ' u v => coord_lipschitz j μ μ' u v) rfl hB hg
+  inputFeedback_mul_bounded b (coord_lipschitz j) rfl hB hg
 
 /-- LayerNorm-type input (u_j - μ_a) g(μ_b). -/
 theorem inputFeedback_centre_scale {g : ℝ → ℝ} {B Lg : ℝ} (j a b : Fin k) (hB : ∀ x, |g x| ≤ B)
