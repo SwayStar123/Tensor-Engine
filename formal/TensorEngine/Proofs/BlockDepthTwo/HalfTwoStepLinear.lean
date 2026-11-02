@@ -50,7 +50,7 @@ lemma stack_zero (c : ℝ) (u : Vec n) : ∀ l, stack c (fun _ _ => 0) u l = u
     simp
 
 /-- The readout leaves the input energy by the backward contractions against the input. -/
-lemma netOut_sub_dot (c : ℝ) (A B : ℕ → Mat n) (u v : Vec n) :
+lemma netOut_sub_ip (c : ℝ) (A B : ℕ → Mat n) (u v : Vec n) :
     netOut c L A B u v - ip v u =
       ∑ l ∈ range L, c * corr (A l) (B l) u (downstream c L A B v l) := by
   have h := stack_readout_difference c L A B (fun _ _ => 0) u v
@@ -110,7 +110,7 @@ lemma half_initial_lower {c R M : ℝ} (hc : 0 ≤ c) (hR : 0 ≤ R)
     rw [← nrm_sq, hu]
     norm_num
   have huu : ip u u = 1 := by rw [ip_self, hms]
-  have hf := netOut_sub_dot (L := L) c A B u u
+  have hf := netOut_sub_ip (L := L) c A B u u
   have hfs := abs_sum_mul_le hc (range L) fun k => corr (A k) (B k) u (downstream c L A B u k)
   have hcl : c * |corr (A l) (B l) (netX c A B u l) (downstream c L A B u l)| ≤ 1 / 8 :=
     (mul_le_mul_of_nonneg_left (single_le_sum (f := fun l =>

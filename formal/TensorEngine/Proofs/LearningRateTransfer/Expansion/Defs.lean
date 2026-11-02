@@ -1,6 +1,5 @@
 /- The executed output and the initialization event behind the finite-width first-order expansion in the learning rate. -/
 import TensorEngine.Proofs.NetLaw.Defs
-import TensorEngine.Proofs.Programs.Stability.Defs
 
 noncomputable section
 

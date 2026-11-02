@@ -23,7 +23,8 @@ def crossOp (c a χ : ℝ) (A B : Mat n) (x d : Vec n) : E n →L[ℝ] E n :=
 lemma cross_mv (a χ : ℝ) (A B : Mat n) (x d y : Vec n) :
     mv (deltaB a χ A x d) (mv (deltaA a χ B x d) y)
       = fun i => a ^ 2 * χ ^ 2 * corr A B x d * ip x y * d i := by
-  rw [deltaA, deltaB, mv_rank, mv_rank, ip_mul_right]
+  rw [deltaA, deltaB, mv_rank, mv_rank]
+  erw [ip_smul_right]
   funext i
   simp only [corr]
   ring

@@ -6,6 +6,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Chol
+import TensorEngine.Proofs.Programs.Stability.Defs
 
 open MeasureTheory
 
@@ -38,6 +39,18 @@ lemma ip_sum_left {ι : Type*} (S : Finset ι) (f : ι → Fin n → ℝ) (b : F
     ip (∑ s ∈ S, f s) b = ∑ s ∈ S, ip (f s) b := by
   simp only [ip, Finset.sum_apply, sum_mul, ← sum_div]
   rw [sum_comm]
+
+lemma ip_add_left (x y z : Fin n → ℝ) : ip (fun i => x i + y i) z = ip x z + ip y z := by
+  simp [ip, add_mul, sum_add_distrib, add_div]
+
+lemma ip_add_right (x y z : Fin n → ℝ) : ip x (fun i => y i + z i) = ip x y + ip x z := by
+  simp [ip, mul_add, sum_add_distrib, add_div]
+
+lemma ip_sub_right (w x y : Fin n → ℝ) : ip w x - ip w y = ip w (fun i => x i - y i) := by
+  simp [ip, mul_sub, sum_sub_distrib, sub_div]
+
+lemma ip_self (x : Fin n → ℝ) : ip x x = Stab.ms x := by
+  simp only [ip, Stab.ms, sq]
 
 lemma ip_zero_left (b : Fin n → ℝ) : ip 0 b = 0 := by simp [ip]
 

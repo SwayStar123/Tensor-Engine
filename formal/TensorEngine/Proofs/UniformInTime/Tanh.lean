@@ -3,6 +3,7 @@ import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.SpecialFunctions.Artanh
 import TensorEngine.Proofs.UniformInTime.Core
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
+import TensorEngine.Proofs.ElementwiseBasic
 
 /-! Deterministic estimates for the executed μP tanh network with a single unit input. -/
 
@@ -30,16 +31,6 @@ lemma tanh_deriv (x : ℝ) : HasDerivAt Real.tanh (D x) x := by
   rw [Real.tanh_eq_sinh_div_cosh]
   field_simp [ne_of_gt (Real.cosh_pos x)]
 
-lemma tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
-  have h := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
-    (s := Set.univ) (f := Real.tanh) (f' := D) (C := 1)
-    (fun t _ => (tanh_deriv t).hasDerivWithinAt)
-    (fun t _ => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (D_interval t).1]
-      exact (D_interval t).2)
-    convex_univ (Set.mem_univ y) (Set.mem_univ x)
-  simpa only [Real.norm_eq_abs, one_mul] using h
-
 lemma D_sub_le (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
   have he : D x - D y = -(Real.tanh x - Real.tanh y) * (Real.tanh x + Real.tanh y) := by
     dsimp [D]
@@ -48,11 +39,8 @@ lemma D_sub_le (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
   have hb : |Real.tanh x + Real.tanh y| ≤ 2 :=
     (abs_add_le _ _).trans (by linarith [Real.abs_tanh_lt_one x, Real.abs_tanh_lt_one y])
   calc
-    _ ≤ |x - y| * 2 := mul_le_mul (tanh_sub_le x y) hb (abs_nonneg _) (abs_nonneg _)
+    _ ≤ |x - y| * 2 := mul_le_mul (abs_tanh_sub_le x y) hb (abs_nonneg _) (abs_nonneg _)
     _ = _ := by ring
-
-/-- The activation satisfies the fixed-time program's Lipschitz hypothesis. -/
-theorem tanh_lip : Lip Real.tanh := ⟨1, by norm_num, by simpa using tanh_sub_le⟩
 
 /-- The derivative satisfies the fixed-time program's Lipschitz hypothesis. -/
 theorem D_lip : Lip D := ⟨2, by norm_num, D_sub_le⟩
@@ -164,7 +152,7 @@ lemma norm₂_tanh_sub (w w' : Fin n → ℝ) :
   apply norm₂_le_of_sq
   intro i
   simpa only [sq_abs, Pi.sub_apply] using
-    (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr (tanh_sub_le (w i) (w' i))
+    (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr (abs_tanh_sub_le (w i) (w' i))
 
 /-- The fourth-norm modulus avoids any maximum-coordinate bound. -/
 theorem derivative_holder (w w' : Fin n → ℝ) :

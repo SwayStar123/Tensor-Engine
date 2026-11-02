@@ -68,7 +68,9 @@ theorem stack_readout_difference (c : ℝ) (L : ℕ) (A B : ℕ → Mat n)
     change ip (downstream c L A B v l) (stack c H u l) +
       c * ip (downstream c L A B v l) (branch (A l) (B l) (stack c H u l)) -
       ip (downstream c L A B v l) (fun i => stack c H u l i + c * H l (stack c H u l) i) = _
-    rw [ip_add_right, ip_mul_right, ← ip_sub_right]
+    rw [ip_add_right]
+    erw [ip_smul_right]
+    rw [← ip_sub_right]
     ring
   have hsum : ∀ k, (∑ l ∈ range k, (p l - p (l + 1))) = p 0 - p k := by
     intro k
@@ -101,7 +103,8 @@ theorem stack_trained_tangent_readout (c a χ : ℝ) (L : ℕ) (A B : ℕ → Ma
   intro l hl
   change c * ip _ (fun i => trainedBranch a χ (A l) (B l) (x l) (d l) _ i -
     tangentBranch a χ (A l) (B l) (x l) (d l) _ i) = _
-  rw [trained_sub_tangent, ip_mul_right]
+  rw [trained_sub_tangent]
+  erw [ip_smul_right]
   ring
 
 /-- Negative learned pairings add coherently when both propagated overlaps stay positive. -/

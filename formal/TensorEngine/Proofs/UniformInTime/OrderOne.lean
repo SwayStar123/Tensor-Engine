@@ -81,7 +81,7 @@ theorem tanh_remainder (v d : ℝ) :
         simpa using abs_sub_le (Real.tanh (v + d) - Real.tanh v) 0 (D v * d)
       _ ≤ |d| + |d| := by
         apply add_le_add
-        · simpa using tanh_sub_le (v + d) v
+        · simpa using abs_tanh_sub_le (v + d) v
         · rw [abs_mul]
           exact mul_le_of_le_one_left (abs_nonneg d) (D_bounds v)
       _ = _ := by ring
@@ -239,7 +239,7 @@ private lemma signed_feature_pairing_nonneg (hn : 0 < n) (θ : State n) (s B M k
   have hz : norm₂ (z θ) ≤ norm₂ (h θ) := by
     apply norm₂_le_of_sq
     intro i
-    have hh := tanh_sub_le (h θ i) 0
+    have hh := abs_tanh_sub_le (h θ i) 0
     simp only [Real.tanh_zero, sub_zero] at hh
     simpa only [z, sq_abs] using (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr hh
   have hv : norm₂ (h θ) ≤ B * norm₂ (x θ) :=

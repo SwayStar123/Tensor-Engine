@@ -87,10 +87,6 @@ theorem secondSGD_eq_trained (c η : ℝ) (L : ℕ) (ℓ : ℝ → ℝ) (A B : �
       trained c (η * c) (deriv ℓ (netOut c L A₁ B₁ u v)) L A₁ B₁ u v L :=
   actualSGD_eq_trained c η L ℓ _ _ u v hℓ
 
-lemma ip_add_left (x y z : Vec n) :
-    ip (fun i => x i + y i) z = ip x z + ip y z := by
-  simp [ip, add_mul, sum_add_distrib, add_div]
-
 lemma corr_eq_readout (A B : Mat n) (x d : Vec n) : corr A B x d = ip d (branch A B x) := by
   rw [branch, ip_mv_adjoint, ip_comm]
   rfl

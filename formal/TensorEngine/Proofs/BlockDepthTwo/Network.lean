@@ -30,9 +30,6 @@ lemma mv_rank (s : ℝ) (x y z : Vec n) : mv (rank s x y) z = fun i => s * ip y 
   simp only [mv, rank, ip, sum_div, sum_mul, mul_sum]
   exact sum_congr rfl fun j _ => by ring
 
-lemma ip_mul_right (x y : Vec n) (s : ℝ) : ip x (fun i => s * y i) = s * ip x y :=
-  ip_smul_right s x y
-
 lemma trained_sub_tangent (a χ : ℝ) (A B : Mat n) (x d y : Vec n) :
     (fun i => trainedBranch a χ A B x d y i - tangentBranch a χ A B x d y i)
       = fun i => a ^ 2 * χ ^ 2 * corr A B x d * ip x y * d i := by
@@ -40,7 +37,8 @@ lemma trained_sub_tangent (a χ : ℝ) (A B : Mat n) (x d y : Vec n) :
   simp only [mv_add_weight, mv_add_input]
   have hcross : mv (deltaB a χ A x d) (mv (deltaA a χ B x d) y)
       = fun i => a ^ 2 * χ ^ 2 * corr A B x d * ip x y * d i := by
-    rw [deltaA, deltaB, mv_rank, mv_rank, ip_mul_right]
+    rw [deltaA, deltaB, mv_rank, mv_rank]
+    erw [ip_smul_right]
     funext i
     simp only [corr]
     ring
@@ -297,10 +295,6 @@ theorem trained_tangent_bound {c a χ R K : ℝ} (hn : 0 < n) (hR : 0 ≤ R) (hK
   have hb := initial_signal_bounds (c := c) hR hK A B u v L hA hB hu hv
   exact stack_trained_tangent_bound hn hR hD A B (netX c A B u) (downstream c L A B v) u L
     hA hB (fun l hl => hb.1 l (by omega)) hb.2
-
-lemma ip_sub_right (w x y : Vec n) :
-    ip w x - ip w y = ip w (fun i => x i - y i) := by
-  simp [ip, mul_sub, sum_sub_distrib, sub_div]
 
 /-- A fixed readout of the full trained and block-linearized stacks. -/
 theorem trained_tangent_output_bound {c a χ R K : ℝ} (hn : 0 < n) (hR : 0 ≤ R) (hK : 0 ≤ K)
