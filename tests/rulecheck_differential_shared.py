@@ -2620,6 +2620,24 @@ def test_attribute_corpus_preserves_mutated_query_owners():
     assert {False, True} in states.values()
 
 
+def test_a_call_answers_what_expected_answer_does():
+    """The witness search compares `_expected_answer`s, not `_call`s (`_encoding_witness`)."""
+    impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+    compared = errors = 0
+    for factory in (GRAPHS["frontier_mix"], GRAPHS["frontier_grouped"], GRAPHS["frontier_shortconv"],
+                    GRAPHS["frontier_depth_stack"], GRAPHS["mlp2_relu"], GRAPHS["structural"]):
+        for op in factory().ops:
+            for args in itertools.islice(_attribute_rule_args(impl, op), 0, None, 11):
+                try:
+                    _, answer = _call(*args)
+                except _Piecewise:
+                    continue
+                assert answer == _expected_answer(*args)
+                compared += 1
+                errors += answer == ERROR
+    assert compared > 500 and 0 < errors < compared
+
+
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -2651,13 +2669,19 @@ def _encoding_witness(key, args, owner, values, fields):
             pair = tuple(Reduction((value,)) if owner.kind == "norm" else (value,) for value in pair)
         calls = []
         try:
+            # queries are serialized only where the answers differ: a pair rejected on its answers is rejected by
+            # `_call` too (`_call` answers what `_expected_answer` does, and raises `_Piecewise` only into None)
+            answers = []
+            for value in pair:
+                owner.attrs[attr] = value
+                answers.append(_expected_answer(*args))
+            if answers[0] == answers[1] or ERROR in answers:
+                return None
             for value in pair:
                 owner.attrs[attr] = value
                 calls.append(_call(*args))
         except _Piecewise:
             return None                       # no witness here: this context's mutated answer is piecewise
-        if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
-            return None
         field = fields.get(attr, attr)
         if attr == "over" and op.kind == "mix":
             field = "summed"
