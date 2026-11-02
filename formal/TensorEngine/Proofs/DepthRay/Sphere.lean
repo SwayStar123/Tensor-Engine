@@ -31,7 +31,7 @@ noncomputable section
 namespace TensorEngine.DepthRay
 
 open TensorEngine.Programs
-open TensorEngine.Programs.ResNet (nrm nrm_nonneg nrm_sq nrm_add_le nrm_le_mul nrm_sub_le ms_nonneg')
+open TensorEngine.Programs.ResNet (nrm nrm_nonneg nrm_sq nrm_add_le nrm_le_mul nrm_sub_le nrm_le_add_sub ms_nonneg')
 open Ops
 
 variable {n : ℕ}
@@ -240,11 +240,6 @@ lemma block_own {F F' : (Fin n → ℝ) → Fin n → ℝ} {step' : Fin n → �
   have h := nrm_renorm_sub heps (by positivity) (by linarith) (mix_q ha ha' (by linarith) hx he' hbb')
     (mix_q ha ha' (by linarith) hx he hbb)
   exact h.trans (by gcongr)
-
-lemma nrm_le_add_sub (u v : Fin n → ℝ) : nrm u ≤ nrm v + nrm (fun i => v i - u i) := by
-  have e : u = fun i => v i - (v i - u i) := funext fun i => by ring
-  calc nrm u = nrm (fun i => v i - (v i - u i)) := congrArg nrm e
-    _ ≤ _ := nrm_sub_le _ _
 
 /-! ### The stack -/
 

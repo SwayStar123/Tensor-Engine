@@ -10,12 +10,12 @@ open Finset Programs Programs.ResNet
 
 variable {n : ℕ}
 
-lemma dot_self (x : Vec n) : dot x x = Stab.ms x := by
-  simp only [dot, Stab.ms, sq]
+lemma ip_self (x : Vec n) : ip x x = Stab.ms x := by
+  simp only [ip, Stab.ms, sq]
 
-lemma dot_add_right (x y z : Vec n) :
-    dot x (fun i => y i + z i) = dot x y + dot x z := by
-  simp [dot, mul_add, sum_add_distrib, add_div]
+lemma ip_add_right (x y z : Vec n) :
+    ip x (fun i => y i + z i) = ip x y + ip x z := by
+  simp [ip, mul_add, sum_add_distrib, add_div]
 
 /-- The positive quadratic form in the first-order output change. -/
 def descentMass (A B : Mat n) (x d : Vec n) : ℝ :=
@@ -23,11 +23,11 @@ def descentMass (A B : Mat n) (x d : Vec n) : ℝ :=
 
 /-- The readout change with only the chosen block's parameter pair linearized. -/
 def localSlope (a χ : ℝ) (A B : Mat n) (x d : Vec n) : ℝ :=
-  dot d (fun i => tangentBranch a χ A B x d x i - branch A B x i)
+  ip d (fun i => tangentBranch a χ A B x d x i - branch A B x i)
 
 /-- The nonlinear remainder when only the chosen block's parameters are updated. -/
 def localRemainder (a χ : ℝ) (A B : Mat n) (x d : Vec n) : ℝ :=
-  dot d (fun i => trainedBranch a χ A B x d x i - tangentBranch a χ A B x d x i)
+  ip d (fun i => trainedBranch a χ A B x d x i - tangentBranch a χ A B x d x i)
 
 /-- CompleteP's ratio for the network output and the subset consisting of the two matrices of one block.
     Multiplication of both changes by the nonzero residual multiplier cancels. -/
@@ -52,8 +52,8 @@ lemma localSlope_eq (a χ : ℝ) (A B : Mat n) (x d : Vec n) :
     simp only [tangentBranch]
     ring
   unfold localSlope
-  rw [he, dot_add_right, dot_mv_adjoint, deltaA, deltaB, mv_rank, mv_rank,
-    dot_smul_right, dot_smul_right, dot_self, dot_self, dot_self, dot_self]
+  rw [he, ip_add_right, ip_mv_adjoint, deltaA, deltaB, mv_rank, mv_rank,
+    ip_mul_right, ip_mul_right, ip_self, ip_self, ip_self, ip_self]
   unfold descentMass
   ring
 
@@ -61,26 +61,26 @@ lemma localRemainder_eq (a χ : ℝ) (A B : Mat n) (x d : Vec n) :
     localRemainder a χ A B x d =
       a ^ 2 * χ ^ 2 * Stab.ms x * Stab.ms d * corr A B x d := by
   unfold localRemainder
-  rw [trained_sub_tangent, dot_smul_right, dot_self, dot_self]
+  rw [trained_sub_tangent, ip_mul_right, ip_self, ip_self]
   ring
 
 /-- Exact change of the readout when this block's two parameters are updated and the other blocks are fixed. -/
 lemma localStep_decomp (c a χ : ℝ) (A B : Mat n) (x d : Vec n) :
-    dot d (block c (fun i j => A i j + deltaA a χ B x d i j)
-      (fun i j => B i j + deltaB a χ A x d i j) x) - dot d (block c A B x) =
+    ip d (block c (fun i j => A i j + deltaA a χ B x d i j)
+      (fun i j => B i j + deltaB a χ A x d i j) x) - ip d (block c A B x) =
       c * localSlope a χ A B x d + c * localRemainder a χ A B x d := by
   rw [block_eq, block_eq]
-  change dot d (fun i => x i + c * trainedBranch a χ A B x d x i) -
-    dot d (fun i => x i + c * branch A B x i) = _
-  rw [dot_add_right, dot_add_right, dot_smul_right, dot_smul_right]
+  change ip d (fun i => x i + c * trainedBranch a χ A B x d x i) -
+    ip d (fun i => x i + c * branch A B x i) = _
+  rw [ip_add_right, ip_add_right, ip_mul_right, ip_mul_right]
   unfold localSlope localRemainder
-  rw [← dot_sub_right, ← dot_sub_right]
+  rw [← ip_sub_right, ← ip_sub_right]
   ring
 
 /-- The residual multiplier cancels from CompleteP's ratio, provided it is nonzero. -/
 lemma localStep_ratio (c a χ : ℝ) (A B : Mat n) (x d : Vec n) (hc : c ≠ 0) :
-    |dot d (block c (fun i j => A i j + deltaA a χ B x d i j)
-      (fun i j => B i j + deltaB a χ A x d i j) x) - dot d (block c A B x) -
+    |ip d (block c (fun i j => A i j + deltaA a χ B x d i j)
+      (fun i j => B i j + deltaB a χ A x d i j) x) - ip d (block c A B x) -
         c * localSlope a χ A B x d| / |c * localSlope a χ A B x d| =
       localLazyRatio a χ A B x d := by
   rw [localStep_decomp]

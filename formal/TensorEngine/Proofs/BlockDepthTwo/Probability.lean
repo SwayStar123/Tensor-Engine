@@ -21,8 +21,8 @@ def gapConstant (c0 a H R K : ℝ) : ℝ :=
 
 def outputGap (c a : ℝ) (χ : (Idx (2 * L) n → ℝ) → ℝ) (u v : Vec n)
     (W : Idx (2 * L) n → ℝ) : ℝ :=
-  |dot v (trained c a (χ W) L (gaussA W) (gaussB W) u v L)
-    - dot v (tangent c a (χ W) L (gaussA W) (gaussB W) u v L)|
+  |ip v (trained c a (χ W) L (gaussA W) (gaussB W) u v L)
+    - ip v (tangent c a (χ W) L (gaussA W) (gaussB W) u v L)|
 
 lemma trunc_eq_on_event {R : ℝ} {W : Idx (2 * L) n → ℝ}
     (hW : ∀ k, Stab.OpNormLe (fun i j => DepthRay.wOf W k i j / Real.sqrt n) R) :
@@ -167,8 +167,8 @@ theorem probability_gap_le {c0 a H K anet t ε : ℝ} (hn : 0 < n) (hL : 0 < L)
 
 /-- Finite coordinate-gradient SGD at the α = 1 normalized learning rate η L. -/
 def lossSGDGap (c0 η : ℝ) (ℓ : ℝ → ℝ) (u v : Vec n) (W : Idx (2 * L) n → ℝ) : ℝ :=
-  |dot v (actualSGD (c0 / L) (η * L) L ℓ (gaussA W) (gaussB W) u v)
-    - dot v (tangent (c0 / L) (η * c0)
+  |ip v (actualSGD (c0 / L) (η * L) L ℓ (gaussA W) (gaussB W) u v)
+    - ip v (tangent (c0 / L) (η * c0)
       (deriv ℓ (netOut (c0 / L) L (gaussA W) (gaussB W) u v))
       L (gaussA W) (gaussB W) u v L)|
 

@@ -12,7 +12,7 @@ open Finset Programs
 variable {n : ℕ}
 
 def netOut (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n) : ℝ :=
-  dot v (netX c A B u L)
+  ip v (netX c A B u L)
 
 /-- The coordinate gradients in the normalized matrix coordinates. -/
 def gradA (c χ : ℝ) (B : Mat n) (x d : Vec n) : Mat n :=
@@ -25,29 +25,29 @@ def gradB (c χ : ℝ) (A : Mat n) (x d : Vec n) : Mat n :=
 def vary (A : ℕ → Mat n) (l : ℕ) (V : Mat n) (t : ℝ) : ℕ → Mat n :=
   fun k i j => A k i j + if k = l then t * V i j else 0
 
-lemma dot_mv_adjoint (A : Mat n) (x y : Vec n) :
-    dot y (mv A x) = dot (mv (trans A) y) x := by
-  unfold dot mv trans
+lemma ip_mv_adjoint (A : Mat n) (x y : Vec n) :
+    ip y (mv A x) = ip (mv (trans A) y) x := by
+  unfold ip mv trans
   congr 1
   simp only [Finset.mul_sum, Finset.sum_mul]
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
 
-lemma dot_block_expand (c : ℝ) (A B : Mat n) (x d : Vec n) :
-    dot d (block c A B x) = dot d x + c * dot d (branch A B x) := by
-  simp only [block_eq, dot, mul_add, Finset.sum_add_distrib, add_div]
+lemma ip_block_expand (c : ℝ) (A B : Mat n) (x d : Vec n) :
+    ip d (block c A B x) = ip d x + c * ip d (branch A B x) := by
+  simp only [block_eq, ip, mul_add, Finset.sum_add_distrib, add_div]
   congr 1
   rw [← mul_div_assoc, Finset.mul_sum]
   congr 1
   exact Finset.sum_congr rfl fun i _ => by ring
 
-lemma dot_block_adjoint (c : ℝ) (A B : Mat n) (x y : Vec n) :
-    dot y (block c A B x) = dot (block c (trans B) (trans A) y) x := by
-  rw [dot_block_expand]
-  have h := dot_mv_adjoint A x (mv (trans B) y)
-  rw [← dot_mv_adjoint B (mv A x) y] at h
+lemma ip_block_adjoint (c : ℝ) (A B : Mat n) (x y : Vec n) :
+    ip y (block c A B x) = ip (block c (trans B) (trans A) y) x := by
+  rw [ip_block_expand]
+  have h := ip_mv_adjoint A x (mv (trans B) y)
+  rw [← ip_mv_adjoint B (mv A x) y] at h
   rw [branch, h]
-  simp only [block_eq, dot, branch, add_mul, Finset.sum_add_distrib, add_div]
+  simp only [block_eq, ip, branch, add_mul, Finset.sum_add_distrib, add_div]
   congr 1
   rw [← mul_div_assoc, Finset.mul_sum]
   congr 1
@@ -56,12 +56,12 @@ lemma dot_block_adjoint (c : ℝ) (A B : Mat n) (x y : Vec n) :
 /-- Moving the readout backward through the actual blocks preserves the pairing. -/
 lemma netOut_pairing (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n) :
     ∀ k, k ≤ L →
-      netOut c L A B u v = dot (netD c L A B v k) (netX c A B u (L - k))
+      netOut c L A B u v = ip (netD c L A B v k) (netX c A B u (L - k))
   | 0, _ => by simp [netOut, netD, stack]
   | k + 1, hk => by
       rw [netOut_pairing c L A B u v k (by omega)]
       have hindex : L - k = L - (k + 1) + 1 := by omega
-      rw [hindex, netX_succ, dot_block_adjoint, block_eq]
+      rw [hindex, netX_succ, ip_block_adjoint, block_eq]
       rfl
 
 lemma vary_zero (A : ℕ → Mat n) (l : ℕ) (V : Mat n) : vary A l V 0 = A := by
@@ -71,7 +71,7 @@ lemma vary_zero (A : ℕ → Mat n) (l : ℕ) (V : Mat n) : vary A l V 0 = A := 
 lemma netOut_varyA (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
     {l : ℕ} (hl : l < L) (V : Mat n) (t : ℝ) :
     netOut c L (vary A l V t) B u v =
-      dot (downstream c L A B v l)
+      ip (downstream c L A B v l)
         (block c (fun i j => A l i j + t * V i j) (B l) (netX c A B u l)) := by
   rw [netOut_pairing c L (vary A l V t) B u v (L - (l + 1)) (by omega)]
   have hi : L - (L - (l + 1)) = l + 1 := by omega
@@ -93,7 +93,7 @@ lemma netOut_varyA (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
 lemma netOut_varyB (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
     {l : ℕ} (hl : l < L) (V : Mat n) (t : ℝ) :
     netOut c L A (vary B l V t) u v =
-      dot (downstream c L A B v l)
+      ip (downstream c L A B v l)
         (block c (A l) (fun i j => B l i j + t * V i j) (netX c A B u l)) := by
   rw [netOut_pairing c L A (vary B l V t) u v (L - (l + 1)) (by omega)]
   have hi : L - (L - (l + 1)) = l + 1 := by omega
@@ -112,10 +112,10 @@ lemma netOut_varyB (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
   rw [he]
   rfl
 
-lemma dot_mv_line (t : ℝ) (A V : Mat n) (x d : Vec n) :
-    dot d (mv (fun i j => A i j + t * V i j) x) =
-      dot d (mv A x) + t * dot d (mv V x) := by
-  simp only [dot, mv, add_mul, Finset.sum_add_distrib, mul_add, add_div]
+lemma ip_mv_line (t : ℝ) (A V : Mat n) (x d : Vec n) :
+    ip d (mv (fun i j => A i j + t * V i j) x) =
+      ip d (mv A x) + t * ip d (mv V x) := by
+  simp only [ip, mv, add_mul, Finset.sum_add_distrib, mul_add, add_div]
   congr 1
   rw [← mul_div_assoc, Finset.mul_sum]
   congr 1
@@ -124,27 +124,27 @@ lemma dot_mv_line (t : ℝ) (A V : Mat n) (x d : Vec n) :
   exact Finset.sum_congr rfl fun j _ => by ring
 
 lemma rank_pairing (c : ℝ) (d x : Vec n) (V : Mat n) :
-    (∑ i, ∑ j, rank c d x i j * V i j) = c * dot d (mv V x) := by
-  simp only [rank, dot, mv, div_eq_mul_inv, Finset.mul_sum, Finset.sum_mul]
+    (∑ i, ∑ j, rank c d x i j * V i j) = c * ip d (mv V x) := by
+  simp only [rank, ip, mv, div_eq_mul_inv, Finset.mul_sum, Finset.sum_mul]
   exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
 
 lemma block_varyA_affine (c t : ℝ) (A B V : Mat n) (x d : Vec n) :
-    dot d (block c (fun i j => A i j + t * V i j) B x) =
-      dot d (block c A B x) + t * (∑ i, ∑ j, gradA c 1 B x d i j * V i j) := by
-  simp only [dot_block_expand, branch, dot_mv_adjoint B, dot_mv_line, gradA, mul_one, rank_pairing]
+    ip d (block c (fun i j => A i j + t * V i j) B x) =
+      ip d (block c A B x) + t * (∑ i, ∑ j, gradA c 1 B x d i j * V i j) := by
+  simp only [ip_block_expand, branch, ip_mv_adjoint B, ip_mv_line, gradA, mul_one, rank_pairing]
   ring
 
 lemma block_varyB_affine (c t : ℝ) (A B V : Mat n) (x d : Vec n) :
-    dot d (block c A (fun i j => B i j + t * V i j) x) =
-      dot d (block c A B x) + t * (∑ i, ∑ j, gradB c 1 A x d i j * V i j) := by
-  simp only [dot_block_expand, branch, dot_mv_line, gradB, mul_one, rank_pairing]
+    ip d (block c A (fun i j => B i j + t * V i j) x) =
+      ip d (block c A B x) + t * (∑ i, ∑ j, gradB c 1 A x d i j * V i j) := by
+  simp only [ip_block_expand, branch, ip_mv_line, gradB, mul_one, rank_pairing]
   ring
 
 /-- Both matrices of one block may be changed while every other block is frozen. -/
 lemma netOut_varyAB (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
     {l : ℕ} (hl : l < L) (VA VB : Mat n) (t : ℝ) :
     netOut c L (vary A l VA t) (vary B l VB t) u v =
-      dot (downstream c L A B v l)
+      ip (downstream c L A B v l)
         (block c (fun i j => A l i j + t * VA i j)
           (fun i j => B l i j + t * VB i j) (netX c A B u l)) := by
   rw [netOut_pairing c L (vary A l VA t) (vary B l VB t) u v (L - (l + 1)) (by omega)]
@@ -168,7 +168,7 @@ lemma netOut_varyAB (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
 
 lemma netOut_executed (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n) :
     netOut c L A B u v = Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => v) (netX c A B u L) 0 := by
-  simp [netOut, dot, Ops.linear_apply, div_eq_mul_inv]
+  simp [netOut, ip, Ops.linear_apply, div_eq_mul_inv]
 
 /-- The first-matrix formula is the derivative of the full-network loss in every matrix direction. -/
 theorem gradA_hasDerivAt (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)

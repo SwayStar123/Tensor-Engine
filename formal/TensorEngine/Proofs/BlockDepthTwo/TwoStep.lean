@@ -87,17 +87,12 @@ theorem secondSGD_eq_trained (c η : ℝ) (L : ℕ) (ℓ : ℝ → ℝ) (A B : �
       trained c (η * c) (deriv ℓ (netOut c L A₁ B₁ u v)) L A₁ B₁ u v L :=
   actualSGD_eq_trained c η L ℓ _ _ u v hℓ
 
-lemma dot_comm (x y : Vec n) : dot x y = dot y x := by
-  unfold dot
-  congr 1
-  exact sum_congr rfl fun i _ => mul_comm _ _
+lemma ip_add_left (x y z : Vec n) :
+    ip (fun i => x i + y i) z = ip x z + ip y z := by
+  simp [ip, add_mul, sum_add_distrib, add_div]
 
-lemma dot_add_left (x y z : Vec n) :
-    dot (fun i => x i + y i) z = dot x z + dot y z := by
-  simp [dot, add_mul, sum_add_distrib, add_div]
-
-lemma corr_eq_readout (A B : Mat n) (x d : Vec n) : corr A B x d = dot d (branch A B x) := by
-  rw [branch, dot_mv_adjoint, dot_comm]
+lemma corr_eq_readout (A B : Mat n) (x d : Vec n) : corr A B x d = ip d (branch A B x) := by
+  rw [branch, ip_mv_adjoint, ip_comm]
   rfl
 
 /-- The self-induced correlation of both updated matrices, evaluated at the old signals. -/
@@ -109,9 +104,9 @@ theorem corr_updated_frozen (a χ : ℝ) (A B : Mat n) (x d : Vec n) :
   have hr := localRemainder_eq a χ A B x d
   unfold localSlope at hs
   unfold localRemainder at hr
-  rw [← dot_sub_right] at hs hr
+  rw [← ip_sub_right] at hs hr
   rw [corr_eq_readout]
-  change dot d (trainedBranch a χ A B x d x) = _
+  change ip d (trainedBranch a χ A B x d x) = _
   rw [corr_eq_readout] at hr ⊢
   linarith
 
@@ -119,7 +114,7 @@ theorem corr_updated_frozen (a χ : ℝ) (A B : Mat n) (x d : Vec n) :
 lemma corr_changed_signals (A B : Mat n) (x d dx dd : Vec n) :
     corr A B (fun i => x i + dx i) (fun i => d i + dd i) =
       corr A B x d + corr A B dx d + corr A B x dd + corr A B dx dd := by
-  simp only [corr, mv_add_input, dot_add_left, dot_add_right]
+  simp only [corr, mv_add_input, ip_add_left, ip_add_right]
   ring
 
 /-- The learned pairing has three additional terms once the whole first step is executed. -/

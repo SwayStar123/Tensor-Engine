@@ -96,7 +96,7 @@ theorem secondSGD_gap_initial_event {c η a R δ r : ℝ} (hn : 0 < n)
     (henergy : R ^ 2 * (2 * δ + δ ^ 2) ≤ 1 / 32)
     (herror : (1 + 16 * a ^ 2) * (r + R ^ 2 * (2 * δ + δ ^ 2)) +
       (R + 4 * a * R) ^ 2 * (8 * δ + 4 * δ ^ 2) ≤ a / 32) :
-    dot u (secondSGD c η L id A B u u) - dot u (secondTangent c η L id A B u u)
+    ip u (secondSGD c η L id A B u u) - ip u (secondTangent c η L id A B u u)
       ≤ -(L : ℝ) * c * a ^ 3 / 256 := by
   let S := R + 4 * a * R
   let U := 4 * a * S
@@ -139,17 +139,17 @@ theorem secondSGD_gap_initial_event {c η a R δ r : ℝ} (hn : 0 < n)
   have hbudget : (1 / 2 : ℝ) ≤ Stab.ms u - 2 * nrm u * δ - δ ^ 2 := by
     rw [hmsu, hu]
     nlinarith [sq_nonneg (δ - 1 / 8)]
-  have hxy : ∀ l < L, (1 / 2 : ℝ) ≤ dot (x l) (y l) := by
+  have hxy : ∀ l < L, (1 / 2 : ℝ) ≤ ip (x l) (y l) := by
     intro l hl
-    exact hbudget.trans (dot_near_boundary_lower hδ u (x l) (y l) (hb₁.1 l hl.le) (hy l hl.le))
-  have hdd : ∀ l < L, (1 / 2 : ℝ) ≤ dot (downstream c L A₂ B₂ u l) (d l) := by
+    exact hbudget.trans (ip_near_boundary_lower hδ u (x l) (y l) (hb₁.1 l hl.le) (hy l hl.le))
+  have hdd : ∀ l < L, (1 / 2 : ℝ) ≤ ip (downstream c L A₂ B₂ u l) (d l) := by
     intro l hl
-    exact hbudget.trans (dot_near_boundary_lower hδ u _ _ (hb₂.2 l hl) (hb₁.2 l hl))
+    exact hbudget.trans (ip_near_boundary_lower hδ u _ _ (hb₂.2 l hl) (hb₁.2 l hl))
   have hgap := stack_trained_tangent_readout_le c a 1 (1 / 2) (a / 64) L A₁ B₁ x d u u
     hc (by norm_num) (by positivity) hlearned hxy hdd
   rw [secondSGD_eq_trained c η L id A B u u differentiableAt_id]
   simp only [secondTangent, deriv_id, hrate]
-  change dot u (trained c a 1 L A₁ B₁ u u L) - dot u (tangent c a 1 L A₁ B₁ u u L) ≤ _
+  change ip u (trained c a 1 L A₁ B₁ u u L) - ip u (tangent c a 1 L A₁ B₁ u u L) ≤ _
   exact hgap.trans_eq (by ring)
 
 /-- The second-step whole-network gap also has a depth-independent upper bound from initialization. -/
@@ -159,7 +159,7 @@ theorem secondSGD_gap_initial_event_upper {c η a R δ : ℝ} (hn : 0 < n)
     (hA : ∀ l < L, Stab.OpNormLe (A l) R) (hB : ∀ l < L, Stab.OpNormLe (B l) R)
     (hu : nrm u = 1)
     (hsmall : Real.exp (|c| * ((R + 4 * a * R) + 4 * a * (R + 4 * a * R)) ^ 2 * L) - 1 ≤ δ) :
-    |dot u (secondSGD c η L id A B u u) - dot u (secondTangent c η L id A B u u)| ≤ 2 * δ := by
+    |ip u (secondSGD c η L id A B u u) - ip u (secondTangent c η L id A B u u)| ≤ 2 * δ := by
   let S := R + 4 * a * R
   let T := S + 4 * a * S
   let A₁ := sgdMatricesA c η L id A B u u
@@ -189,7 +189,7 @@ theorem secondSGD_gap_initial_event_upper {c η a R δ : ℝ} (hn : 0 < n)
     linarith
   rw [secondSGD_eq_trained c η L id A B u u differentiableAt_id]
   simp only [secondTangent, deriv_id, hrate]
-  rw [dot_sub_right]
+  rw [ip_sub_right]
   exact (abs_avg_le _ _).trans (by simpa only [hu, one_mul] using hnorm)
 
 #print axioms trained_tangent_boundary_bounds

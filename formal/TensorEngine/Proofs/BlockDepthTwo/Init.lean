@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.BlockDepthTwo
 
-open Programs (Idx matsLaw stdG mv)
+open Programs (Idx matsLaw stdG mv ip)
 open Programs.Stab (ms)
 open DepthRay (Det block_sq block_orth)
 open DepthRay.DriftHalf (Mom)
@@ -30,7 +30,7 @@ lemma mom_corr (A B : (Idx M n → ℝ) → Mat n) (x d : (Idx M n → ℝ) → 
     Mom fun Ws => corr (A Ws) (B Ws) (x Ws) (d Ws) := by
   have h := Mom.sum Finset.univ fun i _ => (mom_mv A x hA hx i).mul
     (mom_mv (fun Ws => trans (B Ws)) d (fun i j => hB j i) hd i)
-  exact (h.const_mul (n : ℝ)⁻¹).congr fun Ws => by simp only [corr, dot]; ring
+  exact (h.const_mul (n : ℝ)⁻¹).congr fun Ws => by simp only [corr, ip]; ring
 
 def gindex (a : Fin M) (t : Bool) (i j : Fin n) : Idx M n :=
   if t then (a, j, i) else (a, i, j)

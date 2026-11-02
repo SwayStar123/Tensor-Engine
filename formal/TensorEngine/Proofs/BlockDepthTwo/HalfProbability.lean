@@ -84,8 +84,8 @@ theorem half_probability_gap_le {c0 η H K anet t s ε : ℝ} (hn : 0 < n) (hL :
 
 /-- Coordinate-gradient SGD at the square-root depth scale and normalized rate η. -/
 def halfLossSGDGap (c0 η : ℝ) (ℓ : ℝ → ℝ) (u v : Vec n) (W : Idx (2 * L) n → ℝ) : ℝ :=
-  |dot v (actualSGD (c0 / Real.sqrt L) η L ℓ (gaussA W) (gaussB W) u v)
-    - dot v (tangent (c0 / Real.sqrt L) (η * c0 / Real.sqrt L)
+  |ip v (actualSGD (c0 / Real.sqrt L) η L ℓ (gaussA W) (gaussB W) u v)
+    - ip v (tangent (c0 / Real.sqrt L) (η * c0 / Real.sqrt L)
       (deriv ℓ (netOut (c0 / Real.sqrt L) L (gaussA W) (gaussB W) u v))
       L (gaussA W) (gaussB W) u v L)|
 

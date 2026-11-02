@@ -25,24 +25,22 @@ lemma mv_sub_input (A : Mat n) (y z : Vec n) :
   funext i
   simp [mv, mul_sub, sum_sub_distrib]
 
-lemma mv_rank (s : ℝ) (x y z : Vec n) : mv (rank s x y) z = fun i => s * dot y z * x i := by
+lemma mv_rank (s : ℝ) (x y z : Vec n) : mv (rank s x y) z = fun i => s * ip y z * x i := by
   funext i
-  simp only [mv, rank, dot, sum_div, sum_mul, mul_sum]
+  simp only [mv, rank, ip, sum_div, sum_mul, mul_sum]
   exact sum_congr rfl fun j _ => by ring
 
-lemma dot_smul_right (x y : Vec n) (s : ℝ) : dot x (fun i => s * y i) = s * dot x y := by
-  simp only [dot, ← mul_div_assoc, mul_sum]
-  congr 1
-  exact sum_congr rfl fun i _ => by ring
+lemma ip_mul_right (x y : Vec n) (s : ℝ) : ip x (fun i => s * y i) = s * ip x y :=
+  ip_smul_right s x y
 
 lemma trained_sub_tangent (a χ : ℝ) (A B : Mat n) (x d y : Vec n) :
     (fun i => trainedBranch a χ A B x d y i - tangentBranch a χ A B x d y i)
-      = fun i => a ^ 2 * χ ^ 2 * corr A B x d * dot x y * d i := by
+      = fun i => a ^ 2 * χ ^ 2 * corr A B x d * ip x y * d i := by
   unfold trainedBranch tangentBranch branch
   simp only [mv_add_weight, mv_add_input]
   have hcross : mv (deltaB a χ A x d) (mv (deltaA a χ B x d) y)
-      = fun i => a ^ 2 * χ ^ 2 * corr A B x d * dot x y * d i := by
-    rw [deltaA, deltaB, mv_rank, mv_rank, dot_smul_right]
+      = fun i => a ^ 2 * χ ^ 2 * corr A B x d * ip x y * d i := by
+    rw [deltaA, deltaB, mv_rank, mv_rank, ip_mul_right]
     funext i
     simp only [corr]
     ring
@@ -56,9 +54,9 @@ lemma nrm_trained_sub_tangent (a χ : ℝ) (A B : Mat n) (x d y : Vec n) :
   rw [trained_sub_tangent, nrm_smul]
   have h := abs_avg_le x y
   have hd := nrm_nonneg d
-  change |dot x y| ≤ nrm x * nrm y at h
+  change |ip x y| ≤ nrm x * nrm y at h
   rw [abs_mul, abs_mul, abs_mul, abs_of_nonneg (sq_nonneg a), abs_of_nonneg (sq_nonneg χ)]
-  calc a ^ 2 * χ ^ 2 * |corr A B x d| * |dot x y| * nrm d
+  calc a ^ 2 * χ ^ 2 * |corr A B x d| * |ip x y| * nrm d
       ≤ a ^ 2 * χ ^ 2 * |corr A B x d| * (nrm x * nrm y) * nrm d := by
         gcongr
     _ = _ := by ring
@@ -300,9 +298,9 @@ theorem trained_tangent_bound {c a χ R K : ℝ} (hn : 0 < n) (hR : 0 ≤ R) (hK
   exact stack_trained_tangent_bound hn hR hD A B (netX c A B u) (downstream c L A B v) u L
     hA hB (fun l hl => hb.1 l (by omega)) hb.2
 
-lemma dot_sub_right (w x y : Vec n) :
-    dot w x - dot w y = dot w (fun i => x i - y i) := by
-  simp [dot, mul_sub, sum_sub_distrib, sub_div]
+lemma ip_sub_right (w x y : Vec n) :
+    ip w x - ip w y = ip w (fun i => x i - y i) := by
+  simp [ip, mul_sub, sum_sub_distrib, sub_div]
 
 /-- A fixed readout of the full trained and block-linearized stacks. -/
 theorem trained_tangent_output_bound {c a χ R K : ℝ} (hn : 0 < n) (hR : 0 ≤ R) (hK : 0 ≤ K)
@@ -310,12 +308,12 @@ theorem trained_tangent_output_bound {c a χ R K : ℝ} (hn : 0 < n) (hR : 0 ≤
     (hA : ∀ l < L, Stab.OpNormLe (A l) R) (hB : ∀ l < L, Stab.OpNormLe (B l) R)
     (hu : nrm u ≤ K) (hv : nrm v ≤ K) :
     let D := Real.exp (|c| * R ^ 2 * L) * K
-    |dot w (trained c a χ L A B u v L) - dot w (tangent c a χ L A B u v L)|
+    |ip w (trained c a χ L A B u v L) - ip w (tangent c a χ L A B u v L)|
       ≤ nrm w * (Real.exp (2 * (|c| * (R + |a * χ| * R * D ^ 2) ^ 2 * L))
         * nrm u * |c| * (a ^ 2 * χ ^ 2 * D ^ 2)
         * ∑ l ∈ range L, |corr (A l) (B l) (netX c A B u l) (downstream c L A B v l)|) := by
   dsimp only
-  rw [dot_sub_right]
+  rw [ip_sub_right]
   exact (abs_avg_le _ _).trans (mul_le_mul_of_nonneg_left
     (trained_tangent_bound hn hR hK A B u v L hA hB hu hv) (nrm_nonneg w))
 

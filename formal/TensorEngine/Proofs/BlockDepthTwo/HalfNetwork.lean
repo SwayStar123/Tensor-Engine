@@ -22,8 +22,8 @@ def crossOp (c a χ : ℝ) (A B : Mat n) (x d : Vec n) : E n →L[ℝ] E n :=
 
 lemma cross_mv (a χ : ℝ) (A B : Mat n) (x d y : Vec n) :
     mv (deltaB a χ A x d) (mv (deltaA a χ B x d) y)
-      = fun i => a ^ 2 * χ ^ 2 * corr A B x d * dot x y * d i := by
-  rw [deltaA, deltaB, mv_rank, mv_rank, dot_smul_right]
+      = fun i => a ^ 2 * χ ^ 2 * corr A B x d * ip x y * d i := by
+  rw [deltaA, deltaB, mv_rank, mv_rank, ip_mul_right]
   funext i
   simp only [corr]
   ring
@@ -88,7 +88,7 @@ lemma trainedOp_toLp (c a χ : ℝ) (A B : Mat n) (x d y : Vec n) :
   ext i
   have hcross := congrFun (trained_sub_tangent a χ A B x d y) i
   change (y i + c * tangentBranch a χ A B x d y i) +
-    c * (a ^ 2 * χ ^ 2 * corr A B x d * dot x y * d i) = y i + c * trainedBranch a χ A B x d y i
+    c * (a ^ 2 * χ ^ 2 * corr A B x d * ip x y * d i) = y i + c * trainedBranch a χ A B x d y i
   rw [← hcross]
   ring
 
@@ -223,7 +223,7 @@ theorem outputGap_half_on_event {L : ℕ} {c0 η H R M K : ℝ}
           |c0 / s| * (|η * c0 / s| * H * R * D ^ 2) ^ 2) * L)) *
         (|c0 / s| * (η * c0 / s) ^ 2 * H ^ 2 * D ^ 2) * S := by
     unfold outputGap
-    rw [dot_sub_right]
+    rw [ip_sub_right]
     have h1 := (abs_avg_le v _).trans (mul_le_mul_of_nonneg_left h (nrm_nonneg v))
     change _ ≤ nrm v * (nrm u * M ^ 2 * Real.exp _ * _ * S) at h1
     refine h1.trans ?_

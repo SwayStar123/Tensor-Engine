@@ -83,9 +83,6 @@ lemma nrm_netD_lower {c R : ℝ} (hR : 0 ≤ R) (hsmall : |c| * R ^ 2 ≤ 1)
 private lemma unit_ms : Stab.ms (fun _ : Fin 1024 => (1 : ℝ)) = 1 := by
   simp [Stab.ms]
 
-private lemma unit_nrm : nrm (fun _ : Fin 1024 => (1 : ℝ)) = 1 := by
-  simp [nrm, unit_ms]
-
 /-- The local derivative has the expected inverse-depth scale on two explicit initialization events. -/
 theorem firstDerivative_witness_lower {W : Idx (2 * 1024) 1024 → ℝ}
     (hW : ∀ k, Stab.OpNormLe (fun i j => DepthRay.wOf W k i j / Real.sqrt 1024) 8)
@@ -98,7 +95,7 @@ theorem firstDerivative_witness_lower {W : Idx (2 * 1024) 1024 → ℝ}
     (fun l _ => hW (2 * l)) (fun l _ => hW (2 * l + 1)) 1023 (by norm_num)
   change (1 - (1023 : ℝ) * (|((1 / 128) / 1024 : ℝ)| * 8 ^ 2)) *
     nrm (fun _ : Fin 1024 => (1 : ℝ)) ≤ nrm d at hd
-  rw [unit_nrm] at hd
+  rw [ones_nrm (n := 1024) (by norm_num)] at hd
   have hdhalf : (1 / 2 : ℝ) ≤ nrm d := by norm_num at hd; linarith
   have hdms : (1 / 4 : ℝ) ≤ Stab.ms d := by rw [← nrm_sq]; nlinarith
   have hm : (1 / 64 : ℝ) ≤ descentMass (gaussA W 0) (gaussB W 0) (fun _ => 1) d := by
