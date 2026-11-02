@@ -1,7 +1,6 @@
 """Linear reductions over position axes, including growing pooled counts."""
 from ..assumptions import Stated
 from ..capture import averaged
-from ..claims import EQUICORRELATED_SUM          # read by its rule's sums (`rules.sum_gains`, not the rule set)
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, Primitive, passes

@@ -256,12 +256,7 @@ PER_BLOCK_ACTION = Stated(
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
-    "Growing untied init-map propagation (PROP) is read independently over depth, also over ops whose maps have no "
-    "decorrelating init map of their own; this assumes a depth-uniform init-map prefix bound: each block's init map "
-    "(an `Acting` with `decorrelates`: drawn independently per block with mean zero) acts on a vector whose "
-    "distribution, under the history, its sign flip leaves unchanged. Gradient training breaks that (the gradients "
-    "read the map); where it holds the reading is a theorem for the pre-norm stack "
-    "(`prenorm_stream_init_part_one`, `prenorm_hdepth_from_symmetry`).",
+    "Untied PROP is read independently over depth: assumes each block's init map is sign-flip symmetric given history.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 

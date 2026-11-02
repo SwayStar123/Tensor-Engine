@@ -103,8 +103,6 @@ _BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) �
 _SYM_EXTRA = """ Rules.TrainedDeep.PNMeas M →
   (∀ N, ∀ l < Lb N, Rules.TrainedDeep.BSym M (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) N l) →""" + _MEAS_HYPS
 
-_W = "Rules.TrainedDeep.Witness"
-
 MUON_STEP_OPBOUND = Claim(
     name="muon_step_opbound",
     used_by=("the update response of the Muon / orthogonalised transform on a layer whose step is a learning rate times "

@@ -5,7 +5,6 @@ from collections import Counter
 import math
 
 from ..assumptions import Stated
-from ..claims import EQUICORRELATED_SUM          # read by its rule's sums (`rules.sum_gains`, not the rule set)
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, const
