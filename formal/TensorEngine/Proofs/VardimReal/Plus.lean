@@ -135,21 +135,35 @@ theorem average_gap (hn : ∀ c, 0 < n c) {k : ℕ} (c : C) (g : (Fin k → ℝ)
     (hg : ∀ u v, |g u - g v| ≤ Lg * ∑ j, |u j - v j|) :
     |empiricalAverage S n (execute S n W k) c g - empiricalAverage S n (execute (S.freeze α) n W k) c g| ≤
       Lg * ∑ j : Fin k, vectorGap S n W α j := by
-  have he := vector_average_comparison le_rfl (hn c) (hn c)
-    (fun j => WithLp.toLp 2 fun i => history S c (execute S n W k) i j)
-    (fun j => WithLp.toLp 2 fun i => history S c (execute (S.freeze α) n W k) i j) g hLg hg
-  have hc : (n c : ℝ) / n c = 1 := div_self (by exact_mod_cast (hn c).ne')
-  rw [hc, sub_self, zero_mul, zero_mul, add_zero, one_mul, mul_sum] at he
-  rw [mul_sum]
-  refine (show _ ≤ _ from he).trans (sum_le_sum fun j _ => mul_le_mul_of_nonneg_left ?_ hLg)
-  have hp : pad (WithLp.toLp 2 fun i : Fin (n c) => history S c (execute S n W k) i j) -
-      (WithLp.toLp 2 fun i : Fin (n c) => history S c (execute (S.freeze α) n W k) i j) =
-      WithLp.toLp 2 fun i : Fin (n c) =>
-        history S c (execute S n W k) i j - history S c (execute (S.freeze α) n W k) i j := by
-    ext i
-    simp [pad]
-  rw [hp, div_le_iff₀ (Real.sqrt_pos.2 (by exact_mod_cast hn c)), mul_comm]
-  exact history_gap W α hn c j
+  have hn' : (0 : ℝ) < n c := by exact_mod_cast hn c
+  have hrow : ∀ j : Fin k, ∑ i : Fin (n c),
+      |history S c (execute S n W k) i j - history S c (execute (S.freeze α) n W k) i j| ≤
+        n c * vectorGap S n W α j := by
+    intro j
+    let v : Vec (n c) := WithLp.toLp 2 fun i =>
+      history S c (execute S n W k) i j - history S c (execute (S.freeze α) n W k) i j
+    have hcs := Real.sum_mul_le_sqrt_mul_sqrt univ (fun _ => (1 : ℝ)) fun i => |v i|
+    have hv : Real.sqrt (∑ i, |v i| ^ 2) = ‖v‖ := by
+      simp only [EuclideanSpace.norm_eq, Real.norm_eq_abs]
+    simp only [one_mul, one_pow, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one, hv] at hcs
+    calc _ = ∑ i, |v i| := rfl
+      _ ≤ Real.sqrt (n c) * ‖v‖ := hcs
+      _ ≤ Real.sqrt (n c) * (Real.sqrt (n c) * vectorGap S n W α j) :=
+        mul_le_mul_of_nonneg_left (history_gap W α hn c j) (Real.sqrt_nonneg _)
+      _ = _ := by rw [← mul_assoc, Real.mul_self_sqrt hn'.le]
+  unfold empiricalAverage
+  rw [← sub_div, ← sum_sub_distrib, abs_div, abs_of_pos hn', div_le_iff₀ hn']
+  calc _ ≤ ∑ i : Fin (n c), Lg * ∑ j : Fin k,
+        |history S c (execute S n W k) i j - history S c (execute (S.freeze α) n W k) i j| :=
+        (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => hg _ _)
+    _ = Lg * ∑ j : Fin k, ∑ i : Fin (n c),
+        |history S c (execute S n W k) i j - history S c (execute (S.freeze α) n W k) i j| := by
+      rw [← mul_sum, sum_comm]
+    _ ≤ Lg * ∑ j : Fin k, n c * vectorGap S n W α j :=
+      mul_le_mul_of_nonneg_left (sum_le_sum fun j _ => hrow j) hLg
+    _ = _ := by
+      rw [← mul_sum]
+      ring
 
 /-- The input gap: moment gaps enter every coordinate, history gaps their own class. -/
 private theorem input_gap {T : ℕ} {L : ℝ} (J : JointLipschitzProgram S T L) (hn : ∀ c, 0 < n c) {k : ℕ}
@@ -326,8 +340,9 @@ theorem frozenGap_cvp [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) {T : 
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c)))
     {b : ℕ} (hb : b < T) : CvP (fun m => law S (n m)) (fun m W => frozenGap S (n m) W (S.alpha ρ) b) 0 := by
   let β := fun t => if t < b then S.alpha ρ t else 0
-  have h := (netsor_master_vardim_real_lipschitz (S.freeze β) ρ hρ ((J.freeze β).mono hb.le) J.L_nonneg
-    (S.momentClass b) (S.ψ b fun t : Fin b => S.alpha ρ t) (J.moment_frozen hb _) n hn).congr_lim
+  have h := (netsor_master_vardim_real_deg1_test (S.freeze β) ρ hρ ((J.freeze β).mono hb.le)
+    (S.momentClass b) (S.ψ b fun t : Fin b => S.alpha ρ t) (pl1_of_lipschitz J.L_nonneg (J.moment_frozen hb _))
+    n hn).congr_lim
     (S.alpha_eq ρ b).symm
   have he : ∀ m (W : WIdx S (n m) → ℝ), empiricalAverage (S.freeze β) (n m) (execute (S.freeze β) (n m) W b)
       (S.momentClass b) (S.ψ b fun t : Fin b => S.alpha ρ t) =
@@ -383,7 +398,7 @@ theorem netsor_plus_master_vardim_real_lipschitz [Fintype C] (ρ : C → ℝ) (h
       rw [Fin.sum_univ_eq_sum_range (vectorGap S (n m) W α)] at ha
       rw [mul_assoc]
       exact ha.trans (mul_le_mul_of_nonneg_left (hv.trans (hm.1 W hW)) hLψ)
-    have hF := netsor_master_vardim_real_lipschitz (S.freeze α) ρ hρ (J.freeze α) hLψ c ψ hψ n hn
+    have hF := netsor_master_vardim_real_deg1_test (S.freeze α) ρ hρ (J.freeze α) c ψ (pl1_of_lipschitz hLψ hψ) n hn
     exact ((hd.add hF).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)
   · intro b hb
     have hd : CvP (fun m => law S (n m)) (fun m W => moments S (n m) (execute S (n m) W T) b - α b) 0 := by

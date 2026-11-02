@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Blocks.CDCNonlinearWitness
 import TensorEngine.Proofs.Blocks.CDCBackpropStacked
 import TensorEngine.Proofs.VardimReal.Coupled
 import TensorEngine.Proofs.VardimReal.RealRecursion
+import TensorEngine.Proofs.VardimReal.Plus
 import TensorEngine.Proofs.Blocks.CDCFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
 open MeasureTheory
@@ -238,5 +239,18 @@ def cdc_master_real_ratios_identity : Prop :=
     ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
       Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
+
+/-- For an engine CDC program (VardimReal.execute) with causal scalar moments (moment b averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly l1-Lipschitz in moments and history (no rank hypothesis), an l1-Lipschitz test psi and widths n_c(m)/m -> rho_c > 0: the class average of psi converges in probability to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every moment b < T converges in probability to alpha_b. NOT covered: pseudo-Lipschitz maps or tests, moments read before they are computed.
+    Used by: No rule consumes this claim; it extends cdc_master_real_ratios to scalar moment feedback.. -/
+def cdc_plus_master_real_ratios_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
+    ∀ {T : ℕ} {L Lψ : ℝ} (J : VardimReal.JointLipschitzProgram S T L), 0 ≤ Lψ →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), (∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) →
+    ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+      Programs.CvP (fun m => VardimReal.law S (n m))
+        (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ)
+        ((S.freeze (S.alpha ρ)).realLimit ρ c ψ) ∧
+      ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m))
+        (fun m W => VardimReal.moments S (n m) (VardimReal.execute S (n m) W T) b) (S.alpha ρ b)
 
 end TensorEngine

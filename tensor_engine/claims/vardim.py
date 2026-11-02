@@ -1,4 +1,4 @@
-"""Checked CDC limits: commensurate rays, and real ratios for Lipschitz moment-free programs.
+"""Checked CDC limits: commensurate rays, and real ratios (moment-free, and with Lipschitz moment feedback).
 
 No rule computes from these claims. The graph regressions compare the executed engine and
 its TP calculator with the proved dense-network limits; particle conditioning is numerical.
@@ -16,6 +16,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCBackpropStacked",
     "TensorEngine.Proofs.VardimReal.Coupled",
     "TensorEngine.Proofs.VardimReal.RealRecursion",
+    "TensorEngine.Proofs.VardimReal.Plus",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
 )
@@ -488,12 +489,38 @@ CDC_MASTER_REAL_RATIOS = Claim(
     evaluator=real_ratio_limit,
 )
 
+CDC_PLUS_MASTER_REAL_RATIOS = Claim(
+    name="cdc_plus_master_real_ratios",
+    used_by="No rule consumes this claim; it extends cdc_master_real_ratios to scalar moment feedback.",
+    statement=(
+        "For an engine CDC program (VardimReal.execute) with causal scalar moments (moment b averages "
+        "psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment "
+        "maps psi_b jointly l1-Lipschitz in moments and history (no rank hypothesis), an l1-Lipschitz test psi and "
+        "widths n_c(m)/m -> rho_c > 0: the class average of psi converges in probability to E psi(Z_rho) of the "
+        "program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio "
+        "limit of psi_b(alpha_<b; .) under the program frozen below b), and every moment b < T converges in "
+        "probability to alpha_b. NOT covered: pseudo-Lipschitz maps or tests, moments read before they are computed."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
+  ∀ {T : ℕ} {L Lψ : ℝ} (J : VardimReal.JointLipschitzProgram S T L), 0 ≤ Lψ →
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), (∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) →
+  ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+    Programs.CvP (fun m => VardimReal.law S (n m))
+      (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ)
+      ((S.freeze (S.alpha ρ)).realLimit ρ c ψ) ∧
+    ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m))
+      (fun m W => VardimReal.moments S (n m) (VardimReal.execute S (n m) W T) b) (S.alpha ρ b)
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
           CDC_CHANNEL_WITNESS, CDC_MASTER_COMMENSURATE, CDC_ZDOT_IDENTIFICATION,
           CDC_PLUS_MASTER_COMMENSURATE, CDC_MOMENT_FEEDBACK_WITNESS, CDC_SILU_UNIVERSALITY_WITNESS,
-          CDC_MASTER_REAL_RATIOS)
+          CDC_MASTER_REAL_RATIOS, CDC_PLUS_MASTER_REAL_RATIOS)
 EXTRA_THEOREMS = (
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
     "Blocks.RectangularTranspose.deviation_le",
