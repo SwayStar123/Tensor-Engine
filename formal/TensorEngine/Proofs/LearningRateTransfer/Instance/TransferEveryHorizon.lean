@@ -1,4 +1,4 @@
-/- Order-one learning-rate transfer at every horizon T ≥ 1 (target 1, window [1/4, 5] ∋ 1/K): the one-step root η*
+/- Order-one argmin-set transfer at every horizon T ≥ 1 (target 1, window [1/4, 5] ∋ 1/K): the one-step root η*
    stays a zero-loss optimum of the T-step limit loss, every executed argmin selector converges to the limit argmin
    set, and that set is not the frozen-kernel model's {1/K}. -/
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon
@@ -14,8 +14,8 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance
 
-/-- At every horizon T ≥ 1 the network's output is 0 with slope TK at η = 0 (as the frozen-kernel model's), η* stays a
-    zero-loss optimum, executed argmin selectors approach the limit argmin set S_T, and S_T ≠ the kernel's {1/K}. -/
+/-- At every horizon T ≥ 1 the network's output is 0 with slope TK at η = 0 (as the frozen-kernel model's), η*
+    stays a zero-loss optimum, executed argmin selectors approach the limit argmin set S_T, and S_T ≠ the kernel's {1/K}. -/
 theorem tanh_lr_transfer_order_one_every_horizon :
     ∃ ηStar ∈ Ioo (3 : ℝ) 5,
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
@@ -62,8 +62,8 @@ theorem tanh_lr_transfer_order_one_every_horizon :
     simpa using h
   have hderiv := Expansion.limit_hasDerivAt_every_horizon 1 (le_refl T)
   rw [mul_one] at hderiv
-  refine ⟨hout0, hderiv, hrootT, hzero, hmem, hloss, (funext hloss : _ = _) ▸ hkernel, fun h => ?_, exists_measurable_argmin_selector_on 1 _ _
-    (by norm_num) T T, fun eta harg => tanh_argmin_set_transfer 1 _ _ le_rfl eta harg⟩
+  refine ⟨hout0, hderiv, hrootT, hzero, hmem, hloss, (funext hloss : _ = _) ▸ hkernel, fun h => ?_,
+    exists_measurable_argmin_selector_on 1 _ _ (by norm_num) T T, fun eta harg => tanh_argmin_set_transfer 1 _ _ le_rfl eta harg⟩
   have hη : ηStar = 1 / K := by
     rw [h] at hmem
     exact hmem
