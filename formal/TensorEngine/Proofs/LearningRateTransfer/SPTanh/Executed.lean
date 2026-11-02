@@ -1,7 +1,7 @@
 /- The canonical SP tanh net of `Net.lean` is the executed GenX network (the engine's graph) in raw coordinates. -/
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
+import TensorEngine.Proofs.LearningRateTransferSP
 
 open Finset
 

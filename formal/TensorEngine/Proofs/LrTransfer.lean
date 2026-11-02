@@ -6,7 +6,6 @@ import TensorEngine.Proofs.LearningRateTransfer.AdaptiveTrain
 import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
 import TensorEngine.Proofs.LearningRateTransfer.SPSelector
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Rate
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutRate
 
 namespace TensorEngine

@@ -2,10 +2,8 @@
    variance comparison (coupling χ(s) = E tanh²(√s Z)), the moments E Z⁸ = 105 and E|Z| ≤ 1, Chebyshev for
    iid averages on `Measure.pi`, and the joint law of (A a, g) for a fixed vector a. -/
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Tanh
-import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.ElementwiseBasic
-import TensorEngine.Proofs.Programs.General.X.MlpTanh
+import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Tanh
 
 open MeasureTheory ProbabilityTheory Polynomial
 
