@@ -2,9 +2,7 @@
    ∂/∂S_ab = ½ Cov(ψ(X), (S⁻¹X)_a (S⁻¹X)_b). -/
 import TensorEngine.Proofs.CLT.GaussianDensity
 import Mathlib.Analysis.Calculus.Gradient.Basic
-import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.CStarAlgebra.Matrix
-import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Gaussian.FourierTransform
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology

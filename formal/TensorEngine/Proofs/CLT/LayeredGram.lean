@@ -267,9 +267,9 @@ private lemma progPost_mlpLayers_eq (d0 n : ℕ) (σ : ℝ) (φ : ℝ → ℝ) (
     (ω : Space d0 n l) : progPost d0 n σ (mlpLayers φ) x l ω = fun a => post d0 n σ φ (x a) l ω :=
   funext (progPost_mlpLayers d0 n σ φ x l ω)
 
-private lemma mlpLayers_growth {φ : ℝ → ℝ} {Cφ : ℝ} {pφ : ℕ}
-    (hφ : ∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) (a : Fin k) (u : Fin k → ℝ) :
-    |mlpLayers φ 0 a u| ≤ Cφ * (1 + ‖u‖ ^ pφ) := by
+lemma mlpLayers_growth {φ : ℝ → ℝ} {Cφ : ℝ} {pφ : ℕ}
+    (hφ : ∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) (l : ℕ) (a : Fin k) (u : Fin k → ℝ) :
+    |mlpLayers φ l a u| ≤ Cφ * (1 + ‖u‖ ^ pφ) := by
   have hC : 0 ≤ Cφ := nonneg_of_growth (by positivity) (hφ 0)
   exact (hφ _).trans (by gcongr; exact norm_le_pi_norm u a)
 
@@ -290,7 +290,7 @@ theorem gramKernel_mlpLayers_posDef {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → �
       have hint (a b : Fin k) :
           Integrable (fun y : EuclideanSpace ℝ (Fin k) => φ (y.ofLp a) * φ (y.ofLp b)) ν :=
         (memLp_productTests (φ := mlpLayers φ l) (fun a => (mlpLayers_continuous hφc l a).measurable)
-          (mlpLayers_growth hφ) _ (a, b)).integrable one_le_two
+          (mlpLayers_growth hφ 0) _ (a, b)).integrable one_le_two
       rw [Matrix.posDef_iff_dotProduct_mulVec]
       refine ⟨?_, fun c hc => ?_⟩
       · ext a b
@@ -349,7 +349,7 @@ theorem mlp_gram_statistic_joint_clt {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → �
         (gramTestCov σ ψ (gramKernel σ (mlpLayers φ) (gram d0 x) l))
         (gramSlope σ ψ (gramKernel σ (mlpLayers φ) (gram d0 x) l)))) := by
   have h := layered_gram_statistic_joint_clt hσ (mlpLayers_continuous hφc)
-    (fun l a => ⟨Cφ, pφ, mlpLayers_growth hφ a⟩) hψc hψ d0 x l
+    (fun l a => ⟨Cφ, pφ, mlpLayers_growth hφ l a⟩) hψc hψ d0 x l
     fun m _ => gramKernel_mlpLayers_posDef hσ hφc hφ hnc hx m
   have he : (fun n (ω : Space d0 n (l + 1)) => gramStepStatistic σ ψ
       (gramKernel σ (mlpLayers φ) (gram d0 x) l) (fanIn d0 n l) n
@@ -370,7 +370,7 @@ theorem mlp_gram_clt {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → ℝ} (hφc : Cont
       atTop id (fun n => law d0 n l)
       (multivariateGaussian 0 (gramVariance σ (mlpLayers φ) (gram d0 x) l)) := by
   have h := layered_gram_clt hσ (mlpLayers_continuous hφc)
-    (fun l a => ⟨Cφ, pφ, mlpLayers_growth hφ a⟩) d0 x l
+    (fun l a => ⟨Cφ, pφ, mlpLayers_growth hφ l a⟩) d0 x l
     fun m _ => gramKernel_mlpLayers_posDef hσ hφc hφ hnc hx m
   simpa only [progPost_mlpLayers_eq] using h
 

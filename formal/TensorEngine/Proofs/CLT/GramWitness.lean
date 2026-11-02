@@ -97,13 +97,6 @@ private lemma mlpLayers_id_measurable (l : ℕ) (a : Fin 2) :
     Measurable (mlpLayers (id : ℝ → ℝ) l a) :=
   measurable_pi_apply a
 
-private lemma mlpLayers_id_growth (l : ℕ) (a : Fin 2) (u : Fin 2 → ℝ) :
-    |mlpLayers (id : ℝ → ℝ) l a u| ≤ 1 * (1 + ‖u‖ ^ 1) := by
-  have h := norm_le_pi_norm u a
-  simp only [Real.norm_eq_abs] at h
-  simp only [mlpLayers, id_eq, pow_one, one_mul]
-  linarith
-
 /-- With K = 1 and σ = 1 the kernel recursion is stationary: E[U_a U_b] = δ_ab. -/
 lemma gramKernel_witness (l : ℕ) :
     gramKernel 1 (mlpLayers (id : ℝ → ℝ)) (1 : Matrix (Fin 2) (Fin 2) ℝ) l = 1 := by
@@ -130,7 +123,8 @@ lemma testCov_witness (l : ℕ) {p q : Fin 2 × Fin 2} (hp : p = (0, 1) ∨ p = 
   have hm (p : Fin 2 × Fin 2) : MemLp
       (fun y : EuclideanSpace ℝ (Fin 2) => productTests (mlpLayers (id : ℝ → ℝ) l) p y.ofLp) 2 std := by
     rw [← gaussian_unit_cov]
-    exact memLp_productTests (mlpLayers_id_measurable l) (mlpLayers_id_growth l) 1 p
+    exact memLp_productTests (mlpLayers_id_measurable l)
+      (mlpLayers_growth (φ := id) (Cφ := 1) (pφ := 1) (fun z => by simp) l) 1 p
   simp only [gramTestCov, testCov, gaussian_unit_cov]
   rw [covariance_eq_sub (hm p) (hm q), hψ p hp, hψ q hq]
   simp only [Pi.mul_apply]

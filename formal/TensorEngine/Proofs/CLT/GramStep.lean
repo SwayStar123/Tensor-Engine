@@ -1,8 +1,9 @@
 /- One Gaussian layer over several inputs: the fluctuation of the input Gram matrix propagates into the
    next statistics through the covariance gradient, on top of independent fresh row noise. -/
 import TensorEngine.Proofs.CLT.GramLaw
-import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.CLT.IndependentLimit
+import TensorEngine.Proofs.CLT.LayeredLaw
+import TensorEngine.Proofs.CLT.VectorDelta
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 open scoped MatrixOrder

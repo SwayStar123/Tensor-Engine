@@ -1,10 +1,9 @@
 /- A Gaussian layer over several inputs: given its inputs, the rows of preactivations are iid N(0, σ² G),
    G the input Gram matrix, represented exactly as √(σ² G) times fresh standard rows. -/
-import TensorEngine.Proofs.CLT.LayeredLaw
+import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianCovDerivative
 import TensorEngine.Proofs.CLT.IidVector
 import TensorEngine.Proofs.Programs.Master
-import TensorEngine.Proofs.Blocks.GaussRows
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 open scoped MatrixOrder
