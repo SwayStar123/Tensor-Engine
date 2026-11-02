@@ -650,6 +650,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       point before it can be pre-registered;
     - derive the gradients' layer profile (~l^-1/2);
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
+    - `depth_read`'s zero-query mean reads the entries uncorrelated (claims.DEPTHMIX_MEAN) also on a depth-tied stack
+      (`Assumptions.depth_tied`), whose entries may be near-identical: a possible under-read, unchecked (the coherent
+      counterpart of the `hyper_residual` fix, findings 2026-11-02);
     - a primitive-independent conformance case for tensors read by every block remains open; the existing numerical
       AttnRes coverage is owned by `depth_push`, so it does not provide that independent regression.
   - **Open, all new primitives:**

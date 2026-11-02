@@ -1,4 +1,7 @@
 # Done
+- **Depth-tied `hyper_residual` soundness (2026-11-02).** Writes read as one vector (`Assumptions.depth_tied`) take the
+  coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT, n L sum of the writes' mean squares, any column-substochastic
+  transports): a tied stack whose writes bypass the stream is rejected at L^-1/2 (measured: summed writes grow L^0.50).
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
   claims area `UniformInTime`.

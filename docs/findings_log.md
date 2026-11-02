@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-02 — Tied multi-stream writes add coherently through any transport
+
+`hyper_residual`'s depth bound read the writes orthogonal across blocks (claims.HYPER_DEPTH_BOUND) even for a depth-tied
+stream, so a tied stack whose gates and branch read only the embedding (no Jacobian through the stream: the L writes are
+one vector, and no stream-change constraint sees them) derived at L^-1/2 with a depth-independent init. Measured on the
+executor at init (depths 2-32, 3 seeds): the summed writes grow L^0.50 tied, L^0.00 untied. For any nonnegative
+transports with column sums at most one, ||sum_l P_l^T w_l||_F^2 <= n L sum_l ||w_l||_F^2 (claims.HYPER_DEPTH_SUM_COHERENT,
+attained by identity transports), so tied writes need L^-1; the bound needs no fixed-mixing assumption. Tied stacks whose
+writes read the stream were already held to L^-1 by the stream-change rows; their rules are unchanged.
+
 ## 2026-11-01 — The width limit holds for all time on a basin, not at a duration-scaled lr
 
 For the executed μP two-hidden-layer tanh MLP (one input, squared loss, SGD at fixed lr), the width limit holds

@@ -19,7 +19,7 @@ import torch
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.streammix import (AREA, ATTAINS_ENTRIES, CLAIMS, COEFFICIENT_GRADIENT,
                                             COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
-                                            HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED,
+                                            HYPER_DEPTH_SUM_COHERENT, HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED,
                                             SINKHORN_STEP_DERIVATIVE, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                                             WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -65,7 +65,7 @@ def test_area_and_claim_names():
     assert [c.name for c in CLAIMS] == [
         "weighted_sum_coherent", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
         "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
-        "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound"]
+        "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
 
 
 def test_weighted_sum_readings():
@@ -80,6 +80,7 @@ def test_weighted_sum_readings():
 def test_stream_readings():
     s, k, d, c, b = Mono(), Mono.of(depth=-1), Mono.of(depth=1), Mono(), Mono.of(width=F(-1, 2))
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
+    assert HYPER_DEPTH_SUM_COHERENT.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d + c + b - s]
     assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
     assert SINKHORN_EXECUTED.exponent(eps=k, change=G, size=N) == [k + G, N * -1]
     assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
@@ -249,6 +250,20 @@ def test_hyper_depth_bound_arithmetic():
     assert 1024 * (1.3 * 1024 ** -0.25) ** 2 > 30 * 1.3 ** 2
 
 
+def test_hyper_depth_sum_coherent_identity():
+    """Random column-substochastic transports and writes: ||sum_l P_l^T w_l||^2 <= n L sum_l ||w_l||^2; identity
+    transports of one write attain L^2 ||w||^2."""
+    gen = torch.Generator().manual_seed(0)
+    for L, n, d in ((1, 1, 3), (5, 4, 7), (32, 3, 2)):
+        P = torch.rand(L, n, n, generator=gen, dtype=DT)
+        P = P / P.sum(1, keepdim=True) * torch.rand(L, 1, n, generator=gen, dtype=DT)
+        w = torch.randn(L, n, d, generator=gen, dtype=DT)
+        assert torch.einsum("ljk,ljr->kr", P, w).pow(2).sum() <= n * L * w.pow(2).sum() * (1 + 1e-12)
+        one = w[0]
+        assert torch.allclose(sum(torch.eye(n, dtype=DT).T @ one for _ in range(L)).pow(2).sum(),
+                              L ** 2 * one.pow(2).sum())
+
+
 # ----- (c) the rules compute from the claims -----------------------------------------------------------------------
 
 def _op(graph, kind, index=0):
@@ -324,6 +339,14 @@ def test_hyper_residual_drives_rule(monkeypatch):
     ctx = _Ctx()
     assert rules.forward(exact, [G, mixing, write, branch], None, ctx) == [G]
     assert ctx.required == [FACTOR + depth + branch - G]
+    # writes read as one vector (`Assumptions.depth_tied`) take the coherent bound
+    patch_claim(monkeypatch, rules, "HYPER_DEPTH_SUM_COHERENT", _with_terms(
+        HYPER_DEPTH_SUM_COHERENT, ((("factor", F(1)), ("depth", F(3)), ("write", F(1)), ("branch", F(1)),
+                                    ("stream", F(-1))),)))
+    ctx = _Ctx(Assumptions(depth_tied=(exact.output.name,)))
+    assert rules.forward(exact, [G, mixing, write, branch], None, ctx) == [G]
+    assert ctx.required == [FACTOR + depth * 3 + branch - G]
+    ctx = _Ctx()
     patch_claim(monkeypatch, rules, "COLUMN_SUBSTOCHASTIC_TRANSPORT", _with_terms(
         COLUMN_SUBSTOCHASTIC_TRANSPORT, ((("x", F(2)),),)))
     assert rules.backward(executed, xs, G, None, FACTOR, Assumptions())[0] == G * 2
