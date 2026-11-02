@@ -1,0 +1,121 @@
+/- The one-step argmin does not collapse to zero: explicit radius and loss gap (cloud build: imports Transfer). -/
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
+
+open Set Filter Topology Metric
+
+noncomputable section
+
+namespace TensorEngine.LearningRateTransfer.Instance
+
+/-- Quadratic Taylor bound for the one-step limit output at zero. -/
+theorem one_step_limit_taylor (y η : ℝ) :
+    |limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 η - η * y * K| ≤
+      20 * (η * y) ^ 2 := by
+  rw [limitingOutput_one_step, F_factor]
+  have h := A_lipschitz (η * y) 0 (by norm_num)
+  rw [A_zero, sub_zero] at h
+  calc |η * y * A (η * y) - η * y * K| = |η * y| * |A (η * y) - K| := by rw [← mul_sub, abs_mul]
+    _ ≤ |η * y| * (20 * |η * y|) := by gcongr
+    _ = 20 * (η * y) ^ 2 := by rw [← sq_abs (η * y)]; ring
+
+/-- The one-step limit output has slope `y * K` in the learning rate at zero. -/
+theorem one_step_limit_hasDerivAt (y : ℝ) :
+    HasDerivAt (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1)
+      (y * K) 0 := by
+  have h0 : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 0 = 0 := by
+    rw [limitingOutput_one_step, zero_mul, F_factor, zero_mul]
+  rw [hasDerivAt_iff_isLittleO_nhds_zero, Asymptotics.isLittleO_iff]
+  intro c hc
+  have hd : 0 < c / (20 * y ^ 2 + 1) := by positivity
+  filter_upwards [ball_mem_nhds (0 : ℝ) hd] with h hh
+  rw [mem_ball_zero_iff, Real.norm_eq_abs] at hh
+  have ht := one_step_limit_taylor y h
+  have e : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 (0 + h) - 
+      limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 0 - h • (y * K) =
+      limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 h - h * y * K := by
+    rw [h0, zero_add, smul_eq_mul]; ring
+  rw [Real.norm_eq_abs, Real.norm_eq_abs, e]
+  have hy : 0 ≤ 20 * y ^ 2 := by positivity
+  have h1 : 20 * y ^ 2 * |h| ≤ c := by
+    have := (lt_div_iff₀ (by positivity : (0 : ℝ) < 20 * y ^ 2 + 1)).mp hh
+    nlinarith
+  calc _ ≤ 20 * (h * y) ^ 2 := ht
+    _ = (20 * y ^ 2 * |h|) * |h| := by rw [mul_pow, ← sq_abs h]; ring
+    _ ≤ c * |h| := by gcongr
+
+/-- Explicit non-collapse radius for target `y` and search window `[0, b]`. -/
+def nonCollapseRadius (y b : ℝ) : ℝ := min b (min (1 / (60 * |y|)) (1 / 2)) / 16
+
+theorem nonCollapseRadius_pos {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) : 0 < nonCollapseRadius y b := by
+  have : 0 < |y| := abs_pos.mpr hy
+  unfold nonCollapseRadius
+  have : 0 < min b (min (1 / (60 * |y|)) (1 / 2)) := by positivity
+  positivity
+
+/-- On `[0, η₀]` the factor `A` stays in `[1/3, 4/3]`, so the output `F(ηy)/y = η·A(ηy)` lies in `[η/3, 4η/3]`. -/
+private theorem output_window {y η η₀ : ℝ} (hy : y ≠ 0) (hη : 0 ≤ η) (hηη : η ≤ η₀)
+    (h60 : η₀ ≤ 1 / (60 * |y|)) :
+    η / 3 ≤ η * A (η * y) ∧ η * A (η * y) ≤ 4 * η / 3 := by
+  have hy' : 0 < |y| := abs_pos.mpr hy
+  have hs : |η * y| ≤ 1 / 60 := by
+    rw [abs_mul, abs_of_nonneg hη]
+    calc η * |y| ≤ 1 / (60 * |y|) * |y| := by gcongr; linarith
+      _ = 1 / 60 := by field_simp
+  have h := A_lipschitz (η * y) 0 (by norm_num)
+  rw [A_zero, sub_zero] at h
+  obtain ⟨hK1, hK2⟩ := K_bounds
+  have := abs_le.mp (h.trans (by linarith : 20 * |η * y| ≤ 1 / 3))
+  constructor <;> nlinarith [this.1, this.2]
+
+/-- Loss gap: no learning rate in `[0, c₀]` is within `y² η₀ / 12` of the loss at `η₀`. -/
+theorem one_step_loss_gap {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
+    ∃ η₀ ∈ Ioc 0 b, ∀ η ∈ Icc 0 (nonCollapseRadius y b),
+      limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y η₀ +
+        y ^ 2 * η₀ / 12 ≤
+      limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y η := by
+  have hy' : 0 < |y| := abs_pos.mpr hy
+  set η₀ := min b (min (1 / (60 * |y|)) (1 / 2)) with hη₀
+  have hpos : 0 < η₀ := by positivity
+  have hb' : η₀ ≤ b := min_le_left _ _
+  have h60 : η₀ ≤ 1 / (60 * |y|) := (min_le_right _ _).trans (min_le_left _ _)
+  have h2 : η₀ ≤ 1 / 2 := (min_le_right _ _).trans (min_le_right _ _)
+  refine ⟨η₀, ⟨hpos, hb'⟩, fun η hη => ?_⟩
+  have hc : nonCollapseRadius y b = η₀ / 16 := rfl
+  rw [hc] at hη
+  obtain ⟨hη0, hηc⟩ := hη
+  obtain ⟨b1, b2⟩ := output_window hy hη0 (by linarith) h60
+  obtain ⟨a1, a2⟩ := output_window hy hpos.le le_rfl h60
+  have key : ∀ t, limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y t =
+      y ^ 2 * (t * A (t * y) - 1) ^ 2 / 2 := by
+    intro t
+    unfold limitingSquaredLoss
+    rw [limitingOutput_one_step, F_factor]
+    ring
+  rw [key, key]
+  set a := η * A (η * y)
+  set g := η₀ * A (η₀ * y)
+  have hdiff : η₀ / 6 ≤ (a - 1) ^ 2 - (g - 1) ^ 2 := by
+    have : (a - 1) ^ 2 - (g - 1) ^ 2 = (g - a) * (2 - a - g) := by ring
+    rw [this]
+    nlinarith
+  have : 0 < y ^ 2 := by positivity
+  nlinarith
+
+/-- Non-collapse: every argmin of the one-step limit loss on `[0, b]` lies in `(c₀, b]` with `c₀ > 0` explicit. -/
+theorem one_step_argmin_noncollapse {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
+    argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
+      Ioc (nonCollapseRadius y b) b := by
+  intro x ⟨⟨hx0, hxb⟩, hmin⟩
+  obtain ⟨η₀, ⟨hpos, hη₀b⟩, hgap⟩ := one_step_loss_gap hy hb
+  refine ⟨?_, hxb⟩
+  by_contra hle
+  have := hgap x ⟨hx0, not_lt.mp hle⟩
+  have h2 := hmin η₀ ⟨hpos.le, hη₀b⟩
+  have : 0 < y ^ 2 * η₀ := by positivity
+  linarith
+
+end TensorEngine.LearningRateTransfer.Instance
+
+#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_limit_hasDerivAt
+#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_loss_gap
+#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_argmin_noncollapse

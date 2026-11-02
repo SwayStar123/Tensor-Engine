@@ -11,13 +11,17 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance
 
-/-- The repo's limit output at target 1/512 is the closed one-step law. -/
+/-- The repo's limit output at target `y` is the closed one-step law. -/
+theorem limitingOutput_one_step (y η : ℝ) :
+    limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 η = F (η * y) := by
+  have h : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 η =
+      programOutput y η := rfl
+  rw [h, programOutput_eq_F]
+
 theorem limitingOutput_eq_F (η : ℝ) :
     limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 η =
       F (η / 512) := by
-  have h : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 η =
-      programOutput (1 / 512) η := rfl
-  rw [h, programOutput_eq_F, mul_one_div]
+  rw [limitingOutput_one_step, mul_one_div]
 
 /-- The executed loss of TrainTransfer is the one Selector.lean selects from. -/
 theorem executedSquaredLoss_eq (n : ℕ) (Ws : Idx (tK 1 + 1) n → ℝ) (η : ℝ) :
