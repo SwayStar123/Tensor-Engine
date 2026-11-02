@@ -66,11 +66,14 @@ def _engine_params(draws, rules):
     return {"W_in": draws[0] * std["W_in"], "W_h1": draws[1] * std["W_h1"], "W_out": (draws[2] * std["W_out"])[None]}
 
 
-def _engine_output(params):
+def _engine_output(params, rules):
+    """The `mlp` forward with the rules' multipliers."""
+    n = params["W_h1"].shape[0]
+    mult = {k: r.multiplier.value({"width": n}) for k, r in rules.items()}
     x = torch.tensor([1.0, 0.0], dtype=D)
-    h1 = torch.tanh(torch_ops.linear(x, params["W_in"], 1, 1))
-    h2 = torch.tanh(torch_ops.linear(h1, params["W_h1"], 1, 1))
-    return torch_ops.linear(h2, params["W_out"], 1, 1)[0]
+    h1 = torch.tanh(torch_ops.linear(x, params["W_in"], 1, 1, mult["W_in"]))
+    h2 = torch.tanh(torch_ops.linear(h1, params["W_h1"], 1, 1, mult["W_h1"]))
+    return torch_ops.linear(h2, params["W_out"], 1, 1, mult["W_out"])[0]
 
 
 def _engine_steps(draws, eta, steps, rules):
@@ -79,13 +82,13 @@ def _engine_steps(draws, eta, steps, rules):
     optimizer = EngineOptimizer([dict(params=[p], lr=eta, direction="sgd", betas=(0.0, 0.0)) for p in params.values()])
     for _ in range(steps):
         optimizer.zero_grad()
-        ((_engine_output(params) - TARGET).square() / 2).backward()
+        ((_engine_output(params, rules) - TARGET).square() / 2).backward()
         optimizer.step()
     return {k: p.detach() for k, p in params.items()}
 
 
 def test_sp_differs_from_engine_in_readout_init_and_lr():
-    """SP keeps the engine's W_in / W_h1 init and unit multipliers (so the forward below is the engine's); it changes
+    """SP keeps the engine's W_in / W_h1 init and unit multipliers; it changes
     the W_out init (n^-1 to n^-1/2) and the lr exponents (1, 0, -1 to one shared constant)."""
     rules = _rules()
     assert {k: r.init_std for k, r in rules.items()} == {"W_in": Mono(), "W_h1": FAN_IN, "W_out": Mono.of(width=-1)}
@@ -101,9 +104,9 @@ def test_engine_sp_steps_are_genx_steps(steps, kappa, seed):
     rules = _rules()
     for n in (17, 41, 96):
         draws, eta = _draws(n, seed), kappa / n
-        initial = _engine_output(_engine_params(draws, rules))
+        initial = _engine_output(_engine_params(draws, rules), rules)
         torch.testing.assert_close(initial, _genx_output(*_genx_raw(draws), n), rtol=1e-12, atol=1e-14)
         reference = _genx_steps(_genx_raw(draws), eta, steps)
         assert abs(reference - initial) > 1e-3
-        after = _engine_output(_engine_steps(draws, eta, steps, rules))
+        after = _engine_output(_engine_steps(draws, eta, steps, rules), rules)
         torch.testing.assert_close(after, reference, rtol=1e-11, atol=1e-13)
