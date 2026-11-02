@@ -1,6 +1,7 @@
 /- The Gaussian Poincare inequality for Euclidean-Lipschitz functions, `Var F ≤ K²`: Gaussian moments of
    Lipschitz functions are finite, and the `C¹` inequality passes to the limit along mollifications. -/
 import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
+import TensorEngine.Proofs.Poincare.Mollify
 import TensorEngine.Proofs.Poincare.Smooth
 
 open MeasureTheory ProbabilityTheory
@@ -55,12 +56,37 @@ private lemma gvar_le_shift {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} 
   simp only [integral_const, probReal_univ, one_smul]
   nlinarith [sq_nonneg (∫ x, f x ∂μ - m)]
 
-private lemma young {b d : ℝ} {η : ℝ} (hη : 0 < η) :
-    (b + d) ^ 2 ≤ (1 + η) * b ^ 2 + (1 + 1 / η) * d ^ 2 := by
-  have : (1 + η) * b ^ 2 + (1 + 1 / η) * d ^ 2 - (b + d) ^ 2 = (η * b - d) ^ 2 / η := by
+/-- Convexity of `t ↦ t^(m+1)`: `(x + d)^(m+1) ≤ (1+η)^m x^(m+1) + (1+1/η)^m d^(m+1)`. -/
+lemma pow_add_le {x d η : ℝ} (hx : 0 ≤ x) (hd : 0 ≤ d) (hη : 0 < η) (m : ℕ) :
+    (x + d) ^ (m + 1) ≤ (1 + η) ^ m * x ^ (m + 1) + (1 + 1 / η) ^ m * d ^ (m + 1) := by
+  have hθ : 0 < 1 / (1 + η) := by positivity
+  have hφ : 0 < η / (1 + η) := by positivity
+  have hsum : 1 / (1 + η) + η / (1 + η) = 1 := by field_simp
+  have h := (convexOn_pow (m + 1)).2 (x := x / (1 / (1 + η))) (y := d / (η / (1 + η)))
+    (Set.mem_Ici.2 (by positivity)) (Set.mem_Ici.2 (by positivity)) hθ.le hφ.le hsum
+  simp only [smul_eq_mul] at h
+  have e1 : 1 / (1 + η) * (x / (1 / (1 + η))) + η / (1 + η) * (d / (η / (1 + η))) = x + d := by
     field_simp
-    ring
-  nlinarith [div_nonneg (sq_nonneg (η * b - d)) hη.le]
+  have e2 : 1 / (1 + η) * (x / (1 / (1 + η))) ^ (m + 1) = (1 + η) ^ m * x ^ (m + 1) := by
+    have : x / (1 / (1 + η)) = (1 + η) * x := by field_simp
+    rw [this, mul_pow, pow_succ]
+    field_simp
+  have e3 : η / (1 + η) * (d / (η / (1 + η))) ^ (m + 1) = (1 + 1 / η) ^ m * d ^ (m + 1) := by
+    have ha : d / (η / (1 + η)) = (1 + η) / η * d := by field_simp
+    have hb : 1 + 1 / η = (1 + η) / η := by
+      field_simp
+      ring
+    rw [ha, hb, mul_pow, pow_succ]
+    field_simp
+  rwa [e1, e2, e3] at h
+
+private lemma young {b d η : ℝ} (hη : 0 < η) :
+    (b + d) ^ 2 ≤ (1 + η) * b ^ 2 + (1 + 1 / η) * d ^ 2 := by
+  have h := pow_add_le (abs_nonneg b) (abs_nonneg d) hη 1
+  have h2 : (b + d) ^ 2 ≤ (|b| + |d|) ^ 2 := by
+    rw [← sq_abs (b + d)]
+    exact pow_le_pow_left₀ (abs_nonneg _) (abs_add_le _ _) 2
+  simpa [sq_abs] using h2.trans h
 
 /-- The Poincare inequality for a smooth Euclidean-Lipschitz function. -/
 private lemma gvar_le_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞ G) (hL : EuclLip K G) :
@@ -74,8 +100,7 @@ private lemma gvar_le_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ �
         rw [Real.norm_eq_abs]
         refine abs_le_of_sq_le_sq ?_ (abs_nonneg K)
         rw [sq_abs]
-        exact (Finset.single_le_sum (f := fun j => coordPartial G j x ^ 2)
-          (fun j _ => sq_nonneg _) (Finset.mem_univ i)).trans (hbd x))
+        exact coordPartial_sq_le hL ((hG1.differentiable one_ne_zero) x) i)
   refine (poincare_smooth hG1 (hL.memLp 2 (by simp)) hd).trans ?_
   rw [← integral_finsetSum _ fun i _ => (hd i).integrable_sq]
   calc _ ≤ ∫ _, K ^ 2 ∂gaussPi n :=

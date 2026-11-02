@@ -9,9 +9,11 @@ namespace TensorEngine.Poincare
 /-- The standard Gaussian density. -/
 abbrev phi : ℝ → ℝ := gaussianPDFReal 0 1
 
+/-- The density in closed form. -/
 lemma phi_eq : phi = fun x => (√(2 * Real.pi))⁻¹ * Real.exp (-(x ^ 2 / 2)) := by
   simp [phi, gaussianPDFReal_def, neg_div]
 
+/-- `φ' = -x φ`. -/
 lemma hasDerivAt_phi (x : ℝ) : HasDerivAt phi (-x * phi x) x := by
   have h : HasDerivAt (fun x : ℝ => -(x ^ 2 / 2)) (-x) x := by
     convert ((hasDerivAt_pow 2 x).div_const 2).neg using 1
@@ -20,6 +22,7 @@ lemma hasDerivAt_phi (x : ℝ) : HasDerivAt phi (-x * phi x) x := by
   convert (h.exp).const_mul (√(2 * Real.pi))⁻¹ using 1
   ring
 
+/-- `φ(x) → 0` as `x → ∞`. -/
 lemma tendsto_phi : Filter.Tendsto phi Filter.atTop (nhds 0) := by
   have h : Filter.Tendsto (fun x : ℝ => -(x ^ 2 / 2)) Filter.atTop Filter.atBot :=
     Filter.tendsto_neg_atTop_atBot.comp
@@ -45,10 +48,13 @@ lemma integral_mul_indicator (s : ℝ) :
   simp_rw [h]
   rw [integral_indicator measurableSet_Ici, integral_Ici_eq_integral_Ioi]
   have hint : Integrable (fun x => x * phi x) := by
-    simpa [mul_comm] using integrable_phi_mul (f := id) (MemLp.integrable le_rfl (memLp_id_gaussianReal (μ := 0) (v := 1) 1))
+    simpa [mul_comm] using integrable_phi_mul (f := id)
+      (MemLp.integrable le_rfl (memLp_id_gaussianReal (μ := 0) (v := 1) 1))
   have := integral_Ioi_of_hasDerivAt_of_tendsto' (a := s) (f := fun x => -phi x) (f' := fun x => x * phi x)
-    (fun x _ => (hasDerivAt_phi x).neg.congr_deriv (by ring)) hint.integrableOn (by simpa using tendsto_phi.neg)
+    (fun x _ => (hasDerivAt_phi x).neg.congr_deriv (by ring)) hint.integrableOn
+    (by simpa using tendsto_phi.neg)
   simpa using this
+
 /-- `(x - y) (1[s ≤ x] - 1[s ≤ y])`: nonnegative, supported where `s` lies between `x` and `y`. -/
 def kern (s x y : ℝ) : ℝ := (x - y) * ((if s ≤ x then 1 else 0) - (if s ≤ y then 1 else 0))
 
@@ -61,7 +67,8 @@ lemma integral_kern (s : ℝ) :
   set γ := gaussianReal 0 1
   set A : ℝ → ℝ := fun x => if s ≤ x then 1 else 0 with hA
   have hAm : Measurable A := Measurable.ite measurableSet_Ici measurable_const measurable_const
-  have hid : Integrable (fun x : ℝ => x) γ := MemLp.integrable le_rfl (memLp_id_gaussianReal (μ := 0) (v := 1) 1)
+  have hid : Integrable (fun x : ℝ => x) γ :=
+    MemLp.integrable le_rfl (memLp_id_gaussianReal (μ := 0) (v := 1) 1)
   have hAi : Integrable A γ :=
     Integrable.of_bound hAm.aestronglyMeasurable 1 (ae_of_all _ fun x => by
       simp only [hA]
@@ -77,10 +84,14 @@ lemma integral_kern (s : ℝ) :
     intro p
     simp only [kern, hA]
     ring
-  have i1 : Integrable (fun p : ℝ × ℝ => p.1 * A p.1 * 1) (γ.prod γ) := Integrable.mul_prod (f := fun x => x * A x) (g := fun _ => (1 : ℝ)) hxA h1
-  have i2 : Integrable (fun p : ℝ × ℝ => p.1 * A p.2) (γ.prod γ) := Integrable.mul_prod (f := fun x => x) (g := A) hid hAi
-  have i3 : Integrable (fun p : ℝ × ℝ => A p.1 * p.2) (γ.prod γ) := Integrable.mul_prod (f := A) (g := fun x => x) hAi hid
-  have i4 : Integrable (fun p : ℝ × ℝ => 1 * (p.2 * A p.2)) (γ.prod γ) := Integrable.mul_prod (f := fun _ => (1 : ℝ)) (g := fun x => x * A x) h1 hxA
+  have i1 : Integrable (fun p : ℝ × ℝ => p.1 * A p.1 * 1) (γ.prod γ) :=
+    Integrable.mul_prod (f := fun x => x * A x) (g := fun _ => (1 : ℝ)) hxA h1
+  have i2 : Integrable (fun p : ℝ × ℝ => p.1 * A p.2) (γ.prod γ) :=
+    Integrable.mul_prod (f := fun x => x) (g := A) hid hAi
+  have i3 : Integrable (fun p : ℝ × ℝ => A p.1 * p.2) (γ.prod γ) :=
+    Integrable.mul_prod (f := A) (g := fun x => x) hAi hid
+  have i4 : Integrable (fun p : ℝ × ℝ => 1 * (p.2 * A p.2)) (γ.prod γ) :=
+    Integrable.mul_prod (f := fun _ => (1 : ℝ)) (g := fun x => x * A x) h1 hxA
   have e1 : ∫ p : ℝ × ℝ, p.1 * A p.1 * 1 ∂γ.prod γ = (∫ x, x * A x ∂γ) * ∫ _ : ℝ, (1 : ℝ) ∂γ :=
     integral_prod_mul (fun x => x * A x) (fun _ => 1)
   have e2 : ∫ p : ℝ × ℝ, p.1 * A p.2 ∂γ.prod γ = (∫ x, x ∂γ) * ∫ x, A x ∂γ :=
@@ -119,8 +130,8 @@ lemma sq_le_integral {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (h
     have i2 : IntervalIntegrable (fun s => 2 * c * g' s) volume y x :=
       (continuous_const.mul hg').intervalIntegrable _ _
     simp_rw [e]
-    rw [intervalIntegral.integral_add (i1.sub i2) intervalIntegrable_const, intervalIntegral.integral_sub i1 i2,
-      intervalIntegral.integral_const_mul, hD]
+    rw [intervalIntegral.integral_add (i1.sub i2) intervalIntegrable_const,
+      intervalIntegral.integral_sub i1 i2, intervalIntegral.integral_const_mul, hD]
     simp
     ring
   rw [hexp] at hnn
@@ -171,7 +182,8 @@ lemma integrable_kern (s : ℝ) :
   have hb : Integrable (fun p : ℝ × ℝ => |p.1| * 1 + 1 * |p.2|) (γ.prod γ) :=
     (Integrable.mul_prod (f := fun x => |x|) (g := fun _ => (1 : ℝ)) hid h1).add
       (Integrable.mul_prod (f := fun _ => (1 : ℝ)) (g := fun x => |x|) h1 hid)
-  refine hb.mono' ((measurable_kern.comp (measurable_const.prodMk measurable_id)).aestronglyMeasurable) (ae_of_all _ fun p => ?_)
+  refine hb.mono' ((measurable_kern.comp (measurable_const.prodMk measurable_id)).aestronglyMeasurable)
+    (ae_of_all _ fun p => ?_)
   simp only [kern, norm_mul, Real.norm_eq_abs, mul_one, one_mul]
   have hi : |(if s ≤ p.1 then (1 : ℝ) else 0) - if s ≤ p.2 then 1 else 0| ≤ 1 := by
     split_ifs <;> simp
@@ -206,10 +218,11 @@ lemma gvar_eq_half {g : ℝ → ℝ} (h2 : MemLp g 2 (gaussianReal 0 1)) :
   have e2 : ∫ p : ℝ × ℝ, 1 * g p.2 ^ 2 ∂γ.prod γ = (∫ _ : ℝ, (1 : ℝ) ∂γ) * ∫ x, g x ^ 2 ∂γ :=
     integral_prod_mul (fun _ => 1) (fun x => g x ^ 2)
   have e3 : ∫ p : ℝ × ℝ, g p.1 * g p.2 ∂γ.prod γ = m * m := integral_prod_mul g g
-  have e : ∀ p : ℝ × ℝ, (g p.1 - g p.2) ^ 2 = g p.1 ^ 2 * 1 + 1 * g p.2 ^ 2 - 2 * (g p.1 * g p.2) := fun p => by ring
+  have e : ∀ p : ℝ × ℝ,
+      (g p.1 - g p.2) ^ 2 = g p.1 ^ 2 * 1 + 1 * g p.2 ^ 2 - 2 * (g p.1 * g p.2) := fun p => by ring
   simp_rw [e]
-  rw [integral_sub (f := fun p : ℝ × ℝ => g p.1 ^ 2 * 1 + 1 * g p.2 ^ 2) (g := fun p : ℝ × ℝ => 2 * (g p.1 * g p.2))
-      (i1.add i2) i3, integral_add i1 i2, e1, e2, integral_const_mul, e3, hv]
+  rw [integral_sub (f := fun p : ℝ × ℝ => g p.1 ^ 2 * 1 + 1 * g p.2 ^ 2)
+      (g := fun p : ℝ × ℝ => 2 * (g p.1 * g p.2)) (i1.add i2) i3, integral_add i1 i2, e1, e2, integral_const_mul, e3, hv]
   simp
   ring
 
@@ -227,7 +240,8 @@ theorem gaussian_poincare_one {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g'
   have hG : Integrable (fun x => g' x ^ 2) γ := h2'.integrable_sq
   have hgc : Continuous g := continuous_iff_continuousAt.2 fun x => (hg x).continuousAt
   have hF : Measurable fun p : ℝ × ℝ => (g p.1 - g p.2) ^ 2 := by fun_prop
-  have hlin : ∫⁻ s, ENNReal.ofReal (g' s ^ 2) * ENNReal.ofReal (2 * phi s) = 2 * ENNReal.ofReal (∫ x, g' x ^ 2 ∂γ) := by
+  have hlin : ∫⁻ s, ENNReal.ofReal (g' s ^ 2) * ENNReal.ofReal (2 * phi s) =
+      2 * ENNReal.ofReal (∫ x, g' x ^ 2 ∂γ) := by
     rw [ofReal_integral_eq_lintegral_ofReal hG (ae_of_all _ fun x => sq_nonneg _),
       show γ = volume.withDensity (gaussianPDF 0 1) from gaussianReal_of_var_ne_zero _ one_ne_zero,
       lintegral_withDensity_eq_lintegral_mul _ (measurable_gaussianPDF _ _) (by fun_prop),

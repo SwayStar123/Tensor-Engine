@@ -7,7 +7,9 @@ noncomputable section
 
 namespace TensorEngine.Poincare
 
-theorem euclLip_linear {n : ℕ} {K : ℝ} (hK : 0 ≤ K) : EuclLip K fun x : Fin (n + 1) → ℝ => K * x 0 := by
+/-- The linear function `K x₀` is `K`-Lipschitz. -/
+theorem euclLip_linear {n : ℕ} {K : ℝ} (hK : 0 ≤ K) :
+    EuclLip K fun x : Fin (n + 1) → ℝ => K * x 0 := by
   intro x y
   rw [← mul_sub, abs_mul, abs_of_nonneg hK]
   refine mul_le_mul_of_nonneg_left (Real.abs_le_sqrt ?_) hK

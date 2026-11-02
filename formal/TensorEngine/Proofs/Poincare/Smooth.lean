@@ -3,13 +3,17 @@
 import Mathlib.Analysis.Calculus.Deriv.Pi
 import TensorEngine.Proofs.Poincare.Hoeffding
 import TensorEngine.Proofs.Poincare.EfronStein
-import TensorEngine.Proofs.Poincare.Mollify
 
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
 
 namespace TensorEngine.Poincare
+
+/-- Coordinate partials of a `C¹` function are continuous. -/
+theorem continuous_coordPartial {n : ℕ} {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 1 G) (i : Fin n) :
+    Continuous fun x => coordPartial G i x :=
+  (hG.continuous_fderiv one_ne_zero).clm_apply continuous_const
 
 private lemma ae_slice_memLp_snd {α β : Type*} [MeasurableSpace α] [MeasurableSpace β]
     {μ : Measure α} {ν : Measure β} [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]

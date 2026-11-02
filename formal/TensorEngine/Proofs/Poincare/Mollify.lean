@@ -1,5 +1,5 @@
 /- Smooth Euclidean-Lipschitz approximation by mollification, and the gradient bound
-   `|∇F|₂ ≤ K` at differentiability points (these replace Rademacher's theorem). -/
+   `|∇F|₂ ≤ K` at differentiability points. -/
 import Mathlib.Analysis.Calculus.BumpFunction.Convolution
 import Mathlib.Analysis.Calculus.BumpFunction.FiniteDimension
 import Mathlib.Analysis.Calculus.Deriv.Comp
@@ -64,6 +64,12 @@ theorem euclLip_gradient_bound {x : Fin n → ℝ} (hF : EuclLip K F) (hd : Diff
   have : Real.sqrt S ≤ K := by nlinarith
   nlinarith
 
+/-- Each squared partial of a `K`-Lipschitz function is at most `K²` where it is differentiable. -/
+theorem coordPartial_sq_le {x : Fin n → ℝ} (hF : EuclLip K F) (hd : DifferentiableAt ℝ F x) (i : Fin n) :
+    coordPartial F i x ^ 2 ≤ K ^ 2 :=
+  (Finset.single_le_sum (f := fun j => coordPartial F j x ^ 2) (fun j _ => sq_nonneg _)
+    (Finset.mem_univ i)).trans (euclLip_gradient_bound hF hd)
+
 /-- Mollifying `F` with a normed bump of radius `δ` is smooth, `K`-Lipschitz and `K√n δ`-close. -/
 theorem exists_smooth_euclLip (hF : EuclLip K F) {ε : ℝ} (hε : 0 < ε) :
     ∃ G : (Fin n → ℝ) → ℝ, ContDiff ℝ ∞ G ∧ EuclLip K G ∧ ∀ x, |G x - F x| ≤ ε := by
@@ -115,10 +121,5 @@ theorem exists_smooth_euclLip (hF : EuclLip K F) {ε : ℝ} (hε : 0 < ε) :
           _ ≤ c * δ := by nlinarith [mul_nonneg (abs_nonneg K) (Real.sqrt_nonneg (n : ℝ)), hδpos]
           _ = ε := by rw [hδ]; field_simp)
     simpa [Real.dist_eq] using hd
-
-/-- Coordinate partials of a `C¹` function are continuous. -/
-theorem continuous_coordPartial {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 1 G) (i : Fin n) :
-    Continuous fun x => coordPartial G i x :=
-  (hG.continuous_fderiv one_ne_zero).clm_apply continuous_const
 
 end TensorEngine.Poincare

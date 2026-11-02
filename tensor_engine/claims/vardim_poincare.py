@@ -1,7 +1,7 @@
 """Gaussian Poincare for Lipschitz functions and the even-moment recursion (research infrastructure).
 
-No engine rule consumes these claims. They feed the uniform-moment theorem for pseudo-Lipschitz programs
-(Vardim): the proofs are Mathlib-level and independent of the engine's definitions.
+Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem. No engine rule consumes these
+claims, and the statements are Mathlib-level, not about the shipped engine.
 """
 from .core import Claim, claim_exports
 
@@ -20,7 +20,7 @@ GAUSSIAN_POINCARE_LIPSCHITZ = Claim(
     statement=(
         "For every K-Lipschitz F of the Euclidean norm on R^N, under the standard Gaussian product law "
         "Var F <= K^2, with no dependence on N. Proved by the 1-D Hoeffding covariance kernel, Efron-Stein "
-        "tensorisation and convolution smoothing (not Rademacher). NOT covered: non-Gaussian laws, local "
+        "tensorisation and convolution smoothing (no Rademacher theorem needed). NOT covered: non-Gaussian laws, local "
         "Lipschitz constants."
     ),
     terms=(),
@@ -37,7 +37,7 @@ GAUSSIAN_LIPSCHITZ_MOMENT = Claim(
         "For K-Lipschitz F of the Euclidean norm under the standard Gaussian product law and every r >= 1, "
         "E (F - E F)^(2r) <= (r K)^(2r), i.e. ||F - E F||_q <= (q/2) K for even q, independent of N. "
         "Via Poincare applied to (F - E F)^r on smooth approximants. NOT covered: odd q (use the even bound), "
-        "the sharp constant (the linear witness attains it only at q = 2)."
+        "tightness for r >= 2 (the linear witness attains the bound only at q = 2)."
     ),
     terms=(),
     lean_identity="""
@@ -51,7 +51,7 @@ GAUSSIAN_POINCARE_WITNESS = Claim(
     used_by="Nondegenerate witness for gaussian_poincare_lipschitz; no engine rule.",
     statement=(
         "F(x) = K x_0 on R^(n+1) is K-Lipschitz and has Var F = K^2 under the standard Gaussian product law, "
-        "so the Poincare bound is attained with equality for every K, n."
+        "so the Poincare bound is attained with equality for every K >= 0 and n."
     ),
     terms=(),
     lean_identity="""

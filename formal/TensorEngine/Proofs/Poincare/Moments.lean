@@ -1,6 +1,5 @@
-/- Gaussian moment bound for Euclidean-Lipschitz functions, `‖F - E F‖_{2r} ≤ r K`: the moment recursion
-   `E Y^(2r) ≤ (E |Y|^r)² + r² K² E Y^(2r-2)` from the `C¹` Poincare inequality applied to `Y^r`, induction
-   on `r` for smooth functions, then mollification. -/
+/- Gaussian moment bound `‖F - E F‖_{2r} ≤ r K` for Euclidean-Lipschitz `F`: the `C¹` Poincare inequality on
+   `Y^r` gives a moment recursion, which is inducted for smooth `F` and then mollified. -/
 import Mathlib.Probability.Moments.Variance
 import TensorEngine.Proofs.Poincare.Lipschitz
 
@@ -39,8 +38,7 @@ private lemma moment_recursion {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 
   set P : (Fin n → ℝ) → ℝ := fun x => (G x - m) ^ (s + 1) with hP
   have hP1 : ContDiff ℝ 1 P := (hG1.sub contDiff_const).pow _
   have hgrad : ∀ x i, coordPartial G i x ^ 2 ≤ K ^ 2 := fun x i =>
-    (Finset.single_le_sum (f := fun j => coordPartial G j x ^ 2) (fun j _ => sq_nonneg _)
-      (Finset.mem_univ i)).trans (euclLip_gradient_bound hL (hG1.differentiable one_ne_zero x))
+    coordPartial_sq_le hL (hG1.differentiable one_ne_zero x) i
   have hY2 := integrable_even_pow hL m (s + 1)
   have hP2 : Integrable (fun x => P x ^ 2) (gaussPi n) := by
     refine hY2.congr (Filter.Eventually.of_forall fun x => ?_)
@@ -65,10 +63,7 @@ private lemma moment_recursion {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 
           rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
           exact hdP i x))
   have hPoin := poincare_smooth hP1 hMem hdMem
-  have hvar : gvar (gaussPi n) P = ∫ x, P x ^ 2 ∂gaussPi n - (∫ x, P x ∂gaussPi n) ^ 2 := by
-    have := variance_eq_sub (μ := gaussPi n) hMem
-    rw [variance_eq_integral hMem.aemeasurable] at this
-    simpa [gvar] using this
+  have hvar := gvar_eq hMem
   have hsum : ∑ i, ∫ x, coordPartial P i x ^ 2 ∂gaussPi n ≤
       ((s + 1) * K) ^ 2 * ∫ x, (G x - m) ^ (2 * s) ∂gaussPi n := by
     rw [← integral_const_mul, ← integral_finsetSum _ fun i _ => (hdMem i).integrable_sq]
@@ -141,6 +136,8 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
     set c : ℝ := (s * K) ^ s with hc
     have hcpos : 0 < c := by positivity
     have hlam : 0 < K / c := by positivity
+    have hih : ∫ x, (G x - m) ^ (2 * s) ∂gaussPi n ≤ c ^ 2 := by
+      simpa [hc, ← pow_mul, mul_comm] using ih
     have hint1 := integrable_even_pow hL m s
     have hint2 := integrable_even_pow hL m 1
     have hmid : ∫ x, |G x - m| ^ (s + 1) ∂gaussPi n ≤ K * c := by
@@ -157,8 +154,6 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
             rw [integral_add (hint1.const_mul _) (by simpa using hint2.const_mul (1 / (2 * (K / c)))),
               integral_const_mul, integral_const_mul]
         _ ≤ K / c / 2 * c ^ 2 + 1 / (2 * (K / c)) * K ^ 2 := by
-            have : ∫ x, (G x - m) ^ (2 * s) ∂gaussPi n ≤ c ^ 2 := by
-              simpa [hc, ← pow_mul, mul_comm] using ih
             gcongr
         _ = K * c := by
             field_simp
@@ -168,8 +163,6 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
       pow_le_pow_left₀ (integral_nonneg fun x => by positivity) hmid 2
     have hc2 : c ^ 2 = (s : ℝ) ^ (2 * s) * K ^ (2 * s) := by
       rw [hc, ← pow_mul, mul_comm s 2, mul_pow]
-    have hih : ∫ x, (G x - m) ^ (2 * s) ∂gaussPi n ≤ c ^ 2 := by
-      simpa [hc, ← pow_mul, mul_comm] using ih
     have hK2 : K ^ (2 * s + 2) = K ^ (2 * s) * K ^ 2 := pow_add _ _ _
     have := step_arith s hs
     calc _ ≤ (K * c) ^ 2 + ((s + 1) * K) ^ 2 * c ^ 2 := by
@@ -182,29 +175,6 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
       _ = _ := by
           push_cast
           rw [mul_pow, show 2 * (s + 1) = 2 * s + 2 by ring, mul_comm]
-
-private lemma pow_add_le {x d η : ℝ} (hx : 0 ≤ x) (hd : 0 ≤ d) (hη : 0 < η) (m : ℕ) :
-    (x + d) ^ (m + 1) ≤ (1 + η) ^ m * x ^ (m + 1) + (1 + 1 / η) ^ m * d ^ (m + 1) := by
-  have hθ : 0 < 1 / (1 + η) := by positivity
-  have hφ : 0 < η / (1 + η) := by positivity
-  have hsum : 1 / (1 + η) + η / (1 + η) = 1 := by field_simp
-  have h := (convexOn_pow (m + 1)).2 (x := x / (1 / (1 + η))) (y := d / (η / (1 + η)))
-    (Set.mem_Ici.2 (by positivity)) (Set.mem_Ici.2 (by positivity)) hθ.le hφ.le hsum
-  simp only [smul_eq_mul] at h
-  have e1 : 1 / (1 + η) * (x / (1 / (1 + η))) + η / (1 + η) * (d / (η / (1 + η))) = x + d := by
-    field_simp
-  have e2 : 1 / (1 + η) * (x / (1 / (1 + η))) ^ (m + 1) = (1 + η) ^ m * x ^ (m + 1) := by
-    have : x / (1 / (1 + η)) = (1 + η) * x := by field_simp
-    rw [this, mul_pow, pow_succ]
-    field_simp
-  have e3 : η / (1 + η) * (d / (η / (1 + η))) ^ (m + 1) = (1 + 1 / η) ^ m * d ^ (m + 1) := by
-    have ha : d / (η / (1 + η)) = (1 + η) / η * d := by field_simp
-    have hb : 1 + 1 / η = (1 + η) / η := by
-      field_simp
-      ring
-    rw [ha, hb, mul_pow, pow_succ]
-    field_simp
-  rwa [e1, e2, e3] at h
 
 private lemma exists_pos_lt {f : ℝ → ℝ} (hf : Continuous f) {b : ℝ} (h : f 0 < b) :
     ∃ η, 0 < η ∧ f η < b := by
