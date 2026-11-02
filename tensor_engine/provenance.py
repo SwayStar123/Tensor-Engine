@@ -608,8 +608,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
 
 
 def _for(stated: Stated, labels: list[str]) -> Stated:
-    """``stated`` for the ops (and what they read) ``labels`` name."""
-    return replace(stated, statement=f"{', '.join(labels)}: {stated.statement}")
+    """``stated`` for the ops (and what they read) ``labels`` name, each once."""
+    return replace(stated, statement=f"{', '.join(dict.fromkeys(labels))}: {stated.statement}")
 
 
 def coherence_disagreements(graph: Graph, init_coherent: tuple[Tensor, ...] | None = None) -> list[Contraction]:

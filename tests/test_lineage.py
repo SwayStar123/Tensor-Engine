@@ -1390,6 +1390,57 @@ def test_operands_read_given_a_shared_fixed_size_input_are_stated():
     assert stated[0] in derive_for(_attention_graph(), ADAM).stated
 
 
+def _recurrence(values_are_keys: bool):
+    """A delta rule over a memory growing along seq, its q, k, v, beta, decay maps of one fixed-size input h (v = k:
+    the keys read as values)."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph(seq=Mono.of(seq=1))
+    d_in, d, heads, dk, hv, out = (g.dim(s) for s in ("in", "d", "heads", "dk", "hv", "out"))
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+    q, k = (g.linear(h, (heads, dk), f"W_{c}") for c in "qk")
+    v = k if values_are_keys else g.linear(h, (heads, dk), "W_v")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, v, decay, beta, "o", memory=Mono.of(seq=1), erase=False)
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    return g
+
+
+def _routed():
+    """Sigmoid scores routing the top k of the experts, both maps of h = V x over a fixed-size x."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+    g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
+    return g
+
+
+@pytest.mark.parametrize("graph, label", [(lambda: _recurrence(False), "o ('W_in', 'x')"), (_routed, "routed ('x')")],
+                         ids=["delta_rule", "route"])
+def test_an_average_over_a_growing_count_reads_its_operands_given_their_shared_fixed_size_input(graph, label):
+    """claims.DELTA_RULE_READOUT_MOMENT and ROUTE_FORWARD read their weights given the values (and the input): maps of
+    one fixed-size input share only its norm, so their average over a growing count is stated (GIVEN_INPUT), not
+    refused."""
+    found, stated = correlated_operands(graph())
+    assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
+    assert stated[0].statement.startswith(label + ": ")
+    assert stated[0] in derive_for(graph(), ADAM).stated
+
+
+def test_a_delta_rule_whose_values_are_its_keys_refuses_a_growing_memory():
+    """Values that are the keys meet them beyond the shared input's norm: the average over the memory refuses."""
+    from tensor_engine.errors import DerivationError
+    with pytest.raises(DerivationError) as error:
+        derive_for(_recurrence(True), ADAM)
+    assert str(error.value) == (_correlated("o", "delta_rule", "W_k", "W_k", "W_k") + ", averaged over a count growing "
+                                "along seq: no exponent rule for an average of correlated operands")
+
+
 def test_copies_along_a_fixed_contracted_dim_are_stated():
     """q, k copied twice along a fixed dim and contracted over it: the score's moment is 2x the CLT reading, which lineage
     cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, dims and sources."""

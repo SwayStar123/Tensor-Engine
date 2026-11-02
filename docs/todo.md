@@ -705,8 +705,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`provenance.correlated_operands`): exponents rest on the stated non-cancellation, constants read from their
        independence reject, averages of dependent entries over a growing count are refused; a scalar function of a
        tensor Gaussian at init (`Primitive.law`) gets its Gaussian init moment (`scalar_maps`, `GAUSSIAN_SOURCE`
-       stated). A contraction or an attention reads its operands given their shared input (`GIVEN_INPUT`, stated):
-       through a fixed-size input's norm a self-score is off by E|x|⁴ / E[|x|²]² (1.40 executed at k = 5); a
+       stated). Contractions, attention, delta rules and routes read operands given their shared input (`GIVEN_INPUT`,
+       stated): through a fixed-size input's norm a self-score is off by E|x|⁴ / E[|x|²]² (1.40 executed at k = 5); a
        contraction's coordinates along a fixed `over` are stated uncorrelated where lineage repeats a source
        (`UNCORRELATED_COORDINATES`: lineage cannot tell a copy from a rotation, every RoPE model; needs coordinate
        covariances). Open: a lookup's cross-position correlation read at ρ = 1/V, exact ρ + (1 − ρ) E[F]² / E[F²]

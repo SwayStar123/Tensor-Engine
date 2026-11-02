@@ -192,8 +192,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
         return g
 
     def routed():                                   # a router on the routed experts dim, a trained V upstream
-        g = Graph(positions=Mono.of(positions=1))     # a growing input: no fixed-size norm scores and values share
-        d_in, n, out = g.dim("in", width=1), g.dim("hidden", width=1), g.dim("out")
+        g = Graph(positions=Mono.of(positions=1))
+        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
         group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
         h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
         scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
