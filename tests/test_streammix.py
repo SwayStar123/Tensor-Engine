@@ -148,6 +148,18 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
     assert d.params["W_res"].sigma == Mono.of(width=-1)
 
 
+def test_tied_hyper_residual_states_its_underived_depth_bound():
+    """Tied blocks write one vector, which the depth bound (claims.HYPER_DEPTH_BOUND) reads as orthogonal across blocks:
+    the derivation states that the stream's stability over depth is not derived, and only for the tied graph."""
+    graphs = [conformance_graph(), conformance_graph()]
+    graphs[1].tie_depth(*{op.param.name for op in roles.blocks(graphs[1])["stream"].ops if op.param is not None})
+    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    (stated,) = [s for s in tied.stated if s.name == "depth bound of one-vector writes"]
+    assert stated.statement.startswith("res: the writes' depth bound (claims.HYPER_DEPTH_BOUND) reads them orthogonal")
+    assert "stability over depth is not derived" in stated.statement
+    assert not any(s.name == "depth bound of one-vector writes" for s in untied.stated)
+
+
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
     graphs = [conformance_graph(), conformance_graph()]

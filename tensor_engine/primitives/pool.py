@@ -35,7 +35,7 @@ from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEA
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
-from .base import Dependence, Primitive, RegimeRead, weight_std
+from .base import Dependence, Primitive, RegimeRead, rescaled, weight_std
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -135,6 +135,9 @@ class Pool(Primitive):
 
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)

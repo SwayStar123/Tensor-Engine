@@ -1707,7 +1707,8 @@ def test_conv3d_traces_and_is_live_at_its_executed_sizes():
     traced = trace(Volume, lambda m: (torch.randn(2, 2, 3, 5, 2),), (8, 16), {"x": "BCDHW"})
     assert next(op for op in traced.graph.ops if "kernel" in op.attrs).attrs["spatial"] == {
         "kernel_size": (2, 3, 1), "stride": (1, 2, 1), "padding": (1, 0, 0)}
-    assert [finding.kind for finding in lint(traced)] == []
+    # nothing dead; the conv (weight and bias, zero padding) against the readout is a gauge
+    assert [(f.kind, f.params) for f in lint(traced)] == [("gauge", ("conv.bias", "conv.weight", "out.weight"))]
 
 
 def test_the_random_state_survives_the_fallback_from_fx_to_dynamo():
@@ -1747,7 +1748,8 @@ def test_same_padded_convolution_is_live_at_its_executed_sizes(use_export):
             return self.out(self.conv(x).mean((2, 3)))
 
     traced = trace(Same, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"}, use_export=use_export)
-    assert [finding.kind for finding in lint(traced)] == []
+    # nothing dead; the conv (weight and bias) against the readout is a gauge
+    assert [(f.kind, f.params) for f in lint(traced)] == [("gauge", ("conv.bias", "conv.weight", "out.weight"))]
 
 
 def test_a_pretrained_frozen_lookup_table_summed_into_a_normalised_stream_derives():

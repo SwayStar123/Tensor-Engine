@@ -12,8 +12,8 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
-from .base import (HELD, MASKED, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError, passes,
-                   union_restrictions, visible_keys)
+from .base import (HELD, MASKED, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError, equal,
+                   passes, rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
 
 
@@ -117,6 +117,10 @@ class Concat(Gather, Primitive):
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
         return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
                                             f"{along}")
+
+    def rescaling(self, op):
+        parts = range(len(op.inputs))
+        return rescaled(op, {i: int(i == 0) for i in parts}, equal(*parts))
 
     def carried(self, op):
         return op.inputs

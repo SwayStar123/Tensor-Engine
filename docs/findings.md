@@ -423,6 +423,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm](findings_log.md#2026-11-01--a-mean-over-the-width-of-entries-sharing-a-mean-is-θ1-not-n-½-fixed-fan-ins-share-their-inputs-norm)
+- [Writes identical in every block add coherently](findings_log.md#2026-10-31--writes-identical-in-every-block-add-coherently)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)

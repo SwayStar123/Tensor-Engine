@@ -885,13 +885,26 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
         `frontend.trace(check=True)`; that lowering is not implemented.
 
-    **Architecture lint (release item, 2026-10-23).** One call (`lint(model)`) turning what the engine already derives
-    into a ranked report: per finding the affected parameters, the structural reason, the scaling (e.g. dies like L^-1/2)
-    and the design changes that remove it. Sources today: `lazy()`, `degenerate()`, `unmet()['conflict']`, the
-    head-collapse diagnostic, Undetermined coefficients. New checks: dead parameters (exact-zero gradients), gauge
-    directions needing decay or a manifold, expert starvation (k/N exposure), depth-vanishing blocks, precision range.
-    Demo: run it over popular HF architectures and the frontier replicas; claims about real models only after checking
-    the actual architecture, not the replica.
+    **Architecture lint (release item, 2026-10-23; what is done: `docs/done.md`).** Open:
+    - a precision-range check;
+    - **soundness gap:** `hyper_residual`'s forward bound (claims.HYPER_DEPTH_BOUND) reads the writes orthogonal
+      across blocks even when they are read as one vector (`Assumptions.depth_tied`), so it accepts unstable stacks:
+      the fully tied `conformance_graph` at fixed L^-1/2 derives with no issue (coherent writes L^½ of the stream).
+      The residual's coherent Require does not carry over as is: the writes are transported by the mixing products,
+      and the transport claim (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT) is in max / summed norm, not RMS, so it needs a
+      coherent transported-sum claim, then the rule in Python and `Rules/Forward.lean`; lint's init sum follows it;
+    - nGPT's residual derives no init depth sum (claims.NORMALIZED_RESIDUAL_FORWARD gives only the unit RMS): lint
+      reports it unchecked where the change sum alone vanishes;
+    - identical writes (`roles.identical_writes`) make a tied weight's gradient sum coherent only when every update of
+      its block is depth-tied (`solve._tied_gradient_gains`): a depth-tied projection in a block with untied updates
+      sums as sqrt L although its input is the same; extending it per parameter needs a stated assumption about the
+      stream gradients' coherence across blocks; a per-layer fixed buffer counts as differing across blocks even where
+      the loaded values coincide (the graph does not hold them), so such writes read as a CLT sum (unsafe);
+    - the demo (`experiments/lint_demo.py`) on the MoE and SD3 models once task 27 lands (`starved` on a real model),
+      and on the frontier replicas; claims about real models only after checking the actual architecture. Checked on
+      task 27's branch: its router lowering keeps the router routed for unnormalised top-k weights
+      (`norm_topk_prob=False`: softmax over all experts, a dense router gradient); an embedding's `padding_idx` row is
+      modelled unread (zero at init, no gradient), so lint reports it dead although a checkpoint's nonzero row is read;
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,
       feature, head, group, expert), which input indices each output index depends on: identity, all-to-all,
       mask-shaped, or a shifted / restricted range for concat, slice and reshape. A backward pass from the loss then
@@ -908,9 +921,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         running the op on integer labels (exact for a copy and checked by a permuted relabelling, but not a declared
         rule; a declared map would duplicate each op's executor); deadness is checked at one executed size; a
         hand-built graph needs `sizes=` consistent with its reshapes (the graph holds growth, not base sizes);
-        cancellations beyond `onset.invariant_params` and identical operands are not seen (e.g. a doubly stochastic
-        mixing of identical streams); the frontend refuses runtime position extents (`x[:, t.shape[1]:]`) and
-        constant-zero padding (`torch.zeros`, `F.pad` on features).
+        cancellations beyond the primitives' invariance kinds (`Primitive.invariance`, carried per entry) and
+        identical operands are not seen (e.g. a doubly stochastic mixing of identical streams); the frontend refuses
+        runtime position extents (`x[:, t.shape[1]:]`) and constant-zero padding (`torch.zeros`, `F.pad` on features).
+    - **Gauge directions** (`rescaling.gauges`, kind "gauge"). Open: shift gauges (the feature-mean part of a bias
+      before a LayerNorm, a softmax logit bias); delta_rule (float32 scan, its erase tie), the depth stack ops,
+      keymask, sink_softmax, offset and route's scores stay pinned; the rules' conformance test does not execute norm
+      clamp, BatchNorm, GroupNorm, constant_gain, crop / zero padding, the identity activation, a table scale or a
+      position sum. The dense Fraction elimination takes ~3 s on gpt(12) (197 parameters) and runs in every lint;
+      per-component or sparse elimination would scale (task 36).
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - a normalised-update default: rejected as a global default (findings 2026-10-23 "A normalised-update default
@@ -1272,8 +1291,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   also hit `warningAsError` deprecations on v4.34.1.
 
 - **Primitive hook review** (at the frontier merge). `frontier-arch` adds base-class hooks: `copy_axes`,
-  `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
-  `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
+  `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `rescaling` (was `homogeneous`; its degree-0
+  norm input is the fact `Norm.invariance`'s `SCALE` also encodes), `traced`, `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
   whether a smaller set of concepts (e.g. one description of which axes an op reads, sums and keeps) subsumes them.
   Cloud wave 2 added `first_step`, `first_step_excluded` (T11), `equivariant`, `copy_flow` (T12) and `invariance` (the
   integration pass's consolidation of T11's `null_shifts` / `null_param` and T12's `scale_invariant` / `free_inputs`; T9's

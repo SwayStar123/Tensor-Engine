@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
 from .param_geometry import param_geometry
-from .primitives import of
+from .primitives import differs_at_init, of
 
 
 @dataclass(frozen=True)
@@ -84,11 +84,40 @@ def depth_tied_streams(graph: Graph) -> list[str]:
 
 
 def depth_tied_residuals(graph: Graph) -> list[str]:
-    """The output names of the residual ops of every depth-tied stream (`depth_tied_streams`): the ops that sum the
-    layers' branches, whose forward sum, propagated changes and tied weights' gradients are coherent over depth."""
-    tied = depth_tied_streams(graph)
-    return [op.output.name for name, block in blocks(graph).items() if name in tied for op in block.ops
-            if of(op).stream_role == "update"]
+    """The output names of the stream updates whose L writes are read as one vector, so that their forward sum,
+    propagated changes and tied weights' gradients are coherent over depth: those of every depth-tied stream
+    (`depth_tied_streams`, near-identical inputs) and those whose writes are exactly the same in every block
+    (`identical_writes`)."""
+    tied, identical = depth_tied_streams(graph), set(identical_writes(graph))
+    return [op.output.name for name, block in blocks(graph).items() for op in block.ops
+            if of(op).stream_role == "update" and (name in tied or op.output.name in identical)]
+
+
+def _per_block(op: Op, graph: Graph) -> bool:
+    """Whether ``op`` reads something that differs across blocks at init: a parameter not shared across depth
+    (`Graph.tie_depth`) that differs across its copies (`primitives.differs_at_init`; a gain's ones or a zero bias are
+    the same in every block), a per-layer fixed buffer (`GraphModel.fixed_buffer`: counted as differing even where the
+    loaded values coincide, which the graph does not hold: unsafe, such coherent writes are then read as a CLT sum)
+    or a fresh noise draw (`Primitive.noise_channel`)."""
+    per_block = op.param is not None and op.param.name not in graph.depth_tied and differs_at_init(op)
+    return per_block or "buffer" in op.attrs or of(op).noise_channel(op) is not None
+
+
+def identical_writes(graph: Graph) -> list[str]:
+    """The output names of the stream updates whose write is the same vector in every block at init: the update and
+    what it reads besides its stream (input 0) are computed from nothing that differs across blocks (not the stream,
+    nothing `_per_block`; a tensor computed before the stream is read once by every block). The L writes then add
+    coherently, L and not sqrt(L) (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are
+    read coherently too, the bound."""
+    out = []
+    for block in blocks(graph).values():
+        varies = {id(block.stream)}
+        for op in block.ops:
+            if _per_block(op, graph) or any(id(t) in varies for t in op.inputs):
+                varies.add(id(op.output))
+        out += [op.output.name for op in block.ops if of(op).stream_role == "update" and not _per_block(op, graph)
+                and not any(id(t) in varies for t in op.inputs[1:])]
+    return out
 
 
 def tied_params(graph: Graph) -> dict[str, str]:

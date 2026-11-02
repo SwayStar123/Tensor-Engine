@@ -9,8 +9,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..param_geometry import slice_bounds
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
-from .base import (ALL, KEPT, KEYS, MASKED, POSITION, RELEASED, SHIFTS, Dependence, Primitive, mix, passes,
-                   released_zeros_stated, weight_std)
+from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, Dependence, Primitive, equal, mix,
+                   passes, released_zeros_stated, rescaled, weight_std)
 from .dependence import param_copies, pointwise
 
 
@@ -77,6 +77,9 @@ class Bias(Primitive):
 
     def param_roles(self, op):
         return ("out",) * len(op.param.shape)               # added: it indexes the output only
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
 
     def carried(self, op):
         return op.inputs

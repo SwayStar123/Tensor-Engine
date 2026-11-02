@@ -1,23 +1,30 @@
 """Architecture lint: what the engine derives about a model, as ranked findings (`lint`).
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
-loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
-stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
-coefficients the theory leaves undetermined (`parameterize`; the structures it does not derive, which
-`Derivation.issues` carries as `NotDerived`: a norm ball against a weight manifold or a binding radius, a tied use
-the step overdrives).
+loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
+reads), desiderata that stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray
+(`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
+whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
+(`Derivation.lazy`), parameters whose data exposure vanishes with scale (`starved`: routed experts), rescalings of
+parameters the loss is invariant to, which nothing restores (`rescaling.gauges`), and coefficients the theory leaves
+undetermined (`parameterize`; the structures it does not derive, which `Derivation.issues` carries as `NotDerived`:
+a norm ball against a weight manifold or a binding radius, a tied use the step overdrives).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
+from . import solve
 from .assumptions import Assumptions, NotDerived
 from .calculus import ADAM
-from .exponents import ray_label
+from .exponents import ONE, mono_max, ray_label, witness
+from .primitives import of
+from .rescaling import LAYER, STREAM, gauges
+from .roles import blocks
 from .sde import Undetermined
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+# by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "fading", "lazy", "starved", "gauge", "undetermined")
 
 
 @dataclass(frozen=True)
@@ -44,24 +51,34 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     from .parameterize import parameterize
     from .solve import derive_for
     graph = getattr(model, "graph", model)
-    sizes = {**getattr(model, "base_sizes", {}), **(sizes or {})}
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
     elif derivation.graph is not graph:
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
-    found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_undetermined(rules), *_not_derived(derivation)]
+    found, whole = dead(model, sizes, seq)
+    found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
+              *_lazy(graph, derivation), *_starved(graph, rules, training),
+              *_gauges(graph, optimizer, derivation, rules, whole), *_undetermined(rules),
+              *_not_derived(derivation)]
+    # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
+    live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
+            for f in found]
+    found = [kept for f, kept in live if kept.params or not f.params]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
 FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
-    "blocks": "let {op} pass a gradient, or give what feeds it an objective of its own (or remove it)",
+    "blocks": "let {op} pass a gradient, or give what feeds it an objective of its own",
     "drops": "make {op} read the entries it drops, or remove the part that only feeds them",
     "unread": "read {op}'s output, or remove what only it feeds",
     "detached": "remove the detach at {op}, or freeze the parameter",
     "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
-    "invariant": "remove it: the loss is invariant to it whatever its value"}
+    "invariant": "remove it{part}"}     # part: where a live entry remains
+# how a `liveness.Cut.kind` leaves the gradient zero; a blocked or detached value still reaches the loss
+EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
+           "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
+           "invariant": "cancels in the loss"}
 
 
 def _unused(model) -> list[Finding]:
@@ -72,41 +89,58 @@ def _unused(model) -> list[Finding]:
                     "remove it, or use it in forward") for name in unused]
 
 
-def _dead(graph, sizes, seq: int | None) -> list[Finding]:
+def dead(model, sizes=None, seq: int | None = None) -> tuple[list[Finding], set[str]]:
+    """`lint`'s dead findings for ``model`` (``sizes``, ``seq``: as for `lint`), and the parameters dead whole in every
+    layer, which `lint` projects out of the gauge directions (`rescaling.gauges`, ``ignored``)."""
     from .liveness import Unexecuted, executed, liveness, ranges
+    graph = getattr(model, "graph", model)
+    unused = _unused(model)
     buffers = sorted({op.attrs["buffer"] for op in graph.ops if "buffer" in op.attrs})
     if buffers:
-        return [Finding("unchecked", (), f"liveness: the graph loads module buffers {buffers}, which a trace does not "
-                        "keep", "dead parameters not checked", "none yet: liveness of a graph that loads module "
-                        "buffers is open (docs/todo.md)")]
-    model, inputs = executed(graph, sizes, seq=seq)
+        return [*unused, Finding("unchecked", (), f"liveness: the graph loads module buffers {buffers}, which a trace "
+                                 "does not keep", "dead parameters not checked", "none yet: liveness of a graph that "
+                                 "loads module buffers is open (docs/todo.md)")], set()
+    executable, inputs = executed(graph, {**getattr(model, "base_sizes", {}), **(sizes or {})}, seq=seq)
     try:
-        live = liveness(model, inputs=inputs)
+        live = liveness(executable, inputs=inputs)
     except Unexecuted as error:
-        return [Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",
-                        "pass sizes= consistent with its reshapes (a trace records them); else the op that follows "
-                        "fails to execute")]
+        return [*unused, Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",
+                                 "pass sizes= consistent with its reshapes (a trace records them); else the op that "
+                                 "follows fails to execute")], set()
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
     reasons: dict[str, set] = {}
     copies: dict[str, int] = {}
+    alive: dict[str, bool] = {}                     # parameter -> whether some copy has a live entry
     for key, mask in live.params.items():
         name, layer = key.rsplit("__", 1)
         copies[name] = copies.get(name, 0) + 1
+        alive[name] = alive.get(name, False) or bool(mask.any())
         if mask.all():
             continue
         slices = "; ".join(f"{dim} {ranges(idx)}" for dim, idx in live.dead_slices(key).items())
         layers.setdefault(name, {})[int(layer)] = ("all of it" if not mask.any() else
                                                    slices or f"{int((~mask).sum())} of {mask.numel()} entries")
         reasons.setdefault(name, set()).update(live.reasons[key])
-    found = []
-    for name, dead in layers.items():
-        where = (next(iter(dead.values())) if copies[name] == 1 else
-                 ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
+    found = unused
+    for name, per_layer in layers.items():
+        where = (next(iter(per_layer.values())) if copies[name] == 1 else
+                 ", ".join(f"layer {layer}: {what}" for layer, what in sorted(per_layer.items())))
         cuts = sorted(reasons[name], key=str)
-        fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
-        found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
-                             "an exact zero gradient by structure at the executed sizes", fix))
-    return found
+        part = " (a slice of a fused parameter: unfuse it and drop that slice)" if alive[name] else ""
+        fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op, part=part) for cut in cuts))
+        effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in cuts}]
+        cancelled = [cut.kind == "invariant" for cut in cuts]
+        if not any(cancelled):
+            scaling = "an exact zero gradient by structure at the executed sizes"
+        elif all(cancelled):
+            scaling = ("a zero gradient up to rounding at the executed sizes (a cancellation: the loss is invariant to "
+                       "its changes)")
+        else:
+            scaling = ("a zero gradient at the executed sizes by structure, or up to rounding where the loss is "
+                       "invariant to its changes")
+        found.append(Finding("dead", (name,), f"{' or '.join(effects)} ({where}): {'; '.join(map(str, cuts))}",
+                             scaling, fix))
+    return found, {name for name, live_entry in alive.items() if not live_entry}
 
 
 def _conflicts(derivation) -> list[Finding]:
@@ -124,7 +158,7 @@ def _vanishing(graph, derivation) -> list[Finding]:
     for read, ray in derivation.regimes().items():
         if ray in (None, "unknown"):
             continue
-        params = (read.tensor,) if read.parameter else _upstream_params(graph, read.tensor)
+        params = (read.tensor,) if read.parameter else _nearest_params(graph, read.tensor)
         if read.ratio:      # a diagnostic: the tensor's init part against its trained part (e.g. head collapse)
             reason = f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its trained scale"
             fix = (f"a diagnostic, not a failure: training dominates the init part of {read.tensor!r}; grow the axes "
@@ -138,17 +172,143 @@ def _vanishing(graph, derivation) -> list[Finding]:
     return found
 
 
+def _fading(graph, derivation) -> list[Finding]:
+    """Stream updates whose L blocks' writes, the larger of their sums at init and per step (`Primitive.depth_share`),
+    vanish against the stream's trained scale on some ray, relative to the engine's per-block exponents. The trained
+    share is the one that counts: at the derived alpha = 1 the init sum vanishes by design. Where the init sum is not
+    derived and the change sum alone vanishes, the update is reported unchecked."""
+    found, block = [], blocks(graph)
+    for op in graph.ops:
+        if of(op).stream_role != "update":
+            continue
+        start = graph.stream_of(op.output).producer
+        out, name = op.output.name, start.output.name
+        share = of(op).depth_share(op, derivation)
+        sums = [s for s in (share.init, share.change) if s is not None]
+        summed = mono_max(sums) - derivation.trained(out) if sums else None
+        ray = None if summed is None else witness(ONE, summed)
+        if summed is not None and ray is None:
+            continue
+        depth = of(start).stream_depth(start)
+        forward, delta = derivation.forward, derivation.delta
+        step_sum = "no change per step" if share.change is None else \
+            f"{share.change - delta[out]} per step ({share.change_reading})"
+        if share.init is None:
+            found.append(Finding(
+                "unchecked", (), f"the blocks' share of stream {name!r} at {out!r}: the init sum is {share.init_reading}",
+                "blocks' share of the stream not checked: summed over the blocks " + (
+                    step_sum if summed is None else
+                    f"{step_sum}: {summed} of the trained stream, vanishing on the ray {ray_label(ray)}"),
+                f"none in the model; the engine needs an init depth sum for {op.kind} (`Primitive.depth_share`)"))
+            continue
+        step = "no change" if share.each_change is None else str(share.each_change - delta[out])
+        within = {id(o) for o in block[name].ops}
+        params = solve.upstream_params(list(share.writes), within) - solve.upstream_params([share.stream], within)
+        writing = ", ".join(repr(t.name) for t in share.writes)
+        found.append(Finding(
+            "fading", tuple(sorted(params)),
+            f"the {depth} blocks of {op.kind} {out!r} (writing {writing}) vanish from the trained stream {name!r}",
+            f"per block {share.each - forward[out]} of the stream at init and {step} per step; "
+            f"summed over the {depth} blocks {share.init - forward[out]} at init ({share.init_reading}) and "
+            f"{step_sum}: {summed} of the trained stream, vanishing on the ray {ray_label(ray)}", _fading_fix(op, depth)))
+    return found
+
+
+def _fading_fix(op, depth) -> str:
+    out = op.output.name
+    if not op.has_factor:
+        return (f"nothing in {op.kind} {out!r} scales its writes: keep what it writes at the stream's scale (let the "
+                "engine derive the multipliers upstream of it, scale=None)")
+    if op.factor is not None:
+        return (f"let the engine derive the factor of {out!r} (scale=None), or fix one at which each block's change is "
+                f"Theta(1/{depth}) of the stream's (the depth budget)")
+    return (f"the factor of {out!r} is free: use the value derive gives it; at that value the fading is structural "
+            "(something else sets the stream's trained scale)")
+
+
 def _lazy(graph, derivation) -> list[Finding]:
     by_change: dict[str, list[str]] = {}
     for tensor, change in derivation.lazy().items():
         by_change.setdefault(str(change), []).append(tensor)
-    return [Finding("lazy", tuple(sorted(set().union(*(_upstream_params(graph, t) for t in tensors)))),
+    return [Finding("lazy", tuple(sorted(set().union(*(_nearest_params(graph, t) for t in tensors)))),
                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
                     "(init, at most 1)",
                     f"changes like {change} per step",
                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
                     "so the desiderata can raise their change, or accept the lazy regime")
             for change, tensors in by_change.items()]
+
+
+def _gauges(graph, optimizer, derivation, rules, dead: set[str]) -> list[Finding]:
+    return [Finding("gauge", gauge.params, _invariance(gauge), _drift(gauge, optimizer, derivation),
+                    _gauge_fix(gauge, rules)) for gauge in gauges(graph, optimizer, ignored=dead)]
+
+
+SCOPES = {LAYER: " [in each layer]", STREAM: " [moves the stream]", None: ""}     # `rescaling.Gauge.scopes`
+
+
+def _invariance(gauge) -> str:
+    """The directions, one per entry: each with its scope."""
+    directions = [", ".join(f"{p} by c" + ("" if k == 1 else f"^{k}") for p, k in vector.items()) + SCOPES[scope]
+                  for vector, scope in zip(gauge.basis, gauge.scopes)]
+    text = ("the loss is invariant to rescaling " + directions[0] if len(directions) == 1 else
+            f"the loss is invariant to {len(directions)} independent rescalings: " +
+            "; ".join(f"({i}) {d}" for i, d in enumerate(directions, 1)))
+    return text + (f" (resting on: {', '.join(s.name for s in gauge.stated)})" if gauge.stated else "")
+
+
+def _drift(gauge, optimizer, derivation) -> str:
+    """The per-step bound from the derivation's relative update mu - sigma; a step that is the gradient itself,
+    theta_p -= eta_p g_p, moves Q_v by exactly sum_p v_p eta_p ||g_p||^2 (its cross term vanishes)."""
+    from .calculus import Identity
+    results = [derivation.params[p] for p in gauge.params]
+    text = ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow, restored by nothing: it "
+            "drifts with the steps")
+    ratios = [r.mu - r.sigma for r in results if r.sigma is not None]
+    if ratios:
+        step = mono_max(ratios)
+        text += f", each moving it by O({step}) relative to the init scale"
+        if all(isinstance(optimizer.transform_for(r.param, r.geometry), Identity) for r in results):
+            text += (f" (O({step * 2}) without momentum: a gradient step moves it by sum_p v_p eta_p ||g_p||^2, its "
+                     "cross term vanishes)")
+    zero = [r.param.name for r in results if r.sigma is None]
+    start = "starts" if len(zero) == 1 else "start"
+    return text + (f"; {', '.join(zero)} {start} at zero: no init scale to measure it against" if zero else "")
+
+
+def _gauge_fix(gauge, rules) -> str:
+    missing = [p for p in gauge.params
+               if rules[p].weight_decay is None or isinstance(rules[p].weight_decay, Undetermined)]
+    return ("weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an "
+            "`Assignment`)" + (f"; the rules derive no weight decay for {', '.join(missing)}" if missing else ""))
+
+
+def _starved(graph, rules, training) -> list[Finding]:
+    """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray (the rules read it only with
+    ``training``). A constant exposure below 1 is silent: the rules carry it as an O(1) constant, so it does not starve
+    with scale."""
+    from .primitives.route import support_stated
+    by_exposure: dict = {}
+    for name, rule in rules.items():
+        if graph.params[name].trainable:
+            by_exposure.setdefault(rule.exposure, []).append(name)
+    found = []
+    for exposure, names in by_exposure.items():
+        ray = witness(ONE, exposure.scale)
+        if ray is None:
+            continue
+        stated = dict.fromkeys(a.name for op in graph.ops if op.param is not None and op.param.name in names
+                               for a in support_stated(op))
+        found.append(Finding(
+            "starved", tuple(sorted(names)),
+            f"their gradients are supported on a fraction E = {exposure.constant} of the positions (per member of "
+            "the group) at the base sizes" + (f"; this rests on the stated {', '.join(stated)}" if stated else ""),
+            f"the data exposure E scales like {exposure.scale}, vanishing on the ray {ray_label(ray)}: the effective "
+            "batch and tokens are B*E and D*E as read by `sde.schedule`" + ("" if training else " (only with "
+            "`training=`)") + ", so their data per step vanishes relative to the dense parameters",
+            "keep the exposure fixed as the model scales (grow the number selected with the group), or grow batch and "
+            "tokens with it" + ("" if training else "; pass `training=` so the rules include it")))
+    return found
 
 
 def _undetermined(rules) -> list[Finding]:
@@ -169,16 +329,18 @@ def _not_derived(derivation) -> list[Finding]:
             for issue in derivation.issues if isinstance(issue, NotDerived)]
 
 
-def _upstream_params(graph, tensor: str) -> tuple[str, ...]:
-    """The parameters of the nearest parameterised ops upstream of ``tensor`` (its own producer's, if it has one)."""
+def _nearest_params(graph, tensor: str) -> tuple[str, ...]:
+    """The parameters of the nearest ops upstream of ``tensor`` (its own producer's, if it has one) whose parameter
+    scales their output: the walk passes ops whose parameter enters additively (`Rescaling.param_summand`)."""
     found, stack, seen = set(), [graph.tensors[tensor]], set()
     while stack:
         t = stack.pop()
         if t.producer is None or t.name in seen:
             continue
         seen.add(t.name)
-        if t.producer.param is not None:
-            found.add(t.producer.param.name)
+        op = t.producer
+        if op.param is not None and not of(op).rescaling(op).param_summand:
+            found.add(op.param.name)
         else:
-            stack.extend(t.producer.inputs)
+            stack.extend(op.inputs)
     return tuple(sorted(found))

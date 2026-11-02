@@ -10,7 +10,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import KEPT, Dependence, Primitive
+from .base import KEPT, Dependence, Primitive, rescaled
 from .dependence import Gather
 
 
@@ -57,6 +57,9 @@ class Expand(Gather, Primitive):
 
     def hidden_after(self, op, hidden):
         return KEPT                         # copies feature entries only: each (query, key) keeps its entries
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # copies
 
     def carried(self, op):
         return op.inputs

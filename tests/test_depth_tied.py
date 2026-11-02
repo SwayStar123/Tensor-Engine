@@ -13,12 +13,15 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 """
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives import of
 from tests.patching import patch_depth_coherence
 
 HALF = Mono.of(depth="-1/2")
+ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
+              "depth-tied blocks' near-identical ones, stated)")
 
 
 def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
@@ -113,6 +116,93 @@ def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
     assert tied.factors == untied.factors
     stated = [s for s in tied.stated if s.name == "depth-tied blocks"]
     assert len(stated) == 1 and "mid" in stated[0].statement and "enc" not in stated[0].statement
+
+
+def _added_every_block(write: str, scale: Mono) -> Graph:
+    """A pre-norm MLP stream whose every block also adds, at the fixed ``scale``, a write built from the input ``c``: its
+    RMS norm without ("free") or with a gain (ones in every block), or a projection of it shared across depth ("tied")
+    or each block's own ("per block"), optionally plus each block's own zero-initialised bias (", zero bias")."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(g.linear(g.norm(h, "ln"), d, "W_a"), "relu", name="act"), d, "W_b"), "res_mlp")
+    if write in ("free", "gain"):
+        w = g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=write == "gain")
+    else:
+        w = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W_c")
+    if write.endswith(", zero bias"):
+        w = g.bias(w, "b_c")
+    h = g.residual(h, w, "res_c", scale=scale)
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    if write.startswith("tied"):
+        g.tie_depth("W_c")
+    return g
+
+
+@pytest.mark.parametrize("write", ["free", "gain", "tied", "tied, zero bias"])
+def test_writes_identical_in_every_block_add_coherently(write):
+    """A write built from nothing that differs across blocks at init (no stream, no per-block random parameter: a
+    gain's ones and a zero bias are the same in every block) is one vector in every block: derived as depth-tied with
+    no weight tie on the stream, it sums coherently, L. At the factor L^-1 the L writes are Theta(1) of the stream at
+    init (`depth_share`); at L^-1/2 they would outgrow it (L^1/2), which the forward rule's bound rejects (read as a
+    CLT sum, ``depth_tied=()``, it was accepted)."""
+    g = _added_every_block(write, Mono.of(depth=-1))
+    assert roles.identical_writes(g) == ["res_c"] and roles.depth_tied_streams(g) == []
+    d = derive_for(g, ADAM)
+    assert d.assumptions.depth_tied == ("res_c",)
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (share.init - d.forward["stream"], share.init_reading) == (Mono(), ONE_VECTOR)
+    with pytest.raises(DerivationError, match="'res_c' has imposed scale on input 1.*cannot be honoured"):
+        derive_for(_added_every_block(write, HALF), ADAM)
+    assert derive_for(_added_every_block(write, HALF), ADAM, Assumptions(depth_tied=())).issues == []
+
+
+@pytest.mark.parametrize("write", ["per block", "per block, zero bias"])
+def test_per_block_writes_of_the_same_input_stay_a_clt_sum(write):
+    """The silent twins: each block's own random projection of the same input (with or without a zero bias) writes
+    independent vectors, a CLT sum: L^-1/2 of the stream at L^-1, and L^-1/2 is stable."""
+    g = _added_every_block(write, Mono.of(depth=-1))
+    assert roles.identical_writes(g) == []
+    d = derive_for(g, ADAM)
+    assert d.assumptions.depth_tied == ()
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (share.init - d.forward["stream"], share.init_reading) == (
+        HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+    assert derive_for(_added_every_block(write, HALF), ADAM).issues == []
+
+
+def test_a_pretrained_per_block_gain_differs_across_blocks():
+    """The norm's gain pretrained per block (frozen, `pretrained=True`): no longer its ones in every block, so the writes
+    differ and stay a CLT sum."""
+    g = _added_every_block("gain", Mono.of(depth=-1))
+    g.freeze("c_norm", pretrained=True)
+    assert roles.identical_writes(g) == []
+    d = derive_for(g, ADAM)
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (d.assumptions.depth_tied, share.init - d.forward["stream"], share.init_reading) == (
+        (), HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+
+
+@pytest.mark.parametrize("source", ["table", "buffer", "noise"])
+def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
+    """The parameter-free write shifted by a fixed table (one vector in every block) or by a per-layer fixed buffer (as
+    the frontend records BatchNorm's running mean, `GraphModel.fixed_buffer`), or masked by a fresh dropout draw per
+    block: the latter two are not one vector."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False)
+    if source == "noise":
+        w = g.dropout(w, name="c_drop")
+    else:
+        w = g.offset(w, "c_shift", table="shift")
+        if source == "buffer":
+            w.producer.attrs.update(buffer="shift", buffer_axis=-1)
+    g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
+    assert roles.identical_writes(g) == (["res_c"] if source == "table" else [])
 
 
 def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():

@@ -21,6 +21,22 @@ contraction's or attention's operands read given their shared fixed-size input (
 coordinates along a fixed contracted dim (2 copies: 2× the second moment; lineage reads RoPE's rotation alike), and a
 lookup's cross-position law (emb(4) → relu → r·r: ρ predicted 0.295, executed 0.36–0.40, exact 0.375; todo 10.1).
 
+## 2026-10-31 — Writes identical in every block add coherently
+
+The residual's init rule read the L blocks' writes as a CLT sum (√L) unless every weight of the block is shared across
+depth. A write built from nothing that differs across blocks at init (not the stream; no per-block random or pretrained
+parameter, buffer or noise draw; a gain's ones and zero biases are the same in every block), e.g. the same input
+normalised and added by every block, or projected by one depth-tied matrix, is one vector L times: a coherent sum, L
+(claims.RESIDUAL_DEPTH_SUMS (2), attained). `roles.identical_writes` now derives this per stream update, and
+`Assumptions.depth_tied` includes those updates: at a residual factor L^-1/2 such a stack has no stable parameterization
+(the writes grow as L^½ against the stream), which the CLT reading accepted. Each block's own projection of the same
+input stays a CLT sum. The same test (`primitives.differs_at_init`) now drives `copies.flows`, which read a pretrained
+parameter along a copy axis as identical across copies. No zoo model has such a write (the derivation golden is
+unchanged). Open, a soundness gap: `hyper_residual`'s forward bound (claims.HYPER_DEPTH_BOUND) reads the writes
+orthogonal across blocks even when they are one vector (tied blocks or identical writes), so it accepts unstable stacks
+(the fully tied conformance graph at fixed L^-1/2 derives with no issue, now stated as "depth bound of one-vector
+writes"); the coherent bound through the mixings needs a new claim (todo, "Architecture lint").
+
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 
 A step of negative gradient degree (Shampoo2: -1) is sized at the training scale but largest at a smaller gradient: it

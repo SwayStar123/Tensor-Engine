@@ -12,7 +12,8 @@ from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from .base import KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
+from .base import (KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes,
+                   rescaled)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -97,8 +98,8 @@ class Contract(Primitive):
         return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
                 for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
 
-    def homogeneous(self, op):
-        return (0, 1)  # bilinear
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

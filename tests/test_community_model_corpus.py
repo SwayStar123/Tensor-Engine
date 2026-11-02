@@ -304,9 +304,15 @@ LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.
               "condition computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace "
               "with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
-ROPE_LINT = ("unchecked", "vanishing")       # the rope tables are module buffers a trace does not keep
-T5_LINT = ("dead", "dead", "vanishing")     # two bias tables with unread buckets (tied embeddings are read)
-WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing")   # fixed position table (tied proj_out is read)
+# gauges (`rescaling.gauges`): Llama's final norm against the head, and its block's six rescalings with the embedding
+ROPE_LINT = ("unchecked", "vanishing", "gauge", "gauge")    # the rope tables are module buffers a trace does not keep
+T5_LINT = ("dead", "dead", "vanishing", "gauge")    # two bias tables with unread buckets (tied embeddings are read)
+# fixed position table (tied proj_out is read); gauges: the decoder's stream, each fc1 against its norm, the encoder's
+# attention
+WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing", "gauge", "gauge", "gauge", "gauge")
+# two unstacked layers: the final norm against the head, the stream's writers, per layer the router and gate_up_proj
+# against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each projection's scale and trade their gains
+MIXTRAL_LINT, QWEN3_MOE_LINT = ("gauge",) * 4, ("gauge",) * 10
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
@@ -339,12 +345,12 @@ CASES = (
                GROUPED_MM),
     CorpusCase("hf_mixtral_batched_mm", "transformers",
                _batched_mm(_causal_lm("MixtralConfig", num_hidden_layers=2, **MIXTRAL)), TOKEN_INPUT,
-               {"tokens": "BT"}, None, lint=()),
+               {"tokens": "BT"}, None, lint=MIXTRAL_LINT),
     CorpusCase("hf_qwen3_moe", "transformers", _causal_lm("Qwen3MoeConfig", **QWEN3_MOE), TOKEN_INPUT,
                {"tokens": "BT"}, GROUPED_MM),
     CorpusCase("hf_qwen3_moe_batched_mm", "transformers",
                _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
-               {"tokens": "BT"}, None, lint=()),
+               {"tokens": "BT"}, None, lint=QWEN3_MOE_LINT),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
                None, lint=T5_LINT),
     CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
@@ -373,13 +379,13 @@ def _pinned(package: str) -> str:
         return dict(line.strip().split("==") for line in pins if "==" in line)[package]
 
 
-def _require_pinned(case: CorpusCase) -> None:
-    """Skip without the case's package; fail unless it and torch are at their pins."""
-    pytest.importorskip(case.package, reason=f"community corpus requires {case.package}")
-    for package in (case.package, "torch"):
-        installed = importlib.metadata.version(package).split("+")[0]
-        assert installed == _pinned(package), \
-            f"outcomes are recorded at {package}=={_pinned(package)}, installed {installed}: install " \
+def require_pinned(package: str) -> None:
+    """Skip when ``package`` is missing; fail unless it and torch are at the versions the outcomes were recorded at."""
+    pytest.importorskip(package, reason=f"community corpus requires {package}")
+    for name in (package, "torch"):
+        installed = importlib.metadata.version(name).split("+")[0]
+        assert installed == _pinned(name), \
+            f"outcomes are recorded at {name}=={_pinned(name)}, installed {installed}: install " \
             "tests/requirements-corpus.txt"
 
 
@@ -387,7 +393,7 @@ def _require_pinned(case: CorpusCase) -> None:
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 def test_community_model_corpus(case, record_property):
     """Each model traces and derives Adam coefficients for every parameter, or rejects with its exact reason."""
-    _require_pinned(case)
+    require_pinned(case.package)
     try:
         traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
     except FrontendError as error:
@@ -408,7 +414,7 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     """A weight tied to the input embedding (the output head) is the traced parameter under its other name: setup of a
     fresh model at another width neither refuses it as unread nor misses its rule."""
     case = next(case for case in CASES if case.name == name)
-    _require_pinned(case)
+    require_pinned(case.package)
     traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)

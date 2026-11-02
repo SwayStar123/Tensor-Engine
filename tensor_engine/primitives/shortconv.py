@@ -22,7 +22,7 @@ from ..claims import SHORTCONV_WINDOW
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from .base import Dependence, Primitive, weight_std
+from .base import PARAM, Dependence, Primitive, rescaled, weight_std
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -95,6 +95,9 @@ class ShortConv(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
 
     def carried(self, op):
         return op.inputs           # per channel

@@ -13,7 +13,7 @@ from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
                         Sum, Term, Var, broadcast_pick, claim, str_eq)
-from .base import Dependence, SCALE, Primitive, mapped_parameter, passes
+from .base import PARAM, SCALE, Dependence, Primitive, mapped_parameter, passes, rescaled
 
 
 def _per_statistic(op, t, reduce):
@@ -153,8 +153,9 @@ class Norm(Primitive):
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
-    def homogeneous(self, op):
-        return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
+    def rescaling(self, op):
+        # degree 0 in x while the normalising moment dominates eps; its gain scales it
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)})
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries

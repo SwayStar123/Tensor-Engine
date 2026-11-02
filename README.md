@@ -225,9 +225,38 @@ for finding in lint(traced, ADAM):
 
 Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
-checked against autograd), and a traced module's parameters its forward never reads; stated desiderata that stability
-makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
-tensors that do not learn; undetermined coefficients.
+checked against autograd) or whose changes the loss is invariant to (the same pass carries, per tensor entry, the
+primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
+never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
+per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
+whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
+rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
+stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
+from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
+
+**Demo** (`python -m experiments.lint_demo`; small CPU traces of the real models at the versions of
+`tests/requirements-corpus.txt`, asserted by `tests/test_lint_demo.py`):
+
+- **HF Llama** (depth stack declared): no dead, fading, lazy or conflicting parameters under the derived rules. Two
+  gauge components: the final RMSNorm gain against `lm_head`, and the block's with the embedding, printed as a basis of
+  six rescalings spanning it: within each layer, down_proj against up_proj, o_proj against v_proj, k_proj against
+  q_proj, post_attention_layernorm against gate_proj and up_proj, input_layernorm against q_proj (squared) and v_proj;
+  and the embedding with every layer's stream writers (o_proj, down_proj). Each was checked on the unrolled model
+  (`tests/test_lint_demo.py`): logits exactly unchanged at c = 2 (a power of two rescales exactly) and a negligible
+  RMSNorm eps, and broken when a stream-moving rescaling is applied to one layer only. Without weight decay on every
+  parameter of a direction (or a manifold), nothing bounds it.
+- **HF ViT** (`ViTForImageClassification`): `k_proj.bias` is dead in every layer: softmax over keys is shift-invariant
+  and q . b_k is a constant per query (separate `q_proj` / `k_proj` / `v_proj` linears, `qkv_bias=True` by default;
+  perturbing it leaves the logits unchanged up to rounding). Plus gauges as for Llama, LayerNorm biases moving with
+  their gains; at a fixed head count, also the head-collapse diagnostic on `q_proj` / `k_proj`.
+- **timm ViT**: the key third of the fused `qkv.bias` is dead in every layer (`n24 [8-15]`, the same invariance;
+  perturbing it leaves the logits unchanged up to rounding), plus gauges; at a fixed head count, head collapse on
+  `qkv`.
+- **MoE** (HF Mixtral, Qwen3-MoE, OLMoE with transformers' `batched_mm` experts): no dead expert, router or fading
+  writes; gauges as for Llama, the router moving with `post_attention_layernorm` and `gate_up_proj`, and Qwen3-MoE's /
+  OLMoE's q and k projections each cancelled by their norm. OLMoE's `padding_idx` row is reported dead: it gets no gradient, though modelled as unread (todo). DeepSeek-V3,
+  GLM-4-MoE (grouped top-k over group scores) and **SD3 MMDiT** (a feature split after its patch conv) are rejected by
+  the frontend, each with its exact reason.
 
 ### Geometry and lr-free training
 

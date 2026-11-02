@@ -8,7 +8,7 @@ from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, Primitive
+from .base import Dependence, Primitive, rescaled
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -116,8 +116,8 @@ class Rope(Primitive):
                     op, xs, part, p, factor, a)[0]
         return grads, centered
 
-    def homogeneous(self, op):
-        return (0,)  # a rotation
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})  # a rotation
 
     def coordinate_scale_input(self, op, dims):
         return 0 if op.attrs["over"] not in dims else None

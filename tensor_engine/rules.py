@@ -184,7 +184,7 @@ def copy_common(op: Op, assumptions: Assumptions) -> bool:
 
 
 def stream_depth_tied(op, assumptions) -> bool:
-    """Whether the repeated stream update ``op`` is structurally marked as sharing its whole block over depth."""
+    """Whether the repeated stream update ``op``'s L writes are read as the same vector (`Assumptions.depth_tied`)."""
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
 
 

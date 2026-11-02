@@ -14,7 +14,7 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from .base import (RELEASED, ZERO, Dependence, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs,
-                   finite_keys, require_square_first_step, visible_count)
+                   finite_keys, require_square_first_step, rescaled, visible_count)
 from .softmax import visibility
 
 
@@ -102,8 +102,8 @@ class Attend(Primitive):
     def hidden_after(self, op, hidden):
         return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
 
-    def homogeneous(self, op):
-        return (1,)  # sum_k p_k v_k: linear in the values
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

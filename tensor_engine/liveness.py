@@ -9,10 +9,11 @@ entry is demanded iff some demanded output entry depends on it at a generic poin
 position, no exact cancellation), so an undemanded entry has an identically zero gradient by structure. An op without
 a constants rule is taken to vary everywhere: conservative, it can only call live an entry an exact zero upstream
 makes dead. Granularity:
-every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry. A
-parameter is also dead when the loss is invariant to it (`onset.invariant_params`), a cancellation rather than an index
-structure.
-"""
+every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry.
+
+A parameter entry is also dead (up to rounding) when the loss is invariant to its changes: the same pass carries, per
+invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand at the output
+kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -24,9 +25,9 @@ from . import roles
 from .assumptions import Stated
 from .exponents import ONE
 from .graph import Dim
-from .onset import invariant_params
 from .parameterize import Rule
 from .primitives import of
+from .primitives.base import ALL, ANY
 from .primitives.dependence import Step, varying
 from .torch_model import GraphModel, Shape
 
@@ -45,7 +46,7 @@ class Cut:
     """Why entries of a parameter are dead: an op that ``blocks`` the gradient to an input whatever its output's demand
     (a stop-gradient, a zero, a selection), an op that ``drops`` entries it reads (``detail``: which it keeps), a tensor
     left ``unread``, a ``detached`` use, an op reading only part (or none) of its ``parameter`` whatever its output's
-    demand, or a loss ``invariant`` to it."""
+    demand, or an op whose output a change of it reaches unchanged, the loss thereby ``invariant`` to it."""
     kind: str               # one of `CUTS`
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
@@ -54,7 +55,7 @@ class Cut:
         return {"blocks": f"{self.op} passes no gradient to {self.detail}",
                 "drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
                 "detached": f"{self.op} uses it detached", "parameter": f"{self.op} reads {self.detail} of its parameter",
-                "invariant": "the loss is invariant to it (onset.invariant_params)"}[self.kind]
+                "invariant": f"{self.op} is invariant to its changes"}[self.kind]
 
 
 @dataclass(frozen=True)
@@ -63,16 +64,13 @@ class Liveness:
     params: dict[str, torch.Tensor]                 # parameter copy (`GraphModel` key) -> its live entries
     dims: dict[str, tuple[str, ...]]                # parameter copy -> its stored axes' dim names
     reasons: dict[str, tuple[Cut, ...]]             # parameter copy with a dead entry -> why
+    # parameter copy with an entry dead by invariance (demanded, a cancellation) -> those entries
+    invariant: dict[str, torch.Tensor]
 
     @property
     def dead(self) -> list[str]:
         """Parameter copies none of whose entries is live."""
         return [key for key, live in self.params.items() if not live.any()]
-
-    @property
-    def invariant(self) -> frozenset[str]:
-        """Parameter copies dead because the loss is invariant to them (a cancellation, not an index structure)."""
-        return frozenset(k for k, cuts in self.reasons.items() if any(c.kind == "invariant" for c in cuts))
 
     def dead_slices(self, key: str) -> dict[str, list[int]]:
         """Per stored axis (by dim name) of a parameter copy, the indices whose whole slice is dead."""
@@ -92,6 +90,21 @@ def _kept(mask: torch.Tensor) -> list[torch.Tensor]:
 
 def _name(op, layer: int) -> str:
     return f"{op.kind} {op.output.name!r}@{layer}"
+
+
+CHANGES = tuple(sorted(ALL - {ANY}))    # the invariance kinds a tensor's change can have; ANY: liveness's demand
+
+
+def _covers(op) -> list[dict[str, frozenset | None]]:
+    """Per operand (the inputs, then the parameter): per kind of its changes (for the parameter, any change), the output
+    kinds such a change is one of (`Primitive.invariance` at each single output kind; always ANY, a change that only the
+    output's undemanded entries see), or None if the output does not change at all."""
+    blank = [frozenset()] * len(op.inputs)
+    unchanged = of(op).invariance(op, frozenset(), blank)
+    single = {kind: of(op).invariance(op, frozenset({kind}), blank) for kind in ALL}
+    slots = [CHANGES] * len(op.inputs) + [(ANY,)] * (op.param is not None)
+    return [{k: None if k in unchanged[slot] else frozenset({ANY} | {o for o in ALL if k in single[o][slot]})
+             for k in kinds} for slot, kinds in enumerate(slots)]
 
 
 def ranges(indices: list[int]) -> str:
@@ -145,30 +158,56 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         known = of(op).constants(op, step)
         constants.append(varying(out.shape) if known is None else known)
     demand = [torch.zeros(step.out_shape, dtype=torch.bool) for step in steps]
+    # per tape entry and invariance kind K: the entries a K-change must leave unchanged for the loss to stay the same
+    fixed = [{kind: torch.zeros(step.out_shape, dtype=torch.bool) for kind in CHANGES} for step in steps]
+    # per tape entry and kind: the ops downstream that a change of that kind reaches with their output unchanged
+    stops: list[dict[str, set[str]]] = [{kind: set() for kind in CHANGES} for _ in steps]
     if roots is None:
         roots = {t.name: True for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
     for name, mask in roots.items():
         for i in (i for i, step in enumerate(tape) if step[0].output.name == name):
             demand[i] |= torch.as_tensor(mask, dtype=torch.bool).expand_as(demand[i])
-    params: dict[str, torch.Tensor] = {}
+            for kind in CHANGES:
+                fixed[i][kind] |= demand[i]
+    params: dict[str, torch.Tensor] = {}                # parameter copy -> its demanded entries
+    visible: dict[str, torch.Tensor] = {}               # parameter copy -> the entries whose changes the loss sees
+    stopped: dict[str, set[str]] = {}                   # parameter copy -> the ops its changes reach unchanged
     uses: dict[str, list[int]] = {}
-    reads: dict[tuple[int, int], torch.Tensor] = {}     # (consumer, input slot) -> the demand it sends that input
     for i in reversed(range(len(tape))):
         op, layer, xs, out = tape[i]
         ins, w = of(op).demand(op, steps[i], demand[i])
-        for slot, (src, m) in enumerate(zip(sources[i], ins)):
+        for slot, m in enumerate(ins):
             if tuple(m.shape) != steps[i].shapes[slot]:
                 raise ValueError(f"liveness: {_name(op, layer)} returned demand {tuple(m.shape)} for input {slot}")
-            reads[(i, slot)] = m
-            if src is not None:
-                demand[src] |= m
+        if op.param is not None and (w is None or tuple(w.shape) != steps[i].w_shape):
+            raise ValueError(f"liveness: {_name(op, layer)} returned no parameter demand of {steps[i].w_shape}")
+        # per output kind: the operands' entries that the output entries a change of that kind must leave unchanged read
+        covers = _covers(op)
+        needed = set().union(*(outs for slot in covers for outs in slot.values() if outs is not None)) - {ANY}
+        read = {ANY: (ins, w), **{kind: (ins, w) if torch.equal(fixed[i][kind], demand[i])
+                                  else of(op).demand(op, steps[i], fixed[i][kind]) for kind in needed}}
+        for slot, src in enumerate(sources[i]):
+            if src is None:
+                continue
+            demand[src] |= ins[slot]
+            for kind, outs in covers[slot].items():
+                # any one covering kind suffices; uniting their reads is sound (a change zero on the union meets each),
+                # and ANY's read, which holds the others' (fixed lies within the demand), is needed only alone
+                if outs is not None:
+                    fixed[src][kind] |= torch.stack([read[o][0][slot] for o in outs - {ANY} or {ANY}]).any(0)
+                stops[src][kind] |= {_name(op, layer)} if outs is None else set().union(
+                    *(stops[i][o] for o in outs - {ANY}))
         if op.param is not None:
             key = model._key(op, layer)
-            if w is None or tuple(w.shape) != steps[i].w_shape:
-                raise ValueError(f"liveness: {_name(op, layer)} returned no parameter demand of {steps[i].w_shape}")
+            # a change of the parameter is a sum of single-entry changes: each entry needs one covering kind
+            outs = covers[-1][ANY]
+            seen = torch.zeros_like(w) if outs is None else torch.stack([read[o][1] for o in outs]).all(0)
+            stopped.setdefault(key, set()).update(
+                {_name(op, layer)} if outs is None else set().union(*(stops[i][o] for o in outs - {ANY})))
             if op.attrs.get("parameter_detached"):
-                w = torch.zeros_like(w)
+                w, seen = torch.zeros_like(w), torch.zeros_like(w)
             params[key] = params[key] | w if key in params else w
+            visible[key] = visible[key] | seen if key in visible else seen
             uses.setdefault(key, []).append(i)
     consumers: dict[int, list[tuple[int, int]]] = {}
     for i, srcs in enumerate(sources):
@@ -204,28 +243,31 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             found |= narrowed(c, seen)
         return found
 
-    invariant = invariant_params(graph)
-    reasons, dims = {}, {}
-    for key, live in params.items():
+    reasons, dims, invariant = {}, {}, {}
+    for key, demanded in params.items():
         param = tape[uses[key][0]][0].param
-        dims[key] = (tuple(d.name for d in param.shape) if len(param.shape) == live.dim()
-                     else tuple(f"axis {a}" for a in range(live.dim())))
-        if param.name in invariant:
-            params[key] = torch.zeros_like(live)
-            reasons[key] = (Cut("invariant"),)
-        elif not live.all():
+        dims[key] = (tuple(d.name for d in param.shape) if len(param.shape) == demanded.dim()
+                     else tuple(f"axis {a}" for a in range(demanded.dim())))
+        found = set()
+        if not demanded.all():
             seen: set[int] = set()
             found = set().union(*(narrowed(i, seen) for i in uses[key]))
             found |= {Cut("parameter", _name(*tape[i][:2]), "only part" if reads_all(i)[1].any() else "none")
                       for i in uses[key] if not reads_all(i)[1].all()}
             found |= {Cut("detached", _name(*tape[i][:2])) for i in uses[key]
                       if tape[i][0].attrs.get("parameter_detached")}
+        if not torch.equal(visible[key], demanded):
+            invariant[key] = demanded & ~visible[key]
+            if not stopped[key]:        # a change unseen through a covering kind ends at an op it leaves unchanged
+                raise RuntimeError(f"liveness: {key} is invariant with no op its changes reach unchanged")
+            found |= {Cut("invariant", name) for name in stopped[key]}
+        if not visible[key].all():
             reasons[key] = tuple(sorted(found, key=str))
     tensors = {}
     for i, (op, layer, _, _) in enumerate(tape):
         key = (op.output.name, layer)
         tensors[key] = demand[i] if key not in tensors else tensors[key] | demand[i]
-    return Liveness(tensors, params, dims, reasons)
+    return Liveness(tensors, visible, dims, reasons, invariant)
 
 
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,

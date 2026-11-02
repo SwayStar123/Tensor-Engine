@@ -39,7 +39,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..sde import Exposure
-from .base import Dependence, Primitive
+from .base import Dependence, Primitive, rescaled
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -180,6 +180,9 @@ class Route(Primitive):
             per_member = [t for m in per_member for t in ROUTE_WEIGHT_CHANGE.exponent(dscore=m, normalizer=normaliser)]
         d_scores = [t for m in per_member for t in SPARSE_RMS.exponent(x=m, active=top, total=over)]
         return [mono_max(d_scores), mono_max(d_values)]
+
+    def rescaling(self, op):
+        return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)
 
     def carried(self, op):
         return op.inputs[1:]                # a weighted sum of the members' output coordinates

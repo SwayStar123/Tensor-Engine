@@ -8,7 +8,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..rulelang import DX, G, K, X, claim, present
-from .base import KEPT, MASKED, POSITION, Dependence, Primitive, every_entry, loaded_table_stated, passes
+from .base import KEPT, MASKED, POSITION, Dependence, Primitive, every_entry, loaded_table_stated, passes, rescaled
 from .dependence import pointwise
 
 
@@ -59,8 +59,8 @@ class Scale(Primitive):
                  and every_entry(op.attrs.get("table_value", 1.0), test))
         return KEPT if keeps else None
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # times (or over) fixed values
 
     def noncancelling(self, op):
         from . import of

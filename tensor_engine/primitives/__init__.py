@@ -72,6 +72,12 @@ def of(op) -> Primitive:
         raise NotImplementedError(f"no primitive for op kind {op.kind!r}") from None
 
 
+def differs_at_init(op) -> bool:
+    """Whether the op's parameter takes different values in its copies (per block, per copy) at init: a random draw
+    (not zero-initialised, not equal entries, ``constant_param``) or pretrained."""
+    return (not op.param.zero_init and not of(op).constant_param) or op.param.pretrained is not None
+
+
 def _declared_homogeneity(primitive) -> str | None:
     """The theorem attached to a primitive's forward: its rule set's, or the decorator on its own method."""
     if primitive.runs_rule_set("forward"):

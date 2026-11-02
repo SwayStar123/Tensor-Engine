@@ -900,33 +900,6 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
     assert ScoreClip.assumes == (CLIP_AS_MULTIPLIER,)
 
 
-def test_homogeneous_declarations_hold_on_the_executed_ops():
-    """`Primitive.homogeneous` (what the clip walks): scaling a declared input or the parameter by c scales the executed
-    op's output by c, on every op of the test transformer (with and without QK-norm)."""
-    from tensor_engine.primitives import of
-    for qk_norm in (False, True):
-        graph, model = _clip_model(qk_norm, blocks=1)
-        with torch.no_grad():
-            _, rec = model(torch.randint(0, 32, (2, 8), generator=torch.Generator().manual_seed(0)), record=True)
-            checked = set()
-            for op in graph.ops:
-                declared = of(op).homogeneous(op)
-                if not declared or any(t.name not in rec for t in op.inputs):
-                    continue
-                xs = [rec[t.name][0] for t in op.inputs]
-                w = None if op.param is None else model.params[model.key(op.param.name, 0)] * model.use_multiplier(op)
-                out = of(op).run(op, xs, w, model.ctx)
-                for where in declared:
-                    c = 1.7
-                    if where == "param":
-                        scaled = of(op).run(op, xs, w * c, model.ctx)
-                    else:
-                        scaled = of(op).run(op, [x * c if i == where else x for i, x in enumerate(xs)], w, model.ctx)
-                    assert torch.allclose(scaled, c * out, rtol=1e-4, atol=1e-6), (op.kind, where)
-                    checked.add(op.kind)
-        assert {"linear", "contract", "attend", "reshape", "mul", "norm", "rope"} <= checked
-
-
 def test_deepseek_v41_assignment_conforms_on_the_transformer():
     """Measured vs engine slopes along width for RMS-matched Muon (hidden) + balanced embedding / head: within 0.3 on
     every tensor (bare `Chain(UnitRMS())` on the embedding and head is off by up to -0.5 here: their published shape

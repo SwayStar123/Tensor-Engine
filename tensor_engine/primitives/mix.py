@@ -27,7 +27,7 @@ from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent, factor, least
-from .base import ALL, SCALE, Dependence, Primitive, passes
+from .base import ALL, SCALE, Dependence, Primitive, passes, rescaled
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -190,6 +190,9 @@ class Mix(Primitive):
                 [] if part is None else [rules.backward(op, xs, part, p, factor, a)[1]])
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
 
     def carried(self, op):
         return op.inputs[1:]                # the values' other coordinates

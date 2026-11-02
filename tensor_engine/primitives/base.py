@@ -19,7 +19,8 @@ primitive (`primitives.of(op)`), never the op's kind:
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
-  init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
+  init and training-time coherence (`init_parity`, `change_coherence`; `provenance`), how the output rescales with
+  its operands (`rescaling`; `rescaling.gauges`);
 * execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
   constants (`base_gain`, `base_factor`) and whether unit scaling divides its output by a constant
   (``unit_constant``). torch is imported inside these methods only, so a derivation never imports torch;
@@ -61,8 +62,9 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         return float(representative.detach()), float(derivative.detach())
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import TYPE_CHECKING, Any, Mapping
 
 from .. import lineage
 from ..rulelang import semantics
@@ -162,11 +164,69 @@ def passes(out: frozenset, kinds=()) -> frozenset:
     return ALL if ANY in out else out & frozenset(kinds)
 
 
+PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
+
+
+@dataclass(frozen=True)
+class Rescaling:
+    """f(c . x) = prod_s c_s^degrees[s] f(x) for positive factors c_s on the op's slots whose logs make every tie (a
+    linear form over the slots) vanish. A slot in no tie is free; a missing degree is 0. ``stated``: per slot, what the
+    identity rests on where that slot is rescaled (none: exact)."""
+    degrees: Mapping[int | str, Fraction]
+    ties: tuple[Mapping[int | str, Fraction], ...]
+    stated: Mapping[int | str, tuple[Stated, ...]] = field(default_factory=dict)
+
+    @property
+    def homogeneous(self) -> tuple:
+        """The slots the output is positively homogeneous of degree one in, the others fixed: f(..., c x_s, ...) =
+        c f(...) for every c > 0."""
+        return tuple(s for s, a in self.degrees.items() if a == 1 and not any(t.get(s) for t in self.ties))
+
+    @property
+    def param_summand(self) -> bool:
+        """Whether the parameter is tied to an input, rescaled only along with it (b in x + b): it enters additively
+        and scales nothing on its own."""
+        return any(t.get(PARAM) and any(s != PARAM and x for s, x in t.items()) for t in self.ties)
+
+
+def slots(op: Op) -> tuple:
+    """The op's `Rescaling` slots: its input indices, then `PARAM` if it has a parameter."""
+    return tuple(range(len(op.inputs))) + ((PARAM,) if op.param is not None else ())
+
+
+def equal(*group) -> tuple[dict, ...]:
+    """Ties scaling these slots alike."""
+    return tuple({group[0]: Fraction(1), s: Fraction(-1)} for s in group[1:])
+
+
+def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None = None) -> Rescaling:
+    """The op's `Rescaling` with these ``degrees`` (a sum's tied summands: one carries the degree, the others 0),
+    ``ties`` and ``stated``; every slot without a degree is pinned."""
+    present = slots(op)
+    pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
+    return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties), stated or {})
+
+
 @dataclass(frozen=True)
 class MixingBound:
     """An executed stream mixing's transport, column defect, and whether copy contraction is quantified."""
     stated: Stated
     defect: Mono | None
+
+
+@dataclass(frozen=True)
+class DepthShare:
+    """What a stream update's L blocks write into the stream (`Primitive.depth_share`): one block's write, built from
+    ``writes``, is ``each`` at init and changes by ``each_change`` per step; ``init`` and ``change`` are the L writes
+    summed. A change None: no change; ``init`` None: not derived, ``init_reading`` says what is missing."""
+    stream: Tensor                  # the stream the op updates
+    writes: tuple[Tensor, ...]      # what one block's write is built from (besides the stream)
+    each: Mono
+    each_change: Mono | None
+    init: Mono | None
+    change: Mono | None
+    init_reading: str               # the hypothesis the init sum rests on
+    change_reading: str             # the bound the change sum is
 
 
 class Primitive:
@@ -326,11 +386,11 @@ class Primitive:
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False
 
-    def homogeneous(self, op: Op) -> tuple:
-        """Where the output is positively homogeneous of degree one: the input indices i with f(..., c x_i, ...) =
-        c f(...) and "param" if f(c W) = c f(W), for every c > 0 (the rest fixed). A score clip walks these from a
-        score to the parameters that scale it (`score_clip.scaling_param`). Default: nowhere."""
-        return ()
+    def rescaling(self, op: Op) -> Rescaling:
+        """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
+        (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
+        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
+        return rescaled(op, {})
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none."""
@@ -387,6 +447,11 @@ class Primitive:
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
         raise NotImplementedError(f"{self.kind} does not start a stream")
+
+    def depth_share(self, op: Op, derivation) -> DepthShare:
+        """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
+        from ``derivation``'s scales."""
+        raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
 
     def keeps_entries(self, op: Op) -> bool:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
@@ -553,7 +618,9 @@ class Primitive:
         of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the dims along which each input's slices
         are identical (``copies``): an operand whose every change is one of the output's invariances (or none at all, for
         the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
-        ignored (`passes`), nothing else."""
+        ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an operand at out={o}
+        means every change of that kind to it changes the output by an o-change (at out=∅: not at all), and the rule at
+        ``out`` is the union of the rules at each single kind of it."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:

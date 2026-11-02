@@ -7,8 +7,8 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, mix, passes, released_zeros_stated,
-                   union_restrictions, visible_keys)
+from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, equal, mix, passes,
+                   released_zeros_stated, rescaled, union_restrictions, visible_keys)
 from .dependence import pointwise
 
 
@@ -50,6 +50,9 @@ class Add(Primitive):
         if not all(r is not None and r.hidden == ZERO for r in parts):
             return super().visible_keys(op)
         return union_restrictions(parts, ZERO)
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
 
     def carried(self, op):
         return op.inputs

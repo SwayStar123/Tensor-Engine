@@ -8,7 +8,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import KEPT, ZERO, Dependence, Primitive
+from .base import KEPT, ZERO, Dependence, Primitive, rescaled
 from .dependence import pointwise
 
 
@@ -64,8 +64,8 @@ class Mul(Primitive):
                 centered[i][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def homogeneous(self, op):
-        return (0, 1)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 1})
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # 0 y = 0 for a finite y; -inf y has y's sign

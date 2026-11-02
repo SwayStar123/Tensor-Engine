@@ -5,7 +5,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import KEPT, POSITION, ZERO, Dependence, Primitive, mapped_parameter, passes
+from .base import KEPT, PARAM, POSITION, ZERO, Dependence, Primitive, mapped_parameter, passes, rescaled
 from .dependence import param_copies, pointwise
 
 
@@ -58,8 +58,8 @@ class Gain(Primitive):
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()
 
-    def homogeneous(self, op):
-        return (0, "param")  # x * w
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 1})  # x * w
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry

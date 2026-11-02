@@ -13,7 +13,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import KEPT, POSITION, Dependence, Primitive, UnsupportedFirstStepError, passes
+from .base import KEPT, POSITION, Dependence, Primitive, UnsupportedFirstStepError, passes, rescaled
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -125,8 +125,8 @@ class Reshape(Gather, Primitive):
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
 
     def coordinate_scale_input(self, op, dims):
         return 0 if not op.attrs else None
@@ -162,7 +162,12 @@ class Reshape(Gather, Primitive):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
-        return [passes(out, () if op.attrs.get("slice") else {POSITION})]     # a slice may fold positions into features
+        # a shift the same at every position stays one under a selection of features alone: an unbound feature axis
+        # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
+        # axes kept); another slice's selection is not recorded: no claim
+        features_only = "physical_index" in op.attrs or (
+            "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
+        return [passes(out, {POSITION} if features_only or not op.attrs.get("slice") else ())]
 
     def forward_zero(self, op, z, pz):
         return z[0]

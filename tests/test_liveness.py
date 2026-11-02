@@ -2,13 +2,17 @@
 
 At a generic point (every parameter and input standard normal, a random linear functional of a random subset of the
 roots' entries) an entry is predicted demanded iff its gradient is nonzero, and a parameter entry predicted live iff
-its gradient is. Predicted-dead entries must have an exactly zero gradient, except parameters the loss is invariant
-to (a cancellation, so rounding leaves ~1e-16 of the largest gradient). Where an op selects by value (relu's active
+its gradient is. Predicted-dead entries must have an exactly zero gradient, except entries the loss is invariant to
+(a cancellation: within float64's rounding, `rounding`). Where an op selects by value (relu's active
 set, a max's winner, a top-k), one point only bounds the prediction; the union of the nonzero gradients over several
 points must then equal it."""
+import copy
+import itertools
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
+
+from fractions import Fraction
 
 import pytest
 import torch
@@ -17,12 +21,13 @@ from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import executed, liveness
 from tensor_engine.model_zoo import models
-from tensor_engine.primitives import KINDS, conformance_cases
+from tensor_engine.onset import invariant_params
+from tensor_engine.primitives import KINDS, conformance_cases, of
+from tensor_engine.primitives.base import ALL
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 BATCH, SEQ = 2, 5
-CANCELLED = 1e-12       # relative to the largest parameter gradient: an invariance's rounding residue
 
 
 def built(graph, seed: int, sizes=None, seq: int = SEQ, batch: int = BATCH, depth: int = 2):
@@ -83,7 +88,7 @@ def autograd_support(model, inputs, roots, seed: int):
     loss = 0
     for name, mask in roots.items():
         for out in (out for op, _, _, out in tape if op.output.name == name):      # every instance (each layer's)
-            weights = torch.randn(out.shape, generator=gen, dtype=out.dtype)
+            weights = torch.randn(out.shape, generator=gen, dtype=torch.float64).to(out.dtype)
             loss = loss + (out.nan_to_num(neginf=0.0) * weights * mask).sum()   # 0 * -inf of an undemanded masked score
     loss.backward()
     support = {}
@@ -97,6 +102,23 @@ def autograd_support(model, inputs, roots, seed: int):
     return support, grads
 
 
+MARGIN = 2 ** 10        # a fixed separation margin on top of the derived first-order rounding scale
+
+
+def cancelled(error32: float) -> float:
+    """A bound on the float64 rounding residue of a cancellation, from the float32 error E32 of the same quantity:
+    rounding errors scale with the unit roundoff u (first-order error analysis), so float64's are (u64/u32) E32; the
+    bound is that derived scale times `MARGIN`."""
+    return MARGIN * torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error32
+
+
+def rounding(model, inputs, roots, seed: int, grads) -> float:
+    """`cancelled` for the parameter gradients ``grads`` at this point: E32 their largest float32 error."""
+    single = copy.deepcopy(model).float()
+    _, rounded = autograd_support(single, {name: x.float() for name, x in inputs.items()}, roots, seed)
+    return cancelled(max((rounded[k].double() - g).abs().max().item() for k, g in grads.items()))
+
+
 def check(graph, seed: int = 0, exact: bool = True, points: int = 96, **kwargs):
     """Predicted-dead entries have zero gradient; predicted-live ones a nonzero one (``exact``: at one generic point;
     otherwise at some of ``points`` generic points)."""
@@ -105,17 +127,17 @@ def check(graph, seed: int = 0, exact: bool = True, points: int = 96, **kwargs):
     roots = random_roots(model, inputs, seed)
     live = liveness(model, inputs=inputs, roots=roots)
     support, grads = autograd_support(model, inputs, roots, seed)
-    top = max(g.abs().max() for g in grads.values())
-    nonzero = {k: g != 0 for k, g in grads.items()}
-    for key, grad in grads.items():
-        if key in live.invariant:
-            assert grad.abs().max() <= CANCELLED * top, (key, grad.abs().max(), top)
-            nonzero[key] = torch.zeros_like(nonzero[key])
-    for other in range(1, 1 if exact else points):
-        more, grads = autograd_support(model, at_point(model, init, template, seed + 100 * other), roots,
-                                       seed + 100 * other)
-        support = {k: m | more[k] for k, m in support.items()}
-        nonzero = {k: m if k in live.invariant else m | (grads[k] != 0) for k, m in nonzero.items()}
+    nonzero = {k: torch.zeros_like(g, dtype=torch.bool) for k, g in grads.items()}
+    for other in range(1 if exact else points):
+        if other:
+            inputs = at_point(model, init, template, seed + 100 * other)
+            more, grads = autograd_support(model, inputs, roots, seed + 100 * other)
+            support = {k: m | more[k] for k, m in support.items()}
+        if live.invariant:
+            bound = rounding(model, inputs, roots, seed + 100 * other, grads)
+            for key, cancelled in live.invariant.items():
+                assert grads[key][cancelled].abs().max() <= bound, (key, grads[key][cancelled], bound)
+        nonzero = {k: m | ((grads[k] != 0) & ~live.invariant.get(k, torch.zeros_like(m))) for k, m in nonzero.items()}
     for key, grad in support.items():
         predicted = live.tensors[key]
         assert torch.equal(predicted, grad), (key, (predicted & ~grad).sum(), (grad & ~predicted).sum())
@@ -342,6 +364,28 @@ def unrouted_graph():
     return g
 
 
+def fused_attention_graph(bias: bool = True, key_readout: bool = False, parts: int = 3):
+    """Attention whose queries, keys and values are the first three of ``parts`` equal parts of one fused map (``bias``:
+    with a bias; the rest unread), the keys through an identity activation (timm's ``k_norm``); with ``key_readout``
+    the loss also reads the keys."""
+    g = Graph()
+    h, d = dense(g)
+    heads, head_dim, out = g.dim("heads", width=1), g.dim("head_dim"), g.dim("out")
+    fused = g.linear(h, g.dim("fused", width=1), "W_qkv")
+    fused = g.bias(fused, "b_qkv") if bias else fused
+    flat = [g.slice(fused, (d,), f"{x}_flat", select={0: (Fraction(i, parts), Fraction(i + 1, parts))})
+            for i, x in enumerate("qkv")]
+    q, k, v = (g.reshape(t, (heads, head_dim), x) for t, x in zip(flat, "qkv"))
+    k = g.act(k, "identity", "k_norm")
+    attended = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attended")
+    y = g.linear(g.reshape(attended, (d,), "merge"), out, "W_out")
+    g.loss(g.add(y, g.linear(flat[1], out, "W_read"), "both") if key_readout else y)
+    return g
+
+
+FUSED = {"fused": 12, "heads": 2, "head_dim": 2}
+
+
 def case(kind):
     built = conformance_cases()[kind]
     options = dict(built.kwargs)
@@ -355,6 +399,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),
     "mlp_relu": (models.mlp, {}),
     "transformer": (models.transformer, {"sizes": {"d_model": 16}}),
+    "transformer_qk_norm": (lambda: models.transformer(qk_norm=True), {"sizes": {"d_model": 16}}),
     "gpt": (models.gpt, {"sizes": {"ctx": SEQ, "d_model": 16}}),
     "attention_block": (models.attention_block, {"sizes": {"d_model": 16}}),
     "dropout_attention": (models.dropout_attention, {"sizes": {"d_model": 16}}),
@@ -383,6 +428,9 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "same_operands": (same_operands_graph, {}),
     "block_loss": (block_loss_graph, {}),
     "unrouted": (unrouted_graph, {"sizes": {"live": 3, "one": 1, "experts": 4, "top": 2}}),
+    "fused_attention": (fused_attention_graph, {"sizes": FUSED}),
+    "fused_attention_no_bias": (lambda: fused_attention_graph(bias=False), {"sizes": FUSED}),
+    "fused_attention_key_read": (lambda: fused_attention_graph(key_readout=True), {"sizes": FUSED}),
 }
 
 
@@ -391,6 +439,37 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
 def test_demand_matches_autograd(name, seed):
     build, kwargs = GRAPHS[name]
     check(build(), seed, name.removeprefix("case_") not in INEXACT, **kwargs)
+
+
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+def test_whole_invariant_parameters_are_onsets(name):
+    """The parameters whose every copy is dead whole by invariance (entry-level, on the executed tape) are exactly those
+    `onset.invariant_params` finds by its whole-tensor sweep of the graph (gpt's key biases)."""
+    build, kwargs = GRAPHS[name]
+    graph = build()
+    model, inputs = generic_model(graph, 0, **kwargs)
+    live = liveness(model, inputs=inputs)
+    whole: dict[str, bool] = {}
+    for key, mask in live.params.items():
+        param = key.rsplit("__", 1)[0]
+        whole[param] = whole.get(param, True) and not mask.any() and key in live.invariant
+    assert {p for p, flag in whole.items() if flag} == invariant_params(graph)
+
+
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+def test_invariance_rules_are_unions_of_single_kinds(name):
+    """`Primitive.invariance`'s contract, which liveness's entry-level pass relies on: on every op of every checked
+    graph (each primitive's conformance graph among them), the rule at any set of output kinds is the union of its
+    rules at none and at each single kind."""
+    for op in GRAPHS[name][0]().ops:
+        blank = [frozenset()] * len(op.inputs)
+        single = {kind: of(op).invariance(op, frozenset({kind}), blank) for kind in ALL}
+        none = of(op).invariance(op, frozenset(), blank)
+        for size in range(1, len(ALL) + 1):
+            for out in itertools.combinations(sorted(ALL), size):
+                union = [frozenset().union(none[slot], *(single[kind][slot] for kind in out))
+                         for slot in range(len(none))]
+                assert of(op).invariance(op, frozenset(out), blank) == union, (op.output.name, out)
 
 
 def test_every_kind_checked():
@@ -408,6 +487,21 @@ def test_loss_reads_masked_scores():
     blocks = (torch.arange(SEQ // 2)[None] < q // 2).expand(BATCH, SEQ, SEQ // 2)
     for name, expected in (("scores", window), ("far_scores", blocks)):
         assert torch.equal(live.tensors[(name, 0)], expected), name
+
+
+@pytest.mark.parametrize("bias, key_readout, invariant", [
+    (True, False, {"b_qkv__0": [False] * 4 + [True] * 4 + [False] * 4}),
+    (False, False, {}),
+    (True, True, {}),
+])
+def test_fused_key_bias_slice_is_invariant(bias, key_readout, invariant):
+    """One bias on a fused query / key / value map: its key third shifts every score of a query by one constant, which
+    the softmax over keys ignores, so only that slice is dead (entry-level invariance through the slices' index maps);
+    silent without the bias, or when the loss also reads the keys. Autograd agrees (`test_demand_matches_autograd`)."""
+    model, inputs = generic_model(fused_attention_graph(bias, key_readout), 0, sizes=FUSED)
+    live = liveness(model, inputs=inputs)
+    assert {key: mask.tolist() for key, mask in live.invariant.items()} == invariant
+    assert all(live.dead_slices(key) == {"fused": [4, 5, 6, 7]} for key in invariant) and not live.dead
 
 
 def test_unrouted_expert_dead():
