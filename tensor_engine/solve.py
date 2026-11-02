@@ -1920,10 +1920,16 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     # holds their own inits if it must), so the held retry below reuses them
     pretrained = {}
 
+    cheap: dict[Propagation, Derivation] = {}     # the step without couplings floats no init: both attempts share it
+
+    def step(a: Assumptions) -> Derivation:
+        if a.propagation not in cheap:
+            cheap[a.propagation] = _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False)
+        return cheap[a.propagation]
+
     def held(hold_inits: bool) -> Derivation:
         return _derived_propagation(
-            assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False,
-                                                hold_inits), start,
+            assumptions, step, start,
             final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
                                          hold_inits),
             floated=None if hold_inits else lambda d: d.floated_inits)
@@ -2312,7 +2318,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             # several axes together: stream changes, inits and multipliers restricted to some of the axes keep their
             # per-axis solutions, but for crossed fans' inits (not given, held or init-independent; read over every axis
             # named, so a component's rays share one support)
-            free = set() if hold or hold_inits or set(axis) & set(init_independent_of) else {
+            free = set() if hold or set(axis) & set(init_independent_of) else {
                 name for name, gaps in crossed.items() if name not in fixed and _crosses(gaps, axis)}
             pinned = {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
                       if v.kind in ("S", "Sprop") or (v.kind == "sigma" and v.owner not in free)
@@ -2469,7 +2475,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     envelopes, sampled, unchecked, floated = _couplings(
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
-        conflicts=derivation.desiderata_conflicts, describe=conflict)
+        conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits)
     derivation.floated_inits = tuple(floated)
     if len(axes) > 1:
         derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed))
@@ -2561,8 +2567,9 @@ def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: 
 
 
 def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
-               desiderata=None, violated=None, unmet=None, conflicts=None, describe=None):
-    """Return coupled envelopes, their certification notes, and product rules left unchecked.
+               desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False):
+    """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
+    init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
     sampling boundary that was checked before they are returned."""
@@ -2571,7 +2578,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     failed: dict[frozenset, str] = {}     # the axes of a ray whose solve has no point -> the ray and why
 
-    def solve(w, hold=False):
+    def solve(w, hold=held):
         since = _Since()
         try:
             solution = _solve_axis(rows, variables, order, w, pins(w, hold), stability + mandatory(w))
@@ -2624,12 +2631,12 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     diagonals: dict[frozenset, dict | None] = {}     # and its solution (with the inits held once a group holds them)
     components = _components(axes, solve, product, candidates, diagonals, made)
     floated_inits = sorted({v.owner for pair in diagonals for v in order
-                            if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)))})
+                            if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)), held)})
 
     h = PIECE_STEP
-    held: set[str] = set()                           # the axes of components sampled with every init held
+    held_axes: set[str] = set()                      # the axes of components sampled with every init held
     component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, str]]] = {}
-    pending = [(c, False) for c in components if len(c) > 1]    # (axes, every init held)
+    pending = [(c, held) for c in components if len(c) > 1]    # (axes, every init held)
     while pending:
         comp, hold = pending.pop(0)
         index = {variable: i for i, variable in enumerate(variables)}
@@ -2683,13 +2690,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 return None, "sampled: the desiderata leave the certified (stability-only) atlas"
             return rendered, None
 
-        _discard_floated(made, comp, pins, interior)
+        _discard_floated(made, comp, lambda w: pins(w, held), interior)
         rendered_maps, fallback_reason = certified()
         if floated and rendered_maps is None:   # an init's coupling is returned from a certified atlas only
-            _discard_floated(made, comp, pins, {v for v in order if v.kind == "sigma"})
+            _discard_floated(made, comp, lambda w: pins(w, held), {v for v in order if v.kind == "sigma"})
             for key in [key for key in failed if key <= set(comp)]:
                 del failed[key]
-            held.update(comp)
+            held_axes.update(comp)
             unchecked.append(f"every sigma over ({', '.join(comp)}): held, its coupling is returned from a certified "
                              f"atlas only ({fallback_reason}); {PRODUCT_KEPT}")
             pending += [(part, True) for part in _components(comp, lambda w: solve(w, True), product, candidates,
@@ -2767,7 +2774,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         for _, component, _ in found:
             envelope += component
         if len(found) > 1:
-            solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, bool(held & set(comp)))
+            solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, held or bool(held_axes & set(comp)))
                       for ray in _rays(len(comp), (1, 2))}
             if None in solved.values():
                 unchecked.append(f"{v}: coupled in axis groups whose joint rays have no stable point; {PRODUCT_KEPT}")
