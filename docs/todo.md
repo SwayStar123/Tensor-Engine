@@ -1324,9 +1324,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     budget even at 2048 units), the desiderata off the atlas (a weight read both ways holds a^-1 b^-1 where the
     derivation along a = b gives n^-1/2), shares oscillating as envelopes (moe_block), a failed evaluation
     (deepseek_v4's router), init_independent_of rays.
-  - cost, head vs master (one process each): moe_block SGD 4.0 / 1.5 s, Adam 16.1 / 8.2 s, Muon 27.7 / 9.4 s (the
-    floated attempt runs until its shares oscillate); deepseek_v4 Adam 235 / 132 s (a failed evaluation, then the
-    held derivation); rules equal.
+  - cost, head vs master (one process each, interleaved): moe_block SGD 3.0 / 1.1 s, Adam 11.8 / 6.0 s, Muon 25.8 /
+    8.4 s; deepseek_v4 Adam 169 / 110 s; rules equal. The rest is the floated attempt's coupled passes, which show
+    that its coupling fails (moe_block Muon: 1.0 + 7.3 + 1.2 + 6.1 s until the envelope shares oscillate; deepseek_v4:
+    one 43 s pass ending in the failed evaluation); the held attempt reuses the coupling-free passes and every
+    per-axis solve. Not cut: an earlier refusal would have to guess that the shares will not settle.
   - the trained reading's crossover is w* = 32 (init / aligned change)^2 at ratio 1 (`experiments/crossover.py`): 135
     at the check's lr 2^-8 / 10 steps, but the aligned change shrinks with width below it, so it is reached at 512.
     At lr 2^-6 / 40 steps (w* ≈ 4) merge / split fit +0.07 / +0.18 (pass), per doubling up to +0.65, and three
