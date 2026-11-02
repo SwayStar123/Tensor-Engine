@@ -89,4 +89,6 @@ def payload(name: str, key: str, builder: str, args: tuple = ()) -> memoryview |
             finally:
                 Path(temp).unlink(missing_ok=True)
             body = _read(path)
+            if body is None:
+                raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
     return body

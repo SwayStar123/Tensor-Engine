@@ -1,6 +1,8 @@
 """`tests/disk_cache.py`: a hit is the built value, any change to a keyed input misses, a damaged entry is rebuilt, and
 concurrent callers build once."""
+import os
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -55,7 +57,7 @@ def test_concurrent_callers_build_once(root):
 
 
 def test_a_failing_builder_leaves_no_entry(root):
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="building n with os:urandom failed"):
         disk_cache.payload("n", "k", "os:urandom", (-1,))
     assert not [p for p in (root / "disk_cache").glob("*") if p.suffix != ".lock"]
 
@@ -94,14 +96,36 @@ def test_the_key_changes_with_any_file_its_path_or_the_file_set(tmp_path, change
     assert disk_cache.build_key(change(a, b, tmp_path), tmp_path) != base
 
 
-def test_the_default_sources_cover_every_engine_file_the_helpers_and_the_rulecheck_module():
+def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, monkeypatch):
+    real = os.replace
+
+    def corrupting(source, destination):
+        Path(source).write_bytes(Path(source).read_bytes()[:-1] + b"\0")
+        real(source, destination)
+
+    monkeypatch.setattr(disk_cache.os, "replace", corrupting)
+    with pytest.raises(RuntimeError, match="does not match its checksum"):
+        disk_cache.payload("n", "k", RANDOM, (16,))
+
+
+def test_the_default_sources_are_the_package_the_helpers_and_the_rulecheck_module(tmp_path, monkeypatch):
+    for name in ("tensor_engine/rules.py", "tensor_engine/claims/core.py", "tensor_engine/data.json",
+                 "tensor_engine/__pycache__/rules.pyc", "tests/helper.py", "tests/conftest.py", "tests/test_rulecheck.py",
+                 "tests/test_other.py", "docs/note.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("")
+    monkeypatch.setattr(disk_cache, "REPO", tmp_path)
+    assert {p.relative_to(tmp_path).as_posix() for p in disk_cache.default_sources()} == {
+        "tensor_engine/rules.py", "tensor_engine/claims/core.py", "tensor_engine/data.json", "tests/helper.py",
+        "tests/test_rulecheck.py"}
+
+
+def test_the_real_default_sources_include_the_known_modules_the_corpus_reads():
     names = {p.relative_to(disk_cache.REPO).as_posix() for p in disk_cache.default_sources()}
     assert {"tensor_engine/rules.py", "tensor_engine/claims/core.py", "tests/rulecheck_differential_shared.py",
             "tests/test_rulecheck.py", "tests/branch_coverage.py", "tests/cached.py"} <= names
     assert not {n for n in names if n.startswith("tests/test_") and n != "tests/test_rulecheck.py"}
-    engine = {p.relative_to(disk_cache.REPO).as_posix() for p in (disk_cache.REPO / "tensor_engine").rglob("*")
-              if p.is_file() and "__pycache__" not in p.parts}
-    assert engine <= names
+    assert "tests/conftest.py" not in names
 
 
 def canonical(payloads):
