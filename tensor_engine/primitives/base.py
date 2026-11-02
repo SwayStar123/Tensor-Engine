@@ -716,7 +716,7 @@ class PairCounts(NamedTuple):
     keys: Mono
     queries: Mono
     masked: bool = False
-    given: bool = False         # stated by the caller (a traced mask's counts), not derived
+    given: tuple[bool, bool] = (False, False)   # keys, queries stated by the caller (a traced mask's), not derived
 
 
 def pair_counts(t) -> PairCounts | None:
@@ -845,16 +845,18 @@ def read_pairs(t) -> None:
 
 
 def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
-    """A read's pairs capped by the contraction's ``own``; where they grow along different axes, counts the caller gave
-    are kept and derived ones fail closed."""
+    """A read's pairs capped by the contraction's ``own``, count by count; where a count and its cap grow along
+    different axes, one the caller gave is kept and a derived one fails closed."""
     if shown is None:
         return own
-    capped = PairCounts(mono_min([shown.keys, own.keys]), mono_min([shown.queries, own.queries]))
-    if isinstance(capped.keys, Mono) and isinstance(capped.queries, Mono):
-        return capped
-    if shown.given:
-        return shown
-    raise ValueError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by direction")
+    capped = []
+    for count, bound, given in zip(shown[:2], own[:2], shown.given):
+        least = mono_min([count, bound])
+        if not isinstance(least, Mono) and not given:
+            raise ValueError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
+                             "direction")
+        capped.append(least if isinstance(least, Mono) else count)
+    return PairCounts(*capped)
 
 
 def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
@@ -862,7 +864,7 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     if shown is None:
         return counts
     tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]), True,
-                         shown.given and counts.given)
+                         (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
     if not isinstance(tighter.keys, Mono) or not isinstance(tighter.queries, Mono):
         raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
                          "by direction")

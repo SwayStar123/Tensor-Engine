@@ -49,15 +49,15 @@ SELECTION_FIXED = Stated(
     "output by the weights of the swapped keys, ~ 1/keys each) are not modelled. The selector itself receives no "
     "gradient through the selection (exact: the selection is piecewise constant in it)")
 
-
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
     """A derived ``count`` capped by the ``bound`` it restricts; fails closed where they grow along different axes
     (give the count explicitly, ``keys`` / ``queries``)."""
     capped = mono_min([count, bound])
     if not isinstance(capped, Mono):
-        raise ValueError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by direction; "
-                         "give keys / queries")
+        raise ValueError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by "
+                         "direction; give keys / queries")
     return capped
+
 
 class Keymask(Primitive):
     kind = "keymask"
@@ -112,7 +112,7 @@ class Keymask(Primitive):
         # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
         # min(w, Q), block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and
         # queries it restricts (an earlier mask's, else the contraction's own)
-        given = keys is not None or queries is not None
+        given = (keys is not None, queries is not None)
         if keys is None:
             keys = _within(default, before.keys, name)
         if queries is None:
@@ -124,7 +124,7 @@ class Keymask(Primitive):
             raise ValueError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
-                         block=block, **({"given": True} if given else {}))
+                         block=block, **({"given": given} if any(given) else {}))
 
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
     # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the
@@ -136,7 +136,7 @@ class Keymask(Primitive):
                                   "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
 
     def pair_counts(self, op):
-        return PairCounts(op.attrs["keys"], op.attrs["queries"], masked=True, given=op.attrs.get("given", False))
+        return PairCounts(op.attrs["keys"], op.attrs["queries"], True, op.attrs.get("given", (False, False)))
 
     def pair_inputs(self, op):
         return (0,)                         # its scores (a selector is not read through it)
