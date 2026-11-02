@@ -635,11 +635,13 @@ def _executed_passes(data, case, seeds=range(SIGNAL_SEEDS)):
     keywords, base, seq = SIGNAL_CASES[case]
     graph = _attention_graph(**keywords)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    passes = [measure_signals(graph, ADAM, base, {}, batch=4, seq=seq, seed=s, data=data, derivation=derivation)
-              for s in seeds]
+    rules = parameterize(derivation, ADAM)
+    passes = [measure_signals(graph, ADAM, base, {}, batch=4, seq=seq, seed=s, data=data, derivation=derivation,
+                              rules=rules) for s in seeds]
     return {name: np.stack([p[name][0] for p in passes]) for name, values in passes[0].items() if values}
 
 
+@functools.cache
 def _executed_covariances(name, data, case="T4", seeds=range(SIGNAL_SEEDS)):
     """The executed backward signal's within- and between-sequence position covariances per entry at ``name``'s output,
     per seed: arrays (seed, seq, seq)."""
@@ -649,13 +651,12 @@ def _executed_covariances(name, data, case="T4", seeds=range(SIGNAL_SEEDS)):
     return gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)
 
 
-def _executed_signal_kernels(name, *laws, case="T4", seeds=range(SIGNAL_SEEDS)):
-    """``jackknife(stat)``: ``stat(within, across, ...)`` on the executed covariances at ``name``'s output (unit mean
-    variance), one pair per law in ``laws`` (default skewed; None: i.i.d.), and its leave-50-groups-out standard error over
-    the same seeds for every law."""
-    laws = laws or (SKEWED_TARGETS,)
+@functools.cache
+def _pooled_leave_groups_out(name, laws, case, seeds):
+    """The executed covariances at ``name``'s output pooled (unit mean variance, a pair per law in ``laws``) over all
+    seeds and with each of 50 consecutive seed groups left out: ``(all, [leave-out ...])``."""
     covariances = [_executed_covariances(name, data, case, seeds) for data in laws]
-    seeds = len(covariances[0][0])
+    count = len(covariances[0][0])
 
     def pooled(keep):
         out = []
@@ -664,11 +665,19 @@ def _executed_signal_kernels(name, *laws, case="T4", seeds=range(SIGNAL_SEEDS)):
             scale = np.diag(w).mean()
             out += [w / scale, a / scale]
         return out
+    groups = np.array_split(np.arange(count), 50)
+    return pooled(np.arange(count)), [pooled(np.setdiff1d(np.arange(count), g)) for g in groups]
+
+
+def _executed_signal_kernels(name, *laws, case="T4", seeds=range(SIGNAL_SEEDS)):
+    """``jackknife(stat)``: ``stat(within, across, ...)`` on the executed covariances at ``name``'s output (unit mean
+    variance), one pair per law in ``laws`` (default skewed; None: i.i.d.), and its leave-50-groups-out standard error over
+    the same seeds for every law."""
+    everything, leave_outs = _pooled_leave_groups_out(name, laws or (SKEWED_TARGETS,), case, seeds)
 
     def jackknife(stat):
-        groups = np.array_split(np.arange(seeds), 50)
-        leave_out = np.array([stat(*pooled(np.setdiff1d(np.arange(seeds), g))) for g in groups])
-        return stat(*pooled(np.arange(seeds))), leave_out.std(axis=0) * np.sqrt(len(groups) - 1)
+        leave_out = np.array([stat(*pooled) for pooled in leave_outs])
+        return stat(*everything), leave_out.std(axis=0) * np.sqrt(len(leave_outs) - 1)
     return jackknife
 
 
