@@ -1,4 +1,4 @@
-"""Learning-rate transfer across width for the executed μP tanh MLP: argmin transfer, crossing zeros, non-collapse.
+"""Learning-rate transfer across width for the executed μP tanh MLP: argmin transfer, crossing zeros, slope at zero, non-collapse.
 
 Lean: statement generated into `formal/TensorEngine/Generated/LrTransfer.lean`; proof in
 `formal/TensorEngine/Proofs/LrTransfer.lean` (the work is in `Proofs/LearningRateTransfer/`)."""
@@ -8,7 +8,7 @@ from .core import Claim, claim_exports
 
 AREA = "LrTransfer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.TrainTransfer",
-                                 "TensorEngine.Proofs.LearningRateTransfer.Instance.NonCollapse")
+                                 "TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon")
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
 # headline theorems of the claim-less stacks imported by the proof root (axiom-checked, counted in the map)
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -100,32 +100,68 @@ TANH_CROSSING_ZERO_STABILITY = Claim(
 """,
 )
 
-TANH_ONE_STEP_NONCOLLAPSE = Claim(
-    name="tanh_one_step_noncollapse",
+TANH_HORIZON_NONCOLLAPSE = Claim(
+    name="tanh_horizon_noncollapse",
     used_by=_USED_BY,
-    statement=("One SGD step (T = t = 1), any target y: the limit output f(η) satisfies |f(η) − ηyK| ≤ 20(ηy)², "
-               "so f'(0) = yK, with K = A(0) = χ + β(q + α) ∈ [2/3, 1] the one-step tangent coefficient. For y ≠ 0 "
-               "and b > 0 the limit loss's argmin set on [0, b] is nonempty and lies in (c₀, b] with "
-               "c₀ = min(b, 1/(60|y|), 1/2)/16, and every executed argmin selector on [0, b] exceeds c₀ with "
-               "probability → 1. Horizons t ≥ 2 are not covered."),
+    statement=("Every T and t ≤ T, any target y: the limit output f_t satisfies "
+               "|f_t(η) − tηyK| ≤ C_t |η|^(3/2) + 20t(ηy)² for |η| ≤ η₁ = 1/(27(|y|+3)(t+1)), with explicit "
+               "C_t = 2(50000 + 442·36)(27(|y|+3)t)^(3/2), so f_t'(0) = tyK, where K = A(0) = χ + β(q + α) ∈ [2/3, 1] "
+               "is the one-step tangent coefficient. Proof: a deterministic finite-width expansion on an init event of "
+               "probability ≥ 1/2 (op norm ≤ 8, readout and backprop fourth moments), carried to the limit, plus the "
+               "T-independence of the step-t limit. For y ≠ 0, b > 0, t ≥ 1 the limit argmin set on [0, b] is "
+               "nonempty and lies in (r_t, b] with the explicit radius r_t (`horizonRadius`), and every executed "
+               "argmin selector exceeds r_t with probability → 1. r_t is tiny (C_t is generous); it is a "
+               "non-collapse bound, not a localisation."),
     terms=(),
     lean_identity="""
 2 / 3 ≤ LearningRateTransfer.Instance.K ∧ LearningRateTransfer.Instance.K ≤ 1 ∧
+∀ (y : ℝ) (T t : ℕ), t ≤ T →
+  LearningRateTransfer.Expansion.etaOne y t = 1 / (27 * (|y| + 3) * (t + 1)) ∧
+  LearningRateTransfer.Expansion.firstOrderC y 36 t =
+    2 * (50000 + 442 * 36) * (27 * (|y| + 3) * t) * Real.sqrt (27 * (|y| + 3) * t) ∧
+  (∀ η : ℝ, |η| ≤ LearningRateTransfer.Expansion.etaOne y t →
+    |LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t η - t * η * y * LearningRateTransfer.Instance.K| ≤
+      LearningRateTransfer.Expansion.firstOrderC y 36 t * |η| * Real.sqrt |η| + 20 * t * (η * y) ^ 2) ∧
+  HasDerivAt (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t) (t * y * LearningRateTransfer.Instance.K) 0 ∧
+  ∀ b : ℝ, y ≠ 0 → 0 < b → 1 ≤ t →
+    LearningRateTransfer.Expansion.horizonRadius y b t = min b (min (LearningRateTransfer.Expansion.etaOne y t)
+      (min (1 / (120 * |y|)) ((t * |y| / (6 * LearningRateTransfer.Expansion.firstOrderC y 36 t)) ^ 2))) / 16 ∧
+    0 < LearningRateTransfer.Expansion.horizonRadius y b t ∧
+    (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) 0 b).Nonempty ∧
+    LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) 0 b ⊆ Ioc (LearningRateTransfer.Expansion.horizonRadius y b t) b ∧
+    ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ,
+      (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) 0 b (eta n Ws)) →
+      Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n
+        {Ws | eta n Ws ≤ LearningRateTransfer.Expansion.horizonRadius y b t}) atTop (𝓝 0)
+""",
+)
+
+TANH_ONE_STEP_NONCOLLAPSE = Claim(
+    name="tanh_one_step_noncollapse",
+    used_by=_USED_BY,
+    statement=("One SGD step (T = t = 1), where the limit is the closed law F: |f(η) − ηyK| ≤ 20(ηy)² for all η. "
+               "For y ≠ 0 and b > 0 every limit argmin on [0, b] lies in (c₀, b] with c₀ = min(b, 1/(60|y|), 1/2)/16, "
+               "and every executed argmin selector exceeds c₀ with probability → 1. For 0 < |y| < 1/240 and "
+               "2 ≤ b ≤ 3 the limit argmin set lies in [1/(K + 40|y|), 1/(K − 60|y|)]: the optimum is 1/K up to a "
+               "factor 1 ± O(|y|)."),
+    terms=(),
+    lean_identity="""
 ∀ y : ℝ,
   (∀ η : ℝ, |LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 η - η * y * LearningRateTransfer.Instance.K| ≤ 20 * (η * y) ^ 2) ∧
-  HasDerivAt (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1) (y * LearningRateTransfer.Instance.K) 0 ∧
-  ∀ b : ℝ, y ≠ 0 → 0 < b →
+  (∀ b : ℝ, y ≠ 0 → 0 < b →
     LearningRateTransfer.Instance.nonCollapseRadius y b = min b (min (1 / (60 * |y|)) (1 / 2)) / 16 ∧
     0 < LearningRateTransfer.Instance.nonCollapseRadius y b ∧
-    (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b).Nonempty ∧
     LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆ Ioc (LearningRateTransfer.Instance.nonCollapseRadius y b) b ∧
     ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK 1 + 1) n → ℝ) → ℝ,
       (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y n Ws) 0 b (eta n Ws)) →
       Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n
-        {Ws | eta n Ws ≤ LearningRateTransfer.Instance.nonCollapseRadius y b}) atTop (𝓝 0)
+        {Ws | eta n Ws ≤ LearningRateTransfer.Instance.nonCollapseRadius y b}) atTop (𝓝 0)) ∧
+  ∀ b : ℝ, 0 < |y| → |y| < 1 / 240 → 2 ≤ b → b ≤ 3 →
+    LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
+      Icc (1 / (LearningRateTransfer.Instance.K + 40 * |y|)) (1 / (LearningRateTransfer.Instance.K - 60 * |y|))
 """,
 )
 
 CLAIMS = (TANH_ONE_STEP_LR_TRANSFER, TANH_ARGMIN_SET_TRANSFER, TANH_CROSSING_ZERO_STABILITY,
-          TANH_ONE_STEP_NONCOLLAPSE)
+          TANH_HORIZON_NONCOLLAPSE, TANH_ONE_STEP_NONCOLLAPSE)
 __all__ = claim_exports(globals())

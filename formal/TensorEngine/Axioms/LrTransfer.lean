@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms tanh_one_step_lr_transfer_identity_holds
 #print axioms tanh_argmin_set_transfer_identity_holds
 #print axioms tanh_crossing_zero_stability_identity_holds
+#print axioms tanh_horizon_noncollapse_identity_holds
 #print axioms tanh_one_step_noncollapse_identity_holds
 #print axioms LearningRateTransfer.executed_adaptive_limit
 #print axioms Programs.GenX.tExec_lipschitzOn_compact

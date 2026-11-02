@@ -1295,11 +1295,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one
   targets (§2 interval certificate); the rate. Argmin-set transfer without uniqueness (every T, t ≤ T) and
   sign-change zero stability are proved (`tanh_argmin_set_transfer`, `tanh_crossing_zero_stability`); the sign
-  hypothesis is witnessed only at T = t = 1. Non-collapse (slope yK at η = 0, explicit c₀) is proved only at
-  T = t = 1 (`tanh_one_step_noncollapse`); every horizon needs the step-t limit's T-independence plus a finite-width
-  first-order expansion on high-probability events (readout / backprop tail control on top of the op-norm event). Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero
-  readout (hidden gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T needs uniform-in-T control of the
-  recursion bounds.
+  hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 and non-collapse hold at every horizon
+  (`tanh_horizon_noncollapse`), but the explicit radius is tiny; only T = t = 1 localises the optimum at 1/K.
+  Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero readout (hidden
+  gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T
+  needs uniform-in-T control of the recursion bounds.
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.
