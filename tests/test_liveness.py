@@ -19,7 +19,7 @@ import torch
 
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
-from tensor_engine.liveness import executed, liveness
+from tensor_engine.liveness import Cut, executed, liveness
 from tensor_engine.model_zoo import models
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import KINDS, conformance_cases, of
@@ -511,3 +511,15 @@ def test_unrouted_expert_dead():
     live = liveness(model, inputs=inputs)
     assert live.dead_slices("W_experts__0") == {"experts": [3]}
     assert "W_dummy__0" in live.dead
+
+
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_softmax_shift_is_an_invariance_cut(mask):
+    """A score shift the same along the keys is invisible to the causal and the unmasked softmax (its gradient
+    cancels, checked; claims.KEY_POSITION_NULL)."""
+    graph = Graph()
+    features, heads, head_dim = graph.dim("features"), graph.dim("heads", width=1), graph.dim("head_dim")
+    hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
+    shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
+    assert check(graph).reasons == {"score_shift__0": (Cut("invariant", "softmax 'probabilities'@0"),)}

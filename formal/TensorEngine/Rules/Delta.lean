@@ -46,8 +46,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
   if kind == "attend" then
-    let gain ← alignedGain (← need op.keys "attrs[keys]") a.activationAlignment
-    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
+    let keys ← need op.keys "attrs[keys]"
+    return ← averagedProductDelta x [dx] (← nth xs 1 "xs[1]") (← nth dxs 1 "dxs[1]") keys a
   if kind == "dropout" then
     let r ← ctxFactor ctx
     if noiseChannels.contains ctx.channel then
@@ -72,14 +72,10 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       if let some d := change then bounded d
     let size ← need op.block "attrs[block].size"
     let weight ← nth (← BLOCK_SOFTMAX_WEIGHTS.exponent [("size", size)]) 0 "weight"
-    let gain ← alignedGain size ctx.assumptions.activationAlignment
     let mut moved := []
     for change in [dz, db] do
       if let some d := change then moved := moved ++ (← BLOCK_SOFTMAX_DERIVATIVE.exponent [("v", d), ("size", size)])
-    let movedOpts : List (Option Exp) := if moved.isEmpty then [none] else moved.map some
-    let mut out := []
-    for dw in movedOpts do out := out ++ (← productDelta (some weight) dw (some x) dx gain)
-    return out
+    return ← averagedProductDelta weight (moved.map some) x dx size ctx.assumptions
   if kind == "depth_push" then
     let depth ← need op.depth "the depth stack's sources"
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"

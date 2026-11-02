@@ -29,6 +29,7 @@ from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
+from tests.cached import copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -1126,32 +1127,32 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
         _context(3).position_count(attention_ops[0].attrs["position_count"])
     assert [(op.kind, _context(3, extents).position_count(op.attrs["position_count"]))
             for op in attention_ops] == [("contract", keys), ("softmax", keys), ("attend", keys)]
-    from tensor_engine.step_constants import Stat
-    from tensor_engine.use_kernels import Uses, equicorrelated
+    import numpy as np
+
+    from tensor_engine.primitives.keymask import Visibility
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.use_kernels import Uses
 
     softmax_op = next(op for op in attention_ops if op.kind == "softmax")
     contract_op = next(op for op in attention_ops if op.kind == "contract")
     attend_op = next(op for op in attention_ops if op.kind == "attend")
-
-    class StepContext:
-        seq_len = 3
-        ctx = _context(3, extents, notes={softmax_op.output: (0.0, "none")})
-
-        @staticmethod
-        def uses_of(stat, positions=3):
-            return stat.uses or Uses(equicorrelated(positions, stat.rho), stat.rho_across or stat.rho)
-
-        @staticmethod
-        def state(assumption):
-            pass
-
-    _, key_grad = of(contract_op).first_step(
-        contract_op, [Stat(1.0), Stat(1.0)], None, StepContext).backward(Stat(1.0))
-    assert key_grad.uses.within.tolist() == torch.eye(keys).tolist()        # on the source axis, not the queries
-    with _rejects_unequal_extents(3, keys):
-        of(softmax_op).first_step(softmax_op, [], None, StepContext)
-    with _rejects_unequal_extents(3, keys):
-        of(attend_op).first_step(attend_op, [Stat(1 / keys), Stat(1.0)], None, StepContext)
+    # the ops' source-axis handling, on operands of equal per-position variance (the full pipeline with appended zero keys:
+    # `test_multihead_attention_appended_zero_keys_have_first_step_constants`)
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
+    queries, source = Stat(1.0, positions=3), Stat(1.0, positions=keys)
+    rows = of(softmax_op).first_step(softmax_op, [queries], None, sc).backward(
+        Stat(1.0, positions=3, key_uses=np.eye(keys)))[0].score_rows
+    assert rows.visible.shape == (3, keys)
+    _, key_grad = of(contract_op).first_step(contract_op, [queries, source], None, sc).backward(
+        Stat(1.0, score_rows=rows))
+    source_cov = rows.source(np.eye(3))                     # on the source axis, not the queries
+    np.testing.assert_allclose(key_grad.uses.within, source_cov / np.diag(source_cov).mean(), rtol=1e-12, atol=0.0)
+    kernel = Uses(np.eye(3), 0.0)
+    _, value_grad = of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), source], None, sc).backward(
+        Stat(1.0, positions=3, loss_kernel=kernel))
+    assert value_grad.positions == keys and value_grad.uses.within.shape == (keys, keys)
+    with pytest.raises(NotImplementedError, match=rf"key-side operand has 3 positions but the op counts {keys} keys"):
+        of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), Stat(1.0, positions=3)], None, sc)
     if option in ("bias", "both"):
         token_biases = [op for op in traced.graph.ops
                         if op.kind == "bias" and op.param.name in ("attn.bias_k", "attn.bias_v")]
@@ -3018,8 +3019,14 @@ def test_mlp_is_mup():
     assert (r["head.weight"].init_std, r["head.weight"].lr) == (n(-1), n(-1))
 
 
+@copied
+def gpt_rules():
+    """The traced GPT's graph rules, built once."""
+    return rules_for(GPT, TOKENS, {"idx": "BT"})
+
+
 def test_gpt_heads_scaling_is_mup():
-    _, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
+    _, d, r = gpt_rules()
     assert d.issues == [] and d.lazy() == {}
     for name in ("h.0.c_attn.weight", "h.0.c_proj.weight", "h.1.c_fc.weight", "h.1.c_out.weight"):
         assert (r[name].init_std, r[name].lr, r[name].eps) == (n("-1/2"), n(-1), n(-1)), name
@@ -3247,7 +3254,9 @@ def test_spatial_pooling_rejects_growing_windows_and_position_reduce_records_inf
 IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
 
 
+@copied
 def vit_rules(build):
+    """The traced ViT variant and its rules, built once per class."""
     t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
     d = derive(t.graph)
     assert d.issues == []
@@ -3389,7 +3398,7 @@ def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
 
 
 def test_param_groups_and_init_apply_to_a_real_model():
-    t, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
+    t, d, r = gpt_rules()
     model = GPT(128)
     t.init_(model, r, {"width": 128})
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2, base_eps=1e-8,
@@ -3561,12 +3570,18 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
         assert (rule.init_std, rule.lr) == (n(-1), n(-1)), name
 
 
+@copied
+def gpt_stacks():
+    """The traced GPT with its stacks declared, its derivation and rules, built once."""
+    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    d = derive(t.graph)
+    return t, d, parameterize(d, ADAM)
+
+
 def test_gpt_depth_from_plain_residual_code():
     """Plain x + f(x) residuals, stacks declared: the engine puts CompleteP's depth scaling on the
     branch output projections (init and lr x 1/L) instead of a branch multiplier the code lacks."""
-    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    d = derive(t.graph)
-    r = parameterize(d, ADAM)
+    t, d, r = gpt_stacks()
     assert d.issues == []
     L = lambda p: Mono.of(depth=p)  # noqa: E731
     for name in ("h.0.c_proj.weight", "h.0.c_out.weight"):
@@ -3579,12 +3594,12 @@ def test_gpt_depth_from_plain_residual_code():
 def test_depth_stacks_found_by_building_two_depths():
     """A depth axis traced at depths 1 and 2: the parameters the deeper build adds (h.1.*) are copies of the
     block h.0, so h is the stack; the same graph and rules as declaring stacks={"h": "depth"}."""
-    declared = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    declared, _, declared_rules = gpt_stacks()
     found = trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
                   axes={"width": (32, 64), "depth": (1, 2)})
     assert found.stacks == {"h": "depth"} and found.bases == {"width": 32, "depth": 1}
     assert found.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
-    rules = [parameterize(derive(t.graph), ADAM) for t in (declared, found)]
+    rules = [declared_rules, parameterize(derive(found.graph), ADAM)]
     assert rules[0].keys() == rules[1].keys()
     same_rules(rules[1], rules[0])
     with pytest.raises(FrontendError, match="one block per stack"):
@@ -3593,8 +3608,7 @@ def test_depth_stacks_found_by_building_two_depths():
 
 
 def test_param_groups_cover_every_block_of_a_deeper_model():
-    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    r = parameterize(derive(t.graph), ADAM)
+    t, _, r = gpt_stacks()
     model = GPT(32, n_layer=4)
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
                                                    base_betas=(0.9, 0.99))}
@@ -4370,17 +4384,25 @@ def _projected_causal_model(query, key):
     return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
 
 
-def _rejects_unequal_extents(queries, keys):
-    """The one rejection of attention over a source axis of another extent than its queries (`require_square_first_step`)."""
-    return pytest.raises(NotImplementedError, match=rf"unequal query/source extents \({queries} queries, {keys} keys\)")
-
-
 @pytest.mark.parametrize("queries,keys", [(3, 5), (5, 3)])
-def test_rectangular_causal_attention_first_step_is_rejected(queries, keys):
+def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
+    """Top-left aligned causal visibility over unequal extents: finite constants, the key and value gradients on the
+    source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none. The
+    executed checks are in `tests/test_attention_mask_signals.py`."""
+    import numpy as np
+
+    from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
 
-    with _rejects_unequal_extents(queries, keys):
-        step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries)
+    result = step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries)
+    assert SCORE_ROWS in result.stated
+    unseen = np.arange(keys) >= queries
+    for name, extent in (("q.weight", queries), ("k.weight", keys), ("v.weight", keys)):
+        delta = result.params[(name, 0)].law.delta
+        assert delta.positions == extent and np.isfinite(delta.uses.within).all(), name
+        if extent == keys:
+            assert (delta.uses.within[unseen] == 0).all() and (delta.uses.within[:, unseen] == 0).all(), name
+            assert not (np.diag(delta.uses.within)[~unseen] == 0).any(), name
 
 
 def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
@@ -4447,7 +4469,9 @@ def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
     assert narrower["attend"][0][0] != pytest.approx(cross["attend"][0][0])
 
 
-def test_window_attention_first_step_is_rejected():
+def test_window_attention_has_first_step_constants():
+    """The executed checks are in `tests/test_attention_mask_signals.py`."""
+    from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -4456,9 +4480,14 @@ def test_window_attention_first_step_is_rejected():
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": 8, "length": 1}), {}))
-    with pytest.raises(NotImplementedError,
-                       match="restricted visibility needs the joint per-key attention-mass"):
-        step_constants(model, ADAM, batch=2, seq_len=3)
+    result = step_constants(model, ADAM, batch=2, seq_len=3)
+    assert SCORE_ROWS in result.stated
+    delta = result.params[("proj.weight", 0)].law.delta
+    within = delta.uses.within
+    assert delta.positions == 3 and np.isfinite(within).all()
+    # query 0 sees one key: its softmax row is constant, so no gradient reaches it (without the mask it would)
+    assert not within[0].any()
+    assert (np.diag(within)[1:] > 0).all()
 
 
 class ManualAttention(nn.Module):
@@ -8348,13 +8377,13 @@ def test_cross_attention_key_count_is_the_source_extent_without_appended_positio
     assert [(op.kind, _context(3, extents).position_count(op.attrs["position_count"]))
             for op in attention_ops] == [("contract", 5), ("softmax", 5), ("attend", 5)]
     softmax_op = attention_ops[1]
+    from tensor_engine.primitives.keymask import Visibility
+    from tensor_engine.step_constants import Stat, StepContext
 
-    class StepContext:
-        seq_len = 3
-        ctx = _context(3, extents, notes={softmax_op.output: (0.0, "none")})
-
-    with _rejects_unequal_extents(3, 5):
-        of(softmax_op).first_step(softmax_op, [], None, StepContext)
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
+    rows = of(softmax_op).first_step(softmax_op, [Stat(1.0, positions=3)], None, sc).backward(
+        Stat(1.0, positions=3))[0].score_rows
+    assert rows.visible.shape == (3, 5) and rows.visible.all()
 
 
 def test_matmul_cross_attention_key_count_is_the_source_extent():
@@ -8423,13 +8452,14 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
         return traced, GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                                   Shape(base, traced.ratios({"width": 8}), {}))
 
+    from tensor_engine.primitives.keymask import Visibility
+
     traced, model = model_of(True, 3, 5)
     predicted = model.predicted_rms(3, with_rho=True)
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
-        attend_out(3, predicted["attn_scores"][0][0], value_rms, value_rho, "none", 6)[0])
-    # the appended random bias_k / bias_v rows carry their own first-step statistics: the position concat refuses first
-    with pytest.raises(NotImplementedError, match=r"op kind 'concat' .* position axis needs the joint cross-part-use law"):
+        attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
+    with _rejects_random_appended_keys():
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
@@ -8437,8 +8467,62 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     traced, model = model_of(False, 3, 3)
     assert step_constants(model, ADAM, batch=2, seq_len=3).params
     traced, model = model_of(False, 3, 5)
-    with _rejects_unequal_extents(3, 5):
-        step_constants(model, ADAM, batch=2, seq_len=3)
+    assert step_constants(model, ADAM, batch=2, seq_len=3).params[("attn.k_proj_weight", 0)].law.delta.positions == 5
+
+
+def _rejects_random_appended_keys():
+    """A random bias_k gives the appended position energy and a part shared by every sequence: the position concat lacks
+    the joint law of its two parts."""
+    return pytest.raises(NotImplementedError, match=r"position axis needs the joint cross-part-use law")
+
+
+@pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal
+@pytest.mark.parametrize("option", ["zero_attn", "bias_k", "zero_bias_k"])
+def test_multihead_attention_appended_zero_keys_have_first_step_constants(option, zero_readout):
+    """An appended zero key / value (add_zero_attn, zero-initialised bias_k / bias_v) is a constant key of the score rows
+    and a zero value (`softmax.ScoreClasses`): the projections step on the source extent (6, not the 7 keys), zero bias_k /
+    bias_v step on their one position, under the score-row law. A random bias_k still rejects."""
+    from tensor_engine.primitives.softmax import SCORE_ROWS
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, bias=False, batch_first=True, add_bias_kv=option != "zero_attn",
+                                              add_zero_attn=option == "zero_attn", kdim=2 * width, vdim=2 * width)
+            if option == "zero_bias_k":
+                nn.init.zeros_(self.attn.bias_k)
+                nn.init.zeros_(self.attn.bias_v)
+            self.head = nn.Linear(width, 5)
+            if zero_readout:
+                nn.init.zeros_(self.head.weight)
+
+        def forward(self, q, source):
+            return self.head(self.attn(q, source, source, need_weights=False)[0])
+
+    traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
+                                             torch.randn(2, 6, 2 * model.head.in_features)),
+                   (8, 16), {"q": "BTF", "source": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 8}), {}))
+    if option == "bias_k":
+        with _rejects_random_appended_keys():
+            step_constants(model, ADAM, batch=2, seq_len=4)
+        return
+    result = step_constants(model, ADAM, batch=2, seq_len=4)
+    if zero_readout:            # nothing reaches the attention: only the readout steps
+        assert {name for name, _ in result.params} == {"head.weight", "head.bias"}
+        return
+    positions = {name: step.law.delta.positions for (name, _), step in result.params.items()}
+    assert {name: positions[name] for name in ("attn.q_proj_weight", "attn.k_proj_weight", "attn.v_proj_weight")} == {
+        "attn.q_proj_weight": 4, "attn.k_proj_weight": 6, "attn.v_proj_weight": 6}
+    biases = {"attn.bias_k", "attn.bias_v"}
+    assert biases <= positions.keys() if option == "zero_bias_k" else not biases & positions.keys()
+    assert all(positions[name] == 1 and result.params[(name, 0)].gain > 0 for name in biases & positions.keys())
+    assert SCORE_ROWS in result.stated
 
 
 def test_window_attention_scores_keep_the_stored_key_count():
@@ -8507,14 +8591,16 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
     class Attention(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.q = nn.Linear(width, width, bias=False)
-            self.k = nn.Linear(width, width, bias=False)
-            self.head = nn.Linear(width, 5, bias=False)
+            self.q, self.q2, self.k = (nn.Linear(width, width, bias=False) for _ in range(3))
+            self.head, self.head2 = nn.Linear(width, 5, bias=False), nn.Linear(width, 5, bias=False)
 
         def forward(self, x, source):
+            # two attentions share the key projection; their queries read x only (a query read from the first's output
+            # would share k.weight with the key: correlated operands, no first-step constants)
             key = self.k(source).transpose(-2, -1)
             first = torch.softmax(self.q(x) @ key, dim=-1) @ source
-            return self.head(torch.softmax(first @ key, dim=-1) @ source)
+            second = torch.softmax(self.q2(x) @ key, dim=-1) @ source
+            return self.head(first) + self.head2(second)
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
@@ -8522,8 +8608,7 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    with _rejects_unequal_extents(5, 3):
-        step_constants(model, ADAM, batch=2, seq_len=5)
+    assert step_constants(model, ADAM, batch=2, seq_len=5).params[("k.weight", 0)].law.delta.positions == 3
 
 
 def test_coordinate_dropout_first_step_uses_unequal_source_extent():

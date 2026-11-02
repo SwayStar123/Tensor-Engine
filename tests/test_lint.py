@@ -403,10 +403,16 @@ def test_dead_slices_are_reported_per_dim():
     assert dead.fix == "make reshape 'back'@0 read the entries it drops, or remove the part that only feeds them"
 
 
+def dead_whole(model) -> set[str]:
+    """The parameters `lint` finds dead whole in every layer of ``model`` (under ADAM)."""
+    from tensor_engine.parameterize import parameterize
+    return linting.dead(model, ADAM, parameterize(derive_for(model.graph, ADAM), ADAM))[1]
+
+
 def assert_directions_hold(traced, module, inputs):
     """Every gauge direction lint reports for ``traced``, applied with c = 2 to ``module`` in float64, leaves its output
     exactly unchanged (powers of two rescale exactly); any one parameter of a multi-parameter direction alone does not."""
-    _, whole = linting.dead(traced)
+    whole = dead_whole(traced)
     found = gauges(traced.graph, ADAM, ignored=whole)
     module = module.double().eval()
     parameters = {traced.engine_name(name): p for name, p in module.named_parameters()}
@@ -485,7 +491,9 @@ def test_detached_parameter_is_dead():
     assert dead.fix == "remove the detach at linear 'b.weight'@0, or freeze the parameter"
 
 
-CANCELLED = "a zero gradient up to rounding at the executed sizes (a cancellation: the loss is invariant to its changes)"
+CANCELLED = ("zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, which the "
+             "update turns into a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), "
+             "a full-size one only where eps is below the residue (~u times the terms)")
 UNFUSE = "remove it (a slice of a fused parameter: unfuse it and drop that slice)"
 INVARIANT_SLICE = ("cancels in the loss ({}): {} is invariant to its changes", CANCELLED, UNFUSE)
 SDPA = "softmax 'scaled_dot_product_attention_probs'@0"
@@ -524,8 +532,7 @@ def test_dead_by_structure_and_by_invariance():
     masked = "softmax 'probs'@0 reads only axis 1 [1-32] of 33 of input 0"
     assert bias.reason == ("never reaches the loss or cancels in the loss (fused [4-7, 12-15]): " + "; ".join(
         [*drops, "softmax 'probs'@0 is invariant to its changes", masked]))
-    assert bias.scaling == ("a zero gradient at the executed sizes by structure, or up to rounding where the loss is "
-                            "invariant to its changes")
+    assert bias.scaling == "an exact zero gradient by structure at the executed sizes; " + CANCELLED
     fix = "make {} read the entries it drops, or remove the part that only feeds them"
     assert bias.fix == "; ".join([*(fix.format(d.split(" reads")[0]) for d in drops), UNFUSE,
                                   fix.format("softmax 'probs'@0")])

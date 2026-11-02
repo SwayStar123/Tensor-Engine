@@ -36,14 +36,16 @@ MASK_INDEPENDENCE = Stated(
     "a dropout mask is drawn fresh every step, independently per block and of the inputs and weights; per coordinate "
     "(independent across coordinates, positions and examples) or per example (one value per example, shared over "
     "its positions and features). Scales are second moments: for a growing ratio r (keep probability -> 0) the kept "
-    "entries are rare and large, and an RMS reading of 'entries O(1)' says less")
+    "entries are rare and large, and an RMS reading of 'entries O(1)' says less",
+    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"))
 
 MASK_INDEPENDENT_GRADIENT = Stated(
     "mask-independent gradient",
     "the backward rule reads the input gradient m g / q with claims.DROPOUT_FORWARD, which needs the mask independent "
     "of the output gradient g; in a real backward pass g = dL/dy depends on the mask through the downstream "
     "computation, so this is an approximation (exact for a loss linear in y, and asymptotically when the mask's "
-    "effect on g is spread over many coordinates)")
+    "effect on g is spread over many coordinates)",
+    consequence=("dropout_forward",))
 
 
 class Dropout(Primitive):
@@ -104,6 +106,9 @@ class Dropout(Primitive):
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # a kept or dropped zero weight stays 0; -inf times 0 is NaN
+
+    def linear_inputs(self, op):
+        return (0,)
 
     def carried(self, op):
         return op.inputs

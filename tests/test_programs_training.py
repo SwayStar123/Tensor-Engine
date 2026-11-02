@@ -783,6 +783,7 @@ def _assert_moving_dichotomy(before, after, predicted, act, what):
     *[(a, b) for a in ("relu", "silu", "gelu") for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0)]],
     *[(a, b) for a in ("tanh", "sigmoid", "relu6", "hardsigmoid")
       for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0), (0.9, 0.0)]]])
+@pytest.mark.torch_threads(2)
 def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
     """`adam_moving_event_iff` (`_slow` for tanh/sigmoid): step t+1 moves φ(h) iff θ_t ≠ 0 or (β₁ > 0 and an earlier
     θ_q ≠ 0); `adam_cumulative_moving_event_iff` (`_exp`, `_flat`, `_flat_left`): φ(h^t) ≠ φ(h^0) iff some θ_q ≠ 0,
@@ -790,7 +791,6 @@ def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
     positive-measure row set in the limit) must move half the live fraction of units. Each check runs only where
     it is proved: per step not for relu6/hardsigmoid (it can fail, `relu6_adam_moving_event_counterexample`); cumulative
     for any β₂ except silu/gelu, which need β₂ > 0."""
-    torch.set_num_threads(2)
     b1, b2 = betas
     per_step = act not in ("relu6", "hardsigmoid")
     cumulative = b2 > 0 or act not in ("silu", "gelu")

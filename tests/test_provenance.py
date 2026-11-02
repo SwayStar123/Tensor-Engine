@@ -139,7 +139,9 @@ def test_nonbroadcast_bias_needs_no_mean_assumption():
     assert not any(item.name.startswith(BROADCAST_MEAN_PREFIX) for item in derivation.stated)
 
 
-def test_softmax_shift_forces_zero_broadcast_mean():
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_softmax_shift_forces_zero_broadcast_mean(mask):
+    """The zero is the softmax's shift invariance, proved for both masks (claims.KEY_POSITION_NULL)."""
     graph = Graph()
     features = graph.dim("features")
     heads = graph.dim("heads", width=1)
@@ -147,7 +149,7 @@ def test_softmax_shift_forces_zero_broadcast_mean():
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities"))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
     means = dict(broadcast_parameter_means(graph))
     assert means[shifted.name].exponent is None
     assert means[shifted.name].statistic is None

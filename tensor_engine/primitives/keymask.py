@@ -176,7 +176,7 @@ class Keymask(Primitive):
         if op.attrs["mode"] == "topk":
             raise NotImplementedError(
                 f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
-        return StepRule(lambda g: (g,), inherit=True)
+        return StepRule(lambda g: (g,), inherit=True)       # the visible scores keep their classes (the softmax masks)
 
     limit_masked = True
 
@@ -385,17 +385,6 @@ class Visibility:
         if self.mode == "joint":
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")
-
-    def moments(self, seq_len: int, score_rms: float, key_count: int | None = None):
-        """(S_t, M_tt') for i.i.d. scores over each query's visible keys (and the sink
-        slot): S_t = E[sum_k p_tk^2], M_tt' = sum over shared keys of the mean weights (independent queries)."""
-        import numpy as np
-        V = self.mask(seq_len, key_count).astype(float)
-        n = V.sum(axis=1)
-        from .sink_softmax import mean_visible_weight_energy
-        S = np.array([mean_visible_weight_energy(int(c), score_rms, self.sink) for c in n])
-        mean = np.where(n > 0, 1.0 / np.maximum(n + (self.sink is not None), 1), 0.0)
-        return S, (V @ V.T) * np.outer(mean, mean)
 
 
 def _visible(op, step):

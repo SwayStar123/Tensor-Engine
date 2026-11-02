@@ -5,7 +5,7 @@ against the executed Newton-Schulz direction (`newton_schulz.orthogonalise`), fl
   fixed the update is the rank-one-like one, with R >> width the full-rank flat one, and the regime follows from
   min(R, fan_in, fan_out), the exponent algebra of `Orthogonal.entry`; no threshold is chosen.
 * The executed direction obeys the proved rank cap (`claims.muon_batch.MUON_RANK_CAP`): ||O||_F^2 <= (121/100)^2 rank(G),
-  and >= (17/25)^2 x the number of normalised singular values >= 7/2500 (after >= 5 steps).
+  and >= (17/25)^2 x the number of normalised singular values >= 1/500 (after >= 5 steps).
 * The measured effective rank r_eff = ||O||_F^2 of G = A B^T (K independent uses, Gaussian) is within a factor 2 of
   min(K, n) at every K/n, saturates at K ~ n (the switch), and the entry slope along rays K = n^rho is the engine's
   rho/2 - 1 (rho <= 1), -1/2 beyond.
@@ -23,6 +23,7 @@ import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
 from tensor_engine.calculus import MUON, Chain, Orthogonal
+from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.param_geometry import param_geometry
@@ -32,6 +33,7 @@ D = torch.float64
 AUTO = Chain(Orthogonal(rank="auto"), "muon")
 ONE_RANK = Chain(Orthogonal(rank="one"), "muon")
 SEEDS = (0, 1, 2)
+DELTA, LO, HI = (float(MUON_RANK_CAP.value(k)) for k in ("delta", "lo", "hi"))
 
 
 # ----- the derivation -----------------------------------------------------------------------------------------------
@@ -137,7 +139,7 @@ def _direction(n, K, seed, eps=1e-8):
     G = A @ B.T
     O = orthogonalise(G, eps=eps)
     sv = torch.linalg.svdvals(G / (torch.linalg.norm(G) + eps))
-    return float((O ** 2).sum()), int((sv >= 7 / 2500).sum()), int(torch.linalg.matrix_rank(G))
+    return float((O ** 2).sum()), int((sv >= DELTA).sum()), int(torch.linalg.matrix_rank(G))
 
 
 @pytest.mark.parametrize("n", [48, 96])
@@ -146,8 +148,8 @@ def test_executed_direction_obeys_the_proved_rank_cap_and_band(n):
     for K in [1, 2, 3, 5, 8, n // 2, n - 1, n, n + 1, 2 * n, 8 * n]:
         for seed in SEEDS:
             r_eff, above, rank = _direction(n, K, seed)
-            assert r_eff <= (121 / 100) ** 2 * rank + 1e-9                    # muon_rank_cap (1)
-            assert r_eff >= (17 / 25) ** 2 * above - 1e-9                      # muon_rank_cap (2)
+            assert r_eff <= HI ** 2 * rank + 1e-9                              # muon_rank_cap (1)
+            assert r_eff >= LO ** 2 * above - 1e-9                             # muon_rank_cap (2)
 
 
 @pytest.mark.parametrize("n", [64, 128])

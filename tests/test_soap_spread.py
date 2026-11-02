@@ -5,20 +5,13 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-import torch
 
 from experiments.soap_spread_theory import measure, theory
 from tensor_engine import gradient_spectrum as gs
 from tensor_engine.calculus import Rotated
 from tensor_engine.exponents import Mono
 
-
-@pytest.fixture(autouse=True)
-def two_threads():
-    threads = torch.get_num_threads()
-    torch.set_num_threads(2)
-    yield
-    torch.set_num_threads(threads)
+pytestmark = pytest.mark.torch_threads(2)
 
 
 def test_spread_exponent_of_a_power_law_spectrum():

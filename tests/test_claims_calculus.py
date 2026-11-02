@@ -13,17 +13,18 @@ import pytest
 import torch
 
 from tensor_engine import Mono, calculus
+from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import Envelope
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                                  MAX_NORM_STEP, ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING,
-                                  ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+                                  MAX_NORM_STEP, NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS,
+                                  ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual
 from tensor_engine.max_norm import bound
 from tensor_engine.unit_ball import UnitBall
-from tests.patching import patch_claim
+from tests.patching import patch_claim, without_facts
 
 F = Fraction
 ONE = Mono()
@@ -269,6 +270,27 @@ def test_soap_rank_one_rotation_model():
     assert torch.allclose(QL @ signs @ QR.T, torch.outer(a / a.norm(), b / b.norm()), atol=1e-9)
 
 
+def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
+    """The rank-one two-sided step's aligned structure is `rotated_rank_one`'s own-eigenbasis fact: without it the rule
+    falls back to the sign structure."""
+    rank_one, full = Rotated(True, True), Rotated(True, True, rank="full")
+    assert rank_one.structure is Structure.ALIGNED
+    fact = "own_eigenbasis_sign_step_is_unit_rank_one"
+    patch_claim(monkeypatch, calculus, "ROTATED_RANK_ONE",
+                without_facts(ROTATED_RANK_ONE, fact))
+    assert rank_one.structure is Structure.SIGN
+    assert full.structure is Structure.FLAT                          # the full-rank reading is not this claim's
+
+
+def test_blocked_rotated_rank_one_is_not_read_as_the_unit_rank_one_step(monkeypatch):
+    """The fact is about unblocked two-sided rotation: blocked SOAP on its own eigenbases keeps the general (sign)
+    reading even though the fact is present."""
+    blocked = Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE))
+    assert "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts
+    assert blocked.structure is Structure.SIGN
+    assert Rotated(True, True).structure is Structure.ALIGNED
+
+
 def test_grafting_keeps_the_norm_of_the_first_transform():
     """`graft_norm`: ||(||A||_F / ||B||_F) B||_F = ||A||_F."""
     gen = torch.Generator().manual_seed(10)
@@ -454,7 +476,6 @@ def test_kronecker_comes_from_its_claims(monkeypatch):
 def test_rotated_and_grafted_come_from_their_claims(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
     _patch(monkeypatch, "SPECTRAL_ENTRY_SCALE", SPECTRAL_ENTRY_SCALE, sing=1, rank=1, fan_in=-1, fan_out=-1)
-    assert Rotated(True, True).entry(g, fi, fo) == -(fi + fo)           # r = 1 (ROTATED_RANK_ONE reading)
     assert Rotated(True, True, rank="full").entry(g, fi, fo) == fi.min(fo) - fi - fo
     monkeypatch.undo()
     _patch(monkeypatch, "GRAFT_NORM", GRAFT_NORM, norm_entry=2)
@@ -483,12 +504,14 @@ def _sides(t, fi, fo):
 @pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
 def test_rotated_eps_is_the_rotated_damping_reading(g, fans):
     """`Rotated.eps` (rank one, any sides / spread / block) is the claim's reading: g + rotated_out/2 + rotated_in/2;
-    `Rotated.entry` off the two-sided spread-0 case is minus the collected norm (grad = 1)."""
+    `Rotated.entry` is minus the collected norm (grad = 1): two-sided at spread 0, the unit rank-one step's entries
+    (`rotated_rank_one`, the r = 1, sing = 1 case of `spectral_entry_scale`)."""
     fi, fo = fans
     for t in ROTATIONS:
         assert t.eps(g, fi, fo) == _scalar(ROTATED_DAMPING, grad=g, **_sides(t, fi, fo)), t
-        if not (t.left and t.right and t._spreads == (0, 0)):
-            assert t.entry(g, fi, fo) == -_scalar(ROTATED_DAMPING, grad=ONE, **_sides(t, fi, fo)), t
+        assert t.entry(g, fi, fo) == -_scalar(ROTATED_DAMPING, grad=ONE, **_sides(t, fi, fo)), t
+    unit = _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE, fan_in=fi, fan_out=fo)
+    assert Rotated(True, True).entry(g, fi, fo) == unit
 
 
 def test_executed_soap_first_step_damping():
@@ -529,6 +552,7 @@ def test_rotated_eps_comes_from_its_claim(monkeypatch):
     changed = _with_terms(ROTATED_DAMPING, _coefs(ROTATED_DAMPING, rotated_out=1, rotated_in=F(1, 4)))
     patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed)
     assert Rotated(True, True).eps(g, fi, fo) == g + fo + fi / 4
+    assert Rotated(True, True).entry(g, fi, fo) == -(fo + fi / 4)
     assert Rotated(True, False).eps(g, fi, fo) == g + fo
     assert Rotated(True, False).entry(g, fi, fo) == -fo
     assert Rotated(False, True, spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8
@@ -604,10 +628,13 @@ def _quintic(t, k):
 
 
 def test_executed_newton_schulz_orbit_and_band():
-    """`spectral_entry_scale` (second part): the executed `orthogonalise` maps normalised singular values t by the
-    quintic's k-th iterate with min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100); with 3^k t_min >= 17/25
-    every t in [t_min, 1] is in the band; ||O||_F^2 lies between (17/25)^2 #{in band} and (121/100)^2 #{s != 0}."""
+    """`spectral_entry_scale` (second part, constants lo, hi, g read from the claim): the executed `orthogonalise` maps
+    normalised singular values t by the quintic's k-th iterate with min(g^k t, lo) <= p^k(t) <= min(3.4445^k t, hi);
+    with g^k t_min >= lo every t in [t_min, 1] is in the band; ||O||_F^2 lies between lo^2 #{in band} and
+    hi^2 #{s != 0}; a flat spectrum is in the band at 5 steps up to r = delta^-2 (delta of `newton_schulz_band`)."""
     from tensor_engine.torch_optim import orthogonalise
+    band_lo, band_hi, growth = (float(SPECTRAL_ENTRY_SCALE.value(k)) for k in ("lo", "hi", "growth"))
+    assert all(SPECTRAL_ENTRY_SCALE.value(k) == NEWTON_SCHULZ_BAND.value(k) for k in ("lo", "hi", "growth"))
     m, n, r = 40, 30, 30
     U, V = _semi_orthogonal(m, r, 21), _semi_orthogonal(n, r, 22)
     s = torch.logspace(-6, 0, r, dtype=torch.float64)
@@ -620,22 +647,25 @@ def test_executed_newton_schulz_orbit_and_band():
             assert torch.allclose(U @ torch.diag(out) @ V.T, O, atol=1e-12)
             t = s / (s.norm() + eps)
             assert torch.allclose(out, _quintic(t, k), atol=1e-12)
-            lo = torch.minimum(3.0 ** k * t, torch.full_like(t, 17 / 25))
-            hi = torch.minimum(3.4445 ** k * t, torch.full_like(t, 121 / 100))
+            lo = torch.minimum(growth ** k * t, torch.full_like(t, band_lo))
+            hi = torch.minimum(3.4445 ** k * t, torch.full_like(t, band_hi))
             assert torch.all(out >= lo - 1e-12) and torch.all(out <= hi + 1e-12)
-            tmin = (17 / 25) / 3.0 ** k
+            tmin = band_lo / growth ** k
             band = t >= tmin
-            assert torch.all(out[band] >= 17 / 25 - 1e-12) and torch.all(out[band] <= 121 / 100 + 1e-12)
+            assert band.any() and not band.all()
+            assert torch.all(out[band] >= band_lo - 1e-12) and torch.all(out[band] <= band_hi + 1e-12)
             frob = O.pow(2).sum().item()
             in_band = int(((s > 0) & (s >= tmin * (s.norm() + eps))).sum())
-            assert (17 / 25) ** 2 * in_band <= frob * (1 + 1e-12)
-            assert frob <= (121 / 100) ** 2 * int((s != 0).sum()) * (1 + 1e-12)
-    # flat spectrum of rank r: t = r^-1/2; five steps keep it in the band only while 3^5 / sqrt(r) >= 17/25
-    for rank in (10 ** 3, 10 ** 5, 10 ** 7):
+            assert band_lo ** 2 * in_band <= frob * (1 + 1e-12)
+            assert frob <= band_hi ** 2 * int((s != 0).sum()) * (1 + 1e-12)
+    # flat spectrum of rank r: t = r^-1/2, in the band after five steps for r <= delta^-2 (proved threshold)
+    r_max = int(NEWTON_SCHULZ_BAND.value("delta") ** -2)
+    assert growth ** 5 * r_max ** -0.5 >= band_lo
+    for rank in (10 ** 3, 10 ** 5, r_max, 10 ** 7):
         out = _quintic(rank ** -0.5, 5)
         assert out <= 3.4445 ** 5 * rank ** -0.5 + 1e-12
-        if 3 ** 5 * rank ** -0.5 >= 17 / 25:
-            assert 17 / 25 <= out <= 121 / 100
+        if rank <= r_max:
+            assert band_lo <= out <= band_hi
     assert _quintic(1e-7 ** 0.5, 5) < 0.2                     # r = 1e7: far below 1 (exponent -rank/2 at fixed k)
 
 

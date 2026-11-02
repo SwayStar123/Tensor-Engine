@@ -13,7 +13,8 @@ every executed axis (batch, positions, keys, entries, features, heads, groups, e
 
 A parameter entry is also dead (up to rounding) when the loss is invariant to its changes: the same pass carries, per
 invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand at the output
-kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`)."""
+kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`). Floats: an
+index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -50,6 +51,11 @@ class Cut:
     kind: str               # one of `CUTS`
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
+
+    @property
+    def cancels(self) -> bool:
+        """Whether the zero gradient is a cancellation (exact arithmetic only), not an exact zero by structure."""
+        return self.kind == "invariant"
 
     def __str__(self) -> str:
         return {"blocks": f"{self.op} passes no gradient to {self.detail}",

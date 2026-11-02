@@ -3822,7 +3822,7 @@ class _Builder:
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
         """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build);
-        causal needs queries <= keys."""
+        causal needs at least one key."""
         if is_causal:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:

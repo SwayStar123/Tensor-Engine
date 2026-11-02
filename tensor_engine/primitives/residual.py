@@ -190,6 +190,9 @@ class Residual(Primitive):
     def eps_moment(self, op, ins):
         return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)
 
+    def renormalises_output(self, op):
+        return _normalized(op)
+
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
 

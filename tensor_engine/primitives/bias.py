@@ -10,7 +10,7 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..param_geometry import slice_bounds
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, Dependence, Primitive, equal, mix,
-                   passes, released_zeros_stated, rescaled, weight_std)
+                   passes, released_zeros_stated, rescaled, stored_std, weight_std)
 from .dependence import param_copies, pointwise
 
 
@@ -155,8 +155,8 @@ class Bias(Primitive):
         return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
     def predict(self, op, xs, ctx):
-        """x + b with b independent of x and the same at every position (fully correlated across them)."""
-        std = weight_std(op, ctx)
+        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
+        std = _init_std(op, ctx)[1]
         return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
     def init(self, op, shape, scale, ctx):
@@ -172,18 +172,19 @@ class Bias(Primitive):
         ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
         rows = ctx.numel(p.shape)
         uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
+        stored, std = _init_std(op, ctx)
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
-                               coherence=sc.coherence(op, ones, g))
-        std = weight_std(op, ctx)
-        if std == 0.0:
-            # claims.ADD_BACKWARD
+                               stored, coherence=sc.coherence(op, ones, g))
+        if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)
-        # a random bias is an independent Gaussian vector shared by every position: the output sums two independent tensors
-        bias = Stat(std, 1.0, uses=sc.constant_uses(positions), positions=positions)
-        return StepRule(lambda g: (g,), gradient=gradient, kurt=sum_kurtosis(xs[0], bias),
-                        uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (bias, std ** 2)]))
+        # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
+        # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
+        # read as `add` reads a sum)
+        b = Stat(abs(std), 1.0, uses=sc.constant_uses(positions), positions=positions)
+        return StepRule(lambda g: (g,), gradient=gradient, kurt=sum_kurtosis(xs[0], b),
+                        uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]))
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
@@ -197,3 +198,9 @@ class Bias(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _init_std(op, ctx) -> tuple[float, float]:
+    """(stored, effective) entry std of the bias at init (`stored_std`, `weight_std`); 0 for a zero-init one
+    (`Bias.init`)."""
+    return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))

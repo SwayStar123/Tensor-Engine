@@ -70,6 +70,9 @@ class Mul(Primitive):
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # 0 y = 0 for a finite y; -inf y has y's sign
 
+    def linear_inputs(self, op):
+        return (0, 1)
+
     def carried(self, op):
         return op.inputs
 

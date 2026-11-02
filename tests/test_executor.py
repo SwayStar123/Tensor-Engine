@@ -124,36 +124,107 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
                 assert p.std().item() == pytest.approx(rule.init_std.value({"width": 1.0}), rel=0.3)
 
 
-def _biased_features(zero_init: bool):
+_SEQ, _BATCH, _INITS = 4, 4, 300
+
+
+def _biased(appended: bool, zero_init: bool = False) -> Graph:
+    """x -> W -> bias b, and a bias b0 on a zero input: one appended position (as nn.MultiheadAttention's add_bias_kv
+    traces) or every position (added to b)."""
     g = Graph()
-    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
-    h = g.linear(g.input("f", feats, encoding="dense"), d, "W")
-    g.loss(g.linear(g.bias(h, "b", zero_init=zero_init), out, "head"))
-    shape = Shape({"feats": 64, "d": 4096, "out": 8}, {"width": 1.0}, {})
-    torch.manual_seed(0)
-    model = _model(g, shape)
-    tokens, features = torch.zeros(64, 8, dtype=torch.long), torch.randn(64, 8, 64)
-    with torch.no_grad():
-        _, rec = model(tokens, record=True, inputs={"f": features})
-    return model, rec["b"][0]
+    width = g.dim("width", width=1)
+    h = g.bias(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W"), "b", zero_init=zero_init)
+    if appended:
+        g.position_extents[("x", 1)] = (_SEQ, None)
+        token = g.zero(g.slice(h, (width,), "token", position_index=(1, slice(0, 1))), "token_zero")
+        out = g.concat([h, g.bias(token, "b0", zero_init=zero_init)], (width,), "keys", along="positions",
+                       source_extent=("add", ("input", "x", 1), 1))
+    else:
+        out = g.add(h, g.bias(g.zero(h, "zero"), "b0", zero_init=zero_init), "sum")
+    g.loss(g.linear(out, g.dim("out"), "W_out"))
+    return g
 
 
-def test_a_random_bias_adds_its_power_and_a_shared_part_to_the_prediction():
-    """x + b, b random at its rule's init std and the same at every position: the power adds and the correlation
-    across positions becomes (rho x^2 + s^2) / (x^2 + s^2)."""
-    model, y = _biased_features(zero_init=False)
-    rms, rho = model.predicted_rms(8, with_rho=True)["b"][0]
-    assert rms == pytest.approx(2 ** 0.5)
-    assert rho == pytest.approx(0.5)
-    assert y.pow(2).mean().sqrt().item() == pytest.approx(rms, rel=0.03)
-    assert (y[:, 0] * y[:, 1]).mean().item() / y.pow(2).mean().item() == pytest.approx(rho, abs=0.03)
+_BIASED_SHAPE = Shape({"in": 16, "width": 64, "out": 8}, {"width": 1.0}, {})
 
 
-def test_a_zero_initialised_bias_leaves_the_prediction_of_its_input():
-    model, y = _biased_features(zero_init=True)
-    predicted = model.predicted_rms(8, with_rho=True)
-    assert predicted["b"] == predicted["W"]
-    assert y.pow(2).mean().sqrt().item() == pytest.approx(predicted["b"][0][0], rel=0.03)
+def _measured_products(graph: Graph, names) -> dict[str, list[tuple]]:
+    """Per tensor, per init: the mean over entries of y^2, of y_t y_s (two positions of one sequence) and of y y' (two
+    sequences); NaN where a sequence has one position."""
+    out = {name: [] for name in names}
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    for seed in range(_INITS):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, rules, _BIASED_SHAPE)
+        with torch.no_grad():
+            _, rec = model(None, record=True, inputs={"x": torch.randn(_BATCH, _SEQ, 16)})
+        for name in names:
+            y = rec[name][0].double()
+            batch, seq = y.shape[:2]
+            gram = torch.einsum("btf,csf->btcs", y, y) / y.shape[-1]
+            same_b = torch.eye(batch, dtype=torch.bool)[:, None, :, None].expand(gram.shape)
+            same_t = torch.eye(seq, dtype=torch.bool)[None, :, None, :].expand(gram.shape)
+            out[name].append((gram[same_b & same_t].mean().item(), gram[same_b & ~same_t].mean().item(),
+                              gram[~same_b].mean().item()))
+    return out
+
+
+def _assert_within_sampling(measured: list[tuple], predicted: tuple, name: str):
+    """Each predicted moment within 4 standard errors of its mean over the independent inits (a Gaussian 4-sigma band),
+    the standard error resolving it to 5% of the mean square."""
+    values = torch.tensor(measured, dtype=torch.float64)
+    for k, (column, target) in enumerate(zip(values.T, predicted)):
+        if target is None:
+            continue
+        se = (column.std() / len(column) ** 0.5).item()
+        assert 4 * se < 0.05 * predicted[0], (name, k, se)
+        assert abs(column.mean().item() - target) < 4 * se, (name, k, column.mean().item(), target, se)
+
+
+def test_a_random_bias_adds_its_init_energy_shared_by_every_use():
+    """predict: x + m b adds m^2 sigma^2 to every entry, fully correlated across positions and sequences; on a zero input
+    (an appended key position) it is the position's whole energy."""
+    graph = _biased(appended=True)
+    predicted = _model(graph, _BIASED_SHAPE).predicted_rms(_SEQ, with_rho=True)
+    (rms, rho), (token_rms, token_rho) = predicted["b"][0], predicted["b0"][0]
+    assert rho > 0 and token_rms > 0
+    measured = _measured_products(graph, ("b", "b0"))
+    _assert_within_sampling(measured["b"], (rms ** 2, rho * rms ** 2, None), "b")
+    # one position per sequence: its correlation is between sequences, which the shared b makes the same
+    _assert_within_sampling(measured["b0"], (token_rms ** 2, None, token_rho * token_rms ** 2), "b0")
+
+
+def test_a_random_bias_enters_the_first_step_forward_statistics():
+    """first_step: the bias's uses mix the input's with an all-ones block by energy; on a zero input every position gets
+    the bias's energy."""
+    import numpy as np
+
+    from tensor_engine.step_constants import step_constants
+    graph = _biased(appended=False)
+    model = _model(graph, _BIASED_SHAPE)
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
+    forward = steps.forward
+    measured = _measured_products(graph, ("b", "b0", "sum"))
+    for name in ("b", "b0", "sum"):
+        stat = forward[name][0]
+        ms = stat.rms ** 2
+        across = stat.rho if stat.rho_across is None else stat.rho_across
+        _assert_within_sampling(measured[name], (ms, stat.rho * ms, across * ms), name)
+    assert np.array_equal(forward["b0"][0].uses.within, np.ones((_SEQ, _SEQ)))
+    for name in ("b", "b0"):            # its stored init std (a sphere's radius); 64 drawn entries: 9% sampling error
+        assert model.params[f"{name}__0"].std().item() == pytest.approx(steps.params[(name, 0)].law.stored_std, rel=0.3)
+
+
+def test_a_zero_init_bias_leaves_the_statistics_unchanged():
+    from tensor_engine.step_constants import step_constants
+    graph = _biased(appended=False, zero_init=True)
+    model = _model(graph, _BIASED_SHAPE)
+    predicted = model.predicted_rms(_SEQ, with_rho=True)
+    assert predicted["b"] == predicted["W"] and predicted["b0"] == predicted["zero"]
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
+    x, y = steps.forward["W"][0], steps.forward["b"][0]
+    assert steps.params[("b", 0)].law.stored_std == 0.0
+    assert (y.rms, y.rho, y.rho_across, y.kurt, y.abs, y.uses) == (x.rms, x.rho, x.rho_across, x.kurt, x.abs, x.uses)
 
 
 def test_sliced_bias_rejects_incomplete_or_symbolically_inconsistent_storage():

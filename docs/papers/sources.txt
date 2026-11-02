@@ -75,3 +75,4 @@ lars 1708.03888v3
 ademamix 2409.03137v2
 mars 2411.10438v4
 adam_mini 2406.16793v7
+products_random_matrices 2003.05437v1

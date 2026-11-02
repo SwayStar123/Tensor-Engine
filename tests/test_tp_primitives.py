@@ -548,12 +548,15 @@ def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
 
 
 def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
-    """Only changing values and updates read by a deviation can block its comparison, and a late fixed point is reported."""
+    """Only changing values and updates read by a deviation can block its comparison, and a late fixed point is
+    reported; a row that consulted the transient orders names `TRANSIENT_PROPAGATION`, one with no dependency does
+    not."""
     from types import SimpleNamespace
 
     import torch
 
     from tensor_engine.exponents import Mono
+    from tensor_engine.onset import TRANSIENT_PROPAGATION
     import tensor_engine.tp.compare as compare_module
     from tensor_engine.tp.series import Series
 
@@ -561,21 +564,21 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
         return {("update", "required"): None, ("delta", "moving"): None, ("delta", "late"): 5}.get(
             (quantity, name), 1 if name not in {"settled"} else None)
 
-    ahead = SimpleNamespace(first=first)
+    ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,))
     dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
     tensors = {name: SimpleNamespace(name=name, dims=dims, producer=unrelated_op if name == "unrelated" else None)
-               for name in ("copied", "unrelated", "moving", "settled", "late")}
+               for name in ("copied", "unrelated", "moving", "settled", "ready", "late")}
     series = Series.of(torch.tensor([[[1.0, -1.0]]]))
-    trace = SimpleNamespace(values=[{}, {(name, 0): series for name in ("copied", "settled")}])
+    trace = SimpleNamespace(values=[{}, {(name, 0): series for name in ("copied", "settled", "ready")}])
     graph = SimpleNamespace(tensors=tensors, ops=[])
     zero, grown = Mono.of(width=0), Mono.of(width=1)
     # `moving` and `late` change (delta above forward); `settled` has delta equal to forward and never reaches a step
     derivation = SimpleNamespace(
         deviation={(name, "width"): Mono.of(width=-1 if name == "unrelated" else 0) for name in tensors},
         forward={name: zero for name in tensors},
-        delta={"copied": None, "unrelated": None, "moving": grown, "settled": zero, "late": grown},
+        delta={"copied": None, "unrelated": None, "moving": grown, "settled": zero, "ready": grown, "late": grown},
         params={"required": SimpleNamespace(mu=zero)})
     flow = SimpleNamespace(axis="width", tensors=set(tensors), derived={"unrelated"}, per_copy={"required": True})
     monkeypatch.setattr(compare_module, "flows", lambda _: (flow,))
@@ -586,12 +589,15 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
              row.verdict, row.note) for row in rows] == [
         ("deviation", "copied@width", 1, Fraction(0), Fraction(0), 1.0, "agree", ""),
         ("deviation", "unrelated@width", 1, Fraction(-1), None, 0.0, "unavailable",
-         "fixed point unavailable: update required do not reach their steady orders at a fixed step"),
+         "fixed point unavailable: update required do not reach their steady orders at a fixed step; "
+         "steady-state transient propagation"),
         ("deviation", "moving@width", 1, Fraction(0), None, 0.0, "unavailable",
-         "fixed point unavailable: delta moving do not reach their steady orders at a fixed step"),
+         "fixed point unavailable: delta moving do not reach their steady orders at a fixed step; "
+         "steady-state transient propagation"),
         ("deviation", "settled@width", 1, Fraction(0), Fraction(0), 1.0, "agree", ""),
+        ("deviation", "ready@width", 1, Fraction(0), Fraction(0), 1.0, "agree", "steady-state transient propagation"),
         ("deviation", "late@width", 1, Fraction(0), None, 0.0, "unavailable",
-         "dependencies reach their steady orders at step 5, after trace step 1"),
+         "dependencies reach their steady orders at step 5, after trace step 1; steady-state transient propagation"),
     ]
 
 

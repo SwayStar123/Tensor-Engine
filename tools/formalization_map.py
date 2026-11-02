@@ -17,9 +17,11 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
    (`tests/test_rulecheck_differential_*.py`). A declaration counts for it when it is reachable from the model's
-   module (`Rules.Protocol`) or from a theorem root whose *statement* uses a function defined in the model's modules
-   (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
-   are filed under any area, and the statement, not the area's name, says what a theorem is about.
+   module (`Rules.Protocol`) or from a theorem root whose *statement* mentions a function of the evaluator: of the
+   import closure of `MODEL_EVALUATOR` (`rules.py` and `solve.evaluate`'s sweep, without the example graphs
+   `Rules.Protocol` also imports), outside the exponent algebra (`MODEL_ALGEBRA`). Literal tables, data and exponent
+   arithmetic do not count. The soundness theorems about the model are filed under any area, and the statement, not
+   the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
 5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
    `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
@@ -33,6 +35,11 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 9. ``research``: a claim nothing reads or cites.
 10. ``unreached``: declarations no root uses.
 
+A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
+use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
+such a root, or decomposes, through the theorems of its own area it applies (seen through its area's definitions,
+such as a hypothesis bundle built from lemmas), into theorems that are (`use_category`).
+
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
 certificate proofs) is reported in its own column, never in the headline's hand-written volume.
@@ -40,6 +47,7 @@ certificate proofs) is reported in its own column, never in the headline's hand-
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib
 import json
 import os
@@ -51,6 +59,7 @@ import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -65,7 +74,9 @@ CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, test
     ("tools.coefficient_certificates",
      ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
       "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
-MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
+MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module, run by `rulecheck`
+MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")    # rules.py + solve.evaluate's sweep
+MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "walk", "adam_noise",
@@ -91,7 +102,6 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
-    "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor from its derived init coherence, trained-change alignment stated",
     "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
@@ -109,6 +119,8 @@ INTENTIONAL_RULE_GAPS = {
     "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is a Lean candidate (todo P0.13)",
     "SignOrthogonal": "Orthogonal's exponents on a unit-entry Sign(M); its rank reading is stated (`SIGN_FULL_RANK`)",
 }
+
+PREFIX_MARK = "…"            # ends a Stated name read from an f-string's literal prefix (`_literal_names`)
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
@@ -137,37 +149,58 @@ ASSUMPTION_DISPOSITIONS = {
     "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
                             "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
                             "at its zero init",
-    "loss reads every output entry": "diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
-    "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
+    "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
+    "centred fixed-memory response law": ("conditional transfer regime — the degree-q fixed-memory response and "
+                                          "matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
+                                          "`claims.SDE_FIXED_INTEGRATED_COVARIANCE` and `claims.SDE_FIXED_MATCHING` "
+                                          "prove only their exponent arithmetic"),
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
     "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
-    "feature-reduction trained-change coherence": "conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
+    "feature-reduction trained-change coherence": "conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
+    "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
-    "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
-    "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
+    "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
+    "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init",
+    "backward alignment": "conditional modelling assumption — a grown part's output side need not be aligned with the current backward signal; Lean proves only the exact rank-one identity",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md)",
-    "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
+    "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
+    "exact zero products": "conditional numerical regime, not proved: the Lean statements are over ℝ; an exact zero product stays 0 in floats only while values are finite and no eps vanishes in the state dtype (tests/test_exact_arithmetic.py)",
+    "bitwise copies": "conditional numerical regime, not proved: the Lean statements are over ℝ; copies stay bitwise identical only under copy-alike arithmetic (tests/test_exact_arithmetic.py)",
+    "uniform rounding position": "conditional numerical model, not proved: seed laws `seeded.reordered_sum_seed`, `seeded.stochastic_rounding_seed`; checked against executed rounding in tests/test_seeded.py",
+    "pair saddle": "conditional modelling assumption — the pair's structure is checked from the graph (`seeded.pair_path`); the mode Hessian's constants are task statistics",
+    "path curvature": "conditional modelling assumption, not proved: a curved path op's Jacobian moves by at most its input's relative change (`seeded.blocks`); checked against an executed tanh pair in tests/test_seeded.py",
+    "Gaussian gradient entries": "conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py",
+    "mean-field ratchet": "approximation, no error bound: `compounding.ratchet_path`; matched executed bf16 Adam within 2% in tests/test_compounding_bias.py",
+    "Gaussian weight entries at init scale": "conditional statistical model, not proved: `compounding.update_bias` and the update condition of `compounding.exponents`; checked against torch Adam's first bf16 step in tests/test_compounding_bias.py",
+    "structured step": "conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `compounding.constant_level` with decay = gain = 1); noisy steps go through `compounding.rounded_mean`",
+    "mean-field sum": "approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py",
+    "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
+    "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
+    "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
     "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers; a column-normalised (Adam, sign, Lion) consumer violates it (tests/test_rule_findings.py section 7)",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
-    "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",
+    "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
     "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",
-    "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
+    "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities' and the route's score gradients, carried by the parameters upstream (`provenance.backward_regimes`)",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
-    "depth coherence policy": "conditional modelling assumption — a depth-uniform init-map prefix bound is not derived",
+    "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound is proved only in "
+                               "expectation under a last-matrix sign symmetry that gradient histories break; "
+                               "`claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with "
+                               "bounded own-channel sums and an O(1/L) remainder, which fails under the engine's "
+                               "alpha = 1/2 weight decay"),
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
-    "fixed-size Sinkhorn defect sensitivity": "conditional modelling assumption — the matrix size must be constant along every declared scaling axis for the finite-difference bound to absorb size factors",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
     "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands; a property of the data law",
     "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are refused",
@@ -180,32 +213,54 @@ ASSUMPTION_DISPOSITIONS = {
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
-    "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
+    "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
     "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
-    "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
+    "grown-map attainment": ("conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` "
+                             "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
+                             "engine's grown-map depth sum is attained"),
     "independent confinement ratios": "conditional modelling assumption — the anytime detector's pure-noise null treats sphere matrices as independent; shared minibatches correlate them",
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
+    "values-gradient independence": "conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`)",
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
-    "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
-    "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
-    "normalised-stream transport": ("conditional pathwise hypothesis — Gaussian trained MLP and attention operator-norm "
-                                    "bounds remain unproved"),
+    "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
+                         "`desiderata.DesiderataReport.unmet`)"),
+    "nondegenerate reads": ("solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; "
+                            "unmet: `desiderata.DesiderataReport.unmet`)"),
+    "normalised-stream transport": ("conditional pathwise hypothesis — the engine's clause is stated, not proved. "
+                                    "For the additive pre-norm stream the MLP and attention sublayer bounds and the "
+                                    "stream recursion are proved (`claims.MLP_SUBLAYER_BOUNDS`, "
+                                    "`claims.ATTENTION_SUBLAYER_BOUNDS`, `claims.SUBSTACK_STREAM_BOUND`). For the "
+                                    "normalised stream the init ReLU MLP bound is proved on paper at fixed width "
+                                    "(stream eps 0; small eps > 0 with high probability) and is width-uniform up to "
+                                    "n^o(1) for n >= n_0(eps_b), at stream eps 0 and, in the same small-eps range "
+                                    "(eps <= eps_0, conditional on r_0 >= 1 - sqrt(eps)), at eps > 0; numerically "
+                                    "useless (w = n - 1 at every width evaluated); order-one eps is open; the Lean "
+                                    "StreamTransport theorems are research steps (Doob over intervals, moving frame on "
+                                    "an abstract equivariant block model, a nontrivial Householder instance), not tied "
+                                    "to the shipped block; its retraction, trained and attention bounds, the "
+                                    "branch-RMS lower bound and depth-uniform envelopes are open"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
+    "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
     "damped normalisation floor": "conditional modelling assumption — the filtered gradient staying above Muon's damping is a trained-weight property, the damping part of attained step magnitude (docs/research/gain_cotangent_nondegeneracy.md)",
     "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
     "cotangent mean share": "conditional modelling assumption — the cotangent position mean can vanish or decay with width",
-    "centred-gradient remainder dominance": "conditional modelling assumption — the centred gradient can dominate its rank-one mean term",
+    "centred-gradient remainder dominance": ("conditional modelling assumption — the centred gradient can dominate its "
+                                             "rank-one mean term; `claims.LINEAR_MEAN_DECOMPOSITION` proves the split "
+                                             "G = N k b mu^T + R it bounds, not the bound"),
     "key-contrast witness": "conditional modelling assumption — per-position factors need not vary the shared mean's projection",
     "diffuse input law": "conditional modelling assumption — the population input covariance off its structural frames need not be spread",
     "row-space share": "conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law",
-    "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition",
-    "depth residual-support share": "conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived",
-    "depth cone geometry": "conditional modelling assumption — conditioning, comparable size, transport and momentum preservation are not derived",
+    "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition; `claims.LEDGER_BOUND` proves the leakage bound (mu^2 / (1 - mu)) max q max d inside it, not the inequality",
+    "depth residual-support share": ("conditional modelling assumption — the residual-tangent projection and its "
+                                     "depth-uniform positive share are not derived; `claims.CAPTURE_DESCENT` proves "
+                                     "only the per-block descent it is combined with"),
+    "depth cone geometry": ("conditional modelling assumption — conditioning, comparable size, transport and momentum "
+                            "preservation are not derived; the linked consequence uses the conditioning part only"),
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
@@ -213,26 +268,81 @@ ASSUMPTION_DISPOSITIONS = {
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
-    "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate after training",
+    "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
-    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth",
+    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
-    "stream-gradient independence": "conditional modelling assumption — a trained stream can correlate with its backward signal",
+    "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
+    "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
+                          "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "broadcast gradient mean at " + PREFIX_MARK: ("loss/data statistic — a broadcast parameter's summed-gradient mean "
+                                                  "the graph does not force (`provenance.broadcast_parameter_means`)"),
+    "centred stationary response": "user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`)",
+    "common part of copy sums": ("conditional modelling assumption — a structural, necessary but not sufficient "
+                                 "criterion (`provenance.copy_common`) reads a sum over copies as coherent; the common "
+                                 "part's size is not derived"),
+    "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
+    "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
+                                           "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
+                                           "the traced count; the defect constants C and rho < 1 are unproved"),
+    "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
+                       "is the declared positions, not derived from the data; reported with the derivation, nothing "
+                       "proves it"),
+    "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
+    "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
+    "drawn first step": "approximation, no error bound — the executed step on one fixed-seed draw of the gradient's law (`step_constants.drawn_step`); random matrix theory, not proved",
+    "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
+                          "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
+                          "is not derived"),
+    "finite Sinkhorn mixing": ("reading under bounded sinkhorn logits — entries and defect sensitivity from "
+                               "`claims.SINKHORN_EXECUTED`, exact column sums annihilating copies from "
+                               "`claims.FIXED_SUM_ANNIHILATION`; the constant depends on the fixed iteration count"),
+    "finite Sinkhorn mixing with eps": ("reading under bounded sinkhorn logits — the eps-tightened column-defect "
+                                        "variation from `claims.SINKHORN_EXECUTED`; the constant depends on the fixed "
+                                        "iteration count"),
+    "fixed Sinkhorn iteration count": ("conditional modelling assumption — the copy defect eps C rho^(K-1) is read "
+                                       "fixed along every axis (an upper bound); C and rho < 1 are unproved"),
+    "fixed-memory offset condition": ("conditional transfer regime — the centred limit needs b_B = o(sqrt(h)); a "
+                                      "sufficient scalar condition is checked over stated ranges when its inputs are "
+                                      "given, else left unchecked"),
+    "input law override": "user input — overridden input moments for the first-step constants",
+    "integer-input feature map": "frontend representation — a feature map of integer inputs and fixed tables is read as a dense O(1) input, not derived",
+    "norm ball clips at most O(1)": ("derived from the exponents (the column norm is Theta(1) along some axis), so the "
+                                     "exponents are unchanged; whether it clips at the base sizes is not determined"),
+    "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
+                           "zero); whether it clips at the base sizes is not determined"),
+    "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
+    "orthogonal init maps": ("conditional modelling assumption — orthogonal init Jacobians' anisotropy follows Haar "
+                             "moments (`step_constants.haar_inv_width`; tested, not proved), outputs read as Gaussian"),
+    "probed effective positions": ("diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored "
+                                   "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
+    "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
+                                            "parameter (f, f' finite and nonzero there) is read as that parameter"),
+    "transform response degree": ("derived record — the centred response degree read from the executed homogeneity; "
+                                  "it feeds the stated centred fixed-memory response law"),
+    "two-moment dominance": ("conditional transfer regime — the first moment's dominance over the noise is compared "
+                             "at the corners of stated axis ranges (`sde.TrainingScale.moments`), not between them"),
+    "validation-only spectra": "validation input — measured spectra change diagnostic gains only; group constants use unprobed theory",
 }
+
+# Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
+OUTSIDE_THE_DERIVATION = frozenset({
+    "loss reads every output entry", "independent confinement ratios", "probed effective positions",
+    "validation-only spectra", "non-lazy tensors", "nondegenerate reads"})
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
@@ -240,10 +350,8 @@ RESEARCH_AREA_REASONS = {
     "Gaussian": "probability infrastructure, not a shipped rule",
     "Limits": "limit-theorem infrastructure, not a shipped rule",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
-    "RuleCheck": "model metatheory counts only when its statement calls a model function",
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",
-    "AttnBall": "attention backward small-ball research for the coefficient certificates; not yet consumed by them",
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
     "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",
@@ -267,16 +375,13 @@ RESEARCH_AREA_REASONS = {
     "TrainingNoAtom": "training regularity research, not a shipped rule",
     "RatesPair": "finite-width pairing-rate research, not a shipped rule",
     "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
-    "UpdateActions": "action bounds justify model hypotheses but do not compute an engine rule",
-    "RuleBundles": "bundled analytic hypotheses, not a shipped rule",
-    "TrainedDeep": "trained-depth theory, not a shipped rule",
-    "TrainedAttention": "trained-attention theory, not a shipped rule",
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
-    "TrainedStack": "trained-stack theory, not a shipped rule",
-    "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
+    "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
+    "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
+                        "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
 }
 
 
@@ -324,23 +429,29 @@ def claim_category(claim, area: str, readers: set[str]) -> str:
     return "research"
 
 
-def claim_bridge(claim, area: str, readers: set[str], model_roots: set[str]) -> str:
-    """The claim's bridge: `claim_category`, upgraded to the rule model when a `_holds` theorem's statement is about
-    the model (Lean's `model-root` evidence) and the category is below it."""
+def claim_bridge(claim, area: str, readers: set[str], model_roots: set[str], uses: Uses | None = None) \
+        -> tuple[str, bool]:
+    """(bridge, credited via use). Directly: `claim_category`, upgraded to the rule model when a `_holds` theorem's
+    statement is about the model (Lean's `model-root` evidence). Via use (`use_category` over the dump's ``uses``): a
+    better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation."""
     category = claim_category(claim, area, readers)
     if ORDER.index(category) > ORDER.index(MODEL_BRIDGE) and any(f"TensorEngine.{t}" in model_roots
                                                                  for t in claim.theorems()):
-        return MODEL_BRIDGE
-    return category
+        category = MODEL_BRIDGE
+    used = None if uses is None else use_category(claim, area, category, uses)
+    return (used, True) if used else (category, False)
 
 
 def _cites_live_code(used_by: str) -> bool:
     """Whether ``used_by`` starts by naming an attribute of a tensor_engine module that exists (e.g. ``rules.backward``,
     ``torch_optim.momentum_walk``)."""
     match = re.match(r"\s*([a-z_]+(?:\.[A-Za-z_][A-Za-z0-9_]*)+)", used_by)
-    if not match:
-        return False
-    parts = match.group(1).split(".")
+    return bool(match) and resolves(match.group(1))
+
+
+def resolves(dotted: str) -> bool:
+    """Whether ``dotted`` (``module.attr...``, relative to tensor_engine) names an existing object."""
+    parts = dotted.split(".")
     for cut in range(len(parts) - 1, 0, -1):
         try:
             obj = importlib.import_module("tensor_engine." + ".".join(parts[:cut]))
@@ -406,16 +517,15 @@ def certificate_modules() -> set[str]:
             .as_posix().replace("/", ".")
             for generator, _ in CERTIFICATE_BRIDGES for name in _certified_names(generator)}
 
+
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
     from tensor_engine.claims import AREAS
     readers = claim_readers()
     out = []
     for area, module in AREAS.items():
-        categories = set()
         for claim in module.CLAIMS:
             category = claim_category(claim, area, readers.get(claim.name, set()))
-            categories.add(category)
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
@@ -428,13 +538,18 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
     if lake is None:
         raise SystemExit("lake not found: the map needs the built formal/ tree")
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(f"{category.replace(' ', '_')} {r}" for r, category, _ in root_list) + "\n")
-    env = dict(os.environ, TE_ROOTS=f.name, TE_OUT=str(out), TE_MODEL_ENTRY=MODEL_ENTRY,
-               TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
+        f.write("\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n")
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8", newline="\n") as a:
+        a.write("\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n")
+    env = dict(os.environ, TE_ROOTS=f.name, TE_OUT=str(out), TE_AREAS=a.name, TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR),
+               TE_MODEL_ALGEBRA=MODEL_ALGEBRA, TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
     proc = subprocess.run([lake, "env", "lean", str(ROOT / "tools" / "lean_decl_deps.lean")], cwd=FORMAL, env=env,
                           capture_output=True, text=True, encoding="utf-8")
     if proc.returncode != 0 or not out.exists() or "missing root" in proc.stderr + proc.stdout:
         raise SystemExit(proc.stdout[-4000:] + proc.stderr[-4000:])
+
+
+ROOT_LINES = ("model-root ", "requested-root ", "theorem ", "apply ")
 
 
 def read_deps(path: Path) -> list[tuple[str, int, int, list[str]]]:
@@ -442,7 +557,7 @@ def read_deps(path: Path) -> list[tuple[str, int, int, list[str]]]:
     rows = []
     for line in path.read_text(encoding="utf-8").splitlines():
         parts = line.split()
-        if len(parts) >= 3:
+        if len(parts) >= 3 and not line.startswith(ROOT_LINES):
             rows.append((parts[0], int(parts[1]), int(parts[2]), [p.replace("_", " ") for p in parts[3:]]))
     return rows
 
@@ -457,6 +572,59 @@ def read_requested_roots(path: Path) -> set[str]:
     """The explicitly requested declaration roots confirmed present by the dumper."""
     return {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
             if line.startswith("requested-root ")}
+
+
+class Uses(NamedTuple):
+    """The dump's `theorem` / `apply` lines: theorem -> (module, first line, the bridges of the roots other than
+    itself that use it), theorem -> the theorems of its claim's area its proof applies; and every module's area."""
+    theorems: dict[str, tuple[str, int, list[str]]]
+    applies: dict[str, set[str]]
+    areas: dict[str, str]
+
+
+def read_uses(path: Path, areas: dict[str, str]) -> Uses:
+    theorems, applies = {}, defaultdict(set)
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("theorem "):
+            _, name, module, start, *groups = line.split()
+            theorems[name] = (module, int(start), [g.replace("_", " ") for g in groups])
+        elif line.startswith("apply "):
+            _, name, applied = line.split()
+            applies[name].add(applied)
+    return Uses(theorems, dict(applies), areas)
+
+
+def use_category(claim, area: str, category: str, uses: Uses, generated=None) -> str | None:
+    """The engine bridge better than ``category`` that credits the claim via use, or None: the worst credit of its
+    theorems. A theorem used by roots of better engine bridges (other than itself, so a claim is never credited for
+    what it uses) counts for the best of them. Any other counts for the worst credit of the theorems of the claim's
+    area its proof applies, looked through at any depth (a `_holds` theorem may wrap its area's lemmas in several
+    layers, or in a definition: the dump sees through the area's definitions to the theorems their values apply);
+    one applying none counts for nothing, so every piece of the proof must be used. Shared infrastructure
+    (exponent algebra, op bridges) lies outside the area and carries no credit. Only generated modules take the
+    certificate bridge (`line_categories`)."""
+    generated = is_generated if generated is None else generated
+    rank = ORDER.index
+    memo: dict[str, str | None] = {}
+
+    def credit(name: str) -> str | None:
+        if name not in memo:
+            module, _, groups = uses.theorems[name]
+            better = [g for g in _bridged(groups, module, generated) if g in ENGINE and rank(g) < rank(category)]
+            if better:
+                memo[name] = min(better, key=rank)
+            else:
+                applied = [credit(t) for t in uses.applies.get(name, ())
+                           if uses.areas.get(uses.theorems[t][0]) == area]
+                memo[name] = None if not applied or None in applied else max(applied, key=rank)
+        return memo[name]
+
+    theorems = [f"TensorEngine.{t}" for t in claim.theorems()]
+    for t in theorems:
+        if t not in uses.theorems:
+            raise SystemExit(f"the dump locates no declaration for the claim theorem {t}")
+    credits = [credit(t) for t in theorems]
+    return None if None in credits else max(credits, key=rank)
 
 
 # ------------------------------------------------------------------------------------------------ attribution
@@ -513,6 +681,11 @@ def file_areas() -> dict[str, str]:
     return out
 
 
+def _bridged(categories, module: str, generated) -> list[str]:
+    """The categories a declaration of ``module`` takes: certificate only in a generated module."""
+    return [c for c in categories if c != "certificate" or generated(module)]
+
+
 def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
     """Module -> line -> the best category of the declarations covering it. Only generated modules (by default
     `is_generated`) take the certificate category: the hand-written modules a certificate imports are not credited."""
@@ -520,8 +693,7 @@ def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
     rank = {c: i for i, c in enumerate(ORDER)}
     lines: dict[str, dict[int, str]] = defaultdict(dict)
     for module, start, end, categories in deps:
-        categories = [c for c in categories if c != "certificate" or generated(module)]
-        best = min(categories, key=rank.__getitem__, default="unreached")
+        best = min(_bridged(categories, module, generated), key=rank.__getitem__, default="unreached")
         for line in range(start, end + 1):
             old = lines[module].get(line)
             if old is None or rank[best] < rank[old]:
@@ -562,11 +734,17 @@ def report(deps_file: Path | None = None) -> str:
     generated_total = sum(sum(v.values()) for v in generated.values())
     generated_certificates = sum(v["certificate"] for v in generated.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
-    def bridge(area, c):
-        return claim_bridge(c, area, readers.get(c.name, set()), model_roots)
+    uses = read_uses(deps_file, areas)
+    credits = {c.name: claim_bridge(c, area, readers.get(c.name, set()), model_roots, uses)
+               for area, module in AREAS.items() for c in module.CLAIMS}
 
-    read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS
-                   if bridge(area, c) in ("rule", "executor")]
+    def bridge(area, c):
+        return credits[c.name][0]
+
+    def read(area, c):          # read by the engine itself, not credited via a use
+        return claim_category(c, area, readers.get(c.name, set())) in ("rule", "executor")
+
+    read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS if read(area, c)]
     out = ["**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
            f"- **single-source (claims the engine reads): {100 * single_source / total:.0f}%** "
            f"({single_source} of {total} lines); **claim-count share: {100 * len(read_claims) / len(claims):.0f}%** "
@@ -599,8 +777,7 @@ def report(deps_file: Path | None = None) -> str:
         main = max(ORDER, key=lambda c: (counts[c], -ORDER.index(c)))
         module = AREAS.get(area)
         if module is not None:
-            read = [c for c in module.CLAIMS if bridge(area, c) in ("rule", "executor")]
-            claims_read = f"{len(read)} / {len(module.CLAIMS)}"
+            claims_read = f"{sum(read(area, c) for c in module.CLAIMS)} / {len(module.CLAIMS)}"
             tops = sorted({_top(r) for c in module.CLAIMS for r in readers.get(c.name, set())})
             reader_text = ", ".join(tops) if tops else "-"
         else:
@@ -610,18 +787,23 @@ def report(deps_file: Path | None = None) -> str:
     out.append("")
 
     out += ["### Claims by bridge", "",
-            "Every claim's category (the bridge its `_holds` theorems count for). `cited` and `research` claims are "
-            "proved but nothing in the engine executes them.", ""]
+            "Every claim's category (the bridge its `_holds` theorems count for). *(via use)*: the claim's own "
+            "category (who reads it, or its statement) is worse, but every theorem of the claim is used by roots of "
+            "that bridge (other than itself), or decomposes, through the theorems of its area its proof applies "
+            "(through its area's definitions too), into theorems that are; so it verifies part of those roots' engine "
+            "computation. `cited` and `research` claims are proved but nothing in the engine executes them.", ""]
     by_cat: dict[str, list[str]] = defaultdict(list)
     for area, module in AREAS.items():
         for c in module.CLAIMS:
-            by_cat[bridge(area, c)].append(f"{area}.{c.name}")
+            category, via_use = credits[c.name]
+            by_cat[category].append(f"`{area}.{c.name}`" + (" *(via use)*" if via_use else ""))
     for c in ORDER:
         if by_cat.get(c):
-            out.append(f"- **{c}** ({len(by_cat[c])}): " + ", ".join(f"`{n}`" for n in by_cat[c]))
+            via = sum(n.endswith("*(via use)*") for n in by_cat[c])
+            out.append(f"- **{c}** ({len(by_cat[c])}{f', {via} via use' if via else ''}): " + ", ".join(by_cat[c]))
     out.append("")
     out += model_statement_section(root_list, model_roots)
-    out += flags(readers, lambda area, c: bridge(area, c))
+    out += flags(bridge)
     return "\n".join(out) + "\n"
 
 
@@ -637,8 +819,12 @@ def model_statement_section(root_list, model_roots: set[str]) -> list[str]:
         kind[key][0] += root in model_roots
     out = ["### Theorems whose statement is about the rule model", "",
            "Found by Lean, not by area name: a theorem root counts when its statement (through the definitions it "
-           "mentions) calls a function defined in the rule model's modules (the import closure of `Rules.Protocol`). "
-           "What such a root uses counts as rule model too. Areas with at least one such root:", "",
+           "mentions) mentions a function of the evaluator: a definition taking arguments in the import closure of "
+           "`" + "`, `".join(m.removeprefix("TensorEngine.") for m in MODEL_EVALUATOR) + "` (rules.py and "
+           "solve.evaluate's sweep, not the example graphs), outside the exponent algebra `"
+           + MODEL_ALGEBRA.removeprefix("TensorEngine.") + "`; structure fields and instances excluded. Literal "
+           "tables (an example's expected values), data and exponent arithmetic do not count. What such a root uses "
+           "counts as rule model too. Areas with at least one such root:", "",
            "| area | claim theorems about the model | extra theorems about the model |", "|---|---:|---:|"]
     for area in AREAS:
         cells = []
@@ -653,19 +839,11 @@ def model_statement_section(root_list, model_roots: set[str]) -> list[str]:
     return out
 
 
-def flags(readers, bridge=None) -> list[str]:
-    """Things the engine relies on that nothing proves: stated assumptions, primitives / transforms whose rule code
-    reads no claim. And proved areas nothing relies on."""
+def held_stateds() -> dict[str, list[str]]:
+    """Stated name -> the module constants and class ``assumes`` that hold it, found by importing every module."""
     import tensor_engine
-    from tensor_engine import calculus
     from tensor_engine.assumptions import Stated
-    from tensor_engine.claim_readers import claim_names, function_names, functions
-    from tensor_engine.claims import AREAS
-    from tensor_engine.primitives import PRIMITIVES
-    out = ["### Flags: the engine relies on it, nothing proves it", ""]
-
-    holders: dict[int, list[str]] = {}         # id of a Stated -> where it is held (module constants, class assumes)
-    by_id: dict[int, Stated] = {}
+    found: dict[str, list[str]] = defaultdict(list)
     for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         if info.name.startswith("tensor_engine.claims"):
             continue
@@ -673,57 +851,187 @@ def flags(readers, bridge=None) -> list[str]:
         label = info.name.removeprefix("tensor_engine.")
         for name, value in vars(module).items():
             if isinstance(value, Stated):
-                by_id[id(value)] = value
-                holders.setdefault(id(value), []).append(f"{label}.{name}")
+                found[value.name].append(f"{label}.{name}")
             if isinstance(value, type) and value.__module__ == info.name:
                 declared = vars(value).get("assumes", ())
                 for item in declared if isinstance(declared, (tuple, list)) else ():
                     if isinstance(item, Stated):
-                        by_id[id(item)] = item
-                        holders.setdefault(id(item), []).append(f"{label}.{name}.assumes")
-    out.append("**Stated assumptions** (`assumptions.Stated`), with their audited disposition and locations:")
-    out.append("")
-    by_name: dict[str, list[str]] = {}
-    for key, s in by_id.items():
-        by_name.setdefault(s.name, []).extend(holders[key])
-    for name in sorted(by_name):
-        out.append(f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}: " +
-                   ", ".join(f"`{h}`" for h in dict.fromkeys(by_name[name])))
-    out.append("")
+                        found[item.name].append(f"{label}.{name}.assumes")
+    return found
 
+
+def _literal_names(node, constants: dict[str, str]) -> list[str]:
+    """The names a `Stated` name argument can take, read statically: a literal, both branches of a conditional, or an
+    f-string's literal prefix (module-level string constants count as literal) marked by `PREFIX_MARK`."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.IfExp):
+        return _literal_names(node.body, constants) + _literal_names(node.orelse, constants)
+    if isinstance(node, ast.JoinedStr):
+        prefix = ""
+        for part in node.values:
+            if isinstance(part, ast.Constant):
+                prefix += part.value
+            elif isinstance(part.value, ast.Name) and part.value.id in constants:
+                prefix += constants[part.value.id]
+            else:
+                return [prefix + PREFIX_MARK] if prefix else []
+        return [prefix]
+    return []
+
+
+class _StatedCalls(ast.NodeVisitor):
+    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases), and the labels of the
+    calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or class constant
+    it is assigned to."""
+
+    def __init__(self, label: str, constants: dict[str, str]):
+        self.scope, self.constants, self.in_function = [label], constants, False
+        self.calls: list[tuple[list[str], str, tuple[str, ...], tuple[str, ...]]] = []
+        self.computed: list[str] = []
+
+    def _enter(self, node, name: str, function: bool) -> None:
+        outer = self.in_function
+        self.scope.append(name)
+        self.in_function = outer or function
+        self.generic_visit(node)
+        self.scope.pop()
+        self.in_function = outer
+
+    def visit_FunctionDef(self, node):
+        self._enter(node, node.name, True)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        self._enter(node, node.name, False)
+
+    def visit_Assign(self, node):
+        targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+        if not self.in_function and len(targets) == 1 and isinstance(targets[0], ast.Name):
+            self._enter(node, targets[0].id, False)
+        else:
+            self.generic_visit(node)
+
+    visit_AnnAssign = visit_Assign
+
+    def visit_Call(self, node):
+        if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
+            keywords = {k.arg: k.value for k in node.keywords}
+            name = node.args[0] if node.args else keywords["name"]
+            links = [tuple(ast.literal_eval(keywords[k])) if k in keywords else () for k in ("consequence",
+                                                                                          "special_cases")]
+            names = _literal_names(name, self.constants)
+            if names:
+                self.calls.append((names, ".".join(self.scope), *links))
+            else:
+                self.computed.append(".".join(self.scope))
+        self.generic_visit(node)
+
+
+def stated_sites() -> tuple[dict[str, dict], list[str]]:
+    """Every stated assumption of the engine -> {"sites", "consequence", "special_cases"}: the static scan of every
+    ``Stated(...)`` call in tensor_engine whose name is literal (`_literal_names`), joined with the constants and class
+    ``assumes`` holding one (`held_stateds`). And the sites of the calls whose name is computed."""
+    package = ROOT / "tensor_engine"
+    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": []})
+    computed = []
+    for path in sorted(package.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        constants = {t.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
+                     and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+                     for t in node.targets if isinstance(t, ast.Name)}
+        visitor = _StatedCalls(".".join(path.relative_to(package).with_suffix("").parts), constants)
+        visitor.visit(tree)
+        computed += visitor.computed
+        for names, site, consequence, special in visitor.calls:
+            for name in names:
+                sites[name]["sites"].append(site)
+                sites[name]["consequence"] += consequence
+                sites[name]["special_cases"] += special
+    for name, holders in held_stateds().items():
+        sites[name]["sites"] += holders
+    for info in sites.values():
+        for key in info:
+            info[key] = list(dict.fromkeys(info[key]))
+    return dict(sites), computed
+
+
+def rule_gaps() -> dict[str, str]:
+    """Primitive kind or transform name -> its label, for every primitive / transform whose rule code reads no
+    claim."""
+    from tensor_engine import calculus
+    from tensor_engine.claim_readers import claim_names, function_names, functions
+    from tensor_engine.primitives import PRIMITIVES
     names = claim_names()
-    no_claim = []
+
+    def reads(fns) -> bool:
+        used = set()
+        for _, fn in fns:
+            try:
+                used |= function_names(fn) & names
+            except (OSError, TypeError, SyntaxError):
+                pass
+        return bool(used)
+
+    out = {}
     for kind, primitive in sorted(PRIMITIVES.items()):
         cls = type(primitive)
-        module = importlib.import_module(cls.__module__)
-        used = set()
-        for _, fn in functions(cls) + functions(module):
-            try:
-                used |= function_names(fn) & names
-            except (OSError, TypeError, SyntaxError):
-                pass
-        if not used and not getattr(cls, "claims", ()):
-            no_claim.append(f"primitive `{kind}` ({cls.__module__.removeprefix('tensor_engine.')})")
+        if not reads(functions(cls) + functions(importlib.import_module(cls.__module__))) \
+                and not getattr(cls, "claims", ()):
+            out[kind] = f"primitive `{kind}` ({cls.__module__.removeprefix('tensor_engine.')})"
     for cls in calculus._TRANSFORMS:
-        used = set()
-        for _, fn in functions(cls):
-            try:
-                used |= function_names(fn) & names
-            except (OSError, TypeError, SyntaxError):
-                pass
-        if not used:
-            no_claim.append(f"transform `{cls.__name__}` ({cls.__module__.removeprefix('tensor_engine.')})")
-    out.append("**Rule code intentionally requiring no claim:**")
-    out.append("")
-    out += [f"- {x} — {INTENTIONAL_RULE_GAPS[x.split('`')[1]]}" for x in no_claim] or ["- none"]
+        if not reads(functions(cls)):
+            out[cls.__name__] = f"transform `{cls.__name__}` ({cls.__module__.removeprefix('tensor_engine.')})"
+    return out
+
+
+def flags(bridge) -> list[str]:
+    """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
+    primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
+    claim)``: the claim's published bridge."""
+    from tensor_engine.claims import AREAS
+    out = ["### Flags: the engine relies on it, nothing proves it", ""]
+    area_of = {c.name: (area, c) for area, module in AREAS.items() for c in module.CLAIMS}
+
+    def linked(names):
+        return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
+
+    sites, computed = stated_sites()
+    groups: dict[str, list[str]] = defaultdict(list)
+    for name in sorted(sites):
+        info = sites[name]
+        links = "".join(f"; {label}: {linked(info[key])}" for key, label in
+                        (("consequence", "consequence proved"), ("special_cases", "special case proved"))
+                        if info[key])
+        line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
+                + ", ".join(f"`{s}`" for s in info["sites"]))
+        group = ("d" if name in OUTSIDE_THE_DERIVATION else "a" if info["consequence"] else
+                 "b" if info["special_cases"] else "c")
+        groups[group].append(line)
+    out += ["**Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in "
+            "`tensor_engine`, a name ending in " + PREFIX_MARK + " is an f-string's literal prefix; and the constants "
+            "and class `assumes` holding one), with their audited disposition, the claims linked to them "
+            "(`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and "
+            "where they are built or held.", ""]
+    for key, title in (("a", "Explicit assumption, its consequence proved given it (a special case too where listed)"),
+                       ("b", "Explicit assumption, only a special case proved"),
+                       ("c", "Explicit assumption, nothing proved"),
+                       ("d", "Not a derivation rule's assumption: diagnostic, executor or validation statements and "
+                             "solver obligations checked on the derived point")):
+        out += [f"*({key}) {title}* ({len(groups[key])}):", "", *groups[key], ""]
+    out += ["`Stated(...)` calls whose name is computed (they rebuild serialised assumptions): "
+            + ", ".join(f"`{s}`" for s in dict.fromkeys(computed)), ""]
+
+    out += ["**Rule code intentionally requiring no claim:**", ""]
+    out += [f"- {label} — {INTENTIONAL_RULE_GAPS[key]}" for key, label in rule_gaps().items()] or ["- none"]
     out.append("")
 
     out += ["### Flags: proved, nothing relies on it", "",
             "Areas none of whose claims verifies an engine computation (rule, executor or rule model), with where "
             "their claims are used instead:", ""]
     for area, module in AREAS.items():
-        cats = [bridge(area, c) if bridge else claim_category(c, area, readers.get(c.name, set()))
-                for c in module.CLAIMS]
+        cats = [bridge(area, c) for c in module.CLAIMS]
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
             out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {RESEARCH_AREA_REASONS[area]}")

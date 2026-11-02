@@ -15,6 +15,8 @@ from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, 
 from .base import (HELD, MASKED, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError, equal,
                    passes, rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
+from .keymask import Visibility
+from .softmax import noted_visibility
 
 
 class Concat(Gather, Primitive):
@@ -209,9 +211,9 @@ class Concat(Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
-        notes = [ctx.notes.get(x) for x in op.inputs]
-        if notes and all(hasattr(n, "join") for n in notes):
-            ctx.notes[op.output] = type(notes[0]).join(notes)
+        notes = [noted_visibility(x, ctx) for x in op.inputs]
+        if notes and None not in notes:
+            ctx.notes[op.output] = Visibility.join(notes)
         # parts weighted alike (the executed position counts are not in the moments)
         power = sum(r * r for r, _ in xs) / len(xs)
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0

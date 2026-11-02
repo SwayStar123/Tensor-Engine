@@ -17,6 +17,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 `Real.log (1 + Real.exp z)`)."""
 from __future__ import annotations
 
+from ..assumptions import ALIGNED_MEMBERS
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
@@ -142,8 +143,8 @@ SPARSE_RMS = Claim(
 SPARSE_ALIGNED_SUM = Claim(
     name="sparse_aligned_sum",
     used_by=("the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the "
-             "active ones carry a gradient; the members' grown parts act along the shared input's directions, so "
-             "their contributions are aligned"),
+             "active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the "
+             "blocks' grown parts act along the shared input's directions, so their contributions are aligned"),
     statement=("A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = "
                "k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal "
                "(aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with "
@@ -160,6 +161,8 @@ SPARSE_ALIGNED_SUM = Claim(
 ∀ (N κ ν ξ : ℝ), 0 < N →
   N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ ({c0_active} * κ + {c0_total} * ν + {c0_x} * ξ)) ^ 2
 """,
+    regime=ALIGNED_MEMBERS,
+    over="active",
 )
 
 ROUTED_EFFECTIVE_POSITIONS = Claim(

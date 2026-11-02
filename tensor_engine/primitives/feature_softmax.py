@@ -186,7 +186,7 @@ def member_overlap(n: int, logit_rms: float, rho: float, samples: int = 20000) -
         return 1.0
     if logit_rms < 1e-6:
         return 1.0 / n
-    p = softmax_draws(n, logit_rms, samples)
+    p = softmax_draws(n, logit_rms, samples=samples)
     # the second row's logits rho s + sqrt(1 - rho^2) z: log p is s up to a per-row constant, which a softmax ignores
     z = np.random.default_rng(1).standard_normal(p.shape) * logit_rms
     t = rho * np.log(p) + np.sqrt(max(1.0 - rho * rho, 0.0)) * z

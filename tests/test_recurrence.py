@@ -376,8 +376,11 @@ def test_erasure_requires_beta_k_squared_bounded():
     assert parameterize(derive_for(_kda_graph(l2=False, erase=False), ADAM), ADAM)["W_k"].init_std == n("-1/2")
 
 
-def test_derivation_reports_the_stated_assumptions():
-    stated = {s.name for s in derive_for(_kda_graph(), ADAM).stated}
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_derivation_reports_the_stated_assumptions(gradient_scale):
+    """The scan's gradient independence at both gradient scales: its backward sums are read as CLT sums at init and
+    as aligned in training."""
+    stated = {s.name for s in derive_for(_kda_graph(), ADAM, Assumptions(gradient_scale=gradient_scale)).stated}
     assert {"uncorrelated scores", "effective memory", "first-order change", "scan gradient independence"} <= stated
 
 

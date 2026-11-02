@@ -4,9 +4,10 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE,
-                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, SIMPLE_GIA_CHECK, STATED_DESIDERATA,
-                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT)
+from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT,
+                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
+                                       STATED_DESIDERATA, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
+                                       declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Momentum, Orthogonal, Rotated)
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
@@ -386,9 +387,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE,
-                                        ORTHOGONAL_SATURATED_BRANCH, POST_FILTER_NORMALISATION_MEMORY,
-                                        UNCERTIFIED_INPUT_CAPTURE, Elementwise, Grafted, Kronecker)
-    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+                                        POST_FILTER_NORMALISATION_MEMORY, UNCERTIFIED_INPUT_CAPTURE, Elementwise,
+                                        Grafted, Kronecker, orthogonal_saturated_branch)
+    orthogonal = (FLAT_SPECTRUM, orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
     assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
@@ -398,7 +399,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
+        primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
+                     declared_positions(Mono()), *STATED_DESIDERATA.values()}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
@@ -410,7 +412,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                                    POST_FILTER_NORMALISATION_MEMORY, FLAT_SPECTRUM,
-                                                   ORTHOGONAL_SATURATED_BRANCH, UNCERTIFIED_INPUT_CAPTURE)
+                                                   orthogonal[1], UNCERTIFIED_INPUT_CAPTURE)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
     assert transforms(Chain(Kronecker())) == (ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
@@ -549,8 +551,8 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
-    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+                                        ORTHOGONAL_INPUT_CAPTURE, Kronecker, orthogonal_saturated_branch)
+    common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == common
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
@@ -560,7 +562,8 @@ def test_assumptions_follow_the_rank_regime():
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()])
 def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
-    from tensor_engine.calculus import (Elementwise, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH)
+    from tensor_engine.calculus import Elementwise, ORTHOGONAL_INPUT_CAPTURE, orthogonal_saturated_branch
+    saturated = orthogonal_saturated_branch()
     geometry = param_geometry(graph)
     derivation = derive_for(graph, MUON, init_independent_of=("depth",))
     for name, param in graph.params.items():
@@ -568,14 +571,14 @@ def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
             continue
         transform = MUON.transform_for(param, geometry[name])
         if isinstance(transform, Orthogonal):
-            assert ORTHOGONAL_SATURATED_BRANCH in transform.assumes, name
+            assert saturated in transform.assumes, name
             assert ORTHOGONAL_INPUT_CAPTURE in transform.assumes, name
-            assert ORTHOGONAL_SATURATED_BRANCH in derivation.param_stated[name], name
+            assert saturated in derivation.param_stated[name], name
             assert ORTHOGONAL_INPUT_CAPTURE in derivation.param_stated[name], name
         elif isinstance(transform, Elementwise):
-            assert ORTHOGONAL_SATURATED_BRANCH not in transform.assumes, name
+            assert saturated not in transform.assumes, name
             assert ORTHOGONAL_INPUT_CAPTURE not in transform.assumes, name
-            assert ORTHOGONAL_SATURATED_BRANCH not in derivation.param_stated[name], name
+            assert saturated not in derivation.param_stated[name], name
             assert ORTHOGONAL_INPUT_CAPTURE not in derivation.param_stated[name], name
         else:
             pytest.fail(f"{name}: unexpected Muon transform {transform}")

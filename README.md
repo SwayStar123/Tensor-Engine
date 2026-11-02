@@ -207,6 +207,28 @@ The search objective and data belong to the user; training runs never feed the d
 coefficients transfer automatically. Batch and duration transfer are less strongly validated than width transfer and
 should be checked for the target workload.
 
+Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered in `experiments/hf_transfer_preregistration.md`):
+on `transformers`' `LlamaForCausalLM` and `timm`'s `VisionTransformer`, driven only through this API, the engine's
+optimal base lr stays within 0.75 octaves from width 64 to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls
+0.5-0.8 octaves per width doubling. Along depth (2 to 8) the engine stays within the thresholds, noise-limited on
+both; on Llama SP does too, and on ViT SP drifts 0.5 octaves per doubling, so depth separates the arms only on ViT and
+weakly. With no clipping and no 1-D decay in any arm, the transferred engine is within the registered tolerance of
+tuned SP at width 512 on Llama (though worse in all three paired seeds) and trails it by 5% on ViT, as μP does; on ViT
+the engine with SP's ε and matrix decay trails by the same amount. These
+runs are far below TP5's minimum scale (400 steps); details and confounds in `docs/findings_log.md` (2026-10-31).
+Reproduce (about 4.3 h, plus 2.8 h for the matched follow-up, on 4 CPU cores; the TinyStories V2 validation shard in
+the Hugging Face cache, CIFAR-10's python batches):
+
+```bash
+for s in W L; do python -m experiments.hf_transfer run --model llama --sweep $s --out results/hf_transfer; done
+for s in W L; do python -m experiments.hf_transfer run --model vit --sweep $s --out results/hf_transfer --data <cifar-10-batches-py>; done
+python -m experiments.hf_transfer run --model llama --sweep W --followup --out results/hf_transfer_matched
+python -m experiments.hf_transfer run --model vit --sweep W --followup --out results/hf_transfer_matched --data <cifar-10-batches-py>
+python -m experiments.hf_transfer run --model vit --diagnostic --out results/hf_transfer_diag --data <cifar-10-batches-py>
+python -m experiments.hf_transfer analyze --diagnostic --out results/hf_transfer_diag --compare results/hf_transfer_matched
+for out in results/hf_transfer results/hf_transfer_matched; do python -m experiments.hf_transfer analyze --out $out && python -m experiments.hf_transfer plot --out $out; done
+```
+
 Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when composed of supported primitives. Pass
 `axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
 Frozen parameters use `requires_grad=False`; `pretrained=...` declares a frozen base trained previously.
@@ -436,17 +458,24 @@ python -m experiments.coord_check --axis depth
 ### Running the tests
 
 ```bash
-python -m pytest -n 8 --dist loadfile --basetemp=<dir>   # default: parallel, one worker per file
-python -m pytest                                         # serial
-python -m pytest -m "not lean"                           # without the Lean toolchain
-python -m pytest -m "not slow and not lean"              # the quick loop
-python -m pytest -m "not reference"                      # skip tests that need prodigyopt / references/
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
+python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
+python -m pytest                                                                    # serial
+python -m pytest -m "not lean"                                                      # without the Lean toolchain
+python -m pytest -m "not reference"                                                 # no prodigyopt / references/
+python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
+# refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
+python -m pytest -n 4 --dist loadfile --write-file-times \
+    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
-`-n 8 --dist loadfile` is the documented default: module fixtures are computed once per file, and it needs
-pytest-xdist (in the `dev` extra). `--basetemp` avoids a stale per-user temp directory. The markers only select
-tests; an unmarked run executes everything (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more
-than about 10 s, `reference` compares with a reference implementation.
+On 4 cores in a 14 GB memory cgroup the full suite with the Lean tests takes ~80 min at `-n 4` (peak 11.9 GB of
+anonymous memory over all workers); the fast tier ~12 min. `--dist loadfile` runs each file on one worker, so module
+fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never overlap, and work units
+go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
+threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale
+per-user temp directory. The markers only select tests; an unmarked run executes everything (`tests/conftest.py` lists
+them): `lean` runs `lake`, `slow` takes more than about 10 s, `reference` compares with a reference implementation.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. After editing a claim, run
