@@ -122,10 +122,10 @@ def _engine_means(virtual, seeds):
     out = []
     for seed in range(seeds):
         model = LimitModel(graph, derivation, rules, SGD, BASE, virtual=virtual, sample=16, seed=seed)
-        assert model.params["A__0"].gauss.rho == RHO_A
         values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs=inputs)
         z0, z1, z2 = (values[(name, 0)].value.coef(0) for name in ("A", "At", "A2"))
         out.append((torch.tanh(z1).mean().item(), (torch.tanh(z0) + torch.tanh(z2)).mean().item()))
+    assert model.params["A__0"].gauss.rho == pytest.approx(RHO_A, rel=1e-15)     # the ratio from the base sizes
     return np.array(out)
 
 
@@ -136,8 +136,7 @@ def _covariance(values, weights):
 
 
 def _delta_variance(nodes: int = NODES):
-    """Per class average of the engine, (grad_T' Sigma_T grad_T, grad_F' Sigma_F grad_F): its delta-method variance
-    times the particles of class true and of class false.
+    """Per class average of the engine: (grad_T' Sigma_T grad_T, grad_F' Sigma_F grad_F), to divide by N_T and N_F.
 
     Engine (`GaussianMatrix`) on this program: Z_0 = t u exactly (u iid N(0,1) over class true); Z_1 = g + kappa with g
     iid N(0, rho M2) (M2 = mean X_1^2) and kappa = rho mean(u X_1) / mean(u^2), constant; Z_2 = u p + s xi + beta X_1

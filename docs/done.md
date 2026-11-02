@@ -1,7 +1,6 @@
 # Done
-- **TP limit at real base sizes (2026-11-02).** `LimitModel` already ran transposed-then-forward weight reuse
-  (`shared=`); what kept the real-ratio test off it was integer base sizes. A growing dim's base size is now any positive
-  real (particles round(base · virtual)). Conformance: `tests/test_tp_transpose_reuse.py`.
+- **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
+  irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
 - **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
   moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
   recursion (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): the limit exists via the exact

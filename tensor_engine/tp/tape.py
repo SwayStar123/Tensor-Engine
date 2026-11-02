@@ -47,9 +47,10 @@ class Layout:
             w = d.size.get("width")
             if w not in (0, 1):
                 raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
-            if not (b > 0 if w == 1 else isinstance(b, int) and b > 0) or (w == 1 and round(b * virtual) < 1):
-                raise ValueError(f"dim {d.name}: base size {b!r} must be a positive integer (fixed) or a positive real "
-                                 "with at least one particle (growing)")
+            if w == 1 and not (b > 0 and round(b * virtual) >= 1):
+                raise ValueError(f"growing dim {d.name}: base size {b!r} must be positive with at least one particle")
+            if w == 0 and not (isinstance(b, int) and b > 0):
+                raise ValueError(f"fixed dim {d.name}: base size {b!r} must be a positive integer")
 
     @staticmethod
     def grows(d: Dim) -> bool:
