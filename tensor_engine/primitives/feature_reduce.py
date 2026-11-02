@@ -21,6 +21,7 @@ INDEPENDENT_COORDINATES = Stated(
 
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
+    claims = ("EQUICORRELATED_SUM",)
     affine = True
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
