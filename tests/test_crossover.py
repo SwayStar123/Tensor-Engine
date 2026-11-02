@@ -2,6 +2,8 @@
 recorded change."""
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 import pytest
 import torch
@@ -46,3 +48,12 @@ def test_terms_sum_to_the_recorded_change_of_merge_and_split():
         assert x.rms(sum(run["terms"][layer].values())) == pytest.approx(record["delta"][module], rel=1e-6)
         assert x.rms(run["init"][layer]) == pytest.approx(record["init_rms"][module], rel=1e-6)
     assert run["losses"] == record["losses"]
+
+
+def test_every_command_needs_a_data_folder(monkeypatch, capsys):
+    monkeypatch.setattr(x, "load_cifar", lambda *args: pytest.fail("images were loaded without a data folder"))
+    for command in ("predict", "compare", "terms"):
+        monkeypatch.setattr(sys, "argv", ["crossover", command, "--out", "o"])
+        with pytest.raises(SystemExit):
+            x.main()
+        assert "--data" in capsys.readouterr().err

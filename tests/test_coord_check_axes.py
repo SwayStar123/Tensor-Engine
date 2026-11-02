@@ -8,6 +8,7 @@ import dataclasses
 import json
 import math
 import pickle
+import sys
 import types
 from pathlib import Path
 
@@ -385,6 +386,15 @@ def test_command_line_conditions_and_ratios():
                 ["--ratios", "2,1"], ["--ratios", "1,1,2"], ["--ratios", "0,1"]):
         with pytest.raises(SystemExit):
             parser.parse_args(["run", *bad])
+
+
+def test_the_run_command_needs_a_data_folder_and_the_others_do_not(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["coord_check_axes", "run"])
+    monkeypatch.setattr(c, "run_sweep", lambda *args, **kwargs: pytest.fail("a sweep started without a data folder"))
+    with pytest.raises(SystemExit):
+        c.main()
+    assert "--data" in capsys.readouterr().err
+    assert c.build_parser().parse_args(["conformance"]).data is None
 
 
 def test_old_schema_records_do_not_load(tmp_path):

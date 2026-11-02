@@ -1,6 +1,6 @@
 """Coordinate check for HDiT along four independent axes (CPU), through the public API only.
 
-    python -m experiments.coord_check_axes run --data /workspace/data/cifar-10-batches-py --out results/coord_check_axes
+    python -m experiments.coord_check_axes run --data <cifar-10-batches-py> --out results/coord_check_axes
     python -m experiments.coord_check_axes analyze --out results/coord_check_axes
     python -m experiments.coord_check_axes conformance --out results/coord_check_axes
     python -m experiments.coord_check_axes run --conditions width_outer --ratios 1,2,4,8,16,32 \\
@@ -39,7 +39,7 @@ import torch
 from torch.nn.utils import parametrize
 
 from tensor_engine import ADAM, validate
-from experiments.hdit_diffusion import (BASES, DEFAULT_ROOT, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
+from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
 from experiments.hf_transfer import code_version, tree_hash, write_atomic
 
@@ -553,7 +553,7 @@ def parse_ratios(text):
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("command", choices=("run", "analyze", "conformance"))
-    parser.add_argument("--data", default=DEFAULT_ROOT)
+    parser.add_argument("--data", help="run: the CIFAR-10 python batches folder")
     parser.add_argument("--out", default="results/coord_check_axes")
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--lr", type=float, default=LR, help="run: the base lr")
@@ -566,8 +566,11 @@ def build_parser():
 
 def main():
     torch.set_num_threads(2)
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
     if args.command == "run":
+        if args.data is None:
+            parser.error("run needs --data (the CIFAR-10 python batches folder)")
         run_sweep(load_cifar(args.data), args.out, hdit_engine(), conditions=args.conditions, ratios=args.ratios,
                   seeds=args.seeds, steps=args.steps, lr=args.lr)
         return

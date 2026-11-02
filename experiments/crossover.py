@@ -1,9 +1,11 @@
 """Crossover width of HDiT's grown middle-stream start along width_outer (validation, CPU, public API via
 `coord_check_axes`).
 
-    python -m experiments.crossover predict --steps 10 --lr 0.00390625 --out results/crossover_s10
-    python -m experiments.crossover compare --records results/coord_wide --out results/crossover_s10
-    python -m experiments.crossover terms --steps 10 --lr 0.00390625 --ratios 1,2,4,8,16 --out results/crossover_s10
+    D=<cifar-10-batches-py>
+    python -m experiments.crossover predict --data $D --steps 10 --lr 0.00390625 --out results/crossover_s10
+    python -m experiments.crossover compare --data $D --records results/coord_wide --out results/crossover_s10
+    python -m experiments.crossover terms --data $D --steps 10 --lr 0.00390625 --ratios 1,2,4,8,16 \\
+        --out results/crossover_s10
 
 Along width_outer (ratio r = w_outer / 32) merge reads the outer stream x (Theta(1)) with fan-in 4 w_outer, init
 ~ 1/w_outer and Adam lr ~ 1/w_outer; split reads the middle stream z with fan-in w_mid (fixed): init and lr flat. On
@@ -42,7 +44,7 @@ import torch
 import torch.nn.functional as F
 
 import experiments.coord_check_axes as c
-from experiments.hdit_diffusion import DEFAULT_ROOT, eval_batch, hdit_engine, load_cifar
+from experiments.hdit_diffusion import eval_batch, hdit_engine, load_cifar
 
 TERMS = {"merge": {"F": 0.0, "C": -0.5}, "split": {"Sc": 0.0, "Sa": -0.5, "Sb": -0.5}}
 MODULES = {"merge": "merge.proj", "split": "split.proj"}
@@ -159,7 +161,7 @@ def main():
     torch.set_num_threads(2)
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("command", choices=("predict", "compare", "terms"))
-    parser.add_argument("--data", default=DEFAULT_ROOT)
+    parser.add_argument("--data", required=True)
     parser.add_argument("--records", help="compare: a coord_check_axes width_outer results dir")
     parser.add_argument("--steps", type=int, default=c.STEPS)
     parser.add_argument("--lr", type=float, default=c.LR)

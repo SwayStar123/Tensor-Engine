@@ -26,7 +26,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from experiments.hdit_diffusion import (BASES, CIFAR_FILES, DEFAULT_ROOT, Images, build_hdit, eval_batch, hdit_engine,
+from experiments.hdit_diffusion import (BASES, CIFAR_FILES, Images, build_hdit, eval_batch, hdit_engine,
                                         load_cifar, loss_fn, step_batch, trace_hdit)
 from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, RANGE_MAX, SEEDS, TEST_SEED, VAL_SEED,
                                      WEIGHT_DECAY, Fit, arm_stats, check_adamw_executable, claim, claim_line,
@@ -755,7 +755,7 @@ def main(argv=None) -> None:
     for command in commands.values():
         command.add_argument("--out", default=DEFAULT_OUT, help=f"results directory (default {DEFAULT_OUT})")
     run_args = commands["run"]
-    run_args.add_argument("--data", default=DEFAULT_ROOT, help="the CIFAR-10 python batches folder")
+    run_args.add_argument("--data", required=True, help="the CIFAR-10 python batches folder")
     run_args.add_argument("--workers", type=int, default=4)
     run_args.add_argument("--steps", type=int, default=Protocol.steps)
     run_args.add_argument("--sweeps", nargs="+", choices=list(SWEEPS), default=list(SWEEPS))
