@@ -1,4 +1,7 @@
 # Done
+- **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
+  uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
+  claims area `UniformInTime`.
 - **Speed bundle (2026-11-01, task 49).** #46 and #60 on trains 4 and 5a, engine output byte-identical to master's
   at each (both behaviour dumps; 19 frontier and 130 zoo derivations under 26 optimizers). `Claim.restricted` is
   cached by identity; `rule_memo` records every context call it replays and `_built` hits replay their logs; no memo
