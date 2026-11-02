@@ -502,12 +502,19 @@ def _renamed(value, names):
     return value
 
 
+def _held_renamed(s, params):
+    """A held-init statement (its parameters, sorted, before the first colon) with its parameters renamed."""
+    names, rest = s.statement.split(": ", 1)
+    return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
+
+
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensor named by its broadcast-mean assumption (the other statements name no tensor) and its
-    gating parameters renamed."""
+    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names
+    (the other statements name neither) and its gating parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
-        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at") else s for s in rule.assumes))
+        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
+        else _held_renamed(s, params) if s.name == "inits held on joint rays" else s for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
