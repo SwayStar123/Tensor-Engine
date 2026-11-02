@@ -26,7 +26,6 @@ def _reduction_size(reduced):
 class PositionReduce(Primitive):
     kind = "position_reduce"
     affine = True
-    claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
