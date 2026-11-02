@@ -289,29 +289,43 @@ lemma ms_a (hδ1 : δ ≤ 1) : ms θ.2.2 ≤ 3 ^ 2 := by
   rw [he] at h
   nlinarith
 
+lemma ms_dh_le {θ0 θ : St n} {B : ℝ} (h : ms (fun j => θ.1 j - θ0.1 j) ≤ B) :
+    ms (fun j => hOf θ j - hOf θ0 j) ≤ B :=
+  (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans h
+
+lemma ms_dz_le {θ0 θ : St n} {B : ℝ} (h : ms (fun i => wOf θ i - wOf θ0 i) ≤ B) :
+    ms (fun i => zOf θ i - zOf θ0 i) ≤ B :=
+  (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans h
+
 include hc in
-lemma ms_dh : ms (fun j => hOf θ j - hOf θ0 j) ≤ δ ^ 2 :=
-  (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans hc.1
+lemma ms_dh : ms (fun j => hOf θ j - hOf θ0 j) ≤ δ ^ 2 := ms_dh_le hc.1
 
 lemma dw_eq (θ0 θ : St n) (i : Fin n) : wOf θ i - wOf θ0 i =
     (∑ j, (θ.2.1 i j - θ0.2.1 i j) * hOf θ j) + ∑ j, θ0.2.1 i j * (hOf θ j - hOf θ0 j) := by
   simp only [wOf, ← sum_sub_distrib, ← sum_add_distrib]
   exact sum_congr rfl fun j _ => by ring
 
-include hg hc hδ in
-lemma ms_dw : ms (fun i => wOf θ i - wOf θ0 i) ≤ (9 * δ) ^ 2 := by
-  have h1 : ms (fun i => ∑ j, (θ.2.1 i j - θ0.2.1 i j) * hOf θ j) ≤ δ ^ 2 :=
-    (ms_matvec_frob _ _).trans (by nlinarith [ms_h θ, hc.2.1, frob_nonneg (fun i j => θ.2.1 i j - θ0.2.1 i j)])
-  have h2 : ms (fun i => ∑ j, θ0.2.1 i j * (hOf θ j - hOf θ0 j)) ≤ (8 * δ) ^ 2 :=
-    (ms_matvec_op hg.1 _).trans (by nlinarith [ms_dh hc])
-  have h := ms_add_sq hδ (by positivity) h1 h2
+/-- Block bounds F on the weight change, α on the old operator norm and U on the hidden change bound the pre-activation change. -/
+lemma ms_dw_le {θ0 θ : St n} {F α U : ℝ} (hF : 0 ≤ F) (hα : 0 ≤ α) (hU : 0 ≤ U)
+    (hW : frob (fun i j => θ.2.1 i j - θ0.2.1 i j) ≤ F ^ 2) (hop : OpNormLe θ0.2.1 α)
+    (hh : ms (fun j => hOf θ j - hOf θ0 j) ≤ U ^ 2) : ms (fun i => wOf θ i - wOf θ0 i) ≤ (F + α * U) ^ 2 := by
+  have h1 : ms (fun i => ∑ j, (θ.2.1 i j - θ0.2.1 i j) * hOf θ j) ≤ F ^ 2 :=
+    (ms_matvec_frob _ _).trans (by nlinarith [ms_h θ, frob_nonneg (fun i j => θ.2.1 i j - θ0.2.1 i j)])
+  have h2 : ms (fun i => ∑ j, θ0.2.1 i j * (hOf θ j - hOf θ0 j)) ≤ (α * U) ^ 2 :=
+    (ms_matvec_op hop _).trans (by
+      rw [mul_pow α]
+      exact mul_le_mul_of_nonneg_left hh (sq_nonneg α))
+  have h := ms_add_sq hF (mul_nonneg hα hU) h1 h2
   simp only [← dw_eq] at h
-  linarith
+  exact h
 
 include hg hc hδ in
-lemma ms_dz : ms (fun i => zOf θ i - zOf θ0 i) ≤ (9 * δ) ^ 2 :=
-  (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans
-    (ms_dw hg hc hδ)
+lemma ms_dw : ms (fun i => wOf θ i - wOf θ0 i) ≤ (9 * δ) ^ 2 := by
+  have h := ms_dw_le hδ (by norm_num) hδ hc.2.1 hg.1 (ms_dh hc)
+  rwa [show δ + 8 * δ = 9 * δ by ring] at h
+
+include hg hc hδ in
+lemma ms_dz : ms (fun i => zOf θ i - zOf θ0 i) ≤ (9 * δ) ^ 2 := ms_dz_le (ms_dw hg hc hδ)
 
 include hg hc hδ in
 lemma ms_b (hδ1 : δ ≤ 1) : ms (bOf θ) ≤ 27 ^ 2 := by

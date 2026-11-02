@@ -101,33 +101,17 @@ lemma abs_df : |fOf (stepOf y η θ) - fOf θ| ≤ |η * (fOf θ - y)| * (1 + R 
       ring
     rw [e, ms_mul_const, neg_sq, mul_pow |δ|, sq_abs]
     exact mul_le_mul_of_nonneg_left hc (sq_nonneg δ)
-  have dh : ms (fun j => hOf (stepOf y η θ) j - hOf θ j) ≤ (|δ| * (α * R)) ^ 2 :=
-    (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans du
-  have w1 : ms (fun i => ∑ j, -δ * (pOf θ i * hOf θ j / n) * hOf (stepOf y η θ) j) ≤ (|δ| * R) ^ 2 := by
-    refine (ms_matvec_frob (fun i j => -δ * (pOf θ i * hOf θ j / n)) _).trans ?_
-    rw [frob_outer, neg_sq, mul_pow |δ|, sq_abs]
-    have h1 := mul_le_mul (mul_le_mul hp (ms_h θ) (ms_nonneg _) (sq_nonneg R)) (ms_h (stepOf y η θ))
-      (ms_nonneg _) (by positivity)
-    rw [mul_one, mul_one] at h1
-    rw [mul_assoc]
-    exact mul_le_mul_of_nonneg_left h1 (sq_nonneg δ)
-  have w2 : ms (fun i => ∑ j, θ.2.1 i j * (hOf (stepOf y η θ) j - hOf θ j)) ≤ (α * (|δ| * (α * R))) ^ 2 :=
-    (ms_matvec_op hb.1 _).trans (by
-      rw [mul_pow α]
-      exact mul_le_mul_of_nonneg_left dh (sq_nonneg α))
-  have ew : (fun i => wOf (stepOf y η θ) i - wOf θ i) = fun i =>
-      (∑ j, -δ * (pOf θ i * hOf θ j / n) * hOf (stepOf y η θ) j) +
-        ∑ j, θ.2.1 i j * (hOf (stepOf y η θ) j - hOf θ j) := funext fun i => by
-    rw [dw_eq]
-    congr 1
-    exact sum_congr rfl fun j _ => by
-      simp only [stepOf, δ]
-      ring
-  have dw : ms (fun i => wOf (stepOf y η θ) i - wOf θ i) ≤ (|δ| * R + α * (|δ| * (α * R))) ^ 2 := by
-    rw [ew]
-    exact ms_add_sq (by positivity) (by positivity) w1 w2
-  have dz : ms (fun i => zOf (stepOf y η θ) i - zOf θ i) ≤ (|δ| * R + α * (|δ| * (α * R))) ^ 2 :=
-    (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans dw
+  have dh := ms_dh_le du
+  have hW : frob (fun i j => (stepOf y η θ).2.1 i j - θ.2.1 i j) ≤ (|δ| * R) ^ 2 := by
+    have e : (fun i j => (stepOf y η θ).2.1 i j - θ.2.1 i j) = fun i j => -δ * (pOf θ i * hOf θ j / n) :=
+      funext fun i => funext fun j => by
+        simp only [stepOf, δ]
+        ring
+    rw [e, frob_outer, neg_sq, mul_pow |δ|, sq_abs]
+    exact mul_le_mul_of_nonneg_left (by simpa using mul_le_mul hp (ms_h θ) (ms_nonneg _) (sq_nonneg R))
+      (sq_nonneg δ)
+  have dw := ms_dw_le (by positivity) hα (by positivity) hW hb.1 dh
+  have dz := ms_dz_le dw
   have da : ms (fun i => (stepOf y η θ).2.2 i - θ.2.2 i) ≤ |δ| ^ 2 := by
     have e : (fun i => (stepOf y η θ).2.2 i - θ.2.2 i) = fun i => -δ * zOf θ i := funext fun i => by
       simp only [stepOf, δ]
@@ -172,13 +156,18 @@ end Step
 
 /-! ### The bounds along the run -/
 
-/-- The (operator, readout) bounds after k steps, from (8, 2) on `Good`. -/
-def bnd (y η : ℝ) : ℕ → ℝ × ℝ
-  | 0 => (8, 2)
-  | k + 1 => ((bnd y η k).1 + |η| * ((bnd y η k).2 + |y|) * (bnd y η k).2,
-      (bnd y η k).2 + |η| * ((bnd y η k).2 + |y|))
+/-- Operator bound `op` and readout bound `rd`. -/
+structure Bounds where
+  op : ℝ
+  rd : ℝ
 
-lemma bnd_nonneg (y η : ℝ) (k : ℕ) : 0 ≤ (bnd y η k).1 ∧ 0 ≤ (bnd y η k).2 := by
+/-- The bounds after k steps, from (8, 2) on `Good`. -/
+def bnd (y η : ℝ) : ℕ → Bounds
+  | 0 => ⟨8, 2⟩
+  | k + 1 => ⟨(bnd y η k).op + |η| * ((bnd y η k).rd + |y|) * (bnd y η k).rd,
+      (bnd y η k).rd + |η| * ((bnd y η k).rd + |y|)⟩
+
+lemma bnd_nonneg (y η : ℝ) (k : ℕ) : 0 ≤ (bnd y η k).op ∧ 0 ≤ (bnd y η k).rd := by
   induction k with
   | zero => norm_num [bnd]
   | succ k ih =>
@@ -187,17 +176,17 @@ lemma bnd_nonneg (y η : ℝ) (k : ℕ) : 0 ≤ (bnd y η k).1 ∧ 0 ≤ (bnd y 
       constructor <;> simp only [bnd] <;> positivity
 
 lemma run_bnd {M y η : ℝ} {θ0 : St n} (hg : Good M θ0) (k : ℕ) :
-    Bnd (bnd y η k).1 (bnd y η k).2 (runOf y η θ0 k) := by
+    Bnd (bnd y η k).op (bnd y η k).rd (runOf y η θ0 k) := by
   induction k with
   | zero => exact ⟨hg.1, ms_a0 hg⟩
   | succ k ih => exact bnd_step ih (bnd_nonneg y η k).1 (bnd_nonneg y η k).2
 
 /-- The one-step residual growth factor at step t. -/
-def resC (y η : ℝ) (t : ℕ) : ℝ := 1 + |η| * (1 + (bnd y η t).2 ^ 2 * (1 + (bnd y η t).1 ^ 2))
+def resC (y η : ℝ) (t : ℕ) : ℝ := 1 + |η| * (1 + (bnd y η t).rd ^ 2 * (1 + (bnd y η t).op ^ 2))
 
 lemma one_le_resC (y η : ℝ) (t : ℕ) : 1 ≤ resC y η t := by
   unfold resC
-  have : 0 ≤ |η| * (1 + (bnd y η t).2 ^ 2 * (1 + (bnd y η t).1 ^ 2)) := by positivity
+  have : 0 ≤ |η| * (1 + (bnd y η t).rd ^ 2 * (1 + (bnd y η t).op ^ 2)) := by positivity
   linarith
 
 /-- On `GoodInit`, at every width, |f_{t+1} − y| ≤ resC y η t · |f_t − y|. -/
