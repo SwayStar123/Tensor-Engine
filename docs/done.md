@@ -8,11 +8,10 @@
   cached by identity; `rule_memo` records every context call it replays and `_built` hits replay their logs; no memo
   replays inside a `regimes_read`. Files above 2 GB share one xdist scope, units go out longest first: `-n 4` with Lean
   fits a 14 GB cgroup (1:20 h; master hung after an OOM); `--expect-failure` refreshes the time table.
-- **Task 48: HDiT with independent stage widths and depths (2026-11-01).** Merge / split: crossed fans' inits solved on
-  joint rays, and zero-init writes into a stream after a readout bounded at the start's trained scale (`solve`, three
-  review rounds; findings 2026-10-31). A four-axis CPU coordinate check (`experiments/coord_check_axes.py`), a
-  pre-registered four-axis CPU transfer (`experiments/hdit_transfer.py`, 702 runs; findings 2026-11-01) and a JUPITER
-  bundle for larger sizes (`experiments/hdit_jupiter/`, not run).
+- **Task 48: HDiT with independent stage widths and depths (2026-11-02).** `solve`: crossed fans' inits solved on joint
+  rays, and zero-init writes into a stream after a readout bounded at the start's trained scale; every held rule stated
+  (findings 2026-10-31, 2026-11-02). A four-axis CPU coordinate check, a crossover analysis, a pre-registered four-axis
+  CPU transfer (702 runs; findings 2026-11-01) and a JUPITER bundle (`experiments/hdit_jupiter/`, not run).
 - **Task 43: engine soundness (2026-11-01; findings too).** "derive() returns the maximal-update parametrization" is
   false pointwise; stated lexicographically over the executed network (`Soundness/Statement`), adversarially reviewed
   (three false drafts fixed: odd φ, `derivNull`, no raw probes). Proved at every depth (`stage1_all : Stage1`): the
