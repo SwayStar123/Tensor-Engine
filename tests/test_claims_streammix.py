@@ -251,19 +251,26 @@ def test_hyper_depth_bound_arithmetic():
 
 
 def test_hyper_depth_sum_coherent_identity():
-    """||sum_l P_l^T w_l||^2 <= n L sum_l ||w_l||^2 for random column-substochastic transports; every column reading one
-    source that alone carries the write attains it exactly."""
+    """The executed stack (`hyper_update`, executed Sinkhorn mixings): its writes' part is within n L s^2 sum_l
+    ||c_l||^2 ||b_l||^2 for random writes and branches; at eps = 0 one write c = 1, b in every block gives s L b on
+    every stream."""
+    from tensor_engine.torch_ops import hyper_update
     gen = torch.Generator().manual_seed(0)
-    for L, n, d in ((1, 1, 3), (5, 4, 7), (32, 3, 2)):
-        P = torch.rand(L, n, n, generator=gen, dtype=DT)
-        P = P / P.sum(1, keepdim=True) * torch.rand(L, 1, n, generator=gen, dtype=DT)
-        w = torch.randn(L, n, d, generator=gen, dtype=DT)
-        assert torch.einsum("ljk,ljr->kr", P, w).pow(2).sum() <= n * L * w.pow(2).sum() * (1 + 1e-12)
-        P = torch.zeros(L, n, n, dtype=DT)
-        P[:, 0, :] = 1
-        w = torch.zeros(L, n, d, dtype=DT)
-        w[:, 0] = torch.randn(d, generator=gen, dtype=DT)
-        assert torch.allclose(torch.einsum("ljk,ljr->kr", P, w).pow(2).sum(), n * L * w.pow(2).sum())
+    for L, n, d, s in ((1, 1, 3, 0.7), (5, 4, 7, -1.3), (32, 3, 2, 0.2)):
+        x = y = torch.randn(n, d, generator=gen, dtype=DT)
+        budget = 0.0
+        for _ in range(L):
+            m = sinkhorn(torch.randn(n, n, generator=gen, dtype=DT))
+            c, b = torch.randn(n, generator=gen, dtype=DT), torch.randn(d, generator=gen, dtype=DT)
+            x, y = hyper_update(x, m, c, b, s), hyper_update(y, m, c, b, 0.0)
+            budget += c.pow(2).sum().item() * b.pow(2).sum().item()
+        assert (x - y).pow(2).sum() <= n * L * s ** 2 * budget * (1 + 1e-12)
+        x = y = torch.randn(n, d, generator=gen, dtype=DT)
+        b = torch.randn(d, generator=gen, dtype=DT)
+        for _ in range(L):
+            m = sinkhorn(torch.randn(n, n, generator=gen, dtype=DT), eps=0.0)
+            x, y = hyper_update(x, m, torch.ones(n, dtype=DT), b, s), hyper_update(y, m, torch.ones(n, dtype=DT), b, 0.0)
+        assert torch.allclose(x - y, (s * L * b).expand(n, d))
 
 
 # ----- (c) the rules compute from the claims -----------------------------------------------------------------------
@@ -392,9 +399,10 @@ def test_lean_templates_fill(claim):
     for template in templates:
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
-    # only the executed-map claim reads an executed op, the Lean `Ops.sinkhorn` checked against `torch_ops.sinkhorn`
-    assert ("Ops." in claim.lean_identity) == (claim is SINKHORN_EXECUTED)
-    assert "Ops." not in claim.lean_identity.replace("Ops.sinkhorn", "")
+    # the executed-map claims read the Lean executed ops checked against `torch_ops` (`Ops.sinkhorn`, `Ops.hyperUpdate`)
+    executed = {SINKHORN_EXECUTED: "Ops.sinkhorn", HYPER_DEPTH_SUM_COHERENT: "Ops.hyperUpdate"}
+    assert ("Ops." in claim.lean_identity) == (claim in executed)
+    assert "Ops." not in claim.lean_identity.replace(executed.get(claim, "Ops."), "")
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     if claim.lean_scaling is not None:
         for i, term in enumerate(claim.terms):

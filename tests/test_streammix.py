@@ -155,7 +155,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
     untied, tied = (derive_for(g, ADAM) for g in graphs)
     assert untied.assumptions.depth_tied == ()
-    assert tied.assumptions.depth_tied == ("res",)
+    assert tied.assumptions.depth_tied == ("stream", "res")
 
     cases = (
         (untied, rules.Coherence.INDEPENDENT, Mono.of(depth="-1/2")),

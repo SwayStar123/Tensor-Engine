@@ -3,15 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-02 — Tied multi-stream writes add coherently through any transport
+## 2026-11-02 — Depth-tied writes and stack entries are one vector: their depth sums are L, their means O(1)
 
-`hyper_residual`'s depth bound read the writes orthogonal across blocks (claims.HYPER_DEPTH_BOUND) even for a depth-tied
-stream, so a tied stack whose gates and branch read only the embedding (no Jacobian through the stream: the L writes are
-one vector, and no stream-change constraint sees them) derived at L^-1/2 with a depth-independent init. Measured on the
-executor at init (depths 2-32, 3 seeds): the summed writes grow L^0.50 tied, L^0.00 untied. For any nonnegative
-transports with column sums at most one, ||sum_l P_l^T w_l||_F^2 <= n L sum_l ||w_l||_F^2
-(claims.HYPER_DEPTH_SUM_COHERENT; identity transports of one write give L^2 ||w||_F^2), so tied writes need L^-1. Tied
-stacks whose writes read the stream were already held to L^-1 by the stream-change rows; their rules are unchanged.
+Two forward readings assumed independent per-block terms on depth-tied streams (`Graph.tie_depth`):
+- `hyper_residual`'s depth bound read the writes orthogonal (claims.HYPER_DEPTH_BOUND). A tied stack whose gates and
+  branch read only the embedding (no stream Jacobian: no stream-change row sees the writes) derived at L^-1/2 with a
+  depth-independent init; on the executor its summed writes grow L^0.50 (untied L^0.00, depths 2-32, 3 seeds). For the
+  executed recursion with any nonnegative mixings of column sums at most one, ||X_L - Y_L||_F^2 <= n L s^2
+  sum_l ||c_l||^2 ||b_l||^2 (claims.HYPER_DEPTH_SUM_COHERENT): L^-1 suffices; column-stochastic mixings with one write
+  attain L^2, so L^-1/2 is not. Tied stacks whose writes read the stream were already held to L^-1 by the stream-change
+  rows.
+- `depth_read` at a zero query read the mean of a tied stack's entries as n^-1/2 of them (claims.DEPTHMIX_MEAN,
+  stated `UNCORRELATED`); the entries are one map of near-identical inputs, so the mean is their scale
+  (claims.DEPTHMIX_CONVEX_BOUND). Executor (`attnres_graph` tied, seeds 3-5): read slopes +0.17 / +0.15 tied, -0.37 /
+  -0.34 untied; tied reads settle at the entries' scale (1.33 vs 1.39 at L = 256). Every AttnRes read feeds a norm, so
+  only forward scales change, no coefficient.
 
 ## 2026-11-01 — The width limit holds for all time on a basin, not at a duration-scaled lr
 

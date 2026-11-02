@@ -39,7 +39,7 @@ def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
 
 @pytest.mark.parametrize("opt", [ADAM, SGD])
 def test_depth_tied_is_derived_from_the_tie_per_stream(opt):
-    for tied, expected in ((False, ()), (True, ("res_attn", "res_mlp"))):
+    for tied, expected in ((False, ()), (True, ("stream", "res_attn", "res_mlp"))):
         assert _deep(tied, opt).assumptions.depth_tied == expected
     d = _deep(True, opt, Assumptions(depth_tied=()))
     assert d.assumptions.depth_tied == ()                             # given: not derived
@@ -92,7 +92,7 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     for name in ("W_q", "W_o"):
         assert untied.params[name].grad == Mono.of(depth=-1, width=-1)
         assert tied.params[name].grad == Mono.of(width=-1)
-    assert tied.assumptions.depth_tied == ("res_attn", "res_mlp")
+    assert tied.assumptions.depth_tied == ("stream", "res_attn", "res_mlp")
     assert any(s.name == "depth-tied blocks" for s in tied.stated)
     assert not any(s.name == "depth-tied blocks" for s in untied.stated)
     # the tie declared but the coherence assumption turned off: the shared weight still sums L layers' gradients, as a CLT
@@ -108,9 +108,9 @@ def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
     g = M.hdit_graph()
     g.tie_depth(*[op.param.name for op in roles.blocks(g)["mid"].ops if op.param is not None])
     assert roles.depth_tied_streams(g) == ["mid"]
-    assert roles.depth_tied_residuals(g) == ["mid.res_attn", "mid.res_ff"]
+    assert roles.depth_tied_ops(g) == ["mid", "mid.res_attn", "mid.res_ff"]
     tied, untied = derive_for(g, ADAM), derive_for(M.hdit_graph(), ADAM)
-    assert tied.assumptions.depth_tied == ("mid.res_attn", "mid.res_ff")
+    assert tied.assumptions.depth_tied == ("mid", "mid.res_attn", "mid.res_ff")
     assert tied.params["mid.wq"].grad != untied.params["mid.wq"].grad
     for name in ("enc.wq", "enc.up", "dec.wq", "dec.down"):
         assert tied.params[name].grad == untied.params[name].grad

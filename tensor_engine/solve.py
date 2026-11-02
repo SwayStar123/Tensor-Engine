@@ -2084,8 +2084,8 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
-    ``depth_tied`` None -> the residuals of the streams whose block shares every weight across depth
-    (`roles.depth_tied_residuals`); ``copy_common`` None -> the sums over copies whose gradients have a common part
+    ``depth_tied`` None -> the streams whose block shares every weight across depth and their updates
+    (`roles.depth_tied_ops`); ``copy_common`` None -> the sums over copies whose gradients have a common part
     (`provenance.copy_common`)."""
 
     from . import roles
@@ -2097,7 +2097,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         if not any(op.kind == "sinkhorn" and op.attrs["eps"] > 0 for op in graph.ops):
             raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
     if assumptions.depth_tied is None:
-        assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
+        assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_ops(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
     inferred_means = dict(broadcast_parameter_means(graph))

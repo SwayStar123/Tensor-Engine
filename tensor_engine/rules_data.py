@@ -155,7 +155,7 @@ def _ablations(derivation: Derivation):
     from .primitives import of
     structural_items = {
         "init_coherent": tuple(graph.tensors.values()),
-        "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
+        "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role in ("start", "update")),
         "copy_common": tuple(op.output.name for op in graph.ops),
     }
     for item in fields(assumptions):

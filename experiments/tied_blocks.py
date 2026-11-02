@@ -44,7 +44,7 @@ def derived(alpha: str, tied: bool):
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
         return d.assumptions.depth_tied, "stable parameterization exists"
     except DerivationError as e:
-        return tuple(roles.depth_tied_residuals(graph)), f"none: {str(e).split(': ')[-1]}"
+        return tuple(roles.depth_tied_ops(graph)), f"none: {str(e).split(': ')[-1]}"
 
 
 def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3):

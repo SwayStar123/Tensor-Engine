@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/StreamMix.lean. -/
 import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Ops.HyperResidual
 import TensorEngine.Ops.Sinkhorn
 import TensorEngine.OpsReal
 open MeasureTheory
@@ -238,15 +239,22 @@ def hyper_depth_bound_scaling : Prop :=
     N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
       = (N ^ ((1 : ℝ) * φ + ((1 : ℝ) / 2) * D + (1 : ℝ) * ω + (1 : ℝ) * β + (-1 : ℝ) * ς)) ^ 2
 
-/-- For nonnegative n x n transports P_l with column sums at most one (`column_substochastic_transport`) and any writes w_l (n x d), every draw: ||sum_l P_l^T w_l||_F^2 <= n L sum_l ||w_l||_F^2 (Cauchy-Schwarz over the sources and over the L blocks); identity transports of one write attain L^2 ||w||_F^2. The reading is the gap of the rule's constraint: factor + depth + write + branch - stream <= 0.
+/-- The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with nonnegative mixings whose column sums are at most one, in real arithmetic, any mixings, writes and branches (no independence): its writes' part X_L - Y_L (Y the same stack at s = 0) has ||X_L - Y_L||_F^2 <= n L s^2 sum_(l<L) ||c_l||^2 ||b_l||^2 (each feature's streams move by at most the largest write per block, then Cauchy-Schwarz over the blocks). Column sums exactly one (the executed Sinkhorn at eps = 0) and one write c = 1, b in every block give X_L - Y_L = s L b on every stream, n s^2 L^2 ||b||^2. The reading (n = O(1), the sum over blocks at most L times the largest) is the gap of the rule's constraint: factor + depth + write + branch - stream <= 0.
     Used by: the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading.
     Read by (generated): primitives.hyper_residual.HyperResidual.forward. -/
 def hyper_depth_sum_coherent_identity : Prop :=
-  (∀ (L n d : ℕ) (P : Fin L → Fin n → Fin n → ℝ) (w : Fin L → Fin n → Fin d → ℝ),
-      (∀ l j k, 0 ≤ P l j k) → (∀ l k, ∑ j, P l j k ≤ 1) →
-      ∑ k, ∑ r, (∑ l, ∑ j, P l j k * w l j r) ^ 2 ≤ (n : ℝ) * L * ∑ l, ∑ j, ∑ r, w l j r ^ 2) ∧
-    ∀ (L n d : ℕ) (w : Fin n → Fin d → ℝ),
-      ∑ k, ∑ r, (∑ l : Fin L, ∑ j, (if j = k then (1 : ℝ) else 0) * w j r) ^ 2 = (L : ℝ) ^ 2 * ∑ k, ∑ r, w k r ^ 2
+  (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+      (X Y : ℕ → Fin n → Fin d → ℝ),
+      (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k ≤ 1) → Y 0 = X 0 →
+      (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)) →
+      (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)) →
+      ∑ k, ∑ r, (X L k r - Y L k r) ^ 2
+        ≤ (n : ℝ) * L * s ^ 2 * ∑ l ∈ Finset.range L, (∑ k, c l k ^ 2) * ∑ r, b l r ^ 2) ∧
+    ∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (b : Fin d → ℝ) (X Y : ℕ → Fin n → Fin d → ℝ),
+      (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
+      (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b) →
+      (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b) →
+      ∀ k r, X L k r - Y L k r = s * L * b r
 
 /-- Exponent reading of `hyper_depth_sum_coherent_identity` (coefficients generated from the engine). -/
 def hyper_depth_sum_coherent_scaling : Prop :=

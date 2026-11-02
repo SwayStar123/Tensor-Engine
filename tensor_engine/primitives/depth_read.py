@@ -9,7 +9,8 @@ the current block's partial sum (``partial``, one more source), with a learned p
 large source cannot dominate the weights), values the raw sources. With n = the stack's depth sources:
 
 * forward: at a zero query the weights are exactly 1/n (claims.depthmix_uniform_weights), so a read is the mean of its
-  sources, n^-1/2 of their scale for pairwise-uncorrelated sources (claims.depthmix_mean; stated: `UNCORRELATED`).
+  sources, n^-1/2 of their scale for pairwise-uncorrelated sources (claims.depthmix_mean; stated: `UNCORRELATED`); a
+  depth-tied stack's entries are one vector, so their mean is their scale (claims.depthmix_convex_bound).
   A random query makes the weights depend on the sources: then the convex bound, the sources' scale
   (claims.depthmix_convex_bound), with logits O(1) required.
 * change: sum_s alpha_s dv_s + sum_s dalpha_s v_s. Over the stack's entries the first is the change of the stack's
@@ -48,7 +49,7 @@ UNCORRELATED = Stated(
     "independently initialised zero-mean random map and the stack's first entry (an embedding) is independent of them, "
     "so their cross moments vanish (claims.depthmix_mean reads the mean of n of them as n^-1/2 of their scale). A "
     "source not written by an independent random map (a zero-initialised last map, a shared component) makes the mean "
-    "larger, up to the sources' scale (the convex bound)")
+    "larger, up to the sources' scale (the convex bound, which a depth-tied stack's reads take)")
 
 QUERY_UPDATE = Stated(
     "query update as a readout",
@@ -121,7 +122,11 @@ class DepthRead(Primitive):
         n = sources(op)
         partial = xs[1] if _partial(op) else None
         if p.sigma is None:
-            # a zero query: exactly uniform weights (claims.depthmix_uniform_weights), the mean of uncorrelated sources
+            # a zero query: exactly uniform weights (claims.depthmix_uniform_weights), the mean of uncorrelated sources;
+            # a depth-tied stack's entries are one vector: their mean is as large as they are, the partial weighs 1/n
+            if rules.stream_depth_tied(stack_start(op.inputs[0]), ctx.assumptions):
+                (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=n)
+                return DEPTHMIX_CONVEX_BOUND.exponent(x=xs[0]) + ([] if partial is None else [partial + weight])
             return rules._present(DEPTHMIX_MEAN, x=xs[0], sources=n, p=partial)
         # a random query: its logits sum over the features (CLT) and must be O(1); the weights then depend on the
         # sources, so the read is bounded by its sources (claims.depthmix_convex_bound)

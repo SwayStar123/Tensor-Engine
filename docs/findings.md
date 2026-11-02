@@ -431,7 +431,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Tied multi-stream writes add coherently through any transport](findings_log.md#2026-11-02--tied-multi-stream-writes-add-coherently-through-any-transport)
+- [Depth-tied writes and stack entries are one vector: their depth sums are L, their means O(1)](findings_log.md#2026-11-02--depth-tied-writes-and-stack-entries-are-one-vector-their-depth-sums-are-l-their-means-o1)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
 - [The score-row law is exact under its tables, key-centred, and covers zero positions](findings_log.md#2026-10-31--the-score-row-law-is-exact-under-its-tables-key-centred-and-covers-zero-positions)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)

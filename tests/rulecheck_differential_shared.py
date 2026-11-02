@@ -55,7 +55,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rules, solve
+from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rules, solve
 from tensor_engine.exponents import Envelope, mono_max
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
@@ -301,6 +301,12 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
     return g
 
 
+def _tie_blocks(g: Graph) -> Graph:
+    """``g`` with every block parameter shared across depth (`Graph.tie_depth`)."""
+    g.tie_depth(*{op.param.name for block in roles.blocks(g).values() for op in block.ops if op.param is not None})
+    return g
+
+
 GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
@@ -335,6 +341,8 @@ GRAPHS = {
     # (the `cc` assumption: common part present / absent)
     "deep_tied": lambda: M.deep_transformer(tied_depth=True),
     "deep_tied_modern": lambda: M.deep_transformer(modern=True, tied_depth=True),
+    "hyper_residual_tied": lambda: _tie_blocks(hyper_residual_graph()),
+    "attnres_tied": lambda: _tie_blocks(attnres_graph()),
     "copy_sum_trainable": lambda: M.copy_sum(),
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "structural": structural,
@@ -499,6 +507,7 @@ def _op_fields(op) -> dict:
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
     f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
     f["stream_axis"] = op.inputs[0].dims[0].name if op.kind == "hyper_residual" else "-"
+    f["stream"] = _name(stack_start(op.inputs[0]).output.name) if op.kind == "depth_read" else "-"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"

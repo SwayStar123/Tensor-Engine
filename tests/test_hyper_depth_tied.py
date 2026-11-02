@@ -4,20 +4,20 @@ embedding): the L writes are one vector and sum like L, which only the forward d
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, roles
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.solve import DerivationError
 
 DEPTHS = (2, 4, 8, 16, 32)
 BASE = {"vocab": 32, "d": 32, "n": 3, "d_ff": 64}
 
 
-def input_written_graph(scale, tied):
+def input_written_graph(scale, tied, eps=0.0):
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
     C = g.act(g.bias(g.linear(x, (n,), "W_post"), "S_post", zero_init=True), "sigmoid", name="C")
-    B = g.sinkhorn(g.bias(g.linear(x, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B", eps=0.0)
+    B = g.sinkhorn(g.bias(g.linear(x, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B", eps=eps)
     branch = g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)
     head = g.bias(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre", zero_init=True)
@@ -28,14 +28,19 @@ def input_written_graph(scale, tied):
     return g
 
 
-def test_tied_input_written_stack_has_no_derivation_at_inverse_sqrt_depth():
-    """With a depth-independent init the tied stack at L^-1/2 is rejected by the coherent bound; at L^-1, and untied at
-    either, it derives."""
-    half, one = Mono.of(depth="-1/2"), Mono.of(depth=-1)
+@pytest.mark.parametrize("opt", [ADAM, MUON, SGD])
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+def test_tied_input_written_stack_has_no_derivation_at_inverse_sqrt_depth(opt, eps):
+    """With a depth-independent init the tied stack at L^-1/2 is rejected by the coherent bound (exact and executed
+    Sinkhorn column sums)."""
     with pytest.raises(DerivationError, match="writes of res summed over depth"):
-        derive_for(input_written_graph(half, True), ADAM, init_independent_of=("depth",))
-    assert derive_for(input_written_graph(one, True), ADAM, init_independent_of=("depth",)).assumptions.depth_tied == (
-        "res",)
+        derive_for(input_written_graph(Mono.of(depth="-1/2"), True, eps), opt, init_independent_of=("depth",))
+
+
+def test_tied_input_written_stack_derives_at_inverse_depth_untied_at_either():
+    half, one = Mono.of(depth="-1/2"), Mono.of(depth=-1)
+    tied = derive_for(input_written_graph(one, True), ADAM, init_independent_of=("depth",))
+    assert tied.assumptions.depth_tied == ("stream", "res")
     for scale in (half, one):
         d = derive_for(input_written_graph(scale, False), ADAM, init_independent_of=("depth",))
         assert d.assumptions.depth_tied == ()
