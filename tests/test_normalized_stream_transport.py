@@ -84,10 +84,10 @@ from experiments.normalized_stream_transport import (
     transported_perturbations,
 )
 from tensor_engine import torch_ops
+from tensor_engine.torch_optim import EngineOptimizer
 from tests.normalized_stream_shared import shared_derivation  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("shared_derivation")
-from tensor_engine.torch_optim import EngineOptimizer
 
 
 @pytest.fixture(scope="module")

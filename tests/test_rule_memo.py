@@ -191,6 +191,18 @@ def test_a_claims_shared_reading_is_its_evaluation_by_representation():
     assert core._reading.cache_info()[:2] == (2, 2)          # (hits, misses): one entry per representation
 
 
+def test_a_cached_claim_reading_inside_regimes_read_still_logs_its_regime():
+    """A `Claim.exponent` served from the shared reading logs its regime on every read, not only the first."""
+    from tensor_engine.claims import CONTRACT_BACKWARD_KEYS as claim, core
+    inputs = dict(grad=ONE, factor=ONE, count=Mono.of(seq=1), mean=ONE, noise=ONE)
+    with regimes_read(1) as log:
+        claim.exponent(**inputs)
+        hits = core._reading.cache_info().hits
+        claim.exponent(**inputs)
+        assert core._reading.cache_info().hits == hits + 1          # the second read was a hit
+    assert log == [(0, claim.regime)] * 2
+
+
 def built_parts_observed(monkeypatch, d, swept_memo: bool):
     """`provenance.built_parts` of ``d`` with its sweep memo on or off (keys that never repeat), its parts with the
     claim reads and rule branches it recorded, and the sweeps it ran."""
