@@ -1,0 +1,1755 @@
+## Main result — **proved**
+
+Both requested parts hold. For part **(b)**, an explicit instance is
+\[
+\boxed{
+y=2^{-2^{40}},\qquad
+[a,b]=\left[\frac1K+4y^2,\ \frac1K+7y^2\right].
+}
+\tag{0.1}
+\]
+Here \(K\) is exactly the Gaussian-expectation constant already defined in your setting. Thus the endpoints are explicit real constants, without an unspecified neighborhood or an existential choice.
+
+There is a unique \(\eta_*\in(a,b)\) such that \(f_2^\infty(\eta_*;y)=y\), and
+\[
+\boxed{
+|f_2^\infty(\eta;y)-y|
+\ge \frac{y^3}{2}|\eta-\eta_*|
+\qquad(\eta\in[a,b]).
+}
+\tag{0.2}
+\]
+Consequently,
+\[
+\boxed{
+L_2(\eta)-L_2(\eta_*)
+\ge \frac{y^6}{8}(\eta-\eta_*)^2.
+}
+\tag{0.3}
+\]
+
+This isolates the **second** zero-loss learning rate. Throughout this interval,
+\[
+\boxed{
+y^3\le f_1^\infty(\eta;y)-y\le6y^3,
+}
+\tag{0.4}
+\]
+so the second update is genuinely nonzero, including at \(\eta_*\).
+
+The target is extremely small because I use deliberately loose derivative bounds. The proof works for **every**
+\[
+0<|y|\le 2^{-2^{40}},
+\]
+using \(|y|^3/2\) in (0.2) and the same endpoints \(K^{-1}+4y^2,K^{-1}+7y^2\).
+
+The only quadrature needed is a fixed, one-dimensional certificate for ten Gaussian moments. Its arithmetic uses integers and rationals exclusively:
+
+[two_step_moment_certificate.py](https://chatgpt.com/library?file_id=libfile_c344f23c362c8191a464cf206fe51410&account_id=personal)
+
+I executed that certificate successfully. The proof below includes its analytic error bounds. “Proved” here means the mathematical argument and finite rational certificate given below; I have not produced or checked a Lean implementation.
+
+---
+
+# 1. Argmin-set transfer
+
+## Lemma 1.1 — Uniform perturbation of minimizers — **proved**
+
+Let \(I\) be a nonempty compact metric space, and let \(L,L_n:I\to\mathbb R\) be continuous. Define
+\[
+m=\min_I L,\qquad
+S=\operatorname{argmin}_I L,\qquad
+e_n=\sup_I|L_n-L|.
+\]
+For \(\delta>0\), put
+\[
+D_\delta=\{x\in I:\operatorname{dist}(x,S)\ge\delta\}.
+\]
+If \(D_\delta\ne\varnothing\), define
+\[
+g_\delta=\min_{x\in D_\delta}(L(x)-m).
+\]
+Then:
+
+1. \(S\) is nonempty and compact.
+2. \(g_\delta>0\).
+3. Every \(x_n\in\operatorname{argmin}_I L_n\) satisfies
+   \[
+   L(x_n)-m\le2e_n.
+   \tag{1.1}
+   \]
+4. Hence
+   \[
+   2e_n<g_\delta
+   \quad\Longrightarrow\quad
+   \operatorname{dist}(x_n,S)<\delta
+   \quad\text{for every }x_n\in\operatorname{argmin}_I L_n.
+   \tag{1.2}
+   \]
+
+More generally, if
+\[
+L_n(x_n)\le\min_I L_n+\zeta_n,
+\]
+then
+\[
+L(x_n)-m\le2e_n+\zeta_n.
+\tag{1.3}
+\]
+
+### Proof
+
+Compactness and continuity give all the stated minima. Distance to a nonempty set is \(1\)-Lipschitz, so \(D_\delta\) is compact. If its minimum gap were zero, a point attaining it would belong to \(S\), contradicting its distance being at least \(\delta>0\).
+
+For \(s\in S\),
+\[
+L(x_n)
+\le L_n(x_n)+e_n
+\le L_n(s)+e_n+\zeta_n
+\le m+2e_n+\zeta_n.
+\]
+Set \(\zeta_n=0\) for exact minimizers. ∎
+
+## Corollary 1.2 — Transfer of all executed minimizers — **proved**
+
+For the network in the question, let
+\[
+e_{n,t}^{L}=\sup_{\eta\in[a,b]}|L_t^n(\eta)-L_t(\eta)|.
+\]
+For every selector, measurable or otherwise,
+\[
+\boxed{
+\mathbb P^*\!\left(
+\operatorname{dist}(\widehat\eta_n,S_t)\ge\delta
+\right)
+\le
+\mathbb P\!\left(e_{n,t}^{L}\ge g_{t,\delta}/2\right).
+}
+\tag{1.4}
+\]
+If \(D_{t,\delta}\) is empty, the left side is zero.
+
+In fact, the same bound holds simultaneously for every minimizer:
+\[
+\mathbb P^*\!\left(
+\sup_{\eta\in\operatorname{argmin}L_t^n}
+\operatorname{dist}(\eta,S_t)\ge\delta
+\right)
+\le
+\mathbb P\!\left(e_{n,t}^{L}\ge g_{t,\delta}/2\right).
+\tag{1.5}
+\]
+
+Your checked uniform convergence theorem therefore proves part **(a)**.
+
+For finitely many horizons, the concrete union bound is
+\[
+\begin{aligned}
+&\mathbb P^*\!\left(
+\exists t\le T:
+\sup_{\eta\in\operatorname{argmin}L_t^n}
+\operatorname{dist}(\eta,S_t)\ge\delta
+\right)\\
+&\qquad\le
+\sum_{\substack{t\le T\\D_{t,\delta}\ne\varnothing}}
+\mathbb P\!\left(e_{n,t}^{L}\ge g_{t,\delta}/2\right)
+\longrightarrow0.
+\end{aligned}
+\tag{1.6}
+\]
+
+The right-hand events are measurable: continuity lets one replace each supremum by a supremum over a fixed countable dense subset, together with the endpoints.
+
+---
+
+# 2. Exact Gaussian conditioning and the two-step law
+
+I use a version of the law that remains smooth at \(s=0\). This removes the singular \(2\times2\) inverses appearing in the proposed formula.
+
+## Lemma 2.1 — Gaussian matrix conditioned on forward and transposed queries — **proved**
+
+Let \(A\in\mathbb R^{n\times n}\) have independent \(N(0,1/n)\) entries. Let \(X\in\mathbb R^{n\times k}\), \(P\in\mathbb R^{n\times l}\) have full column rank, and condition on
+\[
+AX=Z,\qquad A^\top P=B.
+\]
+Assume compatibility
+\[
+X^\top B=Z^\top P.
+\]
+Write
+\[
+R=X^\top X/n,\quad S=P^\top P/n,\quad T=Z^\top P/n.
+\]
+Then the exact conditional law is
+\[
+\boxed{
+A=M+\Pi_P^\perp\widetilde A\Pi_X^\perp,
+}
+\tag{2.1}
+\]
+where \(\widetilde A\) is a fresh independent copy of \(A\), and
+\[
+\boxed{
+M=
+\frac1nZR^{-1}X^\top
++\frac1nPS^{-1}
+\left(B^\top-T^\top R^{-1}X^\top\right).
+}
+\tag{2.2}
+\]
+
+Consequently,
+\[
+\operatorname{Cov}(Ah\mid\text{history})
+=\frac{\|\Pi_X^\perp h\|^2}{n}\Pi_P^\perp,
+\tag{2.3}
+\]
+and
+\[
+\operatorname{Cov}(A^\top p\mid\text{history})
+=\frac{\|\Pi_P^\perp p\|^2}{n}\Pi_X^\perp.
+\tag{2.4}
+\]
+
+### Proof
+
+In matrix space with the Frobenius inner product, the kernel of the two constraint maps is
+\[
+\{Q:QX=0,\ Q^\top P=0\}
+=\{\Pi_P^\perp Q\Pi_X^\perp:Q\in\mathbb R^{n\times n}\}.
+\]
+Direct multiplication verifies \(MX=Z\) and \(M^\top P=B\). Also
+\[
+\Pi_P^\perp M\Pi_X^\perp=0,
+\]
+so \(M\) is orthogonal to the kernel. Orthogonal components of an isotropic Gaussian vector are independent. Conditioning fixes the orthogonal-complement component and leaves an independent Gaussian on the kernel. This proves (2.1); multiplying it proves (2.3)–(2.4).
+
+The same statement applies to adaptive queries: at each exposure, condition on the existing history, relative to which the new query vector is measurable. ∎
+
+## Lemma 2.2 — The probabilistic replacements used below — **proved**
+
+The projected Gaussian residual in (2.1) is **not** coordinatewise independent. The following inequalities justify replacing it by independent Gaussian coordinates in the limit.
+
+If \(\xi\sim N(0,I_n)\) is independent of a projection \(\Pi\) of rank \(r\), then, conditionally on \(\Pi,v\),
+\[
+\mathbb E\left[\frac1n\|\sqrt v\,\Pi\xi\|^2\right]=\frac{vr}{n},
+\]
+and hence
+\[
+\boxed{
+\mathbb P\left(
+n^{-1/2}\|\sqrt v\,\Pi\xi\|\ge\varepsilon
+\mid\Pi,v
+\right)\le\frac{vr}{n\varepsilon^2}.
+}
+\tag{2.5}
+\]
+For an even integer \(p\ge2\), the stronger moment version is
+\[
+\boxed{
+\mathbb E\|\sqrt v\,\Pi\xi\|_{p,n}^{p}
+\le
+v^{p/2}(p-1)!!\,\frac r n.
+}
+\tag{2.6}
+\]
+Indeed, each coordinate has variance \(v\Pi_{ii}\), and
+\[
+\sum_i\Pi_{ii}^{p/2}\le\sum_i\Pi_{ii}=r.
+\]
+
+For conditionally independent \(X_i\),
+\[
+\boxed{
+\mathbb P\left(
+\left|\frac1n\sum_i(X_i-\mathbb E[X_i\mid\mathcal H])\right|
+\ge\varepsilon\mid\mathcal H
+\right)
+\le
+\frac{\sum_i\operatorname{Var}(X_i\mid\mathcal H)}
+{n^2\varepsilon^2}.
+}
+\tag{2.7}
+\]
+
+Here is also an explicit scalar-coefficient replacement inequality. Suppose
+\[
+|\psi(\theta,z)-\psi(\theta',z)|
+\le H(z)\|\theta-\theta'\|,
+\]
+with \(\mathbb EH\le H_0\), \(\mathbb EH^2\le H_2\), and
+\(\mathbb E|\psi(\theta,Z)|^2\le V\). For independent \(Z_i\), any possibly dependent \(\theta_n\), and \(\delta,u,\varepsilon>0\),
+\[
+\begin{aligned}
+&\mathbb P\left(
+\left|\frac1n\sum_i\psi(\theta_n,Z_i)
+-\mathbb E\psi(\theta,Z)\right|
+\ge\delta(H_0+u)+\varepsilon
+\right)\\
+&\quad\le
+\mathbb P(\|\theta_n-\theta\|>\delta)
++\frac{H_2}{nu^2}
++\frac{V}{n\varepsilon^2}.
+\end{aligned}
+\tag{2.8}
+\]
+This follows by adding and subtracting \(\psi(\theta,Z_i)\), then applying Chebyshev twice.
+
+These inequalities give a finite induction over the queries
+\[
+Ah_0,\quad A^\top p_0,\quad Ah_s,\quad A^\top p_1,\quad Ah_\alpha.
+\tag{2.9}
+\]
+Polynomially weighted Lipschitz bounds handle the errors between queries using Hölder and (2.6). All required Gaussian moments are finite; §3 gives explicit dominating envelopes near the instance used in the theorem.
+
+Thus the conditional-Gaussian recursion below is identified with the deterministic Tensor-Programs limit assumed in the question. This step uses neither a new uniform convergence theorem nor an exchange of a derivative with a width limit.
+
+## Lemma 2.3 — A nonsingular two-step Gaussian law — **proved**
+
+Use independent standard Gaussians
+\[
+(U,Z_B,N)\quad\text{on the column space},\qquad
+(Z_H,E,V)\quad\text{on the row space}.
+\]
+Set
+\[
+B=\sqrt\beta Z_B,\qquad H=\sqrt q Z_H,\qquad
+h_0=\tanh U,\qquad u_s=U+s\,d(U)B,\qquad h_s=\tanh u_s.
+\]
+
+Define the divided difference by its integral extension:
+\[
+\Delta h_s
+=\int_0^1d(U+\theta s\,d(U)B)\,d(U)B\,d\theta.
+\tag{2.10}
+\]
+Then \(h_s=h_0+s\Delta h_s\). Put
+\[
+a_s=\mathbb E[h_0\Delta h_s],\qquad
+e_s=\Delta h_s-\frac{a_s}{q}h_0,\qquad
+\gamma_s^2=\mathbb E e_s^2.
+\tag{2.11}
+\]
+Therefore
+\[
+C(s)=q+s a_s,\qquad
+h_s=\frac{C(s)}q h_0+s e_s,\qquad
+\mathbb E[h_0e_s]=0.
+\tag{2.12}
+\]
+
+On the row space, define
+\[
+p_0=Vd(H),\qquad a_1=V+s\tanh H,
+\]
+\[
+\boxed{
+H_1=\frac{C(s)}qH+s\gamma_sE+s(C(s)+D(s))p_0,
+\qquad p_1=a_1d(H_1).
+}
+\tag{2.13}
+\]
+Here and below the square roots \(\gamma_s,\sigma_s\) are positive.
+
+Define
+\[
+\Pi_s=\int_0^1\partial_s p_1(\theta s)\,d\theta,
+\tag{2.14}
+\]
+so \(p_1=p_0+s\Pi_s\), and put
+\[
+\vartheta_s=\mathbb E[p_0\Pi_s],\qquad
+\rho_s=\beta+s\vartheta_s,
+\]
+\[
+\sigma_s^2=\mathbb E\Pi_s^2-\frac{\vartheta_s^2}{\beta},
+\qquad
+R_s=\frac{\Pi_s-(\vartheta_s/\beta)p_0}{\sigma_s},
+\tag{2.15}
+\]
+\[
+\tau_s=\mathbb E[Hp_1],\qquad
+\zeta_s=\mathbb E[Ep_1].
+\tag{2.16}
+\]
+
+The second backward variable is
+\[
+\boxed{
+b_1=
+\left(\frac{\tau_s}{q}+s\rho_s\right)h_0
++\frac{\zeta_s}{\gamma_s}e_s
++\frac{\rho_s}{\beta}B+s\sigma_sN,
+\qquad
+c_1=d(u_s)b_1.
+}
+\tag{2.17}
+\]
+
+For a second effective step \(\alpha\), let
+\[
+h_\alpha=\tanh(u_s+\alpha c_1),
+\]
+\[
+k_0=\mathbb E[h_0h_\alpha],\quad
+k_1=\mathbb E[e_sh_\alpha],\quad
+m_B=\mathbb E[Bh_\alpha],\quad
+m_N=\mathbb E[Nh_\alpha],
+\tag{2.18}
+\]
+\[
+v=\mathbb E h_\alpha^2-\frac{k_0^2}{q}-\frac{k_1^2}{\gamma_s^2},
+\tag{2.19}
+\]
+and
+\[
+\boxed{
+\mu=
+\frac{Hk_0}{q}
++\frac{Ek_1}{\gamma_s}
++\frac{p_0m_B}{\beta}
++R_sm_N
++s p_0k_0
++\alpha p_1\mathbb E[h_sh_\alpha].
+}
+\tag{2.20}
+\]
+The variance \(v\) is nonnegative: it is the squared \(L^2\)-distance of \(h_\alpha\) from \(\operatorname{span}(h_0,e_s)\).
+
+With one further independent standard Gaussian \(Z\), define
+\[
+\Psi(m,v)=\mathbb E_Z\tanh(m+\sqrt v\,Z)
+\]
+and
+\[
+\boxed{
+g(s,\alpha)=
+\mathbb E_{\rm row}
+\left[(a_1+\alpha\tanh H_1)\Psi(\mu,v)\right].
+}
+\tag{2.21}
+\]
+Then
+\[
+\boxed{
+f_2^\infty(\eta;y)
+=g\!\left(\eta y,\ \eta\{y-F(\eta y)\}\right).
+}
+\tag{2.22}
+\]
+
+### Proof: the first transpose correction
+
+After exposing \(Ah_0\) and \(A^\top p_0\), the limiting conditional mean of \(Ah_s\) contains
+\[
+\frac{C(s)}qH+\frac{\mathbb E[Bh_s]}{\beta}p_0.
+\]
+Gaussian integration by parts in \(B\) gives
+\[
+\mathbb E[Bh_s]
+=\beta\,\mathbb E[\partial_B h_s]
+=s\beta D(s).
+\tag{2.23}
+\]
+The derivative is bounded by \(|s|\); Gaussian density decay justifies integration by parts. The remaining Gaussian variance is
+\[
+Q(s)-C(s)^2/q=s^2\gamma_s^2.
+\]
+Using the signed smooth coupling \(s\gamma_sE\),
+\[
+Ah_s\rightsquigarrow\frac{C(s)}qH+sD(s)p_0+s\gamma_sE.
+\]
+The explicit first update \(A_1=A+s p_0h_0^\top/n\) adds \(sC(s)p_0\). This proves (2.13).
+
+### Proof: the second transpose correction
+
+The orthogonal column basis \((h_0,e_s)\) has Gram matrix
+\[
+\operatorname{diag}(q,\gamma_s^2),
+\]
+and its forward images under the original \(A\) are
+\[
+(H,\ D(s)p_0+\gamma_sE).
+\]
+In Lemma 2.1, removing the already exposed \(p_0\)-component gives
+\[
+t_1-\frac{\rho_s}{\beta}t_0=(\tau_s,\gamma_s\zeta_s).
+\]
+Thus
+\[
+A^\top p_1\rightsquigarrow
+\frac{\tau_s}{q}h_0+\frac{\zeta_s}{\gamma_s}e_s
++\frac{\rho_s}{\beta}B+s\sigma_sN.
+\tag{2.24}
+\]
+The transpose of the explicit first update adds \(s\rho_s h_0\). This is (2.17).
+
+### Proof: the final forward correction
+
+The orthogonal row basis \((p_0,R_s)\) has Gram matrix
+\[
+\operatorname{diag}(\beta,1).
+\]
+For \(s\ne0\),
+\[
+A^\top R_s\rightsquigarrow
+\frac{\tau_s}{s q\sigma_s}h_0
++\frac{\zeta_s}{s\gamma_s\sigma_s}e_s+N.
+\tag{2.25}
+\]
+At zero, the quotients extend through
+\[
+\tau_s/s=\mathbb E[H\Pi_s],\qquad
+\zeta_s/s=\mathbb E[E\Pi_s].
+\]
+
+Substitution in (2.2) cancels the \(D(s)\) terms between forward regression and the \(p_0\) correction. It also cancels the two deterministic components in (2.25). The remaining conditional mean under the original \(A\) is
+\[
+\frac{Hk_0}{q}+\frac{Ek_1}{\gamma_s}
++\frac{p_0m_B}{\beta}+R_sm_N.
+\]
+The two explicit updates of \(A\) add the last two terms of (2.20). The readout becomes \(a_1+\alpha\tanh H_1\), proving (2.21).
+
+Finally, \(f_0^\infty=0\), so the first effective step is \(s=\eta y\). The second is
+\[
+\alpha=-\eta(f_1^\infty-y)=\eta(y-F(s)).
+\]
+This proves (2.22). ∎
+
+---
+
+# 3. Regularity with an explicit bound
+
+The constants in this section are large so that checking their arithmetic requires little optimization.
+
+## Lemma 3.1 — Elementary pivot bounds — **proved**
+
+At \(s=0\),
+\[
+e_0=d(U)^2B,\qquad
+\gamma_0^2=\beta\,\mathbb E d(U)^4.
+\]
+Let
+\[
+k=q+\alpha_0,\qquad
+T=\gamma_0E+kVd(H).
+\]
+Then
+\[
+\Pi_0=\tanh H\,d(H)+Vd'(H)T,
+\qquad
+\mathbb E[p_0\Pi_0]=0.
+\]
+Put \(P=\mathbb E\Pi_0^2\). The following bounds hold:
+\[
+\boxed{
+q\ge2^{-5},\quad
+\beta\ge2^{-6},\quad
+\gamma_0^2\ge2^{-16},\quad
+P\ge2^{-30}.
+}
+\tag{3.1}
+\]
+
+### Proof
+
+The standard Gaussian density is at least \(1/6\) on \([-1,1]\). Also
+\[
+\tanh(1/2)\ge \frac12-\frac{(1/2)^3}{3}=\frac{11}{24},
+\]
+so
+\[
+q\ge\frac16(11/24)^2>2^{-5}.
+\]
+Since \(\cosh1\le2\), \(d(x)\ge1/4\) for \(|x|\le1\). Using \(q\le1\),
+\[
+\beta\ge1/48>2^{-6},\qquad
+\mathbb E d(U)^4\ge1/768,
+\]
+and hence \(\gamma_0^2>2^{-16}\).
+
+Conditioning \(\Pi_0\) on \(H,V\) and retaining its variance in \(E\),
+\[
+P\ge4\gamma_0^2\mathbb E[\tanh(H)^2d(H)^2].
+\]
+On \(1/2\le|Z_H|\le1\), use
+\[
+\tanh|H|\ge|H|/2,\qquad d(H)\ge1/4,\qquad q\ge1/32.
+\]
+The event has probability at least \(1/6\), giving
+\[
+\mathbb E[\tanh(H)^2d(H)^2]\ge2^{-16}.
+\]
+Thus \(P\ge2^{-30}\). ∎
+
+## Lemma 3.2 — Explicit \(C^8\) bound — **proved**
+
+Set
+\[
+\boxed{
+r_*=2^{-30\,000\,000},\qquad M=2^{2^{36}}.
+}
+\tag{3.2}
+\]
+On
+\[
+|s|\le r_*,\qquad |\alpha|\le1,
+\]
+the function \(g\) is \(C^8\), and
+\[
+\boxed{
+|\partial_s^j\partial_\alpha^k g(s,\alpha)|\le M
+\qquad(j+k\le8).
+}
+\tag{3.3}
+\]
+
+### Proof: domination and arithmetic rules
+
+Let
+\[
+W=1+\sum_{i=1}^7|Z_i|
+\]
+for independent standard Gaussians. For \(1\le d\le4096\),
+\[
+\mathbb EW^d\le(16d)^d\le2^{65536}.
+\tag{3.4}
+\]
+The first inequality follows from Minkowski and
+\(\|Z\|_d\le\sqrt{2d}\).
+
+An entry \((e,d)\) below means that every derivative under consideration is bounded pointwise by \(2^eW^d\). Through derivative order ten, the following rules suffice:
+
+| Operation | Resulting bound |
+|---|---|
+| Sum | \((\max(e_1,e_2)+1,\max(d_1,d_2))\) |
+| Product | \((e_1+e_2+10,d_1+d_2)\) |
+| Expectation | \((e+65536,0)\) |
+| Composition with \(\tanh\) or \(d\) | \((10e+200,10d)\) |
+| \(f^{-1},f^{1/2},f^{-1/2}\), for deterministic \(f\ge2^{-\ell}\) | \((10e+11\ell+200,0)\) |
+| Integral divided difference \(\int_0^1 f'(\theta s)d\theta\) | Same bound, one fewer available derivative |
+
+For the composition rules, differentiation of
+\[
+P_{j+1}(t)=(1-t^2)P_j'(t),\qquad P_0(t)=t,
+\]
+gives
+\[
+\|\tanh^{(j)}\|_\infty\le2^j j!.
+\tag{3.5}
+\]
+The product rule and the partition form of repeated chain differentiation then give the displayed rules; \(2^{200}\) exceeds all sums of coefficients needed through order ten.
+
+Applying these rules gives this table:
+
+| Quantity | \(e\) | \(d\) |
+|---|---:|---:|
+| \(\Delta h_s\) | 64 | 11 |
+| \(a_s\) | 65,600 | 0 |
+| Gram entries of \((h_0,\Delta h_s)\) | 66,000 | 0 |
+| \(e_s\) | 67,000 | 11 |
+| \(\gamma_s^2=\mathbb E\Delta h_s^2-a_s^2/q\) | 133,000 | 0 |
+| \(C,D\) | 67,000 | 0 |
+| \(\gamma_s,\gamma_s^{-1}\) | 1,331,000 | 0 |
+| \(H_1\) | 1,332,000 | 1 |
+| \(p_1,\Pi_s\) | 13,400,000 | 11 |
+| \(\vartheta_s,\tau_s,\zeta_s\) | 14,000,000 | 0 |
+| \(\rho_s\) | 14,001,000 | 0 |
+| \(\sigma_s^2\) | 29,000,000 | 0 |
+| \(\sigma_s,\sigma_s^{-1}\) | 291,000,000 | 0 |
+| \(R_s\) | 306,000,000 | 11 |
+| \(b_1\) | 292,000,000 | 11 |
+| \(c_1\) | 293,000,000 | 22 |
+| \(u_s+\alpha c_1\) | 294,000,000 | 22 |
+| \(h_\alpha\) | 2,941,000,000 | 220 |
+| \(k_0,k_1,m_B,m_N,\mathbb E[h_sh_\alpha]\) | 2,942,000,000 | 0 |
+| \(v\) | 5,887,000,000 | 0 |
+| \(\mu\) | 3,300,000,000 | 11 |
+| \(\Psi(\mu,v)\) | 58,870,000,200 | 110 |
+| Final integrand and its expectation | \(<60,000,000,000\) | \(\le121\) |
+
+The rows through \(p_1\) allow ten \(s\)-derivatives. Forming \(\Pi_s\) leaves nine; the final rows require only eight total derivatives.
+
+The pivot argument is sequential:
+
+1. From \(|(\gamma_s^2)'|\le2^{133000}\) and \(\gamma_0^2\ge2^{-16}\),
+   \[
+   |s|\le2^{-140000}\Longrightarrow\gamma_s^2\ge2^{-17}.
+   \]
+2. This proves the rows through \(\sigma_s^2\).
+3. From its derivative bound and \(P\ge2^{-30}\),
+   \[
+   |s|\le r_*\Longrightarrow\sigma_s^2\ge2^{-31}.
+   \]
+4. The remaining rows follow.
+
+The largest power inside any expectation is \(440\), so (3.4) supplies an explicit integrable dominator for every differentiation under expectation.
+
+### Proof: the variance-zero boundary
+
+Do not differentiate \(\sqrt v\). Gaussian integration by parts gives
+\[
+\partial_m^j\partial_v^k\Psi(m,v)
+=
+2^{-k}\mathbb E\left[
+\tanh^{(j+2k)}(m+\sqrt v\,Z)
+\right]
+\tag{3.6}
+\]
+for \(v>0\). For \(j+k\le8\), these are bounded by \(2^{64}\). Dominated convergence gives their continuous limits at \(v=0\).
+
+For an ordinary open-domain \(C^8\) chain rule, extend to \(v<0\) by
+\[
+\Psi_{\rm ext}(m,v)
+=\sum_{k=0}^8\frac{v^k}{2^k k!}\tanh^{(2k)}(m).
+\tag{3.7}
+\]
+All mixed derivatives of total order at most eight match at zero. Along the actual nonnegative variance, the derivative bounds remain those in (3.6).
+
+Finally,
+\[
+60\,000\,000\,000<2^{36},
+\]
+so the last table row is smaller than \(M\). ∎
+
+## Lemma 3.3 — Identities and parity — **proved**
+
+On the preceding domain,
+\[
+g(s,0)=F(s),\qquad g(0,\alpha)=F(\alpha),
+\tag{3.8}
+\]
+and
+\[
+g(-s,-\alpha)=-g(s,\alpha).
+\tag{3.9}
+\]
+Moreover,
+\[
+\boxed{
+g_\alpha(s,0)=K_1(s)
+:=\mathbb E\tanh(H_1)^2
++Q(s)\mathbb E p_1^2+\mathbb E c_1^2,
+}
+\tag{3.10}
+\]
+and \(K_1\) is even.
+
+### Proof
+
+At \(\alpha=0\),
+\[
+k_0=C,\quad k_1=s\gamma_s^2,\quad
+m_B=s\beta D,\quad m_N=0,\quad v=0,
+\]
+so \(\mu=H_1\), proving the first identity in (3.8). At \(s=0\), \(m_N=0\); combining the independent \(E\)-Gaussian and the final Gaussian in \(\Psi\) recovers exactly the one-step law.
+
+Parity follows by negating the initial readout and both effective steps. Both hidden-layer states are unchanged, and the readout/output changes sign. The initialization law is invariant under that transformation.
+
+For (3.10), put \(j=d(u_s)c_1=d(u_s)^2b_1\). Since \(v\ge0\) and \(v(s,0)=0\), \(v_\alpha(s,0)=0\). Differentiating \(\mu\) gives
+\[
+\begin{aligned}
+\mu_\alpha(s,0)
+={}&\frac{H\mathbb E[h_0j]}q
++\frac{E\mathbb E[e_sj]}{\gamma_s}
++\frac{p_0\mathbb E[Bj]}{\beta}
++R_s\mathbb E[Nj]\\
+&+s p_0\mathbb E[h_0j]+p_1Q(s).
+\end{aligned}
+\]
+The identity \(\mathbb E[p_1R_s]=s\sigma_s\), together with (2.17), yields
+\[
+\mathbb E[p_1\mu_\alpha(s,0)]
+=\mathbb E[b_1j]+Q(s)\mathbb E p_1^2.
+\]
+The derivative of the readout contributes \(\mathbb E\tanh(H_1)^2\). This proves (3.10). All exchanges are justified by Lemma 3.2. ∎
+
+In particular, parity and (3.3) give
+\[
+\boxed{
+|g_{\alpha\alpha}(s,\alpha)|,\ |g_{s\alpha}(s,\alpha)|
+\le M(|s|+|\alpha|).
+}
+\tag{3.11}
+\]
+
+---
+
+# 4. The two Taylor coefficients and their certificate
+
+## Lemma 4.1 — Explicit coefficient formulas — **proved**
+
+Write
+\[
+m_j=\mathbb E d(U)^j,\qquad b_j=\mathbb E d(H)^j,
+\]
+and set
+\[
+q=1-m_1,\quad \beta=b_2,\quad
+k=q+m_2,\quad \lambda^2=\beta m_4,\quad a=m_3-m_4.
+\]
+Then
+\[
+K=1-b_1+\beta k.
+\]
+
+Define
+\[
+\begin{aligned}
+c={}&
+\beta^2(-m_3+3m_4-3m_5)
++2\beta ak(5b_3-4b_2)\\
+&+\lambda^2k(2b_2-3b_3)
++k^3(2b_4-3b_5)\\
+&-\beta a(3b_2-2b_1)
+-\lambda^2(b_1-b_2)
+-k^2(b_3-b_4).
+\end{aligned}
+\tag{4.1}
+\]
+
+For the kernel coefficient, define
+\[
+L=3b_2-2b_1-2k(5b_3-4b_2),
+\]
+\[
+P=(1+4\lambda^2)(b_2-b_3)
+-4k(b_3-b_4)+12k^2(b_4-b_5),
+\tag{4.2}
+\]
+\[
+\begin{aligned}
+\rho_2={}&2\beta a(5b_3-4b_2)
++\lambda^2(2b_2-3b_3)\\
+&+3k^2(2b_4-3b_5)-2k(b_3-b_4),
+\end{aligned}
+\]
+\[
+Z_2=2[k(2b_2-3b_3)-(b_1-b_2)],
+\]
+\[
+Q_2=\beta(3m_4-2m_3),\qquad
+\chi_2=Q_2(3b_2-2b_1)+k^2(3b_4-2b_3),
+\]
+and
+\[
+\begin{aligned}
+\kappa_2={}&
+\chi_2+\beta Q_2+kP+2k\rho_2
++(\beta+L)^2(m_2-m_3)\\
+&-8\beta(\beta+L)(m_3-m_4)
++2\beta Z_2m_4+24\beta^2m_4-30\beta^2m_5.
+\end{aligned}
+\tag{4.3}
+\]
+
+Then, for \(|s|\le r_*\),
+\[
+\boxed{
+|F(s)-Ks-cs^3|\le M|s|^5,
+}
+\tag{4.4}
+\]
+\[
+\boxed{
+|F'(s)-K-3cs^2|\le M|s|^4,
+}
+\tag{4.5}
+\]
+\[
+\boxed{
+|K_1(s)-K-\kappa_2s^2|\le M|s|^4.
+}
+\tag{4.6}
+\]
+
+### Proof of the coefficients
+
+The elementary derivatives are
+\[
+\phi'=d,\qquad
+\phi''=-2\phi d,\qquad
+\phi'''=4d-6d^2.
+\]
+Taylor differentiation of the column expectations gives
+\[
+C(s)=q-\beta a s^2+O(s^4),
+\]
+\[
+D(s)=m_2+\beta(2m_4-3m_5)s^2+O(s^4),
+\]
+\[
+Q(s)=q+\beta(3m_4-2m_3)s^2+O(s^4).
+\tag{4.7}
+\]
+These equalities are used here only to identify derivatives at zero; explicit remainders are supplied by (4.4)–(4.6).
+
+With \(z=\tanh H\), \(e=d(H)\),
+\[
+H_1
+=H+s(\lambda E+kVe)
++s^2\left(-\frac{\beta a}{q}\right)H
++s^3(j_3Ve+\lambda_3E)+O(s^4),
+\]
+where
+\[
+j_3=\beta(-m_3+3m_4-3m_5).
+\]
+The \(\lambda_3\) contribution to \(F\)'s cubic coefficient vanishes because it is proportional to \(VE\). Expanding
+\[
+F(s)=\mathbb E[(V+sz)\tanh H_1]
+\]
+and using
+\[
+\mathbb E[Hze^j]
+=q\bigl((2j+1)b_{j+1}-2jb_j\bigr)
+\tag{4.8}
+\]
+gives (4.1). Equation (4.8) is Gaussian integration by parts; its derivative and boundary terms are bounded by a polynomial times the Gaussian density.
+
+For the kernel, integrate out \(N\) in (2.17). Write
+\[
+M_s=
+\left(\frac{\tau_s}{q}+s\rho_s\right)h_0
++\frac{\zeta_s}{\gamma_s}e_s+\frac{\rho_s}{\beta}B,
+\]
+\[
+\omega_s=\mathbb E p_1^2-\rho_s^2/\beta.
+\]
+Then (3.10) becomes the regular formula
+\[
+K_1(s)=
+\mathbb E\tanh(H_1)^2
++Q(s)\mathbb E p_1^2
++\mathbb E[d(u_s)^2(M_s^2+\omega_s)].
+\tag{4.9}
+\]
+Direct differentiation gives
+\[
+\begin{array}{ll}
+\rho_s=\beta+\rho_2s^2+O(s^4),&
+\tau_s=qLs+O(s^3),\\
+\zeta_s=\lambda Z_2s^2+O(s^4),&
+\omega_s=Ps^2+O(s^4),
+\end{array}
+\]
+and
+\[
+M_s=B+s(\beta+L)h_0
++s^2(Z_2d(U)^2+\rho_2/\beta)B+O(s^3).
+\tag{4.10}
+\]
+Also
+\[
+d(u_s)^2
+=d(U)^2-4s h_0d(U)^3B
++s^2(8d(U)^4-10d(U)^5)B^2+O(s^3).
+\tag{4.11}
+\]
+Substituting (4.10)–(4.11) into (4.9), using
+\(\mathbb EB^2=\beta\), \(\mathbb EB^4=3\beta^2\), gives exactly (4.3).
+
+Finally, \(F\) is odd, \(K_1\) is even, and Lemma 3.2 bounds the required fifth and fourth derivatives. Taylor’s integral remainder gives (4.4)–(4.6), with the factorials discarded to simplify constants. ∎
+
+## Lemma 4.2 — Rational moment certificate — **proved**
+
+The coefficients satisfy
+\[
+\boxed{
+\frac34\le K\le\frac45,\qquad
+-\frac12\le c\le-\frac{49}{100},\qquad
+-2\le\kappa_2\le-\frac{19}{10}.
+}
+\tag{4.12}
+\]
+
+### Proof: fixed grid and analytic errors
+
+For \(j=0,\ldots,5\) and \(q\in[1/4,1]\), define
+\[
+I_j(q)=\int_0^\infty e^{-x^2/(2q)}d(x)^j\,dx.
+\]
+Then
+\[
+m_j=I_j(1)/I_0(1),\qquad
+b_j=I_j(q)/I_0(q).
+\tag{4.13}
+\]
+Thus no approximation to \(\pi\) is needed.
+
+Use composite Simpson quadrature on
+\[
+x_i=i/128,\qquad i=0,\ldots,1024.
+\tag{4.14}
+\]
+If
+\[
+\frac{d^r}{dx^r}d(x)^j=d(x)^jP_r(\tanh x),
+\]
+then
+\[
+P_{r+1}=(1-t^2)P_r'-2jtP_r,
+\qquad
+\|P_r\|_1\le2^r(j)_r.
+\]
+For \(j\le5\), derivative bounds through order four are
+\[
+1,\ 10,\ 120,\ 1680,\ 26880.
+\]
+For \(e^{-x^2/(2q)}\), uniformly in \(q\in[1/4,1]\), bounds are
+\[
+1,\ 2,\ 12,\ 72,\ 624.
+\]
+These follow from its explicit derivatives and
+\[
+|w|^\ell e^{-w^2/2}\le\ell!.
+\]
+Leibniz therefore gives
+\[
+\left|\frac{d^4}{dx^4}
+\left(e^{-x^2/(2q)}d(x)^j\right)\right|
+\le52464<60000.
+\]
+The Simpson error plus the tail is bounded by
+\[
+\frac{8\cdot60000}{180\cdot128^4}+2^{-35}<10^{-5},
+\tag{4.15}
+\]
+because
+\[
+\int_8^\infty e^{-x^2/(2q)}dx
+\le\frac q8e^{-32/q}\le2^{-35}.
+\tag{4.16}
+\]
+
+At every grid point, exponentials are enclosed as follows. For \(0\le a\le128\), evaluate the degree-20 alternating Taylor polynomial for \(e^{-a/256}\), enlarge the interval by \(2^{-80}\), then square eight times. The initial remainder obeys
+\[
+\frac{2^{-21}}{21!}<2^{-80}.
+\tag{4.17}
+\]
+All operations are outward-rounded integer interval operations with denominator \(2^{80}\). Compute
+\[
+d(x)=\frac{4e^{-2x}}{(1+e^{-2x})^2}.
+\]
+Normalize the integral intervals using (4.13).
+
+The \(q\)-interval obtained from \(1-m_1\) lies in \([1/4,1]\). Since \(b_j(q)\) decreases with \(q\), evaluating at its two rational endpoints encloses the desired \(b_j\).
+
+The attached finite certificate performs precisely these operations and gives these rational enclosures:
+
+| Quantity | Certified enclosure |
+|---|---:|
+| \(K\) | \([782983,783116]/10^6\) |
+| \(c\) | \([-494945,-494434]/10^6\) |
+| \(\kappa_2\) | \([-1923332,-1918243]/10^6\) |
+| \(P\) | \([330952,332457]/10^6\) |
+
+They imply (4.12). The script also evaluates (4.3) directly and checks its required enclosure independently of its shorter algebraic implementation. ∎
+
+---
+
+# 5. The complete two-step instance
+
+## Theorem 5.1 — Unique interior two-step optimum — **proved**
+
+Let
+\[
+0<y\le y_0:=2^{-2^{40}},
+\qquad
+I_y=[K^{-1}+4y^2,\ K^{-1}+7y^2].
+\]
+There is a unique \(\eta_*\in I_y^\circ\) with \(f_2^\infty(\eta_*;y)=y\), and
+\[
+|f_2^\infty(\eta;y)-y|
+\ge\frac{y^3}{2}|\eta-\eta_*|
+\qquad(\eta\in I_y).
+\tag{5.1}
+\]
+All three layers receive nonzero second updates at \(\eta_*\).
+
+### Proof
+
+Write
+\[
+\eta=K^{-1}+\xi y^2,\qquad 4\le\xi\le7,
+\]
+and define
+\[
+s=\eta y,\qquad
+r_1=F(s)-y,\qquad
+\alpha=-\eta r_1.
+\]
+The constants satisfy
+\[
+\eta\le2,\qquad 2y<r_*,
+\qquad
+2^{20}My^2<\frac1{100}.
+\tag{5.2}
+\]
+These follow directly by comparing the integer exponents in the definitions of \(M,r_*,y_0\).
+
+### Step 1: the first-step residual stays positive
+
+Using (4.4),
+\[
+\left|
+\frac{r_1}{y^3}-K\xi-\frac{c}{K^3}
+\right|
+\le128My^2.
+\tag{5.3}
+\]
+For example,
+\[
+|\eta^3-K^{-3}|
+\le7y^2(2^2+2\cdot2+2^2)
+=84y^2,
+\]
+and the fifth-order remainder contributes at most \(32My^2\) after division by \(y^3\).
+
+The leading term obeys
+\[
+K\xi+c/K^3
+\ge3-\frac{1/2}{(3/4)^3}
+=\frac{49}{27}.
+\]
+Using (5.2),
+\[
+\boxed{y^3\le r_1\le6y^3.}
+\tag{5.4}
+\]
+Therefore
+\[
+|\alpha|\le12y^3<1.
+\tag{5.5}
+\]
+Also (4.5) gives
+\[
+|r_1'|\le2y,\qquad |\alpha'|\le6y.
+\tag{5.6}
+\]
+
+### Step 2: exact residual factorization
+
+Define
+\[
+\bar k(s,\alpha)=\int_0^1g_\alpha(s,t\alpha)\,dt,
+\qquad
+B(\eta)=1-\eta\bar k(s,\alpha).
+\tag{5.7}
+\]
+The fundamental theorem of calculus gives the exact identity
+\[
+g(s,\alpha)-F(s)=\alpha\bar k(s,\alpha).
+\]
+Since \(\alpha=-\eta r_1\),
+\[
+\boxed{
+f_2^\infty(\eta;y)-y=r_1(\eta)B(\eta).
+}
+\tag{5.8}
+\]
+
+### Step 3: signs of \(B\) at the endpoints
+
+By (3.11),
+\[
+|\bar k(s,\alpha)-K_1(s)|
+\le M|\alpha|(|s|+|\alpha|).
+\]
+Using (4.6), \(|s|\le2y\), and (5.5),
+\[
+\boxed{
+|\bar k(s,\alpha)-K-\kappa_2s^2|
+\le52My^4.
+}
+\tag{5.9}
+\]
+Consequently,
+\[
+\left|
+\frac{B(\eta)}{y^2}
++K\xi+\frac{\kappa_2}{K^3}
+\right|
+\le512My^2.
+\tag{5.10}
+\]
+
+At the left endpoint, the certified coefficient bounds give
+\[
+-4K-\frac{\kappa_2}{K^3}
+\ge-\frac{16}{5}
++\frac{19/10}{(4/5)^3}
+=\frac{327}{640}>\frac12.
+\tag{5.11}
+\]
+At the right endpoint,
+\[
+-7K-\frac{\kappa_2}{K^3}
+\le-\frac{21}{4}
++\frac2{(3/4)^3}
+=-\frac{55}{108}<-\frac12.
+\tag{5.12}
+\]
+Thus
+\[
+B(a)>y^2/4,\qquad B(b)<-y^2/4.
+\tag{5.13}
+\]
+
+### Step 4: \(B\) is strictly decreasing
+
+From (3.11), (5.5), and (5.6),
+\[
+|\bar k_s|,\ |\bar k_\alpha|\le3My.
+\]
+Differentiating (5.7),
+\[
+B'=-\bar k-\eta(\bar k_s\,y+\bar k_\alpha\alpha').
+\]
+Using (5.9),
+\[
+\boxed{|B'+K|\le51My^2.}
+\tag{5.14}
+\]
+Therefore, by (5.2) and \(K\ge3/4\),
+\[
+\boxed{B'(\eta)\le-\frac12\qquad(\eta\in I_y).}
+\tag{5.15}
+\]
+
+The intermediate value theorem and (5.13) give a zero \(\eta_*\in I_y^\circ\); (5.15) gives uniqueness and
+\[
+|B(\eta)|\ge\frac12|\eta-\eta_*|.
+\]
+Combining with (5.4) and (5.8) proves (5.1), and squaring proves (0.3).
+
+### Step 5: nondegeneracy of both training steps
+
+The first effective step is \(s>0\). The second satisfies
+\[
+\alpha=-\eta r_1<0,\qquad |\alpha|\ge\eta y^3>0.
+\]
+For the second readout update, \(H_1\), conditional on \(H,V\), has Gaussian coefficient \(s\gamma_s>0\), so
+\[
+\mathbb E\tanh(H_1)^2>0.
+\]
+For the second matrix update,
+\[
+\mathbb E p_1^2>0,\qquad Q(s)>0.
+\]
+Indeed, the component of \(p_1\) orthogonal to \(p_0\) has squared norm \(s^2\sigma_s^2>0\).
+
+For the second first-layer update, \(b_1\), conditional on \(U,B\), has variance \(s^2\sigma_s^2>0\). Since \(d(u_s)>0\),
+\[
+\mathbb E c_1^2>0.
+\]
+Thus none of the three second updates vanishes in the limiting law. The first updates are nonzero by the same positivity facts at initialization. ∎
+
+## Corollary 5.2 — Full two-step width transfer — **proved**
+
+Let
+\[
+e_{n,2}^{f}
+=\sup_{\eta\in I_y}|f_2(n,\eta)-f_2^\infty(\eta)|.
+\]
+Every executed argmin selector satisfies the deterministic inequality
+\[
+\boxed{
+|\widehat\eta_n-\eta_*|
+\le\frac4{y^3}e_{n,2}^{f}.
+}
+\tag{5.16}
+\]
+
+Indeed, optimality implies
+\[
+|f_2(n,\widehat\eta_n)-y|
+\le|f_2(n,\eta_*)-y|
+\le e_{n,2}^{f}.
+\]
+Hence
+\[
+|f_2^\infty(\widehat\eta_n)-y|\le2e_{n,2}^{f},
+\]
+and apply (5.1).
+
+Thus, for every \(\delta>0\),
+\[
+\boxed{
+\mathbb P^*(|\widehat\eta_n-\eta_*|\ge\delta)
+\le
+\mathbb P\left(e_{n,2}^{f}\ge\frac{y^3\delta}{4}\right)
+\longrightarrow0.
+}
+\tag{5.17}
+\]
+
+This proves the requested end-goal theorem for \(T=t=2\).
+
+---
+
+# 6. Explicit non-collapse for every fixed horizon
+
+This does not require differentiating a Tensor-Programs formula.
+
+Use normalized vector norms
+\[
+\|x\|_{p,n}=\left(n^{-1}\sum_i|x_i|^p\right)^{1/p}
+\]
+and the parameter increment norm
+\[
+\|\Delta\theta\|_\Sigma
+=\|\Delta u\|_{2,n}+\|\Delta A\|_F+\|\Delta a\|_{2,n}.
+\]
+
+## Lemma 6.1 — Local gradient estimates — **proved**
+
+Suppose
+\[
+\|A_0\|_{\rm op}\le8,\qquad
+\|a_0\|_{4,n}\le2,\qquad
+\|b_0\|_{4,n}\le2.
+\tag{6.1}
+\]
+For \(\delta=\|\theta-\theta_0\|_\Sigma\le1\),
+\[
+\|\nabla f(\theta)\|_\Sigma\le31,
+\]
+\[
+\|\nabla f(\theta)-\nabla f(\theta_0)\|_\Sigma
+\le128\sqrt\delta.
+\tag{6.2}
+\]
+At initialization,
+\[
+\|\nabla f(\theta_0)\|_\Sigma\le19,\qquad
+K_0:=\|\nabla f(\theta_0)\|_{\rm Hilbert}^2\le261.
+\tag{6.3}
+\]
+The Hilbert structure uses normalized Euclidean norms for \(u,a\) and ordinary Frobenius norm for \(A\), so
+\[
+\nabla f=(c,\ ph^\top/n,\ z).
+\]
+
+### Proof
+
+Throughout the unit neighborhood,
+\[
+\|A\|_{\rm op}\le9,\quad\|a\|_{2,n}\le3,\quad
+\|h\|_{2,n},\|z\|_{2,n}\le1.
+\]
+The gradient-component norms are therefore at most \(27,3,1\).
+
+Writing \(w=A\tanh u\),
+\[
+\|w-w_0\|_{2,n}\le9\delta.
+\]
+The inequalities
+\[
+|\tanh x-\tanh y|\le|x-y|,\qquad
+|d(x)-d(y)|\le\min(1,2|x-y|)
+\]
+give
+\[
+\|d(w)-d(w_0)\|_{4,n}
+\le\sqrt2\,\|w-w_0\|_{2,n}^{1/2}.
+\]
+Hölder then yields, successively,
+\[
+\|p-p_0\|_{2,n}\le10\sqrt\delta,
+\]
+\[
+\|b-b_0\|_{2,n}\le83\sqrt\delta,
+\qquad
+\|c-c_0\|_{2,n}\le86\sqrt\delta,
+\]
+\[
+\|ph^\top/n-p_0h_0^\top/n\|_F\le12\sqrt\delta,
+\qquad
+\|z-z_0\|_{2,n}\le9\sqrt\delta.
+\]
+Their sum is at most \(107\sqrt\delta\), proving (6.2). At initialization, component bounds \(16,2,1\) give (6.3).
+
+Integration along the straight segment also gives
+\[
+|f(\theta)-f_0-Df_0[\theta-\theta_0]|
+\le128\delta^{3/2}.
+\tag{6.4}
+\]
+∎
+
+## Lemma 6.2 — Finite-network expansion — **proved**
+
+Under (6.1), let \(t\ge1\), \(R=|y|+3\), and
+\[
+q_*=31t|\eta|R\le1.
+\]
+Then
+\[
+\boxed{
+|f_t^n(\eta)-f_0-t\eta(y-f_0)K_0|
+\le512q_*^{3/2}.
+}
+\tag{6.5}
+\]
+
+### Proof
+
+Inductively,
+\[
+\|\theta_j-\theta_0\|_\Sigma\le31j|\eta|R,
+\]
+because \(|f_j-y|\le R\) and the gradient norm is at most \(31\).
+
+Writing \(r_j=f_j-y\), \(g_j=\nabla f(\theta_j)\),
+\[
+|r_j-r_0|\le31q_*,
+\qquad
+\|g_j-g_0\|_\Sigma\le128\sqrt{q_*}.
+\]
+The exact update sum gives
+\[
+\|\theta_t-\theta_0+t\eta r_0g_0\|_\Sigma
+\le t|\eta|(589q_*+128R\sqrt{q_*}).
+\]
+Apply \(Df_0\), whose norm is at most \(19\), and use (6.4). The resulting coefficient is at most
+\[
+128+\frac{11191}{93}+\frac{2432}{31}<512.
+\]
+∎
+
+## Lemma 6.3 — Initialization probability bounds — **proved**
+
+Let \(\rho=81e^{-8}<1\), and let \(E_n\) denote (6.1). Then
+\[
+\boxed{\mathbb P(E_n^c)\le2^{28}/n+4\rho^n.}
+\tag{6.6}
+\]
+Also
+\[
+\mathbb P(|f_0|\ge\varepsilon)\le\frac1{n\varepsilon^2},
+\tag{6.7}
+\]
+and, for \(0<\varepsilon\le1,\ n\ge64/\varepsilon\),
+\[
+\boxed{
+\mathbb P(|K_0-K|\ge\varepsilon)
+\le\frac{2^{21}}{n\varepsilon^4}+2\rho^n.
+}
+\tag{6.8}
+\]
+
+### Proof
+
+Two \(1/4\)-nets, each of size at most \(9^n\), give
+\[
+\mathbb P(\|A_0\|_{\rm op}>8)\le2(81e^{-8})^n.
+\]
+This uses the scalar Gaussian tail
+\(\mathbb P(|N(0,1/n)|>4)\le2e^{-8n}\) and a union bound.
+
+For \(a_0\), Chebyshev and
+\(\mathbb EV^4=3,\operatorname{Var}(V^4)=96\) give
+\[
+\mathbb P(\|a_0\|_{4,n}>2)\le96/(169n)<1/n.
+\]
+
+Conditional on \(A_0,u_0\), \(b_0\) is exactly Gaussian with covariance
+\[
+\Sigma=A_0^\top\operatorname{diag}(d(H)^2)A_0.
+\]
+Its fourth-power covariance is
+\[
+\operatorname{Cov}(b_j^4,b_k^4)
+=72\Sigma_{jj}\Sigma_{kk}\Sigma_{jk}^2+24\Sigma_{jk}^4.
+\]
+For \(X_j=\sum_iA_{ij}^2\) and \(T_n=n^{-1}\sum_jX_j^2\),
+\[
+\mathbb ET_n=1+2/n,\qquad
+\operatorname{Var}(T_n)\le96/n^2,
+\]
+hence \(\mathbb P(T_n>4)\le96/n^2\). On \(T_n\le4\), the conditional mean of \(n^{-1}\sum b_j^4\) is at most \(12\); on \(\|A_0\|_{\rm op}\le8\), its conditional variance is at most \(96\cdot2^{24}/n\). Chebyshev with margin \(4\) gives
+\[
+\mathbb P(\|b_0\|_{4,n}>2)
+\le2\rho^n+2^{27}/n.
+\]
+These bounds prove (6.6).
+
+Conditional on \(A_0,u_0\), \(f_0\) is centered Gaussian with variance at most \(1/n\), proving (6.7).
+
+For (6.8), write
+\[
+q_n=n^{-1}\sum h_{0j}^2,\qquad
+\alpha_n=n^{-1}\sum d(U_j)^2,
+\]
+\[
+Z_n=\|z_0\|_{2,n}^2,\quad
+P_n=\|p_0\|_{2,n}^2,\quad
+C_n=\|c_0\|_{2,n}^2.
+\]
+Then \(K_0=Z_n+q_nP_n+C_n\). Conditional on \(U\),
+\[
+\begin{array}{ll}
+\mathbb E Z_n=\chi(q_n),&\operatorname{Var}Z_n\le1/n,\\
+\mathbb E P_n=\beta(q_n),&\operatorname{Var}P_n\le3/n.
+\end{array}
+\]
+For \(M_n=\mathbb E[C_n\mid A_0,U]\),
+\[
+\operatorname{Var}(C_n\mid A_0,U)
+\le2\|A_0\|_{\rm op}^4/n,
+\]
+\[
+\operatorname{Var}(M_n\mid U)\le3/n,
+\qquad
+|\mathbb E[M_n\mid U]-\alpha_n\beta(q_n)|\le2/n.
+\]
+The last inequality follows from exact Gaussian regression:
+\[
+\mathbb E[A_{ij}^2d(H_i)^2\mid U]
+=\frac{\beta(q_n)}n+
+\frac{h_j^2}{n^2q_n^2}
+\mathbb E[(H_i^2-q_n)d(H_i)^2\mid U],
+\]
+using \(\mathbb E|H_i^2-q_n|\le\sqrt2q_n\). The \(q_n=0\) case is immediate.
+
+Finally,
+\[
+|\chi(v)-\chi(w)|\le2\sqrt{|v-w|},\qquad
+|\beta(v)-\beta(w)|\le4\sqrt{|v-w|}.
+\]
+Give \(|q_n-q|\) tolerance \((\varepsilon/32)^2\), and give each of the five deviations
+\[
+\alpha_n-\alpha_0,\quad
+Z_n-\chi(q_n),\quad
+P_n-\beta(q_n),\quad
+C_n-M_n,\quad
+M_n-\mathbb E[M_n\mid U]
+\]
+tolerance \(\varepsilon/8\). Together with \(n\ge64/\varepsilon\), these imply \(|K_0-K|<\varepsilon\). Chebyshev and the union bound give
+\[
+\frac{2^{20}}{n\varepsilon^4}
++\frac{524800}{n\varepsilon^2}+2\rho^n
+\le\frac{2^{21}}{n\varepsilon^4}+2\rho^n.
+\]
+∎
+
+## Corollary 6.4 — Derivative at zero — **proved**
+
+For every fixed \(t\ge1\),
+\[
+\boxed{
+|f_t^\infty(\eta;y)-t\eta yK|
+\le512(31t|\eta|(|y|+3))^{3/2}
+}
+\tag{6.9}
+\]
+whenever \(31t|\eta|(|y|+3)\le1\). Therefore
+\[
+\boxed{\partial_\eta f_t^\infty(0;y)=tyK.}
+\tag{6.10}
+\]
+
+To justify the limit in (6.9), apply (6.5) on \(E_n\), use (6.6)–(6.8), and use the assumed output convergence. Every term on the left converges in probability to a constant. A violated deterministic limiting inequality would contradict these probability bounds. Dividing (6.9) by \(|\eta|\) proves (6.10). No derivative/width-limit interchange occurs.
+
+## Corollary 6.5 — Explicit non-collapse — **proved**
+
+Assume \(t\ge1\), \(b>0\), and \(Y=|y|>0\). Set
+\[
+\eta_0=\min\left\{b,\frac{Y^2}{2^{40}t(Y+3)^3}\right\},
+\qquad
+\boxed{c_0=\eta_0/16.}
+\tag{6.11}
+\]
+Then
+\[
+\boxed{
+S_t\subset(c_0,b].
+}
+\tag{6.12}
+\]
+More quantitatively,
+\[
+\inf_{0\le\eta\le c_0}L_t(\eta)-L_t(\eta_0)
+\ge\frac{tY^2\eta_0}{12}.
+\tag{6.13}
+\]
+
+Indeed, (6.9) gives, for \(0\le\eta\le\eta_0\),
+\[
+\frac{t\eta}{3}
+\le\frac{f_t^\infty(\eta;y)}y
+\le\frac{4t\eta}{3}<1.
+\]
+Thus
+\[
+L_t(0)-L_t(\eta_0)\ge tY^2\eta_0/6,
+\]
+whereas, for \(\eta\le c_0\),
+\[
+L_t(0)-L_t(\eta)
+\le Y|f_t^\infty(\eta)|
+\le tY^2\eta_0/12.
+\]
+Subtracting proves (6.13).
+
+The corresponding finite-width bound is
+\[
+\mathbb P^*(\widehat\eta_n\le c_0)
+\le
+\mathbb P\left(
+\sup_{[0,b]}|L_t^n-L_t|
+\ge tY^2\eta_0/24
+\right).
+\tag{6.14}
+\]
+
+---
+
+# 7. Two-sided convergence of zero-loss points
+
+## Lemma 7.1 — Stability of a crossing zero — **proved**
+
+Let \(g,g_n:[a,b]\to\mathbb R\) be continuous. Suppose
+\[
+[\xi-h,\xi+h]\subset(a,b),\qquad
+g(\xi-h)g(\xi+h)<0.
+\]
+Set
+\[
+\gamma=\min(|g(\xi-h)|,|g(\xi+h)|)>0.
+\]
+Then
+\[
+\|g_n-g\|_\infty<\gamma
+\quad\Longrightarrow\quad
+\exists\xi_n\in(\xi-h,\xi+h):g_n(\xi_n)=0.
+\tag{7.1}
+\]
+This is preservation of endpoint signs followed by the intermediate value theorem.
+
+Taking \(g=f_t^\infty-y\), \(g_n=f_t^n-y\) gives the concrete inequality
+\[
+\boxed{
+\mathbb P^*\left(
+\text{no executed zero-loss point lies within }h\text{ of }\xi
+\right)
+\le
+\mathbb P\left(
+\sup_{[a,b]}|f_t^n-f_t^\infty|\ge\gamma
+\right).
+}
+\tag{7.2}
+\]
+
+A transversal zero has arbitrarily small such brackets. If \(m=|g'(\xi)|>0\) and
+\[
+|g(\xi+s)-g'(\xi)s|\le(m/2)|s|\qquad(|s|\le h_0),
+\]
+then any \(0<h\le h_0\) has \(\gamma\ge mh/2\).
+
+Thus the proposed two-sided statement holds under the weaker assumption of a sign-changing zero.
+
+## Corollary 7.2 — Hausdorff convergence under crossing — **proved**
+
+Suppose the entire limiting minimizer set consists of interior zero-loss points, each of which changes sign in every neighborhood. Then the executed argmin sets converge to \(S_t\) in Hausdorff distance in probability.
+
+For a given \(\delta\), choose a finite \(\delta/2\)-net of the compact set \(S_t\). Apply Lemma 7.1 around each net point and take a union bound. On that event the executed loss has zero minimum, so the constructed roots belong to its argmin set. Lemma 1.1 supplies the reverse inclusion. No finiteness assumption on \(S_t\) is needed.
+
+---
+
+# 8. Finiteness, root splitting, and rates
+
+## Universal finiteness is false — **proved**
+
+For \(y=0\),
+\[
+f_t^\infty(\eta;0)=0
+\]
+for every \(t,\eta\), so
+\[
+S_t=[a,b].
+\]
+
+Indeed, the finite dynamics are equivariant under
+\[
+(a_0,y)\mapsto(-a_0,-y):
+\]
+the hidden states remain unchanged and the readout/output is negated. The initialization distribution is invariant under \(a_0\mapsto-a_0\). Since the limiting output is deterministic,
+\[
+f_t^\infty(\eta;-y)=-f_t^\infty(\eta;y).
+\tag{8.1}
+\]
+
+The same observation explains why the non-collapse statement requires \(y\ne0\); \(t\ge1\) and \(b>0\) are also necessary.
+
+## Gaussian expectations are not automatically analytic — **proved**
+
+The suggested analyticity argument needs an additional theorem. A counterexample to that inference is
+\[
+G(s)=\mathbb E\tanh^2(sZ).
+\]
+Each derivative is dominated by a constant times a Gaussian moment, so \(G\in C^\infty\). Nevertheless its Taylor series at zero has radius zero.
+
+Write locally
+\[
+\tanh x=\sum_{m\ge0}(-1)^ma_mx^{2m+1}.
+\]
+The differential equation \(\tanh'=1-\tanh^2\) gives
+\[
+a_0=1,\qquad
+(2m+1)a_m=\sum_{j=0}^{m-1}a_ja_{m-1-j}.
+\]
+Induction gives \(a_m\ge3^{-m}\). Hence the absolute coefficient of \(s^{2m}\) in \(G\)'s Taylor series is
+\[
+(2m+1)a_m(2m-1)!!
+\ge(2m+1)3^{-m}(2m-1)!!,
+\]
+whose \(2m\)-th root is unbounded.
+
+This does not prove that this particular network’s nonzero-target limit is nonanalytic. It proves that pointwise analyticity and derivative-by-derivative Gaussian domination are insufficient to conclude analyticity.
+
+A valid conditional finiteness statement is: **if the limiting minimizers are zero-loss points and every zero on the compact interval is transversal, the minimizer set is finite.** Otherwise an accumulation point would itself be a nonisolated zero.
+
+## The small-target splitting scale is \(y^2\) — **proved**
+
+The preceding estimates also locate the persistent one-step root in
+\[
+[K^{-1},\,K^{-1}+3y^2].
+\]
+Indeed, (4.4) gives opposite residual signs at those endpoints, and (4.5) gives strict monotonicity between them. Its zero remains a two-step zero because \(g(s,0)=F(s)\).
+
+The second root lies in
+\[
+[K^{-1}+4y^2,\,K^{-1}+7y^2].
+\]
+Therefore their separation is between \(y^2\) and \(7y^2\). In particular, it has order \(y^2\), not order \(y\).
+
+The coefficient locations are
+\[
+\eta_1=K^{-1}-\frac{c}{K^4}y^2+O(My^4),
+\qquad
+\eta_2=K^{-1}-\frac{\kappa_2}{K^4}y^2+O(My^4),
+\]
+where one may replace each \(O(My^4)\) by the explicit bound \(2^{12}My^4\), using (4.4), (5.10), and the lower bounds on the relevant derivatives.
+
+The reason the small-target proof works is the exact factorization (5.8). It lets one isolate a zero of the second-step secant factor while keeping the first residual uniformly away from zero.
+
+## Rate implication — **proved, conditional on a fluctuation bound**
+
+Equation (5.16) gives
+\[
+\sup_{\widehat\eta_n\in\operatorname{argmin}L_2^n}
+|\widehat\eta_n-\eta_*|
+\le\frac4{|y|^3}
+\sup_{I_y}|f_2^n-f_2^\infty|.
+\]
+Thus a uniform
+\[
+\sup_{I_y}|f_2^n-f_2^\infty|=O_P(n^{-1/2})
+\]
+would immediately give the requested \(O_P(n^{-1/2})\) optimizer rate, including for nonmeasurable selectors in outer probability.
+
+Your present hypothesis supplies convergence without a rate. The proof above does not establish that additional fluctuation estimate.
+
+For arbitrary fixed \(T\), the argmin-set transfer, explicit derivative at zero, non-collapse, and crossing-zero conclusions already hold as stated. The verified unique-minimizer instance here is \(T=t=2\); I do not assert uniqueness at later horizons on the same interval.

@@ -1,0 +1,1865 @@
+## 1. The answer
+
+**Proved.** For your one-step tanh network, the small-rate constant is exactly
+\[
+\boxed{K_{\mathrm{SP}}=\chi+q\beta.}
+\]
+For every fixed \(y\in\mathbb R\) and \(\bar\eta>0\),
+\[
+\boxed{
+\widehat\eta_{\min}
+=\frac{1}{nK_{\mathrm{SP}}}+O_{\mathbb P}(n^{-3/2}).
+}
+\]
+
+**Proved.** The statement “every minimiser converges to zero” is false for this tanh network when all three parameter groups are trained. There is a second, random, order-one branch. Its constant includes the contribution from transition coordinates:
+\[
+\boxed{
+a_*=\sqrt{\frac2\pi}\bigl(1+e^{2q}\bigr).
+}
+\]
+
+More precisely, write \(m=\sqrt{2/\pi}\), and let
+\[
+(F,S)\sim N\!\left(
+0,\,
+\chi
+\begin{pmatrix}
+1&m\\m&1
+\end{pmatrix}
+\right).
+\]
+Then the largest minimiser on \([0,\bar\eta]\) satisfies
+\[
+\boxed{
+\widehat\eta_{\max}\Rightarrow
+\Lambda_{\bar\eta}:=
+\begin{cases}
+\dfrac{a_*}{(F-y)S},&(F-y)S>a_*/\bar\eta,\\[6pt]
+0,&(F-y)S<a_*/\bar\eta.
+\end{cases}}
+\tag{1.1}
+\]
+The equality event has probability zero. Both alternatives have strictly positive probability.
+
+**Proved.** Nevertheless, no selection can converge in probability to a positive deterministic learning rate. In fact, for every \(c>0\),
+\[
+\boxed{
+\lim_{\varepsilon\downarrow0}\limsup_{n\to\infty}
+\sup_{\widehat\eta_n}
+\mathbb P^*\bigl(|\widehat\eta_n-c|<\varepsilon\bigr)=0.
+}
+\tag{1.2}
+\]
+Here \(\mathbb P^*\) is outer probability, and the supremum is over all selections from the argmin. For measurable selectors it is ordinary probability. This is the appropriate formulation of your request concerning nonmeasurable selectors: ordinary convergence in probability is not defined for a nonmeasurable random variable.
+
+**Proved.** Removing the upper bound on the optimisation interval introduces a further branch, of order \(n\). The smallest minimiser keeps the preceding \(1/n\) asymptotics, but the largest unrestricted minimiser has a different limit:
+\[
+\frac{\widehat\eta_{\max,[0,\infty)}}n\Rightarrow\Lambda_\infty,
+\tag{1.3}
+\]
+with the explicit law given in §8.
+
+**Proved.** With only \(A\) trained, the executed output is strictly monotone in the effective step. There is no second branch, and every compact-interval selector satisfies
+\[
+\boxed{
+\widehat\eta_n=\frac1{nq\beta}+O_{\mathbb P}(n^{-3/2}).
+}
+\tag{1.4}
+\]
+
+**Proved.** For ordinary NTK coordinates, the optimal common raw learning rate does **not** diverge. With
+\[
+A=W/\sqrt n,\qquad v=w/\sqrt n
+\]
+and common learning rate on \((u,W,w)\), the limiting constant is
+\[
+\boxed{
+K_{\mathrm{NTK}}=\chi+q\beta+\alpha_0\beta,
+\qquad
+\widehat\eta_n\longrightarrow
+\min\{\bar\eta,K_{\mathrm{NTK}}^{-1}\}.
+}
+\tag{1.5}
+\]
+When \(\bar\eta>K_{\mathrm{NTK}}^{-1}\), the error is \(O_{\mathbb P}(n^{-1/2})\).
+
+All results labelled **proved** below have analytic proofs. No numerical quadrature or heuristic approximation is an input. For fixed \(T\), §11 proves the small-window dynamics and the exact leading asymptotics of the smallest minimiser. It does not claim a full classification of the \(T\)-step order-one zero set.
+
+---
+
+# 2. Notation and elementary estimates
+
+Throughout, \(n\ge1\), and all norms without a subscript are Euclidean. Set
+\[
+a=\tanh u,\quad h=Aa,\quad z=\tanh h,\quad
+g=\sqrt n\,v,\quad
+p=v\odot d(h),\quad
+b=d(u)\odot A^\top p,
+\]
+\[
+F_n=f_0=v^\top z,\qquad r=F_n-y,\qquad Q_n=\frac{\|a\|^2}{n}.
+\]
+Define
+\[
+q=\mathbb E\tanh Z^2,\qquad
+\chi(s)=\mathbb E\tanh(\sqrt s Z)^2,\qquad
+\beta(s)=\mathbb E d(\sqrt s Z)^2,
+\]
+where \(Z\sim N(0,1)\). Thus
+\[
+\chi=\chi(q),\quad \beta=\beta(q),\quad
+K=\chi+q\beta,\quad
+\alpha_0=\mathbb E d(Z)^2.
+\]
+
+Here and below, an expression such as \(\tanh Z^2\) in an expectation means \((\tanh Z)^2\).
+
+## Lemma 2.1 — Gaussian variance comparison **proved**
+
+For all \(s,t\ge0\),
+\[
+|\chi(s)-\chi(t)|\le |s-t|,
+\qquad
+|\beta(s)-\beta(t)|\le2|s-t|.
+\tag{2.1}
+\]
+
+**Proof.** If \(\|f''\|_\infty\le C\), \(s\ge t\), and independent
+\[
+X\sim N(0,t),\qquad Y\sim N(0,s-t),
+\]
+Taylor’s formula gives
+\[
+|f(X+Y)-f(X)-f'(X)Y|\le \frac C2Y^2.
+\]
+For the functions used here, \(f'\) is bounded, so \(f'(X)Y\) is integrable and has expectation zero. Hence
+\[
+|\mathbb Ef(X+Y)-\mathbb Ef(X)|\le \frac C2(s-t).
+\]
+Direct differentiation gives
+\[
+\|(\tanh^2)''\|_\infty\le2,\qquad
+\|(d^2)''\|_\infty\le4.
+\]
+This proves (2.1), without exchanging a derivative and expectation. ∎
+
+## Lemma 2.2 — Explicit positivity bounds **proved**
+
+\[
+q\ge\frac1{16},\qquad
+\chi\ge\frac1{256},\qquad
+\beta\ge\frac1{48},\qquad
+\frac1{256}\le K\le2.
+\tag{2.2}
+\]
+
+**Proof.** On \([-1,1]\), the standard Gaussian density is at least \(1/6\). Also \(e^2\ge7\), so \(\tanh1\ge3/4\). Concavity gives
+\[
+\tanh x\ge\frac34x,\qquad 0\le x\le1.
+\]
+Consequently
+\[
+q\ge\frac9{16}\mathbb E[Z^2\mathbf1_{\{|Z|\le1\}}]
+\ge\frac9{16}\cdot\frac19=\frac1{16}.
+\]
+Because \(q\le1\), the same argument gives \(\chi\ge q/16\).
+
+On \(|Z|\le1\), \(\cosh(\sqrt s Z)\le2\) for \(0\le s\le1\), so
+\[
+d(\sqrt s Z)^2\ge\frac1{16}.
+\]
+The Gaussian probability of this event is at least \(1/3\). Thus \(\beta(s)\ge1/48\). The remaining bounds follow. ∎
+
+## Lemma 2.3 — Norm and residual bounds **proved**
+
+For \(s>0\),
+\[
+\mathbb P(\|A\|_{\rm op}>s)
+\le2\cdot81^n e^{-ns^2/8}.
+\tag{2.3}
+\]
+For \(s\ge8\), the right side is at most \(2e^{-s^2/32}\).
+
+Moreover,
+\[
+\mathbb P(\|v\|>2)\le\frac2{9n},
+\tag{2.4}
+\]
+and, for \(R>|y|\),
+\[
+\mathbb P(|r|>R)
+\le2e^{-(R-|y|)^2/2}.
+\tag{2.5}
+\]
+
+**Proof.** A \(1/4\)-net of the unit sphere has at most \(9^n\) points. Approximating both unit vectors gives
+\[
+\|A\|_{\rm op}\le2\max_{x,z\text{ in the net}}|z^\top Ax|.
+\]
+For each pair, \(z^\top Ax\sim N(0,1/n)\). Gaussian Chernoff and a union bound prove (2.3). For \(s\ge8\), use \(\log81\le6\).
+
+For (2.4), \(\|v\|^2\) has mean \(1\) and variance \(2/n\); apply Chebyshev at deviation \(3\).
+
+Conditionally on \((u,A)\),
+\[
+F_n\sim N\!\left(0,\frac{\|z\|^2}{n}\right),
+\qquad \frac{\|z\|^2}{n}\le1.
+\]
+Gaussian Chernoff proves (2.5). ∎
+
+## Lemma 2.4 — No initial residual atom **proved**
+
+For every fixed \(y\),
+\[
+\mathbb P(r=0)=0.
+\tag{2.6}
+\]
+
+**Proof.** Almost surely \(Q_n>0\). Conditional on \(u\), the \(h_i\) are independent \(N(0,Q_n)\), so \(\|z\|>0\) almost surely. Conditional on \((u,A)\), \(F_n\) is therefore a nondegenerate Gaussian. ∎
+
+All compact argmin sets below are nonempty by continuity. Their smallest and largest elements are measurable. For example, for \(c\in[0,\bar\eta]\),
+\[
+\{\widehat\eta_{\min}>c\}
+=
+\left\{
+\min_{[0,c]}L_n>\min_{[0,\bar\eta]}L_n
+\right\}.
+\]
+Each minimum value is an infimum over a fixed countable dense subset.
+
+---
+
+# 3. Small-rate branch: a finite-\(n\) theorem
+
+The useful statement is stronger than the requested raw-output approximation: it divides out the initial residual **exactly**, rather than requiring a lower bound on \(|r|\).
+
+## Lemma 3.1 — Kernel concentration **proved**
+
+Let
+\[
+\Theta_n=\|z\|^2+\|p\|^2\|a\|^2+\|b\|^2.
+\]
+Then
+\[
+\boxed{
+\mathbb E\left|\frac{\Theta_n}{n}-K\right|^2\le\frac{49}{n}.
+}
+\tag{3.1}
+\]
+
+**Proof.** Write
+\[
+\chi_n=\frac{\|z\|^2}{n},\qquad \beta_n=\|p\|^2.
+\]
+Conditional on \(u\), the pairs \((h_i,g_i)\) are iid, with independent components
+\[
+h_i\sim N(0,Q_n),\qquad g_i\sim N(0,1).
+\]
+Thus
+\[
+\mathbb E(Q_n-q)^2\le\frac1{4n},
+\]
+\[
+\mathbb E[(\chi_n-\chi(Q_n))^2\mid u]\le\frac1{4n},
+\]
+\[
+\mathbb E[(\beta_n-\beta(Q_n))^2\mid u]\le\frac2n.
+\tag{3.2}
+\]
+For the last inequality, if \(D=d(h_i)^2\in[0,1]\) and \(a_D=\mathbb ED\), then
+\[
+\operatorname{Var}(g_i^2D)
+=3\mathbb ED^2-a_D^2
+\le3a_D-a_D^2\le2.
+\]
+
+Using Lemma 2.1,
+\[
+|\chi_n+Q_n\beta_n-K|
+\le|\chi_n-\chi(Q_n)|
++|\beta_n-\beta(Q_n)|+4|Q_n-q|.
+\]
+Hence its \(L^2\)-norm is at most \(4/\sqrt n\).
+
+Conditional on \((u,A)\), \(b\) is centered Gaussian with covariance
+\[
+\Sigma_b=\frac1nD_uA^\top D_h^2AD_u,
+\]
+where \(D_u=\operatorname{diag}(d(u))\), \(D_h=\operatorname{diag}(d(h))\). Therefore
+\[
+\mathbb E[\|b\|^4\mid u,A]
+=(\operatorname{tr}\Sigma_b)^2+2\operatorname{tr}(\Sigma_b^2)
+\le3\left(\frac{\|A\|_F^2}{n}\right)^2.
+\]
+Since
+\[
+\mathbb E\left(\frac{\|A\|_F^2}{n}\right)^2=1+\frac2{n^2}\le3,
+\]
+we have \(\|\|b\|^2/n\|_{L^2}\le3/n\). The \(L^2\) triangle inequality proves (3.1). ∎
+
+In particular,
+\[
+\Theta_n=n(\chi+q\beta)+O_{\mathbb P}(\sqrt n).
+\]
+Your kernel heuristic is correct.
+
+## Lemma 3.2 — Deterministic executed-step Taylor bound **proved**
+
+For arbitrary finite \(u,A,v,y\), define
+\[
+a_t=\tanh(u-tb),\quad S_t=a^\top a_t,\quad
+h_t=Aa_t-tpS_t,
+\]
+\[
+\mathscr F(t)=(v-tz)^\top\tanh(h_t).
+\]
+The exact executed output is \(\mathscr F(\eta r)\).
+
+For \(B\ge0\), put
+\[
+M=1+\|A\|_{\rm op}+\|v\|+n^{1/4}\|v\|_4+|r|.
+\]
+Then
+\[
+\mathscr F'(0)=-\Theta_n,
+\]
+and, whenever \(|t|\le B|r|/n\),
+\[
+\boxed{
+|\mathscr F''(t)|
+\le2(B+2)^3M^9n^{3/2}.
+}
+\tag{3.3}
+\]
+
+**Proof.** Set \(a_A=\|A\|_{\rm op}\), \(V=\|v\|\), \(W=n^{1/4}\|v\|_4\), and \(b_0=\|b\|\le a_AV\). The bounds \(|\tanh|\le1\), \(|d|\le1\), \(|\tanh''|\le2\) give
+\[
+\|a_t'\|\le b_0,\quad
+\|a_t''\|\le2b_0^2,
+\]
+\[
+|S_t|\le n,\quad |S_t'|\le\sqrt n\,b_0,\quad
+|S_t''|\le2\sqrt n\,b_0^2.
+\]
+From
+\[
+h_t'=Aa_t'-pS_t-tpS_t',\qquad
+h_t''=Aa_t''-2pS_t'-tpS_t'',
+\]
+one obtains
+\[
+\|h_t'\|\le n(B+2)M^4,
+\]
+\[
+\|h_t'\|_4\le n^{3/4}(B+2)M^4,
+\]
+\[
+\|h_t''\|\le2\sqrt n(B+2)M^6,\qquad
+\|v-tz\|\le(B+1)M.
+\]
+For the fourth-norm estimate use \(\|p\|_4\le Wn^{-1/4}\) and \(\|Aa_t'\|_4\le\|Aa_t'\|\).
+
+Twice differentiating,
+\[
+\mathscr F''
+=-2z^\top[d(h_t)\odot h_t']
++(v-tz)^\top\!\left[
+\tanh''(h_t)\odot(h_t')^2+d(h_t)\odot h_t''
+\right].
+\]
+Cauchy–Schwarz and \(\|(h_t')^2\|=\|h_t'\|_4^2\) give (3.3); the resulting coefficient is
+\[
+2(B+2)+2(B+1)(B+2)^2+2(B+1)(B+2)
+=2(B+2)^3.
+\]
+At zero, direct substitution gives \(\mathscr F'(0)=-\Theta_n\). ∎
+
+## Lemma 3.3 — Explicit moment envelope **proved**
+
+For every even integer \(p\ge4\), define
+\[
+\mathcal C_p(y)=
+5^{p-1}\!\left[
+1+8^p+2\,32^{p/2}(p/2)!
++2(p-1)!!
++2^{p-1}\bigl((p-1)!!+|y|^p\bigr)
+\right].
+\tag{3.4}
+\]
+Then
+\[
+\mathbb EM^p\le\mathcal C_p(y).
+\tag{3.5}
+\]
+
+**Proof.** Integrating the operator-norm tail in Lemma 2.3 gives
+\[
+\mathbb E\|A\|_{\rm op}^p
+\le8^p+2\,32^{p/2}(p/2)!.
+\]
+The integration uses Tonelli on the nonnegative tail integral.
+
+By convexity,
+\[
+\mathbb E\|v\|^p\le(p-1)!!,\qquad
+\mathbb E(n^{1/4}\|v\|_4)^p\le(p-1)!!.
+\]
+The second application uses \(p/4\ge1\). Conditional Gaussianity gives
+\[
+\mathbb E|r|^p\le2^{p-1}\bigl((p-1)!!+|y|^p\bigr).
+\]
+Apply \((\sum_{j=1}^5x_j)^p\le5^{p-1}\sum_jx_j^p\). ∎
+
+## Theorem 3.4 — Residual-normalized uniform law **proved**
+
+Define, including at \(r=0\),
+\[
+G_n(\kappa)
+=
+1+\frac{\kappa}{n}\int_0^1
+\mathscr F'\!\left(\frac{s\kappa r}{n}\right)\,ds.
+\]
+Then exactly
+\[
+f_1(n,\kappa/n)-y=rG_n(\kappa).
+\tag{3.6}
+\]
+For
+\[
+D(B,y)=98B^2+2B^4(B+2)^6\mathcal C_{20}(y),
+\tag{3.7}
+\]
+we have, for every \(n\ge1\),
+\[
+\boxed{
+\mathbb E\sup_{0\le\kappa\le B}
+|G_n(\kappa)-(1-\kappa K)|^2
+\le\frac{D(B,y)}n.
+}
+\tag{3.8}
+\]
+Consequently,
+\[
+\mathbb P\!\left(
+\sup_{\kappa\le B}|G_n(\kappa)-(1-\kappa K)|>\varepsilon
+\right)
+\le\frac{D(B,y)}{n\varepsilon^2}.
+\tag{3.9}
+\]
+
+**Proof.** Taylor’s integral remainder and Lemma 3.2 yield
+\[
+\sup_{\kappa\le B}|G_n(\kappa)-(1-\kappa K)|
+\le
+B|\Theta_n/n-K|
++\frac{B^2(B+2)^3M^{10}}{\sqrt n}.
+\]
+Square, use \((x+y)^2\le2x^2+2y^2\), and apply Lemmas 3.1 and 3.3. Equation (3.9) is Markov. ∎
+
+For the raw output, (2.5) and (3.9) give, for every \(R>|y|\),
+\[
+\boxed{
+\begin{aligned}
+&\mathbb P\!\left(
+\sup_{\kappa\le B}
+|f_1(n,\kappa/n)-[F_n+(y-F_n)\kappa K]|>\varepsilon
+\right)\\
+&\qquad\le
+2e^{-(R-|y|)^2/2}
++\frac{D(B,y)R^2}{n\varepsilon^2}.
+\end{aligned}}
+\tag{3.10}
+\]
+This proves the requested \(O_{\mathbb P}(n^{-1/2})\) uniform law.
+
+## Theorem 3.5 — Smallest minimiser, explicit rate **proved**
+
+Take \(B=2/K\). For every integer
+\[
+n\ge B/\bar\eta
+\]
+and every \(\delta>0\),
+\[
+\boxed{
+\mathbb P\!\left(
+|n\widehat\eta_{\min}-K^{-1}|>\delta
+\right)
+\le
+\frac{D(B,y)}
+{n\min\{K\delta,1/2\}^{2}}.
+}
+\tag{3.11}
+\]
+
+**Proof.** Let \(E_n\) denote the supremum in (3.8), and set
+\[
+e=\min\{K\delta,1/2\}.
+\]
+On \(E_n\le e\),
+\[
+G_n(0)=1,\qquad G_n(B)\le-1+e\le-\frac12.
+\]
+The intermediate value theorem gives an exact zero in \((0,B)\). Since \(r\ne0\) almost surely, this is an exact zero-loss learning rate in \((0,B/n)\).
+
+Every global compact-interval minimiser is therefore a zero, and the smallest lies in \([0,B/n]\). At this zero,
+\[
+|1-n\widehat\eta_{\min}K|\le E_n\le e.
+\]
+Apply (3.9). ∎
+
+If desired, the entirely numerical window \(B=512\) works instead, with threshold \(n\ge512/\bar\eta\).
+
+---
+
+# 4. Quantitative Gaussian approximation
+
+The following provides a concrete replacement for an imported central-limit theorem.
+
+## Lemma 4.1 — Gaussian smoothing and replacement **proved**
+
+Let \(X_1,\dots,X_n\) be iid centered vectors in \(\mathbb R^d\), and let \(Y\) be Gaussian with the same covariance. For every \(1\)-Lipschitz \(f\) and every \(\sigma>0\),
+\[
+\left|
+\mathbb Ef\!\left(n^{-1/2}\sum_iX_i\right)-\mathbb Ef(Y)
+\right|
+\le
+2\sigma\sqrt d+
+\frac{\mathbb E\|X_1\|^3+\mathbb E\|Y\|^3}
+{\sigma^2\sqrt n}.
+\tag{4.1}
+\]
+
+**Proof.** Mollify \(f\) by \(f_\sigma(x)=\mathbb Ef(x+\sigma Z_d)\). The smoothing error is at most \(\sigma\sqrt d\).
+
+For a unit vector \(e\), Gaussian differentiation and subtraction of the component independent of \(Z\cdot e\) give
+\[
+|D^3f_\sigma(x)[e,e,e]|
+\le
+\sigma^{-2}\mathbb E|Z_1||Z_1^3-3Z_1|
+\le6\sigma^{-2}.
+\]
+The derivative interchange is dominated by a polynomial in \(Z_d\) times
+\[
+|f(0)|+\|x\|+\sigma\|Z_d\|,
+\]
+against a Gaussian density. This is integrable.
+
+Replace the summands one at a time by independent Gaussian summands. The constant, linear and quadratic Taylor terms agree. The third-order remainder at each replacement is bounded by
+\[
+\frac{\mathbb E\|X_1\|^3+\mathbb E\|Y\|^3}
+{\sigma^2n^{3/2}}.
+\]
+Sum the \(n\) errors and add the two smoothing errors. ∎
+
+Set
+\[
+S_n=\frac1{\sqrt n}\sum_i z_i\operatorname{sgn}(g_i),
+\qquad
+C_n=\frac1{\sqrt n}\sum_i g_i h_i d(h_i).
+\]
+Define
+\[
+c_F=\mathbb E[H\tanh H\,d(H)],
+\qquad
+\gamma=\mathbb E[H^2d(H)^2],
+\quad H\sim N(0,q).
+\]
+
+## Lemma 4.2 — Joint Gaussian limit **proved**
+
+\[
+(F_n,S_n,C_n)\Rightarrow(F,S,C),
+\tag{4.2}
+\]
+where the centered Gaussian covariance is
+\[
+\Sigma=
+\begin{pmatrix}
+\chi&m\chi&c_F\\
+m\chi&\chi&mc_F\\
+c_F&mc_F&\gamma
+\end{pmatrix}.
+\tag{4.3}
+\]
+For every \(1\)-Lipschitz test function, the expectation error is at most
+\[
+81n^{-1/6}+\frac{\sqrt{11}}{2\sqrt{qn}}.
+\tag{4.4}
+\]
+
+**Proof.** Couple \(h_i=\sqrt{Q_n}X_i\) with independent standard \(X_i\), independent of \(u,g\). Replacing \(Q_n\) by \(q\) changes the expected squared norm of the triple by at most
+\[
+\frac{11}{4nq}.
+\]
+Indeed, \(\tanh\) is \(1\)-Lipschitz, \(x\,d(x)\) is \(3\)-Lipschitz, and
+\[
+|\sqrt{Q_n}-\sqrt q|\le |Q_n-q|/\sqrt q.
+\]
+Cross-coordinate terms vanish because \(g_i\) and \(\operatorname{sgn}g_i\) are centered.
+
+At fixed \(q\), apply Lemma 4.1 with \(\sigma=n^{-1/6}\) to
+\[
+X_i=(g_i\tanh H_i,\operatorname{sgn}(g_i)\tanh H_i,
+g_iH_i d(H_i)).
+\]
+One may use
+\[
+\mathbb E\|X_i\|^3\le68,\qquad
+\mathbb E\|Y\|^3\le9.
+\]
+For the first bound, use \(|H d(H)|\le1\) and Gaussian third moments. For the second, \(\operatorname{tr}\Sigma\le3\), so
+\[
+\mathbb E\|Y\|^3
+\le\sqrt{\mathbb E\|Y\|^2\,\mathbb E\|Y\|^4}\le9.
+\]
+Direct multiplication gives (4.3). ∎
+
+For later probability statements, a useful consequence is explicit: if the expectation error for all \(1\)-Lipschitz functions is at most \(\Delta_n\), then for every closed set \(E\) and \(s>0\),
+\[
+\mathbb P(X_n\in E)
+\le\mathbb P(X\in E^s)+\Delta_n/s.
+\tag{4.5}
+\]
+Use the distance ramp \((1-\operatorname{dist}(x,E)/s)_+\). Thus null-boundary probability limits follow from concrete inequalities.
+
+---
+
+# 5. A uniform saturation lemma
+
+This lemma accounts for the coordinates near tanh’s transition. It will be used twice: first in the second hidden layer, then in the first hidden layer at learning rates of order \(n\).
+
+## Lemma 5.1 — Weighted sign expansion **proved**
+
+Fix deterministic \(|a_j|\le1\), let \(Z_j\) be independent standard Gaussians, and define
+\[
+J_n(t)=\frac1{\sqrt n}\sum_j
+a_j\left[
+\operatorname{sgn}(Z_j+a_jt/\sqrt n)-\operatorname{sgn}Z_j
+\right],
+\quad Q_a=\frac1n\sum_ja_j^2.
+\]
+For \(B,\varepsilon>0\), if
+\[
+n\ge \frac{2mB^3}{3\varepsilon},
+\]
+then
+\[
+\boxed{
+\mathbb P\!\left(
+\sup_{|t|\le B}|J_n(t)-mQ_at|>\varepsilon
+\right)
+\le
+\left(\frac{8mB}{\varepsilon}+2\right)
+\frac{16mB}{\varepsilon^2\sqrt n}.
+}
+\tag{5.1}
+\]
+
+**Proof.** Gaussian-density integration gives
+\[
+|\mathbb EJ_n(t)-mQ_at|\le\frac{m|t|^3}{6n}.
+\]
+A sign changes only if \(|Z_j|\le|a_jt|/\sqrt n\), so
+\[
+\operatorname{Var}J_n(t)\le\frac{4m|t|}{\sqrt n}.
+\]
+Each summand is nondecreasing in \(t\), including when \(a_j<0\). Use a grid of mesh at most \(\varepsilon/(4m)\), with at most \(8mB/\varepsilon+2\) points. Chebyshev at tolerance \(\varepsilon/2\), the stated bias bound, and monotone bracketing prove (5.1). ∎
+
+## Lemma 5.2 — Uniform saturation with a small Gaussian shift **proved**
+
+Fix deterministic real \(\xi_j\), and put
+\[
+a_j=\tanh\xi_j,\qquad d_j=d(\xi_j).
+\]
+Let \(Z_j\) be independent standard Gaussians. Fix
+\[
+\delta>0,\quad |c|\ge c_0>0,\quad |t|\le B,
+\]
+and define, for \(\tau\ge\delta\),
+\[
+Q_n(\tau,t)=\frac1{\sqrt n}\sum_j
+a_j\tanh\!\left(\xi_j-\tau c d_j(\sqrt n Z_j+a_jt)\right),
+\]
+\[
+T_n(t)=\frac1{\sqrt n}\sum_j
+a_j\operatorname{sgn}(Z_j+a_jt/\sqrt n),
+\]
+\[
+R_n(\tau,t)=Q_n(\tau,t)+\operatorname{sgn}(c)T_n(t).
+\]
+Set
+\[
+M_1=\frac1n\sum_j\frac{1+|\xi_j|}{d_j},\quad
+M_3=\frac1n\sum_j\frac{1+|\xi_j|^3}{d_j^3},\quad
+D_\xi=\frac1n\sum_j\frac{a_j\xi_j}{d_j},
+\]
+\[
+H_0=\frac{mM_1}{\delta c_0},\qquad \phi_0=\frac1{\sqrt{2\pi}},
+\]
+\[
+E_n=\frac{\phi_0}{n}
+\left[
+\frac{8M_3}{\delta^3c_0^3}
++\frac{2B^2M_1}{\delta c_0}
+\right].
+\tag{5.2}
+\]
+
+For a fixed \(t\),
+\[
+\sup_{\tau\ge\delta}
+\left|\mathbb ER_n(\tau,t)-\frac{mD_\xi}{\tau|c|}\right|
+\le E_n,
+\tag{5.3}
+\]
+and
+\[
+\mathbb P\!\left(
+\sup_{\tau\ge\delta}|R_n(\tau,t)-\mathbb ER_n(\tau,t)|>\varepsilon
+\right)
+\le
+\frac{64H_0(4H_0/\varepsilon+2)}
+{\varepsilon^2\sqrt n}.
+\tag{5.4}
+\]
+
+To make the result uniform in \(|t|\le B\), take a grid of mesh \(h>0\). Except on an event of probability at most
+\[
+\begin{aligned}
+&\left(\frac{2B}{h}+2\right)
+\frac{64H_0(4H_0/\varepsilon+2)}
+{\varepsilon^2\sqrt n}\\
+&\quad+
+\left(\frac{8mB}{\varepsilon_s}+2\right)
+\frac{16mB}{\varepsilon_s^2\sqrt n},
+\end{aligned}
+\tag{5.5}
+\]
+one has
+\[
+\boxed{
+\sup_{\tau\ge\delta,\ |t|\le B}
+\left|R_n(\tau,t)-\frac{mD_\xi}{\tau|c|}\right|
+\le\varepsilon+E_n+mh+2\varepsilon_s,
+}
+\tag{5.6}
+\]
+provided \(n\ge2mB^3/(3\varepsilon_s)\).
+
+**Proof.** For
+\[
+k_{\xi,c}(x)=\tanh(\xi-cx)+\operatorname{sgn}(c)\operatorname{sgn}x,
+\]
+direct integration gives
+\[
+\int_\mathbb R k_{\xi,c}(x)\,dx=\frac{2\xi}{|c|},
+\]
+\[
+\int_\mathbb R|k_{\xi,c}(x)|\,dx
+\le\frac{2(1+|\xi|)}{|c|},
+\]
+\[
+\int_\mathbb R x^2|k_{\xi,c}(x)|\,dx
+\le\frac{8(1+|\xi|^3)}{|c|^3}.
+\tag{5.7}
+\]
+To verify these, split \(k\) into the difference between tanh and its limiting sign, bounded by \(2e^{-2|\xi-cx|}\), and the difference between the two sign functions. The latter is supported between \(0\) and \(\xi/c\). All three integrals are absolutely convergent.
+
+The density of \(x=\sqrt nZ+a_jt\) is
+\[
+n^{-1/2}\phi_G((x-a_jt)/\sqrt n).
+\]
+Use
+\[
+|\phi_G(w)-\phi_0|\le\phi_0w^2/2
+\]
+and (5.7). This proves (5.3).
+
+For fixed \(t\), every coordinate contribution to \(R_n\) has a constant sign as \(\tau\) varies, and its absolute value decreases to zero. Its positive and negative parts are therefore nonnegative decreasing processes. Each part has expectation at most \(H_0\) and variance at most \(2H_0/\sqrt n\), because \(|k|\le2\) implies \(k^2\le2|k|\).
+
+For each part, choose grid points by levels of its expectation, with expectation increments at most \(\varepsilon/4\). At most \(4H_0/\varepsilon+2\) points are needed, including the limit at infinity. Monotone bracketing, Chebyshev and a union bound give (5.4).
+
+Finally, as functions of \(t\), \(Q_n(\tau,t)\) and \(-\operatorname{sgn}(c)T_n(t)\) have the same monotonicity. Between adjacent grid points, their difference is bounded by endpoint errors plus an increment of \(T_n\). On the event in Lemma 5.1, that increment is at most \(mh+2\varepsilon_s\). This proves (5.5)–(5.6).
+
+Continuity of expectations and their limits at infinity use the coordinatewise domination \(2|a_j|\). The density integrations use the absolutely integrable bounds in (5.7). ∎
+
+## Lemma 5.3 — Gaussian moment inputs for Lemma 5.2 **proved**
+
+For \(X\sim N(0,Q)\), \(0\le Q\le1\),
+\[
+\mathbb Ee^{t|X|}\le2e^{t^2/2},\qquad t\ge0,
+\]
+\[
+\mathbb E\frac{X\tanh X}{d(X)}=Qe^{2Q},
+\tag{5.8}
+\]
+\[
+\mathbb E\left(\frac{X\tanh X}{d(X)}\right)^2\le34e^8,
+\]
+\[
+\mathbb E\frac{1+|X|}{d(X)}\le14e^2,\qquad
+\mathbb E\frac{1+|X|^3}{d(X)^3}\le3034e^{18}.
+\tag{5.9}
+\]
+
+**Proof.** Use \(d(x)^{-j}\le e^{2j|x|}\) and Gaussian exponential moments. For (5.8),
+\[
+\frac{X\tanh X}{d(X)}=\frac X2\sinh(2X).
+\]
+Differentiate the Gaussian MGF at \(2\) and \(-2\). This differentiation is dominated in a neighbourhood by \(|X|e^{3|X|}\), which is integrable.
+
+For the remaining constants, use respectively
+\[
+X^2e^{4|X|},\qquad (2+X^2)e^{2|X|},\qquad
+(2+X^4)e^{6|X|},
+\]
+and the Gaussian MGF and its polynomial derivatives. These are dominated by a polynomial times \(e^{7|X|}\). ∎
+
+Thus all random constants in Lemma 5.2 have explicit Markov bounds. For example,
+\[
+\mathbb P(M_1>J_1\text{ or }M_3>J_3)
+\le\frac{14e^2}{J_1}+\frac{3034e^{18}}{J_3}.
+\tag{5.10}
+\]
+For iid \(X_j\sim N(0,Q)\),
+\[
+\mathbb P(|D_\xi-Qe^{2Q}|>s)\le\frac{34e^8}{ns^2}.
+\tag{5.11}
+\]
+
+---
+
+# 6. Order-one SP branch
+
+## Lemma 6.1 — Original-readout saturation **proved**
+
+Let iid \((H_i,G_i)\) have independent components \(H_i\sim N(0,Q)\), \(G_i\sim N(0,1)\), with \(Q\le1\). For \(\ell>0\), define
+\[
+V_n(\lambda,\sigma)
+=\frac1n\sum_iG_i
+\tanh(H_i-\sigma\lambda\sqrt n\,G_i d(H_i)),
+\]
+where \(\lambda\ge\ell\), \(\sigma\in\{-1,1\}\). With
+\[
+C_2=40\phi_0e^{25/2},
+\]
+\[
+\boxed{
+\mathbb P\!\left(
+\sup_{\lambda\ge\ell,\sigma}
+|V_n(\lambda,\sigma)+\sigma m|>2\varepsilon
+\right)
+\le
+\frac1{n\varepsilon^2}
++\frac{2C_2}{\ell^2n\varepsilon}.
+}
+\tag{6.1}
+\]
+
+**Proof.** Subtract \(-\sigma n^{-1}\sum|G_i|\). The absolute correction decreases with \(\lambda\), coordinatewise. Gaussian integration at \(\lambda=\ell\) bounds its expectation by
+\[
+\frac{\phi_0}{\ell^2n}
+\mathbb E\frac{8H^2+4}{d(H)^2}
+\le\frac{C_2}{\ell^2n}.
+\]
+The integral bound follows by splitting the transition integral at \(2|H|\). The last expectation uses
+\[
+(8H^2+4)e^{4|H|}\le20e^{5|H|}.
+\]
+Apply Markov for the correction and Chebyshev to the mean of \(|G_i|\). ∎
+
+## Lemma 6.2 — Stability under bounded Euclidean perturbations **proved**
+
+For the same \(H_i,G_i\), let
+\[
+w_i=H_i-\sigma\lambda\sqrt nG_id(H_i),
+\]
+and let \(e\), possibly data-dependent, satisfy \(\|e\|\le B_e\). For \(M\ge0\), put
+\[
+N_M=\#\left\{i:
+|G_i|\le
+\frac{|H_i|+M+1}{\ell\sqrt n\,d(H_i)}
+\right\}.
+\]
+Uniformly over \(\lambda\ge\ell,\sigma,e\),
+\[
+\boxed{
+\frac1{\sqrt n}\sum_i
+|\tanh(w_i+e_i)-\tanh w_i|
+\le
+\frac{2B_e^2}{\sqrt n}
++B_e\sqrt{\frac{N_M}{n}}
++4B_ee^{-2M}.
+}
+\tag{6.2}
+\]
+Also
+\[
+\mathbb P(N_M/n>t^2)
+\le
+\frac{m[2e^{9/2}+2(M+1)e^2]}
+{\ell\sqrt n\,t^2}.
+\tag{6.3}
+\]
+
+**Proof.** At most \(B_e^2\) coordinates have \(|e_i|>1\). Their contribution is at most \(2B_e^2\). For the remaining coordinates with \(|w_i|\le M+1\), use Cauchy–Schwarz. All other coordinates have derivative at most \(4e^{-2M}\) along the segment. This proves (6.2).
+
+Conditional Gaussian anti-concentration gives
+\[
+\mathbb E(N_M/n)
+\le
+\frac m{\ell\sqrt n}
+\mathbb E\frac{|H|+M+1}{d(H)}.
+\]
+Use the exponential bounds of Lemma 5.3 and Markov. ∎
+
+## Theorem 6.3 — Uniform order-one law **proved**
+
+For every \(0<\delta\le\bar\eta<\infty\),
+\[
+\boxed{
+\sup_{\eta\in[\delta,\bar\eta]}
+\left|
+\frac{f_1(n,\eta)}{\sqrt n}
+-\operatorname{sgn}(r)
+\bigl(\eta rS_n-a_*\bigr)
+\right|
+\xrightarrow{\mathbb P}0.
+}
+\tag{6.4}
+\]
+
+**Proof.** Fix a localisation
+\[
+\rho\le|r|\le R,\quad
+\|A\|_{\rm op}\le8,\quad \|v\|\le2,\quad Q_n\ge q/2.
+\]
+Retain the exact overlap
+\[
+s_n(\eta)=\frac{a^\top a^+(\eta)}n.
+\]
+Since \(\|b\|\le16\),
+\[
+\|a^+-a\|\le16\bar\eta R=:C_x,
+\]
+\[
+|s_n(\eta)-Q_n|\le C_x/\sqrt n,
+\]
+\[
+\|A(a^+-a)\|\le128\bar\eta R=:B_e.
+\tag{6.5}
+\]
+For the explicit threshold
+\[
+n\ge(4C_x/q)^2,
+\tag{6.6}
+\]
+we have \(s_n(\eta)\ge q/4\). Set
+\[
+\lambda(\eta)=\eta|r|s_n(\eta),
+\quad
+\sigma=\operatorname{sgn}(r),
+\quad
+\ell=\delta\rho q/4.
+\]
+The exact updated preactivation is
+\[
+h_i^+
+=h_i-\sigma\lambda(\eta)\sqrt n\,g_i d(h_i)
++[A(a^+-a)]_i.
+\tag{6.7}
+\]
+
+Conditionally on \(u\), \((h_i,g_i)\) are iid with the hypotheses of the preceding lemmas. Apply Lemma 5.2 with \(\xi_i=h_i\), \(c=\sigma\), \(t=0\), and \(\tau=\lambda\). Lemmas 5.3 and 5.11 give
+\[
+\frac1{\sqrt n}\sum_i z_i
+\left[
+\tanh(h_i-\sigma\lambda\sqrt n\,g_id(h_i))
++\sigma\operatorname{sgn}g_i
+\right]
+=
+\frac{mQ_ne^{2Q_n}}{\lambda}+o_{\mathbb P}(1)
+\tag{6.8}
+\]
+uniformly for \(\lambda\ge\ell\).
+
+Ignoring the last perturbation in (6.7), the normalized output is exactly
+\[
+V_n(\lambda,\sigma)+\eta|r|S_n-\eta r\,R_n(\lambda,0).
+\]
+Equations (6.1) and (6.8) therefore give
+\[
+\eta|r|S_n-\sigma m
+-\sigma m\,\frac{Q_ne^{2Q_n}}{s_n(\eta)}
++o_{\mathbb P}(1).
+\tag{6.9}
+\]
+Moreover, if \(|Q_n-q|\le e_Q\),
+\[
+\left|
+\frac{Q_ne^{2Q_n}}{s_n(\eta)}-e^{2q}
+\right|
+\le
+\frac{4e^2C_x}{q\sqrt n}+2e^2e_Q.
+\tag{6.10}
+\]
+
+Lemma 6.2 controls the perturbation. Its original-readout contribution is at most \(2B_e/\sqrt n\); its readout-update contribution is at most \(\bar\eta R\) times the right side of (6.2).
+
+Every exceptional probability is explicit: use (5.4), (5.10), (5.11), (6.1), (6.3), and
+\[
+\mathbb P(|Q_n-q|>e_Q)\le\frac1{4ne_Q^2},
+\]
+together with Lemma 2.3. To remove the lower residual truncation, note that
+\[
+\mathbb P(|r|<\rho)
+\le
+\frac{2\rho}{\sqrt{\pi\chi}}+\frac4{n\chi^2}.
+\tag{6.11}
+\]
+Indeed \(\|\chi_n-\chi\|_{L^2}\le1/\sqrt n\); on \(\chi_n\ge\chi/2\), the conditional Gaussian density of \(F_n\) is at most \(1/\sqrt{\pi\chi}\).
+
+These inequalities prove (6.4): choose the localisation probabilities first, then the deterministic error tolerances, and apply the displayed finite-\(n\) bounds. ∎
+
+The transition correction is therefore exactly
+\[
+m\,\frac1q\mathbb E\frac{H\tanh H}{d(H)}
+=me^{2q}.
+\]
+Discarding transition coordinates would incorrectly give only \(m\).
+
+---
+
+# 7. Argmin sets and selection dependence
+
+Let
+\[
+D_n=rS_n,\qquad
+\lambda_n=
+\begin{cases}
+a_*/D_n,&D_n>a_*/\bar\eta,\\
+0,&D_n\le a_*/\bar\eta,
+\end{cases}
+\]
+and let \(\mathcal A_n=\arg\min_{[0,\bar\eta]}L_n\).
+
+## Theorem 7.1 — Complete order-one argmin-set law **proved**
+
+In Hausdorff distance on compact subsets of \([0,\bar\eta]\),
+\[
+\boxed{
+d_H\bigl(\mathcal A_n,\{0,\lambda_n\}\bigr)
+\xrightarrow{\mathbb P}0.
+}
+\tag{7.1}
+\]
+Here \(\{0,0\}\) means \(\{0\}\).
+
+**Proof.** The small-root theorem supplies an exact zero tending to zero, outside an event of probability at most \(4D(2/K,y)/n\).
+
+On that event, all minimisers are zeros. Let \(E_n(\delta)\) be the error in (6.4), increased by \(|y|/\sqrt n\). Every zero with \(\eta\ge\delta\) obeys
+\[
+|\eta D_n-a_*|\le E_n(\delta).
+\tag{7.2}
+\]
+If \(E_n(\delta)<a_*/2\), this forces
+\[
+D_n>0,\qquad
+\left|\eta-\frac{a_*}{D_n}\right|
+\le\frac{2\bar\eta E_n(\delta)}{a_*}.
+\tag{7.3}
+\]
+
+Conversely, if \(a_*/D_n\) lies strictly inside \([\delta,\bar\eta]\), evaluate the residual at points a distance \(h\) on either side. Whenever
+\[
+E_n(\delta)<D_nh,
+\]
+the signs are opposite, and the intermediate value theorem gives a zero between them.
+
+Thus exclusion and existence are deterministic consequences of the displayed inequalities. Truncate \(|D_n|\) and exclude a neighbourhood of \(D_n=a_*/\bar\eta\). Lemma 4.2 and the ramp inequality (4.5) control these events: the limiting product \((F-y)S\) has no atom at that boundary. Finally let \(\delta\downarrow0\). This proves (7.1). ∎
+
+Taking maxima in (7.1) proves (1.1).
+
+For an explicit positive lower bound, consider
+\[
+F-y\in[1,5/4],\qquad
+S\in\left[\frac{6a_*}{5\bar\eta},\frac{7a_*}{5\bar\eta}\right].
+\]
+On this rectangle, \(\Lambda_{\bar\eta}>\bar\eta/2\). The Gaussian density gives
+\[
+\liminf_n\mathbb P(\widehat\eta_{\max}\ge\bar\eta/2)
+\ge p_{\bar\eta,y}>0,
+\tag{7.4}
+\]
+where one explicit choice is
+\[
+p_{\bar\eta,y}
+=
+\frac{a_*}{40\pi\bar\eta\,\chi\sqrt{1-m^2}}
+\exp\!\left[
+-\frac{(|y|+5/4)^2+(7a_*/(5\bar\eta))^2}
+{2\chi(1-m)}
+\right].
+\tag{7.5}
+\]
+
+## Corollary 7.2 — No positive deterministic transfer **proved**
+
+Equation (1.2) holds.
+
+**Proof.** Fix \(c>0\), choose \(\varepsilon<c/2\), and restrict \(|D_n|\le M\). If a minimiser lies within \(\varepsilon\) of \(c\), (7.2) implies
+\[
+|cD_n-a_*|\le E_n(c/2)+M\varepsilon.
+\]
+Hence its outer probability is bounded by the probability of this measurable event, plus the small-root failure probability and \(\mathbb P(|D_n|>M)\).
+
+Apply Lemma 4.2 and (4.5). The variable \(c(F-y)S-a_*\) has no atom at zero. Let the approximation error and \(\varepsilon\) go to zero, then \(M\to\infty\). The bound is independent of the selector. ∎
+
+## Corollary 7.3 — Which selections converge to zero? **proved**
+
+For a selector \(\widehat\eta_n\), define
+\[
+I_n=\mathbf1_{\{\lambda_n>0,\ \widehat\eta_n>\lambda_n/2\}}.
+\]
+Then
+\[
+\widehat\eta_n-I_n\lambda_n\xrightarrow{\mathbb P}0,
+\tag{7.6}
+\]
+and
+\[
+\boxed{
+\widehat\eta_n\xrightarrow{\mathbb P}0
+\quad\Longleftrightarrow\quad
+\mathbb P(I_n=1)\to0.
+}
+\tag{7.7}
+\]
+Use outer probabilities for arbitrary selectors.
+
+**Proof.** Equation (7.6) follows directly from (7.1). Also
+\[
+\lim_{\delta\downarrow0}\limsup_n
+\mathbb P(0<\lambda_n<\delta)=0,
+\]
+because its limiting positive component has no mass accumulating at zero. Thus selecting the upper component with probability bounded away from zero prevents convergence to zero. ∎
+
+This classifies convergence to zero without asserting that every vanishing branch must have the same microscopic structure.
+
+---
+
+# 8. Optimisation over \([0,\infty)\)
+
+The compact theorem cannot be extended by sending \(\bar\eta\) to infinity after the fact. A first-layer transition occurs on a different scale.
+
+## Lemma 8.1 — Exact conditional transpose law **proved**
+
+Put \(P_n=\|p\|\). On an extension of the probability space, there is \(Z\sim N(0,I_n)\), independent of \((u,h,g)\), such that
+\[
+\boxed{
+A^\top p
+=
+\frac{aC_n}{nQ_n}
++\frac{P_n}{\sqrt n}
+\left(I-\frac{aa^\top}{nQ_n}\right)Z.
+}
+\tag{8.1}
+\]
+
+**Proof.** Conditional on \(u\) and \(Aa=h\), the independent Gaussian rows of \(A\) have means \(h_i a/(nQ_n)\) and covariances
+\[
+\frac1n\left(I-\frac{aa^\top}{nQ_n}\right).
+\]
+Multiply by the now fixed vector \(p\). This is an exact conditional Gaussian calculation. ∎
+
+Define
+\[
+D_n^Z=\frac{a^\top Z}{\sqrt n},
+\qquad
+t_n=\frac{C_n}{P_nQ_n}-\frac{D_n^Z}{Q_n},
+\]
+\[
+J_n=\frac1{\sqrt n}\sum_j
+a_j\operatorname{sgn}(Z_j+a_jt_n/\sqrt n).
+\tag{8.2}
+\]
+Then
+\[
+\frac{\sqrt n A^\top p}{P_n}=Z+\frac{at_n}{\sqrt n}.
+\]
+
+By Lemma 5.1,
+\[
+J_n=
+\frac1{\sqrt n}\sum_ja_j(\operatorname{sgn}Z_j-mZ_j)
++\frac{mC_n}{P_n}+o_{\mathbb P}(1).
+\tag{8.3}
+\]
+
+The use of a random \(t_n\) is legitimate because Lemma 5.1 is uniform in \(t\). For an explicit tightness bound, outside probability
+\[
+\frac1{nq^2}+\frac{27648}{n}+4e^{-R_0^2/2},
+\]
+one has
+\[
+|t_n|\le \frac{2R_0}{q}(\sqrt{96}+1).
+\tag{8.4}
+\]
+Here \(P_n^2\ge1/96\) follows by conditional Chebyshev from \(\beta(Q_n)\ge1/48\); \(C_n\) and \(D_n^Z\) have conditional Gaussian variances at most one.
+
+## Lemma 8.2 — Joint backward-sign limit **proved**
+
+Let
+\[
+W\sim N(0,q(1-m^2))
+\]
+be independent of \((F,S,C)\), and define
+\[
+\boxed{
+J=\frac{mC}{\sqrt\beta}+W.
+}
+\tag{8.5}
+\]
+Then
+\[
+(F_n,S_n,C_n,J_n,P_n)
+\Rightarrow(F,S,C,J,\sqrt\beta).
+\tag{8.6}
+\]
+
+**Proof.** Given \(u\), apply Lemma 4.1 to the independent weighted variables
+\[
+a_j(\operatorname{sgn}Z_j-mZ_j).
+\]
+Their variance sum divided by \(n\) is \((1-m^2)Q_n\), and their third moments are bounded by \(12\). The resulting conditional \(1\)-Lipschitz error is at most \(16n^{-1/6}\), uniformly in \(u\).
+
+Combining this with Lemma 4.2 and coupling the variance \(Q_n\) to \(q\), the four-vector
+\[
+\left(F_n,S_n,C_n,
+n^{-1/2}\sum_ja_j(\operatorname{sgn}Z_j-mZ_j)\right)
+\]
+has \(1\)-Lipschitz expectation error at most
+\[
+\boxed{
+97n^{-1/6}+\frac{\sqrt{11}+1}{2\sqrt{qn}}.
+}
+\tag{8.7}
+\]
+This also proves independence of \(W\) from the limiting base triple.
+
+Finally, Lemma 2.1 and conditional Chebyshev imply
+\[
+\mathbb E|P_n^2-\beta|^2\le\frac{9}{n},
+\]
+so \(P_n\to\sqrt\beta\). Use (8.3), (8.4), and the explicit sign-expansion probability. ∎
+
+## Lemma 8.3 — First-layer overlap on all \(\eta\ge\delta n\) **proved**
+
+Let
+\[
+c_n(\eta)=a^\top\tanh(u-\eta rb).
+\]
+For every \(\delta>0\),
+\[
+\boxed{
+\sup_{\tau\ge\delta}
+\left|
+\frac{c_n(\tau n)}{\sqrt n}
++\operatorname{sgn}(r)J_n
+-\frac{me^2}{\tau|r|P_n}
+\right|
+\xrightarrow{\mathbb P}0.
+}
+\tag{8.8}
+\]
+
+**Proof.** By (8.1),
+\[
+u_j^+(\tau n)
+=
+u_j-\tau rP_n d(u_j)(\sqrt nZ_j+a_jt_n).
+\]
+Apply Lemma 5.2 with
+\[
+\xi_j=u_j,\qquad c=rP_n,\qquad t=t_n.
+\]
+The conditional lemma applies because \(rP_n\) depends only on \((u,h,g)\), which is independent of \(Z\).
+
+Its leading empirical coefficient is
+\[
+\frac1n\sum_j\frac{u_j\tanh u_j}{d(u_j)}.
+\]
+By Lemma 5.3, its mean is \(e^2\), and
+\[
+\mathbb P\!\left(
+\left|\frac1n\sum_j\frac{u_j\tanh u_j}{d(u_j)}-e^2\right|>s
+\right)
+\le\frac{34e^8}{ns^2}.
+\tag{8.9}
+\]
+The other random constants have the Markov bounds (5.10). Bounds on \(t_n\) are supplied by (8.4); bounds away from \(r=0\) and \(P_n=0\) are supplied by (6.11) and the preceding Chebyshev estimates. Therefore (5.5)–(5.6) prove (8.8), uniformly all the way to infinity. ∎
+
+## Lemma 8.4 — Uniform output exclusion away from overlap zero **proved**
+
+Fix \(\delta,\rho,R,a_0>0\). On
+\[
+\rho\le|r|\le R,\qquad \|A\|_{\rm op}\le8,\qquad \|v\|\le2,
+\]
+consider every \(\eta\ge\delta n\) such that \(|c_n(\eta)|\ge a_0\sqrt n\). Put \(B_0=\delta\rho a_0\) and
+\[
+N_n=\#\{i:|g_i|d(h_i)<n^{-3/5}\}.
+\]
+Then
+\[
+\begin{aligned}
+&\sup_{\substack{\eta\ge\delta n\\|c_n(\eta)|\ge a_0\sqrt n}}
+\left|
+\frac{f_1(n,\eta)-y}{\eta\sqrt n}
+-|r|\operatorname{sgn}(c_n(\eta))S_n
+\right|\\
+&\quad\le
+\frac2{\delta n}+\frac{|y|}{\delta n^{3/2}}\\
+&\qquad+
+R\left[
+\frac{2N_n}{\sqrt n}
++512B_0^{-2}n^{-3/10}
++2\sqrt n\,e^{-B_0n^{2/5}}
+\right].
+\end{aligned}
+\tag{8.10}
+\]
+Furthermore,
+\[
+\mathbb P(N_n/\sqrt n>\varepsilon)
+\le\frac{me^2n^{-1/10}}{\varepsilon}.
+\tag{8.11}
+\]
+
+**Proof.** Write
+\[
+h^+=w-\eta r\,p\,c_n(\eta),\qquad
+w=A\tanh(u^+),\qquad \|w\|\le8\sqrt n.
+\]
+Outside the \(N_n\) coordinates, the rank-one term has magnitude at least \(B_0n^{2/5}\). At most
+\[
+256B_0^{-2}n^{1/5}
+\]
+coordinates have \(|w_i|>(B_0/2)n^{2/5}\). On every remaining coordinate, tanh differs from
+\[
+-\operatorname{sgn}(r\,c_n(\eta)\,g_i)
+\]
+by at most \(2e^{-B_0n^{2/5}}\). Summing gives (8.10).
+
+Conditional on \(h_i\),
+\[
+\mathbb P(|g_i|d(h_i)<t\mid h_i)\le mt/d(h_i).
+\]
+Since \(\mathbb E[d(h_i)^{-1}]\le e^2\),
+\[
+\mathbb EN_n\le me^2n^{2/5}.
+\]
+Markov gives (8.11). ∎
+
+## Lemma 8.5 — Coercivity at every finite width **proved**
+
+Almost surely,
+\[
+L_n(\eta)\longrightarrow\infty\qquad(\eta\to\infty).
+\tag{8.12}
+\]
+Thus the unrestricted argmin is nonempty and compact.
+
+**Proof.** Almost surely \(r\), every \(v_i\), every \((A^\top p)_j\), \(S_n\), and \(c_n(\infty)\) are nonzero. The coordinate assertions follow from conditional Gaussian nondegeneracy.
+
+For the overlap, take the finite union over all sign vectors of the null events
+\[
+\sum_j\pm\tanh u_j=0.
+\]
+Each is null by conditioning on all but one \(u_j\). The same finite-sign argument, conditional on \(u\), proves \(S_n\ne0\).
+
+At fixed \(n\),
+\[
+c_n(\infty)=-\operatorname{sgn}(r)\sqrt n\,J_n,
+\]
+and the first-layer activations converge exponentially to their limiting signs. Therefore
+\[
+f_1(n,\eta)
+=
+\eta|r|\operatorname{sgn}(c_n(\infty))\sqrt n\,S_n
+-\operatorname{sgn}(r\,c_n(\infty))\|v\|_1+o(1).
+\tag{8.13}
+\]
+The slope is nonzero. ∎
+
+## Theorem 8.6 — Largest unrestricted minimiser **proved**
+
+Define
+\[
+\Theta_n^\infty=
+\begin{cases}
+\dfrac{me^2}{rP_nJ_n},&rJ_n>0,\\[6pt]
+0,&rJ_n<0.
+\end{cases}
+\]
+Then
+\[
+\boxed{
+\frac{\widehat\eta_{\max,[0,\infty)}}n-\Theta_n^\infty
+\xrightarrow{\mathbb P}0.
+}
+\tag{8.14}
+\]
+Consequently,
+\[
+\boxed{
+\Lambda_\infty=
+\begin{cases}
+\dfrac{me^2}{(F-y)\sqrt\beta\,J},&(F-y)J>0,\\[6pt]
+0,&(F-y)J<0,
+\end{cases}
+}
+\tag{8.15}
+\]
+is the limit in (1.3).
+
+**Proof.** Fix an error tolerance \(\varepsilon>0\), put \(\delta=\varepsilon/2\), and localise to
+\[
+\rho\le|r|\le R,\quad
+p_0\le P_n\le p_1,\quad
+b_0\le|J_n|\le b_1,\quad |S_n|\ge s_0.
+\]
+The probabilities removed by these restrictions can be made arbitrarily small using (8.6), (8.7), the sign-expansion bound, and the ramp inequality.
+
+The overlap comparison in (8.8) is
+\[
+g_n(\tau)=\frac{a_n}{\tau}-b_n,
+\qquad
+a_n=\frac{me^2}{|r|P_n},\quad
+b_n=\operatorname{sgn}(r)J_n.
+\]
+If \(b_n<0\), then \(g_n(\tau)\ge b_0\) for every \(\tau\ge\delta\).
+
+If \(b_n>0\), its unique zero is \(\theta=\Theta_n^\infty\). Put
+\[
+H_{\max}=\frac{me^2}{\rho p_0b_0}.
+\]
+For all \(\tau\ge\delta\) with \(|\tau-\theta|\ge\varepsilon/2\),
+\[
+|g_n(\tau)|
+\ge
+\frac{b_0(\varepsilon/2)}{H_{\max}+\varepsilon/2}
+=:\mathrm{gap}>0.
+\tag{8.16}
+\]
+On the event that (8.8)’s error is below \(\mathrm{gap}/2\), and (8.10)’s error is below \(\rho s_0/2\), there are no residual zeros outside that window.
+
+If \(\theta\ge\varepsilon\), the residuals at \(\theta-\varepsilon/2\) and \(\theta+\varepsilon/2\) have opposite signs, so a zero exists between them. If \(\theta<\varepsilon\), exclusion alone bounds the largest zero by \(\max\{\delta,\theta+\varepsilon/2\}n\).
+
+The small-root theorem ensures that global minimisers are zeros, outside probability \(O(1/n)\). This proves (8.14). The joint limit gives (8.15); its only discontinuity boundary is \((F-y)J=0\), a null event. ∎
+
+Because \(W\) has strictly positive independent variance, both sign events in (8.15) have positive probability. Thus, for every finite \(M\),
+\[
+\boxed{
+\liminf_n
+\mathbb P(\widehat\eta_{\max,[0,\infty)}>M)
+\ge\mathbb P((F-y)J>0)>0.
+}
+\tag{8.17}
+\]
+For an explicit finite-width comparison, if \(n>M/\delta\),
+\[
+\mathbb P(\widehat\eta_{\max}>M)
+\ge\mathbb P(\widehat\eta_{\max}/n>\delta);
+\]
+then use (8.14) and let \(\delta\downarrow0\).
+
+The smallest unrestricted minimiser satisfies exactly the bound (3.11): on its good event, the smallest global zero is already inside \([0,B/n]\). The no-positive-deterministic-selection statement also remains valid, since its proof only requires local exclusion near a fixed positive rate.
+
+---
+
+# 9. Frozen endpoints: only \(A\) trained
+
+## Theorem 9.1 — Unique optimum and \(1/n\) scaling **proved**
+
+Let \(S_a=\|a\|^2\). Exactly,
+\[
+f_A(\eta)
+=\sum_i v_i\tanh(h_i-\eta rS_av_id(h_i)),
+\]
+and
+\[
+f_A'(\eta)
+=
+-rS_a\sum_i v_i^2d(h_i)
+d(h_i-\eta rS_av_id(h_i)).
+\tag{9.1}
+\]
+Thus \(f_A'\) has strict sign \(-r\), almost surely.
+
+The compact-interval minimiser is unique, and
+\[
+n\widehat\eta=\frac1{q\beta}+O_{\mathbb P}(n^{-1/2}).
+\tag{9.2}
+\]
+
+**Proof and explicit rate.** Put \(K_A=q\beta\), \(M=2/K_A\). Taylor’s formula gives
+\[
+\sup_{\kappa\le M}
+\left|
+\frac{f_A(\kappa/n)-y}{r}-(1-\kappa K_A)
+\right|
+\le
+M|Q_nP_n^2-q\beta|
++\frac{M^2|r|}{\sqrt n}
+\left(\frac1n\sum_i|g_i|^3\right).
+\tag{9.3}
+\]
+For \(R>|y|\), \(t>0\), set
+\[
+E_0=20Mt+3M^2R.
+\]
+Conditional Chebyshev, Lemma 2.1, and
+\[
+\mathbb E|G|^3<2,\qquad \mathbb E|G|^6=15
+\]
+show that the right side of (9.3) is at most \(E_0/\sqrt n\), except on an event of probability at most
+\[
+2e^{-(R-|y|)^2/2}+\frac{13}{4t^2}+\frac{15}{n}.
+\tag{9.4}
+\]
+For
+\[
+n\ge4E_0^2,\qquad n\ge M/\bar\eta,
+\]
+a zero exists, and strict monotonicity makes it the unique minimiser. It obeys
+\[
+\left|n\widehat\eta-\frac1{q\beta}\right|
+\le\frac{E_0}{q\beta\sqrt n}.
+\]
+This proves (9.2). ∎
+
+## Theorem 9.2 — Unrestricted frozen optimisation **proved**
+
+Apart from the null event \(r=0\), a finite minimiser exists exactly when
+\[
+|y|<\|v\|_1.
+\tag{9.5}
+\]
+Otherwise the infimum is approached only at infinity.
+
+**Proof.** The output is strictly monotone toward
+\[
+-\operatorname{sgn}(r)\|v\|_1,
+\]
+and \(f_0\in(-\|v\|_1,\|v\|_1)\). This proves the criterion.
+
+Since
+\[
+\mathbb E\|v\|_1=m\sqrt n,\qquad
+\operatorname{Var}\|v\|_1=1-m^2,
+\]
+Chebyshev gives
+\[
+\mathbb P(\|v\|_1\le|y|)
+\le
+\frac{1-m^2}{(m\sqrt n-|y|)^2},
+\tag{9.6}
+\]
+whenever \(m\sqrt n>|y|\). In particular it is at most \(2\pi/n\) for \(n\ge2\pi y^2\). ∎
+
+For nonzero \(y\), unrestricted frozen argmin selectors are therefore not defined on every outcome. Any arbitrary completion on the nonattainment event has the same asymptotics, because (9.6) tends to zero.
+
+---
+
+# 10. Ordinary NTK coordinates
+
+Hayou’s current v3 still describes the usual \(1/\sqrt n\) raw-coordinate multipliers and then argues that the effective learning rate is reduced by \(1/\sqrt n\). The chain rule contributes the multiplier twice: the induced physical rate is \(\eta/n\). The same version explicitly freezes the endpoints in its basic setup. [arxiv.org](https://arxiv.org/html/2511.01734v3?utm_source=chatgpt.com)
+
+## Theorem 10.1 — NTK transfer for this network **proved**
+
+Use common raw rate \(\eta\) on \((u,W,w)\), with \(A=W/\sqrt n\), \(v=w/\sqrt n\). Then
+\[
+\sup_{\eta\in[0,\bar\eta]}
+\left|
+\frac{f_1^{\mathrm{NTK}}(n,\eta)-y}{r}
+-(1-\eta K_{\mathrm{NTK}})
+\right|
+=O_{\mathbb P}(n^{-1/2}),
+\tag{10.1}
+\]
+where
+\[
+K_{\mathrm{NTK}}=\chi+q\beta+\alpha_0\beta.
+\]
+
+Every compact argmin selector converges to
+\[
+\min\{\bar\eta,K_{\mathrm{NTK}}^{-1}\},
+\]
+with \(O_{\mathbb P}(n^{-1/2})\) error when the reciprocal lies in the interior.
+
+**Proof.** The physical rates are \((\eta,\eta/n,\eta/n)\). For \(\tau=\eta r\), the exact path is
+\[
+a_\tau=\tanh(u-\tau b),\quad
+c_\tau=a^\top a_\tau/n,
+\]
+\[
+h_\tau=Aa_\tau-\tau pc_\tau,\qquad
+v_\tau=v-\tau z/n,
+\]
+\[
+\mathscr F_N(\tau)=v_\tau^\top\tanh h_\tau.
+\]
+Its initial derivative is
+\[
+\mathscr F_N'(0)=-K_n,\qquad
+K_n=\|z\|^2/n+Q_nP_n^2+\|b\|^2.
+\tag{10.2}
+\]
+
+Here are explicit second-derivative bounds. On \(\|A\|_{\rm op}\le a_A\), \(\|v\|\le V\), and \(|\tau|\le T\), put
+\[
+B_b=a_AV,\quad C_4=\|b\|_4^2,\quad H_4=\|h'_0\|_4^2,
+\]
+\[
+H_1=a_AB_b+V+\frac{TVB_b}{\sqrt n},
+\]
+\[
+H_2=2a_AC_4+\frac{2VB_b}{\sqrt n}
++\frac{2TVC_4}{\sqrt n}.
+\]
+Differentiation gives
+\[
+\|h_\tau'\|\le H_1,\quad \|h_\tau''\|\le H_2,
+\quad
+\|h_\tau'\|_4^2\le2H_4+2T^2H_2^2.
+\]
+Consequently
+\[
+\boxed{
+\sup_{|\tau|\le T}|\mathscr F_N''(\tau)|
+\le
+\frac{2H_1}{\sqrt n}
++\left(V+\frac T{\sqrt n}\right)
+[4H_4+4T^2H_2^2+H_2]
+=:\mathcal M_n(T).
+}
+\tag{10.3}
+\]
+
+Conditional on \((u,A)\), \(b\) is Gaussian, and
+\[
+h'_0
+=
+-\bigl(AD_u^2A^\top+Q_nI\bigr)D_hv
+\]
+is also Gaussian. Their coordinate variance bounds give, by fourth moments and Markov,
+\[
+\mathbb P(C_4>c_b/\sqrt n,\ \|A\|_{\rm op}\le a_A)
+\le\frac{3a_A^4}{c_b^2},
+\]
+\[
+\mathbb P(H_4>c_h/\sqrt n,\ \|A\|_{\rm op}\le a_A)
+\le\frac{3(a_A^2+1)^4}{c_h^2}.
+\tag{10.4}
+\]
+Thus (10.3) is \(O_{\mathbb P}(n^{-1/2})\), with explicit confidence bounds.
+
+For completeness, the first-layer kernel term also has this rate. In (8.1), let
+\[
+b_0=\frac{P_n}{\sqrt n}D_uZ.
+\]
+On
+\[
+Q_n\ge q/2,\quad P_n\le2,\quad
+|C_n|,|D_n^Z|\le L,\quad \|Z\|\le2\sqrt n,
+\]
+put \(E_0=3L\sqrt{2/q}\). Then
+\[
+\|b-b_0\|\le E_0/\sqrt n,
+\]
+\[
+\left|
+\|b\|^2-P_n^2\frac1n\sum_jd(u_j)^2Z_j^2
+\right|
+\le\frac{8E_0}{\sqrt n}+\frac{E_0^2}{n}.
+\tag{10.5}
+\]
+Conditional Chebyshev gives variance at most \(2/n\) for the weighted Gaussian-square average, and ordinary Chebyshev gives variance at most \(1/(4n)\) for \(n^{-1}\sum d(u_j)^2\). Together with (3.2), this proves
+\[
+K_n-K_{\mathrm{NTK}}=O_{\mathbb P}(n^{-1/2}).
+\tag{10.6}
+\]
+The remaining truncation failures in (10.5) are bounded by
+\[
+\frac1{nq^2}+\frac2{L^2}+\frac4{9n}.
+\]
+Thus this rate also follows entirely from concrete inequalities.
+
+On \(|r|\le R\), take \(T=\bar\eta R\). Taylor gives
+\[
+\sup_{\eta\le\bar\eta}
+\left|
+\frac{f_1^{\mathrm{NTK}}-y}{r}-(1-\eta K_{\mathrm{NTK}})
+\right|
+\le
+\bar\eta|K_n-K_{\mathrm{NTK}}|
++\frac{\bar\eta^2R}{2}\mathcal M_n(T).
+\tag{10.7}
+\]
+Also
+\[
+|\mathscr F_N'(\tau)+K_n|\le T\mathcal M_n(T).
+\]
+On \(K_n\ge K_{\mathrm{NTK}}/2\) and \(T\mathcal M_n(T)<K_{\mathrm{NTK}}/4\), the normalized residual is strictly decreasing. Its unique loss minimiser is its zero, if present, or the right endpoint. Equation (10.7) proves the asserted limit and rate. ∎
+
+There is an even simpler exact counterexample to NTK divergence. With only \(A\) trained, raw NTK rate \(\lambda\) is exactly SP rate \(\lambda/n\), so
+\[
+\lambda_n^*=n\eta_n^*\longrightarrow(q\beta)^{-1}.
+\]
+For the linear activation,
+\[
+\lambda_n^*=\frac{n}{\|u\|^2\|v\|^2}\longrightarrow1.
+\tag{10.8}
+\]
+
+---
+
+# 11. Fixed \(T\): small-rate dynamics and smallest optimum
+
+Here every step uses the same example, target, and common SP learning rate.
+
+## Theorem 11.1 — Fixed-time extension **proved**
+
+For every fixed positive integer \(T\) and fixed \(B<\infty\),
+\[
+\boxed{
+f_T(n,\kappa/n)
+=
+y+(F_n-y)(1-\kappa K)^T
++O_{\mathbb P}(n^{-1/2}),
+}
+\tag{11.1}
+\]
+uniformly for \(\kappa\in[0,B]\).
+
+For \(B=2/K\), \(n\ge B/\bar\eta\), the smallest minimiser of the executed \(T\)-step loss satisfies
+\[
+\boxed{
+n\widehat\eta_{\min,T}
+=K^{-1}+O_{\mathbb P}(n^{-1/2}).
+}
+\tag{11.2}
+\]
+
+An explicit probability bound is obtained as follows. Define
+\[
+c=(B+2)^3,\qquad j_T=\frac{6^T-1}{5},
+\]
+\[
+c_T(B)=B(16BT+2)+B^2(B+2)^3,
+\]
+\[
+D_T(B,y)
+=
+98B^2+
+2c_T(B)^2c^{20j_T}\mathcal C_{20\cdot6^T}(y).
+\tag{11.3}
+\]
+Then, for every \(\delta>0\),
+\[
+\boxed{
+\mathbb P\!\left(
+|n\widehat\eta_{\min,T}-K^{-1}|>\delta
+\right)
+\le
+\frac{D_T(B,y)}
+{n\min\{K\delta,1/2\}^2}.
+}
+\tag{11.4}
+\]
+
+**Proof.** At state \(s\), define the continuous one-step residual factor \(g_s(\kappa)\) by the integral construction in §3. Exactly,
+\[
+r_{s+1}=r_sg_s(\kappa),\qquad
+r_T=r_0\prod_{s<T}g_s(\kappa).
+\tag{11.5}
+\]
+
+Let
+\[
+M_s=1+\|A_s\|_{\rm op}+\|v_s\|
++n^{1/4}\|v_s\|_4+|r_s|.
+\]
+The exact updates and the derivative bounds of Lemma 3.2 give
+\[
+M_{s+1}\le cM_s^6.
+\]
+Hence, simultaneously for every \(\kappa\le B\) and \(s\le T\),
+\[
+M_s\le R_T:=c^{j_T}M_0^{6^T}.
+\tag{11.6}
+\]
+Summing the parameter updates gives
+\[
+\|u_s-u_0\|\le BsR_T^3/n,
+\]
+\[
+\|A_s-A_0\|_{\rm op}\le BsR_T^2/\sqrt n,
+\]
+\[
+\|v_s-v_0\|\le BsR_T/\sqrt n,\qquad
+\|h_s-h_0\|\le2BsR_T^4.
+\tag{11.7}
+\]
+
+Using \(|(d^2)'|\le4\), Cauchy–Schwarz, and
+\(\|v_0\|_4^2\le R_T^2/\sqrt n\), these imply
+\[
+|\Theta_s/n-\Theta_0/n|
+\le\frac{(16BT+2)R_T^6}{\sqrt n}.
+\tag{11.8}
+\]
+For example, the hidden-feature contribution is at most
+\(4BsR_T^4/\sqrt n\); the change in \(\|p_s\|^2\) is at most
+\(10BsR_T^6/\sqrt n\); and the first-layer kernel contribution is at most
+\(2R_T^4/n\).
+
+Apply Lemma 3.2 at each state. Equations (11.6)–(11.8) yield
+\[
+E_{n,T}:=
+\max_{s<T}\sup_{\kappa\le B}
+|g_s(\kappa)-(1-\kappa K)|
+\le
+B|\Theta_0/n-K|+\frac{c_T(B)R_T^{10}}{\sqrt n}.
+\]
+Lemma 3.3 therefore gives
+\[
+\boxed{
+\mathbb E E_{n,T}^2\le D_T(B,y)/n.
+}
+\tag{11.9}
+\]
+
+On \(E_{n,T}\le\varepsilon\le1\), the telescoping product identity gives
+\[
+\sup_{\kappa\le B}
+\left|
+\prod_{s<T}g_s(\kappa)-(1-\kappa K)^T
+\right|
+\le T(2+2B)^{T-1}\varepsilon.
+\]
+Together with Markov and the residual tail, this proves (11.1).
+
+For the optimum, \(g_0(0)=1\), while \(g_0(2/K)<0\) whenever \(E_{n,T}\le1/2\). Its exact first-step zero remains a zero at all later steps, because every subsequent SGD update contains the residual.
+
+At any exact \(T\)-step zero with \(r_0\ne0\), the product in (11.5) forces some \(g_s\) to vanish. At that rate,
+\[
+|1-\kappa K|\le E_{n,T}.
+\]
+This proves (11.4). The exact product identity is why the rate does not deteriorate to \(n^{-1/(2T)}\). ∎
+
+**Proved.** The largest compact \(T\)-step minimiser still fails to collapse to zero: every exact one-step zero remains an exact \(T\)-step zero. Therefore the positive lower bound (7.4) also applies to the largest \(T\)-step minimiser.
+
+The results established here for general fixed \(T\) are the uniform small-rate dynamics, the smallest-minimiser asymptotics with rate, and noncollapse of the largest selector. A complete law for the \(T\)-step order-one argmin set—and the corresponding universal positive-deterministic-limit exclusion for arbitrary \(T\)-step selectors—is not established by this argument.

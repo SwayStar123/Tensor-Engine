@@ -1,0 +1,1006 @@
+**Proved, by an exact arithmetic certificate:** the requested order-one instance holds with
+\[
+\boxed{[a,b]=[3,5],\qquad c=\frac1{1024}.}
+\]
+The certificate establishes
+\[
+\boxed{\frac9{10}<F(3)<\frac{19}{20},
+\qquad F(5)>\frac{27}{25},
+\qquad F'(s)>\frac1{1024}\quad(3\le s\le5).}
+\]
+
+It uses **one-dimensional integration throughout** and obtains the derivative bound from an analytic positive-term decomposition. The main certificate has **1,492 cell–parameter scenarios**, or **3,240 scalar integrand–cell checks** when each output component is counted separately. Its complete self-contained implementation executes **3,163,912 interval arithmetic operations**, under the counting convention below.
+
+The full proofs, fixed partitions, exact arithmetic checkers, successful output logs, and operation counters are in **[mup_coarse_proof.zip](https://chatgpt.com/library?file_id=libfile_d0fc281a6578819194fbaac08a0426bc&account_id=personal)**.
+
+**Status convention.** Every mathematical assertion below is **proved**, including the finite inequalities verified by the supplied integer checker. “Proved by the certificate” means a computer-assisted mathematical proof with explicit enclosure lemmas; these new checkers have **not yet been translated into or checked by Lean**. No empirical quadrature value is used as a proof input.
+
+## 1. Proved: the resulting theorem
+
+There is exactly one \(\eta_*\in(3,5)\) satisfying \(F(\eta_*)=1\). It uniquely minimizes
+\[
+L_1(\eta)=\frac12(F(\eta)-1)^2
+\]
+over \([3,5]\). Moreover,
+\[
+\boxed{|F(\eta)-1|\ge \frac1{1024}|\eta-\eta_*|
+\quad(\eta\in[3,5]).}
+\]
+Since your proved kernel bound gives \(\eta_{\rm ker}\le3/2\),
+\[
+\boxed{\eta_*-\eta_{\rm ker}>\frac32.}
+\]
+
+**Proof.** Continuity and the endpoint inequalities give an interior root by the intermediate value theorem. The derivative bound gives strict monotonicity and hence uniqueness. Integrating that bound between \(\eta\) and \(\eta_*\) proves the displayed separation inequality. The loss is zero at this root and strictly positive elsewhere. The kernel gap follows from \(\eta_*>3\). ∎
+
+The endpoint margins certified using simple rational thresholds are at least
+\[
+1-F(3)>\frac1{20},\qquad F(5)-1>\frac2{25}.
+\]
+The slope constant is deliberately conservative: it permits a short scalar certificate without an outer integral for \(F'\).
+
+---
+
+## 2. Proved: an analytic positive derivative decomposition
+
+Write
+\[
+e(s):=Q(s)-\frac{C(s)^2}{q},\qquad T(s):=sC(s),
+\]
+and introduce
+\[
+\boxed{
+\mathcal B:=C'D-CD',\qquad
+\mathcal N:=J'(1+2e)-Je'.
+}
+\]
+
+The main analytic result is:
+
+> **Proved monotonicity criterion.** If, on a positive interval,
+> \[
+> e'\ge0,\qquad \mathcal B\ge0,\qquad \mathcal N>0,
+> \]
+> then
+> \[
+> \boxed{
+> F'(s)\ge
+> \frac{\mathcal N(s)}
+> {J(s)(1+2e(s)+2J(s)^2)}F(s)>0.
+> }\tag{1}
+> \]
+
+Thus the certificate needs only \(C,Q,D\) and their first derivatives, together with endpoint values of \(F\).
+
+### 2.1 Proved: the Gaussian smoothing inequality
+
+For \(\mu\in\mathbb R\), \(v>0\), put
+\[
+k(\mu,v)=\mathbb E\,d(\mu+\sqrt v Z),
+\qquad
+m(\mu,v)=\mathbb E\,\phi(\mu+\sqrt v Z).
+\]
+We will use
+\[
+m_\mu=k,\qquad m_v=\frac12k_\mu,\qquad
+k_v=\frac12k_{\mu\mu}.
+\]
+
+Consider the probability density
+\[
+\rho_{\mu,v}(x)
+=\frac{d(x)e^{-(x-\mu)^2/(2v)}}
+{\int_{\mathbb R}d(z)e^{-(z-\mu)^2/(2v)}\,dz}.
+\]
+Let \(R\) have this density and let \(\bar r=\mathbb ER\). Since
+\[
+\frac{\rho'(x)}{\rho(x)}
+=-2\tanh x-\frac{x-\mu}{v},
+\]
+integration of \(((x-\bar r)\rho(x))'\) gives
+\[
+\boxed{\frac{\operatorname{Var}R}{v}
++2\operatorname{Cov}(R,\tanh R)=1.}\tag{2}
+\]
+The boundary terms vanish by Gaussian decay.
+
+For an independent copy \(R'\),
+\[
+\operatorname{Cov}(R,\tanh R)
+=\frac12\mathbb E[(R-R')(\tanh R-\tanh R')].
+\]
+Because \(\tanh\) is increasing and \(1\)-Lipschitz,
+\[
+0\le\operatorname{Cov}(R,\tanh R)\le\operatorname{Var}R.
+\]
+Consequently,
+\[
+\boxed{\frac{v}{1+2v}\le\operatorname{Var}R\le v.}\tag{3}
+\]
+
+Differentiating the Gaussian convolution gives
+\[
+\frac{k_v}{k}
+=\frac{\mathbb E(R-\mu)^2}{2v^2}-\frac1{2v},
+\qquad
+(\log k)_{\mu\mu}
+=\frac{\operatorname{Var}R}{v^2}-\frac1v.
+\]
+Using (3),
+\[
+\boxed{k_v\ge-\frac{k}{1+2v},}\tag{4}
+\]
+and
+\[
+\boxed{-\frac2{1+2v}\le(\log k)_{\mu\mu}\le0.}\tag{5}
+\]
+
+The function \(k\) is even in \(\mu\). Therefore (5) implies
+\[
+k_\mu(\mu,v)\le0\quad(\mu\ge0).
+\]
+The inequality is strict when \(\mu>0\): the covariance in (2) is strictly positive, so \((\log k)_{\mu\mu}<0\).
+
+### 2.2 Proved: \(C>0\), \(C'<0\), and the needed signs
+
+For fixed \(u\), the function
+\[
+\mu\longmapsto m\bigl(\mu,s^2\beta d(u)^2\bigr)
+\]
+is odd and strictly increasing. Hence
+\[
+\phi(u)m\bigl(u,s^2\beta d(u)^2\bigr)>0
+\quad(u\ne0),
+\]
+which proves \(C(s)>0\).
+
+The heat identity gives
+\[
+C'(s)
+=s\beta\,\mathbb E\!\left[
+\phi(U)d(U)^2
+k_\mu\bigl(U,s^2\beta d(U)^2\bigr)
+\right]<0.\tag{6}
+\]
+Thus \(0<C(s)<q\) for \(s>0\). Also \(D(s)>0\), and Cauchy–Schwarz gives \(e(s)\ge0\). In particular, \(T,J>0\).
+
+Under the criterion’s hypotheses,
+\[
+J'=\frac{\mathcal N+Je'}{1+2e}>0.
+\]
+
+### 2.3 Proved: the exact nonnegative decomposition
+
+Condition on \(H=h\), and abbreviate
+\[
+\mu=\frac Cq h,\qquad
+v=e+J^2d(h)^2,\qquad
+b(h)=\frac{h\phi(h)}q\ge0.
+\]
+The conditional contribution to \(F\) is
+\[
+F_h=Jd(h)k(\mu,v)+s\phi(h)m(\mu,v).
+\]
+Since
+\[
+m(\mu,v)=\mu\int_0^1k(t\mu,v)\,dt,
+\]
+write
+\[
+G_h=Jd(h)k(\mu,v),\qquad
+P_h=T b(h)\int_0^1k(t\mu,v)\,dt,
+\]
+so \(F_h=G_h+P_h\).
+
+Define
+\[
+\mathcal R(\mu,v):=k_v(\mu,v)+\frac{k(\mu,v)}{1+2v}\ge0,
+\]
+\[
+R_h:=\frac{\mathcal N}{J(1+2v)},\qquad
+\Delta:=T'J-TJ'=s^2\mathcal B\ge0.
+\]
+Direct differentiation gives
+\[
+\boxed{
+G_h'
+=R_hG_h+
+Jd(h)\bigl[k_\mu(\mu,v)\mu'+v'\mathcal R(\mu,v)\bigr],
+}\tag{7}
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+P_h'={}&
+\left(R_h+\frac{\Delta}{TJ}\right)P_h\\
+&+Tb(h)\int_0^1
+\left[t\,k_\mu(t\mu,v)\mu'
++v'\mathcal R(t\mu,v)\right]dt.
+\end{aligned}}\tag{8}
+\]
+
+The cancellation underlying both identities is
+\[
+J'(1+2v)-Jv'
+=J'(1+2e)-Je'=\mathcal N.
+\]
+Also
+\[
+v'=e'+2JJ'd(h)^2\ge0.
+\]
+By (6), \(\mu'\) has the sign opposite to \(h\), as does \(k_\mu(t\mu,v)\). Every term on the right sides of (7)–(8) is therefore nonnegative, and \(R_hG_h>0\).
+
+It follows that
+\[
+F_h'\ge \frac{\mathcal N}{J(1+2v)}F_h.
+\]
+Since \(v\le e+J^2\), integration proves (1). Explicit domination for these differentiations is given in §6.
+
+### 2.4 Proved: the simple rational constants suffice
+
+The finite certificate verifies, throughout \([3,5]\),
+\[
+\boxed{
+e'>0,\quad \mathcal B>0,\quad
+\mathcal N>\frac1{32},\quad
+e<\frac35,\quad J<\frac94.
+}\tag{9}
+\]
+First, (1) proves strict monotonicity. Hence \(F(s)\ge F(3)>9/10\). Applying (1) again,
+\[
+F'(s)>
+\frac{(1/32)(9/10)}
+{(9/4)\bigl(1+6/5+2(9/4)^2\bigr)}
+=\frac9{8874}
+>\frac1{1024},\tag{10}
+\]
+where the last comparison is the integer inequality \(9216>8874\).
+
+This completes the analytic part of the main theorem.
+
+---
+
+## 3. Proved: reducing every required integral to one dimension
+
+The reduction uses a globally certified approximation of both \(\tanh\) and \(\sech^2\).
+
+### 3.1 Proved: a three-component approximation
+
+Set \(\delta=1/1024\). Define the exact rational coefficients
+
+| \(j\) | \(\kappa_j\) | \(w_j\) |
+|---|---:|---:|
+| 1 | \(53697034/10^8\) | \(20753047/10^8\) |
+| 2 | \(85457706/10^8\) | \(58672273/10^8\) |
+| 3 | \(132747250/10^8\) | \(20574680/10^8\) |
+
+The weights are positive and sum exactly to one. Put
+\[
+\widetilde\phi(x)=\sum_{j=1}^3w_j\operatorname{erf}(\kappa_jx),
+\]
+\[
+\widetilde d(x)=\widetilde\phi'(x)
+=\sum_{j=1}^3\frac{2w_j\kappa_j}{\sqrt\pi}
+e^{-\kappa_j^2x^2}.
+\]
+The certificate proves
+\[
+\boxed{
+\|\phi-\widetilde\phi\|_\infty\le\delta,\qquad
+\|d-\widetilde d\|_\infty\le\delta.
+}\tag{11}
+\]
+
+Here is the complete error argument.
+
+First,
+\[
+|\phi''|\le1,\qquad |d''|\le2,
+\]
+using
+\[
+\phi''=-2\phi d,\qquad d''=4d-6d^2.
+\]
+The rational coefficient checks give
+\[
+\sum_jw_j\kappa_j^r<1\quad(r=1,2,3),
+\qquad \sqrt\pi>\frac85.
+\]
+The elementary bounds
+\[
+|(\operatorname{erf}(\kappa x))''|
+\le\frac{2\kappa^2}{\sqrt\pi},
+\qquad
+|(e^{-\kappa^2x^2})''|\le2\kappa^2
+\]
+therefore imply
+\[
+|\widetilde\phi''|<\frac54,\qquad
+|\widetilde d''|<\frac52.
+\]
+Thus both error functions in (11) have second derivative bounded in absolute value by \(5\).
+
+At the **193 rational nodes**
+\[
+x_j=\frac j{32},\qquad 0\le j\le192,
+\]
+the checker verifies
+\[
+|\phi(x_j)-\widetilde\phi(x_j)|<\frac3{8192},
+\qquad
+|d(x_j)-\widetilde d(x_j)|<\frac3{8192}.\tag{12}
+\]
+
+For a twice differentiable \(g\), its affine interpolant \(\ell\) on a cell of width \(h\) satisfies
+\[
+|g-\ell|\le\frac{h^2}{8}\sup|g''|.
+\]
+Indeed, compare \(g-\ell\) with
+\(\pm M(x-a)(b-x)/2\) and use convexity and concavity. Thus the interpolation error here is at most \(5/8192\). Combining it with (12) gives \(1/1024\) on \([0,6]\).
+
+For \(x\ge6\),
+\[
+1-\tanh x\le2e^{-12},\qquad d(x)\le4e^{-12}.
+\]
+Since every \(\kappa_j>1/2\), Mills’ inequality gives
+\[
+1-\widetilde\phi(x)\le\frac{e^{-9}}{3\sqrt\pi},
+\qquad
+\widetilde d(x)\le2e^{-9}.
+\]
+The remaining finite checks are
+\[
+2e^{-12}+\frac{e^{-9}}{3\sqrt\pi}<\frac1{1024},
+\qquad
+4e^{-12}+2e^{-9}<\frac1{1024}.
+\]
+Parity handles the negative half-line. This proves (11).
+
+The approximation check costs **192 cells once**, independently of all subsequent parameter values.
+
+### 3.2 Proved: exact convolution formulas
+
+For \(v\ge0\), define
+\[
+r_j=1+2\kappa_j^2v,\qquad
+a_j=\frac{2w_j\kappa_j}{\sqrt\pi},
+\]
+\[
+G_j(\mu,v)
+=a_jr_j^{-1/2}
+\exp\!\left(-\frac{\kappa_j^2\mu^2}{r_j}\right),
+\]
+\[
+G(\mu,v)=\sum_jG_j(\mu,v),
+\qquad
+M(\mu,v)=\sum_jw_j
+\operatorname{erf}\!\left(\frac{\kappa_j\mu}{\sqrt{r_j}}\right).
+\]
+Then
+\[
+\boxed{
+\mathbb E\widetilde\phi(\mu+\sqrt vZ)=M(\mu,v),\qquad
+\mathbb E\widetilde d(\mu+\sqrt vZ)=G(\mu,v).
+}\tag{13}
+\]
+
+For the first identity, use
+\[
+\operatorname{erf}(x)=2\Phi(\sqrt2x)-1,\qquad
+\mathbb E\Phi(a+bZ)=\Phi\!\left(\frac a{\sqrt{1+b^2}}\right).
+\]
+The latter follows by introducing an independent standard normal and taking the probability of a Gaussian difference. The second identity follows by completing the square.
+
+Their variance derivatives are
+\[
+M_v=-\sum_jG_j\frac{\kappa_j^2\mu}{r_j},\tag{14}
+\]
+\[
+G_v=\sum_jG_j
+\left(
+\frac{2\kappa_j^4\mu^2}{r_j^2}
+-\frac{\kappa_j^2}{r_j}
+\right).\tag{15}
+\]
+
+### 3.3 Proved: one-dimensional formulas for all six inner quantities
+
+Put
+\[
+v_s(u)=\beta s^2d(u)^2,\qquad v_s'(u)=2\beta s d(u)^2.
+\]
+Define
+\[
+\widetilde C=\mathbb E_U[\phi(U)M(U,v_s(U))],
+\]
+\[
+\widetilde Q=1-\mathbb E_U G(U,v_s(U)),
+\qquad
+\widetilde D=\mathbb E_U[d(U)G(U,v_s(U))].
+\]
+The definition of \(\widetilde Q\) uses the exact identity \(\phi^2=1-d\).
+
+Their derivatives are
+\[
+\widetilde C'=\mathbb E_U[\phi(U)M_v(U,v_s)v_s'],
+\]
+\[
+\widetilde Q'=-\mathbb E_U[G_v(U,v_s)v_s'],
+\qquad
+\widetilde D'=\mathbb E_U[d(U)G_v(U,v_s)v_s'].
+\]
+Every displayed expectation is **one-dimensional**.
+
+The complete replacement-error ledger is
+\[
+\begin{array}{c|c|c}
+&\text{value error}&\text{derivative error}\\ \hline
+C&\delta\sqrt q&\delta\sqrt q/s\\
+Q&\delta&\delta/s\\
+D&\delta(1-q)&\delta(1-q)/s
+\end{array}\tag{16}
+\]
+
+The value bounds follow from (11),
+\[
+\mathbb E|\phi(U)|\le\sqrt q,\qquad \mathbb Ed(U)=1-q.
+\]
+
+For the derivative bounds, differentiation of the Gaussian density gives, for \(s>0\),
+\[
+\frac d{ds}\mathbb E g(u+s\sigma_0Z)
+=\frac1s\mathbb E[(Z^2-1)g(u+s\sigma_0Z)].\tag{17}
+\]
+Moreover,
+\[
+\mathbb E|Z^2-1|=4\frac{e^{-1/2}}{\sqrt{2\pi}}<1.\tag{18}
+\]
+The equality follows by integrating \((1-z^2)\gamma(z)\) on \([0,1]\) and \((z^2-1)\gamma(z)\) on \([1,\infty)\); both integrals equal \(\gamma(1)\). The strict inequality follows from \(\pi e>8\).
+
+Apply (17) to \(\phi-\widetilde\phi\) and \(d-\widetilde d\), conditionally on \(U\), and use (18). This proves the derivative column of (16) without approximating higher activation derivatives.
+
+### 3.4 Proved: the endpoint output is also one-dimensional
+
+Retain interval enclosures of the **true** \(C,Q,D\), and put
+\[
+H=\sqrt qX,\qquad
+\mu=\frac CqH,\qquad
+v=e+J^2d(H)^2.
+\]
+Use
+\[
+\widetilde F(s)
+=\mathbb E_X\!\left[
+Jd(H)G(\mu,v)+s\phi(H)M(\mu,v)
+\right].
+\]
+Then
+\[
+\boxed{
+|F(s)-\widetilde F(s)|
+\le\delta\bigl(J+s\sqrt q\bigr).
+}\tag{19}
+\]
+Indeed, Gaussian averaging preserves the uniform errors in (11), while
+\[
+\mathbb E|\phi(H)|\le\mathbb E|H|\le\sqrt q.
+\]
+
+Uncertainty in \(q,\beta,C,Q,D\) is propagated through the outer integrand by interval arithmetic. Equations (16) and (19) are additional error terms.
+
+---
+
+## 4. Proved: the finite certificate and its complete error budget
+
+### 4.1 Proved: parameter slabs and the required rational checks
+
+Use four slabs:
+\[
+[3,7/2],\quad[7/2,4],\quad[4,9/2],\quad[9/2,5],
+\]
+with centers
+\[
+13/4,\quad15/4,\quad17/4,\quad19/4.
+\]
+
+For each slab \(S\), evaluate \(C,Q,D\) at its center \(s_0\), and evaluate \(C',Q',D'\) with \(s\) ranging over the **entire slab**. The mean value theorem gives
+\[
+C(S)\subseteq C(s_0)+(S-s_0)C'(S),\tag{20}
+\]
+and the corresponding inclusions for \(Q,D\).
+
+From those intervals, evaluate
+\[
+e=Q-C^2/q,\quad e'=Q'-2CC'/q,
+\]
+\[
+J=s(C+D),\quad J'=C+D+s(C'+D'),
+\]
+\[
+\mathcal N=J'(1+2e)-Je',\qquad
+\mathcal B=C'D-CD'.
+\]
+
+The decisive rational checks on **each slab** are
+\[
+\mathcal N>\frac1{32},\quad
+\mathcal B>0,\quad e'>0,\quad
+e<\frac35,\quad J<\frac94.\tag{21}
+\]
+The checker also verifies \(C>0,C'<0,J>0,e>1/4\).
+
+It evaluates endpoint coefficients at \(s=3,5\) directly, and checks
+\[
+\frac9{10}<F(3)<\frac{19}{20},\qquad F(5)>\frac{27}{25}.\tag{22}
+\]
+
+**Proved by the finite check:** the outward endpoint enclosures are
+\[
+F(3)\in[0.922892422113,\;0.939422374285],
+\]
+\[
+F(5)\in[1.084178175354,\;1.108029876851].
+\]
+These decimal endpoints are exact rational bounds rounded outward. The authoritative proof gates are (21)–(22). The exact_output.txt[exact output log](sandbox:/workspace/scratch/bd3b217c118c/mup_coarse_proof/core/exact_output.txt) records the coefficient intervals for every slab.
+
+### 4.2 Proved: midpoint quadrature with second derivatives only
+
+All Gaussian integrands are even. Integrate over \([0,8]\) and double.
+
+For a cell \(I=[l,r]\), width \(h\), midpoint \(m\),
+\[
+\left|\int_I f(x)\,dx-hf(m)\right|
+\le\frac{h^3}{24}\sup_I|f''|.\tag{23}
+\]
+Taylor expansion around \(m\) proves this: the linear term integrates to zero and
+\[
+\frac12\int_I(x-m)^2\,dx=\frac{h^3}{24}.
+\]
+
+The checker encloses
+\[
+\bigl(f(x),f'(x),f''(x)/2\bigr)
+\]
+over the entire cell using a three-entry interval jet. If its second coefficient is enclosed by \(J_2\), the implemented error is
+\[
+\frac{h^3}{12}\sup|J_2|.
+\]
+
+These jets require only ordinary product and chain rules. For example, if \(a=(a_0,a_1,a_2)\), then
+\[
+\operatorname{ExpJet}(a)
+=\left(e^{a_0},\,e^{a_0}a_1,\,
+e^{a_0}(a_2+a_1^2/2)\right),
+\]
+and, writing \(t=\tanh a_0\), \(d_0=1-t^2\),
+\[
+\operatorname{TanhJet}(a)
+=(t,\ d_0a_1,\ d_0a_2-td_0a_1^2).
+\]
+For erf, with \(g_0=2e^{-a_0^2}/\sqrt\pi\),
+\[
+\operatorname{ErfJet}(a)
+=(\operatorname{erf}a_0,\ g_0a_1,\ g_0(a_2-a_0a_1^2)).
+\]
+The full recurrence list and its structural-induction proof are in the bundle. The Gaussian density is included in \(f\) before differentiation.
+
+After doubling and summing the cell remainders, the checker requires:
+
+| Integral channel | Quadrature error budget |
+|---|---:|
+| \(q\) | \(1/20000\) |
+| \(\beta\) | \(1/20000\) |
+| Each center/endpoint \(C,D\) | \(1/5000\) |
+| Each center/endpoint \(Q\) | \(1/3000\) |
+| Each whole-slab \(C',D'\) | \(1/10000\) |
+| Each whole-slab \(Q'\) | \(1/5000\) |
+| Each outer endpoint \(F\) | \(1/1000\) |
+
+Primitive enclosure errors, parameter uncertainty, the approximation errors (16), (19), and tails are included separately.
+
+### 4.3 Proved: explicit Gaussian tails
+
+For \(R>0\),
+\[
+\mathbb P(|Z|>R)\le\frac{2\gamma(R)}R.
+\]
+Using \(e>8/3\) and the integer comparison
+\[
+(8/3)^{32}>2^{44},
+\]
+we obtain
+\[
+\gamma(8)<2^{-45},\qquad
+\mathbb P(|Z|>8)<2^{-47}.
+\]
+
+Every integrand used here, before multiplication by the Gaussian density, is bounded in absolute value by \(32\). In fact:
+
+- The \(q,\beta\) integrands are bounded by \(1\).
+- Approximate inner value integrands are bounded by \(5/4\).
+- By (17)–(18), approximate inner derivative integrands are bounded by \((5/4)/s\).
+- The approximate outer integrand is bounded by
+  \[
+  \frac54J+s\le\frac54(10)+5=\frac{35}{2}<32
+  \]
+  for \(s\le5\).
+
+Thus every omitted tail is less than
+\[
+32\cdot2^{-47}=2^{-42}<2^{-40}.
+\]
+The checker adds \([-2^{-40},2^{-40}]\) to each truncated expectation.
+
+### 4.4 Proved: exact partitions and arithmetic
+
+The gaussian_mixture_coarse.cpp[standalone checker](sandbox:/workspace/scratch/bd3b217c118c/mup_coarse_proof/core/gaussian_mixture_coarse.cpp) contains four fixed dyadic partition forests. Each forest starts with the eight unit intervals in \([0,8]\); a split token bisects an interval, and a leaf token accepts it. This specifies every cell exactly. Both splits and leaf midpoints are checked to be exact dyadics. **Certificate replay performs no adaptive search.**
+
+The elementary backend uses intervals with endpoints in \(2^{-44}\mathbb Z\), with exact integer floor/ceiling rounding.
+
+For \(\exp x\), \(|x|\le128\), it evaluates degree six at \(t=x/4096\), adds a remainder interval of radius \(2^{-44}\), and squares twelve times. The remainder estimate is
+\[
+2\frac{(1/32)^7}{7!}
+=\frac{2^{-34}}{5040}<2^{-44}.
+\]
+
+For erf on \(0\le x<7/2\), it uses
+\[
+\operatorname{erf}x
+=\frac2{\sqrt\pi}e^{-x^2}
+\sum_{n\ge0}\frac{2^nx^{2n+1}}{1\cdot3\cdots(2n+1)}.
+\]
+It sums through \(n=28\), and bounds the remaining positive tail by
+\[
+\frac{T_{29}}{1-2x^2/61},
+\qquad T_{29}=T_{28}\frac{2x^2}{59}.
+\]
+For \(x\ge7/2\), a separate Mills check gives
+\[
+\operatorname{erf}x\in[1-2^{-20},1].
+\]
+Square roots use integer square-root bracketing. Pi uses Machin’s identity and an alternating arctangent series with its remainder bound.
+
+Your existing CDF brackets can replace the erf routine through
+\[
+\operatorname{erf}x=2\Phi(\sqrt2x)-1,
+\]
+after enclosing \(\sqrt2x\) by rational endpoints.
+
+---
+
+## 5. Proved: explicit cost accounting
+
+The fixed spatial counts are:
+
+| Part | Spatial cells | Parameter scenarios per cell | Cell–parameter scenarios |
+|---|---:|---:|---:|
+| Global approximation | 192 | 1 | 192 |
+| \(q\) | 135 | 1 | 135 |
+| \(\beta\) | 103 | 1 | 103 |
+| Inner coefficients | 97 | \(4+4+2\) | 970 |
+| Outer endpoints | 46 | 2 | 92 |
+| **Total** | **573** | | **1,492** |
+
+The ten inner scenarios are four center values, four whole-slab derivative evaluations, and two endpoint values. Each scenario supplies three scalar integrals. Thus counting each scalar Gaussian-integral channel separately gives
+\[
+135+103+97(6\cdot4+6)+46\cdot2
+=\boxed{3240}
+\]
+scalar integrand–cell checks, plus the global approximation check.
+
+Each quadrature leaf uses a midpoint vector evaluation and a whole-cell derivative-jet evaluation. All three Gaussian mixture components are included in the operation counts:
+
+| Interval primitive | Complete checker | Outside exp/erf/tanh enclosure internals |
+|---|---:|---:|
+| Addition | 916,027 | 396,124 |
+| Multiplication | 1,168,560 | 433,988 |
+| Division | 591,622 | 57,226 |
+| Square | 487,703 | 21,649 |
+| **Total** | **3,163,912** | **908,987** |
+
+There are also:
+
+- 4,623 interval erf calls, replaceable by at most 9,246 rational CDF endpoint queries.
+- 1,047 interval tanh calls.
+- 6,562 interval square-root calls.
+- 38,147 scalar exponential enclosures in the self-contained backend.
+
+These counts use an explicit arithmetic cost model; comparisons, copying, loop control, and memory traffic are excluded. They are not Lean runtime estimates. The operation_counts.txt[instrumented output](sandbox:/workspace/scratch/bd3b217c118c/mup_coarse_proof/core/operation_counts.txt) includes the integer-helper and square-root iteration counts.
+
+**Proved scope:** this is a coarse successful certificate within the requested cell scale. No minimality claim for its partition or operation count is made.
+
+---
+
+## 6. Proved: explicit domination for differentiation
+
+The following bounds suffice uniformly for \(0<s\le5\).
+
+For the inner expectations, the derivatives of their integrands are bounded respectively by
+\[
+|B|,\qquad2|B|,\qquad2|B|.
+\]
+Since \(\beta\le1\),
+\[
+|C'|\le1,\qquad |Q'|\le2,\qquad |D'|\le2.
+\]
+Because \(C/q\le1\),
+\[
+|e'|\le4,\qquad J\le10,\qquad |J'|\le17.
+\]
+Consequently,
+\[
+|v'|\le4+2(10)(17)=344.
+\]
+
+Also \(q>1/4\). One elementary proof uses Gaussian integration by parts:
+\[
+1-q=\mathbb E[U\tanh U]\le\sqrt q.
+\]
+If \(q\le1/4\), the two sides would be at least \(3/4\) and at most \(1/2\).
+
+For the smoothing kernels,
+\[
+0<k\le1,\quad |k_\mu|\le2,\quad |k_v|\le1,
+\]
+\[
+|m|\le1,\quad |m_\mu|\le1,\quad |m_v|\le1.
+\]
+These follow from the bounded activation derivatives and the heat identities.
+
+With \(H=\sqrt qX\),
+\[
+|\mu'|=\frac{|C'H|}q\le2|X|.
+\]
+Differentiate the direct conditional formula
+\[
+F_h=Jd(h)k(\mu,v)+s\phi(h)m(\mu,v).
+\]
+The preceding bounds give the explicit integrable majorant
+\[
+\boxed{|F_H'(s)|\le5178+50|X|.}\tag{24}
+\]
+Indeed, the constant terms are
+\[
+17+1+(10+5)344=5178,
+\]
+and the mean-derivative terms are at most
+\[
+(2\cdot10+5)\,2|X|=50|X|.
+\]
+Also \(|F_H|\le15\). These bounds justify differentiation under the row expectation and continuity of the derivative.
+
+For completeness, the posterior calculations in §2 have an explicit local majorant. Near \((\mu_0,v_0)\), take
+\[
+|\mu-\mu_0|\le1,\qquad v_0/2\le v\le2v_0,
+\]
+and put \(M=|\mu_0|+1\), \(R=|x|+M\). The unnormalized kernel and its required derivatives are bounded by
+\[
+e^{M^2/(4v_0)}e^{-x^2/(8v_0)}
+\left(1+\frac2{v_0}+\frac{2R}{v_0}
++\frac{6R^2}{v_0^2}\right).
+\]
+Multiplication by
+\[
+\frac{1+1/v_0}{\sqrt{\pi v_0}}
+\]
+also covers the Gaussian normalizing factor and its variance derivative. This is an explicit polynomial times a Gaussian, hence integrable.
+
+---
+
+## 7. Proved: a target family and increasing optimal learning rates
+
+A second fixed certificate proves more than the \(y=1\) instance:
+
+\[
+\boxed{
+\text{For every }y\in[1/2,1],\quad
+I_y=\left[\frac{25}{16},\frac4y\right]
+}
+\]
+contains exactly one target-\(y\) root, which is its unique loss minimizer. On \(I_y\),
+\[
+\boxed{
+\partial_\eta F(\eta y)\ge\frac1{1024}.
+}
+\]
+Furthermore,
+\[
+\boxed{\eta_*(y)\text{ is strictly increasing on }[1/2,1],}
+\]
+and
+\[
+\boxed{\eta_*(y)-\eta_{\rm ker}>\frac1{16}.}
+\]
+
+### 7.1 Proved: a scalar criterion for \((F/s)'<0\)
+
+This uses the same posterior argument, without assuming concavity of \(F\).
+
+Put \(c_0=C+D\), and define
+\[
+a_0=\frac{2C}{q(1+2e)},\qquad
+t=(c_0a_0-1)_+,
+\]
+\[
+P_0=-\frac{C'}q+\frac{a_0e'}2,\qquad
+P_1=a_0JJ'.
+\]
+A sufficient condition is
+\[
+\boxed{
+\operatorname{Gap}:=
+-c_0'
+-\frac38P_0t^2
+-\frac{P_1t^2}{4(t+2/3)}>0.
+}\tag{25}
+\]
+
+**Proof.** For \(h\ge0\), set \(r=-k_\mu/k\). Equation (5) gives
+\[
+0\le r\le\frac{2\mu}{1+2v}\le a_0h,
+\qquad k_{\mu\mu}/k\le r^2.
+\]
+The conditional contribution to \(F/s\) is
+\[
+A_h=c_0d(h)k+\phi(h)m.
+\]
+Differentiation and the heat identities yield
+\[
+\frac{A_h'}k
+\le c_0'd(h)+(-\mu'+v'r/2)(c_0d(h)r-\phi(h)).\tag{26}
+\]
+The first factor in the product is nonnegative. If the second is nonpositive, the product is nonpositive. Otherwise use
+\[
+\frac{\phi(h)}{d(h)}
+=\frac{\sinh(2h)}2\ge h+\frac23h^3,
+\qquad
+d(h)^2\le\frac1{(1+h^2)^2}.
+\]
+Writing \(z=h^2\), (26) gives
+\[
+\frac{A_h'}{kd(h)}
+\le c_0'
++P_0z(t-\tfrac23z)_+
++P_1\frac{z(t-\tfrac23z)_+}{(1+z)^2}.
+\]
+The exact maxima over \(z\ge0\) are
+\[
+\sup z(t-\tfrac23z)_+=\frac38t^2,
+\]
+\[
+\sup\frac{z(t-\tfrac23z)_+}{(1+z)^2}
+=\frac{t^2}{4(t+2/3)}.
+\]
+The first follows by completing the square. For the second, the derivative on its positive region has the sign of
+\(t-(t+4/3)z\); substitution of \(z=t/(t+4/3)\) gives the stated value.
+
+Thus \(A_h'\le-\operatorname{Gap}\,k\,d(h)<0\). Symmetry and integration prove \((F/s)'<0\). ∎
+
+### 7.2 Proved: the extension’s finite checks
+
+On \([3/4,4]\), ten slabs are used:
+\[
+S_j=\left[\frac{30+13j}{40},\frac{43+13j}{40}\right],
+\qquad j=0,\ldots,9.
+\]
+The checker verifies
+\[
+\mathcal N\ge\frac18,\qquad e'\ge\frac1{32},
+\qquad \mathcal B\ge\frac1{512},
+\]
+\[
+\frac1{16}\le e\le\frac9{16},\qquad J\le2,
+\qquad \operatorname{Gap}\ge\frac1{128},
+\]
+and
+\[
+\frac9{20}<F(3/4)<\frac{12}{25},
+\qquad F(4)>\frac{101}{100}.
+\]
+By (1),
+\[
+F'(s)>
+\frac{(1/8)(9/20)}
+{2(1+2(9/16)+2\cdot2^2)}
+=\frac1{360}>\frac1{512}.\tag{27}
+\]
+
+The extension uses 588 distinct spatial cells, 3,026 cell–parameter scenarios, and 6,854,815 interval arithmetic operations. Its independent checker and full proof are included in the bundle.
+
+### 7.3 Proved: the family theorem follows
+
+Let \(a=25/16\). For \(y\in[1/2,1]\),
+\[
+ay\ge25/32>3/4.
+\]
+Since \(F(s)/s\) is strictly decreasing,
+\[
+\frac{F(ay)}{ay}
+\le\frac{F(3/4)}{3/4}
+<\frac{16}{25},
+\]
+so \(F(ay)<y\). At the other endpoint, \(F(4)>1\ge y\). Equation (27) gives uniqueness and
+\[
+\partial_\eta F(\eta y)=yF'(\eta y)>\frac1{1024}.
+\]
+
+If \(s(y)\) is the unique solution of \(F(s)=y\), then
+\[
+\eta_*(y)=\frac{s(y)}{F(s(y))}.
+\]
+Both \(s(y)\) and \(s/F(s)\) are strictly increasing on this branch. Thus \(\eta_*(y)\) is strictly increasing.
+
+---
+
+## 8. Proved: the small-target limit and transfer consequences
+
+**Proved local small-target statement.** Independently of the order-one certificate, there is a local positive-root branch with
+\[
+\boxed{
+\left|\eta_*(y)-\frac1K\right|\le120y
+\quad(0<y\le1/512).
+}\tag{28}
+\]
+In particular it tends to the kernel prediction.
+
+A concise proof is as follows. Write \(F(s)=sA(s)\). Couple the centered Gaussian forward variables \(G_s,G_t,H\) using the Gram matrix of \(X_s,X_t,\phi(U)\). Then
+\[
+\|G_s-G_t\|_2\le|s-t|,
+\qquad |(C+D)(s)-(C+D)(t)|\le3|s-t|.
+\]
+With a common independent readout Gaussian \(V\), set
+\[
+V_s=G_s+s(C+D)(s)Vd(H).
+\]
+For \(|s|,|t|\le R\),
+\[
+\mathbb E|V_s-V_t|\le(3+3R)|s-t|.
+\]
+The Stein representation
+\[
+A(s)=(C+D)(s)\,\mathbb E[d(H)d(V_s)]
++\mathbb E[\phi(H)\phi(V_s)]
+\]
+then gives
+\[
+|A(s)-A(t)|\le(18+15R)|s-t|\le20|s-t|
+\quad(R\le1/8).
+\]
+Since \(A(0)=K\), take \(R=1/256\). The secant slopes of \(F\) on \([0,R]\) are at least
+\[
+K-40R\ge\frac{49}{96}>\frac12,
+\]
+and
+\[
+F(R)\ge R(K-20R)\ge\frac{113}{49152}>\frac1{512}.
+\]
+Thus each \(0<y\le1/512\) has a unique local root \(s(y)\le2y\). Since \(A(s)\ge1/2\) and \(K\ge2/3\),
+\[
+\left|\frac{s(y)}y-\frac1K\right|
+=\left|\frac1{A(s(y))}-\frac1K\right|
+\le60s(y)\le120y.
+\]
+
+**Proved scope.** The local branch and the branch certified for \(y\in[1/2,1]\) are separate results here. A single increasing branch through all intervening targets, and concavity of \(F\), are not established by these certificates.
+
+**Proved transfer consequence.** Your existing optimal-learning-rate transfer theorem now applies on \([3,5]\). There is also a direct quantitative implication. Put
+\[
+\varepsilon_n=\sup_{\eta\in[3,5]}|f_1(n,\eta;1)-F(\eta)|.
+\]
+On the event \(\varepsilon_n<1/20\), the executed outputs still bracket \(1\) at the endpoints. Every executed loss minimizer is therefore a zero-loss root, and
+\[
+\boxed{
+\sup_{\widehat\eta\in\operatorname{Argmin}L_{1,n}}
+|\widehat\eta-\eta_*|
+\le1024\,\varepsilon_n.
+}\tag{29}
+\]
+Thus an additional uniform fluctuation theorem
+\(\varepsilon_n=O_P(n^{-1/2})\) would immediately give the requested root-\(n\) learning-rate transfer. Uniform convergence alone does not supply that rate.
+
+Finally,
+\[
+L_1''(\eta_*)=F'(\eta_*)^2\ge2^{-20}.
+\]
+This follows already from continuous differentiability of \(F\): differentiate \(L_1'=(F-1)F'\) at its zero using a difference quotient. No bound on \(F''\) is needed for this curvature statement.

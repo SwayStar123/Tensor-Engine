@@ -1,0 +1,1321 @@
+**Proved — the order-one theorem holds for the Adam update you specified.** In fact, the argument below covers every fixed bounded target range \(|y|\le Y\), with \(Y\ge1\). It gives an explicit positive learning-rate bound, monotone output convergence, a uniform geometric tail, and the all-time width limit. **The learning-rate bound and deterministic estimates are independent of \(\beta_2\).**
+
+The useful replacement for the SGD argument is:
+
+1. an exact secant expansion that retains nonnegative hidden-layer contributions, even with an entry-dependent Adam preconditioner;
+2. a bound comparing the residual’s corrected momentum average with its current value;
+3. after reaching a small positive output, the invariant
+   \[
+   \frac{\|a_t\|_n}{f_t^{m_*}},
+   \]
+   for an explicit integer \(m_*\).
+
+The earlier claim that the loss of the rank-one update prevents an order-one proof is therefore incorrect. The matrix update’s Frobenius norm controls its operator-norm path.
+
+All results below are **proved**. There are no heuristic or numerical premises. The only infinite-width input is your stated fixed-time theorem.
+
+---
+
+# 1. The complete theorem and explicit constants
+
+## **Proved — Theorem A: all-time Adam limit**
+
+Fix
+\[
+Y\ge1,\qquad |y|\le Y,\qquad
+0\le\beta_1<1,\qquad 0<\beta_2<1,\qquad \varepsilon>0.
+\]
+
+Define the following constants, in this order:
+\[
+\begin{aligned}
+b_1&=1-\beta_1,\\
+R&=Y+1,\\
+D_*&=\varepsilon+R,\\
+k&=2^{-14},\\
+\alpha&=2^{-40}\frac{\varepsilon}{D_*},\\
+m_*&=\left\lceil\frac{4D_*}{\varepsilon}\right\rceil_{\mathbb N},\\
+M&=4\left(\frac{Y}{\alpha}\right)^{m_*},\\
+\nu&=\frac{\alpha}{M},\\
+\overline S&=\varepsilon+\frac{4D_*Y}{\nu^2},\\
+L&=4+\frac{2\overline S}{\varepsilon},\\
+P&=16+\frac{2M\overline S}{\varepsilon},\\
+B&=(P+2)(M+1),\\
+C&=2(P+1)+M+2M^2+PM(M+P)+4P^2ML(P+1).
+\end{aligned}
+\tag{1.1}
+\]
+
+Next set
+\[
+\Delta_*=
+\min\left\{
+1,\
+\left(\frac{\varepsilon\nu^2}{2D_*C}\right)^2,\
+\frac{\nu}{P+1}
+\right\},
+\tag{1.2}
+\]
+and
+\[
+\boxed{
+\eta_0=
+\min\left\{
+\frac{\varepsilon\,2^{-25}}{R},\
+\frac{\varepsilon b_1}{8B^2},\
+\frac{\varepsilon b_1\Delta_*}{4RB}
+\right\}>0.
+}
+\tag{1.3}
+\]
+
+For \(0<\eta\le\eta_0\), define
+\[
+c_*=\frac{\eta\nu^2}{2D_*},
+\qquad
+\lambda=1-c_*.
+\tag{1.4}
+\]
+Then \(0<c_*<1\) and \(0<\lambda<1\).
+
+Consider the initialization event
+\[
+E_n=
+\left\{
+\begin{array}{l}
+\|A_0\|_{\mathrm{op}}\le8,\\
+\|a_0\|_n\le5/4,\\
+\|a_0\|_{4,n}\le2,\\
+\|z_0\|_n^2\ge2^{-14},\\
+|f_0|\le\alpha/4
+\end{array}
+\right\}.
+\tag{1.5}
+\]
+
+Its failure probability satisfies, for every \(n\ge1\),
+\[
+\boxed{
+\mathbb P(E_n^c)
+\le
+p_n:=
+(81e^{-8})^n+\frac{4232}{n}
++2e^{-n\alpha^2/32}.
+}
+\tag{1.6}
+\]
+
+On \(E_n\), the executed Adam trajectory satisfies, for every \(t\ge0\),
+
+\[
+\boxed{
+|f_t-y|\le |f_0-y|\lambda^t.
+}
+\tag{1.7}
+\]
+
+Moreover:
+
+- \(f_t\) moves monotonically from \(f_0\) toward \(y\);
+- if \(f_0\ne y\), no finite step reaches or crosses \(y\);
+- if \(f_0=y\), the entire trajectory is stationary;
+- \(|f_t|\le Y\);
+- the following bounds hold:
+  \[
+  \|a_t\|_n\le M/2,\qquad
+  \|a_t\|_{4,n}\le L,\qquad
+  \|A_t\|_{\mathrm{op}}\le P,\qquad
+  \|z_t\|_n\ge\nu.
+  \tag{1.8}
+  \]
+
+The trajectory also has finite total length in the parameter norm from the question:
+\[
+\boxed{
+\sum_{t=0}^{\infty}
+\|\theta_{t+1}-\theta_t\|
+\le
+\frac{B\overline S}{2\varepsilon},
+\qquad
+\theta=(u,A,a).
+}
+\tag{1.9}
+\]
+
+Consequently, for each finite width, the parameters converge on \(E_n\), and their limiting output is \(y\).
+
+Using your fixed-time theorem, the deterministic infinite-width outputs satisfy
+\[
+\boxed{
+|f_t^\infty-y|\le |y|\lambda^t,
+}
+\tag{1.10}
+\]
+and
+\[
+\boxed{
+\sup_{t\ge0}|f_t(n)-f_t^\infty|
+\xrightarrow[n\to\infty]{\mathbb P}0.
+}
+\tag{1.11}
+\]
+
+The constants and event in (1.1)–(1.9) are uniform in \(\beta_2\). The convergence statement (1.11) is for each fixed \(\beta_2\), because the supplied fixed-time theorem is pointwise in that parameter.
+
+---
+
+# 2. Elementary initialization estimates
+
+## **Proved — Lemma 1: the event bound**
+
+We prove (1.6) using only Gaussian laws, Markov’s inequality, Chebyshev’s inequality, and a net union bound.
+
+### Operator norm
+
+Take two \(1/4\)-nets of the Euclidean unit sphere, each of cardinality at most \(9^n\). The cardinality bound follows by taking a maximal \(1/4\)-separated set and comparing the disjoint radius-\(1/8\) balls with the radius-\(9/8\) ball.
+
+If \(\|A_0\|_{\mathrm{op}}>8\), approximation of a maximizing positive bilinear form gives a net pair \(x,y\) with
+\[
+y^\top A_0x>4.
+\]
+For each fixed unit pair,
+\[
+y^\top A_0x\sim N(0,1/n).
+\]
+Markov’s inequality applied to its exponential gives
+\[
+\mathbb P(y^\top A_0x>4)\le e^{-8n}.
+\]
+Therefore
+\[
+\mathbb P(\|A_0\|_{\mathrm{op}}>8)
+\le81^ne^{-8n}.
+\tag{2.1}
+\]
+
+There is no factor \(2\): the net approximates the maximizing **positive** bilinear form, and the scalar tail is one-sided.
+
+### Readout second and fourth moments
+
+For \(G\sim N(0,1)\),
+\[
+\mathbb EG^2=1,\quad
+\operatorname{Var}(G^2)=2,\quad
+\mathbb EG^4=3,\quad
+\operatorname{Var}(G^4)=96.
+\]
+These follow from
+\(\mathbb EG^{2j}=(2j-1)\mathbb EG^{2j-2}\), obtained by Gaussian integration by parts.
+
+Chebyshev gives
+\[
+\mathbb P(\|a_0\|_n>5/4)
+\le
+\frac{2}{n(25/16-1)^2}
+=
+\frac{512}{81n}
+<\frac7n,
+\tag{2.2}
+\]
+and
+\[
+\mathbb P(\|a_0\|_{4,n}>2)
+\le
+\frac{96}{n(16-3)^2}
+=
+\frac{96}{169n}
+<\frac1n.
+\tag{2.3}
+\]
+
+### Initial feature energy
+
+For \(0\le s\le1\),
+\[
+\tanh s
+\ge \frac{s}{1+s}
+\ge \frac{s}{2}.
+\tag{2.4}
+\]
+The first inequality follows from \(e^{2s}\ge1+2s\).
+
+The standard Gaussian density is at most \(1/2\), so
+\[
+\mathbb P(|G|\ge1/2)\ge1/2.
+\]
+Consequently
+\[
+q:=\mathbb E\tanh^2G\ge\frac1{32}.
+\tag{2.5}
+\]
+
+Let \(q_n=\|x_{1,0}\|_n^2\). Since \(0\le\tanh^2G\le1\),
+\[
+\operatorname{Var}(\tanh^2G)\le q.
+\]
+Thus
+\[
+\mathbb P(q_n<1/64)
+\le
+\mathbb P(q_n<q/2)
+\le\frac4{nq}
+\le\frac{128}{n}.
+\tag{2.6}
+\]
+
+Conditional on \(u_0\), the \(h_{0,i}\) are independent \(N(0,q_n)\). On \(q_n\ge1/64\), using also \(q_n\le1\),
+\[
+\mu:=\mathbb E[\tanh^2(h_{0,i})\mid u_0]
+\ge
+\frac12\tanh^2(\sqrt{q_n}/2)
+\ge \frac{q_n}{32}
+\ge2^{-11}=8k.
+\tag{2.7}
+\]
+
+Again, the conditional variance of the bounded square is at most \(\mu\). Therefore
+\[
+\mathbb P(\|z_0\|_n^2<k\mid u_0)
+\le
+\frac{\mu}{n(\mu-k)^2}
+\le
+\frac{8}{49nk}
+=
+\frac{2^{17}}{49n}
+<\frac{4096}{n}.
+\tag{2.8}
+\]
+Here \(s/(s-k)^2\) decreases for \(s>k\), justifying substitution of \(s=8k\).
+
+### Initial output
+
+Conditional on \(u_0,A_0\),
+\[
+f_0\sim N\!\left(0,\frac{\|z_0\|_n^2}{n}\right),
+\qquad \|z_0\|_n^2\le1.
+\]
+Hence
+\[
+\mathbb P(|f_0|>\alpha/4)
+\le2e^{-n\alpha^2/32}.
+\tag{2.9}
+\]
+
+The union bound, with \(7+1+128+4096=4232\), proves (1.6). ∎
+
+For an explicit initialization threshold, given \(0<\delta<1\), it suffices that
+\[
+n\ge
+\left\lceil
+\max\left\{
+\frac{\log(3/\delta)}{8-\log81},\
+\frac{12696}{\delta},\
+\frac{32}{\alpha^2}\log\frac6\delta
+\right\}
+\right\rceil
+\tag{2.10}
+\]
+to obtain \(\mathbb P(E_n^c)\le\delta\).
+
+---
+
+# 3. Normalized entry space and the exact executed update
+
+## **Proved — Lemma 2: entry-space representation**
+
+Use the entry space
+\[
+\mathcal H_n
+=
+\mathbb R^n\oplus\mathbb R^{n\times n}\oplus\mathbb R^n
+\]
+with norm
+\[
+\|(q_u,q_A,q_a)\|_{\mathcal H_n}^2
+=
+\frac1n\sum_iq_{u,i}^2
++\frac1{n^2}\sum_{ij}q_{A,ij}^2
++\frac1n\sum_iq_{a,i}^2.
+\tag{3.1}
+\]
+
+The map
+\[
+\mathcal I_n(q_u,q_A,q_a)
+=(q_u,q_A/n,q_a)
+\tag{3.2}
+\]
+is an isometry into the parameter norm in the question.
+
+Define the normalized gradient field
+\[
+g_t=(c_t,\ p_tx_{1,t}^{\top},\ z_t).
+\tag{3.3}
+\]
+Direct differentiation gives
+\[
+df_\theta[\mathcal I_n(q)]
+=
+\langle g_\theta,q\rangle_{\mathcal H_n}.
+\tag{3.4}
+\]
+
+For \(0\le\beta<1\), write the corrected averaging weights as
+\[
+\pi_{t,s}(\beta)
+=
+\frac{\beta^{t-s}}{\sum_{j=0}^t\beta^j},
+\qquad 0\le s\le t.
+\tag{3.5}
+\]
+The convention \(0^0=1\) makes this formula valid at \(\beta=0\).
+
+The executed optimizer is exactly
+\[
+\widehat m_t=\sum_{s=0}^t\pi_{t,s}(\beta_1)r_sg_s,
+\qquad
+\widehat v_t=\sum_{s=0}^t\pi_{t,s}(\beta_2)(r_sg_s)^{\odot2},
+\tag{3.6}
+\]
+\[
+\theta_{t+1}-\theta_t
+=
+-\eta\,\mathcal I_n(\mathcal P_t\widehat m_t),
+\qquad
+\mathcal P_t=(\varepsilon+\sqrt{\widehat v_t})^{-1},
+\tag{3.7}
+\]
+where multiplication, square root, and inverse are entrywise. ∎
+
+Every vector norm below is normalized. The only unnormalized Frobenius norm is that of a **matrix increment**, exactly as required by the parameter metric.
+
+---
+
+# 4. Orienting the trajectory and controlling momentum history
+
+## **Proved — Lemma 3: orientation symmetry**
+
+Replacing
+\[
+(a,y,f)\mapsto(\sigma a,\sigma y,\sigma f),
+\qquad \sigma\in\{-1,1\},
+\tag{4.1}
+\]
+preserves the executed dynamics, with \(u,A\) unchanged.
+
+Indeed, \(p,b,c\) acquire the factor \(\sigma\), as does \(r\). Thus the loss-gradient histories for \(u,A\) are unchanged, while the readout history acquires \(\sigma\). Adam is odd under a simultaneous sign reversal of its gradient history.
+
+If \(f_0=y\), all moments and updates remain zero. Otherwise choose \(\sigma\) so that the oriented trajectory starts with
+\[
+R_0:=y-f_0>0.
+\]
+We work in this orientation and omit the tildes. It is not necessary that the oriented target \(y\) be positive.
+
+Define
+\[
+H_t=\sum_{s=0}^t\pi_{t,s}(\beta_1)R_s,
+\qquad
+S_t=\sum_{j=0}^{t-1}\eta H_j.
+\tag{4.2}
+\]
+
+## **Proved — Lemma 4: corrected momentum and history age**
+
+Suppose, through time \(t\),
+\[
+0<R_s\le R,\qquad
+\left(1-\frac{b_1}{4}\right)R_s
+\le R_{s+1}\le R_s
+\quad(s<t).
+\tag{4.3}
+\]
+
+Then
+\[
+\boxed{
+R_t\le H_t\le\min\{R,\tfrac43R_t\}.
+}
+\tag{4.4}
+\]
+
+Define
+\[
+\omega_{t,s}
+=
+\frac{\pi_{t,s}(\beta_1)R_s}{H_t}.
+\tag{4.5}
+\]
+These are nonnegative weights summing to one, and
+\[
+\boxed{
+\sum_{s=0}^t\omega_{t,s}(t-s)\le\frac2{b_1}.
+}
+\tag{4.6}
+\]
+
+**Proof.** Put
+\[
+q=1-b_1/4,\qquad \gamma=\beta_1/q<1.
+\]
+Then \(R_{t-j}\le q^{-j}R_t\), so
+\[
+\frac{H_t}{R_t}
+\le
+\frac{\sum_{j=0}^t\gamma^j}
+     {\sum_{j=0}^t\beta_1^j}
+\le
+\frac{1-\beta_1}{1-\gamma}
+=\frac{4q}{3}
+\le\frac43.
+\tag{4.7}
+\]
+The finite-series inequality follows because
+\[
+\frac{1-\gamma^{t+1}}{1-\beta_1^{t+1}}\le1.
+\]
+The lower bound follows from \(R_s\ge R_t\), and \(H_t\le R\) follows from convex averaging.
+
+For the age weights \(w_j=\beta_1^jR_{t-j}\),
+\[
+w_{j+1}\le\gamma w_j.
+\]
+Shifting the finite sum gives
+\[
+\sum_{j=k}^t\omega_{t,t-j}\le\gamma^k.
+\]
+Therefore the finite tail-sum identity gives
+\[
+\sum_{s=0}^t\omega_{t,s}(t-s)
+\le
+\sum_{k=1}^\infty\gamma^k
+=
+\frac{\gamma}{1-\gamma}
+\le\frac2{b_1}.
+\]
+These are inequalities between finite deterministic weighted sums, not probabilistic assumptions. ∎
+
+---
+
+# 5. The central Adam secant estimate
+
+## **Proved — Lemma 5: history-dependent secant inequality**
+
+Assume the hypotheses of Lemma 4 and, for all \(s\le t\),
+\[
+\|a_s\|_n\le M,\qquad
+\|a_s\|_{4,n}\le L,\qquad
+\|A_s\|_{\mathrm{op}}\le P.
+\tag{5.1}
+\]
+
+Let \(B,C,D_*\) have the definitions in (1.1), and put
+\[
+d_*=\frac{4\eta RB}{\varepsilon b_1},
+\qquad
+Z_t=\|z_t\|_n.
+\tag{5.2}
+\]
+
+If \(d_*\le1\), then
+\[
+\boxed{
+\eta H_t\left[
+\frac{Z_t^2}{D_*}
+-\frac C\varepsilon\sqrt{d_*}
+\right]
+\le f_{t+1}-f_t
+\le
+\frac{\eta H_tB^2}{\varepsilon}.
+}
+\tag{5.3}
+\]
+Also,
+\[
+\boxed{
+\|a_{t+1}-a_t\|_n
+\le
+\frac{\eta H_t}{\varepsilon}
+\left[Z_t+(P+1)d_*\right].
+}
+\tag{5.4}
+\]
+
+### Proof: update and displacement bounds
+
+Since \(r_s=-R_s\), the update is
+\[
+\delta\theta
+=
+\eta H_t\,
+\mathcal I_n\left(
+\mathcal P_t\sum_{s=0}^t\omega_{t,s}g_s
+\right).
+\tag{5.5}
+\]
+
+Every entry of \(\mathcal P_t\) lies in \((0,\varepsilon^{-1}]\). On the readout block,
+\[
+\boxed{
+D_*^{-1}\le\mathcal P_{a,t,i}\le\varepsilon^{-1}.
+}
+\tag{5.6}
+\]
+Indeed, \(|R_sz_{s,i}|\le R\), so the corrected second moment there is at most \(R^2\).
+
+The gradient satisfies
+\[
+\|g_s\|_{\mathcal H_n}^2
+\le P^2M^2+M^2+1
+\le B^2.
+\tag{5.7}
+\]
+
+Writing \(\ell=\eta H_t\), we obtain
+\[
+\begin{aligned}
+\|\delta\theta\|&\le\ell B/\varepsilon,\\
+\|\delta a\|_{4,n}&\le\ell/\varepsilon,\\
+\|\delta A\|_F&\le\ell M/\varepsilon,\\
+\|\delta u\|_n&\le\ell PM/\varepsilon.
+\end{aligned}
+\tag{5.8}
+\]
+
+For \(\delta_s=\|\theta_s-\theta_t\|\), every previous step has norm at most \(\eta RB/\varepsilon\). Lemma 4 therefore yields
+\[
+\sum_s\omega_{t,s}\delta_s\le d_*,
+\qquad
+\sum_s\omega_{t,s}\sqrt{\delta_s}\le\sqrt{d_*},
+\qquad
+d:=\|\delta\theta\|\le d_*.
+\tag{5.9}
+\]
+The middle inequality is weighted Cauchy–Schwarz.
+
+### Proof: the only derivative-continuity estimate needed
+
+For tanh,
+\[
+0\le D\le1,\qquad \operatorname{Lip}(D)\le2.
+\]
+Hence
+\[
+|D(v')-D(v)|^4\le4|v'-v|^2.
+\]
+Normalized Hölder gives
+\[
+\|a(D(h')-D(h))\|_n
+\le
+\sqrt2\,\|a\|_{4,n}\|h'-h\|_n^{1/2}.
+\tag{5.10}
+\]
+
+Since
+\[
+\|h_s-h_t\|_n\le(P+1)\delta_s,
+\]
+we obtain
+\[
+\boxed{
+\|b_s-b_t\|_n
+\le
+(M+P)\delta_s
++
+2PL\sqrt{P+1}\sqrt{\delta_s}.
+}
+\tag{5.11}
+\]
+
+To verify this, write
+\[
+b_s-b_t
+=(A_s-A_t)^\top p_s+A_t^\top(p_s-p_t),
+\]
+and
+\[
+p_s-p_t
+=(a_s-a_t)D(h_s)+a_t(D(h_s)-D(h_t)).
+\]
+
+In particular, no fourth-moment bound on \(b_t\) or \(c_t\) is required.
+
+### Proof: exact secant decomposition
+
+Write \(x=x_{1,t}\), \(x^+=x_{1,t+1}\), and similarly for other quantities. Define entrywise
+\[
+\overline D_u=\int_0^1D(u+s\delta u)\,ds,
+\qquad
+\overline D_h=\int_0^1D(h+s\delta h)\,ds.
+\]
+Both lie in \([0,1]\).
+
+The fundamental theorem of calculus and
+\[
+\delta h=\delta A\,x^++A(x^+-x)
+\]
+give the exact identity
+\[
+\boxed{
+\delta f
+=
+\langle\delta a,z^+\rangle_n
++
+\langle a\overline D_h,\delta A\,x^+\rangle_n
++
+\langle A^\top(a\overline D_h),
+        \overline D_u\,\delta u\rangle_n.
+}
+\tag{5.12}
+\]
+
+It uses the current \(a,A\) and bounded next features. No parameter-envelope assumption along an intermediate segment is needed.
+
+Put
+\[
+\overline b=A^\top(a\overline D_h).
+\]
+The same calculation as (5.10) gives
+\[
+\|\overline b-b_t\|_n
+\le2PL\sqrt{P+1}\sqrt d.
+\tag{5.13}
+\]
+
+We now lower-bound the three terms in (5.12), divided by \(\ell\).
+
+**Readout term.** Retain
+\(\langle\mathcal P_{a,t}z_t,z_t\rangle_n\). Using (5.6), its contribution is at least
+\[
+\frac{Z_t^2}{D_*}
+-
+\frac{P+1}{\varepsilon}
+\left(\sum_s\omega_{t,s}\delta_s+d\right).
+\tag{5.14}
+\]
+
+**Matrix term.** In each historical summand, replace \(a_s\) by \(a_t\), and replace \(x_sx^+\) by \(x_t^2\). The retained entrywise expression is
+\[
+a_{t,i}^2\,
+\overline D_{h,i}\,
+D(h_{s,i})\,
+\mathcal P_{A,t,ij}\,
+x_{t,j}^2\ge0.
+\tag{5.15}
+\]
+The replacements cost at most
+\[
+\frac1\varepsilon
+\left[
+(M+M^2)\sum_s\omega_{t,s}\delta_s+M^2d
+\right].
+\tag{5.16}
+\]
+For example, the \(a_s-a_t\) term is bounded by
+\(\|a_t\|_n\|a_s-a_t\|_n\), while the feature replacements are bounded by \(M^2\|x_s-x_t\|_{1,n}\) and \(M^2\|x^+-x_t\|_{1,n}\).
+
+**First-layer term.** Use
+\[
+\overline b\,b_s
+=
+b_t^2+(\overline b-b_t)b_s+b_t(b_s-b_t).
+\tag{5.17}
+\]
+The \(b_t^2\) term is nonnegative because its remaining factors are
+\[
+\overline D_u\,D(u_s)\mathcal P_{u,t}\ge0.
+\]
+Equations (5.11)–(5.13) bound the error by
+\[
+\frac{PM}{\varepsilon}
+\left[
+(M+P)\sum_s\omega_{t,s}\delta_s
++
+2PL\sqrt{P+1}
+\left(
+\sum_s\omega_{t,s}\sqrt{\delta_s}+\sqrt d
+\right)
+\right].
+\tag{5.18}
+\]
+
+Insert (5.9), use \(d_*\le\sqrt{d_*}\) and \(\sqrt{P+1}\le P+1\). The total error is at most
+\[
+(C/\varepsilon)\sqrt{d_*},
+\]
+with exactly the \(C\) in (1.1). This proves the lower bound.
+
+For the upper bound, apply the triangle inequality directly to (5.12):
+\[
+|\delta f|
+\le
+\|\delta a\|_n
++M\|\delta A\|_F
++PM\|\delta u\|_n
+\le
+\frac{\ell}{\varepsilon}(1+M^2+P^2M^2)
+\le\frac{\ell B^2}{\varepsilon}.
+\tag{5.19}
+\]
+
+Finally,
+\[
+\|\delta a\|_n
+\le
+\frac{\ell}{\varepsilon}
+\left[
+Z_t+\sum_s\omega_{t,s}\|z_s-z_t\|_n
+\right],
+\]
+which proves (5.4). ∎
+
+---
+
+# 6. Consequences of the chosen learning rate
+
+## **Proved — Lemma 6: positive progress and slow residual decrease**
+
+Under the hypotheses of Lemma 5, suppose additionally \(Z_t\ge\nu\).
+
+The definition of \(\eta_0\) implies
+\[
+d_*\le\Delta_*,
+\]
+and therefore
+\[
+\frac C\varepsilon\sqrt{d_*}\le\frac{\nu^2}{2D_*},
+\qquad
+(P+1)d_*\le\nu.
+\]
+Consequently,
+\[
+\boxed{
+\frac{\eta H_tZ_t^2}{2D_*}
+\le f_{t+1}-f_t
+\le\frac{\eta H_tB^2}{\varepsilon},
+}
+\tag{6.1}
+\]
+and
+\[
+\boxed{
+\|a_{t+1}-a_t\|_n
+\le\frac{2\eta H_tZ_t}{\varepsilon}.
+}
+\tag{6.2}
+\]
+
+By \(H_t/R_t\le4/3\),
+\[
+0<
+\frac{f_{t+1}-f_t}{R_t}
+\le
+\frac{4\eta B^2}{3\varepsilon}
+\le\frac{b_1}{6}
+<\frac{b_1}{4}.
+\tag{6.3}
+\]
+Thus
+\[
+\left(1-\frac{b_1}{4}\right)R_t
+\le R_{t+1}<R_t.
+\tag{6.4}
+\]
+
+Since \(H_t\ge R_t\), the lower progress bound also gives
+\[
+\boxed{
+R_{t+1}\le
+\left(1-\frac{\eta\nu^2}{2D_*}\right)R_t
+=\lambda R_t.
+}
+\tag{6.5}
+\]
+
+These implications are conditional on the geometric envelopes. The next two sections close those envelopes without circularity. ∎
+
+---
+
+# 7. The initial phase
+
+## **Proved — Lemma 7: a direct small-path estimate**
+
+Suppose the initialization satisfies the norm and feature conditions in \(E_n\). If
+\[
+S_t\le\varepsilon2^{-20},
+\tag{7.1}
+\]
+then
+\[
+\|a_s\|_n<2,\qquad
+\|A_s\|_{\mathrm{op}}<9
+\quad(0\le s\le t),
+\tag{7.2}
+\]
+and
+\[
+\|u_t-u_0\|_n\le18S_t/\varepsilon,
+\qquad
+\|h_t-h_0\|_n\le146S_t/\varepsilon,
+\tag{7.3}
+\]
+so
+\[
+\boxed{\|z_t\|_n\ge2^{-8}.}
+\tag{7.4}
+\]
+
+**Proof.** Bounded readout features give, directly from Adam,
+\[
+\|a_s-a_0\|_n\le S_s/\varepsilon\le S_t/\varepsilon.
+\]
+Therefore \(\|a_s\|_n<2\). This in turn gives
+\[
+\|A_s-A_0\|_F\le2S_s/\varepsilon,
+\]
+hence \(\|A_s\|_{\mathrm{op}}<9\). The first-layer update then gives
+\[
+\|u_t-u_0\|_n\le18S_t/\varepsilon.
+\]
+Finally,
+\[
+h_t-h_0
+=A_0(x_{1,t}-x_{1,0})+(A_t-A_0)x_{1,t},
+\]
+so
+\[
+\|h_t-h_0\|_n
+\le8\cdot18S_t/\varepsilon+2S_t/\varepsilon.
+\]
+Since \(146\,2^{-20}<2^{-8}\) and \(\|z_0\|_n\ge2^{-7}\), (7.4) follows.
+
+These estimates are sequential consequences of \(S_t\), so they do not assume the envelopes they establish. ∎
+
+---
+
+# 8. The replacement invariant and the all-time induction
+
+## **Proved — Lemma 8: readout invariant after a positive anchor**
+
+Suppose \(f_t\ge\alpha>0\) and the bounds of Lemma 6 hold. Then
+\[
+\boxed{
+\frac{\|a_{t+1}\|_n}{f_{t+1}^{m_*}}
+\le
+\frac{\|a_t\|_n}{f_t^{m_*}}.
+}
+\tag{8.1}
+\]
+
+**Proof.** Let \(N_t=\|a_t\|_n\). Cauchy–Schwarz gives
+\[
+f_t\le N_tZ_t.
+\]
+Combining (6.1) and (6.2),
+\[
+N_{t+1}-N_t
+\le
+\frac{4D_*}{\varepsilon Z_t}(f_{t+1}-f_t)
+\le
+\frac{4D_*}{\varepsilon}
+\frac{N_t}{f_t}(f_{t+1}-f_t).
+\tag{8.2}
+\]
+
+Since \(m_*\ge4D_*/\varepsilon\), integer Bernoulli gives
+\[
+\begin{aligned}
+N_{t+1}
+&\le
+N_t\left(
+1+m_*\frac{f_{t+1}-f_t}{f_t}
+\right)\\
+&\le
+N_t\left(
+1+\frac{f_{t+1}-f_t}{f_t}
+\right)^{m_*}.
+\end{aligned}
+\]
+This is (8.1). ∎
+
+## **Proved — Lemma 9: closure of the entire trajectory**
+
+On \(E_n\), all hypotheses required by Lemma 6 hold at every time.
+
+**Proof by induction.**
+
+The case \(f_0=y\) is stationary. Otherwise orient the trajectory as in Lemma 3.
+
+At time zero,
+\[
+R_0\le Y+\alpha/4<R,
+\]
+all envelope bounds hold, and
+\[
+Z_0\ge2^{-7}>\nu.
+\]
+
+Maintain the residual ratio condition (4.3), the envelopes (5.1), and the following two-phase conditions.
+
+### Phase I: before \(f_t\ge\alpha\)
+
+While \(f_t<\alpha\), maintain
+\[
+S_t\le10\varepsilon2^{-26},
+\qquad Z_t\ge2^{-8}.
+\tag{8.3}
+\]
+
+Lemma 6 applies at the current step.
+
+If the next output still satisfies \(f_{t+1}<\alpha\), sum the lower progress bounds. Every step in this phase has \(Z_j^2\ge2^{-16}\), so
+\[
+S_{t+1}
+\le
+D_*2^{17}(f_{t+1}-f_0)
+\le
+D_*2^{17}\frac{5\alpha}{4}
+=
+10\varepsilon2^{-26}.
+\tag{8.4}
+\]
+Lemma 7 then supplies the feature and local norm bounds at the next time.
+
+If instead \(f_{t+1}\ge\alpha\), this is the anchor time \(\tau=t+1\). Because \(H_t\le R\),
+\[
+\eta H_t\le\eta R\le\varepsilon2^{-25}.
+\]
+Therefore
+\[
+S_\tau
+\le12\varepsilon2^{-26}
+<\varepsilon2^{-20}.
+\tag{8.5}
+\]
+Lemma 7 gives
+\[
+\|a_\tau\|_n\le2,\qquad Z_\tau\ge2^{-8}.
+\tag{8.6}
+\]
+
+If the anchor is never reached, this first-phase argument continues indefinitely and already gives the required envelopes and geometric tail. In particular, no assertion that an anchor must eventually be reached is needed.
+
+### Phase II: after the anchor
+
+For \(t\ge\tau\), Lemma 8 gives
+\[
+\|a_t\|_n
+\le
+\|a_\tau\|_n
+\left(\frac{f_t}{f_\tau}\right)^{m_*}
+\le
+2\left(\frac Y\alpha\right)^{m_*}
+=M/2.
+\tag{8.7}
+\]
+Here \(f_t\le y\le Y\), since Lemma 6 prevents overshooting.
+
+Consequently,
+\[
+Z_t\ge\frac{f_t}{\|a_t\|_n}
+\ge\frac{2\alpha}{M}=2\nu.
+\tag{8.8}
+\]
+
+Summing the lower progress bound,
+\[
+S_t-S_\tau
+\le
+\frac{2D_*}{\nu^2}(f_t-f_\tau)
+\le\frac{2D_*Y}{\nu^2}.
+\]
+Thus
+\[
+\boxed{
+S_t<
+\varepsilon2^{-20}+\frac{2D_*Y}{\nu^2}
+<\overline S/2.
+}
+\tag{8.9}
+\]
+
+The update bounds now yield
+\[
+\|a_t\|_{4,n}
+\le
+\|a_0\|_{4,n}+\frac{S_t}{\varepsilon}
+\le2+\frac{\overline S}{2\varepsilon}
+<L,
+\tag{8.10}
+\]
+and
+\[
+\|A_t\|_{\mathrm{op}}
+\le
+8+\frac{MS_t}{\varepsilon}
+<
+8+\frac{M\overline S}{2\varepsilon}
+<P.
+\tag{8.11}
+\]
+
+For the induction step, these last path bounds use only gradients at already-controlled times. The new readout norm follows from (8.7), and the new feature lower bound follows from (8.8). Thus no future-state envelope is assumed.
+
+Both phases propagate all required hypotheses. Lemma 6 proves (1.7) and monotonicity for every time. Equations (8.7), (8.10), and (8.11) prove the norm bounds.
+
+Finally, (5.8) and (8.9) give, for every finite \(T\),
+\[
+\sum_{t<T}\|\theta_{t+1}-\theta_t\|
+\le\frac B\varepsilon S_T
+\le\frac{B\overline S}{2\varepsilon}.
+\]
+The nonnegative partial sums are bounded, proving (1.9). Completeness of the finite-dimensional parameter space gives parameter convergence; continuity of \(f\) and (1.7) identify its output as \(y\). ∎
+
+---
+
+# 9. Passing to infinite width, uniformly over all times
+
+## **Proved — Lemma 10: squared-loss instantiation**
+
+For the fixed-time theorem supplied in the question,
+\[
+\operatorname{Lip}(\tanh)\le1,\qquad
+|\tanh|\le1,
+\]
+\[
+\operatorname{Lip}(D)\le2,\qquad
+0\le D\le1,
+\]
+and
+\[
+\ell'(f)=f-y,\qquad \operatorname{Lip}(\ell')=1.
+\]
+Thus its stated hypotheses apply to the squared loss.
+
+For each fixed \(t\),
+\[
+f_t(n)\xrightarrow{\mathbb P}f_t^\infty.
+\tag{9.1}
+\]
+Also (2.9), with an arbitrary positive threshold in place of \(\alpha/4\), gives
+\[
+f_0(n)\xrightarrow{\mathbb P}0.
+\]
+
+## **Proved — Lemma 11: the limiting trajectory’s tail**
+
+For every fixed \(t\),
+\[
+|f_t^\infty-y|\le |y|\lambda^t.
+\tag{9.2}
+\]
+
+**Proof.** If this failed, write the positive gap as
+\[
+g=|f_t^\infty-y|-|y|\lambda^t>0.
+\]
+On \(E_n\), together with
+\[
+|f_t(n)-f_t^\infty|\le g/4,\qquad |f_0(n)|\le g/4,
+\]
+the deterministic bound would give the contradiction
+\[
+|f_t^\infty-y|
+\le
+g/4+(|y|+g/4)\lambda^t
+\le |y|\lambda^t+g/2.
+\]
+Therefore
+\[
+1\le
+p_n+
+\mathbb P(|f_t(n)-f_t^\infty|>g/4)
++
+\mathbb P(|f_0(n)|>g/4).
+\tag{9.3}
+\]
+The right-hand side tends to zero, a contradiction. ∎
+
+The same finite-dimensional argument transfers monotonicity to the deterministic limiting trajectory. It starts at zero and moves monotonically to \(y\).
+
+## **Proved — Lemma 12: explicit all-time probability reduction**
+
+For any \(\delta>0\), define
+\[
+\boxed{
+T_\delta=
+\left\lceil
+\frac{\log(\max\{1,6Y/\delta\})}{c_*}
+\right\rceil.
+}
+\tag{9.4}
+\]
+Because \(\lambda^t\le e^{-c_*t}\), on \(E_n\), for every \(t\ge T_\delta\),
+\[
+\begin{aligned}
+|f_t(n)-f_t^\infty|
+&\le
+\bigl(|f_0(n)-y|+|y|\bigr)\lambda^t\\
+&\le3Y\lambda^t
+\le\delta/2.
+\end{aligned}
+\tag{9.5}
+\]
+
+Hence, for every \(n\ge1\),
+\[
+\boxed{
+\begin{aligned}
+\mathbb P\!\left(
+\sup_{t\ge0}|f_t(n)-f_t^\infty|>\delta
+\right)
+&\le
+(81e^{-8})^n+\frac{4232}{n}
++2e^{-n\alpha^2/32}\\
+&\quad+
+\sum_{t=0}^{T_\delta-1}
+\mathbb P\bigl(|f_t(n)-f_t^\infty|>\delta\bigr).
+\end{aligned}
+}
+\tag{9.6}
+\]
+
+The sum is finite and tends to zero by the supplied fixed-time theorem. This proves the all-time limit.
+
+There is no exchange of a width limit with an infinite supremum or an expectation: (9.6) reduces the argument to a finite union and a deterministic tail. ∎
+
+---
+
+# 10. The requested optimizer-specific points
+
+## **Proved — the Lyapunov quantities and monotonicity**
+
+Along these zero-initial-moment trajectories, the residual magnitude itself is a Lyapunov quantity:
+\[
+R_{t+1}\le\lambda R_t.
+\]
+The augmented inductive control that makes this valid is
+\[
+R_t\le H_t\le\tfrac43R_t,
+\qquad
+R_{t+1}\ge(1-b_1/4)R_t.
+\tag{10.1}
+\]
+
+The exact scalar recursion is
+\[
+R_{t+1}=R_t-\eta H_t I_t,
+\qquad
+\frac{Z_t^2}{2D_*}\le I_t\le\frac{B^2}{\varepsilon}.
+\tag{10.2}
+\]
+
+The second Lyapunov quantity, after the anchor, is
+\[
+\|a_t\|_n/f_t^{m_*}.
+\]
+
+A scalar Adam state with residual zero and stored nonzero momentum can leave zero. That does not contradict this theorem: the slow-decrease invariant prevents these trajectories from reaching or crossing zero in a finite step, unless they started there with zero moments.
+
+## **Proved — the sign-like phase is included**
+
+No step assumes that all gradient entries are below \(\varepsilon\). The proof permits arbitrarily large normalized hidden-gradient entries.
+
+It uses only
+\[
+0<\mathcal P_{u,t},\mathcal P_{A,t}\le\varepsilon^{-1}
+\]
+and
+\[
+(\varepsilon+R)^{-1}
+\le\mathcal P_{a,t}\le\varepsilon^{-1}.
+\tag{10.3}
+\]
+
+Hidden-layer contributions retain a nonnegative leading term. The readout supplies the coercive lower bound throughout both the sign-like and \(\varepsilon\)-dominated phases.
+
+## **Proved — slow \(\beta_2\) memory does not invalidate the rate**
+
+The full normalized second moment obeys
+\[
+\|\sqrt{\widehat v_t}\|_{\mathcal H_n}^2
+\le
+B^2R_0^2
+\frac{1-\beta_2}{1-\beta_2^{t+1}}
+\sum_{s=0}^t\beta_2^{t-s}\lambda^{2s}.
+\tag{10.4}
+\]
+This is a finite-sum inequality.
+
+The sum is exactly
+\[
+\sum_{s=0}^t\beta_2^{t-s}\lambda^{2s}
+=
+\begin{cases}
+\dfrac{\lambda^{2(t+1)}-\beta_2^{t+1}}
+{\lambda^2-\beta_2},
+&\lambda^2\ne\beta_2,\\[1.2ex]
+(t+1)\beta_2^t,
+&\lambda^2=\beta_2.
+\end{cases}
+\tag{10.5}
+\]
+
+Thus the expected slow \(\beta_2^{t/2}\) memory is present. The proof never requires it to decay as quickly as the residual. The readout preconditioner already has the uniform lower bound in (10.3).
+
+## **Proved — operator-norm control without rank one**
+
+Every matrix increment satisfies
+\[
+\|\Delta A_t\|_{\mathrm{op}}
+\le\|\Delta A_t\|_F
+\le\frac{\eta H_tM}{\varepsilon}.
+\]
+Therefore
+\[
+\|A_t\|_{\mathrm{op}}
+\le8+\frac M\varepsilon S_t<P.
+\tag{10.6}
+\]
+
+This is valid for the actual entry-dependent Adam update.
+
+---
+
+# 11. An explicit polynomial width rate at the zero target
+
+## **Proved — Corollary: \(\gamma=1/2\) when \(y=0\)**
+
+When \(y=0\), (1.10) gives
+\[
+f_t^\infty=0
+\quad\text{for every }t.
+\]
+On \(E_n\), monotonicity in magnitude gives
+\[
+\sup_{t\ge0}|f_t(n)-f_t^\infty|
+=
+|f_0(n)|.
+\]
+Consequently, for every \(x>0\),
+\[
+\boxed{
+\mathbb P\!\left(
+\sup_t|f_t(n)-f_t^\infty|>x
+\right)
+\le p_n+2e^{-nx^2/2}.
+}
+\tag{11.1}
+\]
+In particular,
+\[
+\boxed{
+\sup_t|f_t(n)-f_t^\infty|
+=O_{\mathbb P}(n^{-1/2})
+\qquad (y=0).
+}
+\tag{11.2}
+\]
+
+For nonzero targets, (9.6) is the quantitative width statement established here. A polynomial rate there requires quantitative finite-time estimates beyond the qualitative fixed-time theorem supplied in the question.
+
+The theorem above proves the requested **Adam** result for \(|y|\le1\), and more generally for every fixed \(|y|\le Y<\infty\), with explicit constants. The single-input structure and \(D\ge0\) are used essentially in the retained nonnegative terms of the secant proof; a multiple-input extension is not established here.

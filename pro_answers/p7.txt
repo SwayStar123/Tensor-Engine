@@ -1,0 +1,1510 @@
+**Proved:** The target theorem is true under your stated Gaussian hypotheses. It extends to arbitrary pseudo-Lipschitz tests, including \(u_j^2\) and \(u_ju_\ell\), and the limit is continuous in every positive real width profile, including at covariance rank changes. A finite, causal NETSOR\({}^{\top+}\) extension with jointly pseudo-Lipschitz scalar moment feedback also holds.
+
+**Heuristic—formalisation cost only:** I would use route **A**, truncation. The useful improvement is to make the truncation comparison **unconditional**:
+\[
+\boxed{\mathbb E|A_n-A_n^{(K)}|\le \frac{C_{\rm tr}}K.}
+\]
+There is no operator-event error in this estimate. Operator-norm moments absorb the random amplification through the finite program.
+
+Truncation still needs a genuine finite-width moment argument. Below, that argument uses two elementary singular-value inequalities, proved by finite-rank approximation, and an explicit box average. These replace a general Schatten-norm library and smooth-mollifier machinery. The singular-covariance argument uses a Gaussian translation identity and does not differentiate the nonlinearities.
+
+All mathematical results below are labelled **proved**. The three theorems you supplied are treated as available hypotheses.
+
+---
+
+# 1. End-goal theorem and notation
+
+Write
+\[
+f_k=\sigma_k\phi_k.
+\]
+Choose integers \(p_k,p_\psi\ge0\) and constants \(L_k,L_\psi\ge0\) such that
+\[
+|f_k(u)-f_k(v)|
+ \le L_k(1+\|u\|_\infty+\|v\|_\infty)^{p_k}
+       \|u-v\|_\infty,
+\tag{1.1}
+\]
+and likewise for \(\psi\). A noninteger nonnegative exponent can be rounded upward without changing its constant.
+
+Write
+\[
+\|v\|_{2,n}=\left(\frac1n\sum_{i<n}|v_i|^2\right)^{1/2},
+\qquad
+n_{\min}=\min_c n_c,\quad n_{\max}=\max_c n_c.
+\]
+
+## Theorem `netsor_master_vardim_real_pl` — **proved**
+
+For the exact program syntax and original-source normalization in the question, assume:
+
+1. the program and all its functions are fixed independently of \(m\);
+2. all \(f_k\) and \(\psi\) satisfy (1.1);
+3. \(n_c(m)/m\to\rho_c>0\) for every class \(c\).
+
+Then the stated \(Z_{\rm VarDim}\) recursion is well-defined, has moments of every finite order, and
+\[
+A_m\xrightarrow{\mathbb P}\mathbb E\psi(Z_\rho).
+\tag{1.2}
+\]
+
+In fact, for every finite \(r\ge1\),
+\[
+\mathbb E\left|A_m-\mathbb E\psi(Z_\rho)\right|^r\longrightarrow0.
+\tag{1.3}
+\]
+
+Moreover:
+
+- \(\rho\mapsto\mathbb E\psi(Z_\rho)\) is continuous on \((0,\infty)^C\);
+- the law is stable under locally uniform perturbations of the nonlinearities and test, provided their PL constants and exponents are uniformly bounded;
+- no rank-stability or positive-pivot assumption is needed.
+
+The proof occupies §§2–6. Section 8 proves the scalar-feedback extension.
+
+The empty program is immediate, so below assume \(T\ge1\).
+
+---
+
+# 2. Uniform moments for the actual finite executions
+
+The moment result is independent of any master theorem.
+
+Fix \(R\ge1\). Throughout this section, the finite widths satisfy
+\[
+\frac{n_{\max}}{n_{\min}}\le R.
+\tag{2.1}
+\]
+
+## Lemma `gaussian_matrix_operator_moments` — **proved**
+
+Let \(W\in\mathbb R^{a\times b}\) have independent standard Gaussian entries, with \(a/b\le R\), and put \(A=W/\sqrt b\). For every even integer \(q\ge2\),
+\[
+\boxed{
+\big\|\|A\|_{\rm op}\big\|_{L^q}\le O_q,
+\qquad
+O_q:=8\sqrt R+4\sqrt q.
+}
+\tag{2.2}
+\]
+The same bound holds for \(A^\top\).
+
+### Proof
+
+A \(1/4\)-net of the unit sphere in \(\mathbb R^d\) can be chosen with at most \(9^d\) points: take a maximal \(1/4\)-separated set and compare the volumes of disjoint radius-\(1/8\) balls with the radius-\(9/8\) ball.
+
+For nets \(\mathcal N_a,\mathcal N_b\),
+\[
+\|W\|_{\rm op}
+ \le 2\max_{u\in\mathcal N_a,v\in\mathcal N_b}|u^\top Wv|.
+\]
+For each fixed pair, \(u^\top Wv\sim N(0,1)\). The Gaussian exponential-moment bound gives
+\[
+\mathbb P(|N(0,1)|>t)\le2e^{-t^2/2}.
+\]
+A union bound therefore gives, for every \(t\ge0\),
+\[
+\mathbb P(\|A\|_{\rm op}>t)
+ \le2\exp\left((a+b)\log9-\frac{bt^2}{8}\right).
+\tag{2.3}
+\]
+
+Since \(a+b\le2Rb\) and \(\log9<3\),
+\[
+\mathbb P(\|A\|_{\rm op}>8\sqrt R+u)
+ \le2e^{-u^2/8},\qquad u\ge0.
+\tag{2.4}
+\]
+For \(q=2r\), tail integration yields
+\[
+\mathbb E(\|A\|_{\rm op}-8\sqrt R)_+^q
+ \le2\,8^r r!
+ \le(4\sqrt q)^q.
+\]
+Minkowski proves (2.2). ∎
+
+For later use, if there are \(J\) original matrices, the event
+\[
+S_n=
+\left\{
+\left\|W_w/\sqrt{n_{\rm source(w)}}\right\|_{\rm op}
+ \le8\sqrt R\quad\text{for every }w
+\right\}
+\tag{2.5}
+\]
+satisfies the concrete union bound
+\[
+\boxed{\mathbb P(S_n^c)\le2J e^{-2R n_{\min}}.}
+\tag{2.6}
+\]
+On this event, multiplication in either orientation has normalized \(\ell^2\) operator bound \(8R\).
+
+The main truncation proof will use (2.2), rather than conditioning on \(S_n\).
+
+---
+
+## Lemma `finite_matrix_moment_inequalities` — **proved**
+
+Let \(s_i(B)\) denote decreasing singular values, extended by zeros. For a matrix with \(n\) rows, define the finite-dimensional quantity
+\[
+\mathcal S_q(B)
+ =
+ \left(\frac1n\sum_i s_i(B)^q\right)^{1/q}
+ =
+ \left(\frac1n\operatorname{tr}(BB^\top)^{q/2}\right)^{1/q}.
+\tag{2.7}
+\]
+
+For \(q\ge1\),
+\[
+\sum_i s_i(AB)^q
+ \le
+ 2\left(\sum_i s_i(A)^{2q}\right)^{1/2}
+  \left(\sum_i s_i(B)^{2q}\right)^{1/2}.
+\tag{2.8}
+\]
+For \(b_0\) matrices of the same shape,
+\[
+\sum_i s_i\!\left(\sum_{\nu=1}^{b_0}B_\nu\right)^q
+ \le b_0^q\sum_{\nu=1}^{b_0}\sum_i s_i(B_\nu)^q.
+\tag{2.9}
+\]
+
+Consequently, if \(D\) is diagonal and \(B\) has \(n\) rows,
+\[
+\mathcal S_q(DB)
+ \le2^{1/q}
+ \left(\frac1n\sum_i|D_{ii}|^{2q}\right)^{1/(2q)}
+ \mathcal S_{2q}(B).
+\tag{2.10}
+\]
+If \(A\) maps \(n_{\rm in}\) rows to \(n_{\rm out}\) rows,
+\[
+\mathcal S_q(AB)
+ \le
+ \left(\frac{n_{\rm in}}{n_{\rm out}}\right)^{1/q}
+ \|A\|_{\rm op}\mathcal S_q(B).
+\tag{2.11}
+\]
+
+### Proof
+
+The elementary rank-approximation characterization is
+\[
+s_j(B)=\min_{\operatorname{rank}E<j}\|B-E\|_{\rm op}.
+\tag{2.12}
+\]
+The upper bound follows by truncating an SVD. For the lower bound, the span of the first \(j\) right singular vectors intersects \(\ker E\) nontrivially; a unit vector in that intersection has image under \(B-E\) of norm at least \(s_j(B)\).
+
+Let \(A_{<i}\) and \(B_{<j}\) be truncated SVDs. The approximation
+\[
+A_{<i}B+(A-A_{<i})B_{<j}
+\]
+has rank at most \(i+j-2\), and its error from \(AB\) is
+\[
+(A-A_{<i})(B-B_{<j}).
+\]
+Thus
+\[
+s_{i+j-1}(AB)\le s_i(A)s_j(B).
+\tag{2.13}
+\]
+Take \(i=j\), group consecutive pairs of singular values, and apply scalar Cauchy–Schwarz. This proves (2.8).
+
+For sums, adding rank-\((j-1)\) approximations gives
+\[
+s_{b_0(j-1)+1}\!\left(\sum_\nu B_\nu\right)
+ \le\sum_\nu s_j(B_\nu).
+\]
+Group singular values into blocks of \(b_0\) and use
+\[
+\left(\sum_\nu a_\nu\right)^q
+ \le b_0^{q-1}\sum_\nu a_\nu^q.
+\]
+This proves (2.9). Equations (2.10) and (2.11) follow from (2.8) and (2.12), respectively. ∎
+
+These are the only nontrivial finite-matrix moment inequalities needed below.
+
+---
+
+## Lemma `gaussian_rotation_lp` — **proved**
+
+Let \(G\) be standard Gaussian in a finite-dimensional Euclidean space. If \(F\) is \(C^1\), and \(F,\nabla F\) have polynomial growth, then for every even \(q\ge2\),
+\[
+\boxed{
+\|F(G)-\mathbb EF(G)\|_{L^q}
+ \le2\sqrt q\,
+ \big\|\|\nabla F(G)\|_2\big\|_{L^q}.
+}
+\tag{2.14}
+\]
+
+### Proof
+
+Let \(H\) be an independent standard Gaussian and set
+\[
+G_\theta=G\cos\theta+H\sin\theta,\qquad
+V_\theta=-G\sin\theta+H\cos\theta.
+\]
+For every \(\theta\), \(G_\theta,V_\theta\) are independent standard Gaussians. The fundamental theorem of calculus gives
+\[
+F(H)-F(G)
+ =
+ \int_0^{\pi/2}
+ \langle\nabla F(G_\theta),V_\theta\rangle\,d\theta.
+\]
+Conditionally on \(G_\theta\), the integrand has the exact law
+\[
+N\!\left(0,\|\nabla F(G_\theta)\|_2^2\right).
+\]
+Conditional Jensen and Minkowski give
+\[
+\|F(G)-\mathbb EF(G)\|_q
+ \le
+ \frac\pi2\|N(0,1)\|_q
+ \big\|\|\nabla F(G)\|_2\big\|_q.
+\]
+For even \(q\), the Gaussian moment formula gives
+\[
+\|N(0,1)\|_q\le\sqrt q,
+\]
+and \(\pi/2<2\).
+
+Every integral exchange is dominated by a polynomial in
+\[
+1+\|G\|_2+\|H\|_2,
+\]
+which has every finite Gaussian moment. ∎
+
+---
+
+## Lemma `pl_box_average_c1` — **proved**
+
+Let \(f:\mathbb R^d\to\mathbb R\) satisfy (1.1) with data \(L,p\). For \(0<\epsilon\le1\), define
+\[
+f_\epsilon(x)
+ =
+ (2\epsilon)^{-d}
+ \int_{[-\epsilon,\epsilon]^d}f(x+u)\,du.
+\tag{2.15}
+\]
+For \(d=0\), retain the constant function.
+
+Then \(f_\epsilon\) is \(C^1\), converges locally uniformly to \(f\), and satisfies
+\[
+|f_\epsilon(x)|
+ \le a\left(1+\sum_j|x_j|\right)^{p+1},
+\tag{2.16}
+\]
+\[
+|\partial_jf_\epsilon(x)|
+ \le \ell\left(1+2\sum_j|x_j|\right)^p,
+\tag{2.17}
+\]
+where
+\[
+\boxed{
+\ell=3^pL,\qquad
+a=|f(0)|+(2^p+3^p)L.
+}
+\tag{2.18}
+\]
+
+### Proof
+
+Integrating out all coordinates except \(j\), the one-dimensional fundamental theorem of calculus gives
+\[
+\partial_jf_\epsilon(x)
+ =
+ (2\epsilon)^{-d}
+ \int_{[-\epsilon,\epsilon]^{d-1}}
+ \big[
+ f(x+u_{-j}+\epsilon e_j)
+ -
+ f(x+u_{-j}-\epsilon e_j)
+ \big]\,du_{-j}.
+\]
+This derivative is continuous: on each compact neighborhood, continuity of \(f\) supplies a bounded integrable domination.
+
+Averaging the PL increment bound gives a PL constant at most \(3^pL\) for \(f_\epsilon\). Taking directional derivatives gives (2.17). Also,
+\[
+|f_\epsilon(0)|\le |f(0)|+2^pL,
+\]
+which proves (2.16).
+
+Finally,
+\[
+|f_\epsilon(x)-f(x)|
+ \le
+ L\epsilon(1+2\|x\|_\infty+\epsilon)^p.
+\tag{2.19}
+\]
+This proves locally uniform convergence. ∎
+
+---
+
+## Lemma `execution_uniform_moments` — **proved**
+
+Under (2.1), for every instruction \(k\), every coordinate \(i\), and every even \(q\ge2\), there is an explicitly recursively computable \(M_k(q)\), independent of all widths, such that
+\[
+\boxed{
+\mathbb E|h_i^k|^q\le M_k(q)^q.
+}
+\tag{2.20}
+\]
+
+The same constants work for every coordinate-clipped version \(f_k\circ\pi_K\), uniformly in \(K\ge1\).
+
+Here is one complete recursion.
+
+For every \(k\), put
+\[
+d_k=p_k+1,\qquad
+\ell_k=3^{p_k}L_k,\qquad
+a_k=|f_k(0)|+(2^{p_k}+3^{p_k})L_k.
+\]
+Using only earlier instructions, define
+\[
+\mathsf X_k(q)
+ =
+ a_k\left(1+\sum_{t<k}M_t(d_kq)\right)^{d_k},
+\tag{2.21}
+\]
+and
+\[
+\mathsf D_k(q)=
+\begin{cases}
+\ell_k,&p_k=0,\\[2mm]
+\displaystyle
+\ell_k\left(1+2\sum_{t<k}M_t(p_kq)\right)^{p_k},
+ &p_k>0.
+\end{cases}
+\tag{2.22}
+\]
+Define auxiliary constants
+\[
+\boxed{
+\mathsf J_k(q)
+ =
+ (k+1)\left[
+ \sqrt R\,\mathsf X_k(q)
+ +
+ 2^{1/(2q)}R^{1/q}O_{2q}\mathsf D_k(4q)
+ \sum_{t<k}\mathsf J_t(4q)
+ \right],
+}
+\tag{2.23}
+\]
+and then
+\[
+\boxed{
+M_k(q)
+ =
+ \sqrt R\,O_2\mathsf X_k(2)
+ +2\sqrt q\,\mathsf J_k(q).
+}
+\tag{2.24}
+\]
+
+All recursive calls concern strictly earlier instructions. Larger moment orders therefore cause no termination problem. Sums over incompatible classes merely enlarge the constants; they may be omitted.
+
+### Proof for the box-averaged functions
+
+Let \(g\) be the vector of **all original standard Gaussian matrix entries**. Let \(J_k\) be the Jacobian of \(h^k\) with respect to \(g\).
+
+The executed vector is a \(C^1\) function of \(g\), with polynomial-growth value and derivative. This follows by induction from (2.16)–(2.17), matrix multiplication, and the chain rule. For fixed widths, replacing every sum and product in these bounds by the corresponding positive-coefficient polynomial produces a polynomial domination in \(1+\|g\|_2\). This also supplies the domination required in Lemma `gaussian_rotation_lp`.
+
+Write \(A_k\) for the appropriately oriented, normalized matrix. Exact differentiation gives
+\[
+J_k=B_k+A_k\sum_{t\in I_k}D_{k,t}J_t,
+\tag{2.25}
+\]
+where \(I_k=\{t<k:\operatorname{out}(t)=\operatorname{in}(k)\}\), and \(D_{k,t}\) is diagonal.
+
+The direct derivative \(B_k\), which differentiates the current matrix while holding its input fixed, satisfies in **both orientations**
+\[
+\boxed{
+B_kB_k^\top
+ =
+ \frac{\|x^k\|_2^2}{n_{\rm source(mat(k))}}I.
+}
+\tag{2.26}
+\]
+Thus
+\[
+\|\mathcal S_q(B_k)\|_q\le\sqrt R\,\mathsf X_k(q).
+\tag{2.27}
+\]
+
+For an individual chain-rule term, (2.11), scalar Cauchy–Schwarz, and monotonicity of normalized finite \(\ell^q\) means give
+\[
+\|\mathcal S_q(A_kD_{k,t}J_t)\|_q
+ \le
+ R^{1/q}O_{2q}
+ \|\mathcal S_{2q}(D_{k,t}J_t)\|_{2q}.
+\]
+Equation (2.10) and another scalar Cauchy–Schwarz give
+\[
+\|\mathcal S_{2q}(D_{k,t}J_t)\|_{2q}
+ \le
+ 2^{1/(2q)}\mathsf D_k(4q)\mathsf J_t(4q).
+\]
+Apply (2.9) to the at most \(k+1\) terms in (2.25). This proves
+\[
+\|\mathcal S_q(J_k)\|_q\le\mathsf J_k(q).
+\tag{2.28}
+\]
+
+It remains to bound the coordinate mean. Permuting each dimension class, and correspondingly permuting matrix rows and columns, preserves the joint Gaussian seed law and permutes every executed vector. Thus coordinates within each output class are identically distributed. If \(\mu_k=\mathbb Eh_i^k\), then
+\[
+\begin{aligned}
+|\mu_k|
+&\le \mathbb E\|h^k\|_{2,n_{\rm out(k)}}\\
+&\le \sqrt R\,
+ \mathbb E\big[\|A_k\|_{\rm op}\|x^k\|_{2,n_{\rm in(k)}}\big]\\
+&\le \sqrt R\,O_2\mathsf X_k(2).
+\end{aligned}
+\tag{2.29}
+\]
+No independence between \(A_k\) and \(x^k\) is used.
+
+For a positive semidefinite matrix \(P\), spectral decomposition and scalar Jensen give
+\[
+\sum_i P_{ii}^{q/2}\le\operatorname{tr}P^{q/2}.
+\tag{2.30}
+\]
+Apply Gaussian rotation to each coordinate, average, and use (2.30) with \(P=J_kJ_k^\top\). This gives the centered contribution
+\[
+2\sqrt q\,\mathsf J_k(q).
+\]
+Together with (2.29), this proves (2.24).
+
+### Passage to the original PL execution
+
+For every fixed finite profile and fixed seed array, (2.19) and induction over instructions imply
+\[
+h^{k,\epsilon}\longrightarrow h^k.
+\]
+The bounds just proved are independent of \(\epsilon\). Therefore Fatou gives
+\[
+\mathbb E|h_i^k|^q
+ \le\liminf_{\epsilon\downarrow0}
+       \mathbb E|h_i^{k,\epsilon}|^q
+ \le M_k(q)^q.
+\]
+No derivative limit is taken.
+
+Finally, clipping decreases the sup norm and is \(1\)-Lipschitz, so \(f_k\circ\pi_K\) has the same original PL constant, exponent, and value at zero. Hence the same moment recursion applies uniformly in \(K\). ∎
+
+This proves unconditional coordinate and expected empirical moments:
+\[
+\mathbb E\left[\frac1{n_{\rm out(k)}}\sum_i|h_i^k|^q\right]
+ \le M_k(q)^q.
+\tag{2.31}
+\]
+It applies equally to commensurate and noncommensurate profiles.
+
+---
+
+# 3. The exact truncation estimate
+
+Let \(\pi_K\) clip each coordinate to \([-K,K]\), and define
+\[
+f_k^{(K)}=f_k\circ\pi_K,\qquad
+\psi^{(K)}=\psi\circ\pi_K.
+\]
+Use the same original matrices for the original and clipped executions.
+
+## Lemma `execution_clip_l1` — **proved**
+
+Fix \(R\) and assume (2.1). Put
+\[
+P=\sum_{k<T}p_k,\qquad
+r=P+p_\psi+1,
+\]
+\[
+p_*=\max(p_\psi,p_0,\ldots,p_{T-1}),
+\qquad
+\boxed{Q=2(p_*+P+p_\psi+2).}
+\tag{3.1}
+\]
+Define
+\[
+U=1+\sum_{t<T}M_t(Q),
+\]
+\[
+b_k=2^{p_k}L_kU^{p_k+1+r},
+\qquad
+b_\psi=2^{p_\psi}L_\psi U^{p_\psi+1+r},
+\tag{3.2}
+\]
+\[
+\lambda_k=3^{p_k}L_k,\qquad
+\lambda_\psi=3^{p_\psi}L_\psi,
+\]
+\[
+B=\prod_{k<T}(1+\lambda_k),
+\qquad
+V_*=1+\sqrt R\,J\,O_{2T}.
+\tag{3.3}
+\]
+Then
+\[
+\boxed{
+C_{\rm tr}
+ =
+ b_\psi+\lambda_\psi B V_*^T\sum_{k<T}b_k
+}
+\tag{3.4}
+\]
+satisfies, for every \(K\ge1\) and every allowed finite profile,
+\[
+\boxed{
+\mathbb E|A_n-A_n^{(K)}|\le\frac{C_{\rm tr}}K,
+\qquad
+\mathbb P(|A_n-A_n^{(K)}|>\varepsilon)
+ \le\frac{C_{\rm tr}}{\varepsilon K}.
+}
+\tag{3.5}
+\]
+
+### Proof
+
+The pointwise tail estimate is
+\[
+|f(u)-f(\pi_Ku)|
+ \le
+ 2^pL K^{-r}(1+\|u\|_\infty)^{p+1+r}.
+\tag{3.6}
+\]
+Indeed, the difference vanishes when \(\|u\|_\infty\le K\). Otherwise use the PL bound, \(1+2\|u\|_\infty\le2(1+\|u\|_\infty)\), and
+\[
+1_{\{\|u\|_\infty>K\}}
+ \le K^{-r}(1+\|u\|_\infty)^r.
+\]
+
+Let
+\[
+\tau_k=
+ \|f_k(h^{<k})-f_k^{(K)}(h^{<k})\|_{2,n_{\rm in(k)}}.
+\]
+The moment order in (3.1) ensures
+\[
+2(p_k+1+r)\le Q.
+\]
+Minkowski, (2.31), and (3.6) therefore give
+\[
+\|\tau_k\|_{L^2}\le b_kK^{-r}.
+\tag{3.7}
+\]
+For the empirical average absolute test tail \(\tau_\psi\), the same argument gives
+\[
+\mathbb E\tau_\psi\le b_\psi K^{-r}.
+\tag{3.8}
+\]
+
+Define the random amplification bound
+\[
+V=1+\sqrt R\max_w
+ \left\|W_w/\sqrt{n_{\rm source(w)}}\right\|_{\rm op}.
+\tag{3.9}
+\]
+Then \(V\ge1\), every normalized multiplication norm is at most \(V\), and
+\[
+\|V\|_{L^{2T}}\le V_*.
+\tag{3.10}
+\]
+
+Let
+\[
+e_k=\|h^k-h^{k,(K)}\|_{2,n_{\rm out(k)}},
+\qquad
+S_k=\sum_{t<k}e_t.
+\]
+The essential decomposition is
+\[
+f_k(h)-f_k^{(K)}(h^{(K)})
+ =
+ [f_k(h)-f_k^{(K)}(h)]
+ +
+ [f_k^{(K)}(h)-f_k^{(K)}(h^{(K)})].
+\tag{3.11}
+\]
+Since \(f_k^{(K)}\) is globally Lipschitz with constant at most
+\[
+L_k(1+2K)^{p_k}\le\lambda_kK^{p_k},
+\]
+we have, pointwise in the seeds,
+\[
+e_k\le V\bigl(\tau_k+\lambda_kK^{p_k}S_k\bigr).
+\]
+Hence
+\[
+S_{k+1}\le V(1+\lambda_k)K^{p_k}S_k+V\tau_k.
+\]
+Unfolding this finite scalar recursion yields
+\[
+S_T\le V^T B K^P\sum_{k<T}\tau_k.
+\tag{3.12}
+\]
+
+The test satisfies
+\[
+|A_n-A_n^{(K)}|
+ \le\tau_\psi+\lambda_\psi K^{p_\psi}S_T.
+\]
+By Cauchy–Schwarz,
+\[
+\mathbb E[V^T\tau_k]
+ \le\|V\|_{2T}^T\|\tau_k\|_2
+ \le V_*^T b_kK^{-r}.
+\]
+Since \(r-P-p_\psi=1\), equations (3.8)–(3.12) prove (3.5). ∎
+
+### Exact sufficient moment input — **proved**
+
+For this comparison, it suffices to know the unconditional \(Q\)-th moments in (2.31), with \(Q\) exactly as in (3.1), for the **original execution**.
+
+Moments of the clipped execution are not needed in (3.11). Neither a maximum-coordinate bound nor a high-moment good event is needed.
+
+This \(Q\) is a sufficient order, not a claim of minimality. The recursively defined moment lemma supplies it for both commensurate and arbitrary finite profiles.
+
+---
+
+# 4. The PL limit recursion at singular covariances
+
+## Lemma `gaussian_tilt_pl_regression` — **proved**
+
+Let \(H\in\mathbb R^d\) be centered Gaussian with covariance \(C\succeq0\). Let \(Y\) be an independent Gaussian vector, possibly degenerate. Suppose \(F(H,Y)\) is PL with constant \(L\) and exponent \(p\). Define
+\[
+b=\mathbb E[H F(H,Y)].
+\]
+Then
+\[
+b\in\operatorname{range}C
+\]
+and
+\[
+\boxed{
+\|C^+b\|_2
+ \le L\,\mathbb E(1+2\|(H,Y)\|_\infty)^p.
+}
+\tag{4.1}
+\]
+
+### Proof
+
+For every \(u\in\mathbb R^d\),
+\[
+\mathbb EF(H+tCu,Y)
+ =
+ \mathbb E\left[
+ F(H,Y)
+ e^{tu^\top H-\frac12t^2u^\top Cu}
+ \right].
+\tag{4.2}
+\]
+To prove this even when \(C\) is singular, write \(H=C^{1/2}G\) and translate the standard Gaussian \(G\) by \(tC^{1/2}u\). This is an ordinary Gaussian density change.
+
+Put \(V=u^\top H\), \(s^2=u^\top Cu\). For \(|t|\le1\), the exponential difference quotient on the right is dominated by
+\[
+|F(H,Y)|(|V|+s^2)e^{|V|+s^2/2}.
+\tag{4.3}
+\]
+This is integrable: \(F\) has polynomial growth, Gaussian vectors have all polynomial moments, and
+\[
+\mathbb Ee^{a|V|}\le2e^{a^2s^2/2}.
+\]
+Cauchy–Schwarz separates polynomial and exponential factors.
+
+Thus dominated convergence differentiates the right side of (4.2) at zero, giving \(u^\top b\).
+
+For the left-side difference quotient, the PL bound gives
+\[
+\left|
+\frac{F(H+tCu,Y)-F(H,Y)}t
+\right|
+ \le
+ L\|Cu\|_\infty
+ (1+2\|(H,Y)\|_\infty+|t|\|Cu\|_\infty)^p.
+\]
+The displayed bound is dominated for \(|t|\le1\) by an integrable polynomial. Consequently,
+\[
+|u^\top b|
+ \le M\|Cu\|_2,
+\qquad
+M=L\,\mathbb E(1+2\|(H,Y)\|_\infty)^p.
+\tag{4.4}
+\]
+No pointwise derivative of \(F\) has been assumed.
+
+Taking \(u\in\ker C\) proves \(b\perp\ker C\), hence \(b\in\operatorname{range}C\). Let \(v=C^+b\) and take \(u=C^+v\). Then \(Cu=v\), \(b=Cv\), and
+\[
+\|v\|_2^2=u^\top b\le M\|v\|_2.
+\]
+This proves (4.1). ∎
+
+---
+
+## Lemma `vardim_actual_correction_bound` — **proved**
+
+At instruction \(k\), express \(X_k\) as an effective PL function \(F_k\) of the earlier Gaussian hats.
+
+Let \(H_R=(\widehat H_i)_{i\in R_k}\). Its covariance is
+\[
+C_R=\tau_{\rm rev}G_k,
+\qquad
+\tau_{\rm rev}
+ =\frac{\rho_{\rm out(k)}}{\rho_{\rm source(mat(k))}}.
+\]
+This entire reverse block is independent of all other earlier matrix/orientation blocks.
+
+Using
+\[
+\gamma_k^{-1}\tau_{\rm rev}=\tau_k,
+\]
+the actual prescribed coefficient is
+\[
+a_k
+ =\tau_k C_R^+\mathbb E[H_RX_k].
+\tag{4.5}
+\]
+Therefore, if \(F_k\) has effective PL data \(L_k^{\rm eff},p_k^{\rm eff}\),
+\[
+\boxed{
+\|a_k\|_2
+ \le
+ \tau_kL_k^{\rm eff}
+ \mathbb E(1+2\|\widehat H_{<k}\|_\infty)^{p_k^{\rm eff}}.
+}
+\tag{4.6}
+\]
+Also \(b_k\in\operatorname{range}G_k\), so
+\[
+G_ka_k=\gamma_k^{-1}b_k.
+\tag{4.7}
+\]
+
+This proves a bound on the actual Moore–Penrose coefficient, with no inverse-smallest-eigenvalue factor.
+
+---
+
+## Lemma `vardim_limit_uniform_envelope` — **proved**
+
+The limit recursion exists uniquely in law and has recursively computable, locally uniform moments of all orders.
+
+Here are explicit constants.
+
+Assume all ratios under consideration satisfy \(\tau_k\le R\). Define, for integers \(r\ge0\),
+\[
+\mathcal G(j,V,r)=
+\begin{cases}
+1,&r=0,\\
+(1+2j\sqrt{2rV})^r,&r\ge1.
+\end{cases}
+\tag{4.8}
+\]
+For a centered Gaussian \(H\) of length \(j\), with coordinate variances at most \(V\ge1\),
+\[
+\mathbb E(1+2\|H\|_\infty)^r\le\mathcal G(j,V,r).
+\tag{4.9}
+\]
+This follows from Minkowski, \(\|H\|_\infty\le\sum_i|H_i|\), and
+\[
+\|N(0,V)\|_r\le\sqrt{2rV}.
+\]
+
+Start with \(A=D=V=1\). Maintain, for every earlier effective input and output map \(F\),
+\[
+|F(h)|\le A(1+\|h\|_\infty)^D,
+\tag{4.10}
+\]
+\[
+|F(h)-F(h')|
+ \le
+ A(1+\|h\|_\infty+\|h'\|_\infty)^{D-1}
+ \|h-h'\|_\infty,
+\tag{4.11}
+\]
+and hat variances at most \(V\).
+
+At instruction \(k\), put \(c_k=|f_k(0)|\) and
+\[
+d=(p_k+1)D,
+\]
+\[
+B_k=\max(1,c_k+L_k)(1+2A)^{p_k+1},
+\]
+\[
+Q_k=RB_k\mathcal G(k,V,d-1).
+\tag{4.12}
+\]
+Then update
+\[
+\boxed{
+\begin{aligned}
+A&\leftarrow\max(A,B_k,1+\sqrt{k}\,Q_kA),\\
+D&\leftarrow d,\\
+V&\leftarrow\max\bigl(V,RB_k^2\mathcal G(k,V,2d)\bigr).
+\end{aligned}}
+\tag{4.13}
+\]
+The right sides use the old values.
+
+### Proof
+
+Composition of (1.1) with (4.10)–(4.11) shows that the effective input has growth degree \(d\), PL exponent \(d-1\), and constant at most \(B_k\).
+
+Equation (4.6) gives \(\|a_k\|_2\le Q_k\). Its correction contains at most \(k\) previous inputs, so its coefficient \(\ell^1\) norm is at most \(\sqrt{k}Q_k\). This proves the new bounds (4.10)–(4.11). Its Gaussian variance is bounded by
+\[
+\tau_k\mathbb EX_k^2
+ \le RB_k^2\mathcal G(k,V,2d).
+\]
+
+Existence of each Gaussian extension follows because each matrix/orientation covariance block is a positive scalar times an \(L^2\) Gram matrix. The blocks form a block-diagonal positive semidefinite covariance matrix, with the previously constructed marginal. All coefficients and new covariance entries are determined by the preceding law, proving uniqueness in law by induction.
+
+After the last instruction, for every integer \(q\ge1\),
+\[
+\mathbb E|X_k|^q,\ \mathbb E|Z_k|^q
+ \le A^q\mathcal G(T,V,qD).
+\tag{4.14}
+\]
+∎
+
+These constants are uniform under coordinate clipping and under any family with common PL data.
+
+---
+
+## Lemma `normal_equations_correction_stability` — **proved**
+
+Let coupled \(X,X'\in L^2(\Omega;\mathbb R^d)\) have Gram matrices \(G,G'\). Suppose
+\[
+Ga=c,\qquad G'a'=c',\qquad \|a\|_2,\|a'\|_2\le B.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\mathbb E|a^\top X-a'^\top X'|^2
+\le{}&
+4B\|c-c'\|_2
++4B^2\|G-G'\|_{\rm op}\\
+&+2B^2\mathbb E\|X-X'\|_2^2.
+\end{aligned}}
+\tag{4.15}
+\]
+
+### Proof
+
+Put \(d=a-a'\). Then
+\[
+Gd=c-c'+(G'-G)a',
+\qquad \|d\|_2\le2B.
+\]
+Therefore
+\[
+d^\top Gd
+ \le2B\|c-c'\|_2+2B^2\|G-G'\|_{\rm op}.
+\]
+Apply \(|u+v|^2\le2|u|^2+2|v|^2\) to
+\[
+a^\top X-a'^\top X'
+ =d^\top X+a'^\top(X-X').
+\]
+∎
+
+This extends your normal-equations lemma to the PL setting once (4.6) supplies bounded coefficients.
+
+---
+
+## Theorem `vardim_pl_law_stability` — **proved**
+
+Suppose \(\rho^{(j)}\to\rho>0\), and the program functions and test converge locally uniformly, with common PL constants and exponents. Then
+\[
+\mathbb E\psi_j(Z_{\rho^{(j)}}^{(j)})
+ \longrightarrow
+\mathbb E\psi(Z_\rho).
+\tag{4.16}
+\]
+
+### Proof
+
+The profiles lie in one compact positive ratio box. Lemma `vardim_limit_uniform_envelope` bounds the finite arrays of:
+
+- all correction coefficients;
+- all hat covariance entries.
+
+From any subsequence, extract a further subsequence along which these arrays converge:
+\[
+a_k^{(j)}\to\bar a_k,\qquad C^{(j)}\to\bar C.
+\]
+
+Use one standard Gaussian \(g\in\mathbb R^T\) and couple
+\[
+H^{(j)}=(C^{(j)})^{1/2}g,\qquad
+\bar H=\bar C^{1/2}g.
+\]
+Your proved PSD square-root inequality implies pointwise convergence of these hats.
+
+All effective input and output variables are bounded by the **single domination**
+\[
+\boxed{
+A\left(1+\sqrt{TV}\,\|g\|_2\right)^D.
+}
+\tag{4.17}
+\]
+Every finite power of (4.17) is integrable.
+
+Local uniform convergence of the primitive functions, coefficient convergence, and induction now give pointwise convergence of all inputs and outputs. Equation (4.17) dominates:
+
+- all products \(X_iX_j\);
+- all products \(\widehat H_iX_k\);
+- every PL test under consideration.
+
+Thus dominated convergence passes all covariance identities and normal equations:
+\[
+\bar G_k\bar a_k=\gamma_k^{-1}\bar b_k.
+\tag{4.18}
+\]
+Let
+\[
+a_k^{\rm MP}=\gamma_k^{-1}\bar G_k^+\bar b_k.
+\]
+The two coefficient vectors have the same correction random variable, because
+\[
+\begin{aligned}
+\mathbb E\left[
+ \big((\bar a_k-a_k^{\rm MP})^\top\bar X_{R_k}\big)^2
+\right]
+&=(\bar a_k-a_k^{\rm MP})^\top
+  \bar G_k(\bar a_k-a_k^{\rm MP})\\
+&=0.
+\end{aligned}
+\tag{4.19}
+\]
+Sequential uniqueness therefore identifies the cluster law with the prescribed \(Z_\rho\) law.
+
+Every subsequence has a further subsequence with the required limit, proving (4.16). ∎
+
+In particular, writing
+\[
+a_K(\rho)=\mathbb E\psi^{(K)}(Z_\rho^{(K)}),
+\qquad
+a(\rho)=\mathbb E\psi(Z_\rho),
+\]
+we have
+\[
+a_K(\rho)\longrightarrow a(\rho).
+\tag{4.20}
+\]
+The theorem also proves continuity of \(a(\rho)\) and joint stability when \(K\to\infty\) and \(\rho_K\to\rho>0\).
+
+---
+
+# 5. Closing the real-ratio theorem
+
+## Lemma `deterministic_limits_l1_comparison` — **proved**
+
+Suppose \(U_m\to u\) and \(V_m\to v\) in probability, where \(u,v\) are deterministic, and
+\[
+\mathbb E|U_m-V_m|\le d
+\]
+for every index under consideration. Then
+\[
+|u-v|\le d.
+\tag{5.1}
+\]
+
+### Proof
+
+If \(0<t<|u-v|\), put \(\eta=(|u-v|-t)/3\). Then
+\[
+\begin{aligned}
+1
+&-\mathbb P(|U_m-u|>\eta)
+-\mathbb P(|V_m-v|>\eta)\\
+&\le \mathbb P(|U_m-V_m|>t)
+\le d/t.
+\end{aligned}
+\]
+Taking limits gives \(t\le d\), and then \(|u-v|\le d\). ∎
+
+---
+
+## Lemma `limit_clip_bias` — **proved**
+
+With the constants of §3, on any profile family for which the finite executions eventually satisfy (2.1),
+\[
+\boxed{|a_K(\rho)-a(\rho)|\le C_{\rm tr}/K.}
+\tag{5.2}
+\]
+
+### Proof
+
+For fixed \(K,L\), the unconditional truncation bound gives
+\[
+\mathbb E|A_m^{(K)}-A_m^{(L)}|
+ \le C_{\rm tr}(K^{-1}+L^{-1}).
+\]
+Both clipped programs and tests are globally Lipschitz. Your real-ratio Lipschitz theorem therefore gives
+\[
+A_m^{(K)}\to a_K(\rho),\qquad
+A_m^{(L)}\to a_L(\rho)
+\]
+in probability. Lemma (5.1) yields
+\[
+|a_K(\rho)-a_L(\rho)|
+ \le C_{\rm tr}(K^{-1}+L^{-1}).
+\]
+Let \(L\to\infty\), using (4.20). ∎
+
+Notice that this step does not assume convergence of the untruncated empirical average.
+
+---
+
+## Proof of `netsor_master_vardim_real_pl` — **proved**
+
+Fix \(\varepsilon>0\). For every \(m\) satisfying \(n_{\max}(m)/n_{\min}(m)\le R\), and every
+\[
+K\ge\max(1,3C_{\rm tr}/\varepsilon),
+\]
+the triangle inequality, Markov, and (5.2) give
+\[
+\boxed{
+\begin{aligned}
+\mathbb P(|A_m-a(\rho)|>\varepsilon)
+\le{}&
+\frac{3C_{\rm tr}}{\varepsilon K}\\
+&+\mathbb P\left(
+ |A_m^{(K)}-a_K(\rho)|>\varepsilon/3
+\right).
+\end{aligned}}
+\tag{5.3}
+\]
+
+This is the complete probability reduction. Its constants are explicitly defined in §§2–3.
+
+For example, to make the right side at most \(\delta>0\), it suffices to take
+\[
+K\ge
+\max\left(
+1,\frac{3C_{\rm tr}}{\varepsilon},
+\frac{6C_{\rm tr}}{\varepsilon\delta}
+\right)
+\tag{5.4}
+\]
+and require the displayed Lipschitz-program probability to be at most \(\delta/2\).
+
+To make the aspect-ratio condition explicit, put
+\[
+\rho_{\min}=\min_c\rho_c,\qquad
+\rho_{\max}=\max_c\rho_c,\qquad
+R=\frac{4\rho_{\max}}{\rho_{\min}}.
+\]
+Whenever
+\[
+\max_c|n_c(m)/m-\rho_c|\le\rho_{\min}/2,
+\tag{5.5}
+\]
+we have \(n_{\max}(m)/n_{\min}(m)\le R\).
+
+The convergence assumption supplies (5.5), and your Lipschitz theorem makes the last probability in (5.3) tend to zero for fixed \(K\). Equations (5.3)–(5.4) prove (1.2).
+
+Continuity is already proved by Theorem `vardim_pl_law_stability`.
+
+### Strengthening to \(L^r\)
+
+For an integer \(r\ge1\), polynomial growth of \(\psi\), Jensen for the empirical average, and Lemma `execution_uniform_moments` give a uniform bound on
+\[
+\mathbb E|A_m|^{2r}
+\]
+on the aspect-ratio range under consideration.
+
+For every \(\eta>0\),
+\[
+\begin{aligned}
+\mathbb E|A_m-a|^r
+\le{}&
+\eta^r\\
+&+
+\left(\mathbb E|A_m-a|^{2r}\right)^{1/2}
+\mathbb P(|A_m-a|>\eta)^{1/2}.
+\end{aligned}
+\tag{5.6}
+\]
+First let \(m\to\infty\), then \(\eta\downarrow0\). This proves (1.3) for integer \(r\), and the remaining real \(r\ge1\) follow by \(L^p\) monotonicity. ∎
+
+---
+
+# 6. Identification with the commensurate PL theorem
+
+## Corollary `commensurate_pl_identification` — **proved**
+
+At a positive integer profile \(s\), the limit law in your already-proved commensurate PL theorem equals the stated \(Z_{\rm VarDim}\) law at \(\rho=s\).
+
+### Proof
+
+Run the same executions with \(n_c(m)=ms_c\). Your commensurate theorem and the theorem just proved give convergence in probability of the same empirical average to their respective deterministic limits. Uniqueness of a probability limit gives equality for every PL test.
+
+Bounded Lipschitz tests determine finite-dimensional probability laws, so the laws agree. Consequently, expectations agree for every measurable test for which the expectation is defined.
+
+Scale invariance for positive scaling follows directly because \(\tau_k\) and \(\gamma_k\) are unchanged by \(\rho\mapsto\kappa\rho\), \(\kappa>0\). ∎
+
+Thus item 2 extends to PL programs without adding any rank assumption.
+
+---
+
+# 7. The requested nonlinearities and unit-scaling tests
+
+## Corollary `polynomial_and_second_moment_tests` — **proved**
+
+The following PL data are valid:
+
+| Function | PL exponent \(p\) | Constant \(L\) |
+|---|---:|---:|
+| \(u_j^2\) | \(1\) | \(1\) |
+| \(u_ju_\ell\) | \(1\) | \(1\) |
+| A monomial of total degree \(d\ge1\) | \(d-1\) | \(d\) |
+| \(\sum_\alpha c_\alpha u^\alpha\), maximum degree \(D\) | \(\max(D-1,0)\) | \(\sum_{|\alpha|\ge1}|c_\alpha||\alpha|\) |
+| Exact GELU \(x\Phi(x)\) | \(0\) | \(2\) |
+
+For the quadratic tests, use
+\[
+|x^2-y^2|\le(|x|+|y|)|x-y|,
+\]
+and
+\[
+|ab-a'b'|
+ \le |a||b-b'|+|b'||a-a'|.
+\]
+For a monomial, telescope its \(d\) factors. Sum the resulting bounds for a polynomial.
+
+For GELU,
+\[
+\frac{d}{dx}(x\Phi(x))=\Phi(x)+x\varphi(x),
+\]
+where \(\varphi\) is the standard Gaussian density. Since \(0\le\Phi\le1\) and \(|x|\varphi(x)\le1\), its derivative has absolute value at most \(2\).
+
+Therefore, in particular,
+\[
+\frac1{n_c}\sum_i(h_i^j)^2
+ \longrightarrow \mathbb EZ_j^2,
+\]
+and
+\[
+\frac1{n_c}\sum_i h_i^jh_i^\ell
+ \longrightarrow \mathbb E[Z_jZ_\ell],
+\]
+in probability and in every finite \(L^r\), with the usual class masking.
+
+Both limiting quantities are continuous in \(\rho\). This directly covers the second moments read by the unit-scaling engine.
+
+---
+
+# 8. Finite NETSOR\({}^{\top+}\) scalar moment feedback
+
+Here is a precise extension, including its additional proof obligations. The joint PL condition on vector and scalar arguments matches the standard NETSOR\({}^{\top+}\) formulation; the real-ratio conclusion below is derived from your moment-free theorem. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21f/yang21f-supp.pdf?utm_source=chatgpt.com)
+
+## Theorem `netsor_plus_master_vardim_real_pl` — **proved**
+
+Allow a finite causal list of vector and scalar instructions.
+
+Vector instructions have the form
+\[
+h^k=A_kx^k,\qquad
+x_i^k=f_k\bigl((h_i^t)_{t<k},(s_a)_{a<k}\bigr).
+\tag{8.1}
+\]
+Scalar instructions have the form
+\[
+s_a=
+\frac1{n_{c(a)}}\sum_{i<n_{c(a)}}
+g_a\bigl((h_i^t)_{t<a},(s_b)_{b<a}\bigr).
+\tag{8.2}
+\]
+All primitive maps and the final test are jointly PL. Scalar PL postprocessing is included by taking \(g_a\) independent of its vector arguments.
+
+Then the real-ratio master theorem holds, with deterministic scalar limits
+\[
+\alpha_a(\rho)
+ =
+ \mathbb E\,g_a\bigl((Z_t)_{t<a},(\alpha_b(\rho))_{b<a}\bigr),
+\tag{8.3}
+\]
+and the given vector recursion with these deterministic scalars inserted.
+
+All scalar limits and final expected PL tests are continuous in \(\rho\). No rank-stability assumption is required.
+
+The proof consists of the following four lemmas.
+
+---
+
+## Lemma `plus_uniform_moments` — **proved**
+
+The moment argument in §2 extends to all vector coordinates and scalar values.
+
+For a scalar \(s\), define its auxiliary gradient quantity at even \(q\ge2\) by
+\[
+\mathcal K_s(q)
+ =
+ n_{\min}^{1/2-1/q}
+ \big\|\|\nabla s\|_2\big\|_{L^q}.
+\tag{8.4}
+\]
+For a vector retain
+\[
+\mathcal K_h(q)=\|\mathcal S_q(J_h)\|_{L^q}.
+\]
+
+Let \(M_i(q)\) bound a vector coordinate or a scalar value. Define \(\mathsf X_i,\mathsf D_i\) as in (2.21)–(2.22), now summing over all preceding vector and scalar dependencies.
+
+For a scalar instruction, valid recursive bounds are
+\[
+\boxed{
+M_i(q)=\mathsf X_i(q),
+}
+\tag{8.5}
+\]
+\[
+\boxed{
+\mathsf J_i(q)
+ =
+ \mathsf D_i(2q)
+ \left[
+ 2^{1/q}\sum_{\substack{t<i\\t\ {\rm vector}}}\mathsf J_t(2q)
+ +
+ \sum_{\substack{b<i\\b\ {\rm scalar}}}\mathsf J_b(2q)
+ \right].
+}
+\tag{8.6}
+\]
+For a vector instruction, the following enlarged constants suffice:
+\[
+\boxed{
+\mathsf J_i(q)
+ =
+ (i+1)\left[
+ \sqrt R\,\mathsf X_i(q)
+ +
+ 2R\,O_{2q}\mathsf D_i(4q)
+ \sum_{j<i}\mathsf J_j(4q)
+ \right],
+}
+\tag{8.7}
+\]
+\[
+\boxed{
+M_i(q)=\sqrt R\,O_2\mathsf X_i(2)+2\sqrt q\,\mathsf J_i(q).
+}
+\tag{8.8}
+\]
+
+### Proof of the additional estimates
+
+A scalar dependency in a vector coordinate map contributes a rank-one Jacobian
+\[
+v(\nabla s)^\top.
+\]
+With \(n\) rows,
+\[
+\mathcal S_q(v(\nabla s)^\top)
+ =
+ n^{1/2-1/q}\|v\|_{2,n}\|\nabla s\|_2.
+\tag{8.9}
+\]
+Applying Cauchy–Schwarz at orders \(2q\), and using (8.4), leaves the width factor
+\[
+n^{1/2-1/q}n_{\min}^{-1/2+1/(2q)}
+ \le R^{1/2-1/q}.
+\tag{8.10}
+\]
+The remaining factor \(n_{\min}^{-1/(2q)}\) is at most one. Applying the matrix operator bound as in §2 gives a term bounded by the right side of (8.7).
+
+For a scalar average, a vector-dependent derivative term is
+\[
+\frac1n\mathbf1^\top DJ.
+\]
+Since
+\[
+\left\|\frac1n\mathbf1^\top DJ\right\|_2
+ \le n^{-1/2}\|DJ\|_{\rm op}
+ \le n^{-1/2+1/q}\mathcal S_q(DJ),
+\]
+multiplication by \(n_{\min}^{1/2-1/q}\) costs at most one. Equation (2.10) and Cauchy–Schwarz give the corresponding term in (8.6).
+
+An old-scalar dependency contributes \(c\nabla s_b\), where \(c\) is an average of coordinate derivatives. Jensen bounds \(\|c\|_{2q}\) by \(\mathsf D_i(2q)\), and
+\[
+n_{\min}^{1/2-1/q}\|c\nabla s_b\|_q
+ \le
+ \mathsf D_i(2q)\mathsf J_b(2q).
+\]
+Summing proves (8.6). Ordinary Jensen proves (8.5).
+
+Scalar averages are permutation invariant, so vector exchangeability remains valid. Gaussian rotation, box averaging, and Fatou then finish the argument exactly as in §2. ∎
+
+---
+
+## Lemma `plus_lipschitz_freezing` — **proved**
+
+The real-ratio Lipschitz theorem with scalar feedback follows from your moment-free Lipschitz theorem.
+
+### Proof
+
+First compute the deterministic candidate scalars \(\alpha_a\) causally using (8.3). Freeze every scalar argument of every vector instruction at its corresponding \(\alpha_a\). This gives one moment-free Lipschitz program, with execution \(\bar h\).
+
+For each scalar instruction, define its frozen fluctuation
+\[
+r_a^{(m)}
+ =
+ \left|
+ \frac1{n_{c(a)}}\sum_i
+ g_a\bigl((\bar h_i^t)_{t<a},(\alpha_b)_{b<a}\bigr)
+ -
+ \alpha_a
+ \right|.
+\tag{8.11}
+\]
+Your moment-free theorem implies \(r_a^{(m)}\to0\) in probability.
+
+Let \(N\) be the total instruction count and \(S\) the scalar instruction count. Let \(L\) bound all the Lipschitz constants. On the event (2.5), set
+\[
+a=L\max(1,8R).
+\]
+For a vector instruction put
+\[
+e_j=\|h^j-\bar h^j\|_{2,n_{\rm out(j)}};
+\]
+for a scalar instruction put \(e_j=|s_j-\alpha_j|\). Coordinatewise Lipschitz bounds and normalized Cauchy–Schwarz give
+\[
+e_j\le a\sum_{i<j}e_i+r_j,
+\tag{8.12}
+\]
+where \(r_j=0\) at vector instructions.
+
+Induction gives
+\[
+\sum_{j<N}e_j\le(1+a)^N\sum_{a<S}r_a.
+\]
+For \(S\ge1\), the explicit union bound is
+\[
+\boxed{
+\mathbb P\!\left(\max_{j<N}e_j>\varepsilon\right)
+\le
+2J e^{-2R n_{\min}}
++
+\sum_{a<S}
+\mathbb P\!\left(
+r_a>\frac{\varepsilon}{S(1+a)^N}
+\right).
+}
+\tag{8.13}
+\]
+Every term tends to zero. A final Lipschitz empirical test is handled by the same comparison with its frozen counterpart. If \(S=0\), this is precisely the supplied theorem. ∎
+
+---
+
+## Lemma `plus_clip_l1` — **proved**
+
+Clip all vector and scalar arguments of every primitive map and of the final test. Then the unconditional estimate
+\[
+\mathbb E|A_n-A_n^{(K)}|\le C_{\rm tr}/K
+\tag{8.14}
+\]
+holds with the formulas of §3, with these changes:
+
+- replace \(T\) by the total instruction count \(N\);
+- sum PL exponents over all vector and scalar instructions;
+- include both coordinate moments and scalar moments in \(U\);
+- use \(O_{2N}\) in \(V_*\).
+
+### Proof
+
+For a scalar instruction, use \(e_j=|s_j-s_j^{(K)}|\). Its original-input tail is an empirical average absolute tail. Jensen bounds its \(L^2\) norm by the same \(Q\)-moment expression used in (3.7).
+
+Its pathwise error satisfies
+\[
+e_j\le\tau_j+\lambda_jK^{p_j}\sum_{i<j}e_i
+ \le V\left(\tau_j+\lambda_jK^{p_j}\sum_{i<j}e_i\right).
+\]
+This is the same scalar recursion as (3.12). The rest of the proof is unchanged. ∎
+
+---
+
+## Lemma `plus_limit_stability` — **proved**
+
+The limit-envelope and compactness arguments of §4 extend to deterministic scalar limits.
+
+### Proof
+
+Treat each preceding scalar limit as a constant effective function of the Gaussian hats.
+
+At a scalar instruction, suppose the current envelope is \(A,D,V\), and there have been \(k\) Gaussian vector instructions. For PL data \(c=|g(0)|,L,p\), set
+\[
+d=(p+1)D,\qquad
+B=\max(1,c+L)(1+2A)^{p+1}.
+\]
+Then
+\[
+|\alpha|\le B\mathcal G(k,V,d).
+\tag{8.15}
+\]
+Update
+\[
+A\leftarrow\max(A,B\mathcal G(k,V,d)),
+\qquad
+D\leftarrow d,
+\]
+and leave \(V\) unchanged. A constant effective map has zero PL seminorm, so the invariant is preserved.
+
+At vector instructions, use (4.12)–(4.13). This supplies uniform scalar bounds, coefficient bounds, and a single polynomial Gaussian domination.
+
+In the compactness proof, extract the finite scalar array as well as coefficients and covariances. The same domination passes every scalar expectation (8.3), every covariance identity, and every normal equation. Equation (4.19) again identifies the Moore–Penrose corrections. Causal uniqueness identifies the full limit.
+
+Thus clipping converges to the stated PL feedback recursion and the limit is continuous in \(\rho\). ∎
+
+### Completion of the feedback theorem
+
+Apply `plus_lipschitz_freezing` at each fixed \(K\), use `plus_clip_l1`, and use `plus_limit_stability` to identify the \(K\to\infty\) limit. The argument in §5 applies verbatim. Uniform higher moments also give convergence in every finite \(L^r\).
+
+This completes the NETSOR\({}^{\top+}\) theorem.
+
+---
+
+# 9. What is quantitative in width
+
+## Rate-reduction statement — **proved**
+
+The proof gives the explicit bound
+\[
+\mathbb P(|A_m-a(\rho)|>\varepsilon)
+\le
+\frac{3C_{\rm tr}}{\varepsilon K}
++
+\mathcal E_{m,K}(\varepsilon/3),
+\tag{9.1}
+\]
+for \(K\ge3C_{\rm tr}/\varepsilon\), where
+\[
+\mathcal E_{m,K}(t)
+ =
+ \mathbb P(|A_m^{(K)}-a_K(\rho)|>t).
+\]
+
+If
+\[
+|n_c(m)/m-\rho_c|\le C_{\rm width}/m,
+\]
+the aspect-ratio condition used above is valid under the explicit threshold
+\[
+\boxed{
+m\ge
+\max\left(1,\left\lceil
+\frac{2C_{\rm width}}{\rho_{\min}}
+\right\rceil\right).
+}
+\tag{9.2}
+\]
+
+A numerical \(m\)-rate for the full master theorem still requires a quantitative bound on \(\mathcal E_{m,K}\), including its dependence on the clipped Lipschitz constants \(L_k(1+2K)^{p_k}\). Your supplied item 3 is qualitative. Equation (9.1) is the precise statement that propagates any future quantitative Lipschitz theorem; taking \(K=K(m)\) without controlling that dependence would not be justified.
+
+The complete end-goal theorem does not require that additional rate result. Its new reusable components are the unconditional finite-execution moment recursion, the \(C_{\rm tr}/K\) truncation estimate, and the Gaussian-translation bound for the actual Moore–Penrose corrections.
