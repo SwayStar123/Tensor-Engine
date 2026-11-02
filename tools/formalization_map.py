@@ -395,6 +395,7 @@ RESEARCH_AREA_REASONS = {
     "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
+    "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
 }
 
 

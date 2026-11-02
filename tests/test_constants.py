@@ -390,3 +390,26 @@ def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatc
     assert actual == pytest.approx(limiting_value, abs=3e-4)
     assert largest <= constants.GL_ORDER * 4096
     assert calls < 1_200_000
+
+
+@pytest.mark.parametrize("covariance", [
+    [[3.0]],
+    [[2.0, 0.5], [0.5, 1.0]],
+    [[1.0, 1.0], [1.0, 1.0]],  # singular
+    [[1.0, 0.2, 0.1], [0.2, 1.0, 0.3], [0.1, 0.3, 1.0]],
+])
+def test_gaussian_mean_vector_matches_isserlis(covariance):
+    """E U_a U_b = S_ab and E U_a² U_b² = S_aa S_bb + 2 S_ab² (Isserlis), including singular S."""
+    s = np.asarray(covariance)
+    k = len(s)
+    for a in range(k):
+        for b in range(k):
+            assert constants.gaussian_mean_vector(lambda u: u[..., a] * u[..., b], s) == pytest.approx(
+                s[a, b], abs=1e-12)
+            assert constants.gaussian_mean_vector(lambda u: u[..., a] ** 2 * u[..., b] ** 2, s) == pytest.approx(
+                s[a, a] * s[b, b] + 2 * s[a, b] ** 2, rel=1e-12)
+
+
+def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
+    with pytest.raises(ValueError, match="positive semidefinite"):
+        constants.gaussian_mean_vector(lambda u: u[..., 0], [[1.0, 2.0], [2.0, 1.0]])

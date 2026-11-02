@@ -258,8 +258,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
      Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
      against `Structure.FLAT`;
-   - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
-     limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
+   - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
+     hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
+     (including hidden transposes/reuse), with explicit covariance and a
+     Lipschitz readout rate. `LimitModel(fluctuations=True)` samples a conditionally Gaussian fresh readout with empirical
+     Gram; its Monte Carlo error vanishes with particle count (linear witness excess kurtosis `6/V`). Runtime unchanged.
+     The hidden-statistic covariance includes propagated kernel variance. Nonhomogeneous shifted-tanh/cosine has a
+     nonzero propagated contribution beyond layer 1; the joint energy/next-statistic CLT is proved at every depth.
+     The independence assumption in `moment_fluctuation`'s RMS for deeper-layer, growing-output zero-limit moments
+     has neither a proof nor a counterexample.
+     Proved: multi-input Gram fluctuations of layered programs jointly with the next statistics, singular kernels
+     for C² maps and tests, and history statistics of used-once NETSOR programs (`netsor_clt`). Open: singular
+     kernels with non-smooth maps or tests (the finite-width Gram stays in the face ker K ⊆ ker Q_n, so the missing
+     pieces are that invariant and the gradient along the face, ½ Cov(ψ, (K⁺X)_a (K⁺X)_b)); netsor_clt at zero
+     limit variances; multi-input history programs (k vectors per instruction);
+     one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
+     (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional
+     third moments and smoothing); growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
      `w-tpfluct-attempt`): growing outputs need per-term coordinate provenance that survives reductions, renames and
      mixed shared/independent sources (e.g. U[j] B[i]); the attempt did not reach it without regressing delta-rule limits;

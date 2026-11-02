@@ -1184,6 +1184,67 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
 - [ ] Several inputs, all-time rates, Adam (`docs/research/uniform_in_time.md` §7–8); lr scaled with duration collapses
   (§6), so this backs the horizon reading at fixed lr only, not `sde`'s duration factors.
 
+## L4 — fluctuations (Task 55, `claims/clt.py`)
+- Proved in Lean: first layer, iid rows (`CLT.netsor_first_layer_joint_clt`, joint pseudo-Lipschitz tests at fixed inputs);
+  actual homogeneous MLP energy CLT at every fixed depth (`CLT.homogeneous_energy_clt`).
+  Its covariance recursion is `V_(l+1) = (σ² m)² V_l + σ⁴ κ P_l²`, with `m = E φ(G)²`, `κ = Var(φ(G)²)`.
+  The nonlinear He–ReLU witness has unit limiting energy and fluctuation variance `5l` at every fixed depth `l`.
+- Proved in Lean: hidden empirical statistics at every fixed depth. Statement: for `Y_l = σ√P_l G`,
+  `√n(ms(post_l) − P_l) ⇒ N(0, V_l)`, `V_0 = 0`, `V_(l+1) = Var φ(Y_l)² + d_(φ²)² V_l` (`CLT.layered_energy_clt`);
+  finite pseudo-Lipschitz test families at layer l+1 have covariance `Cov(ψ_a(Y_l), ψ_b(Y_l)) + V_l d_a d_b`
+  (`CLT.layered_finite_pseudoLipschitz_clt`); energy at l and statistic at l+1 are jointly Gaussian with covariance
+  `[[V_l, dV_l], [dV_l, Var ψ(Y_l) + d²V_l]]` (`CLT.layered_joint_energy_statistic_clt`; l = 1 is
+  `CLT.two_layer_joint_statistic_clt`). `d = ∂_q E ψ(σ√q G)` is proved, not assumed; shifted-tanh/cos witness
+  with all hypotheses discharged. Scope: one deterministic input, bias-free MLP, independent Gaussian layers, common
+  width and scale, continuous polynomial-growth φ, ψ, positive kernels `P_0..P_l`. Validated against the executed
+  `GraphModel` (2+tanh and linear, depths 1–3: seed variances and the cross covariance `dV_l`; zero cross
+  covariance fails, and so does a recursion without `d²V` for cos and the linear chain, not for the 2+tanh energy,
+  where `d²V` is ~0.1% of `V`). These are now corollaries of the k = 1 Gram theorems.
+- Proved in Lean: multi-input Gram fluctuations of layered programs (k vectors per layer, one fresh Gaussian matrix
+  per layer, continuous polynomial-growth layer maps φ_(l,a) of the k preactivation coordinates). With
+  `K_(l+1) = E φ_l(U)φ_l(U)ᵀ`, `U ~ N(0, σ²K_l)`: `√n(Gram_l − K_l) ⇒ N(0, V_l)`, `V_(l+1) = C_l + J_l V_l J_lᵀ`
+  (`CLT.layered_gram_clt`), and jointly with tests ψ_t of the layer-(l+1) rows the covariance is
+  `[[V_l, V_l Jᵀ], [J V_l, C + J V_l Jᵀ]]` (`CLT.layered_gram_statistic_joint_clt`). `J` is the covariance gradient
+  `∂E ψ(N(0,S))/∂S_ab = ½ Cov(ψ(X), (S⁻¹X)_a (S⁻¹X)_b)`, proved for measurable polynomial-growth ψ at positive
+  definite S from the density (`CLT.gaussMean_hasGradientAt`, `CLT.multivariateGaussian_eq_withDensity`). Needs σ ≠ 0
+  and `K_0..K_l` positive definite; for the MLP (`CLT.mlp_gram_statistic_joint_clt`) this is discharged by linearly
+  independent inputs and a nonconstant φ. Singular kernels (more inputs than d0, collinear or repeated inputs, σ = 0)
+  are covered for C² layer maps and tests with polynomially bounded derivatives: the slope is then ½ E ∂_a∂_bψ
+  (heat equation along the PSD cone, `CLT.gaussMean_hasGradientWithinAt_smooth`; it equals the covariance form at
+  positive definite S), giving `CLT.layered_gram_statistic_joint_clt_smooth` / `CLT.mlp_gram_statistic_joint_clt_smooth`
+  with no kernel or σ hypothesis. Witnesses: the linear MLP on two orthonormal inputs has off-diagonal Gram variance 2
+  at depth 2, 1 of it propagated (`CLT.linear_mlp_gram_clt_witness`); on two identical inputs (singular kernels) 4,
+  2 of it propagated (`CLT.duplicated_mlp_gram_clt_witness`). The single-input stack above is the k = 1 case
+  (`GramSingle.lean`). Validated against the executed `GraphModel` (2+tanh, l = 1, 2; independent, collinear and
+  repeated inputs, the last two with the Hessian slope): Gram entries, a propagation-dominated test (the fresh-only
+  control fails) and the cross covariance `V Jᵀ` (zero control fails).
+- Proved in Lean: history statistics. For used-once NETSOR programs whose instruction m multiplies a fresh matrix by
+  φ_m of all previous G-vars (`Limits.gvars`; residual stacks), pseudo-Lipschitz φ_m and tests and positive limit
+  variances, test averages converge jointly with covariance `netsorCov_(m+1)(ψ, χ) = E Cov(ψ, χ | G_<m+1) +
+  netsorCov_m(Lψ, Lχ)`, Lψ the conditional mean plus its variance slope times σ_m² φ_m² (`CLT.netsor_clt`). The fresh
+  part uses a conditional Lyapunov CLT for independent, non-identically distributed summands jointly with the past
+  (`CLT.conditional_lyapunov_clt`). Witness: a linear program with history term 2 on fresh 2
+  (`CLT.linear_netsor_clt_witness`). Validated against the executed two-block tanh residual stack (`cos(t h_2)`:
+  history term 2/3 of the variance; the fresh-only and zero-covariance controls fail).
+- Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
+  `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
+  moment-dependent inputs require `RankStableG`. Covariance is `1[o=p] E[F_a(Z) F_b(Z)]` from `thetaStarG`/`zG`.
+  `CLT.native_mlp_readout_clt` gives two-hidden-layer `netOut` under its native Gaussian law (proved initializer
+  pushforward), with explicit Gaussian moment recursion and a positive-variance shifted-tanh witness.
+  A correlated joint witness has covariance `[[1,1],[1,2]]`.
+  No conclusion's convergence is assumed.
+- Proved in Lean: Lipschitz fresh-readout approximation (`CLT.mlp_readout_test_bound`), squared error
+  `≤ L_H² postConst(...,1,l+1)/(n P_(l+1))` for `P_(l+1)>0`; concrete linear witness `≤ 2 L_H²/n`.
+  This is not a Kolmogorov/Berry–Esseen bound. Reusable finite-product joint CLT and polynomial delta method added.
+- Engine bridge (numerical evidence): contraction/covariance tests and claim-quadrature comparison with the seed-averaged
+  shifted-tanh Gram. The engine's sampled fluctuation is conditionally Gaussian with empirical Gram; Monte Carlo error
+  vanishes as particle count V grows (linear witness excess kurtosis `6/V`). This is a docstring correction; runtime unchanged.
+- **Goal 1 (general layered programs) and Goal 4 (Ż fluctuations): not met.** Missing lemmas:
+  `layered_gram_statistic_joint_clt` (multi-input / history statistics: joint CLT of the matrix-valued empirical Gram
+  and the next layer's statistics, singular kernels included); `sgd_fluctuation_expansion` (one μP SGD step, keeping
+  shared-weight correlations); `resampling_fluctuation_expansion` (reused / transposed weights, Ż); `conditional_be_step`
+  (Berry–Esseen for the propagated innovations).
+
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
 network form is restated for every MLP instance, batch programs included (`*_network_law`, `netLawD`).
