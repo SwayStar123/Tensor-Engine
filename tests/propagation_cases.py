@@ -142,10 +142,9 @@ def snapshot(graph, optimizer, assumptions: Assumptions | None = None, independe
 def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None, independent_of: tuple = ("depth",)):
     """The derivation with its share iteration started from ``start`` (a `Propagation`): the fixed point it reaches."""
     from tensor_engine import solve
-    a = solve.resolve_assumptions(graph, assumptions or Assumptions())
-    pretrained = {}
-    return solve._derived_propagation(
-        a, lambda x: solve._derive_with(graph, x, independent_of, None, a, pretrained), start)
+    with solve._certifying():
+        return solve._derive(graph, solve._for(graph, optimizer, assumptions or Assumptions()), independent_of, None,
+                             start)
 
 
 def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None = None, steps: int = 3, virtual: int = 128,

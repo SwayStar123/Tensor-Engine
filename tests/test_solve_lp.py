@@ -12,6 +12,7 @@ from scipy import sparse
 from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
+from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.graph import Param
@@ -743,6 +744,53 @@ def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
     parameterize(d, ADAM)
     with pytest.raises(ValueError, match="a step growing with the gradient does not support"):
         parameterize(d, SGD)
+
+
+def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_the_atlas():
+    """W (a x b) read as declared from x_b into the loss and transposed from x_a into a returned output: per axis the
+    desiderata take its init below the stability atlas's min(a^-1/2, b^-1/2) (a^-1 along a). So the atlas is not
+    returned (the step is sampled, the init held and reported), and the superseded per-axis solves certify nothing."""
+    g = Graph()
+    a, b = g.dim("a", a=1), g.dim("b", b=1)
+    g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"))
+    g.return_inputs.append(g.linear(g.input("x_a", a, "dense"), b, "W.t", shared="W"))
+    d = derive(g)
+    assert d.issues == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
+    assert d.params["W"].mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1)) and "mu[W]" in d.coupled
+    assert [note for note in d.joint_optimality_unchecked if "desiderata bind off the certified" in note]
+    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
+
+
+def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(monkeypatch):
+    """A crossed init floated on the diagonals joins ``a`` to the (b, c) coupling of a step. When that atlas is not
+    certified the inits are held, and the axes are grouped again by the held diagonals: only (b, c) is coupled."""
+    sigma, mu = Var("sigma", "w"), Var("mu", "v")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        free = -weights.get("a", F(0)) + weights.get("c", F(0)) / 2      # off the product on (a, c) and (b, c)
+        return {sigma: pinned.get(sigma, free), mu: -max(weights.get("b", F(0)), weights.get("c", F(0)))}
+
+    explored = []
+
+    def over_budget(family, max_regions=None):
+        explored.append(family.parameters)
+        raise WorkBudgetExceeded("probe")
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    monkeypatch.setattr(solve, "explore", over_budget)
+    certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
+    try:
+        envelopes, _, unchecked = solve._couplings(
+            SimpleNamespace(params={}), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
+            {sigma: {"a": F(-1), "b": F(0), "c": F(0)}, mu: {"a": F(0), "b": F(-1), "c": F(-1)}},
+            lambda weights, hold=False: {sigma: -weights.get("a", F(0))} if hold else {},
+            lambda values, weights: SimpleNamespace(params={}))
+    finally:
+        solve._branch_requests.reset(requests)
+        solve._solve_certificates.reset(certificates)
+    assert explored == [("a", "b", "c"), ("b", "c")]
+    assert [note for note in unchecked if note.startswith("every sigma over (a, b, c): held")]
+    assert set(envelopes) == {("mu", "v")} and envelopes[("mu", "v")] == Mono.min(Mono.of(b=-1), Mono.of(c=-1))
 
 
 def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch):

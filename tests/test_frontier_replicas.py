@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as torch_f
 import torch.nn as nn
 
-from tensor_engine import ADAM, Exposure, Graph, Mono, TrainingScale, derive_for, export_rules
+from tensor_engine import ADAM, Exposure, Graph, Mono, TrainingScale, derive_for, export_rules, solve
 from tensor_engine.exponents import ray_label
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
@@ -285,7 +285,8 @@ def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer)
         routers = {name for name in d.params if ".router." in name}
         kept = {note.split(":")[0] for note in d.joint_optimality_unchecked if "coupled-rule evaluation failed" in note
                 and note.endswith("per-axis product kept, joint optimality is not checked")}
-        assert kept == {f"mu[{name}]" for name in routers}
+        crossed = solve._crossed_fans(d.graph)     # a crossed fan's init is coupled too (`solve._crossed_fans`)
+        assert kept == {f"mu[{name}]" for name in routers} | {f"sigma[{name}]" for name in routers if name in crossed}
     names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
         **REPLICAS[model].defaults).named_parameters())}
     assert set(r) == names

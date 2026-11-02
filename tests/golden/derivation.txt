@@ -32449,7 +32449,7 @@ W_out     out x a  outer^-1                                 1         B D^-1    
   issues=[]
   assumed=['mid.norm adds a fixed eps to a moment of init scale outer^-1, which it outgrows along outer (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants', 'final adds a fixed eps to a moment of init scale outer^-1, which it outgrows along outer (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'mid.res': L^-1}
-  coupled=['composed rule in (depth, inner, outer), certificate-checked on the samples: min(L^(1/2) inner^-1 outer^(-1/2), inner^-1); (depth, inner, outer): sampled-on-budget: budget exhausted after 256 work units']
+  coupled=['certified for fixed-support component (depth, outer): min(L^(1/2) inner^-1 outer^(-1/2), inner^-1)']
   joint_optimality_unchecked=['every sigma over (depth, inner, outer): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 256 work units); per-axis product kept, joint optimality is not checked']
 --- rules mup None
 param     shape    multiplier  init std      lr                                     eps  wd                                        1-beta1  1-beta2

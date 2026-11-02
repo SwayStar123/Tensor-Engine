@@ -49,7 +49,7 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -1562,11 +1562,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
-    token = _solve_memo.set({})
-    certificate_token = _solve_certificates.set([])
-    branch_token = _branch_requests.set([])
-    evaluator_token = _gradient_evaluators.set({})
-    try:
+    with _certifying():
         derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
         certificates = derivation.certificates
@@ -1577,11 +1573,19 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             f"weighted={sum(bool(c.weights) for c in certificates)}",
         )
         return derivation
+
+
+@contextmanager
+def _certifying():
+    """The context a derivation records and checks its certificates in (`derive`): fresh solve memo, certificate,
+    search and gradient-evaluator lists."""
+    tokens = [(var, var.set(value())) for var, value in ((_solve_memo, dict), (_solve_certificates, list),
+                                                          (_branch_requests, list), (_gradient_evaluators, dict))]
+    try:
+        yield
     finally:
-        _gradient_evaluators.reset(evaluator_token)
-        _branch_requests.reset(branch_token)
-        _solve_certificates.reset(certificate_token)
-        _solve_memo.reset(token)
+        for var, token in reversed(tokens):
+            var.reset(token)
 
 
 def _sampled_value(derivation: Derivation, label: str):
@@ -1666,9 +1670,9 @@ def _returned(derivation: Derivation, label: str):
 
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-            init: dict[str, Mono | str] | None) -> Derivation:
+            init: dict[str, Mono | str] | None, start: Propagation | None = None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
-    is solved with (`_derived_propagation`)."""
+    is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
@@ -1679,16 +1683,16 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     def held(hold_inits: bool) -> Derivation:
         return _derived_propagation(
             assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False,
-                                                hold_inits),
+                                                hold_inits), start,
             final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
-                                         hold_inits))
+                                         hold_inits),
+            unsettled=None if hold_inits else lambda d: _solved_crossed_inits(graph, d))
     try:
         return held(False)
     except _UnverifiedInits as error:
         derivation = held(True)
         derivation.joint_optimality_unchecked.append(
-            f"every crossed fan's init: held, as the coupled derivation does not reproduce its certificates ({error}); "
-            f"{PRODUCT_KEPT}")
+            f"every crossed fan's init: held, as the coupled derivation {error}; {PRODUCT_KEPT}")
         return derivation
 
 
@@ -1700,8 +1704,9 @@ def _solved_crossed_inits(graph: Graph, d: Derivation) -> bool:
 
 
 class _UnverifiedInits(DerivationError):
-    """A derivation with crossed fans' inits solved on joint rays (`_crossed_fans`) whose certificates do not verify:
-    `_derive` derives again with them held (envelope-valued shares need not commute with the projection to a ray)."""
+    """A derivation with crossed fans' inits solved on joint rays (`_crossed_fans`) whose certificates do not verify, or
+    whose built shares do not settle: `_derive` derives again with them held (envelope-valued shares need not commute
+    with the projection to a ray, nor settle)."""
 
 
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -1776,7 +1781,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 except CertificateValidationError as error:
                     if hold_inits or not _solved_crossed_inits(graph, derivation):
                         raise
-                    raise _UnverifiedInits(str(error)) from error
+                    raise _UnverifiedInits(f"does not reproduce its certificates ({error})") from error
                 reads = _trained_stream_reads(graph, derivation)
                 if all(known.get(owner) == value for owner, value in reads.items()):
                     break
@@ -2101,6 +2106,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
     # nothing in its blocks is trained): lower it to the attained change, or stop maximising it if it has none
+    live = (_solve_certificates.get(), _branch_requests.get())
+    start = [0 if items is None else len(items) for items in live]
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         for axis in axes:
             for v, x in attempt(axis).items():
@@ -2139,6 +2146,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.pruning = pruning[0]
     if not couplings:
         return derivation
+    _drop_superseded(live, start, variables, values)
     evaluators = _gradient_evaluators.get()
     names = [str(v) for v in variables]
     for certificate in _solve_certificates.get() or ():   # this LP's: another solve's may have other variables
@@ -2309,7 +2317,9 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     h = PIECE_STEP
     held: set[str] = set()                           # the axes of components sampled with every init held
     component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, str]]] = {}
-    for comp in (c for c in components.values() if len(c) > 1):
+    pending = [(c, False) for c in components.values() if len(c) > 1]    # (axes, every init held)
+    while pending:
+        comp, hold = pending.pop(0)
         fallback_reason = None
         index = {variable: i for i, variable in enumerate(variables)}
 
@@ -2321,62 +2331,64 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 raise DerivationError(f"parametric row has non-symbolic bound {bound!r}")
             return ParametricRow({index[v]: Fraction(c) for v, c in expr.coeffs}, bound)
 
-        bases = [{axis: Fraction(axis == chosen) for axis in comp} for chosen in comp]
-        base_pins = [pins(base) for base in bases]
-        interior_pins = pins({axis: Fraction(1) for axis in comp})
-        pin_support = set(interior_pins)
-        support_is_fixed = all(set(item) == pin_support for item in base_pins)
-        support_is_linear = support_is_fixed and all(
-            interior_pins[variable] == sum(item[variable] for item in base_pins)
-            for variable in pin_support
-        )
-        pin_values = {variable: (Fraction(0), tuple(item[variable] for item in base_pins))
-                      for variable in sorted(pin_support, key=lambda item: (item.kind, item.owner))}
-        family = ParametricFamily(
-            tuple(map(str, variables)), tuple(comp),
-            tuple(parametric_row(expr) for expr, _ in rows),
-            tuple(ParametricPin(index[variable], value) for variable, value in pin_values.items()),
-            tuple(index[variable] for variable in order if variable not in pin_values),
-            tuple(tuple(ParametricBranch(rows=(parametric_row(alternative),))
-                        for alternative in item.alternatives) for item in stability + mandatory(comp)),
-        )
-        atlas = None
-        hold = any(v.kind == "sigma" and v not in interior_pins for v in order)     # an init is solved on its rays
-        _discard_floated(made, comp, pins, interior_pins)
-        if not support_is_linear:
-            fallback_reason = "sampled after pin support or value changes on a component face"
-        try:
-            if support_is_linear:
+        def certified(held_inits: bool):
+            """The component's certified atlas maps (None) and why not, with crossed fans' inits held or not."""
+            bases = [{axis: Fraction(axis == chosen) for axis in comp} for chosen in comp]
+            base_pins = [pins(base, held_inits) for base in bases]
+            interior_pins = pins({axis: Fraction(1) for axis in comp}, held_inits)
+            pin_support = set(interior_pins)
+            if not (all(set(item) == pin_support for item in base_pins) and all(
+                    interior_pins[variable] == sum(item[variable] for item in base_pins) for variable in pin_support)):
+                return None, "sampled after pin support or value changes on a component face"
+            pin_values = {variable: (Fraction(0), tuple(item[variable] for item in base_pins))
+                          for variable in sorted(pin_support, key=lambda item: (item.kind, item.owner))}
+            family = ParametricFamily(
+                tuple(map(str, variables)), tuple(comp),
+                tuple(parametric_row(expr) for expr, _ in rows),
+                tuple(ParametricPin(index[variable], value) for variable, value in pin_values.items()),
+                tuple(index[variable] for variable in order if variable not in pin_values),
+                tuple(tuple(ParametricBranch(rows=(parametric_row(alternative),))
+                            for alternative in item.alternatives) for item in stability + mandatory(comp)),
+            )
+            try:
                 atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET)
-        except WorkBudgetExceeded as error:
-            fallback_reason = f"sampled-on-budget: {error}"
-        except AtlasUncertified as error:
-            if not hold:
-                raise
-            fallback_reason = str(error)
-        if atlas is not None:
+            except WorkBudgetExceeded as error:
+                return None, f"sampled-on-budget: {error}"
+            except AtlasUncertified as error:
+                if not floated:
+                    raise
+                return None, str(error)
             problems = verify_atlas(family, atlas)
             if problems:
                 raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
             try:
-                rendered_maps = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
+                rendered = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
             except ValueError as error:
-                fallback_reason = f"sampled after unrepresentable regional map: {error}"
-            else:
-                for v in candidates:
-                    rendered = rendered_maps[v]
-                    component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
-                    if not (rendered.le(component_product) and component_product.le(rendered)):
-                        component_maps.setdefault(v, []).append((comp, rendered, "certified fixed-support atlas"))
-                continue
+                return None, f"sampled after unrepresentable regional map: {error}"
+            if desiderata and _off_atlas(lambda w: solve(w, held_inits), comp, rendered):
+                return None, "sampled: the desiderata bind off the certified (stability-only) atlas"
+            return rendered, None
 
-        if hold:          # an init's coupling is returned from a certified atlas only: sample with the inits held
+        interior = pins({axis: Fraction(1) for axis in comp}, hold)
+        floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
+        _discard_floated(made, comp, pins, interior)
+        rendered_maps, fallback_reason = certified(hold)
+        if floated and rendered_maps is None:   # an init's coupling is returned from a certified atlas only
             _discard_floated(made, comp, pins, {v for v in order if v.kind == "sigma"})
             for key in [key for key in failed if key <= set(comp)]:
                 del failed[key]
             held.update(comp)
             unchecked.append(f"every sigma over ({', '.join(comp)}): held, its coupling is returned from a certified "
                              f"atlas only ({fallback_reason}); {PRODUCT_KEPT}")
+            pending += [(part, True) for part in _held_components(comp, lambda w: solve(w, True), product, candidates)
+                        if len(part) > 1]       # grouped again by the diagonals with the inits held
+            continue
+        if rendered_maps is not None:
+            for v in candidates:
+                component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
+                if not (rendered_maps[v].le(component_product) and component_product.le(rendered_maps[v])):
+                    component_maps.setdefault(v, []).append((comp, rendered_maps[v], "certified fixed-support atlas"))
+            continue
         pieces = {v: set() for v in candidates}
         samples = {}
         # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
@@ -2457,6 +2469,60 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")
+
+
+def _drop_superseded(live: tuple, start: list[int], variables: list[Var], values: dict) -> None:
+    """Drop the per-axis solves and searches made since ``start`` in the live lists (`_solve_certificates`,
+    `_branch_requests`) whose rules are not their axis's final solution ``values``: superseded by the desiderata or a
+    lowered stream change."""
+    def final(axis, point: dict) -> bool:
+        return all(x == values[v][axis] for v, x in point.items() if v.kind in RULE_KINDS)
+
+    certificates, requests = live
+    if certificates is not None:
+        certificates[start[0]:] = [c for c in certificates[start[0]:] if c.infeasible
+                                   or final(c.label, dict(zip(variables, c.point)))]
+    if requests is not None:
+        requests[start[1]:] = [r for r in requests[start[1]:] if r[6] is None or final(r[3], r[6])]
+
+
+def _held_components(comp: list[str], solve, product, candidates) -> list[list[str]]:
+    """``comp``'s axes grouped by the diagonals ``solve`` takes off the per-axis ``product`` (`_couplings`)."""
+    group = {axis: axis for axis in comp}
+
+    def root(axis):
+        while group[axis] != axis:
+            axis = group[axis]
+        return axis
+
+    for i, a in enumerate(comp):
+        for b in comp[i + 1:]:
+            w = {a: Fraction(1), b: Fraction(1)}
+            diagonal = solve(w)
+            if diagonal is None or any(diagonal[v] != product(v, w) for v in candidates):
+                group[root(a)] = root(b)
+    parts: dict[str, list[str]] = {}
+    for axis in comp:
+        parts.setdefault(root(axis), []).append(axis)
+    return list(parts.values())
+
+
+def _off_atlas(solve, comp: list[str], rendered: dict) -> bool:
+    """Whether the ray solves of ``comp`` (with the desiderata) leave a stability atlas's ``rendered`` rules on one of
+    its rays (`_rays`, boundaries included). A check only: its solves' searches are dropped (the atlas certifies)."""
+    live = (_solve_certificates.get(), _branch_requests.get())
+    start = [0 if items is None else len(items) for items in live]
+    off = False
+    for ray in _rays(len(comp), (0, 1, 2)):
+        w = {axis: Fraction(x) for axis, x in zip(comp, ray)}
+        solution = solve(w)
+        if solution is None or any(solution[v] != rule.at(w) for v, rule in rendered.items()):
+            off = True
+            break
+    for items, at in zip(live, start):
+        if items is not None:
+            del items[at:]
+    return off
 
 
 def _discard_floated(made: dict, comp: list[str], pins, pinned) -> None:
@@ -2606,7 +2672,8 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
 
 
-def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None) -> Derivation:
+def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
+                         unsettled=None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
     built (the operator-norm bound).
@@ -2620,7 +2687,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
     depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
-    the fixed point of the cheaper ``step``, whose shares it re-checks."""
+    the fixed point of the cheaper ``step``, whose shares it re-checks. ``unsettled``: whether a derivation whose shares
+    do not settle is refused instead (`_UnverifiedInits`, `_derive`'s held retry)."""
     final = final or step
     if assumptions.propagation is not None:
         return final(assumptions)
@@ -2678,6 +2746,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             derivation, why = iterate(final, start)
     if why is None:
         return derivation
+    if unsettled is not None and derivation is not None and unsettled(derivation):
+        raise _UnverifiedInits(f"leaves the built shares unsettled: they {why}")
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = final(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"the built shares of the changes {why}: read as the whole change built (the "

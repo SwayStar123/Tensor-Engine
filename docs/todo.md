@@ -1266,9 +1266,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     against the stream's vanishing init; with the trained reading its rates are incoherent. The switch is global (any
     trained step growing with the gradient).
   - non-crossed inits are held at the per-axis product on joint rays (stated); crossed fans are held, reported, on rays
-    along an `init_independent_of` axis (validate.conformance defaults to depth) and without a certified atlas;
+    along an `init_independent_of` axis (validate.conformance defaults to depth), without a certified atlas, and where
+    the desiderata bind off the (stability-only) atlas: a weight read both ways (tests/test_frontend.py rectangular
+    view) holds a^-1 b^-1, while the derivation along a = b gives n^-1/2;
   - envelope-valued propagation shares need not commute with the projection to a ray: moe_block under SGD fails its
     gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s);
+    nor settle: moe_granularity's router init coupled leaves the share iteration oscillating (SGD, Adam), so it is
+    held too; a crossed atlas over budget (deepseek_v4's router) is regrouped with the inits held;
   - the trained reading is stated to hold above a crossover width (base-lr dependent), not established: along
     width_outer to 1024 merge's / split's change slopes shrink per doubling (to -0.25 / -0.22) but stay outside 0.2.
     No Muon conformance test yet.

@@ -158,6 +158,7 @@ ASSUMPTION_DISPOSITIONS = {
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
     "depth coherence policy": "conditional modelling assumption — a depth-uniform init-map prefix bound is not derived",
+    "inits held on joint rays": "conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes grow together: stable, its joint maximality is not derived",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "fixed-size Sinkhorn defect sensitivity": "conditional modelling assumption — the matrix size must be constant along every declared scaling axis for the finite-difference bound to absorb size factors",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
