@@ -75,9 +75,11 @@ def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
 
 def gaussian_mean_vector(f, covariance, feature: float = 1.0) -> float:
     """E[f(U)] for U ~ N(0, covariance) in dimension k: the `gaussian_mean` rule on each coordinate of a standard
-    vector Z, U = L Z with L the Cholesky factor (tensor product, cost (panels * GL_ORDER)^k). ``f`` takes an array
-    whose last axis is the k coordinates."""
-    lower = np.linalg.cholesky(np.asarray(covariance, dtype=float))
+    vector Z, U = L Z with L Lᵀ = covariance the symmetric square root (singular covariances allowed). Tensor product,
+    cost (panels * GL_ORDER)^k; one slab per first coordinate keeps memory at (panels * GL_ORDER)^(k-1). ``f`` takes
+    an array whose last axis is the k coordinates."""
+    values, vectors = np.linalg.eigh(np.asarray(covariance, dtype=float))
+    lower = vectors * np.sqrt(np.clip(values, 0, None))
     nodes, weights = _panel_nodes(_panel_edges(feature, ()))
     rest = lower.shape[0] - 1
     grid, mass = np.zeros((1, 0)), np.ones(1)
@@ -85,7 +87,7 @@ def gaussian_mean_vector(f, covariance, feature: float = 1.0) -> float:
         grid = np.concatenate([np.repeat(grid, len(nodes), axis=0), np.tile(nodes, len(grid))[:, None]], axis=1)
         mass = np.multiply.outer(mass, weights).reshape(-1)
     total = 0.0
-    for z, w in zip(nodes, weights):  # one slab per first coordinate keeps memory at (nodes)^(k-1)
+    for z, w in zip(nodes, weights):
         points = np.concatenate([np.full((len(grid), 1), z), grid], axis=1) @ lower.T
         total += w * float(np.sum(mass * np.asarray(f(points), dtype=float)))
     return total

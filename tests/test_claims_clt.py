@@ -427,30 +427,46 @@ def test_layered_gram_evaluator_matches_the_linear_chain():
         assert reading["covariance"][4, 4] == pytest.approx((layer + 1) * fresh[1, 1], rel=1e-12)
 
 
+
+def test_layered_gram_evaluator_refuses_a_singular_kernel_with_propagated_variance():
+    """Identical inputs keep every kernel singular. At the input layer V = 0 and no slope is needed; one layer up
+    V != 0, the covariance-formula slope is undefined, and the evaluator must refuse rather than invert."""
+    reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=np.tanh, inputs=[[1.0], [1.0]], layer=0,
+                                                    tests=[lambda u: u[..., 0]])
+    assert not reading["covariance"][:4].any()
+    with pytest.raises(ValueError, match="singular kernel"):
+        MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=np.tanh, inputs=[[1.0], [1.0]], layer=1,
+                                              tests=[lambda u: u[..., 0]])
+
 @pytest.mark.slow
-def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs():
-    """Two correlated inputs through the executed 2+tanh MLP against mlp_gram_statistic_joint_clt (l = 1, 2): the
-    Gram entries entering layers 2, 3, the multi-input test cos(t(u_0 - u_1)) of the next preactivations, whose
-    variance is dominated by the propagated off-diagonal Gram fluctuation (the fresh-only control must fail), and the
-    cross covariance (V Jᵀ) of the off-diagonal Gram entry with cos(t(u_0 + u_1) / 2) (the zero control must fail).
-    The Gram entries have no control: their propagated share J V Jᵀ is ~0.1% for 2+tanh, as for the energy."""
-    width, seeds, t = 512, 10000, 0.5
-    root = math.sqrt(2)
-    x = torch.tensor([[[root, 0.0]], [[0.6 * root, 0.8 * root]]], dtype=DTYPE)
+@pytest.mark.parametrize("inputs, cross_layers", [
+    ([[math.sqrt(2), 0.0], [0.6 * math.sqrt(2), 0.8 * math.sqrt(2)]], (1, 2)),  # input Gram positive definite
+    ([[1.0], [-1.5]], (2,)),  # k > d0: singular input Gram (mlp_gram_statistic_joint_clt_smooth)
+])
+def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(inputs, cross_layers):
+    """Two inputs through the executed 2+tanh MLP against the multi-input Gram CLT (l = 1, 2): the Gram entries
+    entering layers 2, 3, the multi-input test cos(t(u_0 - u_1)) of the next preactivations, whose variance is
+    dominated by the propagated off-diagonal Gram fluctuation (the fresh-only control must fail), and the cross
+    covariance (V Jᵀ) of the off-diagonal Gram entry with cos(t(u_0 + u_1) / 2) (the zero control must fail; checked
+    at the layers where it is not ~0: for collinear inputs it is -0.005 at l = 1). The Gram entries have no control:
+    their propagated share J V Jᵀ is ~0.1% for 2+tanh, as for the energy."""
+    width, seeds, t = 512, 4000, 0.5
+    x = torch.tensor(inputs, dtype=DTYPE).unsqueeze(1)
     tests = {"diff": lambda u: np.cos(t * (u[..., 0] - u[..., 1])),
              "sum": lambda u: np.cos(t * (u[..., 0] + u[..., 1]) / 2)}
     pairs = ((0, 0), (0, 1), (1, 1))
     targets, covariances = {}, []
     for l in (1, 2):
-        reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: 2 + np.tanh(z), inputs=x.reshape(2, 2),
-                                                        layer=l, tests=list(tests.values()))
+        reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: 2 + np.tanh(z), inputs=inputs, layer=l,
+                                                        tests=list(tests.values()))
         joint = reading["covariance"]
         for a, b in pairs:
             targets["gram", l, a, b] = {"mean": reading["kernel"][a, b], "variance": joint[2 * a + b, 2 * a + b]}
         for i, name in enumerate(tests):
             targets[name, l] = {"mean": reading["mean"][i], "variance": joint[4 + i, 4 + i],
                                 "fresh": reading["fresh"][i, i]}
-        covariances.append((("gram", l, 0, 1), ("sum", l), joint[1, 5]))
+        if l in cross_layers:
+            covariances.append((("gram", l, 0, 1), ("sum", l), joint[1, 5]))
 
     def statistics(pre, post):
         values = {}

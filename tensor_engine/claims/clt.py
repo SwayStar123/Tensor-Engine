@@ -94,37 +94,45 @@ def _layered_statistic(constants, *, activation, test, layer, q0=1.0, sigma=1.0,
     return _layer_statistic(test, sigma, energy["mean"], energy["variance"], feature)
 
 
-def _gram_step(tests, sigma, kernel, feature):
+def _gram_step(tests, sigma, kernel, slope=True):
     """Tests psi_t of rows U ~ N(0, S), S = sigma^2 K, with index pairs (a, b) in row-major order:
-    "mean" E psi_t(U); "fresh" gramTestCov; "slope" gramSlope, sigma^2 ½ Cov(psi_t(U), (S^-1 U)_a (S^-1 U)_b)
-    (E (S^-1 U)_a (S^-1 U)_b = (S^-1)_ab)."""
+    "mean" E psi_t(U); "fresh" gramTestCov; "slope" (if asked) gramSlope, sigma^2 ½ Cov(psi_t(U), (S^-1 U)_a (S^-1 U)_b)
+    (E (S^-1 U)_a (S^-1 U)_b = (S^-1)_ab), defined for positive definite S only."""
     import numpy as np
 
     from ..constants import gaussian_mean_vector
 
     cov = sigma ** 2 * kernel
-    inv = np.linalg.inv(cov)
     k = len(kernel)
 
     def mean(f):
-        return gaussian_mean_vector(f, cov, feature=feature)
+        return gaussian_mean_vector(f, cov)
+
+    means = np.array([mean(t) for t in tests])
+    fresh = np.array([[mean(lambda u, s=s, r=r: s(u) * r(u)) - ms * mr for r, mr in zip(tests, means)]
+                      for s, ms in zip(tests, means)])
+    reading = {"mean": means, "fresh": fresh}
+    if not slope:
+        return reading
+    if np.linalg.eigvalsh(cov).min() <= 1e-12 * np.abs(cov).max():
+        raise ValueError("the covariance slope at a singular kernel needs the Hessian form (gramHessSlope); "
+                         "only V = 0 is supported there")
+    inv = np.linalg.inv(cov)
 
     def white(u, a, b):
         w = u @ inv.T
         return w[..., a] * w[..., b]
 
-    means = np.array([mean(t) for t in tests])
-    fresh = np.array([[mean(lambda u, s=s, r=r: s(u) * r(u)) - ms * mr for r, mr in zip(tests, means)]
-                      for s, ms in zip(tests, means)])
     pairs = [(a, b) for a in range(k) for b in range(k)]
-    slope = np.array([[sigma ** 2 * (mean(lambda u, t=t, a=a, b=b: t(u) * white(u, a, b)) - mt * inv[a, b]) / 2
-                       for a, b in pairs] for t, mt in zip(tests, means)])
-    return {"mean": means, "fresh": fresh, "slope": slope}
+    reading["slope"] = np.array([[sigma ** 2 * (mean(lambda u, t=t, a=a, b=b: t(u) * white(u, a, b)) - mt * inv[a, b])
+                                  / 2 for a, b in pairs] for t, mt in zip(tests, means)])
+    return reading
 
 
-def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0, feature=1.0):
+def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0):
     """gramKernel K_l and gramVariance V_l of the k inputs (rows of ``inputs``), and the tests' `_gram_step` at layer
-    l+1 with "covariance" the joint gramStepCovariance [[V, V Jᵀ], [J V, C + J V Jᵀ]]."""
+    l+1 with "covariance" the joint gramStepCovariance [[V, V Jᵀ], [J V, C + J V Jᵀ]]. A singular kernel is allowed
+    where the Gram fluctuation V is 0 (the input layer: J V = 0 whatever J)."""
     import numpy as np
 
     x = np.asarray(inputs, dtype=float)
@@ -132,14 +140,19 @@ def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0, fe
     kernel = x @ x.T / x.shape[1]
     variance = np.zeros((k * k, k * k))
     products = [lambda u, a=a, b=b: activation(u[..., a]) * activation(u[..., b]) for a in range(k) for b in range(k)]
+
+    def step(fs):
+        reading = _gram_step(fs, sigma, kernel, slope=bool(variance.any()))
+        return reading | {"slope": reading.get("slope", np.zeros((len(fs), k * k)))}
+
     for _ in range(layer):
-        step = _gram_step(products, sigma, kernel, feature)
-        variance = step["fresh"] + step["slope"] @ variance @ step["slope"].T
-        kernel = step["mean"].reshape(k, k)
-    step = _gram_step(tests, sigma, kernel, feature)
-    cross = variance @ step["slope"].T
-    joint = np.block([[variance, cross], [cross.T, step["fresh"] + step["slope"] @ cross]])
-    return step | {"kernel": kernel, "variance": variance, "covariance": joint}
+        reading = step(products)
+        variance = reading["fresh"] + reading["slope"] @ variance @ reading["slope"].T
+        kernel = reading["mean"].reshape(k, k)
+    reading = step(tests)
+    cross = variance @ reading["slope"].T
+    joint = np.block([[variance, cross], [cross.T, reading["fresh"] + reading["slope"] @ cross]])
+    return reading | {"kernel": kernel, "variance": variance, "covariance": joint}
 
 
 NETSOR_FIRST_LAYER_JOINT_CLT = Claim(
