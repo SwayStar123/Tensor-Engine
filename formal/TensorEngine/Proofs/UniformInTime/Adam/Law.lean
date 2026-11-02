@@ -65,7 +65,7 @@ private lemma measurePreserving_samplesOf (n : ℕ) :
   have hW : MeasurePreserving (fun (W : Fin n → Fin n → ℝ) (ij : Fin n × Fin n) => W ij.1 ij.2)
       (Limits.weightLaw n n) (stdG (Fin n × Fin n)) := by
     refine ⟨hu, ?_⟩
-    rw [← stdG_nested, Measure.map_map hu hc]
+    rw [← Blocks.stdG_nested, Measure.map_map hu hc]
     exact Measure.map_id
   exact hU.prod (hW.prod (MeasurePreserving.id _))
 
