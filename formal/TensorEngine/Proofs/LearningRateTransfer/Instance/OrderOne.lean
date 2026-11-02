@@ -681,7 +681,8 @@ theorem order_one_window_root_selector {a₀ a b c₀ c : ℝ} (w : OrderOneWind
       1 / K ∈ Icc a₀ b ∧
       (HasDerivAt (fun η => programOutput 1 η) K 0 ∧ K * (1 / K) = 1) ∧
       (∃ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧
-        ∀ n Ws, IsArgminOn (executedLoss 1 n Ws) a₀ b (eta n Ws)) := by
+        ∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+          (fun f => f - 1) 1 1 1 n Ws) a₀ b (eta n Ws)) := by
   have ha₀ : a₀ ≤ a := by linarith [w.a₀_le_one, w.kernel_lt_a]
   have ha : 0 < a := by linarith [w.kernel_lt_a]
   have hleft : F a < 1 := lt_of_le_of_lt (w.coarse a ⟨ha₀, le_rfl⟩) (by linarith [w.c₀_pos])
@@ -702,7 +703,7 @@ theorem order_one_window_root_selector {a₀ a b c₀ c : ℝ} (w : OrderOneWind
     · exact huniq η ⟨h, hη.2⟩ heq
   refine ⟨ηStar, hStar, ?_, ?_, ?_, ?_, ?_,
     ⟨kernel_margin hStar.1.le, sub_pos.mpr w.kernel_lt_a⟩, ?_, kernel_root,
-    exists_measurable_argmin_selector_on 1 a₀ b (ha₀.trans w.a_lt_b.le)⟩
+    exists_measurable_argmin_selector_on 1 a₀ b (ha₀.trans w.a_lt_b.le) 1 1⟩
   · simpa only [programOutput_eq_F, mul_one] using hroot
   · simpa only [programOutput_eq_F, mul_one] using hsep
   · simpa only [programOutput_eq_F, mul_one] using hcoarse
