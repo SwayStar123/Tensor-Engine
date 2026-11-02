@@ -5,29 +5,30 @@ import TensorEngine.Proofs.VardimPL.Moments
 namespace TensorEngine
 
 theorem uniform_moments_pl_identity_holds : uniform_moments_pl_identity :=
-  fun S P hb => VardimReal.uniform_moments_pl S P hb
+  fun S _ _ _ _ _ P hb => VardimReal.uniform_moments_pl S P hb
 
 theorem pl_witness_moments_identity_holds : pl_witness_moments_identity := fun R =>
-  ⟨VardimReal.swigluSpec_pl, VardimReal.reluGramSpec_lipschitz, VardimReal.swiglu_uniform_moments R,
+  ⟨VardimReal.swigluSpec_pl, VardimReal.swigluSpec_not_lipschitz, VardimReal.reluGramSpec_lipschitz,
+    by simpa using VardimReal.Balanced.const (C := Bool) le_rfl, VardimReal.swiglu_uniform_moments R,
     VardimReal.reluGram_uniform_moments R⟩
 
 theorem lipschitz_program_moments_identity_holds : lipschitz_program_moments_identity :=
-  fun S P hb hB hJ hJ1 _ hk _ ha i => VardimReal.eLpNorm_outVec_le S P hb hB hJ hJ1 hk ha i
+  fun S _ _ _ _ _ _ _ P hb hB hJ hJ1 _ hk _ ha i => VardimReal.eLpNorm_outVec_le S P hb hB hJ hJ1 hk ha i
 
 theorem clipping_defect_from_predecessor_moments_identity_holds :
     clipping_defect_from_predecessor_moments_identity :=
-  fun _ P _ _ _ hB hJ hJ1 _ hk _ hMo β _ hK =>
-    VardimReal.prefix_clipping_error_from_predecessor_moments P hB hJ hJ1 hk hMo β hK
+  fun _ _ _ _ _ P _ _ _ hB hJ hJ1 _ hk _ hMo β _ hK =>
+    VardimReal.prefix_clipping_error_from_predecessor_moments _ P hB hJ hJ1 hk hMo β hK
 
 theorem adaptive_clipping_closes_moments_identity_holds : adaptive_clipping_closes_moments_identity :=
   fun hq ha hP _ _ hC₁ hC₂ _ _ hy hz hmom herr =>
     VardimReal.adaptive_clipping_closes_moments hq ha hP hC₁ hC₂ hy hz hmom herr
 
 theorem event_poincare_moments_identity_holds : event_poincare_moments_identity :=
-  fun S hB hJ hJ1 _ hD hf r hr => VardimReal.eLpNorm_event_centered_le S hB hJ hJ1 hD hf r hr
+  fun S _ _ _ _ _ hB hJ hJ1 _ hD hf r hr => VardimReal.eLpNorm_event_centered_le S hB hJ hJ1 hD hf r hr
 
 theorem lipschitz_program_estimates_identity_holds : lipschitz_program_estimates_identity :=
-  fun S P hb hB hK0 _ hk =>
+  fun S _ _ _ _ _ _ _ P hb hB hK0 _ hk =>
     ⟨fun hW hW' => VardimReal.outVec_sub_norm_le S P hb hB hK0 hW hW' hk,
       fun W => VardimReal.outVec_norm_le_opNormMax S P hb hB W hk⟩
 

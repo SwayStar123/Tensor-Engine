@@ -32,7 +32,7 @@ theorem lipschitzOnWith_ofLp {A : Set (WIdx S N → ℝ)} {f : (WIdx S N → ℝ
 
 /-- p7c (3.15) on the seed law: a statistic Lipschitz in the raw entries on the operator event has restricted
 centred even moments bounded by Poincaré. -/
-theorem event_centered_moment_le {f : (WIdx S N → ℝ) → ℝ} {K D : ℝ} (hD : 0 ≤ D)
+private theorem event_centered_moment_le {f : (WIdx S N → ℝ) → ℝ} {K D : ℝ} (hD : 0 ≤ D)
     (hf : ∀ W ∈ operatorEvent S N K, ∀ W' ∈ operatorEvent S N K,
       |f W - f W'| ≤ D * Real.sqrt (∑ x, (W x - W' x) ^ 2)) (r : ℕ) (hr : 1 ≤ r) :
     ∫ W, ((operatorEvent S N K).indicator (fun W => f W - eventMean S N K f) W) ^ (2 * r) ∂law S N ≤
@@ -109,7 +109,6 @@ theorem eLpNorm_event_centered_le {R ν J D : ℝ} (hB : Balanced N R ν) (hJ : 
     _ ≤ ENNReal.ofReal (((r + Real.sqrt 2) * D) ^ (2 * r)) := ENNReal.ofReal_le_ofReal hbound
     _ = ENNReal.ofReal ((r + Real.sqrt 2) * D) ^ (2 * r) := ENNReal.ofReal_pow (by positivity) _
 
-#print axioms event_centered_moment_le
 #print axioms half_le_operatorEvent_Kstar
 #print axioms eLpNorm_event_centered_le
 

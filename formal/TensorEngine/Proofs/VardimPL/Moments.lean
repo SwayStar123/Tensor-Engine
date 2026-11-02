@@ -1,5 +1,6 @@
-/- p7c Theorem 1 (§§4–5) on the shipped evaluator: every instruction of a pseudo-Lipschitz moment-free program has
-   width-uniform empirical moments of every order. Strong induction over instructions: the `K`-clipped program
+/- p7c Theorem 1 (§§4–5) on the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the
+   first input is the constant f₀·1): every instruction of a pseudo-Lipschitz program has width-uniform empirical
+   class-averaged moments of every natural order q. Strong induction over instructions: the `K`-clipped program
    is Lipschitz (moments `O(K^{p k})` per root), its gap is bounded by predecessor moments, and the layer cake
    closes. -/
 import TensorEngine.Proofs.VardimPL.LipMoments
@@ -126,7 +127,8 @@ private theorem exists_moment_table (P : PLProgram S T L p) (hb : ∀ k < T, |S.
     exact ⟨plMoment R (S.M + 1) B L p Mo k, fun N ν hB q =>
       lintegral_empMoment_step P hb hk hB (fun j hj r => (hMo j hj N ν hB r).2) q⟩
 
-/-- p7c Theorem 1 on the shipped evaluator: width-uniform empirical moments of every instruction, every order. -/
+/-- p7c Theorem 1 for vector-only, moment-free programs with no initial arrays (the first input is the constant
+    f₀·1): width-uniform empirical class-averaged moments of every instruction, every natural order q. -/
 theorem uniform_moments_pl {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L B R : ℝ} {p : ℕ}
     (P : PLProgram S T L p) (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < T, ∀ q : ℕ,
@@ -138,7 +140,7 @@ theorem uniform_moments_pl {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L 
 
 /-- Theorem 1 for the SwiGLU-type witness (pseudo-Lipschitz of degree 1). -/
 theorem swiglu_uniform_moments (R : ℝ) :
-    ∃ M : ℕ → ℕ → ℝ, ∀ (N : Bool → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 4, ∀ q : ℕ,
+    ∃ M : ℕ → ℕ → ℝ, ∀ (N : Bool → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 5, ∀ q : ℕ,
       Integrable (fun W => empMoment swigluSpec N W k q) (law swigluSpec N) ∧
         ∫ W, empMoment swigluSpec N W k q ∂law swigluSpec N ≤ M k q :=
   uniform_moments_pl swigluSpec swigluSpec_pl fun k _ => swigluSpec_bias k
