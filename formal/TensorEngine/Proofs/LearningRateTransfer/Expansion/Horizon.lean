@@ -1,6 +1,7 @@
 /- Every horizon t ≤ T: the tanh limit output is L_t(η) = tηyK + O(|η|^{3/2}) (the finite-width expansion on
    `GoodInit 36` carried to the limit), so L_t'(0) = tyK, and for t ≥ 1 the limit and executed argmins on [0, b] stay
-   above the explicit radius `horizonRadius y b t`. -/
+   above `horizonRadius y b t > 0`. The explicit radius is astronomically small (about 4e-25 at y = 1/512, t = 2);
+   the content is the slope tyK and positivity of the radius, not its size. -/
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Events
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Limit
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Taylor
@@ -20,7 +21,7 @@ theorem limit_taylor_every_horizon (y : ℝ) {T t : ℕ} (ht : t ≤ T) {η : �
     |limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t η - t * η * y * K| ≤
       firstOrderC y 36 t * |η| * Real.sqrt |η| + 20 * t * (η * y) ^ 2 := by
   have h := limit_le_of_frequently_good (sgd_limit_netLaw_tanh y η ht) (sgd_limit_netLaw_tanh y η (le_refl 0))
-    (sgd_limit_netLaw_tanh y η (le_refl 1)) (fun n => {θ | GoodInit 36 θ}) ⟨1 / 2, by norm_num, goodInit_half⟩ t
+    (sgd_limit_netLaw_tanh y η (le_refl 1)) (fun n => {θ | GoodInit 36 θ}) ⟨1 / 2, by norm_num, goodInit_half.frequently⟩ t
     _ fun n θ hθ => sgd_first_order_explicit y (by norm_num) t θ hθ hη
   rw [tanh_limitingOutput_zero, sub_zero, sub_zero] at h
   obtain ⟨a1, a2⟩ := abs_le.mp h
@@ -45,11 +46,11 @@ theorem limit_hasDerivAt_every_horizon (y : ℝ) {T t : ℕ} (ht : t ≤ T) :
   rw [mul_pow, ← sq_abs η]
   ring
 
-/-- The window scale at horizon `t`: `min(b, etaOne y t, 1/(120|y|), (t|y| / (6 firstOrderC y 36 t))²)`. -/
+/-- The largest η₀ at which the horizon-`t` output window holds, capped by `b`. -/
 def horizonScale (y b : ℝ) (t : ℕ) : ℝ :=
   min b (min (etaOne y t) (min (1 / (120 * |y|)) ((t * |y| / (6 * firstOrderC y 36 t)) ^ 2)))
 
-/-- Explicit non-collapse radius at horizon `t` for target `y` and search window `[0, b]`. -/
+/-- Non-collapse radius at horizon `t`; astronomically small, only its positivity matters. -/
 def horizonRadius (y b : ℝ) (t : ℕ) : ℝ := horizonScale y b t / 16
 
 /-- At horizon `t ≥ 1`, `L_t/y ∈ [tη/3, 4tη/3]` on `[0, horizonScale y b t]`. -/
@@ -113,22 +114,15 @@ theorem horizon_window {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) {T t : ℕ} (ht :
 theorem horizonRadius_pos {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) {t : ℕ} (h1 : 1 ≤ t) : 0 < horizonRadius y b t :=
   div_pos (horizon_window hy hb le_rfl h1).2.1 (by norm_num)
 
-/-- Loss gap: no learning rate in `[0, horizonRadius y b t]` is within `y² t η₀ / 12` of the loss at
-`η₀ = horizonScale y b t ∈ (0, b]`. -/
-theorem horizon_loss_gap {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) {T t : ℕ} (ht : t ≤ T) (h1 : 1 ≤ t) :
-    ∀ η ∈ Icc 0 (horizonRadius y b t),
-      limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y (horizonScale y b t) +
-        y ^ 2 * (t * horizonScale y b t) / 12 ≤
-      limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y η :=
-  Instance.window_loss_gap hy (horizon_window hy hb ht h1)
-
 /-- Every argmin of the horizon-`t` limit loss on `[0, b]` lies above `horizonRadius y b t`. -/
 theorem horizon_argmin_noncollapse {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) {T t : ℕ} (ht : t ≤ T) (h1 : 1 ≤ t) :
     argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) 0 b ⊆
       Ioc (horizonRadius y b t) b :=
   Instance.window_argmin_noncollapse hy (horizon_window hy hb ht h1) (min_le_left _ _)
 
-/-- Executed horizon-`t` optima on `[0, b]` lie above `horizonRadius y b t` with probability tending to one. -/
+/-- Executed horizon-`t` optima on `[0, b]` lie above `horizonRadius y b t` with probability tending to one; the
+argmin is over the program arrays `matsLaw (tK T + 1)` (same network and law via `tState_eq_sgdRun`), the expansion
+lives on `netLawD`. -/
 theorem horizon_executed_noncollapse {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) {T t : ℕ} (ht : t ≤ T) (h1 : 1 ≤ t)
     (eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ)
     (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
@@ -140,6 +134,5 @@ end TensorEngine.LearningRateTransfer.Expansion
 
 #print axioms TensorEngine.LearningRateTransfer.Expansion.limit_taylor_every_horizon
 #print axioms TensorEngine.LearningRateTransfer.Expansion.limit_hasDerivAt_every_horizon
-#print axioms TensorEngine.LearningRateTransfer.Expansion.horizon_loss_gap
 #print axioms TensorEngine.LearningRateTransfer.Expansion.horizon_argmin_noncollapse
 #print axioms TensorEngine.LearningRateTransfer.Expansion.horizon_executed_noncollapse

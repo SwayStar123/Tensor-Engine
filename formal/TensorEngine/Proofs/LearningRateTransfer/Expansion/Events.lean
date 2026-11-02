@@ -83,9 +83,7 @@ lemma bpCoef_bound {n : ℕ} (U : Fin n → Fin 2 → ℝ) (W : Fin n → Fin n 
 lemma measurable_m4_initBackprop (n : ℕ) :
     Measurable fun θ : Params n =>
       m4 (initBackprop θ) := by
-  have ht : Continuous Real.tanh := by
-    rw [show Real.tanh = fun x => Real.sinh x / Real.cosh x from funext Real.tanh_eq_sinh_div_cosh]
-    exact Real.continuous_sinh.div Real.continuous_cosh fun x => (Real.cosh_pos x).ne'
+  have ht : Continuous Real.tanh := Lip.continuous lip_tanh
   have hc : Continuous fun θ : Params n =>
       m4 (initBackprop θ) := by
     simp only [m4, initBackprop_eq, bpCoef, netH2, netH1, Ops.linear, Ops.dot_eq]

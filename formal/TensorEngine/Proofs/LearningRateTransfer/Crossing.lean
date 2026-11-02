@@ -67,29 +67,22 @@ theorem crossing_zero_stability_of_tendsto {Ω : ℕ → Type*} [∀ n, Measurab
 private lemma executed_tanh_continuousOn (y : ℝ) (T t n : ℕ) (Ws : Idx (tK T + 1) n → ℝ) (a b : ℝ) :
     ContinuousOn (executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws)
       (Icc a b) := by
-  have hlip : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
-  obtain ⟨K, hK⟩ := tExec_lipschitzOn_compact lip_tanh lip_dtanh hlip T Ws t a b
+  obtain ⟨K, hK⟩ := tExec_lipschitzOn_compact lip_tanh lip_dtanh (lip_sub_const y) T Ws t a b
   exact hK.continuousOn
 
-/-- Crossing stability for the executed Gaussian tanh network trained by squared-loss SGD:
-    a strict sign change of the limiting output minus y across [ξ - h, ξ + h] yields, with
-    probability tending to one, a learning rate in the open interval hitting y exactly. -/
+/-- A strict sign change of the limit output across `[ξ - h, ξ + h]` gives, with probability tending to one,
+    an executed learning rate in the open interval hitting `y`. -/
 theorem crossing_zero_stability (y ξ h : ℝ) (hh : 0 < h) {T t : ℕ} (ht : t ≤ T)
     (hsign : (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ - h) - y)
       * (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ + h) - y) < 0) :
     Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ¬ ∃ ζ ∈ Ioo (ξ - h) (ξ + h),
       executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws ζ = y})
       atTop (𝓝 0) := by
-  have hdb : ∀ x, |1 - Real.tanh x ^ 2| ≤ 1 := fun x => by
-    rw [abs_of_nonneg (sub_nonneg.mpr (tanh_sq_le_one x))]
-    linarith [sq_nonneg (Real.tanh x)]
-  have hlip : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
-  have hpt := fun η => tExec_out_limit_free (η := η) lip_tanh lip_dtanh hdb hlip ht
+  have hpt := fun η => tExec_out_limit_free (η := η) lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub_const y) ht
   exact crossing_zero_stability_of_tendsto _ _ _ y ξ h hh
     (fun n Ws => executed_tanh_continuousOn y T t n Ws _ _) hsign (hpt (ξ - h)) (hpt (ξ + h))
 
-/-- Consequently the executed squared-loss argmin set on any [a, b] ⊇ [ξ - h, ξ + h]
-    meets the open interval (ξ - h, ξ + h) with probability tending to one. -/
+/-- Hence the executed argmin set on `[a, b] ⊇ [ξ - h, ξ + h]` meets `(ξ - h, ξ + h)` with probability tending to one. -/
 theorem crossing_argmin_stability (y ξ h a b : ℝ) (hh : 0 < h) (ha : a ≤ ξ - h)
     (hb : ξ + h ≤ b) {T t : ℕ} (ht : t ≤ T)
     (hsign : (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ - h) - y)

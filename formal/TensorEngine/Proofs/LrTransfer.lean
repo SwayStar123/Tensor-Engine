@@ -25,7 +25,7 @@ theorem tanh_crossing_zero_stability_identity_holds : tanh_crossing_zero_stabili
 theorem tanh_horizon_noncollapse_identity_holds : tanh_horizon_noncollapse_identity :=
   ⟨LearningRateTransfer.Instance.K_bounds.1, LearningRateTransfer.Instance.K_bounds.2, fun y _ _ ht =>
     ⟨rfl, rfl, fun _ hη => LearningRateTransfer.Expansion.limit_taylor_every_horizon y ht hη,
-      LearningRateTransfer.Expansion.limit_hasDerivAt_every_horizon y ht, fun b hy hb h1 =>
+      LearningRateTransfer.Expansion.limit_hasDerivAt_every_horizon y ht, fun _ hy hb h1 =>
         ⟨rfl, LearningRateTransfer.Expansion.horizonRadius_pos hy hb h1,
           LearningRateTransfer.tanh_argminSet_nonempty y hb.le ht,
           LearningRateTransfer.Expansion.horizon_argmin_noncollapse hy hb ht h1,

@@ -17,9 +17,6 @@ variable {n : ℕ}
 
 /-! ### Normalized inner products, Frobenius norms and Hölder-type bounds -/
 
-/-- Normalized inner product ⟨x, y⟩_n. -/
-def ip (x y : Fin n → ℝ) : ℝ := (∑ i, x i * y i) / n
-
 /-- Squared Frobenius norm. -/
 def frob (X : Fin n → Fin n → ℝ) : ℝ := ∑ i, ∑ j, X i j ^ 2
 
@@ -653,7 +650,7 @@ lemma run_close {M y η : ℝ} {θ0 : St n} (hg : Good M θ0) (k : ℕ) (hk : 27
 
 /-! ### The expansion f_k = f₀ − kη(f₀ − y)K₀ + O((k|η|)^{3/2}) -/
 
-/-- The radius scale 27 (|y| + 3): the expansion holds while `rad y * k * |η| ≤ 1`. -/
+/-- The radius scale: the expansion holds while `rad y * k * |η| ≤ 1`. -/
 def rad (y : ℝ) : ℝ := 27 * (|y| + 3)
 
 /-- The constant of the expansion remainder. -/
@@ -695,7 +692,7 @@ lemma abs_lin_run {M y η : ℝ} {θ0 : St n} (hg : Good M θ0) {k j : ℕ} (hjk
     nlinarith [abs_nonneg η, abs_nonneg y, mul_le_mul_of_nonneg_right this
       (by positivity : (0 : ℝ) ≤ |η| * (|y| + 3))]
 
-/-- (6.5): |f_k − f₀ + kη(f₀ − y)K₀| ≤ expC M · (rad y · k|η|)^{3/2} while rad y · k|η| ≤ 1. -/
+/-- Expansion bound: |f_k − f₀ + kη(f₀ − y)K₀| ≤ expC M · (rad y · k|η|)^{3/2} while rad y · k|η| ≤ 1. -/
 theorem expansion {M y η : ℝ} {θ0 : St n} (hg : Good M θ0) (hM : 0 ≤ M) (k : ℕ)
     (hq : rad y * k * |η| ≤ 1) :
     |fOf (runOf y η θ0 k) - fOf θ0 + k * η * (fOf θ0 - y) * kerOf θ0 θ0| ≤
@@ -768,10 +765,10 @@ theorem expansion {M y η : ℝ} {θ0 : St n} (hg : Good M θ0) (hM : 0 ≤ M) (
 
 /-! ### Combining k = t and k = 1 -/
 
-/-- The learning-rate radius 1 / (27 (|y| + 3) (t + 1)). -/
+/-- The learning-rate radius of the `t`-step expansion. -/
 def etaOne (y : ℝ) (t : ℕ) : ℝ := 1 / (rad y * (t + 1))
 
-/-- The first-order constant 2 · expC M · (27 (|y| + 3) t)^{3/2}. -/
+/-- The constant of the `t`-step first-order bound. -/
 def firstOrderC (y M : ℝ) (t : ℕ) : ℝ := 2 * expC M * (rad y * t) * Real.sqrt (rad y * t)
 
 lemma sqrt_mul_cube {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) :
@@ -901,21 +898,6 @@ theorem sgd_first_order_explicit (y : ℝ) {M : ℝ} (hM : 0 ≤ M) (t : ℕ) {n
   simp only [sgdOut_eq, runOf_zero]
   exact first_order_run (good_red hθ) hM t hη
 
-theorem sgd_first_order (y : ℝ) {M : ℝ} (hM : 0 ≤ M) (t : ℕ) :
-    ∃ C η₁ : ℝ, 0 < η₁ ∧ 0 ≤ C ∧
-      ∀ (n : ℕ) (θ : Params n), GoodInit M θ → ∀ η, |η| ≤ η₁ →
-      |sgdOut y η t θ - sgdOut y η 0 θ - t * (sgdOut y η 1 θ - sgdOut y η 0 θ)| ≤
-        C * |η| * Real.sqrt |η| := by
-  have hr := rad_pos y
-  have h1 : 0 < etaOne y t := by
-    unfold etaOne
-    positivity
-  refine ⟨firstOrderC y M t, etaOne y t, h1, ?_, fun n θ hθ η hη => sgd_first_order_explicit y hM t θ hθ hη⟩
-  have := expC_nonneg hM
-  unfold firstOrderC
-  positivity
-
 end TensorEngine.LearningRateTransfer.Expansion
 
-#print axioms TensorEngine.LearningRateTransfer.Expansion.sgd_first_order
 #print axioms TensorEngine.LearningRateTransfer.Expansion.sgd_first_order_explicit

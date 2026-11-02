@@ -18,6 +18,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate",
     "LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate",
     "LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_fourth_root",
+    "LearningRateTransfer.Expansion.limitingOutput_indep",
 )
 
 TANH_ONE_STEP_LR_TRANSFER = Claim(
@@ -142,7 +143,7 @@ TANH_ONE_STEP_NONCOLLAPSE = Claim(
     statement=("One SGD step (T = t = 1), where the limit is the closed law F: |f(η) − ηyK| ≤ 20(ηy)² for all η. "
                "For y ≠ 0 and b > 0 every limit argmin on [0, b] lies in (c₀, b] with c₀ = min(b, 1/(60|y|), 1/2)/16, "
                "and every executed argmin selector exceeds c₀ with probability → 1. For 0 < |y| < 1/240 and "
-               "2 ≤ b ≤ 3 the limit argmin set lies in [1/(K + 40|y|), 1/(K − 60|y|)]: the optimum is 1/K up to a "
+               "2 ≤ b ≤ 1/(60|y|) the limit argmin set lies in [1/(K + 40|y|), 1/(K − 60|y|)]: the optimum is 1/K up to a "
                "factor 1 ± O(|y|)."),
     terms=(),
     lean_identity="""
@@ -156,7 +157,7 @@ TANH_ONE_STEP_NONCOLLAPSE = Claim(
       (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y n Ws) 0 b (eta n Ws)) →
       Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n
         {Ws | eta n Ws ≤ LearningRateTransfer.Instance.nonCollapseRadius y b}) atTop (𝓝 0)) ∧
-  ∀ b : ℝ, 0 < |y| → |y| < 1 / 240 → 2 ≤ b → b ≤ 3 →
+  ∀ b : ℝ, 0 < |y| → |y| < 1 / 240 → 2 ≤ b → b ≤ 1 / (60 * |y|) →
     LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
       Icc (1 / (LearningRateTransfer.Instance.K + 40 * |y|)) (1 / (LearningRateTransfer.Instance.K - 60 * |y|))
 """,

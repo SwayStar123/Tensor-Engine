@@ -122,6 +122,12 @@ theorem executed_squared_argmin_transfer (y a b ηStar : ℝ)
 
 end Squared
 
+lemma abs_dtanh_le_one (x : ℝ) : |1 - Real.tanh x ^ 2| ≤ 1 := by
+  rw [abs_of_nonneg (sub_nonneg.mpr (tanh_sq_le_one x))]
+  linarith [sq_nonneg (Real.tanh x)]
+
+lemma lip_sub_const (y : ℝ) : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
+
 private lemma tanh_regular (y : ℝ) : ∃ κ : ℝ, 0 ≤ κ ∧
     (∀ x z, |Real.tanh x - Real.tanh z| ≤ κ * |x - z|) ∧
     (∀ x z, |(1 - Real.tanh x ^ 2) - (1 - Real.tanh z ^ 2)| ≤ κ * |x - z|) ∧
@@ -135,13 +141,10 @@ private lemma tanh_regular (y : ℝ) : ∃ κ : ℝ, 0 ≤ κ ∧
   have hdκ : Kd ≤ κ := (le_max_left _ _).trans (le_max_right _ _)
   refine ⟨κ, hKa.trans haκ, fun x z => (ha x z).trans (mul_le_mul_of_nonneg_right haκ (abs_nonneg _)),
     fun x z => (hd x z).trans (mul_le_mul_of_nonneg_right hdκ (abs_nonneg _)), ?_,
-    fun x => (Real.abs_tanh_lt_one x).le.trans h1, ?_, ?_⟩
+    fun x => (Real.abs_tanh_lt_one x).le.trans h1, fun x => (abs_dtanh_le_one x).trans h1, ?_⟩
   · intro x z
     simp only [sub_sub_sub_cancel_right]
     simpa using mul_le_mul_of_nonneg_right h1 (abs_nonneg (x - z))
-  · intro x
-    rw [abs_of_nonneg (sub_nonneg.mpr (tanh_sq_le_one x))]
-    linarith [sq_nonneg (Real.tanh x)]
   · simpa only [zero_sub, abs_neg] using
       (le_max_right 1 |y|).trans ((le_max_right Kd _).trans (le_max_right Ka _))
 
@@ -194,10 +197,9 @@ theorem tanh_executed_argmin_exists (y : ℝ) {a b : ℝ} (hab : a ≤ b) (T t :
     ∃ eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ, ∀ n Ws,
       IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y)
         T t y n Ws) a b (eta n Ws) := by
-  have hlip : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
   have h : ∀ n Ws, ∃ η, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
       (fun f => f - y) T t y n Ws) a b η := fun n Ws => by
-    obtain ⟨η, hη, hm⟩ := tExec_exists_argmin lip_tanh lip_dtanh hlip T Ws t
+    obtain ⟨η, hη, hm⟩ := tExec_exists_argmin lip_tanh lip_dtanh (lip_sub_const y) T Ws t
       (loss := fun f => (f - y) ^ 2 / 2) (by fun_prop) hab
     exact ⟨η, hη, hm⟩
   exact ⟨fun n Ws => (h n Ws).choose, fun n Ws => (h n Ws).choose_spec⟩

@@ -30,7 +30,7 @@ def tanh_one_step_lr_transfer_identity : Prop :=
       ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | δ ≤ |eta n Ws - ηStar|})
         atTop (𝓝 0)
 
-/-- For every target y, interval [a, b] (a ≤ b), number of steps T and evaluation step t ≤ T of the executed Gaussian-initialised tanh MLP under squared-loss SGD: the limit loss's argmin set on [a, b] is nonempty, an argmin selector of the executed loss exists, and every such selector is within any δ > 0 of the limit argmin set with probability → 1 as the width grows (one-sided, not Hausdorff). No uniqueness hypothesis.
+/-- For every target y, interval [a, b] (a ≤ b), number of steps T and evaluation step t ≤ T of the executed Gaussian-initialised tanh MLP under squared-loss SGD on the single input (1, 0): the limit loss's argmin set on [a, b] is nonempty, an argmin selector of the executed loss exists, and every such selector is within any δ > 0 of the limit argmin set with probability → 1 as the width grows (one-sided, not Hausdorff). No uniqueness hypothesis.
     Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
 def tanh_argmin_set_transfer_identity : Prop :=
   ∀ (y a b : ℝ) (T t : ℕ), a ≤ b → t ≤ T →
@@ -42,7 +42,7 @@ def tanh_argmin_set_transfer_identity : Prop :=
       ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
         (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) a b)}) atTop (𝓝 0)
 
-/-- Same network, any T and t ≤ T. If the limit output minus the target changes sign between ξ − h and ξ + h (h > 0), then with probability → 1 the executed output hits the target inside (ξ − h, ξ + h), so the executed argmin set on any [a, b] ⊇ [ξ − h, ξ + h] meets that interval. Only convergence at the two endpoints is used. The sign hypothesis is witnessed only at T = t = 1 (0 < y < 1/240, bracket [1/2, 2]); for T ≥ 2 no instance is formalised.
+/-- Same network (single training input (1, 0)), any T and t ≤ T. If the limit output minus the target changes sign between ξ − h and ξ + h (h > 0), then with probability → 1 the executed output hits the target inside (ξ − h, ξ + h), so the executed argmin set on any [a, b] ⊇ [ξ − h, ξ + h] meets that interval. Only convergence at the two endpoints is used. The sign hypothesis is witnessed only at T = t = 1 (0 < y < 1/240, bracket [1/2, 2]); for T ≥ 2 no instance is formalised.
     Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
 def tanh_crossing_zero_stability_identity : Prop :=
   (∀ (y ξ h a b : ℝ) (T t : ℕ), 0 < h → a ≤ ξ - h → ξ + h ≤ b → t ≤ T →
@@ -54,7 +54,7 @@ def tanh_crossing_zero_stability_identity : Prop :=
   ∀ y : ℝ, 0 < y → y < 1 / 240 →
     (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 (1 / 2) - y) * (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 2 - y) < 0
 
-/-- Every T and t ≤ T, any target y: the limit output f_t satisfies |f_t(η) − tηyK| ≤ C_t |η|^(3/2) + 20t(ηy)² for |η| ≤ η₁ = 1/(27(|y|+3)(t+1)), with explicit C_t = 2(50000 + 442·36)(27(|y|+3)t)^(3/2), so f_t'(0) = tyK, where K = A(0) = χ + β(q + α) ∈ [2/3, 1] is the one-step tangent coefficient. Proof: a deterministic finite-width expansion on an init event of probability ≥ 1/2 (op norm ≤ 8, readout and backprop fourth moments), carried to the limit, plus the T-independence of the step-t limit. For y ≠ 0, b > 0, t ≥ 1 the limit argmin set on [0, b] is nonempty and lies in (r_t, b] with the explicit radius r_t (`horizonRadius`), and every executed argmin selector exceeds r_t with probability → 1. r_t is tiny (C_t is generous); it is a non-collapse bound, not a localisation.
+/-- Same network (single training input (1, 0)), every T and t ≤ T, any target y: f_t'(0) = tyK for the limit output f_t, with K = A(0) = χ + β(q + α) ∈ [2/3, 1] the one-step tangent coefficient. Proof: a deterministic finite-width expansion |f_t − f_0 − t(f_1 − f_0)| ≤ C_t|η|^(3/2) on an init event of probability ≥ 1/2 for large n, carried to the limit, plus T-independence of the step-t limit and the closed one-step law. The explicit constants carry no quantitative content: at y = 1/512, t = 2, C_t ≈ 2.7e8, the remainder beats the first-order term only for |η| < 1e-22, and the radius r_t ≈ 4e-25. So for y ≠ 0, t ≥ 1 the limit argmin set on [0, b] is nonempty and excludes (0, r_t], and executed argmin selectors (over the program arrays, same network and law) exceed r_t with probability → 1; r_t > 0 is the content, not a localisation.
     Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
 def tanh_horizon_noncollapse_identity : Prop :=
   2 / 3 ≤ LearningRateTransfer.Instance.K ∧ LearningRateTransfer.Instance.K ≤ 1 ∧
@@ -77,7 +77,7 @@ def tanh_horizon_noncollapse_identity : Prop :=
         Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n
           {Ws | eta n Ws ≤ LearningRateTransfer.Expansion.horizonRadius y b t}) atTop (𝓝 0)
 
-/-- One SGD step (T = t = 1), where the limit is the closed law F: |f(η) − ηyK| ≤ 20(ηy)² for all η. For y ≠ 0 and b > 0 every limit argmin on [0, b] lies in (c₀, b] with c₀ = min(b, 1/(60|y|), 1/2)/16, and every executed argmin selector exceeds c₀ with probability → 1. For 0 < |y| < 1/240 and 2 ≤ b ≤ 3 the limit argmin set lies in [1/(K + 40|y|), 1/(K − 60|y|)]: the optimum is 1/K up to a factor 1 ± O(|y|).
+/-- One SGD step (T = t = 1), where the limit is the closed law F: |f(η) − ηyK| ≤ 20(ηy)² for all η. For y ≠ 0 and b > 0 every limit argmin on [0, b] lies in (c₀, b] with c₀ = min(b, 1/(60|y|), 1/2)/16, and every executed argmin selector exceeds c₀ with probability → 1. For 0 < |y| < 1/240 and 2 ≤ b ≤ 1/(60|y|) the limit argmin set lies in [1/(K + 40|y|), 1/(K − 60|y|)]: the optimum is 1/K up to a factor 1 ± O(|y|).
     Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
 def tanh_one_step_noncollapse_identity : Prop :=
   ∀ y : ℝ,
@@ -90,7 +90,7 @@ def tanh_one_step_noncollapse_identity : Prop :=
         (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y n Ws) 0 b (eta n Ws)) →
         Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n
           {Ws | eta n Ws ≤ LearningRateTransfer.Instance.nonCollapseRadius y b}) atTop (𝓝 0)) ∧
-    ∀ b : ℝ, 0 < |y| → |y| < 1 / 240 → 2 ≤ b → b ≤ 3 →
+    ∀ b : ℝ, 0 < |y| → |y| < 1 / 240 → 2 ≤ b → b ≤ 1 / (60 * |y|) →
       LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
         Icc (1 / (LearningRateTransfer.Instance.K + 40 * |y|)) (1 / (LearningRateTransfer.Instance.K - 60 * |y|))
 

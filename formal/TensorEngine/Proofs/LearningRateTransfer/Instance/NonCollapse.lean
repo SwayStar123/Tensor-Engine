@@ -9,16 +9,20 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance
 
+/-- The one-step coefficient is within `20 |s|` of `K`. -/
+lemma A_sub_K_le (s : ℝ) : |A s - K| ≤ 20 * |s| := by
+  simpa [A_zero] using A_lipschitz s 0 (by norm_num)
+
 /-- Quadratic Taylor bound for the one-step limit output at zero. -/
 theorem one_step_limit_taylor (y η : ℝ) :
     |limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 η - η * y * K| ≤
       20 * (η * y) ^ 2 := by
   rw [limitingOutput_one_step, F_factor]
-  have h := A_lipschitz (η * y) 0 (by norm_num)
-  rw [A_zero, sub_zero] at h
   calc |η * y * A (η * y) - η * y * K| = |η * y| * |A (η * y) - K| := by rw [← mul_sub, abs_mul]
-    _ ≤ |η * y| * (20 * |η * y|) := by gcongr
-    _ = 20 * (η * y) ^ 2 := by rw [← sq_abs (η * y)]; ring
+    _ ≤ |η * y| * (20 * |η * y|) := mul_le_mul_of_nonneg_left (A_sub_K_le _) (abs_nonneg _)
+    _ = 20 * (η * y) ^ 2 := by
+      rw [← sq_abs (η * y)]
+      ring
 
 /-- A function with `|f η − η a| ≤ |η| g η` near zero, `g → 0`, has derivative `a` at zero. -/
 theorem hasDerivAt_zero_of_remainder {f g : ℝ → ℝ} {a : ℝ} (hg : Tendsto g (𝓝 0) (𝓝 0))
@@ -29,18 +33,6 @@ theorem hasDerivAt_zero_of_remainder {f g : ℝ → ℝ} {a : ℝ} (hg : Tendsto
   filter_upwards [hb, hg.eventually (ge_mem_nhds hc)] with η h1 h2
   rw [zero_add, h0, sub_zero, smul_eq_mul, Real.norm_eq_abs, Real.norm_eq_abs, mul_comm c]
   exact h1.trans (mul_le_mul_of_nonneg_left h2 (abs_nonneg η))
-
-/-- The one-step limit output has slope `y * K` in the learning rate at zero, `K` the one-step tangent coefficient. -/
-theorem one_step_limit_hasDerivAt (y : ℝ) :
-    HasDerivAt (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1)
-      (y * K) 0 := by
-  refine hasDerivAt_zero_of_remainder (g := fun η => 20 * y ^ 2 * |η|)
-    ((continuous_const.mul continuous_abs).tendsto' 0 0 (by simp)) (Eventually.of_forall fun η => ?_)
-  have h := one_step_limit_taylor y η
-  rw [← mul_assoc]
-  convert h using 1
-  rw [mul_pow, ← sq_abs η]
-  ring
 
 /-- On `[0, η₀]` the tanh limit output at horizon `(T, t)` satisfies `L/y ∈ [sη/3, 4sη/3]`, with `s η₀ ≤ 1/2`. -/
 def OutputWindow (y s η₀ : ℝ) (T t : ℕ) : Prop :=
@@ -134,10 +126,8 @@ theorem one_step_window {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
     rw [abs_mul, abs_of_nonneg hη]
     calc η * |y| ≤ 1 / (60 * |y|) * |y| := mul_le_mul_of_nonneg_right (hηη.trans h60) hy'.le
       _ = 1 / 60 := by field_simp
-  have h := A_lipschitz (η * y) 0 (by norm_num)
-  rw [A_zero, sub_zero] at h
   obtain ⟨hK1, hK2⟩ := K_bounds
-  have := abs_le.mp (h.trans (by linarith : 20 * |η * y| ≤ 1 / 3))
+  have := abs_le.mp ((A_sub_K_le (η * y)).trans (by linarith : 20 * |η * y| ≤ 1 / 3))
   constructor <;> nlinarith [this.1, this.2]
 
 /-- The radius is positive. -/
@@ -179,8 +169,6 @@ private theorem argmin_solves {y b x : ℝ} (hy : 0 < |y|) (hy' : |y| < 1 / 240)
       (fun f => f - y) 1 1 y) 0 b) :
     0 ≤ x ∧ x ≤ b ∧ x * A (x * y) = 1 := by
   obtain ⟨⟨hx0, hxb⟩, hmin⟩ := hx
-  have hA : ∀ s, |A s - K| ≤ 20 * |s| := fun s => by
-    simpa [A_zero] using A_lipschitz s 0 (by norm_num)
   have hy0 : y ≠ 0 := abs_pos.mp hy
   have hAc : ContinuousOn A (Icc (-(1 / 8)) (1 / 8)) :=
     (LipschitzOnWith.of_dist_le_mul (K := 20) fun s _ t ht => by
@@ -197,7 +185,7 @@ private theorem argmin_solves {y b x : ℝ} (hy : 0 < |y|) (hy' : |y| < 1 / 240)
     field_simp
   obtain ⟨hK1, hK2⟩ := K_bounds
   have h2 : 1 ≤ 2 * A (2 * y) := by
-    have := (abs_le.mp (hA (2 * y))).1
+    have := (abs_le.mp (A_sub_K_le (2 * y))).1
     rw [abs_mul, abs_two] at this
     nlinarith
   obtain ⟨η₁, hη₁, he⟩ := intermediate_value_Icc (by norm_num : (0 : ℝ) ≤ 2) hg
@@ -227,8 +215,7 @@ theorem one_step_argmin_near_inverse_K_lower {y b : ℝ} (hy : 0 < |y|) (hy' : |
   intro x hx
   obtain ⟨hx0, hxb, hxA⟩ := argmin_solves hy hy' hb hx
   obtain ⟨hK1, hK2⟩ := K_bounds
-  have hA : |A (x * y) - K| ≤ 20 * |x * y| := by
-    simpa [A_zero] using A_lipschitz (x * y) 0 (by norm_num)
+  have hA := A_sub_K_le (x * y)
   rw [abs_mul, abs_of_nonneg hx0] at hA
   have hup := (abs_le.mp hA).2
   rw [mem_Ici, div_le_iff₀ (by positivity)]
@@ -236,28 +223,32 @@ theorem one_step_argmin_near_inverse_K_lower {y b : ℝ} (hy : 0 < |y|) (hy' : |
   · nlinarith [mul_le_mul_of_nonneg_left hup hx0, mul_nonneg hx0 hy.le]
   · nlinarith
 
-/-- For `0 < |y| < 1/240` and `2 ≤ b ≤ 3`, every argmin on `[0, b]` lies in `[1 / (K + 40 |y|), 1 / (K - 60 |y|)]`,
-so the optimum is `1 / K` up to a factor `1 ± O(|y|)`. -/
+/-- For `0 < |y| < 1/240` and `2 ≤ b ≤ 1 / (60 |y|)`, every argmin on `[0, b]` lies in
+`[1 / (K + 40 |y|), 1 / (K - 60 |y|)]`, so the optimum is `1 / K` up to a factor `1 ± O(|y|)`. -/
 theorem one_step_argmin_near_inverse_K {y b : ℝ} (hy : 0 < |y|) (hy' : |y| < 1 / 240) (hb : 2 ≤ b)
-    (hb3 : b ≤ 3) :
+    (hb' : b ≤ 1 / (60 * |y|)) :
     argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
       Icc (1 / (K + 40 * |y|)) (1 / (K - 60 * |y|)) := by
   intro x hx
   refine ⟨one_step_argmin_near_inverse_K_lower hy hy' hb hx, ?_⟩
   obtain ⟨hx0, hxb, hxA⟩ := argmin_solves hy hy' hb hx
   obtain ⟨hK1, hK2⟩ := K_bounds
-  have hA : |A (x * y) - K| ≤ 20 * |x * y| := by
-    simpa [A_zero] using A_lipschitz (x * y) 0 (by norm_num)
+  have hA := A_sub_K_le (x * y)
   rw [abs_mul, abs_of_nonneg hx0] at hA
   have hlo := (abs_le.mp hA).1
+  have hxy : x * |y| ≤ 1 / 60 := by
+    have := hxb.trans hb'
+    rw [le_div_iff₀ (by positivity)] at this
+    linarith
+  have hx3 : x ≤ 3 := by
+    nlinarith [mul_le_mul_of_nonneg_left hlo hx0, mul_nonneg hx0 hy.le, mul_nonneg hx0 (mul_nonneg hx0 hy.le)]
   have hpos : 0 < K - 60 * |y| := by linarith
   rw [le_div_iff₀ hpos]
-  nlinarith [mul_le_mul_of_nonneg_left hlo hx0, mul_nonneg hx0 hy.le, mul_nonneg (sub_nonneg.mpr (hxb.trans hb3)) hy.le,
+  nlinarith [mul_le_mul_of_nonneg_left hlo hx0, mul_nonneg hx0 hy.le, mul_nonneg (sub_nonneg.mpr hx3) hy.le,
     mul_nonneg hx0 (mul_nonneg hx0 hy.le)]
 
 end TensorEngine.LearningRateTransfer.Instance
 
-#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_limit_hasDerivAt
 #print axioms TensorEngine.LearningRateTransfer.Instance.window_executed_noncollapse
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_argmin_noncollapse
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_executed_noncollapse
