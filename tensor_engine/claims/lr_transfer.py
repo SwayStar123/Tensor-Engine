@@ -69,7 +69,7 @@ TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE = Claim(
                "on the training input, minimised over [1, 5]. The Tensor-Program limit output hits 1 at some η* in "
                "(3, 5), misses it by at least |η − η*|/1024 on [3, 5] and stays ≤ 19/20 on [1, 3], so η* is its "
                "unique root on [1, 5]. The limit output vanishes at η = 0 with slope K, so 1/K ∈ [1, 3/2] is the "
-               "root of its linearisation and (at every T) the frozen-kernel optimum, and η* − 1/K > 3/2. A "
+               "root of its linearisation and the frozen-kernel optimum, and η* − 1/K > 3/2. A "
                "measurable argmin selector of the executed loss on [1, 5] exists; every argmin selector converges to "
                "η* in probability as the width grows. No hypothesis (computer-assisted: an exact dyadic interval "
                "certificate checked by the kernel)."),
@@ -215,26 +215,30 @@ TANH_LR_TRANSFER_ORDER_ONE_EVERY_HORIZON = Claim(
              "set-transfer statement (every executed argmin selector approaches the limit argmin set), not a "
              "unique-optimum claim. No rule computes from it; tests/test_learning_rate_transfer_instance.py checks "
              "the engine's exponents and two executed steps for this network, not these statements"),
-    statement=("Same network and SGD as `tanh_one_step_lr_transfer_order_one`, target 1. Its one-step root η* ∈ "
-               "(3, 5) (η* − 1/K > 3/2, 1/K ∈ [1, 3/2]) stays a root of the limit output at every step t ≥ 1 of "
-               "every horizon T (persistence: on an init event of probability ≥ 1/2 the executed residual obeys "
-               "|r_(t+1)| ≤ C_t |r_t| at every width, carried to the limit), so η* is a zero-loss minimiser of the "
-               "T-step limit loss on [1/4, 5]. The frozen-kernel model r_(t+1) = (1 − ηK) r_t, r_0 = −1 has loss "
-               "(1 − ηK)^(2T)/2 with unique minimiser 1/K on [1/4, 5]; the limit argmin set S_T contains η*, so "
-               "S_T ≠ {1/K}. A measurable argmin selector of the executed T-step loss on [1/4, 5] exists, and every "
-               "argmin selector is within any δ > 0 of S_T with probability → 1 as the width grows. Whether S_T has "
-               "other points (numerically a second root ≈ 1.52 at T = 2) is not claimed."),
+    statement=("Same network and SGD as `tanh_one_step_lr_transfer_order_one`, target 1, window [1/4, 5] (p5c's "
+               "global window; 1/K ∈ [1, 3/2] lies inside). At every horizon T ≥ 1 the T-step limit output is 0 with "
+               "slope TK at η = 0, like the frozen-kernel model r_(t+1) = (1 − ηK) r_t, r_0 = −1, whose loss "
+               "(1 − ηK)^(2T)/2 has the unique minimiser 1/K on the window. The one-step root η* ∈ (3, 5) (η* − 1/K > "
+               "3/2) stays a root at every step t ≥ 1 (a zero residual makes a zero update; proved through the "
+               "executed network: for large n, on an init event of probability ≥ 1/2, |r_(t+1)| ≤ C_t |r_t| at every "
+               "width, carried to the limit), so η* is a zero-loss minimiser of the T-step limit loss and lies in its "
+               "argmin set S_T; hence S_T ≠ {1/K} (the weak form: whether 1/K ∈ S_T is not claimed). A measurable "
+               "argmin selector of the executed T-step loss exists, and every argmin selector is within any δ > 0 of "
+               "S_T with probability → 1 as the width grows. Set transfer, not a unique optimum: the other points of "
+               "S_T (numerically a second root ≈ 1.52 at T = 2, near 1/K ≈ 1.28) are not claimed."),
     terms=(),
     lean_identity="""
 ∃ ηStar ∈ Ioo (3 : ℝ) 5,
   LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
   1 / LearningRateTransfer.Instance.K ∈ Icc (1 : ℝ) (3 / 2) ∧ 3 / 2 < ηStar - 1 / LearningRateTransfer.Instance.K ∧
   ∀ T : ℕ, 1 ≤ T →
+    LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 0 = 0 ∧
+    HasDerivAt (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T) (T * LearningRateTransfer.Instance.K) 0 ∧
     (∀ t, 1 ≤ t → t ≤ T → LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T t ηStar = 1) ∧
     LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 ηStar = 0 ∧
     ηStar ∈ LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5 ∧
     (∀ η, LearningRateTransfer.frozenKernelResidual LearningRateTransfer.Instance.K η T ^ 2 / 2 = (1 - η * LearningRateTransfer.Instance.K) ^ (2 * T) / 2) ∧
-    LearningRateTransfer.argminSet (fun η => (1 - η * LearningRateTransfer.Instance.K) ^ (2 * T) / 2) (1 / 4) 5 = {1 / LearningRateTransfer.Instance.K} ∧
+    LearningRateTransfer.argminSet (fun η => LearningRateTransfer.frozenKernelResidual LearningRateTransfer.Instance.K η T ^ 2 / 2) (1 / 4) 5 = {1 / LearningRateTransfer.Instance.K} ∧
     LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5 ≠ {1 / LearningRateTransfer.Instance.K} ∧
     (∃ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧ ∀ n Ws,
       LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 n Ws) (1 / 4) 5 (eta n Ws)) ∧

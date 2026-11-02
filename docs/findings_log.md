@@ -9,8 +9,8 @@ Refines the 2026-11-02 one-step entry. Proved in Lean (`tanh_lr_transfer_order_o
 window [1/4, 5]: for every T ≥ 1 the one-step root η* ∈ (3, 5) is still a root of the T-step limit output, so it
 minimises the T-step loss, and every executed argmin selector converges to the limit argmin set. The frozen-kernel
 model's T-step optimum is 1/K at every T (1/(TK) is only the root of the first-order Taylor expansion in η), so the
-network's optimal set differs from the kernel's by more than 3/2. Whether the set has other points (a second root
-≈ 1.52 at T = 2) is open. Exponents unaffected.
+network's optimal set contains a point more than 3/2 above it and is not {1/K}. Whether 1/K is in the set, and where
+its other points lie (numerically a second root ≈ 1.52 at T = 2, against 1/K ≈ 1.28), is open. Exponents unaffected.
 
 ## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the frozen-kernel optimum
 

@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.LearningRateTransfer.Uniform
 
-/-! Frozen-kernel gradient descent on one input with target one: the horizon-`T` loss is minimised
-exactly at `η = 1/K`. -/
+/-! Frozen-kernel gradient descent on one input with target one (r₀ = −1 encodes f₀ = 0, y = 1): the horizon-`T` loss
+is minimised exactly at `η = 1/K`. -/
 
 open Set
 
