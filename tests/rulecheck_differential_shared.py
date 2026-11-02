@@ -57,7 +57,6 @@ import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rule_memo, rules, solve
 from tensor_engine.exponents import Envelope, exact_key
-from tensor_engine.claims.core import regimes_active
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -741,12 +740,10 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
     done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
 
     def once(key, keep, compute) -> None:
-        """``compute()``, the queries of a call with arguments ``key`` (the graph is fixed while it evaluates: a repeat
-        records the same queries), run once: a repeat replays the claim reads and rule branches it logged, which the
-        evaluation under test reads (`solve._propagate`), as `rule_memo` does; inside a `regimes_read` it always runs."""
-        if regimes_active():
-            compute()
-        elif key in done:
+        """Record a call's queries once per key (rules are pure functions of their arguments and the graph is fixed
+        while it evaluates); a repeat replays the claim reads and rule branches the first run logged
+        (`solve._propagate`'s `claims_used` feeds `_unattained_inputs`)."""
+        if key in done:
             done[key][1].replay()
         else:
             done[key] = keep, rule_memo.recorded(compute)[1]
@@ -793,7 +790,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
-        def calls():
+        def compute():
             (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
             rng = random.Random(q)
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
@@ -809,7 +806,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
 
         devs = None if copies[1] is None else tuple(None if d is None else exact_key(d) for d in copies[1])
         once((fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
-              exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs), (op, a), calls)
+              exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs), (op, a), compute)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
