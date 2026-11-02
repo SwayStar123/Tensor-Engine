@@ -50,9 +50,10 @@ class Certificate:
 
 @dataclass
 class SearchNode:
-    """One node of an exhaustive disjunction search."""
+    """One node of an exhaustive disjunction search: a leaf, or a split on a `merged` group of disjunctions (child k
+    adds every member's k-th alternative)."""
 
-    split: int | None = None
+    split: tuple[int, ...] | None = None
     children: list["SearchNode"] = field(default_factory=list)
     leaf: Certificate | None = None
 
@@ -156,6 +157,39 @@ def violated(rows: Sequence[Row], point: Sequence[Fraction]):
 def satisfies(rows: Sequence[Row], point: Sequence[Fraction]) -> bool:
     """Whether ``point`` satisfies every row exactly."""
     return next(violated(rows, point), None) is None
+
+
+def _shift(row: Row, base: Row) -> Row:
+    form = dict(row[0])
+    for i, c in base[0].items():
+        form[i] = form.get(i, 0) - c
+    return {i: c for i, c in form.items() if c}, row[1] - base[1]
+
+
+def shifted(base: Sequence[Row], alternatives: Sequence[Row]) -> bool:
+    """Whether two disjunctions' k-th alternatives differ by the same row for every k (alternatives g_k + h_i): then
+    both hold exactly where one k has both k-th alternatives hold (take the k of least g_k)."""
+    shifts = [_shift(row, other) for row, other in zip(alternatives, base)]
+    return len(alternatives) == len(base) and all(shift == shifts[0] for shift in shifts)
+
+
+def _shifted_group(disjunctions: Sequence[Sequence[Row]], group: Sequence[int]) -> bool:
+    """A nonempty group of existing disjunctions, each `shifted` from the first (Lean's ``Solver.shiftedOk``)."""
+    return (bool(group) and all(0 <= d < len(disjunctions) for d in group)
+            and all(shifted(disjunctions[group[0]], disjunctions[d]) for d in group[1:]))
+
+
+def merged(disjunctions: Sequence[Sequence[Row]]) -> list[list[int]]:
+    """The disjunctions' indices in groups `shifted` from their first member, ordered by it (`shifted` is an
+    equivalence)."""
+    groups: list[list[int]] = []
+    for k, alternatives in enumerate(disjunctions):
+        group = next((group for group in groups if shifted(disjunctions[group[0]], alternatives)), None)
+        if group is None:
+            groups.append([k])
+        else:
+            group.append(k)
+    return groups
 
 
 def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
@@ -412,15 +446,16 @@ def search_check(certificate: SearchCertificate) -> bool:
             if not leaf.infeasible:
                 feasible.append(leaf.point)
             return True
-        if node.split is None or node.split not in remaining or node.split >= len(certificate.disjunctions):
+        if node.split is None or not _shifted_group(certificate.disjunctions, node.split):
             return False
-        alternatives = certificate.disjunctions[node.split]
-        if len(node.children) != len(alternatives):
+        if not all(d in remaining for d in node.split):
             return False
-        rest = list(remaining)
-        rest.remove(node.split)
-        return all(tree_ok(child, rest, rows + [alternative], fuel - 1)
-                   for alternative, child in zip(alternatives, node.children))
+        cases = len(certificate.disjunctions[node.split[0]])
+        if len(node.children) != cases:
+            return False
+        rest = [d for d in remaining if d not in node.split]
+        return all(tree_ok(child, rest, rows + [certificate.disjunctions[d][k] for d in node.split], fuel - 1)
+                   for k, child in enumerate(node.children))
 
     if not tree_ok(certificate.tree, list(range(len(certificate.disjunctions))), certificate.rows, 1000):
         return False
@@ -462,15 +497,19 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
         if node.split is None:
             problems.append(f"{where}: node has neither a split nor a leaf")
             return
-        if node.split not in remaining:
-            problems.append(f"{where}: split {node.split} is absent or repeated")
+        if not node.split or not all(d in remaining for d in node.split):
+            problems.append(f"{where}: split {node.split} is empty, absent or repeated")
             return
-        alternatives = certificate.disjunctions[node.split]
-        if len(node.children) != len(alternatives):
-            problems.append(f"{where}: split {node.split} has {len(node.children)} children, expected {len(alternatives)}")
-        rest = tuple(item for item in remaining if item != node.split)
-        for alternative, child in zip(alternatives, node.children):
-            visit(child, path_rows + [alternative], rest, f"{where}/{node.split}")
+        if not _shifted_group(certificate.disjunctions, node.split):
+            problems.append(f"{where}: split {node.split} merges disjunctions that are not shifted")
+            return
+        cases = len(certificate.disjunctions[node.split[0]])
+        if len(node.children) != cases:
+            problems.append(f"{where}: split {node.split} has {len(node.children)} children, expected {cases}")
+        rest = tuple(item for item in remaining if item not in node.split)
+        for k, child in enumerate(node.children):
+            visit(child, path_rows + [certificate.disjunctions[d][k] for d in node.split], rest,
+                  f"{where}/{','.join(map(str, node.split))}")
 
     visit(certificate.tree, list(expected_rows), tuple(range(len(certificate.disjunctions))), "root")
     if certificate.result is None:

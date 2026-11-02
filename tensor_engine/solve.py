@@ -65,7 +65,7 @@ import numpy as np
 from . import copies, primitives, rule_memo, rules
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
-                         violates as _violates)
+                         split_groups, violates as _violates)
 from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
@@ -1373,16 +1373,18 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             except Unbounded as unbounded:
                 if not choices:
                     raise
-                chosen = next((item for item in choices
-                               if any(v in unbounded.ray for alt in item.alternatives for v, _ in alt.coeffs)),
-                              choices[0])
+                groups = groups_of(choices)
+                chosen = next((group for group in groups if any(v in unbounded.ray for item in group
+                                                                for alt in item.alternatives for v, _ in alt.coeffs)),
+                              groups[0])
             else:
                 certificate = emitted[-1]
                 completion = _complete(solve_rows, index, weights, order, pinned, choices, solution, certificate.point)
                 if completion is not None:
                     certificate.point = completion
-                chosen = next((item for item in choices
-                               if _desideratum_level(exact_alternatives[id(item)], certificate.point) < 0), None)
+                chosen = next((group for group in groups_of(choices)
+                               if any(_desideratum_level(exact_alternatives[id(item)], certificate.point) < 0
+                                      for item in group)), None)
         except Infeasible:
             return SearchNode(leaf=empty_certificate(solve_rows)), None
         finally:
@@ -1393,16 +1395,19 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             certified = {v: certificate.point[index[v]] for v in variables}
             return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
         del emitted[start:]
-        rest = [item for item in choices if item is not chosen]
+        rest = [item for item in choices if all(item is not member for member in chosen)]
         children = []
         feasible = []
-        for alternative in chosen.alternatives:
-            child, branch = certify(solve_rows + [(alternative, chosen.why)], rest)
+        for k in range(len(chosen[0].alternatives)):
+            child, branch = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest)
             children.append(child)
             if branch is not None:
                 feasible.append(branch)
-        split = next(k for k, item in enumerate(disjunctions) if item is chosen)
+        split = tuple(next(j for j, item in enumerate(disjunctions) if item is member) for member in chosen)
         return SearchNode(split=split, children=children), (max(feasible, key=lambda item: item[0]) if feasible else None)
+
+    def groups_of(choices):
+        return [[item for item, _ in group] for group in split_groups(choices, index, weights)]
 
     plain = [(item.alternatives[0], item.why) for item in desiderata if len(item.alternatives) == 1]
     disjunctions = [item for item in desiderata if len(item.alternatives) > 1]

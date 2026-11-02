@@ -12,6 +12,7 @@ from unittest import mock
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
+from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
@@ -1004,3 +1005,114 @@ def test_complete_is_the_completion_read_off_the_expressions():
             finally:
                 solve._solve_memo.reset(token)
     assert {"declined", "solved", "rounded"} <= outcomes
+
+
+def _family(terms, shifts):
+    """Desiderata whose k-th alternatives are terms[k] + shift (one per shift), as `lp.merged` groups."""
+    return [solve.Desideratum("non_lazy", tuple(term + shift for term in terms), f"shifted by {shift}") for shift in shifts]
+
+
+def _merge_case(rng):
+    """Rows bounding four variables, and desiderata: shifted families (merged), a family with one alternative off the
+    shift, and lone ones (left unmerged); the expected groups by desideratum."""
+    variables = [Var("mu", str(k)) for k in range(4)]
+    rows = [(Affine(Mono.of(width=-3), ((v, F(sign)),)), "box") for v in variables for sign in (1, -1)]
+    rows += [(_random_affine(rng, variables), f"row {k}") for k in range(rng.randint(0, 3))]
+    desiderata, expected = [], []
+    for _ in range(rng.randint(1, 3)):
+        terms = [_random_affine(rng, variables) for _ in range(rng.randint(2, 3))]
+        family = _family(terms, [_random_affine(rng, variables) for _ in range(rng.randint(1, 3))])
+        if rng.random() < 0.3:      # one alternative off the shift: a desideratum of its own
+            off = family[-1].alternatives
+            family[-1] = replace(family[-1], alternatives=(off[0] + Mono.of(width=1),) + off[1:])
+            expected += [family[:-1], family[-1:]] if len(family) > 1 else [family]
+        else:
+            expected.append(family)
+        desiderata += family
+    for _ in range(rng.randint(0, 2)):
+        lone = solve.Desideratum("non_lazy", tuple(_random_affine(rng, variables) for _ in range(2)), "lone")
+        desiderata.append(lone)
+        expected.append([lone])
+    order = rng.sample(desiderata, len(desiderata))
+    return rows, variables, rng.sample(variables, 4), tuple(order), expected
+
+
+def test_merged_groups_are_exactly_the_shifted_families():
+    import random
+    rng = random.Random(3)
+    variables = [Var("mu", str(k)) for k in range(4)]
+    index = {v: i for i, v in enumerate(variables)}
+    for _ in range(200):
+        *_, desiderata, expected = _merge_case(rng)
+        groups = desiderata_module.split_groups(list(desiderata), index, {"width": F(1)})
+        got = {frozenset(id(d) for d, _ in group) for group in groups}
+        assert got == {frozenset(map(id, family)) for family in expected if family}
+        assert all(group == sorted(group, key=lambda item: desiderata.index(item[0])) for group in groups)
+
+
+def test_the_merged_case_split_finds_the_unmerged_maximum_and_certifies_it(monkeypatch):
+    """A split on each group of shifted desiderata (`lp.merged`) returns what the split on one desideratum at a time
+    returns (the same maximum, or the same failure) on random families, merged and unmerged ones mixed; its certified
+    search passes `verify` and the transcription of Lean's checker, and splits on merged groups."""
+    import random
+    from tensor_engine import lp
+    from tensor_engine.lp import search_check
+    rng = random.Random(4)
+    merged_splits = 0
+
+    def solved(case):
+        rows, variables, order, desiderata, _ = case
+        token, request_token = solve._solve_certificates.set([]), solve._branch_requests.set([])
+        try:
+            try:
+                result = solve._solve_axis(rows, variables, order, "width", {}, desiderata)
+            except (solve.Infeasible, solve.Unbounded) as error:
+                return type(error).__name__, None
+            (request,) = solve._branch_requests.get()
+            return result, solve._certify_branches(*request)
+        finally:
+            solve._branch_requests.reset(request_token)
+            solve._solve_certificates.reset(token)
+
+    def splits(node):
+        return ([] if node.split is None else [node.split]) + [s for child in node.children for s in splits(child)]
+
+    for _ in range(80):
+        case = _merge_case(rng)
+        merged_result, search = solved(case)
+        with monkeypatch.context() as patch:
+            patch.setattr(lp, "merged", lambda disjunctions: [[k] for k in range(len(disjunctions))])
+            unmerged_result, unmerged_search = solved(case)
+        assert merged_result == unmerged_result
+        if search is not None:
+            assert verify_certificate(search) == [] and search_check(search)
+            assert search.result == unmerged_search.result
+            merged_splits += sum(len(split) > 1 for split in splits(search.tree))
+    assert merged_splits
+
+
+def test_a_search_split_merging_unshifted_disjunctions_is_rejected():
+    """A tree that splits on a group whose alternatives are not one shift apart fails `verify` and Lean's checker."""
+    import random
+    from tensor_engine.lp import search_check
+    rng = random.Random(5)
+    while True:
+        rows, variables, order, desiderata, _ = _merge_case(rng)
+        token, request_token = solve._solve_certificates.set([]), solve._branch_requests.set([])
+        try:
+            try:
+                solve._solve_axis(rows, variables, order, "width", {}, desiderata)
+            except (solve.Infeasible, solve.Unbounded):
+                continue
+            search = solve._certify_branches(*solve._branch_requests.get()[0])
+        finally:
+            solve._branch_requests.reset(request_token)
+            solve._solve_certificates.reset(token)
+        if search.tree.split is not None and len(search.tree.split) > 1:
+            break
+    forged = copy.deepcopy(search)
+    first = forged.tree.split[0]
+    form, bound = forged.disjunctions[first][0]
+    forged.disjunctions[first][0] = (form, bound + 1)
+    assert any("not shifted" in problem for problem in verify_certificate(forged))
+    assert not search_check(forged)

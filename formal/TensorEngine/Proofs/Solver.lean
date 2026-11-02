@@ -241,6 +241,80 @@ lemma pin_map_fixed (pins : List ℕ) (pinValues : List (ℕ × ℚ)) (q : ℕ �
   have heq : q p.1 = p.2 := beq_iff_eq.mp (List.all_eq_true.mp hpvals p hpmem)
   exact_mod_cast heq.symm
 
+lemma rowShift_value (a b : Row) (x : ℕ → ℝ) :
+    evalR (rowShift a b).form x - ((rowShift a b).bound : ℝ) =
+      (evalR a.form x - (a.bound : ℝ)) - (evalR b.form x - (b.bound : ℝ)) := by
+  simp only [rowShift, evalR_append, evalR_neg]
+  push_cast
+  ring
+
+lemma sameRow_value (a b : Row) (h : sameRow a b = true) (x : ℕ → ℝ) :
+    evalR a.form x - (a.bound : ℝ) = evalR b.form x - (b.bound : ℝ) := by
+  simp only [sameRow, Bool.and_eq_true, beq_iff_eq] at h
+  have h0 := evalR_clean (rowShift a b).form x
+  rw [h.1, evalR_nil, rowShift, evalR_append, evalR_neg] at h0
+  rw [h.2]
+  linarith
+
+lemma getD_of_lt {α : Type*} (l : List α) (d : α) {i : ℕ} (h : i < l.length) : l.getD i d = l[i] := by
+  simp [List.getD_eq_getElem?_getD, h]
+
+/-- A `shiftedOk` group of disjunctions that all hold at `x` has one `k` whose alternatives all hold: the `k` of
+least value of the first member's alternative (the others are it shifted by a constant). -/
+lemma shiftedOk_common (ds : List (List Row)) (group : List ℕ) (h : shiftedOk ds group = true) (x : ℕ → ℝ)
+    (hd : DisjOk ds x) :
+    ∃ k < (ds.getD (group.headD 0) []).length, ∀ d ∈ group,
+      evalR (altRow ds d k).form x ≤ ((altRow ds d k).bound : ℝ) := by
+  cases group with
+  | nil => simp [shiftedOk] at h
+  | cons g group =>
+    simp only [shiftedOk] at h
+    split at h
+    next => simp at h
+    next base hg =>
+      have hbase : ds.getD g [] = base := by simp [List.getD_eq_getElem?_getD, hg]
+      let v : ℕ → ℝ := fun k => evalR (base.getD k ⟨[], 0⟩).form x - ((base.getD k ⟨[], 0⟩).bound : ℝ)
+      obtain ⟨r, hr, hrx⟩ := hd base (List.mem_of_getElem? hg)
+      obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hr
+      obtain ⟨k, hk, hmin⟩ := (Finset.range base.length).exists_min_image v ⟨j, Finset.mem_range.mpr hj⟩
+      have hk' : k < base.length := Finset.mem_range.mp hk
+      have hvj : v j ≤ 0 := by
+        simp only [v, getD_of_lt _ _ hj]
+        linarith
+      refine ⟨k, by simp only [List.headD_cons, hbase]; exact hk', ?_⟩
+      intro d hdg
+      have hvk : v k ≤ v j := hmin j (Finset.mem_range.mpr hj)
+      rcases List.mem_cons.mp hdg with rfl | hdm
+      · simp only [altRow, hbase]
+        have : v k ≤ 0 := le_trans hvk hvj
+        simp only [v] at this
+        linarith
+      · have hdd := List.all_eq_true.mp h d hdm
+        split at hdd
+        next => simp at hdd
+        next alts ha =>
+          simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hdd
+          obtain ⟨hlen, hsame⟩ := hdd
+          have hshift : ∀ i (hi : i < alts.length),
+              evalR alts[i].form x - (alts[i].bound : ℝ) =
+                v i + (evalR ((List.zipWith rowShift alts base).headD ⟨[], 0⟩).form x -
+                  (((List.zipWith rowShift alts base).headD ⟨[], 0⟩).bound : ℝ)) := by
+            intro i hi
+            have hiz : i < (List.zipWith rowShift alts base).length := by simp only [List.length_zipWith]; omega
+            have hs := sameRow_value _ _ (hsame _ (List.getElem_mem hiz)) x
+            rw [List.getElem_zipWith, rowShift_value] at hs
+            simp only [v, getD_of_lt _ _ (hlen ▸ hi)]
+            linarith
+          obtain ⟨r', hr', hr'x⟩ := hd alts (List.mem_of_getElem? ha)
+          obtain ⟨j', hj', rfl⟩ := List.mem_iff_getElem.mp hr'
+          have hvj' : v k ≤ v j' := hmin j' (Finset.mem_range.mpr (hlen ▸ hj'))
+          have hka : k < alts.length := hlen ▸ hk'
+          have e1 := hshift k hka
+          have e2 := hshift j' hj'
+          have hdget : ds.getD d [] = alts := by simp [List.getD_eq_getElem?_getD, ha]
+          simp only [altRow, hdget, getD_of_lt _ _ hka]
+          linarith
+
 /-- Every feasible point of the full union reaches a feasible leaf whose certified optimum is above it. -/
 lemma searchTree_bound (ds : List (List Row)) (pins : List ℕ) (pinValues : List (ℕ × ℚ))
     (objectives : List ℕ) (result : ℕ → ℚ) (baseRowCount : ℕ) :
@@ -271,27 +345,22 @@ lemma searchTree_bound (ds : List (List Row)) (pins : List ℕ) (pinValues : Lis
         simp only [Bool.and_eq_true] at hc
         exact (infeasibleOk_sound rows pins c.at c.infeasible hc.2 x hx
           (fun j hj => hfix j (hpins ▸ hj))).elim
-    | split d children =>
-      simp only [searchTreeOk] at ht
-      split at ht
-      next hnone => simp at ht
-      next alts hds =>
-        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at ht
-        obtain ⟨_, hchildren⟩ := ht.2
-        simp only [leavesLE, List.all_eq_true] at hl
-        obtain ⟨r, hr, hrx⟩ := hd alts (List.mem_of_getElem? hds)
-        obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hr
-        have hic : i < children.length := ht.2.1 ▸ hi
-        have htree := hchildren i hi
-        rw [List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hic] at htree
-        apply ih (remaining.erase d) (rows ++ [alts[i]]) children[i] htree (hl children[i] (List.getElem_mem hic)) x
-        · intro row hrow
-          rcases List.mem_append.mp hrow with hrow | hrow
-          · exact hx row hrow
-          · rw [List.mem_singleton.mp hrow]
-            exact hrx
-        · exact hd
-        · exact hp
+    | split group children =>
+      simp only [searchTreeOk, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at ht
+      obtain ⟨⟨⟨hshift, -⟩, hlen⟩, hchildren⟩ := ht
+      simp only [leavesLE, List.all_eq_true] at hl
+      obtain ⟨k, hk, hkx⟩ := shiftedOk_common ds group hshift x hd
+      have hkc : k < children.length := hlen ▸ hk
+      have htree := hchildren k hkc
+      rw [List.getElem?_eq_getElem hkc] at htree
+      apply ih _ (rows ++ group.map (altRow ds · k)) children[k] htree (hl children[k] (List.getElem_mem hkc)) x
+      · intro row hrow
+        rcases List.mem_append.mp hrow with hrow | hrow
+        · exact hx row hrow
+        · obtain ⟨d, hdg, rfl⟩ := List.mem_map.mp hrow
+          exact hkx d hdg
+      · exact hd
+      · exact hp
 
 /-- If every leaf is certified infeasible, the complete disjunctive LP has no real point. -/
 lemma searchTree_empty (ds : List (List Row)) (pins : List ℕ) (pinValues : List (ℕ × ℚ))
@@ -317,27 +386,22 @@ lemma searchTree_empty (ds : List (List Row)) (pins : List ℕ) (pinValues : Lis
         simp only [Bool.and_eq_true] at hc
         exact infeasibleOk_sound rows pins c.at c.infeasible hc.2 x hx
           (fun j hj => hfix j (hpins ▸ hj))
-    | split d children =>
-      simp only [searchTreeOk] at ht
-      split at ht
-      next hnone => simp at ht
-      next alts hds =>
-        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at ht
-        simp only [noFeasibleLeaves, List.all_eq_true] at hn
-        obtain ⟨r, hr, hrx⟩ := hd alts (List.mem_of_getElem? hds)
-        obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hr
-        have hic : i < children.length := ht.2.1 ▸ hi
-        have htree := ht.2.2 i hi
-        rw [List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hic] at htree
-        apply ih (remaining.erase d) (rows ++ [alts[i]]) children[i] htree
-          (hn children[i] (List.getElem_mem hic)) x
-        · intro row hrow
-          rcases List.mem_append.mp hrow with hrow | hrow
-          · exact hx row hrow
-          · rw [List.mem_singleton.mp hrow]
-            exact hrx
-        · exact hd
-        · exact hp
+    | split group children =>
+      simp only [searchTreeOk, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at ht
+      obtain ⟨⟨⟨hshift, -⟩, hlen⟩, hchildren⟩ := ht
+      simp only [noFeasibleLeaves, List.all_eq_true] at hn
+      obtain ⟨k, hk, hkx⟩ := shiftedOk_common ds group hshift x hd
+      have hkc : k < children.length := hlen ▸ hk
+      have htree := hchildren k hkc
+      rw [List.getElem?_eq_getElem hkc] at htree
+      apply ih _ (rows ++ group.map (altRow ds · k)) children[k] htree (hn children[k] (List.getElem_mem hkc)) x
+      · intro row hrow
+        rcases List.mem_append.mp hrow with hrow | hrow
+        · exact hx row hrow
+        · obtain ⟨d, hdg, rfl⟩ := List.mem_map.mp hrow
+          exact hkx d hdg
+      · exact hd
+      · exact hp
 
 /-- Soundness of any certificate the generator can emit, over the real semantics of the complete union. -/
 theorem searchCheck_sound (s : SearchCertificate) (h : searchCheck s = true) : SearchSound s := by

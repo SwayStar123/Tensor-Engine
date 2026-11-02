@@ -188,15 +188,24 @@ def _holds(alternatives: list[tuple], point: list) -> bool:
 def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
             pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...]) -> dict[Var, Fraction]:
     """The lexicographic maximum over the rows and the desiderata (at least one alternative of each holds): the largest
-    of the maxima over the polyhedra of one choice of alternatives, split on a desideratum no alternative of which holds
-    at the solution. A term that is only an upper bound makes it a relaxation: the maximum is exact only if it passes
-    `violates`, which the caller checks."""
+    of the maxima over the polyhedra of one choice of alternatives, split on a group of desiderata (`split_groups`) one
+    of which has no alternative holding at the solution. A term that is only an upper bound makes it a relaxation: the
+    maximum is exact only if it passes `violates`, which the caller checks."""
     return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
+
+
+def split_groups(choices, index: dict[Var, int], weights) -> list[list[tuple[Desideratum, list[tuple]]]]:
+    """The desiderata (with their `_alternative_forms`) in `lp.merged` groups: one split covers a group, its k-th case
+    holding every member's k-th alternative."""
+    from .lp import merged
+    forms = _alternative_forms(choices, index, weights)
+    return [[(choices[k], forms[k]) for k in group]
+            for group in merged([[(form, bound) for form, bound, *_ in alternatives] for alternatives in forms])]
 
 
 def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
     """One piece of the case split: the lexicographic maximum over the rows and ``pending`` desiderata, ``budget``
-    (a one-element list) LP solves left."""
+    (a one-element list) LP solves left. It splits on a group of desiderata (`split_groups`)."""
     from . import solve
     plain = [(d.alternatives[0], d.why) for d in pending if len(d.alternatives) == 1]
     choices = [d for d in pending if len(d.alternatives) > 1]
@@ -236,25 +245,28 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
                     raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
                 certificates.append(certificate)
             return solution
-        chosen = next((d for d, alternatives in zip(choices, _alternative_forms(choices, index, weights))
-                       if not _holds(alternatives, point)), None)
+        chosen = next((group for group in split_groups(choices, index, weights)
+                       if not all(_holds(alternatives, point) for _, alternatives in group)), None)
     except solve.Infeasible:
         raise infeasible() from None
     except solve.Unbounded as unbounded:
         if not choices:
             raise
-        # an alternative may bound it (the union is unbounded only if every piece is): split on a desideratum that reads
-        # a variable the unbounded direction moves
+        # an alternative may bound it (the union is unbounded only if every piece is): split on a group that reads a
+        # variable the unbounded direction moves
         solution = None
-        chosen = next((d for d in choices if any(v in unbounded.ray for alt in d.alternatives for v, _ in alt.coeffs)),
-                     choices[0])
+        groups = split_groups(choices, index, weights)
+        chosen = next((group for group in groups if any(v in unbounded.ray for d, _ in group for alt in d.alternatives
+                                                        for v, _ in alt.coeffs)), groups[0])
     if chosen is None:
         return solution
-    rest = [d for d in choices if d is not chosen]
+    members = [d for d, _ in chosen]
+    rest = [d for d in choices if all(d is not member for member in members)]
     best = None
-    for alt in chosen.alternatives:
+    for k in range(len(members[0].alternatives)):
         try:
-            result = split(rows + plain + [(alt, chosen.why)], variables, order, axis, pinned, rest, budget)
+            result = split(rows + plain + [(d.alternatives[k], d.why) for d in members], variables, order, axis, pinned,
+                           rest, budget)
         except solve.Infeasible:
             continue
         key = [result[v] for v in order if v not in pinned]
