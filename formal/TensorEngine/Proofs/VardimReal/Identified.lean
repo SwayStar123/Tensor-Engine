@@ -105,11 +105,10 @@ theorem tanh_real_ratio_instance (n : ℕ → Bool → ℕ)
       (fun m W => empiricalAverage tanhSpec (n m) (execute tanhSpec (n m) W 2) false fun u => ∑ j, u j)
       (tanhCross / (Real.sqrt 2 * Real.tanh 1)) := by
   rw [← tanh_real_ratio_limit.1]
-  refine netsor_master_vardim_real_deg1_test tanhSpec tanhRatio (fun c => ?_) tanh_lipschitzProgram false _
+  refine netsor_master_vardim_real_deg1_test tanhSpec tanhRatio tanhRatio_pos tanh_lipschitzProgram false _
     (pl1_of_lipschitz zero_le_one fun u v => ?_) n hn
-  · cases c <;> simp [tanhRatio]
-  · rw [one_mul, ← Finset.sum_sub_distrib]
-    exact Finset.abs_sum_le_sum_abs _ _
+  rw [one_mul, ← Finset.sum_sub_distrib]
+  exact Finset.abs_sum_le_sum_abs _ _
 
 #print axioms Spec.profileLimit_eq_realLimit
 #print axioms netsor_master_vardim_real_deg1_test

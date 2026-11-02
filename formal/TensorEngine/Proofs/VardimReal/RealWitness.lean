@@ -22,14 +22,24 @@ theorem tanh_strictMono : StrictMono Real.tanh := fun x y hxy => lt_of_not_ge fu
 theorem tanh_one_pos : 0 < Real.tanh 1 := by
   simpa using tanh_strictMono one_pos
 
+/-- Under H ~ N(0, tanh² 1), a nonnegative integrable f vanishing only at 0 has positive mean. -/
+theorem integral_pos_of_ne_zero {f : ℝ → ℝ} (hnn : ∀ x, 0 ≤ f x)
+    (hf : Integrable f (gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal)) (hs : ∀ x ≠ 0, f x ≠ 0) :
+    0 < ∫ x, f x ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal := by
+  have hv : (Real.tanh 1 ^ 2).toNNReal ≠ 0 := by
+    simpa using tanh_one_pos.ne'
+  rw [integral_pos_iff_support_of_nonneg hnn hf]
+  refine lt_of_lt_of_le ?_ (measure_mono fun x (hx : x ∈ ({0} : Set ℝ)ᶜ) => hs x hx)
+  rw [measure_compl (measurableSet_singleton 0) (measure_ne_top _ _),
+    gaussianReal_absolutelyContinuous 0 hv (Real.volume_singleton), measure_univ]
+  simp
+
 /-- E[H tanh(1 + H)] for H ~ N(0, tanh² 1). -/
 def tanhCross : ℝ := ∫ x, x * Real.tanh (1 + x) ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal
 
 /-- E[H tanh(1 + H)] = E[H (tanh(1 + H) - tanh 1)] > 0: the integrand is ≥ 0 and vanishes only at H = 0. -/
 theorem tanhCross_pos : 0 < tanhCross := by
   set μ := gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal
-  have hv : (Real.tanh 1 ^ 2).toNNReal ≠ 0 := by
-    simpa using tanh_one_pos.ne'
   have hid : Integrable (fun x : ℝ => x) μ := (memLp_id_gaussianReal 1).integrable le_rfl
   have hm : Integrable (fun x : ℝ => Real.tanh (1 + x) * x) μ :=
     hid.bdd_mul (c := 1) (ActLower.continuous_tanh.comp (continuous_const.add continuous_id)).aestronglyMeasurable
@@ -44,15 +54,10 @@ theorem tanhCross_pos : 0 < tanhCross := by
     · exact mul_nonneg_of_nonpos_of_nonpos h.le (sub_nonpos.2 (tanh_strictMono (by linarith)).le)
     · simp [h]
     · exact mul_nonneg h.le (sub_nonneg.2 (tanh_strictMono (by linarith)).le)
-  rw [hf, integral_pos_iff_support_of_nonneg hnn
-    ((hm.congr (.of_forall fun x => mul_comm _ _)).sub (hid.mul_const _) |>.congr
-      (.of_forall fun x => (mul_sub _ _ _).symm))]
-  have hsupp : {(0 : ℝ)}ᶜ ⊆ Function.support fun x : ℝ => x * (Real.tanh (1 + x) - Real.tanh 1) :=
+  rw [hf]
+  exact integral_pos_of_ne_zero hnn ((hm.congr (.of_forall fun x => mul_comm _ _)).sub (hid.mul_const _) |>.congr
+    (.of_forall fun x => (mul_sub _ _ _).symm))
     fun x hx => mul_ne_zero hx (sub_ne_zero.2 (tanh_strictMono.injective.ne (by simpa using hx)))
-  refine lt_of_lt_of_le ?_ (measure_mono hsupp)
-  rw [measure_compl (measurableSet_singleton 0) (measure_ne_top _ _),
-    gaussianReal_absolutelyContinuous 0 hv (Real.volume_singleton), measure_univ]
-  simp
 
 variable (ρ : Bool → ℝ)
 
@@ -62,6 +67,9 @@ theorem tanh_lipschitzProgram : LipschitzProgram tanhSpec 2 1 :=
 
 /-- The irrational class ratios ρ_false = √2, ρ_true = 1. -/
 def tanhRatio (c : Bool) : ℝ := if c then 1 else Real.sqrt 2
+
+theorem tanhRatio_pos (c : Bool) : 0 < tanhRatio c := by
+  cases c <;> simp [tanhRatio]
 
 theorem tanh_rowInput_zero {k : ℕ} (z : Fin k → ℝ) : tanhSpec.rowInput z 0 = Real.tanh 1 := by
   simp [Spec.rowInput, tanhSpec]
@@ -157,9 +165,7 @@ theorem tanh_real_ratio_limit :
       0 < tanhSpec.realLimit (T := 2) tanhRatio false (fun u => ∑ j, u j) ∧
       tanhSpec.realLimit (T := 2) (fun _ => 1) false (fun u => ∑ j, u j) =
         Real.sqrt 2 * tanhSpec.realLimit (T := 2) tanhRatio false (fun u => ∑ j, u j) := by
-  have hρ : ∀ c, 0 < tanhRatio c := fun c => by
-    cases c <;> simp [tanhRatio]
-  have hlim := tanh_realLimit tanhRatio hρ
+  have hlim := tanh_realLimit tanhRatio tanhRatio_pos
   have h2 : Real.sqrt 2 ≠ 0 := by positivity
   have ht := tanh_one_pos.ne'
   simp only [tanhRatio, ite_true, Bool.false_eq_true, ite_false] at hlim
@@ -171,6 +177,7 @@ theorem tanh_real_ratio_limit :
   · rw [tanh_realLimit _ fun _ => one_pos, hlim]
     field_simp
 
+#print axioms integral_pos_of_ne_zero
 #print axioms tanhCross_pos
 #print axioms tanh_real_ratio_limit
 

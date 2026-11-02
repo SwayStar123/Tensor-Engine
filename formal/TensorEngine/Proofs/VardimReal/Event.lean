@@ -14,6 +14,18 @@ def historySize (N : C → ℕ) {k : ℕ} (H : Fin k → ℕ → ℝ) (j : Fin k
   ‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass j)) => H j i)‖ /
     Real.sqrt (N (S.outputClass j))
 
+/-- A class history column is bounded by the normalized size of its vector. -/
+theorem history_norm_le (hN : ∀ c, 0 < N c) {k : ℕ} (H : Fin k → ℕ → ℝ) (c : C) (j : Fin k) :
+    ‖(WithLp.toLp 2 fun i : Fin (N c) => history S c H i j)‖ ≤ Real.sqrt (N c) * historySize S N H j := by
+  by_cases hc : S.outputClass j = c
+  · simp only [history, hc, ite_true, historySize]
+    rw [hc, mul_div_cancel₀ _ (Real.sqrt_pos.2 (by exact_mod_cast hN c)).ne']
+  · have hz : (WithLp.toLp 2 fun i : Fin (N c) => history S c H i j) = 0 := by
+      ext i
+      simp [history, hc]
+    rw [hz, norm_zero]
+    exact mul_nonneg (Real.sqrt_nonneg _) (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
+
 /-- A normalized nonlinear input is bounded by its bias and the sum of normalized history norms. -/
 theorem input_norm_bound (hN : ∀ c, 0 < N c) {k : ℕ} (H : Fin k → ℕ → ℝ)
     {L : ℝ} (hL : 0 ≤ L)
@@ -26,50 +38,40 @@ theorem input_norm_bound (hN : ∀ c, 0 < N c) {k : ℕ} (H : Fin k → ℕ → 
   let z : Vec (N c) := WithLp.toLp 2 fun _ => b
   let g : Fin k → Vec (N c) := fun j => WithLp.toLp 2 fun i => history S c H i j
   have hd : 0 < Real.sqrt (N c) := Real.sqrt_pos.2 (by exact_mod_cast hN c)
-  have hg : ∀ j, ‖g j‖ ≤ Real.sqrt (N c) * historySize S N H j := by
-    intro j
-    by_cases hc : S.outputClass j = c
-    · simp only [g, history, hc, ite_true, historySize]
-      rw [hc, mul_div_cancel₀ _ hd.ne']
-    · have hz : g j = 0 := by
-        ext i
-        simp [g, history, hc]
-      rw [hz, norm_zero]
-      exact mul_nonneg hd.le (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
   have hf : ‖inputE S N H - z‖ ≤ L * ∑ j, ‖g j‖ := by
     apply norm_le_sum _ g hL
     intro i
     simpa only [inputE, PiLp.sub_apply, PiLp.toLp_apply, z, input,
       hMF _ 0 _, b, g, Pi.zero_apply, sub_zero, c] using hLip (history S c H i) 0
-  have hz : ‖z‖ = |b| * Real.sqrt (N c) := by
-    apply (sq_eq_sq₀ (norm_nonneg _) (by positivity)).1
-    simp [EuclideanSpace.real_norm_sq_eq, z, mul_pow, Real.sq_sqrt, sq_abs, mul_comm]
   apply (div_le_iff₀ hd).2
   have hh : ∑ j, ‖g j‖ ≤ Real.sqrt (N c) * ∑ j, historySize S N H j := by
-    simpa only [mul_sum] using sum_le_sum (fun j _ => hg j)
+    simpa only [mul_sum] using sum_le_sum (fun j _ => history_norm_le S hN H c j)
   have ht := norm_add_le (inputE S N H - z) z
-  rw [sub_add_cancel, hz] at ht
+  rw [sub_add_cancel, norm_const_vec] at ht
   have hm := mul_le_mul_of_nonneg_left hh hL
   dsimp [b] at *
   nlinarith
 
-/-- One operator event controls both executed orientations. -/
-theorem next_norm_bound_event (W : WIdx S N → ℝ) {k : ℕ} (H : Fin k → ℕ → ℝ)
-    {K : ℝ} (hK0 : 0 ≤ K)
+omit [DecidableEq C] in
+/-- One operator event bounds instruction k's matrix in its executed orientation, on any input x. -/
+theorem oriented_operator_bound (W : WIdx S N → ℝ) (k : ℕ) (x : ℕ → ℝ) {K : ℝ} (hK0 : 0 ≤ K)
     (hK : ∀ v, ‖linearE (factor S N (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖) :
-    ‖nextE S N W H‖ ≤ K * ‖inputE S N H‖ := by
-  unfold nextE inputE Spec.outputClass Spec.inputClass
+    ‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass k)) => (if S.tr k then
+        extend (Ops.linearT (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
+      else extend (Ops.linear (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)) i)‖ ≤
+      K * ‖(WithLp.toLp 2 fun i : Fin (N (S.inputClass k)) => x i)‖ := by
+  unfold Spec.outputClass Spec.inputClass
   cases ht : S.tr k
-  · convert hK (WithLp.toLp 2 fun i => input S N H i) using 1
+  · convert hK (WithLp.toLp 2 fun i => x i) using 1
     · congr 1
       ext i
-      simp [next, ht, extend, linearE]
+      simp [extend, linearE]
     · rfl
   · convert transpose_operator_bound (factor S N (S.mat k)) (matrix S W (S.mat k))
-      hK0 hK (WithLp.toLp 2 fun i => input S N H i) using 1
+      hK0 hK (WithLp.toLp 2 fun i => x i) using 1
     · congr 1
       ext i
-      simp [next, ht, extend]
+      simp [extend]
     · rfl
 
 /-- Bias budget for the evaluator's empty initial history. -/
@@ -92,7 +94,8 @@ theorem execution_size_recursion {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : �
   have hd : 0 < d := Real.sqrt_pos.2 (by exact_mod_cast P.large_pos _)
   have hb : 0 < b := Real.sqrt_pos.2 (by exact_mod_cast P.large_pos _)
   have hI := input_norm_bound S P.large_pos H P.L_nonneg (P.momentFree k hk) (P.lipschitz k hk)
-  have hO := next_norm_bound_event S W H P.K_nonneg (P.operator (S.mat k))
+  have hO : ‖nextE S N W H‖ ≤ K * ‖inputE S N H‖ :=
+    oriented_operator_bound S W k (input S N H) P.K_nonneg (P.operator (S.mat k))
   have hh : ∀ j : Fin k, historySize S N H j =
       ‖nextE S N W (execute S N W j)‖ / Real.sqrt (N (S.outputClass j)) := by
     intro j

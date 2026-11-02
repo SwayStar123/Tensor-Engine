@@ -77,6 +77,6 @@ theorem cdc_master_real_ratios_identity_holds : cdc_master_real_ratios_identity 
 
 theorem cdc_plus_master_real_ratios_identity_holds : cdc_plus_master_real_ratios_identity := by
   intro C _ _ S ρ hρ T L Lψ J hLψ c ψ hψ n hn
-  exact VardimReal.netsor_plus_master_vardim_real_lipschitz S ρ hρ J hLψ c ψ hψ n hn
+  exact VardimReal.netsor_plus_master_vardim_real_lipschitz S ρ hρ J c ψ (VardimReal.pl1_of_lipschitz hLψ hψ) n hn
 
 end TensorEngine
