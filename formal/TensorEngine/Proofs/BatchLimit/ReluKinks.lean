@@ -1,4 +1,4 @@
-/- The kinks of the relu batch expressions at every stage (round 6), for the trained averages at the horizon.
+/- The kinks of the relu batch expressions at every stage, for the trained averages at the horizon.
 
    `KinksOK` speaks about each instruction's own expression at its own stage: relu(h1_s) at fIdx s, the moment
    v_s relu(h2_s) at outIdx s. The trained quantities are read at the horizon K, through the expressions `h1E K s`,

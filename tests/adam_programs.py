@@ -128,6 +128,22 @@ def check_limit(make_prog, make_mutated, idx, keys, zero_keys, samples, seeds_li
     return mean[:k], lim[:k], mut, bound[:k]
 
 
+def check_concentration(draw, widths, seeds, control):
+    """Width concentration of the shipped runs. ``draw(n, seed)`` returns the statistics (outputs) of one run at width n,
+    ``control(n, seed)`` one that does not concentrate (a single hidden coordinate). Null: the spread across seeds does
+    not depend on the width (log-log slope 0). With s seeds the s.e. of one log std is 1/sqrt(2(s - 1)), so the slope
+    over `widths` has s.e. ~ 0.09 at 3 widths a factor 4 apart and 16 seeds; the claim (spread ~ n^(-1/2)) is rejected
+    above -0.25 (2.7 s.e. from both the null and -1/2). The control must stay above it."""
+    def slopes(fn):
+        stds = np.array([np.std([fn(n, s) for s in range(seeds)], axis=0, ddof=1) for n in widths])
+        return stds, np.polyfit(np.log(widths), np.log(stds), 1)[0]
+    stds, slope = slopes(draw)
+    assert np.all(slope < -0.25), (stds, slope)
+    stds_c, slope_c = slopes(control)
+    assert np.all(slope_c > -0.25), (stds_c, slope_c)
+    return stds
+
+
 def f_instr(t):
     """The instruction of the forward use of W at step t."""
     return 2 + 3 * t

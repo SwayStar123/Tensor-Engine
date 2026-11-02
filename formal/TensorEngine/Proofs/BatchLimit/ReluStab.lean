@@ -1,4 +1,4 @@
-/- The relu batch program is stable along its frozen program (round 6): the hypotheses of `netsorPW_master_frozen`.
+/- The relu batch program is stable along its frozen program: the hypotheses of `netsorPW_master_frozen`.
 
    Along the frozen arrays (the program with its moments replaced by their limits, `Programs.GenX.phiFrozen`) every
    input of the relu batch program (`Cfg.tPhi` with act = relu, act' = relu') is mean-square stable and every moment

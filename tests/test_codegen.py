@@ -13,6 +13,7 @@ from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import MultiplierFree, UnitInit
 from tensor_engine.codegen import generate
+from tensor_engine.init_law import stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 
 from tensor_engine.model_zoo.torch_models import GPT, MLP
@@ -40,6 +41,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     code = generate(traced, model, rules, {"width": width, **depths}, base_lr, base_eps, factors=factors,
                     base_weight_decay=base_weight_decay,
                     numeric_scales=scales, init_law=init_law)
+    assert code.stated == stated(init_law, traced.graph)
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()
@@ -89,7 +91,7 @@ def test_readme_mlp():
     _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8)
 
 
-@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+@pytest.mark.parametrize("init_law", ["gaussian", "uniform", "orthogonal"])
 def test_small_gpt_with_tied_head_multiplier(init_law):
     traced = trace(lambda w: GPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"}, free={"lm_head": ("width",)})
     d = derive(traced.graph)

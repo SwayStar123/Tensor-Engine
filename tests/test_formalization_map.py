@@ -185,7 +185,7 @@ def test_only_the_serialised_assumption_loader_builds_a_computed_name():
     assert set(computed) == {"rules_data._load_stated"}
 
 
-def test_the_static_scan_reads_inline_conditional_and_prefixed_names():
+def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
     import ast
     source = '''
 PREFIX = "mean at "
@@ -198,6 +198,7 @@ class P:
         b = Stated("x" if flag else "y", "s")
         c = Stated(f"{PREFIX}{op.name}", "s")
         d = Stated(f"{op.name} at", "s")
+        e = Stated(PREFIX, "s")
         return Stated(op.name, "s")
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
@@ -205,7 +206,7 @@ class P:
     assert visitor.calls == [(["top"], "m.TOP", ("c1",), ()), (["annotated"], "m.ANNOTATED", (), ()),
                              (["held"], "m.P.assumes", (), ("c2",)),
                              (["inline"], "m.P.rule", (), ()), (["x", "y"], "m.P.rule", (), ()),
-                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ())]
+                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ()), (["mean at "], "m.P.rule", (), ())]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
 
 
