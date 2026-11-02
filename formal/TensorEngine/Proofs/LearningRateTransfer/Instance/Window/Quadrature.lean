@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.Gelu.Cdf
+import TensorEngine.Proofs.ErfBridge.Total
 
 /-! Quadrature inputs of the order-one window certificate: the midpoint rule (`midpoint_rule`), the Gaussian tail
 beyond 8 (`gaussian_tail`) and the regularity of every integrand the certificate integrates (`integrand_regular`). -/
@@ -195,10 +196,6 @@ theorem gaussian_tail : GaussianTail := by
 private lemma continuous_erf : Continuous fun x : ℝ => (ScalarErf.erf x : ℝ) :=
   continuous_const.mul (continuous_normCdf.comp (continuous_const.mul continuous_id)) |>.sub continuous_const
 
-private lemma erf_neg' (x : ℝ) : (ScalarErf.erf (-x) : ℝ) = -(ScalarErf.erf x : ℝ) := by
-  simp only [erf_real, mul_neg, normCdf_neg]
-  ring
-
 private lemma abs_erf_le_one (x : ℝ) : |(ScalarErf.erf x : ℝ)| ≤ 1 := by
   rw [erf_real, abs_le]
   constructor <;> linarith [normCdf_nonneg (Real.sqrt 2 * x), normCdf_le_one (Real.sqrt 2 * x)]
@@ -343,7 +340,7 @@ private lemma mixGv_neg (μ v : ℝ) : mixGv (-μ) v = mixGv μ v := by
   simp [mixGv, mixGj]
 
 private lemma mixM_neg (μ v : ℝ) : mixM (-μ) v = -mixM μ v := by
-  simp [mixM, erf_neg', neg_div, Finset.sum_neg_distrib]
+  simp [mixM, ErfBridge.erf_neg, neg_div, Finset.sum_neg_distrib]
 
 private lemma mixMv_neg (μ v : ℝ) : mixMv (-μ) v = -mixMv μ v := by
   simp [mixMv, mixGj, neg_div, Finset.sum_neg_distrib]
