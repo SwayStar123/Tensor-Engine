@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (14837 of 174926 lines); **claim-count share: 22%** (152 of 698 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 20%** (34602 of 174926 lines).
+- **single-source (claims the engine reads): 8%** (14837 of 174929 lines); **claim-count share: 22%** (152 of 698 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 20%** (34602 of 174929 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 28%; 28% including TP. Generated Lean is not counted in those hand-written shares: 31210 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -71,7 +71,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | TP | 248 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 5985 | 3.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 51077 | 29.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 65977 | 37.7% | none (research) |
+| research | 65980 | 37.7% | none (research) |
 | unreached | 2152 | 1.2% | none (no root uses it) |
 
 ### Per area
@@ -83,7 +83,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Programs | 33484 | 1% | extra | 0 / 35 | - | 766 (0) |
 | RuleCheck | 14219 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | Blocks | 14171 | 0% | extra | 0 / 40 | - | 506 (0) |
-| LrTransfer | 8024 | 0% | research | 0 / 3 | - | 41 (0) |
+| LrTransfer | 8027 | 0% | research | 0 / 3 | - | 41 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AdamBatch | 5460 | 0% | research | 0 / 20 | - | 370 (0) |
 | BatchLimit | 4750 | 0% | research | 0 / 16 | - | 207 (0) |
