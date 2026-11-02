@@ -1,4 +1,13 @@
 # Done
+- **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
+  irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
+- **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
+  moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
+  recursion (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): the limit exists via the exact
+  `VardimReal.execute` ↔ `Blocks.bvars` bridge, commensurate limits equal the recursion at their profiles, and
+  ρ ↦ E ψ(Z_ρ) is continuous through rank changes. The Lean witness limit (`tanh_real_ratio_limit`) is proved positive
+  and ratio-dependent. The engine test runs the three-instruction program as an engine graph through `LimitModel` at
+  base sizes (√2, 1) and (1, 1) against a Python transcription of the claim's recursion at each ratio, both classes.
 - **Task 54 round 4: symmetric block-depth-two separation (2026-11-01).** The α=½ true first-order
   term `|halfSecondLinear|` is ≥2⁻¹⁴c₀²η₀ with probability →1 on the matched n=L⁴ family, so the α=½ relative gap →0;
   `secondSGD_depth_scale_separation` now compares relative gaps on both sides.

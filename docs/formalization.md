@@ -931,7 +931,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 Entries i.i.d. from a standardised law μ (mean 0, variance 1; the init rule fixes the variance); only the n×n hidden
 matrices are drawn from μ, input maps, readouts and biases keep the Gaussian law. Limit = the Gaussian init's, in
 probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
-- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (Lean: tanh; GELU, SiLU on paper; not relu), entries with
+- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (Lean: tanh, SiLU; GELU on paper; not relu), entries with
   every moment (`netsor_general_master_univ`) or sub-Gaussian (`_subg`; bounded laws: uniform, Rademacher): every
   pseudo-Lipschitz test function of every degree. Route: Golikov–Yang J.3 moment bounds + entry Lindeberg swap, the
   Gaussian theorem as a black box for the limit, then mollification
@@ -966,8 +966,10 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   non-layered reuse); first missing lemma: uniform single-coordinate moments of such programs under non-Gaussian
   entries (the cavity bound `moment_gvarsT` for degree > 0: ‖φ(a) − φ(b)‖₂ then needs ‖a‖∞ = O(1), which the
   cavity induction does not give); with it, mollification + `Haar.msToZero_rowwise_pl` would close the degree-1 step
-- [ ] Open: rectangular hidden matrices (iid and Haar); first missing lemma: the Gaussian master theorem for variable
-  dimensions n_k = ρ_k n (TP3's NETSOR⊤ VarDim), not in the repo
+- [x] Rectangular iid class (a), fixed integer class sizes: `Blocks.block_master_univ` and
+  `Blocks.CDC.classRows_master_univ`; moment-free, smooth polynomial-growth scalar maps, standardized entries with
+  every absolute moment finite, pseudo-Lipschitz tests of every degree. See the VarDim scope below.
+- [ ] Open: arbitrary asymptotic dimension ratios and rectangular Haar; first missing lemmas below.
 - [ ] Open: Lipschitz φ under finite moments instead of sub-Gaussian; first missing lemma: ‖W/√n‖ = O(1) in probability
   under finite fourth moments (Bai–Yin / Latała; not in Mathlib)
 - [ ] Open: relu SGD / backprop; first missing lemma: the rowwise closeness for relu' (a step function), a no-atom
@@ -1623,12 +1625,68 @@ New area `Blocks` (44 claims with task 33; `Generated` / `Axioms/Blocks.lean`; t
 - [x] MoE softmax gates over a fixed number of experts per block and moment-normalised gates (`block_moe_group_softmax`, `block_moe_normalised_gate`; `MoeGroup.lean`).
 - [x] Piecewise block nonlinearities and top-k MoE: the piecewise master theorem lifted through the block embedding with a block-level no-atom hypothesis (`block_master_piecewise`, `PwBlock.lean`); single-use programs (rank stable, diagonal limit row map, no ties; `block_single_use`, `SingleUse.lean`); top-k selection and gates as piecewise expressions (`block_topk_gates`, `TopK.lean`); the top-k MoE layer with every hypothesis discharged and its witness (`block_moe_topk`, `block_moe_topk_witness`, `MoeTopK.lean`); the shared router (`block_moe_shared_router`, `MoeShared.lean`); the growing-expert witness (`block_moe_expert_witness`, `MoeWit.lean`); piecewise statistics with moment-dependent kinks (`block_master_stat_piecewise`, `StatPw.lean`).
 - [x] One SGD step of the top-k MoE layer: block-local limit with the step-1 no-tie lemma proved (`block_moe_train_step`, `TopKExpr.lean`, `MoeTrain.lean`, `MoeTrainTie.lean`), executed-run equality and executed limits (`block_moe_train_exec`, `MoeTrainExec.lean`), gradient correctness at tie-free weights and almost surely (`block_moe_train_grad`, `MoeTrainGrad.lean`, `MoeTrainAE.lean`).
-- [ ] Next (todo P0.7.2): T >= 2 steps with a trained stream / readout (rank stability of the training program, or a hypercontractive L^p bound for W delta), MoE training beyond one step and a trained MoE witness, top-k over a growing number of experts, unbounded random-stream statistics, class programs at real ratios with unbounded nonlinearities.
+- [ ] Next (todo P0.7.2): T >= 2 steps with a trained stream / readout (rank stability of the training program, or a hypercontractive L^p bound for W delta), MoE training beyond one step and a trained MoE witness, top-k over a growing number of experts, a class-level recursion for general block nonlinearities (scalar CDC case below), unbounded random-stream statistics, class programs at real ratios with unbounded nonlinearities.
 Statement review (executed = the dense network run with `Ops.linear` / `Ops.linearT` / `Ops.contract` / `Ops.causalSoftmax` / ..., Gaussian weights at init; embedded = the square program of `Programs.GenX`):
 - Identities (`block_embedding_exact`, `block_train_exec`, `block_train_grad`, `block_class_zdot`, `block_moe_train_exec`): hold at every width and weight value; they are not limit statements. `block_train_exec`: the executed network is a frozen-stream, readout r = 1, SGD lr eta n run on Q, K, V, O (muP gauge). `block_moe_train_exec` is the step with the selection held fixed in the backward, as torch's autograd; `block_moe_train_grad` is a directional (Gateaux) derivative at tie-free weights with act differentiable at the pre-activations, almost surely, at the initial weights only.
 - Limit statements (`block_master_theorem`, `block_master_free`, `block_moments`, `block_attention_heads`, `block_attention_backward`, `block_train_limit`, `block_train_all_one`, the random-stream and MoE theorems): convergence in probability for Gaussian weights, no rate (the block master theorem and moments also a.s. with bad events in any rate ideal: `block_master_rate`). Hypotheses that can fail: BlockPL (division by a moment, top-k and discontinuities need the piecewise route); rank stability of the embedded program with moments (vacuous without zero pivots, implied without moment-dependent inputs); `block_master_free` needs inputs that do not read moments; the limit is defined through the embedded row map, not a class-level recursion; the init theorems say nothing about the weights after training. `block_train_all_one` needs distinct tokens and exactly one step; `block_train_limit` freezes the stream and readout.
 - Witnesses (`block_zdot_ratio`, `block_attention_witness`, `block_mqa_conditional_limit`, `block_gqa_*`, `block_train_witness`, `block_moe_*_witness`): the Z-dot witness has a nonzero limit d with Chebyshev bound 2d/(eps^2 m), nontrivial from m ~ 2d/eps^2; the attention witnesses use deterministic orthogonal inputs and two positions (the stream is not random there), tau != 0 (exactly 0 at tau = 0), and rows exactly iid at every m; the MQA witness shows the limit is random (continuous conditional limit, 0 at K = 0, positive at K_0 = e_0); the trained witness has probe points with explicit nonzero values; the top-k witness shows a strict (0, 1) frequency, the exact value k/N is numerical only; no Lean witness exists for the all-trained program, for the trained MoE statistics (f1's limit is 0.17 numerically) or for the shared router's d -> infinity regime.
 - Prose limits: `block_attention_backward` has no separate computation that its own Z-dot contribution is nonzero (nondegeneracy by the general theorem plus Monte Carlo: the gradient energy's spread shrinks like 1/sqrt(m), 0.79 -> 0.086 for m = 8 -> 512); `block_moe_experts` and `block_moe_group_softmax` have Monte Carlo evidence only for a nonzero limit; `block_moe_train_step` needs an activation with a Lebesgue-null zero set; GQA witnesses read the key matrix as a submatrix of a square W_K and cover two-head statistics; MQA is bounded statistics and contiguous equal groups, with the spread Var(h)/G tested not proved; `block_random_*` are bounded statistics with `K_o` a master-theorem moment, not a closed form; test functions of two different block positions are not block statistics.
+
+### VarDim (task 56; `claims/vardim.py`)
+- **Proved in Lean:** `Blocks.CDC.netsor_master_vardim_commensurate` for scalar `JointPL` maps and moment-free inputs:
+  the actual dense class averages converge in probability to test expectations under `canonicalClassRow`. `blockZ_eq_canonicalRow`
+  identifies the embedded law's Gaussian-plus-adjoint-regression representation. The correction lies in the earlier
+  opposite-input span and satisfies `E[X_i dot_k] = (inD/outD) E[hat_i X_k]` for source-normalized inputs;
+  proportional Grams prove compatibility at zero pivots, and the correction function is unique. This is TP3's
+  covariance/Gram–Schmidt characterization; an independent recursive evaluator and an explicit Moore–Penrose API
+  are not constructed. `_univ` gives the same law for class (a), with scalar `PolySmooth` and every entry moment finite.
+  `netsor_plus_master_vardim_commensurate` allows moment feedback under the original embedded rank-stability
+  condition: `blockZ_frozen` transports the characterization through the program's own computed limit moments.
+  `limitMoment_eq_classLimit` proves their scalar expectation recurrence. `netsor_master_square_of_vardim` and
+  `netsor_plus_master_square_of_vardim` derive the unit-size CDC case; covariance and regression factors become 1.
+- **Proved in Lean:** coordinatewise `Blocks.CDC.Spec`, dimensions `m * size(c)` with fixed positive natural sizes;
+  exact dense execution and class permutation symmetry. `classRows_master_stable` gives every pseudo-Lipschitz
+  class average under scalar `JointPL` and embedded rank stability; `classRows_master` discharges rank stability for
+  moment-free inputs. `classZ_iid_stable` is a literal product-law identity; `classLimit_factorization_all_stable`
+  covers product tests of every degree. The four squared forward channels have mean 1, second moment 3 and product
+  expectation 1 (`fourFactor_nonconstant`, `fourExpansion_factorization`).
+- **Proved in Lean:** `hasGaussianLaw_blockHat` and `integral_blockHat` give centered jointly Gaussian hats.
+  For moment-free `JointPL` programs, `blockHat_kernel_canonical` gives their input Gram `E[XY]` under the same `canonicalClassRow` law as the master,
+  with forward factor 1 and transpose factor `size(target)/size(source)`, including singular Grams and arbitrary reuse.
+  Scalar input tests include instruction scales. TP3 §2.7 keeps entry variance `σ²/m` for the original matrix and its transpose;
+  with transposed fan-in `n`, this is `σ_transpose²/n` where `σ_transpose² = (n/m)σ²`.
+- **Proved in Lean:** `Backprop.master_forward_executed` and `Backprop.master_executed` specialize the new CDC master
+  to the `m → d*m → m` ReLU MLP, then reuse the down matrix transposed on the output cotangent 1. Forward energy
+  tends to 1/2 and the cotangent at the ReLU output has energy 1/d. At d=4 the stored up/down ratios are 4 and 1/4;
+  original fan-in normalization gives backward energy 1/4. `Backprop.Stacked` transfers both limits to m broadcast
+  heads of fixed positive head dimension by exact execution identities. The derivative of loss=sum(output) with
+  respect to the ReLU output is proved; this is the down-projection backward pass at initialization.
+- **Proved in Lean:** `expansion_canonicalDot` computes the nonzero correction `Ż=d·X=d`; centered hats and the new
+  master give output mean d (`expansion_canonical_master`). `MomentWitness` uses actual empirical mean-square μ in
+  `(1+μ)*u`, proves non-`MomentFree` input and original rank stability from distinct single-use matrices, and proves
+  feedback already at width one cannot be replaced by a fixed scalar. Its NETSOR+ output energy tends to 4 (`plus_master_energy`).
+  `siluExpansion_rademacher_master` uses shipped `Ops.silu`, proved nonlinear and `PolySmooth`, in a forward–SiLU–transpose
+  program; the new universality master gives mean d/2 under Rademacher entries. All witness hypotheses are discharged.
+- **Proved in Lean:** `RectangularTranspose.mean_tendsto` covers arbitrary positive dimension sequences with
+  `m → ∞`, `n/m → ρ`, even `ρ = 0`, for the two-use network `WᵀW1/m`; its mean tends to ρ with centered MSE `2n/m²`.
+- **Numerical evidence:** `tests/test_claims_vardim.py` uses `Graph → derive_for → parameterize → GraphModel/LimitModel`,
+  checking emitted fan-in exponents, `GrownMatrix.gauss.rho`, dense/stacked forward energy 1/2 and actual tape/autograd
+  cotangent energy 1/d. It also checks shipped SiLU on the Rademacher witness.
+  These Python comparisons are not a Lean proof of the TP calculator. Initialization only; no trained-limit claim.
+- **Proved in Lean:** `VardimReal.netsor_master_vardim_real_lipschitz` (claim `cdc_master_real_ratios`): for an engine
+  program (`VardimReal.execute`, no external inputs) whose first T inputs ignore the moments, with σφ(0,·) and ψ
+  ℓ¹-Lipschitz, every width sequence with `n_c(m)/m → ρ_c > 0` has its class average of ψ converge in probability to
+  E ψ(Z_ρ) (`Spec.realLimit`, the real-ratio recursion of `RealRecursion`: hat covariance t_B E[XX'], correction
+  γ_B⁻¹C⁺b). Route: `real_ratio_limit_exists` (limit of the commensurate limits at rational profiles, via
+  `VardimReal.Bridge`); `RealBridge` (each commensurate limit is the recursion at its profile s_j/D_j, no rank
+  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, via
+  `Identify.gaussian_covariance_solution`, `normalEquations_L2`, `psd_sqrt_coupling`); shared layers `RealRecursionLaw`,
+  `RealRecursionStep`, `RealRowLip`.
+- **Open:** pseudo-Lipschitz φ and tests at real ratios; moment-dependent inputs.
+  Energy test x² not covered (ψ must be ℓ¹-Lipschitz).
+- **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
+  separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
+  need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.
 
 ## Tensor Programs limit calculator (wave 2, T12)
 TP sum and Frobenius exponents read `SUM_OF_MEAN_PLUS_NOISE`; Gaussian fan-in reads

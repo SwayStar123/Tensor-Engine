@@ -379,6 +379,7 @@ RESEARCH_AREA_REASONS = {
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
     "BatchLimit": "batch-limit research, not a shipped rule",
+    "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
     "NormLimit": "normalization limit research, not a shipped rule",

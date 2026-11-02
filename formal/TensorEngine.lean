@@ -81,3 +81,4 @@ import TensorEngine.Axioms.StreamTransport
 import TensorEngine.Axioms.UniformInTime
 import TensorEngine.Axioms.CLT
 import TensorEngine.Axioms.BlockDepthTwo
+import TensorEngine.Axioms.Vardim

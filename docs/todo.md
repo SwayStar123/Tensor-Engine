@@ -231,7 +231,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      by-cases) and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu
      work added `RowPW` / `IdealPW` / `Exist` to each;
    - Universality beyond Gaussian init (done: `docs/formalization.md` "L4 — universality"). Open, each with its first
-     missing lemma there: relu² outside layered programs; rectangular hidden matrices; Lipschitz φ under finite moments;
+     missing lemma there: relu² outside layered programs; arbitrary rectangular ratios and Stiefel; Lipschitz φ under finite moments;
      relu SGD; Adam, Muon, norm and attention training; a nonzero trained-output limit; Haar with transposes (free
      probability). Vector-like parameters are not universal (limits change), so never provable.
    - Finite-width rates (task 46; formalization.md "L4 — rates"). Usable proved widths exist for chains and residual
@@ -244,6 +244,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      exponent-only (its Lipschitz constants compound through products per instruction);
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
+   - Task 56: proved fixed natural CDC sizes, rank-stable class averages, literal iid channel law, every-degree
+     smooth iid universality, scalar Gaussian/adjoint-regression representation (rank-stable Gaussian NETSOR+ too), executed rectangular
+     ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
+     universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz moment-free
+     programs and Lipschitz tests (`cdc_master_real_ratios`). Open there: pseudo-Lipschitz φ and tests (needs uniform
+     all-order moment tightness), moment-dependent inputs.
+     Layered Stiefel: rectangular Gaussian–Stiefel coupling;
+     transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
    - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
      `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' hard use counts) and
