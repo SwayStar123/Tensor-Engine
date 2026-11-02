@@ -1,6 +1,5 @@
 /- The largest minimizer on a fixed compact interval is a measurable selector. -/
 import TensorEngine.Proofs.LearningRateTransfer
-import Mathlib.Topology.Maps.Proper.Basic
 import Mathlib.MeasureTheory.Constructions.BorelSpace.Order
 
 open Set MeasureTheory

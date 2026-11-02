@@ -1,7 +1,6 @@
 /- Learning-rate regularity of the executed SGD recursion at each finite width.
    Compact Lipschitz constants here may depend on the width and initialization. -/
 import Mathlib.Analysis.Calculus.ContDiff.RCLike
-import Mathlib.Topology.Algebra.MetricSpace.Lipschitz
 import TensorEngine.Proofs.NetLaw.Lemmas
 
 noncomputable section

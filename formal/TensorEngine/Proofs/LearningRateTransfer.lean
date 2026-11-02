@@ -6,10 +6,6 @@ error into the characteristic `n⁻¹/⁴` argmin rate under quadratic growth. -
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.MeasureTheory.MeasurableSpace.Defs
-import Mathlib.Order.Interval.Set.Basic
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 
 open Set MeasureTheory
 
