@@ -20269,8 +20269,8 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(-
   delta W_v: 1
   delta scores: 1
   delta probs: seq^-1
-  delta attn: seq^(-1/2)
-  delta merge: seq^(-1/2)
+  delta attn: seq^(-1/4)
+  delta merge: seq^(-1/4)
   delta W_o: 1
   delta res: 1
   delta ln_f: 1
@@ -20283,8 +20283,8 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(-
   own W_v: 1
   own scores: 1
   own probs: seq^-1
-  own attn: seq^(-1/2)
-  own merge: seq^(-1/2)
+  own attn: seq^(-1/4)
+  own merge: seq^(-1/4)
   own W_o: 1
   own res: 1
   own ln_f: 1
@@ -20426,8 +20426,8 @@ unembed  vocab x d_model             n^-1                1         B D^-1 n     
   delta W_v: 1
   delta scores: 1
   delta probs: seq^-1
-  delta attn: seq^(-1/2)
-  delta merge: seq^(-1/2)
+  delta attn: seq^(-1/4)
+  delta merge: seq^(-1/4)
   delta W_o: 1
   delta res: 1
   delta ln_f: 1
@@ -20440,8 +20440,8 @@ unembed  vocab x d_model             n^-1                1         B D^-1 n     
   own W_v: 1
   own scores: 1
   own probs: seq^-1
-  own attn: seq^(-1/2)
-  own merge: seq^(-1/2)
+  own attn: seq^(-1/4)
+  own merge: seq^(-1/4)
   own W_o: 1
   own res: 1
   own ln_f: 1
@@ -20583,8 +20583,8 @@ unembed  vocab x d_model             n^-1                1         B D^-1       
   delta W_v: 1
   delta scores: 1
   delta probs: seq^-1
-  delta attn: seq^(-1/2)
-  delta merge: seq^(-1/2)
+  delta attn: seq^(-1/4)
+  delta merge: seq^(-1/4)
   delta W_o: 1
   delta res: 1
   delta ln_f: 1
@@ -20597,8 +20597,8 @@ unembed  vocab x d_model             n^-1                1         B D^-1       
   own W_v: 1
   own scores: 1
   own probs: seq^-1
-  own attn: seq^(-1/2)
-  own merge: seq^(-1/2)
+  own attn: seq^(-1/4)
+  own merge: seq^(-1/4)
   own W_o: 1
   own res: 1
   own ln_f: 1
@@ -20740,8 +20740,8 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   delta W_v: 1
   delta scores: 1
   delta probs: seq^-1
-  delta attn: seq^(-1/2)
-  delta merge: seq^(-1/2)
+  delta attn: seq^(-1/4)
+  delta merge: seq^(-1/4)
   delta W_o: 1
   delta res: 1
   delta ln_f: 1
@@ -20754,8 +20754,8 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   own W_v: 1
   own scores: 1
   own probs: seq^-1
-  own attn: seq^(-1/2)
-  own merge: seq^(-1/2)
+  own attn: seq^(-1/4)
+  own merge: seq^(-1/4)
   own W_o: 1
   own res: 1
   own ln_f: 1
@@ -20897,8 +20897,8 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   delta W_v: 1
   delta scores: 1
   delta probs: seq^-1
-  delta attn: seq^(-1/2)
-  delta merge: seq^(-1/2)
+  delta attn: seq^(-1/4)
+  delta merge: seq^(-1/4)
   delta W_o: 1
   delta res: 1
   delta ln_f: 1
@@ -20911,8 +20911,8 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   own W_v: 1
   own scores: 1
   own probs: seq^-1
-  own attn: seq^(-1/2)
-  own merge: seq^(-1/2)
+  own attn: seq^(-1/4)
+  own merge: seq^(-1/4)
   own W_o: 1
   own res: 1
   own ln_f: 1

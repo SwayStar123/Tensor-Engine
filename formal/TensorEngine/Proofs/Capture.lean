@@ -1,6 +1,6 @@
 /- Proofs of the Capture claims (`tensor_engine/claims/capture.py`): Muon's input capture.
    `capture_frame` reuses the Gram iteration of `UpdateActions/NewtonSchulz.lean`: the k-th Newton-Schulz iterate of the
-   normalised input X has Gram V diag(φ^k(d)) Vᵀ, and the orbit band of `Updates.nsPoly_iterate` gives
+   normalised input X has Gram V diag(φ^k(d)) Vᵀ, and the growth bound `Updates.nsPoly_iterate_growth` gives
    (17/25)² d ≤ φ^k(d) ≤ (121/100)² on [0, 1]. -/
 import TensorEngine.Generated.Capture
 import TensorEngine.Proofs.UpdateActions.NewtonSchulz
@@ -54,8 +54,8 @@ theorem phi_iterate_ge {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) : (17 /
     | zero => simp [Real.sq_sqrt h0]
     | succ k ih =>
       rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih, ← phi_eq_sq]
-  obtain ⟨hlo, -⟩ := Updates.nsPoly_iterate hs0 (by linarith) k
-  have hk : (1 : ℝ) ≤ 3 ^ k := one_le_pow₀ (by norm_num)
+  obtain ⟨hlo, -⟩ := Updates.nsPoly_iterate_growth hs0 (by linarith) k
+  have hk : (1 : ℝ) ≤ (321 / 100) ^ k := one_le_pow₀ (by norm_num)
   have hge : 17 / 25 * Real.sqrt d ≤ Updates.nsPoly^[k] (Real.sqrt d) :=
     le_trans (le_min (by nlinarith) (by nlinarith)) hlo
   rw [key]
@@ -415,8 +415,14 @@ theorem momentum_ledger_identity_holds : momentum_ledger_identity := by
         exact norm_sub_le _ _
     _ ≤ _ := (add_le_add hmain hstart).trans_eq (by ring)
 
+/-- The executed unmasked row softmax over ℝ is exp(x j) / Σ exp(x k): the max shift cancels. -/
+private theorem softmaxRow_eq {n : ℕ} (x : Fin n → ℝ) (j : Fin n) :
+    Ops.softmaxRow x j = Real.exp (x j) / ∑ k, Real.exp (x k) := by
+  simp only [Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real, sub_eq_add_neg, Real.exp_add, ← Finset.sum_mul]
+  exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
+
 theorem key_position_null_identity_holds : key_position_null_identity := by
-  refine ⟨fun T s c => ?_, fun T dk n p g q x v c hp hx => ?_⟩
+  refine ⟨fun T s c => ?_, fun n s c => ?_, fun Tq Tk d k a b b0 => ?_, fun T dk n p g q x v c hp hx => ?_⟩
   · funext i j
     simp only [Ops.causalSoftmax, Ops.causalSoftmaxRow_eq, Real.exp_add]
     have hsum : ∑ j', (if j' ≤ i then Real.exp (s i j') * Real.exp (c i) else 0)
@@ -426,6 +432,11 @@ theorem key_position_null_identity_holds : key_position_null_identity := by
     split_ifs
     · rw [mul_div_mul_right _ _ (Real.exp_pos _).ne']
     · rfl
+  · funext j
+    simp only [softmaxRow_eq, Real.exp_add, ← Finset.sum_mul]
+    exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
+  · funext i j
+    simp only [Ops.contract_apply, mul_add, Finset.sum_add_distrib, add_mul]
   have hrow : ∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0 := fun i => by
     rw [Finset.sum_congr rfl fun j _ => mul_sub (p i j) _ _, Finset.sum_sub_distrib, ← Finset.sum_mul, hp i,
       one_mul, sub_self]
@@ -442,6 +453,19 @@ theorem key_position_null_identity_holds : key_position_null_identity := by
     _ = c * ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a := by
         rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun j _ => by rw [hx j]; ring
     _ = 0 := by rw [hkey a, mul_zero]
+
+theorem key_position_null_causal_softmax_shift_invariant_holds : key_position_null_causal_softmax_shift_invariant :=
+  key_position_null_identity_holds.1
+
+theorem key_position_null_softmax_shift_invariant_holds : key_position_null_softmax_shift_invariant :=
+  key_position_null_identity_holds.2.1
+
+theorem key_position_null_contract_key_shift_holds : key_position_null_contract_key_shift :=
+  key_position_null_identity_holds.2.2.1
+
+theorem key_position_null_key_gradient_annihilates_position_constants_holds :
+    key_position_null_key_gradient_annihilates_position_constants :=
+  fun T dk n p g q x v c hp hx => (key_position_null_identity_holds.2.2.2 T dk n p g q x v c hp hx).2.2
 
 theorem depth_cone_identity_holds : depth_cone_identity := by
   intro r w lam a b ha hab hw hlam

@@ -200,12 +200,11 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     """The share a solution implies is a decreasing function of the share it was solved with (a larger share makes the
     coherent term bind harder, so the weak consumer's init smaller, so its gradient and share smaller): G(s) = -1/2 - s on
     [-1/2, 0], whose fixed point is -1/4. A plain iteration alternates between 0 and -1/2."""
-    from tensor_engine import provenance
 
     def implied(d, per_axis=frozenset(), structural=False):
         s = d.assumptions.propagation.share("u")
         return Propagation((("u", W * F(-1, 2) - s),)) if W * F(-1, 2) - s != ONE else Propagation()
-    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", implied)
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
@@ -214,13 +213,12 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
 
 
 def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch):
-    from tensor_engine import provenance
     n = [0]
 
     def implied(d, per_axis=frozenset(), structural=False):
         n[0] += 1
         return Propagation((("u", W * F(-n[0], 7)),))           # never repeats
-    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", implied)
     step, _ = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation()

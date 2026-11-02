@@ -42,7 +42,8 @@ SPREAD_POOLING = Stated(
     "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
     "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant")
+    "block size makes this an exponent; at a fixed r it is a constant",
+    consequence=("convex_mean_plus_noise",))
 
 
 class Pool(Primitive):
@@ -56,6 +57,9 @@ class Pool(Primitive):
     assumes = (SPREAD_POOLING,)
 
     builders = ("pool",)
+
+    def stated(self, op, assumptions=None):
+        return self.assumes + (() if assumptions is None else rules.value_change_stated(_size(op), assumptions))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -112,13 +116,12 @@ class Pool(Primitive):
             if change is not None:
                 rules._bounded(ctx, op, change, what)
         size = _size(op)
-        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # weights' change and the values' change act over the block like attention's, coherently once aligned
-        gain = rules.aligned_gain(size, ctx.assumptions.activation_alignment)
+        # change of the average as attention's (`rules.averaged_product_delta`)
+        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
         moved = [t for change in (dz, db) if change is not None
                  for t in BLOCK_SOFTMAX_DERIVATIVE.exponent(v=change, size=size)]
-        return [t for dw in (moved or [None]) for t in rules._product_delta(weight, dw, x, dx, gain)]
+        return rules.averaged_product_delta(weight, moved, x, dx, size, ctx.assumptions)
 
     def backward(self, op, xs, g, p, factor, a):
         size = _size(op)
@@ -138,6 +141,9 @@ class Pool(Primitive):
 
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
+
+    def linear_inputs(self, op):
+        return (0,)  # softmax(logits)-weighted sums of the values
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)

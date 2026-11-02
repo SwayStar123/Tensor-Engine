@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import rules
-from .assumptions import Stated
+from .assumptions import EXACT_COPIES, Stated
 from .exponents import Mono, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
@@ -36,6 +36,24 @@ def exact_axes(graph: Graph) -> dict[str, frozenset[str]]:
         exact[op.output.name] = of(op).copy_flow(
             op, [exact.get(t.name, frozenset()) for t in op.inputs])
     return exact
+
+
+def computed(graph: Graph) -> dict[str, frozenset[str]]:
+    """The exact copy axes of each tensor an op computed from copies, not created (an expand's new axes are a broadcast:
+    bitwise identical whatever the arithmetic, `assumptions.EXACT_COPIES`)."""
+    exact = exact_axes(graph)
+    out = {}
+    for op in graph.ops:
+        axes = exact[op.output.name] - {op.output.dims[j].name for j in of(op).copy_axes(op)}
+        if axes:
+            out[op.output.name] = axes
+    return out
+
+
+def exact_copies(graph: Graph) -> tuple[Stated, ...]:
+    """The exact-arithmetic assumption on copies computed from copies (`computed`). Cancellations (`onset.cancelled`)
+    are stated per parameter by `solve.derive_for`, where the optimizer says whether a residue acts."""
+    return (EXACT_COPIES,) if computed(graph) else ()
 
 
 def flows(graph: Graph) -> tuple[Flow, ...]:

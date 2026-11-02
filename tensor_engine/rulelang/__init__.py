@@ -213,6 +213,27 @@ class Do(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Under(Expr):
+    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
+    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
+    stated: tuple
+    e: Expr
+    over: Expr | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class OnTestedInput(Expr):
+    """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
+    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Lean reads ``e``."""
+    e: Expr
+    routed: Cond | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.e, UpdateGains):
+            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains")
+
+
+@dataclass(frozen=True, eq=False)
 class UpdateGains(Expr):        # rules.update_gains
     fan_in: Expr
     fan_out: Expr

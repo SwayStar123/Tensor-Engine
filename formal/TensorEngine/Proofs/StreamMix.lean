@@ -1652,6 +1652,16 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   · exact sinkhorn_prefinal_floor r ε H Z hn hZ hε hsmall
   · exact sinkhorn_column_defect_sensitivity r ε H v Z Z' hn hZ hZ' hpert hε hsmall
 
+theorem sinkhorn_executed_eps_zero_column_sums_one_holds : sinkhorn_executed_eps_zero_column_sums_one := by
+  intro n iters Z j
+  have hn : (1 : ℝ) ≤ n := by exact_mod_cast j.pos
+  -- the identity at ε = 0 and the all-ones kernel, whose hypotheses hold at every n ≥ 1
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, h, -⟩ :=
+    sinkhorn_executed_identity_holds n 1 0 1 n (n * n) 1 (fun _ _ => 1) (fun _ => 1) (fun _ => 1)
+      (fun _ _ => one_pos) (fun _ _ _ _ => by norm_num) (fun _ => one_pos) (fun _ => one_pos) le_rfl one_pos
+      (fun _ => by simpa using hn) (fun _ => by simp) one_pos (fun _ => by simpa using hn) (by simp)
+  exact (h iters Z).2.2 rfl j
+
 theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
   intro N e v k hN
   refine ⟨by simp, ?_⟩

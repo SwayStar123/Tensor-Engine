@@ -16,7 +16,8 @@ from .base import Primitive, passes
 INDEPENDENT_COORDINATES = Stated(
     "feature-reduction coordinate independence",
     "the coordinates entering a fixed feature reduction are pairwise uncorrelated at initialization; trained "
-    "changes may align and therefore add coherently")
+    "changes may align and therefore add coherently",
+    consequence=("equicorrelated_sum",))
 
 
 def linear_reduction_forward(x, size, factor):
@@ -33,6 +34,7 @@ class FeatureReduce(Primitive):
     kind = "feature_reduce"
     claims = ("EQUICORRELATED_SUM",)
     affine = True
+    equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
@@ -118,6 +120,10 @@ class FeatureReduce(Primitive):
             if axis in reduced:
                 centered[0][axis] = None
         return grads, centered
+
+    def copy_flow(self, op, copies):
+        # a keepdim's new singleton dim is no copy axis
+        return super().copy_flow(op, copies) & {dim.name for dim in op.inputs[0].dims}
 
     def homogeneous(self, op):
         return (0,)

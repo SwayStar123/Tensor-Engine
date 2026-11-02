@@ -91,6 +91,17 @@ lemma damped_pair_pos {g : ℝ} (hg : g ≠ 0) (hε : 0 ≤ ε) : 0 < g * (g / (
   have : 0 < |g| := abs_pos.2 hg
   exact div_pos (mul_self_pos.2 hg) (by linarith)
 
+/-- Tangent bound of g² / (|g| + ε) at slope l, charging ε only on a nonzero entry: summed and optimised over l it
+gives the Cauchy-Schwarz bound ‖G‖₁² / (‖G‖₁ + nnz ε). -/
+lemma damped_pair_tangent (g l : ℝ) (hε : 0 ≤ ε) :
+    2 * l * |g| - l ^ 2 * (|g| + (if g = 0 then (0 : ℝ) else 1) * ε) ≤ g * (g / (|g| + ε)) := by
+  by_cases hg : g = 0
+  · simp [hg]
+  · have hd : 0 < |g| + ε := by have := abs_pos.2 hg; linarith
+    simp only [hg, ↓reduceIte, one_mul]
+    rw [← mul_div_assoc, le_div_iff₀ hd, ← abs_mul_abs_self g]
+    nlinarith [sq_nonneg (|g| - l * (|g| + ε))]
+
 /-- g² / (|g| + ε) ≥ |g| - ε. -/
 lemma damped_pair_ge (g : ℝ) (hε : 0 ≤ ε) : |g| - ε ≤ g * (g / (|g| + ε)) := by
   rcases (add_nonneg (abs_nonneg g) hε).lt_or_eq with hd | hd

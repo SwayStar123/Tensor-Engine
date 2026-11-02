@@ -4,7 +4,7 @@ The solver's exponents are maxima under "scale <= 1" rows. They are the true (at
 binding row is attained: the tensor that stops mu from growing really reaches c N^0 with c > 0. This module
 supplies the two engine-side pieces of that argument (docs: the nondegeneracy plan, D1 and D5):
 
-* **Onset** ("Theta(1) from step k"): the structural-zero analysis of `tensor_engine.onset` (re-exported here),
+* **Onset** ("Theta(1) from step k"): the structural-zero analysis of `tensor_engine.onset`,
   which `solve.derive` also runs to reject exact zero-init saddles.
 * **Witness paths.** For every maximised variable of every lexicographic solve, an optimal LP dual (its support
   is the chain of binding rows that stops the variable from growing). The LPs are degenerate, so the dual face
@@ -32,7 +32,6 @@ from fractions import Fraction
 from unittest import mock
 
 from . import primitives, rules, solve
-from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
 from .assumptions import GROWN_MAP_ATTAINMENT
 from .claims import CLAIMS
 from .claims import core as claims_core
@@ -42,7 +41,7 @@ from .claims.attainment import ClaimRef, MATCHES, attains_table
 from .exponents import ONE, Affine, Var
 from .graph import Op
 from .lp import Polyhedron, solve_exact
-from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
+from .onset import Onset, onset, zero_at_init
 
 # =============================================================================================================
 # Witness paths: preferred LP duals
@@ -88,6 +87,7 @@ class RowInfo:
     symbols: tuple[tuple[str, Fraction], ...] = ()
     fn: str | None = None
     emitted: bool = False         # a term another channel's call sent here ("emit local" / "emit shared")
+    holds: frozenset[str] = frozenset()   # the op's structural side conditions at init (`InitStructure.met`)
 
     @property
     def cited(self) -> tuple[ClaimRef, ...]:
@@ -138,6 +138,7 @@ class _Recorder:
         self.current: list | None = None
         self.emitted: dict[tuple[int, str], list[str]] = {}  # (id(op), to channel) -> phases that emitted
         self.row_ops: list[tuple[Op | None, str]] = []
+        self.grown: dict[int, list[tuple[Affine, Fraction, Affine]]] = {}   # id(op) -> `_grown_terms`
 
     def record(self, claim: str, term: int | None, outputs) -> None:
         if self.building and self.current is not None:
@@ -198,7 +199,14 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         return result
 
     def rec_forward(op, xs, p, ctx):
-        return phase(op, "forward", lambda: forward(op, xs, p, ctx))
+        terms = phase(op, "forward", lambda: forward(op, xs, p, ctx))
+        if rec.building and p is not None and p.grown is not None:
+            rec.building = False
+            try:
+                rec.grown.setdefault(id(op), []).extend(_grown_terms(forward, op, xs, p, ctx))
+            finally:
+                rec.building = True
+        return terms
 
     def rec_delta(op, xs, dxs, p, ctx):
         return phase(op, ctx.channel, lambda: delta(op, xs, dxs, p, ctx))
@@ -221,7 +229,7 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         finally:
             rec.building = False
         rows = built.rows
-        rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted))
+        rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted), dict(rec.grown))
         return built
 
     patches = [(claims_core.Claim, "exponent", rec_exponent), (claims_core.Claim, "coef", rec_coef),
@@ -233,6 +241,23 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
             stack.enter_context(mock.patch.object(owner, attr, replacement))
         calls = sc.capture(run)
     return calls, rec.builds
+
+
+def _grown_terms(forward, op: Op, xs: list, p, ctx) -> list[tuple[Affine, Fraction, Affine]]:
+    """The forward terms that carry the parameter's grown scale (a pretrained weight's grown part, held at its pinned
+    value in the LP), as (term, the grown scale's coefficient in it, the grown scale): the rule re-run with the grown
+    scale symbolic, in a scratch context, then evaluated at the value it was given."""
+    var = Var("grown", op.param.name)
+    grown = p.grown if isinstance(p.grown, Affine) else Affine(p.grown)
+    scratch = solve._LPContext(ctx.assumptions, ctx.known)
+    symbolic = forward(op, xs, dataclasses.replace(p, grown=Affine.var(var)), scratch)
+    out = []
+    for term in symbolic:
+        term = term if isinstance(term, Affine) else Affine(term)
+        coefficient = dict(term.coeffs).get(var, Fraction(0))
+        if coefficient:
+            out.append((solve._substitute(term, {var: grown}), coefficient, grown))
+    return out
 
 
 def _vars(term: Affine) -> list[Var]:
@@ -265,9 +290,9 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
     return "requirement", None, (op.output.name if op else None), None
 
 
-def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
-    """Claims recorded for a row's rule, each with how it relates to the row's term (most specific first)."""
-    carries_update = term is not None and any(v.kind == "mu" for v in _vars(term))
+def _claim_refs(term: Affine | None, records: list, carries_update: bool) -> tuple[ClaimRef, ...]:
+    """Claims recorded for a row's rule, each with how it relates to the row's term (most specific first); gains read
+    in an update's scope relate only to a term that ``carries_update``."""
     refs = []
     for claim, term_index, outputs, update in records:
         same_side = update == carries_update
@@ -285,8 +310,8 @@ def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
     return tuple(sorted(best.values(), key=lambda r: order[r.how]))
 
 
-def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
-    rows, row_ops, calls, emitted = build
+def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) -> list[RowInfo]:
+    rows, row_ops, calls, emitted, grown_terms = build
     producers = {op.output.name: op for op, _ in row_ops if op is not None}
     infos = []
     for r, (expr, why) in enumerate(call.rows):
@@ -315,15 +340,19 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
         elif cls == "requirement":       # a rule's own `require_le(x, 1)`: x is the bounded quantity
             term, phases = expr, [phase]
         records = [rec for p in phases for rec in calls.get((id(op), p), [])] if op is not None else []
-        refs = _claim_refs(term, records)
+        refs = _claim_refs(term, records, term is not None and any(v.kind == "mu" for v in _vars(term)))
+        symbols = attainment.symbols(term, op) if term is not None and op is not None else ()
+        regrown = _grown_refs(term, records, grown_terms.get(id(op), ())) if channel == "F" else None
+        if regrown is not None:
+            refs, coefficient = regrown
+            symbols = tuple(sorted(dict(symbols, grown=coefficient).items()))
         if term is not None and not any(ref.how in MATCHES for ref in refs):
             refs += _pseudo_source(term)
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
                              channel == "F" or (channel is None and phase == "forward"),
-                             str(term) if term is not None else "", refs, assumption,
-                             attainment.symbols(term, op) if term is not None and op is not None else (),
+                             str(term) if term is not None else "", refs, assumption, symbols,
                              primitives.of(op).variant(op) if op is not None else None,
-                             _emitted(channel, term)))
+                             _emitted(channel, term), init.met(op) if op is not None else frozenset()))
     return infos
 
 
@@ -333,6 +362,17 @@ def _emitted(channel: str | None, term: Affine | None) -> bool:
     other = {"Dlocal": "Dshared", "Dshared": "Dlocal"}.get(channel)
     kinds = {v.kind for v in _vars(term)} if term is not None else set()
     return other is not None and (other in kinds or (channel == "Dlocal" and "mu" in kinds))
+
+
+def _grown_refs(term: Affine, records: list, grown_terms) -> tuple[tuple[ClaimRef, ...], Fraction] | None:
+    """A forward term that carries a pinned grown scale (`_grown_terms`) is a pretrained weight's grown part acting as
+    an update (`rules.forward`): its claims are the update's, matched with the grown part taken out. (refs, the grown
+    scale's coefficient), or None where the term carries none or no claim matches it so."""
+    for concrete, coefficient, grown in grown_terms:
+        if concrete == term:
+            refs = _claim_refs(term - grown * coefficient, records, True)
+            return (refs, coefficient) if any(ref.how in MATCHES for ref in refs) else None
+    return None
 
 
 def _pseudo_source(term: Affine) -> tuple[ClaimRef, ...]:
@@ -388,6 +428,11 @@ def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: in
     return {r: y for r, y in exact.items() if y != 0}
 
 
+def _zero(derivation: solve.Derivation) -> list[str]:
+    """A derivation's parameters with no init scale."""
+    return [name for name, r in derivation.params.items() if r.sigma is None]
+
+
 def witnesses(run, penalty: dict[str, float] | None = None):
     """(derivation, [WitnessSet per lexicographic solve]) for ``run()``, a call of `derive` / `derive_for`.
 
@@ -396,10 +441,11 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     penalty = {**PENALTY, **(penalty or {})}
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
+    init = attainment.InitStructure(result["d"].graph, *zero_at_init(result["d"].graph, _zero(result["d"])))
     sets = []
     for k, call in enumerate(calls):
         cert = sc.certify(call, f"lp{k}")
-        infos = _row_infos(call, builds[id(call.rows)])
+        infos = _row_infos(call, builds[id(call.rows)], init)
         # the rows after the engine's own: the solver's single-alternative desiderata (`Assumptions.desiderata`)
         infos += [RowInfo(r, cert.whys[r], "desideratum", None, None, None, None, False)
                   for r in range(len(infos), len(cert.rows))]
@@ -483,8 +529,7 @@ class ParamReport:
 
 def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:
     """`onset` for a derivation's graph with its zero-initialised parameters."""
-    zero = [name for name, r in derivation.params.items() if r.sigma is None and not r.param.pretrained]
-    return onset(derivation.graph, zero, strict=strict)
+    return onset(derivation.graph, _zero(derivation), strict=strict)
 
 
 def _row_onset(row: RowInfo, on: Onset) -> int | None:

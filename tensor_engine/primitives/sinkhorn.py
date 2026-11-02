@@ -21,13 +21,8 @@ BOUNDED_LOGITS = Stated(
     "proved for pure normalisations; an executed eps > 0 step changes an entry's relative size by at most a factor "
     "of two per normalisation (the log-ratio lemmas of claims.SINKHORN_EXECUTED), so for the fixed iters the "
     "constant is O(1) (4^iters-type), not iteration-uniform; logits whose range grows (a sharpening assignment) "
-    "make the entries and the derivative rules under-estimates")
-
-FIXED_SIZE_DEFECT_SENSITIVITY = Stated(
-    "fixed-size Sinkhorn defect sensitivity",
-    "the Sinkhorn matrix size is constant along every declared scaling axis, so the finite-difference per-column "
-    "bound in claims.SINKHORN_EXECUTED absorbs all matrix-size factors and gives eps + change; when it grows, only "
-    "the untightened whole-change or whole-gradient bound is used")
+    "make the entries and the derivative rules under-estimates",
+    consequence=("sinkhorn_executed",))
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",
@@ -48,21 +43,26 @@ MARGINAL_CONTRACTION = Stated(
     "K = 20: findings 2026-10-23), not the proved rate")
 
 
-def _copy_defect(op, decay) -> Stated:
-    """What the copy rule assumes about the executed column sums of identical input copies at ``op``."""
+def _copy_defect(op, decay) -> tuple[Stated, ...]:
+    """What the copy rule assumes about the executed column sums of identical input copies at ``op``: nothing for a
+    growing matrix without a declared decay, whose defect the whole gradient bounds (`Sinkhorn._source_constant`)."""
     iters, eps = op.attrs["iters"], op.attrs["eps"]
     if decay.powers:
-        return Stated("declared Sinkhorn iteration growth",
-                      f"the iteration count grows with the scaling axes so that rho^(K-1) <= c prod N_axis^(-gamma_axis), "
-                      f"gamma = {{{', '.join(f'{a}: {p}' for a, p in decay.powers)}}} (Assumptions.sinkhorn_defect_decay); "
-                      f"the traced K={iters} is the model's count at the traced size and is not checked against it; on copied input streams the copy rule's "
-                      f"source-constant term takes the eps scale minus gamma (Sinkhorn marginal contraction)")
-    return Stated("fixed Sinkhorn iteration count",
-                  f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
-                  f"along every scaling axis, so the copy rule's source-constant term has the exponent eps + cotangent "
-                  f"of claims.SINKHORN_EXECUTED's fixed-size bound, with coefficient C rho^(K-1) (Lean "
-                  f"SinkhornColumnSum.sinkhorn_column_sum_sensitivity, Sinkhorn marginal contraction): an upper "
-                  f"bound, not attained at the executed K")
+        gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
+        return (Stated("declared Sinkhorn iteration growth",
+                       "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
+                       f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
+                       f"(Assumptions.sinkhorn_defect_decay); the traced K={iters} is the model's count at the traced "
+                       "size and is not checked against it; on copied input streams the copy rule's source-constant "
+                       "term takes the eps scale minus gamma (Sinkhorn marginal contraction)"),)
+    if op.attrs["rows"].size.powers:
+        return ()
+    return (Stated("fixed Sinkhorn iteration count",
+                   f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
+                   f"along every scaling axis, so the copy rule's source-constant term has the exponent eps + cotangent "
+                   f"of claims.SINKHORN_EXECUTED's fixed-size bound, with coefficient C rho^(K-1) (Lean "
+                   f"SinkhornColumnSum.sinkhorn_column_sum_sensitivity, Sinkhorn marginal contraction): an upper "
+                   f"bound, not attained at the executed K"),)
 
 
 class Sinkhorn(Primitive):
@@ -111,8 +111,7 @@ class Sinkhorn(Primitive):
         if op.attrs["eps"] == 0:
             return self.assumes + (MARGINAL_CONTRACTION,)
         decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
-        return self.assumes + (MARGINAL_CONTRACTION, FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER,
-                               _copy_defect(op, decay))
+        return self.assumes + (MARGINAL_CONTRACTION, POSITIVE_EPS_TRANSFER, *_copy_defect(op, decay))
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:

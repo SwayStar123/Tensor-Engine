@@ -31,6 +31,7 @@ from ..capture import Law, averaged
 from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
                       DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_CONTRACTION,
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
+from ..claims.core import gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
@@ -50,7 +51,8 @@ EFFECTIVE_MEMORY = Stated(
     "a decay whose executed values are bounded away from 1, as certified for ``bounded_decay``, or an erasure with "
     "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps); a given scaling, not "
     "derived from the decay. The decay is read as Theta(1) (required O(1)); a decay -> 0 shortens the memory and makes "
-    "the rule an over-estimate")
+    "the rule an over-estimate",
+    consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",
@@ -61,9 +63,9 @@ FIRST_ORDER_CHANGE = Stated(
 
 GRADIENT_INDEPENDENCE = Stated(
     "scan gradient independence",
-    "at init the delta rule's output gradient is treated as independent of its state and scores (so the backward "
-    "sums over the value channels and the memory are CLT sums); in a real backward pass the gradient is computed from "
-    "a forward pass that used them")
+    "the delta rule's backward sums over the key and value channels and the memory are read with the output gradient "
+    "independent of its state and scores at init (CLT sums) and completely aligned with them in training; a real "
+    "backward pass computes the gradient from a forward pass that used them")
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -111,7 +113,7 @@ class DeltaRule(Primitive):
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
         "second moments of the gradient")
-    assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, GRADIENT_INDEPENDENCE, INTEGRABLE_READ)
+    assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
     claims = ("DELTA_RULE_UNROLL", "DELTA_RULE_CONTRACTION", "DELTA_RULE_STATE_BOUND", "DELTA_RULE_READOUT_MOMENT",
               "DELTA_RULE_BACKWARD_QUERY", "DELTA_RULE_BACKWARD_VALUE", "DELTA_RULE_BACKWARD_KEY",
@@ -213,6 +215,9 @@ class DeltaRule(Primitive):
         x = _parts(op, xs)
         key_size, value_size, memory = _sizes(op)
         how = Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
+        # CLT at init, aligned in training: each slot's claim reads the sums it names (`summed`)
+        summed = dict(key_sum=key_size, value_sum=value_size, memory_sum=memory,
+                      channel_sum=key_size if _scalar_decay(op) else ONE)
         key = rules.aligned_gain(key_size, how)
         common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
                       value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),
@@ -220,7 +225,14 @@ class DeltaRule(Primitive):
         paths = 2 if op.attrs["erase"] else 1               # write path, and erasure path
         claims = {"q": DELTA_RULE_BACKWARD_QUERY, "k": DELTA_RULE_BACKWARD_KEY, "v": DELTA_RULE_BACKWARD_VALUE,
                   "beta": DELTA_RULE_BACKWARD_BETA, "decay": DELTA_RULE_BACKWARD_DECAY}
-        return [mono_max(claims[slot].exponent(**common)[:paths]) for slot in op.attrs["slots"]]
+        out = []
+        for index, slot in enumerate(op.attrs["slots"]):
+            claim = claims[slot]
+            read = {name for term in claim.terms[:paths] for name, coef in term if coef and name in summed}
+            with gradient_of(index):            # a product of counts grows iff one of them does
+                read_under(GRADIENT_INDEPENDENCE, over=sum((summed[name] for name in read), ONE))
+                out.append(mono_max(claim.exponent(**common)[:paths]))
+        return out
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions

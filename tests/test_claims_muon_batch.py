@@ -32,7 +32,7 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.claims import (MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_PIVOTS,
-                                  MUON_BATCH_WITNESS)
+                                  MUON_BATCH_WITNESS, NEWTON_SCHULZ_BAND)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
@@ -224,7 +224,7 @@ def test_claims_statements():
     assert "(0 < ε0 ∨ ∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in ident
     assert "Limits.PseudoLipschitz f L 1" in ident
     assert "Programs.GenX.Muon.nzExec ε0" in ident and "BatchLimit.netOut act" in ident
-    assert "0.0028" in MUON_BATCH_LIMIT.statement
+    assert f"≥ {NEWTON_SCHULZ_BAND.value('delta')} =" in MUON_BATCH_LIMIT.statement     # the band's own threshold
     # the pivot structure: the input condition gives τ*_w > 0 and tests of every degree
     piv = MUON_BATCH_PIVOTS.lean_identity
     hyps, concl = piv.split("μ ≠ -1 →", 1)
@@ -308,7 +308,7 @@ def test_muon_batch_limit_numeric():
         tau = float(np.trace(C.T @ P @ C @ Q))
         s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
         s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
-        above = s_in > 7 / 2500
+        above = s_in > float(NEWTON_SCHULZ_BAND.value("delta"))
         assert np.all((0.68 <= s_out[above]) & (s_out[above] <= 1.21)), (w, s_in, s_out)
     assert abs(targets[(T) * B] - targets[0]) > 0.02                       # the output moves along training
     widths, seeds = (128, 512, 1024), 4

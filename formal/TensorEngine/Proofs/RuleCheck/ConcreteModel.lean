@@ -1,7 +1,6 @@
 /- The part of `Proofs/RuleCheck/Concrete.lean` with the results that evaluate the rule model (`forwardPrim`,
    `delta`, `backward`). -/
-import TensorEngine.Proofs.RuleCheck.ConcreteRule
-import TensorEngine.Proofs.RuleCheck.Sweep
+import TensorEngine.Proofs.RuleCheck.SweepConv
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -66,6 +65,8 @@ theorem nodeHyp_relu {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx
 theorem Mlp2.evaluate_eq :
     evaluateStreams true Mlp2.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (Mlp2.vals, [], true, 1) := by
   decide +kernel
+
+theorem Mlp2.evaluates : EvaluatesTo 1 Mlp2.ops Mlp2.vals := evaluatesTo_of_run (S := []) (k := 1) (by decide +kernel)
 
 /-- **The engine's derived scales are upper bounds for the derived 2-hidden-layer ReLU MLP** (Adam,
     `Rules/Examples.lean`; the same network the engine derives, by the differential test). Given only the claims

@@ -4,7 +4,6 @@
    three channels' delta terms; `change_graph_sound_of_claims` instantiates the change graph theorem for whole
    graphs. The norm's delta reads its input's EXACT forward scale (a lower bound), which upper-bound propagation does
    not supply: it has no constructor here. -/
-import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.ChannelGraph
 import TensorEngine.Proofs.RuleCheck.Delta
 import TensorEngine.Proofs.RuleCheck.Delta2
@@ -448,13 +447,13 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     exact delta_contract_sound op hk _ _ _ ho { ctx with channel := chName c } hf hag _ _ _ _ _ _ _ s ts s' h
       _ _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG hkk
       ⟨hn.2.2.1, hn.2.2.2.1, (hn.2.2.2.2 c).1, (hn.2.2.2.2 c).2, hn.1, hn.2.1⟩ K (hid c)
-  | attend hk hkeys hag hG hn K hid =>
+  | attend hk hkeys hag hvg hu hG hG' hn K hid =>
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
-    exact delta_attend_sound op hk _ _ hkeys { ctx with channel := chName c } hag _ _ _ _ _ _ _ s ts s' h
-      _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG
-      ⟨hn.2.1, hn.2.2.1, (hn.2.2.2 c).1, (hn.2.2.2 c).2, hn.1⟩ K (hid c)
+    exact delta_attend_sound hr op hk _ _ _ _ hkeys { ctx with channel := chName c } hag hvg hu _ _ _ _ _ _ _ s ts
+      s' h _ _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG hG'
+      ⟨hn.2.2.1, hn.2.2.2.1, (hn.2.2.2.2 c).1, (hn.2.2.2.2 c).2, hn.1, hn.2.1⟩ K (hid c)
   | softmax hk hkeys hnk hn K hid =>
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
