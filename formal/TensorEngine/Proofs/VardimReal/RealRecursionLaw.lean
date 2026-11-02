@@ -1,8 +1,6 @@
 /- Structural facts about the real-ratio recursion: stages extend each other, rows read only their prefix, the
    hat covariance is positive semidefinite, the first k hats of a later stage have stage k's law, and only the
    ratios of ρ matter. -/
-import TensorEngine.Proofs.VardimReal.RealRecursion
-import TensorEngine.Proofs.VardimReal.Propagate
 import TensorEngine.Proofs.VardimReal.RealRowLip
 
 open MeasureTheory ProbabilityTheory Finset

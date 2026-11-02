@@ -13,7 +13,8 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCRecursionWitness",
     "TensorEngine.Proofs.Blocks.CDCNonlinearWitness",
     "TensorEngine.Proofs.Blocks.CDCBackpropStacked",
-    "TensorEngine.Proofs.VardimReal.Identified",
+    "TensorEngine.Proofs.VardimReal.Coupled",
+    "TensorEngine.Proofs.VardimReal.RealRecursion",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
 )

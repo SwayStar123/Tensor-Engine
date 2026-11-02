@@ -282,7 +282,7 @@ theorem sqrt_coupling_conv {m : ℕ} {Vs : ℕ → Matrix (Fin m) (Fin m) ℝ} {
   have hle : ∀ j, ∫ g, (padHats (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt (Vs j)) g) i -
       padHats (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt V₀) g) i) ^ 2 ∂stdGaussian _ ≤
       Real.sqrt m * Identify.frobeniusNorm (Vs j - V₀) := fun j => by
-    simp_rw [hpt, integral_inner_sq_stdGaussian, EuclideanSpace.real_norm_sq_eq]
+    simp_rw [hpt, Identify.integral_inner_sq_stdGaussian, EuclideanSpace.real_norm_sq_eq]
     refine le_trans ?_ (Identify.psd_sqrt_coupling _ _ (hVs j) hV₀)
     rw [Identify.frobeniusNorm, Real.sq_sqrt (by positivity)]
     exact single_le_sum (f := fun a : Fin m => ∑ l, D j a l ^ 2) (fun _ _ => by positivity)

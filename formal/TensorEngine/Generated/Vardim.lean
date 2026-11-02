@@ -6,7 +6,8 @@ import TensorEngine.Proofs.Blocks.CDCWitness
 import TensorEngine.Proofs.Blocks.CDCRecursionWitness
 import TensorEngine.Proofs.Blocks.CDCNonlinearWitness
 import TensorEngine.Proofs.Blocks.CDCBackpropStacked
-import TensorEngine.Proofs.VardimReal.Identified
+import TensorEngine.Proofs.VardimReal.Coupled
+import TensorEngine.Proofs.VardimReal.RealRecursion
 import TensorEngine.Proofs.Blocks.CDCFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
 open MeasureTheory
@@ -229,7 +230,7 @@ def cdc_silu_universality_witness_identity : Prop :=
         (m * (Blocks.CDC.siluExpansion d hd).size false : ℕ)) ((d : ℝ) / 2))
 
 /-- For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability to E psi(Z_rho) (VardimReal.Spec.realLimit): the real-ratio Z_VarDim recursion in which instruction k is a MatMul with hat covariance t_B E[X X'] within its oriented matrix class (t_B = rho_in / rho_source, where source is the original matrix's column class) and correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants (sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz maps or tests (e.g. the energy test x^2), moment-dependent inputs.
-    Used by: The value tp/gaussian.py GaussianMatrix (rho = n_out / n_in, so t_B and gamma_B) computes for the VarDim limit at non-commensurate shapes; tests/test_claims_vardim_real.py compares it with a Python transcription of this claim's recursion. No rule consumes this claim.. -/
+    Used by: The value tp/gaussian.py GaussianMatrix (rho = n_out / n_in, so t_B and gamma_B) computes for the VarDim limit; tests/test_claims_vardim_real.py compares GaussianMatrix at ratio rho = (sqrt 2, 1) (float 1/sqrt 2), against a Python transcription of the claim's recursion at the same ratio; three-instruction program, both classes. No rule consumes this claim.. -/
 def cdc_master_real_ratios_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
     ∀ {T : ℕ} {L Lψ : ℝ} (P : VardimReal.LipschitzProgram S T L), 0 ≤ Lψ →

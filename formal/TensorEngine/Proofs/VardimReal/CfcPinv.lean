@@ -1,8 +1,6 @@
 /- The spectral pseudo-inverse G⁺ = cfc (x ↦ x⁻¹) G of a symmetric matrix: the normal equations it solves, its range
    and its contraction property, as used by the coefficients γ⁻¹ G⁺ b of the real-ratio recursion. -/
-import Mathlib.Analysis.Matrix.HermitianFunctionalCalculus
 import Mathlib.Analysis.Matrix.Order
-import Mathlib.Analysis.InnerProductSpace.PiL2
 
 open scoped MatrixOrder Matrix
 

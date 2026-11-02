@@ -3,10 +3,9 @@
    The large programs at the chosen rational profiles are CDC block programs (`Bridge`), so
    `netsor_master_vardim_commensurate` supplies the convergence that `rational_profiles_cvp_cauchy` assumes. The
    real-ratio limit is the limit of those commensurate limits; `Identified` identifies it with E ψ(Z_ρ). -/
-import TensorEngine.Proofs.VardimReal.Bridge
-import TensorEngine.Proofs.VardimReal.Normalize
-import TensorEngine.Proofs.VardimReal.Coupled
 import TensorEngine.Proofs.Blocks.CDCMaster
+import TensorEngine.Proofs.VardimReal.Coupled
+import TensorEngine.Proofs.VardimReal.Normalize
 
 open MeasureTheory Finset Filter Topology
 

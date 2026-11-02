@@ -14,7 +14,6 @@ section L2
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
 
-
 /-- f j → g in L²(μ), every term square integrable. -/
 def L2Tendsto (μ : Measure Ω) (f : ℕ → Ω → ℝ) (g : Ω → ℝ) : Prop :=
   (∀ j, MemLp (f j) 2 μ) ∧ MemLp g 2 μ ∧ Tendsto (fun j => ∫ ω, (f j ω - g ω) ^ 2 ∂μ) atTop (𝓝 0)
@@ -107,15 +106,6 @@ theorem coeFn_sum_smul_toLp {ι : Type*} (s : Finset ι) (c : ι → ℝ) {Y : �
     simp only [h1, Pi.add_apply, h2, Pi.smul_apply, smul_eq_mul, h3, h4]
 
 end L2
-
-theorem integral_inner_sq_stdGaussian {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] (q : E) :
-    ∫ g, inner ℝ q g ^ 2 ∂stdGaussian E = ‖q‖ ^ 2 := by
-  have h := congrArg (fun B : E →L[ℝ] E →L[ℝ] ℝ => B q q) (covarianceBilin_stdGaussian (E := E))
-  rw [covarianceBilin_apply IsGaussian.memLp_two_id] at h
-  have h0 : ∫ x, id x ∂stdGaussian E = 0 := integral_id_stdGaussian
-  simp only [h0, sub_zero, ← pow_two] at h
-  rw [h, innerSL_apply_apply, real_inner_self_eq_norm_sq]
 
 theorem historyGram_toLp {K : ℕ} {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℝ H] (Y : Fin K → H)
     (x : Fin K → ℝ) : Identify.historyGram Y (WithLp.toLp 2 x) = WithLp.toLp 2 (Matrix.gram ℝ Y *ᵥ x) := rfl

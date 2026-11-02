@@ -1,10 +1,10 @@
 /- Checked CDC-network claims: commensurate rays, and real ratios for Lipschitz moment-free programs. -/
 import TensorEngine.Generated.Vardim
-import TensorEngine.Proofs.Blocks.CDCCanonicalKernel
 import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.VardimReal.Identified
 
 namespace TensorEngine
 

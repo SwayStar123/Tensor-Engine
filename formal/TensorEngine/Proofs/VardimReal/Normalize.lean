@@ -1,8 +1,8 @@
 /- The normalised program of a Lipschitz moment-free spec is a joint pseudo-Lipschitz moment-free block program, and
    an ℓ¹-Lipschitz test is pseudo-Lipschitz of degree 0. -/
+import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.VardimReal.Bridge
-import TensorEngine.Proofs.VardimReal.Coupled
-import TensorEngine.Proofs.Blocks.CDCMaster
+import TensorEngine.Proofs.VardimReal.Propagate
 
 open Finset
 
