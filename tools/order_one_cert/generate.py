@@ -57,9 +57,9 @@ class SlabSpec(NamedTuple):
     der: Fraction = Fraction(1)
 
 
-# The cheapest slab layouts and their loosest passing budget scales, as `--search` finds them (1/8 grid, widths up to
+# SLABS_HI and SLABS_LO from 1 on are the cheapest layouts `--search` found over [3, 5] / [1, 3] (1/8 grid, widths up to
 # 3/4; the lower slabs only need positivity, the upper ones carry the strong gates). The three slabs of [1/4, 1] are
-# fixed by hand at their loosest scales (no wider slab from 1/4 passes); the search over [1/4, 3] was not rerun.
+# fixed by hand at their loosest scales; `--search` over [1/4, 3] was not rerun.
 F = Fraction
 SLABS_LO = [SlabSpec(F(1, 4), F(1, 2), F(2187, 160), F(6, 5)), SlabSpec(F(1, 2), F(3, 4), F(177147, 2560), F(81, 20)),
     SlabSpec(F(3, 4), F(1), F(177147, 2560), F(2187, 160)), SlabSpec(F(1), F(5, 4), F(177147, 2560), F(2187, 160)),

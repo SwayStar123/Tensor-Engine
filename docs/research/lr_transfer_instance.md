@@ -22,7 +22,7 @@ F(s) = J(s) E[d(H)d(H_s⁺)] + s E[φ(H)φ(H_s⁺)]; a 2-D outer integral form; 
   layers move Θ(1) (limits of the update norms are positive).
 
 ## 3. Two steps, argmin sets, rates
-- **t = 2, y = ±1 (proved):** at least two distinct zero-loss minimisers on [0, 3.71]; uniqueness genuinely fails.
+- **t = 2, y = ±1 (pro answer, not formalised):** at least two distinct zero-loss minimisers on [0, 3.71]; uniqueness genuinely fails.
 - **Argmin-set transfer (proved):** with uniform convergence of the loss on a compact I, every executed minimiser
   converges in probability to the limiting argmin set.
 - **Rates (proved reduction):** |F − y| ≥ c|η − η*| gives |η̂_n − η*| ≤ 2e_n/c with e_n the uniform output error, so a
