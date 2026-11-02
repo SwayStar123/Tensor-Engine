@@ -155,33 +155,48 @@ abbrev oneStepRow (y η : ℝ) (k : ℕ) (e : Fin k → ℝ) : Fin k → ℝ :=
   GenX.zG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
     k (oneStepParameters y η k) e
 
-private lemma initial_input (y η : ℝ) (k : ℕ) (hk : k ≤ 2) (m u : Fin k → ℝ) :
+private lemma dummy_input (y η : ℝ) (k : ℕ) (hk : k < 12)
+    (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) (m u : Fin k → ℝ) :
     tPhi Real.tanh d (fun f => f - y) η 1 k m u = 1 := by
-  interval_cases k <;> norm_num [tPhi, posOf, stepOf, bsz]
+  interval_cases k <;> norm_num [tPhi, posOf, stepOf, bsz] at *
+
+private lemma dummy_matrix (k : ℕ) (hk : k < 12) (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) :
+    ∀ s < k, tMat 1 s ≠ tMat 1 k := by
+  intro s hs
+  interval_cases k <;> interval_cases s <;> norm_num [tMat, isW, posOf, stepOf, bsz, tK] at *
 
 private lemma first_matrix (k : ℕ) (hk : k ≤ 3) : ∀ s < k, tMat 1 s ≠ tMat 1 k := by
   intro s hs
   interval_cases k <;> interval_cases s <;> norm_num [tMat, isW, posOf, stepOf, bsz, tK]
 
-private lemma initial_pivot (y η : ℝ) (k : ℕ) (hk : k ≤ 2) (m : ℕ) (hm : k < m) :
+/-- Every placeholder instruction has pivot one. -/
+lemma placeholder_pivot (y η : ℝ) {k m : ℕ} (hm : k < m) (hk : k < 12) (h3 : k ≠ 3) (h6 : k ≠ 6)
+    (h8 : k ≠ 8) :
     GenX.pg (oneStepParameters y η m) 0 k k = 1 := by
   rw [Identification.pivot_first (tMat 1) (tTr 1) (fun _ => 1)
     (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) hm]
-  · simp only [GenX.gramG, inpM, le_refl, dite_true, one_mul, initial_input y η k hk]
+  · simp only [GenX.gramG, inpM, le_refl, dite_true, one_mul, dummy_input y η k hk h3 h6 h8]
     simp
   · intro s hs h
     have hmat : tMat 1 s = tMat 1 k := by
       simp only [cls, Fin.mk.injEq] at h
       split_ifs at h <;> apply Fin.ext <;> omega
-    exact first_matrix k (by omega) s hs hmat
+    exact dummy_matrix k hk h3 h6 h8 s hs hmat
 
-/-- Instructions zero, one and two have their own unscaled Gaussian rows. -/
-lemma initial_rows (y η : ℝ) {m : ℕ} (e : Fin m → ℝ) (k : Fin m) (hk : (k : ℕ) ≤ 2) :
+/-- Every placeholder instruction has its own independent standard Gaussian row. -/
+lemma placeholder_rows (y η : ℝ) {m : ℕ} (e : Fin m → ℝ) (k : Fin m) (hk : (k : ℕ) < 12)
+    (h3 : (k : ℕ) ≠ 3) (h6 : (k : ℕ) ≠ 6) (h8 : (k : ℕ) ≠ 8) :
     oneStepRow y η m e k = e k := by
   unfold oneStepRow
   rw [Identification.row_first_use (tMat 1) (tTr 1) (fun _ => 1)
-    (tPhi Real.tanh d (fun f => f - y) η 1) (first_matrix k (by omega)) m k.isLt,
-    initial_pivot y η k hk m k.isLt, one_mul]
+    (tPhi Real.tanh d (fun f => f - y) η 1) (dummy_matrix k hk h3 h6 h8) m k.isLt,
+    placeholder_pivot y η k.isLt hk h3 h6 h8, one_mul]
+
+/-- Instructions zero, one and two have their own unscaled Gaussian rows. -/
+lemma initial_rows (y η : ℝ) {m : ℕ} (e : Fin m → ℝ) (k : Fin m) (hk : (k : ℕ) ≤ 2) :
+    oneStepRow y η m e k = e k :=
+  placeholder_rows y η e k (by omega) (by omega) (by omega) (by omega)
+
 private lemma coordinate_integral {k : ℕ} (i : Fin k) (f : ℝ → ℝ) (hf : Measurable f) :
     (∫ e, f (e i) ∂stdPi k) = ∫ x, f x ∂γ := by
   have hm := (measurePreserving_eval (fun _ : Fin k => γ) i).map_eq
@@ -210,7 +225,8 @@ private lemma forward_input (y η : ℝ) (m u : Fin 3 → ℝ) :
     tPhi Real.tanh d (fun f => f - y) η 1 3 m u = Real.tanh (u 0) := by
   simp [tPhi, posOf, stepOf, bsz, h1F, eg]
 
-private lemma forward_pivot (y η : ℝ) {m : ℕ} (hm : 3 < m) :
+/-- The first forward use of W has pivot √q. -/
+lemma forward_pivot (y η : ℝ) {m : ℕ} (hm : 3 < m) :
     GenX.pg (oneStepParameters y η m) 0 3 3 = Real.sqrt q := by
   rw [Identification.pivot_first (tMat 1) (tTr 1) (fun _ => 1)
     (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) hm]
@@ -319,10 +335,11 @@ lemma backward_correction_zero (y η : ℝ) :
   rw [integral_prod_mul (fun x : ℝ => x) (fun z => z * d (H z))]
   simp
 
-private lemma backward_pivot (y η : ℝ) :
-    GenX.pg (oneStepParameters y η 7) 0 6 6 = Real.sqrt (y ^ 2 * beta) := by
+/-- The first transposed use of W has pivot √(y² β). -/
+lemma backward_pivot (y η : ℝ) {m : ℕ} (hm : 6 < m) :
+    GenX.pg (oneStepParameters y η m) 0 6 6 = Real.sqrt (y ^ 2 * beta) := by
   rw [Identification.pivot_first (tMat 1) (tTr 1) (fun _ => 1)
-    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) (by norm_num)]
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) hm]
   · rw [backward_variance]
   · intro s hs
     exact backward_same ⟨s, hs⟩
@@ -344,36 +361,8 @@ lemma backward_row (y η : ℝ) (e : Fin 7 → ℝ) :
   simp only [hop, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
   norm_num only [Fin.coe_ofNat_eq_mod]
   rw [backward_correction_zero, zero_mul, add_zero]
-  rw [backward_pivot]
+  rw [backward_pivot y η (by norm_num)]
   simp [eg]
-
-private lemma dummy_input (y η : ℝ) (k : ℕ) (hk : k < 12)
-    (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) (m u : Fin k → ℝ) :
-    tPhi Real.tanh d (fun f => f - y) η 1 k m u = 1 := by
-  interval_cases k <;> norm_num [tPhi, posOf, stepOf, bsz] at *
-
-private lemma dummy_matrix (k : ℕ) (hk : k < 12) (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) :
-    ∀ s < k, tMat 1 s ≠ tMat 1 k := by
-  intro s hs
-  interval_cases k <;> interval_cases s <;> norm_num [tMat, isW, posOf, stepOf, bsz, tK] at *
-
-/-- Every placeholder instruction has its own independent standard Gaussian row. -/
-lemma placeholder_rows (y η : ℝ) {m : ℕ} (e : Fin m → ℝ) (k : Fin m) (hk : (k : ℕ) < 12)
-    (h3 : (k : ℕ) ≠ 3) (h6 : (k : ℕ) ≠ 6) (h8 : (k : ℕ) ≠ 8) :
-    oneStepRow y η m e k = e k := by
-  have hp : GenX.pg (oneStepParameters y η m) 0 k k = 1 := by
-    rw [Identification.pivot_first (tMat 1) (tTr 1) (fun _ => 1)
-      (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) k.isLt]
-    · simp only [GenX.gramG, inpM, le_refl, dite_true, one_mul, dummy_input y η k hk h3 h6 h8]
-      simp
-    · intro s hs h
-      have hm : tMat 1 s = tMat 1 k := by
-        simp only [cls, Fin.mk.injEq] at h
-        split_ifs at h <;> apply Fin.ext <;> omega
-      exact dummy_matrix k hk h3 h6 h8 s hs hm
-  unfold oneStepRow
-  rw [Identification.row_first_use (tMat 1) (tTr 1) (fun _ => 1)
-    (tPhi Real.tanh d (fun f => f - y) η 1) (dummy_matrix k hk h3 h6 h8) m k.isLt, hp, one_mul]
 
 /-- The backward row retains its closed form at every later stage. -/
 lemma backward_row_stage (y η : ℝ) {m : ℕ} (hm : 6 < m) (e : Fin m → ℝ) :
@@ -396,7 +385,7 @@ private lemma backward_inverse (y η : ℝ) :
     (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) 3 le_rfl]
   change (if (6 : ℕ) = 6 ∧ usedLater (tMat 1) 12 6 then _ else 0) = _
   rw [ite_eq_left ⟨rfl, hu⟩]
-  have hp := backward_pivot y η
+  have hp := backward_pivot y η (m := 7) (by norm_num)
   rw [Identification.parameter_row (tMat 1) (tTr 1) (fun _ => 1)
     (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) 0 le_rfl] at hp
   exact congrArg Inv.inv hp

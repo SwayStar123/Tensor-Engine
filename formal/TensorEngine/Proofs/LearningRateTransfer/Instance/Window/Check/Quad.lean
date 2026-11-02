@@ -1,10 +1,10 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Integrands
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Program
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
 
 /-! Enclosures of Gaussian expectations (p4b §4.2–§4.3) for all output slots of a program at once: per dyadic cell of
 [0, 8] the midpoint rule (the value at the midpoint, the error from the jet over the cell) or the flat rule (the
-width times an enclosure over the whole cell), chunks of consecutive cells with claimed partial sums, channels
-composing chunks over [0, 8] with the Gaussian tail, the certificate format (`Cert`) whose `Cert.Ok` the generated
-files `Window/Cert/*` prove by `decide +kernel`, and the node check (12) they also prove. -/
+width times an enclosure over the whole cell), chunks of consecutive cells with claimed partial sums, and channels
+composing chunks over [0, 8] with the Gaussian tail. -/
 
 open MeasureTheory ProbabilityTheory Set
 
@@ -118,6 +118,18 @@ lemma forall₂_exists {α β : Type} {R : α → β → Prop} :
     obtain ⟨b, hb, h⟩ := forall₂_exists t a ha
     exact ⟨b, List.mem_cons_of_mem _ hb, h⟩
 
+/-- A relation between output slots and functions holds at every x once it holds at each x: the bridges prove all
+outputs at one x, so the program's run unfolds once for all of them. -/
+lemma forall₂_of_forall {α β : Type} {R : α → β → ℝ → Prop} :
+    ∀ {ks : List α} {gs : List β}, (∀ x, List.Forall₂ (fun k g => R k g x) ks gs) →
+      List.Forall₂ (fun k g => ∀ x, R k g x) ks gs
+  | [], _, h => by
+    obtain rfl := List.forall₂_nil_left_iff.mp (h 0)
+    exact .nil
+  | _ :: _, _, h => by
+    obtain ⟨_, _, -, -, rfl⟩ := List.forall₂_cons_left_iff.mp (h 0)
+    exact .cons (fun x => (List.forall₂_cons.mp (h x)).1) (forall₂_of_forall fun x => (List.forall₂_cons.mp (h x)).2)
+
 lemma boxSub_forall₂ {α : Type} {f : α → ℝ} :
     ∀ {as : List α} {l box : List Ival}, List.Forall₂ (fun a (I : Ival) => I.Mem (f a)) as l →
       boxSub l box = true → List.Forall₂ (fun a (J : Ival) => J.Mem (f a)) as box
@@ -144,6 +156,15 @@ lemma mid_div (a b : ℕ) :
 lemma width_div (a b : ℕ) : (b : ℝ) / 2 ^ G - a / 2 ^ G = ((((b : ℤ) - a : ℤ)) : ℝ) / 2 ^ G := by
   push_cast
   ring
+
+/-- Points of the cell [a, b]·2^−G lie in its grid interval. -/
+lemma mem_cell {a b : ℕ} {x : ℝ} (hx : x ∈ Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G)) :
+    Ival.Mem ⟨gridPt a, gridPt b⟩ x := by
+  constructor
+  · rw [grid_div]
+    exact hx.1
+  · rw [grid_div]
+    exact hx.2
 
 /-- The rounded multiple of an interval by w·2^−G = h contains what lies between the h-multiples of its ends. -/
 lemma scale_mem {I : Ival} {w : ℤ} {h y : ℝ} (hh : h = (w : ℝ) / 2 ^ G)
@@ -184,9 +205,7 @@ theorem midOf_mem (hM : MidpointRule) {p : List Instr} {ρ : ℕ → ℝ} {k a b
   set r : ℝ := (b : ℝ) / 2 ^ G
   have hp : (0 : ℝ) < 2 ^ P := Ival.two_pow_pos P
   have hlr : l < r := div_lt_div_of_pos_right (by exact_mod_cast hab) (Ival.two_pow_pos G)
-  have hcell : ∀ x ∈ Icc l r, Ival.Mem ⟨gridPt a, gridPt b⟩ x := fun x hx =>
-    ⟨by rw [grid_div]; exact hx.1, by rw [grid_div]; exact hx.2⟩
-  have hjet := fun x hx => hA x (hcell x hx)
+  have hjet := fun x hx => hA x (mem_cell hx)
   have hmid := hM (denote p k ρ) (deriv1 p k ρ) (fun x => 2 * deriv2 p k ρ x) l r (2 * (A.d2.mag / 2 ^ P)) hlr.le
     (fun x hx => (hjet x hx).2.2.2.1) (fun x hx => (hjet x hx).2.2.2.2) (fun x hx => by
       rw [abs_mul, abs_two]
@@ -194,15 +213,17 @@ theorem midOf_mem (hM : MidpointRule) {p : List Instr} {ρ : ℕ → ℝ} {k a b
   set e := Ival.cdiv (A.d2.mag * (((b : ℤ) - a) * ((b : ℤ) - a) * ((b : ℤ) - a))) (12 * Ival.pow2 (3 * G))
   have hrl : r - l = ((((b : ℤ) - a : ℤ)) : ℝ) / 2 ^ G := width_div a b
   have he : 2 * ((A.d2.mag : ℝ) / 2 ^ P) * (r - l) ^ 3 / 24 ≤ (e : ℝ) / 2 ^ P := by
-    refine le_trans (le_of_eq ?_) (div_le_div_of_nonneg_right (Ival.le_cdiv _ _ (by
-      rw [Ival.pow2_eq]; positivity)) hp.le)
+    have hd : (0 : ℤ) < 12 * Ival.pow2 (3 * G) := by
+      rw [Ival.pow2_eq]
+      positivity
+    refine le_trans (le_of_eq ?_) (div_le_div_of_nonneg_right (Ival.le_cdiv _ _ hd) hp.le)
     rw [hrl, Ival.pow2_eq]
     push_cast
     norm_num [G, P]
     ring
   obtain ⟨hlo, hhi⟩ := scale_mem hrl (y := (r - l) * denote p k ρ ((l + r) / 2))
-    (by rw [mul_comm (r - l)]; exact mul_le_mul_of_nonneg_right hV.1 (by linarith))
-    (by rw [mul_comm (r - l)]; exact mul_le_mul_of_nonneg_right hV.2 (by linarith))
+    ((mul_le_mul_of_nonneg_right hV.1 (sub_nonneg.mpr hlr.le)).trans_eq (mul_comm _ _))
+    ((mul_comm _ _).trans_le (mul_le_mul_of_nonneg_right hV.2 (sub_nonneg.mpr hlr.le)))
   rw [abs_le] at hmid
   constructor
   · simp only [midOf, Int.cast_sub, sub_div]
@@ -219,13 +240,11 @@ theorem cellBound_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {
   unfold cellBound at h
   split_ifs at h with hab
   refine ⟨hab, ?_⟩
-  have hcell : ∀ x ∈ Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G), Ival.Mem ⟨gridPt a, gridPt b⟩ x := fun x hx =>
-    ⟨by rw [grid_div]; exact hx.1, by rw [grid_div]; exact hx.2⟩
   cases flat with
   | true =>
     obtain ⟨Js, hJs, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨F, rfl, hF⟩ := ival_mem hρ hJs
-    exact ⟨_, List.map_map, fun k hk => flatOf_mem (hc k hk) hab fun x hx => hF k hk x (hcell x hx)⟩
+    exact ⟨_, List.map_map, fun k hk => flatOf_mem (hc k hk) hab fun x hx => hF k hk x (mem_cell hx)⟩
   | false =>
     obtain ⟨Vs, hVs, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨As, hAs, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -287,6 +306,10 @@ theorem chainSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p
       ((hc k hk).intervalIntegrable _ _)]
     exact Ival.memAt_add hI hJ
 
+/-- Slots ks of p compute the integrands gs times the Gaussian density. -/
+def Computes (p : List Instr) (ks : List ℕ) (ρ : ℕ → ℝ) (gs : List (ℝ → ℝ)) : Prop :=
+  List.Forall₂ (fun k (g : ℝ → ℝ) => ∀ x, denote p k ρ x = g x * gaussianPDFReal 0 1 x) ks gs
+
 /-- A certified channel encloses the Gaussian expectations of the regular integrands its output slots compute. -/
 theorem Channel.mem (hM : MidpointRule) (hT : GaussianTail) {gs : List (ℝ → ℝ)} (hg : ∀ g ∈ gs, Regular g)
     {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ} (hρ : InBox box ρ) (hden : Computes p ks ρ gs)
@@ -324,7 +347,7 @@ theorem Channel.mem (hM : MidpointRule) (hT : GaussianTail) {gs : List (ℝ → 
     rw [mul_div_assoc]
     linarith [ht.2]
 
-/-! ### The certificate format -/
+/-! ### Parameter vectors -/
 
 /-- The real parameter vector of a list. -/
 noncomputable def params (l : List ℝ) (i : ℕ) : ℝ := l.getD i 0
@@ -337,63 +360,5 @@ lemma inBox_params : ∀ {box : List Ival} {l : List ℝ}, List.Forall₂ (fun I
     cases i with
     | zero => exact h
     | succ i => simpa [params, nth] using inBox_params hs i
-
-/-- The parameter box (β, s) at one step s. -/
-def pointBox (Iβ : Ival) (s : ℚ) : List Ival := [Iβ, Ival.ofRat s s]
-
-/-- A slab [a, b] with centre s0: the channel of C̃, ∫ qInt, D̃ at s0 and that of C̃′, Q̃′, D̃′ over the slab. -/
-structure Slab where
-  a : ℚ
-  b : ℚ
-  s0 : ℚ
-  pt : Channel
-  der : Channel
-
-/-- An endpoint s: the channel of C̃, ∫ qInt, D̃ at s, the outer parameter box and the channel of F̃. -/
-structure Endpoint where
-  s : ℚ
-  pt : Channel
-  box : List Ival
-  f : Channel
-
-/-- The whole certificate: q, β, the slabs of [1, 3] and of [3, 5], and the endpoints 3 and 5. -/
-structure Cert where
-  q : Channel
-  beta : Channel
-  lo : List Slab
-  hi : List Slab
-  e3 : Endpoint
-  e5 : Endpoint
-
-/-- The channels of a slab are certified. -/
-def Slab.Ok (Iβ : Ival) (sl : Slab) : Prop :=
-  sl.pt.Ok (pointBox Iβ sl.s0) innerProg innerOuts ∧ sl.der.Ok [Iβ, Ival.ofRat sl.a sl.b] inner'Prog inner'Outs
-
-/-- The channels of an endpoint are certified. -/
-def Endpoint.Ok (Iβ : Ival) (ep : Endpoint) : Prop :=
-  ep.pt.Ok (pointBox Iβ ep.s) innerProg innerOuts ∧ ep.f.Ok ep.box outerProg outerOuts
-
-/-- Every channel of the certificate is certified. -/
-def Cert.Ok (c : Cert) : Prop :=
-  c.q.Ok [] qProg qOuts ∧ c.beta.Ok [c.q.val 0] betaProg betaOuts ∧ (∀ sl ∈ c.lo, sl.Ok (c.beta.val 0)) ∧
-    (∀ sl ∈ c.hi, sl.Ok (c.beta.val 0)) ∧ c.e3.Ok (c.beta.val 0) ∧ c.e5.Ok (c.beta.val 0)
-
-/-! ### The node checks -/
-
-/-- Strictly within ±3/8192. -/
-def within (I : Ival) : Bool := I.loGt (-3 / 8192) && I.hiLt (3 / 8192)
-
-/-- Both node differences at j/32 lie strictly within ±3/8192. -/
-def nodeOk (j : ℕ) : Bool :=
-  match (ivalOps [] (Ival.ofRat ((j : ℚ) / 32) ((j : ℚ) / 32))).outs nodeProg nodeOuts with
-  | some [I, J] => within I && within J
-  | _ => false
-
-lemma within_sound {I : Ival} {x : ℝ} (hm : I.Mem x) (h : within I = true) : |x| < 3 / 8192 := by
-  simp only [within, Bool.and_eq_true] at h
-  have h1 := Ival.loGt_sound h.1 hm
-  have h2 := Ival.hiLt_sound h.2 hm
-  push_cast at h1 h2
-  exact abs_lt.mpr ⟨by linarith, h2⟩
 
 end TensorEngine.LearningRateTransfer.Instance.Window.Check

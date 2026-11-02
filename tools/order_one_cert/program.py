@@ -168,20 +168,32 @@ def _lean_instr(ins: tuple) -> str:
     return f".rat ({q.numerator} / {q.denominator})" if q.denominator != 1 else f".rat {q.numerator}"
 
 
-def lean_def(name: str, doc: str, prog: Program, width: int = 120) -> str:
-    """The Lean definitions of a program and of its output slots `…Outs`, wrapped at `width`."""
-    prog, outs = prog
-    lines, cur = [], f"def {name} : List Instr := ["
-    items = [_lean_instr(i) for i in prog]
+WIDTH = 120
+
+
+def wrap(head: str, items: list[str], tail: str, indent: str = "    ") -> str:
+    """head + items joined by ", " + tail, wrapped at WIDTH."""
+    lines, cur = [], head
     for k, item in enumerate(items):
-        piece = item + ("]" if k == len(items) - 1 else ",")
-        if len(cur) + 1 + len(piece) > width:
+        piece = item + (tail if k == len(items) - 1 else ",")
+        if len(cur) + len(piece) + 1 > WIDTH:
             lines.append(cur)
-            cur = "  " + piece
+            cur = indent + piece
         else:
-            cur += ("" if cur.endswith("[") else " ") + piece
-    return (f"/-- {doc} -/\n" + "\n".join(lines + [cur]) + f"\n\n/-- The output slots of `{name}`. -/\n"
-            f"def {name[:-4]}Outs : List ℕ := {outs}")
+            cur += ("" if cur == head else " ") + piece
+    return "\n".join(lines + [cur])
+
+
+def outs_name(name: str) -> str:
+    """The Lean name of a program's output slots: `qProg` → `qOuts`."""
+    return name.removesuffix("Prog") + "Outs"
+
+
+def lean_def(name: str, doc: str, prog: Program) -> str:
+    """The Lean definitions of a program and of its output slots, wrapped at WIDTH."""
+    prog, outs = prog
+    return (f"/-- {doc} -/\n" + wrap(f"def {name} : List Instr := [", [_lean_instr(i) for i in prog], "]", "  ")
+            + f"\n\n/-- The output slots of `{name}`. -/\ndef {outs_name(name)} : List ℕ := {outs}")
 
 
 # ---- evaluation (mirrors `ivalOps`, `jetIOps`, `Ops.run`) ----

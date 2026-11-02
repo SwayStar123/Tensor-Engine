@@ -1,6 +1,5 @@
 /- Unconditional one-step learning-rate transfer at the order-one target 1, on the window [1, 5] that contains the
    kernel prediction 1/K (the certified window of `Window/`). -/
-import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Assemble
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Gates
 import TensorEngine.Proofs.LearningRateTransfer.Instance.RateOrderOne

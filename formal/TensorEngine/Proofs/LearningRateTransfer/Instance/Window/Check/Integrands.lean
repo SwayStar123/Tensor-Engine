@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Program
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Quad
 
 /-! The integrand programs of the window certificate: every Spec integrand times the standard Gaussian density
 φ = `gaussianPDFReal 0 1` (the inner integrands at one (β, s) share one program with three output slots), and the two
@@ -113,22 +112,6 @@ macro "bridge" prog:ident outs:ident : tactic => `(tactic| (
 
 -- Unfolding a program of ~100 slots nests ~100 `Option.bind`s.
 set_option maxRecDepth 10000
-
-/-- A relation between output slots and functions holds at every x once it holds at each x: the bridges prove all
-outputs at one x, so the program's run unfolds once for all of them. -/
-lemma forall₂_of_forall {α β : Type} {R : α → β → ℝ → Prop} :
-    ∀ {ks : List α} {gs : List β}, (∀ x, List.Forall₂ (fun k g => R k g x) ks gs) →
-      List.Forall₂ (fun k g => ∀ x, R k g x) ks gs
-  | [], _, h => by
-    obtain rfl := List.forall₂_nil_left_iff.mp (h 0)
-    exact .nil
-  | _ :: _, _, h => by
-    obtain ⟨_, _, -, -, rfl⟩ := List.forall₂_cons_left_iff.mp (h 0)
-    exact .cons (fun x => (List.forall₂_cons.mp (h x)).1) (forall₂_of_forall fun x => (List.forall₂_cons.mp (h x)).2)
-
-/-- Slots ks of p compute the integrands gs times the Gaussian density. -/
-def Computes (p : List Instr) (ks : List ℕ) (ρ : ℕ → ℝ) (gs : List (ℝ → ℝ)) : Prop :=
-  List.Forall₂ (fun k (g : ℝ → ℝ) => ∀ x, denote p k ρ x = g x * gaussianPDFReal 0 1 x) ks gs
 
 theorem computes_qProg (ρ : ℕ → ℝ) : Computes qProg qOuts ρ [fun x => Real.tanh x ^ 2] :=
   forall₂_of_forall fun x => by bridge qProg qOuts
