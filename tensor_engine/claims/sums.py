@@ -1,5 +1,5 @@
-"""Sums of many terms: the mean-plus-noise identity and the equicorrelated (coherence) model behind every
-`rules.sum_gains`.
+"""Sums of many terms: the mean-plus-noise identity, the equicorrelated (coherence) model behind every
+`rules.sum_gains`, and its centring corollary (LayerNorm).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Sums.lean`; proofs in
 `formal/TensorEngine/Proofs/Sums.lean` (which also holds the general second-moment lemmas for pairwise
@@ -41,25 +41,24 @@ EQUICORRELATED_SUM = Claim(
     name="equicorrelated_sum",
     used_by=("rules.sum_gains and rules._effective_count (the coherence K_eff of every sum: aligned, independent "
              "or a fraction beta: K_eff = K^beta)"),
-    statement=("Coherence model of a sum (the engine's K_eff): K terms X_j in L^2 (any joint law) with average "
-               "second moment v (sum_j E[X_j^2] = K v) and average off-diagonal product c (sum_{i != j} "
-               "E[X_i X_j] = K (K - 1) c; relative correlation c / v) have, exactly, E[(sum_j X_j)^2] = "
-               "sum_j E[X_j^2] + sum_{i != j} E[X_i X_j] = K v + K (K - 1) c (the sum as executed: "
-               "`Ops.sumFin`), and always K (K - 1) c <= K (K - 1) v (E[X_i X_j] <= (E[X_i^2] + E[X_j^2]) / 2), "
-               "so the relative correlation is at most 1. The equicorrelated case (unit second moments, every "
-               "pair correlated c) is the corollary `equicorrelated_sum_uniform`; mean-plus-noise terms "
-               "m + xi_j are the case c / v = m^2 / (m^2 + s^2). For 0 <= c <= v the sum is within a factor 2 "
-               "of K v + K^2 c: (K v + K^2 c)/2 <= K v + K(K-1)c <= K v + K^2 c (the K(K-1) vs K^2 difference "
-               "is a constant factor, not an exponent). The engine takes unit terms (v = 1) and writes "
-               "c = 1/K_eff: with K = N^size and K_eff = N^effective the sum's scale is max(size - "
-               "effective/2, size/2). The reading needs K_eff >= 1 (effective >= 0, i.e. c <= v: a genuine "
+    statement=("Coherence model of a sum (the engine's K_eff): K terms X_j in L^2 (any joint law) with average second "
+               "moment v (sum_j E[X_j^2] = K v) and average off-diagonal product c (sum_{i != j} E[X_i X_j] = K (K - "
+               "1) c; relative correlation c / v) have, exactly, E[(sum_j X_j)^2] = sum_j E[X_j^2] + sum_{i != j} "
+               "E[X_i X_j] = K v + K (K - 1) c (the sum as executed: `Ops.sumFin`), and always K (K - 1) c <= K (K - "
+               "1) v (E[X_i X_j] <= (E[X_i^2] + E[X_j^2]) / 2), so the relative correlation is at most 1. The "
+               "equicorrelated case (unit second moments, every pair correlated c) is the corollary "
+               "`equicorrelated_sum_uniform`; mean-plus-noise terms m + xi_j are the case c / v = m^2 / (m^2 + s^2). "
+               "For 0 <= c <= v the sum is within a factor 2 of K v + K^2 c: (K v + K^2 c)/2 <= K v + K(K-1)c <= K v + "
+               "K^2 c (the K(K-1) vs K^2 difference is a constant factor, not an exponent). The engine takes unit "
+               "terms (v = 1) and writes c = 1/K_eff: with K = N^size and K_eff = N^effective the sum's scale is "
+               "max(size - effective/2, size/2). The reading needs K_eff >= 1 (effective >= 0, i.e. c <= v: a genuine "
                "correlation) and c >= 0 (an anti-correlated sum can cancel below K). Aligned terms (c = 1 = "
-               "K^-aligned_fraction, aligned_fraction = 0) sum to exactly K^2; uncorrelated terms (c = 0) to "
-               "exactly K, which the reading K_eff = K^independent_fraction (independent_fraction = 1) gives "
-               "within a factor 2: only these two cases are covered. A fraction beta (K_eff = K^beta) is a value of c the rule "
-               "assumes; the identity holds for every c, the choice of c is the rule's assumption. The "
-               "constants' routing (the rule reading aligned_fraction / independent_fraction from this claim) "
-               "is a consistency check, not a derivation of c."),
+               "K^-aligned_fraction, aligned_fraction = 0) sum to exactly K^2; uncorrelated terms (c = 0) to exactly "
+               "K, which the reading K_eff = K^independent_fraction (independent_fraction = 1) gives within a factor "
+               "2: only these two cases are covered. A fraction beta (K_eff = K^beta) is a value of c the rule "
+               "assumes; the identity holds for every c, the choice of c is the rule's assumption. The constants' "
+               "routing (the rule reading aligned_fraction / independent_fraction from this claim) is a consistency "
+               "check, not a derivation of c."),
     terms=((("size", F(1)), ("effective", F(-1, 2))), (("size", F(1, 2)),)),
     constants=(("aligned_fraction", F(0)), ("independent_fraction", F(1))),
     lean_identity=PROBABILITY + """
@@ -84,7 +83,35 @@ EQUICORRELATED_SUM = Claim(
 """,
 )
 
-CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM)
+
+def _centred_mean_square(constants, *, ms: float, n: int) -> float:
+    return ms * (1 - 1 / n)
+
+
+CENTRED_MEAN_SQUARE = Claim(
+    name="centred_mean_square",
+    used_by=("primitives.norm (LayerNorm's expected centred mean square in Norm.predict and Norm.first_step; not the "
+             "first-step backward's (1 + r(2 - r))/n term)"),
+    statement=("Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products sum "
+               "to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise uncorrelated "
+               "with zero means; neither zero means nor equal second moments are needed) have, exactly, E[mean_i (X_i "
+               "- mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `norm.normalised_rms` computes, in "
+               "expectation, at the average second moment. The corollary of `equicorrelated_sum` at c = 0 (E[(sum_j "
+               "X_j)^2] = n v) and mean_i (X_i - m)^2 = mean_i X_i^2 - m^2. A nonzero off-diagonal sum breaks it (an "
+               "already centred input loses nothing); for X = W h at a fixed W the removed fraction is c/n with a "
+               "random c = O(1), and the identity holds in expectation over W."),
+    terms=(),
+    evaluator=_centred_mean_square,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (X : Fin n → Ω → ℝ),
+  (∀ j, MemLp (X j) 2) →
+  ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 →
+  ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
+    = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
+""",
+)
+
+CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the general
 # second-moment lemmas for pairwise uncorrelated terms (used by the Linear and Attention proofs) and the

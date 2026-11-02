@@ -127,6 +127,10 @@ class Corrected(Wrapper):
     def name(self):
         return f"mars_{self.inner.name}"
 
+    @property
+    def linear(self):
+        return self.inner.linear      # a linear prefilter of the inner's input
+
     @classmethod
     def variants(cls):
         return (cls(), cls(Elementwise(damped=False)), cls(Orthogonal(form=Momentum.EMA)))

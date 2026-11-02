@@ -10,6 +10,7 @@ namespace TensorEngine
 #print axioms sum_of_mean_plus_noise_scaling_holds
 #print axioms equicorrelated_sum_identity_holds
 #print axioms equicorrelated_sum_scaling_holds
+#print axioms centred_mean_square_identity_holds
 #print axioms Ops.sumFin_eq_sum
 #print axioms integral_sq_sum
 #print axioms uncorrelated_of_iIndepFun

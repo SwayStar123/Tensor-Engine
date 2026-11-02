@@ -45,21 +45,30 @@ every line as predicted).
 | #69 | 43 | engine soundness: x* is the lexicographic max of the executed stable set, every depth (`stage1_all`); odd or one-signed increasing activations; readout-coherence stated assumption in the engine | self-check done (head b9a3df19); based on #51; train 6 |
 | #70 | 42 | ViT per-group diagnostic: per-role base constants, not exponents; Llama norm-gain lr is a theory lead (todo 10.7); undocumented lr·wd coupling under torch AdamW | self-check done (head 1e4a985); stacked on #53; lands after train 5b |
 | #71 | 37 | route √k: experts' own changes add as √k; routed output 0 along granularity; engine an asymptotic upper bound for SGD / Adam / Muon, with finite-size shares stated (`selected-mean centering`, `row-space share`, `routed flat-update rise`); shared-input correlation in closed form | self-check done (head 8382f938); builds on #49: lands with or after it |
-| #72 | 49 | speed bundle (#46 + #60 on train 4): byte-identical output, frontier 2.6× faster, full suite 1:20 at -n 4 with Lean (peak 11.9 GB) | self-check done (head a45fa02f); waits for #73, then the lead merges master, re-audits memo keys (3 known seams from its trial merge) and reruns memo / Lean differential / golden checks |
-| #73 | 50 | train 5a (#37 #44 #50 #55 #48 #56): Lean clean; suite 24 failed = 4 seam (fixed) + 19 env pins + golden | lead self-check (SHAMPOO2 init-step assumption asked); then Windows golden (78 rms last-digit lines) and merge; lands before #72 |
 | #74 | 29 | rule language 2: 4-channel Lean model, 36/40 kinds from one source (mix being ported), 0 differences on 360k cases, derivation golden identical | lead self-check; lands after #73 and train 5b (port #55's `Rules/` arm and #57's new kinds), own full suite |
-| `cl-lr53` | 53/P4 | lr transfer: unique-argmin instance from pro P4 (y = 1/512, η ∈ [1/2, 2]); sol formalising the closed law, identification, then unconditional `tanh_one_step_argmin_transfer` | in progress (moonshots lead); the final glue needs a cloud build |
+| #83 | 53/P4 | **unconditional nonlinear lr transfer**: `tanh_one_step_lr_transfer` (executed Gaussian μP tanh MLP, one SGD step, y = 1/512): every measurable argmin selector on [1/2, 2] → the unique η* in probability | cloud round running (`task53-cloud-round`); stacked on cl-astra-53 → cl-rates (#67) |
 | #75 | 57 | long training: proofs real, value low | to be folded into #80 and closed by the moonshots lead |
-| #76 | 55 | astra (ultra) TP CLT: `network_joint_readout_clt_free` proves the V → ∞ target of the engine's sampled fluctuation (fresh readout at init); homogeneous energy CLT; engine needs no change (the "refuted claim" was a docstring; V = 64 fourth moment 3.093 vs 3.094) | review done; round 3 asked (`results/astra_prompts/55_round3.md`): framing, nonlinear engine tie, own weight law, then the layer-2 hidden CLT |
+| #76 | 55 | TP CLT round 4 (85a126c8): one depth-l joint energy/statistic theorem (statements sound, reviewed); shipped-GraphModel variance test | `task55-mapfix` running: formalization map + symmetric tolerance band; then a quick re-review of the test; lands after train 6 |
 | #77 | 54 | block depth 2, round 3: sound; α = 1 has a Θ(1) relative gap at an explicit point; α = ½ is absolute O(L^-½) | moonshots lead: 4 framing fixes + symmetric α = ½ round (stacked); after train 6; symmetric α = ½ round on `cl-bd2-sym` running in the cloud (`task54-round4-sym`) |
 | #78 | 56 | VarDim, commensurate Master Theorem (ρ on transposes, moment feedback, Ż = d·X, SiLU universality witnesses) | re-review passed (6c1d2e26); two nits to the moonshots lead; lands after train 6 (base `cl-tp-universal`) |
-| #79 | 56/P3 | VarDim real ratios: Cauchy-route convergence for Lipschitz moment-free programs (reviewed) | cloud bridge to #78's commensurate theorem running (`task56-p3-bridge`) |
-| #80 | 57/P1 | uniform-in-time: small-target and order-one all-time theorems + certified first-step feature learning (reviewed) | cloud round running (`task57-cloud-round`): Final.lean, fresh build, claims wiring |
+| #79 | 56/P3 | VarDim real ratios: unconditional, one deterministic limit F (bridge reviewed, correct) | identification round running (`task56-identify`): witness + doc wording on #79, then F = E ψ(Z_ρ) on cl-vardim-ident |
+| #80 | 57/P1 | uniform-in-time: small-target and order-one all-time theorems + feature learning; Final.lean built fresh (4848 jobs), fast tier 8910/0, claims wired | cloud round done (c3967b8); moonshots lead: merge the feature claims into one, add the derive_for tie test, final verdict → merge to master |
+| #81 | 54 | symmetric block-depth-2 separation (statements sound) | fix round running (`task54-fixround`): #77 breaks the formalization map and the Norm import budgets; wording; then the post-train-6 train with #77 |
+| #82 | 58 | Lean audit fixes: 14 real must-fix + 2 spot-check misses fixed; self-check closed 4 more (product change moments, moving-beta step bound, Adafactor/Adam-mini damping Lean); derivation golden unchanged | self-check done (1c032122); fresh review of its follow-up commits running; lands after #74 (HDEPTH Lean overlap) |
+| `cl-vardim-ident` | 56/P3b | identification lemmas proved (Gaussian covariance, normal equations, PSD square root, with witnesses) | §5.6 continuity induction: a cloud round after the #79 bridge |
 
-Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
+Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
 - **Moonshots (tasks 53–57, gpt-6-pro P1–P3):** owned by the local moonshots lead (task 60, an Agent subagent of the CTO session). Forward pasted astra / pro results to it; it opens draft PRs and reports when one is ready for a train.
+  Train placement (lead's proposal, accepted):
+  - #80 lands on master on its own.
+  - #79 lands with #78; #78's two nits are on #79's branch (fd23e3b2).
+  - #83 lands after `cl-rates` / #67 (train 6).
+  - #77 and `cl-bd2-sym` land after train 6.
+  - `cl-vardim-ident` follows #79.
+
+  Session 1 finished on 2026-11-02. Resume the lead (SendMessage to its agent) with each cloud result: #77 round 4, the #79 bridge, #80 and #83.
 - **Astra stretch goals 53–57** (Codex Cloud, `gpt-6-astra` at `ultra`, launched 2026-11-01; prompt =
   `astra_preamble.md` + the task file): 53 `task_e_6ae7357bad888333aa1a0269dc1d7b64` (on `cl-rates`), 54
   `task_e_6ae7358a84fc8333a6872d5fed5205ea` (`cl-depth-limit`), 55 `task_e_6ae73592d74883339759f08aed6b5e55`
@@ -104,3 +113,7 @@ Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in
 - **"Beat Modula" release-protocol arms** (not approved): a Modula arm, a one-tune every-axis grid, AdamW at zero
   overhead, the MoE exposure test, an HF drop-in demo, fine-tuning/LoRA, and a public verification table.
 - **JUPITER Stage 1a / 1b:** the user submits them from `experiments/release/`.
+
+## Follow-ups from train 5a (#73)
+- **Frontend query count:** the frontend should record a query count and each key mask's transposed visible count, so the two attention regimes now always stated stop being overstated on fixed-sequence zoo transformers.
+- **The ρ = 1 sink xfail:** `attend_out` averages per-pair cosines where consumers read a covariance ratio. Switch it in a train that regenerates the Windows golden.

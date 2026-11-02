@@ -49,7 +49,7 @@ theorem orthogonalise_single_pos {m n : ℕ} (hm : 0 < m) (hn : 0 < n) (ks : ℕ
   have hr0 : 0 < σ / (σ + eps) := div_pos hσ (by linarith)
   have hr1 : σ / (σ + eps) ≤ 121 / 100 := by
     rw [div_le_iff₀ (by linarith)]; nlinarith
-  obtain ⟨hlo, -⟩ := Updates.nsPoly_iterate hr0.le hr1 ks
+  obtain ⟨hlo, -⟩ := Updates.nsPoly_iterate_growth hr0.le hr1 ks
   exact lt_of_lt_of_le (lt_min (by positivity) (by norm_num)) hlo
 
 /-! ### the single-entry gradient matrices -/

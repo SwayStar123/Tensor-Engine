@@ -20,8 +20,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
+from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY
 from .core import F, Claim, PROBABILITY, claim_exports
-from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
 AREA = "Positivity"
@@ -99,6 +100,58 @@ CENTRED_SUM_NONCANCEL = Claim(
   (∫ ω, |A ω + B ω|) = ∫ ω, |A ω - B ω| →
   (∫ ω, (Ops.biasAdd (A ω) (B ω)) ^ 2) = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧
   (∫ ω, |A ω|) ≤ ∫ ω, |Ops.biasAdd (A ω) (B ω)|
+""",
+)
+
+FRESH_WEIGHT_CONDITIONING = Claim(
+    name="fresh_weight_conditioning",
+    used_by="coefficient certificate fresh-weight backward sums (`_combine_uses`, with `centred_sum_noncancel`)",
+    statement=("Product-space conditioning for a fresh backward weight. On (Omega, mu) x weightLaw (iid N(0, 1), "
+               "the Gaussian init law with the std in the factor), let A, the multiplier k, a linear readout c and "
+               "the upstream gradient g be functions of omega only, and B = c . linearT k W g (the executed W^T g, "
+               "then any linear readout fixed given omega). If A and every k c_j g_i are in L^2: B is in L^2, "
+               "E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`), E B^2 = "
+               "E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts: "
+               "`fresh_weight_conditioning_sum`. `fresh_weight_conditioning_witness`: nonconstant A, E B^2 = 1."),
+    terms=(),
+    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+  (m n : ℕ) (A k : Ω → ℝ) (c : Ω → Fin n → ℝ) (g : Ω → Fin m → ℝ),
+  MemLp A 2 μ →
+  (∀ i j, MemLp (fun ω => k ω * c ω j * g ω i) 2 μ) →
+  let P := μ.prod (Limits.weightLaw m n)
+  let B := fun z : Ω × (Fin m → Fin n → ℝ) => Ops.dot n (c z.1) (Ops.linearT (k z.1) z.2 (g z.1))
+  MemLp B 2 P ∧
+  (∫ z, A z.1 * B z ∂P) = 0 ∧
+  (∫ z, |A z.1 + B z| ∂P) = ∫ z, |A z.1 - B z| ∂P ∧
+  (∫ z, (B z) ^ 2 ∂P) = ∫ ω, k ω ^ 2 * (∑ j, c ω j ^ 2) * ∑ i, g ω i ^ 2 ∂μ ∧
+  (∫ z, (Ops.biasAdd (A z.1) (B z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∫ z, (B z) ^ 2 ∂P ∧
+  (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (B z)| ∂P
+""",
+)
+
+FRESH_WEIGHT_CONDITIONING_SUM = Claim(
+    name="fresh_weight_conditioning_sum",
+    used_by="coefficient certificate backward sums with several fresh parts (`_combine_uses`)",
+    statement=("K fresh backward parts at once. On (Omega, mu) x (weightLaw(m_1, n_1) x ... x weightLaw(m_K, n_K)) "
+               "(K independent iid N(0, 1) weights W_i of any shapes), let A, k_i, c_i, g_i be functions of omega "
+               "only and B_i = c_i . linearT k_i W_i g_i (each part reads its own weight, once). If A and every "
+               "k_i c_ij g_ia are in L^2: E B_i^2 = E[k_i^2 |c_i|^2 |g_i|^2], E(A + sum_i B_i)^2 = E A^2 + sum_i "
+               "E B_i^2 and E|A + sum_i B_i| >= E|A| (the sum as executed: `Ops.biasAdd`, `Ops.sumFin`). Proof: "
+               "negating W_i alone preserves the law, fixes A and every B_j (j != i) and negates B_i; induction "
+               "over the parts with `centred_sum_noncancel` at each step. `fresh_weight_conditioning_sum_witness`: "
+               "K = 2, nonconstant A, E(A + B_1 + B_2)^2 = 3."),
+    terms=(),
+    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+  (K : ℕ) (m n : Fin K → ℕ) (A : Ω → ℝ) (k : Fin K → Ω → ℝ) (c : (i : Fin K) → Ω → Fin (n i) → ℝ)
+  (g : (i : Fin K) → Ω → Fin (m i) → ℝ),
+  MemLp A 2 μ →
+  (∀ i a b, MemLp (fun ω => k i ω * c i ω b * g i ω a) 2 μ) →
+  let P := μ.prod (Measure.pi fun i => Limits.weightLaw (m i) (n i))
+  let B := fun (i : Fin K) (z : Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) =>
+    Ops.dot (n i) (c i z.1) (Ops.linearT (k i z.1) (z.2 i) (g i z.1))
+  (∀ i, (∫ z, (B i z) ^ 2 ∂P) = ∫ ω, k i ω ^ 2 * (∑ b, c i ω b ^ 2) * ∑ a, g i ω a ^ 2 ∂μ) ∧
+  (∫ z, (Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∑ i, ∫ z, (B i z) ^ 2 ∂P ∧
+  (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)| ∂P
 """,
 )
 
@@ -463,24 +516,90 @@ GAUSSIAN_LAYER_KURTOSIS = Claim(
 """,
 )
 
+# ----- normalised residual (nGPT) at init ------------------------------------------------------------------------
+
+NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
+    name="normalized_residual_forward_lower",
+    used_by="ATTAINS (residual forward, normalized: its unit-RMS term, under the side conditions in STRUCTURAL)",
+    statement=("Depth-uniform lower bound for a stack of nGPT residuals as executed (`Ops.normResidual`, eps >= 0): "
+               "x_(l+1) = normResidual(x_l, b_l) with a uniform step s_l per layer, c_l = factor s_l. If 0 < a <= "
+               "1 - 4 eps, ms(x_0) >= a, every branch has ms(b_l) >= a and every cross moment is small, "
+               "2 |c_l (1 - c_l)| |sum_i x_l,i b_l,i / n| <= a / 4, then ms(x_l) >= a at every depth (per draw). "
+               "Read with the cross moment at its width-limit value 0, width before depth (stated: init "
+               "stream/branch orthogonality): E[x_i b_i] = 0 when a per-layer random weight flips x_i b_i "
+               "(`normalized_residual_forward_lower_flip`); the law-of-large-numbers step to the coordinate average is "
+               "the reading, not proved; at width n the cross moment is O(n^-1/2) per layer, so at a fixed width a "
+               "deep enough stack breaks the hypothesis. a = min(1 - 4 eps, g^2 / 2) for renormalised inputs with "
+               "constant gain g (`rms_norm_output_lower`, under norm eps dominance). Exponent 0 attained with "
+               "constant a."),
+    terms=NORMALIZED_RESIDUAL_FORWARD.terms,
+    lean_identity="""
+∀ (n : ℕ) (eps a factor : ℝ) (s : ℕ → ℝ) (x b : ℕ → Fin n → ℝ),
+  0 ≤ eps → 0 < a → a ≤ 1 - 4 * eps →
+  (∀ l, a ≤ Ops.meanSquare n (b l)) →
+  (∀ l, 2 * |factor * s l * (1 - factor * s l)| * |(∑ i, x l i * b l i) / n| ≤ a / 4) →
+  (∀ l, x (l + 1) = Ops.normResidual eps factor (fun _ => s l) (x l) (b l)) →
+  a ≤ Ops.meanSquare n (x 0) →
+  ∀ l, a ≤ Ops.meanSquare n (x l)
+""",
+    lean_scaling="""
+∀ (N a : ℝ), 0 < N → a * (N ^ (0 : ℝ)) ^ 2 = a
+""",
+)
+
+
+# The claim's hypotheses read from the graph, per op (``init``: `attainment.InitStructure`).
+
+def _orthogonal_inputs(op, init) -> bool:
+    """A per-layer random weight flips x_i b_i (inputs 0, 1, both nonzero at init: a zero tensor has every parity):
+    the cross moment's width-limit value is 0."""
+    if not all(init.nonzero(t) for t in op.inputs[:2]):
+        return False
+    x, b = (init.parity[t.name] for t in op.inputs[:2])
+    return any(x.get(source, 1) * b.get(source, 1) == -1 for source in init.flip_sources(op))
+
+
+def _constant_step(op, init) -> bool:
+    """The step (the op's parameter) starts at a nonzero constant."""
+    return op.param is not None and init.fresh(op.param)
+
+
+def _renormalised_inputs(op, init) -> bool:
+    return all(init.renormalised(t) for t in op.inputs[:2])
+
+
+# Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
+# where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated.
+STRUCTURAL = {
+    ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
+        "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
+        "renormalised inputs": _renormalised_inputs},
+}
+READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY}
+
 CLAIMS: tuple[Claim, ...] = (
-    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, NONCANCEL_STRICT_DOMINANCE,
+    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
+    NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
     LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
     GAUSSIAN_LAYER_KURTOSIS,
+    NORMALIZED_RESIDUAL_FORWARD_LOWER,
 )
 
 # further Lean theorems whose axioms the tests check: non-vacuity corollaries (independent, mean-zero entries, e.g.
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
-EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher",
+EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_weight_conditioning_witness",
+                                  "fresh_weight_conditioning_sum_witness",
                                   "rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
                                    "Positivity.correlated_lower", "Positivity.sum_lower", "Positivity.dominance_lower",
                                    "Positivity.dominance_lower_vec", "Positivity.sq_integral_le",
-                                   "Positivity.gaussian_layer_moments", "Positivity.glu_inner")
+                                   "Positivity.gaussian_layer_moments", "Positivity.glu_inner",
+                                   "normalized_residual_forward_lower_flip",
+                                   "normalized_residual_forward_lower_rotation")
 
 # ======================================================================================================================
 # ATTAINS: for every term every rule returns, how it is attained.
@@ -502,10 +621,13 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher",
 # input) over many graphs and assumption sets, and checks ATTAINS has exactly those keys.
 # Value: "exact" (the claim's identity is exact and the term is one of its nonnegative summands, so it is attained
 # under the identity's stated hypotheses), "lower: <claim>" (attained by that lower-bound claim, under its side
-# conditions), or "upper_only: <reason>" (no lower bound: cancellation, an assumption, a training statement or an
-# over-estimate).
+# conditions; those in STRUCTURAL are checked per op), or "upper_only: <reason>" (no lower bound: cancellation, an
+# assumption, a training statement or an over-estimate).
 # ======================================================================================================================
 
+# an average's weights on the values' change (`rules.value_change_gains`), shared with claims.compression
+VALUE_CHANGE_READING = ("the aligned gain is the average's upper bound (activation_alignment aligned); the beta term "
+                        "(value_independence) is a typical reading, not a bound (VALUE_CHANGE_COHERENCE)")
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
          "dominant term is attained by noncancel_strict_dominance")
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
@@ -517,6 +639,8 @@ _PAIRING = ("the Pairing area proves the first step pairs with its gradient (fir
 _MASK_GRADIENT = ("the identity needs the mask independent of the output gradient (an assumption: in a real backward "
                   "pass g = dL/dy depends on the mask through the downstream computation)")
 _OWN = "a training statement (one step's update): " + _PAIRING
+# a linear weight's grown part at init (only a zero-init or pretrained weight has one)
+_LINEAR_GROWN = "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); "
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
@@ -574,7 +698,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1'):
         'upper_only: assumed alignment (activation_alignment aligned)',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'):
-        'upper_only: assumed alignment (activation_alignment aligned)',
+        'upper_only: ' + VALUE_CHANGE_READING,
     ('attend', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+gain'): 'exact',
     ('attend', 'delta', 'equicorrelated_sum', 1, 'dx0+gain+x1'): 'exact',
     ('attend', 'delta', 'equicorrelated_sum', 1, 'dx1+gain+x0'): 'exact',
@@ -758,35 +882,26 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
                            ('independent_update_action', 0), ('sign_update_coherence', 0),
                            ('sign_update_coherence', 1))},
     ('linear', 'forward', 'aligned_update_action', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; assumed coherence of a fractional update structure; '
+        ('upper_only: ' + _LINEAR_GROWN + 'assumed coherence of a fractional update structure; '
          + _GROWN),
     ('linear', 'forward', 'equicorrelated_sum', 1, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'flat_update_action', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; a flat (Muon) update also needs rank(G) = Theta(min '
-         'fan) (R1); '
+        ('upper_only: ' + _LINEAR_GROWN + 'a flat (Muon) update also needs rank(G) = Theta(min fan) (R1); '
          + _GROWN),
     ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
-    ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'):
-        'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'sign_update_coherence', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; the coherent part of the grown sign update rests on '
-         'P_eff; '
+        ('upper_only: ' + _LINEAR_GROWN + 'the coherent part of the grown sign update rests on P_eff; '
          + _GROWN),
     ('linear', 'forward', 'sign_update_coherence', 1, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'delta', 'aligned_update_action', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: a sum of squares a|x|^2, attained iff a != "
          '0; '
@@ -956,9 +1071,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- residual -----
-    ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
-        ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps and coordinatewise stream/branch '
-         'orthogonality is not stated or derived; h can cancel for c = 1/2, b = -x'),
+    ('residual', 'forward', 'normalized_residual_forward', 0, '1'): 'lower: normalized_residual_forward_lower',
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('residual', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
         ("upper_only: a pretrained step's accumulated update times the stream, summed over depth "

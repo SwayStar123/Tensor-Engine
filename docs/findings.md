@@ -34,16 +34,21 @@ Direct operand reads are classified from attained forward and change alternative
 `eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
-A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
-fixed masks without a derivable visibility law reject. First-step constants of unequal-length and windowed attention
-reject. In square attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key
-gradients' position covariances are the softmax score rows' second moments (stated row law), not the query-axis loss
-kernel. Open: correlated operands (lookups, a second layer: the query side and W_v); W_q's between-sequence part at a
-skewed law, a 1/width term (0.10 at width 8); T = 16 at a skewed law degrades (W_q within 20%, W_v within 14% and
-between-sequence 1.3x its budget; not in the test suite); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at
-T = 4 / 8 / 16, its trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79).
-Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
-source-axis offset, interpolation, normalization, or exact-zero paths.
+A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
+masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of a
+single-part fixed mask and zero key / value / query positions (add_zero_attn, zero bias_k / bias_v) as constant keys and
+zero rows, on the stated score-row law (`softmax.SCORE_ROWS`): row expectations are exact given its fixed-seed 20000-draw
+moment tables; key-centring is exact for equicorrelated keys only, and rows seeing both constant and correlated keys
+reject (findings 2026-10-29, 2026-10-31). Other masks reject (todo P0.7.6 item 5). Executed, the query and key
+gradients' position covariances are the rows' second moments, not the query-axis loss kernel. The slot null (no score
+classes) fails only the value slots' gradients, 4 x 6's key slot and W_q's RMS (T = 4's key slot: no power): it reads
+every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4): the slot read as Gaussian with under-scaled real
+keys. Open (todo P0.10.3; numbers and pins in the log):
+the query side on correlated operands (realised position correlations; the values' shared part is not centred); W_q's
+RMS is low and W_v's falls with T; W_q's between-sequence part at a skewed law (a 1/width term); the key slot's
+gradient; plain forward `predict` reads zero positions as Gaussian keys. Every auxiliary first-step statistic inherits
+its tensor's position extent; the loss/query length is not a default for source-axis offset, interpolation,
+normalization, or exact-zero paths.
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -119,9 +124,13 @@ Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
-depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis: measured exact
-suffix norms do not grow from L = 16 to 64 at init or after two Adam steps on the finite grid (n <= 64 at L = 64;
-n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
+depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
+the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init it
+is proved at fixed n with numerical (float64) constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16 at n ≥ 32,
+and at n = 16 with window truncation), width-uniformity up to n^o(1) (ε = 0 and small ε > 0) being asymptotic and
+numerically useless (w = n − 1 at every width evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically)); the trained case is open, its decoupling lemma
+refuted ([log](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)). The first-step movement's fall in L is a finite-depth correction, on a heuristic width-first
+calculation ([log](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
@@ -423,16 +432,36 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
+- [The score-row law is exact under its tables, key-centred, and covers zero positions](findings_log.md#2026-10-31--the-score-row-law-is-exact-under-its-tables-key-centred-and-covers-zero-positions)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
+- [The backward reading rests on independence wherever W0^T g is read; the trained theorems bound the evaluation](findings_log.md#2026-10-30--the-backward-reading-rests-on-independence-wherever-w0t-g-is-read-the-trained-theorems-bound-the-evaluation)
+- [The rectangular Z-dot fixes the coherent gain's constant at fixed ratio, for the innovation only](findings_log.md#2026-10-30--the-rectangular-z-dot-fixes-the-coherent-gains-constant-at-fixed-ratio-for-the-innovation-only)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)
+- [Averaged value changes keep the values' common part (typical reading)](findings_log.md#2026-10-30--averaged-value-changes-keep-the-values-common-part-typical-reading)
+- [The SGD W_v update needs no softmax joint law for its mean square](findings_log.md#2026-10-30--the-sgd-w_v-update-needs-no-softmax-joint-law-for-its-mean-square)
+- [The W_q backward bound is only as good as the softmax floor](findings_log.md#2026-10-30--the-w_q-backward-bound-is-only-as-good-as-the-softmax-floor)
+- [The seeded escape extends to block Jacobians; a positive curvature block lets decay hold the saddle](findings_log.md#2026-10-30--the-seeded-escape-extends-to-block-jacobians-a-positive-curvature-block-lets-decay-hold-the-saddle)
+- [Quantisation bias leaves a residual deviation, not an instability](findings_log.md#2026-10-30--quantisation-bias-leaves-a-residual-deviation-not-an-instability)
+- [Round-to-nearest biases structured steps by round(r)/r; noise dithers the accumulation stall](findings_log.md#2026-10-30--round-to-nearest-biases-structured-steps-by-roundrr-noise-dithers-the-accumulation-stall)
+- [Attention's first-step statistics hold for single-part fixed masks](findings_log.md#2026-10-29--attentions-first-step-statistics-hold-for-single-part-fixed-masks)
+- [The release protocol's seed power: 3 seeds fail gate 2.1 by noise once r ≳ 0.75](findings_log.md#2026-10-29--the-release-protocols-seed-power-3-seeds-fail-gate-21-by-noise-once-r--075)
+- [Width tames bf16 rounding divergence at the seed-null scale; reordered fp32 escapes by rare events](findings_log.md#2026-10-29--width-tames-bf16-rounding-divergence-at-the-seed-null-scale-reordered-fp32-escapes-by-rare-events)
+- [Low-precision Adam v is biased high, not low, in bf16 minibatch training](findings_log.md#2026-10-29--low-precision-adam-v-is-biased-high-not-low-in-bf16-minibatch-training)
+- [Rounding-seeded escape matches ln(c/s)/λ within about one step on the shipped path](findings_log.md#2026-10-29--rounding-seeded-escape-matches-lncsλ-within-about-one-step-on-the-shipped-path)
+- [Exact zeros survive floats; cancellation zeros and copies do not](findings_log.md#2026-10-29--exact-zeros-survive-floats-cancellation-zeros-and-copies-do-not)
 - [Open rule findings settled: four narrowed conditions, one double count, one table misreading](findings_log.md#2026-10-29--open-rule-findings-settled-four-narrowed-conditions-one-double-count-one-table-misreading)
 - [Optimizer calculus additions: what the derivations say about the papers' rules](findings_log.md#2026-10-29--optimizer-calculus-additions-what-the-derivations-say-about-the-papers-rules)
 - [Gain-only lr transfer across width (CPU, short horizon)](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)
 - [Per-step Adam feature movement is not guaranteed for clamped activations](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)
 - [Muon limits need no pivot condition when ε0 > 0; with a vanishing gradient Gram, ε0 concentrates the output only slowly](findings_log.md#2026-10-29--muon-limits-need-no-pivot-condition-when-ε0--0-with-a-vanishing-gradient-gram-ε0-concentrates-the-output-only-slowly)
 - [Adam limits need no rank stability: compare with the frozen ideal program](findings_log.md#2026-10-29--adam-limits-need-no-rank-stability-compare-with-the-frozen-ideal-program)
+- [Init transport is proved at fixed width with numerical constants; width-uniform up to n^o(1) only asymptotically](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically)
+- [Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)
+- [Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord (heuristic)](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)
+- [Normalised-stream attention: the score read is a forced corner; transport is flat in depth](findings_log.md#2026-10-29--normalised-stream-attention-the-score-read-is-a-forced-corner-transport-is-flat-in-depth)
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
+- [Desiderata split change bounds at their terms; infeasible solves name a canonical minimal conflict](findings_log.md#2026-10-28--desiderata-split-change-bounds-at-their-terms-infeasible-solves-name-a-canonical-minimal-conflict)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
@@ -463,9 +492,9 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Growing head dimension collapses the attend score distinction](findings_log.md#2026-10-22--growing-head-dimension-collapses-the-attend-score-distinction)
 - [Structural Gaussian independence removes exact Z-dot terms](findings_log.md#2026-10-22--structural-gaussian-independence-removes-exact-z-dot-terms)
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
-- [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
-- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive)
-- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional)
+- [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness) (refined by findings_log 2026-10-29 normalised-stream attention and 2026-10-28 desiderata term splits)
+- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive) (superseded by findings_log 2026-10-29 alpha-half drift)
+- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional) (refined by findings_log 2026-10-29 init transport and trained transport)
 - [Non-uniform RMS gains invalidate the proposed unweighted attention spread bound](findings_log.md#2026-10-22--non-uniform-rms-gains-invalidate-the-proposed-unweighted-attention-spread-bound)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
@@ -562,7 +591,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Four-step TP residuals scale with depth](findings_log.md#2026-10-12--four-step-tp-residuals-scale-with-depth)
 - [TP adapter steps and unsupported dynamics](findings_log.md#2026-10-11--tp-adapter-steps-and-unsupported-dynamics)
 - [Adam's linear response has a scale absent from the sign regime](findings_log.md#2026-10-11--adams-linear-response-has-a-scale-absent-from-the-sign-regime)
-- [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness)
+- [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness) (the unit-gain point is attainable on the α = ½ transformers after findings_log 2026-10-28 desiderata)
 - [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
 - [Batch Adam cancellation is a width-limit prediction, not a finite-width property](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)
 - [Fixed-count reductions require verified physical axis roles](findings_log.md#2026-10-11--fixed-count-reductions-require-verified-physical-axis-roles)

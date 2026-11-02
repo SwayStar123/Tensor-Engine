@@ -75,3 +75,12 @@ QᵀQ1 = 1 exactly, while the Gaussian gives 1 + N(0, 1).
 8. Correction invariance.
 9. Limit-law continuity.
 10. The rational upper approximation.
+
+## P3b follow-up (gpt-6-pro, unverified; full text `results/pro_answers/p3b.txt`)
+- **The §3.6 identification** follows from three lemmas, now proved in Lean on `cl-vardim-ident`:
+  - (5.1) the Gaussian covariance lemma, ‖S⁺b‖ ≤ L;
+  - (5.10) the normal-equations estimate across rank changes;
+  - (5.11) the PSD square-root coupling.
+- **Tests of growth ≤ 2** need only the energy invariant (2.2) and exchangeable deletion (2.4).
+- **Higher-order tests** add scalar Gaussian concentration on a restricted event (2.6) and a coordinate-swap mean bound.
+- **NETSOR⊤+** follows by successive freezing, without rank stability.
