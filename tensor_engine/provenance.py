@@ -593,7 +593,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        sorted(set(met or coupled) | set(unknown)), uncorrelated=odd)
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
-        for i, dim in dependence.along:
+        for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
                 continue
             t = op.inputs[i]
