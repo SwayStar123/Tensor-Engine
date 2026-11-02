@@ -1,9 +1,9 @@
 """Gaussian limits of executed network statistics and fresh readouts.
 
-Centered hidden-statistic CLTs cover arbitrary fixed-depth single-input Gaussian
-MLPs with continuous polynomial-growth activations and positive preceding energy
-kernels, including finite families of pseudo-Lipschitz tests and the propagated
-random-kernel covariance term.
+Centered hidden-statistic CLTs cover arbitrary fixed-depth Gaussian MLPs with
+continuous polynomial-growth activations: single-input energies and statistics, and
+multi-input Gram matrices jointly with the next layer's statistics (nondegenerate
+kernels), including the propagated random-kernel covariance term.
 Fresh readout Gram limits follow from the NETSOR master theorem. The calculator
 samples a conditionally Gaussian fluctuation with empirical Gram; its Monte Carlo
 error vanishes with the particle count. The finite-particle witness checks this distinction.
@@ -17,6 +17,7 @@ LEAN_IMPORTS = (
     'TensorEngine.OpsReal.Elementwise',
     'TensorEngine.Proofs.CLT.Homogeneous',
     'TensorEngine.Proofs.CLT.LayeredVector',
+    'TensorEngine.Proofs.CLT.LayeredGram',
     'TensorEngine.Proofs.CLT.LayeredWitness',
     'TensorEngine.Proofs.CLT.NetworkFinite',
     'TensorEngine.Proofs.CLT.NetworkJointWitness',
@@ -90,6 +91,54 @@ def _layered_statistic(constants, *, activation, test, layer, q0=1.0, sigma=1.0,
     """The test's `_layer_statistic` reading at hidden layer l+1."""
     energy = _layered_energy(constants, activation=activation, layer=layer, q0=q0, sigma=sigma, feature=feature)
     return _layer_statistic(test, sigma, energy["mean"], energy["variance"], feature)
+
+
+def _gram_step(tests, sigma, kernel, feature):
+    """Tests psi_t of rows U ~ N(0, sigma^2 K): "mean" E psi_t(U), "fresh" gramTestCov, "slope" gramSlope with
+    columns the index pairs (a, b) in row-major order (sigma^2 gaussCovGrad, ½ Cov(psi_t(U), (S^-1 U)_a (S^-1 U)_b))."""
+    import numpy as np
+
+    from ..constants import gaussian_mean_vector
+
+    cov = sigma ** 2 * kernel
+    inv = np.linalg.inv(cov)
+    k = len(kernel)
+
+    def mean(f):
+        return gaussian_mean_vector(f, cov, feature=feature)
+
+    def white(u, a, b):
+        w = u @ inv.T
+        return w[..., a] * w[..., b]
+
+    means = np.array([mean(t) for t in tests])
+    fresh = np.array([[mean(lambda u, s=s, r=r: s(u) * r(u)) - ms * mr for r, mr in zip(tests, means)]
+                      for s, ms in zip(tests, means)])
+    pairs = [(a, b) for a in range(k) for b in range(k)]
+    slope = np.array([[sigma ** 2 * (mean(lambda u, t=t, a=a, b=b: t(u) * white(u, a, b))
+                                     - mt * mean(lambda u, a=a, b=b: white(u, a, b))) / 2 for a, b in pairs]
+                      for t, mt in zip(tests, means)])
+    return {"mean": means, "fresh": fresh, "slope": slope}
+
+
+def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0, feature=1.0):
+    """gramKernel K_l and gramVariance V_l of the k inputs (rows of ``inputs``), and the tests' `_gram_step` at layer
+    l+1 with "covariance" the joint gramStepCovariance [[V, V Jᵀ], [J V, C + J V Jᵀ]]."""
+    import numpy as np
+
+    x = np.asarray(inputs, dtype=float)
+    k = len(x)
+    kernel = x @ x.T / x.shape[1]
+    variance = np.zeros((k * k, k * k))
+    products = [lambda u, a=a, b=b: activation(u[..., a]) * activation(u[..., b]) for a in range(k) for b in range(k)]
+    for _ in range(layer):
+        step = _gram_step(products, sigma, kernel, feature)
+        variance = step["fresh"] + step["slope"] @ variance @ step["slope"].T
+        kernel = step["mean"].reshape(k, k)
+    step = _gram_step(tests, sigma, kernel, feature)
+    cross = variance @ step["slope"].T
+    joint = np.block([[variance, cross], [cross.T, step["fresh"] + step["slope"] @ cross]])
+    return step | {"kernel": kernel, "variance": variance, "covariance": joint}
 
 
 NETSOR_FIRST_LAYER_JOINT_CLT = Claim(
@@ -532,6 +581,60 @@ SHIFTED_TANH_LAYERED_COS_CLT = Claim(
 """,
 )
 
+LAYERED_GRAM_CLT = Claim(
+    name="layered_gram_clt",
+    used_by=("formal validation of multi-input hidden Gram fluctuations of executed Gaussian MLPs; no engine rule or "
+             "sampler computes from it (LimitModel's fluctuation term covers fresh readouts only)"),
+    statement=("For k inputs of the actual Gaussian MLP at any fixed depth l, the Gram matrix of the inputs of layer l+1, "
+               "sqrt(n)-centred at the kernel recursion K_(m+1)=E phi(U)phi(U)^T, U~N(0,sigma^2 K_m), converges to a "
+               "centred Gaussian with covariance gramVariance: V_0=0, V_(m+1)=C_m+J_m V_m J_m^T, C_m the covariance of "
+               "the products phi(U_a)phi(U_b) and J_m(ab,cd)=sigma^2/2 Cov(phi(U_a)phi(U_b),(S^-1 U)_c (S^-1 U)_d), "
+               "S=sigma^2 K_m, the gradient of the Gaussian mean in the covariance. Needs sigma!=0 and K_0..K_(l-1) "
+               "positive definite; phi continuous with polynomial growth."),
+    terms=(),
+    evaluator=_layered_gram,
+    lean_identity="""
+∀ {k : ℕ} (σ : ℝ) (φ : ℝ → ℝ) (Cφ : ℝ) (pφ : ℕ),
+  σ ≠ 0 → Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+  ∀ (d0 : ℕ) (x : Fin k → Fin d0 → ℝ) (l : ℕ),
+  (∀ m < l, (CLT.gramKernel σ φ (CLT.gram d0 x) m).PosDef) →
+  TendstoInDistribution
+    (fun n (ω : Limits.Space d0 n l) => (WithLp.toLp 2 fun ab => Real.sqrt n *
+      (CLT.gramPost d0 n σ φ x l ω ab.1 ab.2 - CLT.gramKernel σ φ (CLT.gram d0 x) l ab.1 ab.2) :
+        EuclideanSpace ℝ (Fin k × Fin k)))
+    Filter.atTop id (fun n => Limits.law d0 n l)
+    (multivariateGaussian 0 (CLT.gramVariance σ φ (CLT.gram d0 x) l))
+""",
+)
+
+LAYERED_GRAM_STATISTIC_JOINT_CLT = Claim(
+    name="layered_gram_statistic_joint_clt",
+    used_by=("formal validation of multi-input hidden Gram fluctuations and their propagation into the next layer's "
+             "statistics; no engine rule or sampler computes from it"),
+    statement=("For k inputs of the actual Gaussian MLP at any fixed depth l, the Gram matrix entering layer l+1 and "
+               "finitely many continuous polynomial-growth tests psi_t of the layer-(l+1) preactivation rows, each "
+               "sqrt(n)-centred (at K_l and E psi_t(N(0,sigma^2 K_l))), converge jointly to a centred Gaussian with "
+               "covariance [[V_l, V_l J^T], [J V_l, C + J V_l J^T]]: V_l of layered_gram_clt, C the tests' covariance "
+               "under N(0,sigma^2 K_l), J(t,ab)=sigma^2/2 Cov(psi_t(U),(S^-1 U)_a (S^-1 U)_b). Needs sigma!=0 and "
+               "K_0..K_l positive definite, which holds for linearly independent inputs and a nonconstant phi "
+               "(gramKernel_posDef)."),
+    terms=(),
+    evaluator=_layered_gram,
+    lean_identity="""
+∀ {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T] (σ : ℝ) (φ : ℝ → ℝ) (ψ : T → (Fin k → ℝ) → ℝ)
+  (Cφ Cψ : ℝ) (pφ pψ : ℕ),
+  σ ≠ 0 → Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+  (∀ t, Continuous (ψ t)) → (∀ t u, |ψ t u| ≤ Cψ * (1 + ‖u‖ ^ pψ)) →
+  ∀ (d0 : ℕ) (x : Fin k → Fin d0 → ℝ) (l : ℕ),
+  (∀ m ≤ l, (CLT.gramKernel σ φ (CLT.gram d0 x) m).PosDef) →
+  let K := CLT.gramKernel σ φ (CLT.gram d0 x) l
+  TendstoInDistribution (CLT.layeredGramStatistic σ φ ψ x l) Filter.atTop id
+    (fun n => Limits.law d0 n (l + 1))
+    (multivariateGaussian 0 (CLT.gramStepCovariance (CLT.gramVariance σ φ (CLT.gram d0 x) l)
+      (CLT.gramTestCov σ ψ K) (CLT.gramSlope σ ψ K)))
+""",
+)
+
 CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
           HOMOGENEOUS_ENERGY_CLT, LINEAR_CHAIN_ENERGY_CLT, RELU_HE_ENERGY_CLT,
           NETWORK_JOINT_READOUT_CLT, NETWORK_JOINT_READOUT_CLT_FREE, NETWORK_LAYER_CLT, NETWORK_LAYER_CLT_FREE,
@@ -539,7 +642,7 @@ CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
           MLP_READOUT_TEST_BOUND, LINEAR_MLP_READOUT_TEST_BOUND, ONE_PARTICLE_OUTPUT_NOT_GAUSSIAN,
           LAYERED_JOINT_ENERGY_STATISTIC_CLT, TWO_LAYER_JOINT_STATISTIC_CLT, SHIFTED_TANH_COS_JOINT_CLT,
           LAYERED_ENERGY_CLT, LAYERED_PSEUDOLIPSCHITZ_CLT, LAYERED_FINITE_PSEUDOLIPSCHITZ_CLT,
-          SHIFTED_TANH_LAYERED_COS_CLT)
+          SHIFTED_TANH_LAYERED_COS_CLT, LAYERED_GRAM_CLT, LAYERED_GRAM_STATISTIC_JOINT_CLT)
 
 EXTRA_THEOREMS = ("CLT.first_layer_joint_clt", "CLT.network_gram_cvp", "CLT.network_gram_cvp_free", "CLT.readoutCovariance_posSemidef",
                   "CLT.networkReadout_eq_mulVec", "CLT.networkLayer_eq_mulVec", "CLT.init_readout_eq",
@@ -548,6 +651,10 @@ EXTRA_THEOREMS = ("CLT.first_layer_joint_clt", "CLT.network_gram_cvp", "CLT.netw
                   "CLT.init_input_hidden_law", "CLT.native_init_law", "CLT.layer_joint_law",
                   "CLT.gaussAvg_hasDerivAt", "CLT.centered_noise_replacement", "CLT.shiftedTanh_not_homogeneous",
                   "CLT.layered_statistic_clt", "CLT.layered_finite_statistic_clt",
-                  "CLT.shiftedTanh_layered_energy_clt", "CLT.shiftedTanh_layered_cos_propagation_pos")
+                  "CLT.shiftedTanh_layered_energy_clt", "CLT.shiftedTanh_layered_cos_propagation_pos",
+                  "CLT.multivariateGaussian_eq_withDensity", "CLT.gaussMean_hasGradientAt",
+                  "CLT.varying_fderiv_delta_method", "CLT.centered_noise_replacement_within",
+                  "CLT.gram_layer_joint_law", "CLT.gaussian_gram_step_joint_clt", "CLT.gramKernel_posDef",
+                  "CLT.layered_gram_statistic_joint_clt_of_nonconstant")
 
 __all__ = claim_exports(globals())

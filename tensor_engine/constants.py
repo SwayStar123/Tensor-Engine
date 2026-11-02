@@ -73,6 +73,18 @@ def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
     return value, abs(value - _panel_mean(f, _panel_edges(feature / 2, breaks)))
 
 
+def gaussian_mean_vector(f, covariance, feature: float = 1.0) -> float:
+    """E[f(U)] for U ~ N(0, covariance) in dimension k: the `gaussian_mean` rule on each coordinate of a standard
+    vector Z, U = L Z with L the Cholesky factor (tensor product, cost (panels * GL_ORDER)^k). ``f`` takes an array
+    whose last axis is the k coordinates."""
+    lower = np.linalg.cholesky(np.asarray(covariance, dtype=float))
+    nodes, weights = _panel_nodes(_panel_edges(feature, ()))
+    k = lower.shape[0]
+    grid = np.stack(np.meshgrid(*([nodes] * k), indexing="ij"), axis=-1)
+    mass = np.prod(np.stack(np.meshgrid(*([weights] * k), indexing="ij"), axis=-1), axis=-1)
+    return float(np.sum(mass * np.asarray(f(grid @ lower.T), dtype=float)))
+
+
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
     """RMS of fn(x) for x ~ N(0, input_rms^2). Exact for an activation that declares its second moment
     (`Activation.second_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by

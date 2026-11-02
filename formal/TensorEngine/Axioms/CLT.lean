@@ -28,6 +28,8 @@ namespace TensorEngine
 #print axioms layered_pseudolipschitz_clt_identity_holds
 #print axioms layered_finite_pseudolipschitz_clt_identity_holds
 #print axioms shifted_tanh_layered_cos_clt_identity_holds
+#print axioms layered_gram_clt_identity_holds
+#print axioms layered_gram_statistic_joint_clt_identity_holds
 #print axioms CLT.first_layer_joint_clt
 #print axioms CLT.network_gram_cvp
 #print axioms CLT.network_gram_cvp_free
@@ -51,5 +53,13 @@ namespace TensorEngine
 #print axioms CLT.layered_finite_statistic_clt
 #print axioms CLT.shiftedTanh_layered_energy_clt
 #print axioms CLT.shiftedTanh_layered_cos_propagation_pos
+#print axioms CLT.multivariateGaussian_eq_withDensity
+#print axioms CLT.gaussMean_hasGradientAt
+#print axioms CLT.varying_fderiv_delta_method
+#print axioms CLT.centered_noise_replacement_within
+#print axioms CLT.gram_layer_joint_law
+#print axioms CLT.gaussian_gram_step_joint_clt
+#print axioms CLT.gramKernel_posDef
+#print axioms CLT.layered_gram_statistic_joint_clt_of_nonconstant
 
 end TensorEngine

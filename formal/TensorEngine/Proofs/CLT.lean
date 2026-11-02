@@ -80,4 +80,11 @@ theorem layered_finite_pseudolipschitz_clt_identity_holds : layered_finite_pseud
 theorem shifted_tanh_layered_cos_clt_identity_holds : shifted_tanh_layered_cos_clt_identity :=
   fun l => ⟨CLT.shiftedTanh_layered_cos_propagation_pos l, CLT.shiftedTanh_layered_cos_clt l⟩
 
+theorem layered_gram_clt_identity_holds : layered_gram_clt_identity :=
+  fun σ φ Cφ pφ hσ hφc hφ d0 x l hK => CLT.layered_gram_clt hσ hφc hφ d0 x l hK
+
+theorem layered_gram_statistic_joint_clt_identity_holds : layered_gram_statistic_joint_clt_identity :=
+  fun σ φ ψ Cφ Cψ pφ pψ hσ hφc hφ hψc hψ d0 x l hK =>
+    CLT.layered_gram_statistic_joint_clt hσ hφc hφ hψc hψ d0 x l hK
+
 end TensorEngine

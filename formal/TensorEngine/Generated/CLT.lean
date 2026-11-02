@@ -3,6 +3,7 @@
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.CLT.Homogeneous
 import TensorEngine.Proofs.CLT.LayeredVector
+import TensorEngine.Proofs.CLT.LayeredGram
 import TensorEngine.Proofs.CLT.LayeredWitness
 import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
@@ -293,5 +294,34 @@ def shifted_tanh_layered_cos_clt_identity : Prop :=
           Real.exp (-Limits.postKernel 1 CLT.shiftedTanh 1 l / 2)))
       Filter.atTop id (fun n => Limits.law 1 n (l + 1))
       (gaussianReal 0 (CLT.shiftedTanhLayeredCosVariance l).toNNReal)
+
+/-- For k inputs of the actual Gaussian MLP at any fixed depth l, the Gram matrix of the inputs of layer l+1, sqrt(n)-centred at the kernel recursion K_(m+1)=E phi(U)phi(U)^T, U~N(0,sigma^2 K_m), converges to a centred Gaussian with covariance gramVariance: V_0=0, V_(m+1)=C_m+J_m V_m J_m^T, C_m the covariance of the products phi(U_a)phi(U_b) and J_m(ab,cd)=sigma^2/2 Cov(phi(U_a)phi(U_b),(S^-1 U)_c (S^-1 U)_d), S=sigma^2 K_m, the gradient of the Gaussian mean in the covariance. Needs sigma!=0 and K_0..K_(l-1) positive definite; phi continuous with polynomial growth.
+    Used by: formal validation of multi-input hidden Gram fluctuations of executed Gaussian MLPs; no engine rule or sampler computes from it (LimitModel's fluctuation term covers fresh readouts only). -/
+def layered_gram_clt_identity : Prop :=
+  ∀ {k : ℕ} (σ : ℝ) (φ : ℝ → ℝ) (Cφ : ℝ) (pφ : ℕ),
+    σ ≠ 0 → Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+    ∀ (d0 : ℕ) (x : Fin k → Fin d0 → ℝ) (l : ℕ),
+    (∀ m < l, (CLT.gramKernel σ φ (CLT.gram d0 x) m).PosDef) →
+    TendstoInDistribution
+      (fun n (ω : Limits.Space d0 n l) => (WithLp.toLp 2 fun ab => Real.sqrt n *
+        (CLT.gramPost d0 n σ φ x l ω ab.1 ab.2 - CLT.gramKernel σ φ (CLT.gram d0 x) l ab.1 ab.2) :
+          EuclideanSpace ℝ (Fin k × Fin k)))
+      Filter.atTop id (fun n => Limits.law d0 n l)
+      (multivariateGaussian 0 (CLT.gramVariance σ φ (CLT.gram d0 x) l))
+
+/-- For k inputs of the actual Gaussian MLP at any fixed depth l, the Gram matrix entering layer l+1 and finitely many continuous polynomial-growth tests psi_t of the layer-(l+1) preactivation rows, each sqrt(n)-centred (at K_l and E psi_t(N(0,sigma^2 K_l))), converge jointly to a centred Gaussian with covariance [[V_l, V_l J^T], [J V_l, C + J V_l J^T]]: V_l of layered_gram_clt, C the tests' covariance under N(0,sigma^2 K_l), J(t,ab)=sigma^2/2 Cov(psi_t(U),(S^-1 U)_a (S^-1 U)_b). Needs sigma!=0 and K_0..K_l positive definite, which holds for linearly independent inputs and a nonconstant phi (gramKernel_posDef).
+    Used by: formal validation of multi-input hidden Gram fluctuations and their propagation into the next layer's statistics; no engine rule or sampler computes from it. -/
+def layered_gram_statistic_joint_clt_identity : Prop :=
+  ∀ {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T] (σ : ℝ) (φ : ℝ → ℝ) (ψ : T → (Fin k → ℝ) → ℝ)
+    (Cφ Cψ : ℝ) (pφ pψ : ℕ),
+    σ ≠ 0 → Continuous φ → (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) →
+    (∀ t, Continuous (ψ t)) → (∀ t u, |ψ t u| ≤ Cψ * (1 + ‖u‖ ^ pψ)) →
+    ∀ (d0 : ℕ) (x : Fin k → Fin d0 → ℝ) (l : ℕ),
+    (∀ m ≤ l, (CLT.gramKernel σ φ (CLT.gram d0 x) m).PosDef) →
+    let K := CLT.gramKernel σ φ (CLT.gram d0 x) l
+    TendstoInDistribution (CLT.layeredGramStatistic σ φ ψ x l) Filter.atTop id
+      (fun n => Limits.law d0 n (l + 1))
+      (multivariateGaussian 0 (CLT.gramStepCovariance (CLT.gramVariance σ φ (CLT.gram d0 x) l)
+        (CLT.gramTestCov σ ψ K) (CLT.gramSlope σ ψ K)))
 
 end TensorEngine
