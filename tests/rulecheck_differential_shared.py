@@ -2402,9 +2402,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                     continue                  # no witness here: this context's mutated answer is piecewise
                 if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
                     continue
-                field = fields.get(attr, attr)
-                if owner is not op:
-                    field = UPSTREAM_FIELDS[attr]
+                # another owner's attribute has only the fields of `UPSTREAM_FIELDS` (None: none, which fails the check)
+                field = fields.get(attr, attr) if owner is op else UPSTREAM_FIELDS.get(attr)
                 encoded = []
                 for value in pair:
                     if field == "fixed_sums":
@@ -2459,7 +2458,7 @@ def _attribute_witness_calls(witnesses):
             owner.attrs.update(saved)
         assert calls[0][0] != calls[1][0], key
         for (query, _), value in zip(calls, encoded):
-            assert dict(token.split("=", 1) for token in query.split()[1:])[field] == value, key
+            assert dict(token.split("=", 1) for token in query.split()[1:]).get(field) == value, key
         assert calls[0][1] != calls[1][1], key
         yield key, calls
 
