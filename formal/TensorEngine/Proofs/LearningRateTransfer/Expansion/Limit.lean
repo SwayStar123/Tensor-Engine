@@ -64,12 +64,12 @@ theorem limitingOutput_indep (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x
 theorem sgd_limit_netLaw_tanh (y η : ℝ) {T t : ℕ} (ht : t ≤ T) :
     CvP (fun n => netLawD 2 n) (fun _ => sgdOut y η t)
       (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t η) :=
-  sgd_limit_netLaw lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub_const y) η ht
+  sgd_limit_netLaw lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub y) η ht
 
 /-- Before any step the limit output is zero, for every horizon. -/
 theorem tanh_limitingOutput_zero (y η : ℝ) (T : ℕ) :
     limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T 0 η = 0 := by
-  rw [limitingOutput_indep lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub_const y) η (Nat.zero_le T) (Nat.zero_le 1),
+  rw [limitingOutput_indep lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub y) η (Nat.zero_le T) (Nat.zero_le 1),
     ← Instance.initial_output_zero y η (m := 5) (by norm_num),
     Instance.Identification.parameter_stage (tMat 1) (tTr 1) (fun _ => 1)
       (tPhi Real.tanh Instance.d (fun f => f - y) η 1) (tPsi Real.tanh Instance.d (fun f => f - y) η 1)

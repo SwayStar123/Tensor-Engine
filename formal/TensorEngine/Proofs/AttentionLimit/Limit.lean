@@ -31,10 +31,6 @@ def attnMomStar {S d : ℕ} (T : ℕ) (x : Fin S → Fin d → ℝ) (η : ℝ) (
     (pPhi (numbering S d T) (attnSpec x η dl)) (pPsi (numbering S d T) (attnSpec x η dl))
     (nIns (numbering S d T)) b
 
-/-- The squared loss's derivative f − y is Lipschitz: the hypothesis of the limit theorems is satisfiable. -/
-lemma lip_sub (y : ℝ) : Lip (fun f : ℝ => f - y) :=
-  ⟨1, zero_le_one, fun a b => le_of_eq (by rw [one_mul]; congr 1; ring)⟩
-
 variable {x η dl}
 
 /-- **The attention program converges.** -/

@@ -1,5 +1,5 @@
-/- Argmin non-collapse from an output window (loss gap, limit and executed optima), and its one-step instance: the
-   limit's slope at η = 0 and an explicit radius. -/
+/- Argmin non-collapse from an output window (loss gap, limit and executed optima), its one-step instance with an
+   explicit radius, and the one-step localisation of the optimum at 1/K. -/
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
 
 open MeasureTheory Set Filter Topology Metric

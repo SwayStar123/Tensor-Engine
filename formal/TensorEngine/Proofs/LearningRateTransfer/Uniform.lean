@@ -46,7 +46,7 @@ theorem limit_lipschitz_of_high_probability :
             |F n ω η - F n ω ζ| + |F n ω ζ - f ζ| := by
           calc
             |f η - f ζ| = |-(F n ω η - f η) + (F n ω η - F n ω ζ) +
-                (F n ω ζ - f ζ)| := by congr 1; ring
+                (F n ω ζ - f ζ)| := by ring_nf
             _ ≤ |-(F n ω η - f η) + (F n ω η - F n ω ζ)| +
                 |F n ω ζ - f ζ| := abs_add_le _ _
             _ ≤ (|-(F n ω η - f η)| + |F n ω η - F n ω ζ|) +
@@ -97,7 +97,9 @@ theorem uniform_of_high_probability_lipschitz (hI : IsCompact I) (hC : 0 ≤ C) 
     exact ⟨η, hη, hsmall.trans hbad⟩
   refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add le_rfl ?_))
   have hs : {ω : Ω n | ∃ η ∈ N, ε / 2 ≤ |F n ω η - f η|} =
-      ⋃ η ∈ N, {ω | ε / 2 ≤ |F n ω η - f η|} := by ext ω; simp
+      ⋃ η ∈ N, {ω | ε / 2 ≤ |F n ω η - f η|} := by
+    ext ω
+    simp
   rw [hs]
   exact measure_biUnion_finset_le _ _
 
@@ -112,7 +114,7 @@ lemma square_loss_error_le {x z y d B : ℝ} (hd : 0 ≤ d)
   have hsecond : |x - z + 2 * (z - y)| ≤ d + 2 * B := by
     calc
       _ ≤ |x - z| + |2 * (z - y)| := abs_add_le _ _
-      _ = |x - z| + 2 * |z - y| := by rw [abs_mul]; norm_num
+      _ = |x - z| + 2 * |z - y| := by norm_num [abs_mul]
       _ ≤ d + 2 * B := add_le_add hx (mul_le_mul_of_nonneg_left hz (by norm_num))
   exact mul_le_mul hx hsecond (abs_nonneg _) hd
 
@@ -213,7 +215,7 @@ theorem argmin_converges_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableSpace
   have hset : argminSet l a b = {xStar} := by
     ext x
     exact ⟨fun hx => huniq x hx.1 (le_antisymm (hx.2 xStar hmin.1) (hmin.2 x hx.1)),
-      fun hx => by rw [mem_singleton_iff.mp hx]; exact hmin⟩
+      fun hx => mem_singleton_iff.mp hx ▸ hmin⟩
   intro δ hδ
   simpa [hset, Metric.infDist_singleton, Real.dist_eq] using
     argmin_set_converges_of_uniform μ L l a b eta hc harg hunif δ hδ

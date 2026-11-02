@@ -171,7 +171,7 @@ theorem tanh_weighted_out_limit {t : ℕ} (ht : t ≤ T) {b : ℕ} (hb : b < B) 
     exact mul_le_mul_of_nonneg_left (hL f f') (abs_nonneg _)
   have h := Cfg.exp_out_limit (c := c) (hB := hB) (σ := σ) rfl (le_of_fibers hfiber hmult) hagg
     (fun b hb z => GenX.tanh_sign (hsgn b hb) z) (fun b hb h0 z => GenX.dtanh_sign (hsgn b hb) h0 z) lip_tanh
-    lip_dtanh dtanh_bdd hl ht hb
+    lip_dtanh abs_dtanh_le_one hl ht hb
   have hP : c.P = B' := by show B' + 0 = B'; rfl
   rw [hP] at h
   exact h

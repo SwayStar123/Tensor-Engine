@@ -21,7 +21,7 @@ open Step2G (P c0 MG)
 
 variable {S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ)
 
-abbrev hlY : ∀ p, GenX.Lip (Ch.dlY y p) := fun p => lip_sub (y p)
+abbrev hlY : ∀ p, GenX.Lip (Ch.dlY y p) := fun p => Programs.GenX.lip_sub (y p)
 
 lemma hR2 : Regular (N := numbering S d 2) (attnSpec x η (Ch.dlY y)) := attn_regular (hlY y) x
 

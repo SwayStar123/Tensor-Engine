@@ -67,7 +67,7 @@ theorem crossing_zero_stability_of_tendsto {Ω : ℕ → Type*} [∀ n, Measurab
 private lemma executed_tanh_continuousOn (y : ℝ) (T t n : ℕ) (Ws : Idx (tK T + 1) n → ℝ) (a b : ℝ) :
     ContinuousOn (executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws)
       (Icc a b) := by
-  obtain ⟨K, hK⟩ := tExec_lipschitzOn_compact lip_tanh lip_dtanh (lip_sub_const y) T Ws t a b
+  obtain ⟨K, hK⟩ := tExec_lipschitzOn_compact lip_tanh lip_dtanh (lip_sub y) T Ws t a b
   exact hK.continuousOn
 
 /-- A strict sign change of the limit output across `[ξ - h, ξ + h]` gives, with probability tending to one,
@@ -78,7 +78,7 @@ theorem crossing_zero_stability (y ξ h : ℝ) (hh : 0 < h) {T t : ℕ} (ht : t 
     Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ¬ ∃ ζ ∈ Ioo (ξ - h) (ξ + h),
       executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws ζ = y})
       atTop (𝓝 0) := by
-  have hpt := fun η => tExec_out_limit_free (η := η) lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub_const y) ht
+  have hpt := fun η => tExec_out_limit_free (η := η) lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub y) ht
   exact crossing_zero_stability_of_tendsto _ _ _ y ξ h hh
     (fun n Ws => executed_tanh_continuousOn y T t n Ws _ _) hsign (hpt (ξ - h)) (hpt (ξ + h))
 

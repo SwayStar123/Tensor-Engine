@@ -122,12 +122,6 @@ theorem executed_squared_argmin_transfer (y a b ηStar : ℝ)
 
 end Squared
 
-lemma abs_dtanh_le_one (x : ℝ) : |1 - Real.tanh x ^ 2| ≤ 1 := by
-  rw [abs_of_nonneg (sub_nonneg.mpr (tanh_sq_le_one x))]
-  linarith [sq_nonneg (Real.tanh x)]
-
-lemma lip_sub_const (y : ℝ) : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
-
 private lemma tanh_regular (y : ℝ) : ∃ κ : ℝ, 0 ≤ κ ∧
     (∀ x z, |Real.tanh x - Real.tanh z| ≤ κ * |x - z|) ∧
     (∀ x z, |(1 - Real.tanh x ^ 2) - (1 - Real.tanh z ^ 2)| ≤ κ * |x - z|) ∧
@@ -199,7 +193,7 @@ theorem tanh_executed_argmin_exists (y : ℝ) {a b : ℝ} (hab : a ≤ b) (T t :
         T t y n Ws) a b (eta n Ws) := by
   have h : ∀ n Ws, ∃ η, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
       (fun f => f - y) T t y n Ws) a b η := fun n Ws => by
-    obtain ⟨η, hη, hm⟩ := tExec_exists_argmin lip_tanh lip_dtanh (lip_sub_const y) T Ws t
+    obtain ⟨η, hη, hm⟩ := tExec_exists_argmin lip_tanh lip_dtanh (lip_sub y) T Ws t
       (loss := fun f => (f - y) ^ 2 / 2) (by fun_prop) hab
     exact ⟨η, hη, hm⟩
   exact ⟨fun n Ws => (h n Ws).choose, fun n Ws => (h n Ws).choose_spec⟩

@@ -33,7 +33,7 @@ theorem heads_backward_is_gradient_identity_holds : heads_backward_is_gradient_i
   exact Programs.Heads.net_hasDerivAt_dir ℓ dl hℓ W D x
 
 theorem heads_limit_identity_holds : heads_limit_identity := by
-  refine ⟨fun y => Programs.AttnNet.lip_sub y, ?_⟩
+  refine ⟨fun y => Programs.GenX.lip_sub y, ?_⟩
   intro H S d T x η dl hl
   exact Programs.Heads.heads_limit hl
 

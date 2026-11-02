@@ -20,7 +20,7 @@ namespace TensorEngine.Programs.Heads.Hs
 
 open Programs.AttnNet (Gx Gx_comm)
 
-open Programs.AttnNet (bs Regular WellOrdered sameBefore oppBefore nIns pMat pTr lip_sub cls_ne_of_use cls_idx_eq_iff)
+open Programs.AttnNet (bs Regular WellOrdered sameBefore oppBefore nIns pMat pTr cls_ne_of_use cls_idx_eq_iff)
 open Programs.AttnNet.Gm Programs.AttnNet.RE Fz
 open Programs.AttnNet.Step2G (P c0 g)
 open Programs.AttnNet.Ch (xI dlY)
@@ -42,7 +42,7 @@ local notation "EV" => ev (numbering H S d 2)
 local notation "GT" => Gt (numbering H S d 2) (SP H x η y)
 local notation "MS" => mm H x η y
 
-lemma hR2 : Regular (N := numbering H S d 2) (SP H x η y) := attn_regular (fun p => lip_sub (y p)) x
+lemma hR2 : Regular (N := numbering H S d 2) (SP H x η y) := attn_regular (fun p => Programs.GenX.lip_sub (y p)) x
 
 lemma hW2 : WellOrdered (numbering H S d 2) (SP H x η y) := attn_wellOrdered x
 

@@ -112,7 +112,7 @@ TANH_HORIZON_NONCOLLAPSE = Claim(
                "C_t ≈ 2.7e8, the remainder beats the first-order term only for |η| < 1e-22, and the radius r_t ≈ 4e-25. "
                "So for y ≠ 0, t ≥ 1 the limit argmin set on [0, b] is nonempty and excludes (0, r_t], and executed "
                "argmin selectors (over the program arrays, same network and law) exceed r_t with probability → 1; "
-               "r_t > 0 is the content, not a localisation."),
+               "the content is the slope tyK; r_t > 0 only certifies non-collapse and is not a localisation."),
     terms=(),
     lean_identity="""
 2 / 3 ≤ LearningRateTransfer.Instance.K ∧ LearningRateTransfer.Instance.K ≤ 1 ∧

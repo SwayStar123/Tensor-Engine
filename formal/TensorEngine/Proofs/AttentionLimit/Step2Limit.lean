@@ -45,7 +45,7 @@ theorem attn_exec_score2_limit (p q : Fin S) :
       (fun _ Ws => nSc (exSt x η (Ch.dlY y) Ws (2 : Fin 3).val) (Htok x η (Ch.dlY y) Ws) p q)
       (Step2G.score2 (Gx x) η y p q) :=
   CvP.congr_lim (attnMomStar_sc2 x η y p q)
-    (attn_exec_score_limit (x := x) (η := η) (T := 2) (fun p => lip_sub (y p)) (2 : Fin 3) p q)
+    (attn_exec_score_limit (x := x) (η := η) (T := 2) (fun p => Programs.GenX.lip_sub (y p)) (2 : Fin 3) p q)
 
 /-- **A repeated-token witness** (S = 3, tokens (0, 0, 1), η = 1/2, target e₀): the last position's limit score on
     itself is 1/3 and on both positions of the repeated token -1/3, and the executed score converges to 1/3. -/

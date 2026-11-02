@@ -110,7 +110,7 @@ theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B
       exact mul_ne_zero (by positivity) (ylogistic_ne_zero (hκ0 u hu) f)
     exact Or.inr (tau_exec_pos (ks := ks) (lam := lam) lip_tanh lip_dtanh hl hε hB
       (Or.inr ⟨AdamBatch.ridgeSep_tanh C.x hx, hasDerivAt_tanh⟩) hη hd hd2 hdl hbd hμ)
-  exact muon_exp_output_limit lip_tanh lip_dtanh BatchLimit.dtanh_bdd hl hε hτ' hB hle hagg
+  exact muon_exp_output_limit lip_tanh lip_dtanh Programs.GenX.abs_dtanh_le_one hl hε hτ' hB hle hagg
     (fun b hb z => tanh_sign (hsgn b hb) z)
     (fun b hb h0 z => dtanh_sign (hsgn b hb) h0 z) ht hb ε hε'
 

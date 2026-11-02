@@ -130,7 +130,7 @@ ATTENTION_LIMIT = Claim(
     used_by=("the width limit of softmax attention along T muP SGD steps: scores, attention weights, outputs and the "
              "backward moments converge to Gaussian expectations; `attention_t_steps_limit`, `attention_init_uniform`"),
     statement=(_NET + " " + _PROGRAM + " Hypotheses: every loss derivative `dl p` is Lipschitz (e.g. the squared loss "
-               "f − y_p, witnessed in Lean by `Programs.AttnNet.lip_sub`; other Lipschitz derivatives, e.g. the logistic loss, are covered by the hypothesis but not witnessed in Lean); nothing else (no rank, pivot or nondegeneracy hypothesis; the softmax "
+               "f − y_p, witnessed in Lean by `Programs.GenX.lip_sub`; other Lipschitz derivatives, e.g. the logistic loss, are covered by the hypothesis but not witnessed in Lean); nothing else (no rank, pivot or nondegeneracy hypothesis; the softmax "
                "is 2-Lipschitz in the scores, `softmaxRow_lip`, and the weights are bounded). Then every degree-1 "
                "pseudo-Lipschitz average (1/n) Σ_i f(g_i) of the G-vars of the program and every moment (the scores "
                "⟨Q_tp, K_tq⟩_n, the update inner products, the outputs f_tp, ⟨gA_tp, V_tq⟩_n) converges in "
