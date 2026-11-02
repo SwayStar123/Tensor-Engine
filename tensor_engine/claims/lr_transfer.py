@@ -1,4 +1,4 @@
-"""Learning-rate transfer across width for the executed μP tanh MLP: argmin transfer, crossing zeros, slope at zero, non-collapse.
+"""Executed μP tanh MLP: lr transfer, argmin sets, crossing zeros, slope at zero, non-collapse.
 
 Lean: statement generated into `formal/TensorEngine/Generated/LrTransfer.lean`; proof in
 `formal/TensorEngine/Proofs/LrTransfer.lean` (the work is in `Proofs/LearningRateTransfer/`)."""
@@ -62,7 +62,7 @@ TANH_ARGMIN_SET_TRANSFER = Claim(
     name="tanh_argmin_set_transfer",
     used_by=_USED_BY,
     statement=("For every target y, interval [a, b] (a ≤ b), number of steps T and evaluation step t ≤ T of the "
-               "executed Gaussian-initialised tanh MLP under squared-loss SGD: the limit loss's argmin set on [a, b] "
+               "executed Gaussian-initialised tanh MLP under squared-loss SGD on the single input (1, 0): the limit loss's argmin set on [a, b] "
                "is nonempty, an argmin selector of the executed loss exists, and every such selector is within any "
                "δ > 0 of the limit argmin set with probability → 1 as the width grows (one-sided, not Hausdorff). "
                "No uniqueness hypothesis."),
@@ -82,7 +82,7 @@ TANH_ARGMIN_SET_TRANSFER = Claim(
 TANH_CROSSING_ZERO_STABILITY = Claim(
     name="tanh_crossing_zero_stability",
     used_by=_USED_BY,
-    statement=("Same network, any T and t ≤ T. If the limit output minus the target changes sign between ξ − h and "
+    statement=("Same network (single training input (1, 0)), any T and t ≤ T. If the limit output minus the target changes sign between ξ − h and "
                "ξ + h (h > 0), then with probability → 1 the executed output hits the target inside (ξ − h, ξ + h), "
                "so the executed argmin set on any [a, b] ⊇ [ξ − h, ξ + h] meets that interval. Only convergence at "
                "the two endpoints is used. The sign hypothesis is witnessed only at T = t = 1 (0 < y < 1/240, "
@@ -103,15 +103,15 @@ TANH_CROSSING_ZERO_STABILITY = Claim(
 TANH_HORIZON_NONCOLLAPSE = Claim(
     name="tanh_horizon_noncollapse",
     used_by=_USED_BY,
-    statement=("Every T and t ≤ T, any target y: the limit output f_t satisfies "
-               "|f_t(η) − tηyK| ≤ C_t |η|^(3/2) + 20t(ηy)² for |η| ≤ η₁ = 1/(27(|y|+3)(t+1)), with explicit "
-               "C_t = 2(50000 + 442·36)(27(|y|+3)t)^(3/2), so f_t'(0) = tyK, where K = A(0) = χ + β(q + α) ∈ [2/3, 1] "
-               "is the one-step tangent coefficient. Proof: a deterministic finite-width expansion on an init event of "
-               "probability ≥ 1/2 (op norm ≤ 8, readout and backprop fourth moments), carried to the limit, plus the "
-               "T-independence of the step-t limit. For y ≠ 0, b > 0, t ≥ 1 the limit argmin set on [0, b] is "
-               "nonempty and lies in (r_t, b] with the explicit radius r_t (`horizonRadius`), and every executed "
-               "argmin selector exceeds r_t with probability → 1. r_t is tiny (C_t is generous); it is a "
-               "non-collapse bound, not a localisation."),
+    statement=("Same network (single training input (1, 0)), every T and t ≤ T, any target y: f_t'(0) = tyK for the "
+               "limit output f_t, with K = A(0) = χ + β(q + α) ∈ [2/3, 1] the one-step tangent coefficient. Proof: a "
+               "deterministic finite-width expansion |f_t − f_0 − t(f_1 − f_0)| ≤ C_t|η|^(3/2) on an init event of "
+               "probability ≥ 1/2 for large n, carried to the limit, plus T-independence of the step-t limit and the "
+               "closed one-step law. The explicit constants carry no quantitative content: at y = 1/512, t = 2, "
+               "C_t ≈ 2.7e8, the remainder beats the first-order term only for |η| < 1e-22, and the radius r_t ≈ 4e-25. "
+               "So for y ≠ 0, t ≥ 1 the limit argmin set on [0, b] is nonempty and excludes (0, r_t], and executed "
+               "argmin selectors (over the program arrays, same network and law) exceed r_t with probability → 1; "
+               "r_t > 0 is the content, not a localisation."),
     terms=(),
     lean_identity="""
 2 / 3 ≤ LearningRateTransfer.Instance.K ∧ LearningRateTransfer.Instance.K ≤ 1 ∧
