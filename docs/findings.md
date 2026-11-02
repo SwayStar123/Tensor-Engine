@@ -293,6 +293,10 @@ before they are relied on.
     decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (the best arms by ~0.009 at 8k, 0.006-0.009
     at 16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
 - **LR transfer** (3 seeds):
+  - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
+    transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
+    no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
+    on ViT, as μP does.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
@@ -427,6 +431,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Writes identical in every block add coherently](findings_log.md#2026-10-31--writes-identical-in-every-block-add-coherently)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
+- [HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies](findings_log.md#2026-10-31--hf-llama-and-timm-vit-on-cpu-the-lr-optimum-transfers-at-width-512-the-engine-trails-tuned-sp-on-vit-even-with-matched-policies)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)
 - [A tied matrix under DUAL steps in its head's norm, with lr n](findings_log.md#2026-10-30--a-tied-matrix-under-dual-steps-in-its-heads-norm-with-lr-n)
 - [Certificate growth: which constants stay Theta(1), derived](findings_log.md#2026-10-30--certificate-growth-which-constants-stay-theta1-derived)

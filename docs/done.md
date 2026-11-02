@@ -19,6 +19,10 @@
   ops): the loss's rescaling invariances as a basis with scopes; nothing restores them without weight decay or a manifold.
 - **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (asserted by `tests/test_lint_demo.py`): HF Llama,
   HF / timm ViT and batched_mm MoE findings, every Llama direction exact at c = 2 (README).
+- **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
+  tested in `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API,
+  widths 64-512 and depths 2-8 (386 runs), plus a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay
+  diagnostic (3 runs); findings 2026-10-31. The release μP arm's init now follows its registered Table 3 form.
 - **No silent failures on the library path (task 28, 2026-10-30).** Correlated operands: each primitive declares what
   its init rules read as independent (`Primitive.dependence`); `provenance.correlated_operands` finds the pairs that share
   a source entry (graph inputs and random-matrix uses, per coordinate, across depth-tied layers and Wᵀ terms); constants

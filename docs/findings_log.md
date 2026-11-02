@@ -77,6 +77,65 @@ where fan_out grows strictly slower than fan_in and R. NorMuon's classifier head
 undecided: at rank 1 of 12 outputs (12 x 96) the executed row norms^2 spread 0.0013-0.18, at rank >= 12 they stay in
 the band (`tests/test_attained_step.py::test_newton_schulz_rows_are_unit_exactly_at_full_row_rank`).
 
+## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
+
+`experiments/hf_transfer.py`, pre-registered (`experiments/hf_transfer_preregistration.md`), public API only:
+`transformers` `LlamaForCausalLM` (TinyStories bytes) and `timm` `VisionTransformer` (CIFAR-10), from configs; arms SP,
+μP (TP5 Table 3, base-width form) and Engine (`trace` → `derive` → `parameterize` → `init_` / `apply_multipliers` /
+`param_groups` → AdamW); 400 steps, half-octave grids, val selects, test reports; widths 64-512 at L 2, depths 2-8 at
+d 128, proxy d 128 L 2. Far below TP5.tex:626's minimum scale; ViT sees a quarter epoch.
+
+Pre-registered drift of the optimum lr (octaves per doubling / range in octaves; Engine and SP 3 seeds, μP 1):
+
+| | SP | μP | Engine (seed slopes) | gate |
+|---|---|---|---|---|
+| Llama W | -0.76 / 2.22 | +0.11 / 0.59 | -0.00 / 0.19 (-0.13..0.15) | pass |
+| Llama L | -0.08 / 0.57 | = SP | +0.21 / 0.57 (0.17..0.24) | pass, noise-limited |
+| ViT W | -0.51 / 1.64 | +0.03 / 0.23 | +0.19 / 0.74 (0.07..0.23) | pass, noise-limited |
+| ViT L | -0.50 / 0.99 | = SP | +0.08 / 0.24 (-0.10..0.33) | pass, noise-limited |
+
+Test loss at the targets, proxy lr transferred (3-seed mean ± range; † 1 seed):
+
+| | Engine | tuned SP | SP-transfer | μP-transfer | pre-registered claim |
+|---|---|---|---|---|---|
+| Llama d 512 | 1.233 ± 0.016 | 1.207 ± 0.007 | 1.375† | 1.226† | no match (+0.026) |
+| Llama L 8 | 1.281 ± 0.010 | 1.364 ± 0.041 | 1.386† | = SP | no match (-0.083) |
+| ViT d 512 | 1.740 ± 0.045 | 1.625 ± 0.043 | 1.649† | 1.740† | no match (+0.115) |
+| ViT L 8 | 1.752 ± 0.014 | 1.824 ± 0.020 | 1.797† | = SP | no match (-0.072) |
+
+These comparisons are confounded: SP and μP clip at norm 1 (binding on a median 48% / 72% of Llama SP / μP steps,
+98-100% on ViT) and the engine does not; the engine decays norm gains and biases (its rules) and SP / μP do not; μP
+has one seed. A follow-up registered before its runs removes all three at d 512 (no arm clips or decays 1-D
+parameters; 3 seeds everywhere; d 128 and d 512, L 2):
+
+| d 512, matched | Engine | μP-transfer | SP-transfer | tuned SP | tuned μP | tuned Engine |
+|---|---|---|---|---|---|---|
+| Llama | 1.230 ± 0.008 | 1.275 ± 0.061 | 1.347 ± 0.047 | 1.214 ± 0.022 | 1.269 ± 0.042 | = Engine |
+| ViT | 1.720 ± 0.064 | 1.751 ± 0.048 | 1.661 ± 0.008 | 1.632 ± 0.035 | 1.742 ± 0.090 | = Engine |
+
+- The optimum transfers along width and depth on both models, at CPU scale only, and close to the limits (ViT W range
+  0.74 of 0.75; slopes +0.19 and +0.21 of 0.25); SP's drifts along width as TP5 predicts. The depth gates have 3
+  points; Llama's does not separate the arms (SP passes). Matched shifts d 128 → d 512, seed-averaged (signed per-seed
+  min..max), Llama / ViT: Engine +0.08 (-0.09..+0.24) / +0.26 (+0.07..+1.00), μP -0.14 (-0.30..+0.09) / +0.45
+  (-0.50..+0.67), SP -1.33 (-1.49..-1.28) / -0.88 (-1.47..-0.84); single seeds disagree in sign for Llama's engine
+  and both μPs.
+- Matched, the transferred engine is within the registered tolerance of tuned SP on Llama (+0.016 < 0.022), but worse
+  in 3 of 3 paired seeds (+0.002 to +0.023); without clipping tuned SP's range widened (0.007 → 0.022) and its best lr
+  moved (2^-11 → 2^-10.5). On ViT it trails tuned SP (+0.089 > 0.064; 3 of 3 seeds). Against μP-transfer it is within
+  tolerance on both models yet better in 3 of 3 paired seeds (by 0.001-0.078); tuned engine vs tuned μP: -0.039 vs
+  0.042 and -0.022 vs 0.090. Both μP-family arms trail tuned SP on ViT.
+- Diagnostic (registered before its runs): the engine at ViT d 512 with SP's ε and SP's ≥2-D decay, all else the
+  engine's, 3 seeds: 1.722 ± 0.072, matching the engine (+0.002) and trailing tuned SP (+0.091; 3 of 3 seeds). ε and
+  matrix decay do not account for the ViT gap; the engine's init and per-group lr remain. Not tested: which of those,
+  and whether the gap closes with training length.
+- Every number here is printed by `python -m experiments.hf_transfer analyze` (with `--diagnostic` for the
+  diagnostic) from the run JSONs. Clipping medians above are pooled over every run; at the d 512 tuned-SP and μP points it binds on 84-92% (Llama)
+  and 100% (ViT) of steps (Llama SP-transfer: 12%). The follow-up was designed after seeing the d 512 results, so it is post hoc against them,
+  though registered before its own runs.
+- Along depth the engine beats tuned SP at L 8, under the confounded policies only.
+- Frontend items (HF depth stacks need `stacks=`; `init_` scales a sampled base std): todo 10.7. The release μP arm's
+  init was corrected to Table 3 (PROTOCOL.md change log, 2026-10-31).
+
 ## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
 
 NorMuon's and AdaMuon's eps on the root second moment of the Newton-Schulz output is a damping of its own, which

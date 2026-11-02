@@ -844,9 +844,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        prospectively validate vector/matrix convergence with held-out null/power and a preregistered GPU run. See
        `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
        product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
-    7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
-       coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
-       γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
+    7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31). Open: one GPT
+       run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy; on ViT, which of the
+       engine's init and per-group lr makes it trail tuned SP at width 512 under matched policies (ε and matrix decay
+       do not), and whether that closes with training length; μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target).
+       Batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½), so state them as such in the docs
+       until validated. Frontend items from that run:
+       - depth-axis discovery on HF blocks: `repeated_blocks` traces a standalone decoder layer without inputs (FX and
+         export both reject it), so HF models need `stacks=`; capture each block's call inputs instead;
+       - `Traced.init_` scales each base tensor's sample std (`frontend.py`, `base_init`), so two traces of one model
+         give init stds differing by O(numel^-½) and engine runs are not bit-reproducible across processes; record the
+         base init's distribution parameter instead.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
        `Derivation.capture` (`capture.py`, exported in `Rule.capture`) derives or states own-input, population,
