@@ -127,7 +127,8 @@ theorem momentum_bounds {β₁ Rb : ℝ} (h0 : 0 ≤ β₁) (h1 : β₁ < 1) {R 
   have hRt := hpos t le_rfl
   have hWlow : Z * R t ≤ W := by
     rw [hZ, sum_mul]
-    exact sum_le_sum fun j hj => mul_le_mul_of_nonneg_left (hanti j (by simpa [Nat.lt_succ_iff] using hj)) (pow_nonneg h0 j)
+    exact sum_le_sum fun j hj => mul_le_mul_of_nonneg_left
+      (hanti j (by simpa [Nat.lt_succ_iff] using hj)) (pow_nonneg h0 j)
   have hWpos : 0 < W := by nlinarith
   have hH : Hm β₁ R t = W / Z := by
     unfold Hm piW

@@ -68,7 +68,7 @@ theorem loss_lip (y : ℝ) : Lip (fun f => f - y) := by
   intro x z
   simp
 
-private lemma D_fourth (x y : ℝ) : (D x - D y) ^ 4 ≤ 4 * (x - y) ^ 2 := by
+lemma D_fourth (x y : ℝ) : (D x - D y) ^ 4 ≤ 4 * (x - y) ^ 2 := by
   have hsmall : |D x - D y| ≤ 1 := by
     rw [abs_le]
     have := D_interval x
@@ -99,6 +99,12 @@ lemma norm₂_sq (w : Fin n → ℝ) : norm₂ w ^ 2 = (∑ i, w i ^ 2) / n := b
 
 lemma norm₂_nonneg (w : Fin n → ℝ) : 0 ≤ norm₂ w := norm_nonneg _
 
+lemma norm₂_neg (w : Fin n → ℝ) : norm₂ (-w) = norm₂ w := by
+  simp [norm₂, normalized]
+
+lemma norm₄_neg (w : Fin n → ℝ) : norm₄ (-w) = norm₄ w := by
+  simp [norm₄]
+
 lemma norm₂_add (v w : Fin n → ℝ) : norm₂ (v + w) ≤ norm₂ v + norm₂ w := by
   have he : normalized (v + w) = normalized v + normalized w := by
     ext i
@@ -112,11 +118,17 @@ lemma norm₂_le_of_sq (v w : Fin n → ℝ) (h : ∀ i, v i ^ 2 ≤ w i ^ 2) :
     exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => h i) (Nat.cast_nonneg n)
   nlinarith [norm₂_nonneg v, norm₂_nonneg w]
 
-private lemma norm₂_const (hn : 0 < n) (c : ℝ) : norm₂ (fun _ : Fin n => c) = |c| := by
+lemma norm₂_const (hn : 0 < n) (c : ℝ) : norm₂ (fun _ : Fin n => c) = |c| := by
   have h := norm₂_sq (fun _ : Fin n => c)
   have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
   simp [hn'] at h
   nlinarith [norm₂_nonneg (fun _ : Fin n => c), abs_nonneg c, sq_abs c]
+
+lemma norm₂_le_const (hn : 0 < n) {v : Fin n → ℝ} {K : ℝ} (h : ∀ i, |v i| ≤ K) : norm₂ v ≤ K := by
+  have hK : 0 ≤ K := (abs_nonneg _).trans (h ⟨0, hn⟩)
+  calc norm₂ v ≤ norm₂ (fun _ : Fin n => K) :=
+        norm₂_le_of_sq _ _ fun i => sq_le_sq' (abs_le.mp (h i)).1 (abs_le.mp (h i)).2
+    _ = K := by rw [norm₂_const hn, abs_of_nonneg hK]
 
 private lemma norm₄_sq (w : Fin n → ℝ) : norm₄ w ^ 2 = norm₂ (fun i => w i ^ 2) :=
   Real.sq_sqrt (norm₂_nonneg _)
@@ -296,7 +308,7 @@ theorem norm_pack_sq (v : Fin n → ℝ) (M : Matrix (Fin n) (Fin n) ℝ) (w : F
   simp [pack, Fintype.sum_sum_type, div_pow, Real.sq_sqrt (Nat.cast_nonneg n),
     Finset.sum_div, add_assoc]
 
-private lemma frob_sq (M : Matrix (Fin n) (Fin n) ℝ) :
+lemma frob_sq (M : Matrix (Fin n) (Fin n) ℝ) :
     frob M ^ 2 = ∑ i, ∑ j, M i j ^ 2 := by
   simp [frob, EuclideanSpace.real_norm_sq_eq, Fintype.sum_prod_type]
 
@@ -343,10 +355,15 @@ lemma rank_one_norm (v w : Fin n → ℝ) :
     ring
   exact (sq_eq_sq₀ (norm_nonneg _) (mul_nonneg (norm₂_nonneg _) (norm₂_nonneg _))).mp he
 
-private lemma frob_add (M N : Matrix (Fin n) (Fin n) ℝ) :
+lemma frob_add (M N : Matrix (Fin n) (Fin n) ℝ) :
     frob (M + N) ≤ frob M + frob N := by
   exact norm_add_le (WithLp.toLp 2 (fun ij : Fin n × Fin n => M ij.1 ij.2))
     (WithLp.toLp 2 (fun ij : Fin n × Fin n => N ij.1 ij.2))
+
+lemma frob_neg (M : Matrix (Fin n) (Fin n) ℝ) : frob (-M) = frob M := by
+  have h : (WithLp.toLp 2 fun ij : Fin n × Fin n => (-M) ij.1 ij.2 : EuclideanSpace ℝ _) =
+      -WithLp.toLp 2 fun ij : Fin n × Fin n => M ij.1 ij.2 := rfl
+  rw [frob, frob, h, norm_neg]
 
 private lemma component_bounds (hn : 0 < n) (θ θ₀ : State n) :
     norm₂ (u θ - u θ₀) ≤ ‖θ - θ₀‖ ∧ frob (A θ - A θ₀) ≤ ‖θ - θ₀‖ ∧

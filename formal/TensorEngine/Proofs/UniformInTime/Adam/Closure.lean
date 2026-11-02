@@ -16,23 +16,6 @@ open TensorEngine.UniformInTime.Tanh
 
 variable {n : ℕ} {η β₁ β₂ ε Y y : ℝ} {θ : ℕ → State n}
 
-/-! ### Norm facts -/
-
-private lemma norm₂_neg (w : Fin n → ℝ) : norm₂ (-w) = norm₂ w := by
-  simp [norm₂, normalized]
-
-private lemma norm₄_neg (w : Fin n → ℝ) : norm₄ (-w) = norm₄ w := by
-  simp [norm₄]
-
-private lemma norm₂_le_const (hn : 0 < n) {w : Fin n → ℝ} {c : ℝ} (hc : 0 ≤ c) (h : ∀ i, |w i| ≤ c) :
-    norm₂ w ≤ c := by
-  have hs : norm₂ w ^ 2 ≤ c ^ 2 := by
-    rw [norm₂_sq, div_le_iff₀ (by exact_mod_cast hn)]
-    calc ∑ i, w i ^ 2 ≤ ∑ _i : Fin n, c ^ 2 :=
-          sum_le_sum fun i _ => by simpa only [sq_abs] using pow_le_pow_left₀ (abs_nonneg _) (h i) 2
-      _ = c ^ 2 * n := by simp [mul_comm]
-  nlinarith [norm₂_nonneg w]
-
 private lemma norm₂_mul_abs {k : ℝ} (hk : 0 ≤ k) (w : Fin n → ℝ) :
     norm₂ (fun i => k * |w i|) ≤ k * norm₂ w := by
   have hs : norm₂ (fun i => k * |w i|) ^ 2 ≤ (k * norm₂ w) ^ 2 := by
@@ -60,16 +43,12 @@ private lemma norm₄_near (hn : 0 < n) {v w : Fin n → ℝ} {c : ℝ} (hc : 0 
     have h2 : norm₄ v ^ 2 = norm₂ (fun i => v i ^ 2) := Real.sq_sqrt (norm₂_nonneg _)
     nlinarith [mul_le_mul hv4 hv4 (Real.sqrt_nonneg _ : (0 : ℝ) ≤ norm₄ v) (by norm_num : (0 : ℝ) ≤ 2)]
   have hm := norm₂_mul_abs (by positivity : 0 ≤ 2 * c) v
-  have hk := norm₂_le_const hn (w := fun _ => c ^ 2) (sq_nonneg c) fun _ => (abs_of_nonneg (sq_nonneg c)).le
+  have hk := norm₂_le_const hn (v := fun _ => c ^ 2) fun _ => (abs_of_nonneg (sq_nonneg c)).le
   have ht := norm₂_add ((fun i => v i ^ 2) + fun i => 2 * c * |v i|) fun _ => c ^ 2
   have ht' := norm₂_add (fun i => v i ^ 2) fun i => 2 * c * |v i|
   have hfin : norm₂ (fun i => w i ^ 2) ≤ (2 + c) ^ 2 := by nlinarith
   calc norm₄ w ≤ Real.sqrt ((2 + c) ^ 2) := Real.sqrt_le_sqrt hfin
     _ = 2 + c := Real.sqrt_sq (by positivity)
-
-private lemma frob_add' (M N : Matrix (Fin n) (Fin n) ℝ) : frob (M + N) ≤ frob M + frob N :=
-  norm_add_le (WithLp.toLp 2 (fun ij : Fin n × Fin n => M ij.1 ij.2))
-    (WithLp.toLp 2 (fun ij : Fin n × Fin n => N ij.1 ij.2))
 
 /-- Cauchy–Schwarz: f ≤ ‖a‖ₙ ‖z‖ₙ. -/
 private lemma out_le (θ : State n) : out θ ≤ norm₂ (a θ) * norm₂ (z θ) := by
@@ -98,7 +77,7 @@ private lemma Ssum_nonneg (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁) {R : ℕ → �
 
 /-- (5.8) summed: the path from θ₀ is controlled by S_t while the envelopes hold before t. -/
 private lemma path_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
-    (hβ₂ : 0 ≤ β₂) {Ma Pa : ℝ} {t : ℕ} (hpos : ∀ s < t, 0 < y - out (θ s))
+    {Ma Pa : ℝ} {t : ℕ} (hpos : ∀ s < t, 0 < y - out (θ s))
     (ha : ∀ s < t, norm₂ (a (θ s)) ≤ Ma) (hA : ∀ s < t, ‖A (θ s)‖ ≤ Pa) :
     (∀ i, |a (θ t) i - a (θ 0) i| ≤ Ssum η β₁ (fun s => y - out (θ s)) t / ε) ∧
     frob (A (θ t) - A (θ 0)) ≤ Ssum η β₁ (fun s => y - out (θ s)) t / ε * Ma ∧
@@ -110,14 +89,14 @@ private lemma path_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε
   | succ t ih =>
     obtain ⟨ia, iA, iu⟩ := ih (fun s hs => hpos s (hs.trans t.lt_succ_self))
       (fun s hs => ha s (hs.trans t.lt_succ_self)) (fun s hs => hA s (hs.trans t.lt_succ_self))
-    obtain ⟨sa, sA, su⟩ := step_bounds hn hT hε hη hβ₁ hβ₂ (fun s hs => hpos s (Nat.lt_succ_of_le hs))
+    obtain ⟨sa, sA, su⟩ := step_bounds hn hT hε hη hβ₁ (fun s hs => hpos s (Nat.lt_succ_of_le hs))
       (fun s hs => ha s (Nat.lt_succ_of_le hs)) (fun s hs => hA s (Nat.lt_succ_of_le hs))
     rw [Ssum_succ, add_div, add_mul]
     refine ⟨fun i => ?_, ?_, ?_⟩
     · have := abs_sub_le (a (θ (t + 1)) i) (a (θ t) i) (a (θ 0) i)
       linarith [sa i, ia i]
     · rw [← sub_add_sub_cancel (A (θ (t + 1))) (A (θ t))]
-      linarith [frob_add' (A (θ (t + 1)) - A (θ t)) (A (θ t) - A (θ 0))]
+      linarith [frob_add (A (θ (t + 1)) - A (θ t)) (A (θ t) - A (θ 0))]
     · rw [← sub_add_sub_cancel (u (θ (t + 1))) (u (θ t))]
       linarith [norm₂_add (u (θ (t + 1)) - u (θ t)) (u (θ t) - u (θ 0))]
 
@@ -128,7 +107,7 @@ private lemma near_init (hn : 0 < n) {θ₀ θ' : State n} (hE : InitEvent ε Y 
   refine ⟨?_, norm₄_near hn hc hE.readout hE.fourth ha, ?_⟩
   · have h1 := norm₂_add (a θ₀) (a θ' - a θ₀)
     rw [add_sub_cancel] at h1
-    linarith [hE.readout, norm₂_le_const hn (w := a θ' - a θ₀) hc ha]
+    linarith [hE.readout, norm₂_le_const hn (v := a θ' - a θ₀) ha]
   · have := norm_sub_norm_le (A θ') (A θ₀)
     linarith [hE.operator, op_le_frob (A θ' - A θ₀)]
 
@@ -141,7 +120,7 @@ private lemma feature_init {θ₀ : State n} (hE : InitEvent ε Y θ₀) : (2 ^ 
 
 /-- p8 Lemma 7: if S_t ≤ ε 2⁻²⁰ then ‖a_t‖ₙ ≤ 2, ‖a_t‖₄,ₙ ≤ 2 + 2⁻²⁰, ‖A_t‖ ≤ 9 and ‖z_t‖ₙ ≥ 2⁻⁸. -/
 private lemma small_path (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
-    (hβ₂ : 0 ≤ β₂) (hE : InitEvent ε Y (θ 0)) {t : ℕ} (hpos : ∀ s ≤ t, 0 < y - out (θ s))
+    (hE : InitEvent ε Y (θ 0)) {t : ℕ} (hpos : ∀ s ≤ t, 0 < y - out (θ s))
     (hS : Ssum η β₁ (fun s => y - out (θ s)) t ≤ ε * (2 ^ 20 : ℝ)⁻¹) :
     norm₂ (a (θ t)) ≤ 2 ∧ norm₄ (a (θ t)) ≤ 2 + (2 ^ 20 : ℝ)⁻¹ ∧ ‖A (θ t)‖ ≤ 9 ∧
       (2 ^ 8 : ℝ)⁻¹ ≤ norm₂ (z (θ t)) := by
@@ -155,13 +134,13 @@ private lemma small_path (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
     induction s using Nat.strong_induction_on with
     | _ s ih =>
       intro hs
-      obtain ⟨pa, pA, -⟩ := path_bounds (Ma := 2) (Pa := 9) hn hT hε hη hβ₁ hβ₂
+      obtain ⟨pa, pA, -⟩ := path_bounds (Ma := 2) (Pa := 9) hn hT hε hη hβ₁
         (fun j hj => hpos j (hj.le.trans hs)) (fun j hj => (ih j hj (hj.le.trans hs)).1)
         (fun j hj => (ih j hj (hj.le.trans hs)).2)
       obtain ⟨n2, -, nA⟩ := near_init hn hE (hc0 s hs) pa pA
       have := hc s hs
       exact ⟨by linarith, by linarith⟩
-  obtain ⟨pa, pA, pu⟩ := path_bounds (Ma := 2) (Pa := 9) hn hT hε hη hβ₁ hβ₂ (fun j hj => hpos j hj.le)
+  obtain ⟨pa, pA, pu⟩ := path_bounds (Ma := 2) (Pa := 9) hn hT hε hη hβ₁ (fun j hj => hpos j hj.le)
     (fun j hj => (env j hj.le).1) (fun j hj => (env j hj.le).2)
   obtain ⟨n2, n4, nA⟩ := near_init hn hE (hc0 t le_rfl) pa pA
   have hct := hc t le_rfl
@@ -325,7 +304,7 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
   set ℓ := η * Hm β₁ (fun s => y - out (θ s)) t
   have small : S (t + 1) ≤ ε * (2 ^ 20 : ℝ)⁻¹ → norm₂ (a (θ (t + 1))) ≤ 2 ∧ norm₄ (a (θ (t + 1))) ≤ Lc ε Y ∧
       ‖A (θ (t + 1))‖ ≤ Pc ε Y ∧ nu ε Y ≤ norm₂ (z (θ (t + 1))) := fun h => by
-    obtain ⟨a2, a4, aA, az⟩ := small_path hn hT hε hη.le hβ₁ hβ₂ hE hpos h
+    obtain ⟨a2, a4, aA, az⟩ := small_path hn hT hε hη.le hβ₁ hE hpos h
     exact ⟨a2, by linarith, by linarith, by linarith⟩
   rcases hP with ⟨hfα, hSt⟩ | ⟨hfα, hSt, hN⟩
   · -- Phase I (8.4)–(8.6)
@@ -333,7 +312,7 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
       have := mul_le_mul_of_nonneg_left (by linarith : out (θ t) + alpha ε Y / 4 ≤ 5 / 4 * alpha ε Y)
         (by positivity : (0 : ℝ) ≤ 2 ^ 17 * Ds ε Y)
       linarith
-    have hz := (small_path hn hT hε hη.le hβ₁ hβ₂ hE hG.pos (by linarith)).2.2.2
+    have hz := (small_path hn hT hε hη.le hβ₁ hE hG.pos (by linarith)).2.2.2
     have hℓD : ℓ ≤ 2 ^ 17 * Ds ε Y * (out (θ (t + 1)) - out (θ t)) := by
       rw [div_le_iff₀ (by positivity)] at hlo
       have : (2 ^ 16 : ℝ)⁻¹ ≤ norm₂ (z (θ t)) ^ 2 := by nlinarith
@@ -390,7 +369,7 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
       have : 2 * Ds ε Y / nu ε Y ^ 2 * Y = 2 * Ds ε Y * Y / nu ε Y ^ 2 := by ring
       linarith
     have hS0 : 0 ≤ S (t + 1) := Ssum_nonneg hη.le hβ₁ hpos
-    obtain ⟨pa, pA, -⟩ := path_bounds (Ma := Mc ε Y / 2) (Pa := Pc ε Y) hn hT hε hη.le hβ₁ hβ₂
+    obtain ⟨pa, pA, -⟩ := path_bounds (Ma := Mc ε Y / 2) (Pa := Pc ε Y) hn hT hε hη.le hβ₁
       (fun s hs => hpos s hs.le) (fun s hs => hG.a2 s (Nat.lt_succ_iff.1 hs))
       (fun s hs => hG.op s (Nat.lt_succ_iff.1 hs))
     obtain ⟨-, n4, nA⟩ := near_init hn hE (div_nonneg hS0 hε.le) pa pA
@@ -425,7 +404,9 @@ private lemma oriented_good (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h
     obtain ⟨e2, e4, eA, ez⟩ := init_env hε hY hE
     have hy' := le_abs_self y
     refine ⟨⟨?_, ?_, fun s hs => absurd hs (Nat.not_lt_zero s), ?_, ?_, ?_, ?_⟩, Or.inl ⟨by linarith, ?_⟩⟩ <;>
-      try (intro s hs; obtain rfl := Nat.le_zero.1 hs)
+      try
+        intro s hs
+        obtain rfl := Nat.le_zero.1 hs
     · linarith
     · unfold Rc
       linarith
@@ -518,7 +499,7 @@ private lemma stationary (hT : IsTraj η β₁ β₂ ε y θ) (h0 : out (θ 0) =
 /-- p8 (1.7)–(1.8) and monotonicity: |f_t − y| ≤ |f_0 − y| λ^t, f moves monotonically toward y without reaching
     it (unless f_0 = y), |f_t| ≤ Y, ‖a_t‖ₙ ≤ M/2, ‖a_t‖₄,ₙ ≤ L, ‖A_t‖ ≤ P, ‖z_t‖ₙ ≥ ν. -/
 theorem deterministic (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y)
+    (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y)
     (hE : InitEvent ε Y (θ 0)) (t : ℕ) :
     |out (θ t) - y| ≤ |out (θ 0) - y| * lam ε Y η ^ t ∧
     (out (θ (t + 1)) - out (θ t)) * (y - out (θ 0)) ≥ 0 ∧
@@ -536,12 +517,19 @@ theorem deterministic (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0
       z_congr hu hA ▸ ez⟩
   · have fo : ∀ s, out (flipA (θ s)) = -out (θ s) := fun s => (flipA_coords _).2.2.2.2
     have h := oriented hn (isTraj_flipA hT) hε hβ₁ hβ₁' hβ₂ hY (by rwa [abs_neg]) hη hη0 (initEvent_flipA hE)
-      (by simp only [fo]; linarith) t
+      (by
+        simp only [fo]
+        linarith) t
     simp only [fo, (flipA_coords _).2.1, (flipA_coords _).2.2.1, (flipA_coords _).2.2.2.1,
       norm₂_neg, norm₄_neg, abs_neg] at h
     obtain ⟨c1, c2, c3, c4, c5⟩ := h
-    refine ⟨?_, by linarith [c2], fun hne => by nlinarith [c3 (by intro e; apply hne; linarith)], c4, c5⟩
-    rw [abs_sub_comm (out (θ t)), abs_sub_comm (out (θ 0))]
-    simpa only [neg_sub_neg] using c1
+    refine ⟨?_, by linarith [c2], fun hne => ?_, c4, c5⟩
+    · rw [abs_sub_comm (out (θ t)), abs_sub_comm (out (θ 0))]
+      simpa only [neg_sub_neg] using c1
+    · have := c3 (by
+        intro e
+        apply hne
+        linarith)
+      nlinarith
 
 end TensorEngine.UniformInTime.Adam

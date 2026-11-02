@@ -105,18 +105,6 @@ theorem consts_pos (hε : 0 < ε) (hY : 1 ≤ Y) :
   ⟨ds_pos hε hY, alpha_pos hε hY, alpha_le hε hY, mc_ge hε hY, nu_pos hε hY, nu_le hε hY, sbar_pos hε hY,
     lc_ge hε hY, pc_ge hε hY, bc_ge hε hY, (cc_pos hε hY).le, deltas_pos hε hY, min_le_left _ _, Nat.le_ceil _⟩
 
-theorem eta0_pos (hε : 0 < ε) (hβ₁ : β₁ < 1) (hY : 1 ≤ Y) : 0 < eta0 ε β₁ Y := by
-  have hB := bc_ge hε hY
-  have hD := deltas_pos hε hY
-  have hb : 0 < b1 β₁ := by
-    unfold b1
-    linarith
-  have hR : 0 < Rc Y := by
-    unfold Rc
-    linarith
-  unfold eta0
-  refine lt_min (by positivity) (lt_min ?_ ?_) <;> positivity
-
 /-- p8 Lemma 6's arithmetic: d_* ≤ Δ_* ≤ 1, the secant error is at most ν²/(2D_*), (P + 1) d_* ≤ ν,
     4 η B²/(3 ε) ≤ (1 − β₁)/6, η R ≤ ε 2⁻²⁵, and 0 < λ < 1. -/
 theorem eta_consequences (hε : 0 < ε) (hβ₁ : β₁ < 1) (hY : 1 ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y) :
@@ -164,7 +152,9 @@ theorem eta_consequences (hε : 0 < ε) (hβ₁ : β₁ < 1) (hY : 1 ≤ Y) (hη
       _ = _ := by field_simp
   · calc 4 * η * Bc ε Y ^ 2 / (3 * ε) ≤ 4 * (ε * (1 - β₁) / (8 * Bc ε Y ^ 2)) * Bc ε Y ^ 2 / (3 * ε) := by
           gcongr
-      _ = (1 - β₁) / 6 := by field_simp; ring
+      _ = (1 - β₁) / 6 := by
+        field_simp
+        ring
   · unfold lam
     have hν1 : nu ε Y ≤ 1 := (nu_le hε hY).trans (by norm_num)
     have hεD : ε < Ds ε Y := by

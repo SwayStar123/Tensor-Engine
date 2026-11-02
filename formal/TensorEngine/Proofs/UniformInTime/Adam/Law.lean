@@ -38,9 +38,10 @@ lemma reg_cfg {η β₁ β₂ ε y : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ 
 
 /-- The executed output converges to `adamLimit` at every fixed step. -/
 theorem fixed_time {η β₁ β₂ ε y : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (t : ℕ) :
-    CvP (fun n => netLawD 2 n) (fun n θ₀ => out (traj η β₁ β₂ ε y θ₀ t)) (adamLimit (cfg η β₁ β₂ ε y) t) := by
+    CvP (fun n => netLawD 2 n) (fun _ θ₀ => out (traj η β₁ β₂ ε y θ₀ t)) (adamLimit (cfg η β₁ β₂ ε y) t) := by
   intro δ hδ
-  refine (AdamMlp.adam_out_limit_netLaw (reg_cfg (η := η) (β₁ := β₁) (y := y) hβ₂ hβ₂' hε) (T := t) le_rfl δ hδ).congr' ?_
+  refine (AdamMlp.adam_out_limit_netLaw (reg_cfg (η := η) (β₁ := β₁) (y := y) hβ₂ hβ₂' hε) (T := t) le_rfl δ
+    hδ).congr' ?_
   filter_upwards [eventually_gt_atTop 0] with n hn
   simp only [traj_out hn, adamLimit]
   rfl

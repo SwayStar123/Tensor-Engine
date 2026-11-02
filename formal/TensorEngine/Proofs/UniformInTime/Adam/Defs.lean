@@ -3,7 +3,9 @@
    `IsTraj η β₁ β₂ ε y θ`: θ t are the coordinates (u, A = W/√n, a) after t steps of Adam with bias-corrected
    moments, ε outside the square root, and the squared-loss residual r_s = f_s − y; every update is the normalized
    Adam ratio `upd` of its entry's gradient history (c for u, p xᵀ for A with the extra 1/n, z for a).
-   The constants are p8 (1.1)–(1.4). -/
+   The constants are p8 (1.1)–(1.4).
+   p8: the gpt-6-pro answer `pro_answers/p8.txt` on branch `pro-answers` (unverified source, formalised here); equation
+   and lemma numbers refer to it. -/
 import TensorEngine.Proofs.UniformInTime.Tanh
 
 open Finset

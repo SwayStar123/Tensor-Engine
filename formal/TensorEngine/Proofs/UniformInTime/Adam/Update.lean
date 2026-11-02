@@ -16,7 +16,7 @@ open TensorEngine.UniformInTime.Tanh TensorEngine.Programs TensorEngine.Programs
 
 variable {n : ℕ}
 
-/-- tanh, its derivative 1 − tanh², the squared loss ℓ(f) = (f − y)²/2. -/
+/-- tanh with the squared loss. -/
 def cfg (η β₁ β₂ ε y : ℝ) : AdamMlp.Cfg := ⟨Real.tanh, fun x => 1 - Real.tanh x ^ 2, fun f => f - y, η, β₁, β₂, ε⟩
 
 /-- The executed weights of a network state. -/
@@ -64,10 +64,14 @@ private lemma adamUpd_eq {β₁ β₂ ε k : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁
   rw [Training.adamUpd, upd, ema_eq hM0 hM, ema_eq hV0 hV, bias_corr hβ₁ hβ₁', bias_corr hβ₂ hβ₂']
   have h1 : ∑ s ∈ range (t + 1), piW β₁ t s * g s = k * ∑ s ∈ range (t + 1), piW β₁ t s * G s := by
     rw [mul_sum]
-    exact sum_congr rfl fun s _ => by rw [hg]; ring
+    exact sum_congr rfl fun s _ => by
+      rw [hg]
+      ring
   have h2 : ∑ s ∈ range (t + 1), piW β₂ t s * (g s * g s) = k ^ 2 * ∑ s ∈ range (t + 1), piW β₂ t s * G s ^ 2 := by
     rw [mul_sum]
-    exact sum_congr rfl fun s _ => by rw [hg]; ring
+    exact sum_congr rfl fun s _ => by
+      rw [hg]
+      ring
   rw [h1, h2, Real.sqrt_mul (sq_nonneg k), Real.sqrt_sq hk.le,
     show k * Real.sqrt _ + k * ε = k * (ε + Real.sqrt (∑ s ∈ range (t + 1), piW β₂ t s * G s ^ 2)) by ring,
     mul_div_mul_left _ _ hk.ne']
@@ -161,20 +165,27 @@ def flipA (θ : State n) : State n :=
     (Sum.elim (fun ij => θ (Sum.inr (Sum.inl ij))) (fun i => -θ (Sum.inr (Sum.inr i)))))
 
 private lemma flipA_h (θ : State n) : u (flipA θ) = u θ ∧ A (flipA θ) = A θ ∧ h (flipA θ) = h θ := by
-  have hu : u (flipA θ) = u θ := by funext i; simp [u, flipA]
-  have hA : A (flipA θ) = A θ := by funext i j; simp [A, flipA]
-  exact ⟨hu, hA, by funext i; simp only [h, x, hu, hA]⟩
+  have hu : u (flipA θ) = u θ := by
+    funext i
+    simp [u, flipA]
+  have hA : A (flipA θ) = A θ := by
+    funext i j
+    simp [A, flipA]
+  refine ⟨hu, hA, ?_⟩
+  funext i
+  simp only [h, x, hu, hA]
 
 lemma flipA_coords (θ : State n) :
     u (flipA θ) = u θ ∧ A (flipA θ) = A θ ∧ a (flipA θ) = -a θ ∧ z (flipA θ) = z θ ∧ out (flipA θ) = -out θ := by
   obtain ⟨hu, hA, hh⟩ := flipA_h θ
-  have ha : a (flipA θ) = -a θ := by funext i; simp [a, flipA]
-  have hz : z (flipA θ) = z θ := by funext i; simp only [z, hh]
+  have ha : a (flipA θ) = -a θ := by
+    funext i
+    simp [a, flipA]
+  have hz : z (flipA θ) = z θ := by
+    funext i
+    simp only [z, hh]
   refine ⟨hu, hA, ha, hz, ?_⟩
   simp only [out, ha, hz, Pi.neg_apply, neg_mul, sum_neg_distrib, neg_div]
-
-private lemma norm₂_neg (w : Fin n → ℝ) : norm₂ (-w) = norm₂ w := by
-  simp [norm₂, normalized]
 
 lemma initEvent_flipA {ε Y : ℝ} {θ : State n} (h : InitEvent ε Y θ) : InitEvent ε Y (flipA θ) := by
   obtain ⟨-, hA, ha, hz, ho⟩ := flipA_coords θ
@@ -195,7 +206,9 @@ theorem isTraj_flipA {η β₁ β₂ ε y : ℝ} {θ : ℕ → State n} (h : IsT
     ring
   have hp (t : ℕ) (i : Fin n) : p (flipA (θ t)) i = -p (θ t) i := by
     simp only [p, (hc t).2.2.1, (flipA_h (θ t)).2.2, Pi.neg_apply, neg_mul]
-  have hx (t : ℕ) : x (flipA (θ t)) = x (θ t) := by funext i; simp only [x, (hc t).1]
+  have hx (t : ℕ) : x (flipA (θ t)) = x (θ t) := by
+    funext i
+    simp only [x, (hc t).1]
   have hcc (t : ℕ) (i : Fin n) : c (flipA (θ t)) i = -c (θ t) i := by
     simp only [c, b, hp, (hc t).1, (hc t).2.1, mul_neg, sum_neg_distrib]
   refine ⟨fun t i => ?_, fun t i => ?_, fun t i j => ?_⟩

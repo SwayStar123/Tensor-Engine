@@ -14,15 +14,6 @@ variable {n : ℕ} {η β₁ β₂ ε y : ℝ} {θ : ℕ → State n} {t : ℕ}
 
 /-! ### Scalar facts: the tanh secant slope -/
 
-private lemma D_fourth' (x x' : ℝ) : (D x - D x') ^ 4 ≤ 4 * (x - x') ^ 2 := by
-  have h1 := D_interval x
-  have h2 := D_interval x'
-  have hs : (D x - D x') ^ 2 ≤ 1 := by nlinarith
-  have hl : (D x - D x') ^ 2 ≤ 4 * (x - x') ^ 2 := by
-    have := sq_le_sq' (abs_le.mp (D_sub_le x x')).1 (abs_le.mp (D_sub_le x x')).2
-    nlinarith [sq_abs (x - x')]
-  nlinarith [sq_nonneg (D x - D x')]
-
 /-- The secant slope of tanh between w and v (D w when they coincide). -/
 private def sl (v w : ℝ) : ℝ := if v = w then D w else (Real.tanh v - Real.tanh w) / (v - w)
 
@@ -60,23 +51,10 @@ private lemma sl_fourth (v w : ℝ) : (sl v w - D w) ^ 4 ≤ 4 * (v - w) ^ 2 := 
   obtain ⟨ξ, hξ, h⟩ := sl_eq v w
   rw [h]
   have := sq_le_sq' (abs_le.mp hξ).1 ((le_abs_self _).trans hξ)
-  nlinarith [D_fourth' ξ w, sq_abs (v - w)]
+  nlinarith [D_fourth ξ w, sq_abs (v - w)]
 
 
 /-! ### Normalized norms -/
-
-private lemma norm₂_const' (hn : 0 < n) (c : ℝ) : norm₂ (fun _ : Fin n => c) = |c| := by
-  have h := norm₂_sq (fun _ : Fin n => c)
-  have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
-  simp [hn'] at h
-  nlinarith [norm₂_nonneg (fun _ : Fin n => c), abs_nonneg c, sq_abs c]
-
-private lemma norm₂_le_const (hn : 0 < n) {v : Fin n → ℝ} {K : ℝ} (h : ∀ i, |v i| ≤ K) :
-    norm₂ v ≤ K := by
-  have hK : 0 ≤ K := (abs_nonneg _).trans (h ⟨0, hn⟩)
-  calc norm₂ v ≤ norm₂ (fun _ : Fin n => K) :=
-        norm₂_le_of_sq _ _ fun i => sq_le_sq' (abs_le.mp (h i)).1 (abs_le.mp (h i)).2
-    _ = K := by rw [norm₂_const' hn, abs_of_nonneg hK]
 
 private lemma norm₂_smul (c : ℝ) (v : Fin n → ℝ) : norm₂ (fun i => c * v i) = |c| * norm₂ v := by
   apply (sq_eq_sq₀ (norm₂_nonneg _) (mul_nonneg (abs_nonneg c) (norm₂_nonneg v))).mp
@@ -93,9 +71,8 @@ private lemma norm₂_sum {ι : Type*} (S : Finset ι) (f : ι → Fin n → ℝ
 private lemma norm₂_sub_self (v : Fin n → ℝ) : norm₂ (v - v) = 0 := by
   simp [norm₂, normalized]
 
-private lemma norm₂_sub_comm (v w : Fin n → ℝ) : norm₂ (v - w) = norm₂ (w - v) :=
-  le_antisymm (norm₂_le_of_sq _ _ fun i => le_of_eq (by simp only [Pi.sub_apply]; ring))
-    (norm₂_le_of_sq _ _ fun i => le_of_eq (by simp only [Pi.sub_apply]; ring))
+private lemma norm₂_sub_comm (v w : Fin n → ℝ) : norm₂ (v - w) = norm₂ (w - v) := by
+  rw [← neg_sub w v, norm₂_neg]
 
 /-- Normalized Cauchy–Schwarz in ℓ¹ form. -/
 private lemma l1_le (v w : Fin n → ℝ) : (∑ i, |v i * w i|) / n ≤ norm₂ v * norm₂ w := by
@@ -107,7 +84,7 @@ private lemma l1_le (v w : Fin n → ℝ) : (∑ i, |v i * w i|) / n ≤ norm₂
   exact div_le_div_of_nonneg_right hcs (by positivity)
 
 private lemma l1_le_one (hn : 0 < n) (v : Fin n → ℝ) : (∑ i, |v i|) / n ≤ norm₂ v := by
-  simpa [norm₂_const' hn] using l1_le v (fun _ => 1)
+  simpa [norm₂_const hn] using l1_le v (fun _ => 1)
 
 private lemma abs_inner_le {q : Fin n → ℝ} {K : ℝ} (hK : 0 ≤ K) (hq : ∀ i, |q i| ≤ K)
     (v w : Fin n → ℝ) : |(∑ i, q i * v i * w i) / n| ≤ K * (norm₂ v * norm₂ w) := by
@@ -128,7 +105,9 @@ private lemma pair_lower {q : Fin n → ℝ} {K : ℝ} (hK : 0 ≤ K) (hq : ∀ 
   have he : (∑ i, q i * v i * w i) / n = (∑ i, q i * v' i * w' i) / n +
       (∑ i, q i * (v - v') i * w i) / n + (∑ i, q i * v' i * (w - w') i) / n := by
     rw [← add_div, ← add_div, ← sum_add_distrib, ← sum_add_distrib]
-    exact congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => by simp only [Pi.sub_apply]; ring)
+    refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
+    simp only [Pi.sub_apply]
+    ring
   have h1 := (abs_le.mp (abs_inner_le hK hq (v - v') w)).1
   have h2 := (abs_le.mp (abs_inner_le hK hq v' (w - w'))).1
   rw [he]
@@ -172,7 +151,9 @@ private lemma holder (v e δ : Fin n → ℝ) (he : ∀ i, e i ^ 4 ≤ 4 * δ i 
   have hcs := sum_mul_sq_le_sq_mul_sq univ (fun i => v i ^ 2) (fun i => e i ^ 2)
   have he4 : ∑ i, (e i ^ 2) ^ 2 ≤ 4 * ∑ i, δ i ^ 2 := by
     rw [mul_sum]
-    exact sum_le_sum fun i _ => by rw [← pow_mul]; exact he i
+    exact sum_le_sum fun i _ => by
+      rw [← pow_mul]
+      exact he i
   have hN := norm₂_nonneg (fun i => v i ^ 2)
   have hδ := norm₂_nonneg δ
   rw [norm₄, ← Real.sqrt_mul hN, Real.le_sqrt (norm₂_nonneg _) (by positivity)]
@@ -198,22 +179,19 @@ private lemma mat_sub (M N : Matrix (Fin n) (Fin n) ℝ) (v w : Fin n → ℝ) :
 
 /-! ### Frobenius norm -/
 
-private lemma frob_sq' (M : Matrix (Fin n) (Fin n) ℝ) : frob M ^ 2 = ∑ i, ∑ j, M i j ^ 2 := by
-  simp [frob, EuclideanSpace.real_norm_sq_eq, Fintype.sum_prod_type]
-
 private lemma frob_nonneg (M : Matrix (Fin n) (Fin n) ℝ) : 0 ≤ frob M := norm_nonneg _
 
 private lemma frob_le_of_sq {M N : Matrix (Fin n) (Fin n) ℝ} (h : ∀ i j, M i j ^ 2 ≤ N i j ^ 2) :
     frob M ≤ frob N := by
   have hs : frob M ^ 2 ≤ frob N ^ 2 := by
-    rw [frob_sq', frob_sq']
+    rw [frob_sq, frob_sq]
     exact sum_le_sum fun i _ => sum_le_sum fun j _ => h i j
   exact (pow_le_pow_iff_left₀ (frob_nonneg M) (frob_nonneg N) two_ne_zero).mp hs
 
 private lemma frob_smul (c : ℝ) (M : Matrix (Fin n) (Fin n) ℝ) :
     frob (fun i j => c * M i j) = |c| * frob M := by
   apply (sq_eq_sq₀ (frob_nonneg _) (mul_nonneg (abs_nonneg c) (frob_nonneg M))).mp
-  rw [frob_sq' (fun i j => c * M i j), mul_pow, sq_abs, frob_sq', mul_sum]
+  rw [frob_sq (fun i j => c * M i j), mul_pow, sq_abs, frob_sq, mul_sum]
   simp only [mul_pow, mul_sum]
 
 private lemma frob_sum {ι : Type*} (S : Finset ι) (M : ι → Matrix (Fin n) (Fin n) ℝ) :
@@ -226,16 +204,10 @@ private lemma frob_sum {ι : Type*} (S : Finset ι) (M : ι → Matrix (Fin n) (
 
 private lemma frob_sub_add (M N K : Matrix (Fin n) (Fin n) ℝ) :
     frob (M - K) ≤ frob (M - N) + frob (N - K) := by
-  have he : (WithLp.toLp 2 fun ij : Fin n × Fin n => (M - K) ij.1 ij.2 : EuclideanSpace ℝ _) =
-      (WithLp.toLp 2 fun ij : Fin n × Fin n => (M - N) ij.1 ij.2) +
-        WithLp.toLp 2 fun ij : Fin n × Fin n => (N - K) ij.1 ij.2 := by
-    ext ij
-    simp
-  simpa only [frob, he] using norm_add_le _ _
+  simpa only [sub_add_sub_cancel] using frob_add (M - N) (N - K)
 
-private lemma frob_sub_comm (M N : Matrix (Fin n) (Fin n) ℝ) : frob (M - N) = frob (N - M) :=
-  le_antisymm (frob_le_of_sq fun i j => le_of_eq (by simp only [Matrix.sub_apply]; ring))
-    (frob_le_of_sq fun i j => le_of_eq (by simp only [Matrix.sub_apply]; ring))
+private lemma frob_sub_comm (M N : Matrix (Fin n) (Fin n) ℝ) : frob (M - N) = frob (N - M) := by
+  rw [← neg_sub N M, frob_neg]
 
 
 /-! ### Network quantities between two states -/
@@ -296,7 +268,7 @@ private lemma p_sub (hn : 0 < n) {P L : ℝ} (θ θ' : State n) (hP : ‖A θ‖
     ring
   rw [he]
   exact (norm₂_add _ _).trans (add_le_add (norm₂_mul_D _ _)
-    (holder_h hn θ θ' hP hL fun i => D_fourth' _ _))
+    (holder_h hn θ θ' hP hL fun i => D_fourth _ _))
 
 private lemma norm_p (θ : State n) : norm₂ (p θ) ≤ norm₂ (a θ) := norm₂_mul_D _ _
 
@@ -331,7 +303,9 @@ private lemma norm_aSh (θ θ' : State n) :
   norm₂_le_of_sq _ _ fun i => by
     have := sl_mem (h θ' i) (h θ i)
     rw [mul_pow]
-    exact mul_le_of_le_one_right (sq_nonneg _) (by unfold Sh; nlinarith)
+    exact mul_le_of_le_one_right (sq_nonneg _) (by
+      unfold Sh
+      nlinarith)
 
 private lemma norm_bbar (θ θ' : State n) : norm₂ (bbar θ θ') ≤ ‖A θ‖ * norm₂ (a θ) := by
   have := norm₂_mat (A θ).transpose (fun i => a θ i * Sh θ θ' i)
@@ -433,7 +407,9 @@ private lemma neg_upd (G : ℕ → ℝ) : -(η * upd β₁ β₂ ε t (fun s => 
   have he : ∑ s ∈ range (t + 1), piW β₁ t s * (res y θ s * G s) =
       -∑ s ∈ range (t + 1), wt β₁ y θ t s * G s := by
     rw [← sum_neg_distrib]
-    exact sum_congr rfl fun _ _ => by simp only [wt, res]; ring
+    exact sum_congr rfl fun _ _ => by
+      simp only [wt, res]
+      ring
   rw [upd, he, prec, div_eq_mul_inv]
   simp only [mul_assoc, ← mul_sum]
   ring
@@ -486,7 +462,7 @@ private lemma norm_c (θ : State n) : norm₂ (c θ) ≤ ‖A θ‖ * norm₂ (a
     each readout entry by at most ℓ/ε, the hidden matrix by ℓ Ma/ε in Frobenius norm and the first layer by
     ℓ Pa Ma/ε, ℓ = η H_t. -/
 theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
-    (hβ₂ : 0 ≤ β₂) (hpos : ∀ s ≤ t, 0 < y - out (θ s)) {Ma Pa : ℝ}
+    (hpos : ∀ s ≤ t, 0 < y - out (θ s)) {Ma Pa : ℝ}
     (ha : ∀ s ≤ t, norm₂ (a (θ s)) ≤ Ma) (hA : ∀ s ≤ t, ‖A (θ s)‖ ≤ Pa) :
     (∀ i, |a (θ (t + 1)) i - a (θ t) i| ≤ η * Hm β₁ (fun s => y - out (θ s)) t / ε) ∧
     frob (A (θ (t + 1)) - A (θ t)) ≤ η * Hm β₁ (fun s => y - out (θ s)) t / ε * Ma ∧
@@ -500,7 +476,9 @@ theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 <
     calc _ ≤ ε⁻¹ * ((∑ s ∈ range (t + 1), η * wt β₁ y θ t s) * 1) :=
           mul_le_mul (prec_mem hε _).2 (abs_wsum_le hc fun s _ => (Real.abs_tanh_lt_one _).le)
             (abs_nonneg _) hε'
-      _ = _ := by rw [sum_wt]; ring
+      _ = _ := by
+        rw [sum_wt]
+        ring
   · have he : A (θ (t + 1)) - A (θ t) = fun i j =>
         prec β₂ ε y θ t (fun s => p (θ s) i * x (θ s) j) *
           ∑ s ∈ range (t + 1), η * wt β₁ y θ t s * (p (θ s) i * x (θ s) j / n) := by
@@ -518,7 +496,9 @@ theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 <
             rw [rank_one_norm]
             exact (mul_le_of_le_one_right (norm₂_nonneg _) (norm₂_tanh hn (u (θ s)))).trans
               ((norm_p _).trans (ha s (hr hs)))) hε'
-      _ = _ := by rw [sum_wt]; ring
+      _ = _ := by
+        rw [sum_wt]
+        ring
   · have hPa : 0 ≤ Pa := (norm_nonneg _).trans (hA t le_rfl)
     rw [show u (θ (t + 1)) - u (θ t) = _ from funext (u_inc hT)]
     calc _ ≤ ε⁻¹ * norm₂ (fun j => ∑ s ∈ range (t + 1), η * wt β₁ y θ t s * c (θ s) j) :=
@@ -528,36 +508,42 @@ theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 <
       _ ≤ ε⁻¹ * ((∑ s ∈ range (t + 1), η * wt β₁ y θ t s) * (Pa * Ma)) :=
           mul_le_mul_of_nonneg_left (wsum_le hc fun s hs => (norm_c _).trans
             (mul_le_mul (hA s (hr hs)) (ha s (hr hs)) (norm₂_nonneg _) hPa)) hε'
-      _ = _ := by rw [sum_wt]; ring
+      _ = _ := by
+        rw [sum_wt]
+        ring
 
 
 /-! ### History distances (p8 (5.9)) -/
 
 private lemma dd_self (θ : State n) : dd θ θ = 0 := by
-  have h := frob_sq' (A θ - A θ)
+  have h := frob_sq (A θ - A θ)
   simp only [sub_self, Matrix.zero_apply, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
     sum_const_zero, pow_eq_zero_iff] at h
   rw [dd, norm₂_sub_self, norm₂_sub_self, sub_self, h, add_zero, add_zero]
 
 /-- One step moves the component distance by at most ℓ_t (1 + M + PM)/ε ≤ η R̄ B/ε. -/
 private lemma step_dd (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) {Rb M P : ℝ}
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) {Rb M P : ℝ}
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) (hle : ∀ s ≤ t, y - out (θ s) ≤ Rb)
     (hratio : ∀ s < t, (1 - (1 - β₁) / 4) * (y - out (θ s)) ≤ y - out (θ (s + 1)) ∧
       y - out (θ (s + 1)) ≤ y - out (θ s))
     (ha : ∀ s ≤ t, norm₂ (a (θ s)) ≤ M) (hA : ∀ s ≤ t, ‖A (θ s)‖ ≤ P) :
     dd (θ (t + 1)) (θ t) ≤ η * Rb * Bf M P / ε := by
   obtain ⟨hRH, hHR, -, -⟩ := momentum_bounds hβ₁ hβ₁' hpos hle hratio
-  obtain ⟨hδa, hδA, hδu⟩ := step_bounds hn hT hε hη hβ₁ hβ₂ hpos ha hA
+  obtain ⟨hδa, hδA, hδu⟩ := step_bounds hn hT hε hη hβ₁ hpos ha hA
   have hM : 0 ≤ M := (norm₂_nonneg _).trans (ha t le_rfl)
   have hP : 0 ≤ P := (norm_nonneg _).trans (hA t le_rfl)
   set H := Hm β₁ (fun s => y - out (θ s)) t
-  have hℓ : 0 ≤ η * H / ε := by have : 0 ≤ H := (hpos t le_rfl).le.trans hRH; positivity
+  have hℓ : 0 ≤ η * H / ε := by
+    have : 0 ≤ H := (hpos t le_rfl).le.trans hRH
+    positivity
   have hℓ' : η * H / ε ≤ η * Rb / ε := by gcongr
   calc dd (θ (t + 1)) (θ t) ≤ η * H / ε * (P * M) + η * H / ε * M + η * H / ε :=
         add_le_add (add_le_add hδu hδA) (norm₂_le_const hn hδa)
     _ ≤ η * Rb / ε * ((P + 2) * (M + 1)) := by nlinarith [mul_nonneg hP hM]
-    _ = _ := by rw [Bf]; ring
+    _ = _ := by
+      rw [Bf]
+      ring
 
 private lemma dd_telescope {K : ℝ} (hstep : ∀ j < t, dd (θ (j + 1)) (θ j) ≤ K) :
     ∀ s ≤ t, dd (θ s) (θ t) ≤ ((t - s : ℕ) : ℝ) * K := by
@@ -566,17 +552,21 @@ private lemma dd_telescope {K : ℝ} (hstep : ∀ j < t, dd (θ (j + 1)) (θ j) 
     exact this (t - s) s (by omega)
   intro k
   induction k with
-  | zero => intro s hs; simp [← hs, dd_self]
+  | zero =>
+    intro s hs
+    simp [← hs, dd_self]
   | succ k ih =>
     intro s hs
     calc dd (θ s) (θ t) ≤ dd (θ s) (θ (s + 1)) + dd (θ (s + 1)) (θ t) := dd_triangle _ _ _
       _ ≤ K + k * K := add_le_add ((dd_comm _ _).trans_le (hstep s (by omega)))
           (ih (s + 1) (by omega))
-      _ = _ := by push_cast; ring
+      _ = _ := by
+        push_cast
+        ring
 
 /-- p8 (5.9) in ω-form: Σ ηw_s δ_s ≤ ℓ d_* and d ≤ d_*. -/
 private lemma hist_dist (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) {Rb M P : ℝ}
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) {Rb M P : ℝ}
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) (hle : ∀ s ≤ t, y - out (θ s) ≤ Rb)
     (hratio : ∀ s < t, (1 - (1 - β₁) / 4) * (y - out (θ s)) ≤ y - out (θ (s + 1)) ∧
       y - out (θ (s + 1)) ≤ y - out (θ s))
@@ -585,7 +575,7 @@ private lemma hist_dist (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε :
       η * Hm β₁ (fun s => y - out (θ s)) t * (4 * η * Rb * Bf M P / (ε * (1 - β₁))) ∧
     dd (θ (t + 1)) (θ t) ≤ 4 * η * Rb * Bf M P / (ε * (1 - β₁)) := by
   have hstep : ∀ j ≤ t, dd (θ (j + 1)) (θ j) ≤ η * Rb * Bf M P / ε := fun j hj =>
-    step_dd hn hT hε hη hβ₁ hβ₁' hβ₂ (fun s hs => hpos s (hs.trans hj))
+    step_dd hn hT hε hη hβ₁ hβ₁' (fun s hs => hpos s (hs.trans hj))
       (fun s hs => hle s (hs.trans hj)) (fun s hs => hratio s (hs.trans_le hj))
       (fun s hs => ha s (hs.trans hj)) (fun s hs => hA s (hs.trans hj))
   obtain ⟨hRH, -, -, hage⟩ := momentum_bounds hβ₁ hβ₁' hpos hle hratio
@@ -598,7 +588,9 @@ private lemma hist_dist (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε :
     field_simp
   have hage' : ∑ s ∈ range (t + 1), wt β₁ y θ t s * ((t - s : ℕ) : ℝ) ≤ H * (2 / (1 - β₁)) := by
     rw [← div_le_iff₀' hH, sum_div]
-    exact hage.trans_eq' (sum_congr rfl fun _ _ => by simp only [wt]; ring)
+    refine hage.trans_eq' (sum_congr rfl fun _ _ => ?_)
+    simp only [wt]
+    ring
   refine ⟨?_, (hstep t le_rfl).trans ?_⟩
   · calc _ ≤ ∑ s ∈ range (t + 1), η * wt β₁ y θ t s * (((t - s : ℕ) : ℝ) * (η * Rb * Bf M P / ε)) :=
           sum_le_sum fun s hs => mul_le_mul_of_nonneg_left
@@ -609,7 +601,9 @@ private lemma hist_dist (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε :
           exact sum_congr rfl fun _ _ => by ring
       _ ≤ η * (η * Rb * Bf M P / ε) * (H * (2 / (1 - β₁))) := by gcongr
       _ ≤ η * H * (η * Rb * Bf M P / ε * (4 / (1 - β₁))) := by
-          have : 2 / (1 - β₁) ≤ 4 / (1 - β₁) := by gcongr; norm_num
+          have : 2 / (1 - β₁) ≤ 4 / (1 - β₁) := by
+            gcongr
+            norm_num
           nlinarith [mul_nonneg (mul_nonneg hη hH.le) hK]
       _ = _ := by rw [hds]
   · rw [← hds]
@@ -664,7 +658,9 @@ private lemma X1_lower (hn : 0 < n) (hε : 0 < ε) {Rb P : ℝ} (hRb : 0 ≤ Rb)
   have hl := pair_lower hK (fun i => abs_le.mpr ⟨by linarith [(hQ i).1], (hQ i).2⟩)
     (z θs) (z θ') (z θ) (z θ)
   have hbase : norm₂ (z θ) ^ 2 / (ε + Rb) ≤ (∑ i, Q i * z θ i * z θ i) / n := by
-    calc _ = (∑ i, (ε + Rb)⁻¹ * z θ i ^ 2) / n := by rw [norm₂_sq, ← mul_sum]; ring
+    calc _ = (∑ i, (ε + Rb)⁻¹ * z θ i ^ 2) / n := by
+          rw [norm₂_sq, ← mul_sum]
+          ring
       _ ≤ _ := div_le_div_of_nonneg_right (sum_le_sum fun i _ => by
           nlinarith [(hQ i).1, sq_nonneg (z θ i)]) (Nat.cast_nonneg n)
   have e1 : norm₂ (z θs - z θ) * norm₂ (z θ') ≤ (P + 1) * dd θs θ :=
@@ -687,7 +683,9 @@ private lemma X2_lower (hn : 0 < n) (hε : 0 < ε) {M : ℝ} {Q : Fin n → Fin 
     rw [sq, ← div_div]
     refine congrArg (· / (n : ℝ)) ?_
     rw [sum_div]
-    exact sum_congr rfl fun i _ => by rw [mul_sum, sum_div]; exact sum_congr rfl fun j _ => by ring
+    exact sum_congr rfl fun i _ => by
+      rw [mul_sum, sum_div]
+      exact sum_congr rfl fun j _ => by ring
   have hx : ∀ θ₀ : State n, ∀ j, |x θ₀ j| ≤ 1 := fun θ₀ j => (Real.abs_tanh_lt_one _).le
   have hS : ∀ i, 0 ≤ Sh θ θ' i * D (h θs i) ∧ Sh θ θ' i * D (h θs i) ≤ 1 := fun i =>
     ⟨mul_nonneg (sl_mem _ _).1 (D_interval _).1,
@@ -705,22 +703,27 @@ private lemma X2_lower (hn : 0 < n) (hε : 0 < ε) {M : ℝ} {Q : Fin n → Fin 
           div_le_div_of_nonneg_right (sum_le_sum fun i _ => by
             rw [show a θ i * Sh θ θ' i * p θs i - a θ i * a θ i * (Sh θ θ' i * D (h θs i)) =
                 (Sh θ θ' i * D (h θs i)) * (a θ i * (a θs - a θ) i) by
-                simp only [p, Pi.sub_apply]; ring,
+                simp only [p, Pi.sub_apply]
+                ring,
               abs_mul, abs_of_nonneg (hS i).1]
             exact mul_le_of_le_one_left (abs_nonneg _) (hS i).2) (Nat.cast_nonneg n)
       _ ≤ norm₂ (a θ) * norm₂ (a θs - a θ) := l1_le _ _
       _ ≤ M * dd θs θ := mul_le_mul hM (dd_ge θs θ).2.2 (norm₂_nonneg _) hM0
   have c2 : (∑ i, a θ i * a θ i * (Sh θ θ' i * D (h θs i))) / n ≤ M ^ 2 := by
     calc _ ≤ (∑ i, a θ i ^ 2) / n := div_le_div_of_nonneg_right (sum_le_sum fun i _ => by
-          rw [← sq]; exact mul_le_of_le_one_right (sq_nonneg _) (hS i).2) (Nat.cast_nonneg n)
+          rw [← sq]
+          exact mul_le_of_le_one_right (sq_nonneg _) (hS i).2) (Nat.cast_nonneg n)
       _ = norm₂ (a θ) ^ 2 := (norm₂_sq _).symm
       _ ≤ M ^ 2 := pow_le_pow_left₀ (norm₂_nonneg _) hM 2
   have c3 : (∑ j, |x θs j * x θ' j - x θ j * x θ j|) / n ≤ dd θs θ + dd θ' θ := by
     calc _ ≤ (∑ j, |(x θs - x θ) j|) / n + (∑ j, |(x θ' - x θ) j|) / n := by
           rw [← add_div, ← sum_add_distrib]
           refine div_le_div_of_nonneg_right (sum_le_sum fun j _ => ?_) (Nat.cast_nonneg n)
-          rw [show x θs j * x θ' j - x θ j * x θ j =
-            (x θs - x θ) j * x θ' j + x θ j * (x θ' - x θ) j by simp only [Pi.sub_apply]; ring]
+          have e : x θs j * x θ' j - x θ j * x θ j =
+              (x θs - x θ) j * x θ' j + x θ j * (x θ' - x θ) j := by
+            simp only [Pi.sub_apply]
+            ring
+          rw [e]
           refine (abs_add_le _ _).trans (add_le_add ?_ ?_) <;> rw [abs_mul]
           · exact mul_le_of_le_one_right (abs_nonneg _) (hx θ' j)
           · exact mul_le_of_le_one_left (abs_nonneg _) (hx θ j)
@@ -751,7 +754,9 @@ private lemma X3_lower (hn : 0 < n) (hε : 0 < ε) {M L P : ℝ} {Q : Fin n → 
         ((mul_le_of_le_one_right (hQ j).1 (D_interval _).2).trans (hQ j).2)⟩
   have he : (∑ j, Q j * c θs j * (bbar θ θ' j * sl (u θ' j) (u θ j))) / n =
       (∑ j, q j * bbar θ θ' j * b θs j) / n :=
-    congrArg (· / (n : ℝ)) (sum_congr rfl fun j _ => by simp only [q, c]; ring)
+    congrArg (· / (n : ℝ)) (sum_congr rfl fun j _ => by
+      simp only [q, c]
+      ring)
   have hl := pair_lower hK (fun j => abs_le.mpr ⟨by linarith [(hq j).1], (hq j).2⟩)
     (bbar θ θ') (b θs) (b θ) (b θ)
   have h0 : 0 ≤ (∑ j, q j * b θ j * b θ j) / n :=
@@ -791,7 +796,9 @@ private lemma err_sum {ι : Type*} {S : Finset ι} {c δ : ι → ℝ} {M L P d 
       ((P + 1 + M ^ 2) * d + γ * κ * Real.sqrt d) * ∑ s ∈ S, c s +
         γ * κ * ∑ s ∈ S, c s * Real.sqrt (δ s) := by
     rw [mul_sum, mul_sum, mul_sum, ← sum_add_distrib, ← sum_add_distrib]
-    exact sum_congr rfl fun s hs => by rw [err, hsq _ (hδ s hs), hsq d hd]; ring
+    exact sum_congr rfl fun s hs => by
+      rw [err, hsq _ (hδ s hs), hsq d hd]
+      ring
   have hℓ0 : 0 ≤ ℓ := hℓ ▸ sum_nonneg hc
   have hds0 : 0 ≤ ds := hd.trans hdd
   have hsd : ds ≤ Real.sqrt ds := (Real.le_sqrt hds0 hds0).mpr (by nlinarith)
@@ -840,7 +847,9 @@ private lemma secant_lower (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h�
         ε⁻¹ * err M L P (dd (θ s) (θ t)) (dd (θ (t + 1)) (θ t))) := by ring
     _ ≤ _ := by
         rw [← mul_add, ← mul_add]
-        exact mul_le_mul_of_nonneg_left (by unfold err; linarith) hc
+        refine mul_le_mul_of_nonneg_left ?_ hc
+        unfold err
+        linarith
 
 private lemma inner_le (v w : Fin n → ℝ) : (∑ i, v i * w i) / n ≤ norm₂ v * norm₂ w :=
   (div_le_div_of_nonneg_right (sum_le_sum fun _ _ => le_abs_self _) (Nat.cast_nonneg n)).trans
@@ -848,11 +857,11 @@ private lemma inner_le (v w : Fin n → ℝ) : (∑ i, v i * w i) / n ≤ norm�
 
 /-- The upper half of (5.3), p8 (5.19). -/
 private lemma secant_upper (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
-    (hβ₁ : 0 ≤ β₁) (hβ₂ : 0 ≤ β₂) {M P : ℝ} (hpos : ∀ s ≤ t, 0 < y - out (θ s))
+    (hβ₁ : 0 ≤ β₁) {M P : ℝ} (hpos : ∀ s ≤ t, 0 < y - out (θ s))
     (hRH : 0 ≤ Hm β₁ (fun s => y - out (θ s)) t)
     (ha : ∀ s ≤ t, norm₂ (a (θ s)) ≤ M) (hA : ∀ s ≤ t, ‖A (θ s)‖ ≤ P) :
     out (θ (t + 1)) - out (θ t) ≤ η * Hm β₁ (fun s => y - out (θ s)) t * Bf M P ^ 2 / ε := by
-  obtain ⟨hδa, hδA, hδu⟩ := step_bounds hn hT hε hη hβ₁ hβ₂ hpos ha hA
+  obtain ⟨hδa, hδA, hδu⟩ := step_bounds hn hT hε hη hβ₁ hpos ha hA
   set ℓ := η * Hm β₁ (fun s => y - out (θ s)) t / ε
   have hℓ : 0 ≤ ℓ := by positivity
   have hM : 0 ≤ M := (norm₂_nonneg _).trans (ha t le_rfl)
@@ -865,7 +874,7 @@ private lemma secant_upper (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h�
       ∑ j, (A (θ (t + 1)) i j - A (θ t) i j) * x (θ (t + 1)) j) / n ≤ M * (ℓ * M) :=
     (inner_le _ _).trans (mul_le_mul ((norm_aSh _ _).trans (ha t le_rfl))
       ((norm₂_mat (A (θ (t + 1)) - A (θ t)) _).trans ((mul_le_mul (op_le_frob _) hx
-        (norm₂_nonneg _) (frob_nonneg _)).trans (by rw [mul_one]; exact hδA)))
+        (norm₂_nonneg _) (frob_nonneg _)).trans ((mul_one _).trans_le hδA)))
       (norm₂_nonneg _) hM)
   have hbS : norm₂ (fun j => bbar (θ t) (θ (t + 1)) j * sl (u (θ (t + 1)) j) (u (θ t) j)) ≤
       P * M :=
@@ -898,13 +907,18 @@ private lemma readout_step (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (
         fun i => ∑ s ∈ range (t + 1), η * wt β₁ y θ t s * (z (θ s) - z (θ t)) i := by
     funext i
     rw [Pi.add_apply, ← sum_wt, sum_mul, ← sum_add_distrib]
-    exact sum_congr rfl fun _ _ => by simp only [Pi.sub_apply]; ring
+    exact sum_congr rfl fun _ _ => by
+      simp only [Pi.sub_apply]
+      ring
   rw [show a (θ (t + 1)) - a (θ t) = _ from funext (a_inc hT)]
   refine (norm₂_prec (inv_nonneg.mpr hε.le) fun i => prec_mem hε _).trans
     (mul_le_mul_of_nonneg_left ?_ (inv_nonneg.mpr hε.le))
   rw [he]
   refine (norm₂_add _ _).trans (add_le_add (le_of_eq ?_) (norm₂_wsum hc _))
-  rw [norm₂_smul, abs_of_nonneg (by rw [← sum_wt]; exact sum_nonneg hc)]
+  have hH : 0 ≤ η * Hm β₁ (fun s => y - out (θ s)) t := by
+    rw [← sum_wt]
+    exact sum_nonneg hc
+  rw [norm₂_smul, abs_of_nonneg hH]
 
 /-- p8 Lemma 5, (5.3)–(5.4): with D_* = ε + R̄ and d_* = 4 η R̄ B / (ε (1 − β₁)) ≤ 1. -/
 theorem secant (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
@@ -923,7 +937,7 @@ theorem secant (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) 
   have hP : 0 ≤ P := (norm_nonneg _).trans (hA t le_rfl)
   have hL : 0 ≤ L := (Real.sqrt_nonneg _).trans (ha4 t le_rfl)
   obtain ⟨hRH, -, -, -⟩ := momentum_bounds hβ₁ hβ₁' hpos hle hratio
-  obtain ⟨hS1, hdd⟩ := hist_dist hn hT hε hη.le hβ₁ hβ₁' hβ₂ hpos hle hratio ha hA
+  obtain ⟨hS1, hdd⟩ := hist_dist hn hT hε hη.le hβ₁ hβ₁' hpos hle hratio ha hA
   set H := Hm β₁ (fun s => y - out (θ s)) t
   set ds := 4 * η * Rb * Bf M P / (ε * (1 - β₁))
   have hH : 0 ≤ η * H := mul_nonneg hη.le ((hpos t le_rfl).le.trans hRH)
@@ -937,7 +951,7 @@ theorem secant (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) 
     calc _ ≤ Real.sqrt (η * H * (η * H * ds)) :=
           Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_left hS1 hH)
       _ = _ := by rw [← mul_assoc, Real.sqrt_mul (mul_self_nonneg _), Real.sqrt_mul_self hH]
-  refine ⟨?_, secant_upper hn hT hε hη.le hβ₁ hβ₂ hpos ((hpos t le_rfl).le.trans hRH) ha hA, ?_⟩
+  refine ⟨?_, secant_upper hn hT hε hη.le hβ₁ hpos ((hpos t le_rfl).le.trans hRH) ha hA, ?_⟩
   · have herr := err_sum hM hL hP hc (fun s _ => dd_nonneg _ _) (sum_wt η) hS1 hS2
       (dd_nonneg _ _) hdd hd
     have hlow := secant_lower hn hT hε hη.le hβ₁ hβ₂ hpos hle ha ha4 hA
