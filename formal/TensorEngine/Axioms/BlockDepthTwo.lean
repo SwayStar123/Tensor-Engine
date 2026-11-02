@@ -8,7 +8,6 @@ import TensorEngine.Proofs.BlockDepthTwo.GenXBridge
 import TensorEngine.Proofs.BlockDepthTwo.HalfJoint
 import TensorEngine.Proofs.BlockDepthTwo.OneTwoStepLazy
 import TensorEngine.Proofs.BlockDepthTwo.RelativeWitness
-import TensorEngine.Proofs.BlockDepthTwo.TwoStepSeparation
 
 namespace TensorEngine
 

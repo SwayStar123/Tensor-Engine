@@ -381,7 +381,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         T=2 separation is proved for matched Gaussian n=L⁴ data and fixed conservative base constants:
         gap/|true linear term| →0 at α=½ (|lin_½| ≥ 2⁻¹⁴c₀²η₀ w.h.p.) and =Θ(1) at α=1, both at one explicit
         point, no finite-depth rate;
-        the α=½ absolute gap →0 for all constants; the learned mean is negative Θ(1) at the tuned constants.
+        the α=½ absolute gap →0 for all constants; the learned mean is negative Θ(1) at the matched (explicit) constants.
         Open: α=1 at base constants c₀, η₀ = Θ(1) (needs probabilistic signal propagation), tanh blocks.
         A first-block relative witness replaces the misleading absolute-threshold claim. First remaining gaps:
         quantitative signal/propagation bounds for broader α=1 constants/losses, sharp α=½ learned-pairing rate,

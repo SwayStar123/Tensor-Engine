@@ -7,7 +7,6 @@ from .core import Claim, claim_exports
 AREA = "BlockDepthTwo"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.BlockDepthTwo.HalfProbability",
-    "TensorEngine.Proofs.BlockDepthTwo.HalfTwoStep",
     "TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepLinear",
     "TensorEngine.Proofs.BlockDepthTwo.OneTwoStepRelative",
 )
@@ -123,7 +122,7 @@ BLOCK_DEPTH_TWO_CORRELATION = Claim(
 
 BLOCK_DEPTH_TWO_HALF_SECOND_SGD = Claim(
     name="block_depth_two_half_second_sgd",
-    used_by="Derivation.lazy() of the two-matrix identity residual graph (SGD): W1, W2 lazy at alpha=1/2 (absolute two-step gap)",
+    used_by="block_depth_two_separation: W1, W2 lazy at alpha=1/2 (absolute two-step gap)",
     statement=("At alpha=1/2, after recomputing gradients at the first updated network, the second-step full-output "
                "gap from its blockwise linearization tends to zero in probability on the stated Gaussian joint rays. "
                "The learning rate is eta and residual coefficient c0/sqrt(L). Initial interval bounds imply all "
@@ -149,7 +148,8 @@ BLOCK_DEPTH_TWO_HALF_SECOND_SGD = Claim(
 
 BLOCK_DEPTH_TWO_ONE_SECOND_SGD = Claim(
     name="block_depth_two_one_second_sgd",
-    used_by="Derivation.lazy() of the two-matrix identity residual graph (SGD): no lazy group at alpha=1 (relative two-step gap, one explicit point)",
+    used_by=("Derivation.lazy() of the two-matrix identity residual graph (SGD): "
+             "no lazy group at alpha=1 (relative two-step gap, one explicit point)"),
     statement=("After two actual SGD steps at alpha=1, a concrete Gaussian model has a nonvanishing "
                "full-output gap from the composed blockwise linearization bounded above and below relative to its "
                "genuine global first-order Taylor term. "
@@ -169,7 +169,8 @@ Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 2)
 
 BLOCK_DEPTH_TWO_LEARNED_MEAN = Claim(
     name="block_depth_two_learned_mean",
-    used_by="Derivation.lazy() of the two-matrix identity residual graph (SGD): the learned pairing behind the alpha=1 non-laziness",
+    used_by=("Derivation.lazy() of the two-matrix identity residual graph (SGD): "
+             "the learned pairing behind the alpha=1 non-laziness"),
     statement=("After one actual SGD step at alpha=1, the mean pairing using recomputed trained prefixes and "
                "adjoints is at most -1/128, eventually uniformly over all layers, on width n=L^4. "
                "The model uses linear loss, unit input equal to readout, residual 2^-36/L, and learning rate 2^36 L. "
@@ -188,7 +189,8 @@ BLOCK_DEPTH_TWO_LEARNED_MEAN = Claim(
 
 BLOCK_DEPTH_TWO_SEPARATION = Claim(
     name="block_depth_two_separation",
-    used_by="Derivation.lazy() of the two-matrix identity residual graph (SGD): lazy W1, W2 exactly when alpha < 1, on matched data",
+    used_by=("Derivation.lazy() of the two-matrix identity residual graph (SGD): "
+             "lazy at alpha=1/2, not lazy at alpha=1 (relative two-step gap, one explicit point)"),
     statement=("On one matched Gaussian family (width L^4, linear loss, unit input and readout, c0 = 2^-36, "
                "c0 eta0 = 1), two executed SGD steps with recomputed gradients, both gaps relative to the true "
                "first-order term (the derivative of the two-step output along the executed second step): with "
@@ -212,7 +214,8 @@ Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
 """,
 )
 
-CLAIMS = (BLOCK_DEPTH_TWO_SEPARATION, BLOCK_DEPTH_TWO_HALF_SECOND_SGD, BLOCK_DEPTH_TWO_ONE_SECOND_SGD, BLOCK_DEPTH_TWO_LEARNED_MEAN,
+CLAIMS = (BLOCK_DEPTH_TWO_SEPARATION, BLOCK_DEPTH_TWO_HALF_SECOND_SGD, BLOCK_DEPTH_TWO_ONE_SECOND_SGD,
+          BLOCK_DEPTH_TWO_LEARNED_MEAN,
           BLOCK_DEPTH_TWO_HALF_SGD, BLOCK_DEPTH_TWO_SGD_JOINT,
           BLOCK_DEPTH_TWO_INIT_ENERGY, BLOCK_DEPTH_TWO_CORRELATION)
 AXIOM_IMPORTS = (
@@ -221,7 +224,6 @@ AXIOM_IMPORTS = (
     "TensorEngine.Proofs.BlockDepthTwo.HalfJoint",
     "TensorEngine.Proofs.BlockDepthTwo.OneTwoStepLazy",
     "TensorEngine.Proofs.BlockDepthTwo.RelativeWitness",
-    "TensorEngine.Proofs.BlockDepthTwo.TwoStepSeparation",
 )
 EXTRA_THEOREMS = (
     "BlockDepthTwo.half_secondSGD_probability_joint",

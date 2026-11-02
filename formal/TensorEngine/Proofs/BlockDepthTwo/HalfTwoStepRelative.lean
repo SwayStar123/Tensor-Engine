@@ -1,6 +1,5 @@
 /- The alpha = 1/2 first-order second-step term stays bounded below, so its gap is also small relative to it. -/
 import TensorEngine.Proofs.BlockDepthTwo.BoundaryRates
-import TensorEngine.Proofs.BlockDepthTwo.HalfIntervals
 import TensorEngine.Proofs.BlockDepthTwo.HalfLinearTail
 import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepLimit
 import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepLinear

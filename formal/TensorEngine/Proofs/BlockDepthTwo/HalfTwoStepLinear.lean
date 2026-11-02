@@ -3,8 +3,8 @@ import TensorEngine.Proofs.BlockDepthTwo.BackCorr
 import TensorEngine.Proofs.BlockDepthTwo.HalfMoment
 import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStep
 import TensorEngine.Proofs.BlockDepthTwo.TwoStepLinear
-import TensorEngine.Proofs.BlockDepthTwo.TwoStepNetwork
 import TensorEngine.Proofs.BlockDepthTwo.Witness
+import TensorEngine.Proofs.DepthRay.Sphere
 
 open Finset
 

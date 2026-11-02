@@ -1,7 +1,6 @@
 /- A matched Gaussian model separates the two depth scalings after two executed SGD steps, relative to the first-order term. -/
 import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepRelative
 import TensorEngine.Proofs.BlockDepthTwo.OneTwoStepRelative
-import TensorEngine.Proofs.BlockDepthTwo.BoundaryRates
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

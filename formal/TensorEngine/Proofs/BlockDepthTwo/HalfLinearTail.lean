@@ -1,8 +1,8 @@
 /- The backward contraction sum is small in probability on the quartic ray. -/
 import TensorEngine.Proofs.BlockDepthTwo.BackCorr
 import TensorEngine.Proofs.BlockDepthTwo.HalfMoment
-import TensorEngine.Proofs.BlockDepthTwo.Moment
-import TensorEngine.Proofs.DepthRay.OneStepJoint
+import TensorEngine.Proofs.DepthRay.AvgEvent
+import TensorEngine.Proofs.DepthRay.SuffixBound
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

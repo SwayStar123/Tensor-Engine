@@ -1,6 +1,5 @@
 /- Claims for the engine's two-matrix identity residual graph. -/
 import TensorEngine.Generated.BlockDepthTwo
-import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStepLimit
 import TensorEngine.Proofs.BlockDepthTwo.MeanLower
 import TensorEngine.Proofs.BlockDepthTwo.TwoStepSeparation
 
