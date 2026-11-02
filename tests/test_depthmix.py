@@ -137,7 +137,6 @@ def test_depth_push_structural_tie_selects_the_stated_prop_policy():
     assert tied.params["W_q0"].grad == n(-1)
 
 
-
 def _tied_attnres():
     g = attnres_graph()
     g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
@@ -161,9 +160,8 @@ def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
 def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
     """Executor at init (`attnres_graph`, depths 2 .. 32, seeds 3-5; both graphs run the untied parameterization):
     log-log slope of RMS(read) / RMS(embedding) for the last block's first read and the final read. The engine reads
-    them L^0 tied and L^-1/2 untied; the criterion is the midpoint -1/4 between the two readings, chosen after an
-    exploratory run on seeds 0-2. Measured on seeds 3-5 (read_attn0 / read_out): tied +0.17 / +0.15, untied
-    -0.37 / -0.34. The tied reads settle at the entries' scale (1.33 vs 1.39 of the embedding at L = 256)."""
+    them L^0 tied, L^-1/2 untied; criterion: the midpoint -1/4 (chosen after exploring seeds 0-2). Measured
+    (read_attn0 / read_out): tied +0.17 / +0.15, untied -0.37 / -0.34; tied reads reach the entries' scale by L = 256."""
     import numpy as np
 
     from tensor_engine.torch_model import GraphModel, Shape
@@ -188,6 +186,7 @@ def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
         for name, values in sizes.items():
             slope = np.polyfit(np.log(depths), np.log(values), 1)[0]
             assert slope > -0.25 if tied else slope < -0.25, (name, tied, slope)
+
 
 def test_query_update_moves_the_weights_like_a_readout():
     """The query's update on the unit keys (Adam: gain d) changes the logits by mu + d; each weight by that / n, the

@@ -64,7 +64,7 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let p ← need p "op.param"
     match p.sigma with
     | none =>
-      if ctx.assumptions.depthTied.contains op.stream then
+      if ctx.assumptions.depthTied.contains op.stack then
         let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
         return (← DEPTHMIX_CONVEX_BOUND.exponent [("x", x)]) ++ (xs[1]?.map (·.add weight)).toList
       return ← DEPTHMIX_MEAN.present [("x", some x), ("sources", some n), ("p", xs[1]?)]

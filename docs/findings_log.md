@@ -5,19 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-02 — Depth-tied writes and stack entries are one vector: their depth sums are L, their means O(1)
 
-Two forward readings assumed independent per-block terms on depth-tied streams (`Graph.tie_depth`):
-- `hyper_residual`'s depth bound read the writes orthogonal (claims.HYPER_DEPTH_BOUND). A tied stack whose gates and
-  branch read only the embedding (no stream Jacobian: no stream-change row sees the writes) derived at L^-1/2 with a
-  depth-independent init; on the executor its summed writes grow L^0.50 (untied L^0.00, depths 2-32, 3 seeds). For the
-  executed recursion with any nonnegative mixings of column sums at most one, ||X_L - Y_L||_F^2 <= n L s^2
-  sum_l ||c_l||^2 ||b_l||^2 (claims.HYPER_DEPTH_SUM_COHERENT): L^-1 suffices; column-stochastic mixings with one write
-  attain L^2, so L^-1/2 is not. Tied stacks whose writes read the stream were already held to L^-1 by the stream-change
-  rows.
-- `depth_read` at a zero query read the mean of a tied stack's entries as n^-1/2 of them (claims.DEPTHMIX_MEAN,
-  stated `UNCORRELATED`); the entries are one map of near-identical inputs, so the mean is their scale
-  (claims.DEPTHMIX_CONVEX_BOUND). Executor (`attnres_graph` tied, seeds 3-5): read slopes +0.17 / +0.15 tied, -0.37 /
-  -0.34 untied; tied reads settle at the entries' scale (1.33 vs 1.39 at L = 256). Every AttnRes read feeds a norm, so
-  only forward scales change, no coefficient.
+Two forward readings took a depth-tied stream's per-block terms as independent:
+- `hyper_residual` (claims.HYPER_DEPTH_BOUND): a tied stack whose writes bypass the stream derived at L^-1/2 with a
+  depth-independent init and grows L^0.50 on the executor. On the executed recursion the writes' part is within
+  n L s^2 sum_l ||c_l||^2 ||b_l||^2 (claims.HYPER_DEPTH_SUM_COHERENT), attained by column-stochastic mixings with one
+  write, so L^-1 is needed there.
+- `depth_read` at a zero query (claims.DEPTHMIX_MEAN, n^-1/2 of the entries): a tied stack's reads stay at the
+  entries' scale (claims.DEPTHMIX_CONVEX_BOUND, measured in `tests/test_depthmix.py`). AttnRes reads feed norms, so no
+  coefficient moves.
 
 ## 2026-11-01 — The width limit holds for all time on a basin, not at a duration-scaled lr
 

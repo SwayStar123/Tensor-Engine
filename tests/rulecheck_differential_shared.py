@@ -507,7 +507,7 @@ def _op_fields(op) -> dict:
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
     f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
     f["stream_axis"] = op.inputs[0].dims[0].name if op.kind == "hyper_residual" else "-"
-    f["stream"] = _name(stack_start(op.inputs[0]).output.name) if op.kind == "depth_read" else "-"
+    f["stack"] = _name(stack_start(op.inputs[0]).output.name) if op.kind == "depth_read" else "-"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"

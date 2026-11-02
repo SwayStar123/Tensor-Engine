@@ -3089,7 +3089,7 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
         return ()
     return (Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their inputs are taken "
                    "as near-identical (the stream is dominated by what precedes the blocks' writes), so the branch outputs at "
-                   "init, the propagated and rotated changes and the tied weights' gradient contributions are read as "
+                   "init (a stack's entries, which a read then means), the propagated and rotated changes and the tied weights' gradient contributions are read as "
                    "coherent sums over depth (L, not sqrt L: claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical "
                    "the inputs are is not derived"),)
 
