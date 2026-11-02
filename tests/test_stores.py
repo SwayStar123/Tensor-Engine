@@ -2,6 +2,7 @@
 patch, a `tests.derived` hit is the fresh derivation (by its whole canonical form) and every keyed change misses, and a
 `tests.null_samples` hit is the executed draw bit for bit."""
 import contextvars
+import functools
 import os
 import subprocess
 import sys
@@ -124,6 +125,18 @@ def test_every_kind_of_patch_breaks_the_fingerprint_until_it_is_undone(monkeypat
         assert not pristine.holds()
         monkeypatch.undo()
         assert pristine.holds()
+
+
+def test_what_ordinary_use_changes_keeps_the_fingerprint(monkeypatch):
+    """An interner's new key, a lazily cached hash, a library wrapping its own function (as torch wraps
+    `manual_seed` when it imports dynamo); an engine function wrapped the same way is a patch."""
+    from tensor_engine import provenance
+    provenance._SOURCES.bit("a key no test uses")
+    hash(Mono.of(width=7, depth=3))
+    monkeypatch.setattr(torch, "manual_seed", functools.wraps(torch.manual_seed)(lambda seed: None))
+    assert pristine.holds()
+    monkeypatch.setattr(solve, "_derive", functools.wraps(solve._derive)(lambda *a: None))
+    assert not pristine.holds()
 
 
 def test_a_set_engine_context_variable_breaks_the_fingerprint():

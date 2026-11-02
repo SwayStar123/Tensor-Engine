@@ -15,11 +15,12 @@ import types
 import numpy
 import torch
 
-# memos and interners the engine fills in ordinary use, each a pure function of its keys: their contents are not state
-MEMOS = frozenset({("tensor_engine.sampled_map", "_NULL_MAPS"), ("tensor_engine.constants", "_CORRELATIONS"),
-                   ("tensor_engine.provenance", "_SOURCES")})
-# keys that may appear without a patch (None: any): submodules of lazily importing packages, an engine object's lazily
-# cached attribute (a `Mono`'s hash), copyreg's cache of a class's slot names
+# memos the engine fills in ordinary use, each a pure function of its keys, and its interners (`bitmask.Registry`):
+# their contents are not state
+MEMOS = frozenset({("tensor_engine.sampled_map", "_NULL_MAPS"), ("tensor_engine.constants", "_CORRELATIONS")})
+# keys that may appear without a patch (None: any): submodules of lazily importing packages (which may also wrap one
+# of their functions, as torch wraps `manual_seed` once it imports dynamo), an engine object's lazily cached attribute
+# (a `Mono`'s hash), copyreg's cache of a class's slot names
 _GROWING = (torch, torch.func, torch.linalg, numpy)
 _CLASS_CACHE = frozenset({"__slotnames__"})
 _MISSING = object()
@@ -64,6 +65,7 @@ def snapshot() -> None:
     for module in engine_modules():          # a lazily loaded public name binds on first access
         for name in getattr(module, "__all__", ()):
             getattr(module, name)
+    from tensor_engine.bitmask import Registry
     watched = [_entry(vars(m), None) for m in _GROWING] + [_entry(vars(torch.Tensor), _CLASS_CACHE)]
     seen = {id(vars(sys.modules[module])[name]) for module, name in MEMOS}
     stack = engine_modules()
@@ -72,6 +74,10 @@ def snapshot() -> None:
         if id(x) in seen:
             continue
         seen.add(id(x))
+        if isinstance(x, Registry):
+            continue
+        if isinstance(x, type) and issubclass(x, torch.optim.Optimizer):
+            torch.optim.Optimizer._patch_step_function(object.__new__(x))     # as torch does on its first instance
         if isinstance(x, (dict, list, set)):
             watched.append(_entry(x, frozenset()))
             stack.extend(itertools.chain(x, x.values()) if isinstance(x, dict) else x)
@@ -104,6 +110,8 @@ def holds() -> bool:
             continue
         if len(x) != len(keys) and new is not None and not set(x).difference(keys) <= new:
             return False
-        if not all(map(operator.is_, map(x.get, keys, itertools.repeat(_MISSING)), values)):
+        current = list(map(x.get, keys, itertools.repeat(_MISSING)))
+        if not all(map(operator.is_, current, values)) and (new is not None or any(
+                c is not v and getattr(c, "__wrapped__", _MISSING) is not v for c, v in zip(current, values))):
             return False
     return True
