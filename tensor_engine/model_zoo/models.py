@@ -24,8 +24,21 @@ def mlp(depth: int = 2, act: str = "relu", biases: bool = True, zero_bias: bool 
     return g
 
 
-def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = False, glu: bool = False) -> Graph:
-    """Pre-norm decoder block stack. Width grows either head_dim (default) or the number of heads.
+def mlp_with_positions() -> Graph:
+    """A ReLU MLP whose weights' gradients sum over a ``positions`` axis: Adam's coherence couples width and positions
+    (its hidden lr min(n^-1/2, sqrt(P)/n))."""
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
+    h = g.act(g.linear(h, n, "W_h"), "relu")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = False, glu: bool = False,
+                ff_axis: bool = False) -> Graph:
+    """Pre-norm decoder block stack. Width grows either head_dim (default) or the number of heads. ``ff_axis``: d_ff
+    grows on its own axis ``ffn``, so the MLP's projections are crossed fans (`solve._crossed_fans`).
 
     Attention's logit scale is a free multiplier: the engine derives it.
     """
@@ -33,7 +46,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads = g.dim("heads", width=1) if scale_heads else g.dim("heads")
     head_dim = g.dim("head_dim") if scale_heads else g.dim("head_dim", width=1)
-    d_ff = g.dim("d_ff", width=1)
+    d_ff = g.dim("d_ff", ffn=1) if ff_axis else g.dim("d_ff", width=1)
 
     h = g.linear(g.input("tokens", vocab), d, "embed")   # one-hot tokens
     for l in range(n_layers):
@@ -540,3 +553,21 @@ def readout_into_stack(final_norm: bool = False, zero_writes: bool = True, froze
     if frozen:
         g.freeze("W_in", "W_a", "merge")
     return g
+
+
+def two_stage_stack() -> Graph:
+    """Two pre-norm residual stages of independent widths and depths (Swin-like): stage ``a`` (width ``outer``, depth
+    ``depth_a``) is merged into stage ``b`` (width ``inner``, depth ``depth_b``) by a projection whose fans grow on
+    different axes; stage b's stream starts at that projection and its blocks' writers start at zero."""
+    g = Graph()
+    outer, inner = g.dim("a", outer=1), g.dim("b", inner=1)
+    ff_a, ff_b, d_in, d_out = g.dim("fa", outer=1), g.dim("fb", inner=1), g.dim("in"), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in), outer, "embed"), "a", depth=Mono.of(depth_a=1))
+    u = g.act(g.linear(g.norm(h, "a.norm", gain=False), ff_a, "a.up"), "gelu")
+    h = g.residual(h, g.linear(u, outer, "a.down"), "a.res", scale=None, free_axes=("depth_a",))
+    m = g.stream(g.linear(g.norm(h, "a.final", gain=False), inner, "merge"), "b", depth=Mono.of(depth_b=1))
+    u = g.act(g.linear(g.norm(m, "b.norm", gain=False), ff_b, "b.up"), "gelu")
+    m = g.residual(m, g.linear(u, inner, "b.down", zero_init=True), "b.res", scale=None, free_axes=("depth_b",))
+    g.loss(g.linear(g.norm(m, "b.final", gain=False), d_out, "head"))
+    return g
+

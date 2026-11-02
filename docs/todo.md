@@ -1313,22 +1313,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## Open questions (not tasks yet)
 
-- HDiT merge / split (findings 2026-10-31). Derived: crossed fans' inits couple on joint rays; zero-init writes into
-  a stream after a readout are bounded at the start's trained scale (steps not growing with the gradient;
-  ray-checked for Adam and Muon). Open:
-  - SGD keeps the init reading, not derived: its init-scale gradient (`derive_for`) counts the writes' grown size
-    against the stream's vanishing init; with the trained reading its rates are incoherent. The switch is global (any
-    trained step growing with the gradient).
-  - non-crossed inits are held at the per-axis product on joint rays (stated); crossed fans are held, reported, on rays
-    along an `init_independent_of` axis (validate.conformance defaults to depth), without a certified atlas, and where
-    the (stability-only) atlas leaves an axis's or a diagonal's desiderata-enforced solve: a weight read both ways
-    (tests/test_frontend.py rectangular view) holds a^-1 b^-1, while the derivation along a = b gives n^-1/2; on
-    joint rays the pinned products can make the order solution degenerate where the one-axis derivation along the
-    ray is not (readout_stack, Muon, at (1, 1): enforced (-1, 0) for mu[merge], mu[split], along-ray -1/2, -1/2);
-  - envelope-valued propagation shares need not commute with the projection to a ray: moe_block under SGD fails its
-    gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s); a
-    crossed atlas over budget (deepseek_v4's router) is regrouped with the inits held; a family floating crossed inits
-    gets twice the atlas work (readout_into_stack(norm=False) under Muon needs ~384 units on master's rows);
+- HDiT merge / split (findings 2026-10-31). Derived: crossed fans' inits solved on joint rays; zero-init writes into a
+  stream whose start vanishes at init bounded at the start's change. Both fire outside HDiT
+  (`transformer(ff_axis=True)`, `two_stage_stack`; executed conformance, Adam and Muon, in tests/test_piecewise.py).
+  Every rule held at a per-axis product is stated with its parameters (`crossed-fan inits held`, `inits held on joint
+  rays`, `per-axis product kept`). Open:
+  - SGD keeps the init reading: its step is sized by the run's largest gradient, which needs the init-time gradient
+    with the zero-init writes at zero; the engine reads them at their grown size (claims.LINEAR_ZERO_INIT_GROWN).
+  - crossed inits are held where the joint init is not returned: no certified atlas (two_stage_stack's merge, over
+    budget even at 2048 units), the desiderata off the atlas (a weight read both ways holds a^-1 b^-1 where the
+    derivation along a = b gives n^-1/2), shares oscillating as envelopes (moe_block), a failed evaluation
+    (deepseek_v4's router), init_independent_of rays.
+  - cost, head vs master (one process each): moe_block SGD 4.0 / 1.5 s, Adam 16.1 / 8.2 s, Muon 27.7 / 9.4 s (the
+    floated attempt runs until its shares oscillate); deepseek_v4 Adam 235 / 132 s (a failed evaluation, then the
+    held derivation); rules equal.
   - the trained reading's crossover is w* = 32 (init / aligned change)^2 at ratio 1 (`experiments/crossover.py`): 135
     at the check's lr 2^-8 / 10 steps, but the aligned change shrinks with width below it, so it is reached at 512.
     At lr 2^-6 / 40 steps (w* ≈ 4) merge / split fit +0.07 / +0.18 (pass), per doubling up to +0.65, and three

@@ -56,6 +56,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import itertools
+import re
 from functools import cached_property, reduce
 from math import gcd
 
@@ -69,7 +70,7 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          HELD_INITS, STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation,
+                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation,
                           Stated, Structure, attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
@@ -283,6 +284,7 @@ class Derivation(DesiderataReport):
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, str] = field(default_factory=dict)
     floated_inits: tuple[str, ...] = ()   # the crossed fans whose init a joint-ray solve floated (`_crossed_fans`)
+    held_inits: tuple[str, ...] = ()      # the other solved inits, held at their per-axis products on joint rays
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
     # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
@@ -1719,8 +1721,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
-    for name, regimes in d.param_stated.items():            # its gradient's readings (`derive`)
-        by_param[name] = tuple(dict.fromkeys(by_param[name] + regimes))
+    for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
+        by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
@@ -1798,8 +1800,11 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
+        held, by_param = _held_stated(graph, derivation)
+        for name, items in by_param.items():
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         derivation.stated = tuple(dict.fromkeys(
-            derivation.stated + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
+            derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -1920,7 +1925,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False,
                                                 hold_inits), start,
             final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
-                                         hold_inits))
+                                         hold_inits),
+            floated=None if hold_inits else lambda d: d.floated_inits)
     try:
         return held(False)
     except _UnverifiedInits as error:
@@ -1930,9 +1936,57 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
         return derivation
 
 
-def _solved_crossed_inits(d: Derivation) -> bool:
-    """Whether a joint-ray solve of ``d`` floated a crossed fan's init (`_couplings`)."""
-    return bool(d.floated_inits)
+def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]]]:
+    """Every rule ``d`` returns at a per-axis product where several axes grow together, stated with the parameters it
+    applies to (also by parameter, for their rules' provenance): crossed fans' inits held (`_crossed_fans`), the other
+    solved inits held, and coupled rules or built shares whose joint value is not derived. Read from
+    `Derivation.held_inits` and the notes of `Derivation.joint_optimality_unchecked`, each of which is one of these."""
+    crossed = _crossed_fans(graph)
+    by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
+    held_crossed: dict[str, list[str]] = {}
+    kept: dict[str, list[str]] = {}
+    for note in d.joint_optimality_unchecked:
+        why = note.removesuffix(f"; {PRODUCT_KEPT}")
+        group = re.match(r"every sigma over \((.*?)\): held", note)
+        label = re.match(r"(sigma|mu|alpha)\[(.*?)\]: ", note)
+        if note.startswith("every crossed fan's init: held") or group:
+            axes = group.group(1).split(", ") if group else sorted({a for gaps in crossed.values()
+                                                                    for gap in gaps for a in gap.axes})
+            for name in (n for n, gaps in crossed.items() if _crosses(gaps, axes)):
+                held_crossed.setdefault(name, []).append(why)
+        elif label and label.group(1) == "sigma" and "a crossed fan's init, held" in note:
+            held_crossed.setdefault(label.group(2), []).append(why)
+        elif label:
+            kind, name = label.groups()
+            kept.setdefault(by_output.get(name, name) if kind == "alpha" else name, []).append(why)
+        elif share := re.match(r"built share of (.*?): ", note):
+            kept.setdefault(by_output.get(share.group(1), share.group(1)), []).append(why)
+        else:                                       # every rule over a group of axes
+            for name in d.params:
+                kept.setdefault(name, []).append(why)
+    stated, by_param = [], {}
+
+    def add(item: Stated, names) -> None:
+        stated.append(item)
+        for param in names:
+            by_param[param] = by_param.get(param, ()) + (item,)
+
+    def reasons(notes: dict[str, list[str]]) -> str:
+        return "; ".join(f"{name}: {', '.join(dict.fromkeys(why))}" for name, why in sorted(notes.items()))
+
+    if held_crossed:
+        add(Stated("crossed-fan inits held", reasons(held_crossed) + ". Each init is held at the product of its "
+                   "per-axis rules, below the joint maximal init min(fan_in^-1/2, fan_out^1/2 / fan_in) wherever its "
+                   "fans grow on different axes together (`solve._crossed_fans`)"), held_crossed)
+    held = [name for name in d.held_inits if name not in held_crossed]
+    if held:
+        add(Stated("inits held on joint rays", f"{', '.join(held)}: where several axes grow together each init keeps "
+                   "the product of its per-axis rules: stable, but its joint maximality is not checked (the joint "
+                   "rays' learning rates and multipliers are solved at those inits)"), held)
+    if kept:
+        add(Stated("per-axis product kept", reasons(kept) + ". The joint rule is not derived: the per-axis product is "
+                   "returned, its joint maximality not checked"), kept)
+    return tuple(stated), by_param
 
 
 class _UnverifiedInits(DerivationError):
@@ -2012,7 +2066,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                     derivation = _at_returned_rules(graph, derivation, refuse=coupled_inits and not hold_inits)
                     _verify_gradients(derivation, made)
                 except CertificateValidationError as error:
-                    if hold_inits or not _solved_crossed_inits(derivation):
+                    if hold_inits or not derivation.floated_inits:
                         raise
                     raise _UnverifiedInits(f"does not reproduce its certificates ({error})") from error
                 reads = _trained_stream_reads(graph, derivation)
@@ -2417,8 +2471,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
         conflicts=derivation.desiderata_conflicts, describe=conflict)
     derivation.floated_inits = tuple(floated)
-    if len(axes) > 1 and any(v.kind == "sigma" and v.owner not in crossed for v in order):
-        derivation.stated += (HELD_INITS,)
+    if len(axes) > 1:
+        derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed))
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope
@@ -2591,14 +2645,12 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         interior = pins({axis: Fraction(1) for axis in comp}, hold)
         floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
 
-        def certified(held_inits: bool):
+        def certified():
             """(the rendered rules, None) of the component's certified atlas, or (None, why there is none)."""
-            bases = [{axis: Fraction(axis == chosen) for axis in comp} for chosen in comp]
-            base_pins = [pins(base, held_inits) for base in bases]
-            interior_pins = pins({axis: Fraction(1) for axis in comp}, held_inits)
-            pin_support = set(interior_pins)
+            base_pins = [pins({axis: Fraction(axis == chosen) for axis in comp}, hold) for chosen in comp]
+            pin_support = set(interior)
             if not (all(set(item) == pin_support for item in base_pins) and all(
-                    interior_pins[variable] == sum(item[variable] for item in base_pins) for variable in pin_support)):
+                    interior[variable] == sum(item[variable] for item in base_pins) for variable in pin_support)):
                 return None, "sampled after pin support or value changes on a component face"
             pin_values = {variable: (Fraction(0), tuple(item[variable] for item in base_pins))
                           for variable in sorted(pin_support, key=lambda item: (item.kind, item.owner))}
@@ -2611,8 +2663,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                             for alternative in item.alternatives) for item in stability + mandatory(comp)),
             )
             try:
-                # each floated init is a free variable more: the family gets twice the work
-                atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET * (2 if floated and not held_inits else 1))
+                # each floated init is a free variable more: the family gets twice the work (its label says so)
+                atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET * (2 if floated else 1))
             except WorkBudgetExceeded as error:
                 return None, f"sampled-on-budget: {error}"
             except AtlasUncertified as error:
@@ -2632,7 +2684,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             return rendered, None
 
         _discard_floated(made, comp, pins, interior)
-        rendered_maps, fallback_reason = certified(hold)
+        rendered_maps, fallback_reason = certified()
         if floated and rendered_maps is None:   # an init's coupling is returned from a certified atlas only
             _discard_floated(made, comp, pins, {v for v in order if v.kind == "sigma"})
             for key in [key for key in failed if key <= set(comp)]:
@@ -2646,7 +2698,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             continue
         held_note = " (inits held)" if hold else ""
         if rendered_maps is not None:
-            reason = ATLAS + (", desiderata checked on its axes and diagonals" if desiderata else "") + held_note
+            reason = (ATLAS + (", desiderata checked on its axes and diagonals" if desiderata else "")
+                      + (", crossed inits floated (twice the atlas work)" if floated else "") + held_note)
             for v in candidates:
                 component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
                 if not (rendered_maps[v].le(component_product) and component_product.le(rendered_maps[v])):
@@ -2924,9 +2977,15 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     """
     _check_broadcast_means(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors)
-    if assumptions.grown_starts is None and _grown_starts(graph, derivation):     # its starts are upstream: one step
-        starts = _grown_starts(graph, derivation)
-        derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors)
+    if assumptions.grown_starts is None:            # read at the starts' changes until the set of starts settles
+        for _ in range(MAX_FIXED_POINT_ITERATIONS):
+            starts = _grown_starts(graph, derivation)
+            if starts == derivation.assumptions.grown_starts or (not starts and derivation.assumptions.grown_starts
+                                                                  is None):
+                break
+            derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors)
+        else:
+            raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     return derivation
@@ -2955,7 +3014,8 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
 
 
 @rule_memo.scope()
-def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None) -> Derivation:
+def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
+                         floated=None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
     built (the operator-norm bound).
@@ -2969,7 +3029,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
     depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
-    the fixed point of the cheaper ``step``, whose shares it re-checks."""
+    the fixed point of the cheaper ``step``, whose shares it re-checks. ``floated``: a derivation's floated crossed
+    inits (`_couplings`); where there are some and the shares oscillate as envelopes, the derivation is refused
+    (`_UnverifiedInits`, `_derive` holds them): damping envelopes exact is the iteration's cost, and an init's coupling
+    is returned from a settled derivation only."""
     final = final or step
     if assumptions.propagation is not None:
         return final(assumptions)
@@ -3005,6 +3068,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 if derived == shares:
                     return derivation, None
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
+                    if floated is not None and floated(derivation) and any(
+                            isinstance(share, Envelope) for p in (shares, derived) for _, share in p.shares):
+                        raise _UnverifiedInits("leaves the built shares oscillating between envelopes")
                     weight = Fraction(1, 2)
                     trail = []                           # the damped iterates start here
                 seen.append(shares)
@@ -3328,8 +3394,11 @@ def _grown_starts_stated(a: Assumptions) -> tuple:
 def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
     """The streams `derive_for` does not read at their start's change because some step grows with the gradient."""
     return Stated("streams not read at their start's change",
-                  f"stream {', '.join(streams)}: a step grows with the gradient, so its zero-init writes keep the init "
-                  "bound: not derived, non-maximal after the first step (docs/todo.md)")
+                  f"stream {', '.join(streams)}: a step growing with the gradient is sized by the run's largest gradient "
+                  "(`ParamResult.grad_init`), which for a vanishing start is read through the stream at its init with "
+                  "the zero-init writes at their grown size (claims.LINEAR_ZERO_INIT_GROWN), a state at no one time: "
+                  "the init-time gradient with the writes at zero is not read, so its zero-init writes keep the init "
+                  "bound: not derived, non-maximal after the first step")
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:

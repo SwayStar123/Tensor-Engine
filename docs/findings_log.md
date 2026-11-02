@@ -51,27 +51,20 @@ basin the reading fails at log n steps; with lr η/√T the trajectory collapses
 
 ## 2026-10-31 — HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init
 
-**Crossed fans.** merge maps fan-in fi = 4 w_outer to fan-out fo = w_mid; Adam's lr ~ 1/fi on every ray. The init
-must satisfy sigma sqrt(fi) <= 1 (CLT) and sigma fi fo^-1/2 share <= 1 (W0 on the part of dx built through W0^T,
-`Assumptions.propagation`), with share = min(1, sigma fi fo^-1/2): sigma <= min(fi^-1/2, fo^1/2 / fi), i.e. 1/w_outer
-along w_outer, w_mid-free along w_mid, w^-1/2 on the diagonal. The engine held the per-axis product (1/w_outer), unreported.
-Joint rays now solve every crossed fan's init (`solve._crossed_fans`), returned from a certified atlas only, else held
-and reported; other inits stay held, stated (`HELD_INITS`).
+**Crossed fans.** merge has fan-in fi = 4 w_outer, fan-out fo = w_mid. Its init must satisfy sigma sqrt(fi) <= 1
+(CLT) and sigma fi fo^-1/2 <= 1 (W0 on the part of dx built through W0^T, `Assumptions.propagation`): sigma <=
+min(fi^-1/2, fo^1/2 / fi), 1/w_outer along w_outer, w_mid-free along w_mid, w^-1/2 on the diagonal, where the engine
+held the per-axis product 1/w, unreported. Joint rays now solve every crossed fan's init (`solve._crossed_fans`);
+where the joint init is not returned it is held and stated (`crossed-fan inits held`).
 
-**A stack after a readout.** The mid writers got lr ~ min(1, L_mid^1/2 w_outer^-1/2) L_mid^-1 w_mid^-1: their
-writes were bounded over depth (`claims.RESIDUAL_DEPTH_BOUND`) by the stream's init, w_outer^-1/2 after merge's
-readout init. Writes zero at init exist only after the start's first update, which moves the stream by Theta(1), so
-the bound now reads max(init, the start's change) (`Assumptions.grown_starts`, derived; random writes, a frozen start
-and other reads keep the init). The change overtakes the init only above a crossover width set by the base lr
-(stated). Derived for any step not growing with the gradient; checked against the derivation along each ray for Adam
-and Muon (sign only in the golden grid). SGD keeps the init reading, stated per stream: with the trained reading its
-init-scale gradient gives incoherent rates (open).
+**A stack after a readout.** The mid writers' writes were bounded over depth (`claims.RESIDUAL_DEPTH_BOUND`) by the
+stream's init, w_outer^-1/2 after merge's readout init: lr ~ min(1, L^1/2 w_outer^-1/2) L^-1 w_mid^-1. Zero-init
+writes exist only after the start's first update, which moves the stream by Theta(1), so the bound now reads
+max(init, the start's change) (`Assumptions.grown_starts`); the change overtakes the init only above a crossover width
+set by the base lr (stated). Not for SGD (stated per stream; docs/todo.md).
 
-**Measured.** `experiments/merge_split_diagnostic.py` at a313b74, before both fixes (synthetic diffusion, 3 seeds,
-Adam, 30 steps): along w_outer 32-1024 merge / split change +0.06 / +0.02 at the last pair, so the -0.4 seen earlier
-looks like a transient (w_outer^-0.30 over 32-256 at step 10, flat after); not re-measured after the fixes. On the
-diagonal the product inits give merge's init output w^-0.47 and totals +0.21 / +0.12; the one-width trace's rules
-give every term within +-0.1. Four-axis coordinate check (`experiments/coord_check_axes.py` at ab7f8b4b2, after both
+**Measured.** `experiments/merge_split_diagnostic.py` at a313b74, before both fixes: the -0.4 along w_outer looked like
+a transient (flat after step 10); not re-measured since. Four-axis coordinate check (`experiments/coord_check_axes.py` at ab7f8b4b2, after both
 fixes; CIFAR-10, Adam, 10 steps, widths 32-256): PASS w_mid, L_mid, w_mid + L_mid, conformance; FAIL w_outer (merge
 -0.36, split -0.46, mid ff writer -0.39, was -0.68) and w_outer + w_mid (two writers at +-0.2). So task 48 item 2 (all
 coordinate slopes within tolerance) is not met. Along w_outer at ratios 1-32 (widths 32-1024, 3 seeds, same check at
@@ -79,7 +72,7 @@ the final head) the slope per doubling shrinks but stays outside tolerance: merg
 -0.56 -0.44 -0.37 -0.28 -0.22; the mid writers pass. Consistent with the crossover (merge's change overtaking its
 init), not established by it.
 
-Open (docs/todo.md): SGD's reading; held non-crossed inits; envelope-valued shares need not project to a ray (MoE).
+Open: docs/todo.md.
 
 ## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
 
