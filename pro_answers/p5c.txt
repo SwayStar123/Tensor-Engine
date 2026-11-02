@@ -1,0 +1,1293 @@
+**I do not have a proof of the requested exact-two-zero theorem on \([1/4,5]\), or a completed global rational certificate for it.** The reduced Gaussian law supports your numerical picture, but I cannot honestly promote that to uniqueness, a global sign bound, or a separation constant.
+
+There is, however, a stronger rigorous global statement than the previous local result:
+
+> **Proved.** On \([1/4,5]\), the limiting loss has **at least two distinct zero-loss minimisers for every fixed \(T\ge2\)**. One is \(\eta_1^*\); another can be proved to lie in
+> \[
+> \boxed{(3/10,\;92/25).}
+> \]
+> The residual factorisation iterates exactly, including at zero residuals. Each subsequent step either introduces a new distinct zero below \(\eta_1^*\), or encounters a specific resonance at an earlier zero. On \((0,\eta_1^*]\), there are at least \(T\) zeros counted by vanishing order, in the precise sense stated below.
+
+I also obtain an exact reduction of the two-step calculation to **two remaining two-dimensional Gaussian expectations**. The first-state coefficients can all be reduced to one-dimensional expectations of Gaussian convolutions. This identifies the additional work a global certificate actually requires.
+
+There is one substantive correction to the proposed comparison.
+
+## 1. The kernel benchmark
+
+### Lemma `frozen_kernel_optimum` — **proved**
+
+The number \(1/(TK)\) is the zero of the **first-order Taylor approximation in \(\eta\)**. The exact frozen-kernel model predicts the optimum \(1/K\), independently of \(T\).
+
+Indeed, frozen-kernel gradient descent satisfies
+\[
+r_{t+1}=(1-\eta K)r_t,\qquad r_0=-1.
+\]
+Induction gives
+\[
+r_T=-(1-\eta K)^T,\qquad
+L_T^{\mathrm{kernel}}(\eta)=\frac12(1-\eta K)^{2T}.
+\]
+Its unique minimiser, on an interval containing it, is
+\[
+\boxed{\eta_{\mathrm{kernel}}^*=1/K.}
+\]
+
+At \(\eta=1/(TK)\),
+\[
+r_T=-\left(1-\frac1T\right)^T.
+\]
+For \(T=2\), the output is \(3/4\), and the loss is \(1/32\).
+
+More generally, \((1-1/T)^T\ge1/4\) for \(T\ge2\). To see this, differentiate
+\[
+-(x+1)\log(1+1/x),\qquad x\ge1:
+\]
+its derivative is \(1/x-\log(1+1/x)\ge0\). Therefore
+\[
+L_T^{\mathrm{kernel}}(1/(TK))\ge1/32.
+\]
+
+This corrects the interpretation of your item 2. It does **not** disprove the proposed two-root theorem for the nonlinear network. A certified enclosure above \(3/2\), for example, would establish displacement from the actual frozen-kernel optimum using only \(K\ge2/3\).
+
+---
+
+# 2. Notation and the previously certified inputs
+
+To avoid using \(g\) for two different objects, write:
+
+- \(\Gamma(s,\alpha)\): output after first effective step \(s\) and second effective step \(\alpha\);
+- \(g(\eta)\): your residual factor;
+- \(r_t(\eta)=f_t^\infty(\eta)-1\);
+- \(\eta_{\mathrm{new}}\): an additional zero, when discussing its location.
+
+**Proved — imported results.** Besides your kernel-checked one-step theorem, the results below use the explicit local certificate from the preceding answer:
+\[
+I_*=[92/25,93/25],\qquad \eta_1^*\in I_*^\circ,
+\]
+\[
+g(\eta)\le-\frac14,\qquad K_1(\eta)\ge\frac65
+\quad(\eta\in I_*),
+\tag{2.1}
+\]
+and the initialization bounds
+\[
+\chi:=\mathbb E\tanh(H)^2\le\frac14,\qquad
+\beta:=\mathbb E d(H)^2\le\frac{13}{20}.
+\tag{2.2}
+\]
+These were backed by the preceding exact-arithmetic certificate; I am not describing them as newly Lean-checked.
+
+For the TP identification, use the independent column variables
+\[
+U,N\sim N(0,1),\qquad B\sim N(0,\beta),
+\]
+and independent row variables
+\[
+H\sim N(0,q),\qquad E,V,Z\sim N(0,1).
+\]
+The row and column spaces are independent.
+
+For \(s>0\), define
+\[
+\begin{aligned}
+h_0&=\phi(U),&
+u_1&=U+s\,d(U)B,&
+h_1&=\phi(u_1),\\
+C&=\mathbb E[h_0h_1],&
+Q&=\mathbb E[h_1^2],&
+D&=\mathbb E[d(U)d(u_1)],\\
+v_0&=Q-C^2/q,&
+J&=s(C+D).
+\end{aligned}
+\tag{2.3}
+\]
+On row space,
+\[
+G=\frac CqH+\sqrt{v_0}E,\qquad
+p_0=Vd(H),\qquad z_0=\phi(H),
+\]
+\[
+H_1=G+Jp_0,\qquad
+a_1=V+sz_0,\qquad
+z_1=\phi(H_1),\qquad
+p_1=a_1d(H_1).
+\tag{2.4}
+\]
+
+---
+
+# 3. Identification: the five TP queries and the factor
+
+## Lemma `two_step_query_identification` — **proved**
+
+Expand the updated matrices using the original Gaussian matrix:
+\[
+A_1=A+s\,p_0h_0^\top/n,\qquad
+A_2=A+s\,p_0h_0^\top/n+\alpha p_1h_1^\top/n.
+\]
+There are exactly five original-matrix queries:
+\[
+Ah_0,\quad A^\top p_0,\quad Ah_1,\quad A^\top p_1,\quad Ah_\alpha.
+\]
+
+I use the canonical TP rules: hats are jointly Gaussian with covariance equal to the Gram matrix of their inputs, and the correction for a matrix query is the sum over previous opposite-orientation queries of the input multiplied by the expected formal hat derivative. Formal derivatives are taken **before Gaussian regression substitutions**, with moment scalars held fixed. These are the ZHat/ZDot rules of Definition G.3. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c-supp.pdf?utm_source=chatgpt.com)
+
+### Query 1: \(Ah_0\) — **proved**
+
+There is no transpose correction:
+\[
+Z^{Ah_0}=H,\qquad H\sim N(0,q).
+\]
+
+### Query 2: \(A^\top p_0\) — **proved**
+
+Its correction is
+\[
+h_0\,\mathbb E[\partial_H(Vd(H))]
+=h_0\,\mathbb E[Vd'(H)]=0.
+\]
+Therefore
+\[
+Z^{A^\top p_0}=B,\qquad B\sim N(0,\beta),
+\]
+independently of \(U\). This gives \(u_1\) in (2.3).
+
+### Query 3: \(Ah_1\) — **proved**
+
+Since
+\[
+\partial_Bh_1=s\,d(U)d(u_1),
+\]
+the transpose-reuse correction is \(sDp_0\). The hat is \(G\), with
+\[
+\mathbb E[HG]=C,\qquad \mathbb E G^2=Q.
+\]
+The explicit matrix update adds \(sCp_0\), so
+\[
+Z^{A_1h_1}=G+sDp_0+sCp_0=H_1.
+\tag{3.1}
+\]
+
+### Query 4: \(A^\top p_1\) — **proved**
+
+Define
+\[
+\kappa_1=\mathbb E[a_1d'(H_1)],
+\]
+\[
+\kappa_0=
+\mathbb E\!\left[
+s\,d(H)d(H_1)
++JV a_1d'(H)d'(H_1)
+\right].
+\tag{3.2}
+\]
+These are exactly \(\mathbb E[\partial_Gp_1]\) and \(\mathbb E[\partial_Hp_1]\).
+
+Set
+\[
+\rho=\mathbb E[p_0p_1],\qquad
+S_{11}=\mathbb E p_1^2,\qquad
+\omega=S_{11}-\rho^2/\beta.
+\]
+The new transpose hat has the exact Gaussian regression
+\[
+\widehat B_1=\frac{\rho}{\beta}B+\sqrt\omega\,N.
+\]
+Thus
+\[
+\boxed{
+b_1=\widehat B_1+(\kappa_0+s\rho)h_0+\kappa_1h_1,
+\qquad c_1=d(u_1)b_1.
+}
+\tag{3.3}
+\]
+The \(\kappa_0h_0+\kappa_1h_1\) term is the transpose correction; \(s\rho h_0\) is the explicit matrix-update contribution.
+
+### Query 5: \(Ah_\alpha\) — **proved**
+
+Let
+\[
+u_\alpha=u_1+\alpha c_1,\qquad
+h_\alpha=\phi(u_\alpha),\qquad
+d_1=d(u_1),\quad d_\alpha=d(u_\alpha).
+\]
+The original transpose-hat coordinates are \(B,\widehat B_1\). Holding \(\widehat B_1\) fixed gives
+\[
+\partial_Bb_1=\kappa_1s\,d(U)d_1.
+\]
+Consequently,
+\[
+\delta_1=\alpha\,\mathbb E[d_1d_\alpha],
+\]
+\[
+\delta_0=
+s\,\mathbb E\!\left[
+d(U)d_\alpha
+\{1+\alpha d'(u_1)b_1+\alpha\kappa_1d_1^2\}
+\right].
+\tag{3.4}
+\]
+The canonical TP law is
+\[
+Z^{Ah_\alpha}
+=\widehat H_\alpha+\delta_0p_0+\delta_1p_1,
+\]
+where \((H,G,\widehat H_\alpha)\) has covariance equal to the Gram matrix of \((h_0,h_1,h_\alpha)\).
+
+Writing
+\[
+k_0=\mathbb E[h_0h_\alpha],\qquad
+k_h=\mathbb E[h_1h_\alpha],
+\]
+the final preactivation and output are
+\[
+\boxed{
+H_\alpha=
+\widehat H_\alpha+(\delta_0+sk_0)p_0
++(\delta_1+\alpha k_h)p_1,
+}
+\tag{3.5}
+\]
+\[
+\boxed{
+\Gamma(s,\alpha)=
+\mathbb E[(a_1+\alpha z_1)\phi(H_\alpha)].
+}
+\tag{3.6}
+\]
+
+This accounts for every reuse correction and both explicit rank-one updates.
+
+### Equality with the conditional-regression law — **proved**
+
+Let
+\[
+m_B=\mathbb E[Bh_\alpha],\qquad
+m_N=\mathbb E[Nh_\alpha].
+\]
+Gaussian integration by parts in the original coordinates
+\((B,\widehat B_1)\) gives
+\[
+m_B=\beta\delta_0+\rho\delta_1,\qquad
+m_N=\sqrt\omega\,\delta_1.
+\tag{3.7}
+\]
+Hence
+\[
+\delta_0p_0+\delta_1p_1
+=
+\frac{m_B}{\beta}p_0+
+\frac{m_N}{\sqrt\omega}
+\left(p_1-\frac\rho\beta p_0\right).
+\tag{3.8}
+\]
+This is precisely the correction in the closed conditional-Gaussian law.
+
+For \(s>0\), \(v_0>0\): conditional on \(U\), \(h_1\) has positive variance. Similarly, \(\omega>0\): conditional on \(H,V\), \(p_1\) is nonconstant in \(E\), outside the null event \(a_1=0\). The final innovation variance may vanish, including at \(\alpha=0\); no inverse of that variance is used.
+
+## Lemma `two_step_factor_identification` — **proved**
+
+The effective-step map is \(C^2\) in \(\alpha\), as proved in Section 6 below, and
+\[
+\Gamma(s,0)=F(s).
+\]
+The executed TP recursion uses
+\[
+s=\eta,\qquad \alpha=-\eta(F(\eta)-1).
+\]
+Therefore
+\[
+\begin{aligned}
+f_2^\infty(\eta)-1
+&=\Gamma(\eta,\alpha)-1\\
+&=F(\eta)-1+
+\alpha\int_0^1\Gamma_\alpha(\eta,t\alpha)\,dt\\
+&=(F(\eta)-1)
+\left[
+1-\eta\int_0^1
+\Gamma_\alpha\bigl(\eta,-t\eta(F(\eta)-1)\bigr)\,dt
+\right].
+\end{aligned}
+\]
+Thus the factor is exactly
+\[
+\boxed{
+g(\eta)=1-\eta\int_0^1
+\Gamma_\alpha\bigl(\eta,-t\eta(F(\eta)-1)\bigr)\,dt.
+}
+\tag{3.9}
+\]
+
+At the one-step root this formula remains meaningful:
+\[
+\boxed{g(\eta_1^*)=1-\eta_1^*K_1(\eta_1^*).}
+\tag{3.10}
+\]
+It is not defined by dividing two vanishing residuals.
+
+---
+
+# 4. New elementary global bounds
+
+## Lemma `gaussian_tanh_attenuation` — **proved**
+
+For \(u\ge0\), \(v\ge0\),
+\[
+0\le \mathbb E[\tanh(u+\sqrt v Z)]\le\tanh u.
+\tag{4.1}
+\]
+
+**Proof.** The sign follows by pairing the Gaussian densities at \(x\) and \(-x\), since tanh is odd and positive on \(x>0\).
+
+For \(v>0\), Gaussian integration by parts gives
+\[
+\frac{\partial}{\partial v}
+\mathbb E[\tanh(u+\sqrt vZ)]
+=
+\frac12\mathbb E[\phi''(u+\sqrt vZ)]
+=
+-\mathbb E[\phi(u+\sqrt vZ)d(u+\sqrt vZ)]
+\le0.
+\]
+The same density-pairing argument proves the last sign.
+
+On \(v\in[\varepsilon,M]\), differentiation of the original integrand is dominated by \(|Z|/(2\sqrt\varepsilon)\). The heat-equation expression is bounded by \(\|\phi''\|_\infty/2\). Bounded convergence at \(v=0\) completes the proof. ∎
+
+## Lemma `global_one_step_upper_bound` — **proved**
+
+Using (2.2),
+\[
+\boxed{0<F(s)\le\frac{19}{20}s\qquad(s>0).}
+\tag{4.2}
+\]
+
+**Proof.** By (4.1),
+\[
+0<C\le q,\qquad D\le\mathbb E d(U)=1-q,
+\]
+so
+\[
+0<C+D\le1.
+\tag{4.3}
+\]
+The known one-step identity is
+\[
+F(s)=sA(s),\qquad
+A(s)=(C+D)\mathbb E[d(H)d(H_1)]
++\mathbb E[\phi(H)\phi(H_1)].
+\]
+The first term is strictly positive. The second is nonnegative because, conditional on \(H\), \(H_1\) is Gaussian with mean \((C/q)H\).
+
+For every real \(x\),
+\[
+d(x)^2+\phi(x)^2
+=1-\phi(x)^2d(x)\le1.
+\]
+Thus, pointwise,
+\[
+\begin{aligned}
+(C+D)d(H)d(H_1)+\phi(H)\phi(H_1)
+&\le d(H)d(H_1)+\phi(H)\phi(H_1)\\
+&\le\sqrt{d(H)^2+\phi(H)^2}\\
+&\le1-\frac12\phi(H)^2d(H).
+\end{aligned}
+\]
+Taking expectations,
+\[
+A(s)
+\le1-\frac12(1-\chi-\beta)
+\le1-\frac1{20}
+=\frac{19}{20}.
+\]
+∎
+
+This fills a small logical gap in the proposed global theorem: monotonicity on \([1,5]\) alone does not exclude a one-step root below \(1\). Equation (4.2) does.
+
+## Lemma `two_step_small_lr_upper_bound` — **proved**
+
+For \(0\le\eta\le1/4\),
+\[
+\boxed{
+f_2^\infty(\eta)
+\le2\eta+\frac{17}{4}\eta^2
+\le\frac{49}{64}<1.
+}
+\tag{4.4}
+\]
+Consequently,
+\[
+\boxed{g(\eta)\ge15/64\qquad(0<\eta\le1/4).}
+\tag{4.5}
+\]
+
+**Proof.** Set \(s=\eta\) and \(\alpha=s(1-F(s))\). By (4.2),
+\[
+0\le\alpha\le s,\qquad J\le s.
+\]
+For \(s\le1/4\),
+\[
+\|a_1\|_2\le9/8,\qquad |\rho|\le13/16.
+\]
+Indeed,
+\[
+\mathbb E a_1^2=1+s^2\chi\le65/64,
+\qquad
+\rho^2\le\beta\,\mathbb E a_1^2\le169/256.
+\]
+
+From (3.2), using \(|d'|\le1\),
+\[
+|\kappa_0|
+\le s+J\mathbb E|Va_1|
+\le s+\frac98J\le\frac{17}{32}.
+\]
+For \(\kappa_1\), integration by parts in \(V\) gives
+\[
+\kappa_1
+=
+J\mathbb E[d(H)d''(H_1)]
++s\mathbb E[z_0d'(H_1)].
+\]
+Since \(|d''|\le2\) and \(\mathbb E|z_0|\le1/2\),
+\[
+|\kappa_1|\le2s+s/2\le5/8.
+\]
+Therefore
+\[
+\|b_1\|_2
+\le\frac98+\frac{17}{32}+\frac{13}{64}+\frac58
+=\frac{159}{64}<\frac52.
+\tag{4.6}
+\]
+
+Write (3.5) as
+\[
+H_\alpha=\widehat H_\alpha+A_*p_0+B_*p_1,
+\]
+where
+\[
+A_*=\delta_0+sk_0,\qquad B_*=\delta_1+\alpha k_h.
+\]
+Using (3.4),
+\[
+\begin{aligned}
+A_*={}&s\mathbb E[d(U)d_\alpha+h_0h_\alpha]\\
+&+\alpha s\mathbb E\!\left[
+d(U)d_\alpha\{d'(u_1)b_1+\kappa_1d_1^2\}
+\right],\\
+B_*={}&\alpha\mathbb E[d_1d_\alpha+h_1h_\alpha].
+\end{aligned}
+\]
+The vector \((d(x),\phi(x))\) has norm at most \(1\). Hence
+\[
+|A_*|\le s+\frac{25}{8}\alpha s,\qquad |B_*|\le\alpha.
+\tag{4.7}
+\]
+
+The original forward hats are independent of \(V\). Integrating by parts in \(V\) therefore gives
+\[
+\begin{aligned}
+\Gamma(s,\alpha)
+={}&A_*\mathbb E[d(H)d(H_\alpha)]
++B_*\mathbb E[d(H_1)d(H_\alpha)]\\
+&+B_*J\mathbb E[a_1d(H)d'(H_1)d(H_\alpha)]\\
+&+s\mathbb E[z_0\phi(H_\alpha)]
++\alpha\mathbb E[z_1\phi(H_\alpha)].
+\end{aligned}
+\]
+Group the \(s\)-terms and the \(\alpha\)-terms using
+\[
+d(x)d(y)+\phi(x)\phi(y)\le1.
+\]
+Since products of \(d\)'s are nonnegative,
+\[
+\Gamma(s,\alpha)
+\le s+\alpha+
+\alpha s\left(\frac{25}{8}+\frac98\right)
+=s+\alpha+\frac{17}{4}\alpha s.
+\]
+Using \(\alpha\le s\) proves (4.4).
+
+The integration-by-parts domination is explicit:
+\[
+|\partial_VH_\alpha|
+\le |A_*|+|B_*|(1+J|a_1|)
+\le1+|V|,
+\]
+and the output integrand is bounded by \(|V|+1/2\).
+
+Finally, since \(0<F(s)<1\),
+\[
+g(s)=\frac{1-f_2^\infty(s)}{1-F(s)}
+\ge1-f_2^\infty(s)\ge15/64.
+\]
+∎
+
+### Slightly stronger endpoint — **proved**
+
+The same argument reaches \(s=3/10\). Uniformly for \(s\le3/10\),
+\[
+\begin{array}{c|c}
+\text{Quantity}&\text{Upper bound}\\ \hline
+\|a_1\|_2&809/800\\
+|\rho|&10517/12800\\
+|\kappa_0|&129/200\\
+|\kappa_1|&3/4\\
+\|b_1\|_2&339551/128000
+\end{array}
+\]
+Here
+\[
+\|a_1\|_2\le\sqrt{1+s^2/4}\le1+s^2/8,
+\]
+\[
+|\rho|\le(13/16)\|a_1\|_2,\qquad
+|\kappa_0|\le s(2+s/2).
+\]
+Substitution into the preceding proof yields
+\[
+f_2^\infty(s)
+\le2s+s^2\frac{564991}{128000}
+\le\frac{12764919}{12800000}
+<\frac{399}{400}.
+\]
+Thus
+\[
+\boxed{g(s)\ge1/400\qquad(0<s\le3/10).}
+\tag{4.8}
+\]
+
+## Theorem `global_two_step_has_two_zeros` — **proved**
+
+There exists
+\[
+\boxed{\eta_{\mathrm{new}}\in(3/10,92/25)}
+\]
+such that \(g(\eta_{\mathrm{new}})=0\). Therefore
+\[
+f_2^\infty(\eta_{\mathrm{new}})=1,
+\qquad
+f_2^\infty(\eta_1^*)=1,
+\qquad
+\eta_{\mathrm{new}}\ne\eta_1^*.
+\]
+
+**Proof.** Equation (4.8) gives \(g(3/10)>0\), while (2.1) gives \(g(92/25)<0\). On this interval \(F<1\): below \(1\) use (4.2), and above \(1\) use the one-step monotonicity and the root location.
+
+Thus
+\[
+g=\frac{f_2^\infty-1}{F-1}
+\]
+is continuous on \([3/10,92/25]\). The intermediate value theorem gives the asserted zero. ∎
+
+This proves existence inside the requested global window. It does not prove the sharper enclosure in \((1,2)\) or uniqueness of that zero.
+
+---
+
+# 5. The exact integral dimension
+
+## Lemma `gaussian_convolution_derivatives` — **proved**
+
+Define
+\[
+\Psi(m,v)=\mathbb E_Z[\phi(m+\sqrt vZ)],\qquad v\ge0,
+\]
+and \(T_k=\partial_m^k\Psi\). Then
+\[
+\partial_m^j\partial_v^k\Psi(m,v)
+=
+2^{-k}\mathbb E[\phi^{(j+2k)}(m+\sqrt vZ)],
+\tag{5.1}
+\]
+with right derivatives in \(v\) at zero, and
+\[
+\boxed{
+|\partial_m^j\partial_v^k\Psi(m,v)|
+\le2^{j+k}(j+2k)!.
+}
+\tag{5.2}
+\]
+
+**Proof.** The derivative polynomials satisfy
+\[
+P_0(t)=t,\qquad P_{r+1}(t)=(1-t^2)P_r'(t).
+\]
+Their coefficient \(\ell^1\) norms obey
+\[
+\|P_{r+1}\|_1\le2(r+1)\|P_r\|_1,
+\]
+hence \(\|\phi^{(r)}\|_\infty\le2^rr!\).
+
+Differentiation in \(m\) is dominated by these constants. For \(v>0\), Gaussian integration by parts proves the heat identity \(\Psi_v=\Psi_{mm}/2\). At zero, Taylor's theorem and Gaussian moments prove the right derivative; for example, the remainder after \(v\phi''(m)/2\) is bounded by \(16v^{3/2}\). Iteration proves (5.1)–(5.2). ∎
+
+## First-state quantities: one-dimensional outer integrals — **proved**
+
+The first column moments are
+\[
+\begin{aligned}
+C&=\mathbb E_U[h_0\Psi(U,s^2\beta d(U)^2)],\\
+Q&=1-\mathbb E_U[T_1(U,s^2\beta d(U)^2)],\\
+D&=\mathbb E_U[d(U)T_1(U,s^2\beta d(U)^2)].
+\end{aligned}
+\tag{5.3}
+\]
+
+For the row moments, condition on \(H\) and put
+\[
+e=d(H),\quad a=s\phi(H),\quad j=Je,\quad
+m=(C/q)H,\quad v=v_0+j^2.
+\]
+All \(T_k\) in the next display are evaluated at \((m,v)\):
+\[
+\begin{aligned}
+F&=\mathbb E_H[jT_1+aT_0],\\
+\mathbb E z_1^2&=1-\mathbb E_H T_1,\\
+\rho&=\mathbb E_H[e(T_1+j^2T_3+ajT_2)],\\
+\tau:=\mathbb E[Hp_1]&=\mathbb E_H[H(jT_2+aT_1)],\\
+\zeta:=\mathbb E[Ep_1]&=\sqrt{v_0}\,\mathbb E_H[jT_3+aT_2],\\
+S_{11}
+&=\mathbb E_H\left[
+(1+a^2)\frac{4T_1-T_3}{6}
++2aj\frac{4T_2-T_4}{6}
++j^2\frac{4T_3-T_5}{6}
+\right].
+\end{aligned}
+\tag{5.4}
+\]
+
+To verify these formulas, conditionally write
+\[
+H_1=m+jV+\sqrt{v_0}E.
+\]
+For bounded smooth \(f\), Gaussian integration by parts gives
+\[
+\mathbb E[Vf(H_1)]=j\mathbb E f'(H_1),
+\]
+\[
+\mathbb E[V^2f(H_1)]=\mathbb E f(H_1)+j^2\mathbb E f''(H_1).
+\]
+Apply these identities and
+\[
+d^2=(4d-d'')/6.
+\]
+All derivatives involved have the uniform bounds (5.2).
+
+## Second-column quantities: a two-dimensional outer integral — **proved**
+
+Write
+\[
+b_1=M+\sqrt\omega N,
+\]
+where
+\[
+M=(\kappa_0+s\rho)h_0+\kappa_1h_1+\frac\rho\beta B.
+\]
+Define
+\[
+m_c=u_1+\alpha d_1M,\qquad j_c=\alpha d_1\sqrt\omega,\qquad v_c=j_c^2.
+\]
+Then
+\[
+\begin{aligned}
+k_0&=\mathbb E_{U,B}[h_0\Psi(m_c,v_c)],\\
+k_h&=\mathbb E_{U,B}[h_1\Psi(m_c,v_c)],\\
+m_B&=\mathbb E_{U,B}[B\Psi(m_c,v_c)],\\
+m_N&=\mathbb E_{U,B}[j_cT_1(m_c,v_c)],\\
+Q_\alpha&=1-\mathbb E_{U,B}[T_1(m_c,v_c)].
+\end{aligned}
+\tag{5.5}
+\]
+Set
+\[
+k_\perp=k_h-\frac Cqk_0,\qquad
+v_\alpha=Q_\alpha-\frac{k_0^2}{q}-\frac{k_\perp^2}{v_0}\ge0.
+\tag{5.6}
+\]
+
+These follow by conditioning on \(U,B\), and using Stein's identity in \(N\).
+
+The remaining \(B\)-dependence is nonlinear through both \(d(u_1)\) and \(\phi(u_1)\). The same Gaussian convolution that eliminated \(B\) at the first step does not eliminate it here.
+
+## Final row: another two-dimensional outer integral — **proved**
+
+For fixed \(H\), put
+\[
+e=d(H),\quad h=\phi(H),\quad
+\sigma=\sqrt{v_0+J^2e^2},\quad
+t=\frac{Je}{\sigma},\quad
+\nu=\frac{\sqrt{v_0}}{\sigma}.
+\]
+Rotate the original Gaussians:
+\[
+V=tz+\nu R,\qquad E=\nu z-tR,
+\]
+where \(z,R\) are independent standard Gaussians. Define
+\[
+Y=(C/q)H+\sigma z,\qquad A=tz+sh.
+\]
+Then \(H_1=Y\) and \(a_1=A+\nu R\).
+
+Set
+\[
+\ell_0=\frac{m_B}{\beta}+sk_0
+-\frac{\rho}{\beta}\frac{m_N}{\sqrt\omega},
+\qquad
+\ell_1=\frac{m_N}{\sqrt\omega}+\alpha k_h,
+\]
+\[
+\bar\mu=
+\frac{k_0}{q}H+\frac{k_\perp}{\sigma}z
++\ell_0et z+\ell_1d(Y)A,
+\]
+\[
+\lambda=
+-\frac{t}{\sqrt{v_0}}k_\perp
++\nu\{\ell_0e+\ell_1d(Y)\}.
+\]
+The final conditional preactivation is
+\[
+\bar\mu+\lambda R+\sqrt{v_\alpha}Z.
+\]
+Combining the last two Gaussians and applying Stein to \(R\) gives
+\[
+\boxed{
+\Gamma(s,\alpha)=
+\mathbb E_{H,z}\left[
+(A+\alpha\phi(Y))\Psi(\bar\mu,v_\alpha+\lambda^2)
++\nu\lambda T_1(\bar\mu,v_\alpha+\lambda^2)
+\right].
+}
+\tag{5.7}
+\]
+
+At \(\alpha=0\), one has
+\[
+k_0=C,\quad k_h=Q,\quad m_B=s\beta D,\quad m_N=0,
+\]
+and consequently
+\[
+\ell_0=J,\quad \ell_1=0,\quad
+\bar\mu=Y,\quad\lambda=0,\quad v_\alpha=0.
+\]
+Thus (5.7) reduces exactly to \(F(s)\).
+
+### What the erf mixture does — **proved**
+
+For
+\[
+M(x)=\sum_{i=1}^3w_i\operatorname{erf}(a_ix),
+\]
+the convolution is explicit:
+\[
+\mathbb E[M(m+\sqrt vZ)]
+=
+\sum_{i=1}^3w_i
+\operatorname{erf}\!\left(
+\frac{a_im}{\sqrt{1+2a_i^2v}}
+\right).
+\tag{5.8}
+\]
+
+This removes the inner convolution integrals in (5.3)–(5.7), subject to propagated approximation errors. It leaves:
+
+1. the five moments in (5.5), over \((U,B)\);
+2. the final expectation in (5.7), over \((H,z)\).
+
+These are genuinely two-variable integrals in this reduction. Writing them as iterated one-dimensional integrals would not reduce the number of quadrature cells. I am **not** claiming that every conceivable alternative one-dimensional reduction is impossible.
+
+### Explicit value tails — **proved**
+
+The column integrands in (5.5) are bounded by \(1+|B|\). In particular,
+\[
+|j_cT_1(m_c,j_c^2)|
+=
+|\mathbb E[N\phi(m_c+j_cN)]|
+\le1.
+\]
+The final-row integrand satisfies
+\[
+\left|
+(A+\alpha\phi(Y))\Psi+\nu\lambda T_1
+\right|
+\le |z|+s+|\alpha|+1,
+\tag{5.9}
+\]
+because
+\[
+|\lambda|T_1(m,v_\alpha+\lambda^2)
+=
+|\mathbb E[R\phi(m+\lambda R+\sqrt{v_\alpha}Z)]|
+\le1.
+\]
+
+For \(s\le5,\ |\alpha|\le35\), truncating both standardized outer coordinates to \([-8,8]\) therefore incurs errors at most
+\[
+\boxed{
+7e^{-32}<2^{-42}\quad\text{for each column moment},
+}
+\]
+\[
+\boxed{
+167e^{-32}<2^{-37}\quad\text{for the final row expectation}.
+}
+\tag{5.10}
+\]
+Use the union bound, independence, and
+\[
+\mathbb P(|Z|>R)\le2e^{-R^2/2},\qquad
+\mathbb E[|Z|\mathbf1_{\{|Z|>R\}}]\le e^{-R^2/2}.
+\]
+The final comparisons follow from \(e>8/3\) and exact rational arithmetic.
+
+These are **value-tail bounds**. They are not a completed derivative-tail certificate for \(g'\).
+
+### Certificate status
+
+**Numerical, not proved.** I have not obtained a grid, propagated approximation-error bounds, and a finite rational inequality table that establish your global signs and derivative inequality. Accordingly, there is no successful certificate operation count to report.
+
+A useful reduction is that away from \(\eta_1^*\),
+\[
+g(\eta)=\frac{f_2^\infty(\eta)-1}{F(\eta)-1},
+\tag{5.11}
+\]
+so a global certificate need not introduce an additional integration over the effective step. Near \(\eta_1^*\), the existing local negative-factor certificate supplies the bridge. This reduces the computational problem, but does not solve the missing inequalities.
+
+---
+
+# 6. Exact factorisation at every horizon
+
+## Lemma `limiting_matrix_operator` — **proved**
+
+Fix a finite stage \(j\), a learning rate, and its TP state. Let the previous effective steps be
+\[
+\alpha_i=-\eta r_i,\qquad i<j.
+\]
+The current matrix is
+\[
+A_j=A+\sum_{i<j}\alpha_i p_ih_i^\top/n.
+\]
+
+Include the current backward query \(A^\top p_j\). The exposed transpose hats \(\widehat B_i\), \(i\le j\), have covariance
+\[
+S_{ik}=\mathbb E[p_ip_k].
+\]
+Choose an orthonormal basis \(P_1,\ldots,P_r\) of the row \(L^2\)-span of these \(p_i\)'s, and use the same linear combinations of the hats to obtain independent standard Gaussians \(N_1,\ldots,N_r\).
+
+Let \(\mathcal G\) be an isonormal Gaussian linear map on column \(L^2\), anchored to the previous forward hats:
+\[
+\mathbb E[\mathcal G(h)\mathcal G(k)]=\mathbb E[hk],
+\qquad
+\|\mathcal G(h)\|_p=\|Z\|_p\|h\|_2.
+\]
+Then the limiting current-matrix operation is
+\[
+\boxed{
+\mathcal A_jh=
+\mathcal G(h)
++\sum_{\ell=1}^rP_\ell\,\mathbb E[N_\ell h]
++\sum_{i<j}\alpha_i p_i\,\mathbb E[h_ih].
+}
+\tag{6.1}
+\]
+
+**Proof of the correction, including singular \(S\).** If
+\[
+d_i=\mathbb E[\partial_{\widehat B_i}h],
+\]
+singular Gaussian integration by parts gives
+\[
+\mathbb E[\widehat{\mathbf B}h]=Sd.
+\]
+The canonical TP correction is \(\mathbf p^\top d\). Orthogonalization gives
+\[
+\sum_\ell P_\ell\mathbb E[N_\ell h]
+=\mathbf p^\top S^+Sd.
+\]
+Their difference has squared \(L^2\) norm
+\[
+d^\top(I-S^+S)S(I-S^+S)d=0.
+\]
+The final sum in (6.1) is the explicit sum of matrix updates. ∎
+
+For every finite \(p\),
+\[
+\boxed{
+\|\mathcal A_jh\|_p\le C_{j,p}\|h\|_2,
+}
+\]
+where
+\[
+C_{j,p}
+=
+\|Z\|_p+\sum_\ell\|P_\ell\|_p
++\sum_{i<j}|\alpha_i|\|p_i\|_p\|h_i\|_2.
+\tag{6.2}
+\]
+These constants are finite at the fixed state. No lower bound on a nonzero Gram eigenvalue is required.
+
+The same Stein calculation proves the adjoint identity
+\[
+\boxed{\mathbb E[p_j\mathcal A_jh]=\mathbb E[b_jh].}
+\tag{6.3}
+\]
+
+## Lemma `effective_step_regularization` — **proved**
+
+At state \(j\), abbreviate its variables by \(u,a,h,z,p,b,c\). Define
+\[
+h_\alpha=\phi(u+\alpha c),\qquad
+q_\alpha=\mathbb E[hh_\alpha],
+\]
+\[
+w_\alpha=\mathcal A_jh_\alpha+\alpha pq_\alpha,
+\]
+\[
+\Phi_j(\eta,\alpha)
+=
+\mathbb E[(a+\alpha z)\phi(w_\alpha)].
+\tag{6.4}
+\]
+This is the TP output of one auxiliary effective step \(\alpha\).
+
+For every finite \(R\), \(\Phi_j\) is \(C^2\) in \(\alpha\) on \([-R,R]\). Put
+\[
+c_2=\|c\|_2,\quad c_4=\|c\|_4,\quad
+a_2=\|a\|_2,\quad p_2=\|p\|_2,\quad p_4=\|p\|_4,
+\]
+\[
+\begin{aligned}
+W_{1,2}&=C_{j,2}c_2+p_2(1+Rc_2),\\
+W_{1,4}&=C_{j,4}c_2+p_4(1+Rc_2),\\
+W_{2,2}&=C_{j,2}c_4^2+p_2(2c_2+Rc_4^2).
+\end{aligned}
+\]
+Then
+\[
+\boxed{
+|\partial_\alpha^2\Phi_j|
+\le
+2W_{1,2}+(a_2+R)(W_{1,4}^2+W_{2,2}).
+}
+\tag{6.5}
+\]
+
+**Proof.** The column derivatives
+\[
+h_\alpha'=d(u+\alpha c)c,\qquad
+h_\alpha''=d'(u+\alpha c)c^2
+\]
+are dominated by \(|c|\) and \(|c|^2\). Every needed moment is finite because finite tanh TP coordinate expressions and their formal derivative graphs have polynomial Gaussian envelopes; an explicit envelope construction is given in the next section.
+
+The bounded linear map (6.2) transfers \(L^2\) derivatives to row \(L^p\). Differentiating (6.4) in \(L^1\), using bounded tanh derivatives, Taylor's remainder, and Hölder, gives (6.5). Thus expectation is applied to an \(L^1\) derivative; no width-limit derivative is taken.
+
+At zero step, (6.3) gives
+\[
+\boxed{
+\partial_\alpha\Phi_j(\eta,0)
+=
+K_j
+=
+\mathbb E z_j^2
++\mathbb E h_j^2\,\mathbb E p_j^2
++\mathbb E c_j^2.
+}
+\tag{6.6}
+\]
+∎
+
+## Theorem `all_horizon_residual_factorization` — **proved**
+
+Define
+\[
+\bar K_{j+1}(\eta)
+=
+\int_0^1
+\partial_\alpha\Phi_j(\eta,-t\eta r_j(\eta))\,dt,
+\]
+\[
+g_{j+1}(\eta)=1-\eta\bar K_{j+1}(\eta).
+\tag{6.7}
+\]
+Then
+\[
+\boxed{
+r_{j+1}=r_jg_{j+1},\qquad
+r_T=r_1\prod_{t=2}^Tg_t.
+}
+\tag{6.8}
+\]
+
+**Proof.** The TP update substitutes \(\alpha=-\eta r_j\) in (6.4). The fundamental theorem of calculus gives
+\[
+\Phi_j(\eta,-\eta r_j)-\Phi_j(\eta,0)
+=
+-\eta r_j\int_0^1
+\partial_\alpha\Phi_j(\eta,-t\eta r_j)\,dt.
+\]
+Since \(\Phi_j(\eta,0)=f_j^\infty\), this is the first identity. Induction gives the product.
+
+If \(r_j=0\), the step is zero and
+\[
+g_{j+1}=1-\eta K_j.
+\tag{6.9}
+\]
+All later states at that learning rate remain equal to state \(j\). ∎
+
+In particular, with \(Z_T(I)=\{\eta\in I:r_T(\eta)=0\}\),
+\[
+\boxed{
+Z_T(I)=Z_1(I)\cup\bigcup_{t=2}^T\{\eta\in I:g_t(\eta)=0\},
+\qquad
+Z_T(I)\subseteq Z_{T+1}(I).
+}
+\tag{6.10}
+\]
+
+Combining this with Section 4 proves:
+
+## Theorem `global_nonuniqueness_all_horizons` — **proved**
+
+For every fixed \(T\ge2\),
+\[
+\boxed{
+\{\eta_{\mathrm{new}},\eta_1^*\}
+\subseteq
+\operatorname*{argmin}_{[1/4,5]}L_T,
+\qquad
+\eta_{\mathrm{new}}\in(3/10,92/25).
+}
+\tag{6.11}
+\]
+Both minimisers have zero loss.
+
+Your already-formalised argmin-set transfer theorem therefore applies to a genuinely non-singleton limiting minimiser set at every such horizon.
+
+---
+
+# 7. Smoothness, zero growth, and the obstruction to a distinct-root count
+
+## Lemma `smooth_finite_tanh_tp_moments` — **proved**
+
+Every scalar moment of a fixed finite tanh TP is \(C^\infty\) in its scalar parameters, including at singular covariance matrices. This asserts smoothness, **not real analyticity**.
+
+Here are the domination and rank-degeneracy details.
+
+### Explicit polynomial envelopes
+
+Assign \((B,D)\) to an expression \(E(x)\) when
+\[
+|E(x)|\le B(1+\|x\|_1)^D.
+\]
+Use these rules:
+
+| Expression | Envelope |
+|---|---|
+| \(x_i\) | \((1,1)\) |
+| scalar bounded by \(b\) | \((b,0)\) |
+| \(E_1\pm E_2\) | \((B_1+B_2,\max(D_1,D_2))\) |
+| \(E_1E_2\) | \((B_1B_2,D_1+D_2)\) |
+| \(\tanh^{(k)}(E)\) | \((2^kk!,0)\) |
+
+Apply the same rules to every formal derivative graph.
+
+If an \(m\)-dimensional hat covariance \(C\) has trace at most \(L\), set
+\[
+A=2m+L+1,\qquad W=1+\sum_{i=1}^m|Z_i|,
+\]
+\[
+M_m(0)=1,\qquad
+M_m(d)=(m+1)^d(2d-1)!!\quad(d\ge1).
+\]
+For \(0\le\varepsilon\le1\),
+\[
+1+\|(C+\varepsilon I)^{1/2}Z\|_1\le AW,\qquad
+\mathbb EW^d\le M_m(d).
+\]
+Thus
+\[
+\boxed{
+|E((C+\varepsilon I)^{1/2}Z)|
+\le BA^DW^D,
+\quad
+\mathbb E|E|\le BA^DM_m(D).
+}
+\tag{7.1}
+\]
+A new hat whose input has envelope \((B,D)\) has variance at most
+\[
+B^2A^{2D}M_m(2D).
+\tag{7.2}
+\]
+This provides an explicit recursive trace bound for the next query.
+
+For \(R\ge1\), with \(e=\max(D,1)\), the discarded expectation is at most
+\[
+\boxed{
+\frac{BA^DM_m(2e)}{R^e}.
+}
+\tag{7.3}
+\]
+
+### Gaussian covariance differentiation at singular matrices
+
+For PSD \(C_0,C_1\), write \(C_t=(1-t)C_0+tC_1\). For smooth \(\varphi\) with the preceding derivative envelopes,
+\[
+\begin{aligned}
+&\mathbb E\varphi(C_1^{1/2}Z)
+-\mathbb E\varphi(C_0^{1/2}Z)\\
+&\quad=
+\frac12\int_0^1
+\sum_{a,b}(C_1-C_0)_{ab}
+\mathbb E[\partial_{ab}\varphi(C_t^{1/2}Z)]\,dt.
+\end{aligned}
+\tag{7.4}
+\]
+
+To prove this, first replace \(C_t\) by \(C_t+\varepsilon I\). Differentiating its Gaussian density gives
+\[
+\partial_t\rho
+=\frac12\sum_{a,b}(C_1-C_0)_{ab}\partial_{ab}\rho.
+\]
+Two integrations by parts move the derivatives to \(\varphi\). For fixed \(\varepsilon>0\), polynomial times Gaussian decay justifies both operations. Then let \(\varepsilon\downarrow0\), using (7.1) for the second-derivative graphs, uniformly in \(t,\varepsilon\).
+
+Consequently, for smoothly varying covariance and test function,
+\[
+\partial_\theta\mathbb E[\varphi(X_\theta,\theta)]
+=
+\mathbb E[\partial_\theta\varphi(X_\theta,\theta)]
++\frac12\sum_{a,b}C'_{ab}(\theta)
+\mathbb E[\partial_{ab}\varphi(X_\theta,\theta)].
+\tag{7.5}
+\]
+The formula remains valid at rank changes.
+
+Induct over the canonical TP graph and then over derivative order. Covariance entries are expectations of products of prior inputs; correction coefficients are expectations of formal hat derivatives. Every derivative appearing in (7.5) has an envelope obtained from the displayed finite rules. This proves \(C^\infty\) regularity without Gram inverses.
+
+For the factors, a compact parameter box is explicit. If \(0\le\eta\le5\), the total absolute effective step through stage \(j\) is at most
+\[
+2(6^j-1),
+\]
+because \(|a_j|\le|V|+\sum_{i<j}|\alpha_i|\). Hence
+\[
+|r_j|\le2\cdot6^j,
+\]
+and the auxiliary segment lies inside
+\[
+(\eta,\alpha)\in[0,5]\times[-10\cdot6^j,10\cdot6^j].
+\tag{7.6}
+\]
+The envelope bounds dominate all derivatives on this box. Integration in \(t\in[0,1]\) therefore preserves smoothness of \(g_{j+1}\). ∎
+
+## Theorem `new_zero_or_resonance` — **proved**
+
+Let \(\eta_*=\eta_1^*\), and define
+\[
+\lambda_*=1-\eta_*K_1(\eta_*).
+\]
+By the local certificate,
+\[
+\boxed{\lambda_*\le-427/125<-3.}
+\tag{7.7}
+\]
+
+For every \(t\ge2\),
+\[
+g_t(0)=1,\qquad g_t(\eta_*)=\lambda_*<0.
+\]
+The second equality holds because every state after the first is frozen at \(\eta_*\). By continuity,
+\[
+\boxed{
+\forall t\ge2,\quad
+\exists\xi_t\in(0,\eta_*):g_t(\xi_t)=0.
+}
+\tag{7.8}
+\]
+
+If \(\xi_t\notin Z_{t-1}\), this is a new distinct residual zero. If \(\xi_t\in Z_{t-1}\), let \(j\) be its first hitting time. Its state is frozen after \(j\), so
+\[
+g_t(\xi_t)=1-\xi_tK_j(\xi_t).
+\]
+Therefore
+\[
+\boxed{\xi_tK_j(\xi_t)=1.}
+\tag{7.9}
+\]
+
+Thus each step introduces a new zero **or** an earlier zero is resonant in the precise sense (7.9). If every previously reached zero is nonresonant, each step adds a distinct zero. That nonresonance condition has not been certified globally for this network.
+
+This explains the obstruction to inferring an exact count from the product formula. The frozen-kernel example exhibits the resonance mechanism directly: all factors vanish at the same point \(1/K\).
+
+## Theorem `vanishing_order_count` — **proved**
+
+For every \(T\ge2\), there are distinct points \(z_1,\ldots,z_m\in(0,\eta_*]\) and positive integers \(d_1,\ldots,d_m\) such that
+\[
+\sum_i d_i=T,\qquad
+r_T^{(\ell)}(z_i)=0\quad(0\le\ell<d_i).
+\tag{7.10}
+\]
+
+**Proof.** Select one zero \(\xi_t\) from (7.8) for each factor \(g_t\), and include \(\eta_*\) for the factor \(r_1\). Group coincident selected points. If \(d_i\) factors vanish at \(z_i\), distributing fewer than \(d_i\) derivatives among the factors leaves one of them undifferentiated. Every term in the product rule therefore vanishes. ∎
+
+This is a precise “at least \(T\) zeros counted with multiplicity” statement that also permits flat or accumulating zeros. It does **not** imply \(T\) distinct zeros, or finiteness of the zero set.
+
+The persistent root itself stays simple:
+\[
+\boxed{
+r_T'(\eta_*)
+=
+F'(\eta_*)\lambda_*^{T-1},
+\qquad
+|r_T'(\eta_*)|
+\ge\frac1{1024}\left(\frac{427}{125}\right)^{T-1}.
+}
+\tag{7.11}
+\]
+Its crossing orientation alternates. The remaining selected vanishing orders occur strictly below \(\eta_*\).
+
+The previously proved explicit local interval also remains valid:
+\[
+J_T=
+[\eta_*-2^{-14T-25},\eta_*+2^{-14T-25}],
+\]
+\[
+|r_T(\eta)|\ge\frac{2^{T-1}}{1024}|\eta-\eta_*|
+\quad(\eta\in J_T).
+\tag{7.12}
+\]
+For \(T=3\), this is radius \(2^{-67}\) and separation constant \(1/256\). It is a local result, not a classification on \([1/4,5]\).
+
+---
+
+# 8. Numerical evidence for the requested global theorem
+
+**Numerical only.** I evaluated the reduced limiting law, rather than another finite-width network. The diagnostic uses tensor-product Gauss–Hermite quadrature for the two outer integrals and Gauss–Hermite quadrature for \(\Psi,\Psi_m\).
+
+| Outer / inner order | Root found in \((1.3,1.8)\) | Centred-difference \(g'\), step \(10^{-4}\) |
+|---|---:|---:|
+| \(192/128\) | \(1.5195404453\) | \(-0.97462948\) |
+| \(256/192\) | \(1.5195404413\) | \(-0.97462974\) |
+
+At order \(256/192\):
+
+| \(\eta\) | Numerical \(f_2^\infty(\eta)\) | Numerical \(g(\eta)\) |
+|---:|---:|---:|
+| \(1.4\) | \(0.96359454\) | \(0.11214496\) |
+| \(1.5\) | \(0.99429941\) | \(0.01892620\) |
+| \(1.52\) | \(1.00013291\) | \(-0.00044797\) |
+| \(1.7\) | \(1.04822175\) | \(-0.18636426\) |
+| \(3.68\) | \(1.00843842\) | \(-4.71990094\) |
+| \(3.72\) | \(0.99159745\) | \(-4.88275912\) |
+| \(5\) | \(0.09671550\) | \(-9.37296928\) |
+
+The diagnostic is available as [two_step_limit_numerical.py](https://chatgpt.com/library?file_id=libfile_2b6f03cca5d88191ba984edccdbbdbcd&account_id=personal). Its header and output explicitly state that it is **not a proof certificate**.
+
+Agreement between orders is not an error bound. In particular, increasing the outer order from \(192\) to \(256\) changes the value at \(\eta=5\) by about \(4.4\times10^{-5}\). Neither these samples nor the derivative estimates prove the absence of additional roots.
+
+**Heuristic — certificate design only.** A broad bracket such as \([7/5,17/10]\) has substantially more numerical sign margin than a narrow bracket around \(1.52\). But I have not established uniform inequalities such as \(g'\le-1/2\) on that bracket or \(g\le-1/16\) throughout its right complement.
+
+The exact status is therefore:
+
+- **Proved:** the full TP-to-factor identification; exact factorisation at every fixed horizon; at least two global zero-loss minimisers on \([1/4,5]\) for every \(T\ge2\); the new-zero-or-resonance dichotomy; and the vanishing-order count.
+- **Numerical, not proved:** exactly two zeros at \(T=2\), the additional root’s enclosure inside \((1,2)\), the requested global separation constant, and exact distinct-root counts or locations at \(T=3\) and beyond.
+- **Proved correction:** \(1/(TK)\) is a tangent-line estimate. The exact frozen-kernel optimum is \(1/K\).
