@@ -55,7 +55,7 @@ TANH_ONE_STEP_LR_TRANSFER = Claim(
 )
 
 _SP_USED_BY = ("the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_"
-               "sp_tanh.py checks `SPTanh.genxStep` against the engine's SP init stds and one shared SGD lr)")
+               "sp_tanh.py checks `SPTanh.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr)")
 
 SP_TANH_MIN_ARGMIN_RATE = Claim(
     name="sp_tanh_min_argmin_rate",

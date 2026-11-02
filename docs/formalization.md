@@ -275,7 +275,7 @@ Statement review (what each says; what it does not):
   P(|nη̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, ½)²) with explicit `rateConst`; so not every measurable selector
   converges to one η* > 0. Not proved: anything about other selectors (p6's order-one random
   branch and (1.2)); D_1(0) ≈ 1e22, so the bound is the n^-½ rate, vacuous at real widths. The engine tie is
-  `test_learning_rate_transfer_sp_tanh.py` (SP init stds, one shared SGD lr), not a Lean theorem about `derive_for`.
+  `test_learning_rate_transfer_sp_tanh.py` (the engine's W_in / W_h1 init, SP's W_out init and shared lr), not a Lean theorem about `derive_for`.
 - [x] **Proved in Lean:** uniform loss error plus quadratic growth gives the explicit fourth-root argmin bound
   (`argmin_fourth_root_rate`); finite-net tails cover the executed T-step output under `TrainingPivots`.
 - [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the

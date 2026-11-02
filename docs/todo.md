@@ -1290,8 +1290,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   one-step zero-readout rates (loss exactly (ηqₙ − 1)²/2: LLN rates for one feature moment, not the T-step network),
   and arbitrary-T stability at a sample-dependent η_n → deterministic η₀ are proved in Lean. Linear SP witness, all
   groups trained: the smallest compact argmin →P 0, the largest does not →P 0. SP tanh, all groups trained, any fixed T:
-  nη̂_min = 1/K + O_P(n^-½). Open: p6's order-one random branch a* = √(2/π)(1 + e^{2q}) and its
-  no-selector-transfer form (1.2) (unproved here); a constant usable at real widths (and free of T). First missing lemmas:
+  nη̂_min = 1/K + O_P(n^-½). Open: a selector bounded away from 0 with probability ≥ p > 0 (then no selector
+  transfers, p6 (1.2)), and p6's law a* = √(2/π)(1 + e^{2q}). First missing piece: a uniform-in-n lower bound on
+  P(r₁ changes sign on [c, η̄]). At order-one η, tanh(h'_i) saturates to −sign(η r₀ g_i) off O(n^-½) transition
+  coordinates, so r₁/√n ≈ −m sign r₀ + η|r₀|Ŝ, Ŝ = Σ z_i sign(g_i)/√n; needs the deterministic saturation error
+  (p6 Lemmas 5.1–5.3, 6.1) and P(Ŝ > s, |r₀| ∈ [ρ₁, ρ₂]) ≥ p (Ŝ is not Gaussian given (u, A)). First missing lemmas:
   root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
   fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
   unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one

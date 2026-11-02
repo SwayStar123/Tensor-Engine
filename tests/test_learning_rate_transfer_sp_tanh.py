@@ -1,5 +1,5 @@
-"""`SPTanh`: the engine's init stds at SP (fan-in W_out) with one shared `EngineOptimizer` SGD lr, on a hand-built
-forward of the `mlp` graph, step like a torch twin of `Programs.GenX` at raw rates eta/n, eta, eta n."""
+"""`SPTanh`: SP on the engine's `mlp` graph (the engine's W_in / W_h1 init, SP's fan-in W_out init and one shared
+`EngineOptimizer` SGD lr, set by hand) steps like a torch twin of `Programs.GenX` at raw rates eta/n, eta, eta n."""
 from fractions import Fraction
 
 import pytest
@@ -18,13 +18,14 @@ def _graph():
     return mlp(depth=2, act="tanh", biases=False)
 
 
-def _mup_rules():
+def _rules():
     return parameterize(derive_for(_graph(), SGD), SGD)
 
 
-def _sp_init_rules():
-    """The engine at SP's init (`init=` override: W_out at the fan-in scale)."""
-    return parameterize(derive_for(_graph(), SGD, init={"W_in": Mono(), "W_h1": FAN_IN, "W_out": FAN_IN}), SGD)
+def _sp_init_stds(rules, n):
+    """The engine's W_in / W_h1 init stds; SP's W_out std is fan-in, n^-1/2 (the engine's μP gives n^-1)."""
+    return {"W_in": rules["W_in"].init_std.value({"width": n}), "W_h1": rules["W_h1"].init_std.value({"width": n}),
+            "W_out": FAN_IN.value({"width": n})}
 
 
 def _draws(n, seed):
@@ -60,11 +61,9 @@ def _genx_steps(raw, eta, steps):
 
 
 def _engine_params(draws, rules):
-    """Engine-gauge parameters: the draws times the rules' init stds."""
-    n = draws[0].shape[0]
-    return {"W_in": draws[0] * rules["W_in"].init_std.value({"width": n}),
-            "W_h1": draws[1] * rules["W_h1"].init_std.value({"width": n}),
-            "W_out": (draws[2] * rules["W_out"].init_std.value({"width": n}))[None]}
+    """Engine-gauge parameters: the draws times SP's init stds."""
+    std = _sp_init_stds(rules, draws[0].shape[0])
+    return {"W_in": draws[0] * std["W_in"], "W_h1": draws[1] * std["W_h1"], "W_out": (draws[2] * std["W_out"])[None]}
 
 
 def _engine_output(params):
@@ -85,15 +84,13 @@ def _engine_steps(draws, eta, steps, rules):
     return {k: p.detach() for k, p in params.items()}
 
 
-def test_sp_shares_init_with_engine_and_changes_readout_and_lr():
-    """The engine emits SP's init (override) but not SP's lr: it has no shared-lr option, so SP's lr is the
-    explicit exponent 0 on every group, which the engine's rule for the same init does not give."""
-    mup, sp = _mup_rules(), _sp_init_rules()
-    assert {k: r.init_std for k, r in mup.items()} == {"W_in": Mono(), "W_h1": FAN_IN, "W_out": Mono.of(width=-1)}
-    assert {k: r.init_std for k, r in sp.items()} == {"W_in": Mono(), "W_h1": FAN_IN, "W_out": FAN_IN}
-    assert {k: r.lr for k, r in mup.items()} == {"W_in": Mono.of(width=1), "W_h1": Mono(), "W_out": Mono.of(width=-1)}
-    assert {k: r.lr for k, r in sp.items()} == {"W_in": Mono(), "W_h1": Mono.of(width=-1), "W_out": Mono.of(width=-1)}
-    assert all(r.multiplier == Mono() for r in sp.values())
+def test_sp_differs_from_engine_in_readout_init_and_lr():
+    """SP keeps the engine's W_in / W_h1 init and unit multipliers (so the forward below is the engine's); it changes
+    the W_out init (n^-1 to n^-1/2) and the lr exponents (1, 0, -1 to one shared constant)."""
+    rules = _rules()
+    assert {k: r.init_std for k, r in rules.items()} == {"W_in": Mono(), "W_h1": FAN_IN, "W_out": Mono.of(width=-1)}
+    assert {k: r.lr for k, r in rules.items()} == {"W_in": Mono.of(width=1), "W_h1": Mono(), "W_out": Mono.of(width=-1)}
+    assert all(r.multiplier == Mono() for r in rules.values())
 
 
 @pytest.mark.parametrize("seed", [0, 1])
@@ -101,7 +98,7 @@ def test_sp_shares_init_with_engine_and_changes_readout_and_lr():
 @pytest.mark.parametrize("steps", [1, 2, 3])
 def test_engine_sp_steps_are_genx_steps(steps, kappa, seed):
     """T shared-lr SGD steps (eta = kappa / n) give GenX's output after its T steps at rates eta/n, eta, eta n."""
-    rules = _sp_init_rules()
+    rules = _rules()
     for n in (17, 41, 96):
         draws, eta = _draws(n, seed), kappa / n
         initial = _engine_output(_engine_params(draws, rules))

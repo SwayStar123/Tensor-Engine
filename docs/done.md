@@ -1,7 +1,7 @@
 # Done
 - **SP tanh smallest-argmin rate (2026-11-02).** `sp_tanh_min_argmin_rate`, `sp_tanh_no_uniform_transfer` (area
   LrTransfer, `LearningRateTransfer/SPTanh/`): p6 §3/§11 at every fixed T by high-probability events;
-  `test_learning_rate_transfer_sp_tanh.py` ties GenX's SP step to the engine's SP init and one shared SGD lr.
+  `test_learning_rate_transfer_sp_tanh.py` ties GenX's SP step to the engine's `mlp` graph and hidden init.
 - **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
   transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
   `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
