@@ -392,6 +392,7 @@ RESEARCH_AREA_REASONS = {
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
+    "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
 }

@@ -1174,6 +1174,16 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   with a rate; relu training rate (`KinksOK` alone gives n^-1/4: findings 2026-11-01; a margin condition restores
   n^-1/2); a training-coefficient width (exact limit moments of the engine's training program)
 
+## L4 — long training (task 57, #80; `claims/uniform_in_time.py`, `Proofs/UniformInTime/`)
+- [x] `uniform_in_time` / `uniform_in_time_order_one`: the executed μP two-hidden-layer tanh net (single input, squared
+  loss, SGD at fixed η, Gaussian init) converges to the repo's fixed-time limit (`tExec_out_limit_free`) uniformly over
+  all t, in probability; small targets (η ≤ 1/784, |y| ≤ 2⁻⁷⁹) and order-one targets (|y| ≤ 1, η ≤ 2⁻⁹⁶⁰). The
+  init event's bound is vacuous below n ≈ 2⁶⁴ (order-one) and n ≈ 2¹⁵⁸ (small target).
+- [x] `feature_learning`: for η|y| ≤ 1/98304 (both basins), y ≠ 0, one step moves the
+  first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η²y² with probability → 1, c ≥ 2⁻³⁸ width-independent (non-lazy SGD).
+- [ ] Several inputs, all-time rates, Adam (`docs/research/uniform_in_time.md` §7–8); lr scaled with duration collapses
+  (§6), so this backs the horizon reading at fixed lr only, not `sde`'s duration factors.
+
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
 network form is restated for every MLP instance, batch programs included (`*_network_law`, `netLawD`).

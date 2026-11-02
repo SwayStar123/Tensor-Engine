@@ -46,29 +46,42 @@ every line as predicted).
 | #70 | 42 | ViT per-group diagnostic: per-role base constants, not exponents; Llama norm-gain lr is a theory lead (todo 10.7); undocumented lr·wd coupling under torch AdamW | self-check done (head 1e4a985); stacked on #53; lands after train 5b |
 | #71 | 37 | route √k: experts' own changes add as √k; routed output 0 along granularity; engine an asymptotic upper bound for SGD / Adam / Muon, with finite-size shares stated (`selected-mean centering`, `row-space share`, `routed flat-update rise`); shared-input correlation in closed form | self-check done (head 8382f938); builds on #49: lands with or after it |
 | #74 | 29 | rule language 2: 4-channel Lean model, 36/40 kinds from one source (mix being ported), 0 differences on 360k cases, derivation golden identical | lead self-check; lands after #73 and train 5b (port #55's `Rules/` arm and #57's new kinds), own full suite |
-| #83 | 53/P4 | **unconditional nonlinear lr transfer**: `tanh_one_step_lr_transfer` (executed Gaussian μP tanh MLP, one SGD step, y = 1/512): every measurable argmin selector on [1/2, 2] → the unique η* in probability | cloud round running (`task53-cloud-round`); stacked on cl-astra-53 → cl-rates (#67) |
+| #83 | 53/P4 | **unconditional nonlinear lr transfer** `tanh_one_step_lr_transfer` with the |η − η*|/1024 separation bound (standard axioms; LrTransfer claim + engine bridge test; 9 research headlines in `EXTRA_THEOREMS`) | code + statement reviews clean, doc qualifiers in 73eb623f; ready for the train after cl-rates/#67 (fast tier + `test_frontier_replicas.py` in that train) |
 | #75 | 57 | long training: proofs real, value low | to be folded into #80 and closed by the moonshots lead |
-| #76 | 55 | TP CLT round 4 (85a126c8): one depth-l joint energy/statistic theorem (statements sound, reviewed); shipped-GraphModel variance test | `task55-mapfix` running: formalization map + symmetric tolerance band; then a quick re-review of the test; lands after train 6 |
-| #77 | 54 | block depth 2, round 3: sound; α = 1 has a Θ(1) relative gap at an explicit point; α = ½ is absolute O(L^-½) | moonshots lead: 4 framing fixes + symmetric α = ½ round (stacked); after train 6; symmetric α = ½ round on `cl-bd2-sym` running in the cloud (`task54-round4-sym`) |
+| #76 | 55 | TP CLT: depth-l joint energy/statistic CLT, single-input MLPs, kernel randomness kept; shipped-GraphModel variance test with a correct pre-sampling band | **ready** (943bda2d, re-reviewed); lands in the train after train 6 (base cl-rates). Follow-up: the multi-input Gram CLT |
+| #77 | 54 | block depth 2, round 3: sound; α = 1 has a Θ(1) relative gap at an explicit point; α = ½ is absolute O(L^-½) | fixed at 1371042f9 (Norm-free DepthRay lemmas split out, Norm budgets 184/190 and 122/130); lands with #81 after train 6 |
 | #78 | 56 | VarDim, commensurate Master Theorem (ρ on transposes, moment feedback, Ż = d·X, SiLU universality witnesses) | re-review passed (6c1d2e26); two nits to the moonshots lead; lands after train 6 (base `cl-tp-universal`) |
 | #79 | 56/P3 | VarDim real ratios: unconditional, one deterministic limit F (bridge reviewed, correct) | identification round running (`task56-identify`): witness + doc wording on #79, then F = E ψ(Z_ρ) on cl-vardim-ident |
-| #80 | 57/P1 | uniform-in-time: small-target and order-one all-time theorems + feature learning; Final.lean built fresh (4848 jobs), fast tier 8910/0, claims wired | cloud round done (c3967b8); moonshots lead: merge the feature claims into one, add the derive_for tie test, final verdict → merge to master |
-| #81 | 54 | symmetric block-depth-2 separation (statements sound) | fix round running (`task54-fixround`): #77 breaks the formalization map and the Norm import budgets; wording; then the post-train-6 train with #77 |
-| #82 | 58 | Lean audit fixes: 14 real must-fix + 2 spot-check misses fixed; self-check closed 4 more (product change moments, moving-beta step bound, Adafactor/Adam-mini damping Lean); derivation golden unchanged | self-check done (1c032122); fresh review of its follow-up commits running; lands after #74 (HDEPTH Lean overlap) |
-| `cl-vardim-ident` | 56/P3b | identification lemmas proved (Gaussian covariance, normal equations, PSD square root, with witnesses) | §5.6 continuity induction: a cloud round after the #79 bridge |
+| #81 | 54 | symmetric block-depth-2 separation (statements sound) | code review clean; the cleanups are applied at 2c7a2a4fc (`wOf_meas` dropped, `opNormLe_neg`/`flipBlk` moved, imports minimal; build 4964 jobs, 272 passed); post-train-6 train with #77 |
+| #82 | 58 | Lean audit fixes: 14 real must-fix + 2 spot-check misses fixed; self-check closed 4 more (product change moments, moving-beta step bound, Adafactor/Adam-mini damping Lean); derivation golden unchanged | independent review: Lean sound, fix first (moving-beta assumption misses hybrid memory and differing clocks; an exact assert weakened to a subset check; Θ vs ≤ wording; kept-axis bilinear ops). Fix round `task58-fixround` running, then a re-review. Lands after #74 (HDEPTH Lean overlap) |
+| #86 | 56/P3b | **real-ratio VarDim Master Theorem with the limit identified**: `netsor_master_vardim_real_lipschitz` → E ψ(Z_ρ) (exact agreement at rational ρ, continuity incl. singular covariances, tanh witness at (√2, 1), engine test at an irrational shape) | statement review clean (should-fixes in eb7d8a1c: evaluator moved into the claim); tanh lemmas deduped (full build 5066 jobs, 279 passed; the `Propagate.lean` edit is unreviewed, so the train reviews it); #78 → #79 → #86 one train after train 6 |
+
+Running rounds (2026-11-02):
+- `task55-gram` → `cl-clt-gram` (from `cl-clt`): `layered_gram_statistic_joint_clt` plus 55.md goals 1 and 4.
+- `tp-reuse-shape-path` → `cl-tp-reuse` (from `cl-vardim-ident`): tp/program.py forward reuse of Aᵀ outputs; the VarDim real test moves to the shape path.
+- `task52-fast` → PR #87 (`cl-fast`): fast tier 15:33→12:46, full suite 1:03→0:48, a one-module Lean edit 2 h→6:49 (lean-cache branches); targets missed; self-check round sent with the next wins (LP memo on #72, attention-mask test, tail engine hot paths).
+- Formalisation rounds from pro answers (lead triage; all unverified until reviewed):
+  - `task53-order-one-cert` → `cl-lr53-o2` (p4b): unconditional order-one transfer on the wide window [1, 5] via a chunked `decide +kernel` certificate.
+  - `p8-adam-uniform` → `cl-adam-uniform` (master): Adam all-time width limit.
+  - `p6-sp-no-transfer` → `cl-lr53-sp`: tanh SP rate n·η̂_min → 1/K_SP and no transfer. p6's order-one random branch is unproved and goes to findings only once formalised.
+  - `p5-argmin-set` → `cl-lr53-set`: argmin-set transfer at every T, crossing stability, non-collapse. p5 part (b) is skipped: its y = 2^(−2^40) instance is uniqueness by window choice.
+  - `p7-vardim-deg1` → `cl-vardim-pl1`: degree-1 pseudo-Lipschitz tests (x²) plus Lipschitz NETSOR⊤+.
+  - Follow-up pro prompts to paste: P5b_two_step_order_one, P7b_uniform_moments.
+- `hyper-residual-soundness` → `cl-hyperres` (snorlax): fixes or states the #59 depth-tied `hyper_residual` gap.
+- `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
+- Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. The certificate round `task53-order-one-cert` is running.
 
 Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
 - **Moonshots (tasks 53–57, gpt-6-pro P1–P3):** owned by the local moonshots lead (task 60, an Agent subagent of the CTO session). Forward pasted astra / pro results to it; it opens draft PRs and reports when one is ready for a train.
   Train placement (lead's proposal, accepted):
-  - #80 lands on master on its own.
   - #79 lands with #78; #78's two nits are on #79's branch (fd23e3b2).
   - #83 lands after `cl-rates` / #67 (train 6).
   - #77 and `cl-bd2-sym` land after train 6.
   - `cl-vardim-ident` follows #79.
 
-  Session 1 finished on 2026-11-02. Resume the lead (SendMessage to its agent) with each cloud result: #77 round 4, the #79 bridge, #80 and #83.
+  Session 1 finished on 2026-11-02. Resume the lead (SendMessage to its agent) with each cloud result: #77 round 4, the #79 bridge and #83.
 - **Astra stretch goals 53–57** (Codex Cloud, `gpt-6-astra` at `ultra`, launched 2026-11-01; prompt =
   `astra_preamble.md` + the task file): 53 `task_e_6ae7357bad888333aa1a0269dc1d7b64` (on `cl-rates`), 54
   `task_e_6ae7358a84fc8333a6872d5fed5205ea` (`cl-depth-limit`), 55 `task_e_6ae73592d74883339759f08aed6b5e55`
@@ -79,7 +92,7 @@ Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). 
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
-  Train 6 (Lean TP: #51 #62–#69): task 59, launched 2026-11-01.
+  Train 6 (Lean TP: #51 #62–#69): task 59, launched 2026-11-01. Train 5b (task 51) resumed 2026-11-02 06:32 on bulbasaur after its weekly reset; it merges master (#73 + #72) first.
   Train 6's #51 × train-4 merge: start from #65's resolution (f0a26916) rather than redoing it.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
@@ -106,7 +119,7 @@ Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). 
 - The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
 
 ## Follow-ups after train 5
-- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (stated, not fixed).
+- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (round `hyper-residual-soundness` running).
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.

@@ -78,3 +78,4 @@ import TensorEngine.Axioms.AdamSde
 import TensorEngine.Axioms.AdamSdeLimit
 import TensorEngine.Axioms.AdamSdeVariants
 import TensorEngine.Axioms.StreamTransport
+import TensorEngine.Axioms.UniformInTime
