@@ -22,6 +22,7 @@ from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
+from tensor_engine.primitives.softmax import noted_visibility
 from tensor_engine.primitives.stop_gradient import stop_gradient
 from tensor_engine.provenance import correlated_operands
 from tensor_engine.solve import resolve_assumptions
@@ -316,6 +317,36 @@ def test_a_softmax_refuses_masked_logits_an_op_does_not_keep(shift):
     with pytest.raises(ValueError, match=f"the keys of .* are needed: {'offset' if shift == 'inf_offset' else shift} "
                                          ".* does not keep masked logits at -inf"):
         _shifted_window(shift)
+
+
+def _joined_window(join, seq=T):
+    """The window's masked logits through ``join`` (the graph and the joined logits)."""
+    g, masked, other, _, heads = _window_graph(seq)
+    rows = g.dim("rows", base_size=2)
+    table = [[min(abs(key - query), 1) for key in range(4)] for query in range(4)]
+    return g, masked, {
+        "concat": lambda: g.concat([masked, other], (heads,), "joined", along="positions"),
+        "mul": lambda: g.mul(masked, other, "joined"), "gain": lambda: g.gain(masked, "joined", (heads,)),
+        "bias": lambda: g.bias(masked, "joined"), "offset": lambda: g.offset(masked, "joined", value=1.0),
+        "scale": lambda: g.scale(masked, Mono(), "joined"),
+        "score_bias": lambda: g.score_bias(masked, "joined", rows, table, (heads,))}[join]()
+
+
+@pytest.mark.parametrize("builder", ["softmax", "sink_softmax"])
+@pytest.mark.parametrize("join", ["concat", "mul", "gain"])
+def test_given_keys_do_not_stand_in_for_an_underived_restriction(join, builder):
+    # the rows also see the joined plain keys (concat), or the -inf logits take an unknown sign (mul, gain)
+    g, _, joined = _joined_window(join)
+    with pytest.raises(ValueError, match=f"the keys of joined are needed: {join} joined "):
+        getattr(g, builder)(joined, "probs", mask="none", keys=g.seq)
+
+
+@pytest.mark.parametrize("join,kept", [("concat", False), ("mul", False), ("gain", False), ("bias", True),
+                                       ("offset", True), ("scale", True), ("score_bias", True)])
+def test_a_noted_visibility_is_read_only_through_ops_keeping_masked_logits(join, kept):
+    g, masked, joined = _joined_window(join, Mono())
+    note = Visibility("window", count=4)
+    assert noted_visibility(joined, SimpleNamespace(notes={masked: note})) == (note if kept else None)
 
 
 def test_a_score_bias_keeps_masked_logits():

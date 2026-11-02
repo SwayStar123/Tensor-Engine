@@ -167,8 +167,9 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
-    random matrix (`Primitive.law`), or a sum over a growing dim whose mean is exactly zero (a `Contraction` of the
-    output read independent: its CLT fluctuation, whose parity is the deterministic limit's)."""
+    random matrix (`Primitive.law`), or a sum over a growing dim read independent (a `Contraction` of the output: its
+    CLT fluctuation, whose parity is the deterministic limit's); a sum over data entries only has mean zero as stated
+    (`INDEPENDENT_DATA`: no shared mean), not exactly."""
     records = [c.coherent for c in out.contractions if c.op == name and c.of_output]
     return (out.law.get(name) == "gaussian" or bool(records) and not any(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))

@@ -19,6 +19,7 @@ from . import solve
 from .assumptions import Assumptions, NotDerived
 from .calculus import ADAM
 from .exponents import ONE, mono_max, ray_label, witness
+from .graph import Graph
 from .primitives import of
 from .rescaling import LAYER, STREAM, gauges
 from .roles import blocks
@@ -51,7 +52,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     those sizes."""
     from .parameterize import parameterize
     from .solve import derive_for
-    graph = getattr(model, "graph", model)
+    graph = model if isinstance(model, Graph) else model.graph
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
     elif derivation.graph is not graph:
@@ -84,7 +85,6 @@ EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss"
 
 def _unused(model) -> list[Finding]:
     """A trace's module parameters its forward never reads (a `Graph` has none outside it)."""
-    from .graph import Graph
     unused = () if isinstance(model, Graph) else model.unused
     return [Finding("dead", (name,), "the traced forward never reads it", "no gradient at all",
                     "remove it, or use it in forward") for name in unused]
@@ -94,7 +94,6 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
     """`lint`'s dead findings for ``model`` (``optimizer``, ``rules``: what a cancellation's rounding residue does under
     them; ``sizes``, ``seq``: as for `lint`), and the parameters dead whole in every layer, which `lint` projects out of
     the gauge directions (`rescaling.gauges`, ``ignored``)."""
-    from .graph import Graph
     from .liveness import Unexecuted, executed, liveness, ranges
     from .param_geometry import param_geometry
     graph, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)

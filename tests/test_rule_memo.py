@@ -32,6 +32,14 @@ def observed(run):
                     d.assumptions.propagation, claims, terms, sorted(map(repr, branches))))
 
 
+def counted_replays(monkeypatch) -> list:
+    """The entries the memo replays, in order."""
+    replays = []
+    replay = rule_memo._Entry.replay
+    monkeypatch.setattr(rule_memo._Entry, "replay", lambda entry, ctx: replays.append(entry) or replay(entry, ctx))
+    return replays
+
+
 def memo_off(monkeypatch):
     monkeypatch.setattr(rule_memo, "delta_terms",
                         lambda compute, op, xs, change, live, frozen, ctx: compute(op, xs, change, live, frozen, ctx))
@@ -93,9 +101,7 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     graph, evaluations_of = case()
     derived, derivation = observed(lambda: derive_for(graph, optimizer))
     evaluations = evaluations_of(derived)
-    replays = []
-    replay = rule_memo._Entry.replay
-    monkeypatch.setattr(rule_memo._Entry, "replay", lambda entry, ctx: replays.append(1) or replay(entry, ctx))
+    replays = counted_replays(monkeypatch)
     with_memo = [derivation] + [observed(run)[1] for run in evaluations]
     assert "violated" in with_memo[1] and replays      # the memo replayed calls in the evaluations compared
     monkeypatch.undo()
@@ -289,29 +295,42 @@ def _depth_writes(tied: bool):
     return _added_every_block("tied" if tied else "per block", L * -1)
 
 
-# pairs of derivations differing in one structural fact this train's rules read: writes identical in every block
+# derivations whose rules read structural facts this train added: writes identical in every block or not
 # (`roles.identical_writes` -> `Assumptions.depth_tied`), a selection a softmax router's gradient keeps or not
-# (`route.carried_selections` through `Primitive.local_along` returning an invariance kind), operands sharing a
-# lineage, and the zero set the lineage reads (`provenance.memoized`) on one graph
-FACT_PAIRS = {
-    "identical writes": [lambda tied=tied: derive_for(_depth_writes(tied), ADAM) for tied in (True, False)],
-    "carried selection": [lambda normalize=normalize: derive_for(moe_block(router="softmax", normalize=normalize), ADAM)
-                          for normalize in (False, True)],
-    "lineage": [lambda other=other: derive_for(_product(other), ADAM) for other in (False, True)],
-    "zero set": [lambda init=init: derive_for(_one_graph(), ADAM, init=init) for init in ({}, {"W_b": "zero"})],
+# (`route.carried_selections`), operands sharing a lineage or not, and a zero set (`provenance.memoized`)
+DERIVATIONS = {
+    **{f"writes tied={tied}": lambda tied=tied: derive_for(_depth_writes(tied), ADAM) for tied in (True, False)},
+    **{f"softmax router normalize={normalize}":
+       lambda normalize=normalize: derive_for(moe_block(router="softmax", normalize=normalize), ADAM)
+       for normalize in (False, True)},
+    **{f"product other_input={other}": lambda other=other: derive_for(_product(other), ADAM)
+       for other in (False, True)},
+    "zero W_b": lambda: derive_for(_one_graph(), ADAM, init={"W_b": "zero"}),
 }
 
 
-@pytest.mark.parametrize("fact", FACT_PAIRS)
-def test_a_shared_memo_keeps_derivations_apart_that_differ_in_one_structural_fact(monkeypatch, fact):
-    """Both derivations under one enclosing memo (entries of the first visible to the second): they differ, each equals
-    its unmemoised derivation, and the memo replayed calls."""
-    replays = []
-    replay = rule_memo._Entry.replay
-    monkeypatch.setattr(rule_memo._Entry, "replay", lambda entry, ctx: replays.append(1) or replay(entry, ctx))
-    with rule_memo.scope():
-        shared = [observed(run)[1] for run in FACT_PAIRS[fact]]
-    assert shared[0] != shared[1] and replays
+@pytest.mark.parametrize("derivation", DERIVATIONS)
+def test_replays_inside_a_derivation_reading_a_structural_fact_change_nothing(monkeypatch, derivation):
+    replays = counted_replays(monkeypatch)
+    memoised = observed(DERIVATIONS[derivation])[1]
+    assert replays
     monkeypatch.undo()
     memo_off(monkeypatch)
-    assert shared == [observed(run)[1] for run in FACT_PAIRS[fact]]
+    assert memoised == observed(DERIVATIONS[derivation])[1]
+
+
+def test_a_shared_memo_replays_no_entry_of_another_derivation_of_the_same_graph(monkeypatch):
+    """Two derivations of one graph (its ops the same objects) under one enclosing memo, differing in a zero set: the
+    second replays only its own entries (the key's `Assumptions` identity), and each equals its unmemoised result."""
+    runs = [lambda: derive_for(_one_graph(), ADAM), DERIVATIONS["zero W_b"]]
+    replays = counted_replays(monkeypatch)
+    with rule_memo.scope():
+        first = observed(runs[0])[1]
+        recorded_first = {id(entry) for entries in rule_memo._MEMO.get().values() for entry in entries}
+        replayed_first = len(replays)
+        second = observed(runs[1])[1]
+    assert replayed_first and len(replays) > replayed_first
+    assert sum(id(entry) in recorded_first for entry in replays[replayed_first:]) == 0
+    monkeypatch.undo()
+    memo_off(monkeypatch)
+    assert [first, second] == [observed(run)[1] for run in runs]

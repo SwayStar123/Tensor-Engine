@@ -17,8 +17,8 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import (KEYS, MASKED, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError, count_attrs,
-                   finite_keys, passes, visible_count, visible_keys)
+from .base import (KEPT, KEYS, MASKED, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError,
+                   count_attrs, finite_keys, passes, visible_count, visible_keys)
 from .keymask import Visibility
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
@@ -188,10 +188,10 @@ def softmax_of(t: Tensor):
 
 def keys_of(graph: Graph, t: Tensor, keys: Mono | None, hidden: str) -> Mono:
     """``keys`` if given, else the keys ``t`` is restricted to with the others held at ``hidden`` (`visible_count`),
-    else the graph's ``seq``."""
+    else the graph's ``seq``. An underived restriction refuses even given keys."""
+    visible = visible_count(t, hidden)
     if keys is not None:
         return keys
-    visible = visible_count(t, hidden)
     return graph.seq if visible is None else visible
 
 
@@ -208,13 +208,16 @@ def row_visibility(op, ctx) -> Visibility:
 
 def noted_visibility(t: Tensor, ctx) -> Visibility | None:
     """The key visibility noted (`Keymask.predict`, `Concat.predict`) where ``t``'s masked logits come from, through
-    ops that keep them (`Primitive.hidden_after`); None for plain rows or where none was noted."""
-    while not plain_rows(t):
+    ops that keep them (`Primitive.hidden_after`); None for plain rows, where none was noted, or where the restriction
+    is underived."""
+    from . import of
+    while not plain_rows(t) and visible_keys(t).keys is not None:
         note = ctx.notes.get(t)
         if isinstance(note, Visibility):
             return note
-        held = [] if t.producer is None else [x for x in t.producer.inputs if not plain_rows(x)]
-        if len(held) != 1:
+        op = t.producer
+        held = [x for x in op.inputs if not plain_rows(x)]
+        if len(held) != 1 or of(op).hidden_after(op, MASKED) != KEPT:
             return None
         t = held[0]
     return None
