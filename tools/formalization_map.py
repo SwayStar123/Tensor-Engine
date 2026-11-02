@@ -181,6 +181,10 @@ ASSUMPTION_DISPOSITIONS = {
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
     "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers; a column-normalised (Adam, sign, Lion) consumer violates it (tests/test_rule_findings.py section 7)",
+    "Sinkhorn marginal contraction": ("conditional modelling assumption — the column half is proved in Lean (S5b: "
+                                      "some C and rho < 1 at a fixed matrix size and logit bound, no usable rate); "
+                                      "the row half and the executed rate the attained reading leaves the defect out "
+                                      "on are not"),
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
     "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",
@@ -240,6 +244,12 @@ ASSUMPTION_DISPOSITIONS = {
                                              "G = N k b mu^T + R it bounds, not the bound"),
     "key-contrast witness": "conditional modelling assumption — per-position factors need not vary the shared mean's projection",
     "diffuse input law": "conditional modelling assumption — the population input covariance off its structural frames need not be spread",
+    "independent weights' rows": ("conditional modelling assumption — a change built through one weight's transpose "
+                                  "meets every other weight's init with the CLT gain (`provenance.built_parts`); a "
+                                  "structural independence argument, not proved"),
+    "per-axis built shares": ("conditional modelling assumption — where the joint share iteration has no fixed point "
+                              "the shares are read per axis; the rules' optimality on joint rays is not checked "
+                              "(`solve.Derivation`)"),
     "row-space share": "conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law",
     "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition; `claims.LEDGER_BOUND` proves the leakage bound (mu^2 / (1 - mu)) max q max d inside it, not the inequality",
     "depth residual-support share": ("conditional modelling assumption — the residual-tangent projection and its "
@@ -270,6 +280,9 @@ ASSUMPTION_DISPOSITIONS = {
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
+    "radial stream gradient": ("conditional modelling assumption — `claims.RADIAL_STREAM_GRADIENT` is exact only "
+                               "for exactly scale-invariant readers; each stream's copy-constant part read at the "
+                               "radial scale and the writes' coherence over depth are not derived"),
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
@@ -287,7 +300,8 @@ ASSUMPTION_DISPOSITIONS = {
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
-                                           "the traced count; the defect constants C and rho < 1 are unproved"),
+                                           "the traced count; C and rho < 1 exist for a fixed matrix size (column half "
+                                           "proved, S5b), no rate is proved"),
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
@@ -304,7 +318,8 @@ ASSUMPTION_DISPOSITIONS = {
                                         "variation from `claims.SINKHORN_EXECUTED`; the constant depends on the fixed "
                                         "iteration count"),
     "fixed Sinkhorn iteration count": ("conditional modelling assumption — the copy defect eps C rho^(K-1) is read "
-                                       "fixed along every axis (an upper bound); C and rho < 1 are unproved"),
+                                       "fixed along every axis (an upper bound); C and rho < 1 exist for a fixed "
+                                       "matrix size (column half proved, S5b), no rate is proved"),
     "fixed-memory offset condition": ("conditional transfer regime — the centred limit needs b_B = o(sqrt(h)); a "
                                       "sufficient scalar condition is checked over stated ranges when its inputs are "
                                       "given, else left unchecked"),
