@@ -25,7 +25,7 @@ lemma measurableSet_initialOpEvent (R : ℝ) :
   apply MeasurableSet.iInter
   intro k
   exact DepthRay.isClosed_opNormLe.measurableSet.preimage
-    (Measurable.of_eval fun i => Measurable.of_eval fun j => DepthRay.wOf_meas i j)
+    (Measurable.of_eval fun i => Measurable.of_eval fun j => DepthRay.measurable_wOf k i j)
 
 lemma measurableSet_boundaryEvent (R r : ℝ) (u v : Vec n) :
     MeasurableSet {W : Idx (2 * L) n → ℝ | boundaryEvent R r u v W} := by

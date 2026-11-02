@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 6%** (11399 of 180661 lines); **claim-count share: 20%** (144 of 709 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 19%** (34914 of 180661 lines).
+- **single-source (claims the engine reads): 6%** (11399 of 180656 lines); **claim-count share: 20%** (144 of 709 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 19%** (34914 of 180656 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 26%; 26% including TP. Generated Lean is not counted in those hand-written shares: 31392 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6028 | 3.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 63065 | 34.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 63060 | 34.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 62989 | 34.9% | none (research) |
 | unreached | 1759 | 1.0% | none (no root uses it) |
 
@@ -83,7 +83,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Programs | 33457 | 1% | extra | 0 / 35 | - | 766 (0) |
 | Blocks | 14199 | 0% | extra | 0 / 40 | - | 506 (0) |
 | RuleCheck | 14189 | 97% | rule model | 0 / 8 | - | 73 (0) |
-| DepthRay | 11534 | 3% | extra | 0 / 22 | - | 359 (0) |
+| DepthRay | 11529 | 3% | extra | 0 / 22 | - | 359 (0) |
 | BlockDepthTwo | 8216 | 0% | extra | 0 / 8 | - | 106 (0) |
 | TrainedAttention | 5876 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AdamBatch | 5460 | 0% | research | 0 / 20 | - | 370 (0) |

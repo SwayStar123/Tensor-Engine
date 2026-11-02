@@ -7,7 +7,6 @@
    removed, the first part is O(c) in L² by `hadamard_transpose` (δ'' and the stream before j do not read block j)
    and the second is the leave-one-out difference of block j before its own jump. -/
 import TensorEngine.Proofs.DepthRay.Limit
-import TensorEngine.Proofs.DepthRay.Flip
 import TensorEngine.Proofs.DepthRay.Suffix
 import TensorEngine.Proofs.DepthRay.Trunc
 import TensorEngine.Proofs.Rates.Gaussian

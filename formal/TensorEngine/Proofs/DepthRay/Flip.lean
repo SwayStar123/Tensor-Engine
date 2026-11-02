@@ -1,5 +1,6 @@
 /- Leave-two-out by block sign flips, with the Cauchy–Schwarz inequalities in L² it rests on (`integral_crossN_le`,
    `integral_mul_le_sqrt`): tools of the α = 1 depth limit (`Limit.lean`). -/
+import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.DepthRay.Basic
 import TensorEngine.Proofs.ResidualLimit.OneStep
 
@@ -148,5 +149,29 @@ theorem flip_sum_ms (σ : ℕ → Ω → Ω) (hσ : ∀ l, MeasurePreserving (σ
         simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
         ring
 end Flip
+
+section FlipBlk
+
+open ProbabilityTheory
+open Programs (Idx matsLaw)
+
+variable {L n : ℕ}
+
+/-- Negate block l of the family: σ_l preserves the Gaussian law (`flipBlk_mp`) and fixes every other block. -/
+def flipBlk (l : ℕ) (Ws : Idx L n → ℝ) : Idx L n → ℝ := fun p => if (p.1 : ℕ) = l then -Ws p else Ws p
+
+lemma flipBlk_mp (l : ℕ) : MeasurePreserving (flipBlk (L := L) (n := n) l) (matsLaw L n) (matsLaw L n) := by
+  refine measurePreserving_pi (ι := Idx L n) (f := fun (p : Idx L n) (x : ℝ) => if (p.1 : ℕ) = l then -x else x)
+    (fun _ => gaussianReal 0 1) (fun _ => gaussianReal 0 1) fun p => ?_
+  by_cases h : (p.1 : ℕ) = l
+  · simp only [h, ↓reduceIte]
+    exact ⟨measurable_neg, by rw [gaussianReal_map_neg, neg_zero]⟩
+  · simp only [h, ↓reduceIte]
+    exact MeasurePreserving.id _
+
+lemma flipBlk_off {l : ℕ} (Ws : Idx L n → ℝ) {p : Idx L n} (h : (p.1 : ℕ) ≠ l) : flipBlk l Ws p = Ws p := by
+  simp [flipBlk, h]
+
+end FlipBlk
 
 end TensorEngine.DepthRay

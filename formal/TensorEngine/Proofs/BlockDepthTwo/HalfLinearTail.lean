@@ -2,7 +2,6 @@
 import TensorEngine.Proofs.BlockDepthTwo.BackCorr
 import TensorEngine.Proofs.BlockDepthTwo.HalfMoment
 import TensorEngine.Proofs.DepthRay.AvgEvent
-import TensorEngine.Proofs.DepthRay.SuffixBound
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

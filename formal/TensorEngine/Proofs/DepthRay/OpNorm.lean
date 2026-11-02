@@ -130,6 +130,10 @@ lemma nrm_linearT_le_R {W : Fin n → Fin n → ℝ} {R : ℝ} (hW : Stab.OpNorm
 
 end Mat
 
+lemma opNormLe_neg {n : ℕ} {M : Fin n → Fin n → ℝ} {C : ℝ} (h : Programs.Stab.OpNormLe M C) :
+    Programs.Stab.OpNormLe (fun i j => -M i j) C := fun y => by
+  simpa [neg_mul, Finset.sum_neg_distrib, neg_sq] using h y
+
 /-! ### Gronwall with per-step coefficients -/
 
 lemma gronwall_var {a r κ : ℕ → ℝ} (ha : ∀ k, 0 ≤ a k) (hr : ∀ k, 0 ≤ r k) (hκ : ∀ k, 0 ≤ κ k) (N : ℕ)

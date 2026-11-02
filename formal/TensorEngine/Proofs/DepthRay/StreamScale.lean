@@ -377,12 +377,6 @@ structure Causal {L n : ℕ} (Y : ℝ) (y : ℕ → (Idx (2 * L) n → ℝ) → 
 
 variable {L n : ℕ} {c Y : ℝ} {u : Fin n → ℝ} {y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ}
 
-lemma wOf_meas {k : ℕ} (i j : Fin n) : Measurable (fun Ws : Idx (2 * L) n → ℝ => wOf Ws k i j) := by
-  unfold wOf
-  split_ifs
-  · exact measurable_pi_apply _
-  · exact measurable_const
-
 lemma wOf_apply {k : ℕ} (hk : k < L) (Ws : Idx (2 * L) n → ℝ) (i j : Fin n) :
     wOf Ws k i j = Ws (⟨k, by omega⟩, i, j) := by
   simp [wOf, show k < 2 * L by omega, Programs.blk]
@@ -399,7 +393,7 @@ lemma Reg.yk_meas {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => g
 lemma Reg.bvec_meas {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k) (i : Fin n) :
     Measurable fun Ws => bvec c u y Ws k i := by
   simp only [bvec_apply]
-  exact (Finset.measurable_sum _ fun j _ => (wOf_meas i j).mul (hy.yk_meas hg j)).mul measurable_const
+  exact (Finset.measurable_sum _ fun j _ => (measurable_wOf k i j).mul (hy.yk_meas hg j)).mul measurable_const
 
 lemma Reg.gs_meas (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k := by
   induction k with

@@ -1,16 +1,16 @@
-/- Truncated Gaussian blocks: block W kept where ‖W/√n‖ ≤ R, else 0 (`tblk`), the blocks in S removed (`tW R S`), and
-   the block sign flips that preserve the Gaussian law (`flipBlk`). On the operator-norm event the truncated family is
-   the family (`tW_empty_eq`). -/
+/- Truncated Gaussian blocks: block W kept where ‖W/√n‖ ≤ R, else 0 (`tblk`), the blocks in S removed (`tW R S`). On the
+   operator-norm event the truncated family is the family (`tW_empty_eq`). -/
+import TensorEngine.Proofs.DepthRay.Flip
 import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.DepthRay.StreamScale
 
-open MeasureTheory ProbabilityTheory Finset
+open MeasureTheory Finset
 
 noncomputable section
 
 namespace TensorEngine.DepthRay
 
-open Programs (Idx matsLaw)
+open Programs (Idx)
 
 section Trunc
 
@@ -81,28 +81,6 @@ lemma tW_congr_mem {Ws Ws' : Idx L n → ℝ} {b : ℕ} (hb : b ∈ S) (h : ∀ 
   by_cases hk : k = b
   · rw [hk, tW_mem hb, tW_mem hb]
   · exact tW_congr h hk
-
-/-! Block sign flips: σ_l negates block l, preserves the Gaussian law, negates the truncated block l and fixes every
-truncated family with block l removed. -/
-
-/-- Negate block l of the family. -/
-def flipBlk (l : ℕ) (Ws : Idx L n → ℝ) : Idx L n → ℝ := fun p => if (p.1 : ℕ) = l then -Ws p else Ws p
-
-lemma flipBlk_mp (l : ℕ) : MeasurePreserving (flipBlk (L := L) (n := n) l) (matsLaw L n) (matsLaw L n) := by
-  refine measurePreserving_pi (ι := Idx L n) (f := fun (p : Idx L n) (x : ℝ) => if (p.1 : ℕ) = l then -x else x)
-    (fun _ => gaussianReal 0 1) (fun _ => gaussianReal 0 1) fun p => ?_
-  by_cases h : (p.1 : ℕ) = l
-  · simp only [h, ↓reduceIte]
-    exact ⟨measurable_neg, by rw [gaussianReal_map_neg, neg_zero]⟩
-  · simp only [h, ↓reduceIte]
-    exact MeasurePreserving.id _
-
-lemma flipBlk_off {l : ℕ} (Ws : Idx L n → ℝ) {p : Idx L n} (h : (p.1 : ℕ) ≠ l) : flipBlk l Ws p = Ws p := by
-  simp [flipBlk, h]
-
-lemma opNormLe_neg {n : ℕ} {M : Fin n → Fin n → ℝ} {C : ℝ} (h : Programs.Stab.OpNormLe M C) :
-    Programs.Stab.OpNormLe (fun i j => -M i j) C := fun y => by
-  simpa [neg_mul, Finset.sum_neg_distrib, neg_sq] using h y
 
 lemma tblk_neg (W : Fin n → Fin n → ℝ) : tblk R (fun i j => -W i j) = fun i j => -tblk R W i j := by
   have h : Programs.Stab.OpNormLe (fun i j => -W i j / Real.sqrt n) R

@@ -16,11 +16,11 @@ variable {n L : ℕ}
 
 lemma measurable_gaussA (l : ℕ) (i j : Fin n) :
     Measurable fun W : Idx (2 * L) n → ℝ => gaussA W l i j :=
-  (DepthRay.wOf_meas i j).div_const _
+  (DepthRay.measurable_wOf (2 * l) i j).div_const _
 
 lemma measurable_gaussB (l : ℕ) (i j : Fin n) :
     Measurable fun W : Idx (2 * L) n → ℝ => gaussB W l i j :=
-  (DepthRay.wOf_meas i j).div_const _
+  (DepthRay.measurable_wOf (2 * l + 1) i j).div_const _
 
 lemma mom_wOf {M : ℕ} (l : ℕ) (i j : Fin n) :
     Mom (fun W : Idx M n → ℝ => wOf W l i j) := by
