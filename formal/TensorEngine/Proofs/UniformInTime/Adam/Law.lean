@@ -44,9 +44,8 @@ theorem fixed_time {η β₁ β₂ ε y : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : �
     CvP (fun n => netLawD 2 n) (fun _ θ₀ => out (traj η β₁ β₂ ε y θ₀ t))
       (adamLimit (cfg η β₁ β₂ ε y) t) := by
   intro δ hδ
-  refine (AdamMlp.adam_out_limit_netLaw (reg_cfg (η := η) (β₁ := β₁) (y := y) hβ₂ hβ₂' hε)
-    (T := t) le_rfl δ
-    hδ).congr' ?_
+  have hc := reg_cfg (η := η) (β₁ := β₁) (y := y) hβ₂ hβ₂' hε
+  refine (AdamMlp.adam_out_limit_netLaw hc.regA hc.dactB hc.dact (T := t) le_rfl δ hδ).congr' ?_
   filter_upwards [eventually_gt_atTop 0] with n hn
   simp only [traj_out hn, adamLimit]
   rfl
