@@ -14,7 +14,8 @@ AREA = "Universality"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Univ.GeneralWitness",
                                  "TensorEngine.Proofs.Programs.Univ.Haar.Witness",
                                  "TensorEngine.Proofs.Programs.Univ.Layered.Nets",
-                                 "TensorEngine.Proofs.Programs.Univ.ReluWitness")
+                                 "TensorEngine.Proofs.Programs.Univ.ReluWitness",
+                                 "TensorEngine.Proofs.NetLaw.Transport")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

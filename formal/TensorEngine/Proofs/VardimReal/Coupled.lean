@@ -597,7 +597,7 @@ theorem rational_profiles_cvp_cauchy [Fintype C] (ρ : C → ℝ) (n : ℕ → C
       (execute S (rationalProfile ρ η j m) W T) c ψ) F' hcv _ he hc
   refine ⟨F, hF, hreal, ?_, ?_⟩
   · intro G hG
-    exact cvp_limit_unique _ _ hG hreal
+    exact Programs.CvP.unique hG hreal
   · intro n' hn'
     exact rational_profiles_cvp S ρ n' hρ hn' P hLψ η hη hhalf hηlim c ψ hψ F' hcv F hF
 
