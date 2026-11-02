@@ -68,8 +68,9 @@ TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE = Claim(
                "unique root on [1, 5]. The limit output vanishes at η = 0 with slope K, so 1/K ∈ [1, 3/2] is the "
                "root of its linearisation (the kernel prediction), and η* − 1/K > 3/2. A measurable argmin selector of "
                "the executed loss on [1, 5] exists; every argmin selector converges to η* in probability as the width "
-               "grows, at rate O_P(n^(-1/3)): limsup_n P(n^(1/3)|η̂_n − η*| ≥ t) ≤ C/t³ for one C. No "
-               "hypothesis (computer-assisted: an exact dyadic interval certificate checked by the kernel)."),
+               "grows, and |η̂_n − η*| = O_P(n^(-1/3)) (an upper bound from a net argument; n^(-1/2) is not proved): "
+               "limsup_n P*(n^(1/3)|η̂_n − η*| ≥ t) ≤ C/t³ for one non-explicit C, uniformly over selectors (P* is outer "
+               "probability: selectors need not be measurable). No hypothesis (computer-assisted: an exact dyadic interval certificate checked by the kernel)."),
     terms=(),
     lean_identity="""
 ∃ ηStar ∈ Ioo (3 : ℝ) 5,

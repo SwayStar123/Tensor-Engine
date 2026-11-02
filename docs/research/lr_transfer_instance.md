@@ -26,4 +26,6 @@ F(s) = J(s) E[d(H)d(H_s⁺)] + s E[φ(H)φ(H_s⁺)]; a 2-D outer integral form; 
 - **Argmin-set transfer (proved):** with uniform convergence of the loss on a compact I, every executed minimiser
   converges in probability to the limiting argmin set.
 - **Rates (proved reduction):** |F − y| ≥ c|η − η*| gives |η̂_n − η*| ≤ 2e_n/c with e_n the uniform output error, so a
-  separate e_n = O_P(n^{-1/2}) would give the optimizer rate; that fluctuation estimate is not proved.
+  separate e_n = O_P(n^{-1/2}) would give the optimizer rate; that fluctuation estimate is not proved. In Lean at y = 1
+  (`tanh_one_step_order_one_argmin_rate`): O_P(n^{-1/3}) without a uniform e_n, from pointwise n^{-1/2} tails on an
+  η-net plus the η-Lipschitz bound on `initialGood`.
