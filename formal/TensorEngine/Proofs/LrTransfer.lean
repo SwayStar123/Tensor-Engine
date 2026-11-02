@@ -2,11 +2,8 @@
    from `tensor_engine/claims/lr_transfer.py`); the work is in `LearningRateTransfer/`. -/
 import TensorEngine.Generated.LrTransfer
 import TensorEngine.Proofs.LearningRateTransfer.AdaptiveTrain
-import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
-import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferEveryHorizon
-import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferOrderOne
 import TensorEngine.Proofs.LearningRateTransfer.Crossing
+import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferEveryHorizon
 import TensorEngine.Proofs.LearningRateTransfer.SPSelector
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutRate
 

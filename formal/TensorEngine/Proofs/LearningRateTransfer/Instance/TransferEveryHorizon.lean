@@ -4,7 +4,6 @@
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Persist
 import TensorEngine.Proofs.LearningRateTransfer.FrozenKernel
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Selector
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferOrderOne
 
 open MeasureTheory Set Filter Topology

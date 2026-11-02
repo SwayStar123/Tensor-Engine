@@ -1,9 +1,8 @@
 /- Unconditional one-step learning-rate transfer at the order-one target 1, on the window [1, 5] that contains the
    frozen-kernel optimum 1/K (the certified window of `Window/`). -/
-import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
+import TensorEngine.Proofs.LearningRateTransfer.Instance.RateOrderOne
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Assemble
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Gates
-import TensorEngine.Proofs.LearningRateTransfer.Instance.RateOrderOne
 
 open MeasureTheory Set Filter Topology
 open TensorEngine.Programs TensorEngine.Programs.GenX

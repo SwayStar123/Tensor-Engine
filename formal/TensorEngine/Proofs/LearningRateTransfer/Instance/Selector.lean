@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 import TensorEngine.Proofs.LearningRateTransfer.MeasurableArgmin
 import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
-import TensorEngine.Proofs.NetLaw.Lemmas
 
 /-! A measurable compact argmin selector for the executed squared-loss network at every horizon. -/
 

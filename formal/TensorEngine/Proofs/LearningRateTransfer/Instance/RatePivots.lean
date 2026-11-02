@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OrderOne
-import TensorEngine.Proofs.LearningRateTransferNet
 
 /-! The limit pivots of the one-step program at target 1 are bounded below uniformly on the window [1, 5]. -/
 

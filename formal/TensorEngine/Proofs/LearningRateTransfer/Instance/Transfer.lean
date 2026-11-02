@@ -1,6 +1,5 @@
 /- Unconditional learning-rate transfer for the executed one-step Gaussian tanh network (cloud build: imports
    TrainTransfer). -/
-import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Identify
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Selector
 
