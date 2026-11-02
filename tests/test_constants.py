@@ -383,3 +383,51 @@ def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatc
     assert actual == pytest.approx(limiting_value, abs=3e-4)
     assert largest <= constants.GL_ORDER * 4096
     assert calls < 1_200_000
+
+
+def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
+    """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
+    input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
+    quadrature constant) integrates again."""
+    from dataclasses import replace
+
+    from tensor_engine.activations import ACTIVATIONS as REGISTRY
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    computed = []
+    correlation = constants._correlation
+    monkeypatch.setattr(constants, "_correlation", lambda *a: computed.append(a) or correlation(*a))
+
+    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
+        return constants.act_corr_map(fn, r, derivative)(rho)
+
+    fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
+    assert len(computed) == 2
+    for derivative, value in fresh.items():
+        assert reading(derivative=derivative) == value
+    assert len(computed) == 2
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    assert {derivative: reading(derivative=derivative) for derivative in (False, True)} == fresh
+
+    def misses(**changed):
+        before = len(computed)
+        reading(**changed)
+        reading(derivative=True, **changed)
+        return len(computed) == before + 2
+
+    assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
+    gelu = constants.ACTIVATIONS["gelu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
+    assert misses()
+    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
+    assert not misses()
+    declared = REGISTRY["gelu"]
+    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
+    assert misses()
+    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
+                        ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
+                        ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
+        with monkeypatch.context() as patched:
+            patched.setattr(constants, name, value)
+            assert misses(), name
+    assert not misses()
