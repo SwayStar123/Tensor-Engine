@@ -1,6 +1,7 @@
 /- The canonical SP tanh net of `Net.lean` is the executed GenX network (the engine's graph) in raw coordinates. -/
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
 import TensorEngine.Proofs.Programs.General.X.MlpNet
+import TensorEngine.Proofs.ElementwiseBasic
 
 open Finset
 
@@ -26,8 +27,12 @@ def raw (θ : Par n) : GState n := (SP.rawW θ.A, SP.inputWeights θ.u, SP.rawV 
 
 /-- Squared loss after T executed SP steps from the Gaussian initialisation. -/
 def genxLoss (y : ℝ) (T n : ℕ) (Ws : Idx 3 n → ℝ) (η : ℝ) : ℝ :=
-  (netOut Real.tanh ((genxStep y η)^[T] (raw (init Ws))).1 ((genxStep y η)^[T] (raw (init Ws))).2.1
-    ((genxStep y η)^[T] (raw (init Ws))).2.2 ![1, 0] - y) ^ 2 / 2
+  let s := (genxStep y η)^[T] (raw (init Ws))
+  (netOut Real.tanh s.1 s.2.1 s.2.2 ![1, 0] - y) ^ 2 / 2
+
+private lemma cast_ne_zero (hn : 0 < n) : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+
+private lemma sqrt_ne_zero (hn : 0 < n) : Real.sqrt (n : ℝ) ≠ 0 := (Real.sqrt_pos.2 (by exact_mod_cast hn)).ne'
 
 section Forward
 
@@ -36,7 +41,7 @@ include hn
 
 lemma netH2_raw (i : Fin n) :
     netH2 Real.tanh (SP.rawW θ.A) (SP.inputWeights θ.u) ![1, 0] i = pre θ i := by
-  have hs : Real.sqrt (n : ℝ) ≠ 0 := ne_of_gt (Real.sqrt_pos.2 (by exact_mod_cast hn))
+  have hs := sqrt_ne_zero hn
   simp only [netH2_apply, SP.inputWeights_h1, SP.rawW, pre, feat]
   simp_rw [mul_assoc]
   rw [← Finset.mul_sum]
@@ -44,7 +49,7 @@ lemma netH2_raw (i : Fin n) :
 
 lemma netOut_rawW :
     netOut Real.tanh (SP.rawW θ.A) (SP.inputWeights θ.u) (SP.rawV θ.v) ![1, 0] = out θ := by
-  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  have hn0 := cast_ne_zero hn
   simp only [netOut_apply, netH2_raw hn, SP.rawV, out]
   simp_rw [mul_assoc]
   rw [← Finset.mul_sum]
@@ -69,8 +74,8 @@ include hn
 lemma stepW_raw :
     netStepW Real.tanh d (fun f => f - y) η (raw θ).1 (raw θ).2.1 (raw θ).2.2 ![1, 0]
       = (raw (step y η θ)).1 := by
-  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
-  have hs : Real.sqrt (n : ℝ) ≠ 0 := ne_of_gt (Real.sqrt_pos.2 (by exact_mod_cast hn))
+  have hn0 := cast_ne_zero hn
+  have hs := sqrt_ne_zero hn
   have hs2 := Real.sq_sqrt (Nat.cast_nonneg n)
   funext i j
   simp only [netStepW, netGradW, delta_raw hn θ y, SP.inputWeights_h1, raw, SP.rawW, step, disp, feat]
@@ -81,8 +86,8 @@ lemma stepW_raw :
 lemma stepU_raw :
     netStepU Real.tanh d (fun f => f - y) (η / n) (raw θ).1 (raw θ).2.1 (raw θ).2.2 ![1, 0]
       = (raw (step y η θ)).2.1 := by
-  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
-  have hs : Real.sqrt (n : ℝ) ≠ 0 := ne_of_gt (Real.sqrt_pos.2 (by exact_mod_cast hn))
+  have hn0 := cast_ne_zero hn
+  have hs := sqrt_ne_zero hn
   funext i j
   simp only [netStepU, netGradU, netDx1_apply, delta_raw hn θ y, SP.inputWeights_h1, raw, SP.rawW, step, disp,
     SP.inputWeights, bin, bpre]
@@ -99,7 +104,7 @@ lemma stepU_raw :
 lemma stepV_raw :
     netStepV Real.tanh (fun f => f - y) (η * n) (raw θ).1 (raw θ).2.1 (raw θ).2.2 ![1, 0]
       = (raw (step y η θ)).2.2 := by
-  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  have hn0 := cast_ne_zero hn
   funext i
   simp only [netStepV, netGradV, netOut_rawW hn, netH2_raw hn, raw, SP.rawV, step, disp]
   field_simp
@@ -118,18 +123,14 @@ theorem genxLoss_eq (hn : 0 < n) (y : ℝ) (T : ℕ) (Ws : Idx 3 n → ℝ) (η 
     | succ k ih =>
       intro θ
       rw [Function.iterate_succ_apply, Function.iterate_succ_apply, genxStep_raw hn, ih]
-  rw [genxLoss, hit, netOut_raw hn, resid]
+  simp only [genxLoss, hit, netOut_raw hn, resid]
 
 /-- Coordinates of a parameter family, all continuous. -/
 private def CtsPar {P : Type*} [TopologicalSpace P] (θ : P → Par n) : Prop :=
   (∀ j, Continuous fun p => (θ p).u j) ∧ (∀ i j, Continuous fun p => (θ p).A i j) ∧
     ∀ i, Continuous fun p => (θ p).v i
 
-private lemma continuous_tanh : Continuous Real.tanh := by
-  rw [show Real.tanh = fun x => Real.sinh x / Real.cosh x from funext Real.tanh_eq_sinh_div_cosh]
-  exact Real.continuous_sinh.div Real.continuous_cosh fun x => (Real.cosh_pos x).ne'
-
-attribute [local fun_prop] continuous_tanh
+attribute [local fun_prop] continuous_tanh'
 
 private lemma continuous_d : Continuous d := by
   unfold d
@@ -197,8 +198,5 @@ theorem continuous_genxLoss (y : ℝ) (T n : ℕ) :
 
 end TensorEngine.LearningRateTransfer.SPTanh
 
-#print axioms TensorEngine.LearningRateTransfer.SPTanh.netOut_raw
-#print axioms TensorEngine.LearningRateTransfer.SPTanh.genxStep_raw
 #print axioms TensorEngine.LearningRateTransfer.SPTanh.genxLoss_eq
 #print axioms TensorEngine.LearningRateTransfer.SPTanh.continuous_genxLoss
-#print axioms TensorEngine.LearningRateTransfer.SPTanh.continuous_resid

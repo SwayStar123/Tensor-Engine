@@ -178,7 +178,7 @@ lemma sum_dpre_sq_le (hb : Bounds θ α ν μ) (t : ℝ) :
 
 lemma sum_dtanh_sq_le (hb : Bounds θ α ν μ) (t : ℝ) :
     ∑ i, (Real.tanh (pre (disp t θ) i) - Real.tanh (pre θ i)) ^ 2 ≤ (|t| * (α ^ 2 * ν + n * ν)) ^ 2 :=
-  sum_sq_le_of_abs_le_abs (fun i => abs_tanh_sub_le _ _) (sum_dpre_sq_le hb t)
+  sum_sq_le_of_abs_le_abs (fun _ => abs_tanh_sub_le _ _) (sum_dpre_sq_le hb t)
 
 /-! ### The one-step expansion -/
 

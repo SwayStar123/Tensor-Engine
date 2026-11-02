@@ -182,7 +182,8 @@ lemma one_le_rate_of_not_regime {T : ℕ} {y e : ℝ} (hn : 0 < n) (he : 0 < e) 
     nlinarith
 
 /-- **SP tanh smallest-argmin rate.** For the executed SP tanh MLP trained T ≥ 1 steps with one shared lr on
-    [0, η̄], width n ≥ 2/(K η̄): P(|n η̂_min − 1/K| > δ) ≤ D_T(y) / (n min(Kδ, 1/2)²). -/
+    [0, η̄], width n ≥ 2/(K η̄): P(|n η̂_min − 1/K| > δ) ≤ D_T(y) / (n min(Kδ, 1/2)²).
+    D_1(0) ≈ 1e22: the content is the n^-½ rate, not a bound at practical widths. -/
 theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ} (hηbar : 0 < ηbar)
     (hn : 2 / (K * ηbar) ≤ n) {δ : ℝ} (hδ : 0 < δ) :
     matsLaw 3 n {Ws | δ < |n * minArgmin (genxLoss y T n) 0 ηbar Ws - 1 / K|}
