@@ -45,8 +45,10 @@ classes) fails only the value slots' gradients, 4 x 6's key slot and W_q's RMS (
 every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4): the slot read as Gaussian with under-scaled real
 keys. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands (realised position correlations; the values' shared part is not centred); W_q's
-RMS is low and W_v's falls with T; W_q's between-sequence part at a skewed law (a 1/width term); the key slot's
-gradient; plain forward `predict` reads zero positions as Gaussian keys. Every auxiliary first-step statistic inherits
+RMS is low and W_v's falls with T; at T = 16 W_v's and W_q's within-sequence kernels are 15% and 20% off (the 10% budget;
+hidden by the old three-SE term, [log](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds));
+W_q's and W_k's between-sequence parts at a skewed law (W_q's a 1/width term; W_k's 0.4-0.5% of the kernel); the key
+slot's gradient; plain forward `predict` reads zero positions as Gaussian keys. Every auxiliary first-step statistic inherits
 its tensor's position extent; the loss/query length is not a default for source-axis offset, interpolation,
 normalization, or exact-zero paths.
 
@@ -431,6 +433,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
 - [The score-row law is exact under its tables, key-centred, and covers zero positions](findings_log.md#2026-10-31--the-score-row-law-is-exact-under-its-tables-key-centred-and-covers-zero-positions)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
