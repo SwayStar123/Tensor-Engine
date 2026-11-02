@@ -43,7 +43,7 @@ theorem tanhLogistic_exec_out {t : ℕ} (ht : t ≤ T) {b : ℕ} (hb : b < B + E
       ((tanhCfg d B E T hB X y η).tState Ws t).2.2 ((tanhCfg d B E T hB X y η).inp b)
       - (tanhCfg d B E T hB X y η).momLim ((tanhCfg d B E T hB X y η).outIdx (t * (B + E) + b))|})
       Filter.atTop (nhds 0) :=
-  Cfg.exec_out_limit_free (c := tanhCfg d B E T hB X y η) lip_tanh lip_dtanh abs_dtanh_le_one
+  Cfg.exec_out_limit_free (c := tanhCfg d B E T hB X y η) lip_tanh lip_dtanh Programs.GenX.abs_dtanh_le_one
     (fun b => lip_dlogY (y b)) ht hb ε hε
 
 end Limit
