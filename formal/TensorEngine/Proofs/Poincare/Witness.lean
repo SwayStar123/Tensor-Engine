@@ -1,5 +1,5 @@
 /- Sharpness of `Var F ≤ K²`: the linear function `K x₀` is `K`-Lipschitz with variance exactly `K²`. -/
-import TensorEngine.Proofs.Poincare.Lipschitz
+import TensorEngine.Proofs.Poincare.Defs
 
 open MeasureTheory ProbabilityTheory
 

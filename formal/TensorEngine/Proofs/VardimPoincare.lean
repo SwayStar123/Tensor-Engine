@@ -1,5 +1,7 @@
 /- Gaussian Poincare for Lipschitz functions, the even-moment recursion and the linear witness. -/
 import TensorEngine.Generated.VardimPoincare
+import TensorEngine.Proofs.Poincare.Moments
+import TensorEngine.Proofs.Poincare.Witness
 
 namespace TensorEngine
 

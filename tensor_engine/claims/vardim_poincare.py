@@ -6,11 +6,7 @@ claims, and the statements are Mathlib-level, not about the shipped engine.
 from .core import Claim, claim_exports
 
 AREA = "VardimPoincare"
-LEAN_IMPORTS = (
-    "TensorEngine.Proofs.Poincare.Lipschitz",
-    "TensorEngine.Proofs.Poincare.Moments",
-    "TensorEngine.Proofs.Poincare.Witness",
-)
+LEAN_IMPORTS = ("TensorEngine.Proofs.Poincare.Defs",)
 AXIOM_IMPORTS = ()
 LEAN_OPENS = ()
 
