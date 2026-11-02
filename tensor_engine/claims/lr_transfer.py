@@ -10,6 +10,10 @@ AREA = "LrTransfer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.TrainTransfer",)
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ()
+# the claim-less stacks of this area (also Lake roots in formal/lakefile.toml); nothing imports them
+LEAN_ROOTS: tuple[str, ...] = tuple(
+    f"TensorEngine.Proofs.LearningRateTransfer.{m}"
+    for m in ("AdaptiveTrain", "FiniteWidth", "OneStepTransfer", "SPSelector", "ZeroReadoutRate"))
 
 TANH_ONE_STEP_LR_TRANSFER = Claim(
     name="tanh_one_step_lr_transfer",
