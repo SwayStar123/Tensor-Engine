@@ -118,12 +118,13 @@ class Keymask(Primitive):
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
             default = count.size if isinstance(count, Dim) else ONE
         producers = _score_contractions(scores)
-        before = restriction(scores) or PairCounts(mono_max([op.attrs["keys"] for op in producers] or [graph.seq]),
-                                                   mono_max([op.attrs["queries"] for op in producers] or [graph.seq]))
-        # an earlier mask, or the contraction, may show fewer keys; top-k: a selected key is seen by 1 + Binomial(Q - 1,
-        # k / K) queries under balanced exposure; a window by min(w, Q), block causality by Q (each attained by a
-        # constant fraction of the keys)
-        keys = mono_min([default if keys is None else keys, before.keys])
+        earlier = restriction(scores)
+        before = earlier or PairCounts(mono_max([op.attrs["keys"] for op in producers] or [graph.seq]),
+                                       mono_max([op.attrs["queries"] for op in producers] or [graph.seq]))
+        # an earlier mask may show fewer keys; top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under
+        # balanced exposure; a window by min(w, Q), block causality by Q (each attained by a constant fraction of keys)
+        keys = default if keys is None else keys
+        keys = keys if earlier is None else mono_min([keys, earlier.keys])
         if queries is None:
             queries = (mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=before.queries, top=default,
                                                                    members=before.keys)) if mode == "topk" else
