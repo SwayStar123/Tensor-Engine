@@ -1,5 +1,7 @@
 /- L² convergence of random variables with the facts the real-ratio continuity proof uses: Lipschitz combinations,
-   convergence of products, the L² norm of a difference, and the Gram operator of a history. -/
+   convergence of products and of degree-1 pseudo-Lipschitz tests, the L² norm of a difference, and the Gram operator
+   of a history. -/
+import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 import Mathlib.Algebra.Order.Chebyshev
 
@@ -91,6 +93,50 @@ theorem L2Tendsto.integral_mul {f f' : ℕ → Ω → ℝ} {g g' : Ω → ℝ} (
   simp_rw [← inner_toLp (hf.1 _) (hf'.1 _), ← inner_toLp hf.2.1 hf'.2.1]
   exact hf.tendsto_toLp.inner hf'.tendsto_toLp
 
+/-- A degree-1 pseudo-Lipschitz test of L²-convergent variables converges in expectation. -/
+theorem L2Tendsto.integral_pseudoLipschitz [IsFiniteMeasure μ] {k : ℕ} {u : Fin k → ℕ → Ω → ℝ}
+    {v : Fin k → Ω → ℝ} (hu : ∀ i, L2Tendsto μ (u i) (v i)) {ψ : (Fin k → ℝ) → ℝ} {L : ℝ}
+    (hψ : Limits.PseudoLipschitz ψ L 1) :
+    Tendsto (fun j => ∫ ω, ψ (fun i => u i j ω) ∂μ) atTop (𝓝 (∫ ω, ψ (fun i => v i ω) ∂μ)) := by
+  have hn : ∀ x : Fin k → ℝ, ‖x‖ ≤ ∑ i, |x i| := fun x =>
+    (pi_norm_le_iff_of_nonneg (sum_nonneg fun _ _ => abs_nonneg _)).2 fun i => by
+      rw [Real.norm_eq_abs]
+      exact single_le_sum (f := fun i => |x i|) (fun _ _ => abs_nonneg _) (mem_univ i)
+  have habs : ∀ {w : Fin k → Ω → ℝ}, (∀ i, MemLp (w i) 2 μ) → MemLp (fun ω => ∑ i, |w i ω|) 2 μ :=
+    fun hw => memLp_finsetSum _ fun i _ => (hw i).abs
+  have hint : ∀ {w : Fin k → Ω → ℝ}, (∀ i, MemLp (w i) 2 μ) → Integrable (fun ω => ψ fun i => w i ω) μ := by
+    intro w hw
+    have h1 : MemLp (fun ω => 1 + ∑ i, |w i ω|) 2 μ := (memLp_const (1 : ℝ)).add (habs hw)
+    have hb : Integrable (fun ω => (|ψ 0| + |L|) * (1 + ∑ i, |w i ω|) ^ 2) μ := h1.integrable_sq.const_mul _
+    have hm : AEMeasurable (fun ω i => w i ω) μ :=
+      AEMeasurable.of_eval fun i => (hw i).aestronglyMeasurable.aemeasurable
+    refine hb.mono' (hψ.continuous.comp_aestronglyMeasurable hm.aestronglyMeasurable) (ae_of_all _ fun ω => ?_)
+    rw [Real.norm_eq_abs]
+    refine (hψ.growth _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ 2) (by positivity))
+    exact add_le_add le_rfl (hn _)
+  have hv : ∀ i, MemLp (v i) 2 μ := fun i => (hu i).2.1
+  have huj : ∀ j i, MemLp (u i j) 2 μ := fun j i => (hu i).1 j
+  have ha : L2Tendsto μ (fun j ω => 1 + ∑ i, |u i j ω| + ∑ i, |v i ω|)
+      fun ω => 1 + ∑ i, |v i ω| + ∑ i, |v i ω| :=
+    L2Tendsto.of_lipschitz hu (K := 1) (fun j => ((memLp_const (1 : ℝ)).add (habs (huj j))).add (habs hv))
+      (((memLp_const (1 : ℝ)).add (habs hv)).add (habs hv)) fun j ω => by
+        rw [one_mul, add_sub_add_right_eq_sub, add_sub_add_left_eq_sub, ← sum_sub_distrib]
+        exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => abs_abs_sub_abs_le_abs_sub _ _)
+  have hs : L2Tendsto μ (fun j ω => ∑ i, |u i j ω - v i ω|) fun _ => 0 :=
+    L2Tendsto.of_lipschitz hu (K := 1) (fun j => habs fun i => (huj j i).sub (hv i)) (memLp_const (0 : ℝ))
+      fun j ω => by rw [sub_zero, one_mul, abs_of_nonneg (sum_nonneg fun _ _ => abs_nonneg _)]
+  have hprod := (ha.integral_mul hs).const_mul |L|
+  simp only [mul_zero, integral_zero] at hprod
+  rw [tendsto_iff_dist_tendsto_zero]
+  refine squeeze_zero (fun _ => dist_nonneg) (fun j => ?_) hprod
+  rw [Real.dist_eq, ← integral_sub (hint (huj j)) (hint hv), ← integral_const_mul]
+  refine (abs_integral_le_integral_abs).trans (integral_mono_of_nonneg (ae_of_all _ fun _ => abs_nonneg _)
+    (((ha.1 j).integrable_mul (hs.1 j)).const_mul _) (ae_of_all _ fun ω => ?_))
+  refine (hψ.abs_const _ _).trans ?_
+  rw [pow_one, mul_assoc]
+  refine mul_le_mul_of_nonneg_left (mul_le_mul ?_ (hn _) (norm_nonneg _) (by positivity)) (abs_nonneg _)
+  linarith [hn fun i => u i j ω, hn fun i => v i ω]
+
 theorem coeFn_sum_smul_toLp {ι : Type*} (s : Finset ι) (c : ι → ℝ) {Y : ι → Ω → ℝ}
     (hY : ∀ i, MemLp (Y i) 2 μ) :
     ⇑(∑ i ∈ s, c i • (hY i).toLp (Y i)) =ᵐ[μ] fun ω => ∑ i ∈ s, c i * Y i ω := by
@@ -115,5 +161,7 @@ theorem continuous_toEuclideanLin_clm (K : ℕ) :
   LinearMap.continuous_of_finiteDimensional (𝕜 := ℝ)
     ((LinearMap.toContinuousLinearMap : (EuclideanSpace ℝ (Fin K) →ₗ[ℝ] EuclideanSpace ℝ (Fin K)) ≃ₗ[ℝ] _).toLinearMap
       ∘ₗ (Matrix.toEuclideanLin (𝕜 := ℝ) (m := Fin K) (n := Fin K)).toLinearMap)
+
+#print axioms L2Tendsto.integral_pseudoLipschitz
 
 end TensorEngine.VardimReal
