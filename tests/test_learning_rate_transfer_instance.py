@@ -29,7 +29,8 @@ def _genx_output(U, W, v, n):
 
 
 def _genx_step(raw, eta):
-    """Lean netStepU/W/V (lr eta n on every raw weight, loss (f - y)^2 / 2), then netOut."""
+    """GenX's step by autograd of its forward (lr eta n on every raw weight, loss (f - y)^2 / 2), then netOut;
+    `netGradU/W/V` are these gradients (MlpNet.lean)."""
     n = raw[0].shape[0]
     params = [p.clone().requires_grad_(True) for p in raw]
     ((_genx_output(*params, n) - TARGET).square() / 2).backward()

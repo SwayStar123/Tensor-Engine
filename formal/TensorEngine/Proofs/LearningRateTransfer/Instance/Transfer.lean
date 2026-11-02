@@ -24,12 +24,17 @@ theorem executedSquaredLoss_eq (n : ℕ) (Ws : Idx (tK 1 + 1) n → ℝ) (η : �
     executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 (1 / 512) n Ws η =
       executedLoss (1 / 512) n Ws η := rfl
 
-/-- One-step learning-rate transfer at target 1/512: the limit output hits the target at some η* ∈ (1/2, 2)
-    (the unique minimiser of the limit loss on [1/2, 2], which the proof uses), a measurable argmin selector of the
-    executed loss on [1/2, 2] exists, and every such selector converges to η* in probability as the width grows. -/
+/-- One-step learning-rate transfer at target 1/512: the limit output hits the target at η* ∈ (1/2, 2), it misses
+    by at least |η − η*|/1024 elsewhere on [1/2, 2] (so η* is the unique root there), a measurable argmin selector of
+    the executed loss on [1/2, 2] exists, and every such selector converges to η* in probability as the width grows. -/
 theorem tanh_one_step_lr_transfer :
     ∃ ηStar ∈ Ioo (1 / 2 : ℝ) 2,
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 ηStar = 1 / 512 ∧
+      (∀ η ∈ Icc (1 / 2 : ℝ) 2, (1 / 1024 : ℝ) * |η - ηStar| ≤
+        |limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 η - 1 / 512|) ∧
+      (∀ η ∈ Icc (1 / 2 : ℝ) 2,
+        limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 η = 1 / 512 →
+          η = ηStar) ∧
       (∃ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧ ∀ n Ws,
         IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
           (fun f => f - 1 / 512) 1 1 (1 / 512) n Ws) (1 / 2) 2 (eta n Ws)) ∧
@@ -43,7 +48,12 @@ theorem tanh_one_step_lr_transfer :
     intro η
     unfold limitingSquaredLoss
     rw [limitingOutput_eq_F]
-  refine ⟨ηStar, hStar, by rw [limitingOutput_eq_F, hroot], ?_, ?_⟩
+  refine ⟨ηStar, hStar, by rw [limitingOutput_eq_F, hroot],
+    fun η hη => by rw [limitingOutput_eq_F]; exact (hgrow η hη).1, fun η hη h => ?_, ?_, ?_⟩
+  · have hb := (hgrow η hη).1
+    rw [← limitingOutput_eq_F, h, sub_self, abs_zero] at hb
+    have h0 : |η - ηStar| = 0 := le_antisymm (by linarith [abs_nonneg (η - ηStar)]) (abs_nonneg _)
+    exact sub_eq_zero.mp (abs_eq_zero.mp h0)
   · obtain ⟨eta, hmeas, harg⟩ := exists_measurable_argmin_selector
     exact ⟨eta, hmeas, fun n Ws => by rw [funext (executedSquaredLoss_eq n Ws)]; exact harg n Ws⟩
   · intro eta harg

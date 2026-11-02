@@ -8,12 +8,18 @@ open Topology
 
 namespace TensorEngine
 
-/-- One squared-loss SGD step (target y = 1/512, input (1, 0)) of the executed Gaussian-initialised two-hidden-layer tanh MLP of `Programs.GenX`, base lr η on [1/2, 2]; the loss is the post-step loss on the training input, minimised over [1/2, 2]. Some η* in (1/2, 2) makes the Tensor-Program limit output hit the target (unique there, used in the proof but not exported); a measurable argmin selector of the executed loss exists; every argmin selector converges to η* in probability as the width grows. No hypothesis.
-    Used by: transfer across width of the μP SGD learning rates the engine derives for the executed tanh MLP: GenX's lr η·n on raw U, W, v is the engine's (n, 1, 1/n) on weights scaled (1, n^-1/2, 1/n), one shared base constant η (tests/test_learning_rate_transfer_instance.py checks the exponents and the executed step). -/
+/-- One squared-loss SGD step (target y = 1/512, input (1, 0)) of the executed Gaussian-initialised two-hidden-layer tanh MLP of `Programs.GenX`, base lr η on [1/2, 2]; the loss is the post-step loss on the training input, minimised over [1/2, 2]. Some η* in (1/2, 2) makes the Tensor-Program limit output hit the target, and misses it by at least |η − η*|/1024 elsewhere on [1/2, 2] (so η* is the unique root); a measurable argmin selector of the executed loss exists; every argmin selector converges to η* in probability as the width grows. No hypothesis.
+    Used by: a one-step, single-input, target-1/512 instance (argmin over [1/2, 2]) of transfer across width of the μP SGD learning rates the engine derives for the executed tanh MLP: GenX's lr η·n on raw U, W, v is the engine's (n, 1, 1/n) on weights scaled (1, n^-1/2, 1/n), one shared base constant η (tests/test_learning_rate_transfer_instance.py checks the exponents and the executed step). -/
 def tanh_one_step_lr_transfer_identity : Prop :=
   ∃ ηStar ∈ Ioo (1 / 2 : ℝ) 2,
     LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 ηStar
       = 1 / 512 ∧
+    (∀ η ∈ Icc (1 / 2 : ℝ) 2, (1 / 1024 : ℝ) * |η - ηStar| ≤
+      |LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 η
+        - 1 / 512|) ∧
+    (∀ η ∈ Icc (1 / 2 : ℝ) 2,
+      LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 η
+        = 1 / 512 → η = ηStar) ∧
     (∃ eta : ∀ n, (Programs.Idx (Programs.GenX.tK 1 + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧ ∀ n Ws,
       LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh
         (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 (1 / 512) n Ws) (1 / 2) 2 (eta n Ws)) ∧
