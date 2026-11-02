@@ -220,9 +220,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      smooth iid universality, scalar Gaussian/adjoint-regression representation (rank-stable Gaussian NETSOR+ too), executed rectangular
      ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
      universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz moment-free
-     programs and Lipschitz tests (`cdc_master_real_ratios`). Open there: pseudo-Lipschitz φ and tests (needs uniform
-     all-order moment tightness, p7c rounds C–D; rounds A and B are done: `claims/vardim_poincare.py`,
-     `claims/vardim_uniform.py`), moment-dependent inputs.
+     programs and Lipschitz tests (`cdc_master_real_ratios`). Open there: pseudo-Lipschitz φ and tests (p7c round D;
+     the uniform all-order moments are done for moment-free programs, `claims/vardim_pl.py`; not covered: initial
+     arrays (the evaluator has none), scalar / moment feedback, per-instruction p_k), moment-dependent inputs.
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

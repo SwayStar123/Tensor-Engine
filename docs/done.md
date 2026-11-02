@@ -1,4 +1,10 @@
 # Done
+- **p7c round C: width-uniform moments for pseudo-Lipschitz programs (2026-11-02).** `uniform_moments_pl`
+  (`claims/vardim_pl.py`): for moment-free programs on the shipped evaluator with f_k pseudo-Lipschitz of degree p
+  (products such as SiLU(a)·b), arbitrary reuse and transposes, every instruction's empirical q-th moment is bounded
+  uniformly over class sizes in [ν, Rν], every q. Clipping induction: Lipschitz stage (Poincaré on the operator event
+  + complement), defect from earlier instructions' moments only, layer cake at K = t^(1/2a). Witnesses: a SwiGLU-type
+  program with Wᵀ reuse and AᵀReLU(A·1). #96's deterministic hypotheses are discharged for the evaluator.
 - **Pseudo-Lipschitz uniform-moment building blocks (2026-11-02).** Claim area `VardimUniform`: operator-event constants
   K_* and Gaussian tail moments for the shipped `operatorEvent`, the complement-of-event moment bound, energy
   polynomials, and the swap mean bound (equivariance + ξ-Lipschitz) with a hand-built AᵀAξ instance and the executed

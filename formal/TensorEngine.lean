@@ -70,3 +70,4 @@ import TensorEngine.Axioms.Universality
 import TensorEngine.Axioms.Vardim
 import TensorEngine.Axioms.VardimUniform
 import TensorEngine.Axioms.VardimPoincare
+import TensorEngine.Axioms.VardimPL
