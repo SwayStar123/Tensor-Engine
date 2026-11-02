@@ -1018,11 +1018,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   init event's bound is vacuous below n ≈ 2⁶⁴ (order-one) and n ≈ 2¹⁵⁸ (small target).
 - [x] `feature_learning`: for η|y| ≤ 1/98304 (both basins), y ≠ 0, one step moves the
   first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η²y² with probability → 1, c ≥ 2⁻³⁸ width-independent (non-lazy SGD).
-- [x] `adam_uniform_in_time` (p8, `Proofs/UniformInTime/Adam/`): the same net under the executed Adam (bias-corrected,
-  μP lr and ε, any 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0), iid init (`netLawD 2`), |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y) (p8 (1.3),
-  β₂-free): converges to `adam_out_limit_netLaw`'s fixed-time limit uniformly over all t. Supporting: `deterministic`
-  (|f_t − y| ≤ |f_0 − y| λ^t and the envelopes (1.8) on the init event), `adam_limit_tail`, `event_bad_tendsto`.
-  η₀ is qualitative (far below any practical lr).
+- [x] `adam_uniform_in_time` (gpt-6-pro p8, `Proofs/UniformInTime/Adam/`): the same net under the executed Adam, iid
+  init, |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y): uniform-in-time limit; `deterministic` gives |f_t − y| ≤ |f₀ − y| λ^t on an
+  event needing |f₀| ≤ 2⁻⁴²ε/(ε+Y+1) (likely only for n ≳ 2⁸⁷); η₀ ≈ 2⁻¹⁷⁰⁰⁰ at ε = Y = 1. Qualitative.
 - [ ] Several inputs, all-time rates (`docs/research/uniform_in_time.md` §7–8); lr scaled with duration collapses
   (§6), so this backs the horizon reading at fixed lr only, not `sde`'s duration factors.
 

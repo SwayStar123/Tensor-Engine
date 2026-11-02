@@ -34,8 +34,8 @@ def feature_learning_identity : Prop :=
     Tendsto (fun n => weightsLaw n {w | featureMovementConstant * η ^ 2 * y ^ 2 ≤
       norm₂ (x (coordinates (step η y w)) - x (coordinates w)) ^ 2}) atTop (nhds 1)
 
-/-- μP two-hidden-layer tanh MLP, one input, squared loss, iid N(0, 1) init (`netLawD 2`), trained by the executed Adam (`AdamMlp.run`: bias-corrected moments from 0, lr η and eps ε/n on U and v, lr η/√n and eps ε/(n√n) on W). For 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y with Y ≥ 1 and 0 < η ≤ η₀(ε, β₁, Y) (`UniformInTime.Adam.eta0`, p8 (1.3), independent of β₂), the executed output converges to the fixed-time Adam limit at horizon t (`adamLimit`, from `adam_out_limit_netLaw`) uniformly over all steps t, in probability. Proof: on an init event of probability → 1, |f_t − y| ≤ |f_0 − y| λ^t (`UniformInTime.Adam.deterministic`), then `all_time_from_fixed_time`.
-    Used by: solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP epsilons) for 0 < η ≤ η₀(ε, β₁, Y); η₀ is explicit but qualitative (far below any practical lr); not sde's duration factors. -/
+/-- The executed μP Adam MLP (`AdamMlp.run`, tanh, squared loss, iid init `netLawD 2`) with 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y, Y ≥ 1, 0 < η ≤ η₀(ε, β₁, Y) (`eta0`, β₂-free) converges to its fixed-time limit (`adamLimit`) uniformly over all steps, in probability. η₀ ≈ 2⁻¹⁷⁰⁰⁰ at ε = Y = 1; the init event needs |f₀| ≤ α/4 ≈ 2⁻⁴⁴, so it is likely only for n ≳ 2⁸⁷.
+    Used by: solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻¹⁷⁰⁰⁰ at ε = Y = 1 (no practical lr); not sde's duration factors. -/
 def adam_uniform_in_time_identity : Prop :=
   ∀ η β₁ β₂ e0 Y y : ℝ, 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →
     η ≤ UniformInTime.Adam.eta0 e0 β₁ Y →

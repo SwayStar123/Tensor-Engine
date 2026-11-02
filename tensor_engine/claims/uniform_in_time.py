@@ -1,9 +1,10 @@
 """Long training (task 57): the executed μP tanh network's width limit holds for all time, and its features move.
 
-One network: two hidden tanh layers in μP coordinates, a single input, squared loss, SGD at a fixed lr η, Gaussian
-init. Lean proofs under `formal/TensorEngine/Proofs/UniformInTime/`; the fixed-time limit they reduce to is the repo's
-`tExec_out_limit_free` (`Proofs/Programs/Degenerate/FrozenMlpLimit.lean`), under Adam `adam_out_limit_netLaw`. Constants are sufficient, not sharp: the
-init event's probability bound is vacuous below n ≈ 2⁶⁴ (order-one) and n ≈ 2¹⁵⁸ (small target)."""
+One network: two hidden tanh layers in μP coordinates, one input, squared loss, Gaussian init, SGD or Adam at a fixed
+lr. Proofs under `formal/TensorEngine/Proofs/UniformInTime/`, reduced to the fixed-time limits `tExec_out_limit_free`
+(SGD) and `adam_out_limit_netLaw` (Adam). Constants are sufficient, not sharp: the init event's bound is vacuous below
+n ≈ 2⁶⁴ (SGD order-one), 2¹⁵⁸ (SGD small target), 2⁸⁷ (Adam, ε = Y = 1; 2¹⁰⁶ at ε = 10⁻³); Adam's η₀ ≈ 2⁻¹⁷⁰⁰⁰
+at ε = Y = 1, β₁ = 0.9 (log η₀ ≈ −(1/ε) log(1/ε); computed, not certified)."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -20,8 +21,8 @@ _HORIZON = ("solve.derive's width exponents read at every step count at a fixed 
             "factors (§6)")
 _HORIZON_ADAM = ("solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance "
                  "(the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP "
-                 "epsilons) for 0 < η ≤ η₀(ε, β₁, Y); η₀ is explicit but qualitative (far below any practical lr); "
-                 "not sde's duration factors")
+                 "epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻¹⁷⁰⁰⁰ at ε = Y = 1 (no practical lr); not sde's "
+                 "duration factors")
 _NON_LAZY = ("solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one "
              "SGD step of that instance (order one in width)")
 
@@ -79,13 +80,10 @@ FEATURE_LEARNING = Claim(
 ADAM_UNIFORM_IN_TIME = Claim(
     name="adam_uniform_in_time",
     used_by=_HORIZON_ADAM,
-    statement=("μP two-hidden-layer tanh MLP, one input, squared loss, iid N(0, 1) init (`netLawD 2`), trained by the "
-               "executed Adam (`AdamMlp.run`: bias-corrected moments from 0, lr η and eps ε/n on U and v, lr η/√n and "
-               "eps ε/(n√n) on W). For 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y with Y ≥ 1 and 0 < η ≤ η₀(ε, β₁, Y) "
-               "(`UniformInTime.Adam.eta0`, p8 (1.3), independent of β₂), the executed output converges to the "
-               "fixed-time Adam limit at horizon t (`adamLimit`, from `adam_out_limit_netLaw`) uniformly over all "
-               "steps t, in probability. Proof: on an init event of probability → 1, |f_t − y| ≤ |f_0 − y| λ^t "
-               "(`UniformInTime.Adam.deterministic`), then `all_time_from_fixed_time`."),
+    statement=("The executed μP Adam MLP (`AdamMlp.run`, tanh, squared loss, iid init `netLawD 2`) with 0 ≤ β₁ < 1, "
+               "0 < β₂ < 1, ε > 0, |y| ≤ Y, Y ≥ 1, 0 < η ≤ η₀(ε, β₁, Y) (`eta0`, β₂-free) converges to its fixed-time "
+               "limit (`adamLimit`) uniformly over all steps, in probability. η₀ ≈ 2⁻¹⁷⁰⁰⁰ at ε = Y = 1; the init "
+               "event needs |f₀| ≤ α/4 ≈ 2⁻⁴⁴, so it is likely only for n ≳ 2⁸⁷."),
     terms=(),
     lean_identity="""
 ∀ η β₁ β₂ e0 Y y : ℝ, 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →
