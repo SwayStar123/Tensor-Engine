@@ -74,7 +74,7 @@ Running rounds (2026-11-02):
   - C (`uniform_moments_pl`) starts after A and B land; D (`netsor_master_vardim_real_pl`) after C and `cl-vardim-pl1`. Briefs are in the lead's report (resume it).
   - E (NETSOR⊤+ by freezing) is later.
 - `hyper-residual-soundness` → PR #91 (`cl-hyperres`): a depth-tied `hyper_residual` with stream-independent writes is now rejected at L^-1/2 (Lean claim `HYPER_DEPTH_SUM_COHERENT`; derivation golden identical; fast tier 9554/0). Self-check sent, covering `depth_read` on tied stacks and a measured execution diff. Whichever of #59 and #91 lands second drops #59's "not derived" note.
-- `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
+- `frontend-query-count` → PR #99 (`claude/cl-frontend-qcount-qx72ow`): `pair_counts` replaces `visible_keys`. The key and value gradients read queries-per-key, so 103 overstated regime statements on fixed-sequence zoo graphs drop to 0. Lean claim `KEYMASK_ATTENDING_COUNTS`; derivation golden identical; execution golden +75 ` queries=` lines. Self-check sent (the silent fallback through scale/reshape, top-k vs router assumption).
 - Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. The certificate is proved in #90.
 
 Merged: train 6 as #85 (56f49cd10, 2026-11-02; Windows golden: 1897 lines in the 4 predicted blocks, rounding from #62's init draw amplified only in post-training sums and divergent runs; #51 and #62–#69 closed). The speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
@@ -134,5 +134,5 @@ Merged: train 6 as #85 (56f49cd10, 2026-11-02; Windows golden: 1897 lines in the
 - **JUPITER Stage 1a / 1b:** the user submits them from `experiments/release/`.
 
 ## Follow-ups from train 5a (#73)
-- **Frontend query count:** the frontend should record a query count and each key mask's transposed visible count, so the two attention regimes now always stated stop being overstated on fixed-sequence zoo transformers.
+- **Frontend query count (PR #99):** the frontend should record a query count and each key mask's transposed visible count, so the two attention regimes now always stated stop being overstated on fixed-sequence zoo transformers.
 - **The ρ = 1 sink xfail:** `attend_out` averages per-pair cosines where consumers read a covariance ratio. Switch it in a train that regenerates the Windows golden.
