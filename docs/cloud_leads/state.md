@@ -67,6 +67,10 @@ Running rounds (2026-11-02):
   - `p5-argmin-set` → `cl-lr53-set`: argmin-set transfer at every T, crossing stability, non-collapse. p5 part (b) is skipped: its y = 2^(−2^40) instance is uniqueness by window choice.
   - `p7-vardim-deg1` → `cl-vardim-pl1`: degree-1 pseudo-Lipschitz tests (x²) plus Lipschitz NETSOR⊤+.
   - p5b and p7b are triaged; neither is formalised now. p5b holds until o2 and set land; then comes a small `tanh_two_step_order_one_set` brief (η₁* in the T = 2 argmin set on [1, 5]). p7b's polynomial-moment theorem is later. The no-moments obstruction is in docs/research/vardim_real_ratios.md. Next pro prompt: P7c_conditional_mean.
+- p7c is sound (lead triage plus an independent attack); formalisation in four rounds:
+  - A `p7c-A-poincare` → `cl-vardim-poincare` and B `p7c-B-swap` → `cl-vardim-swap` are running in parallel.
+  - C (`uniform_moments_pl`) starts after A and B land; D (`netsor_master_vardim_real_pl`) after C and `cl-vardim-pl1`. Briefs are in the lead's report (resume it).
+  - E (NETSOR⊤+ by freezing) is later.
 - `hyper-residual-soundness` → PR #91 (`cl-hyperres`): a depth-tied `hyper_residual` with stream-independent writes is now rejected at L^-1/2 (Lean claim `HYPER_DEPTH_SUM_COHERENT`; derivation golden identical; fast tier 9554/0). Self-check sent, covering `depth_read` on tied stacks and a measured execution diff. Whichever of #59 and #91 lands second drops #59's "not derived" note.
 - `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
 - Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. The certificate round `task53-order-one-cert` is running.

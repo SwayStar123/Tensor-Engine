@@ -93,4 +93,10 @@ QᵀQ1 = 1 exactly, while the Gaussian gives 1 + N(0, 1).
   limit-law coefficient bounds are not finite-width bounds.
 - **Proved there:** the Gaussian innovation has uniform moments (1/n Chebyshev). Polynomial programs have uniform
   moments by graph counting.
-- **Open:** bounding the conditional mean as a whole (prompt P7c).
+- **P7c (gpt-6-pro; checked by hand and simulation, unverified until formalised):** uniform-in-width moments hold
+  for the full pseudo-Lipschitz class (arbitrary reuse and transposes, SwiGLU-type products, causal PL feedback) at
+  bounded-ratio integer profiles. The proof never forms conditioning coefficients. It uses Gaussian Poincaré
+  concentration in the raw entries on the operator-norm event, a coordinate-swap mean bound, and clipping inside an
+  induction on the instruction: clipped constants grow polynomially in the clip level, while defects decay at any
+  polynomial rate. With p7 §3 truncation and the Lipschitz real-ratio theorem, this gives the real-ratio master
+  theorem for pseudo-Lipschitz φ and tests (formalisation rounds A–D).
