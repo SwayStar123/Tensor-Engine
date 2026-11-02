@@ -1,5 +1,5 @@
 """`derive_for` with its derivations stored on disk (under `disk_cache.ROOT`: the run's shared temp root, or
-``DISK_CACHE_ROOT``, which persists across runs) and in the process. The key is the SHA-256 of the canonical form of
+``DISK_CACHE_ROOT``, which persists across runs; in the process without one). The key is the SHA-256 of the canonical form of
 every argument (`tests.canonical`) and of every engine file, the interpreter and the installed packages
 (`pristine.source_key`): an edit anywhere in the engine misses. A derivation is served or stored only while the engine
 is as imported (`tests.pristine`), and stored only from a call that left its arguments and the engine as they were.
@@ -26,7 +26,7 @@ from tests.canonical import Unkeyable, canonical
 
 _DERIVE_FOR = solve.derive_for          # bound at import, as `from tensor_engine import derive_for` binds it
 _SIGNATURE = inspect.signature(_DERIVE_FOR)
-_MEMORY: dict[str, bytes] = {}          # this process's entries, by key
+_MEMORY: dict[str, bytes] = {}          # the entries, by key, when there is no disk store
 _EMPTY = object()                       # an empty closure cell
 
 
@@ -116,8 +116,8 @@ def _key(arguments: tuple) -> tuple[str, list]:
 
 
 def _stored(key: str, arguments: tuple, derivation) -> bytes | None:
-    """The pickled ``derivation``, kept in the process; None when the call had a side effect a hit would skip (on the
-    engine or its arguments) or the derivation does not pickle."""
+    """The pickled ``derivation``; None when the call had a side effect a hit would skip (on the engine or its
+    arguments) or the derivation does not pickle."""
     if not pristine.holds():
         return None
     after, objects = _key(arguments)
@@ -128,33 +128,35 @@ def _stored(key: str, arguments: tuple, derivation) -> bytes | None:
         _Pickler(buffer, objects).dump(derivation)
     except (pickle.PicklingError, TypeError, AttributeError):
         return None
-    _MEMORY[key] = buffer.getvalue()
-    return _MEMORY[key]
+    return buffer.getvalue()
 
 
 def _body(key: str, arguments: tuple) -> tuple[bytes | None, object]:
-    """The stored entry for ``key`` (from the process, or the disk), else (None, a fresh derivation, now stored)."""
-    if key in _MEMORY:
-        return _MEMORY[key], None
+    """The stored entry for ``key``, else (None, a fresh derivation, now stored): on disk, or in the process when there
+    is no disk store."""
     if disk_cache.ROOT is None:
+        if key in _MEMORY:
+            return _MEMORY[key], None
         derivation = _DERIVE_FOR(*arguments)
-        _stored(key, arguments, derivation)
+        body = _stored(key, arguments, derivation)
+        if body is not None:
+            _MEMORY[key] = body
         return None, derivation
     folder = disk_cache.ROOT / "derivations"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{key}.pkl"
     body = _read(path)
-    if body is None:
-        with filelock.FileLock(f"{path}.lock"):
-            body = _read(path)          # another worker may have derived it while this one waited
-            if body is None:
-                derivation = _DERIVE_FOR(*arguments)
-                body = _stored(key, arguments, derivation)
-                if body is not None:
-                    _write(path, body)
-                return None, derivation
-    _MEMORY[key] = body
-    return body, None
+    if body is not None:
+        return body, None
+    with filelock.FileLock(f"{path}.lock"):
+        body = _read(path)          # another worker may have derived it while this one waited
+        if body is not None:
+            return body, None
+        derivation = _DERIVE_FOR(*arguments)
+        body = _stored(key, arguments, derivation)
+        if body is not None:
+            _write(path, body)
+        return None, derivation
 
 
 @functools.wraps(_DERIVE_FOR)

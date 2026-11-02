@@ -145,8 +145,7 @@ FRESH = derived._DERIVE_FOR
 
 @pytest.fixture
 def calls(monkeypatch, tmp_path):
-    """An empty store (the process's and the disk's); the derivations it computes, recorded."""
-    monkeypatch.setattr(derived, "_MEMORY", {})
+    """An empty disk store; the derivations it computes, recorded."""
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     made = []
     monkeypatch.setattr(derived, "_DERIVE_FOR", lambda *a: made.append(a) or FRESH(*a))
@@ -193,6 +192,15 @@ def test_every_keyed_argument_misses(calls):
     assert len(calls) == len(variants) + 1
 
 
+def test_without_a_disk_the_process_keeps_the_entries(monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", None)
+    monkeypatch.setattr(derived, "_MEMORY", {})
+    graph = mlp()
+    fresh = derived.derive_for(graph, ADAM)
+    assert len(derived._MEMORY) == 1 and fresh.graph is graph
+    assert _whole(graph, derived.derive_for(graph, ADAM)) == _whole(graph, fresh)
+
+
 def test_the_key_reads_every_engine_file(calls, monkeypatch):
     files = sorted(p for p in (disk_cache.REPO / "tensor_engine").rglob("*") if p.is_file()
                    and "__pycache__" not in p.parts)
@@ -230,7 +238,6 @@ def test_a_corrupted_entry_is_rebuilt(calls, tmp_path):
     derived.derive_for(graph, ADAM)
     (entry,) = (tmp_path / "derivations").glob("*.pkl")
     entry.write_bytes(entry.read_bytes()[:-1] + b"x")
-    derived._MEMORY.clear()
     assert _whole(graph, derived.derive_for(graph, ADAM)) == _whole(graph, FRESH(graph, ADAM))
     assert len(calls) == 2 and derived._read(entry) is not None
 
