@@ -130,6 +130,26 @@ lemma norm₂_le_const (hn : 0 < n) {v : Fin n → ℝ} {K : ℝ} (h : ∀ i, |v
         norm₂_le_of_sq _ _ fun i => sq_le_sq' (abs_le.mp (h i)).1 (abs_le.mp (h i)).2
     _ = K := by rw [norm₂_const hn, abs_of_nonneg hK]
 
+lemma normalized_smul (s : ℝ) (v : Fin n → ℝ) : normalized (s • v) = s • normalized v := by
+  ext i
+  simp [normalized, mul_left_comm]
+
+lemma norm₂_smul (s : ℝ) (v : Fin n → ℝ) : norm₂ (s • v) = |s| * norm₂ v := by
+  simp only [norm₂, normalized_smul, norm_smul, Real.norm_eq_abs]
+
+/-- Normalized Cauchy–Schwarz in ℓ¹ form. -/
+lemma l1_le (v w : Fin n → ℝ) : (∑ i, |v i * w i|) / n ≤ norm₂ v * norm₂ w := by
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun i => |v i|) (fun i => |w i|)
+  simp only [sq_abs, ← abs_mul] at hcs
+  apply (pow_le_pow_iff_left₀ (by positivity) (mul_nonneg (norm₂_nonneg _) (norm₂_nonneg _))
+    two_ne_zero).mp
+  rw [mul_pow, norm₂_sq, norm₂_sq, div_pow, div_mul_div_comm, ← sq]
+  exact div_le_div_of_nonneg_right hcs (by positivity)
+
+lemma inner_le (v w : Fin n → ℝ) : (∑ i, v i * w i) / n ≤ norm₂ v * norm₂ w :=
+  (div_le_div_of_nonneg_right (Finset.sum_le_sum fun _ _ => le_abs_self _) (Nat.cast_nonneg n)).trans
+    (l1_le v w)
+
 private lemma norm₄_sq (w : Fin n → ℝ) : norm₄ w ^ 2 = norm₂ (fun i => w i ^ 2) :=
   Real.sq_sqrt (norm₂_nonneg _)
 
@@ -178,22 +198,27 @@ lemma norm₂_tanh_sub (w w' : Fin n → ℝ) :
   simpa only [sq_abs, Pi.sub_apply] using
     (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr (tanh_sub_le (w i) (w' i))
 
-/-- The fourth-norm modulus avoids any maximum-coordinate bound. -/
-theorem derivative_holder (w w' : Fin n → ℝ) :
-    norm₄ (fun i => D (w i) - D (w' i)) ≤ Real.sqrt (2 * norm₂ (w - w')) := by
-  apply Real.sqrt_le_sqrt
-  have hh : norm₂ (fun i => (D (w i) - D (w' i)) ^ 2) ^ 2 ≤
-      (2 * norm₂ (w - w')) ^ 2 := by
-    rw [norm₂_sq, mul_pow, norm₂_sq]
-    calc
-      _ ≤ (∑ i, 4 * (w i - w' i) ^ 2) / (n : ℝ) := by
-        apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg n)
-        exact Finset.sum_le_sum fun i _ => by simpa [← pow_mul] using D_fourth (w i) (w' i)
-      _ = _ := by
-        rw [← Finset.mul_sum]
-        simp only [Pi.sub_apply]
-        ring
-  nlinarith [norm₂_nonneg (fun i => (D (w i) - D (w' i)) ^ 2), norm₂_nonneg (w - w')]
+/-- Fourth-power control of e by δ gives the normalized Hölder estimate; the fourth norm avoids any
+    maximum-coordinate bound. -/
+lemma holder (v e δ : Fin n → ℝ) (he : ∀ i, e i ^ 4 ≤ 4 * δ i ^ 2) :
+    norm₂ (fun i => v i * e i) ≤ norm₄ v * Real.sqrt (2 * norm₂ δ) := by
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun i => v i ^ 2) (fun i => e i ^ 2)
+  have he4 : ∑ i, (e i ^ 2) ^ 2 ≤ 4 * ∑ i, δ i ^ 2 := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun i _ => by
+      rw [← pow_mul]
+      exact he i
+  have hN := norm₂_nonneg (fun i => v i ^ 2)
+  have hδ := norm₂_nonneg δ
+  rw [norm₄, ← Real.sqrt_mul hN, Real.le_sqrt (norm₂_nonneg _) (by positivity)]
+  apply (pow_le_pow_iff_left₀ (sq_nonneg _) (by positivity) two_ne_zero).mp
+  rw [mul_pow, mul_pow, norm₂_sq, norm₂_sq, norm₂_sq, div_pow]
+  calc (∑ i, (v i * e i) ^ 2) ^ 2 / (n : ℝ) ^ 2
+      ≤ (∑ i, (v i ^ 2) ^ 2) * (4 * ∑ i, δ i ^ 2) / (n : ℝ) ^ 2 := by
+        refine div_le_div_of_nonneg_right ?_ (by positivity)
+        simp only [mul_pow] at hcs ⊢
+        exact hcs.trans (mul_le_mul_of_nonneg_left he4 (by positivity))
+    _ = _ := by ring
 
 /-- The Hilbert space uses normalized vector coordinates and unscaled matrix coordinates. -/
 abbrev State (n : ℕ) := EuclideanSpace ℝ (Fin n ⊕ ((Fin n × Fin n) ⊕ Fin n))
