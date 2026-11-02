@@ -12,7 +12,8 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import SHIFTS, PairCounts, Primitive, UnsupportedFirstStepError, own_counts, passes, restriction, support_source
+from .base import (SHIFTS, PairCounts, Primitive, UnsupportedFirstStepError, own_counts, passes, restriction,
+                   support_source)
 from .dependence import Gather
 
 

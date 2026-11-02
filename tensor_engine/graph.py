@@ -542,7 +542,8 @@ class Graph:
             if op.free_axes is not None:
                 op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
             if op.own_pairs is not None:
-                op.own_pairs = op.own_pairs._replace(keys=mapped(op.own_pairs.keys), queries=mapped(op.own_pairs.queries))
+                own = op.own_pairs
+                op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
         return g
 
     @property

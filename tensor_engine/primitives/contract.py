@@ -50,7 +50,7 @@ class Contract(Primitive):
                  keys: Mono | None = None, queries: Mono | None = None, key_count=None) -> Tensor:
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
         (query, key) pair of positions; ``keys`` / ``queries``: how the numbers of key and query positions grow
-        (default: the graph's ``seq``; a later `keymask` narrows them to the visible pairs); ``key_count``: the key
+        (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`); ``key_count``: the key
         positions' finite count expression when it is not the queries'.
 
         The scale is fused (as in attention kernels): the unscaled product is never a

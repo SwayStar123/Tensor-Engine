@@ -17,8 +17,8 @@ from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import (Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
-                   weight_counts)
+from .base import (Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
+                   first_step_keys, weight_counts)
 from .softmax import (RowLaw, classified, first_step_visibility, plain_rows, row_law, softmax_of, visible_of,
                       visible_rows)
 
@@ -72,8 +72,8 @@ class Attend(Primitive):
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
                queries: Mono | None = None, key_count=None) -> Tensor:
         """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
-        default: those of its weights, `base.weight_counts`, else the graph's ``seq``); probs broadcast over v's trailing
-        dims."""
+        default: those of its weights, `base.weight_counts`, else the graph's ``seq``); probs broadcast over v's
+        trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         shown = visible_of(graph, None if None not in (keys, queries) else weight_counts(probs), keys, queries)

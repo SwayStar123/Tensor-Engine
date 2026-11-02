@@ -16,9 +16,9 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
 causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
-softmax / attend rules read (their ``keys`` / ``queries``, `Primitive.pair_counts`), and what the producing contraction's
-backward sums over (the masked entries' score gradient is zero), so the builder sets the producer's ``keys`` /
-``queries`` to them. A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
+softmax / attend rules read (their ``keys`` / ``queries``, `Primitive.pair_counts`), and what the contraction behind
+the mask sums its backward over when the mask's output is read (the masked entries' score gradient is zero;
+`base.read_pairs`). A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
 concatenation of the masked scores along keys (`Graph.concat(..., along="positions")`, executed for pairwise tensors
 along their keys), whose visible count is the parts' sum.
 
@@ -83,8 +83,8 @@ class Keymask(Primitive):
         count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
         claims.KEYMASK_VISIBLE_COUNTS). ``queries``: how the number of queries seeing a key grows (default, from the
         input's query count Q: a window's min(w, Q) and block causality's Q, claims.KEYMASK_ATTENDING_COUNTS; top-k's
-        max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). The
-        producing contraction's ``keys`` / ``queries`` become them."""
+        max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). A read
+        of the output gives the contraction behind it these counts (`base.read_pairs`)."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
