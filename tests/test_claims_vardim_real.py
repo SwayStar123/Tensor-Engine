@@ -40,8 +40,8 @@ Tolerances, fixed from theory before the comparison:
     Averaging S seeds divides the variance by S; each of the N = 5 comparisons (tanh 2 classes, energy 2, cross 1) is
     two-sided at FALSE_FAILURE_RATE / N (Bonferroni; the other statistics only change the summand covariances and the
     gradient, both computed by the same code). The O(1/N_particles) bias of the ratio estimators is below it by orders.
-  * ratio control: the claim's value at a wrong ratio, the commensurate (1, 1) and the inverted (1, sqrt 2), differs
-    from its value at RHO by at least DISCRIMINATION engine tolerances on some compared class, so the engine comparison
+  * ratio control: for every statistic, the claim's value at a wrong ratio, the commensurate (1, 1) and the inverted
+    (1, sqrt 2), differs from its value at RHO by at least DISCRIMINATION engine tolerances on some compared class, so the engine comparison
     can reject a wrong ratio. Claim against claim, hence deterministic and outside the Bonferroni budget.
 """
 import functools
@@ -199,7 +199,7 @@ def _delta_variance(statistic, nodes: int = NODES):
     return np.array(variances)
 
 
-PARTICLES, SEEDS = 40000, 8
+PARTICLES, SEEDS = 40000, 32      # 4x the samples of 8 seeds: every tolerance halves, so cross x square clears DISCRIMINATION
 
 
 def _tolerance(statistic):
@@ -219,9 +219,7 @@ def test_engine_gaussian_matrix_reproduces_the_certified_values(statistic):
 
 
 SQUARE, INVERTED = {False: 1.0, True: 1.0}, {False: 1.0, True: math.sqrt(2)}
-# cross x square is left out: E[Z_0 Z_2] moves 7% between (sqrt 2, 1) and (1, 1), only 3.6 engine tolerances
-# (< DISCRIMINATION); the cross statistic is discriminated against the inverted ratio only
-DISCRIMINATED = [(s, w) for s in STATISTICS for w in (SQUARE, INVERTED) if (s, w) != ("cross", SQUARE)]
+DISCRIMINATED = [(s, w) for s in STATISTICS for w in (SQUARE, INVERTED)]
 
 
 @pytest.mark.parametrize("statistic,wrong", DISCRIMINATED, ids=lambda v: v if isinstance(v, str) else None)
