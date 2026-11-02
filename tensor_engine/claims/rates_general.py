@@ -26,8 +26,8 @@ _HYP = ("Hypotheses: (i) every input and moment nonlinearity is regular in (mome
         "not checked by any code. Gaussian weights, square n x n matrices, every n >= 1. ")
 
 _FORM = ("Every bound has the form P(|X − x*| >= t) <= A/(n t²) + B/n (`RatesGen.CvR`), so n >= (A/ε² + B)/δ gives "
-         "probability <= δ (`rate_to_width`); it puts every bad-event sequence in the O(1/n) rate ideal "
-         "(`RatesGen.CvR.cvI`: `Rate.CvI Rate.InvRate`, hence in probability, `RatesGen.CvR.cvP`). No mean-square "
+         "probability <= δ (`rate_to_width`); by the separate lemmas `RatesGen.CvR.cvI` / `RatesGen.CvR.cvP`, each such "
+         "bound puts its bad events in the O(1/n) rate ideal (`Rate.CvI Rate.InvRate`), hence in probability. No mean-square "
          "bound is claimed: the empirical parameters contain inverse empirical pivots, which have no finite-n moment. ")
 
 

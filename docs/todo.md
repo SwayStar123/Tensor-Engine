@@ -141,8 +141,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      optimizers, other graph classes (`EndGoal` is a schema); (iv) the `LocPolyF` adapter (`RatesJoint.lean`):
      restate `LocPoly` for `Fin r` parameters so it can go; (v) `keeps_sign` is False for one-sided / blocked SOAP
      (u·sign(v)ᵀ on paper, but no executed step to check it against).
-   - #51's Adam / Muon / batch claim texts are 3–6k characters (proof sketches in `used_by` / `statement`): move the
-     sketches to `findings_log.md` or Lean comments, keeping each claim's scope, hypotheses and one "not covered" line.
+   - About 200 other claim `statement`s are over 1500 characters (`claims/*.py`, e.g. norm_limit, prenorm_limit,
+     residual_limit, trained_*, attention_*, muon_batch), mostly proof sketches the Lean module docs already
+     carry: trim them as #51's Adam / Muon / batch claims were (scope, hypotheses, engine tie, one "not covered" line).
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0; ε_norm = 0 needs |act| ≥ m > 0 on a
      half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, loss with Lipschitz ℓ', row averages;
