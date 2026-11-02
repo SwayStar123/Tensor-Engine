@@ -67,6 +67,9 @@ class Gain(Primitive):
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
 
+    def keeps_support(self, op, masked):
+        return not masked                   # x g keeps a zero weight zero; a learned g may flip a masked score's sign
+
     def carried(self, op):
         return op.inputs
 

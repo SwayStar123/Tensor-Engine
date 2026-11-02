@@ -39,6 +39,9 @@ class StopGradient(Primitive):
     rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=(),
                                 forward_homogeneity="forwardPrim_stopGradient_homogeneous")
 
+    def keeps_support(self, op, masked):
+        return True                         # the identity in the forward
+
     def carried(self, op):
         return op.inputs
 

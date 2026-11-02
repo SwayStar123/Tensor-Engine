@@ -16,11 +16,12 @@ from .base import SHIFTS, PairCounts, Primitive, UnsupportedFirstStepError, pass
 from .dependence import Gather
 
 
-
 def _contracted(scores) -> PairCounts | None:
     """The counts of unrestricted scores from the contraction that sets them (its ``keys`` / ``queries``), or None."""
+    from .contract import Contract
     op = support_source(scores, masked=True)
-    return None if op is None or "keys" not in op.attrs else PairCounts(op.attrs["keys"], op.attrs["queries"])
+    return None if op is None or op.kind != Contract.kind else PairCounts(op.attrs["keys"], op.attrs["queries"])
+
 
 class Concat(Gather, Primitive):
     kind = "concat"
@@ -105,13 +106,13 @@ class Concat(Gather, Primitive):
         return [s.max(s + x - cat) for s, x in zip(slices, xs)]
 
     def pair_counts(self, op):
-        """Along positions (keys), parts show a query the sum of their visible keys (a restricted part's, `restriction`,
-        else its contraction's) and a key its own part's queries: the largest part's counts to leading order. None if
-        some part says nothing about it."""
+        """Along positions (keys), with a restricted part (`restriction`), parts show a query the sum of their visible
+        keys (an unrestricted part's: its contraction's) and a key its own part's queries: the largest part's counts to
+        leading order. None without a restricted part, or if some part says nothing about it."""
         if op.attrs.get("along") != "positions":
             return None
         parts = [restriction(x) or _contracted(x) for x in op.inputs]
-        if any(part is None for part in parts):
+        if any(part is None for part in parts) or not any(part.masked for part in parts):
             return None
         return PairCounts(mono_max([part.keys for part in parts]), mono_max([part.queries for part in parts]),
                           any(part.masked for part in parts))

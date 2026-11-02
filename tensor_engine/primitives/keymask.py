@@ -50,20 +50,23 @@ SELECTION_FIXED = Stated(
     "gradient through the selection (exact: the selection is piecewise constant in it)")
 
 
-
-def _score_producers(scores: Tensor) -> list:
-    """The ops that count pairs (``keys`` attrs: the contractions) whose scores reach ``scores`` entry by entry (through
-    elementwise ops, e.g. a softcap, and support-keeping ones): a mask on ``scores`` zeroes their gradient at the same
-    pairs."""
+def _score_contractions(scores: Tensor) -> list:
+    """The contractions whose scores reach ``scores`` entry by entry (through elementwise ops, e.g. a softcap, ops that
+    keep a support, and earlier key masks): a mask on ``scores`` zeroes their gradient at the same pairs."""
     from . import of
-    op = scores.producer
-    if op is None:
-        return []
-    if "keys" in op.attrs:
-        return [op]
-    if of(op).elementwise or of(op).keeps_support(op, masked=False):
-        return [found for x in op.inputs for found in _score_producers(x)]
-    return []
+    from .contract import Contract
+    found, seen, stack = [], set(), [scores]
+    while stack:
+        op = stack.pop().producer
+        if op is None or id(op) in seen:
+            continue
+        seen.add(id(op))
+        if op.kind == Contract.kind:
+            found.append(op)
+        elif of(op).elementwise or of(op).keeps_support(op, masked=False) or op.kind == Keymask.kind:
+            stack.extend(op.inputs[:1] if op.kind == Keymask.kind else op.inputs)
+    return found
+
 
 class Keymask(Primitive):
     kind = "keymask"
@@ -114,19 +117,20 @@ class Keymask(Primitive):
             if count is None:
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
             default = count.size if isinstance(count, Dim) else ONE
-        keys = default if keys is None else keys
-        producers = _score_producers(scores)
-        counts = producers[0].attrs if producers else {}
-        before = restriction(scores) or PairCounts(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
+        producers = _score_contractions(scores)
+        before = restriction(scores) or PairCounts(mono_max([op.attrs["keys"] for op in producers] or [graph.seq]),
+                                                   mono_max([op.attrs["queries"] for op in producers] or [graph.seq]))
+        # an earlier mask, or the contraction, may show fewer keys; top-k: a selected key is seen by 1 + Binomial(Q - 1,
+        # k / K) queries under balanced exposure; a window by min(w, Q), block causality by Q (each attained by a
+        # constant fraction of the keys)
+        keys = mono_min([default if keys is None else keys, before.keys])
         if queries is None:
-            # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
-            # min(w, Q), block causality by Q (each attained by a constant fraction of the keys)
             queries = (mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=before.queries, top=default,
                                                                    members=before.keys)) if mode == "topk" else
                        mono_min(KEYMASK_ATTENDING_COUNTS.exponent(
                            window=default if mode == "window" else before.queries, queries=before.queries)))
-            if not isinstance(queries, Mono):
-                raise ValueError(f"keymask {name}: the queries seeing a key ({queries}) grow differently by direction")
+        if not all(isinstance(count, Mono) for count in (keys, queries)):
+            raise ValueError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         for producer in producers:
             # the masked scores' gradient is zero: the contraction's backward sums over the visible pairs only
             producer.attrs.update(keys=keys, queries=queries)

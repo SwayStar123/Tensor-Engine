@@ -403,17 +403,43 @@ def test_a_softcap_before_the_mask_still_restricts_the_contraction():
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
 
+def test_a_mask_over_a_mask_restricts_the_contraction_not_the_earlier_mask():
+    """A growing window, then a window of 2 on its scaled scores: the contraction sums over the tighter window; the
+    first mask keeps its own counts."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    first = g.keymask(scores, "wide", "window", count=g.dim("w", seq=1))
+    g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2)
+    assert (first.producer.attrs["keys"], first.producer.attrs["queries"]) == (T, T)
+    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
+
+
+def test_nested_combinations_of_weights_keep_their_counts():
+    _, ops = _masked_then(lambda g, s: s, lambda g, p: g.add(g.add(p, p, "pp"), p, "ppp"))
+    assert (ops["att"].attrs["keys"], ops["att"].attrs["queries"]) == (Mono(), Mono())
+
+
+def test_masked_scores_read_as_weights_fail_closed():
+    """A masked score is -inf, not a zero weight: adding it to the weights is refused."""
+    def weights(g, p):
+        return g.add(p, g.tensors["masked"], "with_scores")
+    with pytest.raises(ValueError, match="does not keep zero weights"):
+        _masked_then(lambda g, s: s, weights)
+
+
 def test_a_window_joined_with_unmasked_keys_counts_both():
-    """A softmax over a window of local keys concatenated with unmasked memory keys: each query sees the memory's
+    """A softmax over a window of local keys concatenated with unmasked memory keys: each query sees the memory's T
     keys too (the largest part's count), and is not refused."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     q, k, m = (g.linear(h, hd, name) for name in ("W_q", "W_k", "W_m"))
     local = g.keymask(g.contract(q, k, over=hd, name="local"), "masked", "window", count=4)
-    memory = g.contract(q, m, over=hd, name="memory", keys=Mono())
+    memory = g.contract(q, m, over=hd, name="memory")
     probs = g.softmax(g.concat([local, memory], (), "joined", along="positions"), "probs", mask="none")
-    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (Mono(), T)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (T, T)
 
 
 def test_only_a_top_k_mask_states_its_selection_assumptions():

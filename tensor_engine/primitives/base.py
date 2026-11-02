@@ -732,30 +732,36 @@ def restriction(scores) -> PairCounts | None:
     closed on an op that reads masked scores but may unmask them (tanh(-inf) = -1, a negative scale, dropout)."""
     op = support_source(scores, masked=True)
     counts = None if op is None else pair_counts(op.output)
-    if op is not None and counts is None and any(_own(x, True) and _own(x, True).masked for x in op.inputs):
+    if op is not None and counts is None and any(getattr(_own(x, True), "masked", False) for x in op.inputs):
         raise ValueError(f"{op.output.name}: a {op.kind} op reads masked scores but does not keep them masked "
                          "(`Primitive.keeps_support`), so the keys its softmax sees are not derivable")
     return counts
 
 
-def weight_counts(weights) -> PairCounts | None:
+def weight_counts(weights, _seen=None) -> PairCounts | None:
     """The pair counts of attention ``weights``: their `support_source`'s; an elementwise op combining several weights
     that all have counts (p1 - c p2: 0 op 0 = 0) shows at most the union of their pairs (the largest counts). Fails
-    closed on any other op that reads weights with counts."""
+    closed on any other op that reads weights with counts, or masked scores as weights."""
     from . import of
+    seen = {} if _seen is None else _seen
     op = support_source(weights, masked=False)
-    counts = None if op is None else pair_counts(op.output)
-    if op is None or counts is not None:
-        return counts
-    parts = [_own(x, False) for x in op.inputs]
+    if op is None:
+        return None
+    counts = pair_counts(op.output)
+    if counts is not None or id(op) in seen:
+        return counts or seen[id(op)]
+    elementwise = of(op).elementwise
+    parts = [weight_counts(x, seen) if elementwise else _own(x, False) for x in op.inputs]
+    seen[id(op)] = None
     if not any(parts):
         return None
-    if not of(op).elementwise or len(parts) < 2 or not all(parts):
+    if not elementwise or len(parts) < 2 or not all(parts) or any(part.masked for part in parts):
         raise ValueError(f"{op.output.name}: a {op.kind} op reads attention weights but does not keep zero weights "
                          "zero (`Primitive.keeps_support`), so the pairs its attend sums over are not derivable")
     union = PairCounts(mono_max([part.keys for part in parts]), mono_max([part.queries for part in parts]))
     if not isinstance(union.keys, Mono) or not isinstance(union.queries, Mono):
         raise ValueError(f"{op.output.name}: its weights' pair counts {parts} grow differently by direction")
+    seen[id(op)] = union
     return union
 
 
