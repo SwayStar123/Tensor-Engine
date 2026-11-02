@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 7%** (11893 of 169622 lines); **claim-count share: 23%** (153 of 658 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 17%** (29476 of 169622 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 24%; 25% including TP. Generated Lean is not counted in those hand-written shares: 30943 lines, of which 19822 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 24%; 25% including TP. Generated Lean is not counted in those hand-written shares: 30945 lines, of which 19824 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -106,7 +106,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
 | NetLaw | 1717 | 0% | research | 0 / 15 | - | 247 (0) |
 | RuleModel | 1717 | 100% | rule model | - | - | 565 (0) |
-| Solver | 1679 | 0% | cited | 0 / 3 | - | 18965 (18949) |
+| Solver | 1679 | 0% | cited | 0 / 3 | - | 18967 (18951) |
 | StreamMix | 1649 | 96% | rule | 10 / 10 | primitives | 208 (0) |
 | UpdateActions | 1574 | 54% | rule model | 0 / 10 | - | 66 (0) |
 | Schedules | 1465 | 46% | cited | 10 / 18 | calculus, sde, walk | 263 (0) |
@@ -231,7 +231,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (113):
+*(c) Explicit assumption, nothing proved* (116):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian weight entries at init scale — conditional statistical model, not proved: `compounding.update_bias` and the update condition of `compounding.exponents`; checked against torch Adam's first bf16 step in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_WEIGHTS`, `compounding.GAUSSIAN_WEIGHTS`
@@ -288,6 +288,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - independent contraction rows — conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived. At `primitives.contract.INDEPENDENT_ROWS`
 - independent score rows — conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only. At `primitives.softmax.SCORE_ROWS`
 - init stream/branch orthogonality — width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth. At `assumptions.INIT_STREAM_BRANCH_ORTHOGONALITY`
+- inits held on joint rays — conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes grow together: stable, its joint maximality is not derived. At `assumptions.HELD_INITS`, `solve.HELD_INITS`
 - input law override — user input — overridden input moments for the first-step constants. At `step_constants.StepConstants.stated.input_statement`
 - input-proportional consumer update — conditional modelling assumption — holds for SGD / Muon consumers; a column-normalised (Adam, sign, Lion) consumer violates it (tests/test_rule_findings.py section 7). At `assumptions.INPUT_PROPORTIONAL_UPDATE`, `primitives.concat.INPUT_PROPORTIONAL_UPDATE`, `primitives.concat.Concat.assumes`
 - integer-input feature map — frontend representation — a feature map of integer inputs and fixed tables is read as a dense O(1) input, not derived. At `frontend._Builder.feature_input`
@@ -333,6 +334,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - steady-state transient propagation — conditional modelling approximation — transient paths use their steady-state propagation shares. At `onset.TRANSIENT_PROPAGATION`
 - step falling with the gradient — conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused. At `calculus.FALLING_STEP`
 - stream-gradient independence — conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`). At `primitives.hyper_residual.STREAM_GRADIENT_INDEPENDENCE`
+- streams not read at their start's change — conditional modelling assumption — under a step that grows with the gradient the zero-init writes keep the init bound: not derived, non-maximal after the first step. At `solve._grown_starts_off`
+- streams read at their start's change — conditional modelling assumption — the start's change overtakes the stream's init only above a crossover width set by the base lr; the zero-init writes' depth bound reads the larger. At `solve._grown_starts_stated`
 - structured step — conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `compounding.constant_level` with decay = gain = 1); noisy steps go through `compounding.rounded_mean`. At `assumptions.STRUCTURED_STEP`, `compounding.STRUCTURED_STEP`
 - tap independence — conditional modelling assumption — convolution taps can be correlated by the input process. At `primitives.shortconv.TAP_INDEPENDENCE`
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action. At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
