@@ -3,10 +3,12 @@
     python tools/lean_cache.py fetch      # Mathlib cache, then the build of the nearest cached ancestor of HEAD
     python tools/lean_cache.py publish    # after `lake build` at a master commit: push it as `lean-cache/<commit>`
 
-Each published build is one orphan commit on branch `lean-cache/<source commit>` whose tree is `formal/.lake/build`,
-without the `*.setup.json` Lake rewrites for every compile. Git stores each artifact once, so a publish uploads only the
-outputs that changed (a full build packs to ~256 MB). Branches cannot be deleted from cloud VMs, so only commits of
-the remote's master are published; a branch's fetch restores its nearest cached master ancestor. Restoring is sound because Lake decides what to rebuild from its traces (hashes of each module's source,
+Each published build is one commit on branch `lean-cache/<source commit>` whose tree is `formal/.lake/build`, without
+the `*.setup.json` Lake rewrites for every compile, and whose parent is the nearest earlier published build: the chain
+holds build trees only, and a publish uploads only the changed artifacts (57 MB after train 5a rebuilt 372 modules; a
+full build packs to 268 MB, which an orphan commit would upload every time). Branches cannot be deleted from cloud
+VMs, so only commits of the remote's master are published; a branch's fetch restores its nearest cached master
+ancestor. Restoring is sound because Lake decides what to rebuild from its traces (hashes of each module's source,
 imports and toolchain), never from file times: after a fetch, `lake build` rebuilds exactly the modules whose inputs
 differ from the cached commit's."""
 from __future__ import annotations
@@ -84,13 +86,15 @@ def publish(remote: str) -> None:
     if subprocess.run(["git", "merge-base", "--is-ancestor", head, "FETCH_HEAD"], cwd=ROOT).returncode:
         raise SystemExit(f"HEAD is not a commit of {remote}/master: only master builds are published")
     base = nearest(cached_commits(remote), head)
-    if base is not None:      # with the base build present locally, the push sends only artifacts it lacks
+    parents = []
+    if base is not None:      # parent: the push then sends only the artifacts the base build lacks
         git("fetch", "--depth=1", remote, f"refs/heads/{PREFIX}{base}:refs/remotes/{remote}/{PREFIX}{base}")
+        parents = ["-p", f"refs/remotes/{remote}/{PREFIX}{base}"]
     with tempfile.TemporaryDirectory() as tmp:
         index = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
         git("--work-tree", str(BUILD), "add", "--all", "--force", "--", ".", ":!*.setup.json", env=index)
         tree = git("write-tree", env=index)
-    commit = git("commit-tree", tree, "-m", f"Lean build of {head}")
+    commit = git("commit-tree", tree, *parents, "-m", f"Lean build of {head}")
     git("push", remote, f"{commit}:refs/heads/{PREFIX}{head}")
     print(f"published the build of {head[:12]} as {PREFIX}{head}")
 

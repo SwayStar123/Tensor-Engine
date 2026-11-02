@@ -435,8 +435,9 @@ python tools/lean_cache.py fetch      # once per VM / checkout (Mathlib cache + 
 python tools/lean_cache.py publish    # after a full `lake build` of a master commit: share it as lean-cache/<commit>
 ```
 
-Published builds are orphan commits on branches `lean-cache/<commit>` of `origin`, for master commits only (a full
-build packs to ~256 MB; unchanged artifacts are stored once). Cloud sessions can create them but not delete them; prune
+Published builds are commits on branches `lean-cache/<commit>` of `origin`, for master commits only, chained to the
+previous published build so a publish uploads only changed artifacts (a full build packs to 268 MB; train 5a's 372
+rebuilt modules added 57 MB). Cloud sessions can create them but not delete them; prune
 old ones from a local checkout.
 
 After editing a claim, run
