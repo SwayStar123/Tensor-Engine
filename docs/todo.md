@@ -1003,20 +1003,22 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up** (task 52: fast tier 13 min, full suite 48 min, 4 shards 14 min on a quiet 4-core VM;
-    targets 5 / 15 / 5).
-    Both tiers are CPU-bound over a broad tail (`tests/file_times.json`, ~2.5 CPU-hours). Open, largest first:
-    - single-derivation replica files (Kimi K3, DeepSeek V4 / V4.1, xarch LoRA: 130-450 s each): HiGHS is 25-43% of a
-      derivation and the desiderata case split's exact checks most of the rest; warm starts could change the vertex.
-      Task 52's per-derive memo of identical lexicographic LPs (LoRA 186 to 115 s, byte-identical) was dropped in the
-      merge with #72's solve memo; re-applying it on #72's `_memo_key` is open;
-    - `test_attention_mask_signals.py` (538 s, from train 5a) is unprofiled;
-    - the rulecheck attribute corpus build (~500 CPU-s, once per run, in a subprocess) gates the six attribute files;
-      `helper_only[contains]`'s witness search over every `linear` context (~190 s);
-    - `tests.cached.copied` deep-copies `Derivation.certificates` per test (~1.6 s each, ~80 s in the Kimi file);
+12. **Test runtime follow-up** (task 52, quiet 4-core VM, `-n 4`: fast tier 12 min, full suite 42 min, 4 shards
+    15 min; targets 5 / 15 / 5 and no file over 3 min). CPU-bound over a broad tail (`tests/file_times.json`, ~2.8
+    CPU-hours); under target needs the engine ~2-3x faster. Open, largest first:
+    - files over 3 min: the rulecheck attribute corpus build (~500 CPU-s, once per run, charged to `attributes_core`,
+      656 s; `helper_only[contains]`'s witness search over every `linear` context ~200 s); single-derivation replicas
+      (Kimi K3 297 s, DeepSeek V4 / V4.1 196-283 s, `test_xarch_smoke` LoRA 328 s): HiGHS 25-43% of a derivation,
+      `lp.violated` / `Polyhedron._csr` rebuilt per case-split piece in `desiderata.complete`, `highspy.Highs()`
+      construction; `test_attention_mask_signals` (309 s: ~97k executed passes; batching seeds would change the RNG
+      stream); `test_lipschitz` (227 s, the harness's gradient-ascent loop); `test_tp_primitives` (213 s, torch
+      jvp/vjp inside `tp/series` and `tp/tape`);
     - Muon `SampledMap` sampling (~60 s per file in four files) has no cross-file store;
-    - a sound in-process `derive_for` memo would save ~140 CPU-s of the fast tier (census, task 52).
-    Lean fan-out (~230 proofs import the whole rule model) stays parked; `tools/lean_cache.py` restores a master build.
+    - a sound in-process `derive_for` memo would save ~140 CPU-s of the fast tier (a census instrumenting
+      `derive_for` over the fast tier: 40% of its 667 CPU-s are repeats, mostly within one file).
+    Lean fan-out (~230 proofs import the whole rule model) stays parked; `tools/lean_cache.py` restores a master build,
+    published by whoever merges to master (`publish` after `lake build`).
+
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
     - Adam-mini's per-head Q/K blocks need the score's contraction axes in `ParamGeometry` (rows are used: constants only).

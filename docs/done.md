@@ -1,11 +1,8 @@
 # Done
-- **Suite speed (2026-11-02, task 52).** Quiet 4-core VM, `-n 4`, against master after #72: fast tier 15:33 to 12:46,
-  full suite with Lean 1:02:55 to 47:47 (peak 13.5 to 12.8 GB), 4 shards at most 14:18; engine output byte-identical.
-  The 3086 s rulecheck attribute file is six files over a corpus built once per run (content-keyed
-  `tests/disk_cache.py`, streamed in chunks, < 1.7 GB each); forward-AD zero tangents skip Python meta kernels in `tp`;
-  rule-memo forward replay and pruning memos; shared draws and derivations within files; lazy collection; `malloc_trim`
-  between modules. `tools/lean_cache.py` shares master Lean builds as `lean-cache/<commit>` branches (268 MB full,
-  57 MB per train; a leaf edit then rebuilds in 5 s).
+- **Suite speed (2026-11-02, task 52).** Quiet 4-core VM, `-n 4`, against master: fast tier 15:28 to 12:07, full
+  suite with Lean 1:03:32 to 41:49, 4 shards at most 14:35; engine output byte-identical. The rulecheck attribute file
+  is six over one corpus per run (`tests/disk_cache.py`, streamed); LP, row, quadrature and rule memos within a derive;
+  shared draws and derivations within files; `tools/lean_cache.py` shares master Lean builds (`lean-cache/<commit>`).
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
   claims area `UniformInTime`.
