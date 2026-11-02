@@ -5,9 +5,8 @@ import sys
 import pytest
 import torch
 
-from experiments.pretrained_base_coord import (analyse, finetune_build, main, parameter_coordinates, pretrain_build,
+from experiments.pretrained_base_coord import (analyse, finetune_build, parameter_coordinates, pretrain_build,
                                                 validate_configuration, validate_results)
-from tests.cli_support import rejected_stderr
 
 
 def test_parameter_coordinates_preserve_sparse_entries():
@@ -127,13 +126,15 @@ def test_pretraining_model_has_no_adapters_and_finetuning_freezes_base():
 
 @pytest.mark.parametrize(("option", "message"),
                          [("--pretrain-steps", "pretrain-steps"), ("--finetune-steps", "finetune-steps")])
-def test_cli_rejects_nonpositive_training_steps_before_writing(tmp_path, monkeypatch, capsys, option, message):
+def test_cli_rejects_nonpositive_training_steps_before_writing(tmp_path, option, message):
     out = tmp_path / "result.json"
-    argv = ["--arm", "muon", option, "0", "--out", str(out)]
+    command = [sys.executable, "-m", "experiments.pretrained_base_coord", "--arm", "muon",
+               option, "0", "--out", str(out)]
 
-    stderr = rejected_stderr(main, argv, monkeypatch, capsys)
+    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
 
-    assert message in stderr
+    assert completed.returncode == 2
+    assert message in completed.stderr
     assert not out.exists()
 
 
@@ -143,45 +144,39 @@ def test_cli_rejects_nonpositive_training_steps_before_writing(tmp_path, monkeyp
      ("--widths", "0,32", "distinct positive"), ("--seeds", "0,1", "exactly three distinct"),
      ("--seeds", "0,1,1", "exactly three distinct"), ("--batch", "0", "must be positive")],
 )
-def test_cli_rejects_invalid_design_before_writing(tmp_path, monkeypatch, capsys, option, value, message):
-    out = tmp_path / "result.json"
-    argv = ["--arm", "muon", option, value, "--out", str(out)]
-
-    stderr = rejected_stderr(main, argv, monkeypatch, capsys)
-
-    assert message in stderr
-    assert not out.exists()
-
-
-@pytest.mark.parametrize(("option", "value"), [("--widths", "32"), ("--seeds", "0,1"), ("--batch", "0")])
-def test_smoke_rejects_invalid_requested_design_before_writing(tmp_path, monkeypatch, capsys, option, value):
-    out = tmp_path / "result.json"
-    argv = ["--arm", "muon", "--smoke", option, value, "--out", str(out)]
-
-    rejected_stderr(main, argv, monkeypatch, capsys)
-
-    assert not out.exists()
-
-
-@pytest.mark.parametrize(("option", "value"), [("--widths", ""), ("--seeds", "one")])
-def test_cli_rejects_malformed_integer_lists_before_writing(tmp_path, monkeypatch, capsys, option, value):
-    out = tmp_path / "result.json"
-    argv = ["--arm", "muon", option, value, "--out", str(out)]
-
-    stderr = rejected_stderr(main, argv, monkeypatch, capsys)
-
-    assert "comma-separated list" in stderr or "at least one integer" in stderr
-    assert "Traceback" not in stderr
-    assert not out.exists()
-
-
-def test_cli_process_exits_2_on_invalid_design(tmp_path):
+def test_cli_rejects_invalid_design_before_writing(tmp_path, option, value, message):
     out = tmp_path / "result.json"
     command = [sys.executable, "-m", "experiments.pretrained_base_coord", "--arm", "muon",
-               "--batch", "0", "--out", str(out)]
+               option, value, "--out", str(out)]
 
     completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
 
     assert completed.returncode == 2
-    assert "must be positive" in completed.stderr
+    assert message in completed.stderr
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(("option", "value"), [("--widths", "32"), ("--seeds", "0,1"), ("--batch", "0")])
+def test_smoke_rejects_invalid_requested_design_before_writing(tmp_path, option, value):
+    out = tmp_path / "result.json"
+    command = [sys.executable, "-m", "experiments.pretrained_base_coord", "--arm", "muon", "--smoke",
+               option, value, "--out", str(out)]
+
+    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+
+    assert completed.returncode == 2
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(("option", "value"), [("--widths", ""), ("--seeds", "one")])
+def test_cli_rejects_malformed_integer_lists_before_writing(tmp_path, option, value):
+    out = tmp_path / "result.json"
+    command = [sys.executable, "-m", "experiments.pretrained_base_coord", "--arm", "muon",
+               option, value, "--out", str(out)]
+
+    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+
+    assert completed.returncode == 2
+    assert "comma-separated list" in completed.stderr or "at least one integer" in completed.stderr
+    assert "Traceback" not in completed.stderr
     assert not out.exists()
