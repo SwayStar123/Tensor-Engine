@@ -17,7 +17,7 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import (KEYS, PairCounts, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes, read_pairs,
+from .base import (KEYS, PairCounts, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes,
                    restriction)
 from .keymask import Visibility
 
@@ -206,7 +206,6 @@ def softmax_visible(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queri
     restricted = restriction(x)
     if restricted is not None and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
-    read_pairs(graph, x, restricted)
     return visible_of(graph, restricted, keys, queries)
 
 

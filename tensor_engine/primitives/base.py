@@ -772,70 +772,79 @@ def _union(op, parts, elementwise) -> PairCounts | None:
     return union
 
 
-def score_contractions(scores) -> list:
-    """The contractions whose scores reach ``scores`` entry by entry (through elementwise ops, e.g. a softcap, ops that
-    keep a support, and earlier key masks; not through a stopped gradient)."""
-    from . import of
-    from .contract import Contract
+def _reached(t):
+    """The contractions whose gradient a read of ``t`` reaches, each with the pair counts the nearest key mask on the
+    way shows (None: every pair): back through the ops a read passes (`_passes`; a key mask: its scores only)."""
     from .keymask import Keymask
-    from .stop_gradient import StopGradient
-    found, seen, stack = [], set(), [scores]
+    seen, stack = set(), [(t, None)]
     while stack:
-        op = stack.pop().producer
-        if op is None or id(op) in seen or op.kind == StopGradient.kind:
+        x, shown = stack.pop()
+        op = x.producer
+        if op is None or (id(op), shown) in seen:
             continue
-        seen.add(id(op))
-        if op.kind == Contract.kind:
-            found.append(op)
+        seen.add((id(op), shown))
+        if _contraction(op):
+            yield op, shown
         elif op.kind == Keymask.kind:
-            stack.append(op.inputs[0])
-        elif of(op).elementwise or of(op).keeps_support(op, masked=False):
-            stack.extend(op.inputs)
-    return found
+            stack.append((op.inputs[0], shown or pair_counts(op.output)))
+        elif _passes(op):
+            stack.extend((x, shown) for x in op.inputs)
+
+
+def _passes(op) -> bool:
+    """Whether a read of ``op``'s output reads its inputs' pairs entry by entry: a key mask, a key concatenation, an
+    elementwise op or one that keeps a support (a contraction, a softmax or any other op reads them itself)."""
+    from . import of
+    from .concat import Concat
+    from .keymask import Keymask
+    return (op.kind == Keymask.kind or op.kind == Concat.kind and op.attrs.get("along") == "positions"
+            or of(op).elementwise or of(op).keeps_support(op, masked=False))
+
+
+def _contraction(op) -> bool:
+    from .contract import Contract
+    return op.kind == Contract.kind
+
+
+def own_counts(op) -> PairCounts:
+    """A contraction's own pair counts (before any read narrowed them)."""
+    return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
 def own_pairs(graph, scores) -> PairCounts:
     """The pairs of unrestricted ``scores``: the largest of their contractions' own counts (before any reader), else
     the graph's ``seq``."""
-    own = [graph.pair_reads.get(op.output.name) or PairCounts(op.attrs["keys"], op.attrs["queries"])
-           for op in score_contractions(scores)]
+    own = [own_counts(op) for op, _ in _reached(scores)]
     return PairCounts(mono_max([p.keys for p in own] or [graph.seq]), mono_max([p.queries for p in own] or [graph.seq]))
 
 
-def read_pairs(graph, scores, counts: PairCounts | None) -> None:
-    """Record a softmax-like reader of ``scores`` that sees ``counts`` of their pairs (None: all of them): each
-    contraction behind them (`score_contractions`; a key concatenation's parts with their own restrictions) sums its
-    gradient over the union of the pairs its readers see (the largest counts)."""
+def read_by(op) -> None:
+    """Record ``op``'s reads of the contractions behind its inputs (`read_pairs`), unless it only passes them on
+    (`_passes`); an input it sends no gradient to (`Primitive.backward_zero`: a top-k selector, a stopped gradient) is
+    not read."""
     from . import of
-    from .concat import Concat
-    from .contract import Contract
-    from .stop_gradient import StopGradient
-    seen, stack = set(), [(scores, counts)]
-    while stack:
-        t, shown = stack.pop()
-        op = t.producer
-        if op is None or (id(op), shown) in seen or op.kind == StopGradient.kind:
-            continue
-        seen.add((id(op), shown))
-        if op.kind == Contract.kind:
-            _read(graph, op, shown)
-        elif op.kind == Concat.kind and op.attrs.get("along") == "positions":
-            stack.extend((x, restriction(x)) for x in op.inputs)
-        elif of(op).pair_counts(op) is not None or of(op).elementwise or of(op).keeps_support(op, masked=False):
-            stack.extend((x, shown) for x in op.inputs[:1 if of(op).pair_counts(op) else None])
+    if _passes(op) or not any(True for x in op.inputs for _ in _reached(x)):
+        return
+    zero, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
+    for x, stopped in zip(op.inputs, zero):
+        if not stopped:
+            read_pairs(x)
 
 
-def _read(graph, op, shown: PairCounts | None) -> None:
-    own = graph.pair_reads.get(op.output.name)
-    if own is None:
-        own = graph.pair_reads[op.output.name] = PairCounts(op.attrs["keys"], op.attrs["queries"])
-        current = shown or own
-    else:
-        shown = shown or own
-        current = PairCounts(mono_max([op.attrs["keys"], shown.keys]), mono_max([op.attrs["queries"], shown.queries]))
-    if not isinstance(current.keys, Mono) or not isinstance(current.queries, Mono):
-        raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
-    op.attrs.update(keys=current.keys, queries=current.queries)
+def read_pairs(t) -> None:
+    """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
+    (the largest counts; a read through a key mask sees the mask's pairs, any other read all of them)."""
+    for op, shown in _reached(t):
+        if op.own_pairs is None:
+            op.own_pairs = PairCounts(op.attrs["keys"], op.attrs["queries"])
+            current = shown or op.own_pairs
+        else:
+            shown = shown or op.own_pairs
+            current = PairCounts(mono_max([op.attrs["keys"], shown.keys]),
+                                 mono_max([op.attrs["queries"], shown.queries]))
+        if not isinstance(current.keys, Mono) or not isinstance(current.queries, Mono):
+            raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
+        op.attrs.update(keys=current.keys, queries=current.queries)
 
 
 def _own(t, masked: bool) -> PairCounts | None:

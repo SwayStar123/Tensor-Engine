@@ -399,8 +399,7 @@ def test_a_softcap_before_the_mask_still_restricts_the_contraction():
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
-    g.softmax(g.keymask(g.act(g.scale(scores, Mono.of(width=-1), "s"), "tanh", "capped"), "masked", "window", count=4),
-              "probs", mask="none")
+    g.loss(g.keymask(g.act(g.scale(scores, Mono.of(width=-1), "s"), "tanh", "capped"), "masked", "window", count=4))
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
 
@@ -412,7 +411,7 @@ def test_a_mask_over_a_mask_restricts_the_contraction_not_the_earlier_mask():
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
     first = g.keymask(scores, "wide", "window", count=g.dim("w", seq=1))
-    g.softmax(g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2), "probs", mask="none")
+    g.loss(g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2))
     assert (first.producer.attrs["keys"], first.producer.attrs["queries"]) == (T, T)
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
@@ -430,6 +429,31 @@ def test_a_contraction_read_by_several_softmaxes_sums_over_the_union_of_their_pa
             g.softmax(g.keymask(scores, name, "window", count=count), name + "_probs", mask="none")
         assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (T, T), narrow_first
         assert g.tensors["narrow_probs"].producer.attrs["queries"] == Mono(), narrow_first
+
+
+def test_every_gradient_reader_of_a_contraction_counts():
+    """A key mask read by a loss (an indexer's own objective) still restricts its contraction; a loss on the raw
+    scores reads all their pairs, whatever a masked softmax on them reads."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    masked = g.contract(q, g.linear(h, hd, "W_a"), over=hd, name="masked")
+    g.loss(g.keymask(masked, "m", "window", count=2))
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (Mono(), Mono())
+    raw = g.contract(q, g.linear(h, hd, "W_b"), over=hd, name="raw")
+    g.softmax(g.keymask(raw, "n", "window", count=2), "probs", mask="none")
+    g.loss(raw)
+    assert (raw.producer.attrs["keys"], raw.producer.attrs["queries"]) == (T, T)
+
+
+def test_explicit_keys_under_an_earlier_mask_are_kept():
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    inner = g.keymask(scores, "inner", "window", count=2)
+    assert g.keymask(inner, "outer", "window", count=2, keys=T).producer.attrs["keys"] == T
 
 
 def test_nested_combinations_of_weights_keep_their_counts():

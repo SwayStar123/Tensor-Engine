@@ -12,7 +12,7 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import SHIFTS, PairCounts, Primitive, UnsupportedFirstStepError, passes, restriction, support_source
+from .base import SHIFTS, PairCounts, Primitive, UnsupportedFirstStepError, own_counts, passes, restriction, support_source
 from .dependence import Gather
 
 
@@ -20,7 +20,7 @@ def _contracted(scores) -> PairCounts | None:
     """The counts of unrestricted scores from the contraction that sets them (its ``keys`` / ``queries``), or None."""
     from .contract import Contract
     op = support_source(scores, masked=True)
-    return None if op is None or op.kind != Contract.kind else PairCounts(op.attrs["keys"], op.attrs["queries"])
+    return None if op is None or op.kind != Contract.kind else own_counts(op)
 
 
 class Concat(Gather, Primitive):

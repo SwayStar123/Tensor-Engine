@@ -242,14 +242,14 @@ def test_keymask_reads_its_claims(monkeypatch):
                 _with_terms(KEYMASK_ATTENDING_COUNTS, ((("queries", F(2)),),)))
     fresh = g.contract(x, x, over=d, name="s2")
     blocked = g.keymask(fresh, "m3", "blocks", block=block).producer
-    g.softmax(blocked.output, "read3", mask="none")
+    g.loss(blocked.output)
     assert blocked.attrs["queries"] == fresh.producer.attrs["queries"] == 2 * Mono.of(seq=1)
     # top-k reads the routed count max(1, Q k / K) (claims.ROUTED_EFFECTIVE_POSITIONS): Q = K = seq, k = width
     patch_claim(monkeypatch, routing, "ROUTED_EFFECTIVE_POSITIONS",
                 _with_terms(ROUTED_EFFECTIVE_POSITIONS, ((), (("positions", F(1)), ("top", F(2)), ("members", F(-1))))))
     fresh = g.contract(x, x, over=d, name="s3")
     picked = g.keymask(fresh, "m4", "topk", selector=fresh, count=g.dim("k", width=1)).producer
-    g.softmax(picked.output, "read4", mask="none")
+    g.loss(picked.output)
     assert picked.attrs["queries"] == fresh.producer.attrs["queries"] == Mono.of(width=2)
 
 
