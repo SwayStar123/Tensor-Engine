@@ -468,7 +468,8 @@ def test_traced_module_with_dropped_positions():
 def test_undetermined_coefficients():
     """A fixed-memory elementwise optimizer under a skewed stationary response below the sqrt-duration batch regime:
     lr, eps and weight decay are undetermined, one finding per coefficient naming every parameter it affects."""
-    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
+    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
+                             innovations=None)
     found = [f for f in lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training)
              if f.kind == "undetermined"]
     assert {f.reason.split(":")[0] for f in found} == {"lr", "eps", "weight_decay"}

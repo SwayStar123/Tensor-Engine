@@ -49,7 +49,7 @@ __all__ = [
     "Rule", "LoadedRules", "Envelope", "Mono",
     "Graph", "InitLaw", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
     "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate", "lipschitz",
-    "lipschitz_growth", "lint", "Finding",
+    "lipschitz_growth", "min_width", "lint", "Finding",
 ]
 
 # public name -> (module, attribute); attribute None means the module itself
@@ -60,6 +60,7 @@ _LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
          "optimizer_response_fraction": ("probes", "optimizer_response_fraction"),
          "codegen": ("codegen", None), "validate": ("validate", None),
          "lipschitz": ("lipschitz", None), "lipschitz_growth": ("lipschitz_growth", None),
+         "min_width": ("min_width", None),
          "lint": ("linting", "lint"), "Finding": ("linting", "Finding")}
 
 

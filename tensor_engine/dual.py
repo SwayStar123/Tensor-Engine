@@ -51,6 +51,7 @@ class Dual(Transform):
     gap: float = 1e-6
     memory_class = MemoryClass.FIXED
     null_from_start = True      # stateless given the momentum filter
+    keeps_sign = True           # a scaled polar factor, unit-RMS rows or columns, or Sign(G): positive rescalings of G
     normalises_after_filter = True
     output_homogeneity = (0, 0)
 

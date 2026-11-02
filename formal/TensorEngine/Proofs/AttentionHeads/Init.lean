@@ -15,7 +15,7 @@ noncomputable section
 namespace TensorEngine.Programs.Heads
 
 open GenX
-open Programs.AttnNet (nMat freshMat gvar_ph flipW flipE flipE_apply flipE_measurePreserving evG_zero)
+open Programs.AttnNet (nMat freshMat gvar_ph flipW flipArr flipE flipE_apply flipE_measurePreserving evG_zero)
 
 variable {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ) {n : ℕ}
 
@@ -30,11 +30,11 @@ lemma flip_blk_other (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd
     (m : Fin (nMat (numbering H S d T) (4 * H))) (hm : m ≠ wQh H S d T hd) :
     blk (flipW (wQh H S d T hd) Ws) m = blk Ws m := by
   funext i j
-  simp [blk, flipW, hm]
+  simp [blk, flipW, flipArr, hm]
 
 lemma flip_blk_self (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd : Fin H) (i j : Fin n) :
     blk (flipW (wQh H S d T hd) Ws) (wQh H S d T hd) i j = - blk Ws (wQh H S d T hd) i j := by
-  simp [blk, flipW]
+  simp [blk, flipW, flipArr]
 
 /-- The G-var of an embedding column does not use a shared matrix. -/
 lemma g_emb (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (c : Fin d) (i : Fin n) :

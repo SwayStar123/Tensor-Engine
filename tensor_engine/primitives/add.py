@@ -6,6 +6,7 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
+from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, equal, mix, passes,
                    released_zeros_stated, rescaled, union_restrictions, visible_keys)
@@ -60,6 +61,13 @@ class Add(Primitive):
     def dependence(self, op):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
+
+    def netsor(self, op, ctx):
+        return Combine((1.0, 1.0))
+
+    def coherence_sign(self, op, own):
+        # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
+        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])

@@ -13,6 +13,7 @@ from ..capture import factor_scale, join, join_scaled, leading_indices, renormal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
+from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import POSITION, Dependence, DepthShare, Primitive, equal, mix, passes, rescaled
@@ -82,6 +83,13 @@ class Residual(Primitive):
     claims = rule_set.claims()
 
     builders = ("residual",)
+
+    def netsor(self, op, ctx):
+        if _normalized(op):
+            return Outside(f"residual {op.output.name!r}: a normalised stream update is not a sum")
+        if op.factor is None:
+            return Outside(f"residual {op.output.name!r}: a branch factor the engine derives, with no stated width law")
+        return Combine((1.0, ctx.factor(op)))
 
     def local_along(self, op, dim, index):
         return not _normalized(op)              # nGPT's normalisation mixes the features

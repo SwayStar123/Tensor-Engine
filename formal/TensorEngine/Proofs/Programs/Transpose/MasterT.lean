@@ -6,7 +6,6 @@
    gradient-independence (GIA) prediction (`limit_gia`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.Transpose.LocPL
 import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -18,9 +17,6 @@ namespace TensorEngine.Programs
 open Limits (PseudoLipschitz)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
-
-/-- The last column of an array. -/
-def lastCol {n k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) : Fin n → ℝ := fun i => E i (Fin.last k)
 
 /-- The parameters of the resampled program: θ̂_t = (â_t, b̂_t). -/
 def thetaHat (n : ℕ) : (k : ℕ) → (Fin n → Fin k → ℝ) → Fin k → ℝ × ℝ

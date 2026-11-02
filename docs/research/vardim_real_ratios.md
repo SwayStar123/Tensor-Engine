@@ -84,3 +84,19 @@ QᵀQ1 = 1 exactly, while the Gaussian gives 1 + N(0, 1).
 - **Tests of growth ≤ 2** need only the energy invariant (2.2) and exchangeable deletion (2.4).
 - **Higher-order tests** add scalar Gaussian concentration on a restricted event (2.6) and a coordinate-swap mean bound.
 - **NETSOR⊤+** follows by successive freezing, without rank stability.
+
+## P7b follow-up (gpt-6-pro, unverified; checked by hand and simulation)
+- **Finite-width conditioning coefficients can have no moments.** Take U_j = exp(−1/G_j²) iid and the program
+  h⁰ = AU, h¹ = A𝟏. Then β = ⟨U,𝟏⟩/‖U‖² has E β^s = ∞ for every s > 0, at every n and on the operator-norm event,
+  yet β h⁰ is N(0, ≤ 1). Gaussian seeds with the Lipschitz φ = exp(−1/t²) realise it.
+- **Consequence:** a moment proof cannot bound coefficients and earlier vectors separately (Hölder on β × h), and
+  limit-law coefficient bounds are not finite-width bounds.
+- **Proved there:** the Gaussian innovation has uniform moments (1/n Chebyshev). Polynomial programs have uniform
+  moments by graph counting.
+- **P7c (gpt-6-pro; checked by hand and simulation, unverified until formalised):** uniform-in-width moments hold
+  for the full pseudo-Lipschitz class (arbitrary reuse and transposes, SwiGLU-type products, causal PL feedback) at
+  bounded-ratio integer profiles. The proof never forms conditioning coefficients. It uses Gaussian Poincaré
+  concentration in the raw entries on the operator-norm event, a coordinate-swap mean bound, and clipping inside an
+  induction on the instruction: clipped constants grow polynomially in the clip level, while defects decay at any
+  polynomial rate. With p7 §3 truncation and the Lipschitz real-ratio theorem, this gives the real-ratio master
+  theorem for pseudo-Lipschitz φ and tests (formalisation rounds A–D).

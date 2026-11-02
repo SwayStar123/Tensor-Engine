@@ -113,7 +113,6 @@ INTENTIONAL_RULE_GAPS = {
     "Wrapper": "the forwarding base: it computes no exponent of its own",
     "Clipped": "forwards its inner's exponents; the clip is an O(1) rescale (stated, `UPDATE_CLIPPING`)",
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
-    "AdEMAMix": "Adam's exponents by degree-0 homogeneity; its per-step bound is a Lean candidate (todo P0.13)",
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
                 "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
     "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is a Lean candidate (todo P0.13)",
@@ -275,6 +274,14 @@ ASSUMPTION_DISPOSITIONS = {
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
+    "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
+                          "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
+                          "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
+                          "`calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; "
+                          "batches, reused matrices and later steps are not covered"),
+    "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
+                                             "constant: the coherence coefficient is assumed nonzero for generic base "
+                                             "constants only; where it vanishes a larger init is stable"),
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
@@ -325,6 +332,18 @@ ASSUMPTION_DISPOSITIONS = {
                                         "iteration count"),
     "fixed Sinkhorn iteration count": ("conditional modelling assumption — the copy defect eps C rho^(K-1) is read "
                                        "fixed along every axis (an upper bound); C and rho < 1 are unproved"),
+    "Gaussian response not derived": ("conditional transfer regime — a fixed-memory transform's response claims "
+                                      "under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests "
+                                      "on the stated response law it names"),
+    "iid Gaussian innovations, frozen parameter": ("conditional transfer regime — the response claims are proved in Lean "
+                                                   "for the executed step under iid Gaussian innovations and a frozen "
+                                                   "parameter (`sde._gaussian_response_assumption`); other innovation "
+                                                   "laws and a moving parameter are assumed"),
+    "independent sign-symmetric innovations": ("conditional transfer regime — with `sde.TrainingScale.innovations` "
+                                               "declared, the fixed-memory offset is exactly zero (the centring claims, "
+                                               "proved in Lean) for innovations independent across steps and pooled "
+                                               "entries, sign-symmetric, E|xi| finite; skewed or step-correlated "
+                                               "gradient noise is not covered"),
     "fixed-memory offset condition": ("conditional transfer regime — the centred limit needs b_B = o(sqrt(h)); a "
                                       "sufficient scalar condition is checked over stated ranges when its inputs are "
                                       "given, else left unchecked"),
@@ -334,8 +353,14 @@ ASSUMPTION_DISPOSITIONS = {
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
                            "zero); whether it clips at the base sizes is not determined"),
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
-    "orthogonal init maps": ("conditional modelling assumption — orthogonal init Jacobians' anisotropy follows Haar "
-                             "moments (`step_constants.haar_inv_width`; tested, not proved), outputs read as Gaussian"),
+    "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
+                            "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
+                            "follows Haar moments (`step_constants.haar_inv_width`; tested, not proved), outputs read "
+                            "as Gaussian; no derived exponent depends on the law"),
+    "uniform init law": ("conditional modelling assumption — the Gaussian init's limits are proved for an iid "
+                         "non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); "
+                         "vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are "
+                         "not covered; no derived exponent depends on the law"),
     "probed effective positions": ("diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored "
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
@@ -354,10 +379,13 @@ OUTSIDE_THE_DERIVATION = frozenset({
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
+    "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
-    "Limits": "limit-theorem infrastructure, not a shipped rule",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
+    "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
+    "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
@@ -365,19 +393,19 @@ RESEARCH_AREA_REASONS = {
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",
+    "NoRank": "NETSOR⊤+ master-theorem research without rank stability, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
     "NetLaw": "initial-weight-law transport research, not a shipped rule",
     "NormAdam": "optimizer limit research, not a shipped rule",
     "LoraOnset": "fixed-rank onset research, not a shipped rule",
+    "Soundness": "engine-soundness theorem for depth-k MLPs, not a shipped rule",
     "AttentionAdam": "optimizer limit research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
-    "Rates": "finite-width rate research, not a shipped rule",
     "BatchLimit": "batch-limit research, not a shipped rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
     "NormLimit": "normalization limit research, not a shipped rule",
-    "ResidualLimit": "residual-network limit research, not a shipped rule",
     "AttentionLimit": "attention limit research, not a shipped rule",
     "StableDegree": "degree-control metatheory, not a shipped rule",
     "TrainingNoAtom": "training regularity research, not a shipped rule",
@@ -386,6 +414,7 @@ RESEARCH_AREA_REASONS = {
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
+    "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
     "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
@@ -873,6 +902,8 @@ def _literal_names(node, constants: dict[str, str]) -> list[str]:
     f-string's literal prefix (module-level string constants count as literal) marked by `PREFIX_MARK`."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return [node.value]
+    if isinstance(node, ast.Name) and node.id in constants:
+        return [constants[node.id]]
     if isinstance(node, ast.IfExp):
         return _literal_names(node.body, constants) + _literal_names(node.orelse, constants)
     if isinstance(node, ast.JoinedStr):

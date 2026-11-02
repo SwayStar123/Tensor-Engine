@@ -7,6 +7,7 @@ from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
+from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from .base import KEPT, MASKED, POSITION, Dependence, Primitive, every_entry, loaded_table_stated, passes, rescaled
 from .dependence import pointwise
@@ -61,6 +62,11 @@ class Scale(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values
+
+    def netsor(self, op, ctx):
+        if op.factor is None:
+            return Outside(f"scale {op.output.name!r}: a factor the engine derives, with no stated width law")
+        return Combine((ctx.factor(op),))
 
     def noncancelling(self, op):
         from . import of

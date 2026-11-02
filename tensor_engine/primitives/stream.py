@@ -5,6 +5,7 @@ from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
+from ..netsor import Identity
 from .base import Dependence, Primitive, rescaled
 from .dependence import pointwise
 
@@ -34,6 +35,9 @@ class Stream(Primitive):
 
     # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
     rule_set = rulelang.identity("stream", forward_homogeneity="forwardPrim_stream_homogeneous")
+
+    def netsor(self, op, ctx):
+        return Identity()
 
     def stream_depth(self, op):
         return op.attrs["depth"]

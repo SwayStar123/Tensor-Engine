@@ -866,6 +866,60 @@ def contractions(graph: Graph) -> list:
     return out
 
 
+def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
+    """Contractions whose init weight acts on a built input change with a coherent gain above the CLT one
+    (`claims.PROPAGATION_SPLIT`), each with the reasons its coherence coefficient may cancel at some base constants: the
+    `coherence_sign` of the ops upstream, and trained parameters upstream that are reused or whose first step does not
+    keep the gradient's signs (`Transform.keeps_sign`)."""
+    from .param_geometry import param_geometry
+    from .primitives import of
+    from .primitives.linear import read_fans
+    from .rules import built_share
+    graph, out = d.graph, {}
+    geometry = param_geometry(graph)
+    users: dict[str, list] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            users.setdefault(op.param.name, []).append(op)
+
+    def once(name: str) -> bool:
+        """One use, applied once per sample (a fixed number of samples or positions is not in the exponents)."""
+        (op, *rest) = users[name]
+        p = op.param
+        return (not rest and op.attrs.get("uses", ONE) == ONE and graph.positions == ONE
+                and {dim.name for dim in op.output.dims} <= {dim.name for dim in p.out_dims + p.in_dims + p.group_dims})
+
+    def keeps(name: str) -> bool:
+        p = graph.params[name]
+        return (optimizer.transform_for(p, geometry[name]).keeps_sign
+                and optimizer.manifold_for(p, geometry[name]) is None)
+    matrices = [c for c in graph.ops if c.param is not None and c.param.trainable and c.param.is_matrix
+                and of(c).applies_matrix]
+    for use in contractions(graph):
+        x, share = use.inputs[0], built_share(d.assumptions, use)
+        if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:
+            continue
+        fan_in, fan_out = read_fans(use)
+        if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
+            continue
+        reasons, reused, unsigned = set(), set(), set()
+        for op in Graph._upstream_ops((x,)):
+            if d.delta[op.output.name] is None:
+                continue
+            reasons.add(of(op).coherence_sign(op, any(c is not use and op.output in c.inputs for c in matrices)))
+            if op.param is not None and op.param.trainable:
+                if not once(op.param.name):
+                    reused.add(op.param.name)
+                elif not keeps(op.param.name):
+                    unsigned.add(op.param.name)
+        if reused:
+            reasons.add(f"{', '.join(sorted(reused))} used more than once per step (no one-use sign rule)")
+        if unsigned:
+            reasons.add(f"no sign rule for the first step of {', '.join(sorted(unsigned))}")
+        out[use.param.name] = tuple(sorted(set(out.get(use.param.name, ())) | reasons - {None}))
+    return out
+
+
 def _size(channels: dict) -> Mono | None:
     return mono_max(v for v in channels.values() if v is not None)
 

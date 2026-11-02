@@ -73,7 +73,7 @@ from .exponents import ONE, Mono
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
                      identity_root, node_argument, op_key, size_read)
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
-from .init_law import InitLaw, matrices, orthogonal_
+from .init_law import InitLaw, matrices, orthogonal_, stated, uniform_
 from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
@@ -701,8 +701,9 @@ class Traced:
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> None:
-        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``init_law``.
+              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
+        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``init_law``; returns
+        what the law's limits and the derived constants assume of it (`init_law.stated`).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
@@ -716,13 +717,17 @@ class Traced:
                 p.fill_(value)
             elif kind == "orthogonal":
                 orthogonal_(p, *value)
+            elif kind == "uniform":
+                uniform_(p, value)
             else:
                 p.normal_(0.0, value)
+        return stated(init_law, self.graph)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
-        ones carry (std, members, rows) (`init_law.orthogonal_`). ``scale`` must be the one the model is built at."""
+        ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`).
+        ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
 
@@ -745,6 +750,8 @@ class Traced:
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
+            elif kind == "normal" and law == InitLaw.UNIFORM:
+                plan.append((name, "uniform", scaled))
             else:
                 plan.append((name, kind, scaled))
         return plan

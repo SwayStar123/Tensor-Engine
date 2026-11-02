@@ -9,8 +9,6 @@ import TensorEngine.Proofs.NormAdam.Construction
 
 open Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.NormAdamExec
@@ -157,32 +155,32 @@ lemma phiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u'
     phiRow c k u z = phiRow c k u' z' := by
   unfold phiRow
   by_cases h1 : 2 ≤ k ∧ (k - 2) % 5 = 1
-  · rw [if_pos h1, if_pos h1]
+  · rw [ite_eq_left h1, ite_eq_left h1]
     exact x1_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))
-  rw [if_neg h1, if_neg h1]
+  rw [ite_eq_right h1, ite_eq_right h1]
   by_cases h3 : 2 ≤ k ∧ (k - 2) % 5 = 3
-  · rw [if_pos h3, if_pos h3]
+  · rw [ite_eq_left h3, ite_eq_left h3]
     exact dd_congr u u' z z' _ (fun i hi => hu i (by unfold oI at hi; omega)) (fun e he => hz e (by omega))
-  rw [if_neg h3, if_neg h3]
+  rw [ite_eq_right h3, ite_eq_right h3]
 
 lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i) (hz : ∀ e, e + 2 < k → z e = z' e) :
     psiRow c k u z = psiRow c k u' z' := by
   unfold psiRow
   by_cases h0 : 2 ≤ k ∧ (k - 2) % 5 = 0
-  · rw [if_pos h0, if_pos h0,
+  · rw [ite_eq_left h0, ite_eq_left h0,
       aa_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))]
-  rw [if_neg h0, if_neg h0]
+  rw [ite_eq_right h0, ite_eq_right h0]
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 5 = 2
-  · rw [if_pos h2, if_pos h2,
+  · rw [ite_eq_left h2, ite_eq_left h2,
       vv_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega)),
       h2_congr u u' z z' _ (fun i hi => hu i (by unfold oI at hi; omega)) (fun e he => hz e (by omega))]
-  rw [if_neg h2, if_neg h2]
+  rw [ite_eq_right h2, ite_eq_right h2]
   by_cases h4 : 2 ≤ k ∧ (k - 2) % 5 = 4
-  · rw [if_pos h4, if_pos h4,
+  · rw [ite_eq_left h4, ite_eq_left h4,
       gm_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega)),
       dx_congr u u' z z' _ (fun i hi => hu i (by unfold tauI at hi; omega)) (fun e he => hz e (by omega)),
       aa_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))]
-  rw [if_neg h4, if_neg h4]
+  rw [ite_eq_right h4, ite_eq_right h4]
 
 end Row
 
@@ -212,32 +210,32 @@ lemma evExec_congr (A A' Z Z' : Fin n → ℕ → ℝ) (e : ℕ) (hA : ∀ l, �
       (fun l e' he => hZ l e' (by omega))
   unfold evExec
   by_cases h0 : e % 5 = 0
-  · rw [if_pos h0, if_pos h0]
+  · rw [ite_eq_left h0, ite_eq_left h0]
     congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [aa_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega))]
-  rw [if_neg h0, if_neg h0]
+  rw [ite_eq_right h0, ite_eq_right h0]
   by_cases h1 : e % 5 = 1
-  · rw [if_pos h1, if_pos h1]
+  · rw [ite_eq_left h1, ite_eq_left h1]
     congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
     simp only [hq]
     rw [x1_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega))]
-  rw [if_neg h1, if_neg h1]
+  rw [ite_eq_right h1, ite_eq_right h1]
   by_cases h2 : e % 5 = 2
-  · rw [if_pos h2, if_pos h2]
+  · rw [ite_eq_left h2, ite_eq_left h2]
     congr 1
     refine Finset.sum_congr rfl fun l _ => ?_
     rw [vv_congr _ _ _ _ _ (fun b hb => hA l b (by unfold muI at hb; omega)) (fun e' he => hZ l e' (by omega)),
       h2_congr _ _ _ _ _ (fun b hb => hA l b (by unfold oI at hb; omega)) (fun e' he => hZ l e' (by omega))]
-  rw [if_neg h2, if_neg h2]
+  rw [ite_eq_right h2, ite_eq_right h2]
   by_cases h3 : e % 5 = 3
-  · rw [if_pos h3, if_pos h3]
+  · rw [ite_eq_left h3, ite_eq_left h3]
     congr 1
     refine Finset.sum_congr rfl fun l _ => ?_
     simp only [hq]
     rw [dd_congr _ _ _ _ _ (fun b hb => hA l b (by unfold oI at hb; omega)) (fun e' he => hZ l e' (by omega))]
-  rw [if_neg h3, if_neg h3]
+  rw [ite_eq_right h3, ite_eq_right h3]
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [gm_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega)),
@@ -253,13 +251,13 @@ lemma execZ_congr (A A' : Fin n → ℕ → ℝ) :
   intro hA
   rw [execZ_unfold, execZ_unfold]
   refine evExec_congr _ _ _ _ e hA fun l e' he => ?_
-  rw [if_pos he, if_pos he, ih e' he fun l b hb => hA l b (by omega)]
+  rw [ite_eq_left he, ite_eq_left he, ih e' he fun l b hb => hA l b (by omega)]
 
 /-- The executed events in terms of the full event array. -/
 lemma execZ_eq (A : Fin n → ℕ → ℝ) (e : ℕ) :
     execZ c A e = evExec c A (fun i e' => execZ c A e' i) e := by
   rw [execZ_unfold]
-  exact evExec_congr _ _ _ _ e (fun _ _ _ => rfl) fun l e' he => by rw [if_pos he]
+  exact evExec_congr _ _ _ _ e (fun _ _ _ => rfl) fun l e' he => by rw [ite_eq_left he]
 
 end Events
 
@@ -274,25 +272,25 @@ lemma evIdeal_congr (u u' m m' z z' : ℕ → ℝ) (e : ℕ) (hu : ∀ b < e + 2
   have := Nat.div_mul_le_self e 5
   have := Nat.mod_add_div e 5
   by_cases h0 : e % 5 = 0
-  · rw [if_pos h0, if_pos h0, hm _ (by unfold muI; omega)]
-  rw [if_neg h0, if_neg h0]
+  · rw [ite_eq_left h0, ite_eq_left h0, hm _ (by unfold muI; omega)]
+  rw [ite_eq_right h0, ite_eq_right h0]
   by_cases h1 : e % 5 = 1
-  · rw [if_pos h1, if_pos h1]
+  · rw [ite_eq_left h1, ite_eq_left h1]
     congr 1
     funext r
     have := r.isLt
     exact dd_congr _ _ _ _ _ (fun b hb => hu b (by unfold oI at hb; omega)) (fun e' he => hz e' (by omega))
-  rw [if_neg h1, if_neg h1]
+  rw [ite_eq_right h1, ite_eq_right h1]
   by_cases h2 : e % 5 = 2
-  · rw [if_pos h2, if_pos h2, hm _ (by unfold oI; omega)]
-  rw [if_neg h2, if_neg h2]
+  · rw [ite_eq_left h2, ite_eq_left h2, hm _ (by unfold oI; omega)]
+  rw [ite_eq_right h2, ite_eq_right h2]
   by_cases h3 : e % 5 = 3
-  · rw [if_pos h3, if_pos h3]
+  · rw [ite_eq_left h3, ite_eq_left h3]
     congr 1
     funext r
     have := r.isLt
     exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold muI at hb; omega)) (fun e' he => hz e' (by omega))
-  rw [if_neg h3, if_neg h3, hm _ (by unfold tauI; omega)]
+  rw [ite_eq_right h3, ite_eq_right h3, hm _ (by unfold tauI; omega)]
 
 /-- Event e of an ideal row reads the row below e + 2 and the moments below e + 3 only. -/
 lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
@@ -304,12 +302,12 @@ lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
   intro hu hm
   rw [idealZ_unfold, idealZ_unfold]
   refine evIdeal_congr Fs Gs _ _ _ _ _ _ e hu hm fun e' he => ?_
-  rw [if_pos he, if_pos he, ih e' he (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))]
+  rw [ite_eq_left he, ite_eq_left he, ih e' he (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))]
 
 lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) :
     idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (idealZ c Fs Gs u m) e := by
   rw [idealZ_unfold]
-  exact evIdeal_congr Fs Gs _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => by rw [if_pos he]
+  exact evIdeal_congr Fs Gs _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => by rw [ite_eq_left he]
 
 end Ideal
 

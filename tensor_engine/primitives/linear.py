@@ -11,6 +11,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
+from ..netsor import MatMul, Outside
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
                         MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under, UpdateGains, Var,
@@ -254,6 +255,10 @@ class Linear(Primitive):
         steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
         return "gaussian" if _selects(op) or steady else None
 
+    def coherence_sign(self, op, own):
+        # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
+        return None
+
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
         # W (x + c) = W x + W c: a position-wide shift stays one
@@ -377,6 +382,19 @@ class Linear(Primitive):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))
         return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+
+    def netsor(self, op, ctx):
+        """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""
+        from ..init_law import InitLaw
+        excluded = ((op.attrs.get("transpose"), "a transposed use"), (op.attrs.get("kernel") is not None, "a convolution"),
+                    ("embedding" in op.attrs, "an embedding lookup"), (op.param.group_dims, "a grouped weight"),
+                    (ctx.init_law != InitLaw.GAUSSIAN, f"initialised with the {ctx.init_law.value} law"),
+                    (op.factor is None, "scaled by a factor the engine derives"))
+        for present, why in excluded:
+            if present:
+                return Outside(f"linear {op.output.name!r} is {why}, not a fresh Gaussian matrix")
+        side = summed_side(op)
+        return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
 
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids

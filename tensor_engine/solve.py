@@ -70,7 +70,7 @@ from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation, Stated,
-                          Structure, attained_divisors)
+                          Structure, attained_divisors, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
@@ -1722,7 +1722,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions)
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated))
+    from .provenance import coherent_readouts     # cycle: provenance imports solve
+    readouts = readout_coherence(coherent_readouts(d, optimizer))
+    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
     d.param_stated = by_param
     return d
 

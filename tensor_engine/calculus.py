@@ -5,7 +5,9 @@ O(1) examples produces; Qiu et al. 2025, "Hyperparameter transfer enables consis
 matrix-preconditioned optimizers"), each primitive says
   * ``entry``: the entry scale of Q(G) (one unit of lr), from which lr = (stored update size) - entry;
   * ``eps``: the scale of the quantity its damping is added to (damping must track it);
-  * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses.
+  * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses;
+  * ``keeps_sign``: whether the first step on one sample's rank-one gradient has the sign of -G entry by entry (the
+    readout-coherence sign argument, `provenance.coherent_readouts`).
 Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenvalue lambda = ||G||_F^2.
 Momentum and EMAs change no exponents.
 
@@ -29,10 +31,17 @@ from typing import TYPE_CHECKING, Callable
 
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
-from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
-                     KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, NEWTON_SCHULZ_BAND,
-                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING,
-                     ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
+from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
+                     ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
+                     ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
+                     ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS,
+                     ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
+                     ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
+                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE,
+                     GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
+                     NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
+                     ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -202,7 +211,7 @@ class DecayRadius(Choice):
 
 class StepForm(Choice):
     """A closed form of the executed step that first-step readings take (`Transform.step_form`): the coefficient
-    certificates' first update, the noise probe's fixed diagonal metric (`probes`)."""
+    certificates' first update, the noise probe's fixed diagonal metric (`probes`). The innovation claims key on ADAM."""
     SGD = "sgd"         # the filtered gradient itself (a Euclidean metric)
     ADAM = "adam"       # per entry m / (sqrt(v) + eps): sign(G) at step 1 at small eps (a diagonal metric)
     MUON = "muon"       # Newton-Schulz of the filtered gradient
@@ -272,6 +281,16 @@ _TRANSFORMS: list[type] = []      # every Transform subclass, in definition orde
 
 
 @dataclasses.dataclass(frozen=True)
+class ResponseScope:
+    """What a transform's ``response_claims`` prove and leave open, in the words `sde.schedule` states them in."""
+    proved: str     # what the claims prove, with the hypotheses it holds under
+    gaps: str       # what only papers prove, and what stays assumed
+    window: str     # the condition on the betas under which they hold uniformly over the window
+    window_why: str  # what the condition is for: the claim constant that needs it, and what does not
+    window_holds: Callable[[tuple[float, float]], bool]
+
+
+@dataclasses.dataclass(frozen=True)
 class TransformRuleData:
     """The fully resolved transform and manifold data used by the duration rule."""
     transform: "Transform"
@@ -282,6 +301,9 @@ class TransformRuleData:
     stationary_response_degree: int | None
     entrywise: bool
     memory_clocks: MemoryClocks | None = None
+    centring_claims: tuple = ()
+    response_claims: tuple = ()
+    response_scope: ResponseScope | None = None
 
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
@@ -306,6 +328,9 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output_hom
         stationary_response_degree=(None if normalised_after_filter else transform.stationary_response_degree),
         entrywise=transform.entrywise and not normalised_after_filter,
         memory_clocks=memory_clocks,
+        centring_claims=() if normalised_after_filter else transform.centring_claims,
+        response_claims=() if normalised_after_filter else transform.response_claims,
+        response_scope=None if normalised_after_filter else transform.response_scope,
     )
 
 
@@ -332,6 +357,13 @@ class Transform:
     damping_homogeneity = None
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
+    # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
+    # and the pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative,
+    # remainder, covariance bounds and the tie to the executed op; `response_scope` says what they leave open. Empty:
+    # not proved.
+    centring_claims: tuple = ()
+    response_claims: tuple = ()
+    response_scope: ResponseScope | None = None
     # the executed update's rows stay in the row space of its filtered gradient (`capture.py`'s rules A and B need it)
     keeps_row_space = False
     step_form: StepForm | None = None    # its step's closed form, if it is one of `StepForm`'s
@@ -343,6 +375,12 @@ class Transform:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
+
+    @property
+    def keeps_sign(self) -> bool:
+        """Its first step on one sample's (rank-one) gradient has, entry by entry, the sign of -G (zero where G is):
+        a positive multiple of G or Sign(G) has; a positive diagonal or block rescaling of one also has (overrides)."""
+        return self.one_use_direction is not None
 
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) and none of its
@@ -512,8 +550,8 @@ class Wrapper(Transform):
     # its executed step is the inner's map on the inner's own input (the gradient, or Corrected's linear filter of it)
     # times a positive scalar that is fixed wherever the inner's rows are (a shape constant, the inner step's own RMS,
     # RMS(W) under `RELATIVE_WEIGHT_SCALE`): the inner's rows in the row space of that input, which is this step's
-    # filtered gradient, its unit rows and its one-use direction carry over (`keeps_row_space`, `unit_rows`,
-    # `one_use_direction`)
+    # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
+    # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
 
     executable = _inner("executable")
@@ -562,6 +600,11 @@ class Wrapper(Transform):
     @property
     def one_use_direction(self):
         return self.inner.one_use_direction if self.scalar_multiple else None
+
+    @property
+    def keeps_sign(self):
+        # a weight-relative scale vanishes with RMS(W), but a step from a zero init is undetermined (`_weight_scale`)
+        return self.scalar_multiple and self.inner.keeps_sign
 
     def needs_attained_step(self, capture_kept=True):
         """The inner's need, discharged only by its own assumptions (an inner's entailing assumption is about the
@@ -727,6 +770,12 @@ class SecondMoment(Choice):
         return self is not SecondMoment.BLOCK
 
     @property
+    def squares_mean(self) -> bool:
+        """Whether V is the EMA of a mean of squared gradients (one entry's, a row's or a column's), so one entry's step
+        is Σ a g / (√(Σ c g²) + eps) over its block's window (the AdamSde claims' form; not the factored ratio)."""
+        return self in (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
+
+    @property
     def published_power(self) -> int:
         """Where its paper puts eps: on g^2 (2, Adafactor's eps1) or on sqrt(V) (1)."""
         return 2 if self is SecondMoment.FACTORED else 1
@@ -796,6 +845,29 @@ class SecondMoment(Choice):
         return self is SecondMoment.ROWS and not law.matrix
 
 
+def _second_moment_memory_positive(betas) -> bool:
+    return 0 < betas[1] < 1
+
+
+ADAM_RESPONSE_SCOPE = ResponseScope(
+    proved="centring, R'(0) = J with two-sided bounds, the r^2 remainder and the integrated covariance at r = 0 "
+           "within two-sided bounds, and, for every memory class (any beta clocks with beta2 >= bmin > 0), the "
+           "horizon increment's drift and diffusion of order sqrt(K) and K, so lr ~ (B/D)^(1/2), and decay ~ B/D for a "
+           "fixed retention over the horizon (the trajectory-matching convention), with explicit bounds for K >= phi^2 "
+           "(thresholds in docs/formalization.md; Theta only, no limit constants), all at a frozen parameter with "
+           "the weak force f/s = phi/sqrt(K) of K executed steps and eps = e s co-scaled with the noise s",
+    gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the sharp (1 - beta2) log N regime (C5, and its "
+         "block converse C6), the Var M_K asymptotics beyond Theta(K) (D3). Not derived: the beta-clock exponents (no "
+         "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the memory "
+         "class), the moving-parameter SDE limit (Lean proves the frozen-parameter horizon increment, so the joint "
+         "limit stays assumed), non-Gaussian innovations.",
+    window="beta2 > 0",
+    window_why="the horizon result uses adam_sde_ema_linear_response_efree from step 7 (steps 1-6 bounded "
+               "pathwise, |u_t| <= sqrt(Lambda_t), Lambda^2 <= 6/bmin^5), uniform in t and K when beta2(K) >= bmin "
+               "across scales (constant betas: automatic), with no condition on beta1",
+    window_holds=_second_moment_memory_positive)
+
+
 @dataclass(frozen=True)
 class Elementwise(Transform):
     """The Adam family: Q(G) = m_hat / (sqrt(V_hat) + eps), every entry normalised by a running second moment, so
@@ -813,6 +885,7 @@ class Elementwise(Transform):
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
+    keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     def __post_init__(self):
         memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
@@ -857,6 +930,33 @@ class Elementwise(Transform):
     @property
     def damping_homogeneity(self):
         return (0, self.power) if self.damped else None
+
+    @property
+    def centring_claims(self):
+        # one coordinate's step Σ a g / (√(Σ c g²) + ε) over its window (whatever eps > 0): per entry, reaching the
+        # executed op through the tie; a row or column block is the same form at zero mean, its other entries'
+        # innovations in V with a = 0 and their own sign-symmetric laws (the centring claim takes independent,
+        # not identical, laws; tests/test_adam_sde_variants.py ties the executed step); not factored, not eps on g²
+        if self.step_form is StepForm.ADAM:
+            return ADAM_SDE_EXECUTED_TIE, ADAM_SDE_CENTRING
+        return (ADAM_SDE_CENTRING,) if self.damped and self.power == 1 and self.moment.squares_mean else ()
+
+    @property
+    def response_claims(self):
+        # per entry only: a block's response to its entry's own mean shifts part of V (no directional claim yet)
+        if self.step_form is not StepForm.ADAM:
+            return ()
+        return self.centring_claims + (
+            ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
+            ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_NEG_MOMENT, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
+            ADAM_SDE_EMA_LINEAR_RESPONSE, ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_CROSS_COVARIANCE,
+            ADAM_SDE_VAR_M_LOWER, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE,
+            ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_CLASSES,
+            ADAM_SDE_LIMIT_DECAY)
+
+    @property
+    def response_scope(self):
+        return ADAM_RESPONSE_SCOPE if self.response_claims else None
 
     @property
     def normalises_after_filter(self):
@@ -1334,6 +1434,7 @@ class Kronecker(Transform):
     spectral = True
     second_moment_normalised = True
     damping_homogeneity = (0, 2)
+    keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
     def __post_init__(self):
         try:
@@ -1718,6 +1819,10 @@ class Grafted(Transform):
     @property
     def structure(self):
         return self.direction.structure
+
+    @property
+    def keeps_sign(self):
+        return self.direction.keeps_sign      # times the norm's positive scale
 
     @property
     def cap(self):
@@ -2224,7 +2329,8 @@ class Assignment(Optimizer):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
-            return dataclasses.replace(data, stationary_response_degree=None, entrywise=False)
+            return dataclasses.replace(data, stationary_response_degree=None, entrywise=False,
+                                       centring_claims=(), response_claims=(), response_scope=None)
         return data
 
     def below_damping_degree(self, param, geometry):

@@ -7,13 +7,15 @@ import math
 
 import torch
 
-from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ATTENTION_ADAM_NETWORK_LAW,
-                                  ADAM_BATCH_NETWORK_LAW, ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN,
-                                  ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
+from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_NET_AVG_ALL_DEGREES, ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW,
+                                  ATTENTION_ADAM_NETWORK_LAW,
+                                  ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_LIMIT_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW,
+                                  ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
                                   BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
-                                  MUON_BATCH_NETWORK_LAW,
-                                  MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_MLP_T_STEPS_NETWORK_LAW,
+                                  BATCH_RELU_NETWORK_LAW_FRESH, BATCH_RELU_NETWORK_LAW_ONE_STEP, MUON_BATCH_NETWORK_LAW,
+                                  MUON_EPS0_NETWORK_LAW, MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_MLP_T_STEPS_NETWORK_LAW,
                                   NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+                                  NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW, NORM_MLP_ADAM_RELU_NETWORK_LAW,
                                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
                                   NORM_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_TANH_NETWORK_LAW)
 from tensor_engine.torch_optim import EngineOptimizer
@@ -46,9 +48,12 @@ def test_network_law_claims_state_the_iid_network_law():
     except the plumbing claim about the unused input column, which states no limit."""
     two_column = (ADAM_MLP_T_STEPS_NETWORK_LAW, MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, NORM_MLP_T_STEPS_NETWORK_LAW,
-                  NORM_MLP_TANH_NETWORK_LAW, NETSOR_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_EPS0_NETWORK_LAW)
-    d_column = (BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW, ADAM_BATCH_NETWORK_LAW,
-                MUON_BATCH_NETWORK_LAW)
+                  NORM_MLP_TANH_NETWORK_LAW, NETSOR_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+                  ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW, NORM_MLP_ADAM_RELU_NETWORK_LAW, NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW,
+                  MUON_EPS0_NETWORK_LAW)
+    d_column = (BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_NETWORK_LAW_FRESH,
+                BATCH_RELU_NETWORK_LAW_ONE_STEP, ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW,
+                ADAM_BATCH_RELU_LIMIT_NETWORK_LAW, MUON_BATCH_NETWORK_LAW)
     assert {*two_column, *d_column, ATTENTION_ADAM_NETWORK_LAW, ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN} == set(
         AREAS["NetLaw"].CLAIMS)
     for claim in two_column:
@@ -59,12 +64,27 @@ def test_network_law_claims_state_the_iid_network_law():
     assert "Programs.matsLaw" not in ATTENTION_ADAM_NETWORK_LAW.lean_identity
 
 
+def test_adam_all_degrees_network_law_keeps_the_hypotheses_of_the_program_statement():
+    """Same four cases and hypotheses as `adam_net_avg_all_degrees`; only the conclusion moves to `netLawD 2`."""
+    program, network = ADAM_NET_AVG_ALL_DEGREES.lean_identity, ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW.lean_identity
+    assert "Programs.GenX.netLawD 2 n" in network and "Programs.matsLaw" not in network
+    assert network.count("PseudoLipschitz f L p") == 4
+    hyps = lambda text: [part.split("→ ∀ p : ℕ,")[0] for part in text.split("∧\n(")]
+    assert hyps(program) == hyps(network)
+
+
 def test_batch_relu_network_law_has_the_smooth_conclusions():
     """Output limit and trained averages of h1, h2, v, as in the smooth batch transfer."""
     def conclusion(claim):
         return claim.lean_identity.split("∀ t ≤ c.T, ∀ b : ℕ, b < c.P →", 1)[1].strip()
     assert conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW) == conclusion(BATCH_MLP_T_STEPS_NETWORK_LAW)
     assert "BatchLimit.netH2" in conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
+    fresh = BATCH_RELU_NETWORK_LAW_FRESH.lean_identity
+    assert fresh.split("∀ t ≤ c.T, ∀ b : ℕ, b < c.P →", 1)[1].strip() == conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
+    assert "c.FwdFresh → c.BwdFresh →" in fresh and "KinksOK" not in fresh and "NonDegenerate" not in fresh
+    one = BATCH_RELU_NETWORK_LAW_ONE_STEP.lean_identity
+    assert one.split("∀ t ≤ c.T, ∀ b : ℕ, b < c.P →", 1)[1].strip() == conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
+    assert "c.T = 1" in one and "Fresh" not in one and "KinksOK" not in one
 
 
 def test_adam_run_from_iid_weights_is_the_shipped_optimizer():

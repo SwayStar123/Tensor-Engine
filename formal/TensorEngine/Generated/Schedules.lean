@@ -73,7 +73,7 @@ def sde_fixed_integrated_covariance_scaling : Prop :=
 
 /-- Algebra of the stated fixed-memory matching condition compares twice the stationary mean-response exponent minus the integrated-covariance exponent equals the horizon exponent h. Exponent reading computes its left side.
     Used by: sde.schedule (the fixed-memory matching condition 2 m - Gamma = h).
-    Read by (generated): sde.schedule. -/
+    Read by (generated): sde._has_joint_scaling. -/
 def sde_fixed_matching_identity : Prop :=
   ∀ (m Gamma h : ℝ), 2 * m - Gamma = h ↔ 2 * m = h + Gamma
 

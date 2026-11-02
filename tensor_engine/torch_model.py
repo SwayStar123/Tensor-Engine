@@ -20,6 +20,7 @@ execution half of its primitive (`tensor_engine.primitives`); the repeated block
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Mapping
@@ -232,12 +233,25 @@ class GraphModel(torch.nn.Module):
         (`scalar_maps.scalar_maps`), by output name: their init moments are computed under its Gaussian law."""
         return scalar_maps(self.graph, init_provenance(self.graph, self.derivation_init), self.correlated)
 
+    def _dependent(self, op: Op) -> list:
+        """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0)."""
+        found = self.correlated.get(op.output.name, ())
+        return [c for c in found if not (c.uncorrelated and of(op).dependence(op).sum)]
+
+    @cached_property
+    def unpredicted(self) -> dict:
+        """The ops whose init moment has no rule (dependent operands, not a `scalar_maps` op), by output name, each with
+        its first dependent record: `predicted_rms` rejects them."""
+        ops = (self.graph.tensors[name].producer for name in self.correlated if name not in self.scalar_maps)
+        return {op.output.name: found[0] for op in ops if (found := self._dependent(op))}
+
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
         return weight_std(op, self.ctx)
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
-                      with_rho: bool = False, make_unit: bool = False, batch: int | None = None):
+                      with_rho: bool = False, make_unit: bool = False, batch: int | None = None,
+                      inputs: Mapping[str, float] | None = None):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
         inputs or a scalar function of one tensor (`scalar_maps`), i.i.d. scores). Each tensor also carries its
@@ -248,7 +262,8 @@ class GraphModel(torch.nn.Module):
         scalar function of one tensor (`scalar_maps`) sees that tensor so.
         ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant so its
         predicted output is exactly unit (unit scaling's op constants). ``batch``: the sequences (needed by a
-        reduction over the batch axis).
+        reduction over the batch axis). ``inputs``: the stated mean square of dense graph inputs, by name (default
+        1, `torch_ops.ENCODINGS`), the same at every position.
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
         ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={})
         state: dict[Tensor, Moments] = {}
@@ -256,11 +271,9 @@ class GraphModel(torch.nn.Module):
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            dependent = [c for c in self.correlated.get(op.output.name, ())     # a sum needs only E[a b] = 0
-                         if not (c.uncorrelated and of(op).dependence(op).sum)]
-            scalar = self.scalar_maps.get(op.output.name) if dependent else None
-            if dependent and scalar is None:
-                dependent[0].reject("init moment")
+            if op.output.name in self.unpredicted:
+                self.unpredicted[op.output.name].reject("init moment")
+            scalar = self.scalar_maps.get(op.output.name) if self._dependent(op) else None
             if scalar is None:
                 y = of(op).predict(op, xs, ctx)
             else:
@@ -273,9 +286,16 @@ class GraphModel(torch.nn.Module):
             state[op.output] = y
             out.setdefault(op.output.name, []).append(y if with_rho else y[0])
 
+        stated = dict(inputs or {})
         for t in self.graph.tensors.values():
-            if t.producer is None:
-                state[t] = ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho)
+            if t.producer is not None:
+                continue
+            if t.name in stated and t.encoding != "dense":
+                raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
+            state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
+                        else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho))
+        if stated:
+            raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state)
         return out
 

@@ -8,6 +8,15 @@ namespace TensorEngine
 
 #print axioms mlp_init_rate_identity_holds
 #print axioms mlp_pair_rate_identity_holds
+#print axioms used_once_init_rate_identity_holds
+#print axioms residual_init_rate_identity_holds
+#print axioms mlp_init_rate_homogeneous_identity_holds
+#print axioms first_layer_rate_identity_holds
+#print axioms gauss_iter_wsum_identity_holds
+#print axioms embed_law_identity_holds
+#print axioms rms_window_identity_holds
+#print axioms residual_init_window_identity_holds
+#print axioms mse_window_interval_identity_holds
 #print axioms Rates.pi_avg_sq_dev
 #print axioms Rates.fourth_le
 #print axioms Rates.gauss_sq_diff
@@ -40,6 +49,11 @@ namespace TensorEngine
 #print axioms Rates.pair_test_l1
 #print axioms Rates.two_le_of_nondeg
 #print axioms Rates.postConst_antitone
+#print axioms Rates.homMs_antitone
 #print axioms Rates.gauss2_moments
+#print axioms Rates.measurable_pre
+#print axioms Rates.measurable_ms_pre
+#print axioms Rates.measurable_rms_gvars
+#print axioms Rates.measurable_rms_input
 
 end TensorEngine
