@@ -1,4 +1,4 @@
-"""The real-ratio VarDim limit certified by `cdc_master_real_ratios` against the TP calculator's GaussianMatrix.
+"""The real-ratio VarDim limit certified by `cdc_master_real_ratios` against the TP calculator (`LimitModel`).
 
 The Lean witness program `VardimReal.tanhSpec` extended by a third instruction, A from class false (columns) to class
 true (rows), at the irrational class ratio rho_false / rho_true = sqrt 2 (the Lean witness `tanhRatio`, rho = (sqrt 2, 1)):
@@ -12,13 +12,10 @@ holds Z_1, class true holds Z_0 and Z_2.
 
 The claim's evaluator (`claims/vardim_recursion.py`, `CDC_MASTER_REAL_RATIOS.evaluate`) transcribes
 `VardimReal.Spec.stage` / `Stage.step` / `Spec.realLimit` (RealRecursion.lean) for any small program, by
-Gauss-Hermite quadrature. The engine value is the particle mean of `GaussianMatrix`. `LimitModel` cannot express
-this program: a graph reuses a weight transposed only in the backward pass, on cotangents, never on a forward tanh of
-its own output. So only GaussianMatrix's ratio convention is tested: the engine builds it as `rho = base_out /
-base_in` (`tp/program.py`, `GrownMatrix`; checked on rectangular graphs by
-`test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios`) and only ever receives that ratio as a
-float, here the float of rho_true / rho_false = 1/sqrt 2; the claim's recursion is evaluated at exactly
-rho = (sqrt 2, 1).
+Gauss-Hermite quadrature. The engine value is the particle mean of `LimitModel` on the engine graph of this program
+(`_graph`: A reused transposed and then forward through `shared="A"`), with base sizes (sqrt 2, 1) for the two classes,
+so the ratio GaussianMatrix receives is the shipped shape-to-ratio code's (`GrownMatrix`: base_out / base_in, the float
+of 1/sqrt 2); the claim's recursion is evaluated at exactly rho = (sqrt 2, 1).
 
 Tolerances, fixed from theory before the comparison:
   * quadrature: the integrands are smooth and analytic in a strip (tanh has poles at +-i pi / 2), so the Gauss-Hermite
@@ -29,8 +26,8 @@ Tolerances, fixed from theory before the comparison:
     least DISCRIMINATION engine tolerances, so the comparison can tell the ratio apart.
   * engine vs claim: the engine's statistics are smooth functions of particle means (Z-hat is conditionally Gaussian, Z-dot
     a regression slope), so by the delta method the class averages are asymptotically normal about the claim's value
-    with variance (grad_T' Sigma_T grad_T + grad_F' Sigma_F grad_F) / N, Sigma the covariance of the per-coordinate
-    summands of each class (quadrature) and grad the derivative of the limit statistic with respect to those means
+    with variance grad_T' Sigma_T grad_T / N_T + grad_F' Sigma_F grad_F / N_F, Sigma the covariance of the per-coordinate
+    summands of each class (quadrature), N_c its particles and grad the derivative of the limit statistic with respect to those means
     (autograd through the engine's formulas for the conditioning and the regression, see `_delta_variance`). Averaging S
     seeds divides the variance by S; each of the two class comparisons uses the two-sided normal quantile at
     FALSE_FAILURE_RATE / 2 (Bonferroni). The O(1/N) bias of the ratio estimators is below it by orders.
@@ -42,11 +39,11 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine import Graph, SGD, derive_for, parameterize
 from tensor_engine.claims import CDC_MASTER_REAL_RATIOS
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
-from tensor_engine.provenance import par_generic
-from tensor_engine.tp.gaussian import GaussianMatrix
+from tensor_engine.tp.program import LimitModel
 
 D = torch.float64
 FALSE_FAILURE_RATE = 1e-6
@@ -55,7 +52,7 @@ DISCRIMINATION = 5
 
 
 RHO = {False: math.sqrt(2), True: 1.0}           # class ratios rho_c of the claim, exactly
-RHO_A = RHO[True] / RHO[False]                   # GaussianMatrix rho = n_out / n_in, the float of 1 / sqrt 2
+RHO_A = RHO[True] / RHO[False]                   # A's rho = n_out / n_in, the float of 1 / sqrt 2
 PROGRAM = Program(
     source={0: False}, target={0: True},
     instructions=(Instruction(0, False, 1.0, lambda u: np.tanh(1 + u.sum(-1))),
@@ -102,14 +99,32 @@ def test_recursion_matches_the_hand_derived_values():
     assert _certified() == pytest.approx(_hand_derived(), abs=1e-9)
 
 
-def _engine_means(particles, seeds):
+def _graph():
+    """The program as an engine graph: classes false / true are the growing dims F / T, A: F -> T."""
+    g = Graph()
+    f, t, scalar = g.dim("F", width=1), g.dim("T", width=1), g.dim("scalar")
+    x, one = (g.input(name, scalar, encoding="dense") for name in ("x", "one"))
+    z0 = g.linear(g.expand(x, (f,), "x0"), t, "A")
+    z1 = g.linear(g.act(g.add(z0, g.expand(one, (t,), "ones"), "z0+1"), "tanh", name="x1"), f, "At", shared="A")
+    g.loss(g.linear(g.act(z1, "tanh", name="x2"), t, "A2", shared="A"))
+    return g
+
+
+BASE = {"F": RHO[False], "T": RHO[True], "scalar": 1}
+
+
+def _engine_means(virtual, seeds):
     """Per seed: mean tanh(Z_1) over class false, mean of tanh(Z_0) + tanh(Z_2) over class true."""
+    graph = _graph()
+    derivation = derive_for(graph, SGD)
+    rules = parameterize(derivation, SGD)
+    inputs = {"x": torch.full((1, 1, 1), math.tanh(1), dtype=D), "one": torch.ones(1, 1, 1, dtype=D)}
     out = []
     for seed in range(seeds):
-        a = GaussianMatrix("A", particles, particles, RHO_A, torch.Generator().manual_seed(seed))
-        z0, parity0 = a.apply(math.tanh(1) * torch.ones(particles, 1, dtype=D), {})
-        z1, parity1 = a.apply_t(torch.tanh(1 + z0), par_generic(parity0))      # a smooth non-odd map: mixed parity
-        z2, _ = a.apply(torch.tanh(z1), par_generic(parity1))
+        model = LimitModel(graph, derivation, rules, SGD, BASE, virtual=virtual, sample=16, seed=seed)
+        assert model.params["A__0"].gauss.rho == RHO_A
+        values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs=inputs)
+        z0, z1, z2 = (values[(name, 0)].value.coef(0) for name in ("A", "At", "A2"))
         out.append((torch.tanh(z1).mean().item(), (torch.tanh(z0) + torch.tanh(z2)).mean().item()))
     return np.array(out)
 
@@ -121,7 +136,8 @@ def _covariance(values, weights):
 
 
 def _delta_variance(nodes: int = NODES):
-    """N times the delta-method variance of the engine's two class averages.
+    """Per class average of the engine, (grad_T' Sigma_T grad_T, grad_F' Sigma_F grad_F): its delta-method variance
+    times the particles of class true and of class false.
 
     Engine (`GaussianMatrix`) on this program: Z_0 = t u exactly (u iid N(0,1) over class true); Z_1 = g + kappa with g
     iid N(0, rho M2) (M2 = mean X_1^2) and kappa = rho mean(u X_1) / mean(u^2), constant; Z_2 = u p + s xi + beta X_1
@@ -155,16 +171,17 @@ def _delta_variance(nodes: int = NODES):
     variances = []
     for out in (out_false, out_true):
         gt, gf = (g.detach() for g in torch.autograd.grad(out, (lt, lf), retain_graph=True))
-        variances.append(float(gt @ _covariance(vt, wt) @ gt + gf @ _covariance(vf, wf) @ gf))
+        variances.append((float(gt @ _covariance(vt, wt) @ gt), float(gf @ _covariance(vf, wf) @ gf)))
     return np.array(variances)
 
 
-PARTICLES, SEEDS = 40000, 8
+VIRTUAL, SEEDS = 40000, 8       # particles per unit base size: class true has 40000, class false round(sqrt 2 x 40000)
 
 
 def _tolerance():
     quantile = NormalDist().inv_cdf(1 - FALSE_FAILURE_RATE / 4)
-    return quantile * np.sqrt(_delta_variance() / (PARTICLES * SEEDS))
+    particles = np.array([round(BASE["T"] * VIRTUAL), round(BASE["F"] * VIRTUAL)])
+    return quantile * np.sqrt(_delta_variance() @ (1 / particles) / SEEDS)
 
 
 def test_the_ratio_is_discriminated():
@@ -172,8 +189,7 @@ def test_the_ratio_is_discriminated():
     assert gap >= DISCRIMINATION * _tolerance()[0], (gap, _tolerance())
 
 
-def test_engine_gaussian_matrix_reproduces_the_certified_values():
-    particles, seeds = PARTICLES, SEEDS
+def test_engine_limit_model_reproduces_the_certified_values():
     tolerance = _tolerance()
-    difference = np.abs(_engine_means(particles, seeds).mean(0) - np.array(_certified()))
+    difference = np.abs(_engine_means(VIRTUAL, SEEDS).mean(0) - np.array(_certified()))
     assert (difference <= tolerance).all(), (difference, tolerance)

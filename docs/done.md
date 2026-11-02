@@ -1,11 +1,14 @@
 # Done
+- **TP limit at real base sizes (2026-11-02).** `LimitModel` already ran transposed-then-forward weight reuse
+  (`shared=`); what kept the real-ratio test off it was integer base sizes. A growing dim's base size is now any positive
+  real (particles round(base · virtual)). Conformance: `tests/test_tp_transpose_reuse.py`.
 - **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
   moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
   recursion (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): the limit exists via the exact
   `VardimReal.execute` ↔ `Blocks.bvars` bridge, commensurate limits equal the recursion at their profiles, and
   ρ ↦ E ψ(Z_ρ) is continuous through rank changes. The Lean witness limit (`tanh_real_ratio_limit`) is proved positive
-  and ratio-dependent. The engine test compares `GaussianMatrix` at ratio ρ = (√2, 1) (float 1/√2), against a Python
-  transcription of the claim's recursion at the same ratio; three-instruction program, both classes.
+  and ratio-dependent. The engine test runs the three-instruction program as an engine graph through `LimitModel` at
+  base sizes (√2, 1) against a Python transcription of the claim's recursion at the same ratio, both classes.
 - **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
   standardised law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general NETSOR⊤
   with transposes for smooth φ (Lean: tanh; every moment finite) and Lipschitz φ incl. relu (sub-Gaussian), at every test

@@ -35,16 +35,21 @@ CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies roun
 
 class Layout:
     """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
-    width-growing dim (a virtual width ratio)."""
+    width-growing dim (a virtual width ratio). A growing dim's base size is any positive real (its size is base * r, so
+    two growing dims may have an irrational ratio); a fixed dim's is its integer size."""
 
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         for d in graph.dims.values():
-            d.validate_extent(self.base[d.name])
+            b = self.base[d.name]
+            d.validate_extent(b)
             w = d.size.get("width")
             if w not in (0, 1):
                 raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
+            if not (b > 0 if w == 1 else isinstance(b, int) and b > 0) or (w == 1 and round(b * virtual) < 1):
+                raise ValueError(f"dim {d.name}: base size {b!r} must be a positive integer (fixed) or a positive real "
+                                 "with at least one particle (growing)")
 
     @staticmethod
     def grows(d: Dim) -> bool:
@@ -65,7 +70,7 @@ class Layout:
                 if not (self.sources.get(k.removesuffix(OWN)) is not None and not self.sources[k.removesuffix(OWN)] & names)}
 
     def vsize(self, d: Dim) -> int:
-        return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
+        return round(self.base[d.name] * self.virtual) if self.grows(d) else self.base[d.name]
 
     def shape(self, axes, batch: int, positions: int) -> tuple:
         sizes = {"B": batch, "P": positions, "K": positions}
