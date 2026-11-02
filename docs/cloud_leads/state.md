@@ -52,7 +52,6 @@ every line as predicted).
 | #77 | 54 | block depth 2, round 3: sound; α = 1 has a Θ(1) relative gap at an explicit point; α = ½ is absolute O(L^-½) | fixed at 1371042f9 (Norm-free DepthRay lemmas split out, Norm budgets 184/190 and 122/130); lands with #81 after train 6 |
 | #78 | 56 | VarDim, commensurate Master Theorem (ρ on transposes, moment feedback, Ż = d·X, SiLU universality witnesses) | re-review passed (6c1d2e26); two nits to the moonshots lead; lands after train 6 (base `cl-tp-universal`) |
 | #79 | 56/P3 | VarDim real ratios: unconditional, one deterministic limit F (bridge reviewed, correct) | identification round running (`task56-identify`): witness + doc wording on #79, then F = E ψ(Z_ρ) on cl-vardim-ident |
-| #80 | 57/P1 | uniform-in-time: small-target and order-one all-time theorems + feature learning; Final.lean built fresh (4848 jobs), fast tier 8910/0, claims wired | cloud round done (c3967b8); moonshots lead: merge the feature claims into one, add the derive_for tie test, final verdict → merge to master |
 | #81 | 54 | symmetric block-depth-2 separation (statements sound) | fixed at 1d6ddbf73 (#77 merged in; fast tier 1 failed = `test_prodigy`); post-train-6 train with #77 (fold in: `wOf_meas` duplicates `measurable_wOf`) |
 | #82 | 58 | Lean audit fixes: 14 real must-fix + 2 spot-check misses fixed; self-check closed 4 more (product change moments, moving-beta step bound, Adafactor/Adam-mini damping Lean); derivation golden unchanged | self-check done (1c032122); fresh review of its follow-up commits running; lands after #74 (HDEPTH Lean overlap) |
 | #86 | 56/P3b | **real-ratio VarDim Master Theorem with the limit identified**: `netsor_master_vardim_real_lipschitz` → E ψ(Z_ρ) (exact agreement at rational ρ, continuity incl. singular covariances, tanh witness at (√2, 1), engine test at an irrational shape) | statement review clean (should-fixes in eb7d8a1c: evaluator moved into the claim); #78 → #79 → #86 one train after train 6 (fold in: dedupe `tanh_continuous` in RealWitness.lean); follow-up: tp/program.py cannot express forward reuse of an Aᵀ output |
@@ -62,13 +61,12 @@ Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). 
 ## Not yet landed
 - **Moonshots (tasks 53–57, gpt-6-pro P1–P3):** owned by the local moonshots lead (task 60, an Agent subagent of the CTO session). Forward pasted astra / pro results to it; it opens draft PRs and reports when one is ready for a train.
   Train placement (lead's proposal, accepted):
-  - #80 lands on master on its own.
   - #79 lands with #78; #78's two nits are on #79's branch (fd23e3b2).
   - #83 lands after `cl-rates` / #67 (train 6).
   - #77 and `cl-bd2-sym` land after train 6.
   - `cl-vardim-ident` follows #79.
 
-  Session 1 finished on 2026-11-02. Resume the lead (SendMessage to its agent) with each cloud result: #77 round 4, the #79 bridge, #80 and #83.
+  Session 1 finished on 2026-11-02. Resume the lead (SendMessage to its agent) with each cloud result: #77 round 4, the #79 bridge and #83.
 - **Astra stretch goals 53–57** (Codex Cloud, `gpt-6-astra` at `ultra`, launched 2026-11-01; prompt =
   `astra_preamble.md` + the task file): 53 `task_e_6ae7357bad888333aa1a0269dc1d7b64` (on `cl-rates`), 54
   `task_e_6ae7358a84fc8333a6872d5fed5205ea` (`cl-depth-limit`), 55 `task_e_6ae73592d74883339759f08aed6b5e55`
