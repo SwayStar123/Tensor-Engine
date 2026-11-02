@@ -1,6 +1,7 @@
-"""Bit-exact mirror of formal/.../Window/Check/{Program,Integrands}.lean: straight-line programs, their interval and
-interval-jet evaluation, and the integrand programs (built here with common-subexpression sharing;
-`python -m tools.order_one_cert.program` prints them as the Lean definitions of Integrands.lean)."""
+"""Bit-exact mirror of formal/.../Window/Check/{Program,Integrands}.lean: straight-line programs read at output slots,
+their interval and interval-jet evaluation, and the integrand programs (built here with common-subexpression sharing
+across all outputs of a program; `python -m tools.order_one_cert.program` prints them as the Lean definitions of
+Integrands.lean)."""
 from fractions import Fraction
 from typing import NamedTuple, Optional
 
@@ -80,43 +81,41 @@ def _mix(b: Builder, mu: int, v: int, kind: str) -> int:
     return b.neg(s) if kind == "Mv" else s
 
 
-def _inner(kind: str) -> list[tuple]:
-    """The (β, s) integrands (params 0 = β, 1 = s) times the Gaussian density."""
+Program = tuple[list[tuple], list[int]]  # instructions, output slots
+
+
+def _inner(slope: bool) -> Program:
+    """cInt, qInt, dInt (or their s-derivatives) at params 0 = β, 1 = s, each times the Gaussian density."""
     b = Builder()
     u = b.var()
     bb, s = b.param(0), b.param(1)
     t, d = b.tanh(u), _d(b, u)
     v = b.mul(b.mul(bb, b.sq(s)), b.sq(d))
-    def v1():
-        return b.mul(b.mul(b.mul(b.rat(2), bb), s), b.sq(d))
-    f = {
-        "cInt": lambda: b.mul(t, _mix(b, u, v, "M")),
-        "qInt": lambda: _mix(b, u, v, "G"),
-        "dInt": lambda: b.mul(d, _mix(b, u, v, "G")),
-        "cInt'": lambda: b.mul(b.mul(t, _mix(b, u, v, "Mv")), v1()),
-        "qInt'": lambda: b.neg(b.mul(_mix(b, u, v, "Gv"), v1())),
-        "dInt'": lambda: b.mul(b.mul(d, _mix(b, u, v, "Gv")), v1()),
-    }[kind]()
-    b.mul(f, _pdf(b, u))
-    return b.prog
+    pdf = _pdf(b, u)
+    if slope:
+        v1 = b.mul(b.mul(b.mul(b.rat(2), bb), s), b.sq(d))
+        gv = _mix(b, u, v, "Gv")
+        fs = [b.mul(b.mul(t, _mix(b, u, v, "Mv")), v1), b.neg(b.mul(gv, v1)), b.mul(b.mul(d, gv), v1)]
+    else:
+        g = _mix(b, u, v, "G")
+        fs = [b.mul(t, _mix(b, u, v, "M")), g, b.mul(d, g)]
+    return b.prog, [b.mul(f, pdf) for f in fs]
 
 
-def _q() -> list[tuple]:
+def _q() -> Program:
     b = Builder()
     x = b.var()
-    b.mul(b.sq(b.tanh(x)), _pdf(b, x))
-    return b.prog
+    return b.prog, [b.mul(b.sq(b.tanh(x)), _pdf(b, x))]
 
 
-def _beta() -> list[tuple]:
+def _beta() -> Program:
     """d(√p z)² times the density (param 0 = p)."""
     b = Builder()
     x = b.var()
-    b.mul(b.sq(_d(b, b.mul(b.sqrt(b.param(0)), x))), _pdf(b, x))
-    return b.prog
+    return b.prog, [b.mul(b.sq(_d(b, b.mul(b.sqrt(b.param(0)), x))), _pdf(b, x))]
 
 
-def _outer() -> list[tuple]:
+def _outer() -> Program:
     """outerInt times the density (params s, p, c, dd, e)."""
     b = Builder()
     x = b.var()
@@ -127,45 +126,30 @@ def _outer() -> list[tuple]:
     mu = b.mul(b.mul(c, b.inv(p)), h)
     v = b.add(e, b.mul(b.sq(jj), b.sq(dh)))
     f = b.add(b.mul(b.mul(jj, dh), _mix(b, mu, v, "G")), b.mul(b.mul(s, b.tanh(h)), _mix(b, mu, v, "M")))
-    b.mul(f, _pdf(b, x))
-    return b.prog
+    return b.prog, [b.mul(f, _pdf(b, x))]
 
 
-def _node_tanh() -> list[tuple]:
-    """tanh x − φ̃ x."""
+def _nodes() -> Program:
+    """tanh x − φ̃ x and d x − d̃ x."""
     b = Builder()
     x = b.var()
     phi = _sum3(b, [b.mul(b.rat(MIX_W[j]), b.erf(b.mul(b.rat(MIX_K[j]), x))) for j in range(3)])
-    b.sub(b.tanh(x), phi)
-    return b.prog
-
-
-def _node_d() -> list[tuple]:
-    """d x − d̃ x."""
-    b = Builder()
-    x = b.var()
     terms = []
     for j in range(3):
         k, w = MIX_K[j], MIX_W[j]
         coef = b.mul(b.rat(2 * w * k), b.inv(b.sqrt(b.pi())))
         terms.append(b.mul(coef, b.exp(b.neg(b.mul(b.rat(k * k), b.sq(x))))))
-    b.sub(_d(b, x), _sum3(b, terms))
-    return b.prog
+    return b.prog, [b.sub(b.tanh(x), phi), b.sub(_d(b, x), _sum3(b, terms))]
 
 
 # Lean name → (docstring, program); φ is the standard Gaussian density.
 DEFS = {
     "qProg": ("tanh(x)² φ(x), the integrand of q.", _q()),
     "betaProg": ("d(√p x)² φ(x) (param p), the integrand of β at p = q.", _beta()),
-    "cIntProg": ("`cInt` β s x · φ(x) (params β, s).", _inner("cInt")),
-    "qIntProg": ("`qInt` β s x · φ(x) (params β, s).", _inner("qInt")),
-    "dIntProg": ("`dInt` β s x · φ(x) (params β, s).", _inner("dInt")),
-    "cInt'Prog": ("`cInt'` β s x · φ(x) (params β, s).", _inner("cInt'")),
-    "qInt'Prog": ("`qInt'` β s x · φ(x) (params β, s).", _inner("qInt'")),
-    "dInt'Prog": ("`dInt'` β s x · φ(x) (params β, s).", _inner("dInt'")),
+    "innerProg": ("`cInt`, `qInt`, `dInt` β s x · φ(x) (params β, s).", _inner(False)),
+    "inner'Prog": ("`cInt'`, `qInt'`, `dInt'` β s x · φ(x) (params β, s).", _inner(True)),
     "outerProg": ("`outerInt` s p c dd e x · φ(x) (params s, p, c, dd, e).", _outer()),
-    "nodeTanhProg": ("tanh x − φ̃ x.", _node_tanh()),
-    "nodeDProg": ("d x − d̃ x.", _node_d()),
+    "nodeProg": ("tanh x − φ̃ x and d x − d̃ x.", _nodes()),
 }
 PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}
 
@@ -184,8 +168,9 @@ def _lean_instr(ins: tuple) -> str:
     return f".rat ({q.numerator} / {q.denominator})" if q.denominator != 1 else f".rat {q.numerator}"
 
 
-def lean_def(name: str, doc: str, prog: list[tuple], width: int = 120) -> str:
-    """The Lean definition of a program, wrapped at `width`."""
+def lean_def(name: str, doc: str, prog: Program, width: int = 120) -> str:
+    """The Lean definitions of a program and of its output slots `…Outs`, wrapped at `width`."""
+    prog, outs = prog
     lines, cur = [], f"def {name} : List Instr := ["
     items = [_lean_instr(i) for i in prog]
     for k, item in enumerate(items):
@@ -195,7 +180,8 @@ def lean_def(name: str, doc: str, prog: list[tuple], width: int = 120) -> str:
             cur = "  " + piece
         else:
             cur += ("" if cur.endswith("[") else " ") + piece
-    return f"/-- {doc} -/\n" + "\n".join(lines + [cur])
+    return (f"/-- {doc} -/\n" + "\n".join(lines + [cur]) + f"\n\n/-- The output slots of `{name}`. -/\n"
+            f"def {name[:-4]}Outs : List ℕ := {outs}")
 
 
 # ---- evaluation (mirrors `ivalOps`, `jetIOps`, `Ops.run`) ----
@@ -229,7 +215,14 @@ def _ival_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[Ival]:
     return {"neg": dy.neg, "sq": dy.sq, "exp": dy.exp, "tanh": dy.tanh, "erf": dy.erf}[op](a[0])
 
 
+def _is_const(a: IJ) -> bool:
+    """`IJ.isConst`: both derivative enclosures are [0, 0]."""
+    return a.d1.lo >= 0 and -a.d1.hi >= 0 and a.d2.lo >= 0 and -a.d2.hi >= 0
+
+
 def _comp(a: IJ, g: Ival, g1: Ival, g2: Ival) -> IJ:
+    if _is_const(a):
+        return IJ(g, dy.ZERO, dy.ZERO)
     return IJ(g, dy.mul(g1, a.d1), dy.add(dy.mul(g1, a.d2), dy.mul(g2, dy.sq(a.d1))))
 
 
@@ -244,6 +237,10 @@ def _jet_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[IJ]:
         return IJ(*(f(p, q) for p, q in zip(a[0], a[1])))
     if op == "mul":
         p, q = a
+        if _is_const(p):
+            return IJ(dy.mul(p.v, q.v), dy.mul(p.v, q.d1), dy.mul(p.v, q.d2))
+        if _is_const(q):
+            return IJ(dy.mul(p.v, q.v), dy.mul(p.d1, q.v), dy.mul(p.d2, q.v))
         return IJ(dy.mul(p.v, q.v), dy.add(dy.mul(p.v, q.d1), dy.mul(p.d1, q.v)),
                   dy.add(dy.add(dy.mul(p.v, q.d2), dy.mul(p.d1, q.d1)), dy.mul(p.d2, q.v)))
     p = a[0]
@@ -274,24 +271,27 @@ def _jet_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[IJ]:
     return _comp(p, dy.erf(p.v), e1, dy.neg(dy.mul(p.v, e1)))
 
 
-def _run(op, prog: list[tuple], box: list[Ival], x: Ival):
+def _run(op, prog: Program, box: list[Ival], x: Ival):
+    ins_list, outs = prog
     slots: list = []
-    for ins in prog:
+    for ins in ins_list:
         args = [slots[i] for i in ins[1:]] if ins[0] in UNARY + BINARY else []
         r = op(ins, args, box, x)
         if r is None:
             return None
         slots.append(r)
-    return slots[-1] if slots else None
+    n = len(slots)
+    rev = slots[::-1] + [op(("var",), [], box, x)]  # `Ops.slot`: index n − 1 − k (truncated) of the reversed slots
+    return [rev[max(n - 1 - k, 0)] for k in outs]
 
 
-def eval_ival(prog: list[tuple], box: list[Ival], x: Ival) -> Optional[Ival]:
-    """`(ivalOps box x).eval prog`."""
+def eval_ival(prog: Program, box: list[Ival], x: Ival) -> Optional[list[Ival]]:
+    """`(ivalOps box x).outs prog outs`."""
     return _run(_ival_op, prog, box, x)
 
 
-def eval_jet(prog: list[tuple], box: list[Ival], x: Ival) -> Optional[IJ]:
-    """`(jetIOps box x).eval prog`."""
+def eval_jet(prog: Program, box: list[Ival], x: Ival) -> Optional[list[IJ]]:
+    """`(jetIOps box x).outs prog outs`."""
     return _run(_jet_op, prog, box, x)
 
 

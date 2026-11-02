@@ -2,8 +2,9 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Elementary
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Erf
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 
-/-! Straight-line programs over ℝ with parameters, their real values and first and half-second x-derivatives, and
-interval and interval-jet evaluation sound for every x in the input interval and every parameter in the box. -/
+/-! Straight-line programs over ℝ with parameters, read at several output slots (shared subterms are computed once
+for all outputs), their real values and first and half-second x-derivatives, and interval and interval-jet
+evaluation sound for every x in the input interval and every parameter in the box. -/
 
 open TensorEngine.Ops
 
@@ -87,8 +88,9 @@ def run (o : Ops α) : List Instr → List α → ℕ → Option (List α)
   | [], st, _ => some st
   | ins :: p, st, n => (o.step st n ins).bind fun a => o.run p (a :: st) (n + 1)
 
-/-- The last slot of a program. -/
-def eval (o : Ops α) (p : List Instr) : Option α := (o.run p [] 0).bind List.head?
+/-- The slots ks of a finished run of a program. -/
+def outs (o : Ops α) (p : List Instr) (ks : List ℕ) : Option (List α) :=
+  (o.run p [] 0).map fun st => ks.map (o.slot st p.length)
 
 /-- `R` relates the operations of `o` (total on related inputs) to those of `O`. -/
 structure Sound (R : α → β → Prop) (o : Ops α) (O : Ops β) : Prop where
@@ -143,14 +145,12 @@ lemma run_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o 
     obtain ⟨st', h1, h2⟩ := run_rel h p (n + 1) (.cons hbB hs) hr
     exact ⟨st', by simp only [run, hb, Option.bind_some, h1], h2⟩
 
-/-- Soundness of `eval`: a related algebra's evaluation succeeds with a related last slot. -/
-theorem eval_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) {p : List Instr} {B : β}
-    (hB : O.eval p = some B) : ∃ b, o.eval p = some b ∧ R b B := by
-  obtain ⟨St, hSt, hB⟩ := Option.bind_eq_some_iff.mp hB
-  obtain ⟨st, hst, hrel⟩ := run_rel h p 0 .nil hSt
-  cases hrel with
-  | nil => simp at hB
-  | cons hb _ => exact ⟨_, by simp [eval, hst], Option.some_inj.mp hB ▸ hb⟩
+/-- A related algebra's run of a whole program succeeds with every slot related. -/
+theorem slot_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) {p : List Instr} {St : List β}
+    (hB : O.run p [] 0 = some St) :
+    ∃ st, o.run p [] 0 = some st ∧ ∀ k, R (o.slot st p.length k) (O.slot St p.length k) := by
+  obtain ⟨st, hst, hrel⟩ := run_rel h p 0 .nil hB
+  exact ⟨st, hst, fun k => nth_rel h.var hrel _⟩
 
 end Ops
 
@@ -173,8 +173,9 @@ def valOps (ρ : ℕ → ℝ) (x : ℝ) : Ops ℝ where
   tanh := Real.tanh
   erf := ScalarErf.erf
 
-/-- The real function a program computes. -/
-def denote (p : List Instr) (ρ : ℕ → ℝ) (x : ℝ) : ℝ := ((valOps ρ x).eval p).getD 0
+/-- The real function slot k of a program computes. -/
+def denote (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : ℝ :=
+  ((valOps ρ x).run p [] 0).elim 0 fun st => (valOps ρ x).slot st p.length k
 
 /-- A real 2-jet: value, first derivative and half the second derivative. -/
 structure RJ where
@@ -211,14 +212,15 @@ def jetOps (ρ : ℕ → ℝ) : Ops (ℝ → RJ) where
   tanh a x := (a x).comp Real.tanh (fun t => 1 - Real.tanh t ^ 2) (fun t => -(Real.tanh t * (1 - Real.tanh t ^ 2)))
   erf a x := (a x).comp ScalarErf.erf RJ.erf1 (fun t => -(t * RJ.erf1 t))
 
-/-- The jet of a program's function at x. -/
-def realJet (p : List Instr) (ρ : ℕ → ℝ) (x : ℝ) : RJ := ((jetOps ρ).eval p).getD (fun _ => RJ.const 0) x
+/-- The jet of slot k of a program at x. -/
+def realJet (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : RJ :=
+  ((jetOps ρ).run p [] 0).elim (RJ.const 0) fun st => (jetOps ρ).slot st p.length k x
 
-/-- The first x-derivative of a program's function. -/
-def deriv1 (p : List Instr) (ρ : ℕ → ℝ) (x : ℝ) : ℝ := (realJet p ρ x).d1
+/-- The first x-derivative of slot k. -/
+def deriv1 (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : ℝ := (realJet p k ρ x).d1
 
-/-- Half the second x-derivative of a program's function. -/
-def deriv2 (p : List Instr) (ρ : ℕ → ℝ) (x : ℝ) : ℝ := (realJet p ρ x).d2
+/-- Half the second x-derivative of slot k. -/
+def deriv2 (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : ℝ := (realJet p k ρ x).d2
 
 lemma jet_val (ρ : ℕ → ℝ) (x : ℝ) : Ops.Sound (fun F a => (F x).v = a) (jetOps ρ) (valOps ρ x) where
   rat _ := rfl
@@ -243,15 +245,12 @@ lemma valOps_run (ρ : ℕ → ℝ) (x : ℝ) :
     obtain ⟨a, ha⟩ : ∃ a, (valOps ρ x).step st n ins = some a := by cases ins <;> exact ⟨_, rfl⟩
     simpa only [Ops.run, ha, Option.bind_some] using valOps_run ρ x p (a :: st) (n + 1)
 
-/-- The value component of the real jet is the program's function. -/
-theorem realJet_v (p : List Instr) (ρ : ℕ → ℝ) (x : ℝ) : (realJet p ρ x).v = denote p ρ x := by
+/-- The value component of the real jet is the slot's function. -/
+theorem realJet_v (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : (realJet p k ρ x).v = denote p k ρ x := by
   obtain ⟨st, hst⟩ := valOps_run ρ x p [] 0
   obtain ⟨st', h1, h2⟩ := Ops.run_rel (jet_val ρ x) p 0 .nil hst
-  unfold realJet denote Ops.eval
-  rw [hst, h1]
-  cases h2 with
-  | nil => simp [RJ.const]
-  | cons hb _ => simp [hb]
+  simp only [realJet, denote, h1, hst, Option.elim_some, Ops.slot]
+  exact Ops.nth_rel (R := fun (F : ℝ → RJ) a => (F x).v = a) rfl h2 _
 
 /-! ### Real derivative facts -/
 
@@ -333,11 +332,14 @@ lemma ival_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {x : ℝ} (hρ 
   tanh := Ival.mem_tanh
   erf := Ival.mem_erf
 
-/-- Interval evaluation encloses the program's value at every x in `X` and every ρ in the box. -/
-theorem ival_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {x : ℝ} {p : List Instr} {I : Ival}
-    (hρ : InBox box ρ) (hx : X.Mem x) (h : (ivalOps box X).eval p = some I) : I.Mem (denote p ρ x) := by
-  obtain ⟨a, ha, hI⟩ := Ops.eval_rel (ival_sound hρ hx) h
-  simpa [denote, ha] using hI
+/-- Interval evaluation encloses the value of every output slot at every x in `X` and every ρ in the box. -/
+theorem ival_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr} {ks : List ℕ} {Is : List Ival}
+    (hρ : InBox box ρ) (h : (ivalOps box X).outs p ks = some Is) :
+    ∃ F : ℕ → Ival, Is = ks.map F ∧ ∀ k ∈ ks, ∀ x, X.Mem x → (F k).Mem (denote p k ρ x) := by
+  obtain ⟨St, hSt, rfl⟩ := Option.map_eq_some_iff.mp h
+  refine ⟨_, rfl, fun k _ x hx => ?_⟩
+  obtain ⟨st, hst, hrel⟩ := Ops.slot_rel (ival_sound hρ hx) hSt
+  simpa only [denote, hst, Option.elim_some] using hrel k
 
 /-! ### Interval-jet evaluation -/
 
@@ -355,9 +357,28 @@ def Mem (A : IJ) (a : RJ) : Prop := A.v.Mem a.v ∧ A.d1.Mem a.d1 ∧ A.d2.Mem a
 /-- A constant jet. -/
 def const (C : Ival) : IJ := ⟨C, Ival.zero, Ival.zero⟩
 
-/-- The jet of g ∘ a from enclosures G, G1, G2 of g, g′, g″/2 at a. -/
+/-- Both derivative enclosures are [0, 0] (the slot is constant on the input interval): the jet rules then skip
+    the derivative products. -/
+def isConst (A : IJ) : Bool :=
+  Ival.nonneg A.d1.lo && Ival.nonneg (-A.d1.hi) && Ival.nonneg A.d2.lo && Ival.nonneg (-A.d2.hi)
+
+/-- The jet of g ∘ a from enclosures G, G1, G2 of g, g′, g″/2 at a (G1, G2 are not evaluated for a constant a). -/
 def comp (A : IJ) (G G1 G2 : Ival) : IJ :=
-  ⟨G, Ival.mul G1 A.d1, Ival.add (Ival.mul G1 A.d2) (Ival.mul G2 (Ival.sq A.d1))⟩
+  bif A.isConst then ⟨G, Ival.zero, Ival.zero⟩
+  else ⟨G, Ival.mul G1 A.d1, Ival.add (Ival.mul G1 A.d2) (Ival.mul G2 (Ival.sq A.d1))⟩
+
+lemma derivs_zero {A : IJ} {a : RJ} (h : A.isConst = true) (hA : A.Mem a) : a.d1 = 0 ∧ a.d2 = 0 := by
+  simp only [isConst, Bool.and_eq_true, Ival.nonneg_iff] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  obtain ⟨-, ⟨l1, u1⟩, ⟨l2, u2⟩⟩ := hA
+  have hp : (0 : ℝ) < 2 ^ P := Ival.two_pow_pos P
+  have c1 : (0 : ℝ) ≤ A.d1.lo := by exact_mod_cast h1
+  have c2 : (A.d1.hi : ℝ) ≤ 0 := by exact_mod_cast (neg_nonneg.mp h2)
+  have c3 : (0 : ℝ) ≤ A.d2.lo := by exact_mod_cast h3
+  have c4 : (A.d2.hi : ℝ) ≤ 0 := by exact_mod_cast (neg_nonneg.mp h4)
+  constructor
+  · exact le_antisymm (u1.trans (div_nonpos_of_nonpos_of_nonneg c2 hp.le)) ((div_nonneg c1 hp.le).trans l1)
+  · exact le_antisymm (u2.trans (div_nonpos_of_nonpos_of_nonneg c4 hp.le)) ((div_nonneg c3 hp.le).trans l2)
 
 /-- ½. -/
 def half : Ival := Ival.ofRat (1 / 2) (1 / 2)
@@ -379,8 +400,9 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
   var := ⟨X, Ival.one, Ival.zero⟩
   add A B := ⟨A.v.add B.v, A.d1.add B.d1, A.d2.add B.d2⟩
   sub A B := ⟨A.v.sub B.v, A.d1.sub B.d1, A.d2.sub B.d2⟩
-  mul A B := ⟨A.v.mul B.v, (A.v.mul B.d1).add (A.d1.mul B.v),
-    ((A.v.mul B.d2).add (A.d1.mul B.d1)).add (A.d2.mul B.v)⟩
+  mul A B := bif A.isConst then ⟨A.v.mul B.v, A.v.mul B.d1, A.v.mul B.d2⟩
+    else bif B.isConst then ⟨A.v.mul B.v, A.d1.mul B.v, A.d2.mul B.v⟩
+    else ⟨A.v.mul B.v, (A.v.mul B.d1).add (A.d1.mul B.v), ((A.v.mul B.d2).add (A.d1.mul B.d1)).add (A.d2.mul B.v)⟩
   neg A := ⟨A.v.neg, A.d1.neg, A.d2.neg⟩
   sq A := ⟨A.v.sq, (A.v.mul A.d1).mulNat 2, ((A.v.mul A.d2).mulNat 2).add A.d1.sq⟩
   inv A := bif A.v.invOk then some (A.comp A.v.inv A.v.inv.sq.neg (A.v.inv.mul A.v.inv.sq)) else none
@@ -407,8 +429,13 @@ lemma jetRel_comp {X : Ival} {F : ℝ → RJ} {A : IJ} {g g1 g2 : ℝ → ℝ} {
   intro y hy
   obtain ⟨⟨m0, m1, m2⟩, d0, d1⟩ := hA y hy
   obtain ⟨hG, hG1, hG2, dg, dg1⟩ := h _ m0
-  exact ⟨⟨hG, Ival.mem_mul hG1 m1, Ival.memAt_add (Ival.mem_mul hG1 m2) (Ival.mem_mul hG2 (Ival.mem_sq m1))⟩,
-    comp_hasDerivAt d0 d1 dg dg1⟩
+  refine ⟨?_, comp_hasDerivAt d0 d1 dg dg1⟩
+  cases hc : A.isConst
+  · simpa only [IJ.comp, hc, Bool.cond_false] using
+      ⟨hG, Ival.mem_mul hG1 m1, Ival.memAt_add (Ival.mem_mul hG1 m2) (Ival.mem_mul hG2 (Ival.mem_sq m1))⟩
+  · obtain ⟨z1, z2⟩ := IJ.derivs_zero hc ⟨m0, m1, m2⟩
+    simpa only [IJ.comp, hc, Bool.cond_true, RJ.comp, z1, z2, mul_zero, add_zero, ne_eq, OfNat.ofNat_ne_zero,
+      not_false_eq_true, zero_pow] using ⟨hG, Ival.mem_zero, Ival.mem_zero⟩
 
 lemma jet_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box ρ) :
     Ops.Sound (JetRel X) (jetOps ρ) (jetIOps box X) where
@@ -430,10 +457,19 @@ lemma jet_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box
   mul {a b A B} ha hb y hy := by
     obtain ⟨⟨a0, a1, a2⟩, da0, da1⟩ := ha y hy
     obtain ⟨⟨b0, b1, b2⟩, db0, db1⟩ := hb y hy
-    refine ⟨⟨Ival.mem_mul a0 b0, Ival.memAt_add (Ival.mem_mul a0 b1) (Ival.mem_mul a1 b0),
-      Ival.memAt_add (Ival.memAt_add (Ival.mem_mul a0 b2) (Ival.mem_mul a1 b1)) (Ival.mem_mul a2 b0)⟩,
-      (da0.mul db0).congr_deriv (by simp only [jetOps]; ring),
+    refine ⟨?_, (da0.mul db0).congr_deriv (by simp only [jetOps]; ring),
       ((da0.mul db1).add (da1.mul db0)).congr_deriv (by simp only [jetOps]; ring)⟩
+    cases hA : A.isConst
+    · cases hB : B.isConst
+      · simpa only [jetIOps, jetOps, hA, hB, Bool.cond_false] using ⟨Ival.mem_mul a0 b0,
+          Ival.memAt_add (Ival.mem_mul a0 b1) (Ival.mem_mul a1 b0),
+          Ival.memAt_add (Ival.memAt_add (Ival.mem_mul a0 b2) (Ival.mem_mul a1 b1)) (Ival.mem_mul a2 b0)⟩
+      · obtain ⟨z1, z2⟩ := IJ.derivs_zero hB ⟨b0, b1, b2⟩
+        simpa only [jetIOps, jetOps, hA, hB, Bool.cond_false, Bool.cond_true, z1, z2, mul_zero, zero_add,
+          add_zero] using ⟨Ival.mem_mul a0 b0, Ival.mem_mul a1 b0, Ival.mem_mul a2 b0⟩
+    · obtain ⟨z1, z2⟩ := IJ.derivs_zero hA ⟨a0, a1, a2⟩
+      simpa only [jetIOps, jetOps, hA, Bool.cond_true, z1, z2, zero_mul, add_zero] using
+        ⟨Ival.mem_mul a0 b0, Ival.mem_mul a0 b1, Ival.mem_mul a0 b2⟩
   neg {a A} ha y hy := by
     obtain ⟨⟨a0, a1, a2⟩, da0, da1⟩ := ha y hy
     exact ⟨⟨Ival.memAt_neg a0, Ival.memAt_neg a1, Ival.memAt_neg a2⟩, da0.neg,
@@ -479,17 +515,26 @@ lemma jet_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box
       Ival.mem_mul Ival.mem_erfC (Ival.mem_exp (Ival.memAt_neg (Ival.mem_sq ht)))
     exact ⟨Ival.mem_erf ht, hE1, Ival.memAt_neg (Ival.mem_mul ht hE1), hasDerivAt_erf t, hasDerivAt_erf1 t⟩
 
-/-- Jet evaluation over `X` encloses the value, first derivative and half second derivative of the program's
-function at every x in `X` and every ρ in the box, and these are derivatives there. -/
-theorem jet_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr} {A : IJ} (hρ : InBox box ρ)
-    (h : (jetIOps box X).eval p = some A) {x : ℝ} (hx : X.Mem x) :
-    A.v.Mem (denote p ρ x) ∧ A.d1.Mem (deriv1 p ρ x) ∧ A.d2.Mem (deriv2 p ρ x) ∧
-      HasDerivAt (denote p ρ) (deriv1 p ρ x) x ∧ HasDerivAt (deriv1 p ρ) (2 * deriv2 p ρ x) x := by
-  obtain ⟨F, hF, hrel⟩ := Ops.eval_rel (jet_sound hρ) h
-  have hv : denote p ρ = fun z => (F z).v := funext fun z => by rw [← realJet_v, realJet, hF, Option.getD_some]
-  have hJ : realJet p ρ = F := funext fun z => by rw [realJet, hF, Option.getD_some]
-  have hd : deriv1 p ρ = fun z => (F z).d1 := funext fun z => by rw [deriv1, hJ]
-  obtain ⟨⟨m0, m1, m2⟩, d0, d1⟩ := hrel x hx
+/-- What a jet A says about slot k over `X`: it encloses the value, first derivative and half second derivative
+at every x in `X` (every ρ in the box), and these are derivatives there. -/
+def JetMem (p : List Instr) (ρ : ℕ → ℝ) (X : Ival) (k : ℕ) (A : IJ) : Prop :=
+  ∀ x, X.Mem x → A.v.Mem (denote p k ρ x) ∧ A.d1.Mem (deriv1 p k ρ x) ∧ A.d2.Mem (deriv2 p k ρ x) ∧
+    HasDerivAt (denote p k ρ) (deriv1 p k ρ x) x ∧ HasDerivAt (deriv1 p k ρ) (2 * deriv2 p k ρ x) x
+
+/-- Jet evaluation over `X` gives a `JetMem` of every output slot. -/
+theorem jet_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr} {ks : List ℕ} {As : List IJ}
+    (hρ : InBox box ρ) (h : (jetIOps box X).outs p ks = some As) :
+    ∃ H : ℕ → IJ, As = ks.map H ∧ ∀ k ∈ ks, JetMem p ρ X k (H k) := by
+  obtain ⟨St, hSt, rfl⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨st, hst, hrel⟩ := Ops.slot_rel (jet_sound hρ) hSt
+  refine ⟨_, rfl, fun k _ x hx => ?_⟩
+  have hA := hrel k
+  have hJ : realJet p k ρ = (jetOps ρ).slot st p.length k := funext fun z => by
+    simp only [realJet, hst, Option.elim_some]
+  have hv : denote p k ρ = fun z => ((jetOps ρ).slot st p.length k z).v :=
+    funext fun z => by rw [← realJet_v, hJ]
+  have hd : deriv1 p k ρ = fun z => ((jetOps ρ).slot st p.length k z).d1 := funext fun z => by rw [deriv1, hJ]
+  obtain ⟨⟨m0, m1, m2⟩, d0, d1⟩ := hA x hx
   rw [hv, hd, deriv2, hJ]
   exact ⟨m0, m1, m2, d0, d1⟩
 

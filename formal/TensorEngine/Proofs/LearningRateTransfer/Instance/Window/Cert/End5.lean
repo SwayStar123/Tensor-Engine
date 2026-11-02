@@ -6,95 +6,852 @@ namespace TensorEngine.LearningRateTransfer.Instance.Window.Check.Data
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 
-def end5_c_0 : Chunk where
+def end5_pt_0 : Chunk where
   start := 0
-  pts := [65536, 131072, 196608, 262144, 327680, 393216, 458752, 524288, 589824, 655360, 720896, 786432, 851968, 917504,
-    983040, 1015808, 1048576, 1081344, 1114112, 1146880, 1179648, 1212416, 1245184, 1277952, 1310720, 1343488, 1376256,
-    1409024, 1441792, 1474560, 1507328, 1540096, 1572864, 1605632, 1638400, 1671168]
-  claim := ⟨1488997095589971824, 1491074589224069113⟩
+  pts := [65536]
+  flat := false
+  claim := [⟨57769466882939, 117528077693430⟩, ⟨89761528692411550, 89798081616589995⟩,
+    ⟨89668671621549410, 89715701603292631⟩]
 
-theorem end5_c_0_ok : end5_c_0.check (pointBox betaCh.total (5 : ℚ)) cIntProg = true := by decide +kernel
+def end5_pt_1 : Chunk where
+  start := 65536
+  pts := [131072]
+  flat := false
+  claim := [⟨758122873886718, 820880315051934⟩, ⟨90054359719935629, 90095023550752761⟩,
+    ⟨89260942518790645, 89314327975181986⟩]
 
-def end5_c_1 : Chunk where
-  start := 1671168
-  pts := [1703936, 1769472, 1835008, 1900544, 1966080, 2031616, 2097152, 2162688, 2228224, 2293760, 2359296, 2424832,
-    2490368, 2555904, 2621440, 2686976, 2752512, 2818048, 2883584, 2949120, 3014656, 3080192, 3145728, 3276800, 3407872,
-    3538944, 3670016, 3801088, 3932160, 4194304, 4456448, 4718592, 5242880, 6291456, 7340032, 8388608]
-  claim := ⟨922829207262683729, 924500153434003031⟩
+def end5_pt_2 : Chunk where
+  start := 131072
+  pts := [196608]
+  flat := false
+  claim := [⟨2163397021508383, 2229862491157200⟩, ⟨90636344671649348, 90681100207424739⟩,
+    ⟨88451063401884089, 88510750879443341⟩]
 
-theorem end5_c_1_ok : end5_c_1.check (pointBox betaCh.total (5 : ℚ)) cIntProg = true := by decide +kernel
+def end5_pt_3 : Chunk where
+  start := 196608
+  pts := [262144]
+  flat := false
+  claim := [⟨4279825194783573, 4350852844669722⟩, ⟨91495511962140775, 91544469614298779⟩,
+    ⟨87243590748704972, 87309662907291617⟩]
 
-def end5_c : Channel := ⟨[end5_c_0, end5_c_1], ⟨4823652605688533890, 4831149485332921504⟩⟩
+def end5_pt_4 : Chunk where
+  start := 262144
+  pts := [327680]
+  flat := false
+  claim := [⟨7115448572217890, 7191997220417105⟩, ⟨92612884977723464, 92666242974312312⟩,
+    ⟨85645114319599977, 85717743809887594⟩]
 
-theorem end5_c_ok : end5_c.Ok (pointBox betaCh.total (5 : ℚ)) cIntProg :=
-  ⟨by decide +kernel, List.forall_mem_cons.2 ⟨end5_c_0_ok,
-    List.forall_mem_cons.2 ⟨end5_c_1_ok,
-    nofun⟩⟩⟩
+def end5_pt_5 : Chunk where
+  start := 327680
+  pts := [393216]
+  flat := false
+  claim := [⟨10678435851665756, 10761517151016415⟩, ⟨93961165170524496, 94019140950463410⟩,
+    ⟨83663928933742654, 83743321522210638⟩]
 
-def end5_q_0 : Chunk where
-  start := 0
-  pts := [131072, 196608, 262144, 327680, 393216, 458752, 524288, 589824, 655360, 720896, 786432, 851968, 917504,
-    983040, 1048576, 1114112, 1146880, 1179648, 1212416, 1245184, 1277952, 1310720, 1343488, 1376256]
-  claim := ⟨2010731502148122751, 2013509156386041076⟩
+def end5_pt_6 : Chunk where
+  start := 393216
+  pts := [458752]
+  flat := false
+  claim := [⟨14974763923195252, 15065370996266329⟩, ⟨95502901209312192, 95565651088996648⟩,
+    ⟨81309643793792489, 81395979024447413⟩]
 
-theorem end5_q_0_ok : end5_q_0.check (pointBox betaCh.total (5 : ℚ)) qIntProg = true := by decide +kernel
+def end5_pt_7 : Chunk where
+  start := 458752
+  pts := [524288]
+  flat := false
+  claim := [⟨20005191054479236, 20104199015294689⟩, ⟨97188104843975652, 97255663350939277⟩,
+    ⟨78592633076471689, 78686313345638038⟩]
 
-def end5_q_1 : Chunk where
+def end5_pt_8 : Chunk where
+  start := 524288
+  pts := [589824]
+  flat := false
+  claim := [⟨25761442618205406, 25869473349844147⟩, ⟨98951344636844273, 99023552792473322⟩,
+    ⟨75523865563967186, 75625470306941338⟩]
+
+def end5_pt_9 : Chunk where
+  start := 589824
+  pts := [655360]
+  flat := false
+  claim := [⟨32221384012684530, 32338927873087197⟩, ⟨100702218131662240, 100790958202362387⟩,
+    ⟨72114639092345064, 72225155464711261⟩]
+
+def end5_pt_10 : Chunk where
+  start := 655360
+  pts := [720896]
+  flat := false
+  claim := [⟨39343785622515227, 39470582762377727⟩, ⟨102333892062895779, 102451004172252063⟩,
+    ⟨68377260129174315, 68497382069394228⟩]
+
+def end5_pt_11 : Chunk where
+  start := 720896
+  pts := [786432]
+  flat := false
+  claim := [⟨47061593220057959, 47196550496943473⟩, ⟨103716898831183144, 103867705763936583⟩,
+    ⟨64325793324871390, 64455204840835937⟩]
+
+def end5_pt_12 : Chunk where
+  start := 786432
+  pts := [851968]
+  flat := false
+  claim := [⟨55274772016792455, 55416012284004313⟩, ⟨104690234723502669, 104880190800606687⟩,
+    ⟨59976772829482207, 60114963874322688⟩]
+
+def end5_pt_13 : Chunk where
+  start := 851968
+  pts := [917504]
+  flat := false
+  claim := [⟨63843475877924244, 63987679468283628⟩, ⟨105064912087964522, 105299299624203591⟩,
+    ⟨55352431007205258, 55497861488833347⟩]
+
+def end5_pt_14 : Chunk where
+  start := 917504
+  pts := [983040]
+  flat := false
+  claim := [⟨72581377097595739, 72723887035154844⟩, ⟨104628665737472114, 104911776349558370⟩,
+    ⟨50483510082207423, 50633990717613610⟩]
+
+def end5_pt_15 : Chunk where
+  start := 983040
+  pts := [1048576]
+  flat := false
+  claim := [⟨81230405685676143, 81408255759541191⟩, ⟨103157466687967800, 103491332219811341⟩,
+    ⟨45413822882686220, 45566387532403135⟩]
+
+def end5_pt_16 : Chunk where
+  start := 1048576
+  pts := [1114112]
+  flat := false
+  claim := [⟨89518304581624518, 89740000433446874⟩, ⟨100436314485478459, 100819141299478932⟩,
+    ⟨40205082958117386, 40355546036800424⟩]
+
+def end5_pt_17 : Chunk where
+  start := 1114112
+  pts := [1179648]
+  flat := false
+  claim := [⟨97122163582234763, 97387124313038880⟩, ⟨96290746990724779, 96715358820354379⟩,
+    ⟨34940434106665070, 35083822564666042⟩]
+
+def end5_pt_18 : Chunk where
+  start := 1179648
+  pts := [1245184]
+  flat := false
+  claim := [⟨103694152557345217, 103997395097461327⟩, ⟨90628015356317180, 91080273750001569⟩,
+    ⟨29718292948766238, 29864760974713108⟩]
+
+def end5_pt_19 : Chunk where
+  start := 1245184
+  pts := [1310720]
+  flat := false
+  claim := [⟨108893650889032481, 109225463525989688⟩, ⟨83481382850005773, 83939562059532064⟩,
+    ⟨24667308356585681, 24822420750382802⟩]
+
+def end5_pt_20 : Chunk where
+  start := 1310720
+  pts := [1343488]
+  flat := false
+  claim := [⟨55925715938537498, 55958899360446451⟩, ⟨38721977041136492, 38758329025317131⟩,
+    ⟨10571957270206481, 10584855250708103⟩]
+
+def end5_pt_21 : Chunk where
+  start := 1343488
+  pts := [1376256]
+  flat := false
+  claim := [⟨56581240929253793, 56614774467241270⟩, ⟨36476594579323945, 36510547335364259⟩,
+    ⟨9438788994109346, 9451944601606648⟩]
+
+def end5_pt_22 : Chunk where
   start := 1376256
-  pts := [1409024, 1441792, 1507328, 1572864, 1638400, 1703936, 1769472, 1835008, 1900544, 1966080, 2031616, 2097152,
-    2162688, 2228224, 2359296, 2490368, 2621440, 2883584, 3145728, 3670016, 4194304, 5242880, 6291456, 7340032, 8388608]
-  claim := ⟨328402168258333167, 331802986888180407⟩
+  pts := [1409024]
+  flat := false
+  claim := [⟨56996717341969130, 57030116993445447⟩, ⟨34127521807469745, 34158455753553198⟩,
+    ⟨8365337584654271, 8378614308353982⟩]
 
-theorem end5_q_1_ok : end5_q_1.check (pointBox betaCh.total (5 : ℚ)) qIntProg = true := by decide +kernel
+def end5_pt_23 : Chunk where
+  start := 1409024
+  pts := [1441792]
+  flat := false
+  claim := [⟨57167048969869769, 57199814556494876⟩, ⟨31706845686995691, 31734230182553884⟩,
+    ⟨7358542438968322, 7371802424031360⟩]
 
-def end5_q : Channel := ⟨[end5_q_0, end5_q_1], ⟨4678267340796134620, 4690624286565220182⟩⟩
+def end5_pt_24 : Chunk where
+  start := 1441792
+  pts := [1507328]
+  flat := false
+  claim := [⟨113797840628117708, 114116314155142179⟩, ⟨55895134114359792, 56222115823758983⟩,
+    ⟨11908832740504667, 12058663730090601⟩]
 
-theorem end5_q_ok : end5_q.Ok (pointBox betaCh.total (5 : ℚ)) qIntProg :=
-  ⟨by decide +kernel, List.forall_mem_cons.2 ⟨end5_q_0_ok,
-    List.forall_mem_cons.2 ⟨end5_q_1_ok,
-    nofun⟩⟩⟩
+def end5_pt_25 : Chunk where
+  start := 1507328
+  pts := [1572864]
+  flat := false
+  claim := [⟨111623085021373040, 111901251201376877⟩, ⟨46208371148577007, 46555101664016259⟩,
+    ⟨8800787363869426, 8934646168366943⟩]
 
-def end5_d_0 : Chunk where
-  start := 0
-  pts := [65536, 131072, 196608, 262144, 327680, 393216, 458752, 524288, 589824, 655360, 720896, 786432, 851968, 917504,
-    983040, 1048576, 1114112, 1179648, 1245184, 1310720, 1376256, 1441792, 1507328, 1572864, 1638400, 1703936, 1769472,
-    1835008, 1900544, 1966080, 2097152, 2228224, 2359296, 2621440, 3145728, 4194304, 5242880, 6291456, 7340032, 8388608]
-  claim := ⟨1381169510736844528, 1384796454717321979⟩
+def end5_pt_26 : Chunk where
+  start := 1572864
+  pts := [1638400]
+  flat := false
+  claim := [⟨107766965995163721, 107993464610682763⟩, ⟨37212321972435463, 37553239064170584⟩,
+    ⟨6326519686907696, 6438799713938713⟩]
 
-theorem end5_d_0_ok : end5_d_0.check (pointBox betaCh.total (5 : ℚ)) dIntProg = true := by decide +kernel
+def end5_pt_27 : Chunk where
+  start := 1638400
+  pts := [1703936]
+  flat := false
+  claim := [⟨102537190132340402, 102708089312950332⟩, ⟨29305060910232666, 29615102161757980⟩,
+    ⟨4441771951174227, 4530025209797189⟩]
 
-def end5_d : Channel := ⟨[end5_d_0], ⟨2762339021456911840, 2769592909451421174⟩⟩
+def end5_pt_28 : Chunk where
+  start := 1703936
+  pts := [1769472]
+  flat := false
+  claim := [⟨96294484247968581, 96412912823714596⟩, ⟨22686092948786334, 22947652495326094⟩,
+    ⟨3062259011614596, 3127444935883631⟩]
 
-theorem end5_d_ok : end5_d.Ok (pointBox betaCh.total (5 : ℚ)) dIntProg :=
-  ⟨by decide +kernel, List.forall_mem_cons.2 ⟨end5_d_0_ok,
-    nofun⟩⟩
+def end5_pt_29 : Chunk where
+  start := 1769472
+  pts := [1835008]
+  flat := false
+  claim := [⟨89400054707965004, 89473955994430017⟩, ⟨17362312236999749, 17568747429520534⟩,
+    ⟨2085209695005639, 2130814441805112⟩]
+
+def end5_pt_30 : Chunk where
+  start := 1835008
+  pts := [1900544]
+  flat := false
+  claim := [⟨82175731977887517, 82214946204794416⟩, ⟨13203691635737938, 13358172079086115⟩,
+    ⟨1409712405029363, 1440304856586422⟩]
+
+def end5_pt_31 : Chunk where
+  start := 1900544
+  pts := [1966080]
+  flat := false
+  claim := [⟨74873513002978314, 74906875342130775⟩, ⟨10014877273199039, 10126505444626432⟩,
+    ⟨949809037128715, 969793860376557⟩]
+
+def end5_pt_32 : Chunk where
+  start := 1966080
+  pts := [2031616]
+  flat := false
+  claim := [⟨67698371930704536, 67738960498583937⟩, ⟨7593139322344821, 7672456623349117⟩,
+    ⟨639226670086483, 652127348308038⟩]
+
+def end5_pt_33 : Chunk where
+  start := 2031616
+  pts := [2097152]
+  flat := false
+  claim := [⟨60798064739073201, 60843404085819681⟩, ⟨5760317127197202, 5816576472887745⟩,
+    ⟨430165023946013, 438486717964035⟩]
+
+def end5_pt_34 : Chunk where
+  start := 2097152
+  pts := [2162688]
+  flat := false
+  claim := [⟨54266296003896091, 54314326805409329⟩, ⟨4373212963918213, 4413424318796733⟩,
+    ⟨289523247198910, 294921652994948⟩]
+
+def end5_pt_35 : Chunk where
+  start := 2162688
+  pts := [2228224]
+  flat := false
+  claim := [⟨48161487136334760, 48210569287931591⟩, ⟨3321900868805034, 3350980368846243⟩,
+    ⟨194863102146475, 198393068303095⟩]
+
+def end5_pt_36 : Chunk where
+  start := 2228224
+  pts := [2293760]
+  flat := false
+  claim := [⟨42515734550851427, 42564603532578237⟩, ⟨2523684026906960, 2544968134587494⟩,
+    ⟨131108270386516, 133434392131496⟩]
+
+def end5_pt_37 : Chunk where
+  start := 2293760
+  pts := [2359296]
+  flat := false
+  claim := [⟨37341718813291096, 37389420170601586⟩, ⟨1916712697792000, 1932456550284317⟩,
+    ⟨88149580445637, 89692292944421⟩]
+
+def end5_pt_38 : Chunk where
+  start := 2359296
+  pts := [2424832]
+  flat := false
+  claim := [⟨32637901256430789, 32683731914326500⟩, ⟨1454680123334753, 1466425786707390⟩,
+    ⟨59201983168726, 60230140235648⟩]
+
+def end5_pt_39 : Chunk where
+  start := 2424832
+  pts := [2490368]
+  flat := false
+  claim := [⟨28392437979248805, 28435897539198336⟩, ⟨1102786352325323, 1111610023535834⟩,
+    ⟨39702880718164, 40390597298843⟩]
+
+def end5_pt_40 : Chunk where
+  start := 2490368
+  pts := [2555904]
+  flat := false
+  claim := [⟨24586157325334964, 24626908571365455⟩, ⟨834769760159859, 841432476766567⟩,
+    ⟨26578616587032, 27039712547500⟩]
+
+def end5_pt_41 : Chunk where
+  start := 2555904
+  pts := [2621440]
+  flat := false
+  claim := [⟨21194851439468553, 21232688332348409⟩, ⟨630730396658219, 635778338818644⟩,
+    ⟨17755479767730, 18065004412169⟩]
+
+def end5_pt_42 : Chunk where
+  start := 2621440
+  pts := [2752512]
+  flat := false
+  claim := [⟨33530727904637277, 33837279523252456⟩, ⟨812008698422377, 844808433650976⟩,
+    ⟨18600880956930, 20341798009055⟩]
+
+def end5_pt_43 : Chunk where
+  start := 2752512
+  pts := [2883584]
+  flat := false
+  claim := [⟨24267310063219430, 24518261220907075⟩, ⟨456606532293681, 475467934819442⟩, ⟨8162922389838, 8943716287482⟩]
+
+def end5_pt_44 : Chunk where
+  start := 2883584
+  pts := [3014656]
+  flat := false
+  claim := [⟨17269421337275621, 17469630357940957⟩, ⟨253491454226881, 264345232275298⟩, ⟨3534070138018, 3882777546012⟩]
+
+def end5_pt_45 : Chunk where
+  start := 3014656
+  pts := [3145728]
+  flat := false
+  claim := [⟨12087404673919959, 12243378530036707⟩, ⟨138672143867444, 144890708633804⟩, ⟨1506782722128, 1661274219704⟩]
+
+def end5_pt_46 : Chunk where
+  start := 3145728
+  pts := [3276800]
+  flat := false
+  claim := [⟨8322957304885818, 8441782877988141⟩, ⟨74619384054771, 78152952048890⟩, ⟨631613596707, 699309781853⟩]
+
+def end5_pt_47 : Chunk where
+  start := 3276800
+  pts := [3407872]
+  flat := false
+  claim := [⟨5638710073498820, 5727326476042387⟩, ⟨39432623736156, 41417558934068⟩, ⟨259907750590, 289171697337⟩]
+
+def end5_pt_48 : Chunk where
+  start := 3407872
+  pts := [3538944]
+  flat := false
+  claim := [⟨3759166878449176, 3823912845553666⟩, ⟨20435667308627, 21534824398641⟩, ⟨104850417713, 117302204030⟩]
+
+def end5_pt_49 : Chunk where
+  start := 3538944
+  pts := [3670016]
+  flat := false
+  claim := [⟨2466344037461181, 2512718469447034⟩, ⟨10373554096115, 10972057310377⟩, ⟨41419396373, 46624038922⟩]
+
+def end5_pt_50 : Chunk where
+  start := 3670016
+  pts := [3932160]
+  flat := false
+  claim := [⟨2428689906543705, 2714071758509389⟩, ⟨6048824390508, 8819782755272⟩, ⟨12052004362, 30125283877⟩]
+
+def end5_pt_51 : Chunk where
+  start := 3932160
+  pts := [4194304]
+  flat := false
+  claim := [⟨942063250282241, 1074119760578802⟩, ⟨1313636480708, 2051346942264⟩, ⟨1477274055, 4315500516⟩]
+
+def end5_pt_52 : Chunk where
+  start := 4194304
+  pts := [4456448]
+  flat := false
+  claim := [⟨342669414835586, 399529691569121⟩, ⟨256986130106, 435987360720⟩, ⟨158649769, 565153000⟩]
+
+def end5_pt_53 : Chunk where
+  start := 4456448
+  pts := [4718592, 5242880, 6291456]
+  flat := true
+  claim := [⟨87482341004686, 394811062539655⟩, ⟨28286311165, 208231531806⟩, ⟨13561363, 150504319⟩]
+
+def end5_pt_54 : Chunk where
+  start := 6291456
+  pts := [8388608]
+  flat := true
+  claim := [⟨186390, 224160461398⟩, ⟨0, 875006⟩, ⟨0, 22⟩]
+
+def end5_pt : Channel := ⟨[end5_pt_0, end5_pt_1, end5_pt_2, end5_pt_3, end5_pt_4, end5_pt_5, end5_pt_6, end5_pt_7,
+    end5_pt_8, end5_pt_9, end5_pt_10, end5_pt_11, end5_pt_12, end5_pt_13, end5_pt_14, end5_pt_15, end5_pt_16,
+    end5_pt_17, end5_pt_18, end5_pt_19, end5_pt_20, end5_pt_21, end5_pt_22, end5_pt_23, end5_pt_24, end5_pt_25,
+    end5_pt_26, end5_pt_27, end5_pt_28, end5_pt_29, end5_pt_30, end5_pt_31, end5_pt_32, end5_pt_33, end5_pt_34,
+    end5_pt_35, end5_pt_36, end5_pt_37, end5_pt_38, end5_pt_39, end5_pt_40, end5_pt_41, end5_pt_42, end5_pt_43,
+    end5_pt_44, end5_pt_45, end5_pt_46, end5_pt_47, end5_pt_48, end5_pt_49, end5_pt_50, end5_pt_51, end5_pt_52,
+    end5_pt_53, end5_pt_54],
+  [⟨4820910037932356820, 4834265066029937138⟩, ⟨4679081833214636028, 4691365883643811836⟩,
+    ⟨2763206921741406072, 2769086550512622738⟩]⟩
+
+theorem end5_pt_0_ok : end5_pt_0.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_1_ok : end5_pt_1.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_2_ok : end5_pt_2.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_3_ok : end5_pt_3.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_4_ok : end5_pt_4.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_5_ok : end5_pt_5.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_6_ok : end5_pt_6.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_7_ok : end5_pt_7.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_8_ok : end5_pt_8.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_9_ok : end5_pt_9.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true := by decide +kernel
+
+theorem end5_pt_10_ok : end5_pt_10.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_11_ok : end5_pt_11.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_12_ok : end5_pt_12.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_13_ok : end5_pt_13.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_14_ok : end5_pt_14.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_15_ok : end5_pt_15.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_16_ok : end5_pt_16.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_17_ok : end5_pt_17.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_18_ok : end5_pt_18.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_19_ok : end5_pt_19.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_20_ok : end5_pt_20.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_21_ok : end5_pt_21.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_22_ok : end5_pt_22.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_23_ok : end5_pt_23.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_24_ok : end5_pt_24.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_25_ok : end5_pt_25.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_26_ok : end5_pt_26.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_27_ok : end5_pt_27.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_28_ok : end5_pt_28.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_29_ok : end5_pt_29.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_30_ok : end5_pt_30.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_31_ok : end5_pt_31.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_32_ok : end5_pt_32.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_33_ok : end5_pt_33.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_34_ok : end5_pt_34.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_35_ok : end5_pt_35.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_36_ok : end5_pt_36.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_37_ok : end5_pt_37.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_38_ok : end5_pt_38.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_39_ok : end5_pt_39.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_40_ok : end5_pt_40.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_41_ok : end5_pt_41.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_42_ok : end5_pt_42.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_43_ok : end5_pt_43.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_44_ok : end5_pt_44.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_45_ok : end5_pt_45.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_46_ok : end5_pt_46.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_47_ok : end5_pt_47.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_48_ok : end5_pt_48.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_49_ok : end5_pt_49.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_50_ok : end5_pt_50.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_51_ok : end5_pt_51.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_52_ok : end5_pt_52.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_53_ok : end5_pt_53.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_54_ok : end5_pt_54.check (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts = true :=
+  by decide +kernel
+
+theorem end5_pt_ok : end5_pt.Ok (pointBox (betaCh.val 0) (5 : ℚ)) innerProg innerOuts := by
+  refine ⟨by decide +kernel, ?_⟩
+  simp only [end5_pt, List.forall_mem_cons]
+  exact ⟨end5_pt_0_ok, end5_pt_1_ok, end5_pt_2_ok, end5_pt_3_ok, end5_pt_4_ok, end5_pt_5_ok, end5_pt_6_ok, end5_pt_7_ok,
+    end5_pt_8_ok, end5_pt_9_ok, end5_pt_10_ok, end5_pt_11_ok, end5_pt_12_ok, end5_pt_13_ok, end5_pt_14_ok,
+    end5_pt_15_ok, end5_pt_16_ok, end5_pt_17_ok, end5_pt_18_ok, end5_pt_19_ok, end5_pt_20_ok, end5_pt_21_ok,
+    end5_pt_22_ok, end5_pt_23_ok, end5_pt_24_ok, end5_pt_25_ok, end5_pt_26_ok, end5_pt_27_ok, end5_pt_28_ok,
+    end5_pt_29_ok, end5_pt_30_ok, end5_pt_31_ok, end5_pt_32_ok, end5_pt_33_ok, end5_pt_34_ok, end5_pt_35_ok,
+    end5_pt_36_ok, end5_pt_37_ok, end5_pt_38_ok, end5_pt_39_ok, end5_pt_40_ok, end5_pt_41_ok, end5_pt_42_ok,
+    end5_pt_43_ok, end5_pt_44_ok, end5_pt_45_ok, end5_pt_46_ok, end5_pt_47_ok, end5_pt_48_ok, end5_pt_49_ok,
+    end5_pt_50_ok, end5_pt_51_ok, end5_pt_52_ok, end5_pt_53_ok, end5_pt_54_ok, nofun⟩
 
 def end5_box : List Ival :=
   [⟨92233720368547758080, 92233720368547758080⟩,
-   ⟨7272421451951090036, 7274255505899272482⟩,
-   ⟨4812340220608702253, 4842461870412753141⟩,
-   ⟨2751426597021600842, 2780505333886732172⟩,
-   ⟨10513672217189564169, 10602850086630473550⟩]
+   ⟨7272425261624497952, 7274267429775645554⟩,
+   ⟨4809597643580962904, 4845577460381331054⟩,
+   ⟨2752294501026479261, 2779998971227549549⟩,
+   ⟨10508781842635580244, 10605668519086678238⟩]
 
 def end5_f_0 : Chunk where
   start := 0
-  pts := [131072, 262144, 393216, 524288, 655360, 720896, 786432, 851968, 917504, 983040, 1048576, 1114112, 1179648,
-    1245184, 1310720, 1376256, 1441792, 1507328, 1572864, 1638400, 1703936, 1769472, 1835008, 1900544, 1966080, 2097152,
-    2228224, 2359296, 2490368, 2621440, 2752512, 2883584, 3014656, 3145728, 3276800, 3407872, 3538944, 3670016, 3932160,
-    4194304, 4456448, 4718592, 5242880, 6291456, 7340032, 8388608]
-  claim := ⟨10038224185768264207, 10180666571263288073⟩
+  pts := [131072]
+  flat := false
+  claim := [⟨633602873116900575, 643520339087332071⟩]
 
-theorem end5_f_0_ok : end5_f_0.check end5_box outerProg = true := by decide +kernel
+def end5_f_1 : Chunk where
+  start := 131072
+  pts := [262144]
+  flat := false
+  claim := [⟨633980557351925597, 644077067017474849⟩]
 
-def end5_f : Channel := ⟨[end5_f_0], ⟨20076448371519751198, 20361333142543353362⟩⟩
+def end5_f_2 : Chunk where
+  start := 262144
+  pts := [393216]
+  flat := false
+  claim := [⟨634578478447431411, 644899639097634209⟩]
 
-theorem end5_f_ok : end5_f.Ok end5_box outerProg :=
-  ⟨by decide +kernel, List.forall_mem_cons.2 ⟨end5_f_0_ok,
-    nofun⟩⟩
+def end5_f_3 : Chunk where
+  start := 393216
+  pts := [524288]
+  flat := false
+  claim := [⟨634941850821502027, 645520831875236124⟩]
 
-def end5 : Endpoint := ⟨(5 : ℚ), end5_c, end5_q, end5_d, end5_box, end5_f⟩
+def end5_f_4 : Chunk where
+  start := 524288
+  pts := [655360]
+  flat := false
+  claim := [⟨634379519072765754, 645204401451610495⟩]
 
-theorem end5_ok : end5.Ok betaCh.total :=
-  ⟨end5_c_ok, end5_q_ok, end5_d_ok, end5_f_ok⟩
+def end5_f_5 : Chunk where
+  start := 655360
+  pts := [786432]
+  flat := false
+  claim := [⟨631938883972768838, 642966233620447769⟩]
+
+def end5_f_6 : Chunk where
+  start := 786432
+  pts := [917504]
+  flat := false
+  claim := [⟨626443146004785782, 637602626785046476⟩]
+
+def end5_f_7 : Chunk where
+  start := 917504
+  pts := [1048576]
+  flat := false
+  claim := [⟨616596773241658407, 627757468510864204⟩]
+
+def end5_f_8 : Chunk where
+  start := 1048576
+  pts := [1114112]
+  flat := false
+  claim := [⟨303262142013857578, 307837256689146742⟩]
+
+def end5_f_9 : Chunk where
+  start := 1114112
+  pts := [1179648]
+  flat := false
+  claim := [⟨298603274823955042, 303075189291627304⟩]
+
+def end5_f_10 : Chunk where
+  start := 1179648
+  pts := [1245184]
+  flat := false
+  claim := [⟨293069867124236244, 297421200628232452⟩]
+
+def end5_f_11 : Chunk where
+  start := 1245184
+  pts := [1310720]
+  flat := false
+  claim := [⟨286620956051703516, 290833044343770441⟩]
+
+def end5_f_12 : Chunk where
+  start := 1310720
+  pts := [1376256]
+  flat := false
+  claim := [⟨279234067800051478, 283288396136876667⟩]
+
+def end5_f_13 : Chunk where
+  start := 1376256
+  pts := [1441792]
+  flat := false
+  claim := [⟨270908338911907656, 274787193801649503⟩]
+
+def end5_f_14 : Chunk where
+  start := 1441792
+  pts := [1572864]
+  flat := false
+  claim := [⟨512461905738331524, 521572056344293186⟩]
+
+def end5_f_15 : Chunk where
+  start := 1572864
+  pts := [1703936]
+  flat := false
+  claim := [⟨468978851155743884, 477005570032448235⟩]
+
+def end5_f_16 : Chunk where
+  start := 1703936
+  pts := [1835008]
+  flat := false
+  claim := [⟨420366278941589514, 427178718293389966⟩]
+
+def end5_f_17 : Chunk where
+  start := 1835008
+  pts := [1966080]
+  flat := false
+  claim := [⟨368639225555535559, 374202125198968010⟩]
+
+def end5_f_18 : Chunk where
+  start := 1966080
+  pts := [2097152]
+  flat := false
+  claim := [⟨315976771085489124, 320563717730343658⟩]
+
+def end5_f_19 : Chunk where
+  start := 2097152
+  pts := [2228224]
+  flat := false
+  claim := [⟨264667201380875394, 268528027469147526⟩]
+
+def end5_f_20 : Chunk where
+  start := 2228224
+  pts := [2359296]
+  flat := false
+  claim := [⟨216733440567715832, 219943168455289316⟩]
+
+def end5_f_21 : Chunk where
+  start := 2359296
+  pts := [2490368]
+  flat := false
+  claim := [⟨173587330233049058, 176222399595421812⟩]
+
+def end5_f_22 : Chunk where
+  start := 2490368
+  pts := [2621440]
+  flat := false
+  claim := [⟨136055833874304900, 138192305748144546⟩]
+
+def end5_f_23 : Chunk where
+  start := 2621440
+  pts := [2752512]
+  flat := false
+  claim := [⟨104421628163600829, 106129549833080351⟩]
+
+def end5_f_24 : Chunk where
+  start := 2752512
+  pts := [2883584]
+  flat := false
+  claim := [⟨78523505910429935, 79868017267030593⟩]
+
+def end5_f_25 : Chunk where
+  start := 2883584
+  pts := [3014656]
+  flat := false
+  claim := [⟨57887602747684283, 58929246587148528⟩]
+
+def end5_f_26 : Chunk where
+  start := 3014656
+  pts := [3145728]
+  flat := false
+  claim := [⟨41856456828306387, 42650278411722518⟩]
+
+def end5_f_27 : Chunk where
+  start := 3145728
+  pts := [3276800]
+  flat := false
+  claim := [⟨29697281555041139, 30292149526114688⟩]
+
+def end5_f_28 : Chunk where
+  start := 3276800
+  pts := [3407872]
+  flat := false
+  claim := [⟨20682738754719058, 21120969650622397⟩]
+
+def end5_f_29 : Chunk where
+  start := 3407872
+  pts := [3670016]
+  flat := false
+  claim := [⟨22351732716454469, 24655543570999901⟩]
+
+def end5_f_30 : Chunk where
+  start := 3670016
+  pts := [3932160]
+  flat := false
+  claim := [⟨9655468837312830, 10841207928268977⟩]
+
+def end5_f_31 : Chunk where
+  start := 3932160
+  pts := [4194304]
+  flat := false
+  claim := [⟨3885306615748052, 4449969337172180⟩]
+
+def end5_f_32 : Chunk where
+  start := 4194304
+  pts := [4718592]
+  flat := false
+  claim := [⟨752421129306435, 3050820518956304⟩]
+
+def end5_f_33 : Chunk where
+  start := 4718592
+  pts := [5242880, 6291456, 8388608]
+  flat := true
+  claim := [⟨61075643852943, 812482714202186⟩]
+
+def end5_f : Channel := ⟨[end5_f_0, end5_f_1, end5_f_2, end5_f_3, end5_f_4, end5_f_5, end5_f_6, end5_f_7, end5_f_8,
+    end5_f_9, end5_f_10, end5_f_11, end5_f_12, end5_f_13, end5_f_14, end5_f_15, end5_f_16, end5_f_17, end5_f_18,
+    end5_f_19, end5_f_20, end5_f_21, end5_f_22, end5_f_23, end5_f_24, end5_f_25, end5_f_26, end5_f_27, end5_f_28,
+    end5_f_29, end5_f_30, end5_f_31, end5_f_32, end5_f_33],
+  [⟨20050805572364304892, 20389998425116205584⟩]⟩
+
+theorem end5_f_0_ok : end5_f_0.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_1_ok : end5_f_1.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_2_ok : end5_f_2.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_3_ok : end5_f_3.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_4_ok : end5_f_4.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_5_ok : end5_f_5.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_6_ok : end5_f_6.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_7_ok : end5_f_7.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_8_ok : end5_f_8.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_9_ok : end5_f_9.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_10_ok : end5_f_10.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_11_ok : end5_f_11.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_12_ok : end5_f_12.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_13_ok : end5_f_13.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_14_ok : end5_f_14.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_15_ok : end5_f_15.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_16_ok : end5_f_16.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_17_ok : end5_f_17.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_18_ok : end5_f_18.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_19_ok : end5_f_19.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_20_ok : end5_f_20.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_21_ok : end5_f_21.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_22_ok : end5_f_22.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_23_ok : end5_f_23.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_24_ok : end5_f_24.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_25_ok : end5_f_25.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_26_ok : end5_f_26.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_27_ok : end5_f_27.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_28_ok : end5_f_28.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_29_ok : end5_f_29.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_30_ok : end5_f_30.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_31_ok : end5_f_31.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_32_ok : end5_f_32.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_33_ok : end5_f_33.check end5_box outerProg outerOuts = true := by decide +kernel
+
+theorem end5_f_ok : end5_f.Ok end5_box outerProg outerOuts := by
+  refine ⟨by decide +kernel, ?_⟩
+  simp only [end5_f, List.forall_mem_cons]
+  exact ⟨end5_f_0_ok, end5_f_1_ok, end5_f_2_ok, end5_f_3_ok, end5_f_4_ok, end5_f_5_ok, end5_f_6_ok, end5_f_7_ok,
+    end5_f_8_ok, end5_f_9_ok, end5_f_10_ok, end5_f_11_ok, end5_f_12_ok, end5_f_13_ok, end5_f_14_ok, end5_f_15_ok,
+    end5_f_16_ok, end5_f_17_ok, end5_f_18_ok, end5_f_19_ok, end5_f_20_ok, end5_f_21_ok, end5_f_22_ok, end5_f_23_ok,
+    end5_f_24_ok, end5_f_25_ok, end5_f_26_ok, end5_f_27_ok, end5_f_28_ok, end5_f_29_ok, end5_f_30_ok, end5_f_31_ok,
+    end5_f_32_ok, end5_f_33_ok, nofun⟩
+
+def end5 : Endpoint := ⟨(5 : ℚ), end5_pt, end5_box, end5_f⟩
+
+theorem end5_ok : end5.Ok (betaCh.val 0) := ⟨end5_pt_ok, end5_f_ok⟩
 
 end TensorEngine.LearningRateTransfer.Instance.Window.Check.Data

@@ -1,6 +1,6 @@
 """Differential test: the order-one certificate checker's Lean computations (Window/Check/{Dyadic,Elementary,Program,
-Integrands}.lean, run by `#eval`) against their Python mirror `tools/order_one_cert/{dyadic,program}.py`, which
-generates the certificate. Bit-exact: every interval endpoint is an integer and must agree exactly, refusals
+Integrands,Quad}.lean, run by `#eval`) against their Python mirror `tools/order_one_cert/{dyadic,program,generate}.py`,
+which generates the certificate. Bit-exact: every interval endpoint is an integer and must agree exactly, refusals
 included. One Lean elaboration runs every case (fixed seeds)."""
 import random
 import tempfile
@@ -11,12 +11,13 @@ import pytest
 
 from tests.lean_runner import failure, lake, lean_file, requires_lean
 from tools.order_one_cert import dyadic as dy
+from tools.order_one_cert import generate as gen
 from tools.order_one_cert.dyadic import Ival
 from tools.order_one_cert.program import PROGRAMS, eval_ival, eval_jet, show
 
 pytestmark = requires_lean
 
-MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Integrands"
+MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Quad"
 HEADER = f"""import {MODULE}
 open TensorEngine.LearningRateTransfer.Instance.Window.Check Ival
 
@@ -38,14 +39,21 @@ def showInstr : Instr → String
   | .tanh i => s!"tanh {{i}}"
   | .erf i => s!"erf {{i}}"
 
-def showCase (p : List Instr) (box : List Ival) (X : Ival) : String :=
-  let v := match (ivalOps box X).eval p with
-    | some I => fmt I
+def fmtL (l : List Ival) : String := " ".intercalate (l.map fmt)
+
+def showCase (p : List Instr) (ks : List ℕ) (box : List Ival) (X : Ival) : String :=
+  let v := match (ivalOps box X).outs p ks with
+    | some Is => fmtL Is
     | none => "none"
-  let j := match (jetIOps box X).eval p with
-    | some A => s!"{{fmt A.v}} {{fmt A.d1}} {{fmt A.d2}}"
+  let j := match (jetIOps box X).outs p ks with
+    | some As => " ".intercalate (As.map fun A => s!"{{fmt A.v}} {{fmt A.d1}} {{fmt A.d2}}")
     | none => "none"
   v ++ " | " ++ j
+
+def showCell (p : List Instr) (ks : List ℕ) (box : List Ival) (flat : Bool) (a b : ℕ) : String :=
+  match cellBound box p ks flat a b with
+  | some Is => fmtL Is
+  | none => "none"
 """
 
 # Parameter ranges per program (in units of 1), wide enough to hit refusals (sqrt/inv of intervals near 0).
@@ -104,20 +112,47 @@ def dyadic_cases(n: int, seed: int) -> list[tuple[str, str]]:
     return out
 
 
+def outs_name(name: str) -> str:
+    return name[:-4] + "Outs"
+
+
+def rand_box(rng: random.Random, name: str, prog) -> list[Ival]:
+    nparams = max((ins[1] + 1 for ins in prog[0] if ins[0] == "param"), default=0)
+    return [rand_ival(rng, a, b) for a, b in RANGES.get(name, INNER[:nparams])]
+
+
+def fmt_list(xs) -> str:
+    return "none" if xs is None else " ".join(f"{i.lo} {i.hi}" for i in xs)
+
+
 def program_cases(n: int, seed: int) -> list[tuple[str, str]]:
-    """Each program's instruction list, and its interval and interval-jet evaluation on n random (box, X) each."""
+    """Each program's instruction list and output slots, and its interval and interval-jet evaluation on n random
+    (box, X) each."""
     rng = random.Random(seed)
-    out = [(f'String.intercalate "; " ({name}.map showInstr)', "; ".join(map(show, prog)))
+    out = [(f'String.intercalate "; " ({name}.map showInstr)', "; ".join(map(show, prog[0])))
            for name, prog in PROGRAMS.items()]
+    out += [(f"toString {outs_name(name)}", str(prog[1])) for name, prog in PROGRAMS.items()]
     for name, prog in PROGRAMS.items():
-        nparams = max((ins[1] + 1 for ins in prog if ins[0] == "param"), default=0)
         for _ in range(n):
-            box = [rand_ival(rng, a, b) for a, b in RANGES.get(name, INNER[:nparams])]
-            x = rand_ival(rng, -8, 8)
+            box, x = rand_box(rng, name, prog), rand_ival(rng, -8, 8)
             v, j = eval_ival(prog, box, x), eval_jet(prog, box, x)
-            want = ("none" if v is None else f"{v.lo} {v.hi}") + " | " + (
-                "none" if j is None else " ".join(f"{i.lo} {i.hi}" for i in j))
-            out.append((f"showCase {name} [{', '.join(map(typed, box))}] {typed(x)}", want))
+            want = fmt_list(v) + " | " + ("none" if j is None else " ".join(fmt_list(a) for a in j))
+            out.append((f"showCase {name} {outs_name(name)} [{', '.join(map(typed, box))}] {typed(x)}", want))
+    return out
+
+
+def cell_cases(n: int, seed: int) -> list[tuple[str, str]]:
+    """Each program's cell enclosures (`cellBound`) by both rules on n random dyadic cells of [0, 8] and boxes."""
+    rng = random.Random(seed)
+    out = []
+    for name, prog in PROGRAMS.items():
+        for _ in range(n):
+            box, width = rand_box(rng, name, prog), gen.UNIT >> rng.randint(0, 8)
+            a = rng.randrange(8 * gen.UNIT // width) * width
+            for flat in (False, True):
+                want = fmt_list(gen.cell_bound(prog, box, flat, a, a + width))
+                out.append((f"showCell {name} {outs_name(name)} [{', '.join(map(typed, box))}] {str(flat).lower()} "
+                            f"{a} {a + width}", want))
     return out
 
 
@@ -140,9 +175,10 @@ def lean_lines(cases: list[tuple[str, str]]) -> list[str]:
 
 @pytest.fixture(scope="module")
 def results():
-    dyadic, program = dyadic_cases(25, seed=0), program_cases(6, seed=1)
-    lines = lean_lines(dyadic + program)
-    return (dyadic, lines[:len(dyadic)]), (program, lines[len(dyadic):])
+    dyadic, program, cell = dyadic_cases(25, seed=0), program_cases(6, seed=1), cell_cases(4, seed=2)
+    lines = lean_lines(dyadic + program + cell)
+    k, m = len(dyadic), len(dyadic) + len(program)
+    return (dyadic, lines[:k]), (program, lines[k:m]), (cell, lines[m:])
 
 
 def assert_equal(cases: list[tuple[str, str]], lines: list[str]) -> None:
@@ -157,4 +193,11 @@ def test_dyadic_and_elementary_ops_match_python(results):
 def test_programs_and_their_evaluation_match_python(results):
     cases, lines = results[1]
     assert any(line.startswith("none") or line.endswith("none") for line in lines), "no case exercises a refusal"
+    assert_equal(cases, lines)
+
+
+def test_cell_enclosures_match_python(results):
+    cases, lines = results[2]
+    assert any("true" in e and line != "none" for (e, _), line in zip(cases, lines)), "no flat cell evaluated"
+    assert any("false" in e and line != "none" for (e, _), line in zip(cases, lines)), "no midpoint cell evaluated"
     assert_equal(cases, lines)
