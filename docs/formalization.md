@@ -1025,7 +1025,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `∂E ψ(N(0,S))/∂S_ab = ½ Cov(ψ(X), (S⁻¹X)_a (S⁻¹X)_b)`, proved for measurable polynomial-growth ψ at positive
   definite S from the density (`CLT.gaussMean_hasGradientAt`, `CLT.multivariateGaussian_eq_withDensity`). Needs σ ≠ 0
   and `K_0..K_l` positive definite; for the MLP (`CLT.mlp_gram_statistic_joint_clt`) this is discharged by linearly
-  independent inputs and a nonconstant φ. Singular kernels are not covered. Validated against the executed
+  independent inputs and a nonconstant φ. Singular kernels are not covered. Witness (`CLT.linear_mlp_gram_clt_witness`):
+  linear MLP on two orthonormal inputs, off-diagonal Gram variance 2 at depth 2 of which 1 is propagated. Validated against the executed
   `GraphModel` (two inputs, 2+tanh, l = 1, 2): Gram entries, `cos(t(u_0 − u_1))` (propagation-dominated; the
   fresh-only control fails) and the cross covariance `V Jᵀ` (zero control fails).
 - Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,

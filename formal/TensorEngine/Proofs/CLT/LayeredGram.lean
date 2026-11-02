@@ -53,14 +53,12 @@ lemma memLp_gaussian_test {ι : Type*} [Fintype ι] [DecidableEq ι] {ψ : (ι �
     (IsGaussian.memLp_id ν ((2 * p : ℕ) : ENNReal) (ENNReal.natCast_ne_top _)).integrable_norm_pow'
   refine ((integrable_const (1 : ℝ)).add hnorm |>.const_mul (2 * C ^ 2)).mono' (hm.pow 2)
     (Filter.Eventually.of_forall fun y => ?_)
-  have hr : ‖y.ofLp‖ ≤ ‖y‖ :=
-    (pi_norm_le_iff_of_nonneg (norm_nonneg y)).2 fun i => PiLp.norm_apply_le y i
   have ha : 0 ≤ ‖y.ofLp‖ ^ p := by positivity
   have h1 : |ψ y.ofLp| ^ 2 ≤ (C * (1 + ‖y.ofLp‖ ^ p)) ^ 2 :=
     pow_le_pow_left₀ (abs_nonneg _) (hψ _) 2
   have h2 : (‖y.ofLp‖ ^ p) ^ 2 ≤ ‖y‖ ^ (2 * p) := by
     rw [← pow_mul, mul_comm]
-    exact pow_le_pow_left₀ (norm_nonneg _) hr _
+    exact pow_le_pow_left₀ (norm_nonneg _) (norm_ofLp_le y) _
   simp only [Real.norm_eq_abs, abs_pow, Pi.add_apply]
   nlinarith [mul_nonneg (sq_nonneg C) (sq_nonneg (1 - ‖y.ofLp‖ ^ p)),
     mul_le_mul_of_nonneg_left h2 (sq_nonneg C)]
@@ -92,10 +90,7 @@ lemma productTests_continuous {φ : Fin k → (Fin k → ℝ) → ℝ} (hφc : �
 lemma productTests_growth {φ : Fin k → (Fin k → ℝ) → ℝ} {C : ℝ} {p : ℕ}
     (hφ : ∀ a u, |φ a u| ≤ C * (1 + ‖u‖ ^ p)) (ab : Fin k × Fin k) (u : Fin k → ℝ) :
     |productTests φ ab u| ≤ 2 * C ^ 2 * (1 + ‖u‖ ^ (2 * p)) := by
-  have hC : 0 ≤ C := by
-    have h := (abs_nonneg (φ ab.1 0)).trans (hφ ab.1 0)
-    have hpos : 0 < 1 + ‖(0 : Fin k → ℝ)‖ ^ p := by positivity
-    exact nonneg_of_mul_nonneg_left h hpos
+  have hC : 0 ≤ C := nonneg_of_growth (by positivity) (hφ ab.1 0)
   have hA : 0 ≤ ‖u‖ ^ p := by positivity
   rw [productTests, abs_mul]
   calc |φ ab.1 u| * |φ ab.2 u|
@@ -118,10 +113,7 @@ private lemma layer_growth {φ : Fin k → (Fin k → ℝ) → ℝ}
     (h : ∀ a, ∃ C p, ∀ u, |φ a u| ≤ C * (1 + ‖u‖ ^ p)) :
     ∃ C p, ∀ a u, |φ a u| ≤ C * (1 + ‖u‖ ^ p) := by
   choose C p hCp using h
-  have hC (a : Fin k) : 0 ≤ C a := by
-    have h0 := (abs_nonneg (φ a 0)).trans (hCp a 0)
-    have hpos : 0 < 1 + ‖(0 : Fin k → ℝ)‖ ^ p a := by positivity
-    exact nonneg_of_mul_nonneg_left h0 hpos
+  have hC (a : Fin k) : 0 ≤ C a := nonneg_of_growth (by positivity) (hCp a 0)
   refine ⟨2 * ∑ a, C a, Finset.univ.sup p, fun a u => ?_⟩
   have hle : C a ≤ ∑ a, C a := Finset.single_le_sum (fun b _ => hC b) (Finset.mem_univ a)
   have hpow := pow_le_one_add_pow (norm_nonneg u) (Finset.le_sup (f := p) (Finset.mem_univ a))
@@ -241,9 +233,8 @@ theorem layered_gram_clt {σ : ℝ} (hσ : σ ≠ 0) {φ : ℕ → Fin k → (Fi
       simp only [Measure.map_id]
       exact ht
 
-/-- **Joint multi-input CLT at every fixed depth.** The Gram matrix of layer l over k inputs and
-    finitely many statistics of the layer-(l+1) preactivation rows converge jointly to a Gaussian whose
-    covariance is given by the explicit recursion: Gram block `gramVariance`, cross block V Jᵀ, and
+/-- **Joint multi-input CLT at every fixed depth.** The Gram matrix entering layer l + 1 and statistics of
+    its preactivation rows converge jointly to a Gaussian: Gram block `gramVariance`, cross block V Jᵀ,
     statistic block C + J V Jᵀ (C the fresh test covariance, J the covariance gradient). -/
 theorem layered_gram_statistic_joint_clt {σ : ℝ} (hσ : σ ≠ 0) {φ : ℕ → Fin k → (Fin k → ℝ) → ℝ}
     (hφc : ∀ l a, Continuous (φ l a)) (hφ : ∀ l a, ∃ C p, ∀ u, |φ l a u| ≤ C * (1 + ‖u‖ ^ p))
@@ -272,22 +263,25 @@ lemma progPost_mlpLayers (d0 n : ℕ) (σ : ℝ) (φ : ℝ → ℝ) (x : Fin k �
       funext i
       simp only [progPost, post, mlpLayers, progPost_mlpLayers d0 n σ φ x l ω.1 a]
 
+private lemma progPost_mlpLayers_eq (d0 n : ℕ) (σ : ℝ) (φ : ℝ → ℝ) (x : Fin k → Fin d0 → ℝ) (l : ℕ)
+    (ω : Space d0 n l) : progPost d0 n σ (mlpLayers φ) x l ω = fun a => post d0 n σ φ (x a) l ω :=
+  funext (progPost_mlpLayers d0 n σ φ x l ω)
+
 private lemma mlpLayers_growth {φ : ℝ → ℝ} {Cφ : ℝ} {pφ : ℕ}
     (hφ : ∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) (a : Fin k) (u : Fin k → ℝ) :
     |mlpLayers φ 0 a u| ≤ Cφ * (1 + ‖u‖ ^ pφ) := by
-  have hC : 0 ≤ Cφ := by
-    have h := (abs_nonneg (φ 0)).trans (hφ 0)
-    have hpos : 0 < 1 + |(0 : ℝ)| ^ pφ := by positivity
-    exact nonneg_of_mul_nonneg_left h hpos
+  have hC : 0 ≤ Cφ := nonneg_of_growth (by positivity) (hφ 0)
   exact (hφ _).trans (by gcongr; exact norm_le_pi_norm u a)
 
 private lemma mlpLayers_continuous {φ : ℝ → ℝ} (hφc : Continuous φ) (l : ℕ) (a : Fin k) :
     Continuous (mlpLayers φ l a) :=
   hφc.comp (continuous_apply a)
+
 /-- A nonconstant activation keeps the kernel nondegenerate at every depth. -/
-theorem gramKernel_mlpLayers_posDef {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → ℝ} (hφc : Continuous φ) {Cφ : ℝ} {pφ : ℕ}
-    (hφ : ∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) (hnc : ∃ y z, φ y ≠ φ z)
-    {K0 : Matrix (Fin k) (Fin k) ℝ} (hK0 : K0.PosDef) (l : ℕ) : (gramKernel σ (mlpLayers φ) K0 l).PosDef := by
+theorem gramKernel_mlpLayers_posDef {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → ℝ} (hφc : Continuous φ) {Cφ : ℝ}
+    {pφ : ℕ} (hφ : ∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) (hnc : ∃ y z, φ y ≠ φ z)
+    {K0 : Matrix (Fin k) (Fin k) ℝ} (hK0 : K0.PosDef) (l : ℕ) :
+    (gramKernel σ (mlpLayers φ) K0 l).PosDef := by
   induction l with
   | zero => exact hK0
   | succ l ih =>
@@ -295,7 +289,8 @@ theorem gramKernel_mlpLayers_posDef {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → �
       set ν := multivariateGaussian 0 (σ ^ 2 • gramKernel σ (mlpLayers φ) K0 l)
       have hint (a b : Fin k) :
           Integrable (fun y : EuclideanSpace ℝ (Fin k) => φ (y.ofLp a) * φ (y.ofLp b)) ν :=
-        (memLp_productTests (φ := mlpLayers φ l) (fun a => (mlpLayers_continuous hφc l a).measurable) (mlpLayers_growth hφ) _ (a, b)).integrable one_le_two
+        (memLp_productTests (φ := mlpLayers φ l) (fun a => (mlpLayers_continuous hφc l a).measurable)
+          (mlpLayers_growth hφ) _ (a, b)).integrable one_le_two
       rw [Matrix.posDef_iff_dotProduct_mulVec]
       refine ⟨?_, fun c hc => ?_⟩
       · ext a b
@@ -339,10 +334,7 @@ theorem gramKernel_mlpLayers_posDef {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → �
         simp [Function.update_of_ne hb]
       · simp
 
-
-
-/-- **Joint multi-input CLT for the Gaussian MLP.** The Gram matrix of layer l over k inputs and
-    statistics of layer l + 1's preactivation rows, with the executed `post` of `Limits/Defs.lean`. -/
+/-- **Joint multi-input CLT for the Gaussian MLP.** The layered joint CLT with the executed `post`. -/
 theorem mlp_gram_statistic_joint_clt {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → ℝ} (hφc : Continuous φ)
     {Cφ : ℝ} {pφ : ℕ} (hφ : ∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) (hnc : ∃ y z, φ y ≠ φ z)
     {T : Type*} [Fintype T] [DecidableEq T] {ψ : T → (Fin k → ℝ) → ℝ} (hψc : ∀ t, Continuous (ψ t))
@@ -359,14 +351,11 @@ theorem mlp_gram_statistic_joint_clt {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → �
   have h := layered_gram_statistic_joint_clt hσ (mlpLayers_continuous hφc)
     (fun l a => ⟨Cφ, pφ, mlpLayers_growth hφ a⟩) hψc hψ d0 x l
     fun m _ => gramKernel_mlpLayers_posDef hσ hφc hφ hnc hx m
-  have hp (n : ℕ) (ω : Space d0 n l) :
-      progPost d0 n σ (mlpLayers φ) x l ω = fun a => post d0 n σ φ (x a) l ω :=
-    funext fun a => progPost_mlpLayers d0 n σ φ x l ω a
   have he : (fun n (ω : Space d0 n (l + 1)) => gramStepStatistic σ ψ
       (gramKernel σ (mlpLayers φ) (gram d0 x) l) (fanIn d0 n l) n
       (fun a => post d0 n σ φ (x a) l ω.1) ω.2) = layeredGramStatistic σ (mlpLayers φ) ψ x l := by
     funext n ω
-    simp only [layeredGramStatistic, hp]
+    simp only [layeredGramStatistic, progPost_mlpLayers_eq]
   rw [he]
   exact h
 
@@ -383,10 +372,7 @@ theorem mlp_gram_clt {σ : ℝ} (hσ : σ ≠ 0) {φ : ℝ → ℝ} (hφc : Cont
   have h := layered_gram_clt hσ (mlpLayers_continuous hφc)
     (fun l a => ⟨Cφ, pφ, mlpLayers_growth hφ a⟩) d0 x l
     fun m _ => gramKernel_mlpLayers_posDef hσ hφc hφ hnc hx m
-  have hp (n : ℕ) (ω : Space d0 n l) :
-      progPost d0 n σ (mlpLayers φ) x l ω = fun a => post d0 n σ φ (x a) l ω :=
-    funext fun a => progPost_mlpLayers d0 n σ φ x l ω a
-  simpa only [hp] using h
+  simpa only [progPost_mlpLayers_eq] using h
 
 #print axioms gramVariance_posSemidef
 #print axioms layered_gram_clt

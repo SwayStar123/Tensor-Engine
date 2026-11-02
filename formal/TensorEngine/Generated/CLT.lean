@@ -3,7 +3,7 @@
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.CLT.Homogeneous
 import TensorEngine.Proofs.CLT.LayeredVector
-import TensorEngine.Proofs.CLT.LayeredGram
+import TensorEngine.Proofs.CLT.GramWitness
 import TensorEngine.Proofs.CLT.LayeredWitness
 import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
@@ -295,7 +295,7 @@ def shifted_tanh_layered_cos_clt_identity : Prop :=
       Filter.atTop id (fun n => Limits.law 1 n (l + 1))
       (gaussianReal 0 (CLT.shiftedTanhLayeredCosVariance l).toNNReal)
 
-/-- A layered program carries k vectors per layer: the inputs, then phi_l,a of each unit's k preactivation coordinates, each layer one fresh Gaussian matrix with factor sigma/sqrt(fan_in). At any fixed depth l the Gram matrix of the vectors entering layer l+1, sqrt(n)-centred at K_(m+1)=E phi_m(U)phi_m(U)^T, U~N(0,sigma^2 K_m), converges to a centred Gaussian with covariance gramVariance: V_0=0, V_(m+1)=C_m+J_m V_m J_m^T, C_m the covariance of the products phi_m,a(U)phi_m,b(U) and J_m(ab,cd)=sigma^2/2 Cov(phi_m,a(U)phi_m,b(U),(S^-1 U)_c (S^-1 U)_d), S=sigma^2 K_m, the gradient of the Gaussian mean in the covariance. Needs sigma!=0, K_0..K_(l-1) positive definite and continuous polynomial-growth layer maps.
+/-- A layered program carries k vectors per layer: the inputs, then phi_l,a of each unit's k preactivation coordinates, each layer one fresh Gaussian matrix with factor sigma/sqrt(fan_in). At any fixed depth l the Gram matrix of the vectors entering layer l+1, sqrt(n)-centred at K_(m+1)=E phi_m(U)phi_m(U)^T, U~N(0,sigma^2 K_m), converges to a centred Gaussian with covariance gramVariance: V_0=0, V_(m+1)=C_m+J_m V_m J_m^T, C_m the covariance of the products phi_m,a(U)phi_m,b(U) and J_m(ab,cd)=sigma^2/2 Cov(phi_m,a(U)phi_m,b(U),(S^-1 U)_c (S^-1 U)_d), S=sigma^2 K_m, the gradient of the Gaussian mean along the symmetrised covariance (the Gram fluctuation is the vec of a symmetric matrix with both (c,d) and (d,c) present, so V is singular for k>=2). Needs sigma!=0, K_0..K_(l-1) positive definite (needed for S^-1: excludes collinear or more than d0 inputs) and continuous polynomial-growth layer maps (no indicators or sign).
     Used by: formal validation of multi-input hidden Gram fluctuations of layered programs; no engine rule or sampler computes from it (LimitModel's fluctuation term covers fresh readouts only). -/
 def layered_gram_clt_identity : Prop :=
   ∀ {k : ℕ} (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ),
@@ -309,7 +309,7 @@ def layered_gram_clt_identity : Prop :=
       Filter.atTop id (fun n => Limits.law d0 n l)
       (multivariateGaussian 0 (CLT.gramVariance σ φ (CLT.gram d0 x) l))
 
-/-- For a layered program (layered_gram_clt) at any fixed depth l, the Gram matrix entering layer l+1 and finitely many continuous polynomial-growth tests psi_t of the layer-(l+1) preactivation rows, each sqrt(n)-centred (at K_l and E psi_t(N(0,sigma^2 K_l))), converge jointly to a centred Gaussian with covariance [[V_l, V_l J^T], [J V_l, C + J V_l J^T]]: V_l of layered_gram_clt, C the tests' covariance under N(0,sigma^2 K_l), J(t,ab)=sigma^2/2 Cov(psi_t(U),(S^-1 U)_a (S^-1 U)_b). Needs sigma!=0 and K_0..K_l positive definite.
+/-- For a layered program (layered_gram_clt) at any fixed depth l, the Gram matrix entering layer l+1 and finitely many continuous polynomial-growth tests psi_t of the layer-(l+1) preactivation rows, each sqrt(n)-centred (at K_l and E psi_t(N(0,sigma^2 K_l))), converge jointly to a centred Gaussian with covariance [[V_l, V_l J^T], [J V_l, C + J V_l J^T]]: V_l of layered_gram_clt, C the tests' covariance under N(0,sigma^2 K_l), J(t,ab)=sigma^2/2 Cov(psi_t(U),(S^-1 U)_a (S^-1 U)_b) the gradient along the symmetrised covariance. Needs sigma!=0, K_0..K_l positive definite, and continuous polynomial-growth layer maps and tests.
     Used by: formal validation of multi-input hidden Gram fluctuations of layered programs and their propagation into the next layer's statistics; no engine rule or sampler computes from it. -/
 def layered_gram_statistic_joint_clt_identity : Prop :=
   ∀ {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T] (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ)
@@ -324,7 +324,7 @@ def layered_gram_statistic_joint_clt_identity : Prop :=
       (multivariateGaussian 0 (CLT.gramStepCovariance (CLT.gramVariance σ φ (CLT.gram d0 x) l)
         (CLT.gramTestCov σ ψ K) (CLT.gramSlope σ ψ K)))
 
-/-- The actual multi-input Gaussian MLP is the layered program with phi_l,a(u)=phi(u_a). For linearly independent inputs (positive definite input Gram), sigma!=0 and a continuous, nonconstant, polynomial-growth phi, every kernel K_l is positive definite, so layered_gram_statistic_joint_clt holds with no further hypotheses: the executed Gram of post_l over the k inputs and finitely many tests of the layer-(l+1) preactivations converge jointly with covariance [[V_l, V_l J^T], [J V_l, C + J V_l J^T]].
+/-- The actual multi-input Gaussian MLP is the layered program with phi_l,a(u)=phi(u_a). For linearly independent inputs (positive definite input Gram, so k<=d0), sigma!=0 and a continuous, nonconstant, polynomial-growth phi, every kernel K_l is positive definite, so for continuous polynomial-growth tests layered_gram_statistic_joint_clt holds: the executed Gram of post_l over the k inputs and the tests of the layer-(l+1) preactivations converge jointly with covariance [[V_l, V_l J^T], [J V_l, C + J V_l J^T]].
     Used by: validation (tests/test_claims_clt.py): the executed GraphModel MLP's two-input Gram and next-layer statistic covariances against this recursion; no engine rule or sampler computes from it. -/
 def mlp_gram_statistic_joint_clt_identity : Prop :=
   ∀ {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T] (σ : ℝ) (φ : ℝ → ℝ) (ψ : T → (Fin k → ℝ) → ℝ)
@@ -339,5 +339,17 @@ def mlp_gram_statistic_joint_clt_identity : Prop :=
       Filter.atTop id (fun n => Limits.law d0 n (l + 1))
       (multivariateGaussian 0 (CLT.gramStepCovariance (CLT.gramVariance σ (CLT.mlpLayers φ) (CLT.gram d0 x) l)
         (CLT.gramTestCov σ ψ K) (CLT.gramSlope σ ψ K)))
+
+/-- For the linear MLP (phi=id, sigma=1) on two orthonormal inputs (x_a = sqrt(2) e_a, input Gram I) the kernel stays I and the off-diagonal Gram variance is exactly 1 at depth 1 and 2 at depth 2, where the fresh part is 1: the propagated term is 1. The executed depth-2 Gram converges to N(0, gramVariance at depth 2), with every hypothesis discharged.
+    Used by: nondegenerate executed witness for the multi-input Gram CLT: the propagated term J V J^T is nonzero. -/
+def linear_mlp_gram_clt_witness_identity : Prop :=
+  (CLT.gramVariance 1 (CLT.mlpLayers (id : ℝ → ℝ)) (1 : Matrix (Fin 2) (Fin 2) ℝ) 1 (0, 1) (0, 1) = 1 ∧
+      CLT.gramVariance 1 (CLT.mlpLayers (id : ℝ → ℝ)) (1 : Matrix (Fin 2) (Fin 2) ℝ) 2 (0, 1) (0, 1) = 2) ∧
+    TendstoInDistribution
+      (fun n (ω : Limits.Space 2 n 2) => (WithLp.toLp 2 fun ab => Real.sqrt n *
+        (CLT.gram (Limits.fanIn 2 n 2) (fun a => Limits.post 2 n 1 id (CLT.witnessInputs a) 2 ω) ab.1 ab.2 -
+          (1 : Matrix (Fin 2) (Fin 2) ℝ) ab.1 ab.2) : EuclideanSpace ℝ (Fin 2 × Fin 2)))
+      Filter.atTop id (fun n => Limits.law 2 n 2)
+      (multivariateGaussian 0 (CLT.gramVariance 1 (CLT.mlpLayers (id : ℝ → ℝ)) (1 : Matrix (Fin 2) (Fin 2) ℝ) 2))
 
 end TensorEngine

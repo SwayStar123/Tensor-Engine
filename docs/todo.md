@@ -244,9 +244,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      The independence assumption in `moment_fluctuation`'s RMS for deeper-layer, growing-output zero-limit moments
      has neither a proof nor a counterexample.
      Multi-input Gram fluctuations of layered programs, jointly with the next statistics, are proved
-     (`layered_gram_statistic_joint_clt`, nondegenerate kernels). Open: singular kernels (the covariance gradient needs
-     a density); history statistics (tests reading several layers' rows: a conditional Lindeberg step for independent,
-     non-identical summands, absent from Mathlib); one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
+     (`layered_gram_statistic_joint_clt`, nondegenerate kernels). Cleanup: the single-input stack (`GaussianStep`,
+     `GaussianPair`, `ScaledGaussianDerivative`, `Layered*`) is its k = 1 case and could be re-derived from it.
+     Open: singular kernels (the covariance gradient needs a density); history statistics (tests reading several
+     layers' rows: a conditional Lindeberg step for independent, non-identical summands, absent from Mathlib);
+     one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
      (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional
      third moments and smoothing); growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch

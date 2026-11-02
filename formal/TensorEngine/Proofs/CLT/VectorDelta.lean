@@ -1,8 +1,9 @@
 /- Vector-valued statistics on width-dependent spaces: convergence in probability, the delta method for a
    differentiable map, and replacing a random parameter of centred fresh noise by its limit. -/
-import TensorEngine.Proofs.CLT.LimitLLN
+import TensorEngine.Proofs.CLT.VaryingLimit
 import TensorEngine.Proofs.CLT.Iid
 import TensorEngine.Proofs.Blocks.RandStream
+import Mathlib.Analysis.SpecialFunctions.Sqrt
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -18,6 +19,12 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
 def CvPDist (μ : ∀ n, Measure (Ω n)) {P : Type*} [PseudoMetricSpace P] (X : ∀ n, Ω n → P) (c : P) :
     Prop :=
   ∀ ε > 0, Tendsto (fun n => μ n {ω | ε ≤ dist (X n ω) c}) atTop (𝓝 0)
+
+omit [∀ n, MeasurableSpace (Ω n)] in
+/-- On ℝ, `CvPDist` is `CvP`. -/
+lemma cvp_iff_cvpDist {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {X : ∀ n, Ω n → ℝ} {c : ℝ} : CvP μ X c ↔ CvPDist μ X c := by
+  simp only [CvP, CvPDist, Real.dist_eq]
 
 variable {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
 variable {Ξ : Type*} [MeasurableSpace Ξ] {ν : Measure Ξ} [IsProbabilityMeasure ν]

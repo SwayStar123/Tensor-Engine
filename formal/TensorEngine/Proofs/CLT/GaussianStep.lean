@@ -1,9 +1,8 @@
 /- One Gaussian layer propagates its input-kernel fluctuation and adds independent row noise. -/
 import TensorEngine.Proofs.CLT.GaussianPair
 import TensorEngine.Proofs.CLT.IndependentLimit
-import TensorEngine.Proofs.CLT.LimitLLN
-import TensorEngine.Proofs.CLT.NoiseReplacement
 import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
+import TensorEngine.Proofs.CLT.VectorDelta
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -37,7 +36,8 @@ theorem gaussian_step_joint_product_clt :
       (fun n => (μ n).prod (stdPi n))
       ((gaussianReal 0 κ.toNNReal).prod
         (gaussianReal 0 (Var[fun z => ψ (σ * Real.sqrt q * z); gaussianReal 0 1]).toNNReal)) := by
-  have hQq : CvP μ Q q := cvp_of_sqrt_tendstoInDistribution hQm hQclt
+  have hQd : CvPDist μ Q q := cvpDist_of_sqrt_tendstoInDistribution hQm hQclt
+  have hQq : CvP μ Q q := cvp_iff_cvpDist.2 hQd
   let F : ℝ → ℝ → ℝ := fun v z => ψ (σ * Real.sqrt v * z)
   let G : ℝ → ℝ := fun v => ∫ z, F v z ∂gaussianReal 0 1
   let P : ∀ n, Measure (Ω n × (Fin n → ℝ)) := fun n => (μ n).prod (stdPi n)
@@ -60,8 +60,8 @@ theorem gaussian_step_joint_product_clt :
       (fun _ => measurable_fst) (fun _ => by simp [P]) hQq
   have hd := varying_joint_delta_method P ν (fun n => Real.sqrt n)
     (fun n => (hQm n).comp measurable_fst) hQprod hmean.measurable hderiv hpair'
-  have hres := centered_noise_replacement μ (gaussianReal 0 1) Q hQm q hQq
-    F hF h2F hmean hL2
+  have hres := centered_noise_replacement_within (gaussianReal 0 1) Q hQm q hQd Set.univ
+    (fun _ _ => Set.mem_univ _) F hF.measurable h2F hL2.continuousAt.continuousWithinAt
   have hresm (n : ℕ) : Measurable (fun ω : Ω n × (Fin n → ℝ) =>
       fluctuation (gaussianReal 0 1) (fun z => F (Q n ω.1) z - F q z) n ω.2) := by
     have hmu : Measurable (fun ω : Ω n × (Fin n → ℝ) =>

@@ -416,11 +416,11 @@ def test_layered_gram_evaluator_matches_the_linear_chain():
     """Identity activation, sigma = 1: K_l = K_0 and V_l = l (K_ac K_bd + K_ad K_bc); u_0 u_1 reads the next Gram."""
     inputs = np.array([[1.0, 0.0], [0.6, 0.8]])
     kernel = inputs @ inputs.T / 2
-    fresh = np.array([[kernel[a, c] * kernel[b, d] + kernel[a, d] * kernel[b, c] for c, d in product(range(2), repeat=2)]
-                      for a, b in product(range(2), repeat=2)])
+    fresh = np.array([[kernel[a, c] * kernel[b, d] + kernel[a, d] * kernel[b, c]
+                       for c, d in product(range(2), repeat=2)] for a, b in product(range(2), repeat=2)])
     for layer in range(4):
         reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: z, inputs=inputs, layer=layer,
-                                                            tests=[lambda u: u[..., 0] * u[..., 1]])
+                                                        tests=[lambda u: u[..., 0] * u[..., 1]])
         np.testing.assert_allclose(reading["kernel"], kernel, rtol=0, atol=1e-13)
         np.testing.assert_allclose(reading["variance"], layer * fresh, rtol=0, atol=1e-12)
         np.testing.assert_allclose(reading["covariance"][:4, 4], layer * fresh[:, 1], rtol=0, atol=1e-12)
@@ -432,16 +432,18 @@ def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs():
     """Two correlated inputs through the executed 2+tanh MLP against mlp_gram_statistic_joint_clt (l = 1, 2): the
     Gram entries entering layers 2, 3, the multi-input test cos(t(u_0 - u_1)) of the next preactivations, whose
     variance is dominated by the propagated off-diagonal Gram fluctuation (the fresh-only control must fail), and the
-    cross covariance (V Jᵀ) of the off-diagonal Gram entry with cos(t(u_0 + u_1) / 2) (the zero control must fail)."""
+    cross covariance (V Jᵀ) of the off-diagonal Gram entry with cos(t(u_0 + u_1) / 2) (the zero control must fail).
+    The Gram entries have no control: their propagated share J V Jᵀ is ~0.1% for 2+tanh, as for the energy."""
     width, seeds, t = 512, 10000, 0.5
     root = math.sqrt(2)
     x = torch.tensor([[[root, 0.0]], [[0.6 * root, 0.8 * root]]], dtype=DTYPE)
-    tests = {"diff": lambda u: np.cos(t * (u[..., 0] - u[..., 1])), "sum": lambda u: np.cos(t * (u[..., 0] + u[..., 1]) / 2)}
+    tests = {"diff": lambda u: np.cos(t * (u[..., 0] - u[..., 1])),
+             "sum": lambda u: np.cos(t * (u[..., 0] + u[..., 1]) / 2)}
     pairs = ((0, 0), (0, 1), (1, 1))
     targets, covariances = {}, []
     for l in (1, 2):
         reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: 2 + np.tanh(z), inputs=x.reshape(2, 2),
-                                                            layer=l, tests=list(tests.values()))
+                                                        layer=l, tests=list(tests.values()))
         joint = reading["covariance"]
         for a, b in pairs:
             targets["gram", l, a, b] = {"mean": reading["kernel"][a, b], "variance": joint[2 * a + b, 2 * a + b]}

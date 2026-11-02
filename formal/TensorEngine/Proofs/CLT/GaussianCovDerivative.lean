@@ -10,8 +10,6 @@ import Mathlib.Analysis.SpecialFunctions.Gaussian.FourierTransform
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 open scoped InnerProductSpace
 
-set_option linter.unusedSectionVars false
-
 noncomputable section
 
 namespace TensorEngine.CLT
@@ -26,10 +24,12 @@ def covMat (v : EuclideanSpace ℝ (ι × ι)) : Matrix ι ι ℝ :=
 def covVec (S : Matrix ι ι ℝ) : EuclideanSpace ℝ (ι × ι) :=
   WithLp.toLp 2 fun ab => S ab.1 ab.2
 
+omit [Fintype ι] [DecidableEq ι] in
 lemma covMat_covVec {S : Matrix ι ι ℝ} (hS : S.IsSymm) : covMat (covVec S) = S := by
   ext a b
   simp [covMat, covVec, hS.apply a b]
 
+omit [Fintype ι] [DecidableEq ι] in
 lemma continuous_covMat : Continuous (covMat : EuclideanSpace ℝ (ι × ι) → Matrix ι ι ℝ) := by
   refine continuous_matrix fun a b => ?_
   unfold covMat
@@ -57,7 +57,8 @@ def covOp : EuclideanSpace ℝ (ι × ι) →L[ℝ] (EuclideanSpace ℝ ι →L[
 lemma ringInverse_toEuclideanCLM {M : Matrix ι ι ℝ} (hM : IsUnit M) :
     Ring.inverse (Matrix.toEuclideanCLM (n := ι) (𝕜 := ℝ) M) =
       Matrix.toEuclideanCLM (n := ι) (𝕜 := ℝ) M⁻¹ := by
-  have h1 : Matrix.toEuclideanCLM (n := ι) (𝕜 := ℝ) M * Matrix.toEuclideanCLM (n := ι) (𝕜 := ℝ) M⁻¹ = 1 := by
+  have h1 : Matrix.toEuclideanCLM (n := ι) (𝕜 := ℝ) M *
+      Matrix.toEuclideanCLM (n := ι) (𝕜 := ℝ) M⁻¹ = 1 := by
     rw [← map_mul, Matrix.mul_nonsing_inv _ ((Matrix.isUnit_iff_isUnit_det _).1 hM), map_one]
   have hu : IsUnit (Matrix.toEuclideanCLM (n := ι) (𝕜 := ℝ) M) := hM.map _
   obtain ⟨u, hu⟩ := hu
@@ -65,11 +66,11 @@ lemma ringInverse_toEuclideanCLM {M : Matrix ι ι ℝ} (hM : IsUnit M) :
   rw [← hu] at h1
   exact Units.inv_eq_of_mul_eq_one_right h1
 
-
 /-- The inverse of `covMat v` as an operator. -/
 def invOp (v : EuclideanSpace ℝ (ι × ι)) : EuclideanSpace ℝ ι →L[ℝ] EuclideanSpace ℝ ι :=
   Ring.inverse (covOp v)
 
+omit [Fintype ι] [DecidableEq ι] in
 /-- `covMat` symmetrises. -/
 lemma covMat_isSymm (v : EuclideanSpace ℝ (ι × ι)) : (covMat v).IsSymm := by
   ext a b
@@ -93,11 +94,11 @@ lemma inner_invOp_left {v : EuclideanSpace ℝ (ι × ι)} (hv : (covMat v).PosD
   rw [invOp_eq hv, real_inner_comm, Matrix.inner_toEuclideanCLM, Matrix.inner_toEuclideanCLM,
     Matrix.dotProduct_mulVec, ← Matrix.vecMul_transpose, hP.eq, dotProduct_comm]
 
-
 /-- `w wᵀ` as a vector over index pairs. -/
 def outerVec (w : EuclideanSpace ℝ ι) : EuclideanSpace ℝ (ι × ι) :=
   WithLp.toLp 2 fun ab => w.ofLp ab.1 * w.ofLp ab.2
 
+omit [DecidableEq ι] in
 lemma norm_outerVec (w : EuclideanSpace ℝ ι) : ‖outerVec w‖ = ‖w‖ ^ 2 := by
   have h : ‖outerVec w‖ ^ 2 = (‖w‖ ^ 2) ^ 2 := by
     rw [EuclideanSpace.norm_sq_eq, sq (‖w‖ ^ 2), EuclideanSpace.norm_sq_eq, Finset.sum_mul_sum,
@@ -129,7 +130,6 @@ lemma inner_covOp (w : EuclideanSpace ℝ ι) (h : EuclideanSpace ℝ (ι × ι)
         refine Finset.sum_congr rfl fun b _ => ?_
         ring
 
-
 /-- Derivative of matrix inversion along `covMat`: `-M⁻¹ (covMat h) M⁻¹`. -/
 lemma hasFDerivAt_invOp {v : EuclideanSpace ℝ (ι × ι)} (hv : (covMat v).PosDef) :
     ∃ D : EuclideanSpace ℝ (ι × ι) →L[ℝ] (EuclideanSpace ℝ ι →L[ℝ] EuclideanSpace ℝ ι),
@@ -157,7 +157,6 @@ lemma hasFDerivAt_quad {v : EuclideanSpace ℝ (ι × ι)} (hv : (covMat v).PosD
   simp only [L, hD', ContinuousLinearMap.comp_apply, ContinuousLinearMap.apply_apply,
     innerSL_apply_apply, _root_.neg_apply, inner_neg_right, mul_apply_eq_comp]
   rw [← inner_invOp_left hv, inner_covOp]
-
 
 /-- Positive definite matrices are uniformly positive. -/
 lemma exists_lower_bound {S : Matrix ι ι ℝ} (hS : S.PosDef) :
@@ -192,10 +191,11 @@ lemma exists_lower_bound {S : Matrix ι ι ℝ} (hS : S.PosDef) :
   · refine ⟨1, one_pos, fun y => ?_⟩
     have : y = 0 := by
       by_contra hy
-      exact hne ⟨‖y‖⁻¹ • y, by rw [norm_smul, norm_inv, norm_norm, inv_mul_cancel₀ (norm_ne_zero_iff.2 hy)]⟩
+      exact hne ⟨‖y‖⁻¹ • y, by
+        rw [norm_smul, norm_inv, norm_norm, inv_mul_cancel₀ (norm_ne_zero_iff.2 hy)]⟩
     simp [this]
 
-
+omit [DecidableEq ι] in
 /-- A uniform positive lower bound survives a small operator perturbation. -/
 lemma lower_of_close {A B : EuclideanSpace ℝ ι →L[ℝ] EuclideanSpace ℝ ι} {c : ℝ}
     (hA : ∀ y, c * ‖y‖ ^ 2 ≤ ⟪y, A y⟫_ℝ) (hAB : ‖B - A‖ < c / 2) (y : EuclideanSpace ℝ ι) :
@@ -211,7 +211,6 @@ lemma lower_of_close {A B : EuclideanSpace ℝ ι →L[ℝ] EuclideanSpace ℝ �
     simp
   linarith [hA y, mul_le_mul_of_nonneg_right hAB.le (sq_nonneg ‖y‖)]
 
-
 /-- Near a nondegenerate covariance: still positive definite, inverse bounded, density uniformly
     Gaussian. -/
 lemma eventually_good {S : Matrix ι ι ℝ} (hS : S.PosDef) :
@@ -224,12 +223,13 @@ lemma eventually_good {S : Matrix ι ι ℝ} (hS : S.PosDef) :
   obtain ⟨c1, hc1, hl1⟩ := exists_lower_bound hS
   have hPD : ∀ᶠ v in 𝓝 (covVec S), (covMat v).PosDef := by
     have hclose : ∀ᶠ v in 𝓝 (covVec S), ‖covOp v - covOp (covVec S)‖ < c1 / 2 :=
-      (by fun_prop : Continuous fun v : EuclideanSpace ℝ (ι × ι) => ‖covOp v - covOp (covVec S)‖).continuousAt.eventually_lt
-        continuousAt_const (by simpa using half_pos hc1)
+      (by fun_prop : Continuous fun v : EuclideanSpace ℝ (ι × ι) =>
+        ‖covOp v - covOp (covVec S)‖).continuousAt.eventually_lt continuousAt_const (by simpa using half_pos hc1)
     filter_upwards [hclose] with v hv
     have hl : ∀ y, c1 / 2 * ‖y‖ ^ 2 ≤ ⟪y, covOp v y⟫_ℝ :=
       lower_of_close (hcov0 ▸ hl1) hv
-    refine Matrix.PosDef.of_dotProduct_mulVec_pos (Matrix.isHermitian_iff_isSymm.2 (covMat_isSymm v)) fun x hx => ?_
+    refine Matrix.PosDef.of_dotProduct_mulVec_pos
+      (Matrix.isHermitian_iff_isSymm.2 (covMat_isSymm v)) fun x hx => ?_
     have hy : (WithLp.toLp 2 x : EuclideanSpace ℝ ι) ≠ 0 := by simpa using hx
     have := hl (WithLp.toLp 2 x)
     have hn : 0 < ‖(WithLp.toLp 2 x : EuclideanSpace ℝ ι)‖ := norm_pos_iff.2 hy
@@ -253,7 +253,6 @@ lemma eventually_good {S : Matrix ι ι ℝ} (hS : S.PosDef) :
   linarith [norm_le_norm_add_norm_sub' (invOp v) (invOp (covVec S)),
     hv2.trans_le (min_le_left _ _)]
 
-
 /-- The unnormalised Gaussian integrand at covariance parameter `v`. -/
 def integrand (φ : (ι → ℝ) → ℝ) (v : EuclideanSpace ℝ (ι × ι)) (y : EuclideanSpace ℝ ι) : ℝ :=
   φ y.ofLp * Real.exp (-quad v y / 2)
@@ -274,7 +273,7 @@ lemma hasFDerivAt_integrand (φ : (ι → ℝ) → ℝ) {v : EuclideanSpace ℝ 
   simp [integrandGrad, integrand]
   ring
 
-
+omit [DecidableEq ι] in
 lemma integrable_exp_neg_sq_norm {b : ℝ} (hb : 0 < b) :
     Integrable (fun y : EuclideanSpace ℝ ι => Real.exp (-b * ‖y‖ ^ 2)) := by
   have h := (GaussianFourier.integrable_cexp_neg_mul_sq_norm_add_of_euclideanSpace (ι := ι)
@@ -319,7 +318,7 @@ lemma pow_mul_exp_le {b : ℝ} (hb : 0 < b) (k : ℕ) :
           simp
       _ ≤ _ := le_max_right _ _
 
-
+omit [DecidableEq ι] in
 /-- Polynomial times Gaussian is integrable. -/
 lemma integrable_pow_mul_exp {b : ℝ} (hb : 0 < b) (k : ℕ) :
     Integrable (fun y : EuclideanSpace ℝ ι => ‖y‖ ^ k * Real.exp (-b * ‖y‖ ^ 2)) := by
@@ -329,17 +328,20 @@ lemma integrable_pow_mul_exp {b : ℝ} (hb : 0 < b) (k : ℕ) :
   rw [Real.norm_of_nonneg (by positivity)]
   exact hK _ (norm_nonneg _)
 
+/-- A polynomial bound on any value forces a nonnegative constant. -/
+lemma nonneg_of_growth {f C m : ℝ} (hm : 0 ≤ m) (h : |f| ≤ C * (1 + m)) : 0 ≤ C :=
+  nonneg_of_mul_nonneg_left ((abs_nonneg _).trans h) (by linarith)
 
+omit [DecidableEq ι] in
 lemma norm_ofLp_le (y : EuclideanSpace ℝ ι) : ‖y.ofLp‖ ≤ ‖y‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg y)).2 fun i => PiLp.norm_apply_le y i
 
 lemma abs_integrand_le {φ : (ι → ℝ) → ℝ} {C : ℝ} {p : ℕ} (hφ : ∀ u, |φ u| ≤ C * (1 + ‖u‖ ^ p))
     {v : EuclideanSpace ℝ (ι × ι)} {c : ℝ} (hq : ∀ y, c * ‖y‖ ^ 2 ≤ quad v y)
     (y : EuclideanSpace ℝ ι) :
-    |integrand φ v y| ≤ C * (Real.exp (-(c / 2) * ‖y‖ ^ 2) + ‖y‖ ^ p * Real.exp (-(c / 2) * ‖y‖ ^ 2)) := by
-  have hC : 0 ≤ C := by
-    have := (abs_nonneg (φ 0)).trans (hφ 0)
-    nlinarith [pow_nonneg (norm_nonneg (0 : ι → ℝ)) p]
+    |integrand φ v y| ≤
+      C * (Real.exp (-(c / 2) * ‖y‖ ^ 2) + ‖y‖ ^ p * Real.exp (-(c / 2) * ‖y‖ ^ 2)) := by
+  have hC : 0 ≤ C := nonneg_of_growth (by positivity) (hφ 0)
   have h1 : |φ y.ofLp| ≤ C * (1 + ‖y‖ ^ p) :=
     (hφ _).trans (mul_le_mul_of_nonneg_left
       (add_le_add_right (pow_le_pow_left₀ (norm_nonneg _) (norm_ofLp_le y) p) 1) hC)
@@ -357,6 +359,7 @@ def gradBound (C K c : ℝ) (p : ℕ) (y : EuclideanSpace ℝ ι) : ℝ :=
   C * K ^ 2 / 2 * (‖y‖ ^ 2 * Real.exp (-(c / 2) * ‖y‖ ^ 2) +
     ‖y‖ ^ (p + 2) * Real.exp (-(c / 2) * ‖y‖ ^ 2))
 
+omit [DecidableEq ι] in
 lemma integrable_gradBound (C K : ℝ) {c : ℝ} (hc : 0 < c) (p : ℕ) :
     Integrable (gradBound (ι := ι) C K c p) :=
   ((integrable_pow_mul_exp (half_pos hc) 2).add
@@ -366,9 +369,7 @@ lemma norm_integrandGrad_le {φ : (ι → ℝ) → ℝ} {C : ℝ} {p : ℕ}
     (hφ : ∀ u, |φ u| ≤ C * (1 + ‖u‖ ^ p)) {v : EuclideanSpace ℝ (ι × ι)} {c K : ℝ}
     (hK : ‖invOp v‖ ≤ K) (hq : ∀ y, c * ‖y‖ ^ 2 ≤ quad v y) (y : EuclideanSpace ℝ ι) :
     ‖integrandGrad φ v y‖ ≤ gradBound C K c p y := by
-  have hC : 0 ≤ C := by
-    have := (abs_nonneg (φ 0)).trans (hφ 0)
-    nlinarith [pow_nonneg (norm_nonneg (0 : ι → ℝ)) p]
+  have hC : 0 ≤ C := nonneg_of_growth (by positivity) (hφ 0)
   have hw : ‖invOp v y‖ ≤ K * ‖y‖ := ((invOp v).le_opNorm y).trans (by gcongr)
   have hw2 : ‖invOp v y‖ ^ 2 ≤ (K * ‖y‖) ^ 2 := by gcongr
   have hi := abs_integrand_le hφ hq y
@@ -378,7 +379,7 @@ lemma norm_integrandGrad_le {φ : (ι → ℝ) → ℝ} {C : ℝ} {p : ℕ}
         (K * ‖y‖) ^ 2 := by gcongr
     _ = _ := by ring
 
-
+omit [Fintype ι] [DecidableEq ι] in
 lemma continuous_outerVec : Continuous (outerVec : EuclideanSpace ℝ ι → EuclideanSpace ℝ (ι × ι)) := by
   unfold outerVec
   fun_prop
@@ -429,7 +430,6 @@ lemma hasFDerivAt_integral_integrand {φ : (ι → ℝ) → ℝ} (hφm : Measura
       exact norm_integrandGrad_le hφ hv.2.1 hv.2.2 y)
     hb (Eventually.of_forall fun y v hv => hasFDerivAt_integrand φ hv.1 y)
   rwa [← ContinuousLinearMap.integral_comp_comm (innerSL ℝ) hgint]
-
 
 lemma quad_eq {v : EuclideanSpace ℝ (ι × ι)} (hv : (covMat v).PosDef) (y : EuclideanSpace ℝ ι) :
     quad v y = y.ofLp ⬝ᵥ ((covMat v)⁻¹ *ᵥ y.ofLp) := by

@@ -79,10 +79,16 @@ def gaussian_mean_vector(f, covariance, feature: float = 1.0) -> float:
     whose last axis is the k coordinates."""
     lower = np.linalg.cholesky(np.asarray(covariance, dtype=float))
     nodes, weights = _panel_nodes(_panel_edges(feature, ()))
-    k = lower.shape[0]
-    grid = np.stack(np.meshgrid(*([nodes] * k), indexing="ij"), axis=-1)
-    mass = np.prod(np.stack(np.meshgrid(*([weights] * k), indexing="ij"), axis=-1), axis=-1)
-    return float(np.sum(mass * np.asarray(f(grid @ lower.T), dtype=float)))
+    rest = lower.shape[0] - 1
+    grid, mass = np.zeros((1, 0)), np.ones(1)
+    for _ in range(rest):
+        grid = np.concatenate([np.repeat(grid, len(nodes), axis=0), np.tile(nodes, len(grid))[:, None]], axis=1)
+        mass = np.multiply.outer(mass, weights).reshape(-1)
+    total = 0.0
+    for z, w in zip(nodes, weights):  # one slab per first coordinate keeps memory at (nodes)^(k-1)
+        points = np.concatenate([np.full((len(grid), 1), z), grid], axis=1) @ lower.T
+        total += w * float(np.sum(mass * np.asarray(f(points), dtype=float)))
+    return total
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
