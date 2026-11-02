@@ -6,10 +6,17 @@ set -euo pipefail
 repo=$(git rev-parse --show-toplevel) || { echo "run smoke.sh from the repository" >&2; exit 1; }
 source "$repo/experiments/hdit_jupiter/slurm/env.sh"
 cd "$repo"
-plan=$("${release_python[@]}" -m experiments.hdit_jupiter.stage smoke --root "$HDIT_SMOKE" --data "$HDIT_DATA" --python "$python_command")
+plan=$("${release_python[@]}" -m experiments.hdit_jupiter.stage smoke --root "$HDIT_SMOKE" --data "$HDIT_DATA" \
+    --python "$python_command")
 echo "$plan"
-readarray -t fields < <("${release_python[@]}" -c 'import json,sys; p=json.load(sys.stdin); print(p["tasks"]); print(p["elements"]); print(p["requeue_tasks"]); print(p["requeue_time"])' <<<"$plan")
-job=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=develbooster --array="0-$((fields[1] - 1))" --time=00:30:00 \
+readarray -t fields < <("${release_python[@]}" -c '
+import json, sys
+p = json.load(sys.stdin)
+for key in ("tasks", "elements", "requeue_tasks", "requeue_time"):
+    print(p[key])
+' <<<"$plan")
+job=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=develbooster --array="0-$((fields[1] - 1))" \
+    --time=00:30:00 \
     experiments/release/slurm/pack.sbatch "${fields[0]}" 4)
 requeue=$(sbatch --parsable --account="$ACCOUNT" --partition=develbooster --array=0-0 --time="${fields[3]}" \
     experiments/release/slurm/pack.sbatch "${fields[2]}" 1)

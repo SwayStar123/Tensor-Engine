@@ -7,14 +7,8 @@ reaches it through merge rather than the skip, and split's lerp output change. S
 images, `hdit_task`'s noise law); widths vary one axis at a time, and both together on the diagonal width_mid =
 2 width_outer under the two-axis rules and under the rules traced along the diagonal as one axis.
 
-Measured at a313b74, before the crossed-fan init and grown-stream-start fixes (numbers: docs/findings_log.md
-2026-10-31). Prediction, written before any run:
-- Along width_outer merge is a readout (init and lr ~ 1/width_outer), split an input layer: merge dW x0, the built
-  part of merge W0 dx and split's W0 dx, dW dx flat; merge W0 x0, the CLT part of merge W0 dx and split dW x0 slope
-  -1/2. Merge's total change flattens with width as kappa grows (a constant slope near -0.4 with kappa ~ 1 would mean
-  the built part never arrives). Along width_mid the mirror image.
-- On the diagonal a313b74's two-axis inits (the product of the per-axis ones, ~1/width) are below the one-axis
-  derivation's width^-1/2: merge W0 x0 falls as width^-1/2 under them and is flat under the one-axis rules.
+The numbers in docs/findings_log.md (2026-10-31) are from a313b74, before the crossed-fan init and grown-stream-start
+fixes.
 
     python -m experiments.merge_split_diagnostic            # every sweep, 3 seeds
     python -m experiments.merge_split_diagnostic --quick    # smoke run
@@ -79,6 +73,12 @@ class Probe:
         return x
 
 
+def layer_terms(w, dw, x, dx):
+    """A layer's measured output change and its three terms (dW x0, W0 dx, dW dx), which sum to it."""
+    measured = F.linear(x + dx, w + dw) - F.linear(x, w)
+    return measured, {"dW.x0": F.linear(x, dw), "W0.dx": F.linear(dx, w), "dW.dx": F.linear(dx, dw)}
+
+
 def run(builder, rules_of, scale, seed, steps, record):
     """Train ``steps`` Adam steps under the engine rules at ``scale``; each step's per-term changes in ``record``."""
     traced, rules = rules_of
@@ -113,10 +113,9 @@ def run(builder, rules_of, scale, seed, steps, record):
             w, x, dx = w0[k], x0[k], probe.inputs[k] - x0[k]
             dw = layer.weight.detach() - w
             row[f"{k} W0x0"] = rms(F.linear(x, w))
-            row[f"{k} dW.x0"] = rms(F.linear(x, dw))
-            row[f"{k} W0.dx"] = rms(F.linear(dx, w))
-            row[f"{k} dW.dx"] = rms(F.linear(dx, dw))
-            row[f"{k} total"] = rms(F.linear(x + dx, w + dw) - F.linear(x, w))
+            measured, terms = layer_terms(w, dw, x, dx)
+            row.update({f"{k} {name}": rms(term) for name, term in terms.items()})
+            row[f"{k} total"] = rms(measured)
             row[f"{k} kappa"] = row[f"{k} W0.dx"] / (rms(w) * math.sqrt(w.shape[1]) * rms(dx))
         out[step] = row
     for h in probe.handles:

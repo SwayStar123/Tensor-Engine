@@ -699,6 +699,13 @@ def test_the_cli_refuses_a_data_folder_without_the_cifar_batches_before_deriving
     assert "lacks" in err and "data_batch_2" in err and "data_batch_1" not in err
 
 
+def test_the_cli_requires_a_data_folder(monkeypatch, capsys):
+    monkeypatch.setattr(ht, "run", lambda *args: pytest.fail("a run started without a data folder"))
+    with pytest.raises(SystemExit):
+        ht.main(["run", "--out", "o"])
+    assert "--data" in capsys.readouterr().err
+
+
 def test_the_cli_builds_the_registered_protocol(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(ht, "run", lambda *args: seen.append(args))
@@ -1021,7 +1028,16 @@ def test_every_job_carries_the_launch_tree_hash_and_a_worker_on_another_tree_ref
     worker = ht.execute_job
     monkeypatch.setattr(ht, "execute_job", lambda job: jobs.append(job) or worker(job))
     run_synthetic(tmp_path, monkeypatch, landscape_train(), dataclasses.replace(P, sweeps=("lm",)))
-    assert len(jobs) > 20 and {job[-1] for job in jobs} == {hf.tree_hash()}
+    # every arm at every condition: the seed-1 grid (centre -18 +- 3) and the three best-1 .. best+1 points at seeds 1-3.
+    # Engine's optimum is -9 (k = -18) everywhere; SP's is -9 - 0.25 d for d lm doublings, which ties k = -18 and -19 at
+    # d = 1 (the lowest index wins) and is k = -19 at d = 2. The target's transfer points (-18) have all run already.
+    best = {("sp", 1): -18, ("sp", 2): -19, ("sp", 4): -19, ("engine", 1): -18, ("engine", 2): -18, ("engine", 4): -18}
+    expected = {(arm, (*PROXY[:3], lm), k, s) for (arm, lm), b in best.items() for k, s in
+                [(k, 1) for k in range(-21, -14)] + [(k, s) for k in (b - 1, b, b + 1) for s in (1, 2, 3)]}
+    points = [job[-2] for job in jobs]
+    assert len(points) == len(set(points)) == len(expected) == 78
+    assert {(pt.arm, pt.cond, pt.k, pt.seed) for pt in points} == expected
+    assert {job[-1] for job in jobs} == {hf.tree_hash()}
     monkeypatch.setattr(ht, "train", lambda *args: pytest.fail("a run started on the wrong tree"))
     with pytest.raises(RuntimeError, match="is not the driver's"):
         worker((*jobs[0][:-1], "0" * 64))

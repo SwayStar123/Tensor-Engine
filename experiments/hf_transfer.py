@@ -491,18 +491,20 @@ def read_cifar(root, names) -> tuple[torch.Tensor, torch.Tensor]:
     return x, torch.tensor(np.concatenate([b[b"labels"] for b in batches]), dtype=torch.long)
 
 
-def image_data(p: Protocol, root) -> Data:
-    def scale(x):
-        return x.float() / 127.5 - 1
+def pixels(x: torch.Tensor) -> torch.Tensor:
+    """uint8 images to float in [-1, 1]."""
+    return x.float() / 127.5 - 1
 
+
+def image_data(p: Protocol, root) -> Data:
     x, y = read_cifar(root, [f"data_batch_{i}" for i in range(1, 6)])
     test_x, test_y = read_cifar(root, ["test_batch"])
     train, val, test = split_indices(len(x), len(test_x), p.val_images, p.test_images)
 
     def batch(rng):
         idx = train[torch.as_tensor(rng.integers(0, len(train), p.vit_batch))]
-        return scale(x[idx]), y[idx]
-    return Data(batch, _chunks(scale(x[val]), y[val]), _chunks(scale(test_x[test]), test_y[test]))
+        return pixels(x[idx]), y[idx]
+    return Data(batch, _chunks(pixels(x[val]), y[val]), _chunks(pixels(test_x[test]), test_y[test]))
 
 
 @cache

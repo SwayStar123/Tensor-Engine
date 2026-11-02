@@ -33,7 +33,10 @@ for marker in STOPPED ALERT; do
     fi
 done
 if [[ -f $stage/last_job ]]; then
-    mine=$(squeue -h -u "${USER:?}" -o %A) || { echo "squeue failed: cannot tell whether a round is running" >&2; exit 1; }
+    mine=$(squeue -h -u "${USER:?}" -o %A) || {
+        echo "squeue failed: cannot tell whether a round is running" >&2
+        exit 1
+    }
     if grep -qx "$(<"$stage/last_job")" <<<"$mine"; then
         echo "round job $(<"$stage/last_job") is still running"
         exit 0
@@ -42,7 +45,13 @@ fi
 args=(--out "$HDIT_OUT" --data "$HDIT_DATA" --python "$python_command" --max-nodes "$max_nodes")
 $dry && args+=(--dry-run)
 plan=$("${stage_py[@]}" next "${args[@]}")
-readarray -t fields < <("${release_python[@]}" -c 'import json,sys; p=json.load(sys.stdin); print(p["state"]); print(p.get("tasks", "")); print(p.get("elements", "")); print(p.get("time", "")); print(p["reason"])' <<<"$plan")
+readarray -t fields < <("${release_python[@]}" -c '
+import json, sys
+p = json.load(sys.stdin)
+for key in ("state", "tasks", "elements", "time"):
+    print(p.get(key, ""))
+print(p["reason"])
+' <<<"$plan")
 state=${fields[0]} tasks=${fields[1]} elements=${fields[2]} limit=${fields[3]} reason=${fields[4]}
 echo "$reason"
 case $state in
@@ -56,7 +65,9 @@ job=$(sbatch --parsable --account="${ACCOUNT:?}" --array="0-$((elements - 1))" -
 job=${job%%;*}
 "${stage_py[@]}" commit --out "$HDIT_OUT" --job "$job"
 echo "$job" >"$stage/last_job"
-follow_command="cd $(printf %q "$repo") && bash experiments/hdit_jupiter/slurm/stage.sh --max-nodes $max_nodes || echo \"follow-up job \$SLURM_JOB_ID failed: see $stage/follow-\$SLURM_JOB_ID.log\" >>$(printf %q "$stage")/ALERT"
+follow_command="cd $(printf %q "$repo") && bash experiments/hdit_jupiter/slurm/stage.sh --max-nodes $max_nodes"
+follow_command+=" || echo \"follow-up job \$SLURM_JOB_ID failed: see $stage/follow-\$SLURM_JOB_ID.log\""
+follow_command+=" >>$(printf %q "$stage")/ALERT"
 if ! follow=$(sbatch --parsable --account="$ACCOUNT" --partition=develbooster --nodes=1 --time=00:10:00 \
         --dependency="afterany:$job" --output="$stage/follow-%j.log" --wrap="$follow_command"); then
     echo "round job $job is submitted but its follow-up is not: re-run stage.sh after the round ends" >&2

@@ -11,11 +11,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from experiments.hf_transfer import derived_rules, read_cifar, split_indices
+from experiments.hf_transfer import derived_rules, pixels, read_cifar, split_indices
 from tensor_engine import ADAM, derive, trace
 from tensor_engine.model_zoo.hdit import HDiT
 
-DEFAULT_ROOT = "/workspace/data/cifar-10-batches-py"
 TRACE_SEED = 0
 VAL_IMAGES, TEST_IMAGES = 2500, 2500
 IMAGE = 32
@@ -35,18 +34,13 @@ class Images:
     test: torch.Tensor
 
 
-def pixels(x: torch.Tensor) -> torch.Tensor:
-    """uint8 images to float in [-1, 1]."""
-    return x.float() / 127.5 - 1
-
-
 def split_images(train_x, test_x, val_images=VAL_IMAGES, test_images=TEST_IMAGES) -> Images:
     """uint8 (N, 3, 32, 32) tensors to the three uint8 splits."""
     train, val, test = split_indices(len(train_x), len(test_x), val_images, test_images)
     return Images(train_x[train], train_x[val], test_x[test])
 
 
-def load_cifar(root=DEFAULT_ROOT, val_images=VAL_IMAGES, test_images=TEST_IMAGES) -> Images:
+def load_cifar(root, val_images=VAL_IMAGES, test_images=TEST_IMAGES) -> Images:
     """The CIFAR-10 python batches folder."""
     train, _ = read_cifar(root, CIFAR_FILES[:-1])
     test, _ = read_cifar(root, CIFAR_FILES[-1:])
