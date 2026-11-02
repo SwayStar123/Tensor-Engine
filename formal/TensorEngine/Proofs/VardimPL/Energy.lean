@@ -1,5 +1,7 @@
-/- p7c §3, parts A and D: width-uniform energy (3.7), the pointwise bound (3.17) and the W-Lipschitz
-   bound (3.8) of the shipped evaluator for moment-free Lipschitz programs, and #96's open hypotheses. -/
+/- p7c §3, parts A and D: width-uniform energy (3.7), the pointwise bound (3.17) and the W-Lipschitz bound (3.8)
+   of the shipped evaluator for moment-free Lipschitz programs. Discharges #96's hypotheses for the evaluator:
+   XiLipschitz (`execute_xiLipschitz`), boundedness (`execute_bounded`), the average (B7) (`execute_average_bound`)
+   and the pointwise bound h317 (`outVec_norm_le_opNormMax` with `abs_execute_le`). -/
 import TensorEngine.Proofs.VardimPL.Defs
 import TensorEngine.Proofs.VardimReal.UniformNet
 import TensorEngine.Proofs.VardimReal.SwapGram
@@ -13,12 +15,13 @@ namespace TensorEngine.VardimReal
 variable {C : Type} [DecidableEq C] (S : Spec C) {N : C → ℕ}
 
 /-- The executed matrix use of instruction `k`, applied to an arbitrary natural-coordinate input. -/
-private def applyOp (N : C → ℕ) (W : WIdx S N → ℝ) (k : ℕ) (x : ℕ → ℝ) : ℕ → ℝ :=
+def applyOp (N : C → ℕ) (W : WIdx S N → ℝ) (k : ℕ) (x : ℕ → ℝ) : ℕ → ℝ :=
   if S.tr k then extend (Ops.linearT (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
   else extend (Ops.linear (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
 
 omit [DecidableEq C] in
-private theorem applyOp_sub (W W' : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → ℝ) :
+/-- Applying the matrix is linear in the input; changing the seed adds the seed difference's action. -/
+theorem applyOp_sub (W W' : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → ℝ) :
     applyOp S N W k x - applyOp S N W' k y =
       applyOp S N W k (x - y) + applyOp S N (W - W') k y := by
   funext i
@@ -37,7 +40,7 @@ private theorem applyOp_sub (W W' : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → �
 
 omit [DecidableEq C] in
 /-- An operator bound on the matrix of instruction `k` bounds either executed orientation. -/
-private theorem applyOp_norm_le (W : WIdx S N → ℝ) (k : ℕ) {K : ℝ} (hK0 : 0 ≤ K)
+theorem applyOp_norm_le (W : WIdx S N → ℝ) (k : ℕ) {K : ℝ} (hK0 : 0 ≤ K)
     (hK : ∀ v, ‖linearE (factor S N (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖) (x : ℕ → ℝ) :
     rowNorm N (S.outputClass k) (applyOp S N W k x) ≤ K * rowNorm N (S.inputClass k) x := by
   unfold rowNorm rowVec applyOp Spec.outputClass Spec.inputClass
@@ -216,8 +219,7 @@ theorem outVec_mean_abs_le (P : LipschitzProgram S T L) (hb : ∀ k < T, |S.σ k
     {k : ℕ} (hk : k < T) :
     (∑ j, |outVec S N W k j|) / N (S.outputClass k) ≤
       Real.sqrt R * (B * (1 + L) ^ k) * (1 + K) ^ (k + 1) := by
-  have hn : 0 < N (S.outputClass k) := by
-    exact_mod_cast (show (0 : ℝ) < N (S.outputClass k) by linarith [hB.one_le, hB.lower (S.outputClass k)])
+  have hn := hB.pos (S.outputClass k)
   exact (mean_abs_le_rowSize _ hn (next S N W (execute S N W k))).trans
     (outVec_rowSize_le S P hb hB hK0 hW hk)
 
@@ -240,6 +242,12 @@ theorem execute_eq_outVec (W : WIdx S N → ℝ) (k : Fin T) :
     simp only [Spec.outputClass] at h
     split_ifs at h ⊢ <;> simp [extend, h]
 
+/-- A coordinate of `outVec` is the evaluator's coordinate. -/
+theorem outVec_apply (W : WIdx S N → ℝ) {k : ℕ} (hk : k < T) (i : Fin (N (S.outputClass k))) :
+    outVec S N W k i = execute S N W T ⟨k, hk⟩ i := by
+  rw [execute_eq_outVec]
+  simp [extend]
+
 /-- A coordinate of an executed vector is at most its Euclidean norm. -/
 theorem abs_execute_le (W : WIdx S N → ℝ) (k : Fin T) (i : ℕ) :
     |execute S N W T k i| ≤ ‖outVec S N W k‖ := by
@@ -248,16 +256,6 @@ theorem abs_execute_le (W : WIdx S N → ℝ) (k : Fin T) (i : ℕ) :
   split_ifs with h
   · simpa only [Real.norm_eq_abs] using PiLp.norm_apply_le (outVec S N W k) ⟨i, h⟩
   · simp
-
-/-- p7c (3.17) in the shape `h317` of `complement_moment_opNormMax` (`e ≡ 1`, `Ecoef = B(1+L)^k`,
-`d = k+1`). -/
-theorem execute_h317 {Ω₂ : Type*} (P : LipschitzProgram S T L)
-    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) (hB : Balanced N R ν) (k : Fin T) (i : ℕ) :
-    ∀ p : (WIdx S N → ℝ) × Ω₂, |execute S N p.1 T k i| ≤
-      Real.sqrt (R * ν) * (B * (1 + L) ^ (k : ℕ)) * (1 + opNormMax S N p.1) ^ ((k : ℕ) + 1) * 1 := by
-  intro p
-  rw [mul_one]
-  exact (abs_execute_le S p.1 k i).trans (outVec_norm_le_opNormMax S P hb hB p.1 k.isLt)
 
 /-- p7c (3.8)'s constant: `(k+1) √R B ((1+K)(1+L))^k`. -/
 def lipD (R B L K : ℝ) (k : ℕ) : ℝ := (k + 1) * Real.sqrt R * B * ((1 + K) * (1 + L)) ^ k
@@ -357,7 +355,7 @@ theorem outVec_sub_norm_le (P : LipschitzProgram S T L) (hb : ∀ k < T, |S.σ k
 
 /-! ### #96's open hypotheses for the shipped evaluator -/
 
-/-- (3.9) is vacuous for the ξ-free evaluator, with any constant. -/
+/-- (3.9) holds with any constants: there are no initial arrays, so there is no ξ to vary. -/
 theorem execute_xiLipschitz (T : ℕ) (k : Fin T) (K H : ℝ) :
     XiLipschitz S (Fin.elim0 : Fin 0 → C) (S.outputClass k) K H (executeStat S N T k) := by
   intro W _ ξ ξ' i
@@ -388,8 +386,7 @@ theorem eventMean_execute_abs_le (P : LipschitzProgram S T L) (hb : ∀ k < T, |
     (i : Fin (N (S.outputClass k))) :
     |eventMean S N K (fun W => execute S N W T k i)| ≤
       Real.sqrt R * (B * (1 + L) ^ (k : ℕ)) * (1 + K) ^ ((k : ℕ) + 1) := by
-  have hn : 0 < N (S.outputClass k) := by
-    exact_mod_cast (show (0 : ℝ) < N (S.outputClass k) by linarith [hB.one_le, hB.lower (S.outputClass k)])
+  have hn := hB.pos (S.outputClass k)
   have h := eventMean_abs_le S (Fin.elim0 : Fin 0 → C) (S.outputClass k) (executeStat S N T k) le_rfl hn
     (execute_equivariant S T k) (execute_xiLipschitz S T k K 0)
     (fun _ i => (continuous_execute S N P.momentFree P.continuous T le_rfl k i).measurable)
@@ -402,7 +399,6 @@ theorem eventMean_execute_abs_le (P : LipschitzProgram S T L) (hb : ∀ k < T, |
 #print axioms outVec_mean_abs_le
 #print axioms outVec_norm_le_opNormMax
 #print axioms execute_eq_outVec
-#print axioms execute_h317
 #print axioms outVec_sub_norm_le
 #print axioms execute_xiLipschitz
 #print axioms execute_bounded

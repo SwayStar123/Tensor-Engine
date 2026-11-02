@@ -11,11 +11,13 @@ namespace TensorEngine.VardimReal
 /-- SiLU, `x σ(x) = x / (1 + e^{-x})`. -/
 def silu (x : ℝ) : ℝ := x / (1 + Real.exp (-x))
 
+/-- `|silu x| ≤ |x|`. -/
 theorem abs_silu_le (x : ℝ) : |silu x| ≤ |x| := by
   have hd : 1 ≤ 1 + Real.exp (-x) := le_add_of_nonneg_right (Real.exp_pos _).le
   rw [silu, abs_div, abs_of_pos (show 0 < 1 + Real.exp (-x) by positivity)]
   exact div_le_self (abs_nonneg x) hd
 
+/-- SiLU is 2-Lipschitz. -/
 theorem silu_lipschitz (x y : ℝ) : |silu x - silu y| ≤ 2 * |x - y| := by
   have hd : ∀ t : ℝ, 1 + Real.exp (-t) ≠ 0 := fun t => by positivity
   have hderiv : ∀ t : ℝ, HasDerivAt silu
@@ -90,7 +92,7 @@ def swigluSpec : Spec Bool where
   ψ := fun _ _ _ => 0
   momentClass := fun _ => false
 
-/-- Every instruction reads the class it is applied in, and `SiLU h⁰ ⊙ h¹` reads two hidden vectors. -/
+/-- SwiGLU wiring: the four instructions' input and output classes, and the fourth is the first matrix transposed. -/
 theorem swigluSpec_classes :
     (swigluSpec.inputClass 0, swigluSpec.inputClass 1, swigluSpec.inputClass 2, swigluSpec.inputClass 3) =
       (false, false, true, true) ∧
@@ -99,12 +101,14 @@ theorem swigluSpec_classes :
     swigluSpec.mat 3 = swigluSpec.mat 0 ∧ swigluSpec.tr 3 = true := by
   simp [Spec.inputClass, Spec.outputClass, swigluSpec]
 
+/-- The SwiGLU program's bias terms are at most 1. -/
 theorem swigluSpec_bias (k : ℕ) : |swigluSpec.σ k * swigluSpec.φ k 0 0| ≤ 1 := by
   match k with
   | 0 => simp [swigluSpec, swigluGate]
   | 1 => simp [swigluSpec, swigluGate]
   | _ + 2 => simp [swigluSpec, swigluGate]
 
+/-- The SwiGLU program is pseudo-Lipschitz with `L = 2`, degree 1. -/
 theorem swigluSpec_pl : PLProgram swigluSpec 4 2 1 := by
   refine ⟨by norm_num, fun _ _ _ _ _ => rfl, fun k _ u v => ?_⟩
   simp only [swigluSpec, one_mul, pow_one]
@@ -139,11 +143,13 @@ def reluGramSpec : Spec Unit where
   ψ := fun _ _ _ => 0
   momentClass := fun _ => ()
 
+/-- The ReLU-Gram program's bias terms are at most 1. -/
 theorem reluGramSpec_bias (k : ℕ) : |reluGramSpec.σ k * reluGramSpec.φ k 0 0| ≤ 1 := by
   match k with
   | 0 => simp [reluGramSpec, reluGate]
   | _ + 1 => simp [reluGramSpec, reluGate]
 
+/-- The ReLU-Gram program is 1-Lipschitz. -/
 theorem reluGramSpec_lipschitz : LipschitzProgram reluGramSpec 2 1 := by
   refine ⟨zero_le_one, fun _ _ _ _ _ => rfl, fun k _ u v => ?_⟩
   simp only [reluGramSpec, one_mul]
@@ -156,6 +162,7 @@ theorem reluGramSpec_lipschitz : LipschitzProgram reluGramSpec 2 1 := by
     simp only [reluGate]
     linarith
 
+/-- The ReLU-Gram program is pseudo-Lipschitz of degree zero. -/
 theorem reluGramSpec_pl : PLProgram reluGramSpec 2 1 0 :=
   ⟨zero_le_one, reluGramSpec_lipschitz.momentFree, fun k hk u v => by
     simpa only [pow_zero, mul_one] using reluGramSpec_lipschitz.lipschitz k hk u v⟩

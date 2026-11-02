@@ -1,6 +1,7 @@
 /- p7c §5, (5.2)-(5.11): the `K`-clipped program is Lipschitz with constant `L (1 + 2K)^p`, and its normalised gap
    to the original execution has second moment `O(K^{2(k+1)p - 2β})` in the predecessors' empirical moments only. -/
 import TensorEngine.Proofs.VardimPL.Defs
+import TensorEngine.Proofs.VardimPL.Energy
 import TensorEngine.Proofs.VardimReal.Exchange
 import TensorEngine.Proofs.VardimReal.UniformMoments
 import TensorEngine.Proofs.VardimReal.ComplementPart
@@ -32,6 +33,7 @@ theorem clip_of_abs_le {K x : ℝ} (h : |x| ≤ K) : clip K x = x := by
   rw [abs_le] at h
   simp [clip, min_eq_right h.2, max_eq_right h.1]
 
+/-- Clipping fixes zero. -/
 theorem clip_zero {K : ℝ} (hK : 0 ≤ K) : clip K 0 = 0 :=
   clip_of_abs_le (by simpa using hK)
 
@@ -160,31 +162,21 @@ private theorem clipGap_eq (K : ℝ) (W : WIdx S N → ℝ) (k : ℕ) :
   unfold clipGap
   congr 2
 
-/-- The dense primitive of instruction `k` applied to an input sequence `x`. -/
-private def linNext (W : WIdx S N → ℝ) (k : ℕ) (x : ℕ → ℝ) : ℕ → ℝ :=
-  if S.tr k then extend (Ops.linearT (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
-  else extend (Ops.linear (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
-
 omit [DecidableEq C] in
 /-- Both executions apply the same matrix, so their gap is at most `V` times the input gap. -/
-private theorem linNext_sub_le (W : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → ℝ) :
-    ‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass k)) => linNext N W k x i - linNext N W k y i : Vec _)‖ ≤
+private theorem applyOp_gap_le (W : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → ℝ) :
+    ‖(WithLp.toLp 2 fun i : Fin (N (S.outputClass k)) => applyOp S N W k x i - applyOp S N W k y i : Vec _)‖ ≤
       opNormMax S N W * ‖(WithLp.toLp 2 fun i : Fin (N (S.inputClass k)) => x i - y i : Vec _)‖ := by
-  have hV := opNormMax_nonneg S N W
-  have hK := ((mem_operatorEvent_iff S N hV).2 le_rfl) (S.mat k)
-  unfold Spec.outputClass Spec.inputClass
-  cases ht : S.tr k
-  · convert hK (WithLp.toLp 2 fun i => x i - y i) using 1
-    · congr 1
-      ext i
-      simp [linNext, ht, extend, linearE, Ops.linear_apply, mul_sub, sum_sub_distrib, sub_mul]
-    · rfl
-  · convert transpose_operator_bound (factor S N (S.mat k)) (matrix S W (S.mat k)) hV hK
-      (WithLp.toLp 2 fun i => x i - y i) using 1
-    · congr 1
-      ext i
-      simp [linNext, ht, extend, Ops.linearT_apply, sum_sub_distrib, sub_mul]
-    · rfl
+  have h0 : applyOp S N (W - W) k y = 0 := by
+    funext i
+    unfold applyOp extend
+    split_ifs <;> simp [matrix, Ops.linear_apply, Ops.linearT_apply]
+  have h := applyOp_norm_le S W k (opNormMax_nonneg S N W)
+    (((mem_operatorEvent_iff S N (opNormMax_nonneg S N W)).2 le_rfl) (S.mat k)) (x - y)
+  have hs := applyOp_sub S W W k x y
+  rw [h0, add_zero] at hs
+  calc _ = rowNorm N (S.outputClass k) (applyOp S N W k (x - y)) := by rw [← hs]; rfl
+    _ ≤ _ := h
 
 omit [DecidableEq C] in
 /-- Same-class Euclidean vectors of one coordinate sequence agree in norm. -/
@@ -231,7 +223,7 @@ private theorem PLProgram.gap_step (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤
   have hg : ∑ l, ‖g l‖ ≤ ∑ l : Fin j, ‖gapVec N K W l‖ := sum_le_sum fun l _ => history_gap_le N K W l
   have ht := norm_le_norm_add_norm_sub' d (clipDefect S N K W j)
   have := mul_le_mul_of_nonneg_left hg (P.clipped hK).L_nonneg
-  exact (linNext_sub_le N W j _ _).trans (mul_le_mul_of_nonneg_left (by linarith) (opNormMax_nonneg S N W))
+  exact (applyOp_gap_le N W j _ _).trans (mul_le_mul_of_nonneg_left (by linarith) (opNormMax_nonneg S N W))
 
 /-- p7c (5.11): a finite induction over (5.10), normalised by the balance floor `ν`. -/
 theorem PLProgram.clipGap_le (P : PLProgram S T L p) {R ν : ℝ} (hB : Balanced N R ν) {K : ℝ} (hK : 1 ≤ K)
@@ -303,6 +295,7 @@ private theorem one_add_sum_pow_le {j : ℕ} {x : Fin j → ℝ} (hx : ∀ l, 0 
     (fun i _ => Fin.cases zero_le_one (fun l => hx l) i) q
   simpa [Fin.sum_univ_succ] using h
 
+/-- Empirical absolute moments are nonnegative. -/
 theorem empMoment_nonneg (W : WIdx S N → ℝ) (k q : ℕ) : 0 ≤ empMoment S N W k q := by
   unfold empMoment
   positivity
@@ -339,7 +332,7 @@ theorem PLProgram.clipDefect_pow_four_le (P : PLProgram S T L p) {R ν : ℝ} (h
   set Z := (L * 3 ^ p) ^ 4 / K ^ (4 * β) * ((j : ℝ) + 1) ^ (m - 1) * (1 + E)
   have hL := P.L_nonneg
   have hν1 : 1 ≤ ν := hB.one_le
-  have hn : (0 : ℝ) < n := by linarith [hB.lower c]
+  have hn : (0 : ℝ) < n := by exact_mod_cast hB.pos c
   have hnR : (n : ℝ) ≤ R * ν := hB.upper c
   have hRν : 0 ≤ R * ν := mul_nonneg (by linarith [hB.R_one_le]) (by linarith)
   have hE : 0 ≤ E := sum_nonneg fun l _ => by split_ifs <;> simp [empMoment_nonneg]

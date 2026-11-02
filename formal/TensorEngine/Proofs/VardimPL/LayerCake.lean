@@ -1,11 +1,11 @@
-import Mathlib
-
-/-!
-p7c Lemma `adaptive_clipping_closes_moments`, eqs. (5.12)–(5.17): a `4q`-moment bound on clipped
-approximants `z K` growing like `K^(4qP)` and an `L²` error decaying like `K^(-2a(q+1))` give a
-`q`-moment bound on `y`, via the clipping level `K = t^(1/(2a))` and the layer-cake formula.
-The coordinate average is the expectation under `μ ⊗ uniform(ι)`.
--/
+/- p7c Lemma `adaptive_clipping_closes_moments`, (5.12)-(5.17): `4q`-moments of clipped approximants growing like
+   `K^(4qP)` and an `L²` error decaying like `K^(-2a(q+1))` bound the `q`-moment of `y`
+   (layer-cake at `K = t^(1/(2a))`). -/
+import Mathlib.MeasureTheory.Integral.Layercake
+import Mathlib.Analysis.SpecialFunctions.Pow.Integral
+import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
+import Mathlib.Probability.Distributions.Uniform
+import Mathlib.MeasureTheory.Order.Group.Lattice
 
 open MeasureTheory Set Real
 open scoped ENNReal
@@ -16,17 +16,17 @@ namespace TensorEngine.VardimReal
 
 section Core
 
-variable {X : Type*} [MeasurableSpace X] {ν : Measure X}
+variable {X : Type*} [MeasurableSpace X] {ρ : Measure X}
 
 /-- Tail bound (5.17) at a deterministic level `t ≥ 1`, with clipping level `K = t^(1/(2a))`. -/
 theorem clipped_tail_le {q a P : ℕ} (ha : 1 ≤ a) (hP : P ≤ a) {C₁ C₂ : ℝ} (hC₁ : 0 ≤ C₁)
     (hC₂ : 0 ≤ C₂) {Y : X → ℝ} {Z : ℝ → X → ℝ} (hZ : ∀ K, Measurable (Z K)) (hY : Measurable Y)
     (hmom : ∀ K : ℝ, 1 ≤ K →
-      ∫⁻ x, ENNReal.ofReal (|Z K x| ^ (4 * q)) ∂ν ≤ ENNReal.ofReal (C₁ * K ^ (4 * q * P)))
+      ∫⁻ x, ENNReal.ofReal (|Z K x| ^ (4 * q)) ∂ρ ≤ ENNReal.ofReal (C₁ * K ^ (4 * q * P)))
     (herr : ∀ K : ℝ, 1 ≤ K →
-      ∫⁻ x, ENNReal.ofReal ((Y x - Z K x) ^ 2) ∂ν ≤ ENNReal.ofReal (C₂ / K ^ (2 * a * (q + 1))))
+      ∫⁻ x, ENNReal.ofReal ((Y x - Z K x) ^ 2) ∂ρ ≤ ENNReal.ofReal (C₂ / K ^ (2 * a * (q + 1))))
     {t : ℝ} (ht : 1 ≤ t) :
-    ν {x | t < |Y x|} ≤
+    ρ {x | t < |Y x|} ≤
       ENNReal.ofReal (2 ^ (4 * q) * C₁ * t ^ (-(2 * q : ℝ)) + 4 * C₂ * t ^ (-((q : ℝ) + 3))) := by
   have ht0 : 0 < t := by linarith
   set K := t ^ (1 / (2 * a : ℝ)) with hKdef
@@ -52,7 +52,7 @@ theorem clipped_tail_le {q a P : ℕ} (ha : 1 ≤ a) (hP : P ≤ a) {C₁ C₂ :
       rw [← sq_abs (Y x - Z K x)]
       exact pow_le_pow_left₀ (by positivity) hlt.le 2
   have hε (n : ℕ) : ENNReal.ofReal ((t / 2) ^ n) ≠ 0 := (ENNReal.ofReal_pos.2 (by positivity)).ne'
-  have h1 : ν {x | ENNReal.ofReal ((t / 2) ^ (4 * q)) ≤ ENNReal.ofReal (|Z K x| ^ (4 * q))} ≤
+  have h1 : ρ {x | ENNReal.ofReal ((t / 2) ^ (4 * q)) ≤ ENNReal.ofReal (|Z K x| ^ (4 * q))} ≤
       ENNReal.ofReal (2 ^ (4 * q) * C₁ * t ^ (-(2 * q : ℝ))) := by
     refine (meas_ge_le_lintegral_div (by fun_prop) (hε _) ENNReal.ofReal_ne_top).trans ?_
     refine (ENNReal.div_le_div_right (hmom K hK1) _).trans ?_
@@ -68,7 +68,7 @@ theorem clipped_tail_le {q a P : ℕ} (ha : 1 ≤ a) (hP : P ≤ a) {C₁ C₂ :
           rw [div_pow]
           field_simp
           ring
-  have h2 : ν {x | ENNReal.ofReal ((t / 2) ^ 2) ≤ ENNReal.ofReal ((Y x - Z K x) ^ 2)} ≤
+  have h2 : ρ {x | ENNReal.ofReal ((t / 2) ^ 2) ≤ ENNReal.ofReal ((Y x - Z K x) ^ 2)} ≤
       ENNReal.ofReal (4 * C₂ * t ^ (-((q : ℝ) + 3))) := by
     refine (meas_ge_le_lintegral_div (by fun_prop) (hε _) ENNReal.ofReal_ne_top).trans ?_
     refine (ENNReal.div_le_div_right (herr K hK1) _).trans ?_
@@ -78,7 +78,7 @@ theorem clipped_tail_le {q a P : ℕ} (ha : 1 ≤ a) (hP : P ≤ a) {C₁ C₂ :
       pow_mul, hK]
     field_simp
     ring
-  calc ν {x | t < |Y x|} ≤ _ := measure_mono hsub
+  calc ρ {x | t < |Y x|} ≤ _ := measure_mono hsub
     _ ≤ _ := measure_union_le _ _
     _ ≤ _ := add_le_add h1 h2
     _ = _ := (ENNReal.ofReal_add (by positivity) (by positivity)).symm
@@ -124,38 +124,38 @@ theorem lintegral_Ioi_tail {q : ℕ} (hq : 1 ≤ q) {A B : ℝ} (hA : 0 ≤ A) (
   ring
 
 /-- Moment bound (5.13) on any probability space, from (5.14) and (5.15). -/
-theorem moment_of_clipped_approx [IsProbabilityMeasure ν] {q a P : ℕ} (hq : 1 ≤ q) (ha : 1 ≤ a)
+theorem moment_of_clipped_approx [IsProbabilityMeasure ρ] {q a P : ℕ} (hq : 1 ≤ q) (ha : 1 ≤ a)
     (hP : P ≤ a) {C₁ C₂ : ℝ} (hC₁ : 0 ≤ C₁) (hC₂ : 0 ≤ C₂) {Y : X → ℝ} {Z : ℝ → X → ℝ}
     (hZ : ∀ K, Measurable (Z K)) (hY : Measurable Y)
     (hmom : ∀ K : ℝ, 1 ≤ K →
-      ∫⁻ x, ENNReal.ofReal (|Z K x| ^ (4 * q)) ∂ν ≤ ENNReal.ofReal (C₁ * K ^ (4 * q * P)))
+      ∫⁻ x, ENNReal.ofReal (|Z K x| ^ (4 * q)) ∂ρ ≤ ENNReal.ofReal (C₁ * K ^ (4 * q * P)))
     (herr : ∀ K : ℝ, 1 ≤ K →
-      ∫⁻ x, ENNReal.ofReal ((Y x - Z K x) ^ 2) ∂ν ≤ ENNReal.ofReal (C₂ / K ^ (2 * a * (q + 1)))) :
-    ∫⁻ x, ENNReal.ofReal (|Y x| ^ q) ∂ν ≤
+      ∫⁻ x, ENNReal.ofReal ((Y x - Z K x) ^ 2) ∂ρ ≤ ENNReal.ofReal (C₂ / K ^ (2 * a * (q + 1)))) :
+    ∫⁻ x, ENNReal.ofReal (|Y x| ^ q) ∂ρ ≤
       ENNReal.ofReal (1 + 2 ^ (4 * q) * C₁ + 4 * q / 3 * C₂) := by
   have hq0 : (0 : ℝ) < q := by exact_mod_cast hq
-  have hcake := lintegral_rpow_eq_lintegral_meas_lt_mul ν (f := fun x => |Y x|)
+  have hcake := lintegral_rpow_eq_lintegral_meas_lt_mul ρ (f := fun x => |Y x|)
     (ae_of_all _ fun x => abs_nonneg _) hY.abs.aemeasurable hq0
   simp only [rpow_natCast] at hcake
   rw [hcake, ← Ioc_union_Ioi_eq_Ioi zero_le_one,
     lintegral_union measurableSet_Ioi Ioc_disjoint_Ioi_same]
-  have h01 : ∫⁻ t in Ioc (0 : ℝ) 1, ν {x | t < |Y x|} * ENNReal.ofReal (t ^ ((q : ℝ) - 1)) ≤
+  have h01 : ∫⁻ t in Ioc (0 : ℝ) 1, ρ {x | t < |Y x|} * ENNReal.ofReal (t ^ ((q : ℝ) - 1)) ≤
       ENNReal.ofReal (1 / q) := by
     rw [← lintegral_Ioc_rpow_sub_one hq]
     refine setLIntegral_mono (by fun_prop) fun t _ => ?_
-    calc ν {x | t < |Y x|} * ENNReal.ofReal (t ^ ((q : ℝ) - 1))
+    calc ρ {x | t < |Y x|} * ENNReal.ofReal (t ^ ((q : ℝ) - 1))
         ≤ 1 * ENNReal.ofReal (t ^ ((q : ℝ) - 1)) := by
           gcongr
           exact prob_le_one
       _ = _ := one_mul _
-  have h1i : ∫⁻ t in Ioi (1 : ℝ), ν {x | t < |Y x|} * ENNReal.ofReal (t ^ ((q : ℝ) - 1)) ≤
+  have h1i : ∫⁻ t in Ioi (1 : ℝ), ρ {x | t < |Y x|} * ENNReal.ofReal (t ^ ((q : ℝ) - 1)) ≤
       ENNReal.ofReal (2 ^ (4 * q) * C₁ / q + 4 * C₂ / 3) := by
     rw [← lintegral_Ioi_tail hq (by positivity : (0 : ℝ) ≤ 2 ^ (4 * q) * C₁)
       (by positivity : (0 : ℝ) ≤ 4 * C₂)]
     refine setLIntegral_mono (by fun_prop) fun t ht => ?_
     have ht1 : 1 ≤ t := (mem_Ioi.1 ht).le
     have ht0 : 0 < t := by linarith
-    calc ν {x | t < |Y x|} * ENNReal.ofReal (t ^ ((q : ℝ) - 1))
+    calc ρ {x | t < |Y x|} * ENNReal.ofReal (t ^ ((q : ℝ) - 1))
         ≤ ENNReal.ofReal (2 ^ (4 * q) * C₁ * t ^ (-(2 * q : ℝ)) + 4 * C₂ * t ^ (-((q : ℝ) + 3))) *
             ENNReal.ofReal (t ^ ((q : ℝ) - 1)) := by
           gcongr
@@ -211,7 +211,7 @@ theorem adaptive_clipping_closes_moments [IsProbabilityMeasure μ] {q a P : ℕ}
   have hY : Measurable fun p : Ω × ι => y p.2 p.1 := measurable_from_prod_countable_left hy
   rw [← lintegral_prod_uniform (F := fun i ω => |y i ω| ^ q) (fun i => (hy i).abs.pow_const _)
     fun _ _ => by positivity]
-  refine moment_of_clipped_approx (ν := μ.prod (PMF.uniformOfFintype ι).toMeasure) hq ha hP hC₁ hC₂
+  refine moment_of_clipped_approx (ρ := μ.prod (PMF.uniformOfFintype ι).toMeasure) hq ha hP hC₁ hC₂
     (Y := fun p => y p.2 p.1)
     (Z := fun K p => z K p.2 p.1) (fun K => measurable_from_prod_countable_left (hz K)) hY
     (fun K hK => ?_) fun K hK => ?_
@@ -222,29 +222,6 @@ theorem adaptive_clipping_closes_moments [IsProbabilityMeasure μ] {q a P : ℕ}
       (fun i => ((hy i).sub (hz K i)).pow_const _) fun _ _ => by positivity]
     exact herr K hK
 
-/-- Bochner form of (5.13): the averaged `q`-moment is integrable and bounded. -/
-theorem adaptive_clipping_closes_moments_integral [IsProbabilityMeasure μ] {q a P : ℕ}
-    (hq : 1 ≤ q) (ha : 1 ≤ a) (hP : P ≤ a) {C₁ C₂ : ℝ} (hC₁ : 0 ≤ C₁) (hC₂ : 0 ≤ C₂)
-    {y : ι → Ω → ℝ} {z : ℝ → ι → Ω → ℝ} (hy : ∀ i, Measurable (y i))
-    (hz : ∀ K i, Measurable (z K i))
-    (hmom : ∀ K : ℝ, 1 ≤ K →
-      ∫⁻ ω, ENNReal.ofReal ((∑ i, |z K i ω| ^ (4 * q)) / Fintype.card ι) ∂μ ≤
-        ENNReal.ofReal (C₁ * K ^ (4 * q * P)))
-    (herr : ∀ K : ℝ, 1 ≤ K →
-      ∫⁻ ω, ENNReal.ofReal ((∑ i, (y i ω - z K i ω) ^ 2) / Fintype.card ι) ∂μ ≤
-        ENNReal.ofReal (C₂ / K ^ (2 * a * (q + 1)))) :
-    Integrable (fun ω => (∑ i, |y i ω| ^ q) / Fintype.card ι) μ ∧
-      ∫ ω, (∑ i, |y i ω| ^ q) / Fintype.card ι ∂μ ≤ 1 + 2 ^ (4 * q) * C₁ + 4 * q / 3 * C₂ := by
-  have hle := adaptive_clipping_closes_moments hq ha hP hC₁ hC₂ hy hz hmom herr
-  have hnn : 0 ≤ᵐ[μ] fun ω => (∑ i, |y i ω| ^ q) / Fintype.card ι :=
-    ae_of_all _ fun _ => by positivity
-  have hm : AEStronglyMeasurable (fun ω => (∑ i, |y i ω| ^ q) / Fintype.card ι) μ :=
-    ((Finset.measurable_sum _ fun i _ => (hy i).abs.pow_const _).div_const _).aestronglyMeasurable
-  refine ⟨⟨hm, (hasFiniteIntegral_iff_ofReal hnn).2 (hle.trans_lt ENNReal.ofReal_lt_top)⟩, ?_⟩
-  rw [integral_eq_lintegral_of_nonneg_ae hnn hm]
-  exact ENNReal.toReal_le_of_le_ofReal (by positivity) hle
-
 end TensorEngine.VardimReal
 
 #print axioms TensorEngine.VardimReal.adaptive_clipping_closes_moments
-#print axioms TensorEngine.VardimReal.adaptive_clipping_closes_moments_integral

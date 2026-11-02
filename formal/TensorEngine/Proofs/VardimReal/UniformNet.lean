@@ -176,6 +176,10 @@ structure Balanced (R ν : ℝ) : Prop where
   lower : ∀ c, ν ≤ N c
   upper : ∀ c, (N c : ℝ) ≤ R * ν
 
+/-- Every class has positive size. -/
+theorem Balanced.pos {C : Type} {N : C → ℕ} {R ν : ℝ} (hB : Balanced N R ν) (c : C) : 0 < N c := by
+  exact_mod_cast (show (0 : ℝ) < N c by linarith [hB.one_le, hB.lower c])
+
 /-- `log 9 < 3`, the net-cardinality constant of (2.5) against `e³`. -/
 theorem log_nine_lt_three : Real.log 9 < 3 := by
   rw [Real.log_lt_iff_lt_exp (by norm_num), show (3 : ℝ) = 3 / 2 + 3 / 2 by norm_num, Real.exp_add]

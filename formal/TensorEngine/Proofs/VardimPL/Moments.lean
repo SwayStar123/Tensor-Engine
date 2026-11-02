@@ -71,7 +71,7 @@ private theorem lintegral_empMoment_step (P : PLProgram S T L p) (hb : ∀ k < T
     positivity
   refine ⟨hM0, ?_⟩
   set n := N (S.outputClass k)
-  have hn0 : (0 : ℝ) < n := by linarith [hB.one_le, hB.lower (S.outputClass k)]
+  have hn0 : (0 : ℝ) < n := by exact_mod_cast hB.pos (S.outputClass k)
   rcases Nat.eq_zero_or_pos q with rfl | hq
   · have h1 : ∀ W, empMoment S N W k 0 = 1 := fun W => by simp [empMoment, n, hn0.ne']
     simp_rw [h1]

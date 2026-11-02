@@ -25,12 +25,6 @@ private theorem eLpNorm_le_of_forall_le {Ω : Type*} [MeasurableSpace Ω] {P : M
 
 variable {C : Type} [DecidableEq C] (S : Spec C) {N : C → ℕ} {T : ℕ} {L B R ν J : ℝ}
 
-/-- A coordinate of `outVec` is the evaluator's coordinate. -/
-private theorem outVec_apply (W : WIdx S N → ℝ) {k : ℕ} (hk : k < T) (i : Fin (N (S.outputClass k))) :
-    outVec S N W k i = execute S N W T ⟨k, hk⟩ i := by
-  rw [execute_eq_outVec]
-  simp [extend]
-
 /-- p7c (3.4)–(3.5): every executed coordinate has `L^{2a}` norm at most `lipMoment R J B a k · (1+L)^k`,
 uniformly in the widths. -/
 theorem eLpNorm_outVec_le (P : LipschitzProgram S T L) (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B)
@@ -113,7 +107,7 @@ theorem lintegral_empMoment_le (P : LipschitzProgram S T L) (hb : ∀ k < T, |S.
     unfold lipMoment
     positivity
   set n := N (S.outputClass k)
-  have hn0 : (0 : ℝ) < n := by linarith [hB.one_le, hB.lower (S.outputClass k)]
+  have hn0 : (0 : ℝ) < n := by exact_mod_cast hB.pos (S.outputClass k)
   have hn : (n : ℝ≥0∞) ≠ 0 := by exact_mod_cast hn0.ne'
   have hm : ∀ i : Fin n, Measurable fun W => outVec S N W k i := fun i => by
     simpa only [← outVec_apply S _ hk i] using
