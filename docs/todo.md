@@ -713,11 +713,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        internals stay unobservable. Gate 1a.1 (PROTOCOL change log to 2026-11-01) reads each quantity at its step
        (`validate._reading`), a stack at its block average, deltas and the res logits' gradients as intervals
        (`Check.bound`), in float64 at 49 seeds with a per-run family-wise bound (`coord.conformance_failures`); its
-       DeepSeek result: TBD. Open:
-       - wkv's width delta (`dec.0.attn.body.wkv.weight`, -0.44 against 0; findings 2026-11-01 "Gate 1a.1's
-         references"): its own term and W₀Δx are both n⁰, at a 3× constant ratio, and W₀Δx's built part has a small
-         constant (crossover near n ≈ 4400): ratios of constants across parameter groups, which the exponent-only
-         reference cannot carry;
+       result at 49 seeds, float64: Llama 204 / 204, DeepSeek 2702 / 2703. Open:
+       - wkv's width delta (`dec.0.attn.body.wkv.weight`, -0.41 ± 0.01 against 0; findings 2026-11-01 "Gate 1a.1's
+         references"): its own term follows the sign-coherence law at the run's 256 positions (-0.25 to -0.30,
+         measured -0.22), which the reference's equal constants read at P_eff = the base fan-in. Fix: evaluate
+         count-dependent laws at the run's counts (positions, top-k, members' base fans; reading P alone moves 24
+         experts checks out, branch `t38-sign`), a count-valued evaluation of the rule quantities;
        - mHC: the row-sum half of `MARGINAL_CONTRACTION` is not formalised; the read gates' finite-depth residue at 2
          blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after; findings 2026-10-31) stays in the depth fit;
        - **engine:** in float32 / bf16 DeepSeek's res-logit gradients sit at the rounding floor (u times the raw mixing

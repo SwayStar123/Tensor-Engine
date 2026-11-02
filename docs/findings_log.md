@@ -31,7 +31,14 @@ The measurements behind PROTOCOL 1a.1's change-log entries of 2026-10-31 and 202
   the structural low end) and the 3× a ratio of constants across parameter groups, neither an exponent, so nothing in
   it places the crossover.
 
-**49-seed float64 result:** TBD (lead fills in)
+**49-seed float64 result** (coord.py's call; experiments/release scratch run, 9.7 h CPU): DeepSeek 2702 of 2703 checks
+conform, the one miss wkv's width delta, -0.41 ± 0.01 against 0; Llama 204 of 204. The own term is the sign update's
+coherence crossover at the run's positions: n²/P_eff + n (`SIGN_UPDATE_COHERENCE`) at P = 2 x 128 = 256 gives -0.25
+(unit constants) to -0.30 (exact), measured -0.22 (probe, 2 seeds; fitted P_eff 185, 152, 189 at widths 128-512, flat
+as the law says, below 256 by correlated positions). The reference's equal constants read P_eff as the base fan-in.
+Reading P alone as the run's count clears wkv but moves 36 experts-axis references up (24 new misses): the routed
+law's top-k and the members' base fans need their counts too (branch `t38-sign`, not merged). Open: a count-valued
+evaluation of count-dependent laws (todo P0.10 item 2).
 
 ## 2026-11-01 — The init reading averages a use over its own positions
 
