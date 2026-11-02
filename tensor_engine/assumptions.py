@@ -54,8 +54,8 @@ class Propagation:
     part's exponent relative to |dx|: 0 (the whole change is built: the operator-norm bound), a negative exponent (a
     vanishing share, e.g. a use that is one of many consumers of the gradient; an `Envelope` where it depends on how the
     axes grow together), or None (nothing is built: the change is independent of W, as a dropout mask's noise is).
-    ``default`` is read for the uses not listed (0: fully built, the worst case). Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not
-    exceed the CLT one)."""
+    ``default`` is read for the uses not listed (0: fully built, the worst case). Only uses with fan_in > fan_out on
+    some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT one)."""
     shares: tuple[tuple[str, Mono | Envelope | None], ...] = ()
     default: Mono | None = Mono()
 
@@ -273,13 +273,6 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push sum their "
     "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
     consequence=("forced_response_near_identity",),
-)
-
-HELD_INITS = Stated(
-    "inits held on joint rays",
-    "Where several axes grow together, every init but a crossed fan's (`solve._crossed_fans`) keeps the product of its "
-    "per-axis rules: stable, but its joint maximality is not checked (the joint rays' learning rates and multipliers "
-    "are solved at those inits).",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(

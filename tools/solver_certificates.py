@@ -40,8 +40,8 @@ def derivations():
     """Name -> (description, call of derive), on the reference models of tensor_engine/model_zoo/models.py."""
     from tensor_engine import ADAM, MUON, SGD, Mono, derive_for
     from fractions import Fraction
-    from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
-    from tests.test_coherence import mlp_with_positions   # Adam's coherence envelope min(n^-1/2, sqrt(P)/n)
+    from tensor_engine.model_zoo.models import (attention_block, deep_transformer, mlp, mlp_with_positions,
+                                                prenorm_tanh_stack, transformer)
     from tests.test_pretrained_pins import stack
     from tests.tp_models import attention_graph, unit
 

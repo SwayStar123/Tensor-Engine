@@ -18,10 +18,10 @@ from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.graph import Param
 from tensor_engine.lp import Polyhedron, exact_dual, farkas_support
-from tensor_engine.model_zoo.models import deep_transformer, hourglass, mlp, readout_into_stack, transformer
+from tensor_engine.model_zoo.models import (deep_transformer, hourglass, mlp, mlp_with_positions, readout_into_stack,
+                                           transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
-from tests.test_coherence import mlp_with_positions
 
 F = Fraction
 A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
@@ -167,7 +167,6 @@ def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
 @pytest.mark.parametrize("rows, expected", [([], "kUnbounded"), ([([1.0, 0.0], -1.0), ([-1.0, 0.0], -1.0)], "kInfeasible")])
 def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expected):
     """HiGHS may answer "unbounded or infeasible"; `_run` settles it (feasible rows: unbounded) and leaves the objective."""
-
     status = highspy.HighsModelStatus
     lp = highspy.HighsLp()
     lp.num_col_, lp.num_row_ = 2, len(rows)
@@ -199,7 +198,6 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
 
 @pytest.mark.parametrize("infeasible", [True, False])
 def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
-
     graph = SimpleNamespace(params={})
     variable = Var("mu", "weight")
     unmet, conflicts = {}, {}
@@ -232,7 +230,6 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
 
 def test_couplings_combine_independent_axis_groups(monkeypatch):
     """Independent envelopes f=min(a,b) and g=min(c,d) combine into all four pieces of f + g."""
-
     axes = ["a", "b", "c", "d"]
     variable = Var("mu", "weight")
 
@@ -260,7 +257,6 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
 
 def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
     """An exact component must not overwrite a sampled coupling of the same variable."""
-
     axes = ["a", "b", "c", "d"]
     variable = Var("mu", "weight")
     left, right = Var("bound", "left"), Var("bound", "right")
@@ -346,7 +342,6 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
-
     variable = Var("mu", "weight")
 
     def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
@@ -367,7 +362,6 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
 
 def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
     """A verified piece is adopted even when the old small ray grid cannot see it."""
-
     variable = Var("mu", "weight")
     bounds = (Mono.of(u=1, v=F(-1499, 1000)),
               Mono.of(u=-1, v=F(1501, 1000)), Mono())
@@ -387,7 +381,6 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
 
 
 def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
-
     variable = Var("mu", "weight")
     interior = solve._rays(2, (1, 2, 4))
     failed_ray = interior[len(interior) // 2]
@@ -426,7 +419,6 @@ def test_coupled_unmet_is_reported_when_axis_checks_pass():
 
 @pytest.mark.parametrize("coefficient", [-1.0, 1.0])
 def test_polyhedron_equality_dual_certifies_objective(coefficient):
-
     rows = [({0: F(1)}, F(2))]
     equalities = [({0: F(1)}, F(1))]
     result = Polyhedron(rows, 1).maximize({0: coefficient}, equalities=equalities)
@@ -914,7 +906,6 @@ def test_only_a_floated_crossed_init_is_recorded():
 def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch):
     """When a component's atlas is not certified, its inits are held and the searches its diagonal solve made with them
     free are discarded from the live context lists, the first pair's too (an empty live list is still the live one)."""
-
     variable = Var("sigma", "w")
     made = []
 

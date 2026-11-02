@@ -8,16 +8,7 @@ from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
-from tensor_engine.model_zoo.models import mlp
-
-
-def mlp_with_positions():
-    graph = Graph(positions=Mono.of(positions=1))
-    d_in, hidden, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
-    value = graph.act(graph.linear(graph.input("x", d_in), hidden, "W_in"), "relu")
-    value = graph.act(graph.linear(value, hidden, "W_h"), "relu")
-    graph.loss(graph.linear(value, d_out, "W_out"))
-    return graph
+from tensor_engine.model_zoo.models import mlp, mlp_with_positions
 
 
 def test_derivation_exposes_exact_certificates():

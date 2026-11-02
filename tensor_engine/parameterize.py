@@ -112,7 +112,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         raise ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
-                         "the gradient does not support (`solve._for`): derive it with derive_for(graph, optimizer)")
+                         "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
+                         "them at their init")
     rules = {}
     positions = d.graph.positions
     if training and positions.axes & (B + D).axes:
