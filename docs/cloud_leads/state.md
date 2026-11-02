@@ -31,6 +31,7 @@ every line as predicted).
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | reviewed, fixed (head f2f302c); train 5 |
+| #84 | 48 | HDiT independent stage widths/depths: crossed-fan inits and grown-starts stream reading in `solve` (general), four-axis CPU coord check, pre-registered CPU transfer, JUPITER bundle | done, stacked on #53. The coord check fails along w_outer up to width 1024 (crossover not established); CPU transfer: no sweep passes its gate (noisy proxy); fast tier 9866/0. Self-check sent (crossover width from theory, SGD per-stream reading, the moe_block SGD 80 s regression, a non-HDiT graph test). The JUPITER bundle is for the user to submit after merge |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
 | #59 | 8 | lint part 2 (gauge, starvation, fading; per-entry liveness; identical-writes engine fix) | self-check done (head 2f3fe63e); train 5; resolve with #57: router flagged starved under `norm_topk_prob=False` |
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
