@@ -125,19 +125,20 @@ def keymask_visible_counts_scaling : Prop :=
   ∀ (N a b : ℝ), 0 < N →
     N ^ a / N ^ b = N ^ ((1 : ℝ) * a + (-1 : ℝ) * b)
 
-/-- Over T positions, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key s < T to exactly min(w, T - s) queries. Block causality (entry i visible to query t iff floor(t / r) > i) shows entry i to exactly T - r (i + 1) queries t < T when r (i + 1) <= T: Theta(T) for i <= T / (2 r). A top-k selection over K keys that shows each of Q queries exactly k keys has column counts summing to Q k: a key is seen by k Q / K queries on average. Exponent reading (top-k) with k = N^count, Q = N^queries, K = N^keys: count + queries - keys (a window's count is its own size, block causality's the queries').
-    Used by: the keymask primitive's builder: the number of queries that see a key, which the keys' and values' gradient rules read (contract / attend ``queries``; top-k: count + queries - keys in exponents).
+/-- Over T positions, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key s < T to exactly min(w, T - s) queries. Block causality (entry i visible to query t iff floor(t / r) > i) shows entry i to exactly T - r (i + 1) queries t < T when r (i + 1) <= T: Theta(T) for i <= T / (2 r). The queries selecting key j in a top-k selection over Q queries number at most Q, with equality when every query selects j (a learned selector may pick the same keys for all queries). Exponent reading: the largest column count, a window's w, block causality's and top-k's Q = N^queries.
+    Used by: the keymask primitive's builder: the largest number of queries that see a key, which the keys' and values' gradient rules read (contract / attend ``queries``; top-k: the queries' count Q).
     Read by (generated): primitives.keymask.Keymask.keymask. -/
 def keymask_attending_counts_identity : Prop :=
   (∀ (T s w : ℕ), s < T → ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s)) ∧
     (∀ (T r i : ℕ), 0 < r → r * (i + 1) ≤ T →
       ((Finset.range T).filter (fun t => i < t / r)).card = T - r * (i + 1)) ∧
-    ∀ (Q K k : ℕ) (V : Fin Q → Finset (Fin K)), (∀ q, (V q).card = k) →
-      ∑ j, (Finset.univ.filter (fun q => j ∈ V q)).card = Q * k
+    ∀ (Q K : ℕ) (V : ℕ → Finset (Fin K)) (j : Fin K),
+      ((Finset.range Q).filter (fun q => j ∈ V q)).card ≤ Q ∧
+        ((∀ q, q < Q → j ∈ V q) → ((Finset.range Q).filter (fun q => j ∈ V q)).card = Q)
 
 /-- Exponent reading of `keymask_attending_counts_identity` (coefficients generated from the engine). -/
 def keymask_attending_counts_scaling : Prop :=
-  ∀ (N a b c : ℝ), 0 < N →
-    N ^ a * N ^ b / N ^ c = N ^ ((1 : ℝ) * a + (1 : ℝ) * b + (-1 : ℝ) * c)
+  ∀ (N a : ℝ), 0 < N →
+    N ^ a = N ^ ((1 : ℝ) * a)
 
 end TensorEngine

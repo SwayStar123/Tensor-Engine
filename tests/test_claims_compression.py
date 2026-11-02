@@ -68,7 +68,7 @@ def test_readings():
     assert SINK_SOFTMAX_NORMALISATION.exponent(keys=k) == [-k]
     assert KEYMASK_RESTRICTION.exponent(x=v) == [v]
     assert KEYMASK_VISIBLE_COUNTS.exponent(seq=k, ratio=n) == [k - n]
-    assert KEYMASK_ATTENDING_COUNTS.exponent(count=v, queries=k, keys=n) == [v + k - n]
+    assert KEYMASK_ATTENDING_COUNTS.exponent(queries=k) == [k]
 
 
 # ---------------------------------------------------------------- (b) the identities
@@ -242,10 +242,10 @@ def test_keymask_reads_its_claims(monkeypatch):
                 _with_terms(KEYMASK_VISIBLE_COUNTS, ((("seq", F(1)), ("ratio", F(-2))),)))
     assert g.keymask(s, "m2", "blocks", block=block).producer.attrs["keys"] == Mono.of(seq=1, compression=-2)
     patch_claim(monkeypatch, C, "KEYMASK_ATTENDING_COUNTS",
-                _with_terms(KEYMASK_ATTENDING_COUNTS, ((("count", F(1)), ("queries", F(2)), ("keys", F(-1))),)))
+                _with_terms(KEYMASK_ATTENDING_COUNTS, ((("queries", F(2)),),)))
     fresh = g.contract(x, x, over=d, name="s2")
     picked = g.keymask(fresh, "m3", "topk", selector=fresh, count=g.dim("k", width=1)).producer
-    assert picked.attrs["queries"] == fresh.producer.attrs["queries"] == Mono.of(width=1, seq=1)
+    assert picked.attrs["queries"] == fresh.producer.attrs["queries"] == 2 * Mono.of(seq=1)
 
 
 # ---------------------------------------------------------------- (d) Lean templates

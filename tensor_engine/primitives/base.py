@@ -440,7 +440,7 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
-    def visible(self, op: Op) -> "Visible | None":
+    def pair_counts(self, op: Op) -> "PairCounts | None":
         """Which (query, key) pairs the op's pairwise output shows, as counts (a key mask, a softmax over keys, their
         concatenation along keys, dropout of one); None: the op says nothing about it. A softmax built on such a tensor
         and an attend reading its probabilities take it as their ``keys`` / ``queries`` when not given
@@ -681,16 +681,16 @@ def weight_std(op: Op, ctx) -> float:
     return stored_std(op, ctx) * ctx.multiplier(op)
 
 
-class Visible(NamedTuple):
+class PairCounts(NamedTuple):
     """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow."""
     keys: Mono
     queries: Mono
 
 
-def visible(t) -> Visible | None:
-    """The pair visibility of a pairwise tensor from its producer (`Primitive.visible`), or None."""
+def pair_counts(t) -> PairCounts | None:
+    """The pair counts of a pairwise tensor from its producer (`Primitive.pair_counts`), or None."""
     from . import of
-    return None if t.producer is None else of(t.producer).visible(t.producer)
+    return None if t.producer is None else of(t.producer).pair_counts(t.producer)
 
 
 def count_attrs(key_count) -> dict:

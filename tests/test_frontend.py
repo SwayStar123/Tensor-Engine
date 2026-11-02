@@ -3542,6 +3542,9 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
         _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(config))
 
 
+ATTENDING_ROUTES = ["sdpa_none", "sdpa_causal", "sdpa_window", "mha_none", "mha_causal", "mha_window"]
+
+
 class AttendingRoute(nn.Module):
     """Cross-attention of ``query`` positions over ``key`` memory positions through SDPA or nn.MultiheadAttention,
     keeping the executed visibility (query, key) as a plain attribute for the test."""
@@ -3566,14 +3569,12 @@ class AttendingRoute(nn.Module):
         return self.attn(query, memory, memory, attn_mask=mask, need_weights=False)[0]
 
 
-@pytest.mark.parametrize("route", ["sdpa_none", "sdpa_causal", "sdpa_window", "mha_none", "mha_causal", "mha_window"])
-@pytest.mark.parametrize("growing_window", [False, True])
+@pytest.mark.parametrize("route, growing_window", [(route, False) for route in ATTENDING_ROUTES]
+                         + [(route, True) for route in ATTENDING_ROUTES if route.endswith("window")])
 def test_traced_attention_records_the_queries_that_see_each_key(route, growing_window):
     """contract / softmax / attend (and a window's keymask) record the queries that see a key: the scaling of the
     executed visibility's largest column count, read here independently from each build's mask; it differs from the
     keys a query sees (cross-attention over a longer memory; a window shows a key to at most w queries)."""
-    if growing_window and not route.endswith("window"):
-        pytest.skip("only a window mask has a window")
     axes = {"width": (8, 16), "query": (6, 12), "key": (16, 32), **({"window": (2, 4)} if growing_window else {})}
     base = {axis: sizes[0] for axis, sizes in axes.items()}
 
@@ -3592,6 +3593,35 @@ def test_traced_attention_records_the_queries_that_see_each_key(route, growing_w
     kinds = ("contract", "softmax", "attend") + (("keymask",) if route.endswith("window") else ())
     for kind in kinds:
         assert next(op for op in traced.graph.ops if op.kind == kind).attrs["queries"] == expected, kind
+
+
+class WrittenCrossAttention(nn.Module):
+    """softmax(q k^T) with dropout on the probabilities, times v, written out over ``query`` positions attending a
+    ``key``-position memory."""
+
+    def __init__(self, width, query=6, key=16):
+        super().__init__()
+        self.width, self.query, self.key = width, query, key
+        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+        self.drop = nn.Dropout(0.1)
+
+    def forward(self, query, memory):
+        probs = self.drop(F.softmax(self.q(query) @ self.k(memory).transpose(-2, -1) / math.sqrt(self.width), dim=-1))
+        return probs @ self.v(memory)
+
+
+@pytest.mark.parametrize("grown", ["query", "key"])
+def test_written_cross_attention_records_the_traced_pair_counts(grown):
+    """Every query sees every key (the traced key extent), and the largest number of queries seeing a key is the
+    query extent; each is recorded on the contract, softmax and attend from the traced extents alone."""
+    axes = {"width": (8, 16), grown: (6, 12) if grown == "query" else (16, 32)}
+    example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in (m.query, m.key))  # noqa: E731
+    traced = trace(lambda **config: WrittenCrossAttention(**config).train(), example, widths=None, axes=axes,
+                   layouts={"query": "BTF", "memory": "BTF"})
+    for kind in ("contract", "softmax", "attend"):
+        op = next(op for op in traced.graph.ops if op.kind == kind and "keys" in op.attrs)
+        assert (op.attrs["keys"], op.attrs["queries"]) == (Mono.of(key=1) if grown == "key" else Mono(),
+                                                           Mono.of(query=1) if grown == "query" else Mono()), kind
 
 
 def test_attention_masks_reject_missing_rules_precisely():

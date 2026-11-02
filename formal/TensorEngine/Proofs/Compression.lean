@@ -402,14 +402,14 @@ theorem keymask_attending_counts_identity_holds : keymask_attending_counts_ident
       rw [this]
       omega
     rw [h, Nat.card_Ico]
-  · intro Q K k V hV
-    simp only [Finset.card_filter]
-    rw [Finset.sum_comm]
-    simp only [← Finset.card_filter, Finset.filter_mem_eq_inter, Finset.univ_inter, hV,
-      Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul]
+  · intro Q K V j
+    refine ⟨?_, fun hall => ?_⟩
+    · calc _ ≤ (Finset.range Q).card := Finset.card_filter_le _ _
+        _ = Q := Finset.card_range Q
+    · rw [Finset.filter_true_of_mem fun q hq => hall q (Finset.mem_range.1 hq), Finset.card_range]
 
 theorem keymask_attending_counts_scaling_holds : keymask_attending_counts_scaling := by
-  intro N a b c hN
-  rw [one_mul, one_mul, neg_one_mul, ← sub_eq_add_neg, Real.rpow_sub hN, Real.rpow_add hN]
+  intro N a hN
+  rw [one_mul]
 
 end TensorEngine

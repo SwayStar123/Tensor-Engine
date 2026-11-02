@@ -246,49 +246,76 @@ def test_softmax_of_masked_scores_is_the_restricted_softmax():
 
 # ----- keymask: rules and the visible-key extension point --------------------------------------------------------------
 
-def _keymask_graph(mode, seq=T):
+def _keymask_graph(mode, seq=T, count=4):
+    """A single attention head whose scores are restricted by ``mode`` ("window", "blocks", "topk" by a selector) or not
+    at all ("causal" / "none": the softmax's own mask)."""
     g = Graph(seq=seq)
     d, hd, block = g.dim("d", width=1), g.dim("hd"), g.dim("block", compression=1)
+    count = g.dim("w", seq=1) if count == "grown" else count
     h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
     q, k = g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k")
     if mode == "blocks":
         k = g.pool(k, g.linear(h, hd, "W_z"), block, "k_pooled", bias=False)
     scores = g.contract(q, k, over=hd, name="scores")
-    masked = g.keymask(scores, "masked", mode, count=4 if mode != "blocks" else None,
-                       block=block if mode == "blocks" else None)
-    probs = g.softmax(masked, "probs", mask="none")
+    if mode in ("window", "blocks", "topk"):
+        selector = g.contract(g.linear(h, hd, "W_a"), g.linear(h, hd, "W_b"), over=hd, name="sel")
+        scores = g.keymask(scores, "masked", mode, count=None if mode == "blocks" else count,
+                           block=block if mode == "blocks" else None, selector=selector if mode == "topk" else None)
+    probs = g.softmax(scores, "probs", mask=mode if mode in ("causal", "none") else "none")
     g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v") if mode != "blocks" else k, "att"), g.dim("c"), "out"))
     return g, {op.output.name: op for op in g.ops}
 
 
-def test_visible_counts_reach_the_contraction_softmax_and_attend():
-    """The keys each query sees and the queries that see each key (claims.KEYMASK_VISIBLE_COUNTS / _ATTENDING_COUNTS):
-    a window of 4 shows a key to at most 4 queries; block causality shows T / r entries, each to Theta(T) queries."""
-    for mode, keys, queries in (("window", Mono(), Mono()), ("blocks", T - R, T)):
-        g, ops = _keymask_graph(mode)
+def _shared_selector(Tq, Tk):
+    """A selector that ranks the keys identically for every query (the learned selector that picks the same keys for all
+    queries, which attains the largest column count)."""
+    return torch.rand(Tk, generator=torch.Generator().manual_seed(0)).expand(Tq, Tk)
+
+
+# case: (graph mode, graph count, executed visibility at the given sizes, the axes' (small, large) sizes)
+ATTENDING_CASES = {
+    "none": ("none", 4, lambda seq: torch.ones(seq, seq, dtype=torch.bool), {"seq": (64, 128)}),
+    "causal": ("causal", 4, lambda seq: torch.ones(seq, seq, dtype=torch.bool).tril(), {"seq": (64, 128)}),
+    "window_fixed": ("window", 4, lambda seq: visible("window", seq, seq, count=4), {"seq": (64, 128)}),
+    "window_grown": ("window", "grown", lambda seq: visible("window", seq, seq, count=seq // 4), {"seq": (64, 128)}),
+    "blocks": ("blocks", 4, lambda seq, compression: visible("blocks", seq, seq // compression, block=compression),
+               {"seq": (256, 512), "compression": (2, 4)}),
+    "topk_fixed": ("topk", 2, lambda seq: visible("topk", seq, seq, count=2, selector=_shared_selector(seq, seq)),
+                   {"seq": (64, 128)}),
+    "topk_grown": ("topk", "grown", lambda seq: visible("topk", seq, seq, count=seq // 4,
+                                                        selector=_shared_selector(seq, seq)), {"seq": (64, 128)}),
+}
+
+
+def test_visible_keys_reach_the_contraction_softmax_and_attend():
+    """The keys each query sees (claims.KEYMASK_VISIBLE_COUNTS): a window of 4 is fixed, block causality sees T / r."""
+    for mode, keys in (("window", Mono()), ("blocks", T - R)):
+        _, ops = _keymask_graph(mode)
         for name in ("scores", "masked", "probs", "att"):
-            assert (ops[name].attrs["keys"], ops[name].attrs["queries"]) == (keys, queries), (mode, name)
-    # without a key restriction the defaults are unchanged
-    g = Graph(seq=T)
-    d = g.dim("d", width=1)
-    x = g.input("x", d, encoding="dense")
-    probs = g.softmax(g.contract(x, x, over=d, name="s"), "p")
-    attended = g.attend(probs, x, "a").producer
-    assert probs.producer.attrs["keys"] == probs.producer.attrs["queries"] == T
-    assert attended.attrs["keys"] == attended.attrs["queries"] == T
+            assert ops[name].attrs["keys"] == keys, (mode, name)
+    _, ops = _keymask_graph("none")
+    assert ops["probs"].attrs["keys"] == ops["att"].attrs["keys"] == T
 
 
-def test_topk_attending_count_is_the_mean_column_count():
-    """A top-k mask shows each query k keys, so a key is seen by k Q / K queries on average
-    (claims.KEYMASK_ATTENDING_COUNTS): fixed k over growing queries and keys, or k growing as the keys do."""
-    for count, expected in ((2, Mono()), ("grown", T)):
-        g = Graph(seq=T)
-        d = g.dim("d", width=1)
-        x = g.input("x", d, encoding="dense")
-        scores = g.contract(x, x, over=d, name="s")
-        k = g.dim("k", seq=1) if count == "grown" else count
-        masked = g.keymask(scores, "m", "topk", selector=g.contract(x, x, over=d, name="sel"), count=k).producer
-        assert masked.attrs["queries"] == scores.producer.attrs["queries"] == expected
+@pytest.mark.parametrize("case", ATTENDING_CASES)
+def test_attending_counts_are_the_executed_masks_largest_column_count(case):
+    """The queries that see a key (claims.KEYMASK_ATTENDING_COUNTS): the exponent of the largest column count of the
+    executed visibility, fitted from two sizes per scaling axis, is what the keymask, contract, softmax and attend
+    record as ``queries``."""
+    mode, count, executed, axes = ATTENDING_CASES[case]
+    base = {axis: sizes[0] for axis, sizes in axes.items()}
+
+    def largest_column(axis=None):
+        sizes = base if axis is None else {**base, axis: axes[axis][1]}
+        return int(executed(**sizes).sum(dim=0).max())
+
+    expected = Mono.from_dict({axis: F(round(4 * math.log(largest_column(axis) / largest_column())
+                                             / math.log(sizes[1] / sizes[0])), 4)
+                               for axis, sizes in axes.items()})
+    _, ops = _keymask_graph(mode, count=count)
+    for name in ("scores", "masked", "probs", "att"):
+        if name in ops:
+            assert ops[name].attrs["queries"] == expected, name
 
 
 def test_a_restricted_softmax_takes_no_mask_of_its_own():
@@ -344,7 +371,7 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
     from tensor_engine.primitives.keymask import conformance_graph
     g = conformance_graph()
     ops = {op.output.name: op for op in g.ops}
-    assert ops["scores"].kind == "concat" and of(ops["scores"]).visible(ops["scores"]) == (Mono(), Mono())
+    assert ops["scores"].kind == "concat" and of(ops["scores"]).pair_counts(ops["scores"]) == (Mono(), Mono())
     run = of(ops["scores"]).run
     a, b = torch.randn(2, 6, 6, 4), torch.randn(2, 6, 3, 4)            # pairwise: (batch, queries, keys, heads)
     assert run(ops["scores"], [a, b], None, None).shape == (2, 6, 9, 4)

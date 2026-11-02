@@ -16,7 +16,7 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
 causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
-softmax / attend rules read (their ``keys`` / ``queries``, `Primitive.visible`), and what the producing contraction's
+softmax / attend rules read (their ``keys`` / ``queries``, `Primitive.pair_counts`), and what the producing contraction's
 backward sums over (the masked entries' score gradient is zero), so the builder sets the producer's ``keys`` /
 ``queries`` to them. A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
 concatenation of the masked scores along keys (`Graph.concat(..., along="positions")`, executed for pairwise tensors
@@ -38,7 +38,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import Primitive, Visible, visible as pair_visibility
+from .base import PairCounts, Primitive, pair_counts
 
 MODES = ("window", "blocks", "topk")
 
@@ -79,8 +79,8 @@ class Keymask(Primitive):
         every head). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
         count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
         claims.KEYMASK_VISIBLE_COUNTS). ``queries``: how the number of queries seeing a key grows (default, from the
-        input's query count Q and key count K, claims.KEYMASK_ATTENDING_COUNTS: a window's count, Q for "blocks", the
-        mean column count keys * Q / K for "topk"). The producing contraction's ``keys`` / ``queries`` become them."""
+        input's query count Q, claims.KEYMASK_ATTENDING_COUNTS: the largest column count, a window's count, Q for "blocks"
+        and "topk"). The producing contraction's ``keys`` / ``queries`` become them."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
@@ -98,11 +98,9 @@ class Keymask(Primitive):
         keys = default if keys is None else keys
         producer = scores.producer
         counts = {} if producer is None else producer.attrs
-        before = pair_visibility(scores) or Visible(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
-        if queries is None and mode == "topk":
-            queries = KEYMASK_ATTENDING_COUNTS.exponent(count=keys, queries=before.queries, keys=before.keys)[0]
-        elif queries is None:
-            queries = default if mode == "window" else before.queries
+        before = pair_counts(scores) or PairCounts(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
+        if queries is None:
+            queries = default if mode == "window" else KEYMASK_ATTENDING_COUNTS.exponent(queries=before.queries)[0]
         if producer is not None and "keys" in producer.attrs:
             # the masked scores' gradient is zero: the contraction's backward sums over the visible pairs only
             producer.attrs.update(keys=keys, queries=queries)
@@ -118,8 +116,8 @@ class Keymask(Primitive):
         backward=(claim("KEYMASK_RESTRICTION", x=G),))
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS")  # its builder reads the counts
 
-    def visible(self, op):
-        return Visible(op.attrs["keys"], op.attrs["queries"])
+    def pair_counts(self, op):
+        return PairCounts(op.attrs["keys"], op.attrs["queries"])
 
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry

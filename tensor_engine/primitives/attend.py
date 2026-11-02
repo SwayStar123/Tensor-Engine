@@ -71,7 +71,7 @@ class Attend(Primitive):
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
                queries: Mono | None = None, key_count=None) -> Tensor:
         """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
-        default: the counts its probabilities are spread over (`Primitive.visible` of their softmax), else the graph's
+        default: the counts its probabilities are spread over (`Primitive.pair_counts` of their softmax), else the graph's
         ``seq``); probs broadcast over v's trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")

@@ -475,7 +475,7 @@ ATTENTION_COUNT_CASES = {
                                                                 count=g.dim("k", seq=1)), "probs", mask="none"),
                      {"W_q", "W_k"}, {"W_v"}),
     "fixed_topk": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "topk", selector=_selector(g), count=2),
-                                                    "probs", mask="none"), set(), set()),
+                                                    "probs", mask="none"), {"W_k"}, {"W_v"}),
 }
 
 
@@ -490,8 +490,8 @@ def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(ca
     """The queries' gradient da_q = sum_k dS_qk b_k sums over the keys each query sees, the keys' db_k = sum_q dS_qk a_q
     and the values' dv_k = sum_q p_qk g_q over the queries that see key k (claims.CONTRACT_BACKWARD_KEYS / _QUERIES,
     ATTEND_BACKWARD_VALUES): each regime is stated exactly where its own count grows. Cross-attention to a fixed source
-    puts it on W_k / W_v only, fixed queries over growing keys on W_q only; a fixed window or a fixed top-k shows a
-    key to O(1) queries (claims.KEYMASK_ATTENDING_COUNTS), so nothing is stated."""
+    puts it on W_k / W_v only, fixed queries over growing keys on W_q only; a fixed window shows a key to O(1) queries,
+    a fixed top-k to at most every query (claims.KEYMASK_ATTENDING_COUNTS)."""
     from tensor_engine import Graph
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
     seq_grows, counts, probabilities, contract_carriers, values_carriers = ATTENTION_COUNT_CASES[case]
