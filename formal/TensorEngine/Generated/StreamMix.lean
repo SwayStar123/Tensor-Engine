@@ -238,7 +238,7 @@ def hyper_depth_bound_scaling : Prop :=
     N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
       = (N ^ ((1 : ℝ) * φ + ((1 : ℝ) / 2) * D + (1 : ℝ) * ω + (1 : ℝ) * β + (-1 : ℝ) * ς)) ^ 2
 
-/-- For nonnegative n x n transports P_l with column sums at most one (the mixing products after block l: `column_substochastic_transport`) and any writes w_l (n x d), every draw, no hypothesis: ||sum_l P_l^T w_l||_F^2 <= n L sum_l ||w_l||_F^2 (each column of P_l^T w_l is at most the largest |w_l| entry of its feature, then Cauchy-Schwarz over the L blocks); identity transports and one write in every block attain L^2 ||w||_F^2. With writes s c (x) b of mean square s0^2 and s = c L^-alpha the share is at most n L^(2 - 2 alpha) c^2 s0^2, bounded in depth only for alpha >= 1. The reading is the gap of the rule's constraint: factor + depth + write + branch - stream <= 0.
+/-- For nonnegative n x n transports P_l with column sums at most one (`column_substochastic_transport`) and any writes w_l (n x d), every draw: ||sum_l P_l^T w_l||_F^2 <= n L sum_l ||w_l||_F^2 (Cauchy-Schwarz over the sources and over the L blocks); identity transports of one write attain L^2 ||w||_F^2. The reading is the gap of the rule's constraint: factor + depth + write + branch - stream <= 0.
     Used by: the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading.
     Read by (generated): primitives.hyper_residual.HyperResidual.forward. -/
 def hyper_depth_sum_coherent_identity : Prop :=

@@ -251,17 +251,19 @@ def test_hyper_depth_bound_arithmetic():
 
 
 def test_hyper_depth_sum_coherent_identity():
-    """Random column-substochastic transports and writes: ||sum_l P_l^T w_l||^2 <= n L sum_l ||w_l||^2; identity
-    transports of one write attain L^2 ||w||^2."""
+    """||sum_l P_l^T w_l||^2 <= n L sum_l ||w_l||^2 for random column-substochastic transports; every column reading one
+    source that alone carries the write attains it exactly."""
     gen = torch.Generator().manual_seed(0)
     for L, n, d in ((1, 1, 3), (5, 4, 7), (32, 3, 2)):
         P = torch.rand(L, n, n, generator=gen, dtype=DT)
         P = P / P.sum(1, keepdim=True) * torch.rand(L, 1, n, generator=gen, dtype=DT)
         w = torch.randn(L, n, d, generator=gen, dtype=DT)
         assert torch.einsum("ljk,ljr->kr", P, w).pow(2).sum() <= n * L * w.pow(2).sum() * (1 + 1e-12)
-        one = w[0]
-        assert torch.allclose(sum(torch.eye(n, dtype=DT).T @ one for _ in range(L)).pow(2).sum(),
-                              L ** 2 * one.pow(2).sum())
+        P = torch.zeros(L, n, n, dtype=DT)
+        P[:, 0, :] = 1
+        w = torch.zeros(L, n, d, dtype=DT)
+        w[:, 0] = torch.randn(d, generator=gen, dtype=DT)
+        assert torch.allclose(torch.einsum("ljk,ljr->kr", P, w).pow(2).sum(), n * L * w.pow(2).sum())
 
 
 # ----- (c) the rules compute from the claims -----------------------------------------------------------------------

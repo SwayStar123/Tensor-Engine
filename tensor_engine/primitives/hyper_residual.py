@@ -17,8 +17,9 @@ from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
-    "the stream's depth upper bound takes the mixings as fixed and the blocks' writes "
-    "orthogonal across blocks; the mixing depends on the stream through its coefficient projection (in mHC gated by "
+    "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
+    "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT, which holds for "
+    "any transports); the mixing depends on the stream through its coefficient projection (in mHC gated by "
     "alpha ~ 0.01 at init, so nearly constant), which correlates it with earlier writes")
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
@@ -94,9 +95,7 @@ class HyperResidual(Primitive):
                          mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):
-        # the coherent bound of writes read as one vector holds for any transports: it needs no FIXED_MIXING
-        tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
-        return (() if tied else self.assumes) + (op.attrs["mixing_bound"],)
+        return self.assumes + (op.attrs["mixing_bound"],)
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the

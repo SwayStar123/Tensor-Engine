@@ -4,6 +4,7 @@
 
    Helpers here: the weighted Jensen inequality used by the Sinkhorn step (`weighted_mean_sq_le`), and the executed
    `Ops.sinkhorn` as a final column step of a positive matrix (`cols_defect`, `rounds_cols`, `sinkhorn_exec_defect`). -/
+import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Inv
@@ -1772,6 +1773,44 @@ theorem hyper_depth_bound_identity_holds : hyper_depth_bound_identity := by
     linarith
 
 theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
+  intro N D φ ω β ς hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1; ring
+
+/-! ### hyper_depth_sum_coherent -/
+
+/-- A column-substochastic transport of one block's writes keeps the squared feature sum: (∑ⱼ Pⱼ wⱼ)² ≤ ∑ⱼ wⱼ². -/
+lemma transport_sq_le {n : ℕ} (P w : Fin n → ℝ) (h0 : ∀ j, 0 ≤ P j) (hs : ∑ j, P j ≤ 1) :
+    (∑ j, P j * w j) ^ 2 ≤ ∑ j, w j ^ 2 := by
+  have hP1 : ∀ j, P j ≤ 1 := fun j => (Finset.single_le_sum (fun i _ => h0 i) (Finset.mem_univ j)).trans hs
+  have hPP : ∑ j, P j ^ 2 ≤ 1 :=
+    (Finset.sum_le_sum fun j _ => by nlinarith [h0 j, hP1 j] : ∑ j, P j ^ 2 ≤ ∑ j, P j).trans hs
+  calc (∑ j, P j * w j) ^ 2 ≤ (∑ j, P j ^ 2) * ∑ j, w j ^ 2 := Finset.sum_mul_sq_le_sq_mul_sq _ _ _
+    _ ≤ 1 * ∑ j, w j ^ 2 := mul_le_mul_of_nonneg_right hPP (Finset.sum_nonneg fun j _ => sq_nonneg _)
+    _ = ∑ j, w j ^ 2 := one_mul _
+
+theorem hyper_depth_sum_coherent_identity_holds : hyper_depth_sum_coherent_identity := by
+  refine ⟨fun L n d P w h0 hcol => ?_, fun L n d w => ?_⟩
+  · have hkr : ∀ k r, (∑ l, ∑ j, P l j k * w l j r) ^ 2 ≤ (L : ℝ) * ∑ l, ∑ j, w l j r ^ 2 := fun k r =>
+      calc (∑ l, ∑ j, P l j k * w l j r) ^ 2 ≤ (Finset.univ : Finset (Fin L)).card *
+            ∑ l, (∑ j, P l j k * w l j r) ^ 2 := sq_sum_le_card_mul_sum_sq
+        _ ≤ (L : ℝ) * ∑ l, ∑ j, w l j r ^ 2 := by
+          rw [Finset.card_univ, Fintype.card_fin]
+          exact mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ =>
+            transport_sq_le (fun j => P l j k) (fun j => w l j r) (fun j => h0 l j k) (hcol l k))
+            (Nat.cast_nonneg L)
+    calc ∑ k, ∑ r, (∑ l, ∑ j, P l j k * w l j r) ^ 2
+        ≤ ∑ _k : Fin n, ∑ r, (L : ℝ) * ∑ l, ∑ j, w l j r ^ 2 :=
+          Finset.sum_le_sum fun k _ => Finset.sum_le_sum fun r _ => hkr k r
+      _ = (n : ℝ) * L * ∑ l, ∑ j, ∑ r, w l j r ^ 2 := by
+          simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← Finset.mul_sum]
+          rw [Finset.sum_comm]
+          simp only [Finset.sum_comm (s := (Finset.univ : Finset (Fin d)))]
+          ring
+  · simp only [ite_mul, one_mul, zero_mul, Finset.sum_ite_eq', Finset.mem_univ, ite_true, Finset.sum_const,
+      Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← Finset.mul_sum, mul_pow]
+
+theorem hyper_depth_sum_coherent_scaling_holds : hyper_depth_sum_coherent_scaling := by
   intro N D φ ω β ς hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1; ring

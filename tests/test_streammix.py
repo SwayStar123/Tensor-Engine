@@ -177,21 +177,18 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     assert tied.params["W_pre"].grad == Mono.of(depth=-1)
 
 
-def test_tied_stable_stack_keeps_its_rules_and_drops_the_fixed_mixing_statement():
+def test_tied_stable_stack_keeps_its_rules():
     """A tied stack the coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT) accepts derives the rules the orthogonal
-    bound gave (the stream-change constraints already forced L^-1 here); the bound holds for any transports, so the
-    tied stack no longer states FIXED_MIXING."""
-    from tensor_engine.primitives.hyper_residual import FIXED_MIXING
+    bound gave (the stream-change constraints already forced L^-1 here)."""
     g = conformance_graph()
     g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
-    tied, untied = derive_for(g, ADAM), derive_for(conformance_graph(), ADAM)
+    tied = derive_for(g, ADAM)
     assert tied.factors == {"res": Mono.of(depth=-1)}
     expected = {"W_down": ("-1/2", -1, -1), "W_up": ("-1/2", -1, -1), "W_res": (-1, -1, 0), "W_post": (-1, -1, 0)}
     for name, (sigma, mu, grad) in expected.items():
         p = tied.params[name]
         assert (p.sigma, p.mu, p.grad) == (Mono.of(width=sigma), Mono.of(width=mu), Mono.of(width=grad))
     assert tied.params["W_pre"].grad == Mono.of(depth=-1)
-    assert FIXED_MIXING in untied.stated and FIXED_MIXING not in tied.stated
 
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():
