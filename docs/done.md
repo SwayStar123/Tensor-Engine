@@ -1,4 +1,7 @@
 # Done
+- **Task 54 round 4: symmetric block-depth-two separation (2026-11-01).** The α=½ true first-order
+  term `|halfSecondLinear|` is ≥2⁻¹⁴c₀²η₀ with probability →1 on the matched n=L⁴ family, so the α=½ relative gap →0;
+  `secondSGD_depth_scale_separation` now compares relative gaps on both sides.
 - **Task 55, history and singular kernels (2026-11-02).** `netsor_clt` (history statistics of used-once NETSOR
   programs, via `conditional_lyapunov_clt`), singular Gram kernels for C² maps (heat equation along the PSD cone); the
   single-input stack is now the k = 1 case. Checked against the executed residual stack.

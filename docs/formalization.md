@@ -1494,6 +1494,36 @@ T2 (attention):
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).
 
+## L4 — task 54: two-matrix identity residual blocks (`claims/block_depth_two.py`)
+- Initialization decorrelation (`gauss_corr_mean`, `gauss_corr_sq`) gives E[corr]=0 and
+  E[corr²]=ms(u)ms(v)(1+c²)^(L−1)/n for every residual coefficient. Under c²L≤c₀² it is O(1/n);
+  learning-rate prefactors remain explicit. T = 1 does not select α. `firstBlock_lazy_joint_ray` and
+  `linear_loss_first_block_lazy` give vanishing first-block initialization `def:lazy` ratios for every α∈[½,1]
+  at engine rates under their bounded-χ and joint-ray hypotheses. Nonvanishing χ is required only with
+  probability →1. Thus `def:lazy` at initialization fails for every engine α, not just α=1.
+- Proved in Lean: `secondSGD_depth_scale_separation` compares the SAME Gaussian n=L⁴ model, unit data, linear loss,
+  c₀=2⁻³⁶ and base learning rate 2³⁶. After two actual coordinate-gradient steps, gap/|true global first-order
+  term| →0 in probability at α=½ (|denominator| ≥2⁻¹⁴c₀²η₀ w.h.p., `half_secondSGD_linear_quartic_ray`),
+  and lies in [1/13107200, 2²⁴/3] w.h.p. at α=1 (|denominator| ≥(3/2⁷)c₀²η₀); no finite-depth rate.
+  The α=½ absolute-gap theorem also covers general bounded-slope differentiable losses and joint rays
+  (`half_secondSGD_probability_joint`); trained bounds follow from initialization, without fresh independence.
+- At α=1, `one_secondSGD_local_gaussian_nonvanishing` proves every block pair's actual local derivative nonzero and
+  Taylor ratio≥1/204800 with probability →1 on n=L² at the same constants. These are asymptotic existence results
+  with conservative small residual/large learning-rate bases and width bounds, not practical finite-size guarantees.
+- `gauss_sgd_corr_mean`, for fixed linear loss χz and a=ηc, gives the actual learned mean as
+  −2aχ ms(u)ms(v)(1+c²)^(L−1) plus the expected three changed-prefix/adjoint correction terms.
+  `gauss_sgd_corr_mean_negative_quartic_ray` bounds the recomputed mean by −1/128 uniformly over layers
+  eventually on n=L⁴; its magnitude is eventually ≤6401. Explicit polynomial moments and Gaussian
+  tails control rare large matrices. No posttraining independence or integrability rate is assumed.
+- `gaussian_firstBlock_relative_witness`: n=L=1024, c₀=1/128, base rate1, linear loss and unit data; with ≥99%
+  probability, the first-block-only |derivative|≥2⁻³⁰ and |remainder|<10% of it. Other blocks stay fixed. The old
+  absolute 0.1 bounds are not relative-error witnesses. `actualSGD_eq_trained` and GenX bridges identify execution;
+  the blockwise comparator retains cross-block interactions, unlike the global Taylor expansion.
+- Open: broader α=1 base constants/losses and efficient finite-width bounds; the sharp α=½ learned-mean rate;
+  T≥3, trained Θ stability, nonlinear activation remainders, and uniform loss-surface/optimum control for transfer.
+  Initialization energy stability remains an expectation statement. Attribution: `papers/completep.md` §§5–6;
+  `papers/tp6.md` §5.4 is an informal block-depth argument.
+
 ## L4 — task 45 (2026-10-31): the joint width–depth ray (`claims/depth_ray.py`; `Proofs/DepthRay/*.lean`)
 End goal: for the pre-norm stack under SGD and Adam at the engine's exponents, n, L → ∞ jointly, the T-step trajectory
 has a limit, each block's update moves the stream by Θ(1/L) and the depth sum is Θ(1), at α = 1 and ½. Each item is

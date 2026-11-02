@@ -391,6 +391,7 @@ RESEARCH_AREA_REASONS = {
     "AttentionHeads": "growing-head limit research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
+    "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
     "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "

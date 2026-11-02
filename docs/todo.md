@@ -435,6 +435,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         #67 follow-up: #75's certificate-horizon sandwich (h ≤ H ≤ 4032768·h, H = Θ((log log n / log log log n)^¼);
         branch `cl-long-training`: Pivot*, Budget*, HorizonInverse, QuantitativeHorizon, RatePrefix, RateHorizon),
         to land after #67 as "certificate growth", not as a long-training result.
+      - Task 54, two-matrix identity blocks: T=1 first-block laziness is Gaussian decorrelation for every
+        α∈[½,1] under the bounded-χ/ray hypotheses, not an α-choice theorem; χ≠0 is required with probability →1.
+        T=2 separation is proved for matched Gaussian n=L⁴ data and fixed conservative base constants:
+        gap/|true linear term| →0 at α=½ (|lin_½| ≥ 2⁻¹⁴c₀²η₀ w.h.p.) and =Θ(1) at α=1, both at one explicit
+        point, no finite-depth rate;
+        the α=½ absolute gap →0 for all constants; the learned mean is negative Θ(1) at the matched (explicit) constants.
+        Open: α=1 at base constants c₀, η₀ = Θ(1) (needs probabilistic signal propagation), tanh blocks.
+        A first-block relative witness replaces the misleading absolute-threshold claim. First remaining gaps:
+        quantitative signal/propagation bounds for broader α=1 constants/losses, sharp α=½ learned-pairing rate,
+        T≥3 learned moments, trained positive response energy, activation remainder, uniform loss/optimum control.
       - Open from T1:
         - **HDEPTH for gradient histories beyond task 45's α = 1 T-step upper bounds and α = ½ linear one-step case**:
           extend the external width-first result to multiple steps, or construct a diverging witness. External,

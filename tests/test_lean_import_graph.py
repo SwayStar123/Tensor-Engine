@@ -16,7 +16,8 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # configuration (`NormAdam.Cfg`) and ideal program (`NormAdam.Construction`) no longer import the executed network;
 # 198 (Ops.Norm) and 122 (Generated.Norm) with the pre-norm transformer (task 44) and the DepthRay area (task 45), whose
 # networks use the executed RMS norm; 201 and 123 merged with train 5a (its own count was 173: attention-ball query
-# bounds and the normalised-residual lower bound also read the executed norm).
+# bounds and the normalised-residual lower bound also read the executed norm). BlockDepthTwo reads only
+# the norm-free DepthRay modules (`OpNorm`, `SuffixBound`, `Trunc`, `Flip`, `ReluTail`).
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
