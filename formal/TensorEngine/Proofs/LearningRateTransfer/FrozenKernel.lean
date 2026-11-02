@@ -21,7 +21,9 @@ theorem frozen_kernel_optimum {K a b : ℝ} (hK : K ≠ 0) (ha : a ≤ 1 / K) (h
     intro η t
     induction t with
     | zero => simp [frozenKernelResidual]
-    | succ t ih => rw [frozenKernelResidual, ih, pow_succ]; ring
+    | succ t ih =>
+      rw [frozenKernelResidual, ih, pow_succ]
+      ring
   have hloss : ∀ η, frozenKernelResidual K η T ^ 2 / 2 = (1 - η * K) ^ (2 * T) / 2 := by
     intro η
     rw [hres, neg_sq, ← pow_mul, Nat.mul_comm]

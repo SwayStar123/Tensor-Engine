@@ -99,7 +99,7 @@ theorem hasDerivAt_F_zero : HasDerivAt F K 0 := by
   have hs0 : s ≠ 0 := hs
   simp [slope_def_field, F_factor, hs0]
 
-/-- The kernel prediction solves the target-one linearisation of the program output at zero. -/
+/-- The frozen-kernel optimum 1/K solves (at T = 1) the target-one linearisation of the program output at zero. -/
 theorem kernel_root : HasDerivAt (fun η => programOutput 1 η) K 0 ∧ K * (1 / K) = 1 := by
   constructor
   · simpa only [programOutput_eq_F, mul_one] using hasDerivAt_F_zero
@@ -659,7 +659,7 @@ theorem hasDerivAt_F {s : ℝ} (hs : s ≠ 0) : HasDerivAt F (F' s) s := by
   · filter_upwards [] with w t ht
     exact hasDerivAt_outerValue (hδ.trans ht.1) w
 
-/-- Coarse exclusion and a positive slope certify a wide window containing the kernel prediction. -/
+/-- Coarse exclusion and a positive slope certify a wide window containing the frozen-kernel optimum 1/K. -/
 structure OrderOneWindow (a₀ a b c₀ c : ℝ) : Prop where
   a₀_le_one : a₀ ≤ 1
   kernel_lt_a : 3 / 2 < a

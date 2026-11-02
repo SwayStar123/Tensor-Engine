@@ -1,4 +1,5 @@
-"""The two `tanh_one_step_lr_transfer*` claims: the shipped Gaussian-init tanh MLP's SGD step matches a torch twin."""
+"""The `tanh_one_step_lr_transfer*` claims and `tanh_lr_transfer_order_one_every_horizon`: the shipped Gaussian-init
+tanh MLP's SGD steps match a torch twin."""
 from fractions import Fraction
 
 import pytest
@@ -28,14 +29,18 @@ def _genx_output(U, W, v, n):
     return (v * torch.tanh(h2)).sum() / n
 
 
-def _genx_step(raw, eta, target):
-    """GenX's step by autograd of its forward (lr eta n on every raw weight, loss (f - y)^2 / 2), then netOut;
-    `netGradU/W/V` are these gradients (MlpNet.lean)."""
+def _genx_outputs(raw, eta, target, steps):
+    """GenX's outputs after each of `steps` SGD steps by autograd of its forward (lr eta n on every raw weight, loss
+    (f - y)^2 / 2); `netGradU/W/V` are these gradients (MlpNet.lean)."""
     n = raw[0].shape[0]
-    params = [p.clone().requires_grad_(True) for p in raw]
-    ((_genx_output(*params, n) - target).square() / 2).backward()
-    with torch.no_grad():
-        return _genx_output(*[p - eta * n * p.grad for p in params], n)
+    params = [p.clone() for p in raw]
+    outputs = []
+    for _ in range(steps):
+        params = [p.requires_grad_(True) for p in params]
+        grads = torch.autograd.grad((_genx_output(*params, n) - target).square() / 2, params)
+        params = [(p - eta * n * g).detach() for p, g in zip(params, grads)]
+        outputs.append(_genx_output(*params, n))
+    return outputs
 
 
 def _engine_params(raw, rules):
@@ -52,16 +57,21 @@ def _engine_output(params):
     return torch_ops.linear(h2, params["W_out"], 1, 1)[0]
 
 
-def _engine_step(raw, eta, rules, target):
-    """One EngineOptimizer SGD step, per-group lr = eta (the base constant) * the rule's width monomial."""
+def _engine_outputs(raw, eta, rules, target, steps):
+    """Outputs after each of `steps` EngineOptimizer SGD steps, per-group lr = eta (the base constant) * the rule's
+    width monomial."""
     n = raw[0].shape[0]
     params = {k: p.requires_grad_(True) for k, p in _engine_params(raw, rules).items()}
     groups = [dict(params=[p], lr=eta * rules[k].lr.value({"width": n}), direction="sgd", betas=(0.0, 0.0))
               for k, p in params.items()]
     optimizer = EngineOptimizer(groups)
-    ((_engine_output(params) - target).square() / 2).backward()
-    optimizer.step()
-    return {k: p.detach() for k, p in params.items()}
+    outputs = []
+    for _ in range(steps):
+        optimizer.zero_grad()
+        ((_engine_output(params) - target).square() / 2).backward()
+        optimizer.step()
+        outputs.append(_engine_output({k: p.detach() for k, p in params.items()}))
+    return outputs
 
 
 def test_engine_exponents_are_genx_parametrization():
@@ -85,7 +95,22 @@ def test_engine_step_is_genx_step(eta, seed, target):
         raw = _raw(n, seed)
         initial = _engine_params(raw, rules)
         torch.testing.assert_close(_engine_output(initial), _genx_output(*raw, n), rtol=1e-12, atol=1e-14)
-        after = _engine_step(raw, eta, rules, target)
-        reference = _genx_step(raw, eta, target)
+        (after,) = _engine_outputs(raw, eta, rules, target, 1)
+        (reference,) = _genx_outputs(raw, eta, target, 1)
         assert abs(reference - _genx_output(*raw, n)) > 1e-3
-        torch.testing.assert_close(_engine_output(after), reference, rtol=1e-11, atol=1e-13)
+        torch.testing.assert_close(after, reference, rtol=1e-11, atol=1e-13)
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+@pytest.mark.parametrize("eta", [0.25, 1.0, 4.0])
+def test_engine_two_steps_are_genx_two_steps(eta, seed):
+    """Two shipped SGD steps at target 1, one base constant eta in [1/4, 5], give GenX's outputs after each step."""
+    rules = _rules()
+    for n in (17, 41, 96):
+        raw = _raw(n, seed)
+        engine = _engine_outputs(raw, eta, rules, 1.0, 2)
+        reference = _genx_outputs(raw, eta, 1.0, 2)
+        assert abs(reference[0] - _genx_output(*raw, n)) > 1e-3
+        assert abs(reference[1] - reference[0]) > 1e-3
+        for got, want in zip(engine, reference):
+            torch.testing.assert_close(got, want, rtol=1e-11, atol=1e-13)

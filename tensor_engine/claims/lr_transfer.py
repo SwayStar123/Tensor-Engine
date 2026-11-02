@@ -9,7 +9,8 @@ from .core import Claim, claim_exports
 AREA = "LrTransfer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.TrainTransfer",
                                  "TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep",
-                                 "TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon")
+                                 "TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon",
+                                 "TensorEngine.Proofs.LearningRateTransfer.FrozenKernel")
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
 # headline theorems of the claim-less stacks imported by the proof root (axiom-checked, counted in the map)
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -207,6 +208,44 @@ TANH_ONE_STEP_NONCOLLAPSE = Claim(
 """,
 )
 
-CLAIMS = (TANH_ONE_STEP_LR_TRANSFER, TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE, TANH_ARGMIN_SET_TRANSFER, TANH_CROSSING_ZERO_STABILITY,
+TANH_LR_TRANSFER_ORDER_ONE_EVERY_HORIZON = Claim(
+    name="tanh_lr_transfer_order_one_every_horizon",
+    used_by=("learning-rate-transfer theory for the executed μP tanh MLP only, single input (1, 0), target 1, base lr "
+             "window [1/4, 5] containing the frozen-kernel optimum 1/K, every horizon T ≥ 1 evaluated at t = T; a "
+             "set-transfer statement (every executed argmin selector approaches the limit argmin set), not a "
+             "unique-optimum claim. No rule computes from it; tests/test_learning_rate_transfer_instance.py checks "
+             "the engine's exponents and two executed steps for this network, not these statements"),
+    statement=("Same network and SGD as `tanh_one_step_lr_transfer_order_one`, target 1. Its one-step root η* ∈ "
+               "(3, 5) (η* − 1/K > 3/2, 1/K ∈ [1, 3/2]) stays a root of the limit output at every step t ≥ 1 of "
+               "every horizon T (persistence: on an init event of probability ≥ 1/2 the executed residual obeys "
+               "|r_(t+1)| ≤ C_t |r_t| at every width, carried to the limit), so η* is a zero-loss minimiser of the "
+               "T-step limit loss on [1/4, 5]. The frozen-kernel model r_(t+1) = (1 − ηK) r_t, r_0 = −1 has loss "
+               "(1 − ηK)^(2T)/2 with unique minimiser 1/K on [1/4, 5]; the limit argmin set S_T contains η*, so "
+               "S_T ≠ {1/K}. A measurable argmin selector of the executed T-step loss on [1/4, 5] exists, and every "
+               "argmin selector is within any δ > 0 of S_T with probability → 1 as the width grows. Whether S_T has "
+               "other points (numerically a second root ≈ 1.52 at T = 2) is not claimed."),
+    terms=(),
+    lean_identity="""
+∃ ηStar ∈ Ioo (3 : ℝ) 5,
+  LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
+  1 / LearningRateTransfer.Instance.K ∈ Icc (1 : ℝ) (3 / 2) ∧ 3 / 2 < ηStar - 1 / LearningRateTransfer.Instance.K ∧
+  ∀ T : ℕ, 1 ≤ T →
+    (∀ t, 1 ≤ t → t ≤ T → LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T t ηStar = 1) ∧
+    LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 ηStar = 0 ∧
+    ηStar ∈ LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5 ∧
+    (∀ η, LearningRateTransfer.frozenKernelResidual LearningRateTransfer.Instance.K η T ^ 2 / 2 = (1 - η * LearningRateTransfer.Instance.K) ^ (2 * T) / 2) ∧
+    LearningRateTransfer.argminSet (fun η => (1 - η * LearningRateTransfer.Instance.K) ^ (2 * T) / 2) (1 / 4) 5 = {1 / LearningRateTransfer.Instance.K} ∧
+    LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5 ≠ {1 / LearningRateTransfer.Instance.K} ∧
+    (∃ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧ ∀ n Ws,
+      LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 n Ws) (1 / 4) 5 (eta n Ws)) ∧
+    ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ,
+      (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 n Ws) (1 / 4) 5 (eta n Ws)) →
+      ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
+        (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5)}) atTop (𝓝 0)
+""",
+)
+
+CLAIMS = (TANH_ONE_STEP_LR_TRANSFER, TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE, TANH_LR_TRANSFER_ORDER_ONE_EVERY_HORIZON,
+          TANH_ARGMIN_SET_TRANSFER, TANH_CROSSING_ZERO_STABILITY,
           TANH_HORIZON_NONCOLLAPSE, TANH_ONE_STEP_NONCOLLAPSE)
 __all__ = claim_exports(globals())

@@ -1,4 +1,7 @@
 # Done
+- **lr53-t2: order-one transfer at every horizon (2026-11-02).** `tanh_lr_transfer_order_one_every_horizon`: η*
+  persists as a zero-loss optimum at every T ≥ 1, set transfer on [1/4, 5], S_T ≠ {1/K} (`frozen_kernel_optimum`);
+  measurable selector at every horizon.
 - **lr53-o2: order-one instance (2026-11-02).** `tanh_one_step_lr_transfer_order_one` (LrTransfer): one-step transfer at
   y = 1 on [1, 5] ∋ 1/K, η* ∈ (3, 5), from p4b's monotonicity criterion and an exact dyadic certificate
   (`Instance/Window/`, `tools/order_one_cert/`).

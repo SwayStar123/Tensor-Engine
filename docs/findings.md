@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)](findings_log.md#2026-11-02--at-every-horizon-the-order-one-one-step-optimum-stays-a-zero-loss-optimum-and-the-kernel-benchmark-is-1k-not-1tk)
 - [At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the frozen-kernel optimum](findings_log.md#2026-11-02--at-an-order-one-target-the-one-step-loss-minimising-lr-on-1-5--1k-is-more-than-twice-the-frozen-kernel-optimum)
 - [Usable proved widths come from coupling the executed program to its limit, not from the general master theorem](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)
 - [KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does](findings_log.md#2026-11-01--kinksok-alone-gives-no-n-12-rate-for-relu-programs-a-margin-condition-does)

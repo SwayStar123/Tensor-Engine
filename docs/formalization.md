@@ -257,6 +257,14 @@ Statement review (what each says; what it does not):
   one-dimensional integrands via an erf mixture with a 1/1024 ledger (`Mixture`, `Ledger`), and an exact dyadic
   interval/2-jet midpoint-rule certificate checked by `decide +kernel` in 14 chunk modules (`Check/`, `Cert/`, generated
   by `tools/order_one_cert/generate.py`; 3226 cells, ~27 min sequential build, largest chunk ~39 s).
+- [x] **Proved in Lean (claim `tanh_lr_transfer_order_one_every_horizon`, `Instance/TransferEveryHorizon.lean`):**
+  at target 1 on [1/4, 5], for every horizon T ≥ 1, η* stays a root at every step t ≥ 1 (`Expansion/Persist.lean`:
+  a global state bound propagated over t steps on `GoodInit` gives |r_{t+1}| ≤ C_t|r_t| at every width, carried to
+  the limit), so η* is a zero-loss minimiser of the T-step limit loss; every measurable argmin selector of the
+  executed loss converges to the limit argmin set S_T ∋ η*; the frozen-kernel loss (1 − ηK)^{2T}/2 has the unique
+  minimiser 1/K (`FrozenKernel.lean`), so S_T ≠ {1/K}. **Not certified:** the T = 2 zero set (a second root ≈ 1.52,
+  proved by p5c only to lie in (3/10, 92/25), not separated from [1, 3/2]); no uniqueness or localisation of S_T
+  beyond η* ∈ S_T is claimed.
 - [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound
   on an initialization event whose probability tends to one (operator norm ≤ 8, readout mean square ≤ 2).
   `tExec_lipschitzOn_compact` gives a width- and sample-dependent constant at every T.

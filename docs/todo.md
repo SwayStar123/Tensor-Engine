@@ -1297,7 +1297,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   transfer without uniqueness (every T, t ≤ T) and sign-change zero stability are proved (`tanh_argmin_set_transfer`,
   `tanh_crossing_zero_stability`); the sign hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 holds at
   every horizon (`tanh_horizon_noncollapse`); its explicit non-collapse radius (~1e-25) is vacuous in practice. Only
-  T = t = 1 localises the optimum (1/K).
+  T = t = 1 localises the optimum (1/K). At target 1 on [1/4, 5], η* ∈ S_T ≠ {1/K} at every T
+  (`tanh_lr_transfer_order_one_every_horizon`). Open, pending pro P5d: the T = 2 zero set, i.e. the second root
+  (≈ 1.52 numerically; p5c proves only a root in (3/10, 92/25)) and its displacement from 1/K ∈ [1, 3/2], which needs a
+  2-D certificate.
   Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero readout (hidden
   gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T
   needs uniform-in-T control of the recursion bounds.

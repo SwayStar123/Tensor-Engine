@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-02 — At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)
+
+Refines the 2026-11-02 one-step entry. Proved in Lean (`tanh_lr_transfer_order_one_every_horizon`), target 1, base lr
+window [1/4, 5]: for every T ≥ 1 the one-step root η* ∈ (3, 5) is still a root of the T-step limit output, so it
+minimises the T-step loss, and every executed argmin selector converges to the limit argmin set. The frozen-kernel
+model's T-step optimum is 1/K at every T (1/(TK) is only the root of the first-order Taylor expansion in η), so the
+network's optimal set differs from the kernel's by more than 3/2. Whether the set has other points (a second root
+≈ 1.52 at T = 2) is open. Exponents unaffected.
+
 ## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the frozen-kernel optimum
 
 Proved in Lean (`tanh_one_step_lr_transfer_order_one`), for one SGD step of the executed μP tanh MLP on one input at

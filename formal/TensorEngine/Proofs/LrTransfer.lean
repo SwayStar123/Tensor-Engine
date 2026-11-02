@@ -4,6 +4,7 @@ import TensorEngine.Generated.LrTransfer
 import TensorEngine.Proofs.LearningRateTransfer.AdaptiveTrain
 import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
+import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferEveryHorizon
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferOrderOne
 import TensorEngine.Proofs.LearningRateTransfer.Crossing
 import TensorEngine.Proofs.LearningRateTransfer.SPSelector
@@ -16,6 +17,9 @@ theorem tanh_one_step_lr_transfer_identity_holds : tanh_one_step_lr_transfer_ide
 
 theorem tanh_one_step_lr_transfer_order_one_identity_holds : tanh_one_step_lr_transfer_order_one_identity :=
   LearningRateTransfer.Instance.tanh_one_step_lr_transfer_order_one
+
+theorem tanh_lr_transfer_order_one_every_horizon_identity_holds : tanh_lr_transfer_order_one_every_horizon_identity :=
+  LearningRateTransfer.Instance.tanh_lr_transfer_order_one_every_horizon
 
 theorem tanh_argmin_set_transfer_identity_holds : tanh_argmin_set_transfer_identity :=
   fun y a b _ _ hab ht => ⟨LearningRateTransfer.tanh_argminSet_nonempty y hab ht,

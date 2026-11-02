@@ -1,5 +1,5 @@
 /- Unconditional one-step learning-rate transfer at the order-one target 1, on the window [1, 5] that contains the
-   kernel prediction 1/K (the certified window of `Window/`). -/
+   frozen-kernel optimum 1/K (the certified window of `Window/`). -/
 import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Assemble
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Gates
@@ -17,9 +17,9 @@ theorem order_one_window_cert : OrderOneWindow 1 3 5 (1 / 20) (1 / 1024) :=
 
 /-- One-step learning-rate transfer at target 1: the limit output hits 1 at some η* ∈ (3, 5), misses it by at least
     |η − η*|/1024 on [3, 5] and stays ≤ 19/20 on [1, 3], hence η* is its unique root on [1, 5]; the output vanishes at
-    η = 0 with slope K, so 1/K ∈ [1, 3/2] is the root of its linearisation (the kernel prediction), hence
-    η* − 1/K > 3/2; a measurable argmin selector of the executed post-step loss on [1, 5] exists, and every such
-    selector converges to η* in probability as the width grows. -/
+    η = 0 with slope K, so the frozen-kernel optimum 1/K ∈ [1, 3/2] is (at T = 1) also the root of its
+    linearisation, and η* − 1/K > 3/2; a measurable argmin selector of the executed post-step loss on [1, 5]
+    exists, and every such selector converges to η* in probability as the width grows. -/
 theorem tanh_one_step_lr_transfer_order_one :
     ∃ ηStar ∈ Ioo (3 : ℝ) 5,
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧

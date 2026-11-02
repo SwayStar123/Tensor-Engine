@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon
+import TensorEngine.Proofs.LearningRateTransfer.FrozenKernel
 open MeasureTheory
 open Set
 open Filter
@@ -31,8 +32,8 @@ def tanh_one_step_lr_transfer_identity : Prop :=
       ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | δ ≤ |eta n Ws - ηStar|})
         atTop (𝓝 0)
 
-/-- One squared-loss SGD step (target y = 1, input (1, 0)) of the executed Gaussian-initialised two-hidden-layer tanh MLP of `Programs.GenX`, base lr η on [1, 5]; the loss is the post-step squared loss on the training input, minimised over [1, 5]. The Tensor-Program limit output hits 1 at some η* in (3, 5), misses it by at least |η − η*|/1024 on [3, 5] and stays ≤ 19/20 on [1, 3], so η* is its unique root on [1, 5]. The limit output vanishes at η = 0 with slope K, so 1/K ∈ [1, 3/2] is the root of its linearisation (the kernel prediction), and η* − 1/K > 3/2. A measurable argmin selector of the executed loss on [1, 5] exists; every argmin selector converges to η* in probability as the width grows. No hypothesis (computer-assisted: an exact dyadic interval certificate checked by the kernel).
-    Used by: a one-step, single-input, target-1 instance (argmin of the post-step training loss over [1, 5], which contains the kernel prediction 1/K) of transfer across width of the base lr under the μP SGD parametrisation the engine derives for the executed tanh MLP: GenX's lr η·n on raw U, W, v is the engine's (n, 1, 1/n) on weights scaled (1, n^-1/2, 1/n), one shared base constant η (the identification is checked numerically by tests/test_learning_rate_transfer_instance.py, not in Lean). -/
+/-- One squared-loss SGD step (target y = 1, input (1, 0)) of the executed Gaussian-initialised two-hidden-layer tanh MLP of `Programs.GenX`, base lr η on [1, 5]; the loss is the post-step squared loss on the training input, minimised over [1, 5]. The Tensor-Program limit output hits 1 at some η* in (3, 5), misses it by at least |η − η*|/1024 on [3, 5] and stays ≤ 19/20 on [1, 3], so η* is its unique root on [1, 5]. The limit output vanishes at η = 0 with slope K, so 1/K ∈ [1, 3/2] is the root of its linearisation and (at every T) the frozen-kernel optimum, and η* − 1/K > 3/2. A measurable argmin selector of the executed loss on [1, 5] exists; every argmin selector converges to η* in probability as the width grows. No hypothesis (computer-assisted: an exact dyadic interval certificate checked by the kernel).
+    Used by: a one-step, single-input, target-1 instance (argmin of the post-step training loss over [1, 5], which contains the frozen-kernel optimum 1/K) of transfer across width of the base lr under the μP SGD parametrisation the engine derives for the executed tanh MLP: GenX's lr η·n on raw U, W, v is the engine's (n, 1, 1/n) on weights scaled (1, n^-1/2, 1/n), one shared base constant η (the identification is checked numerically by tests/test_learning_rate_transfer_instance.py, not in Lean). -/
 def tanh_one_step_lr_transfer_order_one_identity : Prop :=
   ∃ ηStar ∈ Ioo (3 : ℝ) 5,
     LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
@@ -56,6 +57,27 @@ def tanh_one_step_lr_transfer_order_one_identity : Prop :=
         (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 1 n Ws) 1 5 (eta n Ws)) →
       ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | δ ≤ |eta n Ws - ηStar|})
         atTop (𝓝 0)
+
+/-- Same network and SGD as `tanh_one_step_lr_transfer_order_one`, target 1. Its one-step root η* ∈ (3, 5) (η* − 1/K > 3/2, 1/K ∈ [1, 3/2]) stays a root of the limit output at every step t ≥ 1 of every horizon T (persistence: on an init event of probability ≥ 1/2 the executed residual obeys |r_(t+1)| ≤ C_t |r_t| at every width, carried to the limit), so η* is a zero-loss minimiser of the T-step limit loss on [1/4, 5]. The frozen-kernel model r_(t+1) = (1 − ηK) r_t, r_0 = −1 has loss (1 − ηK)^(2T)/2 with unique minimiser 1/K on [1/4, 5]; the limit argmin set S_T contains η*, so S_T ≠ {1/K}. A measurable argmin selector of the executed T-step loss on [1/4, 5] exists, and every argmin selector is within any δ > 0 of S_T with probability → 1 as the width grows. Whether S_T has other points (numerically a second root ≈ 1.52 at T = 2) is not claimed.
+    Used by: learning-rate-transfer theory for the executed μP tanh MLP only, single input (1, 0), target 1, base lr window [1/4, 5] containing the frozen-kernel optimum 1/K, every horizon T ≥ 1 evaluated at t = T; a set-transfer statement (every executed argmin selector approaches the limit argmin set), not a unique-optimum claim. No rule computes from it; tests/test_learning_rate_transfer_instance.py checks the engine's exponents and two executed steps for this network, not these statements. -/
+def tanh_lr_transfer_order_one_every_horizon_identity : Prop :=
+  ∃ ηStar ∈ Ioo (3 : ℝ) 5,
+    LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
+    1 / LearningRateTransfer.Instance.K ∈ Icc (1 : ℝ) (3 / 2) ∧ 3 / 2 < ηStar - 1 / LearningRateTransfer.Instance.K ∧
+    ∀ T : ℕ, 1 ≤ T →
+      (∀ t, 1 ≤ t → t ≤ T → LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T t ηStar = 1) ∧
+      LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 ηStar = 0 ∧
+      ηStar ∈ LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5 ∧
+      (∀ η, LearningRateTransfer.frozenKernelResidual LearningRateTransfer.Instance.K η T ^ 2 / 2 = (1 - η * LearningRateTransfer.Instance.K) ^ (2 * T) / 2) ∧
+      LearningRateTransfer.argminSet (fun η => (1 - η * LearningRateTransfer.Instance.K) ^ (2 * T) / 2) (1 / 4) 5 = {1 / LearningRateTransfer.Instance.K} ∧
+      LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5 ≠ {1 / LearningRateTransfer.Instance.K} ∧
+      (∃ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧ ∀ n Ws,
+        LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 n Ws) (1 / 4) 5 (eta n Ws)) ∧
+      ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ,
+        (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 n Ws) (1 / 4) 5 (eta n Ws)) →
+        ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
+          (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5)}) atTop (𝓝 0)
+
 /-- For every target y, interval [a, b] (a ≤ b), number of steps T and evaluation step t ≤ T of the executed Gaussian-initialised tanh MLP under squared-loss SGD on the single input (1, 0): the limit loss's argmin set on [a, b] is nonempty, an argmin selector of the executed loss exists, and every such selector is within any δ > 0 of the limit argmin set with probability → 1 as the width grows (one-sided, not Hausdorff). No uniqueness hypothesis.
     Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
 def tanh_argmin_set_transfer_identity : Prop :=
