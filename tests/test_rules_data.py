@@ -186,7 +186,8 @@ def test_fixed_beta_assumption_reaches_rules_export(optimizer):
     assert loaded.rules == rules
     for name, rule in rules.items():
         assert data["parameters"][name]["rests_on"] == [
-            {"name": item.name, "statement": item.statement} for item in rule.assumes]
+            {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
+             "special_cases": list(item.special_cases)} for item in rule.assumes]
 
 
 @pytest.mark.parametrize(
@@ -199,13 +200,14 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 12
+    assert data["schema_version"] == 13
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
     assert loaded.base_sizes == traced.bases
     _check_rests_on(loaded, derivation, rules)
+    assert any(item.consequence or item.special_cases for item in loaded.derivation_rests_on)    # links kept
 
 
 def test_statuses_required_sizes_and_version():

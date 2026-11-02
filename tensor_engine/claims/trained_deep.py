@@ -8,9 +8,9 @@ Round 4's trained theorems (`trained_rules`) cover a fixed-depth MLP. Here the n
 stack of `tensor_engine/model_zoo/models.py: prenorm_mlp_stack` (a dense input -> W_e -> stream -> [RMS norm -> W_a -> relu -> W_b] added to
 the stream over L = N^depth blocks with the branch multiplier depth^-alpha -> final RMS norm -> W_out) with DEPTH as a
 growing axis, trained by Adam for any training history, with no gradient independence and no assumed actions. The
-engine's rules for it (`Rules/PreNormStack.lean`, equal to `solve.derive_for`'s own evaluation: differential test
-`sweep_builtin prenorm_stack_adam` / `prenorm_stack_half_adam`) are the kernel-computed lists `PreNorm.vals` (alpha = 1,
-derived) and `PreNorm.valsHalf` (alpha = 1/2, imposed: Depth-muP / Complete(d)P).
+theorems bound the Lean model's evaluation of it (`Rules/PreNormStack.lean`: `EvaluatesTo 1 PreNorm.ops`, alpha = 1,
+derived; `PreNorm.opsHalf`, alpha = 1/2, imposed: Depth-muP / Complete(d)P), which the differential test
+(`sweep_builtin prenorm_stack_adam` / `prenorm_stack_half_adam`) checks equal to `solve.derive_for`'s own.
 
 The residual's PROPAGATED change follows the stated coherence policy in `rules.depth_coherence`: independent when the
 structural selector says untied and aligned when it says tied. `prenorm_prop_alpha` holds the forward inputs fixed and
@@ -23,7 +23,9 @@ from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
-                                 "TensorEngine.Proofs.TrainedDeep.Model", "TensorEngine.Proofs.TrainedDeep.Witness6")
+                                 "TensorEngine.Proofs.TrainedDeep.Model",
+                                 "TensorEngine.Proofs.TrainedDeep.Uniform",
+                                 "TensorEngine.Proofs.TrainedDeep.Witness6")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.PreNorm.evaluate_half_ne",
@@ -39,6 +41,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.hist_adam_nonzero", "Rules.TrainedDeep.Witness.witness_one_hist",
     "Rules.TrainedDeep.Witness.adamDir_frozen", "Rules.TrainedDeep.uniform_of_ctrl",
     "Rules.TrainedDeep.prenorm_stream_uniform_one", "Rules.TrainedDeep.prenorm_stream_uniform_half",
+    "Rules.TrainedDeep.changeR_qStream", "Rules.TrainedDeep.q_le_qStream",
     # round 6
     "Rules.TrainedDeep.integral_ind_odd", "Rules.TrainedDeep.BSymAt.state", "Rules.TrainedDeep.BSymAt.dbW_fix",
     "Rules.TrainedDeep.BSymAt.dbW_flip", "Rules.TrainedDeep.BSymAt.dbG_fix", "Rules.TrainedDeep.BSymAt.b_flip",
@@ -60,7 +63,7 @@ _SEMANTICS = (
     "k times the sum of block l's channel changes, block l reading x_l with input change (0, 0, s_l). The "
     "representative block of the model's graph stands for the L blocks: its quantities are the AVERAGES over the "
     "blocks of E[1_E ms X_l]. A bound `ChangeR` / `Upper` means q(N) <= C N^(2 val e) for all N >= 1 along a ray of "
-    "the scaling axes (rates r >= 0) for the exponent e the kernel computes. ")
+    "the scaling axes (rates r >= 0) for the exponent e of the model's evaluation. ")
 
 _SCOPE = (
     "SCOPE of the bounded quantities: the Lean MODEL's channel decomposition at the hybrid base point (as in "
@@ -128,12 +131,12 @@ _UNION = """(∀ N : ℝ, volume (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo N)ᶜ
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N)))"""
 
 _ONE_CONCL = f"""
-  (∀ i (hi : i < Rules.PreNorm.vals.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
     Rules.ChangeR A r (M.q (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) Lb i) Rules.PreNorm.vals[i]) ∧
   {_UNION}"""
 
 _HALF_CONCL = f"""
-  (∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR A r (M.q (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) Lb i) Rules.PreNorm.valsHalf[i]) ∧
   {_UNION}"""
 
@@ -158,7 +161,7 @@ PRENORM_PROP_ALPHA = Claim(
 
 PRENORM_ADAM_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_adam_trained_alpha_one",
-    used_by=("solve.evaluate on the derived pre-norm residual stack with Adam at alpha = 1 (`PreNorm.vals`; the "
+    used_by=("solve.evaluate on the derived pre-norm residual stack with Adam at alpha = 1 (the "
              "residual, RMS norm, linear and relu rules on a TRAINED stack with depth growing): no gradient "
              "independence, no assumed actions, NO orthogonality hypothesis on the trained network"),
     statement=("alpha = 1, TRAINED by Adam. " + _SEMANTICS + _GAUSS +
@@ -167,7 +170,9 @@ PRENORM_ADAM_TRAINED_ALPHA_ONE = Claim(
                "rate width^-1, branch multiplier depth^-1), every tensor's and channel change's truncated expected "
                "mean square (x, W_e, stream, norm, W_a, relu, W_b, residual, final norm, W_out; forward and the three "
                "channels, the representative block the average over the blocks) is at most a constant times "
-               "N^(2 e) for the exponent e of `PreNorm.vals`, and E fails with probability at most the union bound. "
+               "N^(2 e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 PreNorm.ops PreNorm.vals`, "
+               "the lax run; the strict run agrees, `PreNorm.evaluate_eq`), which the differential test checks equal to the engine's, and E fails with probability at most the "
+               "union bound. "
                "Proof: on E every layer's gains are bounded (operator norm of the init matrices; entries of Adam's "
                "step and grown part), and the stream's change obeys the pointwise discrete Gronwall inequality "
                "a_j <= A0 + 4 k^2 L G sum_{l<j} a_l with the COHERENT depth sum (Cauchy-Schwarz, every channel), so "
@@ -183,7 +188,7 @@ PRENORM_ADAM_TRAINED_ALPHA_ONE = Claim(
 
 PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
     name="prenorm_adam_trained_alpha_half",
-    used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (`PreNorm.valsHalf`, imposed "
+    used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (imposed "
              "Depth-muP: `init_independent_of=('depth',)`): the residual rules' INCOHERENT propagated-change reading "
              "over depth, on a trained stack, under exactly the one extra hypothesis it needs"),
     statement=("alpha = 1/2, TRAINED by Adam, under the depth-sum hypothesis. " + _SEMANTICS + _GAUSS +
@@ -205,7 +210,7 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "holds, whose Gronwall factor exp(O(L)) is not uniform in depth. With it the expected change recursion "
                "a_j <= A0 + 8 k^2 (kappa gB + L tB) Gc sum_{l<j} a_l closes with k^2 L = O(1) and HORTH gives the "
                "base-point stream E ms x_(l+1) = E ms x_l + k^2 E ms b_l, so every bound holds with the exponents of "
-               "`PreNorm.valsHalf`: the blocks' own (shared, local) changes depth^-1/2 and the propagated change and "
+               "the evaluation of `PreNorm.opsHalf`: the blocks' own (shared, local) changes depth^-1/2 and the propagated change and "
                "the stream's change Theta(1). Measured on small trained stacks (tests/test_claims_trained_deep.py, a proxy: the whole propagated "
                "change, init-map and grown parts): the aggregate cross terms are near 0 for independently initialised blocks "
                "and of order L for blocks that share their matrices, so HDEPTH holds with small kappa for the former "
@@ -218,40 +223,49 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
 )
 
 _UNIFORM_CONCL = """
-  ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N,
-    Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) (fun N ω => M.xs N ω l) N ≤ C ∧
-    Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) (fun N ω => M.ss N ω l) N ≤ C"""
+  Rules.EvaluatesTo 1 Rules.PreNorm.{ops} Rules.PreNorm.{vals} ∧
+    ∀ i ∈ [2, 7], ∃ v, Rules.PreNorm.{vals}[i]? = some v ∧
+    Rules.ChangeR A r (M.qStream (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) Lb) v"""
 
 _UNIFORM_TEXT = (
-    "The RESIDUAL STREAM alone, uniformly over depth (a corollary of the stream controls inside "
-    "`{main}`; the model's representative block reads the stream's quantities as averages over the blocks, this "
-    "gives them at EVERY block index): there is C >= 0 such that for all N >= 1 and every block index l <= L(N) the "
-    "truncated expected mean squares of the base-point stream x_l and of its accumulated change s_l (the total "
-    "change of the stream before block l, carried in the prop channel) are both at most C: the stream's forward "
-    "scale and accumulated change stay Theta(1) through the whole depth, not only on average. Same hypotheses and "
-    "scope as `{main}`{extra}. The RMS norms' quantities (the norm tensors of `PreNorm.vals`, forward <= 1, "
-    "prop change <= (4/eps) times the stream's change) are the corresponding entries of `{main}`'s conclusion. "
-    "Not covered: the lower bound (the stream's scale attaining Theta(1)), the same exclusions as `{main}`.")
+    "The RESIDUAL STREAM alone, uniformly over depth (a corollary of the stream controls inside `{main}`; the "
+    "model's representative block reads the stream's quantities as averages over the blocks, this gives them at "
+    "EVERY block index). `qStream` takes, for each N, the largest over the block indices l <= L(N) of the truncated "
+    "expected mean squares E[1_E ms x_l] of the base-point stream (forward) and E[1_E ms s_l] of its accumulated "
+    "change (the total change of the stream before block l, in the prop channel; no shared or local change, as the "
+    "model's stream tensors): a maximum over block indices of expectations, not the expectation of a per-draw "
+    "maximum. It dominates the quantities of both stream tensors of the model's evaluation (`EvaluatesTo 1 "
+    "PreNorm.{ops}`, checked equal to the engine's): `stream` (tensor 2, the blocks' input, its average over l < L) "
+    "and `res` (tensor 7, the final stream x_L) (`q_le_qStream`). The statement: at each of these two entries v of the "
+    "evaluation, `ChangeR qStream v`, i.e. both maxima are at most C N^(2 e) with e the entry's forward and prop "
+    "exponents (both depth^0 width^0 in the evaluation), so the stream's forward scale and accumulated change are "
+    "O(1) (upper bound only) through the whole depth, not only on average. Same hypotheses and scope as "
+    "`{main}`{extra}. The RMS "
+    "norms' quantities (forward <= 1, prop change <= (4/eps) times the stream's change) are the corresponding entries "
+    "of `{main}`'s conclusion. Not covered: the lower bound (the stream's scale attaining Theta(1)), a bound on the "
+    "expected maximum over blocks per draw, the same exclusions as `{main}`.")
 
 PRENORM_STREAM_UNIFORM_ALPHA_ONE = Claim(
     name="prenorm_stream_uniform_alpha_one",
     used_by=("`rules.residual` / the stream loop of `solve.evaluate` on the pre-norm stack at alpha = 1: the stream's "
-             "scale and accumulated change Theta(1) at every depth (the stream is stable), trained, no orthogonality"),
-    statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_one", extra=""),
+             "scale and accumulated change are O(1) (upper bound only) at every depth, trained, no orthogonality"),
+    statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_one", extra="", ops="ops"),
     terms=(),
-    lean_identity=_binders("", "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _UNIFORM_CONCL,
+    lean_identity=(_binders("", "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))")
+                   + _UNIFORM_CONCL.format(ops="ops", vals="vals")),
 )
 
 PRENORM_STREAM_UNIFORM_ALPHA_HALF = Claim(
     name="prenorm_stream_uniform_alpha_half",
     used_by=("`rules.residual` / the stream loop of `solve.evaluate` on the pre-norm stack at alpha = 1/2: the "
-             "stream's scale and accumulated change Theta(1) at every depth, trained, under the depth-sum "
-             "hypothesis"),
+             "stream's scale and accumulated change are O(1) (upper bound only) at every depth, trained, under the "
+             "depth-sum hypothesis"),
     statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_half",
-                                   extra=" (including `PNHalf0`: measurability, HORTH, HDEPTH)"),
+                                   extra=" (including `PNHalf0`: measurability, HORTH, HDEPTH)", ops="opsHalf"),
     terms=(),
     lean_identity=(_binders(" Rules.TrainedDeep.PNHalf0 M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) →" + _MEAS_HYPS,
-                            "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf") + _UNIFORM_CONCL),
+                            "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf")
+                   + _UNIFORM_CONCL.format(ops="opsHalf", vals="valsHalf")),
 )
 
 _W = "Rules.TrainedDeep.Witness"
@@ -293,11 +307,11 @@ PRENORM_TRAINED_NONVACUOUS = Claim(
   Rules.SizeTheta {_W}.A {_W}.r {_W}.Lb (Rules.PreNorm.depth 1) ∧
   0 < Rules.Exp.val {_W}.A {_W}.r (Rules.PreNorm.width 1) ∧
   0 < Rules.Exp.val {_W}.A {_W}.r (Rules.PreNorm.depth 1) ∧
-  (∀ i (hi : i < Rules.PreNorm.vals.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r
       ({_W}.net1.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.vals[i]) ∧
-  (∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r
       ({_W}.netH.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.valsHalf[i])""",
@@ -332,7 +346,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
     ({_W}.Hist.adam b1 b2 ε t c).stB N ≠ 0 ∧ ({_W}.Hist.adam b1 b2 ε t c).stO N ≠ 0 ∧
     (2 ≤ t → ({_W}.Hist.adam b1 b2 ε t c).grE N ≠ 0 ∧ ({_W}.Hist.adam b1 b2 ε t c).grA N ≠ 0 ∧
       ({_W}.Hist.adam b1 b2 ε t c).grB N ≠ 0 ∧ ({_W}.Hist.adam b1 b2 ε t c).grO N ≠ 0)) ∧
-  (∀ i (hi : i < Rules.PreNorm.vals.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r
       (({_W}.histNet b1 b2 ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.vals[i])""",
@@ -409,7 +423,7 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
 
 PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_adam_trained_alpha_half_sym",
-    used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (`PreNorm.valsHalf`, imposed Depth-muP: "
+    used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (imposed Depth-muP: "
              "`init_independent_of=('depth',)`): the incoherent propagated-change reading over depth, on a trained stack, "
              "with HDEPTH and HORTH DERIVED from the sign symmetry instead of assumed"),
     statement=("alpha = 1/2, TRAINED by Adam, Gaussian init, sign-symmetric history. " + _SEMANTICS + _GAUSS +
@@ -418,7 +432,7 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
                "every block's second init matrix at every width (`BSym`, see `prenorm_hdepth_from_symmetry`: a "
                "measure-preserving flip fixing the event, the input, every step and grown part and every other matrix "
                "and negating W0_B,l). Conclusion: every tensor's and channel change's truncated expected mean square "
-               "is at most a constant times N^(2 e) for the exponent e of `PreNorm.valsHalf` (the blocks' own changes "
+               "is at most a constant times N^(2 e) for the exponent e of the evaluation of `PreNorm.opsHalf` (the blocks' own changes "
                "depth^-1/2, the propagated change and the stream's change Theta(1)), and E fails with probability at "
                "most the union bound. Proof: `prenorm_adam_trained_alpha_half` with its hypotheses from the symmetry "
                "(`PNHalfS.toHalf`). THIS IS NOT A THEOREM ABOUT REAL TRAINING: the symmetry holds for histories "
@@ -460,7 +474,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
       ({_W}.Hist.adamHalf b1 b2 ε t c).grB N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).grO N ≠ 0)) ∧
   (∀ N : ℝ, ∀ l < {_W}.Lb N, Rules.TrainedDeep.BSym ({_W}.histNetH b1 b2 ε t c)
       (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) N l) ∧
-  (∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r
       (({_W}.histNetH b1 b2 ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.valsHalf[i])""",

@@ -381,8 +381,11 @@ def test_only_an_erasing_delta_rule_states_path_noncancellation():
     assert name not in {s.name for s in derive_for(_kda_graph(erase=False), ADAM).stated}
 
 
-def test_derivation_reports_the_stated_assumptions():
-    stated = {s.name for s in derive_for(_kda_graph(), ADAM).stated}
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_derivation_reports_the_stated_assumptions(gradient_scale):
+    """The scan's gradient independence at both gradient scales: its backward sums are read as CLT sums at init and
+    as aligned in training."""
+    stated = {s.name for s in derive_for(_kda_graph(), ADAM, Assumptions(gradient_scale=gradient_scale)).stated}
     assert {"uncorrelated scores", "effective memory", "first-order change", "scan gradient independence"} <= stated
 
 

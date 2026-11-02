@@ -68,6 +68,9 @@ class Mul(Primitive):
     def homogeneous(self, op):
         return (0, 1)
 
+    def linear_inputs(self, op):
+        return (0, 1)
+
     def carried(self, op):
         return op.inputs
 

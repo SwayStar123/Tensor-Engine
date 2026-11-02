@@ -32,9 +32,10 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.claims import (MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_PIVOTS,
-                                  MUON_BATCH_WITNESS)
+                                  MUON_BATCH_WITNESS, NEWTON_SCHULZ_BAND)
 from tensor_engine.torch_optim import EngineOptimizer
 
+from tests.conftest import torch_threads
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
 from .tp_helpers import _cls_g, _limit_m, _moment
 
@@ -169,17 +170,7 @@ def _run_batch(prog, n, gen, keep=False):
 
 def _train_shipped(g, w, T=T_B, X=XS):
     """T steps of the shipped EngineOptimizer on the batch-mean loss: Muon on W (lr λ√n, eps ε0/√n, Nesterov μ), SGD on
-    U = [g_0 .. g_(d−1)] and v = g_d (lr η n). Returns f_b after t steps, t = 0..T. (One torch thread inside the call,
-    restored after: many threads on small matrices are orders of magnitude slower on a loaded machine.)"""
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    try:
-        return _train_shipped_run(g, w, T, X)
-    finally:
-        torch.set_num_threads(threads)
-
-
-def _train_shipped_run(g, w, T, X):
+    U = [g_0 .. g_(d−1)] and v = g_d (lr η n). Returns f_b after t steps, t = 0..T."""
     n, d = g[0].shape[0], X.shape[1]
     U = torch.stack([g[k] for k in range(d)], dim=1).clone().requires_grad_(True)
     v, W = g[d].clone().requires_grad_(True), w.clone().requires_grad_(True)
@@ -224,7 +215,7 @@ def test_claims_statements():
     assert "(0 < ε0 ∨ ∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in ident
     assert "Limits.PseudoLipschitz f L 1" in ident
     assert "Programs.GenX.Muon.nzExec ε0" in ident and "BatchLimit.netOut act" in ident
-    assert "0.0028" in MUON_BATCH_LIMIT.statement
+    assert f"≥ {NEWTON_SCHULZ_BAND.value('delta')} =" in MUON_BATCH_LIMIT.statement     # the band's own threshold
     # the pivot structure: the input condition gives τ*_w > 0 and tests of every degree
     piv = MUON_BATCH_PIVOTS.lean_identity
     hyps, concl = piv.split("μ ≠ -1 →", 1)
@@ -275,7 +266,8 @@ def test_program_is_shipped_muon_training():
     prog, fns = _prog_batch()
     lay = fns["lay"]
     g, m, w = _run_batch(prog, n, torch.Generator().manual_seed(11), keep=True)
-    outs = _train_shipped(g, w)
+    with torch_threads(1):                           # small matrices: many threads are far slower on a loaded machine
+        outs = _train_shipped(g, w)
     for t in range(T + 1):
         for b in range(B_B):
             assert abs(outs[t][b] - m[lay["out"](t * B_B + b)]) < 1e-9, (t, b)
@@ -290,7 +282,7 @@ def test_muon_batch_limit_numeric():
     zero."""
     T, B = T_B, B_B
     prog, fns = _prog_batch()
-    lay, mat, tr = fns["lay"], prog[0], prog[1]
+    lay = fns["lay"]
     c, L, z, m = _limit_m(prog, samples=40_000)
     S, nb = lay["S"], lay["nb"]
     # every use of W but the last: forward p < nb − 1, transposed p < S
@@ -308,7 +300,7 @@ def test_muon_batch_limit_numeric():
         tau = float(np.trace(C.T @ P @ C @ Q))
         s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
         s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
-        above = s_in > 7 / 2500
+        above = s_in > float(NEWTON_SCHULZ_BAND.value("delta"))
         assert np.all((0.68 <= s_out[above]) & (s_out[above] <= 1.21)), (w, s_in, s_out)
     assert abs(targets[(T) * B] - targets[0]) > 0.02                       # the output moves along training
     widths, seeds = (128, 512, 1024), 4

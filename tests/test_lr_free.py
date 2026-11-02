@@ -21,14 +21,7 @@ def test_momentum_walk_limits():
 
 
 def setup():
-    geometry = PRESETS["hyperp"]
-    graph = deep_transformer(modern=True)
-    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
-    rules = parameterize(d, geometry.optimizer, geometry.gauge)
-    base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-    torch.manual_seed(0)
-    model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
-    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)       # lrs are engine ratios
+    model, groups = _anytime_model()                                            # lrs are engine ratios
     return model, EngineOptimizer(groups, lr_free=True, r_eps=1e-2)
 
 

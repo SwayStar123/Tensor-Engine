@@ -97,7 +97,7 @@ def test_the_engine_functions_read_the_claims_they_apply():
     assert "step_constants.sign_function_space" in found["step_function_space_sign"]
     assert "step_constants.chi_mean" in found["step_norm_mean"]
     assert any(label.startswith("primitives.softmax") for label in found["softmax_backward_second_moment"])
-    assert "step_constants._rank_cap_constants" in found["muon_rank_cap"]
+    assert "step_constants.muon_rank_cap_range" in found["muon_rank_cap"]
     assert "step_constants.shared_factor" in found["step_function_space_coherent"]
 
 
@@ -227,33 +227,32 @@ def test_softmax_backward_second_moment_against_autograd():
 def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
     # exact cases: one key, uniform weights (sigma^2 (K - 1) / K^2, matching softmax_derivative in expectation)
-    assert build_score_rows(1, 0.7, formula) is None                     # one key: no score gradient
+    assert build_score_rows(np.ones((1, 1), dtype=bool), 0.7, formula) is None     # one key: no score gradient
     assert float(formula(np.full(8, 1 / 8))) == pytest.approx(7 / 64)
-    assert build_score_rows(8, 0.0, formula, "none").energy == pytest.approx(7 / 64)
+    assert build_score_rows(np.ones((8, 8), dtype=bool), 0.0, formula).energy == pytest.approx(7 / 64)
     # averaged over Gaussian scores: against an independent draw
     rng = np.random.default_rng(7)
     s = rng.standard_normal((200_000, 8))
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
-    assert build_score_rows(8, 1.0, formula, "none").energy == pytest.approx(
+    assert build_score_rows(np.ones((8, 8), dtype=bool), 1.0, formula).energy == pytest.approx(
         float((p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1).mean()), rel=0.02)
     assert mean_sum_p2(8, 1.0) == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
     assert mean_sum_p2(1, 0.7) == 1.0
     # the primitive reads the claim: a changed formula changes its backward rule
     from tensor_engine import claims as claims_package
     from tensor_engine.primitives import softmax as softmax_module
-    from tensor_engine.step_constants import Stat
+    from types import SimpleNamespace
 
-    class Context:
-        class ctx:
-            notes = {"out": (1.0, "causal")}
-            position_count = staticmethod(lambda expr: 8)       # the op has no key count: the 8 query positions
-        seq_len = 8
+    from tensor_engine.primitives.keymask import Visibility
+    from tensor_engine.step_constants import Stat, StepContext
 
+    # the op has no key count: the 8 query positions
+    context = StepContext(SimpleNamespace(notes={"out": (1.0, Visibility("causal"))}, position_count=lambda expr: 8), 1, 8)
     op = type("Op", (), {"output": "out", "attrs": {}})()
-    before = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
+    before = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
     doubled = ConstClaim(**{**SOFTMAX_BACKWARD_SECOND_MOMENT.__dict__, "formula": lambda p: 4 * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)})
     patch_claim(monkeypatch, claims_package, "SOFTMAX_BACKWARD_SECOND_MOMENT", doubled)
-    after = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
+    after = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
     assert after == pytest.approx(2 * before, rel=1e-9)
 
 

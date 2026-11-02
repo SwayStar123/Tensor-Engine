@@ -20,14 +20,16 @@ Lean: statements generated into `formal/TensorEngine/Generated/Pairing.lean`; pr
 `formal/TensorEngine/Proofs/Pairing.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
+from .core import Claim, PROBABILITY, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
+_BAND_STEPS = NEWTON_SCHULZ_BAND.value("steps")       # the Newton-Schulz steps from which the band holds
+
 AREA = "Pairing"
-# Lean modules the generated statements import: the executable Newton-Schulz `Ops.orthogonalise` over ℝ
+# Lean modules the generated statements import: the executable Newton-Schulz `Ops.orthogonalise` and the gain ops over ℝ
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "Mathlib.Basic.Real.Sign", "Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.Updates", "TensorEngine.OpsReal.Elementwise")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _NOT_ROUTED = "nondegeneracy (training does something; not routed: a lower bound, no exponent reading)"
@@ -88,6 +90,27 @@ SGD_PAIRING = Claim(
 """,
 )
 
+GAIN_SGD_STEP = Claim(
+    name="gain_sgd_step",
+    used_by=f"{_NOT_ROUTED}: SGD on a norm gain (coefficient_certificates._update_coefficient)",
+    statement=("An unconstrained gain w = k g as executed (`Ops.gainMul`, gradient k `Ops.gainVjpW` delta x): an SGD "
+               "step changes output i by exactly -eta k^2 delta_i x_i^2. With delta_i independent of x_i, x_i^2 in L^2 "
+               "and lower bounds d <= E delta_i^2, 0 <= v <= E x_i^2 shared by every coordinate: sum_i E change_i^2 "
+               ">= n eta^2 k^4 d v^2 (Jensen: E x^4 >= (E x^2)^2). `gain_sgd_step_witness`: independent nonconstant "
+               "two-point delta, x with E x^4 = 8 > 4 = (E x^2)^2."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (k η d v : ℝ) (g : Fin n → ℝ) (δ x : Fin n → Ω → ℝ),
+  let change := fun ω i =>
+    Ops.gainMul (x i ω) (k * (g i - η * (k * Ops.gainVjpW (K := 1) (fun _ j => δ j ω) (fun _ j => x j ω) i)))
+      - Ops.gainMul (x i ω) (k * g i)
+  (∀ ω i, change ω i = -(η * k ^ 2 * δ i ω * x i ω ^ 2)) ∧
+  ((∀ i, IndepFun (δ i) (x i)) → (∀ i, MemLp (δ i) 2) → (∀ i, MemLp (fun ω => x i ω ^ 2) 2) →
+    (∀ i, d ≤ ∫ ω, (δ i ω) ^ 2) → 0 ≤ v → (∀ i, v ≤ ∫ ω, (x i ω) ^ 2) →
+    η ^ 2 * k ^ 4 * d * v ^ 2 * n ≤ ∑ i, ∫ ω, (change ω i) ^ 2)
+""",
+)
+
 # ------------------------------------------------------------------------------------------------ Elementwise
 
 SIGN_PAIRING = Claim(
@@ -109,14 +132,14 @@ SIGN_PAIRING = Claim(
 
 ADAM_FIRST_STEP_PAIRING = Claim(
     name="adam_first_step_pairing",
-    used_by=f"{_NOT_ROUTED}: calculus.Elementwise (Adam, executed `calculus.Elementwise.execute`)",
+    used_by=("coefficient_certificates (Adam step 1 update coefficients); calculus.Elementwise (Adam, executed "
+             "`calculus.Elementwise.execute`)"),
     statement=("The executed Adam direction U_t = (M_t / (1 - b1^t)) / (sqrt(V_t / (1 - b2^t)) + eps) with "
                "zero-initialised EMAs M_{t+1} = b1 M_t + (1 - b1) G_t, V_{t+1} = b2 V_t + (1 - b2) G_t^2 "
                "(`calculus.Elementwise.execute`, entrywise), 0 <= b1 < 1, 0 < b2 < 1, eps >= 0. Step 1: U_1 = G_0 / (|G_0| + "
                "eps) entrywise (exact), so <G_0, U_1>_F = sum G^2 / (|G| + eps) >= 0, > 0 whenever G_0 != 0, at least "
-               "||G_0||_1 - nnz(G_0) eps (G^2/(|G|+eps) >= |G| - eps on nonzero entries, zero entries contribute 0; "
-               "the weaker ||G_0||_1 - m n eps is kept as a corollary), and every nonzero entry with eps <= |G_ij| has |U_ij| >= 1/2 "
-               "and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0, as the schedule-free z step runs it) EVERY "
+               "||G_0||_1^2 / (||G_0||_1 + nnz(G_0) eps) (Cauchy-Schwarz over the nonzero entries), and every nonzero "
+               "entry with eps <= |G_ij| has |U_ij| >= 1/2 and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0, as the schedule-free z step runs it) EVERY "
                "step pairs entrywise: G_t U_{t+1} >= 0, > 0 where G_t != 0 (the denominator sqrt(V) + eps >= 0 whatever "
                "the past gradients); no lower bound relative to |G_t| holds then (a large past V shrinks the step). "
                "With b1 > 0, steps t >= 2 need not pair (`momentum_late_step_no_pairing`). In Lean 0/0 = 0; the "
@@ -132,8 +155,8 @@ ADAM_FIRST_STEP_PAIRING = Claim(
     (∀ i j, U 1 i j = G 0 i j / (|G 0 i j| + ε)) ∧
     0 ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
     (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * U 1 i j) ∧
-    ∑ i, ∑ j, |G 0 i j| - (∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1) * ε ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
-    ∑ i, ∑ j, |G 0 i j| - m * n * ε ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
+    (∑ i, ∑ j, |G 0 i j|) ^ 2 / (∑ i, ∑ j, |G 0 i j| + (∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1) * ε) ≤
+      ∑ i, ∑ j, G 0 i j * U 1 i j ∧
     (∀ i j, G 0 i j ≠ 0 → ε ≤ |G 0 i j| → 1 / 2 ≤ |U 1 i j| ∧ |G 0 i j| / 2 ≤ G 0 i j * U 1 i j) ∧
     (b1 = 0 → ∀ t i j, 0 ≤ G t i j * U (t + 1) i j ∧ (G t i j ≠ 0 → 0 < G t i j * U (t + 1) i j))
 """,
@@ -175,7 +198,8 @@ ORTHOGONAL_PAIRING = Claim(
                "sum_k s_k = ||G||_*, which is >= ||G||_F (exact); (ii) the executed Newton-Schulz quintic "
                "(`Ops.orthogonalise` steps eps, eps >= 0, any number of steps; it acts on singular values only, "
                "`newton_schulz_spectral`) pairs nonnegatively and STRICTLY positively whenever G != 0 (each "
-               "normalised singular value t in (0, 1] maps to p^k(t) >= min(3^k t, lo) > 0); (iii) with >= 5 steps "
+               "normalised singular value t in (0, 1] maps to p^k(t) >= min(g^k t, lo) > 0, `newton_schulz_band` (2)); "
+               f"(iii) with >= {_BAND_STEPS} steps "
                "and every nonzero singular value s_k >= delta (||s||_2 + eps) (the hypothesis of "
                "`newton_schulz_band`, constants delta and lo read from that claim), <G, NS(G)>_F >= lo ||G||_* "
                ">= lo ||G||_F. Muon executes orthogonalise(g + mu m) (Nesterov): at step 1 its input is (1 + mu) G, "
@@ -183,7 +207,7 @@ ORTHOGONAL_PAIRING = Claim(
                "SVD of (1 + mu) G (same U, V; singular values (1 + mu) s). "
                "The SVD of G is a hypothesis (given orthonormal U, V), not Mathlib's SVD." + _FREE),
     terms=(),
-    constants=(("delta", NEWTON_SCHULZ_BAND.value("delta")), ("lo", NEWTON_SCHULZ_BAND.value("lo"))),
+    constants=tuple((k, NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "steps")),
     lean_identity="""
 ∀ (m n r steps : ℕ) (eps : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
   U.transpose * U = 1 → V.transpose * V = 1 → (∀ k, 0 ≤ s k) → 0 ≤ eps →
@@ -192,7 +216,7 @@ ORTHOGONAL_PAIRING = Claim(
     Real.sqrt (∑ i, ∑ j, G i j ^ 2) ≤ ∑ k, s k ∧
     0 ≤ ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j ∧
     (G ≠ 0 → 0 < ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j) ∧
-    (5 ≤ steps → (∀ k, s k = 0 ∨ {k_delta} * (Real.sqrt (∑ k', s k' ^ 2) + eps) ≤ s k) →
+    ({n_steps} ≤ steps → (∀ k, s k = 0 ∨ {k_delta} * (Real.sqrt (∑ k', s k' ^ 2) + eps) ≤ s k) →
       {k_lo} * ∑ k, s k ≤ ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j)
 """,
 )
@@ -300,7 +324,10 @@ ZERO_GRADIENT_FIXED_POINT = Claim(
                "gradients and the gradient passed upstream stay exactly 0: nothing upstream ever trains. (A "
                "nonzero bias between the layers breaks the deadlock; a zero-initialised one does not, its "
                "gradient is W2^T delta phi' = 0.) torch computes 0/0 = NaN for Adam / Muon / SOAP when eps = 0; "
-               "every executed config has eps > 0."),
+               "every executed config has eps > 0. Executed in IEEE floats the zeros are exact too, under any rounding, "
+               "summation order or stochastic rounding, while every value is finite (inf * 0 = NaN) and eps does not "
+               "round to 0 in the state dtype (`compounding.vanishes`: 0/0 = NaN): rounding never seeds an escape "
+               "(tested in tests/test_exact_arithmetic.py, not proved here)."),
     terms=(),
     lean_identity="""
 (∀ (m n steps : ℕ) (eps : ℝ), Ops.orthogonalise steps eps (fun (_ : Fin m) (_ : Fin n) => (0 : ℝ)) = fun _ _ => 0) ∧
@@ -390,12 +417,13 @@ SPHERE_STEP_NO_PAIRING = Claim(
                "row): P_T G = diag(4/25, -8/25), and the first-order change -<P_T G, u> (`sphere_step_pairing`) is "
                "POSITIVE (ascent) for (i) sign descent / Lion step 1, u = sign(G): <P_T G, u> = -4/25; (ii) Adam step "
                "1, u = G / (|G| + eps), for every 0 <= eps < 1/8; (iii) the exact polar factor U V^T = I of G; "
-               "(iv) the executed Newton-Schulz `Ops.orthogonalise` with >= 5 steps and 0 <= eps <= 1 (the band "
-               "[0.68, 1.21] of `newton_schulz_band` already forces 0.16 p1 - 0.32 p2 < 0). SGD descends on the "
+               f"(iv) the executed Newton-Schulz `Ops.orthogonalise` with >= {_BAND_STEPS} steps and 0 <= eps <= 1 (the "
+               "band [0.68, 1.21] of `newton_schulz_band` already forces 0.16 p1 - 0.32 p2 < 0). SGD descends on the "
                "same example (<P_T G, G> = 4/25 - 4/125 > 0). Mechanism: the normalised step weights the small "
                "gradient coordinate, which the tangent projection makes negative, as much as the large one. "
                "Reproduced with the real optimizer in tests/test_claims_pairing.py (EngineOptimizer, sphere=True)."),
     terms=(),
+    constants=(("steps", _BAND_STEPS),),
     lean_identity="""
 ∀ (W G PG : Matrix (Fin 2) (Fin 2) ℝ), W = !![1, 0; 0, 1 / 2] → G = !![1, 0; 0, 1 / 10] →
   (∀ i j, PG i j = G i j - (∑ i', ∑ j', G i' j' * W i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) →
@@ -404,19 +432,19 @@ SPHERE_STEP_NO_PAIRING = Claim(
   ∑ i, ∑ j, PG i j * Real.sign (G i j) < 0 ∧
   (∀ ε : ℝ, 0 ≤ ε → ε < 1 / 8 → ∑ i, ∑ j, PG i j * (G i j / (|G i j| + ε)) < 0) ∧
   ∑ i, ∑ j, PG i j * (1 : Matrix (Fin 2) (Fin 2) ℝ) i j < 0 ∧
-  (∀ (steps : ℕ) (eps : ℝ), 5 ≤ steps → 0 ≤ eps → eps ≤ 1 →
+  (∀ (steps : ℕ) (eps : ℝ), {n_steps} ≤ steps → 0 ≤ eps → eps ≤ 1 →
     ∑ i, ∑ j, PG i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j < 0)
 """,
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    FIRST_STEP_DESCENT, SGD_PAIRING, SIGN_PAIRING, ADAM_FIRST_STEP_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
+    FIRST_STEP_DESCENT, SGD_PAIRING, GAIN_SGD_STEP, SIGN_PAIRING, ADAM_FIRST_STEP_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
     ORTHOGONAL_PAIRING, KRONECKER_PAIRING, ROTATED_PAIRING, GRAFTED_PAIRING, ZERO_GRADIENT_FIXED_POINT,
     BATCH_GRADIENT_IID, SPHERE_STEP_PAIRING, SPHERE_STEP_NO_PAIRING,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("gain_sgd_step_witness",)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

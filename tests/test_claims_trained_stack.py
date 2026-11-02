@@ -111,10 +111,24 @@ def test_engine_muon_flat_gains_have_the_lean_exponents(alpha, block_depth):
 @pytest.mark.parametrize("alpha", ["1", "1/2"])
 def test_muon_and_adam_derivations_agree_on_init_and_branch(alpha):
     """Init scales (and the engine's branch multiplier) are the same for Muon and Adam: the stack's forward rules, hence
-    `PreNorm.vals` / `valsHalf`, do not depend on the optimizer; only the learning rates differ (Muon's in operator-norm units)."""
+    the Lean model's evaluation of `PreNorm.ops` / `opsHalf`, do not depend on the optimizer; only the learning rates
+    differ (Muon's in operator-norm units)."""
     ra, rm = _rules(alpha, "adam"), _rules(alpha, "muon")
     for name in ra:
         assert ra[name].init_std == rm[name].init_std, name
+
+
+@pytest.mark.parametrize("alpha", ["1", "1/2"])
+def test_muon_final_evaluation_equals_the_differentially_checked_adam_one(alpha):
+    """The Muon theorems conclude on the Lean model's evaluation of `PreNorm.ops` / `opsHalf`, which `sweep_builtin`
+    checks against the Adam derivation only. Tied here: the engine's final evaluation of the stack under the shipped
+    Muon (every tensor's forward scale and shared, local and merged change) is Adam's, at alpha = 1 (derived) and
+    alpha = 1/2 (imposed)."""
+    from tests.rulecheck_differential_shared import final_values
+    scale, iio = ALPHAS[alpha]
+    adam, muon = (final_values(prenorm_mlp_stack(scale), opt, Assumptions(), iio) for opt in (ADAM, MUON))
+    assert adam.keys() == muon.keys() and len(adam) > 5
+    assert {k: (adam[k], muon[k]) for k in adam if adam[k] != muon[k]} == {}
 
 
 class _MuonStack(PrenormStack):

@@ -55,12 +55,13 @@ structure ResidualBase (A : Finset String) (r : String → ℝ) (k d : Exp) (Ω 
   horthX : ∀ N l, ∫ ω, cross (fun i => D.X N ω i) (fun i => D.B N l ω i) = 0
   horthB : ∀ N l l', l ≠ l' → ∫ ω, cross (fun i => D.B N l ω i) (fun i => D.B N l' ω i) = 0
 
-/-- **The deep transformer's residual with the engine's readings**: shared / local coherent (no hypothesis), prop
-    orthogonal (`horthProp`: E cross(ΔB_l, ΔB_l') = 0 for the propagated change, l ≠ l'). -/
+/-- **The deep residual (L of order depth, any multiplier scale k) with the engine's readings**: shared / local
+    coherent (no hypothesis), prop orthogonal (`horthProp`: E cross(ΔB_l, ΔB_l') = 0 for the propagated change,
+    l ≠ l'). -/
 def ResidualBase.toDeep {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-    {n Lb : ℝ → ℕ} (R : ResidualBase A r (Deep.depth (-1)) (Deep.depth 1) Ω n Lb)
+    {k : Exp} {n Lb : ℝ → ℕ} (R : ResidualBase A r k (Deep.depth 1) Ω n Lb)
     (horthProp : ∀ N l l', l ≠ l' → ∫ ω, cross (fun i => R.D.DB 2 N l ω i) (fun i => R.D.DB 2 N l' ω i) = 0) :
-    ResidualReal A r (Deep.depth (-1)) (Deep.depth 1) Deep.ods Ω n Lb where
+    ResidualReal A r k (Deep.depth 1) Deep.ods Ω n Lb where
   D := R.D
   hL := R.hL
   hk2 := R.hk2

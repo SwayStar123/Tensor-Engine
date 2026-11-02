@@ -186,9 +186,10 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
     gradients with bounded magnitude ratio make it two-sided. Zero-mean sign-flipping gradients not covered); sign
     entries ±1, scale-invariant (`sign_step`)
   - [x] Orthogonal: ‖U diag σ Vᵀ‖_F² = Σσ², = r s² when flat (`spectral_entry_scale`: −max/2 or −(fi+fo)/2). Round 3,
-    how far the executed Newton–Schulz realises s = 1: orbit bounds min(3^k t, 0.68) ≤ p^k(t) ≤ min(3.4445^k t, 1.21),
-    explicit step count for a band, and Frobenius bounds on the executed output. Normalisation alone gives no t_min: the
-    fixed 5 steps cover a flat spectrum up to r ≈ 1.3e5 (proved), and give −rank/2 instead of 0 as r → ∞ (engine finding 2)
+    how far the executed Newton–Schulz realises s = 1: orbit bounds min(3.21^k t, 0.68) ≤ p^k(t) ≤ min(3.4445^k t, 1.21)
+    (constants read from `newton_schulz_band`), explicit step count for a band, and Frobenius bounds on the executed
+    output. Normalisation alone gives no t_min: the fixed 5 steps cover a flat spectrum up to r = 500² = 250000
+    (proved), and give −rank/2 instead of 0 as r → ∞ (engine finding 2)
   - [x] Kronecker rank one: cfc f(GGᵀ) G cfc h(GᵀG) = f(λ) h(λ) G, λ = ‖G‖_F², incl. the damped root
     (`kronecker_rank_one`); full rank via the spectral power on the range (`kronecker_singular_map`,
     `gram_eigenvalue`, `flat_singular_value`)
@@ -202,7 +203,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] calculus eps: Adam / Adafactor (`adam_damping`, degree 1 / 2), Muon (`orthogonal_damping`), Shampoo
   (`kronecker_damping`), grafted; SOAP (round 2: `rotated_damping`, two-sided and one-sided on a rank-one G, step 1;
   matches the executed `torch_precond` SOAP; routes `calculus.Rotated.eps`; the spread reduction is an assumption)
-- [x] Newton–Schulz: the executed `orthogonalise` maps singular values exactly by the quintic (`newton_schulz_spectral`); after ≥ 5 steps they lie in [0.68, 1.21] for t ≥ 0.0028 (`newton_schulz_band`) — NOT unit; differential test ≤ 4.5e-15 (or: a bound on the singular
+- [x] Newton–Schulz: the executed `orthogonalise` maps singular values exactly by the quintic (`newton_schulz_spectral`); after ≥ 5 steps they lie in [0.68, 1.21] for t ≥ 1/500, below the linear crossover 3.4445^-5 ≈ 0.00206 (`newton_schulz_band`, with growth ≥ (321/100)^k t below the band) — NOT unit; differential test ≤ 4.5e-15 (or: a bound on the singular
   values after 5 steps) — ties `orthogonalise` to the Orthogonal transform
 
 ## L2 — first-step coefficients (wave 2, T11: `claims/step_constants.py`, `Primitive.first_step`, `Transform.first_step`, `step_constants.py`)
@@ -240,12 +241,12 @@ Statement review (what each says; what it does not):
   (17/25)² ‖g u‖²/(‖g‖_F + eps)² ≤ ‖U u‖² ≤ (121/100)² ‖u‖², hence Σ_j ‖U x_j‖² ≥ (17/25)² γ ‖g‖_F²/(‖g‖_F + eps)²
   when every row has Σ_j (g_i · x_j)² ≥ γ ‖g_i‖²
 - [x] Descent (`capture_descent`): ⟨g, U⟩ ≥ (17/25) ‖g‖_F²/(‖g‖_F + eps) for the executed op
-- [x] Key null (`key_position_null`): `Ops.causalSoftmax` is invariant under row-constant score shifts (the engine's
-  KEYS invariance); the textbook softmax VJP sums to zero over keys and a key projection's gradient then annihilates
-  position-constant input directions
+- [x] Key null (`key_position_null`): `Ops.causalSoftmax` and the unmasked `Ops.softmaxRow` are invariant under
+  row-constant score shifts (the engine's KEYS invariance per mask); the textbook softmax VJP sums to zero over keys
+  and a key projection's gradient then annihilates position-constant input directions
 - [x] Momentum ledger (`momentum_ledger`) and weighted Kantorovich (`depth_cone`)
 - Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
-  The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
+  The key null's VJP parts take the textbook VJP as given (it is not derived from the executed op's derivative).
   `momentum_ledger` is about an abstract normed space and projection, for any taps-plus-geometric-tails filter from a
   zero state (its closed-form constant is sum_k k |h_k| when the tails share a sign past the taps, an upper bound
   otherwise), plus a first-step term e_T G_0 (MARS's uncorrected step: e's closed form); the leak premise, the
@@ -384,7 +385,9 @@ Not done:
   the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
   iteration over `known` scales is not covered.
 - Still open: the per-shipped-derivation all-orders claim; forward homogeneity for the other rule-model primitives and delta and
-  backward homogeneity for every primitive; a real branched enforcement. Todo P0.7.5 follow-ups.
+  backward homogeneity for every primitive; a real branched enforcement; that S still contains the exact set once an enforced
+  solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
+  scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
@@ -485,8 +488,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   delta_propagation = 'independent' (`trained_propagation_gain`); Gaussian W0 has that norm except with probability
   ≤ (9e^−8)^(n+m) (`trained_gaussian_event`); conditioning and in-probability transfer (`trained_conditioning`,
   `trained_in_probability`). `rule_model_mlp2_trained(_gaussian)`, `rule_model_mlp2_adam_trained(_gaussian)`,
-  `rule_model_mlp2_muon_trained(_gaussian)`: the engine's exponents for the 2-layer relu MLP (`Mlp2.vals`, kernel-computed)
-  bound E[1_E ms] of every tensor and channel change (not the unconditional E[ms]; in probability for the network,
+  `rule_model_mlp2_muon_trained(_gaussian)`: the Lean model's evaluation of the 2-layer relu MLP
+  (`EvaluatesTo 1 Mlp2.ops Mlp2.vals`, the exponents stated; checked equal to the engine's by the differential test,
+  and to the strict run by `Mlp2.evaluate_eq`) bounds E[1_E ms] of every tensor
+  and channel change (not the unconditional E[ms]; in probability for the network,
   `trained_output_in_probability`), for ANY training history whose steps are Adam's executed directions (or Muon's
   orthogonalise) of ARBITRARY gradients (worst case; deterministic η, ε > 0), with no GIA and no assumed actions. Scope:
   the MODEL's channel decomposition at the hybrid base point (layers at W0, grown biases), not the executed activations
@@ -508,7 +513,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   {width, seq}), `deep_witness_bounds` (`deep_adam_bounds_derived(_orth)` on {width, depth}). Weak by design: only the
   key count and the block count grow (value / stream width 1), the deep witness has one key, the other tensors are
   zero-change scalar quantities, attention weights deterministic, ρ = 0, depth sums zero: they show joint satisfiability
-  and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses
+  and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses.
+  Composed (task 31): `attend_claims_spread` (spread causal softmax discharges p2; linear values of fixed tokens;
+  witness `asWitness_claims`: dV on the most peaked draw `asStar`, dP = 0 in one channel, `asWitness_p2_gt` refutes
+  the independent K = 1) and `residual_claims_last_matrix` (a last random matrix gives `Deep.ods`' orthogonality;
+  witness `rlWitness_claims`: blocks read the residual stream, `rl_stream` / `rl_dstream`; its hypotheses hold at a
+  Gaussian init for changes not built through W_l). Still assumed: p1 / p3, fixed tokens, pointwise bounded scores, the
+  prop independence (fails under backpropagation)
 - [x] Round 4, dropout in the rule model (`Rules/Model.lean`: forward, delta incl. the noise channel, backward; the
   differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
   (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine
@@ -556,7 +567,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     κ Σ_(l<j) E[1_E ms dbW_l] for the init-map parts dbW_l = k W0_B,l dh_l of the blocks' propagated changes (what
     `assumptions.DEPTH_COHERENCE` states; the grown-map parts are summed coherently, `agg_bound_of`); not implied by the
     rest (without it the Gronwall factor is exp(O(L)));
-  - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: the stream and its change bounded uniformly over all blocks l ≤ L;
+  - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: `ChangeR` at the evaluation's `stream` / `res` entries of the
+    max over blocks l ≤ L of E[1_E ms x_l] and E[1_E ms s_l] (`qStream`, dominating both tensors' quantities): O(1),
+    an upper bound only;
   - witnesses on a ray where width AND depth grow (n = m = L = ⌈N⌉ + 1, ε = 1): both α (HORTH by a measure-preserving sign
     flip of each block's second matrix; HDEPTH with both sides 0) with zero history, and α = 1 with a nonzero
     (frozen-gradient, init-independent) Adam history (`prenorm_trained_nonvacuous`, `_history`).
@@ -667,6 +680,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 6 (T4), quadrature (`constants.py`): composite Gauss–Legendre with a stated error bound, validated against mpmath and
   QUADPACK (python tests only; no Lean claim: the Lean side uses rational brackets, `act_gaussian_brackets`, which these constants
   now satisfy at every variance up to 10⁶).
+- [x] Task 25 (2026-10-30), coefficient certificates 105/121. Proved: `adam_first_step_pairing` (‖G‖₁² form),
+  `fresh_weight_conditioning(_sum)`, `attention_value_weight_gradient`, `attention_average_energy`, `gain_sgd_step`,
+  `normalized_residual_forward_lower`. Groundwork no certificate reads: `attention_query_backward_energy`, `_upper`,
+  `attention_query_backward_abs` (W_q; e^{-2B} softmax floor).
 
 ## L3 — composition (research; hypotheses stated)
 - [x] Two-layer MLP at init (`mlp_init_forward`, `mlp_init_backward`). Assumed: x fixed; entries within each row of
@@ -709,6 +726,26 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   iff ρ is bounded below, independent iff ρ m/p = O(1); the readings differ only when fi > fo) (`transpose_reuse_mixed`,
   v fixed). Open: the exact-step identities are for a linear net, one step, one input, and dy independent of W; many
   steps of real networks are the L4 training theorems (MLP SGD, Adam, Muon, relu)
+- [x] Normalised-stream transport steps (`claims/stream_transport.py`, area StreamTransport, research;
+  `NORMALIZED_STREAM_TRANSPORT`, `docs/research/normalized_stream.md`; proofs in `Proofs/StreamTransport/`). `Doob`:
+  Doob's Lᵖ maximal inequality, every real p > 1 (from Mathlib's weak `maximal_ineq` by the layer cake and Hölder), and
+  its two-parameter form E sup_(l≤m≤L) g^p ≤ (p/(p−1))^(2p) E |Z|^p under forward/backward conditional-expectation
+  domination. `IndepProduct`: that domination for g(l,m) = |λ|^-(m-l)‖A_(m-1)…A_l‖ with independent integrable A_j, E
+  A_j = λ1, λ ≠ 0, in a second-countable Banach algebra with its Borel σ-algebra (e.g. finite-dimensional operators, or
+  matrices with an operator norm and `borel`). `MovingFrame`: for isometric frames Q_j and A_j taking range Q_j into
+  range Q_(j+1), ‖Ã_(m-1)…Ã_l‖ = ‖A_(m-1)…A_l Q_l‖ (= ‖A_(m-1)…A_l‖ when A_j vanishes off range Q_j); a random operator
+  whose law is invariant under conjugation by line reflections has mean c1 (Schur without Haar measure); Doob for the
+  transports given independent, identically distributed, reflection-invariant Ã_j. `FrameLaw`: a reframing Φ(s_j, W_j)
+  driven by states s_(j+1) = τ(s_j, W_j) keeps i.i.d. inputs i.i.d. when each Φ(s, ·) keeps their law. `BlockFrame`: on
+  an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-transport item 1), the Ã_j are i.i.d.
+  (in the conclusion) and satisfy those hypotheses, so Doob holds for the block transports
+  (`stream_transport_moving_frame`; J any map with the tangency property, not required to be F's derivative).
+  `HouseholderBlock`: the hypotheses are jointly satisfiable, with 0 < λ < 1, by a nontrivial block (reflection in a
+  Gaussian weight; it states the frame map at j = 0 is a.s. c(w_0)1 with c(w_0) < 1 and c(w_0) not a.s. constant
+  (`not_ae_const_tangentScale`) and not a.s. any fixed operator, so every i.i.d. frame map has that law; `householder_block_transport`,
+  `householder_block_nondegenerate`), equivariance proved there. Not covered: that the shipped block meets the model
+  (equivariance is tested; R is extended to antipodal pairs and zero vectors, F to a zero pre-normalisation state; h_0
+  fixed; stream ε = 0), the per-block moments (item 3) and anything trained.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
@@ -942,7 +979,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   stable at the limit moments). Trained averages of h1, h2, v (`muon_mlp_trained_averages`). The pivot route stays as
   `muon_mlp_t_steps_pivots` (round 2's act conditions, η ≠ 0, μ ≠ −1: τ*_w > 0, every-degree averages). Matches the
   engine's Muon μP exponents (lr and ε width-independent in the multiplier-free gauge). Caveat: the band [0.68, 1.21]
-  needs each normalised singular value ≥ 0.0028; at step 1 of the test configuration the second is 0.0084, and
+  needs each normalised singular value ≥ 1/500; at step 1 of the test configuration the second is 0.0084, and
   aligned gradients or longer horizons can leave a direction below the band (engine finding 2)
 - [x] Round 4, batch B ≥ 1 (`claims/muon_batch.py`): executed Muon (Nesterov) on W, μP SGD on U, v, batch-mean gradient,
   every width (`muon_batch_executed`; `muon_orthogonalise_core` with (w+1)B columns), gradients (`muon_batch_gradient`);
@@ -955,7 +992,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Takes `FwdCond`
   (nonsingular Gram or ridge separation). Unequal multiplicities: `muon_batch_tanh_weighted` (output; MuonBatch takes per-sample ℓ'_b).
 - [x] Round 6 (T3), rank-capped Muon (`muon_rank_cap`, `Proofs/MuonBatch/RankCap.lean`): rank g ≤ R implies ‖orthogonalise g‖_F² ≤ (121/100)² R
-  for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 7/2500}; exact trace
+  for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 1/500} (`newton_schulz_band`); exact trace
   identity Σ_j φ^k(d_j). Closes "rank-capped Muon" for the finite-size action / entry scale; the Tensor Programs regime is
   `muon_batch_limit`'s (w+1)B columns.
 - [x] iid-network-law corollaries, outputs and trained averages (`muon_mlp_t_steps_network_law`, `muon_batch_network_law`)
@@ -974,6 +1011,16 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   ~2e5–3.4e5 × the measured error). Lean non-vacuity witness linear (φ = id); relu / gelu / silu nondegeneracy numerical
   (arc-cosine argument stated)
 - Open: degenerate limit kernels; several steps, Adam, batches, deeper training networks; sharper constants
+
+## L4 — long training (task 57, #80; `claims/uniform_in_time.py`, `Proofs/UniformInTime/`)
+- [x] `uniform_in_time` / `uniform_in_time_order_one`: the executed μP two-hidden-layer tanh net (single input, squared
+  loss, SGD at fixed η, Gaussian init) converges to the repo's fixed-time limit (`tExec_out_limit_free`) uniformly over
+  all t, in probability; small targets (η ≤ 1/784, |y| ≤ 2⁻⁷⁹) and order-one targets (|y| ≤ 1, η ≤ 2⁻⁹⁶⁰). The
+  init event's bound is vacuous below n ≈ 2⁶⁴ (order-one) and n ≈ 2¹⁵⁸ (small target).
+- [x] `feature_learning`: for η|y| ≤ 1/98304 (both basins), y ≠ 0, one step moves the
+  first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η²y² with probability → 1, c ≥ 2⁻³⁸ width-independent (non-lazy SGD).
+- [ ] Several inputs, all-time rates, Adam (`docs/research/uniform_in_time.md` §7–8); lr scaled with duration collapses
+  (§6), so this backs the horizon reading at fixed lr only, not `sde`'s duration factors.
 
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
@@ -1130,10 +1177,13 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (a nonzero frozen-gradient Muon history, `Witness.lean` `Hist.muon`); `gs_of_muon` supplies `Gs` from a Muon history;
-  - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym`,
-    `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed
-    statement have the nonzero `Hist.muon` history). The statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
-    graph attributes the gain's change to the norm's shared channel, so it is not an equality with the engine's per-channel table;
+  - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`,
+    `prenorm_gain_adam_trained_alpha_half_sym`, `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam
+    gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed statement have the nonzero `Hist.muon` history). The
+    statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
+    graph's table dominates it entrywise (tested), strictly where the absorbed channel is 0 (ln / ln_f shared, W_a / act
+    / W_out local), so it is an upper bound for the absorbed network, not for the gain network's own channels (todo
+    P0.8.4);
   - the sublayer stack: `substack_stream_bound`, `substack_nonvacuous`. The depth recursion for arbitrary sublayers on T tokens (`Sub` / `substate`,
     norm the largest token mean square) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ);
   - the transformer: `attention_ops_global` (RMSNorm 1/√ε-Lipschitz, causal softmax ½-oscillation ℓ1), `attention_score_features` (identity
@@ -1196,13 +1246,13 @@ Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branc
   E[1_E ms(k Z (b + e))] <= 128 k^2 (m + m^2/p) E ms(b) + 2 k^2 m E ms(e) on the operator-norm event E, whose probability is >= 1 - (9 e^-8)^(m+p). `propagation_split_scaling`: within the constant 130 of the max of the coherent and CLT terms (share <= 0).
   `propagation_split_nonvacuous`: a witness b = k Z^T 1, e Gaussian, both nonzero, Z not independent of b. `trained_propagation_gain`: the model's `propagationGain fi fo s` >= fi/2, >= fi - fo/2 + t when s = some t, = fi/2 for no share.
   The node theorem `nodeHyp_linear_split` (`nodeHyp_linear_trained` with the split in place of the operator-norm bound on the whole change; share 0, B = dx, Ee = 0 is that theorem), `EQ_linRV_split_le`, `upper_split_gain`. The rule model's `propagationGain` takes the share; the differential test covers it (`pr` / `prd` keys, a share grid on `propagation_gain` queries, `weak_shares` and `init_grads` assumption sets, `two_heads` on the graph grid; 216 grid queries).
-- [x] Z-dot structure (`propagation_zdot`, `ZdotBound.lean`): for a NETSOR-T-plus program's limit, Sum_t (c*_tk)^2 <= E res_k^2 over the earlier uses t of the opposite class (Bessel), and c*_tk = 0 when res_k does not depend on xi_t (GIA). Square dimension classes only.
+- [x] Z-dot structure (`propagation_zdot`, `Blocks/RectZdot/Coef.lean`, `Gain.lean`): the fixed-ratio limit case of `propagation_split`'s coherent term. For any block program, the innovation's built part is its class-filtered projection on the opposite uses' Gaussians; ms_out(Z-dot of the innovation) <= kappa^2 n_in (n_in / n_out) ms_in(built part) (attained by `rect_zdot_witness`, `rect_zdot_witness_tr`); zero for a residual independent of those Gaussians (GIA). Read by no rule: at a fixed ratio the coherent term never exceeds the CLT term.
 - [x] The lower side and node instances (`SplitTight.lean`, `SplitNode.lean`, `SplitNodeB.lean`): `propagation_split_tight` (the gain is attained by b = k W^T v: E sum z^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2), from `transpose_reuse_mixed` and s^4 <= mu4);
   `node_split_has_instances` (`nodeHyp_linear_split` on a concrete layer at the share N^-1/2: fan-in ceil(N) + 1, fan-out 1, Gaussian row of W0, nonzero independent input change truncated to the operator-norm event, B = 0, zero own update);
   `node_split_has_instances_built` (the same layer with the input change the truncation of B + Ee, B_j = N^-1/2 Z_j built through W0^T and nonzero, Ee independent Gaussians, `hshare` with qs = 2 N^-1).
 - [x] Tied residuals and copy sums (`Proofs/RuleCheck/ForwardTied.lean`, `Lower.lean`): the rule model's `depthTied`, `copyCommon`, `copyCommonAt` (the generated `copyCommon` flag), the `residualTied` constructors of `FwdHyp` / `LowHyp`, `chHow` over the op; `forward_residual_tied_sound` (with the requirements the rule records,
   E[out^2] <= K (x0^2 + L^2 k^2 s^2) has the stream's scale: the coherent worst case, Cauchy-Schwarz K = 2 for ANY branch correlation), `forward_residual_tied_lower`, `backward_expand_sound` (the picked term by `copyCommonAt`); the differential test's `dt` / `cc` keys (graphs `deep_tied`, `deep_tied_modern`, `copy_sum_trainable`, `copy_sum_frozen`, with a wiring-bug test for each).
-- Not covered: the share's derivation (`provenance.derive_propagation`, an engine computation whose injected sweep is not in the Lean sweep model); the rectangular Z-dot (T10 proves the exact class-level adjoint identity, below; `propagation_zdot` is square); the built part of a TRAINED network's change (its size enters as the hypothesis `hshare`);
+- Not covered: the share's derivation (`provenance.derive_propagation`, an engine computation whose injected sweep is not in the Lean sweep model); the built part of a TRAINED network's change (its size enters as the hypothesis `hshare`);
   a node instance with a nontrivial training history of the layer's own update; Gaussian entries (the operator-norm tail); the tie derivation and `copy_common` (engine computations; the model reads the resolved assumptions `depthTied` / `copyCommon`); the tied weight's gradient gain `solve._tied_gradient_gains` (a parameter-gradient rule outside the rule model);
   the delta of a tied residual is covered per op and per channel (`chHow`), not a tied instance of the whole-graph theorems.
 Statement review (what each says; tied to the shipped code by; what it does not say):
@@ -1213,12 +1263,21 @@ Statement review (what each says; tied to the shipped code by; what it does not 
 - `forward_residual_tied_sound`: the identity E[out^2] <= K(...) is a hypothesis (Cauchy-Schwarz gives it); that the layers' inputs are near-identical is not claimed (that is why the aligned reading is chosen and stated).
 - `trained_propagation_gain`: about the model's `propagationGain` (differentially tested against `rules.propagation_gain`); it does not say which share s is right for a use.
 
+## Averaged value changes (2026-10-30, `Proofs/RuleCheck/Delta3.lean`)
+- [x] `averagedProductDelta_sound` / `delta_attend_sound`: the rule is sound for any list of weight changes (pool's
+  `moved.map some` included; the pool op itself has no per-op delta theorem) when the averaged values' change is
+  bounded at one of the value-change gains (the β reading: a hypothesis, stated as `VALUE_CHANGE_COHERENCE`, not
+  proved). The alignment's reading is the special case (`valueChangeGains_dominates`), used by the concrete
+  attention proofs.
+
 ## L4 — wave 2, T10 (2026-10-04/05): the master theorem with dimension classes and per-head blocks (`claims/blocks.py`; `Proofs/Blocks.lean`, `Proofs/Blocks/*.lean`)
-New area `Blocks` (40 claims, 50 Lean files, ~17,600 lines; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed natural block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block. Thus its class rays have exact fixed rational ratios. The area does not cover arbitrary sequences `n_a(n) / n -> rho_a`, in particular inexact ratios.
+New area `Blocks` (44 claims with task 33; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed natural block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block. Thus its class rays have exact fixed rational ratios; dimension-class programs at sizes d_c m + o(m) (Lipschitz φ), and at real ratios for bounded Lipschitz φ and f, transfer to it (`RectZdot/Ray*.lean`, below).
 - [x] Block programs and the exact embedding into the square NETSOR-transpose-plus program (`block_embedding_exact`, `Blocks/Defs.lean`, `Embed.lean`).
 - [x] Exact resampling law, master theorem, moments, moment-free master theorem (`block_resample_law`, `block_master_theorem`, `block_moments`, `block_master_free`; `PL.lean`, `Meas.lean`, `Law.lean`, `Block.lean`).
 - [x] Square case as the block-size-1 corollary (`block_square_case`, `Square.lean`); Stein form (`block_zdot_stein`); the ratio-correct Z-dot witness, expansion d (`block_zdot_ratio`, `Witness.lean`).
-- [x] Class-level Z-dot: exact adjoint identity for any block program and equality of its two block-limit expressions; for the special `dI = 1`, `dO = d` activation-expansion family, the closed form d E[act'] and tie to `transpose_reuse_mean` (`block_class_zdot`, `block_class_zdot_expansion`; `ClassZdot.lean`, `ClassExp.lean`). This is not the class-normalised Gram--Schmidt recursion, weighted Bessel / GIA result or closed form for a general rectangular program.
+- [x] Class-level Z-dot: exact adjoint identity for any block program and equality of its two block-limit expressions; for the special `dI = 1`, `dO = d` activation-expansion family, the closed form d E[act'] and tie to `transpose_reuse_mean` (`block_class_zdot`, `block_class_zdot_expansion`; `ClassZdot.lean`, `ClassExp.lean`). The general closed form is `block_rect_zdot` (below).
+- [x] (task 33) The rectangular-class Z-dot (`block_rect_zdot`, `block_rect_zdot_witness`, `propagation_zdot`; `Blocks/RectZdot/*.lean`): the block coefficient is the class-filtered Gaussian projection coefficient (`rect_zdot_coef`); under class pivots, the class-normalised Gram-Schmidt recursion (`rect_zdot_class`, `rect_class_gs`); rho-weighted Bessel, gain, GIA. Four witnesses: constant input, channel profile (1, 2), two opposite uses, a transposed use.
+- [x] (task 33) Class sizes (`block_ray_witness`, `block_ray_transfer`; `RectZdot/Ray*.lean`): class programs (`CSpec`) at sizes d_c m + o(m) with Lipschitz φ converge to the block limit (`class_ray_transfer`); at real ratios for bounded Lipschitz φ and f (`class_ray_transfer_real`; no witness with nonzero L inside its hypotheses yet, todo P0.7.2 item 4). Witnesses, limit rho_O / rho_I, for any sizes with n_O/n_I → ρ ∈ (0, ∞) (proportional growth, irrational ρ included); rays where fans grow at different rates are not covered (`rect_ray_witness`, `class_ray_witness`, `class_ray_witness_block`).
 - [x] Per-head attention (MHA, GQA), its backward pass, MoE experts as block programs (`block_attention_heads`, `block_attention_backward`, `block_moe_experts`; `PLx.lean`, `Attention.lean`, `Heads.lean`, `Backward.lean`, `Moe.lean`); the nondegenerate attention witness (`block_attention_witness`, `Iid.lean`, `AttnWitness.lean`).
 - [x] Multi-query attention: conditional LLN, random limit, no deterministic limit (`block_mqa_conditional_limit`, `CondLLN.lean`, `FixedKV.lean`); MQA with G key heads (`block_mqa_key_groups`, `MqaG.lean`); GQA witnesses for any group size (`block_gqa_witness`, `block_gqa_groups`, `GqaWit.lean`, `GqaG.lean`).
 - [x] Trained fixed-head_dim limit: statistics that read moments (`block_master_stat`, `Stat.lean`), the moment-free training base program, the state recursion, the nondegenerate witness (`block_train_limit`, `block_train_witness`; `Train.lean`, `TrainWit.lean`); executed-run equality (`block_train_exec`, `TrainExec.lean`), gradient correctness of the executed SGD steps (`block_train_grad`, `HeadGrad.lean`, `TrainGrad.lean`), one step with every parameter trained (`block_train_all_one`, `TrainAll.lean`, `TrainAllExec.lean`), witness with computed limit loss gradient and moving attention weights (`TrainWit2.lean`).
@@ -1226,7 +1285,7 @@ New area `Blocks` (40 claims, 50 Lean files, ~17,600 lines; `Generated` / `Axiom
 - [x] MoE softmax gates over a fixed number of experts per block and moment-normalised gates (`block_moe_group_softmax`, `block_moe_normalised_gate`; `MoeGroup.lean`).
 - [x] Piecewise block nonlinearities and top-k MoE: the piecewise master theorem lifted through the block embedding with a block-level no-atom hypothesis (`block_master_piecewise`, `PwBlock.lean`); single-use programs (rank stable, diagonal limit row map, no ties; `block_single_use`, `SingleUse.lean`); top-k selection and gates as piecewise expressions (`block_topk_gates`, `TopK.lean`); the top-k MoE layer with every hypothesis discharged and its witness (`block_moe_topk`, `block_moe_topk_witness`, `MoeTopK.lean`); the shared router (`block_moe_shared_router`, `MoeShared.lean`); the growing-expert witness (`block_moe_expert_witness`, `MoeWit.lean`); piecewise statistics with moment-dependent kinks (`block_master_stat_piecewise`, `StatPw.lean`).
 - [x] One SGD step of the top-k MoE layer: block-local limit with the step-1 no-tie lemma proved (`block_moe_train_step`, `TopKExpr.lean`, `MoeTrain.lean`, `MoeTrainTie.lean`), executed-run equality and executed limits (`block_moe_train_exec`, `MoeTrainExec.lean`), gradient correctness at tie-free weights and almost surely (`block_moe_train_grad`, `MoeTrainGrad.lean`, `MoeTrainAE.lean`).
-- [ ] Next (todo P0.7.2): T >= 2 steps with a trained stream / readout (rank stability of the training program, or a hypercontractive L^p bound for W delta), MoE training beyond one step and a trained MoE witness, top-k over a growing number of experts, a closed-form class-level recursion, unbounded random-stream statistics, irrational ratios.
+- [ ] Next (todo P0.7.2): T >= 2 steps with a trained stream / readout (rank stability of the training program, or a hypercontractive L^p bound for W delta), MoE training beyond one step and a trained MoE witness, top-k over a growing number of experts, unbounded random-stream statistics, class programs at real ratios with unbounded nonlinearities.
 Statement review (executed = the dense network run with `Ops.linear` / `Ops.linearT` / `Ops.contract` / `Ops.causalSoftmax` / ..., Gaussian weights at init; embedded = the square program of `Programs.GenX`):
 - Identities (`block_embedding_exact`, `block_train_exec`, `block_train_grad`, `block_class_zdot`, `block_moe_train_exec`): hold at every width and weight value; they are not limit statements. `block_train_exec`: the executed network is a frozen-stream, readout r = 1, SGD lr eta n run on Q, K, V, O (muP gauge). `block_moe_train_exec` is the step with the selection held fixed in the backward, as torch's autograd; `block_moe_train_grad` is a directional (Gateaux) derivative at tie-free weights with act differentiable at the pre-activations, almost surely, at the initial weights only.
 - Limit statements (`block_master_theorem`, `block_master_free`, `block_moments`, `block_attention_heads`, `block_attention_backward`, `block_train_limit`, `block_train_all_one`, the random-stream and MoE theorems): convergence in probability for Gaussian weights, no rate. Hypotheses that can fail: BlockPL (division by a moment, top-k and discontinuities need the piecewise route); rank stability of the embedded program with moments (vacuous without zero pivots, implied without moment-dependent inputs); `block_master_free` needs inputs that do not read moments; the limit is defined through the embedded row map, not a class-level recursion; the init theorems say nothing about the weights after training. `block_train_all_one` needs distinct tokens and exactly one step; `block_train_limit` freezes the stream and readout.
@@ -1261,7 +1320,7 @@ Recorded in `docs/findings.md`; listed here so each is traceable to the claim th
    intermediate p_max (`softmax_derivative`; findings 2026-10-02, now a stated assumption of the primitive); the score
    lrs hold (findings 2026-10-29).
 2. Orthogonal assumes unit singular values; the fixed 5 Newton–Schulz steps give −rank/2 as r → ∞ (irrelevant up to
-   ~1.3e5 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
+   250000 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
 3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one
    structure need 40 and 80 sweeps, `slowStream_sweeps_40_80`); the Lean cap is a parameter, raising solve's to 200 is
    planned.

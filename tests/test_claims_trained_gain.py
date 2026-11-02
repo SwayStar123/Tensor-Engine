@@ -7,9 +7,10 @@ Numerical validation (float64, CPU) of what the new Lean theorems state:
     the learning-rate hypotheses of `PNGainAdam`;
   * the absorption identity A (g * u) = (A diag g) u, exact, and the gain of the absorbed layer
     ms(k W0 diag(d) v) <= k^2 ||W0||^2 (n/m) max|d|^2 ms v (`gains_absorb`);
-  * the executed stack with learned gains trained by Adam: the stream change is Theta(1) (tests/test_claims_trained_stack.py).
-The engine puts the gain's own change in the norm's shared channel; the absorbed model in the next layer's shared channel (the
-documented difference of the Lean statement from the engine's channel table).
+  * the executed stack with learned gains trained by Adam: the stream change is Theta(1)
+    (tests/test_claims_trained_stack.py);
+  * the engine's gain-graph evaluation dominates, per tensor and channel, the gain-free one the theorems bound the
+    absorbed network by, strictly only at the gain's own change (0 in the absorbed network).
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from tensor_engine.assumptions import DEPTH_COHERENCE
 from tensor_engine.solve import derive_for
 from tensor_engine.model_zoo import models as M
 from tests.prenorm_scaffolding import ADAM, ALPHAS
+from tests.rulecheck_differential_shared import final_values
 
 D = torch.float64
 
@@ -77,6 +79,31 @@ def test_gain_graph_has_the_same_forward_and_total_change_exponents(alpha, ln_ow
         assert str(gained.forward[name]) == str(base.forward[name]), name
         assert str(gained.delta[name]) == str(base.delta[name]), name
     assert str(gained.own["ln"]) == ln_own and str(gained.own["ln_f"]) == "1"
+
+
+# (tensor, channel: 0 forward, 1 shared, 2 local, 3 prop) where the gain graph reads a change the absorbed network lacks
+_GAIN_ONLY = {("ln", 1), ("W_a", 2), ("act", 2), ("ln_f", 1), ("W_out", 2)}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+@pytest.mark.parametrize("alpha", ALPHAS)
+def test_gain_graph_dominates_the_bounded_exponents(alpha, optimizer):
+    """The gain theorems bound the absorbed network's tensor i, channel c by vs[i][c], the gain-free Adam evaluation
+    (`PreNorm.vals` / `valsHalf`, tied to `final_values` by `sweep_builtin prenorm_stack_adam` / `_half_adam`; None:
+    the theorem proves 0). The engine's gain-graph evaluation (Muon: matrices Muon, gains Adam) is at least that at
+    every entry and axis, so the theorems certify its numbers as upper bounds for the absorbed network; it is larger
+    exactly at `_GAIN_ONLY`, where the absorbed channel is 0 and the gain network's own channel is not bounded."""
+    scale, iio = ALPHAS[alpha]
+    bounded = final_values(M.prenorm_mlp_stack(scale), ADAM, Assumptions(), iio)
+    gained = final_values(M.prenorm_mlp_stack(scale, gain=True, final_gain=True), optimizer, Assumptions(), iio)
+    assert list(gained) == list(bounded)
+    larger = set()
+    for name, row in bounded.items():
+        for c, (e, g) in enumerate(zip(row, gained[name], strict=True)):
+            assert e is None or g is not None and all(g.get(a) >= e.get(a) for a in e.axes | g.axes), (name, c, e, g)
+            if g != e:
+                larger.add((name, c))
+    assert larger == _GAIN_ONLY
 
 
 def test_gain_absorption_identity_and_gain():

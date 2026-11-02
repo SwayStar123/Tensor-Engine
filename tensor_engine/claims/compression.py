@@ -23,6 +23,7 @@ mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
 from .core import F, Claim, PROBABILITY, claim_exports
+from .positivity import VALUE_CHANGE_READING
 
 AREA = "Compression"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
@@ -241,7 +242,8 @@ ATTAINS_ENTRIES = {
     ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
         "upper_only: the bias gradient is the logits' " + _SPREAD,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
+        'upper_only: ' + VALUE_CHANGE_READING,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): 'upper_only: ' + _ALIGNED,
