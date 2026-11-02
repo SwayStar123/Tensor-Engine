@@ -17,10 +17,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.primitives import contract
-from tests.step_constants_cases import (RMS_MODEL_ERROR, SIGNAL_SEEDS, SKEWED_TARGETS, _assert_matches_executed,
-                                   _assert_shared_matches_executed, _executed_passes, _executed_signal_kernels,
-                                   _predict_case, _query_parts, _rms_ratio)
+from tensor_engine.validate import measure_signals
+from tests.step_constants_cases import (ATTENTION_BASE, RMS_MODEL_ERROR, SIGNAL_SEEDS, SKEWED_TARGETS,
+                                   _assert_matches_executed, _assert_shared_matches_executed, _attention_graph,
+                                   _executed_covariances, _executed_passes, _executed_signal_kernels,
+                                   _pooled_leave_groups_out, _predict_case, _query_parts, _rms_ratio)
 
 BLOCKS = [range(i * SIGNAL_SEEDS, (i + 1) * SIGNAL_SEEDS) for i in range(3)]
 BLOCK_IDS = ["seeds0", "seeds1", "seeds2"]
@@ -66,6 +69,37 @@ def _law(case, data, name, keywords=None):
 
 def _delta(case, data, name):
     return _law(case, data, name).delta
+
+
+def _same(a, b):
+    return all(_same(x, y) for x, y in zip(a, b, strict=True)) if isinstance(a, (list, tuple)) else np.array_equal(a, b)
+
+
+@pytest.mark.parametrize("cached,args,variants", [
+    (_executed_covariances, ("W_k", SKEWED_TARGETS, "T4", range(60)),
+     [("W_v", SKEWED_TARGETS, "T4", range(60)), ("W_k", None, "T4", range(60)),
+      ("W_k", SKEWED_TARGETS, "causal_4q_6k", range(60)), ("W_k", SKEWED_TARGETS, "T4", range(1, 61))]),
+    (_pooled_leave_groups_out, ("W_k", (SKEWED_TARGETS, None), "T4", range(60)),
+     [("W_v", (SKEWED_TARGETS, None), "T4", range(60)), ("W_k", (None, SKEWED_TARGETS), "T4", range(60)),
+      ("W_k", (SKEWED_TARGETS, None), "causal_4q_6k", range(60)), ("W_k", (SKEWED_TARGETS, None), "T4", range(1, 61))]),
+], ids=["covariances", "pooled"])
+def test_the_executed_statistics_caches_equal_a_fresh_computation_and_key_every_input(cached, args, variants):
+    """A hit returns the fresh computation's arrays; the name, law, case and seeds each change the key and the result."""
+    first = cached(*args)
+    assert cached(*args) is first and _same(first, cached.__wrapped__(*args))
+    for changed in variants:
+        assert cached(*changed) is not first and not _same(cached(*changed), first)
+
+
+def test_measured_signals_with_shared_rules_equal_those_with_their_own():
+    graph = _attention_graph(mask="none")
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    shared = parameterize(derivation, ADAM)
+    for seed in range(3):
+        kwargs = dict(batch=4, seq=4, seed=seed, data=SKEWED_TARGETS, derivation=derivation)
+        own = measure_signals(graph, ADAM, ATTENTION_BASE, {}, **kwargs)
+        reused = measure_signals(graph, ADAM, ATTENTION_BASE, {}, rules=shared, **kwargs)
+        assert _same(list(own.values()), list(reused.values()))
 
 
 @pytest.mark.slow
