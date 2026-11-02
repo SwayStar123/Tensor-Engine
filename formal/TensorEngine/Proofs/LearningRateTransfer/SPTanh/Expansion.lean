@@ -74,40 +74,25 @@ lemma opNormLe_mono {A : Fin n → Fin n → ℝ} {α β : ℝ} (hA : Stab.OpNor
     Stab.OpNormLe A β := fun x =>
   (hA x).trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hα h 2) (sum_nonneg fun _ _ => sq_nonneg _))
 
-private lemma abs_sum_two_two_le {c : ℝ} (hc : 0 ≤ c) (hx : c * ∑ i, x i ^ 4 ≤ X ^ 4)
-    (hy : c * ∑ i, y i ^ 4 ≤ Y ^ 4) : |c * ∑ i, x i ^ 2 * y i ^ 2| ≤ X ^ 2 * Y ^ 2 := by
-  refine abs_le_of_sq_le_sq ?_ (by positivity)
-  calc (c * ∑ i, x i ^ 2 * y i ^ 2) ^ 2 = c ^ 2 * (∑ i, x i ^ 2 * y i ^ 2) ^ 2 := by ring
-    _ ≤ c ^ 2 * ((∑ i, (x i ^ 2) ^ 2) * ∑ i, (y i ^ 2) ^ 2) :=
-        mul_le_mul_of_nonneg_left (sum_mul_sq_le_sq_mul_sq _ _ _) (sq_nonneg c)
-    _ = (c * ∑ i, x i ^ 4) * (c * ∑ i, y i ^ 4) := by simp only [← pow_mul]; ring
-    _ ≤ X ^ 4 * Y ^ 4 := mul_le_mul hx hy (mul_nonneg hc (sum_nonneg fun _ _ => by positivity)) (by positivity)
-    _ = (X ^ 2 * Y ^ 2) ^ 2 := by ring
-
-private lemma abs_sum_three_one_le {c : ℝ} (hc : 0 ≤ c) (hX : 0 ≤ X) (hY : 0 ≤ Y)
-    (hx : c * ∑ i, x i ^ 4 ≤ X ^ 4) (hy : c * ∑ i, y i ^ 4 ≤ Y ^ 4) : |c * ∑ i, x i ^ 3 * y i| ≤ X ^ 3 * Y := by
-  refine abs_le_of_sq_le_sq ?_ (by positivity)
-  have e : ∑ i, x i ^ 3 * y i = ∑ i, x i ^ 2 * (x i * y i) := sum_congr rfl fun _ _ => by ring
-  calc (c * ∑ i, x i ^ 3 * y i) ^ 2 = c ^ 2 * (∑ i, x i ^ 2 * (x i * y i)) ^ 2 := by rw [e]; ring
-    _ ≤ c ^ 2 * ((∑ i, (x i ^ 2) ^ 2) * ∑ i, (x i * y i) ^ 2) :=
-        mul_le_mul_of_nonneg_left (sum_mul_sq_le_sq_mul_sq _ _ _) (sq_nonneg c)
-    _ = (c * ∑ i, x i ^ 4) * (c * ∑ i, x i ^ 2 * y i ^ 2) := by simp only [← pow_mul, mul_pow]; ring
-    _ ≤ X ^ 4 * (X ^ 2 * Y ^ 2) := mul_le_mul hx ((le_abs_self _).trans (abs_sum_two_two_le hc hx hy))
-          (mul_nonneg hc (sum_nonneg fun i _ => mul_nonneg (sq_nonneg (x i)) (sq_nonneg (y i)))) (by positivity)
-    _ = (X ^ 3 * Y) ^ 2 := by ring
-
 /-- Minkowski in ℓ⁴, with weight c. -/
 lemma sum_add_four_le {c : ℝ} (hc : 0 ≤ c) (hX : 0 ≤ X) (hY : 0 ≤ Y) (hx : c * ∑ i, x i ^ 4 ≤ X ^ 4)
     (hy : c * ∑ i, y i ^ 4 ≤ Y ^ 4) : c * ∑ i, (x i + y i) ^ 4 ≤ (X + Y) ^ 4 := by
-  have h31 := abs_le.1 (abs_sum_three_one_le hc hX hY hx hy)
-  have h13 := abs_le.1 (abs_sum_three_one_le hc hY hX hy hx)
-  have h22 := abs_le.1 (abs_sum_two_two_le hc hx hy)
-  have e : c * ∑ i, (x i + y i) ^ 4 = c * ∑ i, x i ^ 4 + 4 * (c * ∑ i, x i ^ 3 * y i)
-      + 6 * (c * ∑ i, x i ^ 2 * y i ^ 2) + 4 * (c * ∑ i, y i ^ 3 * x i) + c * ∑ i, y i ^ 4 := by
-    simp only [mul_sum, ← sum_add_distrib]
-    exact sum_congr rfl fun _ _ => by ring
-  rw [e]
-  nlinarith
+  have root {s : ℝ} (hs : 0 ≤ s) : (s ^ (1 / 4 : ℝ)) ^ 4 = s := by
+    rw [← Real.rpow_natCast, ← Real.rpow_mul hs]
+    norm_num
+  have key (z : Fin n → ℝ) : ∑ i, |c ^ (1 / 4 : ℝ) * z i| ^ (4 : ℝ) = c * ∑ i, z i ^ 4 := by
+    rw [mul_sum]
+    refine sum_congr rfl fun i _ => ?_
+    rw [show |c ^ (1 / 4 : ℝ) * z i| ^ (4 : ℝ) = |c ^ (1 / 4 : ℝ) * z i| ^ 4 by exact_mod_cast Real.rpow_natCast _ 4,
+      Even.pow_abs (by decide), mul_pow, root hc]
+  have le_of_root {s T : ℝ} (hs : 0 ≤ s) (hT : 0 ≤ T) (h : s ≤ T ^ 4) : s ^ (1 / 4 : ℝ) ≤ T :=
+    le_of_pow_le_pow_left₀ (n := 4) (by norm_num) hT (by rwa [root hs])
+  have hm := Real.Lp_add_le univ (fun i => c ^ (1 / 4 : ℝ) * x i) (fun i => c ^ (1 / 4 : ℝ) * y i)
+    (by norm_num : (1 : ℝ) ≤ 4)
+  simp only [← mul_add, key] at hm
+  have nn (z : Fin n → ℝ) : 0 ≤ c * ∑ i, z i ^ 4 := mul_nonneg hc (sum_nonneg fun _ _ => by positivity)
+  rw [← root (nn fun i => x i + y i)]
+  exact pow_le_pow_left₀ (by positivity) (hm.trans (add_le_add (le_of_root (nn x) hX hx) (le_of_root (nn y) hY hy))) 4
 
 end Sums
 
