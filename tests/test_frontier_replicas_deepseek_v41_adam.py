@@ -12,10 +12,9 @@ from tensor_engine.roles import parameter_roles
 from tensor_engine.sde import schedule
 from tensor_engine.model_zoo.torch_models import Llama
 
-from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek
 from tests import frontier_replicas_shared as shared
-from tests.frontier_replicas_shared import STREAM, rules, traced
+from tests.frontier_replicas_shared import STREAM, registry, rules, traced
 
 
 shared.define_tests(globals())
@@ -32,8 +31,8 @@ def _key(*, side, fan_in, fan_out, tail, paths=("",)):
             "group:const", *(f"{STREAM}{tail}:{path}" for path in paths))
 
 
-def test_deepseek_v41_rules_export_the_exposure_the_clocks_use():
-    derivation = rules("deepseek_v41", "adam")[0]
+def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
+    derivation = rules("deepseek_v41", "adam", replica_tier)[0]
     training = TrainingScale(axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)),
                              mean_noise_ratio=0.5)
     plain = parameterize(derivation, ADAM)
@@ -50,7 +49,7 @@ def test_deepseek_v41_rules_export_the_exposure_the_clocks_use():
         assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D) is degree 0 under B,D -> B+e, D+e
 
 
-def test_deepseek_v41_topk_changes_the_exported_exposure_constant():
+def test_deepseek_v41_topk_changes_the_exported_exposure_constant(replica_tier):
     def build(width, depth, experts, granularity):
         model = deepseek.DeepSeekV41(width, depth, experts, granularity)
         for module in model.modules():
@@ -58,7 +57,7 @@ def test_deepseek_v41_topk_changes_the_exported_exposure_constant():
                 module.k = granularity
         return model
 
-    replica = REPLICAS["deepseek_v41"]
+    replica = registry(replica_tier)["deepseek_v41"]
     top_one = trace(build, lambda model: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
                     axes=replica.trace_axes)
     derivation = derive_for(top_one.graph, ADAM)
@@ -70,13 +69,13 @@ def test_deepseek_v41_topk_changes_the_exported_exposure_constant():
         "scale": {"kind": "mono", "exponents": {"experts": "-1"}},
         "constant": {"numerator": 1, "denominator": 4},
     }
-    assert rules("deepseek_v41", "adam")[1][name].exposure.constant == Fraction(1, 2)
+    assert rules("deepseek_v41", "adam", replica_tier)[1][name].exposure.constant == Fraction(1, 2)
 
 
-def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles():
+def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles(replica_tier):
     llama = _llama()
     llama_roles = parameter_roles(llama.graph)
-    v41_roles = parameter_roles(traced("deepseek_v41").graph)
+    v41_roles = parameter_roles(traced("deepseek_v41", replica_tier).graph)
     block = "blocks.0."
     assert llama_roles[block + "wq.weight"].role_key == _key(
         side="in", fan_in="s^1", fan_out="s^1", tail="attend[0]", paths=("contract[0]/attend[0]",))
@@ -117,9 +116,9 @@ def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_r
         f"{STREAM}attend[0]:{path}" for path in ("attend[1]", "contract[1]/attend[0]"))
 
 
-def test_non_corresponding_parameter_groups_have_different_roles():
+def test_non_corresponding_parameter_groups_have_different_roles(replica_tier):
     llama = parameter_roles(_llama().graph)
-    v41 = parameter_roles(traced("deepseek_v41").graph)
+    v41 = parameter_roles(traced("deepseek_v41", replica_tier).graph)
     block, attn, moe = "blocks.0.", "enc.0.attn.body.", "enc.0.moe.body."
     for roles, names in ((llama, [block + n + ".weight" for n in ("wq", "wk", "wv", "wo", "w1", "w2", "w3")]),
                          (v41, [attn + "wq_b.weight", attn + "wkv.weight", attn + "out.wo_b.weight",
@@ -132,14 +131,14 @@ def test_non_corresponding_parameter_groups_have_different_roles():
     assert llama["tok.weight"].role_key != llama["out.weight"].role_key
 
 
-def test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors():
+def test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors(replica_tier):
     llama = _llama()
     roles = parameter_roles(llama.graph)
     block = "blocks.0."
     assert roles[block + "w3.weight"].gates == (block + "w1.weight",)
     assert roles[block + "wv.weight"].gates == (block + "wk.weight", block + "wq.weight")
     assert roles[block + "wo.weight"].gates == ()
-    v41 = parameter_roles(traced("deepseek_v41").graph)
+    v41 = parameter_roles(traced("deepseek_v41", replica_tier).graph)
     base_post = "enc.0.moe.hc.base_post"
     assert v41["enc.0.moe.body.shared_up.weight"].gates == ("enc.0.moe.body.shared_gate.weight", base_post)
     assert v41["enc.0.moe.body.shared_down.weight"].gates == (base_post,)
@@ -162,7 +161,7 @@ def test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_fa
     assert parameter_roles(llama.graph)[block + "wv.weight"].gates == ()
 
 
-def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate():
+def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate(replica_tier):
     llama = _llama()
     renamed = copy.deepcopy(llama.graph)
     mapping = {name: f"p{index}" for index, name in enumerate(renamed.params)}
@@ -174,7 +173,7 @@ def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_g
         assert before[old].role_key == after[new].role_key
         assert {mapping[name] for name in before[old].gates} == set(after[new].gates)
 
-    v41 = traced("deepseek_v41").graph
+    v41 = traced("deepseek_v41", replica_tier).graph
     target = "enc.0.moe.body.shared_up.weight"
     assert parameter_roles(v41)[target].gates[0] == "enc.0.moe.body.shared_gate.weight"
     gate = next(op for op in v41.ops if op.kind == "mul" and op.inputs[1].producer is not None
@@ -184,8 +183,8 @@ def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_g
     assert "enc.0.moe.body.shared_gate.weight" not in parameter_roles(v41)[target].gates
 
 
-def test_v41_block_groups_are_equal_by_design_or_distinct():
-    roles = parameter_roles(traced("deepseek_v41").graph)
+def test_v41_block_groups_are_equal_by_design_or_distinct(replica_tier):
+    roles = parameter_roles(traced("deepseek_v41", replica_tier).graph)
     classes = {}
     for name, role in roles.items():
         if name.startswith("enc.0."):

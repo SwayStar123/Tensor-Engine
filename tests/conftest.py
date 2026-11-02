@@ -6,10 +6,16 @@ Markers only select tests, except ``torch_threads(n)`` (run with n torch threads
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
   * ``reference``: the test compares against a reference implementation (the `prodigyopt` package or a clone under
     `references/`); `-m "not reference"` drops them where none is installed.
+  * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
+    layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
+
+``--replicas full|reduced`` (default full, printed in the header) picks the frontier replicas the replica tests trace
+and derive: the full ones (integration trains) or the reduced ones (task PRs; `experiments.models.frontier.REDUCED`).
 
 Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale per-user temp directory):
 
     python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier
+    python -m pytest ... -m "not slow and not lean" --replicas reduced  # task-PR tier (touched files: --replicas reduced)
     python -m pytest -n 4 --dist loadfile --basetemp=<dir>   # everything: one worker per file, so module
                                                              # fixtures are computed once per file, not per test
     python -m pytest                                         # everything, serial
@@ -255,6 +261,12 @@ def pytest_addoption(parser):
                      help="merge this run's durations per file into tests/file_times.json (a complete run)")
     parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
+    parser.addoption("--replicas", choices=("full", "reduced"), default="full",
+                     help="frontier replicas the replica tests use: full (trains, default) or reduced (task PRs)")
+
+
+def pytest_report_header(config):
+    return f"frontier replicas: {config.getoption('replicas')} (--replicas)"
 
 
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
@@ -333,6 +345,8 @@ def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
                  "reference: compares with a reference implementation that may not be installed",
+                 "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
+                 "reduced",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
         config.addinivalue_line("markers", line)
     shard = config.getoption("shard")
@@ -461,6 +475,8 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.lean)
         if is_slow(item.nodeid):
             item.add_marker(pytest.mark.slow)
+        if config.getoption("replicas") == "reduced" and item.get_closest_marker("full_replica"):
+            item.add_marker(pytest.mark.skip(reason="full_replica: needs --replicas full"))
     # the files with slow tests first (`--dist loadfile` orders its scopes by file_times.json itself)
     slow_files = {item.nodeid.split("::", 1)[0] for item in items if item.get_closest_marker("slow")}
     items.sort(key=lambda item: item.nodeid.split("::", 1)[0] not in slow_files)
@@ -493,6 +509,12 @@ def _marked_torch_threads(request):
             f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
     with torch_threads(marker.args[0]) if marker else nullcontext():
         yield
+
+
+@pytest.fixture(scope="session")
+def replica_tier(pytestconfig):
+    """The frontier replicas of this run (``--replicas``): "full" or "reduced"."""
+    return pytestconfig.getoption("replicas")
 
 
 @pytest.fixture

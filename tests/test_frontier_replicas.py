@@ -25,7 +25,7 @@ from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek, kimi
 from tests.references import KIMI_K2_MLA_QK_CLIP
 from tests import frontier_replicas_shared as shared
-from tests.frontier_replicas_shared import STREAM, traced
+from tests.frontier_replicas_shared import STREAM, registry, traced
 from tests.propagation_prereg_shared import FRONTIER_KEYS
 
 
@@ -65,12 +65,12 @@ def test_dense_llama_rules_have_unit_data_exposure():
         assert rule.exposure == Exposure(), name
 
 
-def test_the_delta_rule_only_replica_runs_and_traces():
+def test_the_delta_rule_only_replica_runs_and_traces(replica_tier):
     """`kimi_kda` (K3's delta-rule layers alone, the class-C diagnostic of `docs/findings_log.md`) has no experts and no routing."""
-    rep = REPLICAS["kimi_kda"]
+    rep = registry(replica_tier)["kimi_kda"]
     y = rep.build(**rep.defaults)(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
-    t = traced("kimi_kda")
+    t = traced("kimi_kda", replica_tier)
     assert set(rep.trace_axes) == {"width", "depth"}
     assert set(t.bases) == {"width", "depth"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
@@ -117,8 +117,8 @@ def test_kimi_k2_mla_qk_clip_follows_the_decoupled_split():
 
 
 @pytest.mark.parametrize("model", sorted(REPLICAS))
-def test_every_advertised_replica_axis_changes_the_model(model):
-    rep = REPLICAS[model]
+def test_every_advertised_replica_axis_changes_the_model(model, replica_tier):
+    rep = registry(replica_tier)[model]
     baseline = {name: tuple(param.shape) for name, param in rep.build(**rep.defaults).named_parameters()}
     for axis, values in rep.trace_axes.items():
         changed_value = next(value for value in values if value != rep.defaults[axis])
@@ -400,8 +400,11 @@ def test_shards_and_shard_files_are_the_same_set():
     assert files == set(shared.SHARDS.values())
     expected = {
         "test_replica_issues_are_exactly_the_known_degenerate_reads": shared.CASES,
+        "test_known_reads_name_the_full_replicas_ops": shared.CASES,
         "test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate": shared.CASES,
         "test_derived_predictions_are_frozen": FRONTIER_KEYS,
+        "test_shared_parameters_have_the_frozen_full_predictions": FRONTIER_KEYS,
+        "test_every_layers_indexer_is_live_through_its_own_objective": shared.INDEXED,
         "test_moe_replica_runs_and_traces_along_each_axis": sorted(set(REPLICAS) - {"kimi_kda"}),
         "test_liveness_matches_the_replica_modules_gradients": sorted(REPLICAS),
         "test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry": shared.MHC_PAIRS,
