@@ -26,6 +26,7 @@ every line as predicted).
 ## Open PRs
 | PR | Task | What | Next step |
 |---|---|---|---|
+| #85 | 59 | **train 6**: #51 and #62–#69 together (Lean TP) | full build 5321 jobs; full suite 11503 passed / 1 failed (execution golden) before #80, 317 passed after; derivation golden = #68's 780 header lines; execution golden: 1888 last-digit lines in 4 transformer graphs (bisected to #62's init draw). Self-check sent; then the Windows golden regeneration and merge |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
@@ -57,17 +58,21 @@ every line as predicted).
 | #86 | 56/P3b | **real-ratio VarDim Master Theorem with the limit identified**: `netsor_master_vardim_real_lipschitz` → E ψ(Z_ρ) (exact agreement at rational ρ, continuity incl. singular covariances, tanh witness at (√2, 1), engine test at an irrational shape) | statement review clean (should-fixes in eb7d8a1c: evaluator moved into the claim); tanh lemmas deduped (full build 5066 jobs, 279 passed; the `Propagate.lean` edit is unreviewed, so the train reviews it); #78 → #79 → #86 one train after train 6 |
 
 Running rounds (2026-11-02):
-- `task55-gram` → `cl-clt-gram` (from `cl-clt`): `layered_gram_statistic_joint_clt` plus 55.md goals 1 and 4.
-- `tp-reuse-shape-path` → `cl-tp-reuse` (from `cl-vardim-ident`): tp/program.py forward reuse of Aᵀ outputs; the VarDim real test moves to the shape path.
-- `task52-fast` → PR #87 (`cl-fast`): fast tier 15:33→12:46, full suite 1:03→0:48, a one-module Lean edit 2 h→6:49 (lean-cache branches); targets missed; self-check round sent with the next wins (LP memo on #72, attention-mask test, tail engine hot paths).
+- `task55-gram` → PR #89 (`cl-clt-gram` → `cl-clt`): `layered_gram_statistic_joint_clt` proved (multi-input Gram CLT, layered programs, nondegenerate kernels; `mlp_gram_statistic_joint_clt` on the executed net; a linear witness; shipped-path test with controls). Goal 4 is not moved. Self-check sent: smoothing for singular kernels, `conditional_lindeberg_step`, re-deriving #76's k = 1 stack as a corollary.
+- `tp-reuse-shape-path` → PR #88 (`cl-tp-reuse` → `cl-vardim-ident`). Transpose reuse already worked; the real gap was integer base sizes. `Layout` now takes real growing bases, so the VarDim real test runs through `LimitModel` at (√2, 1), with a new transpose-reuse conformance test. Fast tier 8532/0, goldens unchanged. Self-check sent; lands with #78 → #79 → #86.
+- `task52-fast` → PR #87 (`cl-fast`, 4bbc88857): fast tier 15:28 → 12:07, full suite 1:03 → 0:42, a one-module Lean edit 2 h → 6:49; goldens byte-identical; 5 / 15 / 5 min targets not yet met. Independent review `review87` running; merge after it plus a local execution-golden check. Next round on `cl-fast2`: LP matrix once per prefix, parallel corpus, cross-file stores.
 - Formalisation rounds from pro answers (lead triage; all unverified until reviewed):
   - `task53-order-one-cert` → `cl-lr53-o2` (p4b): unconditional order-one transfer on the wide window [1, 5] via a chunked `decide +kernel` certificate.
   - `p8-adam-uniform` → `cl-adam-uniform` (master): Adam all-time width limit.
   - `p6-sp-no-transfer` → `cl-lr53-sp`: tanh SP rate n·η̂_min → 1/K_SP and no transfer. p6's order-one random branch is unproved and goes to findings only once formalised.
   - `p5-argmin-set` → `cl-lr53-set`: argmin-set transfer at every T, crossing stability, non-collapse. p5 part (b) is skipped: its y = 2^(−2^40) instance is uniqueness by window choice.
   - `p7-vardim-deg1` → `cl-vardim-pl1`: degree-1 pseudo-Lipschitz tests (x²) plus Lipschitz NETSOR⊤+.
-  - Follow-up pro prompts to paste: P5b_two_step_order_one, P7b_uniform_moments.
-- `hyper-residual-soundness` → `cl-hyperres` (snorlax): fixes or states the #59 depth-tied `hyper_residual` gap.
+  - p5b and p7b are triaged; neither is formalised now. p5b holds until o2 and set land; then comes a small `tanh_two_step_order_one_set` brief (η₁* in the T = 2 argmin set on [1, 5]). p7b's polynomial-moment theorem is later. The no-moments obstruction is in docs/research/vardim_real_ratios.md. Next pro prompt: P7c_conditional_mean.
+- p7c is sound (lead triage plus an independent attack); formalisation in four rounds:
+  - A `p7c-A-poincare` → `cl-vardim-poincare` and B `p7c-B-swap` → `cl-vardim-swap` are running in parallel.
+  - C (`uniform_moments_pl`) starts after A and B land; D (`netsor_master_vardim_real_pl`) after C and `cl-vardim-pl1`. Briefs are in the lead's report (resume it).
+  - E (NETSOR⊤+ by freezing) is later.
+- `hyper-residual-soundness` → PR #91 (`cl-hyperres`): a depth-tied `hyper_residual` with stream-independent writes is now rejected at L^-1/2 (Lean claim `HYPER_DEPTH_SUM_COHERENT`; derivation golden identical; fast tier 9554/0). Self-check sent, covering `depth_read` on tied stacks and a measured execution diff. Whichever of #59 and #91 lands second drops #59's "not derived" note.
 - `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
 - Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. The certificate round `task53-order-one-cert` is running.
 
@@ -119,7 +124,7 @@ Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). 
 - The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
 
 ## Follow-ups after train 5
-- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (round `hyper-residual-soundness` running).
+- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (fixed in #91, under review).
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
