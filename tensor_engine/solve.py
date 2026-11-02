@@ -1731,7 +1731,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     from .capture import certificates
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
-    used = tuple(s for assumptions in by_param.values() for s in assumptions)
+    used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
     d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
@@ -1803,10 +1803,10 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
         held, by_param = _held_stated(graph, derivation)
-        for name, items in by_param.items():
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         derivation.stated = tuple(dict.fromkeys(
             derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
+        for name, items in by_param.items():      # each rule rests on the statement about itself
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -1974,26 +1974,33 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
                 kept.setdefault(name, []).append(why)
     stated, by_param = [], {}
 
-    def add(item: Stated, names) -> None:
-        stated.append(item)
-        for param in names:
-            by_param[param] = by_param.get(param, ()) + (item,)
-
     def reasons(notes: dict[str, list[str]]) -> str:
         return "; ".join(f"{name}: {', '.join(dict.fromkeys(why))}" for name, why in sorted(notes.items()))
 
+    def add(listing: Stated, each, names) -> None:
+        """``listing`` in the derivation's statements; each parameter's rule rests on ``each(name)``, about itself."""
+        stated.append(listing)
+        for param in names:
+            by_param[param] = by_param.get(param, ()) + (each(param),)
+
+    crossed_text = (". Each init is held at the product of its per-axis rules, below the joint maximal init "
+                    "min(fan_in^-1/2, fan_out^1/2 / fan_in) wherever its fans grow on different axes together "
+                    "(`solve._crossed_fans`)")
     if held_crossed:
-        add(Stated("crossed-fan inits held", reasons(held_crossed) + ". Each init is held at the product of its "
-                   "per-axis rules, below the joint maximal init min(fan_in^-1/2, fan_out^1/2 / fan_in) wherever its "
-                   "fans grow on different axes together (`solve._crossed_fans`)"), held_crossed)
+        add(Stated("crossed-fan inits held", reasons(held_crossed) + crossed_text),
+            lambda name: Stated("crossed-fan inits held", reasons({name: held_crossed[name]}) + crossed_text),
+            held_crossed)
+    held_text = (": where several axes grow together each init keeps the product of its per-axis rules: stable, but "
+                 "its joint maximality is not checked (the joint rays' learning rates and multipliers are solved at "
+                 "those inits)")
     held = [name for name in d.held_inits if name not in held_crossed]
     if held:
-        add(Stated("inits held on joint rays", f"{', '.join(held)}: where several axes grow together each init keeps "
-                   "the product of its per-axis rules: stable, but its joint maximality is not checked (the joint "
-                   "rays' learning rates and multipliers are solved at those inits)"), held)
+        add(Stated("inits held on joint rays", ", ".join(held) + held_text),
+            lambda name: Stated("inits held on joint rays", name + held_text), held)
+    kept_text = ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked"
     if kept:
-        add(Stated("per-axis product kept", reasons(kept) + ". The joint rule is not derived: the per-axis product is "
-                   "returned, its joint maximality not checked"), kept)
+        add(Stated("per-axis product kept", reasons(kept) + kept_text),
+            lambda name: Stated("per-axis product kept", reasons({name: kept[name]}) + kept_text), kept)
     return tuple(stated), by_param
 
 
@@ -2796,6 +2803,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")
+HELD_KINDS = ("crossed-fan inits held", "inits held on joint rays", "per-axis product kept")   # `_held_stated`
 ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
 
 

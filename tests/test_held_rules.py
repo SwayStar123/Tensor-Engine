@@ -1,5 +1,6 @@
 """Every rule the engine returns at a per-axis product where several axes grow together is stated, with the parameters
-it applies to, in `Derivation.stated` and in each such parameter's rule (`Rule.assumes`, exported as ``rests_on``):
+it applies to, in `Derivation.stated`, and each such parameter's rule (`Rule.assumes`, exported as ``rests_on``) rests
+on the same statement restricted to itself:
 crossed fans' inits held (`solve._crossed_fans`), the other solved inits held, and joint rules not derived."""
 from types import SimpleNamespace
 
@@ -38,8 +39,11 @@ def test_every_unchecked_note_is_stated_for_its_parameters():
     assert crossed.statement.startswith("merge: every sigma over (inner, outer)") and "split: every sigma" in crossed.statement
     assert "init_independent_of" in crossed.statement and "the coupled derivation probes" in crossed.statement
     assert held.statement.startswith("W_in, W_a, W_b, W_out: ")
-    assert {name for name, s in by_param.items() if kept in s} == {"W_b", "W_a", "W_out"}
-    assert by_param["merge"] == (crossed,) and by_param["W_in"] == (held,)
+    assert {name for name, s in by_param.items() if s[-1].name == "per-axis product kept"} == {"W_b", "W_a", "W_out"}
+    own = {name: [item.statement for item in items] for name, items in by_param.items()}
+    tail = crossed.statement[crossed.statement.index(". Each"):]
+    assert own["merge"] == ["merge: " + crossed.statement.split("merge: ", 1)[1].split("; split: ")[0] + tail]
+    assert own["W_in"] == [held.statement.replace("W_in, W_a, W_b, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[f"every sigma / mu / alpha over (inner, outer): no stable "
                                                         f"point along inner=1, outer=1 (probe); {KEPT}"],
                             held_inits=(), params=dict.fromkeys(graph.params))
@@ -53,9 +57,10 @@ def test_a_crossed_init_held_on_budget_is_stated_in_its_rule_and_export():
     held = stated(d, "crossed-fan inits held")
     assert held.statement.startswith("merge: every sigma over (inner, outer)") and "budget exhausted" in held.statement
     rules = parameterize(d, ADAM)
-    assert held in rules["merge"].assumes and held not in rules["b.up"].assumes
+    own = [s for s in rules["merge"].assumes if s.name == held.name]
+    assert own and own[0].statement.startswith("merge: ") and held.name not in {s.name for s in rules["b.up"].assumes}
     exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"outer": 32, "inner": 32, "depth_a": 2, "depth_b": 2})
-    assert held.name in [item["name"] for item in exported["parameters"]["merge"]["rests_on"]]
+    assert own[0].statement in [item["statement"] for item in exported["parameters"]["merge"]["rests_on"]]
     assert stated(d, "inits held on joint rays").statement.startswith("a.down, a.up, b.up, embed, head: ")
 
 
@@ -103,4 +108,5 @@ def test_a_joint_rule_left_at_its_product_is_stated():
     d = derive_for(readout_into_stack(), SGD)
     kept = stated(d, "per-axis product kept")
     assert kept.statement.startswith("merge: mu[merge]: depth, inner, outer coupled but pieces not identified")
-    assert kept in parameterize(d, SGD)["mid.down"].assumes
+    own = [s for s in parameterize(d, SGD)["mid.down"].assumes if s.name == kept.name]
+    assert len(own) == 1 and own[0].statement.startswith("mid.down: mu[mid.down]: ") and "merge" not in own[0].statement
