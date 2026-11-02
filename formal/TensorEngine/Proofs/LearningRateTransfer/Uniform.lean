@@ -163,7 +163,7 @@ theorem argmin_set_converges_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableS
       atTop (𝓝 0) := by
   intro δ hδ
   by_cases hne : (Icc a b).Nonempty
-  swap
+  swap  -- empty interval: no selector exists, so every bad set is empty
   · refine (tendsto_const_nhds.congr fun n => ?_)
     have : {ω : Ω n | δ ≤ Metric.infDist (eta n ω) (argminSet l a b)} = ∅ :=
       eq_empty_of_forall_notMem fun ω _ => hne ⟨_, (harg n ω).1⟩

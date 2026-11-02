@@ -172,6 +172,7 @@ theorem tanh_argmin_transfer (y a b ηStar : ℝ) {T t : ℕ} (ht : t ≤ T)
   obtain ⟨κ, hκ, ha, hd, hl, hab, hdb, hl0⟩ := tanh_regular y
   exact executed_squared_argmin_transfer hκ ha hd hl hab hdb hl0 ht y a b ηStar eta hmin huniq harg
 
+/-- The tanh limit loss is continuous on every compact interval. -/
 theorem tanh_limitingSquaredLoss_continuousOn (y a b : ℝ) {T t : ℕ} (ht : t ≤ T) :
     ContinuousOn (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y)
       (Icc a b) := by

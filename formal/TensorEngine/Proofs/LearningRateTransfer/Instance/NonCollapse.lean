@@ -1,4 +1,4 @@
-/- The one-step argmin does not collapse to zero: explicit radius and loss gap (cloud build: imports Transfer). -/
+/- One-step argmin non-collapse: the limit's slope at η = 0, an explicit radius and loss gap, and executed optima. -/
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
 
 open MeasureTheory Set Filter Topology Metric
@@ -47,6 +47,7 @@ theorem one_step_limit_hasDerivAt (y : ℝ) :
 /-- Explicit non-collapse radius for target `y` and search window `[0, b]`. -/
 def nonCollapseRadius (y b : ℝ) : ℝ := min b (min (1 / (60 * |y|)) (1 / 2)) / 16
 
+/-- The radius is positive. -/
 theorem nonCollapseRadius_pos {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) : 0 < nonCollapseRadius y b := by
   have : 0 < |y| := abs_pos.mpr hy
   unfold nonCollapseRadius
@@ -68,7 +69,7 @@ private theorem output_window {y η η₀ : ℝ} (hy : y ≠ 0) (hη : 0 ≤ η)
   have := abs_le.mp (h.trans (by linarith : 20 * |η * y| ≤ 1 / 3))
   constructor <;> nlinarith [this.1, this.2]
 
-/-- Loss gap: no learning rate in `[0, c₀]` is within `y² η₀ / 12` of the loss at `η₀`. -/
+/-- Loss gap: no learning rate in `[0, nonCollapseRadius y b]` is within `y² η₀ / 12` of the loss at some `η₀ ∈ (0, b]`. -/
 theorem one_step_loss_gap {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
     ∃ η₀ ∈ Ioc 0 b, ∀ η ∈ Icc 0 (nonCollapseRadius y b),
       limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y η₀ +
@@ -102,7 +103,7 @@ theorem one_step_loss_gap {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
   have : 0 < y ^ 2 := by positivity
   nlinarith
 
-/-- Non-collapse: every argmin of the one-step limit loss on `[0, b]` lies in `(c₀, b]` with `c₀ > 0` explicit. -/
+/-- Non-collapse: every argmin of the one-step limit loss on `[0, b]` lies above `nonCollapseRadius y b`. -/
 theorem one_step_argmin_noncollapse {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
     argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
       Ioc (nonCollapseRadius y b) b := by
@@ -115,7 +116,7 @@ theorem one_step_argmin_noncollapse {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
   have : 0 < y ^ 2 * η₀ := by positivity
   linarith
 
-/-- Executed one-step optima on `[0, b]` stay above every `c < c₀` with probability tending to one. -/
+/-- Executed one-step optima on `[0, b]` stay above every `c < nonCollapseRadius y b` with probability tending to one. -/
 theorem one_step_executed_noncollapse {y b c : ℝ} (hy : y ≠ 0) (hb : 0 < b)
     (hc : c < nonCollapseRadius y b) (eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ)
     (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)

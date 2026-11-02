@@ -18,6 +18,7 @@ theorem limitingOutput_one_step (y η : ℝ) :
       programOutput y η := rfl
   rw [h, programOutput_eq_F]
 
+/-- The case y = 1/512. -/
 theorem limitingOutput_eq_F (η : ℝ) :
     limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 η =
       F (η / 512) := by

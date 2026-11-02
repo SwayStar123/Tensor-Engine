@@ -1,4 +1,4 @@
-"""Learning-rate transfer across width for the executed μP tanh MLP: an unconditional instance.
+"""Learning-rate transfer across width for the executed μP tanh MLP: argmin transfer, crossing zeros, non-collapse.
 
 Lean: statement generated into `formal/TensorEngine/Generated/LrTransfer.lean`; proof in
 `formal/TensorEngine/Proofs/LrTransfer.lean` (the work is in `Proofs/LearningRateTransfer/`)."""
@@ -54,7 +54,9 @@ TANH_ONE_STEP_LR_TRANSFER = Claim(
 """,
 )
 
-_USED_BY = ("learning-rate-transfer theory for the executed μP tanh MLP whose lr exponents the engine derives; tied to the engine only through tests/test_learning_rate_transfer_instance.py (exponents and the executed step), no rule computes from it",)
+_USED_BY = ("learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and "
+            "tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these "
+            "statements",)
 
 TANH_ARGMIN_SET_TRANSFER = Claim(
     name="tanh_argmin_set_transfer",
@@ -62,7 +64,7 @@ TANH_ARGMIN_SET_TRANSFER = Claim(
     statement=("For every target y, interval [a, b], number of steps T and evaluation step t ≤ T of the executed "
                "Gaussian-initialised tanh MLP under squared-loss SGD: every argmin selector of the executed loss on "
                "[a, b] is within any δ > 0 of the limit loss's argmin set with probability → 1 as the width grows. "
-               "No uniqueness or other hypothesis."),
+               "No uniqueness hypothesis."),
     terms=(),
     lean_identity="""
 ∀ (y a b : ℝ) (T t : ℕ), t ≤ T → ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ,
