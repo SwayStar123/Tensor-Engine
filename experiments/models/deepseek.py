@@ -268,19 +268,21 @@ class Sublayer(nn.Module):
 
 
 class V4Block(nn.Module):
-    """A CSA layer and an HCA layer (V4 alternates them), each an attention and a MoE mHC sublayer."""
+    """A CSA layer and an HCA layer (V4 alternates them), each an attention and a MoE mHC sublayer; without
+    ``hca_moe`` the HCA layer has no MoE (the reduced replica: moe2 repeats moe1's sublayer kind)."""
 
     def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
-                 indexer_loss: bool):
+                 indexer_loss: bool, hca_moe: bool = True):
         super().__init__()
         self.csa = Sublayer(d, CompressedAttention(d, ratio=4, topk=2, overlap=True, bias=True, dims=dims,
                                                    indexer_loss=indexer_loss))
         self.moe1 = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
         self.hca = Sublayer(d, CompressedAttention(d, ratio=16, topk=None, bias=True, dims=dims))
-        self.moe2 = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
+        self.moe2 = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe)) if hca_moe else None
 
     def forward(self, X):
-        return self.moe2(self.hca(self.moe1(self.csa(X))))
+        X = self.hca(self.moe1(self.csa(X)))
+        return X if self.moe2 is None else self.moe2(X)
 
 
 class Collapse(nn.Module):
@@ -300,10 +302,10 @@ class Collapse(nn.Module):
 
 class DeepSeekV4(nn.Module):
     def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, granularity: int = 1, vocab: int = 256,
-                 dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False):
+                 dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False, hca_moe: bool = True):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
-        self.blocks = nn.ModuleList([V4Block(width, experts, granularity, dims, sparse_moe, indexer_loss)
+        self.blocks = nn.ModuleList([V4Block(width, experts, granularity, dims, sparse_moe, indexer_loss, hca_moe)
                                      for _ in range(depth)])
         self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
         self.head = nn.Linear(width, vocab, bias=False)

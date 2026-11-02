@@ -5,35 +5,61 @@ each) are split over files; the traces and derivations are cached per process an
 (model, optimizer) is derived in the file its cases are sharded to, and its frozen prereg prediction
 (`tests/golden/propagation_preregistered.json`) is read from that derivation. `shard` assigns a case, or a model, to
 the file that runs it (`SHARDS`; anything unlisted runs in the main file `test_frontier_replicas.py`), and
-`define_tests` defines each file's per-case tests from `CASES` / `REPLICAS`, so every case runs in exactly one file."""
+`define_tests` defines each file's per-case tests from `CASES` / `REPLICAS`, so every case runs in exactly one file.
+
+``--replicas`` picks the tier (the ``replica_tier`` fixture): the full replicas (`REPLICAS`, integration trains) or the
+reduced ones (`REDUCED`, task PRs: every sublayer kind of a block once). Assertions on the full replicas' exact
+configuration are ``full_replica``; their reduced counterparts generate the expectation from the replica's own graph.
+
+The structural bugs the full replicas found, each reproduced by the reduced ones (with the fix reverted, the named test
+fails on them):
+* Muon's flat structure kept the whole-matrix bound over a routed output, so stream gradients and eps grew with the
+  experts (d03493463): the issues and shared-predictions tests (K3's residual streams no longer settle).
+* router nondegeneracy is not coordinatewise: the routers' reads vanish on the joint ray experts = width (91886720d;
+  findings_log 2026-10-14): the issues test.
+* coupled envelopes are returned only if the exact evaluation at them is clean (a3146d55e): the issues test.
+* built shares jumping inside the cone under mHC are read on each axis alone, not off the unsettled iterate
+  (findings_log 2026-10-14): the issues and shared-predictions tests (a refused 40-monomial share).
+* expert granularity trades expert width for count; partial RoPE (8a767bc12): the granularity and partial-RoPE trace
+  tests.
+* positive-eps Sinkhorn, eps derived at the inverse composed depth (c0d931af1, 3b200ba2a): the Sinkhorn test.
+* every instance of a loss is a liveness root; lint had called DeepSeek's layer-0 indexers dead (252caf4bc): the
+  indexer liveness test.
+* the mHC Sinkhorn copied-stream defect is exactly zero only at eps = 0 (06c3ddbba): the shared-predictions test.
+Only the full block reproduces the size-driven blow-ups (normal-form Cartesian choices, 200-sweep coupled envelopes),
+so the full tier runs at every integration train."""
 import pytest
 import torch
 
 from tensor_engine import derive_for
-from tensor_engine.exponents import ray_label
+from tensor_engine.exponents import Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 
 from experiments.frontier_rules import OPTIMIZERS, cases
-from experiments.models.frontier import REPLICAS
+from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS
 
 
+def registry(tier):
+    return {"full": REPLICAS, "reduced": REDUCED}[tier]
+
+
 @copied
-def traced(model):
-    rep = REPLICAS[model]
+def traced(model, tier):
+    rep = registry(tier)[model]
     torch.manual_seed(0)
     return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
                  axes=rep.trace_axes)
 
 
 @copied
-def rules(model, optimizer):
+def rules(model, optimizer, tier):
     opt = OPTIMIZERS[optimizer]
-    d = derive_for(traced(model).graph, opt)
+    d = derive_for(traced(model, tier).graph, opt)
     gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge
     return d, parameterize(d, opt, gauge)
 
@@ -57,6 +83,7 @@ SHARDS = {
     **{("kimi_k3_residual", o): "kimi_k3" for o in ("adam", "muon", "dual", None)},
 }
 MHC_PAIRS = [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")]
+INDEXED = ["deepseek_v4", "deepseek_v41"]      # the replicas whose indexers have their own objective
 
 
 def shard(model, optimizer=None):
@@ -139,6 +166,35 @@ def _issue(kind, op, tensor, ray, scale):
             f"(trained: init scale or change) {scale} vanishes there")
 
 
+def router_reads(graph):
+    """(activation, router logits) per routed op in graph order: the activation nearest the route's scores whose input is
+    a parameter's output."""
+    reads = []
+    for route in (op for op in graph.ops if op.kind == "route"):
+        pending = [route.inputs[0]]
+        while pending:
+            op = pending.pop(0).producer
+            if op is None:
+                continue
+            if op.kind == "act" and op.inputs[0].producer is not None and op.inputs[0].producer.param is not None:
+                reads.append((op.output.name, op.inputs[0].name))
+                break
+            pending += op.inputs
+    return reads
+
+
+def known_issues(graph, model, optimizer):
+    """`KNOWN_ISSUES` of a case, generated from the replica's graph."""
+    if (model, optimizer) not in ROUTER_DEGENERATE:
+        return []
+    return [("act", op, logits, _ROUTER_RAY, _ROUTER_SCALE) for op, logits in router_reads(graph)]
+
+
+def sinkhorn_reads(graph):
+    """`SINKHORN_READS` of a replica, generated from its graph: (op, the mixing bias it reads) per Sinkhorn."""
+    return [(op.output.name, op.inputs[0].name) for op in graph.ops if op.kind == "sinkhorn"]
+
+
 def define_tests(namespace):
     """Define in ``namespace`` the tests of the cases `shard` assigns to its file ("main" or the file's suffix)."""
     name = namespace["__name__"].rpartition("test_frontier_replicas")[2].removeprefix("_") or "main"
@@ -148,9 +204,12 @@ def define_tests(namespace):
         if chosen:
             namespace[test.__name__] = pytest.mark.parametrize(argnames, chosen)(test)
 
-    def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
-        d, r = rules(model, optimizer)
-        known = KNOWN_ISSUES.get((model, optimizer), [])
+    def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer, replica_tier):
+        d, r = rules(model, optimizer, replica_tier)
+        t = traced(model, replica_tier)
+        known = known_issues(t.graph, model, optimizer)
+        if (model, optimizer) in ROUTER_DEGENERATE:
+            assert len(known) == sum(op.kind == "route" for op in t.graph.ops) > 0
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
@@ -161,33 +220,45 @@ def define_tests(namespace):
                     if "coupled-rule evaluation failed" in note
                     and note.endswith("per-axis product kept, joint optimality is not checked")}
             assert kept == {f"mu[{name}]" for name in routers}
-        module = REPLICAS[model].build(**REPLICAS[model].defaults)
-        t = traced(model)
-        names = {t.engine_name(n) for n, _ in module.named_parameters()}
+        rep = registry(replica_tier)[model]
+        names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}
         assert set(r) == names
 
-    def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
-        d, _ = rules(model, optimizer)
+    @pytest.mark.full_replica
+    def test_known_reads_name_the_full_replicas_ops(model):
+        """The hand-written degenerate and Sinkhorn reads are the full replica's generated ones (op names depend on the
+        layer count)."""
+        graph = traced(model, "full").graph
+        for optimizer in (o for m, o in CASES if m == model):
+            assert KNOWN_ISSUES.get((model, optimizer), []) == known_issues(graph, model, optimizer)
+        assert SINKHORN_READS.get(model, []) == sinkhorn_reads(graph)
+
+    def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer, replica_tier):
+        """Also: each positive epsilon is derived as the inverse composed depth (eps L fixed)."""
+        d, _ = rules(model, optimizer, replica_tier)
         sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items()
                           if read.kind == "sinkhorn")
-        assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
+        reads = sinkhorn_reads(traced(model, replica_tier).graph)
+        assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in reads)
+        assert bool(reads) == (model in SINKHORN_READS)
+        assert {d.numeric_scales.get((op, "eps"), (None,))[0] for op, _ in reads} == ({Mono.of(depth=-1)} if reads else set())
 
-    def test_moe_replica_runs_and_traces_along_each_axis(model):
-        rep = REPLICAS[model]
+    def test_moe_replica_runs_and_traces_along_each_axis(model, replica_tier):
+        rep = registry(replica_tier)[model]
         net = rep.build(**rep.defaults)
         y = net(torch.randint(0, 256, (2, rep.seq)))
         assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
-        t = traced(model)
+        t = traced(model, replica_tier)
         assert set(t.bases) == {"width", "experts", "granularity", "depth"} and set(t.stacks.values()) == {"depth"}
         assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
 
-    def test_liveness_matches_the_replica_modules_gradients(model):
+    def test_liveness_matches_the_replica_modules_gradients(model, replica_tier):
         """For the language-model loss alone (the module's output), the parameters liveness finds dead (at the trace's
         base sizes, one block per stack) are exactly those of the replica's own module with a zero gradient at a
-        generic point: DeepSeek's indexers (they only select keys; their own objective, `keymask.objective`, is
-        another loss) and K3's first query of block 0 (a softmax over one source)."""
+        generic point: DeepSeek's indexers (they only select keys; their own objective, `keymask.objective`, is another
+        loss) and K3's first query of block 0 (a softmax over one source)."""
         from tensor_engine.liveness import executed, liveness
-        t, rep = traced(model), REPLICAS[model]
+        t, rep = traced(model, replica_tier), registry(replica_tier)[model]
         engine, inputs = executed(t.graph, t.base_sizes, depth=1)
         live = liveness(engine, inputs=inputs, roots={t.graph.return_inputs[0].name: True})
         torch.manual_seed(0)
@@ -203,35 +274,58 @@ def define_tests(namespace):
                 or p.grad.abs().max() <= (1e-6 * top if f"{t.engine_name(name)}__0" in live.invariant else 0)}
         assert {t.engine_name(name) for name in zero} == {key.rsplit("__", 1)[0] for key in live.dead}
 
-    def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
+    def test_every_layers_indexer_is_live_through_its_own_objective(model, replica_tier):
+        """With every loss as a root (the indexers' objectives too), nothing is dead at two blocks per stack: a loss
+        inside a repeated block is a loss at each layer, so block 0's indexers are live."""
+        from tensor_engine.liveness import executed, liveness
+        t = traced(model, replica_tier)
+        assert len(t.graph.loss_inputs) > len(t.graph.return_inputs)        # the indexers' objectives
+        engine, inputs = executed(t.graph, t.base_sizes, depth=2)
+        assert sorted(liveness(engine, inputs=inputs).dead) == []
+
+    def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix, replica_tier):
         """The replicas' first mHC reads identical embedding copies, so its read gate is invisible to the loss. Its
         positive-epsilon mixing lacks the exact fixed sum that would make the mixing gate invisible."""
         from tensor_engine.onset import first_block_null
-        null = first_block_null(traced(model).graph)
+        null = first_block_null(traced(model, replica_tier).graph)
         assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre")}
 
-    def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
+    def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix, replica_tier):
         """The mixing logits are a random per-copy linear of the flattened copies, so they are not permutation-symmetric
         (exact only in the copy flow `copies.exact_axes`) and the exact-zero response of symmetric logits does not
         apply: the first block's mixing gates stay outside `first_block_null` and receive the contracting copy-defect
         gradient (docs/research/spectral_view.md 1.5)."""
         from tensor_engine import copies
-        graph = traced(model).graph
+        graph = traced(model, replica_tier).graph
         first = next(op for op in graph.ops if op.kind == "sinkhorn" and op.inputs[0].name.startswith(prefix))
         assert copies.exact_axes(graph)[first.inputs[0].name] == frozenset()
         assert first.attrs["eps"] > 0
 
+    @pytest.mark.full_replica
     def test_derived_predictions_are_frozen(key):
-        assert read_snapshot(rules(*key.rsplit("/", 1))[0]) == DERIVED[key]["engine"]
+        assert read_snapshot(rules(*key.rsplit("/", 1), "full")[0]) == DERIVED[key]["engine"]
+
+    def test_shared_parameters_have_the_frozen_full_predictions(key, replica_tier):
+        """Every parameter and parameter use the tier's replica shares with the full one has its frozen prediction (the
+        tier's counterpart of `test_derived_predictions_are_frozen`), the use's input name aside: functional ops are
+        numbered over the whole graph."""
+        snapshot, frozen = read_snapshot(rules(*key.rsplit("/", 1), replica_tier)[0]), DERIVED[key]["engine"]
+        for part, row in (("params", lambda value: value),
+                          ("uses", lambda value: {field: v for field, v in value.items() if field != "input"})):
+            shared = set(snapshot[part]) & set(frozen[part])
+            assert shared and {n: row(snapshot[part][n]) for n in shared} == {n: row(frozen[part][n]) for n in shared}
 
     for test in (test_replica_issues_are_exactly_the_known_degenerate_reads,
                  test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate):
         add(test, "model,optimizer", CASES, lambda case: case)
-    add(pytest.mark.slow(test_derived_predictions_are_frozen), "key", FRONTIER_KEYS,
-        lambda key: tuple(key.rsplit("/", 1)))
+    add(test_known_reads_name_the_full_replicas_ops, "model", sorted({model for model, _ in CASES}),
+        lambda model: (model,))
+    for test in (test_derived_predictions_are_frozen, test_shared_parameters_have_the_frozen_full_predictions):
+        add(pytest.mark.slow(test), "key", FRONTIER_KEYS, lambda key: tuple(key.rsplit("/", 1)))
     add(test_moe_replica_runs_and_traces_along_each_axis, "model", sorted(set(REPLICAS) - {"kimi_kda"}),
         lambda model: (model,))
     add(test_liveness_matches_the_replica_modules_gradients, "model", sorted(REPLICAS), lambda model: (model,))
+    add(test_every_layers_indexer_is_live_through_its_own_objective, "model", INDEXED, lambda model: (model,))
     for test in (test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry,
                  test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric):
         add(test, "model, prefix", MHC_PAIRS, lambda pair: (pair[0],))

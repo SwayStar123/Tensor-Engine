@@ -1,4 +1,6 @@
-"""The frontier replicas (`experiments.frontier_check`'s registry): DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3."""
+"""The frontier replicas (`experiments.frontier_check`'s registry): DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3; and their
+reduced forms (`REDUCED`): every sublayer kind of a block once (K3: 1 KDA + 1 MLA layer; V4: CSA, MoE, HCA). V4.1-Flash's
+encoder and decoder blocks already hold each kind once."""
 from __future__ import annotations
 
 from experiments.frontier_check import Replica
@@ -23,4 +25,17 @@ REPLICAS = {
     "kimi_k3_residual": Replica(lambda width, depth, experts, granularity:
                                 KimiK3(width, depth, experts, attnres=False, granularity=granularity), 64, MOE_AXES,
                                 MOE_DEFAULTS),
+}
+
+REDUCED = {
+    "deepseek_v4": Replica(lambda width, depth, experts, granularity:
+                           DeepSeekV4(width, depth, experts, granularity, hca_moe=False), 64, MOE_AXES, MOE_DEFAULTS),
+    "deepseek_v41": REPLICAS["deepseek_v41"],
+    "kimi_k3": Replica(lambda width, depth, experts, granularity:
+                       KimiK3(width, depth, experts, granularity=granularity, kda_layers=1), 64, MOE_AXES,
+                       MOE_DEFAULTS),
+    "kimi_kda": REPLICAS["kimi_kda"],
+    "kimi_k3_residual": Replica(lambda width, depth, experts, granularity:
+                                KimiK3(width, depth, experts, attnres=False, granularity=granularity, kda_layers=1),
+                                64, MOE_AXES, MOE_DEFAULTS),
 }
