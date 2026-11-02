@@ -449,24 +449,61 @@ def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_
     assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
 
 
-@pytest.mark.parametrize("keys_grow", [False, True], ids=["cross_attention_fixed_source", "self_attention"])
-def test_attention_gradient_regimes_over_the_queries_per_key_are_never_dropped(keys_grow):
-    """The keys' gradient db_k = sum_q dS_qk a_q and the values' dv_k = sum_q p_qk g_q sum over the queries per key, a
-    count the engine does not represent: their regimes are stated ungated, so cross-attention to a fixed source (keys
-    fixed, queries growing) keeps them on W_k and W_v; the queries' gradient sums over the keys, gated on them."""
+@pytest.mark.parametrize("graph", ["completep_transformer", "deep_transformer", "gpt", "hdit_graph", "transformer"])
+def test_fixed_sequence_attention_states_no_gradient_regime_over_positions(graph):
+    """The attention gradients' sums over the keys (da) and the queries (db, dv) are over a fixed count when the
+    sequence is fixed: no regime about a growing sum is stated."""
+    from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
+    g = getattr(M, graph)()
+    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
+    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == set()
+
+
+ATTENTION_COUNT_CASES = {
+    # case: (sequence grows, contract / softmax counts, probabilities from the scores, carriers of the two regimes)
+    "self_attention": (True, {}, lambda g, s: g.softmax(s, "probs", mask="none"), {"W_q", "W_k"}, {"W_v"}),
+    "causal": (True, {}, lambda g, s: g.softmax(s, "probs"), {"W_q", "W_k"}, {"W_v"}),
+    "cross_attention": (True, {"keys": ONE}, None, {"W_k"}, {"W_v"}),
+    "fixed_queries": (False, {"keys": Mono.of(seq=1)}, None, {"W_q"}, set()),
+    "growing_window": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "window", count=g.dim("w", seq=1)),
+                                                       "probs", mask="none"), {"W_q", "W_k"}, {"W_v"}),
+    "fixed_window": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "window", count=4), "probs", mask="none"),
+                     set(), set()),
+    "blocks": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "blocks", block=g.dim("block")), "probs",
+                                                mask="none"), {"W_q", "W_k"}, {"W_v"}),
+    "growing_topk": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "topk", selector=_selector(g),
+                                                                count=g.dim("k", seq=1)), "probs", mask="none"),
+                     {"W_q", "W_k"}, {"W_v"}),
+    "fixed_topk": (True, {}, lambda g, s: g.softmax(g.keymask(s, "m", "topk", selector=_selector(g), count=2),
+                                                    "probs", mask="none"), set(), set()),
+}
+
+
+def _selector(g):
+    """A parameter-free top-k selector over the graph's input (its own scores)."""
+    x = g.tensors["x"]
+    return g.contract(x, x, over=x.dims, name="selector")
+
+
+@pytest.mark.parametrize("case", ATTENTION_COUNT_CASES)
+def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(case):
+    """The queries' gradient da_q = sum_k dS_qk b_k sums over the keys each query sees, the keys' db_k = sum_q dS_qk a_q
+    and the values' dv_k = sum_q p_qk g_q over the queries that see key k (claims.CONTRACT_BACKWARD_KEYS / _QUERIES,
+    ATTEND_BACKWARD_VALUES): each regime is stated exactly where its own count grows. Cross-attention to a fixed source
+    puts it on W_k / W_v only, fixed queries over growing keys on W_q only; a fixed window or a fixed top-k shows a
+    key to O(1) queries (claims.KEYMASK_ATTENDING_COUNTS), so nothing is stated."""
     from tensor_engine import Graph
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
-    g = Graph(seq=Mono.of(seq=1))
-    keys = Mono.of(seq=1) if keys_grow else ONE
+    seq_grows, counts, probabilities, contract_carriers, values_carriers = ATTENTION_COUNT_CASES[case]
+    g = Graph(seq=Mono.of(seq=1) if seq_grows else ONE)
     d_in, heads, head_dim, out = g.dim("in"), g.dim("heads"), g.dim("head_dim", width=1), g.dim("out")
     x = g.input("x", d_in, encoding="dense")
-    source = x if keys_grow else g.input("source", d_in, encoding="dense")     # cross-attention: its own source
-    q = g.linear(x, (heads, head_dim), "W_q")
-    k, v = (g.linear(source, (heads, head_dim), name) for name in ("W_k", "W_v"))
-    probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", keys=keys), "probs", mask="none", keys=keys)
-    g.loss(g.linear(g.attend(probs, v, "attn", keys=keys), out, "R"))
-    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == ({"W_q", "W_k"} if keys_grow else {"W_k"})
-    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == {"W_v"}
+    q, k, v = (g.linear(x, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    scores = g.contract(q, k, over=head_dim, name="scores", **counts)
+    probs = (probabilities or (lambda g, s: g.softmax(s, "probs", mask="none", **counts)))(g, scores)
+    g.loss(g.linear(g.attend(probs, v, "attn"), out, "R"))
+    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == contract_carriers
+    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == values_carriers
 
 
 def _scan_graph():

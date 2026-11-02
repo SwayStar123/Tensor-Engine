@@ -17,7 +17,7 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import KEYS, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes, visible_keys
+from .base import KEYS, Primitive, UnsupportedFirstStepError, Visible, count_attrs, finite_keys, passes, visible
 from .keymask import Visibility
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
@@ -42,14 +42,16 @@ class Softmax(Primitive):
 
     @staticmethod
     def softmax(graph: Graph, x: Tensor, name: str, mask: str = "causal", keys: Mono | None = None,
-                key_count=None) -> Tensor:
-        """Softmax over the implicit key positions (``keys`` of them; default: the visible keys of a key-restricted
-        input (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees itself and
-        earlier positions) or "none" (every query sees every key, or every key a restricted input leaves visible).
-        ``key_count``: the finite key-count expression when it is not the queries'."""
+                queries: Mono | None = None, key_count=None) -> Tensor:
+        """Softmax over the implicit key positions (``keys`` of them per query, ``queries`` per key; default: a
+        key-restricted input's (`Primitive.visible`), else the graph's ``seq``). ``mask``: "causal" (each query sees
+        itself and earlier positions; key k is seen by T - k queries, Theta(T)) or "none" (every query sees every key,
+        or every key a restricted input leaves visible). ``key_count``: the finite key-count expression when it is
+        not the queries'."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
-        return graph._op(Softmax.kind, (x,), x.dims, name, keys=softmax_keys(graph, x, mask, keys), mask=mask,
+        shown = softmax_visible(graph, x, mask, keys, queries)
+        return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
                          **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -82,8 +84,8 @@ class Softmax(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def visible_keys(self, op):
-        return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
+    def visible(self, op):
+        return Visible(op.attrs["keys"], op.attrs["queries"])     # an attend over its probabilities sums over these
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -170,8 +172,8 @@ def _mask(op) -> str:
 
 def plain_rows(scores: Tensor) -> bool:
     """Whether a softmax-like op over ``scores`` has its own mask's rows (causal or none: each row a softmax over a
-    prefix of the keys), not rows restricted upstream (a key mask or a join of them, `Primitive.visible_keys`)."""
-    return visible_keys(scores) is None
+    prefix of the keys), not rows restricted upstream (a key mask or a join of them, `Primitive.visible`)."""
+    return visible(scores) is None
 
 
 def softmax_of(t: Tensor):
@@ -180,13 +182,11 @@ def softmax_of(t: Tensor):
     return t.producer if t.producer is not None and t.producer.kind == Softmax.kind else None
 
 
-def keys_of(graph: Graph, t: Tensor, keys: Mono | None) -> Mono:
-    """``keys`` if given, else the keys ``t`` is restricted to or spread over (`Primitive.visible_keys`), else the
-    graph's ``seq``."""
-    if keys is not None:
-        return keys
-    visible = visible_keys(t)
-    return graph.seq if visible is None else visible
+def visible_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None) -> Visible:
+    """``keys`` / ``queries`` where given, else the counts ``t`` is restricted to or spread over (`Primitive.visible`),
+    else the graph's ``seq``."""
+    shown = visible(t) or Visible(graph.seq, graph.seq)
+    return Visible(shown.keys if keys is None else keys, shown.queries if queries is None else queries)
 
 
 def row_visibility(op, ctx) -> Visibility:
@@ -200,13 +200,12 @@ def row_visibility(op, ctx) -> Visibility:
     return restricted
 
 
-def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
-    """The keys a softmax over ``x`` normalises over: given, else a key-restricted input's visible keys
-    (`Primitive.visible_keys`), else the graph's ``seq``. A restricted input already sets which keys each query sees,
-    so its softmax takes no mask of its own."""
+def softmax_visible(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> Visible:
+    """The counts of a softmax over ``x`` (`visible_of`): a causal mask keeps them in exponent. A restricted input
+    already sets which keys each query sees, so its softmax takes no mask of its own."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
-    return keys_of(graph, x, keys)
+    return visible_of(graph, x, keys, queries)
 
 
 def causal_softmax(scores):

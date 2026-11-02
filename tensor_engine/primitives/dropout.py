@@ -26,7 +26,7 @@ from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive
+from .base import Primitive, visible
 from .dependence import pointwise
 
 PER = ("coordinate", "example")
@@ -112,6 +112,9 @@ class Dropout(Primitive):
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]                       # the mask's mean is 1
+
+    def visible(self, op):
+        return visible(op.inputs[0])        # coordinate dropout does not change which pairs are visible
 
     # ----- structural zeros: m x / q -------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

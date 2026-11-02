@@ -12,7 +12,7 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
+from .base import SHIFTS, Primitive, UnsupportedFirstStepError, Visible, passes, visible
 from .dependence import Gather
 
 
@@ -98,13 +98,16 @@ class Concat(Gather, Primitive):
         cat = mono_max(_scale(op, xs))
         return [s.max(s + x - cat) for s, x in zip(slices, xs)]
 
-    def visible_keys(self, op):
-        """Along positions, parts restricted to fewer keys (`Primitive.visible_keys`) show a query the sum of their
-        visible keys: the largest part's count to leading order. None if some part says nothing about it."""
+    def visible(self, op):
+        """Along positions (keys), parts restricted to fewer keys (`Primitive.visible`) show a query the sum of their
+        visible keys and a key its own part's queries: the largest part's counts to leading order. None if some part
+        says nothing about it."""
         if op.attrs.get("along") != "positions":
             return None
-        parts = [visible_keys(x) for x in op.inputs]
-        return None if any(k is None for k in parts) else mono_max(parts)
+        parts = [visible(x) for x in op.inputs]
+        if any(part is None for part in parts):
+            return None
+        return Visible(mono_max([part.keys for part in parts]), mono_max([part.queries for part in parts]))
 
     def carried(self, op):
         return op.inputs

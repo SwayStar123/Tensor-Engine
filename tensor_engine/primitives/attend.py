@@ -18,7 +18,7 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
 from .base import Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys
-from .softmax import (RowLaw, classified, first_step_visibility, keys_of, plain_rows, row_law, softmax_of,
+from .softmax import (RowLaw, classified, first_step_visibility, plain_rows, row_law, softmax_of, visible_of,
                       visible_rows)
 
 
@@ -69,13 +69,14 @@ class Attend(Primitive):
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
-               key_count=None) -> Tensor:
-        """Attention-weighted sum of values over key positions (``keys`` of them; default: the keys its probabilities
-        are spread over (`Primitive.visible_keys` of their softmax), else the graph's ``seq``); probs broadcast over v's
-        trailing dims."""
+               queries: Mono | None = None, key_count=None) -> Tensor:
+        """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
+        default: the counts its probabilities are spread over (`Primitive.visible` of their softmax), else the graph's
+        ``seq``); probs broadcast over v's trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=keys_of(graph, probs, keys),
+        shown = visible_of(graph, probs, keys, queries)
+        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count))
 
     def capture_law(self, op, laws, scales):
@@ -109,11 +110,11 @@ class Attend(Primitive):
             d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
         # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
         # training, else a common part of relative size T^-beta/2 (value_independence)
-        keys = op.attrs["keys"]
+        queries = op.attrs["queries"]
         with gradient_of(1):
-            read_under(VALUES_GRADIENT_INDEPENDENCE)    # ungated: its sum is over the queries per key, not represented
-            g_common = rules.gradient_common(keys, a, a.value_independence)
-            d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
+            read_under(VALUES_GRADIENT_INDEPENDENCE, over=queries)
+            g_common = rules.gradient_common(queries, a, a.value_independence)
+            d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=queries, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
 
     def homogeneous(self, op):

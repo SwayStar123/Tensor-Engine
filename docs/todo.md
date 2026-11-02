@@ -1266,7 +1266,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   also hit `warningAsError` deprecations on v4.34.1.
 
 - **Primitive hook review** (at the frontier merge). `frontier-arch` adds base-class hooks: `copy_axes`,
-  `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
+  `deferred_inputs`, `visible`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
   `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
   whether a smaller set of concepts (e.g. one description of which axes an op reads, sums and keeps) subsumes them.
   Cloud wave 2 added `first_step`, `first_step_excluded` (T11), `equivariant`, `copy_flow` (T12) and `invariance` (the

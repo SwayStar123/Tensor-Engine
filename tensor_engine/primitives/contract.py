@@ -47,10 +47,11 @@ class Contract(Primitive):
     @staticmethod
     def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
                  scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None,
-                 keys: Mono | None = None, key_count=None) -> Tensor:
+                 keys: Mono | None = None, queries: Mono | None = None, key_count=None) -> Tensor:
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
-        (query, key) pair of positions; ``keys``: how the number of key positions grows (default: the graph's
-        ``seq``); ``key_count``: the key positions' finite count expression when it is not the queries'.
+        (query, key) pair of positions; ``keys`` / ``queries``: how the numbers of key and query positions grow
+        (default: the graph's ``seq``; a later `keymask` narrows them to the visible pairs); ``key_count``: the key
+        positions' finite count expression when it is not the queries'.
 
         The scale is fused (as in attention kernels): the unscaled product is never a
         tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
@@ -60,7 +61,7 @@ class Contract(Primitive):
         over = graph._suffix(a, as_dims(over))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                          factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys,
-                         **count_attrs(key_count))
+                         queries=graph.seq if queries is None else queries, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -89,14 +90,17 @@ class Contract(Primitive):
         # scores S_ij = a_i . b_j over the implicit key positions: da_i = sum_j dS_ij b_j sums over the
         # keys, db_j = sum_i dS_ij a_i over the queries (coherent once training correlates dS with b)
         # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once
-        # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
-        keys = op.attrs.get("keys", ONE)
-        common = rules.gradient_common(keys, a, a.value_independence)
-        with gradient_of(0):
-            d_a = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=keys, mean=xs[1] + common, noise=xs[1])
-        with gradient_of(1):
-            d_b = CONTRACT_BACKWARD_QUERIES.exponent(grad=g, factor=factor, count=keys, mean=xs[0] + common, noise=xs[0])
-        return [mono_max(d_a), mono_max(d_b)]
+        # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence), T the
+        # count of the sum: the keys each query sees for da, the queries that see each key for db.
+        out = []
+        for index, claim, count in ((0, CONTRACT_BACKWARD_KEYS, op.attrs["keys"]),
+                                    (1, CONTRACT_BACKWARD_QUERIES, op.attrs["queries"])):
+            other = xs[1 - index]
+            common = rules.gradient_common(count, a, a.value_independence)
+            with gradient_of(index):
+                out.append(mono_max(claim.exponent(grad=g, factor=factor, count=count, mean=other + common,
+                                                   noise=other)))
+        return out
 
     def homogeneous(self, op):
         return (0, 1)  # bilinear

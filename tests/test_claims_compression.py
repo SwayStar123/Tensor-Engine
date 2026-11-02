@@ -15,8 +15,8 @@ import torch
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims import compression as C
 from tensor_engine.claims.compression import (AREA, BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CLAIMS,
-                                              CONVEX_MEAN_PLUS_NOISE, KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS,
-                                              SINK_SOFTMAX_NORMALISATION)
+                                              CONVEX_MEAN_PLUS_NOISE, KEYMASK_ATTENDING_COUNTS, KEYMASK_RESTRICTION,
+                                              KEYMASK_VISIBLE_COUNTS, SINK_SOFTMAX_NORMALISATION)
 from tensor_engine.solve import resolve_assumptions
 
 from .patching import patch_claim
@@ -56,7 +56,8 @@ def _with_terms(claim, terms):
 def test_area_and_claim_names():
     assert AREA == "Compression"
     assert [c.name for c in CLAIMS] == ["block_softmax_weights", "block_softmax_derivative", "convex_mean_plus_noise",
-                                        "sink_softmax_normalisation", "keymask_restriction", "keymask_visible_counts"]
+                                        "sink_softmax_normalisation", "keymask_restriction", "keymask_visible_counts",
+                                        "keymask_attending_counts"]
 
 
 def test_readings():
@@ -67,6 +68,7 @@ def test_readings():
     assert SINK_SOFTMAX_NORMALISATION.exponent(keys=k) == [-k]
     assert KEYMASK_RESTRICTION.exponent(x=v) == [v]
     assert KEYMASK_VISIBLE_COUNTS.exponent(seq=k, ratio=n) == [k - n]
+    assert KEYMASK_ATTENDING_COUNTS.exponent(count=v, queries=k, keys=n) == [v + k - n]
 
 
 # ---------------------------------------------------------------- (b) the identities
@@ -164,6 +166,20 @@ def test_visible_counts_by_brute_force():
             assert sum(1 for i in range(T // r) if i < t // r) == t // r
 
 
+def test_attending_counts_by_brute_force():
+    for T, w in itertools.product(range(1, 12), range(6)):
+        for s in range(T):
+            assert sum(1 for t in range(T) if s <= t < s + w) == min(w, T - s)
+    for T, r in itertools.product(range(1, 20), range(1, 6)):
+        for i in range(T // r):
+            assert sum(1 for t in range(T) if i < t // r) == T - r * (i + 1)
+    generator = torch.Generator().manual_seed(0)
+    for Q, K, k in ((5, 7, 3), (8, 4, 4), (6, 9, 1)):
+        chosen = torch.rand(Q, K, generator=generator).topk(k, dim=1).indices
+        shown = torch.zeros(Q, K, dtype=torch.bool).scatter(1, chosen, True)
+        assert int(shown.sum(dim=0).sum()) == Q * k
+
+
 # ---------------------------------------------------------------- (c) the rules compute from the claims
 
 def _pool_op():
@@ -225,6 +241,11 @@ def test_keymask_reads_its_claims(monkeypatch):
     patch_claim(monkeypatch, C, "KEYMASK_VISIBLE_COUNTS",
                 _with_terms(KEYMASK_VISIBLE_COUNTS, ((("seq", F(1)), ("ratio", F(-2))),)))
     assert g.keymask(s, "m2", "blocks", block=block).producer.attrs["keys"] == Mono.of(seq=1, compression=-2)
+    patch_claim(monkeypatch, C, "KEYMASK_ATTENDING_COUNTS",
+                _with_terms(KEYMASK_ATTENDING_COUNTS, ((("count", F(1)), ("queries", F(2)), ("keys", F(-1))),)))
+    fresh = g.contract(x, x, over=d, name="s2")
+    picked = g.keymask(fresh, "m3", "topk", selector=fresh, count=g.dim("k", width=1)).producer
+    assert picked.attrs["queries"] == fresh.producer.attrs["queries"] == Mono.of(width=1, seq=1)
 
 
 # ---------------------------------------------------------------- (d) Lean templates

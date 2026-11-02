@@ -14,10 +14,11 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
   own, `objective`), and its discrete change over a step is a stated assumption.
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
-scores, nothing to the selector). The visible count (claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) is
-what the downstream softmax / attend rules read (their ``keys``, `Primitive.visible_keys`), and what the producing
-contraction's backward sums over (the masked entries' score gradient is zero), so the builder sets the producer's
-``keys`` to it. A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
+scores, nothing to the selector). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
+causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
+softmax / attend rules read (their ``keys`` / ``queries``, `Primitive.visible`), and what the producing contraction's
+backward sums over (the masked entries' score gradient is zero), so the builder sets the producer's ``keys`` /
+``queries`` to them. A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
 concatenation of the masked scores along keys (`Graph.concat(..., along="positions")`, executed for pairwise tensors
 along their keys), whose visible count is the parts' sum.
 
@@ -32,12 +33,12 @@ from dataclasses import dataclass
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
-from ..claims import KEYMASK_VISIBLE_COUNTS
+from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import Primitive
+from .base import Primitive, Visible, visible as pair_visibility
 
 MODES = ("window", "blocks", "topk")
 
@@ -69,14 +70,17 @@ class Keymask(Primitive):
 
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: str, keys: Mono | None = None,
-                selector: Tensor | None = None, count: int | Dim | None = None, block: Dim | None = None) -> Tensor:
+                queries: Mono | None = None, selector: Tensor | None = None, count: int | Dim | None = None,
+                block: Dim | None = None) -> Tensor:
         """Restrict the keys each query of ``scores`` (a pairwise tensor, e.g. a `Graph.contract`) sees. ``mode``:
         "window" (the last ``count`` positions, causal), "blocks" (compressed entry i visible to query t iff
         floor(t / r) > i, r the size of the ``block`` dim) or "topk" (the top ``count`` keys of ``selector``, a
         pairwise tensor whose dims are a prefix of the scores': broadcast over the rest, e.g. one selection shared by
         every head). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
         count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
-        claims.KEYMASK_VISIBLE_COUNTS). The producing contraction's ``keys`` becomes the visible count."""
+        claims.KEYMASK_VISIBLE_COUNTS). ``queries``: how the number of queries seeing a key grows (default, from the
+        input's query count Q and key count K, claims.KEYMASK_ATTENDING_COUNTS: a window's count, Q for "blocks", the
+        mean column count keys * Q / K for "topk"). The producing contraction's ``keys`` / ``queries`` become them."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
@@ -93,11 +97,18 @@ class Keymask(Primitive):
             default = count.size if isinstance(count, Dim) else ONE
         keys = default if keys is None else keys
         producer = scores.producer
+        counts = {} if producer is None else producer.attrs
+        before = pair_visibility(scores) or Visible(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
+        if queries is None and mode == "topk":
+            queries = KEYMASK_ATTENDING_COUNTS.exponent(count=keys, queries=before.queries, keys=before.keys)[0]
+        elif queries is None:
+            queries = default if mode == "window" else before.queries
         if producer is not None and "keys" in producer.attrs:
-            # the masked scores' gradient is zero: the contraction's backward sums over the visible keys only
-            producer.attrs["keys"] = keys
+            # the masked scores' gradient is zero: the contraction's backward sums over the visible pairs only
+            producer.attrs.update(keys=keys, queries=queries)
         inputs = (scores,) if selector is None else (scores, selector)
-        return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, count=count, block=block)
+        return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
+                         block=block)
 
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
     # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the
@@ -105,10 +116,10 @@ class Keymask(Primitive):
     rule_set = rulelang.RuleSet(
         "keymask", forward=claim("KEYMASK_RESTRICTION", x=X), delta=present("KEYMASK_RESTRICTION", x=DX),
         backward=(claim("KEYMASK_RESTRICTION", x=G),))
-    claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS",)      # its builder reads the visible count
+    claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS")  # its builder reads the counts
 
-    def visible_keys(self, op):
-        return op.attrs["keys"]
+    def visible(self, op):
+        return Visible(op.attrs["keys"], op.attrs["queries"])
 
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry

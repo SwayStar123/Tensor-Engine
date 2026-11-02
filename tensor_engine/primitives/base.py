@@ -60,7 +60,7 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ..rulelang import semantics
 from ..assumptions import Stated
@@ -440,11 +440,11 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
-    def visible_keys(self, op: Op):
-        """How the number of keys each query sees grows (a `Mono`), for an op whose output is a pairwise (query, key)
-        tensor restricted to fewer keys than its key positions (a key mask, a softmax over them, their concatenation
-        along keys); None: the op says nothing about it. A softmax built on such a tensor and an attend reading its
-        probabilities take it as their ``keys`` when not given (`Graph.softmax`, `Graph.attend`)."""
+    def visible(self, op: Op) -> "Visible | None":
+        """Which (query, key) pairs the op's pairwise output shows, as counts (a key mask, a softmax over keys, their
+        concatenation along keys, dropout of one); None: the op says nothing about it. A softmax built on such a tensor
+        and an attend reading its probabilities take it as their ``keys`` / ``queries`` when not given
+        (`Graph.softmax`, `Graph.attend`)."""
         return None
 
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
@@ -681,10 +681,16 @@ def weight_std(op: Op, ctx) -> float:
     return stored_std(op, ctx) * ctx.multiplier(op)
 
 
-def visible_keys(t) -> "Mono | None":
-    """The visible-key count of a pairwise tensor from its producer (`Primitive.visible_keys`), or None."""
+class Visible(NamedTuple):
+    """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow."""
+    keys: Mono
+    queries: Mono
+
+
+def visible(t) -> Visible | None:
+    """The pair visibility of a pairwise tensor from its producer (`Primitive.visible`), or None."""
     from . import of
-    return None if t.producer is None else of(t.producer).visible_keys(t.producer)
+    return None if t.producer is None else of(t.producer).visible(t.producer)
 
 
 def count_attrs(key_count) -> dict:
