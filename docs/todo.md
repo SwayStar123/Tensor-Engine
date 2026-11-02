@@ -856,7 +856,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
        rejects (Dynamo keeps the computation).
        The TP limit calculator rejects masked scores through a scale or reshape (`limit_masked`), which pair counts and
-       predictions pass (`Primitive.keeps_masked_scores`).
+       predictions pass (`Primitive.keeps_support`).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done

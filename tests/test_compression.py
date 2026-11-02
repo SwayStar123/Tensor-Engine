@@ -345,33 +345,75 @@ def _masked_then(op, weights=lambda g, p: p):
     return g, {o.output.name: o for o in g.ops}
 
 
+def _window_rms(g):
+    from tensor_engine.torch_model import GraphModel, Shape
+    d = derive_for(g, ADAM)
+    return GraphModel(g, d, parameterize(d, ADAM), Shape({"feats": 8, "hd": 8, "c": 4}, {"width": 1.0}, {}))\
+        .predicted_rms(16)["att"][0]
+
+
 @pytest.mark.parametrize("op", [lambda g, s: g.scale(s, Mono.of(width=-1), "scaled"),
                                 lambda g, s: g.reshape(s, s.dims, "regrouped")], ids=["scale", "reshape"])
 def test_a_key_restriction_passes_through_ops_that_keep_masked_scores_masked(op):
-    """A positive scale or a feature regroup keeps a masked score masked (`Primitive.keeps_masked_scores`): the
-    contraction, softmax and attend read the window's counts, not the graph's ``seq``, and the predicted moments see
-    the window."""
+    """A positive scale or a feature regroup keeps a masked score masked (`Primitive.keeps_support`): the contraction,
+    softmax and attend read the window's counts, not the graph's ``seq``, and the prediction reads the window."""
     g, ops = _masked_then(op)
     for name in ("scores", "probs", "att"):
         assert (ops[name].attrs["keys"], ops[name].attrs["queries"]) == (Mono(), Mono()), name
-    from tensor_engine.torch_model import GraphModel, Shape
-    d = derive_for(g, ADAM)
-    rms = GraphModel(g, d, parameterize(d, ADAM), Shape({"feats": 8, "hd": 8, "c": 4}, {"width": 1.0}, {}))\
-        .predicted_rms(16)
-    assert math.isfinite(rms["att"][0])
+    assert math.isfinite(_window_rms(g))
 
 
-def test_an_op_that_may_unmask_masked_scores_fails_closed():
-    """tanh(-inf) = -1 makes a masked score visible again: a softmax over it has no derivable pair counts."""
+def test_a_feature_regroup_predicts_the_window_unchanged():
+    assert _window_rms(_masked_then(lambda g, s: g.reshape(s, s.dims, "regrouped"))[0]) == \
+        pytest.approx(_window_rms(_masked_then(lambda g, s: s)[0]))
+
+
+@pytest.mark.parametrize("op", [lambda g, s: g.act(s, "tanh", "capped"), lambda g, s: g.dropout(s, 0.1, "dropped")],
+                         ids=["tanh", "dropout"])
+def test_an_op_that_may_unmask_masked_scores_fails_closed(op):
+    """tanh(-inf) = -1 and a dropped -inf (0, NaN as executed) make masked scores visible: no derivable pair counts."""
     with pytest.raises(ValueError, match="does not keep them masked"):
-        _masked_then(lambda g, s: g.act(s, "tanh", "capped"))
+        _masked_then(op)
 
 
-def test_ops_on_attention_weights_do_not_fail_closed():
-    """Only masked scores fail closed: weights mixed or rescaled before the attend (weights added, as two softmaxes are
-    in differential attention) read no restriction and keep the attend's defaults."""
-    g, ops = _masked_then(lambda g, s: s, lambda g, p: g.add(p, p, "mixed"))
-    assert (ops["att"].attrs["keys"], ops["att"].attrs["queries"]) == (T, T)
+@pytest.mark.parametrize("weights", [lambda g, p: g.add(p, p, "mixed"),
+                                     lambda g, p: g.add(p, g.scale(g.dropout(p, 0.1, "d"), Mono.of(width=-1), "s"),
+                                                        "differential")], ids=["sum", "differential"])
+def test_attention_weights_combined_elementwise_keep_their_counts(weights):
+    """Weights added or rescaled before the attend (two softmaxes in differential attention) keep zero weights zero:
+    the attend reads the window's counts (`base.weight_counts`)."""
+    _, ops = _masked_then(lambda g, s: s, weights)
+    assert (ops["att"].attrs["keys"], ops["att"].attrs["queries"]) == (Mono(), Mono())
+
+
+def test_attention_weights_through_an_op_that_may_fill_zeros_fail_closed():
+    """sigmoid(0) = 1/2 fills the window's zero weights: the attend's pairs are not derivable."""
+    with pytest.raises(ValueError, match="does not keep zero weights"):
+        _masked_then(lambda g, s: s, lambda g, p: g.act(p, "sigmoid", "filled"))
+
+
+def test_a_softcap_before_the_mask_still_restricts_the_contraction():
+    """A pointwise op between the contraction and the mask (Gemma 2's softcap) leaves the contraction's gradient
+    masked at the same pairs: it sums over the window."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    g.keymask(g.act(g.scale(scores, Mono.of(width=-1), "s"), "tanh", "capped"), "masked", "window", count=4)
+    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
+
+
+def test_a_window_joined_with_unmasked_keys_counts_both():
+    """A softmax over a window of local keys concatenated with unmasked memory keys: each query sees the memory's
+    keys too (the largest part's count), and is not refused."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q, k, m = (g.linear(h, hd, name) for name in ("W_q", "W_k", "W_m"))
+    local = g.keymask(g.contract(q, k, over=hd, name="local"), "masked", "window", count=4)
+    memory = g.contract(q, m, over=hd, name="memory", keys=Mono())
+    probs = g.softmax(g.concat([local, memory], (), "joined", along="positions"), "probs", mask="none")
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (Mono(), T)
 
 
 def test_only_a_top_k_mask_states_its_selection_assumptions():

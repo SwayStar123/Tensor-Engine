@@ -442,7 +442,7 @@ BALANCED_EXPOSURE = Stated(
     "the positions (queries), independently across positions given the selector, so a selected member's gradient sums "
     "over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives each "
     "member's gradient the exposure k / N. A balancing bias or quantile balancing enforces it for a router; nothing "
-    "does for a learned key indexer, which typically over-selects sinks and recent keys. Selectors that specialise by "
+    "does for a learned key indexer. Selectors that specialise by "
     "sequence or domain, or pick the same keys for every query, raise that count (up to P); unbalanced selection gives "
     "members different exposures (each its own lr / eps requirement), not modelled.",
     consequence=("routed_effective_positions",))

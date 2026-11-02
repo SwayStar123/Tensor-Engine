@@ -26,7 +26,7 @@ from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive, pair_counts
+from .base import Primitive
 from .dependence import pointwise
 
 PER = ("coordinate", "example")
@@ -113,8 +113,8 @@ class Dropout(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]                       # the mask's mean is 1
 
-    def pair_counts(self, op):
-        return pair_counts(op.inputs[0])        # a dropped weight is zero: which pairs carry weight does not grow
+    def keeps_support(self, op, masked):
+        return not masked                       # a dropped weight is zero; a dropped masked score is not -inf
 
     # ----- structural zeros: m x / q -------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

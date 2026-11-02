@@ -90,7 +90,7 @@ from .init_law import InitLaw, matrices, orthogonal_, stated, uniform_
 from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
-from .primitives.base import PairCounts, pair_counts
+from .primitives.base import PairCounts, restriction, weight_counts
 from .primitives.stop_gradient import StopGradient
 from .sde import B
 from .torch_bridge import param_groups
@@ -3424,7 +3424,7 @@ class _Builder:
             # every key the code computes scores for is attended: masking is only expressible by adding a fixed
             # table (refused above) or masked_fill (unsupported)
             query_sizes, key_sizes = self.sizes(n1.args[0], positions[0]), self.sizes(n1.args[0], positions[-1])
-            shown = self.traced_pair_counts(x.tensor, query_sizes, key_sizes)
+            shown = self.traced_pair_counts(restriction(x.tensor), query_sizes, key_sizes)
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
             query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
@@ -4003,10 +4003,10 @@ class _Builder:
     def uses(self, t: Tensor) -> int:
         return sum(t in op.inputs for op in self.g.ops)
 
-    def traced_pair_counts(self, t: Tensor, query_sizes, key_sizes) -> PairCounts:
-        """The pair counts of a traced pairwise tensor (`primitives.base.pair_counts`, e.g. a key mask's through a scale),
-        else every query sees every key (the traced extents): no restriction reaches it."""
-        return pair_counts(t) or PairCounts(self.factor(*key_sizes), self.factor(*query_sizes))
+    def traced_pair_counts(self, counts: PairCounts | None, query_sizes, key_sizes) -> PairCounts:
+        """A traced pairwise tensor's ``counts`` (scores: `base.restriction`; weights: `base.weight_counts`), else every
+        query sees every key (the traced extents): no restriction reaches it."""
+        return counts or PairCounts(self.factor(*key_sizes), self.factor(*query_sizes))
 
     def canonical_operand(self, n, x: Value, suffix: str, positions: int = 1) -> Value:
         if sum(axis.role == "pos" for axis in x.axes) != positions:
@@ -4093,7 +4093,8 @@ class _Builder:
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position, keys=True)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
-            shown = self.traced_pair_counts(a.tensor, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
+            shown = self.traced_pair_counts(weight_counts(a.tensor), self.sizes(n.args[0], -2),
+                                            self.sizes(n.args[0], -1))
             probs = self.canonical_operand(n, a, "_scores_canonical", positions=2)
             value_features = [axis for axis in b.axes if axis.role == "feat"]
             v = self.attention_operand(n, b, n.args[1], "_value", positions=1,

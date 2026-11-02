@@ -38,7 +38,7 @@ from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import PairCounts, Primitive, restriction, score_source
+from .base import PairCounts, Primitive, restriction
 
 MODES = ("window", "blocks", "topk")
 
@@ -49,6 +49,21 @@ SELECTION_FIXED = Stated(
     "output by the weights of the swapped keys, ~ 1/keys each) are not modelled. The selector itself receives no "
     "gradient through the selection (exact: the selection is piecewise constant in it)")
 
+
+
+def _score_producers(scores: Tensor) -> list:
+    """The ops that count pairs (``keys`` attrs: the contractions) whose scores reach ``scores`` entry by entry (through
+    elementwise ops, e.g. a softcap, and support-keeping ones): a mask on ``scores`` zeroes their gradient at the same
+    pairs."""
+    from . import of
+    op = scores.producer
+    if op is None:
+        return []
+    if "keys" in op.attrs:
+        return [op]
+    if of(op).elementwise or of(op).keeps_support(op, masked=False):
+        return [found for x in op.inputs for found in _score_producers(x)]
+    return []
 
 class Keymask(Primitive):
     kind = "keymask"
@@ -100,8 +115,8 @@ class Keymask(Primitive):
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
             default = count.size if isinstance(count, Dim) else ONE
         keys = default if keys is None else keys
-        producer = score_source(scores)
-        counts = {} if producer is None else producer.attrs
+        producers = _score_producers(scores)
+        counts = producers[0].attrs if producers else {}
         before = restriction(scores) or PairCounts(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
         if queries is None:
             # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
@@ -112,7 +127,7 @@ class Keymask(Primitive):
                            window=default if mode == "window" else before.queries, queries=before.queries)))
             if not isinstance(queries, Mono):
                 raise ValueError(f"keymask {name}: the queries seeing a key ({queries}) grow differently by direction")
-        if producer is not None and "keys" in producer.attrs:
+        for producer in producers:
             # the masked scores' gradient is zero: the contraction's backward sums over the visible pairs only
             producer.attrs.update(keys=keys, queries=queries)
         inputs = (scores,) if selector is None else (scores, selector)

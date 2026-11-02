@@ -97,7 +97,7 @@ class Reshape(Gather, Primitive):
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 
-    def keeps_masked_scores(self, op):
+    def keeps_support(self, op, masked):
         return not {"slice", "order", "physical_index", "physical_shape"} & op.attrs.keys()     # a feature regroup
 
     def exact_quantities(self, op):

@@ -200,9 +200,8 @@ def row_visibility(op, ctx) -> Visibility:
 
 
 def softmax_visible(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
-    """The counts of a softmax over scores ``x`` (`visible_of` their `base.restriction`): a causal mask keeps them in
-    exponent. A restricted input
-    already sets which keys each query sees, so its softmax takes no mask of its own."""
+    """The counts of a softmax over scores ``x`` (`visible_of` their `base.restriction`; a causal mask keeps them in
+    exponent). A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     return visible_of(graph, restriction(x), keys, queries)

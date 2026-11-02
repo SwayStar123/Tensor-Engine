@@ -66,7 +66,7 @@ from ..rulelang import semantics
 from ..assumptions import Stated
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..netsor import Outside
 
 if TYPE_CHECKING:
@@ -441,14 +441,15 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
-    def keeps_masked_scores(self, op: Op) -> bool:
-        """Whether each output entry is a function of the input entry at the same (query, key) place that keeps a masked
-        score (-inf) masked: a key restriction (`restriction`) and its noted visibility pass through it."""
+    def keeps_support(self, op: Op, masked: bool) -> bool:
+        """Whether each output entry is a function of the input entry at the same (query, key) place that keeps a hidden
+        pair hidden: a masked score (-inf) masked (``masked``, `restriction`, its noted visibility too), else a zero
+        weight zero (`weight_counts`)."""
         return False
 
     def pair_counts(self, op: Op) -> "PairCounts | None":
         """Which (query, key) pairs the op's pairwise output shows, as counts (a key mask, a softmax over keys, their
-        concatenation along keys, dropout of weights); None: the op says nothing about it. A softmax built on such a tensor
+        concatenation along keys); None: the op says nothing about it. A softmax built on such a tensor
         and an attend reading its probabilities take it as their ``keys`` / ``queries`` when not given
         (`Graph.softmax`, `Graph.attend`)."""
         return None
@@ -716,39 +717,59 @@ def pair_counts(t) -> PairCounts | None:
     return None if t.producer is None else of(t.producer).pair_counts(t.producer)
 
 
-def score_source(scores) -> Op | None:
-    """The op that sets which ``scores`` are masked: their producer, through ops that keep masked scores masked
-    (`Primitive.keeps_masked_scores`); None: a graph input."""
+def support_source(t, masked: bool) -> Op | None:
+    """The op that sets ``t``'s support: its producer, through ops that keep it (`Primitive.keeps_support`; ``masked``:
+    -inf scores, else zero weights); None: a graph input."""
     from . import of
-    op = scores.producer
-    while op is not None and of(op).keeps_masked_scores(op):
+    op = t.producer
+    while op is not None and of(op).keeps_support(op, masked):
         op = op.inputs[0].producer
     return op
 
 
 def restriction(scores) -> PairCounts | None:
-    """The pair counts a key restriction gives ``scores`` (`pair_counts` of their `score_source`), or None. Fails closed
-    on an op that reads masked scores but may unmask them (tanh(-inf) = -1, a negative scale, an added score)."""
-    op = score_source(scores)
+    """The pair counts a key restriction gives ``scores`` (`pair_counts` of their `support_source`), or None. Fails
+    closed on an op that reads masked scores but may unmask them (tanh(-inf) = -1, a negative scale, dropout)."""
+    op = support_source(scores, masked=True)
     counts = None if op is None else pair_counts(op.output)
-    if op is not None and counts is None and any(_masked(x) for x in op.inputs):
+    if op is not None and counts is None and any(_own(x, True) and _own(x, True).masked for x in op.inputs):
         raise ValueError(f"{op.output.name}: a {op.kind} op reads masked scores but does not keep them masked "
-                         "(`Primitive.keeps_masked_scores`), so the keys its softmax sees are not derivable")
+                         "(`Primitive.keeps_support`), so the keys its softmax sees are not derivable")
     return counts
 
 
-def _masked(t) -> bool:
-    """Whether ``t``'s `score_source` is a key restriction (one op deep: never fails closed)."""
-    op = score_source(t)
+def weight_counts(weights) -> PairCounts | None:
+    """The pair counts of attention ``weights``: their `support_source`'s; an elementwise op combining several weights
+    that all have counts (p1 - c p2: 0 op 0 = 0) shows at most the union of their pairs (the largest counts). Fails
+    closed on any other op that reads weights with counts."""
+    from . import of
+    op = support_source(weights, masked=False)
     counts = None if op is None else pair_counts(op.output)
-    return counts is not None and counts.masked
+    if op is None or counts is not None:
+        return counts
+    parts = [_own(x, False) for x in op.inputs]
+    if not any(parts):
+        return None
+    if not of(op).elementwise or len(parts) < 2 or not all(parts):
+        raise ValueError(f"{op.output.name}: a {op.kind} op reads attention weights but does not keep zero weights "
+                         "zero (`Primitive.keeps_support`), so the pairs its attend sums over are not derivable")
+    union = PairCounts(mono_max([part.keys for part in parts]), mono_max([part.queries for part in parts]))
+    if not isinstance(union.keys, Mono) or not isinstance(union.queries, Mono):
+        raise ValueError(f"{op.output.name}: its weights' pair counts {parts} grow differently by direction")
+    return union
+
+
+def _own(t, masked: bool) -> PairCounts | None:
+    """``t``'s pair counts one op deep (its `support_source`'s), never failing closed."""
+    op = support_source(t, masked)
+    return None if op is None else pair_counts(op.output)
 
 
 def note_through(op: Op, ctx) -> None:
     """Hand an op that keeps masked scores masked its input's noted key visibility (`keymask.Visibility`)."""
     from . import of
     from .keymask import Visibility
-    if of(op).keeps_masked_scores(op) and isinstance(ctx.notes.get(op.inputs[0]), Visibility):
+    if of(op).keeps_support(op, masked=True) and isinstance(ctx.notes.get(op.inputs[0]), Visibility):
         ctx.notes[op.output] = ctx.notes[op.inputs[0]]
 
 
