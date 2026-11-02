@@ -15,8 +15,10 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # NormAdam program (Adam training through the executed RMS norm), 173 with the coefficient certificates' attention-ball
 # query bounds and the normalised-residual lower bound (both read the executed norm), and the trained stack's
 # four-channel stream (`TrainedStack.StreamProp`). Rules.Forward grew from 75 to 87 through this branch's own proofs
-# over the generated forward rule (concat, the sweep, the trained rules' split node), not through the merge.
-BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 90, "TensorEngine.Rules.Delta": 90,
+# over the generated forward rule (concat, the sweep, the trained rules' split node); Rules.Model / Rules.Forward are
+# 74 / 92 with train 5a, whose trained-claim statements read the model's evaluation (`EvaluatesTo`): the generated
+# TrainedRules / TrainedAttention / TrainedStack claims and their proofs import the sweep.
+BUDGETS = {"TensorEngine.Rules.Model": 80, "TensorEngine.Rules.Forward": 100, "TensorEngine.Rules.Delta": 90,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 180}
 GENERATED_BUDGET = 120
 
