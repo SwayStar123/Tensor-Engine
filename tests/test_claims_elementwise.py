@@ -329,7 +329,6 @@ def test_act_lipschitz_covers_every_activation_the_delta_routes_to_it():
     assert set(constants) - {"decay_log_floor", "decay_float32_gap"} == {f"lipschitz_{name}" for name in routed}
     assert constants["decay_log_floor"] == F(DECAY_LOG_FLOOR)
     assert constants["decay_float32_gap"] == F(DECAY_FLOAT32_GAP)
-    assert constants["decay_float32_gap"] == F(DECAY_FLOAT32_GAP)
 
 
 # needs rule integration
@@ -815,7 +814,7 @@ def test_gelu_claims_numerically():
         assert constants.act_rms("gelu", math.sqrt(v)) ** 2 <= v
 
 
-def test_product_change_moments_is_stated_by_elementwise_product_only():
+def test_product_change_moments_is_stated_by_every_product():
     from tensor_engine import derive
     from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
 
@@ -823,9 +822,11 @@ def test_product_change_moments_is_stated_by_elementwise_product_only():
         g = Graph()
         d = g.dim("d", width=1)
         a, b = (g.linear(g.input(n, d, encoding="dense"), d, f"W_{n}") for n in "xy")
-        out = g.mul(a, b, "prod") if product else g.contract(a, b, over=d, name="dot")
-        g.loss(g.linear(out, g.dim("out"), "head") if product else out)
+        out = {"mul": lambda: g.mul(a, b, "prod"), "contract": lambda: g.contract(a, b, over=d, name="dot"),
+               "add": lambda: g.add(a, b, "sum")}[product]()
+        g.loss(out if product == "contract" else g.linear(out, g.dim("out"), "head"))
         return PRODUCT_CHANGE_MOMENTS in derive(g).stated
 
-    assert stated(True)
-    assert not stated(False)                  # a summed bilinear op: Cauchy-Schwarz
+    assert stated("mul")
+    assert stated("contract")       # summed: Cauchy-Schwarz per sample, but the operands share the batch axis
+    assert not stated("add")        # no product

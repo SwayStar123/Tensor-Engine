@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -29,7 +29,7 @@ class Contract(Primitive):
                       "is repeated content (the init reading's beta); keys and values from one width-D input add "
                       "T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under "
                       "gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps "
-                      "understated"),)
+                      "understated"), PRODUCT_CHANGE_MOMENTS)
     output_factor = True
     bilinear_score = True
 

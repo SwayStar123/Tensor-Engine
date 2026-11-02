@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, Coherence, GradientScale, Stated
 from ..capture import averaged
 from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                       WEIGHTED_SUM_VJP)
@@ -79,7 +79,7 @@ def mix(weights, values):
 class Mix(Primitive):
     kind = "mix"
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS, GRADIENT_INDEPENDENCE)
+    assumes = (ORTHOGONAL_TERMS, GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS)
     output_factor = True
 
     claims = ("WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_VJP",

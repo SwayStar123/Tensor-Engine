@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
@@ -34,7 +34,7 @@ class HyperResidual(Primitive):
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE)
+    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS)
 
     claims = ("FIXED_SUM_ANNIHILATION", "COLUMN_SUBSTOCHASTIC_TRANSPORT", "HYPER_STREAM_DEVIATION",
               "HYPER_DEPTH_BOUND", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT",

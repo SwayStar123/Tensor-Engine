@@ -5,16 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-01 — Lean audit: unstated attainment premises, and HDEPTH assumed incoherent grown maps
 
-The statement audit (task 58) found no wrong exponent. It found readings that rest on premises the engine did not
-state. Undamped sign / normalised steps read an attained step with nothing excluding a zero argument (Lion's biases
-and gains). An erasing delta rule's write and erasure gradient paths tie in exponent and can cancel (the β gradient
-is the prediction error). Pool / softmax derivatives need centred values. Heads-growing attention needs head scores
-bounded uniformly over the heads. Derived decay needs updates orthogonal to the weight. Each is now a `Stated`
-emitted from structure. Separately, the α = ½ trained-stack theorems assumed HDEPTH on the whole propagated change,
-init-map and grown-map parts together, while the engine reads only the init-map part as incoherent and sums grown
-maps coherently. They now assume HDEPTH on the init-map part only, and the sign symmetry provably implies it. Open,
-and general: the desiderata read `Claim.unattained`, not the per-term ATTAINS table, so a `_TIES` upper-only term
-still counts as attained (todo P0.2).
+The statement audit (task 58) found no wrong exponent, but readings resting on unstated premises (attained undamped
+steps, delta-rule path ties, centred pool values, uniform head scores, orthogonal decay updates, product change
+moments, moving-beta steps); each is now a `Stated` emitted from structure. The α = ½ trained-stack theorems now
+assume HDEPTH on the init-map part only, as the engine reads it. Open: `_TIES` upper-only terms still count as
+attained (todo P0.2).
 
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 

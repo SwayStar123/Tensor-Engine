@@ -119,8 +119,8 @@ ASSUMPTION_DISPOSITIONS = {
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
-    "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: Adam's step stays O(1) as "
-                              "both betas move (hand calculation); proved for b1 = b2",
+    "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
+                              "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
     "product change moments": "conditional modelling assumption, not proved: an elementwise product's change terms "
                               "have ms at most a constant times the factors' (no magnitude conspiracy)",
     "post_moment_shared_damping": "conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked",

@@ -35,8 +35,10 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists the derivation's statements, and the decay equilibrium exactly when a rule derives a decay."""
-    assert set(derivation.stated) <= set(loaded.derivation_rests_on)
+    """The export lists exactly the derivation's statements then the rules' (first occurrence), and the decay
+    equilibrium exactly when a rule derives a decay."""
+    expected = tuple(dict.fromkeys((*derivation.stated, *(item for rule in rules.values() for item in rule.assumes))))
+    assert loaded.derivation_rests_on == expected
     has_decay = any(rule.weight_decay is not None for rule in rules.values())
     assert (DECAY_EQUILIBRIUM in loaded.derivation_rests_on) == has_decay
 

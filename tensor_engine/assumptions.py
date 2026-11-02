@@ -223,15 +223,19 @@ MOMENTUM_NONCANCELLATION = Stated(
 
 PRODUCT_CHANGE_MOMENTS = Stated(
     "product change moments",
-    "Each term of an elementwise product's change (da b, a db, da db) has mean square at most a constant times the "
-    "product of its factors' mean squares (no magnitude conspiracy between a change and the quantity it multiplies; "
-    "training correlates them). Summed bilinear ops need nothing: Cauchy-Schwarz.",
+    "Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its "
+    "factors' mean squares: no magnitude conspiracy between a change and what it multiplies (training correlates them; "
+    "this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do (this "
+    "makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but the "
+    "operands share kept axes (batch always), and the mean over them is this assumption.",
 )
 
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
-    "With both betas moved by the duration rules and b1 != b2, Adam's step stays O(1); proved for b1 = b2 only "
-    "(`adam_direction_bound` (c)), a hand calculation otherwise.",
+    "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
+    "differs from it (as a clock or a base value). Proved for b1 = b2 only (`adam_direction_bound` (c)); otherwise "
+    "a spike after zero gradients gives a step ~ (1-b1) sqrt(t) for t up to ~1/(1-b2) (the growth of bound (a)), "
+    "so this assumes gradient histories without such spikes.",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

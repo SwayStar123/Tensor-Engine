@@ -19,7 +19,7 @@ class Mul(Primitive):
     equivariant = True
 
     builders = ("mul",)
-    assumes = (PRODUCT_CHANGE_MOMENTS,)     # elementwise: Cauchy-Schwarz does not bound ms(da b) (claims.MUL_DELTA)
+    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change: `rules._product_delta` (claims.MUL_DELTA)
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

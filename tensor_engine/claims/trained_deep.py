@@ -321,8 +321,8 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
                "(it does not depend on the init weights or on a loss), which is all the alpha = 1 hypotheses need: "
                "they involve no integrability, and the readout's row stays independent of the stream. It does not "
                "show that trajectories whose gradients depend on the readout's init satisfy the readout's "
-               "independence hypothesis (it fails for them), nor alpha = 1/2 with a nonzero history (the "
-               "depth-sum hypothesis HDEPTH is then not verified)."),
+               "independence hypothesis (it fails for them); alpha = 1/2 with a nonzero history is "
+               "`prenorm_hdepth_trained_nonvacuous`."),
     terms=(),
     lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
   Rules.TrainedDeep.PNBase0 ({_W}.histNet b1 b2 ε t c) {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.width (-1))

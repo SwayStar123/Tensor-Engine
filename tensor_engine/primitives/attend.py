@@ -7,7 +7,7 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, UNIFORM_HEAD_SCORES, Coherence, GradientScale
+from ..assumptions import ALIGNED_HEAD_CHANGE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION, UNIFORM_HEAD_SCORES, Coherence, GradientScale
 from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
@@ -20,7 +20,7 @@ from .softmax import visibility
 
 class Attend(Primitive):
     kind = "attend"
-    assumes = (SPREAD_ATTENTION,)           # the average over keys at init
+    assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
 
     claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA

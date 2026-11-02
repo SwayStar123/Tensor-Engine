@@ -891,6 +891,7 @@ class ParamStep:
     coherence: Coherence | None = None
     spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
     logit_moment: float = 1.0           # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
+    anisotropic: bool = False           # that Jacobian passed a random map (`Stat.inv_width` > 0): logit_moment reads a ratio
 
     @property
     def coupling(self) -> float:
@@ -907,8 +908,8 @@ class ParamStep:
     def ratio_closure(self) -> bool:
         """Whether its function-space factors read a ratio of random quantities as a ratio of expectations: gamma^2 / w
         (`shared_factor`), the Wishart anisotropy (`logit_moment`), or a spectral step's divided-difference response."""
-        return ((self.mixed and (self.shared_factor != 1.0 or self.logit_moment != 1.0))
-                or (self.spectral and self.response.shared is not None))
+        shared = self.share != 0.0 and (self.response.shared is not None or self.coherence is not None)
+        return (self.mixed and (shared or self.anisotropic)) or (self.spectral and self.response.shared is not None)
 
     @property
     def coherent_amplitude(self) -> float:
@@ -1222,7 +1223,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law, betas), group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  transform.action_ratio(law, betas), g.mixed, g.share, law.coherence, transform.spectral,
-                                 logit_moment(g, classes) if g.mixed else 1.0)
+                                 logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,

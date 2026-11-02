@@ -505,16 +505,24 @@ def test_shipped_detector_decisions_for_sign_and_orthogonal_steps(direction):
     assert statistic < 1 - 3 * math.hypot(spread, confined.confinement_floor())
 
 
-def test_moving_beta_step_bound_is_stated_when_both_betas_move_unequal():
+def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta1():
     from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
+    from tensor_engine.calculus import MemoryClocks, transform_rule_data
     scale = TrainingScale(Mono.of(tokens=-1))
 
     def stated(transform, **kwargs):
         return MOVING_BETA_STEP_BOUND in schedule(transform, scale, **kwargs).assumes
 
+    def clocked(first, second):
+        return transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(tokens=first),
+                                                                             Mono.of(tokens=second)))
+
     assert stated(Elementwise())                                     # slow: both clocks scale, betas not declared equal
     assert stated(Elementwise(), betas=(0.9, 0.95))
     assert not stated(Elementwise(), betas=(0.9, 0.9))               # proved: adam_direction_bound (c)
-    assert not stated(Elementwise(memory_class="hybrid"))            # beta1 fixed
+    assert stated(Elementwise(memory_class="hybrid"), betas=(0.9, 0.9))   # b1 fixed, b2 moving: a spike after zeros
+    assert not stated(Elementwise(memory_class="fixed"), betas=(0.9, 0.95))   # b2 fixed: no moving second moment
+    assert stated(clocked(-2, -1), betas=(0.9, 0.9))                 # equal base betas, different clocks
+    assert not stated(clocked(-2, -2), betas=(0.9, 0.9))             # equal clocks and base betas
     assert not stated(Elementwise(damped=False))                     # no second moment
     assert not stated(Identity())                                    # no normalising second moment

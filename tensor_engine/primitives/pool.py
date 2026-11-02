@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw, Stated
 from ..capture import Law, averaged
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
@@ -54,7 +54,7 @@ class Pool(Primitive):
         "overlap also gives the boundary block a different number of finite entries")
 
     claims = ("BLOCK_SOFTMAX_WEIGHTS", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
-    assumes = (SPREAD_POOLING,)
+    assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
 
     builders = ("pool",)
 
