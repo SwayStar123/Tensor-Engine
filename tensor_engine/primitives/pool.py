@@ -143,8 +143,9 @@ class Pool(Primitive):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
     def dependence(self, op):
-        # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values, averaged over the block
-        return Dependence(((0, 1),), averaged=_size(op))
+        # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and the input they share, as
+        # attend's), averaged over the block
+        return Dependence(((0, 1),), averaged=_size(op), given_input=True)
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):

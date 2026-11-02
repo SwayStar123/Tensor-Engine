@@ -23,6 +23,7 @@ from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymas
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.stop_gradient import stop_gradient
+from tensor_engine.provenance import correlated_operands
 from tensor_engine.solve import resolve_assumptions
 
 R = Mono.of(compression=1)
@@ -695,25 +696,30 @@ def test_visibility_moments_reduce_to_the_plain_masks():
 
 def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     """Values = keys (V4's shared K = V head): the attention weights are not independent of the values, which the
-    attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE)."""
+    attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE). The fixed-size input's norm also couples the
+    top-k selector with the scores it masks (findings 2026-11-01), which rejects first."""
     from tensor_engine.primitives.keymask import conformance_graph
     from tensor_engine.torch_model import GraphModel, Shape
     g = conformance_graph()
+    assert [str(c) for c in correlated_operands(g)[0]] == [
+        "far: keymask reads scores_far and selector as independent at init, but both read 'x' at the same coordinates",
+        "attended: attend reads probs and values as independent at init, but both read 'W_kv', 'W_z', 'x' at the same "
+        "coordinates"]
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(NotImplementedError, match="^far: keymask .*: its init moment has no rule for correlated "
+                                                  "operands$"):
         model.predicted_rms(8)
-    assert str(error.value) == ("attended: attend reads probs and values as independent at init, but both read 'W_kv', "
-                                "'W_z' at the same coordinates: its init moment has no rule for correlated operands")
 
 
-def _separate_values_graph() -> Graph:
-    """`keymask.conformance_graph` with the values projected apart from the keys (their own block pooling)."""
+def _separate_values_graph(growing_input: bool) -> Graph:
+    """`keymask.conformance_graph` with the values projected apart from the keys (their own block pooling), from a
+    fixed-size input or (``growing_input``) one of the width's i.i.d. coordinates."""
     g = Graph()
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     di, block = g.dim("index_dim"), g.dim("block")
-    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    h = g.linear(g.input("x", d if growing_input else feats, encoding="dense"), d, "W_in")
     q, kv, v = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv"), g.linear(h, (heads, hd), "W_v")
     kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
     v_pooled = g.pool(v, g.linear(h, (heads, hd), "W_zv", zero_init=True), block, "v_pooled")
@@ -732,8 +738,12 @@ def _separate_values_graph() -> Graph:
 
 
 def test_predicted_rms_runs_through_the_new_primitives():
+    """From i.i.d. input coordinates nothing is read through a shared fixed-size norm: the prediction runs; from a
+    fixed-size input the selector and its scores share its norm (findings 2026-11-01) and reject."""
     from tensor_engine.torch_model import GraphModel, Shape
-    g = _separate_values_graph()
+    assert [c.op for c in correlated_operands(_separate_values_graph(False))[0]] == ["far", "attended"]
+    g = _separate_values_graph(True)
+    assert correlated_operands(g)[0] == []
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
@@ -741,7 +751,7 @@ def test_predicted_rms_runs_through_the_new_primitives():
     assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
     # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
     torch.manual_seed(0)
-    inputs = {"x": torch.randn(64, 8, 16)}
+    inputs = {"x": torch.randn(64, 8, 32)}
     _, rec = model(None, record=True, inputs=inputs)
     measured = rec["kv_pooled"][0].pow(2).mean().sqrt().item()
     assert abs(rms["kv_pooled"][0] / measured - 1) < 0.15
