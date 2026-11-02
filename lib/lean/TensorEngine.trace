@@ -1,10 +1,10 @@
 {"synthetic": false,
  "schemaVersion": "2025-09-10",
  "outputs":
- {"o": ["7fd8824de6e653c9.olean"],
+ {"o": ["76b323fba7ef50f0.olean"],
   "m": false,
-  "i": "b5e03a3bebea5f32.ilean",
-  "c": "988ed681fc9ac3fb.c"},
+  "i": "9acfef54b2ea8a40.ilean",
+  "c": "8e895e65171faac5.c"},
  "log":
  [{"message":
    ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine.setup.json --json",
@@ -211,6 +211,9 @@
       ["TensorEngine.Axioms.Lipschitz transitive imports (legacy)",
        "f6cfc1b753b7ba95"],
       ["TensorEngine.Axioms.Lipschitz:importAllArts", "c5ae0a4b29b6a4b9"],
+      ["TensorEngine.Axioms.UniformInTime transitive imports (legacy)",
+       "cf735af83686188c"],
+      ["TensorEngine.Axioms.UniformInTime:importAllArts", "9fdf1d774a66f765"],
       ["TensorEngine.Axioms.StreamTransport transitive imports (legacy)",
        "cae7e5cd384707e6"],
       ["TensorEngine.Axioms.StreamTransport:importAllArts",
@@ -222,10 +225,10 @@
     ["module plugins", "00000000000006bb"]]],
   ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
    "e9f3658beb070375"],
-  ["/workspace/wt/master/formal/TensorEngine.lean", "822c5eca156effca"],
+  ["/workspace/wt/master/formal/TensorEngine.lean", "5ccd451b4274c70f"],
   ["options", "00000000000006bb"],
   ["isModule: false", "feefd2a0d3a1847e"],
   ["Module.name: TensorEngine", "0024ee12e4b09fde"],
   ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
   ["Module.leanArgs: #[]", "00000000000006bb"]],
- "depHash": "a3b261d1679b9852"}
+ "depHash": "4abfe26695bcb117"}

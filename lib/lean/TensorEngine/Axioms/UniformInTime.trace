@@ -1,0 +1,44 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["aef8b5e733b8dfb2.olean"],
+  "m": false,
+  "i": "5a692c05ba7020e0.ilean",
+  "c": "dd679c1f671f819f.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/UniformInTime.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/UniformInTime.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/UniformInTime.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/UniformInTime.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/UniformInTime.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/UniformInTime.lean:9:0: 'TensorEngine.uniform_in_time_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UniformInTime.lean:10:0: 'TensorEngine.uniform_in_time_order_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UniformInTime.lean:11:0: 'TensorEngine.feature_learning_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.UniformInTime transitive imports (legacy)",
+       "aa5d89208d725a92"],
+      ["TensorEngine.Proofs.UniformInTime:importAllArts",
+       "3a1b457600d8fdfe"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/UniformInTime.lean",
+   "2dcc09b0e87e3770"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.UniformInTime", "10b1ea9d031a0b5f"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "f18bd5ad6b1238cf"}
