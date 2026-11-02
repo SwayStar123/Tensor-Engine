@@ -138,16 +138,9 @@ theorem initVariance_recursion (act : ℝ → ℝ) :
         act (Real.sqrt (initFirstVariance act) * z 1) ∂stdPi 2 := by
   simp only [initVariance, init_limit_one]
 
-lemma integral_stdPi_coordinate {k : ℕ} (i : Fin k) {f : ℝ → ℝ} (hf : Measurable f) :
-    (∫ z, f (z i) ∂stdPi k) = ∫ x, f x ∂gaussianReal 0 1 := by
-  have h := integral_map (μ := stdPi k) (φ := fun z : Fin k → ℝ => z i)
-    (f := f) (measurable_pi_apply i).aemeasurable hf.aestronglyMeasurable
-  rw [← stdG_fin, map_coord] at h
-  exact h.symm
-
 lemma initFirstVariance_gaussian {act : ℝ → ℝ} (ha : Lip act) :
     initFirstVariance act = ∫ z, act z * act z ∂gaussianReal 0 1 :=
-  integral_stdPi_coordinate 0 (ha.continuous.measurable.mul ha.continuous.measurable)
+  integral_stdPi_coord 0 (ha.continuous.measurable.mul ha.continuous.measurable)
 
 /-- Two Gaussian moment updates give the covariance of the non-iid hidden-layer readout. -/
 theorem initVariance_gaussian_recursion {act : ℝ → ℝ} (ha : Lip act) :
@@ -155,7 +148,7 @@ theorem initVariance_gaussian_recursion {act : ℝ → ℝ} (ha : Lip act) :
       act (Real.sqrt (∫ x, act x * act x ∂gaussianReal 0 1) * z) *
         act (Real.sqrt (∫ x, act x * act x ∂gaussianReal 0 1) * z) ∂gaussianReal 0 1 := by
   rw [initVariance_recursion, initFirstVariance_gaussian ha]
-  apply integral_stdPi_coordinate (1 : Fin 2) (f := fun z =>
+  apply integral_stdPi_coord (1 : Fin 2) (f := fun z =>
     act (Real.sqrt (∫ x, act x * act x ∂gaussianReal 0 1) * z) *
       act (Real.sqrt (∫ x, act x * act x ∂gaussianReal 0 1) * z))
   exact (ha.continuous.measurable.comp (measurable_const.mul measurable_id)).mul

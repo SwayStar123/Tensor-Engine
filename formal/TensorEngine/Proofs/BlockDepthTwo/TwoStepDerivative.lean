@@ -65,8 +65,8 @@ lemma netX_zero_input (c : ℝ) (A B : ℕ → Mat n) :
 
 /-- Backpropagating the first variation gives the sum of all layer contributions. -/
 lemma netVariation_readout (c : ℝ) (L : ℕ) (A B VA VB : ℕ → Mat n) (u v : Vec n) :
-    dot v (netVariation c A B VA VB u L) =
-      ∑ l ∈ range L, c * dot (downstream c L A B v l)
+    ip v (netVariation c A B VA VB u L) =
+      ∑ l ∈ range L, c * ip (downstream c L A B v l)
         (fun i => mv (B l) (mv (VA l) (netX c A B u l)) i +
           mv (VB l) (mv (A l) (netX c A B u l)) i) := by
   have h := stack_readout_difference c L A B
@@ -74,13 +74,13 @@ lemma netVariation_readout (c : ℝ) (L : ℕ) (A B VA VB : ℕ → Mat n) (u v 
       mv (B l) (mv (VA l) (netX c A B u l)) i + mv (VB l) (mv (A l) (netX c A B u l)) i)
     (fun _ => 0) v
   rw [netX_zero_input] at h
-  have hzero : dot v (fun _ => 0) = 0 := by simp [dot]
+  have hzero : ip v (fun _ => 0) = 0 := by simp [ip]
   rw [hzero, zero_sub] at h
-  have hterm : ∀ l, c * dot (downstream c L A B v l)
+  have hterm : ∀ l, c * ip (downstream c L A B v l)
       (fun i => branch (A l) (B l) (netVariation c A B VA VB u l) i -
         (branch (A l) (B l) (netVariation c A B VA VB u l) i +
           mv (B l) (mv (VA l) (netX c A B u l)) i + mv (VB l) (mv (A l) (netX c A B u l)) i)) =
-      -(c * dot (downstream c L A B v l)
+      -(c * ip (downstream c L A B v l)
         (fun i => mv (B l) (mv (VA l) (netX c A B u l)) i +
           mv (VB l) (mv (A l) (netX c A B u l)) i)) := by
     intro l
@@ -91,10 +91,10 @@ lemma netVariation_readout (c : ℝ) (L : ℕ) (A B VA VB : ℕ → Mat n) (u v 
           mv (VB l) (mv (A l) (netX c A B u l)) i) := by
       ext i
       ring
-    rw [he, dot_smul_right]
+    rw [he, ip_mul_right]
     ring
-  change -dot v (netVariation c A B VA VB u L) =
-    ∑ l ∈ range L, c * dot (downstream c L A B v l)
+  change -ip v (netVariation c A B VA VB u L) =
+    ∑ l ∈ range L, c * ip (downstream c L A B v l)
       (fun i => branch (A l) (B l) (netVariation c A B VA VB u l) i -
         (branch (A l) (B l) (netVariation c A B VA VB u l) i +
           mv (B l) (mv (VA l) (netX c A B u l)) i + mv (VB l) (mv (A l) (netX c A B u l)) i)) at h
@@ -105,12 +105,12 @@ lemma netVariation_readout (c : ℝ) (L : ℕ) (A B VA VB : ℕ → Mat n) (u v 
 /-- The full directional derivative moves every matrix, and sums their genuine local derivatives. -/
 theorem netOut_matrixLine_hasDerivAt (c : ℝ) (L : ℕ) (A B VA VB : ℕ → Mat n) (u v : Vec n) :
     HasDerivAt (fun t => netOut c L (matrixLine A VA t) (matrixLine B VB t) u v)
-      (∑ l ∈ range L, c * dot (downstream c L A B v l)
+      (∑ l ∈ range L, c * ip (downstream c L A B v l)
         (fun i => mv (B l) (mv (VA l) (netX c A B u l)) i +
           mv (VB l) (mv (A l) (netX c A B u l)) i)) 0 := by
   have h := (HasDerivAt.fun_sum (u := (univ : Finset (Fin n)))
     fun i _ => (netX_matrixLine_hasDerivAt c A B VA VB u L i).const_mul (v i)).div_const (n : ℝ)
-  change HasDerivAt _ (dot v (netVariation c A B VA VB u L)) 0 at h
+  change HasDerivAt _ (ip v (netVariation c A B VA VB u L)) 0 at h
   rwa [netVariation_readout] at h
 
 /-- The sum of within-block linear changes is the true network Taylor term for simultaneous SGD. -/

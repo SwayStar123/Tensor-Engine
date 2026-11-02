@@ -62,16 +62,12 @@ lemma hasDerivAt_dtanh (x : ℝ) :
   ring
 
 lemma lip_tanh : Lip Real.tanh :=
-  lip_of_deriv hasDerivAt_tanh zero_le_one fun x => by
-    rw [abs_of_nonneg (by nlinarith [tanh_sq_le_one x, sq_nonneg (Real.tanh x)])]
-    nlinarith [sq_nonneg (Real.tanh x)]
+  lip_of_deriv hasDerivAt_tanh zero_le_one abs_dtanh_le_one
 
 lemma lip_dtanh : Lip fun y => 1 - Real.tanh y ^ 2 :=
   lip_of_deriv hasDerivAt_dtanh zero_le_two fun x => by
     have h1 : |Real.tanh x| ≤ 1 := (Real.abs_tanh_lt_one x).le
-    have h2 : |1 - Real.tanh x ^ 2| ≤ 1 := by
-      rw [abs_of_nonneg (by linarith [tanh_sq_le_one x])]
-      nlinarith [sq_nonneg (Real.tanh x)]
+    have h2 := abs_dtanh_le_one x
     rw [abs_neg, abs_mul, abs_mul, abs_two]
     nlinarith [abs_nonneg (Real.tanh x), abs_nonneg (1 - Real.tanh x ^ 2)]
 

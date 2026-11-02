@@ -98,6 +98,15 @@ lemma nrm_sub_le (v w : Fin n → ℝ) : nrm (fun i => v i - w i) ≤ nrm v + nr
   rw [e]
   simpa using h
 
+/-- The all-ones vector has unit RMS at every positive width. -/
+lemma ones_nrm {n : ℕ} (hn : 0 < n) : nrm (fun _ : Fin n => (1 : ℝ)) = 1 := by
+  simp [nrm, Stab.ms, Nat.cast_ne_zero.2 hn.ne']
+
+lemma nrm_le_add_sub (u v : Fin n → ℝ) : nrm u ≤ nrm v + nrm (fun i => v i - u i) := by
+  have e : u = fun i => v i - (v i - u i) := funext fun i => by ring
+  calc nrm u = nrm (fun i => v i - (v i - u i)) := congrArg nrm e
+    _ ≤ _ := nrm_sub_le _ _
+
 lemma nrm_linear_le {W : Fin n → Fin n → ℝ} (hW : Stab.OpNormLe (fun i j => W i j / Real.sqrt n) 8)
     (y : Fin n → ℝ) : nrm (Ops.linear (1 / Real.sqrt n) W y) ≤ 8 * nrm y := by
   have h := hW y

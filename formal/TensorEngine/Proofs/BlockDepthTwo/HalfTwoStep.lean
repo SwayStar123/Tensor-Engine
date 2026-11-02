@@ -105,7 +105,7 @@ lemma trained_tangent_coarse_interval {c a χ R M U K : ℝ}
       (deltaB a χ (A l) (netX c A B u l) (downstream c L A B v l)) U)
     (hphi : ∀ m ≤ L, ∀ j ≤ m,
       ‖HDepth.phi (fun l => 1 + c • (matOp (B l) * matOp (A l))) m j‖ ≤ M) :
-    |dot v (trained c a χ L A B u v L) - dot v (tangent c a χ L A B u v L)|
+    |ip v (trained c a χ L A B u v L) - ip v (tangent c a χ L A B u v L)|
       ≤ K ^ 2 * M ^ 2 * Real.exp (M * ((4 * |c| * R * U + |c| * U ^ 2) * L)) *
         ((|c| * U ^ 2) * L) := by
   let x := netX c A B u
@@ -129,7 +129,7 @@ lemma trained_tangent_coarse_interval {c a χ R M U K : ℝ}
     (HDepth.phi (fun l => F l + (T l + Q l)) L 0 - HDepth.phi (fun l => F l + T l) L 0) u
     (fun i => trained c a χ L A B u v L i - tangent c a χ L A B u v L i)
     (by rw [sub_apply, hleft, hright]; rfl)
-  rw [dot_sub_right]
+  rw [ip_sub_right]
   have hout := (abs_avg_le v _).trans (mul_le_mul_of_nonneg_left
     (hnorm.trans (mul_le_mul_of_nonneg_right hop (nrm_nonneg u))) (nrm_nonneg v))
   simp only [sum_const, card_range, nsmul_eq_mul] at hout
@@ -184,7 +184,7 @@ theorem half_coarse_gap {c0 η χ H R M K : ℝ}
     (hphi : ∀ m ≤ L, ∀ j ≤ m,
       ‖HDepth.phi (fun l => 1 + (c0 / Real.sqrt L) • (matOp (B l) * matOp (A l))) m j‖ ≤ M) :
     let c := c0 / Real.sqrt L
-    |dot v (trained c (η * c) χ L A B u v L) - dot v (tangent c (η * c) χ L A B u v L)|
+    |ip v (trained c (η * c) χ L A B u v L) - ip v (tangent c (η * c) χ L A B u v L)|
       ≤ halfCoarseConstant c0 η H R M K / Real.sqrt L := by
   dsimp only
   let J := halfUpdateSize c0 η H R M K
@@ -264,8 +264,8 @@ def halfSecondConstant (c0 η H R M K : ℝ) : ℝ :=
 
 /-- The second exact SGD network versus its blockwise linearization at the executed first step. -/
 def halfSecondGap (c0 η : ℝ) (ℓ : ℝ → ℝ) (u v : Vec n) (W : Idx (2 * L) n → ℝ) : ℝ :=
-  |dot v (secondSGD (c0 / Real.sqrt L) η L ℓ (gaussA W) (gaussB W) u v) -
-    dot v (secondTangent (c0 / Real.sqrt L) η L ℓ (gaussA W) (gaussB W) u v)|
+  |ip v (secondSGD (c0 / Real.sqrt L) η L ℓ (gaussA W) (gaussB W) u v) -
+    ip v (secondTangent (c0 / Real.sqrt L) η L ℓ (gaussA W) (gaussB W) u v)|
 
 /-- A finite second-step full-output bound; no hypothesis is placed on posttraining matrices or signals. -/
 theorem half_secondSGD_gap_on_event {c0 η H R M K : ℝ}
@@ -276,8 +276,8 @@ theorem half_secondSGD_gap_on_event {c0 η H R M K : ℝ}
     (hA : ∀ l < L, Stab.OpNormLe (A l) R) (hB : ∀ l < L, Stab.OpNormLe (B l) R)
     (hphi : ∀ m ≤ L, ∀ j ≤ m,
       ‖HDepth.phi (fun l => 1 + (c0 / Real.sqrt L) • (matOp (B l) * matOp (A l))) m j‖ ≤ M) :
-    |dot v (secondSGD (c0 / Real.sqrt L) η L ℓ A B u v) -
-      dot v (secondTangent (c0 / Real.sqrt L) η L ℓ A B u v)|
+    |ip v (secondSGD (c0 / Real.sqrt L) η L ℓ A B u v) -
+      ip v (secondTangent (c0 / Real.sqrt L) η L ℓ A B u v)|
       ≤ halfSecondConstant c0 η H R M K / Real.sqrt L := by
   let c := c0 / Real.sqrt L
   let A₁ := sgdMatricesA c η L ℓ A B u v

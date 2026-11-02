@@ -1339,13 +1339,6 @@ lemma relu_pow_four_le (z : ℝ) : Ops.relu z ^ 4 ≤ z ^ 4 := by
     _ ≤ (z ^ 2) ^ 2 := by gcongr
     _ = z ^ 4 := by ring
 
-lemma relu_pow_four_add (z : ℝ) : Ops.relu z ^ 4 + Ops.relu (-z) ^ 4 = z ^ 4 := by
-  simp only [Ops.relu_real]
-  rcases le_total 0 z with h | h
-  · simp [max_eq_left h, max_eq_right (neg_nonpos.mpr h)]
-  · simp [max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
-    ring
-
 lemma integrable_relu_sq : Integrable (fun z : ℝ => Ops.relu z ^ 2) (gaussianReal 0 σ) :=
   (integrable_gauss_pow σ 2).mono' (measurable_relu.pow_const 2).aestronglyMeasurable
     (Filter.Eventually.of_forall fun z => by

@@ -1,5 +1,5 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
-import TensorEngine.Ops
+import TensorEngine.Proofs.Programs.General.Defs
 
 open MeasureTheory ProbabilityTheory
 
@@ -56,15 +56,13 @@ decreasing_by exact t.isLt
 def input (n : C → ℕ) {k : ℕ} (G : Fin k → ℕ → ℝ) (i : ℕ) : ℝ :=
   S.σ k * S.φ k (fun b => moments S n G b) (history S (S.inputClass k) G i)
 
-def extend {d : ℕ} (x : Fin d → ℝ) (i : ℕ) : ℝ := if h : i < d then x ⟨i, h⟩ else 0
-
 /-- Both orientations retain the fan-in of the original matrix in the fused factor. -/
 def next (n : C → ℕ) (W : WIdx S n → ℝ) {k : ℕ} (G : Fin k → ℕ → ℝ) : ℕ → ℝ :=
   if S.tr k then
-    extend (Ops.linearT (factor S n (S.mat k)) (matrix S W (S.mat k))
+    Programs.eg (Ops.linearT (factor S n (S.mat k)) (matrix S W (S.mat k))
       (fun i => input S n G i))
   else
-    extend (Ops.linear (factor S n (S.mat k)) (matrix S W (S.mat k))
+    Programs.eg (Ops.linear (factor S n (S.mat k)) (matrix S W (S.mat k))
       (fun i => input S n G i))
 
 def execute (n : C → ℕ) (W : WIdx S n → ℝ) : (k : ℕ) → Fin k → ℕ → ℝ

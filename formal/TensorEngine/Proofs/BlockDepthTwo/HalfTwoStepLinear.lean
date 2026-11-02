@@ -3,8 +3,6 @@ import TensorEngine.Proofs.BlockDepthTwo.BackCorr
 import TensorEngine.Proofs.BlockDepthTwo.HalfMoment
 import TensorEngine.Proofs.BlockDepthTwo.HalfTwoStep
 import TensorEngine.Proofs.BlockDepthTwo.TwoStepLinear
-import TensorEngine.Proofs.BlockDepthTwo.Witness
-import TensorEngine.Proofs.DepthRay.Sphere
 
 open Finset
 
@@ -13,7 +11,7 @@ noncomputable section
 namespace TensorEngine.BlockDepthTwo
 
 open Programs Programs.ResNet
-open DepthRay (E norm_adjoint_eq nrm_le_add_sub)
+open DepthRay (E norm_adjoint_eq)
 
 variable {n L : ℕ}
 
@@ -53,7 +51,7 @@ lemma stack_zero (c : ℝ) (u : Vec n) : ∀ l, stack c (fun _ _ => 0) u l = u
 
 /-- The readout leaves the input energy by the backward contractions against the input. -/
 lemma netOut_sub_dot (c : ℝ) (A B : ℕ → Mat n) (u v : Vec n) :
-    netOut c L A B u v - dot v u =
+    netOut c L A B u v - ip v u =
       ∑ l ∈ range L, c * corr (A l) (B l) u (downstream c L A B v l) := by
   have h := stack_readout_difference c L A B (fun _ _ => 0) u v
   simp only [stack_zero, Pi.zero_apply, sub_zero] at h
@@ -61,19 +59,19 @@ lemma netOut_sub_dot (c : ℝ) (A B : ℕ → Mat n) (u v : Vec n) :
   simp only [corr_eq_readout]
 
 /-- Pairing the input and output adjoint of one block misses only that block's contraction. -/
-lemma dot_netX_downstream (c : ℝ) (A B : ℕ → Mat n) (u v : Vec n) {l : ℕ} (hl : l < L) :
-    dot (netX c A B u l) (downstream c L A B v l) =
+lemma ip_netX_downstream (c : ℝ) (A B : ℕ → Mat n) (u v : Vec n) {l : ℕ} (hl : l < L) :
+    ip (netX c A B u l) (downstream c L A B v l) =
       netOut c L A B u v - c * corr (A l) (B l) (netX c A B u l) (downstream c L A B v l) := by
   have h := netOut_pairing c L A B u v (L - l) (by omega)
-  rw [Nat.sub_sub_self hl.le, netD_reverse_succ c L A B v hl, ← dot_block_adjoint,
-    dot_block_expand, ← corr_eq_readout] at h
-  rw [dot_comm, h]
+  rw [Nat.sub_sub_self hl.le, netD_reverse_succ c L A B v hl, ← ip_block_adjoint,
+    ip_block_expand, ← corr_eq_readout] at h
+  rw [ip_comm, h]
   ring
 
 /-- The backward signal against any direction telescopes over the later blocks. -/
-lemma dot_downstream (c : ℝ) (A B : ℕ → Mat n) (v z : Vec n) :
-    ∀ m l, l + 1 + m = L → dot (downstream c L A B v l) z =
-      dot v z + ∑ k ∈ Ico (l + 1) L, c * corr (A k) (B k) z (downstream c L A B v k)
+lemma ip_downstream (c : ℝ) (A B : ℕ → Mat n) (v z : Vec n) :
+    ∀ m l, l + 1 + m = L → ip (downstream c L A B v l) z =
+      ip v z + ∑ k ∈ Ico (l + 1) L, c * corr (A k) (B k) z (downstream c L A B v k)
   | 0, l, h => by
     have hd : downstream c L A B v l = v := by
       unfold downstream
@@ -84,8 +82,8 @@ lemma dot_downstream (c : ℝ) (A B : ℕ → Mat n) (v z : Vec n) :
     have hd : downstream c L A B v l =
         block c (trans (B (l + 1))) (trans (A (l + 1))) (downstream c L A B v (l + 1)) :=
       netD_reverse_succ c L A B v (by omega : l + 1 < L)
-    rw [hd, ← dot_block_adjoint, dot_block_expand, ← corr_eq_readout,
-      dot_downstream c A B v z m (l + 1) (by omega), sum_eq_sum_Ico_succ_bot (by omega : l + 1 < L)]
+    rw [hd, ← ip_block_adjoint, ip_block_expand, ← corr_eq_readout,
+      ip_downstream c A B v z m (l + 1) (by omega), sum_eq_sum_Ico_succ_bot (by omega : l + 1 < L)]
     ring
 
 /-- A constant factor passes through the absolute value of a sum. -/
@@ -111,7 +109,7 @@ lemma half_initial_lower {c R M : ℝ} (hc : 0 ≤ c) (hR : 0 ≤ R)
   have hms : Stab.ms u = 1 := by
     rw [← nrm_sq, hu]
     norm_num
-  have huu : dot u u = 1 := by rw [dot_self, hms]
+  have huu : ip u u = 1 := by rw [ip_self, hms]
   have hf := netOut_sub_dot (L := L) c A B u u
   have hfs := abs_sum_mul_le hc (range L) fun k => corr (A k) (B k) u (downstream c L A B u k)
   have hcl : c * |corr (A l) (B l) (netX c A B u l) (downstream c L A B u l)| ≤ 1 / 8 :=
@@ -119,31 +117,31 @@ lemma half_initial_lower {c R M : ℝ} (hc : 0 ≤ c) (hR : 0 ≤ R)
       |corr (A l) (B l) (netX c A B u l) (downstream c L A B u l)|)
       (fun _ _ => abs_nonneg _) (mem_range.mpr hl)) hc).trans hfwd
   constructor
-  · have hxd := dot_netX_downstream c A B u u hl
+  · have hxd := ip_netX_downstream c A B u u hl
     have hab := abs_avg_le (netX c A B u l) (downstream c L A B u l)
-    change |dot _ _| ≤ _ at hab
+    change |ip _ _| ≤ _ at hab
     have hm := mul_le_mul_of_nonneg_left (hd l hl) (nrm_nonneg (netX c A B u l))
-    have h1 := le_abs_self (dot (netX c A B u l) (downstream c L A B u l))
+    have h1 := le_abs_self (ip (netX c A B u l) (downstream c L A B u l))
     have h2 := neg_abs_le (∑ k ∈ range L, c * corr (A k) (B k) u (downstream c L A B u k))
     have h3 := le_abs_self (corr (A l) (B l) (netX c A B u l) (downstream c L A B u l))
     have h4 := mul_le_mul_of_nonneg_left h3 hc
     nlinarith
   · let z := mv (B l) (mv (trans (B l)) u)
-    have hz : dot u z = Stab.ms (mv (trans (B l)) u) := by
-      rw [dot_mv_adjoint, dot_self]
-    have hdz := dot_downstream (L := L) c A B u z (L - (l + 1)) l (by omega)
+    have hz : ip u z = Stab.ms (mv (trans (B l)) u) := by
+      rw [ip_mv_adjoint, ip_self]
+    have hdz := ip_downstream (L := L) c A B u z (L - (l + 1)) l (by omega)
     have hbs := (abs_sum_mul_le hc (Ico (l + 1) L) fun k =>
       corr (A k) (B k) z (downstream c L A B u k)).trans (hback l hl)
-    have hadj : dot (downstream c L A B u l) z =
-        dot (mv (trans (B l)) (downstream c L A B u l)) (mv (trans (B l)) u) := dot_mv_adjoint _ _ _
+    have hadj : ip (downstream c L A B u l) z =
+        ip (mv (trans (B l)) (downstream c L A B u l)) (mv (trans (B l)) u) := ip_mv_adjoint _ _ _
     have hab := abs_avg_le (mv (trans (B l)) (downstream c L A B u l)) (mv (trans (B l)) u)
-    change |dot _ _| ≤ _ at hab
+    change |ip _ _| ≤ _ at hab
     have hBu := DepthRay.nrm_mv_le (Stab.opNormLe_transpose (hB l hl)) u
     rw [abs_of_nonneg hR, hu, mul_one] at hBu
     change nrm (mv (trans (B l)) u) ≤ R at hBu
     have hm := mul_le_mul_of_nonneg_left hBu (nrm_nonneg (mv (trans (B l)) (downstream c L A B u l)))
     have h1 := neg_abs_le (∑ k ∈ Ico (l + 1) L, c * corr (A k) (B k) z (downstream c L A B u k))
-    have h2 := le_abs_self (dot (mv (trans (B l)) (downstream c L A B u l)) (mv (trans (B l)) u))
+    have h2 := le_abs_self (ip (mv (trans (B l)) (downstream c L A B u l)) (mv (trans (B l)) u))
     have hg := hgram l hl
     nlinarith
 

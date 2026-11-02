@@ -22,13 +22,6 @@ open Limits (PseudoLipschitz)
 
 /-! ### Gaussian integrals of one or two coordinates -/
 
-lemma integral_stdPi_coord {k : ℕ} (j : Fin k) {f : ℝ → ℝ} (hf : Measurable f) :
-    ∫ ξ, f (ξ j) ∂(stdPi k) = ∫ x, f x ∂(gaussianReal 0 1) := by
-  have h := measurePreserving_eval (fun _ : Fin k => gaussianReal 0 1) j
-  conv_rhs => rw [← h.map_eq]
-  rw [integral_map (measurable_pi_apply j).aemeasurable hf.aestronglyMeasurable]
-  rfl
-
 lemma integral_stdPi_two {k : ℕ} {a b : Fin k} (hab : a ≠ b) (f g : ℝ → ℝ) :
     ∫ ξ, f (ξ a) * g (ξ b) ∂(stdPi k) = (∫ x, f x ∂(gaussianReal 0 1)) * ∫ x, g x ∂(gaussianReal 0 1) := by
   set h : Fin k → ℝ → ℝ := fun i x => if i = a then f x else if i = b then g x else 1 with hh
@@ -64,12 +57,6 @@ lemma gauss_relu_sq : ∫ x, Ops.relu x ^ 2 ∂(gaussianReal 0 1) = 1 / 2 := by
 
 lemma gauss_heav_sq : ∫ x, heav x ^ 2 ∂(gaussianReal 0 1) = 1 / 2 := by
   simpa [heav_eq_reluVjp] using ActLower.gauss_reluVjp_sq 1 one_ne_zero
-
-lemma relu_mul_nonneg {ℓ : ℝ} (hℓ : 0 ≤ ℓ) (x : ℝ) : Ops.relu (ℓ * x) = ℓ * Ops.relu x := by
-  simp only [Ops.relu_real]
-  rcases le_total x 0 with hx | hx
-  · rw [max_eq_right (mul_nonpos_of_nonneg_of_nonpos hℓ hx), max_eq_right hx, mul_zero]
-  · rw [max_eq_left (mul_nonneg hℓ hx), max_eq_left hx]
 
 /-! ### The expressions -/
 

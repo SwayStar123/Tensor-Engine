@@ -39,15 +39,6 @@ lemma one_le_Theta {C₀ : ℝ} (hC₀ : 1 ≤ C₀) (n : ℕ) (W : Idx M n → 
   · simp only [Set.indicator_of_mem (show W ∈ (Good M n C₀)ᶜ from hW)]
     linarith [one_le_Ysum W]
 
-/-- A matrix with Frobenius norm ≤ C has operator norm ≤ C (Cauchy–Schwarz on every row). -/
-lemma opNormLe_of_sum_sq_le {A : Fin n → Fin n → ℝ} {C : ℝ} (h : ∑ i, ∑ j, A i j ^ 2 ≤ C ^ 2) :
-    Stab.OpNormLe A C := by
-  intro v
-  calc ∑ i, (∑ j, A i j * v j) ^ 2 ≤ ∑ i, (∑ j, A i j ^ 2) * ∑ j, v j ^ 2 :=
-        sum_le_sum fun i _ => sum_mul_sq_le_sq_mul_sq univ (A i) v
-    _ = (∑ i, ∑ j, A i j ^ 2) * ∑ j, v j ^ 2 := by rw [← sum_mul]
-    _ ≤ C ^ 2 * ∑ j, v j ^ 2 := mul_le_mul_of_nonneg_right h (sum_nonneg fun _ _ => sq_nonneg _)
-
 lemma sum_sq_blk_le (W : Idx M n → ℝ) (m : Fin M) :
     ∑ i, ∑ j, (blk W m i j / Real.sqrt n) ^ 2 ≤ ∑ e, W e ^ 2 := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
@@ -69,7 +60,7 @@ lemma opNormLe_theta {C₀ : ℝ} (hC₀ : 0 ≤ C₀) (W : Idx M n → ℝ) (m 
   by_cases hW : W ∈ Good M n C₀
   · simpa [hW] using hW m
   · simp only [Set.indicator_of_mem (show W ∈ (Good M n C₀)ᶜ from hW)]
-    refine opNormLe_of_sum_sq_le ((sum_sq_blk_le W m).trans ?_)
+    refine Stab.opNormLe_of_sum_sq_le ((sum_sq_blk_le W m).trans ?_)
     have h1 : ∑ e, W e ^ 2 ≤ Ysum W := by
       unfold Ysum
       linarith

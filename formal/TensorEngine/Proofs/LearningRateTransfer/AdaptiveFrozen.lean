@@ -9,10 +9,10 @@ namespace TensorEngine.LearningRateTransfer
 
 open Programs Programs.GenX Programs.Stab
 
-private lemma cvp_cons {M k : ℕ} {η : ∀ n, (Idx M n → ℝ) → ℝ} {η0 : ℝ}
-    {m : ∀ n, (Idx M n → ℝ) → Fin k → ℝ} {m0 : Fin k → ℝ}
-    (hη : CvP (matsLaw M) η η0) (hm : ∀ c, CvP (matsLaw M) (fun n Ws => m n Ws c) (m0 c)) :
-    ∀ c : Fin (k + 1), CvP (matsLaw M)
+private lemma cvp_cons {M k : ℕ} {P : ∀ n, Measure (Idx M n → ℝ)} {η : ∀ n, (Idx M n → ℝ) → ℝ}
+    {η0 : ℝ} {m : ∀ n, (Idx M n → ℝ) → Fin k → ℝ} {m0 : Fin k → ℝ}
+    (hη : CvP P η η0) (hm : ∀ c, CvP P (fun n Ws => m n Ws c) (m0 c)) :
+    ∀ c : Fin (k + 1), CvP P
       (fun n Ws => Fin.cons (α := fun _ => ℝ) (η n Ws) (m n Ws) c)
       (Fin.cons (α := fun _ => ℝ) η0 m0 c) := by
   intro c
@@ -25,7 +25,7 @@ lemma msStab_external_slice {k : ℕ} {φ : ℝ → (Fin k → ℝ) → (Fin k �
     (h : MsStab (fun q u => φ (q 0) (fun j => q j.succ) u) (Fin.cons η0 m0)) :
     MsStab (φ η0) m0 := by
   refine ⟨by simpa using h.1, ?_⟩
-  intro M j G Z hG G' m hcols hm
+  intro M j P _ G Z hG G' m hcols hm
   have hq := cvp_cons (η0 := η0) (CvP.const η0) hm
   simpa using h.2 G Z hG G' (fun n Ws => Fin.cons η0 (m n Ws)) hcols hq
 
@@ -34,7 +34,7 @@ lemma avgStab_external_slice {k : ℕ} {ψ : ℝ → (Fin k → ℝ) → (Fin k 
     (h : AvgStab (fun q u => ψ (q 0) (fun j => q j.succ) u) (Fin.cons η0 m0)) :
     AvgStab (ψ η0) m0 := by
   refine ⟨by simpa using h.1, ?_⟩
-  intro M j G Z hG G' m hcols hm
+  intro M j P _ G Z hG G' m hcols hm
   have hq := cvp_cons (η0 := η0) (CvP.const η0) hm
   simpa using h.2 G Z hG G' (fun n Ws => Fin.cons η0 (m n Ws)) hcols hq
 

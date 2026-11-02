@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Programs.Univ.GeneralWitness
 import TensorEngine.Proofs.Programs.Univ.Haar.Witness
 import TensorEngine.Proofs.Programs.Univ.Layered.Nets
 import TensorEngine.Proofs.Programs.Univ.ReluWitness
+import TensorEngine.Proofs.NetLaw.Transport
 open MeasureTheory
 
 namespace TensorEngine

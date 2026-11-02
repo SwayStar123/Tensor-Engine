@@ -262,6 +262,16 @@ lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)}
   have := ge_of_tendsto (hA.add hB) (Eventually.of_forall hone)
   simp at this
 
+/-- Limits in probability are unique. -/
+lemma CvP.unique {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hc : CvP μ X c) (hd : CvP μ X d) : c = d := by
+  by_contra hne
+  have hε : 0 < |c - d| / 2 := half_pos (abs_pos.2 (sub_ne_zero.2 hne))
+  refine CvP.false_of_cover (hc _ hε) (hd _ hε) fun n ω => ?_
+  by_contra hω
+  simp only [Set.mem_ofPred_eq, not_or, not_le] at hω
+  have := abs_sub_le c (X n ω) d
+  linarith [abs_lt.1 hω.1, abs_lt.1 hω.2, abs_sub_comm c (X n ω)]
+
 /-- A limit in probability of nonnegative variables is nonnegative. -/
 lemma CvP.nonneg {X : ∀ n, Ω n → ℝ} {a : ℝ} (h : CvP μ X a) (hX : ∀ n ω, 0 ≤ X n ω) : 0 ≤ a := by
   by_contra ha

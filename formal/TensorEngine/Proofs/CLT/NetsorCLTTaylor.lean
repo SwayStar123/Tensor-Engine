@@ -2,10 +2,10 @@
    with a slope that is pseudo-Lipschitz in the history and Lipschitz in the variance, so its first-order
    Taylor remainder is quadratic with polynomial growth in the history. -/
 import Mathlib.Analysis.Calculus.MeanValue
-import TensorEngine.Proofs.Blocks.TopKExpr
 import TensorEngine.Proofs.CLT.NetsorCLTPL
 import TensorEngine.Proofs.CLT.NetsorCLTScale
 import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
+import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -33,15 +33,6 @@ lemma slope_eq_std {k : ℕ} (ψ : (Fin (k + 1) → ℝ) → ℝ) (hc : Continuo
     rw [mul_pow, Real.sq_sqrt hq.le]
   simp only [one_mul, h2]
   field_simp
-
-lemma sqrt_sub_le {s q : ℝ} (hs : 0 ≤ s) (hq : 0 < q) :
-    |Real.sqrt s - Real.sqrt q| ≤ |s - q| / Real.sqrt q := by
-  have hqs : 0 < Real.sqrt q := Real.sqrt_pos.2 hq
-  have h : (Real.sqrt s - Real.sqrt q) * (Real.sqrt s + Real.sqrt q) = s - q := by
-    nlinarith [Real.sq_sqrt hs, Real.sq_sqrt hq.le]
-  have hpos : 0 < Real.sqrt s + Real.sqrt q := by positivity
-  rw [le_div_iff₀ hqs, ← h, abs_mul, abs_of_pos hpos]
-  exact mul_le_mul_of_nonneg_left (by linarith [Real.sqrt_nonneg s]) (abs_nonneg _)
 
 lemma integrable_snoc_mul_quad {k : ℕ} {ψ : (Fin (k + 1) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hψ : PseudoLipschitz ψ L p) (u : Fin k → ℝ) (r c : ℝ) :
@@ -96,7 +87,7 @@ lemma slope_sub_le {k : ℕ} {ψ : (Fin (k + 1) → ℝ) → ℝ} {L : ℝ} {p :
       constructor <;> nlinarith [abs_nonneg z, sq_abs z]
     have hd := snoc_scale_diff hψ hsR hqR u z
     have hb := snoc_scale_growth hψ hqR u z
-    have hrt := sqrt_sub_le hspos.le hq
+    have hrt := Rates.abs_sqrt_sub_le hspos.le hq
     have hu1 : (1 + ‖u‖) ^ p ≤ (1 + ‖u‖) ^ (p + 1) :=
       pow_le_pow_right₀ (by linarith [norm_nonneg u]) (Nat.le_succ p)
     have hz0 : 0 ≤ 1 + |z| := by positivity

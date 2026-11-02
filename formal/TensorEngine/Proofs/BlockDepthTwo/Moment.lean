@@ -18,7 +18,7 @@ lemma corr_normalized {M : ℕ} (hn : 0 < n) (a b : Fin M) (W : Idx M n → ℝ)
       = gCorr a b W x d := by
   have hs : Real.sqrt n ≠ 0 := (Real.sqrt_pos.2 (Nat.cast_pos.2 hn)).ne'
   have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
-  simp only [corr, dot, mv, trans, gCorr, Fintype.sum_prod_type]
+  simp only [corr, ip, mv, trans, gCorr, Fintype.sum_prod_type]
   simp_rw [Finset.sum_mul, Finset.mul_sum]
   rw [Finset.sum_div]
   conv_lhs => arg 2; ext j; rw [Finset.sum_div]; arg 2; ext k; rw [Finset.sum_div]

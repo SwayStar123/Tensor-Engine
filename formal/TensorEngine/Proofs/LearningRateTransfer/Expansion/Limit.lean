@@ -3,7 +3,6 @@ import TensorEngine.Proofs.LearningRateTransfer.Expansion.Defs
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Identify
 import TensorEngine.Proofs.LearningRateTransferNet
 import TensorEngine.Proofs.NetLaw.Sgd
-import TensorEngine.Proofs.NetLaw.Sym
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 
 open MeasureTheory Filter Topology
@@ -53,7 +52,7 @@ theorem sgd_limit_netLaw (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| �
     CvP (fun n => netLawD 2 n) (fun n (θ : Params n) => netOut act (sgdRun act dact dl η θ t).2.1
       (sgdRun act dact dl η θ t).1 (sgdRun act dact dl η θ t).2.2 ![1, 0]) (limitingOutput act dact dl T t η) :=
   sgd_out_limit_netLaw act dact dl ha.continuous.measurable hd.continuous.measurable hl.continuous.measurable η T t
-    (tExec_out_limit_free ha hd hB hl ht)
+    (matsLaw_readsNet _) (tExec_out_limit_free ha hd hB hl ht)
 
 /-- The limit output after `t` steps does not depend on the horizon T ≥ t. -/
 theorem limitingOutput_indep (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl) (η : ℝ)
@@ -72,11 +71,8 @@ theorem tanh_limitingOutput_zero (y η : ℝ) (T : ℕ) :
     limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T 0 η = 0 := by
   rw [limitingOutput_indep lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub y) η (Nat.zero_le T) (Nat.zero_le 1),
     ← Instance.initial_output_zero y η (m := 5) (by norm_num),
-    Instance.Identification.parameter_stage (tMat 1) (tTr 1) (fun _ => 1)
-      (tPhi Real.tanh Instance.d (fun f => f - y) η 1) (tPsi Real.tanh Instance.d (fun f => f - y) η 1)
-      (show 5 ≤ 5 by omega) 4 (by norm_num) (by norm_num),
-    Instance.Identification.parameter_row (tMat 1) (tTr 1) (fun _ => 1)
-      (tPhi Real.tanh Instance.d (fun f => f - y) η 1) (tPsi Real.tanh Instance.d (fun f => f - y) η 1) 4 le_rfl]
+    pg_star_new (tMat 1) (tTr 1) (fun _ => 1) (tPsi Real.tanh Instance.d (fun f => f - y) η 1)
+      (k := 4) (t := 4) (by norm_num) (by norm_num) 4]
   rfl
 
 end Network

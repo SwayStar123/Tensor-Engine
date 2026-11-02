@@ -91,20 +91,10 @@ theorem learned_corr_polynomial_bound {c a χ R K : ℝ} (hn : 0 < n) (hR : 0 �
         S ^ 2 * ((1 + |c| * S ^ 2) ^ l * (1 + |c| * S ^ 2) ^ (L - (l + 1))) * K ^ 2 by ring,
         ← pow_add, show l + (L - (l + 1)) = L - 1 by omega]
 
-/-- A Frobenius-energy bound is an operator bound without any probabilistic assumptions. -/
-lemma opNormLe_of_frobenius {R : ℝ} (A : Mat n)
-    (hA : (∑ i, ∑ j, A i j ^ 2) ≤ R ^ 2) : Stab.OpNormLe A R := by
-  intro y
-  calc (∑ i, (∑ j, A i j * y j) ^ 2)
-      ≤ ∑ i, (∑ j, A i j ^ 2) * ∑ j, y j ^ 2 :=
-        sum_le_sum fun i _ => sum_mul_sq_le_sq_mul_sq _ _ _
-    _ = (∑ i, ∑ j, A i j ^ 2) * ∑ j, y j ^ 2 := by rw [sum_mul]
-    _ ≤ R ^ 2 * ∑ j, y j ^ 2 := mul_le_mul_of_nonneg_right hA (by positivity)
-
 /-- The total raw coordinate energy dominates every normalized Gaussian matrix operator. -/
 lemma gaussian_opNormLe_energy {M : ℕ} (hn : 0 < n) (a : Fin M) (Ws : Idx M n → ℝ) :
     Stab.OpNormLe (fun i j => Ws (a, i, j) / Real.sqrt n) (1 + ∑ p, Ws p ^ 2) := by
-  apply opNormLe_of_frobenius
+  apply Stab.opNormLe_of_sum_sq_le
   have hnorm : 1 ≤ (n : ℝ) := by exact_mod_cast hn
   have hm : (∑ i : Fin n, ∑ j : Fin n, Ws (a, i, j) ^ 2) ≤ ∑ p : Idx M n, Ws p ^ 2 := by
     simp only [Fintype.sum_prod_type]

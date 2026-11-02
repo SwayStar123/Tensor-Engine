@@ -15,8 +15,8 @@ variable {n L : ℕ}
 
 /-- Alpha-one residual factor and maximal matrix-update scale, with two actual linear-loss SGD steps. -/
 def oneSecondGap (c0 a : ℝ) (u : Vec n) (W : Idx (2 * L) n → ℝ) : ℝ :=
-  |dot u (secondSGD (c0 / L) (a * L / c0) L id (gaussA W) (gaussB W) u u) -
-    dot u (secondTangent (c0 / L) (a * L / c0) L id (gaussA W) (gaussB W) u u)|
+  |ip u (secondSGD (c0 / L) (a * L / c0) L id (gaussA W) (gaussB W) u u) -
+    ip u (secondTangent (c0 / L) (a * L / c0) L id (gaussA W) (gaussB W) u u)|
 
 /-- Initial Gaussian events and scalar budgets force a full-network discrepancy after two executed updates. -/
 theorem one_secondSGD_gap_on_boundary {c0 a R δ r : ℝ}
@@ -46,8 +46,8 @@ theorem one_secondSGD_gap_on_boundary {c0 a R δ r : ℝ}
   have he : -(L : ℝ) * (c0 / L) * a ^ 3 / 256 = -(c0 * a ^ 3 / 256) := by field_simp
   rw [he] at h
   unfold oneSecondGap
-  linarith [neg_le_abs (dot u (secondSGD (c0 / L) (a * L / c0) L id (gaussA W) (gaussB W) u u) -
-    dot u (secondTangent (c0 / L) (a * L / c0) L id (gaussA W) (gaussB W) u u))]
+  linarith [neg_le_abs (ip u (secondSGD (c0 / L) (a * L / c0) L id (gaussA W) (gaussB W) u u) -
+    ip u (secondTangent (c0 / L) (a * L / c0) L id (gaussA W) (gaussB W) u u))]
 
 /-- The full-output nonlinearity lower bound fails only on explicit initialization tails. -/
 theorem one_secondSGD_probability_lt_le {c0 a δ r anet t : ℝ}

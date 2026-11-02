@@ -193,7 +193,7 @@ theorem firstDerivative_ne_zero_implies_nonaffine (hn : 0 < n) (hL : 0 < L) (c a
     apply hder
     change c * localSlope a (χ W) (gaussA W 0) (gaussB W 0) u d = 0
     rw [hd0]
-    simp [localSlope, dot]
+    simp [localSlope, ip]
   exact netOut_pair_nonaffine c L (gaussA W) (gaussB W) u v hL hc hu
     (lt_of_le_of_ne (ms_nonneg' d) (Ne.symm hd))
 

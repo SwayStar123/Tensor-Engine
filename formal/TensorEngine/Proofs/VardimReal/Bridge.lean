@@ -72,10 +72,10 @@ def natView (m : ℕ) {k : ℕ} (G : Fin m → Fin k → Fin D → ℝ) : Fin k 
   fun t => natVec hle m (S.outputClass t) (fun j => G j t)
 
 omit [DecidableEq C] in
-theorem extend_eq_natVec {m : ℕ} (c : C) (x : Fin (m * s c) → ℝ) :
-    extend x = natVec hle m c (readOut m (s c) x) := by
+theorem eg_eq_natVec {m : ℕ} (c : C) (x : Fin (m * s c) → ℝ) :
+    Programs.eg x = natVec hle m c (readOut m (s c) x) := by
   funext i
-  unfold extend natVec readOut
+  unfold Programs.eg natVec readOut
   split_ifs with h h'
   · congr 1
     have hc : (⟨Fin.castLE (hle c) (finProdFinEquiv.symm ⟨i, h⟩).2, h'⟩ : Fin (s c)) =
@@ -133,13 +133,13 @@ theorem next_natView {m k : ℕ} (W : DIdx (S.cdc s hD hs hle).blocks m → ℝ)
     have hout : S.outputClass k = S.source (S.mat k) := by simp [Spec.outputClass, htr]
     have hx := funext (input_natView S hD hs hle G hin)
     simp only [htr, ite_true]
-    rw [hout, extend_eq_natVec hle, ← hx]
+    rw [hout, eg_eq_natVec hle, ← hx]
     rfl
   · have hin : S.inputClass k = S.source (S.mat k) := by simp [Spec.inputClass, htr]
     have hout : S.outputClass k = S.target (S.mat k) := by simp [Spec.outputClass, htr]
     have hx := funext (input_natView S hD hs hle G hin)
     simp only [htr, ite_false, Bool.false_eq_true]
-    rw [hout, extend_eq_natVec hle, ← hx]
+    rw [hout, eg_eq_natVec hle, ← hx]
     rfl
 
 /-- **Profile ↔ Blocks.** At widths m * s(c) the engine execution is the dense CDC block execution. -/

@@ -85,8 +85,8 @@ lemma ms_mv_boundary_lower {R δ : ℝ} (hR : 0 ≤ R) (hδ : 0 ≤ δ)
   have h := corr_changed_signals_bound hR (by norm_num : (0 : ℝ) ≤ 1) hδ
     hA (Stab.opNormLe_transpose hA) u u x x hu.le hu.le hx hx
   have h' : |Stab.ms (mv A x) - Stab.ms (mv A u)| ≤ R ^ 2 * (2 * δ + δ ^ 2) := by
-    change |dot (mv A x) (mv A x) - dot (mv A u) (mv A u)| ≤ _ at h
-    simpa only [dot_self, mul_one] using h
+    change |ip (mv A x) (mv A x) - ip (mv A u) (mv A u)| ≤ _ at h
+    simpa only [ip_self, mul_one] using h
   linarith [(abs_le.mp h').1]
 
 lemma ms_boundary_lower {δ : ℝ} (hδ : δ ≤ 1 / 8) (u x : Vec n)

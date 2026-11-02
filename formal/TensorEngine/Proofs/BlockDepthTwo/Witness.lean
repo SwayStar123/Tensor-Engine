@@ -42,10 +42,6 @@ lemma witness_q : (81 : ℝ) * Real.exp (-8) ≤ 1 / 2 := by
   rw [Real.exp_neg, ← div_eq_mul_inv]
   exact (div_le_iff₀ (Real.exp_pos 8)).mpr (by linarith)
 
-/-- Both boundaries have nonzero unit RMS, at every positive width. -/
-lemma ones_nrm {n : ℕ} (hn : 0 < n) : nrm (fun _ : Fin n => (1 : ℝ)) = 1 := by
-  simp [nrm, Stab.ms, Nat.cast_ne_zero.2 hn.ne']
-
 /-- An absolute threshold bound for Gaussian hidden matrices and a nonzero SGD rate. -/
 theorem gaussian_network_witness :
     matsLaw (2 * 1024) 1024 {W | (1 / 10 : ℝ) ≤

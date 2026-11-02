@@ -1,6 +1,7 @@
 /- A nondegenerate witness for the history CLT: a two-instruction program whose test statistic has a
    nonzero propagated (history) covariance term. -/
 import TensorEngine.Proofs.CLT.NetsorCLT
+import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
 
@@ -19,12 +20,6 @@ def witnessφ : (k : ℕ) → (Fin k → ℝ) → ℝ
 /-- The energy of g¹. -/
 def witnessψ : (Fin 2 → ℝ) → ℝ := fun u => u 1 ^ 2
 
-private lemma gauss_sq : ∫ z, z ^ 2 ∂gaussianReal 0 1 = 1 := by
-  simpa [gaussAvg] using gaussAvg_sq 1
-
-private lemma gauss_four : ∫ z, z ^ 4 ∂gaussianReal 0 1 = 3 := by
-  simpa using integral_pow_four_gaussianReal 1
-
 private lemma gaussIter_one (v : Fin 1 → NNReal) (f : (Fin 1 → ℝ) → ℝ) :
     gaussIter 1 v f = ∫ z, f (fun _ => z) ∂gaussianReal 0 (v 0) := by
   simp only [gaussIter]
@@ -40,7 +35,7 @@ lemma witness_var_zero : netsorVar (fun _ => (1 : ℝ)) witnessφ 0 = 1 := by
 
 lemma witness_var_one : netsorVar (fun _ => (1 : ℝ)) witnessφ 1 = 1 := by
   rw [netsorVar, gaussIter_one, progVar_one]
-  simpa [witnessφ] using gauss_sq
+  simpa [witnessφ] using integral_sq_gaussianReal_zero 1
 
 private lemma gauss_int (k : ℕ) (hk : k ≠ 0) : Integrable (fun x : ℝ => x ^ k) (gaussianReal 0 1) := by
   have h := (memLp_id_gaussianReal' (μ := 0) (v := 1) (k : ENNReal) (ENNReal.natCast_ne_top k)).integrable_norm_pow hk
@@ -50,13 +45,13 @@ private lemma gauss_int (k : ℕ) (hk : k ≠ 0) : Integrable (fun x : ℝ => x 
 private lemma witness_condAvg (u : Fin 1 → ℝ) :
     condAvg witnessψ (netsorVar (fun _ => (1 : ℝ)) witnessφ 1).toNNReal u = 1 := by
   rw [witness_var_one]
-  simpa [condAvg, witnessψ, Fin.snoc] using gauss_sq
+  simpa [condAvg, witnessψ, Fin.snoc] using integral_sq_gaussianReal_zero 1
 
 private lemma witness_condAvg_sq (u : Fin 1 → ℝ) :
     condAvg (fun y => witnessψ y * witnessψ y) (netsorVar (fun _ => (1 : ℝ)) witnessφ 1).toNNReal u = 3 := by
   rw [witness_var_one]
   have : ∀ z : ℝ, Fin.snoc (α := fun _ => ℝ) u z 1 = z := fun z => by simp [Fin.snoc]
-  simpa [condAvg, witnessψ, this, ← pow_add] using gauss_four
+  simpa [condAvg, witnessψ, this, ← pow_add] using integral_pow_four_gaussianReal 1
 
 private lemma witness_slope (w : Fin 1 → ℝ) :
     scaledGaussianSlope (fun y => witnessψ (Fin.snoc (α := fun _ => ℝ) w y)) 1
@@ -65,7 +60,8 @@ private lemma witness_slope (w : Fin 1 → ℝ) :
   have : ∀ z : ℝ, Fin.snoc (α := fun _ => ℝ) w z 1 = z := fun z => by simp [Fin.snoc]
   have h : ∀ x : ℝ, (1 * x) ^ 2 * (x ^ 2 - 1) / (2 * 1 ^ 2) = (x ^ 4 - x ^ 2) / 2 := fun x => by ring
   simp only [scaledGaussianSlope, witnessψ, this, h, Real.toNNReal_one]
-  rw [integral_div, integral_sub (gauss_int 4 (by norm_num)) (gauss_int 2 (by norm_num)), gauss_four, gauss_sq]
+  rw [integral_div, integral_sub (gauss_int 4 (by norm_num)) (gauss_int 2 (by norm_num)),
+    integral_pow_four_gaussianReal, integral_sq_gaussianReal_zero]
   norm_num
 
 lemma witness_freshCov : netsorFreshCov (fun _ => (1 : ℝ)) witnessφ 1 witnessψ witnessψ = 2 := by
@@ -87,7 +83,7 @@ private lemma witness_lift_avg (u : Fin 0 → ℝ) :
   rw [witness_var_zero]
   have : ∀ z : ℝ, Fin.snoc (α := fun _ => ℝ) u z 0 = z := fun z => by simp [Fin.snoc]
   simp only [condAvg, witness_lift, this, Real.toNNReal_one]
-  rw [integral_add (integrable_const _) (gauss_int 2 (by norm_num)), gauss_sq]
+  rw [integral_add (integrable_const _) (gauss_int 2 (by norm_num)), integral_sq_gaussianReal_zero]
   norm_num
 
 private lemma witness_lift_sq_avg (u : Fin 0 → ℝ) :
@@ -102,7 +98,7 @@ private lemma witness_lift_sq_avg (u : Fin 0 → ℝ) :
     (integrable_const _).add ((gauss_int 2 (by norm_num)).const_mul 2)
   rw [integral_add (f := fun z : ℝ => 1 + 2 * z ^ 2) (g := fun z => z ^ 4) h2 (gauss_int 4 (by norm_num)),
     integral_add (integrable_const _) ((gauss_int 2 (by norm_num)).const_mul 2), integral_const_mul,
-    gauss_sq, gauss_four]
+    integral_sq_gaussianReal_zero, integral_pow_four_gaussianReal]
   norm_num
 
 lemma witness_historyCov :

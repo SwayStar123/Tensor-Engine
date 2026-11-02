@@ -232,32 +232,6 @@ theorem two_limit
     _ ≤ ε / 2 + ε / 2 := add_le_add (hm.trans hj1.le) hb
     _ = ε := ENNReal.add_halves ε
 
-/-- Two deterministic probability limits of the same observations coincide. -/
-theorem cvp_limit_unique {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)]
-    (ν : ∀ m, Measure (Ω m)) [∀ m, IsProbabilityMeasure (ν m)]
-    (A : ∀ m, Ω m → ℝ) {a b : ℝ} (ha : CvP ν A a) (hb : CvP ν A b) : a = b := by
-  by_contra hab
-  let t := |a - b| / 2
-  have ht : 0 < t := half_pos (abs_pos.2 (sub_ne_zero.2 hab))
-  have hsmall (x : ℝ) (hx : CvP ν A x) :
-      ∀ᶠ m in atTop, ν m {ω | t ≤ |A m ω - x|} ≤ (1 / 4 : ℝ≥0∞) :=
-    ENNReal.tendsto_nhds_zero.1 (hx t ht) _ (by norm_num)
-  obtain ⟨m, hm, hm'⟩ := ((hsmall a ha).and (hsmall b hb)).exists
-  have hs : (Set.univ : Set (Ω m)) ⊆
-      {ω | t ≤ |A m ω - a|} ∪ {ω | t ≤ |A m ω - b|} := by
-    intro ω _
-    by_contra hn
-    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hn
-    have hh := abs_sub_le a (A m ω) b
-    rw [abs_sub_comm a (A m ω)] at hh
-    dsimp [t] at hn
-    linarith
-  have hh := (measure_mono (μ := ν m) hs).trans (measure_union_le _ _)
-  have : (1 : ℝ≥0∞) ≤ 1 / 4 + 1 / 4 := by
-    simpa only [measure_univ] using hh.trans (add_le_add hm hm')
-  have hreal := ENNReal.toReal_mono (by finiteness) this
-  norm_num [ENNReal.toReal_add] at hreal
-
 /-- Probability laws and vanishing coupling errors force the commensurate limits to be Cauchy. -/
 theorem two_limit_cauchy
     {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)]
@@ -357,7 +331,6 @@ theorem irrational_ratio_witness :
 #print axioms rationalProfile_domination
 #print axioms cvp_reindex
 #print axioms two_limit
-#print axioms cvp_limit_unique
 #print axioms two_limit_cauchy
 #print axioms irrational_ratio_witness
 

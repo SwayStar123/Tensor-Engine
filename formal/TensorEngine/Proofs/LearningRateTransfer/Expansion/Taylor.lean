@@ -11,7 +11,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Expansion
 
 open Programs Programs.GenX Programs.Stab LearningRateTransferOneStep
-open Instance (d d_bounds tanh_lipschitz d_lipschitz)
+open Instance (d d_bounds d_lipschitz)
 
 variable {n : ℕ}
 
@@ -167,7 +167,7 @@ lemma d_diff (x x' : ℝ) : |d x' - d x| ≤ mn (x' - x) := by
 
 lemma tanh_slope {a b : ℝ} (hab : a < b) : ∃ c ∈ Set.Ioo a b, Real.tanh b - Real.tanh a = d c * (b - a) := by
   obtain ⟨c, hc, he⟩ := exists_hasDerivAt_eq_slope Real.tanh d hab
-    Instance.continuous_tanh.continuousOn fun x _ => Instance.hasDerivAt_tanh x
+    continuous_tanh'.continuousOn fun x _ => hasDerivAt_tanh' x
   refine ⟨c, hc, ?_⟩
   rw [he, div_mul_cancel₀ _ (sub_ne_zero.mpr hab.ne')]
 
@@ -291,7 +291,7 @@ lemma ms_a (hδ1 : δ ≤ 1) : ms θ.2.2 ≤ 3 ^ 2 := by
 
 include hc in
 lemma ms_dh : ms (fun j => hOf θ j - hOf θ0 j) ≤ δ ^ 2 :=
-  (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans hc.1
+  (ms_mono fun _ => sq_le_sq.mpr (abs_tanh_sub_le _ _)).trans hc.1
 
 lemma dw_eq (θ0 θ : St n) (i : Fin n) : wOf θ i - wOf θ0 i =
     (∑ j, (θ.2.1 i j - θ0.2.1 i j) * hOf θ j) + ∑ j, θ0.2.1 i j * (hOf θ j - hOf θ0 j) := by
@@ -310,7 +310,7 @@ lemma ms_dw : ms (fun i => wOf θ i - wOf θ0 i) ≤ (9 * δ) ^ 2 := by
 
 include hg hc hδ in
 lemma ms_dz : ms (fun i => zOf θ i - zOf θ0 i) ≤ (9 * δ) ^ 2 :=
-  (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans
+  (ms_mono fun _ => sq_le_sq.mpr (abs_tanh_sub_le _ _)).trans
     (ms_dw hg hc hδ)
 
 include hg hc hδ in

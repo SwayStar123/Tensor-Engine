@@ -3,6 +3,8 @@
 import TensorEngine.Proofs.CLT.LayerTestCovariance
 import TensorEngine.Proofs.CLT.LayeredGram
 import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
+import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Rates.Hom
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 
@@ -58,12 +60,6 @@ lemma gaussianReal_map_mul (c : ℝ) (v : NNReal) :
   apply NNReal.eq
   rw [NNReal.coe_mul, NNReal.coe_mk, Real.coe_toNNReal _ (mul_nonneg (sq_nonneg c) v.coe_nonneg)]
 
-/-- The second moment of a centred Gaussian is its variance. -/
-lemma integral_sq_gaussianReal (v : NNReal) : ∫ z, z ^ 2 ∂gaussianReal 0 v = v := by
-  have h := variance_id_gaussianReal (μ := 0) (v := v)
-  rw [variance_eq_integral aemeasurable_id] at h
-  simpa [integral_id_gaussianReal] using h
-
 /-- The covariance gradient of a 1 x 1 Gaussian mean is the scalar slope `scaledGaussianSlope`. -/
 lemma gaussCovGrad_single {σ : ℝ} (hσ : σ ≠ 0) {ψ : ℝ → ℝ} (hm : Measurable ψ) {C : ℝ} {p : ℕ}
     (hψ : ∀ x, |ψ x| ≤ C * (1 + |x| ^ p)) {K : Matrix (Fin 1) (Fin 1) ℝ} (hK : 0 < K 0 0) :
@@ -93,7 +89,7 @@ lemma gaussCovGrad_single {σ : ℝ} (hσ : σ ≠ 0) {ψ : ℝ → ℝ} (hm : M
     have : (fun z : ℝ => z / (σ ^ 2 * P) * (z / (σ ^ 2 * P))) = fun z => (σ ^ 2 * P)⁻¹ ^ 2 * z ^ 2 := by
       funext z
       ring
-    rw [this, integral_const_mul, hν, integral_sq_gaussianReal, Real.coe_toNNReal _ hs.le]
+    rw [this, integral_const_mul, hν, integral_sq_gaussianReal_zero, Real.coe_toNNReal _ hs.le]
     field_simp
   have hg : gaussCovGrad (fun u : Fin 1 → ℝ => ψ (u 0)) (σ ^ 2 • K) (0, 0) =
       ((∫ z, ψ z * (z / (σ ^ 2 * P) * (z / (σ ^ 2 * P))) ∂ν) -
@@ -202,14 +198,6 @@ lemma gram_single {d : ℕ} (v : Fin d → ℝ) (a b : Fin 1) :
     gram d (fun _ : Fin 1 => v) a b = Ops.meanSquare d v := by
   simp [gram, Ops.meanSquare_eq, sq]
 
-/-- The kernel recursion stays nonnegative. -/
-private lemma postKernel_nonneg' (σ : ℝ) (φ : ℝ → ℝ) {q0 : ℝ} (hq0 : 0 ≤ q0) :
-    ∀ l, 0 ≤ postKernel σ φ q0 l
-  | 0 => hq0
-  | l + 1 => by
-      rw [postKernel_succ]
-      exact integral_nonneg fun _ => sq_nonneg _
-
 /-- For one input the product tests are the squared activation of the coordinate. -/
 lemma productTests_mlpLayers (φ : ℝ → ℝ) (l : ℕ) :
     productTests (mlpLayers φ l) = fun (_ : Fin 1 × Fin 1) u => (fun z => φ z ^ 2) (u 0) := by
@@ -226,7 +214,7 @@ lemma gramKernel_single (σ : ℝ) {φ : ℝ → ℝ} (hφ : Measurable φ) {d0 
   | succ l ih =>
       have hK : 0 ≤ gramKernel σ (mlpLayers φ) (gram d0 fun _ : Fin 1 => x) l 0 0 := by
         rw [ih]
-        exact postKernel_nonneg' σ φ (Ops.meanSquare_nonneg _ _) l
+        exact Rates.postKernel_nonneg σ φ (Ops.meanSquare_nonneg _ _) l
       rw [postKernel_succ, gramKernel, Matrix.of_apply, productTests_mlpLayers]
       exact (gaussMean_single (ψ := fun z => φ z ^ 2) (hφ.pow_const 2) hK).trans (by rw [ih])
 

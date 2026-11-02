@@ -1,6 +1,6 @@
 /- Freezing a CDC program at its deterministic limit moments commutes with the square embedding. -/
 import TensorEngine.Proofs.Blocks.CDCRegularity
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -122,7 +122,8 @@ theorem limitMoment_eq_classLimit (hPL : BlockPL S.blocks) {K k : ℕ} (hk : k <
   have hφ := jointPL_eφ S.blocks hPL
   have hψ := jointPL_eψ S.blocks hPL
   change momStar mat tr σ φ ψ E (k * (D * D)) = _
-  rw [momStar_full mat tr σ hE (measurable_psi_zG mat tr σ hφ hψ _ _)]
+  rw [momStar_full mat tr σ hE ((measurable_of_jointPL hψ _).comp
+    (measurable_const.prodMk (continuous_zGM mat tr σ hφ _).measurable))]
   unfold classLimit blockLimit
   apply integral_congr_ae
   filter_upwards [] with ξ

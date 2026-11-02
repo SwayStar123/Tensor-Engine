@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.BlockDepthTwo
 
-open Programs (Idx matsLaw stdG mv)
+open Programs (Idx matsLaw stdG mv ip)
 open Programs.Stab (ms)
 open DepthRay
 open DepthRay.DriftHalf (Mom)
@@ -318,7 +318,7 @@ theorem gauss_sgd_corr_mean_one (hn : 0 < n) (c η χ : ℝ) (u v : Vec n) :
       corr (A₁ 0) (B₁ 0) (netX c A₁ B₁ u 0) (downstream c 1 A₁ B₁ v 0)
       ∂matsLaw (2 * 1) n) = -2 * (η * c) * χ * ms u * ms v := by
   rw [gauss_sgd_corr_mean hn c η χ u v (by omega : 0 < 1)]
-  simp [learnedSignalCorrection, downstream, netX, netD, stack, corr, mv, dot]
+  simp [learnedSignalCorrection, downstream, netX, netD, stack, corr, mv, ip]
 
 /-- All finite moments exist for the genuine first-SGD pairing, although this alone is not a uniform bound. -/
 theorem mom_gauss_sgd_corr (c η χ : ℝ) (u v : Vec n) {l : ℕ} (hl : l < L) :

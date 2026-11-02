@@ -1,7 +1,6 @@
 /- A nonlinear rectangular MLP and its reused down-matrix backward action, as a CDC program.
    Stored matrices retain their forward fan-in normalization: for m → d*m → m, the down
    matrix has rho=1/d, so the hidden cotangent for loss sum(y) has energy 1/d. -/
-import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.Blocks.CDCMaster
 import TensorEngine.Proofs.Linear
 

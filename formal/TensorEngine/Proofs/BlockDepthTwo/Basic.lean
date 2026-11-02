@@ -1,7 +1,7 @@
 /- Executed depth-two linear residual blocks, with normalized matrix coordinates. -/
 import TensorEngine.Ops.Elementwise
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.Programs.GS
 
 noncomputable section
 
@@ -13,8 +13,6 @@ abbrev Vec (n : ℕ) := Fin n → ℝ
 abbrev Mat (n : ℕ) := Fin n → Fin n → ℝ
 
 variable {n : ℕ}
-
-def dot (x y : Vec n) : ℝ := (∑ i, x i * y i) / n
 
 def rank (s : ℝ) (x y : Vec n) : Mat n := fun i j => s * (x i * y j / n)
 
@@ -46,7 +44,7 @@ def deltaA (a χ : ℝ) (B : Mat n) (x d : Vec n) : Mat n :=
 def deltaB (a χ : ℝ) (A : Mat n) (x d : Vec n) : Mat n :=
   rank (-a * χ) d (mv A x)
 
-def corr (A B : Mat n) (x d : Vec n) : ℝ := dot (mv A x) (mv (trans B) d)
+def corr (A B : Mat n) (x d : Vec n) : ℝ := ip (mv A x) (mv (trans B) d)
 
 def trainedBranch (a χ : ℝ) (A B : Mat n) (x d : Vec n) (y : Vec n) : Vec n :=
   branch (fun i j => A i j + deltaA a χ B x d i j)
