@@ -48,6 +48,9 @@ class Scale(Primitive):
     def keeps_entries(self, op):
         return True
 
+    def keeps_support(self, op):
+        return not {"buffer", "table_value"} & op.attrs.keys() and op.attrs.get("base_factor", 1.0) > 0
+
     def netsor(self, op, ctx):
         if op.factor is None:
             return Outside(f"scale {op.output.name!r}: a factor the engine derives, with no stated width law")

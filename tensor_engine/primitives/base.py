@@ -441,9 +441,14 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
+    def keeps_support(self, op: Op) -> bool:
+        """Whether each output entry is a function of the input entry at the same (query, key) place that keeps a masked
+        score (-inf) masked and a zero weight zero: the input's pair counts and key visibility pass through it."""
+        return False
+
     def pair_counts(self, op: Op) -> "PairCounts | None":
         """Which (query, key) pairs the op's pairwise output shows, as counts (a key mask, a softmax over keys, their
-        concatenation along keys, dropout of one); None: the op says nothing about it. A softmax built on such a tensor
+        concatenation along keys); None: the op says nothing about it. A softmax built on such a tensor
         and an attend reading its probabilities take it as their ``keys`` / ``queries`` when not given
         (`Graph.softmax`, `Graph.attend`)."""
         return None
@@ -704,9 +709,36 @@ class PairCounts(NamedTuple):
 
 
 def pair_counts(t) -> PairCounts | None:
-    """The pair counts of a pairwise tensor from its producer (`Primitive.pair_counts`), or None."""
+    """The pair counts of a pairwise tensor from the op that sets its support (`Primitive.pair_counts`, through ops
+    that keep it, `Primitive.keeps_support`), or None. Fails closed on an op that reads restricted pairs without saying
+    what it keeps."""
+    op = _support_source(t)
+    counts = _own_counts(op)
+    if op is not None and counts is None and any(_own_counts(_support_source(x)) for x in op.inputs):
+        raise ValueError(f"{op.output.name}: a {op.kind} of key-restricted scores or weights that neither keeps their "
+                         "support (`Primitive.keeps_support`) nor gives its own pair counts")
+    return counts
+
+
+def _support_source(t) -> Op | None:
+    """The op that sets ``t``'s support: its producer, through ops that keep the support (None: a graph input)."""
     from . import of
-    return None if t.producer is None else of(t.producer).pair_counts(t.producer)
+    op = t.producer
+    while op is not None and of(op).keeps_support(op):
+        op = op.inputs[0].producer
+    return op
+
+
+def _own_counts(op) -> PairCounts | None:
+    from . import of
+    return None if op is None else of(op).pair_counts(op)
+
+
+def note_through(op: Op, ctx) -> None:
+    """Hand an op that keeps the support (`Primitive.keeps_support`) its input's prediction note (a key visibility)."""
+    from . import of
+    if of(op).keeps_support(op) and op.inputs[0] in ctx.notes:
+        ctx.notes.setdefault(op.output, ctx.notes[op.inputs[0]])
 
 
 def count_attrs(key_count) -> dict:

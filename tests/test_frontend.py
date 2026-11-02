@@ -17,6 +17,7 @@ from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
                                     _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
                                     _validate_gqa_heads, trace)
+from tensor_engine.primitives.keymask import keymask
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -3608,6 +3609,27 @@ class WrittenCrossAttention(nn.Module):
     def forward(self, query, memory):
         probs = self.drop(F.softmax(self.q(query) @ self.k(memory).transpose(-2, -1) / math.sqrt(self.width), dim=-1))
         return probs @ self.v(memory)
+
+
+def test_a_scale_between_a_key_mask_and_its_softmax_keeps_the_masks_counts():
+    """q @ k^T -> a window of 2 -> * 0.5 -> F.softmax -> @ v over a growing sequence: the scale keeps the masked scores
+    masked, so the softmax and attend read the window's fixed counts, not the sequence's."""
+
+    class Scaled(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.length = length
+            self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+
+        def forward(self, x):
+            scores = keymask(self.q(x) @ self.k(x).transpose(-1, -2), "window", count=2) * 0.5
+            return F.softmax(scores, dim=-1) @ self.v(x)
+
+    traced = trace(Scaled, lambda m: (torch.randn(2, m.length, m.q.in_features),), widths=None,
+                   axes={"width": (8, 16), "length": (4, 8)}, layouts={"x": "BTF"})
+    for kind in ("softmax", "attend"):
+        op = next(op for op in traced.graph.ops if op.kind == kind)
+        assert (op.attrs["keys"], op.attrs["queries"]) == (Mono(), Mono()), kind
 
 
 @pytest.mark.parametrize("grown", ["query", "key"])

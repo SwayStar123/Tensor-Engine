@@ -855,8 +855,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
        rejects (Dynamo keeps the computation).
-       Traced pair counts (`keys` / `queries`) fall back to the full extents when a pointwise op or reshape sits between a
-       keymask and its softmax (`plain_rows` has the same structural limit).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
@@ -1375,7 +1373,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   also hit `warningAsError` deprecations on v4.34.1.
 
 - **Primitive hook review** (at the frontier merge). `frontier-arch` adds base-class hooks: `copy_axes`,
-  `deferred_inputs`, `pair_counts`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
+  `deferred_inputs`, `pair_counts`, `keeps_support`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
   `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
   whether a smaller set of concepts (e.g. one description of which axes an op reads, sums and keeps) subsumes them.
   Cloud wave 2 added `first_step`, `first_step_excluded` (T11), `equivariant`, `copy_flow` (T12) and `invariance` (the

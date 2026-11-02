@@ -1123,6 +1123,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
+    from .primitives.base import note_through
     from .torch_model import param_groups
     from .torch_ops import ENCODINGS
 
@@ -1160,6 +1161,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
         y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
+        note_through(op, ctx)
+        note_through(op, ctx1)
         rule = of(op).first_step(op, xs, y, sc)
         factor = model.op_scale.get((op, layer), 1.0)
         if factor != 1.0:

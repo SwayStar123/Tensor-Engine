@@ -1,8 +1,8 @@
 # Done
 - **Attention query counts (2026-11-02).** The keys' and values' gradients read the queries that see each key
-  (`attrs["queries"]`, `Primitive.pair_counts`; claims.KEYMASK_ATTENDING_COUNTS: a window's min(w, Q), else Q) and
-  gate their regimes on it; the frontend records it from the traced mask. The five fixed-sequence zoo graphs no longer
-  state them (103 parameters before).
+  (`attrs["queries"]`, `Primitive.pair_counts`, through `keeps_support` ops: a window's min(w, Q), block causality's Q,
+  top-k's routed max(1, Q k / K) under balanced exposure) and gate their regimes on it; the frontend records it from
+  the traced mask. The five fixed-sequence zoo graphs no longer state them (103 parameters before).
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;

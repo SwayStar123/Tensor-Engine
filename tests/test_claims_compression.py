@@ -14,6 +14,8 @@ import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims import compression as C
+from tensor_engine.claims import routing
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.compression import (AREA, BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CLAIMS,
                                               CONVEX_MEAN_PLUS_NOISE, KEYMASK_ATTENDING_COUNTS, KEYMASK_RESTRICTION,
                                               KEYMASK_VISIBLE_COUNTS, SINK_SOFTMAX_NORMALISATION)
@@ -173,12 +175,6 @@ def test_attending_counts_by_brute_force():
     for T, r in itertools.product(range(1, 20), range(1, 6)):
         for i in range(T // r):
             assert sum(1 for t in range(T) if i < t // r) == T - r * (i + 1)
-    generator = torch.Generator().manual_seed(0)
-    for Q, K, k in ((5, 7, 3), (8, 4, 4), (6, 9, 1)):
-        chosen = torch.rand(Q, K, generator=generator).topk(k, dim=1).indices
-        assert int(torch.zeros(Q, K, dtype=torch.bool).scatter(1, chosen, True).sum(dim=0).max()) <= Q
-        shared = torch.rand(1, K, generator=generator).topk(k, dim=1).indices.expand(Q, k)
-        assert int(torch.zeros(Q, K, dtype=torch.bool).scatter(1, shared, True).sum(dim=0).max()) == Q
 
 
 # ---------------------------------------------------------------- (c) the rules compute from the claims
@@ -245,8 +241,14 @@ def test_keymask_reads_its_claims(monkeypatch):
     patch_claim(monkeypatch, C, "KEYMASK_ATTENDING_COUNTS",
                 _with_terms(KEYMASK_ATTENDING_COUNTS, ((("queries", F(2)),),)))
     fresh = g.contract(x, x, over=d, name="s2")
-    picked = g.keymask(fresh, "m3", "topk", selector=fresh, count=g.dim("k", width=1)).producer
-    assert picked.attrs["queries"] == fresh.producer.attrs["queries"] == 2 * Mono.of(seq=1)
+    blocked = g.keymask(fresh, "m3", "blocks", block=block).producer
+    assert blocked.attrs["queries"] == fresh.producer.attrs["queries"] == 2 * Mono.of(seq=1)
+    # top-k reads the routed count max(1, Q k / K) (claims.ROUTED_EFFECTIVE_POSITIONS): Q = K = seq, k = width
+    patch_claim(monkeypatch, routing, "ROUTED_EFFECTIVE_POSITIONS",
+                _with_terms(ROUTED_EFFECTIVE_POSITIONS, ((), (("positions", F(1)), ("top", F(2)), ("members", F(-1))))))
+    fresh = g.contract(x, x, over=d, name="s3")
+    picked = g.keymask(fresh, "m4", "topk", selector=fresh, count=g.dim("k", width=1)).producer
+    assert picked.attrs["queries"] == fresh.producer.attrs["queries"] == Mono.of(width=2)
 
 
 # ---------------------------------------------------------------- (d) Lean templates

@@ -32,9 +32,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from .. import provenance, rulelang
-from ..assumptions import Stated
-from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS
-from ..exponents import ONE, Mono, mono_min
+from ..assumptions import BALANCED_EXPOSURE, Stated
+from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
+from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
@@ -55,7 +55,10 @@ class Keymask(Primitive):
     affine = True
     first_step_excluded = None
 
-    assumes = (SELECTION_FIXED,)
+    assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
+
+    def stated(self, op, assumptions=None):
+        return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
 
     builders = ("keymask",)
 
@@ -79,7 +82,9 @@ class Keymask(Primitive):
         every head). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
         count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
         claims.KEYMASK_VISIBLE_COUNTS). ``queries``: how the number of queries seeing a key grows (default, from the
-        input's query count Q, claims.KEYMASK_ATTENDING_COUNTS: the largest column count). The producing contraction's ``keys`` / ``queries`` become them."""
+        input's query count Q: a window's min(w, Q) and block causality's Q, claims.KEYMASK_ATTENDING_COUNTS; top-k's
+        max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). The
+        producing contraction's ``keys`` / ``queries`` become them."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
@@ -99,10 +104,13 @@ class Keymask(Primitive):
         counts = {} if producer is None else producer.attrs
         before = pair_counts(scores) or PairCounts(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
         if queries is None:
-            largest = mono_min([default, before.queries]) if mode == "window" else before.queries
-            if not isinstance(largest, Mono):
-                raise ValueError(f"keymask {name}: window {default} and query count {before.queries} are incomparable")
-            queries = KEYMASK_ATTENDING_COUNTS.exponent(queries=largest)[0]
+            # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure
+            found = (mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=before.queries, top=default,
+                                                                  members=before.keys)) if mode == "topk" else
+                     mono_min([default, before.queries]) if mode == "window" else before.queries)
+            if not isinstance(found, Mono):
+                raise ValueError(f"keymask {name}: the queries seeing a key ({found}) grow differently by direction")
+            queries = found if mode == "topk" else KEYMASK_ATTENDING_COUNTS.exponent(queries=found)[0]
         if producer is not None and "keys" in producer.attrs:
             # the masked scores' gradient is zero: the contraction's backward sums over the visible pairs only
             producer.attrs.update(keys=keys, queries=queries)
@@ -116,7 +124,8 @@ class Keymask(Primitive):
     rule_set = rulelang.RuleSet(
         "keymask", forward=claim("KEYMASK_RESTRICTION", x=X), delta=present("KEYMASK_RESTRICTION", x=DX),
         backward=(claim("KEYMASK_RESTRICTION", x=G),))
-    claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS")  # its builder reads the counts
+    claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS",       # its builder reads
+                                  "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
 
     def pair_counts(self, op):
         return PairCounts(op.attrs["keys"], op.attrs["queries"])

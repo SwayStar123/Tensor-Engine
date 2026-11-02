@@ -266,24 +266,39 @@ def _keymask_graph(mode, seq=T, count=4):
     return g, {op.output.name: op for op in g.ops}
 
 
-def _shared_selector(Tq, Tk):
-    """A selector that ranks the keys identically for every query (the learned selector that picks the same keys for all
-    queries, which attains the largest column count)."""
-    return torch.rand(Tk, generator=torch.Generator().manual_seed(0)).expand(Tq, Tk)
+def _independent_selector(Tq, Tk):
+    """A selector whose rows are independent and exchangeable over the keys: each key is selected at the balanced
+    fraction k / K of the queries, independently across queries (BALANCED_EXPOSURE)."""
+    return torch.rand(Tq, Tk, generator=torch.Generator().manual_seed(0))
 
 
-# case: (graph mode, graph count, executed visibility at the given sizes, the axes' (small, large) sizes)
+def _largest_column(shown):
+    return float(shown.sum(dim=0).max())
+
+
+def _selected_column_mean(shown):
+    """The mean number of queries that select a selected key (claims.ROUTED_EFFECTIVE_POSITIONS' M)."""
+    columns = shown.sum(dim=0)
+    return float(columns[columns > 0].float().mean())
+
+
+# case: (graph mode, graph count, executed visibility at the given sizes, the statistic the count states, the axes'
+# (small, large) sizes)
 ATTENDING_CASES = {
-    "none": ("none", 4, lambda seq: torch.ones(seq, seq, dtype=torch.bool), {"seq": (64, 128)}),
-    "causal": ("causal", 4, lambda seq: torch.ones(seq, seq, dtype=torch.bool).tril(), {"seq": (64, 128)}),
-    "window_fixed": ("window", 4, lambda seq: visible("window", seq, seq, count=4), {"seq": (64, 128)}),
-    "window_grown": ("window", "grown", lambda seq: visible("window", seq, seq, count=seq // 4), {"seq": (64, 128)}),
+    "none": ("none", 4, lambda seq: torch.ones(seq, seq, dtype=torch.bool), _largest_column, {"seq": (64, 128)}),
+    "causal": ("causal", 4, lambda seq: torch.ones(seq, seq, dtype=torch.bool).tril(), _largest_column,
+               {"seq": (64, 128)}),
+    "window_fixed": ("window", 4, lambda seq: visible("window", seq, seq, count=4), _largest_column,
+                     {"seq": (64, 128)}),
+    "window_grown": ("window", "grown", lambda seq: visible("window", seq, seq, count=seq // 4), _largest_column,
+                     {"seq": (64, 128)}),
     "blocks": ("blocks", 4, lambda seq, compression: visible("blocks", seq, seq // compression, block=compression),
-               {"seq": (256, 512), "compression": (2, 4)}),
-    "topk_fixed": ("topk", 2, lambda seq: visible("topk", seq, seq, count=2, selector=_shared_selector(seq, seq)),
-                   {"seq": (64, 128)}),
+               _largest_column, {"seq": (256, 512), "compression": (2, 4)}),
+    "topk_fixed": ("topk", 2, lambda seq: visible("topk", seq, seq, count=2, selector=_independent_selector(seq, seq)),
+                   _selected_column_mean, {"seq": (256, 512)}),
     "topk_grown": ("topk", "grown", lambda seq: visible("topk", seq, seq, count=seq // 4,
-                                                        selector=_shared_selector(seq, seq)), {"seq": (64, 128)}),
+                                                        selector=_independent_selector(seq, seq)),
+                   _selected_column_mean, {"seq": (256, 512)}),
 }
 
 
@@ -298,25 +313,61 @@ def test_visible_keys_reach_the_contraction_softmax_and_attend():
 
 
 @pytest.mark.parametrize("case", ATTENDING_CASES)
-def test_attending_counts_are_the_executed_masks_largest_column_count(case):
-    """The queries that see a key (claims.KEYMASK_ATTENDING_COUNTS): the exponent of the largest column count of the
-    executed visibility, fitted from two sizes per scaling axis, is what the keymask, contract, softmax and attend
-    record as ``queries``."""
-    mode, count, executed, axes = ATTENDING_CASES[case]
+def test_attending_counts_are_the_executed_masks_column_counts(case):
+    """The queries that see a key: the exponent of the executed visibility's column count (the largest for a window,
+    block causality or no mask, claims.KEYMASK_ATTENDING_COUNTS; a selected key's mean for top-k under balanced
+    exposure, claims.ROUTED_EFFECTIVE_POSITIONS), fitted from two sizes per scaling axis, is what the keymask,
+    contract, softmax and attend record as ``queries``."""
+    mode, count, executed, statistic, axes = ATTENDING_CASES[case]
     base = {axis: sizes[0] for axis, sizes in axes.items()}
 
-    def largest_column(axis=None):
-        sizes = base if axis is None else {**base, axis: axes[axis][1]}
-        return int(executed(**sizes).sum(dim=0).max())
+    def column(axis=None):
+        return statistic(executed(**(base if axis is None else {**base, axis: axes[axis][1]})))
 
-    expected = Mono.from_dict({axis: F(round(4 * math.log(largest_column(axis) / largest_column())
-                                             / math.log(sizes[1] / sizes[0])), 4)
+    expected = Mono.from_dict({axis: F(round(4 * math.log(column(axis) / column()) / math.log(sizes[1] / sizes[0])), 4)
                                for axis, sizes in axes.items()})
     _, ops = _keymask_graph(mode, count=count)
     names = ("scores", "probs", "att") + (("masked",) if mode in ("window", "blocks", "topk") else ())
     assert set(names) <= set(ops), sorted(ops)
     for name in names:
         assert ops[name].attrs["queries"] == expected, name
+
+
+def _masked_then(op):
+    """``_keymask_graph("window")``'s scores, masked, then passed through ``op`` before a softmax and attend."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q, k, v = (g.linear(h, hd, name) for name in ("W_q", "W_k", "W_v"))
+    masked = g.keymask(g.contract(q, k, over=hd, name="scores"), "masked", "window", count=4)
+    probs = g.softmax(op(g, masked), "probs", mask="none")
+    return probs, g.attend(probs, v, "att")
+
+
+@pytest.mark.parametrize("op", [lambda g, s: g.scale(s, Mono.of(width=-1), "scaled"),
+                                lambda g, s: g.dropout(s, 0.1, "dropped")], ids=["scale", "dropout"])
+def test_pair_counts_pass_through_ops_that_keep_the_support(op):
+    """A positive scale or dropout keeps a masked score masked (`Primitive.keeps_support`): the softmax and attend after
+    it read the window's counts, not the graph's ``seq``."""
+    probs, att = _masked_then(op)
+    for tensor in (probs, att):
+        assert (tensor.producer.attrs["keys"], tensor.producer.attrs["queries"]) == (Mono(), Mono())
+
+
+def test_an_op_that_may_unmask_restricted_scores_fails_closed():
+    """tanh(-inf) = -1 makes a masked score visible again: a softmax over it has no derivable pair counts."""
+    with pytest.raises(ValueError, match="neither keeps their support"):
+        _masked_then(lambda g, s: g.act(s, "tanh", "capped"))
+
+
+def test_only_a_top_k_mask_states_its_selection_assumptions():
+    from tensor_engine.assumptions import BALANCED_EXPOSURE
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.keymask import SELECTION_FIXED
+    for mode in ("window", "blocks", "topk"):
+        _, ops = _keymask_graph(mode)
+        stated = of(ops["masked"]).stated(ops["masked"])
+        assert set(stated) == ({SELECTION_FIXED, BALANCED_EXPOSURE} if mode == "topk" else set()), mode
 
 
 def test_a_restricted_softmax_takes_no_mask_of_its_own():

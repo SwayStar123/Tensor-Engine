@@ -34,7 +34,7 @@ from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
 from .primitives import of
-from .primitives.base import Moments, weight_std
+from .primitives.base import Moments, note_through, weight_std
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -237,6 +237,7 @@ class GraphModel(torch.nn.Module):
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             y = of(op).predict(op, xs, ctx)
+            note_through(op, ctx)
             if make_unit and of(op).unit_constant and y[0] > 0:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             y = (y[0] * self.op_scale.get((op, layer), 1.0), y[1])

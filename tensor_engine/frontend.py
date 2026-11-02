@@ -4004,8 +4004,8 @@ class _Builder:
         return sum(t in op.inputs for op in self.g.ops)
 
     def traced_pair_counts(self, t: Tensor, query_sizes, key_sizes) -> PairCounts:
-        """The pair counts of a traced pairwise tensor: its own (`Primitive.pair_counts`, e.g. a key mask's), else every
-        query sees every key (the traced extents)."""
+        """The pair counts of a traced pairwise tensor (`primitives.base.pair_counts`, e.g. a key mask's through a scale),
+        else every query sees every key (the traced extents): no restriction reaches it."""
         return pair_counts(t) or PairCounts(self.factor(*key_sizes), self.factor(*query_sizes))
 
     def canonical_operand(self, n, x: Value, suffix: str, positions: int = 1) -> Value:

@@ -97,6 +97,14 @@ class Reshape(Gather, Primitive):
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 
+    def keeps_support(self, op):
+        # a feature regroup, or a permutation that leaves the position axes in place
+        if op.attrs.get("slice") or {"physical_index", "physical_shape"} & op.attrs.keys():
+            return False
+        layout = op.inputs[0].physical_layout
+        return "order" not in op.attrs or layout is not None and all(
+            op.attrs["order"][i] == i for i, axis in enumerate(layout) if not isinstance(axis, Dim))
+
     def exact_quantities(self, op):
         return ("forward", "grad", "delta") if self.keeps_entries(op) else ()
 

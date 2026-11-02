@@ -33,8 +33,8 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, Coherence, GradientScale,
-                           JointLaw, Stated)
+from ..assumptions import (BALANCED_EXPOSURE, COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, Coherence,
+                           GradientScale, JointLaw, Stated)
 from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..claims.core import ALL_INPUTS, gradient_of, read_under
@@ -65,17 +65,6 @@ FIXED_SELECTION = Stated(
     "output by their weight times the members' output difference at the positions whose k-th and (k+1)-th biased "
     "scores cross, which the rules do not count (a vanishing fraction of positions for a small step); the selection "
     "has no gradient (as executed), and a balancing bias moves the selection only")
-
-BALANCED_EXPOSURE = Stated(
-    "balanced exposure",
-    "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias or "
-    "quantile balancing enforces it): the values' gradient RMS over the members then gives each member's gradient "
-    "with exposure k / N. Selections at different positions are independent given the router (as the P_eff positions "
-    "are), so a member's parameter gradient sums over 1 + Binomial(P - 1, k / N) of them "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS); routers that specialise by sequence or domain correlate the selections and "
-    "raise that count. Unbalanced routing gives members different exposures (each its own lr / eps requirement), not "
-    "modelled.",
-    consequence=("routed_effective_positions",))
 
 
 class Route(Primitive):
