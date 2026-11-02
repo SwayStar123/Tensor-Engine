@@ -21,7 +21,7 @@ def ctlConst (T : ℕ) : ℝ := max (smallConst T window) (errConst T window) + 
 
 /-- The explicit D_T(y) of the rate. -/
 def rateConst (T : ℕ) (y : ℝ) : ℝ :=
-  512 * window + 16 * ctlConst T ^ 2 * (|y| + 1) ^ 2 + (107 + featProbConst) / 4
+  512 * window + 16 * ctlConst T ^ 2 * (|y| + 1) ^ 2 + 107 / 4
     + 16 * window ^ 2 * kernelProbConst + 16 * ctlConst T ^ 2
 
 lemma window_pos : 0 < window := div_pos two_pos K_pos
@@ -160,9 +160,8 @@ lemma one_le_rate_of_not_regime {T : ℕ} {y e : ℝ} (hn : 0 < n) (he : 0 < e) 
   have hnR : (0 : ℝ) < n := by exact_mod_cast hn
   have hB := window_pos
   have hC := ctlConst_pos T
-  have hrest : 0 ≤ (107 + featProbConst) / 4 + 16 * window ^ 2 * kernelProbConst
+  have hrest : 0 ≤ 107 / 4 + 16 * window ^ 2 * kernelProbConst
       + 16 * ctlConst T ^ 2 := by
-    have := featProbConst_nonneg
     have := kernelProbConst_nonneg
     positivity
   rw [le_div_iff₀ (by positivity), one_mul]
@@ -266,22 +265,21 @@ theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ}
     linarith
   have hbound : matsLaw 3 n bad ≤ ENNReal.ofReal (1 / n) + ENNReal.ofReal (1 / n) + ENNReal.ofReal (105 / n)
       + ENNReal.ofReal (kernelProbConst / (n * (e / (4 * window)) ^ 2))
-      + ENNReal.ofReal (featProbConst / n) + 0 + ENNReal.ofReal (1 / s0 ^ 2) := by
+      + 0 + 0 + ENNReal.ofReal (1 / s0 ^ 2) := by
     refine (measure_union_le _ _).trans (add_le_add ?_ (prob_out hn0 hs0pos))
     refine (measure_union_le _ _).trans (add_le_add ?_ (prob_out_atom hn0 y).le)
-    refine (measure_union_le _ _).trans (add_le_add ?_ (prob_features_zero hn0))
+    refine (measure_union_le _ _).trans (add_le_add ?_ (prob_features_zero hn0).le)
     refine (measure_union_le _ _).trans (add_le_add ?_ (prob_kernel hn0 (by positivity)))
     refine (measure_union_le _ _).trans (add_le_add ?_ (prob_v4 hn0))
     exact (measure_union_le _ _).trans (add_le_add (prob_op hn0) (prob_v2 hn0))
   refine (measure_mono hsub).trans (hbound.trans ?_)
-  have hf := featProbConst_nonneg
   have hk := kernelProbConst_nonneg
   simp only [add_zero]
   repeat rw [← ENNReal.ofReal_add (by positivity) (by positivity)]
   apply ENNReal.ofReal_le_ofReal
   have he4 : e ^ 2 ≤ 1 / 4 := by nlinarith
-  have hsum : 1 / (n : ℝ) + 1 / n + 105 / n + featProbConst / n ≤ (107 + featProbConst) / 4 / (n * e ^ 2) := by
-    rw [div_add_div_same, div_add_div_same, div_add_div_same, div_le_div_iff₀ hnR (by positivity)]
+  have hsum : 1 / (n : ℝ) + 1 / n + 105 / n ≤ 107 / 4 / (n * e ^ 2) := by
+    rw [div_add_div_same, div_add_div_same, div_le_div_iff₀ hnR (by positivity)]
     nlinarith
   have hker : kernelProbConst / (n * (e / (4 * window)) ^ 2)
       = 16 * window ^ 2 * kernelProbConst / (n * e ^ 2) := by field_simp; ring
