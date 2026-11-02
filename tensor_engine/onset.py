@@ -2,18 +2,18 @@
 (`orders`) their width orders step by step until they reach the derivation's steady orders.
 
 A structural-zero analysis over the graph with one small rule per primitive (`Primitive.forward_zero`,
-`backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at optimizer step k
-(theta_{k-1} -> theta_k) is nonzero iff its gradient at theta_{k-1} is, for every update transform with T(g) = 0 iff g = 0 (the pairing claims);
-weight decay keeps 0 at 0. A parameter whose gradient is identically zero at the fixed point of this analysis never
-moves: an exact saddle (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as
-a rate. "Generically" means: a sum of structurally nonzero terms is taken to be nonzero (no exact cancellation at the
-actual constants; analyticity makes cancellation non-generic).
+`backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at step k is nonzero iff its
+gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the pairing claims; weight decay keeps 0 at
+0). A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
+(zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate. Generically: a sum
+of structurally nonzero terms is nonzero (analyticity makes exact cancellation non-generic).
 
-Activations: phi(0) == 0 and phi'(0) == 0 are declared per activation (`activations.Activation`), checked against
-the executed functions. A function the frontend traces as a composition is analysed as that composition (cos as an
-offset by pi/2 then sin, `activations.SHIFTED`).
+Floats: a zero that is a product with an exact zero is exact in IEEE arithmetic under any rounding or summation order
+while every value is finite and no eps vanishes in the state dtype (`compounding.vanishes`); a zero by cancellation
+(`cancelled`) or identical copies (`copies.computed`) holds only in exact arithmetic (`assumptions.EXACT_CANCELLATION`).
 
-Used by `solve.derive` (kept free of the LP / witness machinery, see `nondegeneracy`).
+Activations declare phi(0) == 0 and phi'(0) == 0 (`activations.Activation`); a function traced as a composition is
+analysed as one (`activations.SHIFTED`). Used by `solve.derive` (kept free of the LP machinery, see `nondegeneracy`).
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
-from .assumptions import GradientScale, Propagation, Stated
+from .assumptions import ZERO_PRODUCTS, GradientScale, Propagation, Stated
 from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
@@ -135,13 +135,11 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
 
 
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
-    """Parameters the loss is invariant to, whatever their values, so their gradient is identically zero. A reverse
-    sweep of the ops' invariances (`Primitive.invariance`): a tensor is invariant to the transformations every consumer
-    is invariant to for its slot (the intersection; none for the loss's inputs), and a parameter is invariant (`ANY`) if
-    every use of it is. ``copies``: the dims along which each tensor's slices are identical (`_copies`), which some
-    invariances hold only at (a weighted read of identical copies is the weights' sum times the copy); default none,
-    the invariances of every block at every step (e.g. a bias the same at every position added to the keys of a
-    softmax, which only shifts every score of a query by one constant)."""
+    """Parameters the loss is invariant to whatever their values, so their gradient is identically zero (in exact
+    arithmetic: `assumptions.EXACT_CANCELLATION`): a reverse sweep of the ops' invariances (`Primitive.invariance`), a
+    parameter being invariant (`ANY`) if every use of it is. ``copies``: the dims along which each tensor's slices are
+    identical (`_copies`), at which some invariances hold only; default none, the invariances of every block at every
+    step (e.g. a position-constant bias on a softmax's keys)."""
     _, null, _ = invariances(graph, copies)
     return frozenset(p for p, flag in null.items() if flag)
 
@@ -176,14 +174,17 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
 
 
 def first_block_null(graph: Graph) -> frozenset[str]:
-    """Parameters whose gradient is identically zero in the first block of their stream (and not in every block), by copy
-    symmetry: the stream starts as identical copies, a weighted read of them is (the weights' sum) x, and a normalising
-    consumer ignores that scalar, so the weights, and everything that only makes them (the read gates, and the mixing
-    gates through an exact-column-sum mixing of identical streams), are not seen by the loss (`invariant_params` at the
-    first block's copies). Exact up to the norm's eps while the copies persist, which the first block's do (its input is the
-    embedding's copies, whatever the parameters); later blocks read streams the first write made distinct, so they are
-    not in this set."""
-    return invariant_params(graph, _copies(graph)) - invariant_params(graph)
+    """Parameters whose gradient is identically zero in the first block of their stream (and not in every block) by copy
+    symmetry: the stream starts as identical copies, a normalising consumer ignores a weighted read's scalar, so the
+    read and mixing gates are not seen by the loss (`invariant_params` at the first block's copies). Later blocks read
+    streams the first write made distinct. A cancellation (`cancelled`): in floats a rounding residue."""
+    return cancelled(graph) - invariant_params(graph)
+
+
+def cancelled(graph: Graph) -> frozenset[str]:
+    """Parameters whose gradient is zero by a cancellation, not a product with an exact zero: the loss's invariance,
+    at the first block's copies included (`invariant_params`, `first_block_null`)."""
+    return invariant_params(graph, _copies(graph))
 
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
@@ -239,19 +240,32 @@ class Onset:
         if self.never:
             raise DegenerateInit(
                 f"zero-initialised parameters {sorted(self.zero)} make the gradient of {self.never} identically "
-                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases). "
+                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases), exactly "
+                f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
                 "No rate is derived for them; change the init.")
         return self
 
 
-def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
-    """Structural onset analysis. Zero-initialised parameters: the graph's ``zero_init`` ones plus ``zero``
-    (as ``derive(init={name: "zero"})``); a pretrained one (`Param.pretrained`) is not zero, it carries what training
-    added. ``strict``: raise `DegenerateInit` on an exact saddle (else it is listed in ``Onset.never``)."""
-    zero = frozenset(zero) | {p for p, prm in graph.params.items() if prm.zero_init and not prm.pretrained}
+def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
+    """The parameters zero at init: the graph's ``zero_init`` ones plus ``zero`` (as ``derive(init={name: "zero"})``),
+    but no pretrained one (`Param.pretrained`: it carries what training added)."""
+    zero = set(zero)
     unknown = zero - set(graph.params)
     if unknown:
         raise ValueError(f"unknown parameters {sorted(unknown)}")
+    return frozenset(p for p, prm in graph.params.items() if (prm.zero_init or p in zero) and not prm.pretrained)
+
+
+def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
+    """The parameters zero at init (`zero_params`) and, by tensor name, whether each tensor is identically zero."""
+    params = zero_params(graph, zero)
+    return params, _zeros(graph, {p: p in params for p in graph.params})
+
+
+def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
+    """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
+    an exact saddle (else it is listed in ``Onset.never``)."""
+    zero = zero_params(graph, zero)
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}

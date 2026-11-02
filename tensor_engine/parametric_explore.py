@@ -11,9 +11,8 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          ParameterRegion, ParametricAtlas, ParametricBranch, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
 from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _charge_work,
-                                 _feasibility_cache, _has_symbolic_bounds, _linear_cell,
-                                 _parameter_point, _primitive, _region_failures, _strict_feasible,
-                                 _work_budget)
+                                 _has_symbolic_bounds, _linear_cell, _memoised_feasibility,
+                                 _parameter_point, _primitive, _region_failures, _strict_feasible, _work_budget)
 from .parametric_verify import (_branch_family, _certificate_outcome, _certificate_stage_values,
                                 _verify_status, certificate_primal, verify_atlas)
 
@@ -39,8 +38,8 @@ class _SparseFactorization:
         row = {column: value for column, value in form.items() if value}
         rhs = right
         for pivot, existing, existing_rhs in self.rows:
-            factor = row.pop(pivot, Fraction(0))
-            if not factor:
+            factor = row.pop(pivot, None)
+            if factor is None:              # the row holds only nonzero entries
                 continue
             for column, value in existing.items():
                 if column == pivot:
@@ -89,8 +88,9 @@ def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
     equations = [({pin.variable: Fraction(1)}, pin.value) for pin in family.pins]
     fixed_forms = {pin.variable: pin.value for pin in family.pins}
     stage_values = []
+    row_forms = [(row.form, Fraction(0)) for row in family.rows]
     for target, dual in zip(family.order, duals):
-        combined = combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined = combination(row_forms, dual)
         combined[target] = combined.get(target, Fraction(0)) - 1
         value = _affine_zero(len(parameter))
         for row, multiplier in dual.items():
@@ -444,13 +444,8 @@ def explore(family: ParametricFamily, max_regions: int | None = None) -> Paramet
             return explore(family)
         finally:
             _work_budget.reset(token)
-    if _feasibility_cache.get() is not None:
+    with _memoised_feasibility():
         return _explore(family)
-    token = _feasibility_cache.set({})
-    try:
-        return _explore(family)
-    finally:
-        _feasibility_cache.reset(token)
 
 
 def _explore(family: ParametricFamily) -> ParametricAtlas:

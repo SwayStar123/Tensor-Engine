@@ -19,12 +19,14 @@ Building an executable is memoised per process (`build_exe`), so modules sharing
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import shutil
 import struct
 import subprocess
 from pathlib import Path
 
+import filelock
 import pytest
 import torch
 
@@ -36,9 +38,16 @@ requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
 
 
 def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
-    """`lake <args>` in formal/ (text output)."""
-    return subprocess.run([LAKE, *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                          encoding="utf-8", timeout=timeout)
+    """`lake <args>` in formal/ (text output); builds of one checkout are serialised (concurrent ones race on the tree's
+    object files) by an OS lock under `formal/.lake`, released if the process dies; `timeout` bounds the lock wait and the run each."""
+    if args[0] == "build":
+        (FORMAL / ".lake").mkdir(exist_ok=True)
+        lock = filelock.FileLock(FORMAL / ".lake" / "build.lock", timeout=-1 if timeout is None else timeout)
+    else:
+        lock = contextlib.nullcontext()
+    with lock:
+        return subprocess.run([LAKE, *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              encoding="utf-8", timeout=timeout)
 
 
 def lean_file(path: str | Path, *options: str) -> subprocess.CompletedProcess:

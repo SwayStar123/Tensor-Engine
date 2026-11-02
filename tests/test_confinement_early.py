@@ -16,12 +16,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 BETAS = (0.9, 0.99)
 
 
-@pytest.fixture(autouse=True)
-def one_thread():
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(threads)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def _adam_steps(count, samples, seed=0):
@@ -29,12 +24,11 @@ def _adam_steps(count, samples, seed=0):
     (the executed rule: bias-corrected EMAs)."""
     b1, b2 = BETAS
     gen = torch.Generator().manual_seed(seed)
-    g = torch.randn(count, samples, generator=gen, dtype=torch.float64)
+    steps = torch.randn(count, samples, generator=gen, dtype=torch.float64)       # row k: g_k, then overwritten by u_k
     m, v = torch.zeros(samples, dtype=torch.float64), torch.zeros(samples, dtype=torch.float64)
-    steps = torch.empty(count, samples, dtype=torch.float64)
     for k in range(count):
-        m = b1 * m + (1 - b1) * g[k]
-        v = b2 * v + (1 - b2) * g[k] ** 2
+        m = b1 * m + (1 - b1) * steps[k]
+        v = b2 * v + (1 - b2) * steps[k] ** 2
         steps[k] = (m / (1 - b1 ** (k + 1))) / (v / (1 - b2 ** (k + 1))).sqrt()
     return steps
 

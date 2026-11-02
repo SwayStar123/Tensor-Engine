@@ -1,4 +1,5 @@
 """The LP loop of `solve._solve_axis` (sparse matrix, `scipy.optimize.milp`) and its per-`derive` memo."""
+import itertools
 import pickle
 import random
 import traceback
@@ -141,6 +142,27 @@ def test_memo_returns_copies():
         solve._solve_memo.reset(token)
 
 
+@pytest.mark.parametrize("with_desideratum", [False, True])
+def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
+    """Two infeasible solves of the same expressions under different reasons, in one memo: each conflict names the
+    rows of its own call, not those of the first."""
+    from tensor_engine.desiderata import Desideratum
+    desiderata = (Desideratum("non_lazy", (Affine(Mono.of(width=-5), ((B, F(1)),)), Affine(Mono.of(width=-6), ((B, F(1)),))),
+                              "b <= 5 or b <= 6"),) if with_desideratum else ()
+    token = solve._solve_memo.set({})
+    try:
+        conflicts = []
+        for names in (("first a <= -1", "first a >= 1"), ("second a <= -1", "second a >= 1")):
+            rows = [(expr, name) for (expr, _), name in zip(_rows([({A: 1}, -1), ({A: -1}, -1), ({B: -1}, 0)]),
+                                                            (*names, "b >= 0"))]
+            with pytest.raises(solve.Infeasible) as raised:
+                solve._solve_axis(rows, [A, B], [A, B], "width", {}, desiderata)
+            conflicts.append(set(raised.value.conflict.rows))
+        assert conflicts == [{"first a <= -1", "first a >= 1"}, {"second a <= -1", "second a >= 1"}]
+    finally:
+        solve._solve_memo.reset(token)
+
+
 @pytest.mark.parametrize("rows, expected", [([], "kUnbounded"), ([([1.0, 0.0], -1.0), ([-1.0, 0.0], -1.0)], "kInfeasible")])
 def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expected):
     """HiGHS may answer "unbounded or infeasible"; `_run` settles it (feasible rows: unbounded) and leaves the objective."""
@@ -193,17 +215,18 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
-                     lambda: (object(),), lambda d, w: True, unmet=unmet,
-                     conflicts=conflicts)
+                     lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
+                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
-        assert "HiGHS Infeasible; stability constraints are infeasible" in conflicts[ray]
+        assert "HiGHS Infeasible; stability constraints are infeasible" in str(conflicts[ray])
     else:
         assert conflicts == {} and set(unmet) == {ray}
-        assert "still violates" in unmet[ray]
-    assert "Fraction(" not in conflicts.get(ray, unmet.get(ray))
-    assert "{'" not in conflicts.get(ray, unmet.get(ray))
+        assert unmet[ray] == ("order solution kept: the enforced solution still violates non_lazy (the desiderata are "
+                              "not shown unattainable)")
+    reported = str(conflicts.get(ray, unmet.get(ray)))
+    assert "Fraction(" not in reported and "{'" not in reported
 
 
 def test_couplings_combine_independent_axis_groups(monkeypatch):
@@ -293,8 +316,9 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     order = [variable, left, right, sigma]
     pruning = solve.Pruning((), (), ())
     built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
-                        forward_attainment={}, imposed=(), pruning=pruning)
-    monkeypatch.setattr(solve, "_build", lambda *args: built)
+                        forward_attainment={}, imposed=(), pruning=pruning, terms={},
+                        frozen_terms=frozenset(), pieces={})
+    monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
 
     def evaluated(g, scales, assumptions, factors):
@@ -388,6 +412,8 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
+    """No shipped or zoo-variant model reaches the enforced-axis exact-check fallback (660 derivations), so a patched
+    `coupled_unmet` tests its reporting."""
     d = derive_for(mlp(), ADAM)
     assert d.unmet() == {}
     d.coupled_unmet["depth=1, width=1"] = "order solution kept: conflicting requirements"
@@ -450,26 +476,47 @@ def _feasible(exact_rows, n, pins=None):
     return result.status == 0
 
 
-def _deletion_filter(exact_rows, n, pins):
-    """The canonical conflict by its definition: in reverse row order, drop each row the remaining rows do not need."""
-    kept = list(range(len(exact_rows)))
-    for r in reversed(range(len(exact_rows))):
+def _some_case_feasible(elements, n, pins):
+    """Whether one choice of an alternative per element has a point (every choice tried)."""
+    return any(_feasible(list(case), n, pins) for case in itertools.product(*elements))
+
+
+def _deletion_filter(elements, n, pins):
+    """The canonical conflict by its definition: in reverse order, drop each element the remaining ones do not need,
+    then each pin the kept ones do not need."""
+    kept = list(range(len(elements)))
+    for r in reversed(range(len(elements))):
         rest = [i for i in kept if i != r]
-        if not _feasible([exact_rows[i] for i in rest], n, pins):
+        if not _some_case_feasible([elements[i] for i in rest], n, pins):
             kept = rest
-    return kept
+    held = dict(pins)
+    for i in sorted(pins, reverse=True):
+        free = {j: value for j, value in held.items() if j != i}
+        if not _some_case_feasible([elements[r] for r in kept], n, free):
+            held = free
+    return kept, sorted(held)
 
 
-def _random_infeasible_systems(count):
-    rng = random.Random(0)
+def _conflict(elements, n, pins):
+    kept, needed = solve._minimal_conflict(elements, n, pins)
+    return sorted(kept), needed
+
+
+def _random_row(rng, n):
+    return {i: F(rng.randint(-3, 3)) for i in range(n) if rng.random() < 0.6}, F(rng.randint(-3, 2))
+
+
+def _random_infeasible_systems(count, cases=False):
+    """Random infeasible elements (some with pins); with ``cases``, some of at most 8 elements have two alternatives."""
+    rng = random.Random(1 if cases else 0)
     while count:
         n = rng.randint(1, 4)
-        rows = [({i: F(rng.randint(-3, 3)) for i in range(n) if rng.random() < 0.6}, F(rng.randint(-3, 2)))
-                for _ in range(rng.randint(2, 12))]
-        pins = {0: F(rng.randint(-2, 2))} if rng.random() < 0.3 else {}
-        if not _feasible(rows, n, pins):
+        elements = [[_random_row(rng, n) for _ in range(2 if cases and rng.random() < 0.4 else 1)]
+                    for _ in range(rng.randint(2, 8 if cases else 12))]
+        pins = {i: F(rng.randint(-2, 2)) for i in range(n) if rng.random() < 0.25}
+        if not _some_case_feasible(elements, n, pins):
             count -= 1
-            yield rows, n, pins
+            yield elements, n, pins
 
 
 def test_conflict_rows_are_minimal():
@@ -477,7 +524,7 @@ def test_conflict_rows_are_minimal():
     order (row 1 is dropped since rows 0 and 2 still conflict) and every named row is needed."""
     rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
     exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
-    named = sorted(solve._minimal_conflict(exact, 2, {}))
+    named = _conflict([[row] for row in exact], 2, {})[0]
     assert named == [0, 2]
     assert not _feasible([exact[r] for r in named], 2)
     for dropped in named:
@@ -486,18 +533,22 @@ def test_conflict_rows_are_minimal():
         solve._solve_axis(rows, [A, B], [B], "width", {})
 
 
-def test_conflict_is_the_reverse_row_order_deletion_filter():
-    """On random infeasible systems (some with a pin) the named rows are exactly the plain reverse deletion filter's."""
-    for rows, n, pins in _random_infeasible_systems(80):
-        assert sorted(solve._minimal_conflict(rows, n, pins)) == _deletion_filter(rows, n, pins), (rows, pins)
+@pytest.mark.parametrize("cases", [False, True])
+def test_conflict_is_the_reverse_order_deletion_filter(cases):
+    """On random infeasible systems (some with pins; with ``cases``, some elements are case splits) the named elements
+    and pins are exactly the plain reverse deletion filter's."""
+    for elements, n, pins in _random_infeasible_systems(80, cases):
+        assert _conflict(elements, n, pins) == _deletion_filter(elements, n, pins), (elements, pins)
 
 
-def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch):
-    """Witnesses steered by random objectives (other vertices, as another HiGHS build may return) differ, yet the
-    named rows do not."""
-    systems = list(_random_infeasible_systems(20))
-    expected = [sorted(solve._minimal_conflict(*system)) for system in systems]
-    first_supports = [set() for _ in systems]
+@pytest.mark.parametrize("cases", [False, True])
+def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
+    """Witnesses steered by random objectives, and case splits chosen at random vertices (as another HiGHS build may
+    return), differ, yet the named elements and pins do not."""
+    systems = list(_random_infeasible_systems(20, cases))
+    expected = [_conflict(*system) for system in systems]
+    searches = [set() for _ in systems]
+    real = solve.Polyhedron
     for seed in range(5):
         rng = random.Random(seed)
         seen = []
@@ -507,18 +558,24 @@ def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch):
             seen.append(None if support is None else tuple(support))
             return support
 
+        class Vertex(real):
+            def maximize(self, objective, fixed=None):        # a random vertex of a box-bounded copy
+                box = [({i: F(sign)}, F(10**4)) for i in range(self.n) for sign in (1, -1)]
+                return real(self.rows + box, self.n).maximize({i: rng.uniform(-1, 1) for i in range(self.n)}, fixed)
+
         monkeypatch.setattr(solve, "farkas_support", steered)
+        monkeypatch.setattr(solve, "Polyhedron", Vertex)
         for k, system in enumerate(systems):
             seen.clear()
-            assert sorted(solve._minimal_conflict(*system)) == expected[k]
-            first_supports[k].add(seen[0])
-    assert sum(len(supports) > 1 for supports in first_supports) >= 5
+            assert _conflict(*system) == expected[k]
+            searches[k].add(tuple(seen))
+    assert sum(len(supports) > 1 for supports in searches) >= 5
 
 
 def test_a_conflict_of_pins_alone_is_minimal():
     """Pinning a = 1 against a <= 0 is infeasible with one row and no free variable, and dropping it is feasible."""
     exact = [({0: F(1)}, F(0)), ({1: F(1)}, F(5))]
-    assert sorted(solve._minimal_conflict(exact, 2, {0: F(1)})) == [0]
+    assert _conflict([[row] for row in exact], 2, {0: F(1)}) == ([0], [0])
 
 
 def _broken_witness(monkeypatch):
@@ -537,7 +594,7 @@ def _assert_every_read_raises(error):
         with pytest.raises(solve.CertificateValidationError, match=UNCERTIFIED):
             error.reason
         with pytest.raises(solve.CertificateValidationError, match=UNCERTIFIED):
-            solve._conflict(error)
+            solve._conflict(error, "")
 
 
 def test_conflict_is_computed_only_when_read(monkeypatch):
@@ -607,6 +664,36 @@ def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):
     assert "str() failed" not in text
 
 
+def test_a_too_small_witness_is_caught_by_the_exact_refutation(monkeypatch):
+    """A support that names only the first row lets the filter drop the second without a search; the kept row alone
+    has a point, which the final exact refutation finds."""
+    monkeypatch.setattr(solve, "farkas_support",
+                        lambda rows, n, pins, cost: None if farkas_support(rows, n, pins, cost) is None else [0])
+    exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
+    with pytest.raises(ValueError, match="the exact refutation of the conflict finds a point"):
+        solve._minimal_conflict([[row] for row in exact], 1, {})
+
+
+def test_an_unnamed_conflict_pickles_and_says_why(monkeypatch):
+    monkeypatch.setattr(solve, "MAX_CASES", 0)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(_rows([({A: 1}, -1), ({A: -1}, -1)]), [A], [A], "width", {})
+    assert raised.value.conflict is None
+    assert raised.value.reason.endswith("are infeasible; no conflict is named: the conflict search is too large")
+    copy = pickle.loads(pickle.dumps(raised.value))
+    assert copy.conflict is None and copy.reason == raised.value.reason and str(copy) == str(raised.value)
+
+
+def test_an_unexpected_conflict_error_is_raised_on_every_read():
+    def broken():
+        raise RuntimeError("search bug")
+
+    error = solve.Infeasible("x", find=broken)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="search bug"):
+            error.conflict
+
+
 def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):
     rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
 
@@ -639,7 +726,7 @@ def test_each_kept_row_is_proved_needed_by_an_exact_point(monkeypatch):
     monkeypatch.setattr(solve, "rational_point", broken)
     exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
     with pytest.raises(ValueError, match="could not reconstruct exact primal point"):
-        solve._minimal_conflict(exact, 1, {})
+        solve._minimal_conflict([[row] for row in exact], 1, {})
 
 
 @pytest.mark.parametrize("certifying", [False, True])
@@ -757,7 +844,7 @@ def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_th
     d = derive(g)
     assert d.issues == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
     assert d.params["W"].mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1)) and "mu[W]" in d.coupled
-    assert [note for note in d.joint_optimality_unchecked if "desiderata bind off the certified" in note]
+    assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note]
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
 
 

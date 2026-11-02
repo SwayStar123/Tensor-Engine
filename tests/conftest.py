@@ -1,6 +1,6 @@
 """Test-suite configuration: markers and shared fixtures.
 
-Markers only select tests; an unmarked run executes everything.
+Markers only select tests, except ``torch_threads(n)`` (run with n torch threads); an unmarked run executes everything.
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
@@ -9,76 +9,483 @@ Markers only select tests; an unmarked run executes everything.
 
 Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale per-user temp directory):
 
-    python -m pytest                                          # everything, serial
-    python -m pytest -n 8 --dist loadfile --basetemp=<dir>    # parallel; one worker per file (module fixtures are
-                                                              # computed once per file, not once per test)
-    python -m pytest -m "not lean"                            # no Lean toolchain needed
-    python -m pytest -m "not slow and not lean"               # the quick loop
+    python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier
+    python -m pytest -n 4 --dist loadfile --basetemp=<dir>   # everything: one worker per file, so module
+                                                             # fixtures are computed once per file, not per test
+    python -m pytest                                         # everything, serial
+    python -m pytest -m "not lean"                           # no Lean toolchain needed
+    python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
+    python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
+    ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
+Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
+work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
+import json
+import os
+import statistics
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
+
+# An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
+# torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
+if "PYTEST_XDIST_WORKER" in os.environ:
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    share = max(1, cores // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+    os.environ.setdefault("OMP_NUM_THREADS", str(share))
+
 import pytest
 import torch
 
+from tests import cached
 from tests.lean_runner import LEAN_SKIP_REASON
 
-# node ids (file::test, without parameters) of the tests that take more than ~10 s (measured serially in the full run
-# of the maintenance pass and review cleanup, on this machine; the Lean tests are `lean`, not listed here)
+ROOT = Path(__file__).parent.parent
+FILE_TIMES = Path(__file__).with_name("file_times.json")
+
+# tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
+# without them (a cached derivation is paid by whichever test asks first); the Lean tests are `lean`, not listed here.
+# An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
+# cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
+    "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden",
     "test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden",
     "test_claims_adam_batch.py::test_adam_batch_limit",
     "test_claims_adam_limit.py::test_adam_t_steps_limit",
+    "test_claims_adam_positions.py::test_engine_exponent_reading_matches_measured_gain[p2]",
     "test_claims_adam_relu.py::test_limit_has_no_atom_at_the_kinks",
+    "test_claims_adam_relu.py::test_relu_adam_t_steps_limit",
+    "test_claims_blocks.py::test_attention_witness_matches_limit[4-0.7]",
+    "test_claims_blocks.py::test_moe_topk_selection_frequency",
+    "test_claims_elementwise.py::test_logit_scale_step_is_order_one",
     "test_claims_limits.py::test_gp_kernel_recursion_numeric",
     "test_claims_limits.py::test_netsor_master_theorem_numeric",
-    "test_claims_muon_limit.py::test_muon_limit_numeric",
     "test_claims_nonsmooth.py::test_relu_mlp_init_limit_numeric",
+    "test_claims_positivity.py::test_attains_covers_every_returned_term",
+    "test_claims_positivity.py::test_every_returned_term_is_attributed",
+    "test_claims_positivity.py::test_forward_attainment_classifies_supported_graphs_during_derivation",
+    "test_claims_prenorm_depth.py::test_executed_stream_follows_the_depth_exponent",
     "test_claims_programs.py::test_degenerate_general_programs_numeric",
+    "test_claims_programs.py::test_master_theorem_reuse_numeric",
+    "test_claims_programs.py::test_mlp_sgd_step_limit_numeric",
+    "test_claims_programs.py::test_mlp_sgd_step_zero_loss_derivative_numeric",
     "test_claims_programs.py::test_transpose_master_theorem_and_gia_numeric",
     "test_claims_programs.py::test_two_input_mlp_kernel_numeric",
-    "test_coherence.py::test_gradient_rules_follow_the_envelopes_jointly",
+    "test_claims_schedules.py::test_shipped_detector_decisions_for_sign_and_orthogonal_steps[muon]",
+    "test_claims_solver.py::test_retained_searches_correspond_to_the_solve_requests",
+    "test_claims_trained_attention.py::test_value_independence_is_one_over_T",
+    "test_codegen.py::test_small_gpt_with_depth_and_weight_decay",
     "test_confinement_null.py::test_shipped_detector_is_calibrated_on_pure_noise",
-    "test_frontier_replicas.py::test_muon_gradients_do_not_grow_with_the_experts",
-    "test_frontier_replicas.py::test_replica_derives_without_issues",
+    "test_conformance.py::test_primitive_case[route-experts-adam]",
+    "test_conformance.py::test_primitive_case[route-experts-muon]",
+    "test_conformance.py::test_primitive_case[route-width-muon]",
+    "test_copies.py::test_positive_epsilon_keeps_the_certified_init_gate_gradients",
+    "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",
+    "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[growing_slot-adam]",
+    "test_cross_arch_toys.py::test_gate_search_converges[0.1]",
+    "test_damping_regime.py::test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth",
+    "test_depth_tied.py::test_a_tied_stream_is_read_per_stream_not_by_one_global_flag",
+    "test_depth_zero_init.py::"
+    "test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_term[hyper_residual]",
+    "test_depth_zero_init.py::test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not",
+    "test_depthmix.py::test_frontend_traces_block_attnres_along_width_and_depth",
+    "test_depthmix.py::test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block",
+    "test_desiderata.py::test_no_desideratum_is_imposed_through_an_unattained_gradient",
+    "test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable",
+    "test_dropout.py::test_stack_depth_noise_conformance[alpha-half]",
     "test_formalization_map.py::test_declared_certificate_bridges_exist_and_cover_every_certified_name",
-    "test_hdit.py::test_joint_optimality_is_unchecked_for_multi_axis_derivations",
+    "test_frontend.py::test_a_cls_token_is_an_embedding_of_one_constant_id",
+    "test_frontend.py::test_a_parameter_added_is_a_position_table_or_a_bias",
+    "test_frontend.py::test_combined_nanogpt_equivalent_corpus_matches_fx_and_export",
+    "test_frontend.py::test_depth_stacks_found_by_building_two_depths",
+    "test_frontend.py::test_flattening_position_axes_gives_one_position_axis",
+    "test_frontend.py::test_gpt_depth_from_plain_residual_code",
+    "test_frontend.py::test_param_groups_cover_every_block_of_a_deeper_model",
+    "test_frontend.py::test_shape_assert_uses_export_fallback_and_matches_fx_graph",
+    "test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_rules_export_the_exposure_the_clocks_use",
+    "test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_topk_changes_the_exported_exposure_constant",
+    "test_frontier_replicas_deepseek_v41_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v41_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_deepseek_v41_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v41_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_deepseek_v41_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v41_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_deepseek_v4_adam_muon.py::"
+    "test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability",
+    "test_frontier_replicas_deepseek_v4_adam_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v4_adam_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_kimi_k3.py::test_attnres_rules_carry_no_depth_factor_in_lr",
+    "test_frontier_replicas_kimi_k3.py::test_k3_norms_on_vanishing_inputs_carry_the_eps_note",
+    "test_frontier_replicas_kimi_k3.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_kimi_k3.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
+    "test_frontier_replicas_kimi_k3.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
+    "test_gpu_experiment_smoke.py::"
+    "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
+    "test_hdit.py::test_couplings_only_where_a_quantity_feeds_several_stacks",
+    "test_hdit.py::test_each_stack_derives_its_own_branch_scale",
     "test_hdit.py::test_hdit_depth_from_code_gives_each_stack_its_own_axis",
     "test_hdit.py::test_hdit_stacks_found_by_building_two_depths",
+    "test_hdit.py::test_hdit_traces_and_gets_consistent_width_rules",
+    "test_hdit.py::test_independent_level_widths_derive_cross_level_rules",
     "test_hdit.py::test_shared_conditioning_couples_stack_depths",
+    "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
+    "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
+    "test_lipschitz.py::test_exactly_these_rules_are_unbounded",
+    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_push]",
+    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_read]",
+    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_stack]",
+    "test_lipschitz.py::test_primitive_bounds_hold[conformance:hyper_residual]",
+    "test_lipschitz.py::test_primitive_bounds_hold[gpt]",
+    "test_lipschitz.py::test_primitive_bounds_hold[multi_stream]",
+    "test_lipschitz.py::test_primitive_bounds_hold[transformer]",
     "test_lr_free.py::test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half",
+    "test_lr_free.py::test_anytime_does_not_fire_on_a_random_walk",
     "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
-    "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
+    "test_lr_free.py::test_anytime_first_check_is_at_the_first_window_and_calibrated_on_noise",
+    "test_normalized_stream_depth.py::test_finite_width_offsets_match_the_tangent_rms_replacements",
+    "test_normalized_stream_depth.py::test_flip_curvature_matches_the_exact_in_lr_width_limit",
+    "test_normalized_stream_depth.py::test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
+    "test_normalized_stream_depth.py::test_kink_coefficient_matches_a_finite_width_monte_carlo",
+    "test_normalized_stream_depth.py::test_output_identifies_base_learning_rate",
+    "test_optimizer_references.py::test_normuon_lr_given_depth_mup_branches",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
-    "test_rule_findings.py::test_trained_tangential_share_excludes_the_inverse_width_rate",
+    "test_optimizer_state.py::test_pure_noise_muon_resumes_with_a_cold_cache",
+    "test_optimizer_state.py::test_resumed_run_is_the_uninterrupted_run[lr_free]",
+    "test_param_groups.py::test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere",
+    "test_param_groups.py::test_frozen_parameters_get_no_group",
+    "test_param_groups.py::test_per_row_sphere_keeps_each_stream_vector_norm[stacks]",
+    "test_param_groups.py::test_traced_module_trains_with_engine_optimizer_on_the_sphere[hyperp]",
+    "test_param_groups.py::test_traced_module_trains_with_engine_optimizer_on_the_sphere[row_sphere]",
+    "test_param_groups.py::test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer",
+    "test_piecewise.py::test_an_evaluation_projects_to_the_evaluation_on_sampled_rays[moe_muon]",
+    "test_pretrained_pins.py::test_pinning_changes_nothing_where_the_derivations_agree",
+    "test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new",
+    "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer0]",
+    "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer1]",
+    "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory[script2]",
+    "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter[engine-deepseek]",
+    "test_release_train.py::test_release_dims_trace_derives_and_sparse_execution_matches",
+    "test_routing.py::test_granularity_conformance_muon",
+    "test_routing.py::test_moe_block_derives_and_states_its_assumptions[hyperp]",
+    "test_routing.py::test_moe_block_derives_and_states_its_assumptions[muon]",
+    "test_routing.py::test_router_dependent_weights_follow_the_routed_count_exponent",
     "test_rule_findings.py::test_sharp_attention_keeps_the_score_lrs",
+    "test_rule_findings.py::test_trained_tangential_share_excludes_the_inverse_width_rate",
     "test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale",
-    "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
+    "test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners",
+    "test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
+    "test_rulecheck_differential_attributes_core.py::test_attribute_mutation_corpora_leave_shared_cache_untouched",
+    "test_rulecheck_differential_attributes_core.py::test_attribute_witness_search_restores_owner_attributes",
+    "test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
+    "test_rulecheck_differential_attributes_core.py::test_every_modelled_rule_attribute_has_a_protocol_encoding",
+    "test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
+    "test_rulecheck_differential_attributes_core.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage",
+    "test_rulecheck_differential_attributes_core.py::test_helper_only_attribute_read_fails_encoding_coverage",
+    "test_rulecheck_differential_attributes_core.py::test_init_only_helper_attribute_read_fails_encoding_coverage",
+    "test_rulecheck_differential_attributes_core.py::test_lean_below_merged_kinds_are_exercised",
+    "test_rulecheck_differential_attributes_core.py::test_other_owner_helper_attribute_read_fails_encoding_coverage",
+    "test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches",
+    "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
+    "test_rules_data.py::test_coupled_envelope_round_trip",
+    "test_rules_data.py::test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",
+    "test_sampled_walk_square.py::test_sampled_walk_is_bitwise_stable_when_its_cache_grows_square",
+    "test_sde_post_filter.py::test_fixed_beta_transfer_prediction_and_measurements",
+    "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor-deep_modern]",
+    "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-deep_modern]",
+    "test_second_moment.py::test_derive_and_execute_on_zoo_models[adam_mini-deep_modern]",
+    "test_shard.py::test_shards_partition_the_collection_into_whole_files",
+    "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_adam",
+    "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_sgd",
+    "test_step_constants_1.py::test_hyperp_head_and_embedding_gains_on_the_sphere",
+    "test_step_constants_2.py::test_function_space_groups_aligned_part_matches_measurement",
+    "test_streammix.py::test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient[False]",
+    "test_streammix.py::test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient[True]",
+    "test_streammix.py::test_hyper_residual_derived_multiplier_and_depth_rules",
+    "test_streammix.py::test_hyper_residual_reports_the_executed_mixing",
+    "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",
+    "test_tp_exact_zeros.py::test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
+    "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
+    "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
+    "test_tp_primitives.py::test_frozen_per_copy_parameter_has_no_update_readiness_dependency",
+    "test_tp_primitives.py::test_grouped_heads_limit",
+    "test_tp_primitives.py::test_hyper_residual_limit",
+    "test_tp_primitives.py::test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term",
+    "test_tp_primitives.py::test_moe_limit[adam]",
+    "test_tp_primitives.py::test_moe_limit[muon]",
+    "test_tp_primitives.py::test_ready_copy_deviation_orders_are_reported",
+    "test_tp_primitives.py::test_residual_gate_transient_disagreements_are_reported",
+    "test_uniqueness.py::test_every_witness_is_exact",
+    "test_uniqueness.py::test_the_gauge_fixed_corollary_holds_for_the_engines_solver[NgptAdam]",
+    "test_uniqueness_anomalies.py::test_ngpts_readout_is_a_bounded_choice_without_the_desiderata",
+    "test_uniqueness_anomalies.py::"
+    "test_the_branch_multiplier_is_a_choice_without_the_desiderata_and_determined_with_them",
+    "test_uniqueness_anomalies.py::test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs",
+    "test_verify_power_lines_decay.py::test_power_lines_recursion_checks_finite_duration_diagnostics",
+    "test_xarch_smoke.py::test_anytime_arm_is_the_shipped_optimizer",
+    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-lora]",
+    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-vit]",
+    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-lora]",
+    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-vit]",
 ))
+
+# files whose own-process peak RSS exceeds 2 GB (measured in PRs #46, #60): two overlapping ones were OOM-killed
+# (workers of 4.6 and 4.5 GB in a 14 GB cgroup at -n 4), so under `--dist loadfile` they share one scope
+HEAVY = frozenset(f"tests/{name}" for name in (
+    "test_claims_blocks.py",
+    "test_copy_sum.py",
+    "test_release_train.py",
+    "test_rulecheck_differential_attributes_core.py",
+    "test_tp_limit.py",
+))
+HEAVY_SCOPE = "heavy files"
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
+    parser.addoption("--write-file-times", action="store_true",
+                     help="merge this run's durations per file into tests/file_times.json (a complete run)")
+    parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
+                     help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
+
+
+# (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
+PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
+                       ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
+                       ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"))
+
+
+class FileTimes:
+    """Sums the durations of every test report per file and merges them into the table at session end, provided
+    the run completed, every collected test reported, and the tests that failed (in their call phase) are exactly
+    ``expected``."""
+
+    def __init__(self, expected):
+        self.expected = set(expected)
+        self.failed = set()     # (node id, phase)
+        self.collected = set()
+        self.reported = set()
+        self.seconds = {}
+
+    def pytest_collection_finish(self, session):
+        self.collected.update(item.nodeid for item in session.items)
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_xdist_node_collection_finished(self, node, ids):
+        self.collected.update(ids)      # the xdist controller collects nothing itself
+
+    def pytest_runtest_logreport(self, report):
+        file = report.nodeid.split("::", 1)[0]
+        self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
+        self.reported.add(report.nodeid)
+        if report.failed:
+            self.failed.add((report.nodeid, report.when))
+
+    def pytest_collectreport(self, report):
+        if report.failed:
+            self.failed.add((report.nodeid, "collect"))
+
+    def refusal(self, exitstatus):
+        """Why the table must not be written; empty when it may be."""
+        if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
+            return f"exit status {exitstatus!s}"
+        unexpected = sorted(nodeid if when == "call" else f"{nodeid} ({when})" for nodeid, when in self.failed
+                            if not (when == "call" and nodeid in self.expected))
+        passed = sorted(self.expected - {nodeid for nodeid, when in self.failed if when == "call"})
+        unreported, uncollected = sorted(self.collected - self.reported), sorted(self.reported - self.collected)
+        parts = []
+        if unexpected:
+            parts.append(f"unexpected failures {unexpected}")
+        if passed:
+            parts.append(f"expected failures that did not fail {passed}")
+        if unreported:
+            parts.append(f"no report for collected tests {unreported}")
+        if uncollected:
+            parts.append(f"reports for tests that were not collected {uncollected}")
+        return "; ".join(parts)
+
+    def pytest_sessionfinish(self, session, exitstatus):
+        writer = session.config.get_terminal_writer()
+        refusal = self.refusal(exitstatus)
+        if refusal:
+            writer.line(f"--write-file-times: {refusal}, tests/file_times.json not written", yellow=True)
+            return
+        FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds),
+                                         indent=1) + "\n")
+        if self.expected:
+            writer.line(f"--write-file-times: written, expected failures: {sorted(self.expected)}", yellow=True)
+
+
+def merged_times(table, seconds):
+    """``table`` with the entries of the files that ran (``seconds``) replaced, in path order."""
+    return dict(sorted({**table, **{file: round(value, 1) for file, value in seconds.items()}}.items()))
 
 
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
-                 "reference: compares with a reference implementation that may not be installed"):
+                 "reference: compares with a reference implementation that may not be installed",
+                 "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
         config.addinivalue_line("markers", line)
+    shard = config.getoption("shard")
+    if shard is not None:
+        parse_shard(shard)
+    if config.getoption("expect_failure") and not config.getoption("write_file_times"):
+        raise pytest.UsageError("--expect-failure needs --write-file-times")
+    if config.getoption("write_file_times"):
+        partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)]
+        partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
+        if partial:
+            raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
+        if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
+            config.pluginmanager.register(FileTimes(config.getoption("expect_failure")))
 
 
-def pytest_collection_modifyitems(items):
+def parse_shard(text):
+    """`I/N` as (I, N) with 1 <= I <= N."""
+    try:
+        index, count = map(int, text.split("/"))
+    except ValueError:
+        raise pytest.UsageError(f"--shard expects I/N with integers, got {text!r}") from None
+    if not 1 <= index <= count:
+        raise pytest.UsageError(f"--shard I/N needs 1 <= I <= N, got {text!r}")
+    return index, count
+
+
+def file_weights(times, files):
+    """Seconds per file; a file missing from the table weighs the median of the table's files (1.0 if none).
+    Table entries without a file are ignored."""
+    known = [times[file] for file in files if file in times]
+    default = statistics.median(known) if known else 1.0
+    return {file: times.get(file, default) for file in files}
+
+
+def assign_shards(weights, count):
+    """File -> 0-based shard by greedy longest-processing-time (ties: path, then lowest shard)."""
+    loads = [0.0] * count
+    shard_of = {}
+    for file in sorted(weights, key=lambda file: (-weights[file], file)):
+        shard = loads.index(min(loads))
+        shard_of[file] = shard
+        loads[shard] += weights[file]
+    return shard_of
+
+
+def suite_files():
+    return [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").glob("test_*.py")]
+
+
+def select_shard(config, items):
+    """Keep the items of this shard's files. The assignment covers every test file on disk, never only the collected
+    ones, so the shards stay disjoint and complete whatever `-m`, `-k` or a collection difference selects."""
+    index, count = parse_shard(config.getoption("shard"))
+    shard_of = assign_shards(file_weights(json.loads(FILE_TIMES.read_text()), suite_files()), count)
+    kept, dropped = [], []
+    for item in items:
+        file = item.nodeid.split("::", 1)[0]
+        if file not in shard_of:
+            raise pytest.UsageError(f"--shard only splits tests/test_*.py files, got {file}")
+        (kept if shard_of[file] == index - 1 else dropped).append(item)
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = kept
+
+
+def scope_of(nodeid):
+    """The xdist work scope of a node id: the file, but one shared scope for the heavy files."""
+    file = nodeid.split("::", 1)[0]
+    return HEAVY_SCOPE if file in HEAVY else file
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config, log):
+    if config.getvalue("dist") != "loadfile":
+        return None
+    from xdist.scheduler import LoadFileScheduling
+
+    class LongestScopeFirst(LoadFileScheduling):
+        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), whatever
+        `--loadscope-reorder` says; a crashed test is not re-run, so the rest of its scope continues."""
+
+        def _split_scope(self, nodeid):
+            return scope_of(nodeid)
+
+        weights = None      # per file of the collection, read once at the first assignment
+
+        def _assign_work_unit(self, node):
+            if self.weights is None:
+                files = {*suite_files(), *(nodeid.split("::", 1)[0] for nodeid in self.collection)}
+                self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files))
+
+            def seconds(scope):
+                return sum(self.weights[file] for file in {nodeid.split("::", 1)[0]
+                                                           for nodeid, done in self.workqueue[scope].items()
+                                                           if not done})
+            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (-seconds(scope), scope)), last=False)
+            super()._assign_work_unit(node)
+
+        def remove_node(self, node):
+            workload = self.assigned_work[node]
+            crashed = next((nodeid for unit in workload.values() for nodeid, done in unit.items() if not done), None)
+            if crashed:
+                workload[self._split_scope(crashed)][crashed] = True    # xdist would re-queue it for the next worker
+            super().remove_node(node)
+            return crashed
+    return LongestScopeFirst(config, log)
+
+
+def is_slow(nodeid):
+    return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("shard") is not None:
+        select_shard(config, items)
     for item in items:
         if any(m.kwargs.get("reason") == LEAN_SKIP_REASON for m in item.iter_markers("skipif")):
             item.add_marker(pytest.mark.lean)
-        if item.nodeid.split("[", 1)[0] in SLOW:
+        if is_slow(item.nodeid):
             item.add_marker(pytest.mark.slow)
+    # the files with slow tests first (`--dist loadfile` orders its scopes by file_times.json itself)
+    slow_files = {item.nodeid.split("::", 1)[0] for item in items if item.get_closest_marker("slow")}
+    items.sort(key=lambda item: item.nodeid.split("::", 1)[0] not in slow_files)
+
+
+@contextmanager
+def torch_threads(count):
+    """Small matrices: few intra-op threads are faster, in particular on a loaded machine (restored afterwards)."""
+    threads = torch.get_num_threads()
+    torch.set_num_threads(count)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(threads)
 
 
 @pytest.fixture(scope="module")
 def one_thread():
-    """Small matrices: one intra-op thread is faster, in particular on a loaded machine (restored afterwards).
-    A module opts in with `pytestmark = pytest.mark.usefixtures("one_thread")`."""
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
+    """One torch thread for a module that opts in with `pytestmark = pytest.mark.usefixtures("one_thread")`."""
+    with torch_threads(1):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _marked_torch_threads(request):
+    """`@pytest.mark.torch_threads(n)` on a test, or `pytestmark` on a module: that test runs with n threads."""
+    marker = request.node.get_closest_marker("torch_threads")
+    if marker:
+        assert len(marker.args) == 1 and isinstance(marker.args[0], int) and not marker.kwargs, (
+            f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
+    with torch_threads(marker.args[0]) if marker else nullcontext():
+        yield
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _clear_caches_after_module():
     yield
-    torch.set_num_threads(threads)
+    cached.clear()
 
 
 @pytest.fixture

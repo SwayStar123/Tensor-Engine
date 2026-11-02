@@ -12,7 +12,9 @@ namespace TensorEngine
 #print axioms balanced_unit_rows_identity_holds
 #print axioms balanced_unit_rows_scaling_holds
 #print axioms balanced_diagonal_identity_holds
+#print axioms balanced_diagonal_step_rank_at_most_gradient_rank_holds
 #print axioms balanced_rank_one_sign_identity_holds
+#print axioms balanced_rank_one_sign_rank_one_step_is_sign_outer_product_holds
 #print axioms qk_clip_identity_holds
 #print axioms qk_clip_scaling_holds
 

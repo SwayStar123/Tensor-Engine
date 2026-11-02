@@ -3,6 +3,7 @@
    integrability hypotheses. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedAttention.GaussNet
+import TensorEngine.Proofs.SoftmaxMeasurable
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -128,26 +129,14 @@ theorem meas_dS (N : ℝ) (c : Fin 3) (hd : Fin (H N)) (s : Fin (T N)) :
   fun_prop
 attribute [fun_prop] meas_dS
 
-/-- The causal softmax row of measurable scores is measurable. -/
-theorem meas_softmax {Ω : Type*} [MeasurableSpace Ω] {T : ℕ} (qr : Fin T) (sc : Fin T → Ω → ℝ)
-    (hsc : ∀ j, Measurable (sc j)) (s : Fin T) :
-    Measurable (fun ω => causalSoftmaxRow qr (fun j => sc j ω) s) := by
-  simp only [causalSoftmaxRow_eq]
-  split_ifs
-  · refine Measurable.div (Real.measurable_exp.comp (hsc s)) (Finset.measurable_sum _ fun j _ => ?_)
-    split_ifs
-    · exact Real.measurable_exp.comp (hsc j)
-    · exact measurable_const
-  · exact measurable_const
-
 theorem meas_P (N : ℝ) (hd : Fin (H N)) (s : Fin (T N)) : Measurable (fun ω : Om N => (net N ω).P hd s) :=
-  meas_softmax _ _ (fun j => meas_S N hd j) s
+  measurable_causalSoftmaxRow _ (s := fun ω j => (net N ω).S hd j) (fun j => meas_S N hd j) s
 attribute [fun_prop] meas_P
 
 theorem meas_dP (N : ℝ) (c : Fin 3) (hd : Fin (H N)) (s : Fin (T N)) :
     Measurable (fun ω : Om N => (net N ω).dP c hd s) := by
   simp only [Inst.dP]
-  exact (meas_softmax _ (fun j ω => (net N ω).S hd j + (net N ω).dS c hd j)
+  exact (measurable_causalSoftmaxRow _ (s := fun ω j => (net N ω).S hd j + (net N ω).dS c hd j)
     (fun j => (meas_S N hd j).add (meas_dS N c hd j)) s).sub (meas_P N hd s)
 attribute [fun_prop] meas_dP
 

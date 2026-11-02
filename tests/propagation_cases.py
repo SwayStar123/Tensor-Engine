@@ -101,7 +101,7 @@ def frontier_graph(model: str, axes: tuple[str, ...] | None = None):
     rep = REPLICAS[model]
     trace_axes = rep.trace_axes if axes is None else {axis: rep.trace_axes[axis] for axis in axes}
     torch.manual_seed(0)
-    # Frontier hyper-connections contain fused cancellation paths whose executor gradients are not yet equivalent.
+    # graph only: the graph-equals-model check of these traces runs in `tests/frontier_replicas_shared.traced`
     return trace(lambda **kw: rep.build(**{**rep.defaults, **kw}),
                  lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
                  axes=trace_axes, check=False).graph
@@ -117,16 +117,21 @@ def text(m) -> str | None:
 
 
 def snapshot(graph, optimizer, assumptions: Assumptions | None = None, independent_of: tuple = ("depth",)) -> dict:
-    """The engine's exponents at every contraction of ``graph`` under ``optimizer``: for each use, its fans, the change of
-    its input and of its output, and its weight's init scale, update scale and gradient scale; and the issues the
-    derivation reported. ``independent_of``: the axes the init is required to be independent of (the test graphs'
-    depth stack; the traced frontier replicas are derived without, as `tests/test_frontier_replicas.py` does)."""
+    """`read_snapshot` of the derivation of ``graph`` under ``optimizer`` (or its error, if no stable parameterization
+    exists). ``independent_of``: the axes the init is required to be independent of (the test graphs' depth stack; the
+    traced frontier replicas are derived without, as `tests/frontier_replicas_shared.py` does)."""
     try:
         d = derive_for(graph, optimizer, assumptions or Assumptions(), init_independent_of=independent_of)
     except DerivationError as e:             # e.g. a reading under which no stable parameterization exists
         return {"error": str(e)}
+    return read_snapshot(d)
+
+
+def read_snapshot(d) -> dict:
+    """The engine's exponents at every contraction of the derivation's graph: for each use, its fans, the change of its
+    input and of its output, and its weight's init scale, update scale and gradient scale; and the issues reported."""
     uses = {}
-    for op in contractions(graph):
+    for op in contractions(d.graph):
         from tensor_engine.primitives.linear import read_fans
         fi, fo = read_fans(op)
         p = d.params[op.param.name]
