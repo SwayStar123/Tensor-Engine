@@ -397,7 +397,7 @@ def _same(f, g) -> bool:
     return _violation(f, g) is None and _violation(g, f) is None
 
 
-@lru_cache(maxsize=1 << 16)       # results are shared: callers copy a ray before handing it out
+@lru_cache(maxsize=1 << 16)       # results are shared: callers must not mutate a ray
 def _violation(f, g) -> dict[str, Fraction] | None:
     """Return a nonnegative ray where f > g, or None."""
     for group in f:
@@ -439,7 +439,7 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     return None
 
 
-@lru_cache(maxsize=1 << 14)       # a DeepSeek derivation makes 16k distinct keys; results are shared: callers copy a ray before handing it out
+@lru_cache(maxsize=1 << 14)       # a DeepSeek derivation makes 16k distinct keys; results are shared: callers must not mutate a ray
 def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     """Return a nonnegative ray positive on every row, or None."""
     if any(not r.powers for r in rows):
