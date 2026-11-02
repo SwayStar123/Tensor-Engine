@@ -102,7 +102,4 @@ lemma PseudoLipschitz.sq {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : 
         exact (abs_add_le _ _).trans (by linarith)
     _ = 2 * G * |L| * s ^ (2 * p + 1) * ‖u - u'‖ := by ring
 
-#print axioms pi_norm_le_sum_abs
-#print axioms sum_abs_comp_le
-
 end TensorEngine.Limits

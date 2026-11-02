@@ -185,22 +185,6 @@ theorem cvp_reindex {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)]
     CvP (fun m => μ (r m)) (fun m => X (r m)) a :=
   fun t ht => (h t ht).comp hr
 
-/-- A variable dominated on events of probability → 1 by one vanishing in probability vanishes in probability. -/
-theorem cvp_zero_of_le_on {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m, Measure (Ω m)}
-    {Y Z : ∀ m, Ω m → ℝ} {G : ∀ m, Set (Ω m)} (hZ : CvP μ Z 0)
-    (hG : Tendsto (fun m => μ m (G m)ᶜ) atTop (𝓝 0))
-    (h : ∀ᶠ m in atTop, ∀ ω ∈ G m, |Y m ω| ≤ Z m ω) :
-    CvP μ Y 0 := by
-  intro ε hε
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (by simpa using hG.add (hZ ε hε))
-    (Eventually.of_forall fun _ => zero_le)
-    (h.mono fun m hm => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
-  by_cases hg : ω ∈ G m
-  · right
-    simp only [Set.mem_ofPred_eq, sub_zero] at hω ⊢
-    exact hω.trans ((hm ω hg).trans (le_abs_self _))
-  · exact Or.inl hg
-
 /-- Hold the comparison profile fixed before refining it; no uniformity in j is needed. -/
 theorem two_limit
     {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)]
@@ -372,7 +356,6 @@ theorem irrational_ratio_witness :
 #print axioms rationalApproximant_spec
 #print axioms rationalProfile_domination
 #print axioms cvp_reindex
-#print axioms cvp_zero_of_le_on
 #print axioms two_limit
 #print axioms cvp_limit_unique
 #print axioms two_limit_cauchy
