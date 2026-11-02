@@ -1,6 +1,7 @@
 /- Deterministic, width-independent envelopes for every executed SGD step on a bounded LR set. -/
 import TensorEngine.Proofs.LearningRateTransfer.Init
 import TensorEngine.Proofs.LearningRateTransferOneStep
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 
 open Finset MeasureTheory Filter Topology
 
@@ -29,16 +30,13 @@ def cBound (κ b : ℝ) : ℕ → ℝ
 theorem vBound_nonneg (κ b : ℝ) (t : ℕ) : 0 ≤ vBound κ b t := by
   induction t with
   | zero => norm_num [vBound]
-  | succ t ih => dsimp [vBound]; positivity
+  | succ t ih =>
+    dsimp [vBound]
+    positivity
 
 theorem dBound_nonneg {κ : ℝ} (hκ : 0 ≤ κ) (b : ℝ) (t : ℕ) : 0 ≤ dBound κ b t := by
   unfold dBound
   positivity
-
-theorem wBound_nonneg (κ b : ℝ) (t : ℕ) : 0 ≤ wBound κ b t := by
-  cases t <;> simp only [wBound]
-  · norm_num
-  · positivity
 
 theorem cBound_nonneg {κ b : ℝ} (hκ : 0 ≤ κ) (hb : 0 ≤ b) (t : ℕ) : 0 ≤ cBound κ b t := by
   induction t with
@@ -70,7 +68,10 @@ theorem step_v_ms : ms (netStepV act dl η W U v ![1, 0]) ≤
   let z : Fin n → ℝ := fun i => netStepV act dl η W U v ![1, 0] i - v i
   have hz : ms z ≤ (b * D * κ) ^ 2 := ms_le_const hn
     (step_v_increment hD hab hn W U v hdl hη)
-  have he : netStepV act dl η W U v ![1, 0] = v + z := by funext i; dsimp [z]; ring
+  have he : netStepV act dl η W U v ![1, 0] = v + z := by
+    funext i
+    dsimp [z]
+    ring
   rw [he]
   have hsum := ms_add_le v z
   nlinarith

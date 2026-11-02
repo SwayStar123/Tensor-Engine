@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.LearningRateTransfer.AdaptiveFrozen
 import TensorEngine.Proofs.LearningRateTransfer.TrainParam
 import TensorEngine.Proofs.LearningRateTransferNet
+import TensorEngine.Proofs.Programs.General.X.MlpTExec
 
 open MeasureTheory Filter Topology
 

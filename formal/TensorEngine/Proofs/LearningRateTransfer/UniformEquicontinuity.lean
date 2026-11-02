@@ -1,7 +1,6 @@
 /- Global stochastic equicontinuity upgrades pointwise limits on compact parameter sets. -/
 import TensorEngine.Proofs.LearningRateTransfer.Equicontinuity
 import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityProductBound
-import TensorEngine.Proofs.Programs.InProb.Vec
 
 open MeasureTheory Set Filter Topology
 
@@ -31,22 +30,6 @@ theorem probEquicont_of_msEquicont_const {M : ℕ} {I : Set ℝ}
   rw [ms_const_eq_square (by omega)]
   simpa only [sq_abs] using (sq_le_sq₀ hε.le (abs_nonneg _)).mpr hbad
 
-theorem probEquicont_avg {M : ℕ} {I : Set ℝ}
-    {F : ∀ n, (Idx M n → ℝ) → ℝ → Fin n → ℝ} (hF : MsEquicont I F) :
-    ProbEquicont I (fun n Ws η => (∑ i, F n Ws η i) / n) := by
-  intro ε hε
-  obtain ⟨δ, hδ, hlim⟩ := hF (ε ^ 2) (sq_pos_of_pos hε)
-  refine ⟨δ, hδ, tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim
-    (fun _ => zero_le) (fun n => measure_mono ?_)⟩
-  rintro Ws ⟨η, hη, ζ, hζ, hdist, hbad⟩
-  refine ⟨η, hη, ζ, hζ, hdist, ?_⟩
-  have hs := (sq_le_sq₀ hε.le (abs_nonneg _)).mpr hbad
-  rw [sq_abs] at hs
-  have he : (∑ i, F n Ws η i) / n - (∑ i, F n Ws ζ i) / n =
-      (∑ i, (F n Ws η i - F n Ws ζ i)) / n := by rw [Finset.sum_sub_distrib, sub_div]
-  rw [he] at hs
-  exact hs.trans (InProb.avg_sq_le _)
-
 section Limit
 
 variable {M : ℕ} {I : Set ℝ} {F : ∀ n, (Idx M n → ℝ) → ℝ → ℝ} {f : ℝ → ℝ}
@@ -57,7 +40,9 @@ private lemma triangle_three (a b c d : ℝ) : |a - d| ≤ |b - a| + |b - c| + |
   calc
     |a - d| ≤ |a - b| + |b - d| := abs_sub_le _ _ _
     _ ≤ |a - b| + (|b - c| + |c - d|) := add_le_add_right (abs_sub_le _ _ _) _
-    _ = _ := by rw [abs_sub_comm a b]; ring
+    _ = _ := by
+      rw [abs_sub_comm a b]
+      ring
 
 include hpt
 
@@ -69,7 +54,9 @@ theorem limit_modulus_of_probEquicont {δ ε : ℝ}
   intro η hη ζ hζ hdist
   by_contra h
   let r := (|f η - f ζ| - ε) / 3
-  have hr : 0 < r := by dsimp [r]; linarith [lt_of_not_ge h]
+  have hr : 0 < r := by
+    dsimp [r]
+    linarith [lt_of_not_ge h]
   have hsum : Tendsto (fun n => matsLaw M n {Ws | ∃ η ∈ I, ∃ ζ ∈ I,
         |η - ζ| ≤ δ ∧ ε ≤ |F n Ws η - F n Ws ζ|} +
       (matsLaw M n {Ws | r ≤ |F n Ws η - f η|} +

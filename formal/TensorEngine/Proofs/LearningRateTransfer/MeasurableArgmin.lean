@@ -77,8 +77,13 @@ theorem minArgmin_isArgmin (x : X) :
   have hflip : Continuous (fun p : X × ℝ => loss p.1 (-p.2)) :=
     hf.comp (continuous_fst.prodMk continuous_snd.neg)
   have hmax := maxArgmin_isArgmin (loss := fun x η => loss x (-η)) (neg_le_neg hab) hflip x
-  refine ⟨⟨by dsimp [minArgmin]; linarith [hmax.1.2],
-    by dsimp [minArgmin]; linarith [hmax.1.1]⟩, ?_⟩
+  have hlo : a ≤ minArgmin loss a b x := by
+    dsimp [minArgmin]
+    linarith [hmax.1.2]
+  have hhi : minArgmin loss a b x ≤ b := by
+    dsimp [minArgmin]
+    linarith [hmax.1.1]
+  refine ⟨⟨hlo, hhi⟩, ?_⟩
   intro η hη
   simpa [minArgmin] using hmax.2 (-η) ⟨by linarith [hη.2], by linarith [hη.1]⟩
 

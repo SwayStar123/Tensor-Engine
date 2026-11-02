@@ -44,7 +44,7 @@ lemma hiddenPivot_ne_zero : hiddenPivot ≠ 0 := by
 lemma init_row3 (ξ : Fin 7 → ℝ) :
     zG mlpMat mlpTr (fun _ => 1) initPhi 7 initTheta ξ 3 = hiddenPivot * ξ 3 := by
   exact zG_first_use mlpMat mlpTr (fun _ => 1) initPhi
-    (k := 3) (by intro s hs; interval_cases s <;> decide) 7 (by norm_num) initTheta ξ
+    (k := 3) (fun s hs => by interval_cases s <;> decide) 7 (by norm_num) initTheta ξ
 
 /-- The limit loss is genuinely curved: its hidden-feature moment is strictly positive. -/
 theorem limitMoment_pos : 0 < limitMoment := by
@@ -72,7 +72,7 @@ theorem gaussianMoment_limit : ToConst gaussianMoment limitMoment := by
   simp only [gaussianMoment, featureMoment, gaussianU, net_h2, limitMoment]
   simpa only [mlpG, init_row3] using h
 
-/-- Arbitrary deterministic hidden-group rates; each may depend on width and the candidate base LR. -/
+/-- The executed first-step loss at readout LR η; the hidden rates do not enter it (`gaussianLoss_eq`). -/
 def gaussianLoss (rateU rateW : ℕ → ℝ → ℝ) (n : ℕ) (Ws : Idx 5 n → ℝ) (η : ℝ) : ℝ :=
   loss Real.tanh tanhDerivative 1 (rateU n η) (rateW n η) η (blk Ws 3) (gaussianU Ws) ![1, 0]
 
@@ -85,16 +85,6 @@ def gaussianOptimal (n : ℕ) (Ws : Idx 5 n → ℝ) : ℝ := (gaussianMoment n 
 
 lemma gaussianMoment_nonneg (n : ℕ) (Ws : Idx 5 n → ℝ) : 0 ≤ gaussianMoment n Ws :=
   div_nonneg (sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _)
-
-/-- The explicit optimizer is a global minimizer, including the zero-feature event. -/
-theorem gaussianOptimal_minimizes (rateU rateW : ℕ → ℝ → ℝ) (n : ℕ) (Ws : Idx 5 n → ℝ) :
-    ∀ η, gaussianLoss rateU rateW n Ws (gaussianOptimal n Ws) ≤ gaussianLoss rateU rateW n Ws η := by
-  intro η
-  simp only [gaussianLoss_eq, gaussianOptimal]
-  by_cases hq : gaussianMoment n Ws = 0
-  · simp [hq]
-  · rw [inv_mul_cancel₀ hq]
-    simpa using div_nonneg (sq_nonneg (η * gaussianMoment n Ws - 1)) (by norm_num : (0 : ℝ) ≤ 2)
 
 lemma inv_bad_subset {q ε x : ℝ} (hq : 0 < q) (hε : 0 < ε)
     (hx : ε ≤ |x⁻¹ - q⁻¹|) : min (q / 2) (ε * q ^ 2 / 2) ≤ |x - q| := by
@@ -131,7 +121,7 @@ lemma gaussian_argmin_eq (rateU rateW : ℕ → ℝ → ℝ) (n : ℕ) (Ws : Idx
   simpa only [loss, stepOutput_eq, mul_one, gaussianLoss_eq, gaussianOptimal, gaussianMoment]
     using harg (gaussianOptimal n Ws)
 
-/-- Every global argmin transfers, despite arbitrary hidden LR scaling. No convergence hypothesis is assumed. -/
+/-- Every global argmin of the first-step loss converges to 1/q. No convergence hypothesis is assumed. -/
 theorem gaussian_any_argmin_limit (rateU rateW : ℕ → ℝ → ℝ) (η : RV 5)
     (harg : ∀ n Ws a, gaussianLoss rateU rateW n Ws (η n Ws) ≤ gaussianLoss rateU rateW n Ws a) :
     ToConst η limitMoment⁻¹ := by
@@ -184,7 +174,7 @@ theorem gaussianLoss_error_bound (rateU rateW : ℕ → ℝ → ℝ) (n : ℕ) (
     _ ≤ B * |gaussianMoment n Ws - limitMoment| * (2 * (B + 1)) / 2 := by gcongr
     _ = _ := by ring
 
-/-- Uniform convergence in probability of the executed nonlinear loss, allowing arbitrary hidden LR exponents. -/
+/-- Uniform convergence in probability of the executed first-step loss on bounded LR sets. -/
 theorem gaussianLoss_uniform_limit (rateU rateW : ℕ → ℝ → ℝ) {B : ℝ} (hB : 0 ≤ B)
     {ε : ℝ} (hε : 0 < ε) :
     Tendsto (fun n => matsLaw 5 n {Ws | ∃ η : ℝ, |η| ≤ B ∧
@@ -198,7 +188,6 @@ theorem gaussianLoss_uniform_limit (rateU rateW : ℕ → ℝ → ℝ) {B : ℝ}
   have hb := gaussianLoss_error_bound rateU rateW n Ws hB hη
   nlinarith [abs_nonneg (gaussianMoment n Ws - limitMoment)]
 
-set_option maxHeartbeats 1000000 in
 lemma measurable_gaussianMoment (n : ℕ) : Measurable (gaussianMoment n) := by
   have hm := measurable_gvarsTM mlpMat mlpTr (fun _ => 1) (n := n)
     (meas_xM (fun _ => 1)

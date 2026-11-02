@@ -1,6 +1,6 @@
-/- A zero-readout MLP does not need maximal first-step learning rates in every group.
-   The finite-width statements use the executed `GenX` forward and gradient maps.
-   They apply to arbitrary hidden weights, including Gaussian weights. -/
+/- At a zero readout both hidden gradients vanish, so the executed first step leaves the hidden weights
+   unchanged and its loss does not depend on the hidden learning rates. Uses the executed `GenX` maps;
+   holds for arbitrary hidden weights, including Gaussian weights. -/
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 
@@ -66,7 +66,7 @@ def loss (act dact : ℝ → ℝ) (y ηU ηW ηV : ℝ)
     (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (x : Fin 2 → ℝ) : ℝ :=
   (stepOutput act dact y ηU ηW ηV W U x - y) ^ 2 / 2
 
-/-- Arbitrary width-dependent changes of the two hidden-group LR exponents leave this loss unchanged. -/
+/-- The first-step loss does not depend on the two hidden-group learning rates. -/
 theorem loss_hidden_rate_invariant (act dact : ℝ → ℝ)
     (y ηU ηW ηU' ηW' ηV : ℝ)
     (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (x : Fin 2 → ℝ) :

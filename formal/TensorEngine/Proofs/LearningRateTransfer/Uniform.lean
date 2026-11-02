@@ -1,109 +1,14 @@
-/- Compact uniform convergence from pointwise convergence and a common Lipschitz
-   bound holding with probability tending to one. Outer measures suffice. -/
+/- From uniform output convergence to uniform squared-loss convergence and argmin convergence. -/
+import Mathlib.Analysis.Normed.Order.Lattice
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Topology.MetricSpace.HausdorffDistance
 import TensorEngine.Proofs.LearningRateTransfer
-import TensorEngine.Proofs.LearningRateTransferNet
 
 open MeasureTheory Set Filter Topology
 
 noncomputable section
 
 namespace TensorEngine.LearningRateTransfer
-
-section Probability
-
-variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
-    (F : ∀ n, Ω n → ℝ → ℝ) (f : ℝ → ℝ) (I : Set ℝ)
-    (E : ∀ n, Set (Ω n)) (C : ℝ)
-    (hF : ∀ n, ∀ ω ∈ E n, ∀ η ∈ I, ∀ ζ ∈ I,
-      |F n ω η - F n ω ζ| ≤ C * |η - ζ|)
-    (hE : Tendsto (fun n => μ n (E n)ᶜ) atTop (𝓝 0))
-    (hpt : ∀ η ∈ I, ∀ ε > 0,
-      Tendsto (fun n => μ n {ω | ε ≤ |F n ω η - f η|}) atTop (𝓝 0))
-
-include hF hE hpt
-
-/-- A deterministic probability limit inherits a common Lipschitz constant. -/
-theorem limit_lipschitz_of_high_probability :
-    ∀ η ∈ I, ∀ ζ ∈ I, |f η - f ζ| ≤ C * |η - ζ| := by
-  intro η hη ζ hζ
-  by_contra h
-  have hgap : 0 < |f η - f ζ| - C * |η - ζ| := sub_pos.mpr (lt_of_not_ge h)
-  let ε := (|f η - f ζ| - C * |η - ζ|) / 3
-  have hε : 0 < ε := div_pos hgap (by norm_num)
-  have hsum : Tendsto (fun n => μ n (E n)ᶜ +
-      μ n {ω | ε ≤ |F n ω η - f η|} + μ n {ω | ε ≤ |F n ω ζ - f ζ|}) atTop (𝓝 0) := by
-    simpa using (hE.add (hpt η hη ε hε)).add (hpt ζ hζ ε hε)
-  have hone : (1 : ENNReal) ≤ 0 := ge_of_tendsto hsum (Eventually.of_forall fun n => by
-    have hcover : (univ : Set (Ω n)) ⊆ (E n)ᶜ ∪
-        ({ω | ε ≤ |F n ω η - f η|} ∪ {ω | ε ≤ |F n ω ζ - f ζ|}) := by
-      intro ω _
-      by_cases he : ω ∈ E n
-      · right
-        by_contra hbad
-        simp only [mem_union, mem_ofPred_eq, not_or, not_le] at hbad
-        have htri : |f η - f ζ| ≤ |F n ω η - f η| +
-            |F n ω η - F n ω ζ| + |F n ω ζ - f ζ| := by
-          calc
-            |f η - f ζ| = |-(F n ω η - f η) + (F n ω η - F n ω ζ) +
-                (F n ω ζ - f ζ)| := by ring_nf
-            _ ≤ |-(F n ω η - f η) + (F n ω η - F n ω ζ)| +
-                |F n ω ζ - f ζ| := abs_add_le _ _
-            _ ≤ (|-(F n ω η - f η)| + |F n ω η - F n ω ζ|) +
-                |F n ω ζ - f ζ| := add_le_add (abs_add_le _ _) le_rfl
-            _ = _ := by rw [abs_neg]
-        have hlip := hF n ω he η hη ζ hζ
-        dsimp [ε] at hbad
-        linarith
-      · exact Or.inl he
-    calc
-      (1 : ENNReal) = μ n univ := (measure_univ).symm
-      _ ≤ μ n ((E n)ᶜ ∪ ({ω | ε ≤ |F n ω η - f η|} ∪
-          {ω | ε ≤ |F n ω ζ - f ζ|})) := measure_mono hcover
-      _ ≤ μ n (E n)ᶜ + (μ n {ω | ε ≤ |F n ω η - f η|} +
-          μ n {ω | ε ≤ |F n ω ζ - f ζ|}) :=
-        (measure_union_le _ _).trans (add_le_add le_rfl (measure_union_le _ _))
-      _ = _ := (add_assoc _ _ _).symm)
-  exact (by norm_num : ¬ (1 : ENNReal) ≤ 0) hone
-
-/-- Pointwise convergence plus probabilistic equicontinuity gives compact uniform convergence. -/
-theorem uniform_of_high_probability_lipschitz (hI : IsCompact I) (hC : 0 ≤ C) :
-    ∀ ε > 0, Tendsto (fun n => μ n {ω | ∃ η ∈ I, ε ≤ |F n ω η - f η|}) atTop (𝓝 0) := by
-  intro ε hε
-  have hf := limit_lipschitz_of_high_probability μ F f I E C hF hE hpt
-  let r := ε / (4 * (C + 1))
-  have hr : 0 < r := div_pos hε (by positivity)
-  obtain ⟨S, hSI, hS, hcover⟩ := hI.finite_cover_balls hr
-  let N := hS.toFinset
-  have hN : ∀ η ∈ N, η ∈ I := fun η hη => hSI (hS.mem_toFinset.mp hη)
-  have hnet : ∀ η ∈ I, ∃ ζ ∈ N, |η - ζ| ≤ r := by
-    intro η hη
-    obtain ⟨ζ, hζ, hdist⟩ := mem_iUnion₂.mp (hcover hη)
-    exact ⟨ζ, hS.mem_toFinset.mpr hζ, (by simpa [Metric.mem_ball, Real.dist_eq] using hdist.le)⟩
-  have hsmall : ε / 2 + 2 * C * r ≤ ε := by
-    have hden : 0 < 4 * (C + 1) := by positivity
-    have heq : r * (4 * (C + 1)) = ε := div_mul_cancel₀ _ hden.ne'
-    nlinarith
-  have hsum : Tendsto (fun n => μ n (E n)ᶜ +
-      ∑ η ∈ N, μ n {ω | ε / 2 ≤ |F n ω η - f η|}) atTop (𝓝 0) := by
-    have hNsum := tendsto_finsetSum N (fun η hη => hpt η (hN η hη) (ε / 2) (by positivity))
-    simpa using hE.add hNsum
-  apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum
-    (fun _ => zero_le) (fun n => ?_)
-  have hsub : {ω : Ω n | ∃ η ∈ I, ε ≤ |F n ω η - f η|} ⊆
-      (E n)ᶜ ∪ {ω | ∃ η ∈ N, ε / 2 ≤ |F n ω η - f η|} := by
-    refine Subset.trans ?_ (uniform_bad_subset_net_bad (F n) f I N (E n) C r (ε / 2) hC hN hnet (hF n) hf)
-    rintro ω ⟨η, hη, hbad⟩
-    exact ⟨η, hη, hsmall.trans hbad⟩
-  refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add le_rfl ?_))
-  have hs : {ω : Ω n | ∃ η ∈ N, ε / 2 ≤ |F n ω η - f η|} =
-      ⋃ η ∈ N, {ω | ε / 2 ≤ |F n ω η - f η|} := by
-    ext ω
-    simp
-  rw [hs]
-  exact measure_biUnion_finset_le _ _
-
-end Probability
 
 lemma square_loss_error_le {x z y d B : ℝ} (hd : 0 ≤ d)
     (hx : |x - z| ≤ d) (hz : |z - y| ≤ B) :
@@ -222,6 +127,5 @@ theorem argmin_converges_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableSpace
 
 end TensorEngine.LearningRateTransfer
 
-#print axioms TensorEngine.LearningRateTransfer.uniform_of_high_probability_lipschitz
 #print axioms TensorEngine.LearningRateTransfer.argmin_converges_of_uniform
 #print axioms TensorEngine.LearningRateTransfer.argmin_set_converges_of_uniform

@@ -131,7 +131,9 @@ theorem exists_large_argmin (hn : 1000 ≤ n) (A : Fin n → Fin n → ℝ) (u v
   have hhi : 0 < R 2 := by
     dsimp [R]
     nlinarith
-  have hc : Continuous R := by dsimp [R]; fun_prop
+  have hc : Continuous R := by
+    dsimp [R]
+    fun_prop
   have hz := intermediate_value_Icc (by norm_num : (1 / 100 : ℝ) ≤ 2) hc.continuousOn
     (show (0 : ℝ) ∈ Set.Icc (R (1 / 100)) (R 2) from ⟨hlo.le, hhi.le⟩)
   obtain ⟨η, hη, he⟩ := hz

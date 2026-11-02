@@ -95,7 +95,9 @@ theorem adaptive_gvars_msClose (K : ℕ)
       gvarsT mat tr (X n Ws) n K Ws i s - gvarsT mat tr (X' n Ws) n K Ws i s) := by
     intro k
     induction k with
-    | zero => intro s hs; exact absurd hs (Nat.not_lt_zero _)
+    | zero =>
+        intro s hs
+        exact absurd hs (Nat.not_lt_zero _)
     | succ k ih =>
         intro s hs
         rcases (Nat.lt_succ_iff.mp hs).lt_or_eq with hlt | heq

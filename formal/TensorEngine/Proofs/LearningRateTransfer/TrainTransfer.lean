@@ -3,6 +3,7 @@ import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
 import TensorEngine.Proofs.LearningRateTransfer.TrainEquicontinuity
 import TensorEngine.Proofs.LearningRateTransfer.Uniform
 import TensorEngine.Proofs.LearningRateTransfer.UniformEquicontinuity
+import TensorEngine.Proofs.LearningRateTransferNet
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 
 open MeasureTheory Set Filter Topology

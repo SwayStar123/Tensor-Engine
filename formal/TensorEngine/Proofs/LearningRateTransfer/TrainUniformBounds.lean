@@ -31,14 +31,6 @@ variable {act dact dl : ℝ → ℝ} {κ b : ℝ}
     (T t : ℕ) {I : Set ℝ} (hI : ∀ η ∈ I, |η| ≤ b)
 
 include hκ hab hdb hl hl0 hI in
-theorem tState_readout_uniformMsBound :
-    UniformMsBound I (fun n (Ws : Idx (tK T + 1) n → ℝ) η =>
-      (tState act dact dl η T Ws t).2.2) := by
-  apply uniformMsBound_of_initialGood (vBound_nonneg κ b t)
-  intro n hn Ws hg η hη
-  exact (tState_bounds hκ hab hdb hl hl0 hn Ws hg.1 hg.2 (hI η hη) t).2.1
-
-include hκ hab hdb hl hl0 hI in
 theorem tState_delta2_uniformMsBound :
     UniformMsBound I (fun n (Ws : Idx (tK T + 1) n → ℝ) η =>
       netDelta2 act dact dl (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
@@ -47,15 +39,6 @@ theorem tState_delta2_uniformMsBound :
     (mul_nonneg (mul_nonneg (sq_nonneg _) (sq_nonneg _)) (vBound_nonneg κ b t))
   intro n hn Ws hg η hη
   exact tState_delta2_ms hκ hab hdb hl hl0 hn Ws hg.1 hg.2 (hI η hη) t
-
-include hκ hab hdb hl hl0 hI in
-theorem tState_output_uniformMsBound :
-    UniformMsBound I (fun n (Ws : Idx (tK T + 1) n → ℝ) η _ =>
-      netOut act (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-        (tState act dact dl η T Ws t).2.2 ![1, 0]) := by
-  apply uniformMsBound_of_initialGood (sq_nonneg (κ * Real.sqrt (vBound κ b t)))
-  intro n hn Ws hg η hη
-  exact ms_le_const hn (fun _ => tState_output_bound hκ hab hdb hl hl0 hn Ws hg.1 hg.2 (hI η hη) t)
 
 include hκ hab hdb hl hl0 hI in
 theorem tState_derivative_uniformMsBound :
@@ -83,8 +66,6 @@ end Train
 
 end TensorEngine.LearningRateTransfer.TrainBounds
 
-#print axioms TensorEngine.LearningRateTransfer.TrainBounds.tState_readout_uniformMsBound
 #print axioms TensorEngine.LearningRateTransfer.TrainBounds.tState_delta2_uniformMsBound
-#print axioms TensorEngine.LearningRateTransfer.TrainBounds.tState_output_uniformMsBound
 #print axioms TensorEngine.LearningRateTransfer.TrainBounds.tState_derivative_uniformMsBound
 #print axioms TensorEngine.LearningRateTransfer.TrainBounds.tState_readout_uniformEmpUI

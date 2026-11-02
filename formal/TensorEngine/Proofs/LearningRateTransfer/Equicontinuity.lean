@@ -146,7 +146,9 @@ theorem uniformEmpUI_of_msEquicont {M : ℕ} {I : Set ℝ}
       linarith [lt_of_not_ge hms]
   refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add le_rfl ?_))
   have hs : {Ws | ∃ η ∈ N, ε / 4 ≤ empTail (F n Ws η) (r η)} =
-      ⋃ η ∈ N, {Ws | ε / 4 ≤ empTail (F n Ws η) (r η)} := by ext Ws; simp
+      ⋃ η ∈ N, {Ws | ε / 4 ≤ empTail (F n Ws η) (r η)} := by
+    ext Ws
+    simp
   rw [hs]
   exact measure_biUnion_finset_le _ _
 

@@ -87,9 +87,11 @@ theorem exists_small_argmin (hn : 1000000 ≤ n) (A : Fin n → Fin n → ℝ) (
       ring
     rw [he]
     linarith
-  have hc : Continuous R := by dsimp [R]; fun_prop
+  have hc : Continuous R := by
+    dsimp [R]
+    fun_prop
   have hz := intermediate_value_Icc' (show (0 : ℝ) ≤ 1 / n by positivity) hc.continuousOn
-    (show (0 : ℝ) ∈ Set.Icc (R (1 / n)) (R 0) from ⟨hR1.le, by rw [hR0]; norm_num⟩)
+    (show (0 : ℝ) ∈ Set.Icc (R (1 / n)) (R 0) from ⟨hR1.le, zero_le_one.trans hR0.ge⟩)
   obtain ⟨η, hη, he⟩ := hz
   have ho : stepOutput (-1) η A u v + 1 = (f + 1) * R η := by
     rw [stepOutput_cubic hnpos]
