@@ -63,7 +63,7 @@ Running rounds (2026-11-02):
 - `task52-fast` → PR #87 (`cl-fast`, 4bbc88857): fast tier 15:28 → 12:07, full suite 1:03 → 0:42, a one-module Lean edit 2 h → 6:49; goldens byte-identical; 5 / 15 / 5 min targets not yet met. Independent review `review87` running; merge after it plus a local execution-golden check. Next round on `cl-fast2`: LP matrix once per prefix, parallel corpus, cross-file stores.
 - Formalisation rounds from pro answers (lead triage; all unverified until reviewed):
   - `task53-order-one-cert` → `cl-lr53-o2` (p4b): unconditional order-one transfer on the wide window [1, 5] via a chunked `decide +kernel` certificate.
-  - `p8-adam-uniform` → `cl-adam-uniform` (master): Adam all-time width limit.
+  - `p8-adam-uniform` → PR #94 (`cl-adam-uniform` → master): `adam_uniform_in_time` proved for the engine's Adam, but only qualitatively (η₀ ≈ 2⁻¹⁷⁰⁰⁰; the init event needs n ≳ 2⁸⁷). Fast tier 9549/0, build 4912. Self-check sent: a slack table for the constants, the gap for a practical version, a script for the magnitudes.
   - `p6-sp-no-transfer` → PR #93 (`cl-lr53-sp`): `sp_tanh_min_argmin_rate` (n·η̂_min → 1/K_SP, but the constant D ≈ 10²² is vacuous below n ≈ 5·10²²) plus the weak-form `sp_tanh_no_uniform_transfer`. The order-one branch a* stays open. Self-check sent: shrink D, try the stronger no-transfer form.
   - `p5-argmin-set` → PR #92 (`cl-lr53-set`): argmin-set transfer at every T, crossing-zero stability (proved instance only at T = 1), non-collapse at T = 1 only. Fast tier 8599/0, build 4957. Self-check sent: non-collapse at t ≥ 2 and a tighter c₀.
   - `p7-vardim-deg1` → `cl-vardim-pl1`: degree-1 pseudo-Lipschitz tests (x²) plus Lipschitz NETSOR⊤+.
