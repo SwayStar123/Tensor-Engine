@@ -1,10 +1,9 @@
 /- One instruction of a used-once NETSOR program: if the history averages obey a √n central limit theorem for
    every pseudo-Lipschitz test, so do the averages that include the fresh Gaussian coordinate, whose rows are
    √v̂ times iid standard noise given the history. -/
-import TensorEngine.Proofs.CLT.NetsorCLTRemainder
-import TensorEngine.Proofs.CLT.NetsorCLTFresh
 import TensorEngine.Proofs.CLT.CondLyapunov
-import TensorEngine.Proofs.CLT.Transfer
+import TensorEngine.Proofs.CLT.NetsorCLTFresh
+import TensorEngine.Proofs.CLT.NetsorCLTRemainder
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

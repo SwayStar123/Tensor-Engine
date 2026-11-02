@@ -439,6 +439,29 @@ def test_layered_gram_evaluator_refuses_a_singular_kernel_with_propagated_varian
                                               tests=[lambda u: u[..., 0]])
 
 
+
+def test_hessian_slope_evaluator_matches_the_duplicated_input_witness():
+    """duplicated_mlp_gram_clt_witness: linear MLP on two identical inputs, Hessian slope; V(01, 01) = 2, then 4."""
+    for layer, value in ((1, 2.0), (2, 4.0)):
+        reading = MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH.evaluate(
+            activation=lambda z: z, inputs=[[1.0], [1.0]], layer=layer, tests=[lambda u: u[..., 0] * u[..., 1]],
+            derivatives=(np.ones_like, np.zeros_like),
+            test_hessians=[lambda u: np.broadcast_to(np.array([[0.0, 1.0], [1.0, 0.0]]), u.shape[:-1] + (2, 2))])
+        assert reading["variance"][1, 1] == pytest.approx(value, rel=1e-12)
+    with pytest.raises(ValueError, match="both"):
+        MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH.evaluate(activation=np.tanh, inputs=[[1.0]], layer=1,
+                                                     tests=[lambda u: u[..., 0]], derivatives=_TANH_DERIVATIVES)
+
+
+def test_netsor_evaluator_matches_the_linear_witness_and_refuses_a_dead_g_var():
+    """linear_netsor_clt_witness: g_1 = W_1 g_0, test g_1^2: fresh 2, netsorCov 4; a dead instruction is refused."""
+    layers = [lambda u: np.ones(u.shape[:-1]), lambda u: u[..., 0]]
+    reading = NETSOR_CLT.evaluate(sigmas=[1.0, 1.0], layers=layers, tests=[lambda u: u[..., 1] ** 2])
+    assert reading["fresh"][0, 0] == pytest.approx(2, rel=1e-12)
+    assert reading["covariance"][0, 0] == pytest.approx(4, rel=1e-12)
+    with pytest.raises(ValueError, match="positive limit variances"):
+        NETSOR_CLT.evaluate(sigmas=[1.0, 0.0], layers=layers, tests=[lambda u: u[..., 1]])
+
 _T = 0.5
 _GRAM_TESTS = {  # (test, its Hessian) over the two inputs' preactivations
     "diff": (lambda u: np.cos(_T * (u[..., 0] - u[..., 1])),

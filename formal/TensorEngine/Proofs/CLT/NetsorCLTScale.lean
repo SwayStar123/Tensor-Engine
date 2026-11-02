@@ -1,6 +1,6 @@
 /- Gaussian averages of a pseudo-Lipschitz test along the last coordinate at scale r: size, dependence on the
    scale, and the resulting variance, all with polynomial growth in the history. -/
-import TensorEngine.Proofs.CLT.NetsorCLTPL
+import TensorEngine.Proofs.Limits.Netsor
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

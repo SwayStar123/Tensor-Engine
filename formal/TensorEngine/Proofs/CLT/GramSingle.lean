@@ -1,7 +1,8 @@
 /- The single-input CLT stack is the k = 1 case of the multi-input Gram CLT: bridge lemmas identifying
    the Gram kernel, covariance gradient and limit covariance with the scalar ones. -/
-import TensorEngine.Proofs.CLT.LayeredGram
 import TensorEngine.Proofs.CLT.LayerTestCovariance
+import TensorEngine.Proofs.CLT.LayeredGram
+import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 

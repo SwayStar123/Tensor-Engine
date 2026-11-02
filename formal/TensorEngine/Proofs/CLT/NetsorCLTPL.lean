@@ -1,8 +1,5 @@
 /- The pseudo-Lipschitz algebra (`Blocks.PLx`) is closed under Gaussian conditioning, squares and differences. -/
-import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
 import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.Limits.Netsor
-import TensorEngine.Proofs.Programs.Master
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

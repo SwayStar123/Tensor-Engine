@@ -406,3 +406,8 @@ def test_gaussian_mean_vector_matches_isserlis(covariance):
                 s[a, b], abs=1e-12)
             assert constants.gaussian_mean_vector(lambda u: u[..., a] ** 2 * u[..., b] ** 2, s) == pytest.approx(
                 s[a, a] * s[b, b] + 2 * s[a, b] ** 2, rel=1e-12)
+
+
+def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
+    with pytest.raises(ValueError, match="positive semidefinite"):
+        constants.gaussian_mean_vector(lambda u: u[..., 0], [[1.0, 2.0], [2.0, 1.0]])

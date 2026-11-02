@@ -1,6 +1,6 @@
 /- Measurability of a layer's input energy and of its executed preactivations. -/
-import TensorEngine.Proofs.Limits.MLP
-import TensorEngine.Proofs.Programs.Plumbing
+import Mathlib.MeasureTheory.Constructions.BorelSpace.Basic
+import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory
 

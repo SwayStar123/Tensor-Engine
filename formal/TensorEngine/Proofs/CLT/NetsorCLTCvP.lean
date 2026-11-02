@@ -1,6 +1,5 @@
 /- Convergence in probability of averages over the rows with a random parameter, and domination arguments. -/
-import TensorEngine.Proofs.CLT.NetsorCLTScale
-import TensorEngine.Proofs.CLT.VectorDelta
+import TensorEngine.Proofs.CLT.NetsorCLTPL
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

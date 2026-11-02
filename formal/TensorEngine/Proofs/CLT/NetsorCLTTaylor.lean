@@ -1,8 +1,11 @@
 /- The Gaussian mean of a pseudo-Lipschitz test along the last coordinate is differentiable in the variance
    with a slope that is pseudo-Lipschitz in the history and Lipschitz in the variance, so its first-order
    Taylor remainder is quadratic with polynomial growth in the history. -/
-import TensorEngine.Proofs.CLT.NetsorCLTScale
 import Mathlib.Analysis.Calculus.MeanValue
+import TensorEngine.Proofs.Blocks.TopKExpr
+import TensorEngine.Proofs.CLT.NetsorCLTPL
+import TensorEngine.Proofs.CLT.NetsorCLTScale
+import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

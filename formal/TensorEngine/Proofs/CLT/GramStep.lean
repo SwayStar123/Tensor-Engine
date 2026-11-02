@@ -4,7 +4,6 @@ import TensorEngine.Proofs.CLT.GaussianCovSmooth
 import TensorEngine.Proofs.CLT.GramLaw
 import TensorEngine.Proofs.CLT.IndependentLimit
 import TensorEngine.Proofs.CLT.LayeredLaw
-import TensorEngine.Proofs.CLT.Transfer
 import TensorEngine.Proofs.CLT.VectorDelta
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology

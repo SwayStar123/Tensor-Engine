@@ -1,15 +1,11 @@
 /- History statistics: the central limit theorem for NETSOR programs in which every matrix is used once and
    each instruction reads all previous G-vars (`Limits.gvars`; residual stacks are of this form). -/
-import TensorEngine.Proofs.CLT.CondLyapunov
+import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import TensorEngine.Proofs.CLT.FiniteGaussian
 import TensorEngine.Proofs.CLT.NetsorCLTLaw
 import TensorEngine.Proofs.CLT.NetsorCLTLinear
 import TensorEngine.Proofs.CLT.NetsorCLTStep
-import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
-import TensorEngine.Proofs.CLT.Transfer
-import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Rates.UsedOnceRate
-import Mathlib.Probability.Distributions.Gaussian.Multivariate
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
 

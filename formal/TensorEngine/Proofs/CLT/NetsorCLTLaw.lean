@@ -1,8 +1,7 @@
 /- Given the past, the new G-var of a used-once program is √v̂ times fresh iid standard noise, so a statistic of
    the program has the law of the same statistic on the history times the noise. -/
-import TensorEngine.Proofs.Limits.Netsor
-import TensorEngine.Proofs.Rates.UsedOnceRepr
 import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Rates.UsedOnceRepr
 
 open MeasureTheory ProbabilityTheory
 

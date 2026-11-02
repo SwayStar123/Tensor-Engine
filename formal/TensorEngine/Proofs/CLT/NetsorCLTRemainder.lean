@@ -2,6 +2,7 @@
    conditional mean by the variance fluctuation times the average slope, up to a term vanishing in probability. -/
 import TensorEngine.Proofs.CLT.NetsorCLTCvP
 import TensorEngine.Proofs.CLT.NetsorCLTTaylor
+import TensorEngine.Proofs.CLT.VectorDelta
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

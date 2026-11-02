@@ -1,7 +1,8 @@
 /- Conditionally independent, non-identically distributed fresh noise: a row-wise centred sum is
    asymptotically Gaussian with the limiting average conditional variance, independent of the past. -/
-import TensorEngine.Proofs.CLT.VectorDelta
 import Mathlib.Analysis.InnerProductSpace.EuclideanDist
+import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
+import TensorEngine.Proofs.Blocks.RandStream
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

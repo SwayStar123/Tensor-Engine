@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.CLT.IidVector
-import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
 
 open MeasureTheory ProbabilityTheory Matrix
 

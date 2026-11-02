@@ -153,6 +153,8 @@ def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0, de
     allowed only where V = 0 (J V = 0 whatever J)."""
     import numpy as np
 
+    if (derivatives is None) != (test_hessians is None):
+        raise ValueError("the Hessian slope needs both the activation's derivatives and the tests' Hessians")
     x = np.asarray(inputs, dtype=float)
     k = len(x)
     kernel = x @ x.T / x.shape[1]
@@ -836,7 +838,7 @@ NETSOR_CLT = Claim(
              "program whose layers read all previous G-vars; no engine rule or sampler computes from it"),
     statement=("History statistics. For a NETSOR program in which every matrix is used once and instruction m "
                "multiplies a fresh Gaussian matrix (factor sigma_m/sqrt(n)) by phi_m of all previous G-vars "
-               "(Limits.gvars; residual stacks without embedding or readout are of this form in law), with "
+               "(Limits.gvars; the residual stack h_l = h_(l-1) + W_l phi(h_(l-1)) is of this form in law), with "
                "pseudo-Lipschitz phi_m and positive limit "
                "variances, finitely many pseudo-Lipschitz test averages of the G-vars, sqrt(n)-centred at their "
                "Gaussian limits, converge jointly to a centred Gaussian with covariance netsorCov: "
