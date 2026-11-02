@@ -62,7 +62,7 @@ from math import gcd
 import highspy
 import numpy as np
 
-from . import copies, primitives, rules
+from . import copies, primitives, rule_memo, rules
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
@@ -72,7 +72,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation, Stated,
                           Structure, attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
+from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -81,7 +81,7 @@ from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
-from ._parametric_affine import WorkBudgetExceeded
+from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .provenance import (backward_regimes, broadcast_parameter_means, copy_common, damp_propagation, derive_propagation,
@@ -1045,6 +1045,26 @@ def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], fr
     return tuple(d for d in kept if d.why not in frozen) + late, late
 
 
+def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
+           with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
+    """`_build`, once per equal inputs within a `derive` call (`_solve_memo`), a hit replaying the logs the build
+    wrote. The key is every input `_build` reads; nothing mutates a `Build`."""
+    memo = _solve_memo.get()
+    if memo is None:
+        return _build(graph, a, known, zero, grown, with_desiderata, structure)
+    # the graph hashes by identity; ``a`` by identity too (its propagation shares can be equal `Envelope`s that print
+    # differently), both kept alive by the entry; scales by representation (`Envelope` equality is semantic);
+    # ``structure`` is not keyed: it is a function of the graph and ``zero``
+    key = ("build", graph, id(a), tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
+           tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
+    if key not in memo:
+        build, logs = rule_memo.recorded(lambda: _build(graph, a, known, zero, grown, with_desiderata, structure))
+        memo[key] = (a, build, logs)
+        return build
+    memo[key][2].replay()       # the claim reads and branches the skipped build logged
+    return memo[key][1]
+
+
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
     """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): None for exact copies, the
     trained scale for a fully deviating tensor, else a variable above its deviation terms (a stream's one variable above
@@ -1168,7 +1188,7 @@ def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> s
     return names
 
 
-_solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)
+_solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)     # `_solve_axis` solutions, `_built`
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
 _gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
@@ -2093,7 +2113,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
                 mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
             mean = replace(mean, training_only=False)
         inferred_means[name] = mean
-    assumptions = replace(assumptions, broadcast_means=tuple(inferred_means.items()))
+    means = tuple(sorted(inferred_means.items()))     # as `Assumptions` keeps them
+    if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)
+        assumptions = replace(assumptions, broadcast_means=means)
     if assumptions.init_coherent is None:
         contractions = init_coherence(graph)
         assumptions = replace(assumptions,
@@ -2133,7 +2155,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
     structure = _init_structure(graph, zero)
-    built = _build(graph, assumptions, known, zero, grown, structure=structure)
+    built = _built(graph, assumptions, known, zero, grown, structure=structure)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
     forward_attainment = built.forward_attainment
@@ -2203,7 +2225,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     def desiderata_build() -> Build:
         if not final:
-            final.append(_build(graph, assumptions, known, zero, grown, True, structure))
+            final.append(_built(graph, assumptions, known, zero, grown, True, structure))
         return final[0]
 
     def desiderata() -> tuple[Desideratum, ...]:
@@ -2495,7 +2517,8 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             if problems:
                 raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
             try:
-                rendered_maps = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
+                with _memoised_feasibility():       # the variables' envelopes ask the same region questions
+                    rendered_maps = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
             except ValueError as error:
                 fallback_reason = f"sampled after unrepresentable regional map: {error}"
             else:
@@ -2637,15 +2660,21 @@ def _envelope(found: set, samples: dict) -> tuple[str, set] | None:
 # ----- exact evaluation of a solved (or hand-specified) parameterization ----------------------
 
 class _EvalContext(_Channels):
-    def __init__(self, graph: Graph, assumptions: Assumptions, factors: dict[str, Mono]):
+    def __init__(self, graph: Graph, assumptions: Assumptions, factors: dict[str, Mono], like=None):
+        """``like``: an evaluation context of the same graph, whose numeric records (`Primitive.numeric_scales`, by
+        (output, attribute)) and scales are shared (None: computed here)."""
         self.graph = graph
         self.assumptions = assumptions
         self.deviations = {}
         self.factors = factors
-        self.numeric_records = {(op.output.name, attribute): value
-                                for op in graph.ops
-                                for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
-        self.numeric_scales = {key: value[0] for key, value in self.numeric_records.items()}
+        if like is None:
+            self.numeric_records = {
+                (op.output.name, attribute): value
+                for op in graph.ops for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
+            self.numeric_scales = {key: value[0] for key, value in self.numeric_records.items()}
+        else:
+            self.numeric_records = like.numeric_records
+            self.numeric_scales = like.numeric_scales
         self.issues: list[str] = []
         self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
@@ -2716,6 +2745,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
 
 
+@rule_memo.scope()
 def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
@@ -2735,6 +2765,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     if assumptions.propagation is not None:
         return final(assumptions)
 
+    assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
 
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
@@ -2743,7 +2774,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         def evaluate(current):
             if current not in evaluations:
-                result = step(replace(assumptions, propagation=current))
+                if id(current) not in assumed:
+                    assumed[id(current)] = (current, replace(assumptions, propagation=current))
+                result = step(assumed[id(current)][1])
                 evaluations[current] = (result, derive_propagation(result) if result.settled else None)
             return evaluations[current]
 
@@ -2795,18 +2828,20 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
+           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
-    propagating them (`state`). Returns the evaluation context (with its issues and deviations), forward scales, changes
-    per channel and the streams' changes."""
+    propagating them (`state`). ``like``: see `_EvalContext`. Returns the evaluation context (with its issues and
+    deviations), forward scales, changes per channel and the streams' changes."""
     flows = copies.flows(graph)
     deviations = {(t, f.axis): ONE if t.producer is None else None
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward)
+        ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
+                                                   like)
+        like = ctx
         found = _trained_deviations(graph, flows, fwd, change, scales, ctx)
         if found == deviations:
             return ctx, fwd, change, streams
@@ -2818,13 +2853,15 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-                   injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None):
+                   injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
+                   like=None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     weak = _unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx = _EvalContext(graph, assumptions, factors)
+        ctx = _EvalContext(graph, assumptions, factors, like)
+        like = ctx
         ctx.deviations = deviations
         ctx.weak_params = weak
         fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)
@@ -3163,7 +3200,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used:
-            terms = _delta_terms(op, xs, change, scales.get(name), frozen.get(name), ctx)
+            terms = rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), ctx)
         claims_ok = not _unattained_inputs(graph, op, used)
         update_ok = name not in ctx.weak_params
         whole = claims_ok and update_ok and not any(t in partial for t in op.inputs)
@@ -3194,10 +3231,11 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 attained = NO_CHANGE
                 if claims_ok:
                     inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
-                    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors)
+                    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
                     scratch.deviations = ctx.deviations
-                    again = _delta_terms(op, xs, inputs, scales.get(name) if update_ok else frozen.get(name),
-                                         frozen.get(name), scratch)
+                    again = rule_memo.delta_terms(_delta_terms, op, xs, inputs,
+                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
+                                                  scratch)
                     attained = {c: mono_max(again[c]) for c in CHANNELS}
         values = [v for v in attained.values() if v is not None]
         ctx.attained_change[out.name] = mono_max(values) if values else None

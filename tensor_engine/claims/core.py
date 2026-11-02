@@ -4,12 +4,13 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
-from ..exponents import ONE, Mono
+from ..exponents import ONE, ZERO, Mono
 
 F = Fraction
 
@@ -57,6 +58,14 @@ def claim_terms_used():
         _TERMS_USED.reset(token)
 
 
+def log_claim_reads(used, terms) -> None:
+    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
+    `claim_terms_used` blocks."""
+    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms)):
+        if log is not None:
+            log.extend(reads)
+
+
 @contextmanager
 def regimes_read(inputs: int):
     """The (input index or `ALL_INPUTS`, regime) pairs the backward readings of an op with ``inputs`` inputs evaluated
@@ -68,6 +77,11 @@ def regimes_read(inputs: int):
     finally:
         _GRADIENT_OF.reset(gradient_token)
         _REGIMES.reset(regimes_token)
+
+
+def regimes_active() -> bool:
+    """Whether a `regimes_read` is open: its readings must run, not be replayed from a record that lacks their regimes."""
+    return _REGIMES.get() is not None
 
 
 @contextmanager
@@ -155,18 +169,19 @@ class Claim:
         if log is not None:
             log.append(self)
         self._read_regime(inputs)
-        out = []
-        for term in self.terms:
-            m = Mono()
-            for name, coef in term:
-                if coef:
-                    m = m + inputs[name] * coef
-            out.append(m)
+        if all(type(m) is Mono for m in inputs.values()):        # an `Envelope` compares by value, not by form
+            out = list(_reading(self, tuple(inputs.items())))
+        else:
+            out = _evaluate(self, inputs)
         term_log = _TERMS_USED.get()
         if term_log is not None:
             indices = self.term_indices or tuple(range(len(out)))
             term_log.append((self.name, tuple(zip(indices, out))))
         return out
+
+    def restricted(self, indices: tuple[int, ...]) -> "Claim":
+        """The claim with only the terms at ``indices`` (kept in ``term_indices``)."""
+        return _restricted(_ById(self), indices)
 
     def coef(self, term: int, name: str) -> Fraction:
         self._read_regime(None)
@@ -174,7 +189,7 @@ class Claim:
         if term_log is not None:
             index = self.term_indices[term] if self.term_indices else term
             term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
-        return dict(self.terms[term]).get(name, Fraction(0))
+        return dict(self.terms[term]).get(name, ZERO)
 
     def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:
         """Log `regime`, gated on the read's ``over`` count; a `coef` read (``inputs`` None) has no count to gate on."""
@@ -226,6 +241,44 @@ class Claim:
             out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
                     f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
         return out
+
+
+def _evaluate(claim: Claim, inputs: Mapping[str, Mono]) -> list[Mono]:
+    out = []
+    for term in claim.terms:
+        m = Mono()
+        for name, coef in term:
+            if coef:
+                m = m + inputs[name] * coef
+        out.append(m)
+    return out
+
+
+class _ById:
+    """A claim compared by identity (and kept alive by it), for caches that must not conflate equal claims."""
+    __slots__ = ("claim",)
+
+    def __init__(self, claim: Claim):
+        self.claim = claim
+
+    def __eq__(self, other) -> bool:
+        return self.claim is other.claim
+
+    def __hash__(self) -> int:
+        return id(self.claim)
+
+
+# keyed by identity: equal claims differ in `regime.entails` (not compared) and in the printing of their terms
+@lru_cache(maxsize=1 << 12)
+def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
+    claim = by_id.claim
+    return replace(claim, terms=tuple(claim.terms[i] for i in indices), term_indices=indices)
+
+
+# A frozen claim and equal input monomials (compared structurally) determine the terms, so they are shared.
+@lru_cache(maxsize=1 << 16)
+def _reading(claim: Claim, inputs: tuple[tuple[str, Mono], ...]) -> tuple[Mono, ...]:
+    return tuple(_evaluate(claim, dict(inputs)))
 
 
 def claim_exports(namespace: dict[str, object]) -> list[str]:

@@ -4,13 +4,16 @@ from them (`tensor_engine/claims/`). These tests keep implementation and formali
 Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated files are current, every claim
 has a proof, and every proof uses only the standard axioms (no `sorry`). Area-specific "the rule computes from the
 claim" tests live in ``tests/test_claims_<area>.py``."""
+import os
 import re
 from fractions import Fraction
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from tensor_engine import Mono, claims, rules
+from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, FORMAL, LINEAR_INIT_FORWARD, RMS_NORM_OUTPUT,
                                   ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
 from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
@@ -53,11 +56,17 @@ def test_no_references_to_deleted_torch_preconditioners():
         rf"torch_precond(?:\.py)?\._?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
         r"shipped `_(?:adam|lion|muon|sgd)`"
     )
+
+    def sources(root):
+        for directory, subdirectories, files in os.walk(REPO / root):
+            subdirectories[:] = [d for d in subdirectories if d != ".lake"]  # Mathlib and build outputs, not ours
+            yield from (Path(directory, f) for f in files)
+
     paths = (
         path
         for root in ("tensor_engine", "tests", "formal", "docs", "experiments")
-        for path in (REPO / root).rglob("*")
-        if path.is_file() and path.suffix in {".py", ".lean", ".md"} and "tests/golden" not in path.as_posix()
+        for path in sources(root)
+        if path.suffix in {".py", ".lean", ".md"} and "tests/golden" not in path.as_posix()
     )
     found = [f"{path.relative_to(REPO)}: {match.group()}" for path in paths
              if (match := stale.search(path.read_text(encoding="utf-8")))]
@@ -92,6 +101,19 @@ def test_claim_exponents_match_the_rules():
     sigma, f, x, k = Mono.of(width="-1/2"), Mono.of(width=1), Mono(), Mono.of(depth=-1)
     (out,) = LINEAR_INIT_FORWARD.exponent(sigma=sigma, fan_in=f, x=x, factor=k)
     assert out == sigma + rules.init_gain(f) + x + k
+
+
+def test_equal_claims_restrict_to_their_own_regime_entails_and_terms():
+    inner = Stated("inner", "an included assumption")
+    first, second = (replace(LINEAR_INIT_FORWARD, regime=Stated("regime", "same statement", entails=entails))
+                     for entails in ((), (inner,)))
+    assert first == second and first.regime.entails != second.regime.entails
+    for claim in (first, second):
+        assert claim.restricted((0,)).regime.entails == claim.regime.entails
+    one, other = (replace(LINEAR_INIT_FORWARD, terms=((("x", coef),),)) for coef in (1, Fraction(1)))
+    assert one == other and repr(one.terms) != repr(other.terms)
+    for claim in (one, other):
+        assert repr(claim.restricted((0,)).terms) == repr(claim.terms)
 
 
 def _with_terms(claim, terms):
