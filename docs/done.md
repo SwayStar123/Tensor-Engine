@@ -1,8 +1,8 @@
 # Done
 - **A softmax router's starvation from its gradient's support (2026-11-02).** `route.carried_selections` keeps a
   selection through an op mixing the group only through an output change the loss is invariant to
-  (`Primitive.mixes_through`): unnormalised top-k weights over a softmax router (Qwen3-MoE, OLMoE) leave it dense; the
-  lint demo grows their experts (findings 2026-11-02).
+  (`Primitive.local_along` returning that kind): unnormalised top-k weights over a softmax router (Qwen3-MoE, OLMoE)
+  leave it dense; the lint demo grows their experts (findings 2026-11-02).
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter

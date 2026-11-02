@@ -131,8 +131,12 @@ ASSUMPTION_DISPOSITIONS = {
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
-    "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer can grow "
-                            "or shrink with the scale; two builds do not determine its entry law",
+    "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
+                            "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "
+                            "a small table passes); two builds do not determine its entry law",
+    "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
+                            "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
+                            "at its zero init",
     "loss reads every output entry": "diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",

@@ -265,7 +265,7 @@ class DeltaRule(Primitive):
         else:
             reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason,
-                                                             q is k))
+                                                             q is k, of_output=False))
         return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic
 
     def change_coherence(self, op, trained, assumptions, zero):
