@@ -14,8 +14,6 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCRecursionWitness",
     "TensorEngine.Proofs.Blocks.CDCNonlinearWitness",
     "TensorEngine.Proofs.Blocks.CDCBackpropStacked",
-    "TensorEngine.Proofs.VardimReal.Coupled",
-    "TensorEngine.Proofs.VardimReal.RealRecursion",
     "TensorEngine.Proofs.VardimReal.Plus",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
@@ -495,17 +493,21 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
     statement=(
         "For an engine CDC program (VardimReal.execute) with causal scalar moments (moment b averages "
         "psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment "
-        "maps psi_b jointly l1-Lipschitz in moments and history (no rank hypothesis), an l1-Lipschitz test psi and "
+        "maps psi_b jointly l1-Lipschitz in moments and history (no rank hypothesis), a test psi pseudo-Lipschitz of "
+        "degree 1 (e.g. the energy x^2) and "
         "widths n_c(m)/m -> rho_c > 0: the class average of psi converges in probability to E psi(Z_rho) of the "
         "program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio "
         "limit of psi_b(alpha_<b; .) under the program frozen below b), and every moment b < T converges in "
-        "probability to alpha_b. NOT covered: pseudo-Lipschitz maps or tests, moments read before they are computed."
+        "probability to alpha_b. Witness: VardimReal.moment_feedback_real_ratio_instance (an input reads the class "
+        "average of |Z_0|, whose limit alpha_1 = E|H| > 0). NOT covered: pseudo-Lipschitz inputs or moment maps (the "
+        "mean-square moment), normalisation by a moment (RMSNorm, LayerNorm), (1 + mu) u feedback, hence not the "
+        "commensurate cdc_moment_feedback_witness."
     ),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
-  ∀ {T : ℕ} {L Lψ : ℝ} (J : VardimReal.JointLipschitzProgram S T L), 0 ≤ Lψ →
-  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), (∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) →
+  ∀ {T : ℕ} {L Lψ : ℝ} (J : VardimReal.JointLipschitzProgram S T L),
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Limits.PseudoLipschitz ψ Lψ 1 →
   ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ)
@@ -561,7 +563,7 @@ EXTRA_THEOREMS = (
     "VardimReal.rationalProfile_cvp", "VardimReal.rational_profiles_cvp_cauchy",
     "VardimReal.tanh_real_ratio_instance", "VardimReal.real_ratio_limit_exists",
     "VardimReal.netsor_master_vardim_real_energy", "VardimReal.netsor_master_vardim_real_cross",
-    "VardimReal.pseudoLipschitz_mul_coord", "VardimReal.L2Tendsto.integral_pseudoLipschitz",
+    "VardimReal.pseudoLipschitz_mul_coord", "VardimReal.moment_feedback_real_ratio_instance", "VardimReal.L2Tendsto.integral_pseudoLipschitz",
     "VardimReal.Spec.profileLimit_eq_realLimit", "VardimReal.integral_canonicalClassRow_eq_realLimit",
     "VardimReal.Spec.realLimit_continuousAt", "VardimReal.Spec.realLimit_smul", "VardimReal.Spec.stage_posSemidef",
     "VardimReal.Spec.coef_normal",

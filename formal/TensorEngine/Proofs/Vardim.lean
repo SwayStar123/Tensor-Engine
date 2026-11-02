@@ -70,12 +70,10 @@ theorem cdc_channel_witness_identity_holds : cdc_channel_witness_identity :=
   ⟨Blocks.CDC.fourFactor_nonconstant, Blocks.CDC.fourExpansion_factorization,
     Blocks.CDC.constantUse_forward_variance, Blocks.CDC.constantUse_transpose_variance⟩
 
-theorem cdc_master_real_ratios_identity_holds : cdc_master_real_ratios_identity := by
-  intro C _ _ S ρ hρ T L Lψ P c ψ hψ
-  exact VardimReal.netsor_master_vardim_real_deg1_test S ρ hρ P c ψ hψ
+theorem cdc_master_real_ratios_identity_holds : cdc_master_real_ratios_identity :=
+  fun S => VardimReal.netsor_master_vardim_real_deg1_test S
 
-theorem cdc_plus_master_real_ratios_identity_holds : cdc_plus_master_real_ratios_identity := by
-  intro C _ _ S ρ hρ T L Lψ J hLψ c ψ hψ n hn
-  exact VardimReal.netsor_plus_master_vardim_real_lipschitz S ρ hρ J c ψ (VardimReal.pl1_of_lipschitz hLψ hψ) n hn
+theorem cdc_plus_master_real_ratios_identity_holds : cdc_plus_master_real_ratios_identity :=
+  fun S => VardimReal.netsor_plus_master_vardim_real_lipschitz S
 
 end TensorEngine

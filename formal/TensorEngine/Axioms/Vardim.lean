@@ -99,6 +99,7 @@ namespace TensorEngine
 #print axioms VardimReal.netsor_master_vardim_real_energy
 #print axioms VardimReal.netsor_master_vardim_real_cross
 #print axioms VardimReal.pseudoLipschitz_mul_coord
+#print axioms VardimReal.moment_feedback_real_ratio_instance
 #print axioms VardimReal.L2Tendsto.integral_pseudoLipschitz
 #print axioms VardimReal.Spec.profileLimit_eq_realLimit
 #print axioms VardimReal.integral_canonicalClassRow_eq_realLimit
