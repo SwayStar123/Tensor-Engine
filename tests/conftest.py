@@ -39,7 +39,7 @@ if "PYTEST_XDIST_WORKER" in os.environ:
 import pytest
 import torch
 
-from tests import cached, disk_cache
+from tests import cached, derived, disk_cache, null_samples, pristine
 from tests.lean_runner import LEAN_SKIP_REASON
 
 ROOT = Path(__file__).parent.parent
@@ -347,6 +347,14 @@ def pytest_configure(config):
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
             config.pluginmanager.register(FileTimes(config.getoption("expect_failure")))
+    null_samples.install()
+    derived.install()
+
+
+def pytest_collection_finish(session):
+    """The stores' reference state of the engine (`tests.pristine`), once every test module is imported and before
+    any test runs."""
+    pristine.snapshot()
 
 
 def parse_shard(text):
@@ -484,6 +492,13 @@ def _marked_torch_threads(request):
         assert len(marker.args) == 1 and isinstance(marker.args[0], int) and not marker.kwargs, (
             f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
     with torch_threads(marker.args[0]) if marker else nullcontext():
+        yield
+
+
+@pytest.fixture
+def fresh_samples():
+    """For a test of `SampledMap`'s draws themselves: every draw is executed, not served (`tests.null_samples`)."""
+    with null_samples.bypassed():
         yield
 
 

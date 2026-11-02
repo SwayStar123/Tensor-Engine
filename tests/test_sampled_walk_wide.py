@@ -10,5 +10,6 @@ def test_sampled_walk_is_bitwise_stable_when_its_cache_grows_wide():
     sampled_walk_is_bitwise_stable_when_its_cache_grows((16, 24))
 
 
+@pytest.mark.usefixtures("fresh_samples")             # a test of the draws themselves
 def test_sampled_map_matches_scalar_grid_reference_wide():
     sampled_map_matches_scalar_grid_reference((16, 24))
