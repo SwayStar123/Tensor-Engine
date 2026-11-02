@@ -754,9 +754,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (E[R o (Pi R Pi)]; lookups and sharp attention repeat positions; centring both reads two_layer's W_q at 0.40);
        W_q's between-sequence part at a skewed law is a 1/width term not modelled, and W_k's, predicted exactly zero, is
        0.4-0.5% of its kernel at T = 16 and for a window of 3 over 8 keys (findings 2026-11-02: measure it across widths;
-       the missing piece is the shared loss gradient's mean through fixed weights, W_k C W_v^T m for W_q);
+       the missing piece is the shared loss gradient's mean through fixed weights, W_k C W_v^T m for W_q; inside its Sidak
+       limit, so checked as zero, the window's 0.7 sd under it: a coin-flip check until modelled);
        at T = 16 (skewed law) W_v's and W_q's within-sequence kernels are d = 0.151 and 0.200 off, over the 10% budget at
-       z >= 20 (findings 2026-11-02; pinned open in `test_attention_mask_signals.OPEN_KERNELS`): the missing term is not
+       z >= 20 (findings 2026-11-02; pinned open in `test_attention_mask_signals.OPEN_KERNELS`, with W_v's between-sequence
+       kernels there, d 0.219, and for 6 x 4 causal, 0.117): the missing term is not
        identified (candidates, unmeasured: the self-attended score's non-exchangeability that `SIGNAL_MODEL_ERROR`'s
        comment names, which grows with the causal rows' length; the Gaussian score law at T = 16's sharper rows); W_v's covariance is 11-12% off
        (Frobenius distance) on correlated operands (second layer, lookup) and 8% at T = 4 (hypothesis, from an independent
@@ -766,8 +768,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        low (0.75-0.85 in the dense, second-layer, key-bias and slot cases; dense 0.85 / 0.80 / 0.764 at T = 4 / 8 / 16,
        trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8 values are pinned, as are T =
        16's, with W_v's between-sequence kernel there 22% off at a skewed law; pinned outside the RMS budget too: W_q at
-       0.749 on a second layer, 0.796 under a random key bias, 0.76-0.80 in every rectangle and slot case at 10k seeds;
-       T = 4's key slot gradient 0.81 of the executed, at the budget's edge); unequal powers from an
+       0.749 on a second layer, 0.796 under a random key bias, and at 10k seeds (`test_attention_mask_signals.OPEN_RMS`)
+       0.7973 / 0.7979 causal 4 x 6 / 6 x 4, 0.7815 cross 4 x 6, 0.7999 window 4 x 6, 0.7873 / 0.7853 zero slot T = 4 /
+       4 x 6, T = 16's W_q 0.7593 and W_v 0.7776; W_q's 6 x 4 window 0.8011 and T = 4's key slot gradient 0.81 / 0.86 of
+       the executed are just inside); unequal powers from an
        upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
        not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
        reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,

@@ -9,7 +9,7 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.validate import measure_signals, measure_signals_batched
 from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_graph
 
-SEEDS = [0, 3, 1801, 10_007]
+SEEDS = [0, 3, 1801, 10_007, int(np.random.SeedSequence(0).generate_state(1, np.uint64)[0])]     # 64-bit, hashed
 
 
 @functools.cache

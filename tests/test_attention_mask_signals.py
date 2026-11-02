@@ -20,28 +20,42 @@ z = (statistic - its limit) / sd against `Z`:
             entries of zero sd (keys no query sees) must be exactly zero.
   rms       r = engine / executed per-entry gradient mean square: |r - 1| - RMS_MODEL_ERROR <= Z sd.
   coherence c = the coherence formula on the executed covariances: |shared - c| - SIGNAL_MODEL_ERROR c <= Z sd.
-  pins      cells over their budget or within 2 sd of its edge on the calibration block (`OPEN_RMS`, `OPEN_KERNELS`):
-            |stat - pin| <= Z sqrt(2) sd (the pin is an independent estimate of the same mean); the open kernels proper
-            (`OVER_THE_BUDGET`) also stay over it, d > SIGNAL_MODEL_ERROR.
-  nulls     a wrong prediction must fail the check the shipped rule passes. Tested where its calibration z >= 2 Z, so
-            its miss rate Phi(Z - z) is at most the checks' false-failure rate; the others are listed as powerless.
+  pins      cells over their budget on the calibration block (d > SIGNAL_MODEL_ERROR, |r - 1| > RMS_MODEL_ERROR, a zero
+            part failing its check), keyed on the statistic's kind (`OPEN_KERNELS`, `OPEN_RMS`; each open in todo
+            P0.10.3): |stat - pin| <= Z sqrt(2) sd (the pin an independent estimate of the same mean); those over it at
+            calibration z >= Z (`OVER_THE_BUDGET`) must also stay over, d > SIGNAL_MODEL_ERROR. Every other cell, also
+            one just inside its budget, gets the budget's check.
+  nulls     a wrong prediction must fail the check the shipped rule passes. Tested where its calibration z - limit >=
+            norm.ppf(POWER) = 3.09 (z >= 8.3 against Z), so it fails on the test block with probability >= 0.999; the
+            others are powerless (`POWERLESS`).
+`python -m tests.test_attention_mask_signals` reruns `_checks` and `_nulls` on `CALIBRATION_SEEDS` and prints the pins and
+powerless sets to paste (2-3 min).
 
-False failures (sd from 499 jackknife degrees of freedom: P(t_499 > 5.2) = 1.5e-7). Per check: 1.5e-7 at the budget's
-edge (every unpinned cell is >= 2 sd inside it: calibration z <= -2.2, plug-in rate <= 1e-12), the same for each zero
-part (Sidak), 2.9e-7 per pin (two-sided), < 1e-60 for the open kernels' over-budget checks (z >= 20.7). Nulls miss at
-<= 7e-9 each (smallest z 11.0). File-wide (plug-in sum over the 346 tests' checks): 1.3e-5, from the 41 zero parts
-(6e-6) and the 24 pins (7e-6).
+False failures (normal tails throughout; the sd's 499 jackknife degrees of freedom would raise them by at most 1.5x). Per
+check: 1.0e-7 at the budget's edge and per zero part (Sidak), 2.0e-7 per pin, < 1e-80 for the over-budget checks
+(calibration z >= 20.7). File-wide (plug-in sum): 7.7e-6, from the 45 zero parts (4.5e-6) and the 16 pins (3.2e-6). The
+exception is W_k's between-sequence part at the skewed law, predicted zero and measured nonzero (todo P0.10.3), which is
+not over its Sidak limit: 0.76 / 0.71 sd under it (calibration / test block) for a window of 3 over 8 keys, which a fresh
+block fails about one time in four, 3.1 / 2.3 sd under at T = 16.
 
-Calibration (n = 10,000 per (case, law), z = (statistic - limit) / sd; for nulls, the smallest z of the tested ones):
-  shipped: kernels 89 budget parts z <= -2.2, 41 zero parts max entry <= limit - 1.9, 14 pinned; RMS 21 budget z <= -2.2,
-           10 pinned; coherence 45, z <= -19.0; open kernels over the budget at z 20.7 (T16 W_v within) to 27.6.
-  nulls:   mask ignored, kernels 54 (z >= 28.6); identity 45 (z >= 30.0; not a null: cross_4q_6k, zero_slot_T4,
-           zero_slot_cross_4q_6k W_q at i.i.d., z 1.4 / 1.5 / 1.3); mask ignored, RMS 16 (z >= 13.7; powerless:
-           causal_6q_4k W_k 7.8, window3_T8 W_q 4.7) and coherence 16 (z >= 12.6; powerless: 14 cells z <= -35, and
-           causal_6q_4k W_v 7.7 / 10.1, window3_4q_6k W_q i.i.d. 9.8); slot read as a Gaussian key, RMS 5 (z >= 11.0;
-           powerless: T = 4's key slot 8.6, W_v 7.5 / -0.5, W_k -10.9 / -12.9); uncentred score rows (key centring) 18
-           (z >= 48: the RMS, the kernels too except W_q's at the unmasked rectangles); an RMS scale error of
-           (T_k / T_q)^1/2 6 (z >= 20.0) and of T_k / T_q 6 (z >= 74.9). Power is 1 - 7e-9 or more for each.
+Calibration (n = 10,000 per (case, law); z = (statistic - limit) / sd, calibration / test block):
+  shipped: kernels 91 budget d parts (z <= -1.6 / -1.3), 45 zero parts, 8 pinned (T = 16's six over at z >= 20.7; 6 x 4
+           causal W_v between sequences, d 0.117 / 0.101); RMS 23 budget (z <= -0.10 / 1.78, 6 x 4 window W_q), 8 pinned
+           (W_q in six rectangle and slot cases, T = 16's W_q and W_v); coherence 45, z <= -19.0 / -17.2.
+  nulls (tested / candidates, smallest calibration z, the weakest one's power):
+           kernels with the mask ignored or the identity covariance 99 / 102, z >= 28.6, 1 - 1e-120; powerless: the
+             identity at i.i.d. targets for W_q of cross_4q_6k, zero_slot_T4, zero_slot_cross_4q_6k (z 1.4 / 1.5 / 1.3:
+             not a null).
+           RMS with the mask ignored 16 / 18, z >= 13.7, 1 - 1e-17; powerless: causal_6q_4k W_k 7.8 (tested before the
+             10,000-seed blocks), window3_T8 W_q 4.7.
+           coherence with the mask ignored 18 / 30: window3_4q_6k W_q i.i.d. z 9.75 (1 - 2.6e-6), causal_6q_4k W_v
+             i.i.d. 10.1 (1 - 5e-7), causal_4q_6k W_q i.i.d. 11.3 (1 - 6e-10), the others z >= 12.6 (1 - 1e-13);
+             powerless: causal_6q_4k W_v skewed 7.7 (tested before the 10,000-seed blocks), 11 more at z <= -35.8.
+           slot read as a Gaussian key 5 / 10, z >= 11.0, 1 - 3e-9; powerless: T = 4's key slot -1.8 (within its
+             budget now, so unpinned), W_v 7.5 / -0.5, W_k -10.9 / -12.9.
+           uncentred score rows (key centring) 18 / 18, z >= 48 (W_q's kernels are blind to it at the unmasked
+             rectangles, z 1.4; its RMS is not); an RMS scale error of (T_k / T_q)^1/2 6 / 6, z >= 20.0, and of T_k / T_q
+             6 / 6, z >= 74.9.
 """
 import functools
 from types import SimpleNamespace
@@ -71,7 +85,8 @@ TEST_SEEDS = _seed_block(0)
 CALIBRATION_SEEDS = _seed_block(1)
 GROUPS = 500                    # of 20 seeds
 Z = 5.2
-FALSE_FAILURE = norm.sf(Z)      # per check at a normal sd (the Sidak limits keep it for the zero parts)
+FALSE_FAILURE = norm.sf(Z)      # per check (the Sidak limits keep it for the zero parts)
+POWER = 0.999                   # a null is tested where its calibration z - limit >= norm.ppf(POWER)
 # case -> the graph keywords that ignore its mask's structure at the same extents: causal -> unmasked, unmasked -> causal,
 # window -> unmasked
 MASK_CASES = {
@@ -87,32 +102,30 @@ CASES = [*MASK_CASES, *SLOT_CASES, "T16"]
 RECTANGLES = [case for case in CASES if "keys" in SIGNAL_CASES[case][0]]      # keys from a memory of another length
 LAWS = [("uses", None), ("uses", SKEWED_TARGETS), ("loss_kernel", SKEWED_TARGETS)]
 COHERENCE_LAWS = [("W_k", SKEWED_TARGETS), ("W_v", SKEWED_TARGETS), ("W_v", None), ("W_q", SKEWED_TARGETS), ("W_q", None)]
-LAW_IDS = ["uses-iid", "uses-skewed", "loss_kernel-skewed"]
-COHERENCE_IDS = ["W_k-skewed", "W_v-skewed", "W_v-iid", "W_q-skewed", "W_q-iid"]
+
+
+def _law_id(field, data):
+    return f"{field}-{'skewed' if data else 'iid'}"
+
+
+LAW_IDS = [_law_id(*law) for law in LAWS]
+COHERENCE_IDS = [_law_id(*law) for law in COHERENCE_LAWS]
 NAMES = ["W_q", "W_k", "W_v"]
 PARTS = ("within", "across")
+RMS_TARGETS = [*((c, n) for c in CASES for n in NAMES), *((c, x) for c in SLOT_CASES for x in "kv")]
 
-# Cells over their budget, or within 2 sd of its edge (where the budget's check would be a coin flip), on the calibration
-# block are pinned two-sided at their calibration value instead (todo P0.10.3).
-# (case, target) -> the engine-over-executed per-entry mean square of a projection's (W_*) or a slot's ("k") gradient: W_q's
-# deficit, T = 16's W_v, T = 4's key slot (findings 2026-10-24, 2026-10-29, 2026-10-31, 2026-11-02)
-OPEN_RMS = {("causal_4q_6k", "W_q"): 0.797, ("causal_6q_4k", "W_q"): 0.798, ("cross_4q_6k", "W_q"): 0.781,
-            ("window3_4q_6k", "W_q"): 0.800, ("window3_6q_4k", "W_q"): 0.801, ("zero_slot_T4", "W_q"): 0.787,
-            ("zero_slot_cross_4q_6k", "W_q"): 0.785, ("T16", "W_q"): 0.759, ("T16", "W_v"): 0.778,
-            ("zero_slot_T4", "k"): 0.806}
-# (case, name, field, part) -> `_statistic` of a kernel part at the skewed law (findings 2026-10-24, 2026-11-02): T = 16's
-# W_q and W_v within sequences and W_v between them (open, over the budget at z >= 20); W_v between sequences for 6 x 4
-# causal and 4 x 6 with a zero slot (d at the budget's edge); W_k's between-sequence part, predicted zero, measured at
-# 0.4-0.5% of the within-sequence part's norm (> 5 sd) on both blocks at T = 16 and for a window of 3 over 8 keys
-OPEN_KERNELS = {("T16", "W_q", "uses", "within"): 0.200, ("T16", "W_q", "loss_kernel", "within"): 0.200,
-                ("T16", "W_v", "uses", "within"): 0.151, ("T16", "W_v", "loss_kernel", "within"): 0.151,
-                ("T16", "W_v", "uses", "across"): 0.219, ("T16", "W_v", "loss_kernel", "across"): 0.219,
-                ("causal_6q_4k", "W_v", "uses", "across"): 0.117, ("causal_6q_4k", "W_v", "loss_kernel", "across"): 0.117,
-                ("zero_slot_cross_4q_6k", "W_v", "uses", "across"): 0.089,
-                ("zero_slot_cross_4q_6k", "W_v", "loss_kernel", "across"): 0.089,
-                ("T16", "W_k", "uses", "across"): 0.0035, ("T16", "W_k", "loss_kernel", "across"): 0.0035,
-                ("window3_T8", "W_k", "uses", "across"): 0.0046, ("window3_T8", "W_k", "loss_kernel", "across"): 0.0046}
-OVER_THE_BUDGET = [key for key in OPEN_KERNELS if key[0] == "T16" and key[1] != "W_k"]     # the open kernels proper
+# Pins: the cells over their budget on the calibration block (todo P0.10.3; findings 2026-10-24, 2026-10-29, 2026-10-31,
+# 2026-11-02), printed by the module's `__main__`.
+# (case, target) -> the engine-over-executed per-entry mean square of a projection's (W_*) or a slot's ("k") gradient
+OPEN_RMS = {("causal_4q_6k", "W_q"): 0.7973, ("causal_6q_4k", "W_q"): 0.7979, ("cross_4q_6k", "W_q"): 0.7815,
+            ("window3_4q_6k", "W_q"): 0.7999, ("zero_slot_T4", "W_q"): 0.7873, ("zero_slot_cross_4q_6k", "W_q"): 0.7853,
+            ("T16", "W_q"): 0.7593, ("T16", "W_v"): 0.7776}
+# (case, name, law, part, kind) -> `_statistic` of a kernel part: d ("d"), or for a part predicted exactly zero ("zero")
+# the measured part's norm over the within-sequence part's
+OPEN_KERNELS = {(case, name, law, part, "d"): d for case, name, part, d in [
+    ("causal_6q_4k", "W_v", "across", 0.1173), ("T16", "W_q", "within", 0.2001), ("T16", "W_v", "within", 0.1509),
+    ("T16", "W_v", "across", 0.2189)] for law in ("uses-skewed", "loss_kernel-skewed")}
+OVER_THE_BUDGET = [key for key in OPEN_KERNELS if key[0] == "T16"]      # the pinned d parts at calibration z >= Z
 
 
 @functools.lru_cache(maxsize=1)
@@ -188,37 +201,44 @@ def _parts(name, data):
 
 
 def _statistic(predicted, part):
-    """d of a part (index ``part``); for a predicted zero matrix (pinned, `OPEN_KERNELS`) the measured part's norm over the
-    within-sequence part's."""
+    """d of a part (index ``part``); for a predicted zero matrix the measured part's norm over the within-sequence part's."""
     if predicted.any():
         return lambda *kernels: np.linalg.norm(predicted - kernels[part]) / np.linalg.norm(kernels[part])
     return lambda *kernels: np.linalg.norm(kernels[part]) / np.linalg.norm(kernels[0])
 
 
-def _kernel_excess(engine, case, name, field, data, seeds=TEST_SEEDS):
-    """{part: z - limit} of a predicted kernel (``engine``: within, across_matrix) against the executed one: its pin's
-    two-sided check (`OPEN_KERNELS`, at the skewed law), else d's budget; a predicted zero matrix: its largest measured
-    entry over its sd against the Sidak limit of its distinct entries of nonzero sd (those of zero sd, keys no query sees,
-    must be exactly zero)."""
+def _kernel_checks(engine, case, name, field, data, seeds):
+    """{part: (pin key, statistic, sd, the budget's z - limit)} of a predicted kernel (``engine``: within, across_matrix)
+    against the executed one: d against `SIGNAL_MODEL_ERROR`; a predicted zero matrix, its largest measured entry over its
+    sd against the Sidak limit of its distinct entries of nonzero sd (those of zero sd, keys no query sees, must be exactly
+    zero)."""
     jackknife = _kernels(name, (data,), case, seeds)
     out = {}
     for part in _parts(name, data):
         index = PARTS.index(part)
         predicted = (engine.within, engine.across_matrix)[index]
-        pin = OPEN_KERNELS.get((case, name, field, part)) if data is SKEWED_TARGETS else None
-        if pin is not None:
-            value, sd = jackknife(_statistic(predicted, index))
-            out[part] = abs(value - pin) / (np.sqrt(2) * sd) - Z
-        elif predicted.any():
-            d, sd = jackknife(_statistic(predicted, index))
-            out[part] = (d - SIGNAL_MODEL_ERROR) / sd - Z
+        value, sd = jackknife(_statistic(predicted, index))
+        if predicted.any():
+            kind, budget = "d", (value - SIGNAL_MODEL_ERROR) / sd - Z
         else:
-            measured, sd = jackknife(lambda *kernels: kernels[index])
+            measured, sds = jackknife(lambda *kernels: kernels[index])
             upper = np.triu(np.ones(measured.shape, dtype=bool))
-            live = upper & (sd > 0)
+            live = upper & (sds > 0)
             assert not measured[upper & ~live].any(), measured
-            out[part] = np.max(np.abs(measured[live]) / sd[live]) - norm.isf(FALSE_FAILURE / (2 * live.sum()))
+            kind, budget = "zero", np.max(np.abs(measured[live]) / sds[live]) - norm.isf(FALSE_FAILURE / (2 * live.sum()))
+        out[part] = (case, name, _law_id(field, data), part, kind), value, sd, budget
     return out
+
+
+def _excess(pin, value, sd, budget):
+    """z - limit: a pin's two-sided check (the pin an independent estimate of the same mean), else ``budget``."""
+    return budget if pin is None else abs(value - pin) / (np.sqrt(2) * sd) - Z
+
+
+def _kernel_excess(engine, case, name, field, data, seeds=TEST_SEEDS):
+    """{part: z - limit} of `_kernel_checks`, a part pinned in `OPEN_KERNELS` checked against its pin."""
+    return {part: _excess(OPEN_KERNELS.get(key), value, sd, budget)
+            for part, (key, value, sd, budget) in _kernel_checks(engine, case, name, field, data, seeds).items()}
 
 
 def _rms(case, target, seeds=TEST_SEEDS, keywords=None):
@@ -233,10 +253,8 @@ def _rms(case, target, seeds=TEST_SEEDS, keywords=None):
 
 
 def _rms_excess(case, target, r, sd):
-    """z - limit of a ratio ``r`` (sd ``sd``): its pin's two-sided check (`OPEN_RMS`), else the budget's around one."""
-    if (case, target) in OPEN_RMS:
-        return abs(r - OPEN_RMS[case, target]) / (np.sqrt(2) * sd) - Z
-    return (abs(r - 1) - RMS_MODEL_ERROR) / sd - Z
+    """z - limit of a ratio ``r`` (sd ``sd``): its pin's check (`OPEN_RMS`), else the budget's around one."""
+    return _excess(OPEN_RMS.get((case, target)), r, sd, (abs(r - 1) - RMS_MODEL_ERROR) / sd - Z)
 
 
 def _coherence_excess(shared, case, name, data, seeds=TEST_SEEDS):
@@ -362,17 +380,16 @@ def test_signal_kernels_match_the_executed_backward_signals(case, name, field, d
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,name,field,part", OVER_THE_BUDGET)
-def test_the_open_kernels_are_over_the_budget(case, name, field, part):
+@pytest.mark.parametrize("case,name,law,part,kind", OVER_THE_BUDGET)
+def test_the_open_kernels_are_over_the_budget(case, name, law, part, kind):
     """An open kernel (todo P0.10.3) that came within the budget is a fix: the test demands its move out of `OPEN_KERNELS`."""
-    kernel = getattr(_delta(case, SKEWED_TARGETS, name), field)
-    d, sd = _kernels(name, (SKEWED_TARGETS,), case, TEST_SEEDS)(
-        _statistic((kernel.within, kernel.across_matrix)[PARTS.index(part)], PARTS.index(part)))
+    field, data = LAWS[LAW_IDS.index(law)]
+    _, d, sd, _ = _kernel_checks(getattr(_delta(case, data, name), field), case, name, field, data, TEST_SEEDS)[part]
     assert d > SIGNAL_MODEL_ERROR, (d, sd)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,target", [*((c, n) for c in CASES for n in NAMES), *((c, x) for c in SLOT_CASES for x in "kv")])
+@pytest.mark.parametrize("case,target", RMS_TARGETS)
 def test_signal_rms_matches_the_executed_backward_signals(case, target):
     """The per-entry mean square of the gradient at each projection's output, and at an appended slot (Sum_t p_t,slot g_t at
     the zero value; the constant key's score gradient under the row law at the zero key, which no parameter reads), within
@@ -425,105 +442,160 @@ def test_the_projections_step_on_their_own_positions(case):
 
 # ----- nulls: wrong predictions fail the check the shipped rule passes -----------------------------------------------------
 
-def _identity(case, data, name, field):
-    n = _moments(case, data, TEST_SEEDS)[name][0].shape[-1]
-    return SimpleNamespace(within=np.eye(n), across_matrix=np.zeros((n, n)))
+def _kernel_null(case, name, law, mutant, seeds=TEST_SEEDS):
+    """The kernels with the mask's structure ignored (same extents), or the identity covariance."""
+    field, data = LAWS[LAW_IDS.index(law)]
+    if mutant == "identity":
+        n = _delta(case, data, name).positions
+        predicted = SimpleNamespace(within=np.eye(n), across_matrix=np.zeros((n, n)))
+    else:
+        predicted = getattr(_law(case, data, name, MASK_CASES[case]).delta, field)
+    return max(_kernel_excess(predicted, case, name, field, data, seeds).values())
 
 
-def _mask_ignored(case, data, name, field):
-    return getattr(_law(case, data, name, MASK_CASES[case]).delta, field)
+def _rms_null(case, name, seeds=TEST_SEEDS):
+    return _rms_excess(case, name, *_rms(case, name, seeds, keywords=MASK_CASES[case]))
 
 
-# (case, law, name) whose identity covariance passes the check (calibration z in the module docstring). The loss-kernel null
-# would repeat the uses null: both compare against the same executed covariance
-IDENTITY_IS_NOT_A_NULL = {("cross_4q_6k", None, "W_q"), ("zero_slot_T4", None, "W_q"),
-                          ("zero_slot_cross_4q_6k", None, "W_q")}
-NULLS = [(case, name, data, field, mutant)
-         for case in [*MASK_CASES, *SLOT_CASES] for name in NAMES for field, data in LAWS
-         for mutant in (_mask_ignored, _identity)
-         if not (mutant is _identity and ((case, data, name) in IDENTITY_IS_NOT_A_NULL or field == "loss_kernel"))
-         and not (mutant is _mask_ignored and case in SLOT_CASES)]
+def _coherence_null(case, law, seeds=TEST_SEEDS):
+    name, data = COHERENCE_LAWS[COHERENCE_IDS.index(law)]
+    return _coherence_excess(_law(case, data, name, MASK_CASES[case]).coherence.shared, case, name, data, seeds)
+
+
+def _slot_null(case, target, seeds=TEST_SEEDS):
+    return _rms_excess(case, target, *_rms(case, target, seeds))
+
+
+def _centring_null(case, name, seeds=TEST_SEEDS):
+    kernels = (z for field, data in LAWS
+               for z in _kernel_excess(getattr(_delta(case, data, name), field), case, name, field, data, seeds).values())
+    return max(*kernels, _rms_excess(case, name, *_rms(case, name, seeds)))
+
+
+def _scale_null(case, power, seeds=TEST_SEEDS):
+    moments = _moments(case, None, seeds)
+    factor = (moments["W_k"][0].shape[-1] / moments["W_q"][0].shape[-1]) ** (2 * {"sqrt": 0.5, "linear": 1.0}[power])
+    return max(_rms_excess(case, name, factor * r, factor * sd) for name in NAMES for r, sd in [_rms(case, name, seeds)])
+
+
+# family -> (z - limit of a candidate, the candidates). The identity's loss-kernel null would repeat its uses null (both
+# compare against the same executed covariance); the slot cases have no mask to ignore.
+NULLS = {
+    "kernel": (_kernel_null, [(c, n, law, m) for c in [*MASK_CASES, *SLOT_CASES] for n in NAMES for law in LAW_IDS
+                              for m in ("mask_ignored", "identity") if not (m == "identity" and law.startswith("loss_kernel"))
+                              and not (m == "mask_ignored" and c in SLOT_CASES)]),
+    "rms": (_rms_null, [(c, n) for c in MASK_CASES for n in NAMES]),
+    "coherence": (_coherence_null, [(c, law) for c in MASK_CASES for law in COHERENCE_IDS]),
+    "slot": (_slot_null, [(c, x) for c in SLOT_CASES for x in ("k", "v", *NAMES)]),
+    "centring": (_centring_null, [(c, n) for c in CASES for n in ("W_q", "W_k")]),
+    "scale": (_scale_null, [(c, p) for c in RECTANGLES for p in ("sqrt", "linear")]),
+}
+# family -> the candidates powerless on the calibration block (`calibrate`): z - limit < norm.ppf(POWER)
+POWERLESS = {
+    "kernel": {(case, "W_q", "uses-iid", "identity") for case in ("cross_4q_6k", "zero_slot_T4", "zero_slot_cross_4q_6k")},
+    "rms": {("causal_6q_4k", "W_k"), ("window3_T8", "W_q")},
+    "coherence": ({("window3_T8", law) for law in COHERENCE_IDS} | {("window3_6q_4k", law) for law in COHERENCE_IDS[:3]}
+                  | {("causal_6q_4k", law) for law in ("W_k-skewed", "W_v-skewed", "W_q-skewed", "W_q-iid")}),
+    "slot": {("zero_slot_T4", "k"), *((case, name) for case in SLOT_CASES for name in ("W_k", "W_v"))},
+    "centring": set(),
+    "scale": set(),
+}
+# family -> the engine patch its null runs under, after executing the signals
+PATCHES = {"slot": (contract, "_score_classes", lambda *args: None), "centring": (softmax, "_SANDWICH", softmax._SANDWICH[:1])}
+
+
+def _tested(family):
+    return pytest.mark.parametrize("candidate", [c for c in NULLS[family][1] if c not in POWERLESS[family]], ids="-".join)
+
+
+def _patch(monkeypatch, family, cases, seeds):
+    """Executes ``cases`` at ``seeds``, then applies ``family``'s patch (`PATCHES`) with predictions uncached."""
+    if family in PATCHES:
+        for case in cases:
+            for data in (None, SKEWED_TARGETS):
+                _moments(case, data, seeds)
+        monkeypatch.setattr(*PATCHES[family])
+        _fresh_predictions(monkeypatch)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,name,data,field,mutant", NULLS,
-                         ids=[f"{c}-{n}-{'skewed' if d else 'iid'}-{f}-{m.__name__.strip('_')}" for c, n, d, f, m in NULLS])
-def test_a_prediction_ignoring_the_masks_structure_fails_the_executed_comparison(case, name, data, field, mutant):
+@_tested("kernel")
+def test_a_prediction_ignoring_the_masks_structure_fails_the_executed_comparison(candidate):
     """The null: the case's executed kernels against the prediction with the mask's structure ignored (same extents), and
     against the identity covariance: it fails the comparison the shipped rule passes."""
-    excess = _kernel_excess(mutant(case, data, name, field), case, name, field, data)
-    assert max(excess.values()) > 0, excess
-
-
-# (case, name) whose RMS with the mask ignored passes the check (calibration z in the module docstring)
-RMS_NULL_POWERLESS = {("causal_6q_4k", "W_k"), ("window3_T8", "W_q")}
+    assert _kernel_null(*candidate) > 0
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,name", [(c, n) for c in MASK_CASES for n in NAMES if (c, n) not in RMS_NULL_POWERLESS])
-def test_an_rms_ignoring_the_masks_structure_fails_the_executed_comparison(case, name):
-    r, sd = _rms(case, name, keywords=MASK_CASES[case])
-    assert _rms_excess(case, name, r, sd) > 0, (r, sd)
-
-
-# The slot read as a Gaussian key passes these checks (calibration z in the module docstring): one slot among 5 or 7 keys
-SLOT_NULL_POWERLESS = {("zero_slot_T4", "k"), *((c, n) for c in SLOT_CASES for n in ("W_k", "W_v"))}
+@_tested("rms")
+def test_an_rms_ignoring_the_masks_structure_fails_the_executed_comparison(candidate):
+    assert _rms_null(*candidate) > 0
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,target", [(c, x) for c in SLOT_CASES for x in ("k", "v", *NAMES)
-                                         if (c, x) not in SLOT_NULL_POWERLESS])
-def test_a_slot_read_as_a_gaussian_key_fails_the_executed_rms(case, target, monkeypatch):
-    """The slot's gradient (``target`` "k" / "v") or a projection's, against the executed, with no score classes."""
-    _moments(case, None, TEST_SEEDS)                                # executed before the patch
-    monkeypatch.setattr(contract, "_score_classes", lambda *args: None)
-    _fresh_predictions(monkeypatch)
-    r, sd = _rms(case, target)
-    assert _rms_excess(case, target, r, sd) > 0, (r, sd)
-
-
-# The step coherence is one number; ignoring the mask passes its check here (calibration z in the module docstring)
-COHERENCE_NULL_POWERLESS = ({("window3_T8", n, d) for n, d in COHERENCE_LAWS}
-                            | {("window3_6q_4k", n, d) for n, d in COHERENCE_LAWS if n != "W_q"}
-                            | {("causal_6q_4k", n, d) for n, d in COHERENCE_LAWS} | {("window3_4q_6k", "W_q", None)})
+@_tested("slot")
+def test_a_slot_read_as_a_gaussian_key_fails_the_executed_rms(candidate, monkeypatch):
+    """The slot's gradient ("k" / "v") or a projection's, against the executed, with no score classes."""
+    _patch(monkeypatch, "slot", candidate[:1], TEST_SEEDS)
+    assert _slot_null(*candidate) > 0
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,name,data", [(c, n, d) for c in MASK_CASES for n, d in COHERENCE_LAWS
-                                            if (c, n, d) not in COHERENCE_NULL_POWERLESS])
-def test_a_step_coherence_ignoring_the_masks_structure_fails_the_executed_comparison(case, name, data):
-    assert _coherence_excess(_law(case, data, name, MASK_CASES[case]).coherence.shared, case, name, data) > 0
-
-
-def _key_centring_excess(case, name):
-    """The checks' z - limit of ``name``'s kernels (each law) and RMS (current engine: the caller patches it)."""
-    return [*(z for field, data in LAWS
-              for z in _kernel_excess(getattr(_delta(case, data, name), field), case, name, field, data).values()),
-            _rms_excess(case, name, *_rms(case, name))]
+@_tested("coherence")
+def test_a_step_coherence_ignoring_the_masks_structure_fails_the_executed_comparison(candidate):
+    assert _coherence_null(*candidate) > 0
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["W_q", "W_k"])
-@pytest.mark.parametrize("case", CASES)
-def test_score_rows_without_their_key_centring_fail_the_executed_comparison(case, name, monkeypatch):
+@_tested("centring")
+def test_score_rows_without_their_key_centring_fail_the_executed_comparison(candidate, monkeypatch):
     """The key-centring mutant: the score gradient's rows uncentred, A_t = diag P_t for diag P_t - P_t P_t^T
     (`softmax._SANDWICH`'s first term): the projection reading the score gradient fails a kernel or its RMS check."""
-    for data in (None, SKEWED_TARGETS):
-        _moments(case, data, TEST_SEEDS)                            # executed before the patch
-    monkeypatch.setattr(softmax, "_SANDWICH", softmax._SANDWICH[:1])
-    _fresh_predictions(monkeypatch)
-    excess = _key_centring_excess(case, name)
-    assert max(excess) > 0, excess
+    _patch(monkeypatch, "centring", candidate[:1], TEST_SEEDS)
+    assert _centring_null(*candidate) > 0
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("power", [0.5, 1.0], ids=["sqrt", "linear"])
-@pytest.mark.parametrize("case", RECTANGLES)
-def test_a_key_over_query_length_scale_error_fails_the_executed_rms(case, power):
+@_tested("scale")
+def test_a_key_over_query_length_scale_error_fails_the_executed_rms(candidate):
     """The T-scaling mutants: every projection's predicted gradient RMS times (T_k / T_q)^power, its mean square times the
     square. The kernels are normalised (unit mean variance), so a scale error is invisible to them by construction; the
     RMS ratio sees it (r and its sd scale by the factor): a projection's RMS check fails."""
-    moments = _moments(case, None, TEST_SEEDS)
-    factor = (moments["W_k"][0].shape[-1] / moments["W_q"][0].shape[-1]) ** (2 * power)
-    excess = [_rms_excess(case, name, factor * r, factor * sd) for name in NAMES for r, sd in [_rms(case, name)]]
-    assert max(excess) > 0, excess
+    assert _scale_null(*candidate) > 0
+
+
+def _checks(seeds):
+    """On ``seeds``: every shipped kernel part's and RMS ratio's (pin key, statistic, sd, the budget's z - limit), and every
+    coherence's z - limit."""
+    kernels = [check for case in CASES for name in NAMES for field, data in LAWS
+               for check in _kernel_checks(getattr(_delta(case, data, name), field), case, name, field, data, seeds).values()]
+    rms = [((case, target), r, sd, (abs(r - 1) - RMS_MODEL_ERROR) / sd - Z)
+           for case, target in RMS_TARGETS for r, sd in [_rms(case, target, seeds)]]
+    coherence = {(case, law): _coherence_excess(_law(case, data, name).coherence.shared, case, name, data, seeds)
+                 for case in CASES for law, (name, data) in zip(COHERENCE_IDS, COHERENCE_LAWS)}
+    return kernels, rms, coherence
+
+
+def _nulls(seeds):
+    """On ``seeds``: family -> {candidate: z - limit} under the module's pins."""
+    out = {}
+    for family, (excess, candidates) in NULLS.items():
+        with pytest.MonkeyPatch.context() as monkeypatch:
+            _patch(monkeypatch, family, {c[0] for c in candidates}, seeds)
+            out[family] = {c: excess(*c, seeds) for c in candidates}
+    return out
+
+
+if __name__ == "__main__":      # python -m tests.test_attention_mask_signals: the pins and powerless sets to paste
+    kernels, rms, coherence = _checks(CALIBRATION_SEEDS)
+    assert max(coherence.values()) <= -Z, coherence                 # no coherence over its budget: no pins
+    over = [(key, value, budget) for key, value, _, budget in kernels
+            if (value > SIGNAL_MODEL_ERROR if key[-1] == "d" else budget > 0)]
+    OPEN_KERNELS = {key: float(f"{value:.4g}") for key, value, _ in over}
+    OPEN_RMS = {key: float(f"{r:.4g}") for key, r, _, _ in rms if abs(r - 1) > RMS_MODEL_ERROR}
+    OVER_THE_BUDGET = [key for key, _, budget in over if key[-1] == "d" and budget >= 0]
+    nulls = _nulls(CALIBRATION_SEEDS)
+    POWERLESS = {family: {c for c, z in zs.items() if z < norm.ppf(POWER)} for family, zs in nulls.items()}
+    print(f"{OPEN_RMS = }\n{OPEN_KERNELS = }\n{OVER_THE_BUDGET = }\n{POWERLESS = }")
+    for family, zs in nulls.items():
+        print(family, "z:", {c: round(float(z + Z), 2) for c, z in zs.items()})

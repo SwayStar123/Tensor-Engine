@@ -15,9 +15,11 @@ jackknife SE at 1,800 seeds, three blocks) hid:
 - W_k's between-sequence part at the skewed law, which the engine predicts exactly zero, is 0.4-0.5% of the
   within-sequence part's norm (> 5 sd, the same entries on both blocks) at T = 16 and for a window of 3 over 8 keys
   (a shared-loss-gradient mean, like W_q's 1/width term: hypothesis, not measured across widths).
-- At the budget's edge (pinned, calibration / test block): W_v's between-sequence kernel for 6 x 4 causal (d 0.117 /
-  0.101) and 4 x 6 with a zero slot (0.089 / 0.080); W_q's RMS ratio 0.76-0.80 in every rectangle and slot case; T = 4's
-  key slot 0.81 / 0.86. The 1,800-seed pins of these moved by up to 0.03.
+- At the budget's edge (calibration / test block; pinned where over it on the calibration block): W_v's between-sequence
+  kernel for 6 x 4 causal (d 0.117 / 0.101, pinned) and 4 x 6 with a zero slot (0.089 / 0.080); W_q's RMS ratio 0.76-0.80
+  in every rectangle and slot case (pinned except the 6 x 4 window, 0.801 / 0.781); T = 4's key slot 0.81 / 0.86. The
+  1,800-seed pins of these moved by up to 0.03. W_k's between-sequence part above sits 0.76 / 0.71 sd under its Sidak
+  limit for the window, so its zero check is a coin flip.
 - Consecutive integer seeds of torch's CPU generator (`manual_seed(s)`, s = 0, 1, ...) give first-step statistics
   correlated over thousands of seeds: the variance of a block mean of T = 16 W_v's linearised d is 2.3-2.7x the
   independent value at 4,000-seed blocks (40k and 80k seeds, about 4 sd), 1.0 with hashed seeds (`SeedSequence`, a
