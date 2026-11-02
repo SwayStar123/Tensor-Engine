@@ -492,23 +492,27 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
     used_by="No rule consumes this claim; it extends cdc_master_real_ratios to scalar moment feedback.",
     statement=(
         "For an engine CDC program (VardimReal.execute) with causal scalar moments (moment b averages "
-        "psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment "
-        "maps psi_b jointly l1-Lipschitz in moments and history (no rank hypothesis), a test psi pseudo-Lipschitz of "
-        "degree 1 (e.g. the energy x^2) and "
-        "widths n_c(m)/m -> rho_c > 0: the class average of psi converges in probability to E psi(Z_rho) of the "
-        "program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio "
-        "limit of psi_b(alpha_<b; .) under the program frozen below b), and every moment b < T converges in "
-        "probability to alpha_b. Witness: VardimReal.moment_feedback_real_ratio_instance (VardimReal.feedbackSpec at "
-        "rho = (sqrt 2, 1): input 2 is moment 1 alone, the class average of |Z_0| with limit alpha_1 = E|H|, "
-        "H ~ N(0, tanh^2 1), fed through a fresh transposed matrix; the class energy of Z_2 converges in probability "
-        "to (rho_true / rho_false) alpha_1^2 = (E|H|)^2 / sqrt 2 > 0). NOT covered: pseudo-Lipschitz inputs or "
-        "moment maps (the mean-square moment), normalisation by a moment (RMSNorm, LayerNorm), (1 + mu) u feedback, "
-        "hence not the commensurate cdc_moment_feedback_witness."
+        "psi_b(moments < b, history < b) over its class; input k reads moments < k), pseudo-Lipschitz moment feedback "
+        "(VardimReal.FeedbackProgram, no rank hypothesis: each input sigma_k*phi_k is l1-Lipschitz in the history with "
+        "constant L (1 + |mu|_1 + |mu'|_1) and in the moments with weight L (1 + |mu|_1 + |mu'|_1 + |v|_1); each "
+        "moment map psi_b is jointly pseudo-Lipschitz of degree 1 in (moments, history)), a test psi pseudo-Lipschitz "
+        "of degree 1 (e.g. the energy x^2) and widths n_c(m)/m -> rho_c > 0: the class average of psi converges in "
+        "probability to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, "
+        "Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and "
+        "every moment b < T converges in probability to alpha_b. Covers mean-square moments u^2 and centred squares "
+        "(u - mu)^2, (1 + mu) u feedback, RMSNorm u / sqrt(max mu 0 + eps) and LayerNorm (u - mu) / "
+        "sqrt(max nu 0 + eps) with eps > 0. Witness: VardimReal.moment_feedback_real_ratio_instance "
+        "(VardimReal.feedbackSpec at rho = (sqrt 2, 1): moment 1 is the class mean square of Z_0 with limit "
+        "alpha_1 = tanh^2 1, input 2 is moment 1 alone, fed through a fresh transposed matrix; the class energy of Z_2 "
+        "converges in probability to (rho_true / rho_false) alpha_1^2 = tanh^4 1 / sqrt 2 > 0). NOT covered: inputs "
+        "pseudo-Lipschitz in the history (e.g. u^2; needs a uniform-moment bound for the finite executions), "
+        "normalisation without eps. The feedback of cdc_moment_feedback_witness ((1 + mu) u, mu a mean square) is in "
+        "the class; that commensurate witness is stated on Blocks programs and not re-derived here."
     ),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
-  ∀ {T : ℕ} {L Lψ : ℝ} (J : VardimReal.JointLipschitzProgram S T L),
+  ∀ {T : ℕ} {L Lψ : ℝ} (J : VardimReal.FeedbackProgram S T L),
   ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Limits.PseudoLipschitz ψ Lψ 1 →
   ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
     Programs.CvP (fun m => VardimReal.law S (n m))

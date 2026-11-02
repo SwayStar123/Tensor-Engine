@@ -74,6 +74,6 @@ theorem cdc_master_real_ratios_identity_holds : cdc_master_real_ratios_identity 
   fun S => VardimReal.netsor_master_vardim_real_deg1_test S
 
 theorem cdc_plus_master_real_ratios_identity_holds : cdc_plus_master_real_ratios_identity :=
-  fun S => VardimReal.netsor_plus_master_vardim_real_lipschitz S
+  fun S => VardimReal.netsor_plus_master_vardim_real_pl S
 
 end TensorEngine

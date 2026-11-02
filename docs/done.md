@@ -1,8 +1,8 @@
 # Done
 - **Task 56 real ratios, degree-1 tests and moment feedback (2026-11-02).** `netsor_master_vardim_real_deg1_test`:
   degree-1 pseudo-Lipschitz tests (energy x², cross moments) at real ratios, continuity in ρ included;
-  `netsor_plus_master_vardim_real_lipschitz`: Lipschitz moment feedback by freezing, no rank hypothesis, with a
-  witness. `GaussianMatrix` energies and a cross moment match the claim at ρ = (√2, 1); wrong ratios are rejected.
+  `netsor_plus_master_vardim_real_pl`: pseudo-Lipschitz moment feedback (mean square, RMSNorm/LayerNorm with ε > 0,
+  (1+μ)u) by freezing, no rank hypothesis, with a mean-square witness. `GaussianMatrix` energies and a cross moment match the claim at ρ = (√2, 1); wrong ratios are rejected.
 - **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
   moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
   recursion (`netsor_master_vardim_real_deg1_test`, claim `cdc_master_real_ratios`): the limit exists via the exact
