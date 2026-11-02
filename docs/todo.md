@@ -1003,19 +1003,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up** (task 52, quiet 4-core VM, `-n 4`: fast tier 12 min, full suite 42 min, 4 shards
-    15 min; targets 5 / 15 / 5 and no file over 3 min). CPU-bound over a broad tail (`tests/file_times.json`, ~2.8
-    CPU-hours); under target needs the engine ~2-3x faster. Open, largest first:
-    - files over 3 min: the rulecheck attribute corpus build (~500 CPU-s, once per run, charged to `attributes_core`,
-      656 s; `helper_only[contains]`'s witness search over every `linear` context ~200 s); single-derivation replicas
-      (Kimi K3 297 s, DeepSeek V4 / V4.1 196-283 s, `test_xarch_smoke` LoRA 328 s): HiGHS 25-43% of a derivation,
-      `lp.violated` / `Polyhedron._csr` rebuilt per case-split piece in `desiderata.complete`, `highspy.Highs()`
-      construction; `test_attention_mask_signals` (309 s: ~97k executed passes; batching seeds would change the RNG
-      stream); `test_lipschitz` (227 s, the harness's gradient-ascent loop); `test_tp_primitives` (213 s, torch
-      jvp/vjp inside `tp/series` and `tp/tape`);
-    - Muon `SampledMap` sampling (~60 s per file in four files) has no cross-file store;
-    - a sound in-process `derive_for` memo would save ~140 CPU-s of the fast tier (a census instrumenting
-      `derive_for` over the fast tier: 40% of its 667 CPU-s are repeats, mostly within one file).
+12. **Test runtime follow-up** (task 52, quiet 4-core VM, `-n 4`: fast tier 13 min, full suite 41 min, 4 shards
+    16 min; targets 5 / 15 / 5 and no file over 3 min). CPU-bound over a broad tail (`tests/file_times.json`, ~2.7
+    CPU-hours); with the top 20 files instant the full suite would still take ~22 min. Open, largest first:
+    - the rulecheck attribute corpus build (~535 CPU-s per run; parallel only when cores are free, i.e. in shards)
+      and `helper_only[contains]` (~185 s);
+    - replica derivations (Kimi K3 321 s, DeepSeek V4 / V4.1 190-273 s per file): ~230 lexicographic stages on
+      4.4k-row LPs with exact duals per stage (about half of each solve), and rule evaluation (18-25%);
+    - `test_attention_mask_signals` (202 s): ~97k executed passes pinned to the RNG stream; a recalibrated statistical
+      bound (one batched block of 10k seeds, z = 5.2 per statistic) awaits the user's decision; four T16 within-
+      sequence kernel rows pass only through the 3 SE term (model errors 14% and 19%);
+    - `test_lipschitz` (256 s, the harness's gradient ascent) and the `tp` files (torch jvp/vjp; no bit-identical cut
+      found);
+    - the cross-file stores save ~7% of the fast tier only with a persistent `DISK_CACHE_ROOT` (none on a cold run);
+    - selecting tests by import closure helps only leaf PRs: `import tensor_engine` reaches 199 of 200 engine modules.
     Lean fan-out (~230 proofs import the whole rule model) stays parked; `tools/lean_cache.py` restores a master build,
     published by whoever merges to master (`publish` after `lake build`).
 
