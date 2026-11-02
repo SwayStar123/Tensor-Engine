@@ -1,0 +1,945 @@
+I cannot label the full **arbitrary-PL, arbitrary-reuse** target as proved using only the tools you listed. I also do **not** have a counterexample to that target under the standard independent-initialisation assumptions.
+
+There is, however, a precise obstruction to the straightforward conditioning proof, and a complete elementary replacement for an important subclass:
+
+- **Proved:** finite-width regression coefficients can have **no positive moments**, even in a two-step linear program with bounded iid initial data. Bounding coefficients and previous vectors separately is therefore invalid.
+- **Proved:** the conditional Gaussian **innovation** has the required uniform moments, and even an explicit \(1/n\) Chebyshev bound. The unresolved part is the **actual conditional mean**, with its cancellations preserved.
+- **Proved:** for **polynomial nonlinearities**, the entire target holds with arbitrary reuse, transposes, arbitrary bounded width ratios, and polynomial scalar moment feedback. A finite expansion and Gaussian pairing argument gives explicit recursive constants without singular values, Schatten norms, derivatives, rotation, or smoothing.
+- **Proved:** for **fresh matrices**, arbitrary PL nonlinearities and PL scalar feedback admit a short complete conditioning proof.
+
+A counterexample to an intermediate conditioning inequality does not establish that every conditioning proof must fail. I cannot honestly claim that Schatten-type control is mathematically unavoidable.
+
+Below are the full proofs of these statements and the exact boundary of what remains unresolved.
+
+---
+
+# 1. Initialisation hypotheses
+
+For the positive results, I use the following explicit hypotheses.
+
+**Hypotheses.**
+
+1. Distinct original matrices are independent, and each has iid \(N(0,1)\) entries.
+2. The **entire collection of initial data** is jointly independent of all matrices.
+3. For each integer \(d\ge1\), a numerical constant \(I_d\ge1\) is supplied such that
+   \[
+   \sup_{\text{profiles},\,a,\,i}
+   \bigl(\mathbb E|\xi_i^a|^d\bigr)^{1/d}\le I_d.
+   \tag{1.1}
+   \]
+4. The finite instruction list and its functions are independent of the widths.
+5. \(n_{\max}/n_{\min}\le R\), with \(R\ge1\).
+
+Fixed iid initial laws with all moments satisfy (1.1). For the polynomial theorem, iid coordinates are actually unnecessary: arbitrary correlations among the initial data are allowed.
+
+Independence from the matrices and uniformity of the initial moment data matter. I give counterexamples to omitting them in §7.
+
+---
+
+# 2. What fails in the coefficientwise conditioning argument
+
+## Lemma `regression_coefficients_can_have_no_moments` — **proved**
+
+For every \(n\ge1\), there is a two-step program with bounded iid initial coordinates, independent of the matrix, whose finite-width regression coefficient has infinite \(s\)-th moment for every \(s>0\).
+
+### Construction
+
+Let \(G_1,\ldots,G_n\) be independent standard Gaussians, independent of \(W\), and define
+\[
+U_j=
+\begin{cases}
+\exp(-1/G_j^2),&G_j\ne0,\\
+0,&G_j=0.
+\end{cases}
+\]
+Then \(0<U_j\le1\) almost surely, so
+\[
+\mathbb E|U_j|^r\le1
+\qquad(r>0).
+\tag{2.1}
+\]
+
+Put \(A=W/\sqrt n\) and execute
+\[
+h^0=AU,\qquad h^1=A\mathbf1.
+\tag{2.2}
+\]
+Both executed input maps are linear or constant.
+
+Conditionally on \(U,h^0\), the Gaussian conditioning formula gives
+\[
+h^1=\beta(U)h^0+\xi,
+\qquad
+\beta(U)=\frac{\langle U,\mathbf1\rangle}{\|U\|_2^2},
+\tag{2.3}
+\]
+where the residual is conditionally centered Gaussian with covariance
+\[
+\frac{\|P_U^\perp\mathbf1\|_2^2}{n}I_n.
+\tag{2.4}
+\]
+
+### Infinite moments of the coefficient
+
+Since
+\[
+\sum_jU_j^2\le(\max_jU_j)\sum_jU_j,
+\]
+we have
+\[
+\beta(U)\ge\frac1{\max_jU_j}.
+\tag{2.5}
+\]
+
+Let
+\[
+c_0=\frac{2e^{-1/2}}{\sqrt{2\pi}}.
+\]
+For \(0<\delta\le1\), the Gaussian density lower bound on \([-1,1]\) gives
+\[
+\mathbb P(|G_j|\le\delta)\ge c_0\delta.
+\]
+Thus
+\[
+\mathbb P\left(\max_j|G_j|\le\delta\right)
+ \ge(c_0\delta)^n.
+\tag{2.6}
+\]
+On this event,
+\[
+\max_jU_j\le e^{-1/\delta^2},
+\qquad
+\beta(U)\ge e^{1/\delta^2}.
+\]
+Consequently, for every \(s>0\),
+\[
+\mathbb E\beta(U)^s
+ \ge(c_0\delta)^n e^{s/\delta^2}.
+\tag{2.7}
+\]
+
+This diverges as \(\delta\downarrow0\). An entirely explicit lower bound follows from \(e^x\ge x^n/n!\):
+\[
+(c_0\delta)^n e^{s/\delta^2}
+ \ge \frac{c_0^n s^n}{n!}\delta^{-n}.
+\tag{2.8}
+\]
+Therefore
+\[
+\boxed{\mathbb E\beta(U)^s=\infty}
+\qquad(n\ge1,\ s>0).
+\tag{2.9}
+\]
+
+The empirical Gram scalar
+\[
+Q_n=\frac1n\sum_jU_j^2
+\]
+likewise satisfies
+\[
+\boxed{\mathbb E Q_n^{-s}=\infty}
+\qquad(n\ge1,\ s>0).
+\tag{2.10}
+\]
+
+### The coefficient–vector product remains bounded
+
+Conditionally on \(U\),
+\[
+\beta(U)h_i^0
+\sim
+N\!\left(
+0,\frac{(\sum_jU_j)^2}{n\sum_jU_j^2}
+\right).
+\]
+Cauchy–Schwarz gives
+\[
+\frac{(\sum_jU_j)^2}{n\sum_jU_j^2}\le1.
+\]
+Hence, writing \(g_q=\mathbb E|N(0,1)|^q\),
+\[
+\boxed{
+\mathbb E|\beta(U)h_i^0|^q\le g_q.
+}
+\tag{2.11}
+\]
+In fact, \(h_i^1\sim N(0,1)\) exactly.
+
+This is the cancellation that a correct conditioning proof must preserve. Applying Hölder separately to \(\beta\) and \(h^0\) destroys it.
+
+### Restricting to an operator event does not repair the coefficient bound
+
+Let
+\[
+S_n=\{\|W/\sqrt n\|_{\rm op}\le8\}.
+\]
+This event depends only on \(W\), whereas \(\beta\) depends only on \(U\). Also \(\mathbb P(S_n)>0\). Independence and (2.9) imply
+\[
+\boxed{\mathbb E[1_{S_n}\beta^s]=\infty.}
+\tag{2.12}
+\]
+
+Thus this obstruction persists on the operator-norm event and at every width. ∎
+
+**Proved conclusion.** A finite-width proof cannot import the bounded *limit-law* Moore–Penrose coefficients from the preceding answer as bounds on finite empirical regression coefficients. They are different objects.
+
+---
+
+# 3. Conditioning completely controls the innovation, but not yet the mean
+
+## Lemma `reused_matrix_innovation_moments` — **proved**
+
+At an arbitrary reuse instruction, use the exact conditioning law from the question. Conditionally on the previous history,
+\[
+h^k=m_k+\xi_k,
+\tag{3.1}
+\]
+where \(m_k\) is the actual conditional-mean output and
+\[
+\xi_k\mid\mathcal F_{k-1}\sim N(0,v_kP_k).
+\tag{3.2}
+\]
+Here \(P_k\) is an orthogonal projection and
+\[
+v_k
+=
+\frac{\|P_{\rm in}^\perp x^k\|_2^2}
+     {n_{\rm source(mat(k))}}
+\le
+R\|x^k\|_{2,n_{\rm in(k)}}^2.
+\tag{3.3}
+\]
+
+For every even integer \(q\ge2\),
+\[
+\boxed{
+\mathbb E\!\left[
+\frac1{n_{\rm out(k)}}\sum_i|\xi_{k,i}|^q
+\,\middle|\,\mathcal F_{k-1}
+\right]
+\le
+g_qR^{q/2}\|x^k\|_{2,n_{\rm in(k)}}^q.
+}
+\tag{3.4}
+\]
+Here
+\[
+g_q=(q-1)!!.
+\]
+
+### Proof
+
+The conditional coordinate variance is \(v_k(P_k)_{ii}\). An orthogonal projection satisfies
+\[
+0\le(P_k)_{ii}\le1.
+\]
+The scalar Gaussian moment formula therefore gives
+\[
+\mathbb E[|\xi_{k,i}|^q\mid\mathcal F_{k-1}]
+ =
+ g_qv_k^{q/2}(P_k)_{ii}^{q/2}
+ \le g_qv_k^{q/2}.
+\]
+Average and use (3.3). ∎
+
+If
+\[
+\left(
+\mathbb E\frac1{n_{\rm in(k)}}\sum_i|x_i^k|^q
+\right)^{1/q}\le X_k(q),
+\]
+empirical Jensen gives
+\[
+\boxed{
+\left(
+\mathbb E\frac1{n_{\rm out(k)}}\sum_i|\xi_{k,i}|^q
+\right)^{1/q}
+\le\sqrt R\,g_q^{1/q}X_k(q).
+}
+\tag{3.5}
+\]
+
+This part of the desired induction uses precisely the allowed tools.
+
+---
+
+## Lemma `projected_gaussian_empirical_moment_chebyshev` — **proved**
+
+Let \(\xi\sim N(0,vP)\), where \(v\ge0\) and \(P\) is an orthogonal projection on \(\mathbb R^n\). For even \(q\ge2\), put
+\[
+H_q=\frac1n\sum_i|\xi_i|^q.
+\]
+Then
+\[
+\mathbb EH_q\le g_qv^{q/2},
+\tag{3.6}
+\]
+\[
+\boxed{
+\operatorname{Var}(H_q)\le\frac{g_{2q}v^q}{n},
+}
+\tag{3.7}
+\]
+and, for every \(t>0\),
+\[
+\boxed{
+\mathbb P\left(
+H_q>(g_q+t)v^{q/2}
+\right)
+\le\frac{g_{2q}}{nt^2}.
+}
+\tag{3.8}
+\]
+
+### Proof
+
+The mean was just proved.
+
+Expand \(\mathbb E[\xi_i^q\xi_j^q]\) by Gaussian pairings. The pairings with no cross pair give exactly
+\(\mathbb E\xi_i^q\,\mathbb E\xi_j^q\) and cancel in the covariance.
+
+Every remaining pairing has an even number of cross pairs, hence at least two. Its absolute contribution is at most
+\[
+v^qP_{ij}^2,
+\]
+because \(P_{ii},P_{jj},|P_{ij}|\le1\). There are at most
+\[
+g_{2q}=(2q-1)!!
+\]
+pairings. Therefore
+\[
+|\operatorname{Cov}(\xi_i^q,\xi_j^q)|
+\le g_{2q}v^qP_{ij}^2.
+\]
+Since \(P^\top=P=P^2\),
+\[
+\sum_{i,j}P_{ij}^2
+=\sum_iP_{ii}\le n.
+\]
+Summing proves (3.7), and Chebyshev proves (3.8). If \(v=0\), the event is empty. ∎
+
+The pairing identity here can be derived directly from independent scalar Gaussian moment formulas by writing \(\xi=\sqrt v\,Pz\) and expanding the finite sums; no spectral decomposition is involved.
+
+---
+
+## The remaining conditional-mean estimate
+
+To close the full induction one still needs
+\[
+\boxed{
+\left(
+\mathbb E\frac1{n_{\rm out(k)}}\sum_i|m_{k,i}|^q
+\right)^{1/q}
+\le C_k(q)
+}
+\tag{3.9}
+\]
+uniformly over widths.
+
+The operator norm controls the normalized \(\ell^2\) energy of \(m_k\). It does not supply (3.9) for \(q>2\).
+
+### Lemma `projection_does_not_preserve_normalized_high_moments` — **proved**
+
+For every \(n\ge2\), let
+\[
+u=n^{-1/2}\mathbf1,\qquad
+v=\frac{u+e_1}{\|u+e_1\|_2},\qquad
+P=vv^\top.
+\]
+Then \(P\) is an orthogonal projection, \(\|P\|_{\rm op}=1\), and
+\[
+P\mathbf1=\frac12\mathbf1+\frac{\sqrt n}{2}e_1.
+\]
+Consequently,
+\[
+\frac1n\sum_i|1|^q=1,
+\]
+but
+\[
+\boxed{
+\frac1n\sum_i|(P\mathbf1)_i|^q
+\ge2^{-q}n^{q/2-1}.
+}
+\tag{3.10}
+\]
+
+Randomizing the distinguished coordinate makes this construction exchangeable.
+
+This disproves a deterministic higher-moment propagation lemma based only on orthogonal projections, input moments, and exchangeability. It is not a counterexample to the Gaussian PL-program theorem.
+
+---
+
+# 4. Complete theorem for polynomial programs, including scalar feedback
+
+This is the strongest complete replacement I can give under your tool restriction.
+
+## Theorem `polynomial_netsor_plus_uniform_moments` — **proved**
+
+Under the hypotheses of §1, suppose every primitive map is a polynomial.
+
+Allow a finite causal mixture of:
+
+- vector instructions
+  \[
+  h^k=\frac1{\sqrt{n_{\rm source(w)}}}W_wx^k
+  \quad\text{or}\quad
+  h^k=\frac1{\sqrt{n_{\rm source(w)}}}W_w^\top x^k;
+  \]
+- scalar instructions
+  \[
+  s_k=\frac1{n_{c(k)}}\sum_{i<n_{c(k)}}
+  P_k\bigl((h_i^t)_{t<k},(s_j)_{j<k},(\xi_i^a)_a\bigr).
+  \tag{4.1}
+  \]
+
+Matrix inputs are also polynomial functions of the applicable coordinate history and preceding scalars. Scalar polynomial postprocessing is included by taking a scalar-average polynomial independent of its coordinate arguments.
+
+Arbitrary matrix reuse and transposes are permitted.
+
+Then the desired width-uniform moments hold, with the explicit constants below.
+
+## 4.1 Recursive constants
+
+First substitute zero for incompatible-class history variables in each primitive polynomial.
+
+For an initial vector variable assign
+\[
+(C_i,E_i,A_i,D_i)=(1,0,0,1).
+\tag{4.2}
+\]
+The four quantities track:
+
+- \(C_i\): absolute coefficient mass;
+- \(E_i\): number of Gaussian matrix factors;
+- \(A_i\): number of scalar-average occurrences;
+- \(D_i\): number of initial-variable factors.
+
+For a primitive
+\[
+P_i(z)=\sum_\alpha c_{i,\alpha}z^\alpha
+\]
+in preceding quantities, define
+\[
+C_i=\sum_\alpha |c_{i,\alpha}|
+                  \prod_j C_j^{\alpha_j},
+\tag{4.3}
+\]
+\[
+\widetilde E_i
+ =\max_{\alpha:c_{i,\alpha}\ne0}
+     \sum_j\alpha_jE_j,
+\]
+\[
+\widetilde A_i
+ =\max_{\alpha:c_{i,\alpha}\ne0}
+     \sum_j\alpha_jA_j,
+\]
+\[
+D_i
+ =\max_{\alpha:c_{i,\alpha}\ne0}
+     \sum_j\alpha_jD_j.
+\tag{4.4}
+\]
+An empty maximum is zero.
+
+For a vector MatMul instruction, set
+\[
+\boxed{E_i=1+\widetilde E_i,\qquad A_i=\widetilde A_i.}
+\tag{4.5}
+\]
+For a scalar empirical-average instruction, set
+\[
+\boxed{E_i=\widetilde E_i,\qquad A_i=1+\widetilde A_i.}
+\tag{4.6}
+\]
+
+For an even integer \(q\ge2\), define
+\[
+\boxed{
+B_i(q)=
+C_i^q
+\max(1,qE_i)^{qE_i/2}
+R^{qE_i/2+qA_i}
+I_{qD_i}^{qD_i}.
+}
+\tag{4.7}
+\]
+When \(D_i=0\), the final factor means \(1\).
+
+Then, for every coordinate of a vector instruction,
+\[
+\boxed{\mathbb E|h_j^i|^q\le B_i(q),}
+\tag{4.8}
+\]
+and therefore
+\[
+\boxed{
+\mathbb E\frac1{n_{\rm out(i)}}\sum_j|h_j^i|^q
+\le B_i(q).
+}
+\tag{4.9}
+\]
+For scalar instructions,
+\[
+\boxed{\mathbb E|s_i|^q\le B_i(q).}
+\tag{4.10}
+\]
+
+For any real \(q>0\), put
+\[
+e(q)=2\left\lceil\frac{\max(q,2)}2\right\rceil,
+\qquad
+\boxed{M_i(q)=B_i(e(q))^{q/e(q)}.}
+\tag{4.11}
+\]
+Hölder supplies the corresponding \(q\)-moment bound.
+
+These constants are computed by finite recursion over the program.
+
+---
+
+## 4.2 Lemma `gaussian_pairing_count` — **proved**
+
+Let \((G_a)_a\) be independent standard Gaussians. For a finite list of labels \(a_1,\ldots,a_E\),
+\[
+\mathbb E\prod_{\ell=1}^E G_{a_\ell}
+=
+\sum_{\pi\in\operatorname{Pair}(E)}
+\prod_{\{r,s\}\in\pi}1_{\{a_r=a_s\}},
+\tag{4.12}
+\]
+where the sum is zero when \(E\) is odd.
+
+### Proof
+
+Group the occurrences by their Gaussian label. Independence factors the expectation. If any multiplicity is odd, the expectation is zero. If the multiplicities are \(2r_1,\ldots,2r_t\), the scalar Gaussian moment formula gives
+\[
+\prod_{\nu=1}^t(2r_\nu-1)!!.
+\]
+This is exactly the number of pairings that pair occurrences only within identical-label groups. ∎
+
+Thus no separate multivariate Wick theorem is required.
+
+---
+
+## 4.3 Lemma `polynomial_execution_forest_expansion` — **proved**
+
+Every fixed-coordinate vector output is a finite linear combination of rooted forest terms. Every scalar output is a finite linear combination of forest terms without a fixed root.
+
+A term consists of:
+
+- coordinate-index vertices, each with its dimension class;
+- Gaussian edges, labelled by an original matrix and its canonical row and column endpoints;
+- initial-variable factors attached to vertices;
+- one normalization \(n_{\rm source(w)}^{-1/2}\) per Gaussian edge;
+- one normalization \(n_c^{-1}\) per scalar-average occurrence.
+
+If a term has \(A\) scalar-average occurrences, then:
+
+- a vector term has at most \(A+1\) connected components and one distinguished root;
+- a scalar term has at most \(A\) connected components and no distinguished root.
+
+### Proof
+
+An initial coordinate is a single distinguished vertex with an initial-variable label. A constant coordinate expression can be represented by a distinguished vertex without an initial label.
+
+A coordinatewise polynomial product takes copies of the preceding expansions and identifies all distinguished roots of its vector factors. This identification is well-typed because incompatible-class coordinates have already been replaced by zero. Scalar factors contribute separate components.
+
+A MatMul adds a new root and one Gaussian edge connecting it to the old root. It adds one summed index and one original-source normalization. It does not increase the number of connected components.
+
+A scalar average frees the distinguished root, sums its coordinate index, and introduces one \(1/n_c\) normalization. This increases the average count by one.
+
+These rules prove the component counts by induction. Expansion of finite polynomial sums and products proves the coefficient and count bounds (4.3)–(4.6). ∎
+
+When multiplying \(q\) vector terms to form a moment, their distinguished roots are identified at the fixed output coordinate. Hence the resulting term still has at most \(A+1\) components, where \(A\) is now the total average count. A product of scalar terms has at most \(A\) components.
+
+---
+
+## 4.4 Lemma `paired_forest_free_index_bound` — **proved**
+
+Take an expanded moment term with:
+
+- \(E\) Gaussian edge occurrences;
+- \(A\) scalar-average occurrences.
+
+For any Gaussian pairing that contributes nonzero expectation, the number of free coordinate-index classes after imposing the pairing equalities is at most
+\[
+\boxed{E/2+A.}
+\tag{4.13}
+\]
+
+### Proof
+
+A pair contributes only when its two factors are the same raw matrix entry. Therefore it identifies the two canonical row endpoints and the two canonical column endpoints.
+
+This convention handles transposes automatically: executed orientation determines which endpoint is the original row, but the pairing always matches original row with original row and original column with original column.
+
+After imposing all pairing identifications:
+
+- there are at most \(E/2\) distinct paired edges;
+- identifying vertices cannot increase the number of connected components.
+
+For any finite graph,
+\[
+\#\text{vertices}
+\le
+\#\text{edges}+\#\text{components}.
+\tag{4.14}
+\]
+One proof is to choose one vertex in each component and, for every other vertex, an edge in a spanning tree leading toward that vertex; this gives at least \(v-1\) edges per connected component.
+
+For a vector moment there are at most \(A+1\) components, and one distinguished vertex is fixed. Thus there are at most
+\[
+E/2+(A+1)-1=E/2+A
+\]
+free indices. For a scalar moment there are at most \(A\) components and no fixed vertex, giving the same bound. ∎
+
+---
+
+## 4.5 Proof of the moment bound
+
+**Proved.** Fix an even \(q\), an instruction \(i\), and, for a vector, one output coordinate. Expand its \(q\)-th power.
+
+For one resulting term, let \(E,A,D\) be its actual numbers of Gaussian factors, averaging occurrences, and initial-variable factors. Then
+\[
+E\le qE_i,\qquad A\le qA_i,\qquad D\le qD_i.
+\tag{4.15}
+\]
+The total absolute coefficient mass of the expansion is at most \(C_i^q\).
+
+If \(E\) is odd, its Gaussian expectation vanishes. Otherwise apply (4.12).
+
+For each pairing, Lemma (4.13) bounds the number of free coordinate indices. Thus the number of index assignments is at most
+\[
+n_{\max}^{E/2+A}.
+\]
+The normalizations are at most
+\[
+n_{\min}^{-E/2-A}.
+\]
+Their product is therefore at most
+\[
+R^{E/2+A}
+\le R^{qE_i/2+qA_i}.
+\tag{4.16}
+\]
+
+The number of pairings is at most
+\[
+(E-1)!!
+\le \max(1,E)^{E/2}
+\le \max(1,qE_i)^{qE_i/2}.
+\tag{4.17}
+\]
+
+Because the entire initial-data family is independent of the matrices, its expectation factors from the Gaussian expectation for each fixed index assignment. Hölder, using exponent \(qD_i\) for the initial factors, gives
+\[
+\left|\mathbb E\prod_{\ell=1}^D \xi_{v_\ell}^{a_\ell}\right|
+\le I_{qD_i}^{D}
+\le I_{qD_i}^{qD_i}.
+\tag{4.18}
+\]
+No independence between the initial factors is used.
+
+Multiply (4.16)–(4.18) and sum the absolute coefficients. This is precisely (4.7).
+
+All expansions and sums are finite. Every monomial is integrable by Hölder and the assumed Gaussian and initial moments, so every exchange of expectation with a sum is justified. No limiting argument occurs. ∎
+
+---
+
+## 4.6 Arbitrary PL terminal tests are also covered
+
+### Corollary `polynomial_execution_pl_observables` — **proved**
+
+Let the internal program be polynomial, but let a final coordinatewise test \(\psi\) be arbitrary PL:
+\[
+|\psi(u)-\psi(v)|
+\le L_\psi(1+\|u\|_\infty+\|v\|_\infty)^{p_\psi}
+\|u-v\|_\infty.
+\]
+Put
+\[
+a_\psi=|\psi(0)|+L_\psi,\qquad d_\psi=p_\psi+1.
+\]
+Then, for \(q\ge1\),
+\[
+\boxed{
+\left(
+\mathbb E\frac1{n_c}\sum_i|\psi(h_i)|^q
+\right)^{1/q}
+\le
+a_\psi
+\left(
+1+\sum_t M_t(d_\psi q)^{1/(d_\psi q)}
+\right)^{d_\psi}.
+}
+\tag{4.19}
+\]
+
+### Proof
+
+The PL bound gives
+\[
+|\psi(u)|\le a_\psi(1+\|u\|_\infty)^{d_\psi}.
+\]
+Apply Minkowski on the joint space consisting of the probability space and a uniform coordinate in class \(c\), then use the proved moments. ∎
+
+Thus the polynomial theorem covers \(x^2\), \(xy\), every polynomial internal nonlinearity, and arbitrary PL terminal observables.
+
+---
+
+# 5. High-probability bounds for the polynomial theorem
+
+## Lemma `empirical_moment_markov` — **proved**
+
+Write
+\[
+\mu_q(h)=\frac1n\sum_i|h_i|^q.
+\]
+For every \(q>0\), \(r\ge1\), and \(t>0\),
+\[
+\mu_q(h)^r\le\mu_{qr}(h)
+\]
+by finite Jensen. Therefore
+\[
+\boxed{
+\mathbb P\bigl(\mu_q(h^i)>t\bigr)
+\le\frac{M_i(qr)}{t^r}.
+}
+\tag{5.1}
+\]
+
+This gives any desired polynomial confidence exponent, with a correspondingly higher initial moment.
+
+## Lemma `operator_event_and_moment_bounds` — **proved**
+
+Let
+\[
+S_n=
+\left\{
+\|W_w/\sqrt{n_{\rm source(w)}}\|_{\rm op}
+\le8\sqrt R
+\text{ for all original }w
+\right\}.
+\]
+Then
+\[
+\boxed{\mathbb P(S_n^c)\le2J e^{-2Rn_{\min}}.}
+\tag{5.2}
+\]
+
+Indeed, \(1/4\)-nets in the two unit spheres have at most \(9^a9^b\) pairs, and
+\[
+\|W\|_{\rm op}\le2\max_{\text{net pairs}}|u^\top Wv|.
+\]
+Each bilinear form is \(N(0,1)\), so
+\[
+\mathbb P(\|W/\sqrt b\|_{\rm op}>t)
+\le2\exp\left((a+b)\log9-\frac{bt^2}{8}\right).
+\]
+Use \(a+b\le2Rb\), \(t=8\sqrt R\), and \(\log9<3\), then union-bound over matrices.
+
+For any finite set \(\mathcal Q\) of requested instruction/moment pairs,
+\[
+\boxed{
+\begin{aligned}
+\mathbb P\bigl(
+S_n\ \text{and}\ 
+\mu_q(h^i)\le t_{i,q}
+\text{ for every }(i,q)\in\mathcal Q
+\bigr)
+\ge{}&
+1-2J e^{-2Rn_{\min}}\\
+&-\sum_{(i,q)\in\mathcal Q}
+\frac{M_i(qr)}{t_{i,q}^{\,r}}.
+\end{aligned}}
+\tag{5.3}
+\]
+Scalar moments have the identical bound with \(\mu_q(h^i)\) replaced by \(|s_i|^q\).
+
+If \(J\ge1\) and
+\[
+n_{\min}\ge\frac{\log(4J)}{2R},
+\tag{5.4}
+\]
+then \(\mathbb P(S_n)\ge1/2\), and
+\[
+\boxed{
+\mathbb P\bigl(\mu_q(h^i)>t\mid S_n\bigr)
+\le \frac{2M_i(qr)}{t^r}.
+}
+\tag{5.5}
+\]
+
+These are full-program bounds, not merely bounds for Gaussian innovations.
+
+---
+
+# 6. Complete PL theorem when each matrix is fresh
+
+## Theorem `fresh_matrix_pl_plus_uniform_moments` — **proved**
+
+Retain arbitrary jointly PL vector and scalar maps, but assume each original matrix is used at most once, in either orientation.
+
+Let \(B_j(q)\) denote an \(L^q\) bound for an initial coordinate, a later vector coordinate, or a scalar. For primitive \(F_k\), write
+\[
+a_k=|F_k(0)|+L_k,\qquad d_k=p_k+1,
+\]
+and define
+\[
+X_k(q)=
+a_k\left(
+1+\sum_{j\in\operatorname{dep}(k)}B_j(d_kq)
+\right)^{d_k}.
+\tag{6.1}
+\]
+
+For a scalar-average instruction, take
+\[
+\boxed{B_k(q)=X_k(q).}
+\tag{6.2}
+\]
+For a vector instruction and even \(q\ge2\), take
+\[
+\boxed{
+B_k(q)=\sqrt{\beta_k}\,g_q^{1/q}X_k(q),
+}
+\tag{6.3}
+\]
+where
+\[
+\beta_k=
+\begin{cases}
+1,&\text{forward},\\
+R,&\text{transposed}.
+\end{cases}
+\]
+In particular,
+\[
+B_k(q)\le\sqrt{Rq}\,X_k(q).
+\tag{6.4}
+\]
+
+Then
+\[
+\mathbb E\frac1{n_{\rm out(k)}}\sum_i|h_i^k|^q
+\le B_k(q)^q,
+\qquad
+\mathbb E|s_k|^q\le B_k(q)^q.
+\tag{6.5}
+\]
+
+### Proof
+
+PL growth gives
+\[
+|F_k(z)|\le a_k\left(1+\sum_j|z_j|\right)^{d_k}.
+\]
+Minkowski proves the input bound \(X_k(q)\).
+
+Condition on all initial data and the executed history. The current fresh matrix is independent of this sigma-algebra. Its output coordinates are conditionally iid Gaussian with exact variance
+\[
+v_k=
+\frac{\|x^k\|_2^2}{n_{\rm source(mat(k))}}
+=
+\tau_k\|x^k\|_{2,n_{\rm in(k)}}^2,
+\qquad \tau_k\le\beta_k.
+\]
+Consequently,
+\[
+\begin{aligned}
+\mathbb E\left[
+\frac1{n_{\rm out(k)}}\sum_i|h_i^k|^q
+\,\middle|\,\mathcal F_{k-1}
+\right]
+&=g_q\tau_k^{q/2}\|x^k\|_{2,n_{\rm in(k)}}^q\\
+&\le
+g_q\beta_k^{q/2}
+\frac1{n_{\rm in(k)}}\sum_i|x_i^k|^q.
+\end{aligned}
+\]
+Take expectations.
+
+For scalar averages, Jensen directly gives (6.2). All calls concern earlier instructions, so the recursion terminates. Non-even orders follow by an even upper order and Hölder. ∎
+
+This proof permits arbitrary causal PL scalar feedback because the current fresh matrix remains independent of the entire past.
+
+---
+
+# 7. Scope of the initialisation assumptions
+
+## Independence cannot be omitted — **proved**
+
+Let \(W\) be an \(n\times n\) iid Gaussian matrix. Independently choose a uniform row \(I\), and define initial coordinates
+\[
+x_j=\operatorname{sign}(W_{Ij}).
+\]
+The \(x_j\) are iid Rademachers with a width-independent law. Nevertheless, for \(h=Wx/\sqrt n\),
+\[
+h_I=\frac1{\sqrt n}\sum_j|W_{Ij}|.
+\]
+Writing \(\mu=\sqrt{2/\pi}\), Jensen gives
+\[
+\boxed{
+\mathbb E\frac1n\sum_i|h_i|^q
+\ge \mu^q n^{q/2-1}.
+}
+\tag{7.1}
+\]
+This diverges for \(q>2\).
+
+It also fails on the operator event. Chebyshev and the net bound give
+\[
+\mathbb P\left(
+\|W/\sqrt n\|_{\rm op}\le8,\ 
+\frac1n\sum_i|h_i|^q
+\ge(\mu/2)^q n^{q/2-1}
+\right)
+\ge
+1-\frac4{\mu^2n}-2e^{-2n}.
+\tag{7.2}
+\]
+
+Thus iid initial coordinates and exchangeability alone do not suffice.
+
+## Uniform initial moment data cannot be omitted — **proved**
+
+If initial laws may depend on width without uniform moment bounds, take \(x_j=n\) deterministically. Every initial vector has iid coordinates and all moments, but
+\[
+(Wx/\sqrt n)_i\sim N(0,n^2).
+\]
+Its \(q\)-th moment is \(n^qg_q\).
+
+These examples concern missing assumptions, not the standard independent, fixed-law interpretation of your target.
+
+---
+
+# 8. Why the polynomial proof does not close arbitrary PL reuse
+
+**Proved:** PL growth alone cannot be substituted into the forest proof.
+
+The forest argument uses cancellation of signed Gaussian matrix factors. A bound
+\[
+|f(u)|\le C(1+\|u\|)^d
+\]
+does not permit replacing each nonlinearity by a positive polynomial majorant inside every matrix multiplication while preserving that cancellation. Taking absolute values of the matrix entries introduces an unwanted \(\sqrt n\) scale.
+
+Likewise, polynomial approximation is insufficient unless its resulting moment bounds are uniform in the approximation. In (4.7), the coefficient mass \(C_i\), edge count \(E_i\), and initial degree \(D_i\) can all grow with the approximating degree. The displayed formula supplies no uniform bound as that degree increases.
+
+There is also a distinction between your expectation target and some uses of “moment-bounded” in the Tensor Programs literature. For example, Definition 4.3.1 of *Tensor Programs IVb* is an asymptotic subpolynomial empirical-moment condition. It is not itself a width-uniform bound on expected empirical moments. [arxiv.org](https://arxiv.org/pdf/2308.01814?utm_source=chatgpt.com)
+
+Finally, your new allowance of arbitrary non-Gaussian initial data is stronger than the Gaussian-seed setting of my previous moment proof. Merely conditioning on that data does not repair the old proof: Gaussian rotation would center at
+\[
+\mathbb E_W[h_i\mid \xi],
+\]
+not at the unconditional coordinate mean. For example, with \(A=W/\sqrt n\),
+\[
+h=A^\top A\xi
+\quad\Longrightarrow\quad
+\mathbb E_W[h\mid\xi]=\xi.
+\]
+Unconditional exchangeability does not bound this conditional-mean vector by the unconditional scalar mean.
+
+**Heuristic—formalisation choice:** For programs whose internal nonlinearities are \(x^2\), \(xy\), or other polynomials, I would replace the previous §2 completely by the finite forest proof. It proves the requested expectations, includes polynomial NETSOR\({}^{\top+}\), and gives the high-probability bounds above using only your allowed tools.
+
+For arbitrary PL nonlinearities with reuse—including a general internal GELU or tanh—the remaining obligation is precisely the uniform bound (3.9) on the actual conditional mean. I have not proved that obligation here, and the infinite-coefficient example does not establish that Schatten-type methods are unavoidable.
