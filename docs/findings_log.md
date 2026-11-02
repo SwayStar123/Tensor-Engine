@@ -36,8 +36,8 @@ in octaves per doubling. The proxy is noisy (engine per-seed SD 0.32 > 0.3), so 
   lr·wd fixed, μP's falls as 1/ñ). Not diagnosed.
 - **wo_lm:** engine +0.40 (seeds +0.28..+0.41), SP -0.35.
 - **Test loss at the targets**, engine at the proxy's lr vs tuned SP (3 seeds each): within the larger 3-seed range at
-  wo, wm, lo, lm, w, wo_lm, wm_lm; better beyond it at l (-0.0084) and wm_lo (-0.0068); at lm the engine is worse in
-  3/3 seeds (+0.0047, within range).
+  wo, wm, lo, lm, w, wo_lm, wm_lm; better beyond it at l (-0.0084) and wm_lo (-0.0068). Within range but worse in
+  3/3 paired seeds at lm (+0.0047) and wo_lm (+0.0019).
 - Below TP5's scale (one-head widths, 300 steps): read as early-training evidence, not a transfer claim.
 
 ## 2026-11-01 — The width limit holds for all time on a basin, not at a duration-scaled lr
