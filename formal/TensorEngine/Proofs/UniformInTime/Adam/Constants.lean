@@ -1,5 +1,5 @@
-/- Arithmetic of the constants (p8's with tighter fractions: θ = 1/8 instead of 1/2, α and the small-path budget
-   recomputed): what the learning-rate bound η ≤ η₀ buys (Lemma 6, (8.4)–(8.11)). -/
+/- Arithmetic of the constants (both progress fractions 1/8, so m* = ⌈9D_*/(7ε)⌉ against p8's ⌈4D_*/ε⌉; α =
+   2⁻³³, small-path budget 2⁻¹⁶): what the learning-rate bound η ≤ η₀ buys (Lemma 6, (8.4)–(8.11)). -/
 import TensorEngine.Proofs.UniformInTime.Adam.Defs
 
 noncomputable section
@@ -100,15 +100,17 @@ private theorem deltas_pos (hε : 0 < ε) (hY : 1 ≤ Y) : 0 < Deltas ε Y := by
 
 /-- Sign and size facts of the constants. -/
 theorem consts_pos (hε : 0 < ε) (hY : 1 ≤ Y) :
-    0 < Ds ε Y ∧ 0 < alpha ε Y ∧ alpha ε Y ≤ (2 ^ 33 : ℝ)⁻¹ ∧ 4 ≤ Mc ε Y ∧ 0 < nu ε Y ∧ nu ε Y ≤ (2 ^ 8 : ℝ)⁻¹ ∧
+    0 < Ds ε Y ∧ 0 < alpha ε Y ∧ alpha ε Y ≤ (2 ^ 33 : ℝ)⁻¹ ∧ 4 ≤ Mc ε Y ∧ 0 < nu ε Y
+      ∧ nu ε Y ≤ (2 ^ 8 : ℝ)⁻¹ ∧
       0 < Sbar ε Y ∧ 4 ≤ Lc ε Y ∧ 16 ≤ Pc ε Y ∧ 1 ≤ Bc ε Y ∧ 0 ≤ Cc ε Y ∧ 0 < Deltas ε Y ∧
       Deltas ε Y ≤ 1 ∧ 9 * Ds ε Y / (7 * ε) ≤ mstar ε Y :=
   ⟨ds_pos hε hY, alpha_pos hε hY, alpha_le hε hY, mc_ge hε hY, nu_pos hε hY, nu_le hε hY, sbar_pos hε hY,
     lc_ge hε hY, pc_ge hε hY, bc_ge hε hY, (cc_pos hε hY).le, deltas_pos hε hY, min_le_left _ _, Nat.le_ceil _⟩
 
-/-- p8 Lemma 6's arithmetic: d_* ≤ Δ_* ≤ 1, the secant error is at most ν²/(8D_*), (P + 1) d_* ≤ ν/8,
+/-- p8 Lemma 6's arithmetic: d_* ≤ 1, the secant error is at most ν²/(8D_*), (P + 1) d_* ≤ ν/8,
     4 η B²/(3 ε) ≤ (1 − β₁)/6, η R ≤ ε 2⁻²⁵, and 0 < λ < 1. -/
-theorem eta_consequences (hε : 0 < ε) (hβ₁ : β₁ < 1) (hY : 1 ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y) :
+theorem eta_consequences (hε : 0 < ε) (hβ₁ : β₁ < 1) (hY : 1 ≤ Y) (hη : 0 < η)
+    (hη0 : η ≤ eta0 ε β₁ Y) :
     4 * η * Rc Y * Bc ε Y / (ε * (1 - β₁)) ≤ 1 ∧
     Cc ε Y / ε * Real.sqrt (4 * η * Rc Y * Bc ε Y / (ε * (1 - β₁))) ≤ nu ε Y ^ 2 / (8 * Ds ε Y) ∧
     (Pc ε Y + 1) * (4 * η * Rc Y * Bc ε Y / (ε * (1 - β₁))) ≤ nu ε Y / 8 ∧
@@ -143,7 +145,8 @@ theorem eta_consequences (hε : 0 < ε) (hβ₁ : β₁ < 1) (hY : 1 ≤ Y) (hη
   have hR25 : η * Rc Y ≤ ε * (2 ^ 25 : ℝ)⁻¹ := by
     rwa [le_div_iff₀ hR] at h1
   refine ⟨hd.trans hΔ1, ?_, ?_, ?_, hR25, ?_, ?_⟩
-  · have hs : Real.sqrt (4 * η * Rc Y * Bc ε Y / (ε * (1 - β₁))) ≤ ε * nu ε Y ^ 2 / (8 * Ds ε Y * Cc ε Y) := by
+  · have hs : Real.sqrt (4 * η * Rc Y * Bc ε Y / (ε * (1 - β₁))) ≤ ε * nu ε Y ^ 2 /
+    (8 * Ds ε Y * Cc ε Y) := by
       calc _ ≤ Real.sqrt (Deltas ε Y) := Real.sqrt_le_sqrt hd
         _ ≤ Real.sqrt ((ε * nu ε Y ^ 2 / (8 * Ds ε Y * Cc ε Y)) ^ 2) := Real.sqrt_le_sqrt hΔ2
         _ = _ := Real.sqrt_sq (by positivity)

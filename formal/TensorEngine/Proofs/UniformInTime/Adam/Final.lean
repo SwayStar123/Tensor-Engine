@@ -29,14 +29,17 @@ private lemma goodSet_bad (hε : 0 < ε) (hY : 1 ≤ Y) :
   simp [goodSet, hn]
 
 /-- The deterministic bound on the event: |f_t − y| ≤ |f_0 − y| λ^t. -/
-private lemma tail_on_event (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
+private lemma tail_on_event (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
+    (hε : 0 < ε)
     (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y) {n : ℕ} {θ₀}
     (hθ : θ₀ ∈ goodSet η β₁ β₂ ε Y y n) (t : ℕ) :
     |out (traj η β₁ β₂ ε y θ₀ t) - y| ≤ |out (traj η β₁ β₂ ε y θ₀ 0) - y| * lam ε Y η ^ t :=
-  (deterministic hθ.1 (traj_isTraj hθ.1 hβ₁ hβ₁' hβ₂ hβ₂' θ₀) hε hβ₁ hβ₁' hβ₂ hY hy hη hη0 hθ.2 t).1
+  (deterministic hθ.1 (traj_isTraj hθ.1 hβ₁ hβ₁' hβ₂ hβ₂' θ₀) hε hβ₁ hβ₁' hβ₂ hY hy hη
+    hη0 hθ.2 t).1
 
 /-- p8 (1.10): the fixed-time limits contract to y, |f_t^∞ − y| ≤ |y| λ^t. -/
-theorem adam_limit_tail (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
+theorem adam_limit_tail (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
+    (hε : 0 < ε)
     (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y) (t : ℕ) :
     |adamLimit (cfg η β₁ β₂ ε y) t - y| ≤ |y| * lam ε Y η ^ t := by
   set L := adamLimit (cfg η β₁ β₂ ε y) t
@@ -65,7 +68,8 @@ theorem adam_limit_tail (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0
           have h0 : |out (traj η β₁ β₂ ε y θ₀ 0) - y| ≤ g / 4 + |y| := by
             have := abs_sub (out (traj η β₁ β₂ ε y θ₀ 0)) y
             linarith
-          have hm : |out (traj η β₁ β₂ ε y θ₀ 0) - y| * lam ε Y η ^ t ≤ g / 4 + |y| * lam ε Y η ^ t := by
+          have hm : |out (traj η β₁ β₂ ε y θ₀ 0) - y| * lam ε Y η ^ t ≤ g / 4 + |y| * lam ε
+            Y η ^ t := by
             nlinarith
           have htri := abs_sub_le L (out (traj η β₁ β₂ ε y θ₀ t)) y
           rw [abs_sub_comm L (out (traj η β₁ β₂ ε y θ₀ t))] at htri
@@ -79,9 +83,10 @@ theorem adam_limit_tail (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0
   have := le_of_tendsto_of_tendsto tendsto_const_nhds hlim (Eventually.of_forall hle)
   norm_num at this
 
-/-- p8 Theorem A, (1.11): for 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y with Y ≥ 1 and 0 < η ≤ η₀(ε, β₁, Y), the
-    executed output converges to the fixed-time Adam limit uniformly over all steps, in probability. -/
-theorem adam_uniform_in_time (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
+/-- p8 Theorem A, (1.11): for 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y with Y ≥ 1 and 0 < η ≤ η₀(ε,
+    β₁, Y), the executed output converges to the fixed-time Adam limit uniformly over all steps, in probability. -/
+theorem adam_uniform_in_time (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
+    (hε : 0 < ε)
     (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y) :
     ∀ δ > 0, Tendsto (fun n => netLawD 2 n {θ₀ | ∃ t, δ ≤
       |netOut Real.tanh (AdamMlp.run (cfg η β₁ β₂ ε y) (AdamMlp.networkState θ₀) t).W
@@ -92,7 +97,8 @@ theorem adam_uniform_in_time (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ�
   have hlam := (eta_consequences hε hβ₁' hY hη hη0).2.2.2.2.2
   have hα := (consts_pos hε hY).2.2.1
   have h := all_time_from_fixed_time (fun n => netLawD 2 n)
-    (fun t n θ₀ => out (traj η β₁ β₂ ε y θ₀ t)) (adamLimit (cfg η β₁ β₂ ε y)) (goodSet η β₁ β₂ ε Y y)
+    (fun t n θ₀ => out (traj η β₁ β₂ ε y θ₀ t)) (adamLimit (cfg η β₁ β₂ ε y))
+      (goodSet η β₁ β₂ ε Y y)
     y (Rc Y) (lam ε Y η) ⟨hlam.1.le, hlam.2⟩ (fun t => fixed_time hβ₂ hβ₂' hε t) (goodSet_bad hε hY)
     (fun n θ₀ hθ t => by
       have ht := tail_on_event hβ₁ hβ₁' hβ₂.le hβ₂' hε hY hy hη hη0 hθ t

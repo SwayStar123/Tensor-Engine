@@ -105,24 +105,25 @@ The answer to `results/pro_prompts/P1b_followup.md` (full text `results/pro_answ
 
 ## 9. Adam (p8, formalised as `adam_uniform_in_time`): where η₀ and the width threshold come from
 Script: `tools/adam_uniform_constants.py`. At ε = Y = 1, β₁ = 0.9: m* = 4, η₀ ≈ 2⁻⁵³¹³, 1 − λ ≈ 2⁻⁵⁶⁶⁴, init event
-non-vacuous from n ≈ 2⁷³ (p8's own constants: m* = 12, 2⁻¹⁷⁰⁰⁴, 2⁸⁷). With M = 4(Y/α)^{m*} (log₂ M ≈ 141),
+non-vacuous from n ≈ 2⁷³ (p8's own constants: m* = 12, 2⁻¹⁷⁰⁰⁴, 2⁸⁷). With M = 4(Y/α)^{m*} (log₂ M ≈ 140),
 η₀ ∝ α²² M⁻³²:
 
 | Factor | Proof step | Inherent to p8's route? |
 |---|---|---|
-| m* ≥ (1+θ)D_*/((1−θ)ε) in M = 4(Y/α)^{m*} | Lemma 8: ‖a‖ₙ/f^{m*} with readout preconditioner in [1/(ε+R), 1/ε] | Inherent (exponential). θ: 1/2 → 1/8 here |
+| m* ≥ (1+θ_r)D_*/((1−θ_s)ε) in M = 4(Y/α)^{m*} | Lemma 8: ‖a‖ₙ/f^{m*} with readout preconditioner in [1/(ε+R), 1/ε]; θ_s, θ_r: fractions of progress / readout budget spent on secant errors | Inherent (exponential). p8: θ_s = 1/2, θ_r = 1 (m* = ⌈4D_*/ε⌉); here both 1/8 |
 | α = 2⁻³³ε/D_* | Lemma 7 small path (‖Δh‖ₙ ≤ 146 S/ε ≤ Z₀/2), Phase I sum with Z ≥ 2⁻⁸ | Shape ε Z₀³/D_* inherent; Z₀² ≥ 2⁻¹⁴ is a crude Chebyshev constant (true ≈ 0.3). 2⁻⁴⁰ → 2⁻³³ here |
 | ν = α/M | Phase II: Z ≥ f/‖a‖ₙ | Inherent |
-| S̄ ∝ D_*Y/ν² (M²) | path length with worst-case Z = ν per step | Inherent (factor 4 slack: Z ≥ 2ν holds) |
+| S̄ ∝ D_*Y/ν² (M²) | path length with worst-case Z = ν per step | Inherent (factor 4 slack: Z ≥ 2ν by (8.8)) |
 | P ∝ M S̄/ε (M³), L ∝ S̄/ε (M²) | ‖A‖ and ‖a‖₄ by summing step norms | Slack: triangle inequality over all steps |
 | C ∝ P³ M L (M¹²) | (5.18) first-layer Hölder error, √(P+1) ≤ P+1, d_* ≤ √d_* | Slack: P^{5/2} reachable |
 | (·)² in Δ_* (M⁻²⁸ total) | √d_* from the Hölder modulus of D under ‖·‖₄ | Inherent to ‖·‖₄ control (no ‖a‖_∞) |
 | 1 − β₁ (linear) | history age 2/(1 − β₁) | Mild |
 | init width n ≳ 16/α² | Chebyshev on \|f₀\| ≤ α/4 (Gaussian tail: same order) | Inherent to the event |
 
-**Gap for a practical version.** (G1) A lower bound ‖z_t‖ₙ ≥ c(ε, Y) > 0 for all t that does not go through
-‖a_t‖ₙ (feature non-collapse under entrywise Adam), or ‖a_t‖ₙ ≤ poly(Y, 1/ε) directly: this removes (Y/α)^{m*} and
-makes η₀ polynomial in ε, 1 − β₁, 1/Y. (G2) A pre-anchor argument from |f₀| = O(n^{−1/2}) without the small-path
+**Gap for a practical version.** (G1) On E_n, for every n, every β₂ ∈ (0, 1) and 0 < η ≤ η₁ with
+η₁ ≥ poly(ε, 1 − β₁, 1/Y): inf_t ‖z_t‖ₙ ≥ c(ε, Y) with c ≥ 1/poly(1/ε, Y), proved without the bound ‖a_t‖ₙ (feature
+non-collapse under entrywise Adam), or sup_t ‖a_t‖ₙ ≤ poly(Y, 1/ε) directly. This removes (Y/α)^{m*} and makes η₀
+polynomial in ε, 1 − β₁, 1/Y. (G2) A pre-anchor argument from |f₀| = O(n^{−1/2}) without the small-path
 perturbation bound, so α no longer scales like ε Z₀³. (G3) A linear secant error (control of Δh beyond ‖·‖₂, or of
-‖a‖_∞), halving log η₀. Even with G1–G3 η₀ is polynomially small; η = Θ(ε) needs a stability argument (§8: local
-normal stability needs ηK/ε < 2(1+β₁)/(1−β₁)).
+‖a‖_∞): η₀ ∝ α¹²M⁻¹⁸, log η₀ × ≈ 0.56. Even with G1–G3 η₀ is polynomially small; η = Θ(ε) needs a stability
+argument (§8: local normal stability needs ηK/ε < 2(1+β₁)/(1−β₁)).

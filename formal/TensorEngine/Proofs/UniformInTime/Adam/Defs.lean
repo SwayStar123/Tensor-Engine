@@ -1,11 +1,12 @@
 /- The executed μP tanh network under Adam, in the normalized coordinates of `UniformInTime.Tanh` (p8 §3).
 
-   `IsTraj η β₁ β₂ ε y θ`: θ t are the coordinates (u, A = W/√n, a) after t steps of Adam with bias-corrected
-   moments, ε outside the square root, and the squared-loss residual r_s = f_s − y; every update is the normalized
-   Adam ratio `upd` of its entry's gradient history (c for u, p xᵀ for A with the extra 1/n, z for a).
-   The constants are p8's with tighter fractions (θ = 1/8 instead of 1/2, α and the small-path budget recomputed).
-   p8: the gpt-6-pro answer `pro_answers/p8.txt` on branch `pro-answers` (unverified source, formalised here); equation
-   and lemma numbers refer to it. -/
+   `IsTraj η β₁ β₂ ε y θ`: θ t are the coordinates (u, A = W/√n, a) after t steps of Adam with
+   bias-corrected moments, ε outside the square root, and the squared-loss residual r_s = f_s − y; every update is
+   the normalized Adam ratio `upd` of its entry's gradient history (c for u, p xᵀ for A with the extra 1/n, z for a).
+   Constants as in p8, with both progress fractions 1/8 (p8 spends 1/2 on the secant error and the full readout
+   budget (P+1)d_* ≤ ν, so m* = ⌈4D_*/ε⌉; here m* = ⌈9D_*/(7ε)⌉), and α = 2⁻³³, small-path budget
+   2⁻¹⁶ recomputed. p8: the gpt-6-pro answer `pro_answers/p8.txt` on branch `pro-answers` (unverified source,
+   formalised here); equation and lemma numbers refer to it. -/
 import TensorEngine.Proofs.UniformInTime.Tanh
 
 open Finset
@@ -68,7 +69,7 @@ def Bc : ℝ := Bf (Mc ε Y) (Pc ε Y)
 def Cc : ℝ := Cf (Mc ε Y) (Lc ε Y) (Pc ε Y)
 def Deltas : ℝ := min 1 (min ((ε * nu ε Y ^ 2 / (8 * Ds ε Y * Cc ε Y)) ^ 2) (nu ε Y / (8 * (Pc ε Y + 1))))
 
-/-- The learning-rate bound η₀(ε, β₁, Y) of p8 (1.3). -/
+/-- η₀(ε, β₁, Y): p8 (1.3)'s form with the tightened Δ_*. -/
 def eta0 : ℝ :=
   min (ε * (2 ^ 25 : ℝ)⁻¹ / Rc Y)
     (min (ε * b1 β₁ / (8 * Bc ε Y ^ 2)) (ε * b1 β₁ * Deltas ε Y / (4 * Rc Y * Bc ε Y)))
@@ -78,7 +79,7 @@ def lam (η : ℝ) : ℝ := 1 - 7 * η * nu ε Y ^ 2 / (8 * Ds ε Y)
 
 end Constants
 
-/-- The initialization event E_n of p8 (1.5). -/
+/-- The initialization event E_n of p8 (1.5); its output bound uses this α. -/
 structure InitEvent (ε Y : ℝ) (θ₀ : State n) : Prop where
   operator : ‖A θ₀‖ ≤ 8
   readout : norm₂ (a θ₀) ≤ 5 / 4

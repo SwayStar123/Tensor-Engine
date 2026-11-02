@@ -67,7 +67,8 @@ private lemma geom_le {β : ℝ} (h0 : 0 ≤ β) (h1 : β < 1) (n : ℕ) :
   push Not at hcon
   nlinarith [mul_pos (sub_pos.2 hcon) hb, mul_le_mul_of_nonneg_left hcl hGn]
 
-/-- p8 (4.4) and (4.6): R_t ≤ H_t ≤ min(R̄, 4/3 R_t), and the residual-weighted history age is at most 2/(1 − β₁). -/
+/-- p8 (4.4) and (4.6): R_t ≤ H_t ≤ min(R̄, 4/3 R_t), and the residual-weighted history age is at most 2/(1 −
+    β₁). -/
 theorem momentum_bounds {β₁ Rb : ℝ} (h0 : 0 ≤ β₁) (h1 : β₁ < 1) {R : ℕ → ℝ} {t : ℕ}
     (hpos : ∀ s ≤ t, 0 < R s) (hle : ∀ s ≤ t, R s ≤ Rb)
     (hratio : ∀ s < t, (1 - (1 - β₁) / 4) * R s ≤ R (s + 1) ∧ R (s + 1) ≤ R s) :

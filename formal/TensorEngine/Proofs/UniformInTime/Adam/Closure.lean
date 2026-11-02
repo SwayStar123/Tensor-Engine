@@ -1,7 +1,7 @@
 /- p8 Lemmas 6–9: on the initialization event the executed Adam trajectory contracts geometrically for all time,
    with the envelopes (1.8), for the constants of `Adam.Defs` (p8's with tighter fractions). Two phases: before the
-   oriented output reaches α the accumulated step stays below ε 2⁻¹⁶ (Lemma 7); after, ‖a‖ₙ / f^{m*} does not
-   increase (Lemma 8). -/
+   oriented output reaches α the accumulated step stays below ε 2⁻¹⁶ (Lemma 7); after, ‖a‖ₙ / f^{m*} does
+   not increase (Lemma 8). -/
 import TensorEngine.Proofs.UniformInTime.Adam.Secant
 import TensorEngine.Proofs.UniformInTime.Adam.Constants
 import TensorEngine.Proofs.UniformInTime.Adam.Update
@@ -54,7 +54,8 @@ private lemma out_le (θ : State n) : out θ ≤ norm₂ (a θ) * norm₂ (z θ)
 private lemma Ssum_succ (R : ℕ → ℝ) (t : ℕ) : Ssum η β₁ R (t + 1) = Ssum η β₁ R t + η * Hm β₁ R t :=
   sum_range_succ _ _
 
-private lemma Hm_nonneg (hβ₁ : 0 ≤ β₁) {R : ℕ → ℝ} {t : ℕ} (h : ∀ s ≤ t, 0 < R s) : 0 ≤ Hm β₁ R t :=
+private lemma Hm_nonneg (hβ₁ : 0 ≤ β₁) {R : ℕ → ℝ} {t : ℕ}
+    (h : ∀ s ≤ t, 0 < R s) : 0 ≤ Hm β₁ R t :=
   sum_nonneg fun s hs => mul_nonneg (piW_nonneg hβ₁) (h s (Nat.lt_succ_iff.1 (mem_range.1 hs))).le
 
 private lemma Ssum_mono (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁) {R : ℕ → ℝ} {s t : ℕ} (hst : s ≤ t)
@@ -62,12 +63,14 @@ private lemma Ssum_mono (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁) {R : ℕ → ℝ
   sum_le_sum_of_subset_of_nonneg (range_mono hst) fun _ hj _ =>
     mul_nonneg hη (Hm_nonneg hβ₁ fun k hk => h k (hk.trans (mem_range.1 hj).le))
 
-private lemma Ssum_nonneg (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁) {R : ℕ → ℝ} {t : ℕ} (h : ∀ j ≤ t, 0 < R j) :
+private lemma Ssum_nonneg (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁) {R : ℕ → ℝ} {t : ℕ}
+    (h : ∀ j ≤ t, 0 < R j) :
     0 ≤ Ssum η β₁ R t :=
   (sum_range_zero _).ge.trans (Ssum_mono hη hβ₁ (Nat.zero_le t) h)
 
 /-- (5.8) summed: the path from θ₀ is controlled by S_t while the envelopes hold before t. -/
-private lemma path_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
+private lemma path_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
+    (hβ₁ : 0 ≤ β₁)
     {Ma Pa : ℝ} {t : ℕ} (hpos : ∀ s < t, 0 < y - out (θ s))
     (ha : ∀ s < t, norm₂ (a (θ s)) ≤ Ma) (hA : ∀ s < t, ‖A (θ s)‖ ≤ Pa) :
     (∀ i, |a (θ t) i - a (θ 0) i| ≤ Ssum η β₁ (fun s => y - out (θ s)) t / ε) ∧
@@ -104,13 +107,16 @@ private lemma near_init (hn : 0 < n) {θ₀ θ' : State n} (hE : InitEvent ε Y 
 
 /-! ### Lemma 7: the small-path estimate -/
 
-private lemma feature_init {θ₀ : State n} (hE : InitEvent ε Y θ₀) : (2 ^ 7 : ℝ)⁻¹ ≤ norm₂ (z θ₀) := by
+private lemma feature_init {θ₀ : State n}
+    (hE : InitEvent ε Y θ₀) : (2 ^ 7 : ℝ)⁻¹ ≤ norm₂ (z θ₀) := by
   have h := hE.feature
   have h0 := norm₂_nonneg (z θ₀)
   nlinarith
 
-/-- p8 Lemma 7: if S_t ≤ ε 2⁻¹⁶ then ‖a_t‖ₙ ≤ 2, ‖a_t‖₄,ₙ ≤ 2 + 2⁻¹⁶, ‖A_t‖ ≤ 9 and ‖z_t‖ₙ ≥ 2⁻⁸. -/
-private lemma small_path (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
+/-- p8 Lemma 7: if S_t ≤ ε 2⁻¹⁶ then ‖a_t‖ₙ ≤ 2, ‖a_t‖₄,ₙ ≤ 2 + 2⁻¹⁶, ‖A_t‖ ≤ 9 and
+    ‖z_t‖ₙ ≥ 2⁻⁸. -/
+private lemma small_path (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
+    (hβ₁ : 0 ≤ β₁)
     (hE : InitEvent ε Y (θ 0)) {t : ℕ} (hpos : ∀ s ≤ t, 0 < y - out (θ s))
     (hS : Ssum η β₁ (fun s => y - out (θ s)) t ≤ ε * (2 ^ 16 : ℝ)⁻¹) :
     norm₂ (a (θ t)) ≤ 2 ∧ norm₄ (a (θ t)) ≤ 2 + (2 ^ 16 : ℝ)⁻¹ ∧ ‖A (θ t)‖ ≤ 9 ∧
@@ -180,13 +186,18 @@ private lemma forall_le_succ {P : ℕ → Prop} {t : ℕ} (h : ∀ s ≤ t, P s)
     ∀ s ≤ t + 1, P s := fun s hs =>
   (Nat.of_le_succ hs).elim (h s) fun e => e ▸ h'
 
-/-- p8 Lemma 6 with θ = 1/8: with ℓ = η H_t, 0 ≤ ℓ ≤ ε 2⁻²⁵, the progress (6.1), the readout step (6.2), the
-    ratio (6.4) and the contraction (6.5). -/
-private lemma progress (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η) (hβ₁ : 0 ≤ β₁)
-    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hη0 : η ≤ eta0 ε β₁ Y) {t : ℕ} (hG : Good β₁ ε Y y θ t) :
-    0 ≤ η * Hm β₁ (fun s => y - out (θ s)) t ∧ η * Hm β₁ (fun s => y - out (θ s)) t ≤ ε * (2 ^ 25 : ℝ)⁻¹ ∧
-    7 * (η * Hm β₁ (fun s => y - out (θ s)) t) * norm₂ (z (θ t)) ^ 2 / (8 * Ds ε Y) ≤ out (θ (t + 1)) - out (θ t) ∧
-    norm₂ (a (θ (t + 1)) - a (θ t)) ≤ 9 * (η * Hm β₁ (fun s => y - out (θ s)) t) * norm₂ (z (θ t)) / (8 * ε) ∧
+/-- p8 Lemma 6 with θ = 1/8: with ℓ = η H_t, 0 ≤ ℓ ≤ ε 2⁻²⁵, the progress (6.1), the readout step (6.2),
+    the ratio (6.4) and the contraction (6.5). -/
+private lemma progress (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η)
+    (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hη0 : η ≤ eta0 ε β₁ Y) {t : ℕ}
+      (hG : Good β₁ ε Y y θ t) :
+    0 ≤ η * Hm β₁ (fun s => y - out (θ s)) t
+      ∧ η * Hm β₁ (fun s => y - out (θ s)) t ≤ ε * (2 ^ 25 : ℝ)⁻¹ ∧
+    7 * (η * Hm β₁ (fun s => y - out (θ s)) t) * norm₂ (z (θ t)) ^ 2 / (8 * Ds ε Y) ≤ out (θ (t + 1)) -
+      out (θ t) ∧
+    norm₂ (a (θ (t + 1)) - a (θ t)) ≤ 9 * (η * Hm β₁ (fun s => y - out (θ s)) t) * norm₂ (z (θ t))
+      / (8 * ε) ∧
     ((1 - (1 - β₁) / 4) * (y - out (θ t)) ≤ y - out (θ (t + 1)) ∧ y - out (θ (t + 1)) ≤ y - out (θ t)) ∧
     y - out (θ (t + 1)) ≤ lam ε Y η * (y - out (θ t)) := by
   obtain ⟨hD, -, -, hM, hν, -⟩ := consts_pos hε hY
@@ -277,10 +288,12 @@ private def Phase (η β₁ ε Y y : ℝ) (θ : ℕ → State n) (t : ℕ) : Pro
       norm₂ (a (θ t)) ≤ 2 * (out (θ t) / alpha ε Y) ^ mstar ε Y)
 
 /-- One step of the induction: the phase data and the envelopes at t + 1. -/
-private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y)
     (hE : InitEvent ε Y (θ 0)) {t : ℕ} (hG : Good β₁ ε Y y θ t) (hP : Phase η β₁ ε Y y θ t) :
-    Phase η β₁ ε Y y θ (t + 1) ∧ norm₂ (a (θ (t + 1))) ≤ Mc ε Y / 2 ∧ norm₄ (a (θ (t + 1))) ≤ Lc ε Y ∧
+    Phase η β₁ ε Y y θ (t + 1) ∧ norm₂ (a (θ (t + 1))) ≤ Mc ε Y / 2
+      ∧ norm₄ (a (θ (t + 1))) ≤ Lc ε Y ∧
       ‖A (θ (t + 1))‖ ≤ Pc ε Y ∧ nu ε Y ≤ norm₂ (z (θ (t + 1))) := by
   obtain ⟨hD, hα, -, hM, hν, hν8, hS, hL, hP16, -, -, -, -, hm⟩ := consts_pos hε hY
   obtain ⟨p1, p2, p3, p4, p5⟩ := phase_arith hε hY
@@ -294,7 +307,8 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
   have hΔ : 0 ≤ out (θ (t + 1)) - out (θ t) := le_trans (by positivity) hlo
   set S := Ssum η β₁ (fun s => y - out (θ s))
   set ℓ := η * Hm β₁ (fun s => y - out (θ s)) t
-  have small : S (t + 1) ≤ ε * (2 ^ 16 : ℝ)⁻¹ → norm₂ (a (θ (t + 1))) ≤ 2 ∧ norm₄ (a (θ (t + 1))) ≤ Lc ε Y ∧
+  have small : S (t + 1) ≤ ε * (2 ^ 16 : ℝ)⁻¹ → norm₂ (a (θ (t + 1))) ≤ 2
+    ∧ norm₄ (a (θ (t + 1))) ≤ Lc ε Y ∧
       ‖A (θ (t + 1))‖ ≤ Pc ε Y ∧ nu ε Y ≤ norm₂ (z (θ (t + 1))) := fun h => by
     obtain ⟨a2, a4, aA, az⟩ := small_path hn hT hε hη.le hβ₁ hE hpos h
     exact ⟨a2, by linarith, by linarith, by linarith⟩
@@ -331,7 +345,8 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
       rw [div_le_iff₀ (by positivity)] at hlo
       rw [div_mul_eq_mul_div, le_div_iff₀ (by positivity)]
       linarith [mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hν.le hz 2) hℓ, mul_nonneg hD.le hΔ]
-    have hS' : S (t + 1) ≤ ε * (2 ^ 16 : ℝ)⁻¹ + 2 * Ds ε Y / nu ε Y ^ 2 * (out (θ (t + 1)) - alpha ε Y) := by
+    have hS' : S (t + 1) ≤ ε * (2 ^ 16 : ℝ)⁻¹ + 2 * Ds ε Y / nu ε Y ^ 2 *
+      (out (θ (t + 1)) - alpha ε Y) := by
       linarith
     have hN' : norm₂ (a (θ (t + 1))) ≤ 2 * (out (θ (t + 1)) / alpha ε Y) ^ mstar ε Y := by
       have hstep := norm₂_add (a (θ t)) (a (θ (t + 1)) - a (θ t))
@@ -381,23 +396,26 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
 
 /-- The initial envelopes (1.8) on E_n. -/
 private lemma init_env (hε : 0 < ε) (hY : 1 ≤ Y) {θ₀ : State n} (hE : InitEvent ε Y θ₀) :
-    norm₂ (a θ₀) ≤ Mc ε Y / 2 ∧ norm₄ (a θ₀) ≤ Lc ε Y ∧ ‖A θ₀‖ ≤ Pc ε Y ∧ nu ε Y ≤ norm₂ (z θ₀) := by
+    norm₂ (a θ₀) ≤ Mc ε Y / 2 ∧ norm₄ (a θ₀) ≤ Lc ε Y ∧ ‖A θ₀‖ ≤ Pc ε Y
+      ∧ nu ε Y ≤ norm₂ (z θ₀) := by
   obtain ⟨-, -, -, hM, -, hν8, -, hL, hP, -⟩ := consts_pos hε hY
   have := feature_init hE
   exact ⟨by linarith [hE.readout], by linarith [hE.fourth], by linarith [hE.operator], by linarith⟩
 
 /-- p8 Lemma 9 in the oriented frame f_0 < y: every time is good and carries its phase data. -/
-private lemma oriented_good (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+private lemma oriented_good (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y)
     (hE : InitEvent ε Y (θ 0)) (hlt : out (θ 0) < y) (t : ℕ) :
     Good β₁ ε Y y θ t ∧ Phase η β₁ ε Y y θ t := by
-  obtain ⟨hD, hα, hα40, -⟩ := consts_pos hε hY
+  obtain ⟨hD, hα, hα33, -⟩ := consts_pos hε hY
   have hf0 := abs_le.1 hE.output
   induction t with
   | zero =>
     obtain ⟨e2, e4, eA, ez⟩ := init_env hε hY hE
     have hy' := le_abs_self y
-    refine ⟨⟨?_, ?_, fun s hs => absurd hs (Nat.not_lt_zero s), ?_, ?_, ?_, ?_⟩, Or.inl ⟨by linarith, ?_⟩⟩ <;>
+    refine ⟨⟨?_, ?_, fun s hs => absurd hs (Nat.not_lt_zero s), ?_, ?_, ?_, ?_⟩,
+      Or.inl ⟨by linarith, ?_⟩⟩ <;>
       try
         intro s hs
         obtain rfl := Nat.le_zero.1 hs
@@ -422,15 +440,17 @@ private lemma oriented_good (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h
     · linarith [hG.le t le_rfl]
 
 /-- The theorem in the oriented frame f_0 < y. -/
-private lemma oriented (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+private lemma oriented (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y)
     (hE : InitEvent ε Y (θ 0)) (hlt : out (θ 0) < y) (t : ℕ) :
     |out (θ t) - y| ≤ |out (θ 0) - y| * lam ε Y η ^ t ∧
     (out (θ (t + 1)) - out (θ t)) * (y - out (θ 0)) ≥ 0 ∧
     (out (θ 0) ≠ y → (y - out (θ t)) * (y - out (θ 0)) > 0) ∧
     |out (θ t)| ≤ Y ∧
-    norm₂ (a (θ t)) ≤ Mc ε Y / 2 ∧ norm₄ (a (θ t)) ≤ Lc ε Y ∧ ‖A (θ t)‖ ≤ Pc ε Y ∧ nu ε Y ≤ norm₂ (z (θ t)) := by
-  obtain ⟨-, hα, hα40, -⟩ := consts_pos hε hY
+    norm₂ (a (θ t)) ≤ Mc ε Y / 2 ∧ norm₄ (a (θ t)) ≤ Lc ε Y ∧ ‖A (θ t)‖ ≤ Pc ε Y
+      ∧ nu ε Y ≤ norm₂ (z (θ t)) := by
+  obtain ⟨-, hα, hα33, -⟩ := consts_pos hε hY
   obtain ⟨-, -, -, -, -, hlam0, hlam1⟩ := eta_consequences hε hβ₁' hY hη hη0
   have good := oriented_good hn hT hε hβ₁ hβ₁' hβ₂ hY hy hη hη0 hE hlt
   have prog := fun s => progress hn hT hε hη hβ₁ hβ₁' hβ₂ hY hη0 (good s).1
@@ -458,7 +478,8 @@ private lemma oriented (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 
 
 /-! ### The stationary case and the orientation -/
 
-private lemma upd_zero {t : ℕ} {r q : ℕ → ℝ} (h : ∀ s ≤ t, r s = 0) : upd β₁ β₂ ε t (fun s => r s * q s) = 0 := by
+private lemma upd_zero {t : ℕ} {r q : ℕ → ℝ}
+    (h : ∀ s ≤ t, r s = 0) : upd β₁ β₂ ε t (fun s => r s * q s) = 0 := by
   rw [upd, sum_eq_zero fun s hs => by rw [h s (Nat.lt_succ_iff.1 (mem_range.1 hs)), zero_mul, mul_zero], zero_div]
 
 private lemma z_congr {θ θ' : State n} (hu : u θ = u θ') (hA : A θ = A θ') : z θ = z θ' := by
@@ -491,15 +512,18 @@ private lemma stationary (hT : IsTraj η β₁ β₂ ε y θ) (h0 : out (θ 0) =
     · rw [hT.a_step, upd_zero hr, mul_zero, sub_zero, ha]
 
 /-- p8 (1.7)–(1.8) and monotonicity: |f_t − y| ≤ |f_0 − y| λ^t, f moves monotonically toward y without reaching
-    it (unless f_0 = y), |f_t| ≤ Y, ‖a_t‖ₙ ≤ M/2, ‖a_t‖₄,ₙ ≤ L, ‖A_t‖ ≤ P, ‖z_t‖ₙ ≥ ν. -/
-theorem deterministic (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+    it (unless f_0 = y), |f_t| ≤ Y, ‖a_t‖ₙ ≤ M/2, ‖a_t‖₄,ₙ ≤ L, ‖A_t‖ ≤ P, ‖z_t‖ₙ ≥
+    ν. -/
+theorem deterministic (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) (hY : 1 ≤ Y) (hy : |y| ≤ Y) (hη : 0 < η) (hη0 : η ≤ eta0 ε β₁ Y)
     (hE : InitEvent ε Y (θ 0)) (t : ℕ) :
     |out (θ t) - y| ≤ |out (θ 0) - y| * lam ε Y η ^ t ∧
     (out (θ (t + 1)) - out (θ t)) * (y - out (θ 0)) ≥ 0 ∧
     (out (θ 0) ≠ y → (y - out (θ t)) * (y - out (θ 0)) > 0) ∧
     |out (θ t)| ≤ Y ∧
-    norm₂ (a (θ t)) ≤ Mc ε Y / 2 ∧ norm₄ (a (θ t)) ≤ Lc ε Y ∧ ‖A (θ t)‖ ≤ Pc ε Y ∧ nu ε Y ≤ norm₂ (z (θ t)) := by
+    norm₂ (a (θ t)) ≤ Mc ε Y / 2 ∧ norm₄ (a (θ t)) ≤ Lc ε Y ∧ ‖A (θ t)‖ ≤ Pc ε Y
+      ∧ nu ε Y ≤ norm₂ (z (θ t)) := by
   rcases lt_trichotomy (out (θ 0)) y with hlt | heq | hgt
   · exact oriented hn hT hε hβ₁ hβ₁' hβ₂ hY hy hη hη0 hE hlt t
   · obtain ⟨hu, hA, ha⟩ := stationary hT heq t
@@ -510,7 +534,8 @@ theorem deterministic (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0
     refine ⟨by simp [hf, heq], by simp [hf, hf'], fun h => absurd heq h, hf ▸ hy, ha ▸ e2, ha ▸ e4, hA ▸ eA,
       z_congr hu hA ▸ ez⟩
   · have fo : ∀ s, out (flipA (θ s)) = -out (θ s) := fun s => (flipA_coords _).2.2.2.2
-    have h := oriented hn (isTraj_flipA hT) hε hβ₁ hβ₁' hβ₂ hY (by rwa [abs_neg]) hη hη0 (initEvent_flipA hE)
+    have h := oriented hn (isTraj_flipA hT) hε hβ₁ hβ₁' hβ₂ hY (by rwa [abs_neg]) hη hη0
+      (initEvent_flipA hE)
       (by
         simp only [fo]
         linarith) t

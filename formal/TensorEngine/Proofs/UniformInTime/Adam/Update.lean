@@ -1,8 +1,8 @@
 /- The executed Adam run in normalized coordinates (p8 Lemma 2) and the orientation symmetry (p8 Lemma 3).
 
-   `cfg`: tanh, its derivative, the squared-loss derivative f − y. `traj θ₀ t`: the coordinates (u, A = W/√n, a) after
-   t steps of `AdamMlp.run` from iid weights θ₀ with zero moments; bias correction turns the EMA moments into the
-   π-weighted averages of `upd`, and the μP epsilons ε/n, ε/(n√n) cancel the gradients' width factors. -/
+   `cfg`: tanh, its derivative, the squared-loss derivative f − y. `traj θ₀ t`: the coordinates (u, A = W/√n, a)
+   after t steps of `AdamMlp.run` from iid weights θ₀ with zero moments; bias correction turns the EMA moments into
+   the π-weighted averages of `upd`, and the μP epsilons ε/n, ε/(n√n) cancel the gradients' width factors. -/
 import TensorEngine.Proofs.NetLaw.Defs
 import TensorEngine.Proofs.UniformInTime.Adam.Defs
 
@@ -17,13 +17,15 @@ open TensorEngine.UniformInTime.Tanh TensorEngine.Programs TensorEngine.Programs
 variable {n : ℕ}
 
 /-- tanh with the squared loss. -/
-def cfg (η β₁ β₂ ε y : ℝ) : AdamMlp.Cfg := ⟨Real.tanh, fun x => 1 - Real.tanh x ^ 2, fun f => f - y, η, β₁, β₂, ε⟩
+def cfg (η β₁ β₂ ε y : ℝ) : AdamMlp.Cfg :=
+    ⟨Real.tanh, fun x => 1 - Real.tanh x ^ 2, fun f => f - y, η, β₁, β₂, ε⟩
 
 /-- The executed weights of a network state. -/
 def weightsOf (S : AdamMlp.Net n) : Weights n := ⟨S.U, S.W, S.v⟩
 
 /-- The coordinates after t executed Adam steps from the weights θ₀ and zero moments. -/
-def traj (η β₁ β₂ ε y : ℝ) (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (t : ℕ) : State n :=
+def traj (η β₁ β₂ ε y : ℝ) (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ))
+    (t : ℕ) : State n :=
   coordinates (weightsOf (AdamMlp.run (cfg η β₁ β₂ ε y) (AdamMlp.networkState θ₀) t))
 
 /-! ### Adam's bias-corrected ratio of an EMA history -/
@@ -56,7 +58,8 @@ private lemma bias_corr {β : ℝ} (hβ : 0 ≤ β) (hβ' : β < 1) (t : ℕ) (g
   field_simp
 
 /-- The executed Adam update of a history g = k G (k > 0, eps k ε) is `upd` of G. -/
-private lemma adamUpd_eq {β₁ β₂ ε k : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
+private lemma adamUpd_eq {β₁ β₂ ε k : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂)
+    (hβ₂' : β₂ < 1)
     (hk : 0 < k) {M V g G : ℕ → ℝ} (hg : ∀ s, g s = k * G s) (hM0 : M 0 = 0)
     (hM : ∀ s, M (s + 1) = β₁ * M s + (1 - β₁) * g s) (hV0 : V 0 = 0)
     (hV : ∀ s, V (s + 1) = β₂ * V s + (1 - β₂) * (g s * g s)) (t : ℕ) :
@@ -67,7 +70,8 @@ private lemma adamUpd_eq {β₁ β₂ ε k : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁
     exact sum_congr rfl fun s _ => by
       rw [hg]
       ring
-  have h2 : ∑ s ∈ range (t + 1), piW β₂ t s * (g s * g s) = k ^ 2 * ∑ s ∈ range (t + 1), piW β₂ t s * G s ^ 2 := by
+  have h2 : ∑ s ∈ range (t + 1), piW β₂ t s * (g s * g s) = k ^ 2 * ∑ s ∈ range (t + 1),
+    piW β₂ t s * G s ^ 2 := by
     rw [mul_sum]
     exact sum_congr rfl fun s _ => by
       rw [hg]
@@ -119,7 +123,9 @@ private lemma gradU_eq (i : Fin n) :
 
 end Gradients
 
-theorem traj_out (hn : 0 < n) (η β₁ β₂ ε y : ℝ) (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ))
+theorem traj_out
+    (hn : 0 < n) (η β₁ β₂ ε y : ℝ)
+      (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ))
     (t : ℕ) :
     out (traj η β₁ β₂ ε y θ₀ t) =
       netOut Real.tanh (AdamMlp.run (cfg η β₁ β₂ ε y) (AdamMlp.networkState θ₀) t).W
@@ -128,7 +134,8 @@ theorem traj_out (hn : 0 < n) (η β₁ β₂ ε y : ℝ) (θ₀ : (Fin n → Fi
   (forward_coordinates hn _).2.2.2.2
 
 /-- p8 Lemma 2: the executed run is the normalized Adam recursion (3.6)–(3.7). -/
-theorem traj_isTraj (hn : 0 < n) {η β₁ β₂ ε y : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
+theorem traj_isTraj (hn : 0 < n) {η β₁ β₂ ε y : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
     (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     IsTraj η β₁ β₂ ε y (traj η β₁ β₂ ε y θ₀) := by
   set R := AdamMlp.run (cfg η β₁ β₂ ε y) (AdamMlp.networkState θ₀)
@@ -137,18 +144,21 @@ theorem traj_isTraj (hn : 0 < n) {η β₁ β₂ ε y : ℝ} (hβ₁ : 0 ≤ β�
   have hs : 0 < Real.sqrt n := Real.sqrt_pos.mpr hpos
   refine ⟨fun t i => ?_, fun t i => ?_, fun t i j => ?_⟩
   · have hu := adamUpd_eq (ε := ε) hβ₁ hβ₁' hβ₂ hβ₂' (one_div_pos.mpr hpos) (M := fun s => (R s).mv i)
-      (V := fun s => (R s).wv i) (G := fun s => res y (traj η β₁ β₂ ε y θ₀) s * z (traj η β₁ β₂ ε y θ₀ s) i)
+      (V := fun s => (R s).wv i)
+        (G := fun s => res y (traj η β₁ β₂ ε y θ₀) s * z (traj η β₁ β₂ ε y θ₀ s) i)
       (fun s => gradV_eq hn y (weightsOf (R s)) i) rfl (fun s => rfl) rfl (fun s => rfl) t
     rw [traj, traj, (hc _).2.2.1, (hc _).2.2.1, ← hu, one_div_mul_eq_div]
     rfl
   · have hu := adamUpd_eq (ε := ε) hβ₁ hβ₁' hβ₂ hβ₂' (one_div_pos.mpr hpos) (M := fun s => (R s).mU i 0)
-      (V := fun s => (R s).wU i 0) (G := fun s => res y (traj η β₁ β₂ ε y θ₀) s * c (traj η β₁ β₂ ε y θ₀ s) i)
+      (V := fun s => (R s).wU i 0)
+        (G := fun s => res y (traj η β₁ β₂ ε y θ₀) s * c (traj η β₁ β₂ ε y θ₀ s) i)
       (fun s => gradU_eq hn y (weightsOf (R s)) i) rfl (fun s => rfl) rfl (fun s => rfl) t
     rw [traj, traj, (hc _).1, (hc _).1, ← hu, one_div_mul_eq_div]
     rfl
   · have hu := adamUpd_eq (ε := ε) hβ₁ hβ₁' hβ₂ hβ₂' (one_div_pos.mpr (mul_pos hpos hs))
       (M := fun s => (R s).mW i j) (V := fun s => (R s).wW i j)
-      (G := fun s => res y (traj η β₁ β₂ ε y θ₀) s * (p (traj η β₁ β₂ ε y θ₀ s) i * x (traj η β₁ β₂ ε y θ₀ s) j))
+      (G := fun s => res y (traj η β₁ β₂ ε y θ₀) s *
+        (p (traj η β₁ β₂ ε y θ₀ s) i * x (traj η β₁ β₂ ε y θ₀ s) j))
       (fun s => gradW_eq hn y (weightsOf (R s)) i j) rfl (fun s => rfl) rfl (fun s => rfl) t
     have hW : (R (t + 1)).W i j = (R t).W i j - η / Real.sqrt n *
         Training.adamUpd β₁ β₂ (ε / (n * Real.sqrt n)) (t + 1) ((R (t + 1)).mW i j) ((R (t + 1)).wW i j) := rfl
@@ -176,7 +186,8 @@ private lemma flipA_h (θ : State n) : u (flipA θ) = u θ ∧ A (flipA θ) = A 
   simp only [h, x, hu, hA]
 
 lemma flipA_coords (θ : State n) :
-    u (flipA θ) = u θ ∧ A (flipA θ) = A θ ∧ a (flipA θ) = -a θ ∧ z (flipA θ) = z θ ∧ out (flipA θ) = -out θ := by
+    u (flipA θ) = u θ ∧ A (flipA θ) = A θ ∧ a (flipA θ) = -a θ ∧ z (flipA θ) = z θ
+      ∧ out (flipA θ) = -out θ := by
   obtain ⟨hu, hA, hh⟩ := flipA_h θ
   have ha : a (flipA θ) = -a θ := by
     funext i
@@ -194,7 +205,8 @@ lemma initEvent_flipA {ε Y : ℝ} {θ : State n} (h : InitEvent ε Y θ) : Init
   · simpa [ho] using h.output
 
 /-- `upd` is odd in the gradient history. -/
-private lemma upd_neg (β₁ β₂ ε : ℝ) (t : ℕ) (g : ℕ → ℝ) : upd β₁ β₂ ε t (fun s => -g s) = -upd β₁ β₂ ε t g := by
+private lemma upd_neg (β₁ β₂ ε : ℝ) (t : ℕ) (g : ℕ → ℝ) : upd β₁ β₂ ε t (fun s => -g s) = -upd
+    β₁ β₂ ε t g := by
   simp only [upd, neg_sq, mul_neg, sum_neg_distrib, neg_div]
 
 /-- p8 Lemma 3: (a, y, f) ↦ (−a, −y, −f) preserves the executed dynamics. -/

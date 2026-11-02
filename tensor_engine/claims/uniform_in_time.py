@@ -21,8 +21,8 @@ _HORIZON = ("solve.derive's width exponents read at every step count at a fixed 
             "factors (§6)")
 _HORIZON_ADAM = ("solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance "
                  "(the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP "
-                 "epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ at ε = Y = 1 (no practical lr); not sde's "
-                 "duration factors")
+                 "epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9 (no practical lr); "
+                 "not sde's duration factors")
 _NON_LAZY = ("solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one "
              "SGD step of that instance (order one in width)")
 
@@ -82,8 +82,8 @@ ADAM_UNIFORM_IN_TIME = Claim(
     used_by=_HORIZON_ADAM,
     statement=("The executed μP Adam MLP (`AdamMlp.run`, tanh, squared loss, iid init `netLawD 2`) with 0 ≤ β₁ < 1, "
                "0 < β₂ < 1, ε > 0, |y| ≤ Y, Y ≥ 1, 0 < η ≤ η₀(ε, β₁, Y) (`eta0`, β₂-free) converges to its fixed-time "
-               "limit (`adamLimit`) uniformly over all steps, in probability. η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1; the init "
-               "event needs |f₀| ≤ α/4 ≈ 2⁻³⁷, so its bound (`event_bad_le`) is below 1 only for n ≳ 2⁷³."),
+               "limit (`adamLimit`) uniformly over all steps, in probability. At ε = Y = 1, β₁ = 0.9: η₀ ≈ "
+               "2⁻⁵³¹³; the init event needs |f₀| ≤ α/4 ≈ 2⁻³⁷, so `event_bad_le` < 1 only for n ≳ 2⁷³."),
     terms=(),
     lean_identity="""
 ∀ η β₁ β₂ e0 Y y : ℝ, 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →

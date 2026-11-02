@@ -132,18 +132,16 @@ private lemma bilin_lower (hn : 0 < n) {Q : Fin n → Fin n → ℝ} {K : ℝ}
 
 /-! ### Frobenius norm -/
 
-private lemma frob_nonneg (M : Matrix (Fin n) (Fin n) ℝ) : 0 ≤ frob M := norm_nonneg _
-
 private lemma frob_le_of_sq {M N : Matrix (Fin n) (Fin n) ℝ} (h : ∀ i j, M i j ^ 2 ≤ N i j ^ 2) :
     frob M ≤ frob N := by
   have hs : frob M ^ 2 ≤ frob N ^ 2 := by
     rw [frob_sq, frob_sq]
     exact sum_le_sum fun i _ => sum_le_sum fun j _ => h i j
-  exact (pow_le_pow_iff_left₀ (frob_nonneg M) (frob_nonneg N) two_ne_zero).mp hs
+  exact (pow_le_pow_iff_left₀ (norm_nonneg M) (norm_nonneg N) two_ne_zero).mp hs
 
 private lemma frob_smul (c : ℝ) (M : Matrix (Fin n) (Fin n) ℝ) :
     frob (fun i j => c * M i j) = |c| * frob M := by
-  apply (sq_eq_sq₀ (frob_nonneg _) (mul_nonneg (abs_nonneg c) (frob_nonneg M))).mp
+  apply (sq_eq_sq₀ (norm_nonneg _) (mul_nonneg (abs_nonneg c) (norm_nonneg M))).mp
   rw [frob_sq (fun i j => c * M i j), mul_pow, sq_abs, frob_sq, mul_sum]
   simp only [mul_pow, mul_sum]
 
@@ -168,12 +166,12 @@ private lemma frob_sub_comm (M N : Matrix (Fin n) (Fin n) ℝ) : frob (M - N) = 
 private def dd (θ θ' : State n) : ℝ := norm₂ (u θ - u θ') + frob (A θ - A θ') + norm₂ (a θ - a θ')
 
 private lemma dd_nonneg (θ θ' : State n) : 0 ≤ dd θ θ' :=
-  add_nonneg (add_nonneg (norm₂_nonneg _) (frob_nonneg _)) (norm₂_nonneg _)
+  add_nonneg (add_nonneg (norm₂_nonneg _) (norm_nonneg _)) (norm₂_nonneg _)
 
 private lemma dd_ge (θ θ' : State n) : norm₂ (u θ - u θ') ≤ dd θ θ' ∧
     frob (A θ - A θ') ≤ dd θ θ' ∧ norm₂ (a θ - a θ') ≤ dd θ θ' := by
   have := norm₂_nonneg (u θ - u θ')
-  have := frob_nonneg (A θ - A θ')
+  have := norm_nonneg (A θ - A θ')
   have := norm₂_nonneg (a θ - a θ')
   unfold dd
   exact ⟨by linarith, by linarith, by linarith⟩
@@ -199,7 +197,7 @@ private lemma h_sub (hn : 0 < n) {P : ℝ} (θ θ' : State n) (hP : ‖A θ‖ �
   calc norm₂ (h θ' - h θ) ≤ ‖A θ' - A θ‖ * norm₂ (x θ') + ‖A θ‖ * norm₂ (x θ' - x θ) :=
         mat_sub _ _ _ _
     _ ≤ frob (A θ' - A θ) * 1 + P * norm₂ (u θ' - u θ) :=
-        add_le_add (mul_le_mul (op_le_frob _) (norm₂_tanh hn _) (norm₂_nonneg _) (frob_nonneg _))
+        add_le_add (mul_le_mul (op_le_frob _) (norm₂_tanh hn _) (norm₂_nonneg _) (norm_nonneg _))
           (mul_le_mul hP (x_sub θ θ') (norm₂_nonneg _) hP0)
     _ ≤ _ := by nlinarith [dd_ge θ' θ, norm₂_nonneg (u θ' - u θ)]
 
@@ -240,8 +238,8 @@ private lemma b_sub (hn : 0 < n) {M P L : ℝ} (θ θ' : State n) (hP : ‖A θ�
     _ ≤ frob (A θ' - A θ) * M + P * (norm₂ (a θ' - a θ) +
           L * Real.sqrt (2 * ((P + 1) * dd θ' θ))) :=
         add_le_add (mul_le_mul (op_le_frob _) ((norm_p θ').trans hM) (norm₂_nonneg _)
-          (frob_nonneg _)) (mul_le_mul hP hp (norm₂_nonneg _) hP0)
-    _ ≤ _ := by nlinarith [dd_ge θ' θ, (norm₂_nonneg _).trans hM, frob_nonneg (A θ' - A θ),
+          (norm_nonneg _)) (mul_le_mul hP hp (norm₂_nonneg _) hP0)
+    _ ≤ _ := by nlinarith [dd_ge θ' θ, (norm₂_nonneg _).trans hM, norm_nonneg (A θ' - A θ),
         norm₂_nonneg (a θ' - a θ)]
 
 /-- The secant slopes D̄_h of h from θ to θ'. -/
@@ -305,7 +303,8 @@ private lemma wsum_le {ι : Type*} {S : Finset ι} {c X : ι → ℝ} {K : ℝ} 
   exact sum_le_sum fun s hs => mul_le_mul_of_nonneg_left (hX s hs) (hc s hs)
 
 private lemma abs_wsum_le {ι : Type*} {S : Finset ι} {c F : ι → ℝ} {K : ℝ}
-    (hc : ∀ s ∈ S, 0 ≤ c s) (hF : ∀ s ∈ S, |F s| ≤ K) : |∑ s ∈ S, c s * F s| ≤ (∑ s ∈ S, c s) * K :=
+    (hc : ∀ s ∈ S, 0 ≤ c s)
+      (hF : ∀ s ∈ S, |F s| ≤ K) : |∑ s ∈ S, c s * F s| ≤ (∑ s ∈ S, c s) * K :=
   (abs_sum_le_sum_abs _ _).trans ((sum_congr rfl fun s hs => by
     rw [abs_mul, abs_of_nonneg (hc s hs)]).trans_le (wsum_le hc hF))
 
@@ -412,7 +411,8 @@ private lemma norm_c (θ : State n) : norm₂ (c θ) ≤ ‖A θ‖ * norm₂ (a
 /-- p8 (5.8) with the actual envelopes: one step of the oriented trajectory (residuals y − f_s > 0 through t) moves
     each readout entry by at most ℓ/ε, the hidden matrix by ℓ Ma/ε in Frobenius norm and the first layer by
     ℓ Pa Ma/ε, ℓ = η H_t. -/
-theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η) (hβ₁ : 0 ≤ β₁)
+theorem step_bounds (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 ≤ η)
+    (hβ₁ : 0 ≤ β₁)
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) {Ma Pa : ℝ}
     (ha : ∀ s ≤ t, norm₂ (a (θ s)) ≤ Ma) (hA : ∀ s ≤ t, ‖A (θ s)‖ ≤ Pa) :
     (∀ i, |a (θ (t + 1)) i - a (θ t) i| ≤ η * Hm β₁ (fun s => y - out (θ s)) t / ε) ∧
@@ -818,7 +818,7 @@ private lemma secant_upper (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (h�
       ∑ j, (A (θ (t + 1)) i j - A (θ t) i j) * x (θ (t + 1)) j) / n ≤ M * (ℓ * M) :=
     (inner_le _ _).trans (mul_le_mul ((norm_aSh _ _).trans (ha t le_rfl))
       ((norm₂_mat (A (θ (t + 1)) - A (θ t)) _).trans ((mul_le_mul (op_le_frob _) hx
-        (norm₂_nonneg _) (frob_nonneg _)).trans ((mul_one _).trans_le hδA)))
+        (norm₂_nonneg _) (norm_nonneg _)).trans ((mul_one _).trans_le hδA)))
       (norm₂_nonneg _) hM)
   have hbS : norm₂ (fun j => bbar (θ t) (θ (t + 1)) j * sl (u (θ (t + 1)) j) (u (θ t) j)) ≤
       P * M :=
@@ -864,12 +864,14 @@ private lemma readout_step (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (
   exact (norm₂_smul _ (z (θ t))).trans (by rw [abs_of_nonneg hH])
 
 /-- p8 Lemma 5, (5.3)–(5.4): with D_* = ε + R̄ and d_* = 4 η R̄ B / (ε (1 − β₁)) ≤ 1. -/
-theorem secant (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+theorem secant (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε : 0 < ε) (hη : 0 < η) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) {Rb M L P : ℝ}
     (hpos : ∀ s ≤ t, 0 < y - out (θ s)) (hle : ∀ s ≤ t, y - out (θ s) ≤ Rb)
     (hratio : ∀ s < t, (1 - (1 - β₁) / 4) * (y - out (θ s)) ≤ y - out (θ (s + 1)) ∧
       y - out (θ (s + 1)) ≤ y - out (θ s))
-    (ha : ∀ s ≤ t, norm₂ (a (θ s)) ≤ M) (ha4 : ∀ s ≤ t, norm₄ (a (θ s)) ≤ L) (hA : ∀ s ≤ t, ‖A (θ s)‖ ≤ P)
+    (ha : ∀ s ≤ t, norm₂ (a (θ s)) ≤ M) (ha4 : ∀ s ≤ t, norm₄ (a (θ s)) ≤ L)
+      (hA : ∀ s ≤ t, ‖A (θ s)‖ ≤ P)
     (hd : 4 * η * Rb * Bf M P / (ε * (1 - β₁)) ≤ 1) :
     η * Hm β₁ (fun s => y - out (θ s)) t * (norm₂ (z (θ t)) ^ 2 / (ε + Rb)
         - Cf M L P / ε * Real.sqrt (4 * η * Rb * Bf M P / (ε * (1 - β₁)))) ≤ out (θ (t + 1)) - out (θ t) ∧

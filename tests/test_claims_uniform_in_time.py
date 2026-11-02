@@ -1,4 +1,5 @@
-"""Area UniformInTime (tensor_engine/claims/uniform_in_time.py): the engine's μP SGD / Adam runs are the theorems' network.
+"""Area UniformInTime (tensor_engine/claims/uniform_in_time.py): the engine's μP SGD / Adam runs are the theorems'
+network.
 
 The Lean theorems are about MlpDefs' executed net: h1 = U x, h2 = W tanh(h1)/√n, f = (1/n) Σ v tanh(h2), U, W, v iid
 N(0, 1), input x = (1, 0), squared loss (f − y)²/2, SGD with lr η n on every weight (`netStepU/W/V`, i.e. `step`).
@@ -107,17 +108,16 @@ def test_adam_claim_network_is_the_shipped_adam():
               torch.randn(n, n, generator=gen, dtype=D).requires_grad_(True),
               torch.randn(n, generator=gen, dtype=D).requires_grad_(True)]
     opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(n), params)], betas=BETAS)
-    dact = lambda h: 1 - torch.tanh(h) ** 2
     hz, hc, hpx, fs = [], [], [], []
     for _ in range(steps):
         U, W, v = (p.detach().clone() for p in params)
         u, A, a = U[:, 0], W / math.sqrt(n), v
         x = torch.tanh(u)
         h = A @ x
-        z, p = torch.tanh(h), a * dact(h)
+        z, p = torch.tanh(h), a * (1 - torch.tanh(h) ** 2)
         r = float((a * z).mean()) - y
         hz.append(r * z)
-        hc.append(r * dact(u) * (A.T @ p))
+        hc.append(r * (1 - x ** 2) * (A.T @ p))
         hpx.append(r * torch.outer(p, x))
         f = _forward(*params)[2]
         fs.append(float(f.detach()))

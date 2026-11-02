@@ -23,7 +23,8 @@ def adamLimit (c : AdamMlp.Cfg) (t : ℕ) : ℝ :=
       (AdamMlp.zStar c t (AdamMlp.Fstar c t) (AdamMlp.Gstar c t) ξ) t) ∂(stdPi (AdamMlp.K t))
 
 /-- The squared loss satisfies the regularity of the fixed-time Adam limit. -/
-lemma reg_cfg {η β₁ β₂ ε y : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) : AdamMlp.Reg (cfg η β₁ β₂ ε y) where
+lemma reg_cfg {η β₁ β₂ ε y : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
+    (hε : 0 < ε) : AdamMlp.Reg (cfg η β₁ β₂ ε y) where
   act := lip_tanh
   dact := lip_dtanh
   dl := loss_lip y
@@ -40,9 +41,11 @@ lemma reg_cfg {η β₁ β₂ ε y : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ 
 
 /-- The executed output converges to `adamLimit` at every fixed step. -/
 theorem fixed_time {η β₁ β₂ ε y : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (t : ℕ) :
-    CvP (fun n => netLawD 2 n) (fun _ θ₀ => out (traj η β₁ β₂ ε y θ₀ t)) (adamLimit (cfg η β₁ β₂ ε y) t) := by
+    CvP (fun n => netLawD 2 n) (fun _ θ₀ => out (traj η β₁ β₂ ε y θ₀ t))
+      (adamLimit (cfg η β₁ β₂ ε y) t) := by
   intro δ hδ
-  refine (AdamMlp.adam_out_limit_netLaw (reg_cfg (η := η) (β₁ := β₁) (y := y) hβ₂ hβ₂' hε) (T := t) le_rfl δ
+  refine (AdamMlp.adam_out_limit_netLaw (reg_cfg (η := η) (β₁ := β₁) (y := y) hβ₂ hβ₂' hε)
+    (T := t) le_rfl δ
     hδ).congr' ?_
   filter_upwards [eventually_gt_atTop 0] with n hn
   simp only [traj_out hn, adamLimit]
@@ -73,7 +76,8 @@ private lemma measurePreserving_samplesOf (n : ℕ) :
   exact hU.prod (hW.prod (MeasurePreserving.id _))
 
 /-- The coordinates only read U's first column. -/
-private lemma coordinates_samplesOf (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
+private lemma coordinates_samplesOf
+    (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     coordinates (ofSeed (samplesSeed (samplesOf θ₀))) = coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩ := by
   have hh : netH1 (ofSeed (samplesSeed (samplesOf θ₀))).U input = netH1 θ₀.1 input := by
     funext i
@@ -83,11 +87,13 @@ private lemma coordinates_samplesOf (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n
 
 /-- A failure of the initial coordinates under `netLawD 2` is at most its probability under `weightsLaw`. -/
 private lemma netLaw_le (P : State n → Prop) :
-    netLawD 2 n {θ₀ | P (coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩)} ≤ weightsLaw n {w | P (coordinates w)} := by
+    netLawD 2 n {θ₀ | P (coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩)} ≤ weightsLaw n
+      {w | P (coordinates w)} := by
   set S := {w : Weights n | P (coordinates w)}
   have hg : Measurable (ofSeed ∘ samplesSeed ∘ samplesOf (n := n)) :=
     ((measurable_ofSeed n).comp (measurable_samplesSeed n)).comp (measurePreserving_samplesOf n).measurable
-  have hset : {θ₀ | P (coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩)} = (ofSeed ∘ samplesSeed ∘ samplesOf) ⁻¹' S := by
+  have hset : {θ₀ | P (coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩)} = (ofSeed ∘ samplesSeed ∘ samplesOf)
+    ⁻¹' S := by
     ext θ₀
     simp [S, coordinates_samplesOf]
   have hlaw : weightsLaw n = (netLawD 2 n).map (ofSeed ∘ samplesSeed ∘ samplesOf) := by
@@ -103,7 +109,8 @@ private lemma netLaw_le (P : State n → Prop) :
         rw [← Measure.map_apply hg (measurableSet_toMeasurable _ _), ← hlaw, measure_toMeasurable]
 
 /-- The executed run starts at the coordinates of its weights. -/
-private lemma traj_zero (η β₁ β₂ ε y : ℝ) (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
+private lemma traj_zero (η β₁ β₂ ε y : ℝ)
+    (θ₀ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     traj η β₁ β₂ ε y θ₀ 0 = coordinates ⟨θ₀.1, θ₀.2.1, θ₀.2.2⟩ := rfl
 
 /-- p8 Lemma 1 at width n: the initialization event fails with probability at most the sum of its five
